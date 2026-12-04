@@ -108,6 +108,7 @@ void CSWSAreaOfEffectObject::AddToArea(CSWSArea* pArea, float x, float y, float 
 // creature can get OnEnter followed immediately by OnExit, since the two paths both run.
 void CSWSAreaOfEffectObject::UpdateSubAreas(Vector* pVector)
 {
+    int i;
     if (GetArea() == 0)
         return;
     CSWSArea* pArea = static_cast<CSWSArea*>(GetArea());
@@ -132,7 +133,7 @@ void CSWSAreaOfEffectObject::UpdateSubAreas(Vector* pVector)
 #endif
     }
     static_cast<CSWSArea*>(GetArea())->GetFirstObjectIndiceByX(&nIndex, fMinX - m_fRadius);
-    for (int i = nIndex; i < pArea->m_aObjectsByX.m_count; i++) {
+    for (i = nIndex; i < pArea->m_aObjectsByX.m_count; i++) {
         if (pObjectArray->GetGameObject(pArea->m_aObjectsByX.m_pArray[i], &pObject)
                 != CGameObjectArray::SUCCESS)
             continue;
@@ -586,7 +587,8 @@ int CSWSAreaOfEffectObject::SaveEffect(CResGFF* pGff, CResStruct* pStruct)
     pGff->WriteFieldCExoString(pStruct, m_asScripts[SCRIPT_SLOT_USERDEFINED], const_cast<char*>("OnUserDefined"));
     pGff->WriteFieldCExoString(pStruct, m_asScripts[SCRIPT_SLOT_ENTER], const_cast<char*>("OnObjEnter"));
     pGff->WriteFieldCExoString(pStruct, m_asScripts[SCRIPT_SLOT_EXIT], const_cast<char*>("OnObjExit"));
-    Vector vPos = GetPosition();
+    Vector vPos;
+    vPos = GetPosition();
     pGff->WriteFieldFLOAT(pStruct, vPos.x, const_cast<char*>("PositionX"));
     pGff->WriteFieldFLOAT(pStruct, vPos.y, const_cast<char*>("PositionY"));
     pGff->WriteFieldFLOAT(pStruct, vPos.z, const_cast<char*>("PositionZ"));
@@ -609,9 +611,18 @@ Vector CSWSAreaOfEffectObject::GetPosition()
         if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(m_oidLinkedToObject, &pObject)
                 == CGameObjectArray::SUCCESS
             && pObject != 0)
+#ifdef K2_FIX_ENGINE_BUGS
+            if (pObject->AsSWSObject() != 0)
+                return pObject->AsSWSObject()->m_position;
+#else
             return pObject->AsSWSCreature()->m_position;
+#endif
     }
+#ifdef K2_FIX_ENGINE_BUGS  // the object's own position, not this function again
+    return m_position;
+#else
     return GetPosition();
+#endif
 }
 
 // Point-in-AoE. Round effects are a pure radius test; rectangle effects additionally clip against

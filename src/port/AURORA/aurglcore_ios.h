@@ -109,7 +109,9 @@ struct ImposterTable
     Imposter* m_pImposters;
     int       m_nCount;
 };
+#if KOTOR1 || !defined(__arm__)  // K2 armv7 keeps it file-local (aurglcore.cpp)
 __attribute__((visibility("hidden"))) extern ImposterTable manRefImposter;
+#endif
 
 void InitializeSystemPoolManager();
 void InitializeVertexBufferObjectPoolManager();

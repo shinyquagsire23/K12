@@ -1,5 +1,6 @@
 
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "port/aslglapi.h"
 #include "aurres.h"
 #if KOTOR1
@@ -257,10 +258,6 @@ int CAurTexture::GetClamp()
         return 3;
     if (strstr(pTexture->m_szName, "ipho_"))
         return 3;
-#ifdef K2_FIX_ENGINE_BUGS
-    if (_strnicmp(pTexture->m_szName, "po_", 3) == 0)
-        return 3;
-#endif
     return pTexture->m_nClamp;
 }
 #else
@@ -269,10 +266,6 @@ int CAurTexture::GetClamp()
     CAurTextureBasic* pTexture = static_cast<CAurTextureBasic*>(GetReferencedTexture()->AsCAurTextureBasic());
     if (!pTexture)
         return 0;
-#ifdef K2_FIX_ENGINE_BUGS
-    if (_strnicmp(pTexture->m_szName, "po_", 3) == 0)
-        return 3;
-#endif
     if (!strstr(pTexture->m_szName, "uibit_brdr")) {
         if (ones32popcount(pTexture->m_nWidth) + ones32popcount(pTexture->m_nHeight) <= 2)
             return 0;
@@ -759,7 +752,8 @@ int AurTextureReplaceTileReferences(CAurScene* pScene, const Vector& v, char* ps
     List<CAurTexture*> listTextures;
     List<CAurTexture*> listMatches;
     SceneBSPGetTileTextures(reinterpret_cast<Scene*>(pScene), v, listTextures);
-    for (int i = 0; i < listTextures.m_count; i++)
+    int i;
+    for (i = 0; i < listTextures.m_count; i++)
     {
         CAurTexture* pTexture = listTextures.m_pData[i];
         if (pTexture != 0 && pTexture->m_pReferenced == pOldBasic)
@@ -1220,6 +1214,7 @@ void CAurTextureBasic::FreeImage()
 // Multi-file textures stack their slices into one column: 1 x (range * slice height).
 void CAurTextureBasic::LoadImageHeader()
 {
+    int i;
     if (m_szResRef[0] == 0)
         __strcpy_chk(m_szResRef, m_szName, 32);
 
@@ -1243,7 +1238,7 @@ void CAurTextureBasic::LoadImageHeader()
     else
     {
             // A multi-file texture is invalid when its last slice fails every reader.
-        for (int i = 0; i < m_nFileRange; i++)
+        for (i = 0; i < m_nFileRange; i++)
         {
             char szName[128];
             int nWidth, nHeight, nBPP, nCompressedSize;
@@ -1360,11 +1355,12 @@ static bool QolLoadFaceCubeMap(CAurTextureBasic* pTexture)
 
 // Loads multiple faces, one raster per file range, concatenated into a single buffer.
 #if KOTOR1
-void CAurTextureBasic::LoadImage()
+void* CAurTextureBasic::LoadImage()
 #else
-void CAurTextureBasic::LoadImageA()
+void* CAurTextureBasic::LoadImageA()
 #endif
 {
+    int64_t i;
     FreeImage();
 
     if (m_szResRef[0] == 0)
@@ -1385,12 +1381,12 @@ void CAurTextureBasic::LoadImageA()
         if (m_pImage == 0 && !m_bCubeMap)
             QolLoadFaceCubeMap(this);
 #endif
-        return;
+        return m_pImage;
     }
 
     void** apFiles = new void*[m_nFileRange];
     m_nHeight = 0;
-    for (int64_t i = 0; i < m_nFileRange; i++) {
+    for (i = 0; i < m_nFileRange; i++) {
         int nWidth, nHeight, nBPP, nCompressedSize;
         char szFile[128];
         apFiles[i] = 0;
@@ -1415,22 +1411,23 @@ void CAurTextureBasic::LoadImageA()
     m_pImage = new unsigned char[m_nWidth * m_nFileRange * m_nHeight * m_nBPP];
 
     unsigned char* pDest = static_cast<unsigned char*>(m_pImage);
-    for (int64_t i = 0; i < m_nFileRange; i++) {
-        memcpy(pDest, apFiles[i], m_nWidth * m_nHeight * m_nBPP);  // idiom-exempt: runtime face size
+    for (i = 0; i < m_nFileRange; i++) {
+        memcpy(pDest, apFiles[i], static_cast<size_t>(m_nWidth * m_nHeight) * m_nBPP);  // idiom-exempt: runtime face size
+        pDest += m_nWidth * m_nHeight * m_nBPP;
         bool bRelease = AurReleaseRaster != 0;
         AurTextureFreeImage(static_cast<unsigned char*>(apFiles[i]), m_nWidth, m_nHeight, m_nBPP, 0,
                             m_nRasterSize, m_nTxiSize, &bRelease, m_bProcessed, false);
-        pDest += m_nWidth * m_nHeight * m_nBPP;
     }
 
     if (!IsCubeMap())
         m_nNumY = m_nFileRange;
     m_bReleaseRaster = 0;
     delete[] apFiles;
-    m_nHeight *= m_nFileRange;
+    m_nHeight = m_nHeight * m_nFileRange;
+    return m_pImage;
 }
 
-void CAurTextureBasic::LoadImagePLT()
+void* CAurTextureBasic::LoadImagePLT()
 {
     FreeImage();
     if (m_szResRef[0] == 0)
@@ -1440,6 +1437,7 @@ void CAurTextureBasic::LoadImagePLT()
     m_nBPP = 2;
     m_nTextureFormat = static_cast<Aurora::AuroraTextureFormats>(0);
     m_bReleaseRaster = (AurReleaseRaster != 0) && (m_pImage != 0);
+    return m_pImage;
 }
 
 void CAurTextureBasic::BuildAndStoreTexture()
@@ -1733,11 +1731,10 @@ void CAurTextureBasic::ParseField(char* pszLine)
 // texture to the dynamic or static list.
 void CAurTextureBasic::AddToOrderedLists()
 {
-    int nCount = m_OrderedTextureList.m_count;
     int nIndex = 0;
-    while (nIndex < nCount && m_OrderedTextureList.m_pData[nIndex]->m_nHashID < m_nHashID)
+    while (nIndex < m_OrderedTextureList.m_count && m_nHashID > m_OrderedTextureList.m_pData[nIndex]->m_nHashID)
         nIndex++;
-    while (nIndex < nCount && m_OrderedTextureList.m_pData[nIndex]->m_nHashID == m_nHashID)
+    while (nIndex < m_OrderedTextureList.m_count && m_OrderedTextureList.m_pData[nIndex]->m_nHashID == m_nHashID)
         nIndex++;
     m_OrderedTextureList.Insert(this, nIndex);
 
@@ -1881,7 +1878,8 @@ CAurTexture* AurTextureFind(char* pszName, char* pszFilter, int* pnOffset, int n
 {
     if (pszFilter == 0)
     {
-        for (int i = 0; i < CAurTextureBasic::m_OrderedTextureList.m_count; i++)
+        int i;
+        for (i = 0; i < CAurTextureBasic::m_OrderedTextureList.m_count; i++)
         {
             if (!_stricmp(
                     pszName, CAurTextureBasic::m_OrderedTextureList.m_pData[i]->m_szName))
@@ -2257,17 +2255,18 @@ void SwapTex(void* pvA, void* pvB)
 }
 
 // Insertion sort over 8-byte slots, ordered by pCompare.
+// EFFECTIVE: same loops and tests; the orig keeps `i + 1` as a second induction variable, ours reuses `i`.
 void InsertionSort(void* pvData, uint64_t nCount, uint64_t nElemSize,
                    int (*pCompare)(const void*, const void*))
 {
-    unsigned int nElements = static_cast<unsigned int>(nCount);
-    if (static_cast<int>(nElements) < 2)
+    int nElements = static_cast<int>(nCount);
+    if (nElements < 2)
         return;
 
     char* pData = static_cast<char*>(pvData);
-    for (uint64_t i = 1; i < nElements; i++)
+    for (int i = 1; i < nElements; i++)
     {
-        for (uint64_t j = i + 1; j > 1; j--)
+        for (int64_t j = i + 1; j > 1; j--)
         {
             char* pA = pData + (j - 2) * nElemSize;
             char* pB = pA + nElemSize;
@@ -2297,12 +2296,16 @@ void InsertionSortTexture(CAurTextureBasic** papTexture, int nCount)
     for (int i = 1; i < nCount; i++)
     {
         CAurTextureBasic* pKey = papTexture[i];
-        for (int j = i + 1; j > 1 && pKey->m_fAlphaMean > papTexture[j - 2]->m_fAlphaMean; j--)
+        int j = i + 1;
+        do
         {
+            if (!(pKey->m_fAlphaMean > papTexture[j - 2]->m_fAlphaMean))
+                break;
             CAurTextureBasic* pTemp = papTexture[j - 1];
             papTexture[j - 1] = papTexture[j - 2];
             papTexture[j - 2] = pTemp;
-        }
+            j--;
+        } while (j > 1);
     }
 }
 
@@ -2465,14 +2468,16 @@ void AurTextureMemCheck(List<CAurTextureBasic*>& listTexture, int nMaxSize,
 unsigned char* ImageQuarterRotated(unsigned char* pImage, int nWidth, int nHeight, int nBPP,
                                    int nQuarter)
 {
+    int j;
+    int i;
     unsigned char* pScratch = new unsigned char[nHeight * nWidth * nBPP];
 
     int nQ = nQuarter % 4;
     if (nQ < 0)
         nQ += 4;
 
-    for (int i = 0; i < nHeight; i++) {
-        for (int j = 0; j < nWidth; j++) {
+    for (i = 0; i < nHeight; i++) {
+        for (j = 0; j < nWidth; j++) {
             int anX[4];
             int anY[4];
             anX[0] = j;
@@ -2593,8 +2598,8 @@ int AurSetPalette(int nIndex, char* pszName)
     int nCompressedSize;
     int nRasterSize;
     int nTxiSize;
-    Aurora::AuroraTextureFormats eFormat;
     float fAlphaMean;
+    Aurora::AuroraTextureFormats eFormat;
     bool bProcessed;
     short nNumMipMaps;
 
@@ -2609,14 +2614,29 @@ int AurSetPalette(int nIndex, char* pszName)
     ImageCopy(paletteimage + nPageOffset, pImage, nWidth, nHeight, nBPP);
     bool bRelease = AurReleaseRaster != 0;
 
+    // The K2 port picks the block size before the face count, the K1 port after it.
+    int nBlockSize;
+#if !KOTOR1
+    if (nBPP == 4) {
+        nBlockSize = kBlockSizeDXT5;
+    } else {
+        nBlockSize = kBlockSizeDXT1;
+    }
+#endif
+    int nW = nWidth;
     int nFaces = nHeight / nWidth;
     int nH = (nFaces == 6) ? nHeight / 6 : nHeight;
-    int nBlockSize = (nBPP == 4) ? kBlockSizeDXT5 : kBlockSizeDXT1;
+#if KOTOR1
+    if (nBPP == 4) {
+        nBlockSize = kBlockSizeDXT5;
+    } else {
+        nBlockSize = kBlockSizeDXT1;
+    }
+#endif
     int nSize;
     if (nCompressedSize != 0)
     {
         nSize = nCompressedSize;
-        int nW = nWidth;
         for (int i = 0; i < nNumMipMaps - 1; i++)
         {
             nW >>= 1;
@@ -2772,8 +2792,8 @@ Normal* convertHeightFieldToNormalMap(unsigned char* pData, int nWidth, int nHei
     Normal* pOut = new Normal[nHeight * nWidth];
     for (int y = 0; y < nHeight; y++) {
         int nRow = y * nStride;
-        int nRowDown = ((y + 1) % nSrcHeight) * nStride;
         for (int x = 0; x < nWidth; x++) {
+            int nRowDown = ((y + 1) % nSrcHeight) * nStride;
             float fCenter = pData[nRow + x] * (1.0f / 255.0f);
             float fRight = pData[nRow + (x + 1) % nStride] * (1.0f / 255.0f);
             float fDown = pData[nRowDown + x] * (1.0f / 255.0f);
@@ -2781,10 +2801,10 @@ Normal* convertHeightFieldToNormalMap(unsigned char* pData, int nWidth, int nHei
             float fDy = (fCenter - fDown) * fScale;
             float fInvLen = 1.0f / sqrtf(fDx * fDx + fDy * fDy + 1.0f);
             Normal* pNormal = &pOut[y * nWidth + x];
-            pNormal->m_bX = static_cast<unsigned char>(fInvLen * 127.0f + 128.0f);
-            pNormal->m_bW = 255;
-            pNormal->m_bZ = static_cast<unsigned char>(fDy * fInvLen * 127.0f + 128.0f);
             pNormal->m_bY = static_cast<unsigned char>(128.0f - fDx * fInvLen * 127.0f);
+            pNormal->m_bZ = static_cast<unsigned char>(fDy * fInvLen * 127.0f + 128.0f);
+            pNormal->m_bW = 255;
+            pNormal->m_bX = static_cast<unsigned char>(fInvLen * 127.0f + 128.0f);
         }
     }
     return pOut;
@@ -2795,10 +2815,6 @@ Normal* convertHeightFieldToNormalMap(unsigned char* pData, int nWidth, int nHei
 Normal* downSampleNormalMap(Normal* pData, int nWidth, int nHeight, int nNewWidth, int nNewHeight)
 {
     Normal* pNew = new Normal[nNewWidth * nNewHeight];
-    if (nHeight < 1) {
-        delete[] pData;
-        return pNew;
-    }
     for (int nY = 0; nY < nHeight; nY += 2) {
         for (int nX = 0; nX < nWidth; nX += 2) {
             const Normal* p1 = &pData[nY * nWidth + nX];
@@ -3402,6 +3418,7 @@ int  ImageRead16bitHeader(char* pszName, int* pA, int* pB, float* pF, int* pC);
 
 // The loader entry point tries the processed reader first, then S3TC when compression is both
 // wanted and available, then the 16-bit reader, then the raw one.
+// EFFECTIVE (K1): both compressed arms share one format chain; the orig's shared block tests 4 first, ours 3.
 __attribute__((noinline))
 void* AurGetImageWrapper(char* pszFile, int* pnWidth, int* pnHeight, int* pnBPP,
                          int* pnCompressedSize, int* pnRasterSize, int* pnTxiSize,
@@ -3428,7 +3445,7 @@ void* AurGetImageWrapper(char* pszFile, int* pnWidth, int* pnHeight, int* pnBPP,
         if (*pnCompressedSize != 0)
         {
 #if KOTOR1  // K1 reports processed formats 5 and 6 as format 10
-            if (static_cast<signed char>(nCode) == 5 || static_cast<signed char>(nCode) == 6)
+            if (*pnBPP == 5 || *pnBPP == 6)
                 *pFormat = static_cast<Aurora::AuroraTextureFormats>(10);
             else if (*pnBPP == 4)
                 *pFormat = static_cast<Aurora::AuroraTextureFormats>(8);
@@ -3451,10 +3468,17 @@ void* AurGetImageWrapper(char* pszFile, int* pnWidth, int* pnHeight, int* pnBPP,
 
         if (pImage != 0)
         {
+#if KOTOR1
+            if (*pnBPP == 4)
+                *pFormat = static_cast<Aurora::AuroraTextureFormats>(8);
+            else if (*pnBPP == 3)
+                *pFormat = static_cast<Aurora::AuroraTextureFormats>(7);
+#else
             if (*pnBPP == 3)
                 *pFormat = static_cast<Aurora::AuroraTextureFormats>(7);
             else if (*pnBPP == 4)
                 *pFormat = static_cast<Aurora::AuroraTextureFormats>(8);
+#endif
             return pImage;
         }
 

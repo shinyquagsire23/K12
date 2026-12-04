@@ -305,12 +305,13 @@ CExoString& CExoString::operator=(const char* str)
 
 int CExoString::Find(char ch, int nStart) const
 {
+    int i;
     if (nStart < 0)
         return -1;
     const char* p = m_sString;
     if (p == NULL)
         return -1;
-    for (int i = nStart; i >= 1; i--) {
+    for (i = nStart; i >= 1; i--) {
         if (*p == '\0')
             return -1;
         p++;
@@ -326,12 +327,13 @@ int CExoString::Find(char ch, int nStart) const
 
 int CExoString::FindNot(char ch, int nStart) const
 {
+    int i;
     if (nStart < 0)
         return -1;
     const char* p = m_sString;
     if (p == NULL)
         return -1;
-    for (int i = nStart; i >= 1; i--) {
+    for (i = nStart; i >= 1; i--) {
         if (*p == '\0')
             return -1;
         p++;
@@ -404,6 +406,7 @@ void CExoString::Format(char* pszFormat, ...)
 
 int CExoString::Find(const CExoString& other, int nStart) const
 {
+    int k;
     const char* h = m_sString;
     if (h == NULL)
         return -1;
@@ -411,7 +414,7 @@ int CExoString::Find(const CExoString& other, int nStart) const
         return -1;
     if (other.m_sString == NULL)
         return -1;
-    for (int k = nStart; k != 0; k--) {
+    for (k = nStart; k != 0; k--) {
         if (*h == '\0')
             return -1;
         h++;
@@ -576,6 +579,7 @@ void CExoString::Insert(const CExoString& other, int nPos)
 
 int CExoString::CompareNoCase(const CExoString& other) const
 {
+    int i;
     const char* p1 = other.m_sString;
     if (p1 == NULL)
         return m_sString == NULL;
@@ -585,7 +589,7 @@ int CExoString::CompareNoCase(const CExoString& other) const
         return 0;
     if (lenOther != GetLength())
         return 0;
-    for (int i = 0; i < lenOther; i++) {
+    for (i = 0; i < lenOther; i++) {
         signed char c1 = p1[i];
         signed char c2 = p2[i];
         if (c1 != c2) {

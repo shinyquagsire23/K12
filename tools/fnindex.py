@@ -150,6 +150,13 @@ def addrof(r):
     return dynsyms(r.game).get(r.mangled)
 
 
+def srcs_at(address, srcs, game=2):
+    """The members of `srcs` (repo-relative paths) whose table rows resolve to `address`: the
+    screens' `--addr` filter. The address lives in this table, not in the source text."""
+    want = {r.src for r in rows() if r.game == game and addrof(r) == address}
+    return [s for s in srcs if os.path.relpath(os.path.join(REPO, s), REPO) in want]
+
+
 def addr(game, mangled):
     """An address from (game, mangled) alone — for a caller holding only a name. Ambiguous for a
     stripped local defined in more than one TU; prefer addrof(row)."""
@@ -649,8 +656,8 @@ def cmd_lines(argv):
                            lines[r.line - 1].strip()[:46])))
     print("rows checked %d, skipped (no bare identifier: Java_/SDL_main/…) %d, STALE %d"
           % (len(rows()), skipped, len(bad)))
-    for r, why in bad[:60]:
-        print("   %-58s:%-6d %s" % (r.src, r.line, why))
+    for r, why in (bad if '--all' in argv else bad[:60]):
+        print("   %-58s:%-6d %s  [%s]" % (r.src, r.line, why, r.mangled))
     return 1 if bad else 0
 
 
@@ -697,6 +704,82 @@ def cmd_strip(argv):
     return 0
 
 
+def _line_map(a, b):
+    """old line (1-based) -> new line for a file edited from text `a` to `b` (lists of lines). A line
+    in an unchanged run moves with it. A line outside one (a replaced or deleted run -- which is also
+    how difflib reports a block MOVED within the file, e.g. v2683's aurmodelrender reorder) is looked
+    up by its context: the old line and the next ones, matched uniquely in the new text, widening the
+    window up to 8 lines. Unresolved lines fall back to the replacement's start; a line past the old
+    EOF stays past the new one."""
+    import difflib
+    m, loose = {}, []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        for k in range(i1, i2):
+            if tag == 'equal':
+                m[k + 1] = j1 + (k - i1) + 1
+            else:
+                m[k + 1] = j1 + 1
+                loose.append(k)
+    if loose:
+        starts = {}
+        for j, t in enumerate(b):
+            if t.strip():
+                starts.setdefault(t, []).append(j)
+        for k in loose:
+            k2 = k                       # a blank anchor (the marker's old slot) rides on the next text
+            while k2 < len(a) and k2 - k < 4 and not a[k2].strip():
+                k2 += 1
+            if k2 >= len(a) or not a[k2].strip():
+                continue
+            cands, hit = starts.get(a[k2], []), []
+            for w in range(1, 9):
+                hit = [j for j in cands if b[j:j + w] == a[k2:k2 + w]]
+                if len(hit) <= 1 or k2 + w >= len(a):
+                    break
+                cands = hit
+            if len(hit) == 1 and hit[0] - (k2 - k) >= 0:
+                m[k + 1] = hit[0] - (k2 - k) + 1
+    return m
+
+
+def _map_line(m, line, na, nb):
+    return nb + 1 if line > na else m.get(line, min(line, nb + 1))
+
+
+def pending_moves(src, rev='HEAD'):
+    """Rows of `src` whose anchor an uncommitted edit has moved: REV's table line mapped through the
+    file's diff REV -> working tree (the `--reanchor` map) differs from the line the table holds now.
+    [] when the file is unchanged since REV or the table already carries the moves. match.py prints
+    a warning from this, so a line-moving edit cannot leave the table stale silently (v2962: 2,695
+    rows had drifted since 2026-11-16 because nothing ran `--reanchor`)."""
+    import difflib, subprocess
+    rel = os.path.relpath(os.path.join(REPO, src), REPO)
+
+    def git(*a):
+        return subprocess.run(['git', *a], cwd=REPO, capture_output=True, text=True)
+    old_src = git('show', '%s:%s' % (rev, rel))
+    if old_src.returncode:
+        return []
+    a = old_src.stdout.split('\n')
+    b = open(os.path.join(REPO, rel), encoding='utf-8', errors='replace').read().split('\n')
+    if a == b:
+        return []
+    old = {}
+    for l in git('show', rev + ':' + os.path.relpath(TSV, REPO)).stdout.split('\n'):
+        f = l.split('\t')
+        if len(f) == 5 and not l.startswith('#') and f[2] == rel:
+            old.setdefault((f[0], f[1]), int(f[3]))
+    m = _line_map(a, b)
+    out = []
+    for r in rows_for(rel, (1, 2)):
+        key = (('KOTOR%d' % r.game) if isinstance(r.game, int) else r.game, r.mangled)
+        if key in old:
+            want = _map_line(m, old[key], len(a), len(b))
+            if want != r.line:
+                out.append((r.mangled, r.line, want))
+    return out
+
+
 def cmd_reanchor(argv):
     """Line anchors are positions in the TEXT, so an edit that adds or removes lines above a row
     moves it (the decomment sweep after v2236 left 13,121 of 15,084 rows STALE). Each row's line in
@@ -735,13 +818,9 @@ def cmd_reanchor(argv):
         if f[2] not in maps:
             a = git('show', '%s:%s' % (rev, key[2])).split('\n')
             b = open(os.path.join(REPO, f[2]), encoding='utf-8', errors='replace').read().split('\n')
-            m = {}
-            for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
-                for k in range(i1, i2):
-                    m[k + 1] = j1 + (k - i1) + 1 if tag == 'equal' else j1 + 1
-            maps[f[2]] = (m, len(b))
-        m, n = maps[f[2]]
-        new = str(m.get(line, min(line, n + 1)))
+            maps[f[2]] = (_line_map(a, b), len(a), len(b))
+        m, na, n = maps[f[2]]
+        new = str(_map_line(m, line, na, n))
         c['moved' if new != f[3] else 'unchanged'] += 1
         f[3] = new
         text[i] = '\t'.join(f)

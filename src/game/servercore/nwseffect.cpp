@@ -386,9 +386,10 @@ void CGameEffect::UpdateLinked()
 // zero-filled and the last six values land at slots 15..20.
 void CGameEffect::LoadGameEffect(CResGFF* pGff, CResStruct* pStruct)
 {
-    CExoString sValue;
-    int bSuccess;
+    unsigned int i;
     CResStruct sElement;
+    int bSuccess;
+    CExoString sValue;
     CResList sList;
 
     m_effectId = pGff->ReadFieldDWORD64(pStruct, const_cast<char*>("Id"), bSuccess, 0);
@@ -458,7 +459,7 @@ void CGameEffect::LoadGameEffect(CResGFF* pGff, CResStruct* pStruct)
         if (pGff->GetList(&sList, pStruct, const_cast<char*>("IntList")) == 1)
         {
             // The counter is unsigned and the values go through the SetInteger accessor.
-            for (unsigned int i = 0; i < pGff->GetListCount(&sList); i++)
+            for (i = 0; i < pGff->GetListCount(&sList); i++)
             {
                 pGff->GetListElement(&sElement, &sList, i);
                 SetInteger(i, pGff->ReadFieldINT(&sElement, const_cast<char*>("Value"), bSuccess, 0));
@@ -500,6 +501,7 @@ void CGameEffect::LoadGameEffect(CResGFF* pGff, CResStruct* pStruct)
 // is load-only.
 void CGameEffect::SaveGameEffect(CResGFF* pGff, CResStruct* pStruct)
 {
+    unsigned int i;
     CResStruct sElement;
     CResList sList;
 
@@ -523,7 +525,7 @@ void CGameEffect::SaveGameEffect(CResGFF* pGff, CResStruct* pStruct)
     {
         pGff->AddList(&sList, pStruct, const_cast<char*>("IntList"));
         // The counter is unsigned, matching the member.
-        for (unsigned int i = 0; i < static_cast<unsigned int>(m_numIntegers); i++)
+        for (i = 0; i < static_cast<unsigned int>(m_numIntegers); i++)
         {
             pGff->AddListElement(&sElement, &sList, 3);
             pGff->WriteFieldINT(&sElement, GetInteger(i), const_cast<char*>("Value"));

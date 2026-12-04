@@ -582,6 +582,13 @@ int MovieMessageHandler(void* hWnd, unsigned int msg, unsigned int wParam, int l
 {
     switch (msg)
     {
+    case WM_SYSKEYDOWN:
+        if (wParam != VK_F4 || (lParam & KEYDATA_ALTDOWN) == 0)
+            break;
+        if (g_hWnd != 0)
+            PostMessageA(g_hWnd, WM_CLOSE, 0, 0);
+        break;
+
     case WM_ACTIVATEAPP:
         if (wParam == 0 && g_pAsyncMoviePlayer != 0 && g_pAsyncMoviePlayer->m_bShuttingDown == 0)
         {
@@ -595,13 +602,6 @@ int MovieMessageHandler(void* hWnd, unsigned int msg, unsigned int wParam, int l
             break;
         if (g_pAsyncMoviePlayer != 0)
             g_pAsyncMoviePlayer->CancelMovie(0, 0);
-        break;
-
-    case WM_SYSKEYDOWN:
-        if (wParam != VK_F4 || (lParam & KEYDATA_ALTDOWN) == 0)
-            break;
-        if (g_hWnd != 0)
-            PostMessageA(g_hWnd, WM_CLOSE, 0, 0);
         break;
 
     case WM_SYSKEYUP:
@@ -642,6 +642,13 @@ int64_t MovieMessageHandler(HWND__* hWnd, unsigned int msg, unsigned long long w
 {
     switch (msg)
     {
+    case WM_SYSKEYDOWN:
+        if (wParam != VK_F4 || (lParam & KEYDATA_ALTDOWN) == 0)
+            break;
+        if (g_hWnd != 0)
+            PostMessageA(g_hWnd, WM_CLOSE, 0, 0);
+        break;
+
     case WM_ACTIVATEAPP:
         if (wParam != 0)
         {
@@ -663,13 +670,6 @@ int64_t MovieMessageHandler(HWND__* hWnd, unsigned int msg, unsigned long long w
             break;
         if (g_pAsyncMoviePlayer != 0)
             g_pAsyncMoviePlayer->CancelMovie(0, 0);
-        break;
-
-    case WM_SYSKEYDOWN:
-        if (wParam != VK_F4 || (lParam & KEYDATA_ALTDOWN) == 0)
-            break;
-        if (g_hWnd != 0)
-            PostMessageA(g_hWnd, WM_CLOSE, 0, 0);
         break;
 
     case WM_SYSKEYUP:
@@ -698,12 +698,17 @@ int64_t MovieMessageHandler(HWND__* hWnd, unsigned int msg, unsigned long long w
         return 0;
 
     case WM_LBUTTONDOWN:
+        return 0;
     case WM_LBUTTONDBLCLK:
+        return 0;
     case WM_RBUTTONDOWN:
+        return 0;
     case WM_RBUTTONDBLCLK:
         return 0;
 
     case MOVIEMSG_WINDOWPOSCHANGING:     // re-posted from the render window
+        delete reinterpret_cast<MovieWinPos*>(lParam);
+        return 0;
     case MOVIEMSG_WINDOWPOSCHANGED:
         delete reinterpret_cast<MovieWinPos*>(lParam);
         return 0;

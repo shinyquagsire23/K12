@@ -134,8 +134,6 @@ void DecodeColorBlock(unsigned int* pDst, DXTColBlock* pBlock, int nX, int nY,
                       unsigned int* pColor2, unsigned int* pColor3)
 {
     int nW = (nX < 4) ? nX : 4;
-    if (nY < 1)
-        return;
     int nH = (nY < 4) ? nY : 4;
 
     for (int y = 0; y < nH; y++)
@@ -161,8 +159,6 @@ void DecodeColorBlock16(unsigned short* pDst, DXTColBlock* pBlock, int nX, int n
                         unsigned short* pColor2, unsigned short* pColor3)
 {
     int nW = (nX < 4) ? nX : 4;
-    if (nY < 1)
-        return;
     int nH = (nY < 4) ? nY : 4;
 
     for (int y = 0; y < nH; y++)
@@ -192,8 +188,6 @@ void DecodeAlphaExplicit(unsigned int* pDst, DXTAlphaBlockExplicit* pBlock, int 
     DXTAlphaBlockExplicit aBlock = *pBlock;
 
     int nW = (nX < 4) ? nX : 4;
-    if (nY < 1)
-        return;
     int nH = (nY < 4) ? nY : 4;
 
     for (int y = 0; y < nH; y++)
@@ -220,8 +214,6 @@ void DecodeAlphaExplicit16(unsigned short* pDst, DXTAlphaBlockExplicit* pBlock, 
     DXTAlphaBlockExplicit aBlock = *pBlock;
 
     int nW = (nX < 4) ? nX : 4;
-    if (nY < 1)
-        return;
     int nH = (nY < 4) ? nY : 4;
 
     unsigned int nAlpha = 0;
@@ -245,6 +237,8 @@ void DecodeAlphaExplicit16(unsigned short* pDst, DXTAlphaBlockExplicit* pBlock, 
 void DecodeAlpha3BitLinear(unsigned int* pDst, DXTAlphaBlock3BitLinear* pBlock, int nX, int nY,
                            unsigned int nMask)
 {
+    int x;
+    int y;
     unsigned char aIndex[4][4] = {{0}};
     unsigned short aPalette[8] = {0};
     Color8888 aValues[4][4] = {};
@@ -294,13 +288,13 @@ void DecodeAlpha3BitLinear(unsigned int* pDst, DXTAlphaBlock3BitLinear* pBlock, 
     int nH = (nY < 4) ? nY : 4;
     int nW = (nX < 4) ? nX : 4;
 
-    for (int y = 0; y < nH; y++)
+    for (y = 0; y < nH; y++)
         for (int x = 0; x < nW; x++)
             aValues[y][x].a = static_cast<unsigned char>(aPalette[aIndex[y][x]]);
 
-    for (int y = 0; y < nH; y++)
+    for (y = 0; y < nH; y++)
     {
-        for (int x = 0; x < nW; x++)
+        for (x = 0; x < nW; x++)
         {
             *pDst &= nMask;
             *pDst |= *reinterpret_cast<unsigned int*>(&aValues[y][x]);
@@ -453,6 +447,8 @@ unsigned char* DecompressDXT3_4444(unsigned char* pSrc, unsigned int nWidth, uns
 unsigned char* DecompressDXT1_1555(unsigned char* pSrc, unsigned int nWidth, unsigned int nHeight,
                                    unsigned int nSrcStride)
 {
+    unsigned int x;
+    unsigned int y;
     unsigned char* pBuf = new unsigned char[nWidth * nHeight * 2];
 
     unsigned int nBlocksW = nWidth >> 2;
@@ -466,10 +462,10 @@ unsigned char* DecompressDXT1_1555(unsigned char* pSrc, unsigned int nWidth, uns
 
     Color8888 col0, col1, col2, col3;
     Color1555 c16_0, c16_1, c16_2, c16_3;
-    for (unsigned int y = 0; y < nBlocksH; y++)
+    for (y = 0; y < nBlocksH; y++)
     {
         DXTColBlock* pBlock = reinterpret_cast<DXTColBlock*>(reinterpret_cast<uintptr_t>(pSrc) + nStride * y);
-        for (unsigned int x = 0; x < nBlocksW; x++, pBlock++)
+        for (x = 0; x < nBlocksW; x++, pBlock++)
         {
             GetColorBlockColors(pBlock, &col0, &col1, &col2, &col3, true);
             unsigned short* pDst = reinterpret_cast<unsigned short*>(reinterpret_cast<uintptr_t>(pBuf) + x * 8 + y * 4 * nWidth * 2);
@@ -552,6 +548,8 @@ unsigned char* DecompressDXT1_565(unsigned char* pSrc, unsigned int nWidth, unsi
 unsigned char* DecompressDXT3_8888(unsigned char* pSrc, unsigned int nWidth, unsigned int nHeight,
                                    unsigned int nSrcStride)
 {
+    unsigned int x;
+    unsigned int y;
     unsigned char* pBuf = new unsigned char[nWidth * nHeight * 4];
 
     unsigned int nBlocksW = nWidth >> 2;
@@ -570,10 +568,10 @@ unsigned char* DecompressDXT3_8888(unsigned char* pSrc, unsigned int nWidth, uns
     col0.r = col0.g = col0.b = 0xff;
     unsigned int nAlphaZero = *reinterpret_cast<unsigned int*>(&col0);
 
-    for (unsigned int y = 0; y < nBlocksH; y++)
+    for (y = 0; y < nBlocksH; y++)
     {
         DXTColBlock* pBlock = reinterpret_cast<DXTColBlock*>(reinterpret_cast<uintptr_t>(pSrc) + nStride * y);
-        for (unsigned int x = 0; x < nBlocksW; x++)
+        for (x = 0; x < nBlocksW; x++)
         {
             DXTAlphaBlockExplicit* pAlphaBlock = reinterpret_cast<DXTAlphaBlockExplicit*>(pBlock);
             pBlock++;

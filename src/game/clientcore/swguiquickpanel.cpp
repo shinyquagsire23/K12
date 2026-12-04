@@ -34,6 +34,7 @@ void AspyrAddButtonIcon(CSWGuiButton* pButton, char nIcon);
 CSWGuiQuickPanel::CSWGuiQuickPanel(CSWGuiManager* pGuiManager, CSWCCreature* pCreature)
     : CSWGuiPanel(pGuiManager)
 {
+    int i;
     CExoString s;
 
     m_pCreature = pCreature;
@@ -41,7 +42,7 @@ CSWGuiQuickPanel::CSWGuiQuickPanel(CSWGuiManager* pGuiManager, CSWCCreature* pCr
     StartLoadFromLayout(CResRef("QUICKPNL"));
     InitControl(m_lblDecoration, CExoString("LBL_DECORATION"), 1);
 
-    for (int i = 0; i < 3; i++)
+    for (i = 0; i < 3; i++)
     {
         s.Format(const_cast<char*>("LBL_%d"), i + 1);
         InitControl(m_aHilights[i], s, 1);
@@ -96,13 +97,14 @@ CSWGuiQuickPanel::CSWGuiQuickPanel(CSWGuiManager* pGuiManager, CSWCCreature* pCr
 CSWGuiQuickPanel::CSWGuiQuickPanel(CSWGuiManager* pGuiManager, CSWCCreature* pCreature)
     : CSWGuiPanel(pGuiManager)
 {
+    int i;
     CExoString s;
 
     m_pCreature = pCreature;
 
     StartLoadFromLayout(CResRef("QUICKPNL_p"), 0, 1, 1);
 
-    for (int i = 0; i < 3; i++)
+    for (i = 0; i < 3; i++)
     {
         s.Format(const_cast<char*>("LBL_%d"), i + 1);
         InitControl(m_aHilights[i], s, 1, 1, 0, 0, 0);
@@ -218,6 +220,7 @@ void CSWGuiQuickPanel::OnCancelPressed(CSWGuiControl* pControl)
 // disabled.
 void CSWGuiQuickPanel::SetState(int nState)
 {
+    int i;
 #if KOTOR1
     // K1 recolours only the current row, in yellow; the others keep their colours.
     m_nState = nState;
@@ -226,7 +229,7 @@ void CSWGuiQuickPanel::SetState(int nState)
     m_btnBack.SetEnabled(nState != 0);
     m_btnBack.m_text.m_params.SetColor(vBack);
 
-    for (int i = 0; i < 3; i++)
+    for (i = 0; i < 3; i++)
     {
         if (i == m_nState)
         {
@@ -256,7 +259,7 @@ void CSWGuiQuickPanel::SetState(int nState)
     m_btnBack.m_text.m_params.SetColor(nState == 0 ? CGuiInGame::DISABLED_TEXT
                                                    : CGuiInGame::COLOR_NEW_TEXT);
 
-    for (int i = 0; i < 3; i++)
+    for (i = 0; i < 3; i++)
     {
         if (i == m_nState)
         {
@@ -308,6 +311,7 @@ void CSWGuiQuickPanel::OnPanelAdded()
 // derived skill ranks.
 void CSWGuiQuickPanel::DoQuickStats()
 {
+    int i;
     uint64_t nClass = m_pCreature->m_pStats->GetClass(m_pCreature->m_pStats->m_nNumClasses - 1);
 
     CSWClass* pClass = &g_pRules->m_paClasses[nClass & 0xff];
@@ -328,7 +332,7 @@ void CSWGuiQuickPanel::DoQuickStats()
 #endif
     static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->AddDefaultPackageFeats(static_cast<int>(nClass), &aFeats, 1, 1);
 
-    for (int i = 0; i < aFeats.m_count; i++)
+    for (i = 0; i < aFeats.m_count; i++)
     {
         CSWCCreatureStats* pStats = m_pCreature->m_pStats;
         unsigned short nFeat = aFeats.m_pArray[i];
@@ -351,6 +355,10 @@ void CSWGuiQuickPanel::HandleInputEvent(int type, int val)
     {
         switch (type)
         {
+        case INPUTEVENT_GUI_START:
+            m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
+            break;
+
         case INPUTEVENT_GUI_B:
         case INPUTEVENT_GUI_BACK:
             m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
@@ -376,10 +384,6 @@ void CSWGuiQuickPanel::HandleInputEvent(int type, int val)
             break;
         }
 #endif
-
-        case INPUTEVENT_GUI_START:
-            m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
-            break;
 
         default:
             break;

@@ -189,7 +189,8 @@ CExoString CExoRandInternal::GetString(unsigned short nID)
     memcpy(pBuf, m_pEntropyRing, nID);  // idiom-exempt: nID is the caller's byte count, not an object size
 #endif
 
-    for (int i = 1; i < nBlocks; i++)
+    int i;
+    for (i = 1; i < nBlocks; i++)
     {
         for (int k = 0; k < nID; k++)
             pBuf[k] ^= m_pEntropyRing[k + i * nID];

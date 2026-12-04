@@ -24,6 +24,10 @@
 #include "tutorial.h"
 #include "exostringinline.h"
 
+#if KOTOR1 && !defined(K2_UI_TOUCH)
+#include "port/sdlapi.h"
+#endif
+
 #if KOTOR1
 void IosAddButtonIcon(CSWGuiButton* pButton, char nIcon);  // the platform's button glyph
 #endif
@@ -63,14 +67,18 @@ CSWGuiScriptSelect::CSWGuiScriptSelect(CSWGuiManager* pGuiManager)
 
     CExoArrayList<CSWGuiControl*> buttons;
     CSWGuiButtonToggle* pTemplate = static_cast<CSWGuiButtonToggle*>(m_listBox.m_pProtoItem);
-    int nSize;
 
     C2DA* p2DA = new C2DA(CResRef("aiscripts"), 0);
     p2DA->Load2DArray();
 
-    nSize = p2DA->m_nRows;
+#if KOTOR1
+    buttons.SetSize(p2DA->m_nRows);
+    m_aScripts.SetSize(p2DA->m_nRows);
+#else
+    int nSize = p2DA->m_nRows;
     buttons.SetSize(nSize);
     m_aScripts.SetSize(nSize);
+#endif
 
     int64_t i;
     for (i = 0; i < p2DA->m_nRows; i++)
@@ -125,6 +133,10 @@ CSWGuiButtonToggle* CSWGuiScriptSelect::CreateOption(uint64_t nStrRef,
 
     // Only the height is taken; x, y and the width stay zero.
     extent.h = pTemplate->GetIdealHeight();
+#if KOTOR1 && !defined(K2_UI_TOUCH)
+    // pc / xbox: the PC prototype's height is in the 480-line layout's units.
+    extent.h = static_cast<int>(static_cast<float>(g_SDL_mode.h) / 480.0f * static_cast<float>(extent.h));
+#endif
     pButton->SetExtent(extent);
 
     pButton->AddEvent(SWGUIEVENT_FOCUS, this, pMethod);
@@ -228,6 +240,7 @@ void CSWGuiScriptSelect::SetDescription(unsigned int nStrRef)
 // row whose AI state matches the creature's current one.
 void CSWGuiScriptSelect::SetCreatureID(unsigned long long nCreatureId)
 {
+    int64_t i;
     CSWSCreature* pCreature =
         g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(nCreatureId);
     if (pCreature == 0)
@@ -237,11 +250,8 @@ void CSWGuiScriptSelect::SetCreatureID(unsigned long long nCreatureId)
     }
     m_nCreatureId = nCreatureId;
 
-    if (m_aScripts.m_count < 1)
-        return;
-
-    unsigned short nAIState = pCreature->m_pStats->m_aiState;
-    for (int64_t i = 0; i < m_aScripts.m_count; i++)
+    int nAIState = pCreature->m_pStats->m_aiState;
+    for (i = 0; i < m_aScripts.m_count; i++)
     {
         if (m_aScripts.m_pArray[i].m_nAIState == nAIState)
         {

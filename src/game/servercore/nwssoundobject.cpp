@@ -7,6 +7,8 @@ enum {
 };
 #include "nwssoundobject.h"
 #include "CExoArrayListImpl.h"
+#include "serveraimaster.h"
+#include "nwscript.h"
 
 CSWSSoundObject::CSWSSoundObject(unsigned long long objectId)
     : CSWSObject(CGameObject::OBJECT_TYPE_SOUND, objectId, 0) {
@@ -44,10 +46,20 @@ void CSWSSoundObject::AIUpdate() {
 void CSWSSoundObject::EventHandler(unsigned int eventType, unsigned long long a2, void* a3,
                                      unsigned int a4, unsigned int a5) {
                                          K2_UNUSED(eventType); K2_UNUSED(a2); K2_UNUSED(a3); K2_UNUSED(a4); K2_UNUSED(a5);
+#ifdef K2_FIX_ENGINE_BUGS
+    if (eventType == static_cast<unsigned int>(CServerAIMaster::EVENT_TIMED_EVENT)) {
+        if (a3 != 0) {
+            g_pVirtualMachine->RunScriptSituation(a3, m_objectId, 1);
+        }
+    } else {
+        g_pAppManager->m_pServerExoApp->GetServerAIMaster()->DeleteEventData(eventType, a3);
+    }
+#endif
 }
 
-CSWSObjectArrayStub CSWSSoundObject::GetPeopleInSoundRange() {
-    return {};
+// The original returns an empty list.
+CExoArrayList<unsigned long long> CSWSSoundObject::GetPeopleInSoundRange() {
+    return CExoArrayList<unsigned long long>();
 }
 
 void CSWSSoundObject::RemoveFromArea() {
@@ -73,7 +85,7 @@ void* CSWSSoundObject::GetClientSoundObject() {
     return (*ppMgr)->m_pClientExoApp->GetSoundObjectByGameObjectID(clientId);
 }
 
-void CSWSSoundObject::FadeAndStop(unsigned int fadeTime) {
+void CSWSSoundObject::FadeAndStop(uint32_l_t fadeTime) {
     m_active = 0;
     CSWCSoundObject* pClientObj = static_cast<CSWCSoundObject*>(GetClientSoundObject());
     if (pClientObj != 0) {
@@ -250,9 +262,11 @@ void CSWSSoundObject::Save(CResGFF* pGFF, CResStruct* pStruct) {
 // Reads the GFF fields Save writes, keeping the current value for any field the file omits.
 // Returns the last read's success flag.
 int CSWSSoundObject::Load(CResGFF* pGFF, CResStruct* pStruct) {
+    int i;
     Vector pos = {};
     CResList soundsList;
     int bSuccess;
+    CResStruct soundStruct;
     CResRef rr;
 
     SetTag(pGFF->ReadFieldCExoString(pStruct, const_cast<char*>("Tag"), bSuccess, m_sTag));
@@ -282,8 +296,7 @@ int CSWSSoundObject::Load(CResGFF* pGFF, CResStruct* pStruct) {
 
     if (pGFF->GetList(&soundsList, pStruct, const_cast<char*>("Sounds"))) {
         int count = pGFF->GetListCount(&soundsList);
-        for (int i = 0; i < count; i++) {
-            CResStruct soundStruct;
+        for (i = 0; i < count; i++) {
             if (pGFF->GetListElement(&soundStruct, &soundsList, i)) {
                 rr = pGFF->ReadFieldCResRef(&soundStruct, const_cast<char*>("Sound"), bSuccess, CResRef(""));
                 if (bSuccess)

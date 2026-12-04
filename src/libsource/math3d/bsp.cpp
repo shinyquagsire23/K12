@@ -170,6 +170,7 @@ void BSPTraverse(BSPNode* pNode, const Vector& v, float fRadius,
 void BSPTraverseVolumeApprox(BSPNode* pNode, const Vector& v, List<Plane>& planes,
                              void (*pfnCallback)(BSPNode*, void*, List<Plane>&), void* pData)
 {
+    int i;
     if (!pNode)
         return;
 
@@ -185,12 +186,12 @@ void BSPTraverseVolumeApprox(BSPNode* pNode, const Vector& v, List<Plane>& plane
     // its positive side sets the first flag but is only recorded once the second is already known,
     // and the other way round. A candidate that bounds only one side records the opposite list.
     // Both flags set means the node's volume is fully bounded and the walk stops where it is.
-    bool bBound40 = false;
-    bool bBound50 = false;
+    int bBound40 = 0;
+    int bBound50 = 0;
 
     // Descending so that an Add which has to grow a list cannot invalidate the index for the rest
     // of the scan.
-    for (int i = planes.m_count - 1; i >= 0; i--)
+    for (i = planes.m_count - 1; i >= 0; i--)
     {
         int nMask = RFaceSplitTest(pNode->m_lVerts, planes.m_pData[i]);
 
@@ -207,18 +208,18 @@ void BSPTraverseVolumeApprox(BSPNode* pNode, const Vector& v, List<Plane>& plane
         {
             if (fDot > 0.0f)
             {
-                bBound40 = true;
+                bBound40 = 1;
                 if (!bBound50)
                     pNode->m_lBackPlanes.Add(planes.m_pData[i]);
             }
             else
             {
-                bBound50 = true;
+                bBound50 = 1;
                 if (!bBound40)
                     pNode->m_lFrontPlanes.Add(planes.m_pData[i]);
             }
         }
-        if (nMask == 1)
+        else if (nMask == 1)
         {
             if (fDot > 0.0f)
             {

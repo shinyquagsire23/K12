@@ -767,6 +767,7 @@ void CSWGuiAbilitiesCharGen::OnAcceptButton()
 // bonus the player is never charged for. Every row is then repainted and the counter zeroed.
 void CSWGuiAbilitiesCharGen::OnRecommendButton()
 {
+    int i;
     if (m_nMode == 0)
     {
         CSWCCreatureStats* pStats = m_pCreature->m_pStats;
@@ -801,7 +802,7 @@ void CSWGuiAbilitiesCharGen::OnRecommendButton()
     m_nPoints = 0;
     m_lblPoints.m_text.m_params.SetText(CExoString(0));
 
-    for (int i = 0; i < 6; i++)
+    for (i = 0; i < 6; i++)
     {
         m_aPointsButtons[i].m_text.m_params.SetText(CExoString(m_anStatValues[i]));
 

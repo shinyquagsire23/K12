@@ -268,11 +268,12 @@ void CSWCObject::RemoveTopFireForgetAnimation()
 // Pops as many entries as the stack could hold; the pops past the bottom are no-ops.
 void CSWCObject::RemoveAllFireForgetAnimations()
 {
+    unsigned int i;
 #if KOTOR1
     unsigned int nCapacity = m_nFireForgetCapacity;
-    for (unsigned int i = 0; i < nCapacity; i++)
+    for (i = 0; i < nCapacity; i++)
 #else
-    for (unsigned int i = 0; i < m_nFireForgetCapacity; i++)
+    for (i = 0; i < m_nFireForgetCapacity; i++)
 #endif
         RemoveTopFireForgetAnimation();
 }
@@ -791,7 +792,12 @@ char CSWCObject::GetReticlePoint(Vector& v)
         if (pPart != 0) {
             pPart->GetWorld(v, qIdentity);
             CAurCamera* pCamera = g_pAppManager->m_pClientExoApp->GetModuleCamera();
+#if KOTOR1
+            Quaternion qOrientation = pCamera->GetOrientation();
+            Vector vDir = -qOrientation.zdir();
+#else
             Vector vDir = -pCamera->GetOrientation().zdir();
+#endif
             float fPoint = dot(v, vDir);
             float fCam = dot(vDir, pCamera->GetPosition());
             char nRet = !(fPoint > fCam) ? 2 : 1;
@@ -1100,18 +1106,16 @@ void CSWCObject::SetObjectVisibilityOnSetArea(CSWCArea* pArea)
         return;
     }
     vPosition = m_position;
-    unsigned char bVisible;
     if (m_position != Vector() && pArea->GetObjectsAtPositionVisible(vPosition) != 0)
     {
         SetFadeState(1);
-        bVisible = 1;
+        SetDesiredFadeState(1, 0, 0, 0);
     }
     else
     {
         SetFadeState(0);
-        bVisible = 0;
+        SetDesiredFadeState(0, 0, 0, 0);
     }
-    SetDesiredFadeState(bVisible, 0, 0, 0);
 }
 
 // Resolves the environment-map resref and forwards it to the model. "DEFAULT" pulls the area's
@@ -1355,6 +1359,7 @@ int CSWCObject::AnimationLooping(unsigned short a)
 // The second parameter is unused.
 int CSWCObject::SetAnimation(unsigned short nAnimation, int b, int nForce)
 {
+    unsigned int i;
     K2_UNUSED(b);
     // 1. A dead or dying creature accepts only the death/dead-idle animations.
     if (g_pAppManager->m_pServerExoApp != 0 && AsSWCCreature() != 0)
@@ -1472,7 +1477,7 @@ int CSWCObject::SetAnimation(unsigned short nAnimation, int b, int nForce)
 
             // 8. Drop everything queued on the fire-forget stack, then map the animation pair onto
             //    the id the fire-forget and attack-data machinery below wants.
-            for (unsigned int i = 0; i < m_nFireForgetCapacity; i++)
+            for (i = 0; i < m_nFireForgetCapacity; i++)
                 RemoveTopFireForgetAnimation();
 
             int nId = nPauseReady;
@@ -1638,7 +1643,7 @@ int CSWCObject::SetAnimation(unsigned short nAnimation, int b, int nForce)
         // Shared by both arms: a stationary, non-looping current animation with work outstanding
         // holds the new one off entirely.
         if (AnimationLooping(m_currentAnimation) == 0 &&
-            AnimationStationary(m_currentAnimation) != 0 && m_nFireForgetTimeLeftMs > 0)
+            AnimationStationary(m_currentAnimation) == 1 && m_nFireForgetTimeLeftMs > 0)
             return 1;
     }
 
@@ -1744,7 +1749,7 @@ int CSWCObject::AnimationFireAndForget(unsigned short a)
 // two special ranges outright, otherwise the animations.2da looping column must be non-zero.
 void CSWCObject::SetLoopingAnimation(unsigned short a)
 {
-    if (AnimationLooping(a))
+    if (AnimationLooping(a) == 1)
         m_loopingAnimation = a;
 }
 

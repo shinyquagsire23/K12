@@ -51,13 +51,7 @@ CNetLayer::CNetLayer()
 CNetLayer::~CNetLayer()
 {
     if (m_bInitialized == 1)
-    {
-        if (m_bServerModeActive == 1) m_bServerModeActive = 0;
-        CNetLayer* pPeer = m_pDestNetLayer;
-        if (pPeer) pPeer->m_pDestNetLayer = 0;
-        if (g_pcTmpNetLayer == this) g_pcTmpNetLayer = m_pDestNetLayer;
-        m_bInitialized = 0;
-    }
+        ShutDown();
 }
 
 bool CNetLayer::ShutDown()
@@ -316,8 +310,7 @@ int CNetLayer::HandleBNCRMessage(unsigned int a, unsigned char* data, unsigned i
 void CNetLayer::ProcessReceivedFrames(int bProcess)
 {
     if (!bProcess) return;
-    if (m_nReadPos == m_nWritePos) return;
-    do
+    while (m_nReadPos != m_nWritePos)
     {
         unsigned int offset = static_cast<unsigned int>(m_nReadPos);
         if (offset >= FRAME_RING_SIZE)
@@ -339,7 +332,7 @@ void CNetLayer::ProcessReceivedFrames(int bProcess)
             m_pApp->HandleMessage(0, payload, len, 0);
         }
         m_nReadPos = nextPos;
-    } while (m_nReadPos != m_nWritePos);
+    }
 }
 
 int CNetLayer::NonWindowMessages(unsigned int a, unsigned char* data, unsigned int len)
@@ -473,7 +466,7 @@ int CNetLayer::SendMessageToPlayer(unsigned int playerId, unsigned char* data, u
             len, c0, r0, c1, r1, c2, r2, c3, r3, c4, r4, c5, r5, c6, r6, c7, r7);
     }
 
-    *reinterpret_cast<unsigned int*>(m_pDestNetLayer->m_abFrameBuffer + writePos) = len;  // raw-offset: network frame buffer
+    memcpy(m_pDestNetLayer->m_abFrameBuffer + writePos, &len, sizeof(len));
     memcpy(m_pDestNetLayer->m_abFrameBuffer + payloadOff, data, len);  // idiom-exempt: runtime length (caller-supplied message size, no compile-time size)
     m_pDestNetLayer->m_nWritePos = nextPos;
     return 1;

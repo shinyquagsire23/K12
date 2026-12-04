@@ -17,6 +17,9 @@ public:
 
     void SetNumSamplePoints(int nCount);
     void SetSamplePoint(int nIndex, float fMagnitude, float fTime);
+#if defined(__arm__)  // both armv7 builds call it from every same-TU site; the arm64 builds inline it
+    __attribute__((noinline))
+#endif
     float GetMagnitude(float fSamplePoint, int bLoop);
 };
 

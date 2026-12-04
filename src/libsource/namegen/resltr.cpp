@@ -29,13 +29,15 @@ CResLTR::~CResLTR()
 // EFFECTIVE: the hoisted bigram null tests use the opposite cset/tbz polarity.
 int CResLTR::OnResourceFreed()
 {
+    uint64_t j;
+    uint64_t i;
     m_bLoaded = 0;
 
     if (m_pUnigram[0]) { delete m_pUnigram[0]; m_pUnigram[0] = 0; }
     if (m_pUnigram[1]) { delete m_pUnigram[1]; m_pUnigram[1] = 0; }
     if (m_pUnigram[2]) { delete m_pUnigram[2]; m_pUnigram[2] = 0; }
 
-    for (uint64_t i = 0; i < m_pHeader->m_nCodeCount; i++) {
+    for (i = 0; i < m_pHeader->m_nCodeCount; i++) {
         if (m_pBigram[0] && m_pBigram[0][i]) delete m_pBigram[0][i];
         if (m_pBigram[1] && m_pBigram[1][i]) delete m_pBigram[1][i];
         if (m_pBigram[2] && m_pBigram[2][i]) delete m_pBigram[2][i];
@@ -44,8 +46,8 @@ int CResLTR::OnResourceFreed()
     if (m_pBigram[1]) { delete m_pBigram[1]; m_pBigram[1] = 0; }
     if (m_pBigram[2]) { delete m_pBigram[2]; m_pBigram[2] = 0; }
 
-    for (uint64_t i = 0; i < m_pHeader->m_nCodeCount; i++) {
-        for (uint64_t j = 0; j < m_pHeader->m_nCodeCount; j++) {
+    for (i = 0; i < m_pHeader->m_nCodeCount; i++) {
+        for (j = 0; j < m_pHeader->m_nCodeCount; j++) {
             if (m_pTrigram[0][i][j]) delete m_pTrigram[0][i][j];
             if (m_pTrigram[1][i][j]) delete m_pTrigram[1][i][j];
             if (m_pTrigram[2][i][j]) delete m_pTrigram[2][i][j];

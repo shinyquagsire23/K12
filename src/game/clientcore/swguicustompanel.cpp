@@ -34,6 +34,7 @@ void AspyrAddButtonIcon(CSWGuiButton* pButton, char nIcon);
 CSWGuiCustomPanel::CSWGuiCustomPanel(CSWGuiManager* pGuiManager, CSWCCreature* pCreature)
     : CSWGuiPanel(pGuiManager)
 {
+    int i;
     CExoString s;
 
     m_pGuiManager = g_pAppManager->m_pClientExoApp->GetSWGuiManager();
@@ -47,7 +48,7 @@ CSWGuiCustomPanel::CSWGuiCustomPanel(CSWGuiManager* pGuiManager, CSWCCreature* p
     StartLoadFromLayout(CResRef("CUSTPNL_p"), 0, 1, 1);
 #endif
 
-    for (int i = 0; i < 6; i++)
+    for (i = 0; i < 6; i++)
     {
         s.Format(const_cast<char*>("LBL_%d"), i + 1);
         InitControl(m_aHilights[i], s, 1, 1, 0, 0, 0);
@@ -126,6 +127,7 @@ CSWGuiCustomPanel::CSWGuiCustomPanel(CSWGuiManager* pGuiManager, CSWCCreature* p
 // live-text/green and rows before it disabled-text/green, with every non-current row disabled.
 void CSWGuiCustomPanel::SetState(int nState)
 {
+    int i;
 #if KOTOR1
     // K1 paints the commit button and the current step with the global blue/yellow pair; earlier
     // and later steps keep their colours and are only switched off.
@@ -142,7 +144,7 @@ void CSWGuiCustomPanel::SetState(int nState)
         m_btnBack.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
     }
 
-    for (int i = 0; i < 6; i++)
+    for (i = 0; i < 6; i++)
     {
         if (i == m_nCurrentRow)
         {
@@ -181,7 +183,7 @@ void CSWGuiCustomPanel::SetState(int nState)
         m_btnBack.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_TEXT);
     }
 
-    for (int i = 0; i < 6; i++)
+    for (i = 0; i < 6; i++)
     {
         if (i == m_nCurrentRow)
         {

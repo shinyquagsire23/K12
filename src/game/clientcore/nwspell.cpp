@@ -161,6 +161,8 @@ CSWSpellArray::~CSWSpellArray()
 // own Get*Entry call straight into the row.
 void CSWSpellArray::Load()
 {
+    int i;
+    int nRow;
     C2DA* pTable = new C2DA(CResRef("SPELLS"), 0);
     pTable->Load2DArray();
 
@@ -168,7 +170,7 @@ void CSWSpellArray::Load()
     m_paSpells = new CSWSpell[m_nCount];
 
     CExoString sValue;
-    for (int nRow = 0; nRow < m_nCount; nRow++)
+    for (nRow = 0; nRow < m_nCount; nRow++)
     {
         int nValue;
 
@@ -359,7 +361,7 @@ void CSWSpellArray::Load()
         m_paSpells[nRow].SetSubRadialSpellCount(static_cast<unsigned char>(nCount));
         if (nCount > 0)
         {
-            for (int i = 0; i < nCount; i++)
+            for (i = 0; i < nCount; i++)
                 m_paSpells[nRow].SetSubRadialSpell(static_cast<unsigned char>(i), anTimes[i]);
         }
 

@@ -6,6 +6,9 @@
 #include "Quaternion.h"
 #include "aurcamera.h"
 #include "AURORA/aurmodel.h"
+#include "auremitter.h"
+#include "AABB.h"
+#include "aurglcore.h"
 #include "aurscene.h"
 #include "aurwindmanager.h"
 #include "aurconsole.h"
@@ -20,6 +23,7 @@
 #include "port/libcbase.h"
 #include "port/libcstring.h"
 #include "port/crtapi.h"
+#include "SWCollisionMesh.h"
 #include "viewer_engine.h"
 
 struct SDL_RWops;
@@ -64,6 +68,8 @@ void newmodel(char* pszName);
 void beginmodelgeom(char* pszName);
 void donemodel(char* pszName);
 void classification(char* pszName);
+void secondaryclassification(char* pszName);
+void ignorefog(char* pszName);
 void newanim(char* pszName);
 char* setsupermodel(char* pszArgs);
 char* setanimationscale(char* pszArgs);
@@ -75,6 +81,8 @@ ConsoleFunc s_conNewModel(const_cast<char*>("newmodel"), newmodel);
 ConsoleFunc s_conBeginModelGeom(const_cast<char*>("beginmodelgeom"), beginmodelgeom);
 ConsoleFunc s_conDoneModel(const_cast<char*>("donemodel"), donemodel);
 ConsoleFunc s_conClassification(const_cast<char*>("classification"), classification);
+ConsoleFunc s_conSecondaryClassification(const_cast<char*>("secondaryclassification"), secondaryclassification);
+ConsoleFunc s_conIgnoreFog(const_cast<char*>("ignorefog"), ignorefog);
 ConsoleFunc s_conNewAnim(const_cast<char*>("newanim"), newanim);
 ConsoleFunc s_conSetSuperModel(const_cast<char*>("setsupermodel"), setsupermodel);
 ConsoleFunc s_conSetAnimationScale(const_cast<char*>("setanimationscale"), setanimationscale);
@@ -414,6 +422,190 @@ int k2view_set_model(const char* pszResRef)
         return 0;
     AttachModel();
     CollectAnimations();
+    return 1;
+}
+
+// ---- the model dump (K2VIEW_DUMP) -----------------------------------------------------------------
+// A loaded model as text, one node a block, whichever format it came from: the binary importer's tree
+// and the text compiler's can be compared (tools/abkit/mdl2ascii.py).
+MdlNode* FindMdlNode(MdlNode* pNode, char* pszName);   // aurmodelparse.cpp
+int GetOffset64(int nOffset, int nType);   // aurmodel.cpp: a binary controller's target in this build
+
+namespace {
+void DumpControllers(FILE* f, MdlNode* pNode, int nKind)
+{
+    for (int i = 0; i < pNode->m_listControllers.m_count; i++) {
+        NewController& c = pNode->m_listControllers.m_pData[i];
+        int nOffset = c.m_target.m_nOffset;
+        // a binary file's controllers carry the PC record's offset until their first use
+        if ((nOffset & NewController::kTargetUnconverted) == NewController::kTargetUnconverted)
+            nOffset = GetOffset64(nOffset & NewController::kTargetOffsetMask, nKind);
+        fprintf(f, " ctl %d kind %d keys %d", nOffset, c.m_keys.m_nKind, c.m_target.m_nKeyCount);
+        int nValues = c.m_keys.m_nKind & NewController::kKeyLayoutMask;
+        if (nValues == NewController::kKeyPackedQuaternion) nValues = 1;
+        if (c.m_keys.m_nKind & NewController::kKeyBezier) nValues *= 3;
+        for (int k = 0; k < c.m_target.m_nKeyCount; k++)
+            fprintf(f, " t %.9g", static_cast<double>(pNode->m_listFloats.m_pData[c.m_keys.m_nTimeIndex + k]));
+        for (int k = 0; k < c.m_target.m_nKeyCount * nValues; k++) {
+            float fValue = pNode->m_listFloats.m_pData[c.m_keys.m_nValueIndex + k];
+            if ((c.m_keys.m_nKind & NewController::kKeyLayoutMask) == NewController::kKeyPackedQuaternion) {
+                unsigned int nBits;
+                __builtin_memcpy(&nBits, &fValue, 4);
+                fprintf(f, " q %08x", nBits);
+            } else {
+                fprintf(f, " v %.9g", static_cast<double>(fValue));
+            }
+        }
+        fprintf(f, "\n");
+    }
+}
+
+void DumpAABB(FILE* f, AABB* p, int nDepth)
+{
+    if (p == 0) return;
+    fprintf(f, " aabb %d idx %d dir %d %.6g %.6g %.6g %.6g %.6g %.6g\n", nDepth, p->m_nIndex, p->m_nDir,
+            static_cast<double>(p->min.x), static_cast<double>(p->min.y), static_cast<double>(p->min.z),
+            static_cast<double>(p->max.x), static_cast<double>(p->max.y), static_cast<double>(p->max.z));
+    DumpAABB(f, p->pChild0, nDepth + 1);
+    DumpAABB(f, p->pChild1, nDepth + 1);
+}
+
+void DumpMesh(FILE* f, MdlNodeTriMesh* p)
+{
+    fprintf(f, " mesh tex %s lm %s verts %d faces %d stride %d flags %x ofs %d %d %d %d %d %d %d sets %d prim %d\n", p->m_szTexture,
+            p->m_szLightmap, static_cast<short>(p->m_nVertexCount), p->m_faces.m_count, p->m_nVertexStride, p->m_uVertexFlags,
+            p->m_nVertexOfs, p->m_nNormalOfs, p->m_nTex0Ofs, p->m_nTex1Ofs, p->m_nTex2Ofs, p->m_nTex3Ofs, p->m_nTangentOfs,
+            p->m_nTexCoordSets, p->m_nPrimitiveType);
+    fprintf(f, " box %.6g %.6g %.6g %.6g %.6g %.6g r %.6g c %.6g %.6g %.6g\n", static_cast<double>(p->m_vMin.x), static_cast<double>(p->m_vMin.y),
+            static_cast<double>(p->m_vMin.z), static_cast<double>(p->m_vMax.x), static_cast<double>(p->m_vMax.y), static_cast<double>(p->m_vMax.z),
+            static_cast<double>(p->m_fRadius), static_cast<double>(p->m_vCentroid.x), static_cast<double>(p->m_vCentroid.y), static_cast<double>(p->m_vCentroid.z));
+    fprintf(f, " mat diffuse %.6g %.6g %.6g ambient %.6g %.6g %.6g hint %d area %.6g\n", static_cast<double>(p->m_vDiffuse.x),
+            static_cast<double>(p->m_vDiffuse.y), static_cast<double>(p->m_vDiffuse.z), static_cast<double>(p->m_vAmbient.x), static_cast<double>(p->m_vAmbient.y),
+            static_cast<double>(p->m_vAmbient.z), p->m_nTransparencyHint, static_cast<double>(p->m_fSurfaceArea));
+    fprintf(f, " bits %d %d %d %d %d %d uv %d %.6g %.6g %.6g %.6g\n", p->m_bHasLightmap, p->m_bRotateTexture, p->m_bIsBackgroundGeometry,
+            p->m_bShadow, p->m_bBeaming, p->m_bRender, p->m_nAnimateUV, static_cast<double>(p->m_fUVDirectionX), static_cast<double>(p->m_fUVDirectionY),
+            static_cast<double>(p->m_fUVJitter), static_cast<double>(p->m_fUVJitterSpeed));
+#if !KOTOR1
+    fprintf(f, " dirt %d %d %d holo %d\n", p->m_bDirtEnabled, p->m_nDirtTexture, p->m_nDirtWorldspace, p->m_bHologramDoNotDraw);
+#endif
+    fprintf(f, " idx pools %d counts", p->m_lIndexPools.m_count);
+    for (int i = 0; i < p->m_lVertexIndicesCount.m_count; i++)
+        fprintf(f, " %d", p->m_lVertexIndicesCount.m_pData[i]);
+    fprintf(f, " left %d\n", p->m_nLeftOverIndexCount);
+    Model* pModel = p->m_pTree->AsModel();
+    for (int i = 0; i < p->m_faces.m_count; i++) {
+        MaxFace& face = p->m_faces.m_pData[i];
+        fprintf(f, " face %d %d %d n %.6g %.6g %.6g d %.6g m %d nb %d %d %d\n", face.m_anVertIndices[0], face.m_anVertIndices[1], face.m_anVertIndices[2],
+                static_cast<double>(face.Normal().x), static_cast<double>(face.Normal().y), static_cast<double>(face.Normal().z),
+                static_cast<double>(face.m_fPlaneDist), face.m_nMaterial, face.m_anNeighbors[0], face.m_anNeighbors[1], face.m_anNeighbors[2]);
+    }
+    if (p->m_lIndexPools.m_count != 0) {
+        fprintf(f, " ib");
+        unsigned short* pnIndices = static_cast<unsigned short*>(GLRender::LockPool(p->m_lIndexPools.m_pData[0], 0, 0, 8));
+        for (int i = 0; i < p->m_lVertexIndicesCount.m_pData[0]; i++)
+            fprintf(f, " %d", pnIndices[i]);
+        fprintf(f, "\n");
+        GLRender::UnlockPool(p->m_lIndexPools.m_pData[0]);
+    }
+    if (pModel != 0 && p->m_nVertexStride > 0 && p->AsMdlNodeLightsaber() == 0) {
+        unsigned char* pPool = static_cast<unsigned char*>(GLRender::LockPool(pModel->m_nPool, 0, 0, 8));
+        for (int i = 0; i <= static_cast<short>(p->m_nVertexCount); i++) {
+            fprintf(f, " vtx");
+            for (int k = 0; k + 4 <= p->m_nVertexStride; k += 4)
+                fprintf(f, " %.6g", static_cast<double>(*reinterpret_cast<float*>(pPool + p->m_nGeomBase + i * p->m_nVertexStride + k)));
+            if (i < static_cast<short>(p->m_nVertexCount) && p->m_paVertices != 0)
+                fprintf(f, " | %.6g %.6g %.6g", static_cast<double>(p->m_paVertices[i * 3]), static_cast<double>(p->m_paVertices[i * 3 + 1]),
+                        static_cast<double>(p->m_paVertices[i * 3 + 2]));
+            fprintf(f, "\n");
+        }
+        GLRender::UnlockPool(pModel->m_nPool);
+    }
+    if (MdlNodeLightsaber* pSaber = p->AsMdlNodeLightsaber()) {
+        for (int i = 0; i < static_cast<short>(p->m_nVertexCount); i++)
+            fprintf(f, " saber %.6g %.6g %.6g n %.6g %.6g %.6g t %.6g %.6g\n", static_cast<double>(pSaber->m_paPositions[i].x),
+                    static_cast<double>(pSaber->m_paPositions[i].y), static_cast<double>(pSaber->m_paPositions[i].z),
+                    static_cast<double>(pSaber->m_aNormals[i].x), static_cast<double>(pSaber->m_aNormals[i].y), static_cast<double>(pSaber->m_aNormals[i].z),
+                    static_cast<double>(pSaber->m_aTexCoords[i].u), static_cast<double>(pSaber->m_aTexCoords[i].v));
+    }
+    if (MdlNodeDanglyMesh* pDangly = p->AsMdlNodeDanglyMesh()) {
+        fprintf(f, " dangly %.6g %.6g %.6g cons", static_cast<double>(pDangly->m_fDisplacement), static_cast<double>(pDangly->m_fTightness),
+                static_cast<double>(pDangly->m_fPeriod));
+        for (int i = 0; i < pDangly->m_lConstraints.m_count; i++)
+            fprintf(f, " %.6g", static_cast<double>(pDangly->m_lConstraints.m_pData[i]));
+        fprintf(f, "\n");
+        for (int i = 0; pDangly->m_pVertexSource && i < static_cast<short>(p->m_nVertexCount); i++)
+            fprintf(f, " src %.6g %.6g %.6g\n", static_cast<double>(pDangly->m_pVertexSource[i].x), static_cast<double>(pDangly->m_pVertexSource[i].y),
+                    static_cast<double>(pDangly->m_pVertexSource[i].z));
+    }
+    if (MdlNodeAABB* pBox = p->AsMdlNodeAABB())
+        DumpAABB(f, pBox->m_pAABB, 0);
+}
+
+void DumpNode(FILE* f, MdlNode* pNode, int nKind)
+{
+    MdlNode* pParent = reinterpret_cast<MdlNode*>(pNode->m_pParent);
+    fprintf(f, "node %x %s parent %s id %d pos %.6g %.6g %.6g rot %.6g %.6g %.6g %.6g\n", pNode->m_nFlags, pNode->TranslateNodeName(),
+            pParent ? pParent->TranslateNodeName() : "NULL", pNode->m_nNodeID, static_cast<double>(pNode->m_vPosition.x),
+            static_cast<double>(pNode->m_vPosition.y), static_cast<double>(pNode->m_vPosition.z), static_cast<double>(pNode->m_qOrientation.w),
+            static_cast<double>(pNode->m_qOrientation.x), static_cast<double>(pNode->m_qOrientation.y), static_cast<double>(pNode->m_qOrientation.z));
+    // an animation node's targets are its geometry node's
+    MdlNode* pGeometry = nKind < 0 ? pNode : FindMdlNode(pNode->m_pTree->AsAnimation()->m_pModel->m_pMdlNode, pNode->TranslateNodeName());
+    DumpControllers(f, pNode, pGeometry ? pGeometry->m_nFlags : nKind);
+    if (MdlNodeTriMesh* pMesh = pNode->AsMdlNodeTriMesh())
+        DumpMesh(f, pMesh);
+    if (MdlNodeLight* p = pNode->AsMdlNodeLight()) {
+        fprintf(f, " light %.6g prio %d amb %d dyn %d aff %d shadow %d flare %d fade %d n", static_cast<double>(p->m_fFlareRange), p->m_nPriority,
+                p->m_bAmbientOnly, p->m_bIsDynamic, p->m_bAffectDynamic, p->m_bShadow, p->m_bGenerateFlare, p->m_nFadingEnabled);
+        fprintf(f, " %d %d %d %d %d\n", p->m_lFlareTextures.m_count, p->m_lFlareNames.m_count, p->m_lFlareSizes.m_count,
+                p->m_lFlarePositions.m_count, p->m_lFlareColourShifts.m_count);
+    }
+    if (MdlNodeReference* p = pNode->AsMdlNodeReference())
+        fprintf(f, " ref %s %d\n", p->m_szRefModel, p->m_bReattachable);
+    if (MdlNodeEmitter* p = pNode->AsMdlNodeEmitter())
+        fprintf(f, " emit %.6g %.6g %.6g br %d cp %d grid %d %d spawn %d upd %s rnd %s bl %s tex %s chunk %s two %d loop %d ro %d fb %d depth %s flags %x\n",
+                static_cast<double>(p->m_fDeadSpace), static_cast<double>(p->m_fBlastRadius), static_cast<double>(p->m_fBlastLength), p->m_nNumBranches,
+                p->m_bControlPtSmoothing, p->m_nXGrid, p->m_nYGrid, p->m_nSpawnType, p->m_szUpdate, p->m_szRender, p->m_szBlend, p->m_szTexture,
+                p->m_szChunkName, p->m_nTwoSidedTex, p->m_nLoop, p->m_nRenderOrder, p->m_bFrameBlending, p->m_szDepthTextureName, p->m_nEmitterFlags);
+    for (int i = 0; i < pNode->m_listChildren.m_count; i++)
+        DumpNode(f, pNode->m_listChildren.m_pData[i], nKind);
+}
+}
+
+// lyt:AREA, dwk:DOOR, pwk:PLACEABLE: the walkmeshes as the engine's converters write them (text .wok / .dwk / .pwk in the
+// override folder, SaveBinaryMesh into the output folder).
+int k2view_convert_walkmesh(const char* pszKind, const char* pszResRef, const char* pszDir)
+{
+    CResRef resRef(const_cast<char*>(pszResRef));
+    CExoString sDir(const_cast<char*>(pszDir));
+    if (__builtin_strcmp(pszKind, "lyt") == 0) return CSWCollisionMesh::ConvertRooms(resRef, sDir);
+    if (__builtin_strcmp(pszKind, "dwk") == 0) return CSWCollisionMesh::ConvertDoor(resRef, sDir);
+    return CSWCollisionMesh::ConvertPlaceable(resRef, sDir);
+}
+
+int k2view_dump_model(const char* pszResRef, const char* pszPath)
+{
+    if (!k2view_set_model(pszResRef))
+        return 0;
+    FILE* f = fopen(pszPath, "wb");
+    if (f == 0)
+        return 0;
+    Model* p = static_cast<Gob*>(s_pModel)->m_pModel;
+    fprintf(f, "model %s flags %x fog %d super %s scale %.6g radius %.6g min %.6g %.6g %.6g max %.6g %.6g %.6g nodes %d strings %d root %s\n", p->m_szName,
+            p->m_nFlags, p->m_cAffectedByFog, p->m_pSuperModel ? p->m_pSuperModel->m_szName : "NULL", static_cast<double>(p->m_fAnimScale),
+            static_cast<double>(p->m_fRadius), static_cast<double>(p->m_vBoundsMin.x), static_cast<double>(p->m_vBoundsMin.y), static_cast<double>(p->m_vBoundsMin.z),
+            static_cast<double>(p->m_vBoundsMax.x), static_cast<double>(p->m_vBoundsMax.y), static_cast<double>(p->m_vBoundsMax.z), p->m_nNodeCount,
+            p->m_listStrings.m_count, p->m_pAnimationRoot ? p->m_pAnimationRoot->TranslateNodeName() : "NULL");
+    DumpNode(f, p->m_pMdlNode, -1);
+    for (int i = 0; i < p->m_animations.m_count; i++) {
+        Animation* pAnim = p->m_animations.m_pData[i];
+        fprintf(f, "anim %s len %.6g trans %.6g root %s nodes %d events %d", pAnim->m_szName, static_cast<double>(pAnim->m_fLength),
+                static_cast<double>(pAnim->m_fTransTime), pAnim->m_szAnimRoot, pAnim->m_nNodeCount, pAnim->m_events.m_count);
+        for (int k = 0; k < pAnim->m_events.m_count; k++)
+            fprintf(f, " %.6g %s", static_cast<double>(pAnim->m_events.m_pData[k].m_fTime), pAnim->m_events.m_pData[k].m_value);
+        fprintf(f, "\n");
+        DumpNode(f, pAnim->m_pMdlNode, NODE_DUMMY);
+    }
+    fclose(f);
     return 1;
 }
 

@@ -292,6 +292,7 @@ int CSWSPlaceable::AcquireItem(CSWSItem** ppItem, unsigned long long possessorId
 // On the placeable path the "equipped only" flag is cleared, so the repository walk takes
 // everything.
 int CSWSPlaceable::AcquireItemsFromObject(unsigned long long oidOwner, int flag) {
+    int i;
     CSWSCreature* pCreature =
         g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidOwner);
     CSWSPlaceable* pPlaceable =
@@ -313,9 +314,9 @@ int CSWSPlaceable::AcquireItemsFromObject(unsigned long long oidOwner, int flag)
     CExoArrayList<CSWSItem*> list;
     if (pCreature != 0) {
 #if KOTOR1  // K1 scans 14 equip slots
-        for (int i = 0; i < 14; i++) {
+        for (i = 0; i < 14; i++) {
 #else
-        for (int i = 0; i < 16; i++) {
+        for (i = 0; i < 16; i++) {
 #endif
             pItem = static_cast<CSWSItem*>(pCreature->m_pInventory->GetItemInSlot(1 << i));
             if (pItem != 0 && (flag == 0 || (pItem->m_flags & 8)))
@@ -331,8 +332,7 @@ int CSWSPlaceable::AcquireItemsFromObject(unsigned long long oidOwner, int flag)
     }
 
     int nAcquired = 0;
-    int nCount = list.m_count;
-    for (int i = 0; i < nCount; i++) {
+    for (i = 0; i < list.m_count; i++) {
         pItem = list.m_pArray[i];
         if (pItem != 0 && AcquireItem(&pItem, oidOwner, 1) != 0)
             nAcquired++;
@@ -581,6 +581,18 @@ void CSWSPlaceable::OpenInventory(unsigned long long playerId, int flag) {
 
     CGuiInGame* pGui = g_pAppManager->m_pClientExoApp->GetInGameGui();
     CSWSPlayer* pPlayer;
+#if KOTOR1  // K1: a player with no client object still opens the container, without the GUI message
+    if (pGui->m_nGlobalDialogState != 0) {
+        SetAnimation(SERVER_ANIMATION_PLACEABLE_CLOSE);
+        return;
+    }
+    pPlayer = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(playerId);
+    if (pPlayer != 0) {
+        int hasItems = m_pItemRepository->ItemListGetCount() != 0;
+        CSWSMessage* pMsg = g_pAppManager->m_pServerExoApp->GetSWSMessage();
+        pMsg->SendServerToPlayerGuiContainerObject_Open(pPlayer, m_objectId, hasItems);
+    }
+#else
     if (pGui->m_nGlobalDialogState != 0 ||
         (pPlayer = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(playerId)) == 0) {
         SetAnimation(SERVER_ANIMATION_PLACEABLE_CLOSE);
@@ -590,6 +602,7 @@ void CSWSPlaceable::OpenInventory(unsigned long long playerId, int flag) {
     int hasItems = m_pItemRepository->ItemListGetCount() != 0;
     CSWSMessage* pMsg = g_pAppManager->m_pServerExoApp->GetSWSMessage();
     pMsg->SendServerToPlayerGuiContainerObject_Open(pPlayer, m_objectId, hasItems);
+#endif
 
     CScriptEvent* pEvent = new CScriptEvent();
     pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_OPEN;
@@ -921,6 +934,7 @@ void CSWSPlaceable::AIUpdate() {
 // impact. pAttacker is also left uninitialized in the ON_MELEE_ATTACKED arm.
 void CSWSPlaceable::EventHandler(unsigned int nEventType, unsigned long long nCallerId, void* pData,
                                  unsigned int a4, unsigned int a5) {
+    int i;
     if (nEventType == static_cast<unsigned int>(CServerAIMaster::EVENT_FEEDBACK_MESSAGE)) {
         CSWCCMessageData* pMsg = static_cast<CSWCCMessageData*>(pData);
         if (pMsg == 0) return;
@@ -1069,7 +1083,7 @@ void CSWSPlaceable::EventHandler(unsigned int nEventType, unsigned long long nCa
             g_pAppManager->m_pServerExoApp->SetActionConversation(1);
             g_pAppManager->m_pServerExoApp->SetIgnoreConversationStartRange(pEvent->GetInteger(3));
             ClearMatchedExpressionStrings();
-            for (int i = 1; i < pEvent->GetInteger(0); i++) {
+            for (i = 1; i < pEvent->GetInteger(0); i++) {
                 AddMatchedExpressionString(pEvent->GetString(i));
             }
             // Unlike the door's twin, the placeable also treats an absent or empty script name
@@ -1313,6 +1327,7 @@ void CSWSPlaceable::EventHandler(unsigned int nEventType, unsigned long long nCa
 // bearing, which is recomputed on save.
 int CSWSPlaceable::SavePlaceable(CResGFF* pGFF, CResStruct* pStruct)
 {
+    unsigned int i;
     pGFF->WriteFieldCExoString(pStruct, m_sTag, const_cast<char*>("Tag"));
     pGFF->WriteFieldCExoLocString(pStruct, GetFirstName(), const_cast<char*>("LocName"));
     pGFF->WriteFieldBYTE(pStruct, static_cast<unsigned char>(m_bAutoRemoveKey), const_cast<char*>("AutoRemoveKey"));
@@ -1411,7 +1426,7 @@ int CSWSPlaceable::SavePlaceable(CResGFF* pGFF, CResStruct* pStruct)
     if (m_pItemRepository->ItemListGetCount() != 0) {
         CResList list;
         pGFF->AddList(&list, pStruct, const_cast<char*>("ItemList"));
-        for (unsigned int i = 0; i < m_pItemRepository->ItemListGetCount(); i++) {
+        for (i = 0; i < m_pItemRepository->ItemListGetCount(); i++) {
             CResStruct elem;
             pGFF->AddListElement(&elem, &list, 0);
             CSWSItem* pItem = m_pItemRepository->ItemListGetItem(i);
@@ -1443,6 +1458,7 @@ int CSWSPlaceable::SavePlaceable(CResGFF* pGFF, CResStruct* pStruct)
 // "InventoryRes".
 int CSWSPlaceable::LoadPlaceable(CResGFF* pGFF, CResStruct* pStruct, int bFromTemplate)
 {
+    unsigned int i;
     int nAnim;
     int bSuccess;
 
@@ -1656,9 +1672,9 @@ int CSWSPlaceable::LoadPlaceable(CResGFF* pGFF, CResStruct* pStruct, int bFromTe
     // item's own fully-serialized struct (the savegame path).
     CResList itemList;
     if (pGFF->GetList(&itemList, pStruct, const_cast<char*>("ItemList")) == 1) {
-        for (unsigned int i = 0; i < pGFF->GetListCount(&itemList); i++) {
-            CSWSItem* pItem = 0;
+        for (i = 0; i < pGFF->GetListCount(&itemList); i++) {
             CResStruct itemStruct;
+            CSWSItem* pItem = 0;
             unsigned int nObjectId;
             pGFF->GetListElement(&itemStruct, &itemList, i);
             nObjectId = pGFF->ReadFieldDWORD(&itemStruct, const_cast<char*>("ObjectId"),

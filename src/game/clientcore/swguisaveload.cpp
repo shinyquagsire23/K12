@@ -312,6 +312,7 @@ CSWGuiSaveLoad::~CSWGuiSaveLoad()
 #if KOTOR1
 void CSWGuiSaveLoad::PopulateGameList()
 {
+    int i;
     CSWGuiSaveLoadEntry* pTemplate = static_cast<CSWGuiSaveLoadEntry*>(m_saveList.m_pProtoItem);
     CExoArrayList<CExoString> fileList;
     CExoArrayList<CSWGuiControl*> aEntries;
@@ -324,7 +325,7 @@ void CSWGuiSaveLoad::PopulateGameList()
     if (g_pExoResMan->CreateDirectory2(CExoString("TEMP:")) == 0)
         g_pExoResMan->CleanDirectory(CExoString("TEMP:"), 0, 0);
 
-    for (int i = 0; i < fileList.m_count; i++)
+    for (i = 0; i < fileList.m_count; i++)
     {
         CSWGuiSaveLoadEntry* pEntry = new CSWGuiSaveLoadEntry();
         pEntry->Initialize(extent, pTemplate);
@@ -393,12 +394,12 @@ void CSWGuiSaveLoad::PopulateGameList()
     {
         unsigned int nMaxSlot = 0;
         nNextSlot = 2;
-        for (int i = 0; i < aEntries.m_count; i++)
+        for (i = 0; i < aEntries.m_count; i++)
         {
             unsigned int nSlot = static_cast<CSWGuiSaveLoadEntry*>(aEntries.m_pArray[i])->m_nSaveSlot;
             if (nSlot == nNextSlot)
                 nNextSlot++;
-            if (nMaxSlot < nSlot)
+            if (nMaxSlot <= nSlot)
                 nMaxSlot = nSlot;
         }
 
@@ -423,7 +424,7 @@ void CSWGuiSaveLoad::PopulateGameList()
         }
 #endif
         pEntry->m_text.m_params.SetStrRef(STRREF_NEW_SLOT);
-        pEntry->m_nSaveSlot = static_cast<int>(nMaxSlot) + 1 <= 2 ? 2 : static_cast<int>(nMaxSlot) + 1;
+        pEntry->m_nSaveSlot = static_cast<int>(nMaxSlot + 1) <= 2 ? 2 : nMaxSlot + 1;
         pEntry->m_bNewSlot = 1;
         pEntry->m_bEmptySlot = 1;
         pEntry->AddEvent(INPUTEVENT_GUI_A, this,
@@ -459,7 +460,7 @@ void CSWGuiSaveLoad::PopulateGameList()
 
     if (pCloud != 0)
     {
-        for (int i = 0; i < aEntries.m_count; i++)
+        for (i = 0; i < aEntries.m_count; i++)
         {
             CSWGuiSaveLoadEntry* pRow = static_cast<CSWGuiSaveLoadEntry*>(aEntries.m_pArray[i]);
             if (pRow->m_nTimePlayed == pCloud->m_nTimePlayed &&
@@ -474,14 +475,17 @@ void CSWGuiSaveLoad::PopulateGameList()
     }
 }
 #else
+// EFFECTIVE (K2 armv7): the slot `< 2` test is `cmp #1; bhi` where the orig encodes `cmp #2; bhs`, and the
+// in-flight sync arm's blocks sit in another order.
 void CSWGuiSaveLoad::PopulateGameList()
 {
+    int i;
     pCloudSave = 0;
     CSWGuiSaveLoadEntry* pTemplate = static_cast<CSWGuiSaveLoadEntry*>(m_saveList.m_pProtoItem);
     CExoArrayList<CExoString> fileList;
+    CExoArrayList<CSWGuiControl*> aEntries;
     CSWGuiExtent extent;
     extent.h = 36;
-    CExoArrayList<CSWGuiControl*> aEntries;
     CExoString unused;
 
     g_pExoBase->GetDirectoryList(&fileList, CExoString("SAVES:"), RESTYPE_INVALID, 1, 1);
@@ -523,7 +527,7 @@ void CSWGuiSaveLoad::PopulateGameList()
     unsigned int nMaxSlot = 0;
     unsigned int nNextSlot = 2;
 
-    for (int i = 0; i < fileList.m_count; i++)
+    for (i = 0; i < fileList.m_count; i++)
     {
         CSWGuiSaveLoadEntry* pEntry = new CSWGuiSaveLoadEntry();
         pEntry->Initialize(extent, pTemplate);
@@ -576,7 +580,7 @@ void CSWGuiSaveLoad::PopulateGameList()
         // The save screen always offers one extra empty slot.
         nMaxSlot = 0;
         nNextSlot = 2;
-        for (int i = 0; i < aEntries.m_count; i++)
+        for (i = 0; i < aEntries.m_count; i++)
         {
             unsigned int nSlot = static_cast<CSWGuiSaveLoadEntry*>(aEntries.m_pArray[i])->m_nSaveSlot;
             if (nSlot == nNextSlot)
@@ -627,7 +631,7 @@ void CSWGuiSaveLoad::PopulateGameList()
     if ((m_nModeFlags & SAVELOAD_MODE_FILTERS_BUILT) == 0)
     {
         CExoString sFilter;
-        for (int i = 0; i < aEntries.m_count; i++)
+        for (i = 0; i < aEntries.m_count; i++)
         {
             sFilter = CExoString(static_cast<CSWGuiSaveLoadEntry*>(aEntries.m_pArray[i])->m_pcName);
             if (sFilter.m_sString != 0 && *sFilter.m_sString != 0)
@@ -647,7 +651,7 @@ void CSWGuiSaveLoad::PopulateGameList()
                     g_pAppManager->m_pServerExoApp->GetPartyTable()->m_saveTableName);
                 if (m_filterNames.Contains(sPcName) != 0)
                 {
-                    for (int i = 0; i < m_filterNames.m_count; i++)
+                    for (i = 0; i < m_filterNames.m_count; i++)
                     {
                         if (m_filterNames.m_pArray[i] == sPcName)
                         {
@@ -666,7 +670,7 @@ void CSWGuiSaveLoad::PopulateGameList()
     }
 
     m_entries.m_count = 0;
-    for (int i = 0; i < aEntries.m_count; i++)
+    for (i = 0; i < aEntries.m_count; i++)
         m_entries.Add(aEntries.m_pArray[i]);
 
     PopulateGameLB();
@@ -682,6 +686,7 @@ static inline int SaveNameIsEmpty(const CExoString& s)
 
 void CSWGuiSaveLoad::PopulateGameLB()
 {
+    int nRow;
     CExoArrayList<CSWGuiControl*> aControls;
 
     m_lblTimePlayed.m_text.m_params.SetText(CExoString(""));
@@ -719,22 +724,23 @@ void CSWGuiSaveLoad::PopulateGameLB()
             aControls.Add(pEntry);
     }
 
-    if (aControls.m_count > 0)
+    if (aControls.m_count <= 0)
+    {
+        // Not the save screen: the "no saves" browser prompt.
+        if ((m_nModeFlags & SAVELOAD_MODE_SAVE) == 0)
+            m_lblScreenshot.m_text.m_params.SetStrRef(STRREF_NO_SAVES);
+    }
+    else
     {
         m_saveList.AddControls(aControls, 1, 0, 0);
         m_saveList.SetSelectedControl(m_saveList.GetControl(0), 0);
         SetActiveControl(&m_saveList, 0);
     }
-    else if ((m_nModeFlags & SAVELOAD_MODE_SAVE) == 0)
-    {
-        // Not the save screen: the "no saves" browser prompt.
-        m_lblScreenshot.m_text.m_params.SetStrRef(STRREF_NO_SAVES);
-    }
 
     // The cloud row wears the port's cloud borders.
     if (pCloudSave != 0)
     {
-        for (int nRow = 0; nRow < aControls.m_count; nRow++)
+        for (nRow = 0; nRow < aControls.m_count; nRow++)
         {
             CSWGuiSaveLoadEntry* pRow = static_cast<CSWGuiSaveLoadEntry*>(aControls.m_pArray[nRow]);
             if (pRow->m_nTimePlayed == pCloudSave->m_nTimePlayed &&
@@ -779,82 +785,6 @@ int LoadScreenUpdate(int current, int total, int rangeStart, int rangeWidth)
     return 0;
 }
 
-KOTOR_AUTOSAVE_PARAMS::KOTOR_AUTOSAVE_PARAMS()
-{
-    Reset();
-}
-
-// Each field is read with its current value as the default.
-void KOTOR_AUTOSAVE_PARAMS::LoadFromGFF(CResGFF* pGff, CResStruct& pStruct)
-{
-    int nSuccess;
-    CResStruct statusStruct;
-
-    m_loadMusic = pGff->ReadFieldCExoString(&pStruct, const_cast<char*>("LOADMUSIC"), nSuccess, m_loadMusic);
-    m_startWaypoint =
-        pGff->ReadFieldCExoString(&pStruct, const_cast<char*>("STARTWAYPOINT"), nSuccess, m_startWaypoint);
-    m_movie1 = pGff->ReadFieldCExoString(&pStruct, const_cast<char*>("MOVIE1"), nSuccess, m_movie1);
-    m_movie2 = pGff->ReadFieldCExoString(&pStruct, const_cast<char*>("MOVIE2"), nSuccess, m_movie2);
-    m_movie3 = pGff->ReadFieldCExoString(&pStruct, const_cast<char*>("MOVIE3"), nSuccess, m_movie3);
-    m_movie4 = pGff->ReadFieldCExoString(&pStruct, const_cast<char*>("MOVIE4"), nSuccess, m_movie4);
-    m_movie5 = pGff->ReadFieldCExoString(&pStruct, const_cast<char*>("MOVIE5"), nSuccess, m_movie5);
-    m_movie6 = pGff->ReadFieldCExoString(&pStruct, const_cast<char*>("MOVIE6"), nSuccess, m_movie6);
-
-    unsigned int nYear = pGff->ReadFieldDWORD(&pStruct, const_cast<char*>("TIME_YEAR"), nSuccess, 0);
-    unsigned char nMonth =
-        static_cast<unsigned char>(pGff->ReadFieldBYTE(&pStruct, const_cast<char*>("TIME_MONTH"), nSuccess, 0));
-    unsigned char nDay =
-        static_cast<unsigned char>(pGff->ReadFieldBYTE(&pStruct, const_cast<char*>("TIME_DAY"), nSuccess, 0));
-    unsigned char nHour =
-        static_cast<unsigned char>(pGff->ReadFieldBYTE(&pStruct, const_cast<char*>("TIME_HOUR"), nSuccess, 0));
-    unsigned short nMinute = pGff->ReadFieldWORD(&pStruct, const_cast<char*>("TIME_MINUTE"), nSuccess, 0);
-    unsigned short nSecond = pGff->ReadFieldWORD(&pStruct, const_cast<char*>("TIME_SECOND"), nSuccess, 0);
-    unsigned short nMillisecond =
-        pGff->ReadFieldWORD(&pStruct, const_cast<char*>("TIME_MILLISECOND"), nSuccess, 0);
-
-    m_year = nYear;
-    m_month = nMonth;
-    m_day = nDay;
-    m_hour = nHour;
-    m_minute = nMinute;
-    m_second = nSecond;
-    m_millisecond = nMillisecond;
-
-    m_pauseDay = pGff->ReadFieldDWORD(&pStruct, const_cast<char*>("TIME_PAUSEDAY"), nSuccess, 0);
-    m_pauseTime = pGff->ReadFieldDWORD(&pStruct, const_cast<char*>("TIME_PAUSETIME"), nSuccess, 0);
-
-    if (pGff->GetStructFromStruct(&statusStruct, &pStruct, const_cast<char*>("STATUSSUMMARY")) != 0)
-        m_statusSummary.LoadFromGFF(pGff, statusStruct);
-}
-
-#if KOTOR1 && !defined(__arm__)  // K1's arm64 ctor calls Reset out of line; its armv7 one inlines it
-__attribute__((noinline))
-#endif
-void KOTOR_AUTOSAVE_PARAMS::Reset()
-{
-    m_startWaypoint = "";
-    m_loadMusic = "";
-    m_startWaypoint = "";
-    m_movie1 = "";
-    m_movie2 = "";
-    m_movie3 = "";
-    m_movie4 = "";
-    m_movie5 = "";
-    m_movie6 = "";
-
-    m_year = 0;
-    m_month = 0;
-    m_day = 0;
-    m_hour = 0;
-    m_minute = 0;
-    m_second = 0;
-    m_millisecond = 0;
-    m_pauseDay = 0;
-    m_pauseTime = 0;
-
-    m_statusSummary = CStatusSummary();
-}
-
 #if KOTOR1
 void CSWGuiSaveLoad::LoadPCAutoSave(const CExoString& sModule)
 {
@@ -882,7 +812,6 @@ void CSWGuiSaveLoad::LoadPCAutoSave(const CExoString& sModule)
 
     g_pAppManager->m_pClientExoApp->SetLoadBarProgress(10, 1);
     UpdateScreen(0.033333335f, 0, 0);
-    CResStruct autoSaveStruct;
     pErf->ExportFilesFromERF(sGamePath, CExoString("GAMEINPROGRESS:"), static_cast<void*>(0), LoadScreenUpdate,
                              10, 10);
 
@@ -902,6 +831,7 @@ void CSWGuiSaveLoad::LoadPCAutoSave(const CExoString& sModule)
     UpdateScreen(0.033333335f, 0, 0);
 
     CResStruct topStruct;
+    CResStruct autoSaveStruct;
     CResGFF* pGff = new CResGFF(0, const_cast<char*>("NFO "), CResRef("savenfo"));
     pGff->GetTopLevelStruct(&topStruct);
     g_pAppManager->m_pClientExoApp->SetLoadBarProgress(40, 1);
@@ -1146,7 +1076,8 @@ void CSWGuiSaveLoad::WriteGame(const CExoString& sModule)
 
         SetToBeDeleted(0);
 #else
-        g_pAppManager->m_pServerExoApp->GetPartyTable()->m_saveNumber = pEntry->m_nSaveSlot;
+        CSWPartyTable* pPartyTable = g_pAppManager->m_pServerExoApp->GetPartyTable();
+    pPartyTable->m_saveNumber = pEntry->m_nSaveSlot;
         g_pAppManager->m_pClientExoApp->SendSaveGameRequest(pEntry->m_nSaveSlot, sName, sModule);
 
         SetToBeDeleted(0);
@@ -1955,26 +1886,16 @@ void CSWGuiSaveLoad::HandleSaveButton(CSWGuiControl* pControl)
     }
 
     // How many 16 KiB blocks short, reported in MB.
-#if KOTOR1
-    CSWGuiMessageBox* pMsgBox =
-        g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
-    int nShortBy = nNeeded - static_cast<int>(nFree >> 14);
-#else
     int nShortBy = nNeeded - static_cast<int>(nFree >> 14);
     CSWGuiMessageBox* pMsgBox =
         g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
-#endif
     pEntry->m_nBlocksShort = nShortBy;
 
     CExoString sTlk;
     CExoString sMsg;
     sMsg.Format(const_cast<char*>("%2.3f"), static_cast<float>(nShortBy << 14) * 1.0e-6f);
     g_pTlkTable->SetCustomToken(0, sMsg);
-#if KOTOR1
     sTlk = g_pTlkTable->GetSimpleString(STRREF_NOT_ENOUGH_SPACE_FOR_NEW_SLOT);
-#else
-    sTlk = g_pTlkTable->GetSimpleString(STRREF_NOT_ENOUGH_SPACE_FOR_NEW_SLOT);
-#endif
     g_pTlkTable->ParseStr(sTlk);
 
     pMsgBox->SetAllowCancel(0);
@@ -2017,17 +1938,13 @@ void CSWGuiSaveLoad::OnCloudSyncSuccess(CSWGuiControl*)
 // Selection sort by descending timestamp.
 void CSWGuiSaveLoad::SortGamesByTimeStamp(CExoArrayList<CSWGuiControl*>& list)
 {
-    int nCount = list.m_count;
-    if (nCount < 2)
-        return;
-
-    for (int i = 0; i < nCount - 1; i++)
+    for (int i = 0; i < list.m_count - 1; i++)
     {
         CSWGuiControl* pBest = list[i];
         uint64_ll_t nBest = static_cast<CSWGuiSaveLoadEntry*>(pBest)->m_timeStamp;
         int nBestIdx = i;
 
-        for (int k = i + 1; k < nCount; k++)
+        for (int k = i + 1; k < list.m_count; k++)
         {
             uint64_ll_t nTime = static_cast<CSWGuiSaveLoadEntry*>(list[k])->m_timeStamp;
             if (nTime > nBest)
@@ -2173,8 +2090,10 @@ int CSWGuiSaveLoad::LaunchMostRecentSave()
 #endif
 
 // Three ways to start a load: PC autosave, leave-the-module, or in place.
+// EFFECTIVE (K1 armv7): ours tail-duplicates the unlock epilogue into one arm; same unlock paths.
 void CSWGuiSaveLoad::LoadGame(CSWGuiControl* pControl)
 {
+    int i;
     CSWGuiSaveLoadEntry* pEntry = static_cast<CSWGuiSaveLoadEntry*>(pControl);
 
 #if KOTOR1  // K1: no end-game mode; the body runs under g_UI_mutex
@@ -2232,6 +2151,9 @@ void CSWGuiSaveLoad::LoadGame(CSWGuiControl* pControl)
     if (pEntry->m_bRebootAutoSave != 0)
         return;
 #endif
+#ifdef K2_FIX_ENGINE_BUGS
+    g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bHoldFadeInForDialog = 0;
+#endif
 
     if (pEntry->m_bPCAutoSave != 0)
     {
@@ -2285,7 +2207,7 @@ void CSWGuiSaveLoad::LoadGame(CSWGuiControl* pControl)
 #if KOTOR1  // K1: one story hint
         pClient->SetStoryHint(pEntry->m_storyHints[0]);
 #else
-        for (int i = 0; i < 10; i++)
+        for (i = 0; i < 10; i++)
             pClient->SetStoryHint(pEntry->m_storyHints[i], static_cast<unsigned char>(i));
 #endif
 #if KOTOR1  // K1: the hint is drawn from the generic pool, not the save's module
@@ -2333,7 +2255,7 @@ void CSWGuiSaveLoad::LoadGame(CSWGuiControl* pControl)
 #if KOTOR1  // K1: one story hint
         pClient->SetStoryHint(pEntry->m_storyHints[0]);
 #else
-        for (int i = 0; i < 10; i++)
+        for (i = 0; i < 10; i++)
             pClient->SetStoryHint(pEntry->m_storyHints[i], static_cast<unsigned char>(i));
 #endif
 #if KOTOR1  // K1: the hint is drawn from the generic pool, not the save's module
@@ -2365,6 +2287,7 @@ void CSWGuiSaveLoad::LoadGame(CSWGuiControl* pControl)
 // Repaint the details pane for the selected row.
 void CSWGuiSaveLoad::ShowGame(CSWGuiControl* pControl)
 {
+    int i;
 #if KOTOR1
     if (pControl->m_tail.nCurrentEventArg == 0)
         return;
@@ -2397,7 +2320,7 @@ void CSWGuiSaveLoad::ShowGame(CSWGuiControl* pControl)
             m_lblAreaName.m_text.m_params.SetText(sRest);
         }
 
-        for (int i = 0; i < 3; i++)
+        for (i = 0; i < 3; i++)
             m_aPMLabels[i].m_border.m_params.SetFillImage(pEntry->GetPlayerPortrait(i));
 
         if (pEntry->m_bRebootAutoSave || pEntry->m_bPCAutoSave || pEntry->m_nSaveSlot == 0)
@@ -2428,7 +2351,7 @@ void CSWGuiSaveLoad::ShowGame(CSWGuiControl* pControl)
     {
         m_lblPlanetName.m_text.m_params.SetText(CExoString(""));
         m_lblAreaName.m_text.m_params.SetText(CExoString(""));
-        for (int i = 0; i < 3; i++)
+        for (i = 0; i < 3; i++)
             m_aPMLabels[i].m_border.m_params.SetFillImage(CResRef());
         m_lblScreenshot.m_border.m_params.SetFillImage(CResRef());
         m_lblScreenshot.m_text.m_params.SetStrRef(STRREF_NEW_SLOT);
@@ -2439,9 +2362,7 @@ void CSWGuiSaveLoad::ShowGame(CSWGuiControl* pControl)
     {
         m_btnSaveLoad.m_text.m_params.SetColor(CGuiInGame::COLOR_BLUE);
         const Vector& vSave = CGuiInGame::ENABLED_ICON_COLOR;
-        m_btnSaveLoad.m_border.m_params.m_color.r = vSave.x;
-        m_btnSaveLoad.m_border.m_params.m_color.g = vSave.y;
-        m_btnSaveLoad.m_border.m_params.m_color.b = vSave.z;
+        m_btnSaveLoad.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&vSave);
     }
     else
     {
@@ -2449,17 +2370,13 @@ void CSWGuiSaveLoad::ShowGame(CSWGuiControl* pControl)
             pEntry->m_bLiveContent ? CGuiInGame::DISABLED_TEXT : CGuiInGame::COLOR_BLUE);
         const Vector& vSave = pEntry->m_bLiveContent ? CGuiInGame::DISABLED_ICON_COLOR
                                                      : CGuiInGame::ENABLED_ICON_COLOR;
-        m_btnSaveLoad.m_border.m_params.m_color.r = vSave.x;
-        m_btnSaveLoad.m_border.m_params.m_color.g = vSave.y;
-        m_btnSaveLoad.m_border.m_params.m_color.b = vSave.z;
+        m_btnSaveLoad.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&vSave);
     }
     m_btnDelete.m_text.m_params.SetColor(
         pEntry->m_bSaveExists ? CGuiInGame::COLOR_BLUE : CGuiInGame::DISABLED_TEXT);
     const Vector& vDelete = pEntry->m_bSaveExists ? CGuiInGame::ENABLED_ICON_COLOR
                                                   : CGuiInGame::DISABLED_ICON_COLOR;
-    m_btnDelete.m_border.m_params.m_color.r = vDelete.x;
-    m_btnDelete.m_border.m_params.m_color.g = vDelete.y;
-    m_btnDelete.m_border.m_params.m_color.b = vDelete.z;
+    m_btnDelete.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&vDelete);
 #else
     if (pControl->m_tail.nCurrentEventArg == 0)
         return;
@@ -2512,7 +2429,7 @@ void CSWGuiSaveLoad::ShowGame(CSWGuiControl* pControl)
 #endif
         }
 
-        for (int i = 0; i < 3; i++)
+        for (i = 0; i < 3; i++)
             m_aPMLabels[i].m_border.m_params.SetFillImage(pEntry->GetPlayerPortrait(i));
 
         // Mount the slot's resource directory so "screen" resolves.
@@ -2543,7 +2460,7 @@ void CSWGuiSaveLoad::ShowGame(CSWGuiControl* pControl)
         // No loadable save: clear every pane and use the "select a game" strref.
         m_lblPlanetName.m_text.m_params.SetText(CExoString(""));
         m_lblAreaName.m_text.m_params.SetText(CExoString(""));
-        for (int i = 0; i < 3; i++)
+        for (i = 0; i < 3; i++)
             m_aPMLabels[i].m_border.m_params.SetFillImage(CResRef());
         m_lblScreenshot.m_border.m_params.SetFillImage(CResRef());
         m_lblScreenshot.m_text.m_params.SetStrRef(STRREF_NEW_SLOT);
@@ -2555,9 +2472,7 @@ void CSWGuiSaveLoad::ShowGame(CSWGuiControl* pControl)
     {
         m_btnSaveLoad.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
         const Vector& vSave = CGuiInGame::COLOR_NEW_GREEN;
-        m_btnSaveLoad.m_border.m_params.m_color.r = vSave.x;
-        m_btnSaveLoad.m_border.m_params.m_color.g = vSave.y;
-        m_btnSaveLoad.m_border.m_params.m_color.b = vSave.z;
+        m_btnSaveLoad.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&vSave);
     }
     else
     {
@@ -2565,22 +2480,20 @@ void CSWGuiSaveLoad::ShowGame(CSWGuiControl* pControl)
             pEntry->m_bLiveContent ? CGuiInGame::COLOR_NEW_GREEN : CGuiInGame::COLOR_NEW_TEXT);
         const Vector& vSave =
             pEntry->m_bLiveContent ? CGuiInGame::DISABLED_TEXT : CGuiInGame::COLOR_NEW_GREEN;
-        m_btnSaveLoad.m_border.m_params.m_color.r = vSave.x;
-        m_btnSaveLoad.m_border.m_params.m_color.g = vSave.y;
-        m_btnSaveLoad.m_border.m_params.m_color.b = vSave.z;
+        m_btnSaveLoad.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&vSave);
     }
     m_btnDelete.m_text.m_params.SetDefaultColor(
         pEntry->m_bSaveExists ? CGuiInGame::COLOR_NEW_TEXT : CGuiInGame::COLOR_NEW_GREEN);
     const Vector& vDelete =
         pEntry->m_bSaveExists ? CGuiInGame::COLOR_NEW_GREEN : CGuiInGame::DISABLED_TEXT;
-    m_btnDelete.m_border.m_params.m_color.r = vDelete.x;
-    m_btnDelete.m_border.m_params.m_color.g = vDelete.y;
-    m_btnDelete.m_border.m_params.m_color.b = vDelete.z;
+    m_btnDelete.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&vDelete);
 
     // "Time played" line: hours and minutes tokens.
     CExoString sPlayed;
-    g_pTlkTable->SetCustomToken(0, CExoString(static_cast<unsigned int>(pEntry->m_nTimePlayed) / 3600));
-    g_pTlkTable->SetCustomToken(1, CExoString((static_cast<unsigned int>(pEntry->m_nTimePlayed) / 60) % 60));
+    unsigned int nHours = static_cast<unsigned int>(pEntry->m_nTimePlayed) / 3600;
+    unsigned int nMinutes = static_cast<unsigned int>(pEntry->m_nTimePlayed) / 60 % 60;
+    g_pTlkTable->SetCustomToken(0, CExoString(nHours));
+    g_pTlkTable->SetCustomToken(1, CExoString(nMinutes));
     sPlayed = g_pTlkTable->GetSimpleString(STRREF_SAVE_PLAY_TIME);
     g_pTlkTable->ParseStr(sPlayed);
     m_lblTimePlayed.m_text.m_params.SetText(sPlayed);
@@ -2592,11 +2505,12 @@ void CSWGuiSaveLoad::ShowGame(CSWGuiControl* pControl)
 #if KOTOR1
 void CSWGuiSaveLoadEntry::LoadData(const CExoString& fileName)
 {
+    unsigned int i;
+    int nType;
+    CResStruct cResStruct;
     CExoString sPortraitField;
     CExoString sSaveDir;
     CExoString sUnused;
-    int nType;
-    CResStruct cResStruct;
     CResGFF* pGff;
 
     int nSep = fileName.Find(CExoString(" - "), 0);
@@ -2655,7 +2569,7 @@ void CSWGuiSaveLoadEntry::LoadData(const CExoString& fileName)
     if (nLiveContent)
     {
         CExoString sLive;
-        for (unsigned int i = 1; i < CTlkTable::NUM_CONTENT_PKGS; i++)
+        for (i = 1; i < CTlkTable::NUM_CONTENT_PKGS; i++)
         {
             sLive.Format(const_cast<char*>("LIVE%d"), i);
             CExoString sValue = pGff->ReadFieldCExoString(&cResStruct, sLive.CStr(), nType, sLive);
@@ -2694,11 +2608,12 @@ void CSWGuiSaveLoadEntry::LoadData(const CExoString& fileName)
 #else
 void CSWGuiSaveLoadEntry::LoadData(const CExoString& fileName)
 {
+    unsigned int i;
+    int nType;
+    CResStruct cResStruct;
     CExoString sPortraitField;
     CExoString sSaveDir;
     CExoString sUnused;
-    int nType;
-    CResStruct cResStruct;
     CResGFF* pGff;
 
     int nSep = fileName.Find(CExoString(" - "), 0);
@@ -2793,7 +2708,7 @@ void CSWGuiSaveLoadEntry::LoadData(const CExoString& fileName)
     if (nLiveContent)
     {
         CExoString sLive;
-        for (unsigned int i = 1; i < CTlkTable::NUM_CONTENT_PKGS; i++)
+        for (i = 1; i < CTlkTable::NUM_CONTENT_PKGS; i++)
         {
             sLive.Format(const_cast<char*>("LIVE%d"), i);
             CExoString sValue = pGff->ReadFieldCExoString(&cResStruct, sLive.CStr(), nType, sLive);

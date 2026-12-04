@@ -229,16 +229,15 @@ unsigned long long CSWSFaction::GetFactionMember(int nStartIndex, int bPCOnly)
 // one found, so a member with the latch clear never ends the walk.
 int CSWSFaction::GetSingletonParty()
 {
+    int i;
     int nPCCount = 0;
-    for (int64_t i = 0; i < m_members.m_count; i++) {
+    for (i = 0; i < m_members.m_count; i++) {
         CSWSCreature* pCreature =
             g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_members.m_pArray[i]);
-        if (pCreature == 0)
-            continue;
-        nPCCount += (pCreature->m_bPlayerCharacter != 0);
-        if (nPCCount < 2)
-            continue;
-        return 0;
+        if (pCreature != 0)
+            nPCCount += (pCreature->m_bPlayerCharacter != 0);
+        if (nPCCount >= 2)
+            return 0;
     }
     return 1;
 }
@@ -251,7 +250,8 @@ int CSWSFaction::GetMemberList(unsigned long long** ppMembers)
 
 int CSWSFaction::GetCreatureInParty(unsigned long long gameObjectId)
 {
-    for (int64_t i = 0; i < m_members.m_count; i++) {
+    int64_t i;
+    for (i = 0; i < m_members.m_count; i++) {
         if (m_members.m_pArray[i] == gameObjectId)
             return 1;
     }
@@ -445,7 +445,11 @@ unsigned long long CSWSFaction::GetBestAC(unsigned long long oidCreature, int bM
             g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_members.m_pArray[i]);
         if (pCreature == 0)
             continue;
+#ifdef K2_FIX_ENGINE_BUGS
+        short nAC = pCreature->m_pStats->GetArmorClassVersus(pCreature, 0);
+#else
         short nAC = pCreature->m_pStats->GetArmorClassVersus(0, 0);
+#endif
         if (nAC <= nBest)
             continue;
         if (oidCreature != kOidInvalid && bMustBeVisible != 0) {
@@ -480,7 +484,11 @@ unsigned long long CSWSFaction::GetWorstAC(unsigned long long oidCreature, int b
             g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_members.m_pArray[i]);
         if (pCreature == 0)
             continue;
+#ifdef K2_FIX_ENGINE_BUGS
+        short nAC = pCreature->m_pStats->GetArmorClassVersus(pCreature, 0);
+#else
         short nAC = pCreature->m_pStats->GetArmorClassVersus(0, 0);
+#endif
         if (nAC >= nBest)
             continue;
         if (oidCreature != kOidInvalid && bMustBeVisible != 0) {
@@ -586,22 +594,26 @@ unsigned long long CSWSFaction::GetMostDamagedMember(unsigned long long oidCreat
 // many members carry it.
 int CSWSFaction::GetMostFrequentClass()
 {
+    int l;
+    int k;
+    int j;
+    int i;
     int nBestClass = 0;
     int nBestCount = 0;
-    for (int i = 0; i < m_members.m_count; i++) {
+    for (i = 0; i < m_members.m_count; i++) {
         CSWSCreature* pCreature =
             g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_members.m_pArray[i]);
         if (pCreature == 0)
             continue;
-        for (int j = 0; j < pCreature->m_pStats->m_numClasses; j++) {
+        for (j = 0; j < pCreature->m_pStats->m_numClasses; j++) {
             int nClass = pCreature->m_pStats->GetClass(static_cast<unsigned char>(j));
             int nCount = 0;
-            for (int k = 0; k < m_members.m_count; k++) {
+            for (k = 0; k < m_members.m_count; k++) {
                 CSWSCreature* pOther =
                     g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_members.m_pArray[k]);
                 if (pOther == 0)
                     continue;
-                for (int l = 0; l < pOther->m_pStats->m_numClasses; l++) {
+                for (l = 0; l < pOther->m_pStats->m_numClasses; l++) {
                     if (pOther->m_pStats->GetClass(static_cast<unsigned char>(l)) == nClass)
                         nCount++;
                 }

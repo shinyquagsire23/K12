@@ -1,5 +1,6 @@
 // The Aurora debug console, with the command table (ConsoleFunc / ConsoleFuncs_*), the command
 // interpreter, and the raw resource reader (AurRes*) that backs `dofile` and friends.
+#include <string.h>
 #include "k2stdint.h"
 #if KOTOR1
 #define K1_AURORA_LIST
@@ -386,7 +387,8 @@ OpenResource::~OpenResource() {
 // A null argument means "the most recently opened resource"; a non-null one is validated
 // against the table and 0 comes back if it is not there.
 void* GetResource(void* pResource) {
-    if (!pResource) return Resources.m_pData[Resources.m_count - 1];
+    int nCount = Resources.m_count;
+    if (!pResource) return Resources.m_pData[nCount - 1];
     for (int i = 0; i < Resources.m_count; i++)
         if (Resources.m_pData[i] == pResource) return Resources.m_pData[i];
     return 0;
@@ -630,6 +632,7 @@ char* AurResGetNextLine(void* pResource) {
 
 // Opens a resource for `dofile` by two paths. It asks the host for a packaged resource first and
 // falls back to a real file when the host has none, or is not installed.
+// EFFECTIVE (K1): the first inlined Resources.Add peels four grow-copy trips in the image, three in ours.
 OpenResource* AurResGet(char* pszName, char* pszExt, int* pnSize, bool bNoFile) {
     if (!pszExt) pszExt = const_cast<char*>("");
     if (AurGetResource) {
@@ -716,30 +719,22 @@ char* dofile(char* pszName) {
         return szDofileResult;
     }
 
-    char* pLine = AurResGetNextLine(pRes);
-    while (pLine) {
-        switch (*pLine) {
-        case '\t':
-        case ' ':
+    char* pLine;
+    while ((pLine = AurResGetNextLine(pRes)) != 0) {
+        while (*pLine == '\t' || *pLine == ' ')
             pLine++;
+        if (*pLine == 0 || *pLine == '#')
             continue;
-        case 0:
-        case '#':
-            break;
-        default: {
-            int nLen = static_cast<int>(strlen(pLine));
-            char* p = pLine + nLen - 1;
-            while (p >= pLine) {
-                if (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')
-                    *p-- = 0;
-                else
-                    break;
-            }
-            FuncInterp(pLine);
-            break;
+
+        int nLen = static_cast<int>(strlen(pLine));
+        char* p = pLine + nLen - 1;
+        while (p >= pLine) {
+            if (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')
+                *p-- = 0;
+            else
+                break;
         }
-        }
-        pLine = AurResGetNextLine(pRes);
+        FuncInterp(pLine);
     }
 
     AurResFree(pRes, 0);
@@ -831,30 +826,29 @@ char* converttobinary(char* pszArgs) {
     WIN32_FIND_DATAA findData = {};
     char szFile[260];
     void* hFind = FindFirstFileA(pszFirst, &findData);
-    if (hFind == INVALID_HANDLE_VALUE) {
-        FindClose(hFind);
-        return const_cast<char*>("Finished");
-    }
-    for (;;) {
-        FormatReturnValue(szFile, 260, "%s", findData.cFileName);
-        szFile[__strlen_chk(szFile, 260) - 4] = 0;
-        spawn(szFile);
-        int i = static_cast<int>(__strlen_chk(szFile - 5, 0));
-        for (; i >= 0; i--) {
-            if (static_cast<unsigned char>(szFile[i]) == '/' || static_cast<unsigned char>(szFile[i]) == '\\')
-                break;
-        }
-        if (!SetCurrentDirectoryA(pszSecond))
-            return const_cast<char*>("FAILURE");
-        outputmodel(szFile + i + 1);
-        SetCurrentDirectoryA(szCurDir);
-        if (!FindNextFileA(hFind, &findData)) {
-            if (GetLastError() != ERROR_NO_MORE_FILES)
+    if (hFind != INVALID_HANDLE_VALUE) {
+        for (;;) {
+            FormatReturnValue(szFile, 260, "%s", findData.cFileName);
+            szFile[__strlen_chk(szFile, 260) - 4] = 0;
+            spawn(szFile);
+            int i = static_cast<int>(__strlen_chk(szFile - 5, 0));
+            for (; i >= 0; i--) {
+                if (static_cast<unsigned char>(szFile[i]) == '/' || static_cast<unsigned char>(szFile[i]) == '\\')
+                    break;
+            }
+            if (!SetCurrentDirectoryA(pszSecond))
                 return const_cast<char*>("FAILURE");
-            FindClose(hFind);
-            return const_cast<char*>("Finished");
+            outputmodel(szFile + i + 1);
+            SetCurrentDirectoryA(szCurDir);
+            if (!FindNextFileA(hFind, &findData)) {
+                if (GetLastError() != ERROR_NO_MORE_FILES)
+                    return const_cast<char*>("FAILURE");
+                break;
+            }
         }
     }
+    FindClose(hFind);
+    return const_cast<char*>("Finished");
 }
 
 // funcholder<T> lives in this file for the two members the template instantiates: the deleting

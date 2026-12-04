@@ -281,11 +281,17 @@ extern "C" size_t strlen(const char* s) throw() __attribute__((pure));  // idiom
 // same calls and stores.
 K2WChar* ConvertCharToWChar(K2WChar* pDest, const char* pszSrc, unsigned int nMax)
 {
-#if KOTOR1  // K1 keeps a 32-bit index and truncates it at the exit
-    unsigned int i = 0;
+#if KOTOR1  // K1: a signed index, tested against the length on the left
+    int i = 0;
+    while (static_cast<size_t>(i) < strlen(pszSrc))
+    {
+        if (static_cast<unsigned int>(i) == nMax - 1)
+        {
+            i = static_cast<int>(nMax - 1);
+            break;
+        }
 #else
     size_t i = 0;
-#endif
     while (strlen(pszSrc) > i)
     {
         if (i == nMax - 1)
@@ -293,6 +299,7 @@ K2WChar* ConvertCharToWChar(K2WChar* pDest, const char* pszSrc, unsigned int nMa
             i = nMax - 1;
             break;
         }
+#endif
         pDest[i] = pszSrc[i];
         i++;
     }

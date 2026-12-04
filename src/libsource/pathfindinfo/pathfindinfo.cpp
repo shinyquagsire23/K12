@@ -232,7 +232,8 @@ void CPathfindInformation::ResetWayPointData()
     m_paRawWayPoints = 0;
     m_nWayPointCursor = 0;
     m_bPathCut = 0;
-    __builtin_memset(&m_nPathCutWaypointsLeft, 0, sizeof(m_nPathCutWaypointsLeft) + sizeof(m_vPathCutPosition));
+    m_nPathCutWaypointsLeft = 0;
+    m_vPathCutPosition = Vector(0.0f, 0.0f, 0.0f);
     m_vPathCutOrientation = Vector(1.0f, 0.0f, 0.0f);
 }
 
@@ -456,16 +457,18 @@ static inline float DistSq(const Vector& a, const Vector& b)
 // filled from the nearest hex corner.
 int CAvoidCreature::FindEntryAndExit(CPathfindInformation* pPathInfo)
 {
+    int k;
+    int i;
     Vector vFrom;
     Vector vTo;
     int nTouching = 0;
     if (pPathInfo == 0 || pPathInfo->m_paWayPoints == 0 || pPathInfo->m_nWayPointFloats == 0) return 0;
     vFrom = Vector(pPathInfo->m_paWayPoints[0], pPathInfo->m_paWayPoints[1], 0.0f);
     nTouching = 0;
-    for (int i = 2; i < pPathInfo->m_nWayPointFloats; i += 2) {
+    for (i = 2; i < pPathInfo->m_nWayPointFloats; i += 2) {
         vTo = Vector(pPathInfo->m_paWayPoints[i], pPathInfo->m_paWayPoints[i + 1], 0.0f);
         Vector vHit;
-        for (int k = 0; k < 6; k++) {
+        for (k = 0; k < 6; k++) {
             const Vector& vNext = m_vHexPoints[(k + 1) % 6];
             const Vector& vCur = m_vHexPoints[k];
             bool bFromNext = DistSq(vFrom, vNext) < 0.001f;
@@ -599,7 +602,25 @@ int CAvoidCreature::PlotPathAroundCreature(CSWSCreature* pSelf, CSWSCreature* pB
     int nPick = (nClass2 != 0) * 2;
     if (nClass2 <= nClass1) nPick = (nClass1 != 0);
     int nResult = 0;
-    if (nPick == 0) {
+    if (nPick == 2) {
+        InsertPathSegmentBetween(m_transitEntry.m_nPathSegment, m_transitExit.m_nPathSegment, pTrial2,
+                                 nPoints2, pSelf->m_pPathfindInfo);
+        if (m_transitEntry.m_nPathSegment * 2 < pSelf->m_pPathfindInfo->m_nWayPointCursor) {
+            int nCursor = m_transitEntry.m_nPathSegment * 2;
+            if (nCursor < 0) nCursor = 0;
+            pSelf->m_pPathfindInfo->m_nWayPointCursor = nCursor;
+        }
+        if (oidAvoid2 != OBJECT_INVALID) {
+            CSWSCreature* pOther =
+                g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidAvoid2);
+            if (pOther != 0 && pOther->GetReputation(pSelf->m_objectId, 0) < REPUTATION_NEUTRAL_MIN) {
+                pSelf->m_pPathfindInfo->m_oidFoundEnemy = oidAvoid2;
+                g_pVirtualMachine->RunScript(&sScript, pSelf->m_objectId,
+                                             pSelf->m_objectId != OBJECT_INVALID);
+            }
+        }
+        nResult = AVOIDCREATURE_SUCSESS;
+    } else if (nPick == 0) {
         pSelf->m_pPathfindInfo->m_oidFoundEnemy = OBJECT_INVALID;
         g_pVirtualMachine->RunScript(&sScript, pSelf->m_objectId, pSelf->m_objectId != OBJECT_INVALID);
     } else if (nPick == 1) {
@@ -620,24 +641,6 @@ int CAvoidCreature::PlotPathAroundCreature(CSWSCreature* pSelf, CSWSCreature* pB
             }
         }
         nResult = AVOIDCREATURE_SUCSESS;
-    } else if (nPick == 2) {
-        InsertPathSegmentBetween(m_transitEntry.m_nPathSegment, m_transitExit.m_nPathSegment, pTrial2,
-                                 nPoints2, pSelf->m_pPathfindInfo);
-        if (m_transitEntry.m_nPathSegment * 2 < pSelf->m_pPathfindInfo->m_nWayPointCursor) {
-            int nCursor = m_transitEntry.m_nPathSegment * 2;
-            if (nCursor < 0) nCursor = 0;
-            pSelf->m_pPathfindInfo->m_nWayPointCursor = nCursor;
-        }
-        if (oidAvoid2 != OBJECT_INVALID) {
-            CSWSCreature* pOther =
-                g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidAvoid2);
-            if (pOther != 0 && pOther->GetReputation(pSelf->m_objectId, 0) < REPUTATION_NEUTRAL_MIN) {
-                pSelf->m_pPathfindInfo->m_oidFoundEnemy = oidAvoid2;
-                g_pVirtualMachine->RunScript(&sScript, pSelf->m_objectId,
-                                             pSelf->m_objectId != OBJECT_INVALID);
-            }
-        }
-        nResult = AVOIDCREATURE_SUCSESS;
     }
     delete[] pTrial1;
     delete[] pTrial2;
@@ -648,13 +651,15 @@ int CAvoidCreature::PlotPathAroundCreature(CSWSCreature* pSelf, CSWSCreature* pB
 // walk the step vector round a further -60 degrees each and resolve their ground height.
 void CAvoidCreature::ComputeHexPoints(const Vector& a, const Vector& b, float f)
 {
+    int i;
     Reset();
-    Vector vStep = normalize(-b) * (f / LINEFACTOR);
+    Vector vStep = normalize(-b);   // the step lives in normalize's result: scaled in place
+    vStep = vStep * (f / LINEFACTOR);
     Quaternion q(Vector(0.0f, 0.0f, 1.0f), -1.0471976f);
     Vector vPoint = a + vStep;
     m_vHexPoints[0] = vPoint;
 #pragma clang loop unroll(full)
-    for (int i = 1; i < 6; i++) {
+    for (i = 1; i < 6; i++) {
         vStep = RotateVector(vStep, q);
         vPoint = a + vStep;
         vPoint.z = g_pAppManager->m_pServerExoApp->ComputeHeight(
@@ -794,9 +799,10 @@ int CAvoidCreature::SideClearOfObstructions(unsigned long long oid, const Vector
 // Six-corner nearest-point scan. -1 is the "nothing was ever closer than FLT_MAX" seed.
 int CAvoidCreature::GetClosestPointTo(Vector& v)
 {
+    int i;
     float fMin = 3.4028235e+38f;
     int nBest = -1;
-    for (int i = 0; i < 6; i++) {
+    for (i = 0; i < 6; i++) {
         float fX = m_vHexPoints[i].x - v.x;
         float fY = m_vHexPoints[i].y - v.y;
         float fZ = m_vHexPoints[i].z - v.z;

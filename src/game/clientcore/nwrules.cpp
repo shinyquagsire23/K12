@@ -262,13 +262,15 @@ unsigned char CSWRules::GetMetaMagicLevelCost(unsigned char nMetaMagic)
 
 void CSWRules::LoadDifficultyInfo()
 {
+    int nOption;
+    int nDifficulty;
     C2DA* p2DA = new C2DA(CResRef("DiffSettings"), 0);
     p2DA->Load2DArray();
 
     // The 2DA is transposed. Columns 1..5 are the difficulty levels and rows 0..5 the options,
     // hence the [difficulty][option] indexing.
-    for (int nDifficulty = 0; nDifficulty < 5; nDifficulty++) {
-        for (int nOption = 0; nOption < 6; nOption++) {
+    for (nDifficulty = 0; nDifficulty < 5; nDifficulty++) {
+        for (nOption = 0; nOption < 6; nOption++) {
             // sic: a one-byte local handed to an int out-parameter, so GetINTEntry writes three
             // bytes past its end.
 #ifdef K2_FIX_ENGINE_BUGS
@@ -289,17 +291,19 @@ void CSWRules::LoadDifficultyInfo()
 
 // Loads skill.2da into m_paSkills. The "KeyAbility" column names an ability, which is mapped onto
 // an index by compare; the flag columns each pack a bit into the flags byte.
+// EFFECTIVE (K1 arm64): the flag bits' `and` / `orr` registers swap.
 void CSWRules::LoadSkillInfo()
 {
+    int i;
     C2DA* p2DA = new C2DA(CResRef("Skills"), 0);
     p2DA->Load2DArray();
 
     m_nNumSkills = static_cast<unsigned char>(p2DA->m_nRows);
     m_paSkills = new CSWSkill[m_nNumSkills];
 
-    for (int i = 0; i < m_nNumSkills; i++) {
-        CExoString sValue;
+    for (i = 0; i < m_nNumSkills; i++) {
         int nValue;
+        CExoString sValue;
 
         p2DA->GetINTEntry(i, CExoString("Name"), &nValue);
         m_paSkills[i].m_nNameStrRef = nValue;
@@ -310,7 +314,11 @@ void CSWRules::LoadSkillInfo()
         m_paSkills[i].m_icon = sValue;
 
         p2DA->GetINTEntry(i, CExoString("Untrained"), &nValue);
-        m_paSkills[i].m_flags = ((nValue & 1) << 1) | (m_paSkills[i].m_flags & ~CSWSkill::FLAG_UNTRAINED);
+#if KOTOR1
+        m_paSkills[i].m_flags = (m_paSkills[i].m_flags & ~CSWSkill::FLAG_UNTRAINED) | ((nValue & 1) << 1);
+#else
+        m_paSkills[i].SetUntrained(nValue);
+#endif
 
         // An unknown "KeyAbility" leaves the default 0 (strength).
         p2DA->GetCExoStringEntry(i, CExoString("KeyAbility"), &sValue);
@@ -329,9 +337,17 @@ void CSWRules::LoadSkillInfo()
             m_paSkills[i].m_nKeyAbility = ABILITY_CHARISMA;
 
         p2DA->GetINTEntry(i, CExoString("ArmorCheckPenalty"), &nValue);
-        m_paSkills[i].m_flags = ((nValue & 1) << 2) | (m_paSkills[i].m_flags & ~CSWSkill::FLAG_ARMOR_CHECK_PENALTY);
+#if KOTOR1
+        m_paSkills[i].m_flags = (m_paSkills[i].m_flags & ~CSWSkill::FLAG_ARMOR_CHECK_PENALTY) | ((nValue & 1) << 2);
+#else
+        m_paSkills[i].SetArmorCheckPenalty(nValue);
+#endif
         p2DA->GetINTEntry(i, CExoString("AllClassesCanUse"), &nValue);
-        m_paSkills[i].m_flags = ((nValue & 1) << 3) | (m_paSkills[i].m_flags & ~CSWSkill::FLAG_ALL_CLASSES_CAN_USE);
+#if KOTOR1
+        m_paSkills[i].m_flags = (m_paSkills[i].m_flags & ~CSWSkill::FLAG_ALL_CLASSES_CAN_USE) | ((nValue & 1) << 3);
+#else
+        m_paSkills[i].SetAllClassesCanUse(nValue);
+#endif
 
         p2DA->GetINTEntry(i, CExoString("Category"), &nValue);
         m_paSkills[i].m_nCategory = nValue;
@@ -339,11 +355,23 @@ void CSWRules::LoadSkillInfo()
         m_paSkills[i].m_nMaxCR = nValue;
 
         p2DA->GetINTEntry(i, CExoString("HostileSkill"), &nValue);
+#if KOTOR1
         m_paSkills[i].m_flags = (m_paSkills[i].m_flags & ~CSWSkill::FLAG_HOSTILE) | (nValue & 1);
+#else
+        m_paSkills[i].SetHostile(nValue);
+#endif
         p2DA->GetINTEntry(i, CExoString("NPCCanUse"), &nValue);
-        m_paSkills[i].m_flags = ((nValue & 1) << 4) | (m_paSkills[i].m_flags & ~CSWSkill::FLAG_NPC_CAN_USE);
+#if KOTOR1
+        m_paSkills[i].m_flags = (m_paSkills[i].m_flags & ~CSWSkill::FLAG_NPC_CAN_USE) | ((nValue & 1) << 4);
+#else
+        m_paSkills[i].SetNPCCanUse(nValue);
+#endif
         p2DA->GetINTEntry(i, CExoString("DroidCanUse"), &nValue);
-        m_paSkills[i].m_flags = ((nValue & 1) << 5) | (m_paSkills[i].m_flags & ~CSWSkill::FLAG_DROID_CAN_USE);
+#if KOTOR1
+        m_paSkills[i].m_flags = (m_paSkills[i].m_flags & ~CSWSkill::FLAG_DROID_CAN_USE) | ((nValue & 1) << 5);
+#else
+        m_paSkills[i].SetDroidCanUse(nValue);
+#endif
     }
 
     delete p2DA;
@@ -353,15 +381,17 @@ void CSWRules::LoadSkillInfo()
 // row's own CSWRace::LoadFeatsTable.
 void CSWRules::LoadRaceInfo()
 {
+    int i;
     C2DA* p2DA = new C2DA(CResRef("RacialTypes"), 0);
     p2DA->Load2DArray();
 
     m_nNumRaces = static_cast<unsigned char>(p2DA->m_nRows);
     m_paRaces = new CSWRace[m_nNumRaces];
 
-    for (int i = 0; i < m_nNumRaces; i++) {
-        CExoString sValue;
+    for (i = 0; i < m_nNumRaces; i++) {
         int nValue;
+        int nByte;
+        CExoString sValue;
 
         p2DA->GetINTEntry(i, CExoString("Name"), &nValue);
         m_paRaces[i].m_nNameStrRef = nValue;
@@ -376,7 +406,6 @@ void CSWRules::LoadRaceInfo()
         if (p2DA->GetINTEntry(i, CExoString("Biography"), &nValue))
             m_paRaces[i].m_nDefaultBiographyStrRef = nValue;
 
-        int nByte;
         if (p2DA->GetINTEntry(i, CExoString("Favored"), &nByte))
             m_paRaces[i].m_nFavoredClass = static_cast<unsigned char>(nByte);
         if (p2DA->GetINTEntry(i, CExoString("PlayerRace"), &nByte))
@@ -420,11 +449,11 @@ void CSWRules::LoadClassInfo()
     m_paClasses = new CSWClass[m_nNumClasses];
 
     for (int i = 0; i < m_nNumClasses; i++) {
-        CExoString sValue;
         int nValue;
         int nHitDie;
         int nSkillPointBase;
         int nField;
+        CExoString sValue;
 
         p2DA->GetINTEntry(i, CExoString("Name"), &nValue);
         m_paClasses[i].m_nNameStrRef = nValue;
@@ -532,8 +561,12 @@ void CSWRules::LoadClassInfo()
 // A row is accepted when its first column reads back; a rejected row keeps whatever
 // CSWFeat::CSWFeat seeded, with only its present bit cleared.
 // EFFECTIVE: length-exact, landing pads exact; register tie-breaks in the prereq-flag bitfield stores.
+// EFFECTIVE (K1): armv7's row IV sits 0x1a further into CSWFeat (every store's displacement shifts) and the
+// stores interleave the column reads in another order; arm64 swaps the flag bits' registers.
 void CSWRules::LoadFeatInfo()
 {
+    int j;
+    int i;
     C2DA* p2DA = new C2DA(CResRef("Feat"), 0);
     p2DA->Load2DArray();
 
@@ -542,7 +575,7 @@ void CSWRules::LoadFeatInfo()
     m_paFeatIndices = new short[m_nFeats];
     m_nFeatIndices = 0;
 
-    for (int i = 0; i < m_nFeats; i++) {
+    for (i = 0; i < m_nFeats; i++) {
         int nValue;
         int nField;
         CExoString sValue;
@@ -586,7 +619,7 @@ void CSWRules::LoadFeatInfo()
                 m_paFeats[i].m_nPrereqFeat2 = static_cast<unsigned short>(nField);
 
             CExoString sOrReqFeat;
-            for (int j = 0; j < 5; j++) {
+            for (j = 0; j < 5; j++) {
                 sOrReqFeat = "OrReqFeat";
                 sOrReqFeat = sOrReqFeat + CExoString(j);
                 if (p2DA->GetINTEntry(i, sOrReqFeat, &nField))
@@ -621,7 +654,11 @@ void CSWRules::LoadFeatInfo()
             m_paFeats[i].m_nMinSpellLvl = 0;
 
             p2DA->GetINTEntry(i, CExoString("AllClassesCanUse"), &nField);
-            m_paFeats[i].m_nFlags = ((nField & 1) << 1) | (m_paFeats[i].m_nFlags & ~CSWFeat::FLAG_ALL_CLASSES_CAN_USE);
+#if KOTOR1
+            m_paFeats[i].m_nFlags = (m_paFeats[i].m_nFlags & ~CSWFeat::FLAG_ALL_CLASSES_CAN_USE) | ((nField & 1) << 1);
+#else
+            m_paFeats[i].SetAllClassesCanUse(nField);
+#endif
 
             if (p2DA->GetINTEntry(i, CExoString("SpellId"), &nField))
                 m_paFeats[i].m_nSpellId = nField;
@@ -635,10 +672,18 @@ void CSWRules::LoadFeatInfo()
                 m_paFeats[i].m_nMasterFeat = -1;
 
             if (p2DA->GetINTEntry(i, CExoString("TargetSelf"), &nField))
-                m_paFeats[i].m_nFlags = ((nField & 1) << 2) | (m_paFeats[i].m_nFlags & ~CSWFeat::FLAG_TARGET_SELF);
+#if KOTOR1
+                m_paFeats[i].m_nFlags = (m_paFeats[i].m_nFlags & ~CSWFeat::FLAG_TARGET_SELF) | ((nField & 1) << 2);
+#else
+                m_paFeats[i].SetTargetSelf(nField);
+#endif
 
             p2DA->GetINTEntry(i, CExoString("HostileFeat"), &nField);
-            m_paFeats[i].m_nFlags = ((nField & 1) << 3) | (m_paFeats[i].m_nFlags & ~CSWFeat::FLAG_HOSTILE);
+#if KOTOR1
+            m_paFeats[i].m_nFlags = (m_paFeats[i].m_nFlags & ~CSWFeat::FLAG_HOSTILE) | ((nField & 1) << 3);
+#else
+            m_paFeats[i].SetHostile(nField);
+#endif
         }
     }
 
@@ -654,7 +699,7 @@ void CSWRules::LoadFeatInfo()
     m_paMasterFeatIcons = new CResRef[nMasterFeatCount];
 
     CExoString sIcon;
-    for (int i = 0; i < m_nNumMasterFeats; i++) {
+    for (i = 0; i < m_nNumMasterFeats; i++) {
         int nMasterValue;
         pMasterFeats->GetINTEntry(i, CExoString("STRREF"), &nMasterValue);
         m_paMasterFeatNameStrRefs[i] = nMasterValue;
@@ -754,11 +799,11 @@ CCombatInformation::~CCombatInformation()
 #else
     m_nDefaultDamageDiceCount = 4;
 #endif
+    m_nCritRangeOffHand = 0;
+    m_nCritMultiplierOffHand = 2;
     m_nCritRangeOnHand = 0;
     m_nCritMultiplierOnHand = 0;
     m_bOffHandWeaponEquipped = 0;
-    m_nCritRangeOffHand = 0;
-    m_nCritMultiplierOffHand = 2;
 
     CExoArrayList<CCombatInformationNode*>& aAttackMods = m_attackBonusMods;
     while (aAttackMods.m_count > 0)
@@ -847,6 +892,7 @@ int CCombatInformation::SaveData(CResGFF* pGFF, CResStruct* pStruct)
 // node fields, whose defaults are literals, and "VersusRace", which falls back to the race count.
 int CCombatInformation::LoadData(CResGFF* pGFF, CResStruct* pStruct)
 {
+    int i;
     CResList list;
     CResStruct st;
     CResStruct sub;
@@ -880,7 +926,7 @@ int CCombatInformation::LoadData(CResGFF* pGFF, CResStruct* pStruct)
     // The casts keep the loop bound signed, as this reader's loops are.
     if (pGFF->GetList(&list, pStruct, const_cast<char*>("AttackList")) == 1)
     {
-        for (int i = 0; i < static_cast<int>(pGFF->GetListCount(&list)); i++)
+        for (i = 0; i < static_cast<int>(pGFF->GetListCount(&list)); i++)
         {
             pGFF->GetListElement(&st, &list, i);
             CCombatInformationNode* pNode = new CCombatInformationNode();
@@ -895,7 +941,7 @@ int CCombatInformation::LoadData(CResGFF* pGFF, CResStruct* pStruct)
 
     if (pGFF->GetList(&list, pStruct, const_cast<char*>("DamageList")) == 1)
     {
-        for (int i = 0; i < static_cast<int>(pGFF->GetListCount(&list)); i++)
+        for (i = 0; i < static_cast<int>(pGFF->GetListCount(&list)); i++)
         {
             pGFF->GetListElement(&st, &list, i);
             CCombatInformationNode* pNode = new CCombatInformationNode();

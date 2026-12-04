@@ -402,9 +402,9 @@ CSWGuiMainMenu::CSWGuiMainMenu(CSWGuiManager* pGuiManager)
 
     g_pExoSound->SetSoundMode(CExoSound::CEXOSOUND_MODE_GENERIC, 0);
 
-    m_bIdleTimerDisabled = 0;
     m_bInputReady = 0;
     m_nDrawFrames = 0;
+    m_bIdleTimerDisabled = 0;
 }
 #endif
 
@@ -843,8 +843,8 @@ void CSWGuiMainMenu::OnLoadGamePicked()
     m_lblDeviceId.m_tail.bVisible = 0;
     m_btnExit.m_tail.bVisible = 0;
     m_btnWarp.m_tail.bVisible = 0;
-    m_lblLogos[0].m_tail.bVisible = 0;
-    m_lblLogos[1].m_tail.bVisible = 0;
+    for (int i = 0; i < 2; i++)
+        m_lblLogos[i].m_tail.bVisible = 0;
 
     SetActiveControl(&m_lbModules, 0);
     m_lbModules.SetActiveControl(m_lbModules.GetControl(0), 0);
@@ -1215,11 +1215,15 @@ void CSWGuiMainMenu::OnBackButton(CSWGuiControl* pControl)
 void CSWGuiMainMenu::HandleInputEvent(int type, int val)
 {
 #if KOTOR1
-    // K1: the back pair is tested first; the Exit (store link) button follows m_bShowExit and
-    // the continue button takes the focus when visible.
+    // K1: the Exit (store link) button follows m_bShowExit and the continue button takes the
+    // focus when visible.
     if (val != 0)
     {
-        if (type == INPUTEVENT_GUI_B || type == INPUTEVENT_GUI_BACK)
+        if (type == INPUTEVENT_GUI_START)
+        {
+            m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
+        }
+        else if (type == INPUTEVENT_GUI_B || type == INPUTEVENT_GUI_BACK)
         {
             if (m_nMenuMode == 2)
             {
@@ -1229,10 +1233,10 @@ void CSWGuiMainMenu::HandleInputEvent(int type, int val)
                 m_btnMovies.m_tail.bVisible = 1;
                 m_btnNewGame.m_tail.bVisible = 1;
                 m_btnOptions.m_tail.bVisible = 1;
-                m_btnWarp.m_tail.bVisible = 1;
-                m_lblLogos[0].m_tail.bVisible = 1;
                 m_btnExit.m_tail.bVisible = m_bShowExit;
-                m_lblLogos[1].m_tail.bVisible = 1;
+                m_btnWarp.m_tail.bVisible = 1;
+                for (int i = 0; i < 2; i++)
+                    m_lblLogos[i].m_tail.bVisible = 1;
 
                 SetActiveControl(&m_btnNewGame, 0);
                 if (m_btnContinue.m_tail.bVisible)
@@ -1241,10 +1245,6 @@ void CSWGuiMainMenu::HandleInputEvent(int type, int val)
                 }
                 m_nMenuMode = 1;
             }
-        }
-        else if (type == INPUTEVENT_GUI_START)
-        {
-            m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
         }
     }
 #else
@@ -1271,8 +1271,8 @@ void CSWGuiMainMenu::HandleInputEvent(int type, int val)
                 m_lblDeviceId.m_tail.bVisible = 1;
                 m_btnExit.m_tail.bVisible = 1;
                 m_btnWarp.m_tail.bVisible = 1;
-                m_lblLogos[0].m_tail.bVisible = 1;
-                m_lblLogos[1].m_tail.bVisible = 1;
+                for (int i = 0; i < 2; i++)
+                    m_lblLogos[i].m_tail.bVisible = 1;
 
                 SetActiveControl(&m_btnNewGame, 0);
                 m_nMenuMode = 1;
@@ -1465,6 +1465,7 @@ void CSWGuiMainMenu::LoadFromLayout(CSWGuiManager* pGuiManager)
 // BTN_NEWGAME, and the menu rows are re-seated in one column under the logo.
 void CSWGuiMainMenu::LoadFromLayout(CSWGuiManager* pGuiManager)
 {
+    int i;
     K2_UNUSED(pGuiManager);
 
     StartLoadFromLayout(CResRef("mainmenu"), 1, 1, 0);
@@ -1526,7 +1527,7 @@ void CSWGuiMainMenu::LoadFromLayout(CSWGuiManager* pGuiManager)
     CSWGuiButton* apButtons[] = {&m_btnContinue, &m_btnNewGame, &m_btnLoadGame, &m_btnMovies,
                                  &m_btnOptions, &m_btnExit, &m_btnGPlay, &m_btnAchieve,
                                  &m_btnSignIn, &m_btnBack};
-    for (int i = 0; i < 10; i++)
+    for (i = 0; i < 10; i++)
     {
         CSWGuiButton* pButton = apButtons[i];
         pButton->m_text.m_params.SetText(CExoString(""));
@@ -1993,6 +1994,7 @@ void CSWGuiMainMenu::AddButton(CSWGuiButton* pButton, CSWGuiExtent extent, CExoS
 
 void CSWGuiMainMenu::PopulateModules()
 {
+    int nPkg;
     CExoString sName;
     CExoString sA;
     CExoString sB;
@@ -2007,9 +2009,9 @@ void CSWGuiMainMenu::PopulateModules()
 #if !KOTOR1  // K1 has no override-folder module lists
     int i = 0;
     const char* pszOverridePath;
+    char szPath[200];
     while ((pszOverridePath = GetOverridePath(i, false)) != 0)
     {
-        char szPath[200];
         sprintf(szPath, "%s\\modules", pszOverridePath);
         g_pExoBase->GetDirectoryList(&aModsA, CExoString(szPath), RESTYPE_MOD, 0, 1);
         g_pExoBase->GetDirectoryList(&aModsB, CExoString(szPath), RESTYPE_RIM, 0, 1);
@@ -2026,7 +2028,7 @@ void CSWGuiMainMenu::PopulateModules()
 #endif
 
     CExoString sAlias;
-    for (int nPkg = 1; nPkg < CTlkTable::NUM_CONTENT_PKGS; nPkg++)
+    for (nPkg = 1; nPkg < CTlkTable::NUM_CONTENT_PKGS; nPkg++)
     {
         sAlias.Format(const_cast<char*>("live%d"), nPkg);
 
@@ -2188,6 +2190,7 @@ void CSWGuiMainMenu::DeleteModuleList()
         m_aModuleNames.DelIndex(0);
 
     m_aModuleNames.SetSize(0);
+    m_aModuleNames.m_count = 0;
 }
 
 #if !KOTOR1  // K2-only: K1 has no Facebook button

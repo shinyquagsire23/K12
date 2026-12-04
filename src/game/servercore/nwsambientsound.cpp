@@ -30,13 +30,14 @@ CSWSAmbientSound::CSWSAmbientSound(unsigned long long nObjectId)
 // changed-value guard.
 void CSWSAmbientSound::PlayMusic(int nState)
 {
+    int i;
     CSWSMessage* pMsg = g_pAppManager->m_pServerExoApp->GetSWSMessage();
     CExoArrayList<unsigned long long> oidPlayers;
 
     m_bMusicPlaying = nState;
 
     int nCount = GetPlayersInArea(&oidPlayers);
-    for (int i = 0; i < nCount; i++)
+    for (i = 0; i < nCount; i++)
         pMsg->SendServerToPlayerAmbientMusicPlay(oidPlayers.m_pArray[i], nState);
 }
 
@@ -87,25 +88,27 @@ void CSWSAmbientSound::SetMusicDelay(int nDelay)
 #if KOTOR1
 void CSWSAmbientSound::SetMusicDayTrack(int nTrack)
 {
+    int i;
     CSWSMessage* pMsg = g_pAppManager->m_pServerExoApp->GetSWSMessage();
     CExoArrayList<unsigned long long> oidPlayers;
 
     m_nMusicDayTrack = nTrack;
 
     int nCount = GetPlayersInArea(&oidPlayers);
-    for (int i = 0; i < nCount; i++)
+    for (i = 0; i < nCount; i++)
         pMsg->SendServerToPlayerAmbientMusicChangeTrack(oidPlayers.m_pArray[i], 1, nTrack);
 }
 #else
 void CSWSAmbientSound::SetMusicDayTrack(int nTrack, int bStreaming)
 {
+    int i;
     CSWSMessage* pMsg = g_pAppManager->m_pServerExoApp->GetSWSMessage();
     CExoArrayList<unsigned long long> oidPlayers;
 
     m_nMusicDayTrack = nTrack;
 
     int nCount = GetPlayersInArea(&oidPlayers);
-    for (int i = 0; i < nCount; i++)
+    for (i = 0; i < nCount; i++)
         pMsg->SendServerToPlayerAmbientMusicChangeTrack(oidPlayers.m_pArray[i], 1, nTrack,
                                                         bStreaming);
 }
@@ -177,13 +180,14 @@ void CSWSAmbientSound::SetBattleMusicTrack(int nTrack)
 // Unconditional, like PlayMusic. Also sets the flag the client reads to start its sounds.
 void CSWSAmbientSound::PlayAmbientSound(int nState)
 {
+    int i;
     CSWSMessage* pMsg = g_pAppManager->m_pServerExoApp->GetSWSMessage();
     CExoArrayList<unsigned long long> oidPlayers;
 
     m_bAmbientPlaying = nState;
 
     int nCount = GetPlayersInArea(&oidPlayers);
-    for (int i = 0; i < nCount; i++)
+    for (i = 0; i < nCount; i++)
         pMsg->SendServerToPlayerAmbientSoundLoopPlay(oidPlayers.m_pArray[i], nState);
 }
 

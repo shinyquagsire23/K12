@@ -126,7 +126,9 @@ CSWGuiPowersLevelUp::CSWGuiPowersLevelUp(CSWGuiManager* pGuiManager, unsigned lo
     IosAddButtonIcon(&m_btnAccept, 'a');
     IosAddButtonIcon(&m_btnBack, 'b');
     IosAddButtonIcon(&m_btnRecommended, 'y');
-    OnEnterPower(0);  // K1 describes the first power straight away
+#ifndef K2_FIX_ENGINE_BUGS
+    OnEnterPower(0);
+#endif
 #else
     AspyrAddButtonIcon(&m_btnBack, 'b');
     AspyrAddButtonIcon(&m_btnRecommended, 'y');
@@ -220,16 +222,18 @@ void CSWGuiPowersLevelUp::OnDoubleClick(CSWGuiControl* pControl)
 // there is no cleanup equivalent, because the powers page never wipes the creature's spell tables.
 void CSWGuiPowersLevelUp::InitiatePowers()
 {
+    unsigned char i;
+    unsigned char nClass;
     CExoString sPowerName;
 
     CSWCLevelUpStats* pStats = static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats);
 
-    for (unsigned char nClass = 0; nClass < pStats->m_nNumClasses; nClass++)
+    for (nClass = 0; nClass < pStats->m_nNumClasses; nClass++)
     {
         unsigned int nPower;
         int nInsert;
         int bFound;
-        for (unsigned char i = 0;
+        for (i = 0;
              i < pStats->GetNumberKnownSpells(nClass, 0); i++)
         {
             nPower = static_cast<unsigned int>(pStats->GetKnownSpell(nClass, 0, i));
@@ -237,7 +241,7 @@ void CSWGuiPowersLevelUp::InitiatePowers()
 
             nInsert = 0;
             bFound = 0;
-            while (static_cast<int64_t>(m_aOwnedPowers.m_count) > static_cast<int64_t>(nInsert) && !bFound)
+            while (!bFound && nInsert < m_aOwnedPowers.m_count)
             {
                 CExoString sExistingName =
                     g_pRules->GetSpell(m_aOwnedPowers.m_pArray[nInsert])
@@ -296,14 +300,12 @@ void CSWGuiPowersLevelUp::InitiatePowers()
 // the four lists, CanChooseSpell agrees, the row is not the -2 marker and it has a name.
 void CSWGuiPowersLevelUp::BuildAvailableList()
 {
+    unsigned short nSpell;
     CExoString sUnused;
-
-    if (g_pRules->m_pSpellArray->m_nCount < 1)
-        return;
 
     CSWCLevelUpStats* pStats = static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats);
 
-    for (unsigned short nSpell = 0; static_cast<int>(g_pRules->m_pSpellArray->m_nCount) > static_cast<int>(nSpell); nSpell++)
+    for (nSpell = 0; static_cast<int>(g_pRules->m_pSpellArray->m_nCount) > static_cast<int>(nSpell); nSpell++)
     {
         if (m_aOwnedPowers.IndexOf(nSpell) != -1)
             continue;
@@ -327,7 +329,7 @@ void CSWGuiPowersLevelUp::BuildAvailableList()
 
                 nInsert = 0;
                 bFound = 0;
-                while (static_cast<int64_t>(m_aAvailablePowers.m_count) > static_cast<int64_t>(nInsert) && !bFound)
+                while (!bFound && nInsert < m_aAvailablePowers.m_count)
                 {
                     CExoString sExistingName =
                         g_pRules->GetSpell(
@@ -350,28 +352,29 @@ void CSWGuiPowersLevelUp::BuildAvailableList()
 // the selections-left caption.
 void CSWGuiPowersLevelUp::BuildButtons()
 {
+    int64_t i;
     m_powerChart.SetSkillStatusAll(CSWGuiSkillFlow::SKILL_STATUS_UNAVAILABLE);
 
-    for (int64_t i = 0; i < m_aOwnedPowers.m_count; i++)
+    for (i = 0; i < m_aOwnedPowers.m_count; i++)
         m_powerChart.SetSkillStatus(m_aOwnedPowers.m_pArray[i], CSWGuiSkillFlow::SKILL_STATUS_OWNED);
-    for (int64_t i = 0; i < m_aChosenPowers.m_count; i++)
+    for (i = 0; i < m_aChosenPowers.m_count; i++)
         m_powerChart.SetSkillStatus(m_aChosenPowers.m_pArray[i], CSWGuiSkillFlow::SKILL_STATUS_CHOSEN);
-    for (int64_t i = 0; i < m_aAvailablePowers.m_count; i++)
+    for (i = 0; i < m_aAvailablePowers.m_count; i++)
     {
-        // The status argument comes from a three-way if chain rather than from `&&`/`||` over the flags:
-        // the short-circuit spelling folds the whole boolean into a single argument and costs 12 bytes.
         unsigned int nPower = m_aAvailablePowers.m_pArray[i];
-        unsigned char nStatus;
-        if (m_bFlags & POWERS_FLAG_IS_PC)
-            nStatus = CSWGuiSkillFlow::SKILL_STATUS_AVAILABLE;
-        else if ((nPower | (FORCE_POWER_DOMINATE - FORCE_POWER_AFFECT_MIND)) == FORCE_POWER_DOMINATE)
-            nStatus = CSWGuiSkillFlow::SKILL_STATUS_UNAVAILABLE;
-        else
-            nStatus = CSWGuiSkillFlow::SKILL_STATUS_AVAILABLE;
+        unsigned char nStatus = CSWGuiSkillFlow::SKILL_STATUS_AVAILABLE;
+        if (!(m_bFlags & POWERS_FLAG_IS_PC)) {
+            switch (nPower) {
+            case FORCE_POWER_AFFECT_MIND:
+            case FORCE_POWER_DOMINATE:
+                nStatus = CSWGuiSkillFlow::SKILL_STATUS_UNAVAILABLE;
+                break;
+            }
+        }
         m_powerChart.SetSkillStatus(nPower, nStatus);
     }
 #if !KOTOR1  // K1 has no granted-powers list
-    for (int64_t i = 0; i < m_aNewPowers.m_count; i++)
+    for (i = 0; i < m_aNewPowers.m_count; i++)
         m_powerChart.SetSkillStatus(m_aNewPowers.m_pArray[i], CSWGuiSkillFlow::SKILL_STATUS_GRANTED);
 #endif
 
@@ -462,6 +465,7 @@ void CSWGuiPowersLevelUp::HandleCancelButton()
 // power into the creature's last class, tears the page down and tells the owner.
 void CSWGuiPowersLevelUp::OnAcceptButton()
 {
+    int i;
     if (m_nSelectionsLeft != 0 && m_aAvailablePowers.m_count > 0)
     {
         CSWGuiMessageBox* pBox =
@@ -474,7 +478,7 @@ void CSWGuiPowersLevelUp::OnAcceptButton()
     }
 
     unsigned char nClass = static_cast<unsigned char>(m_pCreature->m_pStats->m_nNumClasses - 1);
-    for (int i = 0; i < m_aChosenPowers.m_count; i++)
+    for (i = 0; i < m_aChosenPowers.m_count; i++)
         m_pCreature->m_pStats->AddKnownSpell(nClass, m_aChosenPowers.m_pArray[i]);
 
     m_pGuiManager->PopModalPanel();
@@ -574,9 +578,6 @@ void CSWGuiPowersLevelUp::OnRecommendButton()
 void CSWGuiPowersLevelUp::RemoveChosenPower(unsigned int nPower)
 {
     int nCount = m_aChosenPowers.m_count;
-    if (nCount < 1)
-        return;
-
     for (;;)
     {
         int nIndex = m_aChosenPowers.IndexOf(nPower);
@@ -636,10 +637,6 @@ void CSWGuiPowersLevelUp::RemoveChosenPower(unsigned int nPower)
 // spends a selection. That sort is what makes the right column read alphabetically.
 void CSWGuiPowersLevelUp::AddChosenPower(unsigned int nPower)
 {
-    int nCount = m_aAvailablePowers.m_count;
-    if (nCount < 1)
-        return;
-
     int nIndex = m_aAvailablePowers.IndexOf(nPower);
     if (nIndex == -1)
         return;
@@ -649,22 +646,29 @@ void CSWGuiPowersLevelUp::AddChosenPower(unsigned int nPower)
     // The new power belongs in the chosen column at the first row whose name sorts after it.
     CExoString sNewName = g_pRules->GetSpell(nPower)->GetSpellNameText();
 
+    int nInsert = 0;
     int bFound = 0;
-    int nInsert;
-    for (nInsert = 0; !bFound && nInsert < m_aChosenPowers.m_count; nInsert++)
+    while (!bFound && nInsert < m_aChosenPowers.m_count)
     {
         CExoString sExistingName =
             g_pRules->GetSpell(m_aChosenPowers.m_pArray[nInsert])
                 ->GetSpellNameText();
-        bFound = sExistingName > sNewName;
+        if (sExistingName > sNewName)
+            bFound = 1;
+        else
+            nInsert++;
     }
 
-    m_nSelectionsLeft = static_cast<unsigned char>(m_nSelectionsLeft - 1);
-
     if (bFound)
-        m_aChosenPowers.Insert(nPower, nInsert - 1);
+    {
+        m_nSelectionsLeft = static_cast<unsigned char>(m_nSelectionsLeft - 1);
+        m_aChosenPowers.Insert(nPower, nInsert);
+    }
     else
+    {
+        m_nSelectionsLeft = static_cast<unsigned char>(m_nSelectionsLeft - 1);
         m_aChosenPowers.Add(nPower);
+    }
 
     BuildAvailableList();
 }

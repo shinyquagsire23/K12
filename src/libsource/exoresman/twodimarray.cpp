@@ -1090,20 +1090,23 @@ int C2DA::GetNextToken(char** ppData, unsigned int* pnSize,
 // Returns 1 on success and 0 on failure, including when the string table outgrows the 16-bit cell
 // offsets.
 int C2DA::SaveBinary2da(char* pFileName) {
+    int i;
+    int nColumn;
+    int nRow;
     int bResult = 0;
     if (m_bLoaded) {
         int nCells = m_nRows * m_nColumns;
 
         CExoString* paUniqueStrings = new CExoString[nCells];
-        int* pnCellIndices = new int[nCells];
-        int* pnStringOffsets = new int[nCells];
+        int* pnCellIndices = new int[m_nRows * m_nColumns];
+        int* pnStringOffsets = new int[m_nRows * m_nColumns];
 
         int nUniqueCount = 0;
-        for (int nRow = 0; nRow < m_nRows; nRow++) {
-            for (int nColumn = 0; nColumn < m_nColumns; nColumn++) {
+        for (nRow = 0; nRow < m_nRows; nRow++) {
+            for (nColumn = 0; nColumn < m_nColumns; nColumn++) {
                 int nIndex = 0;
                 for (; nIndex < nUniqueCount; nIndex++) {
-                    if (paUniqueStrings[nIndex] == m_papasRows[nRow][nColumn])
+                    if (m_papasRows[nRow][nColumn] == paUniqueStrings[nIndex])
                         break;
                 }
                 // Cells visited so far bound both the unique count and this cell's index.
@@ -1118,7 +1121,7 @@ int C2DA::SaveBinary2da(char* pFileName) {
 
         int nStringTableSize = 0;
         K2_ASSUME(nUniqueCount <= nCells);
-        for (int i = 0; i < nUniqueCount; i++) {
+        for (i = 0; i < nUniqueCount; i++) {
             pnStringOffsets[i] = nStringTableSize;
             nStringTableSize += static_cast<int>(strlen(paUniqueStrings[i].CStr()) + 1);
         }
@@ -1138,18 +1141,18 @@ int C2DA::SaveBinary2da(char* pFileName) {
                 if (m_sDefaultValue[0] != '\0')
                     fprintf(pFile, "DEFAULT: %s\n", m_sDefaultValue.CStr());
 
-                for (int nColumn = 0; nColumn < m_nColumns; nColumn++) {
+                for (nColumn = 0; nColumn < m_nColumns; nColumn++) {
                     fprintf(pFile, "%s\t", m_pasColumnLabels[nColumn].CStr());
                 }
                 fputc('\0', pFile);
                 fwrite(&m_nRows, 4, 1, pFile);
 
-                for (int nRow = 0; nRow < m_nRows; nRow++) {
+                for (nRow = 0; nRow < m_nRows; nRow++) {
                     fprintf(pFile, "%s\t", m_pasRowLabels[nRow].CStr());
                 }
 
-                for (int nRow = 0; nRow < m_nRows; nRow++) {
-                    for (int nColumn = 0; nColumn < m_nColumns; nColumn++) {
+                for (nRow = 0; nRow < m_nRows; nRow++) {
+                    for (nColumn = 0; nColumn < m_nColumns; nColumn++) {
                         K2_ASSUME(nRow * m_nColumns + nColumn < nCells);
                         fwrite(&pnStringOffsets[pnCellIndices[nRow * m_nColumns + nColumn]], 2, 1, pFile);
                     }
@@ -1157,7 +1160,7 @@ int C2DA::SaveBinary2da(char* pFileName) {
 
                 fwrite(&nStringTableSize, 2, 1, pFile);
 
-                for (int i = 0; i < nUniqueCount; i++) {
+                for (i = 0; i < nUniqueCount; i++) {
                     if (paUniqueStrings[i][0] != '\0')
                         fputs(paUniqueStrings[i].CStr(), pFile);
                     fputc('\0', pFile);
@@ -1192,13 +1195,12 @@ int C2DA::Load2DArray() {
 #endif
     Unload2DArray();
 
-    CRes2DA* pRes = m_pRes;
-    if (!pRes->Demand())
+    if (!m_pRes->Demand())
         return 0;
 
-    char* pData = static_cast<char*>(pRes->Get2DADataPtr());
-    unsigned int nSize = pRes->Get2DASize();
-    m_b2daBinary = pRes->m_b2daBinary;
+    char* pData = static_cast<char*>(m_pRes->Get2DADataPtr());
+    unsigned int nSize = m_pRes->Get2DASize();
+    m_b2daBinary = m_pRes->m_b2daBinary;
 
     char szToken[256];
     unsigned int nSkipped;
@@ -1236,12 +1238,11 @@ int C2DA::Load2DArray() {
 
     SkipNewLines(&pData, &nSize);
 
-    nLineLength = GetNextLineLength(pData, nSize);
-
-    char* pCountPos = pData;
-    unsigned int nCountRemaining = nLineLength;
     m_nColumns = 0;
-    while (GetNextToken(&pCountPos, &nCountRemaining, szToken, &nSkipped))
+    nTokenRemaining = GetNextLineLength(pData, nSize);
+
+    pTokenPos = pData;
+    while (GetNextToken(&pTokenPos, &nTokenRemaining, szToken, &nSkipped))
         m_nColumns++;
 
     if (m_nColumns <= 0) {
@@ -1262,22 +1263,24 @@ int C2DA::Load2DArray() {
         SkipNewLines(&pData, &nSize);
 
 // Count rows.
-        char* pRowScan = pData;
-        unsigned int nRowScanSize = nSize;
+        char* pLinePos = pData;
+        nLineLength = nSize;
         m_nRows = 0;
-        if (nRowScanSize != 0) {
+        if (nSize != 0) {
             do {
-                unsigned int nRowLineLen = GetNextLineLength(pRowScan, nRowScanSize);
-                pRowScan += nRowLineLen;
-                nRowScanSize -= nRowLineLen;
-                SkipNewLines(&pRowScan, &nRowScanSize);
+                nTokenRemaining = GetNextLineLength(pData, nSize);
+                pData += nTokenRemaining;
+                nSize -= nTokenRemaining;
+                SkipNewLines(&pData, &nSize);
                 m_nRows++;
-            } while (nRowScanSize != 0);
+            } while (nSize != 0);
         }
+        pData = pLinePos;
+        nSize = nLineLength;
 
         if (m_nRows <= 0) {
             m_bLoaded = 1;
-            pRes->Release();
+            m_pRes->Release();
             return 1;
         }
 
@@ -1294,16 +1297,16 @@ int C2DA::Load2DArray() {
 
         int nRow = 0;
         while (nSize != 0) {
-            unsigned int nRowLineLen = GetNextLineLength(pData, nSize);
+            nTokenRemaining = GetNextLineLength(pData, nSize);
 
-            char* pLinePos = pData;
-            unsigned int nLineRemaining = nSize;
-            GetNextToken(&pLinePos, &nLineRemaining, szToken, &nSkipped);
+            pLinePos = pData;
+            nLineLength = nSize;
+            GetNextToken(&pLinePos, &nLineLength, szToken, &nSkipped);
             K2_ASSUME(nRow < m_nRows);   // the row count pass split the same text the same way
             m_pasRowLabels[nRow] = _strlwr(szToken);
 
             for (nColumn = 0; nColumn < m_nColumns; nColumn++) {
-                if (!GetNextToken(&pLinePos, &nLineRemaining, szToken, &nSkipped)) {
+                if (!GetNextToken(&pLinePos, &nLineLength, szToken, &nSkipped)) {
                     m_papasRows[nRow][nColumn] = m_sDefaultValue;
                 } else if (memcmp(szToken, "****", 5) == 0) {
                     m_papasRows[nRow][nColumn] = const_cast<char*>("");
@@ -1312,13 +1315,13 @@ int C2DA::Load2DArray() {
                 }
             }
 
-            pData += nRowLineLen;
-            nSize -= nRowLineLen;
+            pData += nTokenRemaining;
+            nSize -= nTokenRemaining;
             SkipNewLines(&pData, &nSize);
             nRow++;
         }
 
-        pRes->Release();
+        m_pRes->Release();
     } else {
         m_pBinaryLabelData = pData;
         m_paBinaryColumnLabelOffsets = new unsigned short[m_nColumns];

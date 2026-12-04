@@ -63,4 +63,11 @@ void CExoArrayList<T>::AddUnique(T v)
     if (Contains(v) == 0)
         Add(v);
 }
+// The arm64 images inline the unsigned short instantiation at every call and keep the others out of line.
+template <>
+inline void CExoArrayList<unsigned short>::AddUnique(unsigned short v)
+{
+    if (Contains(v) == 0)
+        Add(v);
+}
 #endif

@@ -55,6 +55,7 @@ int CSWSJournal::GetQuestEntryXP(const CExoString& sPlotId)
 // its own bit in nFlags, so the pending-update record tells the client what to re-render.
 void CSWSJournal::SetState(const CExoString& sPlotId, unsigned int nState, int bFlag)
 {
+    int j;
     SJournalEntry entry;
     int nCount = m_entries.m_count;
     int bSuccess = 1;
@@ -201,7 +202,7 @@ void CSWSJournal::SetState(const CExoString& sPlotId, unsigned int nState, int b
                     } else if (!pState->m_bFullUpdateNeeded) {
                         bFoundRecord = 0;
                         nUpdCount = pState->m_updates.m_count;
-                        for (int j = 0; j < nUpdCount; j++) {
+                        for (j = 0; j < nUpdCount; j++) {
                             if (pState->m_updates.m_pArray[j].m_sQuestTag.CompareNoCase(sPlotId)) {
                                 CSWSPlayerJournalQuestUpdates& rec = pState->m_updates.m_pArray[j];
                                 if (bAlreadyPresent)
@@ -260,6 +261,8 @@ done:
 // SetTime is its twin, with the same body, a different field and a different delta bit.
 void CSWSJournal::SetDate(const CExoString& sPlotId, unsigned int nDate, int bFlag)
 {
+    int j;
+    int i;
     SJournalEntry entry;
     CSWSPlayerJournalQuestUpdates update;
     CServerExoApp* pServerApp;
@@ -270,7 +273,7 @@ void CSWSJournal::SetDate(const CExoString& sPlotId, unsigned int nDate, int bFl
 
     int bAlreadyPresent = 0;
     int nCount = m_entries.m_count;
-    for (int i = 0; i < nCount; i++) {
+    for (i = 0; i < nCount; i++) {
         if (m_entries.m_pArray[i].m_sPlotId.CompareNoCase(sPlotId)) {
             m_entries.m_pArray[i].m_nDate = nDate;
             bAlreadyPresent = 1;
@@ -292,7 +295,7 @@ void CSWSJournal::SetDate(const CExoString& sPlotId, unsigned int nDate, int bFl
         return;
 
     nUpdCount = pState->m_updates.m_count;
-    for (int j = 0; j < nUpdCount; j++) {
+    for (j = 0; j < nUpdCount; j++) {
         if (pState->m_updates.m_pArray[j].m_sQuestTag.CompareNoCase(sPlotId)) {
             CSWSPlayerJournalQuestUpdates& rec = pState->m_updates.m_pArray[j];
             if (bAlreadyPresent)
@@ -315,6 +318,8 @@ void CSWSJournal::SetDate(const CExoString& sPlotId, unsigned int nDate, int bFl
 // Sets a quest's journal time. SetDate's twin in every respect; see its notes.
 void CSWSJournal::SetTime(const CExoString& sPlotId, unsigned int nTime, int bFlag)
 {
+    int j;
+    int i;
     SJournalEntry entry;
     CSWSPlayerJournalQuestUpdates update;
     CServerExoApp* pServerApp;
@@ -325,7 +330,7 @@ void CSWSJournal::SetTime(const CExoString& sPlotId, unsigned int nTime, int bFl
 
     int bAlreadyPresent = 0;
     int nCount = m_entries.m_count;
-    for (int i = 0; i < nCount; i++) {
+    for (i = 0; i < nCount; i++) {
         if (m_entries.m_pArray[i].m_sPlotId.CompareNoCase(sPlotId)) {
             m_entries.m_pArray[i].m_nTime = nTime;
             bAlreadyPresent = 1;
@@ -347,7 +352,7 @@ void CSWSJournal::SetTime(const CExoString& sPlotId, unsigned int nTime, int bFl
         return;
 
     nUpdCount = pState->m_updates.m_count;
-    for (int j = 0; j < nUpdCount; j++) {
+    for (j = 0; j < nUpdCount; j++) {
         if (pState->m_updates.m_pArray[j].m_sQuestTag.CompareNoCase(sPlotId)) {
             CSWSPlayerJournalQuestUpdates& rec = pState->m_updates.m_pArray[j];
             if (bAlreadyPresent)
@@ -493,8 +498,9 @@ void CSWSJournal::Destroy(const CExoString& sPlotId)
 // plot id in `pOther` both get through.
 int CSWSJournal::CopyEntries(CSWSJournal* pOther)
 {
+    int64_t j;
     int nBefore = m_entries.m_count;
-    for (int64_t j = 0; j < pOther->m_entries.m_count; j++) {
+    for (j = 0; j < pOther->m_entries.m_count; j++) {
         int i;
         for (i = 0; i < nBefore; i++) {
             if (m_entries.m_pArray[i].m_sPlotId.CompareNoCase(pOther->m_entries.m_pArray[j].m_sPlotId))

@@ -460,7 +460,7 @@ public:
     void SetDesiredOrientationForLock();
     void SetCombatState(int bCombat);
     int  GetSpellLikeAbilityUsesLeft(unsigned int spellId, unsigned char nClass);
-    int  GetMenuPoint(Vector& vOut);
+    char GetMenuPoint(Vector& vOut);
     unsigned char CanDualWield(CSWCItem* pItem);
     void ActionMenuSetMine(unsigned int itemId, CSWCCreature* pTarget);
     int  HasUsableItems(CSWCCreature* pOther);

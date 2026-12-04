@@ -337,13 +337,11 @@ int AurSetAnisotropy(int nLevel)
     }
     return g_nCurrentAnisotropy;
 #else
-    if (largest_supported_anisotropy >= static_cast<float>(nLevel))
-    {
-        GLRender::cm_nAnisotropy = nLevel;
-        g_nCurrentAnisotropy = nLevel;
-        return nLevel;
-    }
-    return g_nCurrentAnisotropy;
+    if (!(largest_supported_anisotropy >= static_cast<float>(nLevel)))
+        return g_nCurrentAnisotropy;
+    GLRender::cm_nAnisotropy = nLevel;
+    g_nCurrentAnisotropy = nLevel;
+    return nLevel;
 #endif
 }
 
@@ -810,8 +808,9 @@ int AurGetModelDependencies(char* pszName, List<char*>& list)
 // is accumulated and the flag is tested once after the loop.
 void AurAddDependency(char* pszName, List<char*>& list)
 {
+    int i;
     bool bAlreadyListed = false;
-    for (int i = 0; i < list.m_count; i++)
+    for (i = 0; i < list.m_count; i++)
         bAlreadyListed |= (strcmp(pszName, list.m_pData[i]) == 0);
 
     if (!bAlreadyListed)

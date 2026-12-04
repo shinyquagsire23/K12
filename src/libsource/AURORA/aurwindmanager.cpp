@@ -60,18 +60,22 @@ WindManager::~WindManager()
 // edge down to 1, so the field is white noise summed over the 16, 8, 4, 2 and 1-step tile passes.
 void WindManager::fillNoiseField(float (*pafField)[16])
 {
-    for (int y = 0; y < 16; y++) {
-        for (int x = 0; x < 16; x++)
+    int j;
+    int i;
+    int x;
+    int y;
+    for (y = 0; y < 16; y++) {
+        for (x = 0; x < 16; x++)
             pafField[y][x] = 0.0f;
     }
 
     int nStep = 16;
     while (nStep >= 1) {
-        for (int i = 0; i + nStep <= 16; i += nStep) {
-            for (int j = 0; j + nStep <= 16; j += nStep) {
+        for (i = 0; i + nStep <= 16; i += nStep) {
+            for (j = 0; j + nStep <= 16; j += nStep) {
                 float fValue = static_cast<float>(rand_wincompatible() % (500 / (16 / nStep))) / 1000.0f;
-                for (int y = i; y < i + nStep; y++) {
-                    for (int x = j; x < j + nStep; x++)
+                for (y = i; y < i + nStep; y++) {
+                    for (x = j; x < j + nStep; x++)
                         pafField[y][x] += fValue;
                 }
             }
@@ -242,6 +246,7 @@ Vector WindManager::GetGlobalPointWind(const Vector& v, float f)
 // point sources whose life has run out.
 void WindManager::updateTimer(float fDeltaT)
 {
+    int i;
     if ((m_fNoiseTimer += fDeltaT) > m_fNoisePeriod) {
         float (*pafStandby)[16] = m_pafNoiseCurrent;
         m_pafNoiseCurrent = m_pafNoiseNext;
@@ -254,7 +259,7 @@ void WindManager::updateTimer(float fDeltaT)
     m_vFrameWind = m_vWind * fDeltaT;
 
     List<PointSourceWind>& lWinds = m_lPointSourceWinds;
-    for (int i = 0; i < lWinds.m_count; i++) {
+    for (i = 0; i < lWinds.m_count; i++) {
         PointSourceWind& w = lWinds.m_pData[i];
         w.m_fLife -= fDeltaT;
         if (w.m_fLife < 0.0f) {

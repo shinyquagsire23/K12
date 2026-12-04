@@ -883,6 +883,7 @@ void CClientOptions::SetCreatureWindMode(unsigned char nMode)
 
 void CClientOptions::SetShadowDetail(unsigned char nMode)
 {
+    int64_t i;
     if (nMode > 2)
         return;
     if (m_nShadowDetail == nMode)
@@ -909,7 +910,7 @@ void CClientOptions::SetShadowDetail(unsigned char nMode)
     if (g_pAppManager->m_pClientExoApp->GetModule() != 0) {
         CSWCArea* pArea = g_pAppManager->m_pClientExoApp->GetModule()->m_pArea;
         if (pArea != 0) {
-            for (int64_t i = 0; i < pArea->m_objectIdList.m_count; i++) {
+            for (i = 0; i < pArea->m_objectIdList.m_count; i++) {
                 CGameObject* pGameObject =
                     g_pAppManager->m_pClientExoApp->GetGameObject(pArea->m_objectIdList.m_pArray[i]);
                 if (pGameObject == 0)
@@ -947,6 +948,7 @@ void CClientOptions::SetShadowDetail(unsigned char nMode)
 // indices differ between builds.
 int CClientOptions::SaveOptions()
 {
+    int i;
     CExoIni ini;
     CExoString sValue;
 
@@ -1037,7 +1039,7 @@ int CClientOptions::SaveOptions()
     sValue.Format(const_cast<char*>("%d"), m_nMusicVolume);
     ini.WriteIniEntry(sValue, "swkotor.ini", "Sound Options", "Music Volume");
     CExoString sName;
-    for (int i = 0; i < 11; i++) {
+    for (i = 0; i < 11; i++) {
         sName.Format(const_cast<char*>("Movie%2d"), i);
         sValue.Format(const_cast<char*>("%d"), m_movieShown[i]);
         ini.WriteIniEntry(sValue, "swkotor.ini", "Movies Shown", sName.CStr());
@@ -1191,7 +1193,7 @@ int CClientOptions::SaveOptions()
     ini.WriteIniEntry(sValue, ".\\swkotor2.ini", "Sound Options", "Music Volume");
     // The per-movie flag keys are generated, so the loop builds each name.
     CExoString sName;
-    for (int i = 0; i < 11; i++) {
+    for (i = 0; i < 11; i++) {
         sName.Format(const_cast<char*>("Movie%2d"), i);
         sValue.Format(const_cast<char*>("%d"), m_movieShown[i]);
         ini.WriteIniEntry(sValue, ".\\swkotor2.ini", "Movies Shown", sName.CStr());

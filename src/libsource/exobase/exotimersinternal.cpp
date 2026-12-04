@@ -13,7 +13,7 @@ CExoTimersInternal::CExoTimersInternal()
     m_bHighResAvailable = 1;
     m_nFrequency = freq;
     m_bFreqBelowThreshold = 0;
-    if (static_cast<unsigned long long>(freq) <= 199999999ULL)
+    if (static_cast<uint64_ll_t>(freq) <= 199999999ULL)
         m_bFreqBelowThreshold = 1;
     else
         m_nFreqDivMillion = freq / 1000000LL;
@@ -26,7 +26,7 @@ CExoTimersInternal::CExoTimersInternal()
 
     m_nFrequency = freq;
     m_bFreqBelowThreshold = 0;
-    if (static_cast<unsigned long long>(freq) <= 199999999ULL)
+    if (static_cast<uint64_ll_t>(freq) <= 199999999ULL)
     {
         m_bFreqBelowThreshold = 1;
         m_dMicrosecondsPerTick = 1.0 / (static_cast<double>(freq) / 1000000.0);

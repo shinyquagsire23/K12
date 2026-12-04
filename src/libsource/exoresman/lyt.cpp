@@ -1,3 +1,4 @@
+#include <string.h>
 #include "k2stdint.h"
 #include "lyt.h"
 #include "exostring.h"
@@ -74,6 +75,7 @@ int CLYT::LoadLayout(const CResRef& resRef)
 // the LF).
 int CLYT::LoadLayout(const CExoString& sResRef)
 {
+    int i;
     SetResRef(CResRef(sResRef), 0);
 
     if (!m_pRes->Demand())
@@ -103,7 +105,7 @@ int CLYT::LoadLayout(const CExoString& sResRef)
         char szName[32];
         m_paRoomNames = new CResRef[m_nRoomCount];
         m_paRoomPositions = new Vector[m_nRoomCount];
-        for (int i = 0; i < m_nRoomCount; i++) {
+        for (i = 0; i < m_nRoomCount; i++) {
             static_cast<void>(sscanf(p, "%[^\015\n]", szLine));
             static_cast<void>(sscanf(szLine, "%s%f%f%f", szName, &m_paRoomPositions[i].x,
                    &m_paRoomPositions[i].y, &m_paRoomPositions[i].z));
@@ -121,7 +123,7 @@ int CLYT::LoadLayout(const CExoString& sResRef)
             char szName[32];
             m_paTrackNames = new CResRef[m_nTrackCount];
             m_paTrackPositions = new Vector[m_nTrackCount];
-            for (int i = 0; i < m_nTrackCount; i++) {
+            for (i = 0; i < m_nTrackCount; i++) {
                 static_cast<void>(sscanf(p, "%[^\015\n]", szLine));
                 static_cast<void>(sscanf(szLine, "%s%f%f%f", szName, &m_paTrackPositions[i].x,
                        &m_paTrackPositions[i].y, &m_paTrackPositions[i].z));
@@ -139,7 +141,7 @@ int CLYT::LoadLayout(const CExoString& sResRef)
                 char szName[32];
                 m_paObstacleNames = new CResRef[m_nObstacleCount];
                 m_paObstaclePositions = new Vector[m_nObstacleCount];
-                for (int i = 0; i < m_nObstacleCount; i++) {
+                for (i = 0; i < m_nObstacleCount; i++) {
                     static_cast<void>(sscanf(p, "%[^\015\n]", szLine));
                     static_cast<void>(sscanf(szLine, "%s%f%f%f", szName, &m_paObstaclePositions[i].x,
                            &m_paObstaclePositions[i].y, &m_paObstaclePositions[i].z));
@@ -161,7 +163,7 @@ int CLYT::LoadLayout(const CExoString& sResRef)
                     m_paDoorHookPositions = new Vector[m_nDoorHookCount];
                     m_paDoorHookOrientations = new Quaternion[m_nDoorHookCount];
                     m_panDoorHookUniqueTypes = new int[m_nDoorHookCount];
-                    for (int i = 0; i < m_nDoorHookCount; i++) {
+                    for (i = 0; i < m_nDoorHookCount; i++) {
                         static_cast<void>(sscanf(p, "%[^\015\n]", szLine));
                         static_cast<void>(sscanf(szLine, "%s%s%d%f%f%f%f%f%f%f", szRoomName, szName,
                                &m_panDoorHookUniqueTypes[i],

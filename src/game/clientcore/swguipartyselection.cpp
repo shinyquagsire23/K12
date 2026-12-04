@@ -471,6 +471,7 @@ void CSWGuiPartySelection::OnEnter(CSWGuiControl* pControl)
 #else
 void CSWGuiPartySelection::OnEnter(CSWGuiControl* pControl)
 {
+    uint64_t i;
     CServerExoApp* pServerApp = g_pAppManager->m_pServerExoApp;
     CSWPartyTable* pTable = pServerApp->GetPartyTable();
     CSWGuiPartySelectionData* pData = reinterpret_cast<CSWGuiPartySelectionData*>(pControl->m_tail.m_nUserData);
@@ -518,7 +519,7 @@ void CSWGuiPartySelection::OnEnter(CSWGuiControl* pControl)
                 nNPCAlignment = 100;
             pClientStats->m_baseCNPCAlignment = static_cast<short>(nNPCAlignment);
 
-            for (uint64_t i = 0; i < pServerStats->m_numClasses; i++)
+            for (i = 0; i < pServerStats->m_numClasses; i++)
                 pClientStats->SetClass(static_cast<unsigned char>(i), pServerStats->GetClass(static_cast<unsigned char>(i)));
 
             if (g_bDo3DGUIs)
@@ -528,7 +529,7 @@ void CSWGuiPartySelection::OnEnter(CSWGuiControl* pControl)
                 CCAppearanceInfo appearance;
                 appearance.core = *reinterpret_cast<CCAppearanceCore*>(pData->m_pCreature->m_pCreatureAppearance);
                 appearance.core.m_nGender = pCreature->m_appearance.m_nGender;
-                appearance.core.m_nAppearanceId = pCreature->m_appearance.m_headId;
+                appearance.core.m_nAppearanceId = pCreature->m_appearance.m_nAppearanceType;
                 if (appearance.core.m_nAppearanceId == APPEARANCE_HANDMAIDEN_HEAD)
                     appearance.core.m_nAppearanceId = APPEARANCE_HANDMAIDEN;
                 appearance.core.m_bArmorEquipped = 1;
@@ -599,6 +600,7 @@ void CSWGuiPartySelection::OnEnter(CSWGuiControl* pControl)
 // index, then the first available slot is focused and pre-entered.
 void CSWGuiPartySelection::OnPanelAdded()
 {
+    int i;
 #if KOTOR1  // K1: nine slots, no solo-mode gate, the leader is reset, the portrait is the
              // creature's own
     CClientExoApp* pClientApp = g_pAppManager->m_pClientExoApp;
@@ -621,7 +623,7 @@ void CSWGuiPartySelection::OnPanelAdded()
     pSWParty->SetLeader(-3);
     pTable->AddGameInProgress();
 
-    for (int i = 0; i < 9; i++)
+    for (i = 0; i < 9; i++)
     {
         CResRef resRef;
         CSWGuiPartySelectionData* pData = &m_aPartyData[i];
@@ -763,7 +765,7 @@ void CSWGuiPartySelection::OnPanelAdded()
     pTable->AddGameInProgress();
     UpdateVisibleCharacters();
 #if !KOTOR1
-    for (int i = 0; i < 3; i++)
+    for (i = 0; i < 3; i++)
         pTable->SavePuppet(i, 0);
 
     if (pTable->GetNumNPCAvailable() >= 10)
@@ -771,7 +773,7 @@ void CSWGuiPartySelection::OnPanelAdded()
 #endif
 
     int nFirstAvailable = -1;
-    for (int i = 0; i < 12; i++)
+    for (i = 0; i < 12; i++)
     {
         CResRef resRef;
         CSWGuiPartySelectionData* pData = &m_aPartyData[i];
@@ -1006,13 +1008,14 @@ void CSWGuiPartySelection::OnDone(CSWGuiControl* pControl)
 #if KOTOR1  // K1: only ACCEPT is handled; no allow-cancel flag, no DONE or next-member keys
 void CSWGuiPartySelection::HandleInputEvent(int type, int val)
 {
+    int i;
     if (val != 0 && (type == INPUTEVENT_GUI_BACK || type == INPUTEVENT_GUI_B))
     {
         m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
 
         if (m_bFromScript == 0 && m_bHasForcedNPC == 0)
         {
-            for (int i = 0; i < 9; i++)
+            for (i = 0; i < 9; i++)
                 m_aPartyData[i].m_button.SetSelected(m_aPartyData[i].m_nPartyIndex != -1);
             AcceptParty();
         }
@@ -1032,6 +1035,7 @@ void CSWGuiPartySelection::HandleInputEvent(int type, int val)
 #else
 void CSWGuiPartySelection::HandleInputEvent(int type, int val)
 {
+    int i;
     if (val != 0)
     {
         switch (type)
@@ -1053,7 +1057,7 @@ void CSWGuiPartySelection::HandleInputEvent(int type, int val)
             }
             else
             {
-                for (int i = 0; i < 12; i++)
+                for (i = 0; i < 12; i++)
                     m_aPartyData[i].m_button.SetSelected(m_aPartyData[i].m_nPartyIndex != -1);
                 AcceptParty(1);
             }
@@ -1100,6 +1104,8 @@ static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v
 #if KOTOR1  // K1: nine slots, no index re-sync; the panel leaves the modal chain itself
 void CSWGuiPartySelection::AcceptParty()
 {
+    int k;
+    int i;
     Vector vPos;
 
     CServerExoApp* pServerApp = g_pAppManager->m_pServerExoApp;
@@ -1110,7 +1116,7 @@ void CSWGuiPartySelection::AcceptParty()
     CSWParty* pParty = pClientApp->GetSWParty();
     CSWPartyTable* pTable = pServerApp->GetPartyTable();
 
-    for (int i = 0; i < 9; i++)
+    for (i = 0; i < 9; i++)
     {
         CSWGuiPartySelectionData* pData = &m_aPartyData[i];
         if (pData->m_nPartyIndex == -1 || pData->m_button.m_bSelected)
@@ -1120,7 +1126,7 @@ void CSWGuiPartySelection::AcceptParty()
         if (!pCreature)
             continue;
 
-        for (int k = 0; k < 9; k++)
+        for (k = 0; k < 9; k++)
         {
             if (m_aPartyData[k].m_nPartyIndex != -1 &&
                 m_aPartyData[k].m_nPartyIndex > pData->m_nPartyIndex)
@@ -1142,7 +1148,7 @@ void CSWGuiPartySelection::AcceptParty()
     pParty->RecaulateFollowPoint();
 
     int nFormationSlot = 1;
-    for (int i = 0; i < 9; i++)
+    for (i = 0; i < 9; i++)
     {
         CSWGuiPartySelectionData* pData = &m_aPartyData[i];
         if (pData->m_nPartyIndex != -1)
@@ -1210,7 +1216,7 @@ void CSWGuiPartySelection::AcceptParty()
         nFormationSlot++;
     }
 
-    for (int i = 0; i < 9; i++)
+    for (i = 0; i < 9; i++)
         m_aPartyData[i].m_bForced = 0;
 
     pServerApp->m_pInternal->UpdateClientGameObjects(1);
@@ -1254,6 +1260,8 @@ void CSWGuiPartySelection::AcceptParty()
 // empty slots, then run the pending script and clear the panel's state.
 void CSWGuiPartySelection::AcceptParty(int nSelected)
 {
+    int k;
+    int i;
     Vector vPos;
 
     CServerExoApp* pServerApp = g_pAppManager->m_pServerExoApp;
@@ -1265,7 +1273,7 @@ void CSWGuiPartySelection::AcceptParty(int nSelected)
     CSWPartyTable* pTable = pServerApp->GetPartyTable();
 
     int bResync = 1;
-    for (int i = 0; i < 12; i++)
+    for (i = 0; i < 12; i++)
     {
         CSWGuiPartySelectionData* pData = &m_aPartyData[i];
         if (pData->m_nPartyIndex == -1 || pData->m_button.m_bSelected)
@@ -1276,7 +1284,7 @@ void CSWGuiPartySelection::AcceptParty(int nSelected)
             pParty->SetLeader(-3);
 
             CSWPartyTable* pSyncTable = g_pAppManager->m_pServerExoApp->GetPartyTable();
-            for (int k = 0; k < 12; k++)
+            for (k = 0; k < 12; k++)
             {
                 if (!pSyncTable->GetIsMember(k))
                     continue;
@@ -1298,7 +1306,7 @@ void CSWGuiPartySelection::AcceptParty(int nSelected)
         }
 
         // To close the gap, every other slot waiting on a higher party index moves down one.
-        for (int k = 0; k < 12; k++)
+        for (k = 0; k < 12; k++)
         {
             if (m_aPartyData[k].m_nPartyIndex != -1 &&
                 m_aPartyData[k].m_nPartyIndex > pData->m_nPartyIndex)
@@ -1323,7 +1331,7 @@ void CSWGuiPartySelection::AcceptParty(int nSelected)
     pParty->RecaulateFollowPoint();
 
     int nFormationSlot = 1;
-    for (int i = 0; i < 12; i++)
+    for (i = 0; i < 12; i++)
     {
         CSWGuiPartySelectionData* pData = &m_aPartyData[i];
         if (pData->m_nPartyIndex != -1)
@@ -1400,7 +1408,7 @@ void CSWGuiPartySelection::AcceptParty(int nSelected)
         nFormationSlot++;
     }
 
-    for (int i = 0; i < 12; i++)
+    for (i = 0; i < 12; i++)
         m_aPartyData[i].m_bForced = 0;
 
     pServerApp->m_pInternal->UpdateClientGameObjects(1);

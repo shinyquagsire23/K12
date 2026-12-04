@@ -1,3 +1,4 @@
+#include <string.h>
 #include "k2stdint.h"
 #include "serverexoappinternal.h"
 #include "CExoLinkedList.h"
@@ -76,7 +77,6 @@ static inline void SystemTimeToFileTime(const SystemTimeWords* pSystemTime, uint
 #if KOTOR1  // K1 builds paths with std::string
 #include <string>
 #include <algorithm>
-#include <string.h>
 #include "port/k1obb.h"
 #endif
 #include "port/libcbase.h"
@@ -539,9 +539,9 @@ int CServerExoAppInternal::SaveGame(unsigned int saveNumber, const CExoString& n
 
     if (rand() >= RAND_HALF_RANGE) { pSwap = apNotes[0]; apNotes[0] = apNotes[1]; apNotes[1] = pSwap; }
     if (rand() >= RAND_HALF_RANGE) { pSwap = apNotes[1]; apNotes[1] = apNotes[2]; apNotes[2] = pSwap; }
-    if (rand() >= RAND_HALF_RANGE) { pSwap = apNotes[0]; apNotes[0] = apNotes[2]; apNotes[2] = pSwap; }
-    apNotes[4] = 0;
+    if (rand() >= RAND_HALF_RANGE) { pSwap = apNotes[2]; apNotes[2] = apNotes[0]; apNotes[0] = pSwap; }
     apNotes[3] = apNotes[0];
+    apNotes[4] = 0;
     if (nLevel * 100 < 1470)
         IosSetNotificiation(apNotes);
 
@@ -627,13 +627,13 @@ int CServerExoAppInternal::SaveGame(unsigned int saveNumber, const CExoString& n
 
     CExoString saveSlot;
     CExoString saveGameName;
+    uint64_ll_t freeSpace;
+    int freeSpaceStatus;
+    CSWReentrantServerStats* pInfo;
     g_pExoSound->SetSoundMode(CExoSound::CEXOSOUND_MODE_PAUSE_ALL, 0);
 
     g_pExoResMan->CreateDirectory2("SAVES:");
 
-    uint64_ll_t freeSpace;
-    int freeSpaceStatus;
-    CSWReentrantServerStats* pInfo;
     CExoString tempName(name);
     if (tempSave != 0)
         tempName = "tempsave";
@@ -737,7 +737,7 @@ int CServerExoAppInternal::LoadGame(unsigned int a, const CExoString& b, const C
     return LoadModule(c, d);
 }
 
-void CServerExoAppInternal::ExecuteLoadModule(const CExoString& moduleName)
+int CServerExoAppInternal::ExecuteLoadModule(const CExoString& moduleName)
 {
     const char* pDesc = "";
     if (GetModule() != 0 && !GetModule()->m_sModuleResourceName.IsEmpty())
@@ -758,12 +758,13 @@ void CServerExoAppInternal::ExecuteLoadModule(const CExoString& moduleName)
     g_pAppManager->m_pClientExoApp->GetWorldTimer()->SetSnapshotTime();
     static_cast<CWorldTimer*>(g_pAppManager->m_pServerExoApp->GetWorldTimer())->SetSnapshotTime();
     g_pAppManager->m_pClientExoApp->DisableInput();
-    LoadModule(moduleName, 0);
+    return LoadModule(moduleName, 0);
 }
 
 // Dispatches on loadType: a reload of an already-picked server-vault character; the default path
 // that loads a just-received character sheet; load-by-numeric-character-id; load-the-default
 // character and create the party; and the server-vault lookup by player name.
+// EFFECTIVE (K2 armv7): the switch lowering compares the cases in another order (17 / 14 first); case order in the source does not move it.
 bool CServerExoAppInternal::LoadCharacterStart(unsigned char loadType, CSWSPlayer* pPlayer, CResRef resRef, void* pData, unsigned int dataSize)
 {
     CSWSModule* pModule = g_pAppManager->m_pServerExoApp->GetModule();
@@ -785,12 +786,12 @@ bool CServerExoAppInternal::LoadCharacterStart(unsigned char loadType, CSWSPlaye
             resRef.CopyToString(resRefStr);
             pPlayer->LoadCharacterFromIFO(resRefStr.AsINT(), 0, 1);
         }
-        goto finishLoad;
+        break;
 
     case MSG_LOGIN_IFO_CHARACTER:
         pPlayer->LoadCharacterFromIFO(0xffffffff, 1, 1);
         m_partyTable.CreateParty();
-        goto finishLoad;
+        break;
 
     case MSG_LOGIN_SERVER_CHARACTER_CREATE:
         if (pPlayer->GetGameObject() == 0)
@@ -834,16 +835,13 @@ bool CServerExoAppInternal::LoadCharacterStart(unsigned char loadType, CSWSPlaye
                 g_pExoResMan->CleanDirectory(dir, 0, 0);
                 m_partyTable.CreateParty();
             }
-
-            if (loadType == MSG_LOGIN_IFO_CHARACTER)
-                goto finishLoad;
         }
         break;
     }
 
-    if (loadType == MSG_LOGIN_SERVER_CHARACTER_JOIN || pModule->m_bIsSaveGame == 0)
+    if (loadType == MSG_LOGIN_IFO_CHARACTER || pModule->m_bIsSaveGame == 0 ||
+        loadType == MSG_LOGIN_SERVER_CHARACTER_JOIN)
     {
-    finishLoad:
         LoadCharacterFinish(pPlayer, 0);
     }
     else
@@ -908,10 +906,11 @@ CExoString CServerExoAppInternal::GetPlayerListString()
 
     CExoString result;
     CExoString name;
+    CExoLinkedListNode* pos;
 
     result = result + "ServerAdmins: " + CExoString(static_cast<int>(m_pSysAdminList->m_pInternal->m_nCount));
 
-    CExoLinkedListNode* pos = m_pSysAdminList->m_pInternal->m_pHead;
+    pos = m_pSysAdminList->m_pInternal->m_pHead;
     while (pos != 0)
     {
         CSWSClient* elem;
@@ -956,22 +955,22 @@ CExoString CServerExoAppInternal::GetPlayerListString()
 
 bool CServerExoAppInternal::ValidateCreateServerCharacter(CSWSPlayer* pPlayer, void* pData, unsigned int dataSize)
 {
+    CResList classList;
+    CResStruct topStruct;
+    CResStruct classElem;
+    int found;
     // Constructed and destroyed on every path but never read.
     CExoLocString unusedLoc0;
     CExoLocString unusedLoc1;
     CExoString unusedStr;
     CExoString vaultPath;
-    CResList classList;
-    CResStruct topStruct;
 
     bool bResult;
     CResGFF* pGff;
-    int found;
     unsigned int experience;
     unsigned char invulnerable;
     int hasClassList;
     int classCount;
-    CResStruct classElem;
     int gotElem;
     unsigned short classLevel;
 
@@ -987,14 +986,14 @@ bool CServerExoAppInternal::ValidateCreateServerCharacter(CSWSPlayer* pPlayer, v
         pFile->~CExoFile();
         operator delete(pFile);
 
-        { CExoString dir("TEMP:"); g_pExoResMan->AddResourceDirectory(dir); }
+        g_pExoResMan->AddResourceDirectory(CExoString("TEMP:"));
 
         pGff = new CResGFF(RESTYPE_BIC, const_cast<char*>("BIC "), CResRef("temp_char"));
 
         if (pGff->m_nValid == 0)
         {
             delete pGff;
-            { CExoString dir("TEMP:"); g_pExoResMan->RemoveResourceDirectory(dir); }
+            g_pExoResMan->RemoveResourceDirectory(CExoString("TEMP:"));
             g_pExoResMan->CleanDirectory(CExoString("TEMP:"), 0, 0);
         }
         else
@@ -1011,7 +1010,7 @@ bool CServerExoAppInternal::ValidateCreateServerCharacter(CSWSPlayer* pPlayer, v
                     if (hasClassList == 0)
                     {
                         delete pGff;
-                        { CExoString dir("TEMP:"); g_pExoResMan->RemoveResourceDirectory(dir); }
+                        g_pExoResMan->RemoveResourceDirectory(CExoString("TEMP:"));
                         g_pExoResMan->CleanDirectory(CExoString("TEMP:"), 0, 0);
                     }
                     else
@@ -1023,7 +1022,7 @@ bool CServerExoAppInternal::ValidateCreateServerCharacter(CSWSPlayer* pPlayer, v
                             if (gotElem == 0)
                             {
                                 delete pGff;
-                                { CExoString dir("TEMP:"); g_pExoResMan->RemoveResourceDirectory(dir); }
+                                g_pExoResMan->RemoveResourceDirectory(CExoString("TEMP:"));
                                 g_pExoResMan->CleanDirectory(CExoString("TEMP:"), 0, 0);
                             }
                             else
@@ -1034,7 +1033,7 @@ bool CServerExoAppInternal::ValidateCreateServerCharacter(CSWSPlayer* pPlayer, v
                                 if (classLevel == 1)
                                 {
                                     pPlayer->LoadLocalCharacter();
-                                    { CExoString dir("TEMP:"); g_pExoResMan->RemoveResourceDirectory(dir); }
+                                    g_pExoResMan->RemoveResourceDirectory(CExoString("TEMP:"));
                                     g_pExoResMan->CleanDirectory(CExoString("TEMP:"), 0, 0);
 
                                     vaultPath.Format(const_cast<char*>("SERVERVAULT:%s"), pPlayer->GetPlayerName().CStr());
@@ -1045,7 +1044,7 @@ bool CServerExoAppInternal::ValidateCreateServerCharacter(CSWSPlayer* pPlayer, v
                                 }
                                 else
                                 {
-                                    { CExoString dir("TEMP:"); g_pExoResMan->RemoveResourceDirectory(dir); }
+                                    g_pExoResMan->RemoveResourceDirectory(CExoString("TEMP:"));
                                     g_pExoResMan->CleanDirectory(CExoString("TEMP:"), 0, 0);
                                 }
                             }
@@ -1053,7 +1052,7 @@ bool CServerExoAppInternal::ValidateCreateServerCharacter(CSWSPlayer* pPlayer, v
                         else
                         {
                             delete pGff;
-                            { CExoString dir("TEMP:"); g_pExoResMan->RemoveResourceDirectory(dir); }
+                            g_pExoResMan->RemoveResourceDirectory(CExoString("TEMP:"));
                             g_pExoResMan->CleanDirectory(CExoString("TEMP:"), 0, 0);
                         }
                     }
@@ -1061,14 +1060,14 @@ bool CServerExoAppInternal::ValidateCreateServerCharacter(CSWSPlayer* pPlayer, v
                 else
                 {
                     delete pGff;
-                    { CExoString dir("TEMP:"); g_pExoResMan->RemoveResourceDirectory(dir); }
+                    g_pExoResMan->RemoveResourceDirectory(CExoString("TEMP:"));
                     g_pExoResMan->CleanDirectory(CExoString("TEMP:"), 0, 0);
                 }
             }
             else
             {
                 delete pGff;
-                { CExoString dir("TEMP:"); g_pExoResMan->RemoveResourceDirectory(dir); }
+                g_pExoResMan->RemoveResourceDirectory(CExoString("TEMP:"));
                 g_pExoResMan->CleanDirectory(CExoString("TEMP:"), 0, 0);
             }
         }
@@ -1281,21 +1280,27 @@ void CServerExoAppInternal::RemoveFromExclusionList(unsigned long long a, unsign
     }
 }
 
+// EFFECTIVE: the orig tests the pause state's 2 before 0 and places the 2-arm last; same arms (v2667 probes: == 1,
+// a switch, nested / inverted ifs, per-arm returns, an int state, an if / return GetActivePauseState: no gain).
 void* CServerExoAppInternal::GetActiveTimer(unsigned long long a)
 {
     void** ppTimer = reinterpret_cast<void**>(&m_pWorldTimer);
     if (a != OBJECT_INVALID)
     {
         unsigned char pauseState = GetActivePauseState();
-        if (pauseState == 2)
+        // EFFECTIVE (K2 armv7): ours tests 0 before 2, the image 2 first; every spelling keeps the order.
+        if (pauseState != 2)
+        {
+            if (pauseState != 0)
+            {
+                if (IsOnActiveExclusionList(a) == 1)
+                    ppTimer += 1;
+            }
+        }
+        else
         {
             if (IsOnActiveExclusionList(a) == 1)
                 ppTimer += 2;
-        }
-        else if (pauseState != 0)
-        {
-            if (IsOnActiveExclusionList(a) == 1)
-                ppTimer += 1;
         }
     }
     return *ppTimer;
@@ -1804,6 +1809,7 @@ int CServerExoAppInternal::CopyModuleToCurrentGame(const CExoString& src, const 
 
 inline void CServerExoAppInternal::SetEstimatedSaveSize(const CExoString&, unsigned short nFileType)
 {
+    int i;
     CExoArrayList<CExoString> fileList;
     CExoString unused;
     CExoBase* pBase = g_pExoBase;
@@ -1823,7 +1829,7 @@ inline void CServerExoAppInternal::SetEstimatedSaveSize(const CExoString&, unsig
     CExoString path;
     CExoString ext;
     unsigned int total = 0;
-    for (int i = 0; i < count; i++)
+    for (i = 0; i < count; i++)
     {
         name = fileList.m_pArray[i];
 
@@ -1916,6 +1922,9 @@ void CServerExoAppInternal::MovePlayerToArea(void* pPlayer)
         pCreature->UpdateVisibleList(0);
         m_partyTable.PositionParty();
         m_loadFromSaveGame = 0;
+#if KOTOR1 && defined(K2_FIX_ENGINE_BUGS)
+        g_pAppManager->m_pClientExoApp->SetLoadingSaveGame(0);
+#endif
     }
 }
 
@@ -2158,7 +2167,7 @@ void CServerExoAppInternal::UpdateMapData()
     }
 }
 
-bool CServerExoAppInternal::DebugValidatePath(unsigned long long objectId, int which)
+int CServerExoAppInternal::DebugValidatePath(unsigned long long objectId, int which)
 {
     if (!EnablePathValidation)
         return true;
@@ -2174,7 +2183,7 @@ bool CServerExoAppInternal::DebugValidatePath(unsigned long long objectId, int w
         return false;
 
     int count = which == 0 ? pPathInfo->m_nWayPointFloats : pPathInfo->m_nRawWayPointFloats;
-    bool result = true;
+    int result = 1;
     if (count != 0)
     {
         float* pPoints = which == 0 ? pPathInfo->m_paWayPoints : pPathInfo->m_paRawWayPoints;
@@ -2199,28 +2208,24 @@ bool CServerExoAppInternal::DebugValidatePath(unsigned long long objectId, int w
 #endif
             Vector prev = cur;
 
-            if (count > 2)
+            float* p = pPoints + 2;
+            int i = 2;
+            while (count > i)
             {
-                float* p = pPoints + 2;
-                int i = 2;
-                do
-                {
-                    cur.x = p[0];
-                    cur.y = p[1];
-                    cur.z = 0.0f;
-                    cur.z = pArea->ComputeHeight(cur, 1, 0, &roomHint);
+                cur.x = p[0];
+                cur.y = p[1];
+                cur.z = 0.0f;
+                cur.z = pArea->ComputeHeight(cur, 1, 0, &roomHint);
 #if KOTOR1
-                    bool posOk = DebugValidatePath_Point(pArea, cur) != 0;
+                bool posOk = DebugValidatePath_Point(pArea, cur) != 0;
 #else
-                    bool posOk = DebugValidatePath_Point(pArea, cur, &roomHint) != 0;
+                bool posOk = DebugValidatePath_Point(pArea, cur, &roomHint) != 0;
 #endif
-                    bool segOk = DebugValidatePath_Segment(pArea, pPathInfo, prev, cur);
-                    result = segOk & result;
-                    i += 2;
-                    result = result & posOk;
-                    prev = cur;
-                    p += 2;
-                } while (count > i);
+                result = DebugValidatePath_Segment(pArea, pPathInfo, prev, cur) & result;
+                i += 2;
+                result = result & posOk;
+                prev = cur;
+                p += 2;
             }
             pArea->m_pActivePathfindInfo = pPathInfo;
         }
@@ -2228,7 +2233,9 @@ bool CServerExoAppInternal::DebugValidatePath(unsigned long long objectId, int w
     return result;
 }
 
-bool CServerExoAppInternal::DebugValidatePath_Segment(CSWSArea* pArea, CPathfindInformation* pPathInfo,
+// EFFECTIVE: the zeroing's two middle vector stores swap, and on arm64 the image puts the shared flagValue /
+// out-pointer slot below hitInfo (frame 0xb0 vs 0xa0). flagValue at function scope trades K1 armv7 for arm64.
+int CServerExoAppInternal::DebugValidatePath_Segment(CSWSArea* pArea, CPathfindInformation* pPathInfo,
                                                         const Vector& a, const Vector& b)
 {
     CWalkHitInfo hitInfo = {};
@@ -2241,40 +2248,24 @@ bool CServerExoAppInternal::DebugValidatePath_Segment(CSWSArea* pArea, CPathfind
         status = pArea->TestDirectLine(a, b, flagValue, pPathInfo->m_fHeight, 1, &hitInfo);
     }
 
-    if (status > 0)
+    if (status > 0 || status == -3)
         return true;
-    int savedStatus = status;
-    if (status == -3)
-        return true;
-    if (savedStatus != -2)
-        return false;
-
-    CGameObject* pObject = GetGameObject(hitInfo.m_hitObjectId);
-    if (pObject == 0)
-        return true;
-
-    bool result;
-    if (pObject->AsSWSDoor() == 0)
+    int result = false;
+    if (status == -2)
     {
-        result = false;
-        savedStatus = -2;
-    }
-    else
-    {
-        CSWSDoor* pDoor = pObject->AsSWSDoor();
-        bool combatOk = pDoor->m_bStatic == 0;
-        result = combatOk;
-        savedStatus = combatOk ? 1 : -2;
-    }
-
-    void* p3 = pObject->AsSWSPlaceable();
-    if (p3 != 0)
-    {
-        CSWSPlaceable* p4 = pObject->AsSWSPlaceable();
-        if (p4->m_objectId == pPathInfo->m_oidGoalObject)
+        CGameObject* pObject = GetGameObject(hitInfo.m_hitObjectId);
+        if (pObject == 0)
+            return true;
+        if (pObject->AsSWSDoor() != 0)
+        {
+            result = pObject->AsSWSDoor()->m_bStatic == 0;
+            if (result)
+                status = 1;
+        }
+        if (pObject->AsSWSPlaceable() != 0 && pObject->AsSWSPlaceable()->m_objectId == pPathInfo->m_oidGoalObject)
             return true;
     }
-    if (savedStatus == -2)
+    if (status == -2)
         return true;
     return result;
 }
@@ -2347,13 +2338,7 @@ int CServerExoAppInternal::StoreCurrentModule()
     int idx = tag.Find(':', 0);
     if (idx != -1)
     {
-#if KOTOR1  // K1 calls GetLength()
         tag = resourceName + tag.Right(tag.GetLength() - idx - 1);
-#else
-        int len = tag.GetLength();
-        CExoString subTag = tag.Right(len - idx - 1);
-        tag = resourceName + subTag;
-#endif
     }
     else
     {
@@ -2523,10 +2508,10 @@ int CServerExoAppInternal::ExportAllPlayers()
     while (pNode != 0)
     {
         CSWSPlayer* pPlayer = static_cast<CSWSPlayer*>(m_pPlayerList->GetAtPos(pNode));
-        if (pPlayer->m_state == 3 || pPlayer->m_state == 4)
-            pPlayer->SaveServerCharacter();
-        else if (pPlayer->m_state == 1)
+        if (pPlayer->m_state == 1)
             m_pSWSMessage->SendServerToPlayerModule_ExportReply(pPlayer);
+        else if (pPlayer->m_state == 3 || pPlayer->m_state == 4)
+            pPlayer->SaveServerCharacter();
         m_pPlayerList->GetNext(pNode);
     }
     return 1;
@@ -3395,7 +3380,7 @@ int CServerExoAppInternal::LoadCharacterFinish(CSWSPlayer* pPlayer, int a)
     if (pCreature3 != 0)
     {
         C2DA* pTable = g_pRules->m_p2DArrays->m_pAppearance;
-        unsigned short headId = pCreature3->m_appearance.m_headId;
+        unsigned short headId = pCreature3->m_appearance.m_nAppearanceType;
         int headResult;
         {
             CExoString colName("NORMALHEAD");
@@ -3409,6 +3394,7 @@ int CServerExoAppInternal::LoadCharacterFinish(CSWSPlayer* pPlayer, int a)
 
 void CServerExoAppInternal::TempDeathUpdate()
 {
+    int i;
 
     if (g_pAppManager->m_pClientExoApp->GetGameOver())
         return;
@@ -3420,18 +3406,18 @@ void CServerExoAppInternal::TempDeathUpdate()
 #endif
 
     {
-        unsigned int oldTime = m_tempDeathLastUpdateTime;
         unsigned int newTime = static_cast<unsigned int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000);
+        unsigned int oldTime = m_tempDeathLastUpdateTime;
         m_tempDeathLastUpdateTime = newTime;
 
         int count = g_pAppManager->m_pClientExoApp->GetSWParty()->m_nCharacterCount;
 
-        bool allDead = true, anyDead = false;
+        int allDead = 1, anyDead = 0;
         CSWSObject* pLastCreature;  // sic: uninitialized when the party is empty; only read when anyDead is set
 #ifdef K2_FIX_ENGINE_BUGS
         pLastCreature = 0;
 #endif
-        for (int i = 0; i < count; i++)
+        for (i = 0; i < count; i++)
         {
             CSWCCreature* pChar = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(i);
             if (pChar == 0)
@@ -3443,14 +3429,14 @@ void CServerExoAppInternal::TempDeathUpdate()
             pLastCreature = pServerCreature;
             if (pServerCreature == 0)
             {
-                allDead = false;
+                allDead = 0;
                 continue;
             }
             bool dead = pServerCreature->GetDeadTemp() != 0;
             if (dead)
-                anyDead = true;
+                anyDead = 1;
             else
-                allDead = false;
+                allDead = 0;
         }
 
         if (count != 0 && allDead)
@@ -3472,15 +3458,15 @@ void CServerExoAppInternal::TempDeathUpdate()
 
                 CSWSArea* pArea = static_cast<CSWSArea*>(pLastCreature->GetArea());
                 CGameObjectArray* pObjArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
-                bool areaSafe = true;
+                int areaSafe = 1;
                 if (pArea != 0 && pObjArray != 0)
                 {
+                    CGameObject* pObject;
                     unsigned long long objId;
                     pArea->GetFirstObjectInArea(objId);
                     int hasNext;
                     do
                     {
-                        CGameObject* pObject = 0;
                         pObjArray->GetGameObject(objId, &pObject);
                         if (pObject != 0 && pObject->AsSWSCreature() != 0 &&
                             pObject->AsSWSCreature()->m_bInParty == 0)
@@ -3488,7 +3474,7 @@ void CServerExoAppInternal::TempDeathUpdate()
                             CSWSObject* pOther = pObject->AsSWSCreature();
                             int reputation = pOther->GetReputation(pLastCreature->m_objectId, 0);
                             if (reputation < CFactionManager::REPUTATION_HOSTILE_BELOW && static_cast<CSWSCreature*>(pOther)->IsPartyVisible())
-                                areaSafe = false;
+                                areaSafe = 0;
                         }
                         hasNext = pArea->GetNextObjectInArea(objId);
                     } while (areaSafe && hasNext != 0);
@@ -3654,6 +3640,7 @@ void CServerExoAppInternal::PlayerListChange(unsigned int playerId, int changeTy
 
 int CServerExoAppInternal::GetModulePreviouslyVisited(const CExoString& moduleName)
 {
+    unsigned int i;
     if (moduleName.GetLength() < 1)
         return true;
 
@@ -3734,7 +3721,7 @@ int CServerExoAppInternal::GetModulePreviouslyVisited(const CExoString& moduleNa
             if (resType == -1)
             {
                 CExoString alias;
-                for (unsigned int i = 1; i < CTlkTable::NUM_CONTENT_PKGS; i++)
+                for (i = 1; i < CTlkTable::NUM_CONTENT_PKGS; i++)
                 {
                     alias.Format(const_cast<char*>("LIVE%d"), i);
                     if (g_pExoBase->m_pAliasList->GetAliasPath(alias, 0).GetLength() != 0)
@@ -3778,6 +3765,7 @@ int CServerExoAppInternal::GetModulePreviouslyVisited(const CExoString& moduleNa
 // party-injury-gated autosave trigger, character flushes and the shutdown countdown.
 int CServerExoAppInternal::MainLoop()
 {
+    int64_t i;
     UpdateAutoSaveTimer();
 
     if (g_pAppManager->m_pLoadGameErrorInfo->m_flag != 0)
@@ -3859,7 +3847,7 @@ int CServerExoAppInternal::MainLoop()
 
                     if (m_aCharListRequests.m_count != 0)
                     {
-                        for (int64_t i = 0; i < m_aCharListRequests.m_count; i++)
+                        for (i = 0; i < m_aCharListRequests.m_count; i++)
                         {
                             CSWSPlayer* pPlayer = static_cast<CSWSPlayer*>(GetClientObjectByPlayerId(m_aCharListRequests[static_cast<int>(i)], 0));
                             if (pPlayer != 0)
@@ -3921,22 +3909,22 @@ int CServerExoAppInternal::MainLoop()
         g_pAppManager->m_pServerExoApp->GetGlobalVariableTable()->SetValueNumber(CExoString("000_Droid_Conf_Active"), 0);
 #endif
 
-        unsigned int moduleDate, moduleHour, moduleMinute, moduleSecond, moduleTimeOfDayElapsed;
-        unsigned int pausedDay, pausedTod;
-        static_cast<CWorldTimer*>(g_pAppManager->m_pServerExoApp->GetWorldTimer())->GetWorldTime(&pausedDay, &pausedTod);
-
-        unsigned int pausedHour, pausedMinute, pausedSecond, pausedMs;
-        unsigned char moduleMs;
-        static_cast<CWorldTimer*>(g_pAppManager->m_pServerExoApp->GetWorldTimer())->ConvertFromTimeOfDay(pausedTod, &pausedHour, &pausedMinute, &pausedSecond, &pausedMs);
+        // The hour ConvertFromTimeOfDay writes is overwritten by GetTime's.
+        unsigned int nYear, nMonth, nDay, nHour, nTimeElapsed;
+        unsigned int worldDay, worldTod;
+        unsigned int nMinute, nSecond, nMs;
+        unsigned char nTimeOfDay;
+        static_cast<CWorldTimer*>(g_pAppManager->m_pServerExoApp->GetWorldTimer())->GetWorldTime(&worldDay, &worldTod);
+        static_cast<CWorldTimer*>(g_pAppManager->m_pServerExoApp->GetWorldTimer())->ConvertFromTimeOfDay(worldTod, &nHour, &nMinute, &nSecond, &nMs);
 
         CSWSModule* pModule = GetModule();
 
-        pModule->GetTime(&moduleDate, &moduleHour, &moduleMinute, &moduleSecond, &moduleMs, &moduleTimeOfDayElapsed);
+        pModule->GetTime(&nYear, &nMonth, &nDay, &nHour, &nTimeOfDay, &nTimeElapsed);
 
-        g_pAppManager->m_pServerExoApp->SetMoveToWorldTime(moduleDate, static_cast<unsigned char>(moduleHour), static_cast<unsigned char>(moduleMinute),
-            static_cast<unsigned char>(moduleSecond), static_cast<unsigned short>(pausedMinute), static_cast<unsigned short>(pausedSecond), static_cast<unsigned short>(pausedMs));
-        g_pAppManager->m_pServerExoApp->SetMoveToPausedTimeOfDay(pausedTod);
-        g_pAppManager->m_pServerExoApp->SetMoveToPausedCalendarDay(pausedDay);
+        g_pAppManager->m_pServerExoApp->SetMoveToWorldTime(nYear, static_cast<unsigned char>(nMonth), static_cast<unsigned char>(nDay),
+            static_cast<unsigned char>(nHour), static_cast<unsigned short>(nMinute), static_cast<unsigned short>(nSecond), static_cast<unsigned short>(nMs));
+        g_pAppManager->m_pServerExoApp->SetMoveToPausedTimeOfDay(worldTod);
+        g_pAppManager->m_pServerExoApp->SetMoveToPausedCalendarDay(worldDay);
 
         m_partyTable.UpdateMembers(0);
         StartNewModule(m_moveToModuleString);
@@ -4032,6 +4020,7 @@ tail:
 // state. Called from MainLoop's load-state machine at state 2.
 void CServerExoAppInternal::StallEventSaveGame()
 {
+    unsigned int i;
 
     CExoString moduleTag;
     CExoString saveSlot;
@@ -4168,7 +4157,7 @@ void CServerExoAppInternal::StallEventSaveGame()
     CSWParty* pParty = g_pAppManager->m_pClientExoApp->GetSWParty();
     CExoString liveLabel;
     unsigned int liveFlags = 0;
-    for (unsigned int i = 1; i < CTlkTable::NUM_CONTENT_PKGS; i++)
+    for (i = 1; i < CTlkTable::NUM_CONTENT_PKGS; i++)
     {
         liveLabel.Format(const_cast<char*>("LIVE%d"), i);
         pGff->WriteFieldCExoString(&topStruct, g_pAppManager->m_pClientExoApp->GetLiveContentName(static_cast<int>(i)),
@@ -4319,6 +4308,9 @@ int CServerExoAppInternal::LoadModule(const CExoString& moduleName, CSWSPlayer* 
     CExoString shortModuleName;
     CExoString estimateSizeArg;
     CExoString unusedScratch;
+#if KOTOR1  // K1 holds freeSpace for the whole body
+    uint64_ll_t freeSpace;
+#endif
     CExoString dbgTimestamp;
     int slashPos;
     unsigned short resType;
@@ -4588,7 +4580,9 @@ LAB_RimFromDir:
 
 LAB_HaveResult:
     {
+#if !KOTOR1
         uint64_ll_t freeSpace;
+#endif
         if (g_pExoResMan->GetFreeDiskSpace(CExoString("CURRENTGAME:"), &freeSpace) == 1)
         {
             CExoFile* pFile;
@@ -4597,7 +4591,7 @@ LAB_HaveResult:
             size = pFile->GetSize();
             pFile->~CExoFile();
             operator delete(pFile);
-            if (freeSpace < static_cast<unsigned long long>(size))
+            if (freeSpace < static_cast<uint64_ll_t>(size))
             {
                 m_pSWSMessage->SendServerToPlayerSaveLoad_Status(pPlayer, 1, 1);
                 return 0;
@@ -4637,6 +4631,7 @@ LAB_HaveResult:
 // then copies the temp screenshot into the slot.
 void CServerExoAppInternal::DoPCAutosave(const CExoString& moduleName, C2DA* p2da)
 {
+    int i;
     g_pAppManager->m_pClientExoApp->SetLoadScreenByModuleName(moduleName);
     g_pAppManager->m_pClientExoApp->SetLoadScreenHint(
         g_pAppManager->m_pClientExoApp->GetNextLoadScreenHintSTRREF(moduleName, 0));
@@ -4676,15 +4671,11 @@ void CServerExoAppInternal::DoPCAutosave(const CExoString& moduleName, C2DA* p2d
     g_pAppManager->m_pClientExoApp->GetSWGuiManager()->Draw(0.033333335f);
     UpdateScreen(0.033333335f, 0, 0);
 
-    {
 #if KOTOR1
-        CExoString backslash("/");
+    saveDir = saveDir + CExoString("/");
 #else
-        CExoString backslash("\\");
+    saveDir = saveDir + CExoString("\\");
 #endif
-        CExoString withSlash = saveDir + backslash;
-        saveDir = withSlash;
-    }
 
     CExoString saveGameName = saveDir + CExoString("savenfo");
 
@@ -4783,55 +4774,54 @@ void CServerExoAppInternal::DoPCAutosave(const CExoString& moduleName, C2DA* p2d
 
     CExoArrayList<CExoString> movies(*g_pAppManager->m_pClientExoApp->GetMoveToModuleMovies());
     {
-        CExoString m = (static_cast<int>(movies.m_count) < 1) ? CExoString("") : CExoString(movies.m_pArray[0]);
+        CExoString m = (static_cast<int>(movies.m_count) > 0) ? CExoString(movies.m_pArray[0]) : CExoString("");
         params.m_movie1 = m;
     }
     {
-        CExoString m = (static_cast<int>(movies.m_count) < 2) ? CExoString("") : CExoString(movies.m_pArray[1]);
+        CExoString m = (static_cast<int>(movies.m_count) > 1) ? CExoString(movies.m_pArray[1]) : CExoString("");
         params.m_movie2 = m;
     }
     {
-        CExoString m = (static_cast<int>(movies.m_count) < 3) ? CExoString("") : CExoString(movies.m_pArray[2]);
+        CExoString m = (static_cast<int>(movies.m_count) > 2) ? CExoString(movies.m_pArray[2]) : CExoString("");
         params.m_movie3 = m;
     }
     {
-        CExoString m = (static_cast<int>(movies.m_count) < 4) ? CExoString("") : CExoString(movies.m_pArray[3]);
+        CExoString m = (static_cast<int>(movies.m_count) > 3) ? CExoString(movies.m_pArray[3]) : CExoString("");
         params.m_movie4 = m;
     }
     {
-        CExoString m = (static_cast<int>(movies.m_count) < 5) ? CExoString("") : CExoString(movies.m_pArray[4]);
+        CExoString m = (static_cast<int>(movies.m_count) > 4) ? CExoString(movies.m_pArray[4]) : CExoString("");
         params.m_movie5 = m;
     }
     {
-        CExoString m = (static_cast<int>(movies.m_count) < 6) ? CExoString("") : CExoString(movies.m_pArray[5]);
+        CExoString m = (static_cast<int>(movies.m_count) > 5) ? CExoString(movies.m_pArray[5]) : CExoString("");
         params.m_movie6 = m;
     }
 
-    {
-        unsigned int worldDay, worldTod;
-        unsigned int cfHour, cfMinute, cfSecond, cfMs;
-        CSWSModule* pModule;
-        unsigned int gtDate, gtHour, gtMinute, gtSecond, gtTimeOfDayElapsed;
-        unsigned char gtMs;
-        CWorldTimer* pTimer = static_cast<CWorldTimer*>(g_pAppManager->m_pServerExoApp->GetWorldTimer());
-        pTimer->GetWorldTime(&worldDay, &worldTod);
-        pTimer = static_cast<CWorldTimer*>(g_pAppManager->m_pServerExoApp->GetWorldTimer());
-        pTimer->ConvertFromTimeOfDay(worldTod, &cfHour, &cfMinute, &cfSecond, &cfMs);
+    // The hour ConvertFromTimeOfDay writes is overwritten by GetTime's.
+    unsigned int nYear, nMonth, nDay, nHour, nTimeElapsed;
+    unsigned int worldDay, worldTod;
+    unsigned int nMinute, nSecond, nMs;
+    unsigned char nTimeOfDay;
+    CSWSModule* pModule;
+    CWorldTimer* pTimer = static_cast<CWorldTimer*>(g_pAppManager->m_pServerExoApp->GetWorldTimer());
+    pTimer->GetWorldTime(&worldDay, &worldTod);
+    pTimer = static_cast<CWorldTimer*>(g_pAppManager->m_pServerExoApp->GetWorldTimer());
+    pTimer->ConvertFromTimeOfDay(worldTod, &nHour, &nMinute, &nSecond, &nMs);
 
-        pModule = GetModule();
+    pModule = GetModule();
 
-        pModule->GetTime(&gtDate, &gtHour, &gtMinute, &gtSecond, &gtMs, &gtTimeOfDayElapsed);
+    pModule->GetTime(&nYear, &nMonth, &nDay, &nHour, &nTimeOfDay, &nTimeElapsed);
 
-        params.m_year = gtDate;
-        params.m_month = static_cast<unsigned char>(gtHour);
-        params.m_day = static_cast<unsigned char>(gtMinute);
-        params.m_hour = static_cast<unsigned char>(gtSecond);
-        params.m_minute = static_cast<unsigned short>(cfMinute);
-        params.m_second = static_cast<unsigned short>(cfSecond);
-        params.m_millisecond = static_cast<unsigned short>(cfMs);
-        params.m_pauseDay = worldDay;
-        params.m_pauseTime = worldTod;
-    }
+    params.m_year = nYear;
+    params.m_month = static_cast<unsigned char>(nMonth);
+    params.m_day = static_cast<unsigned char>(nDay);
+    params.m_hour = static_cast<unsigned char>(nHour);
+    params.m_minute = static_cast<unsigned short>(nMinute);
+    params.m_second = static_cast<unsigned short>(nSecond);
+    params.m_millisecond = static_cast<unsigned short>(nMs);
+    params.m_pauseDay = worldDay;
+    params.m_pauseTime = worldTod;
 
     {
         CExoString waypoint = g_pAppManager->m_pServerExoApp->GetMoveToModuleStartWaypoint();
@@ -4854,30 +4844,27 @@ void CServerExoAppInternal::DoPCAutosave(const CExoString& moduleName, C2DA* p2d
 
     CSWParty* pParty = g_pAppManager->m_pClientExoApp->GetSWParty();
     CExoString portraitLabel;
-    if (pParty->m_nCharacterCount > 0)
+    for (i = 0; i < pParty->m_nCharacterCount; i++)
     {
-        for (int i = 0; i < pParty->m_nCharacterCount; i++)
+        CSWSObject* pServerObj;
+        CSWSCreature* pServerCreature;
+        CSWCCreature* pClientCr;
+        CSWCCreature* pClientCreature = pParty->GetCharacter(i);
+        pServerObj = pClientCreature->GetServerCreature();
+        if (pServerObj != 0)
         {
-            CSWSObject* pServerObj;
-            CSWSCreature* pServerCreature;
-            CSWCCreature* pClientCr;
-            CSWCCreature* pClientCreature = pParty->GetCharacter(i);
-            pServerObj = pClientCreature->GetServerCreature();
-            if (pServerObj != 0)
+            pServerCreature = static_cast<CSWSCreature*>(pServerObj);
+            portraitLabel.Format(const_cast<char*>("%s%d"), "PORTRAIT", i);
+            pClientCr = pServerCreature->GetClientCreature();
+            if (pClientCr == 0)
             {
-                pServerCreature = static_cast<CSWSCreature*>(pServerObj);
-                portraitLabel.Format(const_cast<char*>("%s%d"), "PORTRAIT", i);
-                pClientCr = pServerCreature->GetClientCreature();
-                if (pClientCr == 0)
-                {
-                    CResRef portraitRef = pServerCreature->GetPortrait();
-                    pGff->WriteFieldCResRef(&topStruct, portraitRef, static_cast<char*>(portraitLabel.CStr()));
-                }
-                else
-                {
-                    CResRef portraitRef = pClientCr->GetPortrait(1);
-                    pGff->WriteFieldCResRef(&topStruct, portraitRef, static_cast<char*>(portraitLabel.CStr()));
-                }
+                CResRef portraitRef = pServerCreature->GetPortrait();
+                pGff->WriteFieldCResRef(&topStruct, portraitRef, static_cast<char*>(portraitLabel.CStr()));
+            }
+            else
+            {
+                CResRef portraitRef = pClientCr->GetPortrait(1);
+                pGff->WriteFieldCResRef(&topStruct, portraitRef, static_cast<char*>(portraitLabel.CStr()));
             }
         }
     }
@@ -4917,30 +4904,4 @@ void CServerExoAppInternal::DoPCAutosave(const CExoString& moduleName, C2DA* p2d
     g_pAppManager->m_pClientExoApp->SetLoadBarProgress(step, 0);
     g_pAppManager->m_pClientExoApp->GetSWGuiManager()->Draw(0.033333335f);
     UpdateScreen(0.033333335f, 0, 0);
-}
-
-// Writes the autosave-params sub-struct of the savenfo GFF: the load-music, start-waypoint and movie
-// strings, the TIME_* world-time scalars, then a status-summary sub-struct.
-void KOTOR_AUTOSAVE_PARAMS::SaveToGFF(CResGFF* pGff, CResStruct& pStruct)
-{
-    pGff->WriteFieldCExoString(&pStruct, m_loadMusic, const_cast<char*>("LOADMUSIC"));
-    pGff->WriteFieldCExoString(&pStruct, m_startWaypoint, const_cast<char*>("STARTWAYPOINT"));
-    pGff->WriteFieldCExoString(&pStruct, m_movie1, const_cast<char*>("MOVIE1"));
-    pGff->WriteFieldCExoString(&pStruct, m_movie2, const_cast<char*>("MOVIE2"));
-    pGff->WriteFieldCExoString(&pStruct, m_movie3, const_cast<char*>("MOVIE3"));
-    pGff->WriteFieldCExoString(&pStruct, m_movie4, const_cast<char*>("MOVIE4"));
-    pGff->WriteFieldCExoString(&pStruct, m_movie5, const_cast<char*>("MOVIE5"));
-    pGff->WriteFieldCExoString(&pStruct, m_movie6, const_cast<char*>("MOVIE6"));
-    pGff->WriteFieldDWORD(&pStruct, m_year, const_cast<char*>("TIME_YEAR"));
-    pGff->WriteFieldBYTE(&pStruct, m_month, const_cast<char*>("TIME_MONTH"));
-    pGff->WriteFieldBYTE(&pStruct, m_day, const_cast<char*>("TIME_DAY"));
-    pGff->WriteFieldBYTE(&pStruct, m_hour, const_cast<char*>("TIME_HOUR"));
-    pGff->WriteFieldWORD(&pStruct, m_minute, const_cast<char*>("TIME_MINUTE"));
-    pGff->WriteFieldWORD(&pStruct, m_second, const_cast<char*>("TIME_SECOND"));
-    pGff->WriteFieldWORD(&pStruct, m_millisecond, const_cast<char*>("TIME_MILLISECOND"));
-    pGff->WriteFieldDWORD(&pStruct, m_pauseDay, const_cast<char*>("TIME_PAUSEDAY"));
-    pGff->WriteFieldDWORD(&pStruct, m_pauseTime, const_cast<char*>("TIME_PAUSETIME"));
-    CResStruct subStruct;
-    pGff->AddStructToStruct(&subStruct, &pStruct, const_cast<char*>("STATUSSUMMARY"), 0);
-    m_statusSummary.SaveToGFF(pGff, subStruct);
 }

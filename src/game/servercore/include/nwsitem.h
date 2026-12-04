@@ -122,6 +122,11 @@ public:
     // description returns through the return slot; the icon returns a resref by value.
     CExoString GetPropertyDescription();
     void SetDropable(int bDropable) { m_bits.m_bDropable = bDropable; }
+    void SetPickpocketable(int bPickpocketable) { m_bits.m_bPickpocketable = bPickpocketable; }
+    void SetStolen(int bStolen) { m_bits.m_bStolen = bStolen; }
+    void SetNonEquippable(int bNonEquippable) { m_bits.m_bNonEquippable = bNonEquippable; }
+    void SetNewItem(int bNewItem) { m_bits.m_bNewItem = bNewItem; }
+    void SetDeleting(int bDeleting) { m_bits.m_bDeleting = bDeleting; }
     // The property-description section builders GetPropertyDescription chains together; each appends
     // its own section text to the string handed to it.
 #if !KOTOR1

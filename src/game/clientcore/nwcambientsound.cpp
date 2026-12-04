@@ -26,6 +26,8 @@ const CExoString CSWCAmbientSound::THUNDER_ROLLING2("as_wt_thunderds2");
 
 CSWCAmbientSound::CSWCAmbientSound(CSWCArea* pArea)
 {
+    m_nMusicDelayCounter = 0;
+    m_nMusicDelay = 30000;
     m_pMusicSource = new CExoStreamingSoundSource(1);
     m_pAmbientSource = new CExoStreamingSoundSource(1);
 

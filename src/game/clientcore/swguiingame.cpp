@@ -1,5 +1,6 @@
 #include "k2stdint.h"
 #include "port/sdlapi.h"
+#include <math.h>
 #define ASPYR_FLOATINGICON_CTOR_OUT_OF_LINE 1
 
 #include "swguiingame.h"
@@ -401,8 +402,8 @@ void CSWGuiInGameMenu::OnChangeCharacter(CSWGuiControl* pControl)
     }
 
     // The lower of the two rows steps two party members along instead of one.
-    if (g_pAppManager->m_pClientExoApp->ChangeCharacterToNextLivingPartyMember(
-            0, 0, static_cast<unsigned char>(pControl == &m_btnChange3 ? 2 : 1)) != 0)
+    unsigned char nStep = static_cast<unsigned char>(pControl == &m_btnChange3 ? 2 : 1);
+    if (g_pAppManager->m_pClientExoApp->ChangeCharacterToNextLivingPartyMember(0, 0, nStep) != 0)
         m_pGuiManager->PlayGuiSound(GUISOUND_ENTERED_DEFAULT);
     g_pAppManager->m_pClientExoApp->GetInGameGui()->UpdateAbilitiesCharacter();
     g_pAppManager->m_pClientExoApp->GetInGameGui()->UpdateInventory();
@@ -470,8 +471,10 @@ void CSWGuiInGameMenu::OnMsgButtonPressed(CSWGuiControl* pControl)
 }
 
 #if !KOTOR1  // K1 has no Draw override (the base panel draws the bar)
+// EFFECTIVE: same 79 calls and stores in order; the orig shares the nState = 0 register zeroing with the icon loop's empty path and schedules the portrait label's address after the GetPortrait load (+8 B).
 void CSWGuiInGameMenu::Draw(float f)
 {
+    int i;
     // Normally the party leader's portrait; CGuiInGame::SetTopMenuOverrideCharacter can pin it
     // to a party-table NPC.
     CSWCCreature* pCreature;
@@ -493,17 +496,17 @@ void CSWGuiInGameMenu::Draw(float f)
     CSWSCreatureStats* pStats = pServer->m_pStats;
     m_charSlot.m_aLabels[4].m_border.m_params.SetFillImage(pCreature->GetPortrait(1));
 
-    short nCurHP = pServer->GetCurrentHitPoints(0);
-    short nMaxHP = pServer->GetMaxHitPoints(1);
+    int nCurHP = pServer->GetCurrentHitPoints(0);
+    int nMaxHP = pServer->GetMaxHitPoints(1);
     m_charSlot.SetHealth(nCurHP, nMaxHP, pServer->m_bPoisoned);
 
-    short nCurFP = static_cast<short>(pStats->m_nCurrentForcePoints + pStats->m_nTemporaryForcePoints);
-    short nMaxFP = pServer->GetMaxForcePoints();
+    int nCurFP = static_cast<short>(pStats->m_nCurrentForcePoints + pStats->m_nTemporaryForcePoints);
+    int nMaxFP = pServer->GetMaxForcePoints();
     m_charSlot.SetForce(nCurFP, nMaxFP);
 
     // The portrait's state overlay, and (only in the ordinary state) how many of the creature's
     // live effect icons are beneficial vs harmful.
-    unsigned char nState;
+    int nState;
     unsigned char nGoodIcons = 0;
     unsigned char nBadIcons = 0;
     if (pServer->GetDead() ||
@@ -511,7 +514,7 @@ void CSWGuiInGameMenu::Draw(float f)
     {
         nState = 1;
     }
-    else if (pStats->CanLevelUp())
+    else if (pServer->m_pStats->CanLevelUp())
     {
         nState = 4;
     }
@@ -522,7 +525,7 @@ void CSWGuiInGameMenu::Draw(float f)
     else
     {
         nState = 0;
-        for (int i = 0; i < pServer->m_effectIcons.m_count; i++)
+        for (i = 0; i < pServer->m_effectIcons.m_count; i++)
         {
             if (pServer->m_effectIcons.m_pArray[i]->m_bGood != 0)
                 nGoodIcons++;
@@ -1780,6 +1783,7 @@ static int s_nEasterEggProgress;
 CSWGuiInGameMessages::CSWGuiInGameMessages(CSWGuiManager* pGuiManager)
     : CSWGuiPanel(pGuiManager)
 {
+    int i;
     CSWGuiExtent extent;
 
 #if KOTOR1
@@ -1799,14 +1803,14 @@ CSWGuiInGameMessages::CSWGuiInGameMessages(CSWGuiManager* pGuiManager)
     pProto->m_hilightBorder.m_params.m_color = reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_YELLOW);
     pProto->m_hilightBorder.m_params.SetPulsingAlpha(1, 1, 0);
     m_paFeedbackRows = new CSWGuiLabelHilight[64];
-    for (int i = 0; i < 64; i++)
+    for (i = 0; i < 64; i++)
         m_paFeedbackRows[i].Initialize(extent, pProto);
 
     pProto = static_cast<CSWGuiLabelHilight*>(m_lbDialog.m_pProtoItem);
     pProto->m_hilightBorder.m_params.m_color = reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_YELLOW);
     pProto->m_hilightBorder.m_params.SetPulsingAlpha(1, 1, 0);
     m_paDialogRows = new CSWGuiLabelHilight[64];
-    for (int i = 0; i < 64; i++)
+    for (i = 0; i < 64; i++)
         m_paDialogRows[i].Initialize(extent, pProto);
 
     m_lbFeedback.bClipPartialRows = 1;
@@ -1855,7 +1859,7 @@ CSWGuiInGameMessages::CSWGuiInGameMessages(CSWGuiManager* pGuiManager)
             reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_NEW_HIGHLIGHT);
         pProto->m_hilightBorder.m_params.SetPulsingAlpha(1, 1, 0);
         m_paFeedbackRows = new CSWGuiLabelHilight[64];
-        for (int i = 0; i < 64; i++)
+        for (i = 0; i < 64; i++)
             m_paFeedbackRows[i].Initialize(extent, pProto);
 
         pProto = static_cast<CSWGuiLabelHilight*>(m_lbDialog.m_pProtoItem);
@@ -1863,7 +1867,7 @@ CSWGuiInGameMessages::CSWGuiInGameMessages(CSWGuiManager* pGuiManager)
             reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_NEW_HIGHLIGHT);
         pProto->m_hilightBorder.m_params.SetPulsingAlpha(1, 1, 0);
         m_paDialogRows = new CSWGuiLabelHilight[64];
-        for (int i = 0; i < 64; i++)
+        for (i = 0; i < 64; i++)
             m_paDialogRows[i].Initialize(extent, pProto);
 
         // The combat rows reuse the dialog page's prototype; m_lbCombat.m_pProtoItem is not read
@@ -1872,7 +1876,7 @@ CSWGuiInGameMessages::CSWGuiInGameMessages(CSWGuiManager* pGuiManager)
             reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_NEW_HIGHLIGHT);
         pProto->m_hilightBorder.m_params.SetPulsingAlpha(1, 1, 0);
         m_paCombatRows = new CSWGuiLabelHilight[64];
-        for (int i = 0; i < 64; i++)
+        for (i = 0; i < 64; i++)
             m_paCombatRows[i].Initialize(extent, pProto);
 
         m_btnExit.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
@@ -1950,6 +1954,7 @@ CSWGuiInGameMessages::~CSWGuiInGameMessages()
 
 void CSWGuiInGameMessages::AddMessages(CGuiInGameMessage* pMessages, unsigned int nCount)
 {
+    unsigned int i;
     CExoArrayList<CSWGuiControl*> aRows;
 #if KOTOR1  // K1: rows start 10 high, no token pass, blue text
     CSWGuiExtent extent(0, 0, m_lbFeedback.m_innerExtent.w - m_lbFeedback.m_nPadding * 2, 10);
@@ -1958,7 +1963,7 @@ void CSWGuiInGameMessages::AddMessages(CGuiInGameMessage* pMessages, unsigned in
 #endif
     aRows.SetSize(nCount);
 
-    for (unsigned int i = 0; i < nCount; i++)
+    for (i = 0; i < nCount; i++)
     {
 #if KOTOR1
         m_paFeedbackRows[i].m_text.m_params.SetText(pMessages[i].m_text);
@@ -2018,6 +2023,7 @@ void CSWGuiInGameMessages::AddMessages(CGuiInGameMessage* pMessages, unsigned in
 void CSWGuiInGameMessages::AddDialogMessages(CGuiInGameDialogMessage* pMessages,
                                              unsigned int nCount)
 {
+    unsigned int i;
     CExoArrayList<CSWGuiControl*> aRows;
 #if KOTOR1  // K1: rows start 10 high, no token pass on the speaker
     CSWGuiExtent extent(0, 0, m_lbDialog.m_innerExtent.w - m_lbDialog.m_nPadding * 2, 10);
@@ -2027,7 +2033,7 @@ void CSWGuiInGameMessages::AddDialogMessages(CGuiInGameDialogMessage* pMessages,
     CExoString sSpeaker;
     aRows.SetSize(nCount);
 
-    for (unsigned int i = 0; i < nCount; i++)
+    for (i = 0; i < nCount; i++)
     {
         sSpeaker = pMessages[i].m_speaker;
 #if KOTOR1
@@ -2540,8 +2546,8 @@ CSWGuiStatusSummary::CSWGuiStatusSummary(CSWGuiManager* pGuiManager)
         static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiStatusSummary::OnAButtonPressed));
 
     Clear();
-    m_nAlignmentChanged = 0;
     m_suppressFlag = 0;
+    m_nAlignmentChanged = 0;
     m_stateFlags |= 1;
 #endif
 }
@@ -2551,6 +2557,7 @@ CSWGuiStatusSummary::CSWGuiStatusSummary(CSWGuiManager* pGuiManager)
 // re-centres the panel, clears the accumulators and hands the cursor back.
 void CSWGuiStatusSummary::OnPanelAdded()
 {
+    int i;
 #if KOTOR1
     // K1: nine rows sized by the screen height over 768; the cursor is not moved.
 #ifdef K2_QOL_FULLSCREEN   // desktop: the window can change size (swguioptions.cpp K1QolApplyDisplay)
@@ -2571,7 +2578,7 @@ void CSWGuiStatusSummary::OnPanelAdded()
     nMaxWidth = static_cast<int>(fScale * 150.0f);
     nRowY = static_cast<int>(fScale * 10.0f);
 
-    for (int i = 0; i < 9; i++)
+    for (i = 0; i < 9; i++)
     {
         int bShow = 0;
         int bFlash = 0;
@@ -2788,7 +2795,7 @@ void CSWGuiStatusSummary::OnPanelAdded()
         if (s_fDescGap < 0.0f)
             s_fDescGap = 0.0f;
     }
-    for (int i = 0; i < 13; i++)
+    for (i = 0; i < 13; i++)
     {
         extent = m_aDescLabels[i].m_extent;
         extent.x = m_aValueLabels[i].m_extent.x + static_cast<int>(static_cast<float>(nLabelSize) * (1.0f + s_fDescGap));
@@ -2800,7 +2807,7 @@ void CSWGuiStatusSummary::OnPanelAdded()
     int* paInfluenceLost = &m_influenceLostMask;
     CSWGuiText* pReceivedText = &m_aDescLabels[SUMMARY_ROW_ITEM_RECEIVED].m_text;
 
-    for (int i = 0; i < 13; i++)
+    for (i = 0; i < 13; i++)
     {
         int bShow = 0;
         int bFlash = 0;

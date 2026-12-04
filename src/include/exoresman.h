@@ -299,19 +299,22 @@ static_assert(sizeof(CResHelperInfo) == 10, "the ten-byte info block");
 
 #if KOTOR1
 #include "alignedptr.h"
-// K1's model, MDX, 4PC, DDS, PLT and font loaders stamp the block field by field through CAlignedPtr.
+// K1's model, MDX, 4PC, DDS, PLT and font loaders stamp the block field by field: the type through a two-byte
+// alignment test, the pointer through CAlignedPtr with a temporary copy as the value. Both unaligned arms
+// call bionic's memcpy as the API level declares it (K1BionicMemcpy: plain at the armv7 build's API 16).
 inline void SetResHelperInfo(CResHelperInfo* pInfo, unsigned short nResType, void* pResHelper)
 {
     // A packed member's address may not be taken, so the two fields are addressed by offset.
     char* pBlock = reinterpret_cast<char*>(pInfo);
     // raw-offset: the packed block's first field
-    CAlignedPtr<unsigned short>(reinterpret_cast<unsigned short*>(pBlock + __builtin_offsetof(CResHelperInfo, m_nResType)))
-        .Set(nResType);
-    // The pointer's temporary is a copy made here, after the type store, not the parameter's entry spill.
-    void* pHelper = pResHelper;
+    unsigned short* pType = reinterpret_cast<unsigned short*>(pBlock + __builtin_offsetof(CResHelperInfo, m_nResType));
+    if ((reinterpret_cast<uint64_t>(pType) & 1) == 0)
+        *pType = nResType;
+    else
+        K1BionicMemcpy(pType, &nResType, sizeof(unsigned short));
     // raw-offset: the packed block's unaligned pointer field
     CAlignedPtr<void*>(reinterpret_cast<void**>(pBlock + __builtin_offsetof(CResHelperInfo, m_pResHelper)))
-        .Set(pHelper);
+        .SetPlain(static_cast<void*>(pResHelper));
 }
 #endif
 

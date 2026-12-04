@@ -1,5 +1,7 @@
 #pragma once
 
+#include "k2stdint.h"
+
 // The object id that names no object (nwscript's OBJECT_INVALID). CGameObjectArray::INVALIDOBJID
 // holds the same value as an exported constant.
 #define OBJECT_INVALID 0x7f000000
@@ -64,8 +66,8 @@ public:
     void Clean(unsigned short);
 
     CGameObjectArrayNode**  m_paBuckets;
-    unsigned int            m_nNextObjectId[2];
-    unsigned int            m_nNextCharacterObjectId[2];
+    uint32_l_t              m_nNextObjectId[2];           // `unsigned long` in the 32-bit build: an id store may alias it
+    uint32_l_t              m_nNextCharacterObjectId[2];
     int                     m_bLarge;
 };
 

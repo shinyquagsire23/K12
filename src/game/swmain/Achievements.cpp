@@ -75,6 +75,9 @@ void Achievements::ResetAchievements()
 void Achievements::EvaluateAchievement(uint64_t strRef)
 {
     switch (strRef) {
+    case STRREF_VISAS_WHAT_ARE_YOU_DOING:
+        UnlockAchievement(ACHIEVEMENT_DEFEAT_NIHILUS);
+        break;
     case STRREF_CHAMP_AGREES_TO_LOSE:
     case STRREF_CHAMP_LOSES_THIS_TIME:
         UnlockAchievement(ACHIEVEMENT_CHAMP_THROWS_GAME);
@@ -144,9 +147,6 @@ void Achievements::EvaluateAchievement(uint64_t strRef)
         break;
     case STRREF_MEN_WILL_LEAVE_YOU_BE:
         UnlockAchievement(ACHIEVEMENT_KHOONDA_ABANDON_SETTLERS);
-        break;
-    case STRREF_VISAS_WHAT_ARE_YOU_DOING:
-        UnlockAchievement(ACHIEVEMENT_DEFEAT_NIHILUS);
         break;
     case STRREF_MOVING_MEDITATION_LEARNED:
         UnlockAchievement(ACHIEVEMENT_LEARN_MOVING_MEDITATION);

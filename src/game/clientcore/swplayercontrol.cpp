@@ -249,8 +249,8 @@ void CSWPlayerControlDriving::Drive(float f)
         }
     }
 
-    vMove = normalize(pCreature->m_orientation) * m_axis.m_fForwardSpeed * f * fScale +
-            normalize(cross(Vector(0.0f, 0.0f, 1.0f), pCreature->m_orientation)) * m_axis.m_fStrafeSpeed * f * fScale +
+    Vector vForward = normalize(pCreature->m_orientation) * m_axis.m_fForwardSpeed * f * fScale;
+    vMove = vForward + normalize(cross(Vector(0.0f, 0.0f, 1.0f), pCreature->m_orientation)) * m_axis.m_fStrafeSpeed * f * fScale +
             pCreature->m_position;
 
     pCreature->SetSWAnimationSpeed(m_axis.m_fForwardSpeed, m_axis.m_fStrafeSpeed);
@@ -451,7 +451,12 @@ int CSWPlayerControlCamRelative::Control(float fDelta)
     if (m_bPlayerWalking != 0)
         vAxis = vAxis * 0.5f;
 
+#if KOTOR1
+    Quaternion qOrientation = m_pCamera->GetOrientation();
+    Vector vCamFwd = qOrientation.zdir();
+#else
     Vector vCamFwd = m_pCamera->GetOrientation().zdir();
+#endif
     vCamFwd.z = 0.0f;
     if (vCamFwd.x != 0.0f && vCamFwd.y != 0.0f)
         vCamFwd.Normalize();
@@ -462,7 +467,7 @@ int CSWPlayerControlCamRelative::Control(float fDelta)
 
     // The turn direction and its magnitude.
     float fResult = 0.0f;
-    bool bAxisZero = vAxis.x == 0.0f && vAxis.y == 0.0f && vAxis.z == 0.0f;
+    bool bAxisZero = (vAxis.x == 0.0f) & (vAxis.y == 0.0f) & (vAxis.z == 0.0f);
     if (!bAxisZero && m_bEnabled != 0)
     {
         Vector vTurn = RotateByQuaternion(vAxis, qHeading);
@@ -476,21 +481,25 @@ int CSWPlayerControlCamRelative::Control(float fDelta)
             fTurnYaw += 360.0f;
 
         float fDiff;
-        float fSign;
         if (fTurnYaw > fCreatureYaw)
         {
             fDiff = fTurnYaw - fCreatureYaw;
-            fSign = fDiff <= 180.0f ? 1.0f : -1.0f;
+            if (fDiff <= 180.0f)
+                m_fTurnDirection = 1.0f;
+            else
+                m_fTurnDirection = -1.0f;
         }
         else
         {
             fDiff = fCreatureYaw - fTurnYaw;
-            fSign = fDiff <= 180.0f ? -1.0f : 1.0f;
+            if (fDiff <= 180.0f)
+                m_fTurnDirection = -1.0f;
+            else
+                m_fTurnDirection = 1.0f;
         }
-        m_fTurnDirection = fSign;
 
         float fAngle = fDiff > 180.0f ? 360.0f - fDiff : fDiff;
-        pCreature->m_fTurnAngle = fSign * fAngle;
+        pCreature->m_fTurnAngle = m_fTurnDirection * fAngle;
 
         if (__builtin_fabsf(fAngle) > 0.1f && __builtin_fabsf(pCreature->m_swAnimationSpeed) > 0.1f)
         {
@@ -515,9 +524,9 @@ int CSWPlayerControlCamRelative::Control(float fDelta)
     }
 
     // The four-stage drive integrator.
-    bool bStopped = bAxisZero &&
-                    !(m_prevDriveState.m_vVelocity.x == 0.0f && m_prevDriveState.m_vVelocity.y == 0.0f) &&
-                    __builtin_fabsf(m_prevDriveState.m_vVelocity.x) < 0.25f && __builtin_fabsf(m_prevDriveState.m_vVelocity.y) < 0.25f;
+    bool bStopped = bAxisZero &
+                    (!(m_prevDriveState.m_vVelocity.x == 0.0f && m_prevDriveState.m_vVelocity.y == 0.0f) &&
+                     __builtin_fabsf(m_prevDriveState.m_vVelocity.x) < 0.25f && __builtin_fabsf(m_prevDriveState.m_vVelocity.y) < 0.25f);
 
     if (bStopped)
     {
@@ -568,7 +577,8 @@ int CSWPlayerControlCamRelative::Control(float fDelta)
                     pCreature->IsDriveAnimationBlocked() == 0)
                 {
                     Vector vToTarget = pTarget->m_position - pServer->m_position;
-                    float fYawDelta = Yaw(vToTarget) - Yaw(pServer->m_orientation);
+                    Vector vFacing = pServer->m_orientation;
+                    float fYawDelta = Yaw(vToTarget) - Yaw(vFacing);
                     if (fYawDelta > 180.0f)
                         fYawDelta -= 360.0f;
                     if (fYawDelta < -180.0f)
@@ -584,7 +594,7 @@ int CSWPlayerControlCamRelative::Control(float fDelta)
                         fYawDelta = fMaxTurn;
 
                     Quaternion qFace = YawPitchRoll(fYawDelta, 0.0f, 0.0f);
-                    Vector vFace = RotateByQuaternion(pServer->m_orientation, qFace);
+                    Vector vFace = RotateByQuaternion(vFacing, qFace);
                     pServer->SetOrientation(vFace);
                     pCreature->SetOrientation(vFace);
                     fResult = 0.0f;

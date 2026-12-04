@@ -107,6 +107,7 @@ int checkevents = 1;
 extern float gobspherescaling;
 
 #include "aurglcore.h"
+#include "alignedptr.h"
 #include "Quaternion.h"
 #include "Vector.h"
 
@@ -285,8 +286,9 @@ void Gob::PlayOutOfOrderAnimation(char* pszName, float* pfTimes, float* pfValues
 // this gob's model second, and the returned time is -1 when nothing is playing.
 AnimRun* Gob::GetAnimation(char* pszName, float* pfTime, float* pfLength)
 {
+    int i;
     AnimRun* pAnimation = 0;
-    for (int i = 0; i < m_paAnimations.m_count; i++)
+    for (i = 0; i < m_paAnimations.m_count; i++)
     {
         if (_stricmp(m_paAnimations.m_pData[i]->m_pAnimation->m_szName, pszName) == 0)
         {
@@ -662,9 +664,10 @@ void Gob::DeregisterCallback(CallBack* a)
 // iteration because a callback may destroy this gob.
 void Gob::DoEvent(char* sEvent, void* pData)
 {
+    int i;
     int n = m_callbacks.m_count;
     SafePointer<CAurObject> pThis(static_cast<CAurObject*>(this));  // idiom-exempt: opener 21 debt (Gob:CAurObject not yet derived)
-    for (int i = n - 1; i >= 0 && pThis.m_pObject != 0; i--)
+    for (i = n - 1; i >= 0 && pThis.m_pObject != 0; i--)
     {
         CallBack* pCallBack = m_callbacks.m_pData[i];
 #if KOTOR1  // K1: tests the first character before strcasecmp
@@ -849,6 +852,7 @@ void Gob::BeginLookAtAnimate(CAurObject* pObject, char* pszTargetPart, char* psz
 
     Animation* pAnimation = pLookAt->m_pAnimation;
     AnimRun* pRun = new AnimRun(pAnimation);
+    pRun->m_fTime = 0.0f;
     pRun->m_fBlendAlpha = 0.0f;
     pRun->m_fBlendDuration = pAnimation->m_fTransTime;
     pRun->m_nFlags = AnimRun::kAnimOverlay;
@@ -1064,6 +1068,8 @@ int animremove(char* pszArgs) { K2_UNUSED(pszArgs); return AnimRun::kAnimRemove;
 // nor in the view volume.
 void Gob::Animate(float fDelta)
 {
+    int i;
+    int j;
     ProcessGob();
 
     if (enablegobanimations == 0)
@@ -1158,7 +1164,7 @@ void Gob::Animate(float fDelta)
         else
         {
             Animation* pLookAtTree = static_cast<LookAtAnimation*>(m_pLookAt)->m_pAnimation;
-            for (int j = m_paAnimations.m_count; j > 0; j--)
+            for (j = m_paAnimations.m_count; j > 0; j--)
             {
                 if (m_paAnimations.m_pData[j - 1]->m_pAnimation == pLookAtTree)
                     m_paAnimations.DelIndex(j - 1);
@@ -1216,7 +1222,7 @@ void Gob::Animate(float fDelta)
     // Runs are walked back to front. Three flags matter: the queue marker, which makes the entry a skip;
     // the blend-out bit, which makes the run blend out at its end instead of wrapping; and the
     // out-of-order bit, which means the run carries its own key arrays.
-    for (int i = nCount;; i--)
+    for (i = nCount;; i--)
     {
         if (pThis.m_pObject == 0)
             return;
@@ -1230,7 +1236,7 @@ void Gob::Animate(float fDelta)
         pRun->m_fTime = pRun->m_fTime + pRun->m_fSpeed * fDelta;
 
         bool bPastEnd = false;
-        bool bAdvance = false;
+        int bAdvance = 0;
 
         if (pRun->m_nFlags & AnimRun::kAnimOnce)
         {
@@ -1253,7 +1259,7 @@ void Gob::Animate(float fDelta)
             if (pRun->m_fTime < 0.0f)
             {
                 pRun->m_fTime = 0.0f;
-                bAdvance = true;
+                bAdvance = 1;
             }
             else if (pRun->m_nFlags & AnimRun::kAnimOutOfOrder)
             {
@@ -1263,18 +1269,18 @@ void Gob::Animate(float fDelta)
                     pRun->m_fBlendDuration = 0.5f;
                     pRun->m_fTime = static_cast<OOAnimRun*>(pRun)->m_fDuration;
                     bPastEnd = true;
-                    bAdvance = true;
+                    bAdvance = 1;
                 }
             }
             else if (pRun->m_fTime > pRun->m_pAnimation->m_fLength)
             {
                 pRun->m_fTime = pRun->m_pAnimation->m_fLength;
-                bAdvance = true;
+                bAdvance = 1;
             }
 
             // Reaching a boundary, or being flagged as wanting the ramp, starts the blend-out and unpauses
             // the run queued below this one, since the list is ordered oldest last.
-            if (bAdvance || (pRun->m_nFlags & AnimRun::kAnimStop))
+            if (bAdvance | (pRun->m_nFlags & AnimRun::kAnimStop))
             {
                 if (i > 1)
                 {
@@ -1312,7 +1318,7 @@ void Gob::Animate(float fDelta)
                     snprintff(szBuf, 64, "loop%s", pRun->m_pAnimation->m_szName);
                     DoEvent(szBuf, 0);
                 }
-                pRun->m_fTime = pRun->m_fTime + pRun->m_pAnimation->m_fLength;
+                pRun->m_fTime = pRun->m_pAnimation->m_fLength + pRun->m_fTime;
                 if (pRun->m_fTime < 0.0f)
                     pRun->m_fTime = 0.0f;
             }
@@ -1385,18 +1391,11 @@ void Gob::Animate(float fDelta)
             // A not-found index leaves the fraction at 0.
             OOAnimRun* pOORun = static_cast<OOAnimRun*>(pRun);
             float fT = pRun->m_fTime / pOORun->m_fDuration;
-            int nKeys = pOORun->m_nKeys;
             int k = 0;
-            if (pOORun->m_pfTimes[0] < fT)
-            {
-                for (k = 1; k < nKeys; k++)
-                {
-                    if (!(pOORun->m_pfTimes[k] < fT))
-                        break;
-                }
-            }
+            while (pOORun->m_pfTimes[k] < fT && k < pOORun->m_nKeys)
+                k++;
             float fAlpha = 0.0f;
-            if (k != nKeys)
+            if (k != pOORun->m_nKeys)
             {
                 float fKeyPrev = pOORun->m_pfTimes[k - 1];
                 fAlpha = (fT - fKeyPrev) / (pOORun->m_pfTimes[k] - fKeyPrev);
@@ -1592,12 +1591,13 @@ void LookAtAnimation::Control()
 // argument, which the console command defaults to 0.25f.
 void LookAtAnimation::BuildAnimation()
 {
+    Part* pPart;
     m_pAnimation = new Animation(const_cast<char*>("LookAtAnimation"));
 
     MdlNode* pNode = new MdlNode(const_cast<char*>("looking"));
     pNode->m_nNodeID = static_cast<short>(m_pSourcePart->m_nNodeID);
     MdlNode* pTop = pNode;
-    for (Part* pPart = m_pSourcePart->m_pParent; pPart != 0; pPart = pPart->m_pParent)
+    for (pPart = m_pSourcePart->m_pParent; pPart != 0; pPart = pPart->m_pParent)
     {
         MdlNode* pParent = new MdlNode(const_cast<char*>("lookingParent"));
         pTop->m_pParent = reinterpret_cast<unsigned long long>(pParent);
@@ -1610,7 +1610,7 @@ void LookAtAnimation::BuildAnimation()
     m_pAnimation->m_pMdlNode = pTop;
 
     NewController c;
-    uint64_ll_t nTimeIndex = static_cast<uint64_ll_t>(static_cast<unsigned short>(pNode->m_listFloats.m_count));
+    int nTimeIndex = pNode->m_listFloats.m_count;
     pNode->m_listFloats.Add(0.0f);
     pNode->m_listFloats.Add(0.25f);
     int nKey = pNode->m_listFloats.m_count;
@@ -1624,7 +1624,7 @@ void LookAtAnimation::BuildAnimation()
     pNode->m_listFloats.Add(0.0f);
     pNode->m_listFloats.Add(1.0f);
 
-    uint64_ll_t nKeysPacked = nTimeIndex | (4ULL << 32) | (static_cast<uint64_ll_t>(static_cast<unsigned short>(nKey)) << 16);
+    uint64_ll_t nKeysPacked = static_cast<unsigned short>(nTimeIndex) | (4ULL << 32) | (static_cast<uint64_ll_t>(static_cast<unsigned short>(nKey)) << 16);
     memcpy(&c.m_keys, &nKeysPacked, sizeof(c.m_keys));
     uint64_ll_t nTargetPacked = kTargetOrientation | (2ULL << 48);
     memcpy(&c.m_target, &nTargetPacked, sizeof(c.m_target));
@@ -2010,6 +2010,7 @@ void MdlNodeTriMesh::InternalControl(Part* pPart, float fA, float fB, float fC)
 // Blends this frame's animated vertices into the position and texcoord pools.
 void MdlNodeAnimMesh::InternalControl(Part* pPart, float fA, float fB, float fC)
 {
+    int j;
     PartAnimMesh* pAnimMesh = pPart->AsPartAnimMesh();
 
     int nFrame = 0;
@@ -2023,11 +2024,10 @@ void MdlNodeAnimMesh::InternalControl(Part* pPart, float fA, float fB, float fC)
         if (static_cast<short>(m_nVertexCount) >= 1) {
             float fFrac = fBlend - static_cast<float>(nFrame);
             float* pFrames = reinterpret_cast<float*>(m_paVertexFrames);
-            int nCount = m_nVertexFrameCount;
             int64_t nVerts = static_cast<short>(m_nVertexCount);
-            for (int j = 0; j < nVerts; j++) {
+            for (j = 0; j < nVerts; j++) {
                 float* pF = pFrames;
-                int i = static_cast<int>((nFrame + j * nCount) * 3);
+                int i = static_cast<int>((nFrame + j * m_nVertexFrameCount) * 3);
                 Vector3 vA = { pF[i], pF[i + 1], pF[i + 2] };  // raw-offset: float-granular frame index, as the original computes it
                 Vector3 vB = { pF[i + 3], pF[i + 4], pF[i + 5] };  // raw-offset: float-granular frame index, as the original computes it
                 Vector3 v = pDst[j];
@@ -2092,7 +2092,7 @@ void MdlNodeAnimMesh::InternalControl(Part* pPart, float fA, float fB, float fC)
                 float* pFrames = reinterpret_cast<float*>(m_paTexCoordFrames);
                 int nCount = m_nTexCoordFrameCount;
                 int64_t nVerts = static_cast<short>(m_nVertexCount);
-                for (int j = 0; j < nVerts; j++) {
+                for (j = 0; j < nVerts; j++) {
                     float* pF = pFrames;
                     int i = static_cast<int>((nFrame + j * nCount) * 2);
                     Vector2 vA = { pF[i], pF[i + 1] };  // raw-offset: float-granular frame index, as the original computes it
@@ -2155,6 +2155,8 @@ void ProceduralAnimateHierarchy(Part* pPart)
 #endif
             float fJitter = pNode->m_fUVJitter;
             float* pfPool = static_cast<float*>(GLRender::LockPool(pMesh->m_nUVPool, 0, 0, 16));
+            float fHalf = fJitter * 0.5f;
+            int nJitter = static_cast<int>(fJitter * 1000.0f);
 
             float fX = pMesh->m_pafBaseUVs[0];
             float fY = pMesh->m_pafBaseUVs[1];
@@ -2169,37 +2171,30 @@ void ProceduralAnimateHierarchy(Part* pPart)
 #endif
 
             // The jitter is read once, before the loop, because a read of the member inside the body cannot
-            // be hoisted past the calls that may write through the node. The half-jitter and the jitter count
-            // are pure computations of that value and belong inside the body.
-#if KOTOR1
-            int nJitter = static_cast<int>(fJitter * 1000.0f);
-            float fHalf = fJitter * 0.5f;
-#endif
-            for (int64_t i = 0; i < static_cast<short>(pNode->m_nVertexCount); i++)
+            // be hoisted past the calls that may write through the node. The UVs are indexed by a second counter
+            // stepping by two, so the first trip reuses the fX / fY loads.
+            int j = 0;
+            for (int64_t i = 0; i < static_cast<short>(pNode->m_nVertexCount); i++, j += 2)
             {
-#if !KOTOR1
-                float fHalf = fJitter * 0.5f;
-                int nJitter = static_cast<int>(fJitter * 1000.0f);
-#endif
-                float* pfPos = &pMesh->m_pafBaseUVs[i * 2];
+                float* pfPos = &pMesh->m_pafBaseUVs[j];
 
                 pfPos[0] += pNode->m_fUVDirectionX;
                 pfPos[1] += pNode->m_fUVDirectionY;
                 if (nJitter != 0)
                 {
-                    pfPool[i * 2] += pNode->m_fUVJitterSpeed *
-                                     (static_cast<float>(rand_wincompatible() % nJitter) * 0.001f - fHalf);
-                    if (pfPool[i * 2] - pfPos[0] > fHalf)
-                        pfPool[i * 2] = pfPos[0] + fHalf;
-                    else if (pfPool[i * 2] - pfPos[0] < -fHalf)
-                        pfPool[i * 2] = pfPos[0] - fHalf;
+                    float fRandX = static_cast<float>(rand_wincompatible() % nJitter) * 0.001f - fHalf;
+                    pfPool[j] += pNode->m_fUVJitterSpeed * fRandX;
+                    if (pfPool[j] - pfPos[0] > fHalf)
+                        pfPool[j] = pfPos[0] + fHalf;
+                    else if (pfPool[j] - pfPos[0] < -fHalf)
+                        pfPool[j] = pfPos[0] - fHalf;
 
-                    pfPool[i * 2 + 1] += pNode->m_fUVJitterSpeed *
-                                         (static_cast<float>(rand_wincompatible() % nJitter) * 0.001f - fHalf);
-                    if (pfPool[i * 2 + 1] - pfPos[1] > fHalf)
-                        pfPool[i * 2 + 1] = pfPos[1] + fHalf;
-                    else if (pfPool[i * 2 + 1] - pfPos[1] < -fHalf)
-                        pfPool[i * 2 + 1] = pfPos[1] - fHalf;
+                    float fRandY = static_cast<float>(rand_wincompatible() % nJitter) * 0.001f - fHalf;
+                    pfPool[j + 1] += pNode->m_fUVJitterSpeed * fRandY;
+                    if (pfPool[j + 1] - pfPos[1] > fHalf)
+                        pfPool[j + 1] = pfPos[1] + fHalf;
+                    else if (pfPool[j + 1] - pfPos[1] < -fHalf)
+                        pfPool[j + 1] = pfPos[1] - fHalf;
                 }
                 pfPos[0] -= fOffX;
                 pfPos[1] -= fOffY;
@@ -2208,16 +2203,15 @@ void ProceduralAnimateHierarchy(Part* pPart)
 #if KOTOR1
             char* pDst = static_cast<char*>(GLRender::LockPool(pNode->m_pTree->AsModel()->m_nPool, 0, 0, 1));
             for (int i = 0; i < static_cast<short>(pNode->m_nVertexCount); i++)
-                *reinterpret_cast<uint64_ll_t*>(pDst + pNode->m_nGeomBase + pNode->m_nVertexStride * static_cast<int>(i) +
-                                       pNode->m_nTex0Ofs)
-                    = reinterpret_cast<uint64_ll_t*>(pfPool)[i];
+                memcpy(pDst + pNode->m_nGeomBase + pNode->m_nVertexStride * i + pNode->m_nTex0Ofs, &pfPool[i * 2],
+                       2 * sizeof(float));
 #else
+            int nSize = pNode->m_nVertexStride * static_cast<short>(pNode->m_nVertexCount);
             char* pDst = static_cast<char*>(GLRender::LockPool(pNode->m_pTree->AsModel()->m_nPool,
-                                                   pNode->m_nGeomBase,
-                                                   pNode->m_nVertexStride * static_cast<short>(pNode->m_nVertexCount), 1));
-            for (int64_t i = 0; i < static_cast<short>(pNode->m_nVertexCount); i++)
-                *reinterpret_cast<uint64_ll_t*>(pDst + pNode->m_nVertexStride * i + pNode->m_nTex0Ofs)
-                    = reinterpret_cast<uint64_ll_t*>(pfPool)[i];
+                                                   pNode->m_nGeomBase, nSize, 1)) - pNode->m_nGeomBase;
+            for (int i = 0; i < static_cast<short>(pNode->m_nVertexCount); i++)
+                memcpy(pDst + pNode->m_nGeomBase + pNode->m_nVertexStride * i + pNode->m_nTex0Ofs, &pfPool[i * 2],
+                       2 * sizeof(float));
 #endif
 
             GLRender::UnlockPool(pNode->m_pTree->AsModel()->m_nPool);
@@ -2324,17 +2318,12 @@ void NewController::GetKeyIndexAndAlpha(float fTime, MdlNode* pNode, int& nIndex
     fAlpha = 1.0f;
 
     unsigned short nCount = m_target.m_nKeyCount;
-    if (nCount != 0) {
-        uint64_t i = 0;
-        while (i < nCount && pNode->m_listFloats.m_pData[m_keys.m_nTimeIndex + i] < fTime) {
-            i++;
-            nIndex = static_cast<int>(i);
-        }
-        if (i != 0 && i != nCount) {
-            float fLow = pNode->m_listFloats.m_pData[m_keys.m_nTimeIndex + static_cast<int>(i) - 1];
-            float fHigh = pNode->m_listFloats.m_pData[m_keys.m_nTimeIndex + static_cast<int>(i)];
-            fAlpha = (fTime - fLow) / (fHigh - fLow);
-        }
+    while (nIndex < nCount && pNode->m_listFloats.m_pData[m_keys.m_nTimeIndex + nIndex] < fTime)
+        nIndex++;
+    if (nIndex != 0 && nIndex != nCount) {
+        float fLow = pNode->m_listFloats.m_pData[m_keys.m_nTimeIndex + nIndex - 1];
+        float fHigh = pNode->m_listFloats.m_pData[m_keys.m_nTimeIndex + nIndex];
+        fAlpha = (fTime - fLow) / (fHigh - fLow);
     }
 }
 
@@ -2554,6 +2543,7 @@ int NewController::GetVectorValue(float fTime, MdlNode* pNode, Vector& vValue)
 // absent the quaternion falls back to the part's own local orientation.
 void NewController::ReportKey(Part* pPart, MdlNode* pNode, int nKey, float fAlpha)
 {
+    int i;
     NewControllerKeyReport report;
     report.m_pVector = 0;
     report.m_pQuaternion = 0;
@@ -2572,7 +2562,7 @@ void NewController::ReportKey(Part* pPart, MdlNode* pNode, int nKey, float fAlph
         report.m_bQuaternion = true;
         report.m_pVector = &vValue;
         Quaternion qValue = Quaternion(1.0f, 0.0f, 0.0f, 0.0f);
-        for (int i = 0; i < pNode->m_listControllers.m_count; i++) {
+        for (i = 0; i < pNode->m_listControllers.m_count; i++) {
             if (&pNode->m_listControllers.m_pData[i] == this)
                 continue;
             if (pNode->m_listControllers.m_pData[i].m_target.m_nOffset != kTargetOrientation)
@@ -2596,7 +2586,7 @@ void NewController::ReportKey(Part* pPart, MdlNode* pNode, int nKey, float fAlph
         report.m_pQuaternion = &qValue;
         report.m_bQuaternion = false;
         Vector vValue = Vector(0.0f, 0.0f, 0.0f);
-        for (int i = 0; i < pNode->m_listControllers.m_count; i++) {
+        for (i = 0; i < pNode->m_listControllers.m_count; i++) {
             if (&pNode->m_listControllers.m_pData[i] == this)
                 continue;
             if (pNode->m_listControllers.m_pData[i].m_target.m_nOffset != kTargetPosition)
@@ -2647,6 +2637,17 @@ void NewController::Control(Part* pPart, MdlNode* pNode, float fPrevTime, float 
                 m_target.m_nOffset = GetOffset64(m_target.m_nOffset, nKind);
             }
 #endif
+#if KOTOR1 && defined(__arm__)  // K1 armv7 writes the target through CAlignedPtr: the image tests its alignment
+            CAlignedPtr<Quaternion> pDest(reinterpret_cast<Quaternion*>(reinterpret_cast<char*>(pPart) + m_target.m_nOffset));  // raw-offset: the controller's target offset comes from the animation data
+            qFrom = pDest.Get();
+            GetQuaternionValue(fTime, pNode, qValue);
+            if (fPrevTime < -95.0f) {
+                pDest.Set(Interpolate(qFrom, qValue, fAlpha));
+            } else {
+                GetQuaternionValue(fPrevTime, pNode, qPrev);
+                pDest.Set(Interpolate(qPrev, qValue, fAlpha));
+            }
+#else
             Quaternion* pDest = reinterpret_cast<Quaternion*>(reinterpret_cast<char*>(pPart) + m_target.m_nOffset);  // raw-offset: the controller's target offset comes from the animation data
             qFrom = *pDest;
             GetQuaternionValue(fTime, pNode, qValue);
@@ -2656,6 +2657,7 @@ void NewController::Control(Part* pPart, MdlNode* pNode, float fPrevTime, float 
                 GetQuaternionValue(fPrevTime, pNode, qPrev);
                 *pDest = Interpolate(qPrev, qValue, fAlpha);
             }
+#endif
             break;
         }
         case kKeyFloat: {
@@ -2670,8 +2672,13 @@ void NewController::Control(Part* pPart, MdlNode* pNode, float fPrevTime, float 
                 m_target.m_nOffset = GetOffset64(m_target.m_nOffset, nKind);
             }
 #endif
+#if KOTOR1 && defined(__arm__)
+            CAlignedPtr<float> pDest(reinterpret_cast<float*>(reinterpret_cast<char*>(pPart) + m_target.m_nOffset));  // raw-offset: the controller's target offset comes from the animation data
+            value_old = pDest.Get();
+#else
             float* pDest = reinterpret_cast<float*>(reinterpret_cast<char*>(pPart) + m_target.m_nOffset);  // raw-offset: the controller's target offset comes from the animation data
             value_old = *pDest;
+#endif
             GetFloatValue(fTime, pNode, value);
             if (m_target.m_nDefaultOffset != -1)
                 value += *reinterpret_cast<float*>(reinterpret_cast<char*>(pPart->m_pNode) + m_target.m_nDefaultOffset);  // raw-offset: the controller's target offset comes from the animation data
@@ -2682,7 +2689,11 @@ void NewController::Control(Part* pPart, MdlNode* pNode, float fPrevTime, float 
                 GetFloatValue(fPrevTime, pNode, value0);
                 pFrom = &value0;
             }
+#if KOTOR1 && defined(__arm__)
+            pDest.Set((1.0f - fAlpha) * *pFrom + fAlpha * value);
+#else
             *pDest = (1.0f - fAlpha) * *pFrom + fAlpha * value;
+#endif
 #if !KOTOR1  // K1: no re-resolve and no mesh render-flag update after the store
 #if !defined(__arm__)
             if (m_target.m_nOffset & kTargetUnconverted) {
@@ -2712,8 +2723,13 @@ void NewController::Control(Part* pPart, MdlNode* pNode, float fPrevTime, float 
                 m_target.m_nOffset = GetOffset64(m_target.m_nOffset, nKind);
             }
 #endif
+#if KOTOR1 && defined(__arm__)
+            CAlignedPtr<Vector> pDest(reinterpret_cast<Vector*>(reinterpret_cast<char*>(pPart) + m_target.m_nOffset));  // raw-offset: the controller's target offset comes from the animation data
+            Vector vOld = pDest.Get();
+#else
             Vector* pDest = reinterpret_cast<Vector*>(reinterpret_cast<char*>(pPart) + m_target.m_nOffset);  // raw-offset: the controller's target offset comes from the animation data
             Vector vOld = *pDest;
+#endif
             GetVectorValue(fTime, pNode, vValue);
             Vector* pBase K2_UNSET;
             if (m_target.m_nDefaultOffset != -1) {
@@ -2723,7 +2739,11 @@ void NewController::Control(Part* pPart, MdlNode* pNode, float fPrevTime, float 
                 vValue.z = pBase->z + vValue.z;
             }
             if (fPrevTime < -95.0f) {
+#if KOTOR1 && defined(__arm__)
+                pDest.Set(vOld * (1.0f - fAlpha) + vValue * fAlpha);
+#else
                 *pDest = vOld * (1.0f - fAlpha) + vValue * fAlpha;
+#endif
             } else {
                 GetVectorValue(fPrevTime, pNode, vPrev);
                 if (m_target.m_nDefaultOffset != -1)
@@ -2732,7 +2752,11 @@ void NewController::Control(Part* pPart, MdlNode* pNode, float fPrevTime, float 
                     vPrev.y = pBase->y + vPrev.y;
                     vPrev.z = pBase->z + vPrev.z;
                 }
+#if KOTOR1 && defined(__arm__)
+                pDest.Set(vPrev * (1.0f - fAlpha) + vValue * fAlpha);
+#else
                 *pDest = vPrev * (1.0f - fAlpha) + vValue * fAlpha;
+#endif
             }
             break;
         }
@@ -2749,6 +2773,7 @@ void NewController::Control(Part* pPart, MdlNode* pNode, float fPrevTime, float 
 // up to the end, with the closing duration spanning the wrap.
 void NewController::ReportKeys(Part* pPart, MdlNode* pNode, float fTimeA, float fTimeB)
 {
+    int i;
     if (!pPart->m_pGob)
         return;
 
@@ -2767,21 +2792,11 @@ void NewController::ReportKeys(Part* pPart, MdlNode* pNode, float fTimeA, float 
 
     unsigned short nKeyCount = m_target.m_nKeyCount;
     int nIndexA = 0;
+    while (nIndexA < nKeyCount && fStart > pNode->m_listFloats.m_pData[nTimeIndex + nIndexA])
+        nIndexA++;
     int nIndexB = 0;
-    if (nKeyCount != 0) {
-        float* pafTimes = &pNode->m_listFloats.m_pData[nTimeIndex];
-        uint64_t i = 0;
-        while (i < nKeyCount && fStart > pafTimes[i])
-            i++;
-        nIndexA = static_cast<int>(i);
-    }
-    if (nKeyCount != 0) {
-        float* pafTimes = &pNode->m_listFloats.m_pData[nTimeIndex];
-        uint64_t i = 0;
-        while (i < nKeyCount && fEnd > pafTimes[i])
-            i++;
-        nIndexB = static_cast<int>(i);
-    }
+    while (nIndexB < nKeyCount && fEnd > pNode->m_listFloats.m_pData[nTimeIndex + nIndexB])
+        nIndexB++;
 
     // The run's direction flag, a 32-bit int read as its low byte.
     if (static_cast<unsigned char>(AnimRun::m_AnimFlags) & 1)
@@ -2792,17 +2807,14 @@ void NewController::ReportKeys(Part* pPart, MdlNode* pNode, float fTimeA, float 
     if (fStart < fEnd) {
         // For a forward span, every key strictly inside the interval is reported as the duration of
         // the span it owns, the start to the first key and then key to key.
-        if (nIndexA < nIndexB) {
-            for (int i = 0; i != nIndexB - nIndexA; i++) {
-                int nKey = nIndexA + i;
-                float fCur = pNode->m_listFloats.m_pData[nTimeIndex + nKey];
-                float fPrev = (i == 0)
-                                  ? fStart
-                                  : pNode->m_listFloats.m_pData[nTimeIndex + nKey - 1];
-                float fDuration = fCur - fPrev;
-                ReportKey(pPart, pNode, nKey, fDuration);
-                fTotal += fDuration;
-            }
+        for (int nKey = nIndexA; nKey < nIndexB; nKey++) {
+            float fCur = pNode->m_listFloats.m_pData[nTimeIndex + nKey];
+            float fPrev = (nKey == nIndexA)
+                              ? fStart
+                              : pNode->m_listFloats.m_pData[nTimeIndex + nKey - 1];
+            float fDuration = fCur - fPrev;
+            ReportKey(pPart, pNode, nKey, fDuration);
+            fTotal += fDuration;
         }
     } else {
         // For a wrapped span, the tail from the start to the end of the run, then the head back up
@@ -2825,17 +2837,15 @@ void NewController::ReportKeys(Part* pPart, MdlNode* pNode, float fTimeA, float 
             ReportKey(pPart, pNode, nKey, fDuration);
             fTotal += fDuration;
         }
-        if (nIndexB != 0) {
-            for (int i = 0; i != nIndexB; i++) {
-                float fDuration;
-                if (i == 0)
-                    fDuration = (fLen - fLast) + pNode->m_listFloats.m_pData[nTimeIndex];
-                else
-                    fDuration = pNode->m_listFloats.m_pData[nTimeIndex + i]
-                              - pNode->m_listFloats.m_pData[nTimeIndex + i - 1];
-                ReportKey(pPart, pNode, i, fDuration);
-                fTotal += fDuration;
-            }
+        for (i = 0; i != nIndexB; i++) {
+            float fDuration;
+            if (i == 0)
+                fDuration = (fLen - fLast) + pNode->m_listFloats.m_pData[nTimeIndex];
+            else
+                fDuration = pNode->m_listFloats.m_pData[nTimeIndex + i]
+                          - pNode->m_listFloats.m_pData[nTimeIndex + i - 1];
+            ReportKey(pPart, pNode, i, fDuration);
+            fTotal += fDuration;
         }
     }
 

@@ -170,6 +170,7 @@ void VertexPrimitiveFlat::UpdateFogValues(Vector const&, float)
 // The node offsets are read into locals before the loop because the pool stores may alias the node.
 void VertexPrimitiveFlat::BuildVertexArrays()
 {
+    int64_t i;
     MdlNodeTriMesh* node = static_cast<MdlNodeTriMesh*>(m_pNode);
     if (node->m_nAnimateUV == 0)
         return;
@@ -179,7 +180,7 @@ void VertexPrimitiveFlat::BuildVertexArrays()
     char* paRows = static_cast<char*>(GLRender::LockPool(m_pNode->m_pTree->AsModel()->m_nPool, 0, 0, 8));
 
     MdlNodeTriMesh* pNode = static_cast<MdlNodeTriMesh*>(m_pNode);
-    for (int64_t i = 0; i < static_cast<short>(pNode->m_nVertexCount); i++) {
+    for (i = 0; i < static_cast<short>(pNode->m_nVertexCount); i++) {
         float* pSrc = reinterpret_cast<float*>(paRows + static_cast<int>(pNode->m_nVertexStride * i) + pNode->m_nTex0Ofs + pNode->m_nGeomBase);
         paUVs[i * 2] = pSrc[0];
         paUVs[i * 2 + 1] = pSrc[1];
@@ -190,6 +191,9 @@ void VertexPrimitiveFlat::BuildVertexArrays()
 }
 
 // Points the fixed-function buffers at this primitive's arrays.
+// EFFECTIVE (armv7): the image puts the node phi copy above the colour test, ours in a split edge. The K2 arm64
+// image never sets SetInterleavedBuffer's sixth argument or SetTexCoordBuffer's stride (undefined there; K2 armv7
+// and K1 arm64 pass m_nGeomBase and 8, as here).
 void VertexPrimitiveFlat::SetupArrays()
 {
     // The result is unused, but the call is kept.

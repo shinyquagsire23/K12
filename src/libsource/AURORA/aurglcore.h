@@ -210,10 +210,7 @@ struct RenderVertexVC {       // 16 B
 
 struct RenderVertexVTN {      // 32 B: pos[3], normal[3], u, v
     float pos[3];
-    union {
-        float normal[3];
-        int   m_nNormal[3];   // the grass copies a face normal's bits
-    };
+    float normal[3];
     float u, v;
 };
 

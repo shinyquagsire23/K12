@@ -84,8 +84,8 @@ The only contributions accepted are playtesting, issue submissions, and matching
 `python3 tools/progress.py`
 
 ```
-engine          : 14,337 funcs / 5,009,668 bytes  (of 20,881/6,121,816 raw dynsym)
-transcribed     : 13990 funcs / 4,960,228 bytes  (99.0131% of engine)
-exact-matched   : 12250 funcs / 2,699,456 bytes  (53.8849% of engine)  <- COVERAGE
-match rate      : 12250/13990 funcs (87.6%), 2,699,456/4,960,228 bytes (54.4%)  <- of what we transcribed
+engine          : 14,337 funcs / 5,009,668 bytes  (of 20,881/6,121,816 raw dynsym
+transcribed     : 13985 funcs / 4,960,084 bytes  (99.0102% of engine)
+exact-matched   : 12539 funcs / 2,877,688 bytes  (57.4427% of engine)  <- COVERAGE
+match rate      : 12539/13985 funcs (89.7%), 2,877,688/4,960,084 bytes (58.0%)  <- of what we transcribed
 ```

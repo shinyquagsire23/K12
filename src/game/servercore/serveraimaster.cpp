@@ -194,12 +194,14 @@ void CServerAIMaster::SetExoAppInternal(CServerExoAppInternal* pApp)
 // K1: the walk set has no follow-owner move and there is no watchdog.
 void CServerAIMaster::UpdateState()
 {
+    int j;
+    int i;
     unsigned int nDay;
     unsigned int nTimeOfDay;
     m_pExoAppInternal->m_pWorldTimer->GetWorldTime(&nDay, &nTimeOfDay);
 
     uint64_ll_t nRemaining = AI_UPDATE_TIME_HI_RES;
-    for (int i = 4; i >= 0; i--) {
+    for (i = 4; i >= 0; i--) {
         uint64_ll_t nSlice = nRemaining;
         if (i > 0) {
             nSlice = nSlice * 60 / 100;
@@ -211,7 +213,7 @@ void CServerAIMaster::UpdateState()
         int bExhausted = 0;
         CSWSObject* pLastObject = 0;
         do {
-            for (int j = 0; j < pList->m_aObjectIds.m_count; j++) {
+            for (j = 0; j < pList->m_aObjectIds.m_count; j++) {
                 CSWSObject* pObject = static_cast<CSWSObject*>(pList->GetObjectAtPosition(j));
                 if (pObject == 0) {
                     continue;
@@ -309,9 +311,9 @@ void CServerAIMaster::UpdateState()
 
     // The client-sync pass walks the same five rosters again, this time pushing whichever dirty
     // flags a live object has set onto its client twin.
-    for (int i = 4; i >= 0; i--) {
+    for (i = 4; i >= 0; i--) {
         CServerAIList* pList = &m_lists[i];
-        for (int j = 0; j < pList->m_aObjectIds.m_count; j++) {
+        for (j = 0; j < pList->m_aObjectIds.m_count; j++) {
             CSWSObject* pObject = static_cast<CSWSObject*>(pList->GetObjectAtPosition(j));
             if (pObject == 0) {
                 continue;
@@ -411,8 +413,41 @@ void CServerAIMaster::DeleteEventData(unsigned int type, void* pData)
     case EVENT_AREA_TRANSITION:
         delete static_cast<CScriptEvent*>(pData);
         break;
+#ifdef K2_FIX_ENGINE_BUGS
+    case EVENT_APPLY_EFFECT:
+        delete static_cast<CGameEffect*>(pData);
+        break;
+#endif
     }
 }
+
+#ifdef K2_FIX_ENGINE_BUGS
+void CServerAIMaster::DropRemoveEffectEvents(CGameEffect* pEffect)
+{
+    CExoLinkedListNode* pNode = m_eventQueue.m_pInternal->m_pHead;
+    while (pNode != 0) {
+        CExoLinkedListNode* pCur = pNode;
+        CServerAIEventNode* pEvent = m_eventQueue.GetAtPos(pCur);
+        m_eventQueue.GetNext(pNode);
+        if (pEvent->m_nType == static_cast<unsigned int>(EVENT_REMOVE_EFFECT) && pEvent->m_pData == pEffect)
+            delete m_eventQueue.Remove(pCur);
+    }
+}
+
+void CServerAIMaster::DropEventsWithDataIn(unsigned int nType, const void* pBegin, unsigned int nSize)
+{
+    const char* pLo = static_cast<const char*>(pBegin);
+    CExoLinkedListNode* pNode = m_eventQueue.m_pInternal->m_pHead;
+    while (pNode != 0) {
+        CExoLinkedListNode* pCur = pNode;
+        CServerAIEventNode* pEvent = m_eventQueue.GetAtPos(pCur);
+        m_eventQueue.GetNext(pNode);
+        const char* pData = static_cast<const char*>(pEvent->m_pData);
+        if (pEvent->m_nType == nType && pData >= pLo && pData < pLo + nSize)
+            delete m_eventQueue.Remove(pCur);
+    }
+}
+#endif
 
 int CServerAIMaster::OnEffectApplied(CSWSObject* pObj, CGameEffect* pEffect, int a)
 {
@@ -446,11 +481,12 @@ void CServerAIMaster::AdjustTargetAndWitnessReputations(unsigned long long a, un
 // four members are spelled out individually rather than through a pointer array.
 void CServerAIMaster::LoadReputationAdjustments()
 {
+    int i;
     C2DA* pTable = g_pRules->m_p2DArrays->m_pRepAdjustments;
     if (pTable == 0)
         return;
 
-    for (int i = 0; i < 4; i++) {
+    for (i = 0; i < 4; i++) {
         int nPersonalRep;
         int nFactionRep;
         int nWitFria;
@@ -477,6 +513,9 @@ void CServerAIMaster::LoadReputationAdjustments()
 
         switch (i) {
         case 0:
+#ifdef K2_FIX_ENGINE_BUGS
+            delete m_pRepAdjustAttack;
+#endif
             m_pRepAdjustAttack = new CExoArrayList<int>;
             m_pRepAdjustAttack->Add(nPersonalRep);
             m_pRepAdjustAttack->Add(nFactionRep);
@@ -491,6 +530,9 @@ void CServerAIMaster::LoadReputationAdjustments()
             m_pRepAdjustAttack->Add(nWitEnec);
             break;
         case 1:
+#ifdef K2_FIX_ENGINE_BUGS
+            delete m_pRepAdjustTheft;
+#endif
             m_pRepAdjustTheft = new CExoArrayList<int>;
             m_pRepAdjustTheft->Add(nPersonalRep);
             m_pRepAdjustTheft->Add(nFactionRep);
@@ -505,6 +547,9 @@ void CServerAIMaster::LoadReputationAdjustments()
             m_pRepAdjustTheft->Add(nWitEnec);
             break;
         case 2:
+#ifdef K2_FIX_ENGINE_BUGS
+            delete m_pRepAdjustKill;
+#endif
             m_pRepAdjustKill = new CExoArrayList<int>;
             m_pRepAdjustKill->Add(nPersonalRep);
             m_pRepAdjustKill->Add(nFactionRep);
@@ -519,6 +564,9 @@ void CServerAIMaster::LoadReputationAdjustments()
             m_pRepAdjustKill->Add(nWitEnec);
             break;
         case 3:
+#ifdef K2_FIX_ENGINE_BUGS
+            delete m_pRepAdjustHelp;
+#endif
             m_pRepAdjustHelp = new CExoArrayList<int>;
             m_pRepAdjustHelp->Add(nPersonalRep);
             m_pRepAdjustHelp->Add(nFactionRep);
@@ -545,7 +593,8 @@ int CServerAIMaster::AddObject(CSWSObject* pObj, int level)
     if (static_cast<unsigned int>(level) > 4) {
         return 0;
     }
-    RemoveObject(pObj);
+    if (pObj->m_aiLevel != -1)
+        RemoveObject(pObj);
     m_lists[level].AddObject(pObj->m_objectId);
     pObj->m_aiLevel = level;
     return 1;
@@ -590,7 +639,11 @@ int CServerAIMaster::AddEventDeltaTime(unsigned int a, unsigned int b, unsigned 
     unsigned int nNewDay, nNewTimeOfDay;
     if (m_pExoAppInternal->m_pWorldTimer->AddWorldTimes(nDay, nTimeOfDay, a, b,
                                                         &nNewDay, &nNewTimeOfDay) != 0) {
+#ifdef K2_FIX_ENGINE_BUGS  // some event types carry a small integer, not an allocation
+        if (reinterpret_cast<uintptr_t>(pEvent) > 0xffff) {
+#else
         if (pEvent != 0) {
+#endif
             operator delete(pEvent);
         }
         return 0;
@@ -1065,6 +1118,7 @@ int CServerAIBodyBagInfo::LoadBodyBag(CResGFF* pGFF, CResStruct* pStruct)
 // * ids 2, 3, 6, 7, 11, 12, 13 and 16 share the null-payload arm
 // * ids 19, 23, 25 and anything outside 1..27 return success with no store
 // * EVENT_SUMMON_CREATURE and EVENT_AREA_TRANSITION are two separate arms, as in SaveNode
+// EFFECTIVE: the same calls, stores, constants and null tests; the switch arms are placed in another order.
 int CServerAIEventNode::LoadNode(CResGFF* pGFF, CResStruct* pStruct)
 {
     int bSuccess;

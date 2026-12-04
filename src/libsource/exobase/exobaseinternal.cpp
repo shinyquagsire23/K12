@@ -1,4 +1,5 @@
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "port/sdlapi.h"
 #include "exobaseinternal.h"
 
@@ -321,7 +322,7 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
     std::replace(sDirPath.begin(), sDirPath.end(), '\\', '/');
     std::string sFullPath;
 
-    bool bObb = false;
+    int bObb = 0;
     bool bExists = false;
     ObbFile* pObb = NULL;
     int nIndex = 0;
@@ -333,7 +334,7 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
             nIndex = mz_zip_reader_locate_file(g_patchObb->GetZip(), pName, NULL, 0);
             if (nIndex >= 0) {
                 pObb = g_patchObb;
-                bObb = true;
+                bObb = 1;
             }
         }
         if (!bObb && g_obbMounted) {
@@ -343,7 +344,7 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
             nIndex = mz_zip_reader_locate_file(g_mainObb->GetZip(), pName, NULL, 0);
             if (nIndex >= 0) {
                 pObb = g_mainObb;
-                bObb = true;
+                bObb = 1;
             }
         }
     }
@@ -649,12 +650,12 @@ int CExoBaseInternal::GetAugmentedDirectoryList(CExoArrayList<CFileInfo>* pOut,
                                                 unsigned short nResType, int bSorted)
 {
     WIN32_FIND_DATAA fd;
-    SYSTEMTIME st;
-    FILETIME ftLocal;
     CFileInfo info;
     CExoString sSearch;
     CExoString sUnused;
     CExoString sExt;
+    SYSTEMTIME st;
+    FILETIME ftLocal;
     void* hFind;
     unsigned int dwErr;
     int nAdded;

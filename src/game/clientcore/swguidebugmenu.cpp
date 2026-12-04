@@ -553,12 +553,13 @@ void CSWGuiDebugMenu::DecreaseInfluence(CSWGuiControl* pControl)
 
 void CSWGuiDebugMenu::ShowInfluenceStats(CSWGuiControl* pControl)
 {
+    int i;
     K2_UNUSED(pControl);
     CSWPartyTable* pPartyTable = g_pAppManager->m_pServerExoApp->GetPartyTable();
     if (pPartyTable) {
         AurPostString(const_cast<char*>("Character"), 30, 5, 10.0f);
         AurPostString(const_cast<char*>("Influence"), 45, 5, 10.0f);
-        for (int i = 0; i != 12; i++) {
+        for (i = 0; i != 12; i++) {
             int nInfluence = pPartyTable->GetInfluence(i);
             CExoString sName;
             CExoString sValue;
@@ -1259,11 +1260,13 @@ CSWGuiButton* CSWGuiDebugMenu::CreateOption(const CExoString& sText,
 // Builds an option as the family's builder does, plus this menu's release gate. With the hide-QA
 // flag set, an option that is not always-visible is skipped and null returned, which is how the
 // shipping build hides the QA-only entries.
+// EFFECTIVE (K2, both lanes): ours places the m_bHideQaOptions test out of line; single-exit, nested-if and
+// `== 0` spellings give the same bytes.
 CSWGuiButton* CSWGuiDebugMenu::CreateOption(const CExoString& sText,
                                             void (CSWGuiObject::*pMethod)(CSWGuiControl*),
                                             CSWGuiButton* pTemplate, int bAlways)
 {
-    if (!bAlways && m_bHideQaOptions)
+    if (m_bHideQaOptions && !bAlways)
         return 0;
     CSWGuiExtent extent = pTemplate->m_extent;
     CSWGuiButton* pButton = new CSWGuiButton();

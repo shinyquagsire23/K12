@@ -234,6 +234,7 @@ void CSWGuiMainCharGen::DetermineClass()
 // creature has no class; chargen always has one.
 void CSWGuiMainCharGen::AbilitiesChanged()
 {
+    unsigned int i;
     static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->SetFortSavingThrow();
     static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->SetWillSavingThrow();
     static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->SetReflexSavingThrow();
@@ -251,7 +252,7 @@ void CSWGuiMainCharGen::AbilitiesChanged()
 #ifdef K2_FIX_ENGINE_BUGS
     pClass = 0;
 #endif
-    for (unsigned int i = 0; i < m_pCreature->m_pStats->m_nNumClasses; i++)
+    for (i = 0; i < m_pCreature->m_pStats->m_nNumClasses; i++)
     {
         pClass = g_pRules->GetClass(m_pCreature->m_pStats->GetClass(static_cast<unsigned char>(i)));
         nArmorClass += static_cast<signed char>(pClass->GetArmorBonus(m_pCreature->m_pStats->GetClassLevel(static_cast<unsigned char>(i))));
@@ -259,10 +260,10 @@ void CSWGuiMainCharGen::AbilitiesChanged()
     m_pCreature->m_pStats->m_nArmorClass = static_cast<unsigned short>(nArmorClass);
 
 #ifdef K2_FIX_ENGINE_BUGS
-    int nHitPoints = m_pCreature->m_pStats->m_nHitPointsBase + (pClass != 0 ? pClass->m_nHitDie : 0)
+    int nHitPoints = (pClass != 0 ? pClass->m_nHitDie : 0) + m_pCreature->m_pStats->m_nHitPointsBase
                      + m_pCreature->m_pStats->GetCONMod();
 #else
-    int nHitPoints = m_pCreature->m_pStats->m_nHitPointsBase + pClass->m_nHitDie
+    int nHitPoints = pClass->m_nHitDie + m_pCreature->m_pStats->m_nHitPointsBase
                      + m_pCreature->m_pStats->GetCONMod();
 #endif
 

@@ -133,7 +133,11 @@ CSWSObject::CSWSObject(unsigned char objectType, unsigned long long objectId, in
     m_bListening = 0;
     m_sTag = "";
     m_bDestroyable = 1;
+#if KOTOR1
+    m_bRaiseable = 0;
+#else
     m_bRaiseable = 1;
+#endif
     m_bDeadSelectable = 0;
     m_fAnimationSpeed = 1.0f;
     m_aiLevel = -1;
@@ -225,12 +229,13 @@ CSWSObject::CSWSObject(unsigned char objectType, unsigned long long objectId, in
 
 CSWSObject::~CSWSObject()
 {
+    int i;
     if (m_pDialog) {
         delete m_pDialog;
         m_pDialog = 0;
     }
 
-    for (int i = 0; i < m_listenExpressions.m_count; i++) {
+    for (i = 0; i < m_listenExpressions.m_count; i++) {
         CSWSExpression* pExpression = m_listenExpressions.m_pArray[i];
         if (pExpression)
             delete pExpression;
@@ -239,7 +244,7 @@ CSWSObject::~CSWSObject()
 
     g_pAppManager->m_pServerExoApp->GetObjectArray()->Delete(m_objectId);
 
-    for (int i = m_effects.m_count - 1; i >= 0; i--) {
+    for (i = m_effects.m_count - 1; i >= 0; i--) {
         CGameEffect* pEffect = m_effects.m_pArray[i];
         if (pEffect)
             delete pEffect;
@@ -346,15 +351,16 @@ void CSWSObject::SaveListenData(CResGFF* pGff, CResStruct* pStruct)
 
 void CSWSObject::LoadListenData(CResGFF* pGff, CResStruct* pStruct)
 {
+    unsigned int i;
+    CResStruct elem;
     CExoString sExpression;
     CResList expressionList;
     if (!pGff->GetList(&expressionList, pStruct, const_cast<char*>("ExpressionList")))
         return;
 
-    CResStruct elem;
     int bSuccess;
     int nExpressionId;
-    for (unsigned int i = 0; i < pGff->GetListCount(&expressionList); i++)
+    for (i = 0; i < pGff->GetListCount(&expressionList); i++)
     {
         pGff->GetListElement(&elem, &expressionList, i);
         nExpressionId = pGff->ReadFieldINT(&elem, const_cast<char*>("ExpressionId"), bSuccess, 0);
@@ -379,6 +385,7 @@ int CSWSObject::SetListenExpression(const CExoString& sExpression, int nExpressi
 
 void CSWSObject::SaveActionQueue(CResGFF* pGff, CResStruct* pStruct)
 {
+    unsigned int i;
     CResList actionList;
     CResList paramList;
     CResStruct actionStruct;
@@ -402,7 +409,7 @@ void CSWSObject::SaveActionQueue(CResGFF* pGff, CResStruct* pStruct)
         {
             pGff->AddList(&paramList, &actionStruct, const_cast<char*>("Paramaters"));
 
-            for (unsigned int i = 0; i < pAction->m_nNumParameters; i++)
+            for (i = 0; i < pAction->m_nNumParameters; i++)
             {
                 pGff->AddListElement(&paramStruct, &paramList, 1);
                 pGff->WriteFieldDWORD(&paramStruct, pAction->m_paramTypes[i], const_cast<char*>("Type"));
@@ -436,12 +443,15 @@ void CSWSObject::SaveActionQueue(CResGFF* pGff, CResStruct* pStruct)
 
 void CSWSObject::LoadActionQueue(CResGFF* pGff, CResStruct* pStruct)
 {
+    unsigned int j;
+    int k;
+    unsigned int i;
     CResList actionList;
     CResList paramList;
     if (!pGff->GetList(&actionList, pStruct, const_cast<char*>("ActionList")))
         return;
 
-    for (unsigned int i = 0; i < pGff->GetListCount(&actionList); i++)
+    for (i = 0; i < pGff->GetListCount(&actionList); i++)
     {
         CResStruct actionStruct;
         CResStruct paramStruct;
@@ -454,7 +464,7 @@ void CSWSObject::LoadActionQueue(CResGFF* pGff, CResStruct* pStruct)
         void*        apValues[13];
         unsigned int anTypes[13];
         int          anAlloc[13];
-        for (int k = 0; k < 13; k++) {
+        for (k = 0; k < 13; k++) {
             anTypes[k] = 0;
             apValues[k] = 0;
 #ifdef K2_FIX_ENGINE_BUGS
@@ -475,7 +485,7 @@ void CSWSObject::LoadActionQueue(CResGFF* pGff, CResStruct* pStruct)
         {
             pGff->GetList(&paramList, &actionStruct, const_cast<char*>("Paramaters"));
 
-            for (unsigned int j = 0; j < nNumParams; j++)
+            for (j = 0; j < nNumParams; j++)
             {
                 pGff->GetListElement(&paramStruct, &paramList, j);
 
@@ -536,7 +546,7 @@ void CSWSObject::LoadActionQueue(CResGFF* pGff, CResStruct* pStruct)
                   anTypes[10], apValues[10], anTypes[11], apValues[11],
                   anTypes[12], apValues[12]);
 
-        for (unsigned int j = 0; j < nNumParams; j++)
+        for (j = 0; j < nNumParams; j++)
         {
             switch (anAlloc[j])
             {
@@ -873,8 +883,8 @@ void CSWSObject::RemoveEffectTarget(unsigned long long objectId)
 
 void CSWSObject::ApplyEffect(CGameEffect* pEffect, int bLoading, int b)
 {
-    unsigned int nDay;
     unsigned int nTimeOfDay;
+    unsigned int nDay;
     g_pAppManager->m_pServerExoApp->GetWorldTimer()->GetWorldTime(&nDay, &nTimeOfDay);
 
     pEffect->m_bSkipOnLoad = (m_bApplyingResistanceEffect || pEffect->m_bIsExposed == 0);
@@ -883,17 +893,20 @@ void CSWSObject::ApplyEffect(CGameEffect* pEffect, int bLoading, int b)
                                                                             bLoading) ==
         CSWSEffectListHandler::DELETE_EFFECT)
     {
-        if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_LINK && b == 1 && m_bApplyingLinkEffect == 1)
+        if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_LINK && b == 1 && m_bApplyingLinkEffect == 1) {
             RemoveEffectById(pEffect->m_effectId);
-        else
+#ifdef K2_FIX_ENGINE_BUGS
+            delete pEffect;
+#endif
+        } else
             delete pEffect;
         return;
     }
 
-    if ((pEffect->m_subType != CSWSEffectListHandler::EFFECT_VISUALEFFECT &&
-         pEffect->m_subType != CSWSEffectListHandler::EFFECT_EFFECT_ICON) ||
-        (pEffect->m_subType == CSWSEffectListHandler::EFFECT_VISUALEFFECT &&
-         (pEffect->GetInteger(0) == VFX_ARD_LIGHT_YELLOW_10 || pEffect->GetInteger(0) == VFX_ARD_LIGHT_YELLOW_20)))
+    if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_VISUALEFFECT
+            ? (pEffect->GetInteger(0) == VFX_ARD_LIGHT_YELLOW_10 ||
+               pEffect->GetInteger(0) == VFX_ARD_LIGHT_YELLOW_20)
+            : pEffect->m_subType != CSWSEffectListHandler::EFFECT_EFFECT_ICON)
     {
         m_bApplyingLinkEffect = 0;
     }
@@ -936,7 +949,9 @@ void CSWSObject::ApplyEffect(CGameEffect* pEffect, int bLoading, int b)
 
 void CSWSObject::ClearSpellEffectsOnOthers()
 {
-    for (int i = m_spellTargets.m_count - 1; i >= 0; i--)
+    int j;
+    int i;
+    for (i = m_spellTargets.m_count - 1; i >= 0; i--)
     {
         CGameObject* pObject =
             g_pAppManager->m_pServerExoApp->GetGameObject(m_spellTargets.m_pArray[i]);
@@ -952,7 +967,7 @@ void CSWSObject::ClearSpellEffectsOnOthers()
             else
             {
                 CSWSObject* pTarget = pObject->AsSWSObject();
-                for (int j = 0; j < pTarget->m_effects.m_count; j++)
+                for (j = 0; j < pTarget->m_effects.m_count; j++)
                 {
                     if (pTarget->m_effects.m_pArray[j]->m_creatorId == m_objectId &&
                         (pTarget->m_effects.m_pArray[j]->m_durationTypeBits & CGameEffect::SUBTYPE_MASK) == SUBTYPE_MAGICAL)
@@ -1018,6 +1033,9 @@ void CSWSObject::RemoveEffect(CGameEffect* pEffect) {
         pCreator->AsSWSObject()->RemoveEffectTarget(m_objectId);
     if (m_objectType == CGameObject::OBJECT_TYPE_CREATURE)
         UpdateAttributesOnEffect(pEffect);
+#ifdef K2_FIX_ENGINE_BUGS
+    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->DropRemoveEffectEvents(pEffect);
+#endif
     delete pEffect;
     if (m_objectType == CGameObject::OBJECT_TYPE_CREATURE)
         UpdateEffectPtrs();
@@ -1606,10 +1624,20 @@ void CSWSObject::TimeStampCameraAnimation() {
 
 void CSWSObject::RemoveEffectByCreator(unsigned long long oidCreator) {
     if (m_effects.m_count > 0) {
+#ifdef K2_FIX_ENGINE_BUGS
+        for (int i = 0; i < m_effects.m_count;) {
+            int nCount = m_effects.m_count;
+            if (m_effects.m_pArray[i]->m_creatorId == oidCreator)
+                RemoveEffect(m_effects.m_pArray[i]);
+            if (m_effects.m_count == nCount)
+                i++;
+        }
+#else
         for (int i = 0; i < m_effects.m_count; i++) {
             if (m_effects.m_pArray[i]->m_creatorId == oidCreator)
                 RemoveEffect(m_effects.m_pArray[i]);
         }
+#endif
     }
 }
 
@@ -1642,6 +1670,9 @@ int CSWSObject::RemoveEffectById(uint64_ll_t effectId)
                     UpdateEffectPtrs();
                 if (m_objectType == CGameObject::OBJECT_TYPE_CREATURE)
                     UpdateAttributesOnEffect(pEffect);
+#ifdef K2_FIX_ENGINE_BUGS
+                pAIMaster->DropRemoveEffectEvents(pEffect);
+#endif
                 delete pEffect;
                 if (pCreator != 0 && pCreator->AsSWSObject() != 0)
                     pCreator->AsSWSObject()->RemoveEffectTarget(m_objectId);
@@ -2419,11 +2450,12 @@ int CSWSObject::AddSwitchWeaponsAction(int bImmediate)
 
 void CSWSObject::SetDeleteNoFade(int bDeleteNoFade)
 {
+    CExoLinkedListNode* pPos;
     CSWSPlayer* pPlayer = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(
         g_pAppManager->m_pServerExoApp->GetPlayerCreatureId());
     if (pPlayer != 0)
     {
-        CExoLinkedListNode* pPos = pPlayer->m_pLastUpdateObjectList->m_pInternal->m_pHead;
+        pPos = pPlayer->m_pLastUpdateObjectList->m_pInternal->m_pHead;
         while (pPos != 0)
         {
             CLastUpdateObject* pLast = pPlayer->m_pLastUpdateObjectList->GetAtPos(pPos);
@@ -2440,11 +2472,12 @@ void CSWSObject::SetDeleteNoFade(int bDeleteNoFade)
 
 void CSWSObject::SetKeepCorpse(int bKeepCorpse)
 {
+    CExoLinkedListNode* pPos;
     CSWSPlayer* pPlayer = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(
         g_pAppManager->m_pServerExoApp->GetPlayerCreatureId());
     if (pPlayer != 0)
     {
-        CExoLinkedListNode* pPos = pPlayer->m_pLastUpdateObjectList->m_pInternal->m_pHead;
+        pPos = pPlayer->m_pLastUpdateObjectList->m_pInternal->m_pHead;
         while (pPos != 0)
         {
             CLastUpdateObject* pLast = pPlayer->m_pLastUpdateObjectList->GetAtPos(pPos);
@@ -2461,11 +2494,12 @@ void CSWSObject::SetKeepCorpse(int bKeepCorpse)
 
 void CSWSObject::SetFadeOutTime(unsigned int nFadeOutTime)
 {
+    CExoLinkedListNode* pPos;
     CSWSPlayer* pPlayer = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(
         g_pAppManager->m_pServerExoApp->GetPlayerCreatureId());
     if (pPlayer != 0)
     {
-        CExoLinkedListNode* pPos = pPlayer->m_pLastUpdateObjectList->m_pInternal->m_pHead;
+        pPos = pPlayer->m_pLastUpdateObjectList->m_pInternal->m_pHead;
         while (pPos != 0)
         {
             CLastUpdateObject* pLast = pPlayer->m_pLastUpdateObjectList->GetAtPos(pPos);
@@ -2518,12 +2552,23 @@ char CSWSObject::GetDamageImmunityByFlags(unsigned short nFlags) {
     short nResult;
 #endif
     short nBest = 0;
+#ifdef K2_FIX_ENGINE_BUGS
+    int bFound = 0;
+#endif
     for (int i = 0; i < 15; i++) {
         if (nFlags & (1 << i)) {
+#ifdef K2_FIX_ENGINE_BUGS
+            if (bFound == 0) {
+                bFound = 1;
+                nBest = static_cast<char>(GetDamageImmunity(static_cast<unsigned char>(i)));
+            } else if (static_cast<char>(GetDamageImmunity(static_cast<unsigned char>(i))) < nBest)
+                nBest = static_cast<char>(GetDamageImmunity(static_cast<unsigned char>(i)));
+#else
             if (nBest == 0)
                 nBest = static_cast<char>(GetDamageImmunity(static_cast<unsigned char>(i)));
             else if (static_cast<char>(GetDamageImmunity(static_cast<unsigned char>(i))) < nBest)
                 nBest = static_cast<char>(GetDamageImmunity(static_cast<unsigned char>(i)));
+#endif
         }
     }
 #if KOTOR1
@@ -2542,8 +2587,7 @@ void CSWSObject::ClearAllEffects(int bKeepOwn) {
     if (m_effects.m_count == 0)
         return;
     int i = m_effects.m_count;
-    while (i > 0) {
-        i--;
+    while (i-- > 0) {
         CGameEffect* pEffect = m_effects.m_pArray[i];
         if (pEffect != 0 &&
             (pEffect->m_durationTypeBits & 7) != CGameEffect::DURATION_TYPE_INNATE &&
@@ -2722,6 +2766,7 @@ void CSWSObject::SpellCastAndImpact(unsigned int spellId, const Vector& loc,
                                     unsigned long long itemId, int a7, int a8,
                                     unsigned char pathType, int bSuppressFeedback)
 {
+    int i;
     K2_UNUSED(a5); K2_UNUSED(a7); K2_UNUSED(a8);
     CExoString sUnused;
     unsigned char nPathCount;
@@ -2757,7 +2802,7 @@ void CSWSObject::SpellCastAndImpact(unsigned int spellId, const Vector& loc,
             int nVitalityCost = 0;
             CSWSCreature* pCreature = AsSWSCreature();
             CExoArrayList<CGameEffect*>& aEffects = pCreature->m_effects;
-            for (int i = 0; i < aEffects.m_count; i++) {
+            for (i = 0; i < aEffects.m_count; i++) {
                 CGameEffect* pEffect = aEffects[i];
                 if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_FORCE_BODY) {
                     int nTier = pEffect->GetInteger(0);
@@ -2931,6 +2976,7 @@ int CSWSObject::StartDialog(unsigned long long targetId, const CExoString& sResR
 
 void CSWSObject::BroadcastDialog(const CExoString& sString, float fRange, int bShout)
 {
+    int i;
     int nIndex = -1;
     CSWSObject* pObject = 0;
     CSWSArea* pArea = static_cast<CSWSArea*>(GetArea());
@@ -2938,8 +2984,6 @@ void CSWSObject::BroadcastDialog(const CExoString& sString, float fRange, int bS
     if (pArea == 0)
         return;
     pArea->GetFirstObjectIndiceByX(&nIndex, m_position.x - fRange);
-    if (nIndex < 0)
-        return;
     float fRangeSq = fRange * fRange;
     while (nIndex >= 0 && nIndex < pArea->m_aObjectsByX.m_count) {
         int nCurrent = nIndex++;
@@ -2986,7 +3030,7 @@ void CSWSObject::BroadcastDialog(const CExoString& sString, float fRange, int bS
             pEvent->SetInteger(0,
                 pObject->GetListenExpressionObj(nExpressionId)->m_aMatchedStrings.m_count);
             pEvent->SetInteger(1, nExpressionId);
-            for (int i = 1;
+            for (i = 1;
                  i < pObject->GetListenExpressionObj(nExpressionId)->m_aMatchedStrings.m_count; i++) {
                 pEvent->SetString(i,
                     *pObject->GetListenExpressionObj(nExpressionId)->m_aMatchedStrings.m_pArray[i]);
@@ -3024,7 +3068,7 @@ unsigned long long CSWSObject::SpawnBodyBag()
         if (nBodyBagRow == 0) {
             C2DA* pAppearanceTable = g_pRules->m_p2DArrays->m_pAppearance;
             if (pAppearanceTable->GetINTEntry(
-                    pCreature->m_appearance.m_headId, CExoString("BODY_BAG"), &nBodyBagRow) == 0) {
+                    pCreature->m_appearance.m_nAppearanceType, CExoString("BODY_BAG"), &nBodyBagRow) == 0) {
                 nBodyBagRow = 0;
             }
         }
@@ -3107,12 +3151,11 @@ unsigned long long CSWSObject::GetNearestObjectByName(const CExoString& sName, f
     if (sName == "")
         return oidNearest;
     Vector vSelf = m_position;
+    CGameObject* pGameObject;
     unsigned long long oid;
-    if (static_cast<CSWSArea*>(pArea)->GetFirstObjectInArea(oid) != 1)
-        return oidNearest;
     float fNearest = fRange * fRange;
-    do {
-        CGameObject* pGameObject;
+    for (int nMore = static_cast<CSWSArea*>(pArea)->GetFirstObjectInArea(oid); nMore == 1;
+         nMore = static_cast<CSWSArea*>(pArea)->GetNextObjectInArea(oid)) {
         if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(oid, &pGameObject)
             == CGameObjectArray::SUCCESS) {
             CSWSObject* pObject = static_cast<CSWSObject*>(pGameObject);
@@ -3122,17 +3165,21 @@ unsigned long long CSWSObject::GetNearestObjectByName(const CExoString& sName, f
                 float fDistance =
                     vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z;
 #if KOTOR1  // K1: no ForceAlwaysUpdate override
-                if (bFound == 0 || fNearest >= fDistance) {
+                if (bFound == 0 || fDistance <= fNearest) {
 #else
-                if (bFound == 0 || fNearest >= fDistance || pObject->m_bForceAlwaysUpdate != 0) {
+                if (bFound == 0 || fDistance <= fNearest || pObject->m_bForceAlwaysUpdate != 0) {
 #endif
                     oidNearest = pObject->m_objectId;
+#ifdef K2_FIX_ENGINE_BUGS
+                    fNearest = fDistance;
+#else
                     fNearest = __builtin_sqrtf(fDistance);
+#endif
                     bFound = 1;
                 }
             }
         }
-    } while (static_cast<CSWSArea*>(pArea)->GetNextObjectInArea(oid) == 1);
+    }
     return oidNearest;
 }
 
@@ -3324,7 +3371,8 @@ Vector CSWSObject::CalculateSpellRangedMissTarget(unsigned long long casterId,
     if (fDx * fDx + fDy * fDy + fDz * fDz > 100.0f)
     {
 
-        Vector vDirection = normalize(Vector(fDx, fDy, fDz));
+        Vector vDirection;
+        vDirection = normalize(Vector(fDx, fDy, fDz));
         float fBearing = atanf(vDirection.y / vDirection.x);
 
         int nJitterSign = rand_wincompatible();

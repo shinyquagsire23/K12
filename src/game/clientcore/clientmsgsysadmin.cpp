@@ -36,24 +36,22 @@ int CClientMsgSysAdmin::GetTokenPair(unsigned char* pMessage, unsigned int nSize
                                      CExoString& sToken1, CExoString& sToken2,
                                      CExoString& sToken3)
 {
-    unsigned char nDelim;
+    int nDelim;
 #ifdef K2_FIX_ENGINE_BUGS
     nDelim = 0;
 #endif
-    int nEnd1 = 0;
-    if (nSize != 0) {
-        do {
-            nDelim = pMessage[nEnd1];
-            if (nDelim == '.')
-                break;
-            if (nDelim == ' ') {
-                sToken1 = "";
-                sToken2 = "";
-                sToken3 = "";
-                return 0;
-            }
-            nEnd1++;
-        } while (static_cast<unsigned int>(nEnd1) != nSize);
+    unsigned int nEnd1 = 0;
+    while (nEnd1 != nSize) {
+        nDelim = pMessage[nEnd1];
+        if (nDelim == '.')
+            break;
+        if (nDelim == ' ') {
+            sToken1 = "";
+            sToken2 = "";
+            sToken3 = "";
+            return 0;
+        }
+        nEnd1++;
     }
 
     {
@@ -67,25 +65,19 @@ int CClientMsgSysAdmin::GetTokenPair(unsigned char* pMessage, unsigned int nSize
         return nEnd1 != 0;
     }
 
-    int nStart2 = nEnd1 + 1;
-    int nEnd2;
-    if (static_cast<unsigned int>(nStart2) < nSize) {
-        int i = nStart2;
-        do {
-            nDelim = pMessage[i];
-            if (nDelim == ' ')
-                break;
-            if (nDelim == '.') {
-                sToken2 = "";
-                sToken3 = "";
-                return 0;
-            }
-            i++;
-        } while (static_cast<unsigned int>(i) != nSize);
-        nEnd2 = i;
-    } else {
-        nDelim = '.';
-        nEnd2 = nStart2;
+    unsigned int nStart2 = nEnd1 + 1;
+    unsigned int nEnd2 = nStart2;
+    nDelim = '.';
+    while (nEnd2 < nSize) {
+        nDelim = pMessage[nEnd2];
+        if (nDelim == ' ')
+            break;
+        if (nDelim == '.') {
+            sToken2 = "";
+            sToken3 = "";
+            return 0;
+        }
+        nEnd2++;
     }
 
     {
@@ -98,8 +90,8 @@ int CClientMsgSysAdmin::GetTokenPair(unsigned char* pMessage, unsigned int nSize
         return nEnd2 > nStart2 ? 2 : 0;
     }
 
-    int nStart3 = nEnd2 + 1;
-    if (static_cast<unsigned int>(nStart3) >= nSize) {
+    unsigned int nStart3 = nEnd2 + 1;
+    if (nStart3 >= nSize) {
         sToken3 = "";
         return 0;
     }

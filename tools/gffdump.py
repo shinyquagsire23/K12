@@ -10,6 +10,8 @@ Usage:
     python3 tools/gffdump.py MODULE.rim RESREF.EXT         # dump one GFF (top struct, lists nested)
     python3 tools/gffdump.py MODULE.rim '*.utd' -f KeyRequired,Locked,Tag,LocName
                                                            # one line per matching GFF, chosen fields
+    python3 tools/gffdump.py MODULE.rim m04aa.git --all    # every list element (default: the first 40 per
+                                                           # list, then a '... N more' line)
 """
 import fnmatch
 import struct
@@ -67,6 +69,9 @@ def gff(d):
                 _lid, ln = struct.unpack_from('<II', d, fdo + v + 12)
                 s = d[fdo + v + 20:fdo + v + 20 + ln].decode('latin-1')
             return name, f'strref {strref} {s!r}'
+        if t == 13:                                      # VOID: the raw bytes (GLOBALVARS' ValNumber / ValBoolean)
+            n = struct.unpack_from('<I', d, fdo + v)[0]
+            return name, d[fdo + v + 4:fdo + v + 4 + n]
         if t == 14:
             return name, struct_(v)
         if t == 15:
@@ -90,23 +95,34 @@ def gff(d):
     return struct_(0)
 
 
+LIST_CAP = 40
+
+
 def show(v, ind=0):
     pad = '  ' * ind
     for k, x in v.items():
         if isinstance(x, list):
             print(f'{pad}{k}: [{len(x)}]')
-            for n, e in enumerate(x[:40]):
+            for n, e in enumerate(x[:LIST_CAP]):
                 print(f'{pad}  [{n}]')
                 show(e, ind + 2)
+            if len(x) > LIST_CAP:
+                print(f'{pad}  ... {len(x) - LIST_CAP} more (--all)')
         elif isinstance(x, dict):
             print(f'{pad}{k}:')
             show(x, ind + 1)
+        elif isinstance(x, bytes):
+            print(f'{pad}{k} = <void {len(x)} bytes: {x[:32].hex()}{"…" if len(x) > 32 else ""}>')
         else:
             print(f'{pad}{k} = {x!r}')
 
 
 def main():
+    global LIST_CAP
     a = sys.argv[1:]
+    if '--all' in a:
+        a.remove('--all')
+        LIST_CAP = 1 << 30
     res = read_archive(a[0])
     if len(a) == 1:
         for k, v in sorted(res.items()):

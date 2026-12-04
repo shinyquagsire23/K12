@@ -26,11 +26,28 @@ public:
     // StrRef).
     CExoString GetDescriptionText();
 
+    void SetHostile(int b) { m_bits.m_bHostile = b; }
+    void SetUntrained(int b) { m_bits.m_bUntrained = b; }
+    void SetArmorCheckPenalty(int b) { m_bits.m_bArmorCheckPenalty = b; }
+    void SetAllClassesCanUse(int b) { m_bits.m_bAllClassesCanUse = b; }
+    void SetNPCCanUse(int b) { m_bits.m_bNPCCanUse = b; }
+    void SetDroidCanUse(int b) { m_bits.m_bDroidCanUse = b; }
+
     int           m_nNameStrRef;
     int           m_nDescriptionStrRef;
     int           m_nCategory;
     int           m_nMaxCR;
     CExoString    m_icon;
     int           m_nKeyAbility;
-    unsigned char m_flags;
+    union {
+        unsigned char m_flags;
+        struct {
+            unsigned char m_bHostile : 1;
+            unsigned char m_bUntrained : 1;
+            unsigned char m_bArmorCheckPenalty : 1;
+            unsigned char m_bAllClassesCanUse : 1;
+            unsigned char m_bNPCCanUse : 1;
+            unsigned char m_bDroidCanUse : 1;
+        } m_bits;
+    };
 };

@@ -459,6 +459,7 @@ int TestNearestStruct(void* pObjectId, CNearestStruct nearest);
 
 CSWCObject* CClientExoAppInternal::SelectNearestObject(int nForward, unsigned char nMode)
 {
+    int i;
     ShowTutorialWindow(TUTORIAL_CYCLE_TARGETS, OBJECT_INVALID, OBJECT_INVALID, 0);
 
     if (m_visibleTable.m_count == 0)
@@ -469,7 +470,7 @@ CSWCObject* CClientExoAppInternal::SelectNearestObject(int nForward, unsigned ch
     CSWCObject* pObject = 0;
     unsigned char nFilter = 0;
     if (nMode != 0) {
-        for (int i = m_visibleTable.m_count - 1; i >= 0; i--) {
+        for (i = m_visibleTable.m_count - 1; i >= 0; i--) {
             CGameObject* pGameObject = GetGameObject(m_visibleTable.m_pArray[i].m_objectId);
             pObject = pGameObject != 0 ? pGameObject->AsSWCObject() : 0;
             if (pObject != 0) {
@@ -576,7 +577,8 @@ CSWCObject* CClientExoAppInternal::SelectNearestObject(int nForward, unsigned ch
 
 void CClientExoAppInternal::UpdateHostileHilite(float fDelta)
 {
-    for (int i = m_hiliteList.m_count; i-- > 0; ) {
+    int i;
+    for (i = m_hiliteList.m_count; i-- > 0; ) {
         CHostileHilite& rRow = m_hiliteList.m_pArray[i];
         rRow.m_fHiliteSize -= fDelta;
         if (!(rRow.m_fHiliteSize <= 0.0f))
@@ -594,19 +596,16 @@ void CClientExoAppInternal::UpdateCombatMode()
 {
     int iChar = 0;
     CSWCObject* pplayer = 0;
-    CServerExoApp* pServer = 0;
+    CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
 
-    if (m_pParty->m_nCharacterCount < 1)
-        goto creature_cache;
-    pServer = g_pAppManager->m_pServerExoApp;
-    for (;;) {
+    for (; iChar < m_pParty->m_nCharacterCount; iChar++) {
         CSWCCreature* pPlayer = m_pParty->GetCharacter(iChar);
         if (pPlayer == 0)
-            goto loop_cont;
+            continue;
         if ((pPlayer->m_nStateFlags & 1) == 0) {
             CSWSCreature* pServerC = pPlayer->GetServerCreature();
             if (pServerC == 0)
-                goto loop_cont;
+                continue;
             {
                 unsigned long long uAtkA = pServerC->m_attemptedAttackTargetId;
                 unsigned long long uAtkB = pServerC->m_oidAttemptedSpellTarget;
@@ -624,11 +623,11 @@ void CClientExoAppInternal::UpdateCombatMode()
                             goto set_mode1;
                     }
                 }
-                goto loop_cont;
+                continue;
             }
         set_mode1:
             pPlayer->SetCombatMode(1);
-            goto loop_cont;
+            continue;
         }
 
         {
@@ -642,19 +641,19 @@ void CClientExoAppInternal::UpdateCombatMode()
             }
             // On iteration 0, back off while the target is changing, then skip hostiles.
             if (iChar == 0 && m_fTargetChanging > 0.0f)
-                goto loop_cont;
+                continue;
             if (bLocal && pLocalC->IsHostile())
-                goto loop_cont;
+                continue;
         }
         if (pplayer != 0) {
             CSWCDoor* pDoor = pplayer->AsSWCDoor();
             if (pDoor != 0 && pplayer->AsSWCDoor()->GetServerDoor() != 0 &&
                 pplayer->AsSWCDoor()->GetServerDoor()->m_bLocked != 0)
-                goto loop_cont;
+                continue;
             CSWCPlaceable* pPlace = pplayer->AsSWCPlaceable();
             if (pPlace != 0 && pplayer->AsSWCPlaceable()->GetServerPlaceable() != 0 &&
                 pplayer->AsSWCPlaceable()->GetServerPlaceable()->m_bLocked != 0)
-                goto loop_cont;
+                continue;
         }
 
         {
@@ -669,14 +668,14 @@ void CClientExoAppInternal::UpdateCombatMode()
                 CGameObject* pTarget1 = pServer->GetGameObject(uA1);
                 if (pTarget1 != 0 && pTarget1->AsSWSObject() != 0) {
                     if (pTarget1->AsSWSObject()->GetDead() == 0)
-                        goto loop_cont;
+                        continue;
                 }
             }
             if (uA2 != OBJECT_INVALID && uA2 != uA1) {
                 CGameObject* pTarget2 = pServer->GetGameObject(uA2);
                 if (pTarget2 != 0 && pTarget2->AsSWSObject() != 0) {
                     if (pTarget2->AsSWSObject()->GetDead() == 0)
-                        goto loop_cont;
+                        continue;
                 }
             }
             if (!(uA3 != uA2 && uA3 != OBJECT_INVALID && uA3 != uA1))
@@ -702,26 +701,19 @@ void CClientExoAppInternal::UpdateCombatMode()
             {
                 CSWSCreature* pC2 = pObj->AsSWSCreature();
                 if (pC2 == 0)
-                    goto loop_cont;
+                    continue;
                 CSWCCreature* pCli = pObj->AsSWSCreature()->GetClientCreature();
                 if (pCli == 0)
-                    goto loop_cont;
+                    continue;
                 if (pCli->IsHostile() != 0)
-                    goto loop_cont;
+                    continue;
             }
         }
 set_mode0:
         m_fEnemySightedTimer = -1.0f;
         pPlayer->SetCombatMode(0);
-
-loop_cont:
-        iChar++;
-        if (iChar < m_pParty->m_nCharacterCount)
-            continue;
-        break;
     }
 
-creature_cache:
     if (GetPlayerCreature() != 0 && (GetPlayerCreature()->m_nStateFlags & 1) != 0) {
         int iIndex = m_pParty->GetIndex(m_playerCreatureId);
 #if KOTOR1  // K1's "no combat message" strref is 48208
@@ -870,6 +862,7 @@ lblRender:
 
 void CClientExoAppInternal::UpdateRumble(float fRumble)
 {
+    int i;
     float fHigh;
     float fLow = 0.0f;
     if (fRumble > 0.0f && m_bAreaNotReadyToDisplay == 0 &&
@@ -879,7 +872,7 @@ void CClientExoAppInternal::UpdateRumble(float fRumble)
             int nCount = m_rumblePatterns.m_count;
             fHigh = 0.0f;
             fLow = 0.0f;
-            for (int i = nCount - 1; i >= 0; --i) {
+            for (i = nCount - 1; i >= 0; --i) {
                 CSWRumbleInstance& r = m_rumblePatterns.m_pArray[i];
                 float fPos;
                 if (r.nState != 0) {
@@ -1215,8 +1208,13 @@ void CClientExoAppInternal::StallServerCode()
         p->m_bStallFinished = 0;
         p->m_flag = 0;
         p->m_nStallEvent = CSWReentrantServerStats::STALL_EVENT_NONE;
-        if (m_nLoadGameError)
+        if (m_nLoadGameError) {
+#ifdef K2_FIX_ENGINE_BUGS
+            HideLoadScreen(0, 1, 0);
+            EnableInput();
+#endif
             ShutDownToMainMenu();
+        }
         m_nLoadGameError = 0;
     }
 }
@@ -1281,7 +1279,7 @@ void CClientExoAppInternal::UpdateDeathSequence()
 }
 
 void CClientExoAppInternal::FadeAndStopStreamingSoundSource(
-    CExoStreamingSoundSource* pSource, unsigned int nFadeMs)
+    CExoStreamingSoundSource* pSource, uint32_l_t nFadeMs)
 {
     uint64_ll_t t0ms = g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000;
     pSource->FadeAndStop(nFadeMs);
@@ -1374,6 +1372,8 @@ void CClientExoAppInternal::CleanUpModuleServices()
         m_pPlayerControl->Initialize();
 }
 
+// EFFECTIVE: the orig tests the pause state's 2 before 0 and places the 2-arm last; same arms (v2667 probes: == 1,
+// a switch, nested / inverted ifs, per-arm returns, an int state, an if / return GetActivePauseState: no gain).
 CWorldTimer* CClientExoAppInternal::GetActiveTimer(unsigned long long oid)
 {
     if (oid != OBJECT_INVALID) {
@@ -1540,7 +1540,7 @@ void CClientExoAppInternal::DisplayMainMenu(int n)
         CSWGuiPanel* pMenu = static_cast<CSWGuiPanel*>(m_pMainMenuPanel);
         pMenu->SetToBeRemoved(0);
 
-        CSWGuiPanel* pChain = *reinterpret_cast<CSWGuiPanel* volatile*>(&m_pMainMenuPanel);
+        CSWGuiPanel* pChain = static_cast<CSWGuiPanel*>(m_pMainMenuPanel);
         pChain->SetToBeDeleted(0);
         m_pMainMenuPanel = 0;
     }
@@ -1656,7 +1656,7 @@ void CClientExoAppInternal::SetPausedByCombat(int bPause, unsigned char nMode, i
     int pauseState = 0;
     if (g_pAppManager->m_pServerExoApp)
         pauseState = g_pAppManager->m_pServerExoApp->GetPauseState(2);
-    if (pauseState != bPause && !m_bTogglePauseAtEndOfFrame) {
+    if (!m_bTogglePauseAtEndOfFrame && pauseState != bPause) {
         m_bTogglePauseAtEndOfFrame = 1;
         m_combatPauseMode = nMode;
         m_combatPauseRequest = bPause;
@@ -1673,7 +1673,7 @@ void CClientExoAppInternal::SetPausedByCombat(int bPause, unsigned char nMode, i
 #else
     if ((nGuiState == 1 && bPause == 0) || nGuiState == 0 || bForce == 1 || nMode == PAUSE_MODE_HELP) {
         int pauseState = GetPausedByCombat();
-        if (pauseState != bPause && !m_bTogglePauseAtEndOfFrame) {
+        if (!m_bTogglePauseAtEndOfFrame && pauseState != bPause) {
             m_bTogglePauseAtEndOfFrame = 1;
             m_combatPauseMode = nMode;
             m_combatPauseRequest = bPause;
@@ -2148,6 +2148,7 @@ void CClientExoAppInternal::UpdateCamera(float fFrameTime)
     fPoll = fPoll > fLimitPos ? fLimitPos : fPoll;
 
     g_pAppManager->m_pClientExoApp->GetSWGuiManager();
+    float fDeltaSeconds = static_cast<float>(frameTimeUs) / 1000000.0f;
 
     int bMouseCamRotate = g_bMouseCameraRotateToggleIos;
     float fAnalogX;
@@ -2202,14 +2203,13 @@ void CClientExoAppInternal::UpdateCamera(float fFrameTime)
         g_HitCheckBoxExpansion.y = fExpand;
         g_HitCheckBoxExpansion.z = fExpand;
     }
-    pCamera->GetPosition();
+    Vector vCamPos = pCamera->GetPosition();
 
     Vector vScroll(0.0f, 0.0f, 0.0f);
     if (m_nScrollSpeedX)
         vScroll.x = pCamera->MouseDir(40, 0).x * static_cast<float>(m_nScrollSpeedX);
     if (m_nScrollSpeedY)
         vScroll.y = pCamera->MouseDir(0, 40).y * static_cast<float>(m_nScrollSpeedY);
-    float fDeltaSeconds = static_cast<float>(frameTimeUs) / 1000000.0f;
     m_pModule->ScrollCamera(vScroll);
 
     g_bKeepHistory = bKeepHistory;
@@ -2243,17 +2243,17 @@ void CClientExoAppInternal::UpdateCamera(float fFrameTime)
     if (!pModule)
         return;
 
-    unsigned char bKeepHistory = g_bKeepHistory;
-    g_bKeepHistory = 0;
-
     CWorldTimer* pPauseTimer = g_pAppManager->m_pClientExoApp->GetPauseTimer();
     long long frameTimeUs = pPauseTimer->GetSnapshotTimeDifference();
+    unsigned char bKeepHistory = g_bKeepHistory;
+    g_bKeepHistory = 0;
     CAurCamera* pCamera = m_pModule->m_pCamera;
 
     float fMouseSen = g_pAppManager->m_pClientExoApp->GetClientOptions()->GetMouseSenSetting();
     float fMouseDX = 0.0f;
     float fMouseDY = 0.0f;
     g_pExoInput->GetMouseDelta(&fMouseDX, &fMouseDY);
+    float fDeltaSeconds = static_cast<float>(frameTimeUs) / 1000000.0f;
     if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay4)
         fMouseDY = -fMouseDY;
 
@@ -2307,12 +2307,7 @@ done_zoom:
         fRightStickX = 0.0f;
     }
 #endif
-    float fSign;
-    if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay4)
-        fSign = 1.0f;
-    else
-        fSign = -1.0f;
-    m_pModule->AcclTiltCamera(fJSY * fSign);
+    m_pModule->AcclTiltCamera(fJSY * (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay4 ? 1.0f : -1.0f));
 
     CClientOptions* pCamOpts = g_pAppManager->m_pClientExoApp->GetClientOptions();
     if (fRightStickX != 0.0f) {
@@ -2375,14 +2370,13 @@ done_zoom:
         g_HitCheckBoxExpansion.y = fExpand;
         g_HitCheckBoxExpansion.z = fExpand;
     }
-    pCamera->GetPosition();
+    Vector vCamPos = pCamera->GetPosition();
 
     Vector vScroll(0.0f, 0.0f, 0.0f);
     if (m_nScrollSpeedX)
         vScroll.x = pCamera->MouseDir(40, 0).x * static_cast<float>(m_nScrollSpeedX);
     if (m_nScrollSpeedY)
         vScroll.y = pCamera->MouseDir(0, 40).y * static_cast<float>(m_nScrollSpeedY);
-    float fDeltaSeconds = static_cast<float>(frameTimeUs) / 1000000.0f;
     m_pModule->ScrollCamera(vScroll);
 
     g_bKeepHistory = bKeepHistory;
@@ -3015,6 +3009,7 @@ void CClientExoAppInternal::SaveOptions()
 
 int CClientExoAppInternal::CrownFutureLeader()
 {
+    int i;
     if (m_futureLeader == OBJECT_INVALID)
         return 0;
     int nIndex = m_pParty->GetIndex(m_futureLeader);
@@ -3038,17 +3033,17 @@ int CClientExoAppInternal::CrownFutureLeader()
             pServer->ClientToServerObjectId(oldLeader));
         CExoArrayList<CSWVisibilityNode*> temp;
         temp.SetSize(pOld->m_visibilityList.m_count);
-        for (int i = 0; i < pOld->m_visibilityList.m_count; i++)
+        for (i = 0; i < pOld->m_visibilityList.m_count; i++)
             temp.m_pArray[i] = pOld->m_visibilityList.m_pArray[i];
 
         pOld->m_visibilityList.m_count = 0;
         pOld->m_visibilityList.SetSize(pTarget->m_visibilityList.m_count);
-        for (int i = 0; i < pTarget->m_visibilityList.m_count; i++)
+        for (i = 0; i < pTarget->m_visibilityList.m_count; i++)
             pOld->m_visibilityList.m_pArray[i] = pTarget->m_visibilityList.m_pArray[i];
 
         pTarget->m_visibilityList.m_count = 0;
         pTarget->m_visibilityList.SetSize(temp.m_count);
-        for (int i = 0; i < temp.m_count; i++)
+        for (i = 0; i < temp.m_count; i++)
             pTarget->m_visibilityList.m_pArray[i] = temp.m_pArray[i];
     }
     m_pPlayerControl->SetPlayer(m_futureLeader);
@@ -3079,16 +3074,16 @@ int CClientExoAppInternal::ChangeCharacterToNextLivingPartyMember(int bOverride,
 #endif
 
     unsigned long long origOid = m_pParty->GetPlayerCharacter()->m_objectId;
-    bool bForce;
+    int bForce;
     CSWSCreature* pCreature = 0;
     if (bOverride) {
         pCreature = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(pPlayer->m_gameObjectId);
         if (pCreature == 0 || pCreature->GetDead() != 0 || pCreature->GetDeadTemp() != 0)
-            bForce = true;
+            bForce = 1;
         else
-            bForce = false;
+            bForce = 0;
     } else {
-        bForce = true;
+        bForce = 1;
     }
 
     unsigned char nFound = 0;
@@ -3099,9 +3094,9 @@ int CClientExoAppInternal::ChangeCharacterToNextLivingPartyMember(int bOverride,
         pNew = m_pParty->GetPlayerCharacter();
         if (pNew) {
             CSWSCreature* pSrv = pNew->GetServerCreature();
-            bool bDead = pSrv->GetDead() != 0;
+            int bDead = pSrv->GetDead() != 0;
             CSWSCreature* pSrv2 = pNew->GetServerCreature();
-            bool bHp = pSrv2->GetDeadTemp() != 0;
+            int bHp = pSrv2->GetDeadTemp() != 0;
             if (bDead || bHp) {
                 nTries--;
             } else if (bForce || pCreature->m_objectId == pPlayer->m_gameObjectId) {
@@ -3378,6 +3373,7 @@ void CClientExoAppInternal::StartPazaakGame(int nPlayerIndex, CExoString const& 
 #if KOTOR1
 void CClientExoAppInternal::SetEventDescriptions()
 {
+    int i;
     g_pExoInput->ClearAllInputEventDescriptions();
 
     // Keyboard action keys.
@@ -3590,14 +3586,14 @@ void CClientExoAppInternal::SetEventDescriptions()
             langCol = CExoString("Language") + CExoString(0);
     }
 
-    for (int i = INPUTEVENT_KEYMAP_FIRST; i < INPUTEVENT_KEYMAP_END; i++) {
+    for (i = INPUTEVENT_KEYMAP_FIRST; i < INPUTEVENT_KEYMAP_END; i++) {
         row = CExoString("Action") + CExoString(i);
 
         C2DA* pkm = g_pRules->m_p2DArrays->m_pKeymap;
         int bDisabled;
+        int nDisabled;
         {
             CExoString colDisabled("Disabled");
-            int nDisabled;
             bDisabled = pkm->GetINTEntry(row, colDisabled, &nDisabled) && nDisabled == 1;
         }
         if (i == INPUTEVENT_FREELOOK || bDisabled)
@@ -3668,13 +3664,13 @@ void CClientExoAppInternal::SetEventDescriptions()
         ini.WriteIniEntry(value, CExoString("swkotor.ini"), CExoString("Keymapping"), row);
     }
 
-    for (int i = INPUTEVENT_KEYMAP_AXIS_FIRST; i < INPUTEVENT_KEYMAP_AXIS_END; i++) {
+    for (i = INPUTEVENT_KEYMAP_AXIS_FIRST; i < INPUTEVENT_KEYMAP_AXIS_END; i++) {
         row = (CExoString("Action") + CExoString(i)) + CExoString("A");
 
         C2DA* pkm = g_pRules->m_p2DArrays->m_pKeymap;
+        int nDisabled;
         {
             CExoString colDisabled("Disabled");
-            int nDisabled;
             if (pkm->GetINTEntry(row, colDisabled, &nDisabled) && nDisabled == 1)
                 continue;
         }
@@ -3724,14 +3720,14 @@ void CClientExoAppInternal::SetEventDescriptions()
                                     keyB, keyA);
     }
 
-    for (int i = INPUTEVENT_KEYMAP_FIRST; i < INPUTEVENT_KEYMAP_END; i++) {
+    for (i = INPUTEVENT_KEYMAP_FIRST; i < INPUTEVENT_KEYMAP_END; i++) {
         row = CExoString("Action") + CExoString(i);
 
         C2DA* pkm = g_pRules->m_p2DArrays->m_pKeymap;
         int bDisabled;
+        int nDisabled;
         {
             CExoString colDisabled("Disabled");
-            int nDisabled;
             bDisabled = pkm->GetINTEntry(row, colDisabled, &nDisabled) && nDisabled == 1;
         }
         if (i == INPUTEVENT_FREELOOK || bDisabled)
@@ -3775,13 +3771,13 @@ void CClientExoAppInternal::SetEventDescriptions()
         }
     }
 
-    for (int i = INPUTEVENT_KEYMAP_AXIS_FIRST; i < INPUTEVENT_KEYMAP_AXIS_END; i++) {
+    for (i = INPUTEVENT_KEYMAP_AXIS_FIRST; i < INPUTEVENT_KEYMAP_AXIS_END; i++) {
         row = (CExoString("Action") + CExoString(i)) + CExoString("A");
 
         C2DA* pkm = g_pRules->m_p2DArrays->m_pKeymap;
+        int nDisabled;
         {
             CExoString colDisabled("Disabled");
-            int nDisabled;
             if (pkm->GetINTEntry(row, colDisabled, &nDisabled) && nDisabled == 1)
                 continue;
         }
@@ -3827,6 +3823,7 @@ void CClientExoAppInternal::SetEventDescriptions()
 #else
 void CClientExoAppInternal::SetEventDescriptions()
 {
+    int i;
     g_pExoInput->ClearAllInputEventDescriptions();
 
     // Keyboard action keys.
@@ -3999,8 +3996,7 @@ void CClientExoAppInternal::SetEventDescriptions()
     int used[256];
     memset(used, 0, sizeof(used));
 
-    C2DA* pKeymap = g_pRules->m_p2DArrays->m_pKeymap;
-    if (pKeymap) {
+    if (g_pRules->m_p2DArrays->m_pKeymap) {
         langCol = CExoString("Language") + CExoString(m_clientLanguage);
 
         // Scan the keyboard range for the first binding that is not the disabled marker and has a
@@ -4009,26 +4005,24 @@ void CClientExoAppInternal::SetEventDescriptions()
         for (iScan = INPUTEVENT_KEYMAP_FIRST; iScan < INPUTEVENT_KEYMAP_END; iScan++) {
             row = CExoString("Action") + CExoString(iScan);
             int nDisabled;
-            {
-                CExoString colDisabled("Disabled");
-                if (pKeymap->GetINTEntry(row, colDisabled, &nDisabled) && nDisabled == 1)
-                    continue;
-            }
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, CExoString("Disabled"), &nDisabled) &&
+                nDisabled == 1)
+                continue;
             int nLang;
-            if (pKeymap->GetINTEntry(row, langCol, &nLang) && nLang >= 0)
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, langCol, &nLang) && nLang >= 0)
                 break;
         }
         if (iScan == INPUTEVENT_KEYMAP_END)
             langCol = CExoString("Language") + CExoString(0);
     }
 
-    for (int i = INPUTEVENT_KEYMAP_FIRST; i < INPUTEVENT_KEYMAP_END; i++) {
+    for (i = INPUTEVENT_KEYMAP_FIRST; i < INPUTEVENT_KEYMAP_END; i++) {
         row = CExoString("Action") + CExoString(i);
 
         C2DA* pkm = g_pRules->m_p2DArrays->m_pKeymap;
+        int nDisabled;
         {
             CExoString colDisabled("Disabled");
-            int nDisabled;
             if (pkm->GetINTEntry(row, colDisabled, &nDisabled) && nDisabled == 1)
                 continue;
         }
@@ -4096,13 +4090,13 @@ void CClientExoAppInternal::SetEventDescriptions()
         ini.WriteIniEntry(value, CExoString(".\\swkotor2.ini"), CExoString("Keymapping"), row);
     }
 
-    for (int i = INPUTEVENT_KEYMAP_AXIS_FIRST; i < INPUTEVENT_KEYMAP_AXIS_END; i++) {
+    for (i = INPUTEVENT_KEYMAP_AXIS_FIRST; i < INPUTEVENT_KEYMAP_AXIS_END; i++) {
         row = (CExoString("Action") + CExoString(i)) + CExoString("A");
 
         C2DA* pkm = g_pRules->m_p2DArrays->m_pKeymap;
+        int nDisabled;
         {
             CExoString colDisabled("Disabled");
-            int nDisabled;
             if (pkm->GetINTEntry(row, colDisabled, &nDisabled) && nDisabled == 1)
                 continue;
         }
@@ -4152,7 +4146,7 @@ void CClientExoAppInternal::SetEventDescriptions()
                                     keyB, keyA);
     }
 
-    for (int i = INPUTEVENT_KEYMAP_FIRST; i < INPUTEVENT_KEYMAP_END; i++) {
+    for (i = INPUTEVENT_KEYMAP_FIRST; i < INPUTEVENT_KEYMAP_END; i++) {
         row = CExoString("Action") + CExoString(i);
 
         C2DA* pkm = g_pRules->m_p2DArrays->m_pKeymap;
@@ -4160,9 +4154,9 @@ void CClientExoAppInternal::SetEventDescriptions()
         int nRep, nWait, nRate K2_UNSET;
         int nScale;
         float fMag, fExp K2_UNSET;
+        int nDisabled;
         {
             CExoString colDisabled("Disabled");
-            int nDisabled;
             if (pkm->GetINTEntry(row, colDisabled, &nDisabled) && nDisabled == 1)
                 continue;
         }
@@ -4203,7 +4197,7 @@ void CClientExoAppInternal::SetEventDescriptions()
         }
     }
 
-    for (int i = INPUTEVENT_KEYMAP_AXIS_FIRST; i < INPUTEVENT_KEYMAP_AXIS_END; i++) {
+    for (i = INPUTEVENT_KEYMAP_AXIS_FIRST; i < INPUTEVENT_KEYMAP_AXIS_END; i++) {
         row = (CExoString("Action") + CExoString(i)) + CExoString("A");
 
         C2DA* pkm = g_pRules->m_p2DArrays->m_pKeymap;
@@ -4211,9 +4205,9 @@ void CClientExoAppInternal::SetEventDescriptions()
         int nRep, nWait, nRate K2_UNSET;
         int nScale;
         float fMag, fExp K2_UNSET;
+        int nDisabled;
         {
             CExoString colDisabled("Disabled");
-            int nDisabled;
             if (pkm->GetINTEntry(row, colDisabled, &nDisabled) && nDisabled == 1)
                 continue;
         }
@@ -4610,7 +4604,7 @@ void CClientExoAppInternal::PlayerFlourishWeapons()
         goto lblMusic;
     {
         CSWCAnimBase* pAnimBase = pServer->GetClientCreature()->GetAnimationBase();
-        if (static_cast<unsigned char>(pAnimBase->m_nWeaponClass - 2) > 2)
+        if (static_cast<unsigned int>(pAnimBase->m_nWeaponClass - 2) > 2)
             return;
     }
 
@@ -4631,10 +4625,7 @@ void CClientExoAppInternal::PlayerFlourishWeapons()
     }
 
 lblMusic:
-    int bFlourishAnim =
-        (m_pPlayerControl == 0) ||
-        (m_pPlayerControl->GetLeftRight() == 0.0f &&
-         m_pPlayerControl->GetUpDown() == 0.0f);
+    int bFlourishAnim = !GetPlayerMovementInput();
 
     CSWCCreature* pPlayer2 = GetPlayerCreature();
     if (bFlourishAnim) {
@@ -4757,6 +4748,7 @@ void CClientExoAppInternal::ReadAndSetVideoMode(int a, int b)
 }
 #endif
 
+// EFFECTIVE (K1 armv7): the devMode memset's vector stores issue in another order.
 int CClientExoAppInternal::GetNearestVideoMode(unsigned int a, unsigned int b, unsigned char c, unsigned int d)
 {
     if (a == 0)
@@ -5545,6 +5537,8 @@ CClientExoAppInternal::~CClientExoAppInternal()
     }
 }
 
+// EFFECTIVE (K1 armv7): the two inlined GetCreatureByGameObjectID out-slots sit at 0xc / 0x8 in the orig, 0x8 / 0xc
+// in ours (arm64 merges them into one slot in both).
 int CClientExoAppInternal::GetClientMeleeAnimation(unsigned long long nObjId1, unsigned long long nObjId2,
                                                   unsigned short nAttackIndex, int nArg4, int nArg5,
                                                   int nArg6)
@@ -5671,12 +5665,10 @@ void CClientExoAppInternal::SetLoadScreenByModuleName(const CExoString& a)
         if (g_pRules->m_p2DArrays->m_pAreaTransition->GetCExoStringEntry(a, CExoString("BMPResRef"), &sLoading) == 0)
         {
             sLoading.Format(const_cast<char*>("load_%s"), a.CStr());
-            if (g_pExoResMan->Exists(CResRef(sLoading), 3, static_cast<unsigned int*>(0)) == 0)
+            if (g_pExoResMan->Exists(CResRef(sLoading), 3, static_cast<unsigned int*>(0)) == 0 &&
+                g_pExoResMan->Exists(CResRef(sLoading), RESTYPE_TPC, static_cast<unsigned int*>(0)) == 0)
             {
-                if (g_pExoResMan->Exists(CResRef(sLoading), RESTYPE_TPC, static_cast<unsigned int*>(0)) == 0)
-                {
-                    g_pRules->m_p2DArrays->m_pAreaTransition->GetCExoStringEntry(CExoString("DEFAULT"), CExoString("BMPResRef"), &sLoading);
-                }
+                g_pRules->m_p2DArrays->m_pAreaTransition->GetCExoStringEntry(CExoString("DEFAULT"), CExoString("BMPResRef"), &sLoading);
             }
         }
         if (m_loadScreenName.CompareNoCase(sLoading) == 0)
@@ -5749,12 +5741,12 @@ void CClientExoAppInternal::UpdateLoadingScreenHint()
         if (m_loadScreenHintUpdateTimer >> 4 < 625)
             return;
         m_loadScreenHintUpdateTimer = 0;
-        if (g_pAppManager->m_pServerExoApp != 0 &&
-            g_pAppManager->m_pServerExoApp->GetModuleName().GetLength() > 0) {
+        if (g_pAppManager->m_pServerExoApp == 0 ||
+            g_pAppManager->m_pServerExoApp->GetModuleName().GetLength() <= 0) {
+            SetLoadScreenHint(GetNextLoadScreenHintSTRREF(CExoString(""), 1));
+        } else {
             SetLoadScreenHint(
                 GetNextLoadScreenHintSTRREF(g_pAppManager->m_pServerExoApp->GetModuleName(), 2));
-        } else {
-            SetLoadScreenHint(GetNextLoadScreenHintSTRREF(CExoString(""), 1));
         }
     }
 #endif
@@ -5927,8 +5919,8 @@ l_story:
         {
             int nAreaCount = pTable->m_nRows;
             int nIter = 0;
-            unsigned char nLookup = m_storyHint[nDigit];
             CExoString sAreaColumn("AreaNumber");
+            unsigned char nLookup = m_storyHint[nDigit];
             nRet = 0;
             for (;;)
             {
@@ -6119,7 +6111,7 @@ void CClientExoAppInternal::SetPlayerCharacterName(CExoString const& newName)
     m_playerCharacterSet = 1;
 }
 
-void CClientExoAppInternal::PlayMovieQueue(int nArg)
+int CClientExoAppInternal::PlayMovieQueue(int nArg)
 {
 #if KOTOR1  // a queued 55.bik starts the evil-ending music and hides the mouse
     int nLocal;
@@ -6138,9 +6130,10 @@ void CClientExoAppInternal::PlayMovieQueue(int nArg)
 #else
     int nLocal;
 #endif
-    PlayMoviesInExoArrayList(m_moviesToPlay, nLocal, 0, nArg, &m_movieFlags, 0);
+    int nResult = PlayMoviesInExoArrayList(m_moviesToPlay, nLocal, 0, nArg, &m_movieFlags, 0);
     m_moviesToPlay.m_count = 0;
     m_movieFlags.m_count = 0;
+    return nResult;
 }
 
 CSWCCreature* CClientExoAppInternal::GetPlayerCreature()
@@ -6581,8 +6574,8 @@ void CClientExoAppInternal::TurnOffKeyboardModal()
         m_pModule->m_pArea->HiliteAreaObjects(0);
 }
 
-// EFFECTIVE (K2 arm64 DIFF(11)): calls the GetGameObject helper as the orig does; the lookup's slot and
-// `buf` share sp+0 where the orig puts them at sp+0x10 under the CResRef temporary (stack-slot order only).
+// EFFECTIVE (K2): calls the GetGameObject helper as the orig does; the residual is the register holding
+// m_pInGameGui (armv7) and one block placed 4 bytes later (arm64).
 int CClientExoAppInternal::IsSoundPlayingInDialog()
 {
 #if KOTOR1  // no VO-debug block; the speaker lookup must return SUCCESS
@@ -6613,10 +6606,10 @@ int CClientExoAppInternal::IsSoundPlayingInDialog()
     }
 
     if (g_bVODebugEnabled) {
-        union { CGameObject* pObj; char buf[17]; } u;
+        char buf[17];
         if (m_pInGameGui->m_pDialogSound != 0) {
             CResRef r = m_pInGameGui->m_pDialogSound->GetFilePlaying();
-            r.CopyToString(u.buf);
+            r.CopyToString(buf);
         }
         g_pExoSound->GetSoundMode();
     }
@@ -6649,13 +6642,14 @@ void CClientExoAppInternal::RunDeathSequence()
 
 int CClientExoAppInternal::PlayRumblePattern(int nPattern)
 {
+    int i;
     if (nPattern < 0 || nPattern >= m_rumblePatternList.m_count)
         return 0;
 
     int nOldCount = m_rumblePatterns.m_count;
     CSWRumbleInstance* pScan = m_rumblePatterns.m_pArray;
     if (m_rumblePatternList.m_pArray[nPattern].m_nLooping != 0) {
-        for (int i = 0; i < nOldCount; ++i) {
+        for (i = 0; i < nOldCount; ++i) {
             if (pScan[i].nPattern == nPattern)
                 return 0;
         }
@@ -7624,7 +7618,7 @@ update_phase:
         }
 #endif
     }
-    SetGameSpeed(SlowGame || m_bGuiGameSlow ? 0.25f : 1.0f);
+    SetGameSpeed(m_bGuiGameSlow || SlowGame ? 0.25f : 1.0f);
     if (g_pAppManager->m_pClientExoApp->GetCaptureEventPlayBack() == 0) {
         m_pNetLayer->ProcessReceivedFrames(1);
         m_pNetLayer->UpdateStatusLoop(CNetLayer::APPLICATION_CLIENT);
@@ -7719,9 +7713,10 @@ update_phase:
     }
 
     CSWCCreature* pChar = m_pParty->GetCharacter(0);
-    CSWCArea* pCurArea = m_pModule ? m_pModule->m_pArea : 0;
+    CSWCModule* pCurModule = m_pModule;
     unsigned int nTimeA, nTimeB;
     g_pAppManager->m_pClientExoApp->GetWorldTimer()->GetWorldTime(&nTimeA, &nTimeB);
+    CSWCArea* pCurArea = pCurModule ? pCurModule->m_pArea : 0;
     if (pCurArea) {
         if (m_bStartSoundsAfterLoadBar != 0) {
             if (m_pLoadGameLoadBar == 0) {
@@ -7965,6 +7960,7 @@ namespace MSG_Mac { void CaptureMouse(bool bCapture); }
 int CClientExoAppInternal::GetCanSendDialog(unsigned long long nSenderId,
                                             unsigned long long nListenerId, CSWSDialog* pDialog)
 {
+    int i;
     CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(nListenerId);
     if (pObject != 0 && pObject->AsSWSCreature() != 0) {
 #if KOTOR1  // no SetKeepStealthInDialog
@@ -8025,7 +8021,7 @@ int CClientExoAppInternal::GetCanSendDialog(unsigned long long nSenderId,
     }
 
     // Wait until every dialog model resolves before shipping the entries.
-    for (int i = 0; i < static_cast<int>(pDialog->m_nModelCount); ++i) {
+    for (i = 0; i < static_cast<int>(pDialog->m_nModelCount); ++i) {
         int nFlag;
         unsigned long long nModelId = pDialog->GetDialogModel(i, nFlag);
         if (nFlag != 0)
@@ -8729,8 +8725,8 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
         sMessage = GetGUIString(STRREF_TRIGGERED_MINE);
         break;
     case FEEDBACK_FLOATING_TEXT_STRREF: {
-        int nInt0 = pData->GetInteger(0);
-        sMessage = g_pSWTlkTable->Fetch(nInt0, 0, 0, 0);
+        unsigned int nStrRef = pData->GetInteger(0);
+        sMessage = g_pSWTlkTable->Fetch(nStrRef, 0, 0, 0);
         break;
     }
     case FEEDBACK_FLOATING_TEXT_STRING:
@@ -9555,15 +9551,11 @@ void CClientExoAppInternal::ShowObject(CSWCObject* pObject, int nPartyIndex, int
                     // Records the hostile-target highlight, restamping the row if present, else
                     // appending one.
                     int nCount = m_hiliteList.m_count;
-                    if (nCount != 0) {
-                        int64_t i = 0;
-                        do {
-                            if (m_hiliteList.m_pArray[i].m_dwObjectId == pObject->m_objectId) {
-                                m_hiliteList.m_pArray[i].m_fHiliteSize = 0.25f;
-                                goto hilited;
-                            }
-                            i++;
-                        } while (i < nCount);
+                    for (int64_t i = 0; i < nCount; i++) {
+                        if (m_hiliteList.m_pArray[i].m_dwObjectId == pObject->m_objectId) {
+                            m_hiliteList.m_pArray[i].m_fHiliteSize = 0.25f;
+                            goto hilited;
+                        }
                     }
                     m_hiliteList.SetSize(nCount + 1);
                     m_hiliteList.m_pArray[nCount].m_dwObjectId = pObject->m_objectId;
@@ -9746,6 +9738,7 @@ hilited:;
 }
 void CClientExoAppInternal::DoPassiveSelection(float fDelta)
 {
+    int j;
     int           bShowCalled = 0;
     CSWCCreature* pPlayer = m_pParty->GetPlayerCharacter();
     if (pPlayer == 0)
@@ -10013,16 +10006,19 @@ loop2:
             if (pObj == 0)
                 goto final_gate;
             int nIndex = listAround.IndexOf(m_lastTarget);
+            int bCanSee;
             if (nIndex != -1) {
-                if (m_visibleTable.m_pArray[nIndex].m_canSee == static_cast<unsigned char>(CNearestStruct::CANSEE_UNKNOWN))
-                    m_visibleTable.m_pArray[nIndex].m_canSee =
-                        static_cast<unsigned char>(pPlayer->CanSee(pObj->AsSWCObject()));
-                if (m_visibleTable.m_pArray[nIndex].m_canSee == 0)
-                    goto reacquire_not_visible;
+                char cCanSee = static_cast<char>(m_visibleTable.m_pArray[nIndex].m_canSee);
+                if (cCanSee == static_cast<char>(CNearestStruct::CANSEE_UNKNOWN)) {
+                    cCanSee = static_cast<char>(pPlayer->CanSee(pObj->AsSWCObject()));
+                    m_visibleTable.m_pArray[nIndex].m_canSee = static_cast<unsigned char>(cCanSee);
+                }
+                bCanSee = cCanSee;
             } else {
-                if (pPlayer->CanSee(pObj->AsSWCObject()) == 0)
-                    goto reacquire_not_visible;
+                bCanSee = pPlayer->CanSee(pObj->AsSWCObject());
             }
+            if (bCanSee == 0)
+                goto reacquire_not_visible;
             m_fTargetHiddenTime = 0.0f;
             ShowObject(pObj->AsSWCObject(),
                        bRowCommitted ? 1 : m_bLastTargetChanged, bRowCommitted, 0);
@@ -10072,7 +10068,7 @@ loop2:
 #ifdef K2_FIX_ENGINE_BUGS
                             // Only a target the player can see, as every other pick here tests.
                             int k = -1;
-                            for (int j = 0; j < listAround.m_count; j++) {
+                            for (j = 0; j < listAround.m_count; j++) {
                                 if (listAround.m_pArray[j] == nMasked) {
                                     k = j;
                                     break;

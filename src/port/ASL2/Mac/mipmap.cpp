@@ -3575,6 +3575,11 @@ namespace {
                 return GLU_OUT_OF_MEMORY;
 
             switch (type) {
+            case GL_UNSIGNED_SHORT:
+                scale_internal_ushort(cmpts, width, height, static_cast<const GLushort*>(usersImage), newwidth,
+                                      newheight, static_cast<GLushort*>(dstImage), element_size, rowsize,
+                                      group_size, myswap_bytes);
+                break;
             case GL_UNSIGNED_BYTE:
                 scale_internal_ubyte(cmpts, width, height, static_cast<const GLubyte*>(usersImage), newwidth,
                                      newheight, static_cast<GLubyte*>(dstImage), element_size, rowsize,
@@ -3584,11 +3589,6 @@ namespace {
                 scale_internal_byte(cmpts, width, height, static_cast<const GLbyte*>(usersImage), newwidth,
                                     newheight, static_cast<GLbyte*>(dstImage), element_size, rowsize,
                                     group_size);
-                break;
-            case GL_UNSIGNED_SHORT:
-                scale_internal_ushort(cmpts, width, height, static_cast<const GLushort*>(usersImage), newwidth,
-                                      newheight, static_cast<GLushort*>(dstImage), element_size, rowsize,
-                                      group_size, myswap_bytes);
                 break;
             case GL_SHORT:
                 scale_internal_short(cmpts, width, height, static_cast<const GLshort*>(usersImage), newwidth,
@@ -3781,10 +3781,14 @@ void ASLglGetInternalFormat(GLenum& format, GLint& internalFormat)
     GLenum fmt = format;
     switch (internalFormat) {
     case 3:
+        internalFormat = GL_RGB;
+        break;
     case GL_RGB5:
         internalFormat = GL_RGB;
         break;
     case 4:
+        internalFormat = GL_RGBA;
+        break;
     case GL_RGBA8:
         internalFormat = GL_RGBA;
         break;

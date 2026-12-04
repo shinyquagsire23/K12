@@ -121,6 +121,8 @@ void CSWSAreaMap::LoadSavedAreaMapData(unsigned int* paData, unsigned int nDataS
 // SetMapPointExplored.
 void CSWSAreaMap::SetWorldPointExplored(Vector vPos, int nFlag)
 {
+    int nY;
+    int nX;
     if (!m_nSize)
         return;
 
@@ -129,10 +131,10 @@ void CSWSAreaMap::SetWorldPointExplored(Vector vPos, int nFlag)
     if (!GetMapPixelFromWorldCoord(vPos, nMapX, nMapY))
         return;
 
-    for (int nX = -nFlag; nX <= nFlag; nX++)
+    for (nX = -nFlag; nX <= nFlag; nX++)
     {
         int nRadius = nFlag - (nX < 0 ? -nX : nX);
-        for (int nY = -nRadius; nY <= nRadius; nY++)
+        for (nY = -nRadius; nY <= nRadius; nY++)
         {
 #if KOTOR1
             int nPtX = nMapX + (440 / m_nResX) * nX;
@@ -255,10 +257,10 @@ float CSWSAreaMap::GetMapRotateCCWFromWorldOrientation(Vector vDir)
     float fYaw = Yaw(vDir);
     if (m_nNorthAxis == 3)
         fYaw += 270.0f;
-    else if (m_nNorthAxis == 2)
-        fYaw += 90.0f;
     else if (m_nNorthAxis == 1)
         fYaw += 180.0f;
+    else if (m_nNorthAxis == 2)
+        fYaw += 90.0f;
     return fYaw;
 }
 

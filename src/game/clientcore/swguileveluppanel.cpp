@@ -407,6 +407,7 @@ CSWGuiLevelUpPanel::~CSWGuiLevelUpPanel()
 CSWGuiLevelUpPanel::CSWGuiLevelUpPanel(CSWGuiManager* pGuiManager, unsigned long long oid)
     : CSWGuiPanel(pGuiManager)
 {
+    int i;
     CExoString sTmp;
 #if !KOTOR1
     m_bHasGrantedFeats = 0;
@@ -425,7 +426,7 @@ CSWGuiLevelUpPanel::CSWGuiLevelUpPanel(CSWGuiManager* pGuiManager, unsigned long
 #endif
 
     int nCount = 0;
-    for (int i = 0; i < 5; i++)
+    for (i = 0; i < 5; i++)
     {
         sTmp.Format(const_cast<char*>("LBL_%d"), i + 1);
         InitControl(m_aPages[i], sTmp, 1, 1, 0, 0, 0);

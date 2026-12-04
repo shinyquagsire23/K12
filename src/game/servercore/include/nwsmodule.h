@@ -183,9 +183,7 @@ public:
     unsigned long long m_oidItemActivator;
     unsigned long long m_oidItemActivateTarget;
     unsigned long long m_oidItemActivateTargetObject;   // a fourth activator-side id; role unconfirmed
-    float      m_fActivateTargetX;
-    float      m_fActivateTargetY;
-    float      m_fActivateTargetZ;
+    Vector     m_vActivateTarget;
     unsigned long long m_oidLevelUpPlayer;
     // Seeded to the "no object" sentinel; nothing else touches it.
     unsigned long long m_oidReserved1;

@@ -122,6 +122,7 @@ const char* const kNoPitchDescription =
 const int kTextScaleMin = 25;
 const int kTextScaleMax = 250;
 const int kTextScaleStep = 25;
+const int kTextScaleDefault = 100;
 const char* const kTextScaleDescription =
     "Text Size.\n\nThe game's text already follows the screen's resolution; this makes it "
     "larger or smaller on top of that: conversations and computer screens, subtitles, "
@@ -378,7 +379,7 @@ K2GuiOptionsController::K2GuiOptionsController(CSWGuiManager* pGuiManager)
 }
 #else
 K2GuiOptionsController::K2GuiOptionsController(CSWGuiManager* pGuiManager)
-    : CSWGuiPanel(pGuiManager), m_nStyle(STYLE_AUTO), m_nTextScale(kTextScaleMin),
+    : CSWGuiPanel(pGuiManager), m_nStyle(STYLE_AUTO), m_nTextScale(kTextScaleDefault),
       m_nRumbleIndex(0)
 {
     StartLoadFromLayout(CResRef("optgameplay_p"), 1, 1, 1);
@@ -892,7 +893,7 @@ void K2GuiOptionsController::OnDefault(CSWGuiControl* pControl)
     k2qol_set_icons(STYLE_AUTO);
 #if !KOTOR1
     k2qol_set_no_pitch(0);
-    k2qol_set_dialog_text_scale(kTextScaleMin);
+    k2qol_set_dialog_text_scale(kTextScaleDefault);
 #endif
     k2qol_set_rumble(RumbleOrder()[0]);
     k2qol_set_swap_face_buttons(0);

@@ -404,6 +404,15 @@ def main():
             print(f"  DIFF({ndiff}) 0x{addr:x} {mangled}  ({osize}B)")
             if a.dump: _dump(ob, mb, addr, mrel)
     print(f"--- {npass}/{len(markers)} match ---")
+    try:
+        from fnindex import pending_moves
+        moved = pending_moves(a.src)
+    except Exception:
+        moved = []
+    if moved:
+        print(f"  ⚠ STALE ANCHORS: this edit moved {len(moved)} row(s) of docs/fnindex.tsv"
+              f" (e.g. {moved[0][0]} :{moved[0][1]} -> :{moved[0][2]}); every line-anchored"
+              " screen reads the wrong text until you run `python3 tools/fnindex.py --reanchor HEAD`.")
     nbad = _lint(a.src, rows=lint_rows)
     return 0 if (npass == len(markers) and nbad == 0) else 1
 

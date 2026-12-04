@@ -135,6 +135,8 @@ CSWGuiTitleMovies::CSWGuiTitleMovies(CSWGuiManager* pGuiManager)
 // the ones the player has not unlocked and inserts each row by the Movies 2DA's Order column.
 void CSWGuiTitleMovies::PopulateMovies()
 {
+    int nDir;
+    int nPkg;
 #if KOTOR1
     // K1 has no override-directory scan; a "credits" row is always first and the Order sort starts
     // behind it, rows are unscaled, and there is no unlocked-count label.
@@ -265,7 +267,7 @@ void CSWGuiTitleMovies::PopulateMovies()
     g_pExoBase->GetDirectoryList(&aDirs, CExoString("MOVIES:"), RESTYPE_BIK, 0, 0);
 
     CExoString sLive;
-    for (int nPkg = 1; nPkg < CTlkTable::NUM_CONTENT_PKGS; nPkg++)
+    for (nPkg = 1; nPkg < CTlkTable::NUM_CONTENT_PKGS; nPkg++)
     {
         sLive.Format(const_cast<char*>("live%d"), nPkg);
 
@@ -281,7 +283,7 @@ void CSWGuiTitleMovies::PopulateMovies()
     CExoString sCaption;
     int nCount = 0;
     int nNumDirs = aDirs.m_count;
-    for (int nDir = 0; nDir < nNumDirs; nDir++)
+    for (nDir = 0; nDir < nNumDirs; nDir++)
     {
         CSWGuiButton* pRow;
         sName = aDirs.m_pArray[nDir];
@@ -363,12 +365,7 @@ void CSWGuiTitleMovies::OnMoviePicked(CSWGuiControl* pControl)
         CSWGuiButton* pRow = pControl->AsButton();
         CExoString* pMovieName = reinterpret_cast<CExoString*>(pRow->m_tail.m_nUserData);
 
-        if (pMovieName == 0)
-        {
-            g_pAppManager->m_pClientExoApp->StartCreditSequence(
-                Vector(0.0f, 0.0f, 0.0f), CExoString("credits"));
-        }
-        else
+        if (pMovieName != 0)
         {
             int nResult = 0;
 #if KOTOR1
@@ -376,6 +373,11 @@ void CSWGuiTitleMovies::OnMoviePicked(CSWGuiControl* pControl)
 #else
             g_pAppManager->m_pClientExoApp->PlayMovie(*pMovieName, nResult, 1, 1, 0);
 #endif
+        }
+        else
+        {
+            g_pAppManager->m_pClientExoApp->StartCreditSequence(
+                Vector(0.0f, 0.0f, 0.0f), CExoString("credits"));
         }
     }
 }

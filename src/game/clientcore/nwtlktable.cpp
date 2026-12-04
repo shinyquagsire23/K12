@@ -253,10 +253,10 @@ void CSWTlkTable::GetTokenValue(const CTlkTableToken& pToken, CExoString& sValue
         // Key name for the event id in the token, preferring the secondary binding when the input
         // event has one.
         {
+            unsigned int nEventId = static_cast<unsigned int>(pToken.m_nStringRef);
             int nNumSubstrings = static_cast<int>(pToken.m_StrRefs[0]);
             sValue = g_pTlkTable->GetSimpleString(0);
-            CExoInputEventDesc* pEvent =
-                static_cast<CExoInputEventDesc*>(g_pExoInput->GetEvent(static_cast<unsigned int>(pToken.m_nStringRef), -1));
+            CExoInputEventDesc* pEvent = static_cast<CExoInputEventDesc*>(g_pExoInput->GetEvent(nEventId, -1));
             if (pEvent)
             {
                 if (pEvent->Is2Button() && nNumSubstrings >= 2)

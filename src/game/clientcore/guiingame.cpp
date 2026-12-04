@@ -165,6 +165,7 @@ char* ShowGUI(char* pszName)
 
 CGuiInGame::CGuiInGame()
 {
+    int i;
     CClientOptions* pOptions = g_pAppManager->m_pClientExoApp->GetClientOptions();
     pOptions->SetCameraMode(CClientOptions::CAMERA_MODE_ON_A_STICK);
 
@@ -189,7 +190,7 @@ CGuiInGame::CGuiInGame()
     m_lastDialogAnimCount = 0;
 
     m_pInGameMenu = 0;
-    for (int i = 0; i < 8; i++)
+    for (i = 0; i < 8; i++)
         m_apScreenPanels[i] = 0;
     m_lastGuiPanel = SCREEN_EQUIP;
     m_bInGameMenuShown = 0;
@@ -314,10 +315,10 @@ CGuiInGame::CGuiInGame()
     m_bHoldFadeInForDialog = 0;
     m_oidPostDialogCharacterSwitch = OBJECT_INVALID;
 #if KOTOR1
-    for (int i = 0; i < 6; i++)
+    for (i = 0; i < 6; i++)
         m_tutorialWindowShown[i] = 0;
 #else
-    for (int i = 0; i < 33; i++)
+    for (i = 0; i < 33; i++)
         m_tutorialWindowShown[i] = 0;
 #endif
     m_bPausedBeforeControllerPause = 0;
@@ -874,6 +875,8 @@ void CGuiInGame::ShowDialogReplies(unsigned int a, unsigned int b)
     m_dialogParticipantIdB = m_dialogParticipantIdA;
     CSWParty* pParty = g_pAppManager->m_pClientExoApp->GetSWParty();
     CSWCCreature* pPartyLeader = pParty->GetCharacter(0);
+    // EFFECTIVE: ours tests pPartyLeader before m_bConversationUseLeader on the bKeepSpeaker path. The leader test
+    // first is arm64 10 -> 3 but armv7 3 / 6 -> 33 / 35 (both games); nested ifs give the same bytes.
     if ((!bKeepSpeaker || (m_bConversationUseLeader != 0)) && (pPartyLeader != 0)) {
         speakerObjId = pPartyLeader->m_objectId;
     }
@@ -881,7 +884,7 @@ void CGuiInGame::ShowDialogReplies(unsigned int a, unsigned int b)
     m_dialogParticipantIdA = speakerObjId;
     m_oidPrevDialogParticipantA = prevParticipantA;
     if ((m_pActiveDialogPanel != 0) && (m_pActiveDialogPanel == m_pDialogCinematicPanel)) {
-        InitializeShotCamera();
+        if (m_bDialogCameraSet == 0) InitializeShotCamera();
         UpdateShotCamera(m_paReplyCameraAngles[0], m_paReplyCameraIds[0], m_paReplyHeightOffsets[0],
                           m_paReplyTargetHeightOffsets[0], m_paReplyWaitFlags[0], m_paReplyCamVidEffects[0]);
     }
@@ -1230,14 +1233,11 @@ void CGuiInGame::UpdateDialogLipSync()
 // Splits dialog text on "##" markers, one segment per call.
 CExoString CGuiInGame::DialogNodeSpanningTextParse(const CExoString& text)
 {
-    const CExoString* src;
-
     if (m_dialogSpanRemaining >= 1) {
         int remaining = m_dialogSpanRemaining;
         int index = m_dialogSpanCount - remaining;
         m_dialogSpanRemaining = remaining - 1;
-        src = &m_dialogSpanNodes[index];
-        goto returnSrc;
+        return CExoString(m_dialogSpanNodes[index]);
     }
 
     int hashPos;
@@ -1245,10 +1245,8 @@ CExoString CGuiInGame::DialogNodeSpanningTextParse(const CExoString& text)
         CExoString needle("##");
         hashPos = text.Find(needle, 0);
     }
-    if (hashPos == -1) {
-        src = &text;
-        goto returnSrc;
-    }
+    if (hashPos == -1)
+        return CExoString(text);
 
     m_dialogSpanCount = 0;
 
@@ -1261,32 +1259,29 @@ CExoString CGuiInGame::DialogNodeSpanningTextParse(const CExoString& text)
     buf = origBuf;
     int i;
     i = 0;
-    bool isDelim;
 
+    // A segment ends at a "##" marker or at the character before the terminator; buf[i + 1]
+    // tells the two apart.
     for (;;) {
         char c = buf[i];
         if (c == '#') {
-            if (buf[i + 1] == '#') {
-                isDelim = true;
-                goto checkStart;
+            if (buf[i + 1] != '#' && buf[i + 1] != '\0') {
+                i = i + 1;
+                continue;
             }
-            i = i + 1;
-            if (buf[i] != '\0') continue;
         } else if (c == '\0') {
             goto finish;
-        } else {
+        } else if (buf[i + 1] != '\0') {
             i = i + 1;
-            if (buf[i] != '\0') continue;
+            continue;
         }
-        isDelim = false;
 
-    checkStart:
         if (i == 0 && buf[1] != '\0') {
             goto abandonParse;
         }
 
         {
-            int segLen = isDelim ? (i - 1) : (i + 1);
+            int segLen = buf[i + 1] == '\0' ? (i + 1) : (i - 1);
             char* tmp = new char[segLen + 1];
             strncpy(tmp, buf, segLen);
             tmp[segLen] = '\0';
@@ -1298,10 +1293,10 @@ CExoString CGuiInGame::DialogNodeSpanningTextParse(const CExoString& text)
             }
             m_dialogSpanNodes[m_dialogSpanCount++] = token;
 
-#ifdef K2_FIX_ENGINE_BUGS
-            if (!isDelim) goto finish;   // buf[i] is the terminator
-#endif
-            if (buf[i + 1] == '\0') continue;
+            if (buf[i + 1] == '\0') {
+                i = i + 1;
+                continue;
+            }
             if (buf[i + 2] == '\0') goto finish;
             buf = buf + i + 3;
             i = 0;
@@ -1310,16 +1305,12 @@ CExoString CGuiInGame::DialogNodeSpanningTextParse(const CExoString& text)
 
 abandonParse:
     delete[] origBuf;
-    src = &text;
-    goto returnSrc;
+    return CExoString(text);
 
 finish:
     delete[] origBuf;
     m_dialogSpanRemaining = m_dialogSpanCount - 1;
-    src = &m_dialogSpanNodes[0];
-
-returnSrc:
-    return CExoString(*src);
+    return CExoString(m_dialogSpanNodes[0]);
 }
 
 void CGuiInGame::SetLockObjectOrientationInDialog(unsigned long long objId, int lock)
@@ -1818,6 +1809,7 @@ void CGuiInGame::SetDialogAnimations()
 
     int bFoundDialogB = 0;
     int bFoundDialogA = 0;
+    unsigned short lastFlags = 0;
     for (int i = 0; i < static_cast<int>(m_dialogAnimCount); i++) {
         unsigned long long objId = m_paDialogAnimData[i];
         unsigned short flags = m_paDialogAnimFlags[i];
@@ -1825,7 +1817,6 @@ void CGuiInGame::SetDialogAnimations()
         if (pGameObj == 0) continue;
 
         bool bFoundLast = false;
-        unsigned short lastFlags = 0;
         for (int j = 0; j < static_cast<int>(m_lastDialogAnimCount); j++) {
             if (objId == m_paLastDialogAnimData[j]) {
                 lastFlags = m_paLastDialogAnimFlags[j];
@@ -2011,7 +2002,8 @@ Vector CGuiInGame::GetDialogCameraPosition(int bOffsetByOrientation)
 
     Vector vCamera = pCamera->GetPosition();
     if (bOffsetByOrientation != 0) {
-        Vector vDir = -pCamera->GetOrientation().zdir();
+        Quaternion qOrientation = pCamera->GetOrientation();
+        Vector vDir = -qOrientation.zdir();
         vCamera = vCamera + normalize(vDir) * 5.0f;
     }
     vPos = vCamera;
@@ -2166,6 +2158,9 @@ int CGuiInGame::CloseDialog()
     }
 
     g_pAppManager->m_pClientExoApp->DisableVideoEffect();
+#if !KOTOR1 && defined(K2_FIX_ENGINE_BUGS)
+    m_bScriptVideoEffect = 0;
+#endif
     ClearDialogNonDependantList();
     m_bConversationUseLeader = 0;
 
@@ -2350,7 +2345,8 @@ bool CGuiInGame::InitializeStuntModelData(unsigned int count)
 
 int CGuiInGame::LoadStuntModelsForDialog()
 {
-    for (uint64_t i = 0; i < m_stuntModelCount; i++) {
+    uint64_t i;
+    for (i = 0; i < m_stuntModelCount; i++) {
         CGameObject* pObj = g_pAppManager->m_pClientExoApp->GetGameObject(m_paStuntModelObjIds[i]);
         if (pObj != 0) {
             CSWCObject* pSWCObj = static_cast<CSWCObject*>(pObj->AsSWCObject());
@@ -2546,8 +2542,12 @@ bool CGuiInGame::HandleDialogReplyChosen(unsigned int a1, unsigned int a2, unsig
     return true;
 }
 
+// EFFECTIVE: ours tests the fade type against 4 before 1 (every spelling: if / else, switch, ?:,
+// either order, gives the same bytes) and sinks the listener arms' common m_oidPrevDialogParticipantB
+// store to the join where the images keep it in each arm; the stores and their values are the images'.
 void CGuiInGame::HandleDialogSelection(int index, int hasText)
 {
+    int i;
     m_dialogSelectionActive = 0;
     if (index == -2) {
         CloseDialog();
@@ -2574,7 +2574,7 @@ void CGuiInGame::HandleDialogSelection(int index, int hasText)
     if (hasText != 0)
         InitializeDialogAnimationData(m_paReplyFlags[index]);
 
-    for (int i = 0; i < static_cast<int>(m_paReplyFlags[index]); i++)
+    for (i = 0; i < static_cast<int>(m_paReplyFlags[index]); i++)
         SetDialogAnimationData(i, static_cast<unsigned long long*>(m_paReplyAnimObjectIds[index])[i],
                                static_cast<unsigned short*>(m_paReplyAnimations[index])[i]);
 
@@ -2588,12 +2588,14 @@ void CGuiInGame::HandleDialogSelection(int index, int hasText)
     if (hasText != 0) {
         UnlockDialogParticipantOrientations();
 
-        if (m_paReplyListenerIds[index] == OBJECT_INVALID) {
+        uint64_t oidListener = m_paReplyListenerIds[index];
+        if (oidListener == OBJECT_INVALID) {
             m_oidPrevDialogParticipantB = m_dialogParticipantIdB;
             m_dialogParticipantIdB = m_dialogParticipantIdA;
         } else {
-            m_oidPrevDialogParticipantB = m_dialogParticipantIdB;
-            m_dialogParticipantIdB = m_paReplyListenerIds[index];
+            uint64_t oldB = m_dialogParticipantIdB;
+            m_dialogParticipantIdB = oidListener;
+            m_oidPrevDialogParticipantB = oldB;
         }
         m_oidPrevDialogParticipantA = m_dialogParticipantIdA;
         m_dialogParticipantIdA = m_oidDialogPlayer;
@@ -2602,12 +2604,12 @@ void CGuiInGame::HandleDialogSelection(int index, int hasText)
 
         if (m_pActiveDialogPanel != 0 && m_pActiveDialogPanel == m_pDialogCinematicPanel) {
             if (!SetAnimatedCamera(m_paReplyCameraAnimations[index], m_paReplyFOVs[index])) {
-                InitializeShotCamera();
+                if (m_bDialogCameraSet == 0) InitializeShotCamera();
                 UpdateShotCamera(m_paReplyCameraAngles[index], m_paReplyCameraIds[index], m_paReplyHeightOffsets[index],
                                   m_paReplyTargetHeightOffsets[index], m_paReplyWaitFlags[index], m_paReplyCamVidEffects[index]);
             }
         } else if (m_paReplyCameraAngles[index] == 6) {
-            InitializeShotCamera();
+            if (m_bDialogCameraSet == 0) InitializeShotCamera();
             SetComputerCameraShot(m_paReplyCameraIds[index], m_paReplyWaitFlags[index], m_paReplyCamVidEffects[index]);
 #if !KOTOR1  // K1 has no ApplyCameraShot after the computer shot
             CSWBehaviorCameraDialog* pDialog =
@@ -2634,6 +2636,7 @@ bool CGuiInGame::HandleDialogEntry(unsigned int a1, unsigned long long objIdA, u
                                     float speed, int effectFlag, unsigned char letterboxFadeType,
                                     const Vector& fadePos, float fadeB, float fadeC, int bForceText)
 {
+    unsigned int i;
     K2_UNUSED(a1); K2_UNUSED(a6);
 #if KOTOR1  // K1: GetInGameGui is re-fetched for each use
     if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bHoldFadeInForDialog != 0) {
@@ -2651,7 +2654,7 @@ bool CGuiInGame::HandleDialogEntry(unsigned int a1, unsigned long long objIdA, u
 #endif
 
     if (InitializeDialogAnimationData(animCount)) {
-        for (unsigned int i = 0; i != animCount; i++) {
+        for (i = 0; i != animCount; i++) {
             SetDialogAnimationData(i, paAnimData[i], paAnimFlags[i]);
         }
     }
@@ -2722,7 +2725,7 @@ bool CGuiInGame::HandleDialogEntry(unsigned int a1, unsigned long long objIdA, u
 
     if (m_pActiveDialogPanel == 0 || m_pActiveDialogPanel != m_pDialogCinematicPanel) {
         if (nCameraAngle == 6) {
-            InitializeShotCamera();
+            if (m_bDialogCameraSet == 0) InitializeShotCamera();
             SetComputerCameraShot(charId, arg, effectFlag);
 #if !KOTOR1  // K1 has no ApplyCameraShot after the computer shot
             CSWBehaviorCameraDialog* pDialog = static_cast<CSWBehaviorCameraDialog*>(
@@ -2732,7 +2735,7 @@ bool CGuiInGame::HandleDialogEntry(unsigned int a1, unsigned long long objIdA, u
         }
     } else {
         if (!SetAnimatedCamera(cameraId, speed)) {
-            InitializeShotCamera();
+            if (m_bDialogCameraSet == 0) InitializeShotCamera();
             UpdateShotCamera(nCameraAngle, charId, floatC, floatD, arg, effectFlag);
         }
     }
@@ -2778,7 +2781,7 @@ void CGuiInGame::SetShotFromScript(int charId, int effectFlag)
     if (m_nGlobalDialogState == 0) return;
 
     if (m_pActiveDialogPanel == m_pDialogComputerPanel) {
-        InitializeShotCamera();
+        if (m_bDialogCameraSet == 0) InitializeShotCamera();
         SetComputerCameraShot(charId, m_nWaitFlags, effectFlag);
 #if !KOTOR1  // K1 has no ApplyCameraShot after the computer shot
         CSWCModule* pModule = g_pAppManager->m_pClientExoApp->GetModule();
@@ -2806,11 +2809,13 @@ void CGuiInGame::SetShotFromScript(int charId, int effectFlag)
                 float fPitch = Pitch(rot) + cam.m_a;
                 float fRoll = Roll(rot);
                 rot = YawPitchRoll(fYaw, fPitch, fRoll);
-                pDialog->SetShot(6, pos, rot, cam.m_c);
+                float fC = cam.m_c;
+                float fD = cam.m_d;
+                pDialog->SetShot(6, pos, rot, fC);
 
                 m_lastShotPos = pos;
                 m_lastShotValid = 1;
-                m_lastShotD = cam.m_d;
+                m_lastShotD = fD;
 
                 if (static_cast<unsigned int>(effectFlag) < static_cast<unsigned int>(VIDEO_EFFECT_NONE_NO_CAPTION)) {
                     g_pAppManager->m_pClientExoApp->EnableVideoEffect(effectFlag);
@@ -3654,7 +3659,12 @@ int CGuiInGame::IsAnimationPlayingInDialog()
 {
 #if KOTOR1  // K1: true when any participant plays a dialog animation
     for (unsigned int i = 0; i < m_dialogAnimCount; i++) {
+#ifdef K2_FIX_ENGINE_BUGS
+        CGameObject* pObj = g_pAppManager->m_pClientExoApp->GetGameObject(m_paDialogAnimData[i]);
+        CSWCObject* pSWC = pObj != 0 ? static_cast<CSWCObject*>(pObj->AsSWCCreature()) : 0;
+#else
         CSWCObject* pSWC = static_cast<CSWCObject*>(g_pAppManager->m_pClientExoApp->GetGameObject(m_paDialogAnimData[i])->AsSWCCreature());
+#endif
         if (pSWC != 0 && pSWC->IsDoingDialogAnimation() != 0) return true;
     }
     return false;
@@ -3663,7 +3673,11 @@ int CGuiInGame::IsAnimationPlayingInDialog()
     int found = 0;
     for (i = 0; i < m_dialogAnimCount; i++) {
         CGameObject* pObj = g_pAppManager->m_pClientExoApp->GetGameObject(m_paDialogAnimData[i]);
+#ifdef K2_FIX_ENGINE_BUGS
+        CSWCObject* pSWC = pObj != 0 ? static_cast<CSWCObject*>(pObj->AsSWCCreature()) : 0;
+#else
         CSWCObject* pSWC = static_cast<CSWCObject*>(pObj->AsSWCCreature());
+#endif
         if (pSWC != 0) {
             found = pSWC->IsDoingDialogAnimation();
             if (found == 0) return false;
@@ -3875,6 +3889,7 @@ void CGuiInGame::SetReplyData(unsigned int index, const CExoString& text, unsign
                                float i, int j, unsigned char k, const Vector& pos, float m, float n,
                                unsigned int count, unsigned long long* paU, unsigned short* paT)
 {
+    int idx2;
     if (index < m_repliesCount) {
         m_paReplyText[index] = text;
         m_paReplyLinkIndices[index] = a;
@@ -3899,7 +3914,7 @@ void CGuiInGame::SetReplyData(unsigned int index, const CExoString& text, unsign
             m_paReplyAnimObjectIds[index] = 0;
             m_paReplyAnimations[index] = 0;
         }
-        for (int idx2 = 0; idx2 < static_cast<int>(count); idx2++) {
+        for (idx2 = 0; idx2 < static_cast<int>(count); idx2++) {
             static_cast<unsigned long long*>(m_paReplyAnimObjectIds[index])[idx2] = paU[idx2];
             static_cast<unsigned short*>(m_paReplyAnimations[index])[idx2] = paT[idx2];
         }
@@ -3914,12 +3929,13 @@ bool CGuiInGame::HandleDialogReplies(unsigned int a1, unsigned long long a2, uns
                                       unsigned int a6, unsigned int* paCount, unsigned long long** paU,
                                       unsigned short** paT, int a7)
 {
+    unsigned int i;
     K2_UNUSED(a1); K2_UNUSED(a2); K2_UNUSED(a3); K2_UNUSED(a7);
     unsigned int count = a5 + a4;
     if (count != 0) {
         CExoString text;
         InitializeRepliesData(count);
-        for (unsigned int i = 0; i < count; i++) {
+        for (i = 0; i < count; i++) {
             text = paText[i];
             if (!text.IsEmpty()) {
                 unsigned long long playerId = g_pAppManager->m_pServerExoApp->GetPlayerCreatureId();
@@ -4551,8 +4567,15 @@ void CGuiInGame::UpdateShotCamera(unsigned int nShotType, int nCharId, float fC,
 
     if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bAnimatedCut == 0 &&
         m_pActiveDialogPanel != m_pDialogComputerPanel) {
+#ifdef K2_FIX_ENGINE_BUGS
+        CGameObject* pGameObjA = g_pAppManager->m_pClientExoApp->GetGameObject(m_dialogParticipantIdA);
+        CGameObject* pGameObjB = g_pAppManager->m_pClientExoApp->GetGameObject(m_dialogParticipantIdB);
+        CSWCObject* pObjA = pGameObjA != 0 ? pGameObjA->AsSWCObject() : 0;
+        CSWCObject* pObjB = pGameObjB != 0 ? pGameObjB->AsSWCObject() : 0;
+#else
         CSWCObject* pObjA = g_pAppManager->m_pClientExoApp->GetGameObject(m_dialogParticipantIdA)->AsSWCObject();
         CSWCObject* pObjB = g_pAppManager->m_pClientExoApp->GetGameObject(m_dialogParticipantIdB)->AsSWCObject();
+#endif
         if (pObjA != 0 && pObjB != 0) {
             Vector vDirAB = normalize(pObjA->m_position - pObjB->m_position);
             Vector vOrient = pObjB->m_orientation;
@@ -4590,18 +4613,18 @@ void CGuiInGame::UpdateShotCamera(unsigned int nShotType, int nCharId, float fC,
                                        vDir.z * (vHead.x * vAxis.y - vHead.y * vAxis.x);
                         if (fCross > 0.0f) fTurn = -fTurn;
                         Quaternion qTurn(vAxis, fTurn * 0.017453292f);
+                        Vector r = vHead;
                         if (quaternionidentityoptimization == 0 || (qTurn.w != 1.0f && qTurn.w != -1.0f)) {
                             float w = qTurn.w, x = qTurn.x, y = qTurn.y, z = qTurn.z;
                             float xx = x * x, yy = y * y, zz = z * z;
                             float xy = x * y, xz = x * z, wx = w * x;
                             float yz = y * z, wy = w * y;
                             float wz = w * z;
-                            Vector r;
                             r.x = vHead.x * (1.0f - ((yy + zz) + (yy + zz))) + vHead.y * ((xy - wz) + (xy - wz)) + vHead.z * ((xz + wy) + (xz + wy));
                             r.y = vHead.x * ((xy + wz) + (xy + wz)) + vHead.y * (1.0f - ((xx + zz) + (xx + zz))) + vHead.z * ((yz - wx) + (yz - wx));
                             r.z = vHead.x * ((xz - wy) + (xz - wy)) + vHead.y * ((yz + wx) + (yz + wx)) + vHead.z * (1.0f - ((xx + yy) + (xx + yy)));
-                            vOrient = r;
                         }
+                        vOrient = r;
                     }
                     bHeadFollow = true;
                 }
@@ -4660,18 +4683,18 @@ void CGuiInGame::UpdateShotCamera(unsigned int nShotType, int nCharId, float fC,
                                        vDir.z * (vHead.x * vAxis.y - vHead.y * vAxis.x);
                         if (fCross > 0.0f) fTurn = -fTurn;
                         Quaternion qTurn(vAxis, fTurn * 0.017453292f);
+                        Vector r = vHead;
                         if (quaternionidentityoptimization == 0 || (qTurn.w != 1.0f && qTurn.w != -1.0f)) {
                             float w = qTurn.w, x = qTurn.x, y = qTurn.y, z = qTurn.z;
                             float xx = x * x, yy = y * y, zz = z * z;
                             float xy = x * y, xz = x * z, wx = w * x;
                             float yz = y * z, wy = w * y;
                             float wz = w * z;
-                            Vector r;
                             r.x = vHead.x * (1.0f - ((yy + zz) + (yy + zz))) + vHead.y * ((xy - wz) + (xy - wz)) + vHead.z * ((xz + wy) + (xz + wy));
                             r.y = vHead.x * ((xy + wz) + (xy + wz)) + vHead.y * (1.0f - ((xx + zz) + (xx + zz))) + vHead.z * ((yz - wx) + (yz - wx));
                             r.z = vHead.x * ((xz - wy) + (xz - wy)) + vHead.y * ((yz + wx) + (yz + wx)) + vHead.z * (1.0f - ((xx + yy) + (xx + yy)));
-                            vOrient = r;
                         }
+                        vOrient = r;
                     }
                     bHeadFollow = true;
                 }

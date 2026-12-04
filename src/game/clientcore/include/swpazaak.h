@@ -127,7 +127,8 @@ public:
 
     int m_nWager;
     unsigned long long m_oidOpponent;
-    CPazaakPlayer m_players[2];
+    CPazaakPlayer m_player;
+    CPazaakPlayer m_opponent;
     CPazaakCard m_deck[40];
     int m_nDeckIndex;
     int m_nAIState;
@@ -154,11 +155,11 @@ public:
     void LoadInitialSideDeck(int nDeckIndex, CPazaakCard* pSidedeck);
 
     // Deals the player the next card off the main deck.
-    void DrawPlayerCard() { m_players[0].AddGameCard(DrawCard()); }
+    void DrawPlayerCard() { m_player.AddGameCard(DrawCard()); }
     // Runs the opponent's next turn step and records it as the step to run after; returns that step.
     int AIPlayNPCTurn()
     {
-        m_nAIState = PlayAITurn(m_players[1], m_players[0], static_cast<EAIState>(m_nAIState));
+        m_nAIState = PlayAITurn(m_opponent, m_player, static_cast<EAIState>(m_nAIState));
         return m_nAIState;
     }
 };

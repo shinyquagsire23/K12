@@ -854,6 +854,7 @@ int CSWCAnimBase::RemoveAnimationFlag(int nFlag)
 
 CSWCAnimBase::CSWCAnimBase()
 {
+    int i;
     m_pModel = 0;
 #if !KOTOR1
     m_bLightsaber = 0;
@@ -870,13 +871,13 @@ CSWCAnimBase::CSWCAnimBase()
     __builtin_memset(static_cast<void*>(m_anModelTextureData), 0, sizeof(m_anModelTextureData));
     m_nModelTextureOffset = 0;
 #if defined(__arm__)  // the 32-bit body clears each slot with its [+5] partner; the arm64 image's is one 10-slot loop
-    for (int i = 0; i < 5; i++)
+    for (i = 0; i < 5; i++)
     {
         m_anHiliteSlot[i] = 0;
         m_anHiliteSlot[i + 5] = 0;
     }
 #else
-    for (int i = 0; i < 10; i++)
+    for (i = 0; i < 10; i++)
         m_anHiliteSlot[i] = 0;
 #endif
     m_resModelEnvMap = const_cast<char*>("");
@@ -923,11 +924,9 @@ static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v
     float xy = x * y, xz = x * z, wx = x * w;
     float yz = y * z, wy = y * w;
     float wz = z * w;
-    Vector r;
-    r.x = v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy));
-    r.y = v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx));
-    r.z = v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy)));
-    return r;
+    return Vector(v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy)),
+                  v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx)),
+                  v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy))));
 }
 
 // Projects the model's rotated bounding-box centre into camera space and maps it to screen. Returns
@@ -935,6 +934,7 @@ static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v
 // is no camera or no model.
 char CSWCAnimBase::GetCenterPoint(Vector& v)
 {
+    int i;
     char nRet = 0;
     CAurCamera* pCamera = g_pAppManager->m_pClientExoApp->GetModuleCamera();
     if (pCamera != 0 && m_pModel != 0)
@@ -963,7 +963,7 @@ char CSWCAnimBase::GetCenterPoint(Vector& v)
         float fMaxX = -3.402823466e+38f;
         float fMaxY = -3.402823466e+38f;
         float fMaxZ = -3.402823466e+38f;
-        for (int i = 0; i < 8; i++) {
+        for (i = 0; i < 8; i++) {
             Vector vCorner = RotateVector(vCorners[i], qOrientation);
             vCorner.x = vCorner.x + vPos.x;
             vCorner.y = vCorner.y + vPos.y;
@@ -996,6 +996,7 @@ char CSWCAnimBase::GetCenterPoint(Vector& v)
 // off-screen). Returns 1 when every corner cleared the near plane.
 int CSWCAnimBase::GetBoundingRect(CAurObject* pObject, CSWGuiExtent& rExtent)
 {
+    int i;
     CAurCamera* pCamera = g_pAppManager->m_pClientExoApp->GetModuleCamera();
     if (pObject == 0 || pCamera == 0)
         return 0;
@@ -1024,7 +1025,7 @@ int CSWCAnimBase::GetBoundingRect(CAurObject* pObject, CSWGuiExtent& rExtent)
     float fMinY = 3.402823466e+38f;
     float fMaxX = -3.402823466e+38f;
     float fMaxY = -3.402823466e+38f;
-    for (int i = 0; i < 8; i++) {
+    for (i = 0; i < 8; i++) {
         vCorners[i] = RotateVector(vCorners[i], qOrientation);
         vCorners[i].x = vCorners[i].x + vPos.x;
         vCorners[i].y = vCorners[i].y + vPos.y;
@@ -1052,6 +1053,10 @@ int CSWCAnimBase::GetBoundingRect(CAurObject* pObject, CSWGuiExtent& rExtent)
 unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
 {
     unsigned short nResult = nAnimation;
+    unsigned char nWeaponClass = m_nWeaponClass;
+#if !KOTOR1
+    int bHasUnarmedFeat = m_bHasUnarmedFeat;
+#endif
     if (m_creatureType == CREATURE_TYPE_FULL) {
         switch (nAnimation) {
         case SERVER_ANIMATION_PAUSE:
@@ -1060,7 +1065,7 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
             break;
         case SERVER_ANIMATION_READY:
         case SERVER_ANIMATION_READY_ALT:
-            switch (m_nWeaponClass) {
+            switch (nWeaponClass) {
             case WEAPON_CLASS_STUN_BATON:
                 nResult = CLIENT_ANIMATION_STUN_BATON_READY;
                 break;
@@ -1087,7 +1092,7 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
 #if KOTOR1
                 nResult = CLIENT_ANIMATION_NATURAL_READY;
 #else
-                nResult = (m_bHasUnarmedFeat == 0) ? CLIENT_ANIMATION_NATURAL_READY : CLIENT_ANIMATION_UNARMED_READY;
+                nResult = (bHasUnarmedFeat == 0) ? CLIENT_ANIMATION_NATURAL_READY : CLIENT_ANIMATION_UNARMED_READY;
 #endif
                 break;
             }
@@ -1095,7 +1100,7 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
         case SERVER_ANIMATION_WALK:
         case SERVER_ANIMATION_WALK_BACKWARD:
             nResult = CLIENT_ANIMATION_WALK_RIFLE;
-            switch (m_nWeaponClass) {
+            switch (nWeaponClass) {
             case WEAPON_CLASS_SINGLE_SABER:
                 nResult = CLIENT_ANIMATION_WALK_SINGLE_SABER;
                 if (static_cast<unsigned char>(m_nPoweredHandMask) == 0)
@@ -1127,7 +1132,7 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
         case SERVER_ANIMATION_RUN:
             if (m_runLooksAwful == 0) {
                 nResult = CLIENT_ANIMATION_RUN_RIFLE;
-                switch (m_nWeaponClass) {
+                switch (nWeaponClass) {
                 case WEAPON_CLASS_SINGLE_SABER:
                     nResult = CLIENT_ANIMATION_RUN_SINGLE_SABER;
                     if (static_cast<unsigned char>(m_nPoweredHandMask) == 0)
@@ -1391,7 +1396,7 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
             break;
         case SERVER_ANIMATION_WIELD_SWAP:
             nResult = SERVER_ANIMATION_WIELD_SWAP;
-            switch (m_nWeaponClass) {
+            switch (nWeaponClass) {
             case WEAPON_CLASS_SINGLE_SABER:
                 nResult = CLIENT_ANIMATION_SINGLE_SABER_WIELD_SWAP;
                 break;
@@ -1419,7 +1424,7 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
             break;
         case SERVER_ANIMATION_WIELD_DRAW:
             nResult = SERVER_ANIMATION_WIELD_DRAW;
-            switch (m_nWeaponClass) {
+            switch (nWeaponClass) {
             case WEAPON_CLASS_SINGLE_SABER:
                 nResult = CLIENT_ANIMATION_SINGLE_SABER_WIELD_DRAW;
                 break;
@@ -1478,7 +1483,7 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
             nResult = CLIENT_ANIMATION_KNEEL;
             break;
         case SERVER_ANIMATION_DRAW_WEAPON:
-            switch (m_nWeaponClass) {
+            switch (nWeaponClass) {
             case WEAPON_CLASS_STUN_BATON:
                 nResult = CLIENT_ANIMATION_STUN_BATON_WIELD_DRAW;
                 break;
@@ -1505,7 +1510,7 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
 #if KOTOR1
                 nResult = CLIENT_ANIMATION_NATURAL_WIELD_DRAW;
 #else
-                nResult = (m_bHasUnarmedFeat == 0) ? CLIENT_ANIMATION_NATURAL_WIELD_DRAW : CLIENT_ANIMATION_UNARMED_WIELD_DRAW;
+                nResult = (bHasUnarmedFeat == 0) ? CLIENT_ANIMATION_NATURAL_WIELD_DRAW : CLIENT_ANIMATION_UNARMED_WIELD_DRAW;
 #endif
                 break;
             default:
@@ -1518,7 +1523,7 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
             break;
 #if KOTOR1  // K1: lightsaber arms are unconditional and there is no feat arm
         case SERVER_ANIMATION_DEFLECT_1:
-            switch (m_nWeaponClass) {
+            switch (nWeaponClass) {
             case WEAPON_CLASS_SINGLE_SABER:
                 nResult = CLIENT_ANIMATION_SINGLE_SABER_DEFLECT_1;
                 break;
@@ -1540,7 +1545,7 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
             }
             break;
         case SERVER_ANIMATION_DEFLECT_2:
-            switch (m_nWeaponClass) {
+            switch (nWeaponClass) {
             case WEAPON_CLASS_SINGLE_SABER:
                 nResult = CLIENT_ANIMATION_SINGLE_SABER_DEFLECT_2;
                 break;
@@ -1555,7 +1560,7 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
 #else
         case SERVER_ANIMATION_DEFLECT_1:
             nResult = CLIENT_ANIMATION_HAND_DEFLECT;
-            switch (m_nWeaponClass) {
+            switch (nWeaponClass) {
             case WEAPON_CLASS_SINGLE_SABER:
                 nResult = (m_bLightsaber == 0) ? CLIENT_ANIMATION_HAND_DEFLECT : CLIENT_ANIMATION_SINGLE_SABER_DEFLECT_1;
                 break;
@@ -1566,13 +1571,13 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
                 nResult = (m_bLightsaber == 0) ? CLIENT_ANIMATION_HAND_DEFLECT : CLIENT_ANIMATION_DUAL_SABER_DEFLECT_1;
                 break;
             case WEAPON_CLASS_NATURAL:
-                nResult = (m_bHasUnarmedFeat == 0) ? CLIENT_ANIMATION_HAND_DEFLECT : CLIENT_ANIMATION_UNARMED_DEFLECT_1;
+                nResult = (bHasUnarmedFeat == 0) ? CLIENT_ANIMATION_HAND_DEFLECT : CLIENT_ANIMATION_UNARMED_DEFLECT_1;
                 break;
             }
             break;
         case SERVER_ANIMATION_DEFLECT_2:
             nResult = CLIENT_ANIMATION_HAND_DEFLECT;
-            switch (m_nWeaponClass) {
+            switch (nWeaponClass) {
             case WEAPON_CLASS_SINGLE_SABER:
                 nResult = (m_bLightsaber == 0) ? CLIENT_ANIMATION_HAND_DEFLECT : CLIENT_ANIMATION_SINGLE_SABER_DEFLECT_2;
                 break;
@@ -1583,13 +1588,13 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
                 nResult = (m_bLightsaber == 0) ? CLIENT_ANIMATION_HAND_DEFLECT : CLIENT_ANIMATION_DUAL_SABER_DEFLECT_2;
                 break;
             case WEAPON_CLASS_NATURAL:
-                nResult = (m_bHasUnarmedFeat == 0) ? CLIENT_ANIMATION_HAND_DEFLECT : CLIENT_ANIMATION_UNARMED_DEFLECT_2;
+                nResult = (bHasUnarmedFeat == 0) ? CLIENT_ANIMATION_HAND_DEFLECT : CLIENT_ANIMATION_UNARMED_DEFLECT_2;
                 break;
             }
             break;
 #endif
         case SERVER_ANIMATION_DAMAGE_GENERIC:
-            switch (m_nWeaponClass) {
+            switch (nWeaponClass) {
             case WEAPON_CLASS_SINGLE_SABER:
                 nResult = CLIENT_ANIMATION_SINGLE_SABER_DAMAGE;
                 break;
@@ -1622,7 +1627,7 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
 #if KOTOR1
                 nResult = CLIENT_ANIMATION_MONSTER_DAMAGE;
 #else
-                nResult = (m_bHasUnarmedFeat == 0) ? CLIENT_ANIMATION_MONSTER_DAMAGE : CLIENT_ANIMATION_UNARMED_DAMAGE;
+                nResult = (bHasUnarmedFeat == 0) ? CLIENT_ANIMATION_MONSTER_DAMAGE : CLIENT_ANIMATION_UNARMED_DAMAGE;
 #endif
                 break;
             default:
@@ -1749,8 +1754,8 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
 #endif
 #if !KOTOR1
         case SERVER_ANIMATION_DOOR_SABER:
-            if (static_cast<unsigned>(m_nWeaponClass - WEAPON_CLASS_SINGLE_SABER) < 3)  // the three sabers
-                nResult = static_cast<unsigned char>(m_nWeaponClass - WEAPON_CLASS_SINGLE_SABER) +
+            if (static_cast<unsigned>(nWeaponClass - WEAPON_CLASS_SINGLE_SABER) < 3)  // the three sabers
+                nResult = static_cast<unsigned char>(nWeaponClass - WEAPON_CLASS_SINGLE_SABER) +
                           CLIENT_ANIMATION_SINGLE_SABER_BURN_DOOR;
             else
                 nResult = SERVER_ANIMATION_DOOR_SABER;
@@ -1975,7 +1980,7 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
             break;
         case SERVER_ANIMATION_DRAW_WEAPON:
             nResult = SERVER_ANIMATION_DRAW_WEAPON;
-            switch (m_nWeaponClass) {
+            switch (nWeaponClass) {
             case WEAPON_CLASS_STUN_BATON:
                 nResult = CLIENT_ANIMATION_STUN_BATON_WIELD_DRAW;
                 break;

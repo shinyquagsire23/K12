@@ -72,29 +72,28 @@ float CSWRumbleMotorData::GetMagnitude(float fSamplePoint, int bLoop)
             fSamplePoint = fSamplePoint - fLast;
     }
 
-    // Scans forward from the cached cursor, then wraps from 0 back up to it; the wrap scan's bound
-    // is the cursor captured before the first scan.
-    int nCurrent = m_nCurrentIndex;
+    // Scans forward from the cached cursor, then wraps from 0 back up to it.
+    int bFound = 0;
     int i;
-
-    for (i = nCurrent; i < nLast; i++) {
-        if (fSamplePoint >= m_paSamplePoints[i] && fSamplePoint < m_paSamplePoints[i + 1])
-            break;
-    }
-
-    if (i >= nLast) {
-        for (i = 0; i < nCurrent; i++) {
-            if (fSamplePoint >= m_paSamplePoints[i] && fSamplePoint < m_paSamplePoints[i + 1])
-                break;
+    for (i = m_nCurrentIndex; !bFound && i < nLast; i++) {
+        if (fSamplePoint >= m_paSamplePoints[i] && fSamplePoint < m_paSamplePoints[i + 1]) {
+            m_nCurrentIndex = i;
+            bFound = 1;
         }
-        if (i >= nCurrent)
-            return 0.0f;
     }
+    for (i = 0; !bFound && i < m_nCurrentIndex; i++) {
+        if (fSamplePoint >= m_paSamplePoints[i] && fSamplePoint < m_paSamplePoints[i + 1]) {
+            m_nCurrentIndex = i;
+            bFound = 1;
+        }
+    }
+    if (!bFound)
+        return 0.0f;
 
-    m_nCurrentIndex = i;
-    return m_paMagnitudes[i] + (m_paMagnitudes[i + 1] - m_paMagnitudes[i]) *
-           ((fSamplePoint - m_paSamplePoints[i]) /
-            (m_paSamplePoints[i + 1] - m_paSamplePoints[i]));
+    int n = m_nCurrentIndex;
+    return m_paMagnitudes[n] + (m_paMagnitudes[n + 1] - m_paMagnitudes[n]) *
+           ((fSamplePoint - m_paSamplePoints[n]) /
+            (m_paSamplePoints[n + 1] - m_paSamplePoints[n]));
 }
 
 CSWRumblePattern::CSWRumblePattern()

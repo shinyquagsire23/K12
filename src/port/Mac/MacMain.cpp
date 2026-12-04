@@ -15,6 +15,11 @@ namespace ASL { namespace SDL { bool SetUseCoreProfile(bool bCore); } }
 #include "port/libcbase.h"
 #include "port/libcstdlib.h"
 
+#include "port/aslpaths.h"
+#if !KOTOR1  // the bundle id is this unit's own, not the shared header's
+static const std::string s_strPreferencesBundleId = "com.aspyr.swkotorii";
+#endif
+
 bool SWGuiGetAutoRun();
 int  GetMiniGamePlayingType();
 void GameGainedFocus();
@@ -43,7 +48,7 @@ int   Ios_forfeitPress;
 #endif
 bool  g_BackButtonEvent;
 #if !KOTOR1
-static std::map<int64_t, TrackedTouch> s_mapTrackedTouches;
+static std::map<int64_ll_t, TrackedTouch> s_mapTrackedTouches;
 static int   s_nTempDisableInteraction;
 static float s_fIosTouchLR;
 static float s_fIosMaxUD;
@@ -51,7 +56,7 @@ static float s_fIosMaxLR;
 static bool  s_bAndroidWindowRevealed;
 static float s_fAutoRunTouchUD;
 static bool  s_bAutoRunTouchMoved;
-static int64_t  s_nPrimaryTouchId = -1;
+static int64_ll_t s_nPrimaryTouchId = -1;
 #endif
 
 static const char* const s_apszLanguageFolders[7] = {
@@ -145,7 +150,7 @@ bool IosGetRelativeTouch(float& fX, float& fY)
     uint64_t nCount = s_mapTrackedTouches.size();
     float fSumX = 0.0f;
     float fSumY = 0.0f;
-    for (std::map<int64_t, TrackedTouch>::iterator it = s_mapTrackedTouches.begin();
+    for (std::map<int64_ll_t, TrackedTouch>::iterator it = s_mapTrackedTouches.begin();
          it != s_mapTrackedTouches.end(); ++it) {
         fSumX += static_cast<float>(it->second.m_nX);
         fSumY += static_cast<float>(it->second.m_nY);
@@ -292,13 +297,21 @@ bool Hooks::PreProcessEvent(SDL_Event& event)
     int nTapX;
     int nMiniGame;
     switch (event.type) {
+    case SDL_KEYUP:
+        if (event.key.keysym.sym == SDLK_AC_BACK) {
+            if (SDL_IsTextInputActive()) {
+                SDL_StopTextInput();
+            } else {
+                g_BackButtonEvent = true;
+                if (GetMiniGamePlayingType())
+                    Ios_escPress = 1;
+            }
+        }
+        return true;
+
     case SDL_WINDOWEVENT:
         printf("SDL_WINDOWEVENT");
         switch (event.window.event) {
-        case SDL_WINDOWEVENT_FOCUS_GAINED:
-            puts("SDL_WINDOWEVENT_FOCUS_GAINED");
-            GameGainedFocus();
-            return false;
         case SDL_WINDOWEVENT_FOCUS_LOST: {
             puts("SDL_WINDOWEVENT_FOCUS_LOST");
             GameLostFocus();
@@ -320,24 +333,16 @@ bool Hooks::PreProcessEvent(SDL_Event& event)
             } while (!bGained);
             return false;
         }
+        case SDL_WINDOWEVENT_FOCUS_GAINED:
+            puts("SDL_WINDOWEVENT_FOCUS_GAINED");
+            GameGainedFocus();
+            return false;
         case SDL_WINDOWEVENT_ENTER:
             RevealAndroidWindowIfNeeded();
             break;
         default:
             printf("Unsupported SDL Window event type: %d", static_cast<int>(event.window.event));
             break;
-        }
-        return true;
-
-    case SDL_KEYUP:
-        if (event.key.keysym.sym == SDLK_AC_BACK) {
-            if (SDL_IsTextInputActive()) {
-                SDL_StopTextInput();
-            } else {
-                g_BackButtonEvent = true;
-                if (GetMiniGamePlayingType())
-                    Ios_escPress = 1;
-            }
         }
         return true;
 
@@ -357,12 +362,12 @@ bool Hooks::PreProcessEvent(SDL_Event& event)
         return true;
 
     case SDL_FINGERDOWN: {
-        for (std::map<int64_t, TrackedTouch>::iterator it = s_mapTrackedTouches.begin();
+        for (std::map<int64_ll_t, TrackedTouch>::iterator it = s_mapTrackedTouches.begin();
              it != s_mapTrackedTouches.end(); ++it) {
         }
         if (SDL_IsTextInputActive())
             SDL_StopTextInput();
-        int64_t nFingerId = event.tfinger.fingerId;
+        int64_ll_t nFingerId = event.tfinger.fingerId;
         if (s_nPrimaryTouchId == -1)
             s_nPrimaryTouchId = nFingerId;
         TrackedTouch touch;
@@ -388,8 +393,8 @@ bool Hooks::PreProcessEvent(SDL_Event& event)
     }
 
     case SDL_FINGERUP: {
-        int64_t nFingerId = event.tfinger.fingerId;
-        std::map<int64_t, TrackedTouch>::iterator it = s_mapTrackedTouches.find(nFingerId);
+        int64_ll_t nFingerId = event.tfinger.fingerId;
+        std::map<int64_ll_t, TrackedTouch>::iterator it = s_mapTrackedTouches.find(nFingerId);
         if (it == s_mapTrackedTouches.end())
             return true;
         s_mapTrackedTouches.erase(it);
@@ -409,8 +414,8 @@ bool Hooks::PreProcessEvent(SDL_Event& event)
     case SDL_FINGERMOTION: {
         int nX = static_cast<int>(event.tfinger.x * 1024.0f);
         int nY = static_cast<int>(event.tfinger.y * 768.0f);
-        int64_t nFingerId = event.tfinger.fingerId;
-        std::map<int64_t, TrackedTouch>::iterator it = s_mapTrackedTouches.find(nFingerId);
+        int64_ll_t nFingerId = event.tfinger.fingerId;
+        std::map<int64_ll_t, TrackedTouch>::iterator it = s_mapTrackedTouches.find(nFingerId);
         if (it == s_mapTrackedTouches.end())
             return true;
         TrackedTouch& touch = it->second;
@@ -561,10 +566,10 @@ unsigned int pressedGamepadButtons;
 unsigned int pressedGamepadButtonsThisFrame;
 int pressedKey;
 std::list<SDL_Joystick*> joysticks;
-unsigned long long ms_per_tick;
-unsigned long long beforeFrame;
-unsigned long long afterFrame;
-unsigned long long frameTime;
+uint64_ll_t ms_per_tick;
+uint64_ll_t beforeFrame;
+uint64_ll_t afterFrame;
+uint64_ll_t frameTime;
 static char s_bMouseDownPending;
 #if defined(K2_QOL_ADVANCED_ROWS) && KOTOR1
 extern bool g_bFrameRateLocked;   // Advanced Graphics' framerate lock (platforms/k1/k1sdl.cpp)
@@ -969,7 +974,7 @@ extern "C" int SDL_main(int argc, char** argv)
 #if !defined(K2_UI_PC) && !defined(K1_UI_XBOX)
     int nMouseButton = -1;
 #endif
-    int64_t nFingerId = -1;
+    int64_ll_t nFingerId = -1;
     int nDownX K2_UNSET;
     int nDownY K2_UNSET;
     while (!g_done) {

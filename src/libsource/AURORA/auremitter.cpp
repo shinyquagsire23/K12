@@ -162,6 +162,7 @@ void PartEmitter::Initialize()
 
 void PartEmitter::AnimateParticles(float fDeltaT)
 {
+    int i;
     // Skip a fading-out emitter until its tile is fully opaque again.
     if (m_pGob != NULL && m_pGob->m_pTileData != NULL && m_pGob->m_pTileData->m_fFade < 1.0f)
         return;
@@ -218,18 +219,15 @@ void PartEmitter::AnimateParticles(float fDeltaT)
                 Vector vDirection(0.0f, 0.0f, 0.0f);
                 pBolt->m_lNextPoints.m_pData[0] = vHere;
                 pBolt->m_lControlPoints.m_pData[0] = vHere;
-                pBolt->m_lNextPoints.m_pData[nSeg + 1] = vTarget;
-                pBolt->m_lControlPoints.m_pData[nSeg + 1] = pBolt->m_lNextPoints.m_pData[nSeg + 1];
+                pBolt->m_lControlPoints.m_pData[nSeg + 1] = pBolt->m_lNextPoints.m_pData[nSeg + 1] = vTarget;
 
-                pBolt->m_lNextTangents.m_pData[0] = vZ * m_fTangentLength;
-                pBolt->m_lControlTangents.m_pData[0] = pBolt->m_lNextTangents.m_pData[0];
-                pBolt->m_lNextTangents.m_pData[nSeg + 1] =
+                pBolt->m_lControlTangents.m_pData[0] = pBolt->m_lNextTangents.m_pData[0] = vZ * m_fTangentLength;
+                pBolt->m_lControlTangents.m_pData[nSeg + 1] = pBolt->m_lNextTangents.m_pData[nSeg + 1] =
                     normalize(m_spTarget.m_pObject->GetPosition() - vHere) * m_fTangentLength;
-                pBolt->m_lControlTangents.m_pData[nSeg + 1] = pBolt->m_lNextTangents.m_pData[nSeg + 1];
 
                 // The bolt body is a cubic Bezier between the two ends, plus the curve's tangent in
                 // the parallel direction list.
-                for (int i = 1; i <= nSeg; i++)
+                for (i = 1; i <= nSeg; i++)
                 {
                     float t = static_cast<float>(i) / static_cast<float>(nSeg + 1);
                     if (t > 1.0f)
@@ -245,8 +243,7 @@ void PartEmitter::AnimateParticles(float fDeltaT)
                                 + vP1 * (3.0f * t * u * u)
                                 + vP2 * (3.0f * t * t * u)
                                 + vTarget * (t * t * t);
-                    pBolt->m_lNextPoints.m_pData[i] = vPos;
-                    pBolt->m_lControlPoints.m_pData[i] = pBolt->m_lNextPoints.m_pData[i];
+                    pBolt->m_lControlPoints.m_pData[i] = pBolt->m_lNextPoints.m_pData[i] = vPos;
 
                     Vector vZDir = m_spTarget.m_pObject->GetOrientation().zdir();
                     Vector vDiv = vTarget + vZDir * m_fTangentLength;
@@ -256,8 +253,7 @@ void PartEmitter::AnimateParticles(float fDeltaT)
                                       + vDiv * (3.0f * t * (2.0f - 3.0f * t))
                                       + vTarget * (3.0f * t * t);
                     vDirection.Normalize();
-                    pBolt->m_lNextTangents.m_pData[i] = vDirection * m_fTangentLength;
-                    pBolt->m_lControlTangents.m_pData[i] = pBolt->m_lNextTangents.m_pData[i];
+                    pBolt->m_lControlTangents.m_pData[i] = pBolt->m_lNextTangents.m_pData[i] = vDirection * m_fTangentLength;
                 }
 
                 Vector vSpan = m_spTarget.m_pObject->GetPosition() - vHere;
@@ -310,7 +306,6 @@ static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v
     float xy = x * y, xz = x * z, wx = x * w;
     float yz = y * z, wy = y * w;
     float wz = z * w;
-    Vector r;
     float m00 = 1.0f - ((yy + zz) + (yy + zz));
     float m01 = (xy - wz) + (xy - wz);
     float m02 = (xz + wy) + (xz + wy);
@@ -320,20 +315,15 @@ static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v
     float m20 = (xz - wy) + (xz - wy);
     float m21 = (yz + wx) + (yz + wx);
     float m22 = 1.0f - ((xx + yy) + (xx + yy));
-    r.x = v.x * m00 + v.y * m01 + v.z * m02;
-    r.y = v.x * m10 + v.y * m11 + v.z * m12;
-    r.z = v.x * m20 + v.y * m21 + v.z * m22;
-    return r;
+    return Vector(v.x * m00 + v.y * m01 + v.z * m02,
+                  v.x * m10 + v.y * m11 + v.z * m12,
+                  v.x * m20 + v.y * m21 + v.z * m22);
 }
 
 // Inverse rotation, spelled as the engine stores it: (-w, x, y, z).
 static inline Quaternion InverseOf(const Quaternion& q)
 {
-#if KOTOR1  // K1 uses the out-of-line operator-
     return -q;
-#else
-    return Quaternion(-q.w, q.x, q.y, q.z);
-#endif
 }
 
 void PartEmitter::moveParticle(Particle* pParticle, float fDeltaT, int nFlag)
@@ -348,11 +338,7 @@ void PartEmitter::moveParticle(Particle* pParticle, float fDeltaT, int nFlag)
     {
         // Rotate the particle's offset out of the previous frame and back into the current one,
         // both about the cached origin.
-#if KOTOR1
         Quaternion qInv = -m_qPrevWorldOrientation;
-#else
-        Quaternion qInv(-m_qPrevWorldOrientation.w, m_qPrevWorldOrientation.x, m_qPrevWorldOrientation.y, m_qPrevWorldOrientation.z);
-#endif
         Quaternion qRel = m_qWorldOrientation * qInv;
         v = RotateVector(pParticle->m_vPosition - m_avVectors[7], qRel) + m_avVectors[6];
     }
@@ -371,16 +357,15 @@ void PartEmitter::moveParticle(Particle* pParticle, float fDeltaT, int nFlag)
         && currentscene->HitCheck(Vector(), pParticle->m_vPosition, &pParticle->m_vPosition,
                                   m_pHitInfo))
     {
-        const Vector& vNormal = m_pHitInfo->m_vHitNormal;
 #if KOTOR1
-        float fDot = dot(vNormal, pParticle->m_vSpreadVelocity);
+        float fDot = dot(m_pHitInfo->m_vHitNormal, pParticle->m_vSpreadVelocity);
 #else
-        float fDot = dot(pParticle->m_vSpreadVelocity, vNormal);
+        float fDot = dot(pParticle->m_vSpreadVelocity, m_pHitInfo->m_vHitNormal);
 #endif
 #if KOTOR1
-        pParticle->m_vSpreadVelocity = (pParticle->m_vSpreadVelocity + vNormal * -2.0f * fDot) * m_fBounceCoeff;
+        pParticle->m_vSpreadVelocity = (pParticle->m_vSpreadVelocity + m_pHitInfo->m_vHitNormal * -2.0f * fDot) * m_fBounceCoeff;
 #else
-        pParticle->m_vSpreadVelocity = (pParticle->m_vSpreadVelocity - vNormal * (2.0f * fDot)) * m_fBounceCoeff;
+        pParticle->m_vSpreadVelocity = (pParticle->m_vSpreadVelocity - m_pHitInfo->m_vHitNormal * (2.0f * fDot)) * m_fBounceCoeff;
 #endif
     }
 }
@@ -395,6 +380,7 @@ static inline float WeatherGridSize() { return 10.0f; }
 
 void PartEmitter::moveParticleStandard(float fDeltaT)
 {
+    int i;
     MdlNodeEmitter* pNode = static_cast<MdlNodeEmitter*>(m_pNode);
 
     if (m_lParticles.m_count >= 1)
@@ -417,32 +403,24 @@ void PartEmitter::moveParticleStandard(float fDeltaT)
         // The wind sample, refreshed once per group of six particles.
         Vector vWind;
 
-        for (int i = 0; i < m_lParticles.m_count; i++)
+        for (i = 0; i < m_lParticles.m_count; i++)
         {
             Particle* pParticle = m_lParticles.m_pData[i];
             if (pParticle->m_bLanded)
                 continue;
 
-            Vector vPos = pParticle->m_vPosition;
+            Vector vPos;
             Vector v;
+            vPos = pParticle->m_vPosition;
             if (nInheriting)
             {
-#if KOTOR1  // K1 recomputes the relative rotation for each of the two rotates
                 Quaternion qRel = m_qWorldOrientation * -m_qPrevWorldOrientation;
-                v = RotateVector(pParticle->m_vPosition - m_avVectors[7], qRel) + m_avVectors[6];
-#else
-                Quaternion qInv(-m_qPrevWorldOrientation.w, m_qPrevWorldOrientation.x, m_qPrevWorldOrientation.y, m_qPrevWorldOrientation.z);
-                Quaternion qRel = m_qWorldOrientation * qInv;
-                v = RotateVector(vPos - m_avVectors[7], qRel) + m_avVectors[6];
-#endif
+                v = RotateVector(pParticle->m_vPosition - m_avVectors[7], qRel);
                 // The spread velocity turns with the emitter, so its particles follow the new
                 // heading.
-#if KOTOR1
                 qRel = m_qWorldOrientation * -m_qPrevWorldOrientation;
                 pParticle->m_vSpreadVelocity = RotateVector(pParticle->m_vSpreadVelocity, qRel);
-#else
-                pParticle->m_vSpreadVelocity = RotateVector(pParticle->m_vSpreadVelocity, qRel);
-#endif
+                v = v + m_avVectors[6];
             }
             else
             {
@@ -500,7 +478,6 @@ void PartEmitter::moveParticleStandard(float fDeltaT)
                 if (currentscene->HitCheck(vPos, pParticle->m_vPosition,
                                            &pParticle->m_vPosition, m_pHitInfo) != 0)
                 {
-                    const Vector& vNormal = m_pHitInfo->m_vHitNormal;
 #ifdef K2_FIX_ENGINE_BUGS
                     float fMagnitude = 0.0f;
 #else
@@ -508,15 +485,8 @@ void PartEmitter::moveParticleStandard(float fDeltaT)
 #endif
 
                     // Bounce mode 2 reflects at the damping factor and re-derives the speed from
-                    // the result; mode 1 below also scales the velocity down.
-                    if (EmitterBounceType == 2)
-                    {
-                        float fDot = dot(pParticle->m_vSpreadVelocity, vNormal);
-                        pParticle->m_vSpreadVelocity =
-                            (pParticle->m_vSpreadVelocity + vNormal * -2.0f * fDot) * m_fBounceCoeff;
-                        fMagnitude = magnitude(pParticle->m_vSpreadVelocity);
-                    }
-                    else if (EmitterBounceType == 1)
+                    // the result; mode 1 also scales the velocity down.
+                    if (EmitterBounceType == 1)
                     {
                         if (m_fBounceCoeff == 0.0f)
                         {
@@ -527,14 +497,21 @@ void PartEmitter::moveParticleStandard(float fDeltaT)
                         }
                         else
                         {
-                            float fDot = dot(pParticle->m_vSpreadVelocity, vNormal);
                             pParticle->m_vSpreadVelocity =
-                                (pParticle->m_vSpreadVelocity + vNormal * -2.0f * fDot) * 0.75f;
+                                (pParticle->m_vSpreadVelocity
+                                 + m_pHitInfo->m_vHitNormal * -2.0f * dot(pParticle->m_vSpreadVelocity, m_pHitInfo->m_vHitNormal)) * 0.75f;
                             pParticle->m_vSpreadVelocity.z = pParticle->m_vSpreadVelocity.z * m_fBounceCoeff * fAlphaMax;
                             fMagnitude = pParticle->m_vSpreadVelocity.x * pParticle->m_vSpreadVelocity.x
                                        + pParticle->m_vSpreadVelocity.y * pParticle->m_vSpreadVelocity.y
                                        + pParticle->m_vSpreadVelocity.z * pParticle->m_vSpreadVelocity.z;
                         }
+                    }
+                    else if (EmitterBounceType == 2)
+                    {
+                        pParticle->m_vSpreadVelocity =
+                            (pParticle->m_vSpreadVelocity
+                             + m_pHitInfo->m_vHitNormal * -2.0f * dot(pParticle->m_vSpreadVelocity, m_pHitInfo->m_vHitNormal)) * m_fBounceCoeff;
+                        fMagnitude = magnitude(pParticle->m_vSpreadVelocity);
                     }
 
                     if (EmitterBounceType == 1)
@@ -542,19 +519,19 @@ void PartEmitter::moveParticleStandard(float fDeltaT)
                         if (fMagnitude < 0.5f)
                             goto reorient;
                     }
-                    else if (acosf(vNormal.x < 0 ? -vNormal.x : vNormal.x) > 0.7853982f
-                             && acosf(vNormal.y < 0 ? -vNormal.y : vNormal.y) > 0.7853982f
+                    else if (acosf(m_pHitInfo->m_vHitNormal.x < 0 ? -m_pHitInfo->m_vHitNormal.x : m_pHitInfo->m_vHitNormal.x) > 0.7853982f
+                             && acosf(m_pHitInfo->m_vHitNormal.y < 0 ? -m_pHitInfo->m_vHitNormal.y : m_pHitInfo->m_vHitNormal.y) > 0.7853982f
                              && fMagnitude < fDt26)
                     {
                     reorient:
                         pParticle->m_bLanded = true;
                         pParticle->m_qOrientation =
-                            RotationArc(Vector(0.0f, 0.0f, 1.0f), vNormal);
-                        pParticle->m_vPosition = pParticle->m_vPosition + vNormal * 0.02f;
-                        pParticle->m_vDirection = vNormal;
+                            RotationArc(Vector(0.0f, 0.0f, 1.0f), m_pHitInfo->m_vHitNormal);
+                        pParticle->m_vPosition = pParticle->m_vPosition + m_pHitInfo->m_vHitNormal * 0.02f;
+                        pParticle->m_vDirection = m_pHitInfo->m_vHitNormal;
                         if (pNode->m_szChunkName[0] != 0)
                             pParticle->m_vPosition =
-                                pParticle->m_vPosition + vNormal * m_fSizeStart;
+                                pParticle->m_vPosition + m_pHitInfo->m_vHitNormal * m_fSizeStart;
                     }
                 }
             }
@@ -600,6 +577,7 @@ void PartEmitter::moveParticleStandard(float fDeltaT)
 
 void PartEmitter::moveParticleP2PBezier(float fDeltaT)
 {
+    int i;
     MdlNodeEmitter* pNode = static_cast<MdlNodeEmitter*>(m_pNode);
     int nInheriting = pNode->m_nEmitterFlags & MdlNodeEmitter::kEmitterInheriting;
 
@@ -624,7 +602,7 @@ void PartEmitter::moveParticleP2PBezier(float fDeltaT)
     int nBouncing = pNode->m_nEmitterFlags & MdlNodeEmitter::kEmitterBouncing;
     float fOneMinusDt = 1.0f - fDeltaT;
 
-    for (int i = 0; i < m_lParticles.m_count; i++)
+    for (i = 0; i < m_lParticles.m_count; i++)
     {
         Particle* pParticle = m_lParticles.m_pData[i];
         Vector vPos = pParticle->m_vPosition;
@@ -632,20 +610,11 @@ void PartEmitter::moveParticleP2PBezier(float fDeltaT)
 
         if (nInheriting)
         {
-#if KOTOR1  // K1 recomputes the relative rotation for each of the two rotates
             Quaternion qRel = m_qWorldOrientation * -m_qPrevWorldOrientation;
-            v = RotateVector(pParticle->m_vPosition - m_avVectors[7], qRel) + m_avVectors[6];
-#else
-            Quaternion qInv(-m_qPrevWorldOrientation.w, m_qPrevWorldOrientation.x, m_qPrevWorldOrientation.y, m_qPrevWorldOrientation.z);
-            Quaternion qRel = m_qWorldOrientation * qInv;
-            v = RotateVector(vPos - m_avVectors[7], qRel) + m_avVectors[6];
-#endif
-#if KOTOR1
+            v = RotateVector(pParticle->m_vPosition - m_avVectors[7], qRel);
             qRel = m_qWorldOrientation * -m_qPrevWorldOrientation;
             pParticle->m_vSpreadVelocity = RotateVector(pParticle->m_vSpreadVelocity, qRel);
-#else
-            pParticle->m_vSpreadVelocity = RotateVector(pParticle->m_vSpreadVelocity, qRel);
-#endif
+            v = v + m_avVectors[6];
         }
         else
         {
@@ -678,7 +647,8 @@ void PartEmitter::moveParticleP2PBezier(float fDeltaT)
         // The two inner control points ride the watched object's forward axis and the
         // emitter's own third axis, each scaled by a handle length.
         Vector vCtrl1 = m_avVectors[6] + m_avVectors[3] * m_fP2PBezier2;
-        Vector vCtrl2 = vTarget + m_spTarget.m_pObject->GetOrientation().zdir() * m_fP2PBezier3;
+        Quaternion qOrientation = m_spTarget.m_pObject->GetOrientation();
+        Vector vCtrl2 = vTarget + qOrientation.zdir() * m_fP2PBezier3;
         Vector vBez = m_avVectors[6] * fA + vCtrl1 * fB + vCtrl2 * fC + vTarget * fD;
 
         // The curve is only one term of the blend. It is damped against the particle's own
@@ -712,15 +682,15 @@ void PartEmitter::moveParticleP2PBezier(float fDeltaT)
             if (currentscene->HitCheck(vPos, vA, &pParticle->m_vPosition,
                                        m_pHitInfo) != 0)
             {
-                const Vector& vNormal = m_pHitInfo->m_vHitNormal;
-                float fDot = dot(pParticle->m_vSpreadVelocity, vNormal);
                 pParticle->m_vSpreadVelocity =
-                    (pParticle->m_vSpreadVelocity + vNormal * (-2.0f * fDot)) * m_fBounceCoeff;
+                    (pParticle->m_vSpreadVelocity
+                     + m_pHitInfo->m_vHitNormal * -2.0f * dot(pParticle->m_vSpreadVelocity, m_pHitInfo->m_vHitNormal))
+                    * m_fBounceCoeff;
 
                 // A nudge off the surface, then the reorient, which lays the particle flat on
                 // the hit normal and has it remember the normal, with a second, longer nudge
                 // for a chunky one.
-                pParticle->m_vPosition = pParticle->m_vPosition + vNormal * 0.005f;
+                pParticle->m_vPosition = pParticle->m_vPosition + m_pHitInfo->m_vHitNormal * 0.005f;
 
                 float fMagSq = pParticle->m_vSpreadVelocity.x * pParticle->m_vSpreadVelocity.x
                              + pParticle->m_vSpreadVelocity.y * pParticle->m_vSpreadVelocity.y
@@ -729,13 +699,13 @@ void PartEmitter::moveParticleP2PBezier(float fDeltaT)
                 {
                     pParticle->m_bLanded = true;
                     pParticle->m_qOrientation =
-                        RotationArc(Vector(0.0f, 0.0f, 1.0f), vNormal);
-                    pParticle->m_vPosition = pParticle->m_vPosition + vNormal * 0.02f;
-                    pParticle->m_vDirection = vNormal;
+                        RotationArc(Vector(0.0f, 0.0f, 1.0f), m_pHitInfo->m_vHitNormal);
+                    pParticle->m_vPosition = pParticle->m_vPosition + m_pHitInfo->m_vHitNormal * 0.02f;
+                    pParticle->m_vDirection = m_pHitInfo->m_vHitNormal;
                 }
                 if (pNode->m_szChunkName[0] != 0)
                     pParticle->m_vPosition =
-                        pParticle->m_vPosition + vNormal * m_fSizeStart;
+                        pParticle->m_vPosition + m_pHitInfo->m_vHitNormal * m_fSizeStart;
             }
         }
     }
@@ -743,6 +713,7 @@ void PartEmitter::moveParticleP2PBezier(float fDeltaT)
 
 void PartEmitter::moveParticleP2PGrav(float fDeltaT)
 {
+    int i;
     MdlNodeEmitter* pNode = static_cast<MdlNodeEmitter*>(m_pNode);
     int nInheriting = pNode->m_nEmitterFlags & MdlNodeEmitter::kEmitterInheriting;
 
@@ -776,7 +747,7 @@ void PartEmitter::moveParticleP2PGrav(float fDeltaT)
     int nBouncing = pNode->m_nEmitterFlags & MdlNodeEmitter::kEmitterBouncing;
     float fOneMinusDt = 1.0f - fDeltaT;
 
-    for (int i = 0; i < m_lParticles.m_count; i++)
+    for (i = 0; i < m_lParticles.m_count; i++)
     {
         Particle* pParticle = m_lParticles.m_pData[i];
         Vector vPos = pParticle->m_vPosition;
@@ -800,7 +771,7 @@ void PartEmitter::moveParticleP2PGrav(float fDeltaT)
         }
         else
         {
-            v = vPos;
+            v = pParticle->m_vPosition;
         }
 
         // For Gob inherit, re-rotate the particle's offset between the cached and current Gob
@@ -902,24 +873,23 @@ void PartEmitter::moveParticleP2PGrav(float fDeltaT)
 
         if (nBouncing)
         {
-            Vector vA = pParticle->m_vPosition;
+            v = pParticle->m_vPosition;
             if (pNode->m_szChunkName[0] != 0)
             {
                 m_pHitInfo->m_ignoreList.SetSize(0);
                 CAurObject* pChunk = static_cast<ChunkyParticle*>(pParticle)->m_pAurObject;
                 if (pChunk != NULL)
                     m_pHitInfo->m_ignoreList.Add(pChunk);
-                vA = pParticle->m_vPosition + (pParticle->m_vPosition - vPos) * m_fSizeStart;
+                v = pParticle->m_vPosition + (pParticle->m_vPosition - vPos) * m_fSizeStart;
             }
 
-            if (currentscene->HitCheck(vPos, vA, &pParticle->m_vPosition,
+            if (currentscene->HitCheck(vPos, v, &pParticle->m_vPosition,
                                        m_pHitInfo) != 0)
             {
-                const Vector& vNormal = m_pHitInfo->m_vHitNormal;
-                float fDot = dot(pParticle->m_vSpreadVelocity, vNormal);
+                float fDot = dot(pParticle->m_vSpreadVelocity, m_pHitInfo->m_vHitNormal);
                 pParticle->m_vSpreadVelocity =
-                    (pParticle->m_vSpreadVelocity + vNormal * (-2.0f * fDot)) * m_fBounceCoeff;
-                pParticle->m_vPosition = pParticle->m_vPosition + vNormal * 0.005f;
+                    (pParticle->m_vSpreadVelocity + m_pHitInfo->m_vHitNormal * (-2.0f * fDot)) * m_fBounceCoeff;
+                pParticle->m_vPosition = pParticle->m_vPosition + m_pHitInfo->m_vHitNormal * 0.005f;
 
                 float fMagSq = pParticle->m_vSpreadVelocity.x * pParticle->m_vSpreadVelocity.x
                              + pParticle->m_vSpreadVelocity.y * pParticle->m_vSpreadVelocity.y
@@ -928,13 +898,13 @@ void PartEmitter::moveParticleP2PGrav(float fDeltaT)
                 {
                     pParticle->m_bLanded = true;
                     pParticle->m_qOrientation =
-                        RotationArc(Vector(0.0f, 0.0f, 1.0f), vNormal);
-                    pParticle->m_vPosition = pParticle->m_vPosition + vNormal * 0.02f;
-                    pParticle->m_vDirection = vNormal;
+                        RotationArc(Vector(0.0f, 0.0f, 1.0f), m_pHitInfo->m_vHitNormal);
+                    pParticle->m_vPosition = pParticle->m_vPosition + m_pHitInfo->m_vHitNormal * 0.02f;
+                    pParticle->m_vDirection = m_pHitInfo->m_vHitNormal;
                 }
                 if (pNode->m_szChunkName[0] != 0)
                     pParticle->m_vPosition =
-                        pParticle->m_vPosition + vNormal * m_fSizeStart;
+                        pParticle->m_vPosition + m_pHitInfo->m_vHitNormal * m_fSizeStart;
             }
         }
     }
@@ -1179,13 +1149,14 @@ void LightningEmitter::InitializeBranch()
 
 void LightningEmitter::UpdateBranches()
 {
+    int i;
     MdlNodeEmitter* pNode = static_cast<MdlNodeEmitter*>(m_pNode->AsMdlNodeEmitter());
     if (pNode->m_nNumBranches == 0)
         return;
 
     m_nActiveBranches = rand_wincompatible() % (pNode->m_nNumBranches + 1);
 
-    for (int i = 0; i < m_nActiveBranches; i++)
+    for (i = 0; i < m_nActiveBranches; i++)
     {
         float fScale = static_cast<float>(rand_wincompatible() % 80) / 100.0f + 0.1f;
 
@@ -1206,7 +1177,7 @@ void LightningEmitter::UpdateBranches()
         Quaternion qBranch = YawPitchRoll(fYaw, 0.0f, fRoll);
 
         m_lBranches.m_pData[i]->m_lControlTangents.m_pData[0] =
-            RotateVector(Vector(m_fJitterAxisX, m_fJitterAxisY, m_fJitterAxisZ) * m_fTangentLength, qBranch);
+            RotateVector(m_fTangentLength * Vector(m_fJitterAxisX, m_fJitterAxisY, m_fJitterAxisZ), qBranch);
 
         if (fScale > 0.5f)
         {
@@ -1231,8 +1202,8 @@ void LightningEmitter::UpdateBranches()
                 Quaternion qSeg = YawPitchRoll(0.0f, static_cast<float>(rand_wincompatible() % 360), 0.0f);
                 Vector vAdj =
                     RotateVector(Vector(m_fJitterAxisX, m_fJitterAxisY, m_fJitterAxisZ) * fSeg, qSeg);
-                float fPush = static_cast<float>(rand_wincompatible() % 25) / 100.0f + 0.25f;
-                Vector vNew = m_lBranches.m_pData[i]->m_lControlPoints.m_pData[0] + vSpan * fPush + vAdj;
+                Vector vNew = m_lBranches.m_pData[i]->m_lControlPoints.m_pData[0] +
+                              vSpan * (static_cast<float>(rand_wincompatible() % 25) / 100.0f + 0.25f) + vAdj;
 
                 m_lBranches.m_pData[i]->m_spTarget.m_pObject->SetPosition(vNew);
                 m_lBranches.m_pData[i]->m_fBirthRate =
@@ -1267,6 +1238,7 @@ void LightningEmitter::UpdateBranches()
 
 void LightningEmitter::UpdateControlPoints()
 {
+    int i;
     float fYawRange = m_fControlPtRadius;
     float fPitchRange = m_fTangentSpread;
     Vector vTarget = m_spTarget.m_pObject->GetPosition();
@@ -1284,7 +1256,9 @@ void LightningEmitter::UpdateControlPoints()
             Vector vLast = m_lControlPoints.m_pData[m_lControlPoints.m_count - 1];
             m_lControlPoints.SetSize(nCount);
             m_lControlTangents.SetSize(nCount);
-            m_lControlPoints.m_pData[nSeg + 1] = vLast;
+            m_lControlPoints.m_pData[nSeg + 1].x = vLast.x;
+            m_lControlPoints.m_pData[nSeg + 1].y = vLast.y;
+            m_lControlPoints.m_pData[nSeg + 1].z = vLast.z;
             m_lPrevPoints.SetSize(nCount);
             m_lNextPoints.SetSize(nCount);
             m_lPrevTangents.SetSize(nCount);
@@ -1318,31 +1292,27 @@ void LightningEmitter::UpdateControlPoints()
         int nSteps = m_lControlPoints.m_count - 1;
         if (nSteps >= 2)
         {
-            for (int i = 1; i < nSteps; i++)
+            for (i = 1; i < m_lControlPoints.m_count - 1; i++)
             {
                 float fT = static_cast<float>(i) / static_cast<float>(nSteps);
                 if (fT > 1.0f)
                     fT = 1.0f;
                 float fU = 1.0f - fT;
 
-                Vector vHead = m_lControlPoints.m_pData[0];
-
-                Vector vUpHead = m_spTarget.m_pObject->GetOrientation().zdir();
-
                 m_lControlPoints.m_pData[i] =
-                    vHead * (fU * fU * fU)
-                  + (vHead + vUp * m_fTangentLength) * (3.0f * fT * fU * fU)
-                  + (m_lControlPoints.m_pData[m_lControlPoints.m_count - 1] + vUpHead * m_fTangentLength)
+                    m_lControlPoints.m_pData[0] * (fU * fU * fU)
+                  + (m_lControlPoints.m_pData[0] + vUp * m_fTangentLength) * (3.0f * fT * fU * fU)
+                  + (m_lControlPoints.m_pData[m_lControlPoints.m_count - 1] +
+                     m_spTarget.m_pObject->GetOrientation().zdir() * m_fTangentLength)
                     * (3.0f * fT * fT * fU)
                   + m_lControlPoints.m_pData[m_lControlPoints.m_count - 1] * (fT * fT * fT);
 
                 // The tangent is the curve's own derivative.
-                Vector vUpHead2 = m_spTarget.m_pObject->GetOrientation().zdir();
-
                 vDir =
-                    vHead * (-3.0f * fU * fU)
-                  + (vHead + vUp * m_fTangentLength) * (3.0f * fU * (1.0f - 3.0f * fT))
-                  + (m_lControlPoints.m_pData[m_lControlPoints.m_count - 1] + vUpHead2 * m_fTangentLength)
+                    m_lControlPoints.m_pData[0] * (-3.0f * fU * fU)
+                  + (m_lControlPoints.m_pData[0] + vUp * m_fTangentLength) * (3.0f * fU * (1.0f - 3.0f * fT))
+                  + (m_lControlPoints.m_pData[m_lControlPoints.m_count - 1] +
+                     m_spTarget.m_pObject->GetOrientation().zdir() * m_fTangentLength)
                     * (3.0f * fT * (2.0f - 3.0f * fT))
                   + m_lControlPoints.m_pData[m_lControlPoints.m_count - 1] * (3.0f * fT * fT);
                 vDir.Normalize();
@@ -1356,7 +1326,7 @@ void LightningEmitter::UpdateControlPoints()
     int nYawRange = static_cast<int>(fYawRange * 100.0f);
     int nPitchRange = static_cast<int>(fPitchRange * 100.0f);
 
-    for (int i = 0; i < m_lControlPoints.m_count; i++)
+    for (i = 0; i < m_lControlPoints.m_count; i++)
     {
         m_lPrevPoints.m_pData[i] = m_lNextPoints.m_pData[i];
         m_lPrevTangents.m_pData[i] = m_lNextTangents.m_pData[i];
@@ -1415,7 +1385,7 @@ void LightningEmitter::UpdateControlPoints()
     float fLo = 0.0f;
     float fHi = 1.0f / static_cast<float>(m_lPrevPoints.m_count - 1);
 
-    for (int i = 1; i < m_lParticles.m_count; i++)
+    for (i = 1; i < m_lParticles.m_count; i++)
     {
         float fT = static_cast<float>(i) / static_cast<float>(m_lParticles.m_count - 1);
 
@@ -1463,6 +1433,7 @@ extern float s_fLightningLimit __attribute__((visibility("hidden")));
 void ConstrainBirthrateLightning(PartEmitter* pEmitter);
 void LightningEmitter::Update(float fDeltaT)
 {
+    int i;
     // Clamp the birthrate once for the whole frame.
     ConstrainBirthrateLightning(this);
 
@@ -1477,7 +1448,7 @@ void LightningEmitter::Update(float fDeltaT)
     // With no birth this frame, or no watched target, retire every particle onto the free list.
     if (nBirth == 0 || m_spTarget.m_pObject == NULL)
     {
-        for (int i = m_lParticles.m_count; i > 0; i--)
+        for (i = m_lParticles.m_count; i > 0; i--)
         {
             Particle* pParticle = m_lParticles.m_pData[i - 1];
             m_lParticles.DelIndex(i - 1);
@@ -1489,7 +1460,7 @@ void LightningEmitter::Update(float fDeltaT)
     // Grow to the birth count, reusing the free list, or trim down to it.
     if (nCount < nBirth)
     {
-        for (int i = nCount; i < nBirth; i++)
+        for (i = nCount; i < nBirth; i++)
         {
             Particle* pParticle;
             if (m_lFreeParticles.m_count > 0)
@@ -1509,7 +1480,7 @@ void LightningEmitter::Update(float fDeltaT)
     else if (nBirth < nCount)
     {
         // The trim runs down to index nBirth inclusive.
-        for (int i = m_lParticles.m_count - 1; i >= nBirth; i--)
+        for (i = m_lParticles.m_count - 1; i >= nBirth; i--)
         {
             Particle* pParticle = m_lParticles.m_pData[i];
             m_lParticles.DelIndex(i);
@@ -1522,7 +1493,7 @@ void LightningEmitter::Update(float fDeltaT)
         m_lParticleOffsets.SetSize(m_lParticles.m_count);
 
     // The per-particle age stepper, and the mode-9 position blend.
-    for (int i = 0; i < m_lParticles.m_count; i++)
+    for (i = 0; i < m_lParticles.m_count; i++)
     {
         Particle* pParticle = m_lParticles.m_pData[i];
 
@@ -1572,7 +1543,7 @@ void LightningEmitter::Update(float fDeltaT)
             UpdateBranches();
             // Every live branch emitter has its bolt clock reset to ours, so the children rebuild
             // on the same frame the parent did.
-            for (int i = 0; i < m_nActiveBranches; i++)
+            for (i = 0; i < m_nActiveBranches; i++)
                 m_lBranches.m_pData[i]->m_fControlPtTimer = m_fControlPtDelay;
             bBranches = true;
         }
@@ -1595,7 +1566,7 @@ void LightningEmitter::Update(float fDeltaT)
             float  fSegLo = 0.0f;
             int    nSeg = 1;
 
-            for (int i = 1; i < nLast; i++)
+            for (i = 1; i < nLast; i++)
             {
                 float fT = static_cast<float>(i) / static_cast<float>(nLast);
                 if (fSegStep < fT)
@@ -1723,7 +1694,7 @@ void LightningEmitter::Update(float fDeltaT)
                 float fSegLo   = 0.0f;
                 int   nSeg     = 1;
 
-                for (int i = 1; i < nLast; i++)
+                for (i = 1; i < nLast; i++)
                 {
                     float fT = static_cast<float>(i) / static_cast<float>(nLast);
                     if (fSegStep < fT)
@@ -1786,8 +1757,8 @@ void LightningEmitter::Update(float fDeltaT)
             Particle* pLast2  = m_lParticles.m_pData[m_lParticles.m_count - 1];
             Vector vEnd = pLast2->m_vPosition;
             int nSegCount = m_lNextPoints.m_count;
-            m_lNextPoints.m_pData[nSegCount - 1] = vEnd;
-            m_lControlPoints.m_pData[nSegCount - 1] = vEnd;
+            m_lNextPoints.m_pData[m_lControlPoints.m_count - 1] = vEnd;
+            m_lControlPoints.m_pData[m_lControlPoints.m_count - 1] = vEnd;
             (void)pFirst2;
 
             float fFade = (m_fControlPtDelay == 0.0f) ? 0.0f : m_fControlPtTimer / m_fControlPtDelay;
@@ -1798,7 +1769,7 @@ void LightningEmitter::Update(float fDeltaT)
             if (nStart < m_lParticles.m_count - 1)
             {
                 float fFadeInv = 1.0f - fFade;
-                for (int i = nStart; i < m_lParticles.m_count - 1; i++)
+                for (i = nStart; i < m_lParticles.m_count - 1; i++)
                 {
                     float fT = (static_cast<float>(i) / static_cast<float>(m_lParticles.m_count - 1) - fSpan)
                              / (1.0f - fSpan);
@@ -1853,7 +1824,8 @@ void LightningEmitter::Update(float fDeltaT)
                 float fLen = sqrtf(vDelta.x * vDelta.x + vDelta.y * vDelta.y
                                  + vDelta.z * vDelta.z);
                 float fRate = m_fLightningScale * m_scale.m_fScale * ((fLen / static_cast<float>(m_lParticles.m_count)) * 0.5f);
-                Vector vDir = normalize(vDelta);
+                Vector vDir;
+                vDir = normalize(vDelta);
                 Vector vSpread(m_fJitterAxisX, m_fJitterAxisY, m_fJitterAxisZ);
                 int  nSteps = static_cast<int>(m_fLightningZigzag);
                 // The yaw axis runs from the emitter's own anchor to the watched target.
@@ -1864,7 +1836,7 @@ void LightningEmitter::Update(float fDeltaT)
                     vDir = vDir * fRate;
 
                     int nRoll = 0;
-                    for (int i = 1; i < m_lParticles.m_count - 1; i++)
+                    for (i = 1; i < m_lParticles.m_count - 1; i++)
                     {
                         if (nSteps != 0)
                         {
@@ -1893,18 +1865,15 @@ void LightningEmitter::Update(float fDeltaT)
                 // Re-anchor each live branch emitter on its particle.
                 if (pNode->m_nNumBranches > 0 && m_lBranches.m_count != 0 && m_nActiveBranches > 0)
                 {
-                    for (int i = 0; i < m_nActiveBranches; i++)
+                    for (i = 0; i < m_nActiveBranches; i++)
                     {
                         int nIdx = m_lBranchStartIndices.m_pData[i];
-                        LightningEmitter* pChild = m_lBranches.m_pData[i];
-                        Vector v = m_lParticleOffsets.m_pData[nIdx]
-                                 + m_lParticles.m_pData[nIdx]->m_vPosition;
-                        pChild->m_lNextPoints.m_pData[0] = v;
-                        pChild->m_lPrevPoints.m_pData[0] = v;
-                        pChild->m_avVectors[6] = v;
-                        pChild->m_vBoltSpan = pChild->m_spTarget.m_pObject->GetPosition()
-                                            - pChild->m_avVectors[6];
-                        pChild->m_vBoltOrigin = pChild->m_avVectors[6];
+                        m_lBranches.m_pData[i]->m_avVectors[6] = m_lBranches.m_pData[i]->m_lPrevPoints.m_pData[0] =
+                            m_lBranches.m_pData[i]->m_lNextPoints.m_pData[0] =
+                                m_lParticleOffsets.m_pData[nIdx] + m_lParticles.m_pData[nIdx]->m_vPosition;
+                        m_lBranches.m_pData[i]->m_vBoltSpan = m_lBranches.m_pData[i]->m_spTarget.m_pObject->GetPosition()
+                                                            - m_lBranches.m_pData[i]->m_avVectors[6];
+                        m_lBranches.m_pData[i]->m_vBoltOrigin = m_lBranches.m_pData[i]->m_avVectors[6];
                     }
                 }
             }
@@ -1928,7 +1897,7 @@ void LightningEmitter::Update(float fDeltaT)
                 if (fSpread >= 0.01 && m_lParticles.m_count > 2)
                 {
                     int nRange = static_cast<int>(fSpread * 100.0f);
-                    for (int i = 1; i < m_lParticles.m_count - 1; i++)
+                    for (i = 1; i < m_lParticles.m_count - 1; i++)
                     {
                         float fSx = vDir.x;
                         float fSy = vDir.y;
@@ -1940,14 +1909,14 @@ void LightningEmitter::Update(float fDeltaT)
                             fSy = -fSy;
                             fSz = -fSz;
                         }
-                        float fR = static_cast<float>((rand_wincompatible() % nRange) * 0.01);
                         Particle* pParticle = m_lParticles.m_pData[i];
+                        float fR = static_cast<float>((rand_wincompatible() % nRange) * 0.01);
                         float fJx = m_scale.m_fScale * (m_fLightningScale * (fSx * fR));
                         float fJy = m_scale.m_fScale * (m_fLightningScale * (fSy * fR));
                         float fJz = m_scale.m_fScale * (m_fLightningScale * (fSz * fR));
-                        pParticle->m_vPosition.x += fJx;
-                        pParticle->m_vPosition.y += fJy;
-                        pParticle->m_vPosition.z += fJz;
+                        m_lParticles.m_pData[i]->m_vPosition =
+                            Vector(pParticle->m_vPosition.x + fJx, pParticle->m_vPosition.y + fJy,
+                                   pParticle->m_vPosition.z + fJz);
                     }
                 }
             }
@@ -1959,10 +1928,16 @@ void LightningEmitter::Update(float fDeltaT)
         // the current one, then carry the child branches along.
         Vector vTarget = m_spTarget.m_pObject->GetPosition();
         Quaternion qArc = RotationArc(m_vBoltSpan, vTarget - m_avVectors[6]);
+#if KOTOR1
         bool bIdentity = (quaternionidentityoptimization != 0)
                       && (qArc.w == 1.0f || qArc.w == -1.0f);
+#else
+        // K2 materialises the whole flag (three `cset`s and an `orr`) ahead of the loops.
+        bool bIdentity = !((quaternionidentityoptimization == 0)
+                           | ((qArc.w != 1.0f) & (qArc.w != -1.0f)));
+#endif
 
-        for (int i = 0; i < m_lParticles.m_count; i++)
+        for (i = 0; i < m_lParticles.m_count; i++)
         {
             Particle* pParticle = m_lParticles.m_pData[i];
             Vector v = pParticle->m_vPosition - m_vBoltOrigin;
@@ -1971,7 +1946,7 @@ void LightningEmitter::Update(float fDeltaT)
             pParticle->m_vPosition = v + m_avVectors[6];
         }
 
-        for (int i = 0; i < m_lControlPoints.m_count; i++)
+        for (i = 0; i < m_lControlPoints.m_count; i++)
         {
             Vector v = m_lControlPoints.m_pData[i] - m_vBoltOrigin;
             if (!bIdentity)
@@ -1986,16 +1961,15 @@ void LightningEmitter::Update(float fDeltaT)
 
         if (pNode->m_nNumBranches > 0 && m_lBranches.m_count != 0 && m_nActiveBranches > 0)
         {
-            for (int i = 0; i < m_nActiveBranches; i++)
+            for (i = 0; i < m_nActiveBranches; i++)
             {
                 int nIdx = m_lBranchStartIndices.m_pData[i];
-                LightningEmitter* pChild = m_lBranches.m_pData[i];
-                Vector v = m_lParticleOffsets.m_pData[nIdx] + m_lParticles.m_pData[nIdx]->m_vPosition;
-                pChild->m_lNextPoints.m_pData[0] = v;
-                pChild->m_lPrevPoints.m_pData[0] = v;
-                pChild->m_avVectors[6] = v;
+                m_lBranches.m_pData[i]->m_avVectors[6] =
+                    m_lBranches.m_pData[i]->m_lPrevPoints.m_pData[0] =
+                        m_lBranches.m_pData[i]->m_lNextPoints.m_pData[0] =
+                            m_lParticles.m_pData[nIdx]->m_vPosition + m_lParticleOffsets.m_pData[nIdx];
 
-                Vector vHere = pChild->m_spTarget.m_pObject->GetPosition() - m_vBoltOrigin;
+                Vector vHere = m_lBranches.m_pData[i]->m_spTarget.m_pObject->GetPosition() - m_vBoltOrigin;
                 if (!bIdentity)
                     vHere = RotateVector(vHere, qArc);
                 m_lBranches.m_pData[i]->m_spTarget.m_pObject->SetPosition(vHere + m_avVectors[6]);
@@ -2010,7 +1984,7 @@ void LightningEmitter::Update(float fDeltaT)
     // rate; otherwise each child advances by this frame's delta.
     if (pNode->m_nNumBranches > 0 && !m_bIsBranch && m_nActiveBranches > 0)
     {
-        for (int i = 0; i < m_nActiveBranches; i++)
+        for (i = 0; i < m_nActiveBranches; i++)
         {
             if (bBranches)
                 m_lBranches.m_pData[i]->Update(m_fLightningDelay + 0.01f);
@@ -2080,6 +2054,13 @@ extern float s_fFountainDefault    __attribute__((visibility("hidden")));
 extern float s_fFountainPacked     __attribute__((visibility("hidden")));
 extern float s_fSingleLimit        __attribute__((visibility("hidden")));
 extern float s_fLightningLimit     __attribute__((visibility("hidden")));
+float s_fSingleLimit        = 17.0f;
+float s_fLightningLimit     = 20.0f;
+float s_fExplosionThreshold = 0.3f;
+float s_fExplosionLow       = 3.0f;
+float s_fExplosionHigh      = 7.0f;
+float s_fFountainDefault    = 10.0f;
+float s_fFountainPacked     = 3.0f;
 #endif
 
 #if defined(K2_MOBILE_OPT) && !KOTOR1
@@ -2145,7 +2126,9 @@ void ConstrainBirthrateFountain(PartEmitter* pEmitter)
     else if (pEmitter->m_fBirthRate > s_fFountainDefault)
         pEmitter->m_fBirthRate = s_fFountainDefault;
 #else
-    float fLimit = pEmitter->m_fLifeExp >= 3.0f ? s_fFountainPacked : s_fFountainDefault;
+    float fLimit = s_fFountainDefault;
+    if (pEmitter->m_fLifeExp >= 3.0f)
+        fLimit = s_fFountainPacked;
 
     ConstrainValue(pEmitter->m_fBirthRate, fLimit);
 #endif
@@ -2153,6 +2136,8 @@ void ConstrainBirthrateFountain(PartEmitter* pEmitter)
     K2_UNUSED(pEmitter);
 #endif
 }
+// EFFECTIVE: K2 armv7 6: the orig selects the offset into the merged limits (`ldr r1, [r1, r2]`, r2 = 4 / 8),
+// ours the address.
 void ConstrainBirthrateExplosion(PartEmitter* pEmitter)
 {
 #ifdef K2_MOBILE_OPT
@@ -2256,6 +2241,7 @@ void SingleEmitter::Update(float fDeltaT)
 
 void FountainEmitter::Update(float fDeltaT)
 {
+    int i;
     ConstrainBirthrateFountain(this);
     float fBirthrate = m_fBirthRate;
 
@@ -2278,7 +2264,7 @@ void FountainEmitter::Update(float fDeltaT)
     // For every live particle, update the trail, then the orientation accumulator spun by the
     // emitter's own rate and wrapped into +-2pi. It is a plain carry, not a clamp, so the overshoot
     // is kept.
-    for (int i = m_lParticles.m_count - 1; i >= 0; i--)
+    for (i = m_lParticles.m_count - 1; i >= 0; i--)
     {
         Particle* pParticle = m_lParticles.m_pData[i];
         if (m_nRenderMode == 9)
@@ -2312,7 +2298,7 @@ void FountainEmitter::Update(float fDeltaT)
         Vector vStep = vDir * (fLength > 0.0f ? 1.0f / fLength : 0.0f);
         int nCount = static_cast<int>(fBirthrate * fLength);
 
-        for (int i = 0; i < nCount; i++)
+        for (i = 0; i < nCount; i++)
         {
             Particle* pParticle;
             if (m_lFreeParticles.m_count > 0)
@@ -2336,16 +2322,16 @@ void FountainEmitter::Update(float fDeltaT)
             // the segment on the first spawn, then one birth-period's worth of travel per spawn.
             if (m_fXSize == 0.0f && m_fYSize == 0.0f)
             {
-                if (m_lParticles.m_count < 2)
-                {
-                    m_lParticles.m_pData[0]->m_vPosition =
-                        m_avVectors[6] - vStep * fLength;
-                }
-                else
+                if (m_lParticles.m_count >= 2)
                 {
                     m_lParticles.m_pData[m_lParticles.m_count - 1]->m_vPosition =
                         m_avVectors[7] - m_avVectors[4]
                         + vStep * (static_cast<float>(i + 1) * fInvBirthrate);
+                }
+                else
+                {
+                    m_lParticles.m_pData[0]->m_vPosition =
+                        m_avVectors[6] - vStep * fLength;
                 }
             }
         }
@@ -2378,7 +2364,7 @@ void FountainEmitter::Update(float fDeltaT)
         m_fBirthTimer = 0.0f;
         return;
     }
-    for (int i = 0; i < static_cast<int>(fBirthrate * m_fBirthTimer) % nMax; i++)
+    for (i = 0; i < static_cast<int>(fBirthrate * m_fBirthTimer) % nMax; i++)
     {
         Particle* pParticle;
         if (m_lFreeParticles.m_count > 0)
@@ -2415,6 +2401,7 @@ void FountainEmitter::Update(float fDeltaT)
 
 void ExplosionEmitter::Update(float fDeltaT)
 {
+    int i;
     ConstrainBirthrateExplosion(this);
     float fBirthrate = m_fBirthRate;
 
@@ -2435,7 +2422,7 @@ void ExplosionEmitter::Update(float fDeltaT)
 
     // For every live particle, update the trail, then the orientation accumulator spun by the
     // emitter's own rate and wrapped into +-2pi. It is a plain carry, not a clamp.
-    for (int i = m_lParticles.m_count - 1; i >= 0; i--)
+    for (i = m_lParticles.m_count - 1; i >= 0; i--)
     {
         if (m_nRenderMode == 9)
             m_lParticles.m_pData[i]->m_vTrailPosition =
@@ -2469,7 +2456,7 @@ void ExplosionEmitter::Update(float fDeltaT)
 
         // The spawn loop is inside the one-shot gate; outside it, an Explosion emitter re-bursts
         // every frame.
-        for (int i = 0; i < nBirthrate; i++)
+        for (i = 0; i < nBirthrate; i++)
         {
             // The free list is used as a stack, its count the top index.
             Particle* pParticle;
@@ -2506,6 +2493,9 @@ extern unsigned char g_adjustWake;
 
 void PartEmitter::RenderFunc()
 {
+    int j;
+    float fT;
+    int i;
     if (m_pGob != 0 && m_pGob->IsForcePushDistortion())
     {
 #if KOTOR1  // K1 only stamps stencil bit 1 (no distortion buffer)
@@ -2621,7 +2611,7 @@ void PartEmitter::RenderFunc()
                                       pLightning->m_lNextPoints.m_pData[0].z * fFrac +
                                       pLightning->m_lPrevTangents.m_pData[0].z * fInv +
                                       pLightning->m_lNextTangents.m_pData[0].z * fFrac);
-                for (int i = 1; i < pLightning->m_lPrevPoints.m_count - 1; i++)
+                for (i = 1; i < pLightning->m_lPrevPoints.m_count - 1; i++)
                 {
                     ASLgl::glVertex3f(pLightning->m_lPrevPoints.m_pData[i].x * fInv +
                                           pLightning->m_lNextPoints.m_pData[i].x * fFrac -
@@ -2687,7 +2677,7 @@ void PartEmitter::RenderFunc()
                 ASLgl::glPointSize(10.0f);
                 ASLgl::glBegin(GL_POINTS);
                 float fInv = 1.0f - fFrac;
-                for (int i = 0; i < pLightning->m_lPrevPoints.m_count; i++)
+                for (i = 0; i < pLightning->m_lPrevPoints.m_count; i++)
                 {
                     ASLgl::glVertex3f(pLightning->m_lPrevPoints.m_pData[i].x * fInv +
                                           pLightning->m_lNextPoints.m_pData[i].x * fFrac,
@@ -2711,9 +2701,9 @@ void PartEmitter::RenderFunc()
                 // The result is discarded.
                 pLightning->m_spTarget.m_pObject->GetPosition();
 
-                for (int i = 1; i < pLightning->m_lPrevPoints.m_count; i++)
+                for (i = 1; i < pLightning->m_lPrevPoints.m_count; i++)
                 {
-                    for (float fT = 0.0f; fT <= 1.0f; fT += 0.05f)
+                    for (fT = 0.0f; fT <= 1.0f; fT += 0.05f)
                     {
                         if (fT > 1.0f)
                             fT = 1.0f;
@@ -2724,30 +2714,21 @@ void PartEmitter::RenderFunc()
                         float fW2 = 3.0f * fT * fT * fU;
                         float fW3 = fT * fT * fT;
 
-                        const Vector& vA0 = pLightning->m_lPrevPoints.m_pData[i - 1];
-                        const Vector& vB0 = pLightning->m_lNextPoints.m_pData[i - 1];
-                        const Vector& vC0 = pLightning->m_lPrevTangents.m_pData[i - 1];
-                        const Vector& vD0 = pLightning->m_lNextTangents.m_pData[i - 1];
-                        const Vector& vA1 = pLightning->m_lPrevPoints.m_pData[i];
-                        const Vector& vB1 = pLightning->m_lNextPoints.m_pData[i];
-                        const Vector& vC1 = pLightning->m_lPrevTangents.m_pData[i];
-                        const Vector& vD1 = pLightning->m_lNextTangents.m_pData[i];
+                        float fP0x = pLightning->m_lPrevPoints.m_pData[i - 1].x * fInv + pLightning->m_lNextPoints.m_pData[i - 1].x * fFrac;
+                        float fP0y = pLightning->m_lPrevPoints.m_pData[i - 1].y * fInv + pLightning->m_lNextPoints.m_pData[i - 1].y * fFrac;
+                        float fP0z = pLightning->m_lPrevPoints.m_pData[i - 1].z * fInv + pLightning->m_lNextPoints.m_pData[i - 1].z * fFrac;
+                        float fP1x = pLightning->m_lPrevPoints.m_pData[i].x * fInv + pLightning->m_lNextPoints.m_pData[i].x * fFrac;
+                        float fP1y = pLightning->m_lPrevPoints.m_pData[i].y * fInv + pLightning->m_lNextPoints.m_pData[i].y * fFrac;
+                        float fP1z = pLightning->m_lPrevPoints.m_pData[i].z * fInv + pLightning->m_lNextPoints.m_pData[i].z * fFrac;
+                        float fH1x = pLightning->m_lPrevTangents.m_pData[i].x * fInv + pLightning->m_lNextTangents.m_pData[i].x * fFrac;
+                        float fH1y = pLightning->m_lPrevTangents.m_pData[i].y * fInv + pLightning->m_lNextTangents.m_pData[i].y * fFrac;
+                        float fH1z = pLightning->m_lPrevTangents.m_pData[i].z * fInv + pLightning->m_lNextTangents.m_pData[i].z * fFrac;
 
-                        float fP0x = vA0.x * fInv + vB0.x * fFrac;
-                        float fP0y = vA0.y * fInv + vB0.y * fFrac;
-                        float fP0z = vA0.z * fInv + vB0.z * fFrac;
-                        float fP1x = vA1.x * fInv + vB1.x * fFrac;
-                        float fP1y = vA1.y * fInv + vB1.y * fFrac;
-                        float fP1z = vA1.z * fInv + vB1.z * fFrac;
-                        float fH1x = vC1.x * fInv + vD1.x * fFrac;
-                        float fH1y = vC1.y * fInv + vD1.y * fFrac;
-                        float fH1z = vC1.z * fInv + vD1.z * fFrac;
-
-                        ASLgl::glVertex3f(fP0x * fW0 + (fP0x + vC0.x * fInv + vD0.x * fFrac) * fW1 +
+                        ASLgl::glVertex3f(fP0x * fW0 + (fP0x + pLightning->m_lPrevTangents.m_pData[i - 1].x * fInv + pLightning->m_lNextTangents.m_pData[i - 1].x * fFrac) * fW1 +
                                               (fP1x - fH1x) * fW2 + fP1x * fW3,
-                                          fP0y * fW0 + (fP0y + vC0.y * fInv + vD0.y * fFrac) * fW1 +
+                                          fP0y * fW0 + (fP0y + pLightning->m_lPrevTangents.m_pData[i - 1].y * fInv + pLightning->m_lNextTangents.m_pData[i - 1].y * fFrac) * fW1 +
                                               (fP1y - fH1y) * fW2 + fP1y * fW3,
-                                          fP0z * fW0 + (fP0z + vC0.z * fInv + vD0.z * fFrac) * fW1 +
+                                          fP0z * fW0 + (fP0z + pLightning->m_lPrevTangents.m_pData[i - 1].z * fInv + pLightning->m_lNextTangents.m_pData[i - 1].z * fFrac) * fW1 +
                                               (fP1z - fH1z) * fW2 + fP1z * fW3);
                     }
                 }
@@ -2773,14 +2754,14 @@ void PartEmitter::RenderFunc()
                 ASLgl::glDisable(GL_LIGHTING);
                 ASLgl::glDisable(GL_TEXTURE_2D);
 
-                for (int i = 0; i < pLightning->m_nActiveBranches; i++)
+                for (i = 0; i < pLightning->m_nActiveBranches; i++)
                 {
                     float fInv = 1.0f - fFrac;
 
                     ASLgl::glColor3f(1.0f, 0.0f, 0.0f);
                     ASLgl::glPointSize(10.0f);
                     ASLgl::glBegin(GL_POINTS);
-                    for (int j = 0; j < pLightning->m_lBranches.m_pData[i]->m_lPrevPoints.m_count; j++)
+                    for (j = 0; j < pLightning->m_lBranches.m_pData[i]->m_lPrevPoints.m_count; j++)
                     {
                         ASLgl::glVertex3f(
                             pLightning->m_lBranches.m_pData[i]->m_lPrevPoints.m_pData[j].x * fInv +
@@ -2806,9 +2787,9 @@ void PartEmitter::RenderFunc()
                     // Discarded result, as in the parent's arm.
                     pLightning->m_lBranches.m_pData[i]->m_spTarget.m_pObject->GetPosition();
 
-                    for (int j = 1; j < pLightning->m_lBranches.m_pData[i]->m_lPrevPoints.m_count; j++)
+                    for (j = 1; j < pLightning->m_lBranches.m_pData[i]->m_lPrevPoints.m_count; j++)
                     {
-                        for (float fT = 0.0f; fT <= 1.0f; fT += 0.05f)
+                        for (fT = 0.0f; fT <= 1.0f; fT += 0.05f)
                         {
                             if (fT > 1.0f)
                                 fT = 1.0f;
@@ -2871,7 +2852,7 @@ void PartEmitter::RenderFunc()
             {
                 if (pLightning->m_nActiveBranches > 0)
                 {
-                    for (int i = 0; i < pLightning->m_nActiveBranches; i++)
+                    for (i = 0; i < pLightning->m_nActiveBranches; i++)
                         pLightning->m_lBranches.m_pData[i]->RenderLinked();
                 }
             }
@@ -2936,10 +2917,21 @@ void PartEmitter::RenderLinked()
 #if KOTOR1  // K1 composes each particle's sprite-frame spin with a copy of the camera orientation
     Quaternion qCamera;
     Quaternion qFrame;
+#else
+    // K2 takes the camera orientation's three rows as world-space axes before the empty early-out;
+    // row 2 is the ribbon's frame axis.
+    Vector vAxisX = CurrentCamera->m_qOrientation.xdir();
+    Vector vAxisY;
+    vAxisY = CurrentCamera->m_qOrientation.ydir();
+    Vector vAxisZ = CurrentCamera->m_qOrientation.zdir();
+    float fFPS = m_fFPS;
+    MdlNodeEmitter* pNode = static_cast<MdlNodeEmitter*>(m_pNode);
+    List<Vector> lPositions;
 #endif
     if (m_lParticles.m_count == 0)
         return;
 
+#if KOTOR1
     MdlNodeEmitter* pNode = static_cast<MdlNodeEmitter*>(m_pNode);
 
     // The camera orientation, copied once here after the empty early-out. Only its matrix rows
@@ -2948,6 +2940,7 @@ void PartEmitter::RenderLinked()
     float fFPS = m_fFPS;
 
     List<Vector> lPositions;
+#endif
     float fScale;
     float fFade;
     float fFrameStep;
@@ -2955,13 +2948,15 @@ void PartEmitter::RenderLinked()
     int nYGrid;
     float fInvXGrid;
     float fInvYGrid;
-    unsigned char bBlendWasEnabled;
+    int bBlendWasEnabled;
     float fTileAlpha;
     float fGobAlpha;
+#if KOTOR1
     Vector vAxisX;
     Vector vAxisY;
     Vector vAxisZ;
-    int nVert;
+#endif
+    unsigned int nVert;
     LightningEmitter* pLightning = AsLightningEmitter();
 
     // The per-particle ribbon positions are the particle's own position, plus the bolt's fragment
@@ -3023,14 +3018,14 @@ void PartEmitter::RenderLinked()
     // additive arm saves and restores the fog state, not the blend cap the first two arms touch:
     // additive particle drawing turns fog off and puts it back.
     bBlendWasEnabled = 0;
-    if (m_nBlendMode == 1)
+    if (m_nBlendMode == 0)
+    {
+        GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
+    }
+    else if (m_nBlendMode == 1)
     {
         GLRender::Disable(Aurora::kCapBlend);
         GLRender::Enable(Aurora::kCapAlphaTest);
-    }
-    else if (m_nBlendMode == 0)
-    {
-        GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
     }
     else
     {
@@ -3045,17 +3040,17 @@ void PartEmitter::RenderLinked()
     fTileAlpha = GetTileAlpha();
     fGobAlpha = GetGobAlpha();
 
+#if KOTOR1
     // The camera orientation's three rows as world-space axes; row 2 is the ribbon's frame axis.
     vAxisX = qCam.xdir();
     vAxisY = qCam.ydir();
     vAxisZ = qCam.zdir();
+#endif
 
     nVert = 0;
     int i;
     for (i = 0; i < m_lParticles.m_count; i++)
     {
-        Particle* pParticle = m_lParticles.m_pData[i];
-
         // The particle's colour, its secondary alpha value and its two ribbon widths.
         Vector vColor;
         float fAlpha;
@@ -3073,7 +3068,7 @@ void PartEmitter::RenderLinked()
         else
         {
             float fT = (m_nGradientMode == 6) ? static_cast<float>(i) * fFrameStep
-                                          : pParticle->m_fAge * fFrameStep;
+                                          : m_lParticles.m_pData[i]->m_fAge * fFrameStep;
             if (m_fPercentStart == 255.0f)
             {
                 vColor = Interpolate(m_avVectors[9], m_avVectors[8], fT);
@@ -3148,8 +3143,8 @@ void PartEmitter::RenderLinked()
             float fScreenY = vDir.x * vAxisY.x + vDir.y * vAxisY.y + vDir.z * vAxisY.z;
             float fLen = __builtin_sqrtf(fScreenX * fScreenX + fScreenY * fScreenY);
 
-            int nFrame = static_cast<int>(fInvXGrid * static_cast<float>(pParticle->m_nFrame));
-            int nRemainder = pParticle->m_nFrame - nXGrid * nFrame;
+            int nFrame = static_cast<int>(fInvXGrid * static_cast<float>(m_lParticles.m_pData[i]->m_nFrame));
+            int nRemainder = m_lParticles.m_pData[i]->m_nFrame - nXGrid * nFrame;
 
             // Rotate back out to world space, the direction and its perpendicular in the screen
             // plane. A degenerate segment leaves the two camera rows untouched.
@@ -3177,19 +3172,18 @@ void PartEmitter::RenderLinked()
             float fU1 = static_cast<float>(nRemainder) * fInvXGrid;
             float fV0 = 1.0f - static_cast<float>(nFrame + 1) * fInvYGrid;
             float fV1 = 1.0f - static_cast<float>(nFrame) * fInvYGrid;
-            particlePool[nVert + 0].color = nColor;
-            particlePool[nVert + 1].color = nColor;
-            particlePool[nVert + 2].color = nColor;
-            particlePool[nVert + 3].color = nColor;
+            for (int k = 0; k < 4; k++)
+                particlePool[nVert + k].color = nColor;
 
             // Vertex 0: the previous segment's own seam vertex, or, for the very first segment,
             // built from the particle position.
             Vector v0;
-            if (nVert == 0)
+            if (i == 0)
                 v0 = vP0 + vOffAcross - vOffAlong;
             else
-                v0 = Vector(particlePool[nVert - 3].pos[0], particlePool[nVert - 3].pos[1],
-                            particlePool[nVert - 3].pos[2]);
+                v0 = Vector(particlePool[static_cast<int>(nVert) - 3].pos[0],
+                            particlePool[static_cast<int>(nVert) - 3].pos[1],
+                            particlePool[static_cast<int>(nVert) - 3].pos[2]);
             particlePool[nVert + 0].pos[0] = v0.x;
             particlePool[nVert + 0].pos[1] = v0.y;
             particlePool[nVert + 0].pos[2] = v0.z;
@@ -3213,11 +3207,12 @@ void PartEmitter::RenderLinked()
             // Vertex 3: the mirror of vertex 0 (read back out of the pool), and the next segment's
             // vertex 0, the strip's shared seam.
             Vector v3;
-            if (nVert == 0)
-                v3 = vP0 - vOffAcross - vOffAlong;
+            if (i != 0)
+                v3 = Vector(particlePool[static_cast<int>(nVert) - 2].pos[0],
+                            particlePool[static_cast<int>(nVert) - 2].pos[1],
+                            particlePool[static_cast<int>(nVert) - 2].pos[2]);
             else
-                v3 = Vector(particlePool[nVert - 2].pos[0], particlePool[nVert - 2].pos[1],
-                            particlePool[nVert - 2].pos[2]);
+                v3 = vP0 - vOffAcross - vOffAlong;
             particlePool[nVert + 3].pos[0] = v3.x;
             particlePool[nVert + 3].pos[1] = v3.y;
             particlePool[nVert + 3].pos[2] = v3.z;
@@ -3245,6 +3240,7 @@ float cosineLUT(float f);
 
 void PartEmitter::RenderMotionBlurred()
 {
+    int i;
     static RenderVertexVTC* particlePool = new RenderVertexVTC[1000];
     static unsigned int poolSize = 1000;
 
@@ -3258,9 +3254,9 @@ void PartEmitter::RenderMotionBlurred()
     Quaternion qFrame;
 #endif
 
-    int nCount = m_lParticles.m_count;
-    if (nCount == 0)
+    if (m_lParticles.m_count == 0)
         return;
+    const float fFPS = m_fFPS;
 
     MdlNodeEmitter* pNode = static_cast<MdlNodeEmitter*>(m_pNode);
     Vector vAxisX = CurrentCamera->m_qOrientation.xdir();
@@ -3271,10 +3267,10 @@ void PartEmitter::RenderMotionBlurred()
 
     // The shared pool is grown to `count * 8` vertices and kept; only the first `poolSize` hold
     // valid data, so the copy stops at the old size.
-    if (poolSize < static_cast<unsigned int>(nCount * 4))
+    if (poolSize < static_cast<unsigned int>(m_lParticles.m_count * 4))
     {
         unsigned int nOldSize = poolSize;
-        poolSize = static_cast<unsigned int>(nCount * 8);
+        poolSize = static_cast<unsigned int>(m_lParticles.m_count * 8);
         particlePool = ResizeEmitterPool(particlePool, nOldSize, poolSize);
     }
 
@@ -3284,7 +3280,7 @@ void PartEmitter::RenderMotionBlurred()
     if (m_pGob != NULL && m_pGob->m_fObjectScale != 1.0f)
         fScale = m_pGob->m_fObjectScale;
 
-    float fFade = m_fFPS > 0.0f ? 1.0f / m_fFPS : 0.0f;
+    float fFade = fFPS > 0.0f ? 1.0f / fFPS : 0.0f;
 
     m_pParticleMaterial->BindTexture0();
     m_pParticleMaterial->SetBlendingMode(0);
@@ -3299,7 +3295,7 @@ void PartEmitter::RenderMotionBlurred()
     // quantum.
     float fFrameStep;
     if (m_nGradientMode == 6)
-        fFrameStep = 1.0f / static_cast<float>(nCount);
+        fFrameStep = 1.0f / static_cast<float>(m_lParticles.m_count);
     else
         fFrameStep = m_fLifeExp > 0.0f ? 1.0f / m_fLifeExp : 0.01f;
 
@@ -3315,7 +3311,7 @@ void PartEmitter::RenderMotionBlurred()
     GLRender::Disable(Aurora::kCapAlphaTest);
     GLRender::Disable(Aurora::kCapCullFace);
 
-    unsigned char bBlendWasEnabled;
+    int bBlendWasEnabled;
     if (m_nBlendMode == 0)
     {
         GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
@@ -3336,13 +3332,13 @@ void PartEmitter::RenderMotionBlurred()
 
     updateParticleFrame(fFade);
     particlecount += m_lParticles.m_count;
-    float fInvYGrid = nYGrid != 0 ? 1.0f / fYGrid : 1.0f;
 
     float fTileAlpha = GetTileAlpha();
     float fGobAlpha = GetGobAlpha();
 
-    for (int i = nCount - 1; i >= 0; i--)
+    for (i = m_lParticles.m_count - 1; i >= 0; i--)
     {
+        float fInvYGrid = nYGrid != 0 ? 1.0f / fYGrid : 1.0f;
         Particle* pParticle = m_lParticles.m_pData[i];
 
         // The particle's color, its alpha and its two ribbon widths.
@@ -3416,7 +3412,8 @@ void PartEmitter::RenderMotionBlurred()
 
         // The per-particle sprite-frame orientation, from the camera's forward axis and the
         // particle's own spin angle. Its result is unused; the construction is the statement.
-        Vector vAxis = normalize(vAxisZ);
+        Vector vAxis;
+        vAxis = normalize(vAxisZ);
         float fSin = sineLUT(pParticle->m_fRotation * 0.5f);
         float fCos = cosineLUT(pParticle->m_fRotation * 0.5f);
 #if KOTOR1  // the product is unused too, but K1's operator* is out of line, so the call stays
@@ -3456,14 +3453,19 @@ void PartEmitter::RenderMotionBlurred()
         unsigned int nBaseColor = static_cast<unsigned int>(vColor.x * 255.0f)
                                 | (static_cast<unsigned int>(vColor.y * 255.0f) << 8)
                                 | (static_cast<unsigned int>(vColor.z * 255.0f) << 16);
+        int nVert = i * 4;
+        unsigned int nHeadColor = nBaseColor
+                | (static_cast<unsigned int>(fGobAlpha * (fTileAlpha * fAlpha) * 255.0f) << 24);
+        for (int j = 0; j < 2; j++)
+            particlePool[nVert + j].color = nHeadColor;
         // The trail pair is faded by how far the particle travelled this frame.
         float fBlur = fBlurWidth / fDivisor * 2.0f;
         if (fBlur > 1.0f)
             fBlur = 1.0f;
-        unsigned int nHeadColor = nBaseColor
-                | (static_cast<unsigned int>(fGobAlpha * (fTileAlpha * fAlpha) * 255.0f) << 24);
         unsigned int nTailColor = nBaseColor
                 | (static_cast<unsigned int>(fGobAlpha * (fTileAlpha * (fAlpha * fBlur)) * 255.0f) << 24);
+        for (int j = 2; j < 4; j++)
+            particlePool[nVert + j].color = nTailColor;
 
         // In the frame's texcoords, u walks the sprite grid's columns within one frame and v picks
         // the frame row (bottom-up).
@@ -3471,12 +3473,6 @@ void PartEmitter::RenderMotionBlurred()
         float fU1 = static_cast<float>(nRemainder) * fInvXGrid;
         float fV0 = 1.0f - static_cast<float>(nFrame + 1) * fInvYGrid;
         float fV1 = 1.0f - static_cast<float>(nFrame) * fInvYGrid;
-
-        int nVert = i * 4;
-        particlePool[nVert + 0].color = nHeadColor;
-        particlePool[nVert + 1].color = nHeadColor;
-        particlePool[nVert + 2].color = nTailColor;
-        particlePool[nVert + 3].color = nTailColor;
 
         Vector vPos = pParticle->m_vPosition;
         Vector vPrev = pParticle->m_vTrailPosition;
@@ -3511,9 +3507,9 @@ void PartEmitter::RenderMotionBlurred()
     }
 
 #if !KOTOR1  // K1 keeps no draw counters
-    countfaces += nCount;
+    countfaces += m_lParticles.m_count;
 #endif
-    GLRender::RenderObjectsVTCQuadUP(particlePool, nCount * 4);
+    GLRender::RenderObjectsVTCQuadUP(particlePool, m_lParticles.m_count * 4);
 
     RenderInterface::SetDepthMask(1);
     GLRender::Enable(Aurora::kCapLighting);
@@ -3536,6 +3532,7 @@ void PartEmitter::RenderStandard()
     // Frame blending draws the whole particle set once per sprite frame, five frames deep.
     int nPassCount = pNode->m_bFrameBlending ? 5 : 1;
     unsigned int nNodeFlags = pNode->m_nEmitterFlags;
+    const float fFPS = m_fFPS;
 
     if (renderemitterspheres)
         RenderBoundingSphere();
@@ -3556,7 +3553,7 @@ void PartEmitter::RenderStandard()
     if (m_pGob != NULL && m_pGob->m_fObjectScale != 1.0f)
         fScale = m_pGob->m_fObjectScale;
 
-    float fFade = m_fFPS > 0.0f ? 1.0f / m_fFPS : 0.0f;
+    float fFade = fFPS > 0.0f ? 1.0f / fFPS : 0.0f;
 
     m_pParticleMaterial->BindTexture0();
     m_pParticleMaterial->SetBlendingMode(0);
@@ -3568,13 +3565,13 @@ void PartEmitter::RenderStandard()
     int nMode = m_nRenderMode;
     if (nMode == 1)
     {
+        vAxisZ = CurrentCamera->m_qOrientation.zdir();
         qOrient = CurrentCamera->m_qOrientation;
-        vAxisZ = qOrient.zdir();
     }
     else if (nMode == 2)
     {
+        vAxisZ = m_qWorldOrientation.zdir();
         qOrient = m_qWorldOrientation;
-        vAxisZ = qOrient.zdir();
     }
     else if (nMode == 3)
     {
@@ -3582,8 +3579,8 @@ void PartEmitter::RenderStandard()
     }
     else
     {
+        vAxisZ = CurrentCamera->m_qOrientation.zdir();
         qOrient = CurrentCamera->m_qOrientation;
-        vAxisZ = qOrient.zdir();
         // The world-forward dot of the Y axis; a negative result flips the flat-billboard arm's
         // up axis.
         Vector vForward = { 0.0f, 0.0f, 1.0f };
@@ -3613,14 +3610,14 @@ void PartEmitter::RenderStandard()
     }
 
     unsigned char bBlendWasEnabled = 0;
-    if (m_nBlendMode == 1)
+    if (m_nBlendMode == 0)
+    {
+        GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
+    }
+    else if (m_nBlendMode == 1)
     {
         GLRender::Disable(Aurora::kCapBlend);
         GLRender::Enable(Aurora::kCapAlphaTest);
-    }
-    else if (m_nBlendMode == 0)
-    {
-        GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
     }
     else
     {
@@ -3657,7 +3654,8 @@ void PartEmitter::RenderStandard()
     int nFrameA = 0;
     int nFrameB = 0;
 
-    for (int nPass = 0; nPass < nPassCount; nPass++)
+    int nPass;
+    for (nPass = 0; nPass < nPassCount; nPass++)
     {
         CurrentCamera->m_qOrientation.zdir();
         int nVert = m_lParticles.m_count * 4 - 4;
@@ -3845,6 +3843,8 @@ void PartEmitter::RenderStandard()
                        | (static_cast<int>(vColor.y * 255.0f) << 8)
                        | (static_cast<int>(vColor.z * 255.0f) << 16)
                        | (static_cast<int>(fGobAlpha * (fTileAlpha * (fAlpha * fBlend)) * 255.0f) << 24);
+            for (int j = 0; j < 4; j++)
+                particlePool[nVert + j].color = nColor;
 
             Vector vA = vRight * fWidthU;
             Vector vB = vUp * fWidthV;
@@ -3853,11 +3853,6 @@ void PartEmitter::RenderStandard()
             float fU1 = fInvXGrid * static_cast<float>(nRemainder + 1);
             float fV0 = 1.0f - fInvYGrid * static_cast<float>(nFrame);
             float fV1 = 1.0f - fInvYGrid * static_cast<float>(nFrame + 1);
-
-            particlePool[nVert + 0].color = nColor;
-            particlePool[nVert + 1].color = nColor;
-            particlePool[nVert + 2].color = nColor;
-            particlePool[nVert + 3].color = nColor;
 
             Vector vPos = pParticle->m_vPosition;
 
@@ -3925,6 +3920,7 @@ void PartEmitter::RenderStandard()
 
 void PartEmitter::RenderNothing()
 {
+    int64_t i;
     // A fading-out emitter draws nothing until it is opaque.
     if (m_pGob != NULL && m_pGob->m_pTileData != NULL && m_pGob->m_pTileData->m_fFade < 1.0f)
         return;
@@ -3932,24 +3928,21 @@ void PartEmitter::RenderNothing()
     if (renderemitterspheres)
         RenderBoundingSphere();
 
-    if (m_lParticles.m_count > 0)
+    for (i = 0; i < m_lParticles.m_count; i++)
     {
-        for (int64_t i = 0; i < m_lParticles.m_count; i++)
-        {
-            ChunkyParticle* pParticle =
-                static_cast<ChunkyParticle*>(m_lParticles.m_pData[i]);
-            if (pParticle->m_pAurObject == NULL)
-                continue;
+        ChunkyParticle* pParticle =
+            static_cast<ChunkyParticle*>(m_lParticles.m_pData[i]);
+        if (pParticle->m_pAurObject == NULL)
+            continue;
 
-            pParticle->m_pAurObject->SetPosition(pParticle->m_vPosition);
+        pParticle->m_pAurObject->SetPosition(pParticle->m_vPosition);
 
-            // A non-spinning emitter never touches the orientation.
-            if (m_fParticleRot == 0.0f || pParticle->m_bLanded)
-                continue;
+        // A non-spinning emitter never touches the orientation.
+        if (m_fParticleRot == 0.0f || pParticle->m_bLanded)
+            continue;
 
-            pParticle->m_pAurObject->SetOrientation(
-                Quaternion(pParticle->m_vDirection, pParticle->m_fRotation));
-        }
+        pParticle->m_pAurObject->SetOrientation(
+            Quaternion(pParticle->m_vDirection, pParticle->m_fRotation));
     }
 }
 
@@ -4028,6 +4021,7 @@ char* aurstartlog(char* pszName)
 
 void PartEmitter::CalculateRadius()
 {
+    int i;
     if (m_pGob != 0 && m_pGob->m_pModel != 0 && (m_pGob->m_pModel->m_nFlags & 1) != 0)
     {
         m_fRadius = 10000.0f;
@@ -4072,7 +4066,7 @@ void PartEmitter::CalculateRadius()
     m_fRadius = 1.15f * (fDiag + (fTerm + fVel + __builtin_sqrtf(fHalfA * fHalfA + fPick * fPick)));
 
     // Grow the estimate so it reaches every live particle's own aurora object.
-    for (int i = 0; i < m_lParticles.m_count; i++)
+    for (i = 0; i < m_lParticles.m_count; i++)
     {
         ChunkyParticle* pChunky = m_lParticles.m_pData[i]->AsChunkyParticle();
         if (pChunky == 0)
@@ -4142,16 +4136,17 @@ void PartEmitter::chkParticleLife(float fDeltaT)
 
 void PartEmitter::updateParticleFrame(float fDeltaT)
 {
+    int i;
     MdlNodeEmitter* pNode = static_cast<MdlNodeEmitter*>(m_pNode);
     // The frame range is a span, not an interval, so it holds |first - last| + 1 frames.
     int nRange = static_cast<int>(m_fFrameEnd - m_fFrameStart);
     if (nRange < 0)
         nRange = -nRange;
     nRange += 1;
-    bool bRandom = pNode->m_flags.m_bRandom;
-    bool bRandomOrder = pNode->m_flags.m_bRandomOrder;
+    int bRandom = pNode->m_flags.m_bRandom;
+    int bRandomOrder = pNode->m_flags.m_bRandomOrder;
 
-    for (int i = 0; i < m_lParticles.m_count; i++)
+    for (i = 0; i < m_lParticles.m_count; i++)
     {
         Particle* pParticle = m_lParticles.m_pData[i];
 
@@ -4185,11 +4180,9 @@ void PartEmitter::updateParticleFrame(float fDeltaT)
                     if (bRandom)
                     {
                         pParticle->m_fFrameTime += static_cast<float>(nSteps) * fDeltaT;
-                        if (m_fFrameEnd > static_cast<float>(nFrame))
+                        while (m_fFrameEnd > static_cast<float>(nFrame))
                         {
-                            do {
-                                nFrame += nLast - nFirst + 1;
-                            } while (m_fFrameEnd > static_cast<float>(nFrame));
+                            nFrame += nLast - nFirst + 1;
                             pParticle->m_nFrame = nFrame;
                         }
                     }
@@ -4217,11 +4210,9 @@ void PartEmitter::updateParticleFrame(float fDeltaT)
                     if (bRandom)
                     {
                         pParticle->m_fFrameTime += static_cast<float>(nSteps) * fDeltaT;
-                        if (nFrame > nFirst)
+                        while (nFrame > nFirst)
                         {
-                            do {
-                                nFrame -= nFirst - nLast + 1;
-                            } while (nFrame > nFirst);
+                            nFrame -= nFirst - nLast + 1;
                             pParticle->m_nFrame = nFrame;
                         }
                     }
@@ -4360,7 +4351,7 @@ void Particle::initialize(float fDeltaT, float fScale)
 
 #if KOTOR1  // K1 lifts every new particle 0.06 up
     static Vector s_vLift(0.0f, 0.0f, 0.06f);
-    m_vPosition = m_vPosition + s_vLift;
+    m_vPosition = s_vLift + m_vPosition;
 #endif
     m_vTrailPosition = m_vPosition;
 

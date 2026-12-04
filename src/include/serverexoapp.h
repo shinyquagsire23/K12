@@ -138,7 +138,7 @@ public:
     unsigned long long GetNextPCObject();
     void DebugValidatePosition(unsigned long long a, unsigned long long b, const Vector& c);
     void DebugValidatePath(unsigned long long a, int b);
-    void DebugValidatePath_Segment(CSWSArea* a, CPathfindInformation* b, const Vector& c, const Vector& d);
+    int DebugValidatePath_Segment(CSWSArea* a, CPathfindInformation* b, const Vector& c, const Vector& d);
     void ChangePlayerGameObject(unsigned long long a);
     unsigned long long GetPlayerCreatureId();
     CSWSCreature* GetPlayerCreature() { return GetCreatureByGameObjectID(GetPlayerCreatureId()); }
@@ -159,9 +159,9 @@ public:
     void GetMoveToWorldTime(unsigned int& a, unsigned char& b, unsigned char& c, unsigned char& d, unsigned short& e, unsigned short& f, unsigned short& g);
     int GetModulePreviouslyVisited(const CExoString& a);
     void HasEnoughDiskSpaceForSaveGame();
-    void ExecuteLoadModule(const CExoString& a);
+    int ExecuteLoadModule(const CExoString& a);
     uint64_ll_t GetSystemTimeAsDWORD64();
-    void DebugValidatePath_Point(CSWSArea* a, const Vector& b);
+    int DebugValidatePath_Point(CSWSArea* a, const Vector& b);
     short GetServerMode();
     CSWSMessage* GetSWSMessage();
     CServerAIMaster* GetServerAIMaster();

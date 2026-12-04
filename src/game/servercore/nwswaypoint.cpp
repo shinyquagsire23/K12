@@ -42,6 +42,18 @@ void CSWSWaypoint::RemoveFromArea() {
 void CSWSWaypoint::EventHandler(unsigned int eventType, unsigned long long a2, void* a3,
                                   unsigned int a4, unsigned int a5) {
     K2_UNUSED(a2); K2_UNUSED(a3); K2_UNUSED(a4); K2_UNUSED(a5);
+#ifdef K2_FIX_ENGINE_BUGS
+    if (eventType == static_cast<unsigned int>(CServerAIMaster::EVENT_TIMED_EVENT)) {
+        if (a3 != 0) {
+            g_pVirtualMachine->RunScriptSituation(a3, m_objectId, 1);
+        }
+        return;
+    }
+    if (eventType != static_cast<unsigned int>(CServerAIMaster::EVENT_DESTROY_OBJECT)) {
+        g_pAppManager->m_pServerExoApp->GetServerAIMaster()->DeleteEventData(eventType, a3);
+        return;
+    }
+#endif
     if (eventType == static_cast<unsigned int>(CServerAIMaster::EVENT_DESTROY_OBJECT) && m_bDestroyable != 0 && reinterpret_cast<uintptr_t>(this) != 0) {
         delete this;
     }

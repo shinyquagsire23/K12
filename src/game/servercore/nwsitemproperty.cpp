@@ -375,9 +375,7 @@ int CSWSItemPropertyHandler::ApplyDamageBonus(CSWSItem* pItem, CSWItemProperty* 
     pEffect->SetInteger(2, g_pRules->m_nNumRaces);
 
 // Re-read rather than cached, since the SetInteger call between the two uses may alias.
-    if (pProp->m_type == ITEM_PROPERTY_DAMAGE_BONUS_VS_RACIAL_GROUP) {
-        pEffect->SetInteger(2, pProp->m_subType);
-    } else if (pProp->m_type == ITEM_PROPERTY_DAMAGE_BONUS_VS_ALIGNMENT_GROUP) {
+    if (pProp->m_type == ITEM_PROPERTY_DAMAGE_BONUS_VS_ALIGNMENT_GROUP) {
         if (pProp->m_subType == ALIGNMENT_NEUTRAL) {
             pEffect->SetInteger(3, ALIGNMENT_NEUTRAL);
         } else if (pProp->m_subType == ALIGNMENT_LIGHT_SIDE) {
@@ -385,6 +383,8 @@ int CSWSItemPropertyHandler::ApplyDamageBonus(CSWSItem* pItem, CSWItemProperty* 
         } else if (pProp->m_subType == ALIGNMENT_DARK_SIDE) {
             pEffect->SetInteger(4, ALIGNMENT_DARK_SIDE);
         }
+    } else if (pProp->m_type == ITEM_PROPERTY_DAMAGE_BONUS_VS_RACIAL_GROUP) {
+        pEffect->SetInteger(2, pProp->m_subType);
     }
 
     if (g_pRules->GetBaseItem(pItem->m_baseItem)->m_weaponWieldType ==
@@ -426,8 +426,8 @@ int CSWSItemPropertyHandler::ApplyDamagePenalty(CSWSItem* pItem, CSWItemProperty
     pEffect->SetCreator(pItem->m_objectId);
 
     switch (a) {
-    case CSWInventory::SLOT_HANDS: pEffect->SetInteger(5, CSWSEffectListHandler::DAMAGE_BONUS_UNARMED);  break;
     case CSWInventory::SLOT_RIGHTWEAPON: pEffect->SetInteger(5, CSWSEffectListHandler::DAMAGE_BONUS_ONHAND);   break;
+    case CSWInventory::SLOT_HANDS: pEffect->SetInteger(5, CSWSEffectListHandler::DAMAGE_BONUS_UNARMED);  break;
     case CSWInventory::SLOT_LEFTWEAPON: pEffect->SetInteger(5, CSWSEffectListHandler::DAMAGE_BONUS_OFFHAND);  break;
     case CSWInventory::SLOT_CWEAPON_L: pEffect->SetInteger(5, CSWSEffectListHandler::DAMAGE_BONUS_CWEAPON1); break;
     case CSWInventory::SLOT_CWEAPON_R: pEffect->SetInteger(5, CSWSEffectListHandler::DAMAGE_BONUS_CWEAPON2); break;
@@ -452,12 +452,13 @@ int CSWSItemPropertyHandler::ApplyDamagePenalty(CSWSItem* pItem, CSWItemProperty
 int CSWSItemPropertyHandler::RemoveAbilityBonus(CSWSItem* pItem, CSWItemProperty* pProp,
                                                 CSWSCreature* pCreature, unsigned int a)
 {
+    int i;
     K2_UNUSED(a);
     C2DA* pCostTable = g_pRules->m_p2DArrays->GetIPRPCostTable(IPRP_COST_TABLE_BONUS);
     int nValue;
     pCostTable->GetINTEntry(pProp->m_costTableValue, CExoString("Value"), &nValue);
 
-    for (int i = pCreature->m_pStats->m_iFirstAbilityIncrease; i < pCreature->m_effects.m_count; i++)
+    for (i = pCreature->m_pStats->m_iFirstAbilityIncrease; i < pCreature->m_effects.m_count; i++)
     {
         CGameEffect* pEffect = pCreature->m_effects.m_pArray[i];
         if (pEffect->m_subType > CSWSEffectListHandler::EFFECT_ABILITY_INCREASE)
@@ -504,13 +505,14 @@ int CSWSItemPropertyHandler::RemoveAbilityBonus(CSWSItem* pItem, CSWItemProperty
 int CSWSItemPropertyHandler::RemoveDecreaseAbilityScore(CSWSItem* pItem, CSWItemProperty* pProp,
                                                         CSWSCreature* pCreature, unsigned int a)
 {
+    int i;
     K2_UNUSED(a);
     C2DA* pCostTable = g_pRules->m_p2DArrays->GetIPRPCostTable(IPRP_COST_TABLE_NEG10);
     int nValue;
     pCostTable->GetINTEntry(pProp->m_costTableValue, CExoString("Value"), &nValue);
     nValue = -nValue;
 
-    for (int i = pCreature->m_pStats->m_iFirstAbilityIncrease; i < pCreature->m_effects.m_count; i++)
+    for (i = pCreature->m_pStats->m_iFirstAbilityIncrease; i < pCreature->m_effects.m_count; i++)
     {
         CGameEffect* pEffect = pCreature->m_effects.m_pArray[i];
         if (pEffect->m_subType > CSWSEffectListHandler::EFFECT_ABILITY_DECREASE)
@@ -625,9 +627,10 @@ int CSWSItemPropertyHandler::ApplyBlasterBoltDeflectionIncrease(CSWSItem* pItem,
 int CSWSItemPropertyHandler::RemoveBlasterBoltDeflectionIncrease(CSWSItem* pItem, CSWItemProperty* pProp,
                                                                  CSWSCreature* pCreature, unsigned int a)
 {
+    int i;
     K2_UNUSED(a);
-    unsigned short nValue = pProp->m_costTableValue;
-    for (int i = 0; i < pCreature->m_effects.m_count; i++)
+    int nValue = pProp->m_costTableValue;
+    for (i = 0; i < pCreature->m_effects.m_count; i++)
     {
         CGameEffect* pEffect = pCreature->m_effects.m_pArray[i];
         if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_BLASTERDEFLECTIONINCREASE &&
@@ -664,9 +667,10 @@ int CSWSItemPropertyHandler::ApplyBlasterBoltDeflectionDecrease(CSWSItem* pItem,
 int CSWSItemPropertyHandler::RemoveBlasterBoltDeflectionDecrease(CSWSItem* pItem, CSWItemProperty* pProp,
                                                                  CSWSCreature* pCreature, unsigned int a)
 {
+    int i;
     K2_UNUSED(a);
-    unsigned short nValue = pProp->m_costTableValue;
-    for (int i = 0; i < pCreature->m_effects.m_count; i++)
+    int nValue = pProp->m_costTableValue;
+    for (i = 0; i < pCreature->m_effects.m_count; i++)
     {
         CGameEffect* pEffect = pCreature->m_effects.m_pArray[i];
         if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_BLASTERDEFLECTIONDECREASE &&
@@ -702,9 +706,10 @@ int CSWSItemPropertyHandler::ApplyDisguise(CSWSItem* pItem, CSWItemProperty* pPr
 int CSWSItemPropertyHandler::RemoveDisguise(CSWSItem* pItem, CSWItemProperty* pProp,
                                             CSWSCreature* pCreature, unsigned int a)
 {
+    int i;
     K2_UNUSED(a);
-    unsigned short nRace = pProp->m_subType;
-    for (int i = 0; i < pCreature->m_effects.m_count; i++)
+    int nRace = pProp->m_subType;
+    for (i = 0; i < pCreature->m_effects.m_count; i++)
     {
         CGameEffect* pEffect = pCreature->m_effects.m_pArray[i];
         if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_DISGUISE &&
@@ -842,6 +847,7 @@ static const int* const s_apDamageFlags[] = {
 int CSWSItemPropertyHandler::RemoveDamageImmunity(CSWSItem* pItem, CSWItemProperty* pProp,
                                                   CSWSCreature* pCreature, unsigned int a)
 {
+    int i;
     K2_UNUSED(a);
     short nSubType = pProp->m_subType;
 
@@ -856,7 +862,7 @@ int CSWSItemPropertyHandler::RemoveDamageImmunity(CSWSItem* pItem, CSWItemProper
         return 0;
 
     int nFlag = *s_apDamageFlags[nSubType];
-    for (int i = 0; i < pCreature->m_effects.m_count; i++)
+    for (i = 0; i < pCreature->m_effects.m_count; i++)
     {
         CGameEffect* pEffect = pCreature->m_effects.m_pArray[i];
         if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_DAMAGE_IMMUNITY_INCREASE &&
@@ -930,6 +936,7 @@ int CSWSItemPropertyHandler::ApplyImmunity(CSWSItem* pItem, CSWItemProperty* pPr
 int CSWSItemPropertyHandler::RemoveImmunity(CSWSItem* pItem, CSWItemProperty* pProp,
                                             CSWSCreature* pCreature, unsigned int a)
 {
+    int i;
     K2_UNUSED(a);
     const int* pnImmunityType = &CSWSEffectListHandler::IMMUNITY_TYPE_BACKSTAB;
     int nExtraImmunityType K2_UNSET;
@@ -956,7 +963,7 @@ int CSWSItemPropertyHandler::RemoveImmunity(CSWSItem* pItem, CSWItemProperty* pP
     }
     int nImmunityType = *pnImmunityType;
 
-    for (int i = 0; i < pCreature->m_effects.m_count; i++)
+    for (i = 0; i < pCreature->m_effects.m_count; i++)
     {
         CGameEffect* pEffect = pCreature->m_effects.m_pArray[i];
         if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_IMMUNITY &&
@@ -1186,9 +1193,10 @@ int CSWSItemPropertyHandler::ApplyRegeneration(CSWSItem* pItem, CSWItemProperty*
 int CSWSItemPropertyHandler::RemoveRegeneration(CSWSItem* pItem, CSWItemProperty* pProp,
                                                 CSWSCreature* pCreature, unsigned int a)
 {
+    int i;
     K2_UNUSED(a);
-    unsigned short nValue = pProp->m_costTableValue;
-    for (int i = 0; i < pCreature->m_effects.m_count; i++)
+    int nValue = pProp->m_costTableValue;
+    for (i = 0; i < pCreature->m_effects.m_count; i++)
     {
         CGameEffect* pEffect = pCreature->m_effects.m_pArray[i];
         if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_REGENERATE &&
@@ -1277,6 +1285,7 @@ int CSWSItemPropertyHandler::ApplyDamageResistance(CSWSItem* pItem, CSWItemPrope
 int CSWSItemPropertyHandler::RemoveDamageResistance(CSWSItem* pItem, CSWItemProperty* pProp,
                                                     CSWSCreature* pCreature, unsigned int a)
 {
+    int i;
     K2_UNUSED(a);
     unsigned short nType = pProp->m_subType;
 
@@ -1284,10 +1293,10 @@ int CSWSItemPropertyHandler::RemoveDamageResistance(CSWSItem* pItem, CSWItemProp
     int nValue;
     pCostTable->GetINTEntry(pProp->m_costTableValue, CExoString("Amount"), &nValue);
 
-    int nFlag = 1 << nType;
-    for (int i = pCreature->m_pStats->m_iFirstDamageResistance;
+    for (i = pCreature->m_pStats->m_iFirstDamageResistance;
          i < pCreature->m_effects.m_count; i++)
     {
+        int nFlag = 1 << nType;
         CGameEffect* pEffect = pCreature->m_effects.m_pArray[i];
         if (pEffect->m_subType > CSWSEffectListHandler::EFFECT_DAMAGE_RESISTANCE)
             break;
@@ -1330,6 +1339,7 @@ int CSWSItemPropertyHandler::ApplyDamageVulnerability(CSWSItem* pItem, CSWItemPr
 int CSWSItemPropertyHandler::RemoveDamageVulnerability(CSWSItem* pItem, CSWItemProperty* pProp,
                                                        CSWSCreature* pCreature, unsigned int a)
 {
+    int i;
     K2_UNUSED(a);
     unsigned short nType = pProp->m_subType;
 
@@ -1337,9 +1347,9 @@ int CSWSItemPropertyHandler::RemoveDamageVulnerability(CSWSItem* pItem, CSWItemP
     int nValue;
     pCostTable->GetINTEntry(pProp->m_costTableValue, CExoString("Value"), &nValue);
 
-    int nFlag = 1 << nType;
-    for (int i = 0; i < pCreature->m_effects.m_count; i++)
+    for (i = 0; i < pCreature->m_effects.m_count; i++)
     {
+        int nFlag = 1 << nType;
         CGameEffect* pEffect = pCreature->m_effects.m_pArray[i];
         if (pEffect->m_subType > CSWSEffectListHandler::EFFECT_DAMAGE_IMMUNITY_DECREASE)
             break;
@@ -1358,9 +1368,11 @@ int CSWSItemPropertyHandler::RemoveDamageVulnerability(CSWSItem* pItem, CSWItemP
 
 // The verification twin of ApplyDamageBonus. It re-derives the same damage-type bit, the same wield
 // slot and the same type-specific trailing payload, and removes the effect only when all match.
+// EFFECTIVE (K1): -O3 unswitches the loop on the slot (CodeMetrics 98 < 100); the image keeps it rolled. Byte-exact at T <= 98.
 int CSWSItemPropertyHandler::RemoveDamageBonus(CSWSItem* pItem, CSWItemProperty* pProp,
                                                CSWSCreature* pCreature, unsigned int a)
 {
+    int i;
     int nAmount = pProp->m_costTableValue;
 
     int nDamageType;
@@ -1370,7 +1382,7 @@ int CSWSItemPropertyHandler::RemoveDamageBonus(CSWSItem* pItem, CSWItemProperty*
         nDamageType = pProp->m_nParam1Value;
     int nFlag = 1 << nDamageType;
 
-    for (int i = pCreature->m_pStats->m_iFirstDamageIncrease;
+    for (i = pCreature->m_pStats->m_iFirstDamageIncrease;
          i < pCreature->m_effects.m_count; i++)
     {
         CGameEffect* pEffect = pCreature->m_effects.m_pArray[i];
@@ -1518,12 +1530,13 @@ int CSWSItemPropertyHandler::RemoveDamagePenalty(CSWSItem* pItem, CSWItemPropert
 int CSWSItemPropertyHandler::RemoveAttackPenalty(CSWSItem* pItem, CSWItemProperty* pProp,
                                                  CSWSCreature* pCreature, unsigned int a)
 {
+    int i;
     C2DA* pCostTable = g_pRules->m_p2DArrays->GetIPRPCostTable(IPRP_COST_TABLE_NEG5);
     int nValue;
     pCostTable->GetINTEntry(pProp->m_costTableValue, CExoString("Value"), &nValue);
     nValue = -nValue;
 
-    for (int i = pCreature->m_pStats->m_iFirstAttackIncrease;
+    for (i = pCreature->m_pStats->m_iFirstAttackIncrease;
          i < pCreature->m_effects.m_count; i++)
     {
         CGameEffect* pEffect = pCreature->m_effects.m_pArray[i];
@@ -1635,14 +1648,16 @@ int CSWSItemPropertyHandler::ApplyAttackBonus(CSWSItem* pItem, CSWItemProperty* 
 // The verification twin of ApplyAttackBonus, and structurally RemoveDamageBonus's twin, sharing the
 // direct m_pIPRPMelee value row, the six wield slots, the races check and a per-type trailing
 // payload.
+// EFFECTIVE (K1): -O3 unswitches the loop on the slot (CodeMetrics 95); the image keeps it rolled.
 int CSWSItemPropertyHandler::RemoveAttackBonus(CSWSItem* pItem, CSWItemProperty* pProp,
                                                CSWSCreature* pCreature, unsigned int a)
 {
+    int i;
     int nValue;
     g_pRules->m_p2DArrays->m_pIPRPMelee->GetINTEntry(pProp->m_costTableValue,
                                                      CExoString("Value"), &nValue);
 
-    for (int i = pCreature->m_pStats->m_iFirstAttackIncrease;
+    for (i = pCreature->m_pStats->m_iFirstAttackIncrease;
          i < pCreature->m_effects.m_count; i++)
     {
         CGameEffect* pEffect = pCreature->m_effects.m_pArray[i];
@@ -1719,6 +1734,8 @@ int CSWSItemPropertyHandler::RemoveAttackBonus(CSWSItem* pItem, CSWItemProperty*
 // (EFFECT_DAMAGE_INCREASE, the wield slot in integer 5, the damage-type mask in integer 1).
 // Both halves carry the same per-type trailing payload that the plain
 // ApplyAttackBonus/ApplyDamageBonus pair does not.
+// EFFECTIVE (both games): the image tests the slot 0x10, 8, 0x20, 0x10000, 0x8000, 0x4000 (its switch lowering);
+// an if chain or the cases in that order give ours' bytes unchanged.
 int CSWSItemPropertyHandler::ApplyEnhancementBonus(CSWSItem* pItem, CSWItemProperty* pProp,
                                                    CSWSCreature* pCreature, unsigned int a, int b)
 {
@@ -1826,11 +1843,12 @@ int CSWSItemPropertyHandler::ApplyEnhancementBonus(CSWSItem* pItem, CSWItemPrope
 int CSWSItemPropertyHandler::RemoveEnhancementBonus(CSWSItem* pItem, CSWItemProperty* pProp,
                                                     CSWSCreature* pCreature, unsigned int a)
 {
+    int i;
     int nValue;
     g_pRules->m_p2DArrays->m_pIPRPMelee->GetINTEntry(pProp->m_costTableValue,
                                                      CExoString("Value"), &nValue);
 
-    for (int i = pCreature->m_pStats->m_iFirstAttackIncrease;
+    for (i = pCreature->m_pStats->m_iFirstAttackIncrease;
          i < pCreature->m_effects.m_count; i++)
     {
         CGameEffect* pEffect = pCreature->m_effects.m_pArray[i];
@@ -1845,12 +1863,12 @@ int CSWSItemPropertyHandler::RemoveEnhancementBonus(CSWSItem* pItem, CSWItemProp
                 continue;
 
             switch (a) {
-            case CSWInventory::SLOT_HANDS:
-                if (pEffect->GetInteger(1) != CSWSEffectListHandler::ATTACK_BONUS_UNARMED)
-                    continue;
-                break;
             case CSWInventory::SLOT_RIGHTWEAPON:
                 if (pEffect->GetInteger(1) != CSWSEffectListHandler::ATTACK_BONUS_ONHAND)
+                    continue;
+                break;
+            case CSWInventory::SLOT_HANDS:
+                if (pEffect->GetInteger(1) != CSWSEffectListHandler::ATTACK_BONUS_UNARMED)
                     continue;
                 break;
             case CSWInventory::SLOT_LEFTWEAPON:
@@ -2043,12 +2061,13 @@ int CSWSItemPropertyHandler::ApplyEnhancementPenalty(CSWSItem* pItem, CSWItemPro
 int CSWSItemPropertyHandler::RemoveEnhancementPenalty(CSWSItem* pItem, CSWItemProperty* pProp,
                                                       CSWSCreature* pCreature, unsigned int a)
 {
+    int i;
     C2DA* pCostTable = g_pRules->m_p2DArrays->GetIPRPCostTable(IPRP_COST_TABLE_NEG5);
     int nValue;
     pCostTable->GetINTEntry(pProp->m_costTableValue, CExoString("Value"), &nValue);
     nValue = -nValue;
 
-    for (int i = pCreature->m_pStats->m_iFirstAttackIncrease;
+    for (i = pCreature->m_pStats->m_iFirstAttackIncrease;
          i < pCreature->m_effects.m_count; i++)
     {
         CGameEffect* pEffect = pCreature->m_effects.m_pArray[i];
@@ -2065,12 +2084,12 @@ int CSWSItemPropertyHandler::RemoveEnhancementPenalty(CSWSItem* pItem, CSWItemPr
                 continue;
 
             switch (a) {
-            case CSWInventory::SLOT_HANDS:
-                if (pEffect->GetInteger(1) != CSWSEffectListHandler::ATTACK_BONUS_UNARMED)
-                    continue;
-                break;
             case CSWInventory::SLOT_RIGHTWEAPON:
                 if (pEffect->GetInteger(1) != CSWSEffectListHandler::ATTACK_BONUS_ONHAND)
+                    continue;
+                break;
+            case CSWInventory::SLOT_HANDS:
+                if (pEffect->GetInteger(1) != CSWSEffectListHandler::ATTACK_BONUS_UNARMED)
                     continue;
                 break;
             case CSWInventory::SLOT_LEFTWEAPON:
@@ -2107,12 +2126,12 @@ int CSWSItemPropertyHandler::RemoveEnhancementPenalty(CSWSItem* pItem, CSWItemPr
                 continue;
 
             switch (a) {
-            case CSWInventory::SLOT_HANDS:
-                if (pEffect->GetInteger(5) != CSWSEffectListHandler::DAMAGE_BONUS_UNARMED)
-                    continue;
-                break;
             case CSWInventory::SLOT_RIGHTWEAPON:
                 if (pEffect->GetInteger(5) != CSWSEffectListHandler::DAMAGE_BONUS_ONHAND)
+                    continue;
+                break;
+            case CSWInventory::SLOT_HANDS:
+                if (pEffect->GetInteger(5) != CSWSEffectListHandler::DAMAGE_BONUS_UNARMED)
                     continue;
                 break;
             case CSWInventory::SLOT_LEFTWEAPON:
@@ -2210,9 +2229,12 @@ int CSWSItemPropertyHandler::ApplyACBonus(CSWSItem* pItem, CSWItemProperty* pPro
     pEffect->SetInteger(2, g_pRules->m_nNumRaces);
 
     if (pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_ALIGNMENT_GROUP) {
-// An unsigned range test, so subtype 0 falls through.
-        if (pProp->m_subType >= ALIGNMENT_NEUTRAL && pProp->m_subType <= ALIGNMENT_DARK_SIDE)
+        switch (pProp->m_subType) {
+        case ALIGNMENT_NEUTRAL:
+        case ALIGNMENT_LIGHT_SIDE:
+        case ALIGNMENT_DARK_SIDE:
             pEffect->SetInteger(4, pProp->m_subType);
+        }
     } else if (pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_DAMAGE_TYPE) {
         pEffect->SetInteger(5, pProp->m_subType);
     } else if (pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_RACIAL_GROUP) {
@@ -2229,14 +2251,15 @@ int CSWSItemPropertyHandler::ApplyACBonus(CSWSItem* pItem, CSWItemProperty* pPro
 int CSWSItemPropertyHandler::RemoveACBonus(CSWSItem* pItem, CSWItemProperty* pProp,
                                            CSWSCreature* pCreature, unsigned int a)
 {
+    int i;
     K2_UNUSED(a);
     C2DA* pCostTable = g_pRules->m_p2DArrays->GetIPRPCostTable(IPRP_COST_TABLE_BONUS);
     int nValue;
     pCostTable->GetINTEntry(pProp->m_costTableValue, CExoString("Value"), &nValue);
 
-    CSWBaseItem* pBaseItem = g_pRules->GetBaseItem(pItem->m_baseItem);
+    unsigned char nACEnchant = g_pRules->GetBaseItem(pItem->m_baseItem)->m_nACEnchant;
 
-    for (int i = pCreature->m_pStats->m_iFirstACIncrease;
+    for (i = pCreature->m_pStats->m_iFirstACIncrease;
          i < pCreature->m_effects.m_count; i++)
     {
         CGameEffect* pEffect = pCreature->m_effects.m_pArray[i];
@@ -2245,7 +2268,7 @@ int CSWSItemPropertyHandler::RemoveACBonus(CSWSItem* pItem, CSWItemProperty* pPr
         if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_AC_INCREASE &&
             (pEffect->m_durationTypeBits & 7) == CGameEffect::DURATION_TYPE_EQUIPPED &&
             pEffect->m_creatorId == pItem->m_objectId &&
-            pEffect->GetInteger(0) == pBaseItem->m_nACEnchant &&
+            pEffect->GetInteger(0) == nACEnchant &&
             pEffect->GetInteger(1) == nValue)
         {
             if (pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_ALIGNMENT_GROUP) {
@@ -2253,11 +2276,11 @@ int CSWSItemPropertyHandler::RemoveACBonus(CSWSItem* pItem, CSWItemProperty* pPr
                     if (pEffect->GetInteger(4) != pProp->m_subType)
                         continue;
                 }
-            } else if (pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_DAMAGE_TYPE) {
-                if (pEffect->GetInteger(5) != pProp->m_subType)
-                    continue;
             } else if (pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_RACIAL_GROUP) {
                 if (pEffect->GetInteger(2) != pProp->m_subType)
+                    continue;
+            } else if (pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_DAMAGE_TYPE) {
+                if (pEffect->GetInteger(5) != pProp->m_subType)
                     continue;
             }
 
@@ -2484,9 +2507,10 @@ int CSWSItemPropertyHandler::ApplyChangedSavingThrowVsX(CSWSItem* pItem, int nVa
 int CSWSItemPropertyHandler::RemoveChangedSavingThrow(int nValue, CSWSItem* pItem,
                                                       CSWItemProperty* pProp, CSWSCreature* pCreature)
 {
+    int i;
     unsigned short nSaveType = pProp->m_subType;
 
-    for (int i = 0; i < pCreature->m_effects.m_count; i++)
+    for (i = 0; i < pCreature->m_effects.m_count; i++)
     {
         CGameEffect* pEffect = pCreature->m_effects.m_pArray[i];
         if (pEffect->m_subType != CSWSEffectListHandler::EFFECT_SAVING_THROW_INCREASE &&
@@ -2503,12 +2527,12 @@ int CSWSItemPropertyHandler::RemoveChangedSavingThrow(int nValue, CSWSItem* pIte
         if (pEffect->GetInteger(3) != g_pRules->m_nNumRaces)
             continue;
 
-        int nType = pEffect->GetInteger(1);
+        int nType = pCreature->m_effects.m_pArray[i]->GetInteger(1);
         if ((nSaveType == 1 && nType == 1) ||
             (nSaveType == 3 && nType == 3) ||
             (nSaveType == 2 && nType == 2))
         {
-            pCreature->RemoveEffectById(pEffect->m_effectId);
+            pCreature->RemoveEffectById(pCreature->m_effects.m_pArray[i]->m_effectId);
             break;
         }
     }

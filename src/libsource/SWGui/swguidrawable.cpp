@@ -2,6 +2,7 @@
 // between CSWGuiTextParams::SetFont and SetFontRename.
 
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include <stddef.h>
 #include "swguidrawable.h"
 #include "aurgui.h"
@@ -786,9 +787,7 @@ void CSWGuiBorder::Load(CResGFF* pGFF, CResStruct& rStruct, const CExoString& sF
 #endif
 
     Vector vColor = pGFF->ReadFieldVector(&subStruct, const_cast<char*>("COLOR"), bSuccess, Vector(1.0f, 1.0f, 1.0f));
-    m_params.m_color.r = vColor.x;
-    m_params.m_color.g = vColor.y;
-    m_params.m_color.b = vColor.z;
+    m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&vColor);
 
     unsigned char nPulsing = pGFF->ReadFieldBYTE(&subStruct, const_cast<char*>("PULSING"), bSuccess, 0);
     m_params.SetPulsingAlpha(nPulsing != 0, nPulsing & 1, (nPulsing >> 1) & 1);
@@ -797,6 +796,8 @@ void CSWGuiBorder::Load(CResGFF* pGFF, CResStruct& rStruct, const CExoString& sF
 void CSWGuiBorder::FillTile(int nHeight, int nWidth, int nX, int nY, float fAlpha,
                             const Vector& vColor)
 {
+    int c;
+    int r;
     int nImageWidth = m_pFillImage->GetImageWidth();
     int nImageHeight = m_pFillImage->GetImageHeight();
     if (nImageWidth < 1 || nImageHeight < 1)
@@ -822,7 +823,7 @@ void CSWGuiBorder::FillTile(int nHeight, int nWidth, int nX, int nY, float fAlph
         }
 
         int nTileH = nRowExtra + nImageHeight;
-        for (int r = 0; r < nRows; r++) {
+        for (r = 0; r < nRows; r++) {
             int nH = nTileH;
             if (nLeftH) {
                 nH++;
@@ -837,7 +838,7 @@ void CSWGuiBorder::FillTile(int nHeight, int nWidth, int nX, int nY, float fAlph
     int nColExtra = nLeftW / nCols;
     nLeftW -= nColExtra * nCols;
     int nBudgetH = nLeftH;
-    for (int c = 0; c < nCols; c++) {
+    for (c = 0; c < nCols; c++) {
         int nW = nColExtra + nImageWidth;
         if (nLeftW) {
             nW++;
@@ -850,7 +851,7 @@ void CSWGuiBorder::FillTile(int nHeight, int nWidth, int nX, int nY, float fAlph
             // run already covers the whole height.
             int nColY = nY;
             int nBaseH = nRowExtra + nImageHeight;
-            for (int r = 0; r < nRows; r++) {
+            for (r = 0; r < nRows; r++) {
                 int nH = nBaseH;
                 if (nBudgetH) {
                     nH++;
@@ -1568,6 +1569,7 @@ void CSWGuiIndicator::Draw(float fAlpha)
 
 void CSWGuiIndicator::DrawStraightHorzLine()
 {
+    int i;
     int nLength = m_extent.w;
     int nEdgeWidth  = m_pEdgeImage->GetImageWidth();
     int nEdgeHeight = m_pEdgeImage->GetImageHeight();
@@ -1636,7 +1638,7 @@ void CSWGuiIndicator::DrawStraightHorzLine()
         int nRemainder = nSlack % nTiles;
         int nTileWidth = nEdgeWidth + nExtra;
         int nX = m_extent.x + nLeftInset;
-        for (int i = 0; i < nTiles; i++) {
+        for (i = 0; i < nTiles; i++) {
             int nThisWidth = nTileWidth;
             if (nRemainder) {
                 nThisWidth++;
@@ -1663,6 +1665,7 @@ void CSWGuiIndicator::DrawStraightHorzLine()
 
 void CSWGuiIndicator::DrawStraightVertLine()
 {
+    int i;
     int nLength = m_extent.h;
     int nEdgeWidth  = m_pEdgeImage->GetImageWidth();
     int nEdgeHeight = m_pEdgeImage->GetImageHeight();
@@ -1723,7 +1726,7 @@ void CSWGuiIndicator::DrawStraightVertLine()
         int nRemainder  = nSlack % nTiles;
         int nTileHeight = nEdgeHeight + nExtra;
         int nY = m_extent.y + nTopInset;
-        for (int i = 0; i < nTiles; i++) {
+        for (i = 0; i < nTiles; i++) {
             int nThisHeight = nTileHeight;
             if (nRemainder) {
                 nThisHeight++;
@@ -1747,6 +1750,7 @@ void CSWGuiIndicator::DrawStraightVertLine()
 
 void CSWGuiIndicator::DrawJointedLine()
 {
+    int i;
     // The terminator flags are read raw, not anchor-relative; the switch below places each cap.
     int nStartAnchor = m_params.m_nStartAnchor;
     int bStartTerminator = 0;
@@ -1820,6 +1824,49 @@ void CSWGuiIndicator::DrawJointedLine()
     float fHorzRotate, fCornerRotate, fVertRotate;
 
     switch (nStartAnchor) {
+    case 3:
+        // Start cap at the top-left and end cap at the bottom-right, which are anchor 0's
+        // endpoints; the rest of the arm is consistent with that reading, including the vertical
+        // run being inset by bStartTerminator.
+        nVertX  = m_extent.x;
+        nHorzY  = m_extent.y;
+        nVertW  = m_extent.w;
+        nHorzH  = m_extent.h;
+        nEndW   = 0;
+        nEndX   = 0;
+        nStartH = 0;
+        if (bHorzRun) {
+            nEndX  = m_extent.x - nEdgeWidth + m_extent.w;
+            nEndW  = nEdgeWidth;
+            nVertW = nEdgeWidth;
+        } else if (bEndTerminator) {
+            nEndW  = m_extent.w / 2;
+            nVertW = m_extent.w - nEndW;
+            nEndX  = m_extent.x + nVertW;
+        }
+
+        if (bVertRun) {
+            nHorzY  = m_extent.y - nEdgeHeight + m_extent.h;
+            nHorzH  = nEdgeHeight;
+            nStartH = nEdgeHeight;
+        } else if (bStartTerminator) {
+            nStartH = m_extent.h / 2;
+            nHorzH  = m_extent.h - nStartH;
+            nHorzY  = m_extent.y + nStartH;
+        }
+
+        nHorzX  = m_extent.x + nEdgeWidth;
+        nVertY  = m_extent.y + (bStartTerminator ? nEdgeHeight : 0);
+        nStartX = m_extent.x;
+        nStartY = m_extent.y;
+        nStartW = nVertW;
+        nEndY   = nHorzY;
+        nEndH   = nHorzH;
+
+        fHorzRotate   = 180.0f;
+        fCornerRotate = 90.0f;
+        fVertRotate   = 90.0f;
+        break;
     case 0:
         // A top-left start runs along the top, elbows at the top-right and goes down the right
         // edge.
@@ -1952,49 +1999,6 @@ void CSWGuiIndicator::DrawJointedLine()
         fVertRotate   = 90.0f;
         break;
 
-    case 3:
-        // Start cap at the top-left and end cap at the bottom-right, which are anchor 0's
-        // endpoints; the rest of the arm is consistent with that reading, including the vertical
-        // run being inset by bStartTerminator.
-        nVertX  = m_extent.x;
-        nHorzY  = m_extent.y;
-        nVertW  = m_extent.w;
-        nHorzH  = m_extent.h;
-        nEndW   = 0;
-        nEndX   = 0;
-        nStartH = 0;
-        if (bHorzRun) {
-            nEndX  = m_extent.x - nEdgeWidth + m_extent.w;
-            nEndW  = nEdgeWidth;
-            nVertW = nEdgeWidth;
-        } else if (bEndTerminator) {
-            nEndW  = m_extent.w / 2;
-            nVertW = m_extent.w - nEndW;
-            nEndX  = m_extent.x + nVertW;
-        }
-
-        if (bVertRun) {
-            nHorzY  = m_extent.y - nEdgeHeight + m_extent.h;
-            nHorzH  = nEdgeHeight;
-            nStartH = nEdgeHeight;
-        } else if (bStartTerminator) {
-            nStartH = m_extent.h / 2;
-            nHorzH  = m_extent.h - nStartH;
-            nHorzY  = m_extent.y + nStartH;
-        }
-
-        nHorzX  = m_extent.x + nEdgeWidth;
-        nVertY  = m_extent.y + (bStartTerminator ? nEdgeHeight : 0);
-        nStartX = m_extent.x;
-        nStartY = m_extent.y;
-        nStartW = nVertW;
-        nEndY   = nHorzY;
-        nEndH   = nHorzH;
-
-        fHorzRotate   = 180.0f;
-        fCornerRotate = 90.0f;
-        fVertRotate   = 90.0f;
-        break;
 #ifdef K2_FIX_ENGINE_BUGS
     default:
         return;
@@ -2005,7 +2009,7 @@ void CSWGuiIndicator::DrawJointedLine()
     // extra, and the first `remainder` of them take one more each.
     int nRemainder = nHorzSlack - nHorzExtra * nHorzTiles;
     int nTileWidth = nHorzExtra + nEdgeWidth;
-    for (int i = 0; i < nHorzTiles; i++) {
+    for (i = 0; i < nHorzTiles; i++) {
         int nThisWidth = nTileWidth;
         if (nRemainder) {
             nThisWidth++;
@@ -2017,8 +2021,8 @@ void CSWGuiIndicator::DrawJointedLine()
     }
 
     nRemainder = nVertSlack - nVertExtra * nVertTiles;
-    int nTileHeight = nVertExtra + nEdgeHeight;
-    for (int i = 0; i < nVertTiles; i++) {
+    for (i = 0; i < nVertTiles; i++) {
+        int nTileHeight = nVertExtra + nEdgeHeight;
         int nThisHeight = nTileHeight;
         if (nRemainder) {
             nThisHeight++;

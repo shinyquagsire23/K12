@@ -99,20 +99,20 @@ void CClientAIMaster::SetExoAppInternal(CClientExoAppInternal* pApp)
 
 // Runs one AI tick: gives the round-robin roster m_list.m_nCount turns, calling each object's
 // AIUpdate before advancing the cursor, then advances the loaded module by the pause timer's
-// snapshot delta. The loop's entry guard tests both the cursor and the count, but the back edge
-// tests the count alone, so a null object only skips its AIUpdate and does not end the walk.
+// snapshot delta. Only a null first object skips the walk; a null object inside it only skips
+// its AIUpdate.
 void CClientAIMaster::UpdateState()
 {
     CSWCObject* pObject = m_list.GetNextObject();
     int nCount = m_list.m_nCount;
     g_nAITimerSnapshot = g_pExoBase->m_pTimers->GetHighResolutionTimer();
-    if (pObject != 0 && nCount >= 1) {
-        do {
+    if (pObject != 0) {
+        while (nCount > 0) {
+            nCount--;
             if (pObject != 0)
                 pObject->AIUpdate();
-            nCount--;
             pObject = m_list.GetNextObject();
-        } while (nCount > 0);
+        }
     }
     g_AIObjectTime = static_cast<float>(static_cast<int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() -
                                   g_nAITimerSnapshot)) * 0.001f;

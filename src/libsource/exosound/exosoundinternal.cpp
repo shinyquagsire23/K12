@@ -32,7 +32,7 @@ enum {
 
 // GetSpeakerType's answer: the port never knows the speaker layout.
 enum {
-    SPEAKER_TYPE_UNKNOWN = 255,
+    SPEAKER_TYPE_UNKNOWN = -1,
 };
 
 
@@ -108,6 +108,7 @@ CExoSoundInternal::CExoSoundInternal()
 // their volume scaled, and the playback variance is clamped to 0..1.
 void CExoSoundInternal::LoadPriorityGroups()
 {
+    unsigned int i;
     C2DA* p2DA = new C2DA(CResRef("PriorityGroups"), 0);
 
     if (p2DA->Load2DArray() == 0)
@@ -121,7 +122,7 @@ void CExoSoundInternal::LoadPriorityGroups()
 
     m_paGroups = new CPriorityGroup[nRows];
 
-    for (unsigned int i = 0; i < m_maxGroup; i++)
+    for (i = 0; i < m_maxGroup; i++)
     {
         int nValue;
         float fMaxVolumeDistance;
@@ -184,7 +185,7 @@ CExoSoundInternal::~CExoSoundInternal()
 
     if (m_paGroups)
     {
-        operator delete[](reinterpret_cast<char*>(m_paGroups) - 8);  // TODO: idiom (the array cookie LoadPriorityGroups writes; new[] would call the out-of-line ctor the original inlines)  // raw-offset: new[] array cookie
+        delete[] m_paGroups;
         m_paGroups = 0;
     }
 
@@ -272,15 +273,17 @@ void CExoSoundInternal::ShutDown()
 // handle pools.
 bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoices, int a, int b)
 {
+    unsigned int i;
     K2_UNUSED(a); K2_UNUSED(b);
     if (g_bDisableSound == 1)
         return false;
 
+    CExoLinkedListNode* pNode;
     CExoLinkedList<CExoSoundSourceInternal> lReaped;
 
     if (m_audioSystem.m_bInitialized)
     {
-        CExoLinkedListNode* pNode = m_lStreaming.m_pInternal->m_pHead;
+        pNode = m_lStreaming.m_pInternal->m_pHead;
         CExoStreamingSoundSourceInternal* pStream = 0;
         if (m_lStreaming.m_pInternal->m_pHead != 0)
             pStream =
@@ -335,7 +338,7 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
 
         if (m_pa3DVoices)
         {
-            for (unsigned int i = 0; i < m_nNumber3DVoices; i++)
+            for (i = 0; i < m_nNumber3DVoices; i++)
             {
                 if (m_pa3DVoices[i].m_nChannel != static_cast<uint64_t>(-1))
                 {
@@ -349,7 +352,7 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
 
         if (m_pa2DVoices)
         {
-            for (unsigned int i = 0; i < m_nNumber2DVoices; i++)
+            for (i = 0; i < m_nNumber2DVoices; i++)
             {
                 if (m_pa2DVoices[i].m_nChannel != static_cast<uint64_t>(-1))
                 {
@@ -410,7 +413,7 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
 
     unsigned char nMax = m_nNumber3DVoices > m_nNumber2DVoices ? m_nNumber3DVoices
                                                               : m_nNumber2DVoices;
-    for (unsigned int i = 0; i < nMax; i++)
+    for (i = 0; i < nMax; i++)
     {
         if (i < m_nNumber3DVoices)
         {
@@ -437,7 +440,7 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
         pReaped->Play(1, 1);
     }
 
-    CExoLinkedListNode* pNode = m_lStreaming.m_pInternal->m_pHead;
+    pNode = m_lStreaming.m_pInternal->m_pHead;
     CExoStreamingSoundSourceInternal* pStream = 0;
     if (m_lStreaming.m_pInternal->m_pHead != 0)
         pStream = static_cast<CExoStreamingSoundSourceInternal*>(m_lStreaming.m_pInternal->m_pHead->m_pData);
@@ -456,10 +459,12 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
 // sources that were playing. Returns false when sound is disabled or the backend will not start.
 bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoices, int a, int b)
 {
+    unsigned int i;
     K2_UNUSED(a); K2_UNUSED(b);
     if (g_bDisableSound == 1)
         return false;
 
+    CExoLinkedListNode* pNode;
     // The reaped playing sources park here while the backend restarts.
     CExoLinkedList<CExoSoundSourceInternal> lReaped;
     unsigned char n3D;
@@ -469,7 +474,7 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
 
     if (m_audioSystem.m_bInitialized)
     {
-        CExoLinkedListNode* pNode = m_lStreaming.m_pInternal->m_pHead;
+        pNode = m_lStreaming.m_pInternal->m_pHead;
         CExoStreamingSoundSourceInternal* pStream = 0;
         if (m_lStreaming.m_pInternal->m_pHead != 0)
             pStream =
@@ -525,7 +530,7 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
 
         if (m_pa3DVoices && m_nNumber3DVoices)
         {
-            for (unsigned int i = 0; i < m_nNumber3DVoices; i++)
+            for (i = 0; i < m_nNumber3DVoices; i++)
             {
                 if (m_pa3DVoices[i].m_nChannel != EXOSOUND_NO_CHANNEL)
                 {
@@ -538,7 +543,7 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
 
         if (m_pa2DVoices && m_nNumber2DVoices)
         {
-            for (unsigned int i = 0; i < m_nNumber2DVoices; i++)
+            for (i = 0; i < m_nNumber2DVoices; i++)
             {
                 if (m_pa2DVoices[i].m_nChannel != EXOSOUND_NO_CHANNEL)
                 {
@@ -606,7 +611,7 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
     // One walk over the longer of the two counts resets both tables' live prefix.
     unsigned char nMax = m_nNumber3DVoices > m_nNumber2DVoices ? m_nNumber3DVoices
                                                               : m_nNumber2DVoices;
-    for (unsigned int i = 0; i < nMax; i++)
+    for (i = 0; i < nMax; i++)
     {
         if (i < m_nNumber3DVoices)
         {
@@ -635,7 +640,7 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
         pReaped->Play(1, 1);
     }
 
-    CExoLinkedListNode* pNode = m_lStreaming.m_pInternal->m_pHead;
+    pNode = m_lStreaming.m_pInternal->m_pHead;
     CExoStreamingSoundSourceInternal* pStream = 0;
     if (m_lStreaming.m_pInternal->m_pHead != 0)
         pStream = static_cast<CExoStreamingSoundSourceInternal*>(m_lStreaming.m_pInternal->m_pHead->m_pData);
@@ -1145,7 +1150,7 @@ void CExoSoundInternal::Enumerate3DProviders() {}
 
 void CExoSoundInternal::LoadProviderPreferences() {}
 
-unsigned char CExoSoundInternal::GetSpeakerType() { return SPEAKER_TYPE_UNKNOWN; }
+char CExoSoundInternal::GetSpeakerType() { return SPEAKER_TYPE_UNKNOWN; }
 
 int CExoSoundInternal::GetMutable(CExoStreamingSoundSourceInternal* pSource) { K2_UNUSED(pSource); return 1; }
 
@@ -1354,7 +1359,7 @@ void CExoSoundInternal::OcclusionRender(unsigned int nMaxTime)
     if (m_nOcclusionTimeUsed > m_nOcclusionTimeUsedMax)
         m_nOcclusionTimeUsedMax = m_nOcclusionTimeUsed;
 
-    bool bFirstPass = true;
+    int bFirstPass = 1;
 
     while (m_nOcclusionTimeUsed < m_nOcclusionTimeBudget)
     {
@@ -1453,7 +1458,7 @@ void CExoSoundInternal::OcclusionRender(unsigned int nMaxTime)
 
                 if (pStream != 0 && pStream->IsPlaying() && pStream->m_b3D)
                 {
-                    Vector vSourcePos = pStream->m_vPosition;
+                    Vector vSourcePos(pStream->m_vPosition.x, pStream->m_vPosition.y, pStream->m_vPosition.z);
                     Vector vClosest = m_vListenerPosition;
                     unsigned int nTime = static_cast<unsigned int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000);
                     float fFactor = 0.0f;
@@ -1509,7 +1514,7 @@ void CExoSoundInternal::OcclusionRender(unsigned int nMaxTime)
             nLastTime = nNow;
         }
 
-        bFirstPass = false;
+        bFirstPass = 0;
         m_nObstructionTests = 0;
 
         if (m_pOcclusionCursor == pStartNode)

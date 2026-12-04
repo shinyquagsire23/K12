@@ -43,9 +43,13 @@ struct Slot {
     unsigned int type, buffer;
     void* setter;
     unsigned int serial;              // when it was set (s_nSerial)
-    std::atomic<bool> freed;
+    // The pointer an operator delete found inside the block it freed. The slot is freed only while
+    // that is still its pointer: a free on another thread can match the old pointer just before
+    // SetPointer replaces it, and store this after SetPointer has cleared it.
+    std::atomic<const void*> freedPtr;
     Slot() : on(false), autoOff(false), ptr(0), size(0), stride(0), type(0), buffer(0), setter(0), serial(0),
-             freed(false) {}
+             freedPtr(nullptr) {}
+    bool Freed() const { const void* f = freedPtr; return f && f == ptr; }
 };
 
 struct Saved {
@@ -187,7 +191,7 @@ void SetPointer(int i, int size, unsigned int type, int stride, const void* p, v
     s.buffer = s_nArrayBuffer;
     s.setter = caller;
     s.serial = ++s_nSerial;
-    s.freed = false;
+    s.freedPtr = nullptr;
     if (s.autoOff) {   // disabled by a draw below while the engine still had it on
         s.autoOff = false;
         s.on = true;
@@ -253,7 +257,7 @@ void k2shim_glarr_push()
 {
     std::vector<Saved> v;
     for (Slot& s : s_slots)
-        v.push_back({ s.on, s.autoOff, s.freed.load(), s.ptr, s.size, s.stride, s.type, s.buffer, s.setter, s.serial });
+        v.push_back({ s.on, s.autoOff, s.Freed(), s.ptr, s.size, s.stride, s.type, s.buffer, s.setter, s.serial });
     s_stack.push_back({ v, s_nClientUnit });
 }
 
@@ -265,9 +269,10 @@ void k2shim_glarr_pop()
         Slot& s = s_slots[i];
         const Saved& o = v[static_cast<size_t>(i)];
         // A block freed since the push is still freed.
-        bool bFreed = o.freed || (s.freed && s.ptr == o.ptr);
+        bool bFreed = o.freed || (s.Freed() && s.ptr == o.ptr);
         s.on = o.on; s.autoOff = o.autoOff; s.ptr = o.ptr; s.size = o.size; s.stride = o.stride;
-        s.type = o.type; s.buffer = o.buffer; s.setter = o.setter; s.serial = o.serial; s.freed = bFreed;
+        s.type = o.type; s.buffer = o.buffer; s.setter = o.setter; s.serial = o.serial;
+        s.freedPtr = bFreed ? o.ptr : nullptr;
     }
     s_nClientUnit = s_stack.back().second;
     s_stack.pop_back();
@@ -283,11 +288,14 @@ bool k2shim_glarr_watching(const void* p)
 void k2shim_glarr_freed(const void* p, size_t n)
 {
     uintptr_t lo = reinterpret_cast<uintptr_t>(p), hi = lo + n;
-    for (Slot& s : s_slots)
-        if (s.on && s.buffer == 0 && reinterpret_cast<uintptr_t>(s.ptr) >= lo && reinterpret_cast<uintptr_t>(s.ptr) < hi && !s.freed) {
-            s.freed = true;
+    for (Slot& s : s_slots) {
+        const void* ptr = s.ptr;
+        uintptr_t u = reinterpret_cast<uintptr_t>(ptr);
+        if (s.on && s.buffer == 0 && u >= lo && u < hi && s.freedPtr != ptr) {
+            s.freedPtr = ptr;
             s_nFreed++;
         }
+    }
 }
 
 void k2shim_glarr_draw(const char* name, unsigned int mode, int count, void* caller)
@@ -323,12 +331,12 @@ void k2shim_glarr_draw(const char* name, unsigned int mode, int count, void* cal
     static std::set<std::string> s_reported;
     for (int i = 0; i < kSlots; i++) {
         Slot& s = s_slots[i];
-        if (!s.freed) continue;
-        if (!s.on || s.buffer != 0) { s.freed = false; continue; }
+        if (!s.Freed()) continue;   // a stale freedPtr never matches: SetPointer clears it
+        if (!s.on || s.buffer != 0) { s.freedPtr = nullptr; continue; }
         NativeDisable(i);
         s.on = false;
         s.autoOff = true;
-        s.freed = false;
+        s.freedPtr = nullptr;
         char szName[32], szSetter[96], szCaller[96];
         SlotName(i, szName, sizeof szName);
         Where(s.setter, szSetter, sizeof szSetter);
@@ -356,7 +364,7 @@ void k2shim_glarr_dump(uintptr_t fault)
         if (!s.on) continue;
         uintptr_t p = reinterpret_cast<uintptr_t>(s.ptr);
         fprintf(stderr, "k2:     %s %p size %d type 0x%x stride %d buffer %u%s set at %s", SlotName(i, szName, sizeof szName),
-                s.ptr, s.size, s.type, s.stride, s.buffer, s.freed ? " (freed)" : "",
+                s.ptr, s.size, s.type, s.stride, s.buffer, s.Freed() ? " (freed)" : "",
                 Where(s.setter, szWhere, sizeof szWhere));
         if (s.buffer == 0 && fault >= p && fault - p < (static_cast<uintptr_t>(1) << 24))
             fprintf(stderr, " <- fault at +0x%llx", static_cast<unsigned long long>(fault - p));

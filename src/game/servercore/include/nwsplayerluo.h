@@ -38,7 +38,7 @@ public:
     unsigned short     m_nActivityFlags;
     int                m_bCombatState;
     unsigned char      m_nStealthMode;
-    int                m_oidAIStateTarget;
+    unsigned int       m_oidAIStateTarget;
     unsigned long long m_oidLockOrientationTo;
     unsigned long long m_oidAttackTarget;
     CResRef            m_portrait;
@@ -264,7 +264,7 @@ public:
     unsigned char      m_nAIStateAction;
     char               _pad23[0x24 - 0x23];
     unsigned short     m_nActivityFlags;
-    int                m_oidAIStateTarget;
+    unsigned int       m_oidAIStateTarget;
 
     unsigned short     m_nCurrentHitPoints;
     unsigned short     m_nHitPoints;

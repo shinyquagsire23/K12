@@ -46,6 +46,12 @@ __attribute__((always_inline)) inline Quaternion operator*(const Quaternion& a, 
     r.z = a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w;
     return r;
 }
+inline Quaternion operator*(const Quaternion& q, float f) {
+    return Quaternion(q.w * f, q.x * f, q.y * f, q.z * f);
+}
+inline Quaternion operator-(const Quaternion& q) {
+    return Quaternion(-q.w, q.x, q.y, q.z);
+}
 #endif
 
 // Euler-angle extraction and composition.

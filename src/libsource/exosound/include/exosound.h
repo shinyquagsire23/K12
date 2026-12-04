@@ -56,7 +56,7 @@ public:
     int Play3DOneShotSound(const CResRef& r, Vector vPos, float fZOffset, unsigned char a,
                            unsigned int b, unsigned char c, float d, float e);
     void StopAllOneShots();
-    unsigned char GetSpeakerType();
+    char GetSpeakerType();
     void SetEnvironment(unsigned char env);
 
     void EnableStreamingEnvironmentEffects(int b);
@@ -177,7 +177,7 @@ public:
 #else
     void Stop(int bFade);
 #endif
-    void FadeAndStop(unsigned int nMilliseconds);
+    void FadeAndStop(uint32_l_t nMilliseconds);
     void SetPriorityGroup(unsigned char nGroup);
     unsigned char GetPriorityGroup();
     void Set3D(int b3D);

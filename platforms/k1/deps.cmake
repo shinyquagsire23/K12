@@ -42,5 +42,8 @@ function(k1_platform_sources target)
   # miniz's large-file path (the main OBB is 2 GB): 64-bit offsets on every target
   set_source_files_properties("${K2P_K1_MINIZ_DIR}/miniz.c" "${K2P_DIR}/k1/k1zip.cpp" PROPERTIES
     COMPILE_DEFINITIONS "_LARGEFILE64_SOURCE=1;_FILE_OFFSET_BITS=64")
+  # k1sdl.cpp includes engine headers (its jump: control): KOTOR1 so it sees K1's class layouts, as
+  # the engine does, not K2's (one definition per class in the binary's debug info too)
+  set_source_files_properties("${K2P_DIR}/k1/k1sdl.cpp" PROPERTIES COMPILE_DEFINITIONS "KOTOR1=1")
   target_include_directories(${target} PRIVATE "${K2P_K1_MINIZ_DIR}" "${K2P_K1_LZMA_DIR}" "${K2P_DIR}/k1")
 endfunction()

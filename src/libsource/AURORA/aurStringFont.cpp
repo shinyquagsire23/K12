@@ -37,8 +37,9 @@ static int g_nParseIndex;
 
 void AurDeleteAllFonts()
 {
+    int64_t i;
     // Back to front: ~CAurFont removes its own slot from the list being walked.
-    for (int64_t i = CAurFont::s_LoadedFontList.m_count; i > 0; i--)
+    for (i = CAurFont::s_LoadedFontList.m_count; i > 0; i--)
         delete CAurFont::s_LoadedFontList.m_pData[i - 1];
 }
 
@@ -113,6 +114,16 @@ int CAurFont::ProcessTextMarkup(char* pszText, CAurFont** ppFont, CStringColor& 
     cColor = g_cSavedCol;
     *ppFont = this;
     switch (pszText[1]) {
+    case '/':
+        switch (pszText[2]) {
+        case 'c':
+            cColor = g_cSavedCol;
+            return 4;
+        case 'f':
+            *ppFont = 0;
+            return 4;
+        }
+        return 0;
     case '<':
         return 1;
     case 'c':
@@ -124,16 +135,6 @@ int CAurFont::ProcessTextMarkup(char* pszText, CAurFont** ppFont, CStringColor& 
     case 'f':
         *ppFont = s_LoadedFontList.m_pData[static_cast<unsigned char>(pszText[2]) - '0'];
         return 4;
-    case '/':
-        switch (pszText[2]) {
-        case 'f':
-            *ppFont = 0;
-            return 4;
-        case 'c':
-            cColor = g_cSavedCol;
-            return 4;
-        }
-        return 0;
     }
     return 0;
 }
@@ -201,7 +202,7 @@ int CAurFont::TextOutA(char* pszText, int nLength)
         if (g >= pInfo->m_aMin.m_count)
             g = static_cast<unsigned char>(pInfo->m_aMin.m_count - 1);
 
-        float fX0 = g_fPenX + pInfo->m_fSpacing;
+        float fX0 = pInfo->m_fSpacing + g_fPenX;
         float fX1 = fX0 + (pInfo->m_aMax[g].x - pInfo->m_aMin[g].x) * pInfo->m_fWidthScale;
         g_fPenX = fX1;
 
@@ -247,6 +248,7 @@ int CAurFont::TextOutA(char* pszText, int nLength)
 // cutting mid-word.
 void CAurFont::CalculateVisibleStringLengthAndWidth(CStringItem* pItem, float fMaxWidth, bool bWrap)
 {
+    int64_t j;
     CAurFontInfo* pInfo = m_pFontInfo;
 
     if (pItem->m_fTop < pInfo->m_fTop)
@@ -293,7 +295,7 @@ void CAurFont::CalculateVisibleStringLengthAndWidth(CStringItem* pItem, float fM
             if (nLastSpace != 0 && bWrap && fAdvance > fLimit) {
                 // Un-count everything since the last space so the line breaks on a word.
                 char* pBack = &pszText[nLastSpace];
-                for (int64_t j = nLastSpace; j < g_nParseIndex; j++) {
+                for (j = nLastSpace; j < g_nParseIndex; j++) {
                     unsigned char g = *pBack++;
                     if (g >= m_pFontInfo->m_aMax.m_count)
                         g = static_cast<unsigned char>(m_pFontInfo->m_aMax.m_count - 1);
@@ -318,9 +320,10 @@ void CAurFont::CalculateVisibleStringLengthAndWidth(CStringItem* pItem, float fM
 // Snaps the caret to the character fX falls inside, recording the advance accumulated so far.
 void CAurFont::UpdateCaret(CCaret* pCaret, char* pszText, float fX, bool bStopAtNewline)
 {
+    int i;
     int nLength = static_cast<int>(strlen(pszText));
     float fWidth = 0.0f;
-    for (int i = 0; i < nLength; i++) {
+    for (i = 0; i < nLength; i++) {
         unsigned char c = pszText[i];
         float fAdvance = (m_pFontInfo->m_aMax[c].x - m_pFontInfo->m_aMin[c].x)
                        * m_pFontInfo->m_fWidthScale;

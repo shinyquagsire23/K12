@@ -601,10 +601,10 @@ void CSWGuiPazaakGame::HandleHandcardAction(CSWGuiControl* pControl) {
 
 #if !KOTOR1
 void CSWGuiPazaakGame::HandleTutorialStand() {
-    if (!m_pPazaak->m_players[0].m_bStanding &&
+    if (!m_pPazaak->m_player.m_bStanding &&
         (m_nGameState == GAME_STATE_PLAYER_PLAY || m_nGameState == GAME_STATE_PLAYER_PLAYED_CARD)) {
         m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
-        m_pPazaak->m_players[0].m_bStanding = 1;
+        m_pPazaak->m_player.m_bStanding = 1;
         m_nGameState = GAME_STATE_PLAYER_TURN_OVER;
         m_fSequenceDelay     = 0.4f;
         RefreshDisplay();
@@ -637,7 +637,7 @@ void CSWGuiPazaakGame::HandleTutorialClose(CSWGuiControl* pControl) {
             break;
         }
         case STRREF_TUT_STAND_CONFIRM:
-            m_pPazaak->m_players[0].m_bStanding = 1;
+            m_pPazaak->m_player.m_bStanding = 1;
             m_nGameState = GAME_STATE_PLAYER_TURN_OVER;
             m_fSequenceDelay     = 0.4f;
             RefreshDisplay();
@@ -660,11 +660,11 @@ void CSWGuiPazaakGame::HandleTutorialClose(CSWGuiControl* pControl) {
             // K1: no panel chain, just state 4.
             SetToBeDeleted(0);
             g_pAppManager->m_pClientExoApp->EndPazaakGame(
-                m_pPazaak->m_players[0].m_nRoundsWon > m_pPazaak->m_players[1].m_nRoundsWon, m_pPazaak->m_nWager, 0,
+                m_pPazaak->m_player.m_nRoundsWon > m_pPazaak->m_opponent.m_nRoundsWon, m_pPazaak->m_nWager, 0,
                 m_pPazaak->m_oidOpponent);
 #else
             SetToBeDeleted(0);
-            int bPlayerAhead = m_pPazaak->m_players[0].m_nRoundsWon > m_pPazaak->m_players[1].m_nRoundsWon;
+            int bPlayerAhead = m_pPazaak->m_player.m_nRoundsWon > m_pPazaak->m_opponent.m_nRoundsWon;
             g_pAppManager->m_pClientExoApp->EndPazaakGame(bPlayerAhead, m_pPazaak->m_nWager, 0,
                                                          m_pPazaak->m_oidOpponent);
 #endif
@@ -678,7 +678,7 @@ void CSWGuiPazaakGame::HandleTutorialClose(CSWGuiControl* pControl) {
 
 void CSWGuiPazaakGame::HandleEndDialog(CSWGuiControl* pControl) {
     K2_UNUSED(pControl);
-    if (m_pPazaak->m_players[0].m_nRoundsWon > 2 || m_pPazaak->m_players[1].m_nRoundsWon >= 3) {
+    if (m_pPazaak->m_player.m_nRoundsWon > 2 || m_pPazaak->m_opponent.m_nRoundsWon >= 3) {
         m_tutorial.ShowHelp(STRREF_TUT_MATCH_OVER, static_cast<unsigned>(-1), STRREF_PAZAAK_CANCEL);
         m_nGameState = GAME_STATE_END_MATCH;
     } else {
@@ -764,8 +764,9 @@ void CSWGuiPazaakGame::StartNewGame() {
 // the held cards are ringed left/right, the row ends link to the action buttons, and a live card
 // takes focus when the focused slot was emptied while a dialog choice is pending.
 void CSWGuiPazaakGame::ReconnectSidedeckButtons() {
+    int i;
     int nSel = -1;
-    for (int i = 3; i >= 0; i--) {
+    for (i = 3; i >= 0; i--) {
         m_aPlrHand[i].SetMoveToControl(0, 0);
 #ifdef K2_UI_XBOX
         // Console: no flip/change button row and no End Turn or Stand buttons to link to, so the
@@ -782,7 +783,7 @@ void CSWGuiPazaakGame::ReconnectSidedeckButtons() {
             nSel = i;
     }
     int bFocus = 0;
-    for (int i = 3; i >= 0; i--) {
+    for (i = 3; i >= 0; i--) {
         if (m_aPlrHand[i].m_card.m_nCardType >= 0) {
             if (nSel >= 0) {
                 m_aPlrHand[i].SetMoveToControl(3, &m_aPlrHand[nSel]);
@@ -805,7 +806,7 @@ void CSWGuiPazaakGame::ReconnectSidedeckButtons() {
         SetActiveControl(nSel >= 0 ? &m_aPlrHand[nSel] : 0, 0);
 #ifndef K2_UI_XBOX
 #if KOTOR1  // K1: no left/right links between the hand cards
-    for (int i = 0; i < 4; i++) {
+    for (i = 0; i < 4; i++) {
         m_aPlrHand[i].m_tail.bFocusOnHover = 1;
         m_aPlrHand[i].m_bEnabled        = 1;
         m_aCardButtonsA[i].SetMoveToControl(0, &m_aPlrHand[i]);
@@ -827,7 +828,7 @@ void CSWGuiPazaakGame::ReconnectSidedeckButtons() {
     }
 #else
 #pragma clang loop unroll(disable)
-    for (int i = 0; i < 4; i++) {
+    for (i = 0; i < 4; i++) {
         m_aCardButtonsA[i].SetMoveToControl(0, &m_aPlrHand[i]);
         m_aPlrHand[i].SetMoveToControl(2, &m_aCardButtonsA[i]);
         m_aPlrHand[i].m_tail.bFocusOnHover = 1;
@@ -859,7 +860,7 @@ void CSWGuiPazaakGame::HandleChangeHandCard() {
     if (pActive) {
         int64_t n = pActive->m_tail.nControlId;
         if (n >= 0 && n <= 3 && pActive == &m_aPlrHand[n]) {
-            CPazaakCard* pCard = &m_pPazaak->m_players[0].m_hand[n];
+            CPazaakCard* pCard = &m_pPazaak->m_player.m_hand[n];
             if (pCard->m_nCardType == PAZAAK_CARD_PLUS_MINUS_1_2) {
                 pCard->m_nValue = static_cast<unsigned int>(pCard->m_nValue) < 2 ? 2 : 1;
                 m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
@@ -898,7 +899,7 @@ void CSWGuiTutorial::HandlePazaakTutorialDismissButton()
 
 #if !KOTOR1
 void CSWGuiPazaakGame::HandleTutorialContinue() {
-    if (!m_pPazaak->m_players[0].m_bStanding &&
+    if (!m_pPazaak->m_player.m_bStanding &&
         (m_nGameState == GAME_STATE_PLAYER_PLAY || m_nGameState == GAME_STATE_PLAYER_PLAYED_CARD) && m_nHandPickMode == 0) {
         m_actbtn0.m_fFlashTimer  = 0.8f;
         m_actbtn0.m_labelPos = CGuiInGame::COLOR_CYAN;
@@ -912,17 +913,17 @@ void CSWGuiPazaakGame::HandleTutorialContinue() {
 
 void CSWGuiPazaakGame::HandleStand(CSWGuiControl* pControl) {
     if ((!pControl || pControl->m_tail.nCurrentEventArg) &&
-        !m_pPazaak->m_players[0].m_bStanding &&
+        !m_pPazaak->m_player.m_bStanding &&
         (m_nGameState == GAME_STATE_PLAYER_PLAY || m_nGameState == GAME_STATE_PLAYER_PLAYED_CARD)) {
 #if KOTOR1  // K1: the Stand caption flashes cyan
         m_actbtn1.m_fFlashTimer = 0.8f;
         m_actbtn1.m_labelPos = CGuiInGame::COLOR_CYAN;
 #endif
         m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
-        if (m_tutorial.m_bEnabled != 0 && m_pPazaak->m_players[0].GetTotal() <= 13)
+        if (m_tutorial.m_bEnabled != 0 && m_pPazaak->m_player.GetTotal() <= 13)
             m_tutorial.ShowHelp(STRREF_TUT_STAND_CONFIRM, STRREF_STAND, STRREF_PAZAAK_CANCEL);
         else {
-            m_pPazaak->m_players[0].m_bStanding = 1;
+            m_pPazaak->m_player.m_bStanding = 1;
             m_nGameState = GAME_STATE_PLAYER_TURN_OVER;
             m_fSequenceDelay     = 0.4f;
             RefreshDisplay();
@@ -944,18 +945,18 @@ void CSWGuiPazaakGame::HandleFlipHandCard() {
     if (pActive) {
         int64_t n = pActive->m_tail.nControlId;
         if (n >= 0 && n <= 3 && pActive == &m_aPlrHand[n] &&
-            m_pPazaak->m_players[0].m_hand[n].m_nCardType >= PAZAAK_CARD_PLUS_MINUS_1 &&
+            m_pPazaak->m_player.m_hand[n].m_nCardType >= PAZAAK_CARD_PLUS_MINUS_1 &&
 #if KOTOR1  // K1: only the six flippable cards flip
-            m_pPazaak->m_players[0].m_hand[n].m_nCardType < PAZAAK_CARD_MAIN_1) {
+            m_pPazaak->m_player.m_hand[n].m_nCardType < PAZAAK_CARD_MAIN_1) {
 #else
-            (m_pPazaak->m_players[0].m_hand[n].m_nCardType < PAZAAK_CARD_TIEBREAKER ||
-             m_pPazaak->m_players[0].m_hand[n].m_nCardType == PAZAAK_CARD_TIEBREAKER ||
-             m_pPazaak->m_players[0].m_hand[n].m_nCardType == PAZAAK_CARD_PLUS_MINUS_1_2)) {
+            (m_pPazaak->m_player.m_hand[n].m_nCardType < PAZAAK_CARD_TIEBREAKER ||
+             m_pPazaak->m_player.m_hand[n].m_nCardType == PAZAAK_CARD_TIEBREAKER ||
+             m_pPazaak->m_player.m_hand[n].m_nCardType == PAZAAK_CARD_PLUS_MINUS_1_2)) {
 #endif
             m_actbtn3.m_fFlashTimer = 0.8f;
             m_actbtn3.m_labelPos = CGuiInGame::COLOR_CYAN;
-            m_pPazaak->m_players[0].m_hand[n].m_bIsNegative =
-                m_pPazaak->m_players[0].m_hand[n].m_bIsNegative == 0;
+            m_pPazaak->m_player.m_hand[n].m_bIsNegative =
+                m_pPazaak->m_player.m_hand[n].m_bIsNegative == 0;
             m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
             RefreshDisplay();
         }
@@ -971,12 +972,12 @@ void CSWGuiPazaakGame::HandleFlipButtons(CSWGuiControl* pControl) {
 
 void CSWGuiPazaakGame::HandleContinue(CSWGuiControl* pControl) {
     if ((!pControl || pControl->m_tail.nCurrentEventArg) &&
-        !m_pPazaak->m_players[0].m_bStanding &&
+        !m_pPazaak->m_player.m_bStanding &&
         (m_nGameState == GAME_STATE_PLAYER_PLAY || m_nGameState == GAME_STATE_PLAYER_PLAYED_CARD) && m_nHandPickMode == 0) {
         m_actbtn0.m_fFlashTimer = 0.8f;
         m_actbtn0.m_labelPos = CGuiInGame::COLOR_CYAN;
         m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
-        if (m_tutorial.m_bEnabled != 0 && m_pPazaak->m_players[0].GetTotal() >= 16) {
+        if (m_tutorial.m_bEnabled != 0 && m_pPazaak->m_player.GetTotal() >= 16) {
             m_tutorial.ShowHelp(STRREF_TUT_END_TURN, STRREF_END_TURN, STRREF_PAZAAK_CANCEL);
             return;
         }
@@ -1029,7 +1030,8 @@ void CSWGuiPazaakGame::SetHandEnabled(int bEnabled) {
 #endif
     RefreshDisplay();
 #else
-    for (int i = 3; i >= 0; i--)
+    int i;
+    for (i = 3; i >= 0; i--)
         if (m_aPlrHand[i].m_card.m_nCardType < 0)
             m_aPlrHand[i].m_bEnabled = 0;
     int bDisabled = (bEnabled == 0);
@@ -1055,9 +1057,9 @@ void CSWGuiPazaakGame::RefreshDisplay() {
     // The played rows are tinted full white once that side stands or setup is over, dim grey
     // otherwise.
     const int bSetupOver = m_nGameState > GAME_STATE_SHOW_RESULT;
-    const int bFull0 = (m_pPazaak->m_players[0].m_bStanding == 0) | bSetupOver;
+    const int bFull0 = (m_pPazaak->m_player.m_bStanding == 0) | bSetupOver;
     const float fTint0 = bFull0 ? 1.0f : 0.667f;
-    const int bFull1 = (m_pPazaak->m_players[1].m_bStanding == 0) | bSetupOver;
+    const int bFull1 = (m_pPazaak->m_opponent.m_bStanding == 0) | bSetupOver;
     const float fTint1 = bFull1 ? 1.0f : 0.667f;
 
     // The played rows, the player's on m_aPlrBoard and the NPC's on m_aNpcBoard.
@@ -1066,10 +1068,10 @@ void CSWGuiPazaakGame::RefreshDisplay() {
 #pragma clang loop unroll(disable)
     for (int n = 0; n < 9; n++) {
 #if KOTOR1
-        const CPazaakCard rPlayed0 = m_pPazaak->m_players[0].m_cardsPlayed[n];
+        const CPazaakCard rPlayed0 = m_pPazaak->m_player.m_cardsPlayed[n];
         if (CardsDiffer(m_aPlrBoard[n].m_card, rPlayed0)) {
 #else
-        const CPazaakCard rPlayed0 = m_pPazaak->m_players[0].m_cardsPlayed[n];
+        const CPazaakCard rPlayed0 = m_pPazaak->m_player.m_cardsPlayed[n];
         if (m_aPlrBoard[n].GetCard() != rPlayed0 || rPlayed0.m_nValue != 0) {
 #endif
             m_aPlrBoard[n].SetCard(rPlayed0);
@@ -1077,9 +1079,9 @@ void CSWGuiPazaakGame::RefreshDisplay() {
         }
         m_aPlrBoard[n].m_border.m_params.m_color = CSWGuiColor(fTint0, fTint0, fTint0);
 #if KOTOR1
-        const CPazaakCard& rPlayed1 = m_pPazaak->m_players[1].m_cardsPlayed[n];
+        const CPazaakCard& rPlayed1 = m_pPazaak->m_opponent.m_cardsPlayed[n];
 #else
-        const CPazaakCard rPlayed1 = m_pPazaak->m_players[1].m_cardsPlayed[n];
+        const CPazaakCard rPlayed1 = m_pPazaak->m_opponent.m_cardsPlayed[n];
 #endif
 #if KOTOR1
         if (CardsDiffer(m_aNpcBoard[n].m_card, rPlayed1)) {
@@ -1095,14 +1097,14 @@ void CSWGuiPazaakGame::RefreshDisplay() {
     // Hand rows. The player's hand also drives a button enable and two visibility mirrors, keyed
     // off the hand card being a playable side-deck card or the +/-1/2 card. Hidden NPC hand cards
     // render as the empty sentinel.
-    bool bHandAction = false;  // any hand card is playable
+    int bHandAction = 0;  // any hand card is playable
 #if !KOTOR1 || defined(K2_UI_XBOX)
-    bool bHandHasPlusMinus12 = false;  // any hand card is the +/-1/2 card
+    int bHandHasPlusMinus12 = 0;  // any hand card is the +/-1/2 card
 #endif
-    bool bRowLive = false;     // any hand-row widget shows a real card
+    int bRowLive = 0;     // any hand-row widget shows a real card
 #pragma clang loop unroll(disable)
     for (int n = 0; n < 4; n++) {
-        const CPazaakCard rHand0 = m_pPazaak->m_players[0].m_hand[n];
+        const CPazaakCard rHand0 = m_pPazaak->m_player.m_hand[n];
 #if KOTOR1  // K1: only the six flippable cards act
         const int bAction = static_cast<unsigned int>(rHand0.m_nCardType - PAZAAK_CARD_PLUS_MINUS_1) < 6;
 #else
@@ -1132,7 +1134,7 @@ void CSWGuiPazaakGame::RefreshDisplay() {
 #endif
         bRowLive = (bRowLive != 0) | (m_aPlrHand[n].m_card.m_nCardType >= 0);
 
-        const CPazaakCard rHand1 = m_pPazaak->m_players[1].m_hand[n];
+        const CPazaakCard rHand1 = m_pPazaak->m_opponent.m_hand[n];
         if (g_bPazaakShowNPCSideDeck != 0) {
 #if KOTOR1
             const CPazaakCard& rShown1 = m_aNpcHand[n].m_card;
@@ -1173,26 +1175,25 @@ void CSWGuiPazaakGame::RefreshDisplay() {
 
     // Refresh a score label only when that player's played row changed this pass.
     if (bDirty0) {
-        CExoString strTotal(m_pPazaak->m_players[0].GetTotal());
+        CExoString strTotal(m_pPazaak->m_player.GetTotal());
         m_lbl2.m_text.m_params.SetText(strTotal);
     }
     if (bDirty1) {
-        CExoString strTotal(m_pPazaak->m_players[1].GetTotal());
+        CExoString strTotal(m_pPazaak->m_opponent.GetTotal());
         m_lbl3.m_text.m_params.SetText(strTotal);
     }
 
     // Once a hand resolved, seed each side's next won-round pip slot from its won count.
     if (m_nGameState == GAME_STATE_RESULT_SHOWN) {
-        const int nW0 = m_pPazaak->m_players[0].m_nRoundsWon;
+        const int nW0 = m_pPazaak->m_player.m_nRoundsWon;
         if (static_cast<unsigned int>(nW0 - 1) < 3) {
 #if KOTOR1
-            CResRef resOn("lbl_winmark02");
-            m_aPlrScore[nW0 - 1].m_border.m_params.SetFillImage(resOn);
+            m_aPlrScore[nW0 - 1].m_border.m_params.SetFillImage(CResRef("lbl_winmark02"));
 #else
             m_aPlrScore[nW0 - 1].m_border.m_params.SetFillImage(CResRef("pz_rounds_on"));
 #endif
         }
-        const int nW1 = m_pPazaak->m_players[1].m_nRoundsWon;
+        const int nW1 = m_pPazaak->m_opponent.m_nRoundsWon;
         if (static_cast<unsigned int>(nW1 - 1) < 3) {
 #if KOTOR1
             CResRef resOn2("lbl_winmark02");
@@ -1208,7 +1209,7 @@ void CSWGuiPazaakGame::RefreshDisplay() {
 #ifdef K2_UI_XBOX
     // Console: the captions take the same enable rules as the PC action buttons (disabled text
     // against the gold tint), and the fifth caption, Change, is coloured by hand the same way.
-    const int bTurn = m_pPazaak->m_players[0].m_bStanding == 0 && static_cast<unsigned int>(m_nGameState - GAME_STATE_PLAYER_PLAY) < 2;
+    const int bTurn = m_pPazaak->m_player.m_bStanding == 0 && static_cast<unsigned int>(m_nGameState - GAME_STATE_PLAYER_PLAY) < 2;
     const int bPlay = m_nGameState == GAME_STATE_PLAYER_PLAY && bRowLive;
     m_actbtn0.CSWGuiActivatedButton::SetEnabled(bTurn);
     m_actbtn1.CSWGuiActivatedButton::SetEnabled(bTurn);
@@ -1228,16 +1229,16 @@ void CSWGuiPazaakGame::RefreshDisplay() {
         m_aCardButtonsB[3].m_text.m_params.SetColor(rColor);
     }
 #else
-    bool bG2 = false;
+    int bG2 = 0;
     if (m_nGameState == GAME_STATE_PLAYER_PLAY && m_pActiveControl != 0 && m_nHandPickMode == 0) {
         bG2 = bRowLive;
     }
     m_actbtn2.CSWGuiActivatedButton::SetEnabled(bG2);
     m_actbtn3.CSWGuiActivatedButton::SetEnabled(bRowLive && m_nHandPickMode == 0);
-    bool bG01 = false;
-    if (m_pPazaak->m_players[0].m_bStanding == 0 && static_cast<unsigned int>(m_nGameState - GAME_STATE_PLAYER_PLAY) < 2 &&
+    int bG01 = 0;
+    if (m_pPazaak->m_player.m_bStanding == 0 && static_cast<unsigned int>(m_nGameState - GAME_STATE_PLAYER_PLAY) < 2 &&
         m_nHandPickMode == 0) {
-        bG01 = true;
+        bG01 = 1;
     }
     m_actbtn0.CSWGuiActivatedButton::SetEnabled(bG01);
     m_actbtn1.CSWGuiActivatedButton::SetEnabled(bG01);
@@ -1264,7 +1265,7 @@ void CSWGuiPazaakGame::HandleInputEvent(int nType, int nValue) {
             HandleContinue(0);
             break;
         case INPUTEVENT_GUI_Y:
-            if (!m_pPazaak->m_players[0].m_bStanding &&
+            if (!m_pPazaak->m_player.m_bStanding &&
                 (m_nGameState == GAME_STATE_PLAYER_PLAY || m_nGameState == GAME_STATE_PLAYER_PLAYED_CARD)) {
                 m_actbtn1.m_fFlashTimer = 0.8f;
                 m_actbtn1.m_labelPos = CGuiInGame::COLOR_CYAN;
@@ -1359,12 +1360,12 @@ void CSWGuiPazaakGame::HandleTutorialPlayHandCard() {
         m_actbtn2.m_fFlashTimer = 0.8f;
         m_actbtn2.m_labelPos = CGuiInGame::COLOR_CYAN;
         m_pPazaak->UsePlayerSidedeckCard(m_anTutorialState[1]);
-        int nPlayerTotal = m_pPazaak->m_players[0].GetTotal();
-        int nOpponentStanding = m_pPazaak->m_players[1].m_bStanding;
-        int nOpponentTotal = m_pPazaak->m_players[1].GetTotal();
+        int nPlayerTotal = m_pPazaak->m_player.GetTotal();
+        int nOpponentStanding = m_pPazaak->m_opponent.m_bStanding;
+        int nOpponentTotal = m_pPazaak->m_opponent.GetTotal();
         if (nOpponentTotal <= 19 && nPlayerTotal <= 19 && nOpponentStanding != 0 &&
             nPlayerTotal > nOpponentTotal && nOpponentTotal >= -999999)
-            m_pPazaak->m_players[0].m_bStanding = 1;
+            m_pPazaak->m_player.m_bStanding = 1;
         g_pExoSound->PlayOneShotSound(CResRef(m_apszCueSounds[2]), PRIORITY_GROUP_GUI, 0, 0, 0.0f, 0.0f);
         m_nGameState = GAME_STATE_PLAYER_PLAYED_CARD;
         m_fSequenceDelay     = 0.4f;
@@ -1401,7 +1402,7 @@ void CSWGuiPazaakGame::HandlePlayHandCard(int nSlot) {
         m_pPazaak->CanUsePlayerSidedeckCard(nSlot)) {
         m_actbtn2.m_fFlashTimer = 0.8f;
         m_actbtn2.m_labelPos = CGuiInGame::COLOR_CYAN;
-        if (m_tutorial.m_bEnabled != 0 && m_pPazaak->m_players[0].GetTotal() <= 12) {
+        if (m_tutorial.m_bEnabled != 0 && m_pPazaak->m_player.GetTotal() <= 12) {
             m_anTutorialState[1] = nSlot;
             m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
             m_tutorial.ShowHelp(STRREF_TUT_ONE_HAND_CARD, STRREF_PLAY_CARD, STRREF_PAZAAK_CANCEL);
@@ -1409,12 +1410,12 @@ void CSWGuiPazaakGame::HandlePlayHandCard(int nSlot) {
         }
         m_pPazaak->UsePlayerSidedeckCard(nSlot);
 #if !KOTOR1  // K1: no auto-stand, and the played slot stays live
-        int nPlayerTotal = m_pPazaak->m_players[0].GetTotal();
-        int nOpponentStanding = m_pPazaak->m_players[1].m_bStanding;
-        int nOpponentTotal = m_pPazaak->m_players[1].GetTotal();
+        int nPlayerTotal = m_pPazaak->m_player.GetTotal();
+        int nOpponentStanding = m_pPazaak->m_opponent.m_bStanding;
+        int nOpponentTotal = m_pPazaak->m_opponent.GetTotal();
         if (nOpponentTotal <= 19 && nPlayerTotal <= 19 && nOpponentStanding != 0 &&
             nPlayerTotal > nOpponentTotal && nOpponentTotal >= -999999)
-            m_pPazaak->m_players[0].m_bStanding = 1;
+            m_pPazaak->m_player.m_bStanding = 1;
 #endif
         g_pExoSound->PlayOneShotSound(CResRef(m_apszCueSounds[2]), PRIORITY_GROUP_GUI, 0, 0, 0.0f, 0.0f);
         m_nGameState = GAME_STATE_PLAYER_PLAYED_CARD;
@@ -1438,26 +1439,26 @@ int CSWGuiPazaakGame::DoGameSequence()
     case GAME_STATE_END_MATCH:
         SetToBeDeleted(0);
         g_pAppManager->m_pClientExoApp->EndPazaakGame(
-            m_pPazaak->m_players[0].m_nRoundsWon > m_pPazaak->m_players[1].m_nRoundsWon, m_pPazaak->m_nWager, 0,
+            m_pPazaak->m_player.m_nRoundsWon > m_pPazaak->m_opponent.m_nRoundsWon, m_pPazaak->m_nWager, 0,
             m_pPazaak->m_oidOpponent);
         return 0;
     case GAME_STATE_NEXT_SET:
         StartNewGame();
         return 0;
     case GAME_STATE_PLAYER_DRAW: {
-        m_pPazaak->m_players[0].AddGameCard(m_pPazaak->DrawCard());
+        m_pPazaak->DrawPlayerCard();
         g_pExoSound->PlayOneShotSound(CResRef(m_apszCueSounds[1]), PRIORITY_GROUP_GUI, 0, 0, 0.0f, 0.0f);
         if ((m_anTutorialState[0] & TUTORIAL_SHOWN_FIRST_DRAW) == 0) {
             m_anTutorialState[0] |= TUTORIAL_SHOWN_FIRST_DRAW;
             m_tutorial.ShowHelp(STRREF_TUT_FIRST_DRAW, static_cast<unsigned>(-1), STRREF_PAZAAK_CANCEL);
             m_tutorial.PlaceRightOf(&m_aPlrBoard[0]);
         }
-        if (m_pPazaak->m_players[0].m_bStanding != 0) {
+        if (m_pPazaak->m_player.m_bStanding != 0) {
             m_actbtn1.m_fFlashTimer = 0.8f;
             m_actbtn1.m_labelPos = CGuiInGame::COLOR_CYAN;
             m_fSequenceDelay = 0.4f;
         }
-        if (m_pPazaak->m_players[0].GetTotal() > PAZAAK_WINNING_TOTAL)
+        if (m_pPazaak->m_player.GetTotal() > PAZAAK_WINNING_TOTAL)
             g_pExoSound->PlayOneShotSound(CResRef(m_apszCueSounds[3]), PRIORITY_GROUP_GUI, 0, 0, 0.0f, 0.0f);
         m_nGameState = GAME_STATE_PLAYER_PLAY;
         CSWGuiControl* pActive = GetActiveControl();
@@ -1467,7 +1468,7 @@ int CSWGuiPazaakGame::DoGameSequence()
         return 0;
     }
     case GAME_STATE_PLAYER_TURN:
-        if (m_pPazaak->m_players[0].m_bStanding == 0) {
+        if (m_pPazaak->m_player.m_bStanding == 0) {
             m_lbl6.m_tail.bVisible = 1;
             m_lbl7.m_tail.bVisible = 0;
             g_pExoSound->PlayOneShotSound(CResRef(m_apszCueSounds[0]), PRIORITY_GROUP_GUI, 0, 0, 0.0f, 0.0f);
@@ -1479,13 +1480,13 @@ int CSWGuiPazaakGame::DoGameSequence()
         return 1;
     case GAME_STATE_PLAYER_PLAY:
     case GAME_STATE_PLAYER_PLAYED_CARD:
-        if (m_pPazaak->m_players[0].m_bStanding != 0) {
+        if (m_pPazaak->m_player.m_bStanding != 0) {
             m_nGameState = GAME_STATE_PLAYER_TURN_OVER;
             return 1;
         }
         return 0;
     case GAME_STATE_PLAYER_TURN_OVER: {
-        int nMyTotal = m_pPazaak->m_players[0].GetTotal();
+        int nMyTotal = m_pPazaak->m_player.GetTotal();
         if (nMyTotal >= 21) {
             m_tutorial.ShowHelp(STRREF_TUT_OVER_20, static_cast<unsigned>(-1), STRREF_PAZAAK_CANCEL);
         } else if (nMyTotal == PAZAAK_WINNING_TOTAL && (m_anTutorialState[0] & TUTORIAL_SHOWN_EXACTLY_20) == 0) {
@@ -1494,7 +1495,7 @@ int CSWGuiPazaakGame::DoGameSequence()
         }
         if (m_pPazaak->DetermineWinner() == CSWPazaak::WINNER_NONE) {
             m_nGameState = GAME_STATE_OPPONENT_TURN;
-            if (m_pPazaak->m_players[1].m_bStanding != 0) {
+            if (m_pPazaak->m_opponent.m_bStanding != 0) {
                 m_nGameState = GAME_STATE_SET_OVER;
                 return 1;
             }
@@ -1504,7 +1505,7 @@ int CSWGuiPazaakGame::DoGameSequence()
         }
     }
     case GAME_STATE_OPPONENT_TURN:
-        if (m_pPazaak->m_players[1].m_bStanding != 0) {
+        if (m_pPazaak->m_opponent.m_bStanding != 0) {
             m_nGameState = GAME_STATE_SET_OVER;
             return 1;
         }
@@ -1520,7 +1521,7 @@ int CSWGuiPazaakGame::DoGameSequence()
         return 0;
     case GAME_STATE_OPPONENT_PLAY: {
         CSWPazaak* pPazaak = m_pPazaak;
-        int nResult = pPazaak->PlayAITurn(pPazaak->m_players[1], pPazaak->m_players[0],
+        int nResult = pPazaak->PlayAITurn(pPazaak->m_opponent, pPazaak->m_player,
                                           static_cast<CSWPazaak::EAIState>(pPazaak->m_nAIState));
         pPazaak->m_nAIState = nResult;
         switch (nResult) {
@@ -1530,7 +1531,7 @@ int CSWGuiPazaakGame::DoGameSequence()
             break;
         case CSWPazaak::EAISTATE_DREW_CARD:
             g_pExoSound->PlayOneShotSound(CResRef(m_apszCueSounds[1]), PRIORITY_GROUP_GUI, 0, 0, 0.0f, 0.0f);
-            if (m_pPazaak->m_players[1].GetTotal() > PAZAAK_WINNING_TOTAL)
+            if (m_pPazaak->m_opponent.GetTotal() > PAZAAK_WINNING_TOTAL)
                 g_pExoSound->PlayOneShotSound(CResRef(m_apszCueSounds[3]), PRIORITY_GROUP_GUI, 0, 0, 0.0f, 0.0f);
             break;
         case CSWPazaak::EAISTATE_PLAYED_SIDE_CARD:
@@ -1556,7 +1557,7 @@ int CSWGuiPazaakGame::DoGameSequence()
         }
         if (nResult != CSWPazaak::EAISTATE_START_TURN) {
             m_fSequenceDelay = 0.8f;
-            if (m_pPazaak->m_players[1].GetTotal() == PAZAAK_WINNING_TOTAL && (m_anTutorialState[0] & TUTORIAL_SHOWN_EXACTLY_20) == 0) {
+            if (m_pPazaak->m_opponent.GetTotal() == PAZAAK_WINNING_TOTAL && (m_anTutorialState[0] & TUTORIAL_SHOWN_EXACTLY_20) == 0) {
                 m_anTutorialState[0] |= TUTORIAL_SHOWN_EXACTLY_20;
                 m_tutorial.ShowHelp(STRREF_TUT_EXACTLY_20, static_cast<unsigned>(-1), STRREF_PAZAAK_CANCEL);
             }
@@ -1573,8 +1574,8 @@ int CSWGuiPazaakGame::DoGameSequence()
         }
         m_dialog.SetAllowCancel(0);
         if (nWinner == CSWPazaak::WINNER_PLAYER) {
-            m_pPazaak->m_players[0].m_nRoundsWon++;
-            if (m_pPazaak->m_players[0].m_nRoundsWon >= 3) {
+            m_pPazaak->m_player.m_nRoundsWon++;
+            if (m_pPazaak->m_player.m_nRoundsWon >= 3) {
                 m_dialog.SetMessage(STRREF_YOU_WIN_MATCH);
                 m_pszPendingSound = reinterpret_cast<unsigned long long>("mgs_winmatch");
             } else {
@@ -1582,8 +1583,8 @@ int CSWGuiPazaakGame::DoGameSequence()
                 m_pszPendingSound = reinterpret_cast<unsigned long long>("mgs_winset");
             }
         } else if (nWinner == CSWPazaak::WINNER_OPPONENT) {
-            m_pPazaak->m_players[1].m_nRoundsWon++;
-            if (m_pPazaak->m_players[1].m_nRoundsWon >= 3) {
+            m_pPazaak->m_opponent.m_nRoundsWon++;
+            if (m_pPazaak->m_opponent.m_nRoundsWon >= 3) {
                 m_dialog.SetMessage(STRREF_YOU_LOSE_MATCH);
                 m_pszPendingSound = reinterpret_cast<unsigned long long>("mgs_losematch");
             } else {
@@ -1621,7 +1622,7 @@ int CSWGuiPazaakGame::DoGameSequence()
     case GAME_STATE_END_MATCH:
         SetToBeDeleted(0);
         g_pAppManager->m_pClientExoApp->EndPazaakGame(
-            m_pPazaak->m_players[0].m_nRoundsWon > m_pPazaak->m_players[1].m_nRoundsWon, m_pPazaak->m_nWager, 0,
+            m_pPazaak->m_player.m_nRoundsWon > m_pPazaak->m_opponent.m_nRoundsWon, m_pPazaak->m_nWager, 0,
             m_pPazaak->m_oidOpponent);
         return 0;
     case GAME_STATE_NEXT_SET:
@@ -1635,16 +1636,16 @@ int CSWGuiPazaakGame::DoGameSequence()
             m_tutorial.ShowHelp(STRREF_TUT_FIRST_DRAW, static_cast<unsigned>(-1), STRREF_PAZAAK_CANCEL);
             m_tutorial.PlaceRightOf(&m_aPlrBoard[0]);
         }
-        if (m_pPazaak->m_players[0].m_bStanding != 0)
+        if (m_pPazaak->m_player.m_bStanding != 0)
             m_fSequenceDelay = 0.4f;
-        int nMyTotal = m_pPazaak->m_players[0].GetTotal();
+        int nMyTotal = m_pPazaak->m_player.GetTotal();
         if (nMyTotal > PAZAAK_WINNING_TOTAL)
             g_pExoSound->PlayOneShotSound(CResRef(m_apszCueSounds[3]), PRIORITY_GROUP_GUI, 0, 0, 0.0f, 0.0f);
-        int nOppStanding = m_pPazaak->m_players[1].m_bStanding;
-        int nOppTotal = m_pPazaak->m_players[1].GetTotal();
+        int nOppStanding = m_pPazaak->m_opponent.m_bStanding;
+        int nOppTotal = m_pPazaak->m_opponent.GetTotal();
         if (nOppStanding != 0 && nOppTotal < PAZAAK_WINNING_TOTAL && nMyTotal < PAZAAK_WINNING_TOTAL &&
             nMyTotal > nOppTotal && nOppTotal > -1000000)
-            m_pPazaak->m_players[0].m_bStanding = 1;
+            m_pPazaak->m_player.m_bStanding = 1;
         m_nGameState = GAME_STATE_PLAYER_PLAY;
         CSWGuiControl* pActive = GetActiveControl();
         SetActiveControl(0, 0);
@@ -1653,9 +1654,8 @@ int CSWGuiPazaakGame::DoGameSequence()
         return 0;
     }
     case GAME_STATE_PLAYER_TURN:
-        if (m_pPazaak->m_players[0].m_bStanding == 0) {
-            CResRef resOn("pz_playerliteon");
-            m_lbl6.m_border.m_params.SetFillImage(resOn);
+        if (m_pPazaak->m_player.m_bStanding == 0) {
+            m_lbl6.m_border.m_params.SetFillImage(CResRef("pz_playerliteon"));
             CResRef resOff("PZ_PLAYERLITEOFF");
             m_lbl7.m_border.m_params.SetFillImage(resOff);
             g_pExoSound->PlayOneShotSound(CResRef(m_apszCueSounds[0]), PRIORITY_GROUP_GUI, 0, 0, 0.0f, 0.0f);
@@ -1666,22 +1666,22 @@ int CSWGuiPazaakGame::DoGameSequence()
         m_nGameState = GAME_STATE_PLAYER_TURN_OVER;
         return 1;
     case GAME_STATE_PLAYER_PLAY: {
-        int nOppStanding = m_pPazaak->m_players[1].m_bStanding;
-        int nOppTotal = m_pPazaak->m_players[1].GetTotal();
-        int nMyTotal  = m_pPazaak->m_players[0].GetTotal();
+        int nOppStanding = m_pPazaak->m_opponent.m_bStanding;
+        int nOppTotal = m_pPazaak->m_opponent.GetTotal();
+        int nMyTotal  = m_pPazaak->m_player.GetTotal();
         if (nOppStanding != 0 && nOppTotal < PAZAAK_WINNING_TOTAL && nMyTotal < PAZAAK_WINNING_TOTAL && nOppTotal > -1000000 &&
             nMyTotal > nOppTotal)
-            m_pPazaak->m_players[0].m_bStanding = 1;
+            m_pPazaak->m_player.m_bStanding = 1;
     }
         // fallthrough: the shared already-stood check
     case GAME_STATE_PLAYER_PLAYED_CARD:
-        if (m_pPazaak->m_players[0].m_bStanding != 0) {
+        if (m_pPazaak->m_player.m_bStanding != 0) {
             m_nGameState = GAME_STATE_PLAYER_TURN_OVER;
             return 1;
         }
         return 0;
     case GAME_STATE_PLAYER_TURN_OVER: {
-        int nMyTotal = m_pPazaak->m_players[0].GetTotal();
+        int nMyTotal = m_pPazaak->m_player.GetTotal();
         if (nMyTotal >= 21) {
             m_tutorial.ShowHelp(STRREF_TUT_OVER_20, static_cast<unsigned>(-1), STRREF_PAZAAK_CANCEL);
         } else if (nMyTotal == PAZAAK_WINNING_TOTAL && (m_anTutorialState[0] & TUTORIAL_SHOWN_EXACTLY_20) == 0) {
@@ -1690,7 +1690,7 @@ int CSWGuiPazaakGame::DoGameSequence()
         }
         if (m_pPazaak->DetermineWinner() == CSWPazaak::WINNER_NONE) {
             m_nGameState = GAME_STATE_OPPONENT_TURN;
-            if (m_pPazaak->m_players[1].m_bStanding != 0) {
+            if (m_pPazaak->m_opponent.m_bStanding != 0) {
                 m_nGameState = GAME_STATE_SET_OVER;
                 return 1;
             }
@@ -1700,7 +1700,7 @@ int CSWGuiPazaakGame::DoGameSequence()
         }
     }
     case GAME_STATE_OPPONENT_TURN:
-        if (m_pPazaak->m_players[1].m_bStanding != 0) {
+        if (m_pPazaak->m_opponent.m_bStanding != 0) {
             m_nGameState = GAME_STATE_SET_OVER;
             return 1;
         }
@@ -1723,7 +1723,7 @@ int CSWGuiPazaakGame::DoGameSequence()
             break;
         case CSWPazaak::EAISTATE_DREW_CARD:
             g_pExoSound->PlayOneShotSound(CResRef(m_apszCueSounds[1]), PRIORITY_GROUP_GUI, 0, 0, 0.0f, 0.0f);
-            if (m_pPazaak->m_players[1].GetTotal() > PAZAAK_WINNING_TOTAL)
+            if (m_pPazaak->m_opponent.GetTotal() > PAZAAK_WINNING_TOTAL)
                 g_pExoSound->PlayOneShotSound(CResRef(m_apszCueSounds[3]), PRIORITY_GROUP_GUI, 0, 0, 0.0f, 0.0f);
             break;
         case CSWPazaak::EAISTATE_PLAYED_SIDE_CARD:
@@ -1745,7 +1745,7 @@ int CSWGuiPazaakGame::DoGameSequence()
         }
         if (nResult != CSWPazaak::EAISTATE_START_TURN) {
             m_fSequenceDelay = 0.2f;
-            if (m_pPazaak->m_players[1].GetTotal() == PAZAAK_WINNING_TOTAL && (m_anTutorialState[0] & TUTORIAL_SHOWN_EXACTLY_20) == 0) {
+            if (m_pPazaak->m_opponent.GetTotal() == PAZAAK_WINNING_TOTAL && (m_anTutorialState[0] & TUTORIAL_SHOWN_EXACTLY_20) == 0) {
                 m_anTutorialState[0] |= TUTORIAL_SHOWN_EXACTLY_20;
                 m_tutorial.ShowHelp(STRREF_TUT_EXACTLY_20, static_cast<unsigned>(-1), STRREF_PAZAAK_CANCEL);
             }
@@ -1762,27 +1762,27 @@ int CSWGuiPazaakGame::DoGameSequence()
             return 0;
         }
         m_dialog.SetAllowCancel(0);
-        if (nWinner == CSWPazaak::WINNER_OPPONENT) {
-            m_pPazaak->m_players[1].m_nRoundsWon++;
-            if (m_pPazaak->m_players[1].m_nRoundsWon >= 3) {
-                m_dialog.SetMessage(STRREF_YOU_LOSE_MATCH);
-                m_pszPendingSound = reinterpret_cast<unsigned long long>("mgs_losematch");
-            } else {
-                m_dialog.SetMessage(STRREF_OPPONENT_WINS_SET);
-                m_pszPendingSound = reinterpret_cast<unsigned long long>("mgs_loseset");
-            }
-        } else if (nWinner == CSWPazaak::WINNER_PLAYER) {
+        if (nWinner == CSWPazaak::WINNER_PLAYER) {
 #if !KOTOR1  // K1: no nine-card achievement
-            if (m_pPazaak->m_players[0].GetNumCardsPlayed() == 9)
+            if (m_pPazaak->m_player.GetNumCardsPlayed() == 9)
                 Achievements::UnlockAchievement(Achievements::ACHIEVEMENT_PAZAAK_NINE_CARDS);
 #endif
-            m_pPazaak->m_players[0].m_nRoundsWon++;
-            if (m_pPazaak->m_players[0].m_nRoundsWon >= 3) {
+            m_pPazaak->m_player.m_nRoundsWon++;
+            if (m_pPazaak->m_player.m_nRoundsWon >= 3) {
                 m_dialog.SetMessage(STRREF_YOU_WIN_MATCH);
                 m_pszPendingSound = reinterpret_cast<unsigned long long>("mgs_winmatch");
             } else {
                 m_dialog.SetMessage(STRREF_YOU_WIN_SET);
                 m_pszPendingSound = reinterpret_cast<unsigned long long>("mgs_winset");
+            }
+        } else if (nWinner == CSWPazaak::WINNER_OPPONENT) {
+            m_pPazaak->m_opponent.m_nRoundsWon++;
+            if (m_pPazaak->m_opponent.m_nRoundsWon >= 3) {
+                m_dialog.SetMessage(STRREF_YOU_LOSE_MATCH);
+                m_pszPendingSound = reinterpret_cast<unsigned long long>("mgs_losematch");
+            } else {
+                m_dialog.SetMessage(STRREF_OPPONENT_WINS_SET);
+                m_pszPendingSound = reinterpret_cast<unsigned long long>("mgs_loseset");
             }
         } else {
             m_dialog.SetMessage(STRREF_SET_TIED);
@@ -1936,7 +1936,7 @@ CSWGuiPazaakStart::CSWGuiPazaakStart(CSWGuiManager* pManager, int nWager, int nO
         anInitial[i].m_bIsNegative = 0;
 #endif
     m_pPazaak->LoadInitialSideDeck(nOpponentDeck, anInitial);
-    m_pPazaak->m_players[1].ChooseSidedeck(anInitial);
+    m_pPazaak->m_opponent.ChooseSidedeck(anInitial);
 
 #ifdef K2_UI_XBOX
     // Console: pazaaksetup_x is a 640x480 composition, so the load and the binds run inside a
@@ -2220,13 +2220,13 @@ void CSWGuiPazaakStart::ShowDisabledButtons()
     else
         m_btnMoveCard.SetEnabled(0);
 #else
-    const Vector* pColor;
-    if (m_nSideDeckComplete)
-        pColor = &CGuiInGame::COLOR_PAZAAK_GOLD;
-    else
-        pColor = &CGuiInGame::COLOR_DARK_TAN;
-    m_btnAccept.m_text.m_params.SetDefaultColor(*pColor);
-    m_btnAccept.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(pColor);
+    if (m_nSideDeckComplete) {
+        m_btnAccept.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_PAZAAK_GOLD);
+        m_btnAccept.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_PAZAAK_GOLD);
+    } else {
+        m_btnAccept.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_DARK_TAN);
+        m_btnAccept.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_DARK_TAN);
+    }
 #endif
 }
 
@@ -2320,7 +2320,8 @@ int CSWGuiPazaakStart::AddChosenCard(int nCard, int nSlotPref)
     m_aLabels[nCard].m_text.m_params.SetText(CExoString(m_anCopies[nCard]));
     CSWGuiPazaakCard& rChosen = m_aChosen[nSlot];
     CSWGuiPazaakCard& rAvail = m_aAvail[nCard];
-    CResRef cFillImage(rAvail.m_border.m_params.m_fillImage);
+    const CResRef& rFillImage = rAvail.m_border.m_params.m_fillImage;
+    CResRef cFillImage(rFillImage);
     rChosen.m_border.m_params.SetFillImage(cFillImage);
     if (m_anCopies[nCard] == 0) {
         rAvail.m_border.m_params.m_color = CSWGuiColor(0.666999996f, 0.666999996f, 0.666999996f);
@@ -2345,6 +2346,7 @@ int CSWGuiPazaakStart::AddChosenCard(int nCard, int nSlotPref)
 // control; once every chosen slot is occupied again the accept button takes active-control duty.
 void CSWGuiPazaakStart::HandleMoveCard(CSWGuiControl* pControl)
 {
+    int i;
     if (!pControl || !pControl->m_tail.nCurrentEventArg)
         return;
     int nSlot = pControl->m_tail.nControlId;
@@ -2362,7 +2364,7 @@ void CSWGuiPazaakStart::HandleMoveCard(CSWGuiControl* pControl)
         if (AddChosenCard(nSlot, -1)) {
             m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
             ShowDisabledButtons();
-            for (int i = 0; i < 10; i++)
+            for (i = 0; i < 10; i++)
                 if (m_aSidedeck[i].m_nCardType < 0)
                     return;
             SetActiveControl(&m_btnAccept, 0);
@@ -2553,7 +2555,7 @@ void CSWGuiPazaakStart::HandleStartDialog(CSWGuiControl* pControl)
     for (int i = 0; i < 10; i++)
         pPartyTable->m_pazaakSideDeck[i] = m_aSidedeck[i].m_nCardType;
 
-    m_pPazaak->m_players[0].ChooseSidedeck(m_aSidedeck);
+    m_pPazaak->m_player.ChooseSidedeck(m_aSidedeck);
     m_pGuiManager->PopModalPanel();
     SetToBeDeleted(0);
 
@@ -2624,6 +2626,11 @@ void CSWGuiPazaakStart::UpdateHelpText(int nId)
 // the navigation graph and adds the quit-button icon.
 void CSWGuiPazaakStart::OnPanelAdded()
 {
+    int k;
+    int e;
+    int n;
+    int nSlot;
+    int i;
     if (m_pWagerPopup) {
         SetActiveControl(0, 0);
         m_pGuiManager->AddPanel(m_pWagerPopup, 1, 1);
@@ -2632,7 +2639,7 @@ void CSWGuiPazaakStart::OnPanelAdded()
     CSWPartyTable* pPartyTable = g_pAppManager->m_pServerExoApp->GetPartyTable();
 
 #if KOTOR1
-    for (int i = 0; i < 18; i++) {
+    for (i = 0; i < 18; i++) {
         m_anCopies[i] = pPartyTable->m_pazaakCards[i];
         if (m_anCopies[i] == 0) {
             m_anCopies[i] = -1;
@@ -2644,7 +2651,7 @@ void CSWGuiPazaakStart::OnPanelAdded()
     }
 #else
 #pragma clang loop unroll(disable)
-    for (int i = 0; i < 24; i++) {
+    for (i = 0; i < 24; i++) {
         m_anCopies[i] = pPartyTable->m_pazaakCards[i];
         if (m_anCopies[i] == 0) {
             m_anCopies[i] = -1;
@@ -2660,7 +2667,7 @@ void CSWGuiPazaakStart::OnPanelAdded()
 #if !KOTOR1  // K1 unrolls it
 #pragma clang loop unroll(disable)
 #endif
-    for (int nSlot = 0; nSlot < 10; nSlot++) {
+    for (nSlot = 0; nSlot < 10; nSlot++) {
         CPazaakCard& card = m_aSidedeck[nSlot];
 #if KOTOR1  // K1: whole-card copies
         CPazaakCard saved;
@@ -2693,14 +2700,14 @@ void CSWGuiPazaakStart::OnPanelAdded()
     }
 
 #if KOTOR1  // K1: an unavailable card's count is left blank
-    for (int i = 0; i < 18; i++) {
+    for (i = 0; i < 18; i++) {
         if (m_anCopies[i] < 0)
             continue;
         m_aLabels[i].m_text.m_params.SetText(CExoString(m_anCopies[i]));
         if (m_anCopies[i] == 0) {
 #else
 #pragma clang loop unroll(disable)
-    for (int i = 0; i < 24; i++) {
+    for (i = 0; i < 24; i++) {
         if (m_anCopies[i] < 0)
             m_aLabels[i].m_text.m_params.SetText(CExoString("0"));
         else
@@ -2713,7 +2720,7 @@ void CSWGuiPazaakStart::OnPanelAdded()
     }
 
 #pragma clang loop unroll(disable)
-    for (int n = 1; n < 11; n++) {
+    for (n = 1; n < 11; n++) {
         m_aChosen[n - 1].SetMoveToControl(1, &m_aChosen[(n + 8) % 10]);
         m_aChosen[n - 1].SetMoveToControl(3, &m_aChosen[n % 10]);
         m_aChosen[n - 1].SetMoveToControl(0, &m_aChosen[(n + 7) % 10]);
@@ -2721,7 +2728,7 @@ void CSWGuiPazaakStart::OnPanelAdded()
     }
 
 #if KOTOR1  // K1: a full 6x3 grid, wrapping both ways
-    for (int e = 0; e < 18; e++) {
+    for (e = 0; e < 18; e++) {
         m_aAvail[e].SetMoveToControl(1, &m_aAvail[(e + 12) % 18]);
         m_aAvail[e].SetMoveToControl(3, &m_aAvail[(e + 6) % 18]);
         m_aAvail[e].SetMoveToControl(0, &m_aAvail[e - e % 6 + (e + 5) % 6]);
@@ -2729,7 +2736,7 @@ void CSWGuiPazaakStart::OnPanelAdded()
     }
 #else
 #pragma clang loop unroll(disable)
-    for (int e = 0; e < 24; e++) {
+    for (e = 0; e < 24; e++) {
         m_aAvail[e].SetMoveToControl(0, &m_aAvail[(e + 18) % 24]);
         m_aAvail[e].SetMoveToControl(2, &m_aAvail[(e + 6) % 24]);
         m_aAvail[e].SetMoveToControl(1, &m_aAvail[e - e % 6 + (e + 5) % 6]);
@@ -2798,19 +2805,19 @@ void CSWGuiPazaakStart::OnPanelAdded()
     m_btnAccept.SetMoveToControl(0, &m_aAvail[5]);
 #else
     // The chosen column's rows link to each grid row's ends; row 3's last card is hidden.
-    for (int k = 0; k < 4; k++) {
+    for (k = 0; k < 4; k++) {
         m_aAvail[6 * k].SetMoveToControl(1, &m_aChosen[2 * k + 1]);
         m_aChosen[2 * k + 1].SetMoveToControl(3, &m_aAvail[6 * k]);
         CSWGuiPazaakCard* pEdge = &m_aAvail[k == 3 ? 6 * k + 4 : 6 * k + 5];
         pEdge->SetMoveToControl(3, &m_aChosen[2 * k]);
         m_aChosen[2 * k].SetMoveToControl(1, pEdge);
     }
-    for (int i = 0; i < 6; i++) {
+    for (i = 0; i < 6; i++) {
         if (i != 0)
             m_aAvail[23 - i].SetMoveToControl(2, &m_btnAccept);
         m_aAvail[i].SetMoveToControl(0, &m_btnAccept);
     }
-    for (int i = 0; i < 2; i++) {
+    for (i = 0; i < 2; i++) {
         m_aChosen[i].SetMoveToControl(0, &m_btnAccept);
         m_aChosen[i + 8].SetMoveToControl(2, &m_btnAccept);
     }
@@ -2882,12 +2889,12 @@ void CSWGuiPazaakCard::SetCard(CPazaakCard card) {
 
     CResRef res;
     switch (card.m_nCardType + 1) {
-        case PAZAAK_CARD_NONE + 1:
-            res = const_cast<char*>("");
-            break;
         case PAZAAK_CARD_PLUS_1 + 1: case PAZAAK_CARD_PLUS_2 + 1: case PAZAAK_CARD_PLUS_3 + 1:
         case PAZAAK_CARD_PLUS_4 + 1: case PAZAAK_CARD_PLUS_5 + 1: case PAZAAK_CARD_PLUS_6 + 1:
             res = const_cast<char*>("lbl_cardmpos");
+            break;
+        case PAZAAK_CARD_NONE + 1:
+            res = const_cast<char*>("");
             break;
         case PAZAAK_CARD_MINUS_1 + 1: case PAZAAK_CARD_MINUS_2 + 1: case PAZAAK_CARD_MINUS_3 + 1:
         case PAZAAK_CARD_MINUS_4 + 1: case PAZAAK_CARD_MINUS_5 + 1: case PAZAAK_CARD_MINUS_6 + 1:
@@ -2915,6 +2922,12 @@ void CSWGuiPazaakCard::SetCard(CPazaakCard card) {
             // Types 18..22 are the five special display rules. These captions are not localized.
             CExoString s;
             switch (card.m_nCardType) {
+                case PAZAAK_CARD_FLIP_3_6:  // "flip 3&6"
+                    if (card.m_nValue)
+                        s = "0";
+                    else
+                        s = "3&6";
+                    break;
                 case PAZAAK_CARD_TIEBREAKER:  // flips sign
                     if (card.m_bIsNegative)
                         s = "-1T";
@@ -2932,12 +2945,6 @@ void CSWGuiPazaakCard::SetCard(CPazaakCard card) {
                         s = "0";
                     else
                         s = "2&4";
-                    break;
-                case PAZAAK_CARD_FLIP_3_6:  // "flip 3&6"
-                    if (card.m_nValue)
-                        s = "0";
-                    else
-                        s = "3&6";
                     break;
                 case PAZAAK_CARD_PLUS_MINUS_1_2:  // ±1/±2: ceil(|value|) to at least 1, apply the sign
                     s.Format(const_cast<char*>("%d"), card.GetCardValue());
@@ -2973,12 +2980,12 @@ void CSWGuiPazaakCard::SetCard(CPazaakCard card) {
     // The border key is (type + 1).
     CResRef res;
     switch (card.m_nCardType + 1) {
-        case PAZAAK_CARD_NONE + 1:
-            res = const_cast<char*>("");
-            break;
         case PAZAAK_CARD_PLUS_1 + 1: case PAZAAK_CARD_PLUS_2 + 1: case PAZAAK_CARD_PLUS_3 + 1:
         case PAZAAK_CARD_PLUS_4 + 1: case PAZAAK_CARD_PLUS_5 + 1: case PAZAAK_CARD_PLUS_6 + 1:
             res = const_cast<char*>("PCARDS_POS_P");
+            break;
+        case PAZAAK_CARD_NONE + 1:
+            res = const_cast<char*>("");
             break;
         case PAZAAK_CARD_MINUS_1 + 1: case PAZAAK_CARD_MINUS_2 + 1: case PAZAAK_CARD_MINUS_3 + 1:
         case PAZAAK_CARD_MINUS_4 + 1: case PAZAAK_CARD_MINUS_5 + 1: case PAZAAK_CARD_MINUS_6 + 1:

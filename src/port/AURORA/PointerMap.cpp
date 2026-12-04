@@ -455,12 +455,15 @@ MdlNode* PointerMap::CreateMdlNode(MdlNode32* p)
         MdlNodeLightsaber* pNew = static_cast<MdlNodeLightsaber*>(TakeBlockMemory(sizeof(MdlNodeLightsaber)));
         new (pNew) MdlNodeLightsaber(*static_cast<MdlNodeLightsaber32*>(p));
         pNode = static_cast<MdlNode*>(pNew);
-    } else {
+    }
+#if !KOTOR1  // K1 builds no node for an unknown kind
+    else {
         // unknown kinds get a base node
         MdlNode* pNew = static_cast<MdlNode*>(TakeBlockMemory(sizeof(MdlNode)));
         new (pNew) MdlNode(*p);
         pNode = pNew;
     }
+#endif
 
     if (pNode != 0) {
         ++s_nMdlNodeCount;

@@ -591,7 +591,7 @@ void CSWGuiInGameCharacter::SetStats()
     CSWCCreatureStats* pStats = pCreature->m_pStats;
     CSWSCreature* pServer = pCreature->GetServerCreature();
     CSWSCreatureStats* pServerStats = pServer->m_pStats;
-    int nClass = pStats->GetClass(pStats->m_nNumClasses - 1);
+    unsigned char nClass = pStats->GetClass(pStats->m_nNumClasses - 1);
 
     CExoString sText;
 
@@ -603,7 +603,7 @@ void CSWGuiInGameCharacter::SetStats()
     m_lblDefenseStat.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
 
     int nCurForce;
-    if (CSWClass::IsJedi(static_cast<unsigned char>(nClass))) {
+    if (CSWClass::IsJedi(nClass)) {
         short nMaxForce = static_cast<short>(pStats->m_nMaxForcePoints);
         nCurForce = pStats->m_nCurrentForcePoints + pStats->m_nTemporaryForcePoints;
         if (nMaxForce < 1)
@@ -728,7 +728,7 @@ void CSWGuiInGameCharacter::SetStats()
     if (g_bDo3DGUIs) {
         m_pCreature->SetAppearance(&appearance, 3, 1, 0);
         m_pCreature->m_pCreatureAppearance->SetAppearanceAlignment(
-            pStats->m_alignmentGoodEvil);
+            pCreature->m_pStats->m_alignmentGoodEvil);
 
         m_pCreature->AttachToScene(m_view3DChar.m_scene.m_pScene);
         m_pCreature->SetPosition(Vector(0.0f, 0.0f, 0.0f));
@@ -743,7 +743,7 @@ void CSWGuiInGameCharacter::SetStats()
     if (pServer->HasEffect(CSWSEffectListHandler::EFFECT_PUREGOODPOWERS)) {
         int nIdx = nClass - CLASS_TYPE_JEDIGUARDIAN;
         if (static_cast<unsigned char>(nIdx) <= CLASS_TYPE_SITHASSASSIN - CLASS_TYPE_JEDIGUARDIAN &&
-            ((FORCE_CLASS_BITS >> nIdx) & 1)) {
+            ((FORCE_CLASS_BITS >> static_cast<unsigned char>(nIdx)) & 1)) {
             m_lblForcemastery.m_tail.bVisible = 1;
             m_lblForcemastery.m_text.m_params.SetStrRef(anForceGoodStrRefs[static_cast<signed char>(nIdx)]);
         } else {
@@ -752,7 +752,7 @@ void CSWGuiInGameCharacter::SetStats()
     } else if (pServer->HasEffect(CSWSEffectListHandler::EFFECT_PUREEVILPOWERS)) {
         int nIdx = nClass - CLASS_TYPE_JEDIGUARDIAN;
         if (static_cast<unsigned char>(nIdx) <= CLASS_TYPE_SITHASSASSIN - CLASS_TYPE_JEDIGUARDIAN &&
-            ((FORCE_CLASS_BITS >> nIdx) & 1)) {
+            ((FORCE_CLASS_BITS >> static_cast<unsigned char>(nIdx)) & 1)) {
             m_lblForcemastery.m_tail.bVisible = 1;
             m_lblForcemastery.m_text.m_params.SetStrRef(anForceEvilStrRefs[static_cast<signed char>(nIdx)]);
         } else {
@@ -768,6 +768,7 @@ void CSWGuiInGameCharacter::SetStats()
 // Refreshes the party portraits on the two change-character buttons.
 void CSWGuiInGameCharacter::UpdatePortraits()
 {
+    int i;
     if (!g_pAppManager->m_pServerExoApp->GetServerInfo()->m_bTutorialModule) {
         CSWParty* pParty = g_pAppManager->m_pClientExoApp->GetSWParty();
         if (pParty->m_nCharacterCount >= 2) {
@@ -787,12 +788,12 @@ void CSWGuiInGameCharacter::UpdatePortraits()
         return;
     }
 
-    char nStart = static_cast<char>(m_btnChange1.m_tail.m_nUserData);
+    int nStart = static_cast<char>(m_btnChange1.m_tail.m_nUserData);
     if (nStart == -2)
         nStart = m_nCurrentNPC + 1;
 
     int nFound = 0;
-    for (int i = nStart; i < 9; i++) {
+    for (i = nStart; i < 9; i++) {
         if (i == m_nCurrentNPC)
             continue;
         if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
@@ -831,7 +832,7 @@ void CSWGuiInGameCharacter::UpdatePortraits()
         nFound = 1;
     }
 
-    for (int i = 0; i < nStart; i++) {
+    for (i = 0; i < nStart; i++) {
         if (i == m_nCurrentNPC)
             continue;
         if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
@@ -934,17 +935,17 @@ void CSWGuiInGameCharacter::SetLabelBonusPenaltyColour(CSWGuiLabel& lbl, int n)
 #if KOTOR1
     if (n > 0)
         lbl.m_text.m_params.SetColor(CGuiInGame::COLOR_GREEN);
-    else if (n >= 0)
-        lbl.m_text.m_params.SetColor(CGuiInGame::COLOR_BLUE);
-    else
+    else if (n < 0)
         lbl.m_text.m_params.SetColor(CGuiInGame::COLOR_RED);
+    else
+        lbl.m_text.m_params.SetColor(CGuiInGame::COLOR_BLUE);
 #else
     if (n > 0)
         lbl.m_text.m_params.SetColor(*reinterpret_cast<const Vector*>(&CGuiInGame::COLOR_NEW_BONUS));
-    else if (n >= 0)
-        lbl.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
-    else
+    else if (n < 0)
         lbl.m_text.m_params.SetColor(CGuiInGame::COLOR_RED);
+    else
+        lbl.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
 #endif
 }
 
@@ -956,7 +957,7 @@ __attribute__((weak)) void CSWGuiInGameCharacter::SetModText(CSWGuiLabel& lbl, i
 extern int quaternionidentityoptimization;
 
 // Rotates a vector by a unit quaternion; the identity rotation is short-circuited.
-static inline __attribute__((always_inline)) Vector RotateVector(Quaternion q, const Vector& v)
+static inline __attribute__((always_inline)) Vector RotateVector(const Quaternion& q, const Vector& v)
 {
     if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
         return v;
@@ -967,9 +968,9 @@ static inline __attribute__((always_inline)) Vector RotateVector(Quaternion q, c
     float wz = z * w;
     Vector r;
     float sx = v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz));
-    r.x = v.z * ((xz + wy) + (xz + wy)) + sx;
+    r.x = ((xz + wy) + (xz + wy)) * v.z + sx;
     float sy = v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz)));
-    r.y = v.z * ((yz - wx) + (yz - wx)) + sy;
+    r.y = ((yz - wx) + (yz - wx)) * v.z + sy;
     float sz = v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx));
     r.z = v.z * (1.0f - ((xx + yy) + (xx + yy))) + sz;
     return r;
@@ -1231,6 +1232,7 @@ void CSWGuiInGameCharacter::DoAutoLevelup(CSWGuiControl* pControl)
 #if KOTOR1
 void CSWGuiInGameCharacter::OnSwitchLeft(CSWGuiControl* pControl)
 {
+    int i;
     if (pControl->m_tail.nCurrentEventArg == 0)
         return;
     char nCur = static_cast<char>(m_btnChange1.m_tail.m_nUserData);
@@ -1241,7 +1243,7 @@ void CSWGuiInGameCharacter::OnSwitchLeft(CSWGuiControl* pControl)
         m_btnChange1.m_borderHilight.m_params.m_fillImage);
     m_btnChange2.m_tail.m_nUserData = m_btnChange1.m_tail.m_nUserData;
 
-    for (int i = nCur - 1; i >= 0; i--) {
+    for (i = nCur - 1; i >= 0; i--) {
         if (i == m_nCurrentNPC)
             continue;
         if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
@@ -1264,7 +1266,7 @@ void CSWGuiInGameCharacter::OnSwitchLeft(CSWGuiControl* pControl)
         m_btnChange1.m_tail.m_nUserData = static_cast<uint64_t>(-1);
         return;
     }
-    for (int i = 8; i > nCur; i--) {
+    for (i = 8; i > nCur; i--) {
         if (i == m_nCurrentNPC)
             continue;
         if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
@@ -1283,6 +1285,7 @@ void CSWGuiInGameCharacter::OnSwitchLeft(CSWGuiControl* pControl)
 
 void CSWGuiInGameCharacter::OnSwitchRight(CSWGuiControl* pControl)
 {
+    int i;
     if (pControl->m_tail.nCurrentEventArg == 0)
         return;
     char nCur = static_cast<char>(m_btnChange2.m_tail.m_nUserData);
@@ -1293,7 +1296,7 @@ void CSWGuiInGameCharacter::OnSwitchRight(CSWGuiControl* pControl)
         m_btnChange2.m_borderHilight.m_params.m_fillImage);
     m_btnChange1.m_tail.m_nUserData = m_btnChange2.m_tail.m_nUserData;
 
-    for (int i = nCur + 1; i < 9; i++) {
+    for (i = nCur + 1; i < 9; i++) {
         if (i == m_nCurrentNPC)
             continue;
         if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
@@ -1316,7 +1319,7 @@ void CSWGuiInGameCharacter::OnSwitchRight(CSWGuiControl* pControl)
         m_btnChange2.m_tail.m_nUserData = static_cast<uint64_t>(-1);
         return;
     }
-    for (int i = 0; i < nCur; i++) {
+    for (i = 0; i < nCur; i++) {
         if (i == m_nCurrentNPC)
             continue;
         if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))

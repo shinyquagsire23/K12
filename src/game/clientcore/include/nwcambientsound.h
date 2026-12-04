@@ -115,8 +115,8 @@ public:
     CSWCAmbientSoundTrack m_ambientDayTrack;
     CSWCAmbientSoundTrack m_ambientNightTrack;
 
-    unsigned int m_nMusicDelay = 30000;
-    int m_nMusicDelayCounter = 0;
+    unsigned int m_nMusicDelay;
+    int m_nMusicDelayCounter;
     unsigned int m_nLastUpdateDay;
     unsigned int m_nLastUpdateTime;
     void* m_pReserved1;

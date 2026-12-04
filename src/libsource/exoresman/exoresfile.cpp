@@ -1,6 +1,7 @@
 // Accessors of the packed-file base and of the resource-image container. The container models
 // themselves live in CExoPackedFile.h and CExoKeyTableFormats.h.
 
+#include <string.h>
 #include "k2stdint.h"
 #include "exoresfile.h"
 #include <stddef.h>
@@ -22,7 +23,6 @@ enum {
 
 #if KOTOR1  // K1 allocates without the file and line tags the K2 macros carry
 #include <stdio.h>
-#include <string.h>
 #include "resgff.h"
 extern "C" int MacDecompress(void* pDst, uint64_t nDstSize, void* pSrc, uint64_t nSrcSize);
 void* ExoMalloc(uint64_t nSize);
@@ -359,6 +359,7 @@ int CExoResFile::OpenAsyncFile()
 
 int CExoResFile::LoadHeader(unsigned char a)
 {
+    unsigned int i;
     K2_UNUSED(a);
     if (m_bHeaderLoaded)
         return 1;
@@ -391,7 +392,7 @@ int CExoResFile::LoadHeader(unsigned char a)
             m_pFile->Seek(m_pBiffHeader->m_nOffsetToVariableResourceTable, 0);
             m_pFile->Read(m_pBiffVarResEntry, sizeof(BIFFFILE_VARRESENTRY_V1),
                           m_pBiffHeader->m_nNumVariableResources);
-            for (unsigned int i = 0; i < m_pBiffHeader->m_nNumVariableResources; i++) {
+            for (i = 0; i < m_pBiffHeader->m_nNumVariableResources; i++) {
                 ByteSwap(&m_pBiffVarResEntry[i].m_nResourceId);
                 ByteSwap(&m_pBiffVarResEntry[i].m_nDataOffset);
                 ByteSwap(&m_pBiffVarResEntry[i].m_nSize);
@@ -813,11 +814,10 @@ int CExoEncapsulatedFile::LoadHeader(unsigned char nFormatTag)
         pDescription = new char[m_pEncapsulatedHeader->m_nLocalizedStringSize];
         m_pFile->Read(pDescription, 1, m_pEncapsulatedHeader->m_nLocalizedStringSize);
 
-        if (m_pEncapsulatedHeader->m_nLanguageCount)
         {
             unsigned int i = 0;
             char* pRecord = pDescription;
-            do
+            while (i < m_pEncapsulatedHeader->m_nLanguageCount)
             {
                 // The length is unsigned.
 #if KOTOR1
@@ -843,7 +843,7 @@ int CExoEncapsulatedFile::LoadHeader(unsigned char nFormatTag)
                 i++;
                 pRecord = pText + nLength;
 #endif
-            } while (i < m_pEncapsulatedHeader->m_nLanguageCount);
+            }
         }
         delete[] pDescription;
     }
@@ -994,6 +994,8 @@ unsigned int CExoKeyTable::m_nCRC32[256];
 
 CExoKeyTable::CExoKeyTable()
 {
+    int k;
+    int i;
     m_bValid = 0;
     m_bLookupDisabled = 0;
     m_nInternalSubtype = 0;
@@ -1006,9 +1008,9 @@ CExoKeyTable::CExoKeyTable()
     m_nDependentFileCount = 0;
     m_paDependentFiles = NULL;
 
-    for (int i = 0; i < 256; i++) {
+    for (i = 0; i < 256; i++) {
         unsigned int crc = static_cast<unsigned int>(i);
-        for (int k = 0; k < 8; k++)
+        for (k = 8; k > 0; k--)
             crc = (crc & 1) ? (CRC32_POLYNOMIAL ^ (crc >> 1)) : (crc >> 1);
         m_nCRC32[i] = crc;
     }
@@ -1138,10 +1140,12 @@ bool CExoKeyTable::GetTableIndex(unsigned int& outIndex, const CResRef& resRef, 
     return false;
 }
 
+// EFFECTIVE (K1): the orig shares the bIncludeStatic loop's latch; ours tail-duplicates it (block placement).
 int CExoKeyTable::GetEntryCount(int bIncludeStatic)
 {
+    unsigned int i;
     int count = 0;
-    for (unsigned int i = 0; i < m_nTableSize; i++) {
+    for (i = 0; i < m_nTableSize; i++) {
         CKeyTableEntry* pEntry = &m_paEntries[i];
         if (pEntry == NULL)
             continue;
@@ -1156,11 +1160,12 @@ int CExoKeyTable::GetEntryCount(int bIncludeStatic)
 
 CExoStringList* CExoKeyTable::GetKeysOfType(unsigned short resType)
 {
+    unsigned int i;
     if (resType == RESTYPE_INVALID || m_nTableSize == 0)
         return NULL;
 
     CExoStringList* pList = new CExoStringList(0, 1, 5);
-    for (unsigned int i = 0; i < m_nTableSize; i++) {
+    for (i = 0; i < m_nTableSize; i++) {
         CKeyTableEntry* pEntry = &m_paEntries[i];
         if (pEntry->m_resType == resType) {
             char buf[17];
@@ -1334,9 +1339,10 @@ int CExoKeyTable::LocateBifFile(const CExoString& path)
 
 CKeyTableEntry* CExoKeyTable::AllocateTable(unsigned int n)
 {
+    uint64_t i;
     CKeyTableEntry* entries = new CKeyTableEntry[n];
     CKeyTableEntry* p = entries;
-    for (uint64_t i = 0; i < n; i++, p++) {
+    for (i = 0; i < n; i++, p++) {
         p->m_resRef = const_cast<char*>("");
         p->m_pRes = NULL;
         p->m_dwResID = RESID_INVALID;
@@ -1354,6 +1360,7 @@ CKeyTableEntry* CExoKeyTable::AllocateTable(unsigned int n)
 
 int CExoKeyTable::AddResourceImageContents(int)
 {
+    unsigned int i;
     ResourceImageEntry entryBuf;
     CResRef resRef;
 
@@ -1382,7 +1389,7 @@ int CExoKeyTable::AddResourceImageContents(int)
     if (pHeader->m_nEntryCount != 0) {
         m_nTableSize = static_cast<unsigned int>(pHeader->m_nEntryCount * 1.2);
         m_paEntries = AllocateTable(m_nTableSize);
-        for (unsigned int i = 0; i < pHeader->m_nEntryCount; i++) {
+        for (i = 0; i < pHeader->m_nEntryCount; i++) {
             entryBuf = static_cast<CExoResourceImageFile*>(m_paDependentFiles[0])->GetKeyListEntry(i);
             resRef = reinterpret_cast<unsigned char*>(&entryBuf);  // the raw 16 on-disk bytes, no NUL scan
             entryBuf.m_resIDRaw = (entryBuf.m_resIDRaw & RESID_LOCAL_MASK)
@@ -1406,6 +1413,7 @@ int CExoKeyTable::AddResourceImageContents(int)
 
 int CExoKeyTable::AddEncapsulatedContents(int)
 {
+    unsigned int i;
     ENCAPSULATED_HEADER header;
     ENCAPSULATED_KEYLISTENTRY entry;
     CExoString unused1;
@@ -1477,7 +1485,7 @@ int CExoKeyTable::AddEncapsulatedContents(int)
     m_nTableSize = static_cast<unsigned int>(header.m_nEntries * 1.2);
     m_paEntries = AllocateTable(m_nTableSize);
     pFile->Seek(header.m_nOffsetToKeyList, 0);
-    for (unsigned int i = 0; i < header.m_nEntries; i++) {
+    for (i = 0; i < header.m_nEntries; i++) {
         pFile->Read(&entry, sizeof(entry), 1);
 #if KOTOR1
         ByteSwap(&entry.m_resIDRaw);
@@ -1782,6 +1790,8 @@ void CExoKeyTable::DestroyTable()
 }
 void CExoKeyTable::RebuildTable()
 {
+    unsigned int j;
+    unsigned int i;
     CKeyTableEntry* pFoundEntry = NULL;
     CExoKeyTable* pFoundTable = NULL;
     unsigned int nIndex = 0;
@@ -1816,7 +1826,7 @@ void CExoKeyTable::RebuildTable()
 
     m_bLookupDisabled = 1;
 
-    for (unsigned int i = 0; i < oldTableSize; i++) {
+    for (i = 0; i < oldTableSize; i++) {
         CKeyTableEntry* pOld = &oldEntries[i];
         if (pOld->m_pRes == NULL) {
             continue;
@@ -1857,7 +1867,7 @@ void CExoKeyTable::RebuildTable()
 
     delete[] oldEntries;
 
-    for (unsigned int j = 0; j < m_nTableSize; j++) {
+    for (j = 0; j < m_nTableSize; j++) {
         if (m_paEntries[j].m_pRes != NULL) {
             continue;
         }

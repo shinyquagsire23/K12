@@ -51,7 +51,7 @@ struct nodedata {
     List<PartEmitter*> m_movingEmitters;
 
     nodedata();
-#if KOTOR1  // K1 exposes the per-frame lists through accessors; K2 touches the Lists directly
+#if KOTOR1  // K1 exposes the per-frame lists through out-of-line accessors
     void ClearMovingObjects();
     void ClearMovingLights();
     void ClearMovingEmitters();
@@ -61,6 +61,10 @@ struct nodedata {
     List<Gob*>* GetMovingObjects();
     List<PartLight*>* GetMovingLights();
     List<PartEmitter*>* GetMovingEmitters();
+#else  // K2 defines the adders in the class (weak copies in the x86_64 image)
+    void AddMovingObject(Gob* pGob) { m_movingObjects.Add(pGob); }
+    void AddMovingLight(PartLight* pLight) { m_movingLights.Add(pLight); }
+    void AddMovingEmitter(PartEmitter* pEmitter) { m_movingEmitters.Add(pEmitter); }
 #endif
     ~nodedata();
 };

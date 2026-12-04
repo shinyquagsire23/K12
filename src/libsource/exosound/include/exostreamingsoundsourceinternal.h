@@ -124,7 +124,7 @@ public:
 #else
     void Stop(int bFade);
 #endif
-    void FadeAndStop(unsigned int nMilliseconds);
+    void FadeAndStop(uint32_l_t nMilliseconds);
     void SetPriorityGroup(unsigned char nGroup);
 };
 #if KOTOR1

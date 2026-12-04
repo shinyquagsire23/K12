@@ -212,10 +212,10 @@ CExoString CSWSCreature::GetWeaponDischargeRow(int nWeaponType)
         CExoString sRace;
         CExoString sPrefix;
         g_pRules->m_p2DArrays->m_pAppearance->GetCExoStringEntry(
-            m_appearance.m_headId, CExoString("RACE"), &sRace);
+            m_appearance.m_nAppearanceType, CExoString("RACE"), &sRace);
         g_pRules->m_p2DArrays->m_pDroidDischarge->GetCExoStringEntry(sRace, sType, &sPrefix);
         sRow = sPrefix + "_" + sRow;
-    } else if (m_appearance.m_headId == 3) {
+    } else if (m_appearance.m_nAppearanceType == 3) {
         sRow = CExoString("3_") + CExoString(nWeaponType);
     }
     return sRow;
@@ -237,7 +237,7 @@ void CSWSCreature::ResolveSituationalModifiers(CSWSCreature* pCreature)
 
 #if KOTOR1
 // K1: no unarmed Force jab, no power attack, no shield breaker and no result out-param; the
-// flurry dodge bonus is 4/1/2 for the three ranked feats.
+// flurry dodge penalty is 4/1/2 for the three ranked feats.
 void CSWSCreature::ResolveMeleeSpecialAttack(int nAttackIndex, int b, CSWSObject* pTarget, int d)
 {
     K2_UNUSED(b); K2_UNUSED(d);
@@ -251,7 +251,7 @@ void CSWSCreature::ResolveMeleeSpecialAttack(int nAttackIndex, int b, CSWSObject
         return;
     }
     unsigned short nFeat = pAttack->m_nFeatId;
-    int nDodgeBonus;
+    int nDodgePenalty;
     switch (nFeat) {
     case FEAT_CRITICAL_STRIKE:
     case FEAT_IMPROVED_CRITICAL_STRIKE:
@@ -271,7 +271,7 @@ void CSWSCreature::ResolveMeleeSpecialAttack(int nAttackIndex, int b, CSWSObject
         if (IsAttackSuccessful(pAttack->m_nAttackResult) && pTarget->AsSWSCreature() != 0) {
             CGameEffect* pStun = new CGameEffect(1);
             pStun->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_SETSTATE);
-            pStun->SetInteger(0, 4);
+            pStun->SetInteger(0, EFFECT_STATE_STUNNED);
             pStun->m_durationTypeBits =
                 (pStun->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK) | CGameEffect::DURATION_TYPE_TEMPORARY;
             pStun->m_fDuration = 6.0f;
@@ -291,13 +291,13 @@ void CSWSCreature::ResolveMeleeSpecialAttack(int nAttackIndex, int b, CSWSObject
         break;
     }
     case FEAT_FLURRY:
-        nDodgeBonus = 4;
+        nDodgePenalty = 4;
         goto flurry;
     case FEAT_WHIRLWIND_ATTACK:
-        nDodgeBonus = 1;
+        nDodgePenalty = 1;
         goto flurry;
     case FEAT_IMPROVED_FLURRY:
-        nDodgeBonus = 2;
+        nDodgePenalty = 2;
     flurry: {
         CGameEffect* pDodge = new CGameEffect(1);
         pDodge->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_AC_DECREASE);
@@ -306,7 +306,7 @@ void CSWSCreature::ResolveMeleeSpecialAttack(int nAttackIndex, int b, CSWSObject
         pDodge->m_fDuration = 3.0f;
         pDodge->SetCreator(m_objectId);
         pDodge->SetInteger(0, CSWSEffectListHandler::AC_DODGE);
-        pDodge->SetInteger(1, nDodgeBonus);
+        pDodge->SetInteger(1, nDodgePenalty);
         pDodge->SetInteger(2, g_pRules->m_nNumRaces);
         pDodge->SetInteger(5, CSWSEffectListHandler::DAMAGE_FLAG_PHYSICAL);
         ApplyEffect(pDodge, 0, 0);
@@ -317,11 +317,13 @@ void CSWSCreature::ResolveMeleeSpecialAttack(int nAttackIndex, int b, CSWSObject
 #else
 // Runs the two extra passes the round's first melee attack gets: the unarmed "Force jab" (a ranked
 // feat, d6 per rank, a percentage roll and a failed save for a movement-speed debuff), then the
-// payload named by the attack's own feat id, which is spent here - a dodge bonus, a stun, a Force
+// payload named by the attack's own feat id, which is spent here - a dodge penalty, a stun, a Force
 // push or a shield strip. nResult reports that a special attack landed on the target.
+// EFFECTIVE: the Force jab's SavingThrowRoll argument stores are scheduled differently (armv7), one `and` (arm64).
 void CSWSCreature::ResolveMeleeSpecialAttack(int nAttackIndex, int b, CSWSObject* pTarget, int d,
                                              int& nResult)
 {
+    int i;
     K2_UNUSED(b); K2_UNUSED(d);
     nResult = 0;
     if (nAttackIndex != 0 || pTarget == 0)
@@ -351,7 +353,7 @@ void CSWSCreature::ResolveMeleeSpecialAttack(int nAttackIndex, int b, CSWSObject
                                           | (pDamage->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
             pDamage->SetCreator(m_objectId);
             pDamage->SetNumIntegers(22);
-            for (int i = 0; i < 15; i++)
+            for (i = 0; i < 15; i++)
                 pDamage->SetInteger(i, -1);
             pDamage->SetInteger(7, nDamage);
             pDamage->SetInteger(14, nDamage);
@@ -379,17 +381,20 @@ void CSWSCreature::ResolveMeleeSpecialAttack(int nAttackIndex, int b, CSWSObject
                 // The chance that the debuff lands, checked before the save.
                 int nRoll = rand_wincompatible() % 100;
                 if (nRank == 1) {
-                    if (nRoll >= 10)
-                        goto dropSlow;
+                    if (nRoll < 10)
+                        goto rollSave;
+                    goto dropSlow;
                 } else if (nRank == 2) {
-                    if (nRoll >= 15)
-                        goto dropSlow;
+                    if (nRoll < 15)
+                        goto rollSave;
+                    goto dropSlow;
                 } else if (nRank == 3) {
                     if (nRoll > 19)
                         goto dropSlow;
                 } else {
                     goto dropSlow;
                 }
+            rollSave:
                 if (pJabbed->SavingThrowRoll(SAVING_THROW_FORT, nLevel + 15, SAVING_THROW_TYPE_NONE, m_objectId, 0, 0, 1) == 0) {
                     pAttack->m_effects.Add(pSlow);
                     goto slowDone;
@@ -410,7 +415,7 @@ noJab:
     }
     unsigned short nFeat = pAttack->m_nFeatId;
     switch (nFeat) {
-    // The critical-strike line puts a dodge-AC buff on self, then a stun on the target.
+    // The critical-strike line puts a dodge-AC penalty on self, then a stun on the target.
     case FEAT_CRITICAL_STRIKE:
     case FEAT_IMPROVED_CRITICAL_STRIKE:
     case FEAT_MASTER_CRITICAL_STRIKE: {
@@ -429,7 +434,7 @@ noJab:
         if (IsAttackSuccessful(pAttack->m_nAttackResult) && pTarget->AsSWSCreature() != 0) {
             CGameEffect* pStun = new CGameEffect(1);
             pStun->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_SETSTATE);
-            pStun->SetInteger(0, 4);
+            pStun->SetInteger(0, EFFECT_STATE_STUNNED);
             pStun->m_durationTypeBits =
                 (pStun->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK) | CGameEffect::DURATION_TYPE_TEMPORARY;
             pStun->m_fDuration = 6.0f;
@@ -475,10 +480,12 @@ noJab:
             pAttack->m_effect.m_bHasApplicationData = 1;
         }
         break;
-    // The flurry line gives the same dodge-AC buff, with the bonus taken from the feat's own rank.
+    // The flurry line gives the same dodge-AC penalty, with the amount taken from the feat's own rank.
     case FEAT_FLURRY:
     case FEAT_IMPROVED_FLURRY: {
-        int nDodgeBonus = (nFeat == FEAT_FLURRY) ? 2 : (nFeat == FEAT_IMPROVED_FLURRY ? 1 : 0);
+        int nDodgePenalty = (nFeat == FEAT_IMPROVED_FLURRY);
+        if (nFeat == FEAT_FLURRY)
+            nDodgePenalty = 2;
         CGameEffect* pDodge = new CGameEffect(1);
         pDodge->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_AC_DECREASE);
         pDodge->m_durationTypeBits =
@@ -486,7 +493,7 @@ noJab:
         pDodge->m_fDuration = 3.0f;
         pDodge->SetCreator(m_objectId);
         pDodge->SetInteger(0, CSWSEffectListHandler::AC_DODGE);
-        pDodge->SetInteger(1, nDodgeBonus);
+        pDodge->SetInteger(1, nDodgePenalty);
         pDodge->SetInteger(2, g_pRules->m_nNumRaces);
         pDodge->SetInteger(5, CSWSEffectListHandler::DAMAGE_FLAG_PHYSICAL);
         ApplyEffect(pDodge, 0, 0);
@@ -569,7 +576,7 @@ noSnipe:
         return;
     }
     unsigned short nFeat = pAttack->m_nFeatId;
-    int nDodgeBonus;
+    int nDodgePenalty;
     switch (nFeat) {
 #if !KOTOR1
     // The power-blast line is a Force push on a critical hit only. The DC leans on Dex where the
@@ -601,13 +608,13 @@ noSnipe:
 #endif
 #if KOTOR1  // K1: the rapid-shot cases come first.
     case FEAT_RAPID_SHOT:
-        nDodgeBonus = 4;
+        nDodgePenalty = 4;
         goto rapidShot;
     case FEAT_MULTI_SHOT:
-        nDodgeBonus = 1;
+        nDodgePenalty = 1;
         goto rapidShot;
     case FEAT_IMPROVED_RAPID_SHOT:
-        nDodgeBonus = 2;
+        nDodgePenalty = 2;
     rapidShot: {
         CGameEffect* pDodge = new CGameEffect(1);
         pDodge->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_AC_DECREASE);
@@ -616,14 +623,14 @@ noSnipe:
         pDodge->m_fDuration = 3.0f;
         pDodge->SetCreator(m_objectId);
         pDodge->SetInteger(0, CSWSEffectListHandler::AC_DODGE);
-        pDodge->SetInteger(1, nDodgeBonus);
+        pDodge->SetInteger(1, nDodgePenalty);
         pDodge->SetInteger(2, g_pRules->m_nNumRaces);
         pDodge->SetInteger(5, CSWSEffectListHandler::DAMAGE_FLAG_PHYSICAL);
         ApplyEffect(pDodge, 0, 0);
         break;
     }
 #endif
-    // The critical-strike line puts a dodge-AC buff on self (bonus 5), then a stun on the target.
+    // The critical-strike line puts a dodge-AC penalty on self (5), then a stun on the target.
     // The stun's DC is the Int modifier, read as a signed byte.
     case FEAT_IMPROVED_SNIPER_SHOT:
     case FEAT_SNIPER_SHOT:
@@ -643,7 +650,7 @@ noSnipe:
         if (IsAttackSuccessful(pAttack->m_nAttackResult) && pTarget->AsSWSCreature() != 0) {
             CGameEffect* pStun = new CGameEffect(1);
             pStun->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_SETSTATE);
-            pStun->SetInteger(0, 4);
+            pStun->SetInteger(0, EFFECT_STATE_STUNNED);
             pStun->m_durationTypeBits =
                 (pStun->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK) | CGameEffect::DURATION_TYPE_TEMPORARY;
             pStun->m_fDuration = 6.0f;
@@ -663,16 +670,16 @@ noSnipe:
         break;
     }
 #if !KOTOR1
-    // The rapid-shot line gives the same dodge-AC buff on self, with the bonus taken from the feat.
+    // The rapid-shot line gives the same dodge-AC penalty on self, with the amount taken from the feat.
     // One body is shared by the three arms.
     case FEAT_RAPID_SHOT:
-        nDodgeBonus = 4;
+        nDodgePenalty = 4;
         goto rapidShot;
     case FEAT_MULTI_SHOT:
-        nDodgeBonus = 1;
+        nDodgePenalty = 1;
         goto rapidShot;
     case FEAT_IMPROVED_RAPID_SHOT:
-        nDodgeBonus = 2;
+        nDodgePenalty = 2;
     rapidShot: {
         CGameEffect* pDodge = new CGameEffect(1);
         pDodge->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_AC_DECREASE);
@@ -681,7 +688,7 @@ noSnipe:
         pDodge->m_fDuration = 3.0f;
         pDodge->SetCreator(m_objectId);
         pDodge->SetInteger(0, CSWSEffectListHandler::AC_DODGE);
-        pDodge->SetInteger(1, nDodgeBonus);
+        pDodge->SetInteger(1, nDodgePenalty);
         pDodge->SetInteger(2, g_pRules->m_nNumRaces);
         pDodge->SetInteger(5, CSWSEffectListHandler::DAMAGE_FLAG_PHYSICAL);
         ApplyEffect(pDodge, 0, 0);
@@ -723,6 +730,8 @@ int CSWSCreature::IsInTotalDefense()
 
 // Applies one attack's damage to the target; skipped for plot creatures and when damage is
 // globally disabled.
+// EFFECTIVE: the image keeps the dialog / party flag as a tested bool and lays the no-damage block out last; ours
+// threads the flag into the branches and places that block first. Same calls and stores (PARKED v2800).
 void CSWSCreature::ResolveDamage(CSWSObject* pTarget, int a, int b)
 {
     CSWSCombatAttackData* pAttackData = m_pCombatRound->GetAttack(m_pCombatRound->m_currentAttack);
@@ -885,7 +894,8 @@ void CSWSCreature::ResolveMeleeAnimations(int a1, int a2, CSWSObject* pTarget, i
         (pTargetCreature->m_pCombatRound->CheckActionLengthAtTime(m_objectId, nTime, 0) != 0 ||
          a5 != 0) &&
 #else
-    m_pCombatRound->m_bTargetCannotReact = pTargetCreature->IsDebilitated(1);
+    CSWSCombatRound* pCombatRound = m_pCombatRound;
+    pCombatRound->m_bTargetCannotReact = pTargetCreature->IsDebilitated(1);
     if (pTargetCreature->IsDebilitated(1) == 0 &&
         (pTargetCreature->m_pCombatRound->CheckActionLengthAtTime(m_objectId, nTime, 0) != 0 ||
          a5 != 0) &&
@@ -1186,7 +1196,7 @@ int CSWSCreature::AIActionPhysicalAttacks(CSWSObjectActionNode* pNode)
     if (pObject->AsSWSCreature() != 0) {
         float fRunDist = 0.0f;
         g_pRules->m_p2DArrays->m_pAppearance->GetFLOATEntry(
-            m_appearance.m_headId, CTwoDimArrays::COL2DA_APPEARANCETABLE_RUNDIST, &fRunDist);
+            m_appearance.m_nAppearanceType, CTwoDimArrays::COL2DA_APPEARANCETABLE_RUNDIST, &fRunDist);
         if (fRunDist < 0.0001f)
             goto combatRound;
     }
@@ -1798,7 +1808,7 @@ int CSWSCreature::IsCreature()
 {
     CExoString sModelType;
     CExoString sColumn("MODELTYPE");
-    g_pRules->m_p2DArrays->m_pAppearance->GetCExoStringEntry(m_appearance.m_headId, sColumn, &sModelType);
+    g_pRules->m_p2DArrays->m_pAppearance->GetCExoStringEntry(m_appearance.m_nAppearanceType, sColumn, &sModelType);
     int bIsCreature = 0;
     char cModelType = sModelType[0];
     if (cModelType == 'L' || cModelType == 'S' || cModelType == 'l' || cModelType == 's') {
@@ -2274,6 +2284,7 @@ void CSWSCreature::ResolveRangedAnimations(CSWSObject* pTarget, int nTime, int a
 // ranged damage signal.
 void CSWSCreature::SignalDamage(int bRanged, unsigned long long oidTarget)
 {
+    int i;
     CSWSCombatAttackData* pAttack = m_pCombatRound->GetAttack(m_pCombatRound->m_currentAttack);
 
     // Rumble the controller, but only when the thing being hit is the human player's own creature
@@ -2295,6 +2306,10 @@ void CSWSCreature::SignalDamage(int bRanged, unsigned long long oidTarget)
     // breakdowns are sent once, when the shot lands.
     if (pAttack->m_bRangedAttack == 0 || pAttack->m_bAttackRolled != 0)
     {
+#ifdef K2_FIX_ENGINE_BUGS
+        if (pAttack->m_effect.m_nFeedbackEffectType != EFFECT_STATE_NONE)
+            SetAttackSummaryFeedbackEffectData(m_pCombatRound->m_currentAttack, oidTarget);
+#endif
         SendAttackSummaryFeedback(oidTarget);
 
         // (1) the attack roll: every to-hit term, one per index.
@@ -2363,7 +2378,7 @@ void CSWSCreature::SignalDamage(int bRanged, unsigned long long oidTarget)
 
         // (4) damage: the 15 per-type amounts first, then the terms that produced them.
         pData = new CSWCCMessageData();
-        for (int i = 0; i < 15; i++)
+        for (i = 0; i < 15; i++)
             pData->SetInteger(i, pAttack->m_anDamage[i]);
         pData->SetInteger(15, pAttack->m_damage.m_nDamageRoll);
         pData->SetInteger(16, pAttack->m_damage.m_nStrDamageBonus);
@@ -2489,10 +2504,12 @@ void CSWSCreature::SendAttackSummaryFeedback(unsigned long long targetId)
 // target, for the local player.
 void CSWSCreature::SignalMeleeDamage(unsigned long long oidTarget, int nNumAttacks)
 {
+    int j;
+    int i;
     CServerAIMaster* pAIMaster = g_pAppManager->m_pServerExoApp->GetServerAIMaster();
     CSWSCombatRound* pRound = m_pCombatRound;
     unsigned int nDelay = 0;
-    for (int i = 0; i < nNumAttacks; i++)
+    for (i = 0; i < nNumAttacks; i++)
     {
         CSWSCombatAttackData* pAttack = pRound->GetAttack(i);
         pAIMaster->AddEventDeltaTime(0, i, m_objectId, oidTarget,
@@ -2512,7 +2529,7 @@ void CSWSCreature::SignalMeleeDamage(unsigned long long oidTarget, int nNumAttac
                 CGameEffect::DURATION_TYPE_INSTANTANEOUS | (pEffect->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
             pEffect->SetCreator(m_objectId);
             pEffect->SetNumIntegers(22);
-            for (int j = 0; j < 15; j++)
+            for (j = 0; j < 15; j++)
                 pEffect->SetInteger(j, pAttack->m_anDamage[j]);
             pEffect->SetInteger(15, 1);
             pEffect->SetInteger(16, static_cast<unsigned short>(pAttack->m_nAnimationLength) >> 1);
@@ -2520,12 +2537,12 @@ void CSWSCreature::SignalMeleeDamage(unsigned long long oidTarget, int nNumAttac
             pEffect->SetInteger(21, 1);
             pAIMaster->AddEventDeltaTime(0, nDelay, m_objectId, oidTarget,
                                          CServerAIMaster::EVENT_APPLY_EFFECT, pEffect);
-            for (int j = 0; j < pAttack->m_messages.m_count; j++)
+            for (j = 0; j < pAttack->m_messages.m_count; j++)
                 pAIMaster->AddEventDeltaTime(0, nDelay, m_objectId, oidTarget,
                                              CServerAIMaster::EVENT_FEEDBACK_MESSAGE,
                                              pAttack->m_messages.m_pArray[j]);
             pAttack->m_messages.m_count = 0;
-            for (int j = 0; j < pAttack->m_effects.m_count; j++)
+            for (j = 0; j < pAttack->m_effects.m_count; j++)
             {
                 CSWSCreature* pTarget =
                     g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidTarget);
@@ -2538,7 +2555,7 @@ void CSWSCreature::SignalMeleeDamage(unsigned long long oidTarget, int nNumAttac
                 pAttack->m_effects.m_pArray[j] = 0;
             }
             pAttack->m_effects.m_count = 0;
-            for (int j = 0; j < pAttack->m_onHitSpellImpacts.m_count; j++)
+            for (j = 0; j < pAttack->m_onHitSpellImpacts.m_count; j++)
                 pAIMaster->AddEventDeltaTime(0, nDelay, m_objectId, m_objectId,
                                              CServerAIMaster::EVENT_ITEM_ON_HIT_SPELL_IMPACT,
                                              pAttack->m_onHitSpellImpacts.m_pArray[j]);
@@ -2554,6 +2571,7 @@ void CSWSCreature::SignalMeleeDamage(unsigned long long oidTarget, int nNumAttac
 // 9 builds the damage effect and runs it back through the shooter's own resistance and immunity.
 void CSWSCreature::SignalRangedDamage(unsigned long long oidTarget)
 {
+    int i;
     int nAttack = m_pCombatRound->m_currentAttack;
     CSWSCombatAttackData* pAttack = m_pCombatRound->GetAttack(nAttack);
     int nTime = pAttack->m_nReaxnDelay;
@@ -2566,7 +2584,7 @@ void CSWSCreature::SignalRangedDamage(unsigned long long oidTarget)
     if (bAttacked != 0)
         pAIMaster->AddEventDeltaTime(0, nAttack, m_objectId, oidTarget,
                                      CServerAIMaster::EVENT_ON_MELEE_ATTACKED, pAttack);
-    for (int i = 0; i < pAttack->m_messages.m_count; i++)
+    for (i = 0; i < pAttack->m_messages.m_count; i++)
         pAIMaster->AddEventDeltaTime(0, nTime, m_objectId, oidTarget,
                                      CServerAIMaster::EVENT_FEEDBACK_MESSAGE,
                                      pAttack->m_messages.m_pArray[i]);
@@ -2596,7 +2614,7 @@ void CSWSCreature::SignalRangedDamage(unsigned long long oidTarget)
                 CGameEffect::DURATION_TYPE_INSTANTANEOUS | (pEffect->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
             pEffect->SetCreator(m_objectId);
             pEffect->SetNumIntegers(22);
-            for (int i = 0; i < 15; i++)
+            for (i = 0; i < 15; i++)
                 pEffect->SetInteger(i, pAttack->m_anDamage[i]);
             pEffect->SetInteger(16, nTime);
             pEffect->SetInteger(19, 1);
@@ -2626,18 +2644,18 @@ void CSWSCreature::SignalRangedDamage(unsigned long long oidTarget)
             }
         }
 
-        for (int i = 0; i < pAttack->m_effects.m_count; i++)
+        for (i = 0; i < pAttack->m_effects.m_count; i++)
         {
             pAIMaster->AddEventDeltaTime(0, nTime, m_objectId, oidTarget,
                                          CServerAIMaster::EVENT_APPLY_EFFECT,
                                          pAttack->m_effects.m_pArray[i]);
-            if (pAttack->m_effects.m_pArray[i]->m_subType == CSWSEffectListHandler::EFFECT_SETSTATE)
-                SetAttackSummaryFeedbackEffectData(pAttack->m_effects.m_pArray[i]->GetInteger(0),
-                                                   oidTarget);
+            CGameEffect* pEffect = pAttack->m_effects.m_pArray[i];
+            if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_SETSTATE)
+                SetAttackSummaryFeedbackEffectData(pEffect->GetInteger(0), oidTarget);
             pAttack->m_effects.m_pArray[i] = 0;
         }
         pAttack->m_effects.m_count = 0;
-        for (int i = 0; i < pAttack->m_onHitSpellImpacts.m_count; i++)
+        for (i = 0; i < pAttack->m_onHitSpellImpacts.m_count; i++)
             pAIMaster->AddEventDeltaTime(0, nTime, m_objectId, m_objectId,
                                          CServerAIMaster::EVENT_ITEM_ON_HIT_SPELL_IMPACT,
                                          pAttack->m_onHitSpellImpacts.m_pArray[i]);
@@ -2656,9 +2674,11 @@ void CSWSCreature::SignalRangedDamage(unsigned long long oidTarget)
 // bit that selects the slot in the 15-entry damage vector.
 void CSWSCreature::ResolveDamageShields(CSWSCreature* pAttacker)
 {
+    int j;
+    int i;
     if (pAttacker == 0)
         return;
-    for (int i = m_pStats->m_iFirstDamageShield; i < m_effects.m_count; i++)
+    for (i = m_pStats->m_iFirstDamageShield; i < m_effects.m_count; i++)
     {
         CGameEffect* pEffect = m_effects.m_pArray[i];
         if (pEffect->m_subType > CSWSEffectListHandler::EFFECT_DAMAGE_SHIELD)
@@ -2671,9 +2691,9 @@ void CSWSCreature::ResolveDamageShields(CSWSCreature* pAttacker)
             if (nDamage >= 6)
             {
                 int nNumDice;
+                int nDie;
                 g_pRules->m_p2DArrays->m_pIPRPDamage->GetINTEntry(
                     nDamage, CExoString("NumDice"), &nNumDice);
-                int nDie;
                 g_pRules->m_p2DArrays->m_pIPRPDamage->GetINTEntry(
                     nDamage, CExoString("Die"), &nDie);
                 nDamage = g_pRules->RollDice(static_cast<unsigned char>(nNumDice), static_cast<unsigned char>(nDie));
@@ -2689,7 +2709,7 @@ void CSWSCreature::ResolveDamageShields(CSWSCreature* pAttacker)
             pDamage->SetNumIntegers(21);
             // The two arms index with different subscripts, the then arm with nIndex and the else
             // arm with j.
-            for (int j = 0; j < 15; j++)
+            for (j = 0; j < 15; j++)
             {
                 if (j != nIndex)
                     pDamage->SetInteger(j, -1);
@@ -2717,6 +2737,7 @@ void CSWSCreature::ResolveDamageShields(CSWSCreature* pAttacker)
 // parameterised, and the DC from the item-property cost table's "Value" column, defaulting to 20.
 void CSWSCreature::ResolveOnHitEffect(CSWSObject* pObject, int a, int b)
 {
+    int i;
     K2_UNUSED(a); K2_UNUSED(b);
     CSWSCreature* pTarget = pObject->AsSWSCreature();
     if (pTarget == 0)
@@ -2733,7 +2754,7 @@ void CSWSCreature::ResolveOnHitEffect(CSWSObject* pObject, int a, int b)
 
     int nChance = 0;
     int nDurationRounds = 0;
-    for (int i = 0; i < pWeapon->m_nPassiveProperties; i++)
+    for (i = 0; i < pWeapon->m_nPassiveProperties; i++)
     {
         CSWItemProperty* pProperty = pWeapon->GetPassiveProperty(i);
         if (pProperty == 0)
@@ -2753,6 +2774,13 @@ void CSWSCreature::ResolveOnHitEffect(CSWSObject* pObject, int a, int b)
         unsigned short nSubType = pProperty->m_subType;
         switch (nSubType)
         {
+        case IPRP_ONHIT_PARALYZE:
+            pfnRounds = &CSWSCreature::ApplyOnHitHold;
+            nSaveVs = SAVING_THROW_TYPE_PARALYSIS;
+            nSave = SAVING_THROW_FORT;
+            bRoundsHandler = 1;
+            bSavingThrow = 1;
+            break;
         case IPRP_ONHIT_SLEEP:
             pfnRounds = &CSWSCreature::ApplyOnHitSleep;
             nSaveVs = SAVING_THROW_TYPE_MIND_AFFECTING;
@@ -2764,13 +2792,6 @@ void CSWSCreature::ResolveOnHitEffect(CSWSObject* pObject, int a, int b)
             pfnRounds = &CSWSCreature::ApplyOnHitStun;
             nSaveVs = SAVING_THROW_TYPE_MIND_AFFECTING;
             nSave = SAVING_THROW_WILL;
-            bRoundsHandler = 1;
-            bSavingThrow = 1;
-            break;
-        case IPRP_ONHIT_PARALYZE:
-            pfnRounds = &CSWSCreature::ApplyOnHitHold;
-            nSaveVs = SAVING_THROW_TYPE_PARALYSIS;
-            nSave = SAVING_THROW_FORT;
             bRoundsHandler = 1;
             bSavingThrow = 1;
             break;
@@ -2883,9 +2904,10 @@ void CSWSCreature::ResolveOnHitEffect(CSWSObject* pObject, int a, int b)
 // "RangedEffect" for a ranged attack, "VisualEffect" for a melee one.
 void CSWSCreature::ResolveOnHitVisuals(CSWSObject* pObject)
 {
+    int i;
     CSWSCombatAttackData* pAttack =
         m_pCombatRound->GetAttack(m_pCombatRound->m_currentAttack);
-    for (int i = 0; i < 14; i++)
+    for (i = 0; i < 14; i++)
     {
         if (i >= 3 && pAttack->GetDamage(static_cast<unsigned short>(1 << i)) > 0)
         {
@@ -2983,7 +3005,22 @@ void CSWSCreature::ResolveSneakAttack(CSWSCreature* pTarget)
             }
         }
 #endif
-        if (bSneak == 1)
+        if (bSneak == 0)
+        {
+            Vector vApproach;
+            vApproach = normalize(m_position - pTarget->m_position);
+            Vector vFacing = normalize(pTarget->m_orientation);
+            float fDot = vApproach.x * vFacing.x + vApproach.y * vFacing.y +
+                         vApproach.z * vFacing.z;
+            if (static_cast<double>(fDot) < 0.707)
+            {
+                if (bRanged != 0 && fDistance <= 10.0f)
+                    m_pCombatRound->GetAttack(nAttack)->m_bSneakAttack = 1;
+                else if (bRanged == 0)
+                    m_pCombatRound->GetAttack(nAttack)->m_bSneakAttack = 1;
+            }
+        }
+        else if (bSneak == 1)
         {
             if (pTarget->m_pStats->GetEffectImmunity(
                     static_cast<unsigned char>(CSWSEffectListHandler::IMMUNITY_TYPE_BACKSTAB), this) != 0 ||
@@ -2998,20 +3035,6 @@ void CSWSCreature::ResolveSneakAttack(CSWSCreature* pTarget)
             else
             {
                 m_pCombatRound->GetAttack(nAttack)->m_bSneakAttack = 1;
-            }
-        }
-        else if (bSneak == 0)
-        {
-            Vector vApproach = normalize(m_position - pTarget->m_position);
-            Vector vFacing = normalize(pTarget->m_orientation);
-            float fDot = vApproach.x * vFacing.x + vApproach.y * vFacing.y +
-                         vApproach.z * vFacing.z;
-            if (static_cast<double>(fDot) < 0.707)
-            {
-                if (bRanged != 0 && fDistance <= 10.0f)
-                    m_pCombatRound->GetAttack(nAttack)->m_bSneakAttack = 1;
-                else if (bRanged == 0)
-                    m_pCombatRound->GetAttack(nAttack)->m_bSneakAttack = 1;
             }
         }
     }
@@ -3142,7 +3165,7 @@ void CSWSCreature::ResolveAttackRoll(CSWSObject* pTarget, int bForceResult, int 
     }
     pAttack->m_attack.m_bAutomaticHit = (nRoll == 20);
 
-    // The threat range, widened by Makashi and narrowed by Soresu when a lightsaber is in hand.
+    // The threat range, narrowed by Soresu and widened by Ataru when a lightsaber is in hand.
     int nThreatRange = m_pStats->GetCriticalHitRoll(nOffHandAttack);
 #if !KOTOR1  // K1: no lightsaber forms
     if (m_stanceId == FORM_SABER_III_SORESU && IsWieldingLightsaber() != 0) {
@@ -3200,6 +3223,7 @@ void CSWSCreature::ResolveAttackRoll(CSWSObject* pTarget, int bForceResult, int 
 // 9 sends the bolt back at the attacker.
 __attribute__((no_stack_protector)) int CSWSCreature::ResolveDefensiveEffects(CSWSObject* pTarget, int bWouldHit)
 {
+    unsigned char i;
 #if KOTOR1  // K1: no redirect out-param; the bolt goes back on a margin of 6 or more.
     CSWSCombatAttackData* pAttack =
         m_pCombatRound->GetAttack(m_pCombatRound->m_currentAttack);
@@ -3247,7 +3271,7 @@ __attribute__((no_stack_protector)) int CSWSCreature::ResolveDefensiveEffects(CS
 
         if (pDefender->m_pStats->HasFeat(FEAT_DEFLECT) != 0 && pDefender->IsWieldingLightsaber() != 0) {
             CSWSCreatureStats* pStats = pDefender->m_pStats;
-            for (unsigned char i = 0; i < 2; i++) {
+            for (i = 0; i < 2; i++) {
                 if (i < pStats->m_numClasses
                     && pStats->m_classInfo[i].m_class == CLASS_TYPE_JEDIWEAPONMASTER) {
                     int nBonus = (pStats->GetClassLevel(i, 0) + 1) / 2;
@@ -3403,7 +3427,17 @@ void CSWSCreature::CreateNewAttackActions(int bForce, int bHaveTarget,
                 bHaveTarget = 0;
             else if (GetReputation(oidTarget, 0) >= 11)
                 bHaveTarget = 0;
-            else if (bHaveTarget == 0) {
+            else if (bHaveTarget != 0) {
+                Vector vDelta = pTarget->m_position - m_position;
+                float fRange = MaxCleaveRange(pTarget->m_objectId, 0, 1);
+                if (vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z
+                        > fRange * fRange)
+                    bHaveTarget = 0;
+                else
+                    bHaveTarget = 1;
+            } else {
+                bHaveTarget = 1;
+            }
 #else
             if (pTarget->GetDead() != 0)
                 bHaveTarget = 0;
@@ -3417,7 +3451,6 @@ void CSWSCreature::CreateNewAttackActions(int bForce, int bHaveTarget,
                 bHaveTarget = 1;
                 bSelfTarget = (oidTarget == m_objectId);
             } else if (bHaveTarget == 0) {
-#endif
                 bHaveTarget = 1;
             } else {
                 Vector vDelta = pTarget->m_position - m_position;
@@ -3428,6 +3461,7 @@ void CSWSCreature::CreateNewAttackActions(int bForce, int bHaveTarget,
                 else
                     bHaveTarget = 1;
             }
+#endif
         }
     }
 
@@ -3573,6 +3607,7 @@ void CSWSCreature::ResolveRangedAttack(CSWSObject* pTarget, int a, int nTime, in
 void CSWSCreature::ResolveMeleeAttack(CSWSObject* pTarget, int a, int nTime, int bForceResult,
                                       int nForcedAnimation, int nForcedResult, int nDamageFlags)
 {
+    int i;
     K2_UNUSED(a);
     if (pTarget == 0)
         return;
@@ -3583,7 +3618,7 @@ void CSWSCreature::ResolveMeleeAttack(CSWSObject* pTarget, int a, int nTime, int
 #if !KOTOR1
     int nTotalDamage = 0;
 #endif
-    for (int i = 0; i < nTotalAttacks; i++) {
+    for (i = 0; i < nTotalAttacks; i++) {
         pAttack->m_targetObjectId = pTarget->m_objectId;
         pAttack->m_nWeaponAttackType = static_cast<unsigned char>(m_pCombatRound->GetWeaponAttackType());
         m_pCombatRound->SetOffHandAttack(i >= static_cast<unsigned char>(m_pCombatRound->m_nOnHandAttacks));
@@ -3657,6 +3692,9 @@ void CSWSCreature::ResolveMeleeAttack(CSWSObject* pTarget, int a, int nTime, int
         }
 
         pAttack->ResolveAttackToMeleeSubAttack(i, nImpactTime);
+#ifdef K2_FIX_ENGINE_BUGS
+        pAttack->m_effect.Clear();
+#endif
 
         SetAttackResult(pAttack->m_nAttackResult);
     }
@@ -3687,7 +3725,7 @@ unsigned char CSWSCreature::SavingThrowRoll(unsigned char nSave, unsigned short 
     K2_UNUSED(a); K2_UNUSED(b);
     CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
 
-    char cSaveBase;
+    int cSaveBase;
     if (nSave == SAVING_THROW_FORT)
         cSaveBase = m_pStats->GetFortSavingThrow(1);
     else if (nSave == SAVING_THROW_REFLEX)
@@ -4019,6 +4057,10 @@ int CSWSCreature::AIActionCombat(CSWSObjectActionNode* pNode)
                 AddMoveToPointActionToFront(pNode->m_nGroupId, pTarget->AsSWSObject()->m_position,
                                             oidArea, pAction->m_oidTarget, pAction->m_nActionParam,
                                             0.2f, 0.1f, 0, 0, 0, 0, 0, 0, Vector(), 0, 0, 0);
+                if (m_pCombatRound->m_pCurrentAction != 0)
+                    delete m_pCombatRound->m_pCurrentAction;
+                m_pCombatRound->m_pCurrentAction = 0;
+                return ACTION_IN_DELAY;
             } else {
                 // No target object (or the id is the invalid sentinel): chase the stored point.
                 unsigned long long oidInvalid = OBJECT_INVALID;
@@ -4035,8 +4077,11 @@ int CSWSCreature::AIActionCombat(CSWSObjectActionNode* pNode)
                 AddMoveToPointActionToFront(pNode->m_nGroupId, pAction->m_vTargetPosition,
                                             oidArea, OBJECT_INVALID, pAction->m_nActionParam,
                                             0.2f, 0.1f, 0, 0, 0, 0, 0, 0, Vector(), 0, 0, 0);
+                if (m_pCombatRound->m_pCurrentAction != 0)
+                    delete m_pCombatRound->m_pCurrentAction;
+                m_pCombatRound->m_pCurrentAction = 0;
+                return ACTION_IN_DELAY;
             }
-            break;
         }
 #if !KOTOR1
         case CSWSCombatRoundAction::TYPE_SWITCH_WEAPONS:
@@ -4079,7 +4124,8 @@ void CSWSCreature::DoCombatStep(unsigned char nStep, int nUnused, unsigned long 
         if ((m_nAIState & AI_STATE_MOBILE) == 0) goto pauseRound;
 
         float fDist = magnitude(m_position - pTarget->m_position);
-        Vector vDir = normalize(m_position - pTarget->m_position);
+        Vector vDir;
+        vDir = normalize(m_position - pTarget->m_position);
 
         float fStep = 0.8f;
         float fRange = 0.0f;
@@ -4106,7 +4152,10 @@ void CSWSCreature::DoCombatStep(unsigned char nStep, int nUnused, unsigned long 
                     nAnim = SERVER_ANIMATION_COMBAT_STEP_FORWARD;
                 } else {
                     if (nStep == 0) goto pauseRound;
-                    nAnim = SERVER_ANIMATION_COMBAT_STEP_RIGHT ^ (rand_wincompatible() & 1);
+                    if (rand_wincompatible() & 1)
+                        nAnim = SERVER_ANIMATION_COMBAT_STEP_LEFT;
+                    else
+                        nAnim = SERVER_ANIMATION_COMBAT_STEP_RIGHT;
                 }
                 if (bRanged == 1 && nAnim != SERVER_ANIMATION_COMBAT_STEP_BACKWARD) goto pauseRound;
             }
@@ -4151,7 +4200,8 @@ void CSWSCreature::DoCombatStep(unsigned char nStep, int nUnused, unsigned long 
 
         float fPersonalSpace = m_pPathfindInfo->m_fCrePersonalSpace;
         float fHeight        = m_pPathfindInfo->m_fHeight;
-        static_cast<CSWSArea*>(GetArea())->m_pActivePathfindInfo = m_pPathfindInfo;
+        CSWSArea* pArea = static_cast<CSWSArea*>(GetArea());
+        pArea->m_pActivePathfindInfo = m_pPathfindInfo;
         unsigned long long oidSavedTarget = m_pPathfindInfo->m_oidGoalObject;
         m_pPathfindInfo->m_oidGoalObject = OBJECT_INVALID;
         int nClear = static_cast<CSWSArea*>(GetArea())->TestDirectLine(m_position, vStep, fPersonalSpace, fHeight, 0, 0);

@@ -142,11 +142,12 @@ CSWGuiTitleMusic::CSWGuiTitleMusic(CSWGuiManager* pGuiManager)
 // then builds one CSWGuiButton per accepted song and hands them to the listbox in one AddControls.
 void CSWGuiTitleMusic::PopulateSongList()
 {
+    int i;
     C2DA* pTable = g_pRules->m_p2DArrays->m_pMusic;
     int nRows = pTable->m_nRows;
 
     CMusicItemInfo info;
-    for (int i = 0; i < nRows; i++)
+    for (i = 0; i < nRows; i++)
     {
         CExoString sFileName;
         int nStrrefName = 0;
@@ -168,7 +169,7 @@ void CSWGuiTitleMusic::PopulateSongList()
     CSWGuiExtent extent = m_listBox.m_innerExtent;
     int nSongs = m_aSongs.m_count;
     CSWGuiButton* pProto = static_cast<CSWGuiButton*>(m_listBox.m_pProtoItem);
-    for (int i = 0; i < nSongs; i++)
+    for (i = 0; i < nSongs; i++)
     {
         CSWGuiButton* pRow = new CSWGuiButton();
         pRow->Initialize(extent, pProto);

@@ -218,7 +218,8 @@ void CSWGuiInGameOptions::OnQuit(CSWGuiControl* pControl)
 void CSWGuiInGameOptions::OnEnterSlot(CSWGuiControl* pControl)
 {
     int nIndex = -1;
-    for (int i = 0; i < 8 && nIndex == -1; i++) {
+    int i;
+    for (i = 0; i < 8 && nIndex == -1; i++) {
         if (pControl == &m_aButtons[i])
             nIndex = i;
     }

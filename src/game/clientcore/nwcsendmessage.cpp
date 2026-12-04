@@ -184,6 +184,7 @@ int CSWCMessage::SendPlayerToServerCheatLevelUp()
 // acquired feats, then the added and removed spell lists.
 int CSWCMessage::SendPlayerToServer_LevelUp(CSWCLevelUpStats* pCopy, CSWCLevelUpStats* pReal)
 {
+    unsigned char* pMsg;
     unsigned int nSize = 100;
     CreateWriteMessage(100, MSG_PLAYERID_ALL_CLIENTS, 1);
 
@@ -200,13 +201,14 @@ int CSWCMessage::SendPlayerToServer_LevelUp(CSWCLevelUpStats* pCopy, CSWCLevelUp
     }
 
     unsigned int nMask = 0;
-    for (unsigned int i = 0; i < g_pRules->m_nNumSkills; i++)
+    unsigned int i;
+    for (i = 0; i < g_pRules->m_nNumSkills; i++)
         if (pReal->m_pSkillRanksBase[i] != pCopy->m_pSkillRanksBase[i])
             nMask |= 1 << i;
 
     WriteDWORD(nMask, 32);
 
-    for (unsigned int i = 0; i < g_pRules->m_nNumSkills; i++)
+    for (i = 0; i < g_pRules->m_nNumSkills; i++)
         if (nMask & (1 << i))
             WriteCHAR(pReal->m_pSkillRanksBase[i] - pCopy->m_pSkillRanksBase[i], 8);
 
@@ -225,10 +227,12 @@ int CSWCMessage::SendPlayerToServer_LevelUp(CSWCLevelUpStats* pCopy, CSWCLevelUp
     CExoArrayList<uint32_l_t> lstRemove;
     unsigned char nClassPos = pReal->m_nNumClasses - 1;
 
-    for (unsigned char i = 0; i < pReal->GetNumberKnownSpells(nClassPos, 0); i++) {
+    unsigned char i;
+    for (i = 0; i < pReal->GetNumberKnownSpells(nClassPos, 0); i++) {
         int nSpell = pReal->GetKnownSpell(nClassPos, 0, i);
         int bFound = 0;
-        for (unsigned char j = 0; !bFound && j < pCopy->GetNumberKnownSpells(nClassPos, 0); j++) {
+        unsigned char j;
+        for (j = 0; !bFound && j < pCopy->GetNumberKnownSpells(nClassPos, 0); j++) {
             if (pCopy->GetKnownSpell(nClassPos, 0, j) == nSpell) {
                 bFound = 1;
             }
@@ -237,7 +241,7 @@ int CSWCMessage::SendPlayerToServer_LevelUp(CSWCLevelUpStats* pCopy, CSWCLevelUp
             lstAdd.Add(nSpell);
     }
 
-    for (unsigned char i = 0; i < pCopy->GetNumberKnownSpells(nClassPos, 0); i++) {
+    for (i = 0; i < pCopy->GetNumberKnownSpells(nClassPos, 0); i++) {
         int nSpell = pCopy->GetKnownSpell(nClassPos, 0, i);
         int bFound = 0;
         for (unsigned char j = 0; !bFound && j < pReal->GetNumberKnownSpells(nClassPos, 0); j++) {
@@ -254,11 +258,10 @@ int CSWCMessage::SendPlayerToServer_LevelUp(CSWCLevelUpStats* pCopy, CSWCLevelUp
         WriteDWORD(lstAdd.m_pArray[i], 32);
 
     WriteBYTE(static_cast<unsigned char>(lstRemove.m_count), 8);
-    for (unsigned char i = 0; i < lstRemove.m_count; i++)
+    for (i = 0; i < lstRemove.m_count; i++)
         WriteDWORD(lstRemove.m_pArray[i], 32);
     }
 
-    unsigned char* pMsg;
     if (GetWriteMessage(&pMsg, &nSize) == 0)
         return 0;
     return SendPlayerToServerMessage(MSG_MAJOR_LEVEL_UP, MSG_LEVEL_UP_REQUEST, pMsg, nSize);

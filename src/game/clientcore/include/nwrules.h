@@ -31,6 +31,9 @@ public:
     ~CSWFeat();
 
     void SetIcon(CResRef resIcon) { m_icon = resIcon; }
+    void SetAllClassesCanUse(int b) { m_bits.m_bAllClassesCanUse = b; }
+    void SetTargetSelf(int b) { m_bits.m_bTargetSelf = b; }
+    void SetHostile(int b) { m_bits.m_bHostile = b; }
 
     int         m_nSuccessor;         // next feat in the upgrade chain, -1 when the chain ends
     int         m_nSpellId;
@@ -42,7 +45,16 @@ public:
     // Bit 0 "GainMultiple", 1 "AllClassesCanUse", 2 "TargetSelf", 3 "HostileFeat", 4 row is
     // present in feat.2da (set by default, cleared when the "Feat" column lookup fails; GetFeat
     // and IsFeatUseable both gate on it). Bits 5-7 are never written.
-    unsigned char m_nFlags;
+    union {
+        unsigned char m_nFlags;
+        struct {
+            unsigned char m_bGainMultiple : 1;
+            unsigned char m_bAllClassesCanUse : 1;
+            unsigned char m_bTargetSelf : 1;
+            unsigned char m_bHostile : 1;
+            unsigned char m_bPresent : 1;
+        } m_bits;
+    };
     unsigned char m_nMinAttackBonus;
     unsigned char m_nMinCharLevel;
     unsigned char m_nMinSTR;
@@ -208,6 +220,17 @@ public:
     unsigned char m_nOverrideDie;
     unsigned char m_nOverrideNumDice;
 
+    // The combat-information setters the stats update uses.
+    void SetAttackModOnHand(signed char n) { m_nAttackModOnHand = n; }
+    void SetStrDamageModOnHand(signed char n) { m_nStrDamageModOnHand = n; }
+    void SetAttackModOffHand(signed char n) { m_nAttackModOffHand = n; }
+    void SetStrDamageModOffHand(signed char n) { m_nStrDamageModOffHand = n; }
+    void SetDefaultDamageDie(unsigned char n) { m_nDefaultDamageDie = n; }
+    void SetDefaultDamageDiceCount(unsigned char n) { m_nDefaultDamageDiceCount = n; }
+    void SetCritMultiplierOnHand(unsigned char n) { m_nCritMultiplierOnHand = n; }
+    void SetCritRangeOnHand(unsigned char n) { m_nCritRangeOnHand = n; }
+    void SetCritMultiplierOffHand(unsigned char n) { m_nCritMultiplierOffHand = n; }
+    void SetCritRangeOffHand(unsigned char n) { m_nCritRangeOffHand = n; }
     CCombatInformation();
     ~CCombatInformation();
     // Field-by-field equality. The inequality form decides whether the client's cached combat

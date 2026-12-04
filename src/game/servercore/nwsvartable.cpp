@@ -224,19 +224,20 @@ CSWSScriptVarTable::~CSWSScriptVarTable()
 // Deserializes the "VarTable" list, one row of {Name, Type, Value} per entry.
 void CSWSScriptVarTable::LoadVarTable(CResGFF* pGff, CResStruct* pStruct)
 {
-    CScriptLocation location;
-    CExoString sVarName;
-    CExoString sValue;
+    unsigned int i;
     CResList list;
     CResStruct row;
     CResStruct sub;
+    CScriptLocation location;
+    CExoString sVarName;
+    CExoString sValue;
     int bSuccess;
     unsigned int nType;
 
     if (!pGff->GetList(&list, pStruct, const_cast<char*>("VarTable")))
         return;
 
-    for (unsigned int i = 0; i < pGff->GetListCount(&list); i++)
+    for (i = 0; i < pGff->GetListCount(&list); i++)
     {
         pGff->GetListElement(&row, &list, i);
         sVarName = pGff->ReadFieldCExoString(&row, const_cast<char*>("Name"), bSuccess, "");
@@ -244,6 +245,11 @@ void CSWSScriptVarTable::LoadVarTable(CResGFF* pGff, CResStruct* pStruct)
 
         switch (nType)
         {
+        case VARTYPE_LOCATION:
+            pGff->GetStructFromStruct(&sub, &row, const_cast<char*>("Value"));
+            location.LoadLocation(pGff, &sub);
+            SetLocation(sVarName, location);
+            break;
         case VARTYPE_INTEGER:
             SetInt(sVarName, pGff->ReadFieldINT(&row, const_cast<char*>("Value"), bSuccess, 0), 1);
             break;
@@ -257,11 +263,6 @@ void CSWSScriptVarTable::LoadVarTable(CResGFF* pGff, CResStruct* pStruct)
         case VARTYPE_OBJECT:
             SetObject(sVarName, pGff->ReadFieldDWORD(&row, const_cast<char*>("Value"), bSuccess, 0));
             break;
-        case VARTYPE_LOCATION:
-            pGff->GetStructFromStruct(&sub, &row, const_cast<char*>("Value"));
-            location.LoadLocation(pGff, &sub);
-            SetLocation(sVarName, location);
-            break;
         }
     }
 }
@@ -270,10 +271,10 @@ void CSWSScriptVarTable::LoadVarTable(CResGFF* pGff, CResStruct* pStruct)
 // value is read back through the matching getter rather than from the loop entry.
 void CSWSScriptVarTable::SaveVarTable(CResGFF* pGff, CResStruct* pStruct)
 {
-    CScriptLocation location;
     CResList list;
     CResStruct row;
     CResStruct sub;
+    CScriptLocation location;
 
     pGff->AddList(&list, pStruct, const_cast<char*>("VarTable"));
 
@@ -285,11 +286,11 @@ void CSWSScriptVarTable::SaveVarTable(CResGFF* pGff, CResStruct* pStruct)
 
         switch (m_vars.m_pArray[i].m_nType)
         {
-        case VARTYPE_INTEGER:
-            pGff->WriteFieldINT(&row, GetInt(m_vars.m_pArray[i].m_sName), const_cast<char*>("Value"));
-            break;
         case VARTYPE_FLOAT:
             pGff->WriteFieldFLOAT(&row, GetFloat(m_vars.m_pArray[i].m_sName), const_cast<char*>("Value"));
+            break;
+        case VARTYPE_INTEGER:
+            pGff->WriteFieldINT(&row, GetInt(m_vars.m_pArray[i].m_sName), const_cast<char*>("Value"));
             break;
         case VARTYPE_STRING:
         {

@@ -229,7 +229,8 @@ void CSWCDoor::UpdateAreaTransitionDisplay()
     vLeft.z = 0.0f;
     vRight.y = 0.0f;
     vRight.z = 0.0f;
-    Quaternion qDoor = RotationArc(Vector(0.0f, 1.0f, 0.0f), m_orientation);
+    Quaternion qDoor;
+    qDoor = RotationArc(Vector(0.0f, 1.0f, 0.0f), m_orientation);
     vLeft = RotateVector(vLeft, qDoor);
     vRight = RotateVector(vRight, qDoor);
     vLeft = vLeft + m_position;
@@ -342,8 +343,8 @@ void CSWCDoor::AnimationUpdate()
             RemoveTopFireForgetAnimation();
             if ((nAnim >= CSWCAnimBase::CLIENT_ANIMATION_DOOR_OPENING_1 && nAnim <= CSWCAnimBase::CLIENT_ANIMATION_DOOR_CLOSING_2) ||
                 nAnim == CSWCAnimBase::CLIENT_ANIMATION_DOOR_DIE) {
-                CExoString sSound;
                 int nSoundRow;
+                CExoString sSound;
                 int nAppearance;
                 if (m_nAppearance != 0) {
                     g_pRules->m_p2DArrays->m_pDoorTypes->GetINTEntry(
@@ -632,11 +633,14 @@ void CSWCDoor::GetTargetActions(CSWCCreature* pCreature, int nType,
                 CSWSCreature* pServerCreature = pCreature->GetServerCreature();
                 CSWItem* pItem = pServerCreature->m_pInventory->GetItemInSlot(CSWInventory::SLOT_RIGHTWEAPON);
                 if (pItem != 0) {
+#if !KOTOR1
+                    int bDoorSabering = static_cast<CSWSItem*>(pItem)->m_bDoorSabering;
+#endif
                     CSWBaseItem* pBaseItem = pItem->GetBaseItem();
 #if KOTOR1  // K1 has no door-sabering item property
                     if (static_cast<unsigned char>(pBaseItem->m_nItemType - ITEM_TYPE_DOUBLE_LIGHTSABER) < ITEM_TYPE_LIGHTSABER_COUNT) {
 #else
-                    if (static_cast<CSWSItem*>(pItem)->m_bDoorSabering != 0 ||
+                    if (bDoorSabering != 0 ||
                         static_cast<unsigned char>(pBaseItem->m_nItemType - ITEM_TYPE_DOUBLE_LIGHTSABER) < ITEM_TYPE_LIGHTSABER_COUNT) {
 #endif
                         list.SetSize(nOldCount + 1);

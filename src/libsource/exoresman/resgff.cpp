@@ -197,8 +197,8 @@ int CResGFF::OnResourceFreed()
         m_paStructs = 0;
         m_bResourceBacked = 0;
 #else
-        m_bResourceBacked = 0;
         m_pFileHeader = 0;
+        m_bResourceBacked = 0;
         m_paStructs = 0;
 #endif
     }
@@ -286,12 +286,21 @@ int CResGFF::OnResourceServiced()
 #if KOTOR1
 // K1 writes a value into the field data through these: an aligned destination takes a plain store,
 // a misaligned one goes through the fortified memcpy.
-template <class T> static inline void WriteAligned(T* p, const T& t)
+template <class T> static inline void WriteAligned(T* p, T t)
 {
     if ((reinterpret_cast<uint64_t>(p) & (sizeof(T) - 1)) == 0) {
         *p = t;
     } else {
-        K1FortifiedMemcpy(reinterpret_cast<char*>(p), &t, sizeof(T));
+        K1BionicMemcpy(reinterpret_cast<char*>(p), &t, sizeof(T));
+    }
+}
+// The same store taking the value by reference (the CExoLocString header words).
+template <class T> static inline void WriteAlignedRef(T* p, const T& t)
+{
+    if ((reinterpret_cast<uint64_t>(p) & (sizeof(T) - 1)) == 0) {
+        *p = t;
+    } else {
+        K1BionicMemcpy(reinterpret_cast<char*>(p), &t, sizeof(T));
     }
 }
 template <class T> static inline void WriteAligned(T* p, uint64_t nByteOffset, const T& t)
@@ -299,9 +308,15 @@ template <class T> static inline void WriteAligned(T* p, uint64_t nByteOffset, c
     WriteAligned(reinterpret_cast<T*>(reinterpret_cast<unsigned char*>(p) + nByteOffset), t);
 }
 // The length prefix of a string or void field is always copied.
-template <class T> static inline void WriteUnaligned(T* p, const T& t)
+template <class T> static inline void WriteUnaligned(T* p, T t)
 {
     K1FortifiedMemcpy(reinterpret_cast<char*>(p), &t, sizeof(T));
+}
+// The same copy through bionic's memcpy as the build's API level declares it (K1BionicMemcpy): the
+// void field's length prefix and the 64-bit integer fields.
+template <class T> static inline void WriteUnalignedPlain(T* p, T t)
+{
+    K1BionicMemcpy(reinterpret_cast<char*>(p), &t, sizeof(T));
 }
 #endif
 
@@ -782,20 +797,15 @@ int CResGFF::GetList(CResList* pList, CResStruct* pStruct, char* sLabel)
 #if KOTOR1
         CResGFFAlignedPtr<CResGFFField> pFieldRef = GetField(pStruct, nField);
         if (pFieldRef.m_p != 0) {
-            unsigned int tmp;
-            CResGFFField field = pFieldRef.Get();
+            CResGFFField field;
+            field = pFieldRef.Get();
             CResGFFField* pField = &field;
 #else
         CResGFFField* pField = GetField(pStruct, nField);
         if (pField != 0) {
 #endif
-#if KOTOR1
-            tmp = ByteSwap(pField->nType);
-            if (tmp == FIELD_LIST) {
-#else
             if (ByteSwap(pField->nType) == FIELD_LIST) {
                 unsigned int tmp;
-#endif
                 void* pData = GetDataLayoutList(pField, tmp);
                 if (pData == 0)
                     return 0;
@@ -860,6 +870,13 @@ unsigned int CResGFF::GetFieldSize(CResStruct* pStruct, char* sLabel, unsigned i
 #endif
     unsigned int nSize;
     switch (nType) {
+    case FIELD_CRESREF: {
+        unsigned char* pData = static_cast<unsigned char*>(GetDataField(pField, nSize));
+        if (pData != 0 && nSize != 0) {
+            return *pData;
+        }
+        return 0;
+    }
     case FIELD_BYTE:
     case FIELD_CHAR:
         return 1;
@@ -880,13 +897,6 @@ unsigned int CResGFF::GetFieldSize(CResStruct* pStruct, char* sLabel, unsigned i
         if (pData != 0 && nSize > 3) {
             nType = ByteSwap(*pData);
             return nType;
-        }
-        return 0;
-    }
-    case FIELD_CRESREF: {
-        unsigned char* pData = static_cast<unsigned char*>(GetDataField(pField, nSize));
-        if (pData != 0 && nSize != 0) {
-            return *pData;
         }
         return 0;
     }
@@ -1667,8 +1677,8 @@ CExoLocString CResGFF::ReadFieldCExoLocString(CResStruct* pStruct, char* sLabel,
         return defValue;
     }
     pHdr = reinterpret_cast<ExoLocStringHeader*>(pData);
-#if KOTOR1  // K1 reads each header word through its own aligned copy of the record
-    tmp = ByteSwap(CResGFFAlignedPtr<ExoLocStringHeader>(pHdr).Get().nTotalSize);
+#if KOTOR1  // K1 reads each header word through an aligned pointer to that word
+    tmp = ByteSwap(CResGFFAlignedPtr<unsigned int>(&pHdr->nTotalSize).Get());
 #else
     tmp = ByteSwap(pHdr->nTotalSize);
 #endif
@@ -1678,9 +1688,9 @@ CExoLocString CResGFF::ReadFieldCExoLocString(CResStruct* pStruct, char* sLabel,
         return defValue;
     }
 #if KOTOR1
-    tmp = ByteSwap(CResGFFAlignedPtr<ExoLocStringHeader>(pHdr).Get().nStringRef);
+    tmp = ByteSwap(CResGFFAlignedPtr<unsigned int>(&pHdr->nStringRef).Get());
     nStrRef = tmp;
-    tmp = ByteSwap(CResGFFAlignedPtr<ExoLocStringHeader>(pHdr).Get().nStringCount);
+    tmp = ByteSwap(CResGFFAlignedPtr<unsigned int>(&pHdr->nStringCount).Get());
 #else
     tmp = ByteSwap(pHdr->nStringRef);
     nStrRef = tmp;
@@ -1696,9 +1706,9 @@ CExoLocString CResGFF::ReadFieldCExoLocString(CResStruct* pStruct, char* sLabel,
         int nStrLen;
         pSub = reinterpret_cast<ExoLocSubString*>(p);
 #if KOTOR1
-        tmp = ByteSwap(CResGFFAlignedPtr<ExoLocSubString>(pSub).Get().nLanguageID);
+        tmp = ByteSwap(CResGFFAlignedPtr<unsigned int>(&pSub->nLanguageID).Get());
         nLang = static_cast<int>(tmp);
-        tmp = ByteSwap(CResGFFAlignedPtr<ExoLocSubString>(pSub).Get().nStringLength);
+        tmp = ByteSwap(CResGFFAlignedPtr<unsigned int>(&pSub->nStringLength).Get());
 #else
         tmp = ByteSwap(pSub->nLanguageID);
         nLang = static_cast<int>(tmp);
@@ -1766,6 +1776,7 @@ void* CResGFF::ReadFieldVOID(CResStruct* pStruct, void* pBuffer, unsigned int nB
     return pDefault;
 }
 
+// EFFECTIVE (K1 armv7): -O3 if-converts the old header's delete guard (`cmp; it ne`) where ours branches.
 void CResGFF::InitializeForWriting()
 {
     GFFHeader* pNewHeader = static_cast<GFFHeader*>(::operator new(sizeof(GFFHeader)));
@@ -1821,8 +1832,7 @@ void CResGFF::InitializeForWriting()
         m_nListIndicesCapacity = m_nListIndicesGrow + tmp;
     }
 
-#if KOTOR1
-    // K1: each old buffer pointer is read once, before its count is swapped.
+    // Each old buffer pointer is read once, before its count is swapped.
     CResGFFStruct* pNewStructs = new CResGFFStruct[m_nStructCapacity];
     CResGFFStruct* pOldStructs = m_paStructs;
     if (pOldStructs != 0) {
@@ -1865,44 +1875,6 @@ void CResGFF::InitializeForWriting()
         memcpy(pNewListIndices, pOldListIndices, tmp);  // idiom-exempt: runtime length (file/buffer-derived, no compile-time size)
     }
 
-#else
-    CResGFFStruct* pNewStructs = new CResGFFStruct[m_nStructCapacity];
-    if (m_paStructs != 0) {
-        tmp = ByteSwap(m_pFileHeader->nStructCount);
-        memcpy(pNewStructs, m_paStructs, static_cast<uint64_t>(tmp) * sizeof(CResGFFStruct));
-    }
-
-    CResGFFField* pNewFields = new CResGFFField[m_nFieldCapacity];
-    if (m_paFields != 0) {
-        tmp = ByteSwap(m_pFileHeader->nFieldCount);
-        memcpy(pNewFields, m_paFields, static_cast<uint64_t>(tmp) * sizeof(CResGFFField));
-    }
-
-    GFFLabel* pNewLabels = new GFFLabel[m_nLabelCapacity];
-    if (m_paLabels != 0) {
-        tmp = ByteSwap(m_pFileHeader->nLabelCount);
-        memcpy(pNewLabels, m_paLabels, static_cast<uint64_t>(tmp) * sizeof(GFFLabel));
-    }
-
-    unsigned char* pNewFieldData = new unsigned char[m_nFieldDataCapacity];
-    if (m_pFieldData != 0) {
-        tmp = ByteSwap(m_pFileHeader->nFieldDataCount);
-        memcpy(pNewFieldData, m_pFieldData, tmp);  // idiom-exempt: runtime length (file/buffer-derived, no compile-time size)
-    }
-
-    unsigned char* pNewFieldIndices = new unsigned char[m_nFieldIndicesCapacity];
-    if (m_pFieldIndices != 0) {
-        tmp = ByteSwap(m_pFileHeader->m_nDataLayoutFieldCount);
-        memcpy(pNewFieldIndices, m_pFieldIndices, tmp);  // idiom-exempt: runtime length (file/buffer-derived, no compile-time size)
-    }
-
-    unsigned char* pNewListIndices = new unsigned char[m_nListIndicesCapacity];
-    if (m_pListIndices != 0) {
-        tmp = ByteSwap(m_pFileHeader->m_nDataLayoutListCount);
-        memcpy(pNewListIndices, m_pListIndices, tmp);  // idiom-exempt: runtime length (file/buffer-derived, no compile-time size)
-    }
-
-#endif
     if (m_bResourceBacked == 0) {
         if (m_pListIndices != 0) {
             delete[] m_pListIndices;
@@ -1932,13 +1904,13 @@ void CResGFF::InitializeForWriting()
         ReleaseResource();
     }
 
-    m_pFileHeader = pNewHeader;
-    m_paStructs = pNewStructs;
     m_pListIndices = pNewListIndices;
     m_pFieldIndices = pNewFieldIndices;
-    m_paFields = pNewFields;
     m_pFieldData = pNewFieldData;
     m_paLabels = pNewLabels;
+    m_paFields = pNewFields;
+    m_pFileHeader = pNewHeader;
+    m_paStructs = pNewStructs;
 }
 
 #if KOTOR1
@@ -2065,11 +2037,12 @@ unsigned int CResGFF::AddLabel(char* sLabel)
         return INVALID_INDEX;
     }
     unsigned int n;
+    GFFLabel newLabel;
     {
         unsigned int tmp = ByteSwap(m_pFileHeader->nLabelCount);
         n = tmp;
     }
-    GFFLabel newLabel = {};
+    newLabel = GFFLabel();
     strncpy(newLabel.s, sLabel, 16);
 #if KOTOR1
     // K1: the existing labels are searched with strncmp(..., 16).
@@ -2195,7 +2168,7 @@ CResGFFAlignedPtr<CResGFFField> CResGFF::AddField(CResStruct* pStruct, char* sLa
     field.nLabelIndex = ByteSwap(AddLabel(sLabel));
     field.nType = ByteSwap(nType);
     field.nDataOrDataOffset = INVALID_INDEX;
-    m_paFields.SetAt(nFieldIndex, field);
+    m_paFields.SetAtTyped(nFieldIndex, field);
     return CResGFFAlignedPtr<CResGFFField>(&m_paFields.m_p[nFieldIndex]);
 }
 #else
@@ -2227,7 +2200,10 @@ void* CResGFF::AddField(CResStruct* pStruct, char* sLabel, unsigned int nType)
     unsigned int nStructFieldCount = tmp;
     // nDataOrDataOffset is the (byte-swapped) field index at 0 fields, the head of a promoted
     // FieldIndices array at 1 field, and a growable array at 2 or more.
-    if (nStructFieldCount != 0) {
+    if (nStructFieldCount == 0) {
+        tmp = ByteSwap(nFieldIndex);
+        pRec->nDataOrDataOffset = tmp;
+    } else {
         unsigned int* pSlot;
         if (nStructFieldCount == 1) {
             pSlot = static_cast<unsigned int*>(AddDataLayoutField(NEW_DATA_OFFSET, 0, 8));
@@ -2246,9 +2222,6 @@ void* CResGFF::AddField(CResStruct* pStruct, char* sLabel, unsigned int nType)
         tmp = ByteSwap(nFieldIndex);
         pSlot[nStructFieldCount] = tmp;
         tmp = ByteSwap(static_cast<unsigned int>(reinterpret_cast<unsigned char*>(pSlot) - m_pFieldIndices));
-        pRec->nDataOrDataOffset = tmp;
-    } else {
-        tmp = ByteSwap(nFieldIndex);
         pRec->nDataOrDataOffset = tmp;
     }
     tmp = ByteSwap(nStructFieldCount + 1);
@@ -2338,7 +2311,7 @@ int CResGFF::AddList(CResList* pList, CResStruct* pStruct, char* sLabel)
                 pField->nDataOrDataOffset = tmp;
 #if KOTOR1
                 pFieldRef.Set(field);
-                CResGFFAlignedPtr<unsigned int>(pNew).Set(0);
+                CResGFFAlignedPtr<unsigned int>(pNew).SetPlain(0);
 #else
                 pNew[0] = 0;
 #endif
@@ -2589,6 +2562,11 @@ int CResGFF::WriteFieldDWORD64(CResStruct* pStruct, uint64_ll_t value, char* sLa
 #endif
             uint64_ll_t* pData = static_cast<uint64_ll_t*>(AddDataField(NEW_DATA_OFFSET, 0, 8));
             if (pData != 0) {
+#if KOTOR1
+                pField->nDataOrDataOffset = ByteSwap(static_cast<unsigned int>(reinterpret_cast<unsigned char*>(pData) - m_pFieldData));
+                pFieldRef.Set(field);
+                WriteUnalignedPlain(pData, ByteSwap64(value));
+#else
                 union {
                     unsigned int nOff;
                     uint64_ll_t v;
@@ -2596,12 +2574,10 @@ int CResGFF::WriteFieldDWORD64(CResStruct* pStruct, uint64_ll_t value, char* sLa
                 } tmp;
                 tmp.nOff = ByteSwap(static_cast<unsigned int>(reinterpret_cast<unsigned char*>(pData) - m_pFieldData));
                 pField->nDataOrDataOffset = tmp.nOff;
-#if KOTOR1
-                pFieldRef.Set(field);
-#endif
                 tmp.v = ByteSwap64(value);
                 tmp.vv = tmp.v;
                 *pData = tmp.v;
+#endif
                 return 1;
             }
         }
@@ -2615,8 +2591,10 @@ int CResGFF::WriteFieldINT64(CResStruct* pStruct, int64_ll_t value, char* sLabel
 int CResGFF::WriteFieldINT64(CResStruct* pStruct, long long value, char* sLabel)
 #endif
 {
+#if !KOTOR1 || !defined(__arm__)  // K1 armv7 copies the swapped value straight into the field data
     union { unsigned int nOff; uint64_ll_t v; } tmp;
     volatile long long nData __attribute__((unused)) = value;   // never read; the store is intentional
+#endif
     if (pStruct != 0 && sLabel != 0) {
         if (m_bResourceBacked != 0) {
             InitializeForWriting();
@@ -2633,6 +2611,11 @@ int CResGFF::WriteFieldINT64(CResStruct* pStruct, long long value, char* sLabel)
 #endif
             uint64_ll_t* pData = static_cast<uint64_ll_t*>(AddDataField(NEW_DATA_OFFSET, 0, 8));
             if (pData != 0) {
+#if KOTOR1 && defined(__arm__)
+                pField->nDataOrDataOffset = ByteSwap(static_cast<unsigned int>(reinterpret_cast<unsigned char*>(pData) - m_pFieldData));
+                pFieldRef.Set(field);
+                WriteUnalignedPlain(pData, ByteSwap64(static_cast<uint64_ll_t>(value)));
+#else
                 tmp.nOff = ByteSwap(static_cast<unsigned int>(reinterpret_cast<unsigned char*>(pData) - m_pFieldData));
                 pField->nDataOrDataOffset = tmp.nOff;
 #if KOTOR1
@@ -2641,6 +2624,7 @@ int CResGFF::WriteFieldINT64(CResStruct* pStruct, long long value, char* sLabel)
                 tmp.v = ByteSwap64(static_cast<uint64_ll_t>(value));
                 nData = static_cast<long long>(tmp.v);
                 *pData = tmp.v;
+#endif
                 return 1;
             }
         }
@@ -2808,9 +2792,9 @@ int CResGFF::WriteFieldCExoLocString(CResStruct* pStruct, const CExoLocString& v
             if (pData != 0) {
                 field.nDataOrDataOffset = ByteSwap(static_cast<unsigned int>(reinterpret_cast<unsigned char*>(pData) - m_pFieldData));
                 pFieldRef.Set(field);
-                WriteAligned(pData, ByteSwap(nTotal));
-                WriteAligned(pData + 1, ByteSwap(static_cast<unsigned int>(value.m_nStrRef)));
-                WriteAligned(pData + 2, ByteSwap(static_cast<unsigned int>(value.GetStringCount())));
+                WriteAlignedRef(pData, ByteSwap(nTotal));
+                WriteAlignedRef(pData + 1, ByteSwap(static_cast<unsigned int>(value.m_nStrRef)));
+                WriteAlignedRef(pData + 2, ByteSwap(static_cast<unsigned int>(value.GetStringCount())));
                 bSuccess = 1;
                 unsigned int* pFirstRecord = pData + 3;
                 unsigned char* p = reinterpret_cast<unsigned char*>(pFirstRecord);
@@ -2823,8 +2807,8 @@ int CResGFF::WriteFieldCExoLocString(CResStruct* pStruct, const CExoLocString& v
                         nLang = -1;
                         nGender = 0;
                     }
-                    WriteAligned(reinterpret_cast<unsigned int*>(p), ByteSwap(static_cast<unsigned int>(nLang * 2) + static_cast<unsigned int>(nGender)));
-                    WriteAligned(reinterpret_cast<unsigned int*>(p) + 1, ByteSwap(nLen));  // idiom-exempt: GFF field-data bytes (a substring's length word)
+                    WriteAlignedRef(reinterpret_cast<unsigned int*>(p), ByteSwap(static_cast<unsigned int>(nLang * 2) + static_cast<unsigned int>(nGender)));
+                    WriteAlignedRef(reinterpret_cast<unsigned int*>(p) + 1, ByteSwap(nLen));  // idiom-exempt: GFF field-data bytes (a substring's length word)
                     memcpy(p + 8, str.CStr(), nLen);  // idiom-exempt: runtime length (file/buffer-derived, no compile-time size)
                     p = p + 8 + nLen;
                 }
@@ -2916,7 +2900,7 @@ int CResGFF::WriteFieldVOID(CResStruct* pStruct, const void* pData, unsigned int
                 pField->nDataOrDataOffset = ByteSwap(static_cast<unsigned int>(reinterpret_cast<unsigned char*>(pDest) - m_pFieldData));
                 pFieldRef.Set(field);
                 // K1: the length prefix is written for an empty field too.
-                WriteUnaligned(pDest, ByteSwap(nBytes));
+                WriteUnalignedPlain(pDest, ByteSwap(nBytes));
 #else
                 unsigned int tmp = ByteSwap(static_cast<unsigned int>(reinterpret_cast<unsigned char*>(pDest) - m_pFieldData));
                 pField->nDataOrDataOffset = tmp;
@@ -2998,7 +2982,7 @@ int CResGFF::WriteFieldVector(CResStruct* pStruct, const Vector& value, char* sL
 #if KOTOR1
                 pFieldRef.Set(field);
 #endif
-                *pData = tmp;
+                __builtin_memcpy(static_cast<void*>(pData), &tmp, sizeof(Vector));
                 return 1;
             }
         }
@@ -3232,9 +3216,9 @@ void CResGFF::Pack(unsigned char bWhat, unsigned int n)
                     tmp = ByteSwap(m_pFileHeader->nStructCount);
                     if (tmp != 0) {
                         // K1: each struct record is copied out, edited and written back whole.
-                        unsigned int i = 0;
+                        int i = 0;
                         for (;;) {
-                            CResGFFStruct rec = (m_paStructs + i).Get();
+                            CResGFFStruct rec = m_paStructs.Get(i);
                             tmp = ByteSwap(rec.nFieldCount);
                             if (tmp >= 2) {
                                 tmp = ByteSwap(rec.nDataOrDataOffset);
@@ -3258,13 +3242,13 @@ void CResGFF::Pack(unsigned char bWhat, unsigned int n)
                                         rec.nDataOrDataOffset = tmp;
                                         tmp = ByteSwap(rec.nFieldCount);
                                         nNewFieldOffset += tmp * 4;
-                                        (m_paStructs + i).Set(rec);
+                                        m_paStructs.SetPlain(i, rec);
                                         goto next_struct;
                                     }
                                 }
                                 rec.nDataOrDataOffset = INVALID_INDEX;
                                 rec.nFieldCount = 0;
-                                (m_paStructs + i).Set(rec);
+                                m_paStructs.SetPlain(i, rec);
                             }
                             next_struct:
                             i++;
@@ -3314,9 +3298,9 @@ void CResGFF::Pack(unsigned char bWhat, unsigned int n)
 #if KOTOR1
                     tmp = ByteSwap(m_pFileHeader->nFieldCount);
                     if (tmp != 0) {
-                        unsigned int i = 0;
+                        int i = 0;
                         for (;;) {
-                            CResGFFField field = (m_paFields + i).Get();
+                            CResGFFField field = m_paFields.Get(i);
                             tmp = ByteSwap(field.nType);
                             if (tmp == FIELD_LIST) {
                                 tmp = ByteSwap(field.nDataOrDataOffset);
@@ -3341,7 +3325,7 @@ void CResGFF::Pack(unsigned char bWhat, unsigned int n)
                                         nOldOffset = tmp;
                                         nElemBytes += 4;
                                         nRemaining = nListIndicesCount - nOldOffset;
-                                        if (nElemBytes <= nRemaining) {
+                                        if (nRemaining >= nElemBytes) {
                                             unsigned char* pSrc = m_pListIndices;
                                             unsigned char* pDst = pNewListIndices + nNewListOffset;
                                             tmp = ByteSwap(field.nDataOrDataOffset);
@@ -3350,13 +3334,13 @@ void CResGFF::Pack(unsigned char bWhat, unsigned int n)
                                             tmp = ByteSwap(nNewListOffset);
                                             field.nDataOrDataOffset = tmp;
                                             nNewListOffset += static_cast<unsigned int>(nElemBytes);
-                                            (m_paFields + i).Set(field);
+                                            m_paFields.SetPlain(i, field);
                                             goto next_field;
                                         }
                                     }
                                 }
                                 field.nDataOrDataOffset = INVALID_INDEX;
-                                (m_paFields + i).Set(field);
+                                m_paFields.SetPlain(i, field);
                             }
                             next_field:
                             i++;

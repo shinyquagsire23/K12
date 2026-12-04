@@ -662,7 +662,6 @@ void CSWSCombatRound::AddUnequipAction(unsigned long long oidItem, unsigned long
 
     CSWSCombatRoundAction* pAction = new CSWSCombatRoundAction;
     pAction->m_nActionType = CSWSCombatRoundAction::TYPE_UNEQUIP;
-    pAction->m_bIsPC = 0;
     pAction->m_nActionTimer = 0;
     pAction->m_nAnimationTime = 1500;
     pAction->m_oidTarget = oidItem;
@@ -826,7 +825,8 @@ void CSWSCombatRound::InsertSpecialAttack(unsigned short nFeat, int nIndex) {
 }
 
 void CSWSCombatRound::ClearAllSpecialAttacks() {
-    for (unsigned int i = m_currentAttack;
+    unsigned int i;
+    for (i = m_currentAttack;
          i < static_cast<unsigned char>(m_nOnHandAttacks + m_nOffHandAttacks); i++) {
         if (m_attacks[i].m_nFeatId != 0) {
             m_attacks[i].m_nFeatId = 0;
@@ -836,6 +836,7 @@ void CSWSCombatRound::ClearAllSpecialAttacks() {
 }
 
 unsigned short CSWSCombatRound::GetSpecialAttack(int nIndex) {
+    int j;
     int i = 0;
     for (unsigned int nAttack = m_currentAttack;
          nAttack < static_cast<unsigned char>(m_nOnHandAttacks + m_nOffHandAttacks); nAttack++) {
@@ -844,7 +845,7 @@ unsigned short CSWSCombatRound::GetSpecialAttack(int nIndex) {
         }
         i++;
     }
-    for (int j = 0; j < m_specialAttacks.m_count; j++) {
+    for (j = 0; j < m_specialAttacks.m_count; j++) {
         if (nIndex == i) {
             return m_specialAttacks.m_pArray[j];
         }
@@ -854,9 +855,11 @@ unsigned short CSWSCombatRound::GetSpecialAttack(int nIndex) {
 }
 
 unsigned short CSWSCombatRound::GetSpecialAttackID(int nIndex) {
+    int j;
+    unsigned int nAttack;
     int i = 0;
     if (static_cast<unsigned char>(m_nOnHandAttacks + m_nOffHandAttacks) > nIndex) {
-        for (unsigned int nAttack = m_currentAttack;
+        for (nAttack = m_currentAttack;
              nAttack < static_cast<unsigned char>(m_nOnHandAttacks + m_nOffHandAttacks); nAttack++) {
             if (m_attacks[nAttack].m_nFeatId != 0) {
                 if (i == nIndex) {
@@ -866,7 +869,7 @@ unsigned short CSWSCombatRound::GetSpecialAttackID(int nIndex) {
             }
         }
     }
-    for (int j = 0; j < m_specialAttackIds.m_count; j++) {
+    for (j = 0; j < m_specialAttackIds.m_count; j++) {
         if (i == nIndex) {
             return m_specialAttackIds.m_pArray[j];
         }
@@ -937,9 +940,10 @@ void CSWSCombatRound::SignalCombatRoundStarted() {
 }
 
 void CSWSCombatRound::AddAction(CSWSCombatRoundAction* pAction, int nIndex) {
+    CExoLinkedListNode* pNode;
     // A round queues at most four actions; anything beyond that is discarded.
     if (m_pRoundActionList != 0 && m_pRoundActionList->m_pInternal->m_nCount <= 3) {
-        CExoLinkedListNode* pNode = m_pRoundActionList->m_pInternal->m_pHead;
+        pNode = m_pRoundActionList->m_pInternal->m_pHead;
         if (nIndex == -1) {
             // Sorted insert: splice before the first node whose timer is later, else append.
             while (pNode != 0) {
@@ -1221,7 +1225,7 @@ int CSWSCombatRound::ResolveChoreographedState(unsigned long long objectId)
     CSWSItem* pWeapon =
             static_cast<CSWSItem*>(m_pCreature->m_pInventory->GetItemInSlot(CSWInventory::SLOT_RIGHTWEAPON));
     if (pWeapon != 0) {
-        unsigned char nWield = pWeapon->GetBaseItem()->m_weaponWieldType;
+        int nWield = pWeapon->GetBaseItem()->m_weaponWieldType;
         if (pWeapon->GetBaseItem()->m_bRangedWeapon != 0 || nWield == 1 || nWield == 8)
             return 0;
 
@@ -1234,7 +1238,7 @@ int CSWSCombatRound::ResolveChoreographedState(unsigned long long objectId)
         if (pOther == 0)
             return 0;
 
-        unsigned char nOtherWield = pOther->GetBaseItem()->m_weaponWieldType;
+        int nOtherWield = pOther->GetBaseItem()->m_weaponWieldType;
         if (pOther->GetBaseItem()->m_bRangedWeapon != 0 || nOtherWield == 1 || nOtherWield == 8)
             return 0;
         return 1;
@@ -1765,10 +1769,11 @@ void CSWSCombatAttackData::SetBaseDamage(int amount)
 
 void CSWSCombatAttackData::Copy(CSWSCombatAttackData* pSrc)
 {
+    int i;
     m_nAttackGroup = pSrc->m_nAttackGroup;
     m_nAnimationLength = pSrc->m_nAnimationLength;
     m_nMissedBy = pSrc->m_nMissedBy;
-    for (int i = 0; i < 15; i++)
+    for (i = 0; i < 15; i++)
         m_anDamage[i] = pSrc->m_anDamage[i];
     m_nAttackResult = pSrc->m_nAttackResult;
     m_nReserved2 = pSrc->m_nReserved2;
@@ -1782,8 +1787,13 @@ void CSWSCombatAttackData::Copy(CSWSCombatAttackData* pSrc)
     m_nSpecialAttackId = pSrc->m_nSpecialAttackId;
     m_vMissLocation = pSrc->m_vMissLocation;
     m_nWeaponAttackType = pSrc->m_nWeaponAttackType;
+#if KOTOR1
+    m_bSneakAttack = pSrc->m_bSneakAttack;
+    m_bRangedAttack = pSrc->m_bRangedAttack;
+#else
     m_bRangedAttack = pSrc->m_bRangedAttack;
     m_bSneakAttack = pSrc->m_bSneakAttack;
+#endif
     m_bKillingBlow = pSrc->m_bKillingBlow;
     m_bCoupDeGrace = pSrc->m_bCoupDeGrace;
     m_bCriticalThreat = pSrc->m_bCriticalThreat;
@@ -1841,9 +1851,10 @@ void CSWSCombatAttackData::AddDamage(unsigned short nFlags, int nAmount, int bAd
 
 int CSWSCombatAttackData::GetTotalDamage(int a)
 {
+    int i;
     K2_UNUSED(a);
     int nTotal = 0;
-    for (int i = 0; i < 14; i++)
+    for (i = 0; i < 14; i++)
     {
         if (m_anDamage[i] >= 0)
             nTotal += m_anDamage[i];

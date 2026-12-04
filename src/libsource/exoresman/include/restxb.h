@@ -46,7 +46,7 @@ public:
 
     int          m_bCompressed;
     int          m_bLoaded;
-    int          m_nUncompressedSize;      // uncompressed pixel size
+    unsigned int m_nUncompressedSize;      // uncompressed pixel size
     int          m_nCompressedSize;      // compressed pixel size
     int          m_nTXISize;
     void*        m_pTXBData;

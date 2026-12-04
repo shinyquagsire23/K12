@@ -71,6 +71,7 @@ CSWMiniGame::~CSWMiniGame()
 // off, and starts the forfeit sound.
 void CSWMiniGame::Go()
 {
+    int i;
 #if KOTOR1  // no swoop-forfeit global, no party-table probes
     CSWMiniGameObjectArray* pArray = g_pAppManager->m_pClientExoApp->GetMGOArray();
     if (m_pPlayer != 0)
@@ -86,7 +87,7 @@ void CSWMiniGame::Go()
         m_pPlayer->Go();
     }
 #endif
-    for (int i = m_enemyIds.m_count; i-- > 0; ) {
+    for (i = m_enemyIds.m_count; i-- > 0; ) {
         CSWMiniEnemy* pEnemy =
             static_cast<CSWMiniEnemy*>(pArray->GetMiniGameObject(m_enemyIds.m_pArray[i], CSWMiniGameObjectArray::PROBE_ENEMY));
         if (pEnemy != 0)
@@ -271,7 +272,8 @@ void CSWMiniGame::SetViewAngle(float fAngle)
 void CSWMiniGame::SetCurPos(Vector v)
 {
     K2_UNUSED(v);
-    m_pPlayer->m_pTrack->GetPosition();
+    Vector vPos = m_pPlayer->m_pTrack->GetPosition();
+    K2_UNUSED(vPos);
     m_pPlayer->m_pTrack->GetPart(const_cast<char*>("modelhook"));
     m_pPlayer->m_pTrack->PlayAnimation(0, 0.0f, 2, 0.0f);
     m_pPlayer->m_pTrack->PlayAnimation(const_cast<char*>("track"), 0.0f, 2, 0.0f);
@@ -334,7 +336,14 @@ void CSWMiniGame::AxisAcceleration(const Vector& vAxis, float fDelta)
 // toward the stick, or moving the vehicle with it directly.
 void CSWMiniGame::UpdateAxis(Vector& vAxis, float fDelta)
 {
-    if (m_type == MINIGAME_TYPE_SWOOP) {
+    if (m_type == MINIGAME_TYPE_TURRET) {
+        float fX = -vAxis.x;
+        float fZ = -vAxis.z;
+        float fY = -vAxis.y;
+        vAxis.x = fZ;
+        vAxis.z = fX;
+        vAxis.y = fY;
+    } else if (m_type == MINIGAME_TYPE_SWOOP) {
         float fY = vAxis.y;
         float fZ = vAxis.z;
         vAxis.y = -fY;
@@ -343,20 +352,13 @@ void CSWMiniGame::UpdateAxis(Vector& vAxis, float fDelta)
 #else
         vAxis.z = fZ * 0.0f;
 #endif
-    } else if (m_type == MINIGAME_TYPE_TURRET) {
-        float fX = vAxis.x;
-        float fY = vAxis.y;
-        float fZ = vAxis.z;
-        vAxis.x = -fZ;
-        vAxis.y = -fY;
-        vAxis.z = -fX;
     } else {
         return;   // no other type steers
     }
-    if (m_nPhysicsModel == 1)
-        AxisAcceleration(vAxis, fDelta);
-    else if (m_nPhysicsModel == 0)
+    if (m_nPhysicsModel == 0)
         AxisVelocity(vAxis, fDelta);
+    else if (m_nPhysicsModel == 1)
+        AxisAcceleration(vAxis, fDelta);
 }
 
 // Feeds a two-axis stick through the same type remap and physics dispatch as UpdateAxis, with the
@@ -495,6 +497,10 @@ SWMGTrackInfo* CSWMiniGame::GetProtoTrack(const CResRef& resTrack)
 
 CSWMGObstacle* CSWMiniGame::GetObstacle(int index)
 {
+#ifdef K2_FIX_ENGINE_BUGS
+    if (index < 0)
+        return 0;
+#endif
     if (index < m_obstacleIds.m_count)
         return static_cast<CSWMGObstacle*>(g_pAppManager->m_pClientExoApp->GetMGOArray()
             ->GetMiniGameObject(m_obstacleIds.m_pArray[index], CSWMiniGameObjectArray::PROBE_OBSTACLE));
@@ -503,6 +509,10 @@ CSWMGObstacle* CSWMiniGame::GetObstacle(int index)
 
 CSWMiniEnemy* CSWMiniGame::GetEnemy(int index)
 {
+#ifdef K2_FIX_ENGINE_BUGS
+    if (index < 0)
+        return 0;
+#endif
     if (index < m_enemyIds.m_count)
         return static_cast<CSWMiniEnemy*>(g_pAppManager->m_pClientExoApp->GetMGOArray()
             ->GetMiniGameObject(m_enemyIds.m_pArray[index], CSWMiniGameObjectArray::PROBE_ENEMY));
@@ -527,8 +537,9 @@ CSWMiniPlayer* CSWMiniGame::SetPlayer(CSWMiniPlayer* pPlayer)
 
 int CSWMiniGame::ClearTracks()
 {
+    int i;
     int nNumTracks = m_protoTracks.m_count;
-    for (int i = nNumTracks; i > 0; i--) {
+    for (i = nNumTracks; i > 0; i--) {
         SWMGTrackInfo* pTrack = m_protoTracks.m_pArray[i - 1];
         if (pTrack != 0)
             delete pTrack;
@@ -567,10 +578,11 @@ int CSWMiniGame::ClearObstacles()
 // Stops the vehicle, every enemy and the forfeit sound.
 void CSWMiniGame::Stop()
 {
+    int i;
     CSWMiniGameObjectArray* pArray = g_pAppManager->m_pClientExoApp->GetMGOArray();
     if (m_pPlayer != 0)
         m_pPlayer->Stop();
-    for (int i = m_enemyIds.m_count; i-- > 0; ) {
+    for (i = m_enemyIds.m_count; i-- > 0; ) {
         CSWMiniEnemy* pEnemy =
             static_cast<CSWMiniEnemy*>(pArray->GetMiniGameObject(m_enemyIds.m_pArray[i], CSWMiniGameObjectArray::PROBE_ENEMY));
         if (pEnemy != 0)
@@ -585,10 +597,11 @@ void CSWMiniGame::Stop()
 // Resumes the vehicle, every enemy and the forfeit sound.
 void CSWMiniGame::Resume()
 {
+    int i;
     CSWMiniGameObjectArray* pArray = g_pAppManager->m_pClientExoApp->GetMGOArray();
     if (m_pPlayer != 0)
         m_pPlayer->Resume();
-    for (int i = m_enemyIds.m_count; i-- > 0; ) {
+    for (i = m_enemyIds.m_count; i-- > 0; ) {
         CSWMiniEnemy* pEnemy =
             static_cast<CSWMiniEnemy*>(pArray->GetMiniGameObject(m_enemyIds.m_pArray[i], CSWMiniGameObjectArray::PROBE_ENEMY));
         if (pEnemy != 0)
@@ -664,13 +677,12 @@ void CSWMiniGame::AddBullet(CAurObject* pBullet)
 // Drops every list slot that still points at this bullet.
 void CSWMiniGame::RemoveBullet(CAurObject* pBullet)
 {
-    if (m_bullets.m_count > 0) {
-        for (int i = m_bullets.m_count; i-- > 0; ) {
-            SafePointer<CAurObject>* pSafe = m_bullets.m_pArray[i];
-            if (pSafe->m_pObject == pBullet) {
-                delete pSafe;
-                m_bullets.DelIndex(i);
-            }
+    int i;
+    for (i = m_bullets.m_count; i-- > 0; ) {
+        SafePointer<CAurObject>* pSafe = m_bullets.m_pArray[i];
+        if (pSafe->m_pObject == pBullet) {
+            delete pSafe;
+            m_bullets.DelIndex(i);
         }
     }
 }
@@ -692,6 +704,7 @@ void CSWMiniGame::UpdateBulletParent(CSWTrackFollower* pFollower)
 // was just moved keeps what SetClipDist and SetViewAngle stored.
 CAurCamera* CSWMiniGame::SetCamera(CAurCamera* pCamera)
 {
+    int i;
     m_pCamera = pCamera;
     if (pCamera != 0 && m_pPlayer != 0 && m_pPlayer->m_pTrack != 0)
     {
@@ -705,7 +718,7 @@ CAurCamera* CSWMiniGame::SetCamera(CAurCamera* pCamera)
         {
             CAurObject* pModel = 0;
             Part* pPart = 0;
-            for (int i = 1; pPart == 0 && i <= nModels; i++)
+            for (i = 1; pPart == 0 && i <= nModels; i++)
             {
                 pModel = m_pPlayer->GetModel(i - 1);
                 pPart = 0;
@@ -870,9 +883,10 @@ void BulletDie(CAurObject* pObject, char*, void*)
 // can clear the vehicle, so it is re-tested before the room lookup.
 void CSWMiniGame::Update(float fDeltaTime)
 {
+    int i;
     CSWMiniGameObjectArray* pArray = g_pAppManager->m_pClientExoApp->GetMGOArray();
 
-    for (int i = 0; i < CSWMiniGameObjectArray::OBJECT_ID_NONE; i++)
+    for (i = 0; i < CSWMiniGameObjectArray::OBJECT_ID_NONE; i++)
     {
         CSWMiniGameObject* pObject = pArray->GetMiniGameObject(i, CSWMiniGameObjectArray::PROBE_ANY);
 #if !KOTOR1 && defined(K2_FIX_ENGINE_BUGS)
@@ -904,7 +918,7 @@ void CSWMiniGame::Update(float fDeltaTime)
     if (m_pPlayer != 0)
         m_pPlayer->Update(fDeltaTime);
 
-    for (int i = m_enemyIds.m_count - 1; i >= 0; i--)
+    for (i = m_enemyIds.m_count - 1; i >= 0; i--)
     {
         CSWMiniGameObject* pEnemy = pArray->GetMiniGameObject(m_enemyIds.m_pArray[i], CSWMiniGameObjectArray::PROBE_ENEMY);
         if (pEnemy != 0)
@@ -913,7 +927,7 @@ void CSWMiniGame::Update(float fDeltaTime)
             m_enemyIds.DelIndex(i);
     }
 
-    for (int i = m_obstacleIds.m_count - 1; i >= 0; i--)
+    for (i = m_obstacleIds.m_count - 1; i >= 0; i--)
     {
         CSWMiniGameObject* pObstacle = pArray->GetMiniGameObject(m_obstacleIds.m_pArray[i], CSWMiniGameObjectArray::PROBE_OBSTACLE);
         if (pObstacle != 0)
@@ -922,7 +936,7 @@ void CSWMiniGame::Update(float fDeltaTime)
             m_obstacleIds.DelIndex(i);
     }
 
-    for (int i = m_explodeBullets.m_count - 1; i >= 0; i--)
+    for (i = m_explodeBullets.m_count - 1; i >= 0; i--)
     {
         SWMGExplodeBullet* pExplode = m_explodeBullets.m_pArray[i];
         CAurObject* pObject = pExplode->m_spObject;
@@ -1040,6 +1054,7 @@ __attribute__((visibility("hidden"))) float g_afIosBulletRadiusScale[3] = { 1.9f
 
 void CSWMiniGame::DoHitCheck()
 {
+    int j;
     int i = m_bullets.m_count - 1;
     CSWMiniGameObjectArray* pArray = g_pAppManager->m_pClientExoApp->GetMGOArray();
 
@@ -1062,7 +1077,7 @@ void CSWMiniGame::DoHitCheck()
         }
 
         int bHit = 0;
-        for (int j = m_enemyIds.m_count - 1; j >= 0; j--)
+        for (j = m_enemyIds.m_count - 1; j >= 0; j--)
         {
             CSWMiniEnemy* pEnemy =
                 static_cast<CSWMiniEnemy*>(pArray->GetMiniGameObject(m_enemyIds.m_pArray[j], CSWMiniGameObjectArray::PROBE_ENEMY));
@@ -1088,7 +1103,7 @@ void CSWMiniGame::DoHitCheck()
         if (bHit != 0)
             continue;
 
-        for (int j = m_obstacleIds.m_count - 1; j >= 0; j--)
+        for (j = m_obstacleIds.m_count - 1; j >= 0; j--)
         {
             CSWMGObstacle* pObstacle =
                 static_cast<CSWMGObstacle*>(pArray->GetMiniGameObject(m_obstacleIds.m_pArray[j], CSWMiniGameObjectArray::PROBE_OBSTACLE));
@@ -1106,7 +1121,7 @@ void CSWMiniGame::DoHitCheck()
         }
     }
 
-    for (int j = m_obstacleIds.m_count - 1; j >= 0; j--)
+    for (j = m_obstacleIds.m_count - 1; j >= 0; j--)
     {
         if (m_pPlayer != 0 && (m_pPlayer->m_flags & 2) == 0)
         {
@@ -1133,6 +1148,8 @@ void CSWMiniGame::DoHitCheck()
 #else
 void CSWMiniGame::DoHitCheck()
 {
+    int fObject;
+    int j;
     int i = m_bullets.m_count - 1;
     CSWMiniGameObjectArray* pArray = g_pAppManager->m_pClientExoApp->GetMGOArray();
     const unsigned int nEventSignal = CServerAIMaster::EVENT_SIGNAL_EVENT;
@@ -1157,7 +1174,7 @@ void CSWMiniGame::DoHitCheck()
         }
         else
         {
-            for (int j = m_enemyIds.m_count - 1; j >= 0; j--)
+            for (j = m_enemyIds.m_count - 1; j >= 0; j--)
             {
                 CSWMiniEnemy* pEnemy =
                     static_cast<CSWMiniEnemy*>(pArray->GetMiniGameObject(m_enemyIds.m_pArray[j], CSWMiniGameObjectArray::PROBE_ENEMY));
@@ -1178,7 +1195,7 @@ void CSWMiniGame::DoHitCheck()
 
         if (!bHit)
         {
-            for (int j = m_obstacleIds.m_count - 1; j >= 0; j--)
+            for (j = m_obstacleIds.m_count - 1; j >= 0; j--)
             {
                 CSWMGObstacle* pObstacle =
                     static_cast<CSWMGObstacle*>(pArray->GetMiniGameObject(m_obstacleIds.m_pArray[j], CSWMiniGameObjectArray::PROBE_OBSTACLE));
@@ -1242,7 +1259,7 @@ void CSWMiniGame::DoHitCheck()
 
         CSWSArea* pServerArea = g_pAppManager->m_pServerExoApp->GetModule()->GetArea();
         unsigned long long oid;
-        for (int fObject = pServerArea->GetFirstObjectInArea(oid);
+        for (fObject = pServerArea->GetFirstObjectInArea(oid);
              fObject != 0;
              fObject = pServerArea->GetNextObjectInArea(oid))
         {
@@ -1295,7 +1312,7 @@ void CSWMiniGame::DoHitCheck()
 
     // Obstacles are swept against the vehicle and its followers get three passes at the enemy
     // list, the first of which applies the damage. A wrecked vehicle does neither.
-    for (int j = m_obstacleIds.m_count - 1; j >= 0; j--)
+    for (j = m_obstacleIds.m_count - 1; j >= 0; j--)
     {
         if (m_pPlayer != 0 && (m_pPlayer->m_flags & 2) == 0)
         {
@@ -1326,6 +1343,8 @@ void CSWMiniGame::DoHitCheck()
 // obstacle blocks are optional, so a minigame with no obstacles is legal.
 int CSWMiniGame::Load()
 {
+    int j;
+    int i;
     CResRef resTemp;
     CExoArrayList<CResRef> models;
     CExoArrayList<unsigned char> flags;
@@ -1356,7 +1375,7 @@ int CSWMiniGame::Load()
 
     // The movement defaults depend on the type already stored, not on the Type field just read.
     m_movementPerSecond = m_pRes->ReadFieldFLOAT(&sMiniGame, const_cast<char*>("MovementPerSec"), bSuccess,
-        m_type == MINIGAME_TYPE_TURRET ? 90.0f : (m_type == MINIGAME_TYPE_SWOOP ? 6.0f : 0.0f));
+        m_type == MINIGAME_TYPE_SWOOP ? 6.0f : (m_type == MINIGAME_TYPE_TURRET ? 90.0f : 0.0f));
     m_lateralAccelPerSec = m_pRes->ReadFieldFLOAT(&sMiniGame, const_cast<char*>("LateralAccel"), bSuccess, 60.0f);
 
     nValue = m_pRes->ReadFieldDWORD(&sMiniGame, const_cast<char*>("Bump_Plane"), bSuccess, 0);
@@ -1383,7 +1402,7 @@ int CSWMiniGame::Load()
     if (bSuccess == 0)
         return 0;
     nModels = m_pRes->GetListCount(&list);
-    for (int i = 0; i < nModels; i++)
+    for (i = 0; i < nModels; i++)
     {
         CResStruct sModel;
         m_pRes->GetListElement(&sModel, &list, i);
@@ -1441,7 +1460,7 @@ int CSWMiniGame::Load()
     if (bSuccess != 0)
     {
         nEnemies = m_pRes->GetListCount(&list);
-        for (int i = 0; i < nEnemies; i++)
+        for (i = 0; i < nEnemies; i++)
         {
             CResStruct sEnemy;
             CResList enemyModels;
@@ -1454,7 +1473,7 @@ int CSWMiniGame::Load()
             if (bSuccess == 0)
                 continue;
             nEnemyModels = m_pRes->GetListCount(&enemyModels);
-            for (int j = 0; j < nEnemyModels; j++)
+            for (j = 0; j < nEnemyModels; j++)
             {
                 CResStruct sModel;
                 m_pRes->GetListElement(&sModel, &enemyModels, j);
@@ -1484,7 +1503,7 @@ int CSWMiniGame::Load()
     if (bSuccess != 0)
     {
         nObstacles = m_pRes->GetListCount(&list);
-        for (int i = 0; i < nObstacles; i++)
+        for (i = 0; i < nObstacles; i++)
         {
             CResStruct sObstacle;
             CSWMiniGameObject* pObject;

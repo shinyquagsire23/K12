@@ -56,6 +56,7 @@ int CResFNT::OnResourceFreed()
 // far end of the TGA payload.
 //
 // Every ByteSwap re-reads its member rather than using a cached local.
+// EFFECTIVE (arm64): the inlined ReadColorMappedRLETGA loop takes w8 / w9 the other way round.
 int CResFNT::OnResourceServiced()
 {
     if (m_pFileData == 0)
@@ -76,10 +77,14 @@ int CResFNT::OnResourceServiced()
 
     HeaderTGA* h = static_cast<HeaderTGA*>(m_pTGAHeader);
     unsigned int nIDLength = h->nIdLength;
-    unsigned int nColorMapLength = *reinterpret_cast<const unsigned short*>(&h->aColorMapSpec[2]);  // raw-offset: TGA file header
     m_pTGAColorMap = static_cast<unsigned char*>(m_pFileData) + nIDLength + TGA_HEADER_SIZE;
+    unsigned int nColorMapLength = *reinterpret_cast<const unsigned short*>(&h->aColorMapSpec[2]);  // raw-offset: TGA file header
 
     switch (h->nImageType) {
+    default:
+        m_pTGAColorMap = 0;
+        m_pTGAHeader = 0;
+        return 0;
     case 1:
         {
             m_tgaSize = h->nWidth * h->nHeight * (h->nBitsPerPixel >> 3);
@@ -103,10 +108,10 @@ int CResFNT::OnResourceServiced()
             m_nTGABlobSize = m_nSize - TGA_HEADER_SIZE - nIDLength - nColorMapSize;
             m_tgaSize = h->nWidth * h->nHeight * (h->nBitsPerPixel >> 3);
             m_pTGAData = static_cast<unsigned char*>(m_pTGAColorMap) + nColorMapSize;
-            m_pFNTHeader = static_cast<unsigned char*>(m_pTGAData) + m_nTGABlobSize;
         }
         m_bColorMapped = 1;
         m_bCompressed = 1;
+        m_pFNTHeader = static_cast<unsigned char*>(m_pTGAData) + m_nTGABlobSize;
         ReadColorMappedRLETGA();
         break;
     case 10:
@@ -115,18 +120,14 @@ int CResFNT::OnResourceServiced()
             m_nTGABlobSize = m_nSize - TGA_HEADER_SIZE - nIDLength - nColorMapSize;
             m_tgaSize = h->nWidth * h->nHeight * (h->nBitsPerPixel >> 3);
             m_pTGAData = static_cast<unsigned char*>(m_pTGAColorMap) + nColorMapSize;
-            m_pFNTHeader = static_cast<unsigned char*>(m_pTGAData) + m_nTGABlobSize;
         }
         m_bCompressed = 1;
+        m_pFNTHeader = static_cast<unsigned char*>(m_pTGAData) + m_nTGABlobSize;
         if (!ReadUnmappedRLETGA()) {
             OnResourceFreed();
             return 0;
         }
         break;
-    default:
-        m_pTGAColorMap = 0;
-        m_pTGAHeader = 0;
-        return 0;
     }
 
     // The FNT blob's own header is endian-round-tripped in place -- one int then five floats.

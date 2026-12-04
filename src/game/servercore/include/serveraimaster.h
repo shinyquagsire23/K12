@@ -103,6 +103,10 @@ public:
     int  GetPendingEvent(unsigned int* pA, unsigned int* pB, unsigned long long* pC,
                          unsigned long long* pD, unsigned int* pType, void** ppData);
     void DeleteEventData(unsigned int type, void* pData);
+#ifdef K2_FIX_ENGINE_BUGS
+    void DropRemoveEffectEvents(CGameEffect* pEffect);
+    void DropEventsWithDataIn(unsigned int nType, const void* pBegin, unsigned int nSize);
+#endif
     int  AddObject(CSWSObject* pObj, int level);
     int  RemoveObject(CSWSObject* pObj);
 

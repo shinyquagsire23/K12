@@ -143,35 +143,37 @@ void CSWPazaak::ClearGameBoard()
     CPazaakCard emptyCard;
     emptyCard.m_nCardType = PAZAAK_CARD_NONE;
     for (int i = 0; i < 9; i++) {
-        m_players[0].m_cardsPlayed[i] = emptyCard;
-        m_players[1].m_cardsPlayed[i] = emptyCard;
+        m_player.m_cardsPlayed[i] = emptyCard;
+        m_opponent.m_cardsPlayed[i] = emptyCard;
     }
 #else
     for (int i = 0; i < 9; i++) {
-        m_players[0].m_cardsPlayed[i].m_nCardType = PAZAAK_CARD_NONE;
-        m_players[0].m_cardsPlayed[i].m_bIsNegative = 0;
-        m_players[0].m_cardsPlayed[i].m_nValue = 0;
-        m_players[1].m_cardsPlayed[i].m_nCardType = PAZAAK_CARD_NONE;
-        m_players[1].m_cardsPlayed[i].m_bIsNegative = 0;
-        m_players[1].m_cardsPlayed[i].m_nValue = 0;
+        m_player.m_cardsPlayed[i].m_nCardType = PAZAAK_CARD_NONE;
+        m_player.m_cardsPlayed[i].m_bIsNegative = 0;
+        m_player.m_cardsPlayed[i].m_nValue = 0;
+        m_opponent.m_cardsPlayed[i].m_nCardType = PAZAAK_CARD_NONE;
+        m_opponent.m_cardsPlayed[i].m_bIsNegative = 0;
+        m_opponent.m_cardsPlayed[i].m_nValue = 0;
     }
 #endif
-    m_players[0].m_bStanding = 0;
-    m_players[1].m_bStanding = 0;
+    m_player.m_bStanding = 0;
+    m_opponent.m_bStanding = 0;
 }
 
 // Selection-sampling Fisher-Yates deck shuffle
 void CSWPazaak::ShuffleDeck()
 {
+    int64_t remaining;
+    int i;
     CPazaakCard localDeck[40];
 #if KOTOR1  // K1's main-deck card types are 18..27
-    for (int i = 0; i < 40; i++) {
+    for (i = 0; i < 40; i++) {
         CPazaakCard card;
         card.m_nCardType = PAZAAK_CARD_MAIN_1 + i % 10;
         localDeck[i] = card;
     }
 #else
-    for (int i = 0; i < 40; i++) {
+    for (i = 0; i < 40; i++) {
         localDeck[i].m_nCardType = PAZAAK_CARD_MAIN_1 + i % 10;
         localDeck[i].m_bIsNegative = 0;
         localDeck[i].m_nValue = 0;
@@ -179,7 +181,7 @@ void CSWPazaak::ShuffleDeck()
 #endif
 #if KOTOR1  // K1 deals by index from the shrinking front of the local deck
     int nLeft = 40;
-    for (int i = 0; i < 40; i++) {
+    for (i = 0; i < 40; i++) {
         int idx = PazaakRand() % nLeft;
         m_deck[i] = localDeck[idx];
         localDeck[idx] = localDeck[nLeft - 1];
@@ -191,7 +193,7 @@ void CSWPazaak::ShuffleDeck()
 #else
     CPazaakCard* pTail = &localDeck[39];
     CPazaakCard* pOut = m_deck;
-    for (int64_t remaining = 40; remaining != 0; remaining--) {
+    for (remaining = 40; remaining != 0; remaining--) {
         int idx = PazaakRand() % static_cast<int>(remaining);
         *pOut = localDeck[idx];
         pOut++;
@@ -215,28 +217,28 @@ CPazaakCard CSWPazaak::DrawCard()
 
 int CSWPazaak::CanUsePlayerSidedeckCard(int index)
 {
-    return m_players[0].m_hand[index].m_nCardType >= 0;
+    return m_player.m_hand[index].m_nCardType >= 0;
 }
 
 bool CSWPazaak::UsePlayerSidedeckCard(int index)
 {
-    if (m_players[0].m_hand[index].m_nCardType < 0)
+    if (m_player.m_hand[index].m_nCardType < 0)
         return false;
 #if !KOTOR1  // K1 has no flip cards
-    if (m_players[0].m_hand[index].m_nCardType == PAZAAK_CARD_FLIP_2_4)
-        m_players[0].FlipPositiveNegative(2, 4);
-    else if (m_players[0].m_hand[index].m_nCardType == PAZAAK_CARD_FLIP_3_6)
-        m_players[0].FlipPositiveNegative(3, 6);
+    if (m_player.m_hand[index].m_nCardType == PAZAAK_CARD_FLIP_2_4)
+        m_player.FlipPositiveNegative(2, 4);
+    else if (m_player.m_hand[index].m_nCardType == PAZAAK_CARD_FLIP_3_6)
+        m_player.FlipPositiveNegative(3, 6);
 #endif
-    m_players[0].AddGameCard(m_players[0].m_hand[index]);
+    m_player.AddGameCard(m_player.m_hand[index]);
 #if KOTOR1
     CPazaakCard emptyCard;
     emptyCard.m_nCardType = PAZAAK_CARD_NONE;
-    m_players[0].m_hand[index] = emptyCard;
+    m_player.m_hand[index] = emptyCard;
 #else
-    m_players[0].m_hand[index].m_nCardType = PAZAAK_CARD_NONE;
-    m_players[0].m_hand[index].m_bIsNegative = 0;
-    m_players[0].m_hand[index].m_nValue = 0;
+    m_player.m_hand[index].m_nCardType = PAZAAK_CARD_NONE;
+    m_player.m_hand[index].m_bIsNegative = 0;
+    m_player.m_hand[index].m_nValue = 0;
 #endif
     return true;
 }
@@ -244,7 +246,8 @@ bool CSWPazaak::UsePlayerSidedeckCard(int index)
 #if !KOTOR1  // K2-only: K1 has no flip cards
 void CPazaakPlayer::FlipPositiveNegative(int val1, int val2)
 {
-    for (int i = 0; i < 9; i++) {
+    int i;
+    for (i = 0; i < 9; i++) {
         CPazaakCard* pCard = &m_cardsPlayed[i];
         if (pCard->m_nCardType == PAZAAK_CARD_NONE)
             break;
@@ -261,15 +264,15 @@ void CPazaakPlayer::FlipPositiveNegative(int val1, int val2)
 
 int CSWPazaak::DetermineWinner()
 {
-    int total1 = m_players[0].GetTotal();
-    int total2 = m_players[1].GetTotal();
+    int total1 = m_player.GetTotal();
+    int total2 = m_opponent.GetTotal();
     if (total1 > 20 || total2 >= 21) {
-        m_players[0].m_bStanding = 1;
-        m_players[1].m_bStanding = 1;
+        m_player.m_bStanding = 1;
+        m_opponent.m_bStanding = 1;
     }
-    if (m_players[0].m_bStanding == 0)
+    if (m_player.m_bStanding == 0)
         return WINNER_NONE;
-    if (m_players[1].m_bStanding == 0)
+    if (m_opponent.m_bStanding == 0)
         return WINNER_NONE;
     if (total1 > 20)
         total1 = -1000000;
@@ -282,8 +285,8 @@ int CSWPazaak::DetermineWinner()
         return WINNER_OPPONENT;
     return WINNER_TIE;
 #else
-    int num1 = m_players[0].GetNumCardsPlayed();
-    int num2 = m_players[1].GetNumCardsPlayed();
+    int num1 = m_player.GetNumCardsPlayed();
+    int num2 = m_opponent.GetNumCardsPlayed();
     if (num1 == 9 && num2 != 9 && total1 != -1000000)
         return WINNER_PLAYER;
     else if (num1 != 9 && num2 == 9 && total2 != -1000000)
@@ -292,8 +295,8 @@ int CSWPazaak::DetermineWinner()
         return WINNER_PLAYER;
     if (total1 < total2)
         return WINNER_OPPONENT;
-    int tie1 = m_players[0].UsedTieBreaker();
-    int tie2 = m_players[1].UsedTieBreaker();
+    int tie1 = m_player.UsedTieBreaker();
+    int tie2 = m_opponent.UsedTieBreaker();
     if (tie1 && !tie2)
         return WINNER_PLAYER;
     if (!tie1 && tie2)
@@ -402,6 +405,7 @@ int CSWPazaak::FindPotentialDoubleTotal(CPazaakPlayer& player, int nTarget)
 
 int CSWPazaak::FindPotentialFlipTotal(CPazaakPlayer& player, int nTarget)
 {
+    int i;
     int val1, val2;
     if (player.m_hand[nTarget].m_nCardType == PAZAAK_CARD_FLIP_2_4) {
         val2 = 4;
@@ -412,14 +416,14 @@ int CSWPazaak::FindPotentialFlipTotal(CPazaakPlayer& player, int nTarget)
     }
     CPazaakCard temp[9];
     CPazaakCard card;
-    for (int i = 0; i < 9; i++) {
+    for (i = 0; i < 9; i++) {
         card = player.m_cardsPlayed[i];
         if (card.GetCardValue() == val1 || card.GetCardValue() == val2)
             card.m_nValue = -card.GetCardValue();
         temp[i] = card;
     }
     int total = 0;
-    for (int i = 0; i < 9; i++)
+    for (i = 0; i < 9; i++)
         total += temp[i].GetCardValue();
     return total;
 }
@@ -470,13 +474,17 @@ int CSWPazaak::FindPotentialSidecardTotal(CPazaakPlayer& player, int* pOutTotal,
             int newTotal;
             int type = card.m_nCardType;
 #if KOTOR1  // K1 tries only the +/- cards (12..17) both ways
+            // EFFECTIVE: the image keeps this range test as two signed compares in most of its
+            // unrolled trips (jump-threaded into GetCardValue's sign test), ours folds it to one
+            // unsigned range test; same program (PARKED v2674).
             if (type >= PAZAAK_CARD_PLUS_MINUS_1 && type < PAZAAK_CARD_MAIN_1) {
                 flip = (j == 2);
                 card.m_bIsNegative = flip;
+                newTotal = total + card.GetCardValue();
             } else {
+                newTotal = total + card.GetCardValue();
                 j = 1;
             }
-            newTotal = total + card.GetCardValue();
 #else
             if (static_cast<unsigned>(type - PAZAAK_CARD_FLIP_2_4) < 2) {
                 newTotal = FindPotentialFlipTotal(player, i);
@@ -574,10 +582,10 @@ int CSWPazaak::PlayAITurn(CPazaakPlayer& aiPlayer, CPazaakPlayer& humanPlayer, E
         if (useCard) {
             CPazaakCard& card = aiPlayer.m_hand[idx0];
 #if !KOTOR1
-            if (card.m_nCardType == PAZAAK_CARD_FLIP_3_6)
-                aiPlayer.FlipPositiveNegative(3, 6);
-            else if (card.m_nCardType == PAZAAK_CARD_FLIP_2_4)
+            if (card.m_nCardType == PAZAAK_CARD_FLIP_2_4)
                 aiPlayer.FlipPositiveNegative(2, 4);
+            else if (card.m_nCardType == PAZAAK_CARD_FLIP_3_6)
+                aiPlayer.FlipPositiveNegative(3, 6);
 #endif
             aiPlayer.AddGameCard(card);
 #if KOTOR1

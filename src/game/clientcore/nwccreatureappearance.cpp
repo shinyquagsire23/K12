@@ -1,4 +1,5 @@
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "nwccreatureappearance.h"
 #include "AURORA/aurmodel.h"
 #include "nwccreature.h"
@@ -238,6 +239,7 @@ int CSWCCreatureAppearance::RequestBodyAppearance(CCAppearanceInfo* pInfo)
 
 int CSWCCreatureAppearance::RequestHeadAppearance(CCAppearanceInfo* pInfo)
 {
+    char acSuffix[4];
     CExoString sModelResRef;
     CExoString sTextureResRef;
     CExoString sModelType;
@@ -255,7 +257,6 @@ int CSWCCreatureAppearance::RequestHeadAppearance(CCAppearanceInfo* pInfo)
             pInfo->core.m_nAppearanceId, CExoString("RACE"), &sModelType);
         sModelResRef = sModelResRef + sModelType;
         int nAnimType;
-        char acSuffix[4];
         sTextureResRef = sModelResRef;
         sModelResRef = sModelResRef + CExoString(static_cast<unsigned int>(pInfo->core.m_nPhenotype));
         sModelResRef = sModelResRef + "_HEAD";
@@ -296,7 +297,9 @@ void CSWCCreatureAppearance::GetBTypeModelAndTextureResRef(CCAppearanceInfo* pIn
     {
         unsigned char nVariant = pInfo->core.m_bTypeVariant;
         unsigned char nClamped = (nVariant < 14) ? nVariant : 14;
-        char cLetter = (nVariant == 0) ? 'A' : static_cast<char>(nClamped | 0x40);
+        char cLetter = static_cast<char>(nClamped | 0x40);
+        if (nVariant == 0)
+            cLetter = 'A';
         szModelCol[5] = cLetter;
         szTexCol[3] = cLetter;
     }
@@ -540,15 +543,15 @@ int CSWCCreatureAppearance::CreateSimple(unsigned char a, CCAppearanceInfo* pInf
     g_pRules->m_p2DArrays->m_pAppearance->GetCExoStringEntry(
         pInfo->core.m_nAppearanceId, CExoString("ENVMAP"), &sEnvMap);
 
-    bool bHasEnvMap;
+    int bHasEnvMap;
     if (sEnvMap.GetLength() < 1)
     {
-        bHasEnvMap = false;
+        bHasEnvMap = 0;
     }
     else
     {
         sEnvMapResRef = sEnvMap;
-        bHasEnvMap = true;
+        bHasEnvMap = 1;
     }
     sModelResRef = sRace;
 
@@ -681,6 +684,9 @@ int CSWCCreatureAppearance::CreateHead(unsigned char a, CCAppearanceInfo* pInfo)
     CResRef sModelResRef;
     CResRef sTextureResRef;
     CResRef sEnvMapResRef;
+#if !KOTOR1
+    char acSuffix[4];
+#endif
     CExoString sHeadModel;
     CExoString sHeadTexture;
     CExoString sEnvMap;
@@ -760,7 +766,9 @@ int CSWCCreatureAppearance::CreateHead(unsigned char a, CCAppearanceInfo* pInfo)
     else
     {
         sHeadModel = "P";
+#if KOTOR1
         char acSuffix[4];
+#endif
         g_pRules->m_p2DArrays->m_pGender->GetCExoStringEntry(
             pInfo->core.m_nGender == GENDER_FEMALE, CTwoDimArrays::COL2DA_GENDER_GENDER, &sEnvMap);
         sHeadModel = sHeadModel + sEnvMap;
@@ -927,6 +935,8 @@ int CSWCCreatureAppearance::HeadExists(CCAppearanceInfo* pInfo)
     return nResult;
 }
 
+// EFFECTIVE (K2): the orig places the nVariant == 9 arm and the head-texture tail blocks elsewhere, and encodes
+// sAltTex.GetLength() < 1 as cmp #1 / blt; same blocks and tests (v2724: the 12 / 9 / 2 chain order is worse).
 void CSWCCreatureAppearance::SetAppearanceAlignment(short a)
 {
 #if KOTOR1
@@ -1044,8 +1054,9 @@ void CSWCCreatureAppearance::SetAppearanceAlignment(short a)
     if (pModel == nullptr)
         return;
 
-    CExoString sHeadTexCol, sTexA, sTexB, sTexI, sTexL, sTexM;
+    CExoString sHeadTexCol, sTexA;
     C2DA* pAppearance = g_pRules->m_p2DArrays->m_pAppearance;
+    CExoString sTexB, sTexI, sTexL, sTexM;
     if (pAppearance == nullptr)
         return;
 
@@ -1053,8 +1064,8 @@ void CSWCCreatureAppearance::SetAppearanceAlignment(short a)
     unsigned int nRow;
     if (m_race != 0xff)
     {
-        m_bRebuildHead = 1;
         nRow = m_race;
+        m_bRebuildHead = 1;
     }
     else if (m_bUseBackupHead == 0)
     {
@@ -1087,7 +1098,12 @@ void CSWCCreatureAppearance::SetAppearanceAlignment(short a)
     if (m_bArmorEquipped != 0)
     {
         unsigned char nVariant = m_cachedBTypeVariant;
-        if (nVariant == 12)
+        if (nVariant == 2)
+        {
+            if (a <= 40)
+                bFoundB = g_pRules->m_p2DArrays->m_pAppearance->GetCExoStringEntry(m_nAppearanceId, CExoString("TEXBEVIL"), &sTexB);
+        }
+        else if (nVariant == 12)
         {
             if (a <= 40)
                 bFoundL = g_pRules->m_p2DArrays->m_pAppearance->GetCExoStringEntry(m_nAppearanceId, CExoString("TEXLEVIL"), &sTexL);
@@ -1096,11 +1112,6 @@ void CSWCCreatureAppearance::SetAppearanceAlignment(short a)
         {
             if (a <= 40)
                 bFoundI = g_pRules->m_p2DArrays->m_pAppearance->GetCExoStringEntry(m_nAppearanceId, CExoString("TEXIEVIL"), &sTexI);
-        }
-        else if (nVariant == 2)
-        {
-            if (a <= 40)
-                bFoundB = g_pRules->m_p2DArrays->m_pAppearance->GetCExoStringEntry(m_nAppearanceId, CExoString("TEXBEVIL"), &sTexB);
         }
         else if (a <= 40 && nVariant == 14)
         {

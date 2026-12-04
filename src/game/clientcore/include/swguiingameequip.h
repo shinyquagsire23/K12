@@ -208,7 +208,7 @@ public:
         unsigned long long m_aoidEquipped[9];  // one per GUI slot
         CSWGuiControl* m_pActiveSlotButton;
         int           m_nPendingSlot;
-        int           m_oidPendingItem;
+        unsigned int  m_oidPendingItem;
         unsigned int  m_oidSavedItem;
         CSWSItem*     m_pSavedItemCopy;
         unsigned int  m_oidSavedOffHandItem;
@@ -263,7 +263,7 @@ public:
         CSWGuiControl* m_pActiveSlotButton;     // the slot button whose description is shown; only handed on
                                      //        by OnOKPressed/CloseDescription
         int           m_nPendingSlot;
-        int           m_oidPendingItem;
+        unsigned int  m_oidPendingItem;
         unsigned int  m_oidSavedItem;      // the object id whose description the panel is showing
         CSWSItem*     m_pSavedItemCopy;
         unsigned int  m_oidSavedOffHandItem;

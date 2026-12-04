@@ -132,21 +132,334 @@ int CScriptCompilerInternal::CheckForBadLValue(CScriptParseTreeNode* pNode)
 // dry returns -2.
 int CScriptCompilerInternal::GenerateParseTree()
 {
+    int i;
     int nType;
     int nSubType;
     int nLocation;
     CScriptParseTreeNode* pNode;
     CScriptParseTreeNode* pReturnNode;
 
-    while (m_nSubroutineStackSize >= 0) {
-        nType = m_pSubroutineStack[m_nSubroutineStackSize].m_nType;
-        nSubType = m_pSubroutineStack[m_nSubroutineStackSize].m_nSubType;
-        nLocation = m_pSubroutineStack[m_nSubroutineStackSize].m_nLocation;
-        pNode = m_pSubroutineStack[m_nSubroutineStackSize].m_pNode;
-        pReturnNode = m_pSubroutineStack[m_nSubroutineStackSize].m_pReturnNode;
-        m_nSubroutineStackSize = m_nSubroutineStackSize - 1;
-
+    while (PopSRStack(&nType, &nSubType, &nLocation, &pNode, &pReturnNode)) {
         switch (nType) {
+case GRAMMAR_STATEMENT:
+    if (nSubType == 0 && nLocation == 0) {
+        switch (m_nTokenType) {
+        case TOKEN_LEFT_BRACE:
+            PushSRStack(GRAMMAR_STATEMENT, 1, 2, 0);
+            PushSRStack(GRAMMAR_COMPOUND_STATEMENT_BODY, 0, 0, 0);
+            return 0;
+        case KEYWORD_IF:
+            PushSRStack(GRAMMAR_STATEMENT, 3, 2, 0);
+            return 0;
+        case KEYWORD_ELSE:
+            return -SCRIPT_ERROR_ELSE_WITHOUT_IF_STATEMENT;
+        case KEYWORD_INT: case KEYWORD_FLOAT: case KEYWORD_STRING: case KEYWORD_OBJECT:
+        case KEYWORD_STRUCT: case KEYWORD_VECTOR:
+            PushSRStack(GRAMMAR_STATEMENT, 10, 2, 0);
+            PushSRStack(GRAMMAR_NON_VOID_TYPE_SPECIFIER, 0, 0, 0);
+            break;
+        case TOKEN_VOID_IDENTIFIER: {
+            pNode = CreateScriptParseTreeNode(NODE_ACTION_ID, 0, 0);
+            m_szTokenText[m_nTokenLength] = 0;
+            pNode->m_sName.Format(const_cast<char*>("%s"), m_szTokenText);
+            CScriptParseTreeNode* pNew = CreateScriptParseTreeNode(NODE_ACTION, 0, pNode);
+            PushSRStack(GRAMMAR_STATEMENT, 2, 2, pNew);
+            return 0;
+        }
+        case KEYWORD_RETURN:
+            PushSRStack(GRAMMAR_STATEMENT, 6, 2, CreateScriptParseTreeNode(NODE_RETURN, 0, 0));
+            return 0;
+        case KEYWORD_WHILE:
+            PushSRStack(GRAMMAR_STATEMENT, 7, 2, 0);
+            return 0;
+        case KEYWORD_FOR:
+            PushSRStack(GRAMMAR_STATEMENT, 9, 2, 0);
+            return 0;
+        case KEYWORD_DO:
+            PushSRStack(GRAMMAR_STATEMENT, 8, 2, 0);
+            PushSRStack(GRAMMAR_STATEMENT, 0, 0, 0);
+            return 0;
+        case KEYWORD_CASE:
+            PushSRStack(GRAMMAR_STATEMENT, 13, 3, CreateScriptParseTreeNode(NODE_CASE, 0, 0));
+            PushSRStack(GRAMMAR_CONDITIONAL_EXPRESSION, 0, 0, 0);
+            return 0;
+        case KEYWORD_BREAK:
+            PushSRStack(GRAMMAR_STATEMENT, 14, 2, CreateScriptParseTreeNode(NODE_BREAK, 0, 0));
+            return 0;
+        case KEYWORD_SWITCH:
+            PushSRStack(GRAMMAR_STATEMENT, 5, 2, CreateScriptParseTreeNode(NODE_SWITCH_BLOCK, 0, 0));
+            return 0;
+        case KEYWORD_DEFAULT:
+            PushSRStack(GRAMMAR_STATEMENT, 12, 2, CreateScriptParseTreeNode(NODE_DEFAULT, 0, 0));
+            return 0;
+        case KEYWORD_CONTINUE:
+            PushSRStack(GRAMMAR_STATEMENT, 15, 2, CreateScriptParseTreeNode(NODE_CONTINUE, 0, 0));
+            return 0;
+        default:
+            if (m_nTokenType >= KEYWORD_ENGINE_STRUCTURE0 && m_nTokenType <= KEYWORD_ENGINE_STRUCTURE9) {
+                PushSRStack(GRAMMAR_STATEMENT, 10, 2, 0);
+                PushSRStack(GRAMMAR_NON_VOID_TYPE_SPECIFIER, 0, 0, 0);
+            } else if (m_nTokenType == TOKEN_SEMICOLON) {
+                ModifySRStackReturnTree(pNode);
+                return 0;
+            } else {
+                PushSRStack(GRAMMAR_STATEMENT, 11, 2, 0);
+                PushSRStack(GRAMMAR_EXPRESSION, 0, 0, 0);
+            }
+            break;
+        }
+    }
+    // A flat sequence of independent ifs: non-returning arms fall through.
+    if (nSubType == 1 && nLocation == 2) {
+        if (m_nTokenType != TOKEN_RIGHT_BRACE) return -SCRIPT_ERROR_UNEXPECTED_END_COMPOUND_STATEMENT;
+        PushSRStack(GRAMMAR_STATEMENT, 1, 3, CreateScriptParseTreeNode(NODE_COMPOUND_STATEMENT, pReturnNode, 0));
+    }
+    if (nSubType == 1 && nLocation == 3) {
+        if (m_nTokenType != TOKEN_RIGHT_BRACE) return -SCRIPT_ERROR_UNEXPECTED_END_COMPOUND_STATEMENT;
+        ModifySRStackReturnTree(pNode);
+        return 0;
+    }
+    if (nSubType == 2 && nLocation == 2) {
+        if (m_nTokenType != TOKEN_LEFT_BRACKET) return -SCRIPT_ERROR_NO_LEFT_BRACKET_ON_ARG_LIST;
+        PushSRStack(GRAMMAR_STATEMENT, 2, 3, pNode);
+        PushSRStack(GRAMMAR_ARGUMENT_LIST, 0, 0, 0);
+        return 0;
+    }
+    if (nSubType == 2 && nLocation == 3) {
+        if (m_nTokenType != TOKEN_RIGHT_BRACKET) return -SCRIPT_ERROR_NO_RIGHT_BRACKET_ON_ARG_LIST;
+        pNode->m_pLeft = pReturnNode;
+        PushSRStack(GRAMMAR_STATEMENT, 2, 4, pNode);
+        return 0;
+    }
+    if (nSubType == 2 && nLocation == 4) {
+        if (m_nTokenType != TOKEN_SEMICOLON) return -SCRIPT_ERROR_NO_SEMICOLON_AFTER_EXPRESSION;
+        ModifySRStackReturnTree(pNode);
+        return 0;
+    }
+    if (nSubType == 3 && nLocation == 2) {
+        if (m_nTokenType != TOKEN_LEFT_BRACKET) return -SCRIPT_ERROR_NO_LEFT_BRACKET_ON_EXPRESSION;
+        PushSRStack(GRAMMAR_STATEMENT, 3, 3, 0);
+        PushSRStack(GRAMMAR_BOOLEAN_EXPRESSION, 0, 0, 0);
+        return 0;
+    }
+    if (nSubType == 3 && nLocation == 3) {
+        if (m_nTokenType != TOKEN_RIGHT_BRACKET) return -SCRIPT_ERROR_NO_RIGHT_BRACKET_ON_EXPRESSION;
+        pNode = CreateScriptParseTreeNode(NODE_IF_CONDITION, pReturnNode, 0);
+        CScriptParseTreeNode* pA = CreateScriptParseTreeNode(NODE_IF_CHOICE, 0, 0);
+        CScriptParseTreeNode* pB = CreateScriptParseTreeNode(NODE_IF_BLOCK, pNode, pA);
+        PushSRStack(GRAMMAR_STATEMENT, 3, 5, pB);
+        PushSRStack(GRAMMAR_STATEMENT, 0, 0, 0);
+        return 0;
+    }
+    if (nSubType == 3 && nLocation == 5) {
+        if (pReturnNode == 0) return -SCRIPT_ERROR_UNEXPECTED_CHARACTER;
+        pNode->m_pRight->m_pLeft = CreateScriptParseTreeNode(NODE_STATEMENT, pReturnNode, 0);
+        if (m_nTokenType == KEYWORD_ELSE) {
+            PushSRStack(GRAMMAR_STATEMENT, 3, 7, pNode);
+            PushSRStack(GRAMMAR_STATEMENT, 0, 0, 0);
+            return 0;
+        }
+        ModifySRStackReturnTree(pNode);
+    }
+    if (nSubType == 3 && nLocation == 7) {
+        pNode->m_pRight->m_pRight = CreateScriptParseTreeNode(NODE_STATEMENT, pReturnNode, 0);
+        ModifySRStackReturnTree(pNode);
+    }
+    if (nSubType == 5 && nLocation == 2) {
+        if (m_nTokenType != TOKEN_LEFT_BRACKET) return -SCRIPT_ERROR_NO_LEFT_BRACKET_ON_EXPRESSION;
+        PushSRStack(GRAMMAR_STATEMENT, 5, 4, pNode);
+        PushSRStack(GRAMMAR_BOOLEAN_EXPRESSION, 0, 0, 0);
+        return 0;
+    }
+    if (nSubType == 5 && nLocation == 4) {
+        if (m_nTokenType != TOKEN_RIGHT_BRACKET) return -SCRIPT_ERROR_NO_RIGHT_BRACKET_ON_EXPRESSION;
+        pNode->m_pLeft = CreateScriptParseTreeNode(NODE_SWITCH_CONDITION, pReturnNode, 0);
+        PushSRStack(GRAMMAR_STATEMENT, 5, 5, pNode);
+        PushSRStack(GRAMMAR_STATEMENT, 0, 0, 0);
+        return 0;
+    }
+    if (nSubType == 5 && nLocation == 5) {
+        pNode->m_pRight = CreateScriptParseTreeNode(NODE_STATEMENT, pReturnNode, 0);
+        ModifySRStackReturnTree(pNode);
+    }
+    if (nSubType == 6 && nLocation == 2) {
+        if (m_nTokenType == TOKEN_SEMICOLON) {
+            ModifySRStackReturnTree(pNode);
+            return 0;
+        }
+        PushSRStack(GRAMMAR_STATEMENT, 6, 3, pNode);
+        PushSRStack(GRAMMAR_NON_VOID_EXPRESSION, 0, 0, 0);
+    }
+    if (nSubType == 6 && nLocation == 3) {
+        if (m_nTokenType != TOKEN_SEMICOLON) return -SCRIPT_ERROR_PARSING_RETURN_STATEMENT;
+        pNode->m_pRight = pReturnNode;
+        ModifySRStackReturnTree(pNode);
+        return 0;
+    }
+    if (nSubType == 7 && nLocation == 2) {
+        if (m_nTokenType != TOKEN_LEFT_BRACKET) return -SCRIPT_ERROR_NO_LEFT_BRACKET_ON_EXPRESSION;
+        PushSRStack(GRAMMAR_STATEMENT, 7, 3, 0);
+        PushSRStack(GRAMMAR_BOOLEAN_EXPRESSION, 0, 0, 0);
+        return 0;
+    }
+    if (nSubType == 7 && nLocation == 3) {
+        if (m_nTokenType != TOKEN_RIGHT_BRACKET) {
+            if (pReturnNode != 0 && m_nTokenType == TOKEN_LEFT_BRACKET && pReturnNode->m_pLeft != 0 &&
+                pReturnNode->m_pLeft->m_nType == NODE_VARIABLE) {
+                m_sUndefinedIdentifier = pReturnNode->m_pLeft->m_sName;
+                return -SCRIPT_ERROR_UNDEFINED_IDENTIFIER;
+            }
+            return -SCRIPT_ERROR_NO_RIGHT_BRACKET_ON_EXPRESSION;
+        }
+        pNode = CreateScriptParseTreeNode(NODE_WHILE_CONDITION, pReturnNode, 0);
+        CScriptParseTreeNode* pA = CreateScriptParseTreeNode(NODE_WHILE_CHOICE, 0, 0);
+        CScriptParseTreeNode* pB = CreateScriptParseTreeNode(NODE_WHILE_BLOCK, pNode, pA);
+        PushSRStack(GRAMMAR_STATEMENT, 7, 5, pB);
+        PushSRStack(GRAMMAR_STATEMENT, 0, 0, 0);
+        return 0;
+    }
+    if (nSubType == 7 && nLocation == 5) {
+        CScriptParseTreeNode* pA = CreateScriptParseTreeNode(NODE_CONTINUE_TARGET, 0, 0);
+        CScriptParseTreeNode* pB = CreateScriptParseTreeNode(NODE_STATEMENT, pA, 0);
+        pNode->m_pRight->m_pLeft = CreateScriptParseTreeNode(NODE_STATEMENT, pReturnNode, pB);
+        ModifySRStackReturnTree(pNode);
+    }
+    if (nSubType == 8 && nLocation == 2) {
+        if (m_nTokenType != KEYWORD_WHILE) return -SCRIPT_ERROR_NO_WHILE_AFTER_DO_KEYWORD;
+        pNode = CreateScriptParseTreeNode(NODE_STATEMENT, pReturnNode, 0);
+        CScriptParseTreeNode* pA = CreateScriptParseTreeNode(NODE_DOWHILE_CONDITION, 0, 0);
+        CScriptParseTreeNode* pB = CreateScriptParseTreeNode(NODE_DOWHILE_BLOCK, pNode, pA);
+        PushSRStack(GRAMMAR_STATEMENT, 8, 3, pB);
+        return 0;
+    }
+    if (nSubType == 8 && nLocation == 3) {
+        if (m_nTokenType != TOKEN_LEFT_BRACKET) return -SCRIPT_ERROR_NO_LEFT_BRACKET_ON_EXPRESSION;
+        PushSRStack(GRAMMAR_STATEMENT, 8, 5, pNode);
+        PushSRStack(GRAMMAR_BOOLEAN_EXPRESSION, 0, 0, 0);
+        return 0;
+    }
+    if (nSubType == 8 && nLocation == 5) {
+        if (m_nTokenType != TOKEN_RIGHT_BRACKET) return -SCRIPT_ERROR_NO_RIGHT_BRACKET_ON_EXPRESSION;
+        pNode->m_pRight->m_pLeft = pReturnNode;
+        PushSRStack(GRAMMAR_STATEMENT, 8, 6, pNode);
+        return 0;
+    }
+    if (nSubType == 8 && nLocation == 6) {
+        if (m_nTokenType != TOKEN_SEMICOLON) return -SCRIPT_ERROR_NO_SEMICOLON_AFTER_EXPRESSION;
+        ModifySRStackReturnTree(pNode);
+        return 0;
+    }
+    if (nSubType == 9 && nLocation == 2) {
+        if (m_nTokenType != TOKEN_LEFT_BRACKET) return -SCRIPT_ERROR_NO_LEFT_BRACKET_ON_EXPRESSION;
+        pNode = CreateScriptParseTreeNode(NODE_CONTINUE_TARGET, 0, 0);
+        CScriptParseTreeNode* pA = CreateScriptParseTreeNode(NODE_STATEMENT, 0, 0);
+        CScriptParseTreeNode* pB = CreateScriptParseTreeNode(NODE_STATEMENT, 0, 0);
+        CScriptParseTreeNode* pC = CreateScriptParseTreeNode(NODE_STATEMENT, pNode, pA);
+        CScriptParseTreeNode* pD = CreateScriptParseTreeNode(NODE_WHILE_CHOICE, pB, pC);
+        pNode = pD;
+        CScriptParseTreeNode* pE = CreateScriptParseTreeNode(NODE_WHILE_CONDITION, 0, 0);
+        CScriptParseTreeNode* pF = CreateScriptParseTreeNode(NODE_WHILE_BLOCK, pE, pNode);
+        CScriptParseTreeNode* pG = CreateScriptParseTreeNode(NODE_STATEMENT, pF, 0);
+        CScriptParseTreeNode* pH = CreateScriptParseTreeNode(NODE_STATEMENT, 0, pG);
+        PushSRStack(GRAMMAR_STATEMENT, 9, 3, pH);
+        return 0;
+    }
+    if (nSubType == 9 && nLocation == 3) {
+        if (m_nTokenType == TOKEN_SEMICOLON) {
+            PushSRStack(GRAMMAR_STATEMENT, 9, 5, pNode);
+            return 0;
+        }
+        PushSRStack(GRAMMAR_STATEMENT, 9, 4, pNode);
+        PushSRStack(GRAMMAR_BOOLEAN_EXPRESSION, 0, 0, 0);
+    }
+    if (nSubType == 9 && nLocation == 4) {
+        if (m_nTokenType != TOKEN_SEMICOLON) return -SCRIPT_ERROR_NO_SEMICOLON_AFTER_EXPRESSION;
+        pNode->m_pLeft = pReturnNode;
+        PushSRStack(GRAMMAR_STATEMENT, 9, 5, pNode);
+        return 0;
+    }
+    if (nSubType == 9 && nLocation == 5) {
+        if (m_nTokenType == TOKEN_SEMICOLON) {
+            CScriptParseTreeNode* pA = CreateScriptParseTreeNode(NODE_CONSTANT_INTEGER, 0, 0);
+            pA->m_nValue = 1;
+            CScriptParseTreeNode* pB = CreateScriptParseTreeNode(NODE_NON_VOID_EXPRESSION, pA, 0);
+            CScriptParseTreeNode* pC = CreateScriptParseTreeNode(NODE_INTEGER_EXPRESSION, pB, 0);
+            pNode->m_pRight->m_pLeft->m_pLeft->m_pLeft = pC;
+            PushSRStack(GRAMMAR_STATEMENT, 9, 7, pNode);
+            return 0;
+        }
+        PushSRStack(GRAMMAR_STATEMENT, 9, 6, pNode);
+        PushSRStack(GRAMMAR_BOOLEAN_EXPRESSION, 0, 0, 0);
+    }
+    if (nSubType == 9 && nLocation == 6) {
+        if (m_nTokenType != TOKEN_SEMICOLON) return -SCRIPT_ERROR_NO_SEMICOLON_AFTER_EXPRESSION;
+        pNode->m_pRight->m_pLeft->m_pLeft->m_pLeft = pReturnNode;
+        PushSRStack(GRAMMAR_STATEMENT, 9, 7, pNode);
+        return 0;
+    }
+    if (nSubType == 9 && nLocation == 7) {
+        if (m_nTokenType == TOKEN_RIGHT_BRACKET) {
+            PushSRStack(GRAMMAR_STATEMENT, 9, 9, pNode);
+            return 0;
+        }
+        PushSRStack(GRAMMAR_STATEMENT, 9, 8, pNode);
+        PushSRStack(GRAMMAR_BOOLEAN_EXPRESSION, 0, 0, 0);
+    }
+    if (nSubType == 9 && nLocation == 8) {
+        if (m_nTokenType != TOKEN_RIGHT_BRACKET) return -SCRIPT_ERROR_NO_SEMICOLON_AFTER_EXPRESSION;
+        pNode->m_pRight->m_pLeft->m_pRight->m_pRight->m_pRight->m_pLeft = pReturnNode;
+        PushSRStack(GRAMMAR_STATEMENT, 9, 9, pNode);
+        return 0;
+    }
+    if (nSubType == 9 && nLocation == 9) {
+        PushSRStack(GRAMMAR_STATEMENT, 9, 10, pNode);
+        PushSRStack(GRAMMAR_STATEMENT, 0, 0, 0);
+    }
+    if (nSubType == 9 && nLocation == 10) {
+        pNode->m_pRight->m_pLeft->m_pRight->m_pLeft->m_pLeft = pReturnNode;
+        ModifySRStackReturnTree(pNode);
+    }
+    if (nSubType == 10 && nLocation == 2) {
+        CScriptParseTreeNode* pA = CreateScriptParseTreeNode(NODE_DECLARATION, pReturnNode, 0);
+        CScriptParseTreeNode* pB = CreateScriptParseTreeNode(NODE_STATEMENT, pA, 0);
+        CScriptParseTreeNode* pC = CreateScriptParseTreeNode(NODE_STATEMENT_LIST, pB, 0);
+        PushSRStack(GRAMMAR_STATEMENT, 10, 3, pC);
+        PushSRStack(GRAMMAR_VARIABLE_DECLARATOR, 0, 0, pB);
+    }
+    if (nSubType == 10 && nLocation == 3) {
+        if (m_nTokenType != TOKEN_SEMICOLON) return -SCRIPT_ERROR_NO_SEMICOLON_AFTER_EXPRESSION;
+        ModifySRStackReturnTree(pNode);
+        return 0;
+    }
+    if (nSubType == 11 && nLocation == 2) {
+        if (m_nTokenType != TOKEN_SEMICOLON) {
+            if (pReturnNode != 0 && m_nTokenType == TOKEN_LEFT_BRACKET && pReturnNode->m_nType == NODE_VARIABLE) {
+                m_sUndefinedIdentifier = pReturnNode->m_sName;
+                return -SCRIPT_ERROR_UNDEFINED_IDENTIFIER;
+            }
+            return -SCRIPT_ERROR_NO_SEMICOLON_AFTER_EXPRESSION;
+        }
+        ModifySRStackReturnTree(pReturnNode);
+        return 0;
+    }
+    if (nSubType == 12 && nLocation == 2) {
+        if (m_nTokenType != TOKEN_COLON) return -SCRIPT_ERROR_NO_COLON_AFTER_DEFAULT_LABEL;
+        ModifySRStackReturnTree(pNode);
+        return 0;
+    }
+    if (nSubType == 13 && nLocation == 3) {
+        if (m_nTokenType != TOKEN_COLON) return -SCRIPT_ERROR_NO_COLON_AFTER_CASE_LABEL;
+        pNode->m_pLeft = pReturnNode;
+        ModifySRStackReturnTree(pNode);
+        return 0;
+    }
+    if ((nSubType == 14 || nSubType == 15) && nLocation == 2) {
+        if (m_nTokenType != TOKEN_SEMICOLON) return -SCRIPT_ERROR_NO_SEMICOLON_AFTER_STATEMENT;
+        ModifySRStackReturnTree(pNode);
+        return 0;
+    }
+    break;
+
 case GRAMMAR_PROGRAM:
     if (nSubType == 0 && nLocation == 0) {
         if (pNode == 0 && m_nIncludeFileDepth <= 1) PushSRStack(GRAMMAR_END_OF_PROGRAM, 0, 0, 0);
@@ -474,320 +787,6 @@ case GRAMMAR_STATEMENT_LIST:
     }
     break;
 
-case GRAMMAR_STATEMENT:
-    if (nSubType == 0 && nLocation == 0) {
-        switch (m_nTokenType) {
-        case TOKEN_LEFT_BRACE:
-            PushSRStack(GRAMMAR_STATEMENT, 1, 2, 0);
-            PushSRStack(GRAMMAR_COMPOUND_STATEMENT_BODY, 0, 0, 0);
-            return 0;
-        case KEYWORD_IF:
-            PushSRStack(GRAMMAR_STATEMENT, 3, 2, 0);
-            return 0;
-        case KEYWORD_ELSE:
-            return -SCRIPT_ERROR_ELSE_WITHOUT_IF_STATEMENT;
-        case KEYWORD_INT: case KEYWORD_FLOAT: case KEYWORD_STRING: case KEYWORD_OBJECT:
-        case KEYWORD_STRUCT: case KEYWORD_VECTOR:
-            PushSRStack(GRAMMAR_STATEMENT, 10, 2, 0);
-            PushSRStack(GRAMMAR_NON_VOID_TYPE_SPECIFIER, 0, 0, 0);
-            break;
-        case TOKEN_VOID_IDENTIFIER: {
-            pNode = CreateScriptParseTreeNode(NODE_ACTION_ID, 0, 0);
-            m_szTokenText[m_nTokenLength] = 0;
-            pNode->m_sName.Format(const_cast<char*>("%s"), m_szTokenText);
-            CScriptParseTreeNode* pNew = CreateScriptParseTreeNode(NODE_ACTION, 0, pNode);
-            PushSRStack(GRAMMAR_STATEMENT, 2, 2, pNew);
-            return 0;
-        }
-        case KEYWORD_RETURN:
-            PushSRStack(GRAMMAR_STATEMENT, 6, 2, CreateScriptParseTreeNode(NODE_RETURN, 0, 0));
-            return 0;
-        case KEYWORD_WHILE:
-            PushSRStack(GRAMMAR_STATEMENT, 7, 2, 0);
-            return 0;
-        case KEYWORD_FOR:
-            PushSRStack(GRAMMAR_STATEMENT, 9, 2, 0);
-            return 0;
-        case KEYWORD_DO:
-            PushSRStack(GRAMMAR_STATEMENT, 8, 2, 0);
-            PushSRStack(GRAMMAR_STATEMENT, 0, 0, 0);
-            return 0;
-        case KEYWORD_CASE:
-            PushSRStack(GRAMMAR_STATEMENT, 13, 3, CreateScriptParseTreeNode(NODE_CASE, 0, 0));
-            PushSRStack(GRAMMAR_CONDITIONAL_EXPRESSION, 0, 0, 0);
-            return 0;
-        case KEYWORD_BREAK:
-            PushSRStack(GRAMMAR_STATEMENT, 14, 2, CreateScriptParseTreeNode(NODE_BREAK, 0, 0));
-            return 0;
-        case KEYWORD_SWITCH:
-            PushSRStack(GRAMMAR_STATEMENT, 5, 2, CreateScriptParseTreeNode(NODE_SWITCH_BLOCK, 0, 0));
-            return 0;
-        case KEYWORD_DEFAULT:
-            PushSRStack(GRAMMAR_STATEMENT, 12, 2, CreateScriptParseTreeNode(NODE_DEFAULT, 0, 0));
-            return 0;
-        case KEYWORD_CONTINUE:
-            PushSRStack(GRAMMAR_STATEMENT, 15, 2, CreateScriptParseTreeNode(NODE_CONTINUE, 0, 0));
-            return 0;
-        default:
-            if (m_nTokenType >= KEYWORD_ENGINE_STRUCTURE0 && m_nTokenType <= KEYWORD_ENGINE_STRUCTURE9) {
-                PushSRStack(GRAMMAR_STATEMENT, 10, 2, 0);
-                PushSRStack(GRAMMAR_NON_VOID_TYPE_SPECIFIER, 0, 0, 0);
-            } else if (m_nTokenType == TOKEN_SEMICOLON) {
-                ModifySRStackReturnTree(pNode);
-                return 0;
-            } else {
-                PushSRStack(GRAMMAR_STATEMENT, 11, 2, 0);
-                PushSRStack(GRAMMAR_EXPRESSION, 0, 0, 0);
-            }
-            break;
-        }
-    }
-    // A flat sequence of independent ifs: non-returning arms fall through.
-    if (nSubType == 1 && nLocation == 2) {
-        if (m_nTokenType != TOKEN_RIGHT_BRACE) return -SCRIPT_ERROR_UNEXPECTED_END_COMPOUND_STATEMENT;
-        PushSRStack(GRAMMAR_STATEMENT, 1, 3, CreateScriptParseTreeNode(NODE_COMPOUND_STATEMENT, pReturnNode, 0));
-    }
-    if (nSubType == 1 && nLocation == 3) {
-        if (m_nTokenType != TOKEN_RIGHT_BRACE) return -SCRIPT_ERROR_UNEXPECTED_END_COMPOUND_STATEMENT;
-        ModifySRStackReturnTree(pNode);
-        return 0;
-    }
-    if (nSubType == 2 && nLocation == 2) {
-        if (m_nTokenType != TOKEN_LEFT_BRACKET) return -SCRIPT_ERROR_NO_LEFT_BRACKET_ON_ARG_LIST;
-        PushSRStack(GRAMMAR_STATEMENT, 2, 3, pNode);
-        PushSRStack(GRAMMAR_ARGUMENT_LIST, 0, 0, 0);
-        return 0;
-    }
-    if (nSubType == 2 && nLocation == 3) {
-        if (m_nTokenType != TOKEN_RIGHT_BRACKET) return -SCRIPT_ERROR_NO_RIGHT_BRACKET_ON_ARG_LIST;
-        pNode->m_pLeft = pReturnNode;
-        PushSRStack(GRAMMAR_STATEMENT, 2, 4, pNode);
-        return 0;
-    }
-    if (nSubType == 2 && nLocation == 4) {
-        if (m_nTokenType != TOKEN_SEMICOLON) return -SCRIPT_ERROR_NO_SEMICOLON_AFTER_EXPRESSION;
-        ModifySRStackReturnTree(pNode);
-        return 0;
-    }
-    if (nSubType == 3 && nLocation == 2) {
-        if (m_nTokenType != TOKEN_LEFT_BRACKET) return -SCRIPT_ERROR_NO_LEFT_BRACKET_ON_EXPRESSION;
-        PushSRStack(GRAMMAR_STATEMENT, 3, 3, 0);
-        PushSRStack(GRAMMAR_BOOLEAN_EXPRESSION, 0, 0, 0);
-        return 0;
-    }
-    if (nSubType == 3 && nLocation == 3) {
-        if (m_nTokenType != TOKEN_RIGHT_BRACKET) return -SCRIPT_ERROR_NO_RIGHT_BRACKET_ON_EXPRESSION;
-        pNode = CreateScriptParseTreeNode(NODE_IF_CONDITION, pReturnNode, 0);
-        CScriptParseTreeNode* pA = CreateScriptParseTreeNode(NODE_IF_CHOICE, 0, 0);
-        CScriptParseTreeNode* pB = CreateScriptParseTreeNode(NODE_IF_BLOCK, pNode, pA);
-        PushSRStack(GRAMMAR_STATEMENT, 3, 5, pB);
-        PushSRStack(GRAMMAR_STATEMENT, 0, 0, 0);
-        return 0;
-    }
-    if (nSubType == 3 && nLocation == 5) {
-        if (pReturnNode == 0) return -SCRIPT_ERROR_UNEXPECTED_CHARACTER;
-        pNode->m_pRight->m_pLeft = CreateScriptParseTreeNode(NODE_STATEMENT, pReturnNode, 0);
-        if (m_nTokenType == KEYWORD_ELSE) {
-            PushSRStack(GRAMMAR_STATEMENT, 3, 7, pNode);
-            PushSRStack(GRAMMAR_STATEMENT, 0, 0, 0);
-            return 0;
-        }
-        ModifySRStackReturnTree(pNode);
-    }
-    if (nSubType == 3 && nLocation == 7) {
-        pNode->m_pRight->m_pRight = CreateScriptParseTreeNode(NODE_STATEMENT, pReturnNode, 0);
-        ModifySRStackReturnTree(pNode);
-    }
-    if (nSubType == 5 && nLocation == 2) {
-        if (m_nTokenType != TOKEN_LEFT_BRACKET) return -SCRIPT_ERROR_NO_LEFT_BRACKET_ON_EXPRESSION;
-        PushSRStack(GRAMMAR_STATEMENT, 5, 4, pNode);
-        PushSRStack(GRAMMAR_BOOLEAN_EXPRESSION, 0, 0, 0);
-        return 0;
-    }
-    if (nSubType == 5 && nLocation == 4) {
-        if (m_nTokenType != TOKEN_RIGHT_BRACKET) return -SCRIPT_ERROR_NO_RIGHT_BRACKET_ON_EXPRESSION;
-        pNode->m_pLeft = CreateScriptParseTreeNode(NODE_SWITCH_CONDITION, pReturnNode, 0);
-        PushSRStack(GRAMMAR_STATEMENT, 5, 5, pNode);
-        PushSRStack(GRAMMAR_STATEMENT, 0, 0, 0);
-        return 0;
-    }
-    if (nSubType == 5 && nLocation == 5) {
-        pNode->m_pRight = CreateScriptParseTreeNode(NODE_STATEMENT, pReturnNode, 0);
-        ModifySRStackReturnTree(pNode);
-    }
-    if (nSubType == 6 && nLocation == 2) {
-        if (m_nTokenType == TOKEN_SEMICOLON) {
-            ModifySRStackReturnTree(pNode);
-            return 0;
-        }
-        PushSRStack(GRAMMAR_STATEMENT, 6, 3, pNode);
-        PushSRStack(GRAMMAR_NON_VOID_EXPRESSION, 0, 0, 0);
-    }
-    if (nSubType == 6 && nLocation == 3) {
-        if (m_nTokenType != TOKEN_SEMICOLON) return -SCRIPT_ERROR_PARSING_RETURN_STATEMENT;
-        pNode->m_pRight = pReturnNode;
-        ModifySRStackReturnTree(pNode);
-        return 0;
-    }
-    if (nSubType == 7 && nLocation == 2) {
-        if (m_nTokenType != TOKEN_LEFT_BRACKET) return -SCRIPT_ERROR_NO_LEFT_BRACKET_ON_EXPRESSION;
-        PushSRStack(GRAMMAR_STATEMENT, 7, 3, 0);
-        PushSRStack(GRAMMAR_BOOLEAN_EXPRESSION, 0, 0, 0);
-        return 0;
-    }
-    if (nSubType == 7 && nLocation == 3) {
-        if (m_nTokenType != TOKEN_RIGHT_BRACKET) {
-            if (pReturnNode != 0 && m_nTokenType == TOKEN_LEFT_BRACKET && pReturnNode->m_pLeft != 0 &&
-                pReturnNode->m_pLeft->m_nType == NODE_VARIABLE) {
-                m_sUndefinedIdentifier = pReturnNode->m_pLeft->m_sName;
-                return -SCRIPT_ERROR_UNDEFINED_IDENTIFIER;
-            }
-            return -SCRIPT_ERROR_NO_RIGHT_BRACKET_ON_EXPRESSION;
-        }
-        pNode = CreateScriptParseTreeNode(NODE_WHILE_CONDITION, pReturnNode, 0);
-        CScriptParseTreeNode* pA = CreateScriptParseTreeNode(NODE_WHILE_CHOICE, 0, 0);
-        CScriptParseTreeNode* pB = CreateScriptParseTreeNode(NODE_WHILE_BLOCK, pNode, pA);
-        PushSRStack(GRAMMAR_STATEMENT, 7, 5, pB);
-        PushSRStack(GRAMMAR_STATEMENT, 0, 0, 0);
-        return 0;
-    }
-    if (nSubType == 7 && nLocation == 5) {
-        CScriptParseTreeNode* pA = CreateScriptParseTreeNode(NODE_CONTINUE_TARGET, 0, 0);
-        CScriptParseTreeNode* pB = CreateScriptParseTreeNode(NODE_STATEMENT, pA, 0);
-        pNode->m_pRight->m_pLeft = CreateScriptParseTreeNode(NODE_STATEMENT, pReturnNode, pB);
-        ModifySRStackReturnTree(pNode);
-    }
-    if (nSubType == 8 && nLocation == 2) {
-        if (m_nTokenType != KEYWORD_WHILE) return -SCRIPT_ERROR_NO_WHILE_AFTER_DO_KEYWORD;
-        pNode = CreateScriptParseTreeNode(NODE_STATEMENT, pReturnNode, 0);
-        CScriptParseTreeNode* pA = CreateScriptParseTreeNode(NODE_DOWHILE_CONDITION, 0, 0);
-        CScriptParseTreeNode* pB = CreateScriptParseTreeNode(NODE_DOWHILE_BLOCK, pNode, pA);
-        PushSRStack(GRAMMAR_STATEMENT, 8, 3, pB);
-        return 0;
-    }
-    if (nSubType == 8 && nLocation == 4) {
-        if (m_nTokenType != TOKEN_LEFT_BRACKET) return -SCRIPT_ERROR_NO_LEFT_BRACKET_ON_EXPRESSION;
-        PushSRStack(GRAMMAR_STATEMENT, 8, 5, pNode);
-        PushSRStack(GRAMMAR_BOOLEAN_EXPRESSION, 0, 0, 0);
-        return 0;
-    }
-    if (nSubType == 8 && nLocation == 5) {
-        if (m_nTokenType != TOKEN_RIGHT_BRACKET) return -SCRIPT_ERROR_NO_RIGHT_BRACKET_ON_EXPRESSION;
-        pNode->m_pRight->m_pLeft = pReturnNode;
-        PushSRStack(GRAMMAR_STATEMENT, 8, 6, pNode);
-        return 0;
-    }
-    if (nSubType == 8 && nLocation == 6) {
-        if (m_nTokenType != TOKEN_SEMICOLON) return -SCRIPT_ERROR_NO_SEMICOLON_AFTER_EXPRESSION;
-        ModifySRStackReturnTree(pNode);
-        return 0;
-    }
-    if (nSubType == 9 && nLocation == 2) {
-        if (m_nTokenType != TOKEN_LEFT_BRACKET) return -SCRIPT_ERROR_NO_LEFT_BRACKET_ON_EXPRESSION;
-        pNode = CreateScriptParseTreeNode(NODE_CONTINUE_TARGET, 0, 0);
-        CScriptParseTreeNode* pA = CreateScriptParseTreeNode(NODE_STATEMENT, 0, 0);
-        CScriptParseTreeNode* pB = CreateScriptParseTreeNode(NODE_STATEMENT, 0, 0);
-        CScriptParseTreeNode* pC = CreateScriptParseTreeNode(NODE_STATEMENT, pNode, pA);
-        CScriptParseTreeNode* pD = CreateScriptParseTreeNode(NODE_WHILE_CHOICE, pB, pC);
-        pNode = pD;
-        CScriptParseTreeNode* pE = CreateScriptParseTreeNode(NODE_WHILE_CONDITION, 0, 0);
-        CScriptParseTreeNode* pF = CreateScriptParseTreeNode(NODE_WHILE_BLOCK, pE, pNode);
-        CScriptParseTreeNode* pG = CreateScriptParseTreeNode(NODE_STATEMENT, pF, 0);
-        CScriptParseTreeNode* pH = CreateScriptParseTreeNode(NODE_STATEMENT, 0, pG);
-        PushSRStack(GRAMMAR_STATEMENT, 9, 3, pH);
-        return 0;
-    }
-    if (nSubType == 9 && nLocation == 3) {
-        if (m_nTokenType == TOKEN_SEMICOLON) {
-            PushSRStack(GRAMMAR_STATEMENT, 9, 5, pNode);
-            return 0;
-        }
-        PushSRStack(GRAMMAR_STATEMENT, 9, 4, pNode);
-        PushSRStack(GRAMMAR_BOOLEAN_EXPRESSION, 0, 0, 0);
-    }
-    if (nSubType == 9 && nLocation == 4) {
-        if (m_nTokenType != TOKEN_SEMICOLON) return -SCRIPT_ERROR_NO_SEMICOLON_AFTER_EXPRESSION;
-        pNode->m_pLeft = pReturnNode;
-        PushSRStack(GRAMMAR_STATEMENT, 9, 5, pNode);
-        return 0;
-    }
-    if (nSubType == 9 && nLocation == 5) {
-        if (m_nTokenType == TOKEN_SEMICOLON) {
-            CScriptParseTreeNode* pA = CreateScriptParseTreeNode(NODE_CONSTANT_INTEGER, 0, 0);
-            pA->m_nValue = 1;
-            CScriptParseTreeNode* pB = CreateScriptParseTreeNode(NODE_NON_VOID_EXPRESSION, pA, 0);
-            CScriptParseTreeNode* pC = CreateScriptParseTreeNode(NODE_INTEGER_EXPRESSION, pB, 0);
-            pNode->m_pRight->m_pLeft->m_pLeft->m_pLeft = pC;
-            PushSRStack(GRAMMAR_STATEMENT, 9, 7, pNode);
-            return 0;
-        }
-        PushSRStack(GRAMMAR_STATEMENT, 9, 6, pNode);
-        PushSRStack(GRAMMAR_BOOLEAN_EXPRESSION, 0, 0, 0);
-    }
-    if (nSubType == 9 && nLocation == 6) {
-        if (m_nTokenType != TOKEN_SEMICOLON) return -SCRIPT_ERROR_NO_SEMICOLON_AFTER_EXPRESSION;
-        pNode->m_pRight->m_pLeft->m_pLeft->m_pLeft = pReturnNode;
-        PushSRStack(GRAMMAR_STATEMENT, 9, 7, pNode);
-        return 0;
-    }
-    if (nSubType == 9 && nLocation == 7) {
-        if (m_nTokenType == TOKEN_RIGHT_BRACKET) {
-            PushSRStack(GRAMMAR_STATEMENT, 9, 9, pNode);
-            return 0;
-        }
-        PushSRStack(GRAMMAR_STATEMENT, 9, 8, pNode);
-        PushSRStack(GRAMMAR_BOOLEAN_EXPRESSION, 0, 0, 0);
-    }
-    if (nSubType == 9 && nLocation == 8) {
-        if (m_nTokenType != TOKEN_RIGHT_BRACKET) return -SCRIPT_ERROR_NO_SEMICOLON_AFTER_EXPRESSION;
-        pNode->m_pRight->m_pLeft->m_pRight->m_pRight->m_pRight->m_pLeft = pReturnNode;
-        PushSRStack(GRAMMAR_STATEMENT, 9, 9, pNode);
-        return 0;
-    }
-    if (nSubType == 9 && nLocation == 9) {
-        PushSRStack(GRAMMAR_STATEMENT, 9, 10, pNode);
-        PushSRStack(GRAMMAR_STATEMENT, 0, 0, 0);
-    }
-    if (nSubType == 9 && nLocation == 10) {
-        pNode->m_pRight->m_pLeft->m_pRight->m_pLeft->m_pLeft = pReturnNode;
-        ModifySRStackReturnTree(pNode);
-    }
-    if (nSubType == 10 && nLocation == 2) {
-        CScriptParseTreeNode* pA = CreateScriptParseTreeNode(NODE_DECLARATION, pReturnNode, 0);
-        CScriptParseTreeNode* pB = CreateScriptParseTreeNode(NODE_STATEMENT, pA, 0);
-        CScriptParseTreeNode* pC = CreateScriptParseTreeNode(NODE_STATEMENT_LIST, pB, 0);
-        PushSRStack(GRAMMAR_STATEMENT, 10, 3, pC);
-        PushSRStack(GRAMMAR_VARIABLE_DECLARATOR, 0, 0, pB);
-    }
-    if (nSubType == 11 && nLocation == 2) {
-        if (m_nTokenType != TOKEN_SEMICOLON) {
-            if (pReturnNode != 0 && m_nTokenType == TOKEN_LEFT_BRACKET) {
-                m_sUndefinedIdentifier = pReturnNode->m_sName;
-                return -SCRIPT_ERROR_UNDEFINED_IDENTIFIER;
-            }
-            return -SCRIPT_ERROR_NO_SEMICOLON_AFTER_EXPRESSION;
-        }
-        ModifySRStackReturnTree(pReturnNode);
-        return 0;
-    }
-    if (nSubType == 12 && nLocation == 2) {
-        if (m_nTokenType != TOKEN_COLON) return -SCRIPT_ERROR_NO_COLON_AFTER_DEFAULT_LABEL;
-        ModifySRStackReturnTree(pNode);
-        return 0;
-    }
-    if (nSubType == 13 && nLocation == 3) {
-        if (m_nTokenType != TOKEN_COLON) return -SCRIPT_ERROR_NO_COLON_AFTER_CASE_LABEL;
-        pNode->m_pLeft = pReturnNode;
-        ModifySRStackReturnTree(pNode);
-        return 0;
-    }
-    if ((nSubType == 14 || nSubType == 15) && nLocation == 2) {
-        if (m_nTokenType != TOKEN_SEMICOLON) return -SCRIPT_ERROR_NO_SEMICOLON_AFTER_STATEMENT;
-        ModifySRStackReturnTree(pNode);
-        return 0;
-    }
-    break;
-
 case GRAMMAR_TYPE_SPECIFIER:
     if (nSubType == 0 && nLocation == 0) {
         if (m_nTokenType == KEYWORD_VOID) {
@@ -877,7 +876,7 @@ case GRAMMAR_VARIABLE_DECLARATOR_TAIL:
         if (pNode != 0 && pNode->m_pLeft != 0 && pNode->m_pLeft->m_pLeft != 0) {
             CScriptParseTreeNode* p = pNode->m_pLeft->m_pLeft;
             pNew->m_nType = p->m_nType;
-            if (p->m_nType == NODE_TYPE_STRUCT)
+            if (pNew->m_nType == NODE_TYPE_STRUCT)
                 pNew->m_sName = p->m_sName;
         }
         CScriptParseTreeNode* pA = CreateScriptParseTreeNode(NODE_DECLARATION, pNew, 0);
@@ -936,6 +935,10 @@ case GRAMMAR_ARGUMENT_LIST_TAIL:
         PushSRStack(GRAMMAR_ARGUMENT_LIST_TAIL, 2, 3, pNew);
         PushSRStack(GRAMMAR_ARGUMENT_LIST_TAIL, 0, 0, 0);
     }
+    if (nSubType == 2 && nLocation == 3) {
+        pNode->m_pLeft = pReturnNode;
+        ModifySRStackReturnTree(pNode);
+    }
     break;
 
 case GRAMMAR_BOOLEAN_EXPRESSION:
@@ -983,7 +986,7 @@ case GRAMMAR_ASSIGNMENT_EXPRESSION:
     }
     if (nSubType == 1 && nLocation == 1) {
         if ((m_nTokenType >= TOKEN_MINUS_ASSIGN && m_nTokenType <= TOKEN_TRIPLE_SHIFT_RIGHT_ASSIGN) || m_nTokenType == TOKEN_ASSIGN) {
-            if (CheckForBadLValue(pReturnNode) != 0)
+            if (CheckForBadLValue(pReturnNode) == 1)
                 return -SCRIPT_ERROR_CANNOT_ASSIGN_TO_LEFT_SIDE;
             if (m_nTokenType == TOKEN_ASSIGN) {
                 CScriptParseTreeNode* pNew = CreateScriptParseTreeNode(NODE_ASSIGNMENT, 0, pReturnNode);
@@ -1044,6 +1047,7 @@ case GRAMMAR_CONDITIONAL_EXPRESSION:
             CScriptParseTreeNode* pA = CreateScriptParseTreeNode(NODE_CONDITIONAL_CHOICE, 0, 0);
             CScriptParseTreeNode* pB = CreateScriptParseTreeNode(NODE_CONDITIONAL_BLOCK, pNode, pA);
             PushSRStack(GRAMMAR_CONDITIONAL_EXPRESSION, 2, 3, pB);
+            PushSRStack(GRAMMAR_CONDITIONAL_EXPRESSION, 0, 0, 0);
             return 0;
         }
     } else if (nSubType == 2 && nLocation == 3) {
@@ -1074,6 +1078,12 @@ case GRAMMAR_LOGICAL_OR_EXPRESSION:
             PushSRStack(GRAMMAR_LOGICAL_AND_EXPRESSION, 0, 0, 0);
             return 0;
         }
+        if (nLocation == 3) {
+            pNode->m_pRight = pReturnNode;
+            ModifySRStackReturnTree(pNode);
+        } else {
+            ModifySRStackReturnTree(pReturnNode);
+        }
     }
     break;
 
@@ -1092,6 +1102,12 @@ case GRAMMAR_LOGICAL_AND_EXPRESSION:
             PushSRStack(GRAMMAR_LOGICAL_AND_EXPRESSION, 2, 3, pNew);
             PushSRStack(GRAMMAR_INCLUSIVE_OR_EXPRESSION, 0, 0, 0);
             return 0;
+        }
+        if (nLocation == 3) {
+            pNode->m_pRight = pReturnNode;
+            ModifySRStackReturnTree(pNode);
+        } else {
+            ModifySRStackReturnTree(pReturnNode);
         }
     }
     break;
@@ -1112,12 +1128,12 @@ case GRAMMAR_INCLUSIVE_OR_EXPRESSION:
             PushSRStack(GRAMMAR_EXCLUSIVE_OR_EXPRESSION, 0, 0, 0);
             return 0;
         }
-    }
-    if (nLocation == 3) {
-        pNode->m_pRight = pReturnNode;
-        ModifySRStackReturnTree(pNode);
-    } else {
-        ModifySRStackReturnTree(pReturnNode);
+        if (nLocation == 3) {
+            pNode->m_pRight = pReturnNode;
+            ModifySRStackReturnTree(pNode);
+        } else {
+            ModifySRStackReturnTree(pReturnNode);
+        }
     }
     break;
 
@@ -1137,12 +1153,12 @@ case GRAMMAR_EXCLUSIVE_OR_EXPRESSION:
             PushSRStack(GRAMMAR_BOOLEAN_AND_EXPRESSION, 0, 0, 0);
             return 0;
         }
-    }
-    if (nLocation == 3) {
-        pNode->m_pRight = pReturnNode;
-        ModifySRStackReturnTree(pNode);
-    } else {
-        ModifySRStackReturnTree(pReturnNode);
+        if (nLocation == 3) {
+            pNode->m_pRight = pReturnNode;
+            ModifySRStackReturnTree(pNode);
+        } else {
+            ModifySRStackReturnTree(pReturnNode);
+        }
     }
     break;
 
@@ -1196,6 +1212,12 @@ case GRAMMAR_EQUALITY_EXPRESSION:
             PushSRStack(GRAMMAR_EQUALITY_EXPRESSION, 2, 3, pNew);
             PushSRStack(GRAMMAR_RELATIONAL_EXPRESSION, 0, 0, 0);
             return 0;
+        }
+        if (nLocation == 3) {
+            pNode->m_pRight = pReturnNode;
+            ModifySRStackReturnTree(pNode);
+        } else {
+            ModifySRStackReturnTree(pReturnNode);
         }
     }
     break;
@@ -1328,6 +1350,12 @@ case GRAMMAR_ADDITIVE_EXPRESSION:
             PushSRStack(GRAMMAR_MULTIPLICATIVE_EXPRESSION, 0, 0, 0);
             return 0;
         }
+        if (nLocation == 3) {
+            pNode->m_pRight = pReturnNode;
+            ModifySRStackReturnTree(pNode);
+        } else {
+            ModifySRStackReturnTree(pReturnNode);
+        }
     }
     break;
 
@@ -1379,6 +1407,10 @@ case GRAMMAR_MULTIPLICATIVE_EXPRESSION:
 case GRAMMAR_UNARY_EXPRESSION:
     if (nSubType == 0 && nLocation == 0) {
         switch (m_nTokenType) {
+        default:
+            PushSRStack(GRAMMAR_UNARY_EXPRESSION, 6, 1, 0);
+            PushSRStack(GRAMMAR_POSTFIX_EXPRESSION, 0, 0, 0);
+            break;
         case TOKEN_MINUS:
             PushSRStack(GRAMMAR_UNARY_EXPRESSION, 1, 1, CreateScriptParseTreeNode(NODE_NEGATE, 0, 0));
             PushSRStack(GRAMMAR_POSTFIX_EXPRESSION, 0, 0, 0);
@@ -1399,10 +1431,6 @@ case GRAMMAR_UNARY_EXPRESSION:
             PushSRStack(GRAMMAR_UNARY_EXPRESSION, 5, 1, CreateScriptParseTreeNode(NODE_PRE_DECREMENT, 0, 0));
             PushSRStack(GRAMMAR_POSTFIX_EXPRESSION, 0, 0, 0);
             return 0;
-        default:
-            PushSRStack(GRAMMAR_UNARY_EXPRESSION, 6, 1, 0);
-            PushSRStack(GRAMMAR_POSTFIX_EXPRESSION, 0, 0, 0);
-            break;
         }
     }
     if (nSubType >= 1 && nSubType <= 5 && nLocation == 1) {
@@ -1424,14 +1452,14 @@ case GRAMMAR_POSTFIX_EXPRESSION:
     }
     if ((nSubType == 1 && nLocation == 2) || nLocation == 4) {
         if (m_nTokenType == TOKEN_MINUS_MINUS) {
-            CScriptParseTreeNode* pNew = CreateScriptParseTreeNode(NODE_POST_DECREMENT, pReturnNode, 0);
+            CScriptParseTreeNode* pNew = CreateScriptParseTreeNode(NODE_POST_DECREMENT, 0, 0);
             if (nLocation == 4) { pNew->m_pLeft = pNode; pNode->m_pRight = pReturnNode; }
             else pNew->m_pLeft = pReturnNode;
             ModifySRStackReturnTree(pNew);
             return 0;
         }
         if (m_nTokenType == TOKEN_PLUS_PLUS) {
-            CScriptParseTreeNode* pNew = CreateScriptParseTreeNode(NODE_POST_INCREMENT, pReturnNode, 0);
+            CScriptParseTreeNode* pNew = CreateScriptParseTreeNode(NODE_POST_INCREMENT, 0, 0);
             if (nLocation == 4) { pNew->m_pLeft = pNode; pNode->m_pRight = pReturnNode; }
             else pNew->m_pLeft = pReturnNode;
             ModifySRStackReturnTree(pNew);
@@ -1470,25 +1498,6 @@ case GRAMMAR_POSTFIX_EXPRESSION:
 case GRAMMAR_PRIMARY_EXPRESSION:
     if (nSubType == 0 && nLocation == 0) {
         switch (m_nTokenType) {
-        case TOKEN_NUMBER:
-        case TOKEN_FLOAT:
-        case TOKEN_STRING:
-        case TOKEN_HEX_NUMBER:
-        case KEYWORD_OBJECT_SELF:
-        case KEYWORD_OBJECT_INVALID:
-        case TOKEN_LEFT_SQUARE:
-            PushSRStack(GRAMMAR_PRIMARY_EXPRESSION, 2, 1, 0);
-            PushSRStack(GRAMMAR_CONSTANT, 0, 0, 0);
-            return 0;
-
-        case TOKEN_VARIABLE: {
-            pNode = CreateScriptParseTreeNode(NODE_VARIABLE, 0, 0);
-            m_szTokenText[m_nTokenLength] = 0;
-            pNode->m_sName.Format(const_cast<char*>("%s"), m_szTokenText);
-            ModifySRStackReturnTree(pNode);
-            return 0;
-        }
-
         case TOKEN_INTEGER_IDENTIFIER:
         case TOKEN_FLOAT_IDENTIFIER:
         case TOKEN_STRING_IDENTIFIER:
@@ -1515,6 +1524,25 @@ case GRAMMAR_PRIMARY_EXPRESSION:
             } else {
                 PushSRStack(GRAMMAR_PRIMARY_EXPRESSION, 1, 2, p2);
             }
+            return 0;
+        }
+
+        case TOKEN_NUMBER:
+        case TOKEN_FLOAT:
+        case TOKEN_STRING:
+        case TOKEN_HEX_NUMBER:
+        case KEYWORD_OBJECT_SELF:
+        case KEYWORD_OBJECT_INVALID:
+        case TOKEN_LEFT_SQUARE:
+            PushSRStack(GRAMMAR_PRIMARY_EXPRESSION, 2, 1, 0);
+            PushSRStack(GRAMMAR_CONSTANT, 0, 0, 0);
+            break;
+
+        case TOKEN_VARIABLE: {
+            pNode = CreateScriptParseTreeNode(NODE_VARIABLE, 0, 0);
+            m_szTokenText[m_nTokenLength] = 0;
+            pNode->m_sName.Format(const_cast<char*>("%s"), m_szTokenText);
+            ModifySRStackReturnTree(pNode);
             return 0;
         }
 
@@ -1571,13 +1599,19 @@ case GRAMMAR_PRIMARY_EXPRESSION:
 case GRAMMAR_CONSTANT:
     if (nSubType == 0 && nLocation == 0) {
         switch (m_nTokenType) {
+        case TOKEN_STRING:
+            pNode = CreateScriptParseTreeNode(NODE_CONSTANT_STRING, 0, 0);
+            m_szTokenText[m_nTokenLength] = 0;
+            pNode->m_sName.Format(const_cast<char*>("%s"), m_szTokenText);
+            ModifySRStackReturnTree(pNode);
+            return 0;
         case TOKEN_NUMBER: {
             // For a decimal literal, m_nValue accumulates the digits; a leading '-' sets the sign
             // flag.
             CScriptParseTreeNode* pNew = CreateScriptParseTreeNode(NODE_CONSTANT_INTEGER, 0, 0);
             pNew->m_nValue = 0;
             int nSign = 1;
-            for (int i = 0; i < m_nTokenLength; i++) {
+            for (i = 0; i < m_nTokenLength; i++) {
                 if (m_szTokenText[i] == '-') {
                     nSign = -1;
                 } else {
@@ -1595,19 +1629,13 @@ case GRAMMAR_CONSTANT:
             pNode->m_fValue = ParseFloatFromTokenString();
             ModifySRStackReturnTree(pNode);
             return 0;
-        case TOKEN_STRING:
-            pNode = CreateScriptParseTreeNode(NODE_CONSTANT_STRING, 0, 0);
-            m_szTokenText[m_nTokenLength] = 0;
-            pNode->m_sName.Format(const_cast<char*>("%s"), m_szTokenText);
-            ModifySRStackReturnTree(pNode);
-            return 0;
         case TOKEN_HEX_NUMBER: {
             // For a hex literal, the scan starts after an "0x" prefix and accepts lowercase hex.
             CScriptParseTreeNode* pNew = CreateScriptParseTreeNode(NODE_CONSTANT_INTEGER, 0, 0);
             m_szTokenText[m_nTokenLength] = 0;
             pNew->m_nValue = 0;
             int nValue = 0;
-            for (int i = 2; i < m_nTokenLength; i++) {
+            for (i = 2; i < m_nTokenLength; i++) {
                 int nChar = m_szTokenText[i];
                 int nDigit;
                 if (nChar >= '0' && nChar <= '9')
@@ -1706,6 +1734,11 @@ int CScriptCompilerInternal::AddUserDefinedIdentifier(CScriptParseTreeNode* pNod
 
     int nDeclType = pNode->m_pLeft->m_pLeft->m_pLeft->m_nType;
     switch (nDeclType) {
+    default:
+        if (static_cast<unsigned int>(nDeclType - NODE_TYPE_ENGINE_STRUCTURE0) > 9)
+            return -SCRIPT_ERROR_PARSING_FUNCTION_DECLARATION;
+        m_pIdentifierList[m_nIdentifierCount].m_nReturnType = nDeclType + (TOKEN_ENGINE_STRUCTURE0_IDENTIFIER - NODE_TYPE_ENGINE_STRUCTURE0);
+        break;
     case NODE_TYPE_INT:
         m_pIdentifierList[m_nIdentifierCount].m_nReturnType = TOKEN_INTEGER_IDENTIFIER;
         break;
@@ -1724,11 +1757,6 @@ int CScriptCompilerInternal::AddUserDefinedIdentifier(CScriptParseTreeNode* pNod
         break;
     case NODE_TYPE_VOID:
         m_pIdentifierList[m_nIdentifierCount].m_nReturnType = TOKEN_VOID_IDENTIFIER;
-        break;
-    default:
-        if (static_cast<unsigned int>(nDeclType - NODE_TYPE_ENGINE_STRUCTURE0) > 9)
-            return -SCRIPT_ERROR_PARSING_FUNCTION_DECLARATION;
-        m_pIdentifierList[m_nIdentifierCount].m_nReturnType = nDeclType + (TOKEN_ENGINE_STRUCTURE0_IDENTIFIER - NODE_TYPE_ENGINE_STRUCTURE0);
         break;
     }
     m_pIdentifierList[m_nIdentifierCount].m_nActionId = -1;
@@ -2005,6 +2033,7 @@ void CScriptCompilerInternal::DeleteCompileStack()
 // handlers.
 int CScriptCompilerInternal::ParseSource(char* pSource, int nLength)
 {
+    int nLoop;
     if (m_nIdentifierCount == 0)
     {
         int nResult = ParseIdentifierFile();
@@ -2031,7 +2060,7 @@ int CScriptCompilerInternal::ParseSource(char* pSource, int nLength)
             if (nResult < 0)
                 return PrintParseSourceError(nChar, nResult);
 
-            for (int nLoop = nResult; nLoop >= 0; nLoop--)
+            for (nLoop = nResult; nLoop >= 0; nLoop--)
             {
                 if (nChar == '\n')
                 {

@@ -9,6 +9,48 @@ instead, and are not engine bugs. An entry with a fix says **Fixed under `K2_FIX
 maximum; K1 Android's 40 fps is not the reference). A per-frame quantity that a fix rescales is
 rescaled to its size at 60 fps, so nothing changes at the default 60 fps lock.
 
+## `StallServerCode` — a failed save-game load leaves the load screen up and input off for good
+
+- **Where:** `CClientExoAppInternal::StallServerCode` @0x46f874 (inlined into `MainLoop` at
+  0x46df2c). When the server reports a load error (`DealWithLoadGameError`, e.g. code 4 from
+  `CSWSModule::LoadModuleInProgress` when the area's `.are` cannot be demanded), the client's next
+  stall frame calls `ShutDownToMainMenu`, which destroys the server and re-displays the main menu,
+  but nothing calls `HideLoadScreen` or `EnableInput` on this path: only the area-ready branch of
+  `MainLoop` does. The load screen stays drawn over the menu and `m_bInputDisabled` stays 1
+  (set by the save/load panel's `DisableInput` when the load started).
+- **Impact:** a save whose module cannot load (v2587: `000108` and `000105` in
+  `gamedir-android/saves`, whose `101per.sav` has no `101per.are` and an uninitialised third key)
+  hangs the game on the load bar; only a force quit gets out.
+- **Confirmation:** `StallServerCode`, `ShutDownToMainMenu`, `DisplayMainMenu`,
+  `DealWithLoadGameError` and `LoadModuleInProgress` are all K2 arm64 MATCH, and the image's
+  inlined copy in `MainLoop` (0x46df2c-0x46df50) is the same `m_bStallFinished` / `ShutDownToMainMenu`
+  sequence with no hide.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** `StallServerCode` calls `HideLoadScreen(0, 1, 0)` and
+  `EnableInput()` before `ShutDownToMainMenu` (both games). Measured v2587 on the K2 ASan host
+  build: save 108 now returns to a usable main menu, and save 109 then loads from it.
+
+## `CServerExoAppInternal::LoadModule` — a module change with too little free disk hangs on the load screen
+
+- **Where:** `LoadModule` (K2 @0x5fdc30, `UnloadModule` at 0x5fdd64; K1 @0x53f784, `UnloadModule` at 0x53f8b4) sets
+  `m_loadingModule` (+0x108) to 1 and unloads the current module FIRST, then compares
+  `CURRENTGAME:`'s free space with the next module file's size. When the space is short it sends
+  `SendServerToPlayerSaveLoad_Status(pPlayer, 1, 1)` and returns 0 (K2 0x5fe924, K1 0x5402bc). On a
+  transition `pPlayer` is 0 (`StartNewModule` -> `ExecuteLoadModule(name)` -> `LoadModule(name, 0)`), and
+  that sender returns at once for a null player, so nothing is sent. `StartNewModule` ignores the result
+  (K2 0x5ff008, K1 0x540930), `m_loadingModule` is never reset on this path, and `m_flag` is never set, so
+  the client never starts its stall loop.
+- **Impact:** the game sits on the "Saving" load screen for good, with no server module and every later
+  `StartNewModule` refused (`m_loadingModule == 1`). Reached only when free space is below the module
+  file's size (527,197 B for `003EBO`), i.e. a nearly full device. The not-found return (`SaveLoad_Status`
+  code 3) cannot be reached from a transition, because `StartNewModule` checks the same `MODULES:` `.mod` / `.rim`
+  before unloading.
+- **Confirmation:** played v2918 on the K2 ASan host (`tools/k2/play/dsk.lldb` zeroes `freeSpace` at the
+  test, then `con:warp+003EBO`): the load screen stayed up for 2+ minutes while frames advanced, with no
+  ASan report (ledger `docs/prep/ledger_v2918.md`). Both images have the same order and the same ignored
+  result.
+- **Not fixed.** A fix would have to route this into the load-error path (`DealWithLoadGameError` ->
+  `StallServerCode` -> `ShutDownToMainMenu`) and needs a design decision.
+
 ## `ExecuteCommandHasLineOfSight` — the "no area" arm pushes its answer and then calls through a NULL `this`
 
 - **Where:** `CSWVirtualMachineCommands::ExecuteCommandHasLineOfSight` @0x584630. When the script
@@ -639,19 +681,20 @@ comment. Do NOT "fix" these — matching them exactly is the point.
 
 - **Where:** `_ZN12CSWCCreature20EvaluateNewWayPointsEiP6VectoriRKS0_` (0x49986c), the arm that
   scans `pPoints[1..nCount-1]` for the first way-point with a clear TestDirectLine from the
-  creature's position and drops everything before it. On a hit at scan index `i` (0-based over
-  `pPoints+1`), it allocates `nCount - i` Vectors and copies `nCount - i` elements starting AT
-  the clear point `pPoints[i+1]` (disasm: `subs w8, w20, w24` for the count, the running source
-  pointer `x23` for the start, `memcpy(pNew, x23, (nCount-i)*12)` at 0x499b3c-0x499b48). The
-  source array's last valid element is `pPoints[nCount-1]`, but the copy reads through index
-  `i+1 + (nCount-i) - 1 = nCount` — 12 bytes past the end of the caller's array. The intended
-  "keep from the clear point onward" count is `nCount - i - 1`.
+  creature's position and drops everything before it. On a hit at index `i` (1..nCount-1), it
+  allocates `nCount - i + 1` Vectors and copies that many elements starting AT the clear point
+  `pPoints[i]` (disasm: `subs w8, w20, w24` for the count, the running source pointer `x23` for
+  the start, `memcpy(pNew, x23, (nCount-i+1)*12)` at 0x499b3c-0x499b48; the K2 armv7 image
+  computes `(nCount + 1) - i`). The source array's last valid element is `pPoints[nCount-1]`, but
+  the copy reads through index `i + (nCount-i+1) - 1 = nCount` — 12 bytes past the end of the
+  caller's array. The intended "keep from the clear point onward" count is `nCount - i`.
 - **Impact:** a genuine 12-byte heap over-read in the shipped build; the over-read element
   becomes the new list's last way-point, so the creature may walk to garbage coordinates
   transiently (until the next evaluation rebuilds the list).
 - **Reproduction:** K1 host ASan, `lev_m40aa` guard-room fight (v2297 smoke leg): a 60-byte `memcpy` read starting
   48 bytes into a 96-byte way-point array (`HandleServerToPlayerCreatureUpdate_Update`'s `new Vector[8]`).
-- **Fixed under `K2_FIX_ENGINE_BUGS`:** `nNewCount = nCount - i - 1` (`src/game/clientcore/nwccreature.cpp`).
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** `nNewCount = nCount - i` (`src/game/clientcore/nwccreature.cpp`; the scan index
+  counts from 1 since v2456).
 
 ## `CSWCArea::RestartMiniGame` — the new minigame object leaks when `Load()` fails
 
@@ -1430,6 +1473,31 @@ comment. Do NOT "fix" these — matching them exactly is the point.
   whose OBJECT_SELF has already been destroyed (the command is reachable from a delayed action)
   crashes here rather than answering 0. The macOS build has the same shape.
 
+## `CGuiInGame::IsAnimationPlayingInDialog` / `UpdateShotCamera` — call through the lookup of a dialog participant that may be gone (both games)
+
+- **Where:** K1 @0x242900, K2 @0x3535ac (`IsAnimationPlayingInDialog`, MATCH both games), and the camera's
+  participant A / B in `UpdateShotCamera`. `GetGameObject(id)->AsSWCCreature()` / `->AsSWCObject()`: the vptr load runs
+  on the raw lookup. The anim list comes from the node's `AnimList`; a participant the server cannot find is sent as
+  `OBJECT_INVALID` (`CSWSDialog`, "dialogue can't find object"), and the client's `GetGameObject(OBJECT_INVALID)` is
+  0. The server polls `IsAnimationPlayingInDialog` every dialog tick while the node's `WaitFlags` has bit 4
+  (`IsDialogDelay`), so such a node, or one whose participant a node script destroyed, crashes. Shot type 5 reuses
+  the previous node's A / B ids.
+- **Reach (v2859):** K1: none (no K1 `.dlg` node sets `WaitFlags` bit 4: values 0 / 1 / 8 / 9 only). K2: 31 nodes
+  (`/tmp/v2859/dw_k2.txt`), all cutscenes whose actors are spawned for the scene (`231sntry`'s Atton / Kreia are
+  spawned and validated by `a_231enter`): latent. Mechanism played on the K1 ASan host (lldb: a one-entry list holding
+  `OBJECT_INVALID` → `EXC_BAD_ACCESS` at 0; fixed build returns).
+- **Fix:** under `K2_FIX_ENGINE_BUGS` the lookups are null-tested (a missing participant counts as not animating /
+  not found).
+
+## `CSWVirtualMachineCommands::ExecuteCommandChangeObjectAppearance` (K2) — calls through the object lookup with no null check
+
+- **Where:** K2 @0x5817c0 (K2-only command 850). `GetGameObject(oidObject)->AsSWSCreature()`: the vptr load
+  (`ldr x8, [x0]`) runs on the raw lookup result, so a script passing `OBJECT_INVALID` or a destroyed object crashes
+  instead of doing nothing. Same shape as `TakeGoldFromCreature` above.
+- **Reach (v2858):** latent. The data has three callers: `107per` `a_kreia_cut` (tests `GetIsObjectValid` on the
+  spawned Kreia first), `153har` `a_sion_cut2` and `904mal` `a_kreia_fight` (`GetObjectByTag("kreia")` in scenes
+  where Kreia is present). Not changed.
+
 ## `CSWVirtualMachineCommands::ExecuteCommandActionJumpToPoint` — reads the area's object id BEFORE null-checking the area
 
 - **Where:** @0x5632c8. `GetArea()`'s result is converted to its CGameObject base and
@@ -2147,6 +2215,18 @@ for that block. The object itself is also left duplicated at index 0.
   which is presumably why it never showed.
 - **Status:** transcribed verbatim (found v2101, list C of the asymmetry-note read); no fix yet.
 
+## `ExecuteCommandGetInPersistentObject` — the scan loops do not advance past a failed lookup
+
+- **Where:** all three scan loops (encounter, area of effect, trigger) of
+  `CSWVirtualMachineCommands::ExecuteCommandGetInPersistentObject`, both games (K2 armv7 0x40e0dc /
+  0x40e1fe: the `GetGameObject(...) != SUCCESS` and `pCandidate == 0` branches go back to the loop
+  head without the `adds rN, #0x1` the type-mismatch path runs).
+- **Impact:** if an id in the area's `m_aObjectsByX` no longer resolves to a live object, the script
+  command loops forever on that index and the server thread hangs. The array is kept in step with
+  object add / remove, so a stale id should not occur in practice.
+- **Status:** transcribed verbatim (found v2455 while reading the loops for the found-flag rewrite);
+  no fix yet.
+
 ## v2102 "the orig's own" note read — original-game bugs reported (orig addresses; details in `docs/prep/orignote_v2102_{a,c,d}.md`)
 
 Reported by the read-only note read and transcribed as the orig has them. Each was read on the orig by
@@ -2483,6 +2563,19 @@ those paths).
   Advanced Options button too.
 - **Fixed under `K2_FIX_ENGINE_BUGS`:** with the checkbox unavailable, `m_bFrameBuffer` carries the
   current `preferPerfToVisual` instead of 0, so closing the page leaves it as it was.
+
+## K1: "Default" on the Graphics Options page recurses until the stack overflows
+
+- **Where:** KOTOR 1 `CSWGuiOptionsGraphics::HandleInputEvent` @0x37da9c (libKOTOR.so). `OnDefault` @0x37d690 calls
+  `HandleInputEvent(INPUTEVENT_GUI_Y, 1)`; that arm (0x37dc18) runs `SetUpOptions` @0x37d83c, which with High quality
+  graphics on (`preferPerfToVisual` 0) makes the brightness slider the active control (0x37d9f0-0x37da04), and then
+  falls to `CSWGuiPanel::HandleInputEvent` @0x624bd8, which hands the same Y to the active control. The slider's own Y
+  event is `OnDefault` (constructor, 0x37cbe0-0x37cbf8): back to the top, for ever. Feedback's and Sound's Y arms return before
+  the base call; this one does not.
+- **Impact:** pressing Default on the page (or Y with the slider focused) with High quality graphics on crashes the game.
+  With it off the focus goes to `CB_GRASS`, which has no Y event, and nothing happens. Found v2939 by the input monkey.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** the Y arm returns after `SetUpOptions`, like the two siblings. K2 is not affected:
+  its `OnDefault` does not go through `HandleInputEvent`.
 
 ## K1: New Game is silent (character generation, and the main menu after Cancel)
 
@@ -2912,14 +3005,6 @@ harmless value there, the x64 cl.exe build does not.
   per line, and the peek at `**ppData` itself can be past the end (ASan heap-buffer-overflow, K1
   MANM26AA placeables).
 - **Fixed under `K2_FIX_ENGINE_BUGS`:** the peek checks the count and the skip decrements it.
-
-## `CGuiInGame::DialogNodeSpanningTextParse` — the last segment reads past the text's terminator
-
-- **Where:** after storing a segment that ended at the terminator (no `##` after it), the parser
-  tests `buf[i + 1]` and `buf[i + 2]` before its own `!isDelim` exit, one and two bytes past the end
-  of the copied text; a non-zero byte there sends it on parsing heap junk as further spans (ASan
-  heap-buffer-overflow, K1 STUNT_06).
-- **Fixed under `K2_FIX_ENGINE_BUGS`:** a segment that ended at the terminator finishes the parse.
 
 ## `CSWSEncounter::BuildInitialSpawnList` (K1) — two reads outside the spawn-point table decide what spawns
 
@@ -3396,14 +3481,12 @@ code-identical) unless it says otherwise.
   ("Kept as in the source").
 - **Fixed under `K2_FIX_ENGINE_BUGS`:** `&& pSpell != 0`.
 
-## `CScriptCompilerInternal::CompileFile` — the parse-error path releases the wrong include slot
+## `CScriptCompilerInternal::CompileFile` — the parse-error path's include slot is RIGHT (retracted, v2941)
 
-- **Where:** @0x7ea618 (K2): success path `ldr x0,[x8,#0x250]` (slot depth-1), error path `ldr x0,[x8,#0x298]`
-  (slot depth) after `m_nIncludeFileDepth++`.
-- **Impact:** a nested-include compile error releases the NEXT level's resource (never demanded, or stale) and at
-  the 16th level indexes one past `m_includeFiles[16]`. The error path also never decrements the depth (left as is).
-  Script compiler only.
-- **Fixed under `K2_FIX_ENGINE_BUGS`:** releases slot depth-1.
+- **Where:** @0x7ea618 (K2): success path `ldr x0,[x8,#0x250]` (slot depth-1), error path `ldr x0,[x8,#0x298]` (slot depth).
+- `ParseSource`'s error path (`PrintParseSourceError` -> `CleanUpDuringCompile`) has already decremented `m_nIncludeFileDepth`, so slot depth is
+  the failing file. The old `K2_FIX_ENGINE_BUGS` gate (slot depth-1) read entry -1 for the top-level script and left its resource demanded: the
+  next `RebuildTable` wrote through the freed `CResNSS` (ASan, K1). The gate is removed; not an engine bug.
 
 ## `CScriptCompilerInternal` symbolic listing — `CONSTS %04x` gets a 64-bit length
 
@@ -3901,6 +3984,115 @@ code-identical) unless it says otherwise.
 - **Confirmation:** same loop bound and argument in both games. Not fixed: iterating `1u << i`
   would also count the inactive weapon set and the creature slots, so the intended set is unclear.
 
+## Shield Breaker strips every second shield; a row-0 shield lets shields stack
+
+- **Where:** `CSWSEffectListHandler::OnApplyDestroyShields` (K2 only; MATCH in both lanes): `for (…; i++)` over the
+  damage-resistance effects with `RemoveEffectById` on each shield (integer 4 = 1). The removal takes the shield out
+  of the list at once, so the next shield slides into slot `i` and is skipped.
+- **Why two shields exist:** `OnApplyForceShield` replaces the old shield only when the client's `GetForceShield()`
+  is non-zero, and that returns the first force-shield effect's `forceshields.2da` ROW; row 0
+  (`SHIELD_DROID_ENERGY_1`) reads as "no shield", so a second shield stacks on it (as in K1, v2637 / v2638; not
+  fixed, image behaviour).
+- **Impact (staged v2820, `docs/prep/ledger_v2820.md`):** row 0 + row 0 → one shield left after the strip; row 0 +
+  row 6 → row 6 left; three row-0 shields → the middle one left. Shield Breaker (feat 220) is Bao-Dur's alone, so the
+  case is Bao-Dur hitting a droid that has raised a row-0 shield twice.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** the index advances only when nothing was removed. Re-staged: every shield,
+  its visual and its marker removed in all four stages.
+- **Played v2822 (fixed build, `docs/prep/ledger_v2822.md`):** the PC given feat 220 (stand-in for Bao-Dur) used
+  Shield Breaker from the GUI action menu on a droid holding three stacked shields (rows 0, 6, 0): the hit stripped
+  all three and their markers.
+
+## A temporary-HP pool after an emptied one is skipped, and then never absorbs
+
+- **Where:** `CSWSCreature::DoDamage` (K2 arm64 0x637ce0, K1 the same; MATCH in all lanes): the absorb loop removes
+  an emptied pool with `RemoveEffectById` and advances (`add x28, x28, #1`), skipping the next pool. That pool's
+  value is also missing from `nRemaining`, which is stored as `m_hitPointBonus`; the absorb runs only while that
+  bonus is above 0.
+- **Impact (staged v2820):** pools 10 and 20, a 15-point hit: the 10 pool goes, 5 damage reaches HP, and the bonus
+  reads 0 with the 20 pool still on the creature; the next 12-point hit went straight to HP (41 → 36 → 24). Two
+  pools come from a battle stim plus Master Fury (spell 166) or Wookiee Rage III (273), whose `k_sp1_generic` arms
+  apply temporary HP without testing the stims. Two stims do NOT stack: `k_sup_comshots`' gate subroutine (1428,
+  called at 58) refuses 75 / 76 / 77 while any of them is active, and the second stim is spent for nothing (played
+  v2821; v2820 had read the listing from offset 1251 and missed the call).
+- **Played v2821 (fixed build, GUI stim + cast Master Fury):** pools stim 8 then Fury 6 (bonus 14); the droid's
+  first hit was 8: the stim pool and its linked effects went, the Fury pool stayed counted (bonus 6). On the shipped
+  loop the bonus would have read 0.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** after a removal the scan restarts at the first temporary-HP effect and
+  recounts what is left (a stim's pool shares its id with linked attack / damage effects that sort before it, so a
+  removal can shift the list by more than one). Re-staged: 10 + 20 against 15 then 12 leaves 15 then 3 with HP
+  untouched, linked or not; 5 + 5 + 20 against 12 leaves 18.
+
+## A stale cached first-effect index hides penalties (both games)
+
+- **Where:** `CSWSCreature::UpdateEffectPtrs` (MATCH in all four lanes) caches, per effect family, the index of the
+  first effect of that subtype in the sorted `m_effects` (`m_iFirstAttackIncrease`, `m_iFirstACIncrease`, …). It only
+  writes an index when the family is present; when the family's last effect goes, the old index stays. The consumers
+  that walk TWO subtypes from one index then start in the wrong place: `GetTotalEffectBonus` and its siblings start
+  at `m_iFirstXIncrease` and also sum the DECREASE run after it (attack 10 / 11, damage 13 / 14, AC 48 / 49, saving
+  throw, skill, ability), as do the blindness + miss-chance, ultravision + true-seeing, walk-animation +
+  movement-limit walks (`tools/abkit/firstidx.py` lists them).
+- **Trigger:** a family's increase run ends (a stim or buff expires) and then any lower-subtype effect is removed
+  (an item unequipped, a stun or resistance ending): the decreases slide below the stale index and the walk skips
+  them; if the list shrinks below the index the whole family is skipped (`m_iFirstX < m_effects.m_count` guard).
+  Until a new effect of that increase family arrives, the creature's penalties of that family are partly or wholly
+  ignored.
+- **Impact (played v2824, `docs/prep/ledger_v2824.md`):** the Exile, whose equipped vibrosword carries two −1 attack
+  decreases, given a damage-resistance filler and an attack increase +2 by lldb: total 0; increase removed: −2;
+  filler removed: **−1** (index left at 3, the decreases at 2 / 3).
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** each index is set to the first effect whose subtype is ≥ the family's (a lower
+  bound), the same value as before whenever the family is present. Fixed build, same stage: −2 at the end, index 2.
+  `m_iFirstTempHitPoints` is never written (always 0) in either version: its walk is slower, not wrong.
+- **Played naturally (v2825, `docs/prep/ledger_v2825.md`):** through the GUI only, on the Exile at Peragus: a Battle
+  Stimulant used from the inventory (attack +1 at index 2), its 120 s left to run out, then the Survey Gear (head,
+  sonic resistance = subtype 2) unequipped on the equip screen. Shipped index (`nwscreature.cpp` alone compiled without
+  the fix): index stays 2, attack total −1 instead of −2, and the equip screen's attack modifier reads **+2** where it
+  read +1 before the helmet came off. Fixed build: index 1, total −2, the screen stays +1.
+- **K1 (v2826, `docs/prep/ledger_v2826.md`):** K1 data has no reachable penalty item (only the unplaced forearm bands
+  `g_i_frarmbnds10`-`21` carry one), so the penalty was an lldb STR −2 stand-in; the rest through the GUI on Game 6:
+  Adrenal Strength (+4, 120 s) used and left to expire, then the Prototype Vibroblade (two damage increases, subtype
+  13) unequipped. Shipped index (K1 `nwscreature.cpp` alone without the fix): index stays 2 with two effects left, the
+  decrease at 0 is skipped, and the character screen shows **Strength 10 with modifier −1** (the modifier was cached
+  while the stat was 8; read, not played: the next STR effect change re-runs `UpdateSTRModifier` from the stale walk, which would drop the −1 from combat as well). Fixed: index 0,
+  Strength 8 / −1.
+
+## A second Mind Trick / Droid Trick survives the break
+
+- **Where:** `CSWSCreature::RemoveMindTrickEffects` (K2 only; MATCH in all lanes): `for (…; i++)` over the set-state
+  effects with `RemoveEffectById` on each mind-trick (18) / droid-scramble (19) one; the next slides into `i` and is
+  skipped. Called on damage, on the attacked event and when the tricked creature perceives an enemy within √10 m.
+- **Why two exist:** `k_sp1_generic`'s family gate for Mind Trick (181), Beast Trick (182) and Droid Trick (201)
+  tests only Confusion (200), Beast Confusion (184) and Droid Confusion (269), never the cast spell itself, and
+  `OnApplySetState` keeps a second set-state effect. Casting the trick twice gives two.
+- **Impact (played v2822, `docs/prep/ledger_v2822.md`):** a droid with two scrambles, brought within 2 m of the PC:
+  the first perception pass removed one and the droid stayed scrambled (state 19) until the next pass. A hit breaks
+  only one trick the same way.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** the scan restarts after a removal. Fixed build: one pass removes both.
+- **v2823 (`docs/prep/ledger_v2823.md`):** the damage path played on the fixed build: two scrambles on the droid 6 m
+  from the PC (outside the perception break), a Shock (spell 43) for 3: `OnApplyDamage` was the first remover and
+  took both in one pass (scrambles 2 → 0, state 19 → 0). The family table (`tools/k2/play/ncsfam.py`) gates every
+  `k_sp1_generic` spell on a STRONGER tier only, so every same-tier recast stacks; the only engine loop that strips a
+  stacked set-state in one pass is this one (`OnRemoveSetState` re-derives the best state correctly).
+
+## `OnRemoveTrueSeeing` re-applies a blindness effect it has just freed; with real blindness both vision handlers loop forever
+
+- **Where:** `CSWSEffectListHandler::OnRemoveTrueSeeing` (K2 arm64 0x6677a8-0x6677c0, K1 0x47dc78-0x47dc90) walks the
+  creature's blindness effects (subtype 73) and calls `RemoveEffect(pOther)` then `ApplyEffect(pOther)` on the same
+  pointer (`x20` in both images). `OnRemoveBlindness` returns `DELETE_EFFECT`, so `RemoveEffect` has freed it.
+  `OnRemoveUltraVision` (K2 0x667548) copies the effect first (`CopyEffect`, then remove, then apply the copy).
+- **Second defect, both handlers:** a re-applied blindness with integer 0 = 16 (`EffectBlind`; darkness is 8) makes
+  `OnApplyBlindness` add its companion effects, among them a vision effect (subtype 69) that sorts before the
+  blindness group. The group shifts right by one, the loop's `j++` lands on the re-applied effect again, and the loop
+  never ends.
+- **Impact (staged v2819 on the K2 ASan host, `docs/prep/ledger_v2819.md`):** a blindness (16) and a true-seeing
+  effect given to the PC by lldb, then the true-seeing effect removed: ASan `heap-use-after-free` in `ApplyEffect`
+  called from `OnRemoveTrueSeeing`. With only the copy (as `OnRemoveUltraVision`), the same removal spun the server
+  loop at 100 % CPU. Not reached by the shipped data: true seeing comes only from `k_sp1_generic`'s Enhanced Senses
+  (spells row 59) and no item; `EffectBlind` is applied only by Peragus `a_droid_blind` to the assassin droids (no
+  Enhanced Senses); no script in either game applies ultravision or darkness, and K1's scripts apply no blindness.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** both handlers list the blindness effects first, then copy, remove and
+  re-apply each once (`ReapplyBlindness`). Re-staged: true seeing and ultravision each removed cleanly over one and
+  two blindness effects, vision flags 16, no ASan report.
+
 ## `OnRemoveTrueSeeing` rebuilds the ULTRAVISION bit instead of TRUE SEEING
 
 - **Where:** `CSWSEffectListHandler::OnRemoveTrueSeeing` @0x6676d0 (K1 @0x47db98). It clears
@@ -4171,16 +4363,887 @@ code-identical) unless it says otherwise.
   other `MusicDay = 14` areas. Dantooine's row 16 keeps playing. Reported on the Windows host build, 2026-11-07.
 - **Fixed under `K2_FIX_ENGINE_BUGS`:** the early return is compiled out, so the night track plays as on PC.
 
-## `CAurTexture::GetClamp` (both games) — portraits wrap, so their top edge filters in their bottom row
+## GUI images wrap: a texture drawn larger than its size filters its far edge into the near one
 
-- **Where:** `CAurTexture::GetClamp` (K1). K1 clamps only the handheld UI textures it names (`boxline`, `lbl_cg_mcg`,
-  `ios_main_`, `ios_mm_`, `ios_tut_`, `ipho_`) and otherwise returns the TXI's `clamp` (0 for every `po_*` portrait:
-  their TXI is `mipmap 0`), so a 64×64 portrait uploads with `GL_REPEAT` and linear filtering.
-- **Impact:** drawn larger than 64 px, the outer half texel blends with the opposite edge: a thin band of the
-  portrait's bottom row (collar, shoulders) along its top edge, e.g. the char-gen portrait box. Reported on the Windows
-  host build, 2026-11-07; measured on the Mac with the Android data (a half-texel ramp from (179,162,148) at the top,
-  gone with the clamp).
-- **K2:** `GetClamp` clamps `uibit_brdr` and non-power-of-two textures only; its portraits are 128×128 (TXI `mipmap 0`,
-  `xbox_downsample 64`), so they wrap the same way. The band shows wherever one is drawn above 128 px (at 1024×768 the
-  char-gen picker draws it at ~112 px, where the edge sample stays inside the texture).
-- **Fixed under `K2_FIX_ENGINE_BUGS`:** `po_*` textures clamp on both axes, in both games.
+- **Where:** `CAurGUIImageInternal::Draw` / `DrawBuffered` → `CAurGUIImage::FlushBuffer` (`aurgui.cpp`). The upload
+  wrap mode is `CAurTexture::GetClamp`'s: K1 clamps only the handheld UI textures it names (`boxline`, `lbl_cg_mcg`,
+  `ios_main_`, `ios_mm_`, `ios_tut_`, `ipho_`), K2 `uibit_brdr` and non-power-of-two textures. Everything else
+  (portraits, HUD bars, icons) uploads `GL_REPEAT` with linear filtering. K2's unbuffered `Draw` insets its texcoords
+  half a texel (`0.5 / frame`), which keeps it clear; K1's draws the whole `0..1`, and both games' `DrawBuffered`
+  writes `0..1`.
+- **Impact:** wherever a GUI image is drawn larger than its texture, the outer half texel blends with the opposite
+  edge. Reported on the Windows host build, 2026-11-07: a band of the portrait's bottom row along its top (K1
+  char gen), slivers outside the K1 xbox HUD's health / force bars and the action bar matching the texture's other
+  edge. Measured on the Mac with the Android data: the portrait's half-texel ramp from (179,162,148), the bar slivers
+  in a same-save before / after pair.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** both GUI bind sites set `GL_CLAMP_TO_EDGE` on the bound texture (both games).
+  A clamp rather than K2's inset: the inset also resamples art drawn 1:1 half a texel off.
+
+## `CSWSObject::GetNearestObjectByName` — the running minimum is a distance, the candidates squared distances
+
+- **Where:** `CSWSObject::GetNearestObjectByName` (`nwsobject.cpp`). The search starts from `fNearest = fRange * fRange`
+  and compares each candidate's SQUARED distance against it, but a hit stores `fNearest = sqrtf(fDistance)`: from the
+  first hit on, squared distances are compared against a plain one.
+- **Impact:** the result is not the nearest tagged object. With `fRange == 0` (every caller: the dialog speaker,
+  listener and stunt-model lookups in `nwsdialog.cpp`) the first object in the area's list wins, and a later one
+  replaces it only when its squared distance is below the current one's distance (for distances over 1 m, only a
+  much nearer object). With duplicate tags a conversation can bind the wrong instance.
+- **Confirmation:** both arm64 images, the K2 armv7 image and the K2 macOS build compute the square root into the
+  minimum (arm64 `fsqrt s8, s0`, armv7 `vsqrt.f32 s16, s0`, x86_64 `sqrtss`). Transcribed as is.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** a hit stores the squared distance.
+
+## `Gob::Animate` — the out-of-order run's key search reads past both ends of its key arrays
+
+- **Where:** `Gob::Animate`'s `OOAnimRun` arm (`auranim.cpp`). The key search is `while (m_pfTimes[k] < fT && k <
+  m_nKeys) k++;`: the time is loaded before the count is tested (every image tests the time first: K2 arm64 `ldr s1,
+  [x8]; fcmp; b.pl`, then `cmp w9, #1; b.lt`), so a run whose last key time is below `fT` reads `m_pfTimes[m_nKeys]`.
+  Both arrays are `new float[nKeys]` (`OOAnimRun::OOAnimRun`). The fraction then reads `m_pfTimes[k - 1]` whenever `k
+  != m_nKeys`, which for `k == 0` (the first key not below `fT`) is `m_pfTimes[-1]` (K2 arm64 `ldur s2, [x8, #-4]`),
+  and the pose call passes `m_pfValues[k]` / `m_pfValues[k - 1]`: `[m_nKeys]` at the end, `[-1]` at the start.
+- **Impact:** 4-byte heap reads outside the arrays at either end of a run (`fT` is the run's time over its duration,
+  clamped to 1 at the end); the stray value goes to `AnimateHierarchy` as an animation time, the stray time into the
+  blend fraction.
+- **Confirmation:** the four images (v2506). Transcribed as is; the earlier transcription peeled the first test
+  behind `m_pfTimes[0] < fT` and gave `k = 1` for a zero-key run.
+
+## `NewController::ReportKeys` — the wrapped span's first key reads the node's float list without the controller's time offset
+
+- **Where:** `NewController::ReportKeys`' wrapped-span arm (`auranim.cpp`, `fStart >= fEnd`). Every key time is read as
+  `m_listFloats.m_pData[nTimeIndex + k]`, except the first trip's `fCur`, which is `m_pData[nIndexA]`: both arm64 images
+  form it as `add x8, x8, x28, lsl #2` with `x28 = nIndexA`, while `nTimeIndex` sits in `x24` and is added on every
+  other trip (`add x23, x9, w8, uxtw #2` with `x9 = nTimeIndex << 2`).
+- **Impact:** for any controller whose time keys do not start at float 0 of the node's list (`nTimeIndex != 0`), the
+  first reported duration of a wrapped span is some other float of the node (another controller's data) minus
+  `fStart`; the `ReportKey` event gets a wrong duration and `fTotal` (hence the report's `m_fAlpha`) is off by the
+  difference. Forward spans and the head of the wrap are unaffected.
+- **Confirmation:** the K2 and K1 arm64 images (v2510). Transcribed as is; the corrected read gains bytes on three
+  lanes (it shortens our code), so the byte score is not the arbiter here.
+
+## `RemoveChangedSavingThrow` — the save-type match can never succeed, so the scan never removes an effect
+
+- **Where:** `CSWSItemPropertyHandler::RemoveChangedSavingThrow` (K2 arm64 @0x65bef0; K1 the same). Each
+  candidate saving-throw effect is skipped when `GetInteger(1) != 0`, and the survivors are then removed only
+  when `GetInteger(1)` (read a second time) equals the property's save type 1, 2 or 3. Integer 1 is 0 on every
+  effect that reaches the test, so `RemoveEffectById` is unreachable.
+- **Confirmation:** both arm64 images call `GetInteger(1)`, `cbnz w0` to the loop latch, then call
+  `GetInteger(1)` again and compare it to 1 / 3 / 2 (v2560). Transcribed as is; not fixed (whether an equipped
+  effect is removed elsewhere on unequip was not traced).
+
+## `m_bHoldFadeInForDialog` survives a game load — the loaded world stays black until a dialogue starts
+
+- **Where:** `CGuiInGame::m_bHoldFadeInForDialog` (K1 arm64 +0xd18, K2 +0x1118). It is set by
+  `CSWSObject::AIActionDialogObject` (K1 store 0x4cb440: the conversation a creature starts when a
+  fight ends gathers the party, fades out over 0.75 s and holds the fade-in), by
+  `HoldWorldFadeInForDialog`, and by the server / client main loops when a dialogue state is up. It is
+  cleared only by `SetGlobalDialogState(0)`, `HandleDialogEntry`, `BarkOneLine`, `StartDialog` and the
+  `CGuiInGame` ctor (both images store zero to the field only there). The area-ready branch of
+  `CClientExoAppInternal::MainLoop` (clientexoappinternal.cpp ~7505) keeps holding when the flag is
+  already set instead of fading in.
+- **Impact:** load a save (any save, any module) while that hold is pending — e.g. pause right as
+  the last enemy of a conversation-ending fight dies (v2601: the Anchorhead Dark Jedi) and pick Load
+  Game — and the loaded world never fades in: the global fade panel stays at alpha 1, HUD included.
+  Every later load in the session is black too (v2601 loaded the autosave and then `Game 9`), until
+  some dialogue happens to start. Menus still work under the fade.
+- **Confirmation:** v2601 lldb on the K1 ASan host build after the black load:
+  `m_pGlobalFade->m_fAlpha` 1, `m_nFadeType` 0, `m_nGlobalDialogState` 0, `m_bHoldFadeInForDialog` 1.
+  The K1 and K2 arm64 images have no other store to the field (K1 `CSWGuiSaveLoad::LoadGame`
+  0x39e740, K2 0x452e10, do not touch it), so the original engines behave the same.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** `CSWGuiSaveLoad::LoadGame` clears the flag after its early
+  returns, before the load request, so a hold the new module's own scripts set during the load still
+  applies (both games). Measured v2601 on the K1 ASan host build: with the flag forced to 1, loading
+  the autosave faded the world in (before the fix it stayed black).
+
+## K1 `m_bLoadingSaveGame` is never cleared — after any load, every module change restarts the clock at day 0, 00:00
+
+- **Where:** `CServerExoAppInternal::MainLoop` (K1 arm64 0x544f2c) decides `LoadModuleStart`'s `bFromSaveGame` from
+  `CClientExoApp::GetLoadingSaveGame() == 1` (K2 reads the server's `m_loadFromSaveGame`, which `MovePlayerToArea`
+  clears). The client flag (`CClientExoAppInternal` +0x4c8) is set by `CSWGuiSaveLoad::LoadGame` and stored zero
+  only by the `CClientExoAppInternal` ctor: the image has no other caller of `SetLoadingSaveGame` and no other
+  store to the field. So after the first save load of a session, every `StartNewModule` / warp loads the next
+  module "from a save": `LoadModuleStart` (0x4b48d8, `param_2 != 0`) skips the carried `GetMoveToWorldTime` and
+  takes the module template's `Mod_Start*` and `Mod_PauseTime` (0 in every `.rim`), and the paused world timer
+  resumes at day 0, time 0.
+- **Impact:** the world clock (`GetTimeHour` & co., the module's day / night state) restarts at midnight on every
+  module change after a load, instead of carrying on: v2615 loaded `Game 6` at 05:01:48, warped to `tar_m03af`
+  and read 00:01:06 a minute later. Midnight is night (dawn 6, dusk 18) for the first 12 real minutes in each
+  module, so the night branch of K1 `PlayMusic` (above) is taken far more often than a 13:00 start suggests. A
+  session that never loads a save carries the clock as K2 does. The swoop race times itself by differences of
+  the clock, so its result is unaffected.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** K1 `MovePlayerToArea` clears the client flag where it clears the server's.
+  Measured v2615 on the K1 ASan host build: `Game 6` → warp loads the new module with `bFromSaveGame` 0 and the
+  carried 06:00:03, and the clock reads 06:00:46 in `tar_m03af`.
+
+## K1 Powers panel — the cost a power shows is rounded, the cost it charges is truncated
+
+- **Where:** K1 `CSWGuiInGameAbilities::OnEnterPower` @0x324504 (`fmul` then `fmov s1, #0.5` /
+  `fadd` / `fcvtzs` at 0x324610-0x32461c) shows a power's adjustment as `(int)(goodcost|evilcost × base + 0.5) −
+  base`, the `forceadjust.2da` row being alignment / 10. What a cast takes is `CSWSpell::GetAdjustedForcePoints`
+  (0x2ee1c0: the same row and column, `fmul` then `fcvtzs` at 0x2ee24c, no `+ 0.5`), called by
+  `CSWSCreatureStats::UnReadySpell`, the affordability tests and the cast feedback. K2's panel calls
+  `GetAdjustedForcePoints` itself.
+- **Impact:** whenever `factor × base` has a fraction of .5 or more, the panel promises one Force point more than
+  the cast takes (light-side discount shown one smaller, dark-side surcharge shown one larger). v2620: Bastila at
+  alignment 70 (`goodcost` 0.85) was shown Force Aura 15 → 13 and Stun Droid 10 → 9; two casts of Force Aura took
+  12 each (`UnReadySpell`'s `nCost` 12: 48 → 36, 38 → 26). Stun / Force Valor (20 → 17) agree. The charge is the
+  rule (it is what the feedback log and the affordability tests use); only the label is off.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** the panel drops the `+ 0.5`, so it truncates as the charge does. Measured
+  v2620 on the K1 ASan host build: the same Bastila is shown Force Aura −3 / 12, Stun −3 / 17. The K1 matching object
+  is byte-identical with and without the edit.
+
+## The melee attack summary — a stun the target is immune to reads "is stunned", and the off hand repeats it
+
+- **Where:** `CSWSCreature::SignalDamage` (K1 @0x4407bc, MATCH in both games) sends the attack summary
+  (`SendAttackSummaryFeedback`, 0x440884) and only then tail-calls `SignalMeleeDamage` (0x440f5c), whose
+  `ApplyEffect` (0x441c04) runs `OnApplySetState`; that is where an immunity (Force Immunity: Stun, feat 99)
+  refuses the stun and sets the attack's `m_bFeedbackEffectData`, the summary's "not" flag. The flag is already
+  late, and the next `ResolveTopSubAttackToAttack` overwrites the slot with the next hand's copy anyway. Separately,
+  `ResolveMeleeAttack`'s per-hand loop (K1 @0x43e3b0 MATCH, K2 @0x6710a4: no clear in either image) never clears
+  `pAttack->m_effect` between hands, so `ResolveAttackToMeleeSubAttack` copies the main hand's stun type, save data
+  and `m_bHasApplicationData` into the off hand's sub-attack. A ranged attack is not affected: its summary waits for
+  the projectile, after `SignalRangedDamage` has run `SetAttackSummaryFeedbackEffectData`, the pre-check written
+  for exactly this flag.
+- **Impact:** v2624 (K1, Bastila, a Dark Jedi's Critical Strike, the Fortitude save forced to fail): the feedback
+  log read "Dark Jedi succeeds with attack on Bastila. Improved Critical Strike used. … Critical Hit! Bastila is
+  stunned" and "Effect Application Breakdown: Bastila is stunned"; the next line, the off hand's MISS, again ended
+  "Bastila is stunned" with a second Effect Application line. She was not stunned (the 3817 immunity branch, not
+  applied). The same off-hand repeat follows any landed special-attack effect on any target.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** `SignalDamage` runs `SetAttackSummaryFeedbackEffectData` before the summary
+  when the attack carries a feedback state, and `ResolveMeleeAttack` clears `m_effect` after each hand's
+  sub-attack is recorded (both games). Measured v2624 on the K1 ASan host build: "Dark Jedi succeeds with attack
+  on Bastila. Critical Strike used. Hit with 16 vs. Defense 10 for damage 0. Bastila is not stunned" (the
+  original's own strref 42073), then "Bastila is immune to Stun"; the off hand's line carries no state; a stunned
+  PC reads "is stunned" once. The Effect Application line still says "is stunned": it reports the failed save and
+  its message has no immunity field. The matching objects are byte-identical with and without the edit.
+  K2 measured v2648 (`docs/prep/ledger_v2648.md`, 101PER, the PC's Critical Strike on a mining droid given feat 99, its
+  droid link immunity zeroed by lldb): "… Critical Strike used. Hit with 17 vs. Defense 8 for damage 2. Damaged Mining
+  Droid is not stunned", then "… is immune to Stun"; without the feat, flag 0 and the stun applied. The off-hand half is
+  not played on K2 (no two-weapon party there).
+
+## K2 `m_bScriptVideoEffect` outlives its dialogue — after Atton's Peragus comm talks a camera tint carries through later shots
+
+- **Where:** `CGuiInGame::m_bScriptVideoEffect` (0x11ec). Only `ExecuteCommandEnableVideoEffect` (1) and
+  `ExecuteCommandDisableVideoEffect` (0) write it (every `#0x11ec]` store in the K2 arm64 image). With it set,
+  `UpdateShotCamera` (every dialogue shot, the placeable shot included) and `ResetComputerCameraShot` (inlined in
+  `CleanUpEntryNode` / `CleanUpReplyNode`) no longer turn off a shot's video effect when the next shot has none
+  (`CamVidEffect` −1). `CloseDialog` turns the effect off but not the flag, and `CGuiInGame` lives from
+  `StartServices` to `StopServices`, so the flag also survives every load.
+- **Reached:** 102PER `102atton.dlg` (Atton over the comm): its entries run `a_setseccameffec` (`EnableVideoEffect(1)`)
+  and the clears are `a_spawnsensor` and the link condition `c_endseccam` (it disables and returns TRUE). E28 ("There's
+  got to be some central controller down there…") and E44 ("Will do - and be careful down there.") run the enable and
+  end the conversation (`docs/prep/ledger_v2646.md`, a graph walk of the flag). The flag then stays set until a Telos
+  `a_camera_clear` / `a_disvid`. In between, a conversation with a video-effect shot (102PER `shfcon`, 103PER `hangterm`
+  / `drocon` / `emerstat`, 105PER `shftcon`, 106PER `deccon` / `dockoff` / `hangterm`, 153HAR `engcon`) keeps that tint
+  on every later no-effect shot until it closes.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** `CloseDialog` also clears `m_bScriptVideoEffect`. It already turns the effect
+  off, so after a close there is no script effect for the flag to protect; a script that enables an effect after the
+  close sets it again. Built (K2 / K1 ASan hosts) v2646. **Played v2647** (`docs/prep/ledger_v2647.md`): 101PER's
+  security-officer log `secoff` with the flag set by lldb at its effect shot (E2) keeps the tint on E3's creature shot;
+  after that dialogue's close the flag reads 0 and a replay of the log shows E3 in normal colours.
+
+## The stealth-XP pool — a companion's first sight of the PC costs one loss, so the Endar Spire award always pays 0
+
+- **Where:** `CSWSCreature::DoPerceptionUpdateOnCreature`'s stealth-XP arm (`m_nStealthXPTimer = 6000`). It tests the
+  newly-seen flag and the TARGET (`m_bIsPC` or `GetIsLeader`), never the observer, and `SpawnInHeartbeatPerception`
+  runs a party member's `UpdateVisibleList` in mode 0 (the PC included). So each companion's first sight of the PC in
+  an area arms the timer, and 6 s later `AIUpdate` takes one `StealthXPLoss` off the area's pool. K1 arm64 image read:
+  the arm at 0x40f824 and `SpawnInHeartbeatPerception`'s `cset; lsl w1, w8, #1` (a K1 MATCH). K2 has the same source.
+- **Reached:** K1 `end_m01ab` (`StealthXPMax` 300, `StealthXPLoss` 300): Carth spots the PC on arrival, the countdown
+  empties the pool 6 s later, and `k_stlthawrd` (~57 m away) runs `AwardStealthXP` on a pool of 0, which is no XP and no
+  status, and its once-only boolean is spent. In `tar_m10aa` (500 / 125) each companion costs 125 per entry
+  (`docs/prep/ledger_v2650.md`).
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** the arm also requires `m_bInParty == 0`. Enemies and neutrals still arm it.
+  **Played v2650**: Carth arms nothing, the strip pays 300 (PC +300, Carth +240 at his 0.8 `PercentXP`), the screen
+  reads "Stealth XP Received: 300", and the pool then reads 0 with stealth XP disabled.
+- **Re-arming (v2651, source + K1 image read):** a companion never drops the PC by distance or line of sight. The
+  party override sets `nSpot = nListen = 1` and `bChanged = 0`, so the PC's node survives. A rebuild of its visible
+  list does make the PC "newly spotted" again: `ClearVisibleList` + `UpdateVisibleList(0)` when a stun / paralysis /
+  sleep / horror / choke / confusion state or an entangle ends, or on a faction change. So unfixed, each such ending
+  costs one more loss. The gate above covers it.
+- **Scope (v2651, data census):** K2 never enables stealth XP: every `.are` reads 0, and no `.git` or script touches it.
+  In K1, only `end_m01ab` places an award. The other fifteen enabled pools have unplaced award templates (cut
+  content), Manaan's Sith base enables a 0 / 0 pool, and the two other placed calls (`danm16`'s "Test Door", the
+  Hrakert suit) run where stealth XP is disabled (`docs/prep/ledger_v2651.md`).
+
+## A surrender strips the party's buffs — NOT FIXED (awaiting a user decision)
+
+- **Where:** `CSWSCreature::SurrenderToEnemies(a)`: `CancelCombat` + `ClearAllEffects(a)` on the surrendering creature
+  AND on every creature within `MAX_OBJECT_VISIBLE_DISTANCE` whose reputation toward it is ≤ 10, i.e. the party.
+  `ClearAllEffects(0)` keeps only innate, equipped and set-state-internal effects. K1 arm64 image 0x43a060: the same
+  calls. `SurrenderRetainBuffs` (762, `a` 1: keep self-created effects) exists in BOTH games. K1 uses it in five
+  scripts (Leviathan Malak, Saul's cutscene, Star Forge Bastila, Star Forge Malak `mal7` / `mal8`); no K2 script calls it.
+  K2: 29 module scripts plus `scripts.bif` call 476.
+- **Played v2652 (K1, `tar_m10aa`'s Vulkar coward, `docs/prep/ledger_v2652.md`):** one hit makes him surrender, which
+  removes the PC's Battle Stimulant (attack, damage, 8 temporary HP, icon) and Adrenal Strength (STR +4, icon), and
+  Carth's Adrenal Alacrity (DEX +4, movement, icon), all within their 120 s. Item and racial effects stay.
+- **Played v2661 (K1, Rulan Prolik, `kas_m24aa`):** not every surrender strips the party. Party members read the
+  faction table's player row (`GetCreatureReputation` maps them to faction 0), and Rulan surrenders as `Friendly_2`
+  (Player × `Friendly_2` = 100). Only the area's `Friendly_1` NPC (the unrecruited Jolee) is cleared. Scenes that
+  strip the party are the ones whose surrendering creature is still in a faction the player row holds at ≤ 10 (`Hostile_1`).
+- **Census v2662 (K1, every site, `docs/prep/ledger_v2662.md`):** 12 reachable site rows strip the party (an immediate
+  476 while hostile: the Vulkar coward, the duel ring, Calo's hangar, Canderous' ambush, Juhani, Xor (both versions),
+  Yuthura, Saul, Lehon Bastila, Star Forge Malak). 6 spare it with a faction change first, and 5 scripts use 762. The
+  designers mixed the forms per scene, which argues the 476 strip is intended.
+- **Not fixed:** shipped behaviour in both games, and it also clears the enemy's poisons and debuffs from the party. A
+  fix would pass `bKeepOwn` 1 for the creatures in range (K2's 762 semantics), keeping what each party member cast on
+  itself. That changes how every surrender scene plays, so it waits for a user decision.
+
+## A queued remove-effect event reads an effect a surrender has already freed (both games)
+
+- **Where:** script `RemoveEffect` (`ExecuteCommandRemoveEffect`, K1 arm64 0x52d758, K2 0x587480) and the effect-list
+  handler's timed removals don't delete an effect at once. They queue `EVENT_REMOVE_EFFECT` with the LIVE
+  `CGameEffect*` as the event data. The handler arm (`CSWSCreature::EventHandler`, K1 0x408d64 / K2 0x629a74;
+  `CSWSPlaceable::EventHandler`, K1 0x4d4c30 / K2 0x6a5f00) later runs `RemoveEffectById(*(uint64*)pData)`. If
+  anything deletes the effect first (`CSWSObject::RemoveEffect` → `delete`, e.g. `ClearAllEffects` from
+  `SurrenderToEnemies`), the event reads freed memory. `SaveEventQueue` would also serialise the freed effect if the
+  game saved in between. `RemoveEffect`, `ClearAllEffects` and `ExecuteCommandRemoveEffect` are byte-exact; the
+  handler arm is the image's.
+- **Played v2793 (K1, Juhani's grove surrender, `danm14ac` `k_pdan_14juh_d`, `docs/prep/ledger_v2793.md`):** at
+  HP < 50 her handler removes her stasis effect from party members 1 and 2 (script `RemoveEffect`: two events queued),
+  then calls `SurrenderToEnemies`, whose `ClearAllEffects(0)` on the party deletes those same effects in the same
+  script run. ASan: `heap-use-after-free` at `nwscreature.cpp` `EventHandler` (`EVENT_REMOVE_EFFECT`), freed by
+  `RemoveEffect` ← `ClearAllEffects` ← `SurrenderToEnemies`. Any script that removes an effect and then strips or
+  removes it again in the same frame does the same.
+- **Impact:** in the shipped game, the read usually yields a stale or garbage id, so `RemoveEffectById` matches
+  nothing and nothing visible happens. If the freed block has been reused by a NEW effect on the same object before
+  the event fires, the new effect's id sits at offset 0 and is removed.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** `CSWSObject::RemoveEffect` calls `CServerAIMaster::DropRemoveEffectEvents`
+  before its `delete`, which unlinks and frees every queued `EVENT_REMOVE_EFFECT` node whose data is that effect. The
+  data pointer is never owned by the event (`DeleteEventData` ignores the type), so nothing leaks. The visible outcome
+  is unchanged (the effect is gone either way), and the stale node can no longer be saved. Events restored from a save
+  carry their own `CGameEffect` copy and are untouched. Measured v2793 on the K1 ASan host: the same scene drops two
+  events (objects 204 / 208), no ASan report, and the surrender talk opens as before.
+- **Second deleting path (v2794):** `CSWSObject::RemoveEffectById` deletes too, and the v2793 drop was only in
+  `RemoveEffect`. Its callers include `OnApplyDeath` (every non-innate effect, so a creature that dies after a
+  script `RemoveEffect` on it in the same frame), `OnApplyHasteOrSlow`, `OnApplyForceShield`, `OnApplyDisguise`,
+  `OnApplySetState`, `OnApplyHeal`'s wounding sweep and the item-property removals. The K1 and K2 arm64
+  `OnApplyDeath` call `RemoveEffectById` (K1 0x47641c, K2 0x660128); K1 `RemoveEffectById` is byte-exact in both
+  lanes. Stand-in (`tools/k1/play/rq.sh`, `docs/prep/ledger_v2794.md`): on the K1 ASan host, apply a stun to the
+  PC, queue `EVENT_REMOVE_EFFECT` with it (what the script command does), then `RemoveEffectById` it. Without the
+  drop: `heap-use-after-free` in `CSWSCreature::EventHandler`, freed by `RemoveEffectById`. **Fixed under
+  `K2_FIX_ENGINE_BUGS`:** `RemoveEffectById` calls `DropRemoveEffectEvents` before its `delete` too; re-run: one
+  event queued before, none after, no report. The shipped data has no scene that hits this path (a screen of
+  every K1 script that calls `RemoveEffect*`, ledger v2794), so it needs a death, a haste / shield / disguise
+  re-apply or an item removal in the same frame as a script or dispel removal.
+
+## A melee-hit event reads the attacker's freed combat round when the attacker is destroyed first (both games)
+
+- **Where:** `CSWSCreature::SignalMeleeDamage` and `SignalRangedDamage` (`nwscreatureaicombat.cpp`) queue
+  `EVENT_ON_MELEE_ATTACKED` on the target with `pAttack` = `&m_pCombatRound->m_attacks[i]` of the ATTACKER as the
+  data, 0-n ms out. The target's handler (creature, door, placeable `EventHandler`) reads `pAttack` (feat, mode,
+  weapon attack type) and, for a weapon attack, `pAttacker->m_pInventory` with `pAttacker` from
+  `GetCreatureByGameObjectID(nCallerId)` and no null test (K1 arm64 creature arm: `ldr x0, [x22, #0xdc0]` at
+  0x409624-0x409648, `x22` the lookup's result). `UpdateState` never checks the caller. If the attacker is deleted
+  before the event fires (`EVENT_DESTROY_OBJECT` ends in `delete this`, and `~CSWSCreature` deletes the round), the
+  handler reads freed memory and then, for a weapon attack, dereferences a null attacker: a crash in the shipped game.
+- **Stand-in v2795 (K1 ASan host, `tools/k1/play/ma.sh`, `docs/prep/ledger_v2795.md`):** queue a Mandalorian's
+  `EVENT_DESTROY_OBJECT` (no fade), then an `EVENT_ON_MELEE_ATTACKED` on the PC carrying its attack 0, in one frame
+  (the queue is FIFO for equal times, so the destroy runs first). ASan: `heap-use-after-free` at `nwscreature.cpp`
+  `EventHandler` (`pAttack->m_nFeatId`), freed by `~CSWSCreature` (`delete m_pCombatRound`) ← the destroy arm's
+  `delete this`.
+- **Natural trigger:** a creature destroyed with no delay in the frame its hit lands (a script `DestroyObject(OBJECT_SELF)`
+  or `DestroyObject(attacker)` run between the attack's resolution and the next event poll). 307 K1 scripts call
+  `DestroyObject(OBJECT_SELF, 0.0)` (`tools/k1/play/selfdestroy.py`); none is shown to run mid-swing. Not played.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** `~CSWSCreature` calls `CServerAIMaster::DropEventsWithDataIn(
+  EVENT_ON_MELEE_ATTACKED, m_pCombatRound, sizeof(CSWSCombatRound))` before deleting the round (guarded for the
+  server's teardown). Re-run: the attacker destroyed, no report, no melee event left queued, the game runs on.
+
+## K2 `CSWSItem::SaveItem` — an upgrade from `upgrade.2da` row 0 is dropped from the save, so it can be stacked
+
+- **Where:** `CSWSItem::SaveItem` (K2 arm64 0x60e710-0x60e7b4) writes each `UpgradeSlotN` only when
+  `m_anUpgVars[N] != 0` (`cbz w2` per slot), while an empty slot holds -1 and `LoadDataFromGff` reads a missing field
+  as -1. Row 0 of `upgrade.2da` is a real upgrade, `Rubat_crystal` (`u_l_crys_02`, a lightsaber power crystal, slots 0
+  and 2), so a fitted Rubat crystal's slot is lost on every save while its properties (`PropUpgrade` 1 / 3) are kept.
+- **Impact (played v2805, K2 ASan host, `docs/prep/ledger_v2805.md`):** after a quickload the workbench shows the
+  power-crystal slot empty while the saber still has Attack +1 / Damage +1; fitting a second Rubat crystal stacks
+  them (Attack +2, Damage 4-22), and the first crystal can never be taken out again. Repeating save / reload / refit
+  stacks without bound. Reachable in the shipped data: Kex's store on Nar Shaddaa (`301nar` `kexsstore.utm`) sells
+  `u_l_crys_02`.
+- **Confirmation:** `SaveItem` and `LoadDataFromGff` are K2 MATCH in both lanes; the image's `cbz` per slot is above.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** `SaveItem` writes all six `UpgradeSlotN` fields. A save written this way loads
+  unchanged in the original engine (it reads every field it finds).
+
+## `CSWSObject::RemoveEffectByCreator` skips the effect after each one it removes — two deflection parts on a saber leave one effect behind per unequip, so it stacks
+
+- **Where:** `CSWSObject::RemoveEffectByCreator` (K2 arm64 0x6469a0, K1 0x4c2950; both MATCH in all lanes):
+  `for (i = 0; i < count; i++) if (effect[i]->creator == oid) RemoveEffect(effect[i]);`. `RemoveEffect` takes the
+  effect out of `m_effects` at once, so the next effect slides into slot `i` and the `i++` (the image's `b` back to
+  `add x21, x21, #1` after the call) skips it. Its only caller is `CSWSItem::RemoveItemProperties` (unequip), as the
+  fallback after each property's own Remove handler.
+- **Why it is reached:** the blaster-deflection properties' Remove handlers never match. Apply stores the property's
+  subtype in integer 0 and the amount in integer 1 (image: `ldrh [prop, #2]` → `SetInteger(0)`, `[prop, #6]` →
+  `SetInteger(1)`); Remove compares integer 0 with the cost value (`ldrh [prop, #6]`, `GetInteger(0)`), and every
+  shipped part has subtype 0 and a cost value of 1 or more. Both deflection effects are therefore left to
+  `RemoveEffectByCreator`, and when two sit next to each other only the first goes. (`RemoveChangedSavingThrow` never
+  matches either: it requires integer 1 == 0 and then integer 1 in 1..3, image K2 arm64 0x65bfb4 / 0x65c014, so every
+  saving-throw property is left to the fallback too.)
+- **Impact (played v2818, K2 ASan host, `docs/prep/ledger_v2818.md`):** the short saber with `u_l_lens_01`
+  (Deflection +1, property 55) and `u_l_emit_04` (property 56, −2): after the unequip strip the −2 effect stayed on
+  the PC; each re-equip added a fresh pair, so the deflection effect total went −1 → −2 → −3 over two equip cycles
+  (every bolt's `nEffectBonus` traced). Reachable in the shipped data: K2's lenses / emitters / crystals carry 55 or 56
+  (`u_l_lens_01/06/11`, `u_l_emit_01/05/09`, `u_l_crys_11/22` increase; `u_l_emit_04/08`, `u_l_lens_03/08/13`
+  decrease); a saber with two of them leaks one effect per unequip, a bonus that grows or a penalty that grows.
+  `RemoveEffectBySpellId` has the same loop and no caller.
+- **Also reached by saving throws (played v2819, `docs/prep/ledger_v2819.md`):** a Jedi robe with its own save and an
+  armour overlay with another (`a_robe_06`, Fortitude +1, plus `u_a_over_10`, Reflex +1: K2 robes take the armour
+  upgrade menu, UpgradeLevel 2) carries two saving-throw effects that no handler removes. The shipped loop removed the
+  Fortitude effect and left Reflex +1 on the PC; after a re-equip it removed the first and third of three and left one
+  again, so one +1 save outlives every unequip (it alternates, it does not grow). Not reached by two-bladed weapons:
+  their off-hand attack / damage copies are `CopyEffect`s that share the on-hand effect's id, and `RemoveEffectById`
+  removes every effect with that id (played v2819, a double saber with five attack / damage properties: the handlers
+  left nothing).
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** the index advances only when the pass removed nothing. Re-played: the strip
+  removes both effects, two re-equips leave exactly one pair (−1); the robe's strip removes both saves (and a save the
+  old loop had left).
+
+## `OnApplyTrueSeeing` removes the darkness effect it is still scanning with (latent, dead in data)
+
+- **Where:** `CSWSEffectListHandler::OnApplyTrueSeeing` (nwseffectlist.cpp, arm64 MATCH in both games): for a
+  darkness blindness (subtype 73, integer 0 = 8) the inner scan removes `m_pArray[i]`, the darkness effect itself
+  (`OnRemoveBlindness` deletes it), on every effect sharing its id, and keeps reading `pDarkness->m_effectId`.
+  `OnApplyUltraVision` removes the matched effect and restarts.
+- **Reach:** a darkness blindness comes only from `OnApplyDarkness` (subtype 74), and nothing creates a subtype-74
+  effect (no engine site; no darkness constructor in `nwscript.nss`). Not fixed (ledger v2821).
+
+## `OnApplyResurrection` skips the dying tick after a removed one (latent, dead in data)
+
+- **Where:** `CSWSEffectListHandler::OnApplyResurrection`: the strip of temporary `HITPOINTCHANGEWHENDYING` effects
+  steps `i++` after `RemoveEffectById`, so of two adjacent ticks the second stays on the revived PC.
+- **Reach:** ticks are made only from a scripted `EffectHitPointChangeWhenDying` (routine 387), which no script in
+  either game calls (`actscan.py`, ledger v2821). Not fixed.
+
+## A speed effect ending rebuilds the movement factor from the rebased stim amount: a +20 % stim runs at +50 % (both games)
+
+- **Where:** `CSWSEffectListHandler::OnRemoveMovementSpeedIncrease` / `OnRemoveMovementSpeedDecrease` (MATCH in all
+  four lanes). The apply handlers rebase an increase of n <= 99 to n + 100 inside the effect and MULTIPLY the factor
+  (`× (n + 100) / 100`, a decrease `× (1 − d / 100)`, each clamped to [0.125, 1.5] by `SetMovementRateFactor`). The
+  remove handlers rebuild from 1.0 by ADDING `GetInteger(0) / 100` per remaining increase (the rebased 120 adds 1.2)
+  and subtracting `d / 100` per decrease.
+- **Trigger:** any speed effect ends while an increase below 50 % stays: the rebuild gives >= 2.0, clamped to 1.5.
+  The sub-50 % increases in data are the stims (`k_sup_comshots`: Adrenal Alacrity +20, Hyper-Adrenal Alacrity +30,
+  both games); the Speed powers add 99, enemy powers / grenades the decreases.
+- **Impact (played v2827, `docs/prep/ledger_v2827.md`, K2 Peragus):** Adrenal Alacrity from the inventory (1.2), Knight
+  Speed on self (1.5), Knight Speed expires: the factor stays **1.5** until the stim's 134 s end (fixed: 1.2). K1's
+  image is the same code (read, not played).
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** the rebuild multiplies by each remaining effect's own factor and clamps after
+  each, as the apply path does.
+
+## A damage-immunity total above 127 wraps through `char`: two fire-immunity items make the wearer fire-VULNERABLE (both games)
+
+- **Where:** `CSWSEffectListHandler::OnApplyDamageImmunityIncrease` / `OnApplyDamageImmunityDecrease` (the current
+  value ± the amount) and both remove handlers (the rebuilt total minus the leaving amount) pass an `int` to
+  `CSWSObject::SetDamageImmunity(unsigned short, char)`, whose clamp to [−100, 100] runs AFTER the narrowing (the
+  callee's `cmp w8, w2, sxtb`, K2 arm64 0x645d94 / K1 0x4c1bf0; the callers' `add w2, w0, w21`, K2 0x661f18 / K1
+  0x4781b8). A total of 128-255 becomes −128…−1, then the clamp keeps it negative. `DoDamageImmunity` then absorbs
+  a NEGATIVE amount: −100 % doubles the damage.
+- **Trigger (data):** K1 Environmental Bastion Armor (`g1_a_class6001`: fire / cold / sonic 100 %) + Thermal Shield
+  Generator (`g_i_belt014`: fire 100 %) = 200 → −56. K2 (needs an armour upgrade): Detonator Gloves (fire 25 %) +
+  Environment Underlay Mark IV (fire 30 %), then Thermal Shield Generator (`a_belt_13`, fire 75 %) = 130 → −100;
+  Absorption Visor (`a_helmet_29`, sonic 90 %) + a sonic 50 % overlay (`u_a_over_27`, level 2) = 140 → −100. The
+  apply clamps after each step, so the wrap needs the last-added amount to carry the sum past 127.
+- **Impact (played v2828, `docs/prep/ledger_v2828.md`, K1 Game 6):** the armour alone: fire 100 % (a 100-point fire
+  hit → 0); the belt added: fire **−56 %** (100 → **156**). Fixed: fire stays 100 %.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** the four sites clamp the `int` to [−100, 100] before narrowing. The decrease
+  remove's discarded `GetDamageImmunity(flags)` (vtable 0x168, the image's: it indexes the 15-byte array by a FLAG,
+  out of bounds for acid / cold / light / electrical) reads `GetDamageImmunityByFlags` instead.
+
+## An AC-decrease rebuild walks from the first AC INCREASE and stops there: one item's penalty ending clears another's (K2 data)
+
+- **Where:** `CSWSEffectListHandler::OnRemoveACDecrease` (K2 arm64: `ldrh w23, [stats, #0x19a]` = `m_iFirstACIncrease`,
+  then `cmp w8, #0x31; b.ne` out of the loop). The list is sorted by subtype, AC increases (48) before decreases (49):
+  with any AC increase present the walk ends at its first entry, so the rebuilt maximum of the surviving same-type
+  decreases is 0. Dodge decreases (type 0) skip the walk.
+- **Trigger (data):** every script `EffectACDecrease` in both games is dodge; K2 items carry typed ones: lightsaber
+  emitters / lenses (`u_l_emit_03` deflection −3, `u_l_lens_05` −1, …), grips / firing chambers (dodge), `a_light_01`
+  / `a_light_04` / `d_armor_04` (armour type). K1 has no property-20 template. So: two items with same-type
+  decreases (two sabers), any AC increase (a Defense-bonus armour, a dodge weapon, a power), one item removed.
+- **Impact (played v2828, K2 Peragus):** `a_light_09` (dodge +1), lightsaber with `u_l_emit_03`, short saber with
+  `u_l_lens_05`: deflection penalty 3; short saber unequipped: shipped **0** with the lightsaber's −3 still active,
+  fixed 3. Player-favourable.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** the walk skips the increases and stops after the decreases.
+
+## `GetDamageImmunityByFlags` uses 0 as "nothing found yet": a multi-type hit skips a 0 % type (K1 Disruptors)
+
+- **Where:** `CSWSObject::GetDamageImmunityByFlags` (K2 arm64 0x645e6c: `cbz w24` on the running minimum before the
+  compare; K1 the same). For each flagged damage type it takes the type's immunity when the running value is 0, else
+  the smaller one: a 0 % type met first is overwritten by the next type's value, so the "minimum" depends on order.
+- **Trigger (data):** only K1 base items carry several damage flags: Disruptor Pistol / Rifle (`baseitems.2da` rows
+  16 / 21, flags 7 = bludgeoning | piercing | slashing). K1 sets one physical immunity at a time on Bastila in the
+  Lehon duel (`unk_m44ac` `k_punk_shield_ud`: 100 % acid, cold, fire, piercing, slashing or sonic by the caller's
+  tag digit). With slashing at 100 %: 0, 0, 100 → 100, and a Disruptor hit is fully absorbed (piercing at 100 % gives
+  0 because slashing 0 comes after it). K2's base items all carry one flag.
+- **Impact (played v2829, `docs/prep/ledger_v2829.md`, K1 Game 6, the immunity applied by lldb as the script does):**
+  slashing 100 %, a 100-point Disruptor hit (flags 7): shipped **0** damage, fixed 100.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** the first flagged type seeds the minimum (a found flag), whatever its value.
+
+## `GetTotalDamageDealt` adds the hit's total to its own components: about twice the damage (both games)
+
+- **Where:** `CSWVirtualMachineCommands::ExecuteCommandGetTotalDamageDealt` (NWScript 345; K2 arm64 0x582dcc, K1 the
+  same) sums `GetLastDamageAmountByFlags(1 << i)` for i < 15. Slots 0-13 are the hit's per-type amounts and slot 14
+  (`DAMAGE_TYPE_BASE`, 0x4000) its total, so the total is counted twice (a script `EffectDamage(10)` reads 20; an
+  attack reads its raw typed roll plus the soaked total).
+- **Trigger (data):** `k_ai_master` in both games switches a creature to its last hostile actor when
+  `GetTotalDamageDealt() > GetMaxHitPoints() / 4`: shipped, a hit of about an eighth of max HP passes.
+- **Impact (played v2830, `docs/prep/ledger_v2830.md`, K1 Game 6, the real command called by lldb):** 10-point script
+  damage 20 shipped / 10 fixed; a 7-point attack 17 / 7 (Carth, max 40: the shipped 17 passes the test).
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** the command returns slot 14 alone (the damage dealt).
+
+## A spell-stacked elemental damage bonus is resisted under the wrong damage type (both games; latent)
+
+- **Where:** `CSWSCreature::GetTotalEffectBonus`, damage query with `bElemental = 1`: the stacking-table arm (misc
+  bonus type with a spell id: battle stims, K2 Force powers) passes `DAMAGE_TYPE_BASE` (K2 arm64 0x639108 / 0x639130)
+  to the target's `DoDamageImmunity` / `DoDamageResistance`, K1 the per-type loop's leftover `nFlag` (the last type
+  with a positive increase; `0x4000` once that loop's `K2_FIX_ENGINE_BUGS` initialiser runs). The bonus's own type
+  is `nType`; the per-type loop above uses each type's flag.
+- **Reach:** `bElemental = 1` is queried only by `CalculateMaxElementalDamage` (maximum damage, no `AddDamage`), for
+  `EquipMostDamagingMeleeWeapon` (the stacked amount is the same for every candidate: no change of pick) and
+  `GetIsWeaponEffective` (flips only when the weapon does 0 to a target with universal resistance or immunity; data's
+  stacked bonuses are universal, K1's universal-resistant enemies (Mandalorians, Yavin attackers, Star Forge turrets)
+  are not weapon-immune, K2 has none). Read v2831 (`docs/prep/ledger_v2831.md`); not played, not fixed.
+
+## K1 never deals a scripted damage increase: battle stims and creature damage buffs do nothing
+
+- **Where:** K1 `CSWSCreatureStats::GetDamageRoll` (arm64 0x453260) stores `GetTotalEffectBonus`' damage result to
+  `m_nEffectDamageBonus` and the debug text, and adds nothing to the roll. `EffectDamageIncrease` leaves its bonus type
+  at misc, so every scripted increase sits in the stacking table, whose real-hit arm only sums into that return (item
+  properties take the per-type path and do land, through `AddDamage`). K2 added an out-pointer for exactly this
+  stacked part and adds it to the roll (0x5c4284).
+- **Trigger (data):** the three battle stims (`k_sup_comshots`, +1 / +2 / +3), `k_hen_canduser` (+2), `k_ptar_fight`,
+  the Star Forge turrets (`k_sta_spawntur`), the blaster buffs of `k_act_com42` / `k_tat_com42` / `tat_sp_droid2`. The
+  character sheet's damage range shows the bonus.
+- **Impact (played v2832, `docs/prep/ledger_v2832.md`, K1 Game 6):** a +3 increase on the PC: 300 rolls 1-10 shipped,
+  4-13 fixed.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** as K2: the stacked part comes back through a defaulted out-pointer and is added
+  to the roll (resisted with the weapon's damage, as in K2).
+
+## K1 leaves a discarded way-point run unread on the wire (latent in this engine)
+
+- **Where:** K1 `CSWCMessage::HandleServerToPlayerCreatureUpdate_Update` (arm64 0x28d010): in the arm for an animation
+  the client calls stationary, a way-point run it discards is not read off the message; K2 reads and drops the
+  `count × 3` floats (0x3a12f4). In both games the same arm leaves the points unread when it keeps the run.
+- **Reach:** the server sends points only for an animation its hard list calls moving; the client asks
+  `animations.2da` through `ServerToClientAnimation`. They disagree for the six strafe animations (the K1 image maps
+  none of them: raw id, no 2DA row, "stationary") and for a creature with no client model. Strafes come only from
+  `AIActionDrive`, whose only sender `UpdateDriveMode` has no caller in this engine (the PC moves by
+  `CSWPlayerControlCamRelative`); played v2833 (K1 Game 6, C held): no update reaches the arm with points.
+- **Impact if reached:** the rest of the creature update and every later object in the message are parsed from the
+  wrong bytes. Read v2833 (`docs/prep/ledger_v2833.md`); not fixed.
+
+## `SetForcePowerUnsuccessful` pops its int argument as an object: every call aborts its script (both games; latent)
+
+- **Where:** `CSWVirtualMachineCommands::ExecuteCommandSetForcePowerUnsuccessful` (command 731; K1 arm64 and K2 arm64
+  both call `StackPopObject` twice). `nwscript.nss` declares `SetForcePowerUnsuccessful(int nResult, object oCreature =
+  OBJECT_SELF)`, so the int is on top; `StackPopObject` checks the slot's type tag and fails, the handler returns
+  `VM_ERROR_POP_FAILED` (-2001) and the VM's `NCS_OP_ACTION` returns it: the rest of the calling script never runs.
+- **Reach:** no shipped script calls it (`actscan.py`: 0 of 12,647 K1 / 5,120 K2 scripts); a mod script would hit it.
+- **Fix (`K2_FIX_ENGINE_BUGS`):** pop the int first, then the object. Played v2836 on the K1 ASan host (lldb, Game 6):
+  the fixed handler returns 0 and sets `m_bWasForcePowerSuccessful` to the pushed 3; the control `StackPopObject` on an
+  int-topped stack returns 0 (the shipped first pop).
+- **Same class, not fixed:** K2 commands 774 `GetChemicals()` / 775 `GetChemicalPieceValue()` are declared with no
+  argument but their handlers pop an item object first (unused by K2's scripts; the declaration and the handler
+  disagree on what the command takes, so there is no single repair). Ledger `docs/prep/ledger_v2836.md`.
+
+## `Scene::LoadVisibility` trusts each room's child count: a mis-counted `.vis` header drops the next room's list (both games' data)
+
+- **Where:** `Scene::LoadVisibility` (`aurscene.cpp`; arm64 MATCH in both games). Each `ROOM N` header is followed
+  by exactly N child lines, read without looking at them; `SetVisibility` adds the pair both ways.
+- **Data:** K1 `m38ab.vis` (area `m38ab` in module `korr_m38aa`, the Korriban tomb) has two headers counting one
+  child more than they list (`m38ab_08 6`, `m38ab_06 8`), K2 `710kor.vis` one (`710kori 8`). Each swallows the next
+  header as a child; that room's own list is then read as headers with count 0. Lost pairs (listed by no other
+  block): K1 `m38ab_01` ↔ `m38ab_09`, K2 `710korJ` ↔ `710korn`: the one room is not drawn, and its lights are not
+  collected, while the camera is in the other. A count running past the end of a file passes NULL to `sscanf`.
+- **Fix (`K2_FIX_ENGINE_BUGS`):** a child line that parses as `name count` ends the block and is read as the next
+  header; a missing line ends the read. Played v2837 on the K1 ASan host (`con:warp+korr_m38aa`, every room's
+  `m_visibleRooms` dumped by lldb): the fixed build's pairs equal the file's intended pairs; the shipped reader's
+  (emulated, `tools/abkit/visemu.py`) lack `01` ↔ `09`. Ledger `docs/prep/ledger_v2837.md`.
+
+## `ActionCastSpellAtLocation` never pops its last argument: the calling script's stack is one slot off (both games; latent)
+
+- **Where:** `CSWVirtualMachineCommands::ExecuteCommandCastSpell`. The optional `bInstantSpell` pop is gated on
+  `(cmd == 48 || cmd == 234) && nArgCount >= 7` (the image's test, arm64 both games), but 234
+  `ActionCastSpellAtLocation` declares six parameters, so its `bInstantSpell` stays on the VM stack; the VM does not
+  rebalance after `NCS_OP_ACTION`, so every later `CPTOPSP` / `MOVSP` in that script addresses the wrong slot.
+- **Reach:** no shipped script calls 234 (K1 / K2, bifs and module RIMs); a mod script would hit it.
+- **Fix (`K2_FIX_ENGINE_BUGS`):** the threshold per command (7 for 48, 6 for 234). Lldb test v2837 on the K1 ASan
+  host: 234 with 6 arguments leaves the stack pointer at its base.
+
+## `ActionUseTalentOnObject` / `AtLocation` skip the target pop for an invalid talent or a non-creature caller (both games; latent)
+
+- **Where:** `CSWVirtualMachineCommands::ExecuteCommandActionUseTalent` (MATCH in all four lanes). The target object /
+  location is popped inside `if (nTalentType >= 0)` and `if (pCreature != 0)`; otherwise it stays on the VM stack and
+  the rest of the calling script reads the wrong slots.
+- **Reach:** every shipped caller (K1 8 / K2 18 scripts) also calls `GetIsTalentValid` and runs on a creature.
+- **Fix (`K2_FIX_ENGINE_BUGS`):** pop the target on every path. Lldb test v2837 (an invalid talent): stack balanced.
+- **Same class, not fixed:** K2 771 `GetItemComponent()` / 772 `GetItemComponentPieceValue()` share `GetGold` /
+  `GetGoldPieceValue`'s handlers and pop an object they do not declare; K2 803 `GetBonusForcePoints` is declared
+  `void` but pushes an int, 821 `ShowDemoScreen` is declared `int` and pushes nothing. All image code, unused by the
+  shipped scripts; the declaration and the handler disagree, so there is no single repair.
+
+## `HasLineOfSight` leaves its two object arguments on the stack when the script has no valid `OBJECT_SELF` (K2; latent)
+
+- **Where:** `CSWVirtualMachineCommands::ExecuteCommandHasLineOfSight` (K2 820; MATCH). It pops the two vectors,
+  then on `m_nScriptRunArg == 0` pushes FALSE and returns before popping `oSource` / `oTarget`. The VM does not
+  rebalance after a command, so every later stack offset of the calling script is two slots off.
+- **Reach:** run-argument 0 is the GUI-run scripts (and what they `ExecuteScript`); none of K2's calls 820 (ledger
+  v2838's list): latent.
+- **Fix (`K2_FIX_ENGINE_BUGS`):** both objects popped before the test; the "no area" arm (entry above) also returns
+  after its FALSE. Lldb test v2838 on the K1 ASan build (the handler is compiled there, unbound): both paths leave
+  the stack balanced, no crash.
+
+## Script commands cast `OBJECT_SELF` to `CSWSObject` without a type test: a module or area script reads unrelated memory (both games; latent)
+
+- **Where:** `ExecuteCommandActionDoCommand`, `ExecuteCommandCloseDoor` and a dozen others (`tools/abkit/castscr.py`)
+  `static_cast<CSWSObject*>` the object `GetGameObject(m_oidSelf)` returns. For a module or area script the object is
+  a `CSWSModule` / `CSWSArea` (their `CGameObject` is a secondary base), so `m_bCommandable` / `m_cachedAreaId` and,
+  in `ActionDoCommand`, the action list are read from (or written into) unrelated fields. Image code.
+- **Reach:** one shipped call: K2 `512ond` `k_512_enter` (area OnEnter) `ActionCloseDoor(dhagon_door)`; on the host
+  layout the read yields no object and the call is a no-op (ledger v2839).
+- **Fix (`K2_FIX_ENGINE_BUGS`):** `CloseDoor` and `ActionDoCommand` test `AsSWSObject()` first; `ActionDoCommand`
+  frees the situation when it cannot queue it. Lldb test v2839 (K1 ASan, module / area self): no-op, stack balanced.
+- **v2840:** five more handlers do the same through `reinterpret_cast<CGameObject**>(&pObject)` into a `CSWSObject*`
+  (`GetObjectInShape`, `ClearAllActions`, `ClearAllEffects`, `BeginConversation`, `ActionStartConversation`;
+  `tools/abkit/castscr3.py`), and the ARGUMENT casts (`GetDistanceBetween*`, `Set/IsListening`, `SetListenString`,
+  `GetCommandable`, K2 `SetForceAlwaysUpdate`'s write, `ActionMoveToObject`'s target) would take an area / module
+  argument. Data (`argprov.py`, `selfclo.py`): no shipped `GetArea` / `GetModule` / area-tag result reaches them; the
+  nine closures scripts assign to an area or module reach only K2 `a_attonspirit`'s `ClearAllActions`, which K2's
+  `CSWSObject::ClearAllActions` refuses (`AsSWSObject() == 0`, image). One K1 module script reaches
+  `ActionStartConversation` (`tar_m02ad` `k_ptar_m02ad_aci`, `OnActivateItem`): dead, nothing raises that event.
+  Recorded, not fixed (ledger v2840).
+- **v2841 (the derived-type form):** K2 `ExecuteCommandDisplayDatapad` `static_cast<CSWSItem*>`s whatever
+  `GetGameObject(oDatapad)` returns (K2 arm64 image the same: `sub x8, x0, #0x18` with no type test) and then writes
+  `SetLocalBoolean(94)` into `+0x180` and reads `m_descriptionIdentified`: a creature / placeable / door argument
+  writes into its own unrelated fields. Data (`argprov.py DST=DisplayDatapad`): the argument is always an item
+  (`GetItemPossessedBy`, or `GetObjectByTag("qu_deadwill" / "qu_fakewill")`, which only `610dan`'s `.uti`s carry).
+  Latent; **fix (`K2_FIX_ENGINE_BUGS`):** `AsSWSItem()` (non-items are a no-op). No other script handler casts to a
+  derived server type untyped (`castscr4.py`, the expression-form grep: ledger v2841).
+
+## Effect ownership leaks: a refused script link, an undelivered apply-effect event, `EffectSkillIncrease` (both games)
+
+- **A refused link node (`CSWSObject::ApplyEffect`):** a link applied with `b == 1` and `m_bApplyingLinkEffect`
+  set (`ApplyEffectToObject`, the creature `EVENT_APPLY_EFFECT` path) whose real children were all refused (immunity:
+  the flag is cleared only when a non-visual, non-icon child is inserted) takes the `RemoveEffectById` arm, which
+  strips the applied visual / icon children but never deletes the link node itself (both arm64 images: `bl
+  RemoveEffectById`, then the epilogue). One node per refused linked effect: every Force power or grenade whose
+  linked effects an immune target refuses.
+- **An `EVENT_APPLY_EFFECT` whose target is gone (`CServerAIMaster::DeleteEventData`):** no case for type 5, so the
+  queued `CGameEffect` leaks when the target was destroyed before dispatch or the queue is cleared (`ClearEventQueue`).
+  Combat queues its damage / on-hit effects this way with animation delays. Image (MATCH in all lanes).
+- **`ExecuteCommandEffectSkillIncrease` / `Decrease`:** push (a copy) and never delete their `new` effect (K2 image: no
+  destructor call, unlike its neighbours; K1 MATCH). `EffectSkillIncrease` is called by `k_sp1_generic` in both games;
+  `EffectSkillDecrease` by no shipped script.
+- **`ExecuteCommandApplyEffectOnObject`:** a target that is not a `CSWSObject` (area / module) keeps the effect.
+  No shipped script passes one (v2840).
+- **Fix (`K2_FIX_ENGINE_BUGS`):** delete in each arm. Lldb test v2843 on the K1 ASan host (Game 6): the refused link's
+  node, the undelivered event's effect and `SetSubType`'s popped copy are freed, effect count unchanged, no ASan
+  report (ledger v2843).
+
+## `SetSubType` frees the popped effect without its destructor: every Magical / Supernatural / ExtraordinaryEffect leaks (both games; latent)
+
+- **Where:** `ExecuteCommandSetSubType` (commands 112-114) pops a deep copy of the effect (`CopyGameDefinedStructure`:
+  linked children, integer block and six strings copied), pushes a second copy, then `operator delete`s the first
+  without `~CGameEffect` (both arm64 images: `bl _ZdlPv` straight after `StackPushEngineStructure`). The copy's whole
+  linked subtree, every node's `m_pIntegers` and string buffers leak per call.
+- **Reach:** no shipped script in either game calls 112 / 113 / 114 (`tools/abkit/actcnt.py`); mods could.
+- **Fix (`K2_FIX_ENGINE_BUGS`):** `delete pEffect`. Also `PlayVisualAreaEffect`'s no-player return frees its popped
+  location (image: `cbz x0` past the delete). The other unfreed returns after a pop are VM-error returns (a later pop
+  or push failed and the script aborts): recorded, not fixed (`tools/abkit/espop.py`, ledger v2842).
+
+## `DelayCommand` / `AssignCommand` free a refused situation with a bare `operator delete` (both games)
+
+- **Where:** the refusal arms (`DelayCommand` outside run-argument 1, `AssignCommand` to a missing object) call
+  `operator delete` on the `CVirtualMachineScript`: its saved stack (with any strings / engine structures) and name
+  leak. Reached by K2 `a_holoworld` run from the galaxy map (ledger v2839). Image code.
+- **Fix (`K2_FIX_ENGINE_BUGS`):** `DeleteScriptSituation`.
+
+
+## Sound objects, waypoints and encounters drop the events they are sent: an assigned / delayed command never runs and its payload leaks (both games)
+
+- **Where:** `CSWSSoundObject::EventHandler` is an empty `ret` in both arm64 images; `CSWSWaypoint::EventHandler`
+  handles only `EVENT_DESTROY_OBJECT`; `CSWSEncounter::EventHandler` only `EVENT_SIGNAL_EVENT`; `CSWSItem::EventHandler`
+  only timed / stack-size / destroy. Every other handler (creature, door, placeable, store, trigger, AoE, item, area,
+  module) runs an `EVENT_TIMED_EVENT`'s situation. So an `AssignCommand` / `DelayCommand` whose target (or self) is a
+  sound object, waypoint or encounter is silently dropped and its `CVirtualMachineScript` leaks; a `SignalEvent` to a
+  sound object, waypoint or item leaks its `CScriptEvent`. Also no handler in either game takes
+  `EVENT_SUMMON_CREATURE` (its one sender, `OnApplySummonCreature`, queues it on the summoner; the creature handler has
+  no arm): its `CScriptEvent` leaks per summon (reached only by the player-message `'C'` cheat: no script command makes
+  a summon effect). And `ExecuteCommandSignalEvent` leaks the event when the target does not resolve (recorded above).
+- **Reach (data):** K1 `kas_m24aa` `k_pkas_shutdown` (Shadowlands, the sonic emitters): with the beast speaker within
+  10 m, its loop over the area hands each `kas24_emitter`'s plot-XP award (`GiveXPToCreature(GetFirstPC(), HD × 10 /
+  15 / 20)`) to `AssignCommand(GetNearestObjectByTag("sonicemitter", oEmitter))`, a SOUND object: the shipped game never
+  pays that award (the other branch assigns it to the emitter placeable, which runs it). No other shipped script in
+  either game sends a command or signal to a waypoint, sound, encounter or store tag, a created waypoint, or from an
+  encounter script (`argprov.py` with `TAGF=` over the `.git` tag map, ledger v2844).
+- **Fix (`K2_FIX_ENGINE_BUGS`):** the sound object, waypoint and encounter handlers run a timed event's situation
+  (as the store / trigger do) and `DeleteEventData` any other payload; the item and creature handlers
+  `DeleteEventData` the types they ignore; `SignalEvent` frees an undeliverable event. With the fix the K1 emitter
+  award is paid on that branch too.
+
+## A door never removes an effect by event: script `RemoveEffect` on a door only hides it (both games; latent)
+
+- **Where:** `CSWSDoor::EventHandler` has no `EVENT_REMOVE_EFFECT` arm (both images; the placeable and creature have
+  one). `RemoveEffect` / `RemoveEffectByID` / `RemoveEffectByExactMatch` clear the effect's exposed flag and queue the
+  removal on the target, so on a door the effect stays applied but `GetFirstEffect` no longer lists it. Duration
+  expiry removes directly (`UpdateEffectList`), so timed door effects still end.
+- **Reach:** scripts apply effects to doors (K1 `dan15_opendoor`, `k_sta_freezedoor`; K2 `k_door_heart`), but no
+  shipped script removes one (every `RemoveEffect*` target is a creature, ledger v2845).
+- **Fix (`K2_FIX_ENGINE_BUGS`):** the placeable's arm (`RemoveEffectById`). Lldb v2845 (K1 cantina door 0x58): a
+  permanent effect applied (1 → 2), its queued removal ran next frame (→ 1), no ASan report.
+
+## Returning to a stored module rolls the effect-id counter back: a new effect can share an id with one the party carried in, and ending either removes both (both games)
+
+- **Where:** `CSWSModule::LoadModuleStart` (MATCH in both images) sets `CGameEffect::m_nNextID` from the module's
+  `Mod_Effect_NxtId` whenever `Mod_IsSaveGame` is set, which includes re-entering a module stored by
+  `StartNewModule`. That value is the counter at the moment the party left, so it moves BACKWARD over every id handed
+  out since, while the party's effects keep their saved ids (`LoadGameEffect` reads `Id`). New effects then reuse
+  those ids, and `RemoveEffectById` (duration expiry in `UpdateEffectList`, a script `RemoveEffect`, a dispel's queued
+  removal) removes every effect on the object with that id.
+- **Reach:** any return to a module visited earlier in the session: the reloaded module's own load spends part of the
+  rolled-back range on its objects, and the rest goes to whatever is created next, the party's buffs, stims and Force
+  powers included. A party effect made late in the other module (above the returning module's load window) collides
+  with a later effect on the same creature. Played v2850 (K1 ASan host, `tar_m02ac` ↔ `tar_m02ae`): the counter went
+  2783 → 2679 on a return to the upper city (its objects' load took 2679-2782, one id a duplicate of a carried buff);
+  an AC +4 buff of 30 min made in the upper city (id 2782) went back to the cantina (counter 2777), a 6 s AC +7 effect
+  then got id 2782, and its expiry removed the 30 min buff too.
+- **Fix (`K2_FIX_ENGINE_BUGS`):** the load never lowers the counter (the larger of the saved and the current value);
+  every live id is below both, so ids stay unique.
+
+## K2 leaks the reputation-adjustment lists on every module load (K2)
+
+- **Where:** `CServerAIMaster::LoadReputationAdjustments` (K2 only; called from `CSWSModule::LoadModuleFinish`)
+  allocates a new `CExoArrayList<int>` per `repadjust.2da` row (Attack, Theft, Kill, Help) and stores it over
+  `m_pRepAdjust*` without freeing the previous list. `CServerAIMaster` lives for the whole process (`UnloadModule`
+  only clears its event queue), so only its destructor frees the last set. The K2 arm64 image has four `new` and no
+  list `delete` in this function or in `UnloadModule`.
+- **Reach:** every module load, a transition or a save load: four list headers and their eleven-int arrays per load.
+  Nothing reads the lists, so there is no other effect. Read v2851 (ledger `docs/prep/ledger_v2851.md`).
+- **Fix (`K2_FIX_ENGINE_BUGS`):** delete each list before replacing it.
+
+## The TLK keeps the last speaker as a raw pointer: a later plain parse reads a stale or freed object (both games; latent)
+
+- **Where:** `CSWTlkTable::Fetch(strref, pObject, …)` / `ParseStr(s, pObject, …)` store `pObject` in
+  `m_pSpeakerObj` and never clear it. `CSWTlkTable::GetTokenValue` dereferences it for the speaker tokens
+  (`<FullName>`, `<FirstName>`, `<LastName>`, `<Race>`, `<Class>`, `<Level>`, `<Alignment>`, `<Good/Evil>`,
+  `<PlayerName>` …) whenever ANY later parse runs, including the plain `CTlkTable::ParseStr(s)` of K2
+  `GetGUIString`, message boxes, the tutorial box and the load-screen hint. The image's tutorial box makes the same
+  plain call.
+- **Reach:** none in the shipped data (v2853, ledger `docs/prep/ledger_v2853.md`): every speaker-token string is a
+  dialog line, a journal entry or a name parsed with the PC, except K2 tutorial 53 (strref 48231), whose only
+  caller `a_droidhint12` (`106PER`) is never run. A mod string with a speaker token on a plain path would show the
+  last speaker's name, or read a freed creature after its deletion.
+- **Fix:** none (latent, image behaviour).
+
+## The equip panel compares a freed creature's address on reopen (both games)
+
+- **Where:** `CSWGuiInGameEquip` keeps `m_pCreature` after `OnPanelRemoved` (the in-game panels live for the whole
+  module). `SetCharacter(pCreature)` tests `m_pCreature == pCreature` before refreshing the slot icons (K1, K2) and the
+  slot locks (K2 `UpdateSlotLocks`). The image's (`SetCharacter` / `OnPanelAdded` / `OnPanelRemoved` MATCH).
+- **Reach:** the panel last showed a party member (K1 leader switch, K2 NPC browse) that a script then removes and
+  destroys in the same module; when the next creature shown is allocated at the freed address, it keeps the old
+  creature's droid / organic slot icons and, in K2, its `EquipSlotsLocked` state (Mandalore, evil / gimped Kreia).
+  Played to the dangling hold on the K1 ASan host (v2854, ledger `docs/prep/ledger_v2854.md`); the reuse itself not.
+- **Fix (`K2_FIX_ENGINE_BUGS`):** `OnPanelRemoved` clears `m_pCreature`, so every open refreshes.
+
+## `CSWSCreature::AddGold` wraps before its 999,999,999 clamp (both games; latent)
+
+- **Where:** `AddGold(nGold, …)` computes `GetGold() + nGold` in `int`, then clamps the sum to 999,999,999. A grant
+  above `INT_MAX - GetGold()` (about 1.15 billion at the cap) wraps negative, passes the clamp and is stored as a
+  negative purse. The image's own code (`AddGold` MATCH in all four lanes).
+- **Reach:** none in data. `GiveGoldToCreature` refuses amounts below 1, and the shipped constant grants are at most
+  10,000 (K1 162 calls, K2 55: v2864, ledger `docs/prep/ledger_v2864.md`). Only a mod script passing a value near
+  `INT_MAX` reaches it. Not fixed.
+
+## The HUD draws its feedback box outside a GUI layer (K2)
+
+- **Where:** `CSWGuiMainInterface::Draw`, both `m_btnFeedback.Draw` calls (the party-item prompt and the timed feedback text).
+  The K2 arm64 image makes both calls before the function's first `AurGUIStartLayer`.
+- **Effect:** `cm_nCurrentViewport` is −1, so the button's border and text read `cm_nViewportStack[-1]`, before the array. In
+  the image's `.bss` that entry's width and height are the two halves of `noguirender`, 0 while the GUI draws, so the box is
+  scaled by a division by zero. The host's globals are laid out differently, and ASan aborts on the read.
+- **Reached by:** using an item from a quick slot with a party (K2 `261tel`, ledger v2877).
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** the button is drawn inside its own layer and panel viewport, and the prompt now shows.
+  Its cancel click and portrait click were played.
+
+## The skill-30 achievements unlock for any creature (K2)
+
+- **Where:** `CSWSCreatureStats::SetSkillRank` unlocks `ACHIEVEMENT_{COMPUTER_USE,DEMOLITIONS,STEALTH,REPAIR,TREAT_INJURY}_30`
+  whenever a rank of 30 or more is written, whoever the creature is. The image's own code (MATCH in all four lanes).
+- **Reach:** loading an NPC template with a 30-rank skill. `303NAR`'s `n_bith001.utc` (Computer Use 30 / Repair 30)
+  unlocks two achievements on entering the Docks (played v2888, ledger `docs/prep/ledger_v2888.md`).
+- **Fixed under `K2_FIX_ENGINE_BUGS`** (user decision 2026-11-25): only the PC or a creature in the party unlocks them.
+
+## An unarmed attack queued in the last frame before a module change dereferences a freed server creature (K2)
+
+- **Where:** `CSWCCreature::UpdateMeleeAttackData` @0x496f5c (its three `WEAPON_CLASS_NATURAL` arms,
+  0x49722c / 0x4972a0 / 0x497304) and `CSWCCreature::ResolveReactionAnimation` @0x497440 (target class 8,
+  0x49747c) read `GetServerObject()->AsSWSCreature()->m_pStats->HasFeat(FEAT_COMPLEX_UNARMED_ANIMS)` with no
+  null check (the image calls `GetServerObject` twice and drops the inlined `GetServerCreature` test).
+  `CServerExoAppInternal::MainLoop` sends this frame's object updates (`UpdateClientGameObjectsForPlayer`
+  0x603044) and then runs `StartNewModule` (0x6035f8), whose `UnloadModule` deletes every server object
+  (`~CSWSObject` detaches the client's cached pointer). The client drains the netlayer ring on its next frame
+  (`CClientExoAppInternal::MainLoop` 0x46deec, the load-phase branch), so an attack update for a creature
+  that was just deleted reaches `AddFireForgetAnimation` → `UpdateAttackData` → `UpdateMeleeAttackData`,
+  `GetServerObject()` re-resolves to null, and the read faults.
+- **Impact:** a crash on leaving a module while an unarmed humanoid is in the middle of an attack. Seen v2897 on
+  `403DXN` → `402DXN` (the four `TrainingMandalorian` brawlers, faction 22, at -10..-13,72): two runs from
+  `/tmp/v2896/qs_403dxn_mand` faulted at the same creature (`0x80000037`, server `0x37`, freed by
+  `CSWSArea::ClearObjects` under `UnloadModule`). The chance per transition grows with frame time (ASan made it
+  near-certain); at full speed it is a timing race.
+- **Confirmation:** `StartNewModule` and `UnloadModule` have full call parity with the image (`bltally`),
+  `ExecuteLoadModule`, `AddFireForgetAnimation` and `UpdateAttackData` are K2 arm64 MATCH, the netlayer ring is
+  drained in the same branch, and `CSWCObject::GetServerObject` returns null for a freed id in both. K1's
+  `UpdateMeleeAttackData` has no server-creature read.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** the four reads go through `HasComplexUnarmedAnims`, which answers 0
+  when the creature has no server object (the plain natural-attack animation and reaction column 8). Measured
+  v2897 on the K2 ASan host: the same walk now loads `402DXN`; with Kreia's client creature cut from its
+  server object by lldb the two functions return 246 / 0 instead of faulting. The other unchecked client
+  `GetServerCreature()->` reads (85 sites, mostly GUI) were not audited for this window.
+
+## `CreateItemOnObject` on a store reads the item after the store deleted it (both games)
+
+- **Where:** `CSWVirtualMachineCommands::ExecuteCommandCreateItemOnObject` @0x568ecc (K2). The store arm calls
+  `CSWSStore::AcquireItem(pItem, 0)` (0x5691bc) and then loads `pItem->m_objectId` (`ldr x19, [x8, #0x20]`,
+  0x5691c8) for the returned object. The creature and placeable overloads take `CSWSItem**` and null the
+  caller's pointer when they merge a stack; the store overload takes the item by value, and when the store
+  already holds a matching item (`FindItemWithTag` + `CompareItem`) it bumps that stack and `delete`s the new
+  one. The read after the call is then a use after free, and the script gets the dead item's id.
+- **Reached:** `512OND` 1B-8D (`npc_128`, `mp_128.dlg`): E1's `a_stock_128` creates its stock on `store_128`
+  with `CreateItemOnObject`. v2901 on the K2 ASan host: heap-use-after-free at `nwvmachinecommands.cpp:10100`
+  on the first talk, freed by `~CSWSItem` under `CSWSStore::AcquireItem` (`nwsstore.cpp:302`); the game exited
+  (`/tmp/v2901/k2/asan.99602`). On the original the freed block is usually intact, so it reads a stale id.
+- **Confirmation:** `ExecuteCommandCreateItemOnObject` and `CSWSStore::AcquireItem(CSWSItem*, int)` are K2 arm64
+  and armv7 MATCH; K1's `ExecuteCommandCreateItemOnObject` and `CSWSStore::AcquireItem(CSWSItem*)` are arm64
+  MATCH and the K1 overload deletes on a merge the same way.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** the store arm keeps the new item's id before the call and looks the item
+  up again after it (`GetItemByGameObjectID`, null once `~CSWSObject` has removed it from the object array), so
+  a merged item returns `OBJECT_INVALID`. Played v2901 (`docs/prep/ledger_v2901.md`): the same first talk to
+  1B-8D, twice (a quickload re-ran E1), with no report; the purchase of S-0D3's head and the quest went on. The
+  matching objects are unchanged (the TU's armv7 K2 576 / K1 491 MATCH as at HEAD).
+
+## `GetTriangleAdjacency` reads past the adjacency rows for a non-walkable triangle (K1)
+
+- **Where:** `CSWRoomSurfaceMesh::GetTriangleAdjacency` @0x557e58 (K1 arm64; armv7 @0x3f965e) and its copy inlined in
+  `ClippedLineSegmentWalkable` (0x5575f8). A walkmesh stores adjacency rows only for its walkable triangles, which come
+  first, but K1 bounds the index by the whole triangle count. K2 (@0x65284c) bounds by the walkable count and writes -1.
+- **Reached:** `FindTriangle` with the walk-check mask accepts Nonwalk faces (`surfacemat.2da` row 7, WalkCheck 1).
+  v2934, K1 ASan host: walking in `tar_m02ae` (the Upper City cantina), `SmoothFollowPath` read triangle 72 of
+  `m02ae_12a.wok` (40 rows, 137 triangles), 40 bytes past the end of the resource (`docs/prep/asan_v2934_triadj.txt`).
+  On the original the rows read are the mesh's own edge / perimeter data or whatever follows it on the heap.
+- **Confirmation:** both K1 images compare with the triangle count (`+0x70` / `+0x5c`); K2's compares with the next field.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** K1 takes K2's test (-1 for every slot). The same walk has no report (ledger
+  `docs/prep/ledger_v2934.md`).
+
+## A walk step that passes through a trigger without starting or ending in a subarea fires nothing (both games)
+
+- **Where:** `CSWSCreature::UpdateSubareasOnMoveTo` @0x54799c (K2), @0x430728 (K1). With a passed crossed list
+  (every path-walk step: `AIActionMoveToPoint` and its kin) it returns 0 when the creature had no current subarea
+  and `to` lies in none (`nPrevCount <= 0 && !InSubAreas(to)`), before `HandleSubAreaStateChanges` sees the list.
+  That function's third loop exists to fire enter / exit for a subarea crossed inside one step, but this early-out
+  skips it whenever nothing was current before or after. The step length is not capped (`m_nWalkDeltaMs`), so a
+  frame hitch turns a thin trigger into one the walk jumps over.
+- **Reached:** `711KOR` (Korriban's secret tomb), `entrance_cs.dlg` E2 walks the PC from the door `711_1st_door`
+  (subarea left at x -120.0) across `tr_1st_vision` (a 1.5 m strip, x -119.4..-117.9) after starting a fade-out.
+  v2919: a step from the 0.6 m gap went -119.887 → -114.635 (5.25 m, a 3 s stop by `tools/k2/play/hitch.lldb`;
+  run 1's was an lldb attach) with the trigger in its crossed list and no OnEnter. The vision never starts, the
+  screen stays black with no dialog; walking back across the strip recovers. About 1 s of hitch at walk speed is
+  enough at that spot.
+- **Confirmation:** ours is K2 armv7 MATCH (arm64 DIFF at equal length, same control flow); the K2 and K1 arm64
+  images both branch `cmp w28, #0; b.gt; cbz w26` to the return ahead of the `HandleSubAreaStateChanges` call.
+  Ledger `docs/prep/ledger_v2919.md`.
+- **Not fixed.** A fix would pass a non-empty crossed list through the early-out (both games).
+
+## A dialog camera cut draws its first frame with the previous room's visibility list (both games)
+
+- **Where:** `CClientExoAppInternal::MainLoop`: `UpdateRoom(camera position)` (K2 0x46ea4c, K1 0x2140d0) runs before `CGuiInGame::UpdateDialog` (K2 0x46eaec,
+  K1 0x214170) moves the camera, and nothing updates the room again before the draw.
+- **Effect:** the first frame after a cut to a room the old one's `.vis` list does not hold shows no rooms and no creatures: the fog colour and emitters
+  only, for exactly one frame. K2 calls `UpdateRoom` a second time, but only in `Harbinger - Command Deck` and before the AI tick.
+- **Reached:** `851NIH` `851exp.dlg` (Mandalore's corridor ↔ Zuka's dock), each cut both ways (24 consecutive-frame shots). Ledger `docs/prep/ledger_v2928.md`.
+- **Not fixed.** A fix would call `UpdateRoom(GetDialogCameraPosition(0))` again after `UpdateDialog` while a dialog is up.
+
+## Defeating Nihilus by Visas's sacrifice never unlocks Hunger Strike (K2)
+
+- **Where:** `Achievements::EvaluateAchievement` unlocks achievement 6 only when strref 100773 ("Visas... what are you doing?") resolves.
+- **Effect:** that string is `852end.dlg` R3 only. With `852NIH_VisasSacrifice` set (`852nih.dlg` R25) the ending is `852sacri.dlg`, so the achievement
+  is missed. Both endings played in v2928 (`852end`: unlocked when the menu showed; `852sacri`: not). arm64 MATCH. Ledger `docs/prep/ledger_v2928.md`.
+- **Not fixed.** A fix would add a case for an `852sacri` string (E3, strref 100917).
+
+## `CSWPartyTable::GetNPCObject` — a failed template load keeps its `GAMEINPROGRESS:` reference (both games)
+
+- **Where:** `CSWPartyTable::GetNPCObject` (K1 arm64 0x5358c8; armv7 MATCH in both games). `AddGameInProgress()` raises `m_gameInProgressRefCount`; the branch for `LoadFromTemplate` == 0 (K1 arm64
+  `cbz w22, 0x535aec`) deletes the creature and returns without `RemoveGameInProgress()`.
+- **Effect:** the directory stays registered with the listing it had then, and is not listed again: a companion added later (`AVAILNPC<n>.utc` written after) is not found (`Exists` 0) and cannot be spawned, in that or
+  any later module of the session.
+- **Reached:** only by a play-kit order (`m_npcAvailable[5]` set before `AddNPC`; count 5 after three failed spawns). `AddNPC` sets the flag before it writes the file, so the shipped path needs a failed file write. Ledger `docs/prep/ledger_v2936.md`.
+- **Not fixed.** A fix would call `RemoveGameInProgress()` before the early return.
+
+## Script commands called with an object of the wrong kind, an invalid object or an out-of-range number (both games, v2940)
+
+- **Where / effect** (found by `apifuzz.py`, every command under ASan; read against the images, most rows MATCH; the shipped scripts pass valid arguments, a mod's may not):
+  * `CVirtualMachineStack::AssignLocationToLocation` (K1 0x69c488, K2 0x7f5dd0) frees the DESTINATION cell by the SOURCE cell's tag: reading a string (or engine-structure) member of a struct
+    (`s.sName`, a `DESTRUCT` that moves the string cell down onto an int cell) deletes the int's value as a pointer and crashes. NWN:EE frees by the destination's own tag.
+  * `ActionUnequipItem` with a non-item: null item. `GetFactionBestAC` / `GetFactionWorstAC`: `GetArmorClassVersus(NULL)`, a crash for any faction with a live member. `RandomName` when `names.ltr` is absent
+    (K1): null header. `GetIsPlayableRacialType` of a non-creature: one row past the race table. `GetObjectByTag(tag, n < 0)`: reads before the tag table. `GetNearest*(..., n < 1)`: reads before the list; the
+    `...ToLocation` forms with CREATURE_TYPE_PERCEPTION: uninitialised target. `AddMultiClass` with an invalid class, a third class in `CSWSCreatureStats::LevelUp` (two slots), K2's with a non-creature.
+    `GetGoodEvilValue` / `GetAlignmentGoodEvil` of a non-creature, `GetReputation`, `ResistForce`, `SetListenPattern` (writes into the area / module) `BeginConversation`, `GetIsDead`, `IsListening` / `SetListening`, the matched-string getters, `GetCommandable` and the always-update flag on a non-placed object. `DeleteJournalWorldEntry[Strref]`:
+    starts at `m_count`, one past the end. `EffectLightsaberThrow` with a non-placed target, its visual effect from a source without a model. K2 `DetonateMine` of an invalid object, K2 `ShowChemicalUpgradeScreen` of a non-creature. The faction commands with an unknown faction number.
+    `SWMG_*` (player vectors / floats, lateral acceleration, swoop upgrade, jump speed, track / follower position, destroy) outside a mini-game.
+  * `CSWSAreaOfEffectObject::GetPosition` (K1 0x4fd7d8: `bl 0x4fd7d8`) calls itself for an effect that is not linked to an object or is rectangular: `EffectAreaOfEffect` applied without a link overflows the stack.
+  * `CServerAIMaster::AddEventDeltaTime` with a negative delay (`DestroyObject(o, 0.0, FALSE, 1.0)`) deletes the event payload, which for the fade event is the integer 1.
+  * `CSWGuiFloatyText` (damage / heal numbers) dereferences the model of a creature that has none.
+  * `GetLastConversation` (711) returns the push error after a successful push: the script aborts (K1 arm64 0x523174 `csel w0, wzr, w10, eq`).
+- **Fixed under K2_FIX_ENGINE_BUGS:** each is guarded (no effect / the "nothing found" answer); the VM frees the destination by its own tag; `GetLastConversation` returns its string.
+- **Not fixed** (the script aborts, nothing else): `SWMG_GetPlayerInvincibility` / `SWMG_SetPlayerInvincibility` (642 / 648) pop a follower object their declarations do not pass. The compiler itself: a member of type
+  vector / struct read through an rvalue (`a.v`) compiles to `DESTRUCT size, offset, 0` (K2 0x7f5530: the size comes from the member node's unset structure name), and `int a = 1, b;` declares `b` with the type
+  of the initialiser node.
+
+## Text models: a resized vertex pool loses its contents, an `endlist` face list is freed twice (both games, v2941)
+
+- **Where:** `RequestPoolManagerVBO::ResizePool` (K2 0x728498, MATCH) makes a zeroed scratch buffer of the old size, uploads it into the new GL buffer and drops the CPU copy. `List<MaxFace_PostProcess>::Add` and the temporary it
+  copies from (`Parse<MaxFace_PostProcess>`, MATCH in both games) copy the record's three owned arrays as pointers.
+- **Effect:** the text `.mdl` compiler grows the model's pool mesh by mesh (the other callers, `CAurFont::TextOut` and the CPU skinning, refill theirs): every mesh of a text model but the last one is drawn from zeros (or uninitialised memory). A `faces` list without a count crashes at its second line.
+- **Reached:** a text `.mdl` (the shipped games register none of its commands; the viewer does).
+- `MdlNodeTriMesh::InternalGenVertices` drops a face that names one vertex twice from `m_faces` only (both images); `BuildNeighborLists` and `CalculateTangentSpaceBasis` then read the scratchpad's faces by the new index: every later
+  face of that mesh gets another face's normal, plane, neighbours and smoothing group.
+- **Fixed under K2_FIX_ENGINE_BUGS:** the pool keeps its contents; `MaxFace_PostProcess` copies its arrays; the scratchpad drops the same face.
+
+## `CResBWM::OnResourceServiced` — a text walkmesh (both games, v2941)
+
+- **Where:** K2 (MATCH, both lanes) clears `m_pParsed` for a file without the `BWM V1.0` magic and then swaps the header's fields through it; K1 copies a whole 136-byte header out of the file first.
+- **Effect:** K2 crashes on any text `.wok` / `.dwk` / `.pwk`; K1 reads past a text file shorter than the header.
+- **Fixed under K2_FIX_ENGINE_BUGS:** a text file is marked loaded with no header.
+
+## `CSWMiniGame::GetEnemy` / `GetObstacle` — a negative index reads before the list (both games, v2941)
+
+- **Where:** MATCH in all four images; `SWMG_GetEnemy(n)` / `SWMG_GetObstacle(n)` pass the script's number. The gun-bank and sound commands check theirs.
+- **Fixed under K2_FIX_ENGINE_BUGS:** 0 (no object).
+
+## `CResTPC::OnResourceServiced` — a 2x2 or 4x4 DXT1 texture's TXI size is -8 (both games, v2941)
+
+- **Where:** those files' header says 16 bytes for the base level (one 8-byte block); the mip walk then ends 8 bytes past the file. `AurResGet` hands `~(-8)` = 7 on as a plain TXI size.
+- **Effect:** 7 bytes read past the buffer as TXI text, the mip levels taken 8 bytes late, and `ReleaseResource` looks for the helper-info block inside the pixels (the reference is kept). 23 K1 PC textures (`LZA_Sttic`, `lte_white`, ...), 2 of K2's.
+- **Fixed under K2_FIX_ENGINE_BUGS:** the block's real size.
+
+## `CServerExoApp::TestDirectLine` — a null area is used while a mini-game module is being left (K2, v2943)
+
+- **Where:** 0x5fc618, arm64 MATCH (armv7 LEN). With no server area (or no creature) K2 asks the client for a mini-game, and when there is one it goes on with the area it has. K1 returns 0.
+- **Effect:** the server drops its area first; a creature update still queued for the client (`EvaluateNewWayPoints`) then walks the null area's rooms and crashes. Seen on `107per` (the Peragus turret) -> `151har` with creatures fighting.
+- **Fixed under K2_FIX_ENGINE_BUGS:** no area returns 0, as K1 does.
+
+
+## `CClientExoAppInternal::MainLoop` / `HideLoadScreen` — a module change pops the shared query box and leaves it armed (K1 + K2, v2945, pinned v2947)
+
+- **Where:** on the first frame of a newly loaded module, `MainLoop` calls `HideLoadScreen` twice (K1 arm64 0x213730 and 0x21375c; K2 arm64 0x46dc60 and 0x46dcd0). `HideLoadScreen` (MATCH in both games) calls `PopModalPanel()` without checking what is on top. The first call pops the load screen. The second pops whatever modal is under it. A popped panel is not removed: it stays in the panel list, so `OnPanelRemoved` (and K2's callback clear in it) never runs.
+- **Effect:** with the in-game Load panel's "current game will not be saved" box (`m_pSoloModeQueryBox`, callback `CSWGuiSaveLoad::LoadGame`) up when a module change completes, the box drops off the modal stack and is drawn under the Load panel. Cancel on the Load panel deletes it, and the box shows again in the new module, still holding the freed panel. OK or Cancel on it calls `LoadGame` on freed memory (heap-use-after-free at `m_nModeFlags`). This is the v2945 K1 tour's `asan.92599` / `asan.641`.
+- **Repro (v2947, `/tmp/v2947/qb.sh`, both games):** Options -> Load Game -> pick a row -> Load (box up) -> a script `StartNewModule` -> wait for the load -> Load panel Cancel -> box Cancel. K1: `asan.80122` (traced: `HideLoadScreen` popped the box with 2 modals up, `[Load panel, box]`). K2 (v2944 `k2p` ASan build): `asan.84857`, same stack. A path with no cheat or script is not shown. The menu pauses the game, so the module change has to be in flight already when the box goes up. The v2945 monkey reached it in `ebo_m41aa` (an Ebon Hawk module with the galaxy map).
+- **K1 extra:** K1 `OnPanelRemoved` (MATCH, 64 B) also never clears the callback, so a box removed with its callback unanswered keeps it. This cannot fire on its own, because every K1 show of the box sets or clears the callback (v2946) except `WriteGame`'s unreachable max-saves box.
+- **Not fixed (USER decision):** the v2945 candidate (the K2 clear in K1 `OnPanelRemoved`) does NOT cover this: K2 has that clear and crashes the same way. Candidates under `K2_FIX_ENGINE_BUGS`: in `HideLoadScreen`, pop only when the load screen is the top modal (`RemovePanel` already pops it); or in `~CSWGuiSaveLoad`, clear the shared box's callback when it names `this`.
+
+## `CAurTriangleBin::CreateTriangleGrass` — each blade's first vertex overwrites the previous blade's last float
+
+- **Where:** `CreateTriangleGrass` @0x745364 (K1 0x595a84), `aurgrass.cpp`. The attribute cursor is "the last float
+  written": corners 1-3 write their record at `iAttr+1`, but corner 0 writes at `iAttr` itself, so blade N+1's
+  `pos.x` lands on blade N's last float (corner 3's `v`, lightmap `v` or packed colour). Image: corner 3 hands over
+  `x22 = base+8 / +9 / +0xa` (0x745e18 / 0x745e40 / 0x7456a4) and corner 0 stores at `x19 + w22*4` (0x745a44).
+- **Impact:** none observable. Nothing calls the function in either image or in `src/` (the live grass path is
+  `CreateArrays`' own copy of the blade loop, which writes every corner at `iAttr+1`).
+- **Not fixed** (dead code). Transcribed faithfully since v2973 (sheet `docs/prep/wallread_v2973_L.md`); before that
+  our copy wrote corner 0 at the next free float, which is the intended layout but not the original program.

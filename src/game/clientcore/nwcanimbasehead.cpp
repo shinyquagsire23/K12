@@ -78,7 +78,9 @@ Gob* CSWCAnimBaseHead::GetModel(unsigned char which)
 int CSWCAnimBaseHead::LoadModel(CResRef const& cResRef, unsigned char which)
 {
     char szName[17];
-    if (which == ANIM_MODEL_BODY)
+    if (which == ANIM_MODEL_WINGS || which == ANIM_MODEL_TAIL)
+    return CSWCAnimBaseTW::LoadModel(cResRef, which) != 0;
+    else if (which == ANIM_MODEL_BODY)
     {
         if (!CSWCAnimBaseTW::LoadModel(cResRef, ANIM_MODEL_BODY))
             return 0;
@@ -87,7 +89,7 @@ int CSWCAnimBaseHead::LoadModel(CResRef const& cResRef, unsigned char which)
         m_pHeadModel->AttachToObject(m_pModel, const_cast<char*>("HEADHOOK"), 0);
     }
     else if (which == ANIM_MODEL_HEAD)
-    {
+        {
         cResRef.CopyToString(szName);
         m_pHeadModel = NewCAurObject(szName, const_cast<char*>("head"), 0, 0);
         if (!m_pHeadModel)
@@ -96,8 +98,6 @@ int CSWCAnimBaseHead::LoadModel(CResRef const& cResRef, unsigned char which)
         m_bTextureDataCached = 0;
         m_pHeadModel->AttachToObject(m_pModel, const_cast<char*>("HEADHOOK"), 0);
     }
-    else if (which == ANIM_MODEL_WINGS || which == ANIM_MODEL_TAIL)
-        return CSWCAnimBaseTW::LoadModel(cResRef, which) != 0;
     else
         return 0;
     return 1;

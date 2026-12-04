@@ -118,8 +118,8 @@ struct SDL_JoyDeviceEvent {
 struct SDL_TouchFingerEvent {
     unsigned int type;
     unsigned int timestamp;
-    int64_t      touchId;
-    int64_t      fingerId;
+    int64_ll_t   touchId;
+    int64_ll_t   fingerId;
     float        x;
     float        y;
     float        dx, dy, pressure;
@@ -168,8 +168,8 @@ const char* SDL_GetError();
 
 // Timers
 unsigned int SDL_GetTicks();
-uint64_t     SDL_GetPerformanceCounter();
-uint64_t     SDL_GetPerformanceFrequency();
+uint64_ll_t  SDL_GetPerformanceCounter();   // Uint64 on every target, armv7 included
+uint64_ll_t  SDL_GetPerformanceFrequency();
 void         SDL_Delay(unsigned int nMs);
 
 // Video and GL

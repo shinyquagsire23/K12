@@ -312,6 +312,7 @@ void CSWGuiStore::OnPanelRemoved()
 
 void CSWGuiStore::PopulateInventoryItemListBox()
 {
+    unsigned i;
 #if KOTOR1
     // K1 has no equipped-item rows, no filter, no list clear and no on-hand caption; the repository
     // is read even when the player lookup failed.
@@ -328,7 +329,7 @@ void CSWGuiStore::PopulateInventoryItemListBox()
     int nIndex = 0;
 
     unsigned nValid = 0;
-    for (unsigned i = 0; i < pRepo->ItemListGetCount(); i++)
+    for (i = 0; i < pRepo->ItemListGetCount(); i++)
     {
         CSWSItem* pItem = pRepo->ItemListGetItem(i);
         if (pItem != NULL && pItem->m_bPlot == 0)
@@ -340,7 +341,7 @@ void CSWGuiStore::PopulateInventoryItemListBox()
     while (nDone < nValid)
     {
         int nNext = nGroup;
-        for (unsigned i = 0; i < pRepo->ItemListGetCount(); i++)
+        for (i = 0; i < pRepo->ItemListGetCount(); i++)
         {
             int nSize;
             CSWSItem* pItem = pRepo->ItemListGetItem(i);
@@ -423,7 +424,7 @@ void CSWGuiStore::PopulateInventoryItemListBox()
     // Carryable items next, grouped by the base item's m_nStorePanelSort byte so equal-stacking rows land
     // together. Two passes: count the candidates, then walk the groups.
     unsigned nValid = 0;
-    for (unsigned i = 0; i < pRepo->ItemListGetCount(); i++)
+    for (i = 0; i < pRepo->ItemListGetCount(); i++)
     {
         CSWSItem* pItem = pRepo->ItemListGetItem(i);
         if (pItem != NULL && pItem->m_bPlot == 0)
@@ -435,7 +436,7 @@ void CSWGuiStore::PopulateInventoryItemListBox()
     while (nDone < nValid)
     {
         int nNext = nGroup;
-        for (unsigned i = 0; i < pRepo->ItemListGetCount(); i++)
+        for (i = 0; i < pRepo->ItemListGetCount(); i++)
         {
             int nSize;
             CSWSItem* pItem = pRepo->ItemListGetItem(i);
@@ -746,6 +747,7 @@ void CSWGuiStore::PopulateStoreItemListBox()
 // runs the level-gated price check and then sells outright.
 void CSWGuiStore::OnControlInvAButton(CSWGuiControl* pControl)
 {
+    int i;
 #if KOTOR1
     // K1 has no equipped-item or locked-slot boxes and no message colours; only the level cap.
     if (pControl->m_tail.nCurrentEventArg == 0)
@@ -822,9 +824,9 @@ void CSWGuiStore::OnControlInvAButton(CSWGuiControl* pControl)
         CSWCCreature* pChar = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(nSlot);
         if (pChar != NULL)
         {
+            int nAppearance = pChar->m_pCreatureAppearance->m_nAppearanceId;
             int nLocked = 0;
-            g_pRules->m_p2DArrays->m_pAppearance->GetINTEntry(
-                pChar->m_pCreatureAppearance->m_nAppearanceId, CExoString("EquipSlotsLocked"), &nLocked);
+            g_pRules->m_p2DArrays->m_pAppearance->GetINTEntry(nAppearance, CExoString("EquipSlotsLocked"), &nLocked);
             if (nLocked != 0
                 && (pChar->GetServerCreature()->m_pInventory->GetSlotFromItem(pItem) & nLocked) != 0)
             {
@@ -872,7 +874,7 @@ void CSWGuiStore::OnControlInvAButton(CSWGuiControl* pControl)
         {
             // The four unequippable "creature weapon" slots 14..17, as in
             // PopulateInventoryItemListBox's equipped-item walk.
-            for (int i = 0; i < 20; i++)
+            for (i = 0; i < 20; i++)
             {
                 if (i >= 14 && i < 18)
                     continue;
@@ -964,6 +966,7 @@ void CSWGuiStore::OnControlStoreAButton(CSWGuiControl* pControl)
 // number.
 void CSWGuiStore::OnControlEntered(CSWGuiControl* pControl)
 {
+    int i;
 #if KOTOR1
     // K1 shows the price and the item's own stack as the stock; there is no store stock count, no
     // on-hand count and no token parse.
@@ -1025,7 +1028,7 @@ void CSWGuiStore::OnControlEntered(CSWGuiControl* pControl)
         if ((pItem->m_flags & 4) == 0)
         {
             int nEquipped = 0;
-            for (int i = 0; i < 3; i++)
+            for (i = 0; i < 3; i++)
             {
                 CSWCCreature* pChar = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(i);
                 if (pChar != NULL)
@@ -1052,7 +1055,7 @@ void CSWGuiStore::OnControlEntered(CSWGuiControl* pControl)
 
         int nOnHand = pPlayerRepo->GetMatchingItemCount(pItem);
         int nEquipped = 0;
-        for (int i = 0; i < 3; i++)
+        for (i = 0; i < 3; i++)
         {
             CSWCCreature* pChar = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(i);
             if (pChar != NULL)

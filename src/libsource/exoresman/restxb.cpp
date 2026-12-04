@@ -102,8 +102,10 @@ int CResTXB::OnResourceFreed()
 // uncompressed case and once for the DXT block-compressed case. A cubemap (height six times the
 // width) is totalled per face and multiplied by six; the total is rounded up to a 128-byte
 // boundary.
+// EFFECTIVE: length-exact; one `asr` of the compressed mip walk is scheduled a slot apart.
 int CResTXB::OnResourceServiced()
 {
+    int i;
     if (m_pFileData == 0)
         return 0;
     if (m_bLoaded)
@@ -125,17 +127,17 @@ int CResTXB::OnResourceServiced()
 
     if (h->m_nDataSize != 0)
     {
+        m_nUncompressedSize = 0;
+        m_nCompressedSize = h->m_nDataSize;
         m_bCompressed = 1;
         int nWidth = h->m_width;
         int nHeight = h->m_height;
-        m_nUncompressedSize = 0;
-        m_nCompressedSize = h->m_nDataSize;
         int nBlockBytes = (nFormat == 4) ? DXT5_BLOCK_BYTES : DXT1_BLOCK_BYTES;
         int nAspect = nHeight / nWidth;
         int nFaces = (nAspect == 6) ? nAspect : 1;
         int nCurH = (nAspect == 6) ? nHeight / 6 : nHeight;
         int nSize = h->m_nDataSize;
-        for (int i = 0; i < h->m_nMipCount - 1; i++)
+        for (i = 0; i < h->m_nMipCount - 1; i++)
         {
             nWidth >>= 1;
             nCurH >>= 1;
@@ -160,22 +162,19 @@ int CResTXB::OnResourceServiced()
         int nAspect = nHeight / nWidth;
         int nFaces = (nAspect == 6) ? nAspect : 1;
         int nCurH = (nAspect == 6) ? nHeight / 6 : nHeight;
-        unsigned int nSize = 0;
-        for (unsigned int i = 0; i < h->m_nMipCount; i++)
+        for (i = 0; i < h->m_nMipCount; i++)
         {
-            nSize += nWidth * nFormat * nCurH;
+            m_nUncompressedSize += nWidth * nFormat * nCurH;
             nWidth >>= 1;
             nCurH >>= 1;
         }
-        m_nUncompressedSize = nSize;
         if (nAspect == 6)
         {
-            nSize = nSize + TXB_FACE_ALIGN - nSize % TXB_FACE_ALIGN;
-            nSize = nSize * nFaces;
-            m_nUncompressedSize = nSize;
+            unsigned int nSize = m_nUncompressedSize;
+            m_nUncompressedSize = (nSize + TXB_FACE_ALIGN - nSize % TXB_FACE_ALIGN) * nFaces;
         }
-        m_pTXBTXI = static_cast<unsigned char*>(m_pTXBData) + nSize;
-        m_nTXISize = m_nSize - nSize - TXB_HEADER_SIZE;
+        m_pTXBTXI = static_cast<unsigned char*>(m_pTXBData) + m_nUncompressedSize;
+        m_nTXISize = m_nSize - m_nUncompressedSize - TXB_HEADER_SIZE;
         m_bLoaded = 1;
         return 1;
     }

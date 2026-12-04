@@ -643,7 +643,7 @@ public:
     int ChangeCharacterToNextLivingPartyMember(int a, int b, unsigned char c);
     int GetLoadBarProgress();
     void TogglePartyFollow();
-    void FadeAndStopStreamingSoundSource(CExoStreamingSoundSource* a, unsigned int b);
+    void FadeAndStopStreamingSoundSource(CExoStreamingSoundSource* a, uint32_l_t b);
     void BusyWaitMenuMusic();
     void SetCanSendDialog(int a);
     int DismissInGameGUI();
@@ -683,10 +683,10 @@ public:
     void UpdateDriveMode();
     bool DrivePlayer(unsigned char b);
     void EndPazaakGame(int a, int b, int c, unsigned long long d);
-    void PlayMovieQueue(int a);
+    int PlayMovieQueue(int a);
     void StopSoundPlayingInDialog();
     void ResumeStreamMusicForMovie();
-#if !KOTOR1 || !defined(__arm__)  // K1 armv7 inlines it into SetInputClass
+#if !KOTOR1 && defined(__arm__)  // the arm64 images and K1 armv7 inline it into SetInputClass
     void HideMouse(int a) __attribute__((noinline));
 #else
     void HideMouse(int a);
@@ -718,7 +718,7 @@ public:
     void LookUpAndPerformRumbleWithCutOff(int a, unsigned char b, const Vector& c);
     int  CrownFutureLeader();
     void EnableMouseAtEndOfLoadModuleMovie();
-#if !KOTOR1 || !defined(__arm__)  // K1 armv7 inlines it into SetInputClass
+#if !KOTOR1 && defined(__arm__)  // the arm64 images and K1 armv7 inline it into SetInputClass
     void ShowMouse(int a) __attribute__((noinline));
 #else
     void ShowMouse(int a);

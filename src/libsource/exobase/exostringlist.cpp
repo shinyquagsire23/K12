@@ -132,44 +132,37 @@ void CExoStringList::Remove(int index)
 
 void CExoStringList::Delete(CExoString* pString)
 {
-    int capacity = m_nCapacity;
+    int i;
     int count = m_nCount;
-    CExoString** paNew = static_cast<CExoString**>(calloc(capacity, sizeof(CExoString*)));
+    CExoString** paNew = static_cast<CExoString**>(calloc(m_nCapacity, sizeof(CExoString*)));
     K2_ASSUME(paNew != 0);   // an allocation failure is not handled (the engine-wide policy)
     if (paNew != 0)
     {
-        if (count >= 1)
+        for (i = 0; i < m_nCount; i++)
         {
-            int i = 0;
-            do
+            CExoString* p = m_paStrings[i];
+            if (p != 0 && strcmp(pString->CStr(), p->CStr()) == 0)
             {
-                CExoString* p = m_paStrings[i];
-                if (p != 0 && strcmp(pString->CStr(), p->CStr()) == 0)
-                {
-                    p->~CExoString();
-                    operator delete(p);
-                    count--;
-                    m_paStrings[i] = 0;
-                }
-                i++;
-            } while (i < m_nCount);
+                delete p;
+                count--;
+                m_paStrings[i] = 0;
+            }
         }
 
-        capacity = m_nCapacity;
-        if (capacity >= 1)
+        int writeIdx = 0;
+        for (int readIdx = 0; readIdx < m_nCapacity; readIdx++)
         {
-            int writeIdx = 0;
-            for (int readIdx = 0; readIdx < capacity; readIdx++)
+            CExoString* p = m_paStrings[readIdx];
+            if (p != 0)
             {
-                CExoString* p = m_paStrings[readIdx];
-                if (p != 0)
-                    paNew[writeIdx++] = p;
+                paNew[writeIdx] = p;
+                writeIdx++;
             }
         }
     }
 
-    free(m_paStrings);
     m_nCount = count;
+    free(m_paStrings);
     m_paStrings = paNew;
 }
 
@@ -241,24 +234,17 @@ CExoStringList& CExoStringList::operator=(CExoStringList& other)
         }
         free(m_paStrings);
 
-        int count = other.m_nCount;
-        m_nCount = count;
-        m_bDuplicate = other.m_bDuplicate;
+        m_nCount = other.m_nCount;
+        m_nCapacity = other.m_nCapacity;
         m_bSorted = other.m_bSorted;
-        int capacity = other.m_nCapacity;
-        m_nCapacity = capacity;
-        m_paStrings = static_cast<CExoString**>(calloc(capacity, sizeof(CExoString*)));
+        m_bDuplicate = other.m_bDuplicate;
+        m_paStrings = static_cast<CExoString**>(calloc(m_nCapacity, sizeof(CExoString*)));
         K2_ASSUME(m_paStrings != 0);   // an allocation failure is not handled (the engine-wide policy)
 
-        if (count >= 1)
+        for (int i = 0; i < m_nCount; i++)
         {
-            int i = 0;
-            do
-            {
-                CExoString* pSrc = other.m_paStrings[i];
-                m_paStrings[i] = new CExoString(pSrc->CStr());
-                i++;
-            } while (i < m_nCount);
+            CExoString* pSrc = other.m_paStrings[i];
+            m_paStrings[i] = new CExoString(pSrc->CStr());
         }
     }
 
@@ -320,10 +306,10 @@ void CExoStringList::AddSorted(CExoString* pString)
         }
         else if (nCmp == 0)
         {
-            if (m_bDuplicate == 2)
-                MessageBoxA(0, "Duplicate string detected.", "Error: ExoStringList", 1);
-            else if (m_bDuplicate == 0)
+            if (m_bDuplicate == 0)
                 Introduce(pString, 0);
+            else if (m_bDuplicate == 2)
+                MessageBoxA(0, "Duplicate string detected.", "Error: ExoStringList", 1);
             bDone = 1;
         }
         else if (m_nCount >= 1)
@@ -338,10 +324,10 @@ void CExoStringList::AddSorted(CExoString* pString)
             }
             else if (nCmp == 0)
             {
-                if (m_bDuplicate == 2)
-                    MessageBoxA(0, "Duplicate string detected.", "Error: ExoStringList", 1);
-                else if (m_bDuplicate == 0)
+                if (m_bDuplicate == 0)
                     Introduce(pString, m_nCount);
+                else if (m_bDuplicate == 2)
+                    MessageBoxA(0, "Duplicate string detected.", "Error: ExoStringList", 1);
                 bDone = 1;
             }
         }
@@ -368,10 +354,10 @@ void CExoStringList::AddSorted(CExoString* pString)
         }
         else
         {
-            if (m_bDuplicate == 2)
-                MessageBoxA(0, "Duplicate string detected.", "Error: ExoStringList", 1);
-            else if (m_bDuplicate == 0)
+            if (m_bDuplicate == 0)
                 Introduce(pString, nMid);
+            else if (m_bDuplicate == 2)
+                MessageBoxA(0, "Duplicate string detected.", "Error: ExoStringList", 1);
             bDone = 1;
         }
         nStep *= (nHi - nLo) / 2;

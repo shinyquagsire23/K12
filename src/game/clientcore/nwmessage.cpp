@@ -216,11 +216,11 @@ void CSWMessage::WriteSigned(int64_ll_t nValue, int nBits)
 void CSWMessage::WriteSigned(long long nValue, int nBits)
 #endif
 {
-    if (nValue >= 0) {
-        WriteBits(0, 1);
-    } else {
+    if (nValue < 0) {
         WriteBits(1, 1);
         nValue = -nValue;
+    } else {
+        WriteBits(0, 1);
     }
 
     WriteUnsigned(nValue, nBits - 1);

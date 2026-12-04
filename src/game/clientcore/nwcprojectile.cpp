@@ -316,6 +316,7 @@ void CSWCProjectile::SetBehaviorListLinked()
 
 void CSWCProjectile::SetBehaviorListBounce()
 {
+    unsigned char i;
     CHitInfo hitInfo(0, ~CHitInfo::kMaterialTrigger, 0);
     Vector vHit;
     Vector avPoints[3];
@@ -344,6 +345,7 @@ void CSWCProjectile::SetBehaviorListBounce()
         avPoints[1] = Vector(m_desiredPosition.x - fDeltaX * fT1,
                              m_desiredPosition.y - fDeltaY * fT1,
                              m_desiredPosition.z - fDeltaZ * fT1);
+        anTimers[1] = static_cast<unsigned int>((1.0f - fT1) * static_cast<float>(m_desiredPosTimer2));
         fZ1 = pScene->HitCheck(Vector(avPoints[1].x, avPoints[1].y, 1000.0f),
                                Vector(avPoints[1].x, avPoints[1].y, -1000.0f), &vHit,
                                &hitInfo) != 0
@@ -358,9 +360,7 @@ void CSWCProjectile::SetBehaviorListBounce()
             nCount = 1;
             goto buildNodes;
         }
-    } while (m_desiredPosition.z - fZ1 >= 1.0f);
-
-    anTimers[1] = static_cast<unsigned int>((1.0f - fT1) * static_cast<float>(m_desiredPosTimer2));
+    } while (avPoints[2].z - fZ1 >= 1.0f);
 
     fT2 = 0.55f;
     do {
@@ -368,15 +368,14 @@ void CSWCProjectile::SetBehaviorListBounce()
         avPoints[0] = Vector(m_desiredPosition.x - fDeltaX * fT2,
                              m_desiredPosition.y - fDeltaY * fT2,
                              m_desiredPosition.z - fDeltaZ * fT2);
+        anTimers[0] = static_cast<unsigned int>((1.0f - fT2) * static_cast<float>(m_desiredPosTimer2));
         fZ2 = pScene->HitCheck(Vector(avPoints[0].x, avPoints[0].y, 1000.0f),
                                Vector(avPoints[0].x, avPoints[0].y, -1000.0f), &vHit,
                                &hitInfo) != 0
                   ? vHit.z
                   : (m_desiredPosition.z + m_position.z) * 0.5f;
         avPoints[0].z = fZ2;
-    } while (fT1 < fT2 && fZ1 - fZ2 >= 0.5f);
-
-    anTimers[0] = static_cast<unsigned int>((1.0f - fT2) * static_cast<float>(m_desiredPosTimer2));
+    } while (fT2 > fT1 && fZ1 - fZ2 >= 0.5f);
 
     fSpan = (avPoints[0].x - avPoints[1].x) * (avPoints[0].x - avPoints[1].x) +
             (avPoints[0].y - avPoints[1].y) * (avPoints[0].y - avPoints[1].y) +
@@ -400,7 +399,7 @@ void CSWCProjectile::SetBehaviorListBounce()
     }
 
 buildNodes:
-    for (unsigned char i = 0; i < nCount; i++) {
+    for (i = 0; i < nCount; i++) {
         CProjectileBehavior* pBehavior = new CProjectileBehavior(
             CProjectileBehavior::KIND_BALLISTIC, avPoints[i], m_desiredPosition,
             CGameObjectArray::INVALIDOBJID, anTimers[i], 0, -1.0f, 0);
@@ -561,8 +560,11 @@ void CSWCProjectile::SetBehaviorListTripleBallistic(int nCount)
 
     Vector vAim(0.0f, 0.0f, 0.0f);
     if (m_oidTarget == CGameObjectArray::INVALIDOBJID ||
-        g_pAppManager->m_pClientExoApp->GetGameObject(m_oidTarget) == 0)
-        vAim = m_desiredPosition;
+        g_pAppManager->m_pClientExoApp->GetGameObject(m_oidTarget) == 0) {
+        vAim.x = m_desiredPosition.x;
+        vAim.y = m_desiredPosition.y;
+        vAim.z = m_desiredPosition.z;
+    }
 
     CProjectileBehavior* pBehavior;
     unsigned int nTimer;
@@ -1002,13 +1004,12 @@ void CSWCProjectile::SetProjectileVelAndAccel(const Vector& v)
             Quaternion q;
             if (pTarget->GetModel(ANIM_MODEL_BODY, 1) == 0) {
                 vAim = m_desiredPosition;
-            } else if (pTarget->GetModel(ANIM_MODEL_BODY, 1)->GetPartPosition(m_sTargetPart.CStr(), &vPart,
-                                                                 &q) != 0) {
-                vAim = vPart + m_pCurrentBehavior->m_vStart;
             } else {
-                vAim = pTarget->m_position;
-                vAim.z += 1.25f;
-                vAim = vAim + m_pCurrentBehavior->m_vStart;
+                if (pTarget->GetModel(ANIM_MODEL_BODY, 1)->GetPartPosition(m_sTargetPart.CStr(), &vPart, &q) == 0) {
+                    vPart = pTarget->m_position;
+                    vPart.z += 1.25f;
+                }
+                vAim = vPart + m_pCurrentBehavior->m_vStart;
             }
         }
     }
@@ -1292,6 +1293,8 @@ skipTick:
 
         m_vPreviousPosition = m_position;
         switch (m_pCurrentBehavior->m_nKind) {
+        case CProjectileBehavior::KIND_LINKED:
+            break;
         case CProjectileBehavior::KIND_HOMING:
             MoveProjectileAccelerating();
             break;
@@ -1313,16 +1316,13 @@ skipTick:
         case CProjectileBehavior::KIND_SPIRAL_TAIL:
             MoveProjectileSpiral();
             break;
-        case CProjectileBehavior::KIND_LINKED:
-            break;
         case CProjectileBehavior::KIND_LINKED_BURST:
             MoveProjectileAccelerating();
             break;
         case CProjectileBehavior::KIND_UNK0D:
             // The one kind that both accelerates and forces the model into THROW_BACK.
             MoveProjectileAccelerating();
-            if (m_pModel != 0 && m_pModel->SetAnimation(CSWCAnimBaseProjectile::PROJECTILE_ANIMATION_THROW_BACK, 1.0f, 0, 0.0f) != 0)
-                m_currentAnimation = CSWCAnimBaseProjectile::PROJECTILE_ANIMATION_THROW_BACK;
+            SetAnimation(CSWCAnimBaseProjectile::PROJECTILE_ANIMATION_THROW_BACK);
             break;
         // The four no-step ids take no step at all.
         case CProjectileBehavior::KIND_BOUNCE:
@@ -1346,6 +1346,7 @@ tickBehavior:
 
 int CSWCProjectile::UpdateCurrentBehavior()
 {
+    unsigned char i;
     if (m_pCurrentBehavior != 0) {
         delete m_pCurrentBehavior;
         m_pCurrentBehavior = 0;
@@ -1389,7 +1390,7 @@ int CSWCProjectile::UpdateCurrentBehavior()
             SetAnimation(CSWCAnimBaseProjectile::PROJECTILE_ANIMATION_TRAVEL);
         }
 
-        for (unsigned char i = 0; i < m_pCurrentBehavior->m_nSpawnCount; i++) {
+        for (i = 0; i < m_pCurrentBehavior->m_nSpawnCount; i++) {
             CSWSpell* pSpell = g_pRules->GetSpell(m_nProjectileSpellId);
             if (pSpell == 0)
                 break;
@@ -1465,9 +1466,10 @@ void CSWCProjectile::MoveProjectileAccelerating()
 
 void CSWCProjectile::MoveProjectileSpiral()
 {
+    Vector vDir;
     Vector vNew;
     Vector vFace;
-    Vector vDir = m_desiredPosition - m_position;
+    vDir = m_desiredPosition - m_position;
     float fTime = static_cast<float>(m_desiredPosTimer) / 1000.0f;
 
     if (m_bSpiralCounterClockwise != 0) {
@@ -1483,7 +1485,7 @@ void CSWCProjectile::MoveProjectileSpiral()
     m_vVelocity = vVelocity;
 
     float fStep = static_cast<float>(m_nAIUpdateDeltaMs) / 1000.0f;
-    vNew = m_position + vVelocity * fStep;
+    vNew = vVelocity * fStep + m_position;
 
     Vector vStep = m_position - vNew;
     if (vStep.x * vStep.x + vStep.y * vStep.y + vStep.z * vStep.z >
@@ -1494,7 +1496,7 @@ void CSWCProjectile::MoveProjectileSpiral()
     if (m_nProjOrientation != 0) {
         if (m_nProjOrientation == 1)
             vDir = m_pCurrentBehavior->m_vEnd - vNew;
-        else if (m_nProjOrientation == 2)
+        if (m_nProjOrientation == 2)
             vDir = vNew - m_position;
 
         if (vDir.x * vDir.x + vDir.y * vDir.y + vDir.z * vDir.z > 1.0e-5f)
@@ -1629,8 +1631,7 @@ void CSWCProjectile::AIUpdate()
 
                 if (m_desiredPosTimer == 0) {
                     // The arrival tick starts the impact animation, impact sound and hit visuals.
-                    if (m_pModel != 0 && m_pModel->SetAnimation(CSWCAnimBaseProjectile::PROJECTILE_ANIMATION_IMPACT, 1.0f, 0, 0.0f) != 0)
-                        m_currentAnimation = CSWCAnimBaseProjectile::PROJECTILE_ANIMATION_IMPACT;
+                    SetAnimation(CSWCAnimBaseProjectile::PROJECTILE_ANIMATION_IMPACT);
 
                     m_bArrived = 1;
 

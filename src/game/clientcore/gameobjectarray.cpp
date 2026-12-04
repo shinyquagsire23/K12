@@ -182,61 +182,51 @@ unsigned char CGameObjectArray::AddInternalObject(unsigned long long& id, CGameO
     if (pObject == 0)
         return 4;
 
-    unsigned int* pCounter;
-    unsigned int nId;
-    unsigned int nNewCounter;
     if (bChar == 0)
     {
-        pCounter = &m_nNextObjectId[0];
-        nId = *pCounter;
-        nNewCounter = nId + 1;
-        id = nId;
+        id = m_nNextObjectId[0];
+        m_nNextObjectId[0]++;
     }
     else
     {
-        pCounter = &m_nNextCharacterObjectId[0];
-        nNewCounter = *pCounter;
-        nId = nNewCounter;
-        id = nId;
-        nNewCounter = nNewCounter - 1;
+        id = m_nNextCharacterObjectId[0];
+        m_nNextCharacterObjectId[0]--;
     }
-    *pCounter = nNewCounter;
-    unsigned int bucketIdx = nId & BUCKET_MASK;
 
+    unsigned int nId = static_cast<unsigned int>(id);
+    unsigned long long idx = nId & BUCKET_MASK;
     CGameObjectArrayNode* pNode = static_cast<CGameObjectArrayNode*>(::operator new(sizeof(CGameObjectArrayNode)));
     pNode->m_id = nId;
     pNode->m_pObject = pObject;
     pNode->m_pNext = 0;
 
-    CGameObjectArrayNode** ppSlot = &m_paBuckets[bucketIdx];
-    CGameObjectArrayNode* pHead = *ppSlot;
-    if (pHead != 0)
+    CGameObjectArrayNode* pCur = m_paBuckets[idx];
+    if (pCur == 0)
     {
-        CGameObjectArrayNode* pCur = pHead;
-        if (pHead->m_id > nId)
-        {
-            CGameObjectArrayNode* pPrev;
-            do
-            {
-                pPrev = pCur;
-                pCur = pPrev->m_pNext;
-                if (pCur == 0)
-                {
-                    ppSlot = &pPrev->m_pNext;
-                    goto INSERT;
-                }
-            } while (pCur->m_id > nId);
-            if (pPrev != 0)
-            {
-                ppSlot = &pPrev->m_pNext;
-                pNode->m_pNext = *ppSlot;
-                goto INSERT;
-            }
-        }
-        pNode->m_pNext = pHead;
+        m_paBuckets[idx] = pNode;
+        return 0;
     }
-INSERT:
-    *ppSlot = pNode;
+    CGameObjectArrayNode* pPrev = 0;
+    while (pCur != 0)
+    {
+        if (pCur->m_id <= nId)
+            break;
+        pPrev = pCur;
+        pCur = pCur->m_pNext;
+    }
+    if (pCur == 0)
+    {
+        pPrev->m_pNext = pNode;
+        return 0;
+    }
+    if (pPrev == 0)
+    {
+        pNode->m_pNext = m_paBuckets[idx];
+        m_paBuckets[idx] = pNode;
+        return 0;
+    }
+    pNode->m_pNext = pPrev->m_pNext;
+    pPrev->m_pNext = pNode;
     return 0;
 }
 

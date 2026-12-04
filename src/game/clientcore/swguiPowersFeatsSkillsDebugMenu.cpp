@@ -208,10 +208,11 @@ void CSWGuiPowersFeatsSkillsDebugMenu::OnPowerPicked(CSWGuiControl* pControl)
 void CSWGuiPowersFeatsSkillsDebugMenu::AddPrerequisiteSpells(unsigned int nSpell,
                                                              CSWSCreature* pCreature)
 {
+    int* pnPrereq;
     CSWSpell* pSpell = g_pRules->GetSpell(nSpell);
     if (pCreature && pSpell) {
         unsigned char nClass = pCreature->m_pStats->m_numClasses - 1;
-        for (int* pnPrereq = pSpell->m_anPrereq1; *pnPrereq != -1; pnPrereq++) {
+        for (pnPrereq = pSpell->m_anPrereq1; *pnPrereq != -1; pnPrereq++) {
             int nPrereq = *pnPrereq;
             if (!pCreature->m_pStats->HasSpell(0, nPrereq, 1))
                 AddPrerequisiteSpells(nPrereq, pCreature);

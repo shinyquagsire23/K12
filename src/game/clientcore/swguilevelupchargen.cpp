@@ -498,13 +498,14 @@ void CSWGuiLevelUpCharGen::ClearSkills()
 // AddUnique.
 void CSWGuiLevelUpCharGen::ClearFeats()
 {
+    unsigned short i;
     CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetCreatureByGameObjectID(m_oid);
     if (pCreature == 0)
         return;
 
     pCreature->m_pStats->ClearFeats();
 
-    for (unsigned short i = 0; i < static_cast<unsigned short>(m_pCreature->m_pStats->m_lstFeats.m_count); i++) {
+    for (i = 0; i < static_cast<unsigned short>(m_pCreature->m_pStats->m_lstFeats.m_count); i++) {
         CSWCCreatureStats* pStats = pCreature->m_pStats;
         unsigned short nFeat = m_pCreature->m_pStats->GetFeat(i);
 

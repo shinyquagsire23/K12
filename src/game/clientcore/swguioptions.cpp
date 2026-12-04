@@ -315,6 +315,8 @@ void CSWGuiOptionsGraphicsAdvanced::OnAntiAliasLeft(CSWGuiControl* pControl)
     m_pGuiManager->PlayGuiSound(GUISOUND_ENTERED_DEFAULT);
 }
 
+// EFFECTIVE: the orig tests bFound before nMode in each shared guard block (jump threading); either operand order,
+// and Left's `int bFound; if (Query(n)) bFound = 1;` form, give the same bytes or worse.
 void CSWGuiOptionsGraphicsAdvanced::OnAntiAliasRight(CSWGuiControl* pControl)
 {
     if (pControl->m_tail.nCurrentEventArg == 0)
@@ -905,6 +907,7 @@ void AspyrAddButtonIcon(CSWGuiButton* pButton, char nIcon);
 
 void CSWGuiOptionsFeedback::PopulateOptionsListbox()
 {
+    int i;
 #if KOTOR1
     // K1: rows are not rescaled; nine row kinds (row 6 hide-GUI and row 7 small fonts carry K1
     // strrefs, row 8 is tooltips); every row also gets the restore-defaults arm.
@@ -915,7 +918,7 @@ void CSWGuiOptionsFeedback::PopulateOptionsListbox()
     if (pOptions == 0)
         return;
 
-    for (int i = 0; i < SWGUI_NUM_FEEDBACK_OPTIONS; i++)
+    for (i = 0; i < SWGUI_NUM_FEEDBACK_OPTIONS; i++)
     {
         CSWGuiOptionsCheckbox* pCheckbox = new CSWGuiOptionsCheckbox();
 #if !defined(K2_UI_TOUCH)
@@ -1004,7 +1007,7 @@ void CSWGuiOptionsFeedback::PopulateOptionsListbox()
         return;
 
     {
-        for (int i = 0; i < SWGUI_NUM_FEEDBACK_OPTIONS; i++)
+        for (i = 0; i < SWGUI_NUM_FEEDBACK_OPTIONS; i++)
         {
             CSWGuiOptionsCheckbox* pCheckbox = new CSWGuiOptionsCheckbox();
             pCheckbox->Initialize(pProto->m_extent, pProto);
@@ -1730,13 +1733,9 @@ CSWGuiOptionsGraphics::CSWGuiOptionsGraphics(CSWGuiManager* pGuiManager, int bIn
     m_bInGame = bInGame;
     if (bInGame) {
         // The mode cannot be changed mid-game, so BTN_RESOLUTION is painted disabled.
-        m_btnResolution.m_border.m_params.m_color.r = CGuiInGame::DISABLED_TEXT.x;
-        m_btnResolution.m_border.m_params.m_color.g = CGuiInGame::DISABLED_TEXT.y;
-        m_btnResolution.m_border.m_params.m_color.b = CGuiInGame::DISABLED_TEXT.z;
+        m_btnResolution.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_TEXT);
         m_btnResolution.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_GREEN);
-        m_btnResolution.m_borderHilight.m_params.m_color.r = CGuiInGame::DISABLED_TEXT.x;
-        m_btnResolution.m_borderHilight.m_params.m_color.g = CGuiInGame::DISABLED_TEXT.y;
-        m_btnResolution.m_borderHilight.m_params.m_color.b = CGuiInGame::DISABLED_TEXT.z;
+        m_btnResolution.m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_TEXT);
     }
     m_bSlotDescriptionArmed = 0;
 }
@@ -1782,25 +1781,23 @@ void CSWGuiOptionsCheckbox::SetExtent(const CSWGuiExtent& extent)
 
 void CSWGuiOptionsCheckbox::Draw(float f)
 {
-#if KOTOR1
     // K1: the active caption is COLOR_YELLOW, the enabled one COLOR_BLUE.
     if (m_tail.bActive) {
+#if KOTOR1
         m_text.m_params.SetColor(CGuiInGame::COLOR_YELLOW);
-        m_text.m_params.bHilight = 1;
-    } else if (m_tail.bEnabled) {
-        m_text.m_params.SetColor(CGuiInGame::COLOR_BLUE);
-        m_text.m_params.bHilight = 0;
-    } else {
 #else
-    if (m_tail.bActive) {
         m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_HIGHLIGHT);
-        m_text.m_params.bHilight = 1;
-    } else if (m_tail.bEnabled) {
-        m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
-        m_text.m_params.bHilight = 0;
-    } else {
 #endif
+        m_text.m_params.bHilight = 1;
+    } else if (!m_tail.bEnabled) {
         m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
+    } else {
+#if KOTOR1
+        m_text.m_params.SetColor(CGuiInGame::COLOR_BLUE);
+#else
+        m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
+#endif
+        m_text.m_params.bHilight = 0;
     }
     CSWGuiButtonToggle::Draw(f);
 }
@@ -2109,7 +2106,13 @@ void CSWGuiOptionsGraphics::HandleInputEvent(int type, int val)
             pOptions->SetDefaultAdvancedGraphicsOptions();
             pOptions->SetScreenRes(pOptions->m_nScreenRes);
             SetUpOptions();
+#ifdef K2_FIX_ENGINE_BUGS
+            // SetUpOptions focuses the gamma slider, whose own Y event is OnDefault: the base
+            // call would come straight back here.
+            return;
+#else
             break;
+#endif
         }
         case INPUTEVENT_GUI_START:
             m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
@@ -2979,6 +2982,9 @@ void CSWGuiOptionsMain::SetActiveButton(int nIndex) {
 void CSWGuiOptionsMain::HandleInputEvent(int type, int val) {
     if (val != 0) {
         switch (type) {
+        case INPUTEVENT_GUI_START:
+            m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
+            break;
         case INPUTEVENT_GUI_B:
         case INPUTEVENT_GUI_BACK: {
             m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
@@ -2990,9 +2996,6 @@ void CSWGuiOptionsMain::HandleInputEvent(int type, int val) {
             ClosePanel();
             break;
         }
-        case INPUTEVENT_GUI_START:
-            m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
-            break;
         case INPUTEVENT_GUI_SCROLL_UP:
             m_listBoxDesc.HandleInputEvent(INPUTEVENT_GUI_DPAD_UP, 1);
             break;
@@ -3619,6 +3622,16 @@ void CSWGuiOptionsResolution::HandleInputEvent(int type, int val)
     // K1: an accept arm that commits through OnResolutionChosen(0); the back arm stamps
     // state 4 on this panel only and re-reads the VBO key from "swkotor.ini" via AsInt.
     if (val != 0) {
+        // pc / xbox: A reaches the focused control alone (a row or OK applies, Cancel backs
+        // out). This arm applied the mode and then the focused row applied it again, which
+        // popped the Graphics page along with the list.
+#ifdef K2_UI_TOUCH
+        if (type == INPUTEVENT_GUI_A) {
+            m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
+            OnResolutionChosen(0);
+        }
+        else
+#endif
         if (type == INPUTEVENT_GUI_BACK || type == INPUTEVENT_GUI_B) {
             m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
             m_pGuiManager->PopModalPanel();
@@ -3641,15 +3654,6 @@ void CSWGuiOptionsResolution::HandleInputEvent(int type, int val)
                 m_bResolutionChanged = 0;
             }
         }
-        // pc / xbox: A reaches the focused control alone (a row or OK applies, Cancel backs
-        // out). This arm applied the mode and then the focused row applied it again, which
-        // popped the Graphics page along with the list.
-#ifdef K2_UI_TOUCH
-        else if (type == INPUTEVENT_GUI_A) {
-            m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
-            OnResolutionChosen(0);
-        }
-#endif
     }
     CSWGuiPanel::HandleInputEvent(type, val);
 #else
@@ -3682,6 +3686,12 @@ void CSWGuiOptionsResolution::HandleInputEvent(int type, int val)
 void CSWGuiOptionsResolution::OnResolutionChosen(CSWGuiControl* pControl)
 {
     if (pControl == 0 || pControl->m_tail.nCurrentEventArg != 0) {
+#ifdef K2_HOST_BUILD
+        // a host window need not be one of the listed modes, so the list can open with no row
+        // selected; OK then keeps the current size
+        if (m_listBox.GetSelectedControl() == 0)
+            return;
+#endif
         unsigned int nMode = static_cast<unsigned int>(m_listBox.GetSelectedControl()->m_tail.m_nUserData);
 
         PortDevMode devMode = PortDevMode();

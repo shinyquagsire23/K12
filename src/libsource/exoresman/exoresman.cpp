@@ -79,7 +79,7 @@ CRes::CRes(unsigned int dwResID)
 
 CRes::~CRes()
 {
-    Dump(0);
+    Dump(1);
 }
 
 int CRes::GetFixedResourceSize() { return -1; }
@@ -890,6 +890,7 @@ int CExoResMan::RemoveFile(const CExoString& path, unsigned short resType)
 
 int CExoResMan::WipeDirectory(const CExoString& path, int a, int b, int c, int d)
 {
+    int i;
     CExoString resolved;
 
     if (a != 0) {
@@ -900,7 +901,7 @@ int CExoResMan::WipeDirectory(const CExoString& path, int a, int b, int c, int d
 #else
         g_pExoBase->GetDirectoryList(&fileList, path, RESTYPE_INVALID, 0, 0);
 #endif
-        for (int i = 0; i < static_cast<int>(fileList.m_count); i++) {
+        for (i = 0; i < static_cast<int>(fileList.m_count); i++) {
             unsigned short resType;
 #if !KOTOR1
             char c0;
@@ -944,7 +945,7 @@ int CExoResMan::WipeDirectory(const CExoString& path, int a, int b, int c, int d
 #else
             g_pExoBase->GetDirectoryList(&dirList, path, RESTYPE_INVALID, 1, 0);
 #endif
-            for (int i = 0; i < static_cast<int>(dirList.m_count); i++) {
+            for (i = 0; i < static_cast<int>(dirList.m_count); i++) {
                 name = dirList.m_pArray[i];
 #if KOTOR1  // K1 (Android port): "/" separators
                 CExoString sep("/");
@@ -965,7 +966,7 @@ int CExoResMan::WipeDirectory(const CExoString& path, int a, int b, int c, int d
 #else
         g_pExoBase->GetDirectoryList(&dirList, path, RESTYPE_INVALID, 1, 0);
 #endif
-        for (int i = 0; i < static_cast<int>(dirList.m_count); i++) {
+        for (i = 0; i < static_cast<int>(dirList.m_count); i++) {
             name = dirList.m_pArray[i];
 #if KOTOR1  // K1 (Android port): "/" separators
             CExoString sep("/");
@@ -1506,6 +1507,7 @@ int CExoResMan::ServiceFromEncapsulatedRaw(CRes* pRes, int nSize, char* pBuf)
 
 int CExoResMan::ServiceFromDirectoryRaw(CRes* pRes, int nSize, char* pBuf)
 {
+    CExoLinkedListNode* pNode;
     CExoString sPath;
     CExoString sFileName;
     CExoFile* pFile;
@@ -1513,7 +1515,7 @@ int CExoResMan::ServiceFromDirectoryRaw(CRes* pRes, int nSize, char* pBuf)
     if (pRes == 0 || pRes->m_pKeyEntry == 0) {
         return 0;
     }
-    CExoLinkedListNode* pNode = m_resourceDirectories.GetHeadPos();
+    pNode = m_resourceDirectories.GetHeadPos();
     CExoKeyTable* pTable = pNode ? m_resourceDirectories.GetAtPos(pNode) : 0;
     while (pNode != 0) {
         if (pTable != 0 && (pTable->m_nRoutingTag & ROUTINGTAG_SLOT_MASK) == ((pRes->m_dwResID >> RESID_SLOT_SHIFT) & RESID_SLOT_MASK))
@@ -1666,7 +1668,7 @@ int CExoResMan::GetNewResRef(const CResRef& resRef, unsigned short resType, CRes
 
     int bResult = 0;
     int nCount = nNumber + 1;
-    while (static_cast<int>(strlen(szNumber)) < 4 && nNumber >= 0) {
+    while (!bResult && static_cast<int>(strlen(szNumber)) < 4 && nNumber >= 0) {
         if (szBase != NULL) {
             sprintf(szResRef, "%s%03d", szBase, nCount % 1000);
         } else {
@@ -1677,10 +1679,8 @@ int CExoResMan::GetNewResRef(const CResRef& resRef, unsigned short resType, CRes
         int bExists = Exists(resRefNew, resType);
         sprintf(szNumber, "%d", nCount);
         nCount++;
-        if (bExists == 0) {
+        if (bExists == 0)
             bResult = 1;
-            break;
-        }
     }
 
     if (szBase != NULL) {
@@ -1715,6 +1715,7 @@ int CExoResMan::GetResourcesInMemory(int* pnResourceCount, int* pnKeyEntryCount,
                                      int* pnModelBytes, int* pnModelExtBytes,
                                      int* pnTextureBytes, int* pnSoundBytes)
 {
+    unsigned int j;
     CExoLinkedListNode* pNode;
     CExoKeyTable* pTable;
     CResRef resRef;
@@ -1737,7 +1738,7 @@ int CExoResMan::GetResourcesInMemory(int* pnResourceCount, int* pnKeyEntryCount,
         while (1) {
             if (pTable != 0 && pTable->m_bLookupDisabled == 0) {
                 *pnPackFileBytes += static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[0])->m_nFileSize;
-                for (unsigned int j = 0; j < pTable->m_nTableSize; j++) {
+                for (j = 0; j < pTable->m_nTableSize; j++) {
                     CKeyTableEntry* pEntry = pTable->m_paEntries + j;
                     if (pEntry == 0) {
                         continue;
@@ -1751,13 +1752,13 @@ int CExoResMan::GetResourcesInMemory(int* pnResourceCount, int* pnKeyEntryCount,
                     nTotalBytes += nSize;
                     (*pnResourceCount)++;
                     switch (pEntry->m_resType) {
+                    case RESTYPE_MDL: *pnModelBytes += nSize; break;
 #if !KOTOR1  // K1 has no TXB bucket
                     case RESTYPE_TXB: *pnTextureBytes += nSize; break;
 #endif
                     case RESTYPE_TPC: *pnTextureBytes += nSize; break;
                     case RESTYPE_MDX: *pnModelExtBytes += nSize; break;
                     case RESTYPE_WAV: *pnSoundBytes += nSize; break;
-                    case RESTYPE_MDL: *pnModelBytes += nSize; break;
                     }
                 }
             }
@@ -1774,7 +1775,7 @@ int CExoResMan::GetResourcesInMemory(int* pnResourceCount, int* pnKeyEntryCount,
         pTable = static_cast<CExoKeyTable*>(m_resourceDirectories.GetAtPos(pNode));
         while (pNode != 0) {
             if (pTable != 0 && pTable->m_bLookupDisabled == 0) {
-                for (unsigned int j = 0; j < pTable->m_nTableSize; j++) {
+                for (j = 0; j < pTable->m_nTableSize; j++) {
                     CKeyTableEntry* pEntry = pTable->m_paEntries + j;
                     if (pEntry == 0) {
                         continue;
@@ -1794,13 +1795,13 @@ int CExoResMan::GetResourcesInMemory(int* pnResourceCount, int* pnKeyEntryCount,
                         nTotalBytes -= nPacked;
                         (*pnResourceCount)--;
                         switch (pImageEntry->m_resType) {
+                        case RESTYPE_MDL: *pnModelBytes -= nPacked; break;
 #if !KOTOR1  // K1 has no TXB bucket
                         case RESTYPE_TXB: *pnTextureBytes -= nPacked; break;
 #endif
                         case RESTYPE_TPC: *pnTextureBytes -= nPacked; break;
                         case RESTYPE_MDX: *pnModelExtBytes -= nPacked; break;
                         case RESTYPE_WAV: *pnSoundBytes -= nPacked; break;
-                        case RESTYPE_MDL: *pnModelBytes -= nPacked; break;
                         }
                     }
 
@@ -1809,11 +1810,11 @@ int CExoResMan::GetResourcesInMemory(int* pnResourceCount, int* pnKeyEntryCount,
                     nTotalBytes += nSize;
                     (*pnResourceCount)++;
                     switch (pEntry->m_resType) {
+                    case RESTYPE_MDX: *pnModelExtBytes += nSize; break;
 #if !KOTOR1  // K1 has no TXB bucket
                     case RESTYPE_TXB: *pnTextureBytes += nSize; break;
 #endif
                     case RESTYPE_TPC: *pnTextureBytes += nSize; break;
-                    case RESTYPE_MDX: *pnModelExtBytes += nSize; break;
                     case RESTYPE_WAV: *pnSoundBytes += nSize; break;
                     case RESTYPE_MDL: *pnModelBytes += nSize; break;
                     }
@@ -1829,7 +1830,7 @@ int CExoResMan::GetResourcesInMemory(int* pnResourceCount, int* pnKeyEntryCount,
         pTable = static_cast<CExoKeyTable*>(m_encapsulatedFiles.GetAtPos(pNode));
         while (pNode != 0) {
             if (pTable != 0 && pTable->m_bLookupDisabled == 0) {
-                for (unsigned int j = 0; j < pTable->m_nTableSize; j++) {
+                for (j = 0; j < pTable->m_nTableSize; j++) {
                     CKeyTableEntry* pEntry = pTable->m_paEntries + j;
                     if (pEntry == 0) {
                         continue;
@@ -1867,13 +1868,13 @@ int CExoResMan::GetResourcesInMemory(int* pnResourceCount, int* pnKeyEntryCount,
                     nTotalBytes += nSize;
                     (*pnResourceCount)++;
                     switch (pEntry->m_resType) {
+                    case RESTYPE_MDL: *pnModelBytes += nSize; break;
 #if !KOTOR1  // K1 has no TXB bucket
                     case RESTYPE_TXB: *pnTextureBytes += nSize; break;
 #endif
                     case RESTYPE_TPC: *pnTextureBytes += nSize; break;
                     case RESTYPE_MDX: *pnModelExtBytes += nSize; break;
                     case RESTYPE_WAV: *pnSoundBytes += nSize; break;
-                    case RESTYPE_MDL: *pnModelBytes += nSize; break;
                     }
                 }
             }
@@ -1887,7 +1888,7 @@ int CExoResMan::GetResourcesInMemory(int* pnResourceCount, int* pnKeyEntryCount,
         pTable = static_cast<CExoKeyTable*>(m_fixedKeyTables.GetAtPos(pNode));
         while (pNode != 0) {
             if (pTable != 0 && pTable->m_bLookupDisabled == 0) {
-                for (unsigned int j = 0; j < pTable->m_nTableSize; j++) {
+                for (j = 0; j < pTable->m_nTableSize; j++) {
                     CKeyTableEntry* pEntry = pTable->m_paEntries + j;
                     if (pEntry == 0) {
                         continue;
@@ -1901,13 +1902,13 @@ int CExoResMan::GetResourcesInMemory(int* pnResourceCount, int* pnKeyEntryCount,
                     nTotalBytes += nSize;
                     (*pnResourceCount)++;
                     switch (pEntry->m_resType) {
+                    case RESTYPE_MDL: *pnModelBytes += nSize; break;
 #if !KOTOR1  // K1 has no TXB bucket
                     case RESTYPE_TXB: *pnTextureBytes += nSize; break;
 #endif
                     case RESTYPE_TPC: *pnTextureBytes += nSize; break;
                     case RESTYPE_MDX: *pnModelExtBytes += nSize; break;
                     case RESTYPE_WAV: *pnSoundBytes += nSize; break;
-                    case RESTYPE_MDL: *pnModelBytes += nSize; break;
                     }
                 }
             }
@@ -1927,6 +1928,8 @@ int CExoResMan::GetResourcesInMemory(int* pnResourceCount, int* pnKeyEntryCount,
 // The `%s\modules\%s` sprintf loops walk GetOverridePath(i) until it returns null. AddKeyTable takes
 // a const CExoString& yet two call sites below build a temporary copy of an already-named string;
 // the copies are intended, not accidental.
+// EFFECTIVE (both games): calls equal; the orig places the currentGameOnly tail elsewhere and
+// threads the `_s` loop's last AddKeyTable straight to the shared bResult test (block placement).
 #if KOTOR1
 // K1 has no override-directory probes (no `%s\modules\%s` loops, no module override
 // add/remove), the `_s` layer mounts straight from the module alias, and there is no `_dlg` RIM.
@@ -2361,10 +2364,6 @@ void ByteSwap(uint64_t* p) { K2_UNUSED(p); }
 
 FILE* g_fpNRL;
 
-// The raw 16-byte key as a copyable aggregate, so every whole-key move goes through a struct
-// assignment, since a memcpy or memset spelling would become a real call.
-struct ResRefBytes { char b[16]; };
-
 // The two RIM leak-tracking console helpers. Both are dead code in this build: nothing branches to
 // them.
 char* RIMStartTracking(char* pszArgs)
@@ -2393,17 +2392,17 @@ char* RIMStopTracking(char* pszArgs)
 
 CResRef::CResRef()
 {
-    *reinterpret_cast<ResRefBytes*>(m_sResRef) = ResRefBytes();  // raw-offset: a resref is 16 name bytes, compared as words
+    memset(m_sResRef, 0, sizeof(m_sResRef));
 }
 
 void CResRef::GetResRef(unsigned char* out) const
 {
-    *reinterpret_cast<ResRefBytes*>(out) = *reinterpret_cast<const ResRefBytes*>(m_sResRef);  // raw-offset: a resref is 16 name bytes, compared as words
+    memcpy(out, m_sResRef, sizeof(m_sResRef));
 }
 
 void CResRef::CopyToString(char* out) const
 {
-    *reinterpret_cast<ResRefBytes*>(out) = *reinterpret_cast<const ResRefBytes*>(m_sResRef);  // raw-offset: a resref is 16 name bytes, compared as words
+    memcpy(out, m_sResRef, sizeof(m_sResRef));
     out[16] = 0;
 }
 
@@ -2433,13 +2432,14 @@ __attribute__((noinline))
 #endif
 CResRef CResRef::operator=(const CExoString& s)
 {
+    unsigned int i;
     unsigned int nLength = s.GetLength();
-    *reinterpret_cast<ResRefBytes*>(m_sResRef) = ResRefBytes();  // raw-offset: a resref is 16 name bytes, compared as words
+    memset(m_sResRef, 0, sizeof(m_sResRef));
     if (nLength != 0)
     {
         char* pStr = s.CStr();
         memcpy(m_sResRef, pStr, nLength > 16 ? 16 : nLength);  // idiom-exempt: runtime length (clamped source length)
-        for (unsigned int i = 0; i < (nLength > 16 ? 16 : nLength); i++)
+        for (i = 0; i < (nLength > 16 ? 16 : nLength); i++)
             m_sResRef[i] = static_cast<char>(tolower(static_cast<unsigned char>(m_sResRef[i])));
     }
     return *this;
@@ -2458,7 +2458,7 @@ CResRef::CResRef(unsigned char* s, unsigned char n)
 {
     if (s == 0)
     {
-        *reinterpret_cast<ResRefBytes*>(m_sResRef) = ResRefBytes();  // raw-offset: a resref is 16 name bytes, compared as words
+        memset(m_sResRef, 0, sizeof(m_sResRef));
         return;
     }
 
@@ -2471,7 +2471,8 @@ CResRef::CResRef(unsigned char* s, unsigned char n)
 void CResRef::CopyToString(CExoString& out) const
 {
     char sBuf[17];
-    CopyToString(sBuf);
+    memcpy(sBuf, m_sResRef, sizeof(m_sResRef));
+    sBuf[16] = 0;
     out = sBuf;
 }
 
@@ -2492,7 +2493,8 @@ char* CResRef::GetResRef() const
 
 unsigned char CResRef::GetLength() const
 {
-    for (int i = 0; i < 16; i++)
+    int i;
+    for (i = 0; i < 16; i++)
         if (m_sResRef[i] == 0)
             return static_cast<unsigned char>(i);
     return 16;
@@ -2587,7 +2589,8 @@ int CResRef::operator!=(const CExoString& s) const
 // key canonical however the source was built. Returns the new value by value.
 CResRef CResRef::operator=(const CResRef& other)
 {
-    for (int i = 0; i < 16; i++)
+    int i;
+    for (i = 0; i < 16; i++)
         m_sResRef[i] = static_cast<char>(tolower(static_cast<unsigned char>(other.m_sResRef[i])));
     return *this;
 }
@@ -2597,12 +2600,13 @@ CResRef CResRef::operator=(const CResRef& other)
 // needed on the way in.
 CResRef CResRef::operator=(char* s)
 {
-    *reinterpret_cast<ResRefBytes*>(m_sResRef) = ResRefBytes();  // raw-offset: a resref is 16 name bytes, compared as words
+    int i;
+    memset(m_sResRef, 0, sizeof(m_sResRef));
 
     if (s == 0)
         return *this;
 
-    for (int i = 0; i < 16; i++)
+    for (i = 0; i < 16; i++)
     {
         int c = s[i];
         if (c == 0)
@@ -2619,9 +2623,10 @@ CResRef CResRef::operator=(char* s)
 // buffer.
 CResRef CResRef::operator=(unsigned char* s)
 {
-    *reinterpret_cast<ResRefBytes*>(m_sResRef) = *reinterpret_cast<const ResRefBytes*>(s);  // raw-offset: a resref is 16 name bytes, compared as words
+    int i;
+    memcpy(m_sResRef, s, sizeof(m_sResRef));
 
-    for (int i = 0; i < 16; i++)
+    for (i = 0; i < 16; i++)
     {
         if (m_sResRef[i] == 0)
         {
@@ -2647,7 +2652,7 @@ CResRef CResRef::operator+=(const CExoString& s)
     sCombined = sCombined + s;
     sCombined = sCombined.LowerCase();
 
-    *reinterpret_cast<ResRefBytes*>(m_sResRef) = ResRefBytes();  // raw-offset: a resref is 16 name bytes, compared as words
+    memset(m_sResRef, 0, sizeof(m_sResRef));
 
 #if KOTOR1  // K1: CExoString::GetLength is out of line (called once for the clamp)
     if (sCombined.GetLength() > 0) {

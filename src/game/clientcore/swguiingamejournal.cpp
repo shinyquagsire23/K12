@@ -396,6 +396,7 @@ void CSWGuiInGameJournal::OnControlEntered(CSWGuiControl* pControl)
              // quest-items screen, swaps the page and scrolls the description ten lines
 void CSWGuiInGameJournal::HandleInputEvent(int nType, int nValue)
 {
+    int i;
     if (nValue)
     {
         CSWCJournal* pJournal = g_pAppManager->m_pClientExoApp->GetQuestJournal();
@@ -484,11 +485,11 @@ void CSWGuiInGameJournal::HandleInputEvent(int nType, int nValue)
             }
 
             case INPUTEVENT_GUI_DPAD_LEFT:
-                for (int i = 0; i < 10; i++)
+                for (i = 0; i < 10; i++)
                     m_lbDescription.HandleInputEvent(INPUTEVENT_GUI_DPAD_UP, 1);
                 break;
             case INPUTEVENT_GUI_DPAD_RIGHT:
-                for (int i = 0; i < 10; i++)
+                for (i = 0; i < 10; i++)
                     m_lbDescription.HandleInputEvent(INPUTEVENT_GUI_DPAD_DOWN, 1);
                 break;
 

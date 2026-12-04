@@ -676,14 +676,14 @@ haveGLContext:
         GLRender::Disable(Aurora::kCapVertexProgram);
     }
 
-    if ((bAliased == false) | (g_nAliasingMode < 1))
+    if (bAliased && g_nAliasingMode > 0)
     {
-        if (g_nOldAliasingMode > 0)
-            ASLgl::glDisable(GL_MULTISAMPLE_ARB);
+        ASLgl::glEnable(GL_MULTISAMPLE_ARB);
     }
     else
     {
-        ASLgl::glEnable(GL_MULTISAMPLE_ARB);
+        if (g_nOldAliasingMode > 0)
+            ASLgl::glDisable(GL_MULTISAMPLE_ARB);
     }
 
     wglSwapIntervalEXT(GLRender::cm_bVSync);
@@ -859,6 +859,7 @@ haveWindowStyle:
 bool CAurInternal::GetValidMode(unsigned int* pWidth, unsigned int* pHeight,
                                 unsigned char* pBitsPerPel, unsigned int* pFrequency, bool bSet)
 {
+    unsigned int i;
 #if KOTOR1
     PortDevMode devMode;
     __builtin_memset(&devMode, 0, sizeof(devMode));
@@ -871,7 +872,7 @@ bool CAurInternal::GetValidMode(unsigned int* pWidth, unsigned int* pHeight,
         return false;
 
     bool bFound = false;
-    for (unsigned int i = 1; ; i++)
+    for (i = 1; ; i++)
     {
         if (devMode.m_pelsWidth <= *pWidth && devMode.m_pelsHeight <= *pHeight
             && devMode.m_bitsPerPel <= *pBitsPerPel && devMode.m_displayFrequency <= *pFrequency
@@ -921,7 +922,7 @@ bool CAurInternal::GetValidMode(unsigned int* pWidth, unsigned int* pHeight,
     unsigned int bestFrequency = 0;
     bool bFound = false;
 
-    for (unsigned int i = 1; ; i++)
+    for (i = 1; ; i++)
     {
         if (devMode.m_pelsWidth <= *pWidth && devMode.m_pelsHeight <= *pHeight
             && devMode.m_bitsPerPel <= *pBitsPerPel)

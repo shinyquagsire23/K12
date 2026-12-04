@@ -55,13 +55,6 @@ class CGameObjectArray;
 
 #include "nwcsoundobject.h"
 
-// Empty pointer/count pair returned by GetPeopleInSoundRange.
-struct CSWSObjectArrayStub {
-    void*               p;
-    unsigned long long  n;
-    ~CSWSObjectArrayStub() {}
-};
-
 // A positioned 3D sound source: ambient or looping sounds placed in the world, with volume, pitch
 // and distance-falloff state.
 class CSWSSoundObject : public CSWSObject {
@@ -74,7 +67,7 @@ public:
     virtual void AIUpdate();
     virtual void EventHandler(unsigned int eventType, unsigned long long a2, void* a3, unsigned int a4, unsigned int a5);
     // </VTABLE-GEN>
-    CSWSObjectArrayStub   GetPeopleInSoundRange();
+    CExoArrayList<unsigned long long> GetPeopleInSoundRange();
     void                   RemoveFromArea();
     void*                 GetClientSoundObject();
     void                   AddToArea(CSWSArea* pArea, int a2);
@@ -83,7 +76,7 @@ public:
     void                   ChangePosition(Vector newPos);
     void                   Play();
     void                   Stop();
-    void                   FadeAndStop(unsigned int fadeTime);
+    void                   FadeAndStop(uint32_l_t fadeTime);
     void                   ChangePitchVariation(float variation);
     void                   ChangeVolume(int volume);
     void                   ChangeFixedVariance(float variance);

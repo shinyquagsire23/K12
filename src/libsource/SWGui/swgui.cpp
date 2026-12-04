@@ -83,9 +83,11 @@ extern int  g_bDrawSafeRegion;
 int GetMiniGamePlayingType();
 
 CSWGuiPanel::CSWGuiPanel(CSWGuiManager* pGuiManager)
+#if !KOTOR1
+    : m_bDrawOffScreen(0), m_bIsMainInterface(0)
+#endif
 {
 #if KOTOR1
-    m_vColor = Vector();
     m_pBackground = new CSWGuiBorder();
     m_fAlpha = 1.0f;
     m_nOpenSoundIndex = static_cast<char>(-1);
@@ -96,9 +98,6 @@ CSWGuiPanel::CSWGuiPanel(CSWGuiManager* pGuiManager)
     m_stateFlags = (m_stateFlags & 0xf818) | (PANEL_STATE_SHOWN | PANEL_STATE_DRAW);
     m_bAllowFontReset = 1;
 #else
-    m_bDrawOffScreen = 0;
-    m_vColor = Vector();
-    m_bIsMainInterface = 0;
     m_pBackground = new CSWGuiBorder();
     m_fAlpha = 1.0f;
     m_nOpenSoundIndex = static_cast<char>(-1);
@@ -143,8 +142,9 @@ CSWGuiPanel::~CSWGuiPanel()
 
 int CSWGuiManager::GetPosInPanelList(CSWGuiPanel* pPanel)
 {
+    int i;
     int nCount = m_panels.m_count;
-    for (int i = 0; i < nCount; i++)
+    for (i = 0; i < nCount; i++)
     {
         CSWGuiPanel* p = m_panels.m_pArray[i];
         if (p && p == pPanel)
@@ -234,13 +234,15 @@ void CSWGuiPanel::StartLoadFromLayout(const CResRef& resRef)
 {
     if (!(m_stateFlags & 2))
     {
+#ifdef K2_UI_TOUCH
+        int nScreenWidth;
+        int nScreenHeight;
+#endif
         CExoString sName;
         resRef.CopyToString(sName);
 
         char szName[256];
 #ifdef K2_UI_TOUCH
-        int nScreenWidth;
-        int nScreenHeight;
         if (IosIsIphone(nScreenWidth, nScreenHeight))
 #else
         // pc / xbox: the x-prefixed touch layouts are never loaded.
@@ -663,35 +665,35 @@ void CSWGuiPanel::InitControl(CSWGuiControl& control, int bAddToTable, int bScal
     if (bAddToTable)
     {
         int nIndex = control.m_tail.nControlId;
-        if (nIndex < 0)
+        if (nIndex >= 0)
         {
-            if (sControlName == static_cast<const char*>(0))
+            if (nIndex >= m_controls.m_count)
             {
+                while (nIndex > m_controls.m_count)
+                    m_controls.Add(0);
                 m_controls.Add(&control);
-                control.m_tail.nControlId = m_controls.m_count - 1;
             }
-        }
-        else if (nIndex >= m_controls.m_count)
-        {
-            while (nIndex > m_controls.m_count)
-                m_controls.Add(0);
-            m_controls.Add(&control);
-        }
-        else
-        {
-            CSWGuiControl* pOld = m_controls.m_pArray[nIndex];
-#if !defined(K2_UI_TOUCH) || defined(K2_FIX_ENGINE_BUGS)
-            if (pOld == &control)   // as in the overload above
-                pOld = 0;
-#endif
-            if (pOld)
+            else
             {
-                m_controls.Add(pOld);
-                m_controls.m_pArray[nIndex] = 0;
-                K2_ASSUME(m_controls.m_pArray[m_controls.m_count - 1] != 0);   // pOld, which Add appended past nIndex
-                m_controls.m_pArray[m_controls.m_count - 1]->m_tail.nControlId = m_controls.m_count - 1;
+                CSWGuiControl* pOld = m_controls.m_pArray[nIndex];
+#if !defined(K2_UI_TOUCH) || defined(K2_FIX_ENGINE_BUGS)
+                if (pOld == &control)   // as in the overload above
+                    pOld = 0;
+#endif
+                if (pOld)
+                {
+                    m_controls.Add(pOld);
+                    m_controls.m_pArray[nIndex] = 0;
+                    K2_ASSUME(m_controls.m_pArray[m_controls.m_count - 1] != 0);   // pOld, which Add appended past nIndex
+                    m_controls.m_pArray[m_controls.m_count - 1]->m_tail.nControlId = m_controls.m_count - 1;
+                }
+                m_controls.m_pArray[nIndex] = &control;
             }
-            m_controls.m_pArray[nIndex] = &control;
+        }
+        else if (sControlName == static_cast<const char*>(0))
+        {
+            m_controls.Add(&control);
+            control.m_tail.nControlId = m_controls.m_count - 1;
         }
     }
 }
@@ -1258,7 +1260,11 @@ CSWGuiPanel* CSWGuiManager::PopModalPanel()
         return 0;
 
     CSWGuiPanel* pPanel = m_modalPanels.m_pArray[m_modalPanels.m_count - 1];
+#if KOTOR1  // the top panel is the last element: nothing above it to shift down
+    m_modalPanels.m_count--;
+#else
     m_modalPanels.DelIndex(m_modalPanels.m_count - 1);
+#endif
 
     DetermineNeedToDraw();
 
@@ -1324,6 +1330,7 @@ int CSWGuiManager::HandleRMouseUp()
 // click to whatever control is under the cursor. Returns whether the click was consumed.
 int CSWGuiManager::HandleLMouseDown(int aMode)
 {
+    int i;
     unsigned char bOldFlags = m_nMouseStateFlags;
     m_nMouseStateFlags = static_cast<unsigned char>((bOldFlags & ~1) | (aMode & 1));
     if (bOldFlags & 8)
@@ -1338,7 +1345,7 @@ int CSWGuiManager::HandleLMouseDown(int aMode)
     // While the input class is 3 every panel gets the "cancel/back out" event first.
     if (g_pAppManager->m_pClientExoApp->GetInputClass() == 3)
     {
-        for (int i = m_panels.m_count; i > 0; i--)
+        for (i = m_panels.m_count; i > 0; i--)
             m_panels.m_pArray[i - 1]->HandleInputEvent(SWGUIEVENT_DOUBLE_CLICK, 1);
     }
 
@@ -1457,6 +1464,7 @@ bool g_bK2HoverMoved = false;
 #endif
 void CSWGuiManager::HandleMouseMove(int x, int y)
 {
+    CSWGuiControl* pParent;
 #if defined(K2_UI_XBOX) || defined(K1_UI_XBOX)
     const bool bMoved = m_currentMousePos.x != x || m_currentMousePos.y != y;
     g_bK2HoverMoved = bMoved;
@@ -1573,7 +1581,7 @@ void CSWGuiManager::HandleMouseMove(int x, int y)
         }
 
         // A for loop, not a while: the continue must still run the advance.
-        for (CSWGuiControl* pParent = m_pMouseOverControl->m_pParent; pParent;
+        for (pParent = m_pMouseOverControl->m_pParent; pParent;
              pParent = pParent->m_pParent)
         {
             if (pParent != pOld)
@@ -1983,7 +1991,8 @@ CSWGuiManager::~CSWGuiManager()
 void CSWGuiManager::DetermineNeedToDraw()
 {
     int bCovered = 0;
-    for (int i = m_modalPanels.m_count - 1; i >= 0; i--)
+    int i;
+    for (i = m_modalPanels.m_count - 1; i >= 0; i--)
     {
         CSWGuiPanel* pPanel = m_modalPanels.m_pArray[i];
         if (pPanel)
@@ -2020,7 +2029,7 @@ void CSWGuiManager::DetermineNeedToDraw()
         }
     }
     // The removal walk is a pre-decrement while, not a descending for.
-    int i = m_panels.m_count;
+    i = m_panels.m_count;
     while (--i >= 0)
     {
         CSWGuiPanel* pPanel = m_panels.m_pArray[i];
@@ -2284,6 +2293,7 @@ void CSWGuiManager::Draw(float fDelta)
 #endif
     if (nMiniGame && nInputClass == 1)
     {
+        float fScale = static_cast<float>(m_nScreenHeight) / 768.0f;
         AurGUIStartLayer();
 
         static CAurGUIImageInternal* pImgPause = NewCAurGUIImage(const_cast<char*>("i_pause"));
@@ -2291,7 +2301,6 @@ void CSWGuiManager::Draw(float fDelta)
         static CAurGUIImageInternal* pImgForfeit = NewCAurGUIImage(const_cast<char*>("ipho_forfeit"));
         static CAurGUIImageInternal* pImgJump = NewCAurGUIImage(const_cast<char*>("ipho_jump"));
 
-        float fScale = static_cast<float>(m_nScreenHeight) / 768.0f;
         int nSize = static_cast<int>(fScale * 64.0f);
         float fSize = static_cast<float>(nSize);
         float fScaled = fScale * 64.0f;
@@ -2304,18 +2313,20 @@ void CSWGuiManager::Draw(float fDelta)
             int nButtonW = static_cast<int>(fSize * 1.75f);
             int nJumpX = static_cast<int>(static_cast<double>(g_nScreenWidth / 2) + static_cast<double>(g_nScreenHeight) * -1.9 * 0.5);
 
-            if (nJumpX >= 0)
+            if (nJumpX < 0) {
+                if (nJumpX + nButtonW > 10)
+                    pImgJump->Draw(10,
+                                   nButtonW / 4 - static_cast<int>(fScaled + static_cast<float>(nButtonW)) + m_nScreenHeight,
+                                   nButtonW, nButtonW, 0, 0.0f, Vector(-1.0f, -1.0f, -1.0f), 1.0f);
+                else
+                    pImgJump->Draw(nSize - nButtonW / 4,
+                                   nButtonW / 4 - static_cast<int>(fScaled + static_cast<float>(nButtonW)) + m_nScreenHeight,
+                                   nButtonW, nButtonW, 0, 0.0f, Vector(-1.0f, -1.0f, -1.0f), 1.0f);
+            } else {
                 pImgJump->Draw(nJumpX - nButtonW / 4,
                                nButtonW / 4 - static_cast<int>(fScaled + static_cast<float>(nButtonW)) + m_nScreenHeight,
                                nButtonW, nButtonW, 0, 0.0f, Vector(-1.0f, -1.0f, -1.0f), 1.0f);
-            else if (nJumpX + nButtonW > 10)
-                pImgJump->Draw(10,
-                               nButtonW / 4 - static_cast<int>(fScaled + static_cast<float>(nButtonW)) + m_nScreenHeight,
-                               nButtonW, nButtonW, 0, 0.0f, Vector(-1.0f, -1.0f, -1.0f), 1.0f);
-            else
-                pImgJump->Draw(nSize - nButtonW / 4,
-                               nButtonW / 4 - static_cast<int>(fScaled + static_cast<float>(nButtonW)) + m_nScreenHeight,
-                               nButtonW, nButtonW, 0, 0.0f, Vector(-1.0f, -1.0f, -1.0f), 1.0f);
+            }
 
             if (Ios_minigamePaused)
                 pImgForfeit->Draw(m_nScreenWidth - static_cast<int>(fScaled + fSize), nSize, nSize, nSize, 0,
@@ -2462,8 +2473,9 @@ void CSWGuiPanel::ScaleExtentForResolution()
 
 void CSWGuiPanel::ScaleExtentForResolution(float fScale)
 {
+    int i;
     CSWGuiObject::ScaleExtentForResolution(fScale);
-    for (int i = 0; i < m_controls.m_count; i++)
+    for (i = 0; i < m_controls.m_count; i++)
     {
         CSWGuiControl* pControl = m_controls.m_pArray[i];
 #if !defined(K2_UI_TOUCH)
@@ -2551,17 +2563,18 @@ void CSWGuiManager::Update(float fDeltaT)
 #else
         if (nFlags & PANEL_REMOVE_DEFERRED)
             continue;
-        if ((nFlags & PANEL_REMOVE_MASK) == 0)
-            continue;
-        if ((nFlags & PANEL_REMOVE_MASK) == PANEL_REMOVE_AND_DELETE)
+        switch (nFlags & PANEL_REMOVE_MASK)
         {
+        case 0:
+            break;
+        case PANEL_REMOVE_AND_DELETE:
             RemovePanel(pPanel);
             delete pPanel;
-        }
-        else
-        {
+            break;
+        default:
             pPanel->m_stateFlags = nFlags & ~PANEL_REMOVE_STATE_MASK;
             RemovePanel(pPanel);
+            break;
         }
 #endif
     }
@@ -2583,6 +2596,7 @@ void CSWGuiManager::AddPanel(CSWGuiPanel* pPanel, int nFlags, int bPlaySound)
 
     if (GetPosInPanelList(pPanel) == -1)
     {
+        // EFFECTIVE (K1 arm64): the image inserts nFlags >> 1 with one 2-bit bfi; the masked form is lsl + and + orr.
         pPanel->m_stateFlags = static_cast<unsigned short>((pPanel->m_stateFlags & ~(PANEL_STATE_FULLSCREEN | PANEL_STATE_NOT_CAPTURING)) | (((nFlags >> 1) & 3) << 3));
 
         if (nFlags & 2)
@@ -2649,6 +2663,7 @@ void CSWGuiManager::AddPanel(CSWGuiPanel* pPanel, int nFlags, int bPlaySound)
 // escapes the loop is control flow rather than an index.
 int CSWGuiManager::RemovePanel(CSWGuiPanel* pPanel)
 {
+    int i;
     if (!pPanel)
         return 0;
 
@@ -2694,7 +2709,7 @@ int CSWGuiManager::RemovePanel(CSWGuiPanel* pPanel)
     void* pMenu = g_pAppManager->m_pClientExoApp->m_pInternal->m_pMainMenuPanel;
     if (pMain && !pMenu)
     {
-        for (int i = 0; i < m_panels.m_count; i++)
+        for (i = 0; i < m_panels.m_count; i++)
         {
             if (m_panels.m_pArray[i] == pMain)
             {
@@ -2730,7 +2745,8 @@ void CSWGuiManager::DrawSafeRegion(float fAlpha)
                                        1.0f);
     }
 
-    m_pSafeRegionPanel->SetExtent(CSWGuiExtent(0, 0, m_nScreenWidth, m_nScreenHeight));
+    CSWGuiExtent panelExtent(0, 0, m_nScreenWidth, m_nScreenHeight);
+    m_pSafeRegionPanel->SetExtent(panelExtent);
 
     // The label is inset by the border's own quote, twice per axis; the getter is called once per
     // axis even though it cannot differ between them.
@@ -3226,6 +3242,7 @@ void CSWGuiPanel::AddControl(CSWGuiControl* pControl)
 // with it clear the panel stays put and the mouse is moved instead, against the screen globals.
 CSWGuiControl* CSWGuiPanel::HitCheckMouse(int x, int y)
 {
+    int i;
     CSWGuiExtent extent = m_extent;
 
     if (m_stateFlags & 1)
@@ -3240,7 +3257,7 @@ CSWGuiControl* CSWGuiPanel::HitCheckMouse(int x, int y)
     if (x < extent.x || x > extent.x + extent.w || y < extent.y || y > extent.y + extent.h)
         return 0;
 
-    for (int i = m_controls.m_count; i > 0; i--)
+    for (i = m_controls.m_count; i > 0; i--)
     {
         CSWGuiControl* pControl = m_controls.m_pArray[i - 1];
         if (pControl)
@@ -3258,6 +3275,7 @@ CSWGuiControl* CSWGuiPanel::HitCheckMouse(int x, int y)
 #if KOTOR1
 void CSWGuiPanel::Draw(float fDelta)
 {
+    int i;
     if (!(m_stateFlags & PANEL_STATE_DRAW))
         return;
 
@@ -3286,7 +3304,7 @@ void CSWGuiPanel::Draw(float fDelta)
     {
         m_pBackground->Draw(fDelta);
 
-        for (int i = 0; i < nControls; i++)
+        for (i = 0; i < nControls; i++)
         {
             CSWGuiControl* pControl = m_controls.m_pArray[i];
             if (pControl && pControl->m_tail.bVisible)
@@ -3301,6 +3319,7 @@ void CSWGuiPanel::Draw(float fDelta)
 #else
 void CSWGuiPanel::Draw(float fDelta)
 {
+    int i;
     if (!(m_stateFlags & PANEL_STATE_DRAW))
         return;
 
@@ -3327,7 +3346,7 @@ void CSWGuiPanel::Draw(float fDelta)
     {
         m_pBackground->Draw(fDelta);
 
-        for (int i = 0; i < nControls; i++)
+        for (i = 0; i < nControls; i++)
         {
             CSWGuiControl* pControl = m_controls.m_pArray[i];
             if (pControl && pControl->m_tail.bVisible)
@@ -3468,36 +3487,33 @@ void CSWGuiManager::HandleInputEvent(int nType, int nVal)
         unsigned int nTime = g_pExoBase->m_pTimers->GetLowResolutionTimer();
         bHandled = 1;
 
-        if (nType <= INPUTEVENT_KEY_ESCAPE - 1)
+        if (nType == INPUTEVENT_GUI_DPAD_LEFT || nType == INPUTEVENT_GUI_DPAD_RIGHT)
         {
-            if (nType == INPUTEVENT_GUI_DPAD_LEFT || nType == INPUTEVENT_GUI_DPAD_RIGHT)
+            if (m_nRepeatFilterEvent == INPUTEVENT_GUI_DPAD_UP || m_nRepeatFilterEvent == INPUTEVENT_GUI_DPAD_DOWN)
             {
-                if (m_nRepeatFilterEvent == INPUTEVENT_GUI_DPAD_UP || m_nRepeatFilterEvent == INPUTEVENT_GUI_DPAD_DOWN)
-                {
-                    if (nTime - m_nRepeatFilterTime < 150)
-                        return;
-                    m_nRepeatFilterEvent = static_cast<unsigned char>(nType);
-                }
-                else if (m_nRepeatFilterEvent == 0)
-                {
-                    m_nRepeatFilterEvent = static_cast<unsigned char>(nType);
-                }
-                m_nRepeatFilterTime = nTime;
+                if (nTime - m_nRepeatFilterTime < 150)
+                    return;
+                m_nRepeatFilterEvent = static_cast<unsigned char>(nType);
             }
-            else if (nType == INPUTEVENT_GUI_DPAD_UP || nType == INPUTEVENT_GUI_DPAD_DOWN)
+            else if (m_nRepeatFilterEvent == 0)
             {
-                if (m_nRepeatFilterEvent == INPUTEVENT_GUI_DPAD_LEFT || m_nRepeatFilterEvent == INPUTEVENT_GUI_DPAD_RIGHT)
-                {
-                    if (nTime - m_nRepeatFilterTime < 150)
-                        return;
-                    m_nRepeatFilterEvent = static_cast<unsigned char>(nType);
-                }
-                else if (m_nRepeatFilterEvent == 0)
-                {
-                    m_nRepeatFilterEvent = static_cast<unsigned char>(nType);
-                }
-                m_nRepeatFilterTime = nTime;
+                m_nRepeatFilterEvent = static_cast<unsigned char>(nType);
             }
+            m_nRepeatFilterTime = nTime;
+        }
+        else if (nType == INPUTEVENT_GUI_DPAD_UP || nType == INPUTEVENT_GUI_DPAD_DOWN)
+        {
+            if (m_nRepeatFilterEvent == INPUTEVENT_GUI_DPAD_LEFT || m_nRepeatFilterEvent == INPUTEVENT_GUI_DPAD_RIGHT)
+            {
+                if (nTime - m_nRepeatFilterTime < 150)
+                    return;
+                m_nRepeatFilterEvent = static_cast<unsigned char>(nType);
+            }
+            else if (m_nRepeatFilterEvent == 0)
+            {
+                m_nRepeatFilterEvent = static_cast<unsigned char>(nType);
+            }
+            m_nRepeatFilterTime = nTime;
         }
     }
 
@@ -3527,7 +3543,8 @@ void CSWGuiManager::HandleInputEvent(int nType, int nVal)
     {
         CExoArrayList<CSWGuiPanel*> aPanels;
         aPanels.SetSize(m_panels.m_count);
-        for (int i = 0; i < m_panels.m_count; i++)
+        int i;
+        for (i = 0; i < m_panels.m_count; i++)
             aPanels.m_pArray[i] = m_panels.m_pArray[i];
 
         for (int i = 0; i < aPanels.m_count; i++)
@@ -3593,12 +3610,13 @@ void CSWGuiManager::HandleInputEvent(int nType, int nVal)
 int CSWGuiManager::HitCheckMouse(int x, int y, CSWGuiPanel** ppPanel, CSWGuiControl** ppControl,
                                  int nUnused)
 {
+    int i;
     K2_UNUSED(nUnused);
     int bHit;
 
     if (m_modalPanels.m_count == 0)
     {
-        for (int i = m_panels.m_count - 1; i >= 0; i--)
+        for (i = m_panels.m_count - 1; i >= 0; i--)
         {
             CSWGuiControl* pControl = m_panels.m_pArray[i]->HitCheckMouse(x, y);
             if (pControl)

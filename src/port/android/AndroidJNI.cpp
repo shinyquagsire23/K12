@@ -1,6 +1,7 @@
 // Android/SDL port glue: the JNI bridges and the device/account queries.
 
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "port/sdlapi.h"
 #include "port/sdlconst.h"
 #include "AndroidJNI.h"
@@ -418,32 +419,32 @@ bool Device(const char* pszMatch)
 
 std::string vformat(const char* pszFmt, va_list args)
 {
-    char szBuf[160];
+    char szBuf[160 + 1];
     va_list ap;
     va_copy(ap, args);
-    int n = vsnprintf(szBuf, sizeof(szBuf), pszFmt, ap);
-    if (n >= 0 && n < static_cast<int>(sizeof(szBuf))) {
+    int n = vsnprintf(szBuf, 160, pszFmt, ap);
+    if (n >= 0 && n < 160) {
         szBuf[n] = '\0';
         return std::string(szBuf);
     }
 
+    int nCap = 160;
     char* pszBuf = 0;
-    int nCap = sizeof(szBuf);
-    do {
+    while ((n == -1 || n >= nCap) && static_cast<unsigned int>(nCap) <= 999999u) {
         va_copy(ap, args);
+        nCap *= 2;
 #ifdef K2_FIX_ENGINE_BUGS
-        char* pszGrown = static_cast<char*>(realloc(pszBuf, nCap * 2 + 1));
+        char* pszGrown = static_cast<char*>(realloc(pszBuf, nCap + 1));
         if (pszGrown == 0) {
             free(pszBuf);
             return std::string("");
         }
         pszBuf = pszGrown;
 #else
-        pszBuf = static_cast<char*>(realloc(pszBuf, nCap * 2 + 1));
+        pszBuf = static_cast<char*>(realloc(pszBuf, nCap + 1));
 #endif
-        n = vsnprintf(pszBuf, nCap * 2, pszFmt, ap);
-        nCap *= 2;
-    } while ((n == -1 || n >= nCap) && static_cast<unsigned int>(nCap) <= 999999u);
+        n = vsnprintf(pszBuf, nCap, pszFmt, ap);
+    }
 #ifdef K2_FIX_ENGINE_BUGS
     if (n == -1 || n >= nCap) {
 #else
@@ -711,13 +712,13 @@ static std::string s_patchObbFileName;
 extern "C" void Java_com_aspyr_base_ASPYR_mainObbFileName(JNIEnv* env, jobject, jstring strObbName)
 {
     const char* pszName = env->GetStringUTFChars(strObbName, 0);
-    s_mainObbFileName.assign(pszName, strlen(pszName));
+    s_mainObbFileName.assign(pszName);
 }
 
 extern "C" void Java_com_aspyr_base_ASPYR_patchObbFileName(JNIEnv* env, jobject, jstring strObbName)
 {
     const char* pszName = env->GetStringUTFChars(strObbName, 0);
-    s_patchObbFileName.assign(pszName, strlen(pszName));
+    s_patchObbFileName.assign(pszName);
 }
 
 #if KOTOR1

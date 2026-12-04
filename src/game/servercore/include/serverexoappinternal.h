@@ -417,10 +417,107 @@ public:
     unsigned int    m_pauseTime;
     CStatusSummary  m_statusSummary;
 
-    KOTOR_AUTOSAVE_PARAMS();
-    void Reset();
-    void SaveToGFF(CResGFF* pGff, CResStruct& pStruct);
-    void LoadFromGFF(CResGFF* pGff, CResStruct& pStruct);
+    KOTOR_AUTOSAVE_PARAMS()
+    {
+        Reset();
+    }
+
+#if KOTOR1 && !defined(__arm__)  // K1's arm64 ctor calls Reset out of line; its armv7 one inlines it
+    __attribute__((noinline))
+#endif
+    void Reset()
+    {
+        m_startWaypoint = "";
+        m_loadMusic = "";
+        m_startWaypoint = "";
+        m_movie1 = "";
+        m_movie2 = "";
+        m_movie3 = "";
+        m_movie4 = "";
+        m_movie5 = "";
+        m_movie6 = "";
+
+        m_year = 0;
+        m_month = 0;
+        m_day = 0;
+        m_hour = 0;
+        m_minute = 0;
+        m_second = 0;
+        m_millisecond = 0;
+        m_pauseDay = 0;
+        m_pauseTime = 0;
+
+        m_statusSummary = CStatusSummary();
+    }
+
+    // Writes the autosave-params sub-struct of the savenfo GFF: the load-music, start-waypoint and movie
+    // strings, the TIME_* world-time scalars, then a status-summary sub-struct.
+    void SaveToGFF(CResGFF* pGff, CResStruct& pStruct)
+    {
+        pGff->WriteFieldCExoString(&pStruct, m_loadMusic, const_cast<char*>("LOADMUSIC"));
+        pGff->WriteFieldCExoString(&pStruct, m_startWaypoint, const_cast<char*>("STARTWAYPOINT"));
+        pGff->WriteFieldCExoString(&pStruct, m_movie1, const_cast<char*>("MOVIE1"));
+        pGff->WriteFieldCExoString(&pStruct, m_movie2, const_cast<char*>("MOVIE2"));
+        pGff->WriteFieldCExoString(&pStruct, m_movie3, const_cast<char*>("MOVIE3"));
+        pGff->WriteFieldCExoString(&pStruct, m_movie4, const_cast<char*>("MOVIE4"));
+        pGff->WriteFieldCExoString(&pStruct, m_movie5, const_cast<char*>("MOVIE5"));
+        pGff->WriteFieldCExoString(&pStruct, m_movie6, const_cast<char*>("MOVIE6"));
+        pGff->WriteFieldDWORD(&pStruct, m_year, const_cast<char*>("TIME_YEAR"));
+        pGff->WriteFieldBYTE(&pStruct, m_month, const_cast<char*>("TIME_MONTH"));
+        pGff->WriteFieldBYTE(&pStruct, m_day, const_cast<char*>("TIME_DAY"));
+        pGff->WriteFieldBYTE(&pStruct, m_hour, const_cast<char*>("TIME_HOUR"));
+        pGff->WriteFieldWORD(&pStruct, m_minute, const_cast<char*>("TIME_MINUTE"));
+        pGff->WriteFieldWORD(&pStruct, m_second, const_cast<char*>("TIME_SECOND"));
+        pGff->WriteFieldWORD(&pStruct, m_millisecond, const_cast<char*>("TIME_MILLISECOND"));
+        pGff->WriteFieldDWORD(&pStruct, m_pauseDay, const_cast<char*>("TIME_PAUSEDAY"));
+        pGff->WriteFieldDWORD(&pStruct, m_pauseTime, const_cast<char*>("TIME_PAUSETIME"));
+        CResStruct subStruct;
+        pGff->AddStructToStruct(&subStruct, &pStruct, const_cast<char*>("STATUSSUMMARY"), 0);
+        m_statusSummary.SaveToGFF(pGff, subStruct);
+    }
+
+    // Each field is read with its current value as the default.
+    void LoadFromGFF(CResGFF* pGff, CResStruct& pStruct)
+    {
+        int nSuccess;
+        CResStruct statusStruct;
+
+        m_loadMusic = pGff->ReadFieldCExoString(&pStruct, const_cast<char*>("LOADMUSIC"), nSuccess, m_loadMusic);
+        m_startWaypoint =
+            pGff->ReadFieldCExoString(&pStruct, const_cast<char*>("STARTWAYPOINT"), nSuccess, m_startWaypoint);
+        m_movie1 = pGff->ReadFieldCExoString(&pStruct, const_cast<char*>("MOVIE1"), nSuccess, m_movie1);
+        m_movie2 = pGff->ReadFieldCExoString(&pStruct, const_cast<char*>("MOVIE2"), nSuccess, m_movie2);
+        m_movie3 = pGff->ReadFieldCExoString(&pStruct, const_cast<char*>("MOVIE3"), nSuccess, m_movie3);
+        m_movie4 = pGff->ReadFieldCExoString(&pStruct, const_cast<char*>("MOVIE4"), nSuccess, m_movie4);
+        m_movie5 = pGff->ReadFieldCExoString(&pStruct, const_cast<char*>("MOVIE5"), nSuccess, m_movie5);
+        m_movie6 = pGff->ReadFieldCExoString(&pStruct, const_cast<char*>("MOVIE6"), nSuccess, m_movie6);
+
+        unsigned int nYear = pGff->ReadFieldDWORD(&pStruct, const_cast<char*>("TIME_YEAR"), nSuccess, 0);
+        unsigned char nMonth =
+            static_cast<unsigned char>(pGff->ReadFieldBYTE(&pStruct, const_cast<char*>("TIME_MONTH"), nSuccess, 0));
+        unsigned char nDay =
+            static_cast<unsigned char>(pGff->ReadFieldBYTE(&pStruct, const_cast<char*>("TIME_DAY"), nSuccess, 0));
+        unsigned char nHour =
+            static_cast<unsigned char>(pGff->ReadFieldBYTE(&pStruct, const_cast<char*>("TIME_HOUR"), nSuccess, 0));
+        unsigned short nMinute = pGff->ReadFieldWORD(&pStruct, const_cast<char*>("TIME_MINUTE"), nSuccess, 0);
+        unsigned short nSecond = pGff->ReadFieldWORD(&pStruct, const_cast<char*>("TIME_SECOND"), nSuccess, 0);
+        unsigned short nMillisecond =
+            pGff->ReadFieldWORD(&pStruct, const_cast<char*>("TIME_MILLISECOND"), nSuccess, 0);
+
+        m_year = nYear;
+        m_month = nMonth;
+        m_day = nDay;
+        m_hour = nHour;
+        m_minute = nMinute;
+        m_second = nSecond;
+        m_millisecond = nMillisecond;
+
+        m_pauseDay = pGff->ReadFieldDWORD(&pStruct, const_cast<char*>("TIME_PAUSEDAY"), nSuccess, 0);
+        m_pauseTime = pGff->ReadFieldDWORD(&pStruct, const_cast<char*>("TIME_PAUSETIME"), nSuccess, 0);
+
+        if (pGff->GetStructFromStruct(&statusStruct, &pStruct, const_cast<char*>("STATUSSUMMARY")) != 0)
+            m_statusSummary.LoadFromGFF(pGff, statusStruct);
+    }
 };
 
 class CServerExoAppInternal {
@@ -593,8 +690,8 @@ public:
     unsigned long long GetNextPCObject();
     void InitializeNetLayer();
     void DebugValidatePosition(unsigned long long a, unsigned long long b, const Vector& c);
-    bool DebugValidatePath(unsigned long long a, int b);
-    bool DebugValidatePath_Segment(CSWSArea* a, CPathfindInformation* b, const Vector& c, const Vector& d);
+    int DebugValidatePath(unsigned long long a, int b);
+    int DebugValidatePath_Segment(CSWSArea* a, CPathfindInformation* b, const Vector& c, const Vector& d);
     int ChangePlayerGameObject(unsigned long long a);
     unsigned long long GetPlayerCreatureId();
     void MoveCreatureToPosition(unsigned long long id, const Vector& pos, unsigned long long areaId);
@@ -613,7 +710,7 @@ public:
     void GetMoveToWorldTime(unsigned int& a, unsigned char& b, unsigned char& c, unsigned char& d, unsigned short& e, unsigned short& f, unsigned short& g);
     int GetModulePreviouslyVisited(const CExoString& moduleName);
     int HasEnoughDiskSpaceForSaveGame();
-    void ExecuteLoadModule(const CExoString& a);
+    int ExecuteLoadModule(const CExoString& a);
     int IncludeModuleInSave(const CExoString& moduleName);
     int StoreCurrentModule();
     uint64_ll_t GetSystemTimeAsDWORD64();

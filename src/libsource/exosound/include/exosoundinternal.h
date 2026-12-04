@@ -122,7 +122,7 @@ public:
     int  Play3DOneShotSound(const CResRef& r, Vector vPos, unsigned char a, unsigned int b,
                             unsigned char c, float d, float e);
     void StopAllOneShots();
-    unsigned char GetSpeakerType();
+    char GetSpeakerType();
     void SetEnvironmentEffectLevel(float f);
     int  RemoveAllSounds();
     void ResumeAllStreamingMusicForMovie();

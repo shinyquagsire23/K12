@@ -354,9 +354,9 @@ void CServerExoApp::DebugValidatePath(unsigned long long a, int b)
     m_pInternal->DebugValidatePath(a, b);
 }
 
-void CServerExoApp::DebugValidatePath_Segment(CSWSArea* a, CPathfindInformation* b, const Vector& c, const Vector& d)
+int CServerExoApp::DebugValidatePath_Segment(CSWSArea* a, CPathfindInformation* b, const Vector& c, const Vector& d)
 {
-    m_pInternal->DebugValidatePath_Segment(a, b, c, d);
+    return m_pInternal->DebugValidatePath_Segment(a, b, c, d);
 }
 
 void CServerExoApp::ChangePlayerGameObject(unsigned long long a)
@@ -449,9 +449,9 @@ void CServerExoApp::HasEnoughDiskSpaceForSaveGame()
     m_pInternal->HasEnoughDiskSpaceForSaveGame();
 }
 
-void CServerExoApp::ExecuteLoadModule(const CExoString& a)
+int CServerExoApp::ExecuteLoadModule(const CExoString& a)
 {
-    m_pInternal->ExecuteLoadModule(a);
+    return m_pInternal->ExecuteLoadModule(a);
 }
 
 uint64_ll_t CServerExoApp::GetSystemTimeAsDWORD64()
@@ -459,12 +459,12 @@ uint64_ll_t CServerExoApp::GetSystemTimeAsDWORD64()
     return m_pInternal->GetSystemTimeAsDWORD64();
 }
 
-void CServerExoApp::DebugValidatePath_Point(CSWSArea* a, const Vector& b)
+int CServerExoApp::DebugValidatePath_Point(CSWSArea* a, const Vector& b)
 {
 #if KOTOR1
-    m_pInternal->DebugValidatePath_Point(a, b);
+    return m_pInternal->DebugValidatePath_Point(a, b);
 #else
-    m_pInternal->DebugValidatePath_Point(a, b, 0);
+    return m_pInternal->DebugValidatePath_Point(a, b, 0);
 #endif
 }
 
@@ -866,6 +866,10 @@ int CServerExoApp::TestDirectLine(unsigned long long a, const CResRef& b, const 
         if (miniGame == 0)
             return static_cast<int>(reinterpret_cast<uintptr_t>(miniGame));  // miniGame is null here
     }
+#ifdef K2_FIX_ENGINE_BUGS
+    if (pArea == 0)
+        return 0;
+#endif
     return pArea->TestDirectLine(c, d, e, f, g, h);
 #endif
 }

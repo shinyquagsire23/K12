@@ -159,7 +159,7 @@ void CSWSTrigger::AddToArea(CSWSArea* pArea, float x, float y, float z, int a5) 
         static_cast<CSWSArea*>(GetArea())->AddObjectToArea(m_objectId, a5);
         pA = static_cast<CSWSArea*>(GetArea());
         pA->AddSubArea(this);
-        float fMinX, fMinY, fMaxX, fMaxY;
+        float fMinX, fMaxX, fMinY, fMaxY;
         ComputeBoundingBox(&fMinX, &fMinY, &fMaxX, &fMaxY);
     }
 }
@@ -230,6 +230,7 @@ void CSWSTrigger::ComputeBoundingBox(float* pMinX, float* pMinY, float* pMaxX, f
 // Samples a 6x6 lattice over the polygon's bounding box and keeps the point inside the polygon
 // that is closest to `v`.
 int CSWSTrigger::GetClosestPointWithinTrigger(const Vector& v, Vector* pOut) {
+    float x;
     float fMinX, fMinY, fMaxX, fMaxY;
     ComputeBoundingBox(&fMinX, &fMinY, &fMaxX, &fMaxY);
     Vector vTest;
@@ -239,7 +240,7 @@ int CSWSTrigger::GetClosestPointWithinTrigger(const Vector& v, Vector* pOut) {
         float fBestDistSq = 1.0e11f;
         float fBestY = 0.0f;
         float fBestX = 0.0f;
-        for (float x = fMinX; x <= fMaxX; x += fStepX) {
+        for (x = fMinX; x <= fMaxX; x += fStepX) {
             for (float y = fMinY; y <= fMaxY; y += fStepY) {
                 vTest.x = x;
                 vTest.y = y;
@@ -332,6 +333,7 @@ int CSWSTrigger::InTrigger(const Vector& v) {
 // For a trap, the nearest point on the mine's blast radius along the direction of `v`; otherwise
 // the closest point on any polygon edge.
 int CSWSTrigger::CalculateNearestPoint(const Vector& v, Vector* pOut) {
+    int64_t i;
     float fNearX, fNearY, fNearZ;
     if (m_bTrap) {
         Vector vDir;
@@ -364,7 +366,7 @@ int CSWSTrigger::CalculateNearestPoint(const Vector& v, Vector* pOut) {
         float pz = v.z;
         float fBestDistSq = 1.0e8f;
         unsigned last = m_nGeomIndexCount - 1;
-        for (int64_t i = 0; i < n; i++) {
+        for (i = 0; i < n; i++) {
             int64_t idxCur = pIndices[i];
             int64_t idxNext = pIndices[(i == last) ? 0 : i + 1];
             float curX = pVerts[idxCur].x;
@@ -564,6 +566,7 @@ int CSWSTrigger::GetCanFireMineOnObject(unsigned long long oid, int nParam) {
 // fires and TrapOneShot decides whether it destroys itself.
 void CSWSTrigger::OnEnterMine(int nParam)
 {
+    int nSlot;
     CSWSCreature* pEnterer =
         g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_oidEnteringObject);
     if (pEnterer == 0) return;
@@ -572,9 +575,9 @@ void CSWSTrigger::OnEnterMine(int nParam)
     unsigned long long oidKey = pEnterer->GetItemRepository(1)->FindItemWithTag(m_keyName);
     if (oidKey == OBJECT_INVALID) {
 #if KOTOR1  // K1 has 18 equipment slots
-        for (int nSlot = 0; nSlot < 18; nSlot++) {
+        for (nSlot = 0; nSlot < 18; nSlot++) {
 #else
-        for (int nSlot = 0; nSlot < 20; nSlot++) {
+        for (nSlot = 0; nSlot < 20; nSlot++) {
 #endif
             CSWSItem* pSlotKey = static_cast<CSWSItem*>(pEnterer->m_pInventory->GetItemInSlot(1 << nSlot));
             if (pSlotKey != 0 && pSlotKey->m_sTag == m_keyName) {
@@ -748,13 +751,12 @@ int CSWSTrigger::LoadTrigger(CResGFF* pGFF, CResStruct* pStruct)
         Quaternion qNew = YawPitchRoll(Yaw(vOri), 0.0f, 0.0f);
         if (m_nGeomVertCount > 0) {
             for (int64_t i = 0; i < m_nGeomVertCount; i++) {
+                Quaternion qInv = -qOld;
                 Vector v;
                 v.x = m_pGeomVerts[i].x - m_position.x;
                 v.y = m_pGeomVerts[i].y - m_position.y;
                 v.z = m_pGeomVerts[i].z - m_position.z;
                 // Un-rotate by the old facing; the conjugate negates w.
-    #if KOTOR1  // K1 negates the quaternion out of line
-                Quaternion qInv = -qOld;
                 if (quaternionidentityoptimization == 0 || (qInv.w != 1.0f && qInv.w != -1.0f)) {
                     float w = qInv.w, x = qInv.x, y = qInv.y, z = qInv.z;
                     float xx = x * x, yy = y * y, zz = z * z;
@@ -766,20 +768,6 @@ int CSWSTrigger::LoadTrigger(CResGFF* pGFF, CResStruct* pStruct)
                     r.z = v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy)));
                     v = r;
                 }
-    #else
-                if (quaternionidentityoptimization == 0 || (qOld.w != -1.0f && qOld.w != 1.0f)) {
-                    float x = qOld.x, y = qOld.y, z = qOld.z;
-                    float nw = -qOld.w;
-                    float xx = x * x, yy = y * y, zz = z * z;
-                    float xy = x * y, xz = x * z, yz = y * z;
-                    float wx = x * nw, wy = y * nw, wz = z * nw;
-                    Vector r;
-                    r.x = v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy));
-                    r.y = v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx));
-                    r.z = v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy)));
-                    v = r;
-                }
-    #endif
                 // Re-rotate by the new facing.
                 if (quaternionidentityoptimization == 0 || !(qNew.w == 1.0f || qNew.w == -1.0f)) {
                     float w = qNew.w, x = qNew.x, y = qNew.y, z = qNew.z;
@@ -819,6 +807,7 @@ int CSWSTrigger::LoadTrigger(CResGFF* pGFF, CResStruct* pStruct)
 // on the way in; the index array is the identity permutation.
 void CSWSTrigger::LoadTriggerGeometry(CResGFF* pGFF, CResList& list)
 {
+    int64_t i;
     m_nGeomIndexCount = m_nGeomVertCount = pGFF->GetListCount(&list);
     if (m_pGeomVerts != 0) {
         delete[] m_pGeomVerts;
@@ -830,7 +819,7 @@ void CSWSTrigger::LoadTriggerGeometry(CResGFF* pGFF, CResList& list)
     }
     m_pGeomVerts = new Vector[m_nGeomVertCount]();
     m_pGeomIndices = new int[m_nGeomVertCount];
-    for (int64_t i = 0; i < m_nGeomVertCount; i++) {
+    for (i = 0; i < m_nGeomVertCount; i++) {
         int bSuccess;
         CResStruct elem;
         if (pGFF->GetListElement(&elem, &list, static_cast<unsigned int>(i)) == 0) continue;
@@ -875,14 +864,6 @@ void CSWSTrigger::EventHandler(unsigned int nEventType, unsigned long long nCall
     CScriptEvent* pEvent = static_cast<CScriptEvent*>(pData);
     switch (pEvent->m_eventType)
     {
-    case CSWSSCRIPTEVENT_EVENTTYPE_ON_USER_DEFINED_EVENT:
-        m_nUserDefinedEventNumber = pEvent->GetInteger(0);
-#if KOTOR1  // K1 runs OnUserDefined with nCallerId as OBJECT_SELF
-        g_pVirtualMachine->RunScript(&m_scriptSlots[3], nCallerId, 1);
-#else
-        g_pVirtualMachine->RunScript(&m_scriptSlots[3], m_objectId, 1);
-#endif
-        break;
     case CSWSSCRIPTEVENT_EVENTTYPE_ON_OBJECT_ENTER: {  // Also the area-transition trigger
         int nParam = pEvent->GetInteger(0);
         m_oidEnteringObject = pEvent->GetObjectID(0);
@@ -954,6 +935,14 @@ void CSWSTrigger::EventHandler(unsigned int nEventType, unsigned long long nCall
         SetFadeOutTime(1);
         break;
     }
+    case CSWSSCRIPTEVENT_EVENTTYPE_ON_USER_DEFINED_EVENT:
+        m_nUserDefinedEventNumber = pEvent->GetInteger(0);
+#if KOTOR1  // K1 runs OnUserDefined with nCallerId as OBJECT_SELF
+        g_pVirtualMachine->RunScript(&m_scriptSlots[3], nCallerId, 1);
+#else
+        g_pVirtualMachine->RunScript(&m_scriptSlots[3], m_objectId, 1);
+#endif
+        break;
     case CSWSSCRIPTEVENT_EVENTTYPE_ON_OBJECT_EXIT:
         m_oidExitingObject = pEvent->GetObjectID(0);
         g_pVirtualMachine->RunScript(&m_scriptSlots[2], m_objectId, 1);
@@ -988,6 +977,7 @@ void CSWSTrigger::EventHandler(unsigned int nEventType, unsigned long long nCall
 // stored relative to the trigger position.
 int CSWSTrigger::SaveTrigger(CResGFF* pGFF, CResStruct* pStruct)
 {
+    int64_t i;
     CResList list;
     pGFF->WriteFieldCResRef(pStruct, CResRef(m_scriptSlots[0]), const_cast<char*>("ScriptHeartbeat"));
     pGFF->WriteFieldCResRef(pStruct, CResRef(m_scriptSlots[1]), const_cast<char*>("ScriptOnEnter"));
@@ -1046,7 +1036,7 @@ int CSWSTrigger::SaveTrigger(CResGFF* pGFF, CResStruct* pStruct)
     float gy = m_position.y;
     float gz = m_position.z;
     pGFF->AddList(&list, pStruct, const_cast<char*>("Geometry"));
-    for (int64_t i = 0; i < m_nGeomVertCount; i++) {
+    for (i = 0; i < m_nGeomVertCount; i++) {
         CResStruct elem;
         pGFF->AddListElement(&elem, &list, 3);
         float dx = m_pGeomVerts[i].x - gx;

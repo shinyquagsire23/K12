@@ -143,38 +143,35 @@ int CResSET::CreateSectionTable()
                     }
 
                     char* pEq = __strchr_chk(buf, '=', sizeof(buf));
-                    if (pEq == 0) {
-                        p = GetNextLine(idx, &idx);
-                        continue;
+                    if (pEq != 0) {
+                        *pEq = 0;
+                        char* pKeyEnd = pEq;
+                        while (pKeyEnd[-1] == ' ' || pKeyEnd[-1] == '\t')
+                            pKeyEnd--;
+                        char* pKey = buf;
+                        while (*pKey == ' ' || *pKey == '\t')
+                            pKey++;
+                        K2_ASSUME(n < nEntries);   // n counts a subset of the lines nEntries counted
+                        m_pSectionTable[sectionIndex].m_pEntries[n].m_key = pKey;
+
+                        if (pEol != 0)
+                            __strcpy_chk(buf, p, sizeof(buf));
+                        else
+                            __strncpy_chk(buf, p, m_nSETSize - idx, sizeof(buf));
+
+                        char* pTrail = buf;
+                        pTrail += __strlen_chk(buf, sizeof(buf));
+                        while (pTrail[-1] == ' ' || pTrail[-1] == '\t')
+                            pTrail--;
+                        char* pVal = __strchr_chk(buf, '=', sizeof(buf)) + 1;
+                        while (*pVal == ' ' || *pVal == '\t')
+                            pVal++;
+                        m_pSectionTable[sectionIndex].m_pEntries[n].m_value = pVal;
+                        n++;
+
+                        if (pEol != 0)
+                            *pEol = bNL ? '\n' : '\r';
                     }
-
-                    *pEq = 0;
-                    char* pKeyEnd = pEq;
-                    while (pKeyEnd[-1] == ' ' || pKeyEnd[-1] == '\t')
-                        pKeyEnd--;
-                    char* pKey = buf;
-                    while (*pKey == ' ' || *pKey == '\t')
-                        pKey++;
-                    K2_ASSUME(n < nEntries);   // n counts a subset of the lines nEntries counted
-                    m_pSectionTable[sectionIndex].m_pEntries[n].m_key = pKey;
-
-                    if (pEol != 0)
-                        __strcpy_chk(buf, p, sizeof(buf));
-                    else
-                        __strncpy_chk(buf, p, m_nSETSize - idx, sizeof(buf));
-
-                    char* pTrail = buf;
-                    pTrail += __strlen_chk(buf, sizeof(buf));
-                    while (pTrail[-1] == ' ' || pTrail[-1] == '\t')
-                        pTrail--;
-                    char* pVal = __strchr_chk(buf, '=', sizeof(buf)) + 1;
-                    while (*pVal == ' ' || *pVal == '\t')
-                        pVal++;
-                    m_pSectionTable[sectionIndex].m_pEntries[n].m_value = pVal;
-                    n++;
-
-                    if (pEol != 0)
-                        *pEol = bNL ? '\n' : '\r';
 
                     p = GetNextLine(idx, &idx);
                 }
@@ -252,17 +249,16 @@ char* CResSET::SkipWhiteSpace(char* p)
 // past it in *pEnd.
 char* CResSET::GetNextLine(unsigned int start, unsigned int* pEnd)
 {
-    unsigned int size = m_nSETSize;
     char* data = static_cast<char*>(m_pFileData);
     unsigned int idx = start;
     char* p = data + idx;
-    while (idx < size) {
+    while (idx < m_nSETSize) {
         if (*p == '\n' || *p == '\r')
             break;
         idx++;
         p++;
     }
-    while (idx < size && (*p == '\r' || *p == '\n')) {
+    while (idx < m_nSETSize && (*p == '\r' || *p == '\n')) {
         idx++;
         p++;
     }

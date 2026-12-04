@@ -39,8 +39,8 @@ public:
     virtual void BBox(const K2WChar* pszText, int nLen, FTPoint vLL, FTPoint vUR);
     virtual float Advance(const char* pszText, int nLen, FTPoint vPos);
     virtual float Advance(const K2WChar* pszText, int nLen, FTPoint vPos);
-    virtual void Render(const char* pszText, int nLen, FTPoint vPos, FTPoint vSpacing,
-                        int nRenderMode);
+    virtual FTPoint Render(const char* pszText, int nLen, FTPoint vPos, FTPoint vSpacing,
+                           int nRenderMode);
 
 private:
     void* m_pImpl;

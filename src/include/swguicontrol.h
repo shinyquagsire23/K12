@@ -548,6 +548,7 @@ public:
     void SetPadding(int nPadding);
     void SetScrollBarExtent(int a, int b);
     void SetScrollBarOnLeft(int bOnLeft);
+    void SetLooping(int b) { bLooping = b; }
     void OrganizeControls();
     void OrganizeOversized();
     void OrganizeUnequal();

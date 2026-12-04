@@ -179,6 +179,7 @@ void CSWGuiPortraitCharGen::UpdatePortraitButton()
 // Sex matches the creature and whose ForPC column is set.
 void CSWGuiPortraitCharGen::GetPortraitsList(int nSex)
 {
+    int i;
     C2DA* pTable = new C2DA(CResRef("PORTRAITS"), 0);
     pTable->Load2DArray();
     int nRows = pTable->m_nRows;
@@ -189,15 +190,15 @@ void CSWGuiPortraitCharGen::GetPortraitsList(int nSex)
     m_paAppearanceIds.m_count = 0;
     m_paPortraitIds.m_count = 0;
 
-    for (int i = 0; i < nRows; i++) {
+    for (i = 0; i < nRows; i++) {
         int nRowSex = -1;
         int nAppearance = -1;
-        int nForPC;
         unsigned char nClass;
         int nCount;
 
         pTable->GetINTEntry(i, "Sex", &nRowSex);
         if (nRowSex == nSex) {
+            int nForPC;
             pTable->GetINTEntry(i, "ForPC", &nForPC);
             if (nForPC == 1) {
                 nClass = m_pCreature->m_pStats->GetClass(0);
@@ -231,7 +232,8 @@ void CSWGuiPortraitCharGen::GetPortraitsList(int nSex)
 
 // Per-frame tick: expires the arrow flashes and the idle-animation timer, then draws the panel.
 void CSWGuiPortraitCharGen::Draw(float f) {
-    for (int i = m_aFlashes.m_count - 1; i >= 0; i--) {
+    int i;
+    for (i = m_aFlashes.m_count - 1; i >= 0; i--) {
         if ((m_aFlashes.m_pArray[i].m_fTimer -= f) <= 0.0f) {
             m_aFlashes.m_pArray[i].m_pHilight->SetActive(0);
             m_aFlashes.DelIndex(i);

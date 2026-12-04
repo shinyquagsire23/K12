@@ -1,5 +1,6 @@
 
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "port/sdlapi.h"
 #include "swguiingamemap.h"
 
@@ -128,8 +129,8 @@ CSWGuiInGameMap::CSWGuiInGameMap(CSWGuiManager* pGuiManager)
     m_mapHider.CSWGuiObject::SetExtent(CSWGuiExtent(0, 0, 440, 256));
 #endif
     CSWGuiExtent extentImage = m_image.m_extent;
-    extentImage.w = static_cast<int>(extentImage.w * s_fScale);
     extentImage.h = static_cast<int>(extentImage.h * s_fScale);
+    extentImage.w = static_cast<int>(extentImage.w * s_fScale);
     m_image.SetExtent(extentImage);
     AddControl(&m_mapHider);
 
@@ -998,6 +999,7 @@ CExoString CSWGuiMapHider::InitializeMapNotes(int nArea)
 // whatever the fog-of-war switch says.
 void CSWGuiMapHider::Draw(float f)
 {
+    unsigned int i;
 #ifdef K2_FIX_ENGINE_BUGS
     const float s_fScale = static_cast<float>(g_SDL_mode.h) / 768.0f * s_fK1MapFit;
 #else
@@ -1141,23 +1143,20 @@ void CSWGuiMapHider::Draw(float f)
         unsigned int nMembers = 3;
         if (pParty != 0)
             nMembers = static_cast<unsigned char>(pParty->m_nCharacterCount);
-        if (pParty == 0 || nMembers >= 2)
+        for (i = 1; i < nMembers; i++)
         {
-            for (unsigned int i = 1; i != nMembers; i++)
+            if (pAreaMap->GetPartyMemberMapLocation(i, nMapX, nMapY) != 0 &&
+                m_pImageCircle != 0)
             {
-                if (pAreaMap->GetPartyMemberMapLocation(i, nMapX, nMapY) != 0 &&
-                    m_pImageCircle != 0)
-                {
-                    extent.x = static_cast<int>(static_cast<float>(nMapX - 8) * s_fScale);
-                    extent.y = static_cast<int>(static_cast<float>(nMapY - 8) * s_fScale);
-                    extent.w = static_cast<int>(s_fScale * 16.0f);
-                    extent.h = extent.w;
-                    m_pImageCircle->SetExtent(extent);
-                    m_pImageCircle->Draw(f);
-                }
-                nMapX = 0;
-                nMapY = 0;
+                extent.x = static_cast<int>(static_cast<float>(nMapX - 8) * s_fScale);
+                extent.y = static_cast<int>(static_cast<float>(nMapY - 8) * s_fScale);
+                extent.w = static_cast<int>(s_fScale * 16.0f);
+                extent.h = extent.w;
+                m_pImageCircle->SetExtent(extent);
+                m_pImageCircle->Draw(f);
             }
+            nMapX = 0;
+            nMapY = 0;
         }
 
         if (m_pImageBar != 0)
@@ -1190,6 +1189,7 @@ void CSWGuiMapHider::Draw(float f)
 #else
 void CSWGuiMapHider::Draw(float f)
 {
+    unsigned int i;
     float fScale = GetResolutionTextScalar();
 #ifdef K2_QOL_IMPROVEMENTS
     // The party's markers follow the map's screen rectangle, not the integer text scalar.
@@ -1367,7 +1367,7 @@ void CSWGuiMapHider::Draw(float f)
         {
             int nSize16 = static_cast<int>(fPartyScale * 16.0f);
             float fHalf16 = fPartyScale * 16.0f * 0.5f;
-            for (unsigned int i = 1; i != nMembers; i++)
+            for (i = 1; i != nMembers; i++)
             {
                 nMapX = 0;
                 nMapY = 0;

@@ -1,3 +1,4 @@
+#include <string.h>
 #include "k2stdint.h"
 #include "nwssendplayermessage.h"
 #include "gameobjectarray.h"

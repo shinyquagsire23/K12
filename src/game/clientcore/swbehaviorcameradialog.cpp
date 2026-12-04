@@ -25,18 +25,12 @@ static inline __attribute__((always_inline)) Vector RotateByQuaternion(const Vec
     if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
         return v;
     float x = q.x, y = q.y, z = q.z, w = q.w;
-
     float xx = x * x, yy = y * y, zz = z * z;
     float xy = x * y, xz = x * z, yz = y * z;
     float wx = x * w, wy = y * w, wz = z * w;
-    Vector r;
-    r.x = v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) +
-          v.z * ((xz + wy) + (xz + wy));
-    r.y = v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) +
-          v.z * ((yz - wx) + (yz - wx));
-    r.z = v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) +
-          v.z * (1.0f - ((xx + yy) + (xx + yy)));
-    return r;
+    return Vector(v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy)),
+                  v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx)),
+                  v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy))));
 }
 
 // This behavior ignores every scripted message.
@@ -59,17 +53,22 @@ CSWBehaviorCameraDialog::CSWBehaviorCameraDialog(CAurObject* pTarget, int nParam
     : CAurBehavior(pTarget)
     , m_fHookHeadHeight(0.0f), m_fTargetHeadHeight(0.0f)
     , m_fCamHeightOffset(0.0f), m_fTarHeightOffset(0.0f), m_fPullBackRange(0.0f)
-    , m_fShakeYaw(0.0f), m_fShakePitch(0.0f)
-    , m_bShotObstructed(0), m_nParam(nParam), m_bRunBaseControl(1)
     , m_vShotPos(0.0f, 0.0f, 0.0f)
     , m_qShotRot(1.0f, 0.0f, 0.0f, 0.0f)
     , m_pShotHook(), m_pShotTarget()
 {
+    m_pShotHook = 0;
+    m_pShotTarget = 0;
+    m_fShakeYaw = 0.0f;
+    m_fShakePitch = 0.0f;
+    m_bShotObstructed = 0;
+    m_nParam = nParam;
     for (int i = 0; i < 4; i++) {
         m_slots[i].m_a = 0xffffffff;
         m_slots[i].m_b = 0xffffffff;
         m_slots[i].m_side = 0;
     }
+    m_bRunBaseControl = 1;
 }
 
 // Records the line of action between two participants. The four slots are a small cache: the first
@@ -227,8 +226,8 @@ void CSWBehaviorCameraDialog::GetCameraParameters(unsigned int nType, unsigned i
             vBase.y = vA.y + vN.y * -0.2f;
             fBaseZ = (vA.z + vN.z * -0.2f) - 0.04f + m_fTarHeightOffset;
             Quaternion q = YawPitchRoll(fAngle, 0.0f, 0.0f);
-            Vector vR = RotateByQuaternion(Vector(vA.x - vB.x, vA.y - vB.y, vA.z - vB.z), q);
-            vDir = normalize(vR);
+            vDir = RotateByQuaternion(Vector(vA.x - vB.x, vA.y - vB.y, vA.z - vB.z), q);
+            vDir = normalize(vDir);
             float fZOff = 0.0f;
             if (m_bShotObstructed == 0)
                 fZOff = m_fPullBackRange;
@@ -258,29 +257,25 @@ void CSWBehaviorCameraDialog::GetCameraParameters(unsigned int nType, unsigned i
             fBaseZ = fVbZ + fFocus * (vA.z - vB.z);
             fBaseZ = fExtraZ + fBaseZ;
             Quaternion q = YawPitchRoll(fYawSign, 0.0f, 0.0f);
-            Vector vR = RotateByQuaternion(Vector(vA.x - vB.x, vA.y - vB.y, vA.z - vB.z), q);
-            vDir = vR;
+            vDir = RotateByQuaternion(Vector(vA.x - vB.x, vA.y - vB.y, vA.z - vB.z), q);
             vBase.x = fBaseX;
             vBase.y = fBaseY;
             float fAccum = fOutM + fCamHeightOffset;
             if (nType == 2) {
-                Vector vN2 = normalize(vR);
-                float fSx = fDist * vR.x;
-                float fSy = fDist * vR.y;
-                float fSz = fDist * vR.z;
+                Vector vN2;
+                vN2 = normalize(vDir);
+                float fSx = fDist * vDir.x;
+                float fSy = fDist * vDir.y;
+                float fSz = fDist * vDir.z;
                 float f0 = fSx + vN2.x * 0.15f;
                 float f1 = fSy + vN2.y * 0.15f;
                 float f2 = fSz + vN2.z * 0.15f;
-                vOut.x = vBase.x - f0;
-                vOut.y = vBase.y - f1;
-                vOut.z = fBaseZ - f2;
+                vOut = Vector(vBase.x - f0, vBase.y - f1, fBaseZ - f2);
             } else if (nType == 3) {
-                float fSx = fDist * vR.x;
-                float fSy = fDist * vR.y;
-                float fSz = fDist * vR.z;
-                vOut.x = vBase.x - fSx;
-                vOut.y = vBase.y - fSy;
-                vOut.z = fBaseZ - fSz;
+                float fSx = fDist * vDir.x;
+                float fSy = fDist * vDir.y;
+                float fSz = fDist * vDir.z;
+                vOut = Vector(vBase.x - fSx, vBase.y - fSy, fBaseZ - fSz);
             }
             vOut.z = fAccum + vOut.z;
         }
@@ -296,8 +291,8 @@ void CSWBehaviorCameraDialog::GetCameraParameters(unsigned int nType, unsigned i
             vBase.y = vA.y + vN.y * -0.2f;
             fBaseZ = (vA.z + vN.z * -0.2f) - 0.04f + m_fTarHeightOffset;
             Quaternion q = YawPitchRoll(fAngle, 0.0f, 0.0f);
-            Vector vR = RotateByQuaternion(Vector(vA.x - vB.x, vA.y - vB.y, vA.z - vB.z), q);
-            vDir = normalize(vR);
+            vDir = RotateByQuaternion(Vector(vA.x - vB.x, vA.y - vB.y, vA.z - vB.z), q);
+            vDir = normalize(vDir);
             vDir = normalize(vDir);
             vOut.x = vBase.x + vDir.x * -0.5f;
             vOut.y = vBase.y + vDir.y * -0.5f;
@@ -320,29 +315,25 @@ void CSWBehaviorCameraDialog::GetCameraParameters(unsigned int nType, unsigned i
             fBaseZ = fVbZ + fFocus * (vA.z - vB.z);
             fBaseZ = fExtraZ + fBaseZ;
             Quaternion q = YawPitchRoll(fYawSign, 0.0f, 0.0f);
-            Vector vR = RotateByQuaternion(Vector(vA.x - vB.x, vA.y - vB.y, vA.z - vB.z), q);
-            vDir = vR;
+            vDir = RotateByQuaternion(Vector(vA.x - vB.x, vA.y - vB.y, vA.z - vB.z), q);
             vBase.x = fBaseX;
             vBase.y = fBaseY;
             float fAccum = fOutM + fCamHeightOffset;
             if (nType == 2) {
-                Vector vN2 = normalize(vR);
-                float fSx = fDist * vR.x;
-                float fSy = fDist * vR.y;
-                float fSz = fDist * vR.z;
+                Vector vN2;
+                vN2 = normalize(vDir);
+                float fSx = fDist * vDir.x;
+                float fSy = fDist * vDir.y;
+                float fSz = fDist * vDir.z;
                 float f0 = fSx + vN2.x * 0.15f;
                 float f1 = fSy + vN2.y * 0.15f;
                 float f2 = fSz + vN2.z * 0.15f;
-                vOut.x = vBase.x - f0;
-                vOut.y = vBase.y - f1;
-                vOut.z = fBaseZ - f2;
+                vOut = Vector(vBase.x - f0, vBase.y - f1, fBaseZ - f2);
             } else if (nType == 3) {
-                float fSx = fDist * vR.x;
-                float fSy = fDist * vR.y;
-                float fSz = fDist * vR.z;
-                vOut.x = vBase.x - fSx;
-                vOut.y = vBase.y - fSy;
-                vOut.z = fBaseZ - fSz;
+                float fSx = fDist * vDir.x;
+                float fSy = fDist * vDir.y;
+                float fSz = fDist * vDir.z;
+                vOut = Vector(vBase.x - fSx, vBase.y - fSy, fBaseZ - fSz);
             }
             vOut.z = fAccum + vOut.z;
         }
@@ -608,11 +599,13 @@ void CSWBehaviorCameraDialog::SetShot(unsigned long long a, unsigned long long b
     Vector vTargetPos = m_pShotTarget.m_pObject->GetPosition();
     vHookPos.z += 0.1f;
     vTargetPos.z += 0.1f;
+    float fHookHeadHeight = m_fHookHeadHeight;
+    float fTargetHeadHeight = m_fTargetHeadHeight;
     Vector vMid;
     vMid.x = vHookPos.x + (vTargetPos.x - vHookPos.x) * 0.5f;
     vMid.y = vHookPos.y + (vTargetPos.y - vHookPos.y) * 0.5f;
     vMid.z = (vHookPos.z + (vTargetPos.z - vHookPos.z) * 0.5f) +
-             (m_fHookHeadHeight + (m_fHookHeadHeight - m_fTargetHeadHeight) * 0.5f);
+             (fHookHeadHeight + (fHookHeadHeight - fTargetHeadHeight) * 0.5f);
 
     if (m_nParam != 0) {
         GetCameraParameters(nType, nSide, m_pShotHook.m_pObject->GetPosition(),
@@ -621,11 +614,11 @@ void CSWBehaviorCameraDialog::SetShot(unsigned long long a, unsigned long long b
         if (m_pShotHook.m_pObject->GetPartPosition(const_cast<char*>("CAMERAHOOK"), &vPart, &qPart) != 0)
             vHookPos = vPart;
         else
-            vHookPos.z += m_fHookHeadHeight;
+            vHookPos.z += fHookHeadHeight;
         if (m_pShotTarget.m_pObject->GetPartPosition(const_cast<char*>("CAMERAHOOK"), &vPart, &qPart) != 0)
             vTargetPos = vPart;
         else
-            vTargetPos.z += m_fTargetHeadHeight;
+            vTargetPos.z += fTargetHeadHeight;
         GetCameraParameters(nType, nSide, vHookPos, vTargetPos, vDir, qRot);
     }
 

@@ -102,9 +102,9 @@ public:
     unsigned int m_materialBit;
 
     CSWRoomSurfaceMeshHitInfo() = default;
-    CSWRoomSurfaceMeshHitInfo(unsigned int materialMask);
+    CSWRoomSurfaceMeshHitInfo(uint32_l_t materialMask);
 
-    void ClearAll(unsigned int materialMask);
+    void ClearAll(uint32_l_t materialMask);
     void ClearOutput();
 };
 

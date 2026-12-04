@@ -16,6 +16,7 @@ static const int s_IdentifierKeywordTypes[3] = { TOKEN_NUMBER, TOKEN_FLOAT, TOKE
 // Parses the token buffer as a float; hand-rolled because the token is not NUL-terminated.
 float CScriptCompilerInternal::ParseFloatFromTokenString()
 {
+    int64_t i;
     float fValue = 0.0f;
     float fSign = 1.0f;
 
@@ -23,7 +24,7 @@ float CScriptCompilerInternal::ParseFloatFromTokenString()
     int bAfterDot = 0;
     char* pText = m_szTokenText;
 
-    for (int64_t i = 0; i < m_nTokenLength; i++) {
+    for (i = 0; i < m_nTokenLength; i++) {
         char c = pText[i];
         if (c == '-' && i == 0)
             fSign = -1.0f;
@@ -102,15 +103,13 @@ int CScriptCompilerInternal::HandleIdentifierToken()
 // clears the half-built token. A negative consumer result is passed straight through.
 int CScriptCompilerInternal::HandleToken()
 {
-    if (m_nCompileMode == COMPILE_MODE_IDENTIFIER_LIST) {
-        int nRet = GenerateIdentifierList();
-        if (nRet < 0)
-            return nRet;
-    } else {
-        int nRet = GenerateParseTree();
-        if (nRet < 0)
-            return nRet;
-    }
+    int nRet;
+    if (m_nCompileMode == COMPILE_MODE_IDENTIFIER_LIST)
+        nRet = GenerateIdentifierList();
+    else
+        nRet = GenerateParseTree();
+    if (nRet < 0)
+        return nRet;
     TokenInitialize();
     return 0;
 }
@@ -731,11 +730,8 @@ int CScriptCompilerInternal::TestIdentifierToken()
     {
         int64_t nNameLength = m_pIdentifierList[nIndex].m_nNameLength;
         nMatch = m_pIdentifierList[nIndex].m_nNameLength == m_nTokenLength;
-        if (nMatch && nNameLength >= 1) {
-            nMatch = nMatch & (m_pIdentifierList[nIndex].m_sName[0] == m_szTokenText[0]);
-            for (int64_t k = 1; nMatch != 0 && k < nNameLength; k++)
-                nMatch = m_pIdentifierList[nIndex].m_sName[static_cast<int>(k)] == m_szTokenText[k];
-        }
+        for (int64_t k = 0; nMatch != 0 && k < nNameLength; k++)
+            nMatch = m_pIdentifierList[nIndex].m_sName[static_cast<int>(k)] == m_szTokenText[k];
         if (nMatch == 0)
             continue;
 
@@ -782,14 +778,15 @@ int CScriptCompilerInternal::ParseNextCharacter(int nChar, int nLookahead)
 
     int nTokenType = m_nTokenType;
 
-    if (nTokenType == TOKEN_LINE_COMMENT || nTokenType == TOKEN_BLOCK_COMMENT)
+    switch (nTokenType)
     {
+    case TOKEN_LINE_COMMENT:
+    case TOKEN_BLOCK_COMMENT:
         ParseCommentedOutCharacter(nChar);
         return 0;
-    }
-
-    if (nTokenType == TOKEN_STRING)
+    case TOKEN_STRING:
         return ParseStringCharacter(nChar, nLookahead);
+    }
 
     if (nChar >= '0' && nChar <= '9')
         return ParseCharacterNumeric(nChar);
@@ -810,18 +807,18 @@ int CScriptCompilerInternal::ParseNextCharacter(int nChar, int nLookahead)
             return 0;
     }
 
-    if ((nChar >= 'a' && nChar <= 'z') || nChar == '_' || (nChar >= 'A' && nChar <= 'Z'))
+    if ((nChar >= 'a' && nChar <= 'z') || (nChar >= 'A' && nChar <= 'Z') || nChar == '_')
         return ParseCharacterAlphabet(nChar);
 
-    if (m_nTokenType == TOKEN_HEX_NUMBER)
+    if (m_nTokenType == TOKEN_IDENTIFIER)
     {
-        int nResult = HandleToken();
+        int nResult = HandleIdentifierToken();
         if (nResult < 0)
             return nResult;
     }
-    else if (m_nTokenType == TOKEN_IDENTIFIER)
+    else if (m_nTokenType == TOKEN_HEX_NUMBER)
     {
-        int nResult = HandleIdentifierToken();
+        int nResult = HandleToken();
         if (nResult < 0)
             return nResult;
     }

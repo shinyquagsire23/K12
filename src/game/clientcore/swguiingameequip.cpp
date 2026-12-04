@@ -85,6 +85,7 @@ const CSWGuiInGameEquip::SlotInfo CSWGuiInGameEquip::SLOT_INFO[11] = {
 CSWGuiInGameEquip::CSWGuiInGameEquip(CSWGuiManager* pGuiManager)
     : CSWGuiPanel(pGuiManager)
 {
+    int i;
 #if KOTOR1
     // K1: the "equip" layout, nine slots, party-change and character-switch buttons.
     m_pCreature = 0;
@@ -95,7 +96,7 @@ CSWGuiInGameEquip::CSWGuiInGameEquip(CSWGuiManager* pGuiManager)
 
     CExoString sBtnPrefix("BTN_");
     CExoString sLblPrefix("LBL_");
-    for (int i = 0; i < 9; i++) {
+    for (i = 0; i < 9; i++) {
         InitControl(m_abtnSlot[i], sBtnPrefix + CExoString(SLOT_INFO[i].m_pName), 1);
         InitControl(m_apSlotLabels[i], sLblPrefix + CExoString(SLOT_INFO[i].m_pName), 1);
         m_abtnSlot[i].AddEvent(INPUTEVENT_GUI_A, this,
@@ -208,7 +209,7 @@ CSWGuiInGameEquip::CSWGuiInGameEquip(CSWGuiManager* pGuiManager)
 
     CExoString sBtnPrefix("BTN_");
     CExoString sLblPrefix("LBL_");
-    for (int i = 0; i < 11; i++) {
+    for (i = 0; i < 11; i++) {
         InitControl(m_abtnSlot[i], sBtnPrefix + CExoString(SLOT_INFO[i].m_pName), 1, 1, 0, 0, 0);
         InitControl(m_apSlotLabels[i], sLblPrefix + CExoString(SLOT_INFO[i].m_pName), 1, 1, 0, 0, 0);
         m_abSlotLocked[i] = 0;
@@ -268,10 +269,9 @@ CSWGuiInGameEquip::CSWGuiInGameEquip(CSWGuiManager* pGuiManager)
     m_lblToHitR2.m_text.m_params.SetText(CExoString(""));
     m_lblDef.m_text.m_params.SetText(CExoString(""));
 
-    CSWGuiControl* pProto = m_lbDesc.m_pProtoItem;
-    CSWGuiExtent extent = pProto->m_extent;
+    CSWGuiExtent extent = m_lbDesc.m_pProtoItem->m_extent;
     extent.h = static_cast<int>(static_cast<float>(extent.h) * GetResolutionTextScalar());
-    m_lblDescription.Initialize(extent, static_cast<CSWGuiLabel*>(pProto), 1.0f);
+    m_lblDescription.Initialize(extent, static_cast<CSWGuiLabel*>(m_lbDesc.m_pProtoItem), 1.0f);
 
     ShowDescription(0);
 
@@ -315,7 +315,8 @@ CSWGuiInGameEquip::~CSWGuiInGameEquip() {
     m_lbDesc.ClearItems();
     m_lbItems.ClearItems();
 
-    for (int i = 0; i < m_lstItemEntries.m_count; i++) {
+    int i;
+    for (i = 0; i < m_lstItemEntries.m_count; i++) {
         CSWGuiControl* pControl = m_lstItemEntries.m_pArray[i];
         if (pControl != 0)
             delete pControl;
@@ -379,6 +380,7 @@ void CSWGuiInGameEquip::OnChangeCharacter(CSWGuiControl* pControl) {
 }
 
 void CSWGuiInGameEquip::OnSwitchLeft(CSWGuiControl* pControl) {
+    int i;
     if (pControl->m_tail.nCurrentEventArg == 0)
         return;
     signed char nCur = static_cast<signed char>(m_btnChange1.m_tail.m_nUserData);
@@ -389,7 +391,7 @@ void CSWGuiInGameEquip::OnSwitchLeft(CSWGuiControl* pControl) {
     m_btnChange2.m_borderHilight.m_params.SetFillImage(m_btnChange1.m_borderHilight.m_params.m_fillImage);
     m_btnChange2.m_tail.m_nUserData = m_btnChange1.m_tail.m_nUserData;
 
-    for (int i = nCur - 1; i >= 0; i--) {
+    for (i = nCur - 1; i >= 0; i--) {
         if (i == m_slot.m_nShownNPC)
             continue;
         if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
@@ -412,7 +414,7 @@ void CSWGuiInGameEquip::OnSwitchLeft(CSWGuiControl* pControl) {
         m_btnChange1.m_tail.m_nUserData = static_cast<uint64_t>(-1);
         return;
     }
-    for (int i = 8; i > nCur; i--) {
+    for (i = 8; i > nCur; i--) {
         if (i == m_slot.m_nShownNPC)
             continue;
         if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
@@ -430,6 +432,7 @@ void CSWGuiInGameEquip::OnSwitchLeft(CSWGuiControl* pControl) {
 }
 
 void CSWGuiInGameEquip::OnSwitchRight(CSWGuiControl* pControl) {
+    int i;
     if (pControl->m_tail.nCurrentEventArg == 0)
         return;
     signed char nCur = static_cast<signed char>(m_btnChange2.m_tail.m_nUserData);
@@ -440,7 +443,7 @@ void CSWGuiInGameEquip::OnSwitchRight(CSWGuiControl* pControl) {
     m_btnChange1.m_borderHilight.m_params.SetFillImage(m_btnChange2.m_borderHilight.m_params.m_fillImage);
     m_btnChange1.m_tail.m_nUserData = m_btnChange2.m_tail.m_nUserData;
 
-    for (int i = nCur + 1; i < 9; i++) {
+    for (i = nCur + 1; i < 9; i++) {
         if (i == m_slot.m_nShownNPC)
             continue;
         if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
@@ -463,7 +466,7 @@ void CSWGuiInGameEquip::OnSwitchRight(CSWGuiControl* pControl) {
         m_btnChange2.m_tail.m_nUserData = static_cast<uint64_t>(-1);
         return;
     }
-    for (int i = 0; i < nCur; i++) {
+    for (i = 0; i < nCur; i++) {
         if (i == m_slot.m_nShownNPC)
             continue;
         if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
@@ -557,7 +560,7 @@ void CSWGuiInGameEquip::UpdatePortraits(int bShow) {
         return;
     }
 
-    signed char nStart;
+    int nStart;
     if (static_cast<signed char>(m_btnChange1.m_tail.m_nUserData) == -2)
         nStart = m_slot.m_nShownNPC + 1;
     else
@@ -752,7 +755,9 @@ void CSWGuiInGameEquip::OnSelectSlot(CSWGuiControl* pControl) {
     m_lbItems.SetEnabled(1);
 }
 
+// EFFECTIVE: the slot test's `tst` operands and one IT block vs a branch; swapping the `&` operands trades lanes.
 void CSWGuiInGameEquip::OnEnterSlot(CSWGuiControl* pControl) {
+    unsigned int i;
     if (m_pCreature == 0)
         return;
 
@@ -787,35 +792,36 @@ void CSWGuiInGameEquip::OnEnterSlot(CSWGuiControl* pControl) {
         nIndex = 2;
     }
 
-    int bScanItems;
+    int bScanItems = 1;
     CSWSItem* pItem;
     if (m_slot.m_nSlotFlag == CSWInventory::SLOT_LEFTWEAPON && m_slot.m_aoidEquipped[GUI_SLOT_WEAP_R] != OBJECT_INVALID) {
         pItem = g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(
             g_pAppManager->m_pServerExoApp->ClientToServerObjectId(m_slot.m_aoidEquipped[GUI_SLOT_WEAP_R]));
-        bScanItems = pItem == 0 || pItem->GetBaseItem()->m_nWeaponSize != CSWBaseItem::WEAPON_SIZE_LARGE;
-    } else {
-        bScanItems = 1;
+        if (pItem != 0 && pItem->GetBaseItem()->m_nWeaponSize == CSWBaseItem::WEAPON_SIZE_LARGE)
+            bScanItems = 0;
     }
 
 #if !KOTOR1  // K1: no second weapon set to fold onto the first
     int nSavedSlotFlag = m_slot.m_nSlotFlag;
-    if (m_slot.m_nSlotFlag == CSWInventory::SLOT_RIGHTWEAPON2)
-        m_slot.m_nSlotFlag = CSWInventory::SLOT_RIGHTWEAPON2 | CSWInventory::SLOT_RIGHTWEAPON;
-    else if (m_slot.m_nSlotFlag == CSWInventory::SLOT_LEFTWEAPON2)
+    if (m_slot.m_nSlotFlag == CSWInventory::SLOT_LEFTWEAPON2)
         m_slot.m_nSlotFlag = CSWInventory::SLOT_LEFTWEAPON2 | CSWInventory::SLOT_LEFTWEAPON;
+    else if (m_slot.m_nSlotFlag == CSWInventory::SLOT_RIGHTWEAPON2)
+        m_slot.m_nSlotFlag = CSWInventory::SLOT_RIGHTWEAPON2 | CSWInventory::SLOT_RIGHTWEAPON;
 #endif
 
     if (bScanItems != 0) {
-        for (unsigned int i = 0; i < pRepo->ItemListGetCount(); i++) {
+        for (i = 0; i < pRepo->ItemListGetCount(); i++) {
             pItem = pRepo->ItemListGetItem(i);
             if (pItem == 0)
                 continue;
             if ((pItem->GetBaseItem()->m_nEquipableSlots & m_slot.m_nSlotFlag) == 0)
                 continue;
             unsigned char nRaceRestrict = pItem->GetBaseItem()->m_nRaceRestriction;
-            if (nRaceRestrict == 1 || nRaceRestrict == 2) {
-                if (pServerCreature->m_pStats->m_nRace
-                    != (nRaceRestrict == 1 ? CSWRace::CRACE_HUMAN : CSWRace::CRACE_DROID))
+            if (nRaceRestrict == 2) {
+                if (pServerCreature->m_pStats->m_nRace != CSWRace::CRACE_DROID)
+                    continue;
+            } else if (nRaceRestrict == 1) {
+                if (pServerCreature->m_pStats->m_nRace != CSWRace::CRACE_HUMAN)
                     continue;
             }
 
@@ -921,6 +927,7 @@ void CSWGuiInGameEquip::OnEnterSlot(CSWGuiControl* pControl) {
 
 #if KOTOR1
 void CSWGuiInGameEquip::ShowDescription(int n) {
+    int i;
     m_lblAtkL.m_tail.bVisible = 1;
     m_lblAtkR.m_tail.bVisible = 1;
     m_lblDef.m_tail.bVisible = 1;
@@ -941,7 +948,7 @@ void CSWGuiInGameEquip::ShowDescription(int n) {
         m_lbDesc.m_tail.bVisible = 1;
         m_btnBack.m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_CANCEL));
 
-        for (int i = 0; i < 9; i++) {
+        for (i = 0; i < 9; i++) {
             m_abtnSlot[i].m_tail.bVisible = 0;
             m_apSlotLabels[i].m_tail.bVisible = 0;
         }
@@ -952,7 +959,7 @@ void CSWGuiInGameEquip::ShowDescription(int n) {
         m_lblSlotName.m_tail.bVisible = 0;
         m_btnEquip.m_tail.bVisible = 1;
 
-        for (int i = 0; i < m_lbItems.m_aControls.m_count; i++) {
+        for (i = 0; i < m_lbItems.m_aControls.m_count; i++) {
             CSWGuiButton* pRow = m_lbItems.GetControl(i)->AsButton();
             pRow->m_border.m_params.m_fAlpha = 1.0f;
         }
@@ -960,7 +967,7 @@ void CSWGuiInGameEquip::ShowDescription(int n) {
         m_lbDesc.m_tail.bVisible = 0;
         m_btnBack.m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_CLOSE));
 
-        for (int i = 0; i < 9; i++) {
+        for (i = 0; i < 9; i++) {
             m_abtnSlot[i].m_tail.bVisible = 1;
             m_apSlotLabels[i].m_tail.bVisible = 1;
         }
@@ -971,7 +978,7 @@ void CSWGuiInGameEquip::ShowDescription(int n) {
         m_lblSlotName.m_tail.bVisible = 1;
         m_btnEquip.m_tail.bVisible = 0;
 
-        for (int i = 0; i < m_lbItems.m_aControls.m_count; i++) {
+        for (i = 0; i < m_lbItems.m_aControls.m_count; i++) {
             CSWGuiButton* pRow = m_lbItems.GetControl(i)->AsButton();
             pRow->m_border.m_params.m_fAlpha = 0.0f;
         }
@@ -980,6 +987,7 @@ void CSWGuiInGameEquip::ShowDescription(int n) {
 }
 #else
 void CSWGuiInGameEquip::ShowDescription(int n) {
+    int i;
     ShowCantEquipMessage(0, STRREF_NONE);
 
     if (n != 0) {
@@ -989,7 +997,7 @@ void CSWGuiInGameEquip::ShowDescription(int n) {
         m_btnBack.m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_CANCEL));
         AspyrAddButtonIcon(&m_btnBack, 'b');
 
-        for (int i = 0; i < 11; i++) {
+        for (i = 0; i < 11; i++) {
             m_abtnSlot[i].m_tail.bVisible = 0;
             m_apSlotLabels[i].m_tail.bVisible = 0;
         }
@@ -1021,7 +1029,7 @@ void CSWGuiInGameEquip::ShowDescription(int n) {
 
         m_btnEquip.m_tail.bVisible = 1;
 
-        for (int i = 0; i < m_lbItems.m_aControls.m_count; i++) {
+        for (i = 0; i < m_lbItems.m_aControls.m_count; i++) {
             CSWGuiButton* pRow = m_lbItems.GetControl(i)->AsButton();
             pRow->m_border.m_params.m_fAlpha = 1.0f;
         }
@@ -1032,7 +1040,7 @@ void CSWGuiInGameEquip::ShowDescription(int n) {
         m_btnBack.m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_CLOSE));
         AspyrAddButtonIcon(&m_btnBack, 'b');
 
-        for (int i = 0; i < 11; i++) {
+        for (i = 0; i < 11; i++) {
             m_abtnSlot[i].m_tail.bVisible = 1;
             m_apSlotLabels[i].m_tail.bVisible = 1;
         }
@@ -1064,7 +1072,7 @@ void CSWGuiInGameEquip::ShowDescription(int n) {
 
         m_btnEquip.m_tail.bVisible = 0;
 
-        for (int i = 0; i < m_lbItems.m_aControls.m_count; i++) {
+        for (i = 0; i < m_lbItems.m_aControls.m_count; i++) {
             CSWGuiButton* pRow = m_lbItems.GetControl(i)->AsButton();
             pRow->m_border.m_params.m_fAlpha = 0.0f;
         }
@@ -1153,11 +1161,11 @@ void CSWGuiInGameEquip::SetDescription(const CExoString& sDescription) {
 #if !KOTOR1  // K2-only (no K1 counterpart)
 int CSWGuiInGameEquip::GetSlotLockedBySLOTID(int nSlotFlag) {
     switch (nSlotFlag) {
+    case CSWInventory::SLOT_LEFTWEAPON: return m_abSlotLocked[GUI_SLOT_WEAP_L];
     case CSWInventory::SLOT_HEAD: return m_abSlotLocked[GUI_SLOT_HEAD];
     case CSWInventory::SLOT_BODY: return m_abSlotLocked[GUI_SLOT_BODY];
     case CSWInventory::SLOT_HANDS: return m_abSlotLocked[GUI_SLOT_HANDS];
     case CSWInventory::SLOT_RIGHTWEAPON: return m_abSlotLocked[GUI_SLOT_WEAP_R];
-    case CSWInventory::SLOT_LEFTWEAPON: return m_abSlotLocked[GUI_SLOT_WEAP_L];
     case CSWInventory::SLOT_LEFTARM: return m_abSlotLocked[GUI_SLOT_ARM_L];
     case CSWInventory::SLOT_RIGHTARM: return m_abSlotLocked[GUI_SLOT_ARM_R];
     case CSWInventory::SLOT_IMPLANT: return m_abSlotLocked[GUI_SLOT_IMPLANT];
@@ -1522,7 +1530,8 @@ void CSWGuiInGameEquip::UpdateInventory() {
     int bEmptyReadoutDone = 0;
     int bMirrored = 0;
 
-    for (int nSlot = 0; nSlot < 9; nSlot++) {
+    int nSlot;
+    for (nSlot = 0; nSlot < 9; nSlot++) {
         if (m_pCreature != 0) {
             oidEquipped = m_pCreature->GetEquippedItemID(SLOT_INFO[nSlot].m_nSlotFlag);
             pClientItem = g_pAppManager->m_pClientExoApp->GetItemByGameObjectID(oidEquipped);
@@ -1676,7 +1685,7 @@ void CSWGuiInGameEquip::UpdateInventory() {
 
     if (m_slot.m_nPendingSlot != 0) {
         int bStale;
-        if (m_pCreature->GetEquippedItemID(m_slot.m_nPendingSlot) == static_cast<uint64_t>(m_slot.m_oidPendingItem)) {
+        if (m_slot.m_oidPendingItem == m_pCreature->GetEquippedItemID(m_slot.m_nPendingSlot)) {
             bStale = 0;
         } else {
             CSWSItem* pOld;
@@ -1750,7 +1759,8 @@ void CSWGuiInGameEquip::UpdateInventory() {
     int bEmptyReadoutDone = 0;
     int bMirrored = 0;
 
-    for (int nSlot = 0; nSlot < 11; nSlot++) {
+    int nSlot;
+    for (nSlot = 0; nSlot < 11; nSlot++) {
         if (m_pCreature != 0) {
             oidEquipped = m_pCreature->GetEquippedItemID(SLOT_INFO[nSlot].m_nSlotFlag);
             pClientItem = g_pAppManager->m_pClientExoApp->GetItemByGameObjectID(oidEquipped);
@@ -1771,7 +1781,15 @@ void CSWGuiInGameEquip::UpdateInventory() {
                 // back so the next iteration revisits the slot for the right pair.
                 int bMirror = nWieldType == CSWBaseItem::WEAPON_WIELD_TWO_HANDED && !bMirrored;
                 int bOffHand = 0;
-                if (nSlot == 0) {
+                if (nSlot == 9) {
+                    pDamageLabel = &m_lblAtkL2;
+                    pAttackLabel = &m_lblToHitL2;
+                    bOffHand = 1;
+                    if (bMirror) {
+                        bMirrored = 1;
+                        nSlot--;
+                    }
+                } else if (nSlot == 0) {
                     pDamageLabel = &m_lblAtkL;
                     pAttackLabel = &m_lblToHitL;
                     bOffHand = 1;
@@ -1789,14 +1807,6 @@ void CSWGuiInGameEquip::UpdateInventory() {
                     } else {
                         pDamageLabel = &m_lblAtkR;
                         pAttackLabel = &m_lblToHitR;
-                    }
-                } else if (nSlot == 9) {
-                    pDamageLabel = &m_lblAtkL2;
-                    pAttackLabel = &m_lblToHitL2;
-                    bOffHand = 1;
-                    if (bMirror) {
-                        bMirrored = 1;
-                        nSlot--;
                     }
                 } else if (bMirror) {
                     pDamageLabel = &m_lblAtkL2;
@@ -1824,17 +1834,17 @@ void CSWGuiInGameEquip::UpdateInventory() {
                 pServerCreature->m_pStats->GetTotalDamageRange(pServerCreature, pServerItem,
                                                                nMin2, nMax2, bOffHand, 0);
 
-                if (nSlot == 1) {
-                    if (pServerItem->GetBaseItem()->m_nWeaponSize == CSWBaseItem::WEAPON_SIZE_LARGE
-                        || pServerItem->GetBaseItem()->m_weaponWieldType == CSWBaseItem::WEAPON_WIELD_TWO_HANDED) {
-                        m_apSlotLabels[GUI_SLOT_WEAP_L].m_border.m_params.SetFillImage(resRef);
-                        m_apSlotLabels[GUI_SLOT_WEAP_L].m_border.m_params.m_fAlpha = 0.25f;
-                    }
-                } else if (nSlot == 10) {
+                if (nSlot == 10) {
                     if (pServerItem->GetBaseItem()->m_nWeaponSize == CSWBaseItem::WEAPON_SIZE_LARGE
                         || pServerItem->GetBaseItem()->m_weaponWieldType == CSWBaseItem::WEAPON_WIELD_TWO_HANDED) {
                         m_apSlotLabels[GUI_SLOT_WEAP_L2].m_border.m_params.SetFillImage(resRef);
                         m_apSlotLabels[GUI_SLOT_WEAP_L2].m_border.m_params.m_fAlpha = 0.25f;
+                    }
+                } else if (nSlot == 1) {
+                    if (pServerItem->GetBaseItem()->m_nWeaponSize == CSWBaseItem::WEAPON_SIZE_LARGE
+                        || pServerItem->GetBaseItem()->m_weaponWieldType == CSWBaseItem::WEAPON_WIELD_TWO_HANDED) {
+                        m_apSlotLabels[GUI_SLOT_WEAP_L].m_border.m_params.SetFillImage(resRef);
+                        m_apSlotLabels[GUI_SLOT_WEAP_L].m_border.m_params.m_fAlpha = 0.25f;
                     }
                 }
 
@@ -1950,7 +1960,7 @@ void CSWGuiInGameEquip::UpdateInventory() {
 
     if (m_slot.m_nPendingSlot != 0) {
         int bStale;
-        if (m_pCreature->GetEquippedItemID(m_slot.m_nPendingSlot) == static_cast<uint64_t>(m_slot.m_oidPendingItem)) {
+        if (m_slot.m_oidPendingItem == m_pCreature->GetEquippedItemID(m_slot.m_nPendingSlot)) {
             bStale = 0;
         } else {
             CSWSItem* pNew;
@@ -2061,6 +2071,7 @@ void CSWGuiInGameEquip::OnPrevNPCClicked(CSWGuiControl* pControl) {
 
 #if !KOTOR1  // K2-only (no K1 counterpart)
 void CSWGuiInGameEquip::OnNextNPCClicked(CSWGuiControl* pControl) {
+    int i;
     if (pControl != 0 && pControl->m_tail.nCurrentEventArg == 0)
         return;
     if (m_slot.m_bNPCOverride == 0)
@@ -2072,7 +2083,7 @@ void CSWGuiInGameEquip::OnNextNPCClicked(CSWGuiControl* pControl) {
 
     CExoString sTag;
     CSWCCreature* pCreature = 0;
-    for (int i = 0; i < 12; i++) {
+    for (i = 0; i < 12; i++) {
         int nOld = m_slot.m_nOverrideNPC;
         m_slot.m_nOverrideNPC = nOld + 1;
         if (m_slot.m_nOverrideNPC == 12) {
@@ -2201,6 +2212,10 @@ void CSWGuiInGameEquip::OnPanelRemoved() {
         delete m_slot.m_pSavedOffHandCopy;
         m_slot.m_pSavedOffHandCopy = 0;
     }
+
+#ifdef K2_FIX_ENGINE_BUGS
+    m_pCreature = 0;
+#endif
 
     CSWGuiPanel::OnPanelRemoved();
 }
@@ -2373,6 +2388,7 @@ void CSWGuiInGameEquip::HandleInputEvent(int type, int val)
 #else
 void CSWGuiInGameEquip::HandleInputEvent(int type, int val)
 {
+    int i;
     if (val != 0)
     {
         switch (type)
@@ -2478,7 +2494,7 @@ void CSWGuiInGameEquip::HandleInputEvent(int type, int val)
 
                     // Arms the new character's slot and tells the in-game GUI to repaint its
                     // character-change buttons. Both run even when the flag matches no GUI slot.
-                    for (int i = 0; i < 11; i++) {
+                    for (i = 0; i < 11; i++) {
                         if (SLOT_INFO[i].m_nSlotFlag == m_slot.m_nSlotFlag) {
                             SetActiveControl(&m_abtnSlot[i], 0);
                             break;
@@ -3202,6 +3218,7 @@ void CSWGuiContainer::GiveItem(CSWGuiControl* pControl)
 
 void CSWGuiContainer::SetupGiveMode(int bSelect)
 {
+    unsigned int i;
     CExoArrayList<CSWGuiControl*> aControls;
     CSWGuiLabelHilight* pProto = static_cast<CSWGuiLabelHilight*>(m_lstItems.m_pProtoItem);
     CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
@@ -3209,7 +3226,7 @@ void CSWGuiContainer::SetupGiveMode(int bSelect)
 
     int nWidth = m_lstItems.m_innerExtent.w - m_lstItems.m_nPadding * 2;
     int nRow = 0;
-    for (unsigned int i = 0; i < pRepo->ItemListGetCount(); i++) {
+    for (i = 0; i < pRepo->ItemListGetCount(); i++) {
         unsigned long long oid;
         CSWSItem* pItem;
         oid = pClient->ServerToClientObjectId(pRepo->ItemListGetItemObjectID(i));
@@ -3268,6 +3285,7 @@ void CSWGuiContainer::SetupGiveMode(int bSelect)
 
 void CSWGuiContainer::SetContainer(unsigned long long objId, int flag)
 {
+    unsigned int i;
     m_oidContainer = objId;
     m_bHasItems = static_cast<unsigned char>(flag);
 
@@ -3281,7 +3299,7 @@ void CSWGuiContainer::SetContainer(unsigned long long objId, int flag)
 
     aControls.SetSize(pRepo->ItemListGetCount());
     int nWidth = m_lstItems.m_innerExtent.w - m_lstItems.m_nPadding * 2;
-    for (unsigned int i = 0; i < pRepo->ItemListGetCount(); i++) {
+    for (i = 0; i < pRepo->ItemListGetCount(); i++) {
         unsigned long long oid =
             pClient->ServerToClientObjectId(pRepo->ItemListGetItemObjectID(i));
 

@@ -142,9 +142,10 @@ VertexProgram::~VertexProgram()
 
 void VertexProgram::FindNumberOfAllowedLights()
 {
+    int i;
 #if KOTOR1  // K1 re-reads the length every step; the budget is min((0x72 - n) / 14, 3)
     int nSemi = 0;
-    for (int i = 0; i < static_cast<int>(strlen(m_pProgramText)); i++) {
+    for (i = 0; i < static_cast<int>(strlen(m_pProgramText)); i++) {
         if (m_pProgramText[i] == ';')
             nSemi++;
     }
@@ -154,7 +155,7 @@ void VertexProgram::FindNumberOfAllowedLights()
     int nLen = static_cast<int>(strlen(m_pProgramText));
     int nSemi = 0;
 
-    for (int i = 0; i < nLen; i++) {
+    for (i = 0; i < nLen; i++) {
         if (m_pProgramText[i] == ';')
             nSemi++;
     }
@@ -194,7 +195,7 @@ void VertexProgram::Enable(Part* part, bool flag)
     wasLit = flag & 1;
     lastProg = m_pProgramText;
 
-    if (part != 0 && (flag & 1))
+    if ((flag & 1) && part != 0)
         currentscene->m_pLightManager->SetUpVertexProgramLightShaderConstants(m_nAllowedLights,
                                                                              part->m_pGob == 0);
 
@@ -213,15 +214,17 @@ void VertexProgram::Enable(Part* part, bool flag)
         m_nInstalledStamp = currentframe;
         __strcpy_chk(m_szProgram, m_pProgramText, 8192);
 
-        if (flag & 1) {
-            if (m_nAllowedLights > 0) {
-                char* pLights = new char[4096];
-                *pLights = 0;
-                LightManager::SetupVertexProgramLights(pLights, m_nAllowedLights,
-                                                       part != 0 && part->m_pGob == 0);
-                __strcat_chk(m_szProgram, pLights, 8192);
-                delete[] pLights;
-            }
+#if KOTOR1
+        if (m_nAllowedLights > 0) {
+#else
+        if ((flag & 1) && m_nAllowedLights > 0) {
+#endif
+            char* pLights = new char[4096];
+            *pLights = 0;
+            LightManager::SetupVertexProgramLights(pLights, m_nAllowedLights,
+                                                   part != 0 && part->m_pGob == 0);
+            __strcat_chk(m_szProgram, pLights, 8192);
+            delete[] pLights;
         }
 
         __strcat_chk(m_szProgram, "END", 8192);

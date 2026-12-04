@@ -127,10 +127,10 @@ CSWGuiClassSelection::CSWGuiClassSelection(CSWGuiManager* pGuiManager, const CEx
         if (nForPC != 0)
         {
             pPortraits->GetINTEntry(i, CExoString("Sex"), &nSex);
-            if (nSex == GENDER_FEMALE)
-                aPortraitsFemale.Add(i);
-            else if (nSex == GENDER_MALE)
+            if (nSex == GENDER_MALE)
                 aPortraitsMale.Add(i);
+            else if (nSex == GENDER_FEMALE)
+                aPortraitsFemale.Add(i);
         }
     }
 
@@ -198,33 +198,38 @@ CSWGuiClassSelection::CSWGuiClassSelection(CSWGuiManager* pGuiManager, const CEx
         pCreature->SetSoundSet(CHAR_TYPES[i].m_nSoundSet);
 
         appearance.core = *reinterpret_cast<CCAppearanceCore*>(pCreature->m_pCreatureAppearance);
-        appearance.core.m_nGender = pStats->m_nGender;
+        appearance.core.m_nGender = pCreature->m_pStats->m_nGender;
 
-        if (pStats->m_nGender == GENDER_FEMALE)
-        {
-            nIndex = rand_wincompatible() % aPortraitsFemale.m_count;
-            nPortraitId = aPortraitsFemale[nIndex];
-            aPortraitsFemale.DelIndex(nIndex);
-        }
-        else if (pStats->m_nGender == GENDER_MALE)
+        if (pCreature->m_pStats->m_nGender == GENDER_MALE)
         {
             nIndex = rand_wincompatible() % aPortraitsMale.m_count;
             nPortraitId = aPortraitsMale[nIndex];
             aPortraitsMale.DelIndex(nIndex);
         }
+        else if (pCreature->m_pStats->m_nGender == GENDER_FEMALE)
+        {
+            nIndex = rand_wincompatible() % aPortraitsFemale.m_count;
+            nPortraitId = aPortraitsFemale[nIndex];
+            aPortraitsFemale.DelIndex(nIndex);
+        }
 
         nClass = CHAR_TYPES[i].m_nClass;
 #if KOTOR1
-        if (nClass == CLASS_TYPE_SOLDIER)
+        if (nClass == CLASS_TYPE_SCOUNDREL)
+            pPortraits->GetINTEntry(nPortraitId, CExoString("Appearance_S"), &nAppearance);
+        else if (nClass == CLASS_TYPE_SOLDIER)
             pPortraits->GetINTEntry(nPortraitId, CExoString("Appearance_L"), &nAppearance);
         else if (nClass == CLASS_TYPE_SCOUT)
             pPortraits->GetINTEntry(nPortraitId, CExoString("AppearanceNumber"), &nAppearance);
-        else if (nClass == CLASS_TYPE_SCOUNDREL)
-            pPortraits->GetINTEntry(nPortraitId, CExoString("Appearance_S"), &nAppearance);
         else
             pPortraits->GetINTEntry(nPortraitId, CExoString("AppearanceNumber"), &nAppearance);
 #else
-        if (nClass == CLASS_TYPE_JEDIGUARDIAN)
+        if (nClass == CLASS_TYPE_JEDICONSULAR)
+        {
+            pPortraits->GetINTEntry(nPortraitId, CExoString("Appearance_S"), &nAppearance);
+            appearance.core.m_bTypeNumber = 3;
+        }
+        else if (nClass == CLASS_TYPE_JEDIGUARDIAN)
         {
             pPortraits->GetINTEntry(nPortraitId, CExoString("Appearance_L"), &nAppearance);
             appearance.core.m_bTypeNumber = 1;
@@ -234,11 +239,6 @@ CSWGuiClassSelection::CSWGuiClassSelection(CSWGuiManager* pGuiManager, const CEx
             pPortraits->GetINTEntry(nPortraitId, CExoString("AppearanceNumber"), &nAppearance);
             appearance.core.m_bTypeNumber = 2;
         }
-        else if (nClass == CLASS_TYPE_JEDICONSULAR)
-        {
-            pPortraits->GetINTEntry(nPortraitId, CExoString("Appearance_S"), &nAppearance);
-            appearance.core.m_bTypeNumber = 3;
-        }
         else
         {
             pPortraits->GetINTEntry(nPortraitId, CExoString("AppearanceNumber"), &nAppearance);
@@ -246,7 +246,7 @@ CSWGuiClassSelection::CSWGuiClassSelection(CSWGuiManager* pGuiManager, const CEx
 #endif
 
         pCreature->SetPortraitId(static_cast<unsigned short>(nPortraitId));
-        pStats->m_nAppearanceType = static_cast<unsigned short>(nAppearance);
+        pCreature->m_pStats->m_nAppearanceType = static_cast<unsigned short>(nAppearance);
         appearance.core.m_nAppearanceId = static_cast<unsigned short>(nAppearance);
         appearance.core.m_bArmorEquipped = 1;
 #if KOTOR1
@@ -321,6 +321,7 @@ CSWGuiClassSelection::CSWGuiClassSelection(CSWGuiManager* pGuiManager, const CEx
 // Slides the tiles in and out around the selected one.
 void CSWGuiClassSelection::Draw(float f)
 {
+    int i;
     // K1: the slide band scales from the screen height over the 768-pixel design height.
 #ifdef K2_QOL_FULLSCREEN   // desktop: the window can change size (swguioptions.cpp K1QolApplyDisplay)
     float s_fScale = static_cast<float>(g_SDL_mode.h) / 768.0f;
@@ -331,7 +332,7 @@ void CSWGuiClassSelection::Draw(float f)
     CSWGuiExtent extentButton;
     CSWGuiExtent extentView;
 
-    for (int i = 0; i < 6; i++)
+    for (i = 0; i < 6; i++)
     {
         ClassOption& option = m_aOptions[i];
 
@@ -443,6 +444,7 @@ void CSWGuiClassSelection::Draw(float f)
 #else
 void CSWGuiClassSelection::Draw(float f)
 {
+    int i;
     // The slide band is scaled to the screen, 1.0 when there is no GUI manager to ask.
     float fScale = 1.0f;
     if (g_pAppManager->m_pClientExoApp->GetSWGuiManager() != 0)
@@ -466,7 +468,7 @@ void CSWGuiClassSelection::Draw(float f)
     int nW2 = static_cast<int>(fW2);
     float fSpan = fW2 - fW1;
 
-    for (int i = 0; i < 6; i++)
+    for (i = 0; i < 6; i++)
     {
         ClassOption& option = m_aOptions[i];
 
@@ -611,6 +613,7 @@ void CSWGuiClassSelection::OnEnterButton(CSWGuiControl* pControl)
 // Clicking a tile goes straight on to character generation.
 void CSWGuiClassSelection::OnSelectButton(CSWGuiControl* pControl)
 {
+    int i;
 #ifdef K2_UI_PC
     if (pControl->m_tail.nCurrentEventArg != 0)
     {
@@ -640,7 +643,7 @@ void CSWGuiClassSelection::OnSelectButton(CSWGuiControl* pControl)
 
         if (m_aOptions[nIndex].m_nSlideState == 0)
         {
-            for (int i = 0; i < 6; i++)
+            for (i = 0; i < 6; i++)
                 m_aOptions[i].m_nSlideState = 0;
 
             {

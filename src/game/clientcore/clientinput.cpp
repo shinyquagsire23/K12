@@ -6,6 +6,7 @@
 #include <cinttypes>
 #endif
 #include "port/Mac/MacMain.h"
+#include <math.h>
 #include <string>
 #include "CExoArrayListImpl.h"
 #include "swminigame.h"
@@ -57,14 +58,6 @@ Vector g_vItemHighlight(0.3f, 1.0f, 1.0f);
 Vector g_vDoorHighlight(0.3f, 1.0f, 1.0f);
 
 extern char* g_asMouseCursorNames[];
-
-#if KOTOR1
-// The vertical moves KOTOR 1 reorders after the horizontal ones.
-enum : unsigned long long {
-    kVerticalMoveEvents = (1ull << INPUTEVENT_GUI_DPAD_UP) | (1ull << INPUTEVENT_GUI_DPAD_DOWN) |
-                          (1ull << INPUTEVENT_GUI_KEY_UP) | (1ull << INPUTEVENT_GUI_KEY_DOWN),
-};
-#endif
 
 // The hit check's material bit for trigger geometry.
 enum { HITMATERIAL_TRIGGER = 0x40000000 };
@@ -291,11 +284,11 @@ void CClientExoAppInternal::ProcessInput(float fDelta)
 
 #if !KOTOR1  // K1 has no 107PER gate
     // The "107PER" long-perk module forces the event walk and skips the hit check.
-    bool b107per = false;
+    int b107per = 0;
     if (g_pAppManager->m_pClientExoApp->GetModule() != 0) {
         CExoString sProbeName(g_pAppManager->m_pClientExoApp->GetModule()->m_sModuleDisplayName);
         if (sProbeName.CompareNoCase("107PER") == 0)
-            b107per = false;
+            b107per = 0;
         else
             b107per = (m_inputClass == INPUTCLASS_DIALOG);
     }
@@ -312,7 +305,7 @@ void CClientExoAppInternal::ProcessInput(float fDelta)
         // Rolling ring of the last ten action ids. A frame keeps only its first sticky action,
         // and a stick-release action moves just after the last stick-push that follows it.
         if ((m_pInGameGui->m_swGuiToggleState == CGuiInGame::SWGUI_STATE_SHOWN) || ((m_inputClass & ~1u) == INPUTCLASS_GUI)) {
-            bool bWasDown = false;
+            int bWasDown = 0;
             for (int i = 0; i < nEvents; i++) {
                 if (events.m_pArray[i].m_nValue == 0)
                     continue;
@@ -346,14 +339,14 @@ void CClientExoAppInternal::ProcessInput(float fDelta)
                         i--;
                         continue;
                     }
-                    bWasDown = true;
+                    bWasDown = 1;
                     break;
                 default:
                     break;
                 }
 #if KOTOR1  // K1 also reorders the arrow keys' up and down
-                if (static_cast<unsigned>(nId) < INPUTEVENT_GUI_KEY_DOWN + 1 &&
-                    ((1ull << (static_cast<unsigned>(nId) & 63)) & kVerticalMoveEvents) != 0 &&
+                if ((nId == INPUTEVENT_GUI_DPAD_UP || nId == INPUTEVENT_GUI_DPAD_DOWN ||
+                     nId == INPUTEVENT_GUI_KEY_UP || nId == INPUTEVENT_GUI_KEY_DOWN) &&
                     i + 1 < nEvents) {
 #else
                 if (static_cast<unsigned>(nId - INPUTEVENT_GUI_DPAD_UP) < 2 && i + 1 < nEvents) {
@@ -406,14 +399,20 @@ void CClientExoAppInternal::ProcessInput(float fDelta)
                         case INPUTEVENT_KEY_UP: case INPUTEVENT_KEY_DOWN:
                         case INPUTEVENT_KEY_LEFT: case INPUTEVENT_KEY_RIGHT:
                         case INPUTEVENT_KEY_SPACE: case INPUTEVENT_KEY_NUMPAD_ENTER:
-                        case INPUTEVENT_CHANGE_CHARACTER: case INPUTEVENT_GUI:
 #if KOTOR1
-                        case INPUTEVENT_KEY_CAPSLOCK:
+                        case INPUTEVENT_GUI: case INPUTEVENT_KEY_CAPSLOCK:
+#else
+                        case INPUTEVENT_CHANGE_CHARACTER: case INPUTEVENT_GUI:
 #endif
                         case INPUTEVENT_PREV_MENU: case INPUTEVENT_NEXT_MENU:
                             break;               // these always go to the GUI
                         default:
+#if KOTOR1  // K1 tests the character change with the dialog keys
+                            if (static_cast<unsigned>(nId - INPUTEVENT_DIALOG_1) > INPUTEVENT_DIALOG_9 - INPUTEVENT_DIALOG_1 &&
+                                nId != INPUTEVENT_CHANGE_CHARACTER)
+#else
                             if (static_cast<unsigned>(nId - INPUTEVENT_DIALOG_1) > INPUTEVENT_DIALOG_9 - INPUTEVENT_DIALOG_1)
+#endif
                                 goto handle_input_event;
                     }
                     goto gui_rule;
@@ -425,16 +424,6 @@ handle_input_event:
             // Ids outside the console action-bar range fall through to gui_rule, not past it.
 gui_rule:
             // The GUI rule handles the action-bar, menu, panel and quick-key ids.
-#if KOTOR1  // K1 restores the camera and still offers the event to the GUI
-            if (nObj != 0 && m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK &&
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bControllerPauseActive == 0) {
-                g_bShowIndicator = 1;
-                GetModule()->RestoreCamera();
-                SetInputClass(INPUTCLASS_GAME, 1);
-            }
-            if ((m_pInGameGui->m_swGuiToggleState == CGuiInGame::SWGUI_STATE_SHOWN) || ((m_inputClass & ~1u) == INPUTCLASS_GUI))
-                m_pSWGuiManager->HandleInputEvent(nId, nObj);
-#else
             if ((nObj == 0) || (m_pClientOptions->m_nCameraMode != CClientOptions::CAMERA_MODE_FREE_LOOK) ||
                 (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bControllerPauseActive != 0)) {
                 if ((m_pInGameGui->m_swGuiToggleState == CGuiInGame::SWGUI_STATE_SHOWN) || ((m_inputClass & ~1u) == INPUTCLASS_GUI))
@@ -444,7 +433,6 @@ gui_rule:
                 GetModule()->RestoreCamera();
                 SetInputClass(INPUTCLASS_GAME, 1);
             }
-#endif
 cursor_reset:
 #if !KOTOR1  // K1 moves the GUI cursor even when it is hidden
             if (IsCursorCurrentlyVisible() == 0)
@@ -1195,15 +1183,7 @@ mouse_over_joint:
 #endif
                 pMG = m_pModule->m_pArea->m_pMiniGame;
 #if KOTOR1
-                if (pMG->m_type == 1) {
-                    // K1 polls the turn keys and drops them: the swoop steers by the touch stick only.
-                    float fTurn = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_ARROW_LEFT_RIGHT, INPUTCLASS_MINIGAME)) +
-                                  static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_MG_LEFT_RIGHT, INPUTCLASS_MINIGAME));
-                    (void)fTurn;
-                    float fSteer = GetIosControl(false, s_fSwoopIosScale, s_iosType1Scaler);
-                    Vector vAxis = { fSteer, 0.0f, 0.0f };
-                    pMG->UpdateAxis(vAxis, fDelta);
-                } else if (pMG->m_type == 2) {
+                if (pMG->m_type == 2) {
                     float fAmp = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_ARROW_LEFT_RIGHT, INPUTCLASS_MINIGAME)) +
                                  static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_MG_LEFT_RIGHT, INPUTCLASS_MINIGAME));
                     float fAmp2 = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_ARROW_UP_DOWN, INPUTCLASS_MINIGAME)) +
@@ -1231,27 +1211,17 @@ mouse_over_joint:
                             g_pExoInput->SetMousePos(static_cast<short>(m_pSWGuiManager->m_nScreenWidth / 2),
                                                      static_cast<short>(m_pSWGuiManager->m_nScreenHeight / 2));
                     }
+                } else if (pMG->m_type == 1) {
+                    // K1 polls the turn keys and drops them: the swoop steers by the touch stick only.
+                    float fTurn = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_ARROW_LEFT_RIGHT, INPUTCLASS_MINIGAME)) +
+                                  static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_MG_LEFT_RIGHT, INPUTCLASS_MINIGAME));
+                    (void)fTurn;
+                    float fSteer = GetIosControl(false, s_fSwoopIosScale, s_iosType1Scaler);
+                    Vector vAxis = { fSteer, 0.0f, 0.0f };
+                    pMG->UpdateAxis(vAxis, fDelta);
                 }
 #else
-                if (pMG->m_type == 1) {
-                    float fJsX = 0.0f, fJsY = 0.0f;
-                    g_pExoInput->GetJoystickNStick(0, &fJsX, &fJsY);
-                    // The clamps are min(1, max(-1, x)), so a NaN reading is -1.
-                    fJsX = std::min(1.0f, std::max(-1.0f, fJsX));
-                    if (fJsX == 0.0f) {
-                        float fS = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_ARROW_LEFT_RIGHT, INPUTCLASS_MINIGAME)) +
-                                   static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_MG_LEFT_RIGHT, INPUTCLASS_MINIGAME));
-                        fJsX = std::min(1.0f, std::max(-1.0f, fS));
-                    }
-                    short nAreaW = m_pSWGuiManager->m_nScreenWidth;
-                    static float s_minigameScale = static_cast<float>(nAreaW) * 0.0009765625f * 120.0f;
-                    Vector vAxis = { GetIosControl(false, s_minigameScale, s_iosType1Scaler, false) + fJsX, 0.0f, 0.0f };
-                    pMG->UpdateAxis(vAxis, fDelta);
-                    if (GetPausedByCombat() == 0 &&
-                        g_pAppManager->m_pClientExoApp->GetInputClass() != INPUTCLASS_GAME)
-                        g_pExoInput->SetMousePos(static_cast<short>(m_pSWGuiManager->m_nScreenWidth / 2),
-                                                 static_cast<short>(m_pSWGuiManager->m_nScreenHeight / 2), true);
-                } else if (pMG->m_type == 2) {
+                if (pMG->m_type == 2) {
                     float fJsX = 0.0f, fJsY = 0.0f;
                     g_pExoInput->GetJoystickNStick(0, &fJsX, &fJsY);
                     if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay3 != 0)
@@ -1302,6 +1272,24 @@ mouse_over_joint:
                             g_pExoInput->SetMousePos(static_cast<short>(m_pSWGuiManager->m_nScreenWidth / 2),
                                                      static_cast<short>(m_pSWGuiManager->m_nScreenHeight / 2), true);
                     }
+                } else if (pMG->m_type == 1) {
+                    float fJsX = 0.0f, fJsY = 0.0f;
+                    g_pExoInput->GetJoystickNStick(0, &fJsX, &fJsY);
+                    // The clamps are min(1, max(-1, x)), so a NaN reading is -1.
+                    fJsX = std::min(1.0f, std::max(-1.0f, fJsX));
+                    if (fJsX == 0.0f) {
+                        float fS = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_ARROW_LEFT_RIGHT, INPUTCLASS_MINIGAME)) +
+                                   static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_MG_LEFT_RIGHT, INPUTCLASS_MINIGAME));
+                        fJsX = std::min(1.0f, std::max(-1.0f, fS));
+                    }
+                    short nAreaW = m_pSWGuiManager->m_nScreenWidth;
+                    static float s_minigameScale = static_cast<float>(nAreaW) * 0.0009765625f * 120.0f;
+                    Vector vAxis = { GetIosControl(false, s_minigameScale, s_iosType1Scaler, false) + fJsX, 0.0f, 0.0f };
+                    pMG->UpdateAxis(vAxis, fDelta);
+                    if (GetPausedByCombat() == 0 &&
+                        g_pAppManager->m_pClientExoApp->GetInputClass() != INPUTCLASS_GAME)
+                        g_pExoInput->SetMousePos(static_cast<short>(m_pSWGuiManager->m_nScreenWidth / 2),
+                                                 static_cast<short>(m_pSWGuiManager->m_nScreenHeight / 2), true);
                 }
 #endif
                 pMG->Control(fDelta);
@@ -1721,21 +1709,22 @@ int CClientExoAppInternal::HandleInputEvent(int nAction, int nParam)
             g_pAppManager->m_pClientExoApp->PlayerFlourishWeapons();
         return 0;
 
-    // Restore mouse X, clamped to the screen width.
+    // Restore mouse X, clamped to the screen width (K1 inlines the move actions).
+#if !KOTOR1
     case INPUTEVENT_MOUSE_X:
-#if KOTOR1
+        return PerformXMouseMoveAction(nParam);
+
+    // Restore mouse Y, clamped to the screen height and inverted.
+    case INPUTEVENT_MOUSE_Y:
+        return PerformYMouseMoveAction(nParam);
+#else
+    case INPUTEVENT_MOUSE_X:
         if (abs(s_nLButtonDownX - m_restoreMouseX) > g_nMouseDragThreshold)
             s_bMouseDragged = true;
-#endif
         if (m_restoreMouseX != nParam) {
             int nCandidate = nParam & ((static_cast<int>(nParam) >> 31) ^ 0xffffffff);
-#if KOTOR1
             m_restoreMouseX =
                 (nCandidate < g_nScreenWidth - 1) ? nCandidate : g_nScreenWidth - 1;
-#else
-            m_restoreMouseX =
-                (nCandidate <= g_nScreenWidth - 1) ? nCandidate : g_nScreenWidth - 1;
-#endif
             return 1;
         }
         return 0;
@@ -1743,22 +1732,17 @@ int CClientExoAppInternal::HandleInputEvent(int nAction, int nParam)
     // Restore mouse Y, clamped to the screen height and inverted.
     case INPUTEVENT_MOUSE_Y:
     {
-#if KOTOR1
         if (abs(s_nLButtonDownX - m_restoreMouseX) > g_nMouseDragThreshold)
             s_bMouseDragged = true;
-#endif
         int nY = g_nScreenHeight + ~nParam;
         if (m_restoreMouseY != nY) {
             nY = nY & ((static_cast<int>(nY) >> 31) ^ 0xffffffff);
-#if KOTOR1
             m_restoreMouseY = (nY < g_nScreenHeight - 1) ? nY : g_nScreenHeight - 1;
-#else
-            m_restoreMouseY = (nY <= g_nScreenHeight - 1) ? nY : g_nScreenHeight - 1;
-#endif
             return 1;
         }
         return 0;
     }
+#endif
 
     // L button up/down, with the double-click camera restore.
     case INPUTEVENT_MOUSE_LEFT:
@@ -1774,7 +1758,7 @@ int CClientExoAppInternal::HandleInputEvent(int nAction, int nParam)
                                  ->GetSnapshotTime();
         if (nParam == 0) {
             // A double click leaves free look as a stick press would.
-            if ((static_cast<unsigned long long>(snapshot - g_lLastLButtonSnapshot) >> 6) <= 3124)
+            if ((static_cast<uint64_ll_t>(snapshot - g_lLastLButtonSnapshot) >> 6) <= 3124)
                 HandleInputEvent(INPUTEVENT_FREELOOK_STICK_X, 0x80);
             PerformLButtonUpAction();
 #ifdef K2_UI_TOUCH
@@ -2155,23 +2139,6 @@ store_class:
     cur = curb;
 
     switch (d) {
-    case INPUTCLASS_MINIGAME: {
-        CSWMiniGame* pMini = 0;
-        if (m_pModule != 0) {
-            if (CSWCArea* pArea = m_pModule->m_pArea)
-                pMini = pArea->m_pMiniGame;
-        }
-        if (pMini != 0) {
-            IndicateObject(0, 0);
-            HideMouse(MOUSEHIDE_MINIGAME);
-            if (m_pInGameGui) m_pInGameGui->SetSWGuiStatus(CGuiInGame::SWGUI_TOGGLE_OFF, 0);
-            pMini->SetCamera(m_pModule->m_pCamera);
-            pMini->Go();
-            return;
-        }
-        // With no live mini-game for class 1, revert and re-run the previous class.
-        goto retry;
-    }
     case INPUTCLASS_GAME: {
         if (m_sceneCreatureId != OBJECT_INVALID) {
             CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
@@ -2206,9 +2173,23 @@ store_class:
         m_pInGameGui->m_bInGameMenuShown = 0;
         return;
     }
-    case INPUTCLASS_DIALOG:
-        IndicateObject(0, 0);
-        return;
+    case INPUTCLASS_MINIGAME: {
+        CSWMiniGame* pMini = 0;
+        if (m_pModule != 0) {
+            if (CSWCArea* pArea = m_pModule->m_pArea)
+                pMini = pArea->m_pMiniGame;
+        }
+        if (pMini != 0) {
+            IndicateObject(0, 0);
+            HideMouse(MOUSEHIDE_MINIGAME);
+            if (m_pInGameGui) m_pInGameGui->SetSWGuiStatus(CGuiInGame::SWGUI_TOGGLE_OFF, 0);
+            pMini->SetCamera(m_pModule->m_pCamera);
+            pMini->Go();
+            return;
+        }
+        // With no live mini-game for class 1, revert and re-run the previous class.
+        goto retry;
+    }
     case INPUTCLASS_GUI:
         if (m_pInGameGui != 0 && m_pInGameGui->m_swGuiToggleState == CGuiInGame::SWGUI_STATE_SHOWN) {
             if (flag != 0)
@@ -2216,6 +2197,9 @@ store_class:
             ShowMouse(MOUSEHIDE_MINIGAME);
         }
         m_pInGameGui->m_bInGameMenuShown = 1;
+        return;
+    case INPUTCLASS_DIALOG:
+        IndicateObject(0, 0);
         return;
     default:
         return;
@@ -2306,7 +2290,7 @@ void CClientExoAppInternal::UpdateDriveMode()
 #ifdef K2_HOST_BUILD
     if (pPlayer != 0) {
         static int s_nLastWhy = -1;
-        bool bKeys = m_keyboardModalFlags[0] || m_keyboardModalFlags[1] || m_keyboardModalFlags[2] ||
+        int bKeys = m_keyboardModalFlags[0] || m_keyboardModalFlags[1] || m_keyboardModalFlags[2] ||
                      m_keyboardModalFlags[3] || m_keyboardModalFlags[4] || m_keyboardModalFlags[5] ||
                      m_keyboardModalFlags[6];
         int nWhy = !bKeys ? -1 : (pPlayer->m_nAIStateFlags & 2) == 0 ? 1
@@ -2324,9 +2308,9 @@ void CClientExoAppInternal::UpdateDriveMode()
 
     long long nNow = g_pAppManager->m_pClientExoApp->m_pInternal->m_pPauseTimer->GetSnapshotTime();
 
-    bool bDrive = false;
+    int bDrive = 0;
     if (m_bForceDriveUpdate != 0) {
-        bDrive = true;
+        bDrive = 1;
         m_drivingTimerReset = nNow;
     } else if (m_keyboardModalFlags[0] || m_keyboardModalFlags[1] || m_keyboardModalFlags[2] ||
                m_keyboardModalFlags[3] || m_keyboardModalFlags[4] || m_keyboardModalFlags[5] ||
@@ -2335,7 +2319,7 @@ void CClientExoAppInternal::UpdateDriveMode()
             if (static_cast<unsigned int>(nNow) - static_cast<unsigned int>(m_nLastDriveTime) < 250000)
                 return;
         } else {
-            bDrive = true;
+            bDrive = 1;
             m_drivingTimerReset = nNow;
         }
     }
@@ -2345,23 +2329,26 @@ void CClientExoAppInternal::UpdateDriveMode()
 
     int nMoveBits;
     unsigned char nTag;
-    if (m_keyboardModalFlags[1] != 0) {
-        CSWCCreature* pOther = GetPlayerCreature();
-        unsigned short nOtherFlags = pOther->m_nActivityFlags;
-        if (pPlayer->m_bMovementSpeedLimited != 0)
-            nMoveBits = DRIVE_WALK;
+    if (m_keyboardModalFlags[0] != 0 || m_keyboardModalFlags[1] != 0) {
+        if (m_keyboardModalFlags[1] != 0) {
+            CSWCCreature* pOther = GetPlayerCreature();
+            unsigned short nOtherFlags = pOther->m_nActivityFlags;
+            if (pPlayer->m_bMovementSpeedLimited != 0)
+                nMoveBits = DRIVE_WALK;
 #if KOTOR1
-        else if ((nOtherFlags & 1) != 0)  // K1: no stealth-run exemption
+            else if ((nOtherFlags & 1) != 0 || (nOtherFlags & 2) != 0)  // K1: no stealth-run exemption
+                nMoveBits = DRIVE_WALK;
 #else
-        else if ((nOtherFlags & 1) != 0 && pPlayer->m_pStats->HasFeat(FEAT_STEALTH_RUN) == 0)
+            else if ((nOtherFlags & 1) != 0 && pPlayer->m_pStats->HasFeat(FEAT_STEALTH_RUN) == 0)
+                nMoveBits = DRIVE_WALK;
+            else if ((nOtherFlags & 2) != 0)
+                nMoveBits = DRIVE_WALK;
 #endif
-            nMoveBits = DRIVE_WALK;
-        else if ((nOtherFlags & 2) != 0)
-            nMoveBits = DRIVE_WALK;
-        else
-            nMoveBits = DRIVE_RUN;
-    } else if (m_keyboardModalFlags[0] != 0) {
-        nMoveBits = (m_pClientOptions->m_bAlwaysRun != 0) ? DRIVE_RUN : DRIVE_WALK;
+            else
+                nMoveBits = DRIVE_RUN;
+        } else {
+            nMoveBits = (m_pClientOptions->m_bAlwaysRun != 0) ? DRIVE_RUN : DRIVE_WALK;
+        }
     } else if (m_keyboardModalFlags[2] == 0 && m_keyboardModalFlags[5] == 0 && m_keyboardModalFlags[6] == 0) {
         goto turn_in_place;
     } else {
@@ -2385,7 +2372,7 @@ void CClientExoAppInternal::UpdateDriveMode()
 
     if (pPlayer->m_nAIStateAction == 2) {
         if (m_keyboardModalFlags[1] != 0 || m_keyboardModalFlags[0] != 0) {
-            if (static_cast<unsigned long long>(nNow) - m_nDriveKeyPressTime > 49)
+            if (static_cast<uint64_ll_t>(nNow) - m_nDriveKeyPressTime > 49)
                 goto waypoint_else;
             Vector vDir = -pPlayer->m_orientation;
             vDir = normalize(vDir) * 0.5f;
@@ -2580,12 +2567,17 @@ void CClientExoAppInternal::ReadPlayBackInputEvents()
     int           nStart;
     unsigned char cType;
     int           nTime;
+#if !KOTOR1  // K1's frame keeps the WM code below the floats
     int           nWm;
+#endif
     int           nCX, nCY;
     int           nMsgA, nMsgC;
     unsigned int  nSize;
     uint64_t      nOid;
     float         fA, fB, fC;
+#if KOTOR1
+    int           nWm;
+#endif
     CExoFile*     pFile;
     int           bMsgStarted = 0;
 
@@ -2920,6 +2912,7 @@ void CClientExoAppInternal::PerformZMouseMoveAction(int zDelta)
 // Builds the radial action menu for the current mouse-over target.
 void CClientExoAppInternal::GetDefaultActions()
 {
+    int i;
     CSWCCreature* pPlayerChar =
         g_pAppManager->m_pClientExoApp->GetSWParty()->GetPlayerCharacter();
     CSWSCreature* pPlayerServer = pPlayerChar ? pPlayerChar->GetServerCreature() : 0;
@@ -2941,7 +2934,7 @@ void CClientExoAppInternal::GetDefaultActions()
 
     int nType = pPlayerChar->GetInterfaceTargetType(pObj);
 
-    for (int i = 0; i < m_actions.m_count; i++)
+    for (i = 0; i < m_actions.m_count; i++)
         m_actions.m_pArray[i].Clear();
     m_actions.SetSize(0);
 
@@ -3239,7 +3232,7 @@ bool CClientExoAppInternal::WalkPlayerToPoint(float x, float y, float z, int a, 
             CResRef res("gui_walkto");
             if (pVfx->LoadModel(res, MODEL_PART_BODY, 8) == 0)
                 goto lblWalk;
-            Gob* pGob = pVfx->GetModel(MODEL_PART_BODY, 1);
+            Gob* pGob = static_cast<CSWCVisualEffect*>(m_pWalkToRingVFX)->GetModel(MODEL_PART_BODY, 1);
             pGob->EnableForceAnimations();
             pVfx = static_cast<CSWCVisualEffect*>(m_pWalkToRingVFX);
             pVfx->m_bImpactOnly = 1;

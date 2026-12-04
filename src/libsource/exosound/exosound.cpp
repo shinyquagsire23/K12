@@ -203,7 +203,7 @@ void CExoSound::StopAllOneShots()
         m_pInternal->StopAllOneShots();
 }
 
-unsigned char CExoSound::GetSpeakerType()
+char CExoSound::GetSpeakerType()
 {
     if (m_pInternal)
         return m_pInternal->GetSpeakerType();
@@ -494,7 +494,7 @@ void CExoStreamingSoundSource::Stop(int bFade)
 }
 #endif
 
-void CExoStreamingSoundSource::FadeAndStop(unsigned int nMilliseconds)
+void CExoStreamingSoundSource::FadeAndStop(uint32_l_t nMilliseconds)
 {
     if (m_pInternal)
         m_pInternal->FadeAndStop(nMilliseconds);

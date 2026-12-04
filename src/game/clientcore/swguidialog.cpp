@@ -378,7 +378,9 @@ void CSWGuiDialogTop::Draw(float f) {
 #else
     static int s_nScreenHeight = g_SDL_mode.h;
 #endif
-    CSWGuiObject::SetExtent(CSWGuiExtent(m_extent.x, m_extent.y, m_extent.w, s_nScreenHeight));
+    CSWGuiExtent extent = m_extent;
+    extent.h = s_nScreenHeight;
+    CSWGuiObject::SetExtent(extent);
 #elif defined(K2_UI_TOUCH)
     m_extent.h = m_pGuiManager->m_nScreenHeight - m_extent.y * 2;
 #endif
@@ -598,6 +600,7 @@ static bool ComputerSideArtExists()
 CSWGuiDialogComputer::CSWGuiDialogComputer(CSWGuiManager* pGuiManager)
     : CSWGuiDialog(pGuiManager)
 {
+    int i;
     CExoString sName;
 
     m_vColorNewText = Vector(0.67f, 0.56f, 0.87f);
@@ -612,7 +615,7 @@ CSWGuiDialogComputer::CSWGuiDialogComputer(CSWGuiManager* pGuiManager)
     InitControl(CSWGuiDialogComputer::m_listBox, CExoString("LB_MESSAGE"), 1, 1, 0, 0, 0);
     InitControl(CSWGuiDialog::m_listBox, CExoString("LB_REPLIES"), 1, 1, 0, 0, 0);
     InitControl(m_lblObscure, CExoString("LBL_OBSCURE"), 1, 1, 0, 0, 0);
-    for (int i = 0; i < 4; i++)
+    for (i = 0; i < 4; i++)
     {
         sName.Format(const_cast<char*>("LBL_STATIC%d"), i + 1);
         InitControl(m_aStaticLabels[i], sName, 1, 1, 0, 0, 0);
@@ -655,7 +658,7 @@ CSWGuiDialogComputer::CSWGuiDialogComputer(CSWGuiManager* pGuiManager)
     m_aInfo[1].m_labelIcon.m_border.m_params.SetFillImage(CResRef(pSkill->m_icon));
 
     CSWGuiLabel* pProtoLabel = static_cast<CSWGuiLabel*>(CSWGuiDialog::m_listBox.m_pProtoItem);
-    for (int i = 0; i < 20; i++)
+    for (i = 0; i < 20; i++)
     {
         m_replyLabels[i].Initialize(CSWGuiExtent(0, 0,
                                                  CSWGuiDialog::m_listBox.m_innerExtent.w
@@ -673,24 +676,25 @@ CSWGuiDialogComputer::CSWGuiDialogComputer(CSWGuiManager* pGuiManager)
     m_msgLabel.m_text.m_params.SetColor(m_vColorNewText);
 
     CSWGuiExtent extent(m_extent);
-    for (int i = 0; i < 16; i++)
+    for (i = 0; i < 16; i++)
     {
         char szName[256];
         sprintf(szName, "ios_reply_%d", i + 1);
 
         extent = CSWGuiExtent(0x3ac, 0xa0 + i * 0x46,
                               g_nReplyButtonWidth, g_nReplyButtonHeight);
-        m_aButtons[i].SetExtent(extent);
-        m_aButtons[i].m_text.m_params.SetText(CExoString(""));
-        m_aButtons[i].m_tail.m_nUserData = i;
-        m_aButtons[i].m_border.m_params.SetFillImage(CResRef(szName));
-        m_aButtons[i].m_borderHilight.m_params.SetFillImage(CResRef(szName));
-        m_aButtons[i].m_tail.bVisible = 0;
-        m_aButtons[i].m_border.m_params.SetPulsingAlpha(1, 1, 1);
-        m_aButtons[i].m_borderHilight.m_params.SetPulsingAlpha(1, 1, 1);
-        AddControl(&m_aButtons[i]);
-        m_aButtons[i].AddEvent(INPUTEVENT_GUI_A, this,
-                               static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiDialogComputer::HandleButtonChoice));
+        CSWGuiButton* pButton = &m_aButtons[i];
+        pButton->SetExtent(extent);
+        pButton->m_text.m_params.SetText(CExoString(""));
+        pButton->m_tail.m_nUserData = i;
+        pButton->m_border.m_params.SetFillImage(CResRef(szName));
+        pButton->m_borderHilight.m_params.SetFillImage(CResRef(szName));
+        pButton->m_tail.bVisible = 0;
+        pButton->m_border.m_params.SetPulsingAlpha(1, 1, 1);
+        pButton->m_borderHilight.m_params.SetPulsingAlpha(1, 1, 1);
+        AddControl(pButton);
+        pButton->AddEvent(INPUTEVENT_GUI_A, this,
+                          static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiDialogComputer::HandleButtonChoice));
     }
 
     SetReplies(0, 0);
@@ -707,7 +711,7 @@ CSWGuiDialogComputer::CSWGuiDialogComputer(CSWGuiManager* pGuiManager)
     ScaleExtentForResolution();
 #ifndef K2_UI_TOUCH
     // The replies wrap, and take their row height, at the scaled reply list's width.
-    for (int i = 0; i < 20; i++)
+    for (i = 0; i < 20; i++)
     {
         CSWGuiExtent replyExtent(m_replyLabels[i].m_extent);
         replyExtent.w = CSWGuiDialog::m_listBox.m_innerExtent.w - CSWGuiDialog::m_listBox.m_nPadding * 2;
@@ -836,6 +840,7 @@ CSWGuiDialogComputer::CSWGuiDialogComputer(CSWGuiManager* pGuiManager)
 // K1 places the reply list on a 4:3-normalised SDL screen and hands the widget the list alone.
 void CSWGuiDialogComputer::SetReplies(int n, CExoString* pa)
 {
+    int i;
 #ifdef K2_QOL_FULLSCREEN   // desktop: the window can change size
     float s_fScale = static_cast<float>(g_SDL_mode.h) / 768.0f;
 #else
@@ -844,7 +849,7 @@ void CSWGuiDialogComputer::SetReplies(int n, CExoString* pa)
 
     m_nNumReplies = n;
     CExoArrayList<CExoString> aReplies;
-    for (int i = 0; i < n; i++)
+    for (i = 0; i < n; i++)
         aReplies.Add(pa[i]);
 
     m_replies.m_tail.bVisible = 1;
@@ -858,6 +863,7 @@ void CSWGuiDialogComputer::SetReplies(int n, CExoString* pa)
 #else
 void CSWGuiDialogComputer::SetReplies(int n, CExoString* pa)
 {
+    int i;
 #ifdef K2_QOL_IMPROVEMENTS
     K2QolDialogText qolText;
 #endif
@@ -869,7 +875,7 @@ void CSWGuiDialogComputer::SetReplies(int n, CExoString* pa)
 #else
 
     CExoArrayList<CExoString> aReplies;
-    for (int i = 0; i < n; i++)
+    for (i = 0; i < n; i++)
         aReplies.Add(pa[i]);
 
     m_replies.m_tail.bVisible = 1;
@@ -1433,11 +1439,11 @@ void CSWGuiDialogLetterbox::SetBottom()
     m_targetExtent.x = 0;
     m_targetExtent.y = static_cast<int>((fLimit > static_cast<float>(m_targetExtent.y)) ? static_cast<float>(m_targetExtent.y) : fLimit);
 
+    m_targetExtent.w = m_pGuiManager->m_nScreenWidth;
     m_extent.x = 0;
     m_extent.y = m_pGuiManager->m_nScreenHeight;
-    m_targetExtent.w = m_pGuiManager->m_nScreenWidth;
-    m_targetExtent.h = nBarHeight;
     m_extent.w = m_pGuiManager->m_nScreenWidth;
+    m_targetExtent.h = nBarHeight;
     m_extent.h = nBarHeight;
     g_Letterbox_bottom = m_pGuiManager->m_nScreenHeight;
     m_state = 2;
@@ -1623,9 +1629,13 @@ CSWGuiDialogCinematic::CSWGuiDialogCinematic(CSWGuiManager* pGuiManager)
       m_panel1(pGuiManager),
       m_panel2(pGuiManager)
 {
+    int nMarginX;
+    int nMarginY;
     m_vColorNewText = CGuiInGame::COLOR_BLUE;
 
     CSWGuiExtent screenExtent(0, 0, g_SDL_mode.w, g_SDL_mode.h);
+    int nIphoneWidth;
+    int nIphoneHeight;
     m_panel1.SetExtent(screenExtent);
     m_panel1.m_stateFlags |= 1;
     m_panel1.m_vColor = CGuiInGame::COLOR_TRANSPARENT;
@@ -1659,13 +1669,9 @@ CSWGuiDialogCinematic::CSWGuiDialogCinematic(CSWGuiManager* pGuiManager)
     InitControl(m_msgLabel, CExoString("LBL_MESSAGE"), 1, 0, 0, 0, 0);
     StopLoadFromLayout();
 
-    int nMarginX;
-    int nMarginY;
     m_pGuiManager->GetSafeMargin(nMarginX, nMarginY);
     IosGetSafeWidth(nMarginX, nMarginY);
 
-    int nIphoneWidth;
-    int nIphoneHeight;
     if (IosIsIphone(nIphoneWidth, nIphoneHeight))
     {
         CSWGuiExtent listExtent(m_listBox.m_extent);
@@ -1681,7 +1687,8 @@ CSWGuiDialogCinematic::CSWGuiDialogCinematic(CSWGuiManager* pGuiManager)
                         160);
     SetExtent(extent);
 
-    for (int i = 0; i < 20; i++)
+    int i;
+    for (i = 0; i < 20; i++)
     {
         CSWGuiExtent replyExtent(0, 0,
                                  m_listBox.m_innerExtent.w - m_listBox.m_nPadding * 2,
@@ -2223,6 +2230,7 @@ void CSWGuiDialogTop::HandleButtonChoice(CSWGuiControl* pControl)
 // resolution normalised against the 1024x768 design grid.
 void CSWGuiDialogTop::SetReplies(int nReplies, CExoString* pReplies)
 {
+    int i;
 #ifdef K2_QOL_IMPROVEMENTS
     K2QolDialogText qolText;
 #endif
@@ -2236,7 +2244,7 @@ void CSWGuiDialogTop::SetReplies(int nReplies, CExoString* pReplies)
     // K1 places the list under the spoken-line plate, with no images, font size or event.
     {
         CExoArrayList<CExoString> aReplies;
-        for (int i = 0; i < nReplies; i++)
+        for (i = 0; i < nReplies; i++)
             aReplies.Add(pReplies[i]);
 
         m_replies.m_tail.bVisible = 1;
@@ -2256,7 +2264,7 @@ void CSWGuiDialogTop::SetReplies(int nReplies, CExoString* pReplies)
     m_nReserved1 = 0;
 
     float fOffset = static_cast<float>(m_pDialog->m_listBox.m_nTopRow) * 70.0f;
-    for (int i = 0; i < 16; i++)
+    for (i = 0; i < 16; i++)
     {
         extent = CSWGuiExtent(0x3ac, static_cast<int>(static_cast<float>(0xa0 + i * 0x3f) - fOffset),
                               g_nReplyButtonWidth, g_nReplyButtonHeight);
@@ -2267,7 +2275,7 @@ void CSWGuiDialogTop::SetReplies(int nReplies, CExoString* pReplies)
 #else
     {
         CExoArrayList<CExoString> aReplies;
-        for (int i = 0; i < nReplies; i++)
+        for (i = 0; i < nReplies; i++)
             aReplies.Add(pReplies[i]);
 
         // No reply array at all means "no dialog in flight", so the vertical origin collapses to 0
@@ -2307,7 +2315,7 @@ void CSWGuiDialogTop::SetReplies(int nReplies, CExoString* pReplies)
     // Re-stack the buttons clear of the list (the reply count can shrink the whole block) and hide
     // every one of them; SetReplies above re-shows the ones that have a reply on them.
     float fOffset = static_cast<float>(m_pDialog->m_listBox.m_nTopRow) * 70.0f;
-    for (int i = 0; i < 16; i++)
+    for (i = 0; i < 16; i++)
     {
         extent = CSWGuiExtent(0x3ac, static_cast<int>(static_cast<float>(0xa0 + i * 0x3f) - fOffset),
                               g_nReplyButtonWidth, g_nReplyButtonHeight);
@@ -2353,11 +2361,7 @@ void CSWGuiDialogTop::SetReply(const CExoString& sText)
     if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pTopLetterbox->m_bScrollDone == 0)
         return;
 
-#if KOTOR1
     int nMarginY, nMarginX;
-#else
-    int nMarginX, nMarginY;
-#endif
     m_pGuiManager->GetSafeMargin(nMarginX, nMarginY);
 
     // Addressed through a pointer so the text calls stay virtual.

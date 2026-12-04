@@ -41,15 +41,6 @@ enum : unsigned int
     kColourTranslucentBlack = 0x96000000,
 };
 
-// A texture-coordinate pair (u, v) stored as one 64-bit word: kUvPairUV.
-enum : uint64_ll_t
-{
-    kUvPair00 = 0x0000000000000000ul,
-    kUvPair10 = 0x000000003f800000ul,
-    kUvPair01 = 0x3f80000000000000ul,
-    kUvPair11 = 0x3f8000003f800000ul,
-};
-
 void AurTextureRelease(CAurTexture* pTexture);
 
 extern int g_nScreenWidth;
@@ -275,6 +266,10 @@ CAurGUIStringInternal::CAurGUIStringInternal(char* szText, char* szFontTexture, 
                                             float fAlpha)
   : m_color(), m_lineOffsets(), m_lines()
 {
+#if !KOTOR1  // the alternate fonts start unbound; LoadAlternateFonts fills them
+    m_spFontTextureD2 = 0;
+    m_spFontTextureD3 = 0;
+#endif
     if (szFontTexture != 0) {
         m_spFontTexture = AurTextureGetReference(szFontTexture, 0);
 #if KOTOR1
@@ -745,6 +740,7 @@ static inline float K1GlyphAdvance(CAurFontInfo* pFontInfo, float fScale, unsign
 #endif
 void CAurGUIStringInternal::WrapStrings(int nWidth)
 {
+    int nCount;
 #if KOTOR1  // K1: an object under 30 px wide falls back to the plain screen scale
 #ifdef K2_QOL_FULLSCREEN   // desktop: the window can change size (swguioptions.cpp K1QolApplyDisplay)
     float s_fScale = static_cast<float>(g_SDL_mode.h) / 768.0f;
@@ -806,7 +802,7 @@ void CAurGUIStringInternal::WrapStrings(int nWidth)
 #if KOTOR1  // K1: no pass limit; it stops past 1000 lines instead
     while (*pszCur != 0)
 #else
-    for (int nCount = 0; nCount < 100; nCount++)
+    for (nCount = 0; nCount < 100; nCount++)
 #endif
     {
         char* pszNext = pszCur + 1;
@@ -992,6 +988,7 @@ void CAurGUIStringInternal::Draw(float fAlpha)
         return;
 
     CAurFontInfo* pFontInfo = m_spFontTexture.m_pObject->GetFontInfo();
+    float fGlyphScale = pFontInfo->m_fWidthScale * m_fFontScale * 100.0f;
 
     char* pszText = m_pText;
     int nLine = 0;
@@ -1052,7 +1049,6 @@ void CAurGUIStringInternal::Draw(float fAlpha)
             fHalfTexelV = 0.5f / static_cast<float>(nH);
     }
 #endif
-    float fGlyphScale = pFontInfo->m_fWidthScale * m_fFontScale * 100.0f;
     float fUnitX =
         fGlyphScale / static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nWidth);
     float fUnitY = fGlyphScale /
@@ -1310,6 +1306,7 @@ void CAurGUIStringInternal::Draw(float fAlpha)
         return;
 
     CAurFontInfo* pFontInfo = m_spFontTexture.m_pObject->GetFontInfo();
+    float fGlyphScale = pFontInfo->m_fWidthScale * m_fFontScale * 100.0f;
 
     char* pszText = m_pText;
     int nLine = 0;
@@ -1385,7 +1382,6 @@ void CAurGUIStringInternal::Draw(float fAlpha)
 
     GLRender::BeginImmediatePrimitive(Aurora::kPrimQuads);
 
-    float fGlyphScale = pFontInfo->m_fWidthScale * m_fFontScale * 100.0f;
     float fUnitX =
         fGlyphScale / static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nWidth);
     float fUnitY = fGlyphScale /
@@ -1729,6 +1725,16 @@ CAurGUIImageInternal::~CAurGUIImageInternal()
     delete m_pMaterial;
 }
 
+#ifdef K2_FIX_ENGINE_BUGS
+// A GUI image spans its whole texture, and a texture uploaded to wrap filters its far edge into
+// the near one wherever the image is drawn larger than the texture.
+static void ClampBoundGUITexture()
+{
+    ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+}
+#endif
+
 // Emits whatever the buffered Draw calls queued. The batch is one of two user-pointer quad draws
 // picked by cm_bIsVTC; the unbuffered variant additionally tints with the accumulated viewport
 // alpha and makes the GUI texture current first.
@@ -1739,16 +1745,19 @@ void CAurGUIImage::FlushBuffer(float fAlpha) {
         AurTextureMakeCurrent();
         if (cm_pMaterial != 0) {
             cm_pMaterial->BindTexture0();
+#ifdef K2_FIX_ENGINE_BUGS
+            ClampBoundGUITexture();
+#endif
             cm_pMaterial->SetGUIBlendingMode();
         }
-        if (cm_bIsVTC) {
-            RenderVertexVTC* paVerts = reinterpret_cast<RenderVertexVTC*>(cm_fGUIBuffer);
-            GLRender::RenderObjectsVTCQuadUP(paVerts, cm_nGUIBufferSizeUsed / 6);
-        } else {
+        if (!cm_bIsVTC) {
             float fViewportAlpha = GetViewportAlpha() * fAlpha;
             ASLgl::glColor4f(1.0f, 1.0f, 1.0f, fViewportAlpha);
             RenderVertexVT* paVerts = reinterpret_cast<RenderVertexVT*>(cm_fGUIBuffer);
             GLRender::RenderObjectsVTQuadUP(paVerts, cm_nGUIBufferSizeUsed / 5);
+        } else {
+            RenderVertexVTC* paVerts = reinterpret_cast<RenderVertexVTC*>(cm_fGUIBuffer);
+            GLRender::RenderObjectsVTCQuadUP(paVerts, cm_nGUIBufferSizeUsed / 6);
         }
         GLRender::Enable(Aurora::kCapLighting);
     }
@@ -1817,6 +1826,9 @@ void CAurGUIImageInternal::Draw(float x, float y, float w, float h, unsigned cha
 
     AurTextureMakeCurrent();
     m_pMaterial->BindTexture0();
+#ifdef K2_FIX_ENGINE_BUGS
+    ClampBoundGUITexture();
+#endif
 
     uint64_t nCorner3, nCorner2, nCorner1, nCorner0;
     if ((a & kImageFlipMask) == kImageFlipV) {
@@ -2017,17 +2029,17 @@ void CAurGUIImageInternal::DrawBuffered(float x, float y, float w, float h, unsi
     nQuarter &= 3;
 #endif
     switch (nQuarter) {
-    case 0:
-        anUV[0] = static_cast<unsigned char>(nIdxD);
-        anUV[1] = static_cast<unsigned char>(nIdxC);
-        anUV[2] = static_cast<unsigned char>(nIdxB);
-        anUV[3] = static_cast<unsigned char>(nIdxA);
-        break;
     case 1:
         anUV[nIdxD] = 1;
         anUV[nIdxC] = 2;
         anUV[nIdxB] = 3;
         anUV[nIdxA] = 0;
+        break;
+    case 0:
+        anUV[0] = static_cast<unsigned char>(nIdxD);
+        anUV[1] = static_cast<unsigned char>(nIdxC);
+        anUV[2] = static_cast<unsigned char>(nIdxB);
+        anUV[3] = static_cast<unsigned char>(nIdxA);
         break;
     case 2:
         anUV[nIdxD] = 2;
@@ -2058,25 +2070,29 @@ void CAurGUIImageInternal::DrawBuffered(float x, float y, float w, float h, unsi
         CAurGUIImage::cm_fGUIBuffer[nUsed + 2] = 0.0f;
         *reinterpret_cast<unsigned int*>(&CAurGUIImage::cm_fGUIBuffer[nUsed + 3]) = nColor;
         int64_t nUV0 = anUV[0] * 6 + nUsed;
-        *reinterpret_cast<uint64_ll_t*>(&CAurGUIImage::cm_fGUIBuffer[nUV0 + 4]) = kUvPair01;
+        CAurGUIImage::cm_fGUIBuffer[nUV0 + 4] = 0.0f;
+        CAurGUIImage::cm_fGUIBuffer[nUV0 + 5] = 1.0f;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 6] = x;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 7] = fTop;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 8] = 0.0f;
         *reinterpret_cast<unsigned int*>(&CAurGUIImage::cm_fGUIBuffer[nUsed + 9]) = nColor;
         int64_t nUV1 = anUV[1] * 6 + nUsed;
-        *reinterpret_cast<uint64_ll_t*>(&CAurGUIImage::cm_fGUIBuffer[nUV1 + 4]) = kUvPair00;
+        CAurGUIImage::cm_fGUIBuffer[nUV1 + 4] = 0.0f;
+        CAurGUIImage::cm_fGUIBuffer[nUV1 + 5] = 0.0f;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 12] = fRight;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 13] = fTop;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 14] = 0.0f;
         *reinterpret_cast<unsigned int*>(&CAurGUIImage::cm_fGUIBuffer[nUsed + 15]) = nColor;
         int64_t nUV2 = anUV[2] * 6 + nUsed;
-        *reinterpret_cast<uint64_ll_t*>(&CAurGUIImage::cm_fGUIBuffer[nUV2 + 4]) = kUvPair10;
+        CAurGUIImage::cm_fGUIBuffer[nUV2 + 4] = 1.0f;
+        CAurGUIImage::cm_fGUIBuffer[nUV2 + 5] = 0.0f;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 18] = fRight;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 19] = fBottom;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 20] = 0.0f;
         *reinterpret_cast<unsigned int*>(&CAurGUIImage::cm_fGUIBuffer[nUsed + 21]) = nColor;
         int64_t nUV3 = anUV[3] * 6 + nUsed;
-        *reinterpret_cast<uint64_ll_t*>(&CAurGUIImage::cm_fGUIBuffer[nUV3 + 4]) = kUvPair11;
+        CAurGUIImage::cm_fGUIBuffer[nUV3 + 4] = 1.0f;
+        CAurGUIImage::cm_fGUIBuffer[nUV3 + 5] = 1.0f;
         CAurGUIImage::cm_nGUIBufferSizeUsed = nUsed + 24;
     } else {
         int nUsed = CAurGUIImage::cm_nGUIBufferSizeUsed;
@@ -2084,22 +2100,26 @@ void CAurGUIImageInternal::DrawBuffered(float x, float y, float w, float h, unsi
         CAurGUIImage::cm_fGUIBuffer[nUsed + 1] = fBottom;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 2] = 0.0f;
         int64_t nUV0 = anUV[0] * 5 + nUsed;
-        *reinterpret_cast<uint64_ll_t*>(&CAurGUIImage::cm_fGUIBuffer[nUV0 + 3]) = kUvPair01;
+        CAurGUIImage::cm_fGUIBuffer[nUV0 + 3] = 0.0f;
+        CAurGUIImage::cm_fGUIBuffer[nUV0 + 4] = 1.0f;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 5] = x;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 6] = fTop;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 7] = 0.0f;
         int64_t nUV1 = anUV[1] * 5 + nUsed;
-        *reinterpret_cast<uint64_ll_t*>(&CAurGUIImage::cm_fGUIBuffer[nUV1 + 3]) = kUvPair00;
+        CAurGUIImage::cm_fGUIBuffer[nUV1 + 3] = 0.0f;
+        CAurGUIImage::cm_fGUIBuffer[nUV1 + 4] = 0.0f;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 10] = fRight;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 11] = fTop;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 12] = 0.0f;
         int64_t nUV2 = anUV[2] * 5 + nUsed;
-        *reinterpret_cast<uint64_ll_t*>(&CAurGUIImage::cm_fGUIBuffer[nUV2 + 3]) = kUvPair10;
+        CAurGUIImage::cm_fGUIBuffer[nUV2 + 3] = 1.0f;
+        CAurGUIImage::cm_fGUIBuffer[nUV2 + 4] = 0.0f;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 15] = fRight;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 16] = fBottom;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 17] = 0.0f;
         int64_t nUV3 = anUV[3] * 5 + nUsed;
-        *reinterpret_cast<uint64_ll_t*>(&CAurGUIImage::cm_fGUIBuffer[nUV3 + 3]) = kUvPair11;
+        CAurGUIImage::cm_fGUIBuffer[nUV3 + 3] = 1.0f;
+        CAurGUIImage::cm_fGUIBuffer[nUV3 + 4] = 1.0f;
         CAurGUIImage::cm_nGUIBufferSizeUsed = nUsed + 20;
     }
 }

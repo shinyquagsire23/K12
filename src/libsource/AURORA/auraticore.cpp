@@ -1649,13 +1649,13 @@ void GLRender::EnableFragmentShadersARB(int nShaderID, CAurTexture* pTex0, CAurT
         SetActiveTexture(3);
         ASLgl::glDisable(GL_TEXTURE_3D);
         ASLgl::glBindTexture(GL_TEXTURE_3D, 0);
-        ASLgl::glDisable(GL_TEXTURE_2D);
         cm_nGLCurrentTID[cm_uiCurrentStage] = 0;
+        ASLgl::glDisable(GL_TEXTURE_2D);
         SetActiveTexture(2);
         ASLgl::glDisable(GL_TEXTURE_3D);
         ASLgl::glBindTexture(GL_TEXTURE_3D, 0);
-        ASLgl::glDisable(GL_TEXTURE_2D);
         cm_nGLCurrentTID[cm_uiCurrentStage] = 0;
+        ASLgl::glDisable(GL_TEXTURE_2D);
         if (envmapon)
             ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
         SetActiveTexture(1);

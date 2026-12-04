@@ -47,10 +47,16 @@ struct BinkEventFilterState
 {
     unsigned char m_bSkip;                 // set by every skip-ish event
     unsigned char m_bQuit;                 // set only by SDL_QUIT
-    unsigned char _pad02[30];
-    unsigned long long m_nLastCounter;      // the last event's performance counter
-    unsigned long long m_nDeadline;         // events before this are ignored
+    void*         m_aReserved[2];          // two pointer-width words the filter never touches
+    uint64_ll_t   m_nStartCounter;         // the player's start time
+    uint64_ll_t   m_nLastCounter;          // the last event's performance counter
+    uint64_ll_t   m_nDeadline;             // events before this are ignored
 };
+#if defined(__arm__)
+K2_LAYOUT_ASSERT(sizeof(BinkEventFilterState) == 0x28, "the armv7 filter state: counters at 0x10 / 0x18 / 0x20");
+#else
+K2_LAYOUT_ASSERT(sizeof(BinkEventFilterState) == 0x30, "the 64-bit filter state: counters at 0x18 / 0x20 / 0x28");
+#endif
 
 // Written by the movie player, so volatile here; the filter only ever reads the pointer once.
 static BinkEventFilterState* volatile s_pBinkEventFilter;
@@ -192,18 +198,13 @@ void BinkEventFilter(SDL_Event* pEvent)
     if (pState == 0)
         return;
 
-    unsigned long long nNow = SDL_GetPerformanceCounter();
+    uint64_ll_t nNow = SDL_GetPerformanceCounter();
     pState->m_nLastCounter = nNow;
     if (nNow < pState->m_nDeadline)
         return;
 
     switch (pEvent->type)
     {
-    case kSdlQuit:
-        pState->m_bSkip = 1;
-        pState->m_bQuit = 1;
-        return;
-
     case kSdlWindowEvent:
         if (pEvent->window.event == kSdlWindowFocusGained)
         {
@@ -215,6 +216,11 @@ void BinkEventFilter(SDL_Event* pEvent)
             s_bFocusGained = 0;
             return;
         }
+        return;
+
+    case kSdlQuit:
+        pState->m_bSkip = 1;
+        pState->m_bQuit = 1;
         return;
 
     case kSdlKeyUp:

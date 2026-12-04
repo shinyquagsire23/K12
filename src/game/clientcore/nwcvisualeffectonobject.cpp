@@ -1,4 +1,5 @@
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "nwcvisualeffectonobject.h"
 
 #include "appmanager.h"
@@ -1509,11 +1510,9 @@ static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v
         float xy = x * y, xz = x * z, wx = x * w;
         float yz = y * z, wy = y * w;
         float wz = z * w;
-        Vector r;
-        r.x = v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy));
-        r.y = v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx));
-        r.z = v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy)));
-        return r;
+        return Vector(v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy)),
+                      v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx)),
+                      v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy))));
     }
     return v;
 }
@@ -1542,6 +1541,10 @@ void CSWCVisualEffectOnObject::ApplyLightsaberThrow(unsigned short nId)
         return;
     if (pOwner->AsSWCCreature() == 0)
         return;
+#ifdef K2_FIX_ENGINE_BUGS
+    if (pOwner->GetModel(CSWCObject::ANIM_MODEL_BODY, 1) == 0 || pSource->GetModel(CSWCObject::ANIM_MODEL_BODY, 1) == 0)
+        return;
+#endif
 
     CSWCCreature* pCreature = pOwner->AsSWCCreature();
     CSWCItem* pItem = g_pAppManager->m_pClientExoApp->GetItemByGameObjectID(
@@ -1981,7 +1984,6 @@ void CSWCVisualEffectOnObject::ApplyCheat(unsigned short nId)
 void CSWCVisualEffectOnObject::ApplyChunk(unsigned short nId)
 {
     K2_UNUSED(nId);
-    int nSizeCategory;
     if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nViolenceLevel < 2)
         return;
 
@@ -1997,11 +1999,12 @@ void CSWCVisualEffectOnObject::ApplyChunk(unsigned short nId)
 
     if (pCreature->GetModel(CSWCObject::ANIM_MODEL_BODY, 1) != 0)
     {
-        Vector vPos;
         Quaternion qRot;
+        Vector vPos;
         pCreature->GetModel(CSWCObject::ANIM_MODEL_BODY, 1)->GetPartLocalPosition(const_cast<char*>("impact"), &vPos, &qRot);
     }
 
+    int nSizeCategory;
     CExoString sBloodColor;
     g_pRules->m_p2DArrays->m_pAppearance->GetCExoStringEntry(
         pCreature->m_pCreatureAppearance->m_nAppearanceId, CExoString("bloodcolr"), &sBloodColor);
@@ -2142,6 +2145,7 @@ void CSWCVisualEffectOnObject::Update(unsigned int nDelta)
 // strings (the head-conjure hook, the impact hook and a size-category-dependent root hook, each
 // with a LowQuality/LowViolence override), picks the two model-hook names from the source and
 // target objects, seeds the slot state and instantiates up to three CAurObjects.
+// EFFECTIVE (armv7, both games): nSizeCategory sits in sp+0x18 under the two inner-string slots, ours in sp+0x28 above them; no declaration point gives both lanes.
 int CSWCVisualEffectOnObject::LoadVisualEffect(unsigned short a, int b, unsigned long long objId,
                                                unsigned long long c, unsigned long long d,
                                                unsigned char e, unsigned char f, Vector v)

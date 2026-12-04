@@ -380,11 +380,12 @@ void CSWGuiInGameAbilities::CreateFeatList()
 // row's icon and name strref from the rules table.
 void CSWGuiInGameAbilities::CreateSkillList()
 {
+    unsigned int i;
     m_aSkillList.m_count = 0;
     unsigned char nNumSkills = g_pRules->m_nNumSkills;
     CSWSCreature* pServer = m_pCreature->GetServerCreature();
     int nRow = 0;
-    for (unsigned int i = 0; i < nNumSkills; i++) {
+    for (i = 0; i < nNumSkills; i++) {
         CSWSkill* pSkill = &g_pRules->m_paSkills[i];
         if (pSkill != 0) {
             char nRank = pServer->m_pStats->GetSkillRank(static_cast<unsigned char>(i), 0, 1);
@@ -431,6 +432,7 @@ int CSWGuiInGameAbilities::DisplayPowers()
 // K1 paints the party portraits; the intro module cycles the available party-table NPCs and the PC.
 void CSWGuiInGameAbilities::UpdatePortraits()
 {
+    int i;
     if (!g_pAppManager->m_pServerExoApp->GetServerInfo()->m_bTutorialModule) {
         CSWParty* pParty = g_pAppManager->m_pClientExoApp->GetSWParty();
         if (pParty->m_nCharacterCount >= 2) {
@@ -450,12 +452,12 @@ void CSWGuiInGameAbilities::UpdatePortraits()
         return;
     }
 
-    char nStart = static_cast<char>(m_btnChange1.m_tail.m_nUserData);
+    int nStart = static_cast<char>(m_btnChange1.m_tail.m_nUserData);
     if (nStart == -2)
         nStart = m_nNPC + 1;
 
     int nFound = 0;
-    for (int i = nStart; i < 9; i++) {
+    for (i = nStart; i < 9; i++) {
         if (i == m_nNPC)
             continue;
         if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
@@ -494,7 +496,7 @@ void CSWGuiInGameAbilities::UpdatePortraits()
         nFound = 1;
     }
 
-    for (int i = 0; i < nStart; i++) {
+    for (i = 0; i < nStart; i++) {
         if (i == m_nNPC)
             continue;
         if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
@@ -577,6 +579,7 @@ void CSWGuiInGameAbilities::OnChangeCharacter(CSWGuiControl* pControl)
 // K1: BTN_CHARLEFT steps the left portrait down to the previous available NPC (or the PC), wrapping.
 void CSWGuiInGameAbilities::OnSwitchLeft(CSWGuiControl* pControl)
 {
+    int i;
     if (pControl->m_tail.nCurrentEventArg == 0)
         return;
     char nCur = static_cast<char>(m_btnChange1.m_tail.m_nUserData);
@@ -587,7 +590,7 @@ void CSWGuiInGameAbilities::OnSwitchLeft(CSWGuiControl* pControl)
         m_btnChange1.m_borderHilight.m_params.m_fillImage);
     m_btnChange2.m_tail.m_nUserData = m_btnChange1.m_tail.m_nUserData;
 
-    for (int i = nCur - 1; i >= 0; i--) {
+    for (i = nCur - 1; i >= 0; i--) {
         if (i == m_nNPC)
             continue;
         if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
@@ -610,7 +613,7 @@ void CSWGuiInGameAbilities::OnSwitchLeft(CSWGuiControl* pControl)
         m_btnChange1.m_tail.m_nUserData = static_cast<uint64_t>(-1);
         return;
     }
-    for (int i = 8; i > nCur; i--) {
+    for (i = 8; i > nCur; i--) {
         if (i == m_nNPC)
             continue;
         if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
@@ -630,6 +633,7 @@ void CSWGuiInGameAbilities::OnSwitchLeft(CSWGuiControl* pControl)
 // K1: BTN_CHARRIGHT steps the right portrait up to the next available NPC (or the PC), wrapping.
 void CSWGuiInGameAbilities::OnSwitchRight(CSWGuiControl* pControl)
 {
+    int i;
     if (pControl->m_tail.nCurrentEventArg == 0)
         return;
     char nCur = static_cast<char>(m_btnChange2.m_tail.m_nUserData);
@@ -640,7 +644,7 @@ void CSWGuiInGameAbilities::OnSwitchRight(CSWGuiControl* pControl)
         m_btnChange2.m_borderHilight.m_params.m_fillImage);
     m_btnChange1.m_tail.m_nUserData = m_btnChange2.m_tail.m_nUserData;
 
-    for (int i = nCur + 1; i < 9; i++) {
+    for (i = nCur + 1; i < 9; i++) {
         if (i == m_nNPC)
             continue;
         if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
@@ -663,7 +667,7 @@ void CSWGuiInGameAbilities::OnSwitchRight(CSWGuiControl* pControl)
         m_btnChange2.m_tail.m_nUserData = static_cast<uint64_t>(-1);
         return;
     }
-    for (int i = 0; i < nCur; i++) {
+    for (i = 0; i < nCur; i++) {
         if (i == m_nNPC)
             continue;
         if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
@@ -685,6 +689,7 @@ void CSWGuiInGameAbilities::OnSwitchRight(CSWGuiControl* pControl)
 // column, flip the readout labels' visibility and hand LB_ABILITY its rows.
 void CSWGuiInGameAbilities::UpdateView()
 {
+    int i;
 #if KOTOR1  // K1: BLUE/YELLOW page tabs, no LB_DESC_FEATS switch, and the POWERS page keeps the
             // previous readout texts.
     CExoArrayList<CSWGuiControl*> aControls;
@@ -757,13 +762,11 @@ void CSWGuiInGameAbilities::UpdateView()
         m_labelTotalVal.m_tail.bVisible = 1;
 
         nNumRows = m_aSkillList.m_count;
-        if (nNumRows > 0) {
-            if (nNumRows > 10)
-                nNumRows = 10;
-            for (int i = 0; i < nNumRows; i++) {
-                m_aSkillEntry[i].SetActive(0);
-                aControls.Add(&m_aSkillEntry[i]);
-            }
+        if (nNumRows > 10)
+            nNumRows = 10;
+        for (i = 0; i < nNumRows; i++) {
+            m_aSkillEntry[i].SetActive(0);
+            aControls.Add(&m_aSkillEntry[i]);
         }
         m_lbAbility.AddControls(aControls, 0, 1, 0);
         m_lbAbility.SetSelectedControl(static_cast<unsigned int>(m_nSelectedSkill), 0);
@@ -847,16 +850,14 @@ void CSWGuiInGameAbilities::UpdateView()
         m_lbDesc.m_tail.bVisible = 1;
 
         nNumRows = m_aSkillList.m_count;
-        if (nNumRows > 0) {
-            if (nNumRows > 10)
-                nNumRows = 10;
-            for (int i = 0; i < nNumRows; i++) {
-                m_aSkillEntry[i].SetActive(0);
+        if (nNumRows > 10)
+            nNumRows = 10;
+        for (i = 0; i < nNumRows; i++) {
+            m_aSkillEntry[i].SetActive(0);
 #ifdef K2_QOL_IMPROVEMENTS
-                K2QolSizeSkillInfoRow(m_aSkillEntry[i], m_lbAbility);
+            K2QolSizeSkillInfoRow(m_aSkillEntry[i], m_lbAbility);
 #endif
-                aControls.Add(&m_aSkillEntry[i]);
-            }
+            aControls.Add(&m_aSkillEntry[i]);
         }
         m_lbAbility.AddControls(aControls, 0, 1, 0);
         m_lbAbility.SetSelectedControl(static_cast<unsigned int>(m_nSelectedSkill), 0);
@@ -942,7 +943,7 @@ void CSWGuiInGameAbilities::OnEnterPower(unsigned int nPower)
             // delta is captioned with the light/dark-side word, and there is no null-spell test.
     CSWSpell* pSpell = g_pRules->GetSpell(nPower);
     unsigned char nAlignmentCode = pSpell->m_nAlignmentCode;
-    int nAlignment = m_pCreature->GetServerCreature()->m_pStats->m_nAlignment;
+    int nAlignment = m_pCreature->GetServerCreature()->m_pStats->m_nAlignment / 10;
 
     CExoString sCostType;
     CExoString sCostLabel;
@@ -952,17 +953,21 @@ void CSWGuiInGameAbilities::OnEnterPower(unsigned int nPower)
     unsigned char nBand;
     int nDelta;
 
-    if (nAlignmentCode == 'G')
-        sCostType = "GoodCost";
-    else if (nAlignmentCode == 'E')
+    if (nAlignmentCode == 'E')
         sCostType = "EvilCost";
+    else if (nAlignmentCode == 'G')
+        sCostType = "GoodCost";
 
-    nBand = static_cast<unsigned char>(nAlignment / 10);
+    nBand = static_cast<unsigned char>(nAlignment);
     nDelta = 0;
     if (sCostType != "") {
         float fScale;
         g_pRules->m_p2DArrays->m_pForceAdjust->GetFLOATEntry(nBand, sCostType, &fScale);
+#ifdef K2_FIX_ENGINE_BUGS
+        nDelta = static_cast<int>(fScale * static_cast<float>(pSpell->m_nBaseForcePoints)) - pSpell->m_nBaseForcePoints;
+#else
         nDelta = static_cast<int>(fScale * static_cast<float>(pSpell->m_nBaseForcePoints) + 0.5f) - pSpell->m_nBaseForcePoints;
+#endif
     }
 
     if (nBand >= 6)
@@ -998,21 +1003,21 @@ void CSWGuiInGameAbilities::OnEnterPower(unsigned int nPower)
         return;
 
     unsigned char nAlignmentCode = pSpell->m_nAlignmentCode;
-    int nAlignment = m_pCreature->GetServerCreature()->m_pStats->m_nAlignment;
+    int nAlignment = m_pCreature->GetServerCreature()->m_pStats->m_nAlignment / 10;
 
     CExoString sCostType;
     CExoString sCostLabel;
     CExoString sCostValue;
     Vector color;
-    color = CGuiInGame::COLOR_NEW_TEXT;
+    Vector textColor = CGuiInGame::COLOR_NEW_TEXT;
 
-    if (nAlignmentCode == 'G')
-        sCostType = "GoodCost";
-    else if (nAlignmentCode == 'E')
+    if (nAlignmentCode == 'E')
         sCostType = "EvilCost";
+    else if (nAlignmentCode == 'G')
+        sCostType = "GoodCost";
 
 #if KOTOR1  // K1: no room force rating; alignment and in-party only
-    int nCost = pSpell->GetAdjustedForcePoints(static_cast<unsigned char>(nAlignment / 10) * 10, 1);
+    int nCost = pSpell->GetAdjustedForcePoints(static_cast<unsigned char>(nAlignment) * 10, 1);
     int nDelta;
 #else
     CSWSArea* pArea;
@@ -1025,7 +1030,7 @@ void CSWGuiInGameAbilities::OnEnterPower(unsigned int nPower)
     int nCost;
     int nDelta;
     nCost = pSpell->GetAdjustedForcePoints(
-        static_cast<unsigned char>(nAlignment / 10) * 10, 1, nRoomForce,
+        static_cast<unsigned char>(nAlignment) * 10, 1, nRoomForce,
         m_pCreature->GetServerCreature()->m_stanceId,
         m_pCreature->GetServerCreature()->m_pStats->m_nCHAMod);
 #endif
@@ -1037,7 +1042,7 @@ void CSWGuiInGameAbilities::OnEnterPower(unsigned int nPower)
         sCostLabel = g_pTlkTable->GetSimpleString(STRREF_ADJUSTMENT);
     } else if (nDelta == 0) {
         sCostValue.Format(const_cast<char*>("%d"), 0);
-        color = CGuiInGame::COLOR_NEW_TEXT;
+        color = textColor;
         sCostLabel = g_pTlkTable->GetSimpleString(STRREF_ADJUSTMENT);
     } else {
         sCostValue.Format(const_cast<char*>("+%d"), nDelta);
@@ -1051,17 +1056,24 @@ void CSWGuiInGameAbilities::OnEnterPower(unsigned int nPower)
     m_labelRankVal.m_text.m_params.SetText(CExoString(pSpell->m_nBaseForcePoints));
     m_labelTotalVal.m_text.m_params.SetText(CExoString(nDelta + pSpell->m_nBaseForcePoints));
 
-    if ((((nPower - FORCE_POWER_FORCE_SIGHT < 7) &&
-          (nPower - FORCE_POWER_FORCE_SIGHT != FORCE_POWER_MIND_TRICK - FORCE_POWER_FORCE_SIGHT)) ||
-         nPower == FORCE_POWER_BREATH_CONTROL)
-        && m_pCreature->GetServerCreature()->m_pStats->HasSpell(0, nPower, 0) == 0) {
-        m_labelName.m_text.m_params.SetStrRef(STRREF_UNKNOWN_FORCE_POWER);
-        SetDescription(STRREF_FORCE_POWER_NOT_LEARNABLE);
-        m_labelBonusVal.m_text.m_params.SetText(CExoString("--"));
-        m_labelBonusVal.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
-        m_labelRankVal.m_text.m_params.SetText(CExoString("--"));
-        m_labelTotalVal.m_text.m_params.SetText(CExoString("--"));
-        return;
+    switch (nPower) {
+    case FORCE_POWER_FORCE_SIGHT:
+    case FORCE_POWER_FORCE_CRUSH:
+    case FORCE_POWER_PRECOGNITION:
+    case FORCE_POWER_BATTLE_PRECOGNITION:
+    case FORCE_POWER_FORCE_ENLIGHTENMENT:
+    case FORCE_POWER_BEAST_TRICK:
+    case FORCE_POWER_BREATH_CONTROL:
+        if (m_pCreature->GetServerCreature()->m_pStats->HasSpell(0, nPower, 0) == 0) {
+            m_labelName.m_text.m_params.SetStrRef(STRREF_UNKNOWN_FORCE_POWER);
+            SetDescription(STRREF_FORCE_POWER_NOT_LEARNABLE);
+            m_labelBonusVal.m_text.m_params.SetText(CExoString("--"));
+            m_labelBonusVal.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
+            m_labelRankVal.m_text.m_params.SetText(CExoString("--"));
+            m_labelTotalVal.m_text.m_params.SetText(CExoString("--"));
+            return;
+        }
+        break;
     }
 
     m_labelName.m_text.m_params.SetStrRef(pSpell->m_nNameStrRef);
@@ -1130,16 +1142,16 @@ void CSWGuiInGameAbilities::OnEnterSkill(CSWGuiControl* pControl)
 #else
         color = *reinterpret_cast<const Vector*>(&CGuiInGame::COLOR_NEW_BONUS);
 #endif
-    } else if (nModifier >= 0) {
+    } else if (nModifier < 0) {
+        sModifier = CExoString(nModifier);
+        color = CGuiInGame::COLOR_RED;
+    } else {
         sModifier = CExoString(nModifier);
 #if KOTOR1
         color = CGuiInGame::COLOR_BLUE;
 #else
         color = CGuiInGame::COLOR_NEW_TEXT;
 #endif
-    } else {
-        sModifier = CExoString(nModifier);
-        color = CGuiInGame::COLOR_RED;
     }
 
     m_labelRankVal.m_text.m_params.SetText(CExoString(nRank));
@@ -1154,6 +1166,7 @@ void CSWGuiInGameAbilities::OnEnterSkill(CSWGuiControl* pControl)
 // step the flow chart, and switch the abilities mode.
 void CSWGuiInGameAbilities::HandleInputEvent(int type, int val)
 {
+    int i;
 #if KOTOR1  // K1: A pages the description, and the switch key walks the NPCs in the intro module
     if (val != 0) {
         switch (type) {
@@ -1162,7 +1175,7 @@ void CSWGuiInGameAbilities::HandleInputEvent(int type, int val)
             if (m_lbDesc.m_scrollBar.m_nCurValue == m_lbDesc.m_scrollBar.m_nMaxValue) {
                 m_lbDesc.HandleInputEvent(SWGUIEVENT_SCROLL_PAGE_UP, 1);
             } else {
-                for (int i = 0; i < 10; i++)
+                for (i = 0; i < 10; i++)
                     m_lbDesc.HandleInputEvent(SWGUIEVENT_SCROLL_LINE_DOWN, 1);
             }
             break;
@@ -1177,7 +1190,7 @@ void CSWGuiInGameAbilities::HandleInputEvent(int type, int val)
             if (!g_pAppManager->m_pServerExoApp->GetServerInfo()->m_bTutorialModule) {
                 g_pAppManager->m_pClientExoApp->ChangeCharacterToNextLivingPartyMember(0, 0, 1);
             } else {
-                for (int i = m_nNPC + 1; i <= 8; i++) {
+                for (i = m_nNPC + 1; i <= 8; i++) {
                     if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
                         continue;
                     CClientExoApp* pApp = g_pAppManager->m_pClientExoApp;
@@ -1222,10 +1235,10 @@ void CSWGuiInGameAbilities::HandleInputEvent(int type, int val)
                         g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode = 1;
                     else
                         g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode = 2;
-                } else if (nMode == 1) {
-                    g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode = 2;
                 } else if (nMode == 2) {
                     g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode = 0;
+                } else if (nMode == 1) {
+                    g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode = 2;
                 }
                 UpdateView();
             }
@@ -1282,10 +1295,10 @@ void CSWGuiInGameAbilities::HandleInputEvent(int type, int val)
                         g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode = 1;
                     else
                         g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode = 2;
-                } else if (nMode == 1) {
-                    g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode = 2;
                 } else if (nMode == 2) {
                     g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode = 0;
+                } else if (nMode == 1) {
+                    g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode = 2;
                 }
                 UpdateView();
             }
@@ -1319,12 +1332,15 @@ void CSWGuiInGameSkillEntry::SetSkill(unsigned int nId, unsigned char nType)
     switch (nType)
     {
     case ENTRY_SKILL:
-        if (&g_pRules->m_paSkills[static_cast<unsigned short>(nId)] != 0)
+    {
+        CSWSkill* pSkill = &g_pRules->m_paSkills[static_cast<unsigned short>(nId)];
+        if (pSkill != 0)
         {
-            nStrRef = g_pRules->m_paSkills[static_cast<unsigned short>(nId)].m_nNameStrRef;
-            resRef = g_pRules->m_paSkills[static_cast<unsigned short>(nId)].m_icon;
+            resRef = pSkill->m_icon;
+            nStrRef = pSkill->m_nNameStrRef;
         }
         break;
+    }
     case ENTRY_FEAT:
     {
         CSWFeat* pFeat = g_pRules->GetFeat(static_cast<unsigned short>(nId));

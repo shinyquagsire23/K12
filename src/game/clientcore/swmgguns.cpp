@@ -59,11 +59,9 @@ static inline __attribute__((always_inline)) Vector RotateByQuaternion(const Vec
     float xx = x * x, yy = y * y, zz = z * z;
     float xy = x * y, xz = x * z, yz = y * z;
     float wx = x * w, wy = y * w, wz = z * w;
-    Vector r;
-    r.x = v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy));
-    r.y = v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx));
-    r.z = v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy)));
-    return r;
+    return Vector(v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy)),
+                  v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx)),
+                  v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy))));
 }
 
 #if !KOTOR1
@@ -77,11 +75,9 @@ static inline __attribute__((always_inline)) Vector RotateByQuaternionInverse(co
     float xx = x * x, yy = y * y, zz = z * z;
     float xy = x * y, xz = x * z, yz = y * z;
     float wx = x * nw, wy = y * nw, wz = z * nw;
-    Vector r;
-    r.x = v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy));
-    r.y = v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx));
-    r.z = v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy)));
-    return r;
+    return Vector(v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy)),
+                  v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx)),
+                  v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy))));
 }
 #else
 // K1's spelling of the inverse rotate: the forward rotate by `-q`, quaternion operand first.
@@ -123,7 +119,8 @@ void FireGunCallback(CAurObject* pObject, char* pszEvent, void* pData)
         return;
     }
 
-    CResRef resBullet = pGunBank->m_resBullet;
+    const CResRef& rBullet = pGunBank->m_resBullet;
+    CResRef resBullet = rBullet;
     char szBullet[17];
     resBullet.CopyToString(szBullet);
 
@@ -177,7 +174,8 @@ void FireGunCallback(CAurObject* pObject, char* pszEvent, void* pData)
             vSpread.Normalize();
             vSpread = vSpread * (fInaccuracy * pTrack->m_fSpreadRadius);
 
-            Vector vDirection = normalize(vTargetPos - vHook);
+            Vector vDirection;
+            vDirection = normalize(vTargetPos - vHook);
             vAim = vTargetPos + vSpread
                    - vDirection * (vDirection.x * vSpread.x + vDirection.y * vSpread.y
                                    + vDirection.z * vSpread.z);
@@ -281,9 +279,10 @@ CAurObject* CSWMGGunBank::RemoveGun(CAurObject* pGun)
 
 int CSWMGGunBank::ClearGuns()
 {
+    int i;
     int nOldCount = m_aGuns.m_count;
 
-    for (int i = m_aGuns.m_count - 1; i >= 0; i--)
+    for (i = m_aGuns.m_count - 1; i >= 0; i--)
     {
         m_aGuns.m_pArray[i]->AttachToObject(NULL, NULL, 0);
         delete m_aGuns.m_pArray[i];
@@ -324,7 +323,8 @@ void CSWMGGunBank::Fire()
 // its "donedie" event; a gun with none is dropped immediately.
 void CSWMGGunBank::Die()
 {
-    for (int i = m_aGuns.m_count - 1; i >= 0; i--)
+    int i;
+    for (i = m_aGuns.m_count - 1; i >= 0; i--)
     {
         CAurObject* pGun = m_aGuns.m_pArray[i];
 
@@ -347,7 +347,8 @@ void CSWMGGunBank::Die()
 // and part before the death animation starts, so the dying model stops tracking its aim.
 void CSWMGTargettingGunBank::Die()
 {
-    for (int i = m_aGuns.m_count - 1; i >= 0; i--)
+    int i;
+    for (i = m_aGuns.m_count - 1; i >= 0; i--)
     {
         CAurObject* pGun = m_aGuns.m_pArray[i];
 
@@ -536,11 +537,12 @@ CAurObject* CSWMGTargettingGunBank::AddGun(CAurObject* pObject, CAurPart* pPart)
 // behavior type, or with an unattached behavior gets the previous iteration's model.
 void CSWMGGunBank::SetGunModel(const CResRef& res)
 {
+    int i;
     m_resGunModel = res;
 
     int nCount = m_aGuns.m_count;
 
-    for (int i = 0; i < nCount; i++)
+    for (i = 0; i < nCount; i++)
     {
         CAurObject* pOldGun = m_aGuns.m_pArray[0];
         CAurObject* pNewGun;  // sic: uninitialized on the early-out paths

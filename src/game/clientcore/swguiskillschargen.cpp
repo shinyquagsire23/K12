@@ -58,6 +58,8 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
                                          int nMode)
     : CSWGuiPanel(pGuiManager)
 {
+    int nClass;
+    int i;
     m_pCreature = pCreature;
 
     m_bLevelUp = nMode;
@@ -150,7 +152,7 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
 
     m_nSelectedRow = 0;
 
-    for (int i = 0; i < 8; i++)
+    for (i = 0; i < 8; i++)
     {
         m_aPointsButtons[i].AddEvent(SWGUIEVENT_FOCUS, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSkillsCharGen::OnEnterPointsButton));
@@ -172,7 +174,7 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
         m_aPointsButtons[i].m_text.m_params.SetText(CExoString(static_cast<int>(nRank)));
 
         int nMaxRank = m_pCreature->m_pStats->GetLevel() + 3;
-        for (int nClass = 0; nClass < m_pCreature->m_pStats->m_nNumClasses; nClass++)
+        for (nClass = 0; nClass < m_pCreature->m_pStats->m_nNumClasses; nClass++)
         {
             unsigned char nClassId = m_pCreature->m_pStats->GetClass(static_cast<unsigned char>(nClass));
             if (g_pRules->m_paClasses[nClassId].IsSkillClassSkill(static_cast<unsigned short>(i)))
@@ -267,6 +269,7 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
                                          int nMode)
     : CSWGuiPanel(pGuiManager)
 {
+    int i;
     m_pCreature = pCreature;
 
     m_bLevelUp = nMode;
@@ -356,7 +359,7 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
     StopLoadFromLayout();
 #ifdef K2_QOL_IMPROVEMENTS
     K2QolFitCaption(m_lblClassSkill);
-    for (int i = 0; i < 8; i++)
+    for (i = 0; i < 8; i++)
         K2QolFitCaption(m_aSkillLabels[i]);
 #endif
 
@@ -367,7 +370,7 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
 
     m_nSelectedRow = 0;
 
-    for (int i = 0; i < 8; i++)
+    for (i = 0; i < 8; i++)
     {
         // A points row reports both enter and exit; the plus and minus buttons only the press.
         m_aPointsButtons[i].AddEvent(SWGUIEVENT_FOCUS, this,
@@ -612,12 +615,13 @@ void CSWGuiSkillsCharGen::HandleInputEvent(int nEvent, int nArg)
 // server's real stats alone.
 void CSWGuiSkillsCharGen::HandleCancelButton()
 {
+    int i;
     if (m_pParentPanel == 0)
         return;
 
     if (m_bLevelUp == 0)
     {
-        for (int i = 0; i < 8; i++)
+        for (i = 0; i < 8; i++)
         {
             static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->SetSkillRankBase(static_cast<unsigned short>(i), 0);
             // The raw rank array is only as long as skill.2da; the setter above already clamps.
@@ -690,7 +694,8 @@ void CSWGuiSkillsCharGen::OnMinusButton()
 // single-point-buy recolouring; the class-skill caption only changes its strref.
 void CSWGuiSkillsCharGen::OnEnterPointsButton(CSWGuiControl* pControl)
 {
-    for (int i = 0; i < 8; i++)
+    int i;
+    for (i = 0; i < 8; i++)
     {
         int bDisabled = 0;
         if (!m_bCanModify)
@@ -746,7 +751,8 @@ void CSWGuiSkillsCharGen::OnEnterPointsButton(CSWGuiControl* pControl)
 #else
 void CSWGuiSkillsCharGen::OnEnterPointsButton(CSWGuiControl* pControl)
 {
-    for (int i = 0; i < 8; i++)
+    int i;
+    for (i = 0; i < 8; i++)
     {
         int bDisabled = 0;
         if (!m_bCanModify)
@@ -829,7 +835,12 @@ void CSWGuiSkillsCharGen::OnEnterPointsButton(CSWGuiControl* pControl)
 void CSWGuiSkillsCharGen::OnPlusButton()
 {
     int nRefuseMsg = 0;
-    if (m_nSelectedRow == SKILL_STEALTH || m_nSelectedRow == SKILL_TREAT_INJURY)
+    if (m_nSelectedRow == SKILL_PERSUADE)
+    {
+        if (!m_bCanModify)
+            nRefuseMsg = STRREF_ONLY_MAIN_CHARACTER_PERSUADE;
+    }
+    else if (m_nSelectedRow == SKILL_STEALTH || m_nSelectedRow == SKILL_TREAT_INJURY)
     {
 #if KOTOR1
         if (m_bIsDroid)  // K1: no G0-T0 carve-out
@@ -844,10 +855,6 @@ void CSWGuiSkillsCharGen::OnPlusButton()
         if ((bIsG0T0 == false) & (m_bIsDroid != 0))
             nRefuseMsg = STRREF_DROIDS_CANNOT_USE_SKILL;
 #endif
-    }
-    else if (m_nSelectedRow == SKILL_PERSUADE && !m_bCanModify)
-    {
-        nRefuseMsg = STRREF_ONLY_MAIN_CHARACTER_PERSUADE;
     }
 
     if (nRefuseMsg != 0)
@@ -982,6 +989,7 @@ void CSWGuiSkillsCharGen::OnAcceptButton()
 // snapshot, lets the package grant its skills and then repaints every row.
 void CSWGuiSkillsCharGen::OnRecommendButton()
 {
+    int i;
     unsigned char nClass = m_pCreature->m_pStats->GetClass(m_pCreature->m_pStats->m_nNumClasses - 1);
 
     // Create mode throws the pool away and lets the level's allowance re-seed it; level-up mode
@@ -1001,7 +1009,7 @@ void CSWGuiSkillsCharGen::OnRecommendButton()
     }
 
     // The page's displayed ranks become the purchased ranks the package may extend.
-    for (int i = 0; i < g_pRules->m_nNumSkills; i++)
+    for (i = 0; i < g_pRules->m_nNumSkills; i++)
         static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->SetSkillRankBase(static_cast<unsigned short>(i),
                                                                      m_abSkillRank[i]);
 
@@ -1009,7 +1017,7 @@ void CSWGuiSkillsCharGen::OnRecommendButton()
 
     // Then every row is rebuilt as OnEnterPointsButton would: its caption, its arrows and, only in
     // the non-modifiable flow, its grey-out.
-    for (int i = 0; i < g_pRules->m_nNumSkills; i++)
+    for (i = 0; i < g_pRules->m_nNumSkills; i++)
     {
         // The row's ceiling is (level + 3), halved for a skill that is not a class skill.
         int nMaxRank = m_pCreature->m_pStats->GetLevel() + 3;

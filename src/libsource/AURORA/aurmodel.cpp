@@ -152,9 +152,9 @@ void MaxTree::foobar(void* pTree)
             delete pNode;
     }
     if ((p->m_cType & kTreeTypeMask) == kTreeModel)
-        delete static_cast<Model*>(p);
+        ::delete static_cast<Model*>(p);
     else if ((p->m_cType & kTreeTypeMask) == kTreeAnimation)
-        delete static_cast<Animation*>(p);
+        ::delete static_cast<Animation*>(p);
 }
 
 #include "port/libcbase.h"
@@ -245,16 +245,27 @@ static int GobFindInsertIdx(char* pszName)
 
 Gob::Gob(char* pszName)
 {
-    m_bForceAnimated = false;
-    m_bInViewVolume = true;
-    m_bAlwaysRendering = false;
-    m_bInCutscene = false;
-    m_cRenderBumpedOut = 0;
-    m_bAnimatedOnce = false;
     m_cForcePose = 1;
     m_nVisible = 1;
     m_fVisibilityCheckTimer = 0.0f;
     m_szName[0] = 0;
+#if !KOTOR1  // the force-glow / hologram / illumination / rendering block
+    m_nForcePoints = 0;
+    m_nAlignmentValue = 50;
+    m_bNonForceBlending = false;
+    m_bForceGlowEnabled = false;
+    m_fForceGlowR = 0.0f;
+    m_fForceGlowG = 0.0f;
+    m_fForceGlowB = 0.0f;
+    m_bHologramEnabled = false;
+    m_bIlluminationEnabled = false;
+    m_fIlluminationR = 0.5f;
+    m_fIlluminationG = 0.5f;
+    m_fIlluminationB = 0.5f;
+    m_bRenderingEnabled = true;
+#endif
+    m_bRenderPersonalSpace = false;
+    m_bAnimateUV = false;
     g_nSpawnedGobs++;
     g_nCountOfGobs++;
     if (pszName != 0)
@@ -272,21 +283,20 @@ Gob::Gob(char* pszName)
         __strcpy_chk(m_szName, szName, 32);
     }
 
-#if !KOTOR1  // the force-glow / hologram / illumination / rendering block
-    m_nForcePoints = 0;
-    m_nAlignmentValue = 50;
-    m_bNonForceBlending = false;
-    m_bForceGlowEnabled = false;
-    m_fForceGlowR = 0.0f;
-    m_fForceGlowG = 0.0f;
-    m_fForceGlowB = 0.0f;
-    m_bHologramEnabled = false;
-    m_bIlluminationEnabled = false;
-    m_fIlluminationR = 0.5f;
-    m_fIlluminationG = 0.5f;
-    m_fIlluminationB = 0.5f;
-    m_bRenderingEnabled = true;
-#endif
+    m_bForceAnimated = false;
+    m_bInViewVolume = true;
+    m_bAlwaysRendering = false;
+    m_bInCutscene = false;
+    m_cRenderBumpedOut = 0;
+    m_bAnimatedOnce = false;
+    m_pScene = 0;
+    m_pPart = 0;
+    m_pLodPartX = 0;
+    m_pLodPartZ = 0;
+    m_fCheckEventTime = 0.0f;
+    m_pBehavior = 0;
+    m_texWatch = 0;
+
 
     m_nDynamicLights = 0;
     m_cCanDownSample = 1;
@@ -296,7 +306,6 @@ Gob::Gob(char* pszName)
     m_nRenderGobBBox = 0;
     m_vColorShift = Vector(1.0f, 1.0f, 1.0f);
     m_fColorShiftAmount = 1.0f;
-    m_vIllumination = Vector(0.0f, 0.0f, 0.0f);
     m_fPersonalRadius = 0.0f;
     m_fCreatureRadius = 0.0f;
 
@@ -305,7 +314,6 @@ Gob::Gob(char* pszName)
     m_fMinSphereRadius = 1.0f;
     m_vMinSphereCenter = Vector(0.0f, 0.0f, 0.0f);
     m_vGobBBox = Vector(0.0f, 0.0f, 1.0f);
-    m_bRenderPersonalSpace = false;
     m_bMotionBlurred = false;
     m_bWind = false;
     m_fWindRadius = 0.0f;
@@ -331,29 +339,22 @@ Gob::Gob(char* pszName)
     m_pLodModelX = 0;
     m_pLodModelZ = 0;
     m_pAddInModel = 0;
-    m_pScene = 0;
-    m_pPart = 0;
-    m_pLodPartX = 0;
-    m_pLodPartZ = 0;
 
-    m_fCheckEventTime = 0.0f;
     m_nImposterHandle = 0;
     m_nImposters = 0;
     m_fFadeAlpha = 1.0f;
-    m_bAnimateUV = false;
-    m_pBehavior = 0;
     m_fViewDistance = 0.0f;
     m_fBumpOutDistance = 0.0f;
     m_nLastAnimateTick = -1;
+    m_pExternalData = 0;
+    m_nExternalDataType = 0;
+
+    m_pLightContainer = new CAurObjectLightContainer();
     m_nReserved1 = 1;
 #if !KOTOR1  // K2-only fields
     m_nPoseDisabled = 0;
     m_nReserved2 = 0;
 #endif
-    m_pExternalData = 0;
-    m_nExternalDataType = 0;
-
-    m_pLightContainer = new CAurObjectLightContainer();
 
     gobs.Insert(this, GobFindInsertIdx(m_szName));
     m_cHasSkin = 0;
@@ -758,7 +759,6 @@ void Gob::SetUpImposters(int a, float* b)
 // rotates by the conjugate of the frame orientation.
 static inline __attribute__((always_inline)) Vector WorldToLocal(const Vector& v, const Quaternion& q, const Vector& vOrigin)
 {
-#if KOTOR1  // K1 rotates through the out-of-line inverse operator
     Quaternion nq = -q;
     float w = nq.w, x = nq.x, y = nq.y, z = nq.z;
     Vector p = { v.x - vOrigin.x, v.y - vOrigin.y, v.z - vOrigin.z };
@@ -774,22 +774,6 @@ static inline __attribute__((always_inline)) Vector WorldToLocal(const Vector& v
         p = r;
     }
     return p;
-#else
-    float nw = -q.w, x = q.x, y = q.y, z = q.z;
-    Vector p = { v.x - vOrigin.x, v.y - vOrigin.y, v.z - vOrigin.z };
-    if (quaternionidentityoptimization == 0 || (nw != 1.0f && nw != -1.0f)) {
-        float xx = x * x, yy = y * y, zz = z * z;
-        float xy = x * y, xz = x * z, wx = x * nw;
-        float yz = y * z, wy = y * nw;
-        float wz = z * nw;
-        Vector r;
-        r.x = p.x * (1.0f - ((yy + zz) + (yy + zz))) + p.y * ((xy - wz) + (xy - wz)) + p.z * ((xz + wy) + (xz + wy));
-        r.y = p.x * ((xy + wz) + (xy + wz)) + p.y * (1.0f - ((xx + zz) + (xx + zz))) + p.z * ((yz - wx) + (yz - wx));
-        r.z = p.x * ((xz - wy) + (xz - wy)) + p.y * ((yz + wx) + (yz + wx)) + p.z * (1.0f - ((xx + yy) + (xx + yy)));
-        p = r;
-    }
-    return p;
-#endif
 }
 
 // The inverse of WorldToLocal rotates by the frame orientation (not its conjugate), then adds
@@ -859,21 +843,21 @@ Gob* Gob::HitCheckPart(CAurPart* a, Vector b, Vector c, Vector* d, CHitInfo* e)
     }
 #endif
     Part* pPart = static_cast<Part*>(a);
-    Vector v1Local = WorldToLocal(b, m_qOrientation, m_vPosition);
-    Vector v2Local = WorldToLocal(c, m_qOrientation, m_vPosition);
+    b = WorldToLocal(b, m_qOrientation, m_vPosition);
+    c = WorldToLocal(c, m_qOrientation, m_vPosition);
 
-    if (!SphereIntersect(v1Local, v2Local, m_vMinSphereCenter, m_fMinSphereRadius))
+    if (!SphereIntersect(b, c, m_vMinSphereCenter, m_fMinSphereRadius))
         return 0;
     if (pPart == 0)
         return 0;
-    if (pPart->HitCheck(v1Local, v2Local, &v2Local, e, 1.0f) == 0)
+    if (pPart->HitCheck(b, c, &c, e, 1.0f) == 0)
         return 0;
 
-    Vector vHitWorld = LocalToWorld(v2Local, m_qOrientation, m_vPosition);
-    e->m_hitPosition = vHitWorld;
+    c = LocalToWorld(c, m_qOrientation, m_vPosition);
+    e->m_hitPosition = c;
     e->m_vHitNormal = LocalToWorldDir(e->m_vHitNormal, m_qOrientation);
     if (d != 0)
-        *d = vHitWorld;
+        *d = c;
     return this;
 }
 
@@ -899,21 +883,21 @@ void* Gob::HitCheck(Vector a, Vector b, Vector* c, CHitInfo* d)
         }
     }
 
-    Vector v1Local = WorldToLocal(a, m_qOrientation, m_vPosition);
-    Vector v2Local = WorldToLocal(b, m_qOrientation, m_vPosition);
+    a = WorldToLocal(a, m_qOrientation, m_vPosition);
+    b = WorldToLocal(b, m_qOrientation, m_vPosition);
 
-    if (!SphereIntersect(v1Local, v2Local, m_vMinSphereCenter, m_fMinSphereRadius))
+    if (!SphereIntersect(a, b, m_vMinSphereCenter, m_fMinSphereRadius))
         return 0;
     if (m_pPart == 0)
         return 0;
-    if (m_pPart->HitCheck(v1Local, v2Local, &v2Local, d, m_fObjectScale) == 0)
+    if (m_pPart->HitCheck(a, b, &b, d, m_fObjectScale) == 0)
         return 0;
 
-    Vector vHitWorld = LocalToWorld(v2Local, m_qOrientation, m_vPosition);
-    d->m_hitPosition = vHitWorld;
+    b = LocalToWorld(b, m_qOrientation, m_vPosition);
+    d->m_hitPosition = b;
     d->m_vHitNormal = LocalToWorldDir(d->m_vHitNormal, m_qOrientation);
     if (c != 0)
-        *c = vHitWorld;
+        *c = b;
     return this;
 }
 
@@ -966,12 +950,7 @@ int Gob::SetPartPosition(char* a, Vector b, Quaternion c)
     pPart->GetWorld(vWorld, qWorld);
 
     pPart->m_vLocalPosition = WorldToLocal(b, qWorld, vWorld);
-#if KOTOR1  // K1 rotates through the out-of-line Quaternion inverse operator
     pPart->m_qLocalOrientation = normalize(-qWorld * c);
-#else
-    Quaternion qInverse = { -qWorld.w, qWorld.x, qWorld.y, qWorld.z };
-    pPart->m_qLocalOrientation = normalize(qInverse * c);
-#endif
     pPart->m_nLocalPositionSet = 1;
     return 1;
 }
@@ -1090,6 +1069,7 @@ bool Gob::Append(char* pszModelName, char* pszPartName)
 
 bool Gob::Amputate(char* pszName)
 {
+    int i;
     Part* pRoot = FindPart(m_pPart, pszName);
     if (pRoot == 0)
         return false;
@@ -1099,7 +1079,7 @@ bool Gob::Amputate(char* pszName)
     while (toProcess.m_count != 0)
     {
         Part* pNode = toProcess.m_pData[--toProcess.m_count];
-        for (int i = 0; i < pNode->m_aChildren.m_count; i++)
+        for (i = 0; i < pNode->m_aChildren.m_count; i++)
             toProcess.Add(pNode->m_aChildren.m_pData[i]);
 
         if (m_listParts.Contains(pNode) != 0)
@@ -1279,6 +1259,7 @@ int Gob::GetPartPosition(char* a, Vector* b, Quaternion* c)
 
 bool Gob::SetObjectScale(float a, bool b)
 {
+    int i;
     if (m_pModel == 0)
         return 0;
     float fFactor = m_fObjectScaleBase;
@@ -1289,7 +1270,7 @@ bool Gob::SetObjectScale(float a, bool b)
         fFactor = fCurrent / fFactor;
     }
     m_fObjectScale = fFactor * a;
-    for (int i = 0; i < m_attachments.m_count; i++)
+    for (i = 0; i < m_attachments.m_count; i++)
         m_attachments.m_pData[i]->SetObjectScale(m_fObjectScale, false);
     return 1;
 }
@@ -1544,6 +1525,7 @@ void CreateReferenceObjects(Gob* pGob, Part* pPart)
 
 void Gob::ReattachReference(CAurObject* a, char* b)
 {
+    int i;
     List<Part*> parts;
     parts.Add(m_pPart);
 
@@ -1567,7 +1549,7 @@ void Gob::ReattachReference(CAurObject* a, char* b)
 
         parts.DelIndex(0);
 
-        for (int i = 0; i < part->m_aChildren.m_count; i++)
+        for (i = 0; i < part->m_aChildren.m_count; i++)
             parts.Add(part->m_aChildren.m_pData[i]);
     }
 }
@@ -1763,11 +1745,12 @@ static inline char* PartNodeName(MdlNode* pNode)
 
 int Gob::ReplaceTexture(char* pszPublicName, char* pszTexName)
 {
+    int i;
     if (pszPublicName[0] != 0)
     {
         List<Material*> materials;
         findallmaterials(m_pPart, materials);
-        for (int i = 0; i < materials.m_count; i++)
+        for (i = 0; i < materials.m_count; i++)
         {
             materials.m_pData[i]->ReplaceTexture(pszPublicName, pszTexName);
             if (m_texWatch.m_pObject != 0)
@@ -1778,7 +1761,7 @@ int Gob::ReplaceTexture(char* pszPublicName, char* pszTexName)
     }
     List<Material*> materials;
     findallmaterials(m_pPart, materials);
-    for (int i = 0; i < materials.m_count; i++)
+    for (i = 0; i < materials.m_count; i++)
         materials.m_pData[i]->ReplaceTexture(0, pszTexName);
     return 0;
 }
@@ -1833,11 +1816,12 @@ int Gob::RestoreTexture()
 
 int Gob::ReplaceTexture(char* pszPublicName, char* pszTexName, int n, unsigned short* pa, int nUnused)
 {
+    int i;
     K2_UNUSED(nUnused);
     if (spewpltfp)
     {
         fprintf(spewpltfp, "%s\n", pszTexName);
-        for (int i = 0; i < n; i++)
+        for (i = 0; i < n; i++)
             fprintf(spewpltfp, "%i ", static_cast<int>(pa[i]));
         fputc('\n', spewpltfp);
     }
@@ -1846,12 +1830,12 @@ int Gob::ReplaceTexture(char* pszPublicName, char* pszTexName, int n, unsigned s
         n = 256;
 #endif
     int paSizes[256];
-    for (int i = 0; i < n; i++)
+    for (i = 0; i < n; i++)
         paSizes[i] = pa[i];
     char* pPublicName = (pszPublicName && pszPublicName[0] != 0) ? pszPublicName : 0;
     List<PartTriMesh*> parts;
     findalltrimeshparts(this->m_pPart, parts);
-    for (int i = 0; i < parts.m_count; i++)
+    for (i = 0; i < parts.m_count; i++)
     {
         PartTriMesh* pMesh = parts.m_pData[i];
         pMesh->m_pMaterial->ReplaceTexture(pPublicName, pszTexName,
@@ -2166,7 +2150,8 @@ MdlNodeTriMesh_PostProcess::~MdlNodeTriMesh_PostProcess() noexcept(false)
     m_tverts3.SetSize(0);
     m_colors.SetSize(0);
     m_faces.SetSize(0);
-    for (int64_t i = 0; i < m_vertices.m_count; i++) {
+    int64_t i;
+    for (i = 0; i < m_vertices.m_count; i++) {
         if (m_vertices.m_pData[i] != 0)
             delete m_vertices.m_pData[i];
     }
@@ -2231,16 +2216,18 @@ MdlNodeTriMesh_PostProcess::MdlNodeTriMesh_PostProcess()
 
 void Gob::CollectLights(List<PartLight*>& lights)
 {
+    int j;
+    int i;
     List<Part*> stackParts;
     lights.m_count = 0;
     stackParts.Add(m_pPart);
-    for (int i = 0; i < stackParts.m_count; i++)
+    for (i = 0; i < stackParts.m_count; i++)
     {
         Part* pPart = stackParts[i];
         PartLight* pLight = pPart->AsPartLight();
         if (pLight != 0)
             lights.Add(pLight);
-        for (int j = 0; j < pPart->m_aChildren.m_count; j++)
+        for (j = 0; j < pPart->m_aChildren.m_count; j++)
             stackParts.Add(pPart->m_aChildren.m_pData[j]);
     }
 }
@@ -2252,6 +2239,7 @@ int PartHasMaterial(CAurPart* pPart)
 
 void Gob::EnableRenderBumpedOut(char* pszTexture, float fBumpDist)
 {
+    int i;
     m_cRenderBumpedOut = 1;
     List<CAurPart*> listParts;
     EnumParts(&PartHasMaterial, &listParts);
@@ -2338,7 +2326,7 @@ void Gob::EnableRenderBumpedOut(char* pszTexture, float fBumpDist)
         pTexture->SetTxiLoaded(true);
     }
 
-    for (int i = 0; i < listParts.m_count; i++)
+    for (i = 0; i < listParts.m_count; i++)
     {
         CAurTexture* pOld = static_cast<Part*>(listParts[i])->m_pMaterial->m_spr3;
         if (pOld != 0)
@@ -2376,10 +2364,11 @@ void Gob::DisableRenderBumpedOut()
 
 float Gob::GetMaximumLightRadius()
 {
+    int i;
     List<PartLight*> listLights;
     CollectLights(listLights);
     float fMax = 0.0f;
-    for (int i = 0; i < listLights.m_count; i++)
+    for (i = 0; i < listLights.m_count; i++)
     {
         float fRadius = listLights[i]->m_fLightRadius;
         fMax = fRadius > fMax ? fRadius : fMax;
@@ -2391,9 +2380,10 @@ static void CollectPartLights(Part* pPart, List<PartLight*>& lights);
 
 void Gob::SetLightPriority(int nPriority)
 {
+    int i;
     List<PartLight*> listLights;
     CollectPartLights(m_pPart, listLights);
-    for (int i = 0; i < listLights.m_count; i++)
+    for (i = 0; i < listLights.m_count; i++)
         listLights[i]->m_nLightPriority = nPriority;
 }
 
@@ -2853,12 +2843,12 @@ MdlNode::~MdlNode()
 
 void MdlNode::AddToFreeList(MdlNode* pNode)
 {
-    m_pTree->m_freeList.Add(pNode);
+    m_pTree->AddToFreeList(pNode);
 }
 
 void MdlNode::AddToFreeTokenList(unsigned int nToken)
 {
-    m_pTree->m_freeTokens.Add(nToken);
+    m_pTree->AddToFreeTokenList(nToken);
 }
 
 void MdlNode::InternalDestructor()
@@ -3247,6 +3237,8 @@ void MdlNode::PostProcessDispatch()
 Part* MdlNode::CreateInstanceDispatch(Gob* pGob)
 {
     switch (static_cast<short>(m_nFlags)) {
+    case NODE_SABER:
+        return AsMdlNodeLightsaber()->InternalCreateInstance(pGob);
     case NODE_DUMMY:
         return InternalCreateInstance(pGob);
     case NODE_LIGHT:
@@ -3269,8 +3261,6 @@ Part* MdlNode::CreateInstanceDispatch(Gob* pGob)
         return AsMdlNodeAABB()->InternalCreateInstance(pGob);
     case NODE_TRIGGER:
         return AsMdlNodeTrigger()->InternalCreateInstance(pGob);
-    case NODE_SABER:
-        return AsMdlNodeLightsaber()->InternalCreateInstance(pGob);
     }
     return 0;
 }
@@ -3771,11 +3761,7 @@ static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v
 // The inverse rotation (transpose), for bringing a world-frame point back into local space.
 static inline __attribute__((always_inline)) Vector RotateByTranspose(const Vector& v, const Quaternion& q)
 {
-#if KOTOR1  // K1 rotates through the out-of-line inverse operator
     return RotateVector(v, -q);
-#else
-    return RotateVector(v, Quaternion(-q.w, q.x, q.y, q.z));
-#endif
 }
 
 Part::Part(MdlNode* p)
@@ -3834,6 +3820,7 @@ float Part::GetMinimumSphere_localradius()
 
 bool Part::GetMinimumSphere_cache(GetMinimumSphere_cache_data* pData)
 {
+    int64_t i;
     if (pData == 0)
         pData = GetMinimumSphere_cache_GetData();
     if (!pData->bValid)
@@ -3846,7 +3833,7 @@ bool Part::GetMinimumSphere_cache(GetMinimumSphere_cache_data* pData)
         return false;
     if (m_bDrawEnabled || alwaysdominspheres) {
         bool bOk = true;
-        for (int64_t i = 0; bOk && i < m_aChildren.m_count; i++)
+        for (i = 0; bOk && i < m_aChildren.m_count; i++)
             bOk = m_aChildren.m_pData[i]->GetMinimumSphere_cache(pData->lChildren.m_pData[i]);
         return bOk;
     }
@@ -3856,6 +3843,7 @@ bool Part::GetMinimumSphere_cache(GetMinimumSphere_cache_data* pData)
 #endif
 void Part::GetMinimumSphere(Vector& outCentre, float& outRadius)
 {
+    int i;
 #if KOTOR1  // K1 memoises through the cache, recomputed only when stale
     GetMinimumSphere_cache_data* pData = GetMinimumSphere_cache_GetData();
     if (GetMinimumSphere_cache(pData)) {
@@ -3870,7 +3858,7 @@ void Part::GetMinimumSphere(Vector& outCentre, float& outRadius)
     pData->fLocalRadius = bestRadius;
 
     if (m_bDrawEnabled || alwaysdominspheres) {
-        for (int i = 0; i < m_aChildren.m_count; i++) {
+        for (i = 0; i < m_aChildren.m_count; i++) {
             Vector v;
             float R = 0.0f;
             m_aChildren.m_pData[i]->GetMinimumSphere(v, R);
@@ -3909,7 +3897,7 @@ void Part::GetMinimumSphere(Vector& outCentre, float& outRadius)
     }
 
     if (m_bDrawEnabled || alwaysdominspheres) {
-        for (int i = 0; i < m_aChildren.m_count; i++) {
+        for (i = 0; i < m_aChildren.m_count; i++) {
             Vector v;
             float R = 0.0f;
             m_aChildren.m_pData[i]->GetMinimumSphere(v, R);
@@ -3947,6 +3935,9 @@ static inline Model* K1AsModelInline(MaxTree* pTree)
 
 void Part::GetMinimumBoundingBox(Vector& outMin, Vector& outMax, float scale)
 {
+    int i;
+    int j;
+    int frameId;
     PartTriMesh* trimesh = AsPartTriMesh();
     MdlNode* node;
     MdlNodeTriMesh* mesh;
@@ -3966,15 +3957,21 @@ void Part::GetMinimumBoundingBox(Vector& outMin, Vector& outMax, float scale)
 #endif
         void* pool = GLRender::LockPool(model->m_nPool, 0, 0, 8);
 
-        for (int frameId = 0; frameId < mesh->m_faces.m_count; frameId++) {
-            for (int j = 0; j < 3; j++) {
+        for (frameId = 0; frameId < mesh->m_faces.m_count; frameId++) {
+            for (j = 0; j < 3; j++) {
                 short sindex = reinterpret_cast<short*>(mesh->m_faces.m_pData)[frameId * 16 + 13 + j];  // raw-offset: the original's byte-offset induction over the faces' vertex indices
                 float* vp = reinterpret_cast<float*>(static_cast<char*>(pool) + mesh->m_nVertexStride * sindex
                                      + mesh->m_nGeomBase);
                 Vector v(vp[0] * scale, vp[1] * scale, vp[2] * scale);
                 Vector r = RotateVector(v, worldOrient);
+#if KOTOR1
+                Vector a = r + worldPos;
+                Quaternion qi = -trimesh->m_pGob->m_qOrientation;
+                a = RotateVector(a - trimesh->m_pGob->m_vPosition, qi);
+#else
                 Vector a = (r + worldPos) - trimesh->m_pGob->m_vPosition;
                 a = RotateByTranspose(a, trimesh->m_pGob->m_qOrientation);
+#endif
                 outMin = VectorMin(outMin, a);
                 outMax = VectorMax(outMax, a);
             }
@@ -3984,56 +3981,13 @@ void Part::GetMinimumBoundingBox(Vector& outMin, Vector& outMax, float scale)
         scale *= m_scale.m_fScale;
     }
 
-    for (int i = 0; i < m_aChildren.m_count; i++)
+    for (i = 0; i < m_aChildren.m_count; i++)
         m_aChildren.m_pData[i]->GetMinimumBoundingBox(outMin, outMax, scale);
 }
 
 int Part::HitCheckGeom(Vector const&, Vector&, Vector*, CHitInfo*, float)
 {
     return 0;
-}
-
-void* Part::HitCheck(Vector a, Vector b, Vector* c, CHitInfo* d, float scale)
-{
-    float s = m_scale.m_fScale * scale;
-    static Vector vTemp;
-// The transformed endpoints are written back into the by-value parameters; b shares the
-// block after the scale split.
-    if (s == 1.0f) {
-        a = RotateByTranspose(a - m_vLocalPosition, m_qLocalOrientation);
-        vTemp = b - m_vLocalPosition;
-    } else {
-        Vector p = m_vLocalPosition * s;
-        a = RotateByTranspose(a - p, m_qLocalOrientation);
-        vTemp = b - p;
-    }
-    b = RotateByTranspose(vTemp, m_qLocalOrientation);
-
-    int r = HitCheckGeom(a, b, &b, d, s);
-    void* hit;
-    if (r == 0) {
-        hit = 0;
-    } else if (r == -1 && d->m_bIgnoreStartInside != 0) {
-        hit = 0;
-    } else {
-        hitpartname = Name();
-        d->m_pszHitPartName = Name();
-        hit = this;
-    }
-    for (int i = 0; i < m_aChildren.m_count; i++) {
-        void* cr = m_aChildren.m_pData[i]->HitCheck(a, b, &b, d, s);
-        if (cr) hit = cr;
-    }
-    if (hit) {
-        vTemp = RotateVector(b, m_qLocalOrientation)
-                + ((s == 1.0f) ? m_vLocalPosition : (m_vLocalPosition * s));
-        if (d) {
-            d->m_vHitNormal = RotateVector(d->m_vHitNormal, m_qLocalOrientation);
-            d->m_hitPosition = vTemp;
-        }
-        if (c) *c = vTemp;
-    }
-    return hit;
 }
 
 const char* lasthitpart(char*)
@@ -4198,6 +4152,7 @@ void Part::PostProcess(Part* part)
 
 Part* CreateInstanceTreeR(MdlNode* pNode, Gob* pGob)
 {
+    int64_t i;
     if (!pNode)
         return 0;
 
@@ -4209,7 +4164,7 @@ Part* CreateInstanceTreeR(MdlNode* pNode, Gob* pGob)
     List<Part*>* pChildren = &pPart->m_aChildren;
     pChildren->SetSize(pNode->m_listChildren.m_count);
 
-    for (int64_t i = 0; i < pNode->m_listChildren.m_count; i++) {
+    for (i = 0; i < pNode->m_listChildren.m_count; i++) {
         pChildren->m_pData[i] = CreateInstanceTreeR(pNode->m_listChildren.m_pData[i], pGob);
         pChildren->m_pData[i]->m_pParent = pPart;
     }
@@ -4256,6 +4211,7 @@ void* Part::GetAurObject()
 
 void Part::GetWorld(Vector& outPos, Quaternion& outOrient)
 {
+    Part* p;
     outPos = Vector(0.0f, 0.0f, 0.0f);
     outOrient = Quaternion();
 
@@ -4266,7 +4222,7 @@ void Part::GetWorld(Vector& outPos, Quaternion& outOrient)
         return;
     }
 
-    for (Part* p = this; p != 0; p = p->m_pParent) {
+    for (p = this; p != 0; p = p->m_pParent) {
         outPos = outPos * p->m_scale.m_fScale;
         outPos = RotateVector(outPos, p->m_qLocalOrientation);
         outPos = outPos + p->m_vLocalPosition;
@@ -4288,29 +4244,15 @@ void Part::GetLocal(Vector& outPos, Quaternion& outOrient)
         m_pParent->GetLocal(outPos, outOrient);
         fScale = m_pParent->m_scale.m_fScale;
     } else if (m_pGob != 0) {
-#if KOTOR1  // K1 rotates through the out-of-line Quaternion inverse operator
         outOrient = -m_pGob->m_qOrientation * outOrient;
         Quaternion qGobInverse = -m_pGob->m_qOrientation;
         outPos = RotateVector(outPos - m_pGob->m_vPosition, qGobInverse);
-#else
-        outOrient = Quaternion(-m_pGob->m_qOrientation.w, m_pGob->m_qOrientation.x,
-                               m_pGob->m_qOrientation.y, m_pGob->m_qOrientation.z)
-                    * outOrient;
-        outPos = RotateByTranspose(outPos - m_pGob->m_vPosition, m_pGob->m_qOrientation);
-#endif
         fScale = m_pGob->m_fObjectScale;
     }
 
-#if KOTOR1  // K1 rotates through the out-of-line Quaternion inverse operator
     outOrient = -m_qLocalOrientation * outOrient;
     Quaternion qLocalInverse = -m_qLocalOrientation;
     outPos = RotateVector(outPos - m_vLocalPosition, qLocalInverse);
-#else
-    outOrient = Quaternion(-m_qLocalOrientation.w, m_qLocalOrientation.x, m_qLocalOrientation.y,
-                           m_qLocalOrientation.z)
-                * outOrient;
-    outPos = RotateByTranspose(outPos - m_vLocalPosition, m_qLocalOrientation);
-#endif
     outPos = outPos * (1.0f / fScale);
 }
 
@@ -4560,6 +4502,7 @@ struct TriMeshPoolPair {
 PartTriMesh::PartTriMesh(MdlNode* node)
     : Part(node)
 {
+    int64_t i;
     m_pMaterial = new Material();
     m_bHasColorPool = 0;
     m_bFog = 1;
@@ -4586,7 +4529,7 @@ PartTriMesh::PartTriMesh(MdlNode* node)
 
         pDst = reinterpret_cast<TriMeshPoolPair*>(m_pafBaseUVs);
         pSrc = reinterpret_cast<const int*>(pPool + pMesh->m_nTex0Ofs + pMesh->m_nGeomBase);
-        for (int64_t i = 0; i < static_cast<short>(pMesh->m_nVertexCount); i++)
+        for (i = 0; i < static_cast<short>(pMesh->m_nVertexCount); i++)
         {
             pDst[i].a = static_cast<unsigned int>(pSrc[0]);
             pDst[i].b = static_cast<unsigned int>(pSrc[1]);
@@ -5089,9 +5032,9 @@ extern int countfaces;
 extern int enabletransform;
 
 
-static MdlNodeTriMesh* aabb_mesh __attribute__((used));
-static CHitInfo* aabb_hitinfo __attribute__((used));
-static int aabb_direction_heuristic __attribute__((used));
+static MdlNodeTriMesh* aabb_mesh;
+static CHitInfo* aabb_hitinfo;
+static int aabb_direction_heuristic;
 extern int aabb_testopposite;
 int countboxes;
 
@@ -5119,32 +5062,34 @@ int HitCheckAABBnode(AABB* aabb, const Vector& a, Vector& b, float f)
         MaxFace* face = &aabb_mesh->m_faces.m_pData[index];
         if (aabb_hitinfo->m_nMaterialMask & (1 << face->m_nMaterial)) {
             Vector verts[3];
-            Vector* pVerts = reinterpret_cast<Vector*>(aabb_mesh->m_paVertices);
-            verts[0] = pVerts[static_cast<short>(face->m_anVertIndices[0])];
-            verts[1] = pVerts[static_cast<short>(face->m_anVertIndices[1])];
-            verts[2] = pVerts[static_cast<short>(face->m_anVertIndices[2])];
+            float* pVerts = aabb_mesh->m_paVertices;
+            float* p0 = &pVerts[static_cast<short>(face->m_anVertIndices[0]) * 3];
+            verts[0] = Vector(p0[0], p0[1], p0[2]);
+            float* p1 = &pVerts[static_cast<short>(face->m_anVertIndices[1]) * 3];
+            verts[1] = Vector(p1[0], p1[1], p1[2]);
+            float* p2 = &pVerts[static_cast<short>(face->m_anVertIndices[2]) * 3];
+            verts[2] = Vector(p2[0], p2[1], p2[2]);
             if (polyhit(verts, 3, face->Normal(), face->m_fPlaneDist, a, b, &b)) {
                 aabb_hitinfo->ClearOutput();
+                aabb_hitinfo->m_vHitNormal = face->Normal();
                 aabb_hitinfo->m_nHitFaceIndex = index;
                 aabb_hitinfo->m_nHitMaterialBit = 1 << face->m_nMaterial;
-                aabb_hitinfo->m_vHitNormal = face->Normal();
-                aabb_hitinfo->m_hitPosition = b;
                 aabb_hitinfo->m_vLocalHitPosition = b;
+                aabb_hitinfo->m_hitPosition = b;
                 return 1;
             }
         }
         return 0;
     }
 
-    int m = aabb->m_nDir & aabb_direction_heuristic;
     int r;
     if (aabb_testopposite) {
-        if (m != 0) {
+        if ((aabb_direction_heuristic & aabb->m_nDir) != 0) {
             r = HitCheckAABBnode(aabb->pChild1, a, b, f);
             return r + HitCheckAABBnode(aabb->pChild0, a, b, f);
         }
     } else {
-        if (m == 0) {
+        if ((aabb_direction_heuristic & aabb->m_nDir) == 0) {
             r = HitCheckAABBnode(aabb->pChild1, a, b, f);
             return r + HitCheckAABBnode(aabb->pChild0, a, b, f);
         }
@@ -5169,6 +5114,52 @@ int PartAABB::HitCheckGeom(const Vector& p1, Vector& p2, Vector* pOut, CHitInfo*
     if (pOut && result)
         *pOut = p2;
     return result;
+}
+
+void* Part::HitCheck(Vector a, Vector b, Vector* c, CHitInfo* d, float scale)
+{
+    int i;
+    float s = m_scale.m_fScale * scale;
+    static Vector vTemp;
+// The transformed endpoints are written back into the by-value parameters; b shares the
+// block after the scale split.
+    if (s == 1.0f) {
+        vTemp = a - m_vLocalPosition;
+        a = RotateByTranspose(vTemp, m_qLocalOrientation);
+        vTemp = b - m_vLocalPosition;
+    } else {
+        Vector p = m_vLocalPosition * s;
+        vTemp = a - p;
+        a = RotateByTranspose(vTemp, m_qLocalOrientation);
+        vTemp = b - p;
+    }
+    b = RotateByTranspose(vTemp, m_qLocalOrientation);
+
+    int r = HitCheckGeom(a, b, &b, d, s);
+    void* hit;
+    if (r == 0) {
+        hit = 0;
+    } else if (r == -1 && d->m_bIgnoreStartInside != 0) {
+        hit = 0;
+    } else {
+        hitpartname = Name();
+        d->m_pszHitPartName = Name();
+        hit = this;
+    }
+    for (i = 0; i < m_aChildren.m_count; i++) {
+        void* cr = m_aChildren.m_pData[i]->HitCheck(a, b, &b, d, s);
+        if (cr) hit = cr;
+    }
+    if (hit) {
+        vTemp = RotateVector(b, m_qLocalOrientation)
+                + ((s == 1.0f) ? m_vLocalPosition : (m_vLocalPosition * s));
+        if (d) {
+            d->m_vHitNormal = RotateVector(d->m_vHitNormal, m_qLocalOrientation);
+            d->m_hitPosition = vTemp;
+        }
+        if (c) *c = vTemp;
+    }
+    return hit;
 }
 
 void* PartAABB::AsPartAABB() { return this; }

@@ -1,6 +1,7 @@
 // OpenGL renderer core.
 
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "port/aslglapi.h"
 #include "port/sdlapi.h"
 #include "port/win32api.h"
@@ -344,10 +345,12 @@ float g_fIosDistortOffsetV __attribute__((visibility("hidden"))) = 2.4f;
 #endif
 #if KOTOR1  // K1: file-local and read from memory; nothing writes it, so the bloom term is 0
 static volatile float g_fIosBloomAmount;
-#else
-float g_fIosBloomAmount    __attribute__((visibility("hidden")));
 #endif
+#if !KOTOR1 && defined(__arm__)  // K2 armv7: file-local, merged with the post-process statics
+static ImposterTable manRefImposter;
+#else
 __attribute__((visibility("hidden"))) ImposterTable manRefImposter;
+#endif
 #if KOTOR1
 float g_afIosPostParams[4] __attribute__((visibility("hidden"))) = { 0.6f, 1.9f, 1.0f, 3.0f };
 #endif
@@ -550,7 +553,7 @@ unsigned int RequestPoolManagerSys::RequestPoolGeneric(Aurora::AuroraBufferReque
     memcpy(paPoolData, m_apPoolData, sizeof(char*) * m_nNumPools);
     if (m_apPoolData)
         delete[] m_apPoolData;
-    memset(panPoolSize, 0, sizeof(unsigned int) * nNewNumPools);
+    memset(panPoolSize, 0, sizeof(unsigned int) * (m_nNumPools * 2));
     memcpy(panPoolSize, m_anPoolSize, sizeof(unsigned int) * m_nNumPools);
     if (m_anPoolSize)
         delete[] m_anPoolSize;
@@ -767,6 +770,19 @@ void RequestPoolManagerVBO::ResizePool(unsigned int nPool, unsigned int nSize)
 {
     if (nPool == static_cast<unsigned int>(-1))
         return;
+#ifdef K2_FIX_ENGINE_BUGS
+    char* pData = new char[nSize];
+    memset(pData, 0, nSize);  // idiom-exempt: a runtime byte count
+    if (m_apBufferData[nPool])
+    {
+        memcpy(pData, m_apBufferData[nPool], m_anBufferSize[nPool] < nSize ? m_anBufferSize[nPool] : nSize);  // idiom-exempt: a runtime byte count
+        delete[] static_cast<char*>(m_apBufferData[nPool]);
+    }
+    m_apBufferData[nPool] = pData;
+    m_anBufferSize[nPool] = nSize;
+    ASLgl::glBindBufferARB(m_anBufferTarget[nPool], m_anBufferID[nPool]);
+    ASLgl::glBufferDataARB(m_anBufferTarget[nPool], nSize, pData, GL_DYNAMIC_DRAW);
+#else
     ASLgl::glBindBufferARB(m_anBufferTarget[nPool],
                            m_anBufferID[nPool]);
     int nOldSize;
@@ -786,6 +802,7 @@ void RequestPoolManagerVBO::ResizePool(unsigned int nPool, unsigned int nSize)
     m_apBufferData[nPool] = 0;
     m_anBufferSize[nPool] = nSize;
     delete[] pTemp;
+#endif
 }
 
 // Backs up every live buffer's byte size, then destroys the buffer.
@@ -994,6 +1011,7 @@ unsigned int GLRender::GetPoolSize(unsigned int nPool)
 
 int GLRender::GetAvailableTextureMemory()
 {
+    uint64_t i;
     int nCount = 0;
     cm_nGLCurrentTID[cm_uiCurrentStage] = 0;
     if (!junk)
@@ -1013,7 +1031,7 @@ int GLRender::GetAvailableTextureMemory()
         }
     }
     junk = 1;
-    for (uint64_t i = 0; i < 1000; i++)
+    for (i = 0; i < 1000; i++)
     {
         int nResident = -1;
         ASLgl::glBindTexture(GL_TEXTURE_2D, s_anProbeTextures[i]);
@@ -1335,103 +1353,6 @@ void GLRender::FrameBufferModificationPixelShadersARB(unsigned int nMode, unsign
 #if KOTOR1 // K1: GL_TEXTURE_2D rectangle target, static overbrighten vectors, no dream arm
     switch (nMode)
     {
-    case kFBShaderFlare:
-        android_port_glActiveTextureARB(GL_TEXTURE0);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        ASLgl::glBindTexture(GL_TEXTURE_2D, a);
-        ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP);
-        ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);
-        ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        android_port_glActiveTextureARB(GL_TEXTURE1);
-        ASLgl::glEnable(GL_TEXTURE_1D);
-        ASLgl::glBindTexture(GL_TEXTURE_1D, b);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        android_port_glActiveTextureARB(GL_TEXTURE2);
-        ASLgl::glEnable(GL_TEXTURE_1D);
-        ASLgl::glBindTexture(GL_TEXTURE_1D, c);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        android_port_glActiveTextureARB(GL_TEXTURE3);
-        ASLgl::glEnable(GL_TEXTURE_1D);
-        ASLgl::glBindTexture(GL_TEXTURE_1D, d);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        android_port_glActiveTextureARB(GL_TEXTURE0);
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nPerPixelFlareShaderARB);
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 0, s_afOverbrightenBasisR);
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, s_afOverbrightenBasisG);
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 2, s_afOverbrightenBasisB);
-        break;
-    case kFBShaderOff:
-        ASLgl::glDisable(GL_FRAGMENT_PROGRAM_ARB);
-        android_port_glActiveTextureARB(GL_TEXTURE0);
-        ASLgl::glDisable(GL_TEXTURE_2D);
-        ASLgl::glDisable(GL_TEXTURE_2D);
-        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
-        android_port_glActiveTextureARB(GL_TEXTURE1);
-        ASLgl::glDisable(GL_TEXTURE_1D);
-        ASLgl::glDisable(GL_TEXTURE_2D);
-        ASLgl::glDisable(GL_TEXTURE_2D);
-        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
-        ASLgl::glBindTexture(GL_TEXTURE_1D, 0);
-        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
-        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
-        android_port_glActiveTextureARB(GL_TEXTURE2);
-        ASLgl::glDisable(GL_TEXTURE_2D);
-        ASLgl::glDisable(GL_TEXTURE_1D);
-        ASLgl::glDisable(GL_TEXTURE_2D);
-        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
-        ASLgl::glBindTexture(GL_TEXTURE_1D, 0);
-        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
-        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
-        android_port_glActiveTextureARB(GL_TEXTURE3);
-        ASLgl::glDisable(GL_TEXTURE_2D);
-        ASLgl::glDisable(GL_TEXTURE_1D);
-        ASLgl::glDisable(GL_TEXTURE_2D);
-        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
-        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
-        ASLgl::glBindTexture(GL_TEXTURE_1D, 0);
-        ASLgl::glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
-        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
-        android_port_glActiveTextureARB(GL_TEXTURE0);
-        break;
-    case kFBShaderDecal:
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nDecalShaderARB);
-        break;
-    case kFBShaderDecal4:
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_n4DecalShaderARB);
-        break;
-    case kFBShaderSaturation:
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 3, s_afSaturationBasisR);
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 4, s_afSaturationBasisG);
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 5, s_afSaturationBasisB);
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nSaturationShaderARB);
-        break;
-    case kFBShaderFilmNoise:
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nFilmNoiseShaderARB);
-        break;
-    case kFBShaderForceDistortion:
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nForceDistortionShaderARB);
-        break;
-    case kFBShaderAccumulationBlur:
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nAccumulationBlurShaderARB);
-        break;
-    case kFBShaderSoftShadow:
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nSoftShadowShaderARB);
-        break;
     case kFBShaderOverbrighten:
     {
         android_port_glActiveTextureARB(GL_TEXTURE0);
@@ -1470,6 +1391,103 @@ void GLRender::FrameBufferModificationPixelShadersARB(unsigned int nMode, unsign
         ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 2, afBlue);
         break;
     }
+    case kFBShaderFlare:
+        android_port_glActiveTextureARB(GL_TEXTURE0);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        ASLgl::glBindTexture(GL_TEXTURE_2D, a);
+        ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP);
+        ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);
+        ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        android_port_glActiveTextureARB(GL_TEXTURE1);
+        ASLgl::glEnable(GL_TEXTURE_1D);
+        ASLgl::glBindTexture(GL_TEXTURE_1D, b);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        android_port_glActiveTextureARB(GL_TEXTURE2);
+        ASLgl::glEnable(GL_TEXTURE_1D);
+        ASLgl::glBindTexture(GL_TEXTURE_1D, c);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        android_port_glActiveTextureARB(GL_TEXTURE3);
+        ASLgl::glEnable(GL_TEXTURE_1D);
+        ASLgl::glBindTexture(GL_TEXTURE_1D, d);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        android_port_glActiveTextureARB(GL_TEXTURE0);
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nPerPixelFlareShaderARB);
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 0, s_afOverbrightenBasisR);
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, s_afOverbrightenBasisG);
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 2, s_afOverbrightenBasisB);
+        break;
+    case kFBShaderOff:
+        ASLgl::glDisable(GL_FRAGMENT_PROGRAM_ARB);
+        android_port_glActiveTextureARB(GL_TEXTURE0);
+        ASLgl::glDisable(GL_TEXTURE_2D);
+        ASLgl::glDisable(GL_TEXTURE_2D);
+        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
+        android_port_glActiveTextureARB(GL_TEXTURE1);
+        ASLgl::glDisable(GL_TEXTURE_1D);
+        ASLgl::glDisable(GL_TEXTURE_2D);
+        ASLgl::glDisable(GL_TEXTURE_2D);
+        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
+        ASLgl::glBindTexture(GL_TEXTURE_1D, 0);
+        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
+        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
+        android_port_glActiveTextureARB(GL_TEXTURE2);
+        ASLgl::glDisable(GL_TEXTURE_2D);
+        ASLgl::glDisable(GL_TEXTURE_1D);
+        ASLgl::glDisable(GL_TEXTURE_2D);
+        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
+        ASLgl::glBindTexture(GL_TEXTURE_1D, 0);
+        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
+        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
+        android_port_glActiveTextureARB(GL_TEXTURE3);
+        ASLgl::glDisable(GL_TEXTURE_2D);
+        ASLgl::glDisable(GL_TEXTURE_1D);
+        ASLgl::glDisable(GL_TEXTURE_2D);
+        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
+        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
+        ASLgl::glBindTexture(GL_TEXTURE_1D, 0);
+        ASLgl::glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
+        android_port_glActiveTextureARB(GL_TEXTURE0);
+        break;
+    case kFBShaderDecal:
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nDecalShaderARB);
+        break;
+    case kFBShaderDecal4:
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_n4DecalShaderARB);
+        break;
+    case kFBShaderSaturation:
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 3, s_afSaturationBasisR);
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 4, s_afSaturationBasisG);
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 5, s_afSaturationBasisB);
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nSaturationShaderARB);
+        break;
+    case kFBShaderFilmNoise:
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nFilmNoiseShaderARB);
+        break;
+    case kFBShaderForceDistortion:
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nForceDistortionShaderARB);
+        break;
+    case kFBShaderAccumulationBlur:
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nAccumulationBlurShaderARB);
+        break;
+    case kFBShaderSoftShadow:
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nSoftShadowShaderARB);
+        break;
     case kFBShaderDecalRect:
         ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nDecalShaderRectARB);
@@ -1478,6 +1496,44 @@ void GLRender::FrameBufferModificationPixelShadersARB(unsigned int nMode, unsign
 #else
     switch (nMode)
     {
+    case kFBShaderOverbrighten:
+    {
+        ASLgl::glActiveTextureARB(GL_TEXTURE0);
+        ASLgl::glEnable(GL_TEXTURE_RECTANGLE);
+        ASLgl::glBindTexture(GL_TEXTURE_RECTANGLE, a);
+        ASLgl::glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_WRAP_S, GL_CLAMP);
+        ASLgl::glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_WRAP_T, GL_CLAMP);
+        ASLgl::glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        ASLgl::glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        ASLgl::glActiveTextureARB(GL_TEXTURE1);
+        ASLgl::glEnable(GL_TEXTURE_1D);
+        ASLgl::glBindTexture(GL_TEXTURE_1D, b);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        ASLgl::glActiveTextureARB(GL_TEXTURE2);
+        ASLgl::glEnable(GL_TEXTURE_1D);
+        ASLgl::glBindTexture(GL_TEXTURE_1D, c);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        ASLgl::glActiveTextureARB(GL_TEXTURE3);
+        ASLgl::glEnable(GL_TEXTURE_1D);
+        ASLgl::glBindTexture(GL_TEXTURE_1D, d);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        ASLgl::glActiveTextureARB(GL_TEXTURE0);
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nOverbrightenShaderARB);
+        float afRed[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
+        float afGreen[4] = { 0.0f, 1.0f, 0.0f, 0.0f };
+        float afBlue[4] = { 0.0f, 0.0f, 1.0f, 0.0f };
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 0, afRed);
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, afGreen);
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 2, afBlue);
+        break;
+    }
     case kFBShaderFlare:
         ASLgl::glActiveTextureARB(GL_TEXTURE0);
         ASLgl::glEnable(GL_TEXTURE_RECTANGLE);
@@ -1575,44 +1631,6 @@ void GLRender::FrameBufferModificationPixelShadersARB(unsigned int nMode, unsign
         ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nSoftShadowShaderARB);
         break;
-    case kFBShaderOverbrighten:
-    {
-        ASLgl::glActiveTextureARB(GL_TEXTURE0);
-        ASLgl::glEnable(GL_TEXTURE_RECTANGLE);
-        ASLgl::glBindTexture(GL_TEXTURE_RECTANGLE, a);
-        ASLgl::glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_WRAP_S, GL_CLAMP);
-        ASLgl::glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_WRAP_T, GL_CLAMP);
-        ASLgl::glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        ASLgl::glActiveTextureARB(GL_TEXTURE1);
-        ASLgl::glEnable(GL_TEXTURE_1D);
-        ASLgl::glBindTexture(GL_TEXTURE_1D, b);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        ASLgl::glActiveTextureARB(GL_TEXTURE2);
-        ASLgl::glEnable(GL_TEXTURE_1D);
-        ASLgl::glBindTexture(GL_TEXTURE_1D, c);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        ASLgl::glActiveTextureARB(GL_TEXTURE3);
-        ASLgl::glEnable(GL_TEXTURE_1D);
-        ASLgl::glBindTexture(GL_TEXTURE_1D, d);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        ASLgl::glActiveTextureARB(GL_TEXTURE0);
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nOverbrightenShaderARB);
-        float afRed[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
-        float afGreen[4] = { 0.0f, 1.0f, 0.0f, 0.0f };
-        float afBlue[4] = { 0.0f, 0.0f, 1.0f, 0.0f };
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 0, afRed);
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, afGreen);
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 2, afBlue);
-        break;
-    }
     case kFBShaderDreamDistort:
         ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
         ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 7, s_afDreamDistortParam);
@@ -1917,6 +1935,7 @@ float aquadraticterm = 0.5f;
 // Sets up the non-ARB framebuffer path: six downsampling pbuffers, three ramps and the distortion program.
 void GLRender::InitializeFrameBufferModifications()
 {
+    int i;
 #if KOTOR1 // K1: only the ARB path
     if (AuroraUseARBShaders())
         InitializeFrameBufferModificationsARB();
@@ -1974,11 +1993,11 @@ void GLRender::InitializeFrameBufferModifications()
         unsigned int anGreenOverbrighten[256];
         unsigned int anBlueOverbrighten[256];
 
-        for (int i = 0; i < 256; i++)
+        for (i = 0; i < 256; i++)
             anRed[i] = (i < 234) ? 0 : static_cast<unsigned int>((static_cast<float>(i - 234) / 21.0f) * 255.0f * 0.7f);
-        for (int i = 0; i < 256; i++)
+        for (i = 0; i < 256; i++)
             anGreen[i] = (i < 216) ? 0 : (static_cast<unsigned int>((static_cast<float>(i - 216) / 39.0f) * 255.0f * 0.7f) << 8);
-        for (int i = 0; i < 256; i++)
+        for (i = 0; i < 256; i++)
             anBlue[i] = (i < 216) ? 0 : (static_cast<unsigned int>((static_cast<float>(i - 216) / 39.0f) * 255.0f * 0.7f) << 16);
 
         ASLgl::glGenTextures(1, &cm_nRedTexture);
@@ -2005,7 +2024,7 @@ void GLRender::InitializeFrameBufferModifications()
         ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
         cm_bPBuffersAllocated = true;
-        for (int i = 0; i < 6; i++)
+        for (i = 0; i < 6; i++)
         {
             cm_hConvolutionPBuffer[i] = 0;
             cm_hConvolutionHDC[i] = 0;
@@ -2113,17 +2132,17 @@ void GLRender::InitializeFrameBufferModifications()
         AurGetVertexProgramARBError(szForceDistortProg);
 
         float fQuadraticTerm = aquadraticterm * 4.0f;
-        for (int i = 0; i < 256; i++)
+        for (i = 0; i < 256; i++)
         {
             float f = static_cast<float>(i) / 255.0f;
             anRedOverbrighten[i] = (static_cast<unsigned int>((f < 0.5f ? f * f * fQuadraticTerm : sqrtf((f - 0.5f) * 0.5f) + 0.5f) * 255.0f));
         }
-        for (int i = 0; i < 256; i++)
+        for (i = 0; i < 256; i++)
         {
             float f = static_cast<float>(i) / 255.0f;
             anGreenOverbrighten[i] = (static_cast<unsigned int>((f < 0.5f ? f * f * fQuadraticTerm : sqrtf((f - 0.5f) * 0.5f) + 0.5f) * 255.0f) << 8);
         }
-        for (int i = 0; i < 256; i++)
+        for (i = 0; i < 256; i++)
         {
             float f = static_cast<float>(i) / 255.0f;
             anBlueOverbrighten[i] = (static_cast<unsigned int>((f < 0.5f ? f * f * fQuadraticTerm : sqrtf((f - 0.5f) * 0.5f) + 0.5f) * 255.0f) << 16);
@@ -2169,11 +2188,11 @@ void GLRender::InitializeFrameBufferModifications()
         unsigned int anGreenOverbrighten[256];
         unsigned int anBlueOverbrighten[256];
 
-        for (int i = 0; i < 256; i++)
+        for (i = 0; i < 256; i++)
             anRed[i] = (i < 234) ? 0 : static_cast<unsigned int>((static_cast<float>(i - 234) / 21.0f) * 255.0f * 0.7f);
-        for (int i = 0; i < 256; i++)
+        for (i = 0; i < 256; i++)
             anGreen[i] = (i < 216) ? 0 : (static_cast<unsigned int>((static_cast<float>(i - 216) / 39.0f) * 255.0f * 0.7f) << 8);
-        for (int i = 0; i < 256; i++)
+        for (i = 0; i < 256; i++)
             anBlue[i] = (i < 216) ? 0 : (static_cast<unsigned int>((static_cast<float>(i - 216) / 39.0f) * 255.0f * 0.7f) << 16);
 
         ASLgl::glGenTextures(1, &cm_nRedTexture);
@@ -2200,7 +2219,7 @@ void GLRender::InitializeFrameBufferModifications()
         ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
         cm_bPBuffersAllocated = true;
-        for (int i = 0; i < 6; i++)
+        for (i = 0; i < 6; i++)
         {
             cm_hConvolutionPBuffer[i] = 0;
             cm_hConvolutionHDC[i] = 0;
@@ -2301,17 +2320,17 @@ void GLRender::InitializeFrameBufferModifications()
         AurGetVertexProgramARBError(szForceDistortProg);
 
         float fQuadraticTerm = aquadraticterm * 4.0f;
-        for (int i = 0; i < 256; i++)
+        for (i = 0; i < 256; i++)
         {
             float f = static_cast<float>(i) / 255.0f;
             anRedOverbrighten[i] = (static_cast<unsigned int>((f < 0.5f ? f * f * fQuadraticTerm : sqrtf((f - 0.5f) * 0.5f) + 0.5f) * 255.0f));
         }
-        for (int i = 0; i < 256; i++)
+        for (i = 0; i < 256; i++)
         {
             float f = static_cast<float>(i) / 255.0f;
             anGreenOverbrighten[i] = (static_cast<unsigned int>((f < 0.5f ? f * f * fQuadraticTerm : sqrtf((f - 0.5f) * 0.5f) + 0.5f) * 255.0f) << 8);
         }
-        for (int i = 0; i < 256; i++)
+        for (i = 0; i < 256; i++)
         {
             float f = static_cast<float>(i) / 255.0f;
             anBlueOverbrighten[i] = (static_cast<unsigned int>((f < 0.5f ? f * f * fQuadraticTerm : sqrtf((f - 0.5f) * 0.5f) + 0.5f) * 255.0f) << 16);
@@ -2554,19 +2573,14 @@ void GLRender::SetViewTransform(Vector& vPosition, Quaternion& qRotation)
     {
         float aMatrix[16];
         Vector vZero(0.0f, 0.0f, 0.0f);
-#if KOTOR1 // K1: the out-of-line unary minus
         Quaternion qNeg = -qRotation;
-#else
-        Quaternion qNeg(-qRotation.w, qRotation.x, qRotation.y, qRotation.z);
-#endif
         MakeMatrix4x4(aMatrix, vZero, qNeg);
         ASLgl::glMultMatrixf(aMatrix);
     }
     else
     {
-        float fAngle = qRotation.angle();
         Vector vAxis = qRotation.axis();
-        ASLgl::glRotatef(fAngle * -57.295776f, vAxis.x, vAxis.y, vAxis.z);
+        ASLgl::glRotatef(qRotation.angle() * -57.295776f, vAxis.x, vAxis.y, vAxis.z);
     }
     ASLgl::glTranslatef(-vPosition.x, -vPosition.y, -vPosition.z);
 }
@@ -3842,6 +3856,7 @@ void GLRender::InitRenderSystem()
 // pbuffer.
 void GLRender::Shutdown(int nFlag)
 {
+    int i;
 #if KOTOR1 // K1: no pool backup, no GL object deletes beyond the textures, no FBOs or ARB programs
     if (cm_hSoftShadowHDC != 0)
     {
@@ -3897,7 +3912,7 @@ void GLRender::Shutdown(int nFlag)
     if (cm_bPBuffersAllocated)
     {
         int bFrameBufferModsATI = AurATIFrameBufferModificationsAvailable();
-        for (int i = 0; i < 6; i++)
+        for (i = 0; i < 6; i++)
         {
             cm_hConvolutionHDC[i] = 0;
             cm_hConvolutionHGLRC[i] = 0;
@@ -4033,7 +4048,7 @@ void GLRender::Shutdown(int nFlag)
     if (cm_bPBuffersAllocated)
     {
         int bFrameBufferModsATI = AurATIFrameBufferModificationsAvailable();
-        for (int i = 0; i < 6; i++)
+        for (i = 0; i < 6; i++)
         {
             ASLgl::glDeleteTextures(1, &cm_nConvolutionRenderTexture[i]);
             cm_hConvolutionHDC[i] = 0;
@@ -4569,7 +4584,7 @@ void GLRender::FrameBufferModifications(uint64_t nFlags)
     }
 
     bool bBlurred = false;
-    if (!g_ForceSight && (nFlags & kFBPassSpeedBlur) && visualizepass6 && m_bSpeedBlurEnabled)
+    if (!g_ForceSight && (nFlags & kFBPassSpeedBlur) && m_bSpeedBlurEnabled && visualizepass6)
     {
         ASLgl::glActiveTextureARB(GL_TEXTURE0);
         ASLgl::glEnable(GL_TEXTURE_RECTANGLE);
@@ -4715,7 +4730,7 @@ void GLRender::FrameBufferModificationsARB(uint64_t nFlags)
     ASLgl::glPushMatrix();
     ASLgl::glLoadIdentity();
 
-    bool bPass = (nFlags & kFBPassSpeedBlur) != 0;
+    int bPass = (nFlags & kFBPassSpeedBlur) != 0;
     if (!cm_bFirstFrameBufferFrame && bPass && visualizepass6 && m_bSpeedBlurEnabled
         && s_bSpeedBlurApplied == 1)
     {
@@ -4898,7 +4913,7 @@ void GLRender::FrameBufferModificationsATI(uint64_t nFlags)
     }
 
     bool bBlurred = false;
-    if (!g_ForceSight && (nFlags & kFBPassSpeedBlur) && visualizepass6 && m_bSpeedBlurEnabled)
+    if (!g_ForceSight && (nFlags & kFBPassSpeedBlur) && m_bSpeedBlurEnabled && visualizepass6)
     {
         ASLgl::glEnable(GL_TEXTURE_2D);
         ASLgl::glBindTexture(GL_TEXTURE_2D, cm_nTargetTexture);
@@ -4952,7 +4967,7 @@ void GLRender::FrameBufferModificationsATI(uint64_t nFlags)
         RenderForceDistortionATI(cm_nTargetTexture);
     }
 
-    if (visualizepass3 && m_bScanNoiseEnabled && (nFlags & kFBPassNoise) && cm_pFilmNoiseTexture != 0
+    if (m_bScanNoiseEnabled && visualizepass3 && (nFlags & kFBPassNoise) && cm_pFilmNoiseTexture != 0
         && !cm_pFilmNoiseTexture->IsNull())
     {
         ASLgl::glActiveTextureARB(GL_TEXTURE0);
@@ -4964,7 +4979,7 @@ void GLRender::FrameBufferModificationsATI(uint64_t nFlags)
         RenderOverlayFilmNoiseATI(cm_nTargetTexture, true);
     }
 
-    if (visualizepass7 && m_bFilmNoiseEnabled && (nFlags & kFBPassNoise) && cm_pFilmNoiseTexture != 0
+    if (m_bFilmNoiseEnabled && visualizepass7 && (nFlags & kFBPassNoise) && cm_pFilmNoiseTexture != 0
         && !cm_pFilmNoiseTexture->IsNull())
     {
         ASLgl::glActiveTextureARB(GL_TEXTURE0);
@@ -5031,6 +5046,7 @@ void GLRender::FrameBufferModificationsATI(uint64_t nFlags)
 // Draws the ping-pong blur composite. Unit 0 is the accumulation pbuffer, unit 1 the scene target.
 void GLRender::RenderAccumulationBlur(unsigned int nTexture)
 {
+    int i;
     K2_UNUSED(nTexture);
 #if !KOTOR1 // K1: an empty body
     ASLgl::glDisable(GL_DEPTH_TEST);
@@ -5053,7 +5069,7 @@ void GLRender::RenderAccumulationBlur(unsigned int nTexture)
     ASLgl::glDisable(GL_LIGHTING);
     ASLgl::glBegin(7);
 
-    for (int i = 0; i < 4; i++)
+    for (i = 0; i < 4; i++)
     {
         ASLgl::glColor4f(1.0f, 0.0f, 1.0f, 1.0f);
         ASLgl::glActiveTextureARB(GL_TEXTURE0);
@@ -5413,6 +5429,7 @@ void GLRender::RenderOverlayFilmNoiseATI(unsigned int nTexture, bool bScanNoise)
 // blit.
 void GLRender::RenderOverlayConvolution(unsigned int nTexture)
 {
+    int i;
     K2_UNUSED(nTexture);
 #if !KOTOR1 // K1: an empty body
     GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendOne);
@@ -5431,7 +5448,7 @@ void GLRender::RenderOverlayConvolution(unsigned int nTexture)
     ASLgl::glDisable(GL_DEPTH_TEST);
     GLRender::Disable(Aurora::kCapLighting);
     ASLgl::glBegin(7);
-    for (int i = 0; i < 4; i++)
+    for (i = 0; i < 4; i++)
     {
         ASLgl::glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
         ASLgl::glTexCoord2f((i < 2) ? 0.0f : static_cast<float>(g_nScreenWidth),
@@ -5475,7 +5492,7 @@ void GLRender::RenderOverlayConvolution(unsigned int nTexture)
     ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     ASLgl::glBegin(7);
-    for (int i = 0; i < 4; i++)
+    for (i = 0; i < 4; i++)
     {
         ASLgl::glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
         ASLgl::glTexCoord2f((i < 2) ? 0.0f : 1.0f, (i == 0 || i == 3) ? 1.0f : 0.0f);
@@ -5494,6 +5511,7 @@ void GLRender::RenderOverlayConvolution(unsigned int nTexture)
 // The ARB-shader build of the convolution composite.
 void GLRender::RenderOverlayConvolutionATI(unsigned int nTexture)
 {
+    int i;
 #if KOTOR1
     K2_UNUSED(nTexture);
 #endif
@@ -5526,7 +5544,7 @@ void GLRender::RenderOverlayConvolutionATI(unsigned int nTexture)
     float fU = static_cast<float>(g_nScreenWidth) / static_cast<float>(cm_nScreenWidthPow2);
     float fV = static_cast<float>(g_nScreenHeight) / static_cast<float>(cm_nScreenHeightPow2);
     ASLgl::glBegin(7);
-    for (int i = 0; i < 4; i++)
+    for (i = 0; i < 4; i++)
     {
         ASLgl::glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
         ASLgl::glMultiTexCoord2fARB(GL_TEXTURE0, (i < 2) ? 0.0f : fU, (i == 0 || i == 3) ? fV : 0.0f);
@@ -5572,7 +5590,7 @@ void GLRender::RenderOverlayConvolutionATI(unsigned int nTexture)
     ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     FrameBufferModificationPixelShadersATI(kFBShaderDecal,  0, 0, 0, 0);
     ASLgl::glBegin(7);
-    for (int i = 0; i < 4; i++)
+    for (i = 0; i < 4; i++)
     {
         ASLgl::glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
         ASLgl::glTexCoord2f((i < 2) ? 0.0f : 1.0f, (i == 0 || i == 3) ? 1.0f : 0.0f);
@@ -5695,6 +5713,8 @@ void GLRender::BloomFilterATI(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fH
                               HPBUFFERARB__* pPBuffer, unsigned int nTexture, float fSize,
                               int bSoftShadow)
 {
+    int nCorner;
+    int nIndex;
     FrameBufferModificationPixelShadersATI(kFBShaderOff,  0, 0, 0, 0);
     wglMakeContextCurrentARB(hDC, hDC, hGLRC);
     ASLgl::glEnable(GL_BLEND);
@@ -5750,7 +5770,7 @@ void GLRender::BloomFilterATI(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fH
 
     int nRow = 0;
     int nCol = 0;
-    for (int nIndex = 0; nIndex < 25; nIndex += 4)
+    for (nIndex = 0; nIndex < 25; nIndex += 4)
     {
         int nRow1 = (nRow + 1) % 5;
         int nCol1 = nCol + ((nRow + 1) > 4);
@@ -5764,7 +5784,7 @@ void GLRender::BloomFilterATI(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fH
         float fU3 = static_cast<float>(nCol3), fV3 = static_cast<float>(nRow3);
 
         ASLgl::glBegin(7);
-        for (int nCorner = 0; nCorner < 4; nCorner++)
+        for (nCorner = 0; nCorner < 4; nCorner++)
         {
             float fTexOffset = 0.0f;
 
@@ -5837,6 +5857,8 @@ void GLRender::BloomFilter(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fHeig
                            HPBUFFERARB__* pPBuffer, unsigned int nTexture, float fSize,
                            int bSoftShadow)
 {
+    int nCorner;
+    int nIndex;
     __asm__ __volatile__("" : : "r"(bSoftShadow));  // idiom-exempt: RenderOverlayConvolution + FinishSoftShadows MATCH
 #if defined(_MSC_VER) && !defined(__clang__)
     K2_UNUSED(bSoftShadow);   // cl.exe has no GNU asm: the barrier above is compiled away
@@ -5890,7 +5912,7 @@ void GLRender::BloomFilter(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fHeig
 
     int nRow = 0;
     int nCol = 0;
-    for (int nIndex = 0; nIndex < 25; nIndex += 4)
+    for (nIndex = 0; nIndex < 25; nIndex += 4)
     {
         int nRow1 = (nRow + 1) % 5;
         int nCol1 = nCol + ((nRow + 1) > 4);
@@ -5904,7 +5926,7 @@ void GLRender::BloomFilter(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fHeig
         float fU3 = static_cast<float>(nCol3), fV3 = static_cast<float>(nRow3);
 
         ASLgl::glBegin(7);
-        for (int nCorner = 0; nCorner < 4; nCorner++)
+        for (nCorner = 0; nCorner < 4; nCorner++)
         {
             float fTexOffset = 0.0f;
 
@@ -5974,6 +5996,8 @@ void GLRender::BloomFilterFromTexture(void* hDC, void* hGLRC, float fWidth, floa
 void GLRender::BloomFilterFromTexture(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fHeight,
                                       unsigned int nTexture, float fSizeU, float fSizeV)
 {
+    int nCorner;
+    int nIndex;
     K2_UNUSED(hDC); K2_UNUSED(hGLRC);
     GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendOne);
 
@@ -6010,7 +6034,7 @@ void GLRender::BloomFilterFromTexture(HDC__* hDC, HGLRC__* hGLRC, float fWidth, 
 
     int nRow = 0;
     int nCol = 0;
-    for (int nIndex = 0; nIndex < 25; nIndex += 4)
+    for (nIndex = 0; nIndex < 25; nIndex += 4)
     {
         int nRow1 = (nRow + 1) % 5;
         int nCol1 = nCol + ((nRow + 1) > 4);
@@ -6024,7 +6048,7 @@ void GLRender::BloomFilterFromTexture(HDC__* hDC, HGLRC__* hGLRC, float fWidth, 
         float fU3 = static_cast<float>(nCol3), fV3 = static_cast<float>(nRow3);
 
         ASLgl::glBegin(7);
-        for (int nCorner = 0; nCorner < 4; nCorner++)
+        for (nCorner = 0; nCorner < 4; nCorner++)
         {
             float fTexOffset = 0.0f;
 
@@ -6132,7 +6156,8 @@ void GLRender::BloomFilterFromTextureATI(HDC__* hDC, HGLRC__* hGLRC, float fWidt
 
     int nRow = 0;
     int nCol = 0;
-    for (int nIndex = 0; nIndex < 25; nIndex += 4)
+    int nIndex;
+    for (nIndex = 0; nIndex < 25; nIndex += 4)
     {
         int nRow1 = (nRow + 1) % 5;
         int nCol1 = nCol + ((nRow + 1) > 4);
@@ -6232,6 +6257,9 @@ void GLRender::BloomFilterARB(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fH
                               HPBUFFERARB__* pPBuffer, unsigned int nTexture, float fSize,
                               int bSoftShadow)
 {
+    int nCorner;
+    int k;
+    int nIndex;
     K2_UNUSED(hDC); K2_UNUSED(hGLRC); K2_UNUSED(pPBuffer);
     FrameBufferModificationPixelShadersARB(kFBShaderOff,  0, 0, 0, 0);
     ASLgl::glEnable(GL_BLEND);
@@ -6275,13 +6303,37 @@ void GLRender::BloomFilterARB(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fH
     ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     ASLgl::glActiveTextureARB(GL_TEXTURE0);
-    FrameBufferModificationPixelShadersARB(bSoftShadow ? kFBShaderSoftShadow : kFBShaderDecal4,  0, 0, 0, 0);
+    if (bSoftShadow)
+        FrameBufferModificationPixelShadersARB(kFBShaderSoftShadow, 0, 0, 0, 0);
+    else
+        FrameBufferModificationPixelShadersARB(kFBShaderDecal4, 0, 0, 0, 0);
     ASLgl::glEnable(GL_BLEND);
 
     int nRow = 0;
     int nCol = 0;
-    for (int nIndex = 0; nIndex < 25; nIndex += 4)
+    for (nIndex = 0; nIndex < 25; nIndex += 4)
     {
+        if (bSoftShadow)
+        {
+            for (k = 0; k < 4; k++)
+            {
+                float afParam[4];
+                afParam[0] = afParam[1] = afParam[2] = afParam[3] =
+                    softshadowdarkeningfactor * s_afBloomKernel[nIndex + k];
+                ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, k, afParam);
+            }
+        }
+        else
+        {
+            for (k = 0; k < 4; k++)
+            {
+                float afParam[4];
+                afParam[0] = afParam[1] = afParam[2] = afParam[3] = s_afBloomKernel[nIndex + k];
+                ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, k, afParam);
+            }
+        }
+
+        ASLgl::glBegin(7);
         int nRow1 = (nRow + 1) % 5;
         int nCol1 = nCol + ((nRow + 1) > 4);
         int nRow2 = (nRow + 2) % 5;
@@ -6292,29 +6344,7 @@ void GLRender::BloomFilterARB(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fH
         float fU1 = static_cast<float>(nCol1), fV1 = static_cast<float>(nRow1);
         float fU2 = static_cast<float>(nCol2), fV2 = static_cast<float>(nRow2);
         float fU3 = static_cast<float>(nCol3), fV3 = static_cast<float>(nRow3);
-
-        if (bSoftShadow)
-        {
-            for (int k = 0; k < 4; k++)
-            {
-                float afParam[4];
-                afParam[0] = afParam[1] = afParam[2] = afParam[3] =
-                    softshadowdarkeningfactor * s_afBloomKernel[nIndex + k];
-                ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, k, afParam);
-            }
-        }
-        else
-        {
-            for (int k = 0; k < 4; k++)
-            {
-                float afParam[4];
-                afParam[0] = afParam[1] = afParam[2] = afParam[3] = s_afBloomKernel[nIndex + k];
-                ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, k, afParam);
-            }
-        }
-
-        ASLgl::glBegin(7);
-        for (int nCorner = 0; nCorner < 4; nCorner++)
+        for (nCorner = 0; nCorner < 4; nCorner++)
         {
             float fTexOffset = 0.0f;
 
@@ -6372,6 +6402,7 @@ void GLRender::BloomFilterARB(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fH
 // across all three units.
 void GLRender::RenderForceDistortion(unsigned int nTexture)
 {
+    int i;
 #if KOTOR1
     K2_UNUSED(nTexture);
 #endif
@@ -6404,7 +6435,7 @@ void GLRender::RenderForceDistortion(unsigned int nTexture)
     ASLgl::glDisable(GL_LIGHTING);
     ASLgl::glBegin(7);
 
-    for (int i = 0; i < 4; i++)
+    for (i = 0; i < 4; i++)
     {
         ASLgl::glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
         ASLgl::glActiveTextureARB(GL_TEXTURE0);
@@ -6913,17 +6944,19 @@ extern int maxshadowvar;
 // both stencil faces.
 void GLRender::RenderShadowArray(int nStart, int nCount, int nUnused)
 {
+    uint64_t i;
     K2_UNUSED(nUnused);
     static unsigned short* pShadowData = new unsigned short[6144];
 
     if (nCount == 0)
         return;
 
+    unsigned short* pData = pShadowData;
     if (nCount > 0)
     {
         int nBase = nStart * 2;
-        unsigned short* pOut = pShadowData;
-        for (uint64_t i = 0; i < static_cast<unsigned int>(nCount); i++)
+        unsigned short* pOut = pData;
+        for (i = 0; i < static_cast<unsigned int>(nCount); i++)
         {
             int nVertex0 = m_UsedVertices[PartTriMesh::m_VertexIndices[i * 2]] * 2;
             int nVertex1 = m_UsedVertices[PartTriMesh::m_VertexIndices[i * 2 + 1]] * 2;
@@ -6959,12 +6992,12 @@ void GLRender::RenderShadowArray(int nStart, int nCount, int nUnused)
     SetStencilOp(Aurora::kStencilKeep, Aurora::kStencilIncr, Aurora::kStencilKeep);
     if (AurVertexBufferObjectARBAvailable())
         ASLgl::glBindBufferARB(GL_ELEMENT_ARRAY_BUFFER, 0);
-    ASLgl::glDrawElements(5, nCount * 6, GL_UNSIGNED_SHORT, pShadowData);
+    ASLgl::glDrawElements(5, nCount * 6, GL_UNSIGNED_SHORT, pData);
     SetFrontFace(Aurora::kCullCCW);
     SetStencilOp(Aurora::kStencilKeep, Aurora::kStencilDecr, Aurora::kStencilKeep);
     if (AurVertexBufferObjectARBAvailable())
         ASLgl::glBindBufferARB(GL_ELEMENT_ARRAY_BUFFER, 0);
-    ASLgl::glDrawElements(5, nCount * 6, GL_UNSIGNED_SHORT, pShadowData);
+    ASLgl::glDrawElements(5, nCount * 6, GL_UNSIGNED_SHORT, pData);
 #else
     if (usetwosidedshadows != 0 && AurTwoSidedStencilAvailable())
     {
@@ -6979,7 +7012,7 @@ void GLRender::RenderShadowArray(int nStart, int nCount, int nUnused)
         ASLgl::glStencilMask(0xffffffff);
         if (AurVertexBufferObjectARBAvailable())
             ASLgl::glBindBufferARB(GL_ELEMENT_ARRAY_BUFFER, 0);
-        ASLgl::glDrawElements(5, nCount * 6, GL_UNSIGNED_SHORT, pShadowData);
+        ASLgl::glDrawElements(5, nCount * 6, GL_UNSIGNED_SHORT, pData);
         ASLgl::glEnable(GL_CULL_FACE);
         SetFrontFace(Aurora::kCullCCW);
         ASLgl::glDisable(GL_STENCIL_TEST_TWO_SIDE_EXT);
@@ -6992,12 +7025,12 @@ void GLRender::RenderShadowArray(int nStart, int nCount, int nUnused)
         SetStencilOp(Aurora::kStencilKeep, Aurora::kStencilIncr, Aurora::kStencilKeep);
         if (AurVertexBufferObjectARBAvailable())
             ASLgl::glBindBufferARB(GL_ELEMENT_ARRAY_BUFFER, 0);
-        ASLgl::glDrawElements(5, nCount * 6, GL_UNSIGNED_SHORT, pShadowData);
+        ASLgl::glDrawElements(5, nCount * 6, GL_UNSIGNED_SHORT, pData);
         SetFrontFace(Aurora::kCullCCW);
         SetStencilOp(Aurora::kStencilKeep, Aurora::kStencilDecr, Aurora::kStencilKeep);
         if (AurVertexBufferObjectARBAvailable())
             ASLgl::glBindBufferARB(GL_ELEMENT_ARRAY_BUFFER, 0);
-        ASLgl::glDrawElements(5, nCount * 6, GL_UNSIGNED_SHORT, pShadowData);
+        ASLgl::glDrawElements(5, nCount * 6, GL_UNSIGNED_SHORT, pData);
         if (!bWasEnabled)
             GLRender::Disable(Aurora::kCapCullFace);
     }
@@ -7038,11 +7071,12 @@ int GLRender::BuildShadowArray(Vector const& vOrigin, float const& fHeight, Plan
                                Vector const& vA, Vector const& vB, int nCount,
                                RenderVertexV* pVerts)
 {
+    int i;
     static Vector light2temp;
     static Vector scratch[2];
 
     int nUsed = 0;
-    for (int i = 0; i < nCount; i++)
+    for (i = 0; i < nCount; i++)
     {
         if (m_UsedVertices[i] == 1)
         {
@@ -7054,7 +7088,7 @@ int GLRender::BuildShadowArray(Vector const& vOrigin, float const& fHeight, Plan
     float* pShadow = static_cast<float*>(AllocateShadowMemory(nUsed * 24 + 24));
     cm_pUserShadowData = pShadow;
 
-    for (int i = 0; i < nCount; i++)
+    for (i = 0; i < nCount; i++)
     {
         uint64_t nIndex = m_UsedVertices[i];
         if (nIndex == 0)
@@ -7062,7 +7096,11 @@ int GLRender::BuildShadowArray(Vector const& vOrigin, float const& fHeight, Plan
 
         uint64_t nOffset = nIndex * 6 - 6;
 
+#if KOTOR1
         scratch[0] = reinterpret_cast<const Vector*>(&pVerts[i])[0];
+#else
+        __builtin_memcpy(static_cast<void*>(&scratch[0]), static_cast<const void*>(&pVerts[i]), sizeof(Vector));
+#endif
         light2temp = normalize(scratch[0] - vOrigin);
         scratch[1] = light2temp * fHeight + vOrigin;
 
@@ -7083,8 +7121,13 @@ int GLRender::BuildShadowArray(Vector const& vOrigin, float const& fHeight, Plan
         memcpy(&pShadow[nOffset], scratch, sizeof(scratch));
     }
 
+#if KOTOR1
     reinterpret_cast<Vector*>(&pShadow[nUsed * 6])[0] = vA;
     reinterpret_cast<Vector*>(&pShadow[nUsed * 6])[1] = vB;
+#else
+    __builtin_memcpy(static_cast<void*>(&reinterpret_cast<Vector*>(&pShadow[nUsed * 6])[0]), static_cast<const void*>(&vA), sizeof(Vector));
+    __builtin_memcpy(static_cast<void*>(&reinterpret_cast<Vector*>(&pShadow[nUsed * 6])[1]), static_cast<const void*>(&vB), sizeof(Vector));
+#endif
 
 // The number of used vertices is the return value.
     return nUsed;
@@ -8516,6 +8559,48 @@ static void K1RenderSpeedBlur()
 }
 #endif
 
+#if !KOTOR1 // K1: no distort pass
+// Runs the distort pass, two units staged as in the modification quad, with the same full-screen
+// quad.
+void RenderDistortIos(CAurTexture* pSrc, CAurTexture* pDst)
+{
+    ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, GLRender::kPSPostDistort);
+
+    RenderModificationQuadSetup setup;
+
+    GLRender::SetActiveTexture(3);
+    pSrc->Bind();
+
+    GLRender::SetActiveTexture(0);
+    ASLgl::glBindTexture(GL_TEXTURE_2D, s_pHalfPBuffer3->m_nTexture);
+
+    GLRender::SetActiveTexture(1);
+    ASLgl::glEnable(GL_TEXTURE_2D);
+    pDst->Bind();
+
+    ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP);   // GL_TEXTURE_WRAP_S = GL_CLAMP_TO_EDGE
+    ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);   // GL_TEXTURE_WRAP_T = GL_CLAMP_TO_EDGE
+    ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);   // GL_TEXTURE_MAG_FILTER = GL_LINEAR
+    ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);   // GL_TEXTURE_MIN_FILTER = GL_LINEAR
+
+    ASLgl::glBegin(7);
+    for (int i = 0; i < 4; i++)
+    {
+        ASLgl::glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+        ASLgl::glTexCoord2f((i < 2) ? 0.0f : 1.0f, (i == 0 || i == 3) ? 1.0f : 0.0f);
+        ASLgl::glVertex4f((i < 2) ? 0.0f : static_cast<float>(g_nScreenWidth),
+                          (i == 0 || i == 3) ? static_cast<float>(g_nScreenHeight) : 0.0f, 0.0f, 1.0f);
+    }
+    ASLgl::glEnd();
+
+    ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, GLRender::kPSPostBloomSource);
+}
+#endif
+
+#if !KOTOR1  // defined after the distort pass: K2 armv7 merges it behind s_pHalfPBuffer3
+float g_fIosBloomAmount __attribute__((visibility("hidden")));
+#endif
+
 // Tears down the iOS post-process with one pass per enabled effect, then restores the app
 // framebuffer.
 void FrameBufferModificationsEndIos(bool bEnable)
@@ -8863,6 +8948,7 @@ void FrameBufferModificationsEndIos(bool bEnable)
 // Creates the five pbuffers and clears the distort target.
 void GLRender::InitializeFrameBufferModificationsARB()
 {
+    int i;
 #if KOTOR1 // K1: shaders first, the display size scaled UP for AA, no distort target, two halves only with bloom
     InitializeFrameBufferModificationFragmentShadersARB();
 #ifdef K2_QOL_K1_ANTIALIAS
@@ -8879,7 +8965,7 @@ void GLRender::InitializeFrameBufferModificationsARB()
     {
         nWidth /= 2;
         nHeight /= 2;
-        for (int i = 0; i < 2; i++)
+        for (i = 0; i < 2; i++)
             s_apHalfPBuffer[i] = CreatePBufferIos(nWidth, nHeight);
     }
 #else
@@ -8907,7 +8993,7 @@ void GLRender::InitializeFrameBufferModificationsARB()
     IosSetDistortBuffer(false);
     nWidth /= 2;
     nHeight /= 2;
-    for (int i = 0; i < 2; i++)
+    for (i = 0; i < 2; i++)
         s_apHalfPBuffer[i] = CreatePBufferIos(nWidth, nHeight, false);
     s_pHalfPBuffer3 = CreatePBufferIos(nWidth, nHeight, false);
 #ifdef K2_QOL_STEADY_FILTERS
@@ -8915,45 +9001,6 @@ void GLRender::InitializeFrameBufferModificationsARB()
 #endif
 #endif
 }
-
-#if !KOTOR1 // K1: no distort pass
-// Runs the distort pass, two units staged as in the modification quad, with the same full-screen
-// quad.
-void RenderDistortIos(CAurTexture* pSrc, CAurTexture* pDst)
-{
-    ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, GLRender::kPSPostDistort);
-
-    RenderModificationQuadSetup setup;
-
-    GLRender::SetActiveTexture(3);
-    pSrc->Bind();
-
-    GLRender::SetActiveTexture(0);
-    ASLgl::glBindTexture(GL_TEXTURE_2D, s_pHalfPBuffer3->m_nTexture);
-
-    GLRender::SetActiveTexture(1);
-    ASLgl::glEnable(GL_TEXTURE_2D);
-    pDst->Bind();
-
-    ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP);   // GL_TEXTURE_WRAP_S = GL_CLAMP_TO_EDGE
-    ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);   // GL_TEXTURE_WRAP_T = GL_CLAMP_TO_EDGE
-    ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);   // GL_TEXTURE_MAG_FILTER = GL_LINEAR
-    ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);   // GL_TEXTURE_MIN_FILTER = GL_LINEAR
-
-    ASLgl::glBegin(7);
-    for (int i = 0; i < 4; i++)
-    {
-        ASLgl::glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
-        ASLgl::glTexCoord2f((i < 2) ? 0.0f : 1.0f, (i == 0 || i == 3) ? 1.0f : 0.0f);
-        ASLgl::glVertex4f((i < 2) ? 0.0f : static_cast<float>(g_nScreenWidth),
-                          (i == 0 || i == 3) ? static_cast<float>(g_nScreenHeight) : 0.0f, 0.0f, 1.0f);
-    }
-    ASLgl::glEnd();
-
-    ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, GLRender::kPSPostBloomSource);
-}
-#endif
-
 
 // Draws the ARB accumulation-blur composite. The source is not the argument, and the quad colour is
 // magenta.
@@ -9381,6 +9428,7 @@ void GLRender::RenderFrameToTextureARB(unsigned int nTexture)
 // programs.
 void GLRender::RenderForceDistortionARB(unsigned int nTexture)
 {
+    int i;
 #if KOTOR1
     K2_UNUSED(nTexture);
 #endif
@@ -9423,7 +9471,7 @@ void GLRender::RenderForceDistortionARB(unsigned int nTexture)
     ASLgl::glActiveTextureARB(GL_TEXTURE0);
     ASLgl::glBegin(7);
 
-    for (int i = 0; i < 4; i++)
+    for (i = 0; i < 4; i++)
     {
         ASLgl::glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
         ASLgl::glMultiTexCoord2fARB(GL_TEXTURE0, (i < 2) ? 0.0f : 1.0f,
@@ -9453,6 +9501,7 @@ void GLRender::RenderForceDistortionARB(unsigned int nTexture)
 // env parameters.
 void GLRender::RenderSaturationAdjustmentARB(unsigned int nTexture)
 {
+    int i;
     ASLgl::glMatrixMode(GL_PROJECTION);
     ASLgl::glPushMatrix();
     ASLgl::glLoadIdentity();
@@ -9506,7 +9555,7 @@ void GLRender::RenderSaturationAdjustmentARB(unsigned int nTexture)
     ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, Homogenize(vColumn1, 0.0f));
     ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 2, Homogenize(vColumn2, 0.0f));
     ASLgl::glBegin(7);
-    for (int i = 0; i < 4; i++)
+    for (i = 0; i < 4; i++)
     {
         ASLgl::glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
         ASLgl::glTexCoord2f((i < 2) ? 0.0f : static_cast<float>(g_nScreenWidth),
@@ -9571,6 +9620,7 @@ void GLRender::RenderOverlayOverbrightenARB(unsigned int nTexture)
 // Draws the ARB convolution composite: the source pass, the downsample chain and the final blit.
 void GLRender::RenderOverlayConvolutionARB(unsigned int nTexture)
 {
+    int i;
 #if KOTOR1
     K2_UNUSED(nTexture);
 #endif
@@ -9597,7 +9647,7 @@ void GLRender::RenderOverlayConvolutionARB(unsigned int nTexture)
     FrameBufferModificationPixelShadersARB(kFBShaderFlare,  nTexture, cm_nRedTexture, cm_nGreenTexture,
                                           cm_nBlueTexture);
     ASLgl::glBegin(7);
-    for (int i = 0; i < 4; i++)
+    for (i = 0; i < 4; i++)
     {
         ASLgl::glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
         ASLgl::glMultiTexCoord2fARB(GL_TEXTURE0, (i < 2) ? 0.0f : static_cast<float>(g_nScreenWidth),
@@ -9650,7 +9700,7 @@ void GLRender::RenderOverlayConvolutionARB(unsigned int nTexture)
     ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     FrameBufferModificationPixelShadersARB(kFBShaderDecal,  0, 0, 0, 0);
     ASLgl::glBegin(7);
-    for (int i = 0; i < 4; i++)
+    for (i = 0; i < 4; i++)
     {
         ASLgl::glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
         ASLgl::glTexCoord2f((i < 2) ? 0.0f : 1.0f, (i == 0 || i == 3) ? 1.0f : 0.0f);
@@ -9770,9 +9820,10 @@ void GLRender::RenderOverlayFilmNoiseARB(unsigned int nTexture, bool bScanNoise)
 // Draws the face list directly, re-loading its buffer pointer after every GL call.
 void GLRender::DrawTriangles(List<MaxFace>& faces, RenderVertexV* pVerts, RenderVertexC* pColors)
 {
+    int64_t i;
     ASLgl::glBegin(4);
     Vector v0, v1, v2;
-    for (int64_t i = 0; i < faces.m_count; i++)
+    for (i = 0; i < faces.m_count; i++)
     {
         ASLgl::glColor4ubv(reinterpret_cast<const unsigned char*>(&pColors[faces.m_pData[i].m_nMaterial]));
         v0 = reinterpret_cast<const Vector*>(pVerts)[static_cast<unsigned int>(static_cast<short>(faces.m_pData[i].m_anVertIndices[0]))];
@@ -9965,6 +10016,7 @@ static const char szGammaFrag[] =
 // POW program.
 void GLRender::RenderGammaCorrection()
 {
+    int i;
 #if KOTOR1 // K1: a blended full-screen quad (DST_COLOR add above 1, SRC_COLOR scale below), no fragment program
     if (g_fGammaExponent == 1.0f)
         return;
@@ -9990,7 +10042,7 @@ void GLRender::RenderGammaCorrection()
         ASLgl::glColor3f(fGamma, fGamma, fGamma);
     }
     ASLgl::glBegin(7);
-    for (int i = 0; i < 4; i++)
+    for (i = 0; i < 4; i++)
     {
         ASLgl::glVertex2f((i < 2) ? -1.0f : 1.0f, (i == 0 || i == 3) ? 1.0f : -1.0f);
     }
@@ -10056,7 +10108,7 @@ void GLRender::RenderGammaCorrection()
     ASLgl::glLoadIdentity();
 
     ASLgl::glBegin(7);
-    for (int i = 0; i < 4; i++)
+    for (i = 0; i < 4; i++)
     {
         ASLgl::glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
         ASLgl::glTexCoord2f((i < 2) ? 0.0f : static_cast<float>(g_nScreenWidth),
@@ -10199,7 +10251,8 @@ int BuildTextureNormalMap(unsigned char* pData, float fScale, int& nWidth, int& 
 // Uploads six cube faces, each carved out of the image and tiled into sub-tiles.
 void GLRender::CreateCubeTexture(CAurTexture* pTexture, bool bParam, int nIndex)
 {
-    for (int i = 0; i < 6; i++)
+    int i;
+    for (i = 0; i < 6; i++)
     {
         int nWidth = pTexture->GetWidth();
         int nHeight = pTexture->GetHeight();
@@ -10264,6 +10317,7 @@ void GLRender::CreateCubeTexture(CAurTexture* pTexture, bool bParam, int nIndex)
 // Uploads a pre-processed cube map. The source already holds every mip level back to back.
 void GLRender::CreateProcessedCubeTexture(CAurTexture* pTexture, bool bParam, int nIndex)
 {
+    int i;
     K2_UNUSED(nIndex);
     int nWidth = pTexture->GetWidth();
     int nHeight = pTexture->GetHeight();
@@ -10276,7 +10330,7 @@ void GLRender::CreateProcessedCubeTexture(CAurTexture* pTexture, bool bParam, in
     int nFaceSize = nFaceHeight * nWidth * nBPP;
     int nBlockSize = (nBPP == 4) ? 16 : 8;
 
-    for (int i = 0; i < 6; i++)
+    for (i = 0; i < 6; i++)
     {
         unsigned int nFace = GL_TEXTURE_CUBE_MAP_POSITIVE_X + i;
 
@@ -10644,8 +10698,8 @@ void AurBuild2DMipMaps(int nWidth, int nHeight, int nBPP, unsigned char* pData, 
         delete pSrc;
 #endif
         nLevel++;
-        nWidth = nHalfWidth;
-        nHeight = nHalfHeight;
+        nWidth >>= 1;
+        nHeight >>= 1;
         if (!bSubImage)
             ASLgl::glTexImage2D(GL_TEXTURE_2D, nLevel, nBPP, nWidth, nHeight, 0, eFormat, nType, pDst);
         else
@@ -10822,6 +10876,8 @@ void GLRender::CreateTexture(CAurTexture* pTexture, bool bParam, int nIndex)
 // Builds the 256x256 luminance-alpha gamma ramp, a linear luminance byte and a gamma alpha byte.
 void GLRender::MakeLookUpTexture(float fGamma)
 {
+    int j;
+    int i;
     if (ASLgl::glIsTexture(lookup))
         return;
 
@@ -10829,10 +10885,10 @@ void GLRender::MakeLookUpTexture(float fGamma)
 
     double dValue = 0.0;
     unsigned char* pRow = pData;
-    for (int i = 0; i < 256; i++)
+    for (i = 0; i < 256; i++)
     {
         unsigned char nValue = static_cast<unsigned char>(pow(dValue / 255.0, fGamma) * 255.99);
-        for (int j = 0; j < 256; j++, pRow += 2)
+        for (j = 0; j < 256; j++, pRow += 2)
         {
             pRow[0] = static_cast<unsigned char>(static_cast<unsigned int>(static_cast<float>(j) / 255.0f * 255.99f));
             pRow[1] = nValue;

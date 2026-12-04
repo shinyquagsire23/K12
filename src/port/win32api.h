@@ -137,16 +137,21 @@ struct tagPIXELFORMATDESCRIPTOR {
     unsigned int   dwDamageMask;
 };
 typedef tagPIXELFORMATDESCRIPTOR PIXELFORMATDESCRIPTOR;
-// GetWindowInfo's record: cbSize, then rcWindow, rcClient, dwStyle, dwExStyle, dwWindowStatus,
-// cxWindowBorders, cyWindowBorders, atomWindowType, wCreatorVersion. The engine writes only cbSize.
+// GetWindowInfo's record (60 bytes). The engine writes only cbSize.
 #if !KOTOR1
 struct PortDevMode;   // ASL2/Win/PortDevMode.h
 #endif
 struct WINDOWINFO {
-    unsigned int cbSize;
-    RECT         rcWindow;
-    RECT         rcClient;
-    char         _unused[0x3c - 0x24];
+    unsigned int   cbSize;
+    RECT           rcWindow;
+    RECT           rcClient;
+    unsigned int   dwStyle;
+    unsigned int   dwExStyle;
+    unsigned int   dwWindowStatus;
+    unsigned int   cxWindowBorders;
+    unsigned int   cyWindowBorders;
+    unsigned short atomWindowType;
+    unsigned short wCreatorVersion;
 };
 
 // Win64's sizes (no `long` in them, so LP64 and LLP64 agree): the shim fills these.
@@ -284,6 +289,12 @@ void ExitThread(unsigned int nExitCode) __attribute__((noreturn));
 void* GetCurrentProcess_Win32();
 int SetPriorityClass(void* hProcess, unsigned int dwPriorityClass);
 K2_WIN32_API_END
+
+// The Win32 call shape (a FILETIME local), forwarded to the port layer's 64-bit out-pointer.
+inline void GetSystemTimeAsFileTime(_FILETIME* pTime)
+{
+    GetSystemTimeAsFileTime(reinterpret_cast<uint64_ll_t*>(pTime));
+}
 #endif
 
 K2_WIN32_API_BEGIN

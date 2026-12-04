@@ -1,6 +1,7 @@
 // The node list behind CSWSExpression's pattern matcher.
 
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "nwsexpression.h"
 #include "CExoArrayListImpl.h"
 
@@ -153,6 +154,7 @@ void CSWSExpression::ClearAlternate(CSWSExpressionNode* pNode)
 // left, -1003 trailing '*', -1004 unknown '*X' class.
 int CSWSExpression::ParseString(CExoString sString)
 {
+    int i;
     if (m_bCaseSensitive == 0)
         sString = sString.LowerCase();
 
@@ -173,7 +175,7 @@ int CSWSExpression::ParseString(CExoString sString)
 
     int nDepth = 0;
     int nLength = sString.GetLength();
-    for (int i = 0; i < nLength; i++) {
+    for (i = 0; i < nLength; i++) {
         char chClass;
         char chNext;
         char ch = sString[i];
@@ -314,6 +316,19 @@ int CSWSExpression::TestString(const CExoString& sString, int bStoreMatches)
     while (pNode != NULL) {
         pNode->m_nVisits++;
         switch (pNode->m_nType) {
+        case CSWSExpressionNode::NODE_ANY_RUN:
+            // A wildcard swallows one more character each time the walk returns here; at the end
+            // of the subject there is nothing left to give and the match fails.
+            aPath.Add(pNode);
+            if (nPos == nLen && pNode->m_nVisits >= 2) {
+                delete aPath.m_pArray[0];
+                ClearGraph();
+                return 0;
+            }
+            if (pNode->m_nVisits > 1)
+                nPos++;
+            break;
+
         case CSWSExpressionNode::NODE_LITERAL: {
             // For a literal run, the whole of m_sText has to be present at nPos.
             aPath.Add(pNode);
@@ -328,19 +343,6 @@ int CSWSExpression::TestString(const CExoString& sString, int bStoreMatches)
             nPos += nTextLen;
             break;
         }
-
-        case CSWSExpressionNode::NODE_ANY_RUN:
-            // A wildcard swallows one more character each time the walk returns here; at the end
-            // of the subject there is nothing left to give and the match fails.
-            aPath.Add(pNode);
-            if (nPos == nLen && pNode->m_nVisits >= 2) {
-                delete aPath.m_pArray[0];
-                ClearGraph();
-                return 0;
-            }
-            if (pNode->m_nVisits > 1)
-                nPos++;
-            break;
 
         case CSWSExpressionNode::NODE_ALTERNATION:
             // For an alternation, m_pNext is the first branch, m_pAlternate the second.
@@ -431,6 +433,7 @@ int CSWSExpression::TestString(const CExoString& sString, int bStoreMatches)
         // picks the next alternative.
         while (1) {
             pNode = aPath.m_pArray[nIndex];
+            nPos = pNode->m_nPos;
             aPath.DelIndex(nIndex);
             if (nIndex <= 0) {
                 delete aPath.m_pArray[0];
@@ -441,7 +444,6 @@ int CSWSExpression::TestString(const CExoString& sString, int bStoreMatches)
             if (pNode->m_nType != CSWSExpressionNode::NODE_LITERAL)
                 break;
         }
-        nPos = pNode->m_nPos;
     }
 
     // Ran off the end of the graph without reaching the accept node.

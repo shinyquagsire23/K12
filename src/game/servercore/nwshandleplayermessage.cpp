@@ -122,14 +122,36 @@ int CSWSMessage::HandlePlayerToServerChatMessage(CSWSPlayer* pPlayer, unsigned c
 // handlers that run before the gate.
 int CSWSMessage::HandlePlayerToServerCheatMessage(CSWSPlayer* pPlayer, unsigned char nType)
 {
+    int i;
     if (MessageReadOverflow(1))
         return 0;
 
     // Fetched before any type test; only the debug-mode arm uses it.
     CNetLayer* pNetLayer = g_pAppManager->m_pServerExoApp->GetNetLayer();
 
+    // The debug-mode toggle is gated on the admin flag, and it falls through to the debug-mode gate
+    // below (it is not a switch case).
+    if (nType == MSG_CHEAT_DEBUG_MODE)
+    {
+        int bDebug = ReadBOOL();
+        if (MessageReadOverflow(1))
+            return 0;
+        if (MessageReadUnderflow(1))
+            return 0;
+
+        if (pNetLayer->GetPlayerInfo(pPlayer->m_nPlayerId)->m_isAdminPermitted != 0)
+        {
+            g_pAppManager->m_pServerExoApp->SetDebugMode(bDebug);
+            SendServerToPlayerCheatDebugMode(bDebug);
+        }
+        else
+        {
+            return 1;
+        }
+    }
+
     // The heal/resurrect cheat, before the debug-mode gate (always allowed).
-    if (nType == MSG_CHEAT_RESURRECT)
+    else if (nType == MSG_CHEAT_RESURRECT)
     {
         CSWSObject* pObject = pPlayer->GetGameObject();
         if (pObject == 0)
@@ -157,7 +179,7 @@ int CSWSMessage::HandlePlayerToServerCheatMessage(CSWSPlayer* pPlayer, unsigned 
     }
 
     // Copy the PC's dead state to the whole party (the "party sync" cheat).
-    if (nType == MSG_CHEAT_INVULNERABILITY)
+    else if (nType == MSG_CHEAT_INVULNERABILITY)
     {
         if (g_pAppManager->m_pServerExoApp != 0 && g_pAppManager->m_pClientExoApp != 0)
         {
@@ -175,7 +197,7 @@ int CSWSMessage::HandlePlayerToServerCheatMessage(CSWSPlayer* pPlayer, unsigned 
                 return 0;
 
             int bDead = (pServer->m_bPlot == 0);
-            for (int i = 0; i < nCount; i++)
+            for (i = 0; i < nCount; i++)
             {
                 CSWCCreature* pHero = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(i);
                 if (pHero == 0)
@@ -190,27 +212,6 @@ int CSWSMessage::HandlePlayerToServerCheatMessage(CSWSPlayer* pPlayer, unsigned 
             return 1;
         }
         return 0;
-    }
-
-    // The debug-mode toggle is gated on the admin flag, and it falls through to the debug-mode gate
-    // below (it is not a switch case).
-    if (nType == MSG_CHEAT_DEBUG_MODE)
-    {
-        int bDebug = ReadBOOL();
-        if (MessageReadOverflow(1))
-            return 0;
-        if (MessageReadUnderflow(1))
-            return 0;
-
-        if (pNetLayer->GetPlayerInfo(pPlayer->m_nPlayerId)->m_isAdminPermitted != 0)
-        {
-            g_pAppManager->m_pServerExoApp->SetDebugMode(bDebug);
-            SendServerToPlayerCheatDebugMode(bDebug);
-        }
-        else
-        {
-            return 1;
-        }
     }
 
     // Every switch case below only runs while cheat/debug mode is on (the debug-mode gate).
@@ -557,7 +558,7 @@ int CSWSMessage::HandlePlayerToServerCheatMessage(CSWSPlayer* pPlayer, unsigned 
                     continue;
                 if (pOther->m_objectId == pCreature->m_objectId)
                     continue;
-                for (int i = 0; i < rand_wincompatible() % 3; i++)
+                for (i = 0; i < rand_wincompatible() % 3; i++)
                 {
                     CGameEffect* pKill = new CGameEffect(1);
                     pKill->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_VISUALEFFECT);
@@ -635,7 +636,7 @@ int CSWSMessage::HandlePlayerToServerCheatMessage(CSWSPlayer* pPlayer, unsigned 
                 return 0;
 
             CSWSCreature* pGoon = new CSWSCreature(OBJECT_INVALID, 0);
-            pGoon->m_appearance.m_headId = nHead;
+            pGoon->m_appearance.m_nAppearanceType = nHead;
             pGoon->m_appearance.m_nPhenotype = 0;
             pGoon->m_appearance.m_nGender = 0;
 
@@ -718,7 +719,11 @@ int CSWSMessage::HandlePlayerToServerCheatMessage(CSWSPlayer* pPlayer, unsigned 
         case MSG_CHEAT_LEVEL_UP:
             if (pPlayer->GetGameObject() == 0)
                 return 0;
+#if KOTOR1  // K1's level cap is 20
+            if (pPlayer->GetGameObject()->AsSWSCreature()->m_pStats->GetLevel(0) > 19)
+#else
             if (pPlayer->GetGameObject()->AsSWSCreature()->m_pStats->GetLevel(0) > 49)
+#endif
                 return 0;
 
             pPlayer->GetGameObject()->AsSWSCreature()->m_pStats->SetExperience(
@@ -1013,7 +1018,7 @@ int CSWSMessage::HandlePlayerToServerGameObjectUpdate(CSWSPlayer* pPlayer, unsig
         unsigned char nD = ReadBYTE(8);
         if (MessageReadOverflow(1) || MessageReadUnderflow(1))
             return 0;
-        pCreature->m_appearance.m_headId = static_cast<unsigned short>(nHeadId);
+        pCreature->m_appearance.m_nAppearanceType = static_cast<unsigned short>(nHeadId);
         pCreature->m_appearance.m_nPhenotype = nA;
         pCreature->m_appearance.m_nGender = nB;
         pCreature->m_appearance.m_nColorSkin = nC;
@@ -1032,7 +1037,7 @@ int CSWSMessage::HandlePlayerToServerGameObjectUpdate(CSWSPlayer* pPlayer, unsig
         CSWSCreature* pCreature = pObject->AsSWSCreature();
         if (pCreature == 0)
             return 0;
-        pCreature->m_appearance.m_headId = static_cast<unsigned short>(nAppearance);
+        pCreature->m_appearance.m_nAppearanceType = static_cast<unsigned short>(nAppearance);
         pCreature->m_pStats->m_nAppearanceType = static_cast<unsigned short>(nAppearance);
         pCreature->m_pStats->SetMovementRate(7);
         float fValue;
@@ -1239,6 +1244,8 @@ int CSWSMessage::HandlePlayerToServerInputCancelGuiTimingEvent(CSWSPlayer* pPlay
 
 // Handles a walk-to-waypoint drive command. It reads a waypoint id, a point, a client path id and
 // flags, then walks the creature along its pathfind info.
+// EFFECTIVE (armv7): register allocation and the squared-distance terms' commuted order; vTargetDir is
+// assigned from the normalize temporary (the orig shares one slot between both results).
 int CSWSMessage::HandlePlayerToServerInputWalkToWaypoint(CSWSPlayer* pPlayer)
 {
     int nResult = 0;
@@ -1318,7 +1325,7 @@ int CSWSMessage::HandlePlayerToServerInputWalkToWaypoint(CSWSPlayer* pPlayer)
         if (vDeltaNear.x * vDeltaNear.x + vDeltaNear.y * vDeltaNear.y + vDeltaNear.z * vDeltaNear.z < 2.25f
             && pNear->m_nAIStateAction == 2)
         {
-            unsigned long long nCombatTargetId = static_cast<unsigned int>(pNear->m_oidAIStateTarget);
+            unsigned long long nCombatTargetId = pNear->m_oidAIStateTarget;
             CGameObject* pTargetObject = g_pAppManager->m_pServerExoApp->GetGameObject(nCombatTargetId);
             if (pTargetObject == 0)
                 return 1;
@@ -1331,7 +1338,9 @@ int CSWSMessage::HandlePlayerToServerInputWalkToWaypoint(CSWSPlayer* pPlayer)
             pNear->m_pCombatRound->SetRoundPaused(1, pNear->m_objectId);
             pNear->m_pCombatRound->SetPauseTimer(500, 0);
 
-            Vector vTargetDir = normalize(pTarget->m_position - pNear->m_position);
+            // Engine bug: the z term is vTargetDir.z * vTargetDir.z, not vPointDir.z.
+            Vector vTargetDir;
+            vTargetDir = normalize(pTarget->m_position - pNear->m_position);
             Vector vPointDir = normalize(Vector(fX, fY, fZ) - pNear->m_position);
             float fDot = vTargetDir.x * vPointDir.x + vTargetDir.y * vPointDir.y + vTargetDir.z * vTargetDir.z;
 
@@ -1427,7 +1436,7 @@ int CSWSMessage::HandlePlayerToServerGroupInputWalkToWaypoint(CSWSPlayer* pPlaye
                 < 2.25f
             && pCreature->m_nAIStateAction == 2)
         {
-            unsigned long long nCombatTargetId = static_cast<unsigned int>(pCreature->m_oidAIStateTarget);
+            unsigned long long nCombatTargetId = pCreature->m_oidAIStateTarget;
             CGameObject* pTargetObject = g_pAppManager->m_pServerExoApp->GetGameObject(nCombatTargetId);
             if (pTargetObject == 0)
                 return 1;
@@ -1441,7 +1450,8 @@ int CSWSMessage::HandlePlayerToServerGroupInputWalkToWaypoint(CSWSPlayer* pPlaye
             pCreature->m_pCombatRound->SetPauseTimer(500, 0);
 
             // Engine bug: the z term is vTargetDir.z * vTargetDir.z, not vPointDir.z.
-            Vector vTargetDir = normalize(pTarget->m_position - pCreature->m_position);
+            Vector vTargetDir;
+            vTargetDir = normalize(pTarget->m_position - pCreature->m_position);
             Vector vPointDir = normalize(vPoint - pCreature->m_position);
             float fDot = vTargetDir.x * vPointDir.x + vTargetDir.y * vPointDir.y
                        + vTargetDir.z * vTargetDir.z;
@@ -1526,8 +1536,8 @@ int CSWSMessage::HandlePlayerToServerGoldMessage(CSWSPlayer* pPlayer, unsigned c
 
 int CSWSMessage::HandlePlayerToServerInputMessage(CSWSPlayer* pPlayer, unsigned char nType)
 {
-    // volatile keeps the result in memory so the drain cases below stay distinct.
-    volatile int nResult = 0;
+    int i;
+    int nResult = 0;
 
     CSWSObject* pObject = pPlayer->GetGameObject();
     CSWSCreature* pCreature = 0;
@@ -1548,10 +1558,69 @@ int CSWSMessage::HandlePlayerToServerInputMessage(CSWSPlayer* pPlayer, unsigned 
 
     switch (nType)
     {
+        // Examine.
+        case MSG_INPUT_EXAMINE:
+        {
+            unsigned long long oidTarget = ReadOBJECTIDServer();
+
+            if (MessageReadOverflow(1))
+                return nResult;
+
+            nResult = 0;
+            if (MessageReadUnderflow(1))
+                return nResult;
+            if (pCreature == 0)
+                return nResult;
+
+            CGameObject* pObj = 0;
+            if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(oidTarget,
+                                                                                &pObj) !=
+                CGameObjectArray::SUCCESS)
+            {
+                return 1;
+            }
+
+            switch (pObj->m_objectType)
+            {
+                case GAME_OBJECT_TYPE_CREATURE:
+                    nResult = SendServerToPlayerExamineGui_CreatureData(pPlayer, oidTarget);
+                    break;
+                case GAME_OBJECT_TYPE_ITEM:
+                    pCreature->UseLoreOnItem(oidTarget);
+                    nResult = SendServerToPlayerExamineGui_ItemData(pPlayer, oidTarget);
+                    break;
+                case GAME_OBJECT_TYPE_TRIGGER:
+                {
+                    Vector vPos(0.0f, 0.0f, 0.0f);
+                    CSWSArea* pArea = static_cast<CSWSArea*>(pCreature->GetArea());
+                    pCreature->UseSkill(SKILL_DEMOLITIONS, SUBSKILL_EXAMINETRAP, oidTarget, vPos,
+                                        pArea->m_objectId,
+                                        OBJECT_INVALID, 0);
+                    nResult = 1;
+                    break;
+                }
+                default:
+                {
+                    CExoString sMsg(
+                        "Feature not implemented: Examine unhandled for this object type.");
+                    SendServerToPlayerChatMessage(5, OBJECT_INVALID, sMsg,
+                                                  pPlayer->m_nPlayerId, CExoString(""));
+                    nResult = 1;
+                    break;
+                }
+                case GAME_OBJECT_TYPE_PLACEABLE:
+                    nResult = SendServerToPlayerExamineGui_PlaceableData(pPlayer, oidTarget);
+                    break;
+                case GAME_OBJECT_TYPE_DOOR:
+                    nResult = SendServerToPlayerExamineGui_DoorData(pPlayer, oidTarget);
+                    break;
+            }
+            break;
+        }
+
         // Move to a waypoint.
         case MSG_INPUT_WALK_TO_WAYPOINT:
-            HandlePlayerToServerInputWalkToWaypoint(pPlayer);
-            return nResult;
+            return HandlePlayerToServerInputWalkToWaypoint(pPlayer);
 
         // Attack.
         case MSG_INPUT_ATTACK:
@@ -1605,7 +1674,7 @@ int CSWSMessage::HandlePlayerToServerInputMessage(CSWSPlayer* pPlayer, unsigned 
                 CSWPartyTable* pPartyTable = g_pAppManager->m_pServerExoApp->GetPartyTable();
                 if (bIsCreature != 0 && pPartyTable->m_soloMode == 0)
                 {
-                    for (int i = 1; i < nMembers; ++i)
+                    for (i = 1; i < nMembers; ++i)
                     {
                         CSWCCreature* pClient =
                             g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(i);
@@ -1704,66 +1773,6 @@ int CSWSMessage::HandlePlayerToServerInputMessage(CSWSPlayer* pPlayer, unsigned 
                                  ACTION_PARAM_INT, &nSpeed, ACTION_PARAM_FLOAT, &fOne,
                                  ACTION_PARAM_FLOAT, &nZero, ACTION_PARAM_INT, &nOne, 0);
             return 1;
-        }
-
-        // Examine.
-        case MSG_INPUT_EXAMINE:
-        {
-            unsigned long long oidTarget = ReadOBJECTIDServer();
-
-            if (MessageReadOverflow(1))
-                return nResult;
-
-            nResult = 0;
-            if (MessageReadUnderflow(1))
-                return nResult;
-            if (pCreature == 0)
-                return nResult;
-
-            CGameObject* pObj = 0;
-            if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(oidTarget,
-                                                                                &pObj) !=
-                CGameObjectArray::SUCCESS)
-            {
-                return 1;
-            }
-
-            switch (pObj->m_objectType)
-            {
-                case GAME_OBJECT_TYPE_CREATURE:
-                    nResult = SendServerToPlayerExamineGui_CreatureData(pPlayer, oidTarget);
-                    break;
-                case GAME_OBJECT_TYPE_ITEM:
-                    pCreature->UseLoreOnItem(oidTarget);
-                    nResult = SendServerToPlayerExamineGui_ItemData(pPlayer, oidTarget);
-                    break;
-                case GAME_OBJECT_TYPE_TRIGGER:
-                {
-                    Vector vPos(0.0f, 0.0f, 0.0f);
-                    CSWSArea* pArea = static_cast<CSWSArea*>(pCreature->GetArea());
-                    pCreature->UseSkill(SKILL_DEMOLITIONS, SUBSKILL_EXAMINETRAP, oidTarget, vPos,
-                                        pArea->m_objectId,
-                                        OBJECT_INVALID, 0);
-                    nResult = 1;
-                    break;
-                }
-                default:
-                {
-                    CExoString sMsg(
-                        "Feature not implemented: Examine unhandled for this object type.");
-                    SendServerToPlayerChatMessage(5, OBJECT_INVALID, sMsg,
-                                                  pPlayer->m_nPlayerId, CExoString(""));
-                    nResult = 1;
-                    break;
-                }
-                case GAME_OBJECT_TYPE_PLACEABLE:
-                    nResult = SendServerToPlayerExamineGui_PlaceableData(pPlayer, oidTarget);
-                    break;
-                case GAME_OBJECT_TYPE_DOOR:
-                    nResult = SendServerToPlayerExamineGui_DoorData(pPlayer, oidTarget);
-                    break;
-            }
-            break;
         }
 
         // Use a feat.
@@ -2299,7 +2308,7 @@ int CSWSMessage::HandlePlayerToServerInputMessage(CSWSPlayer* pPlayer, unsigned 
                 nResult = pC->GetDeadTemp();
             }
 
-            if (pObj->m_bCommandable != 0 && nResult == 0 && pObj->GetDead() != 1 &&
+            if (pObj->m_bCommandable != 0 && pObj->GetDead() != 1 && nResult == 0 &&
                 (pCreature == 0 || pCreature->m_inTransit == 0))
 #endif
             {
@@ -2310,8 +2319,7 @@ int CSWSMessage::HandlePlayerToServerInputMessage(CSWSPlayer* pPlayer, unsigned 
 
         // Drive control.
         case MSG_INPUT_DRIVE_CONTROL:
-            HandlePlayerToServerInputDriveControl(pPlayer);
-            return nResult;
+            return HandlePlayerToServerInputDriveControl(pPlayer);
 
         // Remove a disguise effect.
         case MSG_INPUT_CANCEL_DISGUISE:
@@ -2329,9 +2337,8 @@ int CSWSMessage::HandlePlayerToServerInputMessage(CSWSPlayer* pPlayer, unsigned 
             if (pTarget->m_inTransit != 0)
                 return nResult;
 
-            int nCount = pTarget->m_effects.m_count;
 
-            for (int i = 0; i < nCount; ++i)
+            for (i = 0; i < pTarget->m_effects.m_count; ++i)
             {
                 CGameEffect* pEffect = pTarget->m_effects.m_pArray[i];
                 if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_DISGUISE)
@@ -2354,8 +2361,7 @@ int CSWSMessage::HandlePlayerToServerInputMessage(CSWSPlayer* pPlayer, unsigned 
         // Abort drive control.
         case MSG_INPUT_ABORT_DRIVE_CONTROL:
         {
-            HandlePlayerToServerInputAbortDriveControl(pPlayer);
-            return nResult;
+            return HandlePlayerToServerInputAbortDriveControl(pPlayer);
         }
 
         // Clear all actions.
@@ -2501,6 +2507,7 @@ int CSWSMessage::HandlePlayerToServerInputMessage(CSWSPlayer* pPlayer, unsigned 
 
 int CSWSMessage::HandlePlayerToServerInventoryMessage(CSWSPlayer* pPlayer, unsigned char nType)
 {
+    CGameObject* pGameObj;
     if (MessageReadOverflow(1))
         return 0;
 
@@ -2544,7 +2551,6 @@ int CSWSMessage::HandlePlayerToServerInventoryMessage(CSWSPlayer* pPlayer, unsig
                                     : nEqFlags;
 #endif
 
-            CGameObject* pGameObj;
             if (pObject != 0 &&
                 g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(nObjectId, &pGameObj)
                 == CGameObjectArray::SUCCESS)
@@ -2674,7 +2680,6 @@ int CSWSMessage::HandlePlayerToServerInventoryMessage(CSWSPlayer* pPlayer, unsig
             }
 #endif
 
-            CGameObject* pGameObj;
             if (pObject != 0
                 && g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(nObjectId, &pGameObj)
                     == CGameObjectArray::SUCCESS
@@ -2736,7 +2741,7 @@ int CSWSMessage::HandlePlayerToServerInventoryMessage(CSWSPlayer* pPlayer, unsig
             // Resolved even when the target id is invalid, which just yields null.
             CSWSItem* pDstItem = static_cast<CSWSItem*>(g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(nTargetId));
 
-            bool bSrcInInventory = false;
+            int bSrcInInventory = 0;
             if (pSrcItem != 0 && pInventory->GetItemInInventory(pSrcItem))
             {
                 CSWBaseItem* pSrcBase = g_pRules->GetBaseItem(pSrcItem->m_baseItem);
@@ -2754,7 +2759,7 @@ int CSWSMessage::HandlePlayerToServerInventoryMessage(CSWSPlayer* pPlayer, unsig
                             && (nTargetId == CGameObjectArray::INVALIDOBJID
                                 || pInventory->GetSlotFromItem(pSrcItem) == MSG_SLOT_RIGHT_WEAPON))
                         {
-                            bSrcInInventory = true;
+                            bSrcInInventory = 1;
                         }
                     }
                 }
@@ -2859,9 +2864,10 @@ int CSWSMessage::HandlePlayerToServerInventoryMessage(CSWSPlayer* pPlayer, unsig
                 CSWBaseItem* pSrcBase1 = g_pRules->GetBaseItem(pSrcItem->m_baseItem);
                 if (pSrcBase1 == 0)
                     return 0;
+                int bWeapon2 = g_pRules->GetBaseItem(pSrcItem->m_baseItem)->m_nWeaponType;
                 unsigned int nEquip2 = pSrcBase1->m_nEquipableSlots;
                 unsigned int nEquipSlot = 0;
-                if (g_pRules->GetBaseItem(pSrcItem->m_baseItem)->m_nWeaponType
+                if (bWeapon2
                     && (nEquip2 & MSG_SLOT_RIGHT_WEAPON) != 0)
                     nEquipSlot = MSG_SLOT_RIGHT_WEAPON;
                 else if ((nEquip2 & 1) != 0) nEquipSlot = 1;
@@ -3233,6 +3239,7 @@ int CSWSMessage::HandlePlayerToServerServerChatMessage(CSWSPlayer* pPlayer, unsi
 // EFFECTIVE: the decline arm's pSelfCreature/pCreature null tests come out in the other order (K2 and K1).
 int CSWSMessage::HandlePlayerToServerParty(CSWSPlayer* pPlayer, unsigned char nType)
 {
+    int i;
     STR_RES strRes;
     CExoString sMemberName;
     int nResult = 0;
@@ -3325,7 +3332,7 @@ int CSWSMessage::HandlePlayerToServerParty(CSWSPlayer* pPlayer, unsigned char nT
                 {
                     pFaction->RemoveMember(nMemberId);
                     unsigned long long* paMembers = pFaction->m_members.m_pArray;
-                    for (int i = 0; i < pFaction->m_members.m_count; i++)
+                    for (i = 0; i < pFaction->m_members.m_count; i++)
                     {
                         pMember = g_pAppManager->m_pServerExoApp
                                       ->GetCreatureByGameObjectID(paMembers[i]);
@@ -3363,7 +3370,7 @@ int CSWSMessage::HandlePlayerToServerParty(CSWSPlayer* pPlayer, unsigned char nT
                 if (pSelfCreature->ReplyToInvitation(0, pCreature->m_objectId) == 1)
                 {
                     unsigned long long* paMembers = pCreature->GetFaction()->m_members.m_pArray;
-                    for (int i = 0; i < pCreature->GetFaction()->m_members.m_count; i++)
+                    for (i = 0; i < pCreature->GetFaction()->m_members.m_count; i++)
                     {
                         pMember = g_pAppManager->m_pServerExoApp
                                       ->GetCreatureByGameObjectID(paMembers[i]);
@@ -3441,7 +3448,7 @@ int CSWSMessage::HandlePlayerToServerParty(CSWSPlayer* pPlayer, unsigned char nT
                 if (pFaction->AttemptRemove(nMemberId, pSelfCreature->m_objectId) == 1)
                 {
                     unsigned long long* paMembers = pFaction->m_members.m_pArray;
-                    for (int i = 0; i < pFaction->m_members.m_count; i++)
+                    for (i = 0; i < pFaction->m_members.m_count; i++)
                     {
                         pMember = g_pAppManager->m_pServerExoApp
                                       ->GetCreatureByGameObjectID(paMembers[i]);
@@ -3476,7 +3483,7 @@ int CSWSMessage::HandlePlayerToServerParty(CSWSPlayer* pPlayer, unsigned char nT
         {
             pFaction->TransferLeadership(nCandidateId, pSelfCreature->m_objectId);
             unsigned long long* paMembers = pFaction->m_members.m_pArray;
-            for (int i = 0; i < pFaction->m_members.m_count; i++)
+            for (i = 0; i < pFaction->m_members.m_count; i++)
             {
                 pMember = g_pAppManager->m_pServerExoApp
                               ->GetCreatureByGameObjectID(paMembers[i]);
@@ -3621,6 +3628,8 @@ int CSWSMessage::HandlePlayerToServerAreaMessage(CSWSPlayer* pPlayer, unsigned c
 // Level-up accept flow; the new level's record is validated and then confirmed to the client.
 int CSWSMessage::HandlePlayerToServerLevelUpMessage(CSWSPlayer* pPlayer, unsigned char nType)
 {
+    unsigned char n;
+    int i;
     int nResult = 0;
     if (MessageReadOverflow(1))
         return nResult;
@@ -3642,7 +3651,7 @@ int CSWSMessage::HandlePlayerToServerLevelUpMessage(CSWSPlayer* pPlayer, unsigne
     pStats->m_nForcePointGain = pClass->m_nForcePointGain;
 
     unsigned int nSkillMask = ReadDWORD(32);
-    for (int i = 0; i < g_pRules->m_nNumSkills; i++)
+    for (i = 0; i < g_pRules->m_nNumSkills; i++)
     {
         if ((nSkillMask & (1 << i)) != 0)
             pStats->SetSkillRankChange(static_cast<unsigned short>(i), ReadCHAR(8));
@@ -3650,13 +3659,13 @@ int CSWSMessage::HandlePlayerToServerLevelUpMessage(CSWSPlayer* pPlayer, unsigne
 
     pStats->m_nSkillPoints = ReadWORD(16);
 
-    for (unsigned char n = ReadBYTE(8); n != 0; n--)
+    for (n = ReadBYTE(8); n != 0; n--)
         pStats->AddFeat(ReadWORD(16));
 
-    for (unsigned char n = ReadBYTE(8); n != 0; n--)
+    for (n = ReadBYTE(8); n != 0; n--)
         pStats->AddAddedKnownSpell(0, ReadDWORD(32));
 
-    for (unsigned char n = ReadBYTE(8); n != 0; n--)
+    for (n = ReadBYTE(8); n != 0; n--)
         pStats->AddRemovedKnownSpell(0, ReadDWORD(32));
 
     if (MessageReadOverflow(1))
@@ -3675,7 +3684,7 @@ int CSWSMessage::HandlePlayerToServerLevelUpMessage(CSWSPlayer* pPlayer, unsigne
 #if !KOTOR1  // K1: no influence
     if (pCreature->m_bPlayerMadeCharacter != 0)
     {
-        for (int i = 0; i < 12; i++)
+        for (i = 0; i < 12; i++)
         {
             unsigned long long nNpcId =
                 g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(i, 0, 1);

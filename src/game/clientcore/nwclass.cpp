@@ -116,9 +116,9 @@ char CSWClass::GetArmorBonus(int nLevel)
 unsigned char CSWClass::GetSpellGain(unsigned char nLevel, unsigned char nMinLevel)
 {
 #if KOTOR1
-    if (static_cast<unsigned char>(nLevel - 1) < 20 && nMinLevel < m_aSpellGainMinLevel[static_cast<uint64_t>(nLevel) - 1])
+    if (nLevel >= 1 && nLevel <= 20 && nMinLevel < m_aSpellGainMinLevel[static_cast<uint64_t>(nLevel) - 1])
 #else
-    if (static_cast<unsigned char>(nLevel - 1) < 50 && nMinLevel < m_aSpellGainMinLevel[static_cast<uint64_t>(nLevel) - 1])
+    if (nLevel >= 1 && nLevel <= 50 && nMinLevel < m_aSpellGainMinLevel[static_cast<uint64_t>(nLevel) - 1])
 #endif
         return m_aSpellGain[static_cast<uint64_t>(nLevel) - 1];
     return LEVEL_NONE;
@@ -127,19 +127,15 @@ unsigned char CSWClass::GetSpellGain(unsigned char nLevel, unsigned char nMinLev
 // Nth recommended chargen skill; a generic entry (order 0) is the fallback answer.
 unsigned int CSWClass::GetRecommendedSkill(int nOrder)
 {
-    CSWClassSkill* pEntry = m_paClassSkills;
-    unsigned short i = 0;
     unsigned int nResult = RECOMMENDED_NONE;
     int nLastFallbackOrder = -1;
-    while (i < m_nNumClassSkills) {
-        if (pEntry->m_nRecommendedOrder == nOrder)
-            return pEntry->m_nSkill;
-        if (nLastFallbackOrder != nOrder && pEntry->m_nRecommendedOrder == 0) {
-            nResult = pEntry->m_nSkill;
+    for (int i = 0; i < m_nNumClassSkills; i++) {
+        if (m_paClassSkills[i].m_nRecommendedOrder == nOrder)
+            return m_paClassSkills[i].m_nSkill;
+        if (nLastFallbackOrder != nOrder && m_paClassSkills[i].m_nRecommendedOrder == 0) {
+            nResult = m_paClassSkills[i].m_nSkill;
             nLastFallbackOrder++;
         }
-        i++;
-        pEntry++;
     }
     return nResult;
 }
@@ -148,30 +144,26 @@ unsigned int CSWClass::GetRecommendedSkill(int nOrder)
 // generic entry (order 0) is the fallback answer.
 unsigned int CSWClass::GetRecommendedSpell(int bGoodAligned, int nOrder)
 {
-    CSWClassSpell* pEntry = m_paRecommendedSpells;
-    unsigned short i = 0;
     unsigned int nResult = RECOMMENDED_NONE;
     int nLastFallbackCount = 0;
-    while (i < m_nNumRecommendedSpells) {
-        if (pEntry->m_nUserType == 1 || pEntry->m_nUserType == 5) {
+    for (int i = 0; i < m_nNumRecommendedSpells; i++) {
+        if (m_paRecommendedSpells[i].m_nUserType == 1 || m_paRecommendedSpells[i].m_nUserType == 5) {
             if (bGoodAligned) {
-                if (pEntry->m_nLightRecommended == nOrder)
-                    return pEntry->m_nSpellId;
-                if (nLastFallbackCount != nOrder && pEntry->m_nLightRecommended == 0) {
-                    nResult = pEntry->m_nSpellId;
+                if (m_paRecommendedSpells[i].m_nLightRecommended == nOrder)
+                    return m_paRecommendedSpells[i].m_nSpellId;
+                if (nLastFallbackCount != nOrder && m_paRecommendedSpells[i].m_nLightRecommended == 0) {
+                    nResult = m_paRecommendedSpells[i].m_nSpellId;
                     nLastFallbackCount++;
                 }
             } else {
-                if (pEntry->m_nDarkRecommended == nOrder)
-                    return pEntry->m_nSpellId;
-                if (nLastFallbackCount != nOrder && pEntry->m_nDarkRecommended == 0) {
-                    nResult = pEntry->m_nSpellId;
+                if (m_paRecommendedSpells[i].m_nDarkRecommended == nOrder)
+                    return m_paRecommendedSpells[i].m_nSpellId;
+                if (nLastFallbackCount != nOrder && m_paRecommendedSpells[i].m_nDarkRecommended == 0) {
+                    nResult = m_paRecommendedSpells[i].m_nSpellId;
                     nLastFallbackCount++;
                 }
             }
         }
-        i++;
-        pEntry++;
     }
     return nResult;
 }
@@ -179,19 +171,15 @@ unsigned int CSWClass::GetRecommendedSpell(int bGoodAligned, int nOrder)
 // Nth recommended chargen feat, taken from the granted-feat table's own order column.
 unsigned int CSWClass::GetRecommendedFeat(int nOrder)
 {
-    CSWClassGrantedFeat* pEntry = m_paGrantedFeats;
-    unsigned short i = 0;
     unsigned int nResult = RECOMMENDED_NONE;
     int nLastFallbackOrder = -1;
-    while (i < m_nNumGrantedFeats) {
-        if (pEntry->m_nRecommendedOrder == nOrder)
-            return pEntry->m_nFeat;
-        if (nLastFallbackOrder != nOrder && pEntry->m_nRecommendedOrder == 0) {
-            nResult = pEntry->m_nFeat;
+    for (int i = 0; i < m_nNumGrantedFeats; i++) {
+        if (m_paGrantedFeats[i].m_nRecommendedOrder == nOrder)
+            return m_paGrantedFeats[i].m_nFeat;
+        if (nLastFallbackOrder != nOrder && m_paGrantedFeats[i].m_nRecommendedOrder == 0) {
+            nResult = m_paGrantedFeats[i].m_nFeat;
             nLastFallbackOrder++;
         }
-        i++;
-        pEntry++;
     }
     return nResult;
 }
@@ -215,10 +203,10 @@ unsigned char CSWClass::GetSpellsKnownPerLevel(unsigned char nLevel, unsigned ch
 {
     K2_UNUSED(nClassId); K2_UNUSED(nRace); K2_UNUSED(nCHA);
 #if KOTOR1
-    if (static_cast<unsigned char>(nLevel - 1) >= 20)
+    if (nLevel < 1 || nLevel > 20)
         return 0;
 #else
-    if (static_cast<unsigned char>(nLevel - 1) >= 50)
+    if (nLevel < 1 || nLevel > 50)
         return 0;
 #endif
     if (m_aSpellGainMinLevel[static_cast<uint64_t>(nLevel) - 1] <= nSpellLevel)
@@ -242,6 +230,7 @@ int CSWClass::IsSkillClassSkill(unsigned short nSkill)
 // true outright; otherwise the class's own skill table is scanned for a match.
 int CSWClass::IsSkillUseable(unsigned short nSkill)
 {
+    int64_t i;
     CSWSkill* pSkill;
     if (g_pRules->m_nNumSkills <= nSkill)
         pSkill = 0;
@@ -251,7 +240,7 @@ int CSWClass::IsSkillUseable(unsigned short nSkill)
         return 0;
     if (pSkill->m_flags & 8)
         return 1;
-    for (int64_t i = 0; i < m_nNumClassSkills; i++)
+    for (i = 0; i < m_nNumClassSkills; i++)
         if (m_paClassSkills[i].m_nSkill == nSkill)
             return 1;
     return 0;
@@ -570,6 +559,8 @@ void CSWClass::LoadSkillsTable(const CExoString& sTable)
 // argument must be a non-empty string or the whole loader is skipped.
 void CSWClass::LoadSpellGainTable(const CExoString& sTable)
 {
+    int j;
+    int i;
     int nValue;
     if (sTable.GetLength() < 1)
         return;
@@ -589,13 +580,13 @@ void CSWClass::LoadSpellGainTable(const CExoString& sTable)
     }
 
 #if KOTOR1
-    for (int i = 0; i < 20; i++) {
+    for (i = 0; i < 20; i++) {
 #else
-    for (int i = 0; i < 50; i++) {
+    for (i = 0; i < 50; i++) {
 #endif
         p2DAJedi->GetINTEntry(i, CExoString("NumSpellLevels"), &nValue);
         m_aSpellGainMinLevel[i] = static_cast<unsigned char>(nValue);
-        for (int j = 0; j < m_aSpellGainMinLevel[i]; j++) {
+        for (j = 0; j < m_aSpellGainMinLevel[i]; j++) {
             if (p2DAGain->GetINTEntry(i, sTable, &nValue))
                 m_aSpellGain[i] = static_cast<unsigned char>(nValue);
             else
@@ -611,8 +602,10 @@ void CSWClass::LoadSpellGainTable(const CExoString& sTable)
 // m_aSpellGainMinLevel, and each slot's column name is formatted in place.
 void CSWClass::LoadSpellKnownTable(const CExoString& sTable)
 {
-    CExoString sLevel;
+    int j;
+    int i;
     int nValue;
+    CExoString sLevel;
     C2DA* p2DA = new C2DA(CResRef(sTable), 0);
     if (!p2DA->Load2DArray()) {
         CExoString sError;
@@ -622,9 +615,9 @@ void CSWClass::LoadSpellKnownTable(const CExoString& sTable)
 
     if (m_paSpellsKnownPerLevel) {
 #if KOTOR1
-        for (int i = 0; i < 20; i++) {
+        for (i = 0; i < 20; i++) {
 #else
-        for (int i = 0; i < 50; i++) {
+        for (i = 0; i < 50; i++) {
 #endif
             if (m_paSpellsKnownPerLevel[i]) {
                 delete[] m_paSpellsKnownPerLevel[i];
@@ -642,14 +635,14 @@ void CSWClass::LoadSpellKnownTable(const CExoString& sTable)
 #endif
 
 #if KOTOR1
-    for (int i = 0; i < 20; i++) {
+    for (i = 0; i < 20; i++) {
 #else
-    for (int i = 0; i < 50; i++) {
+    for (i = 0; i < 50; i++) {
 #endif
         if (m_aSpellGainMinLevel[i] == 0)
             continue;
         m_paSpellsKnownPerLevel[i] = new unsigned char[m_aSpellGainMinLevel[i]];
-        for (int j = 0; j < m_aSpellGainMinLevel[i]; j++) {
+        for (j = 0; j < m_aSpellGainMinLevel[i]; j++) {
             sLevel.Format(const_cast<char*>("SpellLevel%d"), j);
             m_paSpellsKnownPerLevel[i][j] = p2DA->GetINTEntry(i, sLevel, &nValue)
                                                 ? static_cast<unsigned char>(nValue)

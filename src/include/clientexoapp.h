@@ -148,8 +148,8 @@ public:
     void                 DebugValidatePath(unsigned long long id, int n);
     void                 DebugValidatePosition(unsigned long long a, unsigned long long b,
                                                Vector vPos);
-    void                 DebugValidatePath_Point(CSWSArea* pArea, Vector vPos);
-    void                 DebugValidatePath_Segment(CSWSArea* pArea, CPathfindInformation* pInfo,
+    int                  DebugValidatePath_Point(CSWSArea* pArea, Vector vPos);
+    int                  DebugValidatePath_Segment(CSWSArea* pArea, CPathfindInformation* pInfo,
                                                    Vector vStart, Vector vEnd);
     CSWCCreature*        GetCreatureByGameObjectID(unsigned long long id);
     CSWCModule*          GetModuleByGameObjectID(unsigned long long id);
@@ -232,7 +232,7 @@ public:
     void JournalUpdated(int a, int b, const CExoString& s);
     int GetObjectName(unsigned long long id, CExoString& out);
     void SetCharacterFile(unsigned int a, unsigned char* pData, int size);
-    void WalkPlayerToPoint(float x, float y, float z, int a, unsigned long long id);
+    bool WalkPlayerToPoint(float x, float y, float z, int a, unsigned long long id);
     void OnExit();
     void OnGainFocus();
     void OnLostFocus();
@@ -285,7 +285,7 @@ public:
     void               RunDeathSequence();
     void               SetCanSendDialog(int flag);
     void               SetMouseMode(unsigned char b);
-    void               FadeAndStopStreamingSoundSource(CExoStreamingSoundSource* p, unsigned int ms);
+    void               FadeAndStopStreamingSoundSource(CExoStreamingSoundSource* p, uint32_l_t ms);
 
     // Load-screen and load-bar surface.
     void               SetLoadBarProgress(int step, int total);
@@ -427,7 +427,7 @@ public:
     CSWCPlayer* GetPlayerByCreatureName(const CExoString& a);
     void EndPazaakGame(int a, int b, int c, unsigned long long d);
     void SetGameOver(int a);
-    void PlayMovieQueue(int a);
+    int PlayMovieQueue(int a);
     void StopSoundPlayingInDialog();
     void ResumeStreamMusicForMovie();
     void HideMouse(int a);

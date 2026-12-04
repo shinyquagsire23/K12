@@ -109,7 +109,7 @@ void RemoveModuleOverrideResourceDirectories()
 
 CSWSModule::CSWSModule(const CExoString& sName, int bRequest, int nUnused)
     : CResHelper<CResIFO, 2014>(), CGameObject(OBJECT_TYPE_MODULE, OBJECT_INVALID),
-      m_fActivateTargetX(0.0f), m_fActivateTargetY(0.0f), m_fActivateTargetZ(0.0f)
+      m_vActivateTarget()
 {
     K2_UNUSED(nUnused);
     CExoString sTag;
@@ -342,7 +342,6 @@ void CSWSModule::SetIntraAreaGoal(CPathfindInformation* pPathInfo)
             pPathInfo->m_paInterAreaTransitionIds[0], &pGameObject) != CGameObjectArray::SUCCESS)
         return;
 
-    CSWSObject* pTransition;
     if (pGameObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER) {
         CSWSTrigger* pTrigger = pGameObject->AsSWSTrigger();
         Vector vFrom(pPathInfo->m_vStartPoint.x, pPathInfo->m_vStartPoint.y, pPathInfo->m_vStartPoint.z);
@@ -353,20 +352,21 @@ void CSWSModule::SetIntraAreaGoal(CPathfindInformation* pPathInfo)
         pPathInfo->m_goal.m_vPoint.y = vClosest.y;
         pPathInfo->m_goal.m_vPoint.z = vClosest.z;
         pPathInfo->m_goal.m_fRange = 0.0f;
-        pTransition = pTrigger;
+        pPathInfo->ComputeStepTolerance();
+        pPathInfo->m_oidGoalArea = pPathInfo->m_oidStartArea;
+        pPathInfo->m_oidGoalObject = pTrigger->m_objectId;
     } else if (pGameObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR) {
         CSWSDoor* pDoor = pGameObject->AsSWSDoor();
         Vector vFrom(pPathInfo->m_vStartPoint.x, pPathInfo->m_vStartPoint.y, pPathInfo->m_vStartPoint.z);
-        pPathInfo->m_goal.m_vPoint = pDoor->GetNearestActionPoint(vFrom, 1);
+        Vector vPoint = pDoor->GetNearestActionPoint(vFrom, 1);
+        pPathInfo->m_goal.m_vPoint.x = vPoint.x;
+        pPathInfo->m_goal.m_vPoint.y = vPoint.y;
+        pPathInfo->m_goal.m_vPoint.z = vPoint.z;
         pPathInfo->m_goal.m_fRange = pPathInfo->m_fPersonalSpace + 0.5f;
-        pTransition = pDoor;
-    } else {
-        return;
+        pPathInfo->ComputeStepTolerance();
+        pPathInfo->m_oidGoalArea = pPathInfo->m_oidStartArea;
+        pPathInfo->m_oidGoalObject = pDoor->m_objectId;
     }
-
-    pPathInfo->ComputeStepTolerance();
-    pPathInfo->m_oidGoalArea = pPathInfo->m_oidStartArea;
-    pPathInfo->m_oidGoalObject = pTransition->m_objectId;
 }
 
 // Depth-first half of the inter-area route search. The route arrays are walked head-first: index nFrom
@@ -374,6 +374,7 @@ void CSWSModule::SetIntraAreaGoal(CPathfindInformation* pPathInfo)
 // success; otherwise every successor transition is tried in turn.
 int CSWSModule::InterAreaDFS(int nFrom, int nDepth, CPathfindInformation* pPathInfo)
 {
+    unsigned int i;
     if (pPathInfo->m_paInterAreaIds[nFrom] == pPathInfo->m_oidGoalArea) {
         pPathInfo->m_nInterAreaCount = nFrom + 1;
         return 1;
@@ -388,7 +389,7 @@ int CSWSModule::InterAreaDFS(int nFrom, int nDepth, CPathfindInformation* pPathI
 
     int nResult = 0;
     if (nSuccessors >= 1) {
-        for (unsigned int i = 0; i < static_cast<unsigned int>(nSuccessors); i++) {
+        for (i = 0; i < static_cast<unsigned int>(nSuccessors); i++) {
             pPathInfo->m_paInterAreaTransitionIds[nFrom] = paSuccessors[i];
 
             CGameObject* pGameObject;
@@ -614,16 +615,20 @@ unsigned int CSWSModule::PlotPathInArea(CPathfindInformation* pPathInfo, unsigne
 
         if (fDist2 >= 0.0001f * 0.0001f)
         {
-            float fStandOff;
             if (fDist2 > pPathInfo->m_goal.m_fRange * pPathInfo->m_goal.m_fRange)
-                fStandOff = pPathInfo->m_goal.m_fRange - 0.001f;
+            {
+                Vector vDir = normalize(Vector(fFromX - fToX, fFromY - fToY, 0.0f));
+                float fStandOff = pPathInfo->m_goal.m_fRange - 0.001f;
+                fToX += fStandOff * vDir.x;
+                fToY += fStandOff * vDir.y;
+            }
             else
-                fStandOff = __builtin_sqrtf(fDist2);
-
-            Vector vDir = normalize(Vector(fFromX - fToX, fFromY - fToY, 0.0f));
-
-            fToX += fStandOff * vDir.x;
-            fToY += fStandOff * vDir.y;
+            {
+                Vector vDir = normalize(Vector(fFromX - fToX, fFromY - fToY, 0.0f));
+                float fStandOff = __builtin_sqrtf(fDist2);
+                fToX += fStandOff * vDir.x;
+                fToY += fStandOff * vDir.y;
+            }
         }
     }
 
@@ -647,8 +652,7 @@ unsigned int CSWSModule::PlotPathInArea(CPathfindInformation* pPathInfo, unsigne
             float fDy = fToY - fFromY;
             float fT = 0.5f;
             float fStep = 0.25f;
-            float fFoundX = 0.0f;
-            float fFoundY = 0.0f;
+            Vector vFound(0.0f, 0.0f, 0.0f);
 
             nResult = 0;
             do
@@ -660,8 +664,7 @@ unsigned int CSWSModule::PlotPathInArea(CPathfindInformation* pPathInfo, unsigne
                 {
                     fT += fStep;
                     nResult = 1;
-                    fFoundX = vTest.x;
-                    fFoundY = vTest.y;
+                    vFound = vTest;
                 }
                 else
                 {
@@ -673,8 +676,8 @@ unsigned int CSWSModule::PlotPathInArea(CPathfindInformation* pPathInfo, unsigne
 
             if (nResult == 1)
             {
-                fToX = fFoundX;
-                fToY = fFoundY;
+                fToX = vFound.x;
+                fToY = vFound.y;
             }
             else
             {
@@ -758,26 +761,24 @@ unsigned int CSWSModule::PlotPathInArea(CPathfindInformation* pPathInfo, unsigne
             float fFromY2 = pPathInfo->m_vStartPoint.y;
             float fT = 0.5f;
             float fStep = 0.25f;
-            float fFoundX2 = 0.0f;
-            float fFoundY2 = 0.0f;
+            Vector vFound2(0.0f, 0.0f, 0.0f);
             int bFound = 0;
 
             pPathInfo->m_bPointsReversed = 0;
+            Vector vTest(pPathInfo->m_goal.m_vPoint.x, pPathInfo->m_goal.m_vPoint.y, 0.0f);
 
             if (nLineCode != -1)
             {
-                Vector vFrom(fFromX2, fFromY2, 0.0f);
-                Vector vDelta = Vector(pPathInfo->m_goal.m_vPoint.x, pPathInfo->m_goal.m_vPoint.y, 0.0f) - vFrom;
+                Vector vDelta = vTest - Vector(fFromX2, fFromY2, 0.0f);
                 do
                 {
-                    Vector vTest = vFrom + vDelta * fT;
+                    vTest = Vector(fFromX2, fFromY2, 0.0f) + vDelta * fT;
 
-                    if (pArea->TestDirectLine(vFrom, vTest, fHitFraction, fRadius, 0, 0) == 1)
+                    if (pArea->TestDirectLine(Vector(fFromX2, fFromY2, 0.0f), vTest, fHitFraction, fRadius, 0, 0) == 1)
                     {
                         fT += fStep;
                         bFound = 1;
-                        fFoundX2 = vTest.x;
-                        fFoundY2 = vTest.y;
+                        vFound2 = vTest;
                     }
                     else
                     {
@@ -794,8 +795,8 @@ unsigned int CSWSModule::PlotPathInArea(CPathfindInformation* pPathInfo, unsigne
                 float* paPath = new float[4];
                 paPath[0] = fFromX2;
                 paPath[1] = fFromY2;
-                paPath[2] = fFoundX2;
-                paPath[3] = fFoundY2;
+                paPath[2] = vFound2.x;
+                paPath[3] = vFound2.y;
                 pPathInfo->m_paWayPoints = paPath;
                 nResult = CSWSObject::ACTION_COMPLETE;
             }
@@ -839,25 +840,24 @@ unsigned int CSWSModule::PlotPathInArea(CPathfindInformation* pPathInfo, unsigne
 // EFFECT_TIMESTOP.
 void CSWSModule::TimeStopSanityCheck()
 {
+    int64_t i;
     CExoLinkedList<unsigned long long>* pList =
         g_pAppManager->m_pServerExoApp->GetActiveExclusionList();
     CExoLinkedListNode* pos = pList->m_pInternal->m_pHead;
     int bFound = 0;
-    while (pos != 0) {
+    while (bFound == 0 && pos != 0) {
         unsigned long long objectId = reinterpret_cast<unsigned long long>(pList->GetAtPos(pos));
         CSWSCreature* pCreature =
             g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(objectId);
         bFound = 0;
         if (pCreature != 0) {
-            for (int64_t i = 0; i < pCreature->m_effects.m_count; i++) {
+            for (i = 0; i < pCreature->m_effects.m_count; i++) {
                 if (pCreature->m_effects.m_pArray[i]->m_subType
                         == CSWSEffectListHandler::EFFECT_TIMESTOP)
                     bFound = 1;
             }
         }
         pList->GetNext(pos);
-        if (pos == 0 || bFound != 0)
-            break;
     }
     if (bFound == 0)
         g_pAppManager->m_pServerExoApp->TogglePauseState(1);
@@ -954,9 +954,9 @@ void CSWSModule::EventHandler(unsigned int nEventType, unsigned long long nCalle
         float fX = pEvent->GetFloat(0);
         float fY = pEvent->GetFloat(1);
         float fZ = pEvent->GetFloat(2);
-        m_fActivateTargetX = fX;
-        m_fActivateTargetY = fY;
-        m_fActivateTargetZ = fZ;
+        m_vActivateTarget.x = fX;
+        m_vActivateTarget.y = fY;
+        m_vActivateTarget.z = fZ;
         g_pVirtualMachine->RunScript(&m_aScript[SCRIPT_ACTIVATE_ITEM], m_objectId, 1);
         break;
     }
@@ -1128,9 +1128,6 @@ unsigned long long CSWSModule::FindObjectByTagTypeOrdinal(const CExoString& tag,
     int nIndex = FindTagPositionInTable(sLower.CStr());
     CGameObjectArray* pObjectArray = 0;
     CGameObject* pObject;
-    if (nIndex >= m_tagTable.m_count)
-        return oid;
-
     for (; nIndex < m_tagTable.m_count; nIndex++)
     {
         if (!(sLower == m_tagTable.m_pArray[nIndex].m_sTag))
@@ -1139,8 +1136,8 @@ unsigned long long CSWSModule::FindObjectByTagTypeOrdinal(const CExoString& tag,
         if (pObjectArray == 0)
             pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
 
-        if (CGameObjectArray::SUCCESS ==
-            pObjectArray->GetGameObject(m_tagTable.m_pArray[nIndex].m_oid, &pObject))
+        if (pObjectArray->GetGameObject(m_tagTable.m_pArray[nIndex].m_oid, &pObject) ==
+            CGameObjectArray::SUCCESS)
         {
             if (pObject->m_objectType == nType)
             {
@@ -1164,6 +1161,10 @@ unsigned long long CSWSModule::FindObjectByTagOrdinal(const CExoString& tag, uns
     int nIndex = FindTagPositionInTable(sLower.CStr()) + static_cast<int>(nOrdinal);
     if (nIndex >= m_tagTable.m_count)
         return OBJECT_INVALID;
+#ifdef K2_FIX_ENGINE_BUGS
+    if (nIndex < 0)
+        return OBJECT_INVALID;
+#endif
     if (!(sLower == m_tagTable.m_pArray[nIndex].m_sTag))
         return OBJECT_INVALID;
     return m_tagTable.m_pArray[nIndex].m_oid;
@@ -1207,15 +1208,16 @@ bool CSWSModule::RemoveObjectFromLookupTable(const CExoString& tag, unsigned lon
 // three IFO lists.
 unsigned int CSWSModule::LoadModuleStart(const CExoString& sModuleName, int bFromSaveGame)
 {
+    unsigned int i;
     CResList   sList;
     CResStruct sStruct;
     CResStruct sElement;
+    CExoString sKey;
     int        bSuccess;
+    CExoString sToken;
     unsigned short nMinute;
     unsigned short nSecond;
     unsigned short nMilli;
-    CExoString sKey;
-    CExoString sToken;
 
     g_pExoResMan->FreeChunk();
 
@@ -1343,7 +1345,7 @@ unsigned int CSWSModule::LoadModuleStart(const CExoString& sModuleName, int bFro
 
     m_pRes->GetList(&sList, &sStruct, const_cast<char*>("Mod_Expan_List"));
     nCount = m_pRes->GetListCount(&sList);
-    for (unsigned int i = 0; i < nCount; i++)
+    for (i = 0; i < nCount; i++)
     {
         NWModuleExpansion_st* pExpansion;
         m_pRes->GetListElement(&sElement, &sList, i);
@@ -1356,7 +1358,7 @@ unsigned int CSWSModule::LoadModuleStart(const CExoString& sModuleName, int bFro
 
     m_pRes->GetList(&sList, &sStruct, const_cast<char*>("Mod_CutSceneList"));
     nCount = m_pRes->GetListCount(&sList);
-    for (unsigned int i = 0; i < nCount; i++)
+    for (i = 0; i < nCount; i++)
     {
         NWModuleCutScene_st* pCutScene;
         m_pRes->GetListElement(&sElement, &sList, i);
@@ -1427,7 +1429,13 @@ unsigned int CSWSModule::LoadModuleStart(const CExoString& sModuleName, int bFro
 
     if (m_bIsSaveGame)
     {
+#ifdef K2_FIX_ENGINE_BUGS
+        uint64_ll_t nSavedNextID = m_pRes->ReadFieldDWORD64(&sStruct, const_cast<char*>("Mod_Effect_NxtId"), bSuccess, 0);
+        if (nSavedNextID > CGameEffect::m_nNextID)
+            CGameEffect::m_nNextID = nSavedNextID;
+#else
         CGameEffect::m_nNextID = m_pRes->ReadFieldDWORD64(&sStruct, const_cast<char*>("Mod_Effect_NxtId"), bSuccess, 0);
+#endif
         pObjectArray->m_nNextCharacterObjectId[0] =
             m_pRes->ReadFieldDWORD(&sStruct, const_cast<char*>("Mod_NextCharId0"), bSuccess, 0);
         pObjectArray->m_nNextCharacterObjectId[1] =
@@ -1436,7 +1444,7 @@ unsigned int CSWSModule::LoadModuleStart(const CExoString& sModuleName, int bFro
         pObjectArray->m_nNextObjectId[1] = m_pRes->ReadFieldDWORD(&sStruct, const_cast<char*>("Mod_NextObjId1"), bSuccess, 0);
 
         m_pRes->GetList(&sList, &sStruct, const_cast<char*>("Mod_PlayerList"));
-        for (unsigned int i = 0; i < m_pRes->GetListCount(&sList); i++)
+        for (i = 0; i < m_pRes->GetListCount(&sList); i++)
         {
             NWPlayerListItem_st* pItem = new NWPlayerListItem_st;
             m_pRes->GetListElement(&sElement, &sList, i);
@@ -1452,7 +1460,7 @@ unsigned int CSWSModule::LoadModuleStart(const CExoString& sModuleName, int bFro
         }
 
         m_pRes->GetList(&sList, &sStruct, const_cast<char*>("Mod_Tokens"));
-        for (unsigned int i = 0; i < m_pRes->GetListCount(&sList); i++)
+        for (i = 0; i < m_pRes->GetListCount(&sList); i++)
         {
             m_pRes->GetListElement(&sElement, &sList, i);
             nToken = m_pRes->ReadFieldDWORD(&sElement, const_cast<char*>("Mod_TokensNumber"), bSuccess, 0);
@@ -1601,11 +1609,12 @@ void CSWSModule::PackModuleIntoMessage(unsigned int nPlayerId)
 // Rebuilds the module's limbo list from the IFO's own "Creature List".
 int CSWSModule::LoadLimboCreatures(CResGFF* pGFF, CResStruct* pStruct, int bFromSaveGame)
 {
+    unsigned int i;
     CResList sList;
     if (!pGFF->GetList(&sList, pStruct, const_cast<char*>("Creature List")))
         return 1;
 
-    for (unsigned int i = 0; i < pGFF->GetListCount(&sList); i++)
+    for (i = 0; i < pGFF->GetListCount(&sList); i++)
     {
         CResStruct sElement;
         if (!pGFF->GetListElement(&sElement, &sList, i))
@@ -1692,12 +1701,10 @@ void CSWSModule::PackPlayerCharacterListIntoMessage(
 {
     K2_UNUSED(pPlayer);
     CResRef    resRef;
+    CExoLinkedListNode* pNode;
     CExoString sIndex;
 
-    CExoLinkedListNode* pNode = m_ifoPlayerList.GetHeadPos();
-    if (pNode == 0)
-        return;
-
+    pNode = m_ifoPlayerList.GetHeadPos();
     int nIndex = 0;
     while (pNode != 0)
     {
@@ -1731,6 +1738,7 @@ void CSWSModule::PackPlayerCharacterListIntoMessage(
 // after the first colon is used for resource lookups.
 void CSWSModule::AddModuleResources(const CExoString& sModule)
 {
+    int i;
     CExoString sStem;
     unsigned char nStep0 = g_pAppManager->m_pClientExoApp->GetLoadStep(0);
     unsigned char nStep1 = g_pAppManager->m_pClientExoApp->GetLoadStep(1);
@@ -1773,7 +1781,7 @@ void CSWSModule::AddModuleResources(const CExoString& sModule)
     g_pExoResMan->AddResourceImageFilesAsync(sStem, 1, m_bIsSaveGame);
 #else
     CExoArrayList<CExoString> aAddedPaths;
-    for (int i = 0; ; i++)
+    for (i = 0; ; i++)
     {
         CExoString sLocalization;
 
@@ -2096,7 +2104,11 @@ void CSWSModule::DeleteWorldJournalEntry(int nIndex)
 {
     CSWSMessage* pMsg = g_pAppManager->m_pServerExoApp->GetSWSMessage();
 
+#ifdef K2_FIX_ENGINE_BUGS  // the last entry is count - 1
+    int nPosition = m_worldJournal.m_count - 1;
+#else
     int nPosition = m_worldJournal.m_count;
+#endif
     while (nPosition >= 0) {
         CWorldJournalEntry* pEntry = &m_worldJournal.m_pArray[nPosition];
         if ((pEntry->m_nEntryFlags & 1) == 0 && pEntry->m_nEntryId == static_cast<unsigned int>(nIndex)) {
@@ -2128,7 +2140,11 @@ void CSWSModule::DeleteWorldJournalEntryStrref(uint64_t nStrRef)
 {
     CSWSMessage* pMsg = g_pAppManager->m_pServerExoApp->GetSWSMessage();
 
+#ifdef K2_FIX_ENGINE_BUGS  // the last entry is count - 1
+    int nPosition = m_worldJournal.m_count - 1;
+#else
     int nPosition = m_worldJournal.m_count;
+#endif
     while (nPosition >= 0) {
         CWorldJournalEntry* pEntry = &m_worldJournal.m_pArray[nPosition];
         if ((pEntry->m_nEntryFlags & 1) != 0 && pEntry->m_nEntryId == nStrRef) {
@@ -2320,6 +2336,7 @@ int CSWSModule::SaveModuleFinish(CExoString& resourceName, CExoString& tag)
 int CSWSModule::SaveStatic(CERFFile* pERF, const CExoString& sFileType, unsigned short nResType,
                            int nBufferSize)
 {
+    int i;
     CRes* pModule = g_pExoResMan->GetResObject(CResRef("Module"), RESTYPE_IFO);
     CExoStringList* pList = static_cast<CExoStringList*>(g_pExoResMan->GetResOfType(nResType, pModule));
     int bSuccess = 1;
@@ -2328,7 +2345,7 @@ int CSWSModule::SaveStatic(CERFFile* pERF, const CExoString& sFileType, unsigned
         g_pExoResMan->ReleaseResObject(pModule);
         return 1;
     }
-    for (int i = 0; i < pList->GetCount(); i++)
+    for (i = 0; i < pList->GetCount(); i++)
     {
         CExoString* pEntry = pList->GetString(i);
         CRes* pRes = g_pExoResMan->GetResObject(CResRef(pEntry->CStr()), nResType);
@@ -2393,12 +2410,13 @@ int CSWSModule::SaveModuleIFOFinish(CResGFF* pGFF, CResStruct* pStruct, CERFFile
 // Writes the limbo list as a GFF list of the parked ids that still resolve to a live creature.
 void CSWSModule::SaveLimboCreatures(CResGFF* pGFF, CResStruct* pStruct)
 {
+    int64_t i;
     CGameObjectArray* pArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     CResStruct sElement;
     CGameObject* pObject;
     CResList list;
     pGFF->AddList(&list, pStruct, const_cast<char*>("Creature List"));
-    for (int64_t i = 0; i < static_cast<int64_t>(m_limboList.m_count); i++)
+    for (i = 0; i < static_cast<int64_t>(m_limboList.m_count); i++)
     {
         if (pArray->GetGameObject(m_limboList.m_pArray[i], &pObject) != CGameObjectArray::SUCCESS)
             continue;
@@ -2420,6 +2438,7 @@ void CSWSModule::SaveLimboCreatures(CResGFF* pGFF, CResStruct* pStruct)
 int CSWSModule::SavePlayers(CResGFF* pGFF, CResStruct* pStruct, const CExoString& sUnused,
                             CExoArrayList<unsigned long long>& aSavedObjectIds)
 {
+    int64_t i;
     K2_UNUSED(sUnused);
     CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     CExoArrayList<uint32_l_t> aPlayerIndices;
@@ -2432,7 +2451,7 @@ int CSWSModule::SavePlayers(CResGFF* pGFF, CResStruct* pStruct, const CExoString
     CSWSCreature* pCreature;
     CSWSPlayer* pPlayer;
     int nIndex;
-    for (int64_t i = 0; i < static_cast<int64_t>(aSavedObjectIds.m_count); i++)
+    for (i = 0; i < static_cast<int64_t>(aSavedObjectIds.m_count); i++)
     {
         if (pObjectArray->GetGameObject(aSavedObjectIds.m_pArray[i], &pObject)
             != CGameObjectArray::SUCCESS)
@@ -2670,7 +2689,8 @@ int CSWSModule::SaveModuleIFOStart(CResGFF* pGFF, CResStruct* pStruct)
     // -- one area-list entry for the module's own current area --
     pGFF->AddList(&list, pStruct, const_cast<char*>("Mod_Area_list"));
     CSWSArea* pArea = g_pAppManager->m_pServerExoApp->GetAreaByGameObjectID(m_oidArea);
-    CResRef areaRef = pArea->m_resRef;
+    const CResRef& rAreaRef = pArea->m_resRef;
+    CResRef areaRef = rAreaRef;
     pGFF->AddListElement(&sElement, &list, 6);
     pGFF->WriteFieldCResRef(&sElement, areaRef, const_cast<char*>("Area_Name"));
     pGFF->WriteFieldDWORD(&sElement, static_cast<unsigned int>(m_oidArea), const_cast<char*>("ObjectId"));

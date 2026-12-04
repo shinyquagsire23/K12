@@ -18,6 +18,7 @@
 
 int CScriptCompilerInternal::GenerateIdentifierList()
 {
+    int j;
     int nIndex;
     int nValue;
     int i;
@@ -87,7 +88,7 @@ int CScriptCompilerInternal::GenerateIdentifierList()
             m_nEngineStructureCount = nValue;
             delete[] m_pEngineStructureValid;
             m_pEngineStructureValid = new int[nValue];
-            for (int j = 0; j < nValue; j++)
+            for (j = 0; j < nValue; j++)
                 m_pEngineStructureValid[j] = 0;
             delete[] m_pEngineStructureNames;
             m_pEngineStructureNames = new CExoString[nValue];
@@ -134,7 +135,10 @@ int CScriptCompilerInternal::GenerateIdentifierList()
             return 0;
         m_pIdentifierList[nIndex].m_nIntegerData = nValue * nSign;
         m_szTokenText[m_nTokenLength] = '\0';
-        m_pIdentifierList[nIndex].m_sStringData.Format(nSign != -1 ? const_cast<char*>("%s") : const_cast<char*>("-%s"), m_szTokenText);
+        if (nSign == -1)
+            m_pIdentifierList[nIndex].m_sStringData.Format(const_cast<char*>("-%s"), m_szTokenText);
+        else
+            m_pIdentifierList[nIndex].m_sStringData.Format(const_cast<char*>("%s"), m_szTokenText);
         return 0;
 
     case TOKEN_FLOAT:
@@ -160,7 +164,10 @@ int CScriptCompilerInternal::GenerateIdentifierList()
         case IDLIST_CONSTANT_DONE:
             m_pIdentifierList[nIndex].m_fFloatData = fSign * fValue;
             m_szTokenText[m_nTokenLength] = '\0';
-            m_pIdentifierList[nIndex].m_sStringData.Format(fSign < 0.0f ? const_cast<char*>("-%s") : const_cast<char*>("%s"), m_szTokenText);
+            if (fSign < 0.0f)
+                m_pIdentifierList[nIndex].m_sStringData.Format(const_cast<char*>("-%s"), m_szTokenText);
+            else
+                m_pIdentifierList[nIndex].m_sStringData.Format(const_cast<char*>("%s"), m_szTokenText);
             return 0;
         case IDLIST_PARAMETER_VECTOR:
             nValue = m_pIdentifierList[nIndex].m_nParameterCount - 1;
@@ -223,11 +230,9 @@ int CScriptCompilerInternal::GenerateIdentifierList()
             m_pIdentifierList[nIndex].m_nNonOptionalParameterCount = 0;
             m_pIdentifierList[nIndex].m_bImplementationInPlace = 1;
             nValue = m_pIdentifierList[nIndex].m_nParameterCount;
-            for (i = nValue; i > 0; i--) {
-                if (m_pIdentifierList[nIndex].m_pOptionalParameterFlags[i - 1] == 0) {
+            for (i = nValue; i > 0 && m_pIdentifierList[nIndex].m_nNonOptionalParameterCount == 0; i--) {
+                if (m_pIdentifierList[nIndex].m_pOptionalParameterFlags[i - 1] == 0)
                     m_pIdentifierList[nIndex].m_nNonOptionalParameterCount = i;
-                    break;
-                }
             }
         }
         m_nIdentifierListState = IDLIST_IDLE;
@@ -351,18 +356,24 @@ int CScriptCompilerInternal::GenerateIdentifierList()
         if (m_nIdentifierListState != IDLIST_PARAMETER_DEFAULT)
             break;
         m_nIdentifierListState = IDLIST_PARAMETERS;
-        nValue = m_pIdentifierList[m_nIdentifierCount - 1].m_nParameterCount - 1;
-        m_pIdentifierList[m_nIdentifierCount - 1].m_pOptionalParameterFlags[nValue] = 1;
-        m_pIdentifierList[m_nIdentifierCount - 1].m_pOptionalParameterObjectData[nValue] = 0;
+        {
+            CScriptCompilerIdListEntry* pEntry = &m_pIdentifierList[m_nIdentifierCount - 1];
+            nValue = pEntry->m_nParameterCount - 1;
+            pEntry->m_pOptionalParameterFlags[nValue] = 1;
+            pEntry->m_pOptionalParameterObjectData[nValue] = 0;
+        }
         return 0;
 
     case KEYWORD_OBJECT_INVALID:
         if (m_nIdentifierListState != IDLIST_PARAMETER_DEFAULT)
             break;
         m_nIdentifierListState = IDLIST_PARAMETERS;
-        nValue = m_pIdentifierList[m_nIdentifierCount - 1].m_nParameterCount - 1;
-        m_pIdentifierList[m_nIdentifierCount - 1].m_pOptionalParameterFlags[nValue] = 1;
-        m_pIdentifierList[m_nIdentifierCount - 1].m_pOptionalParameterObjectData[nValue] = 1;
+        {
+            CScriptCompilerIdListEntry* pEntry = &m_pIdentifierList[m_nIdentifierCount - 1];
+            nValue = pEntry->m_nParameterCount - 1;
+            pEntry->m_pOptionalParameterFlags[nValue] = 1;
+            pEntry->m_pOptionalParameterObjectData[nValue] = 1;
+        }
         return 0;
 
     case TOKEN_LEFT_SQUARE:
@@ -370,11 +381,14 @@ int CScriptCompilerInternal::GenerateIdentifierList()
             break;
         m_nIdentifierListState = m_nIdentifierListState == IDLIST_CONSTANT_VALUE ? IDLIST_CONSTANT_VECTOR : IDLIST_PARAMETER_VECTOR;
         m_nIdentifierListVectorComponent = 0;
-        nValue = m_pIdentifierList[m_nIdentifierCount - 1].m_nParameterCount - 1;
-        m_pIdentifierList[m_nIdentifierCount - 1].m_pOptionalParameterFlags[nValue] = 1;
-        reinterpret_cast<int*>(m_pIdentifierList[m_nIdentifierCount - 1].m_pOptionalParameterVectorData)[nValue * 3] = 0;
-        reinterpret_cast<int*>(m_pIdentifierList[m_nIdentifierCount - 1].m_pOptionalParameterVectorData)[nValue * 3 + 1] = 0;
-        reinterpret_cast<int*>(m_pIdentifierList[m_nIdentifierCount - 1].m_pOptionalParameterVectorData)[nValue * 3 + 2] = 0;
+        {
+            CScriptCompilerIdListEntry* pEntry = &m_pIdentifierList[m_nIdentifierCount - 1];
+            nValue = pEntry->m_nParameterCount - 1;
+            pEntry->m_pOptionalParameterFlags[nValue] = 1;
+            reinterpret_cast<int*>(pEntry->m_pOptionalParameterVectorData)[nValue * 3] = 0;
+            reinterpret_cast<int*>(pEntry->m_pOptionalParameterVectorData)[nValue * 3 + 1] = 0;
+            reinterpret_cast<int*>(pEntry->m_pOptionalParameterVectorData)[nValue * 3 + 2] = 0;
+        }
         return 0;
 
     case TOKEN_RIGHT_SQUARE:
@@ -412,6 +426,7 @@ int CScriptCompilerInternal::PrintParseIdentifierFileError(int nLine, int nError
 // tokenizer.
 int CScriptCompilerInternal::ParseIdentifierFile()
 {
+    int nLoop;
     m_nNextActionId = 0;
 
     char* pSourceText;
@@ -442,7 +457,7 @@ int CScriptCompilerInternal::ParseIdentifierFile()
                 return PrintParseIdentifierFileError(m_nLine, nResult);
             }
 
-            for (int nLoop = nResult + 1; nLoop > 0; nLoop--)
+            for (nLoop = nResult + 1; nLoop > 0; nLoop--)
             {
                 if (nChar == '\n')
                 {

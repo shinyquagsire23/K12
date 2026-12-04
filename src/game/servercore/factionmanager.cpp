@@ -204,30 +204,23 @@ int CFactionManager::LoadReputationsFromSaveGame(CResGFF* pGFF, CResList* pList)
 
 int CFactionManager::SaveReputations(CResGFF* pGFF, CResList* pList)
 {
-    if (m_nNPCFactionCount < 0)
-        return 1;
     int i = 0;
-    int id1 = 0;
-    do
+    for (int id1 = 0; id1 <= m_nNPCFactionCount; id1++)
     {
-        if (m_nNPCFactionCount >= 0)
+        for (int id2 = 0; id2 <= m_nNPCFactionCount; id2++)
         {
-            int id2 = 0;
-            do
+            int rep = GetNPCFactionReputation(id2, id1);
+            if (rep != 100)
             {
-                int rep = GetNPCFactionReputation(id2, id1);
-                if (rep != 100)
-                {
-                    CResStruct s;
-                    pGFF->AddListElement(&s, pList, i);
-                    pGFF->WriteFieldDWORD(&s, id1, const_cast<char*>("FactionID1"));
-                    pGFF->WriteFieldDWORD(&s, id2, const_cast<char*>("FactionID2"));
-                    pGFF->WriteFieldDWORD(&s, rep, const_cast<char*>("FactionRep"));
-                    i++;
-                }
-            } while (id2++ < m_nNPCFactionCount);
+                CResStruct s;
+                pGFF->AddListElement(&s, pList, i);
+                pGFF->WriteFieldDWORD(&s, id1, const_cast<char*>("FactionID1"));
+                pGFF->WriteFieldDWORD(&s, id2, const_cast<char*>("FactionID2"));
+                pGFF->WriteFieldDWORD(&s, rep, const_cast<char*>("FactionRep"));
+                i++;
+            }
         }
-    } while (id1++ < m_nNPCFactionCount);
+    }
     return 1;
 }
 
@@ -238,31 +231,28 @@ int CFactionManager::LoadFactionsFromSaveGame(CResGFF* pGFF, CResList* pList)
     unsigned int isGlobal;
     int count = pGFF->GetListCount(pList);
     int i;
-    if (count > 0)
+    for (i = 0; i < count && bSuccess; i++)
     {
-        for (i = 0; i < count && bSuccess; i++)
+        CResStruct s;
+        int parentId;
+        pGFF->GetListElement(&s, pList, i);
+        sFactionName = pGFF->ReadFieldCExoString(&s, const_cast<char*>("FactionName"), bSuccess, CExoString(""));
+        parentId = pGFF->ReadFieldDWORD(&s, const_cast<char*>("FactionParentID"), bSuccess, 0);
+        isGlobal = pGFF->ReadFieldWORD(&s, const_cast<char*>("FactionGlobal"), bSuccess, 0);
+        if (bSuccess == 0)
         {
-            CResStruct s;
-            int parentId;
-            pGFF->GetListElement(&s, pList, i);
-            sFactionName = pGFF->ReadFieldCExoString(&s, const_cast<char*>("FactionName"), bSuccess, CExoString(""));
-            parentId = pGFF->ReadFieldDWORD(&s, const_cast<char*>("FactionParentID"), bSuccess, 0);
-            isGlobal = pGFF->ReadFieldWORD(&s, const_cast<char*>("FactionGlobal"), bSuccess, 0);
-            if (bSuccess == 0)
-            {
-                isGlobal = 1;
-                bSuccess = 1;
-            }
-            else
-            {
-                isGlobal = isGlobal & 0xffff;
-            }
-            CSWSFaction* pFaction = new CSWSFaction();
-            pFaction->m_sName = sFactionName;
-            pFaction->m_nGlobal = isGlobal;
-            pFaction->m_nParentFactionID = parentId;
-            ResolveFactionName(sFactionName, pFaction);
+            isGlobal = 1;
+            bSuccess = 1;
         }
+        else
+        {
+            isGlobal = isGlobal & 0xffff;
+        }
+        CSWSFaction* pFaction = new CSWSFaction();
+        pFaction->m_sName = sFactionName;
+        pFaction->m_nGlobal = isGlobal;
+        pFaction->m_nParentFactionID = parentId;
+        ResolveFactionName(sFactionName, pFaction);
     }
     LoadFactions(1);
     return bSuccess != 0;
@@ -290,6 +280,7 @@ int CFactionManager::LoadFactions(int bLoadSpecial)
 
 void CFactionManager::CreateDefaultFactions()
 {
+    int i;
     m_pFactionPlayer = new CSWSFaction();
     m_pFactionHostile1 = new CSWSFaction();
     m_pFactionHostile2 = new CSWSFaction();
@@ -302,43 +293,34 @@ void CFactionManager::CreateDefaultFactions()
 
     m_paReputations = new CExoArrayList<int>();
     m_paReputations->Add(0);
-    for (int i = 1; i < total; i++)
+    for (i = 1; i < total; i++)
         m_paReputations->Add(100);
     m_paReputations->SetSize(m_paReputations->m_count);
 }
 
 int CFactionManager::LoadReputations()
 {
+    int i;
     int total = (m_nNPCFactionCount + 1) * m_nNPCFactionCount;
     if (m_paReputations != 0)
         delete m_paReputations;
     m_paReputations = new CExoArrayList<int>();
-    for (int i = 0; i < total; i++)
+    for (i = 0; i < total; i++)
         m_paReputations->Add(100);
     m_paReputations->SetSize(m_paReputations->m_count);
 
     C2DA* pTable = g_pRules->m_p2DArrays->m_pRepute;
     int rowCount = pTable->m_nRows;
-    if (rowCount < 0)
-        return 1;
-
+    int colCount = pTable->m_nColumns;
+    int bSuccess = 1;
+    for (int id1 = 0; bSuccess != 0 && id1 <= rowCount; id1++)
     {
-        int colCount = pTable->m_nColumns;
-        int id1 = 0;
-        int bSuccess = 1;
-        do
+        for (int id2 = 0; bSuccess != 0 && id2 < colCount; id2++)
         {
-            if (bSuccess != 0 && colCount >= 1)
-            {
-                int id2 = 0;
-                do
-                {
-                    int value;
-                    bSuccess = pTable->GetINTEntry(id1, id2, &value);
-                    SetNPCFactionReputation(id1, id2, value);
-                } while (bSuccess != 0 && ++id2 < colCount);
-            }
-        } while (bSuccess != 0 && id1++ < rowCount);
-        return bSuccess;
+            int value;
+            bSuccess = pTable->GetINTEntry(id1, id2, &value);
+            SetNPCFactionReputation(id1, id2, value);
+        }
     }
+    return bSuccess;
 }

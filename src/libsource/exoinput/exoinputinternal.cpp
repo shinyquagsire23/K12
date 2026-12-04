@@ -1,4 +1,5 @@
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "port/sdlapi.h"
 #include "exoinputinternal.h"
 #include "exobase.h"
@@ -449,6 +450,8 @@ void CExoInputInternal::GetMouseDelta(float* a, float* b)
 // matching event index, or 0.
 int CExoInputInternal::GetLastCapturedKeyboardKey()
 {
+    int j;
+    unsigned int i;
     CExoDeviceBuffer buffer;
     int nResult = 0;
     if (m_pMainDevice == 0 || m_bCaptureKeyboardKeys == 0) {
@@ -457,10 +460,10 @@ int CExoInputInternal::GetLastCapturedKeyboardKey()
     m_pMainDevice->GetKeyboardBuffer(buffer);
     int nKbStart = CExoInput::KEYBOARD_START;
     int nJoyStart = CExoInput::JOYSTICK_START;
-    for (unsigned int i = 0; i < buffer.m_nCount; i++) {
+    for (i = 0; i < buffer.m_nCount; i++) {
         if (buffer.m_pEntries[i].m_nValue & INPUTKEY_DOWN) {
             int nKeyCode = buffer.m_pEntries[i].m_nKeyCode;
-            for (int j = nKbStart; j < nJoyStart; j++) {
+            for (j = nKbStart; j < nJoyStart; j++) {
                 if (nKeyCode == m_keyArray[j]) {
                     nResult = j;
                     break;
@@ -682,10 +685,12 @@ bool IsJoystickConnected();
 extern int g_cursorCurrentlyVisible;
 int g_cursorCurrentlyVisible = 1;
 
+#if !KOTOR1  // K2-only (no K1 counterpart)
 // The idle tracker.
 static POINT s_lastCursorPos;
 static bool  s_bLastCursorPosValid;
 static float s_fCursorIdleTime;
+#endif
 
 // Always returns 1; the real query was presumably the cursor-visibility flag.
 bool IsCursorCurrentlyVisible()
@@ -714,40 +719,6 @@ bool IsCursorInsideWindow()
             return true;
     }
     return false;
-}
-
-// The name is misspelled in the engine ("Cusor") and the typo is part of the exported symbol, so
-// it stays. The two cursor-counter loops differ in their exit test: the show loop spins while the
-// counter is still negative, the hide loop while it is still non-negative.
-void UpdateCusorVisible(float fElapsed)
-{
-    POINT pt;
-    GetCursorPos(&pt);
-
-    if (!s_bLastCursorPosValid) {
-        GetCursorPos(&s_lastCursorPos);
-        s_bLastCursorPosValid = true;
-    }
-
-    float fIdle = 0.0f;
-    if (pt.x == s_lastCursorPos.x && pt.y == s_lastCursorPos.y && IsJoystickConnected())
-        fIdle = s_fCursorIdleTime + fElapsed;
-
-    s_lastCursorPos = pt;
-
-    int bVisible = (g_cursorShouldBeVisible != 0) && (fIdle < 400.0f);
-    s_fCursorIdleTime = fIdle;
-
-    if (g_cursorCurrentlyVisible != bVisible) {
-        g_cursorCurrentlyVisible = bVisible;
-        if (bVisible) {
-            while (ShowCursor_Win32(1) < 0)
-                ;
-        } else {
-            while (ShowCursor_Win32(0) >= 0)
-                ;
-        }
-    }
 }
 
 // Records (or grows the bit mask for) event id `nEvent` in class `nType`, then reports whether it is
@@ -804,9 +775,12 @@ CExoInputEventDesc* CExoInputInternal::IsControlUsed(unsigned int nControl, int 
 int CExoInputInternal::CreateNewEvent(unsigned int nEvent, int nEventClass, int nDevice,
                                       unsigned int nKeyCode, unsigned int nKeyCode2)
 {
+    int i;
     if (nDevice > 5)
         return 0;
-#if KOTOR1  // K1: the map key is always bound to joystick button 3, whatever the caller passes
+#if KOTOR1 && !defined(K2_UI_PC)
+    // K1: the map key is always bound to joystick button 3, whatever the caller passes. The pc UI
+    // keeps the keyboard's binding (its pad reaches the map by event id, not by this key code).
     if (nEvent == INPUTEVENT_PANEL_MAP)
         nKeyCode = CExoInput::JOYSTICK_BUTTON3;
 #endif
@@ -814,7 +788,7 @@ int CExoInputInternal::CreateNewEvent(unsigned int nEvent, int nEventClass, int 
         int nOld = m_aEvents.m_count;
         int nSize = nEvent * 2 + 1;
         m_aEvents.SetSize(nSize);
-        for (int i = nOld; i < nSize; i++)
+        for (i = nOld; i < nSize; i++)
             m_aEvents.m_pArray[i] = 0;
     }
     if (m_aEvents.m_pArray[static_cast<int>(nEvent)] != 0)
@@ -822,6 +796,13 @@ int CExoInputInternal::CreateNewEvent(unsigned int nEvent, int nEventClass, int 
 
     CExoInputEventDesc* pDesc;
     switch (nEventClass) {
+    case INPUTKIND_AXIS:
+        pDesc = new CExoInputEventDescDetailed;
+        pDesc->m_nId = static_cast<int>(nEvent);
+        pDesc->m_nEventClass = INPUTKIND_AXIS;
+        pDesc->m_nDevice = nDevice;
+        pDesc->m_nKeyCode = static_cast<int>(nKeyCode);
+        break;
     case INPUTKIND_STATE:
     case INPUTKIND_BUTTON:
     case INPUTKIND_STATE_B:
@@ -829,13 +810,6 @@ int CExoInputInternal::CreateNewEvent(unsigned int nEvent, int nEventClass, int 
         pDesc = new CExoInputEventDesc;
         pDesc->m_nId = static_cast<int>(nEvent);
         pDesc->m_nEventClass = nEventClass;
-        pDesc->m_nDevice = nDevice;
-        pDesc->m_nKeyCode = static_cast<int>(nKeyCode);
-        break;
-    case INPUTKIND_AXIS:
-        pDesc = new CExoInputEventDescDetailed;
-        pDesc->m_nId = static_cast<int>(nEvent);
-        pDesc->m_nEventClass = INPUTKIND_AXIS;
         pDesc->m_nDevice = nDevice;
         pDesc->m_nKeyCode = static_cast<int>(nKeyCode);
         break;
@@ -1138,6 +1112,12 @@ float CExoInputInternal::PollInput(unsigned int nEvent, int nEventClass)
     K2_ASSUME(pDesc != 0);   // a registered event's slot is never empty (AddEvent tests it)
     float fValue = 0.0f;
     switch (pDesc->m_nEventClass) {
+    case INPUTKIND_BUTTON_AXIS:
+        fValue = ScaledValue(pDesc, pDesc->m_nKeyCode,
+                             static_cast<CExoInputeventDesc2ButtonAxis*>(pDesc)->m_nAxisState);
+        fValue -= ScaledValue(pDesc, static_cast<CExoInputeventDesc2ButtonAxis*>(pDesc)->m_nKeyCode2,
+                              static_cast<CExoInputeventDesc2ButtonAxis*>(pDesc)->m_nAxisState2);
+        break;
     case INPUTKIND_STATE:
     case INPUTKIND_STATE_B:
     case INPUTKIND_STATE_C:
@@ -1149,12 +1129,6 @@ float CExoInputInternal::PollInput(unsigned int nEvent, int nEventClass)
         fValue += ScaledValue(pDesc, pDesc->m_nKeyCode,
                               static_cast<CExoInputEventDescDetailed*>(pDesc)->m_nAxisState - pDesc->m_nState);
         pDesc->m_nState = static_cast<CExoInputEventDescDetailed*>(pDesc)->m_nAxisState;
-        break;
-    case INPUTKIND_BUTTON_AXIS:
-        fValue = ScaledValue(pDesc, pDesc->m_nKeyCode,
-                             static_cast<CExoInputeventDesc2ButtonAxis*>(pDesc)->m_nAxisState);
-        fValue -= ScaledValue(pDesc, static_cast<CExoInputeventDesc2ButtonAxis*>(pDesc)->m_nKeyCode2,
-                              static_cast<CExoInputeventDesc2ButtonAxis*>(pDesc)->m_nAxisState2);
         break;
     default:
         break;
@@ -1236,70 +1210,6 @@ struct CExoJoystickEnabledInfo {
     float m_fRestY;
 };
 
-#if !KOTOR1  // K2-only (no K1 counterpart)
-// Sums every attached joystick's stick N into one normalised [-1,1] pair: stick 0 is the first axis
-// pair, stick 1 the second. Samples inside a 20 percent dead zone contribute nothing; everything
-// else is scaled by 1/32768 and accumulated, clamped after each device so several pads cannot drive
-// the result past 1.
-void CExoInputInternal::GetJoystickNStick(int nStick, float* pfX, float* pfY)
-{
-    static CExoJoystickEnabledInfo s_enabledInfo[6];
-
-    float fX = 0.0f;
-    float fY = 0.0f;
-
-    CExoJoystickState* pState = m_pMainDevice->GetJoystickState();
-    if (pState != 0) {
-        // sic: the bound is narrowed to a byte here, while every other reader of the same field loads
-        // a full 32-bit int, so the truncation is in this expression rather than in the field's
-        // declared type.
-        for (int i = 0; i < static_cast<unsigned char>(m_pMainDevice->m_nNumJoysticks); i++) {
-            if (!s_isDeviceValid[i])
-                continue;
-
-            int nRawX = (nStick == 1) ? pState[i].m_lRx : pState[i].m_lX;
-            int nRawY = (nStick == 1) ? pState[i].m_lRy : pState[i].m_lY;
-
-            if (nStick == 1) {
-                if (!s_enabledInfo[i].m_bHaveRest) {
-                    s_enabledInfo[i].m_fRestX = static_cast<float>(nRawX);
-                    s_enabledInfo[i].m_fRestY = static_cast<float>(nRawY);
-                    s_enabledInfo[i].m_bHaveRest = true;
-                }
-                if (!s_enabledInfo[i].m_bEnabled) {
-                    if (s_enabledInfo[i].m_fRestX != static_cast<float>(nRawX) ||
-                        s_enabledInfo[i].m_fRestY != static_cast<float>(nRawY))
-                        s_enabledInfo[i].m_bEnabled = true;
-                    else
-                        continue;
-                }
-            }
-
-            float fAddX = 0.0f;
-            float fAddY = 0.0f;
-            if (nRawX > 6553 || nRawX < -6553)
-                fAddX = static_cast<float>(nRawX) / 32768.0f;
-            if (nRawY > 6553 || nRawY < -6553)
-                fAddY = static_cast<float>(nRawY) / 32768.0f;
-
-            fX += fAddX;
-            fY += fAddY;
-            if (fX > 1.0f)
-                fX = 1.0f;
-            if (fX < -1.0f)
-                fX = -1.0f;
-            if (fY > 1.0f)
-                fY = 1.0f;
-            if (fY < -1.0f)
-                fY = -1.0f;
-        }
-    }
-
-    *pfX = fX;
-    *pfY = fY;
-}
-#endif // !KOTOR1
-
 // Queues one input event: a CExoInputEvent carrying the raw value, owning a freshly built
 // CExoInputEventDesc that records which control on which device produced it. The descriptor is class
 // 0 with no id, because this queue is read back by GetEvents rather than through the binding tables,
@@ -1340,6 +1250,21 @@ int CExoInputInternal::BufferEvent(void* pMessage)
     unsigned int nValue;
 
     switch (pMsg->message) {
+    case WM_MOUSEWHEEL: {
+        if (m_bMousePosForced) {
+            m_bMousePosForced = 0;
+        } else {
+            int nPos = static_cast<int>(pMsg->lParam);
+            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, static_cast<short>(nPos));
+            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_YAXIS, nPos >> 16);
+            m_nMouseX = -1;
+            m_nMouseY = -1;
+        }
+        nControl = CExoInput::MOUSE_ZAXIS;
+        nValue = static_cast<int>(pMsg->wParam) >> 16;
+        break;
+    }
+
     case WM_MOUSEMOVE: {
         if (m_bMousePosForced) {
             m_bMousePosForced = 0;
@@ -1473,21 +1398,6 @@ int CExoInputInternal::BufferEvent(void* pMessage)
 
     // sic: the middle-button double-click message is deliberately absent, which leaves a hole in the
     // message table whose entry points straight at the return-0 exit.
-    case WM_MOUSEWHEEL: {
-        if (m_bMousePosForced) {
-            m_bMousePosForced = 0;
-        } else {
-            int nPos = static_cast<int>(pMsg->lParam);
-            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, static_cast<short>(nPos));
-            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_YAXIS, nPos >> 16);
-            m_nMouseX = -1;
-            m_nMouseY = -1;
-        }
-        nControl = CExoInput::MOUSE_ZAXIS;
-        nValue = static_cast<int>(pMsg->wParam) >> 16;
-        break;
-    }
-
     default:
         return 0;
     }
@@ -1505,6 +1415,10 @@ extern int gResetController_Mac;
 extern int pressedKey;
 extern unsigned int pressedGamepadButtons;
 extern unsigned int pressedGamepadButtonsThisFrame;
+#ifdef K1_UI_XBOX
+extern float ios_gamepad_analog0X;
+extern float ios_gamepad_analog0Y;
+#endif
 #endif
 // Set when a hot-plug removed a pad last frame; the client's per-frame pass picks it up.
 extern char g_GamePauseNeeded;
@@ -1578,8 +1492,12 @@ enum {
 };
 #endif
 
+// EFFECTIVE (K2 arm64): the selection loop's residual is register choice and the event-class address
+// (rebuilt per pass in the image, spilled in ours); both test nBest == -1 at the same five sites.
 CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInputClass)
 {
+    unsigned int nBit;
+    int i;
 #if !KOTOR1  // K1 has no pad hot-plug re-enumeration
     if (gResetController_Mac != 0) {
         int nOldCount = m_pMainDevice->m_nNumJoysticks;
@@ -1615,7 +1533,7 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
 
     // Per-device binding-list cursors.
     nDevices = m_nDeviceCount;
-    for (int i = 0; i < nDevices; i++)
+    for (i = 0; i < nDevices; i++)
         apNodes[i] = m_aEventClass[nInputClass].m_apDeviceLists[i].GetHeadPos();
 
     // Harvest the keyboard buffer (unless it was captured up-stack) and then one buffer per pad.
@@ -1624,7 +1542,7 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
         nDevices = m_nDeviceCount;
     }
     if (nDevices > 2) {
-        for (int i = 0; i < nDevices - 2; i++) {
+        for (i = 0; i < nDevices - 2; i++) {
             m_pMainDevice->GetJoystickBuffer(i, aBuffers[i + 2]);
             nDevices = m_nDeviceCount;
         }
@@ -1632,14 +1550,14 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
 
     unsigned int aConsumed[6];
     int bAllEmpty = 1;
-    for (int i = 0; i < nDevices; i++) {
+    for (i = 0; i < nDevices; i++) {
         aConsumed[i] = 0;
         if (aBuffers[i].m_nCount != 0)
             bAllEmpty = 0;
     }
     m_nEventQueueCount = 0;
     int nTotal = 0;
-    for (int i = 0; i < nDevices; i++)
+    for (i = 0; i < nDevices; i++)
         nTotal += aBuffers[i].m_nCount;
     if (nTotal != 0 && !bAllEmpty) {
         // The per-frame key pump. The device buffers hold raw scancodes and the binding lists hold
@@ -1660,11 +1578,11 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
                 goto next_pass;
             // The selection pass finds the first device (subject to nBest) with a matching
             // descriptor.
-            bool bFound = false;
-            for (int i = 0; i < nDevices; nDevices = m_nDeviceCount, i++) {
+            int bFound = 0;
+            for (i = 0; i < nDevices; nDevices = m_nDeviceCount, i++) {
                 if (nBest != -1 && i != nBest && aConsumed[nBest] < aBuffers[nBest].m_nCount)
                     continue;
-                if (!bFound) {
+                if (!(bFound & 1)) {
                     if (aConsumed[i] < aBuffers[i].m_nCount) {
                         CExoLinkedList<uint32_l_t>& rList = m_aEventClass[nInputClass].m_apDeviceLists[i];
                         bool bMatch;
@@ -1687,15 +1605,15 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
                                 } while (apNodes[i] != 0);
                             }
                             if (bMatch) {
-                                bFound = true;
+                                bFound = 1;
                                 break;
                             }
                             aConsumed[i] = aConsumed[i] + 1;
-                            bFound = false;
+                            bFound = 0;
                         } while (aConsumed[i] < aBuffers[i].m_nCount);
                     }
                     else {
-                        bFound = false;
+                        bFound = 0;
                     }
                 }
             }
@@ -1792,11 +1710,12 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
             }
             aConsumed[nIdx] = aConsumed[nIdx] + 1;
             nBest = nIdx;
+            nDevices = m_nDeviceCount;
             // Done when every device buffer is fully consumed.
             }
         next_pass:
             bAllConsumed = true;
-            for (int i = 0; i < nDevices; i++)
+            for (i = 0; i < nDevices; i++)
                 bAllConsumed = bAllConsumed && (aConsumed[i] >= aBuffers[i].m_nCount);
         } while (!bAllConsumed);
     }
@@ -1983,7 +1902,7 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
             }
             if (static_cast<unsigned int>(nInputClass) < 4) {
                 int* paPair = &aKeys[cClassPairBase[nInputClass] * 2];
-                for (int i = 1; i >= 0; i--) {
+                for (i = 1; i >= 0; i--) {
                     int nKey = paPair[i];
                     if (nKey >= 0) {
                         static CExoInputEventDesc sKeyDescs[2];
@@ -2000,8 +1919,8 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
             }
             pressedKey = 0;
         }
-        for (unsigned int nBit = 1; (nThisFrame | nHeld) != 0; nBit <<= 1) {
-            if (((nThisFrame | nHeld) & nBit) != 0) {
+        for (nBit = 1; (nThisFrame | nHeld) != 0; nBit <<= 1) {
+            if ((nHeld & nBit) != 0 || (nThisFrame & nBit) != 0) {
                 int bPressed = (nThisFrame & nBit) != 0;
                 int aKeys[6] = { -1, -1, -1, -1, -1, -1 };
                 switch (nBit) {
@@ -2140,9 +2059,19 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
                     aKeys[0] = INPUTEVENT_GUI_SCROLL_DOWN;
                     break;
                 }
+#ifdef K1_UI_XBOX
+                // Free look takes only what leaves it, as K2's free-look class does: the stick
+                // clicks and Start, each reporting its game-class event.
+                bool bReported = static_cast<unsigned int>(nInputClass) < 4 ||
+                                 (nInputClass == INPUTCLASS_FREELOOK &&
+                                  (nBit == GAMEPAD_LSCLICK || nBit == GAMEPAD_RSCLICK || nBit == GAMEPAD_START));
+                if (bReported) {
+                    int* paPair = &aKeys[(nInputClass == INPUTCLASS_FREELOOK ? 1 : cClassPairBase[nInputClass]) * 2];
+#else
                 if (static_cast<unsigned int>(nInputClass) < 4) {
                     int* paPair = &aKeys[cClassPairBase[nInputClass] * 2];
-                    for (int i = 1; i >= 0; i--) {
+#endif
+                    for (i = 1; i >= 0; i--) {
                         int nKey = paPair[i];
                         if (nKey >= 0) {
                             static CExoInputEventDesc sButtonDescs[2];
@@ -2161,12 +2090,27 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
             nThisFrame &= ~nBit;
             nHeld &= ~nBit;
         }
+#ifdef K1_UI_XBOX
+        // The left stick leaves free look, as K2's FREELOOK_STICK events do.
+        if (nInputClass == INPUTCLASS_FREELOOK &&
+            (fabsf(ios_gamepad_analog0X) > 0.5f || fabsf(ios_gamepad_analog0Y) > 0.5f)) {
+            static CExoInputEventDesc sStickDesc;
+            sStickDesc.m_nId = INPUTEVENT_FREELOOK_STICK_X;
+            CExoInputEvent sEvent;
+            sEvent.m_nValue = 1;
+            sEvent.m_nTimeStamp = 0;
+            sEvent.m_nSequence = 0;
+            sEvent.m_pEvent = &sStickDesc;
+            m_eventQueue.Add(sEvent);
+            ++m_nEventQueueCount;
+        }
+#endif
 #else
         int aKeys[10];
-        for (int i = 0; i < 10; i++)
+        for (i = 0; i < 10; i++)
             aKeys[i] = -1;
         if (aBuffers[2].m_nCount != 0) {
-            for (int i = 0; i < static_cast<int>(aBuffers[2].m_nCount); i++) {
+            for (i = 0; i < static_cast<int>(aBuffers[2].m_nCount); i++) {
                 CExoInputKeyEvent* pEntry = &aBuffers[2].m_pEntries[i];
                 int nKey = pEntry->m_nKeyCode;
                 int nValue = pEntry->m_nValue;
@@ -2240,13 +2184,6 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
                 }
                 else {
                     switch (nKey) {
-                    case DIJOFS_Z:
-                        aKeys[2] = INPUTEVENT_FLOURISH;
-                        break;
-                    case DIJOFS_RZ:
-                        aKeys[2] = INPUTEVENT_PAD_FREELOOK;
-                        aKeys[8] = INPUTEVENT_PAD_FREELOOK;
-                        break;
                     case DIJOFS_POV0:
                         switch (nValue) {
                         case POVDEGREES_UP:
@@ -2267,6 +2204,13 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
                             break;
                         }
                         break;
+                    case DIJOFS_Z:
+                        aKeys[2] = INPUTEVENT_FLOURISH;
+                        break;
+                    case DIJOFS_RZ:
+                        aKeys[2] = INPUTEVENT_PAD_FREELOOK;
+                        aKeys[8] = INPUTEVENT_PAD_FREELOOK;
+                        break;
                     }
                 }
             }
@@ -2275,7 +2219,7 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
             ((kPadInputClasses >> nInputClass) & 1) != 0) {
             static const int64_t cClassPairBase[6] = { 1, 2, 0, 0, 0, 4 };
             int* paPair = &aKeys[cClassPairBase[nInputClass] * 2];
-            for (int i = 1; i >= 0; i--) {
+            for (i = 1; i >= 0; i--) {
                 int nKey = paPair[i];
                 if (nKey >= 0) {
                     // The event id belongs in m_nId, because input dispatch reads it from there.
@@ -2333,3 +2277,104 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
     nCount = m_nEventQueueCount;
     return m_eventQueue;
 }
+
+#if !KOTOR1  // K2-only (no K1 counterpart)
+// The name is misspelled in the engine ("Cusor") and the typo is part of the exported symbol, so
+// it stays. The two cursor-counter loops differ in their exit test: the show loop spins while the
+// counter is still negative, the hide loop while it is still non-negative.
+void UpdateCusorVisible(float fElapsed)
+{
+    POINT pt;
+    GetCursorPos(&pt);
+
+    if (!s_bLastCursorPosValid) {
+        GetCursorPos(&s_lastCursorPos);
+        s_bLastCursorPosValid = true;
+    }
+
+    float fIdle = 0.0f;
+    if (pt.x == s_lastCursorPos.x && pt.y == s_lastCursorPos.y && IsJoystickConnected())
+        fIdle = s_fCursorIdleTime + fElapsed;
+
+    s_lastCursorPos = pt;
+
+    int bVisible = (g_cursorShouldBeVisible != 0) && (fIdle < 400.0f);
+    s_fCursorIdleTime = fIdle;
+
+    if (g_cursorCurrentlyVisible != bVisible) {
+        g_cursorCurrentlyVisible = bVisible;
+        if (bVisible) {
+            while (ShowCursor_Win32(1) < 0)
+                ;
+        } else {
+            while (ShowCursor_Win32(0) >= 0)
+                ;
+        }
+    }
+}
+#endif
+
+#if !KOTOR1  // K2-only (no K1 counterpart)
+// Sums every attached joystick's stick N into one normalised [-1,1] pair: stick 0 is the first axis
+// pair, stick 1 the second. Samples inside a 20 percent dead zone contribute nothing; everything
+// else is scaled by 1/32768 and accumulated, clamped after each device so several pads cannot drive
+// the result past 1.
+void CExoInputInternal::GetJoystickNStick(int nStick, float* pfX, float* pfY)
+{
+    int i;
+    static CExoJoystickEnabledInfo s_enabledInfo[6];
+
+    float fX = 0.0f;
+    float fY = 0.0f;
+
+    CExoJoystickState* pState = m_pMainDevice->GetJoystickState();
+    if (pState != 0) {
+        // sic: the bound is narrowed to a byte here, while every other reader of the same field loads
+        // a full 32-bit int, so the truncation is in this expression rather than in the field's
+        // declared type.
+        for (i = 0; i < static_cast<unsigned char>(m_pMainDevice->m_nNumJoysticks); i++) {
+            if (!s_isDeviceValid[i])
+                continue;
+
+            int nRawX = (nStick == 1) ? pState[i].m_lRx : pState[i].m_lX;
+            int nRawY = (nStick == 1) ? pState[i].m_lRy : pState[i].m_lY;
+
+            if (nStick == 1) {
+                if (!s_enabledInfo[i].m_bHaveRest) {
+                    s_enabledInfo[i].m_fRestX = static_cast<float>(nRawX);
+                    s_enabledInfo[i].m_fRestY = static_cast<float>(nRawY);
+                    s_enabledInfo[i].m_bHaveRest = true;
+                }
+                if (!s_enabledInfo[i].m_bEnabled) {
+                    if (s_enabledInfo[i].m_fRestX != static_cast<float>(nRawX) ||
+                        s_enabledInfo[i].m_fRestY != static_cast<float>(nRawY))
+                        s_enabledInfo[i].m_bEnabled = true;
+                    else
+                        continue;
+                }
+            }
+
+            float fAddX = 0.0f;
+            float fAddY = 0.0f;
+            if (nRawX > 6553 || nRawX < -6553)
+                fAddX = static_cast<float>(nRawX) / 32768.0f;
+            if (nRawY > 6553 || nRawY < -6553)
+                fAddY = static_cast<float>(nRawY) / 32768.0f;
+
+            fX += fAddX;
+            fY += fAddY;
+            if (fX > 1.0f)
+                fX = 1.0f;
+            if (fX < -1.0f)
+                fX = -1.0f;
+            if (fY > 1.0f)
+                fY = 1.0f;
+            if (fY < -1.0f)
+                fY = -1.0f;
+        }
+    }
+
+    *pfX = fX;
+    *pfY = fY;
+}
+#endif // !KOTOR1

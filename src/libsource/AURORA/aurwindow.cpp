@@ -3,6 +3,7 @@
 // doconsole, the TimeTrigger cluster, AurWndProc, AurCreateWindow, AurPrintStats, AurWindowUp,
 // AurCloseWindow and AurSwapBuffers.
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "port/aslglapi.h"
 #if KOTOR1
 #define K1_AURORA_LIST  // this TU is K1's AURORA library (List.h grows from 8)

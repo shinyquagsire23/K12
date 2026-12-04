@@ -21,10 +21,12 @@ void HandleLoadError(uint64_t strRef);
 // Builds the CRC-32 table the hash walks, then clears the identifier table and the values.
 CSWGlobalVariableTable::CSWGlobalVariableTable()
 {
-    for (int i = 0; i < 256; i++)
+    int k;
+    int i;
+    for (i = 0; i < 256; i++)
     {
         unsigned int crc = static_cast<unsigned int>(i);
-        for (int k = 0; k < 8; k++)
+        for (k = 8; k > 0; k--)
             crc = (crc & 1) ? ((crc >> 1) ^ CRC32_POLYNOMIAL) : (crc >> 1);
         m_aHashTable[i] = crc;
     }
@@ -370,13 +372,14 @@ void CSWGlobalVariableTable::GetPerformanceInfo(int& nIdentifiers, int& nCollisi
 // equal, so the type chain tests it directly. The diagnostics are built and then discarded.
 void CSWGlobalVariableTable::ReadCatalogue(const CResRef& resRef)
 {
+    int i;
     C2DA cat(resRef, 1);
     CExoString sName;
     CExoString sType;
     if (!cat.Load2DArray())
         return;
 
-    for (int i = 0; i < cat.m_nRows; i++)
+    for (i = 0; i < cat.m_nRows; i++)
     {
         if (!cat.GetCExoStringEntry(i, CExoString("Name"), &sName))
             continue;
@@ -389,32 +392,33 @@ void CSWGlobalVariableTable::ReadCatalogue(const CResRef& resRef)
         if (!cat.GetCExoStringEntry(i, CExoString("Type"), &sType))
             continue;
         int nSlot;
-        if (FindIdentifierIndex(sName) >= 0)
+        if (FindIdentifierIndex(sName) < 0)
         {
-            CExoString sMsg;
-            sMsg.Format(const_cast<char*>("Script var '%s' duplicated in catalogue!"), sName.CStr());
-            continue;
-        }
+            if (sType.CompareNoCase("BOOLEAN"))
+                nSlot = AddIdentifierBoolean(sName);
+            else if (sType.CompareNoCase("NUMBER"))
+                nSlot = AddIdentifierNumber(sName);
+            else if (sType.CompareNoCase("LOCATION"))
+                nSlot = AddIdentifierLocation(sName);
+            else if (sType.CompareNoCase("STRING"))
+                nSlot = AddIdentifierString(sName);
+            else
+            {
+                CExoString sMsg;
+                sMsg.Format(const_cast<char*>("Script var '%s' has bad type in catalogue!"), sName.CStr());
+                continue;
+            }
 
-        if (sType.CompareNoCase("BOOLEAN"))
-            nSlot = AddIdentifierBoolean(sName);
-        else if (sType.CompareNoCase("NUMBER"))
-            nSlot = AddIdentifierNumber(sName);
-        else if (sType.CompareNoCase("LOCATION"))
-            nSlot = AddIdentifierLocation(sName);
-        else if (sType.CompareNoCase("STRING"))
-            nSlot = AddIdentifierString(sName);
+            if (nSlot < 0)
+            {
+                CExoString sMsg;
+                sMsg.Format(const_cast<char*>("Script var '%s' '%s' won't fit in table!"), sType.CStr(), sName.CStr());
+            }
+        }
         else
         {
             CExoString sMsg;
-            sMsg.Format(const_cast<char*>("Script var '%s' has bad type in catalogue!"), sName.CStr());
-            continue;
-        }
-
-        if (nSlot < 0)
-        {
-            CExoString sMsg;
-            sMsg.Format(const_cast<char*>("Script var '%s' '%s' won't fit in table!"), sType.CStr(), sName.CStr());
+            sMsg.Format(const_cast<char*>("Script var '%s' duplicated in catalogue!"), sName.CStr());
         }
     }
 }
@@ -425,13 +429,20 @@ void CSWGlobalVariableTable::ReadCatalogue(const CResRef& resRef)
 // probing each value list for a matching name.
 void CSWGlobalVariableTable::ReadTableWithCatalogue(CResGFF* pGFF, CResStruct& sTop)
 {
+    int i;
     unsigned char   aBooleans[NUM_BOOLEAN_BYTES];
     char            aNumbers[NUM_NUMBERS];
 
     CScriptLocation aLocations[NUM_LOCATIONS];
     CExoString      aStrings[5];
+    CResStruct      sStruct;
+    CResStruct      sStringStruct;
+    CResList        list1;
+    CResList        list2;
     CExoString      sName;
+    int             bSuccess;
     unsigned char   nDefault = 0;
+    int             nSlot;
 
     ClearValues();
 
@@ -443,18 +454,11 @@ void CSWGlobalVariableTable::ReadTableWithCatalogue(CResGFF* pGFF, CResStruct& s
     memset(aNumbers, 0, sizeof(aNumbers));
 #endif
 
-    CResStruct sStruct;
-    CResStruct sStringStruct;
-    CResList   list1;
-    CResList   list2;
-    int        bSuccess;
-    int        nSlot;
-
     pGFF->ReadFieldVOID(&sTop, aBooleans, sizeof(aBooleans), const_cast<char*>("ValBoolean"), bSuccess, &nDefault);
     if (bSuccess)
     {
         pGFF->GetList(&list1, &sTop, const_cast<char*>("CatBoolean"));
-        for (int i = 0; i < static_cast<int>(pGFF->GetListCount(&list1)); i++)
+        for (i = 0; i < static_cast<int>(pGFF->GetListCount(&list1)); i++)
         {
             pGFF->GetListElement(&sStruct, &list1, i);
             sName = pGFF->ReadFieldCExoString(&sStruct, const_cast<char*>("Name"), bSuccess,
@@ -483,7 +487,7 @@ void CSWGlobalVariableTable::ReadTableWithCatalogue(CResGFF* pGFF, CResStruct& s
     if (bSuccess)
     {
         pGFF->GetList(&list1, &sTop, const_cast<char*>("CatNumber"));
-        for (int i = 0; i < static_cast<int>(pGFF->GetListCount(&list1)); i++)
+        for (i = 0; i < static_cast<int>(pGFF->GetListCount(&list1)); i++)
         {
             pGFF->GetListElement(&sStruct, &list1, i);
             sName = pGFF->ReadFieldCExoString(&sStruct, const_cast<char*>("Name"), bSuccess,
@@ -512,7 +516,7 @@ void CSWGlobalVariableTable::ReadTableWithCatalogue(CResGFF* pGFF, CResStruct& s
     if (bSuccess)
     {
         pGFF->GetList(&list1, &sTop, const_cast<char*>("CatLocation"));
-        for (int i = 0; i < static_cast<int>(pGFF->GetListCount(&list1)); i++)
+        for (i = 0; i < static_cast<int>(pGFF->GetListCount(&list1)); i++)
         {
             pGFF->GetListElement(&sStruct, &list1, i);
             sName = pGFF->ReadFieldCExoString(&sStruct, const_cast<char*>("Name"), bSuccess,
@@ -554,7 +558,7 @@ void CSWGlobalVariableTable::ReadTableWithCatalogue(CResGFF* pGFF, CResStruct& s
         }
 #else
         int nCount = pGFF->GetListCount(&list2) > 5 ? 5 : pGFF->GetListCount(&list2);
-        for (int i = 0; i < nCount; i++)
+        for (i = 0; i < nCount; i++)
         {
             pGFF->GetListElement(&sStringStruct, &list2, i);
             aStrings[i] = pGFF->ReadFieldCExoString(&sStringStruct, const_cast<char*>("String"),
@@ -563,7 +567,7 @@ void CSWGlobalVariableTable::ReadTableWithCatalogue(CResGFF* pGFF, CResStruct& s
 #endif
 
         pGFF->GetList(&list1, &sTop, const_cast<char*>("CatString"));
-        for (int i = 0; i < static_cast<int>(pGFF->GetListCount(&list1)); i++)
+        for (i = 0; i < static_cast<int>(pGFF->GetListCount(&list1)); i++)
         {
             pGFF->GetListElement(&sStruct, &list1, i);
             sName = pGFF->ReadFieldCExoString(&sStruct, const_cast<char*>("Name"), bSuccess,
@@ -603,18 +607,21 @@ void CSWGlobalVariableTable::ReadTableWithCatalogue(CResGFF* pGFF, CResStruct& s
 // full file name.
 void CSWGlobalVariableTable::WriteTable(const CExoString& sFileName, int bBinary)
 {
+    int i;
     unsigned char aBooleans[NUM_BOOLEAN_BYTES];
     char          aNumbers[NUM_NUMBERS];
 
     CScriptLocation aLocations[NUM_LOCATIONS];
     CExoString      aStrings[5];
-    CExoString      sPath;
-    CResStruct topStruct;
     CResList listBoolean;
     CResList listNumber;
     CResList listLocation;
     CResList listString;
     CResList listStringOut;
+    CResStruct topStruct;
+    CResStruct sElem;
+    CResStruct sString;
+    CExoString      sPath;
 
     int nPos = sFileName.Find(CExoString(":"), 0);
     if (nPos != -1)
@@ -639,12 +646,11 @@ void CSWGlobalVariableTable::WriteTable(const CExoString& sFileName, int bBinary
     memset(aNumbers, 0, sizeof(aNumbers));
 #endif
 
-    CResStruct sElem;
     int nBoolean  = 0;
     int nNumber   = 0;
     int nLocation = 0;
     int nString   = 0;
-    for (int i = 0; i < NUM_IDENTIFIERS; i++)
+    for (i = 0; i < NUM_IDENTIFIERS; i++)
     {
         if (m_aIdentifiers[i].m_szName[0] == 0)
             continue;
@@ -683,10 +689,10 @@ void CSWGlobalVariableTable::WriteTable(const CExoString& sFileName, int bBinary
     pGFF->WriteFieldVOID(&topStruct, aLocations, sizeof(aLocations), const_cast<char*>("ValLocation"));
 
     pGFF->AddList(&listStringOut, &topStruct, const_cast<char*>("ValString"));
-    for (int i = 0; i < nString; i++)
+    for (i = 0; i < nString; i++)
     {
-        pGFF->AddListElement(&sElem, &listStringOut, 0);
-        pGFF->WriteFieldCExoString(&sElem, aStrings[i], const_cast<char*>("String"));
+        pGFF->AddListElement(&sString, &listStringOut, 0);
+        pGFF->WriteFieldCExoString(&sString, aStrings[i], const_cast<char*>("String"));
     }
 
     pGFF->WriteGFFFile(sFileName, 0);
@@ -706,6 +712,7 @@ void CSWGlobalVariableTable::WriteTable(const CExoString& sFileName, int bBinary
 // aStrings[1] after one string was read.
 void CSWGlobalVariableTable::ReadTableWithoutCatalogue(CResGFF* pGFF, CResStruct& sTop)
 {
+    int i;
     unsigned char   aBooleans[NUM_BOOLEAN_BYTES];
     char            aNumbers[NUM_NUMBERS];
 
@@ -739,7 +746,7 @@ void CSWGlobalVariableTable::ReadTableWithoutCatalogue(CResGFF* pGFF, CResStruct
 #else
         nString = pGFF->GetListCount(&list1) > 5 ? 5 : pGFF->GetListCount(&list1);
 #endif
-        for (int i = 0; i < nString; i++)
+        for (i = 0; i < nString; i++)
         {
             pGFF->GetListElement(&sStruct, &list1, i);
             aStrings[i] = pGFF->ReadFieldCExoString(&sStruct, const_cast<char*>("String"), bSuccess,
@@ -753,7 +760,7 @@ void CSWGlobalVariableTable::ReadTableWithoutCatalogue(CResGFF* pGFF, CResStruct
 #ifdef K2_FIX_ENGINE_BUGS
     nString = 0;
 #endif
-    for (int i = 0; i < NUM_IDENTIFIERS; i++)
+    for (i = 0; i < NUM_IDENTIFIERS; i++)
     {
         if (m_aIdentifiers[i].m_szName[0] != 0)
         {
@@ -808,6 +815,7 @@ int CSWGlobalVariableTable::ReadTable(const CExoString& sFileName)
 // writes it to a save, reads it back and reads every value out again.
 void CSWGlobalVariableTable::RegressionTest()
 {
+    int i;
     CScriptLocation aLocations[NUM_LOCATIONS];
     CExoString      aStrings[5];
     CExoString      sName;
@@ -818,7 +826,7 @@ void CSWGlobalVariableTable::RegressionTest()
 
     ClearIdentifiers();
 
-    for (int i = 0; i < 900; i++)
+    for (i = 0; i < 900; i++)
     {
         sName.Format(const_cast<char*>("b%04d"), i);
         AddIdentifierBoolean(sName);
@@ -826,9 +834,9 @@ void CSWGlobalVariableTable::RegressionTest()
     }
 
 #if KOTOR1  // K1 holds 500 number globals
-    for (int i = 0; i < 500; i++)
+    for (i = 0; i < 500; i++)
 #else
-    for (int i = 0; i < 1000; i++)
+    for (i = 0; i < 1000; i++)
 #endif
     {
         sName.Format(const_cast<char*>("n%04d"), i);
@@ -836,7 +844,7 @@ void CSWGlobalVariableTable::RegressionTest()
         SetValueNumber(sName, static_cast<char>(-i));
     }
 
-    for (int i = 0; i < 100; i++)
+    for (i = 0; i < 100; i++)
     {
         aLocations[i].m_vPosition    = Vector(static_cast<float>(i),  static_cast<float>(i),  static_cast<float>(i));
         aLocations[i].m_vOrientation = Vector(static_cast<float>(-i), static_cast<float>(-i), static_cast<float>(-i));
@@ -845,7 +853,7 @@ void CSWGlobalVariableTable::RegressionTest()
         SetValueLocation(sName, aLocations[i]);
     }
 
-    for (int i = 0; i < 5; i++)
+    for (i = 0; i < 5; i++)
     {
         aStrings[i] = CExoString(i);
         sName.Format(const_cast<char*>("s%04d"), i);
@@ -856,28 +864,28 @@ void CSWGlobalVariableTable::RegressionTest()
     WriteTable(CExoString("save"), 1);
     ReadTable(CExoString("save"));
 
-    for (int i = 0; i < 900; i++)
+    for (i = 0; i < 900; i++)
     {
         sName.Format(const_cast<char*>("b%04d"), i);
         GetValueBoolean(sName, nBooleanValue);
     }
 #if KOTOR1
-    for (int i = 0; i < 500; i++)
+    for (i = 0; i < 500; i++)
 #else
-    for (int i = 0; i < 1000; i++)
+    for (i = 0; i < 1000; i++)
 #endif
     {
         sName.Format(const_cast<char*>("n%04d"), i);
         GetValueNumber(sName, nNumberValue);
     }
-    for (int i = 0; i < 100; i++)
+    for (i = 0; i < 100; i++)
     {
         sName.Format(const_cast<char*>("sl%04d"), i);
         GetValueLocation(sName, loc);
     }
     // "sl%04d", not "s%04d": the string read-back reuses the location prefix and looks up
     // "sl0000".."sl0004" in the string table.
-    for (int i = 0; i < 5; i++)
+    for (i = 0; i < 5; i++)
     {
         sName.Format(const_cast<char*>("sl%04d"), i);
         GetValueString(sName, sValue);

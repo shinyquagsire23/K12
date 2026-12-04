@@ -40,6 +40,13 @@ int CResBWM::OnResourceServiced()
 
     m_pBWMData = pFile;
     m_nBWMSize = m_nSize;
+#ifdef K2_FIX_ENGINE_BUGS
+    if (m_nSize < sizeof(CResBWMHeader)) {
+        m_pParsed = 0;
+        m_bLoaded = 1;
+        return 1;
+    }
+#endif
     m_header = CAlignedPtr<CResBWMHeader>(static_cast<CResBWMHeader*>(pFile)).Get();
     m_pParsed = &m_header;
     m_pParsed = strncmp(reinterpret_cast<char*>(&m_header), "BWM V1.0", 8) == 0 ? &m_header : 0;
@@ -58,6 +65,10 @@ int CResBWM::OnResourceServiced()
     if (strncmp(reinterpret_cast<char*>(pData), "BWM V1.0", 8) != 0) {
         pData = 0;
         m_pParsed = 0;
+#ifdef K2_FIX_ENGINE_BUGS
+        m_bLoaded = 1;   // a text walkmesh has no header to swap
+        return 1;
+#endif
     }
 
     ByteSwap(pData + 2);

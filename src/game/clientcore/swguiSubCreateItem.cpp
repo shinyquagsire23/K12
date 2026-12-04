@@ -180,7 +180,8 @@ void CSWGuiCreateItemSubMenu::LoadItems(int nBaseItem)
     m_paButtons[0] = CreateOption(CExoString("Back"),
         static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiCreateItemSubMenu::Back), pTemplate);
 
-    for (int i = 0; i < m_listItems.GetCount(); i++) {
+    int i;
+    for (i = 0; i < m_listItems.GetCount(); i++) {
         m_paButtons[i + 1] = CreateOption(CExoString(*m_listItems.GetString(i)),
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiCreateItemSubMenu::CreateItem), pTemplate);
     }

@@ -11,22 +11,15 @@
 
 // The generator the module uses throughout, with the obfuscation byte taken from the middle of the
 // new state.
-static const unsigned long long kLcgMul = 214013;
-static const unsigned long long kLcgAdd = 2531011;
+static const uint64_t kLcgMul = 214013;
+static const uint64_t kLcgAdd = 2531011;
 
-// The obfuscation streams' seeds (the write path reseeds for everything after byte 0), and the salt
-// added to the checksum's low byte.
-enum : unsigned long long {
-    KEYFILE_READ_SEED = 0x6b47,
-    KEYFILE_WRITE_SEED = 0x15e7938ee,
-};
-enum {
-    KEYFILE_CHECKSUM_SALT = 0x79,
-};
+// The obfuscation stream's seed: every byte of a record, checksum included, is offset by it.
+static const uint64_t kKeyFileSeed = 0x6b47;
 
-// The on-disk record is an 8-byte checksum word followed by the image.
+// The on-disk record is a pointer-width checksum word followed by the image.
 static const int kKeyFileImageSize = sizeof(KeyFileData);
-static const int kKeyFileRecordSize = kKeyFileImageSize + 8;
+static const int kKeyFileRecordSize = kKeyFileImageSize + sizeof(uint64_t);
 
 int KeyFileRead(FILE* pFile, KeyFileData* pData)
 {
@@ -34,10 +27,10 @@ int KeyFileRead(FILE* pFile, KeyFileData* pData)
     KeyFileData kfTemp;               // the record image
 
     int nRead = static_cast<int>(fread(szBuf, 1, kKeyFileRecordSize, pFile));
-    int nSize = nRead - 8;
+    int nSize = nRead - static_cast<int>(sizeof(uint64_t));
 
     // Un-obfuscate every byte that was actually read, from a fixed seed.
-    unsigned long long nSeed = KEYFILE_READ_SEED;
+    uint64_t nSeed = kKeyFileSeed;
     for (int i = 0; i < nRead; i++) {
         nSeed = nSeed * kLcgMul + kLcgAdd;
         szBuf[i] -= static_cast<char>(nSeed >> 16);
@@ -47,17 +40,17 @@ int KeyFileRead(FILE* pFile, KeyFileData* pData)
         return 0;
     }
 
-    // The 8-byte header is the byte-sum of the payload that follows it.
-    unsigned long long nStored = *reinterpret_cast<unsigned long long*>(szBuf);
-    unsigned long long nSum = 0;
+    // The header is the byte-sum of the payload that follows it.
+    uint64_t nStored = *reinterpret_cast<uint64_t*>(szBuf);
+    uint64_t nSum = 0;
     for (int i = 0; i < nSize; i++) {
-        nSum += static_cast<unsigned char>(szBuf[8 + i]);
+        nSum += static_cast<unsigned char>(szBuf[sizeof(uint64_t) + i]);
     }
     if (nStored != nSum) {
         return 0;
     }
 
-    __memcpy_chk(&kfTemp, szBuf + 8, nSize, sizeof(kfTemp));
+    __memcpy_chk(&kfTemp, szBuf + sizeof(uint64_t), nSize, sizeof(kfTemp));
     if (nSize != kKeyFileImageSize) {
         return 0;
     }
@@ -69,13 +62,23 @@ int KeyFileRead(FILE* pFile, KeyFileData* pData)
 
     __strncpy_chk2(pData->m_szName, kfTemp.m_szName, sizeof(pData->m_szName), sizeof(pData->m_szName),
                    sizeof(kfTemp.m_szName) + sizeof(kfTemp.m_szKey));
+    pData->m_szName[15] = 0;
     __strncpy_chk2(pData->m_szKey, kfTemp.m_szKey, sizeof(pData->m_szKey), static_cast<uint64_t>(-1),
                    sizeof(kfTemp.m_szKey));
-    pData->m_szName[15] = 0;
     // The engine terminates the key here, sixteen bytes short of the field's end; the write path
     // uses the last byte instead.
     pData->m_szKey[sizeof(pData->m_szKey) - 17] = 0;
     return 1;
+}
+
+// Fills nSize bytes with the generator's stream, seeded from the clock.
+static void KeyFileFillRandom(char* pBuf, int nSize)
+{
+    time_t nSeed = time(0);
+    for (int i = 0; i < nSize; i++) {
+        nSeed = nSeed * kLcgMul + kLcgAdd;
+        pBuf[i] = static_cast<char>(nSeed >> 16);
+    }
 }
 
 void KeyFileWrite(FILE* pFile, KeyFileData* pData)
@@ -83,35 +86,27 @@ void KeyFileWrite(FILE* pFile, KeyFileData* pData)
     char szFile[kKeyFileRecordSize];  // the on-disk record
     KeyFileData kfTemp;               // the record image
 
-    kfTemp.m_date = pData->m_date;
-
-    time_t nSeed = time(0);
-    for (int i = sizeof(KeyFileDate); i < kKeyFileImageSize; i++) {
-        nSeed = nSeed * kLcgMul + kLcgAdd;
-        reinterpret_cast<char*>(&kfTemp)[i] = static_cast<char>(nSeed >> 16);  // raw-offset: KEY file record bytes
-    }
+    __builtin_memcpy(static_cast<void*>(&kfTemp.m_date), static_cast<const void*>(&pData->m_date), sizeof(KeyFileDate));
+    KeyFileFillRandom(kfTemp.m_szName, kKeyFileImageSize - sizeof(KeyFileDate));
 
     pData->m_szName[15] = 0;
     __strcpy_chk(kfTemp.m_szName, pData->m_szName, sizeof(kfTemp.m_szName) + sizeof(kfTemp.m_szKey));
     pData->m_szKey[sizeof(pData->m_szKey) - 1] = 0;
     __strcpy_chk(kfTemp.m_szKey, pData->m_szKey, sizeof(kfTemp.m_szKey));
 
-    *reinterpret_cast<unsigned long long*>(szFile) = 0;
-    memcpy(szFile + 8, &kfTemp, sizeof(kfTemp));
+    *reinterpret_cast<uint64_t*>(szFile) = 0;
+    memcpy(szFile + sizeof(uint64_t), &kfTemp, sizeof(kfTemp));
 
     uint64_t nSum = 0;
     for (int i = 0; i < kKeyFileImageSize; i++) {
-        nSum += static_cast<unsigned char>(szFile[8 + i]);
+        nSum += static_cast<unsigned char>(szFile[sizeof(uint64_t) + i]);
     }
+    *reinterpret_cast<uint64_t*>(szFile) = nSum;
 
-    *reinterpret_cast<unsigned long long*>(szFile) = nSum;
-    szFile[0] = static_cast<char>(static_cast<unsigned char>(nSum) + KEYFILE_CHECKSUM_SALT);
-
-    // The tail is re-obfuscated with a different seed, leaving byte 0 (the salted checksum).
-    unsigned long long nObf = KEYFILE_WRITE_SEED;
-    for (int i = 1; i < kKeyFileRecordSize; i++) {
-        nObf = nObf * kLcgMul + kLcgAdd;
-        szFile[i] += static_cast<char>(nObf >> 16);
+    uint64_t nSeed = kKeyFileSeed;
+    for (int i = 0; i < kKeyFileRecordSize; i++) {
+        nSeed = nSeed * kLcgMul + kLcgAdd;
+        szFile[i] += static_cast<char>(nSeed >> 16);
     }
 
     fwrite(szFile, 1, kKeyFileRecordSize, pFile);
@@ -121,11 +116,7 @@ void KeyFileDestroy(FILE* pFile)
 {
     char szBuf[kKeyFileRecordSize];   // the on-disk record
 
-    time_t nSeed = time(0);
-    for (int i = 0; i < kKeyFileRecordSize; i++) {
-        nSeed = nSeed * kLcgMul + kLcgAdd;
-        szBuf[i] = static_cast<char>(nSeed >> 16);
-    }
+    KeyFileFillRandom(szBuf, kKeyFileRecordSize);
 
     fwrite(szBuf, 1, kKeyFileRecordSize, pFile);
 }

@@ -8,9 +8,8 @@
 #include <string>
 #include <algorithm>
 #endif
-// K1's resource loaders below include <string>, which brings bionic's <string.h>.
-#include <string.h>
 #endif
+#include <string.h>
 #include "aurimage.h"
 #include "Vector.h"
 
@@ -61,17 +60,12 @@ void ImageFlipY(unsigned char* pData, int nWidth, int nHeight, int nBpp)
     // The sizes are image and window dimensions, never negative.
     K2_ASSUME(nSize == 0 || (nWidth > 0 && nHeight > 0 && nBpp > 0));
     unsigned char* pTemp = new unsigned char[nSize];
-    unsigned char* pSrc = pData;
-    int nDstRow = nWidth * (nHeight - 1);
-    int64_t nRowStride = static_cast<int64_t>(nWidth) * nBpp;
-    for (int64_t y = 0; y < nHeight; y++)
+    for (int y = 0; y < nHeight; y++)
     {
         for (int x = 0; x < nWidth; x++)
         {
-            memcpy(pTemp + (nDstRow + x) * nBpp, pSrc + x * nBpp, nBpp);  // idiom-exempt: runtime length
+            memcpy(pTemp + ((nHeight - 1 - y) * nWidth + x) * nBpp, pData + (y * nWidth + x) * nBpp, nBpp);  // idiom-exempt: runtime length
         }
-        pSrc += nRowStride;
-        nDstRow -= nWidth;
     }
     memcpy(pData, pTemp, nSize);  // idiom-exempt: runtime length
 #if KOTOR1 && !defined(K2_FIX_ENGINE_BUGS)  // K1 releases the new[] buffer with scalar delete (mismatched, as in ImageGetSubImage)
@@ -223,11 +217,10 @@ unsigned char* ImageDownSampleToRequiredSize(int nWidth, int nHeight, unsigned c
                     nSum3 += pPixel[3];
                 }
             }
-            int nOut = (y * nOutWidth + x) * 4;
-            pNew[nOut] = static_cast<unsigned char>(nSum0 / (nBox * nBox));
-            pNew[nOut + 1] = static_cast<unsigned char>(nSum1 / (nBox * nBox));
-            pNew[nOut + 2] = static_cast<unsigned char>(nSum2 / (nBox * nBox));
-            pNew[nOut + 3] = static_cast<unsigned char>(nSum3 / (nBox * nBox));
+            pNew[(y * nOutWidth + x) * 4] = static_cast<unsigned char>(nSum0 / (nBox * nBox));
+            pNew[(y * nOutWidth + x) * 4 + 1] = static_cast<unsigned char>(nSum1 / (nBox * nBox));
+            pNew[(y * nOutWidth + x) * 4 + 2] = static_cast<unsigned char>(nSum2 / (nBox * nBox));
+            pNew[(y * nOutWidth + x) * 4 + 3] = static_cast<unsigned char>(nSum3 / (nBox * nBox));
         }
     }
     return pNew;
@@ -235,6 +228,7 @@ unsigned char* ImageDownSampleToRequiredSize(int nWidth, int nHeight, unsigned c
 
 unsigned char* ImageDownSample(int nWidth, int nHeight, int nBpp, unsigned char* pData)
 {
+    int i;
     g_nImagesDownSampled++;
     int nHalfWidth = nWidth / 2;
     int nHalfHeight = nHeight / 2;
@@ -253,7 +247,7 @@ unsigned char* ImageDownSample(int nWidth, int nHeight, int nBpp, unsigned char*
                 {
                     int nSumHi = 0;
                     int nSumLo = 0;
-                    for (int i = 0; i < 2; i++)
+                    for (i = 0; i < 2; i++)
                         for (int j = 0; j < 2; j++)
                         {
                             unsigned char nByte =
@@ -279,7 +273,7 @@ unsigned char* ImageDownSample(int nWidth, int nHeight, int nBpp, unsigned char*
                 for (int k = 0; k < nBpp; k++)
                 {
                     int nSum = 0;
-                    for (int i = 0; i < 2; i++)
+                    for (i = 0; i < 2; i++)
                         for (int j = 0; j < 2; j++)
                             nSum += pData[((y * 2 + i) * nWidth + x * 2 + j) * nBpp + k];
                     pNew[(y * nHalfWidth + x) * nBpp + k] = static_cast<unsigned char>(nSum / 4);
@@ -321,8 +315,6 @@ unsigned char* ImageDownSampleCompressed(int nWidth, int nHeight, int nBpp, unsi
 void ImageGammaCorrect(int nWidth, int nHeight, int nBpp, unsigned char* pData, float fGamma)
 {
     if (fGamma == 1.0f)
-        return;
-    if (nWidth * nHeight * nBpp < 1)
         return;
 
     int nSize = nWidth * nHeight * nBpp;
@@ -503,22 +495,27 @@ static const float g_aLowpassKernel[3][3] = {{0.025f, 0.1f, 0.025f},
 
 void ImageLowpassBlur(unsigned char* pData, int nWidth, int nHeight, int nBpp)
 {
+    int k;
+    int j;
+    int i;
+    int x;
+    int y;
     int nSize = nHeight * nWidth * nBpp;
     unsigned char* pNew = new unsigned char[nSize];
     memset(pNew, 0, nSize);  // idiom-exempt: a runtime byte count, not a sizeof
 
-    for (int y = 0; y < nHeight; y++)
+    for (y = 0; y < nHeight; y++)
     {
-        for (int x = 0; x < nWidth; x++)
+        for (x = 0; x < nWidth; x++)
         {
-            for (int i = 0; i < 3; i++)
+            for (i = 0; i < 3; i++)
             {
-                for (int j = 0; j < 3; j++)
+                int nSrcY = (y + i + nHeight - 1) % nHeight;
+                for (j = 0; j < 3; j++)
                 {
-                    int nSrcY = (y + i + nHeight - 1) % nHeight;
                     int nSrcX = (x + j + nWidth - 1) % nWidth;
-                    float fWeight = g_aLowpassKernel[i][j];
-                    for (int k = 0; k < nBpp; k++) {
+                    for (k = 0; k < nBpp; k++) {
+                        float fWeight = g_aLowpassKernel[i][j];
                         K2_ASSUME((y * nWidth + x) * nBpp + k < nSize);   // y < nHeight, x < nWidth
                         pNew[(y * nWidth + x) * nBpp + k] +=
                             static_cast<unsigned char>(fWeight *
@@ -536,6 +533,8 @@ void ImageLowpassBlur(unsigned char* pData, int nWidth, int nHeight, int nBpp)
 unsigned char* ImageAddColorModulateAlpha(unsigned char* pData, int nWidth, int nHeight, int nBpp,
                                           unsigned char nR, unsigned char nG, unsigned char nB)
 {
+    int x;
+    int y;
     if (nBpp < 4)
         return pData;
 
@@ -543,9 +542,9 @@ unsigned char* ImageAddColorModulateAlpha(unsigned char* pData, int nWidth, int 
     float fG = nG;
     float fB = nB;
 
-    for (int y = 0; y < nHeight; y++)
+    for (y = 0; y < nHeight; y++)
     {
-        for (int x = 0; x < nWidth; x++)
+        for (x = 0; x < nWidth; x++)
         {
             if (nBpp == 1)
             {
@@ -575,13 +574,15 @@ unsigned char* ImageAddColorModulateAlpha(unsigned char* pData, int nWidth, int 
 unsigned char* ImageGetSubImage(unsigned char* pData, int nWidth, int nHeight, int nBpp,
                                 int nX, int nY, int nSubWidth, int nSubHeight)
 {
+    int x;
+    int y;
     K2_UNUSED(nHeight);
     unsigned char* pNew = new unsigned char[nSubWidth * nBpp * nSubHeight];
-    for (int y = 0; y < nSubHeight; y++)
+    for (y = 0; y < nSubHeight; y++)
     {
-        for (int x = 0; x < nSubWidth; x++)
+        for (x = 0; x < nSubWidth; x++)
         {
-            memcpy(pNew + (x + y * nSubWidth) * nBpp, pData + static_cast<int>(static_cast<unsigned int>(nX + x + (nY + y) * nWidth) * nBpp), nBpp);  // idiom-exempt: runtime length
+            memcpy(pNew + (x + y * nSubWidth) * nBpp, pData + (nX + x + (nY + y) * nWidth) * nBpp, nBpp);  // idiom-exempt: runtime length
         }
     }
 
@@ -590,12 +591,14 @@ unsigned char* ImageGetSubImage(unsigned char* pData, int nWidth, int nHeight, i
 
 void ImageFillAlpha(unsigned char* pData, int nWidth, int nHeight, int nBpp, const Vector& vColor)
 {
+    int x;
+    int y;
     if (nBpp != 4)
         return;
 
-    for (int y = 0; y < nHeight; y++)
+    for (y = 0; y < nHeight; y++)
     {
-        for (int x = 0; x < nWidth; x++)
+        for (x = 0; x < nWidth; x++)
         {
             unsigned char* pPixel = pData + (y * nWidth + x) * nBpp;
             unsigned char nA = pPixel[3];
@@ -616,19 +619,15 @@ unsigned char* ImageCrop(unsigned char* pData, int nWidth, int nHeight, int nBpp
 {
     K2_UNUSED(nHeight);
     unsigned char* pNew = new unsigned char[nCropWidth * nBpp * nCropHeight];
-    unsigned int nSrcRow = (nY * nWidth + nX) * nBpp;
-    unsigned int nDstRow = 0;
     for (int y = 0; y < nCropHeight; y++)
     {
         for (int x = 0; x < nCropWidth; x++)
         {
-            unsigned char* pSrc = pData + static_cast<int>(nSrcRow + x * nBpp);
-            unsigned char* pDst = pNew + static_cast<int>(nDstRow + x * nBpp);
+            unsigned char* pSrc = pData + ((y + nY) * nWidth + x + nX) * nBpp;
+            unsigned char* pDst = pNew + (y * nCropWidth + x) * nBpp;
             for (int b = 0; b < nBpp; b++)
                 pDst[b] = pSrc[b];
         }
-        nSrcRow += nWidth * nBpp;
-        nDstRow += nCropWidth * nBpp;
     }
     return pNew;
 }
@@ -750,10 +749,12 @@ unsigned char* ImageScale(unsigned char* pData, int nSrcWidth, int nSrcHeight, i
 unsigned char* ImageConvert32to16bit(unsigned char* pData, int nWidth, int nHeight, int nBpp,
                                      int* pFormatOut)
 {
+    int x;
+    int y;
     unsigned char* pNew = new unsigned char[nWidth * nHeight * 2];
-    for (int y = 0; y < nHeight; y++)
+    for (y = 0; y < nHeight; y++)
     {
-        for (int x = 0; x < nWidth; x++)
+        for (x = 0; x < nWidth; x++)
         {
             unsigned char* pSrc = pData + (y * nWidth + x) * nBpp;
             unsigned char b0 = pSrc[0];
@@ -825,16 +826,7 @@ int ImageReadS3TCHeader(char* pszName, int* pWidth, int* pHeight, int* pFormat, 
             return 0;
     }
 
-    *pUnknown = 0;
-    *pWidth = 0;
-    *pHeight = 0;
-    *pFormat = 0;
-    *pF = -1.0f;
-    fread(pWidth, 4, 1, pFile);
-    fread(pHeight, 4, 1, pFile);
-    fread(pFormat, 4, 1, pFile);
-    fread(pUnknown, 4, 1, pFile);
-    fread(pF, 4, 1, pFile);
+    ImageReadS3TCHeader(pFile, pWidth, pHeight, pFormat, pUnknown, pF);
     fclose(pFile);
     return 1;
 }

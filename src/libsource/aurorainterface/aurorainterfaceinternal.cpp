@@ -225,13 +225,14 @@ CAuroraModel* CAuroraInterface::GetModelResHelper(const CExoString& sName, int b
                                                  CExoLinkedListNode** ppNode) {
     CExoString sNameLower;
     CExoString sModelName;
+    CExoLinkedListNode* pNode;
 
     sNameLower = sName.LowerCase();
 
     // The queue is sorted by lowercased resref, so the walk stops at the first entry whose name is
     // >= the query: equal means already queued (reuse it), greater is where a new entry belongs.
     // The node pointer doubles as the list cursor.
-    CExoLinkedListNode* pNode = m_lstRequestedModel.GetHeadPos();
+    pNode = m_lstRequestedModel.GetHeadPos();
     CAuroraModel* pModel = m_lstRequestedModel.GetHead();
     if (ppNode != 0)
         *ppNode = 0;

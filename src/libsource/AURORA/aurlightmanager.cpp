@@ -1,5 +1,6 @@
 
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "port/aslglapi.h"
 #if KOTOR1
 #define K1_AURORA_LIST  // K1's AURORA library (List.h grows from 8)
@@ -496,6 +497,8 @@ void LightManager::AddLight(PartLight* pLight)
 // popping, and re-uploads the GL slots only when the result changed.
 void LightManager::EnableHighestPriorityLightsFade(int nMaxLights, CAurObjectLightContainer* pContainer)
 {
+    int j;
+    int i;
     static List<PartLight*> listHighestPriorityLights;
 
     List<PartLight*>& lights = pContainer->m_lights;
@@ -503,7 +506,7 @@ void LightManager::EnableHighestPriorityLightsFade(int nMaxLights, CAurObjectLig
 
     listHighestPriorityLights.m_count = 0;
 
-    for (int i = 0; i < nMaxLights && i < m_renderLights.m_count; i++)
+    for (i = 0; i < nMaxLights && i < m_renderLights.m_count; i++)
         listHighestPriorityLights.Add(m_renderLights.m_pData[i]);
 
     int nIdx = lights.m_count;
@@ -536,20 +539,23 @@ void LightManager::EnableHighestPriorityLightsFade(int nMaxLights, CAurObjectLig
         }
     }
 
-    for (int64_t i = 0; lights.m_count < nMaxLights
-                     && i < listHighestPriorityLights.m_count; i++)
+    if (lights.m_count < nMaxLights && lights.m_count < listHighestPriorityLights.m_count)
     {
-        PartLight* pLight = listHighestPriorityLights.m_pData[i];
+        for (int64_t i = 0; lights.m_count < nMaxLights
+                         && i < listHighestPriorityLights.m_count; i++)
+        {
+            PartLight* pLight = listHighestPriorityLights.m_pData[i];
 
-        if (lights.Contains(pLight))
-            continue;
+            if (lights.Contains(pLight))
+                continue;
 
-        lights.Add(pLight);
-        weights.Add(0.0f);
+            lights.Add(pLight);
+            weights.Add(0.0f);
+        }
     }
 
     PartLight* pShadowLight = 0;
-    for (int i = 0; i < m_renderLights.m_count; i++)
+    for (i = 0; i < m_renderLights.m_count; i++)
     {
         if (m_renderLights.m_pData[i]->m_nCastsShadows)
         {
@@ -597,7 +603,7 @@ void LightManager::EnableHighestPriorityLightsFade(int nMaxLights, CAurObjectLig
     if (lights.m_count == m_lastUploadedLights.m_count)
     {
         bChanged = 0;
-        for (int i = 0; i < lights.m_count; i++)
+        for (i = 0; i < lights.m_count; i++)
         {
             if (lights.m_pData[i] != m_lastUploadedLights.m_pData[i]
                 || weights.m_pData[i] != m_lastUploadedWeights.m_pData[i])
@@ -614,7 +620,7 @@ void LightManager::EnableHighestPriorityLightsFade(int nMaxLights, CAurObjectLig
         m_lastUploadedWeights = weights;
         cm_bLightManagerUpdated = 1;
 
-        for (int i = 0; i < lights.m_count; i++)
+        for (i = 0; i < lights.m_count; i++)
         {
             PartLight* pLight = lights.m_pData[i];
             pLight->m_fEmitterScale = weights.m_pData[i];
@@ -627,7 +633,7 @@ void LightManager::EnableHighestPriorityLightsFade(int nMaxLights, CAurObjectLig
                        pLight->m_fLightRadius, pLight->m_nAmbientOnly);
         }
 
-        for (int j = lights.m_count; j < 3; j++)
+        for (j = lights.m_count; j < 3; j++)
             GLRender::DisableLight(j + 1);
     }
 
@@ -690,11 +696,12 @@ void LightManager::EnableHeadLight()
 // only those take part in the fade.
 void LightManager::EnableLightsDynamicOnly()
 {
+    int64_t i;
     if (enablegetnearestlights)
         return;
 
     List<PartLight*> lights;
-    for (int64_t i = 0; i < m_renderLights.m_count; i++)
+    for (i = 0; i < m_renderLights.m_count; i++)
     {
         PartLight* pLight = m_renderLights.m_pData[i];
 
@@ -802,11 +809,12 @@ int LightManager::GetNearestLights(Scene* pScene, Vector vPosition, float fRadiu
 // runs the illumination pass that thresholds it.
 void LightManager::PrioritizeLights(const Vector& vPosition, bool bIgnoreIllumination)
 {
+    int64_t i;
     Vector vZero = { 0.0f, 0.0f, 0.0f };
 
     GroupLights();
 
-    for (int64_t i = 0; i < m_enabledLights.m_count; i++)
+    for (i = 0; i < m_enabledLights.m_count; i++)
     {
         PartLight* pLight = m_enabledLights.m_pData[i];
 
@@ -828,11 +836,12 @@ void LightManager::PrioritizeLights(const Vector& vPosition, bool bIgnoreIllumin
 // caster out of the top three.
 void LightManager::PrioritizeIllumination(bool bIgnoreIllumination)
 {
+    int64_t i;
     m_renderLights.m_count = 0;
 
     Vector vZero = { 0.0f, 0.0f, 0.0f };
 
-    for (int64_t i = 0; i < m_enabledLights.m_count; i++)
+    for (i = 0; i < m_enabledLights.m_count; i++)
     {
         PartLight* pLight = m_enabledLights.m_pData[i];
 
@@ -850,7 +859,7 @@ void LightManager::PrioritizeIllumination(bool bIgnoreIllumination)
 
     m_bumpMapLights.m_count = 0;
 
-    for (int64_t i = 0; i < m_renderLights.m_count && i <= 2; i++)
+    for (i = 0; i < m_renderLights.m_count && i <= 2; i++)
     {
         PartLight* pLight = m_renderLights.m_pData[i];
 
@@ -891,6 +900,7 @@ void LightManager::PrioritizeShadow()
 // popping.
 List<PartLight*>& LightManager::GetShadowLights(int nMode)
 {
+    int i;
     m_activeShadowLights.m_count = 0;
 
     if (nMode == 2)
@@ -898,7 +908,7 @@ List<PartLight*>& LightManager::GetShadowLights(int nMode)
         int nBestPriority = 6;
         PartLight* pBest = 0;
 
-        for (int i = 0; i < m_lights.m_count; i++)
+        for (i = 0; i < m_lights.m_count; i++)
         {
             PartLight* pLight = m_lights.m_pData[i];
 
@@ -955,14 +965,14 @@ List<PartLight*>& LightManager::GetShadowLights(int nMode)
         nRemember = 0;
     }
 
-    for (int i = 0; i < m_activeShadowLights.m_count; i++)
+    for (i = 0; i < m_activeShadowLights.m_count; i++)
     {
         PartLight* pLight = m_activeShadowLights.m_pData[i];
         if (!lastShadowLights.Contains(pLight))
             pLight->m_fShadowFade = 0.0f;
     }
 
-    for (int i = 0; i < m_nMaxShadowLights && i < lastShadowLights.m_count; i++)
+    for (i = 0; i < m_nMaxShadowLights && i < lastShadowLights.m_count; i++)
     {
         PartLight* pLight = lastShadowLights.m_pData[i];
 
@@ -978,7 +988,7 @@ List<PartLight*>& LightManager::GetShadowLights(int nMode)
     if (m_activeShadowLights.m_count > m_nMaxShadowLights)
         m_activeShadowLights.m_count = m_nMaxShadowLights;
 
-    for (int i = 0; i < m_activeShadowLights.m_count; i++)
+    for (i = 0; i < m_activeShadowLights.m_count; i++)
     {
         PartLight* pLight = m_activeShadowLights.m_pData[i];
         pLight->m_fShadowFade = min(1.0f, pLight->m_fShadowFade + DeltaT / shadowfadespeed);
@@ -1062,9 +1072,10 @@ void LightManager::PrioritizeBump()
 // each component to 1.
 Vector LightManager::GetEmitterLighting(Vector vPosition, List<PartLight*>* pExclude)
 {
+    int64_t i;
     Vector vTotal = { 0.0f, 0.0f, 0.0f };
 
-    for (int64_t i = 0; i < m_fadingLights.m_count; i++)
+    for (i = 0; i < m_fadingLights.m_count; i++)
     {
         PartLight* pLight = m_fadingLights.m_pData[i];
 
@@ -1113,6 +1124,8 @@ Vector LightManager::GetEmitterLighting(Vector vPosition, List<PartLight*>* pExc
 void LightManager::ControlLightsFade(List<PartLight*>& fading, List<PartLight*>& previous,
                                      List<PartLight*>& wanted, int bAlternateSet)
 {
+    unsigned int nOff;
+    int k;
     if (nosortlights)
         return;
 
@@ -1159,7 +1172,7 @@ void LightManager::ControlLightsFade(List<PartLight*>& fading, List<PartLight*>&
 
     // Pass 2: count the wanted lights that are not fading yet.
     int nNew = 0;
-    for (int k = 0; k < nMax && k < wanted.m_count; k++) {
+    for (k = 0; k < nMax && k < wanted.m_count; k++) {
         PartLight* pLight = wanted.m_pData[k];
         if (static_cast<MdlNodeLight*>(pLight->m_pNode)->m_nFadingEnabled != 0)
             continue;
@@ -1187,7 +1200,7 @@ void LightManager::ControlLightsFade(List<PartLight*>& fading, List<PartLight*>&
     }
 
     // Pass 4: admit the newcomers, seeding their weight from the model node's fade flag.
-    for (int k = 0; k < nMax && k < wanted.m_count && fading.m_count < nMax; k++) {
+    for (k = 0; k < nMax && k < wanted.m_count && fading.m_count < nMax; k++) {
         PartLight* pLight = wanted.m_pData[k];
         float* pfWeight = bAlternateSet != 0 ? &pLight->m_fFadeWeightAlt : &pLight->m_fEmitterScale;
 
@@ -1228,7 +1241,7 @@ void LightManager::ControlLightsFade(List<PartLight*>& fading, List<PartLight*>&
                    fading.m_pData[nSlot]->m_fLightRadius, fading.m_pData[nSlot]->m_nAmbientOnly);
     }
 
-    for (unsigned int nOff = static_cast<unsigned int>(nSlot); nOff < 3; nOff++)
+    for (nOff = static_cast<unsigned int>(nSlot); nOff < 3; nOff++)
         GLRender::DisableLight(static_cast<int>(nOff) + 1);
 
     previous = wanted;
@@ -1239,6 +1252,7 @@ void LightManager::ControlLightsFade(List<PartLight*>& fading, List<PartLight*>&
 // light's position. Every slot the light walk does not reach is zeroed by the tail loop.
 void LightManager::SetUpVertexProgramLightShaderConstants(int nLights, int bFadeList)
 {
+    int i;
     if (CurrentCamera == 0)
         return;
 
@@ -1285,7 +1299,7 @@ void LightManager::SetUpVertexProgramLightShaderConstants(int nLights, int bFade
     List<PartLight*>& lights = bFade ? m_fadingDynamicLights : m_renderLights;
 
     int nUploaded = 0;
-    for (int i = 0; i < lights.m_count; i++) {
+    for (i = 0; i < lights.m_count; i++) {
         if (nUploaded >= nLights - (m_phongLights.m_count > 0 ? 1 : 0))
             break;
 
@@ -1329,7 +1343,7 @@ void LightManager::SetUpVertexProgramLightShaderConstants(int nLights, int bFade
         nEnv -= 5;
     }
 
-    for (int i = nUploaded; i < nLights; i++) {
+    for (i = nUploaded; i < nLights; i++) {
         GLRender::SetVertexShaderConstant(nEnv, 0.0f, 0.0f, 0.0f, 0.0f);
         GLRender::SetVertexShaderConstant(nEnv - 1, 0.0f, 0.0f, 0.0f, 1.0f);
         GLRender::SetVertexShaderConstant(nEnv - 2, 0.0f, 0.0f, 0.0f, 1.0f);

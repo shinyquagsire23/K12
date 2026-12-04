@@ -1,4 +1,6 @@
+#include <string.h>
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #define K1_AURORA_LIST  // K1: the aurora list growth starts at 8 here
 #include "nwcmodule.h"
 #include "worldtimer.h"
@@ -37,7 +39,7 @@ const int CCameraSettings::CAMERA_FREE_LOOK = 1;
 
 // Placement new, defined here so this TU always has a local definition. Kept separate from <new>,
 // which pulls in <math.h> and conflicts with the throw()-specified math declarations below.
-#if !defined(_MSC_VER)
+#if !defined(_MSC_VER) && KOTOR1  // K2 takes it from <new>, through port/aslpaths.h
 inline void* operator new(size_t, void* p) throw() { return p; }
 #endif
 
@@ -767,6 +769,7 @@ cleanup_area:
 // scaled by the clamped distance.
 int CSWCModule::GetNextCameraPosition(float fDeltaTime, Vector* pvPos) {
     Quaternion qTarget;
+    Quaternion q;
     if (m_pCamera == 0) return false;
     CGameObject* pObj = g_pAppManager->m_pClientExoApp->GetGameObject(m_oidCameraFollow);
     if (pObj == 0) return false;
@@ -789,7 +792,8 @@ int CSWCModule::GetNextCameraPosition(float fDeltaTime, Vector* pvPos) {
 
     float fBlend = 1.0f - exp2f(fDeltaTime * -750.0f);
 
-    Vector vTargetPos = pModel->GetPosition();
+    Vector vTargetPos;
+    vTargetPos = pModel->GetPosition();
     float fInvBlend = 1.0f - fBlend;
     Vector vBlended = Vector{
         (vTargetPos.x + m_vCameraOffset.x) * fBlend + m_vCameraPos.x * fInvBlend,
@@ -798,10 +802,10 @@ int CSWCModule::GetNextCameraPosition(float fDeltaTime, Vector* pvPos) {
     };
 
     qTarget = YawPitchRoll(fYaw, fClampedPitch, 0.0f);
-    Quaternion qCam = m_pCamera->GetOrientation();
-    Quaternion q = normalize(slerp(qCam, qTarget, fBlend));
+    q = normalize(slerp(m_pCamera->GetOrientation(), qTarget, fBlend));
 
-    Vector vDir = q.zdir();
+    Vector vDir;
+    vDir = q.zdir();
 
     m_vCameraPos = vBlended;
     pvPos->z = vBlended.z + vDir.z * fClampedDist;
@@ -823,14 +827,18 @@ float CSWCModule::UpdateNormalCameraCollision(float fDeltaTime, float fDistDelta
     if (pPlayer == 0 || pScene == 0 || m_pCamera == 0) return fDistDelta;
     if (!pPlayer->ModelIsLoaded()) return fDistDelta;
 
-    Vector vCamPos = m_pCamera->GetPosition();
+    Vector vCamPos;
+    vCamPos = m_pCamera->GetPosition();
     Vector vStart = pPlayer->m_position + m_vCameraOffset;
     Vector vDelta = vStart - vCamPos;
     float fSq = vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z;
     if (!(fSq > 0.0f)) return fDistDelta;
 
     CHitInfo cHitInfo(0, ~CHitInfo::kMaterialTrigger, 0);
-    Vector vDir = normalize(vDelta);
+    Vector vHit1 = Vector{0.0f, 0.0f, 0.0f};
+    Vector vHit2 = Vector{0.0f, 0.0f, 0.0f};
+    Vector vDir;
+    vDir = normalize(vStart - vCamPos);
     float fPushDist = g_fMaxDist;   // only the push casts below use it
 
     static Vector vLastPos;
@@ -847,11 +855,10 @@ float CSWCModule::UpdateNormalCameraCollision(float fDeltaTime, float fDistDelta
     float fInvBlend;
     Vector vDir2;
     Vector vPos;
+    Vector vLast;
     Vector vNew;
     float fEndDist;
     Vector vCamEnd;
-    Vector vHit1 = Vector{0.0f, 0.0f, 0.0f};
-    Vector vHit2 = Vector{0.0f, 0.0f, 0.0f};
     float fHit = 0.0f;          // the collision-limit distance
     float fRet = fDistDelta;    // the return accumulator
     bool bIsPush = false;       // set when the push arm produced the result
@@ -866,22 +873,23 @@ float CSWCModule::UpdateNormalCameraCollision(float fDeltaTime, float fDistDelta
     fPitch = m_pCamera->GetPitch() + m_fPitchVelCache * fDeltaTime;
     fCamDist = m_pCamera->GetDist();
     fDecay = exp2f(fDistDelta * fDeltaTime * -0.5f);
-    fPitchClamped = max(min(fPitch, g_fMaxPitch), g_fMinPitch);
+    fPitchClamped = max(g_fMinPitch, min(fPitch, g_fMaxPitch));
     fDist = fCamDist * fDecay;
     fDist = min(fDist, g_fMaxDist);
+    fEndDist = max(g_fMinDist, fDist);
     fBlend = 1.0f - exp2f(fDeltaTime * -750.0f);
     fInvBlend = 1.0f - fBlend;
+    vPos = pPlayer->m_position;
+    vLast = vLastPos;
 
     q = YawPitchRoll(fYaw, fPitchClamped, 0.0f);
     qBlend = normalize(slerp(m_pCamera->GetOrientation(), q, fBlend));
 
     vDir2 = qBlend.zdir();
 
-    vPos = pPlayer->m_position;
-    vNew = (vPos + Vector(0.0f, 0.0f, 1.0f)) * fBlend + vLastPos * fInvBlend;
+    vNew = (vPos + Vector(0.0f, 0.0f, 1.0f)) * fBlend + vLast * fInvBlend;
     vLastPos = vNew;
 
-    fEndDist = max(fDist, g_fMinDist);
     vCamEnd = vNew + vDir2 * fEndDist;
 
     // A negative delta casts from the destination outward first; the normal cast below runs only
@@ -1024,78 +1032,78 @@ static char g_szViewResult[256];
 
 const char* viewmindist(char* pszArgs) {
     char szBuffer[256];
-    if (strlen(pszArgs) != 0) {
-        sprintf_s(szBuffer, sizeof(szBuffer), "mindist %s", pszArgs);
-        if (g_pAppManager == 0 || g_pAppManager->m_pClientExoApp == 0
-            || g_pAppManager->m_pClientExoApp->GetModule() == 0) {
-            return "Failure";
-        }
-        if (g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera == 0) {
-            return "Failure";
-        }
-        g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->BehaviorMessage(szBuffer);
-        g_fMinDist = static_cast<float>(atof(pszArgs));
-        return "Success";
+    if (strlen(pszArgs) == 0) {
+        sprintf_s(g_szViewResult, sizeof(g_szViewResult), "%f", static_cast<double>(g_fMinDist));
+        return g_szViewResult;
     }
-    sprintf_s(g_szViewResult, sizeof(g_szViewResult), "%f", static_cast<double>(g_fMinDist));
-    return g_szViewResult;
+    sprintf_s(szBuffer, sizeof(szBuffer), "mindist %s", pszArgs);
+    if (g_pAppManager == 0 || g_pAppManager->m_pClientExoApp == 0
+        || g_pAppManager->m_pClientExoApp->GetModule() == 0) {
+        return "Failure";
+    }
+    if (g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera == 0) {
+        return "Failure";
+    }
+    g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->BehaviorMessage(szBuffer);
+    g_fMinDist = static_cast<float>(atof(pszArgs));
+    return "Success";
 }
 
 const char* viewmaxdist(char* pszArgs) {
     char szBuffer[256];
-    if (strlen(pszArgs) != 0) {
-        sprintf_s(szBuffer, sizeof(szBuffer), "maxdist %s", pszArgs);
-        if (g_pAppManager == 0 || g_pAppManager->m_pClientExoApp == 0
-            || g_pAppManager->m_pClientExoApp->GetModule() == 0) {
-            return "Failure";
-        }
-        if (g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera == 0) {
-            return "Failure";
-        }
-        g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->BehaviorMessage(szBuffer);
-        g_fMaxDist = static_cast<float>(atof(pszArgs));
-        return "Success";
+    if (strlen(pszArgs) == 0) {
+        sprintf_s(g_szViewResult, sizeof(g_szViewResult), "%f", static_cast<double>(g_fMaxDist));
+        return g_szViewResult;
     }
-    sprintf_s(g_szViewResult, sizeof(g_szViewResult), "%f", static_cast<double>(g_fMaxDist));
-    return g_szViewResult;
+    sprintf_s(szBuffer, sizeof(szBuffer), "maxdist %s", pszArgs);
+    if (g_pAppManager == 0 || g_pAppManager->m_pClientExoApp == 0
+        || g_pAppManager->m_pClientExoApp->GetModule() == 0) {
+        return "Failure";
+    }
+    if (g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera == 0) {
+        return "Failure";
+    }
+    g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->BehaviorMessage(szBuffer);
+    g_fMaxDist = static_cast<float>(atof(pszArgs));
+    return "Success";
 }
 
 const char* viewminpitch(char* pszArgs) {
     char szBuffer[256];
-    if (strlen(pszArgs) != 0) {
-        sprintf_s(szBuffer, sizeof(szBuffer), "minpitch %s", pszArgs);
-        if (g_pAppManager == 0 || g_pAppManager->m_pClientExoApp == 0
-            || g_pAppManager->m_pClientExoApp->GetModule() == 0) {
-            return "Failure";
-        }
-        if (g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera == 0) {
-            return "Failure";
-        }
-        g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->BehaviorMessage(szBuffer);
-        g_fMinPitch = static_cast<float>(atof(pszArgs));
-        return "Success";
+    if (strlen(pszArgs) == 0) {
+        sprintf_s(g_szViewResult, sizeof(g_szViewResult), "%f", static_cast<double>(g_fMinPitch));
+        return g_szViewResult;
     }
-    sprintf_s(g_szViewResult, sizeof(g_szViewResult), "%f", static_cast<double>(g_fMinPitch));
-    return g_szViewResult;
+    sprintf_s(szBuffer, sizeof(szBuffer), "minpitch %s", pszArgs);
+    if (g_pAppManager == 0 || g_pAppManager->m_pClientExoApp == 0
+        || g_pAppManager->m_pClientExoApp->GetModule() == 0) {
+        return "Failure";
+    }
+    if (g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera == 0) {
+        return "Failure";
+    }
+    g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->BehaviorMessage(szBuffer);
+    g_fMinPitch = static_cast<float>(atof(pszArgs));
+    return "Success";
 }
 
 const char* viewmaxpitch(char* pszArgs) {
     char szBuffer[256];
-    if (strlen(pszArgs) != 0) {
-        sprintf_s(szBuffer, sizeof(szBuffer), "maxpitch %s", pszArgs);
-        if (g_pAppManager == 0 || g_pAppManager->m_pClientExoApp == 0
-            || g_pAppManager->m_pClientExoApp->GetModule() == 0) {
-            return "Failure";
-        }
-        if (g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera == 0) {
-            return "Failure";
-        }
-        g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->BehaviorMessage(szBuffer);
-        g_fMaxPitch = static_cast<float>(atof(pszArgs));
-        return "Success";
+    if (strlen(pszArgs) == 0) {
+        sprintf_s(g_szViewResult, sizeof(g_szViewResult), "%f", static_cast<double>(g_fMaxPitch));
+        return g_szViewResult;
     }
-    sprintf_s(g_szViewResult, sizeof(g_szViewResult), "%f", static_cast<double>(g_fMaxPitch));
-    return g_szViewResult;
+    sprintf_s(szBuffer, sizeof(szBuffer), "maxpitch %s", pszArgs);
+    if (g_pAppManager == 0 || g_pAppManager->m_pClientExoApp == 0
+        || g_pAppManager->m_pClientExoApp->GetModule() == 0) {
+        return "Failure";
+    }
+    if (g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera == 0) {
+        return "Failure";
+    }
+    g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->BehaviorMessage(szBuffer);
+    g_fMaxPitch = static_cast<float>(atof(pszArgs));
+    return "Success";
 }
 
 const char* viewfollowoffset(char* pszArgs) {
@@ -1143,7 +1151,8 @@ float CSWCModule::UpdatePushCameraCollision(float fDeltaTime, float fDistDelta) 
     if (pPlayer == 0 || pScene == 0 || m_pCamera == 0) return fDistDelta;
     if (!pPlayer->ModelIsLoaded()) return fDistDelta;
 
-    Vector vCamPos = m_pCamera->GetPosition();
+    Vector vCamPos;
+    vCamPos = m_pCamera->GetPosition();
     Vector vStart = pPlayer->m_position + m_vCameraOffset;
     Vector vDelta = vStart - vCamPos;
     float fSq = vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z;
@@ -1151,7 +1160,8 @@ float CSWCModule::UpdatePushCameraCollision(float fDeltaTime, float fDistDelta) 
 
     CHitInfo cHitInfo(0, ~CHitInfo::kMaterialTrigger, 0);
     Vector vHit = Vector{0.0f, 0.0f, 0.0f};
-    Vector vDir = normalize(vDelta);
+    Vector vDir;
+    vDir = normalize(vStart - vCamPos);
     static Vector vLastPos;         // Vector's default constructor is non-trivial: dynamic init
     static float fOldDist;          // no initialiser, so zero at load time
     Quaternion q;
@@ -1165,6 +1175,7 @@ float CSWCModule::UpdatePushCameraCollision(float fDeltaTime, float fDistDelta) 
     float fBlend;
     Vector vDir2;
     Vector vPos;
+    Vector vLast;
     Vector vNew;
     float fEndDist;
     Vector vCamEnd;
@@ -1184,21 +1195,22 @@ float CSWCModule::UpdatePushCameraCollision(float fDeltaTime, float fDistDelta) 
     fPitch = m_pCamera->GetPitch() + m_fPitchVelCache * fDeltaTime;
     fCamDist = m_pCamera->GetDist();
     fDecay = exp2f(fDistDelta * fDeltaTime * -0.5f);
-    fPitchClamped = max(min(fPitch, g_fMaxPitch), g_fMinPitch);
+    fPitchClamped = max(g_fMinPitch, min(fPitch, g_fMaxPitch));
     fDist = fCamDist * fDecay;
     fDist = min(fDist, g_fMaxDist);
+    fEndDist = max(g_fMinDist, fDist);
     fBlend = 1.0f - exp2f(fDeltaTime * -750.0f);
+    vPos = pPlayer->m_position;
+    vLast = vLastPos;
 
     q = YawPitchRoll(fYaw, fPitchClamped, 0.0f);
     qBlend = normalize(slerp(m_pCamera->GetOrientation(), q, fBlend));
 
     vDir2 = qBlend.zdir();
 
-    vPos = pPlayer->m_position;
-    vNew = (vPos + Vector(0.0f, 0.0f, 1.0f)) * fBlend + vLastPos * (1.0f - fBlend);
+    vNew = (vPos + Vector(0.0f, 0.0f, 1.0f)) * fBlend + vLast * (1.0f - fBlend);
     vLastPos = vNew;
 
-    fEndDist = max(fDist, g_fMinDist);
     vCamEnd = vNew + vDir2 * fEndDist;
 
     // Casts from the destination outward; if the cast resolves, the clip distance is final.
@@ -1514,8 +1526,8 @@ void CSWCModule::UpdateCameraModeChaseCam() {
     }
 
     if (m_bCameraMoved) {
-        m_bCameraAutoTurning = 0;
         m_bAutoTurnSuppressed = 1;
+        m_bCameraAutoTurning = 0;
         return;
     }
 
@@ -1609,19 +1621,14 @@ void CSWCModule::UpdateCameraModeEQ(float fDeltaTime) {
             m_bAutoTurnSuppressed = 0;
             m_bPlayerStationary = 0;
         }
-        if (m_bCameraMoved) {
-            m_bCameraAutoTurning = 0;
-            m_bAutoTurnSuppressed = 1;
-            return;
-        }
     } else {
         m_bPlayerStationary = 1;
         m_vSavedPlayerPos = pPlayer->m_position;
-        if (m_bCameraMoved) {
-            m_bCameraAutoTurning = 0;
-            m_bAutoTurnSuppressed = 1;
-            return;
-        }
+    }
+    if (m_bCameraMoved) {
+        m_bAutoTurnSuppressed = 1;
+        m_bCameraAutoTurning = 0;
+        return;
     }
 
     if ((m_bAutoTurnSuppressed | m_bCameraMoved)) return;
@@ -1781,8 +1788,8 @@ void CSWCModule::UpdateCameraModeSW(float fDeltaTime) {
     } else {
         m_vSavedPlayerPos = pPlayer->m_position;
         if (m_bCameraMoved) {
-            m_bCameraAutoTurning = 0;
             m_bAutoTurnSuppressed = 1;
+            m_bCameraAutoTurning = 0;
         }
     }
 }
@@ -1810,8 +1817,8 @@ int CSWCModule::FindClearView(float fDeltaTime, float* pfYaw, float* pfPitch) {
     if (pBehavior)
         pFollow = pBehavior->AsBehaviorCameraFollow();
 
-    m_bCameraAutoTurning = 0;
     m_bAutoTurnSuppressed = 1;
+    m_bCameraAutoTurning = 0;
 
     if (!m_pArea) return 0;
 
@@ -1971,7 +1978,14 @@ mode_change:
     if (m_nCameraMode == CClientOptions::CAMERA_MODE_ON_A_STICK)
         m_pCamera->SetBehavior(NULL);
 
-    if (nCameraMode == CClientOptions::CAMERA_MODE_NAVIGATE) {
+    if (nCameraMode == CClientOptions::CAMERA_MODE_ON_A_STICK) {
+        pCreature = static_cast<CSWCCreature*>(pObj->AsSWCCreature());
+        pStickCam = new CSWCameraOnAStick(m_pCamera->AsCAurObject(),
+                                          static_cast<CAurObject*>(pCreature->GetCameraFollowPart()));
+        pStickCam->m_nFollowingBody = pCreature->GetFollowingBody();
+        pStickCam->m_fCameraOffset = pCreature->GetHeadHeightOffset() + pCreature->GetCameraOffset();
+        m_pCamera->SetBehavior(pStickCam);
+    } else if (nCameraMode == CClientOptions::CAMERA_MODE_NAVIGATE) {
         pNavCam = new CSWCameraNavigate(m_pCamera->AsCAurObject());
         m_pCamera->SetBehavior(pNavCam);
     } else if (nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK) {
@@ -1980,13 +1994,6 @@ mode_change:
                                          static_cast<CAurObject*>(pCreature->GetCameraFollowPart()),
                                          pCreature->GetFreeLookVideoEffect());
         m_pCamera->SetBehavior(pFreeCam);
-    } else if (nCameraMode == CClientOptions::CAMERA_MODE_ON_A_STICK) {
-        pCreature = static_cast<CSWCCreature*>(pObj->AsSWCCreature());
-        pStickCam = new CSWCameraOnAStick(m_pCamera->AsCAurObject(),
-                                          static_cast<CAurObject*>(pCreature->GetCameraFollowPart()));
-        pStickCam->m_nFollowingBody = pCreature->GetFollowingBody();
-        pStickCam->m_fCameraOffset = pCreature->GetHeadHeightOffset() + pCreature->GetCameraOffset();
-        m_pCamera->SetBehavior(pStickCam);
     } else {
         m_pCamera->SetFollow(static_cast<CAurObject*>(pModel));
     }
@@ -2064,11 +2071,7 @@ int CSWCModule::RestoreCamera() {
     if (!m_cSavedCameraSettings.m_bValid) return 0;
 
     if (m_cSavedCameraSettings.m_pTarget.m_pObject) {
-        if (m_cSavedCameraSettings.m_nCameraType == 1) {
-            CSWCameraFreeLook* pFreeLook = new CSWCameraFreeLook(m_cSavedCameraSettings);
-            m_pCamera->SetBehavior(pFreeLook);
-            m_nCameraMode = CClientOptions::CAMERA_MODE_FREE_LOOK;
-        } else if (m_cSavedCameraSettings.m_nCameraType == 0) {
+        if (m_cSavedCameraSettings.m_nCameraType == 0) {
             // For an on-a-stick camera, refresh the saved target from the party leader.
             CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
             if (pCreature) {
@@ -2085,17 +2088,16 @@ int CSWCModule::RestoreCamera() {
             pOnAStick->m_bIsDialog = bIsDialogOrFreeLook;
             m_pCamera->SetBehavior(pOnAStick);
             m_nCameraMode = CClientOptions::CAMERA_MODE_ON_A_STICK;
+        } else if (m_cSavedCameraSettings.m_nCameraType == 1) {
+            CSWCameraFreeLook* pFreeLook = new CSWCameraFreeLook(m_cSavedCameraSettings);
+            m_pCamera->SetBehavior(pFreeLook);
+            m_nCameraMode = CClientOptions::CAMERA_MODE_FREE_LOOK;
         }
     } else {
         // With nothing saved, build a fresh behavior for the party leader.
         CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
         if (pCreature) {
-            if (m_cSavedCameraSettings.m_nCameraType == 1) {
-                CSWCameraFreeLook* pFreeLook = new CSWCameraFreeLook(
-                    m_pCamera->AsCAurObject(), static_cast<CAurObject*>(pCreature->GetCameraFollowPart()),
-                    pCreature->GetFreeLookVideoEffect());
-                m_pCamera->SetBehavior(pFreeLook);
-            } else if (m_cSavedCameraSettings.m_nCameraType == 0) {
+            if (m_cSavedCameraSettings.m_nCameraType == 0) {
                 CSWCameraOnAStick* pOnAStick = new CSWCameraOnAStick(
                     m_pCamera->AsCAurObject(), static_cast<CAurObject*>(pCreature->GetCameraFollowPart()));
                 pOnAStick->m_nFollowingBody = pCreature->GetFollowingBody();
@@ -2106,6 +2108,11 @@ int CSWCModule::RestoreCamera() {
                 }
                 pOnAStick->m_bIsDialog = bIsDialogOrFreeLook;
                 m_pCamera->SetBehavior(pOnAStick);
+            } else if (m_cSavedCameraSettings.m_nCameraType == 1) {
+                CSWCameraFreeLook* pFreeLook = new CSWCameraFreeLook(
+                    m_pCamera->AsCAurObject(), static_cast<CAurObject*>(pCreature->GetCameraFollowPart()),
+                    pCreature->GetFreeLookVideoEffect());
+                m_pCamera->SetBehavior(pFreeLook);
             }
         }
     }

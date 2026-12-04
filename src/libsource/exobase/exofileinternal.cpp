@@ -1,3 +1,4 @@
+#include <string.h>
 #include "k2stdint.h"
 #include <stdio.h>
 #if KOTOR1
@@ -154,13 +155,14 @@ void CExoAliasListInternal::Delete(const CExoString& alias)
 // string is also the miss value.
 const CExoString& CExoAliasListInternal::GetAliasPath(const CExoString& alias, int flag) const
 {
+    CExoAlias* pCur;
     if (alias == "")
         return m_sNotFound;
 
     if (flag == 0)
         flag = alias.GetLength();
 
-    for (CExoAlias* pCur = m_pList; pCur != 0; pCur = pCur->m_pNext)
+    for (pCur = m_pList; pCur != 0; pCur = pCur->m_pNext)
     {
         if (pCur->m_sAlias.ComparePrefixNoCase(alias, flag) == 1)
             return pCur->m_sPath;
@@ -212,6 +214,8 @@ bool HasTouchScreen();
 CExoString g_sErrorString;
 #endif
 
+// EFFECTIVE (K1): the range test's encoding (orig cmp #2 / hs, ours cmp #1 / hi, same branch) and an r5 / r6 swap;
+// `== 9997 || == 9998` and an unsigned short difference both cost 59 armv7 lines.
 CExoFileInternal::CExoFileInternal(const CExoString& path, unsigned short resType, const CExoString& mode)
 {
 #if KOTOR1  // K1 tries the "?z?" compressed twin for 9997/9998, a "tv_" name off-touch, then the OBBs
@@ -345,6 +349,7 @@ int CExoFileInternal::GetSize()
 
 unsigned int CExoFileInternal::Read(void* pBuffer, unsigned int elemSize, unsigned int count)
 {
+    int nAttempt;
 #if KOTOR1  // K1 reopens and retries a short read, logging to g_sErrorString
     if (!m_pFile)
         return 0;
@@ -353,7 +358,7 @@ unsigned int CExoFileInternal::Read(void* pBuffer, unsigned int elemSize, unsign
     unsigned int nWant = count * elemSize;
     if (nRead == nWant)
         return nRead;
-    for (int nAttempt = 0; nAttempt < 10; nAttempt++) {
+    for (nAttempt = 0; nAttempt < 10; nAttempt++) {
         g_sErrorString.Format(const_cast<char*>("%sFAILED READ (%s) - ATTEMPT %d - Asked for %d bytes got %d bytes\n"),
                               m_path.CStr(), g_sErrorString.CStr(), nAttempt, nWant, nRead);
         Sleep(500);
@@ -424,6 +429,7 @@ unsigned int CExoFileInternal::Read(CExoString* out, unsigned int count)
 #if KOTOR1
 unsigned int CExoFileInternal::Write(const void* pBuffer, unsigned int elemSize, unsigned int count)
 {
+    int nAttempt;
     if (!m_pFile)
         return 0;
     int nPos = static_cast<int>(SDL_RWtell(m_pFile));
@@ -431,7 +437,7 @@ unsigned int CExoFileInternal::Write(const void* pBuffer, unsigned int elemSize,
     unsigned int nWant = count * elemSize;
     if (nWritten == nWant)
         return nWritten;
-    for (int nAttempt = 0; nAttempt < 10; nAttempt++) {
+    for (nAttempt = 0; nAttempt < 10 && nWritten != nWant; nAttempt++) {
         g_sErrorString.Format(const_cast<char*>("%sFAILED WRITE (%s) - ATTEMPT %d - Tried to write %d bytes at position %d, "
                                                 "actually wrote %d bytes\n"),
                               m_path.CStr(), g_sErrorString.CStr(), nAttempt, nWant, nPos, nWritten);
@@ -449,8 +455,6 @@ unsigned int CExoFileInternal::Write(const void* pBuffer, unsigned int elemSize,
         } else {
             g_sErrorString.Format(const_cast<char*>("%sFile handle failed to reopen\n"), g_sErrorString.CStr());
         }
-        if (nWritten == nWant)
-            break;
     }
     g_sErrorString.Format(const_cast<char*>(nWritten == nWant ? "%sFile write recovered.\n" : "%sFile write failed.  Giving up\n"),
                           g_sErrorString.CStr());

@@ -99,11 +99,6 @@ void CSWGuiCreateItemMenu::HandleInputEvent(int type, int val)
 {
     if (val) {
         switch (type) {
-        case INPUTEVENT_GUI_B:
-        case INPUTEVENT_GUI_BACK:
-            g_pAppManager->m_pClientExoApp->GetInGameGui()->HideItemCreateMenu();
-            break;
-
         case INPUTEVENT_GUI_DPAD_UP:
         case INPUTEVENT_GUI_KEY_UP:
             if (m_nSelectedItemType > 0)
@@ -122,6 +117,11 @@ void CSWGuiCreateItemMenu::HandleInputEvent(int type, int val)
                 m_nSelectedItemType = 0;
             if (m_pGuiManager)
                 m_pGuiManager->PlayGuiSound(GUISOUND_ENTERED_DEFAULT);
+            break;
+
+        case INPUTEVENT_GUI_B:
+        case INPUTEVENT_GUI_BACK:
+            g_pAppManager->m_pClientExoApp->GetInGameGui()->HideItemCreateMenu();
             break;
         }
     }

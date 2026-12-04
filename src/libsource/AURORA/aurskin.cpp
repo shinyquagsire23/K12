@@ -1,6 +1,7 @@
 // Skinned mesh rendering, the RenderSkinned transform/render family and the PartSkin draw helpers.
 
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "port/aslglapi.h"
 #if KOTOR1
 #define K1_AURORA_LIST  // K1: List.h grows from 8
@@ -83,8 +84,7 @@ extern bool gHasRevComps_Mac;
 // Identity-quaternion fast-out shared with the other engine draw paths.
 extern int quaternionidentityoptimization;
 
-#if KOTOR1
-// K1 rotates with the quaternion-inverse operator instead.
+// Callers rotating world to local pass the conjugate, `-q`.
 static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v, const Quaternion& q)
 {
     if (quaternionidentityoptimization == 0 || (q.w != 1.0f && q.w != -1.0f)) {
@@ -110,7 +110,6 @@ static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v
     }
     return v;
 }
-#endif
 
 // Recursive bone-frame accumulator; its two struct arguments are passed by value last.
 void GatherBones(Part* part, List<Vector>& outVectors, List<Quaternion>& outQuats,
@@ -158,9 +157,11 @@ void ExecuteSkinTransforms(MdlNodeSkin* node, List<Vector>& inPositions, List<Ma
 
 // Skins every vertex of the node with up to four bone contributions across two bone phases, then
 // dispatches the bump, environment-mapped or flat render path.
+// EFFECTIVE (K1): ours SLP-vectorises the bone-weight accumulators the orig keeps scalar; same calls, same float ops.
 void ExecuteSkinTransforms(MdlNodeSkin* node, List<Vector>& inPositions, List<Matrix>& inMatrices,
                            VertexPrimitiveSkinned* vp, bool flag)
 {
+    int nBone;
     static unsigned int sVertexCount = static_cast<short>(node->m_nVertexCount);
     static uint32_l_t sPoolPositions =
         GLRender::RequestPool(static_cast<Aurora::AuroraBufferRequestType>(0), sVertexCount * 12, 0x42, 0,
@@ -183,7 +184,7 @@ void ExecuteSkinTransforms(MdlNodeSkin* node, List<Vector>& inPositions, List<Ma
     Vector vPos = {0.0f, 0.0f, 0.0f};
     Vector vNorm = {0.0f, 0.0f, 0.0f};
 
-    for (int nBone = 0; nBone < static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_lIndexPools.m_count; nBone++) {
+    for (nBone = 0; nBone < static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_lIndexPools.m_count; nBone++) {
         const unsigned int nBonePool = static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_lIndexPools.m_pData[nBone];
         unsigned char* pBone = static_cast<unsigned char*>(GLRender::LockPool(nBonePool, 0, 0, 8));
         for (int nVert = 0; nVert < static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_lVertexIndicesCount.m_pData[nBone]; nVert++) {
@@ -193,11 +194,18 @@ void ExecuteSkinTransforms(MdlNodeSkin* node, List<Vector>& inPositions, List<Ma
             const unsigned short idx = reinterpret_cast<unsigned short*>(pBone)[nVert ^ static_cast<int>(gHasRevComps_Mac)];
 #endif
             unsigned char* pBase = pVertexBase + static_cast<int64_t>(node->m_nVertexStride) * idx;
-            vPos = *reinterpret_cast<Vector*>(pBase + node->m_nVertexOfs + node->m_nGeomBase);
-            vNorm = *reinterpret_cast<Vector*>(pBase + node->m_nNormalOfs + node->m_nGeomBase);
+            const Vector& vPosSrc = *reinterpret_cast<Vector*>(pBase + node->m_nVertexOfs + node->m_nGeomBase);
+            vPos.x = vPosSrc.x;
+            vPos.y = vPosSrc.y;
+            vPos.z = vPosSrc.z;
+            const Vector& vNormSrc = *reinterpret_cast<Vector*>(pBase + node->m_nNormalOfs + node->m_nGeomBase);
+            vNorm.x = vNormSrc.x;
+            vNorm.y = vNormSrc.y;
+            vNorm.z = vNormSrc.z;
             Vector vAccumPos = {0.0f, 0.0f, 0.0f};
             Vector vAccumNorm = {0.0f, 0.0f, 0.0f};
-            for (int nComp = 0; nComp < 4; nComp++) {
+            int nComp;
+            for (nComp = 0; nComp < 4; nComp++) {
                 const float weight = *reinterpret_cast<float*>(pVertexBase + node->m_nGeomBase + static_cast<int64_t>(node->m_nVertexStride) * idx +
                                               node->m_nBoneWeightsOfs + nComp * 4);
                 if (weight == 0.0f)
@@ -210,19 +218,25 @@ void ExecuteSkinTransforms(MdlNodeSkin* node, List<Vector>& inPositions, List<Ma
             pPositions[idx] = vAccumPos;
             pNormals[idx] = vAccumNorm;
         }
-        GLRender::UnlockPool(nBonePool);
+        GLRender::UnlockPool(static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_lIndexPools.m_pData[nBone]);
     }
 
     unsigned char* pBonePhase = static_cast<unsigned char*>(GLRender::LockPool(static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_nLeftOverPool, 0, 0, 8));
-    for (int nBone2 = 0; nBone2 < static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_nLeftOverIndexCount; nBone2++) {
+    for (unsigned int nBone2 = 0; nBone2 < static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_nLeftOverIndexCount; nBone2++) {
 #if KOTOR1
         const unsigned short idx = reinterpret_cast<unsigned short*>(pBonePhase)[nBone2];
 #else
         const unsigned short idx = reinterpret_cast<unsigned short*>(pBonePhase)[nBone2 ^ static_cast<int>(gHasRevComps_Mac)];
 #endif
         unsigned char* pBase = pVertexBase + static_cast<int64_t>(node->m_nVertexStride) * idx;
-        vPos = *reinterpret_cast<Vector*>(pBase + node->m_nVertexOfs + node->m_nGeomBase);
-        vNorm = *reinterpret_cast<Vector*>(pBase + node->m_nNormalOfs + node->m_nGeomBase);
+        const Vector& vPosSrc = *reinterpret_cast<Vector*>(pBase + node->m_nVertexOfs + node->m_nGeomBase);
+        vPos.x = vPosSrc.x;
+        vPos.y = vPosSrc.y;
+        vPos.z = vPosSrc.z;
+        const Vector& vNormSrc = *reinterpret_cast<Vector*>(pBase + node->m_nNormalOfs + node->m_nGeomBase);
+        vNorm.x = vNormSrc.x;
+        vNorm.y = vNormSrc.y;
+        vNorm.z = vNormSrc.z;
         Vector vAccumPos = {0.0f, 0.0f, 0.0f};
         Vector vAccumNorm = {0.0f, 0.0f, 0.0f};
         for (int nComp = 0; nComp < 4; nComp++) {
@@ -236,8 +250,9 @@ void ExecuteSkinTransforms(MdlNodeSkin* node, List<Vector>& inPositions, List<Ma
             vAccumNorm = vAccumNorm + (inMatrices.m_pData[nBoneIdx] * vNorm) * weight;
         }
         if (flag)
-            vAccumPos = vAccumPos + vAccumNorm * vp->m_pPart->m_pGob->m_fBumpOutDistance;
-        pPositions[idx] = vAccumPos;
+            pPositions[idx] = vAccumPos + vAccumNorm * vp->m_pPart->m_pGob->m_fBumpOutDistance;
+        else
+            pPositions[idx] = vAccumPos;
         pNormals[idx] = vAccumNorm;
     }
     GLRender::UnlockPool(static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_nLeftOverPool);
@@ -386,7 +401,6 @@ void RenderSkinned(VertexPrimitiveSkinned* vertices, bool flag)
 
     // Gather the world frame: the part's own frame, then up the parent chain.
     Part* pTop = part;
-#if KOTOR1  // the same walk with the quaternion-inverse operator
     Quaternion qInv = -part->m_qLocalOrientation;
     Vector vPos = RotateVector(-part->m_vLocalPosition, qInv);
     Quaternion qAcc = -part->m_qLocalOrientation;
@@ -398,108 +412,14 @@ void RenderSkinned(VertexPrimitiveSkinned* vertices, bool flag)
         qAcc = qAcc * -pParent->m_qLocalOrientation;
     }
     GatherBones(pTop, tbones, qbones, vPos, qAcc);
-#else
-    float px, py, pz;               // accumulated translation (world from local, transposed rotation)
-    float fX, fY, fZ, fW;           // accumulated quaternion (w component stored negated)
-    {
-        float qw = part->m_qLocalOrientation.w;
-        float qx = part->m_qLocalOrientation.x;
-        float qy = part->m_qLocalOrientation.y;
-        float qz = part->m_qLocalOrientation.z;
-        float nw = -qw;
-        fW = nw; fX = qx; fY = qy; fZ = qz;
-        px = -part->m_vLocalPosition.x;
-        py = -part->m_vLocalPosition.y;
-        pz = -part->m_vLocalPosition.z;
-        if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-            float t1 = qy * qy + qz * qz;
-            float t2 = qx * qx + qz * qz;
-            float t3 = qx * qy - qz * nw;
-            float t4 = qx * qy + qz * nw;
-            float t5 = qy * nw + qx * qz;
-            float t6 = qx * qz - qy * nw;
-            float t7 = qy * qz - qx * nw;
-            float t8 = qx * nw + qy * qz;
-            float t9 = qx * qx + qy * qy;
-            t4 = (t4 + t4) * px;
-            t6 = (t6 + t6) * px;
-            t8 = (t8 + t8) * py;
-            px = (1.0f - (t1 + t1)) * px + (t3 + t3) * py + (t5 + t5) * pz;
-            py = t4 + (1.0f - (t2 + t2)) * py + (t7 + t7) * pz;
-            pz = t6 + t8 + (1.0f - (t9 + t9)) * pz;
-        }
-    }
-    Part* pParent = static_cast<Part*>(part->m_pParent);
-    while (pParent != 0) {
-        Part* pCur = pParent;
-        float qw = pCur->m_qLocalOrientation.w;
-        float qx = pCur->m_qLocalOrientation.x;
-        float qy = pCur->m_qLocalOrientation.y;
-        float qz = pCur->m_qLocalOrientation.z;
-        float nw = -qw;
-        float mx = -pCur->m_vLocalPosition.x;
-        float my = -pCur->m_vLocalPosition.y;
-        float mz = -pCur->m_vLocalPosition.z;
-        if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-            float t1 = qy * qy + qz * qz;
-            float t2 = qx * qx + qz * qz;
-            float t3 = qx * qy - qz * nw;
-            float t4 = qx * qy + qz * nw;
-            float t5 = qy * nw + qx * qz;
-            float t6 = qx * qz - qy * nw;
-            float t7 = qy * qz - qx * nw;
-            float t8 = qx * nw + qy * qz;
-            float t9 = qx * qx + qy * qy;
-            t4 = (t4 + t4) * mx;
-            t6 = (t6 + t6) * mx;
-            t8 = (t8 + t8) * my;
-            mx = (1.0f - (t1 + t1)) * mx + (t3 + t3) * my + (t5 + t5) * mz;
-            my = t4 + (1.0f - (t2 + t2)) * my + (t7 + t7) * mz;
-            mz = t6 + t8 + (1.0f - (t9 + t9)) * mz;
-        }
-        if (quaternionidentityoptimization == 0 || (fW != -1.0f && fW != 1.0f)) {
-            float t1 = fY * fY + fZ * fZ;
-            float t2 = fX * fX + fZ * fZ;
-            float t3 = fX * fY - fW * fZ;
-            float t4 = fX * fY + fW * fZ;
-            float t5 = fW * fY + fX * fZ;
-            float t6 = fX * fZ - fW * fY;
-            float t7 = fY * fZ - fW * fX;
-            float t8 = fW * fX + fY * fZ;
-            float t9 = fX * fX + fY * fY;
-            t4 = (t4 + t4) * mx;
-            t6 = (t6 + t6) * mx;
-            t8 = (t8 + t8) * my;
-            mx = (1.0f - (t1 + t1)) * mx + (t3 + t3) * my + (t5 + t5) * mz;
-            my = t4 + (1.0f - (t2 + t2)) * my + (t7 + t7) * mz;
-            mz = t6 + t8 + (1.0f - (t9 + t9)) * mz;
-        }
-        px += mx;
-        py += my;
-        pz += mz;
-        float aw = fW, ax = fX, ay = fY, az = fZ;
-        float u1 = aw * qx;
-        float u2 = aw * qy;
-        float u3 = ax * qz;
-        float u4 = aw * qz;
-        float u5 = ax * qy;
-        float u6 = ay * qx;
-        fW = aw * nw - ax * qx - ay * qy - az * qz;
-        fX = ax * nw + u1 + ay * qz - az * qy;
-        fY = (u2 - u3) + ay * nw + az * qx;
-        fZ = az * nw + ((u5 + u4) - u6);
-        pTop = pCur;
-        pParent = static_cast<Part*>(pCur->m_pParent);
-    }
-    GatherBones(pTop, tbones, qbones, Vector(px, py, pz), Quaternion(fW, fX, fY, fZ));
-#endif
 
     // For each bone, rotate the bone position by the gathered frame, merge it into the
     // frame list and append the resulting rotation matrix.
     for (int64_t i = 0; i < tbones.m_count; i++) {
         Quaternion q = qbones.m_pData[i];
-        Vector src = node->m_lTBoneRefInv.m_pData[i];
+        Vector src;
         Vector r;
+        src = node->m_lTBoneRefInv.m_pData[i];
         if (quaternionidentityoptimization == 0 || (q.w != -1.0f && q.w != 1.0f)) {
             float w = q.w, x = q.x, y = q.y, z = q.z;
             float t1 = y * y + z * z;
@@ -527,6 +447,7 @@ void RenderSkinned(VertexPrimitiveSkinned* vertices, bool flag)
     ExecuteSkinTransforms(static_cast<MdlNodeSkin*>(node), tbones, rbones, vertices, flag);
 }
 
+#if !KOTOR1  // K2-only (no K1 counterpart)
 // The file-scope skin vertex-program singletons, built on first use.
 static VertexProgram* skinvp;
 static VertexProgram* holoskinvp;
@@ -545,6 +466,7 @@ VertexProgram* GetSkinVP(bool bHolo)
                                        cSkinVPDeclaration);
     return bHolo ? holoskinvp : skinvp;
 }
+#endif
 
 #if KOTOR1
 // K1 has no hologram skin program: one guarded function-local static, built once.
@@ -595,6 +517,7 @@ VertexProgram* GetSkinCubeMapVP()
 #endif
 }
 
+#if !KOTOR1  // K2-only (no K1 counterpart)
 void AurSkin_ShutDown()
 {
     if (skinvp) {
@@ -618,6 +541,7 @@ void AurSkin_ShutDown()
         skincubemapvp = 0;
     }
 }
+#endif
 
 // Debug-console handlers for the bump-highlight pair.
 
@@ -1086,172 +1010,29 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
     }
 
     // Gather the world frame: the part's own frame plus the parent chain.
-    float px, py, pz;               // accumulated translation (world from local, transposed rotation)
-    float fX, fY, fZ, fW;           // accumulated quaternion (w component stored negated)
-    {
-        float qw = part->m_qLocalOrientation.w;
-        float qx = part->m_qLocalOrientation.x;
-        float qy = part->m_qLocalOrientation.y;
-        float qz = part->m_qLocalOrientation.z;
-        float nw = -qw;
-        fW = nw; fX = qx; fY = qy; fZ = qz;
-        px = -part->m_vLocalPosition.x;
-        py = -part->m_vLocalPosition.y;
-        pz = -part->m_vLocalPosition.z;
-        if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-            float t1 = qy * qy + qz * qz;
-            float t2 = qx * qx + qz * qz;
-            float t3 = qx * qy - qz * nw;
-            float t4 = qx * qy + qz * nw;
-            float t5 = qy * nw + qx * qz;
-            float t6 = qx * qz - qy * nw;
-            float t7 = qy * qz - qx * nw;
-            float t8 = qx * nw + qy * qz;
-            float t9 = qx * qx + qy * qy;
-            t4 = (t4 + t4) * px;
-            t6 = (t6 + t6) * px;
-            t8 = (t8 + t8) * py;
-            px = (1.0f - (t1 + t1)) * px + (t3 + t3) * py + (t5 + t5) * pz;
-            py = t4 + (1.0f - (t2 + t2)) * py + (t7 + t7) * pz;
-            pz = t6 + t8 + (1.0f - (t9 + t9)) * pz;
-        }
-    }
-    Part* pParent = static_cast<Part*>(part->m_pParent);
-    while (pParent != 0) {
-        Part* pCur = pParent;
-        float qw = pCur->m_qLocalOrientation.w;
-        float qx = pCur->m_qLocalOrientation.x;
-        float qy = pCur->m_qLocalOrientation.y;
-        float qz = pCur->m_qLocalOrientation.z;
-        float nw = -qw;
-        float mx = -pCur->m_vLocalPosition.x;
-        float my = -pCur->m_vLocalPosition.y;
-        float mz = -pCur->m_vLocalPosition.z;
-        if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-            float t1 = qy * qy + qz * qz;
-            float t2 = qx * qx + qz * qz;
-            float t3 = qx * qy - qz * nw;
-            float t4 = qx * qy + qz * nw;
-            float t5 = qy * nw + qx * qz;
-            float t6 = qx * qz - qy * nw;
-            float t7 = qy * qz - qx * nw;
-            float t8 = qx * nw + qy * qz;
-            float t9 = qx * qx + qy * qy;
-            t4 = (t4 + t4) * mx;
-            t6 = (t6 + t6) * mx;
-            t8 = (t8 + t8) * my;
-            mx = (1.0f - (t1 + t1)) * mx + (t3 + t3) * my + (t5 + t5) * mz;
-            my = t4 + (1.0f - (t2 + t2)) * my + (t7 + t7) * mz;
-            mz = t6 + t8 + (1.0f - (t9 + t9)) * mz;
-        }
-        if (quaternionidentityoptimization == 0 || (fW != -1.0f && fW != 1.0f)) {
-            float t1 = fY * fY + fZ * fZ;
-            float t2 = fX * fX + fZ * fZ;
-            float t3 = fX * fY - fW * fZ;
-            float t4 = fX * fY + fW * fZ;
-            float t5 = fW * fY + fX * fZ;
-            float t6 = fX * fZ - fW * fY;
-            float t7 = fY * fZ - fW * fX;
-            float t8 = fW * fX + fY * fZ;
-            float t9 = fX * fX + fY * fY;
-            t4 = (t4 + t4) * mx;
-            t6 = (t6 + t6) * mx;
-            t8 = (t8 + t8) * my;
-            mx = (1.0f - (t1 + t1)) * mx + (t3 + t3) * my + (t5 + t5) * mz;
-            my = t4 + (1.0f - (t2 + t2)) * my + (t7 + t7) * mz;
-            mz = t6 + t8 + (1.0f - (t9 + t9)) * mz;
-        }
-        px += mx;
-        py += my;
-        pz += mz;
-        float aw = fW, ax = fX, ay = fY, az = fZ;
-        float u1 = aw * qx;
-        float u2 = aw * qy;
-        float u3 = ax * qz;
-        float u4 = aw * qz;
-        float u5 = ax * qy;
-        float u6 = ay * qx;
-        fW = aw * nw - ax * qx - ay * qy - az * qz;
-        fX = ax * nw + u1 + ay * qz - az * qy;
-        fY = (u2 - u3) + ay * nw + az * qx;
-        fZ = az * nw + ((u5 + u4) - u6);
-        pParent = static_cast<Part*>(pCur->m_pParent);
+    Quaternion qInv = -part->m_qLocalOrientation;
+    Vector vPos = RotateVector(-part->m_vLocalPosition, qInv);
+    Quaternion qAcc = -part->m_qLocalOrientation;
+    for (Part* pParent = static_cast<Part*>(part->m_pParent); pParent != 0; pParent = static_cast<Part*>(pParent->m_pParent)) {
+        Quaternion qParentInv = -pParent->m_qLocalOrientation;
+        Vector p = RotateVector(-pParent->m_vLocalPosition, qParentInv);
+        vPos = vPos + RotateVector(p, qAcc);
+        qAcc = qAcc * -pParent->m_qLocalOrientation;
     }
 
-    // For each bone, rotate the cached frame and the bone position by the accumulated basis, then
+    // For each bone, rotate the cached frame and the bone position by the accumulated frame, then
     // upload the resulting rotation-matrix rows as vertex-program constants.
-    bool bFWPos = (fW == 1.0f);
-    bool bFWNeg = (fW == -1.0f);
-    float mM00 = 1.0f - ((fY * fY + fZ * fZ) + (fY * fY + fZ * fZ));
-    float mM10 = (fX * fY - fW * fZ) + (fX * fY - fW * fZ);
-    float mM20 = (fW * fY + fX * fZ) + (fW * fY + fX * fZ);
-    float mM01 = (fX * fY + fW * fZ) + (fX * fY + fW * fZ);
-    float mM11 = 1.0f - ((fX * fX + fZ * fZ) + (fX * fX + fZ * fZ));
-    float mM21 = (fY * fZ - fW * fX) + (fY * fZ - fW * fX);
-    float mM02 = (fX * fZ - fW * fY) + (fX * fZ - fW * fY);
-    float mM12 = (fW * fX + fY * fZ) + (fW * fX + fY * fZ);
-    float mM22 = 1.0f - ((fX * fX + fY * fY) + (fX * fX + fY * fY));
     for (int64_t i = 0; i < node->m_nBoneCount; i++) {
         int nBone = static_cast<int>(node->m_paBoneMap[i]);   // the bone index is stored as a float
         if (nBone == -1)
             continue;
-        // Stage 1: rotate the cached frame by the accumulated transpose.
-        float olxr, oly, olz;
-        if (quaternionidentityoptimization != 0 && (bFWNeg || bFWPos)) {
-            olxr = tb.m_pData[i].x;
-            oly = tb.m_pData[i].y;
-            olz = tb.m_pData[i].z;
-        } else {
-            olz = mM22 * tb.m_pData[i].z +
-                  (mM02 * tb.m_pData[i].x + mM12 * tb.m_pData[i].y);
-            oly = mM21 * tb.m_pData[i].z +
-                  (mM01 * tb.m_pData[i].x + mM11 * tb.m_pData[i].y);
-            olxr = mM20 * tb.m_pData[i].z +
-                   (mM00 * tb.m_pData[i].x + mM10 * tb.m_pData[i].y);
-        }
-        // Stage 2: rotate the bone position by the gathered quaternion, then by the basis (also
-        // identity-gated on the accumulated quaternion).
-        Vector src = node->m_lTBoneRefInv.m_pData[i];
-        Quaternion q = qb.m_pData[i];
-        float rx, ry, rz;
-        if (quaternionidentityoptimization == 0 || (q.w != -1.0f && q.w != 1.0f)) {
-            float w = q.w, x = q.x, y = q.y, z = q.z;
-            float t1 = y * y + z * z;
-            float t2 = x * x + z * z;
-            float t3 = x * y - w * z;
-            float t4 = x * y + w * z;
-            float t5 = w * y + x * z;
-            float t6 = x * z - w * y;
-            float t7 = y * z - w * x;
-            float t8 = w * x + y * z;
-            float t9 = x * x + y * y;
-            rx = (1.0f - (t1 + t1)) * src.x + (t3 + t3) * src.y + (t5 + t5) * src.z;
-            ry = (t4 + t4) * src.x + (1.0f - (t2 + t2)) * src.y + (t7 + t7) * src.z;
-            rz = (t6 + t6) * src.x + (t8 + t8) * src.y + (1.0f - (t9 + t9)) * src.z;
-            if (quaternionidentityoptimization == 0 || (!bFWPos && !bFWNeg))
-                goto lbl_second;
-        } else {
-            rx = src.x; ry = src.y; rz = src.z;
-            if (!bFWPos && !bFWNeg)
-                goto lbl_second;
-        }
-        goto lbl_env;
-    lbl_second:
-        {
-            float nx = mM20 * rz + (mM00 * rx + mM10 * ry);
-            float ny = mM21 * rz + (mM01 * rx + mM11 * ry);
-            rz = mM22 * rz + (mM02 * rx + mM12 * ry);
-            rx = nx;
-            ry = ny;
-        }
-    lbl_env:
-        {
-            Matrix m = (Quaternion(fW, fX, fY, fZ) * q * node->m_lQBoneRefInv.m_pData[i]).getmatrix();
-            int nIdx = nBone * 3;
-            GLRender::SetVertexShaderConstant(nIdx + 18, m.m_f[0], m.m_f[3], m.m_f[6], px + olxr + rx);
-            GLRender::SetVertexShaderConstant(nIdx + 19, m.m_f[1], m.m_f[4], m.m_f[7], py + oly + ry);
-            GLRender::SetVertexShaderConstant(nIdx + 20, m.m_f[2], m.m_f[5], m.m_f[8], pz + olz + rz);
-        }
+        Vector vCached = RotateVector(tb.m_pData[i], qAcc);
+        Vector vBone = RotateVector(RotateVector(node->m_lTBoneRefInv.m_pData[i], qb.m_pData[i]), qAcc);
+        Matrix m = (qAcc * qb.m_pData[i] * node->m_lQBoneRefInv.m_pData[i]).getmatrix();
+        int nIdx = nBone * 3;
+        GLRender::SetVertexShaderConstant(nIdx + 18, m.m_f[0], m.m_f[3], m.m_f[6], vPos.x + vCached.x + vBone.x);
+        GLRender::SetVertexShaderConstant(nIdx + 19, m.m_f[1], m.m_f[4], m.m_f[7], vPos.y + vCached.y + vBone.y);
+        GLRender::SetVertexShaderConstant(nIdx + 20, m.m_f[2], m.m_f[5], m.m_f[8], vPos.z + vCached.z + vBone.z);
     }
 
     // Vendor strategy ladder.
@@ -1943,10 +1724,9 @@ void RenderSkinnedVPBlur(VertexPrimitiveSkinned* vertices)
     if (node->m_nTexCoordSets != 0) {                            // zero coordinate sets skip the body and the epilogue
     pTri->AsPartTriMesh();   // result discarded
 
-    Gob* pGob = pTri->m_pGob;
-    Vector vBlur(pGob->m_vPosition.x - pGob->m_vPreviousPosition.x,
-                 pGob->m_vPosition.y - pGob->m_vPreviousPosition.y,
-                 pGob->m_vPosition.z - pGob->m_vPreviousPosition.z);
+    Vector vBlur(pTri->m_pGob->m_vPosition.x - pTri->m_pGob->m_vPreviousPosition.x,
+                 pTri->m_pGob->m_vPosition.y - pTri->m_pGob->m_vPreviousPosition.y,
+                 pTri->m_pGob->m_vPosition.z - pTri->m_pGob->m_vPreviousPosition.z);
     float fMag = magnitude(vBlur);
 
     if (fMag > 0.0f) {
@@ -1962,7 +1742,6 @@ RenderInterface::SetDepthMask(0);
 
         // Gather the world frame: the part's own frame, then up the parent chain.
         Part* pTop = pTri;
-#if KOTOR1  // the same walk with the quaternion-inverse operator
         Quaternion qInv = -pTri->m_qLocalOrientation;
         Vector vPos = RotateVector(-pTri->m_vLocalPosition, qInv);
         Quaternion qAcc = -pTri->m_qLocalOrientation;
@@ -1974,109 +1753,15 @@ RenderInterface::SetDepthMask(0);
             qAcc = qAcc * -pParent->m_qLocalOrientation;
         }
         GatherBones(pTop, tbones, qbones, vPos, qAcc);
-#else
-        float px, py, pz;               // accumulated translation (world from local, transposed rotation)
-        float fX, fY, fZ, fW;           // accumulated quaternion (w component stored negated)
-        {
-            float qw = pTri->m_qLocalOrientation.w;
-            float qx = pTri->m_qLocalOrientation.x;
-            float qy = pTri->m_qLocalOrientation.y;
-            float qz = pTri->m_qLocalOrientation.z;
-            float nw = -qw;
-            fW = nw; fX = qx; fY = qy; fZ = qz;
-            px = -pTri->m_vLocalPosition.x;
-            py = -pTri->m_vLocalPosition.y;
-            pz = -pTri->m_vLocalPosition.z;
-            if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-                float t1 = qy * qy + qz * qz;
-                float t2 = qx * qx + qz * qz;
-                float t3 = qx * qy - qz * nw;
-                float t4 = qx * qy + qz * nw;
-                float t5 = qy * nw + qx * qz;
-                float t6 = qx * qz - qy * nw;
-                float t7 = qy * qz - qx * nw;
-                float t8 = qx * nw + qy * qz;
-                float t9 = qx * qx + qy * qy;
-                t4 = (t4 + t4) * px;
-                t6 = (t6 + t6) * px;
-                t8 = (t8 + t8) * py;
-                px = (1.0f - (t1 + t1)) * px + (t3 + t3) * py + (t5 + t5) * pz;
-                py = t4 + (1.0f - (t2 + t2)) * py + (t7 + t7) * pz;
-                pz = t6 + t8 + (1.0f - (t9 + t9)) * pz;
-            }
-        }
-        Part* pParent = static_cast<Part*>(pTri->m_pParent);
-        while (pParent != 0) {
-            Part* pCur = pParent;
-            float qw = pCur->m_qLocalOrientation.w;
-            float qx = pCur->m_qLocalOrientation.x;
-            float qy = pCur->m_qLocalOrientation.y;
-            float qz = pCur->m_qLocalOrientation.z;
-            float nw = -qw;
-            float mx = -pCur->m_vLocalPosition.x;
-            float my = -pCur->m_vLocalPosition.y;
-            float mz = -pCur->m_vLocalPosition.z;
-            if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-                float t1 = qy * qy + qz * qz;
-                float t2 = qx * qx + qz * qz;
-                float t3 = qx * qy - qz * nw;
-                float t4 = qx * qy + qz * nw;
-                float t5 = qy * nw + qx * qz;
-                float t6 = qx * qz - qy * nw;
-                float t7 = qy * qz - qx * nw;
-                float t8 = qx * nw + qy * qz;
-                float t9 = qx * qx + qy * qy;
-                t4 = (t4 + t4) * mx;
-                t6 = (t6 + t6) * mx;
-                t8 = (t8 + t8) * my;
-                mx = (1.0f - (t1 + t1)) * mx + (t3 + t3) * my + (t5 + t5) * mz;
-                my = t4 + (1.0f - (t2 + t2)) * my + (t7 + t7) * mz;
-                mz = t6 + t8 + (1.0f - (t9 + t9)) * mz;
-            }
-            if (quaternionidentityoptimization == 0 || (fW != -1.0f && fW != 1.0f)) {
-                float t1 = fY * fY + fZ * fZ;
-                float t2 = fX * fX + fZ * fZ;
-                float t3 = fX * fY - fW * fZ;
-                float t4 = fX * fY + fW * fZ;
-                float t5 = fW * fY + fX * fZ;
-                float t6 = fX * fZ - fW * fY;
-                float t7 = fY * fZ - fW * fX;
-                float t8 = fW * fX + fY * fZ;
-                float t9 = fX * fX + fY * fY;
-                t4 = (t4 + t4) * mx;
-                t6 = (t6 + t6) * mx;
-                t8 = (t8 + t8) * my;
-                mx = (1.0f - (t1 + t1)) * mx + (t3 + t3) * my + (t5 + t5) * mz;
-                my = t4 + (1.0f - (t2 + t2)) * my + (t7 + t7) * mz;
-                mz = t6 + t8 + (1.0f - (t9 + t9)) * mz;
-            }
-            px += mx;
-            py += my;
-            pz += mz;
-            float aw = fW, ax = fX, ay = fY, az = fZ;
-            float u1 = aw * qx;
-            float u2 = aw * qy;
-            float u3 = ax * qz;
-            float u4 = aw * qz;
-            float u5 = ax * qy;
-            float u6 = ay * qx;
-            fW = aw * nw - ax * qx - ay * qy - az * qz;
-            fX = ax * nw + u1 + ay * qz - az * qy;
-            fY = (u2 - u3) + ay * nw + az * qx;
-            fZ = az * nw + ((u5 + u4) - u6);
-            pTop = pCur;
-            pParent = static_cast<Part*>(pCur->m_pParent);
-        }
-        GatherBones(pTop, tbones, qbones, Vector(px, py, pz), Quaternion(fW, fX, fY, fZ));
-#endif
 
         // For each bone, rotate the bone position and upload the rotation rows as constants.
         for (int64_t i = 0; i < node->m_nBoneCount; i++) {
             int nBone = static_cast<int>(node->m_paBoneMap[i]);   // the bone index is stored as a float
             if (nBone != -1) {
                 Quaternion q = qbones.m_pData[i];
-                Vector src = node->m_lTBoneRefInv.m_pData[i];
+                Vector src;
                 Vector r;
+                src = node->m_lTBoneRefInv.m_pData[i];
                 if (quaternionidentityoptimization == 0 || (q.w != -1.0f && q.w != 1.0f)) {
                     float w = q.w, x = q.x, y = q.y, z = q.z;
                     float t1 = y * y + z * z;
@@ -2112,12 +1797,11 @@ RenderInterface::SetDepthMask(0);
         Quaternion qWorld;
         pTri->GetWorld(vWorldPos, qWorld);
 
-#if KOTOR1  // the four world-frame rotations via the quaternion-inverse operator
         Quaternion qWorldInv = -qWorld;
         Vector vCam = RotateVector(CurrentCamera->m_vPosition - vWorldPos, qWorldInv);
         float vx = vCam.x, vy = vCam.y, vz = vCam.z;
 
-        Vector vSide = cross(vBlur, pGob->m_qOrientation.zdir());
+        Vector vSide = cross(vBlur, pTri->m_pGob->m_qOrientation.zdir());
         qWorldInv = -qWorld;
         vBlur = RotateVector(vBlur, qWorldInv);
         qWorldInv = -qWorld;
@@ -2125,90 +1809,7 @@ RenderInterface::SetDepthMask(0);
 
         float fDT = DeltaT;
         qWorldInv = -qWorld;
-        Vector vCam2 = RotateVector(pGob->m_vPosition - vWorldPos, qWorldInv);
-#else
-        float fDT = DeltaT;
-
-        // 1) The camera-relative vector, rotated into the world frame.
-        float vx = CurrentCamera->m_vPosition.x - vWorldPos.x;
-        float vy = CurrentCamera->m_vPosition.y - vWorldPos.y;
-        float vz = CurrentCamera->m_vPosition.z - vWorldPos.z;
-        {
-            float qw = qWorld.w, qx = qWorld.x, qy = qWorld.y, qz = qWorld.z;
-            float nw = -qw;
-            if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-                float t1 = qy * qy + qz * qz;
-                float t2 = qx * qx + qz * qz;
-                float t3 = qx * qy - qz * nw;
-                float t4 = qx * qy + qz * nw;
-                float t5 = qy * nw + qx * qz;
-                float t6 = qx * qz - qy * nw;
-                float t7 = qy * qz - qx * nw;
-                float t8 = qx * nw + qy * qz;
-                float t9 = qx * qx + qy * qy;
-                t4 = (t4 + t4) * vx;
-                t6 = (t6 + t6) * vx;
-                t8 = (t8 + t8) * vy;
-                vx = (1.0f - (t1 + t1)) * vx + (t3 + t3) * vy + (t5 + t5) * vz;
-                vy = t4 + (1.0f - (t2 + t2)) * vy + (t7 + t7) * vz;
-                vz = t6 + t8 + (1.0f - (t9 + t9)) * vz;
-            }
-        }
-
-        // 2) The blur vector in the world frame, with the motion-blur side axis (its cross product
-        //    with the orientation's third basis column) uploaded as a constant.
-        Vector vSide = cross(vBlur, pGob->m_qOrientation.zdir());
-        {
-            float qw = qWorld.w, qx = qWorld.x, qy = qWorld.y, qz = qWorld.z;
-            float nw = -qw;
-            if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-                float t1 = qy * qy + qz * qz;
-                float t2 = qx * qx + qz * qz;
-                float t3 = qx * qy - qz * nw;
-                float t4 = qx * qy + qz * nw;
-                float t5 = qy * nw + qx * qz;
-                float t6 = qx * qz - qy * nw;
-                float t7 = qy * qz - qx * nw;
-                float t8 = qx * nw + qy * qz;
-                float t9 = qx * qx + qy * qy;
-                float rbx = (1.0f - (t1 + t1)) * vBlur.x + (t3 + t3) * vBlur.y + (t5 + t5) * vBlur.z;
-                float rby = (t4 + t4) * vBlur.x + (1.0f - (t2 + t2)) * vBlur.y + (t7 + t7) * vBlur.z;
-                float rbz = (t6 + t6) * vBlur.x + (t8 + t8) * vBlur.y + (1.0f - (t9 + t9)) * vBlur.z;
-                vBlur.x = rbx; vBlur.y = rby; vBlur.z = rbz;
-                float rsx = (1.0f - (t1 + t1)) * vSide.x + (t3 + t3) * vSide.y + (t5 + t5) * vSide.z;
-                float rsy = (t4 + t4) * vSide.x + (1.0f - (t2 + t2)) * vSide.y + (t7 + t7) * vSide.z;
-                float rsz = (t6 + t6) * vSide.x + (t8 + t8) * vSide.y + (1.0f - (t9 + t9)) * vSide.z;
-                vSide.x = rsx; vSide.y = rsy; vSide.z = rsz;
-            }
-        }
-
-        // 3) The object's offset from the camera, rotated the same way.
-        float wx = pGob->m_vPosition.x - vWorldPos.x;
-        float wy = pGob->m_vPosition.y - vWorldPos.y;
-        float wz = pGob->m_vPosition.z - vWorldPos.z;
-        {
-            float qw = qWorld.w, qx = qWorld.x, qy = qWorld.y, qz = qWorld.z;
-            float nw = -qw;
-            if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-                float t1 = qy * qy + qz * qz;
-                float t2 = qx * qx + qz * qz;
-                float t3 = qx * qy - qz * nw;
-                float t4 = qx * qy + qz * nw;
-                float t5 = qy * nw + qx * qz;
-                float t6 = qx * qz - qy * nw;
-                float t7 = qy * qz - qx * nw;
-                float t8 = qx * nw + qy * qz;
-                float t9 = qx * qx + qy * qy;
-                t4 = (t4 + t4) * wx;
-                t6 = (t6 + t6) * wx;
-                t8 = (t8 + t8) * wy;
-                wx = (1.0f - (t1 + t1)) * wx + (t3 + t3) * wy + (t5 + t5) * wz;
-                wy = t4 + (1.0f - (t2 + t2)) * wy + (t7 + t7) * wz;
-                wz = t6 + t8 + (1.0f - (t9 + t9)) * wz;
-            }
-        }
-        Vector vCam2(wx, wy, wz);
-#endif
+        Vector vCam2 = RotateVector(pTri->m_pGob->m_vPosition - vWorldPos, qWorldInv);
 
         GLRender::SetVertexShaderConstant(16, 0.0f, 2.0f, 3.0f, 1.0f);
         GLRender::SetVertexShaderConstant(17, vCam2.x, vCam2.y, vCam2.z, 0.15f);
@@ -2218,7 +1819,7 @@ RenderInterface::SetDepthMask(0);
         if (usearbvertexprograms &&
             (ASLgl::glProgramEnvParameter4fARB(GL_VERTEX_PROGRAM_ARB, 12, vNorm.x, vNorm.y, vNorm.z, 1.0f),
              usearbvertexprograms) &&
-            (ASLgl::glProgramEnvParameter4fARB(GL_VERTEX_PROGRAM_ARB, 14, fMag / (fDT + fDT), pGob->m_fMaxBlurLength,
+            (ASLgl::glProgramEnvParameter4fARB(GL_VERTEX_PROGRAM_ARB, 14, fMag / (fDT + fDT), pTri->m_pGob->m_fMaxBlurLength,
                                                0.01f, 0.85f),
              usearbvertexprograms) &&
             (ASLgl::glProgramEnvParameter4fARB(GL_VERTEX_PROGRAM_ARB, 69, vSide.x, vSide.y, vSide.z, 0.5f),
@@ -2320,25 +1921,24 @@ void GatherBones(Part* part, List<Vector>& outVectors, List<Quaternion>& outQuat
         float xy = x * y, xz = x * z, wx = x * w;
         float yz = y * z, wy = y * w;
         float wz = z * w;
-        rotated.x = part->m_vLocalPosition.x * (1.0f - ((yy + zz) + (yy + zz))) +
-                    part->m_vLocalPosition.y * ((xy - wz) + (xy - wz)) +
-                    part->m_vLocalPosition.z * ((xz + wy) + (xz + wy));
-        rotated.y = part->m_vLocalPosition.x * ((xy + wz) + (xy + wz)) +
-                    part->m_vLocalPosition.y * (1.0f - ((xx + zz) + (xx + zz))) +
-                    part->m_vLocalPosition.z * ((yz - wx) + (yz - wx));
-        rotated.z = part->m_vLocalPosition.x * ((xz - wy) + (xz - wy)) +
-                    part->m_vLocalPosition.y * ((yz + wx) + (yz + wx)) +
-                    part->m_vLocalPosition.z * (1.0f - ((xx + yy) + (xx + yy)));
+        float tx = part->m_vLocalPosition.x * (1.0f - ((yy + zz) + (yy + zz))) +
+                   part->m_vLocalPosition.y * ((xy - wz) + (xy - wz));
+        rotated.x = part->m_vLocalPosition.z * ((xz + wy) + (xz + wy)) + tx;
+        float ty = part->m_vLocalPosition.x * ((xy + wz) + (xy + wz)) +
+                   part->m_vLocalPosition.y * (1.0f - ((xx + zz) + (xx + zz)));
+        rotated.y = part->m_vLocalPosition.z * ((yz - wx) + (yz - wx)) + ty;
+        float tz = part->m_vLocalPosition.x * ((xz - wy) + (xz - wy)) +
+                   part->m_vLocalPosition.y * ((yz + wx) + (yz + wx));
+        rotated.z = part->m_vLocalPosition.z * (1.0f - ((xx + yy) + (xx + yy))) + tz;
     } else {
         rotated = part->m_vLocalPosition;
     }
     Vector posOut(pos.x + rotated.x, pos.y + rotated.y, pos.z + rotated.z);
-    Quaternion qat = part->m_qLocalOrientation;
-    Quaternion orientOut = orient * qat;
+    orient = orient * part->m_qLocalOrientation;
     outVectors.Add(posOut);
-    outQuats.Add(orientOut);
+    outQuats.Add(orient);
     for (int i = 0; i < part->m_aChildren.m_count; i++)
-        GatherBones(part->m_aChildren.m_pData[i], outVectors, outQuats, posOut, orientOut);
+        GatherBones(part->m_aChildren.m_pData[i], outVectors, outQuats, posOut, orient);
 }
 
 // Member instantiations only.
@@ -2462,7 +2062,6 @@ void PartSkin::DrawBumpedOutShellVP()
 
     // Gather the world frame: the part's own frame, then up the parent chain.
     Part* pTop = part;
-#if KOTOR1  // the same walk with the quaternion-inverse operator
     Quaternion qInv = -part->m_qLocalOrientation;
     Vector vPos = RotateVector(-part->m_vLocalPosition, qInv);
     Quaternion qAcc = -part->m_qLocalOrientation;
@@ -2474,103 +2073,6 @@ void PartSkin::DrawBumpedOutShellVP()
         qAcc = qAcc * -pParent->m_qLocalOrientation;
     }
     GatherBones(pTop, s_vectors, s_quats, vPos, qAcc);
-#else
-    float f17, f18, f20;               // accumulated position
-    float f19, f21, f22, f23;          // accumulated quaternion (w component stored negated)
-    {
-        float qw = part->m_qLocalOrientation.w;
-        float qx = part->m_qLocalOrientation.x;
-        float qy = part->m_qLocalOrientation.y;
-        float qz = part->m_qLocalOrientation.z;
-        float nw = -qw;
-        f21 = nw; f19 = qx; f22 = qy; f23 = qz;
-        f17 = -part->m_vLocalPosition.x;
-        f18 = -part->m_vLocalPosition.y;
-        f20 = -part->m_vLocalPosition.z;
-        if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-            float t1 = qy * qy + qz * qz;
-            float t2 = qx * qx + qz * qz;
-            float t3 = qx * qy - qz * nw;
-            float t4 = qx * qy + qz * nw;
-            float t5 = qy * nw + qx * qz;
-            float t6 = qx * qz - qy * nw;
-            float t7 = qy * qz - qx * nw;
-            float t8 = qx * nw + qy * qz;
-            float t9 = qx * qx + qy * qy;
-            t4 = (t4 + t4) * f17;
-            t6 = (t6 + t6) * f17;
-            t8 = (t8 + t8) * f18;
-            f17 = (1.0f - (t1 + t1)) * f17 + (t3 + t3) * f18 + (t5 + t5) * f20;
-            f18 = t4 + (1.0f - (t2 + t2)) * f18 + (t7 + t7) * f20;
-            f20 = t6 + t8 + (1.0f - (t9 + t9)) * f20;
-        }
-    }
-    Part* pParent = static_cast<Part*>(part->m_pParent);
-    while (pParent != 0) {
-        Part* pCur = pParent;
-        float qw = pCur->m_qLocalOrientation.w;
-        float qx = pCur->m_qLocalOrientation.x;
-        float qy = pCur->m_qLocalOrientation.y;
-        float qz = pCur->m_qLocalOrientation.z;
-        float nw = -qw;
-        float px = -pCur->m_vLocalPosition.x;
-        float py = -pCur->m_vLocalPosition.y;
-        float pz = -pCur->m_vLocalPosition.z;
-        if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-            float t1 = qy * qy + qz * qz;
-            float t2 = qx * qx + qz * qz;
-            float t3 = qx * qy - qz * nw;
-            float t4 = qx * qy + qz * nw;
-            float t5 = qy * nw + qx * qz;
-            float t6 = qx * qz - qy * nw;
-            float t7 = qy * qz - qx * nw;
-            float t8 = qx * nw + qy * qz;
-            float t9 = qx * qx + qy * qy;
-            t4 = (t4 + t4) * px;
-            t6 = (t6 + t6) * px;
-            t8 = (t8 + t8) * py;
-            px = (1.0f - (t1 + t1)) * px + (t3 + t3) * py + (t5 + t5) * pz;
-            py = t4 + (1.0f - (t2 + t2)) * py + (t7 + t7) * pz;
-            pz = t6 + t8 + (1.0f - (t9 + t9)) * pz;
-        }
-        if (quaternionidentityoptimization == 0 || (f21 != -1.0f && f21 != 1.0f)) {
-            float t1 = f22 * f22 + f23 * f23;
-            float t2 = f19 * f19 + f23 * f23;
-            float t3 = f19 * f22 - f21 * f23;
-            float t4 = f19 * f22 + f21 * f23;
-            float t5 = f21 * f22 + f19 * f23;
-            float t6 = f19 * f23 - f21 * f22;
-            float t7 = f22 * f23 - f21 * f19;
-            float t8 = f21 * f19 + f22 * f23;
-            float t9 = f19 * f19 + f22 * f22;
-            t4 = (t4 + t4) * px;
-            t6 = (t6 + t6) * px;
-            t8 = (t8 + t8) * py;
-            px = (1.0f - (t1 + t1)) * px + (t3 + t3) * py + (t5 + t5) * pz;
-            py = t4 + (1.0f - (t2 + t2)) * py + (t7 + t7) * pz;
-            pz = t6 + t8 + (1.0f - (t9 + t9)) * pz;
-        }
-        f17 = f17 + px;
-        f18 = f18 + py;
-        f20 = f20 + pz;
-        float aw = f21, ax = f19, ay = f22, az = f23;
-        float u1 = aw * qx;
-        float u2 = aw * qy;
-        float u3 = ax * qz;
-        float u4 = aw * qz;
-        float u5 = ax * qy;
-        float u6 = ay * qx;
-        f21 = aw * nw - ax * qx - ay * qy - az * qz;
-        f19 = ax * nw + u1 + ay * qz - az * qy;
-        f22 = (u2 - u3) + ay * nw + az * qx;
-        f23 = az * nw + ((u5 + u4) - u6);
-        pTop = pCur;
-        pParent = static_cast<Part*>(pCur->m_pParent);
-    }
-    GatherBones(pTop, s_vectors, s_quats,
-                Vector(f17, f18, f20),
-                Quaternion(f21, f19, f22, f23));
-#endif
 
     // For each bone, transform the bone frame and feed the vertex-program constants.
     if (0 < node->m_nBoneCount) {
@@ -2630,7 +2132,7 @@ void PartSkin::DrawBumpedOutShellVP()
         (*GLRender::pfuncSetPixelShaderAmbientColor)(vAmbient, m_fOpacity);
     }
     VertexProgram* pVP;
-    if (m_pMaterial->HasBumpMap() &&
+    if (part->m_pMaterial->HasBumpMap() &&
         trinode->HasTangentBases() &&
         AurNV2xLevelShadersAvailable())
         pVP = g_pSkinBumpedOutWithTangentVP;
@@ -2696,6 +2198,7 @@ enum : uint64_ll_t
 // Builds the vertex and skin data for a skinned tri-mesh: bone frames, geometry and skin weights.
 void PartSkin::PostProcess(Part* part)
 {
+    int s;
     K2_UNUSED(part);
     List<Part*>     listParts;       // MakeInlinePartList output (the root cone)
     MdlNodeSkin* node = static_cast<MdlNodeSkin*>(m_pNode);
@@ -2708,7 +2211,6 @@ void PartSkin::PostProcess(Part* part)
             List<Quaternion> quatFrames; // GatherBones output: world-frame orientations
             List<Vector> vecFrames; // GatherBones output: world-frame positions
             MdlNodeTriMesh_PostProcess* pStrat;
-#if KOTOR1
             // (1) The same world-to-local frame walk.
             Quaternion qInv = -m_qLocalOrientation;
             Vector vPos = RotateVector(-m_vLocalPosition, qInv);
@@ -2728,146 +2230,6 @@ void PartSkin::PostProcess(Part* part)
                 node->m_lTBoneRefInv.Add(RotateVector(-vecFrames.m_pData[i], qFrameInv));
                 node->m_lQBoneRefInv.Add(-quatFrames.m_pData[i]);
             }
-#else
-            float fPosX, fPosY, fPosZ;    // accumulated negated world position
-            float fW, fX, fY, fZ;         // accumulated quaternion (w negated, world-to-local dialect)
-
-            // (1a) This part's own frame.
-            {
-                float qw = m_qLocalOrientation.w;
-                float qx = m_qLocalOrientation.x;
-                float qy = m_qLocalOrientation.y;
-                float qz = m_qLocalOrientation.z;
-                float nw = -qw;
-                fW = nw; fX = qx; fY = qy; fZ = qz;
-                fPosX = -m_vLocalPosition.x;
-                fPosY = -m_vLocalPosition.y;
-                fPosZ = -m_vLocalPosition.z;
-                if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-                    float t1 = qy*qy + qz*qz;
-                    float t2 = qx*qx + qz*qz;
-                    float t3 = qx*qy - qz*nw;
-                    float t4 = qx*qy + qz*nw;
-                    float t5 = qy*nw + qx*qz;
-                    float t6 = qx*qz - qy*nw;
-                    float t7 = qy*qz - qx*nw;
-                    float t8 = qx*nw + qy*qz;
-                    float t9 = qx*qx + qy*qy;
-                    float u1 = (t4 + t4) * fPosX;
-                    float u2 = (t6 + t6) * fPosX;
-                    float u3 = (t8 + t8) * fPosY;
-                    fPosX = (1.0f - (t1 + t1)) * fPosX + (t3 + t3) * fPosY + (t5 + t5) * fPosZ;
-                    fPosY = u1 + (1.0f - (t2 + t2)) * fPosY + (t7 + t7) * fPosZ;
-                    fPosZ = u2 + u3 + (1.0f - (t9 + t9)) * fPosZ;
-                }
-            }
-            // (1b) The parent chain: rotate each parent's negated offset by its own quaternion,
-            // then by the accumulated one, then compose that quaternion into the accumulator.
-            Part* pTop = this;
-            Part* pParent = static_cast<Part*>(m_pParent);
-            while (pParent != 0) {
-                pTop = pParent;
-                float qw = pParent->m_qLocalOrientation.w;
-                float qx = pParent->m_qLocalOrientation.x;
-                float qy = pParent->m_qLocalOrientation.y;
-                float qz = pParent->m_qLocalOrientation.z;
-                float nw = -qw;
-                float px = -pParent->m_vLocalPosition.x;
-                float py = -pParent->m_vLocalPosition.y;
-                float pz = -pParent->m_vLocalPosition.z;
-                if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-                    float t1 = qy*qy + qz*qz;
-                    float t2 = qx*qx + qz*qz;
-                    float t3 = qx*qy - qz*nw;
-                    float t4 = qx*qy + qz*nw;
-                    float t5 = qy*nw + qx*qz;
-                    float t6 = qx*qz - qy*nw;
-                    float t7 = qy*qz - qx*nw;
-                    float t8 = qx*nw + qy*qz;
-                    float t9 = qx*qx + qy*qy;
-                    float u1 = (t4 + t4) * px;
-                    float u2 = (t6 + t6) * px;
-                    float u3 = (t8 + t8) * py;
-                    px = (1.0f - (t1 + t1)) * px + (t3 + t3) * py + (t5 + t5) * pz;
-                    py = u1 + (1.0f - (t2 + t2)) * py + (t7 + t7) * pz;
-                    pz = u2 + u3 + (1.0f - (t9 + t9)) * pz;
-                }
-                if (quaternionidentityoptimization == 0 || (fW != -1.0f && fW != 1.0f)) {
-                    float t1 = fY*fY + fZ*fZ;
-                    float t2 = fX*fX + fZ*fZ;
-                    float t3 = fX*fY - fZ*fW;
-                    float t4 = fX*fY + fZ*fW;
-                    float t5 = fY*fW + fX*fZ;
-                    float t6 = fX*fZ - fY*fW;
-                    float t7 = fY*fZ - fX*fW;
-                    float t8 = fX*fW + fY*fZ;
-                    float t9 = fX*fX + fY*fY;
-                    float u1 = (t4 + t4) * px;
-                    float u2 = (t6 + t6) * px;
-                    float u3 = (t8 + t8) * py;
-                    px = (1.0f - (t1 + t1)) * px + (t3 + t3) * py + (t5 + t5) * pz;
-                    py = u1 + (1.0f - (t2 + t2)) * py + (t7 + t7) * pz;
-                    pz = u2 + u3 + (1.0f - (t9 + t9)) * pz;
-                }
-                fPosX += px;
-                fPosY += py;
-                fPosZ += pz;
-                // Hamilton compose of the accumulator with the conjugated parent quaternion.
-                float a1 = fW * qx;
-                float a2 = fW * qy;
-                float a3 = fX * qz;
-                float a4 = fW * qz;
-                float a5 = fX * qy;
-                float a6 = fY * qx;
-                float nW = (fW * nw - fX * qx) - fY * qy - fZ * qz;
-                float nX = (fX * nw + a1 + fY * qz) - fZ * qy;
-                float nY = fZ * qx + (fY * nw + (a2 - a3));
-                float nZ = fZ * nw + ((a5 + a4) - a6);
-                fW = nW; fX = nX; fY = nY; fZ = nZ;
-                pParent = static_cast<Part*>(pParent->m_pParent);
-            }
-            GatherBones(pTop, vecFrames, quatFrames,
-                        Vector(fPosX, fPosY, fPosZ), Quaternion(fW, fX, fY, fZ));
-
-            // (1c) Copy the gathered world frames into the node's bone stores, inverse-rotating
-            // each frame by its own orientation.
-            for (int i = 0; i < vecFrames.m_count; i++) {
-                List<Vector>&     rBonePos = *&node->m_lTBoneRefInv;
-                List<Quaternion>& rBoneQuat = *&node->m_lQBoneRefInv;
-                float vx = vecFrames.m_pData[i].x;
-                float vy = vecFrames.m_pData[i].y;
-                float vz = vecFrames.m_pData[i].z;
-                float qw = quatFrames.m_pData[i].w;
-                float qx = quatFrames.m_pData[i].x;
-                float qy = quatFrames.m_pData[i].y;
-                float qz = quatFrames.m_pData[i].z;
-                float nx = -vx, ny = -vy, nz = -vz;
-                if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-                    float nwn = -qw;
-                    float t1 = qy*qy + qz*qz;
-                    float t2 = qx*qx + qz*qz;
-                    float t9 = qx*qx + qy*qy;
-                    float t3 = qx*qy - qz*nwn;
-                    float t5 = qy*nwn + qx*qz;
-                    float t4 = qx*qy + qz*nwn;
-                    float t7 = qy*qz - qx*nwn;
-                    float t6 = qx*qz - qy*nwn;
-                    float t8 = qx*nwn + qy*qz;
-                    float u1 = (t4 + t4) * nx;
-                    float u2 = (t6 + t6) * nx;
-                    float u3 = (t8 + t8) * ny;
-                    nx = (1.0f - (t1 + t1)) * nx + (t3 + t3) * ny + (t5 + t5) * nz;
-                    ny = u1 + (1.0f - (t2 + t2)) * ny + (t7 + t7) * nz;
-                    nz = u2 + u3 + (1.0f - (t9 + t9)) * nz;
-                }
-                rBonePos.Add(Vector(nx, ny, nz));
-                Quaternion qBoneInv(-quatFrames.m_pData[i].w,
-                                    quatFrames.m_pData[i].x,
-                                    quatFrames.m_pData[i].y,
-                                    quatFrames.m_pData[i].z);
-                rBoneQuat.Add(qBoneInv);
-            }
-#endif
 
             // (2) The skin weights: resolve unset bone indices from the bone names, then free the names.
             for (int i = 0; i < node->m_lWeights.m_count; i++) {
@@ -2976,7 +2338,8 @@ void PartSkin::PostProcess(Part* part)
             int nStride = node->m_nVertexStride;
             nGeom = node->m_nGeomBase;
             if (nCount >= 1) {
-                for (int64_t i = 0; i < static_cast<short>(node->m_nVertexCount); i++) {
+                int64_t i;
+                for (i = 0; i < static_cast<short>(node->m_nVertexCount); i++) {
                     NodeVertex* pVertex = pStrat->m_vertices.m_pData[i];
                     if (node->m_nTex0Ofs != -1) {
                         *reinterpret_cast<float*>(&pLock[nGeom + i * node->m_nVertexStride + node->m_nTex0Ofs]) = pVertex->m_vTex0.x;
@@ -2997,7 +2360,11 @@ void PartSkin::PostProcess(Part* part)
                     *reinterpret_cast<float*>(&pLock[nGeom + i * node->m_nVertexStride + node->m_nVertexOfs]) = pVertex->m_vPos.x;
                     *reinterpret_cast<float*>(&pLock[nGeom + i * node->m_nVertexStride + 4 + node->m_nVertexOfs]) = pVertex->m_vPos.y;
                     *reinterpret_cast<float*>(&pLock[nGeom + i * node->m_nVertexStride + 8 + node->m_nVertexOfs]) = pVertex->m_vPos.z;
+#if KOTOR1
                     reinterpret_cast<Vector*>(node->m_paVertices)[i] = pVertex->m_vPos;
+#else
+                    __builtin_memcpy(static_cast<void*>(&reinterpret_cast<Vector*>(node->m_paVertices)[i]), static_cast<const void*>(&pVertex->m_vPos), sizeof(Vector));
+#endif
                     *reinterpret_cast<float*>(&pLock[nGeom + i * node->m_nVertexStride + node->m_nNormalOfs]) = pVertex->m_vNormal.x;
                     *reinterpret_cast<float*>(&pLock[nGeom + i * node->m_nVertexStride + 4 + node->m_nNormalOfs]) = pVertex->m_vNormal.y;
                     *reinterpret_cast<float*>(&pLock[nGeom + i * node->m_nVertexStride + 8 + node->m_nNormalOfs]) = pVertex->m_vNormal.z;
@@ -3005,6 +2372,7 @@ void PartSkin::PostProcess(Part* part)
             }
             char* pGuard = pLock + nGeom + static_cast<short>(nCount) * nStride + node->m_nVertexOfs;
             memset(pGuard, 0, nStride);  // idiom-exempt: runtime stride (per-mesh vertex stride)
+            pGuard = pLock + nGeom + static_cast<int64_t>(static_cast<short>(node->m_nVertexCount)) * node->m_nVertexStride + node->m_nVertexOfs;
             *reinterpret_cast<uint64_ll_t*>(pGuard) = kGuardCoordPairBits;
             *(reinterpret_cast<unsigned int*>(pGuard) + 2) = kGuardCoordBits;  // idiom-exempt: GL vertex pool bytes
 
@@ -3031,15 +2399,15 @@ void PartSkin::PostProcess(Part* part)
                     SkinVertexWeight& seg = node->m_lWeights.m_pData[i];
                     char* pW = pLock + nGeom + static_cast<short>(i) * nStride + node->m_nBoneWeightsOfs;
                     char* pB = pLock + nGeom + static_cast<short>(i) * nStride + node->m_nBoneIndicesOfs;
-                    for (int s = 0; s < 4; s++) {
+                    for (s = 0; s < 4; s++) {
                         *reinterpret_cast<unsigned int*>(pB + 4*s) = kNoBoneBits;
                         *reinterpret_cast<unsigned int*>(pW + 4*s) = kNoBoneBits;
                         float w = 0.0f;
                         switch (s) {
+                        case 3: w = seg.m_fWeight3; break;
                         case 0: w = seg.m_fWeight0; break;
                         case 1: w = seg.m_fWeight1; break;
                         case 2: w = seg.m_fWeight2; break;
-                        case 3: w = seg.m_fWeight3; break;
                         }
                         *reinterpret_cast<float*>(pW + 4*s) = w;
                         if (w != 0.0f) {
@@ -3093,6 +2461,8 @@ void PartSkin::PostProcess(Part* part)
 // scratchpad's vertex array and writes the resulting index back into the face.
 void MdlNodeSkin::InternalGenVertices()
 {
+    int64_t j;
+    int64_t i;
 #if !KOTOR1  // K1 has no early-out: the empty list is assigned below
     if (m_faces.m_count < 1) {
         m_lWeights.m_count = 0;
@@ -3102,8 +2472,8 @@ void MdlNodeSkin::InternalGenVertices()
 
     List<SkinVertexWeight> lWeights;
 
-    for (int64_t i = 0; i < static_cast<int64_t>(m_faces.m_count); i++) {
-        for (int64_t j = 0; j < 3; j++) {
+    for (i = 0; i < static_cast<int64_t>(m_faces.m_count); i++) {
+        for (j = 0; j < 3; j++) {
             int nVert = PostProcess()->m_faces.m_pData[i].m_paVertIndices[j];
             Vector* pPos = &PostProcess()->m_verts.m_pData[nVert];
             Vector* pTex0 = PostProcess()->m_tverts.m_count
@@ -3133,11 +2503,7 @@ void MdlNodeSkin::InternalGenVertices()
                 m_faces.m_pData[i].m_anVertIndices[j] =
                     static_cast<unsigned short>(PostProcess()->m_vertices.m_count);
                 PostProcess()->m_vertices.Add(pVertex);
-#if KOTOR1  // K1 re-reads the corner's old vertex index
                 lWeights.Add(m_lWeights.m_pData[PostProcess()->m_faces.m_pData[i].m_paVertIndices[j]]);
-#else
-                lWeights.Add(m_lWeights.m_pData[nVert]);
-#endif
             }
         }
     }

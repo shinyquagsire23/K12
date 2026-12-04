@@ -492,7 +492,8 @@ extern float cullvalueforkeys;
 // EFFECTIVE (armv7): the loop guard is `cmp #2; blt` in the orig, `cmp #1; ble` in ours.
 void CullUnnecessaryKeys(List<AurGenericKey>& list)
 {
-    for (int i = list.m_count - 2; i > 1; i--) {
+    int i;
+    for (i = list.m_count - 2; i > 1; i--) {
         AurGenericKey* pPrev = &list.m_pData[i - 2];
         AurGenericKey* pKey = &list.m_pData[i - 1];
         AurGenericKey* pNext = &list.m_pData[i];
@@ -520,16 +521,15 @@ extern bool disablepostprocessing;
 // bits x, 11 bits y, 10 bits z, each mapped from [-1,1] onto a fixed-point range) and the run is
 // rewritten through a scratch list.
 //
-// The clamps are ternaries so the NaN-propagating minimum and maximum are selected, and the values
-// are read as ints so the negation is a sign-bit flip.
-#if KOTOR1
-// K1 flips a negative-w key through Quaternion::operator*; K2 flips the three sign bits.
+// A negative-w key is flipped through Quaternion::operator* (out of line in K1, inline in K2). The
+// upper clamps are ternaries; K1's lower clamps are fmaxf, K2's are ternaries too.
 void CompressQuaternionKey(List<AurGenericKey>& list)
 {
+    int64_t i;
     List<AurGenericKey> compressed;
+    AurGenericKey key;
     Quaternion q;
-    for (int64_t i = 0; i < list.m_count; i++) {
-        AurGenericKey key;
+    for (i = 0; i < list.m_count; i++) {
         key.m_afValues[0] = list.m_pData[i].m_afValues[0];
         q.x = list.m_pData[i].m_afValues[1];
         q.y = list.m_pData[i].m_afValues[2];
@@ -539,53 +539,31 @@ void CompressQuaternionKey(List<AurGenericKey>& list)
             q = q * -1.0f;
         float fX = (q.x + 1.0f) * 2046.0f * 0.5f;
         fX = fX < 2046.0f ? fX : 2046.0f;
+#if KOTOR1
+        fX = fmaxf(fX, 0.0f);
+#else
         fX = fX > 0.0f ? fX : 0.0f;
+#endif
         float fY = (q.y + 1.0f) * 2046.0f * 0.5f;
         fY = fY < 2046.0f ? fY : 2046.0f;
+#if KOTOR1
+        fY = fmaxf(fY, 0.0f);
+#else
         fY = fY > 0.0f ? fY : 0.0f;
+#endif
         float fZ = (q.z + 1.0f) * 1022.0f * 0.5f;
         fZ = fZ < 1022.0f ? fZ : 1022.0f;
-        fZ = fZ > 0.0f ? fZ : 0.0f;
-        *reinterpret_cast<int*>(&key.m_afValues[1]) = static_cast<int>(fX) | (static_cast<int>(fY) << 11) | (static_cast<int>(fZ) << 22);  // raw-offset: model file key values: int bits in a float array
-        key.m_nCount = 2;
-        compressed.Add(key);
-    }
-    list = compressed;
-}
+#if KOTOR1
+        fZ = fmaxf(fZ, 0.0f);
 #else
-void CompressQuaternionKey(List<AurGenericKey>& list)
-{
-    List<AurGenericKey> compressed;
-    for (int64_t i = 0; i < list.m_count; i++) {
-        AurGenericKey key;
-        key.m_afValues[0] = list.m_pData[i].m_afValues[0];
-        int nX = *reinterpret_cast<int*>(&list.m_pData[i].m_afValues[1]);  // raw-offset: model file key values: int bits in a float array
-        int nY = *reinterpret_cast<int*>(&list.m_pData[i].m_afValues[2]);  // raw-offset: model file key values: int bits in a float array
-        int nZ = *reinterpret_cast<int*>(&list.m_pData[i].m_afValues[3]);  // raw-offset: model file key values: int bits in a float array
-        if (list.m_pData[i].m_afValues[4] < 0.0f) {
-            nX ^= static_cast<int>(0x80000000);
-            nY ^= static_cast<int>(0x80000000);
-            nZ ^= static_cast<int>(0x80000000);
-        }
-        float fX = *reinterpret_cast<float*>(&nX);
-        float fY = *reinterpret_cast<float*>(&nY);
-        float fZ = *reinterpret_cast<float*>(&nZ);
-        fX = (fX + 1.0f) * 2046.0f * 0.5f;
-        fY = (fY + 1.0f) * 2046.0f * 0.5f;
-        fZ = (fZ + 1.0f) * 1022.0f * 0.5f;
-        fX = fX < 2046.0f ? fX : 2046.0f;
-        fY = fY < 2046.0f ? fY : 2046.0f;
-        fZ = fZ < 1022.0f ? fZ : 1022.0f;
-        fX = fX > 0.0f ? fX : 0.0f;
-        fY = fY > 0.0f ? fY : 0.0f;
         fZ = fZ > 0.0f ? fZ : 0.0f;
+#endif
         *reinterpret_cast<int*>(&key.m_afValues[1]) = static_cast<int>(fX) | (static_cast<int>(fY) << 11) | (static_cast<int>(fZ) << 22);  // raw-offset: model file key values: int bits in a float array
         key.m_nCount = 2;
         compressed.Add(key);
     }
     list = compressed;
 }
-#endif
 
 // The kind word per key value count, one entry per count 1..4, already shifted into the upper half
 // of the record word.
@@ -697,6 +675,7 @@ void AddBezierController(char* pszName, char* pszType, List<NewController>& cont
 void AddGenericControllerSingle(char* pszName, char* pszType, List<NewController>& controllers,
                                 List<float>& floats, void* pOffset, void* pDefaultOffset)
 {
+    int i;
     K2_UNUSED(pszName);
     AurGenericKey key;
     Parse(pszType, key);
@@ -715,7 +694,7 @@ void AddGenericControllerSingle(char* pszName, char* pszType, List<NewController
 
     int nCount = key.m_nCount;
     int nType = nCount - 1;
-    for (int i = nType; i >= 0; i--)
+    for (i = nType; i >= 0; i--)
         key.m_afValues[i + 1] = key.m_afValues[i];
     key.m_nCount = nCount + 1;
     key.m_afValues[0] = 0.0f;
@@ -731,7 +710,7 @@ void AddGenericControllerSingle(char* pszName, char* pszType, List<NewController
     floats.Add(0.0f);
     nKeysPacked |= static_cast<uint64_ll_t>(static_cast<unsigned short>(floats.m_count)) << 16;
     memcpy(&c.m_keys, &nKeysPacked, sizeof(c.m_keys));
-    for (int i = 1; i < key.m_nCount; i++)
+    for (i = 1; i < key.m_nCount; i++)
         floats.Add(key.m_afValues[i]);
     // The first word is built last, so the two pointer arguments do not stay live across the float
     // loop below.
@@ -2051,16 +2030,17 @@ void MdlNodeLight::InternalParseField(char* pszLine)
 // node uses.
 void MdlNodeTriMesh::InternalParseField(char* pszLine)
 {
+    int64_t i;
     if (_stricmp("texture0", firstword(pszLine)) == 0)
         Parse(pszLine + __strlen_chk("texture0", sizeof("texture0")), m_szTexture);
     if (_stricmp("texture1", firstword(pszLine)) == 0)
         Parse(pszLine + __strlen_chk("texture1", sizeof("texture1")), m_szLightmap);
-    if (_stricmp("bitmap", firstword(pszLine)) == 0) {
-        char szValue[64];
+    char szValue[64];
+    szValue[0] = 0;
+    if (_stricmp("bitmap", firstword(pszLine)) == 0)
         Parse(pszLine + __strlen_chk("bitmap", sizeof("bitmap")), szValue);
-        if (szValue[0] != 0)
-            __strcpy_chk(m_szTexture, szValue, sizeof(m_szTexture));
-    }
+    if (szValue[0] != 0)
+        __strcpy_chk(m_szTexture, szValue, sizeof(m_szTexture));
     if (!disablepostprocessing) {
         // The parse scratchpad, built lazily and kept for the node's lifetime. The pointer is held in
         // a local so the arms below do not each reload the member.
@@ -2077,12 +2057,11 @@ void MdlNodeTriMesh::InternalParseField(char* pszLine)
             List<Vector>& l = pPost->m_tverts;
             Parse(pszLine + __strlen_chk("tverts", sizeof("tverts")), l);
         }
-        if (_stricmp("animateuv", firstword(pszLine)) == 0) {
-            int nValue = 0;
+        int nValue = 0;
+        if (_stricmp("animateuv", firstword(pszLine)) == 0)
             Parse(pszLine + __strlen_chk("animateuv", sizeof("animateuv")), nValue);
-            if (nValue != 0)
-                m_nAnimateUV = 1;
-        }
+        if (nValue != 0)
+            m_nAnimateUV = 1;
         if (m_nAnimateUV != 0) {
             if (_stricmp("uvdirectionx", firstword(pszLine)) == 0)
                 Parse(pszLine + __strlen_chk("uvdirectionx", sizeof("uvdirectionx")), m_fUVDirectionX);
@@ -2147,7 +2126,7 @@ void MdlNodeTriMesh::InternalParseField(char* pszLine)
                 if (lIndices.m_count == pPost->m_tverts1.m_count * 4
                     && pPost->m_tverts1.m_count >= 1) {
                     float fScale = 1.0f;
-                    for (int64_t i = 0; i < pPost->m_tverts1.m_count; i++) {
+                    for (i = 0; i < pPost->m_tverts1.m_count; i++) {
                         Vector& v = pPost->m_tverts1.m_pData[i];
                         float f = static_cast<float>(lIndices.m_pData[i * 4]);
                         v.z = v.z * f;
@@ -2173,7 +2152,7 @@ void MdlNodeTriMesh::InternalParseField(char* pszLine)
         }
         if (pPost->m_faces.m_count >= 1) {
             m_faces.SetSize(pPost->m_faces.m_count);
-            for (int64_t i = 0; i < pPost->m_faces.m_count; i++)
+            for (i = 0; i < pPost->m_faces.m_count; i++)
                 m_faces.m_pData[i].m_nMaterial = pPost->m_faces.m_pData[i].m_nMaterial;
         }
 

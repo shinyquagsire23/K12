@@ -44,6 +44,21 @@ enum {
     MAX_PATH = 260,
 };
 
+// dinput.h's DIJOYSTATE2, the record GetDeviceState fills (DIJOYSTATE2_SIZE bytes).
+struct DIJOYSTATE2 {
+    int lX, lY, lZ, lRx, lRy, lRz;
+    int rglSlider[2];
+    unsigned int rgdwPOV[4];
+    unsigned char rgbButtons[128];
+    int lVX, lVY, lVZ, lVRx, lVRy, lVRz;
+    int rglVSlider[2];
+    int lAX, lAY, lAZ, lARx, lARy, lARz;
+    int rglASlider[2];
+    int lFX, lFY, lFZ, lFRx, lFRy, lFRz;
+    int rglFSlider[2];
+};
+static_assert(sizeof(DIJOYSTATE2) == DIJOYSTATE2_SIZE, "DIJOYSTATE2 layout");
+
 // The records a device buffer holds, which is also the DIPROP_BUFFERSIZE the devices are given.
 enum { kDeviceBufferEntries = 256 };
 // The sequence number stamped on a key event the port injects.
@@ -207,6 +222,7 @@ done:
 
 void CExoRawInputInternal::ShutDownDirectInput() noexcept
 {
+    int i;
 #if KOTOR1
 #else
     if (m_pDirectInput != 0) {
@@ -216,13 +232,11 @@ void CExoRawInputInternal::ShutDownDirectInput() noexcept
             m_pKeyboardDevice = 0;
         }
         ShutDownDirectInputMouse();
-        int n = m_nNumJoysticks;
-        for (int i = 0; i < n; i++) {
+        for (i = 0; i < m_nNumJoysticks; i++) {
             if (m_paJoystickDevices[i] != 0) {
                 m_paJoystickDevices[i]->Unacquire();
                 m_paJoystickDevices[i]->Release();
                 m_paJoystickDevices[i] = 0;
-                n = m_nNumJoysticks;
             }
         }
         if (m_pJoystickState != 0) {
@@ -900,19 +914,19 @@ CExoString CExoRawInputInternal::GetDisplayCharacterDirectInputValue(unsigned in
     prop.dwHow = DIPH_BYOFFSET;
     int64_t result = m_pKeyboardDevice->GetProperty(DIPROP_KEYNAME, &prop);
 
-    // EFFECTIVE (K2): the three key tests fold into a switch whose compare order is the same for every
-    // arm order and a switch statement; the image tests 1, 0x3a, 0x39.
+    // EFFECTIVE (K2 armv7): the space arm first gives the image's compare order; the rest is the
+    // `result < 0` sign test, `cmp #0; bmi` in the image and `cmp #-1; ble` here.
     const char* pResult;
-    if (key == DIK_ESCAPE) {
+    if (key == DIK_SPACE) {
+        pResult = GetLocalizedCustomString(CUSTOMSTRING_SPACEBAR);
+        if (pResult != 0)
+            return CExoString(pResult);
+    } else if (key == DIK_ESCAPE) {
         pResult = GetLocalizedCustomString(CUSTOMSTRING_ESCAPE);
         if (pResult != 0)
             return CExoString(pResult);
     } else if (key == DIK_CAPITAL) {
         pResult = GetLocalizedCustomString(CUSTOMSTRING_CAPS_LOCK);
-        if (pResult != 0)
-            return CExoString(pResult);
-    } else if (key == DIK_SPACE) {
-        pResult = GetLocalizedCustomString(CUSTOMSTRING_SPACEBAR);
         if (pResult != 0)
             return CExoString(pResult);
     }
@@ -932,6 +946,7 @@ CExoString CExoRawInputInternal::GetDisplayCharacterDirectInputValue(unsigned in
     // counted.
 void CExoRawInputInternal::ReinitJoysticks()
 {
+    int i;
 
     m_nNumJoysticks = 0;
     m_pDirectInput->EnumDevices(DI8DEVCLASS_GAMECTRL, reinterpret_cast<void*>(CountJoysticksExt), this, DIEDFL_ATTACHEDONLY);
@@ -943,7 +958,7 @@ void CExoRawInputInternal::ReinitJoysticks()
     if (m_nNumJoysticks != 0) {
         int n = m_nNumJoysticks;
         m_paJoystickDevices = new IDirectInputDeviceA*[n];
-        for (int i = 0; i < n; i++) {
+        for (i = 0; i < n; i++) {
             m_paJoystickDevices[i] = 0;
         }
     }
@@ -959,7 +974,7 @@ void CExoRawInputInternal::ReinitJoysticks()
     m_pDirectInput->EnumDevices(DI8DEVCLASS_GAMECTRL, reinterpret_cast<void*>(InitJoysticksExt), this, DIEDFL_ATTACHEDONLY);
     m_nNumJoysticks = g_nNumJoysticksFound;
 
-    for (int i = 0; i < m_nNumJoysticks; i++) {
+    for (i = 0; i < m_nNumJoysticks; i++) {
         IDirectInputDeviceA* pDevice = m_paJoystickDevices[i];
         if (pDevice != 0) {
             int64_t result = pDevice->SetDataFormat(&c_dfDIJoystick2);
@@ -1082,45 +1097,43 @@ CExoRawInputInternal::CExoRawInputInternal(HINSTANCE__* hInst, HWND__* hWnd)
     m_pDirectInput->EnumDevices(DI8DEVCLASS_GAMECTRL, reinterpret_cast<void*>(InitJoysticksExt), this, DIEDFL_ATTACHEDONLY);
     m_nNumJoysticks = g_nNumJoysticksFound;
 
-    if (m_nNumJoysticks >= 1) {
-        for (int i = 0; i < m_nNumJoysticks; i++) {
-            IDirectInputDeviceA* pDevice = m_paJoystickDevices[i];
-            if (pDevice != 0) {
-                int64_t r = pDevice->SetDataFormat(&c_dfDIJoystick2);
-                if (r != DI_OK) {
-                    pDevice = m_paJoystickDevices[i];
-                    pDevice->Release();
-                    m_paJoystickDevices[i] = 0;
-                }
-            }
-            if (m_paJoystickDevices[i] == 0) {
-                continue;
-            }
-            pDevice = m_paJoystickDevices[i];
-            int64_t r2 = pDevice->SetCooperativeLevel(hWnd, DISCL_NONEXCLUSIVE | DISCL_BACKGROUND);
-            if (r2 != 0) {
+    for (int i = 0; i < m_nNumJoysticks; i++) {
+        IDirectInputDeviceA* pDevice = m_paJoystickDevices[i];
+        if (pDevice != 0) {
+            int64_t r = pDevice->SetDataFormat(&c_dfDIJoystick2);
+            if (r != DI_OK) {
                 pDevice = m_paJoystickDevices[i];
                 pDevice->Release();
                 m_paJoystickDevices[i] = 0;
             }
-
-            CheckControllerType(i);
-            if (m_paJoystickDevices[i] == 0) {
-                continue;
-            }
-            memset(&m_pJoystickState[i], 0, offsetof(CExoJoystickState, m_nLastUpdateMs));
-            memset(&m_pLastJoystickState[i], 0, offsetof(CExoJoystickState, m_nLastUpdateMs));
-            m_pJoystickState[i].m_nLastUpdateMs = static_cast<unsigned int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000);
-            m_pLastJoystickState[i].m_nLastUpdateMs = static_cast<unsigned int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000);
-            m_pJoystickState[i].m_axisBoundLo = -32768;
-            m_pJoystickState[i].m_axisBoundHi = 32767;
-            m_pLastJoystickState[i].m_axisBoundLo = -32768;
-            m_pLastJoystickState[i].m_axisBoundHi = 32767;
-            m_pJoystickState[i].m_axisBound2Lo = -32768;
-            m_pJoystickState[i].m_axisBound2Hi = 32767;
-            m_pLastJoystickState[i].m_axisBound2Lo = -32768;
-            m_pLastJoystickState[i].m_axisBound2Hi = 32767;
         }
+        if (m_paJoystickDevices[i] == 0) {
+            continue;
+        }
+        pDevice = m_paJoystickDevices[i];
+        int64_t r2 = pDevice->SetCooperativeLevel(hWnd, DISCL_NONEXCLUSIVE | DISCL_BACKGROUND);
+        if (r2 != 0) {
+            pDevice = m_paJoystickDevices[i];
+            pDevice->Release();
+            m_paJoystickDevices[i] = 0;
+        }
+
+        CheckControllerType(i);
+        if (m_paJoystickDevices[i] == 0) {
+            continue;
+        }
+        memset(&m_pJoystickState[i], 0, offsetof(CExoJoystickState, m_nLastUpdateMs));
+        memset(&m_pLastJoystickState[i], 0, offsetof(CExoJoystickState, m_nLastUpdateMs));
+        m_pJoystickState[i].m_nLastUpdateMs = static_cast<unsigned int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000);
+        m_pLastJoystickState[i].m_nLastUpdateMs = static_cast<unsigned int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000);
+        m_pJoystickState[i].m_axisBoundLo = -32768;
+        m_pJoystickState[i].m_axisBoundHi = 32767;
+        m_pLastJoystickState[i].m_axisBoundLo = -32768;
+        m_pLastJoystickState[i].m_axisBoundHi = 32767;
+        m_pJoystickState[i].m_axisBound2Lo = -32768;
+        m_pJoystickState[i].m_axisBound2Hi = 32767;
+        m_pLastJoystickState[i].m_axisBound2Lo = -32768;
+        m_pLastJoystickState[i].m_axisBound2Hi = 32767;
     }
     m_bInitialized = 1;
     return;
@@ -1323,90 +1336,85 @@ int CExoRawInputInternal::GetJoystickBuffer(int deviceIndex, CExoDeviceBuffer& b
                     }
                 }
 
+                DIJOYSTATE2* pState = reinterpret_cast<DIJOYSTATE2*>(newState);
                 float loBound = static_cast<float>(reinterpret_cast<CExoJoystickState*>(pCur)->m_axisBoundLo) * 0.25f;
                 float hiBound = static_cast<float>(reinterpret_cast<CExoJoystickState*>(pCur)->m_axisBoundHi) * 0.25f;
 
-                int* pLX = reinterpret_cast<int*>(newState + DIJOFS_X);
-                if (static_cast<float>(*pLX) < hiBound && loBound < static_cast<float>(*pLX)) *pLX = 0;
+                if (static_cast<float>(pState->lX) < hiBound && loBound < static_cast<float>(pState->lX)) pState->lX = 0;
                 {
                     unsigned int idx = buffer.m_nCount;
                     CExoInputKeyEvent* entry = &buffer.m_pEntries[idx];
                     entry->m_nKeyCode = DIJOFS_X;
-                    entry->m_nValue = *pLX;
+                    entry->m_nValue = pState->lX;
                     entry->m_nTimeStamp = 0;
                     entry->m_nSequence = 0;
                     buffer.m_nCount = idx + 1;
                 }
 
-                int* pLY = reinterpret_cast<int*>(newState + DIJOFS_Y);
-                if (static_cast<float>(*pLY) < hiBound && loBound < static_cast<float>(*pLY)) *pLY = 0;
+                if (static_cast<float>(pState->lY) < hiBound && loBound < static_cast<float>(pState->lY)) pState->lY = 0;
                 {
                     unsigned int idx = buffer.m_nCount;
                     CExoInputKeyEvent* entry = &buffer.m_pEntries[idx];
                     entry->m_nKeyCode = DIJOFS_Y;
-                    entry->m_nValue = *pLY;
+                    entry->m_nValue = pState->lY;
                     entry->m_nTimeStamp = 0;
                     entry->m_nSequence = 0;
                     buffer.m_nCount = idx + 1;
                 }
 
-                int* pRX = reinterpret_cast<int*>(newState + DIJOFS_RX);
-                if (static_cast<float>(*pRX) < hiBound && loBound < static_cast<float>(*pRX)) *pRX = 0;
+                if (static_cast<float>(pState->lRx) < hiBound && loBound < static_cast<float>(pState->lRx)) pState->lRx = 0;
                 {
                     unsigned int idx = buffer.m_nCount;
                     CExoInputKeyEvent* entry = &buffer.m_pEntries[idx];
                     entry->m_nKeyCode = DIJOFS_RX;
-                    entry->m_nValue = *pRX;
+                    entry->m_nValue = pState->lRx;
                     entry->m_nTimeStamp = 0;
                     entry->m_nSequence = 0;
                     buffer.m_nCount = idx + 1;
                 }
 
-                int* pRY = reinterpret_cast<int*>(newState + DIJOFS_RY);
-                if (static_cast<float>(*pRY) < hiBound && loBound < static_cast<float>(*pRY)) *pRY = 0;
+                if (static_cast<float>(pState->lRy) < hiBound && loBound < static_cast<float>(pState->lRy)) pState->lRy = 0;
                 {
                     unsigned int idx = buffer.m_nCount;
                     CExoInputKeyEvent* entry = &buffer.m_pEntries[idx];
                     entry->m_nKeyCode = DIJOFS_RY;
-                    entry->m_nValue = *pRY;
+                    entry->m_nValue = pState->lRy;
                     entry->m_nTimeStamp = 0;
                     entry->m_nSequence = 0;
                     buffer.m_nCount = idx + 1;
                 }
 
-                ios_gamepad_analog0X = static_cast<float>(*pLX) / 32767.0f;
-                ios_gamepad_analog0Y = static_cast<float>(*pLY) / 32767.0f;
-                ios_gamepad_analog1X = static_cast<float>(*pRX) / 32767.0f;
-                ios_gamepad_analog1Y = static_cast<float>(*pRY) / 32767.0f;
+                ios_gamepad_analog0X = static_cast<float>(pState->lX) / 32767.0f;
+                ios_gamepad_analog0Y = static_cast<float>(pState->lY) / 32767.0f;
+                ios_gamepad_analog1X = static_cast<float>(pState->lRx) / 32767.0f;
+                ios_gamepad_analog1Y = static_cast<float>(pState->lRy) / 32767.0f;
 
-                int* pLZ = reinterpret_cast<int*>(newState + DIJOFS_Z);
-                *pLZ -= 300;
-                if (*pLZ < 1) {
+                pState->lZ -= 300;
+                if (pState->lZ < 1) {
                     g_nLeftTriggerHeld = 0;
                 } else if (g_nLeftTriggerHeld == 0) {
                     unsigned int idx = buffer.m_nCount;
                     CExoInputKeyEvent* entry = &buffer.m_pEntries[idx];
                     entry->m_nKeyCode = DIJOFS_Z;
-                    entry->m_nValue = *pLZ;
+                    entry->m_nValue = pState->lZ;
                     entry->m_nTimeStamp = 0;
                     entry->m_nSequence = 0;
                     buffer.m_nCount = idx + 1;
-                    g_nLeftTriggerHeld = *pLZ;
+                    g_nLeftTriggerHeld = pState->lZ;
                 }
 
-                int* pRZ = reinterpret_cast<int*>(newState + DIJOFS_RZ);
-                *pRZ -= 300;
-                if (*pRZ < 1) {
+                pState->lRz -= 300;
+                if (pState->lRz < 1) {
                     g_nRightTriggerHeld = 0;
                 } else if (g_nRightTriggerHeld == 0) {
                     unsigned int idx = buffer.m_nCount;
                     CExoInputKeyEvent* entry = &buffer.m_pEntries[idx];
                     entry->m_nKeyCode = DIJOFS_RZ;
-                    entry->m_nValue = *pRZ;
+                    entry->m_nValue = pState->lRz;
                     entry->m_nTimeStamp = 0;
                     entry->m_nSequence = 0;
                     buffer.m_nCount = idx + 1;
-                    g_nRightTriggerHeld = *pRZ;
+                    g_nRightTriggerHeld = pState->lRz;
                 }
 
                 memcpy(m_pLastJoystickState + deviceIndex, m_pJoystickState + deviceIndex, offsetof(CExoJoystickState, m_nLastUpdateMs));

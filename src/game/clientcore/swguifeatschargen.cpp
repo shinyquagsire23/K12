@@ -238,13 +238,14 @@ void CSWGuiFeatsCharGen::OnDoubleClick(CSWGuiControl* pControl)
 // pool, the selections-left budget, and then the chart, the available column and the button states.
 void CSWGuiFeatsCharGen::InitiateFeats()
 {
+    unsigned int i;
     CSWCLevelUpStats* pStats = static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats);
 
     if ((m_bFlags & (FEATS_FLAG_LEVEL_UP | FEATS_FLAG_BONUS)) == 0)
         pStats->ClearFeats();
 
     // The feats the creature already owns, minus the two placeholder rows.
-    for (unsigned int i = 0; i < static_cast<unsigned short>(pStats->m_lstFeats.m_count); i++)
+    for (i = 0; i < static_cast<unsigned short>(pStats->m_lstFeats.m_count); i++)
     {
 #if KOTOR1
         // K1 has no placeholder-row filter: every owned feat is listed.
@@ -274,11 +275,12 @@ void CSWGuiFeatsCharGen::InitiateFeats()
 #endif
         if (aGranted.m_count > 0)
         {
-            for (int i = 0; i < aGranted.m_count; i++)
+            int i;
+            for (i = 0; i < aGranted.m_count; i++)
                 m_aNewFeats.Add(static_cast<unsigned short>(aGranted.m_pArray[i]));
 
             // A granted feat the creature already owns is not new: drop it from the granted list too.
-            for (int i = aGranted.m_count - 1; i >= 0; i--)
+            for (i = aGranted.m_count - 1; i >= 0; i--)
             {
                 if (m_aOwnedFeats.Contains(static_cast<unsigned short>(aGranted.m_pArray[i])) != 0)
                     aGranted.DelIndex(i);
@@ -319,28 +321,26 @@ void CSWGuiFeatsCharGen::InitiateFeats()
 // is not already in any of the four lists, and that CanChooseFeat agrees to.
 void CSWGuiFeatsCharGen::BuildAvailableList()
 {
+    unsigned int i;
     CExoString sUnused;
 
-    if (g_pRules->m_nFeatIndices != 0)
+    CSWCLevelUpStats* pStats = static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats);
+
+    for (i = 0; i < static_cast<unsigned int>(g_pRules->m_nFeatIndices); i++)
     {
-        CSWCLevelUpStats* pStats = static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats);
+        unsigned short nFeat = static_cast<unsigned short>(g_pRules->m_paFeatIndices[i]);
 
-        for (unsigned int i = 0; i < static_cast<unsigned int>(g_pRules->m_nFeatIndices); i++)
-        {
-            unsigned short nFeat = static_cast<unsigned short>(g_pRules->m_paFeatIndices[i]);
+        if (m_aOwnedFeats.IndexOf(nFeat) != -1)
+            continue;
+        if (m_aNewFeats.IndexOf(nFeat) != -1)
+            continue;
+        if (m_aChosenFeats.IndexOf(nFeat) != -1)
+            continue;
+        if (m_aAvailableFeats.IndexOf(nFeat) != -1)
+            continue;
 
-            if (m_aOwnedFeats.IndexOf(nFeat) != -1)
-                continue;
-            if (m_aNewFeats.IndexOf(nFeat) != -1)
-                continue;
-            if (m_aChosenFeats.IndexOf(nFeat) != -1)
-                continue;
-            if (m_aAvailableFeats.IndexOf(nFeat) != -1)
-                continue;
-
-            if (pStats->CanChooseFeat(nFeat, m_nNormalLeft, m_nBonusLeft, &m_aChosenFeats) != 0)
-                m_aAvailableFeats.Add(nFeat);
-        }
+        if (pStats->CanChooseFeat(nFeat, m_nNormalLeft, m_nBonusLeft, &m_aChosenFeats) != 0)
+            m_aAvailableFeats.Add(nFeat);
     }
 }
 
@@ -684,9 +684,6 @@ void CSWGuiFeatsCharGen::OnRecommendButton()
 void CSWGuiFeatsCharGen::RemoveChosenFeat(unsigned short nFeat)
 {
     int nCount = m_aChosenFeats.m_count;
-    if (nCount < 1)
-        return;
-
     for (;;)
     {
         int nIndex = m_aChosenFeats.IndexOf(nFeat);
@@ -744,10 +741,6 @@ void CSWGuiFeatsCharGen::RemoveChosenFeat(unsigned short nFeat)
 // spends a selection. The sort is what makes the right column read alphabetically.
 void CSWGuiFeatsCharGen::AddChosenFeat(unsigned short nFeat)
 {
-    int nCount = m_aAvailableFeats.m_count;
-    if (nCount < 1)
-        return;
-
     int nIndex = m_aAvailableFeats.IndexOf(nFeat);
     if (nIndex == -1)
         return;
@@ -757,20 +750,23 @@ void CSWGuiFeatsCharGen::AddChosenFeat(unsigned short nFeat)
     // Where the new feat belongs in the chosen column: the first row whose name sorts after it.
     CExoString sNewName = g_pRules->GetFeat(nFeat)->GetNameText();
 
+    int nInsert = 0;
     int bFound = 0;
-    int nInsert;
-    for (nInsert = 0; !bFound && nInsert < m_aChosenFeats.m_count; nInsert++)
+    while (!bFound && nInsert < m_aChosenFeats.m_count)
     {
         CExoString sExistingName =
             g_pRules->GetFeat(m_aChosenFeats.m_pArray[nInsert])->GetNameText();
-        bFound = sExistingName > sNewName;
+        if (sExistingName > sNewName)
+            bFound = 1;
+        else
+            nInsert++;
     }
 
     if (bFound)
     {
         m_nSelectionsLeft = static_cast<unsigned char>(m_nSelectionsLeft - 1);
 
-        m_aChosenFeats.Insert(nFeat, nInsert - 1);
+        m_aChosenFeats.Insert(nFeat, nInsert);
     }
     else
     {

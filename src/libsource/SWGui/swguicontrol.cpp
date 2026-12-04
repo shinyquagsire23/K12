@@ -347,6 +347,7 @@ void CSWGuiNavigable::HandleInputEvent(int type, int val)
 
 void CSWGuiControl::HandleInputEvent(int type, int val)
 {
+    int i;
     if (val) {
         if (type == SWGUIEVENT_FOCUS) {
             SetActive(1);
@@ -357,7 +358,7 @@ void CSWGuiControl::HandleInputEvent(int type, int val)
     }
     // A slot whose type matches but whose function pointer is null is skipped, not dispatched.
     int nCount = m_events.m_count;
-    for (int i = 0; i < nCount; i++) {
+    for (i = 0; i < nCount; i++) {
         if (m_events.m_pArray[i].nEventType == type && !!m_events.m_pArray[i].pFn) {
             m_tail.nCurrentEventType = type;
             m_tail.nCurrentEventArg = val;
@@ -369,12 +370,14 @@ void CSWGuiControl::HandleInputEvent(int type, int val)
 
 int CSWGuiControl::GetEvent(int nEventType, CSWGuiObject** ppObj, void (CSWGuiObject::**ppFn)(CSWGuiControl*))
 {
-    for (int i = 0; i < m_events.m_count; i++) {
-        if (m_events.m_pArray[i].nEventType == nEventType) {
+    int i;
+    for (i = 0; i < m_events.m_count; i++) {
+        CSWGuiControlEvent& e = m_events.m_pArray[i];
+        if (e.nEventType == nEventType) {
             if (ppObj)
-                *ppObj = m_events.m_pArray[i].pObj;
+                *ppObj = e.pObj;
             if (ppFn)
-                *ppFn = m_events.m_pArray[i].pFn;
+                *ppFn = e.pFn;
             return 1;
         }
     }
@@ -387,9 +390,10 @@ int CSWGuiControl::GetEvent(int nEventType, CSWGuiObject** ppObj, void (CSWGuiOb
 
 void CSWGuiControl::AddEvent(int nEventType, CSWGuiObject* pObj, void (CSWGuiObject::*pFn)(CSWGuiControl*))
 {
+    int i;
     int nFoundIndex = -1;
     int nCount = m_events.m_count;
-    for (int i = 0; i < nCount; i++) {
+    for (i = 0; i < nCount; i++) {
         if (m_events.m_pArray[i].nEventType == nEventType) {
             nFoundIndex = i;
             break;
@@ -462,12 +466,13 @@ void CSWGuiControl::Load(CSWGuiObject* pContainer, CResGFF* pGFF, CResStruct& re
 
 void CSWGuiControl::Load(CSWGuiObject* pContainer, CResGFF* pGFF, CResList& resList, const CExoString& name)
 {
+    int i;
     m_pContainer = pContainer;
     int nCount = pGFF->GetListCount(&resList);
+    CResStruct elemStruct;
+    int bSuccess;
     CExoString sTag;
-    for (int i = 0; i < nCount; i++) {
-        CResStruct elemStruct;
-        int bSuccess;
+    for (i = 0; i < nCount; i++) {
         pGFF->GetListElement(&elemStruct, &resList, i);
         sTag = pGFF->ReadFieldCExoString(&elemStruct, const_cast<char*>("TAG"), bSuccess, CExoString(""));
         if (sTag == name) {
@@ -824,9 +829,10 @@ void CSWGuiButtonToggle::SetExtent(const CSWGuiExtent& extent)
     CSWGuiExtent innerHilight = m_borderHilight.GetInnerExtent();
     CSWGuiExtent innerToggled = m_borderToggled.GetInnerExtent();
     CSWGuiExtent innerToggledHilight = m_borderToggledHilight.GetInnerExtent();
-    CSWGuiExtent::Intersection(
+    CSWGuiExtent textExtent = CSWGuiExtent::Intersection(
         CSWGuiExtent::Intersection(innerBorder, innerHilight),
         CSWGuiExtent::Intersection(innerToggled, innerToggledHilight));
+    K2_UNUSED(textExtent);
     m_text.SetExtent(extent);
 }
 
@@ -1042,6 +1048,8 @@ void CSWGuiSlider::Initialize(const CSWGuiExtent& extent, CSWGuiSlider* pTemplat
                pTemplate->m_imageThumb.m_params.m_resRefImage);
 }
 
+// EFFECTIVE: K2 armv7 loads extInner's four fields right after the call and if-converts the `return 3` chain;
+// ours reloads them per use. Scalar locals for them: armv7 105 -> 80, arm64 4 -> 129.
 int CSWGuiSlider::HitCheckSlider(int x, int y)
 {
     CSWGuiExtent extThumb = m_imageThumb.m_extent;
@@ -1732,6 +1740,7 @@ void CSWGuiScrollBar::Load(CResGFF* pGFF, CResStruct& rStruct)
     CSWGuiControl::Load(pGFF, rStruct);
 }
 
+// EFFECTIVE: as HitCheckSlider: the orig loads inner.x / inner.w after the call and if-converts the `return 5` chain.
 int CSWGuiScrollBar::HitCheckScrollbar(int x, int y)
 {
     // Work out which part of the bar the point (x, y) is over: 0 none, 1/2 the two end arrows (the
@@ -1969,6 +1978,7 @@ void CSWGuiListBox::SetActive(int flag)
 
 CSWGuiControl* CSWGuiListBox::HitCheckMouseLocal(int* pnIndex)
 {
+    int i;
     int nMouseX;
     int nMouseY;
     static_cast<CSWGuiPanel*>(m_pContainer)->GetLocalMouseCoords(&nMouseX, &nMouseY);
@@ -1990,7 +2000,7 @@ CSWGuiControl* CSWGuiListBox::HitCheckMouseLocal(int* pnIndex)
 
     if (m_aControls.m_count > 0)
     {
-        for (int i = 0; i < m_aControls.m_count; i++)
+        for (i = 0; i < m_aControls.m_count; i++)
         {
             CSWGuiControl* pHit = m_aControls.m_pArray[i]->HitCheckMouse(nLocalX, nLocalY);
             if (pHit)
@@ -2020,6 +2030,8 @@ int CSWGuiListBox::GetIsSelectable()
     return pControl->GetIsSelectable() != 0;
 }
 
+// EFFECTIVE (K1): block placement only, as in HandleMouseMove: the image keeps the inlined HitCheckMouseLocal's
+// scrollbar-hit arm inline; ours inverts the last bounds test and places it after the loop. Same instructions.
 int CSWGuiListBox::DisplayToolTip()
 {
     CSWGuiControl* pControl = HitCheckMouseLocal(0);
@@ -2031,6 +2043,8 @@ int CSWGuiListBox::DisplayToolTip()
 // Tracks hover, handing the tool-tip machinery over from the row the mouse just left to the row it
 // just entered and arming the hover timer on the new one. The trailing AsScrollBar() is a discarded
 // result; both of its edges return, so only the guard's test goes away, not the call.
+// EFFECTIVE (K1 arm64): block placement only. The image keeps the inlined HitCheckMouseLocal's scrollbar-hit block
+// inline and the found-row join at the end; ours inverts the last bounds test and swaps the two. Same instructions.
 #if defined(K2_UI_XBOX) || defined(K1_UI_XBOX)
 extern bool g_bK2HoverMoved;
 #endif
@@ -2076,6 +2090,7 @@ void CSWGuiListBox::HandleMouseMove()
 
 void CSWGuiListBox::HandleLMouseDown()
 {
+    int nIndex;
     int nMouseX;
     int nMouseY;
     static_cast<CSWGuiPanel*>(m_pContainer)->GetLocalMouseCoords(&nMouseX, &nMouseY);
@@ -2113,7 +2128,6 @@ void CSWGuiListBox::HandleLMouseDown()
     }
 #endif
 
-    int nIndex;
     HitCheckMouseLocal(&nIndex);
 
     if (m_tail.bEnabled)
@@ -2141,18 +2155,11 @@ extern bool IosIsIphone(int& nScreenWidth, int& nScreenHeight);
 
 // The touch drag dead zone is 2 px normally, 4 px on a phone. Both are port-layer tunables, each
 // referenced once, by HandleMouseCapturedMovement.
-#if KOTOR1
-// K1 keeps the four touch tunables in this unit's data, in this order.
+// Both games keep the four touch tunables in this unit's data, in this order.
 __attribute__((visibility("hidden"))) int g_nTouchCursorSize = 238;
 __attribute__((visibility("hidden"))) int g_nKeyboardTop = 350;
 __attribute__((visibility("hidden"))) int g_nTouchDragThresholdIphone = 4;
 __attribute__((visibility("hidden"))) int g_nTouchDragThreshold = 2;
-#else
-__attribute__((visibility("hidden"))) int g_nTouchCursorSize = 238;
-__attribute__((visibility("hidden"))) int g_nKeyboardTop = 350;
-__attribute__((visibility("hidden"))) int g_nTouchDragThreshold = 2;
-__attribute__((visibility("hidden"))) int g_nTouchDragThresholdIphone = 4;
-#endif
 
 // The renderer's printf-style trace sink.
 extern void AurPrintf(const char* pszFormat, ...);
@@ -2354,6 +2361,7 @@ void CSWGuiListBox::Draw(float fDelta)
 void CSWGuiListBox::AddControls(CExoArrayList<CSWGuiControl*>& aControls, int bOwnsControls,
                                 int bRestoreExtent, int bUnequal)
 {
+    int i;
     int nCount = aControls.m_count;
     ClearItems();
 
@@ -2361,7 +2369,7 @@ void CSWGuiListBox::AddControls(CExoArrayList<CSWGuiControl*>& aControls, int bO
     bRestoreItemExtent = bRestoreExtent;
 
     int nId = 0;
-    for (int i = 0; i < nCount; i++)
+    for (i = 0; i < nCount; i++)
     {
         CSWGuiControl* pControl = aControls.m_pArray[i];
 #if !KOTOR1 || defined(K2_FIX_ENGINE_BUGS)  // K1 has no null test on the element
@@ -2393,13 +2401,14 @@ void CSWGuiListBox::AddControls(CExoArrayList<CSWGuiControl*>& aControls, int bO
 void CSWGuiListBox::AddControls(CSWGuiControl** ppControls, int nCount, int bOwnsControls,
                                 int bRestoreExtent, int bUnequal)
 {
+    int i;
     ClearItems();
 
     bOwnsItems = bOwnsControls;
     bRestoreItemExtent = bRestoreExtent;
 
     int nId = 0;
-    for (int i = 0; i < nCount; i++)
+    for (i = 0; i < nCount; i++)
     {
         CSWGuiControl* pControl = ppControls[i];
 
@@ -2428,6 +2437,51 @@ void CSWGuiListBox::HandleInputEvent(int nType, int nVal)
         switch (nType)
         {
         // ---- one row up ----
+        case INPUTEVENT_GUI_DPAD_DOWN:
+        case INPUTEVENT_GUI_KEY_DOWN:
+            if (m_nSelectedIndex == -1)
+            {
+                if (bNoSelection)
+                {
+                    int nMaxTopRow = m_aControls.m_count - m_nVisibleRows;
+                    if (nMaxTopRow < 0)
+                        nMaxTopRow = 0;
+                    int nOldTopRow = m_nTopRow;
+                    bMoved = (nOldTopRow != nMaxTopRow);
+                    m_nTopRow = static_cast<short>((nOldTopRow + 1 >= nMaxTopRow) ? nMaxTopRow : nOldTopRow + 1);
+                    OrganizeControls();
+                }
+                else
+                {
+                    if (m_aControls.m_count == 0)
+                        break;
+                    SetSelectedControl(0, 1);
+                    bMoved = 1;
+                }
+            }
+            else if (IsOversized())
+            {
+                bMoved = (m_nOversizedStep != GetNumSegments());
+                m_nOversizedStep = static_cast<short>((GetNumSegments() >= m_nOversizedStep + 1)
+                                 ? m_nOversizedStep + 1 : GetNumSegments());
+                OrganizeOversized();
+            }
+            else if (m_nSelectedIndex < m_aControls.m_count - 1)
+            {
+                SetSelectedControl(m_nSelectedIndex + 1, 1);
+                bMoved = 1;
+            }
+            else if (bLooping)
+            {
+                SetSelectedControl(0, 1);
+                if (m_pContainer && m_pContainer->AsSWGuiPanel())
+                    g_pExoInput->ClearEventRepeat(
+                        m_pContainer->AsSWGuiPanel()->m_pGuiManager->m_nCurrentInputEvent);
+                bMoved = 1;
+            }
+            break;
+
+        // ---- scroll bar: line up ----
         case INPUTEVENT_GUI_DPAD_UP:
         case INPUTEVENT_GUI_KEY_UP:
             if (m_nSelectedIndex == -1)
@@ -2481,51 +2535,6 @@ void CSWGuiListBox::HandleInputEvent(int nType, int nVal)
             break;
 
         // ---- one row down ----
-        case INPUTEVENT_GUI_DPAD_DOWN:
-        case INPUTEVENT_GUI_KEY_DOWN:
-            if (m_nSelectedIndex == -1)
-            {
-                if (bNoSelection)
-                {
-                    int nMaxTopRow = m_aControls.m_count - m_nVisibleRows;
-                    if (nMaxTopRow < 0)
-                        nMaxTopRow = 0;
-                    int nOldTopRow = m_nTopRow;
-                    bMoved = (nOldTopRow != nMaxTopRow);
-                    m_nTopRow = static_cast<short>((nOldTopRow + 1 >= nMaxTopRow) ? nMaxTopRow : nOldTopRow + 1);
-                    OrganizeControls();
-                }
-                else
-                {
-                    if (m_aControls.m_count == 0)
-                        break;
-                    SetSelectedControl(0, 1);
-                    bMoved = 1;
-                }
-            }
-            else if (IsOversized())
-            {
-                bMoved = (m_nOversizedStep != GetNumSegments());
-                m_nOversizedStep = static_cast<short>((GetNumSegments() >= m_nOversizedStep + 1)
-                                 ? m_nOversizedStep + 1 : GetNumSegments());
-                OrganizeOversized();
-            }
-            else if (m_nSelectedIndex < m_aControls.m_count - 1)
-            {
-                SetSelectedControl(m_nSelectedIndex + 1, 1);
-                bMoved = 1;
-            }
-            else if (bLooping)
-            {
-                SetSelectedControl(0, 1);
-                if (m_pContainer && m_pContainer->AsSWGuiPanel())
-                    g_pExoInput->ClearEventRepeat(
-                        m_pContainer->AsSWGuiPanel()->m_pGuiManager->m_nCurrentInputEvent);
-                bMoved = 1;
-            }
-            break;
-
-        // ---- scroll bar: line up ----
         case SWGUIEVENT_WHEEL_UP:
         case SWGUIEVENT_SCROLL_LINE_UP:
             if (IsOversized())
@@ -2732,7 +2741,7 @@ void CSWGuiListBox::Load(CResGFF* pGFF, CResStruct& resStruct)
 
     m_vColor = pGFF->ReadFieldVector(&resStruct, const_cast<char*>("COLOR"), bSuccess, Vector(0.0f, 0.0f, 0.0f));
 
-    bLooping = pGFF->ReadFieldBYTE(&resStruct, const_cast<char*>("LOOPING"), bSuccess, 0);
+    SetLooping(pGFF->ReadFieldBYTE(&resStruct, const_cast<char*>("LOOPING"), bSuccess, 0));
 
     CSWGuiNavigable::Load(pGFF, resStruct);
     LoadProtoItem(pGFF, resStruct);
@@ -2874,8 +2883,10 @@ void CSWGuiListBox::OrganizeOversized()
     m_aControls.m_pArray[0]->SetExtent(extent);
 }
 
+// EFFECTIVE (K2 armv7): -Oz sinks the nExtra divide below the scrolled-off loop; the image keeps it above.
 void CSWGuiListBox::OrganizeControls()
 {
+    int i;
     int nCount = m_aControls.m_count;
 
     if (nCount == 0)
@@ -2901,7 +2912,7 @@ void CSWGuiListBox::OrganizeControls()
     {
         // Re-apply every row's stored extent and remeasure the tallest one.
         m_nRowHeight = 0;
-        for (int i = 0; i < nCount; i++)
+        for (i = 0; i < nCount; i++)
         {
             m_aControls.m_pArray[i]->SetExtent(m_aExtents.m_pArray[i]);
 #ifdef K2_FIX_ENGINE_BUGS
@@ -2997,9 +3008,11 @@ void CSWGuiListBox::OrganizeControls()
     extent.w = m_innerExtent.w - 2 * m_nPadding;
 
     int y = m_nPadding - m_nTopRow * nRowPitch;
+    int nSlack = m_innerExtent.h - m_nPadding - m_nVisibleRows * nRowPitch;
+    int nExtra = nSlack / m_nVisibleRows;
 
     // Rows scrolled off the top are laid out at the plain pitch, above the inner rectangle.
-    for (int i = 0; i < m_nTopRow; i++)
+    for (i = 0; i < m_nTopRow; i++)
     {
         extent.y = y;
         m_aControls.m_pArray[i]->SetExtent(extent);
@@ -3014,12 +3027,10 @@ void CSWGuiListBox::OrganizeControls()
     // `nSlack % m_nVisibleRows` of them get one pixel more still.
     if (m_nTopRow < nEnd)
     {
-        int nSlack = m_innerExtent.h - m_nPadding - m_nVisibleRows * nRowPitch;
-        int nExtra = nSlack / m_nVisibleRows;
         int nRemainder = nSlack - nExtra * m_nVisibleRows;
         int nHeight = m_nRowHeight + nExtra;
 
-        for (int i = m_nTopRow; i < nEnd; i++)
+        for (i = m_nTopRow; i < nEnd; i++)
         {
             extent.h = nHeight;
             extent.y = y;
@@ -3036,7 +3047,7 @@ void CSWGuiListBox::OrganizeControls()
 
     // Rows below the window go back to the plain pitch and the plain height.
     extent.h = m_nRowHeight;
-    for (int i = m_nVisibleRows + m_nTopRow; i < nCount; i++)
+    for (i = m_nVisibleRows + m_nTopRow; i < nCount; i++)
     {
         extent.y = y;
         m_aControls.m_pArray[i]->SetExtent(extent);
@@ -3310,6 +3321,13 @@ void CSWGuiEditbox::ReSetFont()
 void CSWGuiEditbox::HandleKeyPress(int nKey)
 {
     switch (nKey) {
+    case EDITKEY_ESCAPE:
+        if (m_pContainer != 0) {
+            CSWGuiPanel* pPanel = m_pContainer->AsSWGuiPanel();
+            if (pPanel != 0)
+                pPanel->HandleInputEvent(INPUTEVENT_GUI_B, 1);
+        }
+        break;
     case EDITKEY_BACKSPACE:
         m_editText.RemoveLastChar();
         break;
@@ -3319,13 +3337,6 @@ void CSWGuiEditbox::HandleKeyPress(int nKey)
             CSWGuiPanel* pPanel = m_pContainer->AsSWGuiPanel();
             if (pPanel != 0)
                 pPanel->HandleInputEvent(INPUTEVENT_GUI_A, 1);
-        }
-        break;
-    case EDITKEY_ESCAPE:
-        if (m_pContainer != 0) {
-            CSWGuiPanel* pPanel = m_pContainer->AsSWGuiPanel();
-            if (pPanel != 0)
-                pPanel->HandleInputEvent(INPUTEVENT_GUI_B, 1);
         }
         break;
     case EDITKEY_LEFT:

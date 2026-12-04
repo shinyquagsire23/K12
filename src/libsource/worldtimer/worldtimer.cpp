@@ -64,6 +64,8 @@ int CWorldTimer::GetCalendarDayFromSeconds(float f)
 {
     float perDay = static_cast<float>(m_nSecondsPerDay);
     int nDay = 0;
+    if (f < perDay)
+        return 0;
     while (f >= perDay) {
         f -= perDay;
         nDay++;
@@ -406,6 +408,7 @@ void CWorldTimer::AdvanceToTime(int hours, int minutes, int seconds, int ms)
         return;
 
     unsigned int totalSeconds = static_cast<unsigned int>(ms) / 1000 + seconds;
+    int rMs = ms % 1000;
     unsigned int totalMinutes = totalSeconds / 60 + minutes;
     // Signed, because its remainder is a signed division, while the day carry and the range gate
     // are unsigned.
@@ -413,7 +416,6 @@ void CWorldTimer::AdvanceToTime(int hours, int minutes, int seconds, int ms)
     unsigned int rSeconds = static_cast<int>(totalSeconds) % 60;
     unsigned int rMinutes = static_cast<int>(totalMinutes) % 60;
     unsigned int rHours = totalHours % 24;
-    int rMs = ms % 1000;
     unsigned int nDaysCarry = static_cast<unsigned int>(totalHours) / 24;
 
     unsigned int nDay, nTod;
@@ -442,5 +444,5 @@ void CWorldTimer::AdvanceToTime(int hours, int minutes, int seconds, int ms)
     }
 
 finalize:
-    SetWorldTime(nYear, nMonth, nDayOfMonth, rHours, rMinutes, rSeconds, rMs, 0);
+    SetWorldTime(ConvertToCalendarDay(nYear, nMonth, nDayOfMonth), ConvertToTimeOfDay(rHours, rMinutes, rSeconds, rMs), 0);
 }

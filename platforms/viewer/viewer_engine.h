@@ -33,6 +33,8 @@ void k2view_create_light(void* pLightModel);
 int  k2view_light_state();   // 0 no light model, 1 no light node in it, 2 a light
 
 int  k2view_set_model(const char* pszResRef);   // 0: no such model (the old one is gone either way)
+int  k2view_convert_walkmesh(const char* pszKind, const char* pszResRef, const char* pszDir);
+int  k2view_dump_model(const char* pszResRef, const char* pszPath);   // K2VIEW_DUMP: the loaded tree as text
 const char* k2view_model_name();
 void k2view_model_bounds(float* pMin, float* pMax);
 void k2view_set_model_position(const float* pPos, float fFacing);

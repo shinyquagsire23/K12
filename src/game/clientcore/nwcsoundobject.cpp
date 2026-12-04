@@ -82,6 +82,7 @@ CSWCSoundObject::~CSWCSoundObject()
 // Reads the sound's description off the wire, field for field with CSWSSoundObject::PackIntoMessage.
 void CSWCSoundObject::LoadFromMessage(CSWCMessage* pMsg)
 {
+    unsigned short i;
     Vector vPosition;
     SetId(pMsg->ReadOBJECTIDClient());
 
@@ -141,7 +142,7 @@ void CSWCSoundObject::LoadFromMessage(CSWCMessage* pMsg)
     SetPosition(vPosition);
 
     unsigned short nCount = pMsg->ReadWORD(16);
-    for (unsigned short i = 0; i < nCount; i++)
+    for (i = 0; i < nCount; i++)
         m_pSoundList->Add(pMsg->ReadCResRef(16));
 
     m_bRestartList = 1;
@@ -234,7 +235,7 @@ void CSWCSoundObject::Stop()
 }
 
 // Fades the streaming source out; any other source just stops.
-void CSWCSoundObject::FadeAndStop(unsigned int nMilliseconds)
+void CSWCSoundObject::FadeAndStop(uint32_l_t nMilliseconds)
 {
     SetIsActive(0);
     if (m_bStreamingSound)
@@ -391,13 +392,17 @@ void CSWCSoundObject::AIUpdate()
 void CSWCSoundObject::UpdateTimeOfDay()
 {
     if (m_nTimes != 0) {
-        unsigned char nState = g_pAppManager->m_pClientExoApp->GetModule()->m_nTimeOfDayState;
-        if (nState > 4)
-            return;
-        if ((1 << nState) & ((1 << 0) | (1 << CSWCModule::TIME_OF_DAY_DAY) | (1 << CSWCModule::TIME_OF_DAY_DAWN)))
+        switch (g_pAppManager->m_pClientExoApp->GetModule()->m_nTimeOfDayState) {
+        case CSWCModule::TIME_OF_DAY_NONE:
+        case CSWCModule::TIME_OF_DAY_DAY:
+        case CSWCModule::TIME_OF_DAY_DAWN:
             m_bTimeOfDayActive = (m_nTimes != 2);
-        else if ((1 << nState) & ((1 << CSWCModule::TIME_OF_DAY_NIGHT) | (1 << CSWCModule::TIME_OF_DAY_DUSK)))
+            break;
+        case CSWCModule::TIME_OF_DAY_NIGHT:
+        case CSWCModule::TIME_OF_DAY_DUSK:
             m_bTimeOfDayActive = (m_nTimes != 1);
+            break;
+        }
     } else {
         int nMask = m_nHours;
         if ((1 << g_pAppManager->m_pClientExoApp->GetModule()->m_nCalendarHour) & nMask)

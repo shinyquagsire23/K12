@@ -1,3 +1,4 @@
+#include "port/ASL2/Win/Win32Find.h"
 #include "k2stdint.h"
 #include <string.h>
 #include "Achievements.h"
@@ -114,9 +115,9 @@ CSWPartyTable::~CSWPartyTable()
 // Resets every field to its spawn value, ending with the member and puppet lists.
 void CSWPartyTable::ClearTable()
 {
+    int i;
 #if KOTOR1
     __builtin_memset(&m_planets, 0, sizeof(m_planets));
-    m_nLeaderIndex = -1;
     m_nControlledNPC = -1;
     m_gameInProgressRefCount = 0;
     m_nXPPool = 0;
@@ -138,19 +139,20 @@ void CSWPartyTable::ClearTable()
         m_pItemRepository = 0;
     }
 
+    m_nLeaderIndex = -1;
     m_bPartyCreated = 0;
     m_nNumPartyMembers = 0;
     m_aiState = 0;
     m_followState = 0;
-    for (int i = 0; i < 9; i++)
+    for (i = 0; i < 9; i++)
     {
         m_npcSelectability[i] = 1;
         m_npcAvailable[i] = 0;
     }
     ClearMembers();
-    for (int i = 0; i < 5; i++)
+    for (i = 0; i < 5; i++)
         m_pazaakCards[i] = 2;
-    for (int i = 5; i < 18; i++)
+    for (i = 5; i < 18; i++)
         m_pazaakCards[i] = 0;
     __builtin_memset(m_pazaakSideDeck, 0xff, sizeof(m_pazaakSideDeck));
 
@@ -174,7 +176,7 @@ void CSWPartyTable::ClearTable()
     m_nTotalPlayedSecondsAccum = 0;
     m_bKeepSavedPositions = 0;
     m_nCurrentPCIndex = 0;
-    for (int i = 0; i < NUM_PLANETS; i++)
+    for (i = 0; i < NUM_PLANETS; i++)
     {
         m_planets.m_aAvailable[i] = 0;
         m_planets.m_aSelectable[i] = 0;
@@ -197,26 +199,26 @@ void CSWPartyTable::ClearTable()
     m_nNumPartyMembers = 0;
     m_nNumPuppets = 0;
     m_followState = 0;
-    for (int i = 0; i < NUM_NPCS; i++)
+    for (i = 0; i < NUM_NPCS; i++)
     {
         m_npcAvailable[i] = 0;
         m_npcSelectability[i] = 1;
         m_partyMemberID[i] = OBJECT_INVALID;
         m_influence[i] = -1;
     }
-    for (int i = 0; i < NUM_PUPPETS; i++)
+    for (i = 0; i < NUM_PUPPETS; i++)
     {
         m_pupAvailable[i] = 0;
         m_pupSelectability[i] = 1;
         m_puppetID[i] = OBJECT_INVALID;
     }
-    for (int i = 0; i < 3; i++)
+    for (i = 0; i < 3; i++)
         m_puppetIndex[i] = -1;
-    for (int i = 0; i < 10; i++)
+    for (i = 0; i < 10; i++)
         m_pazaakCards[i] = 1;
-    for (int i = 10; i < 23; i++)
+    for (i = 10; i < 23; i++)
         m_pazaakCards[i] = 0;
-    for (int i = 0; i < 10; i++)
+    for (i = 0; i < 10; i++)
         m_pazaakSideDeck[i] = -1;
 
     CSWSJournal* pJournal = m_pJournal;
@@ -434,7 +436,8 @@ void CSWPartyTable::SetSoloMode(int solo, int unstealth)
 
 int CSWPartyTable::GetIsMember(int position)
 {
-    for (int i = 0; i < m_nNumPartyMembers; i++)
+    int i;
+    for (i = 0; i < m_nNumPartyMembers; i++)
     {
         if (m_partyMemberIndex[i] == position)
             return 1;
@@ -501,6 +504,7 @@ void CSWPartyTable::SaveJournal(CResGFF* pGff, CResStruct* pStruct)
 
 void CSWPartyTable::LoadJournal(CResGFF* pGff, CResStruct* pStruct)
 {
+    int i;
     int state;
     unsigned int date;
     unsigned int time;
@@ -512,11 +516,11 @@ void CSWPartyTable::LoadJournal(CResGFF* pGff, CResStruct* pStruct)
         int bSuccess;
         g_nJournalSortType = pGff->ReadFieldINT(pStruct, const_cast<char*>("JNL_SortOrder"), bSuccess, g_nJournalSortType);
 
+        CResStruct elemStruct;
         CExoString plotId;
         int count = pGff->GetListCount(&entryList);
-        for (int i = 0; i < count; i++)
+        for (i = 0; i < count; i++)
         {
-            CResStruct elemStruct;
             pGff->GetListElement(&elemStruct, &entryList, i);
 
             plotId = pGff->ReadFieldCExoString(&elemStruct, const_cast<char*>("JNL_PlotID"), bSuccess, CExoString(""));
@@ -547,9 +551,9 @@ int CSWPartyTable::GetPUPID(unsigned long long id)
 
 void CSWPartyTable::ResetCurrentSessionStartTime()
 {
-    uint64_ll_t fileTime;
-    GetSystemTimeAsFileTime(&fileTime);
-    g_nCurrentSessionStartFILETIME = fileTime;
+    _FILETIME ft;
+    GetSystemTimeAsFileTime(&ft);
+    g_nCurrentSessionStartFILETIME = (static_cast<uint64_ll_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
 }
 
 CItemRepository* CSWPartyTable::GetPartyItems()
@@ -571,8 +575,9 @@ unsigned char CSWPartyTable::GetNumNPCAvailable()
 
 int CSWPartyTable::GetTotalPlayedSeconds()
 {
-    uint64_ll_t now;
-    GetSystemTimeAsFileTime(&now);
+    _FILETIME ft;
+    GetSystemTimeAsFileTime(&ft);
+    uint64_ll_t now = (static_cast<uint64_ll_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
     long long elapsed = static_cast<long long>(now - g_nCurrentSessionStartFILETIME);
     if (elapsed < 0)
         elapsed = 0;
@@ -610,8 +615,9 @@ int CSWPartyTable::AssignPUP(int pupIndex, int npcIndex)
 
 int CSWPartyTable::GetTotalPotentialLevels()
 {
+    int i;
     int total = 0;
-    for (int i = 0; i < m_nNumPartyMembers; i++)
+    for (i = 0; i < m_nNumPartyMembers; i++)
     {
         CSWSCreature* pCreature = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_partyMemberID[m_partyMemberIndex[i]]);
         if (pCreature != 0)
@@ -622,8 +628,9 @@ int CSWPartyTable::GetTotalPotentialLevels()
 
 int CSWPartyTable::GetTotalEffectiveCRForPotentialLevels()
 {
+    int i;
     int total = 0;
-    for (int i = 0; i < m_nNumPartyMembers; i++)
+    for (i = 0; i < m_nNumPartyMembers; i++)
     {
         CSWSCreature* pCreature = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_partyMemberID[m_partyMemberIndex[i]]);
         if (pCreature != 0)
@@ -672,16 +679,16 @@ int CSWPartyTable::KillPUPObject(int pupIndex, int notify)
 
 int CSWPartyTable::GetIsMember(unsigned long long id)
 {
+    int i;
     int index;
-    for (index = 0; index < NUM_NPCS; index++)
-        if (m_partyMemberID[index] == id)
-            break;
-    if (index == NUM_NPCS)
-        return 0;
-
-    for (int i = 0; i < m_nNumPartyMembers; i++)
-        if (m_partyMemberIndex[i] == index)
-            return 1;
+    for (index = 0; index < NUM_NPCS; index++) {
+        if (m_partyMemberID[index] == id) {
+            for (i = 0; i < m_nNumPartyMembers; i++)
+                if (m_partyMemberIndex[i] == index)
+                    return 1;
+            return 0;
+        }
+    }
     return 0;
 }
 
@@ -740,11 +747,11 @@ void CSWPartyTable::SaveTableInfo(const CExoString& name)
 #if KOTOR1
     // K1 has no planets, puppets, influence or status summary fields, and its path
     // separator is a backslash.
-    CExoString saveName;
     CResGFF* pGff;
     CResStruct topStruct;
     CResStruct struct1;
     CResList list1;
+    CExoString saveName;
     unsigned int planetMask;
     int i;
     int created;
@@ -1036,8 +1043,10 @@ void CSWPartyTable::SaveTableInfo(const CExoString& name)
 
 int CSWPartyTable::LoadTableInfo()
 {
+    int i;
 #if KOTOR1
     // K1 writes a smaller PT_* subset and reports its own load-error string reference.
+    CResList list1;
     CResGFF* pGff = new CResGFF(0, const_cast<char*>("PT  "), CResRef("PARTYTABLE"));
     if (pGff->m_nValid == 0)
     {
@@ -1052,7 +1061,6 @@ int CSWPartyTable::LoadTableInfo()
     pGff->GetTopLevelStruct(&topStruct);
 
     CResStruct struct1;
-    CResList list1;
     int bSuccess;
 
     pGff->GetList(&list1, &topStruct, const_cast<char*>("PT_MEMBERS"));
@@ -1076,7 +1084,7 @@ int CSWPartyTable::LoadTableInfo()
     if (m_nNumPartyMembers > static_cast<int>(sizeof(m_partyMemberIndex) / sizeof(m_partyMemberIndex[0])))
         m_nNumPartyMembers = static_cast<int>(sizeof(m_partyMemberIndex) / sizeof(m_partyMemberIndex[0]));
 #endif
-    for (int i = 0; i < m_nNumPartyMembers; i++)
+    for (i = 0; i < m_nNumPartyMembers; i++)
     {
         pGff->GetListElement(&struct1, &list1, i);
         m_partyMemberIndex[i] = pGff->ReadFieldINT(&struct1, const_cast<char*>("PT_MEMBER_ID"), bSuccess, -1);
@@ -1087,7 +1095,7 @@ int CSWPartyTable::LoadTableInfo()
     pGff->GetList(&list1, &topStruct, const_cast<char*>("PT_AVAIL_NPCS"));
     unsigned int listCount = pGff->GetListCount(&list1);
     int availCount = listCount < 9 ? listCount : 9;
-    for (int i = 0; i < availCount; i++)
+    for (i = 0; i < availCount; i++)
     {
         pGff->GetListElement(&struct1, &list1, i);
         m_npcAvailable[i] = pGff->ReadFieldBYTE(&struct1, const_cast<char*>("PT_NPC_AVAIL"), bSuccess, 0);
@@ -1104,7 +1112,7 @@ int CSWPartyTable::LoadTableInfo()
         m_selectedPlanet = pGff->ReadFieldINT(&struct1, const_cast<char*>("GlxyMapSelPnt"), bSuccess, -1);
         if (numPlanets == NUM_PLANETS)
         {
-            for (int i = 0; i < NUM_PLANETS; i++)
+            for (i = 0; i < NUM_PLANETS; i++)
             {
                 if ((1 << i) & planetMask)
                     m_planets.m_aAvailable[i] = 1;
@@ -1115,14 +1123,14 @@ int CSWPartyTable::LoadTableInfo()
     }
 
     pGff->GetList(&list1, &topStruct, const_cast<char*>("PT_PAZAAKCARDS"));
-    for (int i = 0; i < 18; i++)
+    for (i = 0; i < 18; i++)
     {
         pGff->GetListElement(&struct1, &list1, i);
         m_pazaakCards[i] = pGff->ReadFieldINT(&struct1, const_cast<char*>("PT_PAZAAKCOUNT"), bSuccess, 0);
     }
 
     pGff->GetList(&list1, &topStruct, const_cast<char*>("PT_PAZSIDELIST"));
-    for (int i = 0; i < 10; i++)
+    for (i = 0; i < 10; i++)
     {
         pGff->GetListElement(&struct1, &list1, i);
         m_pazaakSideDeck[i] = pGff->ReadFieldINT(&struct1, const_cast<char*>("PT_PAZSIDECARD"), bSuccess, 0);
@@ -1138,7 +1146,7 @@ int CSWPartyTable::LoadTableInfo()
     pGff->GetList(&list1, &topStruct, const_cast<char*>("PT_FB_MSG_LIST"));
     unsigned int msgType;
     unsigned char msgColor;
-    for (int i = 0; i < static_cast<int>(pGff->GetListCount(&list1)); i++)
+    for (i = 0; i < static_cast<int>(pGff->GetListCount(&list1)); i++)
     {
         pGff->GetListElement(&struct1, &list1, i);
         text = pGff->ReadFieldCExoString(&struct1, const_cast<char*>("PT_FB_MSG_MSG"), bSuccess, CExoString(""));
@@ -1149,7 +1157,7 @@ int CSWPartyTable::LoadTableInfo()
 
     CExoString speaker;
     pGff->GetList(&list1, &topStruct, const_cast<char*>("PT_DLG_MSG_LIST"));
-    for (int i = 0; i < static_cast<int>(pGff->GetListCount(&list1)); i++)
+    for (i = 0; i < static_cast<int>(pGff->GetListCount(&list1)); i++)
     {
         pGff->GetListElement(&struct1, &list1, i);
         speaker = pGff->ReadFieldCExoString(&struct1, const_cast<char*>("PT_DLG_MSG_SPKR"), bSuccess, CExoString(""));
@@ -1158,7 +1166,7 @@ int CSWPartyTable::LoadTableInfo()
     }
 
     pGff->GetList(&list1, &topStruct, const_cast<char*>("PT_COST_MULT_LIST"));
-    for (int i = 0; i < g_pRules->m_pBaseItemArray->m_count; i++)
+    for (i = 0; i < g_pRules->m_pBaseItemArray->m_count; i++)
     {
         CSWBaseItem* pBaseItem;
         pGff->GetListElement(&struct1, &list1, i);
@@ -1216,7 +1224,7 @@ int CSWPartyTable::LoadTableInfo()
     if (m_nNumPartyMembers > static_cast<int>(sizeof(m_partyMemberIndex) / sizeof(m_partyMemberIndex[0])))
         m_nNumPartyMembers = static_cast<int>(sizeof(m_partyMemberIndex) / sizeof(m_partyMemberIndex[0]));
 #endif
-    for (int i = 0; i < m_nNumPartyMembers; i++)
+    for (i = 0; i < m_nNumPartyMembers; i++)
     {
         pGff->GetListElement(&struct1, &list1, i);
         m_partyMemberIndex[i] = pGff->ReadFieldINT(&struct1, const_cast<char*>("PT_MEMBER_ID"), bSuccess, -1);
@@ -1232,7 +1240,7 @@ int CSWPartyTable::LoadTableInfo()
     if (m_nNumPuppets > static_cast<int>(sizeof(m_puppetIndex) / sizeof(m_puppetIndex[0])))
         m_nNumPuppets = static_cast<int>(sizeof(m_puppetIndex) / sizeof(m_puppetIndex[0]));
 #endif
-    for (int i = 0; i < m_nNumPuppets; i++)
+    for (i = 0; i < m_nNumPuppets; i++)
     {
         pGff->GetListElement(&struct1, &list1, i);
         m_puppetIndex[i] = pGff->ReadFieldINT(&struct1, const_cast<char*>("PT_PUPPET_ID"), bSuccess, -1);
@@ -1242,7 +1250,7 @@ int CSWPartyTable::LoadTableInfo()
     availCount = 3;
     if (pGff->GetListCount(&list1) <= 2)
         availCount = pGff->GetListCount(&list1);
-    for (int i = 0; i < availCount; i++)
+    for (i = 0; i < availCount; i++)
     {
         pGff->GetListElement(&struct1, &list1, i);
         m_pupAvailable[i] = pGff->ReadFieldBYTE(&struct1, const_cast<char*>("PT_PUP_AVAIL"), bSuccess, 0);
@@ -1253,7 +1261,7 @@ int CSWPartyTable::LoadTableInfo()
     availCount = 12;
     if (pGff->GetListCount(&list1) <= 11)
         availCount = pGff->GetListCount(&list1);
-    for (int i = 0; i < availCount; i++)
+    for (i = 0; i < availCount; i++)
     {
         pGff->GetListElement(&struct1, &list1, i);
         m_npcAvailable[i] = pGff->ReadFieldBYTE(&struct1, const_cast<char*>("PT_NPC_AVAIL"), bSuccess, 0);
@@ -1264,7 +1272,7 @@ int CSWPartyTable::LoadTableInfo()
     availCount = 12;
     if (pGff->GetListCount(&list1) <= 11)
         availCount = pGff->GetListCount(&list1);
-    for (int i = 0; i < availCount; i++)
+    for (i = 0; i < availCount; i++)
     {
         pGff->GetListElement(&struct1, &list1, i);
         m_influence[i] = pGff->ReadFieldINT(&struct1, const_cast<char*>("PT_NPC_INFLUENCE"), bSuccess, -1);
@@ -1280,7 +1288,7 @@ int CSWPartyTable::LoadTableInfo()
         m_selectedPlanet = pGff->ReadFieldINT(&struct1, const_cast<char*>("GlxyMapSelPnt"), bSuccess, -1);
         if (numPlanets == NUM_PLANETS)
         {
-            for (int i = 0; i < NUM_PLANETS; i++)
+            for (i = 0; i < NUM_PLANETS; i++)
             {
                 if ((1 << i) & planetMask)
                     m_planets.m_aAvailable[i] = 1;
@@ -1291,14 +1299,14 @@ int CSWPartyTable::LoadTableInfo()
     }
 
     pGff->GetList(&list1, &topStruct, const_cast<char*>("PT_PAZAAKCARDS"));
-    for (int i = 0; i < 23; i++)
+    for (i = 0; i < 23; i++)
     {
         pGff->GetListElement(&struct1, &list1, i);
         m_pazaakCards[i] = pGff->ReadFieldINT(&struct1, const_cast<char*>("PT_PAZAAKCOUNT"), bSuccess, 0);
     }
 
     pGff->GetList(&list1, &topStruct, const_cast<char*>("PT_PAZSIDELIST"));
-    for (int i = 0; i < 10; i++)
+    for (i = 0; i < 10; i++)
     {
         pGff->GetListElement(&struct1, &list1, i);
         m_pazaakSideDeck[i] = pGff->ReadFieldINT(&struct1, const_cast<char*>("PT_PAZSIDECARD"), bSuccess, 0);
@@ -1317,7 +1325,7 @@ int CSWPartyTable::LoadTableInfo()
     unsigned int msgType;
     unsigned char msgColor;
     pGff->GetList(&list1, &topStruct, const_cast<char*>("PT_FB_MSG_LIST"));
-    for (int i = 0; i < static_cast<int>(pGff->GetListCount(&list1)); i++)
+    for (i = 0; i < static_cast<int>(pGff->GetListCount(&list1)); i++)
     {
         pGff->GetListElement(&struct1, &list1, i);
         text = pGff->ReadFieldCExoString(&struct1, const_cast<char*>("PT_FB_MSG_MSG"), bSuccess, CExoString(""));
@@ -1328,7 +1336,7 @@ int CSWPartyTable::LoadTableInfo()
 
     CExoString speaker;
     pGff->GetList(&list1, &topStruct, const_cast<char*>("PT_DLG_MSG_LIST"));
-    for (int i = 0; i < static_cast<int>(pGff->GetListCount(&list1)); i++)
+    for (i = 0; i < static_cast<int>(pGff->GetListCount(&list1)); i++)
     {
         pGff->GetListElement(&struct1, &list1, i);
         speaker = pGff->ReadFieldCExoString(&struct1, const_cast<char*>("PT_DLG_MSG_SPKR"), bSuccess, CExoString(""));
@@ -1337,7 +1345,7 @@ int CSWPartyTable::LoadTableInfo()
     }
 
     pGff->GetList(&list1, &topStruct, const_cast<char*>("PT_COM_MSG_LIST"));
-    for (int i = 0; i < static_cast<int>(pGff->GetListCount(&list1)); i++)
+    for (i = 0; i < static_cast<int>(pGff->GetListCount(&list1)); i++)
     {
         pGff->GetListElement(&struct1, &list1, i);
         text = pGff->ReadFieldCExoString(&struct1, const_cast<char*>("PT_COM_MSG_MSG"), bSuccess, CExoString(""));
@@ -1347,7 +1355,7 @@ int CSWPartyTable::LoadTableInfo()
     }
 
     pGff->GetList(&list1, &topStruct, const_cast<char*>("PT_COST_MULT_LIST"));
-    for (int i = 0; i < g_pRules->m_pBaseItemArray->m_count; i++)
+    for (i = 0; i < g_pRules->m_pBaseItemArray->m_count; i++)
     {
         CSWBaseItem* pBaseItem;
         pGff->GetListElement(&struct1, &list1, i);
@@ -1698,7 +1706,8 @@ int CSWPartyTable::RemoveMember(int npcIndex)
     {
         if (m_partyMemberIndex[i] == npcIndex)
         {
-            for (int j = i + 1; j < numMembers; j++)
+            int j;
+            for (j = i + 1; j < numMembers; j++)
             {
                 K2_ASSUME(j < 2);
                 m_partyMemberIndex[j - 1] = m_partyMemberIndex[j];
@@ -1737,7 +1746,8 @@ int CSWPartyTable::RemoveMember(int npcIndex)
     {
         if (m_partyMemberIndex[i] == npcIndex)
         {
-            for (int j = i + 1; j < numMembers; j++)
+            int j;
+            for (j = i + 1; j < numMembers; j++)
             {
                 K2_ASSUME(j < 2);
                 m_partyMemberIndex[j - 1] = m_partyMemberIndex[j];
@@ -1872,6 +1882,7 @@ void CSWPartyTable::DistributeExperience(int xp, int flag)
 // player on the first member, and re-adds the creature's assigned puppet when it has one.
 int CSWPartyTable::AddMember(int index, unsigned long long id)
 {
+    int k;
 #if KOTOR1
     // K1 refuses while a controlled NPC is set, and has no influence or puppet re-add.
     if (m_nControlledNPC != -1)
@@ -1885,9 +1896,12 @@ int CSWPartyTable::AddMember(int index, unsigned long long id)
         return result;
     if (g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(id) == 0)
         return result;
-    if (GetIsMember(index))
-        return result;
-    for (int k = 0; k < 9; k++)
+    for (k = 0; k < m_nNumPartyMembers; k++)
+    {
+        if (m_partyMemberIndex[k] == index)
+            return result;
+    }
+    for (k = 0; k < 9; k++)
     {
         if (k != index && m_partyMemberID[k] == id)
             return result;
@@ -1924,9 +1938,12 @@ int CSWPartyTable::AddMember(int index, unsigned long long id)
         return result;
     if (g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(id) == 0)
         return result;
-    if (GetIsMember(index))
-        return result;
-    for (int k = 0; k < 12; k++)
+    for (k = 0; k < m_nNumPartyMembers; k++)
+    {
+        if (m_partyMemberIndex[k] == index)
+            return result;
+    }
+    for (k = 0; k < 12; k++)
     {
         if (k != index && m_partyMemberID[k] == id)
             return result;
@@ -1967,6 +1984,7 @@ int CSWPartyTable::AddMember(int index, unsigned long long id)
 #if !KOTOR1
 int CSWPartyTable::AddPuppet(int index, unsigned long long id)
 {
+    int i;
     if (static_cast<unsigned>(index) > 2)
         return 0;
     if (m_nNumPuppets == 2)
@@ -1977,11 +1995,11 @@ int CSWPartyTable::AddPuppet(int index, unsigned long long id)
     if (g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(id) == 0)
         return 0;
 
-    for (int i = 0; i < m_nNumPuppets; i++) {
+    for (i = 0; i < m_nNumPuppets; i++) {
         if (m_puppetIndex[i] == index)
             return 0;
     }
-    for (int i = 0; i < 3; i++) {
+    for (i = 0; i < 3; i++) {
         if (i != index && m_puppetID[i] == id)
             return 0;
     }
@@ -2028,26 +2046,14 @@ int CSWPartyTable::AddNPC(int index, CSWSCreature* pCreature)
         pctXP = static_cast<float>(percent) / 100.0f;
     int baseXP = static_cast<int>(pctXP * static_cast<float>(m_nXPPool));
 
-    unsigned char lvl = pCreature->m_pStats->GetLevel(0);
-    int totalXP;
-    if (lvl != 0)
-    {
-        int i = 0;
-        int step = 0;
-        totalXP = 0;
-        unsigned char curLevel;
-        do
-        {
-            totalXP += step;
-            curLevel = pCreature->m_pStats->GetLevel(0);
-            i++;
-            step += 1000;
-        } while (i < curLevel);
-    }
-    else
-    {
-        totalXP = 0;
-    }
+    int totalXP = 0;
+#if KOTOR1
+    for (int i = 0; i < pCreature->m_pStats->GetLevel(0); i++)
+        totalXP += i * 1000;
+#else
+    for (int i = 1; i <= pCreature->m_pStats->GetLevel(0); i++)
+        totalXP += (i - 1) * 1000;
+#endif
 
 #if KOTOR1
     pCreature->m_nJoiningXP = (totalXP > baseXP) ? totalXP - baseXP : 0;
@@ -2415,6 +2421,7 @@ unsigned long long CSWPartyTable::SpawnNPC(int index, int usePos, const Vector& 
 // owner. Clears solo mode and unstealths the party.
 void CSWPartyTable::PositionParty()
 {
+    int i;
     CSWParty* pParty = g_pAppManager->m_pClientExoApp->GetSWParty();
     CServerExoApp* pServerApp = g_pAppManager->m_pServerExoApp;
     CSWSCreature* pPlayer = pServerApp->GetCreatureByGameObjectID(pServerApp->GetPlayerCreatureId());
@@ -2426,7 +2433,7 @@ void CSWPartyTable::PositionParty()
 #if !KOTOR1
         pParty->ResetAllFollowData(pPlayer->m_position, Yaw(orient), 0);
 #endif
-        for (int i = 0; i < m_nNumPartyMembers; i++)
+        for (i = 0; i < m_nNumPartyMembers; i++)
         {
             Vector offset = pParty->m_members[i + 1].m_formationOffset;
             Vector followPoint = pParty->m_members[i + 1].m_followPoint;
@@ -2437,8 +2444,8 @@ void CSWPartyTable::PositionParty()
             {
                 float x = q.x, y = q.y, z = q.z;
                 float xx = x * x, yy = y * y, zz = z * z;
-                float xy = x * y, xz = x * z, yz = y * z;
-                float wx = w * x, wy = w * y, wz = w * z;
+                float xy = x * y, xz = x * z, wx = w * x;
+                float yz = y * z, wy = w * y, wz = w * z;
                 Vector r;
                 r.x = offset.x * (1.0f - ((yy + zz) + (yy + zz))) + offset.y * ((xy - wz) + (xy - wz)) + offset.z * ((xz + wy) + (xz + wy));
                 r.y = offset.x * ((xy + wz) + (xy + wz)) + offset.y * (1.0f - ((xx + zz) + (xx + zz))) + offset.z * ((yz - wx) + (yz - wx));
@@ -2456,7 +2463,7 @@ void CSWPartyTable::PositionParty()
             pMember->SetOrientation(orient);
         }
 #if !KOTOR1
-        for (int i = 0; i < m_nNumPuppets; i++)
+        for (i = 0; i < m_nNumPuppets; i++)
         {
             CSWSCreature* pOwner = GetPUPOwner(m_puppetIndex[i]);
             if (pOwner != 0)
@@ -2486,6 +2493,7 @@ void CSWPartyTable::PositionParty()
 // player, template-loading it under the in-progress mount that the other path wrote.
 int CSWPartyTable::SwitchPlayerCharacter(int index)
 {
+    unsigned int i;
     CExoString saveName;
     CClientExoApp* pClientApp = g_pAppManager->m_pClientExoApp;
     CServerExoApp* pServerApp = g_pAppManager->m_pServerExoApp;
@@ -2589,11 +2597,13 @@ int CSWPartyTable::SwitchPlayerCharacter(int index)
     pNewPC->SetInParty(1, 1);
     pNewPC->m_pStats->m_bIsPC = 1;
     pNewPC->m_bPlayerCharacter = 1;
+#if !KOTOR1  // K1 keeps the leader index across the switch
     m_nLeaderIndex = -1;
+#endif
     CItemRepository* pRepo = pNewPC->GetItemRepository(1);
     if (pRepo != 0)
     {
-        for (unsigned int i = 0; i < pRepo->ItemListGetCount(); i++)
+        for (i = 0; i < pRepo->ItemListGetCount(); i++)
         {
             CSWSItem* pItem = m_pItemRepository->ItemListGetItem(i);
             if (pItem != 0)
@@ -2607,9 +2617,14 @@ int CSWPartyTable::SwitchPlayerCharacter(int index)
     }
     pPlayer->m_gameObjectId = pNewPC->m_objectId;
     pPlayer->SetGameObject(pNewPC);
-    for (int64_t i = static_cast<int64_t>(m_nNumPartyMembers); i > 0; i--)
+#if KOTOR1
+    int64_t j;
+    for (j = static_cast<int64_t>(m_nNumPartyMembers); j > 0; j--)
+#else
+    for (int64_t j = static_cast<int64_t>(m_nNumPartyMembers); j > 0; j--)
+#endif
     {
-        int memberIndex = m_partyMemberIndex[i - 1];
+        int memberIndex = m_partyMemberIndex[j - 1];
         RemoveMember(memberIndex);
         KillNPCObject(memberIndex, 1);
     }
@@ -2625,6 +2640,7 @@ int CSWPartyTable::SwitchPlayerCharacter(int index)
 // the inventory transfer and the clothing force-equip for the player and every roster slot.
 void CSWPartyTable::CreateParty()
 {
+    uint64_t i;
 #if KOTOR1
     // K1: a controlled NPC replaces the member respawn rather than preceding it, the
     // load-from-save flag is re-read per member, and there are no puppets or save-table name.
@@ -2638,7 +2654,7 @@ void CSWPartyTable::CreateParty()
         m_partyMemberID[m_nControlledNPC] = pServerApp->GetPlayerCreatureId();
     else
     {
-        for (uint64_t i = 1; i - 1 < static_cast<unsigned>(m_nNumPartyMembers); i++)
+        for (i = 1; i - 1 < static_cast<unsigned>(m_nNumPartyMembers); i++)
         {
             unsigned long long npcId = SpawnNPC(m_partyMemberIndex[i - 1], 0, Vector{}, Vector{}, g_pAppManager->m_pServerExoApp->GetLoadFromSaveGame() == 0);
             CSWCCreature* pClient = pClientApp->GetCreatureByGameObjectID(pClientApp->ServerToClientObjectId(npcId));
@@ -2709,7 +2725,7 @@ void CSWPartyTable::CreateParty()
     int loadFromSaveGame = g_pAppManager->m_pServerExoApp->GetLoadFromSaveGame();
     if (m_nControlledNPC != -1)
         m_partyMemberID[m_nControlledNPC] = pServerApp->GetPlayerCreatureId();
-    for (uint64_t i = 2; i - 2 < static_cast<unsigned>(m_nNumPartyMembers); i++)
+    for (i = 2; i - 2 < static_cast<unsigned>(m_nNumPartyMembers); i++)
     {
         unsigned long long npcId = SpawnNPC(m_partyMemberIndex[i - 2], 0, Vector{}, Vector{}, loadFromSaveGame == 0);
         CSWCCreature* pClient = pClientApp->GetCreatureByGameObjectID(pClientApp->ServerToClientObjectId(npcId));
@@ -2719,7 +2735,7 @@ void CSWPartyTable::CreateParty()
         if (pServer != 0)
             pServer->SetInParty(1, 1);
     }
-    for (uint64_t i = 4; i - 4 < static_cast<unsigned>(m_nNumPuppets); i++)
+    for (i = 4; i - 4 < static_cast<unsigned>(m_nNumPuppets); i++)
     {
         unsigned long long pupId = SpawnPUP(m_puppetIndex[i - 4], 0, Vector{}, Vector{}, loadFromSaveGame == 0);
         CSWCCreature* pClient = pClientApp->GetCreatureByGameObjectID(pClientApp->ServerToClientObjectId(pupId));

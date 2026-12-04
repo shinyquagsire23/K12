@@ -156,6 +156,12 @@ struct CClientOptions {
     void SetHideFadeGeometryMode(unsigned char mode);
     void SetEnableHardwareMouseCursor(int b);
     void SetAutoLevelUpNPCs(int b);
+    void SetAutoPauseEndOfCombatRound(int b) { m_bAutoPauseEndOfCombatRound = b; }
+    void SetAutoPauseEnemySighted(int b) { m_bAutoPauseEnemySighted = b; }
+    void SetAutoPauseMineSighted(int b) { m_bAutoPauseMineSighted = b; }
+    void SetAutoPausePartyKilled(int b) { m_bAutoPausePartyKilled = b; }
+    void SetAutoPauseActionMenu(int b) { m_bAutoPauseActionMenu = b; }
+    void SetAutoPauseNewTarget(int b) { m_bAutoPauseNewTarget = b; }
     void SetAlwaysRun(int b);
     void SetAnisotropy(unsigned int n);
     void SetVSync(unsigned int b);

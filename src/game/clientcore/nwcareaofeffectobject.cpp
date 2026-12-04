@@ -139,6 +139,7 @@ void CSWCAreaOfEffectObject::ResetTimer(int nInstance) {
 }
 
 void CSWCAreaOfEffectObject::AIUpdate() {
+    unsigned char i;
     unsigned int nDay;
     unsigned int nTod;
     g_pAppManager->m_pClientExoApp->GetWorldTimer()->GetWorldTime(&nDay, &nTod);
@@ -177,7 +178,7 @@ void CSWCAreaOfEffectObject::AIUpdate() {
         m_bSoundStarted = 1;
     }
 
-    for (unsigned char i = 0; i < m_nInstances; i++) {
+    for (i = 0; i < m_nInstances; i++) {
         if (m_panInstanceLength[i] == 0)
             continue;
 
@@ -418,6 +419,7 @@ int CSWCAreaOfEffectObject::SetInstanceRandomPosition(unsigned char nInstance)
 // written last so the delta is the pre-move one.
 void CSWCAreaOfEffectObject::SetPosition(const Vector& v)
 {
+    int i;
     CHitInfo hitInfo(0, ~CHitInfo::kMaterialTrigger, 0);
     Vector vHit;
     CAurScene* pScene = g_pAppManager->m_pClientExoApp->GetModule()->m_pArea->m_pScene;
@@ -436,7 +438,7 @@ void CSWCAreaOfEffectObject::SetPosition(const Vector& v)
 
     if (m_pModel) {
         Vector vDelta(v.x - m_position.x, v.y - m_position.y, v.z - m_position.z);
-        for (int i = 0; i < m_nInstances; i++) {
+        for (i = 0; i < m_nInstances; i++) {
             CAurObject* pObject;
             Vector vPos;
             Vector vNew;
@@ -464,6 +466,7 @@ void CSWCAreaOfEffectObject::SetPosition(const Vector& v)
 // Loads a vfx_persistent.2da row: builds the persisted visual effect and the instance bank.
 // Returns 0 when the row has no usable duration-effect node, 1 once the bank is built.
 int CSWCAreaOfEffectObject::LoadEffect(unsigned int nEffect) {
+    int i;
     CExoString sModel[3];
     CExoString sShape;
     CExoString sDurationVFX;
@@ -565,7 +568,7 @@ int CSWCAreaOfEffectObject::LoadEffect(unsigned int nEffect) {
         nEffect, g_pRules->m_p2DArrays->COL2DA_PERSISTENTVISUALEFFECT_NUMACT03, &m_anBandCount[2]);
 #ifdef K2_FIX_ENGINE_BUGS
     // A negative NumActxx would shrink the instance total below another band's own count.
-    for (int i = 0; i < 3; i++) {
+    for (i = 0; i < 3; i++) {
         if (m_anBandCount[i] < 0)
             m_anBandCount[i] = 0;
     }
@@ -634,7 +637,7 @@ int CSWCAreaOfEffectObject::LoadEffect(unsigned int nEffect) {
     m_panInstanceLength = new unsigned int[nInstances];
     m_panInstanceState  = new unsigned short[nInstances];
 
-    for (int i = 0; i < nInstances; i++) {
+    for (i = 0; i < nInstances; i++) {
         m_panInstanceState[i]  = 0;
         m_panInstanceDone[i]   = 0;
         m_panInstanceTimer[i]  = 0;
@@ -646,7 +649,7 @@ int CSWCAreaOfEffectObject::LoadEffect(unsigned int nEffect) {
 // timers by the band's step.
     int nIndex = 0;
     unsigned int nTimer = 0;
-    for (int i = 0; i < m_anBandCount[0]; i++) {
+    for (i = 0; i < m_anBandCount[0]; i++) {
         K2_ASSUME(nIndex < nInstances);   // the three bands sum to the instance count
         if (m_pModel[nIndex].LoadModel(CResRef(sModel[0]), ANIM_MODEL_BODY)) {
             m_panInstanceTimer[nIndex] = nTimer;
@@ -657,7 +660,7 @@ int CSWCAreaOfEffectObject::LoadEffect(unsigned int nEffect) {
     }
 
     nTimer = 300;
-    for (int i = 0; i < m_anBandCount[1]; i++) {
+    for (i = 0; i < m_anBandCount[1]; i++) {
         K2_ASSUME(nIndex < nInstances);   // the three bands sum to the instance count
         if (m_pModel[nIndex].LoadModel(CResRef(sModel[1]), ANIM_MODEL_BODY)) {
             m_panInstanceTimer[nIndex] = nTimer;
@@ -668,7 +671,7 @@ int CSWCAreaOfEffectObject::LoadEffect(unsigned int nEffect) {
     }
 
     nTimer = 700;
-    for (int i = 0; i < m_anBandCount[2]; i++) {
+    for (i = 0; i < m_anBandCount[2]; i++) {
         K2_ASSUME(nIndex < nInstances);   // the three bands sum to the instance count
         if (m_pModel[nIndex].LoadModel(CResRef(sModel[2]), ANIM_MODEL_BODY)) {
             m_panInstanceTimer[nIndex] = nTimer;
@@ -762,6 +765,7 @@ void CSWCAreaOfEffectObject::HideClippedInstances() {
 }
 
 void CSWCAreaOfEffectObject::StopEffect() {
+    int i;
     CExoString sCessationSound;
     // A row that carries a cessation sound plays the 2DA default instead.
     if (g_pRules->m_p2DArrays->m_pPersistentVisualEffect->GetCExoStringEntry(
@@ -781,7 +785,7 @@ void CSWCAreaOfEffectObject::StopEffect() {
     if (m_pVisualEffect)
         m_pVisualEffect->SetAnimation(3);
 
-    for (int i = 0; i < m_nInstances; i++) {
+    for (i = 0; i < m_nInstances; i++) {
         SetAnimation(3, static_cast<unsigned char>(i));
         m_panInstanceDelay[i] = 0;
     }
@@ -790,6 +794,7 @@ void CSWCAreaOfEffectObject::StopEffect() {
 }
 
 int CSWCAreaOfEffectObject::SetEnvMap(int a, int b, const CResRef& r) {
+    int i;
     CExoString sEnvMap;
     if (!m_pModel)
         return 0;
@@ -806,13 +811,14 @@ int CSWCAreaOfEffectObject::SetEnvMap(int a, int b, const CResRef& r) {
         r.CopyToString(sEnvMap);
     }
 
-    for (int i = 0; i < m_nInstances; i++) {
+    for (i = 0; i < m_nInstances; i++) {
         m_pModel[i].SetEnvMap(a, b, CResRef(sEnvMap));
     }
     return 1;
 }
 
 int CSWCAreaOfEffectObject::SetEnvMap(unsigned char nSubObject, int a, int b, const CResRef& r) {
+    int i;
     CExoString sEnvMap;
     if (nSubObject != ANIM_MODEL_BODY)
         return 0;
@@ -832,7 +838,7 @@ int CSWCAreaOfEffectObject::SetEnvMap(unsigned char nSubObject, int a, int b, co
         r.CopyToString(sEnvMap);
     }
 
-    for (int i = 0; i < m_nInstances; i++) {
+    for (i = 0; i < m_nInstances; i++) {
         m_pModel[i].SetEnvMap(a, b, CResRef(sEnvMap));
     }
     return 1;

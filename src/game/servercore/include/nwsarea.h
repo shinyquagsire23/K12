@@ -38,13 +38,13 @@ struct CSWSAreaPathPoint {
 
 // Entry of one of the two 512-element DFS transition tables, filled and probed by the 2-way
 // associative Put/Get pairs.
-struct alignas(16) CSWSAreaGridTransEntry {
+struct CSWSAreaGridTransEntry {
     int   m_nKeyX;
     int   m_nKeyY;
     int   m_nCostA;
     int   m_nCostB;
 };
-struct alignas(16) CSWSAreaPathPointTransEntry {
+struct CSWSAreaPathPointTransEntry {
     float m_fKeyX;
     float m_fKeyY;
     float m_fCostA;

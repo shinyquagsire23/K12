@@ -60,6 +60,7 @@ CExoStreamingSoundSourceInternal::CExoStreamingSoundSourceInternal(CExoSoundInte
     : m_nStreamHandle(0), m_vPosition(), m_vOcclusionPosition()
 {
     m_nChannel = static_cast<uint64_t>(-1);
+    m_nStreamHandle = 0;
     m_bLooping = 0;
     m_nPriorityGroup = PRIORITY_GROUP_STREAMS_MUSIC;
     m_pListNode = 0;
@@ -93,7 +94,8 @@ CExoStreamingSoundSourceInternal::CExoStreamingSoundSourceInternal(CExoSoundInte
 }
 #else
 // m_nStreamHandle and the two Vectors are member initializers so their zeroing precedes the body's first
-// scalar store; the occlusion vector is then zeroed again by the trailing block.
+// scalar store; the body zeroes m_nStreamHandle again beside m_nChannel, and the occlusion vector is zeroed
+// again by the trailing block.
 //
 // m_nStreamingVoiceId takes the owner's counter value before the increment.
 CExoStreamingSoundSourceInternal::CExoStreamingSoundSourceInternal(CExoSoundInternal* pSound,
@@ -101,6 +103,7 @@ CExoStreamingSoundSourceInternal::CExoStreamingSoundSourceInternal(CExoSoundInte
     : m_nStreamHandle(0), m_vPosition(), m_vOcclusionPosition()
 {
     m_nChannel = -1;
+    m_nStreamHandle = 0;
     m_nType = nType;
     m_bLooping = 0;
     m_nPriorityGroup = PRIORITY_GROUP_STREAMS_MUSIC;
@@ -207,7 +210,7 @@ int CExoStreamingSoundSourceInternal::GetWithinRangeOfListener()
 
 // Only a live 3D channel fades. The fade is recorded as a timestamp and a duration: the current
 // low-resolution timer and the requested millisecond count.
-void CExoStreamingSoundSourceInternal::FadeAndStop(unsigned int nMilliseconds)
+void CExoStreamingSoundSourceInternal::FadeAndStop(uint32_l_t nMilliseconds)
 {
     if (IsPlaying())
     {
@@ -243,7 +246,7 @@ void CExoStreamingSoundSourceInternal::Pause()
     if (sResRefName.CompareNoCase("evil_ending") == 0
         || g_pAppManager->m_pClientExoApp->GetCreditSequenceInProgress())
     {
-        if (IsPlaying())
+        if (m_pSound->m_bInitialized && m_nChannel != static_cast<decltype(m_nChannel)>(-1) && IsPlaying())
         {
             m_pAudioSystem->PauseChannel(m_nChannel);
             m_nPlaybackPosition = m_pAudioSystem->GetChannelPlaybackPosition(m_nChannel);
@@ -344,6 +347,7 @@ void CExoStreamingSoundSourceInternal::SetVolume(unsigned char nVolume, int a, f
 int CExoStreamingSoundSourceInternal::Play(const CResRef& resRef, unsigned short a, int b, int c,
                                            int d)
 {
+    int i;
     K2_UNUSED(d);
     if (m_nChannel == static_cast<uint64_t>(-1) || resRef != m_resRef)
     {
@@ -367,11 +371,11 @@ int CExoStreamingSoundSourceInternal::Play(const CResRef& resRef, unsigned short
                 && m_sStreamPath[1] != '_')
             {
                 char szArea[6];
-                for (int i = 0; i < 5; i++)
+                for (i = 0; i < 5; i++)
                     szArea[i] = m_sStreamPath[i + 1];
                 szArea[5] = 0;
                 char szSpeaker[7];
-                for (int i = 0; i < 6; i++)
+                for (i = 0; i < 6; i++)
                     szSpeaker[i] = m_sStreamPath[i + 6];
                 szSpeaker[6] = 0;
                 m_sStreamPath.Format(const_cast<char*>("HD0:STREAMWAVES\\%s\\%s\\%s"), szArea, szSpeaker, m_sStreamPath.CStr());
@@ -479,6 +483,7 @@ int CExoStreamingSoundSourceInternal::Play(const CResRef& resRef, unsigned short
 int CExoStreamingSoundSourceInternal::Play(const CResRef& resRef, unsigned short a, int b, int c,
                                            int d)
 {
+    int i;
     K2_UNUSED(d);
     if (m_nChannel == -1 || resRef != m_resRef)
     {
@@ -490,7 +495,7 @@ int CExoStreamingSoundSourceInternal::Play(const CResRef& resRef, unsigned short
         m_nResType = a;
         resRef.CopyToString(m_sStreamPath);
 
-        for (int i = 0; i < 16; i++)
+        for (i = 0; i < 16; i++)
             m_asOverridePaths[i] = "";
 
         const char* pszOverride;
@@ -499,7 +504,7 @@ int CExoStreamingSoundSourceInternal::Play(const CResRef& resRef, unsigned short
         {
             if (b == 0)
             {
-                for (int i = 0; (pszOverride = GetOverridePath(i, true)) != 0; i++)
+                for (i = 0; (pszOverride = GetOverridePath(i, true)) != 0; i++)
                 {
                     char szPath[PATH_BUFFER_SIZE];
                     FormatName(szPath, sizeof(szPath), "%s\\streamsounds\\%s", pszOverride,
@@ -514,7 +519,7 @@ int CExoStreamingSoundSourceInternal::Play(const CResRef& resRef, unsigned short
                 if (nLen != 0)
                 {
                     char szFirst[4];
-                    for (int i = 0; i < 3; i++)
+                    for (i = 0; i < 3; i++)
                         szFirst[i] = m_sStreamPath[i];
                     szFirst[3] = 0;
 
@@ -544,7 +549,7 @@ int CExoStreamingSoundSourceInternal::Play(const CResRef& resRef, unsigned short
 
                         m_sStreamPath.Format(const_cast<char*>("HD0:STREAMVOICE\\%s\\%s\\%s"), szFirst, szMid,
                                         m_sStreamPath.CStr());
-                        for (int i = 0; (pszOverride = GetOverridePath(i, true)) != 0; i++)
+                        for (i = 0; (pszOverride = GetOverridePath(i, true)) != 0; i++)
                         {
                             char szPath[PATH_BUFFER_SIZE];
                             FormatName(szPath, sizeof(szPath), "%s\\streamvoice\\%s\\%s\\%s",
@@ -565,7 +570,7 @@ int CExoStreamingSoundSourceInternal::Play(const CResRef& resRef, unsigned short
         else
         {
             m_sStreamPath.Format(const_cast<char*>("HD0:STREAMMUSIC\\%s"), m_sStreamPath.CStr());
-            for (int i = 0; (pszOverride = GetOverridePath(i, true)) != 0; i++)
+            for (i = 0; (pszOverride = GetOverridePath(i, true)) != 0; i++)
             {
                 char szPath[PATH_BUFFER_SIZE];
                 FormatName(szPath, sizeof(szPath), "%s\\streammusic\\%s", pszOverride,
@@ -576,7 +581,7 @@ int CExoStreamingSoundSourceInternal::Play(const CResRef& resRef, unsigned short
 
     ResolvePaths:
         m_sStreamPath = g_pExoBase->m_pAliasList->ResolveFileName(m_sStreamPath, a);
-        for (int i = 0; i < 16; i++)
+        for (i = 0; i < 16; i++)
         {
             if (m_asOverridePaths[i] != "")
                 m_asOverridePaths[i] = g_pExoBase->m_pAliasList->ResolveFileName(m_asOverridePaths[i], a);

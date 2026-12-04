@@ -85,6 +85,7 @@ void CSWVarTable::SaveVarTable(CResGFF* pGFF, CResStruct* pStruct)
 
 void CSWVarTable::LoadVarTable(CResGFF* pGFF, CResStruct* pStruct)
 {
+    unsigned int i;
     CResStruct sStruct;
     CResList   list;
     CResStruct sElement;
@@ -103,7 +104,7 @@ void CSWVarTable::LoadVarTable(CResGFF* pGFF, CResStruct* pStruct)
 
         if (static_cast<int>(nCount) >= 1)
         {
-            for (unsigned int i = 0; i < nCount; i++)
+            for (i = 0; i < nCount; i++)
             {
                 if (pGFF->GetListElement(&sElement, &list, i))
                     m_localBooleans[i] = pGFF->ReadFieldDWORD(&sElement, const_cast<char*>("Variable"), bSuccess, 0);
@@ -134,7 +135,7 @@ void CSWVarTable::LoadVarTable(CResGFF* pGFF, CResStruct* pStruct)
 
         if (static_cast<int>(nCount) >= 1)
         {
-            for (unsigned int i = 0; i < nCount; i++)
+            for (i = 0; i < nCount; i++)
             {
                 if (pGFF->GetListElement(&sElement, &list, i))
                     m_localNumbers[i] = pGFF->ReadFieldBYTE(&sElement, const_cast<char*>("Variable"), bSuccess, 0);

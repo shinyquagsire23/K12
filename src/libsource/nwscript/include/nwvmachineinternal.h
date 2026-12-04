@@ -142,6 +142,9 @@ public:
 
     int  DeleteScript(CVirtualMachineScript* pScript);
     int  PushInstructionPtr(int nValue);
+#if !KOTOR1 && defined(__arm__)  // K2 armv7 calls it from every same-TU site; the other builds inline it
+    __attribute__((noinline))
+#endif
     int  PopInstructionPtr(int* pnOut);
     void InitializeScript(CVirtualMachineScript* pScript, char* pData, int nSize);
     int  SetUpScriptSituation(CVirtualMachineScript* pSituation);

@@ -159,6 +159,7 @@ void Camera::SetViewPort(int nX, int nY, int nW, int nH)
 // Builds the view transform and the six frustum planes, then renders the scene.
 void Camera::RenderScene()
 {
+    int iVolume;
     if (m_pScene) {
         GLRender::SetPolygonRenderMode(Aurora::kFacingFrontAndBack, Aurora::kFillSolid);
         GLRender::SetMatrixMode(Aurora::kMatrixModelView2);
@@ -268,7 +269,7 @@ void Camera::RenderScene()
 #if KOTOR1  // K1 keeps the plane loop rolled
 #pragma clang loop unroll(disable)
 #endif
-        for (int iVolume = 0; iVolume < 6; iVolume++) {
+        for (iVolume = 0; iVolume < 6; iVolume++) {
             Plane& q = m_viewState.m_aViewVolumes[iVolume];
             q.normal = RotateVector(q.normal, m_qOrientation);
             q.d = q.d - dot(q.normal, m_vPosition);
@@ -298,8 +299,9 @@ done:
 // Direction of the mouse ray through the view rectangle.
 Vector Camera::MouseDir(int nMouseX, int nMouseY)
 {
+    int i;
     int nView[4];
-    for (int i = 0; i < 4; i++)
+    for (i = 0; i < 4; i++)
         nView[i] = (&m_nViewX)[i];
     if (nView[2] == 0 || nView[3] == 0)
         GLRender::GetViewPort(nView);
@@ -328,8 +330,9 @@ Vector Camera::MouseDir(int nMouseX, int nMouseY)
 
 Vector Camera::MapToScreen(Vector v, bool b)
 {
+    int i;
     int nView[4];
-    for (int i = 0; i < 4; i++)
+    for (i = 0; i < 4; i++)
         nView[i] = (&m_nViewX)[i];
     if (nView[2] == 0 || nView[3] == 0)
         GLRender::GetViewPort(nView);
@@ -401,6 +404,7 @@ void Camera::HitCheck(Vector a, Vector b, Vector* c)
 // segment from the clip planes.
 int Camera::HitCheck(int nX, int nY, Vector* pResult, CHitInfo* pInfo)
 {
+    int i;
     if (!m_pScene)
         return 0;
     if (m_fViewAngle > 0.0f) {
@@ -409,7 +413,7 @@ int Camera::HitCheck(int nX, int nY, Vector* pResult, CHitInfo* pInfo)
                                   m_vPosition + vDir * m_fClipFar, pResult, pInfo);
     }
     int nView[4];
-    for (int i = 0; i < 4; i++)
+    for (i = 0; i < 4; i++)
         nView[i] = (&m_nViewX)[i];
     if (nView[2] == 0 || nView[3] == 0)
         GLRender::GetViewPort(nView);
@@ -477,12 +481,13 @@ float Camera::HitCheckViewVolumeNearest(const Vector& vStart, const Vector& vEnd
 // furthest along cPlane. Returns false when no candidate is in front of cPlane.
 bool Camera::SceneBoundaryCheck(const Vector& vStart, const Vector& vEnd, const Plane& cPlane, Vector* pResult)
 {
+    int i;
     static const int knBoundaryPartner[4] = { 4, 5, 3, 2 };
     Plane cGround(0.0f, 0.0f, 1.0f, 0.0f);
     Vector aResults[4] = {};
     int nBest = 0;
     float fBest = 0.0f;
-    for (int i = 0; i < 4; i++) {
+    for (i = 0; i < 4; i++) {
         const Plane& qA = m_viewState.m_aViewVolumes[i + 2];
         const Plane& qB = m_viewState.m_aViewVolumes[knBoundaryPartner[i]];
         Vector vA = qA.normal;
@@ -575,10 +580,10 @@ void Camera::BeginViewAngleAnimation(float fNewAngle, float fLength, int nType)
     CameraViewAnim* p = new CameraViewAnim;
     m_pViewAnimState = p;
     p->fLength = fLength;
+    p->fElapsed = 0.0f;
     p->fNewAngle = fNewAngle;
     p->fOldAngle = m_fViewAngle;
     p->nType = nType;
-    p->fElapsed = 0.0f;
 }
 
 void Camera::EndViewAngleAnimation(bool bReset)

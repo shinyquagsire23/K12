@@ -34,7 +34,7 @@ public:
     int  AddToArea(CSWCArea* pArea, CGameObjectArray* pArray);
     void Play();
     void Stop();
-    void FadeAndStop(unsigned int nMilliseconds);
+    void FadeAndStop(uint32_l_t nMilliseconds);
 
     void ChangeVolume(int nVolume);
     void ChangePitchVariation(float fVariation);

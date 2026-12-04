@@ -1,4 +1,5 @@
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "nwcarea.h"
 #include "AURORA/aurmodel.h"
 #include "CExoArrayListImpl.h"
@@ -501,13 +502,14 @@ void CSWCArea::StopWeather(unsigned char nWeatherType)
 // EFFECTIVE (K2 armv7): one `ldr` from the stack is scheduled an instruction later than the orig's.
 int CSWCArea::SetWeather(unsigned char nWeather, float f)
 {
+    int i;
     CExoString sAnim;
 #if !KOTOR1  // K2 declares the lightning weather at function scope, K1 in the lightning block
     unsigned char nLightningWeather;
 #endif
     if (f != 0.0f) {
         if (m_nCurrentWeather != nWeather) {
-            for (int i = 0; i < 6; i++) {
+            for (i = 0; i < 6; i++) {
                 if (m_apWeatherGobs[i] != 0) { delete m_apWeatherGobs[i]; m_apWeatherGobs[i] = 0; }
             }
             switch (nWeather) {
@@ -528,7 +530,7 @@ int CSWCArea::SetWeather(unsigned char nWeather, float f)
                 m_apWeatherGobs[5] = static_cast<Gob*>(NewCAurObject(const_cast<char*>("fx_snow"), const_cast<char*>("weather"), 0, 0));
                 if (m_apWeatherGobs[5] == 0) return 0;
 #else
-                for (int i = 0; i < 6; i++) {
+                for (i = 0; i < 6; i++) {
                     m_apWeatherGobs[i] = static_cast<Gob*>(NewCAurObject(const_cast<char*>("fx_snow"), const_cast<char*>("weather"), 0, 0));
                     if (m_apWeatherGobs[i] == 0) return 0;
                     m_apWeatherGobs[i]->SetEmitterAsWeather(1);
@@ -541,7 +543,7 @@ int CSWCArea::SetWeather(unsigned char nWeather, float f)
 #else
                 {
 #endif
-                    for (int i = 0; i < 6; i++) {
+                    for (i = 0; i < 6; i++) {
                         Gob* pWeatherGob = static_cast<Gob*>(NewCAurObject(const_cast<char*>("fx_rain"), const_cast<char*>("weather"), 0, 0));
                         m_apWeatherGobs[i] = pWeatherGob;
                         if (m_apWeatherGobs[i] == 0) return 0;
@@ -554,7 +556,7 @@ int CSWCArea::SetWeather(unsigned char nWeather, float f)
             default:
                 return 0;
             }
-            for (int i = 0; i < 6; i++) {
+            for (i = 0; i < 6; i++) {
                 if (m_apWeatherGobs[i] != 0)
                     m_apWeatherGobs[i]->AttachToScene(m_pScene);
             }
@@ -587,7 +589,7 @@ int CSWCArea::SetWeather(unsigned char nWeather, float f)
             }
         }
     } else {
-        for (int i = 0; i < 6; i++) {
+        for (i = 0; i < 6; i++) {
             if (m_apWeatherGobs[i] != 0) { delete m_apWeatherGobs[i]; m_apWeatherGobs[i] = 0; }
         }
         if (m_pLightningGob != 0) { delete m_pLightningGob; m_pLightningGob = 0; }
@@ -598,7 +600,7 @@ int CSWCArea::SetWeather(unsigned char nWeather, float f)
     else if (nWeather == WEATHER_SNOW)
         sAnim = const_cast<char*>("snow");
     float fSpeed = f / 100.0f;
-    for (int i = 0; i < 6; i++) {
+    for (i = 0; i < 6; i++) {
         float fLen, fCur;
         if (m_apWeatherGobs[i] != 0) {
             m_apWeatherGobs[i]->PlayAnimation(static_cast<char*>(sAnim.CStr()), 0.0f, AnimRun::kAnimRemove, 0.0f);
@@ -622,25 +624,22 @@ void CSWCArea::UnloadArea()
     AurGrassClearInfo();
     ClearTilePathNodes();
     m_triggerIdList.SetSize(0);
-    for (int i = 0; i < 6; i++) {
+    int i;
+    for (i = 0; i < 6; i++) {
         if (m_apWeatherGobs[i] != 0) { delete m_apWeatherGobs[i]; m_apWeatherGobs[i] = 0; }
     }
     CGameObjectArray* pArray = g_pAppManager->m_pClientExoApp->GetGameObjectArray();
     CClientAIMaster* pAIMaster = g_pAppManager->m_pClientExoApp->GetClientAIMaster();
     int nSounds = m_soundObjectIdList.m_count;
-    if (nSounds > 0) {
-        int i = 0;
-        do {
-            CSWCSoundObject* pSound = g_pAppManager->m_pClientExoApp->GetSoundObjectByGameObjectID(
-                m_soundObjectIdList.m_pArray[i]);
-            if (pSound != 0) {
-                pSound->Stop();
-                pAIMaster->RemoveObject(static_cast<CSWCObject*>(pSound));
-                pArray->Delete(m_soundObjectIdList.m_pArray[i]);
-                delete pSound;
-            }
-            i++;
-        } while (i != nSounds);
+    for (int i = 0; i < nSounds; i++) {
+        CSWCSoundObject* pSound = g_pAppManager->m_pClientExoApp->GetSoundObjectByGameObjectID(
+            m_soundObjectIdList.m_pArray[i]);
+        if (pSound != 0) {
+            pSound->Stop();
+            pAIMaster->RemoveObject(static_cast<CSWCObject*>(pSound));
+            pArray->Delete(m_soundObjectIdList.m_pArray[i]);
+            delete pSound;
+        }
     }
     m_soundObjectIdList.SetSize(0);
     if (m_pAmbientSound != 0)
@@ -681,7 +680,7 @@ void CSWCArea::UnloadArea()
             m_placeableObjectLights.DelIndex(i);
         }
     }
-    for (int i = m_staticPlaceableIdList.m_count - 1; i >= 0; i--) {
+    for (i = m_staticPlaceableIdList.m_count - 1; i >= 0; i--) {
         CGameObject* pObj;
         CGameObjectArray* pArr = g_pAppManager->m_pClientExoApp->GetGameObjectArray();
         if (pArr->Delete(m_staticPlaceableIdList.m_pArray[i], &pObj) == CGameObjectArray::SUCCESS &&
@@ -874,7 +873,8 @@ void CSWCArea::StartSounds()
 
 void CSWCArea::DisplayAllTriggers(int b)
 {
-    for (int i = m_triggerIdList.m_count - 1; i >= 0; i--) {
+    int i;
+    for (i = m_triggerIdList.m_count - 1; i >= 0; i--) {
         CSWCTrigger* pTrigger = g_pAppManager->m_pClientExoApp->GetTriggerByGameObjectID(
             m_triggerIdList.m_pArray[i]);
         pTrigger->SpecialDisplayTrigger(b);
@@ -1027,6 +1027,7 @@ struct CSWCAreaVec3 {
 // animates the scene and drains the emitter list awaiting deletion.
 void CSWCArea::Update(float deltaTime)
 {
+    int i;
     CWorldTimer* pTimer = g_pAppManager->m_pClientExoApp->GetWorldTimer();
     unsigned int nDay, nTime;
     pTimer->GetWorldTime(&nDay, &nTime);
@@ -1083,24 +1084,24 @@ void CSWCArea::Update(float deltaTime)
         K1_WEATHER_GOB(5, 2.0f, 1.0f, - 5.0f)
 #undef K1_WEATHER_GOB
         if (m_pLightningGob != 0) {
-            bool bDo;
+            int bDo;
             if (m_fLightningFlashTime == 0.0f) {
-                bDo = true;
+                bDo = 1;
             } else if (m_fLightningFlashTime <= fDelta) {
                 m_fLightningFlashTime = 0.0f;
                 SetLightningDone();
-                bDo = true;
+                bDo = 1;
             } else {
                 m_fLightningFlashTime = m_fLightningFlashTime - fDelta;
-                bDo = false;
+                bDo = 0;
             }
-            bool bStrike = bDo;
+            int bStrike = bDo;
             if (m_fLightningDelay != 0.0f) {
                 if (m_fLightningDelay <= fDelta) {
                     m_fLightningDelay = 0.0f;
                 } else {
                     m_fLightningDelay = m_fLightningDelay - fDelta;
-                    bStrike = false;
+                    bStrike = 0;
                 }
             }
             if (bStrike) {
@@ -1149,7 +1150,7 @@ void CSWCArea::Update(float deltaTime)
         char cDisable = 0;
 #if !KOTOR1
         if (GetServerArea() != 0) {
-            bool bHasWeather = m_apWeatherGobs[0] != 0 || m_apWeatherGobs[1] != 0 ||
+            int bHasWeather = m_apWeatherGobs[0] != 0 || m_apWeatherGobs[1] != 0 ||
                                m_apWeatherGobs[2] != 0 || m_apWeatherGobs[3] != 0 ||
                                m_apWeatherGobs[4] != 0 || m_apWeatherGobs[5] != 0;
             cDisable = m_pServerArea->GetRoomDisableWeather(vPos);
@@ -1161,7 +1162,8 @@ void CSWCArea::Update(float deltaTime)
             }
         }
 #endif
-        Vector vCamPos = pCamera->GetPosition();
+        Vector vCamPos;
+        vCamPos = pCamera->GetPosition();
         // The camera's forward axis (rotated +Z), projected onto the ground plane and normalized:
         // the emitters' placement frame.
         vDir = pCamera->GetOrientation().zdir();
@@ -1182,7 +1184,7 @@ void CSWCArea::Update(float deltaTime)
         float fRightX = vDir.y - fZero;
         float fRightY = fZero - vDir.x;
         float fBaseZ = vPos.z + 8.0f;
-        for (int i = 0; i < 6; i++) {
+        for (i = 0; i < 6; i++) {
             if (m_apWeatherGobs[i] != 0) {
                 m_apWeatherGobs[i]->SetOrientation(YawPitchRoll(Yaw(vDir), 0.0f, 0.0f));
                 const CSWCAreaVec3& off = s_weatherOffsets[i];
@@ -1198,24 +1200,24 @@ void CSWCArea::Update(float deltaTime)
         if (m_pLightningGob == 0)
             goto weatherDone;
         {
-            bool bDo;
+            int bDo;
             if (m_fLightningFlashTime == 0.0f) {
-                bDo = true;
+                bDo = 1;
             } else if (m_fLightningFlashTime <= fDelta) {
                 m_fLightningFlashTime = 0.0f;
                 SetLightningDone();
-                bDo = true;
+                bDo = 1;
             } else {
                 m_fLightningFlashTime = m_fLightningFlashTime - fDelta;
-                bDo = false;
+                bDo = 0;
             }
-            bool bStrike = bDo;
+            int bStrike = bDo;
             if (m_fLightningDelay != 0.0f) {
                 if (m_fLightningDelay <= fDelta) {
                     m_fLightningDelay = 0.0f;
                 } else {
                     m_fLightningDelay = m_fLightningDelay - fDelta;
-                    bStrike = false;
+                    bStrike = 0;
                 }
             }
             if (bStrike) {
@@ -1312,7 +1314,7 @@ weatherDone:;
     if (m_pMiniGame != 0)
         m_pMiniGame->Update(deltaTime);
 #if !KOTOR1
-    for (int i = m_toBeDeletedEmitters.m_count; i > 0; i--) {
+    for (i = m_toBeDeletedEmitters.m_count; i > 0; i--) {
         Gob* pEmitter = static_cast<Gob*>(m_toBeDeletedEmitters.m_pData[i - 1]);
         if (pEmitter != 0) {
             // The live-particle count belongs to PartEmitter, not to Part, so the part is
@@ -1540,7 +1542,8 @@ void CSWCArea::ClearAllMapPins()
 
 void CSWCArea::ChangeTriggerDisplay(int b)
 {
-    for (int i = m_triggerIdList.m_count - 1; i >= 0; i--) {
+    int i;
+    for (i = m_triggerIdList.m_count - 1; i >= 0; i--) {
         CSWCTrigger* pTrigger = g_pAppManager->m_pClientExoApp->GetTriggerByGameObjectID(
             m_triggerIdList.m_pArray[i]);
         if (pTrigger == 0)
@@ -1890,7 +1893,7 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
     }
 
     unsigned short nLights = pMsg->ReadWORD(16);
-    for (unsigned short i = 0; i < nLights; i++) {
+    for (int i = 0; i < nLights; i++) {
         unsigned long long objId = pMsg->ReadOBJECTIDClient();
 #if KOTOR1  // K1: the placeable appearance id is a BYTE on the wire
         unsigned char nPlaceableId = pMsg->ReadBYTE(8);
@@ -1908,7 +1911,7 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
     }
 
     unsigned short nStatics = pMsg->ReadWORD(16);
-    for (unsigned short i = 0; i < nStatics; i++) {
+    for (int i = 0; i < nStatics; i++) {
         unsigned long long objId = pMsg->ReadOBJECTIDClient();
 #if KOTOR1
         unsigned char nPlaceableId = pMsg->ReadBYTE(8);

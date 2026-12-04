@@ -8,7 +8,7 @@ struct CSWSCreatureAppearanceInfo {
     struct ItemIdPair { unsigned long long m_a, m_b; };
     ItemIdPair         m_itemId[2];
 
-    unsigned short     m_headId;
+    unsigned short     m_nAppearanceType;
     unsigned char      m_nPhenotype;
     unsigned char      m_nGender;
     unsigned char      m_nColorSkin;
@@ -480,7 +480,7 @@ public:
     unsigned short        m_nAIState;
     unsigned char         m_nAIStateAction;
     char                  _pad16e3[0x16e4-0x16e3];
-    int                   m_oidAIStateTarget;
+    unsigned int          m_oidAIStateTarget;
     unsigned char         m_nReserved12;
     char                  _pad16e9[0x16ec-0x16e9];
     unsigned int          m_activityFlags;
@@ -757,8 +757,17 @@ public:
     // Shoves nearby friendly creatures off the mover's line. Returns nonzero when the
     // line was cleared.
     int  BumpFriends(CSWSCreature* pOther, const Vector& pos, const Vector& target);
+#if !KOTOR1 && defined(__arm__)  // K2 armv7 calls it from every same-TU site; the other builds inline it
+    __attribute__((noinline))
+#endif
     int  IsAttackSuccessful(int a);
+#if !KOTOR1 && defined(__arm__)  // K2 armv7 calls it from every same-TU site; the other builds inline it
+    __attribute__((noinline))
+#endif
     int  IsAttackParried(int a);
+#if !KOTOR1 && defined(__arm__)  // K2 armv7 calls it from every same-TU site; the other builds inline it
+    __attribute__((noinline))
+#endif
     int  IsAttackMiss(int a);
     // Files an attack's result as m_attackResult's hit (0) / miss (1) / parried (2); any other
     // result leaves it alone.
@@ -811,6 +820,9 @@ public:
     // Weapon size relative to the wielder (-1/0/1); the off-hand penalty keys on it.
     int  GetRelativeWeaponSize(CSWSItem* pItem);
     // Whether any active blind effect is on the creature.
+#if !KOTOR1 && defined(__arm__)  // K2 armv7 calls it from every same-TU site; the other builds inline it
+    __attribute__((noinline))
+#endif
     int  GetBlind();
     // A shipped stub returning 0, since the monk unarmed rules were cut.
     int  GetUseMonkAbilities();
@@ -954,6 +966,12 @@ public:
     void SetAttemptedAttackTarget(unsigned long long a) { m_attemptedAttackTargetId = a; }
 #else
     void SetAttemptedAttackTarget(unsigned long long a);
+#endif
+    void SetBodyBag(unsigned char b) { m_bBodyBag = b; }
+#if !KOTOR1
+    void SetBonusForcePoints(int n) { m_nBonusForcePoints = n; }
+    void SetPlayerMadeCharacter(int b) { m_bPlayerMadeCharacter = b; }
+    void SetAssignedPup(int n) { m_nAssignedPup = n; }
 #endif
     int  IsInjured();
     // Whether any active effect carries the given subtype id.
@@ -1307,7 +1325,12 @@ public:
     // bElemental picks the elemental damage bits, bMaxDamage takes the die's maximum instead of
     // rolling, and bOffHand selects the off-hand attack type when the combat round has not set one.
     // nSaveType, nSaveVs and nSkill accept a wildcard; nAbility must match exactly.
-#if KOTOR1
+#if KOTOR1 && defined(K2_FIX_ENGINE_BUGS)
+    int  GetTotalEffectBonus(unsigned char nEffectType, CSWSObject* pVersus, int& nOut,
+                             int bElemental, int bMaxDamage, unsigned char nSaveType,
+                             unsigned char nSaveVs, unsigned char nSkill,
+                             unsigned char nAbility, int bOffHand, int* pOut = 0);
+#elif KOTOR1
     // K1: no trailing out-pointer.
     int  GetTotalEffectBonus(unsigned char nEffectType, CSWSObject* pVersus, int& nOut,
                              int bElemental, int bMaxDamage, unsigned char nSaveType,

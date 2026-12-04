@@ -87,9 +87,7 @@ int AurBumpMapAvailable()
         == (EXT_BGRA_BIT | ARB_MULTITEXTURE_BIT | NV_REGISTER_COMBINERS_BIT | EXT_TEXTURE_CUBE_MAP_BIT
             | GL_ARB_VERTEX_PROGRAM_BIT))
         return 1;
-    if (!AurVertexProgramsARBAvailable())
-        return 0;
-    return AurATIFragmentShaderAvailable();
+    return AurVertexProgramsARBAvailable() && AurATIFragmentShaderAvailable();
 }
 
 // AurBumpMapAvailable, gated on the render level.
@@ -348,8 +346,6 @@ char CheckExtension(char* pszName, const unsigned char* pszExtensions)
     int nNameLen = static_cast<int>(strlen(pszName));
     const char* psz = reinterpret_cast<const char*>(pszExtensions);
     const char* pszEnd = psz + strlen(psz);
-    if (psz >= pszEnd)
-        return 0;
     while (psz < pszEnd) {
         int nLen = static_cast<int>(strcspn(psz, " "));
         if (nNameLen == nLen && strncmp(pszName, psz, nLen) == 0)

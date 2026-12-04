@@ -199,16 +199,11 @@ int CRIMFile::Read(const CExoString& sFileName)
         file.Read(&m_header.m_bBlockAlign, sizeof(m_header.m_bBlockAlign), 1);
         file.Read(m_header.m_aReserved2, sizeof(m_header.m_aReserved2), 1);
 
-        if (static_cast<unsigned int>(m_header.m_nNumEntries) != 0)
+        for (unsigned int i = 0; i < static_cast<unsigned int>(m_header.m_nNumEntries); i++)
         {
-            unsigned int i = 0;
-            do
-            {
-                CRIMRes* pRes = new CRIMRes();
-                pRes->Read(file);
-                m_lResources.AddTail(pRes);
-                i++;
-            } while (i < static_cast<unsigned int>(m_header.m_nNumEntries));
+            CRIMRes* pRes = new CRIMRes();
+            pRes->Read(file);
+            m_lResources.AddTail(pRes);
         }
     }
     return 1;
@@ -232,6 +227,7 @@ int CRIMFile::WriteHeader()
 
 int CRIMFile::SetNumEntries(unsigned int nNumEntries)
 {
+    unsigned int i;
     if (m_pFile == 0)
         return 0;
 
@@ -251,7 +247,7 @@ int CRIMFile::SetNumEntries(unsigned int nNumEntries)
     // initialised.
     unsigned int nFiller = CRIM_FILLER;
     char aBlank[16];
-    for (unsigned int i = 0; i < nNumEntries; i++)
+    for (i = 0; i < nNumEntries; i++)
     {
         m_pFile->Write(aBlank, sizeof(aBlank), 1);
         m_pFile->Write(&nFiller, 4, 1);
@@ -304,6 +300,7 @@ int CRIMFile::WriteResource(const CExoString& sResRef)
 
 int CRIMFile::WriteResource(char* pszName, unsigned short nType, CRes* pRes, int bGFF)
 {
+    int i;
     CRIMRes res;
     if (m_nWriteIndex >= m_nRezCount)
         return 0;
@@ -341,7 +338,7 @@ int CRIMFile::WriteResource(char* pszName, unsigned short nType, CRes* pRes, int
         pGFF->Pack(0, 0);
         pGFF->GetTotalSize();
 
-        for (int i = 0; i < 6; i++)
+        for (i = 0; i < 6; i++)
             m_pFile->Write(&cZero, 1, 1);
 
         nRemainder = m_pFile->GetOffset();
@@ -363,7 +360,7 @@ int CRIMFile::WriteResource(char* pszName, unsigned short nType, CRes* pRes, int
 #endif
         pGFF->WriteGFFData(*m_pFile, nGFFSize);
 
-        for (int i = 0; i < 10; i++)
+        for (i = 0; i < 10; i++)
             m_pFile->Write(&cZero, 1, 1);
 
         // Then the entry itself, the name from the CExoString followed by the locals.
@@ -404,6 +401,7 @@ void CRIMFile::RecalculateOffsets()
 
 void CRIMFile::ExportFiles(const CExoString& sPath)
 {
+    unsigned int i;
     CExoString sFilePath;
     CExoLinkedListNode* pNode = m_lResources.GetHeadPos();
     CRIMRes* pRes;
@@ -411,7 +409,7 @@ void CRIMFile::ExportFiles(const CExoString& sPath)
 
     if (m_header.m_nNumEntries != 0)
     {
-        for (unsigned int i = 1; ; i++)
+        for (i = 1; ; i++)
         {
             pRes = m_lResources.GetAtPos(pNode);
             sFilePath = sPath + CExoString(pRes->m_szName);

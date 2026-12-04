@@ -53,6 +53,9 @@ struct CSWSCreatureStats_ClassInfo {
     unsigned short GetNumberKnownSpells(unsigned char nLevel);
     int           HasSpell(unsigned char nLevel, unsigned int nSpellId);
 
+#if !KOTOR1 && defined(__arm__)  // K2 armv7 calls it from the stats constructor; the other builds inline it
+    __attribute__((noinline))
+#endif
     CSWSCreatureStats_ClassInfo();
     ~CSWSCreatureStats_ClassInfo();
 
@@ -297,6 +300,13 @@ public:
     void UpdateINTModifier() { m_nINTMod = static_cast<unsigned char>(CalcStatModifier(GetINTStat())); }
     void UpdateWISModifier() { m_nWISMod = static_cast<signed char>(CalcStatModifier(GetWISStat())); }
     void UpdateCHAModifier() { m_nCHAMod = static_cast<unsigned char>(CalcStatModifier(GetCHAStat())); }
+    // The per-level modifier an NPC's saved current Force is restored with. K1 counts WIS and CHA, as its
+    // GetMaxForcePoints does; K2 counts WIS.
+#if KOTOR1
+    int GetNPCForceModifier() { return m_nWISMod + static_cast<signed char>(m_nCHAMod); }
+#else
+    int GetNPCForceModifier() { return m_nWISMod; }
+#endif
     // The base failure plus the two modifiers after it, capped at 100 (percent).
     unsigned char GetTotalArcaneSpellFailure()
     {
@@ -340,6 +350,9 @@ public:
     unsigned char GetLevel(int a);
     // The advancement record for a 0-based character level, or null for a player character or a
     // level past the end of the array.
+#if !KOTOR1 && defined(__arm__)  // K2 armv7 calls it from every same-TU site; the other builds inline it
+    __attribute__((noinline))
+#endif
     CSWLevelStats* GetLevelStats(unsigned char nLevel);
     void SetMovementRate(int rate);
     int  GetHasPowerFromItem(int nPower);
@@ -382,6 +395,9 @@ public:
     }
 #endif
     // Unlike the client class's version, this one takes a negative-levels flag.
+#if !KOTOR1 && defined(__arm__)  // K2 armv7 calls it from every same-TU site; the other builds inline it
+    __attribute__((noinline))
+#endif
     unsigned char GetClassLevel(unsigned char classIndex, int bApplyNegativeLevels);
     unsigned char GetSpellGainWithBonus(unsigned char classIndex, unsigned char spellLevel);
 
@@ -597,7 +613,7 @@ public:
     void SetTag(const CExoString& sTag);
     // Returns the class slot's caster level, its class level when classes.2da marks the class a
     // caster, otherwise 0.
-    unsigned char GetCasterLevel(unsigned char classIndex);
+    int GetCasterLevel(unsigned char classIndex);
     // Spends one use of the feat, which increments the entry's uses-spent counter; every entry
     // for the feat is bumped, not just the first match.
     void DecrementFeatRemainingUses(unsigned short nFeat);

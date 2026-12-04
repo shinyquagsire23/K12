@@ -59,8 +59,8 @@ public:
     virtual void BBox(const K2WChar* pszText, int nLen, FTPoint vLL, FTPoint vUR);
     virtual float Advance(const char* pszText, int nLen, FTPoint vPos);
     virtual float Advance(const K2WChar* pszText, int nLen, FTPoint vPos);
-    virtual void Render(const char* pszText, int nLen, FTPoint vPos, FTPoint vSpacing,
-                        int nRenderMode);
+    virtual FTPoint Render(const char* pszText, int nLen, FTPoint vPos, FTPoint vSpacing,
+                           int nRenderMode);
 
 private:
     void* m_pImpl;
@@ -296,10 +296,10 @@ float FTTextureFont::Advance(const K2WChar* pszText, int nLen, FTPoint vSpacing)
     return x;
 }
 
-void FTTextureFont::Render(const char* pszText, int nLen, FTPoint vPos, FTPoint vSpacing, int)
+FTPoint FTTextureFont::Render(const char* pszText, int nLen, FTPoint vPos, FTPoint vSpacing, int)
 {
     Impl* m = static_cast<Impl*>(m_pImpl);
-    if (!m->face || !pszText || getenv("K2_FTGL_OFF")) return;
+    if (!m->face || !pszText || getenv("K2_FTGL_OFF")) return vPos;
 
     // Glyphs are uploaded before glBegin: texture uploads cannot sit inside a begin/end pair.
     std::vector<unsigned int> cps;
@@ -359,4 +359,5 @@ void FTTextureFont::Render(const char* pszText, int nLen, FTPoint vPos, FTPoint 
     else ASLgl::glBlendFunc(static_cast<unsigned int>(m->blendSrc), static_cast<unsigned int>(m->blendDst));
     if (!texWasOn) ASLgl::glDisable(GL_TEXTURE_2D);
     if (litWasOn) ASLgl::glEnable(GL_LIGHTING);
+    return FTPoint{x, y, vPos.z};
 }

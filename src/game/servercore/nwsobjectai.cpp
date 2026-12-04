@@ -94,11 +94,9 @@ static inline __attribute__((always_inline)) Vector RotateByQuaternion(const Vec
     float xx = x * x, yy = y * y, zz = z * z;
     float xy = x * y, xz = x * z, yz = y * z;
     float wx = x * w, wy = y * w, wz = z * w;
-    Vector r;
-    r.x = v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy));
-    r.y = v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx));
-    r.z = v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy)));
-    return r;
+    return Vector(v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy)),
+                  v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx)),
+                  v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy))));
 }
 
 extern int RenderCombat;
@@ -247,12 +245,12 @@ void CSWSObject::RunActions(unsigned int nDay, unsigned int nTod, uint64_ll_t nS
                 break;
             // Placeables cast spells too (mines, emitters), through their own executor.
             case AIACTION_CAST_SPELL:
-                if (nObjectType == GAME_OBJECT_TYPE_PLACEABLE) {
-                    nResult = AsSWSPlaceable()->AIActionCastSpell(pNode);
-                } else if (nObjectType == GAME_OBJECT_TYPE_CREATURE) {
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE) {
                     nResult = AsSWSCreature()->AIActionCastSpell(pNode);
                     if (nResult == ACTION_FAILED || nResult == ACTION_COMPLETE)
                         AsSWSCreature()->m_pCombatRound->GetSpellActionPending();
+                } else if (nObjectType == GAME_OBJECT_TYPE_PLACEABLE) {
+                    nResult = AsSWSPlaceable()->AIActionCastSpell(pNode);
                 }
                 break;
             case AIACTION_WAIT_FOR_END_OF_ROUND:
@@ -494,10 +492,10 @@ void CSWSObject::RunActions(unsigned int nDay, unsigned int nTod, uint64_ll_t nS
             m_nCurrentActionId = AIACTION_NONE;
             m_nLastAIUpdateDay = nDay;
             m_nLastAIUpdateTod = nTod;
-            if (nResult == ACTION_IN_DELAY) {
-                m_actionList.AddTail(pNode);
-            } else if (nResult == ACTION_IN_PROGRESS) {
+            if (nResult == ACTION_IN_PROGRESS) {
                 m_actionList.AddHead(pNode);
+            } else if (nResult == ACTION_IN_DELAY) {
+                m_actionList.AddTail(pNode);
             } else {
                 if (GetLockOrientationToObject() != OBJECT_INVALID && nActionId != AIACTION_PHYSICAL_ATTACKS) {
                     GetLockOrientationToObject();
@@ -595,7 +593,7 @@ int CSWSObject::AIActionDoCommand(CSWSObjectActionNode* pNode) {
         bDying = pCreature->GetDeadTemp();
     }
     int bDead = GetDead();
-    if (bDying || bDead == 1)
+    if (bDying == 1 || bDead == 1)
 #endif
         return ACTION_FAILED;
     void* pSituation = pNode->m_args.m_pScriptSituation;
@@ -618,7 +616,7 @@ int CSWSObject::AIActionPauseDialog(CSWSObjectActionNode* pNode) {
         bDying = pCreature->GetDeadTemp();
     }
     int bDead = GetDead();
-    if (bDying || bDead == 1) {
+    if (bDying == 1 || bDead == 1) {
 #endif
         SetLockOrientationToObject(CGameObjectArray::INVALIDOBJID);
         return ACTION_FAILED;
@@ -643,7 +641,7 @@ int CSWSObject::AIActionResumeDialog(CSWSObjectActionNode* pNode) {
         bDying = pCreature->GetDeadTemp();
     }
     int bDead = GetDead();
-    if (bDying || bDead == 1) {
+    if (bDying == 1 || bDead == 1) {
 #endif
         SetLockOrientationToObject(CGameObjectArray::INVALIDOBJID);
         return ACTION_FAILED;
@@ -709,7 +707,7 @@ int CSWSObject::AIActionCloseDoor(CSWSObjectActionNode* pNode) {
         bDying = pCreature->GetDeadTemp();
     }
     int bDead = GetDead();
-    if (bDying || bDead == 1)
+    if (bDying == 1 || bDead == 1)
 #endif
         return ACTION_FAILED;
     if (AsSWSCreature() != 0)
@@ -764,7 +762,7 @@ int CSWSObject::AIActionOpenDoor(CSWSObjectActionNode* pNode) {
         bDying = pCreature->GetDeadTemp();
     }
     int bDead = GetDead();
-    if (bDying || bDead == 1) {
+    if (bDying == 1 || bDead == 1) {
 #endif
         m_bOpenDoorPending = 0;
         return ACTION_FAILED;
@@ -1182,6 +1180,7 @@ signalEvent:
     return ACTION_COMPLETE;
 }
 
+// EFFECTIVE (K2 armv7 40): block placement; the out-of-range feedback block sits before the epilogue in the image.
 int CSWSObject::AIActionLockObject(CSWSObjectActionNode* pNode) {
     CSWSCreature* pCreature;
 #if KOTOR1  // K1: the dying tests are GetDeadTemp() / GetIsPCDying()
@@ -1190,7 +1189,11 @@ int CSWSObject::AIActionLockObject(CSWSObjectActionNode* pNode) {
         bDying = AsSWSCreature()->GetDeadTemp();
     if (GetDead() == 1 || GetIsPCDying() == 1 || bDying == 1) {
         pCreature = AsSWSCreature();
-        goto failed;
+        if (pCreature != 0) {
+            AsSWSCreature()->StopGuiTimingBar();
+            AsSWSCreature()->m_bLockStarted = 0;
+        }
+        return ACTION_FAILED;
     }
     pCreature = AsSWSCreature();
 #else
@@ -1201,8 +1204,13 @@ int CSWSObject::AIActionLockObject(CSWSObjectActionNode* pNode) {
     }
     int bDead = GetDead();
     pCreature = AsSWSCreature();
-    if (bDying || bDead == 1)
-        goto failed;
+    if (bDying == 1 || bDead == 1) {
+        if (pCreature != 0) {
+            AsSWSCreature()->StopGuiTimingBar();
+            AsSWSCreature()->m_bLockStarted = 0;
+        }
+        return ACTION_FAILED;
+    }
 #endif
     if (pCreature != 0)
         AsSWSCreature()->ActivityManager(2);
@@ -1211,8 +1219,13 @@ int CSWSObject::AIActionLockObject(CSWSObjectActionNode* pNode) {
         CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(oidTarget);
         CSWSObject* pTarget = pObject->AsSWSObject();
         pCreature = AsSWSCreature();
-        if (pTarget == 0)
-            goto failed;
+        if (pTarget == 0) {
+            if (pCreature != 0) {
+                AsSWSCreature()->StopGuiTimingBar();
+                AsSWSCreature()->m_bLockStarted = 0;
+            }
+            return ACTION_FAILED;
+        }
         if (pCreature != 0) {
             Vector vPos;
             float fRange;
@@ -1243,8 +1256,8 @@ int CSWSObject::AIActionLockObject(CSWSObjectActionNode* pNode) {
         if (AsSWSCreature() != 0 && AsSWSCreature()->m_bLockStarted == 0) {
             // Tick 1: latch, play the animation, run the timing bar.
             AsSWSCreature()->m_bLockStarted = 1;
-            int nOne = 1;
             int nAnim;
+            int nOne = 1;
             if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
                 nAnim = SERVER_ANIMATION_UNLOCK_DOOR;
             else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
@@ -1272,27 +1285,14 @@ int CSWSObject::AIActionLockObject(CSWSObjectActionNode* pNode) {
         {
             int bDidLock;
             CScriptEvent* pEvent;
-#if !KOTOR1
-            CSWSCreature* pFbCreature;
-            unsigned short nFbMessage;
-            CSWCCMessageData* pFbData;
-#endif
             if (pTarget->AsSWSDoor() != 0) {
                 if (pTarget->AsSWSDoor()->m_bLocked != 0) {
                     if (AsSWSCreature() == 0)
                         goto returnFailed;
                     CSWCCMessageData* pData = new CSWCCMessageData();
                     pData->SetObjectID(0, pTarget->m_objectId);
-#if KOTOR1
-                    // K1: the two feedback calls are separate sites
                     AsSWSCreature()->SendFeedbackMessage(FEEDBACK_OBJECT_LOCKED, pData);
                     goto failedInner;
-#else
-                    pFbCreature = AsSWSCreature();
-                    nFbMessage = FEEDBACK_OBJECT_LOCKED;
-                    pFbData = pData;
-                    goto sendFeedback;
-#endif
                 }
                 if (pTarget->AsSWSDoor()->m_bKeyRequired != 0) {
                     pEvent = new CScriptEvent();
@@ -1309,16 +1309,8 @@ int CSWSObject::AIActionLockObject(CSWSObjectActionNode* pNode) {
                         goto returnFailed;
                     CSWCCMessageData* pData = new CSWCCMessageData();
                     pData->SetObjectID(0, pTarget->m_objectId);
-#if KOTOR1
-                    // K1: the two feedback calls are separate sites
                     AsSWSCreature()->SendFeedbackMessage(FEEDBACK_OBJECT_LOCKED, pData);
                     goto failedInner;
-#else
-                    pFbCreature = AsSWSCreature();
-                    nFbMessage = FEEDBACK_OBJECT_LOCKED;
-                    pFbData = pData;
-                    goto sendFeedback;
-#endif
                 }
                 if (pTarget->AsSWSPlaceable()->m_bKeyRequired != 0) {
                     pEvent = new CScriptEvent();
@@ -1417,17 +1409,10 @@ int CSWSObject::AIActionLockObject(CSWSObjectActionNode* pNode) {
                 0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
             if (AsSWSCreature() == 0)
                 goto returnFailed;
-#if KOTOR1
             AsSWSCreature()->SendFeedbackMessage(FEEDBACK_CANNOT_OPEN_CONVENTIONALLY, 0);
-            goto failedInner;
-#else
-            pFbCreature = AsSWSCreature();
-            nFbMessage = FEEDBACK_CANNOT_OPEN_CONVENTIONALLY;
-            pFbData = 0;
-        sendFeedback:
-            pFbCreature->SendFeedbackMessage(nFbMessage, pFbData);
-            goto failedInner;
-#endif
+            AsSWSCreature()->StopGuiTimingBar();
+            AsSWSCreature()->m_bLockStarted = 0;
+            return ACTION_FAILED;
         }
     }
 complete:
@@ -1436,9 +1421,6 @@ complete:
         AsSWSCreature()->m_bLockStarted = 0;
     }
     return ACTION_COMPLETE;
-failed:
-    if (pCreature == 0)
-        goto returnFailed;
 failedInner:
     AsSWSCreature()->StopGuiTimingBar();
     AsSWSCreature()->m_bLockStarted = 0;
@@ -1454,7 +1436,12 @@ int CSWSObject::AIActionUnlockObject(CSWSObjectActionNode* pNode) {
         bDying = AsSWSCreature()->GetDeadTemp();
     if (GetDead() == 1 || GetIsPCDying() == 1 || bDying == 1) {
         pCreature = AsSWSCreature();
-        goto failed;
+        if (pCreature != 0) {
+            AsSWSCreature()->StopGuiTimingBar();
+            AsSWSCreature()->m_bUnlockStarted = 0;
+            AsSWSCreature()->m_bActionApproachDone = 0;
+        }
+        return ACTION_FAILED;
     }
     pCreature = AsSWSCreature();
 #else
@@ -1465,8 +1452,14 @@ int CSWSObject::AIActionUnlockObject(CSWSObjectActionNode* pNode) {
     }
     int bDead = GetDead();
     pCreature = AsSWSCreature();
-    if (bDying || bDead == 1)
-        goto failed;
+    if (bDying == 1 || bDead == 1) {
+        if (pCreature != 0) {
+            AsSWSCreature()->StopGuiTimingBar();
+            AsSWSCreature()->m_bUnlockStarted = 0;
+            AsSWSCreature()->m_bActionApproachDone = 0;
+        }
+        return ACTION_FAILED;
+    }
 #endif
     if (pCreature != 0)
         AsSWSCreature()->ActivityManager(2);
@@ -1477,12 +1470,23 @@ int CSWSObject::AIActionUnlockObject(CSWSObjectActionNode* pNode) {
         CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(oidTarget);
         if (pObject == 0) {
             pCreature = AsSWSCreature();
-            goto failed;
+            if (pCreature != 0) {
+                AsSWSCreature()->StopGuiTimingBar();
+                AsSWSCreature()->m_bUnlockStarted = 0;
+                AsSWSCreature()->m_bActionApproachDone = 0;
+            }
+            return ACTION_FAILED;
         }
         CSWSObject* pTarget = pObject->AsSWSObject();
         pCreature = AsSWSCreature();
-        if (pTarget == 0)
-            goto failed;
+        if (pTarget == 0) {
+            if (pCreature != 0) {
+                AsSWSCreature()->StopGuiTimingBar();
+                AsSWSCreature()->m_bUnlockStarted = 0;
+                AsSWSCreature()->m_bActionApproachDone = 0;
+            }
+            return ACTION_FAILED;
+        }
         if (pCreature != 0) {
             Vector vPos;
             float fRange;
@@ -1852,9 +1856,6 @@ completeInner:
     AsSWSCreature()->m_bActionApproachDone = 0;
 returnComplete:
     return ACTION_COMPLETE;
-failed:
-    if (pCreature == 0)
-        goto returnFailed;
 failedInner:
     AsSWSCreature()->StopGuiTimingBar();
     // The trap-refusal path enters below StopGuiTimingBar; it refuses before the bar was started.
@@ -1865,14 +1866,19 @@ returnFailed:
     return ACTION_FAILED;
 }
 
+// EFFECTIVE (K2 armv7): the orig loads and stores the four action arguments one by one; ours clusters them into ldm / strd.
 int CSWSObject::AIActionGiveItem(CSWSObjectActionNode* pNode) {
+    unsigned long long oidItem;
+    unsigned long long oidTarget;
+    int nStackSize;
+    int bNotify;
     CSWSItem* pItem = 0;
     if (pNode->m_nNumParameters < 2)
         return ACTION_FAILED;
-    unsigned long long oidItem = pNode->m_args.m_transferItemId;
-    unsigned long long oidTarget = pNode->m_args.m_transferPeerId;
-    int nStackSize = pNode->m_args.m_giveStackSize;
-    int bNotify = pNode->m_args.m_bGiveItemNotify;
+    oidItem = pNode->m_args.m_transferItemId;
+    oidTarget = pNode->m_args.m_transferPeerId;
+    nStackSize = pNode->m_args.m_giveStackSize;
+    bNotify = pNode->m_args.m_bGiveItemNotify;
     CGameObject* pTarget = g_pAppManager->m_pServerExoApp->GetGameObject(oidTarget);
     if (pTarget == 0)
         return ACTION_FAILED;
@@ -2019,6 +2025,8 @@ int CSWSObject::AIActionPlaySound(CSWSObjectActionNode* pNode) {
     return ACTION_COMPLETE;
 }
 
+// EFFECTIVE (K2 armv7 144): register allocation; the image spills nMode / bSoundPlayed / nSoundDelay at the
+// sound-delay switch's join and addresses their m_args fields with writeback loads.
 int CSWSObject::AIActionPlayAnimation(CSWSObjectActionNode* pNode) {
 #if KOTOR1  // K1: the dying tests are GetDeadTemp() / GetIsPCDying()
     int bDying = 0;
@@ -2032,7 +2040,7 @@ int CSWSObject::AIActionPlayAnimation(CSWSObjectActionNode* pNode) {
         bDying = pCreature->GetDeadTemp();
     }
     int bDead = GetDead();
-    if (bDying || bDead == 1)
+    if (bDying == 1 || bDead == 1)
 #endif
         return ACTION_FAILED;
 
@@ -2210,8 +2218,8 @@ int CSWSObject::AIActionUseObject(CSWSObjectActionNode* pNode) {
             if (pCreature->GetIsInUseRange(oidTarget, 0.0f, 0, 0) == 0) {
                 // Out of range, so re-queue the use behind a turn and a walk.
                 Vector vPos;
-                int nOne = 1;
                 float fRange;
+                int nOne = 1;
                 pCreature->GetUseRange(oidTarget, vPos, fRange, 0, 0);
                 int nOneAgain = 1;
                 AddActionToFront(AIACTION_USE_OBJECT, pNode->m_nGroupId,

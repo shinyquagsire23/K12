@@ -7,11 +7,13 @@ unsigned int CResGFFFieldIDHash::m_nCRC32[256];
 // The standard reflected CRC-32 table builder, four lanes wide.
 void CResGFFFieldIDHash::Initialize()
 {
-    for (int i = 0; i < 256; i++)
+    int j;
+    int i;
+    for (i = 0; i < 256; i++)
     {
         unsigned int nValue = static_cast<unsigned int>(i);
 
-        for (int j = 0; j < 8; j++)
+        for (j = 0; j < 8; j++)
         {
             if (nValue & 1)
                 nValue = (nValue >> 1) ^ CRC32_POLYNOMIAL;

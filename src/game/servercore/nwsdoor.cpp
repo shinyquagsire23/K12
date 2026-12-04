@@ -99,6 +99,7 @@ void CSWSDoor::AIUpdate() {
 
 void CSWSDoor::EventHandler(unsigned int nEventType, unsigned long long nCallerId, void* pData,
                             unsigned int a4, unsigned int a5) {
+    int i;
     if (nEventType == static_cast<unsigned int>(CServerAIMaster::EVENT_FEEDBACK_MESSAGE)) {
         CSWCCMessageData* pMsg = static_cast<CSWCCMessageData*>(pData);
         if (pMsg == 0) return;
@@ -242,7 +243,7 @@ void CSWSDoor::EventHandler(unsigned int nEventType, unsigned long long nCallerI
             g_pAppManager->m_pServerExoApp->SetActionConversation(1);
             g_pAppManager->m_pServerExoApp->SetIgnoreConversationStartRange(pEvent->GetInteger(3));
             ClearMatchedExpressionStrings();
-            for (int i = 1; i < pEvent->GetInteger(0); i++) {
+            for (i = 1; i < pEvent->GetInteger(0); i++) {
                 AddMatchedExpressionString(pEvent->GetString(i));
             }
             if (m_scriptSlots[13] == "default") {
@@ -527,6 +528,12 @@ void CSWSDoor::EventHandler(unsigned int nEventType, unsigned long long nCallerI
         if (pData != 0) {
             ApplyEffect(static_cast<CGameEffect*>(pData), 0, 0);
         }
+#ifdef K2_FIX_ENGINE_BUGS
+    } else if (nEventType == static_cast<unsigned int>(CServerAIMaster::EVENT_REMOVE_EFFECT)) {
+        if (pData != 0) {
+            RemoveEffectById(*static_cast<uint64_ll_t*>(pData));
+        }
+#endif
     } else if (nEventType == static_cast<unsigned int>(CServerAIMaster::EVENT_DESTROY_OBJECT)) {
         if (m_bDestroyable != 0) {
             if (GetIsLinked()) {
@@ -746,10 +753,7 @@ CSWSObject* CSWSDoor::GetLinkedObject() {
 
 // One Vector serves as both the raw facing and the result.
 void CSWSDoor::SetOrientation(Quaternion q) {
-    m_orientation.w = q.w;
-    m_orientation.x = q.x;
-    m_orientation.y = q.y;
-    m_orientation.z = q.z;
+    m_orientation = q;
     // The rotated Y axis, the door's facing direction, flattened onto the ground plane.
     Vector axis = q.ydir();
     axis.z = 0.0f;
@@ -784,11 +788,12 @@ int CSWSDoor::NoNonWalkPolysInDoor(const Vector& a, const Vector& b, const float
 // min/max directly and later ones compare and replace per axis. Each switch arm ends in its own
 // RenderMesh, since a single one after the switch would let the arms merge.
 unsigned int CSWSDoor::GetMeshBoundingBox(Vector p1, Vector p2, Vector& outMin, Vector& outMax) {
+    int state;
     K2_UNUSED(p2);
     unsigned int result = 1;
     Vector localMin = {0.0f, 0.0f, 0.0f};
     Vector localMax = {0.0f, 0.0f, 0.0f};
-    for (int state = CSWDoorSurfaceMesh::DOOR_STATE_CLOSED; state <= CSWDoorSurfaceMesh::DOOR_STATE_OPEN2; state++) {
+    for (state = CSWDoorSurfaceMesh::DOOR_STATE_CLOSED; state <= CSWDoorSurfaceMesh::DOOR_STATE_OPEN2; state++) {
         m_meshVariants[state]->m_translation = p1;
         m_meshVariants[state]->m_rotation = m_orientation;
         result &= m_meshVariants[state]->GetMeshBoundingBox(localMin, localMax);
@@ -943,6 +948,7 @@ int CSWSDoor::LoadDoorExternal(CResGFF* pGFF, CResStruct* pStruct, int external)
 // reports a visible model.
 int CSWSDoor::LoadDoor(CResGFF* pGFF, CResStruct* pStruct, int bClampCurrentHP)
 {
+    int i;
     int bSuccess;
     m_appearance = static_cast<unsigned char>(pGFF->ReadFieldDWORD(pStruct, const_cast<char*>("Appearance"), bSuccess, m_appearance));
     m_genericType = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("GenericType"), bSuccess, m_genericType);
@@ -957,10 +963,10 @@ int CSWSDoor::LoadDoor(CResGFF* pGFF, CResStruct* pStruct, int bClampCurrentHP)
 
     short nCurrentHP = pGFF->ReadFieldSHORT(pStruct, const_cast<char*>("CurrentHP"), bSuccess,
                                              GetCurrentHitPoints(0));
-    // Two calls rather than one on a clamped local, because the argument is selected by branch.
     if (bClampCurrentHP && nCurrentHP > static_cast<short>(m_hitPoints))
-        nCurrentHP = static_cast<short>(m_hitPoints);
-    SetCurrentHitPoints(nCurrentHP);
+        SetCurrentHitPoints(static_cast<short>(m_hitPoints));
+    else
+        SetCurrentHitPoints(nCurrentHP);
 
     unsigned char bPlot = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("Invulnerable"), bSuccess, static_cast<unsigned char>(m_bPlot));
     if (bSuccess == 0)
@@ -1096,7 +1102,7 @@ int CSWSDoor::LoadDoor(CResGFF* pGFF, CResStruct* pStruct, int bClampCurrentHP)
         m_bPreciseUse = (bPreciseUse != 0);
     }
 
-    for (int i = CSWDoorSurfaceMesh::DOOR_STATE_CLOSED;
+    for (i = CSWDoorSurfaceMesh::DOOR_STATE_CLOSED;
          i <= CSWDoorSurfaceMesh::DOOR_STATE_OPEN2; i++) {
         m_meshVariants[i] = new CSWDoorSurfaceMesh();
         m_meshVariants[i]->SetDoorType(i);
@@ -1317,15 +1323,11 @@ void CSWSDoor::AddToArea(CSWSArea* pArea, float x, float y, float z, int n) {
 // same algorithm CSWSEncounter::GetInActivateArea runs over its activation polygon, with the same
 // edge walk and on-the-ray vertex special case. Returns the parity of the crossing count.
 int CSWSDoor::InDoor(Vector point) {
-    int64_t n = m_nMeshOutlinePoints;
+    float px = point.x;
+    float py = point.y;
     int count = 0;
-    if (n >= 1) {
-        float px = point.x;
-        float py = point.y;
-        unsigned last = m_nMeshOutlinePoints - 1;
-        int64_t i = 0;
-        do {
-            int64_t j = (i == last) ? 0 : i + 1;
+    for (int i = 0; i < m_nMeshOutlinePoints; i++) {
+            int j = (i == m_nMeshOutlinePoints - 1) ? 0 : i + 1;
             float nextX = m_meshOutline[j].x;
             float curX = m_meshOutline[i].x;
             if (nextX != curX) {
@@ -1339,7 +1341,7 @@ int CSWSDoor::InDoor(Vector point) {
                 if (yInt > py) {
                     bool inside;
                     if (__builtin_fabsf(dy) > __builtin_fabsf(dx)) {
-                        if (nextY > curY) inside = (yInt >= curY) && (yInt < nextY);
+                        if (nextY > curY) inside = (yInt >= curY) & (yInt < nextY);
                         else inside = (curY > nextY) && (yInt > nextY) && (yInt <= curY);
                     } else {
                         if (nextX > curX) inside = (px >= curX) && (px < nextX);
@@ -1352,8 +1354,6 @@ int CSWSDoor::InDoor(Vector point) {
                 if (m_meshOutline[j].y > py) count++;
                 else if (m_meshOutline[i].y >= py) count++;
             }
-            i++;
-        } while (i < n);
     }
     return (count % 2) == 1;
 }

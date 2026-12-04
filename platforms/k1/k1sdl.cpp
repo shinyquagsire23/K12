@@ -282,10 +282,6 @@ extern "C" int SDL_GetDisplayMode(int nDisplay, int nMode, SDL_DisplayMode* pMod
 // An event watch sees what SDL_main pumps (and what the scripted input pushes); K1's
 // CExoRawInputInternal::GetKeyboardBuffer drains it once per engine poll.
 extern "C" unsigned char k2shim_dik_from_scancode(int nScancode);   // shim/shim_dinput.cpp
-#if K2P_COV   // platforms/compat/k2cov.cpp
-extern "C" void k2cov_dump(const char* szPath);
-extern "C" void k2cov_reset(void);
-#endif
 namespace {
 std::mutex s_keyLock;
 std::vector<std::pair<unsigned char, unsigned char>> s_keyQueue;   // (DIK code, 0x80 down / 0 up)
@@ -438,7 +434,12 @@ void WriteShot(SDL_Window* pWindow, const char* szName)
 }
 } // namespace
 
+#if K2P_COV   // platforms/compat/k2cov.cpp
+extern "C" void k2cov_dump(const char* szPath);
+extern "C" void k2cov_reset(void);
+#endif
 char* FuncInterp(char* pszExpr);      // aurconsole.cpp: the console's interpreter
+int HandleWMCharMessage(unsigned short nChar);   // MacMain.cpp: a typed character
 extern float ios_gamepad_analog1X;   // k1port.cpp: the right stick, as SDL_main stores it
 extern bool gamepadConnected;
 
@@ -446,6 +447,7 @@ namespace {
 // Scripted input for unattended runs, the K1 counterpart of the KOTOR II shim's (frames counted in
 // swaps, coordinates in window pixels). K1's SDL_main reads the touch screen, so a tap is a finger:
 //   K2_INPUT=<frame>:<action>:<arg>[;...]   actions: tap:X,Y  drag:X0,Y0,X1,Y1  key:scancode  text:STR (`_` = space)
+//                                            fdn:N,X,Y  fmv:N,X,Y  fup:N,X,Y (finger N by hand: two-finger gestures)
 //                                            click:X,Y  move:X,Y (the mouse; Chromebook mode / pc UI)
 //                                            keydown:scancode / keyup:scancode (held until released)
 //                                            joy:N (raw joystick button N, as SDL_main numbers them)
@@ -458,14 +460,14 @@ namespace {
 //                   line, `+N:action:arg` delays it N frames.
 std::vector<std::pair<int, std::string>> s_queue;   // (frame, "action:arg")
 
-void PushFinger(SDL_Window* pWindow, Uint32 type, float x, float y)
+void PushFinger(SDL_Window* pWindow, Uint32 type, float x, float y, SDL_FingerID nFinger = 1)
 {
     SDL_Event e;
     memset(&e, 0, sizeof e);
     e.type = type;
     e.tfinger.timestamp = SDL_GetTicks();
     e.tfinger.touchId = 1;
-    e.tfinger.fingerId = 1;
+    e.tfinger.fingerId = nFinger;
     e.tfinger.x = x;
     e.tfinger.y = y;
     e.tfinger.pressure = 1.0f;
@@ -489,6 +491,12 @@ void DoAction(SDL_Window* pWindow, int nFrame, const std::string& sAction, const
         int x = 0, y = 0;
         sscanf(sArg.c_str(), "%d,%d", &x, &y);
         PushFinger(pWindow, sAction == "up" ? SDL_FINGERUP : SDL_FINGERMOTION, static_cast<float>(x) / w, static_cast<float>(y) / h);
+    } else if (sAction == "fdn" || sAction == "fmv" || sAction == "fup") {
+        // finger N (1, 2, ...) by hand: fdn:N,X,Y / fmv:N,X,Y / fup:N,X,Y
+        int n = 1, x = 0, y = 0;
+        sscanf(sArg.c_str(), "%d,%d,%d", &n, &x, &y);
+        PushFinger(pWindow, sAction == "fdn" ? SDL_FINGERDOWN : sAction == "fup" ? SDL_FINGERUP : SDL_FINGERMOTION,
+                   static_cast<float>(x) / w, static_cast<float>(y) / h, n);
     } else if (sAction == "drag") {
         // a finger that moves while down: down at X0,Y0, eight motion steps to X1,Y1, then up
         int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
@@ -558,15 +566,9 @@ void DoAction(SDL_Window* pWindow, int nFrame, const std::string& sAction, const
         SDL_PushEvent(&e);
         if (sAction == "key") s_queue.push_back({nFrame + 2, "keyup:" + sArg});
     } else if (sAction == "text") {
-        SDL_Event e;
-        memset(&e, 0, sizeof e);
-        e.type = SDL_TEXTINPUT;
-        e.text.windowID = SDL_GetWindowID(pWindow);
-        std::string t = sArg;
-        for (char& c : t)
-            if (c == '_') c = ' ';
-        snprintf(e.text.text, sizeof e.text.text, "%s", t.c_str());
-        SDL_PushEvent(&e);
+        // one character at a time, as SDL_main's SDL_TEXTINPUT arm hands them to the engine; pushing
+        // a synthetic SDL_TEXTINPUT crashes inside sdl2-compat's SDL3 conversion
+        for (char c : sArg) HandleWMCharMessage(static_cast<unsigned char>(c == '_' ? ' ' : c));
     } else if (sAction == "joy" || sAction == "joyup") {
         // a raw joystick button (SDL_main's gamepadButtonById numbering: 0 A, 1 B, 2 X, 3 Y,
         // 9/10 the shoulders, 11-14 the d-pad), pressed for four frames; `joy:BUTTON,PAD` presses it
@@ -716,6 +718,13 @@ void MaybeInput(SDL_Window* pWindow)
 }
 } // namespace
 
+
+// A scripted run (K2_CTL) never takes the user's pointer.
+extern "C" int SDL_SetRelativeMouseMode(SDL_bool bEnabled)
+{
+    static auto real = Real<int (*)(SDL_bool)>("SDL_SetRelativeMouseMode");
+    return getenv("K2_CTL") ? 0 : real(bEnabled);
+}
 
 namespace {
 // A pad button as SDL_main is handed it: 0 A, 1 B, 2 X, 3 Y crossed when the setting asks.

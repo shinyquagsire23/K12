@@ -13,6 +13,7 @@ static int GetTokenPair(unsigned char* pBuffer, unsigned int nSize,
 int CSWSMessage::HandleServerAdminToServerMessage(unsigned int nPlayerId, unsigned char* pMessage,
                                                   unsigned int nLength)
 {
+    int nPass;
     CExoString sOut;
     if (*pMessage != 's') return 0;
 
@@ -105,6 +106,7 @@ int CSWSMessage::HandleServerAdminToServerMessage(unsigned int nPlayerId, unsign
                     sSaveName = sOut.SubString(nSpace + 1, -1);
                     if (nSlot >= 2 && sSaveName.GetLength() >= 1)
                     {
+                        CExoString sScrap2;   // never read
                         CExoArrayList<CExoString> saveList;
                         g_pExoBase->GetDirectoryList(&saveList, CExoString("SAVES:"), RESTYPE_INVALID, 1, 0);
                         int nSlots = static_cast<int>(saveList.m_count);
@@ -155,7 +157,7 @@ int CSWSMessage::HandleServerAdminToServerMessage(unsigned int nPlayerId, unsign
                 // Say: broadcast the text to every server admin, then to every regular player. Both
                 // passes resolve the node through the player list.
                 CExoLinkedList<CSWSClient>* pList = g_pAppManager->m_pServerExoApp->GetSysAdminList();
-                for (int nPass = 0; nPass < 2; nPass++)
+                for (nPass = 0; nPass < 2; nPass++)
                 {
                     CExoLinkedListNode* pNode = pList->m_pInternal->m_pHead;
                     while (pNode != 0)

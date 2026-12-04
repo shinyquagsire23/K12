@@ -32,8 +32,10 @@ int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int siz
     unsigned char* cursor = pData;
     unsigned int remaining = size;
     float posX = 0.0f, posY = 0.0f, posZ = 0.0f;
-    float vertX = 0.0f, vertY = 0.0f, vertZ = 0.0f;
-    unsigned char state = 0;
+#if !KOTOR1
+    Vector vVert(0.0f, 0.0f, 0.0f);
+#endif
+    int state = 0;
     int gotNode = 0;
     int sawTrimesh = 0;
 
@@ -129,10 +131,14 @@ int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int siz
                 for (int i = 0; i < nVerts; i++) {
                     if (LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) == 0)
                         return 0;
-                    static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%f %f %f", &vertX, &vertY, &vertZ));
-                    m_paVertices[i].x = vertX;
-                    m_paVertices[i].y = vertY;
-                    m_paVertices[i].z = vertZ;
+#if KOTOR1
+                    Vector vert;
+                    static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%f %f %f", &vert.x, &vert.y, &vert.z));
+                    m_paVertices.Set(i, vert);
+#else
+                    static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%f %f %f", &vVert.x, &vVert.y, &vVert.z));
+                    m_paVertices[i] = vVert;
+#endif
                 }
             } else if (strncmp(reinterpret_cast<char*>(p), "faces", 5) == 0) {
                 p += 5;
@@ -151,7 +157,7 @@ int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int siz
                     int nMaterial;
                     static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%d %d %d %d %d %d %d %d", &f0, &f1, &f2, &f3,
                            &f4, &f5, &f6, &nMaterial));
-                    m_paTriMaterials.Set(i, nMaterial);
+                    m_paTriMaterials.SetPlain(i, nMaterial);
                     m_paTriVertIndices.Set(i * 3 + 0, f0);
                     m_paTriVertIndices.Set(i * 3 + 1, f1);
                     m_paTriVertIndices.Set(i * 3 + 2, f2);

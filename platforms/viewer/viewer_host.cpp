@@ -31,6 +31,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <string>
 #include <vector>
@@ -701,6 +702,20 @@ void Viewer::Build()
         if (sscanf(pszPos, "%f,%f,%f", &m_afModelPos[0], &m_afModelPos[1], &m_afModelPos[2]) == 2)
             k2view_floor_at(m_afModelPos[0], m_afModelPos[1], 100.0f, -100.0f, &m_afModelPos[2]);
         k2view_set_model_position(m_afModelPos, m_fModelFacing);
+    }
+    if (const char* pszDump = getenv("K2VIEW_DUMP")) {   // <list of resrefs>:<output directory>: each model's tree as text, then exit
+        std::string sArg = pszDump;
+        size_t nColon = sArg.rfind(':');
+        std::ifstream list(sArg.substr(0, nColon));
+        std::string sDir = sArg.substr(nColon + 1);
+        for (std::string sName; list >> sName;) {
+            size_t nKind = sName.find(':');   // lyt:AREA, dwk:DOOR, pwk:PLACEABLE: a walkmesh through the engine's converter
+            int nResult = nKind != std::string::npos
+                ? k2view_convert_walkmesh(sName.substr(0, nKind).c_str(), sName.substr(nKind + 1).c_str(), sDir.c_str())
+                : k2view_dump_model(sName.c_str(), (sDir + "/" + sName + ".txt").c_str());
+            fprintf(stderr, "k2view: dump %s %s\n", sName.c_str(), nResult == 1 ? "ok" : "FAILED");
+        }
+        std::_Exit(0);
     }
     SetModel(m_sModel);
     if (pszAnim) {

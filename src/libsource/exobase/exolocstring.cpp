@@ -70,6 +70,8 @@ int CExoLocString::Compare(const CExoLocString& other) const
     return m_nStrRef == other.m_nStrRef;
 }
 
+// EFFECTIVE (arm64 both games, K1 armv7): the image applies the `^ 1` after the inlined Compare's merge; ours
+// folds it into each return. `^ 1`, `== 0`, `!(*this == other)` and a named local give the same or worse bytes.
 int CExoLocString::operator!=(const CExoLocString& other) const
 {
     return !Compare(other);

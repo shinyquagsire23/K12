@@ -53,6 +53,7 @@ int CSWSStore::CalculateItemSellPrice(CSWSItem* pItem, unsigned long long qty) {
     return value > 1 ? value : 1;
 }
 
+// EFFECTIVE (K1): a select where the image branches to the shared return-0 block.
 int CSWSStore::CalculateItemBuyPrice(CSWSItem* pItem, unsigned long long qty) {
     K2_UNUSED(qty);
     if (pItem->m_bPlot) return 0;
@@ -183,6 +184,9 @@ int CSWSStore::LoadFromTemplate(const CResRef& resRef, int flag) {
 // descending cost order. Staged items are added back to front. SetPossessor is gated on whether
 // the last element of the GFF list was staged, not the current one.
 int CSWSStore::LoadStore(CResGFF* pGFF, CResStruct* pStruct, int flag) {
+    int idx;
+    int j;
+    unsigned int i;
     int valid;
     SetTag(pGFF->ReadFieldCExoString(pStruct, const_cast<char*>("Tag"), valid, CExoString("")));
     m_locName = pGFF->ReadFieldCExoLocString(pStruct, const_cast<char*>("LocName"), valid, CExoLocString());
@@ -194,16 +198,22 @@ int CSWSStore::LoadStore(CResGFF* pGFF, CResStruct* pStruct, int flag) {
     m_buySellFlag = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("BuySellFlag"), valid, m_buySellFlag);
 
     CResList itemList;
+    // Both images construct `items` before GetList; K2's frame wants `itemStruct` declared ahead of it, K1's in the block.
+#if !KOTOR1
+    CResStruct itemStruct;
+#endif
+    CExoArrayList<CSWSItem*> items;
     if (pGFF->GetList(&itemList, pStruct, const_cast<char*>("ItemList"))) {
-        CExoArrayList<CSWSItem*> items;
         CSWSItem* pLastItem K2_UNSET;
+#if KOTOR1
         CResStruct itemStruct;
+#endif
         unsigned int objId;
         CSWSItem* pItem;
         unsigned char infinite;
         unsigned int newCost;
         int insertIndex;
-        for (unsigned int i = 0; i < pGFF->GetListCount(&itemList); i++) {
+        for (i = 0; i < pGFF->GetListCount(&itemList); i++) {
             pGFF->GetListElement(&itemStruct, &itemList, i);
             objId = pGFF->ReadFieldDWORD(&itemStruct, const_cast<char*>("ObjectId"), valid, OBJECT_INVALID);
             if (g_pAppManager->m_pServerExoApp->GetGameObject(objId) != 0) {
@@ -224,7 +234,7 @@ int CSWSStore::LoadStore(CResGFF* pGFF, CResStruct* pStruct, int flag) {
             pItem->m_flags = static_cast<unsigned short>((pItem->m_flags & ~CSWSItem::FLAG_INFINITE) | ((infinite & 1) << 2));
             newCost = pItem->GetCost();
             insertIndex = -1;
-            for (int j = 0; j < items.m_count && insertIndex == -1; j++) {
+            for (j = 0; j < items.m_count && insertIndex == -1; j++) {
                 if (items.m_pArray[j]->GetCost() < newCost)
                     insertIndex = j;
             }
@@ -239,7 +249,8 @@ int CSWSStore::LoadStore(CResGFF* pGFF, CResStruct* pStruct, int flag) {
             pLastItem = 0;
             continue;
         }
-        for (int idx = items.m_count - 1; idx >= 0; idx--) {
+        // EFFECTIVE (K1): -O3 unswitches this loop on pLastItem (size 17); the image keeps the test inside it.
+        for (idx = items.m_count - 1; idx >= 0; idx--) {
 #if KOTOR1
             int added = AddItemToInventory(&items.m_pArray[idx]);
 #else

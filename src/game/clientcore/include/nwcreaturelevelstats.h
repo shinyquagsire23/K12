@@ -28,7 +28,13 @@ public:
     void AddFeat(unsigned short nFeat);
 
     // nClass indexes the per-class known-spell lists, of which a level has exactly one.
+#if !KOTOR1 && defined(__arm__)  // K2 armv7 calls its weak copy; the other builds inline it
+    __attribute__((noinline))
+#endif
     void AddAddedKnownSpell(unsigned char nClass, uint32_l_t nSpell) { (&m_spellsGained)[nClass].Add(nSpell); }
+#if !KOTOR1 && defined(__arm__)  // K2 armv7 calls its weak copy; the other builds inline it
+    __attribute__((noinline))
+#endif
     void AddRemovedKnownSpell(unsigned char nClass, uint32_l_t nSpell) { (&m_spellsLost)[nClass].Add(nSpell); }
 
     // The level's per-skill rank delta; both LevelUp and LevelDown call it twice per skill, once

@@ -287,35 +287,6 @@ int CSWCMessage::HandleServerToPlayerArea(unsigned char nType)
 
         pModule->m_pArea->ApplyFireAndForgetVisualEffect(nEffect, vPos);
     }
-    else if (nType == MSG_AREA_WEATHER)
-    {
-        unsigned char nWeather = ReadBYTE(8);
-        int bActive = ReadBOOL();
-#if !KOTOR1  // K1 has no intensity byte on the wire
-        unsigned char nIntensity = ReadBYTE(8);
-#endif
-
-        CSWCModule* pModule = g_pAppManager->m_pClientExoApp->GetModule();
-        if (pModule == 0)
-            return 0;
-        CSWCArea* pArea = pModule->m_pArea;
-        if (pArea == 0)
-            return 0;
-
-        if (bActive)
-        {
-            pArea->StartWeather(nWeather);
-
-#if !KOTOR1
-            if (nIntensity)
-                pArea->m_chanceRain = nIntensity;
-#endif
-        }
-        else
-        {
-            pArea->StopWeather(nWeather);
-        }
-    }
     else if (nType == MSG_AREA_CLIENT_AREA)
     {
         CSWCModule* pModule = g_pAppManager->m_pClientExoApp->GetModule();
@@ -430,6 +401,35 @@ int CSWCMessage::HandleServerToPlayerArea(unsigned char nType)
             pCreature->SetWayPoints(0, 0);
         }
     }
+    else if (nType == MSG_AREA_WEATHER)
+    {
+        unsigned char nWeather = ReadBYTE(8);
+        int bActive = ReadBOOL();
+#if !KOTOR1  // K1 has no intensity byte on the wire
+        unsigned char nIntensity = ReadBYTE(8);
+#endif
+
+        CSWCModule* pModule = g_pAppManager->m_pClientExoApp->GetModule();
+        if (pModule == 0)
+            return 0;
+        CSWCArea* pArea = pModule->m_pArea;
+        if (pArea == 0)
+            return 0;
+
+        if (bActive)
+        {
+            pArea->StartWeather(nWeather);
+
+#if !KOTOR1
+            if (nIntensity)
+                pArea->m_chanceRain = nIntensity;
+#endif
+        }
+        else
+        {
+            pArea->StopWeather(nWeather);
+        }
+    }
     else
     {
         return 0;
@@ -448,6 +448,7 @@ int CSWCMessage::HandleServerToPlayerCharacterList(unsigned char nType)
 // sound and the localized and strref variants.
 int CSWCMessage::HandleServerToPlayerChat(unsigned char nType)
 {
+    char szPlayerId[16];
     CExoString sText;
     CExoString sBubbleText;
     CResRef    rSound;
@@ -504,27 +505,6 @@ int CSWCMessage::HandleServerToPlayerChat(unsigned char nType)
 
     switch (nType)
     {
-    case MSG_CHAT_TALK_STRREF:
-    case MSG_CHAT_SHOUT_STRREF:
-    case MSG_CHAT_WHISPER_STRREF:
-    case MSG_CHAT_SERVER_TELL_STRREF:
-    {
-        // On the strref channels the text is a dialog.tlk row, not wire text.
-        {
-            STR_RES sr;
-            nStrRef = ReadDWORD(32);
-            if (nStrRef != 0xffffffff)
-            {
-                if (g_pTlkTable->Fetch(nStrRef, sr, CTlkTable::GENDER_MALE))
-                    sText = sr.text;
-            }
-            // Discarded comparison; kept only for the read.
-            static_cast<void>(sText == "");
-        }
-        sBubbleText = sText;
-        break;
-    }
-
     case MSG_CHAT_MULTI_LANGUAGE_TALK:
     case MSG_CHAT_MULTI_LANGUAGE_SHOUT:
         // The localized channel, the only one carrying a sound and a target.
@@ -563,6 +543,27 @@ int CSWCMessage::HandleServerToPlayerChat(unsigned char nType)
 
     // EFFECTIVE: both images share this arm's `~CExoString` + `sBubbleText = sText` tail with the
     // strref arm; spelled per arm (the multi arm must skip it) the two tails stay apart.
+    case MSG_CHAT_TALK_STRREF:
+    case MSG_CHAT_SHOUT_STRREF:
+    case MSG_CHAT_WHISPER_STRREF:
+    case MSG_CHAT_SERVER_TELL_STRREF:
+    {
+        // On the strref channels the text is a dialog.tlk row, not wire text.
+        {
+            STR_RES sr;
+            nStrRef = ReadDWORD(32);
+            if (nStrRef != 0xffffffff)
+            {
+                if (g_pTlkTable->Fetch(nStrRef, sr, CTlkTable::GENDER_MALE))
+                    sText = sr.text;
+            }
+            // Discarded comparison; kept only for the read.
+            static_cast<void>(sText == "");
+        }
+        sBubbleText = sText;
+        break;
+    }
+
     default:
         sText = ReadCExoString(32);
         sBubbleText = sText;
@@ -795,7 +796,6 @@ int CSWCMessage::HandleServerToPlayerChat(unsigned char nType)
     pPC = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
     if (pPlayer != 0 && pPC != 0)
     {
-        char szPlayerId[16];
         CSWCPlayer* pLocal = g_pAppManager->m_pClientExoApp->GetPlayerByGameObjectID(pPC->m_objectId);
         sSpeakerName = "";
         if (pLocal == 0 || pPlayer->m_nPlayerId != pLocal->m_nPlayerId)
@@ -1836,7 +1836,6 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Delete()
             if (pCreature->m_pArea)
             {
                 int nBodyBag;
-                int nCorpse;
 
                 int bFound = g_pRules->m_p2DArrays->m_pAppearance->GetINTEntry(
                     pCreature->m_pCreatureAppearance->m_nAppearanceId,
@@ -1844,6 +1843,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Delete()
 
                 if (bFound)
                 {
+                    int nCorpse;
                     bFound = g_pRules->m_p2DArrays->m_pBodyBag->GetINTEntry(
                         nBodyBag, CExoString("Corpse"), &nCorpse);
                     if (bFound)
@@ -2124,6 +2124,7 @@ int CSWCMessage::HandleServerToPlayerTriggerUpdate_Update(unsigned long long obj
 
 int CSWCMessage::HandleServerToPlayerTriggerUpdate_Add()
 {
+    int i;
     CExoString sName;
     CExoString sTransitionDestination;
     unsigned long long objId;
@@ -2220,7 +2221,7 @@ int CSWCMessage::HandleServerToPlayerTriggerUpdate_Add()
         pTrigger->m_nVertices = nVertices;
     }
 
-    for (int i = 0; i < nVertices; i++)
+    for (i = 0; i < nVertices; i++)
     {
         fX = ReadFLOAT(1.0f, 32);
         fY = ReadFLOAT(1.0f, 32);
@@ -2320,7 +2321,9 @@ int CSWCMessage::HandleServerToPlayerUpdate_GuiElements()
     switch (nType)
     {
         case 'A':
+            return HandleServerToPlayerUpdate_GuiRepository(nType);
         case 'B':
+            return HandleServerToPlayerUpdate_GuiRepository(nType);
         case 'R':
             return HandleServerToPlayerUpdate_GuiRepository(nType);
         case 'C':
@@ -2886,6 +2889,7 @@ int CSWCMessage::HandleServerToPlayerJournalMessage_SetQuestPicture()
 
 int CSWCMessage::HandleServerToPlayerJournalMessage_FullQuestUpdate()
 {
+    int i;
     CSWCJournal* pJournal = g_pAppManager->m_pClientExoApp->GetQuestJournal();
     SJournalEntry entry;
     int bClearAll;
@@ -2913,7 +2917,7 @@ int CSWCMessage::HandleServerToPlayerJournalMessage_FullQuestUpdate()
 
     nCount = ReadINT(32);
 
-    for (int i = 0; i < nCount; i++)
+    for (i = 0; i < nCount; i++)
     {
         nMask = ReadWORD(16);
         entry.m_sPlotId = ReadCExoString(32);
@@ -3089,10 +3093,15 @@ int CSWCMessage::HandleServerToPlayerSoundObject_ChangePosition()
 
 int CSWCMessage::HandleServerToPlayerDoorUpdate_Add()
 {
+#if KOTOR1
+    unsigned long long objId;
+#endif
     CExoString sModel;
     CExoString sName;
     CExoString sTransitionDestination;
+#if !KOTOR1
     unsigned long long objId;
+#endif
     int nVisibleModel = 1;
     CGameObjectArray* pObjectArray;
     CSWCArea* pArea;
@@ -3388,16 +3397,16 @@ int CSWCMessage::HandleServerToPlayerPlaceableUpdate_Add()
     pPlaceable->AttachToScene(pArea->m_pScene);
 
     pPlaceable->m_bPlot        = bUseable;
+    pPlaceable->m_bIgnoreHitcheck = bIgnoreHitcheck;
+    pPlaceable->m_bTrapDisarmable        = bTrapDisarmable;
     pPlaceable->m_bLockable        = bLockable;
     pPlaceable->m_bLocked        = bActionable;
 #if !KOTOR1
     pPlaceable->m_bNotBlastable        = bNotBlastable;
 #endif
+    pPlaceable->m_bReserved1        = bReserved1;
     pPlaceable->m_bHasDescription        = bHasDescription;
     pPlaceable->m_bHostileFaction        = bStatic;
-    pPlaceable->m_bIgnoreHitcheck = bIgnoreHitcheck;
-    pPlaceable->m_bReserved1        = bReserved1;
-    pPlaceable->m_bTrapDisarmable        = bTrapDisarmable;
 
     pPlaceable->SetAnimation(nAnimation, 0, 0);
 
@@ -3928,6 +3937,10 @@ int CSWCMessage::HandleServerToPlayerUpdate_GuiContainer()
 
     switch (nOperation)
     {
+        case 'P':
+            ReadBYTE(8);
+            return 0;
+
         case 'A':
         {
             unsigned char nX = ReadBYTE(8);
@@ -3972,10 +3985,6 @@ int CSWCMessage::HandleServerToPlayerUpdate_GuiContainer()
             pItem->m_nRepositoryY = nY;
             return 1;
         }
-
-        case 'P':
-            ReadBYTE(8);
-            return 0;
 
         case 'U':
         {
@@ -4675,6 +4684,7 @@ int CSWCMessage::HandleServerToPlayerCharacterDownload(unsigned char nType)
 // many bytes follow, and most kinds fall to a default that skips even the overflow check.
 int CSWCMessage::HandleServerToPlayerGuiQuickbar_SetButton(unsigned char nButton, int nMode)
 {
+    unsigned char i;
     unsigned char nLast;
     unsigned char nFirst;
 
@@ -4689,7 +4699,7 @@ int CSWCMessage::HandleServerToPlayerGuiQuickbar_SetButton(unsigned char nButton
         nFirst = 0;
     }
 
-    for (unsigned char i = nFirst; i < nLast; i++)
+    for (i = nFirst; i < nLast; i++)
     {
         unsigned char nKind = ReadBYTE(8);
 
@@ -4705,10 +4715,35 @@ int CSWCMessage::HandleServerToPlayerGuiQuickbar_SetButton(unsigned char nButton
                 break;
 
             case 3:
+                ReadINT(32);
+                if (MessageReadOverflow(1))
+                    return 0;
+                break;
+
             case 4:
+                ReadINT(32);
+                if (MessageReadOverflow(1))
+                    return 0;
+                break;
+
             case 8:
+                ReadINT(32);
+                if (MessageReadOverflow(1))
+                    return 0;
+                break;
+
             case 10:
+                ReadINT(32);
+                if (MessageReadOverflow(1))
+                    return 0;
+                break;
+
             case 37:
+                ReadINT(32);
+                if (MessageReadOverflow(1))
+                    return 0;
+                break;
+
             case 42:
                 ReadINT(32);
                 if (MessageReadOverflow(1))
@@ -4833,7 +4868,7 @@ int CSWCMessage::HandleServerToPlayerLoadBar(unsigned char nType)
 
         CClientExoApp* pApp = g_pAppManager->m_pClientExoApp;
 
-        if (nStep == CSWReentrantServerStats::STALL_EVENT_SAVE_GAME && pApp->m_pInternal->m_pLoadGameLoadBar)
+        if (pApp->m_pInternal->m_pLoadGameLoadBar && nStep == CSWReentrantServerStats::STALL_EVENT_SAVE_GAME)
         {
             pApp->m_pInternal->m_bLoadGameLoadBarActive = 1;
             return 1;
@@ -4920,11 +4955,11 @@ int CSWCMessage::HandleServerToPlayerLoadBar(unsigned char nType)
 int CSWCMessage::HandleServerToPlayerPlayerList(unsigned char nType)
 {
     CExoString sPlayerName;
+    CExoLinkedListNode* pPos;
     CExoString sUnused;
     CExoString sFirstName;
     CExoString sLastName;
     CResRef    resPortrait;
-    CExoLinkedListNode* pPos;
     CExoLinkedList<CSWCPlayer>* pList;
     unsigned char nCount;
     unsigned int nPlayerId;
@@ -5080,6 +5115,7 @@ static const uint64_t s_anDamageTypeLabels[14] = {
 
 int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
 {
+    int i;
     CExoString sOut;
     STR_RES strRes;
     CExoString sName;
@@ -5143,7 +5179,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
 
         objId = ReadOBJECTIDClient();
 
-        for (int i = 0; i < 15; i++)
+        for (i = 0; i < 15; i++)
         {
             int bPresent = ReadBOOL();
 
@@ -5208,10 +5244,16 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
             nFirst = 0;
         }
 
-        for (int i = 0; i < 15; i++)
+        for (i = 0; i < 15; i++)
         {
             switch (i)
             {
+            case 8:
+                if (nValues[8] < 0)
+                    continue;
+                g_pTlkTable->SetCustomToken(0, CExoString(nValues[8]));
+                sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_FIRE, 0, 0, 0);
+                break;
             case 3:
                 if (nValues[3] < 0)
                     continue;
@@ -5241,12 +5283,6 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[7]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_ELECTRICAL, 0, 0, 0);
-                break;
-            case 8:
-                if (nValues[8] < 0)
-                    continue;
-                g_pTlkTable->SetCustomToken(0, CExoString(nValues[8]));
-                sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_FIRE, 0, 0, 0);
                 break;
             case 9:
                 if (nValues[9] < 0)
@@ -5323,7 +5359,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         objId1 = ReadOBJECTIDClient();   // -> token 0
         objId2 = ReadOBJECTIDClient();   // -> sName / token 1
 
-        for (int i = 0; i < 15; i++)
+        for (i = 0; i < 15; i++)
         {
             int bPresent = ReadBOOL();
 
@@ -5412,10 +5448,16 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
             nFirst = 0;
         }
 
-        for (int i = 0; i < 15; i++)
+        for (i = 0; i < 15; i++)
         {
             switch (i)
             {
+            case 13:
+                if (nValues[13] < 0)
+                    continue;
+                g_pTlkTable->SetCustomToken(0, CExoString(nValues[13]));
+                sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_POISON, 0, 0, 0);
+                break;
             case 3:
                 if (nValues[3] < 0)
                     continue;
@@ -5475,12 +5517,6 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[12]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_ENERGY, 0, 0, 0);
-                break;
-            case 13:
-                if (nValues[13] < 0)
-                    continue;
-                g_pTlkTable->SetCustomToken(0, CExoString(nValues[13]));
-                sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_POISON, 0, 0, 0);
                 break;
             default:
                 continue;
@@ -7731,13 +7767,13 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
             sOut = sOut + g_pSWTlkTable->Fetch(STRREF_AUTOMATIC_MISS, 0, 0, 0) + CExoString(" ");
         }
 
-        if (nAttackType == 9)
-        {
-            sOut = sOut + g_pSWTlkTable->Fetch(STRREF_RETURNED, 0, 0, 0) + CExoString(" ");
-        }
-        else if (nAttackType == 8)
+        if (nAttackType == 8)
         {
             sOut = sOut + g_pSWTlkTable->Fetch(STRREF_DEFLECTED, 0, 0, 0) + CExoString(" ");
+        }
+        else if (nAttackType == 9)
+        {
+            sOut = sOut + g_pSWTlkTable->Fetch(STRREF_RETURNED, 0, 0, 0) + CExoString(" ");
         }
 
         if (nKind != 0)
@@ -8206,7 +8242,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         int nValues[15] = {0};
         CExoString sDamageList;
 
-        for (int i = 0; i < 14; i++)
+        for (i = 0; i < 14; i++)
         {
             if (i < 3)
             {
@@ -8248,7 +8284,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
 
         int bFirst = 1;
 
-        for (int i = 0; i < 14; i++)
+        for (i = 0; i < 14; i++)
         {
             int nDamage = nValues[i];
             uint64_t nStrRef = s_anDamageTypeLabels[i];
@@ -8812,6 +8848,9 @@ int CSWCMessage::HandleServerToPlayerMessage(unsigned char* pMessage, unsigned i
 
 int CSWCMessage::HandleServerToPlayerDebugInfo_Creature(unsigned long long objId)
 {
+    unsigned char nClassPos;
+    unsigned int i;
+    unsigned int nSlot;
     char szBuf[64];
 
 #if KOTOR1  // K1 has 18 equipment slots
@@ -8853,9 +8892,9 @@ int CSWCMessage::HandleServerToPlayerDebugInfo_Creature(unsigned long long objId
     nEquippedMask = ReadDWORD(32);
     nNumEquipped = 0;
 #if KOTOR1
-    for (unsigned int nSlot = 0; nSlot < 18; nSlot++)
+    for (nSlot = 0; nSlot < 18; nSlot++)
 #else
-    for (unsigned int nSlot = 0; nSlot < 20; nSlot++)
+    for (nSlot = 0; nSlot < 20; nSlot++)
 #endif
     {
         if (nEquippedMask & (1 << nSlot))
@@ -8872,7 +8911,7 @@ int CSWCMessage::HandleServerToPlayerDebugInfo_Creature(unsigned long long objId
     if (nNumRepositoryItems != 0)
         paRepositoryTags = new CExoString[nNumRepositoryItems];
 
-    for (unsigned int i = 0; i < nNumRepositoryItems; i++)
+    for (i = 0; i < nNumRepositoryItems; i++)
         paRepositoryTags[i] = ReadCExoString(32);
 
     if (MessageReadOverflow(1))
@@ -9116,7 +9155,7 @@ int CSWCMessage::HandleServerToPlayerDebugInfo_Creature(unsigned long long objId
 
     CExoString(nNumRepositoryItems).CStr();
 
-    for (unsigned int i = 0; i < nNumRepositoryItems; i++)
+    for (i = 0; i < nNumRepositoryItems; i++)
     {
         sLine = "    ";
         sLine = sLine + paRepositoryTags[i];
@@ -9127,7 +9166,7 @@ int CSWCMessage::HandleServerToPlayerDebugInfo_Creature(unsigned long long objId
     sLine = "KnownSpells: ";
     pGui->AppendToMsgBuffer(sLine, kMessageTypeDebug, 0);
 
-    for (unsigned char nClassPos = 0; nClassPos < pStats->m_nNumClasses; nClassPos++)
+    for (nClassPos = 0; nClassPos < pStats->m_nNumClasses; nClassPos++)
     {
         CSWClass* pClass = g_pRules->GetClass(pStats->GetClass(nClassPos));
         if (pClass == 0)
@@ -9162,7 +9201,7 @@ int CSWCMessage::HandleServerToPlayerDebugInfo_Creature(unsigned long long objId
             CExoString(pStats->GetSpellsPerDayLeft(nClassPos, 0)).CStr();
         }
 
-        for (unsigned int i = 0; i < nNumKnownSpells; i++)
+        for (i = 0; i < nNumKnownSpells; i++)
         {
             int nSpellId = pStats->GetKnownSpell(nClassPos, 0, static_cast<unsigned char>(i));
             if (g_pRules->GetSpell(nSpellId) != 0)
@@ -9286,6 +9325,7 @@ int CSWCMessage::HandleServerToPlayerDebugInfo_Placeable(unsigned long long objI
 
 int CSWCMessage::HandleServerToPlayerDebugInfo_Item(unsigned long long objId)
 {
+    int i;
     STR_RES strRes;
     CExoString sBaseName;
     CExoString sLine;
@@ -9304,7 +9344,7 @@ int CSWCMessage::HandleServerToPlayerDebugInfo_Item(unsigned long long objId)
         pnPassiveTypes = new unsigned short[nPassiveProperties];
     else
         pnPassiveTypes = 0;
-    for (int i = 0; i < nPassiveProperties; i++)
+    for (i = 0; i < nPassiveProperties; i++)
         pnPassiveTypes[i] = ReadWORD(16);
 
     if (MessageReadOverflow(1))
@@ -9353,7 +9393,7 @@ int CSWCMessage::HandleServerToPlayerDebugInfo_Item(unsigned long long objId)
 
     CExoString(pItem->m_nNumActiveProperties).CStr();
 
-    for (int i = 0; i < pItem->m_nNumActiveProperties; i++)
+    for (i = 0; i < pItem->m_nNumActiveProperties; i++)
     {
         CSWItemProperty* pProperty = pItem->GetActiveProperty(i);
         if (pProperty != 0)
@@ -9375,7 +9415,7 @@ int CSWCMessage::HandleServerToPlayerDebugInfo_Item(unsigned long long objId)
 
     CExoString(nPassiveProperties).CStr();
 
-    for (int i = 0; i < nPassiveProperties; i++)
+    for (i = 0; i < nPassiveProperties; i++)
     {
         p2DA->GetINTEntry(pnPassiveTypes[i], CExoString("STRINGREF"), &nStringRef);
         g_pTlkTable->Fetch(nStringRef, strRes, CTlkTable::GENDER_MALE);
@@ -9410,6 +9450,23 @@ int CSWCMessage::HandleServerToPlayerInventory(unsigned char nType)
 
     switch (nType)
     {
+    case MSG_INVENTORY_CONFIRM_DROP:
+    {
+        if (MessageReadOverflow(1))
+            return 0;
+        if (MessageReadUnderflow(1))
+            return 0;
+        if (pArray->GetGameObject(objId, &pObject) != CGameObjectArray::SUCCESS)
+            return 1;
+        if (pObject == 0)
+            return 1;
+        CSWCItem* pItem = static_cast<CSWCItem*>(pObject->AsSWCItem());
+        if (pItem == 0)
+            return 1;
+        pItem->PlayDropSound();
+        return 1;
+    }
+
     case MSG_INVENTORY_EQUIP:
     case MSG_INVENTORY_EQUIP_CANCEL:
     {
@@ -9607,23 +9664,6 @@ int CSWCMessage::HandleServerToPlayerInventory(unsigned char nType)
         return 1;
     }
 
-    case MSG_INVENTORY_CONFIRM_DROP:
-    {
-        if (MessageReadOverflow(1))
-            return 0;
-        if (MessageReadUnderflow(1))
-            return 0;
-        if (pArray->GetGameObject(objId, &pObject) != CGameObjectArray::SUCCESS)
-            return 1;
-        if (pObject == 0)
-            return 1;
-        CSWCItem* pItem = static_cast<CSWCItem*>(pObject->AsSWCItem());
-        if (pItem == 0)
-            return 1;
-        pItem->PlayDropSound();
-        return 1;
-    }
-
     default:
         return 0;
     }
@@ -9631,6 +9671,7 @@ int CSWCMessage::HandleServerToPlayerInventory(unsigned char nType)
 
 int CSWCMessage::HandleServerToPlayerSafeProjectileSpell()
 {
+    unsigned char i;
     unsigned long long dummyId;
     Vector vTarget;
     Vector vDirection;
@@ -9758,8 +9799,8 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileSpell()
     if (pSpell == 0)
         return 1;
 
-    Vector     vCastPos = {};
     Quaternion qCastOrientation(1.0f, 0.0f, 0.0f, 0.0f);
+    Vector     vCastPos = {};
     CResRef    resSound;
 
     vCastPos.x = vSource.x;
@@ -9853,7 +9894,7 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileSpell()
 
     // The spread type fires four more projectiles from the same cast point, each aimed along the
     // flight direction rather than the flat orientation.
-    for (unsigned char i = 0; i < 4; i++)
+    for (i = 0; i < 4; i++)
     {
         pProjectile = new CSWCProjectile();
         pProjectile->SetProjectileSpellId(nSpellId);
@@ -9907,11 +9948,11 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileProjectile()
     // trailing return sits outside of.
     if (pCreature)
     {
-        CExoString sMuzzlePart;
-
         // Seeded with the message's source position and overwritten when a muzzle node is found, so a
         // creature with no bullet node still fires from the position the server sent.
         Vector vMuzzlePos = vSource;
+
+        CExoString sMuzzlePart;
 
         // Which weapon the shot came out of, and whether the node was found on the creature's own
         // model, in which case the equipped item is never consulted.
@@ -9920,19 +9961,6 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileProjectile()
 
         switch (nHand)
         {
-        case 0:
-            if (pCreature->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1)->GetPart(const_cast<char*>("rbullet")))
-            {
-                sMuzzlePart     = "rbullet";
-                bPartOnCreature = 1;
-            }
-            else
-            {
-                sMuzzlePart = "bullethook";
-                nWeaponSlot = MSG_SLOT_RIGHT_WEAPON;
-            }
-            break;
-
         case 1:
             if (pCreature->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1)->GetPart(const_cast<char*>("lbullet")))
             {
@@ -9943,6 +9971,19 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileProjectile()
             {
                 sMuzzlePart = "bullethook";
                 nWeaponSlot = MSG_SLOT_LEFT_WEAPON;
+            }
+            break;
+
+        case 0:
+            if (pCreature->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1)->GetPart(const_cast<char*>("rbullet")))
+            {
+                sMuzzlePart     = "rbullet";
+                bPartOnCreature = 1;
+            }
+            else
+            {
+                sMuzzlePart = "bullethook";
+                nWeaponSlot = MSG_SLOT_RIGHT_WEAPON;
             }
             break;
 
@@ -9991,11 +10032,11 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileProjectile()
 
             CExoString sModelColumn;
             CExoString sModel;
-            CExoString sMuzzleFlash;
             CExoString sShotSoundColumn;
             CExoString sShotSound;
             CExoString sImpactSoundColumn;
             CExoString sImpactSound;
+            CExoString sMuzzleFlash;
 
             C2DA* pAmmo = g_pRules->m_p2DArrays->m_pAmmunitionTypes;
 
@@ -10052,7 +10093,12 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileProjectile()
                     pProjectile->m_nDeflectFlightTime = nBoltVisual;
                     pProjectile->SetDesiredTargetObject(targetId, CExoString("impact_bolt"));
 
-                    if (nShotType == 10)
+                    if (nShotType == 8)
+                    {
+                        pProjectile->m_vImpactPosition = vTarget;
+                        pProjectile->SetProjectileType(CSWCProjectile::PROJECTILE_TYPE_PARRIED);
+                    }
+                    else if (nShotType == 10)
                     {
                         // When deflected off a force shield, the shield's own 2DA row supplies a
                         // deflection radius, found by walking the Appearance_0N columns until one
@@ -10091,11 +10137,6 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileProjectile()
                         pProjectile->m_fShieldRadius   = fRadius;
                         pProjectile->SetSpawnCombatVisualOnImpact(1, 0, 0);
                         pProjectile->SetProjectileType(CSWCProjectile::PROJECTILE_TYPE_REFLECTED);
-                    }
-                    else if (nShotType == 8)
-                    {
-                        pProjectile->m_vImpactPosition = vTarget;
-                        pProjectile->SetProjectileType(CSWCProjectile::PROJECTILE_TYPE_PARRIED);
                     }
                     else
                     {
@@ -10142,6 +10183,7 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileProjectile()
 
 int CSWCMessage::HandleServerToPlayerUpdate_CharacterSheet()
 {
+    int i;
     unsigned long long objId = ReadOBJECTIDClient();
 
     CGameObject* pObject;
@@ -10185,6 +10227,12 @@ int CSWCMessage::HandleServerToPlayerUpdate_CharacterSheet()
         pStats->m_abScores[3] = nInt;
         pStats->m_abScores[4] = nWis;
         pStats->m_abScores[5] = nCha;
+        pStats->m_abScoreBonuses[0] = nStrBonus;
+        pStats->m_abScoreBonuses[1] = nDexBonus;
+        pStats->m_abScoreBonuses[2] = nConBonus;
+        pStats->m_abScoreBonuses[3] = nIntBonus;
+        pStats->m_abScoreBonuses[4] = nWisBonus;
+        pStats->m_abScoreBonuses[5] = nChaBonus;
         pStats->m_abScoresBase[0] = nStrBase;
         pStats->m_abScoresBase[1] = nDexBase;
         pStats->m_abScoresBase[2] = nConBase;
@@ -10192,12 +10240,6 @@ int CSWCMessage::HandleServerToPlayerUpdate_CharacterSheet()
         pStats->m_abScoresBase[4] = nWisBase;
         pStats->m_abScoresBase[5] = nChaBase;
         pStats->m_nDEXArmorAdjust = nDexSkillMod;
-        pStats->m_abScoreBonuses[0] = nStrBonus;
-        pStats->m_abScoreBonuses[1] = nDexBonus;
-        pStats->m_abScoreBonuses[2] = nConBonus;
-        pStats->m_abScoreBonuses[3] = nIntBonus;
-        pStats->m_abScoreBonuses[4] = nWisBonus;
-        pStats->m_abScoreBonuses[5] = nChaBonus;
     }
 
     if (nMask & MSG_CHARACTER_SHEET_FORTITUDE_SAVE) {
@@ -10282,7 +10324,7 @@ int CSWCMessage::HandleServerToPlayerUpdate_CharacterSheet()
         }
 
         unsigned char nNumAttackMods = ReadBYTE(8);
-        for (int i = 0; i != nNumAttackMods; i++) {
+        for (i = 0; i != nNumAttackMods; i++) {
             char nValue = ReadCHAR(8);
             unsigned char nType = ReadBYTE(3);
             unsigned char nClassReq;
@@ -10308,7 +10350,7 @@ int CSWCMessage::HandleServerToPlayerUpdate_CharacterSheet()
         }
 
         unsigned char nNumDamageMods = ReadBYTE(8);
-        for (int i = 0; i != nNumDamageMods; i++) {
+        for (i = 0; i != nNumDamageMods; i++) {
             char nValue = ReadCHAR(8);
             unsigned char nDamageSubType = ReadBYTE(4);
             unsigned char nType = ReadBYTE(3);
@@ -10675,7 +10717,29 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
 
                 pItem->AttachToScene(pArea->m_pScene);
 
-                if (nSlot == MSG_SLOT_BODY)
+#if KOTOR1  // K1 tests the right hand first
+                if (nSlot == MSG_SLOT_RIGHT_WEAPON)
+                {
+                    pRightHandItem = pItem;
+                    bRightHandTouched = 1;
+                }
+                else
+#endif
+                if (nSlot == MSG_SLOT_LEFT_WEAPON)
+                {
+                    pLeftHandItem = pItem;
+                    bLeftHandTouched = 1;
+                }
+#if KOTOR1  // K1 tests the head before the body
+                else if (nSlot == MSG_SLOT_HEAD)
+                {
+                    pItem->AttachToScene(NULL);
+                    appearance.core.m_oidHeadItem = oidObject;
+                    pCreature->EquipToInventorySlot(MSG_SLOT_HEAD, pItem, 0);
+                    nRebuildFlags |= kRebuildHead;
+                }
+#endif
+                else if (nSlot == MSG_SLOT_BODY)
                 {
                     // For body armour the item's model is not drawn; its six part numbers are
                     // folded into the creature's appearance instead.
@@ -10691,6 +10755,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
                     pCreature->EquipToInventorySlot(MSG_SLOT_BODY, pItem, 0);
                     nRebuildFlags |= kRebuildBody;
                 }
+#if !KOTOR1
                 else if (nSlot == MSG_SLOT_HEAD)
                 {
                     pItem->AttachToScene(NULL);
@@ -10703,11 +10768,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
                     pRightHandItem = pItem;
                     bRightHandTouched = 1;
                 }
-                else if (nSlot == MSG_SLOT_LEFT_WEAPON)
-                {
-                    pLeftHandItem = pItem;
-                    bLeftHandTouched = 1;
-                }
+#endif
             }
         }
     }
@@ -10881,6 +10942,9 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
     return 1;
 }
 
+// EFFECTIVE (K1 armv7): the feat tags test 'X', 'B', 'A' where the orig tests 'A', 'X', 'B' (same arm per tag),
+// the bit-9 stat stores reload the stats pointer per store, and the visibility flags' bit 4 is an `orr` where the orig
+// `bfi`s it (ours knows the constructor cleared it).
 int CSWCMessage::HandleServerToPlayerUpdate_PlayerInfo()
 {
     unsigned long long objId = ReadOBJECTIDClient();
@@ -11216,7 +11280,8 @@ int CSWCMessage::HandleServerToPlayerUpdate_PlayerInfo()
             unsigned char nRemaining = ReadBYTE(8);
             if (MessageReadOverflow(1))
                 return 0;
-            if (pCreature)
+            // Through void*: a compare of its own, not the function-wide one (LoopUnswitch's budget).
+            if (static_cast<void*>(pCreature))
                 pStats->SetFeatRemainingUses(nFeat, nRemaining);
         }
     }
@@ -11232,6 +11297,13 @@ int CSWCMessage::HandleServerToPlayerUpdate_PlayerInfo()
             unsigned char cTag = ReadCHAR(8);
 
             switch (cTag) {
+                case 'D':
+                    ReadWORD(16);
+                    ReadWORD(16);
+                    if (MessageReadOverflow(1))
+                        return 0;
+                    break;
+
                 case 'A': {
                     // Target types 0 and 2 carry no object id; only 4, 12 and 19 go on to the three
                     // floats, and only 4 and 19 carry a trailing spell id.
@@ -11251,13 +11323,6 @@ int CSWCMessage::HandleServerToPlayerUpdate_PlayerInfo()
                     }
                     break;
                 }
-
-                case 'D':
-                    ReadWORD(16);
-                    ReadWORD(16);
-                    if (MessageReadOverflow(1))
-                        return 0;
-                    break;
 
                 case 'S':
                     ReadWORD(16);
@@ -11328,19 +11393,23 @@ int CSWCMessage::HandleServerToPlayerUpdate_PlayerInfo()
             if (pNode == 0) {
                 pNode = new CSWVisibilityNode;
                 pNode->m_objectId = nodeId;
-                if (bA == 1)
-                    pNode->m_flags |= kVisibleSeen | kVisibleHeard;
-                else
-                    pNode->m_flags = (pNode->m_flags & ~kVisibleHeard) | ((bB & 1) << 1);
-                pNode->m_flags = (pNode->m_flags & ~kVisibleInactive) | ((bC & 1) << 4);
+                if (bA == 1) {
+                    pNode->m_bits.m_bSeen = 1;
+                    pNode->m_bits.m_bHeard = 1;
+                } else
+                    pNode->m_bits.m_bHeard = bB;
+                pNode->m_bits.m_bInactive = bC;
 
                 pCreature->m_visibilityList.Add(pNode);
             } else {
-                if (bA == 1)
-                    pNode->m_flags |= kVisibleSeen | kVisibleHeard;
-                else
-                    pNode->m_flags = (pNode->m_flags & ~(kVisibleSeen | kVisibleHeard)) | ((bA & 1) << 1) | (bB & 1);
-                pNode->m_flags = (pNode->m_flags & ~kVisibleInactive) | ((bC & 1) << 4);
+                if (bA == 1) {
+                    pNode->m_bits.m_bSeen = 1;
+                    pNode->m_bits.m_bHeard = 1;
+                } else {
+                    pNode->m_bits.m_bHeard = bA;
+                    pNode->m_bits.m_bSeen = bB;
+                }
+                pNode->m_bits.m_bInactive = bC;
             }
 
             pCreature->UpdateRelativePerception(pNode);
@@ -11400,7 +11469,7 @@ int CSWCMessage::HandleServerToPlayerUpdate_PlayerInfo()
     // the stats pointer and the rules skill bound.
     if (nMask & MSG_PLAYER_UPDATE_SKILL_RANKS) {
         K2_ASSUME(pCreature != 0);   // a null creature returned above with this bit set
-        for (unsigned short i = 0; i < g_pRules->m_nNumSkills; i++) {
+        for (int i = 0; i < g_pRules->m_nNumSkills; i++) {
             CSWCCreatureStats* pBaseStats = pCreature->m_pStats;
             char nBase = ReadCHAR(8);
             if (i < g_pRules->m_nNumSkills)
@@ -11424,19 +11493,19 @@ int CSWCMessage::HandleServerToPlayerUpdate_PlayerInfo()
     // --- bit 9: the four hit-point shorts: base, current, one unnamed, max.
     if (nMask & MSG_PLAYER_UPDATE_HIT_POINTS) {
         K2_ASSUME(pCreature != 0);   // a null creature returned above with this bit set
-        pCreature->m_pStats->m_nHitPointsBase = ReadSHORT(16);
-        pCreature->m_pStats->m_nCurrentHitPoints = ReadSHORT(16);
-        pCreature->m_pStats->m_nHitPointBonus = ReadSHORT(16);
-        pCreature->m_pStats->m_nMaxHitPoints = ReadSHORT(16);
+        pCreature->m_pStats->SetHitPointsBase(ReadSHORT(16));
+        pCreature->m_pStats->SetCurrentHitPoints(ReadSHORT(16));
+        pCreature->m_pStats->SetHitPointBonus(ReadSHORT(16));
+        pCreature->m_pStats->SetMaxHitPoints(ReadSHORT(16));
     }
 
     // --- bit 17: the four force-point shorts, max last.
     if (nMask & MSG_PLAYER_UPDATE_FORCE_POINTS) {
         K2_ASSUME(pCreature != 0);   // a null creature returned above with this bit set
-        pCreature->m_pStats->m_nForcePoints = ReadSHORT(16);
-        pCreature->m_pStats->m_nCurrentForcePoints = ReadSHORT(16);
-        pCreature->m_pStats->m_nTemporaryForcePoints = ReadSHORT(16);
-        pCreature->m_pStats->m_nMaxForcePoints = ReadSHORT(16);
+        pCreature->m_pStats->SetForcePoints(ReadSHORT(16));
+        pCreature->m_pStats->SetCurrentForcePoints(ReadSHORT(16));
+        pCreature->m_pStats->SetTemporaryForcePoints(ReadSHORT(16));
+        pCreature->m_pStats->SetMaxForcePoints(ReadSHORT(16));
     }
 
     // --- bit 14: spell-like-ability list ops. 'S' sizes the list, 'U' writes one entry.
@@ -11450,30 +11519,36 @@ int CSWCMessage::HandleServerToPlayerUpdate_PlayerInfo()
             if (MessageReadOverflow(1))
                 return 0;
 
-            if (cTag == 'U') {
-                unsigned short nIndex = ReadWORD(16);
-                int bReady = ReadBOOL();
-                unsigned char nCasterLevel = ReadBYTE(8);
-                unsigned short nSpellId = ReadWORD(16);
-                if (MessageReadOverflow(1))
-                    return 0;
-                if (!pCreature)
-                    continue;
+            switch (cTag) {
+                case 'S': {
+                    if (pCreature && pCreature->m_pSpellLikeAbilityList == 0)
+                        pCreature->CreateNewSpellLikeAbilityList();
 
-                pCreature->m_pSpellLikeAbilityList->m_pArray[nIndex].m_nReady = bReady;
-                pCreature->m_pSpellLikeAbilityList->m_pArray[nIndex].m_nCasterLevel = nCasterLevel;
-                pCreature->m_pSpellLikeAbilityList->m_pArray[nIndex].m_nSpellId = nSpellId;
-            } else if (cTag == 'S') {
-                if (pCreature && pCreature->m_pSpellLikeAbilityList == 0)
-                    pCreature->CreateNewSpellLikeAbilityList();
+                    unsigned short nSize = ReadWORD(16);
+                    if (MessageReadOverflow(1))
+                        return 0;
+                    if (!pCreature)
+                        break;
 
-                unsigned short nSize = ReadWORD(16);
-                if (MessageReadOverflow(1))
-                    return 0;
-                if (!pCreature)
-                    continue;
+                    pCreature->m_pSpellLikeAbilityList->SetSize(nSize);
+                    break;
+                }
 
-                pCreature->m_pSpellLikeAbilityList->SetSize(nSize);
+                case 'U': {
+                    unsigned short nIndex = ReadWORD(16);
+                    int bReady = ReadBOOL();
+                    unsigned char nCasterLevel = ReadBYTE(8);
+                    unsigned short nSpellId = ReadWORD(16);
+                    if (MessageReadOverflow(1))
+                        return 0;
+                    if (!pCreature)
+                        break;
+
+                    pCreature->m_pSpellLikeAbilityList->m_pArray[nIndex].m_nReady = bReady;
+                    pCreature->m_pSpellLikeAbilityList->m_pArray[nIndex].m_nCasterLevel = nCasterLevel;
+                    pCreature->m_pSpellLikeAbilityList->m_pArray[nIndex].m_nSpellId = nSpellId;
+                    break;
+                }
             }
         }
     }
@@ -11490,6 +11565,7 @@ int CSWCMessage::HandleServerToPlayerUpdate_PlayerInfo()
 int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long objId,
                                                            unsigned int nFieldMask)
 {
+    int i;
     CResRef resPortrait;
 
     // The attack list is staged into parallel arrays and only turned into a CSWCCombatAttackData
@@ -11608,7 +11684,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
         if (nAnim == SERVER_ANIMATION_ATTACK || nAnim == SERVER_ANIMATION_ATTACK_2)
         {
             nAttackCount = ReadBYTE(2);
-            for (int i = 0; i < nAttackCount; i++)
+            for (i = 0; i < nAttackCount; i++)
             {
                 aTargetId[i]    = ReadOBJECTIDClient();
                 aReaxnAnimation[i]       = ReadWORD(16);
@@ -11626,7 +11702,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
         }
 
         // The conjure and cast family carries the spell id and its target.
-        switch (static_cast<short>(nAnim))
+        switch (nAnim)
         {
         case SERVER_ANIMATION_CONJURE_1: case SERVER_ANIMATION_CONJURE_2: case SERVER_ANIMATION_CAST_1: case SERVER_ANIMATION_CAST_2: case SERVER_ANIMATION_CAST_3: case SERVER_ANIMATION_CAST_4:
         case SERVER_ANIMATION_THROW_SABER_LOOP: case SERVER_ANIMATION_POWER_ATTACK: case SERVER_ANIMATION_CONJURE_3:
@@ -11646,23 +11722,23 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
 
         // A narrower sub-family also carries what is being aimed at: 2 a world point, 1 an object,
         // anything else neither.
-        switch (static_cast<short>(nAnim))
+        switch (nAnim)
         {
         case SERVER_ANIMATION_CAST_1: case SERVER_ANIMATION_CAST_2: case SERVER_ANIMATION_CAST_3: case SERVER_ANIMATION_CAST_4: case SERVER_ANIMATION_THROW_SABER_LOOP: case SERVER_ANIMATION_POWER_ATTACK:
             nAttackKind = ReadBYTE(8);
-            if (nAttackKind == 2)
-            {
-                fAttackX = ReadFLOAT(1.0f, 32);
-                fAttackY = ReadFLOAT(1.0f, 32);
-                fAttackZ = ReadFLOAT(1.0f, 32);
-                oidAttackTarget = CGameObjectArray::INVALIDOBJID;
-            }
-            else if (nAttackKind == 1)
+            if (nAttackKind == 1)
             {
                 oidAttackTarget = ReadOBJECTIDClient();
                 fAttackX = 0.0f;
                 fAttackY = 0.0f;
                 fAttackZ = 0.0f;
+            }
+            else if (nAttackKind == 2)
+            {
+                fAttackX = ReadFLOAT(1.0f, 32);
+                fAttackY = ReadFLOAT(1.0f, 32);
+                fAttackZ = ReadFLOAT(1.0f, 32);
+                oidAttackTarget = CGameObjectArray::INVALIDOBJID;
             }
             else
             {
@@ -11743,7 +11819,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
             // The animations below keep whatever loop is already running; everything else re-arms the
             // looping animation and then re-checks how far the creature still has to walk.
             int bKeepLoop;
-            switch (static_cast<short>(nAnim))
+            switch (nAnim)
             {
             case SERVER_ANIMATION_DEAD: case SERVER_ANIMATION_DEAD_2: case SERVER_ANIMATION_LISTEN:
             case SERVER_ANIMATION_TALK_NORMAL: case SERVER_ANIMATION_TALK_PLEADING: case SERVER_ANIMATION_TALK_FORCEFUL: case SERVER_ANIMATION_TALK_LAUGHING: case SERVER_ANIMATION_TALK_SAD:
@@ -11793,14 +11869,14 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
         {
             if (nFieldMask & MSG_OBJECT_UPDATE_ANIMATION)
             {
-                switch (static_cast<short>(nAnim))
+                switch (nAnim)
                 {
                 case SERVER_ANIMATION_ATTACK:
                 case SERVER_ANIMATION_ATTACK_2:
                 {
                     CSWCCombatAttackData* pHead = new CSWCCombatAttackData;
                     CSWCCombatAttackData* pNode = pHead;
-                    for (int i = 0; i < nAttackCount; i++)
+                    for (i = 0; i < nAttackCount; i++)
                     {
                         pNode->m_attackerObjectId = objId;
                         pNode->m_nAnimationLength = aAnimationLength[i];
@@ -11829,7 +11905,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
                     // Each of these plays a fixed cast overlay and then hands the resolved spell to the
                     // fire-and-forget queue.
                     unsigned short nOverlay;
-                    switch (static_cast<short>(nAnim))
+                    switch (nAnim)
                     {
                     case SERVER_ANIMATION_CAST_1: nOverlay = SERVER_ANIMATION_CAST_1_OVERLAY; break;
                     case SERVER_ANIMATION_CAST_2: nOverlay = SERVER_ANIMATION_CAST_2_OVERLAY; break;
@@ -11882,7 +11958,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
             {
                 pCreature->SetWayPoints(0, NULL);
 #if !KOTOR1  // K1 leaves the discarded points unread on the wire
-                for (int i = 0; i < nWayPointCount; i++)
+                for (i = 0; i < nWayPointCount; i++)
                 {
                     ReadFLOAT(1.0f, 32);
                     ReadFLOAT(1.0f, 32);
@@ -11931,7 +12007,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
             if (nFieldMask & MSG_OBJECT_UPDATE_ANIMATION)
             {
                 Vector* pPoints = new Vector[nWayPointCount]();
-                for (int i = 0; i < nWayPointCount; i++)
+                for (i = 0; i < nWayPointCount; i++)
                 {
                     pPoints[i].x = ReadFLOAT(1.0f, 32);
                     pPoints[i].y = ReadFLOAT(1.0f, 32);
@@ -12021,7 +12097,7 @@ LSkipWayPoints:
                 pCreature->m_bHasWayPointSpeed = (bSkipMoving != 0) ? 1 : (pCreature->m_bHasWayPointSpeed != 0);
                 pCreature->m_fWayPointSpeed = fSkipSpeed;
             }
-            for (int i = 0; i < nSkipCount; i++)
+            for (i = 0; i < nSkipCount; i++)
             {
                 ReadFLOAT(1.0f, 32);
                 ReadFLOAT(1.0f, 32);
@@ -12053,21 +12129,7 @@ LTailMask:
         {
             // Entering or leaving stealth plays the same feedback and "sdr_invisible" cue as the
             // combat-mode arm below, but only for the local player's own creature.
-            if (bStealth == 0)
-            {
-                if (pCreature->m_nStealthState == 1)
-                {
-                    CSWCCMessageData* pData = new CSWCCMessageData;
-                    pData->SetObjectID(0, pCreature->m_objectId);
-                    g_pAppManager->m_pClientExoApp->AddFeedbackMessage(FEEDBACK_STEALTH_MODE_OFF, pData, CExoString(""));
-                    if (pCreature->m_objectId
-                            == g_pAppManager->m_pClientExoApp->GetPlayerCreatureId())
-                        g_pExoSound->Play3DOneShotSound(CResRef("sdr_invisible"),
-                            pCreature->m_position, 0.0f, PRIORITY_GROUP_GUI, 0, 0, 0.0f, 0.0f);
-                }
-                pCreature->SetStealthState(0, bStealthFeedback);
-            }
-            else if (bStealth == 1)
+            if (bStealth == 1)
             {
                 if (pCreature->m_nStealthState == 0)
                 {
@@ -12080,6 +12142,20 @@ LTailMask:
                             pCreature->m_position, 0.0f, PRIORITY_GROUP_GUI, 0, 0, 0.0f, 0.0f);
                 }
                 pCreature->SetStealthState(1, bStealthFeedback);
+            }
+            else if (bStealth == 0)
+            {
+                if (pCreature->m_nStealthState == 1)
+                {
+                    CSWCCMessageData* pData = new CSWCCMessageData;
+                    pData->SetObjectID(0, pCreature->m_objectId);
+                    g_pAppManager->m_pClientExoApp->AddFeedbackMessage(FEEDBACK_STEALTH_MODE_OFF, pData, CExoString(""));
+                    if (pCreature->m_objectId
+                            == g_pAppManager->m_pClientExoApp->GetPlayerCreatureId())
+                        g_pExoSound->Play3DOneShotSound(CResRef("sdr_invisible"),
+                            pCreature->m_position, 0.0f, PRIORITY_GROUP_GUI, 0, 0, 0.0f, 0.0f);
+                }
+                pCreature->SetStealthState(0, bStealthFeedback);
             }
         }
         if (pCreature != NULL)
@@ -12281,7 +12357,7 @@ LTailMask:
         {
             CSWVisibilityNode* pNode = 0;
             int bMissing = 1;
-            for (int i = 0; i < pCreature->m_visibilityList.m_count; i++)
+            for (i = 0; i < pCreature->m_visibilityList.m_count; i++)
             {
                 pNode = pCreature->m_visibilityList.m_pArray[i];
                 if (pNode->m_objectId == oidPlayer)
@@ -12604,7 +12680,7 @@ LTailMask:
             pStats->m_nNumClasses = nNumClasses;
         }
 
-        for (int i = 0; i < nNumClasses; i++)
+        for (i = 0; i < nNumClasses; i++)
         {
             unsigned char nClass;
             unsigned char nLevel;

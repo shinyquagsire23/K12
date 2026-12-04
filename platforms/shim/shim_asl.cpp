@@ -146,6 +146,7 @@ namespace MSG_Mac {
 // and its motion reaches GetMouseDelta through the DirectInput mouse.
 void CaptureMouse(bool bCapture)
 {
+    if (getenv("K2_CTL")) return;   // a scripted run never takes the user's pointer
 #ifndef K2_UI_TOUCH
     SDL_SetRelativeMouseMode(bCapture ? SDL_TRUE : SDL_FALSE);
 #else

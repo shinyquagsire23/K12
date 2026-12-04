@@ -375,7 +375,7 @@ private:
 #endif
     // The side deck being assembled. Row k holds the card currently placed in chosen slot k, as a
     // plain CPazaakCard (m_nCardType == -1 means empty). HandleStartDialog hands the array to
-    // m_pPazaak->m_players[0].ChooseSidedeck.
+    // m_pPazaak->m_player.ChooseSidedeck.
     CPazaakCard         m_aSidedeck[10];
     CSWGuiWagerPopup*   m_pWagerPopup;
     CSWGuiPazaakCard*   m_pDragChosen;     // the m_aChosen base

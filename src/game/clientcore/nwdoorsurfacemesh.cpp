@@ -159,7 +159,11 @@ int CSWDoorSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
                         return 1;
                     }
                     static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%f %f %f", &vert.x, &vert.y, &vert.z));
+#if KOTOR1
+                    m_paVertices.Set(i, vert);
+#else
                     m_paVertices[i] = vert;
+#endif
                 }
             } else if (strncmp(reinterpret_cast<char*>(p), "faces", 5) == 0) {
                 p += 5;
@@ -177,10 +181,17 @@ int CSWDoorSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
                     int f0, f1, f2, f3, f4, f5, f6, f7;
                     static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%d %d %d %d %d %d %d %d", &f0, &f1, &f2, &f3,
                            &f4, &f5, &f6, &f7));
+#if KOTOR1  // K1: every store goes through the aligned-pointer setter
+                    m_paTriMaterials.SetPlain(i, f7);
+                    m_paTriVertIndices.SetAt(i * 3 + 0, f0);
+                    m_paTriVertIndices.SetAt(i * 3 + 1, f1);
+                    m_paTriVertIndices.SetAt(i * 3 + 2, f2);
+#else
                     m_paTriMaterials[i] = f7;
                     m_paTriVertIndices[i * 3 + 0] = f0;
                     m_paTriVertIndices[i * 3 + 1] = f1;
                     m_paTriVertIndices[i * 3 + 2] = f2;
+#endif
                 }
             }
         }
@@ -195,6 +206,8 @@ int CSWDoorSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
     return 1;
 }
 
+// EFFECTIVE: the orig's switch tests 0 (cbz), 2, 1; ours 2, 1, 0. Else-if chains in four orders are worse (the
+// open arms stop sharing a store), and an `if (doorType == 0)` ahead of the switch is folded back into it.
 void CSWDoorSurfaceMesh::SetDoorType(int doorType) {
     m_doorType = doorType;
     switch (doorType) {

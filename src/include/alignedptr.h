@@ -15,6 +15,18 @@ static inline __attribute__((always_inline)) void* K1FortifiedMemcpy(
     return __builtin___memcpy_chk(pDst, pSrc, nSize, nDstSize);
 }
 
+// bionic's memcpy as the build's API level declares it: the fortified wrapper from API 17, the plain
+// builtin below (K1's armv7 libKOTOR.so is API 16).
+static inline __attribute__((always_inline)) void* K1BionicMemcpy(
+    void* const pDst __attribute__((pass_object_size(0))), const void* pSrc, size_t nSize)
+{
+#if !defined(K2_HOST_BUILD) && (!defined(_FORTIFY_SOURCE) || (defined(__ANDROID_API__) && __ANDROID_API__ < 17))
+    return __builtin_memcpy(pDst, pSrc, nSize);  // idiom-exempt: forwards the caller's byte count
+#else
+    return K1FortifiedMemcpy(pDst, pSrc, nSize);
+#endif
+}
+
 // K1 only: a pointer into a possibly unaligned buffer, carried with an alignment flag so elements
 // can be read and written through memcpy when the pointer is misaligned.
 template <class T>
@@ -60,20 +72,83 @@ struct CAlignedPtr {
             K1FortifiedMemcpy(reinterpret_cast<char*>(m_p), &t, sizeof(T));
         }
     }
-    void Set(int n, const T& t)
+    // Set through bionic's memcpy as the build's API level declares it (K1BionicMemcpy): the res-helper
+    // stamps' pointer store.
+    void SetPlain(const T& t)
     {
         if (m_bAligned) {
-            m_p[n] = t;
+            *m_p = t;
         } else {
-            K1FortifiedMemcpy(reinterpret_cast<char*>(m_p + n), &t, sizeof(T));
+            K1BionicMemcpy(reinterpret_cast<char*>(m_p), &t, sizeof(T));
+        }
+    }
+    // The indexed setters read the pointer before the alignment flag, so both arms store through one
+    // address and the compiler merges them (the K1 images keep the flag's dead load).
+    void Set(int n, const T& t)
+    {
+        T* p = m_p;
+        if (m_bAligned) {
+            p[n] = t;
+        } else {
+            K1FortifiedMemcpy(reinterpret_cast<char*>(p + n), &t, sizeof(T));
         }
     }
     void SetAt(unsigned int n, const T& t)
     {
+        T* p = m_p;
         if (m_bAligned) {
-            m_p[n] = t;
+            p[n] = t;
         } else {
-            K1FortifiedMemcpy(reinterpret_cast<char*>(m_p) + n * sizeof(T), &t, sizeof(T));  // raw-offset: the aligned-pointer helper steps by sizeof(T)
+            K1FortifiedMemcpy(reinterpret_cast<char*>(p) + n * sizeof(T), &t, sizeof(T));  // raw-offset: the aligned-pointer helper steps by sizeof(T)
+        }
+    }
+    // The indexed setters through bionic's memcpy as the build's API level declares it (K1BionicMemcpy):
+    // the collision-mesh transforms and the GFF packer, whose images hold the value in registers.
+    void SetPlain(int n, const T& t)
+    {
+        T* p = m_p;
+        if (m_bAligned) {
+            p[n] = t;
+        } else {
+            K1BionicMemcpy(reinterpret_cast<char*>(p + n), &t, sizeof(T));
+        }
+    }
+    void SetAtPlain(unsigned int n, const T& t)
+    {
+        T* p = m_p;
+        if (m_bAligned) {
+            p[n] = t;
+        } else {
+            K1BionicMemcpy(reinterpret_cast<char*>(p) + n * sizeof(T), &t, sizeof(T));  // raw-offset: the aligned-pointer helper steps by sizeof(T)
+        }
+    }
+    // The indexed setters with the copy's destination typed `T*` where bionic's memcpy is the plain
+    // builtin (K1BionicMemcpy's API gate): the builtin then carries T's alignment, so the unaligned arm
+    // lowers to the aligned arm's store (the triangle-adjacency fill, the GFF field append).
+    void SetTyped(int n, const T& t)
+    {
+        T* p = m_p;
+        if (m_bAligned) {
+            p[n] = t;
+        } else {
+#if !defined(K2_HOST_BUILD) && (!defined(_FORTIFY_SOURCE) || (defined(__ANDROID_API__) && __ANDROID_API__ < 17))
+            __builtin_memcpy(p + n, &t, sizeof(T));
+#else
+            K1FortifiedMemcpy(reinterpret_cast<char*>(p + n), &t, sizeof(T));
+#endif
+        }
+    }
+    void SetAtTyped(unsigned int n, const T& t)
+    {
+        T* p = m_p;
+        if (m_bAligned) {
+            p[n] = t;
+        } else {
+#if !defined(K2_HOST_BUILD) && (!defined(_FORTIFY_SOURCE) || (defined(__ANDROID_API__) && __ANDROID_API__ < 17))
+            __builtin_memcpy(p + n, &t, sizeof(T));
+#else
+            K1FortifiedMemcpy(reinterpret_cast<char*>(p) + n * sizeof(T), &t, sizeof(T));
+#endif
         }
     }
     // Frees the buffer and nulls the pointer; the alignment flag is left alone.

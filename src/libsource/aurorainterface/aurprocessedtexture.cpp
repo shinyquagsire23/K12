@@ -51,6 +51,7 @@ int CAuroraProcessedTexture::GetProcessedTextureTXISize() {
 // resource reports only the compressed byte count, so the DXT mip chain is totalled here; a zero
 // count means the payload is stored uncompressed.
 int CAuroraProcessedTexture::Load() {
+    int i;
     if (m_pRes->Demand() == 0)
         return 0;
 
@@ -85,7 +86,7 @@ int CAuroraProcessedTexture::Load() {
         int nMipHeight = (nRatio == 6) ? nHeight / 6 : nHeight;
         int nBlockBytes = (cFormat == 4) ? 16 : 8;
         int nTotal = nSize44;
-        for (int i = 0; i < cMipCount - 1; i++) {
+        for (i = 0; i < cMipCount - 1; i++) {
             nMipWidth >>= 1;
             nMipHeight >>= 1;
             nTotal += (nMipWidth + 3) / 4 * ((nMipHeight + 3) / 4) * nBlockBytes;
@@ -166,6 +167,7 @@ void* CAuroraProcessedTexture::GetPtrToResHelperInfo() {
 
 // The same mip-chain total as Load().
 int CAuroraProcessedTexture::GetTextureSize() {
+    int i;
     float fAlphaTest;
     int nWidth, nHeight, nSize44, nSize40, nTXISize;
 #ifdef K2_FIX_ENGINE_BUGS
@@ -182,7 +184,7 @@ int CAuroraProcessedTexture::GetTextureSize() {
         int nMipHeight = (nRatio == 6) ? nHeight / 6 : nHeight;
         int nBlockBytes = (cFormat == 4) ? 16 : 8;
         int nTotal = nSize44;
-        for (int i = 0; i < cMipCount - 1; i++) {
+        for (i = 0; i < cMipCount - 1; i++) {
             nMipWidth >>= 1;
             nMipHeight >>= 1;
             nTotal += (nMipWidth + 3) / 4 * ((nMipHeight + 3) / 4) * nBlockBytes;

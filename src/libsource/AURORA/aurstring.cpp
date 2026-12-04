@@ -62,7 +62,6 @@ static inline __attribute__((always_inline)) Vector RotateVector(const Quaternio
         float xy = x * y, xz = x * z, wx = x * w;
         float yz = y * z, wy = y * w;
         float wz = z * w;
-        Vector r;
         float m00 = 1.0f - ((yy + zz) + (yy + zz));
         float m01 = (xy - wz) + (xy - wz);
         float m02 = (xz + wy) + (xz + wy);
@@ -72,10 +71,9 @@ static inline __attribute__((always_inline)) Vector RotateVector(const Quaternio
         float m20 = (xz - wy) + (xz - wy);
         float m21 = (yz + wx) + (yz + wx);
         float m22 = 1.0f - ((xx + yy) + (xx + yy));
-        r.x = v.x * m00 + v.y * m01 + v.z * m02;
-        r.y = v.x * m10 + v.y * m11 + v.z * m12;
-        r.z = v.x * m20 + v.y * m21 + v.z * m22;
-        return r;
+        return Vector(v.x * m00 + v.y * m01 + v.z * m02,
+                      v.x * m10 + v.y * m11 + v.z * m12,
+                      v.x * m20 + v.y * m21 + v.z * m22);
     }
     return v;
 }
@@ -138,6 +136,8 @@ StringGob::~StringGob()
 
 
 #if KOTOR1
+// EFFECTIVE (K1): register allocation; the image spills one more value (the enableTranslationTable base on
+// armv7, the stack guard base on arm64), so its frame is 8 / 16 bytes larger. Same constants in the same order.
 void StringGob::Render(bool a)
 {
     if (nostrings)
@@ -185,10 +185,11 @@ void StringGob::Render(bool a)
                 android_port_glDisable(enableTranslationTable[5]);
                 m_pFont->m_pTexture.m_pObject->Bind();
             }
-            if (pItem->m_nColor != nColor) {
-                g_cSavedCol = m_colors[pItem->m_nColor];
+            int nItemColor = pItem->m_nColor;
+            if (nItemColor != nColor) {
+                g_cSavedCol = m_colors[nItemColor];
                 android_port_glColor4fv(&g_cSavedCol.r);
-                nColor = pItem->m_nColor;
+                nColor = nItemColor;
             }
             m_pFont->TextOut(pItem->m_pszText, pItem->m_nVisibleLength);
             if (i == m_caret.nLine && m_bCaretVisible) {
@@ -611,20 +612,20 @@ float StringGob::GetLinePixelHeight(int nLine) { K2_UNUSED(nLine); return 0.0f; 
 #if KOTOR1
 void* StringGob::HitCheck(Vector a, Vector b, Vector* c, CHitInfo* d)
 {
-    Vector vStart = RotateVector(-m_qOrientation, a - m_vPosition);
-    Vector vEnd = RotateVector(-m_qOrientation, b - m_vPosition);
+    a = RotateVector(-m_qOrientation, a - m_vPosition);
+    b = RotateVector(-m_qOrientation, b - m_vPosition);
     Vector aCorners[4];
     aCorners[0] = Vector(-m_displayInfo.m_fHitMargin, 0.0f, 0.0f);
     aCorners[1] = Vector(-m_displayInfo.m_fHitMargin, -m_displayInfo.m_fMaxHeight, 0.0f);
     aCorners[2] = Vector(m_displayInfo.m_fHitMargin + m_displayInfo.m_fMaxWidth, -m_displayInfo.m_fMaxHeight, 0.0f);
     aCorners[3] = Vector(m_displayInfo.m_fHitMargin + m_displayInfo.m_fMaxWidth, 0.0f, 0.0f);
-    if (!polyhit(aCorners, 4, vStart, vEnd, &vEnd, 0))
+    if (!polyhit(aCorners, 4, a, b, &b, 0))
         return 0;
     if (c)
-        *c = RotateVector(m_qOrientation, vEnd) + m_vPosition;
+        *c = RotateVector(m_qOrientation, b) + m_vPosition;
     float fTop = m_displayInfo.m_fScrollOffset - (m_displayInfo.m_fMaxHeight - m_displayInfo.m_fVisibleHeight) * m_fAlignmentVertical;
-    vStart = RotateVector(-m_qOrientation, Vector(vStart.x, vStart.y - fTop, vStart.z));
-    vEnd = RotateVector(-m_qOrientation, Vector(vEnd.x, vEnd.y - fTop, vEnd.z));
+    a = RotateVector(-m_qOrientation, Vector(a.x, a.y - fTop, a.z));
+    b = RotateVector(-m_qOrientation, Vector(b.x, b.y - fTop, b.z));
     void* pResult = this;
     float fX = 0.0f;
     int i = m_displayInfo.nFirstLine;
@@ -632,15 +633,15 @@ void* StringGob::HitCheck(Vector a, Vector b, Vector* c, CHitInfo* d)
         CStringItem* pItem = m_lines[i];
         float fLineX = (m_displayInfo.m_fMaxWidth - pItem->m_fVisibleWidth) * m_fAlignment;
         float fDX = static_cast<float>(static_cast<int>((fLineX - fX) / 0.01f)) * 0.01f;
-        vStart = RotateVector(-m_qOrientation, Vector(vStart.x - fDX, pItem->m_fTop + vStart.y, vStart.z));
-        vEnd = RotateVector(-m_qOrientation, Vector(vEnd.x - fDX, pItem->m_fTop + vEnd.y, vEnd.z));
+        a = RotateVector(-m_qOrientation, Vector(a.x - fDX, pItem->m_fTop + a.y, a.z));
+        b = RotateVector(-m_qOrientation, Vector(b.x - fDX, pItem->m_fTop + b.y, b.z));
         if (pItem->m_pAttached) {
-            void* pHit = pItem->m_pAttached->HitCheck(vStart, vEnd, c, d);
+            void* pHit = pItem->m_pAttached->HitCheck(a, b, c, d);
             if (pHit)
                 pResult = pHit;
         }
-        vStart = RotateVector(-m_qOrientation, Vector(vStart.x, (pItem->m_fBottom - pItem->m_fTop) + vStart.y, vStart.z));
-        vEnd = RotateVector(-m_qOrientation, Vector(vEnd.x, (pItem->m_fBottom - pItem->m_fTop) + vEnd.y, vEnd.z));
+        a = RotateVector(-m_qOrientation, Vector(a.x, (pItem->m_fBottom - pItem->m_fTop) + a.y, a.z));
+        b = RotateVector(-m_qOrientation, Vector(b.x, (pItem->m_fBottom - pItem->m_fTop) + b.y, b.z));
         fX = fLineX;
     }
     return pResult;
@@ -764,15 +765,17 @@ int StringGob::InsertTextAtCaret(char* pszText)
             if (pItem->m_nVisibleLength < nText)
                 pItem->DeleteChars(pItem->m_nVisibleLength, nText - pItem->m_nVisibleLength);
         }
-    } else {
-        if (m_caret.nLine >= m_nMaxLines)
-            return 0;
-        m_lines.Add(new CStringItem);
-        m_caret.nLine = m_lines.m_count - 1;
-        nLength = static_cast<int>(strlen(pszText));
-        m_lines[m_caret.nLine]->SetString(pszText, nLength);
-        WrapLines(m_caret.nLine);
+        ShowAsManyLinesAsYouCan_Temp();
+        SetCaretColumnPos(GetCaretColumnPos() + nLength);
+        return 1;
     }
+    if (m_caret.nLine >= m_nMaxLines)
+        return 0;
+    m_lines.Add(new CStringItem);
+    m_caret.nLine = m_lines.m_count - 1;
+    nLength = static_cast<int>(strlen(pszText));
+    m_lines[m_caret.nLine]->SetString(pszText, nLength);
+    WrapLines(m_caret.nLine);
     ShowAsManyLinesAsYouCan_Temp();
     SetCaretColumnPos(GetCaretColumnPos() + nLength);
     return 1;

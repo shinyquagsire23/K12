@@ -119,11 +119,12 @@ int CSWBehaviorCameraCombat::Control(float fParam)
         static_cast<CSWCObject*>(g_pAppManager->m_pClientExoApp->GetGameObject(
             g_pAppManager->m_pClientExoApp->GetLastTarget()));
 
-    // For the QA overlay distance probe, the positions are fetched and dropped.
+    // For the QA overlay distance probe, the positions are fetched into locals nothing reads.
     if (RenderQA != 0 && m_pOwner != 0 && pCreature != 0) {
-        (void)m_pOwner->GetPosition();
-        (void)m_pOwner->GetPosition();
-        (void)m_pOwner->GetPosition();
+        Vector vCam1 = m_pOwner->GetPosition();
+        Vector vCam2 = m_pOwner->GetPosition();
+        Vector vCam3 = m_pOwner->GetPosition();
+        K2_UNUSED(vCam1); K2_UNUSED(vCam2); K2_UNUSED(vCam3);
         magnitude(m_pOwner->GetPosition() - pCreature->m_position);
     }
 
@@ -176,11 +177,12 @@ int CSWBehaviorCameraCombat::Control(float fParam)
     float fUnused = 0.0f;
     float fNextYaw = GetNextYaw(vDesired, fYaw, fParam, fUnused);
 
-    // The shake pair offsets the composed yaw and pitch; the position is the safe one, unmodified.
-    GetNextPosition(vSafe, fUnused, fParam);
+    // The shake pair offsets the composed yaw and pitch. GetNextYaw zeroed fUnused, so the next
+    // position is the safe one.
+    Vector vNext = GetNextPosition(vSafe, fUnused, fParam);
     Quaternion qNext = YawPitchRoll(fNextYaw + m_fShakeYaw, m_fPitch + m_fShakePitch, 0.0f);
     m_pOwner->SetOrientation(qNext);
-    m_pOwner->SetPosition(vSafe);
+    m_pOwner->SetPosition(vNext);
     return 1;
 }
 
@@ -188,10 +190,12 @@ int CSWBehaviorCameraCombat::Control(float fParam)
 // only because nothing here consumes their results.
 float CSWBehaviorCameraCombat::GetNextYaw(const Vector& v, float fA, float fB, float& fOut)
 {
-    K2_UNUSED(v); K2_UNUSED(fB);
+    K2_UNUSED(v);
     float fYaw = Yaw(m_pOwner->GetOrientation());
     if (fYaw != fA)
-        fYaw = g_pAppManager->m_pClientExoApp->GetClientOptions()->GetMouseSenSetting();
+        // The sensitivity-scaled blend toward fA is overwritten below; its read of fB is why the
+        // caller still passes fParam.
+        fYaw = fA + (fYaw - fA) * g_pAppManager->m_pClientExoApp->GetClientOptions()->GetMouseSenSetting() * fB;
     fYaw = g_pAppManager->m_pClientExoApp->GetClientOptions()->GetMouseSenSetting();
     fOut = 0.0f;
     return fA;
@@ -208,9 +212,7 @@ Vector CSWBehaviorCameraCombat::GetNextPosition(const Vector& v, float fA, float
         float fMagSq = vDiff.x * vDiff.x + vDiff.y * vDiff.y + vDiff.z * vDiff.z;
         if (fMagSq > 0.01f) {
             float fStep = sqrtf(fMagSq) / fA * fB;
-            Vector vStep = normalize(vDiff) * fStep;
-            Vector vOwner = m_pOwner->GetPosition();
-            vResult = Vector(vOwner.x + vStep.x, vOwner.y + vStep.y, vOwner.z + vStep.z);
+            vResult = normalize(vDiff) * fStep + m_pOwner->GetPosition();
         }
     }
     return vResult;
@@ -240,11 +242,9 @@ void CSWBehaviorCameraCombat::PutAtDesiredLocation()
     float fYaw = Yaw(vDiff);
     vDiff.Normalize();
 
-    Vector vSafe = DetermineSafePosition(
-        pCreature,
-        Vector(vPos.x + vDiff.x * -m_fDistance, vPos.y + vDiff.y * -m_fDistance,
-               vPos.z + vDiff.z * -m_fDistance),
-        vPos);
+    Vector vDesired(vPos.x + vDiff.x * -m_fDistance, vPos.y + vDiff.y * -m_fDistance,
+                    vPos.z + vDiff.z * -m_fDistance);
+    Vector vSafe = DetermineSafePosition(pCreature, vDesired, vPos);
 
     Quaternion qNew = YawPitchRoll(fYaw, m_fPitch, 0.0f);
     m_pOwner->SetOrientation(qNew);
@@ -257,9 +257,8 @@ void CSWBehaviorCameraCombat::PutAtDesiredLocation()
 // that clearance and slides it out along the creature's own local +Z by a fraction of the same.
 // Returns the offered location unchanged when none of the four probes hits anything.
 //
-// EFFECTIVE: length-exact, 86 bytes of diff, with identical unwind ranges, pad for pad. The
-// residual is operand commutation in the crossed product and matrix row, and the scratch slot
-// picked for the normalized direction in the tail; all bit-exact.
+// EFFECTIVE: the residual is operand commutation in the crossed product and matrix row (five
+// vmul / vadd per game); bit-exact.
 Vector CSWBehaviorCameraCombat::DetermineSafePosition(CSWCCreature* pCreature,
                                                      const Vector& vDesired,
                                                      const Vector& vCreaturePos)
@@ -270,7 +269,7 @@ Vector CSWBehaviorCameraCombat::DetermineSafePosition(CSWCCreature* pCreature,
     Vector vPos = vDesired;
     Vector vToDesired, vSide, vSideOff, vUpOff, vProbe1, vProbe2, vProbe3, vProbe4;
     float fBest;
-    bool bFound;
+    int bFound;
     hit.ClearOutput();
 
     // Side axis, world up crossed with the creature-to-desired direction.
@@ -278,7 +277,7 @@ Vector CSWBehaviorCameraCombat::DetermineSafePosition(CSWCCreature* pCreature,
     vSide = normalize(cross(zaxis, vToDesired));
 
     fBest = 0.0f;
-    bFound = false;
+    bFound = 0;
 
     // Probe 1 pushes the desired point along the side axis. magnitude() is out of line, so the
     // accumulate is a ternary over two calls rather than a maximum, and the second call runs when the
@@ -297,7 +296,7 @@ Vector CSWBehaviorCameraCombat::DetermineSafePosition(CSWCCreature* pCreature,
 #else
         fBest = fBest > magnitude(vOut - vProbe1) ? fBest : magnitude(vOut - vProbe1);
 #endif
-        bFound = true;
+        bFound = 1;
     }
 
     // Probe 2 takes the opposite side.
@@ -313,7 +312,7 @@ Vector CSWBehaviorCameraCombat::DetermineSafePosition(CSWCCreature* pCreature,
 #else
         fBest = fBest > magnitude(vOut - vProbe2) ? fBest : magnitude(vOut - vProbe2);
 #endif
-        bFound = true;
+        bFound = 1;
     }
 
     // Probe 3 is straight above the desired point.
@@ -330,7 +329,7 @@ Vector CSWBehaviorCameraCombat::DetermineSafePosition(CSWCCreature* pCreature,
 #else
         fBest = fBest > magnitude(vOut - vProbe3) ? fBest : magnitude(vOut - vProbe3);
 #endif
-        bFound = true;
+        bFound = 1;
     }
 
     // Probe 4 is straight below.
@@ -346,7 +345,7 @@ Vector CSWBehaviorCameraCombat::DetermineSafePosition(CSWCCreature* pCreature,
 #else
         fBest = fBest > magnitude(vOut - vProbe4) ? fBest : magnitude(vOut - vProbe4);
 #endif
-        bFound = true;
+        bFound = 1;
     }
 
     // Nothing hit anywhere, so the offered location comes back untouched.
@@ -359,11 +358,13 @@ Vector CSWBehaviorCameraCombat::DetermineSafePosition(CSWCCreature* pCreature,
     Vector vNorm;
     vNorm = normalize(vAway);
 
+    vPos = vPos - vNorm * fBest;
+
     // The creature model's local +Z.
     Vector vAxis = normalize(pCreature->GetModel(CSWCObject::ANIM_MODEL_BODY, 1)->GetOrientation().zdir());
 
     // The lift is proportional to how much of the stand-off distance is left over.
-    vPos = vPos - vNorm * fBest + vAxis * ((fBest / fDist) * (CameraPersonalSpace + 0.15f));
+    vPos = vPos + vAxis * ((fBest / fDist) * (CameraPersonalSpace + 0.15f));
     return vPos;
 }
 

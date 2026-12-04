@@ -464,9 +464,9 @@ void CClientExoApp::HandleMessage(unsigned int a, unsigned char* pData, unsigned
 }
 
 // The internal overload takes an extra trailing int (0 here).
-void CClientExoApp::WalkPlayerToPoint(float x, float y, float z, int a, unsigned long long id)
+bool CClientExoApp::WalkPlayerToPoint(float x, float y, float z, int a, unsigned long long id)
 {
-    m_pInternal->WalkPlayerToPoint(x, y, z, a, id, 0);
+    return m_pInternal->WalkPlayerToPoint(x, y, z, a, id, 0);
 }
 
 CExoString CClientExoApp::GetClientName()
@@ -1279,7 +1279,7 @@ void CClientExoApp::TogglePartyFollow()
     m_pInternal->TogglePartyFollow();
 }
 
-void CClientExoApp::FadeAndStopStreamingSoundSource(CExoStreamingSoundSource* a, unsigned int b)
+void CClientExoApp::FadeAndStopStreamingSoundSource(CExoStreamingSoundSource* a, uint32_l_t b)
 {
     m_pInternal->FadeAndStopStreamingSoundSource(a, b);
 }
@@ -1448,9 +1448,9 @@ void CClientExoApp::SetGameOver(int a)
     m_pInternal->SetGameOver(a);
 }
 
-void CClientExoApp::PlayMovieQueue(int a)
+int CClientExoApp::PlayMovieQueue(int a)
 {
-    m_pInternal->PlayMovieQueue(a);
+    return m_pInternal->PlayMovieQueue(a);
 }
 
 void CClientExoApp::StopSoundPlayingInDialog()
@@ -1813,15 +1813,15 @@ void CClientExoApp::DebugValidatePosition(unsigned long long a, unsigned long lo
     pServer->DebugValidatePosition(nServerA, nServerB, vPos);
 }
 
-void CClientExoApp::DebugValidatePath_Point(CSWSArea* pArea, Vector vPos)
+int CClientExoApp::DebugValidatePath_Point(CSWSArea* pArea, Vector vPos)
 {
-    g_pAppManager->m_pServerExoApp->DebugValidatePath_Point(pArea, vPos);
+    return g_pAppManager->m_pServerExoApp->DebugValidatePath_Point(pArea, vPos);
 }
 
-void CClientExoApp::DebugValidatePath_Segment(CSWSArea* pArea, CPathfindInformation* pInfo,
+int CClientExoApp::DebugValidatePath_Segment(CSWSArea* pArea, CPathfindInformation* pInfo,
                                               Vector vStart, Vector vEnd)
 {
-    g_pAppManager->m_pServerExoApp->DebugValidatePath_Segment(pArea, pInfo, vStart, vEnd);
+    return g_pAppManager->m_pServerExoApp->DebugValidatePath_Segment(pArea, pInfo, vStart, vEnd);
 }
 
 extern float g_fFPS;

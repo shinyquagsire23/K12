@@ -523,7 +523,17 @@ union CSWSActionParam {
 // The argument union overlays the parameter array, so its named members are the readings each action id
 // gives the slots. A slot is pointer-wide, so a reading with no pointer or object id in it is aligned to one.
 
-class CSWSObjectActionNode {
+// The 32-bit KOTOR II build declares the node packed: every slot is four bytes there, so the layout is the
+// same, but its float readings load as unaligned words (`ldr` + `vmov`). The 64-bit and KOTOR 1 builds keep
+// pointer-aligned slots.
+#if defined(__arm__) && !KOTOR1
+#define K2_ACTNODE_PACKED __attribute__((packed))
+#define K2_ACTSLOT_ALIGN
+#else
+#define K2_ACTNODE_PACKED
+#define K2_ACTSLOT_ALIGN alignas(void*)
+#endif
+class K2_ACTNODE_PACKED CSWSObjectActionNode {
 public:
     ~CSWSObjectActionNode();
     CSWSObjectActionNode();
@@ -687,7 +697,7 @@ public:
         unsigned short m_attackFeatId;
     };
 
-    union alignas(void*) {
+    union K2_ACTSLOT_ALIGN {
         int   m_nMoveToClientPathId;
         float m_aqSpellPointY;
         float m_fJumpFacingY;
@@ -695,30 +705,30 @@ public:
         float m_castPointY;
         int   m_attackCutsceneAnimation;
     };
-    union alignas(void*) {
+    union K2_ACTSLOT_ALIGN {
         float        m_aqSpellPointZ;
         unsigned int m_nItemCastStartTod;
         float m_castPointZ;
         float m_moveToRequeueDelay;
         int   m_attackCutsceneResult;
     };
-    union alignas(void*) {
+    union K2_ACTSLOT_ALIGN {
     int            m_bItemCastHasAnim;
     unsigned int   m_castFlags;
     float          m_moveToOffsetX;
     int            m_attackCutsceneDamage;
     };
-    union alignas(void*) {
+    union K2_ACTSLOT_ALIGN {
     unsigned short m_nItemCastAnimation;
     int            m_castFeatId;
     float          m_moveToOffsetY;
     };
-    union alignas(void*) {
+    union K2_ACTSLOT_ALIGN {
     int            m_nItemCastAnimEnd;
     int            m_castReadyKind;
     unsigned int   m_moveToDeadlineDay;
     };
-    alignas(void*) unsigned int m_moveToDeadlineTod;
+    K2_ACTSLOT_ALIGN unsigned int m_moveToDeadlineTod;
 
     } m_args;
     };

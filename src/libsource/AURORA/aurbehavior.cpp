@@ -155,12 +155,19 @@ int CAurBehaviorAttachTranslate::Control(float fParam) {
     // The offset is either the raw m_vTranslation, when m_bUnrotatedTranslation says it is already
     // expressed in world space, or that vector rotated by the owner's own orientation.
     CAurObject* pOwner = m_pOwner;
+#if KOTOR1  // K1 reads the position in each arm
+    if (m_bUnrotatedTranslation)
+        pOwner->SetPosition(pOwner->GetPosition() + m_vTranslation);
+    else
+        pOwner->SetPosition(pOwner->GetPosition() + RotateVector(m_vTranslation, m_pOwner->GetOrientation()));
+#else
     int nUnrotated = m_bUnrotatedTranslation;
     Vector vPosition = pOwner->GetPosition();
     if (nUnrotated)
         pOwner->SetPosition(vPosition + m_vTranslation);
     else
         pOwner->SetPosition(vPosition + RotateVector(m_vTranslation, m_pOwner->GetOrientation()));
+#endif
     return nResult;
 }
 
@@ -212,13 +219,14 @@ void CAurBehavior::Message(char* pszParam) {
 }
 
 int CAurBehavior::Control(float fParam) {
+    int i;
     // The owner is watched for the duration of the call. A dependency's Animate can destroy it, and
     // this SafePointer keeps the check at the end honest and un-registers on every exit path.
     SafePointer<CAurObject> spOwner(m_pOwner);
 
     // Dependencies are walked backwards, so a dead one can be dropped in place (DelIndex compacts
     // the array the same direction the loop is walking). A live one gets the frame's Animate.
-    for (int i = m_dependencies.m_count - 1; i >= 0; i--) {
+    for (i = m_dependencies.m_count - 1; i >= 0; i--) {
         SafePointer<CAurObject>* pNode = m_dependencies.m_pData[i];
         if (pNode->m_pObject != 0)
             pNode->m_pObject->Animate(fParam);
@@ -508,7 +516,11 @@ int CAurBehaviorNavigate::Control(float fParam) {
     // Integrate this frame's turn and tilt velocities, clamping the pitch so the camera never looks
     // below the horizon.
     fYaw += m_fTurn * fParam;
+#if KOTOR1  // K1 clamps with fmaxf
+    fPitch = fmaxf(fPitch + m_fTilt * fParam, 0.0f);
+#else
     fPitch = max(0.0f, fPitch + m_fTilt * fParam);
+#endif
     m_fTurn = 0.0f;
     m_fTilt = 0.0f;
 
@@ -534,9 +546,11 @@ int CAurBehaviorNavigate::Control(float fParam) {
 
     // Raise is a plain world-space Z step, added on top of whatever the two moves above did, and
     // not rotated by the heading.
-    Vector vPosition = m_pOwner->GetPosition();
-    vPosition.z += m_fRaise * fParam;
-    m_pOwner->SetPosition(vPosition);
+    {
+        Vector vPosition = m_pOwner->GetPosition();
+        vPosition.z += m_fRaise * fParam;
+        m_pOwner->SetPosition(vPosition);
+    }
     m_fRaise = 0.0f;
 
     // Re-orient on the owner's existing roll.
@@ -596,6 +610,8 @@ void CAurBehaviorCameraOnAStick::Message(char* pszParam) {
         Parse(pszParam + strlen("m_vDir"), m_vDir);
 }
 
+// EFFECTIVE: armv7's one residual is a commutative vmul / vmla operand swap in fStep's use; the
+// spelling that fixes it costs arm64 a callee-saved register.
 int CAurBehaviorCameraOnAStick::Control(float fParam) {
     // The same per-frame current-scene hook Navigate::Control makes, but here the result is
     // discarded.
@@ -620,21 +636,25 @@ int CAurBehaviorCameraOnAStick::Control(float fParam) {
     // and the result is rooted again. Only the first of the three magnitude calls here gets that
     // extra step; the two inside the orientation test do not.
     float fDist = sqrtf(magnitude(vDiff));
-    float fStep = m_fSpeed * ((fDist - m_fDist) / m_fDist * fParam);
+    float fStep = (fDist - m_fDist) / m_fDist * fParam * m_fSpeed;
 
-    // z is m_fHeight for both arms; only the orientation test can rewrite x/y.
-    Vector vNew(vCam.x + vDiff.x / fDist * fStep, vCam.y + vDiff.y / fDist * fStep, m_fHeight);
+    // The camera moves in place; z is m_fHeight for both arms, and only the orientation test can
+    // rewrite x/y.
+    vCam.x += (vTarget.x - vCam.x) / fDist * fStep;
+    vCam.y += (vTarget.y - vCam.y) / fDist * fStep;
+    vCam.z = m_fHeight;
 
     if (m_bOrientWithTarget != 0 && magnitude(m_vDir) > 0.0f) {
         // The look direction is recomputed from the updated position, and the camera is then pulled
         // back along m_vDir by the distance to the target it would have had.
-        float fMag = magnitude(Vector(vTarget.x - vNew.x, vTarget.y - vNew.y, 0.0f));
-        vNew = Vector(vTarget.x - fMag * m_vDir.x, vTarget.y - fMag * m_vDir.y, m_fHeight);
+        vDiff = Vector(vTarget.x - vCam.x, vTarget.y - vCam.y, 0.0f);
+        float fMag = magnitude(vDiff);
+        vCam = Vector(vTarget.x - fMag * m_vDir.x, vTarget.y - fMag * m_vDir.y, m_fHeight);
         m_pOwner->SetOrientation(YawPitchRoll(Yaw(normalize(m_vDir)), m_fPitch, 0.0f));
     } else {
         m_pOwner->SetOrientation(YawPitchRoll(Yaw(normalize(vDiff)), m_fPitch, 0.0f));
     }
-    m_pOwner->SetPosition(vNew);
+    m_pOwner->SetPosition(vCam);
     return 1;
 }
 
@@ -758,12 +778,7 @@ int CAurBehaviorCameraFollow::Control(float fParam) {
 
     float fBlend = 1.0f - exp2f(-m_fFOV * fParam);
 
-    Vector vTargetPos = pTarget->GetPosition();
-    Vector vPos = Vector{
-        (vTargetPos.x + m_vOffset.x) * fBlend + m_vFollowPosition.x * (1.0f - fBlend),
-        (vTargetPos.y + m_vOffset.y) * fBlend + m_vFollowPosition.y * (1.0f - fBlend),
-        (vTargetPos.z + m_vOffset.z) * fBlend + m_vFollowPosition.z * (1.0f - fBlend)
-    };
+    Vector vPos = (pTarget->GetPosition() + m_vOffset) * fBlend + m_vFollowPosition * (1.0f - fBlend);
 
     qGoal = YawPitchRoll(m_fYaw, m_fPitch, 0.0f);
     // One owner read per call pair. A single owner value stays live across
@@ -771,19 +786,10 @@ int CAurBehaviorCameraFollow::Control(float fParam) {
     // Four direct reads of the member do not work either: each of the virtual calls may write it,
     // so the reads cannot be merged.
     CAurObject* pOwner = m_pOwner;
-    Quaternion qCam = pOwner->GetOrientation();
-    qCam = normalize(slerp(qCam, qGoal, fBlend));
-    pOwner->SetOrientation(qCam);
+    pOwner->SetOrientation(normalize(slerp(pOwner->GetOrientation(), qGoal, fBlend)));
 
     pOwner = m_pOwner;
-    qCam = pOwner->GetOrientation();
-    Vector vDir = qCam.zdir();
-
-    pOwner->SetPosition(Vector{
-        vPos.x + vDir.x * m_fDist,
-        vPos.y + vDir.y * m_fDist,
-        vPos.z + vDir.z * m_fDist
-    });
+    pOwner->SetPosition(vPos + pOwner->GetOrientation().zdir() * m_fDist);
 
     m_vFollowPosition = vPos;
     return 1;
@@ -876,17 +882,18 @@ int CAurBehaviorCameraLooseFollow::Control(float fParam) {
         // The owner orientation's local +Z axis, negated and projected to XY. It is the axis the
         // dead-zone correction below slides the owner along.
         Vector vDir = -qOwner.zdir();
+        vTarget.z = 0.0f;
+        vOwner.z = 0.0f;
         vDir.z = 0.0f;
         vDir.Normalize();
 
-        Vector vDiff(vTarget.x - vOwner.x, vTarget.y - vOwner.y, 0.0f);
-        Vector vDelta(vDiff);
+        Vector vDelta(vTarget.x - vOwner.x, vTarget.y - vOwner.y, 0.0f);
         vDelta.Normalize();
 
         float fDot = vDelta.x * vDir.x + vDelta.y * vDir.y + vDelta.z * vDir.z;
         float fCross = vDir.x * vDelta.y - vDelta.x * vDir.y;
-        // The projection is taken from the unnormalized difference, not from vDelta, and its z term
-        // is a known zero.
+        // The projection is taken from the unnormalized difference, not from vDelta.
+        Vector vDiff = vTarget - vOwner;
         float fProj = vDiff.x * vDir.x + vDiff.y * vDir.y + vDir.z * vDiff.z;
 
         float fAngle = acosf(fDot);
@@ -904,19 +911,13 @@ int CAurBehaviorCameraLooseFollow::Control(float fParam) {
         // inside the dead zone skips them and keeps the previous m_fYawVel.
         if (fProj > m_fDistClipMax) {
             CAurObject* pOwner = m_pOwner;
-            Vector vPos = pOwner->GetPosition();
-            pOwner->SetPosition(Vector(vPos.x + vDir.x * (fProj - m_fDistClipMax),
-                                         vPos.y + vDir.y * (fProj - m_fDistClipMax),
-                                         vPos.z + vDir.z * (fProj - m_fDistClipMax)));
+            pOwner->SetPosition(pOwner->GetPosition() + vDir * (fProj - m_fDistClipMax));
             if (fCross < 0.0f)
                 fDeg = -fDeg;
             m_fYawVel = fDeg;
         } else if (fProj < m_fDistClipMin) {
             CAurObject* pOwner = m_pOwner;
-            Vector vPos = pOwner->GetPosition();
-            pOwner->SetPosition(Vector(vPos.x - vDir.x * (m_fDistClipMin - fProj),
-                                         vPos.y - vDir.y * (m_fDistClipMin - fProj),
-                                         vPos.z - vDir.z * (m_fDistClipMin - fProj)));
+            pOwner->SetPosition(pOwner->GetPosition() - vDir * (m_fDistClipMin - fProj));
             if (fCross < 0.0f)
                 fDeg = -fDeg;
             m_fYawVel = fDeg;
@@ -925,16 +926,13 @@ int CAurBehaviorCameraLooseFollow::Control(float fParam) {
         // View-volume 3 / 2 rejection tests the target's position relative to the camera plane. The
         // 4-lane result is the engine's Plane (our CAurCamera.h types it Quaternion, same four
         // floats), so the lanes are (a,b,c,d) in the quaternion's (w,x,y,z) memory order.
-        Plane qPlane3 = m_pCamera->GetViewVolume(3);
-        Vector vTarget3 = m_pTarget.m_pObject->GetPosition();
-        if (qPlane3.normal.x * vTarget3.x + qPlane3.normal.y * vTarget3.y +
-            qPlane3.normal.z * vTarget3.z + qPlane3.d + m_fViewPlaneMargin > 0.0f)
+        Plane qPlane;
+        qPlane = m_pCamera->GetViewVolume(3);
+        if (dot(qPlane.normal, m_pTarget.m_pObject->GetPosition()) + qPlane.d + m_fViewPlaneMargin > 0.0f)
             m_fYawVel = -30.0f;
 
-        Plane qPlane2 = m_pCamera->GetViewVolume(2);
-        Vector vTarget2 = m_pTarget.m_pObject->GetPosition();
-        if (qPlane2.normal.x * vTarget2.x + qPlane2.normal.y * vTarget2.y +
-            qPlane2.normal.z * vTarget2.z + qPlane2.d + m_fViewPlaneMargin > 0.0f)
+        qPlane = m_pCamera->GetViewVolume(2);
+        if (dot(qPlane.normal, m_pTarget.m_pObject->GetPosition()) + qPlane.d + m_fViewPlaneMargin > 0.0f)
             m_fYawVel = 30.0f;
     }
 
@@ -949,7 +947,8 @@ int CAurBehaviorCameraLooseFollow::Control(float fParam) {
         m_fYaw = max(m_fYawClipMin, min(m_fYaw, m_fYawClipMax));
 #endif
 
-    m_fDist *= exp2f(m_fZoomDeltaAccum * fParam * -0.5f);
+    float fDist = m_fDist;
+    m_fDist = fDist * exp2f(m_fZoomDeltaAccum * fParam * -0.5f);
     m_fZoomDeltaAccum = 0.0f;
 
     if (m_fDistClipGate != 0.0f)
@@ -975,9 +974,7 @@ int CAurBehaviorCameraLooseFollow::Control(float fParam) {
 
     if (m_bCenterOnTarget != 0) {
         // Snap the loose-follow offset onto the target's current position plus m_vOffset.
-        Vector vTarget = m_pTarget.m_pObject->GetPosition();
-        m_vGoalPosition = Vector(vTarget.x + m_vOffset.x, vTarget.y + m_vOffset.y,
-                          vTarget.z + m_vOffset.z);
+        m_vGoalPosition = m_pTarget.m_pObject->GetPosition() + m_vOffset;
         m_bCenterOnTarget = 0;
         m_bMovingToGoal = 1;
     } else if (m_bMovingToGoal == 0) {
@@ -986,20 +983,13 @@ int CAurBehaviorCameraLooseFollow::Control(float fParam) {
 
     // Blend the previous frame's position toward the target's, then push it back out along the
     // owner's local +Z by the follow distance, as the on-a-stick ctor does.
-    Vector vLerp = Vector(m_vFollowPosition.x * (1.0f - fBlend) + m_vGoalPosition.x * fBlend,
-                          m_vFollowPosition.y * (1.0f - fBlend) + m_vGoalPosition.y * fBlend,
-                          m_vFollowPosition.z * (1.0f - fBlend) + m_vGoalPosition.z * fBlend);
+    Vector vGoal;
+    Vector vLerp = m_vFollowPosition * (1.0f - fBlend) + m_vGoalPosition * fBlend;
 
-    Vector vZ = m_pOwner->GetOrientation().zdir();
-    m_pOwner->SetPosition(Vector(vLerp.x + vZ.x * m_fDist,
-                                 vLerp.y + vZ.y * m_fDist,
-                                 vLerp.z + vZ.z * m_fDist));
+    m_pOwner->SetPosition(vLerp + m_pOwner->GetOrientation().zdir() * m_fDist);
     m_vFollowPosition = vLerp;
 
-    Vector vZGoal = m_pOwner->GetOrientation().zdir();
-    Vector vGoal = Vector(m_vGoalPosition.x + vZGoal.x * m_fDist,
-                          m_vGoalPosition.y + vZGoal.y * m_fDist,
-                          m_vGoalPosition.z + vZGoal.z * m_fDist);
+    vGoal = m_vGoalPosition + m_pOwner->GetOrientation().zdir() * m_fDist;
 
     if (equal(vGoal, m_pOwner->GetPosition()) != 0) {
         m_bMovingToGoal = 0;

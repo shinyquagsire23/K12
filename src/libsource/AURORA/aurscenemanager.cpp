@@ -559,6 +559,7 @@ bool SceneBSPAddBin(Scene* pScene, CAurTriangleBin* pBin)
 // Tests a segment against the static geometry of one leaf: triggers, meshes, then the box.
 int HitPartOnBSPNode(BSPNode* pNode, Vector vStart, Vector vEnd, Vector* pvHit)
 {
+    int i;
     counthitcheckscenebspnode++;
 
     nodedata* pNodeData = pNode->m_pNodeData;
@@ -567,7 +568,7 @@ int HitPartOnBSPNode(BSPNode* pNode, Vector vStart, Vector vEnd, Vector* pvHit)
 
     int bHit = 0;
 
-    for (int i = 0; i < pNodeData->m_parts.m_count; i++) {
+    for (i = 0; i < pNodeData->m_parts.m_count; i++) {
         PartTrigger* pTrigger = pNodeData->m_parts.m_pData[i];
         if (BoxIntersect(vStart, vEnd, pTrigger->m_vBBoxMin, pTrigger->m_vBBoxMax)
             && pTrigger->HitCheck(vStart, vEnd, &vEnd, CurrentHitInfo, 1.0f) != 0) {
@@ -578,7 +579,7 @@ int HitPartOnBSPNode(BSPNode* pNode, Vector vStart, Vector vEnd, Vector* pvHit)
     }
 
     if (hitcheck_static_trimesh_parts != 0) {
-        for (int i = 0; i < pNodeData->m_meshes.m_count; i++) {
+        for (i = 0; i < pNodeData->m_meshes.m_count; i++) {
             if (BoxIntersect(vStart, vEnd, pNodeData->m_meshes.m_pData[i]->m_vBBoxMin,
                              pNodeData->m_meshes.m_pData[i]->m_vBBoxMax)
                 && pNodeData->m_meshes.m_pData[i]->HitCheck(vStart, vEnd, &vEnd, CurrentHitInfo, 1.0f) != 0) {
@@ -1013,6 +1014,8 @@ void LightNodeMeshes(BSPNode* pNode, void* pData)
 // Runs the per-leaf static-light pass, filtering the scene's lights per mesh, then colouring it.
 void LightNodeTile(BSPNode* pNode, void* pData)
 {
+    int j;
+    int i;
     nodedata* pNodeData = pNode->m_pNodeData;
     if (pNodeData->m_pTileData == 0)
         return;
@@ -1021,7 +1024,7 @@ void LightNodeTile(BSPNode* pNode, void* pData)
     List<PartLight*> lights;
     lights = static_cast<Scene*>(pData)->m_pLightManager->m_staticLights;
 
-    for (int i = 0; i < pNodeData->m_pTileData->m_aParts.m_count; i++) {
+    for (i = 0; i < pNodeData->m_pTileData->m_aParts.m_count; i++) {
         MdlNodeTriMesh* pTriMesh;
         PartTriMesh* pMesh = pNodeData->m_pTileData->m_aParts.m_pData[i]->AsPartTriMesh();
         if (pMesh == 0)
@@ -1032,7 +1035,7 @@ void LightNodeTile(BSPNode* pNode, void* pData)
         Vector v = RotateVector(pTriMesh->m_vCentroid, pMesh->m_qLocalOrientation)
                    + pMesh->m_vLocalPosition;
 
-        for (int j = 0; j < lights.m_count; j++) {
+        for (j = 0; j < lights.m_count; j++) {
             PartLight* pLight = lights.m_pData[j];
             if (pLight->m_nIsDynamic != 0)
                 continue;
@@ -1306,27 +1309,28 @@ void AddLightToRooms(Scene* pScene, PartLight* pLight)
             && pLight->m_vWorldPosition.y >= pRoom->m_bboxMin.y
             && pLight->m_vWorldPosition.x <= pRoom->m_bboxMax.x
             && pLight->m_vWorldPosition.y <= pRoom->m_bboxMax.y) {
-            pRoom->m_pNodeData->m_movingLights.Add(pLight);
+            pRoom->m_pNodeData->AddMovingLight(pLight);
             nAdded++;
         }
     }
 
     if (nAdded == 0) {
         for (int i = 0; i < pScene->m_rooms.m_count; i++)
-            pScene->m_rooms.m_pData[i]->m_pNodeData->m_movingLights.Add(pLight);
+            pScene->m_rooms.m_pData[i]->m_pNodeData->AddMovingLight(pLight);
     }
 }
 
 // The emitter half of the room registration; a stationary emitter reuses its Gob's room.
 void AddEmitterToRooms(Scene* pScene, PartEmitter* pEmitter)
 {
-    Gob* pGob = pEmitter->m_pGob;
-    if (pGob == 0)
+    if (pEmitter->m_pGob == 0)
         return;
 
-    if (equal(pGob->m_vPosition, pGob->m_vPreviousPosition) && pGob->m_rooms.m_count > 0) {
-        static_cast<nodedata*>(static_cast<void*>(pGob->m_rooms.m_pData[0]))->m_movingEmitters.Add(pEmitter);
+    if (equal(pEmitter->m_pGob->m_vPosition, pEmitter->m_pGob->m_vPreviousPosition)
+        && pEmitter->m_pGob->m_rooms.m_count > 0) {
+        static_cast<nodedata*>(static_cast<void*>(pEmitter->m_pGob->m_rooms.m_pData[0]))->AddMovingEmitter(pEmitter);
     } else {
+        Gob* pGob = pEmitter->m_pGob;
         int nAdded = 0;
 
         for (int64_t i = 0; i < pScene->m_rooms.m_count; i++) {
@@ -1335,14 +1339,14 @@ void AddEmitterToRooms(Scene* pScene, PartEmitter* pEmitter)
                 && pGob->m_vPosition.y >= pRoom->m_bboxMin.y
                 && pGob->m_vPosition.x <= pRoom->m_bboxMax.x
                 && pGob->m_vPosition.y <= pRoom->m_bboxMax.y) {
-                pRoom->m_pNodeData->m_movingEmitters.Add(pEmitter);
+                pRoom->m_pNodeData->AddMovingEmitter(pEmitter);
                 nAdded++;
             }
         }
 
         if (nAdded == 0) {
             for (int64_t i = 0; i < pScene->m_rooms.m_count; i++)
-                pScene->m_rooms.m_pData[i]->m_pNodeData->m_movingEmitters.Add(pEmitter);
+                pScene->m_rooms.m_pData[i]->m_pNodeData->AddMovingEmitter(pEmitter);
         }
     }
 }
@@ -1366,7 +1370,7 @@ void AddObjectToRooms(Scene* pScene, Gob* pGob)
                 && vWorldPos.y >= pRoom->m_bboxMin.y
                 && vWorldPos.x <= pRoom->m_bboxMax.x
                 && vWorldPos.y <= pRoom->m_bboxMax.y) {
-                pRoom->m_pNodeData->m_movingObjects.Add(pGob);
+                pRoom->m_pNodeData->AddMovingObject(pGob);
                 crap = static_cast<int>(i);
                 nAdded++;
             }
@@ -1375,7 +1379,7 @@ void AddObjectToRooms(Scene* pScene, Gob* pGob)
 
     if (nAdded == 0) {
         for (int i = 0; i < pScene->m_rooms.m_count; i++)
-            pScene->m_rooms.m_pData[i]->m_pNodeData->m_movingObjects.Add(pGob);
+            pScene->m_rooms.m_pData[i]->m_pNodeData->AddMovingObject(pGob);
         crap = 999;
     }
 }
@@ -1383,6 +1387,7 @@ void AddObjectToRooms(Scene* pScene, Gob* pGob)
 // Publishes a room's light set, setup lights by colour and flare lights by colour shifts.
 void LightManager::CollectLightsForGivenRoom(CAurRoom* pRoom)
 {
+    int r;
     m_setupLights.m_count = 0;
     m_lensFlareLights.m_count = 0;
 
@@ -1394,7 +1399,7 @@ void LightManager::CollectLightsForGivenRoom(CAurRoom* pRoom)
         rooms = currentscene->m_rooms;
     }
 
-    for (int r = 0; r < rooms.m_count; r++) {
+    for (r = 0; r < rooms.m_count; r++) {
         nodedata* pNodeData = rooms.m_pData[r]->m_pNodeData;
 
         for (int i = 0; i < pNodeData->m_lights.m_count; i++) {
@@ -1424,6 +1429,9 @@ void LightManager::CollectLightsForGivenRoom(CAurRoom* pRoom)
 }
 
 // Runs the per-mesh dynamic-light pass, writing one packed colour word per vertex.
+template <class T> static inline const T& min(const T& a, const T& b) { return b < a ? b : a; }
+template <class T> static inline const T& max(const T& a, const T& b) { return a < b ? b : a; }
+
 void LightPartTriMesh(PartTriMesh* pPart, List<PartLight*> lights, Scene* pScene)
 {
     K2_UNUSED(pScene);
@@ -1517,12 +1525,9 @@ void LightPartTriMesh(PartTriMesh* pPart, List<PartLight*> lights, Scene* pScene
             accumulator.z *= static_cast<float>(pVertexColor[2]) / 255.0f;
         }
 
-        if (accumulator.x < 0.0f) accumulator.x = 0.0f;
-        if (accumulator.x > 1.0f) accumulator.x = 1.0f;
-        if (accumulator.y < 0.0f) accumulator.y = 0.0f;
-        if (accumulator.y > 1.0f) accumulator.y = 1.0f;
-        if (accumulator.z < 0.0f) accumulator.z = 0.0f;
-        if (accumulator.z > 1.0f) accumulator.z = 1.0f;
+        accumulator.x = min(max(accumulator.x, 0.0f), 1.0f);
+        accumulator.y = min(max(accumulator.y, 0.0f), 1.0f);
+        accumulator.z = min(max(accumulator.z, 0.0f), 1.0f);
 
         unsigned char nR = static_cast<unsigned char>(accumulator.x * 255.0f + 0.5f);
         unsigned char nG = static_cast<unsigned char>(accumulator.y * 255.0f + 0.5f);
@@ -1717,7 +1722,9 @@ void ManageSceneBSP(Scene* pScene)
     for (int64_t i = 0; i < pScene->Objects().m_count; i++)
         pScene->Objects().m_pData[i]->DisableInViewVolume();
 
+#if KOTOR1  // K1 reads the light manager once; K2 re-reads pScene->m_pLightManager at each use
     LightManager* pLightManager = pScene->m_pLightManager;
+#endif
     static Vector lastcamerapos;
     static Quaternion lastcameraorientation;
 
@@ -1748,8 +1755,13 @@ void ManageSceneBSP(Scene* pScene)
 
     // Re-file every enabled light into the rooms it reaches, and re-add it to the BSP when the
     // frame culled the room table away.
+#if KOTOR1
     for (int64_t i = 0; i < pLightManager->m_dynamicGobLights.m_count; i++) {
         PartLight* pLight = pLightManager->m_dynamicGobLights.m_pData[i];
+#else
+    for (int64_t i = 0; i < pScene->m_pLightManager->m_dynamicGobLights.m_count; i++) {
+        PartLight* pLight = pScene->m_pLightManager->m_dynamicGobLights.m_pData[i];
+#endif
         AddLightToRooms(pScene, pLight);
         if (pScene->m_rooms.m_count == 0) {
             SceneBSPRemovePart(pScene, pLight);
@@ -1784,8 +1796,8 @@ void ManageSceneBSP(Scene* pScene)
 
         AddObjectToRooms(pScene, pGob);
         if (pScene->m_rooms.m_count == 0
-            && strcmp(pGob->m_szName, "c_FocusGob") != 0) {
-            SceneBSPRemoveGob(pScene, pGob);
+            && strcmp(pScene->Objects().m_pData[i]->m_szName, "c_FocusGob") != 0) {
+            SceneBSPRemoveGob(pScene, pScene->Objects().m_pData[i]);
             SceneBSPAddGob(pScene, pScene->Objects().m_pData[i]);
         }
     }
@@ -1801,11 +1813,12 @@ void ManageSceneBSP(Scene* pScene)
 
     if (pScene->m_rooms.m_count != 0) {
         if (pScene->m_bHasBins) {
-            if (rooms.m_count > 0) {
-                for (int64_t i = 0; i < rooms.m_count; i++)
-                    BSPTraverse(rooms.m_pData[i], CurrentCamera->m_vPosition,
-                                CAurTriangleBin::m_fFarRadiusSquared, CollectBins);
-            }
+#if KOTOR1  // the K1 image keeps the count guard; the K2 one does not
+            if (rooms.m_count > 0)
+#endif
+            for (int64_t i = 0; i < rooms.m_count; i++)
+                BSPTraverse(rooms.m_pData[i], CurrentCamera->m_vPosition,
+                            CAurTriangleBin::m_fFarRadiusSquared, CollectBins);
 
             AurProcessActiveBins();
         }
@@ -1820,7 +1833,7 @@ void ManageSceneBSP(Scene* pScene)
             BSPTraverseVolumeApprox(rooms.m_pData[i], CurrentCamera->m_vPosition,
                                     FadePlaneList(CurrentCamera), ProcessParts, pScene);
 #else
-            bool bTutorial = IsPlayerControllingT3M4Tutorial();
+            int bTutorial = IsPlayerControllingT3M4Tutorial();
 
             CAurRoom* pRoom = rooms.m_pData[i];
             char cZone = pRoom->m_szName[0];
@@ -1831,7 +1844,18 @@ void ManageSceneBSP(Scene* pScene)
             float fOldSmallDistRatio K2_UNSET;
             float fOldOutsideRatio K2_UNSET;
 
-            if (cZone == '5') {
+            if (cZone == '2') {
+                if (strstr(pRoom->m_szName, "221tel") != 0) {
+                    fOldNoBBOnRatio = fGobOutNoBBOnRatio;
+                    fOldTriMeshRatio = fTriMeshMinigameOnRatio;
+                    fOldSmallDistRatio = fGobOutSmallDistRatio;
+                    fOldOutsideRatio = fOutsideDistRatio;
+                    fTriMeshMinigameOnRatio = 0.014f;
+                    fGobOutNoBBOnRatio = 0.1f;
+                    fGobOutSmallDistRatio = 0.06f;
+                    bChanged = true;
+                }
+            } else if (cZone == '5') {
                 if (strstr(pRoom->m_szName, "504ond") != 0) {
                     fOldNoBBOnRatio = fGobOutNoBBOnRatio;
                     fOldTriMeshRatio = fTriMeshMinigameOnRatio;
@@ -1852,17 +1876,6 @@ void ManageSceneBSP(Scene* pScene)
                     fGobOutSmallDistRatio = 0.06f;
                     bChanged = true;
                     goto traverse;  // skip the 103per/902/102 legs
-                }
-            } else if (cZone == '2') {
-                if (strstr(pRoom->m_szName, "221tel") != 0) {
-                    fOldNoBBOnRatio = fGobOutNoBBOnRatio;
-                    fOldTriMeshRatio = fTriMeshMinigameOnRatio;
-                    fOldSmallDistRatio = fGobOutSmallDistRatio;
-                    fOldOutsideRatio = fOutsideDistRatio;
-                    fTriMeshMinigameOnRatio = 0.014f;
-                    fGobOutNoBBOnRatio = 0.1f;
-                    fGobOutSmallDistRatio = 0.06f;
-                    bChanged = true;
                 }
             } else if (cZone == '0' && bTutorial) {
                 if (strstr(pRoom->m_szName, "001ebo") != 0) {
@@ -1889,17 +1902,6 @@ void ManageSceneBSP(Scene* pScene)
                 fGobOutSmallDistRatio = 0.05f;
                 fOutsideDistRatio = 0.07f;
                 bChanged = true;
-            } else if (cZone == '9') {
-                if (strstr(pRoom->m_szName, "902mala") != 0) {
-                    fOldNoBBOnRatio = fGobOutNoBBOnRatio;
-                    fOldTriMeshRatio = fTriMeshMinigameOnRatio;
-                    fOldSmallDistRatio = fGobOutSmallDistRatio;
-                    fOldOutsideRatio = fOutsideDistRatio;
-                    fTriMeshMinigameOnRatio = 0.0115f;
-                    fGobOutNoBBOnRatio = 0.005f;
-                    fGobOutSmallDistRatio = 0.005f;
-                    bChanged = true;
-                }
             } else if (cZone == '1') {
                 if (strstr(pRoom->m_szName, "102per") != 0) {
                     fOldNoBBOnRatio = fGobOutNoBBOnRatio;
@@ -1910,6 +1912,17 @@ void ManageSceneBSP(Scene* pScene)
                     fGobOutNoBBOnRatio = 0.03f;
                     fGobOutSmallDistRatio = 0.05f;
                     fOutsideDistRatio = 0.07f;
+                    bChanged = true;
+                }
+            } else if (cZone == '9') {
+                if (strstr(pRoom->m_szName, "902mala") != 0) {
+                    fOldNoBBOnRatio = fGobOutNoBBOnRatio;
+                    fOldTriMeshRatio = fTriMeshMinigameOnRatio;
+                    fOldSmallDistRatio = fGobOutSmallDistRatio;
+                    fOldOutsideRatio = fOutsideDistRatio;
+                    fTriMeshMinigameOnRatio = 0.0115f;
+                    fGobOutNoBBOnRatio = 0.005f;
+                    fGobOutSmallDistRatio = 0.005f;
                     bChanged = true;
                 }
             }
@@ -1931,14 +1944,16 @@ void ManageSceneBSP(Scene* pScene)
                                 FadePlaneList(CurrentCamera), ProcessParts, pScene);
     }
 
+#if KOTOR1
     pLightManager->PrioritizeLights(pScene->m_vSceneFocus, 1);
+#else
+    pScene->m_pLightManager->PrioritizeLights(pScene->m_vSceneFocus, 1);
+#endif
 
     countlights = 0;
     for (int64_t i = 0; i < pScene->m_pLightManager->m_enabledLights.m_count; i++) {
         PartLight* pLight = pScene->m_pLightManager->m_enabledLights.m_pData[i];
-        Vector vColour = pLight->m_vLightColour;
-        if (!vColour.IsZero())
-            countlights++;
+        countlights += !pLight->m_vLightColour.IsZero();
     }
 
     for (int64_t i = 0; i < pScene->Objects().m_count; i++) {
@@ -2086,13 +2101,13 @@ static void ProcessParts(BSPNode* pNode, void* pData, List<Plane>& planes)
             PartTriMesh* pMesh = pNodeData->m_meshes.m_pData[i];
 #ifdef K2_MOBILE_OPT   // the mobile port's size-over-distance cull; the PC lineage has only the planes
             MdlNodeTriMesh* pMdlNode = static_cast<MdlNodeTriMesh*>(pMesh->m_pNode);
-            float fRadius = pMdlNode->m_fRadius;
-            float fDist = magnitude(vOutsideRef - pMesh->m_vLocalPosition) - fRadius;
+            float fDist = magnitude(vOutsideRef - pMesh->m_vLocalPosition) - pMdlNode->m_fRadius;
 
             if (fDist > fMeshDistThreshold) {
+                float fRatio = pMdlNode->m_fRadius / fDist;
                 float fLimit = GetMiniGamePlayingType() != 0 ? fMeshMinigameOnRatio
                                                              : fMeshMinigameOffRatio;
-                if (fRadius / fDist < fLimit)
+                if (fRatio < fLimit)
                     continue;
             }
 #endif

@@ -300,8 +300,10 @@ void FModAudioSystem::CheckAppBackgroundStatus()
 }
 
 
-// Unlike every other channel row this one does not test the lookup result: the lower-bound node's
-// value is read with neither an end() test nor a key-equality test (sic; ResumeChannel likewise).
+// Unlike every other channel row this one does not test the lookup result (ResumeChannel likewise).
+// The K2 armv7 image calls GetChannelInfoByUID and dereferences its result. The arm64 images inline the
+// find and, the not-found path being a null dereference, read the lower-bound node's value with neither
+// an end() test nor a key-equality test.
 int FModAudioSystem::PauseChannel(FModId nChannel)
 {
     if (nChannel == kInvalidChannel)
@@ -311,8 +313,9 @@ int FModAudioSystem::PauseChannel(FModId nChannel)
     if (pInfo == 0)
         return 0;
 #endif
+    FMOD::Channel* pChannel = pInfo->m_pChannel;
     pInfo->m_bPaused = 1;
-    m_nLastResult = pInfo->m_pChannel->setPaused(true);
+    m_nLastResult = pChannel->setPaused(true);
     return m_nLastResult == FMOD_OK;
 }
 
@@ -327,9 +330,10 @@ int FModAudioSystem::ResumeChannel(FModId nChannel)
     if (pInfo == 0)
         return 0;
 #endif
+    FMOD::Channel* pChannel = pInfo->m_pChannel;
     pInfo->m_bPaused = 0;
     pInfo->m_bDone = 0;
-    m_nLastResult = pInfo->m_pChannel->setPaused(false);
+    m_nLastResult = pChannel->setPaused(false);
 #if KOTOR1  // K1 restarts a channel that has already played out
     if (m_nLastResult != FMOD_OK && RebootStream(pInfo))
         m_nLastResult = pInfo->m_pChannel->setPaused(false);

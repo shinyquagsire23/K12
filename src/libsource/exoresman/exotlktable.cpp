@@ -138,6 +138,7 @@ char* CTlkTable::RemapFontName(char* pName)
 
 int CTlkTable::FetchInternal(unsigned int strRef, STR_RES& res, int bParse)
 {
+    int i;
     CExoString sText;
     CExoString sError;
     CTlkFile* pFile;
@@ -153,7 +154,7 @@ int CTlkTable::FetchInternal(unsigned int strRef, STR_RES& res, int bParse)
         return 1;
     }
 
-    for (int i = 0; i < 7; i++)
+    for (i = 0; i < 7; i++)
     {
         pFile = m_pTlkFiles[i][m_gender];
         if (pFile == 0)
@@ -239,15 +240,10 @@ found:
     // In the Aspyr override table for the current input mode, a strref match replaces the text.
     int nSet;
     nSet = IsJoystickConnected() & 1;
-    if (m_overrideStrRefs[nSet].m_count >= 1)
+    for (int j = 0; j < m_overrideStrRefs[nSet].m_count; j++)
     {
-        int j = 0;
-        do
-        {
-            if (m_overrideStrRefs[nSet].m_pArray[j] == static_cast<int>(strRef))
-                res.text = m_overrideStrings[nSet].m_pArray[j];
-            j++;
-        } while (j < m_overrideStrRefs[nSet].m_count);
+        if (m_overrideStrRefs[nSet].m_pArray[j] == static_cast<int>(strRef))
+            res.text = m_overrideStrings[nSet].m_pArray[j];
     }
 #endif
     return 1;
@@ -537,9 +533,9 @@ int CTlkTable::OpenFile(const CExoString& sPath)
     m_nStringTokenCount = tokens.m_nRows;
     m_pStringTokens = new CTlkTableToken[m_nStringTokenCount];
 
-    for (int row = 0; static_cast<unsigned int>(row) < m_nStringTokenCount; row++)
+    for (unsigned int row = 0; row < m_nStringTokenCount; row++)
     {
-        int nValue = 0;
+        int nValue;
 
         tokens.GetCExoStringEntry(row, 0, &m_pStringTokens[row].m_sName);
         tokens.GetINTEntry(row, 1, &nValue);
@@ -561,7 +557,7 @@ int CTlkTable::OpenFile(const CExoString& sPath)
 #endif
 
         // Insertion sort by name hash (the table is binary-searched).
-        for (int k = row; k > 0; k--)
+        for (unsigned int k = row; k > 0; k--)
         {
             if (m_pStringTokens[k].m_nNameHash >= m_pStringTokens[k - 1].m_nNameHash)
                 break;

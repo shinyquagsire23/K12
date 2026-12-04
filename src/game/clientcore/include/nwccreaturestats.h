@@ -23,6 +23,9 @@ struct CSWCCreatureStats_ClassInfo {
     unsigned char m_nClass;
     unsigned char m_nLevel;
 
+#if !KOTOR1 && defined(__arm__)  // K2 armv7 calls it from the stats constructor; the other builds inline it
+    __attribute__((noinline))
+#endif
     CSWCCreatureStats_ClassInfo();
     ~CSWCCreatureStats_ClassInfo();
     int GetMenuInfoCount(unsigned int nType);
@@ -206,6 +209,15 @@ public:
     CExoString GetCriticalHitInfo(int bOffHand);
     CExoString GetAlignmentInfo();
     void SetPortraitId(unsigned short a);
+    // The point setters the player-info message uses.
+    void SetHitPointsBase(short n) { m_nHitPointsBase = n; }
+    void SetCurrentHitPoints(short n) { m_nCurrentHitPoints = n; }
+    void SetHitPointBonus(short n) { m_nHitPointBonus = n; }
+    void SetMaxHitPoints(unsigned short n) { m_nMaxHitPoints = n; }
+    void SetForcePoints(unsigned short n) { m_nForcePoints = n; }
+    void SetCurrentForcePoints(unsigned short n) { m_nCurrentForcePoints = n; }
+    void SetTemporaryForcePoints(unsigned short n) { m_nTemporaryForcePoints = n; }
+    void SetMaxForcePoints(unsigned short n) { m_nMaxForcePoints = n; }
     static int CheckCustomPortrait(CResRef* pResRef, int nGender);
     CResRef GetPortrait(int nType);
     unsigned char GetSpellsPerDayLeft(unsigned char nClassPos, unsigned char nSpellLevel);

@@ -28,6 +28,14 @@
 *	src/libsource/exomovieplayer	-fbuiltin
 # K1's exoresman (CExoResMan::RemoveFile builds its path with std::string).
 k1	src/libsource/exoresman	-fbuiltin
+# K1's CExoBaseInternal::GetDirectoryList @0x6456c8 builds the storage path as std::string(path) + "/": the
+# image's append("/", 1) has no strlen before it. Only that function of the TU changes (K1 arm64; the K1 armv7
+# config already drops -fno-builtin-strlen); K2's GetDirectoryList makes the image's calls with strlen opaque.
+k1	src/libsource/exobase/exobaseinternal.cpp	-fbuiltin
+# K1 ConvertCharToWChar: the K1 image folds the loop's first `strlen(pszSrc) > 0` test to a first-byte load
+# (`ldrb; cbz`), which needs strlen a builtin; the loop's own per-iteration strlen call stays. Only that function of
+# the TU changes (K1 arm64 23 -> 5 diff lines, K1 armv7 2 -> 0); K2's copy keeps strlen opaque.
+k1	src/libsource/exobase/exodebuginternal.cpp	-fbuiltin
 # K2 CClientExoAppInternal::BeginIntro @0x469a5c (Aspyr's copyright-language block): `sLang = "fre"`
 # reaches assign(p, 3) with no strlen in arm64, and assign(const char*) in K2 armv7. With strlen
 # opaque, arm64 calls strlen 8 times; a noinline assign(p, n) wrapper matched arm64 but called a

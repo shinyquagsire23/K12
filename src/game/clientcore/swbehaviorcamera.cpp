@@ -431,6 +431,7 @@ Quaternion CSWCameraOnAStick::Control_UpdateCameraDesiredOrientation(Quaternion 
     (void)m_pTargetObject.m_pObject->GetPosition();
 
     float fMouseSen = g_pAppManager->m_pClientExoApp->GetClientOptions()->GetMouseSenSetting();
+    Quaternion qResult = qDesired;
 
     // Any pending turn cancels the look-at target.
     if (m_fTurn == 0.0f && m_fTurnAccel == 0.0f) {
@@ -438,13 +439,10 @@ Quaternion CSWCameraOnAStick::Control_UpdateCameraDesiredOrientation(Quaternion 
             CSWCObject* pLookAt =
                 static_cast<CSWCObject*>(g_pAppManager->m_pClientExoApp->GetGameObject(m_lookAtTargetId));
             if (pLookAt != 0) {
-                Vector vTargetPos = m_pTargetObject.m_pObject->GetPosition();
+                Vector vDir = pLookAt->m_position - m_pTargetObject.m_pObject->GetPosition();
 
-                Vector vCross = cross(zaxis, qDesired.ydir());
+                Vector vCross = cross(zaxis, qResult.ydir());
 
-                Vector vDir(pLookAt->m_position.x - vTargetPos.x,
-                            pLookAt->m_position.y - vTargetPos.y,
-                            pLookAt->m_position.z - vTargetPos.z);
                 float fDot = vDir.x * vCross.x + vDir.y * vCross.y + vDir.z * vCross.z;
 
                 // Aim 15 degrees off to whichever side the target is on.
@@ -453,7 +451,7 @@ Quaternion CSWCameraOnAStick::Control_UpdateCameraDesiredOrientation(Quaternion 
                 if (__builtin_fabsf(fDot) < 0.866f)
                     m_lookAtTargetId = OBJECT_INVALID;
 
-                qDesired = YawPitchRoll(Yaw(vDir) - fAngle, 0.0f, 0.0f);
+                qResult = YawPitchRoll(Yaw(vDir) - fAngle, 0.0f, 0.0f);
                 m_bKeepCurrentYaw = 0;
                 m_fInterpClip = CameraInterpAmt2;
                 m_bLookAtActive = 1;
@@ -525,7 +523,7 @@ Quaternion CSWCameraOnAStick::Control_UpdateCameraDesiredOrientation(Quaternion 
             fYaw = (fTurn < 0.0f) ? 0.0f : fTurn;
         else
             fYaw = (fTurn > 0.0f) ? 0.0f : fTurn;
-        qDesired = YawPitchRoll(-fYaw, 0.0f, 0.0f) * qDesired;
+        qResult = YawPitchRoll(-fYaw, 0.0f, 0.0f) * qResult;
     }
     if (bPos) {
         float fYaw;
@@ -535,7 +533,7 @@ Quaternion CSWCameraOnAStick::Control_UpdateCameraDesiredOrientation(Quaternion 
             fYaw = (fTurn > 0.0f) ? 0.0f : fTurn;
         else
             fYaw = (fTurn < 0.0f) ? 0.0f : fTurn;
-        qDesired = YawPitchRoll(-fYaw, 0.0f, 0.0f) * qDesired;
+        qResult = YawPitchRoll(-fYaw, 0.0f, 0.0f) * qResult;
     }
 
     m_fTurn = 0.0f;
@@ -543,11 +541,11 @@ Quaternion CSWCameraOnAStick::Control_UpdateCameraDesiredOrientation(Quaternion 
 
     // A pending orientation request wins outright and resets to -1.0f.
     if (DesiredOrientation >= 0.0f) {
-        qDesired = YawPitchRoll(DesiredOrientation, 0.0f, 0.0f);
+        qResult = YawPitchRoll(DesiredOrientation, 0.0f, 0.0f);
         DesiredOrientation = -1.0f;
     }
 
-    return qDesired;
+    return qResult;
 }
 // Drives the free-style camera in one of three modes selected by CameraFreeStyleMode (slide in
 // world axes, accumulated yaw and pitch, slide along Z).
@@ -640,7 +638,8 @@ int CSWCameraOnAStick::Control(float fParam)
     m_fInterpAmount = Control_AccelerateInterp(m_fInterpAmount, CameraInterpAmt1, m_fInterpClip,
                                                m_pOwner->GetPosition(), vDesired, fParam);
 
-    Vector vNew = Control_ComputeNewCameraPosition(vDesired, vOwnerPos, vTarget, fParam);
+    Vector vNew;
+    vNew = Control_ComputeNewCameraPosition(vDesired, vOwnerPos, vTarget, fParam);
     Vector vHit = Control_HitCheckCamera(vNew);
 
     if (RenderQA != 0 && m_pOwner != 0) {
@@ -917,6 +916,7 @@ CSWCameraDeath::CSWCameraDeath(CAurObject* pOwner, CAurObject* pTarget)
     m_fHeight = 0.75f;
     m_fDesiredHeight = 0.0f;
     m_fLogHeight = 0.01f;
+    m_spTarget = 0;
     SetTarget(pTarget);
 }
 
@@ -929,7 +929,8 @@ void CSWCameraDeath::SetTarget(CAurObject* pTarget)
 
     if (pTarget) {
         AddDependency(pTarget);
-        m_fYaw = Yaw(normalize(pTarget->GetPosition() - m_pOwner->GetPosition()));
+        Vector vDir = normalize(pTarget->GetPosition() - m_pOwner->GetPosition());
+        m_fYaw = Yaw(vDir);
         m_fHeight = 0.75f;
     }
 
@@ -942,6 +943,7 @@ CSWCameraDeath::~CSWCameraDeath()
 
 // Runs the death camera's per-frame orbit, holding the target, blending the aim toward it and
 // pulling back.
+// EFFECTIVE (arm64): register choice around the inlined normalize; armv7 is MATCH in both games.
 int CSWCameraDeath::Control(float fDelta)
 {
     // Pin the owner for the duration of the tick.
@@ -980,10 +982,14 @@ int CSWCameraDeath::Control(float fDelta)
 
         // Pull back by the current distance to the target, relaxed toward m_fDesiredDistance.
         float fDist = magnitude(m_spTarget.m_pObject->GetPosition() - m_pOwner->GetPosition());
-        float fApproach = (m_fDesiredDistance - fDist) * m_fLogDistance;
+        fDist = fDist + (m_fDesiredDistance - fDist) * m_fLogDistance;
 
         // The camera rests at the target raised by the smoothed offset.
         Vector vPos = m_spTarget.m_pObject->GetPosition() + Vector(0.0f, 0.0f, m_fHeight);
+
+        // Pull back along the aim's own forward axis, the rotation's third column, by the relaxed
+        // distance.
+        Vector vEnd = vPos + q.zdir() * fDist;
 
         Vector vHitPos(0.0f, 0.0f, 0.0f);
         CHitInfo hitInfo(0, ~CHitInfo::kMaterialTrigger, 0);
@@ -991,15 +997,14 @@ int CSWCameraDeath::Control(float fDelta)
         hitInfo.m_ignoreList.Add(m_spTarget);
         hitInfo.ClearOutput();
 
-        // Pull back along the aim's own forward axis, the rotation's third column, by the relaxed
-        // distance.
-        Vector vEnd = vPos + q.zdir() * (fDist + fApproach);
-
         // The wall probe runs from the target out past the camera by 25 percent of that reach; on a
         // hit the camera stops 25 percent into the surface the scene reported.
-        Vector vDir = normalize(vEnd - vPos);
-        hitInfo.m_bHonorIgnoreHitCheck = 1;
-        Vector vTo = vEnd + vDir * 0.25f;
+        Vector vTo;
+        {
+            Vector vDir = normalize(vEnd - vPos);
+            hitInfo.m_bHonorIgnoreHitCheck = 1;
+            vTo = vEnd + vDir * 0.25f;
+        }
         CAurScene* pScene = m_pOwner->GetScene();
         if (pScene->HitCheck(vPos, vTo, &vHitPos, &hitInfo) != 0)
             vEnd = vHitPos + hitInfo.m_vHitNormal * 0.25f;
@@ -1088,8 +1093,16 @@ extern int quaternionidentityoptimization;
 template <class T> static inline T min(T a, T b) { return a < b ? a : b; }
 template <class T> static inline T max(T a, T b) { return a > b ? a : b; }
 
+// Moves pOwner by v.
+static inline __attribute__((always_inline)) void MoveBy(CAurObject* pOwner, const Vector& v)
+{
+    pOwner->SetPosition(v + pOwner->GetPosition());
+}
+
 // Drives the camera each frame, with a high-speed swoop arm on g_nHSMode and the ordinary navigate
 // arm.
+// EFFECTIVE: arm64's rest is the commuted v.y products of the navigate arm's rotation; armv7's is the
+// navigate arm's q in another stack slot than the swoop arm's.
 int CSWCameraNavigate::Control(float fParam)
 {
     if (CAurBehavior::Control(fParam) == 0)
@@ -1102,8 +1115,8 @@ int CSWCameraNavigate::Control(float fParam)
         m_fTilt *= 3.33f;
 
         // The composition order is asymmetric: only the first product has the new rotation on the left.
-        Quaternion qOwner = m_pOwner->GetOrientation();
-        Quaternion q = YawPitchRoll(m_fTurn * fParam, 0.0f, 0.0f) * qOwner;
+        Quaternion q = m_pOwner->GetOrientation();
+        q = YawPitchRoll(m_fTurn * fParam, 0.0f, 0.0f) * q;
         m_fTurn = 0.0f;
         q = q * YawPitchRoll(0.0f, -90.0f, 0.0f);
 
@@ -1134,16 +1147,9 @@ int CSWCameraNavigate::Control(float fParam)
         m_fStrafe = 0.0f;
         m_fSpeed = 0.0f;
         if (fStrafe != 0.0f || fSpeed != 0.0f) {
-            // Identity fast-out, using the raw local vector when the rotation is a no-op.
             Vector vWorld(fStrafe, -fSpeed, 0.0f);
-            if (quaternionidentityoptimization == 0 || (qAim.w != 1.0f && qAim.w != -1.0f)) {
-                Matrix mat = qAim.getmatrix();
-                vWorld = Vector(mat.m_f[0] * vWorld.x + mat.m_f[3] * vWorld.y + mat.m_f[6] * vWorld.z,
-                                mat.m_f[1] * vWorld.x + mat.m_f[4] * vWorld.y + mat.m_f[7] * vWorld.z,
-                                mat.m_f[2] * vWorld.x + mat.m_f[5] * vWorld.y + mat.m_f[8] * vWorld.z);
-            }
-            CAurObject* pOwner = m_pOwner;
-            pOwner->SetPosition(pOwner->GetPosition() + vWorld * fParam);
+            vWorld = RotateVector(vWorld, qAim);
+            MoveBy(m_pOwner, vWorld * fParam);
         }
     } else {
         float fYaw = Yaw(m_pOwner->GetOrientation());
@@ -1151,7 +1157,9 @@ int CSWCameraNavigate::Control(float fParam)
 
         // The tilt and forward speed flip once the camera's up axis has rolled past the horizon. The
         // matrix comes from the owner's orientation, not the aimed rotation below.
-        Vector vUp = m_pOwner->GetOrientation().zdir();
+        Quaternion qOrientation = m_pOwner->GetOrientation();
+        Vector vUp;
+        vUp = qOrientation.zdir();
         Vector vWorldUp(0.0f, 0.0f, 1.0f);
         float fUp = dot(vUp, vWorldUp);
         float fSign;
@@ -1172,16 +1180,10 @@ int CSWCameraNavigate::Control(float fParam)
                                     Roll(m_pOwner->GetOrientation()));
 
         if (m_fStrafe != 0.0f || fSign * m_fSpeed != 0.0f) {
-            // The local-frame offset; an exactly identity aim skips the rotation.
+            // The local-frame offset.
             Vector vWorld(m_fStrafe, fSign * m_fSpeed, 0.0f);
-            if (quaternionidentityoptimization == 0 || (q.w != 1.0f && q.w != -1.0f)) {
-                Matrix mat = q.getmatrix();
-                vWorld = Vector(mat.m_f[0] * vWorld.x + mat.m_f[3] * vWorld.y + mat.m_f[6] * vWorld.z,
-                                mat.m_f[1] * vWorld.x + mat.m_f[4] * vWorld.y + mat.m_f[7] * vWorld.z,
-                                mat.m_f[2] * vWorld.x + mat.m_f[5] * vWorld.y + mat.m_f[8] * vWorld.z);
-            }
-            CAurObject* pOwner = m_pOwner;
-            pOwner->SetPosition(pOwner->GetPosition() + vWorld * fParam);
+            vWorld = RotateVector(vWorld, q);
+            MoveBy(m_pOwner, vWorld * fParam);
         }
 
         m_pOwner->SetOrientation(YawPitchRoll(fYaw, fPitch, Roll(m_pOwner->GetOrientation())));
@@ -1279,6 +1281,7 @@ float CameraPersonalSpace = 0.349999994f;
 // the farthest hit.
 Vector CSWCameraOnAStick::Control_HitCheckCamera(Vector vNewPosition)
 {
+    int i;
     // The offered endpoint and the position returned at the end; the shrink can move the first.
     Vector vEnd = vNewPosition;
     Vector vPos = vNewPosition;
@@ -1294,7 +1297,7 @@ Vector CSWCameraOnAStick::Control_HitCheckCamera(Vector vNewPosition)
     hitInfo.m_ignoreList.Add(m_pTargetObject.m_pObject);
 
     // One pass over the probes.
-    for (int i = 1; i > 0; i--) {
+    for (i = 1; i > 0; i--) {
         hitInfo.ClearOutput();
 
         // The followed object's own position, lifted by the camera's height offset.
@@ -1309,6 +1312,7 @@ Vector CSWCameraOnAStick::Control_HitCheckCamera(Vector vNewPosition)
         }
 
         // The side axis is world-up crossed with the endpoint-to-start direction.
+        Vector vAway(vEnd.x - vStart.x, vEnd.y - vStart.y, vEnd.z - vStart.z);
         Vector vToStart(vStart.x - vEnd.x, vStart.y - vEnd.y, vStart.z - vEnd.z);
         Vector vSide = normalize(cross(zaxis, vToStart));
 
@@ -1339,7 +1343,6 @@ Vector CSWCameraOnAStick::Control_HitCheckCamera(Vector vNewPosition)
         if (!nHit1 && !nHit2 && !nHit3 && !nHit4)
             break;
 
-        Vector vAway(vEnd.x - vStart.x, vEnd.y - vStart.y, vEnd.z - vStart.z);
         float fBest = magnitude(vAway);
 
         // The farthest hit of the four wins, so magnitude() is called twice per probe.
@@ -1587,7 +1590,8 @@ int CSWBehaviorCameraFollow::Control(float fParam) {
 
     float fBlend = 1.0f - exp2f(-m_fFOV * fParam);
 
-    Vector vPos = (pTarget->GetPosition() + m_vOffset) * fBlend + m_vFollowPosition * (1.0f - fBlend);
+    Vector vPosition = pTarget->GetPosition();
+    Vector vPos = (vPosition + m_vOffset) * fBlend + m_vFollowPosition * (1.0f - fBlend);
 
     qGoal = YawPitchRoll(m_fYaw, m_fPitch, 0.0f);
     // The owner is re-read for each call pair rather than hoisted into one local.

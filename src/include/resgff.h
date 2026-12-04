@@ -98,6 +98,9 @@ public:
     CResGFFField* GetField(CResStruct* pStruct, unsigned int nIndex);
 #endif
     unsigned int GetFieldByLabel(CResStruct* pStruct, char* sLabel);
+#if defined(__arm__)  // both armv7 builds call it from every same-TU site; the arm64 builds inline it
+    __attribute__((noinline))
+#endif
     GFFLabel* GetLabel(CResStruct* pStruct, unsigned int nIndex);
     GFFLabel* GetFieldLabel(CResStruct* pStruct, unsigned int nIndex);
     int  GetStructFromStruct(CResStruct* pOut, CResStruct* pStruct, char* sLabel);

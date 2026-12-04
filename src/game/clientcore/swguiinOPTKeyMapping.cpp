@@ -164,9 +164,10 @@ void CSWGuiInGameOptKeyMappings::FillListWithEvents()
 
 void CSWGuiInGameOptKeyMappings::FillListBox(int nPage)
 {
+    int64_t i;
     CExoArrayList<CSWGuiControl*> aPage;
     int nIndex;
-    for (int64_t i = 0; i < static_cast<int64_t>(m_aOptions.m_count); i++) {
+    for (i = 0; i < static_cast<int64_t>(m_aOptions.m_count); i++) {
         CSWGuiKeyMapButton* pButton = static_cast<CSWGuiKeyMapButton*>(m_aOptions.m_pArray[i]);
         if (pButton->m_nPage != nPage)
             continue;
@@ -545,7 +546,8 @@ int CSWGuiInGameOptKeyMappings::UpdateEvent(int nActionId, int nEventClass, unsi
 int CSWGuiInGameOptKeyMappings::IsKeyUsedAlready(unsigned int nKeyCode, int nActionId,
                                                  int nEventClass, unsigned int nInputClassMask)
 {
-    for (int i = 0; i < m_aOptions.m_count; i++) {
+    int i;
+    for (i = 0; i < m_aOptions.m_count; i++) {
         CSWGuiKeyMapButton* pButton = static_cast<CSWGuiKeyMapButton*>(m_aOptions.m_pArray[i]);
         if ((pButton->m_nActionId != nActionId || pButton->m_nEventClass != nEventClass) &&
             (pButton->m_nInputClassMask & nInputClassMask) != 0) {
@@ -594,20 +596,20 @@ void CSWGuiKeyMapButton::UpdateColor()
 {
 #if KOTOR1
     // K1: unchanged rows STANDARD_BLUE, rebound rows COLOR_PURPLE.
-    if (m_bChanged == 0) {
-        m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::STANDARD_BLUE);
-        m_btnKey.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::STANDARD_BLUE);
-    } else {
+    if (m_bChanged != 0) {
         m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_PURPLE);
         m_btnKey.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_PURPLE);
+    } else {
+        m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::STANDARD_BLUE);
+        m_btnKey.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::STANDARD_BLUE);
     }
 #else
-    if (m_bChanged == 0) {
-        m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
-        m_btnKey.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
-    } else {
+    if (m_bChanged != 0) {
         m_border.m_params.m_color = CGuiInGame::COLOR_NEW_BONUS;
         m_btnKey.m_border.m_params.m_color = CGuiInGame::COLOR_NEW_BONUS;
+    } else {
+        m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+        m_btnKey.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
     }
 #endif
 }
@@ -705,15 +707,15 @@ void CSWGuiInGameOptKeyMappings::Update(float f)
     }
 
     int nResult = m_pCaptureEvent->UpdateEvent(nKey);
-    if (nResult == CSWGuiKeyMapButton::KEY_INVALID)
-        SetCaptureKeyboardMode(1);
-    else if (nResult == CSWGuiKeyMapButton::KEY_ALREADYUSED)
-        SetCaptureKeyboardMode(1);
-    else if (nResult == CSWGuiKeyMapButton::KEY_GOOD) {
+    if (nResult == CSWGuiKeyMapButton::KEY_GOOD)
+        {
         SetCaptureKeyboardMode(0);
         m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
         SetCaptureEvent(0);
     }
+    else if (nResult == CSWGuiKeyMapButton::KEY_INVALID)
+        SetCaptureKeyboardMode(1);
+    else if (nResult == CSWGuiKeyMapButton::KEY_ALREADYUSED) SetCaptureKeyboardMode(1);
 }
 
 int CSWGuiKeyMapButton::UpdateEvent(unsigned int nKey)

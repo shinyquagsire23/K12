@@ -143,6 +143,8 @@ int CSWCAnimBasePlaceable::SetAnimation(unsigned short nAnimation, float fSpeed,
 
 // Maps a placeable animation id onto its client-side id. Only seventeen ids are live; everything
 // else is reported as unknown, including 10109.
+// EFFECTIVE (arm64): ours shares the switch's zero-extension with the sprintf argument (`and w3` in the entry), the orig
+// re-extends in the sprintf block and folds the switch's into `add …, uxth`; same table, same calls.
 unsigned short CSWCAnimBasePlaceable::ServerToClientAnimation(unsigned short nAnimation)
 {
     switch (nAnimation)

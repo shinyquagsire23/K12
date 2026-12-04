@@ -226,12 +226,14 @@ void CSWCJournal::Add(SJournalEntry entry, unsigned short nFlags)
 // changed.
 void CSWCJournal::Remove(const CExoString& sPlotId)
 {
+    int k;
+    int i;
     int n = m_active.m_entries.m_count;
-    for (int i = 0; i < n; i++) {
+    for (i = 0; i < n; i++) {
         if (m_active.m_entries.m_pArray[i].m_sPlotId == sPlotId) {
             m_active.m_entries.DelIndex(i);
             int* pSort = m_active.m_sortOrder.m_pArray;
-            for (int k = 0; k < n; k++) {
+            for (k = 0; k < n; k++) {
                 if (pSort[k] == i) {
                     m_active.m_sortOrder.DelIndex(static_cast<int>(k));
                     n = m_active.m_sortOrder.m_count;
@@ -244,11 +246,11 @@ void CSWCJournal::Remove(const CExoString& sPlotId)
         }
     }
     n = m_done.m_entries.m_count;
-    for (int i = 0; i < n; i++) {
+    for (i = 0; i < n; i++) {
         if (m_done.m_entries.m_pArray[i].m_sPlotId == sPlotId) {
             m_done.m_entries.DelIndex(i);
             int* pSort = m_done.m_sortOrder.m_pArray;
-            for (int k = 0; k < n; k++) {
+            for (k = 0; k < n; k++) {
                 if (pSort[k] == i) {
                     m_done.m_sortOrder.DelIndex(static_cast<int>(k));
                     n = m_done.m_sortOrder.m_count;
@@ -280,20 +282,22 @@ SJournalEntry* CSWCSortedJournalArrayList::GetEntryAt(int i)
 // Selection-sorts the sort-order index list with the comparator m_nSortBy picks.
 void CSWCSortedJournalArrayList::SortList()
 {
+    int j;
+    int i;
     int (CSWCSortedJournalArrayList::*pfnCompare)(int, int);
     if (m_nSortBy == JOURNAL_SORT_BY_DATE)
         pfnCompare = &CSWCSortedJournalArrayList::SortItemsByDate;
-    else if (m_nSortBy == JOURNAL_SORT_BY_PRIORITY)
-        pfnCompare = &CSWCSortedJournalArrayList::SortItemsByPriority;
     else if (m_nSortBy == JOURNAL_SORT_BY_NAME)
         pfnCompare = &CSWCSortedJournalArrayList::SortItemsByName;
+    else if (m_nSortBy == JOURNAL_SORT_BY_PRIORITY)
+        pfnCompare = &CSWCSortedJournalArrayList::SortItemsByPriority;
     else
         pfnCompare = &CSWCSortedJournalArrayList::SortItemsByPlanet;
 
     int count = m_entries.m_count;
-    for (int i = 0; i < count; i++) {
+    for (i = 0; i < count; i++) {
         int nMin = i;
-        for (int j = i + 1; j < count; j++) {
+        for (j = i + 1; j < count; j++) {
             if ((this->*pfnCompare)(m_sortOrder.m_pArray[nMin], m_sortOrder.m_pArray[j]) < 0)
                 nMin = j;
         }
@@ -502,8 +506,10 @@ void CSWCWorldJournal::AddEntry(unsigned int nId, const CExoString& sName, const
 // remaining index above the removed record shifts down one.
 void CSWCWorldJournal::DeleteEntryStrRef(uint64_t nStrRef)
 {
+    int k;
+    int i;
     int n = m_entries.m_count;
-    for (int i = 0; i < n; i++) {
+    for (i = 0; i < n; i++) {
         if ((m_entries.m_pArray[i].m_nEntryFlags & 1) == 0)
             continue;
         if (m_entries.m_pArray[i].m_nEntryId != nStrRef)
@@ -511,7 +517,7 @@ void CSWCWorldJournal::DeleteEntryStrRef(uint64_t nStrRef)
 
         m_entries.DelIndex(i);
         int* pSort = m_sortOrder.m_pArray;
-        for (int k = 0; k < n; k++) {
+        for (k = 0; k < n; k++) {
             if (pSort[k] == i) {
                 m_sortOrder.DelIndex(k);
                 n = m_sortOrder.m_count;
@@ -569,6 +575,8 @@ void CSWCWorldJournal::SetSortBy(int nSortBy)
 // changed flag to its caller.
 void CSWCWorldJournal::SortList()
 {
+    int j;
+    int i;
     int (CSWCWorldJournal::*pfnCompare)(int, int, int);
     if (m_nSortBy == JOURNAL_SORT_BY_DATE)
         pfnCompare = &CSWCWorldJournal::SortItemsByDate;
@@ -576,9 +584,9 @@ void CSWCWorldJournal::SortList()
         pfnCompare = &CSWCWorldJournal::SortItemsByName;
 
     int count = m_sortOrder.m_count;
-    for (int i = 0; i < count; i++) {
+    for (i = 0; i < count; i++) {
         int nMin = i;
-        for (int j = i + 1; j < count; j++) {
+        for (j = i + 1; j < count; j++) {
             if ((this->*pfnCompare)(m_sortOrder.m_pArray[nMin], m_sortOrder.m_pArray[j], 0) < 0)
                 nMin = j;
         }

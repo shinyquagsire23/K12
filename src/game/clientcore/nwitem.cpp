@@ -1,5 +1,6 @@
 // baseitems.2da row accessors.
 
+#include <string.h>
 #include "k2stdint.h"
 #include "nwitem.h"
 #include "twodimarray.h"
@@ -114,17 +115,19 @@ inline void CSWBaseItem::SetItemClassResRefChunk(char* pszClass)
 // offset order.
 void CSWBaseItemArray::Load()
 {
+    int i;
+    int nRow;
     C2DA* pTable = new C2DA(CResRef("BASEITEMS"), 0);
     pTable->Load2DArray();
 
     m_count = pTable->m_nRows;
     m_pItems = new CSWBaseItem[m_count];
 
+    int nValue;
+    float fValue;
     CExoString sValue;
-    for (int nRow = 0; nRow < m_count; nRow++) {
-        int nValue;
+    for (nRow = 0; nRow < m_count; nRow++) {
         int nFound;
-        float fValue;
 
         pTable->GetINTEntry(nRow, CExoString("Name"), &nValue);
         m_pItems[nRow].m_nNameStrRef = nValue;
@@ -286,7 +289,7 @@ void CSWBaseItemArray::Load()
 
         unsigned char nReqFeatCount = 0;
         CExoString sReqFeat;
-        for (int i = 0; i < 5; i++) {
+        for (i = 0; i < 5; i++) {
             sReqFeat.Format(const_cast<char*>("ReqFeat%d"), i);
             if (pTable->GetINTEntry(nRow, CExoString(sReqFeat.CStr()), &nValue))
                 nReqFeatCount++;
@@ -294,7 +297,7 @@ void CSWBaseItemArray::Load()
         if (nReqFeatCount != 0) {
             m_pItems[nRow].SetRequiredFeatCount(nReqFeatCount);
             unsigned char nFeat = 0;
-            for (int i = 0; i < 5; i++) {
+            for (i = 0; i < 5; i++) {
                 sReqFeat.Format(const_cast<char*>("ReqFeat%d"), i);
                 if (pTable->GetINTEntry(nRow, CExoString(sReqFeat.CStr()), &nValue)) {
                     m_pItems[nRow].SetRequiredFeat(nFeat, static_cast<unsigned short>(nValue));
@@ -356,8 +359,7 @@ CResRef CSWBaseItem::GetModelResRef(short nModelVariation, char nTextureVariatio
 CSWItem::CSWItem()
     : m_baseItem(BASE_ITEM_SONIC_GRENADE)
 {
-    for (int i = 0; i < 6; i++)
-        m_aModelParts[i] = 0;
+    memset(m_aModelParts, 0, sizeof(m_aModelParts));
 }
 
 CSWItem::~CSWItem()

@@ -279,21 +279,22 @@ int CERFFile::WriteStringTable()
 // m_nKeyCount rather than by anything in the res table, since each key owns exactly one res record.
 int CERFFile::ReadHeaderVariance(const CExoString& path)
 {
+    unsigned int i;
     CExoFile file(path, RESTYPE_SAV, CExoString("rb"));
     if (file.FileOpened() != 0) {
         file.Seek(ERF_HEADER_SIZE, 0);
 
-        for (unsigned int i = 0; i < m_header.m_nStringCount; i++) {
+        for (i = 0; i < m_header.m_nStringCount; i++) {
             CERFString* pString = new CERFString();
             pString->Read(file);
             m_lstStrings.AddTail(pString);
         }
-        for (unsigned int i = 0; i < m_header.m_nKeyCount; i++) {
+        for (i = 0; i < m_header.m_nKeyCount; i++) {
             CERFKey* pKey = new CERFKey();
             pKey->Read(file);
             m_lstKeys.AddTail(pKey);
         }
-        for (unsigned int i = 0; i < m_header.m_nKeyCount; i++) {
+        for (i = 0; i < m_header.m_nKeyCount; i++) {
             CERFRes* pRes = new CERFRes();
             pRes->Read(file);
             m_lstRes.AddTail(pRes);
@@ -452,8 +453,10 @@ int CERFFile::Finish()
 
 // Writes a whole ERF through a stack CExoFile: header, string table, key table, res canaries and
 // res payloads. This path never calls Create.
+// EFFECTIVE (K1): the second walk keeps pNode / the offset in other stack slots (0x10 / 0xc); no declaration order gives them.
 int CERFFile::Write(CExoString& filePath)
 {
+    unsigned int i;
     time_t tNow;
     CExoFile file(filePath, RESTYPE_SAV, CExoString("wb"));
     CExoLinkedListNode* pNode;
@@ -497,7 +500,7 @@ int CERFFile::Write(CExoString& filePath)
     }
 
     unsigned int nPad = ERF_RES_ENTRY_PLACEHOLDER;
-    for (unsigned int i = 0; i < m_lstRes.m_pInternal->m_nCount; i++) {
+    for (i = 0; i < m_lstRes.m_pInternal->m_nCount; i++) {
         file.Write(&nPad, 4, 1);
         file.Write(&nPad, 4, 1);
     }
@@ -519,6 +522,7 @@ int CERFFile::Write(CExoString& filePath)
 // WriteResource pass later overwrites. Returns 0 when there is no open file.
 int CERFFile::SetNumEntries(unsigned int nEntries)
 {
+    unsigned int i;
     CERFKey key;
     if (m_pFile == 0) {
         return 0;
@@ -529,7 +533,7 @@ int CERFFile::SetNumEntries(unsigned int nEntries)
     m_pFile->Seek(__builtin_offsetof(CERFHeader, m_nKeyCount), 0);
     m_pFile->Write(&nEntries, 4, 1);
     m_pFile->Seek(m_nKeyTableOffset, 0);
-    for (unsigned int i = 0; i < nEntries; i++) {
+    for (i = 0; i < nEntries; i++) {
         m_pFile->Write(&key, ERF_KEY_ENTRY_SIZE, 1);
     }
 
@@ -539,7 +543,7 @@ int CERFFile::SetNumEntries(unsigned int nEntries)
     m_pFile->SeekEnd();
 
     unsigned int nPad = ERF_RES_ENTRY_CANARY;
-    for (unsigned int i = 0; i < nEntries; i++) {
+    for (i = 0; i < nEntries; i++) {
         m_pFile->Write(&nPad, 4, 1);
         m_pFile->Write(&nPad, 4, 1);
     }

@@ -2,6 +2,7 @@
 // engine entry point, plus the static registration objects that publish them.
 
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "restype.h"
 #include "console.h"
 
@@ -587,13 +588,13 @@ char* Binarize2DA(char* sArgs) {
 // default macro.
 char* MacroRecord(char* sArgs) {
     char cFirst = sArgs[0];
-    if (g_pAppManager->m_pClientExoApp->GetCaptureEvents()) {
-        g_pAppManager->m_pClientExoApp->SetCaptureEvents(CExoString(""));
-        return const_cast<char*>("Finished Macro recording");
+    if (!g_pAppManager->m_pClientExoApp->GetCaptureEvents()) {
+        g_pAppManager->m_pClientExoApp->SetCaptureEvents(
+            CExoString(cFirst ? sArgs : "inputmacro.default"));
+        return const_cast<char*>("Macro is recording...");
     }
-    g_pAppManager->m_pClientExoApp->SetCaptureEvents(
-        CExoString(cFirst ? sArgs : "inputmacro.default"));
-    return const_cast<char*>("Macro is recording...");
+    g_pAppManager->m_pClientExoApp->SetCaptureEvents(CExoString(""));
+    return const_cast<char*>("Finished Macro recording");
 }
 
 char* MacroStop(char* sArgs) {

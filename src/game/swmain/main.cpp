@@ -221,17 +221,17 @@ char* SetResolution(char* pTag)
     }
     g_nScreenWidth = nWidth;
     g_nScreenHeight = nHeight;
-    if (g_pAurora->FullScreen() == 0) {
-        g_nReInitializing = 1;
-        sprintf_s(s_szResolution, sizeof(s_szResolution), "Setting %d x %d windowed...", nWidth,
-                  nHeight);
-    } else {
+    if (g_pAurora->FullScreen() != 0) {
         g_nReInitializing = 2;
         int nRefresh = g_nDesiredFullScreenRefreshRate;
         g_pAurora->GetValidMode(reinterpret_cast<unsigned int*>(&nWidth), reinterpret_cast<unsigned int*>(&nHeight), &g_nBitsPerPixel,
                                 reinterpret_cast<unsigned int*>(&nRefresh), 1);
         sprintf_s(s_szResolution, sizeof(s_szResolution), "Setting %d x %d, %d bpp, %d refresh...",
                   nWidth, nHeight, g_nBitsPerPixel, nRefresh);
+    } else {
+        g_nReInitializing = 1;
+        sprintf_s(s_szResolution, sizeof(s_szResolution), "Setting %d x %d windowed...", nWidth,
+                  nHeight);
     }
     return s_szResolution;
 }
@@ -578,8 +578,7 @@ void DeactivateRenderWindow()
         g_bRenderWindowActive = 0;
     }
 }
-#endif
-
+#else
 // Mutes the sound system as the render window goes away, remembers the server's pause state and
 // pauses it if it was running, then drops the client's input. The pause state is cached in
 // CAppManager, not in the file-local GameLostFocus uses.
@@ -599,6 +598,7 @@ void DeactivateRenderWindow(int nFlag)
         g_bRenderWindowActive = 0;
     }
 }
+#endif
 
 // Mirrors the deactivate arm by unpausing only what it paused, taking the input back, switching the
 // sound system to the gain-focus mode and restoring the user's gamma.
@@ -948,6 +948,16 @@ void DoConsole(char c)
     float fSize;
     int i;
     switch (static_cast<unsigned char>(c)) {
+    case '\n':
+    case '\r': {
+        if (g_bGoToKeyboardModeOff != 0)
+            g_pExoInput->KeyboardModeOff();
+        g_console.m_nActive = 0;
+        AurPostString(const_cast<char*>("* "), 0, 0, 5.0f);
+        AurPostString(g_console.m_szLine, 2, 0, 5.0f);
+        g_console.m_bEnterPending = 1;
+        break;
+    }
     case '\b': {
         if (__strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine)) == 0)
             break;
@@ -996,16 +1006,6 @@ void DoConsole(char c)
             s_nConsoleScroll += 5;
         }
         g_console.m_nCursor = static_cast<int>(__strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine)));
-        break;
-    }
-    case '\n':
-    case '\r': {
-        if (g_bGoToKeyboardModeOff != 0)
-            g_pExoInput->KeyboardModeOff();
-        g_console.m_nActive = 0;
-        AurPostString(const_cast<char*>("* "), 0, 0, 5.0f);
-        AurPostString(g_console.m_szLine, 2, 0, 5.0f);
-        g_console.m_bEnterPending = 1;
         break;
     }
     case EDITKEY_ESCAPE: {
@@ -1200,9 +1200,10 @@ void GameTextField(const char* pText)
 {
     for (int i = 0; i < 25; i++)
         HandleWMCharMessage(8);
-    for (; *pText != 0; pText++) {
-        if (*pText != '\n')
-            HandleWMCharMessage(*pText);
+    while (*pText != 0) {
+        char c = *pText++;
+        if (c != '\n')
+            HandleWMCharMessage(c);
     }
 }
 #endif
@@ -1237,10 +1238,6 @@ int HandleWMKeyDownMessage(HWND__* hWnd, unsigned long long nKey, int64_t lParam
     }
 
     switch (static_cast<int64_t>(nKey)) {
-    case VK_RETURN:
-    case VK_ESCAPE:
-        HandleWMCharMessage(static_cast<unsigned short>(nKey));
-        break;
     case VK_LEFT:
     case VK_UP:
     case VK_RIGHT:
@@ -1258,6 +1255,10 @@ int HandleWMKeyDownMessage(HWND__* hWnd, unsigned long long nKey, int64_t lParam
             }
         }
         break;
+    case VK_RETURN:
+    case VK_ESCAPE:
+        HandleWMCharMessage(static_cast<unsigned short>(nKey));
+        break;
     case VK_F10:
         return 1;
     }
@@ -1270,9 +1271,6 @@ int HandleWMKeyDownMessage(HWND__* hWnd, unsigned long long nKey, int64_t lParam
 // overwrite it from the next argument when one is present.
 void ProcessCommandLine(int nArgc, char** ppszArgv)
 {
-    if (nArgc < 2)
-        return;
-
     for (int i = 1; i < nArgc; ++i) {
         char* pszArg = ppszArgv[i];
         if (strncmp(pszArg, "-ecf", 4) == 0) {
@@ -1441,7 +1439,11 @@ void ReInitAurora(unsigned int nWidth, unsigned int nHeight, unsigned char nBits
     if ((~nMouseMode & 0xff) != 0)
         pInput->SetMouseMode(nMouseMode);
 
+#if KOTOR1
+    DeactivateRenderWindow();
+#else
     DeactivateRenderWindow(0);
+#endif
     if (g_pAppManager->m_pClientExoApp->IsClientInitialized() != 0)
         g_pAppManager->m_pClientExoApp->SetEventDescriptions();
     ActivateRenderWindow();
@@ -1511,6 +1513,17 @@ int64_t WinMessageHandler(HWND__* hWnd, unsigned int msg, unsigned long long wPa
     unsigned int nMessage = msg;
     MSG event;
     switch (msg) {
+    case WM_KEYDOWN: {
+        if (wParam == VK_ESCAPE && g_pAppManager != 0 && g_pAppManager->m_pClientExoApp != 0 &&
+            g_pAppManager->m_pClientExoApp->IsMoviePlaying() == 1)
+            g_pAppManager->m_pClientExoApp->CancelMovie();
+        K2_ASSUME(g_pAppManager != 0);   // created before the first window message, freed after the last
+        if (g_pAppManager->m_pClientExoApp->GetCaptureEventPlayBack() == 0 &&
+            HandleWMKeyDownMessage(hWnd, wParam, lParam) == 1)
+            return 0;
+        break;
+    }
+
     case WM_SIZE: {
         if (g_hRenderWnd == hWnd) {
             if (wParam != SIZE_MAXIMIZED)
@@ -1630,17 +1643,6 @@ int64_t WinMessageHandler(HWND__* hWnd, unsigned int msg, unsigned long long wPa
             pPos->flags = 0;
             PostMessageA(g_hMovieWnd, MOVIEMSG_WINDOWPOSCHANGED, wParam, reinterpret_cast<int64_t>(pPos));
         }
-        break;
-    }
-
-    case WM_KEYDOWN: {
-        if (wParam == VK_ESCAPE && g_pAppManager != 0 && g_pAppManager->m_pClientExoApp != 0 &&
-            g_pAppManager->m_pClientExoApp->IsMoviePlaying() == 1)
-            g_pAppManager->m_pClientExoApp->CancelMovie();
-        K2_ASSUME(g_pAppManager != 0);   // created before the first window message, freed after the last
-        if (g_pAppManager->m_pClientExoApp->GetCaptureEventPlayBack() == 0 &&
-            HandleWMKeyDownMessage(hWnd, wParam, lParam) == 1)
-            return 0;
         break;
     }
 

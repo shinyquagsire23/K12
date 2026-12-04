@@ -459,6 +459,9 @@ int CSWVirtualMachineCommands::ExecuteCommandSWMG_GetObjectName(int nCommand, in
 
 // The dynamic-type probes, behind one byte-indexed jump table. A trigger also counts as an
 // obstacle, which is why those two ids share a tail; an unknown id answers 0.
+// EFFECTIVE: same calls and jump table; the image sets the result's 0 before the range test and lays the trigger
+// case after the obstacle's, ours gives the trigger entry its own 0 (null-first, `default:` and an outer 0 spellings
+// give identical code).
 int CSWVirtualMachineCommands::ExecuteCommandSWMG_IsSomething(int nCommand, int nArgCount)
 {
     K2_UNUSED(nArgCount);
@@ -830,8 +833,8 @@ int CSWVirtualMachineCommands::ExecuteCommandSWMG_GetGunBankFloatInfo(int nComma
 int CSWVirtualMachineCommands::ExecuteCommandSWMG_SetGunBankStringInfo(int nCommand, int nArgCount)
 {
     K2_UNUSED(nArgCount);
-    CExoString sValue;
     unsigned long long oidObject;
+    CExoString sValue;
     int nBank;
     CSWMiniGameObject* pObject;
     CSWMGGunBank* pGunBank;
@@ -928,7 +931,12 @@ int CSWVirtualMachineCommands::ExecuteCommandSWMG_GetLastBulletHitPart(int nComm
 int CSWVirtualMachineCommands::ExecuteCommandSWMG_GetPlayerVectorInfo(int nCommand, int nArgCount)
 {
     K2_UNUSED(nArgCount);
+#ifdef K2_FIX_ENGINE_BUGS  // scripts may call these outside a mini-game
+    CSWMiniGame* pActiveMiniGame = g_pAppManager->m_pClientExoApp->GetMiniGame();
+    CSWTrackFollower* pPlayer = pActiveMiniGame != 0 ? pActiveMiniGame->m_pPlayer : 0;
+#else
     CSWTrackFollower* pPlayer = g_pAppManager->m_pClientExoApp->GetMiniGame()->m_pPlayer;
+#endif
     Vector vInfo(0.0f, 0.0f, 0.0f);
     if (pPlayer != 0) {
         switch (nCommand) {
@@ -958,7 +966,12 @@ int CSWVirtualMachineCommands::ExecuteCommandSWMG_GetPlayerVectorInfo(int nComma
 int CSWVirtualMachineCommands::ExecuteCommandSWMG_GetPlayerFloatInfo(int nCommand, int nArgCount)
 {
     K2_UNUSED(nArgCount);
+#ifdef K2_FIX_ENGINE_BUGS  // scripts may call these outside a mini-game
+    CSWMiniGame* pActiveMiniGame = g_pAppManager->m_pClientExoApp->GetMiniGame();
+    CSWTrackFollower* pPlayer = pActiveMiniGame != 0 ? pActiveMiniGame->m_pPlayer : 0;
+#else
     CSWTrackFollower* pPlayer = g_pAppManager->m_pClientExoApp->GetMiniGame()->m_pPlayer;
+#endif
     float fValue = 0.0f;
     if (pPlayer != 0) {
         switch (nCommand) {
@@ -990,7 +1003,12 @@ int CSWVirtualMachineCommands::ExecuteCommandSWMG_SetPlayerVectorInfo(int nComma
     Vector vInfo(0.0f, 0.0f, 0.0f);
     if (!g_pVirtualMachine->StackPopVector(&vInfo))
         return -2001;
+#ifdef K2_FIX_ENGINE_BUGS  // scripts may call these outside a mini-game
+    CSWMiniGame* pActiveMiniGame = g_pAppManager->m_pClientExoApp->GetMiniGame();
+    CSWTrackFollower* pPlayer = pActiveMiniGame != 0 ? pActiveMiniGame->m_pPlayer : 0;
+#else
     CSWTrackFollower* pPlayer = g_pAppManager->m_pClientExoApp->GetMiniGame()->m_pPlayer;
+#endif
     if (pPlayer == 0)
         return 0;
     switch (nCommand) {
@@ -1019,7 +1037,12 @@ int CSWVirtualMachineCommands::ExecuteCommandSWMG_SetPlayerFloatInfo(int nComman
     float fValue;
     if (!g_pVirtualMachine->StackPopFloat(&fValue))
         return -2001;
+#ifdef K2_FIX_ENGINE_BUGS  // scripts may call these outside a mini-game
+    CSWMiniGame* pActiveMiniGame = g_pAppManager->m_pClientExoApp->GetMiniGame();
+    CSWTrackFollower* pPlayer = pActiveMiniGame != 0 ? pActiveMiniGame->m_pPlayer : 0;
+#else
     CSWTrackFollower* pPlayer = g_pAppManager->m_pClientExoApp->GetMiniGame()->m_pPlayer;
+#endif
     if (pPlayer != 0) {
         switch (nCommand) {
         case CMD_SWMG_SetPlayerSpeed:
@@ -1191,7 +1214,12 @@ int CSWVirtualMachineCommands::ExecuteCommandSWMG_SetSoundProperty(int nCommand,
 int CSWVirtualMachineCommands::ExecuteCommandSWMG_GetLateralAccelPerSec(int nCommand, int nArgCount)
 {
     K2_UNUSED(nCommand); K2_UNUSED(nArgCount);
+#ifdef K2_FIX_ENGINE_BUGS
+    CSWMiniGame* pActiveMiniGame = g_pAppManager->m_pClientExoApp->GetMiniGame();
+    float fLateral = pActiveMiniGame != 0 ? pActiveMiniGame->m_lateralAccelPerSec : 0.0f;
+#else
     float fLateral = g_pAppManager->m_pClientExoApp->GetMiniGame()->m_lateralAccelPerSec;
+#endif
     if (!g_pVirtualMachine->StackPushFloat(fLateral))
         return -2000;
     return 0;
@@ -1215,6 +1243,10 @@ int CSWVirtualMachineCommands::ExecuteCommandSWMG_SetLateralAccelPerSec(int nCom
     fAccel = fAccel + fAccel * nDexMod * 0.3f;
 #endif
     CSWMiniGame* pMiniGame = g_pAppManager->m_pClientExoApp->GetMiniGame();
+#ifdef K2_FIX_ENGINE_BUGS
+    if (pMiniGame == 0)
+        return 0;
+#endif
     pMiniGame->m_lateralAccelPerSec = fAccel;
     return 0;
 }
@@ -1227,6 +1259,11 @@ int CSWVirtualMachineCommands::ExecuteCommandSWMG_GetSwoopUpgrade(int nCommand, 
     int nSlot;
     if (g_pVirtualMachine->StackPopInteger(&nSlot)) {
         CSWMiniGame* pMiniGame = g_pAppManager->m_pClientExoApp->GetMiniGame();
+#ifdef K2_FIX_ENGINE_BUGS
+        if (pMiniGame == 0 || nSlot < 0 || nSlot >= static_cast<int>(sizeof(pMiniGame->m_swoopUpgrades) / sizeof(pMiniGame->m_swoopUpgrades[0])))
+            nUpgrade = 0;
+        else
+#endif
         nUpgrade = pMiniGame->m_swoopUpgrades[nSlot];
     } else {
         nUpgrade = 0;
@@ -1244,8 +1281,18 @@ int CSWVirtualMachineCommands::ExecuteCommandSWMG_GetTrackPosition(int nCommand,
     unsigned long long oidObject;
     Vector vPosition;
     if (g_pVirtualMachine->StackPopObject(&oidObject))
+#ifdef K2_FIX_ENGINE_BUGS
+    {
+        CSWMiniGameObject* pObject = g_pAppManager->m_pClientExoApp->GetMGOArray()
+                ->GetMiniGameObject(static_cast<unsigned int>(oidObject), 0);
+        CSWTrackFollower* pFollower = pObject != 0 ? static_cast<CSWTrackFollower*>(pObject->AsFollower()) : 0;
+        if (pFollower != 0 && pFollower->m_pTrack != 0)
+            vPosition = pFollower->m_pTrack->GetPosition();
+    }
+#else
         vPosition = static_cast<CSWTrackFollower*>(g_pAppManager->m_pClientExoApp->GetMGOArray()
                 ->GetMiniGameObject(static_cast<unsigned int>(oidObject), 0)->AsFollower())->m_pTrack->GetPosition();
+#endif
     if (!g_pVirtualMachine->StackPushVector(vPosition))
         return -2000;
     return 0;
@@ -1258,6 +1305,9 @@ int CSWVirtualMachineCommands::ExecuteCommandSWMG_SetFollowerPosition(int nComma
     Vector vPosition;
     if (g_pVirtualMachine->StackPopVector(&vPosition)) {
         CSWMiniGame* pMiniGame = g_pAppManager->m_pClientExoApp->GetMiniGame();
+#ifdef K2_FIX_ENGINE_BUGS
+        if (pMiniGame != 0)
+#endif
         pMiniGame->SetCurPos(vPosition);
     }
     return 0;
@@ -1268,9 +1318,16 @@ int CSWVirtualMachineCommands::ExecuteCommandSWMG_DestroyMiniGameObject(int nCom
     K2_UNUSED(nCommand); K2_UNUSED(nArgCount);
     unsigned long long oidObject;
     if (g_pVirtualMachine->StackPopObject(&oidObject)) {
+#ifdef K2_FIX_ENGINE_BUGS
+        CSWMiniGameObject* pObject = g_pAppManager->m_pClientExoApp->GetMGOArray()
+                ->GetMiniGameObject(static_cast<unsigned int>(oidObject), 0);
+        CSWMGObstacle* pObstacle = pObject != 0 ? static_cast<CSWMGObstacle*>(pObject->AsObstacle()) : 0;
+        if (pObstacle != 0 && g_pAppManager->m_pClientExoApp->GetMiniGame() != 0)
+#else
         CSWMGObstacle* pObstacle = static_cast<CSWMGObstacle*>(g_pAppManager->m_pClientExoApp->GetMGOArray()
                 ->GetMiniGameObject(static_cast<unsigned int>(oidObject), 0)->AsObstacle());
         if (pObstacle != 0)
+#endif
             g_pAppManager->m_pClientExoApp->GetMiniGame()->RemoveObstacle(pObstacle);
     }
     return 0;
@@ -1284,6 +1341,9 @@ int CSWVirtualMachineCommands::ExecuteCommandSWMG_SetJumpSpeed(int nCommand, int
     float fJumpSpeed;
     if (g_pVirtualMachine->StackPopFloat(&fJumpSpeed)) {
         CSWMiniGame* pMiniGame = g_pAppManager->m_pClientExoApp->GetMiniGame();
+#ifdef K2_FIX_ENGINE_BUGS
+        if (pMiniGame != 0)
+#endif
         pMiniGame->m_jumpSpeed = fJumpSpeed;
     }
     return 0;
@@ -1297,6 +1357,10 @@ int CSWVirtualMachineCommands::ExecuteCommandSWMG_PlayerApplyForce(int nCommand,
     Vector vForce;
     if (g_pVirtualMachine->StackPopVector(&vForce)) {
         CSWMiniGame* pMiniGame = g_pAppManager->m_pClientExoApp->GetMiniGame();
+#ifdef K2_FIX_ENGINE_BUGS
+        if (pMiniGame == 0)
+            return 0;
+#endif
         pMiniGame->m_jumpSpeed = vForce.z;
         CSWMGPhysicsState sCurrent = pMiniGame->m_curPhysicsState;
         CSWMGPhysicsState sPrevious = pMiniGame->m_prevPhysicsState;

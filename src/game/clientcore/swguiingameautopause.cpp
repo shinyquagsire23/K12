@@ -96,17 +96,17 @@ void CSWGuiInGameAutoPause::SaveOptions() {
 
     CSWGuiOptionsCheckbox* pRow;
     pRow = static_cast<CSWGuiOptionsCheckbox*>(static_cast<CSWGuiControl*>(&m_aCheckbox[kCbEndRound])->AsButtonToggle());
-    pOptions->m_bAutoPauseEndOfCombatRound = pRow->bToggledOn;
+    pOptions->SetAutoPauseEndOfCombatRound(pRow->bToggledOn);
     pRow = static_cast<CSWGuiOptionsCheckbox*>(static_cast<CSWGuiControl*>(&m_aCheckbox[kCbEnemySighted])->AsButtonToggle());
-    pOptions->m_bAutoPauseEnemySighted = pRow->bToggledOn;
+    pOptions->SetAutoPauseEnemySighted(pRow->bToggledOn);
     pRow = static_cast<CSWGuiOptionsCheckbox*>(static_cast<CSWGuiControl*>(&m_aCheckbox[kCbMineSighted])->AsButtonToggle());
-    pOptions->m_bAutoPauseMineSighted = pRow->bToggledOn;
+    pOptions->SetAutoPauseMineSighted(pRow->bToggledOn);
     pRow = static_cast<CSWGuiOptionsCheckbox*>(static_cast<CSWGuiControl*>(&m_aCheckbox[kCbPartyKilled])->AsButtonToggle());
-    pOptions->m_bAutoPausePartyKilled = pRow->bToggledOn;
+    pOptions->SetAutoPausePartyKilled(pRow->bToggledOn);
     pRow = static_cast<CSWGuiOptionsCheckbox*>(static_cast<CSWGuiControl*>(&m_aCheckbox[kCbActionMenu])->AsButtonToggle());
-    pOptions->m_bAutoPauseActionMenu = pRow->bToggledOn;
+    pOptions->SetAutoPauseActionMenu(pRow->bToggledOn);
     pRow = static_cast<CSWGuiOptionsCheckbox*>(static_cast<CSWGuiControl*>(&m_aCheckbox[kCbTriggers])->AsButtonToggle());
-    pOptions->m_bAutoPauseNewTarget = pRow->bToggledOn;
+    pOptions->SetAutoPauseNewTarget(pRow->bToggledOn);
 }
 
 void CSWGuiInGameAutoPause::HandleInputEvent(int type, int val) {

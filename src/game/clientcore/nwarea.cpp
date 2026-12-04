@@ -158,6 +158,7 @@ int CSWArea::AddStaticObject(unsigned long long objectId, const Vector& vMin, co
                              int nVertexCount, Vector* pVertices, int nTriangleCount,
                              int* pTriangles)
 {
+    int i;
     if (m_nStaticObjectCapacity == m_nStaticObjectCount)
         GrowStaticObjectArray();
 
@@ -182,7 +183,7 @@ int CSWArea::AddStaticObject(unsigned long long objectId, const Vector& vMin, co
     m_nStaticObjectCount = m_nStaticObjectCount + 1;
 
     // Each vertex is transformed straight into its pool slot.
-    for (int i = 0; i < nVertexCount; i++) {
+    for (i = 0; i < nVertexCount; i++) {
         Vector& v = m_pStaticVertices[nFirstVertex + i];
         v.x = pVertices[i].x * vMin.y + pVertices[i].y * vMin.x;
         v.y = vMin.y * pVertices[i].y - pVertices[i].x * vMin.x;
@@ -192,7 +193,7 @@ int CSWArea::AddStaticObject(unsigned long long objectId, const Vector& vMin, co
         v.z = v.z + vMax.z;
     }
 
-    for (int i = 0; i < 3 * nTriangleCount; i++)
+    for (i = 0; i < 3 * nTriangleCount; i++)
         m_pStaticTriangleIndices[3 * nFirstTriangle + i] = pTriangles[i] + nFirstVertex;
 
     m_nStaticTriangleCount = m_nStaticTriangleCount + nTriangleCount;
@@ -238,6 +239,7 @@ int CSWArea::AddStaticBoundingBox(unsigned long long objectId, const Vector& vMi
 // Removes the box with this id; returns 1 when it was found, 0 otherwise.
 int CSWArea::RemoveStaticBoundingBox(unsigned long long objectId)
 {
+    int j;
     int i = 0;
     while (i < m_nStaticBBoxCount && m_pStaticBBoxIds[i] != objectId)
         i++;
@@ -247,7 +249,7 @@ int CSWArea::RemoveStaticBoundingBox(unsigned long long objectId)
 
     m_nStaticBBoxCount = m_nStaticBBoxCount - 1;
 
-    for (int j = i; j < m_nStaticBBoxCount; j++) {
+    for (j = i; j < m_nStaticBBoxCount; j++) {
         m_pStaticBBoxIds[j] = m_pStaticBBoxIds[j + 1];
         m_pStaticBBoxes[j * 2] = m_pStaticBBoxes[(j + 1) * 2];
         m_pStaticBBoxes[j * 2 + 1] = m_pStaticBBoxes[(j + 1) * 2 + 1];
@@ -261,6 +263,7 @@ int CSWArea::RemoveStaticBoundingBox(unsigned long long objectId)
 // valid.
 void CSWArea::RemoveStaticObject(int nIndex)
 {
+    int i;
     if (nIndex == -1)
         return;
     if (m_nStaticObjectCount <= nIndex)
@@ -277,16 +280,16 @@ void CSWArea::RemoveStaticObject(int nIndex)
     m_pStaticObjectTriangleCounts[nIndex] = 0;
     m_pStaticObjectIds[nIndex] = OBJECT_INVALID;
 
-    for (int i = nFirstVertex + nVertexCount; i < m_nStaticVertexCount; i++)
+    for (i = nFirstVertex + nVertexCount; i < m_nStaticVertexCount; i++)
         m_pStaticVertices[i - nVertexCount] = m_pStaticVertices[i];
 
-    for (int i = 3 * (nFirstTriangle + nTriangleCount); i < 3 * m_nStaticTriangleCount; i++)
+    for (i = 3 * (nFirstTriangle + nTriangleCount); i < 3 * m_nStaticTriangleCount; i++)
         m_pStaticTriangleIndices[i - 3 * nTriangleCount] = m_pStaticTriangleIndices[i] - nVertexCount;
 
     m_nStaticTriangleCount = m_nStaticTriangleCount - nTriangleCount;
     m_nStaticVertexCount = m_nStaticVertexCount - nVertexCount;
 
-    for (int i = nIndex + 1; i < m_nStaticObjectCount; i++) {
+    for (i = nIndex + 1; i < m_nStaticObjectCount; i++) {
         m_pStaticObjectFirstVertices[i] = m_pStaticObjectFirstVertices[i] - nVertexCount;
         m_pStaticObjectFirstTriangles[i] = m_pStaticObjectFirstTriangles[i] - nTriangleCount;
     }
@@ -330,6 +333,7 @@ void CSWArea::InitializeStaticObjects()
 // Grows the five parallel arrays indexed by static-object slot.
 void CSWArea::GrowStaticObjectArray()
 {
+    int i;
     int nNewCapacity = (m_nStaticObjectCapacity == 0) ? 16 : m_nStaticObjectCapacity * 2;
     m_nStaticObjectCapacity = nNewCapacity;
 
@@ -340,7 +344,7 @@ void CSWArea::GrowStaticObjectArray()
     unsigned long long* pNewIds = new unsigned long long[nNewCapacity];
 
     K2_ASSUME(m_nStaticObjectCount < nNewCapacity);   // called only when full: count == old capacity
-    for (int i = 0; i < m_nStaticObjectCount; i++) {
+    for (i = 0; i < m_nStaticObjectCount; i++) {
         pNewFirstTriangles[i] = m_pStaticObjectFirstTriangles[i];
         pNewTriangleCounts[i] = m_pStaticObjectTriangleCounts[i];
         pNewFirstVertices[i] = m_pStaticObjectFirstVertices[i];

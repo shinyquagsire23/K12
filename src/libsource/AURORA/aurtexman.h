@@ -163,13 +163,13 @@ public:
     void SetScheme(int* panScheme, int nCount);
     void CalculateHashID();
     void GetMemoryUsage(TEXTUREMEMORYSTATS* pStats);
-    void LoadImagePLT();
+    void* LoadImagePLT();
     void LoadImageHeader();
 #if KOTOR1  // K1 was built without the Windows A-suffix rename
-    void LoadImage();
-    void LoadImageA() { LoadImage(); }
+    void* LoadImage();
+    void* LoadImageA() { return LoadImage(); }
 #else
-    void LoadImageA();
+    void* LoadImageA();
 #endif
     void ConstructImage();
     void BuildAndStoreTexture();

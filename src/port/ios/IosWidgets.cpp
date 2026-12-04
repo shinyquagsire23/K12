@@ -332,7 +332,7 @@ CSWGuiExtent IosDialogReplies::GetContentFrame(int bAbsolute)
 
 // Returns GetContentFrame's x/y plus the column grid. The content width is split into m_nColumns
 // columns, so a reply is one cell wide, its x is (nIndex % columns) cells in, and its y is nIndex /
-// columns rows of the m_replyLayout.h + m_nReplyHeight pitch down. The returned height is
+// columns rows of the m_nReplyHeight + m_replyLayout.h pitch down. The returned height is
 // m_nReplyHeight.
 CSWGuiExtent IosDialogReplies::GetReplyExtent(int bAbsolute, int nIndex)
 {
@@ -347,7 +347,7 @@ CSWGuiExtent IosDialogReplies::GetReplyExtent(int bAbsolute, int nIndex)
     const int nColumns = m_nColumns;
     CSWGuiExtent extent;
     extent.w = frame.w / nColumns;
-    extent.y = (m_replyLayout.h + m_nReplyHeight) * (nIndex / nColumns) + nY;
+    extent.y = (m_nReplyHeight + m_replyLayout.h) * (nIndex / nColumns) + nY;
     extent.x = (nIndex % nColumns) * extent.w + frame.x;
     extent.h = m_nReplyHeight;
     return extent;
@@ -533,6 +533,7 @@ void IosDialogReplies::HandleInputEvent(int nType, int nValue)
 // drawn by DrawTextWithBackground.
 void IosDialogReplies::Draw(float fAlpha)
 {
+    int i;
     const float fRamp = fAlpha * 4.0f + m_fCursorFadePhase;
     const float fScale = g_SDL_mode.h / 768.0f;
     const bool bFadeIn = !(static_cast<double>(fRamp) >= 12.564);
@@ -573,7 +574,7 @@ void IosDialogReplies::Draw(float fAlpha)
     ASLgl::glScissor(0, CAurGUIDraw::cm_nViewportStack[0].nHeight - (frame.y + frame.h),
                      CAurGUIDraw::cm_nViewportStack[0].nWidth, frame.h);
 
-    for (int i = 0; i < m_aReplies.m_count; i++)
+    for (i = 0; i < m_aReplies.m_count; i++)
     {
         const CSWGuiExtent reply = GetReplyExtent(1, static_cast<int>(i));
         CAurGUIImageInternal* pArrow = (i == m_nSelectedReply) ? m_pReplyDownImage : m_pReplyUpImage;
@@ -608,6 +609,7 @@ void IosDialogReplies::Draw(float fAlpha)
 #else
 void IosDialogReplies::Draw(float fAlpha)
 {
+    int i;
     const float fRamp = fAlpha * 4.0f + m_fCursorFadePhase;
     const bool bFadeIn = !(static_cast<double>(fRamp) >= 12.564);
     m_fCursorFadePhase = bFadeIn ? fRamp : 12.564f;
@@ -653,6 +655,8 @@ void IosDialogReplies::Draw(float fAlpha)
             nThumbW, static_cast<int>(fThumb * fTrackH), 0, 0.0f, vTint, 1.0f);
     }
 
+    const int nReplyHeight = m_nReplyHeight;
+    const int nColumns = m_nColumns;
     ASLgl::glEnable(GL_SCISSOR_TEST);
     // Clips against the whole-screen viewport, not the current one.
     ASLgl::glScissor(0, CAurGUIDraw::cm_nViewportStack[0].nHeight - (frame.y + frame.h),
@@ -660,13 +664,13 @@ void IosDialogReplies::Draw(float fAlpha)
 
     if (m_aReplies.m_count >= 1)
     {
-        const int nCellW = frame.w / m_nColumns;
+        const int nCellW = frame.w / nColumns;
 
-        for (int i = 0; i < m_aReplies.m_count; i++)
+        for (i = 0; i < m_aReplies.m_count; i++)
         {
             const int nIdx = static_cast<int>(i);
             const int nX = nIdx % m_nColumns * nCellW + frame.x;
-            const int nY = (m_replyLayout.h + m_nReplyHeight) * (nIdx / m_nColumns)
+            const int nY = (nReplyHeight + m_replyLayout.h) * (nIdx / m_nColumns)
                            + (m_nVertScroll + frame.y);
             CAurGUIImageInternal* pArrow =
                 (i == m_nSelectedReply) ? m_pReplyDownImage : m_pReplyUpImage;
@@ -675,7 +679,7 @@ void IosDialogReplies::Draw(float fAlpha)
             DrawTextWithBackground(pArrow, pszText, m_nFontSize,
                                    static_cast<int>(GetWidthScale() * 18.0f),
                                    static_cast<int>(GetHeightScale() * 15.0f), nX, nY, nCellW,
-                                   m_nReplyHeight, 3, true);
+                                   nReplyHeight, 3, true);
         }
     }
 
@@ -861,6 +865,7 @@ IosDialogReplies::~IosDialogReplies()
 // K1: one column always, and a Chromebook also gets the keyboard highlight.
 void IosDialogReplies::SetReplies(CExoArrayList<CExoString> aReplies)
 {
+    int i;
     m_fCursorFadePhase = 0.0f;
     m_nConfirmedReply = -1;
     m_nSelectedReply = -1;
@@ -869,7 +874,7 @@ void IosDialogReplies::SetReplies(CExoArrayList<CExoString> aReplies)
 
     m_aReplies.m_count = 0;
 
-    for (int i = 0; i < aReplies.m_count; i++)
+    for (i = 0; i < aReplies.m_count; i++)
     {
         char szFiltered[FILTERED_TEXT_SIZE];
         FilterString(m_bFilterNewline, aReplies.m_pArray[i], szFiltered, FILTERED_TEXT_SIZE);
@@ -882,6 +887,7 @@ void IosDialogReplies::SetReplies(CExoArrayList<CExoString> aReplies)
 #else
 void IosDialogReplies::SetReplies(CExoArrayList<CExoString> aReplies, float fScale, int bReset)
 {
+    int i;
     if (bReset)
         m_nColumns = bReset;
     else if (fScale < 1.4)
@@ -897,7 +903,7 @@ void IosDialogReplies::SetReplies(CExoArrayList<CExoString> aReplies, float fSca
 
     m_aReplies.m_count = 0;
 
-    for (int i = 0; i < aReplies.m_count; i++)
+    for (i = 0; i < aReplies.m_count; i++)
     {
         char szFiltered[FILTERED_TEXT_SIZE];
         FilterString(m_bFilterNewline, aReplies.m_pArray[i], szFiltered, FILTERED_TEXT_SIZE);
@@ -934,6 +940,7 @@ IosDialogReplies::IosDialogReplies()
 // then captures the mouse so the drag that follows routes to this widget.
 void IosDialogReplies::HandleLMouseDown()
 {
+    int i;
     int nMouseX, nMouseY;
     static_cast<CSWGuiPanel*>(m_pContainer)->GetLocalMouseCoords(&nMouseX, &nMouseY);
 
@@ -941,7 +948,7 @@ void IosDialogReplies::HandleLMouseDown()
     m_nTouchStartY = nMouseY;
     m_nLastTouchY = nMouseY;
 
-    for (int i = 0; i < m_aReplies.m_count; i++)
+    for (i = 0; i < m_aReplies.m_count; i++)
     {
         const CSWGuiExtent reply = GetReplyExtent(1, i);
 #if KOTOR1

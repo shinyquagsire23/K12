@@ -186,9 +186,10 @@ int CSWCItem::GetActivePropertyByTypeExists(unsigned short nType, unsigned short
 
 CSWItemProperty* CSWCItem::GetActivePropertyByType(unsigned short nType, unsigned short nSubType)
 {
+    int64_t i;
 #if KOTOR1
     CSWItemProperty* pProperty = m_paActiveProperties;
-    for (int64_t i = 0; i < m_nNumActiveProperties; i++, pProperty++)
+    for (i = 0; i < m_nNumActiveProperties; i++, pProperty++)
     {
         if (pProperty->m_type == nType && (nSubType == 0 || pProperty->m_subType == nSubType))
             return pProperty;
@@ -243,6 +244,7 @@ void CSWCItem::SetStackSize(int nStackSize)
 
 void CSWCItem::SetItemPropertyUsesLeft(int nIndex, unsigned short nUses)
 {
+    int i;
     if (nIndex > 7)
         return;
     m_anPropertyUsesLeft[nIndex] = nUses;
@@ -251,17 +253,16 @@ void CSWCItem::SetItemPropertyUsesLeft(int nIndex, unsigned short nUses)
     // Only a drained property that was the item's live spell source triggers a re-scan.
     if (m_nSpellPropertyIndex != nIndex)
         return;
-    int nFound = SPELL_PROPERTY_NONE;
-    for (int i = 0; i < 8; i++)
+    for (i = 0; i < 8; i++)
     {
         CSWItemProperty* pProp = GetActiveProperty(i);
         if (pProp != 0 && pProp->m_type == ITEM_PROPERTY_ACTIVATE_ITEM && m_anPropertyUsesLeft[i] != 0)
         {
-            nFound = i;
-            break;
+            m_nSpellPropertyIndex = static_cast<unsigned char>(i);
+            return;
         }
     }
-    m_nSpellPropertyIndex = static_cast<unsigned char>(nFound);
+    m_nSpellPropertyIndex = SPELL_PROPERTY_NONE;
 }
 
 void CSWCItem::ShowFeedbackBubbleText()
@@ -339,10 +340,11 @@ CSWCItem::~CSWCItem()
 // properties.
 int CSWCItem::BuildUseSubmenu()
 {
+    int i;
     if (m_nNumActiveProperties >= 2)
     {
         int nSpellProperties = 0;
-        for (int i = 0; i < m_nNumActiveProperties; i++)
+        for (i = 0; i < m_nNumActiveProperties; i++)
         {
             if (m_paActiveProperties[i].m_type == ITEM_PROPERTY_ACTIVATE_ITEM)
                 nSpellProperties++;
@@ -423,7 +425,7 @@ void CSWCItem::UpdateOrientation(const Vector& v)
 {
     K2_UNUSED(v);
     Quaternion q;
-    float fPitch, fRoll;
+    float fRoll, fPitch;
     if (g_pRules->GetBaseItem(m_baseItem)->m_bRotateOnGround == 1)
     {
         fPitch = 0.0f;

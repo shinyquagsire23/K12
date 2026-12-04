@@ -334,8 +334,10 @@ void CSWGuiBarkBubble::StopBark(int a)
 
 // The bubble fades while it is still up, and the panel-state handling below runs only on the
 // not-drawn path.
+// EFFECTIVE: length-exact; the orig tests the width clamp as the sign of the difference (`cmp; b.pl`, splits only on overflow) and swaps two registers in the inset arm.
 void CSWGuiBarkBubble::Draw(float fAlpha)
 {
+    int i;
 #if KOTOR1
     // K1: the layout rect at the panel's height, full safe width when the minimap is off and
     // lifted over the action bar in combat -- no combat-pause hide, no x/y override, no tooltip
@@ -480,7 +482,7 @@ void CSWGuiBarkBubble::Draw(float fAlpha)
         // slots, K2's portraits).
         int nFloor = nScreenH - nCornerY;
         CSWGuiMainInterface* pHud = g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface;
-        for (int i = 0; pHud && i < pHud->m_controls.m_count; i++) {
+        for (i = 0; pHud && i < pHud->m_controls.m_count; i++) {
             const CSWGuiControl* pControl = pHud->m_controls.m_pArray[i];
             if (!pControl || !pControl->m_tail.bVisible)
                 continue;
@@ -528,7 +530,7 @@ void CSWGuiBarkBubble::Draw(float fAlpha)
     bool bDraw = false;
     if (m_pSoundBark != 0)
     {
-#if KOTOR1  // K1: the sound pointer is re-tested before GetPlayFailed (a null one hides the bubble)
+        // The sound pointer is re-tested before GetPlayFailed (a null one hides the bubble).
         if (m_pSoundBark->IsPlaying())
             bDraw = bShow;
         else if (m_pSoundBark != 0)
@@ -545,21 +547,6 @@ void CSWGuiBarkBubble::Draw(float fAlpha)
             else
                 bDraw = bShow && m_fBarkTime > 0.0f;
         }
-#else
-        if (m_pSoundBark->IsPlaying())
-            bDraw = bShow;
-        else if (m_pSoundBark->GetPlayFailed() == 0 && m_nPlayResult != 0)
-        {
-            if (m_pSoundBark != 0)
-            {
-                m_pSoundBark->Stop(0);
-                delete m_pSoundBark;
-                m_pSoundBark = 0;
-            }
-        }
-        else
-            bDraw = bShow && m_fBarkTime > 0.0f;
-#endif
     }
 
     if (bDraw)

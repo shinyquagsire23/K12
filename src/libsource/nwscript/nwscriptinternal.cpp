@@ -63,6 +63,7 @@ CScriptCompilerIdListEntry::~CScriptCompilerIdListEntry()
 
 int CScriptCompilerIdListEntry::ExpandParameterSpace()
 {
+    int i;
     if (m_nParameterSpace == MAX_PARAMETER_COUNT)
         return -SCRIPT_ERROR_TOO_MANY_PARAMETERS;
 
@@ -78,25 +79,25 @@ int CScriptCompilerIdListEntry::ExpandParameterSpace()
     float* paNewa0 = new float[nNewCapacity * 3];
 
     if (m_nParameterSpace != 0) {
-        for (int i = 0; i < m_nParameterSpace; i++)
+        for (i = 0; i < m_nParameterSpace; i++)
             paNew68[i] = m_pParameterTypes[i];
-        for (int i = 0; i < m_nParameterSpace; i++)
+        for (i = 0; i < m_nParameterSpace; i++)
             paNew70[i] = m_pParameterStructureNames[i];
-        for (int i = 0; i < m_nParameterSpace; i++)
+        for (i = 0; i < m_nParameterSpace; i++)
             paNew78[i] = m_pOptionalParameterFlags[i];
-        for (int i = 0; i < m_nParameterSpace; i++)
+        for (i = 0; i < m_nParameterSpace; i++)
             paNew80[i] = m_pOptionalParameterIntegerData[i];
-        for (int i = 0; i < m_nParameterSpace; i++)
+        for (i = 0; i < m_nParameterSpace; i++)
             paNew88[i] = m_pOptionalParameterFloatData[i];
-        for (int i = 0; i < m_nParameterSpace; i++)
+        for (i = 0; i < m_nParameterSpace; i++)
             paNew90[i] = m_pOptionalParameterStringData[i];
-        for (int i = 0; i < m_nParameterSpace; i++)
+        for (i = 0; i < m_nParameterSpace; i++)
             paNew98[i] = m_pOptionalParameterObjectData[i];
-        for (int i = 0; i < m_nParameterSpace * 3; i++)
+        for (i = 0; i < m_nParameterSpace * 3; i++)
             paNewa0[i] = m_pOptionalParameterVectorData[i];
     }
 
-    for (int i = m_nParameterSpace; i < nNewCapacity; i++) {
+    for (i = m_nParameterSpace; i < nNewCapacity; i++) {
         paNew68[i] = 0;
         paNew70[i] = "";
         paNew78[i] = 0;
@@ -106,7 +107,7 @@ int CScriptCompilerIdListEntry::ExpandParameterSpace()
         paNew98[i] = OBJECT_INVALID;
     }
 
-    for (int i = m_nParameterSpace * 3; i < nNewCapacity * 3; i++)
+    for (i = m_nParameterSpace * 3; i < nNewCapacity * 3; i++)
         paNewa0[i] = 0;
 
     m_nParameterSpace = nNewCapacity;
@@ -161,16 +162,16 @@ CScriptCompilerInternal::CScriptCompilerInternal()
     m_pSubroutineStack = 0;
     m_pIdentifierList = 0;
     m_pVarStackList = 0;
+    m_pStructureList = 0;
+    m_pStructureFieldList = 0;
     m_pSymbolQueryList = 0;
     m_pSymbolLabelList = 0;
     m_nIncludeFileDepth = 0;
     m_bCompileConditionalFile = 0;
     m_nEngineStructureCount = 0;
-    m_nIdentifierListEngineStructure = 0;
-    m_pStructureList = 0;
-    m_pStructureFieldList = 0;
     m_pEngineStructureValid = 0;
     m_pEngineStructureNames = 0;
+    m_nIdentifierListEngineStructure = 0;
     Initialize();
 }
 
@@ -385,6 +386,8 @@ void CScriptCompilerInternal::SetCompileConditionalFile(int bEnable)
 // level generates code and writes the result out.
 int CScriptCompilerInternal::CompileFile(const CExoString& sFile)
 {
+    int nScan;
+    int nIndex;
     if (m_nIncludeFileDepth == 0)
         Initialize();
 
@@ -393,13 +396,13 @@ int CScriptCompilerInternal::CompileFile(const CExoString& sFile)
 
     if (m_nIncludeFileDepth >= 1)
     {
-        for (int nIndex = 0; nIndex < m_nIncludeFileDepth; nIndex++)
+        for (nIndex = 0; nIndex < m_nIncludeFileDepth; nIndex++)
         {
             if (m_includeFiles[nIndex].m_sFileName == sFile)
             {
                 const char* pszFile = sFile.CStr();
                 (void)pszFile;
-                for (int nScan = m_nIncludeFileDepth - 1; nScan >= 0; nScan--)
+                for (nScan = m_nIncludeFileDepth - 1; nScan >= 0; nScan--)
                 {
                     const char* pszOpen = m_includeFiles[nScan].m_sFileName.CStr();
                     (void)pszOpen;
@@ -430,11 +433,8 @@ int CScriptCompilerInternal::CompileFile(const CExoString& sFile)
     nResult = ParseSource(pSourceText, nSize);
     if (nResult < 0)
     {
-#ifdef K2_FIX_ENGINE_BUGS
-        m_includeFiles[m_nIncludeFileDepth - 1].m_script.UnloadScript();
-#else
+        // ParseSource's error path (CleanUpDuringCompile) has already popped the depth.
         m_includeFiles[m_nIncludeFileDepth].m_script.UnloadScript();
-#endif
         return nResult;
     }
 

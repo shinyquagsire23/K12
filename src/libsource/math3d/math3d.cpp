@@ -1,6 +1,7 @@
 // The engine's free math functions for vectors, planes, matrices, quaternions and Euler angles.
 
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "math3d.h"
 #include "Vector.h"
 #include "List.h"
@@ -152,10 +153,11 @@ float SphereAbovePlane(const Vector& vSphere, float fRadius, const Plane& plane)
 
 Vector VectorMax(List<Vector>& list)
 {
+    int i;
 #if defined(__arm__)  // the 32-bit body: a zeroed named result, element 0 compared too
     Vector vMax(0.0f, 0.0f, 0.0f);
     vMax = list.m_pData[0];
-    for (int i = 0; i < list.m_count; i++)
+    for (i = 0; i < list.m_count; i++)
 #else
     Vector vMax = list.m_pData[0];
     // An empty list returns the seed element unchanged.
@@ -187,10 +189,11 @@ int VectorMaxDir(List<Vector>& list, Vector vDir)
 
 Vector VectorMin(List<Vector>& list)
 {
+    int i;
 #if defined(__arm__)  // the 32-bit body: a zeroed named result, element 0 compared too
     Vector vMin(0.0f, 0.0f, 0.0f);
     vMin = list.m_pData[0];
-    for (int i = 0; i < list.m_count; i++)
+    for (i = 0; i < list.m_count; i++)
 #else
     Vector vMin = list.m_pData[0];
     // An empty list returns the seed element unchanged.
@@ -363,10 +366,10 @@ Matrix Inverse(Matrix m)
     static Matrix r;
     float d = Determinant(m);
     // The adjugate over the determinant: each element is the cofactor of the transposed position.
-    for (unsigned int i = 0; i < 3; i++) {
+    for (unsigned short i = 0; i < 3; i++) {
         const float* pA = &m.m_f[(i + 1) % 3 * 3];
         const float* pB = &m.m_f[(i + 2) % 3 * 3];
-        for (unsigned char j = 0; j < 3; j++) {
+        for (int j = 0; j < 3; j++) {
             int c = (j + 1) % 3;
             int e = (j + 2) % 3;
             r.m_f[j * 3 + i] = (pA[c] * pB[e] - pA[e] * pB[c]) / d;
@@ -445,11 +448,9 @@ float norm(const Matrix& m)
 
 Vector operator*(const Matrix& m, const Vector& v)
 {
-    Vector r;
-    r.x = m.m_f[0]*v.x + m.m_f[3]*v.y + m.m_f[6]*v.z;
-    r.y = m.m_f[1]*v.x + m.m_f[4]*v.y + m.m_f[7]*v.z;
-    r.z = m.m_f[2]*v.x + m.m_f[5]*v.y + m.m_f[8]*v.z;
-    return r;
+    return Vector(m.m_f[0]*v.x + m.m_f[3]*v.y + m.m_f[6]*v.z,
+                  m.m_f[1]*v.x + m.m_f[4]*v.y + m.m_f[7]*v.z,
+                  m.m_f[2]*v.x + m.m_f[5]*v.y + m.m_f[8]*v.z);
 }
 
 // Each row of b transformed by m.
@@ -474,10 +475,15 @@ float* Augment(const Matrix& m)
 Quaternion Matrix::getquaternion() const
 {
     Quaternion q;
+    Vector vRow0 = Rows()[0];
+    Vector vRow1 = Rows()[1];
+    Vector vRow2 = Rows()[2];
     float m[3][3];
-    for (int r = 0; r < 3; r++)
-        for (int c = 0; c < 3; c++)
-            m[r][c] = m_f[r * 3 + c];
+    for (int c = 0; c < 3; c++) {
+        m[0][c] = (&vRow0.x)[c];
+        m[1][c] = (&vRow1.x)[c];
+        m[2][c] = (&vRow2.x)[c];
+    }
 
     float fTrace = m[0][0] + m[1][1] + m[2][2];
     if (fTrace > 0.0f)
@@ -518,17 +524,14 @@ extern int quaternionidentityoptimization;
 // AURORA copies of this helper reach the other way round.
 static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v, const Quaternion& q)
 {
-    if (quaternionidentityoptimization == 0 || (q.w != 1.0f && q.w != -1.0f)) {
-        float x = q.x, y = q.y, z = q.z, w = q.w;
-        w = -w;
+    float x = q.x, y = q.y, z = q.z, w = -q.w;
+    if (quaternionidentityoptimization == 0 || (w != 1.0f && w != -1.0f)) {
         float xx = x * x, yy = y * y, zz = z * z;
         float xy = x * y, xz = x * z, yz = y * z;
         float xw = x * w, yw = y * w, zw = z * w;
-        Vector r;
-        r.x = (1.0f - 2.0f*(yy + zz)) * v.x + 2.0f*(xy - zw) * v.y + 2.0f*(xz + yw) * v.z;
-        r.y = 2.0f*(xy + zw) * v.x + (1.0f - 2.0f*(zz + xx)) * v.y + 2.0f*(yz - xw) * v.z;
-        r.z = 2.0f*(xz - yw) * v.x + 2.0f*(yz + xw) * v.y + (1.0f - 2.0f*(xx + yy)) * v.z;
-        return r;
+        return Vector((1.0f - 2.0f*(yy + zz)) * v.x + 2.0f*(xy - zw) * v.y + 2.0f*(xz + yw) * v.z,
+                      2.0f*(xy + zw) * v.x + (1.0f - 2.0f*(zz + xx)) * v.y + 2.0f*(yz - xw) * v.z,
+                      2.0f*(xz - yw) * v.x + 2.0f*(yz + xw) * v.y + (1.0f - 2.0f*(xx + yy)) * v.z);
     }
     return v;
 }
@@ -616,6 +619,8 @@ Quaternion normalize(Quaternion q)
     return q;
 }
 
+// EFFECTIVE: arm64 18 lines (both games) are which of `qTo`'s four loads stays in a callee-saved register;
+// armv7 is exact in both, and the x-first dot loses it.
 Quaternion slerp(Quaternion qFrom, const Quaternion& qTo, float t)
 {
     float fDot = qFrom.w*qTo.w + qFrom.x*qTo.x + qFrom.y*qTo.y + qFrom.z*qTo.z;
@@ -750,14 +755,14 @@ Quaternion RotationArc(Vector from, Vector to)
 int polyhit(const Vector* pa, int nCount, const Vector& b, const float& fRadius,
               const Vector& c, const Vector& d, Vector* pOut)
 {
-    float fDistC = dot(b, c) + fRadius;
-    float fDistD = dot(b, d) + fRadius;
+    float fDistC = dot(c, b) + fRadius;
+    float fDistD = dot(d, b) + fRadius;
 
-    if (fDistC == fDistD)
+    if (fDistD > 0.0f)
         return 0;
     if (fDistC < 0.0f)
         return 0;
-    if (fDistD > 0.0f)
+    if (fDistC == fDistD)
         return 0;
 
     static Vector the_point;
@@ -766,19 +771,15 @@ int polyhit(const Vector* pa, int nCount, const Vector& b, const float& fRadius,
     float fT = fDistC / (fDistC - fDistD);
     the_point = c * (1.0f - fT) + d * fT;
 
-    bool bInside = true;
-    float fDot = 0.0f;
-    for (int i = 1; i <= nCount; i++)
+    int bInside = 1;
+    for (int i = 0; bInside && i < nCount; i++)
     {
-        side = cross(pa[i % nCount] - pa[i - 1], the_point - pa[i - 1]);
-        fDot = dot(side, b);
-        bInside = fDot >= -1e-05f;
-        if (!bInside)
-            break;
+        side = cross(pa[(i + 1) % nCount] - pa[i], the_point - pa[i]);
+        bInside = dot(b, side) >= -1e-05f;
     }
     if (pOut != 0 && bInside)
         *pOut = the_point;
-    return fDot >= -1e-05f;
+    return bInside;
 }
 
 unsigned int polyhit(const Vector* pa, int nCount, const Vector& c, const Vector& d,
@@ -813,16 +814,15 @@ unsigned int polyhit(const Vector* pa, int nCount, const Vector& c, const Vector
     float fT = fDistC / (fDistC - fDistD);
     the_point = c * (1.0f - fT) + d * fT;
 
-    float fDot = 0.0f;
-    for (int64_t i = 1; i <= nCount; i++)
+    int bInside = 1;
+    for (int i = 0; bInside && i < nCount; i++)
     {
-        Vector side = cross(pa[i % nCount] - pa[i - 1], the_point - pa[i - 1]);
-        fDot = side.x * b.x + side.y * b.y + side.z * b.z;
+        Vector vToPoint = the_point - pa[i];
+        Vector side = cross(pa[(i + 1) % nCount] - pa[i], vToPoint);
         // A NaN edge dot counts as a miss.
-        if (!(fDot >= 0.0f))
-            break;
+        bInside = b.x * side.x + b.y * side.y + b.z * side.z >= 0.0f;
     }
-    if (!(fDot >= 0.0f))
+    if (!bInside)
         return 0;
 
     if (pNormal != 0)
@@ -1293,6 +1293,8 @@ uint64_t FloorLogBase2(uint64_t x)
     return r;
 }
 
+// EFFECTIVE (K2 armv7): ours sinks the two fAbs(fM2) > 1 arms' range tests into one test of selected operands (the
+// image keeps a copy per arm) and orders fInRange's side-effect-free compares differently; smteq EQUIVALENT-BOUNDED.
 int IntersectLineSegments2d(const Vector& a, const Vector& b, const Vector& c, const Vector& d,
                             Vector& out)
 {

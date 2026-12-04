@@ -333,13 +333,14 @@ void CSWCPlaceable::GetPlaceableInterfaceMines(CSWCCreature* pCreature,
 void CSWCPlaceable::GetUseItems(CSWCCreature* pCreature,
                                 CExoArrayList<CSWGuiInterfaceAction>& list)
 {
+    int i;
     CSWSCreature* pServerCreature = pCreature->GetServerCreature();
     GetServerPlaceable();
     if (m_bLocked != 0) {
         int nOldCount = list.m_count;
         if (pServerCreature != 0 && pCreature->m_pStats->GetCanUseSkill(SKILL_SECURITY) != 0)
             pServerCreature->GetSpikeDetails(list, 1);
-        for (int i = nOldCount; i < list.m_count; i++) {
+        for (i = nOldCount; i < list.m_count; i++) {
             list.m_pArray[i].m_pfnAction =
                 static_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCObject::MenuActionUseSecuritySpike);
             list.m_pArray[i].m_nObjectId = m_objectId;
@@ -347,12 +348,12 @@ void CSWCPlaceable::GetUseItems(CSWCCreature* pCreature,
     }
 
     CItemRepository* pRepo = pServerCreature->GetItemRepository(1);
+    CSWItemProperty* pProperty;
     CExoString sName;
     int nLanguage = g_pAppManager->m_pClientExoApp->GetClientLanguage();
     int nOldCount = 0;
     for (unsigned int i = 0; i < pRepo->ItemListGetCount(); i++) {
         CSWSItem* pItem;
-        CSWItemProperty* pProperty;
         CSWSpell* pSpell;
         pItem = pRepo->ItemListGetItem(i);
         if (pItem != 0 && pItem->m_bPlot != 0) {
@@ -563,6 +564,7 @@ int CSWCPlaceable::LoadModel(const CResRef& r, unsigned char a, unsigned char b)
     return 1;
 }
 
+// EFFECTIVE (K1): the same store set grouped into other vector / pair stores (SLP); store order does not change it.
 CSWCPlaceable::CSWCPlaceable()
     : CSWCObject(CGameObject::OBJECT_TYPE_PLACEABLE)
 {

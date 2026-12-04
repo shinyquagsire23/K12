@@ -43,12 +43,7 @@ void AurPartTriggerSetHighlight(PartTrigger* pPartTrigger, bool bHighlight, floa
 void AurPartTriggerReleaseMemory(PartTrigger* pPartTrigger);
 CSWCTrigger::~CSWCTrigger()
 {
-    if (m_pModel != 0)
-    {
-        m_pModel->UnloadModel();
-        delete m_pModel;
-        m_pModel = 0;
-    }
+    UnloadModel();
     if (m_pVertices != 0)
     {
         delete m_pVertices;
@@ -400,6 +395,7 @@ void CSWCTrigger::GetTargetActions(CSWCCreature* pCreature, int nType,
 void CSWCTrigger::GetMineForcePowers(CSWCCreature* pCreature, int nSpellId,
                                      CExoArrayList<CSWGuiInterfaceAction>& list)
 {
+    int64_t i;
     CSWSpell* pSpell = g_pRules->GetSpell(nSpellId);
     CSWSCreature* pServer = pCreature->GetServerCreature();
     if (pSpell == 0 || pServer == 0)
@@ -413,7 +409,7 @@ void CSWCTrigger::GetMineForcePowers(CSWCCreature* pCreature, int nSpellId,
     int nOldCount = list.m_count;
 
     int nDiscountTier = 0;
-    for (int64_t i = 0; i < pServer->m_effects.m_count; i++) {
+    for (i = 0; i < pServer->m_effects.m_count; i++) {
         if (pServer->m_effects.m_pArray[i]->m_subType == CSWSEffectListHandler::EFFECT_FORCE_BODY) {
             nDiscountTier = pServer->m_effects.m_pArray[i]->GetInteger(0);
             break;
@@ -421,8 +417,8 @@ void CSWCTrigger::GetMineForcePowers(CSWCCreature* pCreature, int nSpellId,
     }
 
     int nStanceId = pServer->m_stanceId;
-    char cCHAMod = pServer->m_pStats->m_nCHAMod;
-    short nCurrentHP = pServer->GetCurrentHitPoints(0);
+    int cCHAMod = pServer->m_pStats->m_nCHAMod;
+    int nCurrentHP = pServer->GetCurrentHitPoints(0);
     int nForcePoints = static_cast<short>(pServer->m_pStats->m_nCurrentForcePoints + pServer->m_pStats->m_nTemporaryForcePoints);
 
     list.SetSize(nOldCount + 1);
@@ -437,7 +433,7 @@ void CSWCTrigger::GetMineForcePowers(CSWCCreature* pCreature, int nSpellId,
     int nAdjustedFP = pSpell->GetAdjustedForcePoints(nAlignment, 1,
                                                      nRoomForceRating, nStanceId, cCHAMod);
 
-    unsigned char bEnabled = 0;
+    int bEnabled = 0;
     if (nDiscountTier == -1) {
         if (static_cast<unsigned int>(nForcePoints) < static_cast<unsigned int>(nAdjustedFP))
             list.m_pArray[nOldCount].m_nFlags = (list.m_pArray[nOldCount].m_nFlags & ~CSWGuiInterfaceAction::FLAG_REASON_MASK) |
@@ -447,6 +443,9 @@ void CSWCTrigger::GetMineForcePowers(CSWCCreature* pCreature, int nSpellId,
     } else {
         int nPercent;
         switch (nDiscountTier) {
+        default:
+            nPercent = 0;
+            break;
         case 1:
             nPercent = 40;
             break;
@@ -455,9 +454,6 @@ void CSWCTrigger::GetMineForcePowers(CSWCCreature* pCreature, int nSpellId,
             break;
         case 0:
             nPercent = 50;
-            break;
-        default:
-            nPercent = 0;
             break;
         }
         int nDiscount = nPercent * nAdjustedFP / 100;
@@ -573,10 +569,11 @@ void CSWCTrigger::SpecialDisplayTrigger(int a)
 // the trigger's facing means flipping the array.
 void CSWCTrigger::ReverseOrder()
 {
+    int i;
     Vector* pReversed = new Vector[m_nVertices];
-    for (int i = 0; i < m_nVertices; i++)
+    for (i = 0; i < m_nVertices; i++)
         pReversed[i] = m_pVertices[m_nVertices - 1 - i];
-    for (int i = 0; i < m_nVertices; i++)
+    for (i = 0; i < m_nVertices; i++)
         m_pVertices[i] = pReversed[i];
     delete[] pReversed;
 }
@@ -677,9 +674,10 @@ bool CSWCTrigger::CheckWindingOrder()
 // Centres the trigger on the bounding box of its ground polygon.
 void CSWCTrigger::UpdatePosition()
 {
+    int i;
     Vector vMax = m_pVertices[0];
     Vector vMin = m_pVertices[0];
-    for (int i = 1; i < m_nVertices; i++)
+    for (i = 1; i < m_nVertices; i++)
     {
         const Vector& v = m_pVertices[i];
         if (v.x < vMin.x) vMin.x = v.x;
@@ -718,6 +716,7 @@ int CSWCTrigger::LoadModel(const CResRef& r, unsigned char a, unsigned char b)
 // receives x and y.
 char CSWCTrigger::GetCenter(Vector& v)
 {
+    int i;
     char nRet = 0;
     CAurCamera* pCamera = g_pAppManager->m_pClientExoApp->GetModuleCamera();
     if (pCamera != 0)
@@ -727,7 +726,7 @@ char CSWCTrigger::GetCenter(Vector& v)
 
         Vector vMin(3.402823466e+38f, 3.402823466e+38f, 3.402823466e+38f);
         Vector vMax(-3.402823466e+38f, -3.402823466e+38f, -3.402823466e+38f);
-        for (int i = 0; i < m_nVertices; i++) {
+        for (i = 0; i < m_nVertices; i++) {
             vMin.x = (vMin.x < m_pVertices[i].x) ? vMin.x : m_pVertices[i].x;
             vMin.y = (vMin.y < m_pVertices[i].y) ? vMin.y : m_pVertices[i].y;
             vMin.z = (vMin.z < m_pVertices[i].z) ? vMin.z : m_pVertices[i].z;

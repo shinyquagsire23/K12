@@ -113,12 +113,12 @@ static void SwapRGB(TGAHeader* h, unsigned char* pData)
         return;
     unsigned int nStride = h->m_bitsPerPixel >> 3;
     unsigned char* p = pData + 2;
-    do {
+    while (nPixels--) {
         unsigned char nTmp = p[-2];
         p[-2] = p[0];
         p[0] = nTmp;
         p += nStride;
-    } while (--nPixels);
+    }
 }
 
 int CResTGA::OnResourceServiced()
@@ -151,6 +151,10 @@ int CResTGA::OnResourceServiced()
     unsigned int nColorMapLength = *reinterpret_cast<const unsigned short*>(&h->m_abColorMapSpec[2]);  // raw-offset: TGA file header
 
     switch (h->m_imageType) {
+    default:
+        m_pTGAColorMap = 0;
+        m_pTGAHeader = 0;
+        return 0;
     case 1:
         {
             unsigned int nColorMapSize = (h->m_abColorMapSpec[4] >> 3) * nColorMapLength;
@@ -191,10 +195,6 @@ int CResTGA::OnResourceServiced()
             return 0;
         }
         break;
-    default:
-        m_pTGAColorMap = 0;
-        m_pTGAHeader = 0;
-        return 0;
     }
 
     SwapRGB(static_cast<TGAHeader*>(m_pTGAHeader), static_cast<unsigned char*>(m_pTGAData));
@@ -302,6 +302,7 @@ int CResTGA::ReadUnmappedRLETGA()
 
 int CResTGA::Write(const CExoString& path)
 {
+    uint64_t n;
     CExoFile file(path, 3, CExoString("wb"));
     unsigned char* pBuffer;
     TGAHeader* h;
@@ -318,7 +319,7 @@ int CResTGA::Write(const CExoString& path)
             unsigned int nStride = h->m_bitsPerPixel >> 3;
             unsigned char* pPixel = pBuffer + h->m_idLength + GetTGAColorMapSize(h) + TGA_HEADER_SIZE;
             unsigned int nOffset = 0;
-            for (uint64_t n = nPixels; n != 0; n--) {
+            for (n = nPixels; n != 0; n--) {
                 unsigned char nTmp = pPixel[nOffset];
                 pPixel[nOffset] = pPixel[nOffset + 2];
                 pPixel[nOffset + 2] = nTmp;

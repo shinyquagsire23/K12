@@ -219,7 +219,7 @@ unsigned char* CAuroraInterface::GetResource(char* sName, char* sType, int* pnSi
     sLower = sLower.LowerCase();
 
     // The tag is compared as one word: three uppercase characters plus the terminator.
-    if (*reinterpret_cast<volatile unsigned int*>(szTag) == ('M' | ('D' << 8) | ('L' << 16)))
+    if (*reinterpret_cast<unsigned int*>(szTag) == ('M' | ('D' << 8) | ('L' << 16)))
     {
         CAuroraModel* pModel = GetModelInternal(sLower, 0, 0, 0);
         if (pModel != 0)
@@ -228,7 +228,7 @@ unsigned char* CAuroraInterface::GetResource(char* sName, char* sType, int* pnSi
             return static_cast<unsigned char*>(pModel->GetModelDataPtr());
         }
     }
-    else if (*reinterpret_cast<volatile unsigned int*>(szTag) == ('M' | ('D' << 8) | ('X' << 16)))
+    else if (*reinterpret_cast<unsigned int*>(szTag) == ('M' | ('D' << 8) | ('X' << 16)))
     {
         CAuroraModelX* pModelX = GetModelXInternal(sLower);
         if (pModelX != 0)
@@ -237,7 +237,7 @@ unsigned char* CAuroraInterface::GetResource(char* sName, char* sType, int* pnSi
             return static_cast<unsigned char*>(pModelX->GetModelDataPtr());
         }
     }
-    else if (*reinterpret_cast<volatile unsigned int*>(szTag) == ('T' | ('X' << 8) | ('I' << 16)))
+    else if (*reinterpret_cast<unsigned int*>(szTag) == ('T' | ('X' << 8) | ('I' << 16)))
     {
         CAuroraTXI* pTXI = GetTXIInternal(sLower);
         if (pTXI != 0)
@@ -254,7 +254,7 @@ unsigned char* CAuroraInterface::GetResource(char* sName, char* sType, int* pnSi
             return static_cast<unsigned char*>(pProcessed->GetProcessedTextureTXIPtr());
         }
     }
-    else if (*reinterpret_cast<volatile unsigned int*>(szTag) == ('T' | ('G' << 8) | ('A' << 16)))
+    else if (*reinterpret_cast<unsigned int*>(szTag) == ('T' | ('G' << 8) | ('A' << 16)))
     {
         CAuroraTexture* pTexture = GetTextureInternal(sLower);
         if (pTexture != 0)
@@ -263,7 +263,7 @@ unsigned char* CAuroraInterface::GetResource(char* sName, char* sType, int* pnSi
             return static_cast<unsigned char*>(pTexture->GetTextureDataPtr());
         }
     }
-    else if (*reinterpret_cast<volatile unsigned int*>(szTag) == ('T' | ('P' << 8) | ('C' << 16)))
+    else if (*reinterpret_cast<unsigned int*>(szTag) == ('T' | ('P' << 8) | ('C' << 16)))
     {
         CAuroraProcessedTexture* pProcessed = GetProcessedTextureInternal(sLower);
         if (pProcessed != 0)
@@ -272,7 +272,7 @@ unsigned char* CAuroraInterface::GetResource(char* sName, char* sType, int* pnSi
             return static_cast<unsigned char*>(pProcessed->GetProcessedTextureDataPtr());
         }
     }
-    else if (*reinterpret_cast<volatile unsigned int*>(szTag) == ('V' | ('I' << 8) | ('S' << 16)))
+    else if (*reinterpret_cast<unsigned int*>(szTag) == ('V' | ('I' << 8) | ('S' << 16)))
     {
         CAuroraVisibility* pVisibility = GetVisibilityInternal(sLower);
         if (pVisibility != 0)

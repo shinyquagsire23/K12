@@ -376,15 +376,15 @@ void CSWGuiUpgrade::Update3DView()
     }
 #else
     switch (pBase->m_nItemType) {
-    case ITEM_TYPE_ARMOR_CLASS_9: case ITEM_TYPE_CLOTHING: case ITEM_TYPE_JEDI_ROBE:
-        sCameraHook = "camerahook31";
-        sRotateHook = "rotatehook31";
-        break;
     case ITEM_TYPE_RIFLE:
         if (m_pItem->m_baseItem == BASE_ITEM_BLASTER_CARBINE) {
             sCameraHook = sCameraHook + "a";
             sRotateHook = sRotateHook + "a";
         }
+        break;
+    case ITEM_TYPE_ARMOR_CLASS_9: case ITEM_TYPE_CLOTHING: case ITEM_TYPE_JEDI_ROBE:
+        sCameraHook = "camerahook31";
+        sRotateHook = "rotatehook31";
         break;
     case ITEM_TYPE_DOUBLE_WEAPON:
         if (m_pItem->m_baseItem == BASE_ITEM_STUN_BATON) {
@@ -702,6 +702,7 @@ FINALIZE:
 #if KOTOR1  // K1: only menu 1 opens the item list
 void CSWGuiUpgrade::OnSlotSelected(CSWGuiControl* pControl)
 {
+    int r;
     if (pControl->m_tail.nCurrentEventArg == 0)
         return;
     if (pControl->m_tail.nCurrentEventType == INPUTEVENT_GUI_START)
@@ -717,7 +718,7 @@ void CSWGuiUpgrade::OnSlotSelected(CSWGuiControl* pControl)
             CExoString sVal;
             {
                 list.Add(CreateItemEntry(m_apaItems[1]->m_objectId, -1));
-                for (int r = 0; r < m_pUpgradeC2DA2->m_nRows; r++)
+                for (r = 0; r < m_pUpgradeC2DA2->m_nRows; r++)
                 {
                     m_pUpgradeC2DA2->GetCExoStringEntry(r, CExoString("Template"), &sVal);
                     sVal = sVal.LowerCase();
@@ -739,7 +740,7 @@ void CSWGuiUpgrade::OnSlotSelected(CSWGuiControl* pControl)
                 list.Add(CreateItemEntry(OBJECT_INVALID, -1));
                 if (m_apaItems[n])
                     list.Add(CreateItemEntry(m_apaItems[n]->m_objectId, m_anUpgradeRow[n]));
-                for (int r = 0; r < m_pUpgradeC2DA->m_nRows; r++)
+                for (r = 0; r < m_pUpgradeC2DA->m_nRows; r++)
                 {
                     int nType;
                     m_pUpgradeC2DA->GetINTEntry(r, CExoString("UpgradeType"), &nType);
@@ -840,15 +841,20 @@ void CSWGuiUpgrade::OnSlotSelected(CSWGuiControl* pControl)
 
 void CSWGuiUpgrade::OnSlotSelected(CSWGuiControl* pControl)
 {
+    int r;
     if (pControl->m_tail.nCurrentEventArg == 0)
         return;
     if (pControl->m_tail.nCurrentEventType == INPUTEVENT_GUI_START)
         m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
 
     CServerExoApp* pApp = g_pAppManager->m_pServerExoApp;
-    CItemRepository* pRepo = pApp->GetPartyTable()->GetPartyItems();
     int n = static_cast<int>(pControl->m_tail.m_nUserData);
-    if (m_nMenuType >= CSWSItem::UPGRADABLE_TYPE_RANGED && m_nMenuType <= CSWSItem::UPGRADABLE_TYPE_ARMOR)
+    CItemRepository* pRepo = pApp->GetPartyTable()->GetPartyItems();
+    switch (m_nMenuType)
+    {
+    case CSWSItem::UPGRADABLE_TYPE_RANGED:
+    case CSWSItem::UPGRADABLE_TYPE_MELEE:
+    case CSWSItem::UPGRADABLE_TYPE_ARMOR:
     {
         CExoArrayList<CSWGuiControl*> list;
         int nBase2 = 0;
@@ -863,7 +869,7 @@ void CSWGuiUpgrade::OnSlotSelected(CSWGuiControl* pControl)
             list.Add(CreateItemEntry(OBJECT_INVALID, -1, 0));
             if (m_apaItems[n])
                 list.Add(CreateItemEntry(m_apaItems[n]->m_objectId, -1, 0));
-            for (int r = 0; r < m_pUpgradeC2DA->m_nRows; r++)
+            for (r = 0; r < m_pUpgradeC2DA->m_nRows; r++)
             {
                 int nType;
                 m_pUpgradeC2DA->GetINTEntry(r, CExoString("UpgradeType"), &nType);
@@ -887,17 +893,29 @@ void CSWGuiUpgrade::OnSlotSelected(CSWGuiControl* pControl)
         m_lbItems.AddControls(list, 1, 0, 0);
         ShowItems(1);
         SetActiveControl(&m_lbItems, 0);
+        m_pActive = pControl;
+        m_bItemsOpen |= 1;
+        return;
     }
-    else if (m_nMenuType == CSWSItem::UPGRADABLE_TYPE_LIGHTSABER)
+    case CSWSItem::UPGRADABLE_TYPE_LIGHTSABER:
     {
         CExoArrayList<CSWGuiControl*> list;
-        int nBase = (n & ~2) == 0 ? 0 : n - 2;
+        int nBase;
+        switch (n)
+        {
+        case 0:
+        case 2:
+            nBase = 0;
+            break;
+        default:
+            nBase = n - 2;
+        }
         if (n == 1)
         {
             CExoString sVal;
             unsigned long long oid;
             list.Add(CreateItemEntry(m_apaItems[n]->m_objectId, -1, 0));
-            for (int r = 0; r < m_pUpgradeC2DA2->m_nRows; r++)
+            for (r = 0; r < m_pUpgradeC2DA2->m_nRows; r++)
             {
                 m_pUpgradeC2DA2->GetCExoStringEntry(r, CExoString("Template"), &sVal);
                 sVal = sVal.LowerCase();
@@ -915,7 +933,7 @@ void CSWGuiUpgrade::OnSlotSelected(CSWGuiControl* pControl)
             list.Add(CreateItemEntry(OBJECT_INVALID, -1, 0));
             if (m_apaItems[n])
                 list.Add(CreateItemEntry(m_apaItems[n]->m_objectId, -1, 0));
-            for (int r = 0; r < m_pUpgradeC2DA->m_nRows; r++)
+            for (r = 0; r < m_pUpgradeC2DA->m_nRows; r++)
             {
                 int nType;
                 m_pUpgradeC2DA->GetINTEntry(r, CExoString("UpgradeType"), &nType);
@@ -938,7 +956,7 @@ void CSWGuiUpgrade::OnSlotSelected(CSWGuiControl* pControl)
             list.Add(CreateItemEntry(OBJECT_INVALID, -1, 0));
             if (m_apaItems[n])
                 list.Add(CreateItemEntry(m_apaItems[n]->m_objectId, -1, 0));
-            for (int r = 0; r < m_pUpgradeC2DA->m_nRows; r++)
+            for (r = 0; r < m_pUpgradeC2DA->m_nRows; r++)
             {
                 int nType;
                 m_pUpgradeC2DA->GetINTEntry(r, CExoString("UpgradeType"), &nType);
@@ -958,8 +976,11 @@ void CSWGuiUpgrade::OnSlotSelected(CSWGuiControl* pControl)
         m_lbItems.AddControls(list, 1, 0, 0);
         ShowItems(1);
         SetActiveControl(&m_lbItems, 0);
+        m_pActive = pControl;
+        m_bItemsOpen |= 1;
+        return;
     }
-    else
+    default:
     {
         CSWSItem** ppSlot = &m_apaItems[n];
         if (*ppSlot != 0)
@@ -1012,6 +1033,7 @@ void CSWGuiUpgrade::OnSlotSelected(CSWGuiControl* pControl)
         UpdateItems();
         OnEnterSlot(pControl);
         return;
+    }
     }
 
     m_pActive = pControl;
@@ -1203,6 +1225,21 @@ void CSWGuiUpgrade::ShowItems(int bShow)
         int bSlots = 0;
         switch (nMenuType)
         {
+        case CSWSItem::UPGRADABLE_TYPE_MELEE:
+            m_abtnRow[0].m_tail.bVisible = 0;
+            m_apRows[0].m_tail.bVisible = 0;
+            m_abtnRow[1].m_tail.bVisible = 0;
+            m_apRows[1].m_tail.bVisible = 0;
+            m_abtnRow[2].m_tail.bVisible = 0;
+            m_apRows[2].m_tail.bVisible = 0;
+            m_abtnRow[3].m_tail.bVisible = 0;
+            m_apRows[3].m_tail.bVisible = 0;
+            SetActiveControl(&m_abtnRow[0], 0);
+            SetActiveControl(&m_abtnSlot[0], 0);
+            m_abtnSlot[0].m_tail.nCurrentEventArg = 1;
+            OnEnterSlot(&m_abtnSlot[0]);
+            bSlots = 1;
+            break;
         case CSWSItem::UPGRADABLE_TYPE_RANGED:
             m_abtnRow[0].m_tail.bVisible = 1;
             m_apRows[0].m_tail.bVisible = 1;
@@ -1225,21 +1262,6 @@ void CSWGuiUpgrade::ShowItems(int bShow)
             m_apRows[3].m_tail.bVisible = 0;
             SetActiveControl(&m_abtnRow[1], 0);
             break;
-        case CSWSItem::UPGRADABLE_TYPE_MELEE:
-            m_abtnRow[0].m_tail.bVisible = 0;
-            m_apRows[0].m_tail.bVisible = 0;
-            m_abtnRow[1].m_tail.bVisible = 0;
-            m_apRows[1].m_tail.bVisible = 0;
-            m_abtnRow[2].m_tail.bVisible = 0;
-            m_apRows[2].m_tail.bVisible = 0;
-            m_abtnRow[3].m_tail.bVisible = 0;
-            m_apRows[3].m_tail.bVisible = 0;
-            SetActiveControl(&m_abtnRow[0], 0);
-            SetActiveControl(&m_abtnSlot[0], 0);
-            m_abtnSlot[0].m_tail.nCurrentEventArg = 1;
-            OnEnterSlot(&m_abtnSlot[0]);
-            bSlots = 1;
-            break;
         }
         m_abtnSlot[0].m_tail.bVisible = bSlots;
         m_aslotLbl[0].m_tail.bVisible = bSlots;
@@ -1253,6 +1275,7 @@ void CSWGuiUpgrade::ShowItems(int bShow)
 #else
 void CSWGuiUpgrade::ShowItems(int bShow)
 {
+    int i;
     if (bShow)
     {
         m_viewItem.m_tail.bVisible = 0;
@@ -1261,12 +1284,12 @@ void CSWGuiUpgrade::ShowItems(int bShow)
         m_lblProperty.m_tail.bVisible = 0;
         m_btnAssemble.m_tail.bVisible = 0;
         m_btnOk.m_tail.bVisible = 1;
-        for (int i = 0; i < 3; i++)
+        for (i = 0; i < 3; i++)
         {
             m_abtnSlot[i].m_tail.bVisible = 0;
             m_aslotLbl[i].m_tail.bVisible = 0;
         }
-        for (int i = 0; i < 6; i++)
+        for (i = 0; i < 6; i++)
         {
             m_abtnRow[i].m_tail.bVisible = 0;
             m_apRows[i].m_tail.bVisible = 0;
@@ -1302,12 +1325,12 @@ void CSWGuiUpgrade::ShowItems(int bShow)
         static_cast<CSWGuiNavigable*>(&m_abtnRow[4])->SetMoveToControl(2, &m_abtnRow[5]);
         static_cast<CSWGuiNavigable*>(&m_abtnRow[5])->SetMoveToControl(0, &m_abtnRow[4]);
 
-        for (int i = 0; i < 6; i++)
+        for (i = 0; i < 6; i++)
         {
             m_abtnRow[i].m_tail.bVisible = 1;
             m_apRows[i].m_tail.bVisible = 1;
         }
-        for (int i = 0; i < 3; i++)
+        for (i = 0; i < 3; i++)
         {
             m_abtnSlot[i].m_tail.bVisible = 0;
             m_aslotLbl[i].m_tail.bVisible = 0;
@@ -1329,13 +1352,13 @@ void CSWGuiUpgrade::ShowItems(int bShow)
         m_lblDescBgLS.m_tail.bVisible = 0;
 
         bool bSlots = (static_cast<unsigned>(nMenuType - CSWSItem::UPGRADABLE_TYPE_RANGED) < 3);
-        for (int i = 0; i < 3; i++)
+        for (i = 0; i < 3; i++)
         {
             m_abtnSlot[i].m_tail.bVisible = bSlots;
             m_aslotLbl[i].m_tail.bVisible = bSlots;
         }
 
-        for (int i = 0; i < 6; i++)
+        for (i = 0; i < 6; i++)
         {
             m_abtnRow[i].m_tail.bVisible = 0;
             m_apRows[i].m_tail.bVisible = 0;
@@ -1354,13 +1377,10 @@ void CSWGuiUpgrade::ShowItems(int bShow)
     }
     else
     {
-        CSWGuiButton* pSlotC = &m_abtnSlot[2];
-        CSWGuiButton* pSlotB = &m_abtnSlot[1];
-        CSWGuiButton* pSlotA = &m_abtnSlot[0];
-        static_cast<CSWGuiNavigable*>(pSlotB)->SetMoveToControl(1, pSlotC);
-        static_cast<CSWGuiNavigable*>(pSlotA)->SetMoveToControl(3, pSlotC);
-        static_cast<CSWGuiNavigable*>(pSlotC)->SetMoveToControl(3, pSlotB);
-        static_cast<CSWGuiNavigable*>(pSlotC)->SetMoveToControl(1, pSlotA);
+        static_cast<CSWGuiNavigable*>(&m_abtnSlot[1])->SetMoveToControl(1, &m_abtnSlot[2]);
+        static_cast<CSWGuiNavigable*>(&m_abtnSlot[0])->SetMoveToControl(3, &m_abtnSlot[2]);
+        static_cast<CSWGuiNavigable*>(&m_abtnSlot[2])->SetMoveToControl(3, &m_abtnSlot[1]);
+        static_cast<CSWGuiNavigable*>(&m_abtnSlot[2])->SetMoveToControl(1, &m_abtnSlot[0]);
     }
     m_lbItems.m_tail.bVisible = 0;
 }
@@ -1411,6 +1431,8 @@ void CSWGuiUpgrade::OnPanelRemoved()
 #if KOTOR1  // K1: no caption or TLK pass; a lightsaber needs its upcrystals hilt or the panel closes
 void CSWGuiUpgrade::OnPanelAdded()
 {
+    int nSlot;
+    int nRow;
     if (m_pItem == NULL) {
         SetToBeRemoved(0);
         return;
@@ -1439,7 +1461,7 @@ void CSWGuiUpgrade::OnPanelAdded()
             SetToBeRemoved(0);
             return;
         }
-        for (int nRow = 0; nRow < m_pUpgradeC2DA2->m_nRows; nRow++) {
+        for (nRow = 0; nRow < m_pUpgradeC2DA2->m_nRows; nRow++) {
             if (!m_pUpgradeC2DA2->GetCExoStringEntry(nRow, sCol, &sVal))
                 continue;
             if (sVal.CompareNoCase(m_pItem->m_sTag) == 0)
@@ -1489,11 +1511,11 @@ void CSWGuiUpgrade::OnPanelAdded()
     }
 
     CExoString sTag;
-    for (int nRow = 0; nRow < m_pUpgradeC2DA->m_nRows; nRow++) {
+    for (nRow = 0; nRow < m_pUpgradeC2DA->m_nRows; nRow++) {
         int nType;
         m_pUpgradeC2DA->GetINTEntry(nRow, CExoString("UpgradeType"), &nType);
         m_pUpgradeC2DA->GetCExoStringEntry(nRow, CExoString("Template"), &sTag);
-        for (int nSlot = nStart; nSlot < nStart + nSlots; nSlot++) {
+        for (nSlot = nStart; nSlot < nStart + nSlots; nSlot++) {
             if (m_apaItems[nSlot] != NULL)
                 continue;
             if (nType != static_cast<int>(SLOT_INFO[m_nMenuType - 1][nSlot].m_nIconId))
@@ -1524,6 +1546,9 @@ void CSWGuiUpgrade::OnPanelAdded()
 
 void CSWGuiUpgrade::OnPanelAdded()
 {
+    int64_t nSlot;
+    int i;
+    int nRow;
     if (m_pItem == NULL) {
         SetToBeRemoved(0);
         return;
@@ -1570,7 +1595,7 @@ void CSWGuiUpgrade::OnPanelAdded()
             break;
         }
         if (bKeep) {
-            for (int nRow = 0; nRow < m_pUpgradeC2DA2->m_nRows; nRow++) {
+            for (nRow = 0; nRow < m_pUpgradeC2DA2->m_nRows; nRow++) {
                 if (!m_pUpgradeC2DA2->GetCExoStringEntry(nRow, sCol, &sVal)) {
                     continue;
                 }
@@ -1605,18 +1630,18 @@ void CSWGuiUpgrade::OnPanelAdded()
 
     CExoString sTag;
     int anFound[6];
-    for (int i = 0; i < 6; i++)
+    for (i = 0; i < 6; i++)
         anFound[i] = 0;
     CSWGuiLabel* pLabel = pRow;
-    for (int i = nDim; i != 0; --i) {
+    for (i = nDim; i != 0; --i) {
         pLabel->m_border.m_params.m_fAlpha = 0.25f;
         ++pLabel;
     }
-    for (int nRow = 0; nRow < m_pUpgradeC2DA->m_nRows; nRow++) {
+    for (nRow = 0; nRow < m_pUpgradeC2DA->m_nRows; nRow++) {
         int nType;
         m_pUpgradeC2DA->GetINTEntry(nRow, CExoString("UpgradeType"), &nType);
         m_pUpgradeC2DA->GetCExoStringEntry(nRow, CExoString("Template"), &sTag);
-        for (int64_t nSlot = 0; nSlot < nDim; nSlot++) {
+        for (nSlot = 0; nSlot < nDim; nSlot++) {
             if (m_apaItems[nSlot] != NULL) {
                 continue;
             }
@@ -1627,7 +1652,8 @@ void CSWGuiUpgrade::OnPanelAdded()
             m_anUpgradeRow[nSlot] = nRow;
             if (m_pItem->m_anUpgVars[nSlot] == nRow) {
                 m_apaItems[nSlot] = new CSWSItem(OBJECT_INVALID);
-                m_apaItems[nSlot]->LoadFromTemplate(CResRef(sTag));
+                CSWSItem* pUpgradeItem = m_apaItems[nSlot];
+                pUpgradeItem->LoadFromTemplate(CResRef(sTag));
                 m_apaItems[nSlot]->m_anUpgVars[nSlot] = nRow;
             } else if (nSlot == 0 && m_nMenuType == CSWSItem::UPGRADABLE_TYPE_LIGHTSABER && m_pItem->m_anUpgVars[2] == nRow) {
                 m_apaItems[2] = new CSWSItem(OBJECT_INVALID);
@@ -1659,7 +1685,7 @@ void CSWGuiUpgrade::OnPanelAdded()
     }
     CSWGuiLabel* pLabel2 = pRow;
     CSWSItem** ppItem = m_apaItems;
-    for (int i = 0; i < nDim; i++) {
+    for (i = 0; i < nDim; i++) {
         if (*ppItem != NULL) {
             pLabel2->m_border.m_params.m_fAlpha = 1.0f;
         }
@@ -1913,6 +1939,7 @@ void CSWGuiUpgrade::GetArmorModelAndTextureResRef(int a, int b, int c,
 
 void CSWGuiUpgrade::CancelPanel()
 {
+    int i;
     delete m_pItem;  // owned only here: the panel teardown just nulls it
     m_pItem = m_pItemSlot;
     m_pItemSlot = 0;
@@ -1920,28 +1947,21 @@ void CSWGuiUpgrade::CancelPanel()
     CItemRepository* pRepo =
         g_pAppManager->m_pServerExoApp->GetPartyTable()->GetPartyItems();
     CSWSItem* pItem;
-    for (int i = 0; i < m_lstItemsTakenFromRepo.m_count; i++)
+    for (i = 0; i < m_lstItemsTakenFromRepo.m_count; i++)
     {
         pItem = m_lstItemsTakenFromRepo.m_pArray[i];
-// First matching slot wins.
-
-        if (m_apaItems[0] == pItem)
-            m_apaItems[0] = 0;
-        else if (m_apaItems[1] == pItem)
-            m_apaItems[1] = 0;
-        else if (m_apaItems[2] == pItem)
-            m_apaItems[2] = 0;
-        else if (m_apaItems[3] == pItem)
-            m_apaItems[3] = 0;
-#if !KOTOR1  // K1 has four slots
-        else if (m_apaItems[4] == pItem)
-            m_apaItems[4] = 0;
-        else if (m_apaItems[5] == pItem)
-            m_apaItems[5] = 0;
-#endif
+        // First matching slot wins.
+        for (int nSlot = 0; nSlot < static_cast<int>(sizeof(m_apaItems) / sizeof(m_apaItems[0])); nSlot++)
+        {
+            if (m_apaItems[nSlot] == pItem)
+            {
+                m_apaItems[nSlot] = 0;
+                break;
+            }
+        }
         pRepo->AddItem(&pItem, 1, 0, 0);
     }
-    for (int i = 0; i < m_lstItemsAddedToRepo.m_count; i++)
+    for (i = 0; i < m_lstItemsAddedToRepo.m_count; i++)
     {
         pItem = m_lstItemsAddedToRepo.m_pArray[i];
         if (pItem->m_stackCount >= 2)
@@ -2051,6 +2071,7 @@ void IosAddButtonIcon(CSWGuiButton* pButton, char nIcon);
 CSWGuiUpgrade::CSWGuiUpgrade(CSWGuiManager* pGuiManager)
     : CSWGuiPanel(pGuiManager)
 {
+    int i;
     CExoString sName;
 
     C2DA* pC2DA = new C2DA(CResRef("upgrade"), 0);
@@ -2090,7 +2111,7 @@ CSWGuiUpgrade::CSWGuiUpgrade(CSWGuiManager* pGuiManager)
     m_btnAssemble.AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgrade::OnAssemble));
     m_btnAssemble.m_tail.bFocusOnHover = 0;
 
-    for (int i = 0; i < 4; i++) {
+    for (i = 0; i < 4; i++) {
         if (i != 3) {
             sName.Format(const_cast<char*>("LBL_UPGRADE3%d"), i + 1);
             InitControl(m_aslotLbl[i], sName, 1);
@@ -2155,6 +2176,7 @@ CSWGuiUpgrade::CSWGuiUpgrade(CSWGuiManager* pGuiManager)
 CSWGuiUpgrade::CSWGuiUpgrade(CSWGuiManager* pGuiManager)
     : CSWGuiPanel(pGuiManager)
 {
+    int i;
     CExoString sName;  // format scratch
 
     C2DA* pC2DA = new C2DA(CResRef("upgrade"), 0);
@@ -2187,7 +2209,7 @@ CSWGuiUpgrade::CSWGuiUpgrade(CSWGuiManager* pGuiManager)
     m_btnOk.m_tail.bFocusOnHover = 0;
     m_btnOk.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgrade::OnUpgradeSelected));
 
-    for (int i = 0; i < 3; i++) {  // the three upgrade-slot widgets
+    for (i = 0; i < 3; i++) {  // the three upgrade-slot widgets
         sName.Format(const_cast<char*>("LBL_UPGRADE3%d"), i + 1);
         InitControl(m_aslotLbl[i], sName, 1, 1, 0, 0, 0);
         sName.Format(const_cast<char*>("BTN_UPGRADE3%d"), i + 1);
@@ -2198,7 +2220,7 @@ CSWGuiUpgrade::CSWGuiUpgrade(CSWGuiManager* pGuiManager)
         m_abtnSlot[i].m_tail.m_nUserData = i;
         m_abtnSlot[i].m_borderHilight.m_params.SetPulsingAlpha(1, 0, 1);
     }
-    for (int i = 0; i < 6; i++) {  // the six _LS rows
+    for (i = 0; i < 6; i++) {  // the six _LS rows
         sName.Format(const_cast<char*>("LBL_UPGRADE3%d_LS"), i + 1);
         InitControl(m_apRows[i], sName, 1, 1, 0, 0, 0);
         sName.Format(const_cast<char*>("BTN_UPGRADE3%d_LS"), i + 1);
@@ -2226,7 +2248,7 @@ CSWGuiUpgrade::CSWGuiUpgrade(CSWGuiManager* pGuiManager)
     m_pItem = 0;
     m_pItemSlot = 0;
     m_bItemsOpen &= 0xfe;
-    for (int i = 0; i < 6; i++)
+    for (i = 0; i < 6; i++)
         m_apaItems[i] = 0;
 
     if (g_bDo3DGUIs) {
@@ -2872,7 +2894,8 @@ void CSWGuiCreateItem::OnAcceptPicked(CSWGuiControl* pControl)
 
 void CSWGuiCreateItem::UpdateCreateFilters()
 {
-    for (int i = 0; i < 5; i++)
+    int i;
+    for (i = 0; i < 5; i++)
         m_aCreateButtons[i].m_text.m_params.SetDefaultColor(
             m_aCreateButtons[i].m_tail.m_nUserData == static_cast<uint64_t>(m_nCreateFilter)
                 ? CGuiInGame::COLOR_NEW_HIGHLIGHT : CGuiInGame::COLOR_UPGRADE_TEXT);
@@ -2880,7 +2903,8 @@ void CSWGuiCreateItem::UpdateCreateFilters()
 
 void CSWGuiCreateItem::UpdateBreakdownFilters()
 {
-    for (int i = 0; i < 5; i++)
+    int i;
+    for (i = 0; i < 5; i++)
         m_aBreakButtons[i].m_text.m_params.SetDefaultColor(
             m_aBreakButtons[i].m_tail.m_nUserData == static_cast<uint64_t>(m_nBreakdownFilter)
                 ? CGuiInGame::COLOR_NEW_HIGHLIGHT : CGuiInGame::COLOR_UPGRADE_TEXT);
@@ -3137,6 +3161,8 @@ void CSWGuiCreateItem::PopulateStoreItemListBox()
 
 void CSWGuiCreateItem::PopulateInventoryItemListBox()
 {
+    int j;
+    unsigned i;
     CSWSCreature* pCreature = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_oidPlayer);
 
     C2DA* pArray = NULL;
@@ -3165,12 +3191,12 @@ void CSWGuiCreateItem::PopulateInventoryItemListBox()
     int nIndex = 0;
     CExoString sValue;
 
-    for (unsigned i = 0; i < pRepo->ItemListGetCount(); i++)
+    for (i = 0; i < pRepo->ItemListGetCount(); i++)
     {
         int nMatch = 0;
         CSWSItem* pItem = pRepo->ItemListGetItem(i);
 
-        for (int j = 0; j < pArray->m_nRows; j++)
+        for (j = 0; j < pArray->m_nRows; j++)
         {
             pArray->GetCExoStringEntry(j, CExoString("label"), &sValue);
 
@@ -3423,17 +3449,17 @@ void CSWGuiCreateItem::HandleInputEvent(int nEventType, int nEventArg)
         break;
 
     case INPUTEVENT_GUI_SCROLL_UP:
-        if (m_bCreateMode == 0)
-            m_lbDescriptionInv.HandleInputEvent(INPUTEVENT_GUI_DPAD_UP, 1);
-        else
+        if (m_bCreateMode != 0)
             m_lbDescription.HandleInputEvent(INPUTEVENT_GUI_DPAD_UP, 1);
+        else
+            m_lbDescriptionInv.HandleInputEvent(INPUTEVENT_GUI_DPAD_UP, 1);
         break;
 
     case INPUTEVENT_GUI_SCROLL_DOWN:
-        if (m_bCreateMode == 0)
-            m_lbDescriptionInv.HandleInputEvent(INPUTEVENT_GUI_DPAD_DOWN, 1);
-        else
+        if (m_bCreateMode != 0)
             m_lbDescription.HandleInputEvent(INPUTEVENT_GUI_DPAD_DOWN, 1);
+        else
+            m_lbDescriptionInv.HandleInputEvent(INPUTEVENT_GUI_DPAD_DOWN, 1);
         break;
     }
 }
@@ -3581,6 +3607,7 @@ void CSWGuiCreateItem::SetItemList()
 int CSWGuiCreateItem::CreateItemEntry(int& nIndex, CExoArrayList<CSWGuiControl*>& aControls,
                                       unsigned long long oidItem, int bInventory, CExoString sTag)
 {
+    int i;
     CSWGuiStoreItemEntry* pEntry;
     CExoArrayList<CSWGuiStoreItemEntry*>& aEntries = bInventory ? m_aInvEntries : m_aStoreEntries;
 
@@ -3633,7 +3660,7 @@ int CSWGuiCreateItem::CreateItemEntry(int& nIndex, CExoArrayList<CSWGuiControl*>
 
         CExoString sLabel;
         int nRow = -1;
-        for (int i = 0; i < pArray->m_nRows; i++)
+        for (i = 0; i < pArray->m_nRows; i++)
         {
             if (!pArray->GetCExoStringEntry(i, CExoString("OverrideTag"), &sLabel))
                 sLabel = "";
@@ -4056,7 +4083,8 @@ void CSWGuiCreateMedicalItem::OnCreateFilterPicked(CSWGuiControl* pControl)
 
 void CSWGuiCreateMedicalItem::UpdateCreateFilters()
 {
-    for (int i = 0; i < 4; i++)
+    int i;
+    for (i = 0; i < 4; i++)
         m_aCreateButtons[i].m_text.m_params.SetDefaultColor(
             m_aCreateButtons[i].m_tail.m_nUserData == static_cast<uint64_t>(m_nCreateFilter)
                 ? CGuiInGame::COLOR_NEW_HIGHLIGHT : CGuiInGame::COLOR_UPGRADE_TEXT);
@@ -4694,6 +4722,7 @@ int CSWGuiCreateMedicalItem::CreateItemEntry(int& nIndex, CExoArrayList<CSWGuiCo
                                              unsigned long long oidItem, int bInventory,
                                              CExoString sTag)
 {
+    int i;
     CSWGuiStoreItemEntry* pEntry;
     CExoArrayList<CSWGuiStoreItemEntry*>& aEntries = bInventory ? m_aInvEntries : m_aStoreEntries;
 
@@ -4737,7 +4766,7 @@ int CSWGuiCreateMedicalItem::CreateItemEntry(int& nIndex, CExoArrayList<CSWGuiCo
         C2DA* pArray = g_pRules->m_p2DArrays->m_pChemicalCreate;
 
         CExoString sLabel;
-        for (int i = 0; i < pArray->m_nRows; i++)
+        for (i = 0; i < pArray->m_nRows; i++)
         {
             if (!pArray->GetCExoStringEntry(i, CExoString("label"), &sLabel))
                 return 0;
@@ -4941,6 +4970,7 @@ const CSWGuiSwoopUpgrade::SSlotInfo CSWGuiSwoopUpgrade::SWOOP_SLOT_INFO[6] = {
 CSWGuiSwoopUpgrade::CSWGuiSwoopUpgrade(CSWGuiManager* pGuiManager)
     : CSWGuiPanel(pGuiManager)
 {
+    int i;
     CExoString sName;  // format scratch
 
     C2DA* pC2DA = new C2DA(CResRef("swoopupgrade"), 0);
@@ -5005,7 +5035,7 @@ CSWGuiSwoopUpgrade::CSWGuiSwoopUpgrade(CSWGuiManager* pGuiManager)
     m_btnAssemble.m_borderHilight.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
     m_btnAssemble.m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
 
-    for (int i = 0; i < 6; i++) {  // one LBL_/BTN_UPGRADE3%d pair per upgrade slot
+    for (i = 0; i < 6; i++) {  // one LBL_/BTN_UPGRADE3%d pair per upgrade slot
         sName.Format(const_cast<char*>("LBL_UPGRADE3%d"), i + 1);
         InitControl(m_apRows[i], sName, 1, 1, 0, 0, 0);
         sName.Format(const_cast<char*>("BTN_UPGRADE3%d"), i + 1);
@@ -5047,7 +5077,7 @@ CSWGuiSwoopUpgrade::CSWGuiSwoopUpgrade(CSWGuiManager* pGuiManager)
     m_bItemsOpen &= 0xfe;
     m_pItem = 0;
     m_pItemSlot = 0;
-    for (int i = 0; i < 6; i++) {
+    for (i = 0; i < 6; i++) {
         m_apaItems[i] = 0;
         m_aswoopRow[i] = 0;
     }
@@ -5115,6 +5145,7 @@ void CSWGuiSwoopUpgrade::OnEnterAssemble(CSWGuiControl* pControl)
 
 void CSWGuiSwoopUpgrade::OnSlotSelected(CSWGuiControl* pControl)
 {
+    int r;
     if (pControl->m_tail.nCurrentEventArg == 0)
         return;
     if (pControl->m_tail.nCurrentEventType == INPUTEVENT_GUI_START)
@@ -5134,7 +5165,7 @@ void CSWGuiSwoopUpgrade::OnSlotSelected(CSWGuiControl* pControl)
             CExoString sVal;
             unsigned long long oid;
             list.Add(CreateItemEntry(m_apaItems[1]->m_objectId, -1));
-            for (int r = 0; r < m_pUpgradeC2DA2->m_nRows; r++)
+            for (r = 0; r < m_pUpgradeC2DA2->m_nRows; r++)
             {
                 m_pUpgradeC2DA2->GetCExoStringEntry(r, CExoString("Template"), &sVal);
                 sVal = sVal.LowerCase();
@@ -5153,7 +5184,7 @@ void CSWGuiSwoopUpgrade::OnSlotSelected(CSWGuiControl* pControl)
             list.Add(CreateItemEntry(OBJECT_INVALID, -1));
             if (m_apaItems[n])
                 list.Add(CreateItemEntry(m_apaItems[n]->m_objectId, -1));
-            for (int r = 0; r < m_pUpgradeC2DA->m_nRows; r++)
+            for (r = 0; r < m_pUpgradeC2DA->m_nRows; r++)
             {
                 m_pUpgradeC2DA->GetINTEntry(r, CExoString("group"), &nGroup);
                 if (nGroup != nBase)
@@ -5176,7 +5207,7 @@ void CSWGuiSwoopUpgrade::OnSlotSelected(CSWGuiControl* pControl)
             list.Add(CreateItemEntry(OBJECT_INVALID, -1));
             if (m_apaItems[n])
                 list.Add(CreateItemEntry(m_apaItems[n]->m_objectId, -1));
-            for (int r = 0; r < m_pC2DA->m_nRows; r++)
+            for (r = 0; r < m_pC2DA->m_nRows; r++)
             {
                 m_pC2DA->GetINTEntry(r, CExoString("group"), &nGroup);
                 if (nGroup != n)
@@ -5208,7 +5239,7 @@ void CSWGuiSwoopUpgrade::OnSlotSelected(CSWGuiControl* pControl)
             list.Add(CreateItemEntry(OBJECT_INVALID, -1));
             if (m_apaItems[n])
                 list.Add(CreateItemEntry(m_apaItems[n]->m_objectId, -1));
-            for (int r = 0; r < m_pC2DA->m_nRows; r++)
+            for (r = 0; r < m_pC2DA->m_nRows; r++)
             {
                 m_pC2DA->GetINTEntry(r, CExoString("group"), &nGroup);
                 if (nGroup != n)
@@ -5239,6 +5270,7 @@ void CSWGuiSwoopUpgrade::OnSlotSelected(CSWGuiControl* pControl)
 
 void CSWGuiSwoopUpgrade::OnEnterSlot(CSWGuiControl* pControl)
 {
+    int r;
     if (pControl->m_tail.nCurrentEventArg == 0)
         return;
 
@@ -5267,7 +5299,7 @@ void CSWGuiSwoopUpgrade::OnEnterSlot(CSWGuiControl* pControl)
         int nLevel;
         CSWSItem* pSlotItem = m_apaItems[nSlot];
         CExoString sVal;
-        for (int r = 0; r < m_pC2DA->m_nRows; r++) {
+        for (r = 0; r < m_pC2DA->m_nRows; r++) {
             m_pC2DA->GetCExoStringEntry(r, CExoString("template"), &sVal);
             if (pSlotItem->m_sTag.LowerCase() == sVal.LowerCase()) {
                 m_pC2DA->GetINTEntry(r, CExoString("level"), &nLevel);
@@ -5420,6 +5452,8 @@ void CSWGuiSwoopUpgrade::UpdateItems()
 
 void CSWGuiSwoopUpgrade::OnPanelAdded()
 {
+    int nSlot;
+    int r;
     m_pItemSlot = new CSWSItem(OBJECT_INVALID);
     m_pItemSlot->CopyItem(m_pItem);
 
@@ -5429,15 +5463,15 @@ void CSWGuiSwoopUpgrade::OnPanelAdded()
 
     ShowItems(0);
 
+    int nGroup;
     CExoString sVal;
-    for (int r = 0; r < m_pC2DA->m_nRows; r++)
+    for (r = 0; r < m_pC2DA->m_nRows; r++)
     {
-        int nGroup;
         int nLevel;
         m_pC2DA->GetINTEntry(r, CExoString("group"), &nGroup);
         m_pC2DA->GetCExoStringEntry(r, CExoString("template"), &sVal);
         m_pC2DA->GetINTEntry(r, CExoString("level"), &nLevel);
-        for (int nSlot = 0; nSlot < 3; nSlot++)
+        for (nSlot = 0; nSlot < 3; nSlot++)
         {
             if (nLevel != 0 && m_apaItems[nSlot] == 0
                 && nGroup == static_cast<int>(SWOOP_SLOT_INFO[nSlot].m_nIconId))
@@ -5644,6 +5678,7 @@ void CSWGuiSwoopUpgrade::Update3DView()
 
 void CSWGuiSwoopUpgrade::OnUpgradeSelected(CSWGuiControl* pControl)
 {
+    int r;
     if (pControl->m_tail.nCurrentEventArg == 0)
         return;
     if (pControl->m_tail.nCurrentEventType == INPUTEVENT_GUI_START)
@@ -5700,7 +5735,7 @@ void CSWGuiSwoopUpgrade::OnUpgradeSelected(CSWGuiControl* pControl)
 
         int nRowMatch = 0;
         int nRows = m_pC2DA->m_nRows;
-        for (int r = 0; r < nRows; r++)
+        for (r = 0; r < nRows; r++)
         {
             CExoString val;
             m_pC2DA->GetCExoStringEntry(r, CExoString("template"), &val);
@@ -5824,10 +5859,11 @@ void CSWGuiSwoopUpgrade::InsertUpgrade(CSWSItem* pItem, int nSlot)
 
 void CSWGuiSwoopUpgrade::CancelPanel()
 {
+    int i;
     CItemRepository* pRepo =
         g_pAppManager->m_pServerExoApp->GetPartyTable()->GetPartyItems();
     CSWSItem* pItem;
-    for (int i = 0; i < m_lstItemsTakenFromRepo.m_count; i++)
+    for (i = 0; i < m_lstItemsTakenFromRepo.m_count; i++)
     {
         pItem = m_lstItemsTakenFromRepo.m_pArray[i];
         if (m_apaItems[0] == pItem)
@@ -5844,7 +5880,7 @@ void CSWGuiSwoopUpgrade::CancelPanel()
             m_apaItems[5] = 0;
         pRepo->AddItem(&pItem, 1, 0, 0);
     }
-    for (int i = 0; i < m_lstItemsAddedToRepo.m_count; i++)
+    for (i = 0; i < m_lstItemsAddedToRepo.m_count; i++)
     {
         pItem = m_lstItemsAddedToRepo.m_pArray[i];
         if (pItem->m_stackCount >= 2)
@@ -6009,6 +6045,7 @@ void CSWGuiUpgradeSelection::GetUpgradableItems(CSWSCreature* pCreature, int* pa
 
 void CSWGuiUpgradeSelection::OnPanelAdded()
 {
+    int i;
     C2DA* pUpgradeC2DA = new C2DA(CResRef("upgrade"), 0);
     pUpgradeC2DA->Load2DArray();
 
@@ -6031,7 +6068,7 @@ void CSWGuiUpgradeSelection::OnPanelAdded()
             static_cast<CSWSClient*>(pServer->GetPlayerList()->m_pInternal->m_pHead->m_pData)
                 ->AsSWSPlayer()->m_gameObjectId);
         GetUpgradableItems(pCreature, m_abAvailable, pUpgradeC2DA);
-        for (int i = 0; i < 9; i++)
+        for (i = 0; i < 9; i++)
         {
             if (pPartyTable->GetIsNPCAvailable(i) == 0)
                 continue;
@@ -6053,7 +6090,7 @@ void CSWGuiUpgradeSelection::OnPanelAdded()
                 continue;
             m_abAvailable[nType - 1] = 1;
         }
-        for (int i = 0; i < 4; i++)
+        for (i = 0; i < 4; i++)
         {
             m_alblType[i].m_tail.bVisible = m_abAvailable[i];
             if (m_abAvailable[i])
@@ -6256,10 +6293,11 @@ void CSWGuiUpgradeSelection::GetPlayerItems(CSWSCreature* pCreature,
                                             CExoArrayList<CSWGuiControl*>& aControls,
                                             C2DA* pUpgradeC2DA)
 {
+    int i;
     CSWGuiButton* pProto = static_cast<CSWGuiButton*>(m_lbUpgradeList.m_pProtoItem);
     int nWide = m_lbUpgradeList.m_innerExtent.w - 2 * static_cast<int>(m_lbUpgradeList.m_nPadding);
 
-    for (int i = 0; i < 20; i++)
+    for (i = 0; i < 20; i++)
     {
 // The four creature-hide slots must not be listed twice.
 
@@ -6564,6 +6602,7 @@ void CSWGuiUpgradeItemSelect::OnControlEntered(CSWGuiControl* pControl)
 #if KOTOR1  // K1: the shoulder keys page the description ten rows
 void CSWGuiUpgradeItemSelect::HandleInputEvent(int type, int val)
 {
+    int i;
     if (val != 0)
     {
         switch (type)
@@ -6577,11 +6616,11 @@ void CSWGuiUpgradeItemSelect::HandleInputEvent(int type, int val)
                 break;
             }
             case INPUTEVENT_GUI_DPAD_LEFT:
-                for (int i = 0; i < 10; i++)
+                for (i = 0; i < 10; i++)
                     m_lbDescription.HandleInputEvent(INPUTEVENT_GUI_DPAD_UP, 1);
                 break;
             case INPUTEVENT_GUI_DPAD_RIGHT:
-                for (int i = 0; i < 10; i++)
+                for (i = 0; i < 10; i++)
                     m_lbDescription.HandleInputEvent(INPUTEVENT_GUI_DPAD_DOWN, 1);
                 break;
             case INPUTEVENT_GUI_SCROLL_UP:
@@ -6865,6 +6904,7 @@ void CSWGuiUpgradeItemSelect::OnPanelAdded()
 
 void CSWGuiUpgradeItemSelect::BuildUpgradeList()
 {
+    int i;
     CExoArrayList<CSWGuiControl*> aControls;
 
     CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
@@ -6886,9 +6926,9 @@ void CSWGuiUpgradeItemSelect::BuildUpgradeList()
                   aControls, pUpgradeC2DA);
 
 #if KOTOR1  // K1: nine party slots
-    for (int i = 0; i < 9; i++)
+    for (i = 0; i < 9; i++)
 #else
-    for (int i = 0; i < 12; i++)
+    for (i = 0; i < 12; i++)
 #endif
     {
         CSWSCreature* pNpc;

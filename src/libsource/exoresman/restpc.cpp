@@ -157,14 +157,13 @@ int CResTPC::OnResourceServiced()
         m_bCompressed = 1;
         int nWidth = pHeader->m_width;
         int nHeight = pHeader->m_height;
-        unsigned int nMipCount = pHeader->m_nMipCount;
         int nRatio = nHeight / nWidth;
         int nFaceCount = (nRatio == 6) ? 6 : 1;
         int nBlockBytes = (nBytesPerPixel == 4) ? 16 : 8;
         int nMipWidth = nWidth;
         int nMipHeight = (nRatio == 6) ? nHeight / 6 : nHeight;
         int nTotal = pHeader->m_nDataSize * nFaceCount;
-        for (unsigned int i = 1; i < nMipCount; i++) {
+        for (unsigned int i = 1; i < pHeader->m_nMipCount; i++) {
             nMipWidth >>= 1;
             nMipHeight >>= 1;
             nTotal += (nMipWidth + 3) / 4 * ((nMipHeight + 3) / 4) * nBlockBytes * nFaceCount;
@@ -175,6 +174,17 @@ int CResTPC::OnResourceServiced()
 #endif
         m_pTPCTXI = static_cast<unsigned char*>(m_pTPCData) + nTotal;
         m_nTXISize = m_nSize - nTotal - TPC_HEADER_SIZE;
+#ifdef K2_FIX_ENGINE_BUGS
+        // A 2x2 or 4x4 DXT1 header counts 16 bytes for its one 8-byte block, so the chain would end
+        // past the file: take the block's real size.
+        int nBlocks = (nWidth + 3) / 4 * (((nRatio == 6 ? nHeight / 6 : nHeight) + 3) / 4);
+        if (m_nTXISize < 0 && nBlocks * nBlockBytes < m_nCompressedSize) {
+            nTotal -= (m_nCompressedSize - nBlocks * nBlockBytes) * nFaceCount;
+            m_nCompressedSize = nBlocks * nBlockBytes;
+            m_pTPCTXI = static_cast<unsigned char*>(m_pTPCData) + nTotal;
+            m_nTXISize = m_nSize - nTotal - TPC_HEADER_SIZE;
+        }
+#endif
     }
 
     m_bLoaded = 1;

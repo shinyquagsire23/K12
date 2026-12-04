@@ -991,7 +991,7 @@ public:
 
     Vector& Normal() { return *reinterpret_cast<Vector*>(this); }
 
-    int   m_nNormal[3];   // the normal's bits: Normal() reads it as a Vector, the grass copies it as ints
+    int   m_nNormal[3];   // the normal's bits: Normal() reads it as a Vector
     float m_fPlaneDist;
     int   m_nMaterial;
     short m_anNeighbors[3];
@@ -1016,6 +1016,38 @@ public:
         m_nMaterial = 0;
     }
 #endif
+#ifdef K2_FIX_ENGINE_BUGS
+    MaxFace_PostProcess(const MaxFace_PostProcess& other)
+        : m_paVertIndices(0), m_paTVertIndices(0), m_nSmoothGroup(0), m_nMaterial(0), m_paNormalIndices(0)
+    {
+        *this = other;
+    }
+
+    MaxFace_PostProcess& operator=(const MaxFace_PostProcess& other)
+    {
+        if (this != &other) {
+            CopyIndices(m_paVertIndices, other.m_paVertIndices, 3);
+            CopyIndices(m_paTVertIndices, other.m_paTVertIndices, 12);
+            CopyIndices(m_paNormalIndices, other.m_paNormalIndices, 3);
+            m_nSmoothGroup = other.m_nSmoothGroup;
+            m_nMaterial = other.m_nMaterial;
+        }
+        return *this;
+    }
+
+    // The three index arrays at the sizes the face reader allocates them.
+    static void CopyIndices(int*& pnTo, const int* pnFrom, int nCount)
+    {
+        delete[] pnTo;
+        pnTo = 0;
+        if (pnFrom != 0) {
+            pnTo = new int[nCount];
+            for (int i = 0; i < nCount; i++)
+                pnTo[i] = pnFrom[i];
+        }
+    }
+#endif
+
     int* m_paVertIndices;
     int* m_paTVertIndices;
     int  m_nSmoothGroup;
@@ -1348,7 +1380,7 @@ public:
     List<uint32_l_t> m_lIndexPools;
     int m_nLeftOverPoolOffset;
     uint32_l_t m_nLeftOverPool;
-    int m_nLeftOverIndexCount;
+    unsigned int m_nLeftOverIndexCount;
     int m_nPrimitiveType;
     void* m_pPostProcess;
     int  m_nAnimateUV;

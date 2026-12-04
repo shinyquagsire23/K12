@@ -8,13 +8,18 @@
 // The engine's 3x3 rotation matrix, nine floats, row-major.
 class Matrix {
 public:
-    float m_f[9];
+    // The nine elements as scalar fields (the original's in-memory type: a by-value Matrix the engine indexes stays
+    // out of the stack protector's array class, Inverse), and the indexed view the engine reads them through.
+    union {
+        struct {
+            float m_f00, m_f01, m_f02, m_f10, m_f11, m_f12, m_f20, m_f21, m_f22;
+        } m_elements;
+        float m_f[9];
+    };
 
     Matrix()
     {
-        m_f[0] = 1.0f; m_f[1] = 0.0f; m_f[2] = 0.0f;
-        m_f[3] = 0.0f; m_f[4] = 1.0f; m_f[5] = 0.0f;
-        m_f[6] = 0.0f; m_f[7] = 0.0f; m_f[8] = 1.0f;
+        *this = Matrix(Vector(1.0f, 0.0f, 0.0f), Vector(0.0f, 1.0f, 0.0f), Vector(0.0f, 0.0f, 1.0f));
     }
 
     Matrix(Vector a, Vector b, Vector c)

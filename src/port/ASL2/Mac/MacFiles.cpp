@@ -262,7 +262,7 @@ unsigned int GetFileAttributes_core(const FSRef* pFSRef)
 }
 
 // Fills a WIN32_FILE_ATTRIBUTE_DATA. All four failure exits share one epilogue. The attribute word
-// is a nested ternary over the mode's type and owner-write bits, and the creation time comes from
+// is a ternary on the owner-write bit with the mode's type test in each arm, and the creation time comes from
 // the change time rather than the modification time.
 int GetFileAttributesEx_core(const FSRef* pFSRef, _GET_FILEEX_INFO_LEVELS eInfoLevel, void* pInfo)
 {
@@ -281,14 +281,15 @@ int GetFileAttributesEx_core(const FSRef* pFSRef, _GET_FILEEX_INFO_LEVELS eInfoL
     }
     WIN32_FILE_ATTRIBUTE_DATA data;
     // S_IFDIR shifted right ten bits lands on FILE_ATTRIBUTE_DIRECTORY.
-    data.dwFileAttributes = (st.st_mode & (S_IFREG | S_IRWXU)) != 0
-                          ? FILE_ATTRIBUTE_NORMAL
-                          : ((st.st_mode & S_IWUSR) == 0 ? (((st.st_mode >> 10) & FILE_ATTRIBUTE_DIRECTORY) | FILE_ATTRIBUTE_READONLY)
-                                                       : ((st.st_mode >> 10) & FILE_ATTRIBUTE_DIRECTORY));
+    // EFFECTIVE: the image's select order differs (armv7 11 / arm64 3 lines, scheduling only).
+    unsigned int nDirectory = (st.st_mode >> 10) & FILE_ATTRIBUTE_DIRECTORY;
+    data.dwFileAttributes = (st.st_mode & S_IWUSR) == 0
+                          ? ((st.st_mode & (S_IFREG | S_IRWXU)) != 0 ? FILE_ATTRIBUTE_NORMAL : nDirectory | FILE_ATTRIBUTE_READONLY)
+                          : ((st.st_mode & (S_IFREG | S_IRWXU)) != 0 ? FILE_ATTRIBUTE_NORMAL : nDirectory);
     MacSecondsToFileTime(st.st_ctime, &data.ftCreationTime);
     MacSecondsToFileTime(st.st_atime, &data.ftLastAccessTime);
     MacSecondsToFileTime(st.st_mtime, &data.ftLastWriteTime);
-    data.nFileSizeHigh = static_cast<unsigned int>(static_cast<unsigned long long>(st.st_size) >> 32);
+    data.nFileSizeHigh = static_cast<unsigned int>(static_cast<uint64_ll_t>(st.st_size) >> 32);
     data.nFileSizeLow = static_cast<unsigned int>(st.st_size);
     *static_cast<WIN32_FILE_ATTRIBUTE_DATA*>(pInfo) = data;
     SetLastError(0);

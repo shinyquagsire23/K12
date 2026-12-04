@@ -135,8 +135,10 @@ public:
     void DestroyGrassPolys();
     void RenderGrassPolys(WindManager* pWind, float fRadius);
 
-    // In the layout behind the list, no constructor writes either member, and only K2's
-    // RenderGrassPolys reads m_nNumFaces.
-    char _pad10[0x14];
-    int  m_nNumFaces;
+    // In the layout behind the list, no constructor writes any of these, and only K2's
+    // RenderGrassPolys reads m_nNumFaces. The first word is pointer-sized: the count sits at 0x24
+    // on arm64 and at 0x1c on armv7.
+    void* m_pReserved10;
+    char  _pad18[0xc];
+    int   m_nNumFaces;
 };

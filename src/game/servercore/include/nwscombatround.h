@@ -65,10 +65,8 @@ public:
     void Clear();
 
     unsigned char m_nThreatRange;
-    char  _pad01[0x04 - 0x01];
     int           m_bCriticalThreat;
     unsigned char m_nConfirmRoll;
-    char  _pad09[0x0c - 0x09];
     int           m_bCriticalConfirmed;
     unsigned char m_nReserved1;
     signed char   m_nCriticalMultiplier;
@@ -116,7 +114,6 @@ public:
     int           m_nReductionSpellId;
     // Signed: an effect can carry a negative damage bonus.
     signed char   m_nEffectDamageBonus;
-    char  _pad11[0x12 - 0x11];
 #endif
     short         m_anReserved[15];
 };
@@ -143,7 +140,6 @@ public:
     unsigned char m_nSaveDC;
     // Verdict, 1 = saved, 2 = immune, 0 = failed.
     signed char   m_nSaveResult;
-    char  _pad11[0x14 - 0x11];
     int           m_bFeedbackEffectData;
     int           m_bHasApplicationData;
     // No trailing pad member: the tail padding is implicit.
@@ -170,7 +166,6 @@ public:
     unsigned char m_nDeflectTotal;
 #else
     unsigned char m_nDeflectRoll;
-    char  _pad01[0x04 - 0x01];
     int           m_nAttackTotal;
     unsigned char m_nDeflectFeat;
     unsigned char m_nDeflectFeatBonus;
@@ -201,10 +196,8 @@ public:
 
     int   m_nAttackIndex;
     unsigned char  m_nAttackResult;
-    char  _pad05[0x06 - 0x05];
     unsigned short m_nFeatId;
     unsigned char  m_nWeaponAttackType;
-    char  _pad09[0x0c - 0x09];
     // Ready delay, compared unsigned against the elapsed time.
     unsigned int   m_nReadyDelay;
     // Set when the projectile has resolved; gates the damage fan-out.
@@ -265,7 +258,6 @@ public:
 
     // Defaults to -1, which reads as "no value yet".
     unsigned char m_nAttackGroup;
-    char  _pad01[0x04 - 0x01];
     // Marks a ranged attack whose projectile has actually resolved.
     int   m_bAttackRolled;
     // The attack's scheduled time.

@@ -346,6 +346,7 @@ void CSWGuiInGameCredits::SetNextText()
 
 void CSWGuiInGameCredits::SetText(uint64_t nStrRef, int bFlag)
 {
+    int i;
     CSWGuiExtent extent;
 
     if (m_nUpdateMode == 0)
@@ -359,7 +360,7 @@ void CSWGuiInGameCredits::SetText(uint64_t nStrRef, int bFlag)
         nLines = static_cast<int>(static_cast<float>(m_labelText.m_extent.h) /
                        ((static_cast<float>(m_labelText.m_text.GetFontHeight()) * static_cast<float>(m_extent.h)) / 480.0f));
         sPad = "";
-        for (int i = 0; i <= nLines; i++)
+        for (i = 0; i <= nLines; i++)
             sPad = sPad + CExoString("\n");
 
         sText = sPad + strRes.text + sPad;

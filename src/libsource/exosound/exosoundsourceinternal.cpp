@@ -253,6 +253,8 @@ void CExoSoundSourceInternal::SetOneShotDelay(unsigned int nDelay)
 
 void CExoSoundSourceInternal::Pause()
 {
+    if (m_pSound->m_bInitialized == 0)
+        return;
     if (IsPlaying() == 0)
         return;
 

@@ -32,6 +32,10 @@ gets the usual blade layout in the game's grass texture. The panel's Grass secti
 and rebuilds the backdrop (blades are planted as the rooms spawn). The window's close button quits:
 both games answer it with their quit dialog, which the viewer never shows.
 
+`K2VIEW_DUMP=<list>:<directory>` writes each listed model's loaded tree as text (nodes, controllers, vertices, faces) and exits;
+`lyt:AREA`, `dwk:DOOR` and `pwk:PLACEABLE` lines run the engine's text-walkmesh converters. `tools/abkit/mdl2ascii.py` and
+`wok2text.py` make the text forms and compare.
+
 ## BioWare's QA room (KOTOR 1, `mqatester`)
 
 One room built to exercise every renderer feature, a labelled station each, along the two long walls

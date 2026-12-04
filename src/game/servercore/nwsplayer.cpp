@@ -209,6 +209,8 @@ void CSWSPlayerCharSheetGUI::SetCreatureDisplayed(unsigned long long objectId)
 // drives, since a player's own AC rides on the ordinary per-object update.
 int CSWSPlayerCharSheetGUI::ComputeCharacterSheetUpdateRequired(CSWSPlayer* pPlayer)
 {
+    int j;
+    unsigned char i;
     CSWSCreature* pCreature =
         g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_objectId);
     if (pCreature == 0)
@@ -264,10 +266,10 @@ int CSWSPlayerCharSheetGUI::ComputeCharacterSheetUpdateRequired(CSWSPlayer* pPla
                 (static_cast<unsigned char>(pStats->GetReflexSavingThrow(0)) != pUpdate->m_nReflexSave);
             bool bExperienceChanged = (pStats->m_nExperience != pUpdate->m_nExperience);
 
-            nUpdate |= (bFortChanged << 1)
-                | (bWillChanged << 2)
-                | (bReflexChanged << 3)
-                | (bExperienceChanged << 4);
+            nUpdate |= (bFortChanged ? MSG_CHARACTER_SHEET_FORTITUDE_SAVE : 0)
+                | (bWillChanged ? MSG_CHARACTER_SHEET_WILL_SAVE : 0)
+                | (bReflexChanged ? MSG_CHARACTER_SHEET_REFLEX_SAVE : 0)
+                | (bExperienceChanged ? MSG_CHARACTER_SHEET_EXPERIENCE : 0);
 
             if (pStats->GetBaseAttackBonus() != pUpdate->m_nBaseAttackBonus
                 || pStats->GetUseMonkAttackTables(0) != pUpdate->m_bMonkUnarmed)
@@ -292,7 +294,7 @@ int CSWSPlayerCharSheetGUI::ComputeCharacterSheetUpdateRequired(CSWSPlayer* pPla
         {
             pUpdate->m_nSkillsChanged = 0;
 
-            for (unsigned char i = 0; i < g_pRules->m_nNumSkills; i++)
+            for (i = 0; i < g_pRules->m_nNumSkills; i++)
             {
                 if (static_cast<unsigned char>(pStats->GetSkillRank(i, 0, 0))
                     != pUpdate->m_paSkillRanks[i])
@@ -320,7 +322,7 @@ int CSWSPlayerCharSheetGUI::ComputeCharacterSheetUpdateRequired(CSWSPlayer* pPla
                 {
                     unsigned short nFeat = pCreature->m_pStats->GetFeat(i);
                     int bFound = 0;
-                    for (int j = 0; j < pUpdate->m_feats.m_count; j++)
+                    for (j = 0; j < pUpdate->m_feats.m_count; j++)
                     {
                         if (pUpdate->m_feats.m_pArray[j] == nFeat)
                             bFound = 1;
@@ -337,7 +339,7 @@ int CSWSPlayerCharSheetGUI::ComputeCharacterSheetUpdateRequired(CSWSPlayer* pPla
                 {
                     unsigned short nFeat = pCreature->m_pStats->GetBonusFeat(i);
                     int bFound = 0;
-                    for (int j = 0; j < pUpdate->m_bonusFeats.m_count; j++)
+                    for (j = 0; j < pUpdate->m_bonusFeats.m_count; j++)
                     {
                         if (pUpdate->m_bonusFeats.m_pArray[j] == nFeat)
                             bFound = 1;

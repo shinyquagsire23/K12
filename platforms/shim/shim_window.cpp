@@ -456,6 +456,8 @@ void PumpSdl()
                 Post(h, WM_SETFOCUS, 0, 0);
                 break;
             case SDL_WINDOWEVENT_FOCUS_LOST:
+                // A scripted run (K2_CTL) keeps its input while the user works in another window.
+                if (getenv("K2_CTL")) break;
                 Post(h, WM_KILLFOCUS, 0, 0);
                 Post(h, WM_ACTIVATE, 0, 0);
                 break;
@@ -826,7 +828,7 @@ int ShowWindow_Win32(HWND__* hWnd, int nCmdShow)
     default:                                                                 // SW_SHOW* that activate
         if (!getenv("K2_HIDDEN")) {
             SDL_ShowWindow(w->sdl);
-            SDL_RaiseWindow(w->sdl);
+            if (!getenv("K2_CTL")) SDL_RaiseWindow(w->sdl);
         }
         break;
     }
@@ -932,6 +934,13 @@ int GetCursorPos(POINT* pt)
 
 int SetCursorPos(int x, int y)
 {
+    if (getenv("K2_CTL")) {   // a scripted run moves its own cursor, never the user's pointer
+        int wx = 0, wy = 0;
+        if (g_mainWindow) SDL_GetWindowPosition(g_mainWindow->sdl, &wx, &wy);
+        g_synthX = x - wx;
+        g_synthY = y - wy;
+        return 1;
+    }
     SDL_WarpMouseGlobal(x, y);
     return 1;
 }
@@ -943,7 +952,7 @@ extern "C" int k2shim_touch_click(void) { return g_bTouchClick; }
 HWND__* SetCapture(HWND__* hWnd)
 {
     if (!W(hWnd)) return 0;   // no window of ours (KOTOR 1's is SDL's): nothing would release it
-    SDL_CaptureMouse(SDL_TRUE);
+    if (!getenv("K2_CTL")) SDL_CaptureMouse(SDL_TRUE);
     return hWnd;
 }
 int ReleaseCapture()
@@ -1738,7 +1747,7 @@ static void SetWindowHiDpi(K2Window* w, bool bHiDpi)
     g_bySdlId[SDL_GetWindowID(sdl)] = w;
     if (bShown && !getenv("K2_HIDDEN")) {
         SDL_ShowWindow(sdl);
-        SDL_RaiseWindow(sdl);
+        if (!getenv("K2_CTL")) SDL_RaiseWindow(sdl);
     }
 #ifndef K2_UI_TOUCH
     k2shim_cursor_refresh();

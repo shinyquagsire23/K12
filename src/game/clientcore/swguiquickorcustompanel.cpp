@@ -110,14 +110,14 @@ void CSWGuiQuickOrCustomPanel::HandleInputEvent(int nType, int nArg)
     {
         switch (nType)
         {
+        case INPUTEVENT_GUI_START:
+            m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
+            break;
+
         case INPUTEVENT_GUI_B:
         case INPUTEVENT_GUI_BACK:
             m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
             HandleCancelButton();
-            break;
-
-        case INPUTEVENT_GUI_START:
-            m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
             break;
 
         case INPUTEVENT_GUI_SCROLL_UP:

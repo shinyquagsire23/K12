@@ -115,6 +115,9 @@ public:
     // Comparators, dispatched as member-function pointers by SortList. The third parameter is the
     // "don't fall back to the other comparator" flag: SortList passes 0, and each comparator
     // tail-calls the other with 1 once its own key ties.
+#if KOTOR1  // both K1 builds call it from SortItemsByName; K1 -O3 would inline it
+    __attribute__((noinline))
+#endif
     int SortItemsByDate(int a, int b, int c);
     int SortItemsByName(int a, int b, int c);
 

@@ -5,6 +5,7 @@
 // numsamples and numedges tunables, the non-manifold latch, a fixed face-split threshold, and the
 // facestodelete list the wrapper cleans up.
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "List.h"
 #include "aurvertexcache.h"
 #include <vector>
@@ -243,19 +244,20 @@ bool NvStripifier::AlreadyExists(NvFaceInfo* faceInfo, NvFaceInfoVec& faceInfos)
 
 void NvStripifier::BuildStripifyInfo(NvFaceInfoVec& faceInfos, NvEdgeInfoVec& edgeInfos)
 {
+    int i;
     // reserve space for the face infos, but do not resize them.
     int numIndices = static_cast<int>(indices.size());
     faceInfos.reserve(numIndices);
 
     // we actually resize the edge infos, so we must initialize to NULL
     edgeInfos.resize(numIndices);
-    for (int i = 0; i < numIndices; i++)
+    for (i = 0; i < numIndices; i++)
         edgeInfos[i] = NULL;
 
     // iterate through the triangles of the triangle list
     int numTriangles = numIndices / 3;
     int index = 0;
-    for (int i = 0; i < numTriangles; i++) {
+    for (i = 0; i < numTriangles; i++) {
         // grab the indices
         int v0 = indices[index++];
         int v1 = indices[index++];
@@ -523,11 +525,12 @@ bool NvStripInfo::SharesEdge(const NvFaceInfo* faceInfo, NvEdgeInfoVec& edgeInfo
 void NvStripifier::RemoveSmallStrips(NvStripInfoVec& allStrips, NvStripInfoVec& allBigStrips,
                                      NvFaceInfoVec& faceList)
 {
+    unsigned int i;
     faceList.clear();
     allBigStrips.clear();  // make sure these are empty
     NvFaceInfoVec tempFaceList;
 
-    for (unsigned int i = 0; i < allStrips.size(); i++) {
+    for (i = 0; i < allStrips.size(); i++) {
         if (static_cast<int>(allStrips[i]->m_faces.size()) < minStripLength) {
             // strip is too small, add faces to faceList
             for (unsigned int j = 0; j < allStrips[i]->m_faces.size(); j++)
@@ -557,7 +560,7 @@ void NvStripifier::RemoveSmallStrips(NvStripInfoVec& allStrips, NvStripInfoVec& 
         bestNumHits = -1;
 
         // find best face to add next, given the current cache
-        for (unsigned int i = 0; i < tempFaceList.size(); i++) {
+        for (i = 0; i < tempFaceList.size(); i++) {
             K2_ASSUME(bVisitedList != NULL && i < nFaces);   // the list is not empty, so allocated
             if (bVisitedList[i])
                 continue;
@@ -673,6 +676,7 @@ void NvStripifier::Stripify(const WordVec& in_indices, int in_cacheSize, int in_
 void NvStripifier::FindAllStrips(NvStripInfoVec& allStrips, NvFaceInfoVec& allFaceInfos,
                                  NvEdgeInfoVec& allEdgeInfos, int numSamples, MyFaceVec& faces)
 {
+    int j;
     // the experiments
     int experimentId = 0;
     int i;
@@ -790,7 +794,7 @@ void NvStripifier::FindAllStrips(NvStripInfoVec& allStrips, NvFaceInfoVec& allFa
         for (i = 0; i < numExperiments; i++) {
             if (i != bestIndex) {
                 int numStrips = static_cast<int>(experiments[i].size());
-                for (int j = 0; j < numStrips; j++)
+                for (j = 0; j < numStrips; j++)
                     delete experiments[i][j];
             }
         }
@@ -806,6 +810,7 @@ void NvStripifier::FindAllStrips(NvStripInfoVec& allStrips, NvFaceInfoVec& allFa
 void NvStripifier::SplitUpStripsAndOptimize(NvStripInfoVec& allStrips, NvStripInfoVec& outStrips,
                                             NvEdgeInfoVec& edgeInfos, NvFaceInfoVec& outFaceList)
 {
+    unsigned int faceCtr;
     int threshold = 1000;
     NvStripInfoVec tempStrips;
 
@@ -822,7 +827,7 @@ void NvStripifier::SplitUpStripsAndOptimize(NvStripInfoVec& allStrips, NvStripIn
             for (j = 0; j < numTimes; j++) {
                 currentStrip = new NvStripInfo(startInfo, 0, -1);
 
-                for (unsigned int faceCtr = j * threshold; faceCtr < threshold + (j * threshold); faceCtr++)
+                for (faceCtr = j * threshold; faceCtr < threshold + (j * threshold); faceCtr++)
                     currentStrip->m_faces.push_back(allStrips[i]->m_faces[faceCtr]);
 
                 tempStrips.push_back(currentStrip);
@@ -891,7 +896,8 @@ void NvStripifier::SplitUpStripsAndOptimize(NvStripInfoVec& allStrips, NvStripIn
             bestNumHits = -1.0f;
 
             // find best strip to add next, given the current cache
-            for (unsigned int i = 0; i < tempStrips2.size(); i++) {
+            unsigned int i;
+            for (i = 0; i < tempStrips2.size(); i++) {
                 if (tempStrips2[i]->visited)
                     continue;
 
@@ -1026,6 +1032,7 @@ inline int NvStripifier::GetNextIndex(const WordVec& indices, NvFaceInfo* face)
 // Builds a strip forward as far as we can go, then builds backwards, and joins the two lists
 void NvStripInfo::Build(NvEdgeInfoVec& edgeInfos, NvFaceInfoVec& faceInfos)
 {
+    unsigned int i;
     K2_UNUSED(faceInfos);
     // used in building the strips forward and backward
     static WordVec scratchIndices;
@@ -1077,7 +1084,7 @@ void NvStripInfo::Build(NvEdgeInfoVec& edgeInfos, NvFaceInfoVec& faceInfos)
     // tempAllFaces is going to be forwardFaces + backwardFaces
     // it's used for Unique()
     NvFaceInfoVec tempAllFaces;
-    for (unsigned int i = 0; i < forwardFaces.size(); i++)
+    for (i = 0; i < forwardFaces.size(); i++)
         tempAllFaces.push_back(forwardFaces[i]);
 
     //
@@ -1211,6 +1218,8 @@ bool NvStripifier::IsCW(NvFaceInfo* faceInfo, int v0, int v1)
 // stripLengths.
 void NvStripifier::CreateStrips(NvStripInfoVec& allStrips, WordVec& stripIndices, WordVec& stripLengths)
 {
+    int j;
+    int i;
     int numStrips = static_cast<int>(allStrips.size());
     if (numStrips == 0)
         return;
@@ -1220,7 +1229,7 @@ void NvStripifier::CreateStrips(NvStripInfoVec& allStrips, WordVec& stripIndices
     NvFaceInfo tLastFace(0, 0, 0);
     int nPrevSize = 0;
 
-    for (int i = 0; i < numStrips; i++) {
+    for (i = 0; i < numStrips; i++) {
         NvStripInfo* strip = allStrips[i];
         int numFaces = static_cast<int>(strip->m_faces.size());
 
@@ -1258,7 +1267,7 @@ void NvStripifier::CreateStrips(NvStripInfoVec& allStrips, WordVec& stripIndices
             tLastFace = tFirstFace;
         }
 
-        for (int j = 1; j < numFaces; j++) {
+        for (j = 1; j < numFaces; j++) {
             int unique = GetUniqueVertexInB(&tLastFace, strip->m_faces[j]);
             if (unique != -1) {
                 stripIndices.push_back(static_cast<unsigned short>(unique));
@@ -1312,20 +1321,22 @@ bool NvStripInfo::Unique(NvFaceInfoVec& faceVec, NvFaceInfo* face)
 // Combines the two input face vectors and puts the result into m_faces
 void NvStripInfo::Combine(const NvFaceInfoVec& forward, const NvFaceInfoVec& backward)
 {
+    int i;
     // add backward faces
     int numFaces = static_cast<int>(backward.size());
-    for (int i = numFaces - 1; i >= 0; i--)
+    for (i = numFaces - 1; i >= 0; i--)
         m_faces.push_back(backward[i]);
 
     // add forward faces
     numFaces = static_cast<int>(forward.size());
-    for (int i = 0; i < numFaces; i++)
+    for (i = 0; i < numFaces; i++)
         m_faces.push_back(forward[i]);
 }
 
 
 void AurStripify(List<int>& faceIndices, List<List<int> >& stripList)
 {
+    int i;
     std::vector<MyFace> faces;
     MyFace face;
     std::vector<NvStripInfo*> stripInfos;
@@ -1335,7 +1346,7 @@ void AurStripify(List<int>& faceIndices, List<List<int> >& stripList)
 
     NvStripifier* pStripifier = new NvStripifier();
 
-    for (int i = 0; i < faceIndices.m_count; i += 3) {
+    for (i = 0; i < faceIndices.m_count; i += 3) {
         face.m_v1 = faceIndices.m_pData[i];
         face.m_v2 = faceIndices.m_pData[i + 1];
         face.m_v3 = faceIndices.m_pData[i + 2];

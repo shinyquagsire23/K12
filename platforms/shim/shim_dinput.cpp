@@ -733,7 +733,7 @@ void k2shim_dinput_event(const SDL_Event* e)
         if (PadEnabled()) gResetController_Mac = 1;
         break;
     case SDL_WINDOWEVENT:
-        if (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST) {   // no stuck keys across alt-tab
+        if (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST && !getenv("K2_CTL")) {   // no stuck keys across alt-tab
             memset(g_keys, 0, sizeof g_keys);
             memset(g_mouseButtons, 0, sizeof g_mouseButtons);
         }

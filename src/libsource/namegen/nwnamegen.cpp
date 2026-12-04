@@ -25,7 +25,10 @@ static char NameChar(int nIndex)
 {
     if (nIndex == NAMECHAR_APOSTROPHE)
         return '\'';
-    return (nIndex == NAMECHAR_HYPHEN) ? '-' : static_cast<char>(nIndex + 'a');
+    char c = static_cast<char>(nIndex + 'a');
+    if (nIndex == NAMECHAR_HYPHEN)
+        c = '-';
+    return c;
 }
 
 static int NameIndex(char c)
@@ -61,24 +64,30 @@ void CSWNameGen::UnloadNameTable()
 // selects and that pair's trigram leaf, every later letter from the leaf's continue or end entry.
 // Each draw scans the entry's cumulative distribution; a draw that runs past the entry backs the
 // name up a letter or restarts it, and after five restarts the empty string comes back.
+// EFFECTIVE: the leaf scans' `i3 < nCodes` exits compare signed in the image, unsigned in ours (i3 is in
+// [0, nCodes]); the rest is block placement.
 CExoString CSWNameGen::GetRandomName(unsigned char nLength)
 {
+    int i;
     CExoString sName;
+#ifdef K2_FIX_ENGINE_BUGS
+    if (m_bTableLoaded == 0)
+        return sName;
+#endif
     int nCodes = m_pRes->m_pHeader->m_nCodeCount;
     char szName[64];
     int nLen = 0;
     int i1 K2_UNSET, i2 K2_UNSET, i3 K2_UNSET;
     unsigned char nTries = 0;
-    bool bEnd = false;
-    bool bFirst = true;
+    int bEnd = 0;
+    int bFirst = 1;
 
-    for (;;) {
-        if (nTries >= 5)
-            return CExoString("");
+    do {
         if (bEnd)
             break;
         if (bFirst) {
-            for (;;) {
+            int bFail;
+            do {
                 float f1;
                 float f2;
                 float f3;
@@ -86,24 +95,20 @@ CExoString CSWNameGen::GetRandomName(unsigned char nLength)
                 for (i1 = 0; i1 < nCodes; i1++)
                     if (f1 < m_pRes->m_pUnigram[0][i1])
                         break;
-                if (i1 == nCodes)
-                    continue;
-
-                f2 = static_cast<float>(rand_wincompatible()) / kRandMax;
-                for (i2 = 0; i2 < nCodes; i2++)
-                    if (f2 < m_pRes->m_pBigram[0][i1][i2])
-                        break;
-                if (i2 == nCodes)
-                    continue;
-
-                f3 = static_cast<float>(rand_wincompatible()) / kRandMax;
-                for (i3 = 0; i3 < nCodes; i3++)
-                    if (f3 < m_pRes->m_pTrigram[0][i1][i2][i3])
-                        break;
-                if (i3 == nCodes)
-                    continue;
-                break;
-            }
+                bFail = i1 >= nCodes;
+                if (!bFail) {
+                    f2 = static_cast<float>(rand_wincompatible()) / kRandMax;
+                    for (i2 = 0; i2 < nCodes; i2++)
+                        if (f2 < m_pRes->m_pBigram[0][i1][i2])
+                            break;
+                    if (i2 < nCodes) {
+                        f3 = static_cast<float>(rand_wincompatible()) / kRandMax;
+                        for (i3 = 0; i3 < nCodes; i3++)
+                            if (f3 < m_pRes->m_pTrigram[0][i1][i2][i3])
+                                break;
+                    }
+                }
+            } while (i2 >= nCodes || bFail || i3 >= nCodes);
             szName[0] = NameChar(i1);
             szName[1] = NameChar(i2);
             szName[2] = NameChar(i3);
@@ -114,48 +119,42 @@ CExoString CSWNameGen::GetRandomName(unsigned char nLength)
             i1 = i2;
             i2 = i3;
         }
-        bool bHasLength;
-        bool bAtTarget;
-        int nMod;
-        float f;
-        int nDraw = rand_wincompatible();
-        bHasLength = (nLength & 0xff) != 0;
-        bAtTarget = (nLen == nLength - 1);
-        nMod = rand_wincompatible() % 12;
-        f = static_cast<float>(nDraw) / kRandMax;
-        if (nMod <= nLen || (bHasLength && bAtTarget)) {
+        float f = static_cast<float>(rand_wincompatible()) / kRandMax;
+        if (rand_wincompatible() % 12 <= nLen || (nLength != 0 && nLen == nLength - 1)) {
             for (i3 = 0; i3 < nCodes; i3++)
                 if (f < m_pRes->m_pTrigram[2][i1][i2][i3])
                     break;
             if (i3 >= nCodes) {
                 nTries++;
-                bFirst = true;
-                bEnd = false;
+                bFirst = 1;
+                bEnd = 0;
                 continue;
             }
-            bEnd = true;
+            bEnd = 1;
         } else {
             for (i3 = 0; i3 < nCodes; i3++)
                 if (f < m_pRes->m_pTrigram[1][i1][i2][i3])
                     break;
-            bEnd = false;
-            if (i3 >= nCodes) {
-                if (nLen < 4) {
-                    nTries++;
-                    bFirst = true;
-                    continue;
-                }
-                i2 = NameIndex(szName[nLen - 2]);
-                i1 = NameIndex(szName[nLen - 3]);
-                bFirst = false;
-                nLen--;
+            bEnd = 0;
+        }
+        if (i3 >= nCodes) {
+            if (nLen < 4) {
+                nTries++;
+                bFirst = 1;
                 continue;
             }
+            i2 = NameIndex(szName[nLen - 2]);
+            i1 = NameIndex(szName[nLen - 3]);
+            bFirst = 0;
+            nLen--;
+            continue;
         }
         szName[nLen] = NameChar(i3);
         nLen++;
-        bFirst = false;
-    }
+        bFirst = 0;
+    } while (nTries < 5);
+    if (nTries >= 5)
+        return CExoString("");
 
     szName[nLen] = '\0';
     szName[0] = static_cast<char>(toupper(szName[0]));
@@ -166,7 +165,7 @@ CExoString CSWNameGen::GetRandomName(unsigned char nLength)
         C2DA* p2da = new C2DA(CResRef("NameFilter"), 0);
         if (p2da->Load2DArray()) {
             bOK = 1;
-            for (int i = 0; i < p2da->m_nRows; i++) {
+            for (i = 0; i < p2da->m_nRows; i++) {
                 int bFound = p2da->GetCExoStringEntry(i, CExoString("Name"), &sEntry);
                 if (bFound && sEntry.CompareNoCase(sName) != 0) {
                     bOK = 0;
@@ -187,6 +186,7 @@ CExoString CSWNameGen::GetRandomName(unsigned char nLength)
 // nGender is a part bitmask: 1 and 2 request a first name ("m" or "f" table suffix), 4 a last
 // name ("l"); asking for both first-name bits is rejected. nLength is the length budget, split
 // between the two parts when both are requested (0: no budget).
+// EFFECTIVE (arm64): register choice and the re-materialised `/ 3` multiplier; block placement.
 CExoString CSWNameGen::GetRandomName(unsigned short nSpecies, unsigned char nGender,
                                     unsigned char nLength)
 {
@@ -214,15 +214,15 @@ CExoString CSWNameGen::GetRandomName(unsigned short nSpecies, unsigned char nGen
         default: return CExoString("");
         }
 
-        if (nGender == 4) {
+        if (nGender == 1) {
+            sFirst = sTable + CExoString("m");
+        } else if (nGender == 4) {
             sLast = sTable + CExoString("l");
         } else if (nGender == 2) {
             sFirst = sTable + CExoString("f");
-        } else if (nGender == 1) {
-            sFirst = sTable + CExoString("m");
         } else {
             // A name cannot be both first and last, so the two first-name bits are exclusive.
-            if ((nGender & 2) && (nGender & 1))
+            if ((nGender & 1) && (nGender & 2))
                 return CExoString("");
             if (nGender & 1)
                 sFirst = sTable + CExoString("m");
@@ -253,9 +253,9 @@ CExoString CSWNameGen::GetRandomName(unsigned short nSpecies, unsigned char nGen
                     return CExoString("");
                 }
 
-                int nLimit = (nLength * 2) / 3;
                 int j;
                 int nSplit = nLength / 3 + rand_wincompatible() % (nLength / 3);
+                int nLimit = (nLength * 2) / 3;
                 if (nSplit >= 1) {
                     for (; nSplit > 0; nSplit--) {
                         for (j = nSplit; j < nLimit; j++) {
@@ -298,7 +298,6 @@ CExoString CSWNameGen::GetRandomName(unsigned short nSpecies, unsigned char nGen
     }
 
     m_nLoadedSpecies = nSpecies;
-    m_bTableLoaded = 1;
     m_nLoadedGender = nGender & ~4;
     return GetRandomName(nLength);
 }

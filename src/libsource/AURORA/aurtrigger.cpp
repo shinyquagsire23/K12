@@ -310,9 +310,6 @@ void PartTrigger::Draw(bool)
 // success flag is used here.
 void PartTrigger::Decompose(List<int> listIndices)
 {
-    if (listIndices.m_count < 3)
-        return;
-
     while (listIndices.m_count >= 3)
     {
         int nCount = listIndices.m_count;
@@ -331,9 +328,11 @@ void PartTrigger::Decompose(List<int> listIndices)
         }
 
         // The ring neighbours of the best vertex.
-        int iPrev = listIndices.m_pData[(nBest + nCount - 1) % nCount];
+        int nPrevPos = (nBest + nCount - 1) % nCount;
+        int nNextPos = (nBest + nCount + 1) % nCount;
+        int iPrev = listIndices.m_pData[nPrevPos];
         int iCur = listIndices.m_pData[nBest];
-        int iNext = listIndices.m_pData[(nBest + nCount + 1) % nCount];
+        int iNext = listIndices.m_pData[nNextPos];
 
         // The candidate ear, flattened to z = 0 so the probe below is 2D.
         List<Vector> local;
@@ -410,8 +409,8 @@ void PartTrigger::Decompose(List<int> listIndices)
             for (;;)
             {
                 int v = listIndices.m_pData[k];
-                listIndices.DelIndex(k);
                 sub.Add(v);
+                listIndices.DelIndex(k);
                 if (v == nRecurse)
                     break;
             }
