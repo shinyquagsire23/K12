@@ -73,7 +73,12 @@ void CSWSMessage::SendServerToServerAdminServerStatus(unsigned int nModuleId)
     CExoString status;
     CExoString moduleName;
     unsigned short nMode = g_pAppManager->m_pServerExoApp->GetServerMode();
-    if (nMode != 0)
+    if (nMode == 0)
+    {
+        status.Format(const_cast<char*>("%s.%s"), "ServerStatus", "Idle");
+        SendServerToServerAdminMessage(nModuleId, status);
+    }
+    else
     {
         moduleName = g_pAppManager->m_pServerExoApp->GetModuleName();
         if (nMode == 1)
@@ -86,11 +91,6 @@ void CSWSMessage::SendServerToServerAdminServerStatus(unsigned int nModuleId)
             status.Format(const_cast<char*>("%s.%s %s"), "ServerStatus", "ModuleRunning", moduleName.CStr());
             SendServerToServerAdminMessage(nModuleId, status);
         }
-    }
-    else
-    {
-        status.Format(const_cast<char*>("%s.%s"), "ServerStatus", "Idle");
-        SendServerToServerAdminMessage(nModuleId, status);
     }
 }
 

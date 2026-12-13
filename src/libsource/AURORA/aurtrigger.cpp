@@ -47,8 +47,10 @@ float parttriggeralpha;
 MdlNodeTrigger global_nodetrigger(const_cast<char*>("trigger"));
 
 PartTrigger::PartTrigger(MdlNode* pNode)
-    : Part(pNode), m_bHidden(0), m_cHighlightGroup(0)
+    : Part(pNode)
 {
+    m_bHidden = 0;
+    m_cHighlightGroup = 0;
     m_color[0] = 1.0f;
     m_color[1] = 1.0f;
     m_color[2] = 1.0f;
@@ -64,10 +66,11 @@ PartTrigger::PartTrigger(MdlNode* pNode)
 PartTrigger* AurPartTriggerCreate(CAurScene* pScene, Vector* paVertices, int nVertices, int bSkipGroundProbe,
                                   float* pafColor, void* pOwner)
 {
+    int i;
     PartTrigger* pTrigger = new PartTrigger(&global_nodetrigger);
     CHitInfo* pHit = new CHitInfo(0, ~CHitInfo::kMaterialTrigger, 0);
 
-    for (int i = 0; i < nVertices; i++)
+    for (i = 0; i < nVertices; i++)
     {
         if (bSkipGroundProbe == 0)
         {
@@ -87,7 +90,7 @@ PartTrigger* AurPartTriggerCreate(CAurScene* pScene, Vector* paVertices, int nVe
 
     pTrigger->m_vBBoxMin = Vector(100000.0f, 100000.0f, 100000.0f);
     pTrigger->m_vBBoxMax = Vector(-100000.0f, -100000.0f, -100000.0f);
-    for (int i = 0; i < pTrigger->m_listOutline.m_count; i++)
+    for (i = 0; !(i >= pTrigger->m_listOutline.m_count); i++)
     {
         pTrigger->m_vBBoxMin = VectorMin(pTrigger->m_vBBoxMin, pTrigger->m_listOutline.m_pData[i]);
         pTrigger->m_vBBoxMax = VectorMax(pTrigger->m_vBBoxMax, pTrigger->m_listOutline.m_pData[i]);
@@ -97,7 +100,7 @@ PartTrigger* AurPartTriggerCreate(CAurScene* pScene, Vector* paVertices, int nVe
     pTrigger->m_pOwner = pOwner;
 
     List<int> listIndices;
-    for (int i = 0; i < nVertices; i++)
+    for (i = 0; i < nVertices; i++)
         listIndices.Add(i);
     pTrigger->Decompose(listIndices);
 
@@ -310,6 +313,7 @@ void PartTrigger::Draw(bool)
 // success flag is used here.
 void PartTrigger::Decompose(List<int> listIndices)
 {
+    int i;
     while (listIndices.m_count >= 3)
     {
         int nCount = listIndices.m_count;
@@ -317,9 +321,9 @@ void PartTrigger::Decompose(List<int> listIndices)
         // 1. the ring vertex with the minimum X
         int nBest = -1;
         float fMinX = 1000000.0f;
-        for (int i = 0; i < nCount; i++)
+        for (i = 0; i < nCount; i++)
         {
-            float fX = m_listOutline.m_pData[listIndices.m_pData[i]].x;
+            float fX = m_listOutline[listIndices[i]].x;
             if (fX < fMinX)
             {
                 fMinX = fX;
@@ -330,28 +334,28 @@ void PartTrigger::Decompose(List<int> listIndices)
         // The ring neighbours of the best vertex.
         int nPrevPos = (nBest + nCount - 1) % nCount;
         int nNextPos = (nBest + nCount + 1) % nCount;
-        int iPrev = listIndices.m_pData[nPrevPos];
-        int iCur = listIndices.m_pData[nBest];
-        int iNext = listIndices.m_pData[nNextPos];
+        int iPrev = listIndices[nPrevPos];
+        int iCur = listIndices[nBest];
+        int iNext = listIndices[nNextPos];
 
         // The candidate ear, flattened to z = 0 so the probe below is 2D.
         List<Vector> local;
-        local.Add(m_listOutline.m_pData[iPrev]);
-        local.Add(m_listOutline.m_pData[iCur]);
-        local.Add(m_listOutline.m_pData[iNext]);
-        for (int i = 0; i < local.m_count; i++)
-            local.m_pData[i].z = 0.0f;
+        local.Add(m_listOutline[iPrev]);
+        local.Add(m_listOutline[iCur]);
+        local.Add(m_listOutline[iNext]);
+        for (i = 0; i < local.m_count; i++)
+            local[i].z = 0.0f;
 
         // Any other ring vertex inside the ear?
         int nInside = -1;
         Vector vMin(1000000.0f, 1000000.0f, 1000000.0f);
         for (int k = 0; k < listIndices.m_count; k++)
         {
-            int v = listIndices.m_pData[k];
-            if (v == iNext || v == iPrev || v == iCur)
+            int v = listIndices[k];
+            if (v == iPrev || v == iCur || v == iNext)
                 continue;
 
-            Vector vRay = m_listOutline.m_pData[v];
+            Vector vRay = m_listOutline[v];
             vRay.z = 1000.0f;
             Vector vEnd = vRay;
             vEnd.z = -1000.0f;
@@ -376,9 +380,9 @@ void PartTrigger::Decompose(List<int> listIndices)
         }
         else
         {
-            vSplit = listIndices.m_pData[nInside];
+            vSplit = listIndices[nInside];
             iFirst = vSplit;
-            if (nBest + 1 >= listIndices.m_count)
+            if (listIndices.m_count <= nBest + 1)
             {
                 listIndices.Add(vSplit);
             }
@@ -390,9 +394,9 @@ void PartTrigger::Decompose(List<int> listIndices)
         }
 
         // The triangle joins the fill list.
-        m_listFillTriangles.Add(m_listOutline.m_pData[iFirst]);
-        m_listFillTriangles.Add(m_listOutline.m_pData[iCur]);
-        m_listFillTriangles.Add(m_listOutline.m_pData[iNext]);
+        m_listFillTriangles.Add(m_listOutline[iFirst]);
+        m_listFillTriangles.Add(m_listOutline[iCur]);
+        m_listFillTriangles.Add(m_listOutline[iNext]);
 
         // The split path recurses on the drained tail.
         if (nRecurse >= 0)
@@ -400,15 +404,16 @@ void PartTrigger::Decompose(List<int> listIndices)
             int k = 0;
             while (k < listIndices.m_count)
             {
-                int v = listIndices.m_pData[k++];
-                if (v == nRecurse)
+                int v = listIndices[k];
+                k++;
+                if (nRecurse == v)
                     break;
             }
 
             List<int> sub;
             for (;;)
             {
-                int v = listIndices.m_pData[k];
+                int v = listIndices[k];
                 sub.Add(v);
                 listIndices.DelIndex(k);
                 if (v == nRecurse)

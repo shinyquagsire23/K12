@@ -186,8 +186,11 @@ void CSWPlayerControlDriving::Drive(float f)
         return;
 
     int nMask = m_nMoveMask;
-    float fScale = ((nMask & (MOVE_FORWARD | MOVE_BACK)) && (nMask & (MOVE_STRAFE_LEFT | MOVE_STRAFE_RIGHT)))
-                       ? 0.70710677f : 1.0f;
+    float fScale;
+    if ((nMask & (MOVE_STRAFE_LEFT | MOVE_STRAFE_RIGHT)) && (nMask & (MOVE_FORWARD | MOVE_BACK)))
+        fScale = 0.70710677f;
+    else
+        fScale = 1.0f;
 
     m_prev.m_fPrevForwardSpeed = m_axis.m_fForwardSpeed;
     m_prev.m_fPrevStrafeSpeed = m_axis.m_fStrafeSpeed;
@@ -208,7 +211,7 @@ void CSWPlayerControlDriving::Drive(float f)
     if (nMask & MOVE_STRAFE_LEFT)
     {
         m_axis.m_fStrafeSpeed += m_fAcceleration * f;
-        if (m_axis.m_fStrafeSpeed > m_fMaxSpeed)
+        if (m_fMaxSpeed < m_axis.m_fStrafeSpeed)
             m_axis.m_fStrafeSpeed = m_fMaxSpeed;
     }
     else if (nMask & MOVE_STRAFE_RIGHT)
@@ -525,7 +528,7 @@ int CSWPlayerControlCamRelative::Control(float fDelta)
 
     // The four-stage drive integrator.
     bool bStopped = bAxisZero &
-                    (!(m_prevDriveState.m_vVelocity.x == 0.0f && m_prevDriveState.m_vVelocity.y == 0.0f) &&
+                    (!(m_prevDriveState.m_vVelocity.x == 0.0f && !(m_prevDriveState.m_vVelocity.y != 0.0f)) &&
                      __builtin_fabsf(m_prevDriveState.m_vVelocity.x) < 0.25f && __builtin_fabsf(m_prevDriveState.m_vVelocity.y) < 0.25f);
 
     if (bStopped)

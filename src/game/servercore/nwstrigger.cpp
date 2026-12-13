@@ -113,13 +113,13 @@ CSWSTrigger::CSWSTrigger(unsigned long long objectId)
     for (int i = 0; i < 7; i++) {
         m_scriptSlots[i] = "default";
     }
-    m_lastUpdateTod = 0;
-    m_lastUpdateDay = 0;
-    m_cursor = 0;
     m_fBoundsMinY = 0.0f;
     m_fBoundsMaxY = 0.0f;
     m_fBoundsMinX = 0.0f;
     m_fBoundsMaxX = 0.0f;
+    m_lastUpdateTod = 0;
+    m_lastUpdateDay = 0;
+    m_cursor = 0;
     m_creatorId = OBJECT_INVALID;
     m_fHighlightHeight = 0.1f;
     m_loadScreenId = 0;
@@ -234,7 +234,7 @@ int CSWSTrigger::GetClosestPointWithinTrigger(const Vector& v, Vector* pOut) {
     float fMinX, fMinY, fMaxX, fMaxY;
     ComputeBoundingBox(&fMinX, &fMinY, &fMaxX, &fMaxY);
     Vector vTest;
-    if (fMinX <= fMaxX) {
+    if (fMaxX >= fMinX) {
         float fStepX = (fMaxX - fMinX) * 0.2f;
         float fStepY = (fMaxY - fMinY) * 0.2f;
         float fBestDistSq = 1.0e11f;
@@ -286,46 +286,44 @@ int CSWSTrigger::InTrigger(const Vector& v) {
         float dz = v.z - m_position.z;
         return dx * dx + dy * dy + dz * dz <= m_fTrapRadiusRange * m_fTrapRadiusRange;
     }
-    int64_t n = m_nGeomIndexCount;
     int count = 0;
-    if (n >= 1) {
+    int i;
+    for (i = 0; i < m_nGeomIndexCount; i++) {
         int* pIndices = m_pGeomIndices;
         Vector* pVerts = m_pGeomVerts;
-        float px = v.x;
-        float py = v.y;
-        unsigned last = m_nGeomIndexCount - 1;
-        int64_t i = 0;
-        do {
-            int64_t idxCur = pIndices[i];
-            int64_t idxNext = pIndices[(i == last) ? 0 : i + 1];
-            float nextX = pVerts[idxNext].x;
-            float curX = pVerts[idxCur].x;
-            if (nextX != curX) {
-                float nextY = pVerts[idxNext].y;
-                float curY = pVerts[idxCur].y;
-                float dx = nextX - curX;
-                float curMinusPx = curX - px;
-                float dy = nextY - curY;
-                float slope = dy / dx;
-                float yInt = curY - slope * curMinusPx;
-                if (yInt > py) {
-                    bool inside;
-                    if (__builtin_fabsf(dy) > __builtin_fabsf(dx)) {
-                        if (nextY > curY) inside = (yInt >= curY) && (yInt < nextY);
-                        else inside = (curY > nextY) && (yInt > nextY) && (yInt <= curY);
-                    } else {
-                        if (nextX > curX) inside = (px >= curX) && (px < nextX);
-                        else inside = (curX > nextX) && (px > nextX) && (px <= curX);
+        int idxCur = pIndices[i];
+        int idxNext = pIndices[(i == m_nGeomIndexCount - 1) ? 0 : i + 1];
+        float nextX = pVerts[idxNext].x;
+        float curX = pVerts[idxCur].x;
+        if (nextX != curX) {
+            float nextY = pVerts[idxNext].y;
+            float curY = pVerts[idxCur].y;
+            float dy = nextY - curY;
+            float dx = nextX - curX;
+            float slope = dy / dx;
+            float yInt = curY - slope * (curX - v.x);
+            if (yInt > v.y) {
+                if (__builtin_fabsf(dy) > __builtin_fabsf(dx)) {
+                    if (nextY > curY) {
+                        if (yInt >= curY && yInt < nextY)
+                            count++;
+                    } else if (curY > nextY && yInt > nextY && yInt <= curY) {
+                        count++;
                     }
-                    count += inside;
+                } else {
+                    if (nextX > curX) {
+                        if (v.x >= curX && v.x < nextX)
+                            count++;
+                    } else if (curX > nextX && v.x > nextX && v.x <= curX) {
+                        count++;
+                    }
                 }
             }
-            if (nextX == px) {
-                if (pVerts[idxNext].y > py) count++;
-                else if (pVerts[idxCur].y >= py) count++;
-            }
-            i++;
-        } while (i < n);
+        }
+        if (nextX == v.x) {
+            if (pVerts[idxNext].y > v.y) count++;
+            else if (pVerts[idxCur].y >= v.y) count++;
+        }
     }
     return (count % 2) == 1;
 }
@@ -333,8 +331,8 @@ int CSWSTrigger::InTrigger(const Vector& v) {
 // For a trap, the nearest point on the mine's blast radius along the direction of `v`; otherwise
 // the closest point on any polygon edge.
 int CSWSTrigger::CalculateNearestPoint(const Vector& v, Vector* pOut) {
-    int64_t i;
-    float fNearX, fNearY, fNearZ;
+    int i;
+    Vector vNear;
     if (m_bTrap) {
         Vector vDir;
         float fRange;
@@ -342,71 +340,42 @@ int CSWSTrigger::CalculateNearestPoint(const Vector& v, Vector* pOut) {
                 17, CExoString("PrimaryRange"), &fRange) == 0) {
             fRange = 1.0f;
         }
-        fNearX = v.x;
-        fNearY = v.y;
-        fNearZ = v.z;
-        vDir.x = v.x - m_position.x;
-        vDir.y = v.y - m_position.y;
-        vDir.z = v.z - m_position.z;
-        if (vDir.x * vDir.x + vDir.y * vDir.y + vDir.z * vDir.z > 0.0001f) {
+        vNear = v;
+        vDir = v - m_position;
+        if (dot(vDir, vDir) > 0.0001f) {
             vDir = normalize(vDir);
-            fNearX = m_position.x + vDir.x * fRange;
-            fNearY = vDir.y * fRange + m_position.y;
-            fNearZ = vDir.z * fRange + m_position.z;
+            vNear = m_position + vDir * fRange;
         }
     } else {
-        int64_t n = m_nGeomIndexCount;
-        fNearX = 0.0f;
-        fNearY = 0.0f;
-        fNearZ = 0.0f;
         int* pIndices = m_pGeomIndices;
         Vector* pVerts = m_pGeomVerts;
-        float px = v.x;
-        float py = v.y;
-        float pz = v.z;
+        Vector vP = v;
         float fBestDistSq = 1.0e8f;
-        unsigned last = m_nGeomIndexCount - 1;
-        for (i = 0; i < n; i++) {
-            int64_t idxCur = pIndices[i];
-            int64_t idxNext = pIndices[(i == last) ? 0 : i + 1];
-            float curX = pVerts[idxCur].x;
-            float curY = pVerts[idxCur].y;
-            float curZ = pVerts[idxCur].z;
-            float ex = pVerts[idxNext].x - curX;
-            float ey = pVerts[idxNext].y - curY;
-            float ez = pVerts[idxNext].z - curZ;
-            float fDot = (px - curX) * ex + (py - curY) * ey + (pz - curZ) * ez;
-            float fLenSq = ex * ex + ey * ey + ez * ez;
+        for (i = 0; i < m_nGeomIndexCount; i++) {
+            int idxCur = pIndices[i];
+            int idxNext = pIndices[(i == m_nGeomIndexCount - 1) ? 0 : i + 1];
+            Vector vCur = pVerts[idxCur];
+            Vector vEdge = pVerts[idxNext] - vCur;
+            float fDot = dot(vP - vCur, vEdge);
+            float fLenSq = dot(vEdge, vEdge);
             float t = fDot / fLenSq;
-            float ptX, ptY, ptZ;
+            Vector vPt;
             if (t > 1.0f) {
-                ptX = curX + ex;
-                ptY = curY + ey;
-                ptZ = curZ + ez;
+                vPt = vCur + vEdge;
             } else if (t < 0.0f) {
-                ptX = curX;
-                ptY = curY;
-                ptZ = curZ;
+                vPt = vCur;
             } else {
-                ptX = curX + ex * t;
-                ptY = curY + ey * t;
-                ptZ = curZ + ez * t;
+                vPt = vCur + vEdge * t;
             }
-            float dx = px - ptX;
-            float dy = py - ptY;
-            float dz = pz - ptZ;
-            float fDistSq = dx * dx + dy * dy + dz * dz;
+            Vector vD = vP - vPt;
+            float fDistSq = dot(vD, vD);
             if (fDistSq < fBestDistSq) {
-                fNearX = ptX;
-                fNearY = ptY;
-                fNearZ = ptZ;
+                vNear = vPt;
                 fBestDistSq = fDistSq;
             }
         }
     }
-    pOut->x = fNearX;
-    pOut->y = fNearY;
-    pOut->z = fNearZ;
+    *pOut = vNear;
     return 1;
 }
 
@@ -753,11 +722,9 @@ int CSWSTrigger::LoadTrigger(CResGFF* pGFF, CResStruct* pStruct)
             for (int64_t i = 0; i < m_nGeomVertCount; i++) {
                 Quaternion qInv = -qOld;
                 Vector v;
-                v.x = m_pGeomVerts[i].x - m_position.x;
-                v.y = m_pGeomVerts[i].y - m_position.y;
-                v.z = m_pGeomVerts[i].z - m_position.z;
+                v = m_pGeomVerts[i] - m_position;
                 // Un-rotate by the old facing; the conjugate negates w.
-                if (quaternionidentityoptimization == 0 || (qInv.w != 1.0f && qInv.w != -1.0f)) {
+                if (quaternionidentityoptimization == 0 || (qInv.w != 1.0f && !(qInv.w == -1.0f))) {
                     float w = qInv.w, x = qInv.x, y = qInv.y, z = qInv.z;
                     float xx = x * x, yy = y * y, zz = z * z;
                     float xy = x * y, xz = x * z, yz = y * z;
@@ -808,6 +775,7 @@ int CSWSTrigger::LoadTrigger(CResGFF* pGFF, CResStruct* pStruct)
 void CSWSTrigger::LoadTriggerGeometry(CResGFF* pGFF, CResList& list)
 {
     int64_t i;
+    int bSuccess;
     m_nGeomIndexCount = m_nGeomVertCount = pGFF->GetListCount(&list);
     if (m_pGeomVerts != 0) {
         delete[] m_pGeomVerts;
@@ -820,7 +788,6 @@ void CSWSTrigger::LoadTriggerGeometry(CResGFF* pGFF, CResList& list)
     m_pGeomVerts = new Vector[m_nGeomVertCount]();
     m_pGeomIndices = new int[m_nGeomVertCount];
     for (i = 0; i < m_nGeomVertCount; i++) {
-        int bSuccess;
         CResStruct elem;
         if (pGFF->GetListElement(&elem, &list, static_cast<unsigned int>(i)) == 0) continue;
         if (pGFF->GetElementType(&elem) != 3) continue;
@@ -935,6 +902,10 @@ void CSWSTrigger::EventHandler(unsigned int nEventType, unsigned long long nCall
         SetFadeOutTime(1);
         break;
     }
+    case CSWSSCRIPTEVENT_EVENTTYPE_ON_OBJECT_EXIT:
+        m_oidExitingObject = pEvent->GetObjectID(0);
+        g_pVirtualMachine->RunScript(&m_scriptSlots[2], m_objectId, 1);
+        break;
     case CSWSSCRIPTEVENT_EVENTTYPE_ON_USER_DEFINED_EVENT:
         m_nUserDefinedEventNumber = pEvent->GetInteger(0);
 #if KOTOR1  // K1 runs OnUserDefined with nCallerId as OBJECT_SELF
@@ -942,10 +913,6 @@ void CSWSTrigger::EventHandler(unsigned int nEventType, unsigned long long nCall
 #else
         g_pVirtualMachine->RunScript(&m_scriptSlots[3], m_objectId, 1);
 #endif
-        break;
-    case CSWSSCRIPTEVENT_EVENTTYPE_ON_OBJECT_EXIT:
-        m_oidExitingObject = pEvent->GetObjectID(0);
-        g_pVirtualMachine->RunScript(&m_scriptSlots[2], m_objectId, 1);
         break;
     case CSWSSCRIPTEVENT_EVENTTYPE_ON_DISARM:  // The disarmer comes from the event, not a parameter
         m_oidDisarmedBy = nCallerId;
@@ -1006,10 +973,10 @@ int CSWSTrigger::SaveTrigger(CResGFF* pGFF, CResStruct* pStruct)
 #endif
 
     unsigned short portraitId = GetPortraitId();
-    if (portraitId != PORTRAIT_ID_NONE) {
-        pGFF->WriteFieldWORD(pStruct, GetPortraitId(), const_cast<char*>("PortraitId"));
-    } else {
+    if (portraitId == PORTRAIT_ID_NONE) {
         pGFF->WriteFieldCResRef(pStruct, GetPortrait(), const_cast<char*>("Portrait"));
+    } else {
+        pGFF->WriteFieldWORD(pStruct, GetPortraitId(), const_cast<char*>("PortraitId"));
     }
 
     // "Type": 1 is an area transition, 2 a trap, 0 generic.

@@ -414,13 +414,13 @@ void CSWSDoor::EventHandler(unsigned int nEventType, unsigned long long nCallerI
                     if (pArea->m_bTransitionPending != 0) {
                         // A transition is already armed: only the event carrying its own id wins.
                         if (pEvent->GetInteger(0) != pArea->m_activeTransitionID) break;
-                        if (pClicker->GetDead() == 0 && pClicker->GetDeadTemp() == 0) {
+                        if (!(pClicker->GetDead() == 0 && pClicker->GetDeadTemp() == 0)) {
+                            g_pAppManager->m_pClientExoApp->GetInGameGui()->StopGlobalFade();
+                        } else {
                             CServerExoApp* pServerExoApp = g_pAppManager->m_pServerExoApp;
                             pServerExoApp->SetMoveToModulePending(1);
                             pServerExoApp->SetMoveToModuleString(m_linkedToModule);
                             pServerExoApp->SetMoveToModuleStartWaypoint(m_linkedTo);
-                        } else {
-                            g_pAppManager->m_pClientExoApp->GetInGameGui()->StopGlobalFade();
                         }
                     } else {
                         if (pClicker->m_bPlayerCharacter == 0) {
@@ -536,16 +536,16 @@ void CSWSDoor::EventHandler(unsigned int nEventType, unsigned long long nCallerI
 #endif
     } else if (nEventType == static_cast<unsigned int>(CServerAIMaster::EVENT_DESTROY_OBJECT)) {
         if (m_bDestroyable != 0) {
-            if (GetIsLinked()) {
+            if (!(GetIsLinked())) {
+                RemoveFromArea();
+                delete this;
+            } else {
                 // A linked door never actually leaves: it goes to the "gone" mesh state and drops its
                 // static collision volume.
                 if (GetArea() != 0) {
                     GetArea()->RemoveStaticBoundingBox(m_objectId);
                 }
                 SetOpenState(CSWCDoor::DOOR_STATE_DESTROYED, 1);
-            } else {
-                RemoveFromArea();
-                delete this;
             }
         }
     } else if (pData != 0 && nEventType == static_cast<unsigned int>(CServerAIMaster::EVENT_PLAY_ANIMATION)) {
@@ -767,12 +767,12 @@ void CSWSDoor::SetOrientation(Quaternion q) {
     CSWSObject::SetOrientation(axis);
 }
 
-void CSWSDoor::GetMeshOutline(Vector p1, Vector p2, Vector& out1, Vector& out2,
+int CSWSDoor::GetMeshOutline(Vector p1, Vector p2, Vector& out1, Vector& out2,
                                Vector& out3, Vector& out4) {
     K2_UNUSED(p2);
     m_meshVariants[CSWDoorSurfaceMesh::DOOR_STATE_CLOSED]->m_translation = p1;
     m_meshVariants[CSWDoorSurfaceMesh::DOOR_STATE_CLOSED]->m_rotation = m_orientation;
-    m_meshVariants[CSWDoorSurfaceMesh::DOOR_STATE_CLOSED]->GetMeshOutline(out1, out2, out3, out4);
+    return m_meshVariants[CSWDoorSurfaceMesh::DOOR_STATE_CLOSED]->GetMeshOutline(out1, out2, out3, out4);
 }
 
 int CSWSDoor::NoNonWalkPolysInDoor(const Vector& a, const Vector& b, const float& c,
@@ -1334,9 +1334,9 @@ int CSWSDoor::InDoor(Vector point) {
                 float curY = m_meshOutline[i].y;
                 float nextY = m_meshOutline[j].y;
                 float dx = nextX - curX;
-                float curMinusPx = curX - px;
                 float dy = nextY - curY;
                 float slope = dy / dx;
+                float curMinusPx = curX - px;
                 float yInt = curY - slope * curMinusPx;
                 if (yInt > py) {
                     bool inside;

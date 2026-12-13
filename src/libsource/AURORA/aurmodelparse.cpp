@@ -163,9 +163,10 @@ void Parse(char* pszLine, Quaternion& qValue)
 // magnitudes pick Z and then Y.
 static int AABBDirection(const AABB* pChild0, const AABB* pChild1)
 {
-    float fDx = (pChild1->min.x + pChild1->max.x) - (pChild0->min.x + pChild0->max.x);
-    float fDy = (pChild1->min.y + pChild1->max.y) - (pChild0->min.y + pChild0->max.y);
-    float fDz = (pChild1->min.z + pChild1->max.z) - (pChild0->min.z + pChild0->max.z);
+    Vector vDelta = (pChild1->min + pChild1->max) - (pChild0->min + pChild0->max);
+    float fDx = vDelta.x;
+    float fDy = vDelta.y;
+    float fDz = vDelta.z;
     if ((fDx < 0.0f ? -fDx : fDx) > (fDy < 0.0f ? -fDy : fDy)
         && (fDx < 0.0f ? -fDx : fDx) > (fDz < 0.0f ? -fDz : fDz))
         return fDx > 0.0f ? AABB::kDirPosX : AABB::kDirNegX;
@@ -182,16 +183,14 @@ void Parse(char* pszLine, AABB*& pValue)
     int nRead = sscanf(pszLine, "%f %f %f %f %f %f %d %d", &vMin.x, &vMin.y, &vMin.z,
                        &vMax.x, &vMax.y, &vMax.z, &nIndex, &nDir);
     pValue = new AABB();
+    pValue->m_nIndex = nIndex;
+    pValue->m_nDir = 0;
     pValue->min = vMin;
     pValue->pChild0 = 0;
     pValue->pChild1 = 0;
-    pValue->m_nIndex = nIndex;
-    pValue->m_nDir = 0;
     pValue->max = vMax;
     if (nRead == 7) {
-        vMin.x -= 0.01f;
-        vMin.y -= 0.01f;
-        vMin.z -= 0.01f;
+        vMin = vMin - Vector(0.01f, 0.01f, 0.01f);
         vMax.x += 0.01f;
         vMax.y += 0.01f;
         vMax.z += 0.01f;
@@ -272,9 +271,8 @@ void Parse(char* pszLine, unsigned int* value)
 {
     int nCount = 0;
     static_cast<void>(sscanf(pszLine, "%d", &nCount));
-    for (int64_t i = 0; i < nCount; i++) {
+    for (int64_t i = 0; i < nCount; i++, value++) {
         static_cast<void>(sscanf(AurResGetNextLine(), "%d", reinterpret_cast<int*>(value)));
-        value++;
     }
 }
 
@@ -2124,7 +2122,7 @@ void MdlNodeTriMesh::InternalParseField(char* pszLine)
                 }
                 AurResFree(pRes, 0);
                 if (lIndices.m_count == pPost->m_tverts1.m_count * 4
-                    && pPost->m_tverts1.m_count >= 1) {
+                    && !(pPost->m_tverts1.m_count < 1)) {
                     float fScale = 1.0f;
                     for (i = 0; i < pPost->m_tverts1.m_count; i++) {
                         Vector& v = pPost->m_tverts1.m_pData[i];

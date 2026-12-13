@@ -56,26 +56,14 @@ void android_port_glPopAttrib();
 // The same quaternion rotate as Part.cpp.
 static inline __attribute__((always_inline)) Vector RotateVector(const Quaternion& q, const Vector& v)
 {
-    if (quaternionidentityoptimization == 0 || (q.w != 1.0f && q.w != -1.0f)) {
-        float x = q.x, y = q.y, z = q.z, w = q.w;
-        float xx = x * x, yy = y * y, zz = z * z;
-        float xy = x * y, xz = x * z, wx = x * w;
-        float yz = y * z, wy = y * w;
-        float wz = z * w;
-        float m00 = 1.0f - ((yy + zz) + (yy + zz));
-        float m01 = (xy - wz) + (xy - wz);
-        float m02 = (xz + wy) + (xz + wy);
-        float m10 = (xy + wz) + (xy + wz);
-        float m11 = 1.0f - ((xx + zz) + (xx + zz));
-        float m12 = (yz - wx) + (yz - wx);
-        float m20 = (xz - wy) + (xz - wy);
-        float m21 = (yz + wx) + (yz + wx);
-        float m22 = 1.0f - ((xx + yy) + (xx + yy));
-        return Vector(v.x * m00 + v.y * m01 + v.z * m02,
-                      v.x * m10 + v.y * m11 + v.z * m12,
-                      v.x * m20 + v.y * m21 + v.z * m22);
-    }
-    return v;
+    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+        return v;
+    float x = q.x, y = q.y, z = q.z, w = q.w;
+    float xx = x * x, yy = y * y, zz = z * z;
+    float xy = x * y, xz = x * z, wx = x * w;
+    float yz = y * z, wy = y * w;
+    float wz = z * w;
+    return Vector((1.0f - ((yy + zz) + (yy + zz))) * v.x + ((xy - wz) + (xy - wz)) * v.y + ((xz + wy) + (xz + wy)) * v.z, ((xy + wz) + (xy + wz)) * v.x + (1.0f - ((xx + zz) + (xx + zz))) * v.y + ((yz - wx) + (yz - wx)) * v.z, ((xz - wy) + (xz - wy)) * v.x + ((yz + wx) + (yz + wx)) * v.y + (1.0f - ((xx + yy) + (xx + yy))) * v.z);
 }
 #endif
 
@@ -136,8 +124,6 @@ StringGob::~StringGob()
 
 
 #if KOTOR1
-// EFFECTIVE (K1): register allocation; the image spills one more value (the enableTranslationTable base on
-// armv7, the stack guard base on arm64), so its frame is 8 / 16 bytes larger. Same constants in the same order.
 void StringGob::Render(bool a)
 {
     if (nostrings)
@@ -149,7 +135,10 @@ void StringGob::Render(bool a)
     if ((fAngle < 0.0f ? -fAngle : fAngle) < 0.0000001) {
         vAxis = Vector(1.0f, 0.0f, 0.0f);
     } else {
-        vAxis = Vector(m_qOrientation.x, m_qOrientation.y, m_qOrientation.z);
+        float fAxisX = m_qOrientation.x;
+        float fAxisZ = m_qOrientation.z;
+        float fAxisY = m_qOrientation.y;
+        vAxis = Vector(fAxisX, fAxisY, fAxisZ);
         vAxis = vAxis * static_cast<float>(1.0 / sin(fAngle * 0.5));
     }
     android_port_glRotatef(fAngle * (180.0f / 3.14159265f), vAxis.x, vAxis.y, vAxis.z);
@@ -164,10 +153,10 @@ void StringGob::Render(bool a)
     android_port_glColor4fv(&g_cSavedCol.r);
     android_port_glTranslatef(0.0f,
         m_displayInfo.m_fScrollOffset - (m_displayInfo.m_fMaxHeight - m_displayInfo.m_fVisibleHeight) * m_fAlignmentVertical + 0.001f, 0.0f);
+    float fX = 0.0f;
     float fY = 0.0f;
     int i = m_displayInfo.nFirstLine;
     if (m_displayInfo.nNumLines >= 1) {
-        float fX = 0.0f;
         int nColor = 0;
         for (int n = 0; n < m_displayInfo.nNumLines && i < m_lines.m_count; n++, i++) {
             CStringItem* pItem = m_lines[i];
@@ -629,7 +618,7 @@ void* StringGob::HitCheck(Vector a, Vector b, Vector* c, CHitInfo* d)
     void* pResult = this;
     float fX = 0.0f;
     int i = m_displayInfo.nFirstLine;
-    for (int n = 0; n < m_displayInfo.nNumLines && i < m_lines.m_count; n++, i++) {
+    for (int n = 0; n < m_displayInfo.nNumLines && i < m_lines.m_count; n++) {
         CStringItem* pItem = m_lines[i];
         float fLineX = (m_displayInfo.m_fMaxWidth - pItem->m_fVisibleWidth) * m_fAlignment;
         float fDX = static_cast<float>(static_cast<int>((fLineX - fX) / 0.01f)) * 0.01f;
@@ -643,6 +632,7 @@ void* StringGob::HitCheck(Vector a, Vector b, Vector* c, CHitInfo* d)
         a = RotateVector(-m_qOrientation, Vector(a.x, (pItem->m_fBottom - pItem->m_fTop) + a.y, a.z));
         b = RotateVector(-m_qOrientation, Vector(b.x, (pItem->m_fBottom - pItem->m_fTop) + b.y, b.z));
         fX = fLineX;
+        i++;
     }
     return pResult;
 }
@@ -654,9 +644,12 @@ void* StringGob::HitCheck(Vector a, Vector b, Vector* c, CHitInfo* d) { K2_UNUSE
 int StringGob::MoveCaretTo(Vector v)
 {
     Vector vLocal = RotateVector(-m_qOrientation, v - m_vPosition);
-    float fY = -(vLocal.y - m_displayInfo.m_fScrollOffset);
-    float fTop = (m_displayInfo.m_fMaxHeight - m_displayInfo.m_fVisibleHeight) * m_fAlignmentVertical;
-    int i = m_displayInfo.nFirstLine - 1;
+    float fY;
+    float fTop;
+    int i;
+    i = m_displayInfo.nFirstLine - 1;
+    fTop = (m_displayInfo.m_fMaxHeight - m_displayInfo.m_fVisibleHeight) * m_fAlignmentVertical;
+    fY = -(vLocal.y - m_displayInfo.m_fScrollOffset);
     if (fTop <= fY) {
         for (i = m_displayInfo.nFirstLine; i < m_displayInfo.nFirstLine + m_displayInfo.nNumLines && i < m_lines.m_count; i++) {
             fTop += m_lines[i]->m_fBottom;
@@ -703,9 +696,7 @@ int StringGob::WrapLines(int nWidth)
         return -1;
     if (nSplit == nLength || m_lines.m_count == m_nMaxLines || !m_bTextWrapping)
         return 0;
-    if (nWidth + 1 < m_lines.m_count) {
-        m_lines[nWidth + 1]->PrependString(pszText + nSplit, nLength - nSplit);
-    } else {
+    if (!(m_lines.m_count > nWidth + 1)) {
         CStringItem* pItem = new CStringItem;
         pItem->m_nVisibleStart = m_lines[nWidth]->m_nVisibleStart;
         pItem->m_nVisibleLength = m_lines[nWidth]->m_nVisibleLength;
@@ -713,6 +704,8 @@ int StringGob::WrapLines(int nWidth)
         pItem->m_fVisibleWidth = m_lines[nWidth]->m_fVisibleWidth;
         pItem->SetString(pszText + nSplit, nLength - nSplit);
         m_lines.Add(pItem);
+    } else {
+        m_lines[nWidth + 1]->PrependString(pszText + nSplit, nLength - nSplit);
     }
     m_lines[nWidth]->SetString(pszText, nSplit);
     return WrapLines(nWidth + 1);

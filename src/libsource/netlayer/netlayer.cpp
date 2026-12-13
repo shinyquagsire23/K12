@@ -223,7 +223,7 @@ bool CNetLayer::HandleBNCSMessage(unsigned int a, unsigned char* data, unsigned 
         m_playerInfo.m_sName = name;
         m_playerInfo.m_bValid = 1;
 
-        if (connectType == CONNECTTYPE_SERVERADMIN)
+        if (!(connectType != CONNECTTYPE_SERVERADMIN))
         {
             if (m_sServerAdminPassword == "")
             {
@@ -376,7 +376,7 @@ int CNetLayer::SendMessageToPlayer(unsigned int playerId, unsigned char* data, u
     if (nextPos > static_cast<unsigned int>(peer->m_nReadPos) + FRAME_RING_SIZE)
     {
         CExoString msg;
-        unsigned int c0, c1, c2, c3, c4, c5, c6, c7;
+        unsigned int c7, c6, c5, c4, c3, c2, c1, c0;
         unsigned int r0, r1, r2, r3, r4, r5, r6, r7;
 
         if (len == 0)
@@ -397,7 +397,7 @@ int CNetLayer::SendMessageToPlayer(unsigned int playerId, unsigned char* data, u
             {
                 r1 = data[1];
                 c1 = isgraph(r1) ? r1 : PREVIEW_UNPRINTABLE;
-                if (len < 3)
+                if (!(len >= 3))
                 {
                     r2 = r3 = r4 = r5 = r6 = r7 = 0;
                     c2 = c3 = c4 = c5 = c6 = c7 = PREVIEW_UNPRINTABLE;
@@ -415,7 +415,7 @@ int CNetLayer::SendMessageToPlayer(unsigned int playerId, unsigned char* data, u
                     {
                         r3 = data[3];
                         c3 = isgraph(r3) ? r3 : PREVIEW_UNPRINTABLE;
-                        if (len < 5)
+                        if (!(len >= 5))
                         {
                             r4 = r5 = r6 = r7 = 0;
                             c4 = c5 = c6 = c7 = PREVIEW_UNPRINTABLE;
@@ -433,7 +433,7 @@ int CNetLayer::SendMessageToPlayer(unsigned int playerId, unsigned char* data, u
                             {
                                 r5 = data[5];
                                 c5 = isgraph(r5) ? r5 : PREVIEW_UNPRINTABLE;
-                                if (len < 7)
+                                if (!(len >= 7))
                                 {
                                     r6 = r7 = 0;
                                     c6 = c7 = PREVIEW_UNPRINTABLE;

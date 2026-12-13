@@ -69,13 +69,13 @@ int CSWCollisionMesh::LoadMeshBinary(CResBWM* pRes)
     m_bBinaryBacked = 1;
 
     Vector vecA;
-    if (pRes->m_pParsed != 0) {
+    if (pRes->m_pParsed == 0) {
+        m_bTransformBaked = 0;
+        vecA = Vector{0.0f, 0.0f, 0.0f};
+    } else {
         CResBWMHeader* pHeader = static_cast<CResBWMHeader*>(pRes->m_pParsed);
         m_bTransformBaked = pHeader->meshType;
         vecA = pHeader->vecA;
-    } else {
-        m_bTransformBaked = 0;
-        vecA = Vector{0.0f, 0.0f, 0.0f};
     }
     m_headerVec[0] = vecA;
 
@@ -88,13 +88,13 @@ int CSWCollisionMesh::LoadMeshBinary(CResBWM* pRes)
     m_headerVec[1] = vecB;
 
     Vector localOrigin;
-    if (pRes->m_pParsed != 0) {
+    if (pRes->m_pParsed == 0) {
+        m_nVertexCount = 0;
+        localOrigin = Vector{0.0f, 0.0f, 0.0f};
+    } else {
         CResBWMHeader* pHeader = static_cast<CResBWMHeader*>(pRes->m_pParsed);
         m_nVertexCount = pHeader->nVertexCount;
         localOrigin = pHeader->localOrigin;
-    } else {
-        m_nVertexCount = 0;
-        localOrigin = Vector{0.0f, 0.0f, 0.0f};
     }
     m_localOrigin = localOrigin;
 
@@ -112,13 +112,14 @@ int CSWCollisionMesh::LoadMeshBinary(CResBWM* pRes)
         m_paVertices.m_p = 0;
         m_paTriMaterials.m_p = 0;
         m_paTriNormals.m_p = 0;
-        m_nTriangleCount = 0;
         m_nWalkableTriangleCount = 0;
+        m_nTriangleCount = 0;
         m_paTriVertIndices.m_p = 0;
     }
-    m_paTriPlaneD.m_p = (pRes->m_pParsed != 0)
-        ? reinterpret_cast<float*>(static_cast<char*>(pRes->m_pBWMData) + static_cast<CResBWMHeader*>(pRes->m_pParsed)->offTriPlaneD)
-        : 0;
+    if (pRes->m_pParsed != 0)
+        m_paTriPlaneD.m_p = reinterpret_cast<float*>(static_cast<char*>(pRes->m_pBWMData) + static_cast<CResBWMHeader*>(pRes->m_pParsed)->offTriPlaneD);
+    else
+        m_paTriPlaneD.m_p = 0;
 #else
     if (pRes->m_pParsed != 0) {
         CResBWMHeader* pHeader = static_cast<CResBWMHeader*>(pRes->m_pParsed);
@@ -412,9 +413,10 @@ int CSWCollisionMesh::LoadMeshString(unsigned char** ppData, unsigned int* pRema
 // outputs are untouched; an empty mesh still writes and transforms the zeroed corners and returns 0.
 int CSWCollisionMesh::GetMeshOutline(Vector& a, Vector& b, Vector& c, Vector& d)
 {
+    int bSet;
     if (m_paVertices == 0)
         return 0;
-    int bSet = 0;
+    bSet = 0;
     float minX = 0.0f, minY = 0.0f, minZ = 0.0f;
     float maxX = 0.0f, maxY = 0.0f;
     for (int i = 0; i < m_nVertexCount; i++) {
@@ -423,19 +425,19 @@ int CSWCollisionMesh::GetMeshOutline(Vector& a, Vector& b, Vector& c, Vector& d)
 #else
         Vector v = m_paVertices[i];
 #endif
-        if (bSet != 0) {
-            if (v.x > maxX) maxX = v.x;
-            if (v.x < minX) minX = v.x;
-            if (v.y > maxY) maxY = v.y;
-            if (v.y < minY) minY = v.y;
-            if (v.z < minZ) minZ = v.z;
-        } else {
+        if (bSet == 0) {
             maxX = v.x;
             minX = v.x;
             maxY = v.y;
             minY = v.y;
             minZ = v.z;
             bSet = 1;
+        } else {
+            if (maxX < v.x) maxX = v.x;
+            if (v.x < minX) minX = v.x;
+            if (v.y > maxY) maxY = v.y;
+            if (v.y < minY) minY = v.y;
+            if (v.z < minZ) minZ = v.z;
         }
     }
     a.x = minX; a.y = maxY; a.z = minZ;
@@ -462,17 +464,17 @@ int CSWCollisionMesh::GetMeshBoundingBox(Vector& outMin, Vector& outMax)
             Vector v;
             v = LocalToWorld(m_paVertices[i]);
 #endif
-            if (bSet != 0) {
+            if (bSet == 0) {
+                outMax = v;
+                outMin = v;
+                bSet = 1;
+            } else {
                 if (v.x > outMax.x) outMax.x = v.x;
                 if (v.x < outMin.x) outMin.x = v.x;
                 if (v.y > outMax.y) outMax.y = v.y;
                 if (v.y < outMin.y) outMin.y = v.y;
                 if (v.z > outMax.z) outMax.z = v.z;
                 if (v.z < outMin.z) outMin.z = v.z;
-            } else {
-                outMax = v;
-                outMin = v;
-                bSet = 1;
             }
         }
     }
@@ -505,9 +507,7 @@ int CSWCollisionMesh::NoNonWalkPolys(const Vector& a, const Vector& b, float c, 
     float ex = end.x + dir.x * e;
     float ey = end.y + dir.y * e;
     float ez = end.z + dir.z * e;
-    quad[0].x = start.x - dir.y * e;
-    quad[0].y = start.y + dir.x * e;
-    quad[0].z = start.z + 0.0f;
+    quad[0] = Vector(start.x - dir.y * e, start.y + dir.x * e, start.z + 0.0f);
     quad[1].x = ex - dir.y * e;
     quad[1].y = dir.x * e + ey;
     quad[1].z = ez + 0.0f;
@@ -520,7 +520,7 @@ int CSWCollisionMesh::NoNonWalkPolys(const Vector& a, const Vector& b, float c, 
 
     // The direction quadrant says which corners hold the swept region's bounds extremes. Both y
     // tests are written as `end.y < start.y`, so a NaN y picks quadrant 1 on the +x side.
-    int idx = (start.x <= end.x) ? (!(end.y < start.y) ? 1 : 0)
+    int idx = (end.x >= start.x) ? (!(end.y < start.y) ? 1 : 0)
                                  : ((end.y < start.y) ? 3 : 2);
     float minX = quad[(idx + 3) & 3].x - 0.01f;
     float minY = quad[(idx + 2) & 3].y - 0.01f;
@@ -532,16 +532,14 @@ int CSWCollisionMesh::NoNonWalkPolys(const Vector& a, const Vector& b, float c, 
     quad[1].y += n01.y * e;
     quad[1].z += n01.z * e;
     Vector n32 = normalize(Vector(quad[3].x - quad[2].x, quad[3].y - quad[2].y, quad[3].z - quad[2].z));
-    quad[2].x += n32.x * e;
-    quad[2].y += n32.y * e;
-    quad[2].z += n32.z * e;
+    quad[2] = quad[2] + (n32 * e);
 
     Vector triVerts[3] = {};
     Vector v0 = {};
     Vector v1 = {};
     Vector bestHit = {};
-    int haveHit = 0;
     int hitIsVertex = 0;
+    int haveHit = 0;
     int bestVert = 0;
     int bestTri = 0;
     float bestDist = 3.402823466e+38f; // FLT_MAX
@@ -549,7 +547,7 @@ int CSWCollisionMesh::NoNonWalkPolys(const Vector& a, const Vector& b, float c, 
     for (i = m_nWalkableTriangleCount; i < m_nTriangleCount; i++) {
         for (j = 0; j < 3; j++) {
             int vi = m_paTriVertIndices[i * 3 + j];
-            if (vi >= 0) {
+            if ((vi < 0) == 0) {
 #if KOTOR1
                 triVerts[j] = m_paVertices.Get(vi);
 #else
@@ -564,9 +562,9 @@ int CSWCollisionMesh::NoNonWalkPolys(const Vector& a, const Vector& b, float c, 
             (triVerts[0].z <= d || triVerts[1].z <= d || triVerts[2].z <= d) &&
             (c <= triVerts[0].z || c <= triVerts[1].z || c <= triVerts[2].z) &&
             (triVerts[0].x <= maxX || triVerts[1].x <= maxX || triVerts[2].x <= maxX) &&
-            (triVerts[0].y <= maxY || triVerts[1].y <= maxY || triVerts[2].y <= maxY) &&
-            (minX <= triVerts[0].x || minX <= triVerts[1].x || minX <= triVerts[2].x) &&
-            (minY <= triVerts[0].y || minY <= triVerts[1].y || minY <= triVerts[2].y)) {
+            (maxY >= triVerts[0].y || triVerts[1].y <= maxY || triVerts[2].y <= maxY) &&
+            (triVerts[0].x >= minX || minX <= triVerts[1].x || minX <= triVerts[2].x) &&
+            (triVerts[0].y >= minY || triVerts[1].y >= minY || minY <= triVerts[2].y)) {
             int inside[3];
             for (j = 0; j < 3; j++) {
                 v0 = triVerts[j];
@@ -617,7 +615,7 @@ int CSWCollisionMesh::NoNonWalkPolys(const Vector& a, const Vector& b, float c, 
             for (unsigned char j = 0;; j++) {
                 v0 = *pv;
                 v1 = triVerts[(j + 1) % 3];
-                if (flag == 1) {
+                if (!(flag != 1)) {
                     for (k = 0; k < 4; k++) {
                         if (k == 1)
                             continue;
@@ -760,7 +758,7 @@ int CSWCollisionMesh::NoNonWalkPolys(const Vector& a, const Vector& b, float c, 
             float t = dir.x * (bestHit.x - start.x) + dir.y * (bestHit.y - start.y) +
                       dir.z * (bestHit.z - start.z);
             t = t + 0.001f - e;
-            Vector hpw = LocalToWorld(Vector(dir.x * t + start.x, dir.y * t + start.y, dir.z * t + start.z));
+            Vector hpw = LocalToWorld((dir * t + start));
             Vector nw = NormalLocalToWorld(bisn);
             Vector bhw = LocalToWorld(bestHit);
             pInfo->m_hitType = 1;
@@ -783,7 +781,7 @@ int CSWCollisionMesh::NoNonWalkPolys(const Vector& a, const Vector& b, float c, 
         float crz = e2.y * segd.x - e2.x * segd.y;
         float crx = segd.y * e2.z - e2.y * segd.z;
         float cry = e2.x * segd.z - segd.x * e2.z;
-        if (crz != 0.0f || crx != 0.0f || cry != 0.0f) {
+        if (cry != 0.0f || crx != 0.0f || crz != 0.0f) {
             float num = end.z * n.z + (end.x * n.x + end.y * n.y) -
                         (n.x * start.x + n.y * start.y + n.z * start.z);
             float den = end.z * 0.0f + (end.y * n.x - end.x * n.y) -
@@ -810,9 +808,7 @@ int CSWCollisionMesh::NoNonWalkPolys(const Vector& a, const Vector& b, float c, 
                 float ratio2 = (num2 / den2) * e + 0.03f;
                 d0 = __builtin_sqrtf(e * e + ratio2 * ratio2);
                 Vector u2 = normalize({start.x - end.x, start.y - end.y, start.z - end.z});
-                newPt.x = bestHit.x + d0 * u2.x;
-                newPt.y = bestHit.y + d0 * u2.y;
-                newPt.z = d0 * u2.z + bestHit.z;
+                newPt = Vector(bestHit.x + d0 * u2.x, bestHit.y + d0 * u2.y, d0 * u2.z + bestHit.z);
             }
             newPt.z = start.z + (dist2 * (start.z - end.z)) / segLenSq;
             if (v0.x == v1.x && v0.y == v1.y) {
@@ -864,13 +860,14 @@ int CSWCollisionMesh::NoNonWalkPolys(const Vector& a, const Vector& b, float c, 
         bestHit = start;
 #if KOTOR1  // K1 passes the normal through the aligned-array accessor
         Vector hpw = LocalToWorld(start);
-        Vector nw = NormalLocalToWorld(m_paTriNormals.Get(bestTri));
+        Vector triN = m_paTriNormals.Get(bestTri);
+        Vector nw = NormalLocalToWorld(triN);
         pInfo->m_hitType = 1;
         pInfo->m_hitPosition = hpw;
         pInfo->m_hitNormal = nw;
         pInfo->m_hitPointA = hpw;
         pInfo->m_hitPointB = hpw;
-        pInfo->m_triNormalLocal = m_paTriNormals[bestTri];
+        pInfo->m_triNormalLocal = triN;
         pInfo->m_hitSubType = 2;
 #else
         const Vector& triN = m_paTriNormals[bestTri];
@@ -918,18 +915,14 @@ float CSWCollisionMesh::ZLocalToZWorld(float localZ)
 CSWCollisionMesh::CSWCollisionMesh(unsigned short resTypeText, unsigned short resTypeBinary)
     : m_resRef()
 {
-    m_rotation.x = 0.0f;
-    m_rotation.y = 0.0f;
-    m_rotation.z = 0.0f;
-
     m_resTypeBinary = resTypeBinary;
     m_resTypeText = resTypeText;
+    m_bBinaryBacked = 0;
 
     m_bTransformBaked = 0;
 
     m_pResource = 0;
 
-    m_bBinaryBacked = 0;
     m_nVertexCount = 0;
 #if KOTOR1
     m_paVertices = 0;
@@ -940,8 +933,6 @@ CSWCollisionMesh::CSWCollisionMesh(unsigned short resTypeText, unsigned short re
     m_paTriNormals = 0;
     m_paTriPlaneD = 0;
 #endif
-
-    m_rotation.w = 1.0f;
 
 #if !KOTOR1
     __builtin_memset(&m_paVertices, 0,
@@ -1079,6 +1070,21 @@ Vector CSWCollisionMesh::LocalToWorld(const Vector& v)
 
 // The inverse of LocalToWorld. It subtracts the translation, rotates by the conjugate quaternion
 // (the transposed rotation), then subtracts the local origin.
+static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v, const Quaternion& q)
+{
+    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+        return v;
+    float x = q.x, y = q.y, z = q.z, w = q.w;
+    float xx = x * x, yy = y * y, zz = z * z;
+    float xy = x * y, xz = x * z, wx = x * w;
+    float yz = y * z, wy = y * w;
+    float wz = z * w;
+    return Vector(
+        v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy)),
+        v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx)),
+        v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy))));
+}
+
 Vector CSWCollisionMesh::WorldToLocal(const Vector& v)
 {
     if (m_bTransformBaked)
@@ -1086,23 +1092,9 @@ Vector CSWCollisionMesh::WorldToLocal(const Vector& v)
 
     Quaternion q = -m_rotation;
     Vector p = { v.x - m_translation.x, v.y - m_translation.y, v.z - m_translation.z };
-    float w = q.w;
-    if (quaternionidentityoptimization == 0 || (w != 1.0f && w != -1.0f)) {
-        float x = q.x, y = q.y, z = q.z;
-        float nw = w;
-        float xx = x * x, yy = y * y, zz = z * z;
-        float xy = x * y, xz = x * z, wx = x * nw;
-        float yz = y * z, wy = y * nw, wz = z * nw;
-        Vector r;
-        r.x = p.x * (1.0f - ((yy + zz) + (yy + zz))) + p.y * ((xy - wz) + (xy - wz)) + p.z * ((xz + wy) + (xz + wy));
-        r.y = p.x * ((xy + wz) + (xy + wz)) + p.y * (1.0f - ((xx + zz) + (xx + zz))) + p.z * ((yz - wx) + (yz - wx));
-        r.z = p.x * ((xz - wy) + (xz - wy)) + p.y * ((yz + wx) + (yz + wx)) + p.z * (1.0f - ((xx + yy) + (xx + yy)));
-        p = r;
-    }
-    p.x -= m_localOrigin.x;
-    p.y -= m_localOrigin.y;
-    p.z -= m_localOrigin.z;
-    return p;
+    Vector vRot = RotateVector(p, q);
+    Vector vLocal = { vRot.x - m_localOrigin.x, vRot.y - m_localOrigin.y, vRot.z - m_localOrigin.z };
+    return vLocal;
 }
 
 // The same rotation as LocalToWorld without the translation, since normals rotate but do not move.

@@ -33,7 +33,7 @@ int CResBmp::GetBitDepth()
 {
     if (!m_bLoaded)
         return -1;
-    return static_cast<BitmapInfoHeader*>(m_pInfoHeader)->m_biBitCount;
+    return m_pInfoHeader->m_biBitCount;
 }
 
 int CResBmp::GetColorCount()
@@ -59,7 +59,7 @@ void* CResBmp::GetImageData()
 void CResBmp::GetImageDimensions(int& rWidth, int& rHeight)
 {
     if (m_bLoaded) {
-        BitmapInfoHeader* h = static_cast<BitmapInfoHeader*>(m_pInfoHeader);
+        BitmapInfoHeader* h = m_pInfoHeader;
         rWidth = h->m_biWidth;
         rHeight = h->m_biHeight;
     } else {
@@ -76,7 +76,7 @@ int CResBmp::GetPixelColor(int x, int y, tagRGBQUAD& rQuad)
     if (!m_bLoaded)
         return 0;
 
-    BitmapInfoHeader* pInfo = static_cast<BitmapInfoHeader*>(m_pInfoHeader);
+    BitmapInfoHeader* pInfo = m_pInfoHeader;
     int nBitCount = pInfo->m_biBitCount;
 
     switch (nBitCount)
@@ -105,8 +105,8 @@ unsigned char CResBmp::GetPixelValue(int x, int y)
     int nValue = 0;
     if (m_bLoaded)
     {
-        BitmapInfoHeader* pHeader = static_cast<BitmapInfoHeader*>(m_pInfoHeader);
-        if (x >= 0 && x < pHeader->m_biWidth)
+        BitmapInfoHeader* pHeader = m_pInfoHeader;
+        if (x < pHeader->m_biWidth && x >= 0)
         {
             int nHeight = pHeader->m_biHeight;
             if (y >= 0 && y < nHeight)

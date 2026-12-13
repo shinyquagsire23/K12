@@ -310,14 +310,18 @@ K2WChar* ConvertCharToWChar(K2WChar* pDest, const char* pszSrc, unsigned int nMa
 void CExoDebugInternal::Warning(int nLine, char* sFile, const char* sMsg)
 {
     CExoString sText;
-    if (sMsg != 0)
-        sText.Format(const_cast<char*>("A warning has occured:\n\n File: %s\n\nLine #: %d \n\nProgrammer says: %s"
-                                      "\n\nPress Abort to quit, Retry to debug, or Ignore to continue"),
-                     sFile, nLine, sMsg);
-    else
+    if (sMsg == 0)
+        {
         sText.Format(const_cast<char*>("A warning has occured:\n\n File: %s\n\nLine #: %d"
                                       "\n\nPress Abort to quit, Retry to debug, or Ignore to continue"),
                      sFile, nLine);
+    }
+    else
+        {
+        sText.Format(const_cast<char*>("A warning has occured:\n\n File: %s\n\nLine #: %d \n\nProgrammer says: %s"
+                                      "\n\nPress Abort to quit, Retry to debug, or Ignore to continue"),
+                     sFile, nLine, sMsg);
+    }
 
 #if KOTOR1  // K1: an SDL stream at a lower-case relative path
     SDL_RWops* pFile = SDL_RWFromFile("logs/swcWarnings.txt", "at");

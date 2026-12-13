@@ -45,12 +45,19 @@ int CExoLocString::operator==(const CExoLocString& other) const
     return Compare(other);
 }
 
-// EFFECTIVE (K1): K1 tail-duplicates the two `return 0` blocks.
 int CExoLocString::Compare(const CExoLocString& other) const
 {
     CExoLocStringInternal* pThis = m_pInternal;
     CExoLocStringInternal* pOther = other.m_pInternal;
-    if (pThis->m_bTlkFetched == 0)
+    if (pThis->m_bTlkFetched != 0)
+    {
+        if (pOther->m_bTlkFetched == 0)
+        {
+            if (pOther->m_nCount != 0)
+                return 0;
+        }
+    }
+    else
     {
         if (pOther->m_bTlkFetched != 0)
         {
@@ -61,11 +68,6 @@ int CExoLocString::Compare(const CExoLocString& other) const
         {
             return 0;
         }
-    }
-    else if (pOther->m_bTlkFetched == 0)
-    {
-        if (pOther->m_nCount != 0)
-            return 0;
     }
     return m_nStrRef == other.m_nStrRef;
 }

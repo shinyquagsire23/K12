@@ -89,8 +89,10 @@ CSWGuiPortraitCharGen::CSWGuiPortraitCharGen(CSWGuiManager* pGuiManager,
     m_nCurrentPortrait = 0;
     GetPortraitsList(m_pCreature->m_pStats->m_nGender);
 
-    CAurCamera* pCamera = m_view3DChar.m_scene.m_pCamera;
-    CAurScene* pScene = m_view3DChar.m_scene.m_pScene;
+    CAurCamera* pCamera;
+    CAurScene* pScene;
+    pScene = m_view3DChar.m_scene.m_pScene;
+    pCamera = m_view3DChar.m_scene.m_pCamera;
 #if !KOTOR1  // K1 only sets the close-up view angle once the head model is attached
     if (pCamera != 0)
         pCamera->SetViewAngle(65.0f);
@@ -321,6 +323,18 @@ void CSWGuiPortraitCharGen::OnLeftArrowPressed(CSWGuiControl* pControl) {
 void CSWGuiPortraitCharGen::HandleInputEvent(int type, int val) {
     if (val != 0) {
         switch (type) {
+        default:
+            break;
+        case INPUTEVENT_GUI_B: case INPUTEVENT_GUI_BACK:
+            m_pGuiManager->PlayGuiSound(0);
+            HandleCancelButton();
+            break;
+
+        case INPUTEVENT_GUI_A: case INPUTEVENT_GUI_START:
+            m_pGuiManager->PlayGuiSound(0);
+            OnSelectDisplayButton();
+            break;
+
         case INPUTEVENT_GUI_DPAD_LEFT: case INPUTEVENT_GUI_LEFT_SHOULDER: case INPUTEVENT_GUI_KEY_LEFT:
             m_pGuiManager->PlayGuiSound(1);
             HandleLeftButton();
@@ -331,18 +345,6 @@ void CSWGuiPortraitCharGen::HandleInputEvent(int type, int val) {
             HandleRightButton();
             break;
 
-        case INPUTEVENT_GUI_A: case INPUTEVENT_GUI_START:
-            m_pGuiManager->PlayGuiSound(0);
-            OnSelectDisplayButton();
-            break;
-
-        case INPUTEVENT_GUI_B: case INPUTEVENT_GUI_BACK:
-            m_pGuiManager->PlayGuiSound(0);
-            HandleCancelButton();
-            break;
-
-        default:
-            break;
         }
     }
     CSWGuiPanel::HandleInputEvent(type, val);

@@ -219,9 +219,6 @@ int CSWSExpression::ParseString(CExoString sString)
             case 'a':
                 aLists.m_pArray[nDepth]->AddNode(NewNode(CSWSExpressionNode::NODE_LETTER));
                 break;
-            case 'n':
-                aLists.m_pArray[nDepth]->AddNode(NewNode(CSWSExpressionNode::NODE_DIGIT));
-                break;
             case 'p':
                 aLists.m_pArray[nDepth]->AddNode(NewNode(CSWSExpressionNode::NODE_PUNCTUATION));
                 break;
@@ -230,6 +227,9 @@ int CSWSExpression::ParseString(CExoString sString)
                 break;
             default:
                 return -1004;
+            case 'n':
+                aLists.m_pArray[nDepth]->AddNode(NewNode(CSWSExpressionNode::NODE_DIGIT));
+                break;
             }
             break;
         }
@@ -334,7 +334,8 @@ int CSWSExpression::TestString(const CExoString& sString, int bStoreMatches)
             aPath.Add(pNode);
             int nTextLen =
                 pNode->m_sText.GetLength();
-            for (int i = 0; i < nTextLen; i++) {
+            int i;
+            for (i = 0; i < nTextLen; i++) {
                 if (sTest[nPos + i] != pNode->m_sText[i]) {
                     nIndex++;
                     goto backtrack;
@@ -362,33 +363,6 @@ int CSWSExpression::TestString(const CExoString& sString, int bStoreMatches)
             }
             aPath.DelIndex(nIndex + 1);
             goto backtrack;
-
-        case CSWSExpressionNode::NODE_SPACE:
-        case CSWSExpressionNode::NODE_PUNCTUATION:
-        case CSWSExpressionNode::NODE_LETTER:
-        case CSWSExpressionNode::NODE_DIGIT:
-        case CSWSExpressionNode::NODE_ALPHANUMERIC: {
-            // All five character classes share one arm, re-reading m_nType to pick the test.
-            if (nPos == nLen) {
-                delete aPath.m_pArray[0];
-                ClearGraph();
-                return 0;
-            }
-            aPath.Add(pNode);
-            char ch = sTest[nPos];
-            if ((pNode->m_nType == CSWSExpressionNode::NODE_LETTER && ch >= 'a' && ch <= 'z') ||
-                (pNode->m_nType == CSWSExpressionNode::NODE_DIGIT && ch >= '0' && ch <= '9') ||
-                (pNode->m_nType == CSWSExpressionNode::NODE_ALPHANUMERIC &&
-                 ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'))) ||
-                (pNode->m_nType == CSWSExpressionNode::NODE_SPACE && ch == ' ') ||
-                (pNode->m_nType == CSWSExpressionNode::NODE_PUNCTUATION &&
-                 (ch == '!' || ch == '.' || ch == '?'))) {
-                nPos++;
-                break;
-            }
-            aPath.DelIndex(nIndex + 1);
-            goto backtrack;
-        }
 
         case CSWSExpressionNode::NODE_ACCEPT:
             // The accept state, but only once the whole subject was consumed.
@@ -419,6 +393,33 @@ int CSWSExpression::TestString(const CExoString& sString, int bStoreMatches)
             pNode = pNode->m_pNext;
             pNode->m_nVisits = 0;
             continue;
+        case CSWSExpressionNode::NODE_SPACE:
+        case CSWSExpressionNode::NODE_PUNCTUATION:
+        case CSWSExpressionNode::NODE_LETTER:
+        case CSWSExpressionNode::NODE_DIGIT:
+        case CSWSExpressionNode::NODE_ALPHANUMERIC: {
+            // All five character classes share one arm, re-reading m_nType to pick the test.
+            if (nPos == nLen) {
+                delete aPath.m_pArray[0];
+                ClearGraph();
+                return 0;
+            }
+            aPath.Add(pNode);
+            char ch = sTest[nPos];
+            if ((pNode->m_nType == CSWSExpressionNode::NODE_LETTER && ch >= 'a' && ch <= 'z') ||
+                (pNode->m_nType == CSWSExpressionNode::NODE_DIGIT && ch >= '0' && ch <= '9') ||
+                (pNode->m_nType == CSWSExpressionNode::NODE_ALPHANUMERIC &&
+                 ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'))) ||
+                (pNode->m_nType == CSWSExpressionNode::NODE_SPACE && ch == ' ') ||
+                (pNode->m_nType == CSWSExpressionNode::NODE_PUNCTUATION &&
+                 (ch == '!' || ch == '.' || ch == '?'))) {
+                nPos++;
+                break;
+            }
+            aPath.DelIndex(nIndex + 1);
+            goto backtrack;
+        }
+
         }
 
         pNode->m_nPos = nPos;

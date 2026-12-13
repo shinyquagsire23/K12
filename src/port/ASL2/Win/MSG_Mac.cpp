@@ -97,7 +97,7 @@ bool CWin32MSGQueue::GetNext(tagMSG* pMsg, HWND__* hwnd, unsigned int nMin,
 
     for (it = m_queue.begin(); it != m_queue.end(); ++it)
     {
-        if (it->msg.message <= nFilterMax && it->msg.message >= nMin && it->m_bPosted)
+        if (nFilterMax >= it->msg.message && it->msg.message >= nMin && it->m_bPosted)
             goto Found;
     }
     for (it = m_queue.begin(); it != m_queue.end(); ++it)
@@ -110,7 +110,7 @@ bool CWin32MSGQueue::GetNext(tagMSG* pMsg, HWND__* hwnd, unsigned int nMin,
     {
         if (nFilterMax < WM_TIMER)
             continue;
-        if (nMin > WM_TIMER)
+        if (!(nMin <= WM_TIMER))
             continue;
         if (it->msg.message == WM_TIMER)
             goto Found;

@@ -74,15 +74,11 @@ public:
 
     CResRef       m_areaResRef;
     CExoArrayList<unsigned long long> m_triggerIdList;  // ids of the area's triggers
-    CSWCAreaVector2 m_vMoonAmbientRG;
-    float         m_fMoonAmbientBlue;
-    CSWCAreaVector2 m_vMoonDiffuseRG;
-    float         m_fMoonDiffuseBlue;
+    Vector        m_vMoonAmbient;
+    Vector        m_vMoonDiffuse;
     Vector        m_vNightFogColor;
-    CSWCAreaVector2 m_vSunAmbientRG;
-    float         m_fSunAmbientBlue;
-    CSWCAreaVector2 m_vSunDiffuseRG;
-    float         m_fSunDiffuseBlue;
+    Vector        m_vSunAmbient;
+    Vector        m_vSunDiffuse;
     Vector        m_vDayFogColor;
     Vector        m_vAmbientColor;
     CExoString    m_areaName;

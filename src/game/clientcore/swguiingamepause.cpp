@@ -135,8 +135,8 @@ void CSWGuiInGamePause::OnUnpauseButtonPressed(CSWGuiControl* pControl)
 // panel's height and the unpause button's.
 void CSWGuiInGamePause::SetPauseReason(unsigned char reason)
 {
-    int nLabelFlags;
     uint64_t nStrRef;
+    int nLabelFlags;
     char nIndex = reason - 1;
     if (static_cast<unsigned char>(nIndex) <= 10)
     {
@@ -200,11 +200,7 @@ void CSWGuiInGamePause::SetPauseReason(unsigned char reason)
         m_label2.m_tail.bVisible = 0;
     }
 
-    CSWGuiExtent extentPanel;
-    extentPanel.x = m_extent.x;
-    extentPanel.y = m_extent.y;
-    extentPanel.w = m_extent.w;
-    extentPanel.h = static_cast<int>(s_fScale * 5.0f + (extent.y + extent.h));
+    CSWGuiExtent extentPanel(m_extent.x, m_extent.y, m_extent.w, static_cast<int>(s_fScale * 5.0f + (extent.y + extent.h)));
     SetExtent(extentPanel);
 
     extentButton.h = extentPanel.h;
@@ -253,7 +249,11 @@ void CSWGuiInGamePause::SetPauseReason(unsigned char reason)
     g_pAppManager->m_pClientExoApp->GetInGameGui()->SetupPauseGuiExtent(&extentMain);
     SetExtent(extentMain);
 
-    CSWGuiExtent extentRow(0, 0, extentMain.w, extentMain.h);
+    CSWGuiExtent extentRow;
+    extentRow.x = 0;
+    extentRow.y = 0;
+    extentRow.w = extentMain.w;
+    extentRow.h = extentMain.h;
     m_label1.SetExtent(extentRow);
     m_label1.m_text.m_params.SetAlignment(SWGUIALIGN_CENTER | SWGUIALIGN_MIDDLE);
 
@@ -310,18 +310,18 @@ void CSWGuiInGamePause::OnPanelAdded()
 
         m_label1.m_text.m_params.SetStrRef(STRREF_PAUSED);
 
-        if (nMiniGameType == CSWMiniGame::MINIGAME_TYPE_SWOOP)
+        if (nMiniGameType != CSWMiniGame::MINIGAME_TYPE_SWOOP)
+        {
+            CExoString sPadText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_PRESS_TO_UNPAUSE_MINIGAME));
+            g_pTlkTable->ParseStr(sPadText);
+            m_label2.m_text.m_params.SetText(sPadText);
+        }
+        else
         {
             CExoString sPadText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_PRESS_TO_FORFEIT));
             g_pTlkTable->ParseStr(sPadText);
             m_label2.m_text.m_params.SetText(sPadText);
             AspyrAddLabelIcon(&m_label2, 'y');
-        }
-        else
-        {
-            CExoString sPadText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_PRESS_TO_UNPAUSE_MINIGAME));
-            g_pTlkTable->ParseStr(sPadText);
-            m_label2.m_text.m_params.SetText(sPadText);
         }
     }
     else

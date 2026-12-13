@@ -116,8 +116,8 @@ CSWGuiInGameGameplay::CSWGuiInGameGameplay(CSWGuiManager* pGuiManager)
     m_cbAutoSave.m_tail.m_nUserData    = STRREF_DESC_AUTOSAVE;
     m_cbInvertCam.m_tail.m_nUserData   = STRREF_DESC_MOUSE_LOOK;
     m_cbReverse.m_tail.m_nUserData     = STRREF_DESC_REVERSE_UP_KEY;
-    m_cbAutoRun.m_tail.m_nUserData     = STRREF_DESC_MOUSE_LOOK;
     m_cbDisableMove.m_tail.m_nUserData = STRREF_DESC_COMBAT_MOVEMENT;
+    m_cbAutoRun.m_tail.m_nUserData     = STRREF_DESC_MOUSE_LOOK;
     m_btnMouse.m_tail.m_nUserData      = STRREF_DESC_MOUSE_SETTINGS;
     m_btnKeyMap.m_tail.m_nUserData     = STRREF_DESC_KEY_MAPPINGS;
 

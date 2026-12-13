@@ -47,7 +47,10 @@ void CSWSEncounter::AddToActivateAreaList(unsigned long long objectId) {
     if (GetInActivateAreaList(objectId) != 0) return;
     int64_t count = m_nActivateAreaCount;
     unsigned long long* pArr = m_pActivateAreaList;
-    if (count >= m_nActivateAreaCapacity) {
+    if (!(count >= m_nActivateAreaCapacity)) {
+        m_nActivateAreaCount = static_cast<int>(count + 1);
+        pArr[count] = objectId;
+    } else {
         int newCap = m_nActivateAreaCapacity + 16;
         m_nActivateAreaCapacity = newCap;
         unsigned long long* pNew = new unsigned long long[newCap];
@@ -66,9 +69,6 @@ void CSWSEncounter::AddToActivateAreaList(unsigned long long objectId) {
         pNew[count] = objectId;
         m_pActivateAreaList = pNew;
         delete[] pArr;
-    } else {
-        m_nActivateAreaCount = static_cast<int>(count + 1);
-        pArr[count] = objectId;
     }
 }
 
@@ -162,17 +162,19 @@ void CSWSEncounter::BuildInitialSpawnList(CEncounterListEntry* pList, int& nCoun
             if (nCount >= m_nMaxCreatures - m_nActiveCreatureCount)
                 return;
             entry = m_paSpawnPoints[j];
-            if (entry.m_bSingleSpawn == 1 && entry.m_bAlreadyUsed == 0) {
+            if (!(entry.m_bSingleSpawn == 1 && entry.m_bAlreadyUsed == 0)) {
+                if (entry.m_fCR == 0.0f || entry.m_fPoints > fSlack + fPool) {
+                    // Free or unaffordable, so keep looking.
+                } else {
+                    break;
+                }
+            } else {
                 pList[nCount].resRef = entry.resRef;
                 float fPoints = entry.m_fPoints;
                 float fCR = entry.m_fCR;
                 pList[nCount].m_fPoints = fPoints;
                 pList[nCount++].m_fCR = fCR;
                 entry.m_bAlreadyUsed = 1;
-            } else if (entry.m_fCR == 0.0f || entry.m_fPoints > fSlack + fPool) {
-                // Free or unaffordable, so keep looking.
-            } else {
-                break;
             }
             j++;
             if (j >= m_nSpawnPointCount)
@@ -539,11 +541,10 @@ void CSWSEncounter::RemoveFromActiveCreatureCount(float f, int a2) {
 // vertex sitting exactly on the ray is special-cased. Returns the parity.
 int CSWSEncounter::GetInActivateArea(const Vector& point) {
     int count = 0;
-    for (int i = 0; i < m_nGeomIndexCount; i++) {
+    int i;
+    for (i = 0; i < m_nGeomIndexCount; i++) {
         int* pIndices = m_pGeomIndices;
         Vector* pVerts = m_pGeomVerts;
-        float px = point.x;
-        float py = point.y;
         int idxCur = pIndices[i];
         int idxNext = pIndices[(i == m_nGeomIndexCount - 1) ? 0 : i + 1];
         float nextX = pVerts[idxNext].x;
@@ -551,26 +552,31 @@ int CSWSEncounter::GetInActivateArea(const Vector& point) {
         if (nextX != curX) {
             float nextY = pVerts[idxNext].y;
             float curY = pVerts[idxCur].y;
-            float dx = nextX - curX;
-            float curMinusPx = curX - px;
             float dy = nextY - curY;
+            float dx = nextX - curX;
             float slope = dy / dx;
-            float yInt = curY - slope * curMinusPx;
-            if (yInt > py) {
-                bool inside;
+            float yInt = curY - slope * (curX - point.x);
+            if (yInt > point.y) {
                 if (__builtin_fabsf(dy) > __builtin_fabsf(dx)) {
-                    if (nextY > curY) inside = (yInt >= curY) && (yInt < nextY);
-                    else inside = (curY > nextY) && (yInt > nextY) && (yInt <= curY);
+                    if (nextY > curY) {
+                        if (yInt >= curY && yInt < nextY)
+                            count++;
+                    } else if (curY > nextY && yInt > nextY && yInt <= curY) {
+                        count++;
+                    }
                 } else {
-                    if (nextX > curX) inside = (px >= curX) && (px < nextX);
-                    else inside = (curX > nextX) && (px > nextX) && (px <= curX);
+                    if (nextX > curX) {
+                        if (point.x >= curX && point.x < nextX)
+                            count++;
+                    } else if (curX > nextX && point.x > nextX && point.x <= curX) {
+                        count++;
+                    }
                 }
-                count += inside;
             }
         }
-        if (nextX == px) {
-            if (pVerts[idxNext].y > py) count++;
-            else if (pVerts[idxCur].y >= py) count++;
+        if (nextX == point.x) {
+            if (pVerts[idxNext].y > point.y) count++;
+            else if (pVerts[idxCur].y >= point.y) count++;
         }
     }
     return (count % 2) == 1;
@@ -856,20 +862,20 @@ void CSWSEncounter::EventHandler(unsigned int eventType, unsigned long long a2, 
         g_pVirtualMachine->RunScript(&m_scripts[ENCOUNTER_SCRIPT_ON_ENTERED], m_objectId, 1);
         break;
     }
-    case CSWSSCRIPTEVENT_EVENTTYPE_ON_HEARTBEAT:
-        g_pVirtualMachine->RunScript(&m_scripts[ENCOUNTER_SCRIPT_ON_HEARTBEAT], m_objectId, 1);
-        break;
-    case CSWSSCRIPTEVENT_EVENTTYPE_ON_USER_DEFINED_EVENT:
-        m_nUserDefinedEventNumber = pScriptEvent->GetInteger(0);
-        g_pVirtualMachine->RunScript(&m_scripts[ENCOUNTER_SCRIPT_ON_USER_DEFINED], m_objectId, 1);
-        break;
     case CSWSSCRIPTEVENT_EVENTTYPE_ON_OBJECT_EXIT:
         m_exitObjectId = pScriptEvent->GetObjectID(0);
         UpdateActivateAreaList(OBJECT_INVALID);
         g_pVirtualMachine->RunScript(&m_scripts[ENCOUNTER_SCRIPT_ON_EXIT], m_objectId, 1);
         break;
+    case CSWSSCRIPTEVENT_EVENTTYPE_ON_HEARTBEAT:
+        g_pVirtualMachine->RunScript(&m_scripts[ENCOUNTER_SCRIPT_ON_HEARTBEAT], m_objectId, 1);
+        break;
     case CSWSSCRIPTEVENT_EVENTTYPE_ON_ENCOUNTER_EXHAUSTED:  // (the sub-type RemoveFromActiveCreatureCount schedules on kill)
         g_pVirtualMachine->RunScript(&m_scripts[ENCOUNTER_SCRIPT_ON_EXHAUSTED], m_objectId, 1);
+        break;
+    case CSWSSCRIPTEVENT_EVENTTYPE_ON_USER_DEFINED_EVENT:
+        m_nUserDefinedEventNumber = pScriptEvent->GetInteger(0);
+        g_pVirtualMachine->RunScript(&m_scripts[ENCOUNTER_SCRIPT_ON_USER_DEFINED], m_objectId, 1);
         break;
     default:
         break;
@@ -1028,7 +1034,7 @@ int CSWSEncounter::ReadEncounterFromGff(CResGFF* pGFF, CResStruct* pStruct, int 
         m_paSpawnPoints[i].resRef.CopyToString(sResRefText);
         sResRefText.CStr();
     }
-    if (m_nSpawnPointCount > 0)
+    if (!(m_nSpawnPointCount <= 0))
         m_fMinSpawnPoints = m_paSpawnPoints[m_nSpawnPointCount - 1].m_fPoints;
 
     CResList spawnPointList;
@@ -1147,7 +1153,8 @@ float CSWSEncounter::CalculatePointsFromCR(float cr) {
         return 0.19753087f;
     }
     if (cr >= 0.0f && cr <= 50.0f) {
-        return m_sPowerLookup.m_pArray[static_cast<int>(cr)];
+        int nCR = static_cast<int>(cr);
+        return m_sPowerLookup.m_pArray[nCR];
     }
     return powf(1.5f, cr);
 }
@@ -1523,7 +1530,7 @@ int CSWSEncounter::LoadEncounter(CResGFF* pGFF, CResStruct* pStruct)
         sTmp.CStr();
     }
     int last = m_nSpawnPointCount - 1;
-    if (last >= 0)
+    if (!(last < 0))
         m_fMinSpawnPoints = m_paSpawnPoints[last].m_fPoints;
     return 1;
 }

@@ -129,7 +129,8 @@ unsigned int CSWClass::GetRecommendedSkill(int nOrder)
 {
     unsigned int nResult = RECOMMENDED_NONE;
     int nLastFallbackOrder = -1;
-    for (int i = 0; i < m_nNumClassSkills; i++) {
+    int i;
+    for (i = 0; i < m_nNumClassSkills; i++) {
         if (m_paClassSkills[i].m_nRecommendedOrder == nOrder)
             return m_paClassSkills[i].m_nSkill;
         if (nLastFallbackOrder != nOrder && m_paClassSkills[i].m_nRecommendedOrder == 0) {
@@ -173,7 +174,8 @@ unsigned int CSWClass::GetRecommendedFeat(int nOrder)
 {
     unsigned int nResult = RECOMMENDED_NONE;
     int nLastFallbackOrder = -1;
-    for (int i = 0; i < m_nNumGrantedFeats; i++) {
+    int i;
+    for (i = 0; i < m_nNumGrantedFeats; i++) {
         if (m_paGrantedFeats[i].m_nRecommendedOrder == nOrder)
             return m_paGrantedFeats[i].m_nFeat;
         if (nLastFallbackOrder != nOrder && m_paGrantedFeats[i].m_nRecommendedOrder == 0) {
@@ -232,7 +234,7 @@ int CSWClass::IsSkillUseable(unsigned short nSkill)
 {
     int64_t i;
     CSWSkill* pSkill;
-    if (g_pRules->m_nNumSkills <= nSkill)
+    if (nSkill >= g_pRules->m_nNumSkills)
         pSkill = 0;
     else
         pSkill = &g_pRules->m_paSkills[nSkill];

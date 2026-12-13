@@ -36,16 +36,15 @@ static void FormatAppearanceSuffix(char* pBuf, uint64_t nSize, const char* pFmt,
 
 CSWCCreatureAppearance::CSWCCreatureAppearance(CSWCCreature* pCreature)
 {
+    m_oidHeadItem = CGameObjectArray::INVALIDOBJID;
+    memset(m_aCachedBodyParts, 0, sizeof(m_aCachedBodyParts));
     m_cachedBTypeVariant = 0;
     m_cachedBTypeNumber = 1;
-    for (int i = 0; i < 6; i++)
-        m_aCachedBodyParts[i] = 0;
-    m_oidHeadItem = CGameObjectArray::INVALIDOBJID;
-    m_bArmorEquipped = 0;
     m_nAppearanceId = 0xffff;
     m_nHeadNumber = 0xff;
     m_nGender = 0xff;
     m_nPhenotype = 0xff;
+    m_bArmorEquipped = 0;
     m_nSkinColor = 0;
     m_nHairColor = 0;
     m_nTattooColor1 = 0;
@@ -54,10 +53,9 @@ CSWCCreatureAppearance::CSWCCreatureAppearance(CSWCCreature* pCreature)
     m_cachedWingVariant = 0;
     m_fPersonalSpace = 0.6f;
     m_fHeight = 0.5f;
-    m_cachedAlignment = 50;
     m_bUseBackupHead = 0;
     m_race = 0xff;
-    m_bGroundTilt = 0;
+    m_cachedAlignment = 50;
     m_pCreature = pCreature;
     m_bRebuildHead = 0;
     m_bRebuildTail = 0;
@@ -66,6 +64,7 @@ CSWCCreatureAppearance::CSWCCreatureAppearance(CSWCCreature* pCreature)
     m_bAlignmentDirty = 0;
     m_nReserved2 = 0;
     m_bCreatedWhilePaused = 0;
+    m_bGroundTilt = 0;
 }
 
 CSWCCreatureAppearance::~CSWCCreatureAppearance()
@@ -318,11 +317,7 @@ void CSWCCreatureAppearance::GetBTypeModelAndTextureResRef(CCAppearanceInfo* pIn
     {
         bFound = g_pRules->m_p2DArrays->m_pAppearance->GetCExoStringEntry(
             pInfo->core.m_nAppearanceId, CExoString(szTexCol), &sValue);
-        if (bFound == 0)
-        {
-            *pTextureOut = const_cast<char*>("");
-        }
-        else
+        if (bFound != 0)
         {
             CResRef rTexResRef;
             CExoString sTexResRef;
@@ -335,6 +330,10 @@ void CSWCCreatureAppearance::GetBTypeModelAndTextureResRef(CCAppearanceInfo* pIn
                 rTexResRef = sTexResRef;
             }
             *pTextureOut = rTexResRef;
+        }
+        else
+        {
+            *pTextureOut = const_cast<char*>("");
         }
     }
 }
@@ -454,8 +453,7 @@ int CSWCCreatureAppearance::CreateBTypeBody(unsigned char a, CCAppearanceInfo* p
 
     GetBTypeModelAndTextureResRef(pInfo, &sModelResRef, &sTextureResRef);
 
-    unsigned short nAppearanceId = pInfo->core.m_nAppearanceId;
-    bool bSameAppearance = (m_nAppearanceId == nAppearanceId)
+    bool bSameAppearance = (m_nAppearanceId == pInfo->core.m_nAppearanceId)
         && (m_bArmorEquipped == pInfo->core.m_bArmorEquipped)
         && (m_cachedBTypeVariant == pInfo->core.m_bTypeVariant)
         && (m_cachedBTypeNumber == pInfo->core.m_bTypeNumber)
@@ -468,11 +466,12 @@ int CSWCCreatureAppearance::CreateBTypeBody(unsigned char a, CCAppearanceInfo* p
     }
     else
     {
+        unsigned short nAppearanceId = pInfo->core.m_nAppearanceId;
         m_cachedBTypeVariant = pInfo->core.m_bTypeVariant;
         unsigned char nBTypeNumber = pInfo->core.m_bTypeNumber;
+        m_cachedBTypeNumber = nBTypeNumber;
         m_nAppearanceId = nAppearanceId;
         m_bArmorEquipped = pInfo->core.m_bArmorEquipped;
-        m_cachedBTypeNumber = nBTypeNumber;
         m_nGender = pInfo->core.m_nGender;
 
         Gob* pOldModel = m_pCreature->GetModel(CSWCAnimBase::ANIM_MODEL_HEAD, 1);
@@ -514,9 +513,9 @@ int CSWCCreatureAppearance::CreateBTypeBody(unsigned char a, CCAppearanceInfo* p
         if (sTextureResRef != const_cast<char*>(""))
             m_pCreature->ReplaceTexture(CSWCAnimBase::ANIM_MODEL_BODY, CResRef(""), sTextureResRef, 1);
 
+        m_nAppearanceId = pInfo->core.m_nAppearanceId;
         m_bRebuildHead = 1;
         m_bRebuildTail = 1;
-        m_nAppearanceId = pInfo->core.m_nAppearanceId;
         m_bRebuildWings = 1;
         SwitchWeaponEvent(nullptr, const_cast<char*>("AppearanceForceUpdate"), m_pCreature);
         if (pOldModel != nullptr)
@@ -690,8 +689,8 @@ int CSWCCreatureAppearance::CreateHead(unsigned char a, CCAppearanceInfo* pInfo)
     CExoString sHeadModel;
     CExoString sHeadTexture;
     CExoString sEnvMap;
-    bool bHasEnvMap;
-    bool bHasAltTexture;
+    int bHasEnvMap;
+    int bHasAltTexture;
 
     if (pInfo->core.m_nHeadNumber == 0 && pInfo->core.m_oidHeadItem == CGameObjectArray::INVALIDOBJID)
     {
@@ -908,10 +907,10 @@ int CSWCCreatureAppearance::HeadExists(CCAppearanceInfo* pInfo)
     int nResult;
     if (pInfo->core.m_nAppearanceId == 3) {
         if (pInfo->core.m_race == 0xff) {
-            if (pInfo->core.m_bUseBackupHead == 0) {
-                g_pRules->m_p2DArrays->m_pAppearance->GetINTEntry(3, CExoString("NORMALHEAD"), &nRow);
-            } else {
+            if (pInfo->core.m_bUseBackupHead != 0) {
                 g_pRules->m_p2DArrays->m_pAppearance->GetINTEntry(3, CExoString("BACKUPHEAD"), &nRow);
+            } else {
+                g_pRules->m_p2DArrays->m_pAppearance->GetINTEntry(3, CExoString("NORMALHEAD"), &nRow);
             }
         } else {
             nRow = pInfo->core.m_race;
@@ -935,8 +934,6 @@ int CSWCCreatureAppearance::HeadExists(CCAppearanceInfo* pInfo)
     return nResult;
 }
 
-// EFFECTIVE (K2): the orig places the nVariant == 9 arm and the head-texture tail blocks elsewhere, and encodes
-// sAltTex.GetLength() < 1 as cmp #1 / blt; same blocks and tests (v2724: the 12 / 9 / 2 chain order is worse).
 void CSWCCreatureAppearance::SetAppearanceAlignment(short a)
 {
 #if KOTOR1
@@ -963,13 +960,13 @@ void CSWCCreatureAppearance::SetAppearanceAlignment(short a)
         nRow = m_race;
         m_bRebuildHead = 1;
     }
-    else if (m_bUseBackupHead == 0)
+    else if (m_bUseBackupHead != 0)
     {
-        pAppearance->GetINTEntry(m_nAppearanceId, CTwoDimArrays::COL2DA_APPEARANCETABLE_NORMALHEAD, reinterpret_cast<int*>(&nRow));
+        pAppearance->GetINTEntry(m_nAppearanceId, CTwoDimArrays::COL2DA_APPEARANCETABLE_BACKUPHEAD, reinterpret_cast<int*>(&nRow));
     }
     else
     {
-        pAppearance->GetINTEntry(m_nAppearanceId, CTwoDimArrays::COL2DA_APPEARANCETABLE_BACKUPHEAD, reinterpret_cast<int*>(&nRow));
+        pAppearance->GetINTEntry(m_nAppearanceId, CTwoDimArrays::COL2DA_APPEARANCETABLE_NORMALHEAD, reinterpret_cast<int*>(&nRow));
     }
 
     if (a <= 10)
@@ -1110,7 +1107,7 @@ void CSWCCreatureAppearance::SetAppearanceAlignment(short a)
         }
         else if (nVariant == 9)
         {
-            if (a <= 40)
+            if ((a > 40) == 0)
                 bFoundI = g_pRules->m_p2DArrays->m_pAppearance->GetCExoStringEntry(m_nAppearanceId, CExoString("TEXIEVIL"), &sTexI);
         }
         else if (a <= 40 && nVariant == 14)
@@ -1139,13 +1136,13 @@ void CSWCCreatureAppearance::SetAppearanceAlignment(short a)
     {
         CExoString sAltTex;
         g_pRules->m_p2DArrays->m_pHeads->GetCExoStringEntry(nRow, CExoString("ALTTEXTURE"), &sAltTex);
-        if (sAltTex.GetLength() < 1)
+        if (!(sAltTex.GetLength() < 1))
         {
-            m_pCreature->RestoreTexture(CSWCAnimBase::ANIM_MODEL_HEAD);
+            m_pCreature->ReplaceTexture(CSWCAnimBase::ANIM_MODEL_HEAD, CResRef(""), CResRef(sAltTex), 1);
         }
         else
         {
-            m_pCreature->ReplaceTexture(CSWCAnimBase::ANIM_MODEL_HEAD, CResRef(""), CResRef(sAltTex), 1);
+            m_pCreature->RestoreTexture(CSWCAnimBase::ANIM_MODEL_HEAD);
         }
     }
 

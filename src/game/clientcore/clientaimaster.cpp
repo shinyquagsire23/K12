@@ -134,11 +134,16 @@ int CClientAIMaster::NoCreaturesOnLine(float fX1, float fY1, float fX2, float fY
     if (fX2 == fX1 && fY2 == fY1)
         return 1;
 
-    float fMaxX = (fX2 > fX1) ? fX2 : fX1;
-    float fMinX = (fX2 < fX1) ? fX2 : fX1;
-    float fMaxY = (fY2 > fY1) ? fY2 : fY1;
-    float fMinY = (fY2 < fY1) ? fY2 : fY1;
-    float fDX = fX2 - fX1;
+    float fMaxX;
+    float fMinX;
+    float fMaxY;
+    float fMinY;
+    float fDX;
+    fDX = fX2 - fX1;
+    fMaxX = (fX2 > fX1) ? fX2 : fX1;
+    fMinX = (fX2 < fX1) ? fX2 : fX1;
+    fMaxY = (fY2 > fY1) ? fY2 : fY1;
+    fMinY = (fY2 < fY1) ? fY2 : fY1;
     // The slope/intercept/normaliser triple the sloped form needs; a vertical segment leaves the
     // normaliser unset, and only the sloped form (fDX != 0) reads it.
     float fSlope;

@@ -296,7 +296,7 @@ unsigned int EventHANDLE::WaitForSingleObject(unsigned int dwMilliseconds)
             nResult = 0;
             break;
         }
-        if (dwMilliseconds < 2) {
+        if (!(dwMilliseconds >= 2)) {
             nResult = WAIT_TIMEOUT;
             break;
         }

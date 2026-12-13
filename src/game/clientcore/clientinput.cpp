@@ -97,13 +97,6 @@ enum {
     INTERFACE_ACTION_ID_MASK = 0x0fffffff,
 };
 
-// CSWGuiInterfaceAction::m_nFlags: bit 0 enables the entry, bits 1-4 say why it is disabled.
-enum {
-    ACTIONFLAG_ENABLED = 0x01,
-    ACTIONFLAG_REASON_MASK = 0x1e,
-    ACTIONFLAG_REASON_PARTY_MEMBER_DEAD = 0x0c,
-};
-
 extern int   g_bShowIndicator;
 
 extern int           g_bMouseCameraRotateToggle;
@@ -307,14 +300,16 @@ void CClientExoAppInternal::ProcessInput(float fDelta)
         if ((m_pInGameGui->m_swGuiToggleState == CGuiInGame::SWGUI_STATE_SHOWN) || ((m_inputClass & ~1u) == INPUTCLASS_GUI)) {
             int bWasDown = 0;
             for (int i = 0; i < nEvents; i++) {
-                if (events.m_pArray[i].m_nValue == 0)
+                if (events[i].m_nValue == 0)
                     continue;
-                int nId = events.m_pArray[i].m_pEvent->m_nId;
+                int nId;
                 if (m_actionKeyCount < 10) {
+                    nId = events[i].m_pEvent->m_nId;
                     m_actionKeyQueue[m_actionKeyCount++] = nId;
                 } else {
                     for (unsigned k = 0; k < 9; k++)
                         m_actionKeyQueue[k] = m_actionKeyQueue[k + 1];
+                    nId = events[i].m_pEvent->m_nId;
                     m_actionKeyQueue[9] = nId;
                 }
                 // Ids a frame acts on only once: keep the first of them in a frame and drop the rest.
@@ -353,15 +348,15 @@ void CClientExoAppInternal::ProcessInput(float fDelta)
 #endif
                     int nInsertAt = -1;
                     for (int j = i + 1; j < nEvents; j++) {
-                        if (events.m_pArray[j].m_nValue != 0 &&
-                            static_cast<unsigned>(events.m_pArray[j].m_pEvent->m_nId - INPUTEVENT_GUI_DPAD_LEFT) < 2)
+                        if (events[j].m_nValue != 0 &&
+                            static_cast<unsigned>(events[j].m_pEvent->m_nId - INPUTEVENT_GUI_DPAD_LEFT) < 2)
                             nInsertAt = j + 1;
                     }
                     if (nInsertAt != -1) {
                         if (nInsertAt < nEvents)
-                            events.Insert(events.m_pArray[i], nInsertAt);
+                            events.Insert(events[i], nInsertAt);
                         else
-                            events.Add(events.m_pArray[i]);
+                            events.Add(events[i]);
                         events.DelIndex(i);
                     }
                 }
@@ -384,9 +379,11 @@ void CClientExoAppInternal::ProcessInput(float fDelta)
                 g_pExoInput->WriteEventToFile(nCapTime, static_cast<int>(uEventIdx & 0xffffffff), pCapFile);
             }
 
-            CExoInputEvent& ev = events.m_pArray[i];
-            int nObj = ev.m_nValue;
-            int nId = ev.m_pEvent->m_nId;
+            CExoInputEvent& ev = events[i];
+            int nObj;
+            int nId;
+            nId = ev.m_pEvent->m_nId;
+            nObj = ev.m_nValue;
 #if !KOTOR1
             g_pAppManager->m_pClientExoApp->GetInGameGui();
 #endif
@@ -485,9 +482,12 @@ cursor_hidden:
             // mouse-over target.
             CHitInfo chit(0, ~HITMATERIAL_TRIGGER, 0);
             Vector hitPos = { 0.0f, 0.0f, 0.0f };
-            int nGuiMX = g_pGuiMan->m_currentMousePos.x;
-            int nGuiMY = g_pGuiMan->m_currentMousePos.y;
-            short nGuiW = g_pGuiMan->m_nScreenHeight;
+            int nGuiMX;
+            int nGuiMY;
+            short nGuiW;
+            nGuiW = g_pGuiMan->m_nScreenHeight;
+            nGuiMY = g_pGuiMan->m_currentMousePos.y;
+            nGuiMX = g_pGuiMan->m_currentMousePos.x;
             EmptyHitcheckIgnoreList();
             AddObjectToHitcheckIgnoreList(m_playerCreatureId);
             CSWCObject* pLeash = 0;
@@ -618,11 +618,9 @@ leash_resolve:
                                (vLeash.y - fPCy) * (vLeash.y - fPCy) + 0.0f;
                 // Out of range or under a GUI control, the HUD target is cleared but the leash
                 // still gets the mouse-over.
-                if (!(fFacing >= 0.0f) || fDist2 > fRange ||
-                    m_pSWGuiManager->m_pMouseOverControl != 0)
-                    m_pInGameGui->m_pMainInterface->m_mouseOverTargetId = OBJECT_INVALID;
-                else
-                    m_pInGameGui->m_pMainInterface->m_mouseOverTargetId = pLeash->m_objectId;
+                m_pInGameGui->m_pMainInterface->m_mouseOverTargetId =
+                    (!(fFacing >= 0.0f) || fDist2 > fRange || m_pSWGuiManager->m_pMouseOverControl != 0)
+                        ? OBJECT_INVALID : pLeash->m_objectId;
                 HandleMouseOver(pLeash->m_objectId, hitPos, 0);
                 goto mouse_over_cleanup;
             }
@@ -708,7 +706,7 @@ mouse_over_cleanup:
     // Clear the hover and focus state of the control that was under the cursor, and of its
     // selectable parent.
 mouse_over_joint:
-    if (bMouseCamToggle != 0 && m_pSWGuiManager->m_pMouseOverControl != 0) {
+    if (m_pSWGuiManager->m_pMouseOverControl != 0 && bMouseCamToggle != 0) {
         CSWGuiControl* pCtrl = m_pSWGuiManager->m_pMouseOverControl;
         CSWGuiControl* pParent = pCtrl->GetSelectableParent();
         pCtrl->HandleMouseOver(0);
@@ -879,7 +877,7 @@ mouse_over_joint:
                 }
 #endif
                 fWalk = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_WALK_MODIFY, INPUTCLASS_GAME));
-                if (fWalk == 0.0f)
+                if (!(fWalk != 0.0f))
                     m_pPlayerControl->SetPlayerWalking(0);
                 else
                     m_pPlayerControl->SetPlayerWalking(1);
@@ -1026,7 +1024,7 @@ mouse_over_joint:
                 }
 #endif
                 fPark = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_WALK_MODIFY, INPUTCLASS_GAME));
-                if (fPark == 0.0f)
+                if (!(fPark != 0.0f))
                     m_pPlayerControl->SetPlayerWalking(0);
                 else
                     m_pPlayerControl->SetPlayerWalking(1);
@@ -1060,22 +1058,27 @@ mouse_over_joint:
                         m_fDriveInterruptDelay = fTimer - fDelta;
                         if (m_fDriveInterruptDelay < -0.5f)
                             m_fDriveInterruptDelay = -0.5f;
+                        {
 #else
-                        if (!(fTimer > 0.0f)) {
+                        if (fTimer <= 0.0f) {
                             fTimer = 0.3f;
                             m_fDriveInterruptDelay = 0.3f;
                         }
+                        if (!(fTimer > 0.0f)) {
+                            fCamAxisY = fMoveX;
+                            fCamAxisX = fMoveY;
+                        } else {
                         m_fDriveInterruptDelay = fTimer - fDelta;
 #endif
                         pCS = pChar->GetServerCreature();
                         nDead = pCS != 0 ? pCS->m_bCommandable : 1;
                         fCamAxisY = 0.0f;
                         fCamAxisX = 0.0f;
-                        if (!(m_fDriveInterruptDelay > 0.0f)) {
+                        if (m_fDriveInterruptDelay <= 0.0f) {
                             fCamAxisY = fMoveX;
                             fCamAxisX = fMoveY;
                             if (nDead != 0) {
-                                if (m_pPlayerControl->GetCurSpeed() <= 0.25f) {
+                                if (!(m_pPlayerControl->GetCurSpeed() > 0.25f)) {
 #ifndef K2_FIX_ENGINE_BUGS
                                     m_fDriveInterruptDelay = 0.1f;
 #endif
@@ -1092,13 +1095,17 @@ mouse_over_joint:
                                 }
                             }
                         }
+                        }
 #else
                         if (m_fDriveInterruptDelay < 0.0f)
                             m_fDriveInterruptDelay = 0.3f;
                         if (m_fDriveInterruptDelay >= 0.0f) {
                             m_fDriveInterruptDelay = m_fDriveInterruptDelay - fDelta;
                             pCS = pChar->GetServerCreature();
-                            nDead = pCS != 0 ? pCS->m_bCommandable : 1;
+                            if (pCS != 0)
+                                nDead = pCS->m_bCommandable;
+                            else
+                                nDead = 1;
                             fCamAxisY = 0.0f;
                             fCamAxisX = 0.0f;
                             if (m_fDriveInterruptDelay <= 0.0f) {
@@ -1189,11 +1196,13 @@ mouse_over_joint:
                     float fAmp2 = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_ARROW_UP_DOWN, INPUTCLASS_MINIGAME)) +
                                   static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_MG_UP_DOWN, INPUTCLASS_MINIGAME));
                     CClientOptions* pOptsMG = g_pAppManager->m_pClientExoApp->GetClientOptions();
-                    fAmp2 = std::min(1.0f, std::max(-1.0f, fAmp2));
+                    fAmp2 = fAmp2 <= -1.0f ? -1.0f : fAmp2;
+                    fAmp2 = fAmp2 > 1.0f ? 1.0f : fAmp2;
                     if (pOptsMG != 0 &&
                         g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay3 != 0)
                         fAmp2 = -fAmp2;
-                    fAmp = std::min(1.0f, std::max(-1.0f, fAmp));
+                    fAmp = fAmp <= -1.0f ? -1.0f : fAmp;
+                    fAmp = fAmp > 1.0f ? 1.0f : fAmp;
                     {
                         Vector vAxis = { fAmp, 0.0f, fAmp2 };
                         pMG->UpdateAxis(vAxis, fDelta);
@@ -1339,8 +1348,10 @@ int CClientExoAppInternal::HandleInputEvent(int nAction, int nParam)
                 int nPanel = nAction - INPUTEVENT_PANEL_EQUIP;
                 if (m_pInGameGui->m_swGuiToggleState == CGuiInGame::SWGUI_STATE_COVERED) {
                     if (m_pInGameGui->m_lastGuiPanel == nPanel) {
-                        if (m_pInGameGui->HideSWInGameGui(0) != 0)
-                            goto setInput01;
+                        if (m_pInGameGui->HideSWInGameGui(0) != 0) {
+                            SetInputClass(INPUTCLASS_GAME, 1);
+                            return 0;
+                        }
                         return handled;
                     }
                     m_pInGameGui->SwitchToSWInGameGui(nPanel);
@@ -1385,8 +1396,10 @@ int CClientExoAppInternal::HandleInputEvent(int nAction, int nParam)
             if (GetMiniGamePlayingType() != 0)
                 Ios_minigamePaused = (bPaused == 0);
 #endif
-            if (bPaused != 0)
-                goto playSound;
+            if (bPaused != 0) {
+                g_pAppManager->m_pClientExoApp->GetSWGuiManager()->PlayGuiSound(GUISOUND_ACTION_MENU_USE);
+                return 0;
+            }
             if (g_pAppManager->m_pClientExoApp->ShowTutorialWindow(
                     6, OBJECT_INVALID, OBJECT_INVALID, 0) != 0)
                 return handled;
@@ -1681,7 +1694,7 @@ int CClientExoAppInternal::HandleInputEvent(int nAction, int nParam)
 #if KOTOR1
         if (nParam != 0 && !IosActionMenuUp && m_lastTarget != OBJECT_INVALID) {
 #else
-        if (nParam != 0 && m_lastTarget != OBJECT_INVALID) {
+        if (m_lastTarget != OBJECT_INVALID && nParam != 0) {
 #endif
             GetDefaultActions();
             if (m_actions.m_count > 0 && m_actions.m_pArray != 0) {
@@ -2056,7 +2069,7 @@ void CClientExoAppInternal::PlayBackInputEvents()
         m_captureEventPlayBack = 0;
         m_pWorldTimer->SetFixedSnapshotRate(0, 30);
     } else {
-        do {
+        while (m_playbackEvents.m_pInternal->m_pHead != 0) {
             CPlayBackEventNode* pEvt = m_playbackEvents.GetAtPos(m_playbackEvents.m_pInternal->m_pHead);
             long long lTime = static_cast<long long>(pEvt->m_nTime);
             uint64_ll_t nSnap = static_cast<uint64_ll_t>(
@@ -2111,7 +2124,7 @@ void CClientExoAppInternal::PlayBackInputEvents()
                 }
             }
             delete pEvt;
-        } while (m_playbackEvents.m_pInternal->m_pHead != 0);
+        }
     }
 #endif
 }
@@ -2308,7 +2321,7 @@ void CClientExoAppInternal::UpdateDriveMode()
 
     long long nNow = g_pAppManager->m_pClientExoApp->m_pInternal->m_pPauseTimer->GetSnapshotTime();
 
-    int bDrive = 0;
+    bool bDrive = 0;
     if (m_bForceDriveUpdate != 0) {
         bDrive = 1;
         m_drivingTimerReset = nNow;
@@ -2372,8 +2385,29 @@ void CClientExoAppInternal::UpdateDriveMode()
 
     if (pPlayer->m_nAIStateAction == 2) {
         if (m_keyboardModalFlags[1] != 0 || m_keyboardModalFlags[0] != 0) {
-            if (static_cast<uint64_ll_t>(nNow) - m_nDriveKeyPressTime > 49)
-                goto waypoint_else;
+            if (static_cast<uint64_ll_t>(nNow) - m_nDriveKeyPressTime > 49) {
+                if (bDrive) {
+                    vFacing = pPlayer->m_orientation;
+                    double dFacing = atan2(static_cast<double>(vFacing.y), static_cast<double>(vFacing.x)) * 57.295776f;
+                    if (dFacing < 0.0)
+                        dFacing = dFacing + 360.0;
+                    int nHeading = static_cast<unsigned short>(static_cast<int>(dFacing * 10.0));
+                    m_pSWCMessage->SendPlayerToServerInput_DriveControl(pPlayer->m_position,
+                                                                        static_cast<unsigned short>(nHeading),
+                                                                        nTag, static_cast<unsigned char>(nMoveBits));
+                    double dAngle = static_cast<double>(nHeading) / 10.0 * 0.017453292f;
+                    vFacing.x = static_cast<float>(cos(dAngle));
+                    vFacing.y = static_cast<float>(sin(dAngle));
+                    vFacing.z = 0.0f;
+                    vFacing.Normalize();
+                    pPlayer->SetOrientation(vFacing);
+                    pPlayer->SetDesiredWalkOrientation(vFacing);
+                    pPlayer->SetDesiredStationaryOrientation(vFacing);
+                }
+                DrivePlayer(static_cast<unsigned char>(nMoveBits));
+                pPlayer->m_appliedCommandTag = nTag;
+                goto exit_restore;
+            }
             Vector vDir = -pPlayer->m_orientation;
             vDir = normalize(vDir) * 0.5f;
             Vector vTarget = pPlayer->m_position - vDir;
@@ -2614,14 +2648,14 @@ void CClientExoAppInternal::ReadPlayBackInputEvents()
         // Read the per-record prefix through its second space, then parse it.
         int nSpaces = 0;
         pch = szLine;
-        do {
+        while (nSpaces < 2) {
             pFile = static_cast<CExoFile*>(g_pAppManager->m_pClientExoApp->GetCaptureEventFile());
             if (pFile->Read(pch, 1, 1) == 0)
                 goto Exit;
             if (*pch == ' ')
                 nSpaces++;
             pch++;
-        } while (nSpaces < 2);
+        }
         static_cast<void>(sscanf(szLine, "%d %c", &nTime, &cType));
 
         // Generic records are tags C, I, K and Z only.
@@ -2660,7 +2694,7 @@ void CClientExoAppInternal::ReadPlayBackInputEvents()
             }
             // Read through the third space, counting embedded newlines: a message may span lines.
             unsigned int nIdx = 0, nNewlines = 0, nSpaces3 = 0;
-            do {
+            while (nSpaces3 < 3) {
                 pFile = static_cast<CExoFile*>(g_pAppManager->m_pClientExoApp->GetCaptureEventFile());
                 if (pFile->Read(&szLine[nIdx], 1, 1) == 0)
                     goto Exit;
@@ -2670,7 +2704,7 @@ void CClientExoAppInternal::ReadPlayBackInputEvents()
                     nNewlines++;
                 if (c == ' ')
                     nSpaces3++;
-            } while (nSpaces3 < 3);
+            }
 
 #if KOTOR1 && !defined(K2_FIX_ENGINE_BUGS)
             // K1 scans the 32-bit size with "%ld", which stores 64 bits at its address.
@@ -2814,7 +2848,7 @@ void CClientExoAppInternal::PerformLButtonDownAction(int a)
                                                 (m_pSWGuiManager->m_nMouseStateFlags >> 2) & 1, 1);
     int nToggle = g_bMouseCameraRotateToggle;
     CClientOptions* pOptions = g_pAppManager->m_pClientExoApp->GetClientOptions();
-    if (pOptions->m_bGameplay1 != 0 && (m_inputClass & ~1) != INPUTCLASS_GUI)
+    if ((m_inputClass & ~1) != INPUTCLASS_GUI && pOptions->m_bGameplay1 != 0)
         nToggle = (nToggle == 0);   // the gamepad path overrides the toggle
     if (nToggle) {
         if ((m_inputClass & ~1) != INPUTCLASS_GUI)
@@ -2838,7 +2872,7 @@ void CClientExoAppInternal::PerformLButtonUpAction()
                                                 (m_pSWGuiManager->m_nMouseStateFlags >> 2) & 1, 0);
     int nToggle = g_bMouseCameraRotateToggle;
     CClientOptions* pOptions = g_pAppManager->m_pClientExoApp->GetClientOptions();
-    if (pOptions->m_bGameplay1 != 0 && (m_inputClass & ~1) != INPUTCLASS_GUI)
+    if ((m_inputClass & ~1) != INPUTCLASS_GUI && pOptions->m_bGameplay1 != 0)
         nToggle = (nToggle == 0);
     if (nToggle) {
         if ((m_inputClass & ~1) != INPUTCLASS_GUI)
@@ -2935,7 +2969,7 @@ void CClientExoAppInternal::GetDefaultActions()
     int nType = pPlayerChar->GetInterfaceTargetType(pObj);
 
     for (i = 0; i < m_actions.m_count; i++)
-        m_actions.m_pArray[i].Clear();
+        m_actions[i].Clear();
     m_actions.SetSize(0);
 
     switch (nType) {
@@ -2944,12 +2978,12 @@ void CClientExoAppInternal::GetDefaultActions()
         // pair zeroed.
         m_actions.SetSize(1);
         K2_ASSUME(m_actions.m_pArray != 0);   // SetSize(1) allocated it
-        m_actions.m_pArray[0].m_sName =
+        m_actions[0].m_sName =
             g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_NO_ACTION);
-        m_actions.m_pArray[0].m_pfnAction = 0;
-        m_actions.m_pArray[0].m_nObjectId = OBJECT_INVALID;
-        m_actions.m_pArray[0].m_nActionId = INTERFACE_ACTION_NONE;
-        m_actions.m_pArray[0].m_resRef = const_cast<char*>("i_noaction");
+        m_actions[0].m_pfnAction = 0;
+        m_actions[0].m_nObjectId = OBJECT_INVALID;
+        m_actions[0].m_nActionId = INTERFACE_ACTION_NONE;
+        m_actions[0].m_resRef = const_cast<char*>("i_noaction");
         break;
     }
     case CSWCCreature::INTERFACE_TARGET_TRIGGER: {
@@ -2962,47 +2996,27 @@ void CClientExoAppInternal::GetDefaultActions()
             if (pObj->AsSWCTrigger()->IsHostile()) {
                 m_actions.SetSize(1);
                 K2_ASSUME(m_actions.m_pArray != 0);   // SetSize allocated it
-                m_actions.m_pArray[0].m_sName =
+                m_actions[0].m_sName =
                     g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_ACTION_DISABLE_MINE);
-                m_actions.m_pArray[0].m_pfnAction =
+                m_actions[0].m_pfnAction =
                     reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCTrigger::ActionMenuDisableMine);
-                m_actions.m_pArray[0].m_nObjectId = pObj->m_objectId;
-                m_actions.m_pArray[0].m_nActionId = INTERFACE_ACTION_DISABLE_MINE;
-                m_actions.m_pArray[0].m_resRef = const_cast<char*>("i_disablemine");
+                m_actions[0].m_nObjectId = pObj->m_objectId;
+                m_actions[0].m_nActionId = INTERFACE_ACTION_DISABLE_MINE;
+                m_actions[0].m_resRef = const_cast<char*>("i_disablemine");
                 nCount = 1;
             }
         }
         if (pPlayerChar->m_pStats->GetCanUseSkill(SKILL_DEMOLITIONS)) {
             m_actions.SetSize(nCount + 1);
             K2_ASSUME(m_actions.m_pArray != 0);   // SetSize allocated it
-            m_actions.m_pArray[nCount].m_sName =
+            m_actions[nCount].m_sName =
                 g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_RECOVER_MINE);
-            m_actions.m_pArray[nCount].m_pfnAction =
+            m_actions[nCount].m_pfnAction =
                 reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCTrigger::ActionMenuRecoverMine);
-            m_actions.m_pArray[nCount].m_nObjectId = pObj->m_objectId;
-            m_actions.m_pArray[nCount].m_nActionId = INTERFACE_ACTION_RECOVER_MINE;
-            m_actions.m_pArray[nCount].m_resRef = const_cast<char*>("i_recovermine");
+            m_actions[nCount].m_nObjectId = pObj->m_objectId;
+            m_actions[nCount].m_nActionId = INTERFACE_ACTION_RECOVER_MINE;
+            m_actions[nCount].m_resRef = const_cast<char*>("i_recovermine");
         }
-        break;
-    }
-    case CSWCCreature::INTERFACE_TARGET_HOSTILE: {
-        // Attack a hostile creature in a non-menu-disabled area.
-        if (pObj->AsSWCCreature() == 0)
-            break;
-        CSWCCreature* pEnemy = pObj->AsSWCCreature();
-        CSWSCreature* pEnemyServer = pEnemy->GetServerCreature();
-        if (pEnemyServer == 0)
-            break;
-        if (static_cast<CSWSArea*>(pEnemyServer->GetArea())->m_nPlayerRestrictMode != 0)
-            break;
-        m_actions.SetSize(1);
-        K2_ASSUME(m_actions.m_pArray != 0);   // SetSize(1) allocated it
-        m_actions.m_pArray[0].m_sName =
-            g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_ATTACK);
-        m_actions.m_pArray[0].m_pfnAction = &CSWCCreature::ActionMenuAttack;
-        m_actions.m_pArray[0].m_nObjectId = pObj->m_objectId;
-        m_actions.m_pArray[0].m_nActionId = INTERFACE_ACTION_ATTACK;
-        m_actions.m_pArray[0].m_resRef = const_cast<char*>("i_attack");
         break;
     }
     case CSWCCreature::INTERFACE_TARGET_OPENABLE:
@@ -3018,12 +3032,12 @@ void CClientExoAppInternal::GetDefaultActions()
 #endif
                 m_actions.SetSize(1);
                 K2_ASSUME(m_actions.m_pArray != 0);   // SetSize allocated it
-                m_actions.m_pArray[0].m_sName =
+                m_actions[0].m_sName =
                     g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_DIALOG);
-                m_actions.m_pArray[0].m_pfnAction = &CSWCCreature::ActionInitiateDialog;
-                m_actions.m_pArray[0].m_nObjectId = pObj->m_objectId;
-                m_actions.m_pArray[0].m_nActionId = INTERFACE_ACTION_DIALOG;
-                m_actions.m_pArray[0].m_resRef = const_cast<char*>("i_dialog");
+                m_actions[0].m_pfnAction = &CSWCCreature::ActionInitiateDialog;
+                m_actions[0].m_nObjectId = pObj->m_objectId;
+                m_actions[0].m_nActionId = INTERFACE_ACTION_DIALOG;
+                m_actions[0].m_resRef = const_cast<char*>("i_dialog");
             }
         }
 
@@ -3041,7 +3055,7 @@ void CClientExoAppInternal::GetDefaultActions()
                     m_actions.SetSize(1);
                     K2_ASSUME(m_actions.m_pArray != 0);   // SetSize allocated it
 #if KOTOR1  // K1 always says "Open"
-                    m_actions.m_pArray[0].m_sName =
+                    m_actions[0].m_sName =
                         g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OPEN);
 #else
                     int nUseSearchRow;
@@ -3049,14 +3063,14 @@ void CClientExoAppInternal::GetDefaultActions()
                     C2DA* pTable = g_pRules->m_p2DArrays->m_pPlaceables;
                     nOK = pTable->GetINTEntry(pObj->AsSWCPlaceable()->m_nAppearanceType,
                                               CExoString("UseSearch"), &nUseSearchRow);
-                    m_actions.m_pArray[0].m_sName = g_pAppManager->m_pClientExoApp->GetGUIString(
+                    m_actions[0].m_sName = g_pAppManager->m_pClientExoApp->GetGUIString(
                         (nOK ? nUseSearchRow : pServerPlaceable->m_bIsBodyBag) ? STRREF_SEARCH : STRREF_OPEN);
 #endif
-                    m_actions.m_pArray[0].m_pfnAction =
+                    m_actions[0].m_pfnAction =
                         reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCPlaceable::UsePlaceable);
-                    m_actions.m_pArray[0].m_nObjectId = pObj->m_objectId;
-                    m_actions.m_pArray[0].m_nActionId = INTERFACE_ACTION_USE_PLACEABLE;
-                    m_actions.m_pArray[0].m_resRef = const_cast<char*>("i_openplace");
+                    m_actions[0].m_nActionId = INTERFACE_ACTION_USE_PLACEABLE;
+                    m_actions[0].m_nObjectId = pObj->m_objectId;
+                    m_actions[0].m_resRef = const_cast<char*>("i_openplace");
 
                     unsigned long long nPlayerId =
                         g_pAppManager->m_pServerExoApp->GetPlayerCreatureId();
@@ -3083,11 +3097,8 @@ void CClientExoAppInternal::GetDefaultActions()
 #endif
                             if (pObj->AsSWCPlaceable()->GetServerPlaceable() != 0 &&
                                 pObj->AsSWCPlaceable()->GetServerPlaceable()->m_bPartyInteract == 0) {
-                                unsigned char& cFlags = m_actions.m_pArray[0].m_nFlags;
-                                cFlags &= ~ACTIONFLAG_ENABLED;
-                                m_actions.m_pArray[0].m_nFlags =
-                                    (m_actions.m_pArray[0].m_nFlags & ~ACTIONFLAG_REASON_MASK) |
-                                    ACTIONFLAG_REASON_PARTY_MEMBER_DEAD;
+                                m_actions[0].m_bEnabled = 0;
+                                m_actions[0].m_nDisabledReason = CSWGuiInterfaceAction::REASON_PARTY_MEMBER_DEAD;
                             }
                         }
                     }
@@ -3097,13 +3108,13 @@ void CClientExoAppInternal::GetDefaultActions()
                     pObj->AsSWCPlaceable()->m_bLocked != 0) {
                     m_actions.SetSize(nEntry + 1);
                     K2_ASSUME(m_actions.m_pArray != 0);   // SetSize allocated it
-                    m_actions.m_pArray[nEntry].m_sName =
+                    m_actions[nEntry].m_sName =
                         g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_BASH);
-                    m_actions.m_pArray[nEntry].m_pfnAction =
+                    m_actions[nEntry].m_pfnAction =
                         reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCPlaceable::BashPlaceable);
-                    m_actions.m_pArray[nEntry].m_nObjectId = pObj->m_objectId;
-                    m_actions.m_pArray[nEntry].m_nActionId = INTERFACE_ACTION_BASH;
-                    m_actions.m_pArray[nEntry].m_resRef = const_cast<char*>("i_attack");
+                    m_actions[nEntry].m_nObjectId = pObj->m_objectId;
+                    m_actions[nEntry].m_nActionId = INTERFACE_ACTION_BASH;
+                    m_actions[nEntry].m_resRef = const_cast<char*>("i_attack");
 
                     unsigned long long nPlayerId =
                         g_pAppManager->m_pServerExoApp->GetPlayerCreatureId();
@@ -3130,11 +3141,8 @@ void CClientExoAppInternal::GetDefaultActions()
 #endif
                             if (pObj->AsSWCPlaceable()->GetServerPlaceable() != 0 &&
                                 pObj->AsSWCPlaceable()->GetServerPlaceable()->m_bPartyInteract == 0) {
-                                unsigned char& cFlags = m_actions.m_pArray[nEntry].m_nFlags;
-                                cFlags &= ~ACTIONFLAG_ENABLED;
-                                m_actions.m_pArray[nEntry].m_nFlags =
-                                    (m_actions.m_pArray[nEntry].m_nFlags & ~ACTIONFLAG_REASON_MASK) |
-                                    ACTIONFLAG_REASON_PARTY_MEMBER_DEAD;
+                                m_actions[nEntry].m_bEnabled = 0;
+                                m_actions[nEntry].m_nDisabledReason = CSWGuiInterfaceAction::REASON_PARTY_MEMBER_DEAD;
                             }
                         }
                     }
@@ -3147,25 +3155,25 @@ void CClientExoAppInternal::GetDefaultActions()
                     pServerPlaceable->m_corpse.m_bIsCorpse == 0) {
                     m_actions.SetSize(1);
                     K2_ASSUME(m_actions.m_pArray != 0);   // SetSize allocated it
-                    m_actions.m_pArray[0].m_sName =
+                    m_actions[0].m_sName =
                         g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_USE);
-                    m_actions.m_pArray[0].m_pfnAction =
+                    m_actions[0].m_pfnAction =
                         reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCPlaceable::UsePlaceable);
-                    m_actions.m_pArray[0].m_nObjectId = pObj->m_objectId;
-                    m_actions.m_pArray[0].m_nActionId = INTERFACE_ACTION_USE_PLACEABLE;
-                    m_actions.m_pArray[0].m_resRef = const_cast<char*>("i_useplace");
+                    m_actions[0].m_nActionId = INTERFACE_ACTION_USE_PLACEABLE;
+                    m_actions[0].m_nObjectId = pObj->m_objectId;
+                    m_actions[0].m_resRef = const_cast<char*>("i_useplace");
                     nEntry = 1;
                 }
                 if (pObj->AsSWCPlaceable()->m_bPlot == 0 && nAreaMenuDisabled == 0) {
                     m_actions.SetSize(nEntry + 1);
                     K2_ASSUME(m_actions.m_pArray != 0);   // SetSize allocated it
-                    m_actions.m_pArray[nEntry].m_sName =
+                    m_actions[nEntry].m_sName =
                         g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_BASH);
-                    m_actions.m_pArray[nEntry].m_pfnAction =
+                    m_actions[nEntry].m_pfnAction =
                         reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCPlaceable::BashPlaceable);
-                    m_actions.m_pArray[nEntry].m_nObjectId = pObj->m_objectId;
-                    m_actions.m_pArray[nEntry].m_nActionId = INTERFACE_ACTION_BASH;
-                    m_actions.m_pArray[nEntry].m_resRef = const_cast<char*>("i_attack");
+                    m_actions[nEntry].m_nObjectId = pObj->m_objectId;
+                    m_actions[nEntry].m_nActionId = INTERFACE_ACTION_BASH;
+                    m_actions[nEntry].m_resRef = const_cast<char*>("i_attack");
                 }
             }
             break;
@@ -3180,27 +3188,47 @@ void CClientExoAppInternal::GetDefaultActions()
         if (!pDoor->GetIsOpen() && pObj->AsSWCDoor()->m_bStatic == 0) {
             m_actions.SetSize(1);
             K2_ASSUME(m_actions.m_pArray != 0);   // SetSize allocated it
-            m_actions.m_pArray[0].m_sName =
+            m_actions[0].m_sName =
                 g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OPEN);
-            m_actions.m_pArray[0].m_pfnAction =
+            m_actions[0].m_pfnAction =
                 reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCDoor::ToggleDoorState);
-            m_actions.m_pArray[0].m_nObjectId = pObj->m_objectId;
-            m_actions.m_pArray[0].m_nActionId = INTERFACE_ACTION_OPEN_DOOR;
-            m_actions.m_pArray[0].m_resRef = const_cast<char*>("i_opendoor");
+            m_actions[0].m_nActionId = INTERFACE_ACTION_OPEN_DOOR;
+            m_actions[0].m_nObjectId = pObj->m_objectId;
+            m_actions[0].m_resRef = const_cast<char*>("i_opendoor");
 
             if (pObj->AsSWCDoor()->m_bPlot == 0 && nDoorAreaMenuDisabled == 0 &&
                 pObj->AsSWCDoor()->m_bLocked != 0) {
                 m_actions.SetSize(2);
                 K2_ASSUME(m_actions.m_pArray != 0);   // SetSize allocated it
-                m_actions.m_pArray[1].m_sName =
+                m_actions[1].m_sName =
                     g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_BASH);
-                m_actions.m_pArray[1].m_pfnAction =
+                m_actions[1].m_pfnAction =
                     reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCDoor::MenuActionBash);
-                m_actions.m_pArray[1].m_nObjectId = pObj->m_objectId;
-                m_actions.m_pArray[1].m_nActionId = INTERFACE_ACTION_BASH;
-                m_actions.m_pArray[1].m_resRef = const_cast<char*>("i_attack");
+                m_actions[1].m_nActionId = INTERFACE_ACTION_BASH;
+                m_actions[1].m_nObjectId = pObj->m_objectId;
+                m_actions[1].m_resRef = const_cast<char*>("i_attack");
             }
         }
+        break;
+    }
+    case CSWCCreature::INTERFACE_TARGET_HOSTILE: {
+        // Attack a hostile creature in a non-menu-disabled area.
+        if (pObj->AsSWCCreature() == 0)
+            break;
+        CSWCCreature* pEnemy = pObj->AsSWCCreature();
+        CSWSCreature* pEnemyServer = pEnemy->GetServerCreature();
+        if (pEnemyServer == 0)
+            break;
+        if (static_cast<CSWSArea*>(pEnemyServer->GetArea())->m_nPlayerRestrictMode != 0)
+            break;
+        m_actions.SetSize(1);
+        K2_ASSUME(m_actions.m_pArray != 0);   // SetSize(1) allocated it
+        m_actions[0].m_sName =
+            g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_ATTACK);
+        m_actions[0].m_pfnAction = &CSWCCreature::ActionMenuAttack;
+        m_actions[0].m_nObjectId = pObj->m_objectId;
+        m_actions[0].m_nActionId = INTERFACE_ACTION_ATTACK;
+        m_actions[0].m_resRef = const_cast<char*>("i_attack");
         break;
     }
     }
@@ -3232,9 +3260,9 @@ bool CClientExoAppInternal::WalkPlayerToPoint(float x, float y, float z, int a, 
             CResRef res("gui_walkto");
             if (pVfx->LoadModel(res, MODEL_PART_BODY, 8) == 0)
                 goto lblWalk;
-            Gob* pGob = static_cast<CSWCVisualEffect*>(m_pWalkToRingVFX)->GetModel(MODEL_PART_BODY, 1);
+            Gob* pGob = m_pWalkToRingVFX->GetModel(MODEL_PART_BODY, 1);
             pGob->EnableForceAnimations();
-            pVfx = static_cast<CSWCVisualEffect*>(m_pWalkToRingVFX);
+            pVfx = m_pWalkToRingVFX;
             pVfx->m_bImpactOnly = 1;
             pVfx->m_bDeleteWhenFinished = 0;
             pVfx->m_bDetachWhenFinished = 1;
@@ -3243,18 +3271,18 @@ bool CClientExoAppInternal::WalkPlayerToPoint(float x, float y, float z, int a, 
         }
         else
         {
-            static_cast<CSWCVisualEffect*>(m_pWalkToRingVFX)->Reset();
+            m_pWalkToRingVFX->Reset();
         }
 
-        static_cast<CSWCVisualEffect*>(m_pWalkToRingVFX)->SetPosition(vTarget);
-        static_cast<CSWCVisualEffect*>(m_pWalkToRingVFX)->SetAnimation(1);
+        m_pWalkToRingVFX->SetPosition(vTarget);
+        m_pWalkToRingVFX->SetAnimation(1);
         if (m_moveTypeMode == 1)
         {
-            static_cast<CSWCVisualEffect*>(m_pWalkToRingVFX)->AttachToScene(NULL);
+            m_pWalkToRingVFX->AttachToScene(NULL);
         }
         else if (m_pModule && m_pModule->m_pArea && m_pModule->m_pArea->m_pScene)
         {
-            static_cast<CSWCVisualEffect*>(m_pWalkToRingVFX)->AttachToScene(m_pModule->m_pArea->m_pScene);
+            m_pWalkToRingVFX->AttachToScene(m_pModule->m_pArea->m_pScene);
         }
     }
 
@@ -3266,12 +3294,13 @@ lblWalk:
             return true;
     }
 
+    float fHitFraction;
     if (m_moveTypeMode != 1)
     {
         CSWCCreatureAppearance* pAppearance = pPlayer->m_pCreatureAppearance;
         Vector from(x - pAppearance->m_fPersonalSpace, y - pAppearance->m_fPersonalSpace, z);
         Vector to = Vector(x, y, z) + Vector(0.01f, 0.01f, 0.0f);
-        float fHitFraction = pAppearance->m_fPersonalSpace;
+        fHitFraction = pAppearance->m_fPersonalSpace;
         // The test uses the raw int; the bool is only what gets returned.
         int nLineOfSight = pPlayer->m_pArea->TestDirectLine(
             pPlayer->m_objectId, from, to, fHitFraction, pAppearance->GetHeight(), 1, NULL);
@@ -3343,8 +3372,8 @@ lblWalk:
             nWalkBusy = (pPlayer->AnimationStationary(nAnim) == 0);
         }
     }
-    m_nLastMoveBusy = nWalkBusy;
     m_vLastMovePoint = vTarget;
+    m_nLastMoveBusy = nWalkBusy;
     pPlayer->m_appliedCommandTag = uTag;
     return true;
 }
@@ -3432,8 +3461,8 @@ void CClientExoAppInternal::HandleMouseClickInWorld()
     // The click lands on an open radial action only when the down coordinates still chain
     // (clicked target == last target == mouse-over object); every other path refreshes the menus
     // instead.
-    if (m_lastClickedOnTarget == OBJECT_INVALID || m_lastClickedOnTarget != m_lastTarget ||
-        m_lastTarget != m_objectMouseOver) {
+    if (m_lastClickedOnTarget == OBJECT_INVALID || m_lastTarget != m_objectMouseOver ||
+        m_lastClickedOnTarget != m_lastTarget) {
         if (m_objectMouseOver != OBJECT_INVALID)
             SetLastTarget(m_objectMouseOver, 0);
         if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface != 0)

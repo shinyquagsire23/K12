@@ -968,43 +968,45 @@ C2DA::~C2DA() {
 
 C2DA::C2DA() {
 #if KOTOR1
-    m_bEntryCacheBuilt = 0;
-#endif
-    m_nRows = 0;
-    m_pasColumnLabels = 0;
-    m_papasRows = 0;
-    m_pasRowLabels = 0;
-    m_nColumns = 0;
-#if KOTOR1
     m_pabEntryParsed = 0;
     m_panEntryINT = 0;
     m_pafEntryFLOAT = 0;
+    m_bEntryCacheBuilt = 0;
 #endif
+    m_pasRowLabels = 0;
+    m_pasColumnLabels = 0;
+    m_papasRows = 0;
+    m_nRows = 0;
+    m_nColumns = 0;
     m_sDefaultValue = const_cast<char*>("");
     m_bLoaded = 0;
     m_b2daBinary = 0;
-    __builtin_memset(&m_pBinaryEntryData, 0, 4 * sizeof(char*));
+    m_pBinaryEntryData = 0;
+    m_paBinaryEntryOffsets = 0;
+    m_pBinaryLabelData = 0;
+    m_paBinaryRowLabelOffsets = 0;
     m_paBinaryColumnLabelOffsets = 0;
 }
 
 C2DA::C2DA(CResRef resRef, int bRequest) {
 #if KOTOR1
-    m_bEntryCacheBuilt = 0;
-#endif
-    m_nRows = 0;
-    m_nColumns = 0;
-    m_pasColumnLabels = 0;
-    m_papasRows = 0;
-    m_pasRowLabels = 0;
-#if KOTOR1
     m_pabEntryParsed = 0;
     m_panEntryINT = 0;
     m_pafEntryFLOAT = 0;
+    m_bEntryCacheBuilt = 0;
 #endif
+    m_pasRowLabels = 0;
+    m_pasColumnLabels = 0;
+    m_papasRows = 0;
+    m_nRows = 0;
+    m_nColumns = 0;
     m_sDefaultValue = const_cast<char*>("");
     m_bLoaded = 0;
     m_b2daBinary = 0;
-    __builtin_memset(&m_pBinaryEntryData, 0, 4 * sizeof(char*));
+    m_pBinaryEntryData = 0;
+    m_paBinaryEntryOffsets = 0;
+    m_pBinaryLabelData = 0;
+    m_paBinaryRowLabelOffsets = 0;
     m_paBinaryColumnLabelOffsets = 0;
     SetResRef(resRef, bRequest);
 }
@@ -1094,6 +1096,7 @@ int C2DA::SaveBinary2da(char* pFileName) {
     int nColumn;
     int nRow;
     int bResult = 0;
+    int nUniqueCount;
     if (m_bLoaded) {
         int nCells = m_nRows * m_nColumns;
 
@@ -1101,7 +1104,7 @@ int C2DA::SaveBinary2da(char* pFileName) {
         int* pnCellIndices = new int[m_nRows * m_nColumns];
         int* pnStringOffsets = new int[m_nRows * m_nColumns];
 
-        int nUniqueCount = 0;
+        nUniqueCount = 0;
         for (nRow = 0; nRow < m_nRows; nRow++) {
             for (nColumn = 0; nColumn < m_nColumns; nColumn++) {
                 int nIndex = 0;
@@ -1126,7 +1129,11 @@ int C2DA::SaveBinary2da(char* pFileName) {
             nStringTableSize += static_cast<int>(strlen(paUniqueStrings[i].CStr()) + 1);
         }
 
-        if (nStringTableSize < 65536) {
+        if (nStringTableSize >= 65536) {
+            delete[] paUniqueStrings;
+            delete[] pnCellIndices;
+            delete[] pnStringOffsets;
+        } else {
 #if KOTOR1
             FILE* pFile = _fopen("E:/Work/aspyr/KOTOR_Android/GooglePlay/app/src/main/cpp/src/libsource/exoresman/twodimarray.cpp",
                                  "SaveBinary2da", 2040, pFileName, "wb");
@@ -1176,10 +1183,6 @@ int C2DA::SaveBinary2da(char* pFileName) {
                 delete[] pnCellIndices;
                 delete[] pnStringOffsets;
             }
-        } else {
-            delete[] paUniqueStrings;
-            delete[] pnCellIndices;
-            delete[] pnStringOffsets;
         }
     }
     return bResult;
@@ -1267,13 +1270,13 @@ int C2DA::Load2DArray() {
         nLineLength = nSize;
         m_nRows = 0;
         if (nSize != 0) {
-            do {
+            while (nSize != 0) {
                 nTokenRemaining = GetNextLineLength(pData, nSize);
                 pData += nTokenRemaining;
                 nSize -= nTokenRemaining;
                 SkipNewLines(&pData, &nSize);
                 m_nRows++;
-            } while (nSize != 0);
+            }
         }
         pData = pLinePos;
         nSize = nLineLength;
@@ -1335,7 +1338,7 @@ int C2DA::Load2DArray() {
             nOffset++;
         }
 
-        int nRowCount = *reinterpret_cast<int*>(pData + nOffset + 1);
+        int nRowCount = *reinterpret_cast<int*>(&pData[nOffset + 1]);
         m_nRows = nRowCount;
 #if KOTOR1
         ByteSwap(&m_nRows);
@@ -1353,7 +1356,7 @@ int C2DA::Load2DArray() {
 
         m_paBinaryEntryOffsets = reinterpret_cast<unsigned short*>(pData + nOffset);
 #if KOTOR1
-        unsigned short* pDataSize = m_paBinaryEntryOffsets + m_nRows * m_nColumns;
+        unsigned short* pDataSize = m_paBinaryEntryOffsets + static_cast<int64_t>(m_nRows) * m_nColumns;
         unsigned short nDataSize = *pDataSize++;
         ByteSwap(&nDataSize);
         m_pBinaryEntryData = reinterpret_cast<char*>(pDataSize);
@@ -1366,14 +1369,14 @@ int C2DA::Load2DArray() {
         for (int nRow = 0; nRow < m_nRows; nRow++) {
             for (int nCol = 0; nCol < m_nColumns; nCol++) {
                 int nIndex = nRow * m_nColumns + nCol;
-                int bINT = GetINTEntry(nRow, nCol, &m_panEntryINT[nIndex]);
+                bool bINT = GetINTEntry(nRow, nCol, &m_panEntryINT[nIndex]);
                 int bFLOAT = GetFLOATEntry(nRow, nCol, &m_pafEntryFLOAT[nIndex]);
                 m_pabEntryParsed[nIndex] = (bINT != 0) | ((bFLOAT != 0) << 1);
             }
         }
         m_bEntryCacheBuilt = 1;
 #else
-        m_pBinaryEntryData = pData + nOffset + m_nRows * m_nColumns * 2 + 2;
+        m_pBinaryEntryData = reinterpret_cast<char*>(m_paBinaryEntryOffsets + static_cast<int64_t>(m_nRows) * m_nColumns + 1);
 #endif
     }
 

@@ -831,7 +831,6 @@ CSWMiniGame::CSWMiniGame(CSWCArea* pArea)
     m_curPhysicsState.m_vVelocity = Vector();
     m_curPhysicsState.m_vPosition = Vector();
     m_nPhysicsModel = 1;
-    m_vSteerAxis = Vector();
 #if KOTOR1
     Ios_minigamePaused = 0;
 #endif
@@ -844,8 +843,8 @@ CSWMiniGame::CSWMiniGame(CSWCArea* pArea)
     m_mouseAxisX = 0;
     m_mouseAxisY = 0;
     m_fBankAngle = 0.0f;
-    m_viewAngle = 65.0f;
     m_clipNear = 0.1f;
+    m_viewAngle = 65.0f;
     m_clipFar = 100.0f;
     m_pPlayerRoom = 0;
     m_pSound = new CExoStreamingSoundSource(1);
@@ -1148,7 +1147,6 @@ void CSWMiniGame::DoHitCheck()
 #else
 void CSWMiniGame::DoHitCheck()
 {
-    int fObject;
     int j;
     int i = m_bullets.m_count - 1;
     CSWMiniGameObjectArray* pArray = g_pAppManager->m_pClientExoApp->GetMGOArray();
@@ -1259,7 +1257,7 @@ void CSWMiniGame::DoHitCheck()
 
         CSWSArea* pServerArea = g_pAppManager->m_pServerExoApp->GetModule()->GetArea();
         unsigned long long oid;
-        for (fObject = pServerArea->GetFirstObjectInArea(oid);
+        for (int fObject = pServerArea->GetFirstObjectInArea(oid);
              fObject != 0;
              fObject = pServerArea->GetNextObjectInArea(oid))
         {
@@ -1370,7 +1368,7 @@ int CSWMiniGame::Load()
     m_pRes->GetStructFromStruct(&sMiniGame, &sTop, const_cast<char*>("MiniGame"));
 
     nValue = m_pRes->ReadFieldDWORD(&sMiniGame, const_cast<char*>("Type"), bSuccess, 0);
-    if (nValue - 1 < 2)
+    if (!(nValue - 1 >= 2))
         m_type = nValue;
 
     // The movement defaults depend on the type already stored, not on the Type field just read.
@@ -1478,10 +1476,11 @@ int CSWMiniGame::Load()
                 CResStruct sModel;
                 m_pRes->GetListElement(&sModel, &enemyModels, j);
                 resTemp = m_pRes->ReadFieldCResRef(&sModel, const_cast<char*>("Model"), bSuccess, CResRef(""));
-                if (resTemp.IsValid() == 0)
-                    continue;
-                models.Add(resTemp);
-                flags.Add(m_pRes->ReadFieldBYTE(&sModel, const_cast<char*>("RotatingModel"), bSuccess, 1));
+                if (resTemp.IsValid() != 0)
+                {
+                    models.Add(resTemp);
+                    flags.Add(m_pRes->ReadFieldBYTE(&sModel, const_cast<char*>("RotatingModel"), bSuccess, 1));
+                }
             }
             if (models.m_count == 0)
                 continue;
@@ -1508,18 +1507,19 @@ int CSWMiniGame::Load()
             CResStruct sObstacle;
             CSWMiniGameObject* pObject;
             bSuccess = m_pRes->GetListElement(&sObstacle, &list, i);
-            if (bSuccess == 0)
-                continue;
-            resTemp = m_pRes->ReadFieldCResRef(&sObstacle, const_cast<char*>("Name"), bSuccess, CResRef(""));
-            if (resTemp.IsValid() == 0)
-                continue;
-            resTemp.CopyToString(sName);
-            // Obstacles are matched by name to the object that already has a model, then the
-            // obstacle loads its own GFF half on top.
-            pObject =
-                g_pAppManager->m_pClientExoApp->GetMGOArray()->GetMiniGameObjectByName(sName);
-            if (pObject != 0)
-                static_cast<CSWMGObstacle*>(pObject)->Load(m_pRes, &sObstacle);
+            if (bSuccess != 0)
+            {
+                resTemp = m_pRes->ReadFieldCResRef(&sObstacle, const_cast<char*>("Name"), bSuccess, CResRef(""));
+                if (resTemp.IsValid() == 0)
+                    continue;
+                resTemp.CopyToString(sName);
+                // Obstacles are matched by name to the object that already has a model, then the
+                // obstacle loads its own GFF half on top.
+                pObject =
+                    g_pAppManager->m_pClientExoApp->GetMGOArray()->GetMiniGameObjectByName(sName);
+                if (pObject != 0)
+                    static_cast<CSWMGObstacle*>(pObject)->Load(m_pRes, &sObstacle);
+            }
         }
     }
 

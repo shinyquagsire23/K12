@@ -1,3 +1,4 @@
+#include <string.h>
 #include "k2stdint.h"
 #include "strref.h"
 #include "nwssendplayermessage.h"
@@ -54,8 +55,6 @@
 #include "nwseffectlist.h"
 #include "nwscript.h"
 #include "exolocstring.h"
-
-#include <string.h>
 
 #include "port/crtapi.h"
 #include "port/libcbase.h"
@@ -243,7 +242,7 @@ int CSWSMessage::CompareVisualEffectLists(CExoArrayList<CLoopingVisualEffect*>* 
         int bIsBeam = pEffect->GetIsBeam();
 
         int bFound = 0;
-        for (j = 0; j < pB->m_count && !bFound; j++)
+        for (int j = 0; j < pB->m_count && !bFound; j++)
         {
             CLoopingVisualEffect* pOther = pB->m_pArray[j];
             if (pOther->m_nVisualEffectId == nVisualEffectId &&
@@ -476,37 +475,34 @@ int CSWSMessage::ComputeUpdateRequired(CSWSPlayer* pPlayer, CSWSObject* pObject,
         if (pPlayer->GetGameObject() != 0)
         {
             CSWSCreature* pPlayerCreature = pPlayer->GetGameObject()->AsSWSCreature();
-            if (pPlayerCreature != 0)
+            CSWSCreature* pSubject = pObject->AsSWSCreature();
+            if (pPlayerCreature != 0 && pSubject != 0)
             {
-                CSWSCreature* pSubject = pObject->AsSWSCreature();
-                if (pSubject != 0)
+                if (pPlayerCreature->m_objectId == pSubject->m_objectId)
                 {
-                    if (pPlayerCreature->m_objectId == pSubject->m_objectId)
+                    CSWSModule* pModule = g_pAppManager->m_pServerExoApp->GetModule();
+                    if (pModule)
                     {
-                        CSWSModule* pModule = g_pAppManager->m_pServerExoApp->GetModule();
-                        if (pModule)
-                        {
-                            if (pModule->m_playerList.Contains(pSubject->m_objectId) != pLast->m_bInvisible)
-                                nFlags |= MSG_OBJECT_UPDATE_VISIBILITY;
-                        }
+                        if (pModule->m_playerList.Contains(pSubject->m_objectId) != pLast->m_bInvisible)
+                            nFlags |= MSG_OBJECT_UPDATE_VISIBILITY;
+                    }
+                }
+                else
+                {
+                    CSWVisibilityNode* pElement =
+                        pSubject->GetVisibleListElement(pPlayerCreature->m_objectId);
+                    if (pElement)
+                    {
+                        if (((pElement->m_flags >> 1) & 1) != pLast->m_bHeard ||
+                            pLast->m_bSeen != (pElement->m_flags & 1) ||
+                            pLast->m_bInvisible != ((pElement->m_flags >> 4) & 1))
+                            nFlags |= MSG_OBJECT_UPDATE_VISIBILITY;
                     }
                     else
                     {
-                        CSWVisibilityNode* pElement =
-                            pSubject->GetVisibleListElement(pPlayerCreature->m_objectId);
-                        if (pElement)
-                        {
-                            if (((pElement->m_flags >> 1) & 1) != pLast->m_bHeard ||
-                                (pElement->m_flags & 1) != pLast->m_bSeen ||
-                                ((pElement->m_flags >> 4) & 1) != pLast->m_bInvisible)
-                                nFlags |= MSG_OBJECT_UPDATE_VISIBILITY;
-                        }
-                        else
-                        {
-                            if (pLast->m_bHeard == 1 || pLast->m_bSeen == 1 ||
-                                pLast->m_bInvisible == 1)
-                                nFlags |= MSG_OBJECT_UPDATE_VISIBILITY;
-                        }
+                        if (pLast->m_bHeard == 1 || pLast->m_bSeen == 1 ||
+                            pLast->m_bInvisible == 1)
+                            nFlags |= MSG_OBJECT_UPDATE_VISIBILITY;
                     }
                 }
             }
@@ -542,7 +538,7 @@ int CSWSMessage::ComputeUpdateRequired(CSWSPlayer* pPlayer, CSWSObject* pObject,
         pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE ||
         pObject->m_objectType == CGameObject::OBJECT_TYPE_AREAOFEFFECTOBJECT)
     {
-        if (pLast->m_fAnimationSpeed != pObject->m_fAnimationSpeed ||
+        if (!(pLast->m_fAnimationSpeed == pObject->m_fAnimationSpeed) ||
             pLast->m_nAnimation != pObject->m_nAnimation)
             nFlags |= MSG_OBJECT_UPDATE_ANIMATION;
 
@@ -552,7 +548,9 @@ int CSWSMessage::ComputeUpdateRequired(CSWSPlayer* pPlayer, CSWSObject* pObject,
         if (fDx * fDx + fDy * fDy + fDz * fDz >= 0.01f)
             nFlags |= MSG_OBJECT_UPDATE_POSITION;
 
-        float fFacing = dot(pLast->m_orientation, pObject->m_orientation);
+        float fFacing = pLast->m_orientation.x * pObject->m_orientation.x
+                         + pLast->m_orientation.y * pObject->m_orientation.y
+                         + pLast->m_orientation.z * pObject->m_orientation.z;
         if (fFacing < 0.95f)
             nFlags |= MSG_OBJECT_UPDATE_ORIENTATION;
 
@@ -911,13 +909,25 @@ void CSWSMessage::WriteGameObjUpdate_UpdateAppearance(CSWSObject* pObject, CLast
         }
     }
 
-    if (pApp->m_nAppearanceType == pSnap->m_nAppearanceType &&
+    if (!(pApp->m_nAppearanceType == pSnap->m_nAppearanceType &&
         pApp->m_nGender == pSnap->m_nGender &&
         pApp->m_nPhenotype == pSnap->m_nPhenotype &&
         pApp->m_nColorSkin == pSnap->m_nColorSkin &&
         pApp->m_nColorHair == pSnap->m_nColorHair &&
         pApp->m_nColorTattoo1 == pSnap->m_nColorTattoo1 &&
-        pApp->m_nColorTattoo2 == pSnap->m_nColorTattoo2)
+        pApp->m_nColorTattoo2 == pSnap->m_nColorTattoo2))
+    {
+        WriteGameObjUpdate_WriteInventorySlotDelete(pCreature, MSG_SLOT_BODY);
+        WriteGameObjUpdate_WriteInventorySlotDelete(pCreature, MSG_SLOT_HEAD);
+
+        pItem = static_cast<CSWSItem*>(pCreature->m_pInventory->GetItemInSlot(MSG_SLOT_HEAD));
+        if (pItem)
+            WriteGameObjUpdate_WriteInventorySlotAdd(pCreature, pItem, MSG_SLOT_HEAD);
+        pItem = static_cast<CSWSItem*>(pCreature->m_pInventory->GetItemInSlot(MSG_SLOT_BODY));
+        if (pItem)
+            WriteGameObjUpdate_WriteInventorySlotAdd(pCreature, pItem, MSG_SLOT_BODY);
+    }
+    else
     {
         if (pApp->m_itemId[1].m_a != pSnap->m_itemId[1].m_a)
         {
@@ -943,18 +953,6 @@ void CSWSMessage::WriteGameObjUpdate_UpdateAppearance(CSWSObject* pObject, CLast
                 aSlots.Add(MSG_SLOT_HEAD);
             }
         }
-    }
-    else
-    {
-        WriteGameObjUpdate_WriteInventorySlotDelete(pCreature, MSG_SLOT_BODY);
-        WriteGameObjUpdate_WriteInventorySlotDelete(pCreature, MSG_SLOT_HEAD);
-
-        pItem = static_cast<CSWSItem*>(pCreature->m_pInventory->GetItemInSlot(MSG_SLOT_HEAD));
-        if (pItem)
-            WriteGameObjUpdate_WriteInventorySlotAdd(pCreature, pItem, MSG_SLOT_HEAD);
-        pItem = static_cast<CSWSItem*>(pCreature->m_pInventory->GetItemInSlot(MSG_SLOT_BODY));
-        if (pItem)
-            WriteGameObjUpdate_WriteInventorySlotAdd(pCreature, pItem, MSG_SLOT_BODY);
     }
 
     int64_t nOff;
@@ -1189,8 +1187,8 @@ void CSWSMessage::WriteGameObjUpdate_UpdateObject(CSWSPlayer* pPlayer, CSWSObjec
         CExoArrayList<unsigned short> ids;
         VisualEffectChange change;
 
-        int nObjectFxCount = pObject->m_visualEffects.m_count;
         int nLastFxCount = pLast->m_visualEffects.m_count;
+        int nObjectFxCount = pObject->m_visualEffects.m_count;
 
         for (int i = 0; i < nObjectFxCount; i++)
         {
@@ -1438,8 +1436,8 @@ void CSWSMessage::WriteGameObjUpdate_UpdateObject(CSWSPlayer* pPlayer, CSWSObjec
             unsigned short nState1 = pCreature->m_nAIState;
             unsigned int nState3 = pCreature->m_activityFlags;
             int nState4 = pCreature->m_bCombatState;
-            unsigned char nState5 = pCreature->m_stealthMode;
             unsigned char nState2 = pCreature->m_nAIStateAction;
+            unsigned char nState5 = pCreature->m_stealthMode;
             int nState6 = pCreature->m_bStealthNoAnimation;
 
             int nAIState = 2;
@@ -3032,18 +3030,6 @@ int CSWSMessage::SendServerToPlayerChatMessage(unsigned char nChatVolume,
         SendServerToPlayerChat_ServerTell(nTellPlayerId, sText);
         return 1;
 
-    case MSG_CHAT_PARTY:  // fan out to every member of the speaker's faction.
-    {
-        CSWSFaction* pFaction = g_pAppManager->m_pServerExoApp
-                                    ->GetClientObjectByObjectId(speakerId)
-                                    ->GetGameObject()
-                                    ->AsSWSCreature()
-                                    ->GetFaction();
-        if (pFaction != 0)
-            pFaction->SendChatMessage(speakerId, sText);
-        return 1;
-    }
-
     case MSG_CHAT_SILENT_TALK:
     {
         CGameObject* pObject;
@@ -3068,6 +3054,18 @@ int CSWSMessage::SendServerToPlayerChatMessage(unsigned char nChatVolume,
 
     default:
         return 0;
+
+    case MSG_CHAT_PARTY:  // fan out to every member of the speaker's faction.
+    {
+        CSWSFaction* pFaction = g_pAppManager->m_pServerExoApp
+                                    ->GetClientObjectByObjectId(speakerId)
+                                    ->GetGameObject()
+                                    ->AsSWSCreature()
+                                    ->GetFaction();
+        if (pFaction != 0)
+            pFaction->SendChatMessage(speakerId, sText);
+        return 1;
+    }
     }
 }
 
@@ -3569,7 +3567,7 @@ int CSWSMessage::SendServerToPlayerJournalFullUpdate(CSWSPlayer* pPlayer)
                     break;
             }
 
-            if (j >= nJournalCount)
+            if (!(j < nJournalCount))
                 continue;
 
             WriteWORD(nFlags, 16);
@@ -4146,7 +4144,7 @@ int CSWSMessage::SendServerToPlayerJournalAddWorld(CSWSPlayer* pPlayer, int nId,
     unsigned char* pMsg;
     int nTitleLen = sTitle.GetLength();
     int nTextLen = sText.GetLength();
-    unsigned int nSize = nTitleLen + 12 + nTextLen;
+    unsigned int nSize = nTitleLen + nTextLen + 12;
 
     CreateWriteMessage(nSize, MSG_PLAYERID_ALL_CLIENTS, 1);
     WriteINT(nId, 32);
@@ -4429,7 +4427,7 @@ int CSWSMessage::SendServerToPlayerPlayerList_All(CSWSPlayer* pPlayer)
             CResRef resPortrait;
 
             unsigned short nPortraitId;
-            int bFound = 0;
+            bool bFound = 0;
             CSWSCreature* pCreature =
                 g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(characterId);
             if (pCreature != 0)
@@ -4506,10 +4504,10 @@ int CSWSMessage::SendServerToPlayerDebugInfo_Creature(CSWSPlayer* pPlayer,
     WriteINT(pCreature->m_aiLevel, 32);
     WriteFLOAT(pCreature->m_pStats->m_fChallengeRating, 1.0f, 32);
 
-    if (pCreature->GetArea() != 0)
-        WriteCExoString(static_cast<CSWSArea*>(pCreature->GetArea())->m_sDebugName, 32);
-    else
+    if (pCreature->GetArea() == 0)
         WriteCExoString(CExoString(""), 32);
+    else
+        WriteCExoString(static_cast<CSWSArea*>(pCreature->GetArea())->m_sDebugName, 32);
 
     unsigned int nEquippedMask = 0;
 #if KOTOR1  // K1: 18 equipment slots
@@ -4778,7 +4776,6 @@ int CSWSMessage::SendServerToPlayerArea_ClientArea(CSWSPlayer* pPlayer, CSWSArea
                                                    float fY, float fZ, const Vector& vFacing,
                                                    int bFlag)
 {
-    int i;
     unsigned char* pMsg;
     unsigned int nSize;
     CSWSModule* pModule = g_pAppManager->m_pServerExoApp->GetModule();
@@ -4799,6 +4796,7 @@ int CSWSMessage::SendServerToPlayerArea_ClientArea(CSWSPlayer* pPlayer, CSWSArea
     if (pPlayer->m_nAreaTransitionBMP >= g_pRules->m_p2DArrays->m_pAreaTransition->m_nRows)
         pPlayer->SetAreaTransitionBMP(0, "");
 
+    int i;
     if (pPlayer->m_nAreaTransitionBMP != 0)
     {
         WriteBYTE(static_cast<unsigned char>(pPlayer->m_nAreaTransitionBMP), 8);
@@ -5439,7 +5437,7 @@ int CSWSMessage::SendServerToPlayerCharList(CSWSPlayer* pPlayer)
         {
             g_pExoResMan->AddResourceDirectory(sVaultDir);
 
-            for (i = 0; i < vaultFiles.m_count; i++)
+            for (int64_t i = 0; i < vaultFiles.m_count; i++)
             {
                 sCharName = vaultFiles.m_pArray[i];
                 sCharName = sCharName.SubString(
@@ -6564,8 +6562,11 @@ unsigned int CSWSMessage::SelectCategoryForGameObject(CGameObject* pGameObject, 
 CSWSPlayerLUOSortedObjectList* CSWSMessage::SortObjectsForGameObjectUpdate(
     CSWSPlayer* pPlayer, CSWSObject* pObject, CGameObjectArray* pArray, int* pnCount)
 {
-    CSWSPlayerLUOSortedObjectList* pSorted = 0;
     int nCount = 0;
+    int nCapacity = 0;
+    CSWSPlayerLUOSortedObjectList* pSorted = 0;
+    unsigned long long objectId;
+    CGameObject* pGameObject = 0;
 
     CSWSArea* pArea = 0;
     if (pObject != 0)
@@ -6606,12 +6607,9 @@ CSWSPlayerLUOSortedObjectList* CSWSMessage::SortObjectsForGameObjectUpdate(
 
     if (bHaveBase)
     {
-        unsigned long long objectId;
-        CGameObject* pGameObject = 0;
-        int nCapacity = 0;
         for (int nMore = pArea->GetFirstObjectInArea(objectId); nMore == 1; nMore = pArea->GetNextObjectInArea(objectId))
         {
-            if (CGameObjectArray::SUCCESS != pArray->GetGameObject(objectId, &pGameObject))
+            if (pArray->GetGameObject(objectId, &pGameObject) != CGameObjectArray::SUCCESS)
                 continue;
             if (pGameObject == 0)
                 continue;
@@ -6623,7 +6621,8 @@ CSWSPlayerLUOSortedObjectList* CSWSMessage::SortObjectsForGameObjectUpdate(
             // The trailing + z*z is real. The range is measured in 2D but the expression is
             // 3-D, so z is 0 and the term adds nothing.
             float fDZ = 0.0f;
-            float fDistanceSquared = fDX * fDX + fDY * fDY + fDZ * fDZ;
+            float fDistanceSquared = fDX * fDX + fDY * fDY;
+            fDistanceSquared += fDZ * fDZ;
 
             float fRange;
             if (pObject->AsSWSCreature() != 0)
@@ -6642,7 +6641,7 @@ CSWSPlayerLUOSortedObjectList* CSWSMessage::SortObjectsForGameObjectUpdate(
 
 #if KOTOR1  // K1: no ForceAlwaysUpdate override
             int bKeep = 1;
-            if (fDistanceSquared >= fRange * fRange)
+            if ((fDistanceSquared < fRange * fRange) == 0)
                 bKeep = pPlayer->GetLastUpdateObject(pObject->m_objectId) != 0;
 #else
             int nAlwaysSend = 0;
@@ -6661,12 +6660,6 @@ CSWSPlayerLUOSortedObjectList* CSWSMessage::SortObjectsForGameObjectUpdate(
                     nCapacity = nCount + 32;
                     CSWSPlayerLUOSortedObjectList* pNew =
                         new CSWSPlayerLUOSortedObjectList[nCapacity];
-                    for (int i = 0; i < nCapacity; i++)
-                    {
-                        pNew[i].m_objectId = OBJECT_INVALID;
-                        pNew[i].m_fDistance = 0.0f;
-                        pNew[i].m_nCategory = 0;
-                    }
                     if (nCount > 0)
                     {
                         for (int i = 0; i < nCount; i++)
@@ -6712,16 +6705,17 @@ void CSWSMessage::DeleteLastUpdateObjectsInOtherAreas(CSWSPlayer* pPlayer)
     CSWSObject* pPlayerObject = pPlayer->GetGameObject();
 
     CGameObjectArray* pArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
+    CExoLinkedListNode* pPos;
     if (pArray == 0)
         return;
 
-    CExoLinkedListNode* pPos = pPlayer->m_pLastUpdateObjectList->m_pInternal->m_pHead;
+    pPos = pPlayer->m_pLastUpdateObjectList->m_pInternal->m_pHead;
     while (pPos != 0)
     {
         CLastUpdateObject* pLast = static_cast<CLastUpdateObject*>(
             pPlayer->m_pLastUpdateObjectList->GetAtPos(pPos));
 
-        if (pPlayerObject != 0 && pLast->m_objectId == pPlayerObject->m_objectId)
+        if (!(pPlayerObject == 0) && pLast->m_objectId == pPlayerObject->m_objectId)
         {
             pLast->m_bTouchedThisFrame = 0;
             pPlayer->m_pLastUpdateObjectList->GetNext(pPos);
@@ -6779,10 +6773,11 @@ void CSWSMessage::DeleteLastUpdateObjectsForObject(CSWSPlayer* pPlayer, unsigned
     CSWSObject* pPlayerObject = pPlayer->GetGameObject();
 
     CGameObjectArray* pArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
+    CExoLinkedListNode* pPos;
     if (pArray == 0)
         return;
 
-    CExoLinkedListNode* pPos = pPlayer->m_pLastUpdateObjectList->m_pInternal->m_pHead;
+    pPos = pPlayer->m_pLastUpdateObjectList->m_pInternal->m_pHead;
     while (pPos != 0)
     {
         CLastUpdateObject* pLast = pPlayer->m_pLastUpdateObjectList->GetAtPos(pPos);
@@ -7010,10 +7005,10 @@ int CSWSMessage::WriteGameObjUpdate_PartyAIState(CSWSPlayer* pPlayer)
         {
             for (i = 0; i < nMembers; i++)
             {
+                CGameObject* pGameObject;
                 if (paMembers[i] == pPlayerObject->m_objectId)
                     continue;
 
-                CGameObject* pGameObject;
                 if (CGameObjectArray::SUCCESS !=
                     pArray->GetGameObject(paMembers[i], &pGameObject))
                     continue;
@@ -7138,7 +7133,7 @@ void CSWSMessage::WriteRepositoryUpdate(CSWSPlayer* pPlayer, CSWSObject* pObject
             pUpdateItem = pInventory->ItemListGetUpdateItem(pNode, nList);
         }
 
-        if (nItem < 0)
+        if (!(nItem >= 0))
         {
             // The client still believes in items the repository no longer has.
             WriteCHAR('G', 8);
@@ -7503,7 +7498,7 @@ void CSWSMessage::WriteGameObjUpdate_PlayerUpdate(CSWSPlayer* pPlayer,
     // This group is write-only and constant. It reads nothing and ships four literal zero words.
     if (nMask & MSG_PLAYER_UPDATE_MEMORIZED_SPELLS)
     {
-        for (unsigned char nClass = 0; nClass != 2; nClass++)
+        for (unsigned char nClass = 0; nClass < 2; nClass++)
         {
             WriteWORD(0, 16);
             WriteWORD(0, 16);
@@ -7536,15 +7531,17 @@ void CSWSMessage::WriteGameObjUpdate_PlayerUpdate(CSWSPlayer* pPlayer,
 
         WriteBYTE(nCount, 8);
 
-        for (unsigned char nClass = 0; nClass < pCreature->m_pStats->m_numClasses; nClass++)
-        {
-            if (bChanged[nClass])
+        if (pCreature->m_pStats->m_numClasses > 0) {
+            for (unsigned char nClass = 0; nClass < pCreature->m_pStats->m_numClasses; nClass++)
             {
-                WriteBYTE(nClass, 8);
-                WriteWORD(nFields[nClass], 16);
+                if (bChanged[nClass])
+                {
+                    WriteBYTE(nClass, 8);
+                    WriteWORD(nFields[nClass], 16);
 
-                if (nFields[nClass] & kClassFieldSpellUsesLeft)
-                    WriteBYTE(pCreature->m_pStats->GetSpellsPerDayLeft(nClass, 0), 8);
+                    if (nFields[nClass] & kClassFieldSpellUsesLeft)
+                        WriteBYTE(pCreature->m_pStats->GetSpellsPerDayLeft(nClass, 0), 8);
+                }
             }
         }
 
@@ -7779,9 +7776,9 @@ void CSWSMessage::WriteGameObjUpdate_PlayerUpdate(CSWSPlayer* pPlayer,
                 }
 
                 // Two action types carry a spell id.
-                if (pCreature->m_actionQueue[nSlot].m_nActionId == AQACTION_ITEM_CAST_SPELL)
+                if (pCreature->m_actionQueue[nSlot].m_nActionId == AQACTION_CAST_SPELL)
                     WriteDWORD(pCreature->m_actionQueue[nSlot].m_nSpellId, 32);
-                else if (pCreature->m_actionQueue[nSlot].m_nActionId == AQACTION_CAST_SPELL)
+                else if (pCreature->m_actionQueue[nSlot].m_nActionId == AQACTION_ITEM_CAST_SPELL)
                     WriteDWORD(pCreature->m_actionQueue[nSlot].m_nSpellId, 32);
             }
         }
@@ -7802,7 +7799,7 @@ void CSWSMessage::WriteGameObjUpdate_PlayerUpdate(CSWSPlayer* pPlayer,
             int bFound = 0;
             for (j = 0; j < pCreature->m_visibilityList.m_count; j++)
             {
-                if (pCreature->m_visibilityList.m_pArray[j]->m_objectId == pNode->m_objectId)
+                if (pNode->m_objectId == pCreature->m_visibilityList.m_pArray[j]->m_objectId)
                 {
                     bFound = 1;
                     break;
@@ -8004,7 +8001,7 @@ void CSWSMessage::StoreValuesInLastPlayerUpdateObject(CSWSPlayer* pPlayer,
     {
         pLast->ClearKnownSpells();
 
-        for (nClass = 0; nClass != 2; nClass++)
+        for (nClass = 0; nClass < 2; nClass++)
             for (unsigned char i = 0;
                  i < pCreature->m_pStats->GetNumberKnownSpells(nClass, 0); i++)
                 pLast->AddKnownSpell(nClass, 0,
@@ -8144,7 +8141,26 @@ void CSWSMessage::WriteGameObjUpdate_MajorGUIPanels(CSWSPlayer* pPlayer)
     unsigned long long nContainerId = pPlayer->m_pContainerGUI->m_objectId;
 #if KOTOR1  // K1: in the intro module with the party panel up, the slots are the equip-screen NPC's
     CSWSObject* pSubject = pObject;
-    if (nContainerId == CGameObjectArray::INVALIDOBJID)
+    if (nContainerId != CGameObjectArray::INVALIDOBJID)
+    {
+        CGameObject* pContainer;
+        if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(nContainerId,
+                                                                           &pContainer)
+            == CGameObjectArray::SUCCESS)
+        {
+            if (pContainer->m_objectType == CGameObject::OBJECT_TYPE_ITEM)
+                pRepository = pContainer->AsSWSItem()->m_pItemRepository;
+            if (pContainer->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
+                pRepository = pContainer->AsSWSPlaceable()->m_pItemRepository;
+
+#ifdef K2_FIX_ENGINE_BUGS
+            if (pRepository != 0)
+#endif
+            WriteRepositoryUpdate(pPlayer, pObject, pRepository,
+                                  pPlayer->m_pInventoryGUI->m_pInventory, 0, 'C');
+        }
+    }
+    else
     {
         unsigned long long oidPlayer = pPlayer->m_oidSWSObject;
         int bSwapped;
@@ -8180,16 +8196,16 @@ void CSWSMessage::WriteGameObjUpdate_MajorGUIPanels(CSWSPlayer* pPlayer)
             UpdateLastUpdateInventory(pPlayer, nSlot);
 
             unsigned int nSlotFlag = 1 << nSlot;
-            if (pSubject->AsSWSCreature()->m_pInventory->GetItemInSlot(nSlotFlag) != 0)
-            {
-                aChangedSlots.Add(nSlotFlag);
-            }
-            else
+            if (pSubject->AsSWSCreature()->m_pInventory->GetItemInSlot(nSlotFlag) == 0)
             {
                 WriteCHAR('G', 8);
                 WriteCHAR('I', 8);
                 WriteCHAR('D', 8);
                 WriteDWORD(nSlotFlag, 32);
+            }
+            else
+            {
+                aChangedSlots.Add(nSlotFlag);
             }
         }
 
@@ -8212,25 +8228,6 @@ void CSWSMessage::WriteGameObjUpdate_MajorGUIPanels(CSWSPlayer* pPlayer)
         {
             pPlayer->m_oidSWSObject = oidPlayer;
             pSubject = pObject;
-        }
-    }
-    else
-    {
-        CGameObject* pContainer;
-        if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(nContainerId,
-                                                                           &pContainer)
-            == CGameObjectArray::SUCCESS)
-        {
-            if (pContainer->m_objectType == CGameObject::OBJECT_TYPE_ITEM)
-                pRepository = pContainer->AsSWSItem()->m_pItemRepository;
-            if (pContainer->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
-                pRepository = pContainer->AsSWSPlaceable()->m_pItemRepository;
-
-#ifdef K2_FIX_ENGINE_BUGS
-            if (pRepository != 0)
-#endif
-            WriteRepositoryUpdate(pPlayer, pObject, pRepository,
-                                  pPlayer->m_pInventoryGUI->m_pInventory, 0, 'C');
         }
     }
 

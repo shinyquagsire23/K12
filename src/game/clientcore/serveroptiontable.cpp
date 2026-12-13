@@ -18,9 +18,9 @@ CServerInfo::CServerInfo()
     m_bPauseAndPlay = 1;
     m_bTutorialModule = 0;
     m_bReserved1 = 0;
-    m_bReserved2 = 0;
     m_bWarnPlayersOnShutdown = 1;
     m_difficultyLevel = 2;
+    m_bReserved2 = 0;
 
     m_Options[0].m_szCategory = "Undefined";
     m_Options[0].m_szName     = "UndefinedOption";

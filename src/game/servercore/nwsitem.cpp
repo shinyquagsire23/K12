@@ -243,8 +243,8 @@ void CSWSItem::SetPossessor(unsigned long long newOwnerId, int a, int b, unsigne
         }
     }
 
-    unsigned long long oidCreatureB = CGameObjectArray::INVALIDOBJID;
     unsigned long long oidPlaceableB = CGameObjectArray::INVALIDOBJID;
+    unsigned long long oidCreatureB = CGameObjectArray::INVALIDOBJID;
 
     if (newOwnerId != CGameObjectArray::INVALIDOBJID)
     {
@@ -593,8 +593,8 @@ int CItemRepository::AddItem(CSWSItem** ppItem, int bStack, int nPossessor, int 
 
         // nIndex is where the newcomer goes; bFound says whether the scan below actually picked a
         // position (the party branch needs both, the plain branch ignores them and passes 0).
-        int nIndex = 0;
         int bFound = 0;
+        int nIndex = 0;
         if (bStack == 1)
         {
             // Stacking requested: one pass looks for both a merge partner and the sort position.
@@ -602,60 +602,61 @@ int CItemRepository::AddItem(CSWSItem** ppItem, int bStack, int nPossessor, int 
             // the merge test keeps running over every remaining entry.
             for (i = 0; i < m_aItems.m_count; i++)
             {
-                CSWSItem* pCur =
-                    g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(m_aItems.m_pArray[i]);
-                if (pCur == 0)
-                    continue;
-                if (m_bPartyInventory && bFound == 0)
+                unsigned long long oidCur = m_aItems.m_pArray[i];
+                CSWSItem* pCur = g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(oidCur);
+                if (pCur != 0)
                 {
-                    pCur->m_localizedName.GetString(nLanguage, &sSortName, 0);
-                    unsigned int nBaseItem = (*ppItem)->m_baseItem;
-                    if (nBaseItem < static_cast<unsigned int>(pCur->m_baseItem) ||
-                        (nBaseItem == static_cast<unsigned int>(pCur->m_baseItem) && sName < sSortName))
+                    if (m_bPartyInventory && bFound == 0)
                     {
-                        bFound = 1;
-                        nIndex = i;
+                        pCur->m_localizedName.GetString(nLanguage, &sSortName, 0);
+                        unsigned int nBaseItem = (*ppItem)->m_baseItem;
+                        if (nBaseItem < static_cast<unsigned int>(pCur->m_baseItem) ||
+                            (nBaseItem == static_cast<unsigned int>(pCur->m_baseItem) && sName < sSortName))
+                        {
+                            bFound = 1;
+                            nIndex = i;
+                        }
+                        else
+                        {
+                            bFound = 0;
+                        }
                     }
-                    else
+                    if (pCur->m_baseItem != (*ppItem)->m_baseItem ||
+                        pCur->m_nModelVariation != (*ppItem)->m_nModelVariation)
+                        continue;
+                    if (pCur->MergeItem(*ppItem) == 1)
                     {
-                        bFound = 0;
-                    }
-                }
-                if (pCur->m_baseItem != (*ppItem)->m_baseItem ||
-                    pCur->m_nModelVariation != (*ppItem)->m_nModelVariation)
-                    continue;
-                if (pCur->MergeItem(*ppItem) == 1)
-                {
-                    // Absorbed: the incoming item is gone, so the client is told to drop it and
-                    // *ppItem is re-pointed at the survivor.
-                    CSWSPlayer* pPlayer = 0;
-                    if (pObject != 0)
-                    {
-                        if (pObject->m_objectType == CGameObject::OBJECT_TYPE_CREATURE)
-                            pPlayer = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(
-                                m_objectId);
-                        else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_ITEM)
-                            pPlayer = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(
-                                pObject->AsSWSItem()->m_possessorId);
-                        if (pPlayer != 0)
-                            g_pAppManager->m_pServerExoApp->GetSWSMessage()
-                                ->SendServerPlayerItemUpdate_DestroyItem(pPlayer,
-                                                                        (*ppItem)->m_objectId);
-                    }
-                    delete *ppItem;
-                    *ppItem = pCur;
-                    pCur->SetPossessor(pCur->m_possessorId, nPossessor, nPossessor, OBJECT_INVALID);
+                        // Absorbed: the incoming item is gone, so the client is told to drop it and
+                        // *ppItem is re-pointed at the survivor.
+                        CSWSPlayer* pPlayer = 0;
+                        if (pObject != 0)
+                        {
+                            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_CREATURE)
+                                pPlayer = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(
+                                    m_objectId);
+                            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_ITEM)
+                                pPlayer = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(
+                                    pObject->AsSWSItem()->m_possessorId);
+                            if (pPlayer != 0)
+                                g_pAppManager->m_pServerExoApp->GetSWSMessage()
+                                    ->SendServerPlayerItemUpdate_DestroyItem(pPlayer,
+                                                                            (*ppItem)->m_objectId);
+                        }
+                        delete *ppItem;
+                        *ppItem = pCur;
+                        pCur->SetPossessor(pCur->m_possessorId, nPossessor, nPossessor, OBJECT_INVALID);
 #if KOTOR1  // K1 also flags the grown stack unseen
-                    if (bNew)
-                    {
-                        (*ppItem)->m_flags |= CSWSItem::FLAG_NEW_ITEM;
-                        m_nNewItemCount++;
-                    }
+                        if (bNew)
+                        {
+                            (*ppItem)->m_flags |= CSWSItem::FLAG_NEW_ITEM;
+                            m_nNewItemCount++;
+                        }
 #else
-                    if (bNew)
-                        m_nNewItemCount++;
+                        if (bNew)
+                            m_nNewItemCount++;
 #endif
-                    return 1;
+                        return 1;
+                    }
                 }
             }
         }
@@ -669,8 +670,8 @@ int CItemRepository::AddItem(CSWSItem** ppItem, int bStack, int nPossessor, int 
             {
                 for (i = 0; i < m_aItems.m_count; i++)
                 {
-                    CSWSItem* pCur =
-                        g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(m_aItems.m_pArray[i]);
+                    unsigned long long oidCur = m_aItems.m_pArray[i];
+                    CSWSItem* pCur = g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(oidCur);
                     if (m_bPartyInventory && pCur != 0)
                     {
                         pCur->m_localizedName.GetString(nLanguage, &sSortName, 0);
@@ -1025,7 +1026,7 @@ void CSWSItem::UpdateUsedActiveProperties()
             nChanged |= static_cast<unsigned char>(1 << j);
     }
 
-    if (nChanged == 0 && nUsedMask == m_nUsedActivePropertyMask)
+    if (nUsedMask == m_nUsedActivePropertyMask && nChanged == 0)
         return;
 
     m_nUsedActivePropertyMask = nUsedMask;
@@ -1085,28 +1086,31 @@ void CSWSItem::AddUpgrade(CSWSItem* pUpgrade, unsigned int nSlot)
 
 void CSWSItem::RemoveUpgrade(CSWSItem* pUpgrade, unsigned int nSlot)
 {
+    int i;
     int nUpg = pUpgrade->m_nPassiveProperties;
-    int nNew = m_nPassiveProperties - nUpg;
+    int nCount = m_nPassiveProperties;
+    int nNew = nCount - nUpg;
 #ifdef K2_FIX_ENGINE_BUGS
-    CSWItemProperty* pNew = new CSWItemProperty[m_nPassiveProperties];
+    CSWItemProperty* pNew = new CSWItemProperty[nCount];
 #else
     CSWItemProperty* pNew = new CSWItemProperty[nNew];
 #endif
 
     int n = 0;
-    for (int i = 0; i < m_nPassiveProperties; i++)
+    for (i = 0; i < nCount; i++)
     {
+        CSWItemProperty* pProperty = &m_pPassiveProperties[i];
         int bFromSlot = 0;
-        if (nUpg > 0)
+        for (int k = 0; k < nUpg; k++)
         {
-            for (int k = 0; k < nUpg; k++)
-            {
-                if (m_pPassiveProperties[i].m_nPropUpgrade == nSlot + 1)
-                    bFromSlot = 1;
-            }
+            if (pProperty->m_nPropUpgrade == nSlot + 1)
+                bFromSlot = 1;
         }
         if (bFromSlot == 0)
-            pNew[n++] = m_pPassiveProperties[i];
+        {
+            memcpy(&pNew[n], pProperty, sizeof(CSWItemProperty));
+            n++;
+        }
     }
 #ifdef K2_FIX_ENGINE_BUGS
     nNew = n;
@@ -1362,13 +1366,13 @@ unsigned char CSWSItem::GetUpgradableType(C2DA* pTable)
         switch (nValue)
         {
         case UPGRADE_TYPE_CRYSTAL: nType = UPGRADABLE_TYPE_LIGHTSABER; break;
-        case UPGRADE_TYPE_VIBRATION_CELL: case UPGRADE_TYPE_DURASTEEL_ALLOY:
-        case UPGRADE_TYPE_ENERGY_PROJECTOR:
-            nType = UPGRADABLE_TYPE_MELEE;
-            break;
         case UPGRADE_TYPE_SCOPE: case UPGRADE_TYPE_ENERGY_CELL: case UPGRADE_TYPE_BEAM_SPLITTER:
         case UPGRADE_TYPE_HAIR_TRIGGER:
             nType = UPGRADABLE_TYPE_RANGED;
+            break;
+        case UPGRADE_TYPE_VIBRATION_CELL: case UPGRADE_TYPE_DURASTEEL_ALLOY:
+        case UPGRADE_TYPE_ENERGY_PROJECTOR:
+            nType = UPGRADABLE_TYPE_MELEE;
             break;
         case UPGRADE_TYPE_ARMOR_REINFORCEMENT: case UPGRADE_TYPE_MESH_UNDERLAY:
             nType = UPGRADABLE_TYPE_ARMOR;
@@ -1409,12 +1413,12 @@ unsigned char CSWSItem::GetUpgradableType(C2DA* pTable)
     if (nCategory == ITEM_TYPE_DOUBLE_WEAPON || nCategory == ITEM_TYPE_SHORT_BLADE ||
         nCategory == ITEM_TYPE_LONG_BLADE)
         return UPGRADABLE_TYPE_MELEE;
-    if (nCategory == ITEM_TYPE_PISTOL || nCategory == ITEM_TYPE_RIFLE ||
-        nCategory == ITEM_TYPE_HEAVY_WEAPON)
-        return UPGRADABLE_TYPE_RANGED;
     if (nCategory == ITEM_TYPE_DOUBLE_LIGHTSABER || nCategory == ITEM_TYPE_SHORT_LIGHTSABER ||
         nCategory == ITEM_TYPE_LIGHTSABER)
         return UPGRADABLE_TYPE_LIGHTSABER;
+    if (nCategory == ITEM_TYPE_PISTOL || nCategory == ITEM_TYPE_RIFLE ||
+        nCategory == ITEM_TYPE_HEAVY_WEAPON)
+        return UPGRADABLE_TYPE_RANGED;
     if (nCategory >= ITEM_TYPE_ARMOR_CLASS_4 && nCategory <= ITEM_TYPE_JEDI_ROBE)
         return UPGRADABLE_TYPE_ARMOR;
     return UPGRADABLE_TYPE_NONE;
@@ -2265,10 +2269,10 @@ void CSWSItem::AddDamageProperties(CExoString& sOut)
             {
                 unsigned short nSubType = pProp->m_subType;
                 unsigned short nValue = pProp->m_costTableValue;
+                int nAmount;
                 if (GetExistsHigherValuedProperty(ITEM_PROPERTY_DAMAGE_REDUCTION, nSubType, nValue) == 0)
                 {
                     char szName[64];
-                    int nAmount;
                     GetPropertyStrings(ITEM_PROPERTY_DAMAGE_REDUCTION, nSubType, nValue, PROPERTY_PARAM_NONE, d1, d2, d3, d4, 0);
                     static_cast<void>(sscanf(d2.CStr(), "%s +%d", szName, &nAmount));
                     sValue.Format(const_cast<char*>("%d"), nAmount);
@@ -2282,8 +2286,8 @@ void CSWSItem::AddDamageProperties(CExoString& sOut)
     if (GetPropertyByTypeExists(ITEM_PROPERTY_DAMAGE_BONUS, 0))
     {
         int nMin = 0;
-        int nMax = 0;
         int bFound = 0;
+        int nMax = 0;
         for (int i = 0; i < m_nPassiveProperties; i++)
         {
             CSWItemProperty* pProp = &m_pPassiveProperties[i];
@@ -2892,8 +2896,8 @@ void CSWSItem::AddMiscellaneousProperties(CExoString& sOut)
 #if !KOTOR1  // K1 renders 0x37 / 0x38 one property at a time in the switch below
     if (GetPropertyByTypeExists(ITEM_PROPERTY_BLASTER_BOLT_DEFLECT_INCREASE, 0) || GetPropertyByTypeExists(ITEM_PROPERTY_BLASTER_BOLT_DEFLECT_DECREASE, 0))
     {
-        int nSum = 0;
         int bFirst = 0;
+        int nSum = 0;
         for (i = 0; i < m_nPassiveProperties; i++)
         {
             CSWItemProperty* pProp = &m_pPassiveProperties[i];
@@ -3475,10 +3479,6 @@ unsigned short CSWSItem::GetUsedActivePropertyUsesLeft(unsigned char nIndex)
         if (m_nCharges < 1)
             return 0;
         return static_cast<unsigned short>(m_nCharges / 2);
-    case IPRP_CHARGECOST_1_CHARGE_PER_USE:
-        if (static_cast<unsigned char>(pProp->m_bUseable) == 0)
-            return 0;
-        return static_cast<unsigned short>(m_nCharges > 0 ? m_nCharges : 0);
     case IPRP_CHARGECOST_1_USE_PER_DAY:
     case IPRP_CHARGECOST_2_USES_PER_DAY:
     case IPRP_CHARGECOST_3_USES_PER_DAY:
@@ -3493,6 +3493,13 @@ unsigned short CSWSItem::GetUsedActivePropertyUsesLeft(unsigned char nIndex)
     case IPRP_CHARGECOST_1_PER_4_MINUTES:
     case IPRP_CHARGECOST_1_PER_5_MINUTES:
         return static_cast<unsigned char>(pProp->m_bUseable) != 0;
+    case IPRP_CHARGECOST_1_CHARGE_PER_USE:
+        if (static_cast<unsigned char>(pProp->m_bUseable) == 0)
+            return 0;
+        if (m_nCharges > 0)
+            return static_cast<unsigned short>(m_nCharges);
+        else
+            return 0;
     }
     return 0;
 }

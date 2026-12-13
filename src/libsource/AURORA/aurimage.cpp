@@ -357,11 +357,10 @@ unsigned char* ImageDecode(unsigned char* pSrc, int nWidth, int nHeight, unsigne
         return pBuffer;
     for (unsigned int y = 0; y < static_cast<unsigned int>(nHeight); y++)
     {
-        int nRowOffset = y * nWidth * 2;
-        unsigned char* pRow = pSrc + nRowOffset;
+        int nRow = y * nWidth;
         for (int x = 0; x < nWidth; x++)
         {
-            unsigned int nIndex = pRow[x * 2] | (pRow[x * 2 + 1] << 8);
+            unsigned int nIndex = pSrc[(nRow + x) * 2] | (pSrc[(nRow + x) * 2 + 1] << 8);
 #ifdef K2_FIX_ENGINE_BUGS
             *pOut++ = nIndex < sizeof(aTable) / sizeof(aTable[0]) ? aTable[nIndex] : 0;
 #else
@@ -582,7 +581,8 @@ unsigned char* ImageGetSubImage(unsigned char* pData, int nWidth, int nHeight, i
     {
         for (x = 0; x < nSubWidth; x++)
         {
-            memcpy(pNew + (x + y * nSubWidth) * nBpp, pData + (nX + x + (nY + y) * nWidth) * nBpp, nBpp);  // idiom-exempt: runtime length
+            const unsigned char* pSrc = pData + (nX + x + (nY + y) * nWidth) * nBpp;
+            memcpy(pNew + (x + y * nSubWidth) * nBpp, pSrc, nBpp);  // idiom-exempt: runtime length
         }
     }
 
@@ -694,7 +694,7 @@ unsigned char* ImageScale(unsigned char* pData, int nSrcWidth, int nSrcHeight, i
 
         int nRemain = nRowWeight - nSrcWeight;
 #if !KOTOR1
-        if (nRowWeight < nSrcWeight)
+        if (!(nRowWeight >= nSrcWeight))
         {
             nSrcWeight -= nRowWeight;
             nRowWeight = nDestHeight;
@@ -761,8 +761,9 @@ unsigned char* ImageConvert32to16bit(unsigned char* pData, int nWidth, int nHeig
             unsigned char b1 = pSrc[1];
             unsigned char b2 = pSrc[2];
             unsigned char b3 = (nBpp == 3) ? 0xFF : pSrc[3];
+            unsigned char nHi = b0 & 0xF0;
             pNew[(y * nWidth + x) * 2] = (b2 & 0xF0) | (b3 >> 4);
-            pNew[(y * nWidth + x) * 2 + 1] = (b0 & 0xF0) | (b1 >> 4);
+            pNew[(y * nWidth + x) * 2 + 1] = nHi | (b1 >> 4);
         }
     }
     *pFormatOut = 9;

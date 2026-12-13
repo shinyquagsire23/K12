@@ -141,13 +141,15 @@ void CSWTrackFollower::OnDamage(int bApply) {
         }
     }
     m_hitPoints += m_hitPointAdjust;
-    if (m_hitPointAdjust >= 0) {
-        m_hitPoints = m_hitPoints < m_maxHitPoints ? m_hitPoints : m_maxHitPoints;
-    } else if (m_hitPoints <= 0) {
-        Die();
+    if (!(m_hitPointAdjust >= 0)) {
+        if (m_hitPoints <= 0) {
+            Die();
+        } else {
+            PlayAnimation(const_cast<char*>("damage"), 1.0f, 1);
+            PlayAnimation(const_cast<char*>("Ready_01"), 1.0f, AnimRun::kAnimQueue);
+        }
     } else {
-        PlayAnimation(const_cast<char*>("damage"), 1.0f, 1);
-        PlayAnimation(const_cast<char*>("Ready_01"), 1.0f, AnimRun::kAnimQueue);
+        m_hitPoints = m_hitPoints < m_maxHitPoints ? m_hitPoints : m_maxHitPoints;
     }
 }
 
@@ -214,8 +216,8 @@ void CSWTrackFollower::OnDeath(int a) {
     CResRef resSound = m_soundNames[0];
     if (resSound.IsValid()) {
         unsigned char nChannel = AsPlayer() == 0 ? 24 : 23;
-        unsigned char nVolume = resSound == const_cast<char*>("mgs_accelpad") ? CExoSound::CMAX_VOLUME : 100;
-        g_pExoSound->PlayOneShotSound(resSound, nChannel, 0, nVolume, 0.0f, 0.0f);
+        int bAccelPad = resSound == const_cast<char*>("mgs_accelpad");
+        g_pExoSound->PlayOneShotSound(resSound, nChannel, 0, bAccelPad ? CExoSound::CMAX_VOLUME : 100, 0.0f, 0.0f);
     }
 
     int i = m_models.m_count;
@@ -442,14 +444,14 @@ int CSWTrackFollower::AttachGuns(CAurObject* pModel) {
             if (nBankId < 0) {
                 char szMsg[128];
                 snprintff(szMsg, sizeof(szMsg), "CSWTrackFollower: Bank ID %d < 0.", nBankId);
-            } else if (nBankId >= m_gunBanks.m_count) {
+            } else if (!(nBankId >= m_gunBanks.m_count)) {
+                m_gunBanks.m_pArray[nBankId]->AddGun(pModel, parts.m_pData[i]);
+                nAttached++;
+            } else {
                 char szMsg[128];
                 snprintff(szMsg, sizeof(szMsg),
                           "CSWTrackFollower: Trying to attach gun to a non-existent bank ID: %d",
                           nBankId);
-            } else {
-                m_gunBanks.m_pArray[nBankId]->AddGun(pModel, parts.m_pData[i]);
-                nAttached++;
             }
         } else {
             char szMsg[128];
@@ -657,13 +659,14 @@ CSWTrackFollower::~CSWTrackFollower() {
 #if !KOTOR1 && !defined(K2_FIX_ENGINE_BUGS)  // K1: no wake latch
     g_adjustWake = 0;
 #endif
+    int i;
     int nModels = m_models.m_count;
-    for (int i = 0; i < nModels; i++)
-        delete m_models.m_pArray[i].pModel;
+    for (i = 0; i < nModels; i++)
+        delete m_models[i].pModel;
     m_models.SetSize(0);
     // The gun banks are freed only when the death path did not already do it (see OnDeath).
     if ((m_flags & FLAG_DEAD) == 0) {
-        for (int i = m_gunBanks.m_count - 1; i >= 0; i--) {
+        for (i = m_gunBanks.m_count - 1; i >= 0; i--) {
             CSWMGGunBank* pBank = m_gunBanks.m_pArray[i];
             if (pBank != 0) {
                 pBank->CSWMGGunBank::~CSWMGGunBank();
@@ -675,13 +678,15 @@ CSWTrackFollower::~CSWTrackFollower() {
     else {
         // A bank still finishing a gun's death outlives the follower, so its GunDie callback must
         // not reach back to it.
-        for (int i = m_gunBanks.m_count - 1; i >= 0; i--)
+        for (i = m_gunBanks.m_count - 1; i >= 0; i--)
             m_gunBanks.m_pArray[i]->m_pTrackFollower = 0;
     }
 #endif
-    if (m_pSounds[0] != 0) {
-        m_pSounds[0]->Stop();
-        delete m_pSounds[0];
+    for (i = 0; i < 1; i++) {
+        if (m_pSounds[i] != 0) {
+            m_pSounds[i]->Stop();
+            delete m_pSounds[i];
+        }
     }
     delete m_pTrack;
 }
@@ -831,16 +836,16 @@ CSWTrackFollower::CSWTrackFollower(CSWMiniGame* pMiniGame, unsigned int nObjectI
 #if !KOTOR1
     m_flags &= ~(FLAG_TRACK_PLAYING | FLAG_DEAD);
 #endif
+    m_sphereRadius = 0.0f;
     m_pMiniGame = pMiniGame;
     m_pTrack = 0;
     m_numLoops = 1;
-    m_sphereRadius = 0.0f;
 #if KOTOR1
     m_flags &= ~(FLAG_TRACK_PLAYING | FLAG_DEAD);
 #endif
     m_hitPoints = 100;
-    m_nBumpDamage = 0;
     m_fSpeed = 100.0f;
+    m_nBumpDamage = 0;
     m_invincibilityTimer = 0.0f;
     m_invincibility = 0.0f;
     m_nLastObstacleHitId = CSWMiniGameObjectArray::OBJECT_ID_NONE;
@@ -980,21 +985,19 @@ float ClosestDistanceBetweenSegments(const Vector& a1, const Vector& a2, const V
 // are reserved but left empty.
 CSWMiniPlayer::CSWMiniPlayer(CSWMiniGame* pMiniGame)
     : CSWTrackFollower(pMiniGame, 1)
-    , m_minSpeed(100.0f)
-    , m_maxSpeed(100.0f)
-#if !KOTOR1
-    , m_fStartHookOrientationW(1.0f)
-#endif
 {
-    m_nBank = 0;
-    m_bBumped = 0;
-    m_aps = 0.0f;
-    m_pCameraHook = 0;
 #if !KOTOR1
-    m_nStartHookOrientationX = 0;
-    m_nStartHookOrientationY = 0;
     m_nStartHookOrientationZ = 0;
+    m_nStartHookOrientationY = 0;
+    m_nStartHookOrientationX = 0;
+    m_fStartHookOrientationW = 1.0f;
 #endif
+    m_nBank = 0;
+    m_minSpeed = 100.0f;
+    m_maxSpeed = 100.0f;
+    m_aps = 0.0f;
+    m_bBumped = 0;
+    m_pCameraHook = 0;
 #if KOTOR1  // K1: half the reserved capacities
     m_keyInfo.SetSize(4);
     m_keyInfo2.SetSize(4);
@@ -1055,9 +1058,7 @@ int CSWMiniPlayer::Load(CResGFF* pGff, CResStruct* pStruct)
     fX = pGff->ReadFieldFLOAT(pStruct, const_cast<char*>("Start_Offset_X"), bSuccess, 0.0f);
     fY = pGff->ReadFieldFLOAT(pStruct, const_cast<char*>("Start_Offset_Y"), bSuccess, 0.0f);
     fZ = pGff->ReadFieldFLOAT(pStruct, const_cast<char*>("Start_Offset_Z"), bSuccess, 0.0f);
-    m_vOrigin.x = fX;
-    m_vOrigin.y = fY;
-    m_vOrigin.z = fZ;
+    m_vOrigin = Vector(fX, fY, fZ);
     if ((m_flags & FLAG_TRACK_PLAYING) == 0)
         m_vOffset = m_vOrigin;
 
@@ -1502,11 +1503,11 @@ CSWMGGunBank* CSWMiniPlayer::CreateGunBank(int nBankId, const CResRef& resBullet
                                            const CResRef& resGunModel, const CSWMGBullet& bullet,
                                            const CResRef& resFireSound)
 {
+    CSWMGGunBank* pBank;
     int i;
     if (nBankId < 0)
         return 0;
 
-    CSWMGGunBank* pBank;
     if (m_gunBanks.m_count <= nBankId) {
         for (i = m_gunBanks.m_count; i < nBankId; i++)
             m_gunBanks.Add(0);
@@ -1567,62 +1568,62 @@ int CSWMiniPlayer::DoFollowerHitCheck(CExoArrayList<uint32_l_t>& list, int bAppl
     for (i = list.m_count - 1; i >= 0; i--)
     {
         CSWMiniEnemy* pEnemy = static_cast<CSWMiniEnemy*>(pMgoArray->GetMiniGameObject(list.m_pArray[i], CSWMiniGameObjectArray::PROBE_ENEMY));
-        if (pEnemy == 0)
+        if (pEnemy != 0)
         {
-            list.DelIndex(i);
-            continue;
-        }
-
-        if (pEnemy->m_bTrigger == 0 && m_pMiniGame->m_bDoBumping == 0)
-            continue;
-
-        if (pEnemy->m_models.m_count < 1)
-            break;
-        CAurObject* pCandFollowModel = pEnemy->m_models.m_pArray[0].pModel;
-        if (pCandFollowModel == 0)
-            break;
-
-        vCandPos = pCandFollowModel->GetPosition();
-        Vector vCandPrevPos = pCandFollowModel->GetPreviousPosition();
-        float fEnemyRadius = pEnemy->m_sphereRadius;
-        vRelPrevPos = vFollowPrevPos - vCandPrevPos;
-        vRelPos = vFollowPos - vCandPos;
-        if (!SphereIntersect(vRelPrevPos, vRelPos, vCenter, fEnemyRadius + m_sphereRadius))
-            continue;
-
-        if (pEnemy->m_bTrigger != 0)
-        {
-            if (bApply == 0)
+            if (pEnemy->m_bTrigger == 0 && m_pMiniGame->m_bDoBumping == 0)
                 continue;
-            m_nLastFollowerHit = pEnemy->m_nObjectId;
-            OnHitFollower(0);
-            pEnemy->m_nLastFollowerHit = m_nObjectId;
-            pEnemy->OnHitFollower(0);
+
+            if (pEnemy->m_models.m_count < 1)
+                break;
+            CAurObject* pCandFollowModel = pEnemy->m_models.m_pArray[0].pModel;
+            if (pCandFollowModel == 0)
+                break;
+
+            vCandPos = pCandFollowModel->GetPosition();
+            Vector vCandPrevPos = pCandFollowModel->GetPreviousPosition();
+            float fEnemyRadius = pEnemy->m_sphereRadius;
+            vRelPrevPos = vFollowPrevPos - vCandPrevPos;
+            vRelPos = vFollowPos;
+            vRelPos = vRelPos - vCandPos;
+            if (!SphereIntersect(vRelPrevPos, vRelPos, vCenter, fEnemyRadius + m_sphereRadius))
+                continue;
+
+            if (pEnemy->m_bTrigger != 0)
+            {
+                if (bApply == 0)
+                    continue;
+                m_nLastFollowerHit = pEnemy->m_nObjectId;
+                OnHitFollower(0);
+                pEnemy->m_nLastFollowerHit = m_nObjectId;
+                pEnemy->OnHitFollower(0);
+                continue;
+            }
+
+            vCandPos = planeproject(vBumpNormal, fPlaneDist, vCandPos);
+            Vector vDir = normalize(vFollowPos - vCandPos);
+            Vector vPush = vCandPos + vDir * (fEnemyRadius + m_sphereRadius + 0.1f) - vFollowPos;
+
+            if (bApply != 0)
+            {
+                if (!(pEnemy->m_invincibilityTimer > 0.0f))
+                {
+                    pEnemy->Hit();
+                    pEnemy->AdjustHitPoints(-m_nBumpDamage);
+                    pEnemy->m_invincibilityTimer = pEnemy->m_invincibility;
+                }
+                if (!(nMaxBump > pEnemy->m_nBumpDamage))
+                    nMaxBump = pEnemy->m_nBumpDamage;
+                m_nLastFollowerHit = pEnemy->m_nObjectId;
+                OnHitFollower(0);
+                pEnemy->m_nLastFollowerHit = m_nObjectId;
+                pEnemy->OnHitFollower(0);
+            }
+
+            vSum = vSum + vPush;
+            nHits++;
             continue;
         }
-
-        vCandPos = planeproject(vBumpNormal, fPlaneDist, vCandPos);
-        Vector vDir = normalize(vFollowPos - vCandPos);
-        Vector vPush = vCandPos + vDir * (fEnemyRadius + m_sphereRadius + 0.1f) - vFollowPos;
-
-        if (bApply != 0)
-        {
-            if (!(pEnemy->m_invincibilityTimer > 0.0f))
-            {
-                pEnemy->Hit();
-                pEnemy->AdjustHitPoints(-m_nBumpDamage);
-                pEnemy->m_invincibilityTimer = pEnemy->m_invincibility;
-            }
-            if (!(nMaxBump > pEnemy->m_nBumpDamage))
-                nMaxBump = pEnemy->m_nBumpDamage;
-            m_nLastFollowerHit = pEnemy->m_nObjectId;
-            OnHitFollower(0);
-            pEnemy->m_nLastFollowerHit = m_nObjectId;
-            pEnemy->OnHitFollower(0);
-        }
-
-        vSum = vSum + vPush;
-        nHits++;
+        list.DelIndex(i);
     }
 
     if (nHits != 0)
@@ -1734,7 +1735,7 @@ int CSWMiniPlayer::DoFollowerHitCheck(CExoArrayList<uint32_l_t>& list, int bAppl
             m_nLastFollowerHit = pEnemy->m_nObjectId;
             nBumpDamage = pEnemy->m_nBumpDamage;
             OnHitFollower(0);
-            if (nBumpDamage > nMaxBump)
+            if (nMaxBump < nBumpDamage)
                 nMaxBump = nBumpDamage;
             pEnemy->m_nLastFollowerHit = m_nObjectId;
             pEnemy->OnHitFollower(0);
@@ -1948,11 +1949,11 @@ CSWMGTargettingGunBank* CSWMiniEnemy::CreateGunBank(int nBankId, const CResRef& 
         const CResRef& resGunModel, const CSWMGBullet& bullet,
         const CSWMGTargettingParameters& targetting, const CResRef& resFireSound)
 {
+    CSWMGTargettingGunBank* pBank;
     int i;
     if (nBankId < 0)
         return 0;
 
-    CSWMGTargettingGunBank* pBank;
     if (m_gunBanks.m_count <= nBankId) {
         for (i = m_gunBanks.m_count; i < nBankId; i++)
             m_gunBanks.Add(0);

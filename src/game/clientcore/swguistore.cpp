@@ -536,16 +536,16 @@ int CSWGuiStore::CreateItemEntry(int& nIndex, CExoArrayList<CSWGuiControl*>& aCo
         if (bInventory)
         {
             CSWGuiButton* pProto = m_lbInvItems.m_pProtoItem->AsButton();
-            pEntry->Initialize(pProto->m_text, pProto->m_border, pProto->m_borderHilight,
-                               m_lbInvItems.m_innerExtent.w - 2 * m_lbInvItems.m_nPadding);
+            int nWidth = m_lbInvItems.m_innerExtent.w - 2 * m_lbInvItems.m_nPadding;
+            pEntry->Initialize(pProto->m_text, pProto->m_border, pProto->m_borderHilight, nWidth);
             pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiStore::OnControlInvAButton));
             pEntry->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiStore::OnControlInvAButton));
         }
         else
         {
             CSWGuiButton* pProto = m_lbShopItems.m_pProtoItem->AsButton();
-            pEntry->Initialize(pProto->m_text, pProto->m_border, pProto->m_borderHilight,
-                               m_lbShopItems.m_innerExtent.w - 2 * m_lbShopItems.m_nPadding);
+            int nWidth = m_lbShopItems.m_innerExtent.w - 2 * m_lbShopItems.m_nPadding;
+            pEntry->Initialize(pProto->m_text, pProto->m_border, pProto->m_borderHilight, nWidth);
             pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiStore::OnControlStoreAButton));
             pEntry->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiStore::OnControlStoreAButton));
         }
@@ -583,15 +583,15 @@ int CSWGuiStore::CreateItemEntry(int& nIndex, CExoArrayList<CSWGuiControl*>& aCo
         if (bInventory)
         {
             CSWGuiButton* pProto = m_lbInvItems.m_pProtoItem->AsButton();
-            pEntry->Initialize(pProto->m_text, pProto->m_border, pProto->m_borderHilight,
-                               m_lbInvItems.m_innerExtent.w - 2 * m_lbInvItems.m_nPadding);
+            int nWidth = m_lbInvItems.m_innerExtent.w - 2 * m_lbInvItems.m_nPadding;
+            pEntry->Initialize(pProto->m_text, pProto->m_border, pProto->m_borderHilight, nWidth);
             pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiStore::OnControlInvAButton));
         }
         else
         {
             CSWGuiButton* pProto = m_lbShopItems.m_pProtoItem->AsButton();
-            pEntry->Initialize(pProto->m_text, pProto->m_border, pProto->m_borderHilight,
-                               m_lbShopItems.m_innerExtent.w - 2 * m_lbShopItems.m_nPadding);
+            int nWidth = m_lbShopItems.m_innerExtent.w - 2 * m_lbShopItems.m_nPadding;
+            pEntry->Initialize(pProto->m_text, pProto->m_border, pProto->m_borderHilight, nWidth);
             pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiStore::OnControlStoreAButton));
         }
         pEntry->AddEvent(SWGUIEVENT_FOCUS, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiStore::OnControlEntered));

@@ -352,7 +352,7 @@ int CExoRawInputInternal::GetLastState(unsigned int deviceClass, unsigned int fi
                 fieldOffset - DIJOFS_BUTTON0 >= DIJOFS_BUTTON_END - DIJOFS_BUTTON0) {
                 unsigned int idx = (fieldOffset >> 2) | (fieldOffset << 30);
                 result = 0;
-                if (idx <= DIJOFS_POV0 / 4 && ((1 << idx) & kLastStateWords) != 0) {
+                if (!(idx > DIJOFS_POV0 / 4) && ((1 << idx) & kLastStateWords) != 0) {
                     result = 0;
                     if (idx < 8) {
                         CExoJoystickState* p = m_pLastJoystickState + (deviceClass - 2);
@@ -1207,7 +1207,8 @@ int CExoRawInputInternal::GetJoystickBuffer(int deviceIndex, CExoDeviceBuffer& b
             m_nNumJoysticks = 1;
             s_isDeviceValid[deviceIndex] = 1;
             {
-                unsigned char* pCur = reinterpret_cast<unsigned char*>(m_pJoystickState + deviceIndex);
+                CExoJoystickState* pCurState = m_pJoystickState + deviceIndex;
+                unsigned char* pCur = reinterpret_cast<unsigned char*>(pCurState);
 
                 unsigned int nNowMs = static_cast<unsigned int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000);
 
@@ -1254,27 +1255,27 @@ int CExoRawInputInternal::GetJoystickBuffer(int deviceIndex, CExoDeviceBuffer& b
                         continue;
                     }
                     if ((~newVal & 0xffffu) != 0) {
-                        unsigned int bUp = ((newVal - 31500u < 100u) || (newVal < 100u) || (newVal - 4500u < 100u))
+                        unsigned int bUp = ((newVal - 4500u < 100u) || (newVal - 31500u < 100u) || (newVal < 100u))
                                                ? 1u << (axis & 31u) : 0;
-                        unsigned int bRight = ((newVal - 13500u < 100u) || (newVal - 4500u < 100u) ||
-                                               (newVal - 9000u < 100u)) ? 2u << (axis & 31u) : 0;
-                        unsigned int bDown = ((newVal - 22500u < 100u) || (newVal - 13500u < 100u) ||
-                                              (newVal - 18000u < 100u)) ? 4u << (axis & 31u) : 0;
+                        unsigned int bRight = ((newVal - 9000u < 100u) || (!(newVal - 4500u >= 100u)) ||
+                                               (newVal - 13500u < 100u)) ? 2u << (axis & 31u) : 0;
+                        unsigned int bDown = ((newVal - 18000u < 100u) || (newVal - 13500u < 100u) ||
+                                              (newVal - 22500u < 100u)) ? 4u << (axis & 31u) : 0;
                         unsigned int bLeft = ((newVal - 31500u < 100u) || (newVal - 22500u < 100u) ||
                                               (newVal - 27000u < 100u)) ? 8u << (axis & 31u) : 0;
                         newDirBits = bUp | newDirBits | bRight | bDown | bLeft;
                     }
                     if ((~oldVal & 0xffffu) != 0) {
-                        if ((oldVal - 31500u < 100u) || (oldVal < 100u) || (oldVal - 4500u < 100u)) {
+                        if ((oldVal - 4500u < 100u) || (oldVal < 100u) || (oldVal - 31500u < 100u)) {
                             oldDirBits |= 1u << (off2 & 31u);
                         }
                         if ((oldVal - 13500u < 100u) || (oldVal - 4500u < 100u) || (oldVal - 9000u < 100u)) {
                             oldDirBits |= 1u << ((off2 - 31u) & 31u);
                         }
-                        if ((oldVal - 22500u < 100u) || (oldVal - 13500u < 100u) || (oldVal - 18000u < 100u)) {
+                        if ((oldVal - 13500u < 100u) || (oldVal - 22500u < 100u) || (oldVal - 18000u < 100u)) {
                             oldDirBits |= 1u << ((off2 - 30u) & 31u);
                         }
-                        if ((oldVal - 31500u < 100u) || (oldVal - 22500u < 100u) || (oldVal - 27000u < 100u)) {
+                        if ((oldVal - 22500u < 100u) || (oldVal - 27000u < 100u) || (oldVal - 31500u < 100u)) {
                             oldDirBits |= 1u << ((off2 - 29u) & 31u);
                         }
                     }
@@ -1292,7 +1293,7 @@ int CExoRawInputInternal::GetJoystickBuffer(int deviceIndex, CExoDeviceBuffer& b
                     }
                     unsigned int bit0 = 1u << (off3 & 31u);
                     unsigned int a0 = bit0 & newDirBits;
-                    if (a0 != (bit0 & oldDirBits)) {
+                    if (!(a0 == (bit0 & oldDirBits))) {
                         unsigned int idx = buffer.m_nCount;
                         CExoInputKeyEvent* entry = &buffer.m_pEntries[idx];
                         entry->m_nKeyCode = code - (POVCODE_LEFT - POVCODE_UP);
@@ -1419,7 +1420,7 @@ int CExoRawInputInternal::GetJoystickBuffer(int deviceIndex, CExoDeviceBuffer& b
 
                 memcpy(m_pLastJoystickState + deviceIndex, m_pJoystickState + deviceIndex, offsetof(CExoJoystickState, m_nLastUpdateMs));
                 memcpy(m_pJoystickState + deviceIndex, newState, offsetof(CExoJoystickState, m_nLastUpdateMs));
-                (m_pJoystickState + deviceIndex)->m_nLastUpdateMs = nNowMs;
+                pCurState->m_nLastUpdateMs = nNowMs;
             }
         success:
             ok = 1;

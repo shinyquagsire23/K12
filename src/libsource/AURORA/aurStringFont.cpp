@@ -133,7 +133,7 @@ int CAurFont::ProcessTextMarkup(char* pszText, CAurFont** ppFont, CStringColor& 
         cColor.a = 1.0f;
         return 6;
     case 'f':
-        *ppFont = s_LoadedFontList.m_pData[static_cast<unsigned char>(pszText[2]) - '0'];
+        *ppFont = s_LoadedFontList[static_cast<unsigned char>(pszText[2]) - '0'];
         return 4;
     }
     return 0;
@@ -149,10 +149,11 @@ int CAurFont::TextOut(char* pszText, int nLength)
 int CAurFont::TextOutA(char* pszText, int nLength)
 #endif
 {
+    CAurFont* pFont;
     static uint32_l_t nPool = GLRender::RequestPool(static_cast<Aurora::AuroraBufferRequestType>(0),
                                                       static_cast<unsigned int>(g_nFontPoolVerts * 24), 0x42, 0x1011, &nPool);
 
-    if (g_nFontPoolVerts < nLength * 6) {
+    if (nLength * 6 > g_nFontPoolVerts) {
         GLRender::ResizePool(nPool, nLength * 6 * 24);
         g_nFontPoolVerts = nLength * 6;
     }
@@ -172,7 +173,6 @@ int CAurFont::TextOutA(char* pszText, int nLength)
         char* p = &pszText[i];
         unsigned char c = *p;
         if (c == '<') {
-            CAurFont* pFont;
             int nSkip = ProcessTextMarkup(p, &pFont, cColor);
             bColorDirty = true;
 
@@ -269,25 +269,28 @@ void CAurFont::CalculateVisibleStringLengthAndWidth(CStringItem* pItem, float fM
     for (; g_nParseIndex < nLength; g_nParseIndex++) {
         char* p = &pszText[g_nParseIndex];
         unsigned char c = *p;
-        if (c == ' ')
-            nLastSpace = g_nParseIndex;
-        else if (c == '<') {
-            CAurFont* pFont;
-            CStringColor cColor;
-            int nSkip = ProcessTextMarkup(p, &pFont, cColor);
-            if (nSkip > 1) {
-                g_nParseIndex += nSkip;
-                if (pFont != this) {
-                    if (pFont == 0)
-                        return;
-                    // The nested font is handed the already-adjusted limit, not the outer fMaxWidth, so
-                    // every `<f>` level adds another epsilon of slack.
-                    pFont->CalculateVisibleStringLengthAndWidth(pItem, fLimit, bWrap);
+        if (c != ' ')
+        {
+            if (c == '<') {
+                CAurFont* pFont;
+                CStringColor cColor;
+                int nSkip = ProcessTextMarkup(p, &pFont, cColor);
+                if (nSkip > 1) {
+                    g_nParseIndex += nSkip;
+                    if (!(pFont == this)) {
+                        if (pFont == 0)
+                            return;
+                        // The nested font is handed the already-adjusted limit, not the outer fMaxWidth, so
+                        // every `<f>` level adds another epsilon of slack.
+                        pFont->CalculateVisibleStringLengthAndWidth(pItem, fLimit, bWrap);
+                    }
+                    g_nParseIndex--;
+                    continue;
                 }
-                g_nParseIndex--;
-                continue;
             }
         }
+        else
+            nLastSpace = g_nParseIndex;
 
         float fAdvance = fWidth + (m_pFontInfo->m_aMax[c].x - m_pFontInfo->m_aMin[c].x) * m_pFontInfo->m_fWidthScale;
         if (c == '\n' || fAdvance > fLimit) {

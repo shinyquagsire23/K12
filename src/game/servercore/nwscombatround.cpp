@@ -303,20 +303,30 @@ void CSWSCombatRound::EndCombatRound(int bEndRound)
 
     CGameObject* pObject =
         g_pAppManager->m_pServerExoApp->GetGameObject(m_pCreature->m_attemptedAttackTargetId);
-    if (pObject == 0 || (pObject->AsSWSObject() != 0 && pObject->AsSWSObject()->GetDead() != 0))
+    if (pObject == 0)
+        m_pCreature->SetAttemptedAttackTarget(OBJECT_INVALID);
+    else if (pObject->AsSWSObject() != 0 && pObject->AsSWSObject()->GetDead() != 0)
         m_pCreature->SetAttemptedAttackTarget(OBJECT_INVALID);
     pObject = g_pAppManager->m_pServerExoApp->GetGameObject(m_pCreature->m_oidAttemptedSpellTarget);
-    if (pObject == 0 || (pObject->AsSWSObject() != 0 && pObject->AsSWSObject()->GetDead() != 0))
+    if (pObject == 0)
+        m_pCreature->m_oidAttemptedSpellTarget = OBJECT_INVALID;
+    else if (pObject->AsSWSObject() != 0 && pObject->AsSWSObject()->GetDead() != 0)
         m_pCreature->m_oidAttemptedSpellTarget = OBJECT_INVALID;
     pObject = g_pAppManager->m_pServerExoApp->GetGameObject(m_pCreature->m_oidAttackTarget);
-    if (pObject == 0 || (pObject->AsSWSObject() != 0 && pObject->AsSWSObject()->GetDead() != 0))
+    if (pObject == 0)
+        m_pCreature->m_oidAttackTarget = OBJECT_INVALID;
+    else if (pObject->AsSWSObject() != 0 && pObject->AsSWSObject()->GetDead() != 0)
         m_pCreature->m_oidAttackTarget = OBJECT_INVALID;
     pObject = g_pAppManager->m_pServerExoApp->GetGameObject(m_pCreature->m_oidSpellTarget);
-    if (pObject == 0 || (pObject->AsSWSObject() != 0 && pObject->AsSWSObject()->GetDead() != 0))
+    if (pObject == 0)
+        m_pCreature->m_oidSpellTarget = OBJECT_INVALID;
+    else if (pObject->AsSWSObject() != 0 && pObject->AsSWSObject()->GetDead() != 0)
         m_pCreature->m_oidSpellTarget = OBJECT_INVALID;
     pObject =
         g_pAppManager->m_pServerExoApp->GetGameObject(m_pCreature->m_oidGoingToBeAttackedBy);
-    if (pObject == 0 || (pObject->AsSWSObject() != 0 && pObject->AsSWSObject()->GetDead() != 0))
+    if (pObject == 0)
+        m_pCreature->m_oidGoingToBeAttackedBy = OBJECT_INVALID;
+    else if (pObject->AsSWSObject() != 0 && pObject->AsSWSObject()->GetDead() != 0)
         m_pCreature->m_oidGoingToBeAttackedBy = OBJECT_INVALID;
 
     m_pCreature->ClearAttackerList();
@@ -392,17 +402,17 @@ void CSWSCombatRound::IncrementTimer(int nDelta)
             && m_bEngaged != 0 && m_bMaster == 0) {
         CExoString sWarning;
         CGameObject* pMaster = g_pAppManager->m_pServerExoApp->GetGameObject(m_oidMaster);
-        if (pMaster != 0) {
+        if (pMaster == 0) {
+            sWarning.Format(const_cast<char*>("CSWSCombatRound::IncrementTimer - %s Master cannot be "
+                                   "found and round has expired; Resetting"),
+                            m_pCreature->m_sTag.CStr());
+            m_oidMaster = OBJECT_INVALID;
+            EndCombatRound(1);
+        } else {
             sWarning.Format(const_cast<char*>("CSWSCombatRound::IncrementTimer - %s Master IS found (%x) "
                                    "and round has expired (%d %d); Resetting"),
                             m_pCreature->m_sTag.CStr(), pMaster->m_objectId,
                             m_nTimer, m_nRoundLength);
-            m_oidMaster = OBJECT_INVALID;
-            EndCombatRound(1);
-        } else {
-            sWarning.Format(const_cast<char*>("CSWSCombatRound::IncrementTimer - %s Master cannot be "
-                                   "found and round has expired; Resetting"),
-                            m_pCreature->m_sTag.CStr());
             m_oidMaster = OBJECT_INVALID;
             EndCombatRound(1);
         }
@@ -1039,8 +1049,6 @@ CSWSCombatRound::~CSWSCombatRound() {
     if (m_pRoundActionList != 0) {
         while (m_pRoundActionList->GetHeadPos() != 0)
             delete m_pRoundActionList->RemoveHead();
-    }
-    if (m_pRoundActionList) {
         delete m_pRoundActionList;
         m_pRoundActionList = 0;
     }
@@ -1272,7 +1280,7 @@ int CSWSCombatRound::ResolveEngagedState(unsigned long long objectId)
     unsigned long long idAttack = pCreature->m_attemptedAttackTargetId;
 
     int bEngaged = 0;
-    if (bInCombat == 0 && idAttack == OBJECT_INVALID)
+    if (bInCombat == 0 && !(idAttack != OBJECT_INVALID))
         bEngaged = 1;
     if (idAttack == m_pCreature->m_objectId || pCreature->m_oidAttemptedSpellTarget == m_pCreature->m_objectId)
         bEngaged = 1;

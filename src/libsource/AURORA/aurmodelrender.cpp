@@ -1,5 +1,6 @@
 
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "port/aslglapi.h"
 #if KOTOR1
 #define K1_AURORA_LIST
@@ -106,7 +107,6 @@ extern int counttrans;
 void SetBeaming();
 
 int rendermaxdepth = 999999;
-extern Vector currentmat __attribute__((visibility("hidden")));
 
 
 
@@ -146,6 +146,27 @@ static inline __attribute__((always_inline)) Vector WorldToLocal(const Vector& v
     }
     return p;
 }
+
+#if !KOTOR1
+// Rotates an origin-relative point by an already conjugated orientation.
+static inline __attribute__((always_inline)) Vector RotateConjugated(const Quaternion& nq, const Vector& vDelta)
+{
+    float w = nq.w, x = nq.x, y = nq.y, z = nq.z;
+    Vector p = { vDelta.x, vDelta.y, vDelta.z };
+    if (quaternionidentityoptimization == 0 || (w != 1.0f && w != -1.0f)) {
+        float xx = x * x, yy = y * y, zz = z * z;
+        float xy = x * y, xz = x * z, wx = x * w;
+        float yz = y * z, wy = y * w;
+        float wz = z * w;
+        Vector r;
+        r.x = p.x * (1.0f - ((yy + zz) + (yy + zz))) + p.y * ((xy - wz) + (xy - wz)) + p.z * ((xz + wy) + (xz + wy));
+        r.y = p.x * ((xy + wz) + (xy + wz)) + p.y * (1.0f - ((xx + zz) + (xx + zz))) + p.z * ((yz - wx) + (yz - wx));
+        r.z = p.x * ((xz - wy) + (xz - wy)) + p.y * ((yz + wx) + (yz + wx)) + p.z * (1.0f - ((xx + yy) + (xx + yy)));
+        p = r;
+    }
+    return p;
+}
+#endif
 
 
 
@@ -427,7 +448,12 @@ extern int countfaces;
 extern int enabletransform;
 
 
-static const Vector walkMeshColors[32] = {
+struct WalkMeshColor
+{
+    float x, y, z;
+};
+
+static const WalkMeshColor walkMeshColors[32] = {
     {0.8f, 0.8f, 0.8f},
     {0.580392f, 0.486275f, 0.313726f},
     {0.8f, 0.8f, 0.0f},
@@ -585,26 +611,23 @@ extern unsigned char g_useDistortionOutput;
 
 static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v, const Quaternion& q)
 {
-    if (quaternionidentityoptimization == 0 || (q.w != 1.0f && q.w != -1.0f)) {
-        float x = q.x, y = q.y, z = q.z, w = q.w;
-        float xx = x * x, yy = y * y, zz = z * z;
-        float xy = x * y, xz = x * z, wx = x * w;
-        float yz = y * z, wy = y * w;
-        float wz = z * w;
-        float m00 = 1.0f - ((yy + zz) + (yy + zz));
-        float m01 = (xy - wz) + (xy - wz);
-        float m02 = (xz + wy) + (xz + wy);
-        float m10 = (xy + wz) + (xy + wz);
-        float m11 = 1.0f - ((xx + zz) + (xx + zz));
-        float m12 = (yz - wx) + (yz - wx);
-        float m20 = (xz - wy) + (xz - wy);
-        float m21 = (yz + wx) + (yz + wx);
-        float m22 = 1.0f - ((xx + yy) + (xx + yy));
-        return Vector(v.x * m00 + v.y * m01 + v.z * m02,
-                      v.x * m10 + v.y * m11 + v.z * m12,
-                      v.x * m20 + v.y * m21 + v.z * m22);
-    }
-    return v;
+    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+        return v;
+    float x = q.x, y = q.y, z = q.z, w = q.w;
+    float xx = x * x, yy = y * y, zz = z * z;
+    float xy = x * y, xz = x * z, wx = x * w;
+    float yz = y * z, wy = y * w;
+    float wz = z * w;
+    float m00 = 1.0f - ((yy + zz) + (yy + zz));
+    float m01 = (xy - wz) + (xy - wz);
+    float m02 = (xz + wy) + (xz + wy);
+    float m10 = (xy + wz) + (xy + wz);
+    float m11 = 1.0f - ((xx + zz) + (xx + zz));
+    float m12 = (yz - wx) + (yz - wx);
+    float m20 = (xz - wy) + (xz - wy);
+    float m21 = (yz + wx) + (yz + wx);
+    float m22 = 1.0f - ((xx + yy) + (xx + yy));
+    return Vector(m00 * v.x + m01 * v.y + m02 * v.z, m10 * v.x + m11 * v.y + m12 * v.z, m20 * v.x + m21 * v.y + m22 * v.z);
 }
 
 class Scene;
@@ -1910,7 +1933,8 @@ void RenderEMLM(VertexPrimitiveFlat* vertices)
 
     if (pEnvMap != 0 && GetTextureBasicHash(pEnvMap) == kTextureHashCM_M26mg)
     {
-        GLRender::pfuncEnablePixelShaders(GLRender::kPSDefault, part->m_pMaterial->Textures(0).m_pObject, 0, 0, 0);
+        CAurTexture* pTexture = part->m_pMaterial->Textures(0).m_pObject;
+        GLRender::pfuncEnablePixelShaders(GLRender::kPSDefault, pTexture, 0, 0, 0);
         RenderFlat(vertices);
         return;
     }
@@ -1920,8 +1944,9 @@ void RenderEMLM(VertexPrimitiveFlat* vertices)
     GLRender::EnableClientState(Aurora::kClientStateTexCoord);
     GLRender::ActivateTextureStage(0);
 
-    GLRender::pfuncEnablePixelShaders(GLRender::kPSEnvMapLightmap, part->m_pMaterial->Textures(0).m_pObject, pEnvMap,
-                                      part->m_pMaterial->Textures(1).m_pObject, 0);
+    CAurTexture* pTexture0 = part->m_pMaterial->Textures(0).m_pObject;
+    CAurTexture* pTexture1 = part->m_pMaterial->Textures(1).m_pObject;
+    GLRender::pfuncEnablePixelShaders(GLRender::kPSEnvMapLightmap, pTexture0, pEnvMap, pTexture1, 0);
     DoEnvMapTransform(pEnvMap, 2);
 
     Vector vWhite(1.0f, 1.0f, 1.0f);
@@ -2531,7 +2556,7 @@ void RenderEMBM(VertexPrimitiveFlat* vertices)
         nLightmapped = (pLightmap != 0) ? (AurTextureGetTID(pLightmap) != 0) : 1;
     }
 
-    int bPass2 = 0;
+    bool bPass2 = 0;
     if (currentscene->m_bFogEnabled != 0 &&
         node->m_pTree->AsModel()->m_cAffectedByFog != 0)
     {
@@ -3965,7 +3990,7 @@ void PartShadow::Draw(bool)
     bool bVisible = false;
     if (CurrentCamera != 0)
     {
-        const Plane& plane = CurrentCamera->m_viewState.m_aViewVolumes[1];
+        Plane plane = CurrentCamera->m_viewState.m_aViewVolumes[1];
         for (i = 0; i < 8; i++) {
             if (ShadowPlaneCornerDist((i & 1) ? m_vBBoxMin.x : m_vBBoxMax.x, (i & 2) ? m_vBBoxMin.y : m_vBBoxMax.y,
                                       (i & 4) ? m_vBBoxMin.z : m_vBBoxMax.z, plane) > 0.0f) {
@@ -4194,9 +4219,7 @@ void PartLightsaber::Draw(bool)
         lightsabertotalsegments = 0;
 
         Vector avPiece[4];
-        avPiece[0].x = paPositions[nHalf].x - paPositions[0].x;
-        avPiece[0].y = paPositions[nHalf].y - paPositions[0].y;
-        avPiece[0].z = paPositions[nHalf].z - paPositions[0].z;
+        avPiece[0] = Vector(paPositions[nHalf].x - paPositions[0].x, paPositions[nHalf].y - paPositions[0].y, paPositions[nHalf].z - paPositions[0].z);
         avPiece[1] = avPiece[0];
         avPiece[2] = avPiece[0];
         avPiece[3] = avPiece[0];
@@ -4211,7 +4234,7 @@ void PartLightsaber::Draw(bool)
         short nPrev = m_nOrientIndex - 1;
         if (nPrev < 0)
             nPrev += MdlNodeLightsaber::NUM_BACK_SEGMENTS;
-        short nCur = nPrev - 1;
+        short nCur = m_nOrientIndex - 2;
         if (nCur < 0)
             nCur += MdlNodeLightsaber::NUM_BACK_SEGMENTS;
         Vector vSeg = m_avSegmentPos[nPrev];
@@ -4235,7 +4258,7 @@ void PartLightsaber::Draw(bool)
                                                 fRatio);
                         lightsabertotalsegments = lightsabertotalsegments + 1;
 
-                        for (int j = 0; j < MdlNodeLightsaber::NUM_SEGMENT_VERTS; j++) {
+                        for (int j = 0; j < static_cast<short>(MdlNodeLightsaber::NUM_SEGMENT_VERTS); j++) {
                             ASLgl::glTexCoord2f(aTexCoords[nBack + j].u,
                                                 aTexCoords[nBack + j].v);
 #if KOTOR1
@@ -4244,9 +4267,7 @@ void PartLightsaber::Draw(bool)
                             Vector v = RotateVector(Vector(paPositions[nBack + j].x,
                                                            paPositions[nBack + j].y,
                                                            paPositions[nBack + j].z), qNew);
-                            v.x = vNew.x + v.x - vWorldPos.x;
-                            v.y = vNew.y + v.y - vWorldPos.y;
-                            v.z = vNew.z + v.z - vWorldPos.z;
+                            v = vNew + v - vWorldPos;
 #if KOTOR1
                             v = RotateVector(v, qInverse);
 #else
@@ -4274,7 +4295,7 @@ void PartLightsaber::Draw(bool)
                             u = RotateVector(u, Quaternion(-qWorld.w, qWorld.x, qWorld.y, qWorld.z));
 #endif
                             ASLgl::glVertex4f(u.x, u.y, u.z, 1.0f);
-                            if (j == MdlNodeLightsaber::NUM_SEGMENT_VERTS - 1)
+                            if (j == static_cast<short>(MdlNodeLightsaber::NUM_SEGMENT_VERTS) - 1)
                                 ASLgl::glVertex4f(u.x, u.y, u.z, 1.0f);
                             avPiece[j] = avPiece[j] - u;
                         }
@@ -4293,13 +4314,13 @@ void PartLightsaber::Draw(bool)
                 nCur += MdlNodeLightsaber::NUM_BACK_SEGMENTS;
         }
 
-        for (int i = 0; i < MdlNodeLightsaber::NUM_SEGMENT_VERTS; i++) {
+        for (int i = 0; i < static_cast<short>(MdlNodeLightsaber::NUM_SEGMENT_VERTS); i++) {
             float fMag = magnitude(avPiece[i]);
             if (fMag != 0.0f) {
-                if (!(fMag < fFudge * lightsaberfudgefactor)) {
-                    avPiece[i] = fFudge * (avPiece[i] / fMag);
-                } else {
+                if (!(!(fMag < fFudge * lightsaberfudgefactor))) {
                     avPiece[i] = vPiece;
+                } else {
+                    avPiece[i] = fFudge * (avPiece[i] / fMag);
                 }
             }
         }
@@ -4321,9 +4342,10 @@ void PartLightsaber::Draw(bool)
 #else
             v = RotateVector(v, Quaternion(-qWorld.w, qWorld.x, qWorld.y, qWorld.z));
 #endif
-            ASLgl::glVertex4f(v.x + avPiece[j].x, v.y + avPiece[j].y, v.z + avPiece[j].z, 1.0f);
+            v = v + avPiece[j];
+            ASLgl::glVertex4f(v.x, v.y, v.z, 1.0f);
             if (j == 0)
-                ASLgl::glVertex4f(v.x + avPiece[j].x, v.y + avPiece[j].y, v.z + avPiece[j].z, 1.0f);
+                ASLgl::glVertex4f(v.x, v.y, v.z, 1.0f);
 
             ASLgl::glTexCoord2f(aTexCoords[nBack + j].u, aTexCoords[nBack + j].v);
 #if KOTOR1
@@ -4386,9 +4408,7 @@ void PartLightsaber::Draw(bool)
 #endif
                     Vector vB3 = RotateVector(Vector(paPositions[3].x, paPositions[3].y,
                                                      paPositions[3].z), qB);
-                    vB3.x = vB.x + vB3.x - vWorldPos.x;
-                    vB3.y = vB.y + vB3.y - vWorldPos.y;
-                    vB3.z = vB.z + vB3.z - vWorldPos.z;
+                    vB3 = vB + vB3 - vWorldPos;
 #if KOTOR1
                     vB3 = RotateVector(vB3, qInverse);
 #else
@@ -4442,7 +4462,7 @@ void PartLightsaber::Draw(bool)
                                 qNew = slerp(qA, qNext, fRatio);
                                 lightsabertotalsegments = lightsabertotalsegments + 1;
 
-                                for (int j = 0; j < MdlNodeLightsaber::NUM_SEGMENT_VERTS; j++) {
+                                for (int j = 0; j < static_cast<short>(MdlNodeLightsaber::NUM_SEGMENT_VERTS); j++) {
                                     ASLgl::glTexCoord2f(aTexCoords[j].u, aTexCoords[j].v);
 #if KOTOR1
                                     Quaternion qInverse = -qWorld;
@@ -4469,9 +4489,7 @@ void PartLightsaber::Draw(bool)
 #endif
                                     Vector u = RotateVector(Vector(paPositions[j].x, paPositions[j].y,
                                                                    paPositions[j].z), qNew);
-                                    u.x = vNew.x + u.x - vWorldPos.x;
-                                    u.y = vNew.y + u.y - vWorldPos.y;
-                                    u.z = vNew.z + u.z - vWorldPos.z;
+                                    u = vNew + u - vWorldPos;
 #if KOTOR1
                                     u = RotateVector(u, qInverse);
 #else
@@ -4479,7 +4497,7 @@ void PartLightsaber::Draw(bool)
                                                                    qWorld.z));
 #endif
                                     ASLgl::glVertex4f(u.x, u.y, u.z, 1.0f);
-                                    if (j == MdlNodeLightsaber::NUM_SEGMENT_VERTS - 1)
+                                    if (j == static_cast<short>(MdlNodeLightsaber::NUM_SEGMENT_VERTS) - 1)
                                         ASLgl::glVertex4f(u.x, u.y, u.z, 1.0f);
                                     avPiece[j] = avPiece[j] - u;
                                 }
@@ -4549,10 +4567,10 @@ void PartLightsaber::Draw(bool)
 #else
                 u = RotateVector(u, Quaternion(-qWorld.w, qWorld.x, qWorld.y, qWorld.z));
 #endif
-                ASLgl::glVertex4f(u.x + avPiece[j].x, u.y + avPiece[j].y, u.z + avPiece[j].z, 1.0f);
+                u = u + avPiece[j];
+                ASLgl::glVertex4f(u.x, u.y, u.z, 1.0f);
                 if (j == nHalf - 1)
-                    ASLgl::glVertex4f(u.x + avPiece[j].x, u.y + avPiece[j].y, u.z + avPiece[j].z,
-                                      1.0f);
+                    ASLgl::glVertex4f(u.x, u.y, u.z, 1.0f);
             }
         }
 
@@ -4703,6 +4721,8 @@ const char* turnonshadows(char* pszParams)
     return "Success, shadowing turned on for specified gob.";
 }
 
+static Vector currentmat(1.0f, 1.0f, 1.0f);
+
 void Part::Mat() {}
 
 void PartLight::Draw(bool)
@@ -4763,14 +4783,28 @@ inline void DynamicPartCalculateMaterial(Gob* pGob, Vector& vDiffuse, Vector& vE
     if (pGob->m_nColorShifting != 0)
     {
         fAlpha = fAlpha * pGob->m_fColorShiftAmount;
+#if KOTOR1
+        vDiffuse.x = pGob->m_vColorShift.x * vDiffuse.x;
+        vDiffuse.y = pGob->m_vColorShift.y * vDiffuse.y;
+        vDiffuse.z = pGob->m_vColorShift.z * vDiffuse.z;
+#else
         vDiffuse = Vector(vDiffuse.x * pGob->m_vColorShift.x,
                           vDiffuse.y * pGob->m_vColorShift.y,
                           vDiffuse.z * pGob->m_vColorShift.z);
+#endif
     }
     if ((pGob->m_pModel->m_nFlags & 8) != 0)
         fAlpha = fAlpha * pGob->m_fFadeAlpha;
     if (pGob->m_nIllumination != 0)
+#if KOTOR1
+    {
+        vEnv.x = pGob->m_vIllumination.x + vEnv.x;
+        vEnv.y = pGob->m_vIllumination.y + vEnv.y;
+        vEnv.z = pGob->m_vIllumination.z + vEnv.z;
+    }
+#else
         vEnv = vEnv + pGob->m_vIllumination;
+#endif
 }
 
 void PartTriMesh::Mat()
@@ -4784,8 +4818,8 @@ void PartTriMesh::Mat()
     static float  s_fPrevAlpha = -1.0f;
     static bool   s_bPrevTextured = true;
 
-    bool bTileMode = false;
     bool bTiled = false;
+    bool bTileMode = false;
     float fAlpha = m_fOpacity;
 
     if (currentscene != 0 && currentscene->m_bFogEnabled != 0)
@@ -4835,9 +4869,34 @@ void PartTriMesh::Mat()
     static bool s_bValid;
 #endif
 
-    bool bUnchanged;
+    if (!bTextured)
+    {
+        if (s_bPrevTextured == 0 && alwaysmat == 0)
+            return;
 
-    if (bTextured)
+#if KOTOR1
+        if (!equal(s_vCurDiffuse, g_vOne))
+        {
+            s_vCurDiffuse = g_vOne;
+            s_bValid = false;
+        }
+        if (!equal(s_vCurAmbient, g_vOne))
+        {
+            s_vCurAmbient = g_vOne;
+            s_bValid = false;
+        }
+        if (!equal(s_vCurEnv, g_vZero))
+        {
+            s_vCurEnv = g_vZero;
+            s_bValid = false;
+        }
+#else
+        s_vCurDiffuse = Vector(1.0f, 1.0f, 1.0f);
+        s_vCurAmbient = Vector(1.0f, 1.0f, 1.0f);
+        s_vCurEnv = Vector(0.0f, 0.0f, 0.0f);
+#endif
+    }
+    else
     {
 #if KOTOR1  // K1: each colour is compared against the cache as it is formed
 // The colour shift scales the cached diffuse before the node's colour is compared in.
@@ -4873,78 +4932,50 @@ void PartTriMesh::Mat()
             DynamicPartCalculateMaterial(m_pGob, s_vCurDiffuse, s_vCurEnv, fAlpha);
 #endif
 
-        bUnchanged = true;
-    }
-    else
-    {
-        if (s_bPrevTextured == 0 && alwaysmat == 0)
-            return;
-
-#if KOTOR1
-        if (!equal(s_vCurDiffuse, g_vOne))
-        {
-            s_vCurDiffuse = g_vOne;
-            s_bValid = false;
-        }
-        if (!equal(s_vCurAmbient, g_vOne))
-        {
-            s_vCurAmbient = g_vOne;
-            s_bValid = false;
-        }
-        if (!equal(s_vCurEnv, g_vZero))
-        {
-            s_vCurEnv = g_vZero;
-            s_bValid = false;
-        }
-#else
-        s_vCurDiffuse = Vector(1.0f, 1.0f, 1.0f);
-        s_vCurAmbient = Vector(1.0f, 1.0f, 1.0f);
-        s_vCurEnv = Vector(0.0f, 0.0f, 0.0f);
-#endif
-
-        bUnchanged = (s_bPrevTextured != 0);
     }
 
 #if KOTOR1
-    if (bUnchanged && s_bValid == true && s_fPrevAlpha == fAlpha && m_bMaterialHasChanged == 0)
+    if ((!bTextured && s_bPrevTextured == 0) || (s_bValid == true && s_fPrevAlpha == fAlpha && m_bMaterialHasChanged == 0))
 #else
-    if (bUnchanged && equal(s_vPrevDiffuse, s_vCurDiffuse) && equal(s_vPrevAmbient, s_vCurAmbient) &&
-        equal(s_vPrevEnv, s_vCurEnv) && s_fPrevAlpha == fAlpha && m_bMaterialHasChanged == 0)
+    if ((!bTextured && s_bPrevTextured == 0) || (equal(s_vPrevDiffuse, s_vCurDiffuse) && equal(s_vPrevAmbient, s_vCurAmbient) &&
+         equal(s_vPrevEnv, s_vCurEnv) && s_fPrevAlpha == fAlpha && m_bMaterialHasChanged == 0))
 #endif
     {
         if (alwaysmat == 0)
             return;
     }
 
-    if ((enablebumpyshiny != 0 || usevertexprograms != 0) && AurVertexProgramsAvailable() != 0)
+    if ((usevertexprograms != 0 || enablebumpyshiny != 0) && AurVertexProgramsAvailable() != 0)
     {
+#if KOTOR1
+        GLRender::SetVertexShaderConstant(93,
+            (currentscene != 0 && m_pGob != 0) ? s_vCurEnv.x + currentscene->m_ambient.x * s_vCurAmbient.x : s_vCurEnv.x,
+            (currentscene != 0 && m_pGob != 0) ? s_vCurEnv.y + currentscene->m_ambient.y * s_vCurAmbient.y : s_vCurEnv.y,
+            (currentscene != 0 && m_pGob != 0) ? s_vCurEnv.z + currentscene->m_ambient.z * s_vCurAmbient.z : s_vCurEnv.z, 1.0f);
+#else
         Vector vEnv = s_vCurEnv;
         if (currentscene != 0 && m_pGob != 0)
-        {
-            vEnv.x = vEnv.x + currentscene->m_ambient.x * s_vCurAmbient.x;
-            vEnv.y = vEnv.y + currentscene->m_ambient.y * s_vCurAmbient.y;
-            vEnv.z = vEnv.z + currentscene->m_ambient.z * s_vCurAmbient.z;
-        }
-        float fEnvX = vEnv.x;
-        float fEnvY = vEnv.y;
-        float fEnvZ = vEnv.z;
+            vEnv = vEnv + Vector(currentscene->m_ambient.x * s_vCurAmbient.x,
+                                 currentscene->m_ambient.y * s_vCurAmbient.y,
+                                 currentscene->m_ambient.z * s_vCurAmbient.z);
 
-        GLRender::SetVertexShaderConstant(93, fEnvX, fEnvY, fEnvZ, 1.0f);
+        GLRender::SetVertexShaderConstant(93, vEnv.x, vEnv.y, vEnv.z, 1.0f);
+#endif
         GLRender::SetVertexShaderConstant(94, s_vCurDiffuse.x, s_vCurDiffuse.y, s_vCurDiffuse.z, fAlpha);
         GLRender::SetVertexShaderConstant(95, s_vCurAmbient.x, s_vCurAmbient.y, s_vCurAmbient.z, 1.0f);
     }
 
 #if KOTOR1
-    m_bMaterialHasChanged = false;
+    s_bPrevTextured = bTextured;
     s_bValid = true;
     s_fPrevAlpha = fAlpha;
-    s_bPrevTextured = bTextured;
+    m_bMaterialHasChanged = false;
 #else
     s_bPrevTextured = bTextured;
-    s_fPrevAlpha = fAlpha;
     s_vPrevDiffuse = s_vCurDiffuse;
     s_vPrevAmbient = s_vCurAmbient;
     s_vPrevEnv = s_vCurEnv;
+    s_fPrevAlpha = fAlpha;
     m_bMaterialHasChanged = false;
 #endif
 }
@@ -5036,7 +5067,7 @@ extern int usevertexprograms;
 extern float epsilon;
 void PartTriMesh::Project(const Vector& light, float fDist, const Plane& plane, CAurShadowData* data)
 {
-    unsigned char k;
+    int k;
     int i;
     if (m_pNode->AsMdlNodeLightsaber() != 0)
         return;
@@ -5060,7 +5091,7 @@ void PartTriMesh::Project(const Vector& light, float fDist, const Plane& plane, 
 
         Vector vDir = normalize(Vector(-light.x, -light.y, -light.z));
         cap = vDir * epsilon;
-        sink = light + vDir * fDist;
+        sink = vDir * fDist + light;
 
         if (beaming == 0 && !ClipProjectionCaps(cap, sink, plane))
             return;
@@ -5080,17 +5111,17 @@ void PartTriMesh::Project(const Vector& light, float fDist, const Plane& plane, 
                 float fFaceDist = rec.m_fDist;
                 if (fFaceDist < 0.0f)
                     continue;
-                for (k = 0; k < 3; k++)
+                for (k = 0; static_cast<unsigned char>(k) < 3; k++)
                 {
-                    short nNeighbor = rec.m_anNeighbors[k];
+                    short nNeighbor = rec.m_anNeighbors[static_cast<unsigned char>(k)];
                     if (nNeighbor != -1 && fFaceDist * g_aShadowFaces[nNeighbor].m_fDist > 0.0f)
                         continue;
-                    short v0 = rec.m_anVertIndices[k];
-                    short v1 = rec.m_anVertIndices[(k + 1) % 3];
+                    short v0 = rec.m_anVertIndices[static_cast<unsigned char>(k)];
+                    short v1 = rec.m_anVertIndices[(static_cast<unsigned char>(k) + 1) % 3];
+                    GLRender::m_UsedVertices[v0] = 1;
                     pOut[0] = v0;
                     pOut[1] = v1;
                     pOut += 2;
-                    GLRender::m_UsedVertices[v0] = 1;
                     GLRender::m_UsedVertices[v1] = 1;
                 }
             }
@@ -5195,12 +5226,12 @@ void PartSkin::Project(const Vector& light, float fDist, const Plane& plane, CAu
                 float ax = qa.x, ay = qa.y, az = qa.z;
                 const Vector& vb = pNode->m_lTBoneRefInv.m_pData[i];
                 float bx = vb.x, by = vb.y, bz = vb.z;
-                float t1 = ay * ay + az * az;
                 float t2 = ax * ax + az * az;
+                float t1 = ay * ay + az * az;
                 float t3 = ax * ay - aw * az;
                 float t4 = ax * ay + aw * az;
-                float t5 = aw * ay + ax * az;
                 float t6 = ax * az - aw * ay;
+                float t5 = aw * ay + ax * az;
                 float t7 = ay * az - aw * ax;
                 float t8 = aw * ax + ay * az;
                 float t9 = ax * ax + ay * ay;
@@ -5262,7 +5293,11 @@ void Gob::PartVolumeProject(Part* pPart, Vector v, float f, Plane p)
     Plane planeLocal = {};
     if (!systemmemoryshadows)
     {
+#if KOTOR1
         v = WorldToLocal(v, pPart->m_qLocalOrientation, pPart->m_vLocalPosition);
+#else
+        v = RotateConjugated(-pPart->m_qLocalOrientation, v - pPart->m_vLocalPosition);
+#endif
         planeLocal = Plane(p.normal.x, p.normal.y, p.normal.z, p.d);
         planeLocal.Transform(pPart->m_vLocalPosition, pPart->m_qLocalOrientation);
     }

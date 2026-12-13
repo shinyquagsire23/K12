@@ -30,9 +30,15 @@ CRIMRes::CRIMRes()
     m_nID = 0;
     m_nOffset = 0;
     m_nSize = 0;
+#if KOTOR1
     m_pData = 0;
     memset(static_cast<void*>(m_szName), 0, sizeof(m_szName));
     m_nType = RESTYPE_INVALID;
+#else
+    m_nType = RESTYPE_INVALID;
+    memset(static_cast<void*>(m_szName), 0, sizeof(m_szName));
+    m_pData = 0;
+#endif
 }
 
 CRIMRes::~CRIMRes()
@@ -184,7 +190,7 @@ int CRIMFile::Reset()
 
 void CRIMFile::SetVersion(char* pszVersion)
 {
-    __builtin_memcpy(m_header.m_szVersion, pszVersion, sizeof(m_header.m_szVersion));
+    memcpy(m_header.m_szVersion, pszVersion, sizeof(m_header.m_szVersion));
 }
 
 int CRIMFile::Read(const CExoString& sFileName)

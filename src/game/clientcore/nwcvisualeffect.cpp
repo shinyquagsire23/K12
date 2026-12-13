@@ -329,7 +329,7 @@ int CSWCVisualEffect::LoadEffect(unsigned int nEffect) {
         g_pAppManager->m_pClientExoApp->GetModule()->BumpCamera(static_cast<unsigned int>(fShakeDelay * 1000.0f));
     }
 
-    if (bFound && !LoadModel(CResRef(szResRef), ANIM_MODEL_BODY, 8))
+    if (!(bFound == 0) && !LoadModel(CResRef(szResRef), ANIM_MODEL_BODY, 8))
         return 0;
 
     // EFFECT_ID_FACE_PLAYER_2 is the one SetAnimation halves the playback rate for.
@@ -405,55 +405,55 @@ void CSWCVisualEffect::LoadCachedVFX() {
 // Counts the current animation down and, when it expires, either re-arms the effect (3 s) or
 // deletes it.
 void CSWCVisualEffect::AIUpdate() {
-    if (m_bFinished)
-        return;
+    if (!m_bFinished)
+    {
+        unsigned int nDay;
+        unsigned int nTimeOfDay;
+        unsigned int nElapsedDay;
+        unsigned int nElapsedTime;
+        g_pAppManager->m_pClientExoApp->GetWorldTimer()->GetWorldTime(&nDay, &nTimeOfDay);
+        g_pAppManager->m_pClientExoApp->GetWorldTimer()->SubtractWorldTimes(
+            nDay, nTimeOfDay, m_nLastAIUpdateDay, m_nLastAIUpdateTod, &nElapsedDay, &nElapsedTime);
+        m_nAIUpdateDeltaMs = nElapsedTime;
+        m_nLastAIUpdateDay = nDay;
+        m_nLastAIUpdateTod = nTimeOfDay;
 
-    unsigned int nDay;
-    unsigned int nTimeOfDay;
-    unsigned int nElapsedDay;
-    unsigned int nElapsedTime;
-    g_pAppManager->m_pClientExoApp->GetWorldTimer()->GetWorldTime(&nDay, &nTimeOfDay);
-    g_pAppManager->m_pClientExoApp->GetWorldTimer()->SubtractWorldTimes(
-        nDay, nTimeOfDay, m_nLastAIUpdateDay, m_nLastAIUpdateTod, &nElapsedDay, &nElapsedTime);
-    m_nAIUpdateDeltaMs = nElapsedTime;
-    m_nLastAIUpdateDay = nDay;
-    m_nLastAIUpdateTod = nTimeOfDay;
+        if (m_pSoundSource)
+            m_pSoundSource->SetPosition(m_position, 1.5f);
 
-    if (m_pSoundSource)
-        m_pSoundSource->SetPosition(m_position, 1.5f);
-
-    if (m_nAnimationTimeLeftMs) {
-        if (static_cast<unsigned int>(m_nAnimationTimeLeftMs) > m_nAIUpdateDeltaMs) {
-            m_nAnimationTimeLeftMs -= m_nAIUpdateDeltaMs;
-        } else {
-            unsigned short nAnim = m_nAnimation;
-            m_nAnimationTimeLeftMs = 0;
-            if (nAnim == 1) {
-                if (m_bImpactOnly) {
-                    m_nFinishDelayMs = m_bNoFinishDelay ? 0 : FINISH_DELAY_MS;
+        if (m_nAnimationTimeLeftMs) {
+            if (static_cast<unsigned int>(m_nAnimationTimeLeftMs) > m_nAIUpdateDeltaMs) {
+                m_nAnimationTimeLeftMs -= m_nAIUpdateDeltaMs;
+            } else {
+                unsigned short nAnim = m_nAnimation;
+                m_nAnimationTimeLeftMs = 0;
+                if (nAnim == 1) {
+                    if (m_bImpactOnly) {
+                        m_nFinishDelayMs = m_bNoFinishDelay ? 0 : FINISH_DELAY_MS;
+                        m_bFinishing = 1;
+                    } else {
+                        SetAnimation(2);
+                    }
+                } else if (nAnim == 3) {
+                    m_nFinishDelayMs = FINISH_DELAY_MS;
                     m_bFinishing = 1;
-                } else {
-                    SetAnimation(2);
                 }
-            } else if (nAnim == 3) {
-                m_nFinishDelayMs = FINISH_DELAY_MS;
-                m_bFinishing = 1;
             }
         }
-    }
 
-    if (m_bFinishing) {
-        if (static_cast<unsigned int>(m_nFinishDelayMs) > m_nAIUpdateDeltaMs) {
-            m_nFinishDelayMs -= m_nAIUpdateDeltaMs;
-            return;
+        if (m_bFinishing) {
+            if (static_cast<unsigned int>(m_nFinishDelayMs) > m_nAIUpdateDeltaMs) {
+                m_nFinishDelayMs -= m_nAIUpdateDeltaMs;
+                return;
+            }
+            if (m_bDeleteWhenFinished) {
+                delete this;
+                return;
+            }
+            if (m_bDetachWhenFinished)
+                AttachToScene(0);
+            m_bFinished = 1;
+            m_bFinishing = 0;
         }
-        if (m_bDeleteWhenFinished) {
-            delete this;
-            return;
-        }
-        if (m_bDetachWhenFinished)
-            AttachToScene(0);
-        m_bFinished = 1;
-        m_bFinishing = 0;
     }
 }

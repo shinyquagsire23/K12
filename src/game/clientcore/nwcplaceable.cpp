@@ -180,7 +180,8 @@ void CSWCPlaceable::GetTargetActions(CSWCCreature* pCreature, int nType,
         if (nType != 1) {
             if (nType != 0)
                 return;
-            if (pServerPlaceable == 0 || pServerPlaceable->m_bHasInventory == 0) {
+            if (!(pServerPlaceable == 0 || pServerPlaceable->m_bHasInventory == 0))
+            {
                 if (m_bPlot == 0 && nAreaMenuDisabled == 0 && m_bLocked != 0) {
                     list.SetSize(nOldCount + 1);
                     list.m_pArray[nOldCount].m_sName =
@@ -190,6 +191,34 @@ void CSWCPlaceable::GetTargetActions(CSWCCreature* pCreature, int nType,
                         reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCPlaceable::BashPlaceable);
                     list.m_pArray[nOldCount].m_nObjectId = m_objectId;
                     list.m_pArray[nOldCount].m_resRef = const_cast<char*>("i_attack");
+
+                    unsigned long long nPlayerId =
+                        g_pAppManager->m_pServerExoApp->GetPlayerCreatureId();
+                    CSWSPlayer* pPlayer =
+                        g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(nPlayerId);
+                    unsigned long long nClientId =
+                        g_pAppManager->m_pClientExoApp->ServerToClientObjectId(pPlayer->m_gameObjectId);
+                    CGameObject* pObject = g_pAppManager->m_pClientExoApp->GetGameObject(nClientId);
+                    CSWCCreature* pPlayerCreature;
+    #if !KOTOR1
+                    CSWSCreature* pServerCreature;
+    #endif
+                    if (pObject != 0 && pObject->AsSWCCreature() != 0 &&
+                        (pPlayerCreature = static_cast<CSWCCreature*>(pObject->AsSWCCreature()),
+                         pCreature->m_objectId != nClientId) &&
+                        pPlayerCreature->m_bInParty != 0 &&
+                        pPlayerCreature->GetServerCreature() != 0 &&
+    #if KOTOR1  // K1 tests the creature for being dead
+                        (pPlayerCreature->GetServerCreature()->GetDeadTemp() != 0 &&
+    #else
+                        (pServerCreature = pPlayerCreature->GetServerCreature(),
+                         pServerCreature->GetDeadTemp() != 0 &&
+    #endif
+                             GetServerPlaceable() != 0 &&
+                             GetServerPlaceable()->m_bPartyInteract == 0)) {
+                        list.m_pArray[nOldCount].m_bEnabled = 0;
+                        list.m_pArray[nOldCount].m_nDisabledReason = CSWGuiInterfaceAction::REASON_PARTY_MEMBER_DEAD;
+                    }
                 }
                 return;
             }
@@ -202,37 +231,6 @@ void CSWCPlaceable::GetTargetActions(CSWCCreature* pCreature, int nType,
                     reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCPlaceable::BashPlaceable);
                 list.m_pArray[nOldCount].m_nObjectId = m_objectId;
                 list.m_pArray[nOldCount].m_resRef = const_cast<char*>("i_attack");
-
-                unsigned long long nPlayerId =
-                    g_pAppManager->m_pServerExoApp->GetPlayerCreatureId();
-                CSWSPlayer* pPlayer =
-                    g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(nPlayerId);
-                unsigned long long nClientId =
-                    g_pAppManager->m_pClientExoApp->ServerToClientObjectId(pPlayer->m_gameObjectId);
-                CGameObject* pObject = g_pAppManager->m_pClientExoApp->GetGameObject(nClientId);
-                CSWCCreature* pPlayerCreature;
-#if !KOTOR1
-                CSWSCreature* pServerCreature;
-#endif
-                if (pObject != 0 && pObject->AsSWCCreature() != 0 &&
-                    (pPlayerCreature = static_cast<CSWCCreature*>(pObject->AsSWCCreature()),
-                     pCreature->m_objectId != nClientId) &&
-                    pPlayerCreature->m_bInParty != 0 &&
-                    pPlayerCreature->GetServerCreature() != 0 &&
-#if KOTOR1  // K1 tests the creature for being dead
-                    (pPlayerCreature->GetServerCreature()->GetDeadTemp() != 0 &&
-#else
-                    (pServerCreature = pPlayerCreature->GetServerCreature(),
-                     pServerCreature->GetDeadTemp() != 0 &&
-#endif
-                         GetServerPlaceable() != 0 &&
-                         GetServerPlaceable()->m_bPartyInteract == 0)) {
-                    unsigned char& cFlags = list.m_pArray[nOldCount].m_nFlags;
-                    cFlags &= ~CSWGuiInterfaceAction::FLAG_ENABLED;
-                    list.m_pArray[nOldCount].m_nFlags =
-                        (list.m_pArray[nOldCount].m_nFlags & ~CSWGuiInterfaceAction::FLAG_REASON_MASK) |
-                        CSWGuiInterfaceAction::FLAG_REASON_PARTY_MEMBER_DEAD;
-                }
             }
             return;
         }
@@ -564,7 +562,6 @@ int CSWCPlaceable::LoadModel(const CResRef& r, unsigned char a, unsigned char b)
     return 1;
 }
 
-// EFFECTIVE (K1): the same store set grouped into other vector / pair stores (SLP); store order does not change it.
 CSWCPlaceable::CSWCPlaceable()
     : CSWCObject(CGameObject::OBJECT_TYPE_PLACEABLE)
 {
@@ -573,21 +570,21 @@ CSWCPlaceable::CSWCPlaceable()
     g_pAppManager->m_pClientExoApp->GetWorldTimer()->GetWorldTime(&nDay, &nTod);
     m_nLastAIUpdateDay = nDay;
     m_nLastAIUpdateTod = nTod;
+    m_bPlot = 0;
+    m_bLockable = 0;
+    m_bLocked = 0;
+    m_bHilighted = 0;
+    m_bHostileFaction = 0;
+    m_bIgnoreHitcheck = 0;
     m_bReserved1 = 1;
     m_bTrapDisarmable = 1;
     m_bHilightShown = 0;
-    m_bHilighted = 0;
     m_bHasDescription = 0;
-    m_bHostileFaction = 0;
-    m_bIgnoreHitcheck = 0;
 #if KOTOR1
     m_nAppearanceType = APPEARANCE_NONE;
 #else
     m_nAppearanceType = -1;
 #endif
-    m_bPlot = 0;
-    m_bLockable = 0;
-    m_bLocked = 0;
     m_nReserved1 = -1;
     m_pReserved1 = 0;
     m_name = "";
@@ -672,15 +669,15 @@ void CSWCPlaceable::AnimationUpdate()
 #endif
                     // No sound column applies: fall out of the switch rather than report failure.
                     int nResult;
-                    if (nAnim == CSWCAnimBase::CLIENT_ANIMATION_PLACEABLE_ON_TO_OFF || nAnim == CSWCAnimBase::CLIENT_ANIMATION_PLACEABLE_OFF_TO_ON)
+                    if (nAnim == CSWCAnimBase::CLIENT_ANIMATION_PLACEABLE_OPEN_TO_CLOSE)
                         nResult = g_pRules->m_p2DArrays->m_pPlaceableSounds->GetCExoStringEntry(
-                            nSoundRow, "Used", &sSound);
+                            nSoundRow, "Closed", &sSound);
                     else if (nAnim == CSWCAnimBase::CLIENT_ANIMATION_PLACEABLE_DIE)
                         nResult = g_pRules->m_p2DArrays->m_pPlaceableSounds->GetCExoStringEntry(
                             nSoundRow, "Destroyed", &sSound);
-                    else if (nAnim == CSWCAnimBase::CLIENT_ANIMATION_PLACEABLE_OPEN_TO_CLOSE)
+                    else if (nAnim == CSWCAnimBase::CLIENT_ANIMATION_PLACEABLE_ON_TO_OFF || nAnim == CSWCAnimBase::CLIENT_ANIMATION_PLACEABLE_OFF_TO_ON)
                         nResult = g_pRules->m_p2DArrays->m_pPlaceableSounds->GetCExoStringEntry(
-                            nSoundRow, "Closed", &sSound);
+                            nSoundRow, "Used", &sSound);
                     else
                         break;
                     if (nResult != 0)

@@ -236,10 +236,8 @@ CSWCCreature* CSWParty::RemoveCharacter(int index)
         return 0;
     }
     CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetCreatureByGameObjectID(m_members[index].id);
-    if (index <= 1) {
-        for (i = index; i < 2; i++) {
-            m_members[i].id = m_members[i + 1].id;
-        }
+    for (i = index; i < 2; i++) {
+        m_members[i].id = m_members[i + 1].id;
     }
     m_members[2].id = OBJECT_INVALID;
     m_nCharacterCount--;
@@ -437,8 +435,8 @@ Vector CSWParty::GetWorldFormationPosition(const Vector& pos, const Vector& faci
             float xy = x * y, xz = x * z, wx = x * w;
             float yz = y * z, wy = y * w;
             float wz = z * w;
-            float tx = pOffset->x * (1.0f - ((yy + zz) + (yy + zz))) + pOffset->y * ((xy - wz) + (xy - wz));
-            rot.x = pOffset->z * ((xz + wy) + (xz + wy)) + tx;
+            float tx = pOffset->x * (1.0f - ((yy + zz) + (yy + zz))) + ((xy - wz) + (xy - wz)) * pOffset->y;
+            rot.x = ((xz + wy) + (xz + wy)) * pOffset->z + tx;
             float ty = pOffset->x * ((xy + wz) + (xy + wz)) + pOffset->y * (1.0f - ((xx + zz) + (xx + zz)));
             rot.y = pOffset->z * ((yz - wx) + (yz - wx)) + ty;
             float tz = pOffset->x * ((xz - wy) + (xz - wy)) + pOffset->y * ((yz + wx) + (yz + wx));
@@ -951,7 +949,8 @@ void CSWParty::SetLeader(int nIndex)
                 for (i = pNewLeaderServer->m_visibilityList.m_count - 1; i >= 0; i--) {
                     CSWVisibilityNode* pVisNode = pNewLeaderServer->m_visibilityList.m_pArray[i];
                     pNewLeaderServer->m_visibilityList.DelIndex(i);
-                    delete pVisNode;
+                    if (pVisNode != NULL)
+                        operator delete(pVisNode);
                 }
             }
             pNewLeaderServer->SetVisibilityList(pOldList);
@@ -1002,13 +1001,17 @@ int CSWPartyFollowDataArray::GetPointBackFromStart(float fDistance, Vector& vOut
     }
 
     CSWPartyFollowData* pEntry = GetPathData(nIndex);
-    float fX = pEntry->m_pos.x;
-    float fY = pEntry->m_pos.y;
-    float fZ = pEntry->m_pos.z;
-    int nRemaining = m_nSampleCount;
+    float fX;
+    float fY;
+    float fZ;
+    int nRemaining;
+    nRemaining = m_nSampleCount;
+    fZ = pEntry->m_pos.z;
+    fY = pEntry->m_pos.y;
+    fX = pEntry->m_pos.x;
 
     int nStopIndex = -1;
-    if (nMember != 0) {
+    if (!(nMember == 0)) {
         nStopIndex = m_pParty->m_members[nMember].m_nPathIndex;
     }
 
@@ -1024,7 +1027,8 @@ int CSWPartyFollowDataArray::GetPointBackFromStart(float fDistance, Vector& vOut
             return 1;
         }
 
-        nIndex = nIndex + ((nIndex < 1) ? 99 : -1);
+        int nStep = (nIndex < 1) ? 99 : -1;
+        nIndex = nIndex + nStep;
 
         CSWPartyFollowData* pNext = GetPathData(nIndex);
         Vector vStep = {pNext->m_pos.x - fX, pNext->m_pos.y - fY, pNext->m_pos.z - fZ};
@@ -1111,7 +1115,7 @@ float CSWPartyFollowDataArray::AdvancePointOnPath(float fDistance, int nDirectio
 // Runs the party's per-frame tick. It picks the full-screen video effect the leader's force powers
 // ask for, slides the follow anchor toward the point behind the leader, then runs the companion
 // proximity scripts.
-// EFFECTIVE (K2): armv7 keeps the leader in a register where the image spills it; arm64 swaps two registers.
+// EFFECTIVE (K2 armv7): keeps the leader in a register where the image spills it.
 void CSWParty::Update(float fDelta)
 {
     Vector vAnchor = m_followAnchorPosition;
@@ -1240,7 +1244,7 @@ void CSWParty::Update(float fDelta)
             bRanRetreat = 1;
         }
 
-        if (bWasWithin5m != 0 && !(fDistanceSq <= 25.0f)) {
+        if (!(fDistanceSq <= 25.0f) && bWasWithin5m != 0) {
             CExoString sExit("k_hen_exit5m");
             g_pVirtualMachine->RunScript(&sExit, oid, oid != OBJECT_INVALID);
             pServerMember->m_pFollowInfo->m_bWithin5m = 0;
@@ -1260,6 +1264,7 @@ void CSWParty::Update(float fDelta)
 // instead.
 void CSWPartyFollowDataArray::ProcessPoint(const Vector& vPos, float fYaw, float fUnused)
 {
+    float fPersonalSpace;
     int i;
     K2_UNUSED(fUnused);
     CWalkHitInfo hitInfo = {};
@@ -1291,8 +1296,9 @@ void CSWPartyFollowDataArray::ProcessPoint(const Vector& vPos, float fYaw, float
 
     float fStepSq = fDx * fDx + fDy * fDy + fDz * fDz;
 
-    CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
-    float fPersonalSpace = pLeader->m_pPathfindInfo->m_fPersonalSpace;
+    CServerExoApp* pServer;
+    fPersonalSpace = pLeader->m_pPathfindInfo->m_fPersonalSpace;
+    pServer = g_pAppManager->m_pServerExoApp;
     int nBlocked = pServer->TestDirectLine(oidLeader, resRef, GetPathData(nIndex)->m_pos, vPos,
                                             fPersonalSpace, pLeader->m_pPathfindInfo->m_fHeight, 1,
                                             &hitInfo);
@@ -1330,7 +1336,7 @@ void CSWPartyFollowDataArray::ProcessPoint(const Vector& vPos, float fYaw, float
 
     if (m_nSampleCount <= 99) {
         m_nSampleCount = m_nSampleCount + 1;
-        if (m_nSampleCount < 3) {
+        if (!(m_nSampleCount >= 3)) {
             return;
         }
     }
@@ -1386,13 +1392,13 @@ void CSWPartyFollowDataArray::ProcessPoint(const Vector& vPos, float fYaw, float
     if (g_bEnablePartySmoothing && m_pParty->m_nCharacterCount >= 2) {
         if (PointOnLineDistanceFromLeader(FindFurthestPartyMemeber_Current(), 1) >= 49.0f) {
             SmoothFollowPath();
+        } else if (m_pParty->m_nCharacterCount == 2) {
+            if (m_pParty->m_members[1].m_followDistance >= 100.0f) {
+                SmoothFollowPath();
+            }
         } else if (m_pParty->m_nCharacterCount == 3) {
             if (m_pParty->m_members[1].m_followDistance >= 100.0f &&
                 m_pParty->m_members[2].m_followDistance >= 100.0f) {
-                SmoothFollowPath();
-            }
-        } else if (m_pParty->m_nCharacterCount == 2) {
-            if (m_pParty->m_members[1].m_followDistance >= 100.0f) {
                 SmoothFollowPath();
             }
         }
@@ -1426,6 +1432,9 @@ void CSWPartyFollowDataArray::ProcessPoint(const Vector& vPos, float fYaw, float
 void CSWPartyFollowDataArray::SmoothFollowPath()
 {
     int i;
+    CSWPartyFollowData* pEntry;
+    int nCur;
+    int nCount;
     static int OFF;
 
     // Plain data twin of CSWPartyFollowPos, so the whole array can be zeroed.
@@ -1504,8 +1513,8 @@ void CSWPartyFollowDataArray::SmoothFollowPath()
 
     int nPrev = (nStart > 98) ? 0 : nStart + 1;
     CResRef resRefWalk;
-    int nCount = 1;
-    int nCur = nPrev;
+    nCount = 1;
+    nCur = nPrev;
     int nResult = 1;
 
     while (nCur != nLast && nLast != nStart && nCount <= 199 && nResult != 0) {
@@ -1586,7 +1595,7 @@ void CSWPartyFollowDataArray::SmoothFollowPath()
             i++;
         }
 
-        CSWPartyFollowData* pEntry = &m_entries[m_nWriteIndex];
+        pEntry = &m_entries[m_nWriteIndex];
         pEntry->m_pos.x = fNewX;
         pEntry->m_pos.y = fNewY;
         pEntry->m_pos.z = fNewZ;

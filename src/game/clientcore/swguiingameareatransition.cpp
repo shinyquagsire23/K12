@@ -21,7 +21,6 @@ float GetResolutionTextScalar();
 CSWGuiInGameAreaTransition::CSWGuiInGameAreaTransition(CSWGuiManager* pGuiManager)
     : CSWGuiPanel(pGuiManager)
 {
-    m_position = Vector(0.0f, 0.0f, 0.0f);
 
     StartLoadFromLayout(CResRef("areatransition"), 1, 1, 1);
     InitControl(m_lblTextBG, CExoString("LBL_TEXTBG"), 1, 1, 0, 0, 0);
@@ -45,7 +44,6 @@ CSWGuiInGameAreaTransition::CSWGuiInGameAreaTransition(CSWGuiManager* pGuiManage
 CSWGuiInGameAreaTransition::CSWGuiInGameAreaTransition(CSWGuiManager* pGuiManager)
     : CSWGuiPanel(pGuiManager)
 {
-    m_position = Vector(0.0f, 0.0f, 0.0f);
     m_vTextBGColor = Vector(0.0f, 0.0f, 0.0f);
     m_vIconColor = Vector(0.0f, 0.0f, 0.0f);
     m_vDescColor = Vector(0.0f, 0.0f, 0.0f);
@@ -72,18 +70,19 @@ CSWGuiInGameAreaTransition::CSWGuiInGameAreaTransition(CSWGuiManager* pGuiManage
     // w and h are assigned as an adjacent pair on purpose.
     extent.w = static_cast<int>(fScale * 400.0f);
     extent.h = static_cast<int>(fScale * 82.0f);
+    int nHalfScreen = nScreenWidth / 2;
     int nHalfWidth = extent.w / 2;
-    extent.x = nScreenWidth / 2 - nHalfWidth;
+    extent.x = nHalfScreen - nHalfWidth;
     SetExtent(extent);
 
-    extent.w = static_cast<int>(fScale * 50.0f);
     extent.h = static_cast<int>(fScale * 50.0f);
+    extent.w = static_cast<int>(fScale * 50.0f);
     extent.x = nHalfWidth - extent.w / 2;
     extent.y = static_cast<int>(fScale * 27.0f);
     m_lblIcon.SetExtent(extent);
 
-    extent.w = static_cast<int>(fScale * 348.0f);
     extent.h = static_cast<int>(fScale * 20.0f);
+    extent.w = static_cast<int>(fScale * 348.0f);
     extent.x = nHalfWidth - extent.w / 2;
     extent.y = static_cast<int>(fScale * 6.0f);
     m_lblDescription.SetExtent(extent);
@@ -156,21 +155,21 @@ void CSWGuiInGameAreaTransition::Draw(float f)
                    : nBarkY;
     SetExtent(extent);
 
-    if (g_pAppManager->m_pClientExoApp->GetSWParty()->IsPartyTogether() == 0)
-    {
-        *reinterpret_cast<Vector*>(&m_lblTextBG.m_border.m_params.m_color) =
-            *static_cast<const Vector*>(&CGuiInGame::DISABLED_ICON_COLOR);
-        *reinterpret_cast<Vector*>(&m_lblIcon.m_border.m_params.m_color) =
-            *static_cast<const Vector*>(&CGuiInGame::DISABLED_ICON_COLOR);
-        m_lblDescription.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
-    }
-    else
+    if (g_pAppManager->m_pClientExoApp->GetSWParty()->IsPartyTogether() != 0)
     {
         *reinterpret_cast<Vector*>(&m_lblTextBG.m_border.m_params.m_color) =
             *static_cast<const Vector*>(&CGuiInGame::ENABLED_ICON_COLOR);
         *reinterpret_cast<Vector*>(&m_lblIcon.m_border.m_params.m_color) =
             *static_cast<const Vector*>(&CGuiInGame::ENABLED_ICON_COLOR);
         m_lblDescription.m_text.m_params.SetColor(CGuiInGame::COLOR_BLUE);
+    }
+    else
+    {
+        *reinterpret_cast<Vector*>(&m_lblTextBG.m_border.m_params.m_color) =
+            *static_cast<const Vector*>(&CGuiInGame::DISABLED_ICON_COLOR);
+        *reinterpret_cast<Vector*>(&m_lblIcon.m_border.m_params.m_color) =
+            *static_cast<const Vector*>(&CGuiInGame::DISABLED_ICON_COLOR);
+        m_lblDescription.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
     }
     if (m_lblDescription.m_text.m_pString)
         m_lblDescription.m_text.m_pString->SetFontScale(s_fScale);

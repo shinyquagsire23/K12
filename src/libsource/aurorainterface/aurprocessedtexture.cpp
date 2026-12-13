@@ -81,10 +81,10 @@ int CAuroraProcessedTexture::Load() {
     if (nSize44 != 0) {
         // A cube map is six square faces stacked vertically, so the ratio is both the cube-map test
         // and the face count.
-        int nRatio = nHeight / nWidth;
-        int nMipWidth = nWidth;
-        int nMipHeight = (nRatio == 6) ? nHeight / 6 : nHeight;
         int nBlockBytes = (cFormat == 4) ? 16 : 8;
+        int nMipWidth = nWidth;
+        int nRatio = nHeight / nWidth;
+        int nMipHeight = (nRatio == 6) ? nHeight / 6 : nHeight;
         int nTotal = nSize44;
         for (i = 0; i < cMipCount - 1; i++) {
             nMipWidth >>= 1;
@@ -159,7 +159,7 @@ void* CAuroraProcessedTexture::GetPtrToResHelperInfo() {
     if (m_pRes != 0 && m_pRes->GetDemands() > 0) {
         char* pData = static_cast<char*>(GetProcessedTextureDataPtr());
         unsigned int nSize = GetTextureSize() + GetProcessedTextureTXISize();
-        pData = reinterpret_cast<char*>(reinterpret_cast<uintptr_t>(pData) + nSize);
+        pData += nSize;
         return pData + RESHELPERINFO_TRAILING_GAP;
     }
     return 0;
@@ -179,10 +179,10 @@ int CAuroraProcessedTexture::GetTextureSize() {
     GetProcessedTextureAttrib(&nWidth, &nHeight, &cFormat, &nSize44, &nSize40, &nTXISize, &fAlphaTest,
                               &cMipCount);
     if (nSize44 != 0) {
-        int nRatio = nHeight / nWidth;
-        int nMipWidth = nWidth;
-        int nMipHeight = (nRatio == 6) ? nHeight / 6 : nHeight;
         int nBlockBytes = (cFormat == 4) ? 16 : 8;
+        int nMipWidth = nWidth;
+        int nRatio = nHeight / nWidth;
+        int nMipHeight = (nRatio == 6) ? nHeight / 6 : nHeight;
         int nTotal = nSize44;
         for (i = 0; i < cMipCount - 1; i++) {
             nMipWidth >>= 1;

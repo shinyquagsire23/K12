@@ -413,8 +413,8 @@ int CSWCAnimBase::ReplaceTexture(unsigned char which, CResRef const& sOld, CResR
     nResult = 1;
     if (bCache)
     {
-        m_resModelTexture = sNew;
         m_bModelTextureDataCached = nResult;
+        m_resModelTexture = sNew;
         m_nModelTextureCount = static_cast<unsigned char>(nCount);
         m_nModelTextureOffset = static_cast<unsigned char>(nOffset);
         memcpy(m_anModelTextureData, paData + nOffset, nCount * sizeof(unsigned short));
@@ -539,6 +539,7 @@ int CSWCAnimBase::RestoreEnvMap()
 CExoString CSWCAnimBase::GetAnimationName(unsigned short nAnimation)
 {
     unsigned short nAnimId = ServerToClientAnimation(nAnimation);
+    int nNumber;
     CExoString sResult;
     if (!g_pRules->m_p2DArrays->m_pAnimations->GetCExoStringEntry(
             nAnimId, CTwoDimArrays::COL2DA_ANIMATIONS_NAME, &sResult))
@@ -548,29 +549,30 @@ CExoString CSWCAnimBase::GetAnimationName(unsigned short nAnimation)
         return sResult;
 
     CExoString sSuffix;
-    int nBase = 0;
-    if (static_cast<unsigned short>(nAnimation - 1000) < 128)
-        nBase = -1000;
-    else if (static_cast<unsigned short>(nAnimation - 1200) <= 127)
+    int nIndex = -1;
+    if (nAnimation >= 1000 && nAnimation <= 1127)
+        nIndex = nAnimation - 1000;
+    else if (nAnimation >= 1200 && nAnimation <= 1327)
     {
-        nBase = -1200;
         sSuffix = "w";
+        nIndex = nAnimation - 1200;
     }
-    else if (static_cast<unsigned short>(nAnimation - 1400) <= 127)
+    else if (nAnimation >= 1400 && nAnimation <= 1527)
     {
-        nBase = -1400;
         sSuffix = "l";
+        nIndex = nAnimation - 1400;
     }
-    else if (static_cast<unsigned short>(nAnimation - 1600) <= 127)
+    else if (nAnimation >= 1600 && nAnimation <= 1727)
     {
-        nBase = -1600;
         sSuffix = "wl";
+        nIndex = nAnimation - 1600;
     }
 
-    if (nBase != 0 && nBase + nAnimation != -1)
+    nNumber = nIndex + 1;
+    if (nNumber != 0)
     {
         char szNumber[4];  // three digits plus the terminator
-        sprintf(szNumber, "%03d", nBase + nAnimation + 1);
+        sprintf(szNumber, "%03d", nNumber);
         CExoString sNumber(szNumber);
         sResult = CExoString("cut") + sNumber + sSuffix;
     }
@@ -868,7 +870,7 @@ CSWCAnimBase::CSWCAnimBase()
     m_resModelTexture = const_cast<char*>("");
     m_bModelTextureDataCached = 0;
     m_nModelTextureCount = 0;
-    __builtin_memset(static_cast<void*>(m_anModelTextureData), 0, sizeof(m_anModelTextureData));
+    memset(m_anModelTextureData, 0, sizeof(m_anModelTextureData));
     m_nModelTextureOffset = 0;
 #if defined(__arm__)  // the 32-bit body clears each slot with its [+5] partner; the arm64 image's is one 10-slot loop
     for (i = 0; i < 5; i++)
@@ -924,9 +926,16 @@ static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v
     float xy = x * y, xz = x * z, wx = x * w;
     float yz = y * z, wy = y * w;
     float wz = z * w;
-    return Vector(v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy)),
-                  v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx)),
-                  v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy))));
+    float m00 = 1.0f - ((yy + zz) + (yy + zz));
+    float m01 = (xy - wz) + (xy - wz);
+    float m02 = (xz + wy) + (xz + wy);
+    float m10 = (xy + wz) + (xy + wz);
+    float m11 = 1.0f - ((xx + zz) + (xx + zz));
+    float m12 = (yz - wx) + (yz - wx);
+    float m20 = (xz - wy) + (xz - wy);
+    float m21 = (yz + wx) + (yz + wx);
+    float m22 = 1.0f - ((xx + yy) + (xx + yy));
+    return Vector(m00 * v.x + m01 * v.y + m02 * v.z, m10 * v.x + m11 * v.y + m12 * v.z, m20 * v.x + m21 * v.y + m22 * v.z);
 }
 
 // Projects the model's rotated bounding-box centre into camera space and maps it to screen. Returns
@@ -957,31 +966,25 @@ char CSWCAnimBase::GetCenterPoint(Vector& v)
         vCorners[6] = Vector(vMax.x, vMin.y, vMax.z);
         vCorners[7] = Vector(vMax.x, vMax.y, vMin.z);
 
-        float fMinX = 3.402823466e+38f;
-        float fMinY = 3.402823466e+38f;
-        float fMinZ = 3.402823466e+38f;
-        float fMaxX = -3.402823466e+38f;
-        float fMaxY = -3.402823466e+38f;
-        float fMaxZ = -3.402823466e+38f;
+        Vector vLo(3.402823466e+38f, 3.402823466e+38f, 3.402823466e+38f);
+        Vector vHi(-3.402823466e+38f, -3.402823466e+38f, -3.402823466e+38f);
         for (i = 0; i < 8; i++) {
-            Vector vCorner = RotateVector(vCorners[i], qOrientation);
-            vCorner.x = vCorner.x + vPos.x;
-            vCorner.y = vCorner.y + vPos.y;
-            vCorner.z = vCorner.z + vPos.z;
-            vCorners[i] = vCorner;
-            fMinX = (fMinX < vCorner.x) ? fMinX : vCorner.x;
-            fMinY = (fMinY < vCorner.y) ? fMinY : vCorner.y;
-            fMinZ = (fMinZ < vCorner.z) ? fMinZ : vCorner.z;
-            fMaxX = (fMaxX > vCorner.x) ? fMaxX : vCorner.x;
-            fMaxY = (fMaxY > vCorner.y) ? fMaxY : vCorner.y;
-            fMaxZ = (fMaxZ > vCorner.z) ? fMaxZ : vCorner.z;
+            vCorners[i] = RotateVector(vCorners[i], qOrientation) + vPos;
+            vLo.x = (vLo.x < vCorners[i].x) ? vLo.x : vCorners[i].x;
+            vLo.y = (vLo.y < vCorners[i].y) ? vLo.y : vCorners[i].y;
+            vLo.z = (vLo.z < vCorners[i].z) ? vLo.z : vCorners[i].z;
+            vHi.x = (vHi.x > vCorners[i].x) ? vHi.x : vCorners[i].x;
+            vHi.y = (vHi.y > vCorners[i].y) ? vHi.y : vCorners[i].y;
+            vHi.z = (vHi.z > vCorners[i].z) ? vHi.z : vCorners[i].z;
         }
 
-        Vector vCenter = Vector((fMaxX - fMinX) * 0.5f + fMinX, (fMaxY - fMinY) * 0.5f + fMinY,
-                                (fMaxZ - fMinZ) * 0.5f + fMinZ);
+        Vector vCenter = (vHi - vLo) * 0.5f + vLo;
         float fPoint = dot(vDir, vCenter);
         float fCam = dot(vDir, vCamPos);
-        nRet = !(fPoint > fCam) ? 2 : 1;
+        if (!(fPoint > fCam))
+            nRet = 2;
+        else
+            nRet = 1;
 
         Vector vScreen = pCamera->MapToScreen(vCenter, true);
         CSWGuiManager* pGui = g_pAppManager->m_pClientExoApp->GetSWGuiManager();
@@ -1027,9 +1030,7 @@ int CSWCAnimBase::GetBoundingRect(CAurObject* pObject, CSWGuiExtent& rExtent)
     float fMaxY = -3.402823466e+38f;
     for (i = 0; i < 8; i++) {
         vCorners[i] = RotateVector(vCorners[i], qOrientation);
-        vCorners[i].x = vCorners[i].x + vPos.x;
-        vCorners[i].y = vCorners[i].y + vPos.y;
-        vCorners[i].z = vCorners[i].z + vPos.z;
+        vCorners[i] = vCorners[i] + vPos;
         float fDepth = dot(vDir, vCorners[i] - vCamPos);
         if (fDepth <= fClipNear)
             return 0;

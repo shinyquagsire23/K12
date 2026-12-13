@@ -287,7 +287,7 @@ int CSWPazaak::DetermineWinner()
 #else
     int num1 = m_player.GetNumCardsPlayed();
     int num2 = m_opponent.GetNumCardsPlayed();
-    if (num1 == 9 && num2 != 9 && total1 != -1000000)
+    if (total1 != -1000000 && num2 != 9 && num1 == 9)
         return WINNER_PLAYER;
     else if (num1 != 9 && num2 == 9 && total2 != -1000000)
         return WINNER_OPPONENT;
@@ -297,7 +297,7 @@ int CSWPazaak::DetermineWinner()
         return WINNER_OPPONENT;
     int tie1 = m_player.UsedTieBreaker();
     int tie2 = m_opponent.UsedTieBreaker();
-    if (tie1 && !tie2)
+    if (!tie2 && tie1)
         return WINNER_PLAYER;
     if (!tie1 && tie2)
         return WINNER_OPPONENT;
@@ -448,7 +448,7 @@ int CSWPazaak::FindPotentialChangeTotal(CPazaakPlayer& player, int nTarget, int&
                 card.m_bIsNegative = 1;
                 rnBest = 1;
                 newTotal = total + card.GetCardValue();
-                if (newTotal >= 21) {
+                if (!(newTotal < 21)) {
                     card.m_nValue = 2;
                     newTotal = total + card.GetCardValue();
                 }
@@ -462,6 +462,7 @@ int CSWPazaak::FindPotentialChangeTotal(CPazaakPlayer& player, int nTarget, int&
 
 int CSWPazaak::FindPotentialSidecardTotal(CPazaakPlayer& player, int* pOutTotal, int nTarget)
 {
+    int j;
     int total = player.GetTotal();
     int bestTotal = (total > 20) ? -1000000 : total;
     int found = 0;
@@ -469,9 +470,9 @@ int CSWPazaak::FindPotentialSidecardTotal(CPazaakPlayer& player, int* pOutTotal,
     int bestIdx = -1;
     for (int i = 0; i < 4; i++) {
         CPazaakCard& card = player.m_hand[i];
-        for (int j = 2; j != 0; j--) {
-            int flip = 0;
+        for (j = 2; j != 0; j--) {
             int newTotal;
+            int flip = 0;
             int type = card.m_nCardType;
 #if KOTOR1  // K1 tries only the +/- cards (12..17) both ways
             // EFFECTIVE: the image keeps this range test as two signed compares in most of its
@@ -489,19 +490,21 @@ int CSWPazaak::FindPotentialSidecardTotal(CPazaakPlayer& player, int* pOutTotal,
             if (static_cast<unsigned>(type - PAZAAK_CARD_FLIP_2_4) < 2) {
                 newTotal = FindPotentialFlipTotal(player, i);
                 j = 1;
-            } else if (type == PAZAAK_CARD_PLUS_MINUS_1_2) {
+            } else if (type != PAZAAK_CARD_PLUS_MINUS_1_2) {
+                if (type == PAZAAK_CARD_DOUBLE) {
+                    newTotal = FindPotentialDoubleTotal(player, i);
+                    j = 1;
+                } else if (type >= PAZAAK_CARD_PLUS_MINUS_1 && type < PAZAAK_CARD_DOUBLE) {
+                    flip = (j == 2);
+                    card.m_bIsNegative = flip;
+                    newTotal = total + card.GetCardValue();
+                } else {
+                    newTotal = total + card.GetCardValue();
+                    j = 1;
+                }
+            } else {
                 newTotal = FindPotentialChangeTotal(player, i, flip, nTarget);
                 bestFlag = flip;   // unconditional, even when this card is not taken
-                j = 1;
-            } else if (type == PAZAAK_CARD_DOUBLE) {
-                newTotal = FindPotentialDoubleTotal(player, i);
-                j = 1;
-            } else if (type >= PAZAAK_CARD_PLUS_MINUS_1 && type < PAZAAK_CARD_DOUBLE) {
-                flip = (j == 2);
-                card.m_bIsNegative = flip;
-                newTotal = total + card.GetCardValue();
-            } else {
-                newTotal = total + card.GetCardValue();
                 j = 1;
             }
 #endif
@@ -573,7 +576,7 @@ int CSWPazaak::PlayAITurn(CPazaakPlayer& aiPlayer, CPazaakPlayer& humanPlayer, E
             (sideTotal0 > 19 || sideTotal1 > 13 || (sideTotal0 == 19 && sideTotal1 > 11)) &&
             idx0 >= 0)
             useCard = true;
-        if (aiTotal >= 21) {
+        if (!(aiTotal < 21)) {
             if (humanTotal >= 18 && humanRoundsWon <= 1 && sideTotal0 < humanTotal)
                 return EAISTATE_ENDED_TURN;
             if (idx0 >= 0)

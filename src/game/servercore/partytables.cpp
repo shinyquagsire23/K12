@@ -124,8 +124,8 @@ void CSWPartyTable::ClearTable()
     m_nGold = 0;
     m_bShowReturn = 1;
     m_nReturnStrref = STRREF_RETURN_TO_SPACEPORT;
-    m_nReturnQueryStrref = STRREF_RETURN_TO_EBON_HAWK;
     m_bKeepSavedPositions = 0;
+    m_nReturnQueryStrref = STRREF_RETURN_TO_EBON_HAWK;
     m_nTotalPlayedSecondsAccum = 0;
     m_selectedPlanet = -1;
     m_soloMode = 0;
@@ -139,11 +139,11 @@ void CSWPartyTable::ClearTable()
         m_pItemRepository = 0;
     }
 
-    m_nLeaderIndex = -1;
-    m_bPartyCreated = 0;
     m_nNumPartyMembers = 0;
     m_aiState = 0;
     m_followState = 0;
+    m_nLeaderIndex = -1;
+    m_bPartyCreated = 0;
     for (i = 0; i < 9; i++)
     {
         m_npcSelectability[i] = 1;
@@ -181,9 +181,9 @@ void CSWPartyTable::ClearTable()
         m_planets.m_aAvailable[i] = 0;
         m_planets.m_aSelectable[i] = 0;
     }
+    m_selectedPlanet = -1;
     m_soloMode = 0;
     m_cheatUsedFlags = 0;
-    m_selectedPlanet = -1;
 
     CItemRepository* pItemRepo = m_pItemRepository;
     if (pItemRepo)
@@ -229,11 +229,11 @@ void CSWPartyTable::ClearTable()
         m_pJournal = 0;
     }
 
+    m_forfeitConditions = 0;
     m_disableMap = 0;
     m_disableRegen = 0;
     m_saveNumber = 0;
     m_forfeitViolations = 0;
-    m_forfeitConditions = 0;
 #endif
 }
 
@@ -1423,27 +1423,27 @@ void CSWPartyTable::SaveMember(int index, int value)
         return;
 
     CSWSCreature* pCreature = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_partyMemberID[index]);
-    if (pCreature == 0)
-        return;
-
-    if (value != 0)
-        pCreature->ClearAllActions(1);
-
-    CExoString name = GetFilename(index);
-    CResStruct topStruct;
-
-    CResGFF* pGff = new CResGFF();
+    if (pCreature != 0)
     {
-        CExoString type("UTC ");
-        CExoString version("V2.0");
-        pGff->CreateGFFFile(&topStruct, type, version);
+        if (value != 0)
+            pCreature->ClearAllActions(1);
+
+        CExoString name = GetFilename(index);
+        CResStruct topStruct;
+
+        CResGFF* pGff = new CResGFF();
+        {
+            CExoString type("UTC ");
+            CExoString version("V2.0");
+            pGff->CreateGFFFile(&topStruct, type, version);
+        }
+        pCreature->SaveCreature(pGff, &topStruct);
+
+        CExoString gameInProgressPath = CExoString("GAMEINPROGRESS:") + name;
+        pGff->WriteGFFFile(gameInProgressPath.CStr(), RESTYPE_UTC);
+
+        delete pGff;
     }
-    pCreature->SaveCreature(pGff, &topStruct);
-
-    CExoString gameInProgressPath = CExoString("GAMEINPROGRESS:") + name;
-    pGff->WriteGFFFile(gameInProgressPath.CStr(), RESTYPE_UTC);
-
-    delete pGff;
 }
 
 #if !KOTOR1
@@ -1945,7 +1945,7 @@ int CSWPartyTable::AddMember(int index, unsigned long long id)
     }
     for (k = 0; k < 12; k++)
     {
-        if (k != index && m_partyMemberID[k] == id)
+        if (m_partyMemberID[k] == id && k != index)
             return result;
     }
     m_partyMemberIndex[m_nNumPartyMembers] = index;
@@ -2048,7 +2048,8 @@ int CSWPartyTable::AddNPC(int index, CSWSCreature* pCreature)
 
     int totalXP = 0;
 #if KOTOR1
-    for (int i = 0; i < pCreature->m_pStats->GetLevel(0); i++)
+    int i = -1;
+    while (pCreature->m_pStats->GetLevel(0) > ++i)
         totalXP += i * 1000;
 #else
     for (int i = 1; i <= pCreature->m_pStats->GetLevel(0); i++)
@@ -2243,7 +2244,7 @@ unsigned long long CSWPartyTable::GetNPCObject(int index, int create, int notify
             pCreature->m_bRaiseable = 1;
             CGameEffect* pEffect = new CGameEffect(1);
             pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_RESURRECTION);
-            pEffect->m_durationTypeBits = (pEffect->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK) | CGameEffect::DURATION_TYPE_INSTANTANEOUS;
+            pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_INSTANTANEOUS | (pEffect->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
             pCreature->ApplyEffect(pEffect, 0, 0);
         }
     }
@@ -2293,7 +2294,7 @@ unsigned long long CSWPartyTable::GetPUPObject(int index, int create, int notify
             pCreature->m_bRaiseable = 1;
             CGameEffect* pEffect = new CGameEffect(1);
             pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_RESURRECTION);
-            pEffect->m_durationTypeBits = (pEffect->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK) | CGameEffect::DURATION_TYPE_INSTANTANEOUS;
+            pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_INSTANTANEOUS | (pEffect->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
             pCreature->ApplyEffect(pEffect, 0, 0);
         }
     }
@@ -2419,6 +2420,21 @@ unsigned long long CSWPartyTable::SpawnNPC(int index, int usePos, const Vector& 
 // each companion at its formation slot around its follow point, rotated by the follow path
 // sample's heading, snapped to walkable ground, and finally re-seats each puppet on its
 // owner. Clears solo mode and unstealths the party.
+static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v, const Quaternion& q)
+{
+    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+        return v;
+    float x = q.x, y = q.y, z = q.z, w = q.w;
+    float xx = x * x, yy = y * y, zz = z * z;
+    float xy = x * y, xz = x * z, wx = x * w;
+    float yz = y * z, wy = y * w;
+    float wz = z * w;
+    return Vector(
+        v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy)),
+        v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx)),
+        v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy))));
+}
+
 void CSWPartyTable::PositionParty()
 {
     int i;
@@ -2439,22 +2455,9 @@ void CSWPartyTable::PositionParty()
             Vector followPoint = pParty->m_members[i + 1].m_followPoint;
             CSWPartyFollowData* pPathData = pParty->m_followData.GetPathData(pParty->m_members[i + 1].m_bFollowPointValid);
             Quaternion q(Vector{0.0f, 0.0f, 1.0f}, DegToRad(pPathData->m_fLeaderYaw));
-            float w = q.w;
-            if (quaternionidentityoptimization == 0 || (w != 1.0f && w != -1.0f))
-            {
-                float x = q.x, y = q.y, z = q.z;
-                float xx = x * x, yy = y * y, zz = z * z;
-                float xy = x * y, xz = x * z, wx = w * x;
-                float yz = y * z, wy = w * y, wz = w * z;
-                Vector r;
-                r.x = offset.x * (1.0f - ((yy + zz) + (yy + zz))) + offset.y * ((xy - wz) + (xy - wz)) + offset.z * ((xz + wy) + (xz + wy));
-                r.y = offset.x * ((xy + wz) + (xy + wz)) + offset.y * (1.0f - ((xx + zz) + (xx + zz))) + offset.z * ((yz - wx) + (yz - wx));
-                r.z = offset.x * ((xz - wy) + (xz - wy)) + offset.y * ((yz + wx) + (yz + wx)) + offset.z * (1.0f - ((xx + yy) + (xx + yy)));
-                offset = r;
-            }
-            safePos.x = followPoint.x + offset.x;
-            safePos.y = followPoint.y + offset.y;
-            safePos.z = followPoint.z + offset.z;
+            Vector vRot = RotateVector(offset, q);
+            Vector vSum = { followPoint.x + vRot.x, followPoint.y + vRot.y, followPoint.z + vRot.z };
+            safePos = vSum;
             unsigned long long memberId = GetNPCObject(m_partyMemberIndex[i], 0, 1);
             g_pAppManager->m_pServerExoApp->ComputeSafeLocation(safePos, 10.0f, memberId, 0, &safePos);
             CSWSCreature* pMember = pServerApp->GetCreatureByGameObjectID(memberId);
@@ -2685,13 +2688,15 @@ void CSWPartyTable::CreateParty()
             CSWSItem* pItem = 0;
             pGff->GetListElement(&elemStruct, &itemList, i);
             pItem = new CSWSItem(OBJECT_INVALID);
-            if (pItem->LoadItem(pGff, &elemStruct) != 0)
+            if (pItem->LoadItem(pGff, &elemStruct) == 0)
             {
+                if (pItem != 0)
+                delete pItem;
+            }
+            else {
                 if (m_pItemRepository->AddItem(&pItem, 1, 0, 0) != 0 && pItem != 0)
                     pItem->SetPossessor(pServerApp->GetPlayerCreatureId(), 0, 0, OBJECT_INVALID);
             }
-            else if (pItem != 0)
-                delete pItem;
         }
     }
     delete pGff;

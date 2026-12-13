@@ -1,7 +1,7 @@
 
+#include <string.h>
 #include "serverexoappinternal.h"
 #include "restype.h"
-#include <string.h>
 #include "exostringinline.h"
 
 static int GetTokenPair(unsigned char* pBuffer, unsigned int nSize,
@@ -113,13 +113,12 @@ int CSWSMessage::HandleServerAdminToServerMessage(unsigned int nPlayerId, unsign
                         CExoString* pScan = saveList.m_pArray;
                         if (nSlots >= 1)
                         {
-                            do
-                            {
+                            while (nSlots != 0) {
                                 if (pScan->AsINT() == nSlot)
                                     goto slotFound;
-                                --nSlots;
                                 ++pScan;
-                            } while (nSlots != 0);
+                                --nSlots;
+                            }
                         }
 #if KOTOR1  // K1 SaveGame has no temp-save argument
                         g_pAppManager->m_pServerExoApp->SaveGame(nSlot, sSaveName, 0, 0);

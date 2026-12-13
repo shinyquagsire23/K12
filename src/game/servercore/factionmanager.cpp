@@ -27,8 +27,7 @@ CFactionManager::~CFactionManager()
         if (p->m_count >= 1)
         {
             int i = 0;
-            do
-            {
+            while (i < p->m_count) {
                 CSWSFaction* pFaction = p->m_pArray[i];
                 if (pFaction != 0)
                 {
@@ -37,7 +36,7 @@ CFactionManager::~CFactionManager()
                     p = m_paFactions;
                 }
                 i++;
-            } while (i < p->m_count);
+            }
         }
         if (p != 0)
         {
@@ -204,8 +203,9 @@ int CFactionManager::LoadReputationsFromSaveGame(CResGFF* pGFF, CResList* pList)
 
 int CFactionManager::SaveReputations(CResGFF* pGFF, CResList* pList)
 {
+    int id1;
     int i = 0;
-    for (int id1 = 0; id1 <= m_nNPCFactionCount; id1++)
+    for (id1 = 0; id1 <= m_nNPCFactionCount; id1++)
     {
         for (int id2 = 0; id2 <= m_nNPCFactionCount; id2++)
         {
@@ -302,6 +302,7 @@ int CFactionManager::LoadReputations()
 {
     int i;
     int total = (m_nNPCFactionCount + 1) * m_nNPCFactionCount;
+    int value;
     if (m_paReputations != 0)
         delete m_paReputations;
     m_paReputations = new CExoArrayList<int>();
@@ -317,7 +318,6 @@ int CFactionManager::LoadReputations()
     {
         for (int id2 = 0; bSuccess != 0 && id2 < colCount; id2++)
         {
-            int value;
             bSuccess = pTable->GetINTEntry(id1, id2, &value);
             SetNPCFactionReputation(id1, id2, value);
         }

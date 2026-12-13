@@ -134,27 +134,26 @@ CSWGuiInGameCredits::CSWGuiInGameCredits(CSWGuiManager* pGuiManager, const CExoS
     m_paNameStrRefs = 0;
 
     C2DA* p2DA = new C2DA(CResRef("credits"), 0);
-    if (p2DA->Load2DArray() != 0)
+    if (p2DA->Load2DArray() == 0)
+        return;
+    m_nTextCount = static_cast<unsigned char>(p2DA->m_nRows);
+    m_paNameStrRefs = new uint64_t[m_nTextCount];
+
+    int nValue;
+    int bOk;
+    for (uint64_t i = 0; i < m_nTextCount; i++)
     {
-        m_nTextCount = static_cast<unsigned char>(p2DA->m_nRows);
-        m_paNameStrRefs = new uint64_t[m_nTextCount];
-
-        int nValue;
-        int bOk;
-        for (uint64_t i = 0; i < m_nTextCount; i++)
         {
-            {
-                CExoString sColumn("Name");
-                bOk = p2DA->GetINTEntry(static_cast<int>(i), sColumn, &nValue);
-            }
-            m_paNameStrRefs[i] = bOk != 0 ? static_cast<uint64_t>(nValue) : 0;
+            CExoString sColumn("Name");
+            bOk = p2DA->GetINTEntry(static_cast<int>(i), sColumn, &nValue);
         }
-
-        m_fLineStep = 0;
-        m_sMusicName = sText;
-        m_pMusic = 0;
-        Initialize();
+        m_paNameStrRefs[i] = bOk != 0 ? static_cast<uint64_t>(nValue) : 0;
     }
+
+    m_fLineStep = 0;
+    m_sMusicName = sText;
+    m_pMusic = 0;
+    Initialize();
 }
 
 void CSWGuiInGameCredits::Initialize()

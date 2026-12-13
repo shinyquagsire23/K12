@@ -74,12 +74,11 @@ void ConsoleFuncs_Remove(ConsoleFunc* pFunc) {
 // of the last hit, so a repeat lookup is O(1); a miss rescans from the start.
 funcholder<void (*)()>* FindConCallBack(char* pszName) {
     static int i = -1;
-    int nCount = ConsoleFuncs_num;
-    if (i >= 0 && i < nCount) {
+    if (i >= 0 && i < ConsoleFuncs_num) {
         ConsoleFunc* pFunc = ConsoleFuncs[i];
         if (strcmp(pszName, reinterpret_cast<char*>(pFunc)) == 0) return pFunc->m_pHolder;
     }
-    for (i = 0; i < nCount; i++) {
+    for (i = 0; i < ConsoleFuncs_num; i++) {
         ConsoleFunc* pFunc = ConsoleFuncs[i];
         if (strcmp(pszName, reinterpret_cast<char*>(pFunc)) == 0) return pFunc->m_pHolder;
     }
@@ -195,7 +194,7 @@ char* FuncInterp(char* pszExpr) {
         }
     }
 done:
-    szName[i] = 0;
+    szName[static_cast<unsigned int>(i)] = 0;
     char* pszArgs = reinterpret_cast<char*>(pszIn) + i;
     while (*pszArgs == '=' || *pszArgs == ' ') pszArgs++;
     funcholder<void (*)()>* pHolder = FindConCallBack(szName);
@@ -666,8 +665,8 @@ OpenResource* AurResGet(char* pszName, char* pszExt, int* pnSize, bool bNoFile) 
 
     OpenResource* pRes = new OpenResource(8192);
     pRes->m_pFile = pFile;
-    pRes->m_nLine = 0;
     pRes->m_nSize = 500000;
+    pRes->m_nLine = 0;
     Resources.Add(pRes);
     if (pnSize) *pnSize = 1;
     return pRes;
@@ -703,7 +702,7 @@ char* dofile(char* pszName) {
     }
     szName[i] = 0;
 
-    int j = 0;
+    int64_t j = 0;
     if (pszName[i] != 0) {
         do {
             szExt[j] = pszName[i + j];
@@ -726,8 +725,7 @@ char* dofile(char* pszName) {
         if (*pLine == 0 || *pLine == '#')
             continue;
 
-        int nLen = static_cast<int>(strlen(pLine));
-        char* p = pLine + nLen - 1;
+        char* p = pLine + strlen(pLine) - 1;
         while (p >= pLine) {
             if (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')
                 *p-- = 0;

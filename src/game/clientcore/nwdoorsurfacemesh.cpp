@@ -46,13 +46,14 @@ CSWDoorSurfaceMesh::~CSWDoorSurfaceMesh()
 // state at its previous value, so a following position line can index past the pair.
 int CSWDoorSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
 {
+    int i;
     unsigned char* lineBuf = new unsigned char[MESH_LINE_SIZE];
     unsigned char* cursor = pData;
     unsigned int remaining = size;
     float posX = 0.0f, posY = 0.0f, posZ = 0.0f;
     Vector vert;             // one scratch shared by every verts line
-    int doorState = -1;      // _01 -> 0, _02 -> 1; indexes the action-point pair
     int nodeDoorType = -1;   // m_doorType inside this door's own trimesh node, else -1
+    int doorState = -1;      // _01 -> 0, _02 -> 1; indexes the action-point pair
     int inTrimesh = 0;       // the current node was `trimesh` (not `dummy`)
     int sawNode = 0;         // some node handler ran; if none did, install the default mesh
     int gotNode = 0;
@@ -116,9 +117,7 @@ int CSWDoorSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
             p += 8;
             static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%f %f %f", &posX, &posY, &posZ));
             if (inTrimesh != 0) {
-                m_localOrigin.x = posX;
-                m_localOrigin.y = posY;
-                m_localOrigin.z = posZ;
+                m_localOrigin = Vector(posX, posY, posZ);
             } else {
                 SetOpenLocation(static_cast<unsigned char>(doorState), Vector(posX, posY, posZ));
             }
@@ -152,7 +151,7 @@ int CSWDoorSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
                 char ch;
                 static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%d %c", &nVerts, &ch));
                 SetVertexCount(nVerts);
-                for (int i = 0; i < nVerts; i++) {
+                for (i = 0; i < nVerts; i++) {
                     if (LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) == 0) {
                         LoadDefaultMesh();
                         delete[] lineBuf;
@@ -171,14 +170,14 @@ int CSWDoorSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
                 char ch;
                 static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%d %c", &nTris, &ch));
                 SetTriangleCount(nTris);
-                for (int i = 0; i < nTris; i++) {
+                for (i = 0; i < nTris; i++) {
                     if (LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) == 0) {
                         delete[] lineBuf;
                         return 1;
                     }
                     // A face stores three vertex indices plus a trailing record whose last
                     // field goes to m_paTriMaterials.
-                    int f0, f1, f2, f3, f4, f5, f6, f7;
+                    int f0, f1, f2, f3, f4, f6, f5, f7;
                     static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%d %d %d %d %d %d %d %d", &f0, &f1, &f2, &f3,
                            &f4, &f5, &f6, &f7));
 #if KOTOR1  // K1: every store goes through the aligned-pointer setter

@@ -548,7 +548,7 @@ void CSWGuiInGameCharacter::SetStats()
 
     int i = 0;
     for (; i < pServer->m_effectIcons.m_count; i++) {
-        if (i >= 10)
+        if (!(i < 10))
             break;
         m_alblGood[i].m_border.m_params.SetFillImage(pServer->m_effectIcons.m_pArray[i]->m_resIcon);
         m_alblGood[i].m_tail.bVisible = 1;
@@ -788,9 +788,7 @@ void CSWGuiInGameCharacter::UpdatePortraits()
         return;
     }
 
-    int nStart = static_cast<char>(m_btnChange1.m_tail.m_nUserData);
-    if (nStart == -2)
-        nStart = m_nCurrentNPC + 1;
+    char nStart = static_cast<char>(m_btnChange1.m_tail.m_nUserData) == -2 ? m_nCurrentNPC + 1 : static_cast<char>(m_btnChange1.m_tail.m_nUserData);
 
     int nFound = 0;
     for (i = nStart; i < 9; i++) {
@@ -853,12 +851,12 @@ void CSWGuiInGameCharacter::UpdatePortraits()
         m_btnChange1.m_tail.m_nUserData = i;
         nFound = 1;
     }
-    m_btnChange1.m_tail.bVisible = nFound;
     m_btnChange2.m_tail.bVisible = 0;
+    m_btnChange1.m_tail.bVisible = nFound;
     goto cyclers;
 both:
-    m_btnChange1.m_tail.bVisible = nFound;
     m_btnChange2.m_tail.bVisible = 1;
+    m_btnChange1.m_tail.bVisible = nFound;
 cyclers:
     m_btnCharLeft.m_tail.bVisible =
         g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNumNPCAvailable() > 2;

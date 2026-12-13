@@ -123,7 +123,7 @@ int CLYT::LoadLayout(const CExoString& sResRef)
             char szName[32];
             m_paTrackNames = new CResRef[m_nTrackCount];
             m_paTrackPositions = new Vector[m_nTrackCount];
-            for (i = 0; i < m_nTrackCount; i++) {
+            for (int i = 0; i < m_nTrackCount; i++) {
                 static_cast<void>(sscanf(p, "%[^\015\n]", szLine));
                 static_cast<void>(sscanf(szLine, "%s%f%f%f", szName, &m_paTrackPositions[i].x,
                        &m_paTrackPositions[i].y, &m_paTrackPositions[i].z));

@@ -73,8 +73,18 @@ public:
     unsigned char m_nGender;
     unsigned char m_nNumClasses;
     unsigned char m_nStartingPackage;
-    unsigned char m_abScores[6];
-    unsigned char m_abScoresBase[6];
+    unsigned char m_nSTR;
+    unsigned char m_nDEX;
+    unsigned char m_nCON;
+    unsigned char m_nINT;
+    unsigned char m_nWIS;
+    unsigned char m_nCHA;
+    unsigned char m_nSTRBase;
+    unsigned char m_nDEXBase;
+    unsigned char m_nCONBase;
+    unsigned char m_nINTBase;
+    unsigned char m_nWISBase;
+    unsigned char m_nCHABase;
     // The server's GetDEXMod(1) - GetDEXMod(0), a signed delta <= 0 (the armour's DEX cap) held
     // unsigned. Every reader narrows its sum to 8 bits, so the wrap cancels out.
     unsigned char m_nDEXArmorAdjust;
@@ -143,13 +153,13 @@ public:
     void ClearKnownSpells(unsigned char nClassPos);
     short GetMaxHitPoints();
     signed char CalcStatModifier(unsigned char nStat);
-    signed char GetSTRMod() { return CalcStatModifier(m_abScores[0]); }
-    signed char GetDEXMod() { return static_cast<signed char>(CalcStatModifier(m_abScores[1]) + m_nDEXArmorAdjust); }
-    signed char GetCONMod() { return CalcStatModifier(m_abScores[2]); }
-    signed char GetINTMod() { return CalcStatModifier(m_abScores[3]); }
-    signed char GetWISMod() { return CalcStatModifier(m_abScores[4]); }
-    signed char GetCHAMod() { return CalcStatModifier(m_abScores[5]); }
-    signed char GetBaseINTMod() { return CalcStatModifier(m_abScoresBase[3]); }
+    signed char GetSTRMod() { return CalcStatModifier(m_nSTR); }
+    signed char GetDEXMod() { return static_cast<signed char>(CalcStatModifier(m_nDEX) + m_nDEXArmorAdjust); }
+    signed char GetCONMod() { return CalcStatModifier(m_nCON); }
+    signed char GetINTMod() { return CalcStatModifier(m_nINT); }
+    signed char GetWISMod() { return CalcStatModifier(m_nWIS); }
+    signed char GetCHAMod() { return CalcStatModifier(m_nCHA); }
+    signed char GetBaseINTMod() { return CalcStatModifier(m_nINTBase); }
     unsigned char GetClassLeveledUpIn() { return GetClass(m_nNumClasses - 1); }
     int  CalculateCriticalHitRange();
     int  CalculateUnarmedDamageDice();

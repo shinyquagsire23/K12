@@ -372,7 +372,14 @@ void CSWSpellArray::Load()
 
         pTable->GetINTEntry(nRow, CExoString("Proj"), &nValue);
         m_paSpells[nRow].m_bHasProjectile = nValue;
-        if (nValue != 0)
+        if (nValue == 0)
+        {
+            sValue = "sp_sumfire";
+            m_paSpells[nRow].SetSpellProjectileModel(CResRef(sValue));
+            m_paSpells[nRow].m_nProjectileType = 1;
+            m_paSpells[nRow].SetSpellProjectileSound(CResRef("amb_e14"));
+        }
+        else
         {
             pTable->GetCExoStringEntry(nRow, CExoString("ProjModel"), &sValue);
             m_paSpells[nRow].SetSpellProjectileModel(CResRef(sValue));
@@ -410,13 +417,6 @@ void CSWSpellArray::Load()
             if (sValue == "target")      nValue = 1;
             else if (sValue == "path")   nValue = 2;
             m_paSpells[nRow].m_nProjOrientation = static_cast<unsigned char>(nValue);
-        }
-        else
-        {
-            sValue = "sp_sumfire";
-            m_paSpells[nRow].SetSpellProjectileModel(CResRef(sValue));
-            m_paSpells[nRow].m_nProjectileType = 1;
-            m_paSpells[nRow].SetSpellProjectileSound(CResRef("amb_e14"));
         }
 
         pTable->GetINTEntry(nRow, CExoString("UserType"), &nValue);

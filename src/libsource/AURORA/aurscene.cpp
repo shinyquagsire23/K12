@@ -345,8 +345,8 @@ Scene::Scene(char* pszName)
     m_pWindManager = new WindManager();
     m_pNormalizationCubeMap = AurTextureGetNormalizationCubeMap();
 
-    m_fHighlightPhase = 0.0f;
     m_nIgnoreVisibilityGraph = 1;
+    m_fHighlightPhase = 0.0f;
 
     Scenes.Add(this);
 
@@ -492,8 +492,9 @@ void ProjectDynamicShadow(Gob* pGob, PartLight* pLight)
         pPlane = new Plane(paVolumes[1].normal.x, paVolumes[1].normal.y, paVolumes[1].normal.z, paVolumes[1].d + 0.05f);
     }
 
+    Vector vPosition = pLight->m_vWorldPosition + Vector(0.0f, 0.0f, pLight->m_fVerticalDisplacement);
     pGob->PartVolumeProject(pGob->m_pPart,
-                            pLight->m_vWorldPosition + Vector(0.0f, 0.0f, pLight->m_fVerticalDisplacement),
+                            vPosition,
                             pLight->m_fShadowRadius > 0.0f ? pLight->m_fShadowRadius : fRadius,
                             *pPlane);
     delete pPlane;
@@ -522,7 +523,7 @@ void* Scene::HitCheckGob(Vector vStart, Vector vEnd, Vector* pvHit, CHitInfo* pI
                 continue;
         }
 
-        if (pGob->m_pModel && pInfo->m_bSkipCharactersAndItems)
+        if (pInfo->m_bSkipCharactersAndItems && pGob->m_pModel)
         {
             if (pGob->m_pModel->m_nFlags & (Model::kModelCharacter | Model::kModelLightsaber))
                 continue;
@@ -570,11 +571,14 @@ void CHitInfo::ClearOutput()
 {
     m_nHitType = 0;
     m_hitObject = 0;  // SafePointer::operator= unregisters and nulls
-    *static_cast<volatile int*>(&m_nHitMaterialBit) = 0;
-    __builtin_memset(&m_vHitNormal, 0, sizeof(m_vHitNormal) + sizeof(m_pszHitPartName));
-    __builtin_memset(&m_hitPosition, 0, sizeof(m_hitPosition) + sizeof(m_vLocalHitPosition));
+    m_nHitMaterialBit = 0;
+    m_vHitNormal = Vector(0.0f, 0.0f, 0.0f);
+    m_pszHitPartName = 0;
     m_nHitFaceIndex = -1;
-    __builtin_memset(&m_pHitTriggerOwner, 0, sizeof(m_pHitTriggerOwner) + sizeof(m_pHitRoom));
+    m_pHitTriggerOwner = 0;
+    m_pHitRoom = 0;
+    m_hitPosition = Vector(0.0f, 0.0f, 0.0f);
+    m_vLocalHitPosition = Vector(0.0f, 0.0f, 0.0f);
 }
 
 int Scene::HitCheck(Vector vStart, Vector vEnd, Vector* pvHit, CHitInfo* pInfo)
@@ -812,7 +816,7 @@ void Scene::DoGobShadowsForThisLight(PartLight& light)
                 continue;
         }
 
-        if (fRange > magnitude(light.m_vWorldPosition - vPos))
+        if (magnitude(light.m_vWorldPosition - vPos) < fRange)
             ProjectDynamicShadow(pGob, &light);
     }
 }
@@ -1721,7 +1725,7 @@ void Scene::DoGobBuckets()
     {
         AurRenderCallback();
 
-        Gob* pGob = gobbucket.m_pData[i - 1];
+        Gob* pGob = gobbucket[i - 1];
 
         if (interleaveanimations && g_bEnableInterleavedAnimations)
         {
@@ -1787,7 +1791,7 @@ void Scene::DoGobBuckets()
         {
             if (i > Objects().m_count)
                 continue;
-            Objects().m_pData[i - 1]->Animate(DeltaT);
+            Objects()[i - 1]->Animate(DeltaT);
         }
     }
 #else
@@ -1810,7 +1814,7 @@ void Scene::DoGobBuckets()
             {
                 if (i > gobbucket.m_count)
                     continue;
-                gobbucket.m_pData[i - 1]->Animate(DeltaT);
+                gobbucket[i - 1]->Animate(DeltaT);
             }
         }
 
@@ -1818,7 +1822,7 @@ void Scene::DoGobBuckets()
         {
             AurRenderCallback();
 
-            Gob* pGob = gobbucket.m_pData[i - 1];
+            Gob* pGob = gobbucket[i - 1];
 
             if (g_ForceSight)
             {
@@ -1887,7 +1891,7 @@ void Scene::DoGobBuckets()
         {
             if (i > Objects().m_count)
                 continue;
-            Objects().m_pData[i - 1]->Animate(DeltaT);
+            Objects()[i - 1]->Animate(DeltaT);
         }
     }
 #endif
@@ -2066,11 +2070,10 @@ enum : unsigned int
 
 static int FlareColourByte(float f)
 {
+    float c = (f > 1.0f ? 1.0f : f) * 255.0f;
     if (f < 0.0f)
-        return 0;
-    if (f > 1.0f)
-        f = 1.0f;
-    return static_cast<int>(f * 255.0f);
+        c = 0.0f;
+    return static_cast<int>(c);
 }
 
 #if KOTOR1
@@ -2516,8 +2519,11 @@ void Scene::SetSingleTileFlame(CAurObject* pObject, Gob** ppFlameGob, Part* pPar
         for (i = 0; i < lights.m_count; i++)
             UpdateStaticLighting(this, lights.m_pData[i]);
 
-        delete *ppFlameGob;
-        *ppFlameGob = 0;
+        if (*ppFlameGob != NULL)
+        {
+            delete *ppFlameGob;
+            *ppFlameGob = 0;
+        }
     }
 
     if (pGob && pPart)
@@ -2570,7 +2576,6 @@ int Scene::LoadVisibility(char* pszName)
     int i;
     char szRoom[64];
     char szVisible[64];
-    int nCount;
 
     ClearVisibility();
 
@@ -2590,11 +2595,11 @@ int Scene::LoadVisibility(char* pszName)
         pszHeader = 0;
 #endif
         szRoom[0] = '\0';
-        nCount = 0;
+        int nCount = 0;
         static_cast<void>(sscanf(pszLine, "%s%d", szRoom, &nCount));
 
         CAurRoom* pFrom = FindRoom(szRoom);
-        if (nCount < 1)
+        if (nCount == 0)
             continue;
         if (!pFrom)
             continue;
@@ -3310,18 +3315,9 @@ static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v
         float yz = y * z, wy = y * w;
         float wz = z * w;
         Vector r;
-        float m00 = 1.0f - ((yy + zz) + (yy + zz));
-        float m01 = (xy - wz) + (xy - wz);
-        float m02 = (xz + wy) + (xz + wy);
-        float m10 = (xy + wz) + (xy + wz);
-        float m11 = 1.0f - ((xx + zz) + (xx + zz));
-        float m12 = (yz - wx) + (yz - wx);
-        float m20 = (xz - wy) + (xz - wy);
-        float m21 = (yz + wx) + (yz + wx);
-        float m22 = 1.0f - ((xx + yy) + (xx + yy));
-        r.x = v.x * m00 + v.y * m01 + v.z * m02;
-        r.y = v.x * m10 + v.y * m11 + v.z * m12;
-        r.z = v.x * m20 + v.y * m21 + v.z * m22;
+        r.x = v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + ((xz + wy) + (xz + wy)) * v.z;
+        r.y = v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + ((yz - wx) + (yz - wx)) * v.z;
+        r.z = v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy)));
         return r;
     }
     return v;
@@ -3335,18 +3331,7 @@ static inline __attribute__((always_inline)) Vector RotatedVector(const Vector& 
         float xy = x * y, xz = x * z, wx = x * w;
         float yz = y * z, wy = y * w;
         float wz = z * w;
-        float m00 = 1.0f - ((yy + zz) + (yy + zz));
-        float m01 = (xy - wz) + (xy - wz);
-        float m02 = (xz + wy) + (xz + wy);
-        float m10 = (xy + wz) + (xy + wz);
-        float m11 = 1.0f - ((xx + zz) + (xx + zz));
-        float m12 = (yz - wx) + (yz - wx);
-        float m20 = (xz - wy) + (xz - wy);
-        float m21 = (yz + wx) + (yz + wx);
-        float m22 = 1.0f - ((xx + yy) + (xx + yy));
-        return Vector(v.x * m00 + v.y * m01 + v.z * m02,
-                      v.x * m10 + v.y * m11 + v.z * m12,
-                      v.x * m20 + v.y * m21 + v.z * m22);
+        return Vector(v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy)), v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx)), v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy))));
     }
     return v;
 }
@@ -3384,32 +3369,33 @@ void Scene::AddFacesToBins(PartAABB* pPartAABB, Vector const& vOrigin,
 
         void* pool = GLRender::LockPool(pT->m_pTree->AsModel()->m_nPool, 0, 0, 8);
 
-        int stride = pT->m_nVertexStride;
-        short i0 = static_cast<short>(pFace->m_anVertIndices[0]);
-        short i1 = static_cast<short>(pFace->m_anVertIndices[1]);
-        short i2 = static_cast<short>(pFace->m_anVertIndices[2]);
-        float* v0 = reinterpret_cast<float*>(static_cast<char*>(pool) + stride * i0
-                             + pT->m_nVertexOfs + static_cast<unsigned int>(pT->m_nGeomBase));
-        float* v1 = reinterpret_cast<float*>(static_cast<char*>(pool) + stride * i1
-                             + pT->m_nVertexOfs + static_cast<unsigned int>(pT->m_nGeomBase));
-        float* v2 = reinterpret_cast<float*>(static_cast<char*>(pool) + stride * i2
-                             + pT->m_nVertexOfs + static_cast<unsigned int>(pT->m_nGeomBase));
+        int stride;
+        short i0;
+        short i1;
+        short i2;
+        int nVertexOfs = pT->m_nVertexOfs;
+        unsigned int nGeomBase = static_cast<unsigned int>(pT->m_nGeomBase);
+        i2 = static_cast<short>(pFace->m_anVertIndices[2]);
+        i1 = static_cast<short>(pFace->m_anVertIndices[1]);
+        i0 = static_cast<short>(pFace->m_anVertIndices[0]);
+        stride = pT->m_nVertexStride;
+        float* v0 = reinterpret_cast<float*>(static_cast<char*>(pool) + stride * i0 + nVertexOfs + nGeomBase);
+        float* v1 = reinterpret_cast<float*>(static_cast<char*>(pool) + stride * i1 + nVertexOfs + nGeomBase);
+        float* v2 = reinterpret_cast<float*>(static_cast<char*>(pool) + stride * i2 + nVertexOfs + nGeomBase);
 
-        Vector vAvg((v0[0] + v1[0] + v2[0]) * (1.0f / 3.0f),
-                    (v0[1] + v1[1] + v2[1]) * (1.0f / 3.0f),
-                    (v0[2] + v1[2] + v2[2]) * (1.0f / 3.0f));
-        Vector vWorld = RotateVectorDirect(vAvg, qLocal);
-        vWorld.x += vLocal.x;
-        vWorld.y += vLocal.y;
-        vWorld.z += vLocal.z;
+        Vector vWorld((v0[0] + v1[0] + v2[0]) * (1.0f / 3.0f),
+                      (v0[1] + v1[1] + v2[1]) * (1.0f / 3.0f),
+                      (v0[2] + v1[2] + v2[2]) * (1.0f / 3.0f));
+        vWorld = RotateVectorDirect(vWorld, qLocal);
+        vWorld = vWorld + (vLocal);
         vWorld = Round(vWorld, 0.001f);
 
         int cellx = static_cast<int>(__builtin_floorf((vWorld.x - vOrigin.x) / Scene::binsize));
-        cellx = cellx < bins.m_count - 1 ? cellx : bins.m_count - 1;
+        cellx = cellx > static_cast<int>(bins.m_count - 1U) ? static_cast<int>(bins.m_count - 1U) : cellx;
         cellx = cellx < 0 ? 0 : cellx;
 
         int celly = static_cast<int>(__builtin_floorf((vWorld.y - vOrigin.y) / Scene::binsize));
-        celly = celly < bins.m_pData[cellx].m_count - 1 ? celly : bins.m_pData[cellx].m_count - 1;
+        celly = celly > static_cast<int>(bins.m_pData[cellx].m_count - 1U) ? static_cast<int>(bins.m_pData[cellx].m_count - 1U) : celly;
         celly = celly < 0 ? 0 : celly;
 
         if (bins.m_pData[cellx].m_pData[celly] == 0)
@@ -4800,9 +4786,7 @@ void ComputePartBBox(PartTriMesh* pPart)
         float* pVertex = reinterpret_cast<float*>(pVertices + pT->m_nVertexStride * i + pT->m_nVertexOfs);
 
         Vector vWorld = RotateVectorDirect(*reinterpret_cast<Vector*>(pVertex), pPart->m_qLocalOrientation);
-        vWorld.x += pPart->m_vLocalPosition.x;
-        vWorld.y += pPart->m_vLocalPosition.y;
-        vWorld.z += pPart->m_vLocalPosition.z;
+        vWorld = vWorld + (pPart->m_vLocalPosition);
         vWorld = Round(vWorld, 0.001f);
 
         vMin = VectorMin(vMin, vWorld);
@@ -4828,7 +4812,7 @@ int GobOrderCmp(void const* pA, void const* pB)
     unsigned short nFlagsA = pGobA->m_pModel->m_nFlags;
     unsigned short nFlagsB = pGobB->m_pModel->m_nFlags;
 
-    if (!(nFlagsB & Model::kModelEffect) && (nFlagsA & Model::kModelEffect))
+    if ((nFlagsA & Model::kModelEffect) && !(nFlagsB & Model::kModelEffect))
         return -1;
     if (!(nFlagsA & Model::kModelEffect) && (nFlagsB & Model::kModelEffect))
         return 1;
@@ -4854,7 +4838,7 @@ int GobOrderCmp(void const* pA, void const* pB)
         return -1;
     if ((nFlagsA & Model::kModelLightsaber) && !(nFlagsB & Model::kModelLightsaber))
         return -1;
-    if (!(nFlagsA & Model::kModelLightsaber) && (nFlagsB & Model::kModelLightsaber))
+    if ((nFlagsB & Model::kModelLightsaber) && !(nFlagsA & Model::kModelLightsaber))
         return 1;
     if ((nFlagsA & Model::kModelDoor) && !(nFlagsB & Model::kModelDoor))
         return -1;
@@ -4865,7 +4849,7 @@ int GobOrderCmp(void const* pA, void const* pB)
     {
         if ((nFlagsA & Model::kModelDoor) && !(nFlagsB & Model::kModelDoor))
             return -1;
-        if (!(nFlagsA & Model::kModelDoor) && (nFlagsB & Model::kModelDoor))
+        if ((nFlagsB & Model::kModelDoor) && !(nFlagsA & Model::kModelDoor))
             return 1;
         if ((nFlagsA & Model::kModelCharacter) && !(nFlagsB & Model::kModelCharacter))
             return 1;
@@ -5113,8 +5097,7 @@ Gob* Scene::SpawnTile(char* pszName, const Vector& vPos, int nAngle, int nMode)
 
     for (i = -1; i <= 1; i += 2)
     {
-        Vector vOffset(static_cast<float>(i) * Scene::cellsize, 0.0f, 0.0f);
-        TileData* pNeighbor = SceneBSPGetTileData(this, vPos + vOffset);
+        TileData* pNeighbor = SceneBSPGetTileData(this, vPos + Vector(static_cast<float>(i) * Scene::cellsize, 0.0f, 0.0f));
 
         if (pNeighbor != 0 && pNeighbor != pTileData)
         {
@@ -5131,8 +5114,7 @@ Gob* Scene::SpawnTile(char* pszName, const Vector& vPos, int nAngle, int nMode)
 
     for (i = -1; i <= 1; i += 2)
     {
-        Vector vOffset(0.0f, static_cast<float>(i) * Scene::cellsize, 0.0f);
-        TileData* pNeighbor = SceneBSPGetTileData(this, vPos + vOffset);
+        TileData* pNeighbor = SceneBSPGetTileData(this, vPos + Vector(0.0f, static_cast<float>(i) * Scene::cellsize, 0.0f));
 
         if (pNeighbor != 0 && pNeighbor != pTileData)
         {

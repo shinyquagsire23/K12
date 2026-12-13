@@ -170,17 +170,17 @@ void CSWGuiCustomPanel::SetState(int nState)
 #else
     m_nCurrentRow = nState;
 
-    if (nState != 0)
-    {
-        m_btnBack.SetEnabled(1);
-        m_btnBack.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
-        m_btnBack.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
-    }
-    else
+    if (nState == 0)
     {
         m_btnBack.SetEnabled(0);
         m_btnBack.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_GREEN);
         m_btnBack.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_TEXT);
+    }
+    else
+    {
+        m_btnBack.SetEnabled(1);
+        m_btnBack.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
+        m_btnBack.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
     }
 
     for (i = 0; i < 6; i++)

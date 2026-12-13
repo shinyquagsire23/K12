@@ -115,7 +115,7 @@ CSWSObject::CSWSObject(unsigned char objectType, unsigned long long objectId, in
     m_fLastSpeedFactor = 1.0f;
     m_nReserved4 = 0;
 
-    if (objectId == CGameObjectArray::INVALIDOBJID)
+    if (objectId == OBJECT_INVALID)
         g_pAppManager->m_pServerExoApp->GetObjectArray()->AddInternalObject(m_objectId, this, flags);
     else
         g_pAppManager->m_pServerExoApp->GetObjectArray()->AddObjectAtPos(m_objectId, this);
@@ -246,8 +246,7 @@ CSWSObject::~CSWSObject()
 
     for (i = m_effects.m_count - 1; i >= 0; i--) {
         CGameEffect* pEffect = m_effects.m_pArray[i];
-        if (pEffect)
-            delete pEffect;
+        delete pEffect;
     }
     m_effects.SetSize(0);
 
@@ -1421,7 +1420,7 @@ int CSWSObject::DoDamageImmunity(CSWSCreature* pAttacker, int nDamage, unsigned 
     int nImmunity = GetDamageImmunityByFlags(nFlags);
 #if KOTOR1
     int nAbsorbed = nImmunity * nDamage / 100;
-    if (nImmunity > 0)
+    if (!(nImmunity <= 0))
         nAbsorbed = nAbsorbed > 1 ? nAbsorbed : 1;
 #else
     int nAbsorbed;
@@ -1845,8 +1844,6 @@ unsigned short CSWSObject::GetActionByGroupId(unsigned short nGroupId,
         return nActionId;
     CExoLinkedListNode* pNode = m_actionList.m_pInternal->m_pHead;
     CSWSObjectActionNode* pAction = m_actionList.GetAtPos(pNode);
-    if (pAction == 0)
-        return nActionId;
     // The run is contiguous, so the first node past it ends the search, but only once the run has
     // been entered (bInGroup).
     int bInGroup = 0;
@@ -2954,17 +2951,18 @@ int CSWSObject::StartDialog(unsigned long long targetId, const CExoString& sResR
             m_pDialog->SetDialogOwner(this);
             int bSent = SendDialogEntry(m_pDialog->GetStartEntry(this));
             g_pAppManager->m_pClientExoApp->GetInGameGui()->HideContainerGui();
-            if (bSent != 0) {
-                g_pAppManager->m_pClientExoApp->ClearEnemySighted();
-                return bSent;
+            if (bSent == 0)
+            {
+                if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bHoldFadeInForDialog != 0) {
+                    g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bHoldFadeInForDialog = 0;
+                    g_pAppManager->m_pClientExoApp->GetInGameGui()->StartGlobalFade(
+                        1, 0.0f, 1.0f, Vector());
+                }
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->SetGlobalDialogState(0);
+                return 0;
             }
-            if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bHoldFadeInForDialog != 0) {
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bHoldFadeInForDialog = 0;
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->StartGlobalFade(
-                    1, 0.0f, 1.0f, Vector());
-            }
-            g_pAppManager->m_pClientExoApp->GetInGameGui()->SetGlobalDialogState(0);
-            return 0;
+            g_pAppManager->m_pClientExoApp->ClearEnemySighted();
+            return bSent;
         }
         if (m_pDialog != 0)
             delete m_pDialog;
@@ -3011,7 +3009,7 @@ void CSWSObject::BroadcastDialog(const CExoString& sString, float fRange, int bS
                     continue;
                 if ((pNode->m_flags & 2) == 0)
                     continue;
-                if (bShout != 0 && (pNode->m_flags & 1) == 0 && fDistSq >= 100.0f)
+                if (bShout != 0 && fDistSq >= 100.0f && (pNode->m_flags & 1) == 0)
                     continue;
             } else if (pObject->AsSWSCreature() != 0 && AsSWSCreature() == 0) {
                 float fHearDx = m_position.x - vTargetPos.x;
@@ -3390,24 +3388,20 @@ Vector CSWSObject::CalculateSpellRangedMissTarget(unsigned long long casterId,
         vMissTarget.y = sinf(fBearing);
         if (vDirection.x < 0.0f)
         {
-            vMissTarget.x = -vMissTarget.x;
-            vMissTarget.y = -vMissTarget.y;
-            vMissTarget.z = -vMissTarget.z;
+            vMissTarget = -vMissTarget;
         }
 
         vMissTarget.x *= fScale;
         vMissTarget.y *= fScale;
         vMissTarget.z *= fScale;
+        vMissTarget.z += pTarget->m_position.z;
         vMissTarget.x += pTarget->m_position.x;
         vMissTarget.y += pTarget->m_position.y;
-        vMissTarget.z += pTarget->m_position.z;
         vMissTarget.z = pTarget->m_position.z + 1.0f;
     }
     else
     {
-        vMissTarget.x = pTarget->m_position.x - pCaster->m_position.x;
-        vMissTarget.y = pTarget->m_position.y - pCaster->m_position.y;
-        vMissTarget.z = pTarget->m_position.z - pCaster->m_position.z;
+        vMissTarget = pTarget->m_position - pCaster->m_position;
 
         Vector vPerpendicular;
         int nSide = rand_wincompatible();

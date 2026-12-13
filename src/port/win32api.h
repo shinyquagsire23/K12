@@ -259,7 +259,11 @@ inline void* CreateThread(void* pSecAttr, uint64_t nStackSize, uint64_t (*pStart
 K2_WIN32_API_BEGIN
 unsigned int GetTickCount();
 void Sleep(unsigned int dwMilliseconds);
+#if defined(_WIN32)  // the Windows shim's C++ symbol takes the 64-bit out-pointer
 void GetSystemTimeAsFileTime(uint64_ll_t* pFileTime);
+#else
+void GetSystemTimeAsFileTime(_FILETIME* pFileTime);
+#endif
 int FileTimeToSystemTime(const _FILETIME* pFileTime, _SYSTEMTIME* pSystemTime);
 
 void* CreateThread(void* pSecAttr, uint64_t nStackSize, uint64_t (*pStartAddr)(void*), void* pParam,
@@ -290,11 +294,19 @@ void* GetCurrentProcess_Win32();
 int SetPriorityClass(void* hProcess, unsigned int dwPriorityClass);
 K2_WIN32_API_END
 
+#if defined(_WIN32)
 // The Win32 call shape (a FILETIME local), forwarded to the port layer's 64-bit out-pointer.
 inline void GetSystemTimeAsFileTime(_FILETIME* pTime)
 {
     GetSystemTimeAsFileTime(reinterpret_cast<uint64_ll_t*>(pTime));
 }
+#else
+// A 64-bit out-variable, forwarded to the FILETIME out-pointer.
+inline void GetSystemTimeAsFileTime(uint64_ll_t* pTime)
+{
+    GetSystemTimeAsFileTime(reinterpret_cast<_FILETIME*>(pTime));
+}
+#endif
 #endif
 
 K2_WIN32_API_BEGIN
@@ -319,7 +331,11 @@ void GetSystemInfo(_SYSTEM_INFO* pInfo);
 unsigned int timeGetTime();
 void GetSystemTime(_SYSTEMTIME* pSystemTime);
 void GetLocalTime(_SYSTEMTIME* pSystemTime);
+#if defined(_WIN32)  // the Windows shim's C++ symbol takes the 64-bit out-pointer
 int SystemTimeToFileTime(const _SYSTEMTIME* pSystemTime, uint64_ll_t* pFileTime);
+#else
+int SystemTimeToFileTime(const _SYSTEMTIME* pSystemTime, _FILETIME* pFileTime);
+#endif
 int CompareFileTime(const _FILETIME* pFileTime1, const _FILETIME* pFileTime2);
 
 int GetDiskFreeSpaceExA(const char* pPath, uint64_ll_t* pFreeBytesAvailable,

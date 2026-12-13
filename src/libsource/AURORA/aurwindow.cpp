@@ -71,10 +71,9 @@ void CalcFPSDeltaT()
     }
     nFrames++;
     nFrames2++;
-    int now = timeGetTime();
-    double dDiff = now - nLastFPS;
+    nCur = timeGetTime();
+    double dDiff = nCur - nLastFPS;
     double dElapsed = dDiff / 1000000.0;
-    nCur = now;
     float fFPS;
     if (dElapsed != 0.0)
         fFPS = static_cast<float>(nFrames / dElapsed);
@@ -83,16 +82,14 @@ void CalcFPSDeltaT()
     if (dElapsed < 0.0 || (dElapsed > 2.0 && nFrames >= 11)) {
         nLastFPS = nT2;
         nFrames = nFrames2;
-        int t = timeGetTime();
+        nT2 = timeGetTime();
         nFrames2 = 0;
-        nT2 = t;
-        now = nCur;
     }
     int nOldFrame = nPrevFrame;
-    nPrevFrame = now;
+    nPrevFrame = nCur;
+    float fDelta = (nCur - nOldFrame) / 1000000.0f;
     FPS = fFPS;
-    float fDelta = (now - nOldFrame) / 1000000.0f;
-    DeltaT = (now == nOldFrame) ? 0.002f : fDelta;
+    DeltaT = (nCur == nOldFrame) ? 0.002f : fDelta;
     GlobalTime = GlobalTime + DeltaT;
 }
 
@@ -418,7 +415,7 @@ int64_t AurWndProc(HWND__* hwnd, unsigned int nMsg, unsigned long long wParam, i
         return 0;
     case WM_SYSKEYDOWN:  // alt+enter toggles the display mode; anything else here
                          // falls through to DefWindowProcA, not to the handled return
-        if (s_pAurora != 0 && wParam == VK_RETURN && (lParam & KEYDATA_ALTDOWN)) {
+        if (s_pAurora != 0 && (lParam & KEYDATA_ALTDOWN) && wParam == VK_RETURN) {
             s_pAurora->FullScreen();
             g_bAltEnterQuit = 1;
             ReleaseDC(hwnd, hDC);

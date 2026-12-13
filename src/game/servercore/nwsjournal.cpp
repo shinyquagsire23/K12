@@ -122,7 +122,7 @@ void CSWSJournal::SetState(const CExoString& sPlotId, unsigned int nState, int b
                     m_entries.m_pArray[i].m_nState = nState;
                 }
                 nPicture = pGff->ReadFieldWORD(&catStruct, const_cast<char*>("Picture"), bSuccess, 0);
-                if (m_entries.m_pArray[i].m_nPicture != nPicture) {
+                if (nPicture != m_entries.m_pArray[i].m_nPicture) {
                     nFlags |= MSG_JOURNAL_QUEST_PICTURE;
                     m_entries.m_pArray[i].m_nPicture = nPicture;
                 }
@@ -177,7 +177,7 @@ void CSWSJournal::SetState(const CExoString& sPlotId, unsigned int nState, int b
                         }
 
                         nEnd = pGff->ReadFieldWORD(&entryStruct, const_cast<char*>("End"), bSuccess, 0);
-                        if (m_entries.m_pArray[i].m_bEnd != nEnd)
+                        if (nEnd != m_entries.m_pArray[i].m_bEnd)
                             m_entries.m_pArray[i].m_bEnd = static_cast<unsigned char>(nEnd);
                         nFlags |= MSG_JOURNAL_QUEST_END;
                         break;
@@ -288,31 +288,32 @@ void CSWSJournal::SetDate(const CExoString& sPlotId, unsigned int nDate, int bFl
 
     pServerApp = g_pAppManager->m_pServerExoApp;
     pPlayer = pServerApp->GetClientObjectByObjectId(pServerApp->GetPlayerCreatureId());
-    if (pPlayer == 0)
-        return;
-    pState = pPlayer->m_pJournalState;
-    if (pState->m_bFullUpdateNeeded)
-        return;
-
-    nUpdCount = pState->m_updates.m_count;
-    for (j = 0; j < nUpdCount; j++) {
-        if (pState->m_updates.m_pArray[j].m_sQuestTag.CompareNoCase(sPlotId)) {
-            CSWSPlayerJournalQuestUpdates& rec = pState->m_updates.m_pArray[j];
-            if (bAlreadyPresent)
-                rec.m_updateFlags = (rec.m_updateFlags & ~MSG_JOURNAL_QUEST_REMOVED) | MSG_JOURNAL_QUEST_DATE;
-            else
-                rec.m_updateFlags = MSG_JOURNAL_QUEST_ALL;
-            if (bFlag)
-                rec.m_updateFlags |= MSG_JOURNAL_QUEST_OBSERVED;
+    if (pPlayer != 0)
+    {
+        pState = pPlayer->m_pJournalState;
+        if (pState->m_bFullUpdateNeeded)
             return;
+
+        nUpdCount = pState->m_updates.m_count;
+        for (j = 0; j < nUpdCount; j++) {
+            if (pState->m_updates.m_pArray[j].m_sQuestTag.CompareNoCase(sPlotId)) {
+                CSWSPlayerJournalQuestUpdates& rec = pState->m_updates.m_pArray[j];
+                if (bAlreadyPresent)
+                    rec.m_updateFlags = (rec.m_updateFlags & ~MSG_JOURNAL_QUEST_REMOVED) | MSG_JOURNAL_QUEST_DATE;
+                else
+                    rec.m_updateFlags = MSG_JOURNAL_QUEST_ALL;
+                if (bFlag)
+                    rec.m_updateFlags |= MSG_JOURNAL_QUEST_OBSERVED;
+                return;
+            }
         }
+        update.m_sQuestTag = sPlotId.LowerCase();
+        flags = bAlreadyPresent ? MSG_JOURNAL_QUEST_DATE : MSG_JOURNAL_QUEST_ALL;
+        if (bFlag)
+            flags |= MSG_JOURNAL_QUEST_OBSERVED;
+        update.m_updateFlags = flags;
+        pState->m_updates.Add(update);
     }
-    update.m_sQuestTag = sPlotId.LowerCase();
-    flags = bAlreadyPresent ? MSG_JOURNAL_QUEST_DATE : MSG_JOURNAL_QUEST_ALL;
-    if (bFlag)
-        flags |= MSG_JOURNAL_QUEST_OBSERVED;
-    update.m_updateFlags = flags;
-    pState->m_updates.Add(update);
 }
 
 // Sets a quest's journal time. SetDate's twin in every respect; see its notes.
@@ -345,31 +346,32 @@ void CSWSJournal::SetTime(const CExoString& sPlotId, unsigned int nTime, int bFl
 
     pServerApp = g_pAppManager->m_pServerExoApp;
     pPlayer = pServerApp->GetClientObjectByObjectId(pServerApp->GetPlayerCreatureId());
-    if (pPlayer == 0)
-        return;
-    pState = pPlayer->m_pJournalState;
-    if (pState->m_bFullUpdateNeeded)
-        return;
-
-    nUpdCount = pState->m_updates.m_count;
-    for (j = 0; j < nUpdCount; j++) {
-        if (pState->m_updates.m_pArray[j].m_sQuestTag.CompareNoCase(sPlotId)) {
-            CSWSPlayerJournalQuestUpdates& rec = pState->m_updates.m_pArray[j];
-            if (bAlreadyPresent)
-                rec.m_updateFlags = (rec.m_updateFlags & ~MSG_JOURNAL_QUEST_REMOVED) | MSG_JOURNAL_QUEST_TIME;
-            else
-                rec.m_updateFlags = MSG_JOURNAL_QUEST_ALL;
-            if (bFlag)
-                rec.m_updateFlags |= MSG_JOURNAL_QUEST_OBSERVED;
+    if (pPlayer != 0)
+    {
+        pState = pPlayer->m_pJournalState;
+        if (pState->m_bFullUpdateNeeded)
             return;
+
+        nUpdCount = pState->m_updates.m_count;
+        for (j = 0; j < nUpdCount; j++) {
+            if (pState->m_updates.m_pArray[j].m_sQuestTag.CompareNoCase(sPlotId)) {
+                CSWSPlayerJournalQuestUpdates& rec = pState->m_updates.m_pArray[j];
+                if (bAlreadyPresent)
+                    rec.m_updateFlags = (rec.m_updateFlags & ~MSG_JOURNAL_QUEST_REMOVED) | MSG_JOURNAL_QUEST_TIME;
+                else
+                    rec.m_updateFlags = MSG_JOURNAL_QUEST_ALL;
+                if (bFlag)
+                    rec.m_updateFlags |= MSG_JOURNAL_QUEST_OBSERVED;
+                return;
+            }
         }
+        update.m_sQuestTag = sPlotId.LowerCase();
+        flags = bAlreadyPresent ? MSG_JOURNAL_QUEST_TIME : MSG_JOURNAL_QUEST_ALL;
+        if (bFlag)
+            flags |= MSG_JOURNAL_QUEST_OBSERVED;
+        update.m_updateFlags = flags;
+        pState->m_updates.Add(update);
     }
-    update.m_sQuestTag = sPlotId.LowerCase();
-    flags = bAlreadyPresent ? MSG_JOURNAL_QUEST_TIME : MSG_JOURNAL_QUEST_ALL;
-    if (bFlag)
-        flags |= MSG_JOURNAL_QUEST_OBSERVED;
-    update.m_updateFlags = flags;
-    pState->m_updates.Add(update);
 }
 
 #if !KOTOR1  // K2-only (no K1 counterpart)
@@ -481,7 +483,7 @@ void CSWSJournal::Destroy(const CExoString& sPlotId)
             if (pState->m_updates.m_pArray[k].m_sQuestTag.CompareNoCase(sPlotId))
                 break;
         }
-        if (k >= nCount) {
+        if (!(k < nCount)) {
             update.m_updateFlags = MSG_JOURNAL_QUEST_REMOVED;
             update.m_sQuestTag = sPlotId.LowerCase();
             pState->m_updates.Add(update);
@@ -506,10 +508,11 @@ int CSWSJournal::CopyEntries(CSWSJournal* pOther)
             if (m_entries.m_pArray[i].m_sPlotId.CompareNoCase(pOther->m_entries.m_pArray[j].m_sPlotId))
                 break;
         }
-        if (i != nBefore)
-            continue;
-        SJournalEntry entry = pOther->m_entries.m_pArray[j];
-        m_entries.Add(entry);
+        if (i == nBefore)
+        {
+            SJournalEntry entry = pOther->m_entries.m_pArray[j];
+            m_entries.Add(entry);
+        }
     }
     return m_entries.m_count - nBefore;
 }

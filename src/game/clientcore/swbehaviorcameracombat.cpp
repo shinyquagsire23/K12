@@ -31,6 +31,7 @@ CSWBehaviorCameraCombat::CSWBehaviorCameraCombat(CAurObject* pObject)
     , m_nReserved1()
     , m_nReserved2(0)
 {
+    float fViewAngle;
     m_fShakeYaw = 0.0f;
     m_fShakePitch = 0.0f;
     m_fMouseTurn = 0.0f;
@@ -44,7 +45,6 @@ CSWBehaviorCameraCombat::CSWBehaviorCameraCombat(CAurObject* pObject)
     pCameraStyle->GetFLOATEntry(8, CExoString("ROTATION"), &m_fRotation);
     pCameraStyle->GetFLOATEntry(8, CExoString("SPEED"), &m_fSpeed);
     // The view angle has no member of its own; it seeds the live camera's field of view.
-    float fViewAngle;
     pCameraStyle->GetFLOATEntry(8, CExoString("VIEWANGLE"), &fViewAngle);
 
     static_cast<CAurCamera*>(m_pOwner->AsCAurCamera())->SetViewAngle(fViewAngle);
@@ -257,8 +257,7 @@ void CSWBehaviorCameraCombat::PutAtDesiredLocation()
 // that clearance and slides it out along the creature's own local +Z by a fraction of the same.
 // Returns the offered location unchanged when none of the four probes hits anything.
 //
-// EFFECTIVE: the residual is operand commutation in the crossed product and matrix row (five
-// vmul / vadd per game); bit-exact.
+// EFFECTIVE (armv7, 5 lines per game): operand commutation in the matrix row; bit-exact.
 Vector CSWBehaviorCameraCombat::DetermineSafePosition(CSWCCreature* pCreature,
                                                      const Vector& vDesired,
                                                      const Vector& vCreaturePos)
@@ -267,14 +266,13 @@ Vector CSWBehaviorCameraCombat::DetermineSafePosition(CSWCCreature* pCreature,
     CHitInfo hit(0, ~CHitInfo::kMaterialTrigger, 0);
     hit.m_bSkipCharactersAndItems = 1;
     Vector vPos = vDesired;
-    Vector vToDesired, vSide, vSideOff, vUpOff, vProbe1, vProbe2, vProbe3, vProbe4;
+    Vector vSide, vSideOff, vUpOff, vProbe1, vProbe2, vProbe3, vProbe4;
     float fBest;
     int bFound;
     hit.ClearOutput();
 
     // Side axis, world up crossed with the creature-to-desired direction.
-    vToDesired = Vector(vCreaturePos.x - vPos.x, vCreaturePos.y - vPos.y, vCreaturePos.z - vPos.z);
-    vSide = normalize(cross(zaxis, vToDesired));
+    vSide = normalize(cross(zaxis, vCreaturePos - vPos));
 
     fBest = 0.0f;
     bFound = 0;

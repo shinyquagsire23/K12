@@ -39,16 +39,16 @@ int CRes2DA::OnResourceServiced()
 
     m_p2DAHeader = static_cast<Header2DA*>(m_pFileData);
     m_n2DASize = m_nSize - sizeof(Header2DA);
-    ByteSwap(reinterpret_cast<unsigned int*>(static_cast<Header2DA*>(m_p2DAHeader)->szFileType));  // raw-offset: 2DA file header four-character codes
-    ByteSwap(reinterpret_cast<unsigned int*>(static_cast<Header2DA*>(m_p2DAHeader)->szFileVersion));  // raw-offset: 2DA file header four-character codes
+    ByteSwap(reinterpret_cast<unsigned int*>(m_p2DAHeader->szFileType));  // raw-offset: 2DA file header four-character codes
+    ByteSwap(reinterpret_cast<unsigned int*>(m_p2DAHeader->szFileVersion));  // raw-offset: 2DA file header four-character codes
 
-    if (*reinterpret_cast<unsigned int*>(static_cast<Header2DA*>(m_p2DAHeader)->szFileType) != RES2DA_FILE_TYPE) {  // raw-offset: 2DA file header four-character codes
+    if (*reinterpret_cast<unsigned int*>(m_p2DAHeader->szFileType) != RES2DA_FILE_TYPE) {  // raw-offset: 2DA file header four-character codes
         OnResourceFreed();
         return 0;
     }
 
-    if (*reinterpret_cast<unsigned int*>(static_cast<Header2DA*>(m_p2DAHeader)->szFileVersion) != RES2DA_VERSION_TEXT) {  // raw-offset: 2DA file header four-character codes
-        if (*reinterpret_cast<unsigned int*>(static_cast<Header2DA*>(m_p2DAHeader)->szFileVersion) != RES2DA_VERSION_BINARY) {  // raw-offset: 2DA file header four-character codes
+    if (*reinterpret_cast<unsigned int*>(m_p2DAHeader->szFileVersion) != RES2DA_VERSION_TEXT) {  // raw-offset: 2DA file header four-character codes
+        if (*reinterpret_cast<unsigned int*>(m_p2DAHeader->szFileVersion) != RES2DA_VERSION_BINARY) {  // raw-offset: 2DA file header four-character codes
             OnResourceFreed();
             return 0;
         }
@@ -93,8 +93,8 @@ int CRes2DA::OnResourceFreed()
 {
 #if KOTOR1
     if (m_bLoaded) {
-        ByteSwap(reinterpret_cast<unsigned int*>(static_cast<Header2DA*>(m_p2DAHeader)->szFileType));  // raw-offset: 2DA file header four-character codes
-        ByteSwap(reinterpret_cast<unsigned int*>(static_cast<Header2DA*>(m_p2DAHeader)->szFileVersion));  // raw-offset: 2DA file header four-character codes
+        ByteSwap(reinterpret_cast<unsigned int*>(m_p2DAHeader->szFileType));  // raw-offset: 2DA file header four-character codes
+        ByteSwap(reinterpret_cast<unsigned int*>(m_p2DAHeader->szFileVersion));  // raw-offset: 2DA file header four-character codes
     }
 #endif
     m_bLoaded = 0;

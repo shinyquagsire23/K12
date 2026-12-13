@@ -253,7 +253,7 @@ void CServerAIMaster::UpdateState()
                 void* pEventData;
                 if (GetPendingEvent(&nEventDay, &nEventTimeOfDay, &oidCaller, &oidObject,
                                     &nEventType, &pEventData) == 1) {
-                    CSWSObject* pEventObject = 0;
+                    CSWSObject* pEventObject;
                     if (m_pExoAppInternal->m_pObjectArray->GetGameObject(
                             oidObject, reinterpret_cast<CGameObject**>(&pEventObject)) != CGameObjectArray::SUCCESS) {
                         DeleteEventData(nEventType, pEventData);
@@ -644,7 +644,8 @@ int CServerAIMaster::AddEventDeltaTime(unsigned int a, unsigned int b, unsigned 
 #else
         if (pEvent != 0) {
 #endif
-            operator delete(pEvent);
+            if (pEvent != NULL)
+                delete static_cast<unsigned char*>(pEvent);
         }
         return 0;
     }
@@ -1180,14 +1181,14 @@ int CServerAIEventNode::LoadNode(CResGFF* pGFF, CResStruct* pStruct)
         pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData"));
         static_cast<CServerAIBodyBagInfo*>(m_pData)->LoadBodyBag(pGFF, &dataStruct);
         return 1;
-    case CServerAIMaster::EVENT_FORCED_ACTION:
-        // No payload load: this type loads as a failure, so the queue deletes the node.
-        return 0;
     case CServerAIMaster::EVENT_ITEM_ON_HIT_SPELL_IMPACT:
     case CServerAIMaster::EVENT_ABILITY_EFFECT_APPLIED:
     case CServerAIMaster::EVENT_ACQUIRE_ITEM:
         // These three share the plain success return with no payload handling.
         return 1;
+    case CServerAIMaster::EVENT_FORCED_ACTION:
+        // No payload load: this type loads as a failure, so the queue deletes the node.
+        return 0;
     case CServerAIMaster::EVENT_BROADCAST_AOO:
         m_pData = 0;
         if (pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData")) != 0) {
@@ -1213,14 +1214,6 @@ int CServerAIEventNode::LoadNode(CResGFF* pGFF, CResStruct* pStruct)
         pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData"));
         static_cast<CScriptEvent*>(m_pData)->LoadEvent(pGFF, &dataStruct);
         return 1;
-    case CServerAIMaster::EVENT_CONTROLLER_RUMBLE:
-        m_pData = 0;
-        if (pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData")) != 0) {
-            m_pData = reinterpret_cast<void*>(static_cast<long long>(pGFF->ReadFieldINT(
-                &dataStruct, const_cast<char*>("Value"), bSuccess, 0)));
-        }
-        return 1;
-    // Only these eight in-range ids zero the payload slot.
     case CServerAIMaster::EVENT_ENTERED_TRIGGER:
     case CServerAIMaster::EVENT_LEFT_TRIGGER:
     case CServerAIMaster::EVENT_CLOSE_OBJECT:
@@ -1231,6 +1224,14 @@ int CServerAIEventNode::LoadNode(CResGFF* pGFF, CResStruct* pStruct)
     case CServerAIMaster::EVENT_DECREMENT_STACKSIZE:
         m_pData = 0;
         return 1;
+    case CServerAIMaster::EVENT_CONTROLLER_RUMBLE:
+        m_pData = 0;
+        if (pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData")) != 0) {
+            m_pData = reinterpret_cast<void*>(static_cast<long long>(pGFF->ReadFieldINT(
+                &dataStruct, const_cast<char*>("Value"), bSuccess, 0)));
+        }
+        return 1;
+    // Only these eight in-range ids zero the payload slot.
     default:
         return 1;
     }

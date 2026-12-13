@@ -308,13 +308,13 @@ void CSWSFaction::RemoveMember(unsigned long long gameObjectId)
         CSWSFaction* pNewFaction = new CSWSFaction(gameObjectId);
         pNewFaction->SendFactionUpdateList();
     }
-    if (m_members.m_count != 0) {
-        SendFactionUpdateRemove(gameObjectId);
-    } else {
+    if (m_members.m_count == 0) {
         CFactionManager* pFactionManager = GetFactionManager();
         if (pFactionManager != 0 && pFactionManager->GetIsNPCFaction(m_nFactionId) == 0 &&
             pCreature->m_pStats->m_bIsPC == 1)
             pFactionManager->DeleteFaction(m_nFactionId);
+    } else {
+        SendFactionUpdateRemove(gameObjectId);
     }
 }
 
@@ -594,10 +594,10 @@ unsigned long long CSWSFaction::GetMostDamagedMember(unsigned long long oidCreat
 // many members carry it.
 int CSWSFaction::GetMostFrequentClass()
 {
+    int i;
     int l;
     int k;
     int j;
-    int i;
     int nBestClass = 0;
     int nBestCount = 0;
     for (i = 0; i < m_members.m_count; i++) {

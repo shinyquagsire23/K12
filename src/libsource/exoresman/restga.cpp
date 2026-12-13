@@ -88,8 +88,8 @@ int CResTGA::IsLoaded()
 
 int CResTGA::OnResourceFreed()
 {
-    if (m_bDataAllocated && m_pTGAData != 0)
-        operator delete[](m_pTGAData);
+    if (m_bDataAllocated)
+        delete[] static_cast<unsigned char*>(m_pTGAData);
     m_bDataAllocated = 0;
     m_bColorMapped = 0;
     m_bCompressed = 0;
@@ -173,8 +173,14 @@ int CResTGA::OnResourceServiced()
         break;
     case 9:
         {
+#if KOTOR1  // K1 reads m_nSize before the colour-map product, K2 after it
+            unsigned int nBlobSize = m_nSize - TGA_HEADER_SIZE - nIDLength;
+            unsigned int nColorMapSize = (h->m_abColorMapSpec[4] >> 3) * nColorMapLength;
+            m_nTGABlobSize = nBlobSize - nColorMapSize;
+#else
             unsigned int nColorMapSize = (h->m_abColorMapSpec[4] >> 3) * nColorMapLength;
             m_nTGABlobSize = m_nSize - TGA_HEADER_SIZE - nIDLength - nColorMapSize;
+#endif
             m_nTGASize = h->m_width * h->m_height * (h->m_bitsPerPixel >> 3);
             m_pTGAData = static_cast<unsigned char*>(m_pTGAColorMap) + nColorMapSize;
         }
@@ -184,8 +190,14 @@ int CResTGA::OnResourceServiced()
         break;
     case 10:
         {
+#if KOTOR1  // K1 reads m_nSize before the colour-map product, K2 after it
+            unsigned int nBlobSize = m_nSize - TGA_HEADER_SIZE - nIDLength;
+            unsigned int nColorMapSize = (h->m_abColorMapSpec[4] >> 3) * nColorMapLength;
+            m_nTGABlobSize = nBlobSize - nColorMapSize;
+#else
             unsigned int nColorMapSize = (h->m_abColorMapSpec[4] >> 3) * nColorMapLength;
             m_nTGABlobSize = m_nSize - TGA_HEADER_SIZE - nIDLength - nColorMapSize;
+#endif
             m_nTGASize = h->m_width * h->m_height * (h->m_bitsPerPixel >> 3);
             m_pTGAData = static_cast<unsigned char*>(m_pTGAColorMap) + nColorMapSize;
         }
@@ -214,8 +226,9 @@ int CResTGA::ReadColorMappedRLETGA()
     unsigned int dstPos = 0;
     unsigned int srcPos = 0;
     while (dstPos < m_nTGASize) {
-        unsigned char ctrl = src[srcPos++];
+        unsigned char ctrl = src[srcPos];
         unsigned int newPos = dstPos + (ctrl & RLE_COUNT_MASK) + 1;
+        srcPos++;
         if (ctrl & RLE_RUN_FLAG) {
             unsigned char runByte = src[srcPos++];
             while (dstPos < newPos)
@@ -239,7 +252,40 @@ int CResTGA::ReadUnmappedRLETGA()
     m_pTGAData = new unsigned char[size + RLE_DECODE_SLACK];
     TGAHeader* h = static_cast<TGAHeader*>(m_pTGAHeader);
 
-    if (h->m_bitsPerPixel == 24) {
+    if (h->m_bitsPerPixel != 24) {
+        if (h->m_bitsPerPixel == 32) {
+            unsigned int dstPos = 0;
+            unsigned int srcPos = 0;
+            while (dstPos < m_nTGASize) {
+                // srcPos stays on the control byte here; the pixel bytes are srcPos+1..+4.
+                unsigned char ctrl = src[srcPos];
+                unsigned int newPos = dstPos + 4 * ((ctrl & RLE_COUNT_MASK) + 1);
+                if (ctrl & RLE_RUN_FLAG) {
+                    while (dstPos < newPos) {
+                        static_cast<unsigned char*>(m_pTGAData)[dstPos] = src[srcPos + 1];
+                        static_cast<unsigned char*>(m_pTGAData)[dstPos + 1] = src[srcPos + 2];
+                        static_cast<unsigned char*>(m_pTGAData)[dstPos + 2] = src[srcPos + 3];
+                        static_cast<unsigned char*>(m_pTGAData)[dstPos + 3] = src[srcPos + 4];
+                        dstPos += 4;
+                    }
+                    srcPos += 5;
+                } else {
+                    unsigned int nIdx = 0;
+                    while (dstPos + nIdx < newPos) {
+                        static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx] = src[srcPos + nIdx + 1];
+                        static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx + 1] = src[srcPos + nIdx + 2];
+                        static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx + 2] = src[srcPos + nIdx + 3];
+                        static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx + 3] = src[srcPos + nIdx + 4];
+                        nIdx += 4;
+                    }
+                    dstPos += nIdx;
+                    srcPos += nIdx + 1;
+                }
+            }
+        } else {
+            return 0;
+        }
+    } else {
         unsigned int dstPos = 0;
         unsigned int srcPos = 0;
         while (dstPos < m_nTGASize) {
@@ -263,37 +309,6 @@ int CResTGA::ReadUnmappedRLETGA()
                 }
             }
         }
-    } else if (h->m_bitsPerPixel == 32) {
-        unsigned int dstPos = 0;
-        unsigned int srcPos = 0;
-        while (dstPos < m_nTGASize) {
-            // srcPos stays on the control byte here; the pixel bytes are srcPos+1..+4.
-            unsigned char ctrl = src[srcPos];
-            unsigned int newPos = dstPos + 4 * ((ctrl & RLE_COUNT_MASK) + 1);
-            if (ctrl & RLE_RUN_FLAG) {
-                while (dstPos < newPos) {
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos] = src[srcPos + 1];
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos + 1] = src[srcPos + 2];
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos + 2] = src[srcPos + 3];
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos + 3] = src[srcPos + 4];
-                    dstPos += 4;
-                }
-                srcPos += 5;
-            } else {
-                unsigned int nIdx = 0;
-                while (dstPos + nIdx < newPos) {
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx] = src[srcPos + nIdx + 1];
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx + 1] = src[srcPos + nIdx + 2];
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx + 2] = src[srcPos + nIdx + 3];
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx + 3] = src[srcPos + nIdx + 4];
-                    nIdx += 4;
-                }
-                dstPos += nIdx;
-                srcPos += nIdx + 1;
-            }
-        }
-    } else {
-        return 0;
     }
 
     m_bDataAllocated = 1;

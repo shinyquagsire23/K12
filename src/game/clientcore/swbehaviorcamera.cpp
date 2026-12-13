@@ -1,4 +1,5 @@
 #define K1_AURORA_LIST  // K1's AURORA List layout
+#include <string.h>
 #include "appmanager.h"
 #include "clientexoapp.h"
 #include "clientoptions.h"
@@ -28,7 +29,6 @@ void  Parse(char* pszLine, float& fValue);
 
 bool IsJoystickConnected();
 
-#include <string.h>
 #include "nwccreature.h"
 #include "aurscene.h"
 #include "swbehaviorcamera.h"
@@ -114,12 +114,13 @@ CSWCameraOnAStick::CSWCameraOnAStick(CAurObject* pCameraObject, CAurObject* pFol
 
     Vector vTarget = m_pTargetObject.m_pObject->GetPosition();
     vTarget.z += 1.5f;
-    vNew = vTarget - qTarget.ydir();
+    vTarget -= qTarget.ydir();
+    vNew = vTarget;
     m_pOwner->SetPosition(vNew);
 
-    m_vLastCameraPosition = vNew;
-    m_vLastTargetPosition = vNew;
-    m_vLastPosition = vNew;
+    m_vLastCameraPosition = vTarget;
+    m_vLastTargetPosition = vTarget;
+    m_vLastPosition = vTarget;
 
     m_bIsDialog = 1;
     m_bKeepCurrentYaw = 0;
@@ -129,12 +130,12 @@ CSWCameraOnAStick::CSWCameraOnAStick(CAurObject* pCameraObject, CAurObject* pFol
     m_fShakePitch = 0.0f;
     m_lookAtTargetId = OBJECT_INVALID;
     m_nReserved2 = 0;
-    m_fReserved1 = -1.0f;
     m_bLookAtActive = 0;
+    m_fReserved1 = -1.0f;
 #if !KOTOR1  // K1 leaves m_fInterpAmount uninitialised
     m_fInterpAmount = 0.0f;
-    m_fTiltSpeed = 0.0f;
     m_fSavedTiltSpeed = 0.0f;
+    m_fTiltSpeed = 0.0f;
 #endif
     m_bMouseRotating = g_bMouseCameraRotateToggle;
 }
@@ -162,13 +163,13 @@ CSWCameraOnAStick::CSWCameraOnAStick(CCameraSettings& settings)
     m_vPlayerFacing.y = 0.0f;
     m_vPlayerFacing.z = 0.0f;
     m_fReserved4 = 100.0f;
-    m_fTurn = 0.0f;
     m_fTiltAccel = 0.0f;
 #if KOTOR1
     m_fTilt = m_fPresetPitch;  // K1 saves no pitch in CCameraSettings
 #else
     m_fTilt = settings.m_fTilt;
 #endif
+    m_fTurn = 0.0f;
     m_fTurnAccel = 0.0f;
 
     Quaternion qTarget = m_pTargetObject.m_pObject->GetOrientation();
@@ -178,23 +179,23 @@ CSWCameraOnAStick::CSWCameraOnAStick(CCameraSettings& settings)
 
     Vector vTarget = m_pTargetObject.m_pObject->GetPosition();
     vTarget.z += 1.5f;
-    Vector vNew = vTarget - qTarget.ydir();
+    vTarget -= qTarget.ydir();
 
-    m_lookAtTargetId = OBJECT_INVALID;
+    m_vLastCameraPosition = vTarget;
+    m_vLastTargetPosition = vTarget;
+    m_vLastPosition = vTarget;
+
+    m_bIsDialog = 1;
+    m_bKeepCurrentYaw = 1;
     m_fShakeYaw = 0.0f;
+    m_lookAtTargetId = OBJECT_INVALID;
     m_fShakePitch = 0.0f;
     m_nReserved2 = 0;
-    m_bLookAtActive = 0;
     m_fReserved1 = -1.0f;
+    m_bLookAtActive = 0;
 #if !KOTOR1  // K1 leaves m_fInterpAmount uninitialised
     m_fInterpAmount = 0.0f;
 #endif
-    m_bIsDialog = 1;
-    m_bKeepCurrentYaw = 1;
-
-    m_vLastCameraPosition = vNew;
-    m_vLastTargetPosition = vNew;
-    m_vLastPosition = vNew;
 
     m_bMouseRotating = g_bMouseCameraRotateToggle;
 }
@@ -210,6 +211,7 @@ void CSWCameraOnAStick::UpdateCameraStyle()
 
 void CSWCameraOnAStick::SetCameraStyle(int nStyle)
 {
+    float fViewAngle;
     if (m_nStyle == nStyle)
         return;
 
@@ -241,7 +243,6 @@ void CSWCameraOnAStick::SetCameraStyle(int nStyle)
     pCameraStyle->GetFLOATEntry(m_nStyle, CExoString("TILTSPEED"), &m_fTiltSpeed);
     pCameraStyle->GetFLOATEntry(m_nStyle, CExoString("ROTATION"), &CameraRotate);
 
-    float fViewAngle;
     pCameraStyle->GetFLOATEntry(m_nStyle, CExoString("VIEWANGLE"), &fViewAngle);
 
     m_splitAcceleration.m_fMaxSpeed =
@@ -344,17 +345,21 @@ Quaternion CSWCameraOnAStick::Control_SetCameraOrientation(float fDeltaTime)
         m_fTiltAccel = fTiltAccel;
     }
     if (fTiltAccel > 0.0f) {
-        float fTilt = m_fTilt + fTiltAccel * m_fTiltSpeed * fDeltaTime;
-        float fMax = m_fPresetPitch + CameraLookUp;
+        float fTilt;
+        float fMax;
+        fMax = m_fPresetPitch + CameraLookUp;
+        fTilt = m_fTilt + fTiltAccel * m_fTiltSpeed * fDeltaTime;
         m_fTilt = (fMax < fTilt) ? fMax : fTilt;
     }
     if (fTiltAccel < 0.0f) {
-        float fTilt = m_fTilt + fTiltAccel * m_fTiltSpeed * fDeltaTime;
-        float fMin = m_fPresetPitch - CameraLookDown;
+        float fTilt;
+        float fMin;
+        fMin = m_fPresetPitch - CameraLookDown;
+        fTilt = m_fTilt + fTiltAccel * m_fTiltSpeed * fDeltaTime;
         m_fTilt = (fMin > fTilt) ? fMin : fTilt;
     }
-    float fEase = (m_fTilt - fPitch) * -0.5f * fDeltaTime;
     m_fTiltAccel = 0.0f;
+    float fEase = (m_fTilt - fPitch) * -0.5f * fDeltaTime;
 
     return YawPitchRoll(Yaw(normalize(vDir)) + m_fShakeYaw,
                         m_fTilt + fEase + m_fShakePitch, 0.0f);
@@ -380,7 +385,7 @@ Quaternion CSWCameraOnAStick::Control_SetCameraOrientation(float fDeltaTime)
         bRotate = 1;
     }
 
-    if (bRotate && m_fTiltAccel != 0.0f) {
+    if (m_fTiltAccel != 0.0f && bRotate) {
         m_fTilt += m_fTiltRate * fDeltaTime * m_fTiltAccel;
         // Clear both integrator states.
         __builtin_memset(&m_acceleration.m_prev, 0, 2 * sizeof(CSWPhysicsState));
@@ -452,8 +457,8 @@ Quaternion CSWCameraOnAStick::Control_UpdateCameraDesiredOrientation(Quaternion 
                     m_lookAtTargetId = OBJECT_INVALID;
 
                 qResult = YawPitchRoll(Yaw(vDir) - fAngle, 0.0f, 0.0f);
-                m_bKeepCurrentYaw = 0;
                 m_fInterpClip = CameraInterpAmt2;
+                m_bKeepCurrentYaw = 0;
                 m_bLookAtActive = 1;
             }
         }
@@ -733,8 +738,8 @@ void CSWCameraOnAStick::SetLookAtTarget(CSWCObject* pTarget)
     m_vLookAtPosition = normalize(m_pTargetObject.m_pObject->GetPosition() - pTarget->m_position) * m_fDist;
 
     Vector vPos = m_pTargetObject.m_pObject->GetPosition();
-    m_vLookAtPosition = Vector(vPos.x + m_vLookAtPosition.x, vPos.y + m_vLookAtPosition.y,
-                      vPos.z + m_vLookAtPosition.z + (m_fCameraOffset + m_fHeight));
+    m_vLookAtPosition = vPos + m_vLookAtPosition;
+    m_vLookAtPosition.z += m_fCameraOffset + m_fHeight;
 }
 
 void CSWCameraOnAStick::ClearLookAtTarget()
@@ -751,8 +756,8 @@ CSWCameraFreeLook::CSWCameraFreeLook(CAurObject* pCameraObject, CAurObject* pFol
     m_pCameraObject = pCameraObject;
     AddDependency(pFollowPart);
     m_pFollowPart = pFollowPart;
-    m_fTiltSpeed = 0.0f;
     m_fPitchAngle = 0.0f;
+    m_fTiltSpeed = 0.0f;
     m_fTiltAccel = 0.0f;
     m_fShakeYaw = 0.0f;
     m_fShakePitch = 0.0f;
@@ -846,15 +851,15 @@ int CSWCameraFreeLook::Control(float fDeltaTime)
 
         // A non-zero tilt input integrates directly and clears the spring; otherwise the spring's
         // second state vector holds the increment.
-        if (m_fTiltSpeed != 0.0f) {
-            m_fPitchAngle += m_fTiltSpeedScale * fDeltaTime * m_fTiltSpeed;
-            __builtin_memset(&m_acceleration.m_prev, 0, 2 * sizeof(CSWPhysicsState));
-        } else {
+        if (!(m_fTiltSpeed != 0.0f)) {
             CSWPhysicsState state =
                 m_acceleration.Update(Vector(0.0f, m_fTiltAccel, 0.0f), fDeltaTime, 1, 0, 0, 0);
             float fPitchAngle = state.m_vDisplacement.y + m_fPitchAngle;
             m_fTiltAccel = 0.0f;
             m_fPitchAngle = fPitchAngle;
+        } else {
+            m_fPitchAngle += m_fTiltSpeedScale * fDeltaTime * m_fTiltSpeed;
+            __builtin_memset(&m_acceleration.m_prev, 0, 2 * sizeof(CSWPhysicsState));
         }
 
         // Wrap into (-180, 180] and clamp to the 2DA's look limits.
@@ -909,8 +914,8 @@ CSWCameraDeath::CSWCameraDeath(CAurObject* pOwner, CAurObject* pTarget)
     m_fYaw = 0.0f;
     m_fSpeedYaw = 30.0f;
     m_fDesiredPitch = 90.0f;
-    m_fDesiredDistance = 3.0f;
     m_fLogYaw = 0.5f;
+    m_fDesiredDistance = 3.0f;
     m_fLogPitch = 0.01f;
     m_fLogDistance = 0.5f;
     m_fHeight = 0.75f;
@@ -943,7 +948,6 @@ CSWCameraDeath::~CSWCameraDeath()
 
 // Runs the death camera's per-frame orbit, holding the target, blending the aim toward it and
 // pulling back.
-// EFFECTIVE (arm64): register choice around the inlined normalize; armv7 is MATCH in both games.
 int CSWCameraDeath::Control(float fDelta)
 {
     // Pin the owner for the duration of the tick.
@@ -999,14 +1003,14 @@ int CSWCameraDeath::Control(float fDelta)
 
         // The wall probe runs from the target out past the camera by 25 percent of that reach; on a
         // hit the camera stops 25 percent into the surface the scene reported.
-        Vector vTo;
+        Vector vOffset;
         {
             Vector vDir = normalize(vEnd - vPos);
             hitInfo.m_bHonorIgnoreHitCheck = 1;
-            vTo = vEnd + vDir * 0.25f;
+            vOffset = vDir * 0.25f;
         }
         CAurScene* pScene = m_pOwner->GetScene();
-        if (pScene->HitCheck(vPos, vTo, &vHitPos, &hitInfo) != 0)
+        if (pScene->HitCheck(vPos, vEnd + vOffset, &vHitPos, &hitInfo) != 0)
             vEnd = vHitPos + hitInfo.m_vHitNormal * 0.25f;
 
         m_pOwner->SetPosition(vEnd);
@@ -1101,8 +1105,7 @@ static inline __attribute__((always_inline)) void MoveBy(CAurObject* pOwner, con
 
 // Drives the camera each frame, with a high-speed swoop arm on g_nHSMode and the ordinary navigate
 // arm.
-// EFFECTIVE: arm64's rest is the commuted v.y products of the navigate arm's rotation; armv7's is the
-// navigate arm's q in another stack slot than the swoop arm's.
+// EFFECTIVE (armv7): the navigate arm's q sits in another stack slot than the swoop arm's.
 int CSWCameraNavigate::Control(float fParam)
 {
     if (CAurBehavior::Control(fParam) == 0)
@@ -1111,8 +1114,8 @@ int CSWCameraNavigate::Control(float fParam)
     if (g_nHSMode != 0) {
         m_fSpeed *= 5.0f;
         m_fStrafe *= 3.0f;
-        m_fTurn *= 2.67f;
         m_fTilt *= 3.33f;
+        m_fTurn *= 2.67f;
 
         // The composition order is asymmetric: only the first product has the new rotation on the left.
         Quaternion q = m_pOwner->GetOrientation();
@@ -1179,9 +1182,10 @@ int CSWCameraNavigate::Control(float fParam)
         Quaternion q = YawPitchRoll(fYaw, fPitch - 90.0f,
                                     Roll(m_pOwner->GetOrientation()));
 
-        if (m_fStrafe != 0.0f || fSign * m_fSpeed != 0.0f) {
+        float fForward = fSign * m_fSpeed;
+        if (m_fStrafe != 0.0f || fForward != 0.0f) {
             // The local-frame offset.
-            Vector vWorld(m_fStrafe, fSign * m_fSpeed, 0.0f);
+            Vector vWorld(m_fStrafe, fForward, 0.0f);
             vWorld = RotateVector(vWorld, q);
             MoveBy(m_pOwner, vWorld * fParam);
         }
@@ -1376,7 +1380,8 @@ Vector CSWCameraOnAStick::Control_HitCheckCamera(Vector vNewPosition)
             fDist = (fDist > magnitude(vOut3 - vProbe3)) ? fDist : magnitude(vOut3 - vProbe3);
         }
         if (nHit4) {
-            fDist = (fDist > magnitude(vOut4 - vProbe4)) ? fDist : magnitude(vOut4 - vProbe4);
+            if (!(fDist > magnitude(vOut4 - vProbe4)))
+                fDist = magnitude(vOut4 - vProbe4);
         }
 #endif
 
@@ -1508,8 +1513,8 @@ CSWBehaviorCameraFollow::CSWBehaviorCameraFollow(CAurObject* pCam, CAurObject* p
     m_fYawClipGate = 0.0f;
     m_fYawClipMax = 360.0f;
     m_fYawClipMin = 0.0f;
-    m_fDistClipMin = 0.0f;
     m_fDistClipMax = 10.0f;
+    m_fDistClipMin = 0.0f;
     m_fPitchClipGate = 0.0f;
     m_fPitchClipMin = 0.0f;
     m_fPitchClipMax = 360.0f;

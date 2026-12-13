@@ -489,10 +489,7 @@ void CSWGuiDialogCinematic::ShowDialogMessage()
     float fLabelHeight = fScaleY * 92.0f;
     m_iosLabel.SetFontSize(static_cast<int>(fScaleY * 24.0f), fScaleX, fScaleY);
 
-    m_iosLabel.m_extent.x = static_cast<int>((static_cast<float>(extent.w) - fLabelWidth) * 0.5f);
-    m_iosLabel.m_extent.y = static_cast<int>(static_cast<float>(nLetterboxY) - fLabelHeight * 0.5f);
-    m_iosLabel.m_extent.w = static_cast<int>(fLabelWidth);
-    m_iosLabel.m_extent.h = static_cast<int>(fLabelHeight);
+    m_iosLabel.m_extent = CSWGuiExtent(static_cast<int>((static_cast<float>(extent.w) - fLabelWidth) * 0.5f), static_cast<int>(static_cast<float>(nLetterboxY) - fLabelHeight * 0.5f), static_cast<int>(fLabelWidth), static_cast<int>(fLabelHeight));
 #endif
 
     m_panel1.AddControl(&m_iosLabel);
@@ -855,9 +852,12 @@ void CSWGuiDialogComputer::SetReplies(int n, CExoString* pa)
     m_replies.m_tail.bVisible = 1;
     m_replies.SetReplies(aReplies);
 
-    int nTop = static_cast<int>(g_SDL_mode.h * 0.5f + s_fScale * -320.0f * 0.5f);
-    m_replies.SetExtent(CSWGuiExtent(static_cast<int>(s_fScale * 90.0f), nTop,
-                                     static_cast<int>(794.0f * s_fScale), static_cast<int>(290.0f * s_fScale)));
+    int nScreenHeight = g_SDL_mode.h;
+    int nWidth = static_cast<int>(794.0f * s_fScale);
+    int nHeight = static_cast<int>(290.0f * s_fScale);
+    int nLeft = static_cast<int>(s_fScale * 90.0f);
+    int nTop = static_cast<int>(nScreenHeight * 0.5f + s_fScale * -320.0f * 0.5f);
+    m_replies.SetExtent(CSWGuiExtent(nLeft, nTop, nWidth, nHeight));
     AddControl(&m_replies);
 }
 #else
@@ -1283,9 +1283,9 @@ void CSWGuiDialogLetterbox::SetExtentSpecial(CSWGuiExtent extent)
 {
     if (m_state == 1)
     {
-        float fMinimum = GetResolutionTextScalar() * 100.0f;
-        if (fMinimum > static_cast<float>(extent.h))
-            extent.h = static_cast<int>(fMinimum);
+        float fScalar = GetResolutionTextScalar();
+        if (static_cast<float>(extent.h) < fScalar * 100.0f)
+            extent.h = static_cast<int>(fScalar * 100.0f);
         extent.y = 0;
         g_Letterbox_top = extent.h;
     }
@@ -1301,7 +1301,7 @@ void CSWGuiDialogLetterbox::SetExtentSpecial(CSWGuiExtent extent)
     {
         if (m_state == 1)
         {
-            if (m_targetExtent.h < extent.h)
+            if (extent.h > m_targetExtent.h)
                 m_targetExtent.h = extent.h;
         }
         else if (m_state == 2)
@@ -1347,8 +1347,8 @@ void CSWGuiDialogLetterbox::SetTop()
     int nBarHeight = static_cast<int>(static_cast<float>(m_pGuiManager->m_nScreenHeight
                                    - static_cast<int>(static_cast<float>(nScreenWidth) / 2.333333f)) * 0.5f);
 
-    m_baseExtent.h = 0;
     m_targetExtent.x = 0;
+    m_baseExtent.h = 0;
     m_targetExtent.y = 0;
     m_targetExtent.w = nScreenWidth;
     m_targetExtent.h = nBarHeight;
@@ -1401,8 +1401,8 @@ void CSWGuiDialogLetterbox::SetTop()
     int nBarHeight = static_cast<int>(static_cast<float>(m_pGuiManager->m_nScreenHeight
                                    - static_cast<int>(static_cast<float>(nScreenWidth) / 2.333333f)) * 0.5f);
 
-    m_baseExtent.h = 0;
     m_targetExtent.x = 0;
+    m_baseExtent.h = 0;
     m_targetExtent.y = 0;
     m_targetExtent.w = nScreenWidth;
     m_targetExtent.h = nBarHeight;
@@ -1434,10 +1434,11 @@ void CSWGuiDialogLetterbox::SetBottom()
     m_targetExtent.y = m_baseExtent.y - nBarHeight;
 
     float fScaled = GetResolutionTextScalar() * 100.0f;
+    float fTargetY = static_cast<float>(m_targetExtent.y);
     float fLimit = static_cast<float>(m_pGuiManager->m_nScreenHeight) - fScaled;
 
     m_targetExtent.x = 0;
-    m_targetExtent.y = static_cast<int>((fLimit > static_cast<float>(m_targetExtent.y)) ? static_cast<float>(m_targetExtent.y) : fLimit);
+    m_targetExtent.y = static_cast<int>((fLimit > fTargetY) ? fTargetY : fLimit);
 
     m_targetExtent.w = m_pGuiManager->m_nScreenWidth;
     m_extent.x = 0;
@@ -1984,15 +1985,16 @@ void CSWGuiDialogCinematic::Reset()
     m_pGuiManager->GetSafeMargin(nMarginX, nMarginY);
 
     extent.x = nMarginX;
-    extent.w = m_pGuiManager->m_nScreenWidth - nMarginX * 2;
 
     int nLetterboxY = m_pGuiManager->m_nScreenHeight
                     - (m_pGuiManager->m_nScreenHeight
                        - static_cast<int>(static_cast<float>(m_pGuiManager->m_nScreenWidth) / 2.333333f)) / 2;
+    extent.w = m_pGuiManager->m_nScreenWidth - nMarginX * 2;
     float fScale = GetResolutionTextScalar();
+    float fLetterboxY = static_cast<float>(nLetterboxY);
     float fMaxY = static_cast<float>(m_pGuiManager->m_nScreenHeight) - fScale * 100.0f;
     extent.h = static_cast<int>(fScale * 100.0f);
-    extent.y = static_cast<int>(fMaxY > static_cast<float>(nLetterboxY) ? static_cast<float>(nLetterboxY) : fMaxY);
+    extent.y = static_cast<int>(fMaxY > fLetterboxY ? fLetterboxY : fMaxY);
 
     int nExtentHeight = m_extent.h;
     SetExtent(extent);

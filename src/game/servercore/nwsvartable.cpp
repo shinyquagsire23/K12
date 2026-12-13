@@ -256,12 +256,12 @@ void CSWSScriptVarTable::LoadVarTable(CResGFF* pGff, CResStruct* pStruct)
         case VARTYPE_FLOAT:
             SetFloat(sVarName, pGff->ReadFieldFLOAT(&row, const_cast<char*>("Value"), bSuccess, 0.0f));
             break;
+        case VARTYPE_OBJECT:
+            SetObject(sVarName, pGff->ReadFieldDWORD(&row, const_cast<char*>("Value"), bSuccess, 0));
+            break;
         case VARTYPE_STRING:
             sValue = pGff->ReadFieldCExoString(&row, const_cast<char*>("Value"), bSuccess, "");
             SetString(sVarName, sValue);
-            break;
-        case VARTYPE_OBJECT:
-            SetObject(sVarName, pGff->ReadFieldDWORD(&row, const_cast<char*>("Value"), bSuccess, 0));
             break;
         }
     }
@@ -281,28 +281,28 @@ void CSWSScriptVarTable::SaveVarTable(CResGFF* pGff, CResStruct* pStruct)
     for (int i = 0; i < m_vars.m_count; i++)
     {
         pGff->AddListElement(&row, &list, 0);
-        pGff->WriteFieldCExoString(&row, m_vars.m_pArray[i].m_sName, const_cast<char*>("Name"));
-        pGff->WriteFieldDWORD(&row, m_vars.m_pArray[i].m_nType, const_cast<char*>("Type"));
+        pGff->WriteFieldCExoString(&row, m_vars[i].m_sName, const_cast<char*>("Name"));
+        pGff->WriteFieldDWORD(&row, m_vars[i].m_nType, const_cast<char*>("Type"));
 
-        switch (m_vars.m_pArray[i].m_nType)
+        switch (m_vars[i].m_nType)
         {
         case VARTYPE_FLOAT:
-            pGff->WriteFieldFLOAT(&row, GetFloat(m_vars.m_pArray[i].m_sName), const_cast<char*>("Value"));
+            pGff->WriteFieldFLOAT(&row, GetFloat(m_vars[i].m_sName), const_cast<char*>("Value"));
             break;
         case VARTYPE_INTEGER:
-            pGff->WriteFieldINT(&row, GetInt(m_vars.m_pArray[i].m_sName), const_cast<char*>("Value"));
+            pGff->WriteFieldINT(&row, GetInt(m_vars[i].m_sName), const_cast<char*>("Value"));
             break;
         case VARTYPE_STRING:
         {
-            CExoString sValue = GetString(m_vars.m_pArray[i].m_sName);
+            CExoString sValue = GetString(m_vars[i].m_sName);
             pGff->WriteFieldCExoString(&row, sValue, const_cast<char*>("Value"));
             break;
         }
         case VARTYPE_OBJECT:
-            pGff->WriteFieldDWORD(&row, static_cast<unsigned int>(GetObjectA(m_vars.m_pArray[i].m_sName)), const_cast<char*>("Value"));
+            pGff->WriteFieldDWORD(&row, static_cast<unsigned int>(GetObjectA(m_vars[i].m_sName)), const_cast<char*>("Value"));
             break;
         case VARTYPE_LOCATION:
-            location = GetLocation(m_vars.m_pArray[i].m_sName);
+            location = GetLocation(m_vars[i].m_sName);
             pGff->AddStructToStruct(&sub, &row, const_cast<char*>("Value"), 1);
             location.SaveLocation(pGff, &sub);
             break;

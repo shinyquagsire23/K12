@@ -99,17 +99,7 @@ int CScriptCompilerInternal::GenerateFinalCodeFromParseTree()
 int CScriptCompilerInternal::InstallLoader()
 {
     int nLoaderIndex;
-    if (m_bCompileConditionalFile != 0)
-    {
-        nLoaderIndex = GetIdentifierByName(CExoString("StartingConditional"));
-        if (nLoaderIndex < 0)
-            return -SCRIPT_ERROR_NO_FUNCTION_STARTING_CONDITIONAL_IN_SCRIPT;
-        if (m_pIdentifierList[nLoaderIndex].m_nReturnType != TOKEN_INTEGER_IDENTIFIER)
-            return -SCRIPT_ERROR_FUNCTION_STARTING_CONDITIONAL_MUST_HAVE_AN_INT_RETURN_VALUE;
-        if (m_pIdentifierList[nLoaderIndex].m_nParameterCount != 0)
-            return -SCRIPT_ERROR_FUNCTION_STARTING_CONDITIONAL_MUST_HAVE_NO_PARAMETERS;
-    }
-    else
+    if (m_bCompileConditionalFile == 0)
     {
         nLoaderIndex = GetIdentifierByName(CExoString("main"));
         if (nLoaderIndex < 0)
@@ -123,6 +113,16 @@ int CScriptCompilerInternal::InstallLoader()
         }
         if (m_pIdentifierList[nLoaderIndex].m_nParameterCount != 0)
             return -SCRIPT_ERROR_FUNCTION_MAIN_MUST_HAVE_NO_PARAMETERS;
+    }
+    else
+    {
+        nLoaderIndex = GetIdentifierByName(CExoString("StartingConditional"));
+        if (nLoaderIndex < 0)
+            return -SCRIPT_ERROR_NO_FUNCTION_STARTING_CONDITIONAL_IN_SCRIPT;
+        if (m_pIdentifierList[nLoaderIndex].m_nReturnType != TOKEN_INTEGER_IDENTIFIER)
+            return -SCRIPT_ERROR_FUNCTION_STARTING_CONDITIONAL_MUST_HAVE_AN_INT_RETURN_VALUE;
+        if (m_pIdentifierList[nLoaderIndex].m_nParameterCount != 0)
+            return -SCRIPT_ERROR_FUNCTION_STARTING_CONDITIONAL_MUST_HAVE_NO_PARAMETERS;
     }
 
     CScriptParseTreeNode* pGlobalVariables = m_pGlobalVariableParseTree;
@@ -145,26 +145,7 @@ int CScriptCompilerInternal::InstallLoader()
         m_nStackCurrentDepth--;
     }
 
-    if (m_bCompileSymbolicOutput != 0)
-    {
-        PrintBinaryAddress();
-        if (pGlobalVariables != 0)
-        {
-            sprintf(m_pCompiledCode + m_nCompiledCodeLocation + SYMBOLIC_ADDRESS_WIDTH, "JSR FE_#globals\n");
-            m_nCompiledCodeLocation += 29;
-        }
-        else if (m_bCompileConditionalFile != 0)
-        {
-            sprintf(m_pCompiledCode + m_nCompiledCodeLocation + SYMBOLIC_ADDRESS_WIDTH, "JSR FE_StartingConditional\n");
-            m_nCompiledCodeLocation += 40;
-        }
-        else
-        {
-            sprintf(m_pCompiledCode + m_nCompiledCodeLocation + SYMBOLIC_ADDRESS_WIDTH, "JSR FE_main\n");
-            m_nCompiledCodeLocation += 25;
-        }
-    }
-    else
+    if (m_bCompileSymbolicOutput == 0)
     {
         m_pCompiledCode[m_nCompiledCodeLocation] = NCS_OP_JSR;
         m_pCompiledCode[m_nCompiledCodeLocation + 1] = NCS_TYPE_NONE;
@@ -179,6 +160,25 @@ int CScriptCompilerInternal::InstallLoader()
 
         AddSymbolToQueryList(sLoaderSymbol, m_nCompiledCodeLocation + 2);
         m_nCompiledCodeLocation += 6;
+    }
+    else
+    {
+        PrintBinaryAddress();
+        if (pGlobalVariables != 0)
+        {
+            sprintf(m_pCompiledCode + m_nCompiledCodeLocation + SYMBOLIC_ADDRESS_WIDTH, "JSR FE_#globals\n");
+            m_nCompiledCodeLocation += 29;
+        }
+        else if (m_bCompileConditionalFile == 0)
+        {
+            sprintf(m_pCompiledCode + m_nCompiledCodeLocation + SYMBOLIC_ADDRESS_WIDTH, "JSR FE_main\n");
+            m_nCompiledCodeLocation += 25;
+        }
+        else
+        {
+            sprintf(m_pCompiledCode + m_nCompiledCodeLocation + SYMBOLIC_ADDRESS_WIDTH, "JSR FE_StartingConditional\n");
+            m_nCompiledCodeLocation += 40;
+        }
     }
     m_nBinaryCodeOffset += 6;
 
@@ -422,8 +422,8 @@ void CScriptCompilerInternal::InitializeFinalCode()
     m_nCompiledCodeSize = CODE_BUFFER_SIZE;
     sprintf(pCode, "NCS V1.0");
 
-    m_nBinaryCodeOffset = NCS_HEADER_SIZE;
     m_nCompiledCodeLocation = m_bCompileSymbolicOutput ? SYMBOLIC_HEADER_SIZE : NCS_HEADER_SIZE;
+    m_nBinaryCodeOffset = NCS_HEADER_SIZE;
 }
 
 void CScriptCompilerInternal::FinalizeFinalCode()
@@ -450,29 +450,32 @@ int CScriptCompilerInternal::WriteFinalCodeToFile(const CExoString& sFile)
     CExoFile* pFile;
     sName.Format(const_cast<char*>("%s:%s"), m_sOutputAlias.CStr(), sFile.CStr());
 
-    if (m_bCompileSymbolicOutput != 0)
-        pFile = new CExoFile(sName, RESTYPE_NCS, CExoString("w"));
-    else
+    if (m_bCompileSymbolicOutput == 0)
+        {
         pFile = new CExoFile(sName, RESTYPE_NCS, CExoString("wb"));
-
-    if (pFile->FileOpened())
-    {
-        pFile->Write(m_pCompiledCode, 1, m_nCompiledCodeLocation);
-        delete pFile;
-
-        CExoString sDirectory;
-        sDirectory.Format(const_cast<char*>("%s:"), m_sOutputAlias.CStr());
-        g_pExoResMan->UpdateResourceDirectory(CExoString(sDirectory.CStr()));
-
-        if (m_pCompiledCode != 0)
-            delete[] m_pCompiledCode;
-        m_pCompiledCode = 0;
-        m_nCompiledCodeLocation = 0;
-        return 0;
+    }
+    else
+        {
+        pFile = new CExoFile(sName, RESTYPE_NCS, CExoString("w"));
     }
 
+    if (!(pFile->FileOpened()))
+    {
+        delete pFile;
+        return -SCRIPT_ERROR_UNABLE_TO_OPEN_FILE_FOR_WRITING;
+    }
+    pFile->Write(m_pCompiledCode, 1, m_nCompiledCodeLocation);
     delete pFile;
-    return -SCRIPT_ERROR_UNABLE_TO_OPEN_FILE_FOR_WRITING;
+
+    CExoString sDirectory;
+    sDirectory.Format(const_cast<char*>("%s:"), m_sOutputAlias.CStr());
+    g_pExoResMan->UpdateResourceDirectory(CExoString(sDirectory.CStr()));
+
+    if (m_pCompiledCode != 0)
+        delete[] m_pCompiledCode;
+    m_pCompiledCode = 0;
+    m_nCompiledCodeLocation = 0;
+    return 0;
 }
 
 // Releases every identifier-table slot above the saved watermark.
@@ -783,10 +786,12 @@ int CScriptCompilerInternal::TraverseTreeForSwitchLabels(CScriptParseTreeNode* p
             int nNewCapacity = m_nSwitchLabelCapacity * 2;
             int* pNewLabels = new int[nNewCapacity];
             int i = 0;
-            while (i < m_nSwitchLabelCount)
-            {
-                pNewLabels[i] = m_pSwitchLabels[i];
-                i++;
+            if (m_nSwitchLabelCount > i) {
+                while (i < m_nSwitchLabelCount)
+                {
+                    pNewLabels[i] = m_pSwitchLabels[i];
+                    i++;
+                }
             }
             m_nSwitchLabelCapacity = nNewCapacity;
             if (m_pSwitchLabels != 0)
@@ -856,14 +861,7 @@ int CScriptCompilerInternal::TraverseTreeForSwitchLabels(CScriptParseTreeNode* p
             m_nBinaryCodeOffset += 2;
         }
 
-        if (m_bCompileSymbolicOutput != 0)
-        {
-            PrintBinaryAddress();
-            sprintf(m_pCompiledCode + m_nCompiledCodeLocation + SYMBOLIC_ADDRESS_WIDTH, "JNZ _SC_%08x_%08x\n",
-                    nLabel, m_nSwitchIdentifier);
-            m_nCompiledCodeLocation += 39;
-        }
-        else
+        if (m_bCompileSymbolicOutput == 0)
         {
             m_pCompiledCode[m_nCompiledCodeLocation] = NCS_OP_JNZ;
             m_pCompiledCode[m_nCompiledCodeLocation + 1] = NCS_TYPE_NONE;
@@ -871,6 +869,13 @@ int CScriptCompilerInternal::TraverseTreeForSwitchLabels(CScriptParseTreeNode* p
             sLabel.Format(const_cast<char*>("_SC_%08x_%08x"), nLabel, static_cast<int>(m_nSwitchIdentifier));
             AddSymbolToQueryList(sLabel, m_nCompiledCodeLocation + 2);
             m_nCompiledCodeLocation += 6;
+        }
+        else
+        {
+            PrintBinaryAddress();
+            sprintf(m_pCompiledCode + m_nCompiledCodeLocation + SYMBOLIC_ADDRESS_WIDTH, "JNZ _SC_%08x_%08x\n",
+                    nLabel, m_nSwitchIdentifier);
+            m_nCompiledCodeLocation += 39;
         }
         m_nBinaryCodeOffset += 6;
     }
@@ -885,14 +890,7 @@ void CScriptCompilerInternal::ClearSwitchLabelList()
 {
     if (m_bSwitchHasDefault == 1)
     {
-        if (m_bCompileSymbolicOutput != 0)
-        {
-            PrintBinaryAddress();
-            sprintf(&m_pCompiledCode[m_nCompiledCodeLocation] + SYMBOLIC_ADDRESS_WIDTH, "JMP _SC_DEFAULT_%08x\n",
-                    static_cast<int>(m_nSwitchIdentifier));
-            m_nCompiledCodeLocation += 38;
-        }
-        else
+        if (m_bCompileSymbolicOutput == 0)
         {
             m_pCompiledCode[m_nCompiledCodeLocation] = NCS_OP_JMP;
             m_pCompiledCode[m_nCompiledCodeLocation + 1] = NCS_TYPE_NONE;
@@ -901,17 +899,17 @@ void CScriptCompilerInternal::ClearSwitchLabelList()
             AddSymbolToQueryList(sLabel, m_nCompiledCodeLocation + 2);
             m_nCompiledCodeLocation += 6;
         }
+        else
+        {
+            PrintBinaryAddress();
+            sprintf(&m_pCompiledCode[m_nCompiledCodeLocation] + SYMBOLIC_ADDRESS_WIDTH, "JMP _SC_DEFAULT_%08x\n",
+                    static_cast<int>(m_nSwitchIdentifier));
+            m_nCompiledCodeLocation += 38;
+        }
     }
     else
     {
-        if (m_bCompileSymbolicOutput != 0)
-        {
-            PrintBinaryAddress();
-            sprintf(&m_pCompiledCode[m_nCompiledCodeLocation] + SYMBOLIC_ADDRESS_WIDTH, "JMP _BR_%08x\n",
-                    static_cast<int>(m_nSwitchIdentifier));
-            m_nCompiledCodeLocation += 30;
-        }
-        else
+        if (m_bCompileSymbolicOutput == 0)
         {
             m_pCompiledCode[m_nCompiledCodeLocation] = NCS_OP_JMP;
             m_pCompiledCode[m_nCompiledCodeLocation + 1] = NCS_TYPE_NONE;
@@ -919,6 +917,13 @@ void CScriptCompilerInternal::ClearSwitchLabelList()
             sLabel.Format(const_cast<char*>("_BR_%08x"), static_cast<int>(m_nSwitchIdentifier));
             AddSymbolToQueryList(sLabel, m_nCompiledCodeLocation + 2);
             m_nCompiledCodeLocation += 6;
+        }
+        else
+        {
+            PrintBinaryAddress();
+            sprintf(&m_pCompiledCode[m_nCompiledCodeLocation] + SYMBOLIC_ADDRESS_WIDTH, "JMP _BR_%08x\n",
+                    static_cast<int>(m_nSwitchIdentifier));
+            m_nCompiledCodeLocation += 30;
         }
     }
 
@@ -1102,7 +1107,7 @@ int CScriptCompilerInternal::PreVisitGenerateCode(CScriptParseTreeNode* pNode)
         int nIndex = pNode->m_pRight->m_nValue;
         int nHigh = m_pIdentifierList[nIndex].m_nParameterCount;
         int nLow = m_pIdentifierList[nIndex].m_nNonOptionalParameterCount;
-        if (nDepth > nHigh || nDepth < nLow)
+        if (nDepth < nLow || nDepth > nHigh)
             return OutputWalkTreeError(-SCRIPT_ERROR_DECLARATION_DOES_NOT_MATCH_PARAMETERS, pNode);
         if (nHigh <= nDepth)
             return 0;
@@ -1184,10 +1189,19 @@ int CScriptCompilerInternal::PreVisitGenerateCode(CScriptParseTreeNode* pNode)
             if (m_pIdentifierList[nIndex].m_pParameterTypes[j] == KEYWORD_STRUCT &&
                 m_pIdentifierList[nIndex].m_pParameterStructureNames[j] == "vector")
             {
-                // A vector field is three floats: the index runs from nHigh * 3 - 3 to nHigh * 3 - 1.
+                // A vector default is three floats. K1 reads this parameter's own slot (j * 3 .. j * 3 + 2).
+                // sic (K2): the index runs from nHigh * 3 - 3 to nHigh * 3 - 1, the LAST parameter's slot, whichever
+                // parameter is being defaulted. The table is zero-filled and only vector parameters write it, so an
+                // omitted vector that is not the last parameter compiles as the last one's default (or 0, 0, 0).
+#if KOTOR1
+                for (k = 0; k < 3; k++)
+                {
+                    float fValue = m_pIdentifierList[nIndex].m_pOptionalParameterVectorData[j * 3 + k];
+#else
                 for (k = -3; k < 0; k++)
                 {
                     float fValue = m_pIdentifierList[nIndex].m_pOptionalParameterVectorData[nHigh * 3 + k];
+#endif
                     if (m_bCompileSymbolicOutput != 0)
                     {
                         PrintBinaryAddress();
@@ -1224,7 +1238,7 @@ int CScriptCompilerInternal::PreVisitGenerateCode(CScriptParseTreeNode* pNode)
                 {
                     PrintBinaryAddress();
                     sprintf(m_pCompiledCode + m_nCompiledCodeLocation + SYMBOLIC_ADDRESS_WIDTH,
-#ifdef K2_FIX_ENGINE_BUGS
+#if defined(K2_FIX_ENGINE_BUGS) || KOTOR1
                             "CONSTS %04x %s\n", static_cast<unsigned int>(nStrLen), sValue.CStr());
 #else
                             "CONSTS %04x %s\n", nStrLen, sValue.CStr());
@@ -1260,7 +1274,7 @@ int CScriptCompilerInternal::PreVisitGenerateCode(CScriptParseTreeNode* pNode)
 #else
                     sprintf(m_pCompiledCode + m_nCompiledCodeLocation + SYMBOLIC_ADDRESS_WIDTH, "CONSTO %08x\n",
 #endif
-                            static_cast<int>(nObject));
+                            nObject);
                     nLen = 29;
                 }
                 else
@@ -1335,8 +1349,8 @@ int CScriptCompilerInternal::PreVisitGenerateCode(CScriptParseTreeNode* pNode)
             nLen = 6;
         }
         pNode->m_nValue = m_nCompiledCodeLocation;
-        m_nCompiledCodeLocation += nLen;
         m_nBinaryCodeOffset += 6;
+        m_nCompiledCodeLocation += nLen;
         return 0;
     }
 
@@ -1409,16 +1423,6 @@ int CScriptCompilerInternal::PreVisitGenerateCode(CScriptParseTreeNode* pNode)
         m_nCompiledCodeLocation += 15;
     }
 
-    if (pNode->m_nType == NODE_SWITCH_BLOCK)
-    {
-        m_nSwitchLevel++;
-        pNode->m_nCodeStart = m_nSwitchIdentifier;
-        pNode->m_nSavedEnclosingState = m_nSwitchStackDepth;
-        m_nSwitchIdentifier = m_nCompiledCodeLocation;
-        m_nSwitchStackDepth = m_nStackCurrentDepth;
-        return 0;
-    }
-
     if (pNode->m_nType == NODE_IF_CHOICE)
     {
         pNode->m_nValue = m_nCompiledCodeLocation;
@@ -1443,6 +1447,15 @@ int CScriptCompilerInternal::PreVisitGenerateCode(CScriptParseTreeNode* pNode)
             m_nCompiledCodeLocation += nLen;
             m_nBinaryCodeOffset += 6;
         }
+    }
+    else if (pNode->m_nType == NODE_SWITCH_BLOCK)
+    {
+        m_nSwitchLevel++;
+        pNode->m_nCodeStart = m_nSwitchIdentifier;
+        pNode->m_nSavedEnclosingState = m_nSwitchStackDepth;
+        m_nSwitchIdentifier = m_nCompiledCodeLocation;
+        m_nSwitchStackDepth = m_nStackCurrentDepth;
+        return 0;
     }
 
     if (pNode->m_nType == NODE_CONDITIONAL_CHOICE)
@@ -1877,6 +1890,12 @@ int CScriptCompilerInternal::InVisitGenerateCode(CScriptParseTreeNode* pNode)
         m_nBinaryCodeOffset += 6;
     }
 
+    if (pNode->m_nType == NODE_STRUCTURE_PART)
+    {
+        m_bInStructurePart = 1;
+        return 0;
+    }
+
     if (pNode->m_nType == NODE_DOWHILE_BLOCK)
     {
         if (m_bCompileSymbolicOutput != 0)
@@ -1889,12 +1908,6 @@ int CScriptCompilerInternal::InVisitGenerateCode(CScriptParseTreeNode* pNode)
         CExoString sLabel;
         sLabel.Format(const_cast<char*>("_CN_%08x"), static_cast<int>(m_nLoopIdentifier));
         AddSymbolToLabelList(sLabel, m_nCompiledCodeLocation);
-        return 0;
-    }
-
-    if (pNode->m_nType == NODE_STRUCTURE_PART)
-    {
-        m_bInStructurePart = 1;
         return 0;
     }
 
@@ -1916,7 +1929,7 @@ int CScriptCompilerInternal::GetStructureSize(const CExoString& sName)
 // dispatch into the shared finish and error tails.
 int CScriptCompilerInternal::PostVisitGenerateCode(CScriptParseTreeNode* pNode)
 {
-    unsigned int k;
+    int k;
     int j;
     int nResult = 0;
 
@@ -1964,7 +1977,7 @@ int CScriptCompilerInternal::PostVisitGenerateCode(CScriptParseTreeNode* pNode)
         {
             int nValue = nValue0 - nStack * 4;
             int nDiff = pNode->m_pRight->m_nValue - m_nGlobalVariableSize;
-            int bBP;
+            bool bBP;
             if (pNode->m_pRight->m_nValue < m_nGlobalVariableSize)
             {
                 bBP = m_bGlobalVariableDefinition != 0;
@@ -2252,7 +2265,7 @@ int CScriptCompilerInternal::PostVisitGenerateCode(CScriptParseTreeNode* pNode)
             CScriptParseTreeNode* pLeft = pNode->m_pLeft;
             CScriptParseTreeNode* pRight = pNode->m_pRight;
             int nLeftTag = pLeft->m_nResultType;
-            if (pRight->m_nResultType != nLeftTag)
+            if (nLeftTag != pRight->m_nResultType)
                 return OutputWalkTreeError(-SCRIPT_ERROR_CONDITIONAL_MUST_HAVE_MATCHING_RETURN_TYPES, pNode);
             if (nLeftTag != KEYWORD_STRUCT)
             {
@@ -2326,11 +2339,13 @@ int CScriptCompilerInternal::PostVisitGenerateCode(CScriptParseTreeNode* pNode)
             if (pRight == 0)
                 return OutputWalkTreeError(-SCRIPT_ERROR_UNKNOWN_STATE_IN_COMPILER, pNode);
 
-            for (int i = m_nVarStackTop; i >= 0; i--)
-            {
-                if (m_pVarStackList[i].m_sName == pNode->m_sName
-                    && m_pVarStackList[i].m_nRecursionLevel == m_nVarStackRecursionLevel)
-                    return OutputWalkTreeError(-SCRIPT_ERROR_VARIABLE_ALREADY_USED_WITHIN_SCOPE, pNode);
+            if (m_nVarStackTop >= 0) {
+                for (int i = m_nVarStackTop; i >= 0; i--)
+                {
+                    if (m_pVarStackList[i].m_sName == pNode->m_sName
+                        && m_pVarStackList[i].m_nRecursionLevel == m_nVarStackRecursionLevel)
+                        return OutputWalkTreeError(-SCRIPT_ERROR_VARIABLE_ALREADY_USED_WITHIN_SCOPE, pNode);
+                }
             }
 
             CExoString s("");
@@ -2570,9 +2585,9 @@ int CScriptCompilerInternal::PostVisitGenerateCode(CScriptParseTreeNode* pNode)
                     static_cast<char>(nStrLen >> 8);
                 m_pCompiledCode[m_nCompiledCodeLocation + 3] =
                     static_cast<char>(nStrLen);
-                if (nStrLen > 0)
+                if (nStrLen != 0)
                 {
-                    for (k = 0; k < static_cast<unsigned int>(nStrLen); k++)
+                    for (k = 0; k < nStrLen; k++)
                         m_pCompiledCode[m_nCompiledCodeLocation + 4 + k] =
                             pNode->m_sName.CStr()[k];
                 }
@@ -2623,14 +2638,7 @@ int CScriptCompilerInternal::PostVisitGenerateCode(CScriptParseTreeNode* pNode)
             for (int i = 0; i < 3; i++)
             {
                 int nLen;
-                if (m_bCompileSymbolicOutput != 0)
-                {
-                    PrintBinaryAddress();
-                    sprintf(m_pCompiledCode + m_nCompiledCodeLocation + SYMBOLIC_ADDRESS_WIDTH,
-                            "CONSTF %19.9f\n", pNode->m_fValue);
-                    nLen = 40;
-                }
-                else
+                if (!(m_bCompileSymbolicOutput != 0))
                 {
                     m_pCompiledCode[m_nCompiledCodeLocation] = NCS_OP_CONST;
                     m_pCompiledCode[m_nCompiledCodeLocation + 1] = NCS_TYPE_FLOAT;
@@ -2643,6 +2651,13 @@ int CScriptCompilerInternal::PostVisitGenerateCode(CScriptParseTreeNode* pNode)
                     m_pCompiledCode[m_nCompiledCodeLocation + 5] =
                         static_cast<char>(pnComponent[i]);
                     nLen = 6;
+                }
+                else
+                {
+                    PrintBinaryAddress();
+                    sprintf(m_pCompiledCode + m_nCompiledCodeLocation + SYMBOLIC_ADDRESS_WIDTH,
+                            "CONSTF %19.9f\n", pNode->m_fValue);
+                    nLen = 40;
                 }
                 m_nCompiledCodeLocation += nLen;
                 m_nBinaryCodeOffset += 6;
@@ -2809,14 +2824,7 @@ int CScriptCompilerInternal::PostVisitGenerateCode(CScriptParseTreeNode* pNode)
             int nFieldOffset = m_pStructureFieldList[nField].m_nOffset;
 
             int nLen;
-            if (m_bCompileSymbolicOutput != 0)
-            {
-                PrintBinaryAddress();
-                sprintf(m_pCompiledCode + m_nCompiledCodeLocation + SYMBOLIC_ADDRESS_WIDTH,
-                        "DESTRUCT %04x,%04x,%04x\n", nStructSize, nFieldOffset, nFieldSize);
-                nLen = 37;
-            }
-            else
+            if (!(m_bCompileSymbolicOutput != 0))
             {
                 m_pCompiledCode[m_nCompiledCodeLocation] = NCS_OP_DESTRUCT;
                 m_pCompiledCode[m_nCompiledCodeLocation + 1] = NCS_TYPE_STACK_OPERATION;
@@ -2827,6 +2835,13 @@ int CScriptCompilerInternal::PostVisitGenerateCode(CScriptParseTreeNode* pNode)
                 m_pCompiledCode[m_nCompiledCodeLocation + 6] = static_cast<char>(nFieldSize >> 8);
                 m_pCompiledCode[m_nCompiledCodeLocation + 7] = static_cast<char>(nFieldSize);
                 nLen = 8;
+            }
+            else
+            {
+                PrintBinaryAddress();
+                sprintf(m_pCompiledCode + m_nCompiledCodeLocation + SYMBOLIC_ADDRESS_WIDTH,
+                        "DESTRUCT %04x,%04x,%04x\n", nStructSize, nFieldOffset, nFieldSize);
+                nLen = 37;
             }
             m_nCompiledCodeLocation += nLen;
             m_nBinaryCodeOffset += 8;
@@ -4083,7 +4098,7 @@ int CScriptCompilerInternal::PostVisitGenerateCode(CScriptParseTreeNode* pNode)
             CExoString s("");
             CScriptParseTreeNode* pLeft = pNode->m_pLeft;
             int nType = KEYWORD_INT;
-            int nTag = pNode->m_nType;
+            int nTag = KEYWORD_VOID;
             switch (pLeft->m_nType)
             {
             case NODE_TYPE_STRUCT: s = pLeft->m_sName; nType = KEYWORD_STRUCT; break;
@@ -4137,24 +4152,28 @@ int CScriptCompilerInternal::PostVisitGenerateCode(CScriptParseTreeNode* pNode)
 
             pNode->m_nResultType = KEYWORD_INT;
             int nDelta = pLeft->m_nValue - m_nGlobalVariableSize;
-            int nKeep = 1;
+            bool bKeep = 1;
             if (pLeft->m_nValue < m_nGlobalVariableSize && m_bGlobalVariableDefinition == 0)
-                nKeep = 0;
+                bKeep = 0;
             else
                 nDelta = pLeft->m_nValue - m_nStackCurrentDepth * 4 + 4;
 
             if (m_bCompileSymbolicOutput != 0)
             {
-                sprintf(&m_pCompiledCode[pNode->m_nCodeStart],
-                        pNode->m_nType == NODE_PRE_INCREMENT ? "INCI" : "DECI");
-                sprintf(m_pCompiledCode + pNode->m_nCodeStart + 4,
-                        nKeep != 0 ? "SP " : "BP ");
+                if (pNode->m_nType == NODE_PRE_INCREMENT)
+                    sprintf(&m_pCompiledCode[pNode->m_nCodeStart], "INCI");
+                else
+                    sprintf(&m_pCompiledCode[pNode->m_nCodeStart], "DECI");
+                if (bKeep != 0)
+                    sprintf(m_pCompiledCode + pNode->m_nCodeStart + 4, "SP ");
+                else
+                    sprintf(m_pCompiledCode + pNode->m_nCodeStart + 4, "BP ");
                 sprintf(m_pCompiledCode + pNode->m_nCodeStart + 7, "%08x\n", nDelta);
                 m_pCompiledCode[pNode->m_nCodeStart + 16] = ' ';
             }
             else
             {
-                if (nKeep == 0)
+                if (bKeep == 0)
                     m_pCompiledCode[pNode->m_nCodeStart] =
                         static_cast<char>(pNode->m_nType == NODE_PRE_INCREMENT ? NCS_OP_INCIBP : NCS_OP_DECIBP);
                 m_pCompiledCode[pNode->m_nCodeStart + 2] = static_cast<char>(nDelta >> 24);
@@ -4262,7 +4281,7 @@ int CScriptCompilerInternal::PostVisitGenerateCode(CScriptParseTreeNode* pNode)
 
                     int nValue = nValue0 - nStack * 4;
                     int nDiff = pNode->m_nValue - m_nGlobalVariableSize;
-                    int bBP;
+                    bool bBP;
                     if (pNode->m_nValue < m_nGlobalVariableSize)
                     {
                         bBP = m_bGlobalVariableDefinition != 0;
@@ -4342,7 +4361,7 @@ int CScriptCompilerInternal::PostVisitGenerateCode(CScriptParseTreeNode* pNode)
                     int bTypeFound = 0;
                     for (j = 0; j < m_nStructureCount; j++)
                     {
-                        if (m_pStructureList[j].m_sName == m_sVarStackVariableTypeName)
+                        if (m_sVarStackVariableTypeName == m_pStructureList[j].m_sName)
                             bTypeFound = 1;
                     }
                     if (bTypeFound == 0)
@@ -4563,7 +4582,7 @@ int CScriptCompilerInternal::PostVisitGenerateCode(CScriptParseTreeNode* pNode)
                 int nValue0 = pLeft->m_nValue;
                 int nValue = nValue0 - m_nStackCurrentDepth * 4;
                 int nDiff = nValue0 - m_nGlobalVariableSize;
-                int bBP;
+                bool bBP;
                 if (nValue0 < m_nGlobalVariableSize)
                 {
                     bBP = m_bGlobalVariableDefinition != 0;
@@ -4730,6 +4749,12 @@ int CScriptCompilerInternal::FoundReturnStatementOnAllBranches(CScriptParseTreeN
         return 0;
 
     switch (pNode->m_nType) {
+    case NODE_IF_CHOICE:
+        if (FoundReturnStatementOnAllBranches(pNode->m_pLeft) != 1)
+            break;
+        if (FoundReturnStatementOnAllBranches(pNode->m_pRight) != 1)
+            break;
+        return 1;
     case NODE_COMPOUND_STATEMENT:
     case NODE_STATEMENT:
     case NODE_STATEMENT_LIST:
@@ -4737,12 +4762,6 @@ int CScriptCompilerInternal::FoundReturnStatementOnAllBranches(CScriptParseTreeN
         if (FoundReturnStatementOnAllBranches(pNode->m_pLeft) == 1)
             return 1;
         return FoundReturnStatementOnAllBranches(pNode->m_pRight) == 1;
-    case NODE_IF_CHOICE:
-        if (FoundReturnStatementOnAllBranches(pNode->m_pLeft) != 1)
-            break;
-        if (FoundReturnStatementOnAllBranches(pNode->m_pRight) != 1)
-            break;
-        return 1;
     case NODE_RETURN:
         return 1;
     }

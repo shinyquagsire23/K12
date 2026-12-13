@@ -90,7 +90,7 @@ CSWGuiLoadModuleDebugMenu::CSWGuiLoadModuleDebugMenu(CSWGuiManager* pGuiManager)
     int nNumFiles = aFiles.m_count;
     int j = 0;
     int i = 0;
-    while (j < nNumFiles || i < nNumDirs)
+    while (i < nNumDirs || j < nNumFiles)
     {
         if (i < nNumDirs)
         {
@@ -167,11 +167,6 @@ void CSWGuiLoadModuleDebugMenu::HandleInputEvent(int type, int val)
 {
     if (val) {
         switch (type) {
-        case INPUTEVENT_GUI_B:
-        case INPUTEVENT_GUI_BACK:
-            Back();
-            break;
-
         case INPUTEVENT_GUI_DPAD_UP:
         case INPUTEVENT_GUI_KEY_UP:
             if (m_nSelectedModule > 0)
@@ -191,6 +186,11 @@ void CSWGuiLoadModuleDebugMenu::HandleInputEvent(int type, int val)
             if (m_pGuiManager)
                 m_pGuiManager->PlayGuiSound(GUISOUND_ENTERED_DEFAULT);
             break;
+        case INPUTEVENT_GUI_B:
+        case INPUTEVENT_GUI_BACK:
+            Back();
+            break;
+
         }
     }
     CSWGuiPanel::HandleInputEvent(type, val);

@@ -73,8 +73,8 @@ int CResPLT::IsLoaded()
 
 int CResPLT::OnResourceFreed()
 {
-    if (m_bOwnsData && m_pPLTData)
-        operator delete[](m_pPLTData);
+    if (m_bOwnsData)
+        delete[] static_cast<unsigned char*>(m_pPLTData);
     m_bOwnsData = 0;
     m_bCompressed = 0;
     m_bLoaded = 0;
@@ -127,11 +127,14 @@ int CResPLT::ReadRLEPLT()
     unsigned char* src = static_cast<unsigned char*>(m_pPLTData);
     unsigned int size = m_nPLTSize;
     m_pPLTData = new unsigned char[size];
+    if (m_pPLTData == 0)
+        return 0;
     unsigned int dstPos = 0;
     unsigned int srcPos = 0;
     while (dstPos < m_nPLTSize) {
-        unsigned char ctrl = src[srcPos++];
+        unsigned char ctrl = src[srcPos];
         unsigned int newPos = dstPos + (ctrl & RLE_COUNT_MASK) + 1;
+        srcPos++;
 #ifdef K2_FIX_ENGINE_BUGS
         if (newPos > size)
             newPos = size;

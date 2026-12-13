@@ -130,7 +130,8 @@ void CSWBaseItemArray::Load()
         int nFound;
 
         pTable->GetINTEntry(nRow, CExoString("Name"), &nValue);
-        m_pItems[nRow].m_nNameStrRef = nValue;
+        CSWBaseItem* pItem = &m_pItems[nRow];
+        pItem->m_nNameStrRef = nValue;
 
         pTable->GetINTEntry(nRow, CExoString("EquipableSlots"), &nValue);
         m_pItems[nRow].m_nEquipableSlots = nValue;
@@ -336,7 +337,7 @@ CExoString CSWBaseItem::GetNameText()
 CResRef CSWBaseItem::GetIconResRef(short nModelVariation, char nTextureVariation)
 {
     char szName[17];
-    if (nTextureVariation != 0 && m_bHasTextureVariation != 0)
+    if (m_bHasTextureVariation != 0 && nTextureVariation != 0)
         sprintf(szName, "i%s_%c_%03d", m_resRefStem, nTextureVariation, nModelVariation);
     else
         sprintf(szName, "i%s_%03d", m_resRefStem, nModelVariation);
@@ -347,7 +348,7 @@ CResRef CSWBaseItem::GetIconResRef(short nModelVariation, char nTextureVariation
 CResRef CSWBaseItem::GetModelResRef(short nModelVariation, char nTextureVariation)
 {
     char szName[17];
-    if (nTextureVariation != 0 && m_bHasTextureVariation != 0)
+    if (m_bHasTextureVariation != 0 && nTextureVariation != 0)
         sprintf(szName, "%s_%c_%03d", m_resRefStem, nTextureVariation, nModelVariation);
     else
         sprintf(szName, "%s_%03d", m_resRefStem, nModelVariation);

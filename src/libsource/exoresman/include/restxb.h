@@ -50,7 +50,7 @@ public:
     int          m_nCompressedSize;      // compressed pixel size
     int          m_nTXISize;
     void*        m_pTXBData;
-    void*        m_pTXBHeader;   // the base buffer, as a TXBHeader*
+    TXBHeader*   m_pTXBHeader;   // the base buffer
     void*        m_pTXBTXI;      // the trailing TXI block
 };
 

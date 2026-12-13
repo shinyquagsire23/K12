@@ -45,40 +45,51 @@ static void QolStackAdd(const CResRef& res, unsigned int nNow)
 CExoSoundSourceInternal::CExoSoundSourceInternal(CExoSoundInternal* pSound)
     : m_vPosition(), m_vOcclusionPosition()
 {
+#if KOTOR1
     m_b3D = 0;
-    m_bLooping = 0;
     m_bOneShot = 0;
-    m_p2DVoice = 0;
+    m_bLooping = 0;
     m_p3DVoice = 0;
-#if !KOTOR1
-    m_pReserved1 = 0;
-    m_pReserved2 = 0;
-#endif
+    m_p2DVoice = 0;
     m_pListNode = 0;
     m_pSound = pSound;
     m_pAudioSystem = &pSound->m_audioSystem;
-#if KOTOR1
     m_nSoundLength = 0;
     m_nOneShotDelay = 0;
     m_nOneShotDelayTimer = 0;
     m_nVoiceId = pSound->m_nNextStreamingVoiceId++;
     m_fFixedVariance = 0.0f;  // K1: the four floats are one 16-byte constant store
-#endif
     m_fMaxDistance = 20.0f;
     m_fMinDistance = 10.0f;
-#if KOTOR1
-    m_fPitchVariance = 0.0f;
     m_bLoaded = 0;
-#endif
+    m_fPitchVariance = 0.0f;
     m_nPlaybackPosition = 0;
     m_nListState = 0;
     m_nPriorityGroup = PRIORITY_GROUP_DEFAULT;
-#if !KOTOR1
+#else
+    m_pAudioSystem = &pSound->m_audioSystem;
     m_nVolume = CExoSound::CMAX_VOLUME;
+    m_b3D = 0;
+    m_bOneShot = 0;
+    m_bLooping = 0;
+    m_p3DVoice = 0;
+    m_p2DVoice = 0;
+    m_pReserved1 = 0;
+    m_pReserved2 = 0;
+    m_pListNode = 0;
+    m_pSound = pSound;
+    m_fMaxDistance = 20.0f;
+    m_fMinDistance = 10.0f;
+    m_nPlaybackPosition = 0;
+    m_nListState = 0;
+    m_nPriorityGroup = PRIORITY_GROUP_DEFAULT;
 #endif
 
     CPriorityGroup* pGroup = pSound->GetPriorityGroup(PRIORITY_GROUP_DEFAULT);
-    m_nGroupVolume = pGroup ? pGroup->m_nVolume : 127;
+    if (pGroup)
+        m_nGroupVolume = pGroup->m_nVolume;
+    else
+        m_nGroupVolume = 127;
 #if KOTOR1
     m_nVolume = CExoSound::CMAX_VOLUME;
 #else
@@ -652,8 +663,11 @@ Try2D:
 
         if (m_nSoundLength == 0 && m_bLoaded == 0)
         {
-            if (Demand() == 0)
-                goto Fail;
+            if (Demand() == 0) {
+                if (m_bOneShot != 0)
+                    m_bOneShotFailed = 1;
+                return m_nSoundLength;
+            }
 
             if (m_pRes != 0)
             {
@@ -675,8 +689,11 @@ Try2D:
         if (!GetWithinRangeOfListener())
         {
             Release();
-            if (m_bLooping == 0)
-                goto Fail;
+            if (m_bLooping == 0) {
+                if (m_bOneShot != 0)
+                    m_bOneShotFailed = 1;
+                return m_nSoundLength;
+            }
             if (m_nListState != 0)
                 return m_nSoundLength;
             m_pSound->AddToNonPlayingLoopingList(this);
@@ -696,8 +713,11 @@ Try2D:
             else
             {
             Release();
-            if (m_bLooping == 0)
-                goto Fail;
+            if (m_bLooping == 0) {
+                if (m_bOneShot != 0)
+                    m_bOneShotFailed = 1;
+                return m_nSoundLength;
+            }
             if (m_nListState != 0)
                 return m_nSoundLength;
             m_pSound->AddToNonPlayingLoopingList(this);
@@ -707,13 +727,19 @@ Try2D:
 #else
             if (a == 0)
             {
-                if (pGroup->m_nInterrupt != 0)
-                    goto Fail;
+                if (pGroup->m_nInterrupt != 0) {
+                    if (m_bOneShot != 0)
+                        m_bOneShotFailed = 1;
+                    return m_nSoundLength;
+                }
             }
 
             Release();
-            if (m_bLooping == 0)
-                goto Fail;
+            if (m_bLooping == 0) {
+                if (m_bOneShot != 0)
+                    m_bOneShotFailed = 1;
+                return m_nSoundLength;
+            }
             if (m_nListState != 0)
                 return m_nSoundLength;
             m_pSound->AddToNonPlayingLoopingList(this);
@@ -726,7 +752,9 @@ Try2D:
         if (m_bLooping == 0 && QolStackIsFull(m_resRef, nQolNow))
         {
             Release();
-            goto Fail;
+            if (m_bOneShot != 0)
+                m_bOneShotFailed = 1;
+            return m_nSoundLength;
         }
 #endif
 
@@ -736,16 +764,22 @@ Try2D:
             if (pVoice == 0)
             {
                 Release();
-                if (m_bLooping == 0)
-                    goto Fail;
+                if (m_bLooping == 0) {
+                    if (m_bOneShot != 0)
+                        m_bOneShotFailed = 1;
+                    return m_nSoundLength;
+                }
                 if (m_nListState != 0)
                     return m_nSoundLength;
                 m_pSound->AddToNonPlayingLoopingList(this);
                 return m_nSoundLength;
             }
 
-            if (m_bLoaded == 0 && Demand() == 0)
-                goto Fail;
+            if (m_bLoaded == 0 && Demand() == 0) {
+                if (m_bOneShot != 0)
+                    m_bOneShotFailed = 1;
+                return m_nSoundLength;
+            }
 
             m_pSound->PlaySourceOn3DVoice(this, pVoice);
         }
@@ -755,16 +789,22 @@ Try2D:
             if (pVoice == 0)
             {
                 Release();
-                if (m_bLooping == 0)
-                    goto Fail;
+                if (m_bLooping == 0) {
+                    if (m_bOneShot != 0)
+                        m_bOneShotFailed = 1;
+                    return m_nSoundLength;
+                }
                 if (m_nListState != 0)
                     return m_nSoundLength;
                 m_pSound->AddToNonPlayingLoopingList(this);
                 return m_nSoundLength;
             }
 
-            if (m_bLoaded == 0 && Demand() == 0)
-                goto Fail;
+            if (m_bLoaded == 0 && Demand() == 0) {
+                if (m_bOneShot != 0)
+                    m_bOneShotFailed = 1;
+                return m_nSoundLength;
+            }
 
             m_pSound->PlaySourceOn2DVoice(this, pVoice);
         }
@@ -792,10 +832,5 @@ Try2D:
         return m_nSoundLength;
     }
 
-    return m_nSoundLength;
-
-Fail:
-    if (m_bOneShot != 0)
-        m_bOneShotFailed = 1;
     return m_nSoundLength;
 }

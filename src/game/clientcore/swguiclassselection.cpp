@@ -120,9 +120,9 @@ CSWGuiClassSelection::CSWGuiClassSelection(CSWGuiManager* pGuiManager, const CEx
     CExoArrayList<int> aPortraitsFemale;
     CExoArrayList<int> aPortraitsMale;
     int nSex;
+    int nForPC;
     for (int i = 0; i < nRows; i++)
     {
-        int nForPC;
         pPortraits->GetINTEntry(i, CExoString("ForPC"), &nForPC);
         if (nForPC != 0)
         {
@@ -390,8 +390,8 @@ void CSWGuiClassSelection::Draw(float f)
             extentButton.h += nDelta * 2;
             option.m_button.SetExtent(extentButton);
 
-            extentView.x -= nDelta;
             extentView.y -= nDelta;
+            extentView.x -= nDelta;
             extentView.w += nDelta * 2;
             extentView.h += nDelta * 2;
             option.m_sceneView.SetExtent(extentView);
@@ -431,8 +431,8 @@ void CSWGuiClassSelection::Draw(float f)
             extentButton.h -= nDelta * 2;
             option.m_button.SetExtent(extentButton);
 
-            extentView.x += nDelta;
             extentView.y += nDelta;
+            extentView.x += nDelta;
             extentView.w -= nDelta * 2;
             extentView.h -= nDelta * 2;
             option.m_sceneView.SetExtent(extentView);
@@ -523,8 +523,8 @@ void CSWGuiClassSelection::Draw(float f)
             extentButton.h += nDelta * 2;
             option.m_button.SetExtent(extentButton);
 
-            extentView.x -= nDelta;
             extentView.y -= nDelta;
+            extentView.x -= nDelta;
             extentView.w += nDelta * 2;
             extentView.h += nDelta * 2;
             option.m_sceneView.SetExtent(extentView);
@@ -561,8 +561,8 @@ void CSWGuiClassSelection::Draw(float f)
             extentButton.h -= nDelta * 2;
             option.m_button.SetExtent(extentButton);
 
-            extentView.x += nDelta;
             extentView.y += nDelta;
+            extentView.x += nDelta;
             extentView.w -= nDelta * 2;
             extentView.h -= nDelta * 2;
             option.m_sceneView.SetExtent(extentView);

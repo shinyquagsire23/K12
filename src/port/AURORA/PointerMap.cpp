@@ -270,7 +270,7 @@ MdlNodeTriMesh::MdlNodeTriMesh(MdlNodeTriMesh32& p) : MdlNode(p)
     m_nLeftOverPool = static_cast<unsigned int>(p.m_nLeftOverPool);
     m_nLeftOverIndexCount = p.m_nLeftOverIndexCount;
     m_nPrimitiveType = p.m_nPrimitiveType;
-    m_pPostProcess = reinterpret_cast<void*>(static_cast<int64_t>(p.m_pPostProcess));
+    m_pPostProcess = reinterpret_cast<MdlNodeTriMesh_PostProcess*>(static_cast<int64_t>(p.m_pPostProcess));
     __builtin_memcpy(&m_nAnimateUV, &p.m_nAnimateUV, sizeof(int));
     m_fUVDirectionX = p.m_fUVDirectionX;
     m_fUVDirectionY = p.m_fUVDirectionY;

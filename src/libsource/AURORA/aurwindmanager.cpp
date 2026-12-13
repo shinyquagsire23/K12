@@ -60,10 +60,14 @@ WindManager::~WindManager()
 // edge down to 1, so the field is white noise summed over the 16, 8, 4, 2 and 1-step tile passes.
 void WindManager::fillNoiseField(float (*pafField)[16])
 {
-    int j;
-    int i;
     int x;
     int y;
+    int j;
+    int i;
+    int iEnd;
+#if !KOTOR1
+    int jEnd;
+#endif
     for (y = 0; y < 16; y++) {
         for (x = 0; x < 16; x++)
             pafField[y][x] = 0.0f;
@@ -71,11 +75,19 @@ void WindManager::fillNoiseField(float (*pafField)[16])
 
     int nStep = 16;
     while (nStep >= 1) {
-        for (i = 0; i + nStep <= 16; i += nStep) {
+        for (i = 0, iEnd = nStep; iEnd <= 16; i = iEnd, iEnd += nStep) {
+#if KOTOR1
             for (j = 0; j + nStep <= 16; j += nStep) {
+#else
+            for (j = 0, jEnd = nStep; jEnd <= 16; j = jEnd, jEnd += nStep) {
+#endif
                 float fValue = static_cast<float>(rand_wincompatible() % (500 / (16 / nStep))) / 1000.0f;
-                for (y = i; y < i + nStep; y++) {
+                for (y = i; y < iEnd; y++) {
+#if KOTOR1
                     for (x = j; x < j + nStep; x++)
+#else
+                    for (x = j; x < jEnd; x++)
+#endif
                         pafField[y][x] += fValue;
                 }
             }
@@ -119,7 +131,7 @@ void WindManager::AddPointSourceWind(Vector v, float fRadius, float fLife, float
     m_lPointSourceWinds.Add(PointSourceWind(v, fRadius, fLife, fStrength));
 }
 
-static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v, const Quaternion& q)
+static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v, Quaternion q)
 {
     float x = q.x, y = q.y, z = q.z;
     float w = q.w;
@@ -143,12 +155,7 @@ static inline int NoiseIndex(float f)
 // Rz(fAngleX) * Rx(fAngleY), built from the two cosines and sines.
 static inline Quaternion MakeWindRotation(float cA, float sA, float cB, float sB)
 {
-    Quaternion q;
-    q.x = cA * sB;
-    q.y = sA * sB;
-    q.z = sA * cB;
-    q.w = cA * cB;
-    return q;
+    return Quaternion(cA * cB, cA * sB, sA * sB, sA * cB);
 }
 
 Vector WindManager::GetGlobalWindNoPoint(const Vector& v, float f)
@@ -164,15 +171,15 @@ Vector WindManager::GetGlobalWindNoPoint(const Vector& v, float f)
     float fValue = (1.0f - m_fNoiseBlend) * m_pafNoiseCurrent[nX][nY]
                  + m_fNoiseBlend * m_pafNoiseNext[nX][nY];
 
-    float fAngleX = 0.0f;
-    if (m_fMaxDeviationX != 0.0f)
-        fAngleX = (fValue * 2.0f * m_fMaxDeviationX - m_fMaxDeviationX) * 0.5f;
-
     float fScale = fValue * f;
     Vector vScaled;
     vScaled.x = m_vWind.x * fScale;
     vScaled.y = m_vWind.y * fScale;
     vScaled.z = m_vWind.z * fScale;
+
+    float fAngleX = 0.0f;
+    if (m_fMaxDeviationX != 0.0f)
+        fAngleX = (fValue * 2.0f * m_fMaxDeviationX - m_fMaxDeviationX) * 0.5f;
 
     float fAngleY = 0.0f;
     if (m_fMaxDeviationY != 0.0f) {

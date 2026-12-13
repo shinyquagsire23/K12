@@ -1150,17 +1150,7 @@ void GLRender::SetLightmapTexCoordToStage0(unsigned int nStride, int nFlags,
     K2_UNUSED(nStride); K2_UNUSED(nFlags); K2_UNUSED(nGate);
     int bVBO = AurVertexBufferObjectARBAvailable();
     char* pBuffer = static_cast<char*>(manRef->GetPool(nPool));
-    if (bVBO)
-    {
-        ASLgl::glBindBufferARB(GL_ARRAY_BUFFER, static_cast<unsigned int>(reinterpret_cast<uintptr_t>(pBuffer)));
-        GLRender::ActivateTextureStage(0);
-        ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
-            reinterpret_cast<char*>(static_cast<uint64_t>(static_cast<unsigned int>(pNode->m_nTex1Ofs))) + nGeomBase);
-        GLRender::ActivateTextureStage(1);
-        ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
-            reinterpret_cast<char*>(static_cast<uint64_t>(static_cast<unsigned int>(pNode->m_nTex0Ofs))) + nGeomBase);
-    }
-    else
+    if (!bVBO)
     {
         pBuffer += nGeomBase;
         GLRender::ActivateTextureStage(0);
@@ -1169,6 +1159,16 @@ void GLRender::SetLightmapTexCoordToStage0(unsigned int nStride, int nFlags,
         GLRender::ActivateTextureStage(1);
         ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
             pBuffer + pNode->m_nTex0Ofs);
+    }
+    else
+    {
+        ASLgl::glBindBufferARB(GL_ARRAY_BUFFER, static_cast<unsigned int>(reinterpret_cast<uintptr_t>(pBuffer)));
+        GLRender::ActivateTextureStage(0);
+        ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
+            reinterpret_cast<char*>(static_cast<uint64_t>(static_cast<unsigned int>(pNode->m_nTex1Ofs))) + nGeomBase);
+        GLRender::ActivateTextureStage(1);
+        ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
+            reinterpret_cast<char*>(static_cast<uint64_t>(static_cast<unsigned int>(pNode->m_nTex0Ofs))) + nGeomBase);
     }
     GLRender::ActivateTextureStage(0);
 }
@@ -1181,17 +1181,7 @@ void GLRender::SetDecalTexCoordToStage0(unsigned int nStride, int nFlags,
     K2_UNUSED(nStride); K2_UNUSED(nFlags); K2_UNUSED(nGate);
     int bVBO = AurVertexBufferObjectARBAvailable();
     char* pBuffer = static_cast<char*>(manRef->GetPool(nPool));
-    if (bVBO)
-    {
-        ASLgl::glBindBufferARB(GL_ARRAY_BUFFER, static_cast<unsigned int>(reinterpret_cast<uintptr_t>(pBuffer)));
-        GLRender::ActivateTextureStage(0);
-        ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
-            reinterpret_cast<char*>(static_cast<uint64_t>(static_cast<unsigned int>(pNode->m_nTex0Ofs))) + nGeomBase);
-        GLRender::ActivateTextureStage(1);
-        ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
-            reinterpret_cast<char*>(static_cast<uint64_t>(static_cast<unsigned int>(pNode->m_nTex1Ofs))) + nGeomBase);
-    }
-    else
+    if (!bVBO)
     {
         pBuffer += nGeomBase;
         GLRender::ActivateTextureStage(0);
@@ -1200,6 +1190,16 @@ void GLRender::SetDecalTexCoordToStage0(unsigned int nStride, int nFlags,
         GLRender::ActivateTextureStage(1);
         ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
             pBuffer + pNode->m_nTex1Ofs);
+    }
+    else
+    {
+        ASLgl::glBindBufferARB(GL_ARRAY_BUFFER, static_cast<unsigned int>(reinterpret_cast<uintptr_t>(pBuffer)));
+        GLRender::ActivateTextureStage(0);
+        ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
+            reinterpret_cast<char*>(static_cast<uint64_t>(static_cast<unsigned int>(pNode->m_nTex0Ofs))) + nGeomBase);
+        GLRender::ActivateTextureStage(1);
+        ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
+            reinterpret_cast<char*>(static_cast<uint64_t>(static_cast<unsigned int>(pNode->m_nTex1Ofs))) + nGeomBase);
     }
     GLRender::ActivateTextureStage(0);
 }
@@ -1534,39 +1534,6 @@ void GLRender::FrameBufferModificationPixelShadersARB(unsigned int nMode, unsign
         ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 2, afBlue);
         break;
     }
-    case kFBShaderFlare:
-        ASLgl::glActiveTextureARB(GL_TEXTURE0);
-        ASLgl::glEnable(GL_TEXTURE_RECTANGLE);
-        ASLgl::glBindTexture(GL_TEXTURE_RECTANGLE, a);
-        ASLgl::glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_WRAP_S, GL_CLAMP);
-        ASLgl::glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_WRAP_T, GL_CLAMP);
-        ASLgl::glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        ASLgl::glActiveTextureARB(GL_TEXTURE1);
-        ASLgl::glEnable(GL_TEXTURE_1D);
-        ASLgl::glBindTexture(GL_TEXTURE_1D, b);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        ASLgl::glActiveTextureARB(GL_TEXTURE2);
-        ASLgl::glEnable(GL_TEXTURE_1D);
-        ASLgl::glBindTexture(GL_TEXTURE_1D, c);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        ASLgl::glActiveTextureARB(GL_TEXTURE3);
-        ASLgl::glEnable(GL_TEXTURE_1D);
-        ASLgl::glBindTexture(GL_TEXTURE_1D, d);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        ASLgl::glActiveTextureARB(GL_TEXTURE0);
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nPerPixelFlareShaderARB);
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 0, s_afOverbrightenBasisR);
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, s_afOverbrightenBasisG);
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 2, s_afOverbrightenBasisB);
-        break;
     case kFBShaderOff:
         ASLgl::glDisable(GL_FRAGMENT_PROGRAM_ARB);
         ASLgl::glActiveTextureARB(GL_TEXTURE0);
@@ -1639,6 +1606,39 @@ void GLRender::FrameBufferModificationPixelShadersARB(unsigned int nMode, unsign
     case kFBShaderDecalRect:
         ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nDecalShaderRectARB);
+        break;
+    case kFBShaderFlare:
+        ASLgl::glActiveTextureARB(GL_TEXTURE0);
+        ASLgl::glEnable(GL_TEXTURE_RECTANGLE);
+        ASLgl::glBindTexture(GL_TEXTURE_RECTANGLE, a);
+        ASLgl::glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_WRAP_S, GL_CLAMP);
+        ASLgl::glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_WRAP_T, GL_CLAMP);
+        ASLgl::glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        ASLgl::glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        ASLgl::glActiveTextureARB(GL_TEXTURE1);
+        ASLgl::glEnable(GL_TEXTURE_1D);
+        ASLgl::glBindTexture(GL_TEXTURE_1D, b);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        ASLgl::glActiveTextureARB(GL_TEXTURE2);
+        ASLgl::glEnable(GL_TEXTURE_1D);
+        ASLgl::glBindTexture(GL_TEXTURE_1D, c);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        ASLgl::glActiveTextureARB(GL_TEXTURE3);
+        ASLgl::glEnable(GL_TEXTURE_1D);
+        ASLgl::glBindTexture(GL_TEXTURE_1D, d);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        ASLgl::glActiveTextureARB(GL_TEXTURE0);
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nPerPixelFlareShaderARB);
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 0, s_afOverbrightenBasisR);
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, s_afOverbrightenBasisG);
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 2, s_afOverbrightenBasisB);
         break;
     }
 #endif
@@ -1922,8 +1922,8 @@ int log2integer(unsigned int nValue)
 void FindSmallestPowerOf2WidthHeight(unsigned int nWidth, unsigned int nHeight,
                                      unsigned int& nPow2Width, unsigned int& nPow2Height)
 {
-    nPow2Width = 2 << log2integer(nWidth);
-    nPow2Height = 2 << log2integer(nHeight);
+    nPow2Width = 1 << (log2integer(nWidth) + 1);
+    nPow2Height = 1 << (log2integer(nHeight) + 1);
 }
 
 int  AurFrameBufferModificationsAvailable();
@@ -2218,6 +2218,8 @@ void GLRender::InitializeFrameBufferModifications()
         ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
+        void* hDC = m_hDC;
+        void* hGLRC = m_hGLRC;
         cm_bPBuffersAllocated = true;
         for (i = 0; i < 6; i++)
         {
@@ -2309,7 +2311,7 @@ void GLRender::InitializeFrameBufferModifications()
         ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);
         ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        wglMakeCurrent(m_hDC, m_hGLRC);
+        wglMakeCurrent(hDC, hGLRC);
 
         ASLgl::glEnable(GL_VERTEX_PROGRAM_ARB);
         ASLgl::glGenProgramsARB(1, &cm_pHeatDistortionVertexProg);
@@ -3796,15 +3798,10 @@ void GLRender::InitAttenuationTexture()
         {
             float fX = static_cast<float>(nX - 32) * 0.125f;
             float fY = static_cast<float>(nY - 32) * 0.125f;
-#if KOTOR1
-            unsigned char nValue = static_cast<unsigned char>((1.0f / ((fX * fX + fY * fY) * 4.5f + 1.0f)) * 255.0f);
-            if (nX == 0 || nX == 63 || nY == 0 || nY == 63)
-                nValue = 0;
-#else
-            unsigned char nValue = static_cast<unsigned char>((1.0f / ((fX * fX + fY * fY) * 4.5f + 1.0f)) * 255.0f);
+            float fValue = 1.0f / ((fX * fX + fY * fY) * 4.5f + 1.0f);
             if (nX == 0 || nY == 0 || nX == 63 || nY == 63)
-                nValue = 0;
-#endif
+                fValue = 0.0f;
+            unsigned char nValue = static_cast<unsigned char>(fValue * 255.0f);
             anAttenuation[nY][nX][0] = nValue;
             anAttenuation[nY][nX][1] = nValue;
             anAttenuation[nY][nX][2] = nValue;
@@ -4455,7 +4452,7 @@ void GLRender::FrameBufferModifications(uint64_t nFlags)
     }
 
     bool bBlurred = false;
-    if ((nFlags & kFBPassSpeedBlur) && visualizepass6 && m_bSpeedBlurEnabled)
+    if (m_bSpeedBlurEnabled && visualizepass6 && (nFlags & kFBPassSpeedBlur))
     {
         android_port_glActiveTextureARB(GL_TEXTURE0);
         ASLgl::glEnable(GL_TEXTURE_2D);
@@ -5073,12 +5070,12 @@ void GLRender::RenderAccumulationBlur(unsigned int nTexture)
     {
         ASLgl::glColor4f(1.0f, 0.0f, 1.0f, 1.0f);
         ASLgl::glActiveTextureARB(GL_TEXTURE0);
-        ASLgl::glMultiTexCoord2fARB(GL_TEXTURE0, (i < 2) ? 0.0f : 1.0f,
+        ASLgl::glMultiTexCoord2fARB(GL_TEXTURE0, (i == 0 || i == 1) ? 0.0f : 1.0f,
                                     (i == 0 || i == 3) ? 1.0f : 0.0f);
         ASLgl::glActiveTextureARB(GL_TEXTURE1);
-        ASLgl::glMultiTexCoord2fARB(GL_TEXTURE1, (i < 2) ? 0.0f : static_cast<float>(g_nScreenWidth),
+        ASLgl::glMultiTexCoord2fARB(GL_TEXTURE1, (i == 0 || i == 1) ? 0.0f : static_cast<float>(g_nScreenWidth),
                                     (i == 0 || i == 3) ? static_cast<float>(g_nScreenHeight) : 0.0f);
-        ASLgl::glVertex3f((i < 2) ? 0.0f : static_cast<float>(g_nScreenWidth),
+        ASLgl::glVertex3f((i == 0 || i == 1) ? 0.0f : static_cast<float>(g_nScreenWidth),
                           (i == 0 || i == 3) ? static_cast<float>(g_nScreenHeight) : 0.0f, 0.0f);
     }
 
@@ -6439,13 +6436,13 @@ void GLRender::RenderForceDistortion(unsigned int nTexture)
     {
         ASLgl::glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
         ASLgl::glActiveTextureARB(GL_TEXTURE0);
-        ASLgl::glMultiTexCoord2fARB(GL_TEXTURE0, (i < 2) ? 0.0f : 1.0f,
+        ASLgl::glMultiTexCoord2fARB(GL_TEXTURE0, (i == 0 || i == 1) ? 0.0f : 1.0f,
                                     (i == 0 || i == 3) ? 0.0f : 1.0f);
         ASLgl::glActiveTextureARB(GL_TEXTURE1);
         ASLgl::glMultiTexCoord2fARB(GL_TEXTURE1, static_cast<float>(g_nScreenWidth) / 10.0f,
                                     static_cast<float>(g_nScreenHeight) / 10.0f);
         ASLgl::glActiveTextureARB(GL_TEXTURE2);
-        ASLgl::glMultiTexCoord2fARB(GL_TEXTURE2, (i < 2) ? 0.0f : static_cast<float>(g_nScreenWidth),
+        ASLgl::glMultiTexCoord2fARB(GL_TEXTURE2, (i == 0 || i == 1) ? 0.0f : static_cast<float>(g_nScreenWidth),
                                     (i == 0 || i == 3) ? static_cast<float>(g_nScreenHeight) : 0.0f);
         ASLgl::glVertex3f((i >= 2) ? static_cast<float>(g_nScreenWidth) + 25.0f : 0.0f,
                           (i == 0 || i == 3) ? static_cast<float>(g_nScreenHeight) + 25.0f : -25.0f, 0.0f);
@@ -6944,7 +6941,6 @@ extern int maxshadowvar;
 // both stencil faces.
 void GLRender::RenderShadowArray(int nStart, int nCount, int nUnused)
 {
-    uint64_t i;
     K2_UNUSED(nUnused);
     static unsigned short* pShadowData = new unsigned short[6144];
 
@@ -6956,6 +6952,7 @@ void GLRender::RenderShadowArray(int nStart, int nCount, int nUnused)
     {
         int nBase = nStart * 2;
         unsigned short* pOut = pData;
+        uint64_t i;
         for (i = 0; i < static_cast<unsigned int>(nCount); i++)
         {
             int nVertex0 = m_UsedVertices[PartTriMesh::m_VertexIndices[i * 2]] * 2;
@@ -7091,7 +7088,7 @@ int GLRender::BuildShadowArray(Vector const& vOrigin, float const& fHeight, Plan
     for (i = 0; i < nCount; i++)
     {
         uint64_t nIndex = m_UsedVertices[i];
-        if (nIndex == 0)
+        if (!nIndex)
             continue;
 
         uint64_t nOffset = nIndex * 6 - 6;
@@ -8703,7 +8700,7 @@ void FrameBufferModificationsEndIos(bool bEnable)
         afParam0[2] = GLRender::m_vSaturationMultiplier.z;
         afParam0[3] = GLRender::m_bSaturationEnabled ? 1.0f - GLRender::m_fSaturation : 0.0f;
         ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 0, afParam0);
-        afParam1[0] = (GLRender::m_bScanNoiseEnabled || GLRender::m_bFilmNoiseEnabled) ? 1.0f : 0.0f;
+        afParam1[0] = (GLRender::m_bFilmNoiseEnabled || GLRender::m_bScanNoiseEnabled) ? 1.0f : 0.0f;
         float fGamma = g_fGammaExponent;
         if (static_cast<double>(g_fGammaExponent) >= 0.98 && static_cast<double>(g_fGammaExponent) <= 1.02)
             g_fGammaExponent = 1.0f;
@@ -8870,7 +8867,7 @@ void FrameBufferModificationsEndIos(bool bEnable)
 #ifdef K2_QOL_FRAME_BUFFER_EFFECTS
     if (GLRender::m_bSpeedBlurEnabled && !g_ForceSight && bEffects)
 #else
-    if (GLRender::m_bSpeedBlurEnabled && !g_ForceSight)
+    if (GLRender::m_bSpeedBlurEnabled && g_ForceSight == 0)
 #endif
     {
 #ifdef K2_QOL_IMPROVEMENTS
@@ -8893,8 +8890,8 @@ void FrameBufferModificationsEndIos(bool bEnable)
             {
                 ASLgl::glColor4f(1.0f, 1.0f, 1.0f, GLRender::m_fAccumulationRatio);
                 ASLgl::glTexCoord2f((i < 2) ? -0.0f : 1.0f, (i == 0 || i == 3) ? 1.0f : 0.0f);
-                ASLgl::glVertex4f((i < 2) ? 0.0f : static_cast<float>(g_nScreenWidth),
-                                  (i == 0 || i == 3) ? static_cast<float>(g_nScreenHeight) : 0.0f, 0.0f, 1.0f);
+                ASLgl::glVertex4f(((i >= 2) == 0) ? 0.0f : static_cast<float>(g_nScreenWidth),
+                                  (!i || (i != 3) == 0) ? static_cast<float>(g_nScreenHeight) : 0.0f, 0.0f, 1.0f);
             }
             ASLgl::glEnd();
         }
@@ -9474,13 +9471,13 @@ void GLRender::RenderForceDistortionARB(unsigned int nTexture)
     for (i = 0; i < 4; i++)
     {
         ASLgl::glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
-        ASLgl::glMultiTexCoord2fARB(GL_TEXTURE0, (i < 2) ? 0.0f : 1.0f,
+        ASLgl::glMultiTexCoord2fARB(GL_TEXTURE0, (i == 0 || i == 1) ? 0.0f : 1.0f,
                                     (i == 0 || i == 3) ? 0.0f : 1.0f);
         ASLgl::glMultiTexCoord2fARB(GL_TEXTURE1, static_cast<float>(g_nScreenWidth) / 10.0f,
                                     static_cast<float>(g_nScreenHeight) / 10.0f);
-        ASLgl::glMultiTexCoord2fARB(GL_TEXTURE2, (i < 2) ? 0.0f : static_cast<float>(g_nScreenWidth),
+        ASLgl::glMultiTexCoord2fARB(GL_TEXTURE2, (i == 0 || i == 1) ? 0.0f : static_cast<float>(g_nScreenWidth),
                                     (i == 0 || i == 3) ? static_cast<float>(g_nScreenHeight) : 0.0f);
-        ASLgl::glVertex3f((i < 2) ? 0.0f : static_cast<float>(g_nScreenWidth),
+        ASLgl::glVertex3f((i == 0 || i == 1) ? 0.0f : static_cast<float>(g_nScreenWidth),
                           (i == 0 || i == 3) ? static_cast<float>(g_nScreenHeight) : 0.0f, 0.0f);
     }
 
@@ -9533,15 +9530,18 @@ void GLRender::RenderSaturationAdjustmentARB(unsigned int nTexture)
     Vector vColumn0, vColumn1, vColumn2;
     float fInvSaturation = 1.0f - m_fSaturation;
 
-    vColumn0.x = (m_fSaturation + fInvSaturation * 0.3086f) * m_vSaturationMultiplier.x;
-    vColumn0.y = fInvSaturation * 0.6094f * m_vSaturationMultiplier.x;
-    vColumn0.z = fInvSaturation * 0.0820f * m_vSaturationMultiplier.x;
-    vColumn1.x = fInvSaturation * 0.3086f * m_vSaturationMultiplier.y;
-    vColumn1.y = (m_fSaturation + fInvSaturation * 0.6094f) * m_vSaturationMultiplier.y;
-    vColumn1.z = fInvSaturation * 0.0820f * m_vSaturationMultiplier.y;
-    vColumn2.x = fInvSaturation * 0.3086f * m_vSaturationMultiplier.z;
-    vColumn2.y = fInvSaturation * 0.6094f * m_vSaturationMultiplier.z;
-    vColumn2.z = (m_fSaturation + fInvSaturation * 0.0820f) * m_vSaturationMultiplier.z;
+    vColumn0.x = m_fSaturation + fInvSaturation * 0.3086f;
+    vColumn0.y = fInvSaturation * 0.6094f;
+    vColumn0.z = fInvSaturation * 0.0820f;
+    vColumn1.x = fInvSaturation * 0.3086f;
+    vColumn1.y = m_fSaturation + fInvSaturation * 0.6094f;
+    vColumn1.z = fInvSaturation * 0.0820f;
+    vColumn2.x = fInvSaturation * 0.3086f;
+    vColumn2.y = fInvSaturation * 0.6094f;
+    vColumn2.z = m_fSaturation + fInvSaturation * 0.0820f;
+    vColumn0 *= m_vSaturationMultiplier.x;
+    vColumn1 *= m_vSaturationMultiplier.y;
+    vColumn2 *= m_vSaturationMultiplier.z;
 
     vColumn0.x = vColumn0.x > 1.0f ? 1.0f : vColumn0.x;
     vColumn0.y = vColumn0.y > 1.0f ? 1.0f : vColumn0.y;
@@ -9917,8 +9917,7 @@ void GLRender::ConvertHeightFieldAndLoadNormalMapTexture(unsigned char* pData, i
     if (nHeight > 1 || nWidth > 1)
     {
         int nLevel = 1;
-        do
-        {
+        while (nHeight > 1 || nWidth > 1) {
             int nNewWidth = nWidth >> 1;
             int nNewHeight = nHeight >> 1;
             if (nNewWidth == 0)
@@ -9939,7 +9938,7 @@ void GLRender::ConvertHeightFieldAndLoadNormalMapTexture(unsigned char* pData, i
             nLevel++;
             nWidth = nNewWidth;
             nHeight = nNewHeight;
-        } while (nHeight > 1 || nWidth > 1);
+        }
     }
 
     if (pBuffer != 0)
@@ -10279,12 +10278,15 @@ void GLRender::CreateCubeTexture(CAurTexture* pTexture, bool bParam, int nIndex)
 
         int nFormatBPP = pTexture->GetBPP();
         unsigned int eFormat;
-        if (nFormatBPP == 3)
-            eFormat = GL_RGB;
-        else if (nFormatBPP == 4)
-            eFormat = GL_RGBA;
+        if (nFormatBPP != 3)
+        {
+            if (nFormatBPP == 4)
+                eFormat = GL_RGBA;
+            else
+                eFormat = (nFormatBPP == 2) ? GL_LUMINANCE_ALPHA : GL_LUMINANCE;
+        }
         else
-            eFormat = (nFormatBPP == 2) ? GL_LUMINANCE_ALPHA : GL_LUMINANCE;
+            eFormat = GL_RGB;
 
         if (pTexture->GetMipMap())
             gluBuild2DMipmaps(nFace, nFormatBPP, nSubWidth, nSubHeight, eFormat, GL_UNSIGNED_BYTE,
@@ -10326,9 +10328,12 @@ void GLRender::CreateProcessedCubeTexture(CAurTexture* pTexture, bool bParam, in
     bool bMipMap = pTexture->GetMipMap();
     unsigned char* pImage = static_cast<unsigned char*>(pTexture->GetImage());
 
-    unsigned int eFormat = (nBPP == 4) ? GL_RGBA : GL_RGB;
-    int nFaceSize = nFaceHeight * nWidth * nBPP;
-    int nBlockSize = (nBPP == 4) ? 16 : 8;
+    unsigned int eFormat;
+    int nFaceSize;
+    int nBlockSize;
+    nFaceSize = nFaceHeight * nWidth * nBPP;
+    eFormat = (nBPP == 4) ? GL_RGBA : GL_RGB;
+    nBlockSize = (nBPP == 4) ? 16 : 8;
 
     for (i = 0; i < 6; i++)
     {
@@ -10386,25 +10391,25 @@ void GLRender::CreateProcessedCubeTexture(CAurTexture* pTexture, bool bParam, in
                                     pImage);
 
             int nNumMipMaps = pTexture->GetNumMipMaps();
-            int nW = nWidth;
-            int nH = nFaceHeight;
-            for (int nLevel = 1; nLevel < nNumMipMaps; nLevel++)
+            int nLevelSize = nFaceSize;
+            int nW = nWidth >> 1;
+            int nH = nFaceHeight >> 1;
+            for (int nLevel = 0; nLevel < nNumMipMaps - 1; nLevel++)
             {
-                nW >>= 1;
-                nH >>= 1;
                 if (nW == 0)
                     nW = 1;
                 if (nH == 0)
                     nH = 1;
-                int nSize = nW * nH;
-                pImage += nFaceSize;
+                pImage += nLevelSize;
                 if (bParam)
-                    ASLgl::glTexSubImage2D(nFace, nLevel, 0, 0, nW, nH, eFormat, GL_UNSIGNED_BYTE, pImage);
+                    ASLgl::glTexSubImage2D(nFace, nLevel + 1, 0, 0, nW, nH, eFormat, GL_UNSIGNED_BYTE, pImage);
                 else
-                    ASLgl::glTexImage2D(nFace, nLevel, nBPP, nW, nH, 0, eFormat, GL_UNSIGNED_BYTE, pImage);
-                nFaceSize = nSize * nBPP;
+                    ASLgl::glTexImage2D(nFace, nLevel + 1, nBPP, nW, nH, 0, eFormat, GL_UNSIGNED_BYTE, pImage);
+                nLevelSize = nH * nW * nBPP;
+                nW >>= 1;
+                nH >>= 1;
             }
-            pImage += nFaceSize;
+            pImage += nLevelSize;
         }
         else
         {
@@ -10449,7 +10454,142 @@ void GLRender::CreateProcessedTexture(CAurTexture* pTexture, bool bParam, int nI
     bool bMipMap = pTexture->GetMipMap();
     bool bBumpMap = pTexture->IsBumpMap();
 
-    if (nBPP == 1 && bBumpMap)
+    if (!(nBPP == 1 && bBumpMap))
+    {
+        if (pTexture->GetCompressedSize() >= 1)
+        {
+            int nBlockSize = (nBPP == 4) ? 16 : 8;
+            int nBlockW = (nSubWidth + 3) / 4;
+            int nBlockH = (nSubHeight + 3) / 4;
+            int nSize = nBlockW * nBlockSize * nBlockH;
+
+#if KOTOR1 // K1: a PVRTC image (format 10) uploads its whole mip chain and sets its own sampler state
+            if (pTexture->GetCompressionFormat() == 10)
+            {
+                unsigned int eFormat;
+                int nLevelSize;
+                nLevelSize = nWidth * nHeight;
+                eFormat = (nBPP == 5) ? GL_COMPRESSED_RGB_PVRTC_4BPPV1_IMG : GL_COMPRESSED_RGBA_PVRTC_4BPPV1_IMG;
+                int nRemaining = pTexture->GetCompressedSize();
+                nLevelSize /= 2;
+                int nLevel = 0;
+                while (nRemaining >= nLevelSize)
+                {
+                    ASLgl::glCompressedTexImage2DARB(GL_TEXTURE_2D, nLevel, eFormat, nWidth, nHeight, 0, nLevelSize, pSub);
+                    pSub += nLevelSize;
+                    nRemaining -= nLevelSize;
+                    int nQuarter = nLevelSize / 4;
+                    nLevelSize = (nQuarter > 32) ? nQuarter : 32;
+                    nWidth /= 2;
+                    nHeight /= 2;
+                    nLevel++;
+                }
+                int nClamp = pTexture->GetClamp();
+                pTexture->GetFilter();
+                ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (nClamp & 1) ? GL_CLAMP : GL_REPEAT);
+                ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (nClamp & 2) ? GL_CLAMP : GL_REPEAT);
+                ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, bMipMap ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+                float fMaxAnisotropy;
+                ASLgl::glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &fMaxAnisotropy);
+                ASLgl::glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, fMaxAnisotropy);
+                return;
+            }
+#endif
+            ASLgl::glCompressedTexImage2DARB(GL_TEXTURE_2D, 0,
+                textureFormatTranslationTable[static_cast<unsigned int>(pTexture->GetCompressionFormat())],
+                nSubWidth, nSubHeight, 0, nSize, pSub);
+
+            if (pTexture->GetMipMap())
+            {
+                int nH = nSubHeight >> 1;
+                int nW = nSubWidth >> 1;
+                int nLevel = 1;
+                while ((nW | nH) != 0)
+                {
+                    if (nW == 0)
+                        nW = 1;
+                    if (nH == 0)
+                        nH = 1;
+                    pSub += nSize;
+                    int nBlockW = (nW + 3) / 4;
+                    int nBlockH = (nH + 3) / 4;
+                    nSize = nBlockW * nBlockSize * nBlockH;
+                    ASLgl::glCompressedTexImage2DARB(GL_TEXTURE_2D, nLevel,
+                        textureFormatTranslationTable[static_cast<unsigned int>(pTexture->GetCompressionFormat())],
+                        nW, nH, 0, nSize, pSub);
+                    nH >>= 1;
+                    nW >>= 1;
+                    nLevel++;
+                }
+            }
+        }
+        else
+        {
+            unsigned int eFormat;
+            if (nBPP == 4)
+                eFormat = GL_RGBA;
+            else if (nBPP == 3)
+                eFormat = GL_RGB;
+            else
+            {
+                eFormat = GL_RGBA;
+                if (nBPP != 2)
+                    eFormat = GL_LUMINANCE;
+            }
+
+            int nInternalFormat = (nBPP == 2) ? 4 : nBPP;
+            unsigned int eType = (nBPP == 2) ? GL_UNSIGNED_SHORT_4_4_4_4 : GL_UNSIGNED_BYTE;
+
+            if (bMipMap)
+            {
+                unsigned char* pData = static_cast<unsigned char*>(pTexture->GetImage());
+                if (bParam)
+                    ASLgl::glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, nSubWidth, nSubHeight, eFormat, GL_UNSIGNED_BYTE,
+                                           pData);
+                else
+                    ASLgl::glTexImage2D(GL_TEXTURE_2D, 0, nInternalFormat, nSubWidth, nSubHeight, 0, eFormat,
+                                        eType, pData);
+
+                if (pTexture->GetMipMap())
+                {
+                    int nSize = nSubWidth * nSubHeight;
+                    int nNumMipMaps = pTexture->GetNumMipMaps();
+                    int nW;
+                    int nH = nSubHeight >> 1;
+                    nW = nSubWidth >> 1;
+                    int nLevel = 0;
+                    for (int i = nNumMipMaps - 1; i > 0; i--)
+                    {
+                        if (nW == 0)
+                            nW = 1;
+                        if (nH == 0)
+                            nH = 1;
+                        pData += nSize * nBPP;
+                        nSize = nH * nW;
+                        if (bParam)
+                            ASLgl::glTexSubImage2D(GL_TEXTURE_2D, nLevel + 1, 0, 0, nW, nH, eFormat, eType, pData);
+                        else
+                            ASLgl::glTexImage2D(GL_TEXTURE_2D, nLevel + 1, nInternalFormat, nW, nH, 0, eFormat,
+                                                eType, pData);
+                        nH >>= 1;
+                        nW >>= 1;
+                        nLevel++;
+                    }
+                }
+            }
+            else
+            {
+                if (bParam)
+                    ASLgl::glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, nSubWidth, nSubHeight, eFormat, GL_UNSIGNED_BYTE,
+                                           pSub);
+                else
+                    ASLgl::glTexImage2D(GL_TEXTURE_2D, 0, nInternalFormat, nSubWidth, nSubHeight, 0, eFormat,
+                                        eType, pSub);
+            }
+        }
+    }
+    else
     {
         if (AurBumpMapAvailable())
         {
@@ -10460,130 +10600,6 @@ void GLRender::CreateProcessedTexture(CAurTexture* pTexture, bool bParam, int nI
         if (pSub != pImage)
             delete pSub;
         return;
-    }
-    else if (pTexture->GetCompressedSize() >= 1)
-    {
-        int nBlockSize = (nBPP == 4) ? 16 : 8;
-        int nSize = ((nSubWidth + 3) / 4) * nBlockSize * ((nSubHeight + 3) / 4);
-
-#if KOTOR1 // K1: a PVRTC image (format 10) uploads its whole mip chain and sets its own sampler state
-        if (pTexture->GetCompressionFormat() == 10)
-        {
-            unsigned int eFormat = (nBPP == 5) ? GL_COMPRESSED_RGB_PVRTC_4BPPV1_IMG : GL_COMPRESSED_RGBA_PVRTC_4BPPV1_IMG;
-            int nLevelSize = nWidth * nHeight / 2;
-            int nRemaining = pTexture->GetCompressedSize();
-            int nLevel = 0;
-            while (nRemaining >= nLevelSize)
-            {
-                ASLgl::glCompressedTexImage2DARB(GL_TEXTURE_2D, nLevel, eFormat, nWidth, nHeight, 0, nLevelSize, pSub);
-                pSub += nLevelSize;
-                nRemaining -= nLevelSize;
-                int nQuarter = nLevelSize / 4;
-                nLevelSize = (nQuarter > 32) ? nQuarter : 32;
-                nWidth /= 2;
-                nHeight /= 2;
-                nLevel++;
-            }
-            int nClamp = pTexture->GetClamp();
-            pTexture->GetFilter();
-            ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (nClamp & 1) ? GL_CLAMP : GL_REPEAT);
-            ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (nClamp & 2) ? GL_CLAMP : GL_REPEAT);
-            ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, bMipMap ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
-            float fMaxAnisotropy;
-            ASLgl::glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &fMaxAnisotropy);
-            ASLgl::glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, fMaxAnisotropy);
-            return;
-        }
-#endif
-        ASLgl::glCompressedTexImage2DARB(GL_TEXTURE_2D, 0,
-            textureFormatTranslationTable[static_cast<unsigned int>(pTexture->GetCompressionFormat())],
-            nSubWidth, nSubHeight, 0, nSize, pSub);
-
-        if (pTexture->GetMipMap())
-        {
-            int nH = nSubHeight >> 1;
-            int nW = nSubWidth >> 1;
-            int nLevel = 1;
-            while ((nW | nH) != 0)
-            {
-                if (nW == 0)
-                    nW = 1;
-                if (nH == 0)
-                    nH = 1;
-                pSub += nSize;
-                int nBlockW = (nW + 3) / 4;
-                int nBlockH = (nH + 3) / 4;
-                nSize = nBlockW * nBlockSize * nBlockH;
-                ASLgl::glCompressedTexImage2DARB(GL_TEXTURE_2D, nLevel,
-                    textureFormatTranslationTable[static_cast<unsigned int>(pTexture->GetCompressionFormat())],
-                    nW, nH, 0, nSize, pSub);
-                nH >>= 1;
-                nW >>= 1;
-                nLevel++;
-            }
-        }
-    }
-    else
-    {
-        unsigned int eFormat;
-        if (nBPP == 4)
-            eFormat = GL_RGBA;
-        else if (nBPP == 3)
-            eFormat = GL_RGB;
-        else
-        {
-            eFormat = GL_RGBA;
-            if (nBPP != 2)
-                eFormat = GL_LUMINANCE;
-        }
-
-        int nInternalFormat = (nBPP == 2) ? 4 : nBPP;
-        unsigned int eType = (nBPP == 2) ? GL_UNSIGNED_SHORT_4_4_4_4 : GL_UNSIGNED_BYTE;
-
-        if (bMipMap)
-        {
-            unsigned char* pData = static_cast<unsigned char*>(pTexture->GetImage());
-            if (bParam)
-                ASLgl::glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, nSubWidth, nSubHeight, eFormat, GL_UNSIGNED_BYTE,
-                                       pData);
-            else
-                ASLgl::glTexImage2D(GL_TEXTURE_2D, 0, nInternalFormat, nSubWidth, nSubHeight, 0, eFormat,
-                                    eType, pData);
-
-            if (pTexture->GetMipMap())
-            {
-                int nNumMipMaps = pTexture->GetNumMipMaps();
-                int nW = nSubWidth;
-                int nH = nSubHeight;
-                int nSize = nSubHeight * nSubWidth;
-                for (int nLevel = 0; nLevel < nNumMipMaps - 1; nLevel++)
-                {
-                    nW >>= 1;
-                    if (nW == 0)
-                        nW = 1;
-                    nH >>= 1;
-                    if (nH == 0)
-                        nH = 1;
-                    pData += nSize * nBPP;
-                    nSize = nH * nW;
-                    if (bParam)
-                        ASLgl::glTexSubImage2D(GL_TEXTURE_2D, nLevel + 1, 0, 0, nW, nH, eFormat, eType, pData);
-                    else
-                        ASLgl::glTexImage2D(GL_TEXTURE_2D, nLevel + 1, nInternalFormat, nW, nH, 0, eFormat,
-                                            eType, pData);
-                }
-            }
-        }
-        else
-        {
-            if (bParam)
-                ASLgl::glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, nSubWidth, nSubHeight, eFormat, GL_UNSIGNED_BYTE,
-                                       pSub);
-            else
-                ASLgl::glTexImage2D(GL_TEXTURE_2D, 0, nInternalFormat, nSubWidth, nSubHeight, 0, eFormat,
-                                    eType, pSub);
-        }
     }
 
     if (!pTexture->IsBumpMap())
@@ -10610,13 +10626,7 @@ void AurBuild2DMipMaps(int nWidth, int nHeight, int nBPP, unsigned char* pData, 
 {
     unsigned char* pImage;
     int nSrcSize;   // the byte size of the level pSrc holds below
-    if (nWidth == nHeight)
-    {
-        nSrcSize = nWidth * nWidth * nBPP;
-        pImage = new unsigned char[nSrcSize];
-        memcpy(pImage, pData, nSrcSize);  // idiom-exempt: a runtime byte count (nWidth*nWidth*nBPP), no sizeof exists
-    }
-    else
+    if (nWidth != nHeight)
     {
 #if KOTOR1
         int nDimension = (nWidth < nHeight) ? nHeight : nWidth;
@@ -10627,15 +10637,24 @@ void AurBuild2DMipMaps(int nWidth, int nHeight, int nBPP, unsigned char* pData, 
         nWidth = nDimension;
         nSrcSize = nDimension * nDimension * nBPP;
     }
+    else
+    {
+        nSrcSize = nWidth * nWidth * nBPP;
+        pImage = new unsigned char[nSrcSize];
+        memcpy(pImage, pData, nSrcSize);  // idiom-exempt: a runtime byte count (nWidth*nWidth*nBPP), no sizeof exists
+    }
 
     int nType = (nBPP == 2) ? GL_UNSIGNED_SHORT_4_4_4_4 : GL_UNSIGNED_BYTE;
     unsigned int eFormat;
-    if (nBPP == 3)
-        eFormat = GL_RGB;
-    else if (nBPP == 4)
-        eFormat = GL_RGBA;
+    if (nBPP != 3)
+    {
+        if (nBPP == 4)
+            eFormat = GL_RGBA;
+        else
+            eFormat = (nBPP == 2) ? GL_RGBA : GL_LUMINANCE;
+    }
     else
-        eFormat = (nBPP == 2) ? GL_RGBA : GL_LUMINANCE;
+        eFormat = GL_RGB;
 
     if (bSubImage)
         ASLgl::glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, nWidth, nWidth, eFormat, nType, pImage);
@@ -10660,11 +10679,16 @@ void AurBuild2DMipMaps(int nWidth, int nHeight, int nBPP, unsigned char* pData, 
             int nDstRow = y * nHalfWidth;
             for (int x = 0; x < nHalfWidth; x++)
             {
-                int nSrcIdx0 = (nRow0 + 2 * x) * nBPP;
-                int nSrcIdx1 = (nRow0 + (2 * x + 1)) * nBPP;
-                int nSrcIdx2 = (nRow1 + 2 * x) * nBPP;
-                int nSrcIdx3 = (nRow1 + (2 * x + 1)) * nBPP;
-                int nDstIdx = (nDstRow + x) * nBPP;
+                int nSrcIdx0;
+                int nSrcIdx1;
+                int nSrcIdx2;
+                int nSrcIdx3;
+                int nDstIdx;
+                nSrcIdx1 = (nRow0 + (2 * x + 1)) * nBPP;
+                nSrcIdx2 = (nRow1 + 2 * x) * nBPP;
+                nSrcIdx3 = (nRow1 + (2 * x + 1)) * nBPP;
+                nDstIdx = (nDstRow + x) * nBPP;
+                nSrcIdx0 = (nRow0 + 2 * x) * nBPP;
                 // 2y + 1 < nHeight and 2x + 1 < nWidth: the four taps and the texel stay in their levels.
                 K2_ASSUME(nSrcIdx0 >= 0 && nSrcIdx3 + nBPP <= nSrcSize && nDstIdx >= 0 && nDstIdx + nBPP <= nDstSize);
                 if (nBPP == 2)
@@ -10805,7 +10829,7 @@ void GLRender::CreateTexture(CAurTexture* pTexture, bool bParam, int nIndex)
             if (bMipMap)
             {
 #if KOTOR1 // K1: no GL_GENERATE_MIPMAP path
-                if (nBPP == 2 || bParam)
+                if (bParam || nBPP == 2)
 #else
                 if (AurSGIMipmapAvailable())
                 {

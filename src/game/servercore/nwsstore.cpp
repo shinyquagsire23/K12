@@ -81,7 +81,7 @@ int CSWSStore::AddItemToInventory(CSWSItem** ppItem) {
     CSWSItem* pCandidate = m_pItemRepository->ItemListGetItem(0);
     if (pCandidate != 0) {
         unsigned int cost = pCandidate->GetCost();
-        if (newCost < cost) {
+        if (cost > newCost) {
             int index = m_pItemRepository->ItemListGetCount();
             do {
                 index--;
@@ -91,7 +91,7 @@ int CSWSStore::AddItemToInventory(CSWSItem** ppItem) {
                         return 0;
                     }
                     cost = pCandidate->GetCost();
-                    if (newCost < cost) {
+                    if (cost > newCost) {
                         m_pItemRepository->InsertItem(*ppItem, index);
                         return 1;
                     }
@@ -120,7 +120,7 @@ int CSWSStore::AddItemToInventory(CSWSItem** ppItem, int flag) {
                             return 0;
                         }
                         cost = pCandidate->GetCost();
-                        if (newCost < cost) {
+                        if (cost > newCost) {
                             m_pItemRepository->InsertItem(*ppItem, index);
                             return 1;
                         }

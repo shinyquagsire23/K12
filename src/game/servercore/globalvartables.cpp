@@ -383,43 +383,43 @@ void CSWGlobalVariableTable::ReadCatalogue(const CResRef& resRef)
     {
         if (!cat.GetCExoStringEntry(i, CExoString("Name"), &sName))
             continue;
-        if (sName.GetLength() > 21)
+        if (sName.GetLength() <= 21)
         {
-            CExoString sMsg;
-            sMsg.Format(const_cast<char*>("Script var '%s' longer than %d letters!"), sName.CStr(), 21);
-            continue;
-        }
-        if (!cat.GetCExoStringEntry(i, CExoString("Type"), &sType))
-            continue;
-        int nSlot;
-        if (FindIdentifierIndex(sName) < 0)
-        {
-            if (sType.CompareNoCase("BOOLEAN"))
-                nSlot = AddIdentifierBoolean(sName);
-            else if (sType.CompareNoCase("NUMBER"))
-                nSlot = AddIdentifierNumber(sName);
-            else if (sType.CompareNoCase("LOCATION"))
-                nSlot = AddIdentifierLocation(sName);
-            else if (sType.CompareNoCase("STRING"))
-                nSlot = AddIdentifierString(sName);
+            if (!cat.GetCExoStringEntry(i, CExoString("Type"), &sType))
+                continue;
+            int nSlot;
+            if (FindIdentifierIndex(sName) < 0)
+            {
+                if (sType.CompareNoCase("BOOLEAN"))
+                    nSlot = AddIdentifierBoolean(sName);
+                else if (sType.CompareNoCase("NUMBER"))
+                    nSlot = AddIdentifierNumber(sName);
+                else if (sType.CompareNoCase("LOCATION"))
+                    nSlot = AddIdentifierLocation(sName);
+                else if (sType.CompareNoCase("STRING"))
+                    nSlot = AddIdentifierString(sName);
+                else
+                {
+                    CExoString sMsg;
+                    sMsg.Format(const_cast<char*>("Script var '%s' has bad type in catalogue!"), sName.CStr());
+                    continue;
+                }
+
+                if (nSlot < 0)
+                {
+                    CExoString sMsg;
+                    sMsg.Format(const_cast<char*>("Script var '%s' '%s' won't fit in table!"), sType.CStr(), sName.CStr());
+                }
+            }
             else
             {
                 CExoString sMsg;
-                sMsg.Format(const_cast<char*>("Script var '%s' has bad type in catalogue!"), sName.CStr());
-                continue;
+                sMsg.Format(const_cast<char*>("Script var '%s' duplicated in catalogue!"), sName.CStr());
             }
-
-            if (nSlot < 0)
-            {
-                CExoString sMsg;
-                sMsg.Format(const_cast<char*>("Script var '%s' '%s' won't fit in table!"), sType.CStr(), sName.CStr());
-            }
+            continue;
         }
-        else
-        {
-            CExoString sMsg;
-            sMsg.Format(const_cast<char*>("Script var '%s' duplicated in catalogue!"), sName.CStr());
-        }
+        CExoString sMsg;
+        sMsg.Format(const_cast<char*>("Script var '%s' longer than %d letters!"), sName.CStr(), 21);
     }
 }
 
@@ -659,15 +659,18 @@ void CSWGlobalVariableTable::WriteTable(const CExoString& sFileName, int bBinary
         switch (m_aIdentifiers[i].m_nType)
         {
         case GVT_BOOLEAN:
-            SetBit(aBooleans, nBoolean++, GetBit(m_aBooleanBits, m_aIdentifiers[i].m_nIndex));
+            SetBit(aBooleans, nBoolean, GetBit(m_aBooleanBits, m_aIdentifiers[i].m_nIndex));
+            nBoolean++;
             pList = &listBoolean;
             break;
         case GVT_NUMBER:
-            aNumbers[nNumber++] = m_aNumbers[m_aIdentifiers[i].m_nIndex];
+            aNumbers[nNumber] = m_aNumbers[m_aIdentifiers[i].m_nIndex];
+            nNumber++;
             pList = &listNumber;
             break;
         case GVT_LOCATION:
-            aLocations[nLocation++] = m_aLocations[m_aIdentifiers[i].m_nIndex];
+            aLocations[nLocation] = m_aLocations[m_aIdentifiers[i].m_nIndex];
+            nLocation++;
             pList = &listLocation;
             break;
         case GVT_STRING:
@@ -767,13 +770,16 @@ void CSWGlobalVariableTable::ReadTableWithoutCatalogue(CResGFF* pGFF, CResStruct
             switch (m_aIdentifiers[i].m_nType)
             {
             case GVT_BOOLEAN:
-                SetBit(m_aBooleanBits, m_aIdentifiers[i].m_nIndex, GetBit(aBooleans, nBoolean++));
+                SetBit(m_aBooleanBits, m_aIdentifiers[i].m_nIndex, GetBit(aBooleans, nBoolean));
+                nBoolean++;
                 break;
             case GVT_NUMBER:
-                m_aNumbers[m_aIdentifiers[i].m_nIndex] = aNumbers[nNumber++];
+                m_aNumbers[m_aIdentifiers[i].m_nIndex] = aNumbers[nNumber];
+                nNumber++;
                 break;
             case GVT_LOCATION:
-                m_aLocations[m_aIdentifiers[i].m_nIndex] = aLocations[nLocation++];
+                m_aLocations[m_aIdentifiers[i].m_nIndex] = aLocations[nLocation];
+                nLocation++;
                 break;
             case GVT_STRING:
 #ifdef K2_FIX_ENGINE_BUGS

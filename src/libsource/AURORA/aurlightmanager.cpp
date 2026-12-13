@@ -697,13 +697,14 @@ void LightManager::EnableHeadLight()
 void LightManager::EnableLightsDynamicOnly()
 {
     int64_t i;
+    PartLight* pLight;
     if (enablegetnearestlights)
         return;
 
     List<PartLight*> lights;
     for (i = 0; i < m_renderLights.m_count; i++)
     {
-        PartLight* pLight = m_renderLights.m_pData[i];
+        pLight = m_renderLights.m_pData[i];
 
         if (pLight->m_nIsDynamic == 1)
             lights.Add(pLight);
@@ -819,9 +820,7 @@ void LightManager::PrioritizeLights(const Vector& vPosition, bool bIgnoreIllumin
         PartLight* pLight = m_enabledLights.m_pData[i];
 
         Vector vDelta;
-        vDelta.x = pLight->m_vWorldPosition.x - vPosition.x;
-        vDelta.y = pLight->m_vWorldPosition.y - vPosition.y;
-        vDelta.z = 0.0f;
+        vDelta = Vector(pLight->m_vWorldPosition.x - vPosition.x, pLight->m_vWorldPosition.y - vPosition.y, 0.0f);
 
         if (pLight->m_vLightColour != vZero && pLight->m_fLightRadius > 0.0f)
             pLight->m_fDistanceRatio = magnitude(vDelta) / pLight->m_fLightRadius;
@@ -848,7 +847,7 @@ void LightManager::PrioritizeIllumination(bool bIgnoreIllumination)
         if (!bIgnoreIllumination && pLight->m_fDistanceRatio > 1.0f)
             continue;
 
-        if (pLight->m_fLightRadius == 0.0f)
+        if (!(pLight->m_fLightRadius != 0.0f))
             continue;
 
         if (pLight->m_vLightColour != vZero)
@@ -905,8 +904,8 @@ List<PartLight*>& LightManager::GetShadowLights(int nMode)
 
     if (nMode == 2)
     {
-        int nBestPriority = 6;
         PartLight* pBest = 0;
+        int nBestPriority = 6;
 
         for (i = 0; i < m_lights.m_count; i++)
         {
@@ -952,17 +951,17 @@ List<PartLight*>& LightManager::GetShadowLights(int nMode)
     }
 
     List<PartLight*> lastShadowLights;
-    int nRemember;
+    bool bRemember;
 
     if (nMode == 1)
     {
         lastShadowLights = m_lastDynamicShadowLights;
-        nRemember = 1;
+        bRemember = 1;
     }
     else
     {
         lastShadowLights = m_lastShadowLights;
-        nRemember = 0;
+        bRemember = 0;
     }
 
     for (i = 0; i < m_activeShadowLights.m_count; i++)
@@ -994,7 +993,7 @@ List<PartLight*>& LightManager::GetShadowLights(int nMode)
         pLight->m_fShadowFade = min(1.0f, pLight->m_fShadowFade + DeltaT / shadowfadespeed);
     }
 
-    if (nRemember)
+    if (bRemember)
         m_lastDynamicShadowLights = m_activeShadowLights;
     else
         m_lastShadowLights = m_activeShadowLights;
@@ -1079,29 +1078,27 @@ Vector LightManager::GetEmitterLighting(Vector vPosition, List<PartLight*>* pExc
     {
         PartLight* pLight = m_fadingLights.m_pData[i];
 
-        if (pExclude && pExclude->Contains(pLight))
-            continue;
+        if (!(pExclude && pExclude->Contains(pLight)))
+        {
+            Vector vWorld = pLight->m_vWorldPosition;
+            Vector vDelta = { vWorld.x - vPosition.x,
+                              vWorld.y - vPosition.y,
+                              vWorld.z - vPosition.z };
 
-        Vector vWorld = pLight->m_vWorldPosition;
-        Vector vDelta = { vWorld.x - vPosition.x,
-                          vWorld.y - vPosition.y,
-                          vWorld.z - vPosition.z };
+            float fDistance = magnitude(vDelta);
+            if (fDistance == 0.0f)
+                fDistance = 1.0e-6f;
 
-        float fDistance = magnitude(vDelta);
-        if (fDistance == 0.0f)
-            fDistance = 1.0e-6f;
+            float fRadius = pLight->m_fLightRadius;
+            if (fRadius == 0.0f)
+                fRadius = 0.01f;
 
-        float fRadius = pLight->m_fLightRadius;
-        if (fRadius == 0.0f)
-            fRadius = 0.01f;
+            float fFalloff = 1.0f - fDistance / fRadius;
+            if (fFalloff < 0.0f)
+                continue;
 
-        float fFalloff = 1.0f - fDistance / fRadius;
-        if (fFalloff < 0.0f)
-            continue;
-
-        vTotal.x = fFalloff * pLight->m_vLightColour.x * pLight->m_fEmitterScale + vTotal.x;
-        vTotal.y = fFalloff * pLight->m_vLightColour.y * pLight->m_fEmitterScale + vTotal.y;
-        vTotal.z = fFalloff * pLight->m_vLightColour.z * pLight->m_fEmitterScale + vTotal.z;
+            vTotal = fFalloff * pLight->m_vLightColour * pLight->m_fEmitterScale + vTotal;
+        }
     }
 
     if (CAurInternal::m_nHeadLightEnabled)
@@ -1193,7 +1190,7 @@ void LightManager::ControlLightsFade(List<PartLight*>& fading, List<PartLight*>&
             if (wanted.IndexOf(pLight) > nMax)
                 break;
         }
-        if (j <= 0)
+        if (!(j > 0))
             break;
         fading.DelIndex(j - 1);
         nRoom++;

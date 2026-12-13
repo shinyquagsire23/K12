@@ -23,8 +23,10 @@ void  operator delete(void*, void*) throw();
 template <class T>
 class List {
 public:
-    // The count and capacity are cleared together.
-    List() { m_pData = 0; __builtin_memset(&m_count, 0, sizeof(m_count) + sizeof(m_capacity)); }
+    // The body is a call to an inline member, so the constructor is not `nounwind` when the compiler emits
+    // it and a class that holds Lists keeps its members' cleanup path (CODEGEN v3023).
+    List() { Zero(); }
+    void Zero() { m_count = 0; m_capacity = 0; m_pData = 0; }
     ~List();
     List(List<T>& rhs);
     List(const List<T>& rhs);

@@ -251,9 +251,7 @@ public:
     List<LightningEmitter*> m_lBranches;
     List<int> m_lBranchStartIndices;
     List<Vector> m_lParticleOffsets;
-    float m_fJitterAxisX;
-    float m_fJitterAxisY;
-    float m_fJitterAxisZ;
+    Vector m_vJitterAxis;
     int   m_nActiveBranches;
     bool  m_bIsBranch;
 };

@@ -165,8 +165,6 @@ void SetBeaming();
 
 extern int rendermaxdepth;
 
-extern Vector currentmat __attribute__((visibility("hidden")));
-
 void Gob::AddAnimationFlag(int a)
 {
     int i = m_paAnimations.m_count - 1;
@@ -224,7 +222,7 @@ void Gob::StopOutOfOrderAnimation(char* a)
 // K1: the comparison lowercases the first characters before calling strcasecmp.
 static inline unsigned char K1AsciiLower(unsigned char c)
 {
-    return static_cast<unsigned int>(c - 'A') < 26 ? c + ('a' - 'A') : c;
+    return static_cast<unsigned char>(c - 'A') < 26 ? c + ('a' - 'A') : c;
 }
 static inline bool K1NameEq(const char* a, const char* b)
 {
@@ -455,7 +453,6 @@ float Gob::SetAnimationPercentage(char* pszName, float fPercentage)
 // name are scanned from the end of the list, and runs are inserted so the oldest plays last.
 int Gob::PlayAnimation(char* pszName, float fSpeed, int nFlags, float fStart)
 {
-    char szBuf[256];
 
     if (pszName == 0 || *pszName == 0 || _stricmp(NULL_NAME, pszName) == 0)
     {
@@ -505,6 +502,7 @@ int Gob::PlayAnimation(char* pszName, float fSpeed, int nFlags, float fStart)
         bReuse = true;
     }
 
+    char szBuf[256];
     if ((nFlags & AnimRun::kAnimRemove) != 0)
     {
         if (!bReuse)
@@ -537,7 +535,14 @@ int Gob::PlayAnimation(char* pszName, float fSpeed, int nFlags, float fStart)
 
     if (fStart < 0.0f)
         fStart = 0.0f;
-    if (pAnimation != 0)
+    if (pAnimation == 0)
+    {
+        if (!pRun)
+        {
+            return 0;
+        }
+    }
+    else
     {
         while (fStart > pAnimation->m_fLength)
             fStart = fStart - pAnimation->m_fLength;
@@ -559,10 +564,6 @@ int Gob::PlayAnimation(char* pszName, float fSpeed, int nFlags, float fStart)
                 pRun->m_fBlendDuration = pAnimation->m_fTransTime;
             }
         }
-    }
-    else if (pRun == 0)
-    {
-        return 0;
     }
 
     pRun->m_fScale = FindAnimScale(pModel, pAnimation);
@@ -594,7 +595,7 @@ int Gob::PlayAnimation(char* pszName, float fSpeed, int nFlags, float fStart)
 
     m_paAnimations.Insert(pRun, nIndex);
 
-    if ((nFlags & AnimRun::kAnimSyncTime) != 0 && nIndex + 1 < m_paAnimations.m_count)
+    if ((nFlags & AnimRun::kAnimSyncTime) != 0 && m_paAnimations.m_count > nIndex + 1)
     {
         pRun->m_fTime = m_paAnimations.m_pData[nIndex + 1]->m_fTime;
         return 1;
@@ -603,7 +604,7 @@ int Gob::PlayAnimation(char* pszName, float fSpeed, int nFlags, float fStart)
         return 1;
 
     // Everything queued behind the new run is announced done and dropped.
-    while (nIndex + 1 < m_paAnimations.m_count)
+    while (m_paAnimations.m_count > nIndex + 1)
     {
         AnimRun* pNext = m_paAnimations.m_pData[nIndex + 1];
         snprintff(szBuf, 256, "done%s", pNext->m_pAnimation->m_szName);
@@ -1076,7 +1077,7 @@ void Gob::Animate(float fDelta)
         return;
 
     // Skip the tick when the scene's tick counter has not advanced since the last pose.
-    if (m_pScene != 0 && m_pScene->m_nAnimateTick == m_nLastAnimateTick)
+    if (m_pScene != 0 && m_nLastAnimateTick == m_pScene->m_nAnimateTick)
         return;
     if (m_pScene != 0)
         m_nLastAnimateTick = m_pScene->m_nAnimateTick;
@@ -1117,7 +1118,7 @@ void Gob::Animate(float fDelta)
 
     // The event-distance metric is the larger horizontal axis of this gob's offset from the scene
     // focus.
-    if (m_pScene != 0 && disablegobdist == 0)
+    if (m_pScene != 0 && !disablegobdist)
     {
 #if KOTOR1  // K1 takes the larger axis with fmaxf, so a NaN axis yields the other one
         float fDX = m_vPosition.x - m_pScene->m_vSceneFocus.x;
@@ -1166,7 +1167,7 @@ void Gob::Animate(float fDelta)
             Animation* pLookAtTree = static_cast<LookAtAnimation*>(m_pLookAt)->m_pAnimation;
             for (j = m_paAnimations.m_count; j > 0; j--)
             {
-                if (m_paAnimations.m_pData[j - 1]->m_pAnimation == pLookAtTree)
+                if (m_paAnimations[j - 1]->m_pAnimation == pLookAtTree)
                     m_paAnimations.DelIndex(j - 1);
             }
             AnimRun* pDeadRun = static_cast<LookAtAnimation*>(m_pLookAt)->m_pRun;
@@ -1208,7 +1209,7 @@ void Gob::Animate(float fDelta)
     // extender, so clearing it and announcing "start" lets it take part this tick.
     if (nCount > 0)
     {
-        AnimRun* pLast = m_paAnimations.m_pData[nCount - 1];
+        AnimRun* pLast = m_paAnimations[nCount - 1];
         if (pLast->m_nFlags & AnimRun::kAnimQueue)
         {
             pLast->m_nFlags -= AnimRun::kAnimQueue;
@@ -1228,7 +1229,7 @@ void Gob::Animate(float fDelta)
             return;
         if (i == 0)
             break;
-        AnimRun* pRun = m_paAnimations.m_pData[i - 1];
+        AnimRun* pRun = m_paAnimations[i - 1];
         if (pRun->m_nFlags & AnimRun::kAnimQueue)
             continue;
 
@@ -1284,7 +1285,7 @@ void Gob::Animate(float fDelta)
             {
                 if (i > 1)
                 {
-                    AnimRun* pQueued = m_paAnimations.m_pData[i - 2];
+                    AnimRun* pQueued = m_paAnimations[i - 2];
                     if (pQueued->m_nFlags & AnimRun::kAnimQueue)
                     {
                         pQueued->m_nFlags -= AnimRun::kAnimQueue;
@@ -1353,9 +1354,9 @@ void Gob::Animate(float fDelta)
                 pRun->m_fBlendAlpha = 1.0f;
                 if ((pRun->m_nFlags & AnimRun::kAnimOverlay) == 0)
                 {
-                    while (i < m_paAnimations.m_count)
+                    while (m_paAnimations.m_count > i)
                     {
-                        AnimRun* pDrop = m_paAnimations.m_pData[i];
+                        AnimRun* pDrop = m_paAnimations[i];
                         m_paAnimations.Remove(pDrop);
                         delete pDrop;
                     }
@@ -1530,11 +1531,12 @@ void LookAtAnimation::Control()
         return;
     }
 
-    CopyOrientation(m_pSourceKey, m_pSourcePart);
+    Part* pSourcePart = m_pSourcePart;
+    CopyOrientation(m_pSourceKey, pSourcePart);
 
     Vector vSource;
     Quaternion qSource;
-    m_pSourcePart->GetWorld(vSource, qSource);
+    pSourcePart->GetWorld(vSource, qSource);
 
     // The source's own +Y axis, rotated into world space and flattened to the XY plane.
     Vector vHeading = RotateVector(Vector(0.0f, 1.0f, 0.0f), qSource);
@@ -1546,7 +1548,7 @@ void LookAtAnimation::Control()
     Vector vOffset = vTarget - vSource;
     Quaternion qTurn = RotationArc(Vector(vHeading.x, vHeading.y, 0.0f),
                                    Vector(vOffset.x, vOffset.y, 0.0f));
-    float fYaw = Yaw(qTurn * m_pSourcePart->m_qLocalOrientation);
+    float fYaw = Yaw(qTurn * pSourcePart->m_qLocalOrientation);
 
     vOffset = normalize(vOffset);
     float fPitch = Pitch(Quaternion(Vector(1.0f, 0.0f, 0.0f), asinf(vOffset.z)));
@@ -2420,41 +2422,41 @@ bool NewController::GetFloatValue(float fTime, MdlNode* pNode, float& fValue)
         return false;
 
     unsigned short nCount = m_target.m_nKeyCount;
-    if (nCount == 0) {
-        fValue = pNode->m_listFloats.m_pData[m_keys.m_nValueIndex];
+    if (nCount)
+    {
+        unsigned short nTimeIndex = m_keys.m_nTimeIndex;
+        if (!(pNode->m_listFloats[nTimeIndex] < fTime)) {
+            fValue = pNode->m_listFloats[m_keys.m_nValueIndex];
+            return true;
+        }
+
+        int nIndex;
+        float fAlpha;
+        GetKeyIndexAndAlpha(fTime, pNode, nIndex, fAlpha);
+
+        // Bezier controllers are marked by a bit in the kind's high nibble, as in the vector reader.
+        if (nIndex == nCount) {
+            if ((m_keys.m_nKind & kKeyFlagsMask) == kKeyBezier)
+                fValue = pNode->m_listFloats[m_keys.m_nValueIndex + 3 * (nCount - 1)];
+            else
+                fValue = pNode->m_listFloats[m_keys.m_nValueIndex + nCount - 1];
+            return true;
+        }
+        if ((m_keys.m_nKind & kKeyFlagsMask) == kKeyBezier) {
+            fValue = InterpolateBezier(pNode->m_listFloats[m_keys.m_nValueIndex + 3 * nIndex - 3],
+                                      pNode->m_listFloats[m_keys.m_nValueIndex + 3 * nIndex - 1],
+                                      pNode->m_listFloats[m_keys.m_nValueIndex + 3 * nIndex - 3] +
+                                          pNode->m_listFloats[m_keys.m_nValueIndex + 3 * nIndex],
+                                      pNode->m_listFloats[m_keys.m_nValueIndex + 3 * nIndex - 1] +
+                                          pNode->m_listFloats[m_keys.m_nValueIndex + 3 * nIndex + 1],
+                                      fAlpha);
+        } else {
+            fValue = (1.0f - fAlpha) * pNode->m_listFloats[m_keys.m_nValueIndex + nIndex - 1] +
+                     fAlpha * pNode->m_listFloats[m_keys.m_nValueIndex + nIndex];
+        }
         return true;
     }
-
-    unsigned short nTimeIndex = m_keys.m_nTimeIndex;
-    if (!(pNode->m_listFloats.m_pData[nTimeIndex] < fTime)) {
-        fValue = pNode->m_listFloats.m_pData[m_keys.m_nValueIndex];
-        return true;
-    }
-
-    int nIndex;
-    float fAlpha;
-    GetKeyIndexAndAlpha(fTime, pNode, nIndex, fAlpha);
-
-    // Bezier controllers are marked by a bit in the kind's high nibble, as in the vector reader.
-    if (nIndex == nCount) {
-        if ((m_keys.m_nKind & kKeyFlagsMask) == kKeyBezier)
-            fValue = pNode->m_listFloats.m_pData[m_keys.m_nValueIndex + 3 * (nCount - 1)];
-        else
-            fValue = pNode->m_listFloats.m_pData[m_keys.m_nValueIndex + nCount - 1];
-        return true;
-    }
-    if ((m_keys.m_nKind & kKeyFlagsMask) == kKeyBezier) {
-        fValue = InterpolateBezier(pNode->m_listFloats.m_pData[m_keys.m_nValueIndex + 3 * nIndex - 3],
-                                  pNode->m_listFloats.m_pData[m_keys.m_nValueIndex + 3 * nIndex - 1],
-                                  pNode->m_listFloats.m_pData[m_keys.m_nValueIndex + 3 * nIndex - 3] +
-                                      pNode->m_listFloats.m_pData[m_keys.m_nValueIndex + 3 * nIndex],
-                                  pNode->m_listFloats.m_pData[m_keys.m_nValueIndex + 3 * nIndex - 1] +
-                                      pNode->m_listFloats.m_pData[m_keys.m_nValueIndex + 3 * nIndex + 1],
-                                  fAlpha);
-    } else {
-        fValue = (1.0f - fAlpha) * pNode->m_listFloats.m_pData[m_keys.m_nValueIndex + nIndex - 1] +
-                 fAlpha * pNode->m_listFloats.m_pData[m_keys.m_nValueIndex + nIndex];
-    }
+    fValue = pNode->m_listFloats[m_keys.m_nValueIndex];
     return true;
 }
 
@@ -2472,8 +2474,8 @@ int NewController::GetVectorValue(float fTime, MdlNode* pNode, Vector& vValue)
     if ((m_keys.m_nKind & kKeyLayoutMask) != kKeyVector)
         return false;
 
-    int nIndex;
     float fAlpha;
+    int nIndex;
     GetKeyIndexAndAlpha(fTime, pNode, nIndex, fAlpha);
 
     static Vector vFirst;
@@ -2481,54 +2483,56 @@ int NewController::GetVectorValue(float fTime, MdlNode* pNode, Vector& vValue)
 
     float fScale = (m_target.m_nOffset == kTargetPosition) ? position_scale_factor : 1.0f;
 
-    if (nIndex == 0) {
+    if (nIndex != 0) {
+        if ((m_keys.m_nKind & kKeyFlagsMask) == kKeyBezier) {
+            if (nIndex == m_target.m_nKeyCount) {
+                float* pafValues = pNode->m_listFloats.m_pData;
+                vValue.x = pafValues[m_keys.m_nValueIndex + 9 * nIndex - 9];
+                vValue.y = pafValues[m_keys.m_nValueIndex + 9 * nIndex - 8];
+                vValue.z = pafValues[m_keys.m_nValueIndex + 9 * nIndex - 7];
+            } else {
+                float* pafValues = pNode->m_listFloats.m_pData;
+                vFirst.x = pafValues[m_keys.m_nValueIndex + 9 * nIndex - 9];
+                vFirst.y = pafValues[m_keys.m_nValueIndex + 9 * nIndex - 8];
+                vFirst.z = pafValues[m_keys.m_nValueIndex + 9 * nIndex - 7];
+                vSecond.x = pafValues[m_keys.m_nValueIndex + 9 * nIndex];
+                vSecond.y = pafValues[m_keys.m_nValueIndex + 9 * nIndex + 1];
+                vSecond.z = pafValues[m_keys.m_nValueIndex + 9 * nIndex + 2];
+                vValue = InterpolateBezier(vFirst, vSecond,
+                                           vFirst + Vector(pafValues[m_keys.m_nValueIndex + 9 * nIndex - 3],
+                                                           pafValues[m_keys.m_nValueIndex + 9 * nIndex - 2],
+                                                           pafValues[m_keys.m_nValueIndex + 9 * nIndex - 1]),
+                                           vSecond + Vector(pafValues[m_keys.m_nValueIndex + 9 * nIndex + 3],
+                                                            pafValues[m_keys.m_nValueIndex + 9 * nIndex + 4],
+                                                            pafValues[m_keys.m_nValueIndex + 9 * nIndex + 5]),
+                                           fAlpha);
+                vValue = vValue * fScale;
+                return true;
+            }
+        } else {
+            if (nIndex == m_target.m_nKeyCount) {
+                float* pafValues = pNode->m_listFloats.m_pData;
+                vValue.x = pafValues[m_keys.m_nValueIndex + 3 * nIndex - 3];
+                vValue.y = pafValues[m_keys.m_nValueIndex + 3 * nIndex - 2];
+                vValue.z = pafValues[m_keys.m_nValueIndex + 3 * nIndex - 1];
+            } else {
+                float* pafValues = pNode->m_listFloats.m_pData;
+                vFirst.x = pafValues[m_keys.m_nValueIndex + 3 * nIndex - 3];
+                vFirst.y = pafValues[m_keys.m_nValueIndex + 3 * nIndex - 2];
+                vFirst.z = pafValues[m_keys.m_nValueIndex + 3 * nIndex - 1];
+                vSecond.x = pafValues[m_keys.m_nValueIndex + 3 * nIndex];
+                vSecond.y = pafValues[m_keys.m_nValueIndex + 3 * nIndex + 1];
+                vSecond.z = pafValues[m_keys.m_nValueIndex + 3 * nIndex + 2];
+                vValue = Interpolate(vFirst, vSecond, fAlpha);
+                vValue = vValue * fScale;
+                return true;
+            }
+        }
+    } else {
         float* pafValues = pNode->m_listFloats.m_pData;
         vValue.x = pafValues[m_keys.m_nValueIndex];
         vValue.y = pafValues[m_keys.m_nValueIndex + 1];
         vValue.z = pafValues[m_keys.m_nValueIndex + 2];
-    } else if ((m_keys.m_nKind & kKeyFlagsMask) == kKeyBezier) {
-        if (nIndex == m_target.m_nKeyCount) {
-            float* pafValues = pNode->m_listFloats.m_pData;
-            vValue.x = pafValues[m_keys.m_nValueIndex + 9 * nIndex - 9];
-            vValue.y = pafValues[m_keys.m_nValueIndex + 9 * nIndex - 8];
-            vValue.z = pafValues[m_keys.m_nValueIndex + 9 * nIndex - 7];
-        } else {
-            float* pafValues = pNode->m_listFloats.m_pData;
-            vFirst.x = pafValues[m_keys.m_nValueIndex + 9 * nIndex - 9];
-            vFirst.y = pafValues[m_keys.m_nValueIndex + 9 * nIndex - 8];
-            vFirst.z = pafValues[m_keys.m_nValueIndex + 9 * nIndex - 7];
-            vSecond.x = pafValues[m_keys.m_nValueIndex + 9 * nIndex];
-            vSecond.y = pafValues[m_keys.m_nValueIndex + 9 * nIndex + 1];
-            vSecond.z = pafValues[m_keys.m_nValueIndex + 9 * nIndex + 2];
-            vValue = InterpolateBezier(vFirst, vSecond,
-                                       vFirst + Vector(pafValues[m_keys.m_nValueIndex + 9 * nIndex - 3],
-                                                       pafValues[m_keys.m_nValueIndex + 9 * nIndex - 2],
-                                                       pafValues[m_keys.m_nValueIndex + 9 * nIndex - 1]),
-                                       vSecond + Vector(pafValues[m_keys.m_nValueIndex + 9 * nIndex + 3],
-                                                        pafValues[m_keys.m_nValueIndex + 9 * nIndex + 4],
-                                                        pafValues[m_keys.m_nValueIndex + 9 * nIndex + 5]),
-                                       fAlpha);
-            vValue = vValue * fScale;
-            return true;
-        }
-    } else {
-        if (nIndex == m_target.m_nKeyCount) {
-            float* pafValues = pNode->m_listFloats.m_pData;
-            vValue.x = pafValues[m_keys.m_nValueIndex + 3 * nIndex - 3];
-            vValue.y = pafValues[m_keys.m_nValueIndex + 3 * nIndex - 2];
-            vValue.z = pafValues[m_keys.m_nValueIndex + 3 * nIndex - 1];
-        } else {
-            float* pafValues = pNode->m_listFloats.m_pData;
-            vFirst.x = pafValues[m_keys.m_nValueIndex + 3 * nIndex - 3];
-            vFirst.y = pafValues[m_keys.m_nValueIndex + 3 * nIndex - 2];
-            vFirst.z = pafValues[m_keys.m_nValueIndex + 3 * nIndex - 1];
-            vSecond.x = pafValues[m_keys.m_nValueIndex + 3 * nIndex];
-            vSecond.y = pafValues[m_keys.m_nValueIndex + 3 * nIndex + 1];
-            vSecond.z = pafValues[m_keys.m_nValueIndex + 3 * nIndex + 2];
-            vValue = Interpolate(vFirst, vSecond, fAlpha);
-            vValue = vValue * fScale;
-            return true;
-        }
     }
 
     vValue = vValue * fScale;
@@ -2559,8 +2563,8 @@ void NewController::ReportKey(Part* pPart, MdlNode* pNode, int nKey, float fAlph
     case kKeyVector: {
         Vector vValue = Vector(0.0f, 0.0f, 0.0f);
         GetVectorValue(fTime, pNode, vValue);
-        report.m_bQuaternion = true;
         report.m_pVector = &vValue;
+        report.m_bQuaternion = true;
         Quaternion qValue = Quaternion(1.0f, 0.0f, 0.0f, 0.0f);
         for (i = 0; i < pNode->m_listControllers.m_count; i++) {
             if (&pNode->m_listControllers.m_pData[i] == this)
@@ -2792,10 +2796,10 @@ void NewController::ReportKeys(Part* pPart, MdlNode* pNode, float fTimeA, float 
 
     unsigned short nKeyCount = m_target.m_nKeyCount;
     int nIndexA = 0;
-    while (nIndexA < nKeyCount && fStart > pNode->m_listFloats.m_pData[nTimeIndex + nIndexA])
+    while (nIndexA < nKeyCount && fStart > pNode->m_listFloats[nTimeIndex + nIndexA])
         nIndexA++;
     int nIndexB = 0;
-    while (nIndexB < nKeyCount && fEnd > pNode->m_listFloats.m_pData[nTimeIndex + nIndexB])
+    while (nIndexB < nKeyCount && fEnd > pNode->m_listFloats[nTimeIndex + nIndexB])
         nIndexB++;
 
     // The run's direction flag, a 32-bit int read as its low byte.
@@ -2807,11 +2811,11 @@ void NewController::ReportKeys(Part* pPart, MdlNode* pNode, float fTimeA, float 
     if (fStart < fEnd) {
         // For a forward span, every key strictly inside the interval is reported as the duration of
         // the span it owns, the start to the first key and then key to key.
-        for (int nKey = nIndexA; nKey < nIndexB; nKey++) {
-            float fCur = pNode->m_listFloats.m_pData[nTimeIndex + nKey];
+        for (int nKey = nIndexA; !(nKey >= nIndexB); nKey++) {
+            float fCur = pNode->m_listFloats[nTimeIndex + nKey];
             float fPrev = (nKey == nIndexA)
                               ? fStart
-                              : pNode->m_listFloats.m_pData[nTimeIndex + nKey - 1];
+                              : pNode->m_listFloats[nTimeIndex + nKey - 1];
             float fDuration = fCur - fPrev;
             ReportKey(pPart, pNode, nKey, fDuration);
             fTotal += fDuration;
@@ -2821,17 +2825,17 @@ void NewController::ReportKeys(Part* pPart, MdlNode* pNode, float fTimeA, float 
         // to the end. The closing duration spans the wrap, so the last key's time is carried across
         // it.
         float fLast = (nIndexA != nKeyCount)
-                          ? pNode->m_listFloats.m_pData[nTimeIndex + nKeyCount - 1]
+                          ? pNode->m_listFloats[nTimeIndex + nKeyCount - 1]
                           : fStart;
         for (int nKey = nIndexA; nKey < m_target.m_nKeyCount; nKey++) {
             float fCur;
             float fPrev;
             if (nKey == nIndexA) {
-                fCur = pNode->m_listFloats.m_pData[nIndexA];
+                fCur = pNode->m_listFloats[nIndexA];
                 fPrev = fStart;
             } else {
-                fCur = pNode->m_listFloats.m_pData[nTimeIndex + nKey];
-                fPrev = pNode->m_listFloats.m_pData[nTimeIndex + nKey - 1];
+                fCur = pNode->m_listFloats[nTimeIndex + nKey];
+                fPrev = pNode->m_listFloats[nTimeIndex + nKey - 1];
             }
             float fDuration = fCur - fPrev;
             ReportKey(pPart, pNode, nKey, fDuration);
@@ -2840,10 +2844,10 @@ void NewController::ReportKeys(Part* pPart, MdlNode* pNode, float fTimeA, float 
         for (i = 0; i != nIndexB; i++) {
             float fDuration;
             if (i == 0)
-                fDuration = (fLen - fLast) + pNode->m_listFloats.m_pData[nTimeIndex];
+                fDuration = (fLen - fLast) + pNode->m_listFloats[nTimeIndex];
             else
-                fDuration = pNode->m_listFloats.m_pData[nTimeIndex + i]
-                          - pNode->m_listFloats.m_pData[nTimeIndex + i - 1];
+                fDuration = pNode->m_listFloats[nTimeIndex + i]
+                          - pNode->m_listFloats[nTimeIndex + i - 1];
             ReportKey(pPart, pNode, i, fDuration);
             fTotal += fDuration;
         }

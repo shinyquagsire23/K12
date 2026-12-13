@@ -62,32 +62,33 @@ CExoString CSWCAnimBasePlaceable::GetAnimationName(unsigned short nAnimation)
     if (sResult.GetLength() > 0)
         return sResult;
 
-    if (static_cast<unsigned short>(nAnimation - 1000) <= 1727 - 1000)  // the cutscene banks
+    if (nAnimation >= 1000 && nAnimation <= 1727)  // the cutscene banks
     {
         CExoString sSuffix;
-        int nBase = 0;
+        int nIndex = -1;
         if (nAnimation < 1128)
-            nBase = -1000;
-        else if (static_cast<unsigned short>(nAnimation - 1200) <= 127)
+            nIndex = nAnimation - 1000;
+        else if (nAnimation >= 1200 && nAnimation <= 1327)
         {
-            nBase = -1200;
             sSuffix = "w";
+            nIndex = nAnimation - 1200;
         }
-        else if (static_cast<unsigned short>(nAnimation - 1400) <= 127)
+        else if (nAnimation >= 1400 && nAnimation <= 1527)
         {
-            nBase = -1400;
             sSuffix = "l";
+            nIndex = nAnimation - 1400;
         }
         else if (nAnimation >= 1600)
         {
-            nBase = -1600;
             sSuffix = "wl";
+            nIndex = nAnimation - 1600;
         }
 
-        if (nBase != 0 && static_cast<unsigned>(nBase + nAnimation + 1) != 0)
+        int nNumber = nIndex + 1;
+        if (nNumber != 0)
         {
             char szNumber[4];
-            sprintf(szNumber, "%03d", nBase + nAnimation + 1);
+            sprintf(szNumber, "%03d", nNumber);
             CExoString sNumber(szNumber);
             sResult = CExoString("cut") + sNumber + sSuffix;
         }
@@ -110,6 +111,11 @@ int CSWCAnimBasePlaceable::SetAnimation(unsigned short nAnimation, float fSpeed,
         fSpeed = 1.0f;
     switch (nAnimation)
     {
+    case SERVER_ANIMATION_PAUSE: case SERVER_ANIMATION_DESTROYED:
+    case SERVER_ANIMATION_PLACEABLE_ACTIVATE: case SERVER_ANIMATION_PLACEABLE_DEACTIVATE:
+    case SERVER_ANIMATION_PLACEABLE_OPEN: case SERVER_ANIMATION_PLACEABLE_CLOSE:
+        m_pModel->PlayAnimation(sAnim.CStr(), fSpeed, 0, fStart);
+        return 0;
     case CLIENT_ANIMATION_PLACEABLE_DIE: case CLIENT_ANIMATION_PLACEABLE_CLOSE_TO_OPEN:
     case CLIENT_ANIMATION_PLACEABLE_OPEN_TO_CLOSE: case CLIENT_ANIMATION_PLACEABLE_ON_TO_OFF:
     case CLIENT_ANIMATION_PLACEABLE_OFF_TO_ON:
@@ -117,11 +123,6 @@ int CSWCAnimBasePlaceable::SetAnimation(unsigned short nAnimation, float fSpeed,
     case SERVER_ANIMATION_DAMAGE_4: case SERVER_ANIMATION_DAMAGE_5: case SERVER_ANIMATION_DAMAGE_6:
         m_pModel->PlayAnimation(sAnim.CStr(), fSpeed, AnimRun::kAnimOnce, fStart);
         break;
-    case SERVER_ANIMATION_PAUSE: case SERVER_ANIMATION_DESTROYED:
-    case SERVER_ANIMATION_PLACEABLE_ACTIVATE: case SERVER_ANIMATION_PLACEABLE_DEACTIVATE:
-    case SERVER_ANIMATION_PLACEABLE_OPEN: case SERVER_ANIMATION_PLACEABLE_CLOSE:
-        m_pModel->PlayAnimation(sAnim.CStr(), fSpeed, 0, fStart);
-        return 0;
     case SERVER_ANIMATION_PLACEABLE_ANIMLOOP01: case SERVER_ANIMATION_PLACEABLE_ANIMLOOP02:
     case SERVER_ANIMATION_PLACEABLE_ANIMLOOP03: case SERVER_ANIMATION_PLACEABLE_ANIMLOOP04:
     case SERVER_ANIMATION_PLACEABLE_ANIMLOOP05: case SERVER_ANIMATION_PLACEABLE_ANIMLOOP06:

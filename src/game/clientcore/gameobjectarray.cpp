@@ -87,8 +87,7 @@ unsigned char CGameObjectArray::GetGameObject(unsigned long long id, CGameObject
     CGameObjectArrayNode* pNode = m_paBuckets[(id >> 19 & BUCKETS_PER_LIST) | (id & BUCKET_MASK)];
     if (pNode != 0)
     {
-        do
-        {
+        while (pNode != 0) {
             unsigned int nId = static_cast<unsigned int>(id) & ID_VALUE_MASK;
             if (pNode->m_id == nId)
             {
@@ -96,7 +95,7 @@ unsigned char CGameObjectArray::GetGameObject(unsigned long long id, CGameObject
                 return 0;
             }
             pNode = pNode->m_pNext;
-        } while (pNode != 0);
+        }
     }
     *ppObject = 0;
     return 1;
@@ -179,18 +178,19 @@ CGameObjectArray::~CGameObjectArray() noexcept(false)
 
 unsigned char CGameObjectArray::AddInternalObject(unsigned long long& id, CGameObject* pObject, int bChar)
 {
+    CGameObjectArrayNode* pPrev;
     if (pObject == 0)
         return 4;
 
-    if (bChar == 0)
-    {
-        id = m_nNextObjectId[0];
-        m_nNextObjectId[0]++;
-    }
-    else
+    if (bChar != 0)
     {
         id = m_nNextCharacterObjectId[0];
         m_nNextCharacterObjectId[0]--;
+    }
+    else
+    {
+        id = m_nNextObjectId[0];
+        m_nNextObjectId[0]++;
     }
 
     unsigned int nId = static_cast<unsigned int>(id);
@@ -206,7 +206,7 @@ unsigned char CGameObjectArray::AddInternalObject(unsigned long long& id, CGameO
         m_paBuckets[idx] = pNode;
         return 0;
     }
-    CGameObjectArrayNode* pPrev = 0;
+    pPrev = 0;
     while (pCur != 0)
     {
         if (pCur->m_id <= nId)

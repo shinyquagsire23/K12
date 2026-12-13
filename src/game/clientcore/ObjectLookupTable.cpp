@@ -99,7 +99,7 @@ bool CObjectTableManager::RemovePlayer(unsigned int playerId)
 
 int CObjectTableManager::CreateNewPlayer(unsigned int playerId)
 {
-    if (playerId > MAX_PLAYERS - 1)
+    if (!(playerId <= MAX_PLAYERS - 1))
         return 0;
     if (m_pSlots[playerId] != 0)
         return 0;
@@ -107,8 +107,9 @@ int CObjectTableManager::CreateNewPlayer(unsigned int playerId)
     CObjectLookupTable* pTable = new CObjectLookupTable;
     m_pSlots[playerId] = pTable;
 
-    if (m_nCount <= playerId)
-        m_nCount = playerId + 1;
+    if (m_nCount > playerId)
+        return 1;
+    m_nCount = playerId + 1;
     return 1;
 }
 

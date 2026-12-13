@@ -505,9 +505,9 @@ CSWGuiBorderParams::CSWGuiBorderParams(const CResRef& resRefCorner, const CResRe
     m_color.r = fR;
     m_color.g = fG;
     m_flags.bPulseB = 0;
-    m_flags.bPulseC = 0;
 
     m_pBorder = 0;
+    m_flags.bPulseC = 0;
     m_nInnerOffset = nStack0;
     m_fRotate = 0.0f;
 }
@@ -805,8 +805,8 @@ void CSWGuiBorder::FillTile(int nHeight, int nWidth, int nX, int nY, float fAlph
 
     float fRotate = m_params.m_fRotate;
 
-    int nRows = nHeight / nImageHeight;
     int nCols = nWidth / nImageWidth;
+    int nRows = nHeight / nImageHeight;
     int nLeftH = nHeight - nRows * nImageHeight;
     int nLeftW = nWidth - nCols * nImageWidth;
 
@@ -816,55 +816,55 @@ void CSWGuiBorder::FillTile(int nHeight, int nWidth, int nX, int nY, float fAlph
         nLeftH -= nRowExtra * nRows;
     }
 
-    if (nCols == 0) {
-        if (nRows == 0) {
-            m_pFillImage->Draw(nX, nY, nLeftW, nLeftH, 0, fRotate, vColor, fAlpha);
-            return;
-        }
-
-        int nTileH = nRowExtra + nImageHeight;
-        for (r = 0; r < nRows; r++) {
-            int nH = nTileH;
-            if (nLeftH) {
-                nH++;
-                nLeftH--;
+    if (nCols != 0)
+    {
+        int nColExtra = nLeftW / nCols;
+        nLeftW -= nColExtra * nCols;
+        int nBudgetH = nLeftH;
+        for (c = 0; c < nCols; c++) {
+            int nW = nColExtra + nImageWidth;
+            if (nLeftW) {
+                nW++;
+                nLeftW--;
             }
-            m_pFillImage->Draw(nX, nY, nLeftW, nH, 0, fRotate, vColor, fAlpha);
-            nY += nH;
+
+            if (nRows != 0) {
+                nBudgetH = nLeftH;
+                // The height budget and the running y restart in every column; one column's row
+                // run already covers the whole height.
+                int nColY = nY;
+                int nBaseH = nRowExtra + nImageHeight;
+                for (r = 0; r < nRows; r++) {
+                    int nH = nBaseH;
+                    if (nBudgetH) {
+                        nH++;
+                        nBudgetH--;
+                    }
+                    m_pFillImage->Draw(nX, nColY, nW, nH, 0, fRotate, vColor, fAlpha);
+                    nColY += nH;
+                }
+            } else {
+                m_pFillImage->Draw(nX, nY, nW, nBudgetH, 0, fRotate, vColor, fAlpha);
+            }
+
+            nX = nW + nX;
         }
         return;
     }
+    if (nRows == 0) {
+        m_pFillImage->Draw(nX, nY, nLeftW, nLeftH, 0, fRotate, vColor, fAlpha);
+        return;
+    }
 
-    int nColExtra = nLeftW / nCols;
-    nLeftW -= nColExtra * nCols;
-    int nBudgetH = nLeftH;
-    for (c = 0; c < nCols; c++) {
-        int nW = nColExtra + nImageWidth;
-        if (nLeftW) {
-            nW++;
-            nLeftW--;
+    int nTileH = nRowExtra + nImageHeight;
+    for (r = 0; r < nRows; r++) {
+        int nH = nTileH;
+        if (nLeftH) {
+            nH++;
+            nLeftH--;
         }
-
-        if (nRows != 0) {
-            nBudgetH = nLeftH;
-            // The height budget and the running y restart in every column; one column's row
-            // run already covers the whole height.
-            int nColY = nY;
-            int nBaseH = nRowExtra + nImageHeight;
-            for (r = 0; r < nRows; r++) {
-                int nH = nBaseH;
-                if (nBudgetH) {
-                    nH++;
-                    nBudgetH--;
-                }
-                m_pFillImage->Draw(nX, nColY, nW, nH, 0, fRotate, vColor, fAlpha);
-                nColY += nH;
-            }
-        } else {
-            m_pFillImage->Draw(nX, nY, nW, nBudgetH, 0, fRotate, vColor, fAlpha);
-        }
-
-        nX = nW + nX;
+        m_pFillImage->Draw(nX, nY, nLeftW, nH, 0, fRotate, vColor, fAlpha);
+        nY += nH;
     }
 }
 
@@ -891,6 +891,8 @@ void CSWGuiBorder::FillCenter(int nHeight, int nWidth, int nX, int nY, float fAl
 
 void CSWGuiBorder::Draw(float fAlpha)
 {
+    int nFillX;
+    int nRightW;
     K2_UNUSED(fAlpha);
     if (m_extent.w == 0)
         return;
@@ -911,7 +913,7 @@ void CSWGuiBorder::Draw(float fAlpha)
     int nInsetH = 0;
     int nTile = 0;
     int nTileHeight = 0;
-    int nRightW = 0;
+    nRightW = 0;
     int nBotH = 0;
     int nRightX = 0;
     int nBotY = 0;
@@ -948,8 +950,8 @@ void CSWGuiBorder::Draw(float fAlpha)
             }
         }
         int nSlackW = nInnerW;
-        int nColExtra = 0;
         int bHasW = 0;
+        int nColExtra = 0;
         if (nCols != 0) {
             nSlackW = nInnerW - nUsedW;
             nColExtra = nSlackW / nCols;
@@ -1013,17 +1015,28 @@ void CSWGuiBorder::Draw(float fAlpha)
         // bottom-right one needs an explicit half turn.
         m_pCornerImage->DrawBuffered(m_extent.x, m_extent.y, nInsetW, nInsetH, 0, 0.0f,
                                      reinterpret_cast<const Vector&>(m_params.m_color), fAlphaImg);
+#if KOTOR1  // K1 turns the corner stamps (0, 90, 180, 270); K2 flips two of them (4, 8)
+        m_pCornerImage->DrawBuffered(m_extent.x, nBotY, nInsetW, nBotH, 0, 90.0f,
+                                     reinterpret_cast<const Vector&>(m_params.m_color), fAlphaImg);
+#else
         m_pCornerImage->DrawBuffered(m_extent.x, nBotY, nInsetW, nBotH, 4, 0.0f,
                                      reinterpret_cast<const Vector&>(m_params.m_color), fAlphaImg);
+#endif
         m_pCornerImage->DrawBuffered(nRightX, nBotY, nRightW, nBotH, 0, 180.0f,
                                      reinterpret_cast<const Vector&>(m_params.m_color), fAlphaImg);
+#if KOTOR1
+        m_pCornerImage->DrawBuffered(nRightX, m_extent.y, nRightW, nInsetH, 0, 270.0f,
+                                     reinterpret_cast<const Vector&>(m_params.m_color), fAlphaImg);
+#else
         m_pCornerImage->DrawBuffered(nRightX, m_extent.y, nRightW, nInsetH, 8, 0.0f,
                                      reinterpret_cast<const Vector&>(m_params.m_color), fAlphaImg);
+#endif
 
         if (m_pEdgeImage != 0) {
             int nRemainderW = nSlackW - nColExtra * nCols;
             int nTileWidth = nColExtra + nTile;
-            for (int i = nCols; i > 0; i--) {
+            int i;
+            for (i = nCols; i > 0; i--) {
                 int nThisW = nTileWidth;
                 if (nRemainderW != 0) {
                     nThisW++;
@@ -1058,7 +1071,7 @@ void CSWGuiBorder::Draw(float fAlpha)
     if (m_pFillImage != 0) {
         // Case 2 overwrites these with the inner rect and falls through into case 3's single
         // draw call, so there is one call site and not two.
-        int nFillX = m_extent.x;
+        nFillX = m_extent.x;
         int nFillY = m_extent.y;
         int nW = m_extent.w;
         int nH = m_extent.h;
@@ -1313,8 +1326,8 @@ void CSWGuiImage::SetExtent(const CSWGuiExtent& extent)
         else
             return;
     } else {
-        m_imageExtent.h = m_extent.h;
         m_imageExtent.y = m_extent.y;
+        m_imageExtent.h = m_extent.h;
     }
 }
 
@@ -1353,7 +1366,9 @@ void CSWGuiImage::Draw(float fAlpha)
         return;
 
     // Kept in a local so it is computed before the extent arguments.
-    float fDrawAlpha = m_params.bHilight ? CSWGuiDrawable::m_fPulsingAlpha : m_params.m_fAlpha;
+    float fDrawAlpha = m_params.m_fAlpha;
+    if (m_params.bHilight)
+        fDrawAlpha = CSWGuiDrawable::m_fPulsingAlpha;
     m_pImage->Draw(m_imageExtent.x, m_imageExtent.y, m_imageExtent.w, m_imageExtent.h,
                    m_params.m_nFlipStyle, m_params.m_fRotate, m_params.m_color, fDrawAlpha);
 }
@@ -1577,8 +1592,8 @@ void CSWGuiIndicator::DrawStraightHorzLine()
 
     // The flags are named by the anchors but drawn by screen position, so they swap when the
     // start anchor is the right-hand end.
-    int bLeftTerminator  = 0;
-    int bRightTerminator = 0;
+    bool bLeftTerminator  = 0;
+    bool bRightTerminator = 0;
     int nStartAnchor = m_params.m_nStartAnchor;
     if (nStartAnchor & 2) {
         if (m_pTerminatorImage) {
@@ -1673,8 +1688,8 @@ void CSWGuiIndicator::DrawStraightVertLine()
 
     // The flags are named by the anchors but drawn by screen position, so they swap when the
     // start anchor is the bottom end.
-    int bTopTerminator    = 0;
-    int bBottomTerminator = 0;
+    bool bTopTerminator    = 0;
+    bool bBottomTerminator = 0;
     int nStartAnchor = m_params.m_nStartAnchor;
     if (nStartAnchor & 1) {
         if (m_pTerminatorImage) {
@@ -1753,8 +1768,8 @@ void CSWGuiIndicator::DrawJointedLine()
     int i;
     // The terminator flags are read raw, not anchor-relative; the switch below places each cap.
     int nStartAnchor = m_params.m_nStartAnchor;
-    int bStartTerminator = 0;
-    int bEndTerminator   = 0;
+    bool bStartTerminator = 0;
+    bool bEndTerminator   = 0;
     if (m_pTerminatorImage) {
         bStartTerminator = m_params.bStartTerminator;
         bEndTerminator   = m_params.bEndTerminator;
@@ -1786,7 +1801,7 @@ void CSWGuiIndicator::DrawJointedLine()
     // Defaults to the span, not to zero.
     int nHorzSlack = nHorzSpan;
     int nHorzExtra = 0;
-    int bHorzRun   = 0;
+    bool bHorzRun   = 0;
     if (nHorzTiles) {
         nHorzSlack = nHorzSpan - nHorzUsed;
         nHorzExtra = nHorzSlack / nHorzTiles;
@@ -1805,8 +1820,8 @@ void CSWGuiIndicator::DrawJointedLine()
         }
     }
     int nVertSlack = nVertSpan;
+    bool bVertRun   = 0;
     int nVertExtra = 0;
-    int bVertRun   = 0;
     if (nVertTiles) {
         nVertSlack = nVertSpan - nVertUsed;
         nVertExtra = nVertSlack / nVertTiles;
@@ -1818,7 +1833,7 @@ void CSWGuiIndicator::DrawJointedLine()
     // Left uninitialized. The switch covers anchors 0-3 and the field is six bits wide, so any
     // other anchor reads them unset (K2_FIX_ENGINE_BUGS draws nothing instead).
     int nHorzX, nHorzY, nHorzH;
-    int nVertX, nVertY, nVertW;
+    int nVertW, nVertY, nVertX;
     int nStartX, nStartY, nStartW, nStartH;
     int nEndX, nEndY, nEndW, nEndH;
     float fHorzRotate, fCornerRotate, fVertRotate;
@@ -2052,7 +2067,7 @@ CSWGuiScene::CSWGuiScene()
     m_pScene  = NewCAurScene(const_cast<char*>("scene"));
     m_pCamera = NewCAurCamera(const_cast<char*>("camera"));
 
-    if (m_pCamera && m_pScene)
+    if (m_pScene && m_pCamera)
     {
         // A 10x10 BSP over a 10-unit cell, with visibility on; the widget's scene is tiny, so the
         // partition exists only to keep the renderer's bookkeeping happy.

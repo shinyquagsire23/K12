@@ -1,6 +1,8 @@
 #if KOTOR1
 #define K1_AURORA_LIST  // K1's AURORA library spells List.h differently
 #endif
+// <string.h> is needed for the strlen calls on the command literals in the Message handlers.
+#include <string.h>
 #include "include/aurbehavior.h"
 
 #include "AURORA/aurbehavior.h"
@@ -21,9 +23,6 @@ extern int g_bMouseCameraRotateToggleIos;
 // with the throw()-specified CRT declarations below.
 template <class T> static inline const T& min(const T& a, const T& b) { return b < a ? b : a; }
 template <class T> static inline const T& max(const T& a, const T& b) { return a < b ? b : a; }
-
-// <string.h> is needed for the strlen calls on the command literals in the Message handlers.
-#include <string.h>
 
 // `_stricmp` is not in bionic's <string.h> (it spells it strcasecmp), so it is declared here.
 #include "port/crtapi.h"
@@ -675,8 +674,8 @@ CAurBehaviorCameraFollow::CAurBehaviorCameraFollow(CAurObject* pCam, CAurObject*
     m_fYawClipGate = 0.0f;
     m_fYawClipMax = 360.0f;
     m_fYawClipMin = 0.0f;
-    m_fDistClipMin = 0.0f;
     m_fDistClipMax = 10.0f;
+    m_fDistClipMin = 0.0f;
     m_fPitchClipGate = 0.0f;
     m_fPitchClipMin = 0.0f;
     m_fPitchClipMax = 360.0f;

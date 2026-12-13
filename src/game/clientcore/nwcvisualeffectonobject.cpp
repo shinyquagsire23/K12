@@ -46,7 +46,6 @@ CSWCVisualEffectOnObject::CSWCVisualEffectOnObject()
     , m_vSelfIllumTarget()
     , m_vSelfIllumBlend()
 {
-    m_vTargetPosition = Vector();
     m_sSourceNode = "";
     m_gameObjectId = OBJECT_INVALID;
     m_sourceObjectId = OBJECT_INVALID;
@@ -504,10 +503,7 @@ void CSWCVisualEffectOnObject::UpdateSelfIlluminationPulse(unsigned int nDelta)
         m_nPhase = !m_nPhase;
     }
     float fFade = static_cast<float>(m_nEffectTimer) / 1000.0f;
-    if (m_nPhase)
-        m_vSelfIllumBlend = m_vSelfIllum * fFade + m_vSelfIllumTarget * (1.0f - fFade);
-    else
-        m_vSelfIllumBlend = m_vSelfIllum * (1.0f - fFade) + m_vSelfIllumTarget * fFade;
+    m_vSelfIllumBlend = !m_nPhase ? m_vSelfIllum * (1.0f - fFade) + m_vSelfIllumTarget * fFade : m_vSelfIllum * fFade + m_vSelfIllumTarget * (1.0f - fFade);
     pClient->Hilite(m_vSelfIllumBlend, 3, 0.0f, 1);
     m_nEffectTimer += nDelta;
 }
@@ -855,8 +851,8 @@ void CSWCVisualEffectOnObject::StopVisualEffect(int a)
 
     if (m_nEffectId2 != PROGFX_NONE)
     {
-        if (!(static_cast<unsigned short>(m_nEffectId2 - PROGFX_LIGHT_SOURCE) < PROGFX_BAND_SIZE
-              && static_cast<unsigned short>(m_nEffectId1 - PROGFX_LIGHT_SOURCE) < PROGFX_BAND_SIZE))
+        if (!(static_cast<unsigned short>(m_nEffectId1 - PROGFX_LIGHT_SOURCE) < PROGFX_BAND_SIZE
+              && static_cast<unsigned short>(m_nEffectId2 - PROGFX_LIGHT_SOURCE) < PROGFX_BAND_SIZE))
             LoadHardCodedVisualEffect(m_nEffectId2);
         ApplyHardCodedVisualEffect(m_nEffectId2);
     }

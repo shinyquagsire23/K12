@@ -44,13 +44,14 @@ void CSWSAmbientSound::PlayMusic(int nState)
 // Fills the list with the players in the area and returns their count.
 int CSWSAmbientSound::GetPlayersInArea(CExoArrayList<unsigned long long>* pPlayers)
 {
+    CExoLinkedListNode* pNode;
     pPlayers->SetSize(0);
 
     CExoLinkedList<CSWSClient>* ppList = g_pAppManager->m_pServerExoApp->GetPlayerList();
     if (ppList == 0)
         return pPlayers->m_count;
 
-    CExoLinkedListNode* pNode = ppList->m_pInternal->m_pHead;
+    pNode = ppList->m_pInternal->m_pHead;
     while (pNode != 0)
     {
         CSWSPlayer* pPlayer = static_cast<CSWSPlayer*>(ppList->GetAtPos(pNode));

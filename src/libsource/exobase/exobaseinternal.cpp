@@ -323,7 +323,7 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
     std::string sFullPath;
 
     int bObb = 0;
-    bool bExists = false;
+    int bExists = false;
     ObbFile* pObb = NULL;
     int nIndex = 0;
     if (c == 0) {
@@ -355,7 +355,13 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
 #ifdef K2_FIX_ENGINE_BUGS
     std::vector<ObbEntry*> aMerged;
 #endif
-    if (bObb) {
+    if (!(bObb)) {
+        sFullPath = std::string(SDL_AndroidGetExternalStoragePath()) + "/" + sDirPath;
+        bExists = access(sFullPath.c_str(), F_OK) == 0;
+        pDir = opendir(bExists ? sFullPath.c_str() : sDirPath.c_str());
+        if (!pDir)
+            return 0;
+    } else {
         ObbEntry* pDirEntry = pObb->m_ppEntries[nIndex];
         pChildren = &pDirEntry->m_aChildren;
 #ifdef K2_FIX_ENGINE_BUGS
@@ -381,12 +387,6 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
         }
 #endif
         nChildren = static_cast<int>(pChildren->size());
-    } else {
-        sFullPath = std::string(SDL_AndroidGetExternalStoragePath()) + "/" + sDirPath;
-        bExists = access(sFullPath.c_str(), F_OK) == 0;
-        pDir = opendir(bExists ? sFullPath.c_str() : sDirPath.c_str());
-        if (!pDir)
-            return 0;
     }
 
     CExoArrayList<unsigned long long> aFileTimes;
@@ -440,7 +440,22 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
                 }
             }
         } else if (!(bObb ? pEntry->m_bDirectory != 0 : pEnt->d_type == DT_DIR)) {
-            if (b == 2) {
+            if (b == 1) {
+                int nLower = 0;
+                int nUpper = pOut->m_count - 1;
+                int nMid = nUpper / 2;
+                while (nLower < nUpper) {
+                    if (pOut->m_pArray[nMid].LowerCase() < sLowerName)
+                        nLower = nMid + 1;
+                    else
+                        nUpper = nMid;
+                    nMid = (nLower + nUpper) / 2;
+                }
+                if (nUpper >= 0 && pOut->m_pArray[nMid].LowerCase() < sLowerName)
+                    pOut->Insert(sFileName, nMid + 1);
+                else
+                    pOut->Insert(sFileName, nMid);
+            } else if (b == 2) {
                 if (bObb) {
 #ifdef K2_FIX_ENGINE_BUGS
                     for (i = 0; i < pOut->m_count; i++) {
@@ -471,21 +486,6 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
                         pOut->Insert(sFileName, i);
                     }
                 }
-            } else if (b == 1) {
-                int nLower = 0;
-                int nUpper = pOut->m_count - 1;
-                int nMid = nUpper / 2;
-                while (nLower < nUpper) {
-                    if (pOut->m_pArray[nMid].LowerCase() < sLowerName)
-                        nLower = nMid + 1;
-                    else
-                        nUpper = nMid;
-                    nMid = (nLower + nUpper) / 2;
-                }
-                if (nUpper >= 0 && pOut->m_pArray[nMid].LowerCase() < sLowerName)
-                    pOut->Insert(sFileName, nMid + 1);
-                else
-                    pOut->Insert(sFileName, nMid);
             } else {
                 pOut->AddUnique(sFileName);
             }
@@ -643,6 +643,16 @@ unsigned int CExoBaseInternal::GetDirectorySize(const CExoString& sDir)
     return nTotal;
 }
 
+static inline void SetExoFileTime(CExoFileTime* pTime, const SYSTEMTIME& st)
+{
+    pTime->m_nYear = st.wYear;
+    pTime->m_nMonth = st.wMonth;
+    pTime->m_nDay = st.wDay;
+    pTime->m_nHour = st.wHour;
+    pTime->m_nMinute = st.wMinute;
+    pTime->m_nSecond = st.wSecond;
+}
+
 // Lists "<resolved dir>\\*.<ext>" into pOut. An empty extension becomes "*", the all-files wildcard.
 // Subdirectories are skipped, and the number of entries added is returned.
 int CExoBaseInternal::GetAugmentedDirectoryList(CExoArrayList<CFileInfo>* pOut,
@@ -657,8 +667,8 @@ int CExoBaseInternal::GetAugmentedDirectoryList(CExoArrayList<CFileInfo>* pOut,
     SYSTEMTIME st;
     FILETIME ftLocal;
     void* hFind;
-    unsigned int dwErr;
     int nAdded;
+    unsigned int dwErr;
 
     sExt = g_pExoBase->GetResourceExtension(nResType);
     if (sExt == "")
@@ -677,7 +687,7 @@ int CExoBaseInternal::GetAugmentedDirectoryList(CExoArrayList<CFileInfo>* pOut,
 
     nAdded = 0;
     dwErr = 0;
-    do
+    while (dwErr != ERROR_NO_MORE_FILES)
     {
         int i;
         info.m_name = fd.cFileName;
@@ -685,12 +695,7 @@ int CExoBaseInternal::GetAugmentedDirectoryList(CExoArrayList<CFileInfo>* pOut,
         FileTimeToLocalFileTime(&fd.ftLastWriteTime, &ftLocal);
         FileTimeToSystemTime(&ftLocal, &st);
 
-        info.m_time.m_nYear = st.wYear;
-        info.m_time.m_nMonth = st.wMonth;
-        info.m_time.m_nDay = st.wDay;
-        info.m_time.m_nHour = st.wHour;
-        info.m_time.m_nMinute = st.wMinute;
-        info.m_time.m_nSecond = st.wSecond;
+        SetExoFileTime(&info.m_time, st);
 
         if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
         {
@@ -712,7 +717,7 @@ int CExoBaseInternal::GetAugmentedDirectoryList(CExoArrayList<CFileInfo>* pOut,
 
         if (!FindNextFileA(hFind, &fd))
             dwErr = GetLastError();
-    } while (dwErr != ERROR_NO_MORE_FILES);
+    }
 
     FindClose(hFind);
     return nAdded;

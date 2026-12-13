@@ -97,18 +97,15 @@ void CSWVarTable::LoadVarTable(CResGFF* pGFF, CResStruct* pStruct)
     if (pGFF->GetList(&list, &sStruct, const_cast<char*>("BitArray")))
     {
 #if KOTOR1  // K1 re-reads the count once
-        unsigned int nCount = pGFF->GetListCount(&list);
+        int nCount = pGFF->GetListCount(&list);
         nCount = pGFF->GetListCount(&list);
-        if (nCount > SWVAR_BOOLEAN_WORDS - 1)
+        if (static_cast<unsigned int>(nCount) > SWVAR_BOOLEAN_WORDS - 1)
             nCount = SWVAR_BOOLEAN_WORDS;
 
-        if (static_cast<int>(nCount) >= 1)
+        for (int i = 0; i < nCount; i++)
         {
-            for (i = 0; i < nCount; i++)
-            {
-                if (pGFF->GetListElement(&sElement, &list, i))
-                    m_localBooleans[i] = pGFF->ReadFieldDWORD(&sElement, const_cast<char*>("Variable"), bSuccess, 0);
-            }
+            if (pGFF->GetListElement(&sElement, &list, i))
+                m_localBooleans[i] = pGFF->ReadFieldDWORD(&sElement, const_cast<char*>("Variable"), bSuccess, 0);
         }
 #else
         int nCount = pGFF->GetListCount(&list);
@@ -128,18 +125,15 @@ void CSWVarTable::LoadVarTable(CResGFF* pGFF, CResStruct* pStruct)
     if (pGFF->GetList(&list, &sStruct, const_cast<char*>("ByteArray")))
     {
 #if KOTOR1  // K1 re-reads the count once
-        unsigned int nCount = pGFF->GetListCount(&list);
+        int nCount = pGFF->GetListCount(&list);
         nCount = pGFF->GetListCount(&list);
-        if (nCount > SWVAR_NUMBERS - 1)
+        if (static_cast<unsigned int>(nCount) > SWVAR_NUMBERS - 1)
             nCount = SWVAR_NUMBERS;
 
-        if (static_cast<int>(nCount) >= 1)
+        for (int i = 0; i < nCount; i++)
         {
-            for (i = 0; i < nCount; i++)
-            {
-                if (pGFF->GetListElement(&sElement, &list, i))
-                    m_localNumbers[i] = pGFF->ReadFieldBYTE(&sElement, const_cast<char*>("Variable"), bSuccess, 0);
-            }
+            if (pGFF->GetListElement(&sElement, &list, i))
+                m_localNumbers[i] = pGFF->ReadFieldBYTE(&sElement, const_cast<char*>("Variable"), bSuccess, 0);
         }
 #else
         int nCount = pGFF->GetListCount(&list);

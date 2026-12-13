@@ -234,8 +234,8 @@ int GrassSortTris(const void* pA, const void* pB);
 void CAurTriangleBin::SortTriangles()
 {
     if (m_elements.m_count == 1) {
-        m_texCounts.Add(m_elements.m_pData[0].m_nGrassCount);
-        m_textureRefs.Add(SafePointer<CAurTexture>(m_elements.m_pData[0].m_pPartMesh->m_pMaterial->m_spr1));
+        m_texCounts.Add(m_elements[0].m_nGrassCount);
+        m_textureRefs.Add(SafePointer<CAurTexture>(m_elements[0].m_pPartMesh->m_pMaterial->m_spr1));
         return;
     }
 
@@ -245,20 +245,20 @@ void CAurTriangleBin::SortTriangles()
     int64_t i = 0;
     int nCount = 0;
     while (i + 1 < sortedElems.m_count) {
-        if (sortedElems.m_pData[i].m_pPartMesh != sortedElems.m_pData[i + 1].m_pPartMesh) {
-            m_textureRefs.Add(SafePointer<CAurTexture>(m_elements.m_pData[i].m_pPartMesh->m_pMaterial->m_spr1));
-            m_texCounts.Add(nCount + sortedElems.m_pData[i].m_nGrassCount);
-            nCount = 0;
+        if (sortedElems[i].m_pPartMesh == sortedElems[i + 1].m_pPartMesh) {
+            nCount += sortedElems[i].m_nGrassCount;
         } else {
-            nCount += sortedElems.m_pData[i].m_nGrassCount;
+            m_textureRefs.Add(SafePointer<CAurTexture>(m_elements[i].m_pPartMesh->m_pMaterial->m_spr1));
+            m_texCounts.Add(nCount + sortedElems[i].m_nGrassCount);
+            nCount = 0;
         }
         i++;
     }
 
-    if (sortedElems.m_pData[i].m_pPartMesh != sortedElems.m_pData[i - 1].m_pPartMesh)
+    if (sortedElems[i].m_pPartMesh != sortedElems[static_cast<int>(i) - 1].m_pPartMesh)
         nCount = 0;
-    m_textureRefs.Add(SafePointer<CAurTexture>(m_elements.m_pData[i].m_pPartMesh->m_pMaterial->m_spr1));
-    m_texCounts.Add(nCount + sortedElems.m_pData[i].m_nGrassCount);
+    m_textureRefs.Add(SafePointer<CAurTexture>(m_elements[i].m_pPartMesh->m_pMaterial->m_spr1));
+    m_texCounts.Add(nCount + sortedElems[i].m_nGrassCount);
 }
 
 int GrassSortTris(const void* pA, const void* pB)
@@ -313,7 +313,9 @@ void CAurTriangleBin::RenderGrassPolys(int nMaterial, const Vector& vCamera, Win
         return;
 
     float fAlpha = 0.0f;
-    float fFar = (maxgrass == 0) ? m_fFarRadiusSquared : 10000000.0f;
+    float fFar = m_fFarRadiusSquared;
+    if (!(maxgrass == 0))
+        fFar = 10000000.0f;
     float fNear = (maxgrass == 0) ? m_fNearRadiusSquared : 1000000.0f;
 
     if (m_minDistanceSquared < fNear) {
@@ -470,7 +472,9 @@ void CAurTriangleBin::RenderGrassPolys(int nMaterial, const Vector& vCamera, Win
     if (m_nMaterial != nMaterial)
         return;
 
-    float fFar = (maxgrass == 0) ? m_fFarRadiusSquared : 10000000.0f;
+    float fFar = m_fFarRadiusSquared;
+    if (!(maxgrass == 0))
+        fFar = 10000000.0f;
     float fNear = (maxgrass == 0) ? m_fNearRadiusSquared : 1000000.0f;
 
     float fAlpha;
@@ -663,9 +667,9 @@ void CAurTriangleBin::UpdateGrassForWind(WindManager* pWind)
     fWindScale = (fWindScale > 5.0f) ? 5.0f / fWindScale : 1.0f;
 
 #if KOTOR1 // K1: the spring factor is recomputed per moved blade, stiffness re-read each time
-    float fQuadSize = g_GrassInfo.m_pData[m_nMaterial].m_fQuadSize;
+    float fQuadSize = g_GrassInfo[m_nMaterial].m_fQuadSize;
 #else
-    float fSpring = fDelta * g_GrassInfo.m_pData[m_nMaterial].m_fQuadSize * grassstiffness;
+    float fSpring = fDelta * g_GrassInfo[m_nMaterial].m_fQuadSize * grassstiffness;
 #endif
 
     unsigned int nPos = 0;
@@ -688,9 +692,7 @@ void CAurTriangleBin::UpdateGrassForWind(WindManager* pWind)
         vSpringDist.y = vA.y - vC.y;
         vSpringDist.z = 0.0f;
 
-        vForceDirection.x = vWind.x + vSpringDist.x + vPoint.x;
-        vForceDirection.y = vWind.y + vSpringDist.y + vPoint.y;
-        vForceDirection.z = vWind.z + vSpringDist.z + vPoint.z;
+        vForceDirection = vWind + vSpringDist + vPoint;
 
         if (!vForceDirection.IsZero())
         {
@@ -725,28 +727,14 @@ extern Vector VectorMax(Vector a, Vector b);
 // Rotate v into world space by q, with the identity-quaternion fast path.
 static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v, const Quaternion& q)
 {
-    if (quaternionidentityoptimization == 0 || (q.w != 1.0f && q.w != -1.0f)) {
-        float x = q.x, y = q.y, z = q.z, w = q.w;
-        float xx = x * x, yy = y * y, zz = z * z;
-        float xy = x * y, xz = x * z, wx = x * w;
-        float yz = y * z, wy = y * w;
-        float wz = z * w;
-        Vector r;
-        float m00 = 1.0f - ((yy + zz) + (yy + zz));
-        float m01 = (xy - wz) + (xy - wz);
-        float m02 = (xz + wy) + (xz + wy);
-        float m10 = (xy + wz) + (xy + wz);
-        float m11 = 1.0f - ((xx + zz) + (xx + zz));
-        float m12 = (yz - wx) + (yz - wx);
-        float m20 = (xz - wy) + (xz - wy);
-        float m21 = (yz + wx) + (yz + wx);
-        float m22 = 1.0f - ((xx + yy) + (xx + yy));
-        r.x = v.x * m00 + v.y * m01 + v.z * m02;
-        r.y = v.x * m10 + v.y * m11 + v.z * m12;
-        r.z = v.x * m20 + v.y * m21 + v.z * m22;
-        return r;
-    }
-    return v;
+    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+        return v;
+    float x = q.x, y = q.y, z = q.z, w = q.w;
+    float xx = x * x, yy = y * y, zz = z * z;
+    float xy = x * y, xz = x * z, wx = x * w;
+    float yz = y * z, wy = y * w;
+    float wz = z * w;
+    return Vector((1.0f - ((yy + zz) + (yy + zz))) * v.x + ((xy - wz) + (xy - wz)) * v.y + ((xz + wy) + (xz + wy)) * v.z, ((xy + wz) + (xy + wz)) * v.x + (1.0f - ((xx + zz) + (xx + zz))) * v.y + ((yz - wx) + (yz - wx)) * v.z, ((xz - wy) + (xz - wy)) * v.x + ((yz + wx) + (yz + wx)) * v.y + (1.0f - ((xx + yy) + (xx + yy))) * v.z);
 }
 
 // Append the grass blades for one walkmesh face and fold the triangle into the bin bounds.
@@ -759,7 +747,7 @@ void CAurTriangleBin::AddTriangle(const MaxFace& face, PartTriMesh* pMesh, MdlNo
     if (m_nMaterial == -1) {
         m_nMaterial = face.m_nMaterial;
         AurTextureSetModeStatic();
-        m_pTexture = AurTextureGetReference(g_GrassInfo.m_pData[m_nMaterial].m_sName, 0);
+        m_pTexture = AurTextureGetReference(g_GrassInfo[m_nMaterial].m_sName, 0);
         AurTextureSetModeDynamic();
     }
 
@@ -788,9 +776,9 @@ void CAurTriangleBin::AddTriangle(const MaxFace& face, PartTriMesh* pMesh, MdlNo
     v1 = r1;
 
     Vector r2 = RotateVector(v2, qLocal);
-    r2.x += vTranslation.x;
-    r2.y += vTranslation.y;
     r2.z += vTranslation.z;
+    r2.y += vTranslation.y;
+    r2.x += vTranslation.x;
     v2 = r2;
 
     Vector e1 = v1 - v0;
@@ -798,7 +786,7 @@ void CAurTriangleBin::AddTriangle(const MaxFace& face, PartTriMesh* pMesh, MdlNo
     float fMag = magnitude(Vector(e1.y * e2.z - e1.z * e2.y,
                                   e1.z * e2.x - e1.x * e2.z,
                                   e1.x * e2.y - e1.y * e2.x));
-    int nCount = static_cast<int>(fMag * 0.5f * g_GrassInfo.m_pData[face.m_nMaterial].m_fDensity);
+    int nCount = static_cast<int>(fMag * 0.5f * g_GrassInfo[face.m_nMaterial].m_fDensity);
     if (nCount == 0)
         return;
 
@@ -862,7 +850,7 @@ void CAurTriangleBin::CreateArrays()
 
     for (int i = 0; i < nElements; i++) {
         static Vector v0, v1, v2;
-        CAurTriangleListElem& elem = m_elements.m_pData[i];
+        CAurTriangleListElem& elem = m_elements[i];
         Vector* pTri = reinterpret_cast<Vector*>(elem.m_vertexList.m_pData);
         v0.x = pTri[0].x;
         v0.y = pTri[0].y;
@@ -879,13 +867,19 @@ void CAurTriangleBin::CreateArrays()
             continue;
 
         srand_wincompatible(static_cast<int>(v0.x + v1.y + v2.z));
-        float fWidth = g_GrassInfo.m_pData[m_nMaterial].m_fQuadSize;
+        float fWidth = g_GrassInfo[m_nMaterial].m_fQuadSize;
         MaxFace* pFace = elem.m_pMaxFace;
         MdlNodeTriMesh* pTriMesh = elem.m_pPartMesh->m_pNode->AsMdlNodeTriMesh();
         if (nCount <= 0)
             continue;
 
         float fNegHalf = fWidth * -0.5f;
+        float fLmU = 0.0f;
+        float fLmV = 0.0f;
+        unsigned char nC0 = 0;
+        unsigned char nC1 = 0;
+        unsigned char nC2 = 0;
+        unsigned char nC3 = 127;
 
         for (int j = 0; j < nCount; j++) {
             float fHalf = fWidth * 0.5f;
@@ -903,13 +897,6 @@ void CAurTriangleBin::CreateArrays()
                 fR1 *= fSum;
                 fR2 *= fSum;
             }
-
-            float fLmU = 0.0f;
-            float fLmV = 0.0f;
-            unsigned char nC0 = 0;
-            unsigned char nC1 = 0;
-            unsigned char nC2 = 0;
-            unsigned char nC3 = 0;
 
             if (m_nFlags & kGrassLightmapped) {
                 // Per-vertex lightmap uv pair, blended with the barycentric weights.
@@ -948,7 +935,8 @@ void CAurTriangleBin::CreateArrays()
                 float fC3 = static_cast<float>(c0 >> 24) * fR0 +
                             static_cast<float>(c1 >> 24) * fR1 +
                             static_cast<float>(c2 >> 24) * fR2;
-                fC3 = fC3 < 255.0f ? fC3 : 255.0f;
+                if (!(fC3 < 255.0f))
+                    fC3 = 255.0f;
                 fC3 = fC3 > 0.0f ? fC3 : 0.0f;
                 nC0 = static_cast<unsigned char>(fC0);
                 nC1 = static_cast<unsigned char>(fC1);
@@ -957,7 +945,8 @@ void CAurTriangleBin::CreateArrays()
                 GLRender::UnlockPool(elem.m_pPartMesh->m_nColorPool);
             }
 
-            Vector vBase = v0 * fR0 + v1 * fR1 + v2 * fR2;
+            Vector vBase = v0 * fR0;
+            vBase = vBase + v1 * fR1 + v2 * fR2;
             Quaternion q;   // assigned from the axis-angle temporary, not constructed in place
             q = Quaternion(Vector(0.0f, 0.0f, 1.0f),
                            static_cast<float>(rand_wincompatible() % 10000) / 10000.0f * 2.0f * 3.1415927f);
@@ -966,9 +955,9 @@ void CAurTriangleBin::CreateArrays()
             float fStyle = static_cast<float>(rand_wincompatible() % 10000) / 10000.0f;
             int nStyle;
             for (nStyle = 0; nStyle < 4; nStyle++) {
-                if (fStyle < g_GrassInfo.m_pData[m_nMaterial].m_fProb[nStyle])
+                if (fStyle < g_GrassInfo[m_nMaterial].m_fProb[nStyle])
                     break;
-                fStyle -= g_GrassInfo.m_pData[m_nMaterial].m_fProb[nStyle];
+                fStyle -= g_GrassInfo[m_nMaterial].m_fProb[nStyle];
             }
             if (nStyle == 4)
                 nStyle = 0;
@@ -1109,7 +1098,7 @@ void CAurTriangleBin::CreateTriangleGrass(const Vector& v0, const Vector& v1, co
 {
     int j;
     srand_wincompatible(static_cast<int>(v0.x + v1.y + v2.z));
-    float fWidth = g_GrassInfo.m_pData[m_nMaterial].m_fQuadSize;
+    float fWidth = g_GrassInfo[m_nMaterial].m_fQuadSize;
     m_pGrassCursor = reinterpret_cast<char*>(pVerts);
 
     CAurTriangleListElem& elem = m_elements.m_pData[nElem];
@@ -1192,9 +1181,9 @@ void CAurTriangleBin::CreateTriangleGrass(const Vector& v0, const Vector& v1, co
         float fStyle = static_cast<float>(rand_wincompatible() % 10000) / 10000.0f;
         int nStyle;
         for (nStyle = 0; nStyle < 4; nStyle++) {
-            if (fStyle < g_GrassInfo.m_pData[m_nMaterial].m_fProb[nStyle])
+            if (fStyle < g_GrassInfo[m_nMaterial].m_fProb[nStyle])
                 break;
-            fStyle -= g_GrassInfo.m_pData[m_nMaterial].m_fProb[nStyle];
+            fStyle -= g_GrassInfo[m_nMaterial].m_fProb[nStyle];
         }
         if (nStyle == 4)
             nStyle = 0;

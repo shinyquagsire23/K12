@@ -172,28 +172,43 @@ int GetMiniGamePlayingType();
 
 static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v, const Quaternion& q)
 {
-    if (quaternionidentityoptimization == 0 || (q.w != 1.0f && q.w != -1.0f)) {
-        float x = q.x, y = q.y, z = q.z, w = q.w;
-        float xx = x * x, yy = y * y, zz = z * z;
-        float xy = x * y, xz = x * z, wx = x * w;
-        float yz = y * z, wy = y * w;
-        float wz = z * w;
-        Vector r;
-        float m00 = 1.0f - ((yy + zz) + (yy + zz));
-        float m01 = (xy - wz) + (xy - wz);
-        float m02 = (xz + wy) + (xz + wy);
-        float m10 = (xy + wz) + (xy + wz);
-        float m11 = 1.0f - ((xx + zz) + (xx + zz));
-        float m12 = (yz - wx) + (yz - wx);
-        float m20 = (xz - wy) + (xz - wy);
-        float m21 = (yz + wx) + (yz + wx);
-        float m22 = 1.0f - ((xx + yy) + (xx + yy));
-        r.x = v.x * m00 + v.y * m01 + v.z * m02;
-        r.y = v.x * m10 + v.y * m11 + v.z * m12;
-        r.z = v.x * m20 + v.y * m21 + v.z * m22;
-        return r;
-    }
-    return v;
+    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+        return v;
+    float x = q.x, y = q.y, z = q.z, w = q.w;
+    float xx = x * x, yy = y * y, zz = z * z;
+    float xy = x * y, xz = x * z, wx = x * w;
+    float yz = y * z, wy = y * w;
+    float wz = z * w;
+    Vector r;
+    float m00 = 1.0f - ((yy + zz) + (yy + zz));
+    float m01 = (xy - wz) + (xy - wz);
+    float m02 = (xz + wy) + (xz + wy);
+    float m10 = (xy + wz) + (xy + wz);
+    float m11 = 1.0f - ((xx + zz) + (xx + zz));
+    float m12 = (yz - wx) + (yz - wx);
+    float m20 = (xz - wy) + (xz - wy);
+    float m21 = (yz + wx) + (yz + wx);
+    float m22 = 1.0f - ((xx + yy) + (xx + yy));
+    r.x = m00 * v.x + m01 * v.y + m02 * v.z;
+    r.y = m10 * v.x + m11 * v.y + m12 * v.z;
+    r.z = m20 * v.x + m21 * v.y + m22 * v.z;
+    return r;
+}
+
+static inline __attribute__((always_inline)) Vector RotateVectorExpanded(const Vector& v, const Quaternion& q)
+{
+    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+        return v;
+    float x = q.x, y = q.y, z = q.z, w = q.w;
+    float xx = x * x, yy = y * y, zz = z * z;
+    float xy = x * y, xz = x * z, wx = x * w;
+    float yz = y * z, wy = y * w;
+    float wz = z * w;
+    Vector r;
+    r.x = (1.0f - ((yy + zz) + (yy + zz))) * v.x + ((xy - wz) + (xy - wz)) * v.y + ((xz + wy) + (xz + wy)) * v.z;
+    r.y = ((xy + wz) + (xy + wz)) * v.x + (1.0f - ((xx + zz) + (xx + zz))) * v.y + ((yz - wx) + (yz - wx)) * v.z;
+    r.z = ((xz - wy) + (xz - wy)) * v.x + ((yz + wx) + (yz + wx)) * v.y + (1.0f - ((xx + yy) + (xx + yy))) * v.z;
+    return r;
 }
 
 #if KOTOR1
@@ -792,7 +807,7 @@ int GobOutside(Gob* pGob, List<Plane>& planes)
     Vector vGobPos = pGob->m_vPosition;
     Vector vRef = vOutsideRef;
     float fDist = magnitude(vRef - (vGobPos
-                       + RotateVector(pGob->m_vMinSphereCenter, pGob->m_qOrientation)))
+                       + RotateVectorExpanded(pGob->m_vMinSphereCenter, pGob->m_qOrientation)))
                 - pGob->m_fMinSphereRadius;
 
 #ifdef K2_QOL_IMPROVEMENTS
@@ -836,7 +851,7 @@ int GobOutside(Gob* pGob, List<Plane>& planes)
             continue;
 
         Vector vSphere = pGob->m_vPosition
-            + RotateVector(pGob->m_vMinSphereCenter, pGob->m_qOrientation);
+            + RotateVectorExpanded(pGob->m_vMinSphereCenter, pGob->m_qOrientation);
         if (SphereAbovePlane(vSphere, pGob->m_fMinSphereRadius, planes.m_pData[i]) > 0.0f)
             return 1;
     }
@@ -979,6 +994,7 @@ void LightBins(BSPNode* pNode, void* pData)
 // LightNodeTile over the leaf's mesh list plus its bounding-box part.
 void LightNodeMeshes(BSPNode* pNode, void* pData)
 {
+    int m;
     nodedata* pNodeData = pNode->m_pNodeData;
 
     List<PartLight*> bucket;
@@ -989,11 +1005,11 @@ void LightNodeMeshes(BSPNode* pNode, void* pData)
     if (pNodeData->m_pPartAABB != 0)
         meshes.Add(pNodeData->m_pPartAABB);
 
-    for (int m = 0; m < meshes.m_count; m++) {
+    for (m = 0; m < meshes.m_count; m++) {
         bucket.m_count = 0;
         PartTriMesh* pMesh = meshes.m_pData[m];
         MdlNodeTriMesh* pTriMesh = pMesh->m_pNode->AsMdlNodeTriMesh();
-        Vector v = RotateVector(pTriMesh->m_vCentroid, pMesh->m_qLocalOrientation)
+        Vector v = RotateVectorExpanded(pTriMesh->m_vCentroid, pMesh->m_qLocalOrientation)
                    + pMesh->m_vLocalPosition;
 
         for (int j = 0; j < lights.m_count; j++) {
@@ -1027,16 +1043,17 @@ void LightNodeTile(BSPNode* pNode, void* pData)
     for (i = 0; i < pNodeData->m_pTileData->m_aParts.m_count; i++) {
         MdlNodeTriMesh* pTriMesh;
         PartTriMesh* pMesh = pNodeData->m_pTileData->m_aParts.m_pData[i]->AsPartTriMesh();
+        PartLight* pLight;
         if (pMesh == 0)
             continue;
 
         bucket.m_count = 0;
         pTriMesh = pMesh->m_pNode->AsMdlNodeTriMesh();
-        Vector v = RotateVector(pTriMesh->m_vCentroid, pMesh->m_qLocalOrientation)
+        Vector v = RotateVectorExpanded(pTriMesh->m_vCentroid, pMesh->m_qLocalOrientation)
                    + pMesh->m_vLocalPosition;
 
         for (j = 0; j < lights.m_count; j++) {
-            PartLight* pLight = lights.m_pData[j];
+            pLight = lights.m_pData[j];
             if (pLight->m_nIsDynamic != 0)
                 continue;
             if (equal(pLight->m_vLightColour, Vector(0.0f, 0.0f, 0.0f)))
@@ -1116,9 +1133,10 @@ void BSPCreateStaticProjections(Scene* pScene)
                 if (!pMdlNode->m_bShadow && !pMdlNode->m_bBeaming)
                     continue;
 
+                float fMax;
                 if (shadowcull == 1) {
                     Vector vSize = pMdlNode->m_vMax - pMdlNode->m_vMin;
-                    float fMax = vSize.y;
+                    fMax = vSize.y;
                     if (fMax < vSize.z)
                         fMax = vSize.z;
                     if (!(vSize.x < fMax))
@@ -1130,7 +1148,7 @@ void BSPCreateStaticProjections(Scene* pScene)
                     float fA = vSize.x, fB = vSize.y, fC = vSize.z, fT;
                     if (fB < fA) { fT = fA; fA = fB; fB = fT; }
                     if (fC < fB) { fT = fB; fB = fC; fC = fT; }
-                    if (fB < fA) { fT = fA; fA = fB; fB = fT; }
+                    if (fA > fB) { fT = fA; fA = fB; fB = fT; }
                     if (fC * fB < minshadowarea)
                         continue;
                 }
@@ -1323,6 +1341,7 @@ void AddLightToRooms(Scene* pScene, PartLight* pLight)
 // The emitter half of the room registration; a stationary emitter reuses its Gob's room.
 void AddEmitterToRooms(Scene* pScene, PartEmitter* pEmitter)
 {
+    int64_t i;
     if (pEmitter->m_pGob == 0)
         return;
 
@@ -1333,7 +1352,7 @@ void AddEmitterToRooms(Scene* pScene, PartEmitter* pEmitter)
         Gob* pGob = pEmitter->m_pGob;
         int nAdded = 0;
 
-        for (int64_t i = 0; i < pScene->m_rooms.m_count; i++) {
+        for (i = 0; i < pScene->m_rooms.m_count; i++) {
             CAurRoom* pRoom = pScene->m_rooms.m_pData[i];
             if (pGob->m_vPosition.x >= pRoom->m_bboxMin.x
                 && pGob->m_vPosition.y >= pRoom->m_bboxMin.y
@@ -1345,7 +1364,7 @@ void AddEmitterToRooms(Scene* pScene, PartEmitter* pEmitter)
         }
 
         if (nAdded == 0) {
-            for (int64_t i = 0; i < pScene->m_rooms.m_count; i++)
+            for (i = 0; i < pScene->m_rooms.m_count; i++)
                 pScene->m_rooms.m_pData[i]->m_pNodeData->AddMovingEmitter(pEmitter);
         }
     }
@@ -1359,7 +1378,7 @@ void AddObjectToRooms(Scene* pScene, Gob* pGob)
         vWorldPos = pGob->m_vPosition;
     } else {
         vWorldPos = pGob->m_vPosition
-                    + RotateVector((pGob->m_vBoundingBoxMin + pGob->m_vBoundingBoxMax) * 0.5f, pGob->m_qOrientation);
+                    + RotateVectorExpanded((pGob->m_vBoundingBoxMin + pGob->m_vBoundingBoxMax) * 0.5f, pGob->m_qOrientation);
     }
 
     int nAdded = 0;
@@ -1387,7 +1406,6 @@ void AddObjectToRooms(Scene* pScene, Gob* pGob)
 // Publishes a room's light set, setup lights by colour and flare lights by colour shifts.
 void LightManager::CollectLightsForGivenRoom(CAurRoom* pRoom)
 {
-    int r;
     m_setupLights.m_count = 0;
     m_lensFlareLights.m_count = 0;
 
@@ -1399,7 +1417,7 @@ void LightManager::CollectLightsForGivenRoom(CAurRoom* pRoom)
         rooms = currentscene->m_rooms;
     }
 
-    for (r = 0; r < rooms.m_count; r++) {
+    for (int r = 0; r < rooms.m_count; r++) {
         nodedata* pNodeData = rooms.m_pData[r]->m_pNodeData;
 
         for (int i = 0; i < pNodeData->m_lights.m_count; i++) {
@@ -1472,9 +1490,10 @@ void LightPartTriMesh(PartTriMesh* pPart, List<PartLight*> lights, Scene* pScene
 
     unsigned int* pColors = static_cast<unsigned int*>(GLRender::LockPool(pPart->m_nColorPool, 0, 0, 1));
     unsigned char* pVerts = static_cast<unsigned char*>(GLRender::LockPool(pNode->m_pTree->AsModel()->m_nPool,
-                                                               0, 0, 16)) + pNode->m_nGeomBase;
+                                                               0, 0, 16)) + static_cast<unsigned int>(pNode->m_nGeomBase);
 
     for (int i = 0; i < static_cast<short>(pNode->m_nVertexCount); i++) {
+        PartLight* pLight;
         unsigned char* pVertex = pVerts + pNode->m_nVertexStride * i;
         Vector r1 = RotateVector(*reinterpret_cast<Vector*>(pVertex + pNode->m_nVertexOfs), q) + vWorldPos;
         Vector r2 = RotateVector(*reinterpret_cast<Vector*>(pVertex + pNode->m_nNormalOfs), q);
@@ -1487,7 +1506,7 @@ void LightPartTriMesh(PartTriMesh* pPart, List<PartLight*> lights, Scene* pScene
             accumulator = pPart->m_vSelfIllumColor;
 
         for (int j = 0; j < lights.m_count; j++) {
-            PartLight* pLight = lights.m_pData[j];
+            pLight = lights.m_pData[j];
             if (pLight->m_fLightRadius == 0.0f)
                 continue;
 
@@ -1513,9 +1532,7 @@ void LightPartTriMesh(PartTriMesh* pPart, List<PartLight*> lights, Scene* pScene
             }
 
             float fScale = fAtten * fLambert;
-            accumulator.x += pNormal->x * (pLight->m_vLightColour.x * fScale);
-            accumulator.y += pNormal->y * (pLight->m_vLightColour.y * fScale);
-            accumulator.z += pNormal->z * (pLight->m_vLightColour.z * fScale);
+            accumulator = accumulator + Vector(pNormal->x * (pLight->m_vLightColour.x * fScale), pNormal->y * (pLight->m_vLightColour.y * fScale), pNormal->z * (pLight->m_vLightColour.z * fScale));
         }
 
         if (pNode->m_nColorOfs != -1) {
@@ -1812,7 +1829,10 @@ void ManageSceneBSP(Scene* pScene)
     CollectActiveRooms(pScene, rooms);
 
     if (pScene->m_rooms.m_count != 0) {
-        if (pScene->m_bHasBins) {
+#if !KOTOR1  // K1 has no m_bHasBins gate: it collects and processes the bins of every roomed scene
+        if (pScene->m_bHasBins)
+#endif
+        {
 #if KOTOR1  // the K1 image keeps the count guard; the K2 one does not
             if (rooms.m_count > 0)
 #endif
@@ -1944,11 +1964,7 @@ void ManageSceneBSP(Scene* pScene)
                                 FadePlaneList(CurrentCamera), ProcessParts, pScene);
     }
 
-#if KOTOR1
-    pLightManager->PrioritizeLights(pScene->m_vSceneFocus, 1);
-#else
     pScene->m_pLightManager->PrioritizeLights(pScene->m_vSceneFocus, 1);
-#endif
 
     countlights = 0;
     for (int64_t i = 0; i < pScene->m_pLightManager->m_enabledLights.m_count; i++) {
@@ -1961,37 +1977,41 @@ void ManageSceneBSP(Scene* pScene)
         if (pGob->m_pModel == 0)
             continue;
 
-        if (pScene->m_rooms.m_count == 0) {
-            gobbucket.Add(pGob);
+        if (pScene->m_rooms.m_count != 0)
+        {
+            if (pGob->IsInViewVolume() || (pGob->m_pModel->m_nFlags & Model::kModelAmbient) != 0 || pGob->IsAlwaysRendering()) {
+#if !KOTOR1  // K1 has no hologram bucket
+                if (pGob->IsHologramEnabled()) {
+                    g_listHologramBucket.Add(pGob);
+                    continue;
+                }
+#endif
+
+                if (pGob->IsForcePushDistortion()) {
+                    g_listForcePushBucket.Add(pGob);
+#if KOTOR1
+                } else if ((pGob->m_pModel->m_nFlags & Model::kModelLightsaber) != 0) {
+#else
+                } else if (pGob->m_pModel != 0 && (pGob->m_pModel->m_nFlags & Model::kModelLightsaber) != 0) {
+#endif
+                    // A null model falls to gobbucket, not to this test.
+#ifdef K2_MOBILE_OPT   // the mobile port drops a blade past 15 m; the PC lineage draws every one
+                    Vector vCenter = RotateVector(pGob->m_vMinSphereCenter, pGob->m_qOrientation)
+                                     + pGob->m_vPosition;
+                    float fDist = magnitude(vOutsideRef - vCenter) - pGob->m_fMinSphereRadius;
+                    if (!(fDist > fBladeDistThreshold
+                          && pGob->m_fMinSphereRadius / fDist < fBladeRadiusMinRatio))
+#endif
+                        g_listLightsaberBucket.Add(pGob);
+                } else {
+                    gobbucket.Add(pGob);
+                }
+            } else {
+                pGob->m_nVisible = 1;
+            }
             continue;
         }
-
-        if (pGob->IsInViewVolume() || (pGob->m_pModel->m_nFlags & Model::kModelAmbient) != 0 || pGob->IsAlwaysRendering()) {
-#if !KOTOR1  // K1 has no hologram bucket
-            if (pGob->IsHologramEnabled()) {
-                g_listHologramBucket.Add(pGob);
-                continue;
-            }
-#endif
-
-            if (pGob->IsForcePushDistortion()) {
-                g_listForcePushBucket.Add(pGob);
-            } else if (pGob->m_pModel != 0 && (pGob->m_pModel->m_nFlags & Model::kModelLightsaber) != 0) {
-                // A null model falls to gobbucket, not to this test.
-#ifdef K2_MOBILE_OPT   // the mobile port drops a blade past 15 m; the PC lineage draws every one
-                Vector vCenter = RotateVector(pGob->m_vMinSphereCenter, pGob->m_qOrientation)
-                                 + pGob->m_vPosition;
-                float fDist = magnitude(vOutsideRef - vCenter) - pGob->m_fMinSphereRadius;
-                if (!(fDist > fBladeDistThreshold
-                      && pGob->m_fMinSphereRadius / fDist < fBladeRadiusMinRatio))
-#endif
-                    g_listLightsaberBucket.Add(pGob);
-            } else {
-                gobbucket.Add(pGob);
-            }
-        } else {
-            pGob->m_nVisible = 1;
-        }
+        gobbucket.Add(pGob);
     }
 
     // Close the frame.

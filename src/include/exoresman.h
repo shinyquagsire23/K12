@@ -158,7 +158,7 @@ public:
 
     // The two WipeDirectory forwarders, whose constant argument slots are genuinely ordered
     // differently from each other.
-    void NukeDirectory(const CExoString& path, int a, int b);
+    int  NukeDirectory(const CExoString& path, int a, int b);
     int  CleanDirectory(const CExoString& path, int a, int b);
 
     int  SpaceUsedBySaveGames();
@@ -226,7 +226,7 @@ public:
 
     void FreeResourceData(CRes* pRes);
     bool Malloc(CRes* pRes);
-    bool Request(CRes* pRes);
+    int  Request(CRes* pRes);
 
     // Returns 0 for a null or unowned resource, otherwise the decremented holder count.
     int  ReleaseResObject(CRes* pRes);

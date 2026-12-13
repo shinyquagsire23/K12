@@ -225,9 +225,16 @@ void CSWGuiQuickPanel::SetState(int nState)
     // K1 recolours only the current row, in yellow; the others keep their colours.
     m_nState = nState;
 
-    const Vector& vBack = nState == 0 ? CGuiInGame::DISABLED_TEXT : CGuiInGame::COLOR_BLUE;
-    m_btnBack.SetEnabled(nState != 0);
-    m_btnBack.m_text.m_params.SetColor(vBack);
+    if (nState == 0)
+    {
+        m_btnBack.SetEnabled(0);
+        m_btnBack.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
+    }
+    else
+    {
+        m_btnBack.SetEnabled(1);
+        m_btnBack.m_text.m_params.SetColor(CGuiInGame::COLOR_BLUE);
+    }
 
     for (i = 0; i < 3; i++)
     {
@@ -255,9 +262,16 @@ void CSWGuiQuickPanel::SetState(int nState)
 #else
     m_nState = nState;
 
-    m_btnBack.SetEnabled(nState != 0);
-    m_btnBack.m_text.m_params.SetColor(nState == 0 ? CGuiInGame::DISABLED_TEXT
-                                                   : CGuiInGame::COLOR_NEW_TEXT);
+    if (nState == 0)
+    {
+        m_btnBack.SetEnabled(0);
+        m_btnBack.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
+    }
+    else
+    {
+        m_btnBack.SetEnabled(1);
+        m_btnBack.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
+    }
 
     for (i = 0; i < 3; i++)
     {

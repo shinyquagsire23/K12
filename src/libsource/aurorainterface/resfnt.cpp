@@ -162,8 +162,9 @@ int CResFNT::ReadColorMappedRLETGA()
     unsigned int dstPos = 0;
     unsigned int srcPos = 0;
     while (dstPos < m_tgaSize) {
-        unsigned char ctrl = src[srcPos++];
+        unsigned char ctrl = src[srcPos];
         unsigned int newPos = dstPos + (ctrl & RLE_COUNT_MASK) + 1;
+        srcPos++;
 #ifdef K2_FIX_ENGINE_BUGS
         if (newPos > m_tgaSize)   // a final packet longer than the image
             newPos = m_tgaSize;
@@ -190,7 +191,52 @@ int CResFNT::ReadUnmappedRLETGA()
     m_pTGAData = new unsigned char[size];
     HeaderTGA* h = static_cast<HeaderTGA*>(m_pTGAHeader);
 
-    if (h->nBitsPerPixel == 24) {
+    if (h->nBitsPerPixel != 24) {
+        if (h->nBitsPerPixel == 32) {
+            unsigned int dstPos = 0;
+            unsigned int srcPos = 0;
+            while (dstPos < m_tgaSize) {
+                // The control byte's own position is kept here, unlike the 24-bit arm which steps
+                // past it: the pixel bytes are at ctrl+1..+4, a run packet is 5 bytes and a
+                // literal is 1 + 4*count.
+                unsigned char ctrl = src[srcPos];
+                unsigned int newPos = dstPos + 4 * ((ctrl & RLE_COUNT_MASK) + 1);
+    #ifdef K2_FIX_ENGINE_BUGS
+                if (newPos > m_tgaSize)   // a final packet longer than the image
+                    newPos = m_tgaSize;
+    #endif
+                if (ctrl & RLE_RUN_FLAG) {
+                    while (dstPos < newPos) {
+    #ifdef K2_FIX_ENGINE_BUGS
+                        K2_ASSUME(dstPos + 3 < size);   // dstPos and the clamped newPos are whole pixels
+    #endif
+                        static_cast<unsigned char*>(m_pTGAData)[dstPos] = src[srcPos + 1];
+                        static_cast<unsigned char*>(m_pTGAData)[dstPos + 1] = src[srcPos + 2];
+                        static_cast<unsigned char*>(m_pTGAData)[dstPos + 2] = src[srcPos + 3];
+                        static_cast<unsigned char*>(m_pTGAData)[dstPos + 3] = src[srcPos + 4];
+                        dstPos += 4;
+                    }
+                    srcPos += 5;
+                } else {
+                    unsigned int nIdx = 0;
+                    while (dstPos + nIdx < newPos) {
+    #ifdef K2_FIX_ENGINE_BUGS
+                        K2_ASSUME(dstPos + nIdx + 3 < size);   // dstPos, nIdx and the clamped newPos are whole pixels
+    #endif
+                        static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx] = src[srcPos + nIdx + 1];
+                        static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx + 1] = src[srcPos + nIdx + 2];
+                        static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx + 2] = src[srcPos + nIdx + 3];
+                        static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx + 3] = src[srcPos + nIdx + 4];
+                        nIdx += 4;
+                    }
+                    dstPos += nIdx;
+                    srcPos += nIdx + 1;
+                }
+            }
+        } else {
+            return 0;
+        }
+    } else {
         unsigned int dstPos = 0;
         unsigned int srcPos = 0;
         while (dstPos < m_tgaSize) {
@@ -224,49 +270,6 @@ int CResFNT::ReadUnmappedRLETGA()
                 }
             }
         }
-    } else if (h->nBitsPerPixel == 32) {
-        unsigned int dstPos = 0;
-        unsigned int srcPos = 0;
-        while (dstPos < m_tgaSize) {
-            // The control byte's own position is kept here, unlike the 24-bit arm which steps
-            // past it: the pixel bytes are at ctrl+1..+4, a run packet is 5 bytes and a
-            // literal is 1 + 4*count.
-            unsigned char ctrl = src[srcPos];
-            unsigned int newPos = dstPos + 4 * ((ctrl & RLE_COUNT_MASK) + 1);
-#ifdef K2_FIX_ENGINE_BUGS
-            if (newPos > m_tgaSize)   // a final packet longer than the image
-                newPos = m_tgaSize;
-#endif
-            if (ctrl & RLE_RUN_FLAG) {
-                while (dstPos < newPos) {
-#ifdef K2_FIX_ENGINE_BUGS
-                    K2_ASSUME(dstPos + 3 < size);   // dstPos and the clamped newPos are whole pixels
-#endif
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos] = src[srcPos + 1];
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos + 1] = src[srcPos + 2];
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos + 2] = src[srcPos + 3];
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos + 3] = src[srcPos + 4];
-                    dstPos += 4;
-                }
-                srcPos += 5;
-            } else {
-                unsigned int nIdx = 0;
-                while (dstPos + nIdx < newPos) {
-#ifdef K2_FIX_ENGINE_BUGS
-                    K2_ASSUME(dstPos + nIdx + 3 < size);   // dstPos, nIdx and the clamped newPos are whole pixels
-#endif
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx] = src[srcPos + nIdx + 1];
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx + 1] = src[srcPos + nIdx + 2];
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx + 2] = src[srcPos + nIdx + 3];
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx + 3] = src[srcPos + nIdx + 4];
-                    nIdx += 4;
-                }
-                dstPos += nIdx;
-                srcPos += nIdx + 1;
-            }
-        }
-    } else {
-        return 0;
     }
 
     m_bTGADataOwned = 1;

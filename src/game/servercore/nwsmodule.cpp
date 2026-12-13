@@ -120,8 +120,9 @@ CSWSModule::CSWSModule(const CExoString& sName, int bRequest, int nUnused)
     m_lastUpdateTod = 0;
     sTag = CExoString("CURRENTGAME:") + sName;
     m_sModuleResourceName = sTag;
-    m_nUserDefinedEventNumber = 0;
+    m_oidEquippedItem = OBJECT_INVALID;
     m_bModuleUpdateTurn = 1;
+    m_nUserDefinedEventNumber = 0;
     m_nRestEventType = 0;
     m_oidRestingPlayer = OBJECT_INVALID;
     m_oidLevelUpPlayer = OBJECT_INVALID;
@@ -130,7 +131,6 @@ CSWSModule::CSWSModule(const CExoString& sName, int bRequest, int nUnused)
     m_oidItemActivateTarget = OBJECT_INVALID;
     m_oidItemActivateTargetObject = OBJECT_INVALID;
     m_oidReserved1 = OBJECT_INVALID;
-    m_oidEquippedItem = OBJECT_INVALID;
     m_oidEnteringClient = CGameObjectArray::INVALIDOBJID;
     m_oidLeavingClient = CGameObjectArray::INVALIDOBJID;
     m_oidAcquiredItem = CGameObjectArray::INVALIDOBJID;
@@ -145,14 +145,14 @@ CSWSModule::CSWSModule(const CExoString& sName, int bRequest, int nUnused)
     m_sNWMResName = "";
     m_bIsSaveGame = 0;
     AddModuleResources(m_sModuleResourceName);
+    m_nStartHour = 0;
+    m_nStartDay = 1;
+    m_nXPScale = 10;
+    m_nStartMonth = 1;
+    m_nDuskHour = 0;
+    m_nDawnHour = 0;
     m_nCheatValue = 2;
     m_nMinutesPerHour = 5;
-    m_nDawnHour = 0;
-    m_nDuskHour = 0;
-    m_nStartMonth = 1;
-    m_nXPScale = 10;
-    m_nStartDay = 1;
-    m_nStartHour = 0;
     m_nLastCalendarYear = CWorldTimer::DEFAULT_YEAR;
     m_nLastCalendarMonth = 1;
     m_nLastCalendarDay = 1;
@@ -169,8 +169,8 @@ CSWSModule::CSWSModule(const CExoString& sName, int bRequest, int nUnused)
     g_pAppManager->m_pServerExoApp->GetObjectArray()->AddInternalObject(m_objectId, this, 0);
     g_pAppManager->m_pServerExoApp->GetWorldTimer()->GetWorldTime(&m_nLastTimeDay, &m_nLastTimeTod);
     m_sTag = "";
-    m_pCachedArea = 0;
     m_nTableCount = -1;
+    m_pCachedArea = 0;
     m_cachedAreaId = OBJECT_INVALID;
 }
 
@@ -201,8 +201,10 @@ CSWSModule::~CSWSModule()
 
     delete m_pEntryInfo;
     delete m_pModuleID;
-    delete m_pAreaMap;
-    m_pAreaMap = 0;
+    if (m_pAreaMap != 0) {
+        delete m_pAreaMap;
+        m_pAreaMap = 0;
+    }
 
     g_pAppManager->m_pServerExoApp->GetObjectArray()->Delete(m_objectId);
     g_pAppManager->m_pServerExoApp->ClearLastModuleFound();
@@ -308,8 +310,8 @@ int CSWSModule::ComputeInterAreaPath(CPathfindInformation* pPathInfo)
     pPathInfo->m_paInterAreaIds = new unsigned long long[10];
     pPathInfo->m_paInterAreaTransitionIds = new unsigned long long[9];
     pPathInfo->m_bInterAreaPathFound = 0;
-    int i = 1;
     bool bOk = true;
+    int i = 1;
     while (bOk) {
         unsigned long long* pIds = pPathInfo->m_paInterAreaIds;
         pIds[0] = pPathInfo->m_oidStartArea;
@@ -374,7 +376,6 @@ void CSWSModule::SetIntraAreaGoal(CPathfindInformation* pPathInfo)
 // success; otherwise every successor transition is tried in turn.
 int CSWSModule::InterAreaDFS(int nFrom, int nDepth, CPathfindInformation* pPathInfo)
 {
-    unsigned int i;
     if (pPathInfo->m_paInterAreaIds[nFrom] == pPathInfo->m_oidGoalArea) {
         pPathInfo->m_nInterAreaCount = nFrom + 1;
         return 1;
@@ -388,8 +389,9 @@ int CSWSModule::InterAreaDFS(int nFrom, int nDepth, CPathfindInformation* pPathI
     unsigned long long* paSuccessors = paGenerated;
 
     int nResult = 0;
-    if (nSuccessors >= 1) {
-        for (i = 0; i < static_cast<unsigned int>(nSuccessors); i++) {
+    {
+        for (int i = 0; i < nSuccessors; i++) {
+            CSWSTrigger* pTrigger;
             pPathInfo->m_paInterAreaTransitionIds[nFrom] = paSuccessors[i];
 
             CGameObject* pGameObject;
@@ -399,7 +401,7 @@ int CSWSModule::InterAreaDFS(int nFrom, int nDepth, CPathfindInformation* pPathI
 
             CSWSArea* pArea;
             if (pGameObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER) {
-                CSWSTrigger* pTrigger = pGameObject->AsSWSTrigger();
+                pTrigger = pGameObject->AsSWSTrigger();
                 if (pTrigger->m_bAreaTransition == 0)
                     continue;
                 if (pObjectArray->GetGameObject(pTrigger->GetTargetArea(), &pGameObject)
@@ -408,6 +410,11 @@ int CSWSModule::InterAreaDFS(int nFrom, int nDepth, CPathfindInformation* pPathI
                 pArea = pGameObject->AsSWSArea();
                 if (pArea == 0)
                     continue;
+                pPathInfo->m_paInterAreaIds[nFrom + 1] = pArea->m_objectId;
+                if (InterAreaDFS(nFrom + 1, nDepth, pPathInfo) == 1) {
+                    nResult = 1;
+                    break;
+                }
             } else if (pGameObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR) {
                 CSWSDoor* pDoor = pGameObject->AsSWSDoor();
                 if (pDoor == 0)
@@ -420,15 +427,15 @@ int CSWSModule::InterAreaDFS(int nFrom, int nDepth, CPathfindInformation* pPathI
                 pArea = static_cast<CSWSArea*>(pLinkedDoor->GetArea());
                 if (pArea == 0)
                     continue;
+                pPathInfo->m_paInterAreaIds[nFrom + 1] = pArea->m_objectId;
+                if (InterAreaDFS(nFrom + 1, nDepth, pPathInfo) == 1) {
+                    nResult = 1;
+                    break;
+                }
             } else {
                 continue;
             }
 
-            pPathInfo->m_paInterAreaIds[nFrom + 1] = pArea->m_objectId;
-            if (InterAreaDFS(nFrom + 1, nDepth, pPathInfo) == 1) {
-                nResult = 1;
-                break;
-            }
         }
     }
 
@@ -584,8 +591,8 @@ int CSWSModule::PlotPath(CPathfindInformation* pPathInfo, unsigned int nPathId)
 // arg-different probe.
 unsigned int CSWSModule::PlotPathInArea(CPathfindInformation* pPathInfo, unsigned int nTimeOut)
 {
-    float fHitFraction = pPathInfo->m_fPersonalSpace;
     float fRadius = pPathInfo->m_fHeight;
+    float fHitFraction = pPathInfo->m_fPersonalSpace;
     float fFromX = pPathInfo->m_vStartPoint.x;
     float fFromY = pPathInfo->m_vStartPoint.y;
     float fToX = pPathInfo->m_goal.m_vPoint.x;
@@ -655,8 +662,7 @@ unsigned int CSWSModule::PlotPathInArea(CPathfindInformation* pPathInfo, unsigne
             Vector vFound(0.0f, 0.0f, 0.0f);
 
             nResult = 0;
-            do
-            {
+            while (fStep > 0.005f) {
                 Vector vTest(fFromX + fDx * fT, fFromY + fDy * fT, 0.0f);
 
                 if (pArea->TestDirectLine(Vector(fFromX, fFromY, 0.0f), vTest, fHitFraction,
@@ -672,7 +678,6 @@ unsigned int CSWSModule::PlotPathInArea(CPathfindInformation* pPathInfo, unsigne
                 }
                 fStep *= 0.5f;
             }
-            while (fStep > 0.005f);
 
             if (nResult == 1)
             {
@@ -744,7 +749,7 @@ unsigned int CSWSModule::PlotPathInArea(CPathfindInformation* pPathInfo, unsigne
             if (RenderAi)
                 g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(pPathInfo->m_oidCreature);
 
-            if (nResult == CSWSObject::ACTION_IN_PROGRESS && pPathInfo->m_nPlotInAreaPasses > 100)
+            if (pPathInfo->m_nPlotInAreaPasses > 100 && nResult == CSWSObject::ACTION_IN_PROGRESS)
                 nResult = CSWSObject::ACTION_FAILED;
         }
         else
@@ -769,7 +774,8 @@ unsigned int CSWSModule::PlotPathInArea(CPathfindInformation* pPathInfo, unsigne
 
             if (nLineCode != -1)
             {
-                Vector vDelta = vTest - Vector(fFromX2, fFromY2, 0.0f);
+                Vector vDelta = vTest;
+                vDelta = vDelta - Vector(fFromX2, fFromY2, 0.0f);
                 do
                 {
                     vTest = Vector(fFromX2, fFromY2, 0.0f) + vDelta * fT;
@@ -823,8 +829,7 @@ unsigned int CSWSModule::PlotPathInArea(CPathfindInformation* pPathInfo, unsigne
             }
 
             pPathInfo->m_paWayPoints = paNew;
-            if (paOld != 0)
-                operator delete[](paOld);
+            delete[] paOld;
             pPathInfo->m_bPointsReversed = 0;
             pPathInfo->FlipStartEndPoints();
         }
@@ -1862,15 +1867,15 @@ void CSWSModule::RemoveModuleResources(const CExoString& sModule)
     }
     else if (g_pExoResMan->Exists(CResRef(sStem + CExoString("_s")), RESTYPE_RIM, static_cast<unsigned int*>(0)))
     {
-        if (nDownloaded != 0)
+        if (nDownloaded == 0)
+        {
+            g_pExoResMan->RemoveResourceImageFile(CExoString("MODULES:") + sStem + CExoString("_s"));
+        }
+        else
         {
             CExoString sLive;
             sLive.Format(const_cast<char*>("LIVE%d:MODULES\\"), nDownloaded);
             g_pExoResMan->RemoveResourceImageFile(sLive + sStem);
-        }
-        else
-        {
-            g_pExoResMan->RemoveResourceImageFile(CExoString("MODULES:") + sStem + CExoString("_s"));
         }
     }
     g_pExoResMan->RemoveResourceDirectory(CExoString("MODULES:"));
@@ -2699,6 +2704,8 @@ int CSWSModule::SaveModuleIFOStart(CResGFF* pGFF, CResStruct* pStruct)
     g_pAppManager->m_pLoadGameErrorInfo->m_loadBar.m_progress = 1;
     pGFF->AddList(&list, pStruct, const_cast<char*>("Mod_Tokens"));
     if (g_pTlkTable->m_nCustomTokenCount != 0)
+    {
+    }
     {
         for (uint64_t i = 0; i < static_cast<uint64_t>(g_pTlkTable->m_nCustomTokenCount); i++)
         {

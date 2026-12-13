@@ -104,12 +104,10 @@ int CExoIniInternal::ReadIniEntry(CExoString& result, const CExoString& fileName
 #else
         fclose(f);
 #endif
-        if (m_sections.m_pInternal->m_pHead == 0)
-            return 0;
     }
 
-    CFileSection* pSection = m_sections.m_pInternal->m_pHead ? static_cast<CFileSection*>(m_sections.m_pInternal->m_pHead->m_pData) : 0;
-    CExoLinkedListNode* secPos = m_sections.m_pInternal->m_pHead;
+    CFileSection* pSection = m_sections.GetHead();
+    CExoLinkedListNode* secPos = m_sections.GetHeadPos();
     while (pSection != 0) {
         const char* line = pSection->m_line.CStr();
         __strcpy_chk(lineBuf, line, INI_LINE_SIZE);
@@ -119,32 +117,29 @@ int CExoIniInternal::ReadIniEntry(CExoString& result, const CExoString& fileName
         char* pStart = __strchr_chk(lineBuf, '[', INI_LINE_SIZE);
         if (!pStart)
             pStart = lineBuf;
-        if (strcmp(pStart + 1, sectionBuf) == 0) {
-            CExoLinkedListNode* entPos = pSection->m_keys.m_pInternal->m_pHead;
-            if (entPos == 0 || entPos->m_pData == 0)
-                return 0;
-            CFileKey* pEntry = static_cast<CFileKey*>(entPos->m_pData);
-            while (pEntry != 0) {
-                const char* entryLine = pEntry->m_line.CStr();
-                __strcpy_chk(lineBuf, entryLine, INI_LINE_SIZE);
-                char* pEq = __strchr_chk(lineBuf, '=', INI_LINE_SIZE);
-                if (pEq)
-                    *pEq = 0;
-                if (strcmp(lineBuf, keyBuf) == 0) {
-                    const char* fullLine = pEntry->m_line.CStr();
-                    const char* pRealEq = strchr(fullLine, '=');
-                    result = pRealEq + 1;
-                    // sic: an unnamed temporary, destroyed before the comparison runs.
-                    if (result.Right(1) == "\n") {
-                        result = result.Left(result.GetLength() - 1);
-                    }
-                    return 1;
-                }
-                pEntry = pSection->m_keys.GetNext(entPos);
+        if (strcmp(pStart + 1, sectionBuf) == 0)
+            break;
+        pSection = m_sections.GetNext(secPos);
+    }
+    if (pSection == 0)
+        return 0;
+    CFileKey* pEntry = pSection->m_keys.GetHead();
+    for (CExoLinkedListNode* entPos = pSection->m_keys.GetHeadPos(); pEntry != 0; pEntry = pSection->m_keys.GetNext(entPos)) {
+        const char* entryLine = pEntry->m_line.CStr();
+        __strcpy_chk(lineBuf, entryLine, INI_LINE_SIZE);
+        char* pEq = __strchr_chk(lineBuf, '=', INI_LINE_SIZE);
+        if (pEq)
+            *pEq = 0;
+        if (strcmp(lineBuf, keyBuf) == 0) {
+            const char* fullLine = pEntry->m_line.CStr();
+            const char* pRealEq = strchr(fullLine, '=');
+            result = pRealEq + 1;
+            // sic: an unnamed temporary, destroyed before the comparison runs.
+            if (result.Right(1) == "\n") {
+                result = result.Left(result.GetLength() - 1);
             }
-            return 0;
+            return 1;
         }
-        pSection = static_cast<CFileSection*>(m_sections.GetNext(secPos));
     }
     return 0;
 }
@@ -208,8 +203,8 @@ int CExoIniInternal::WriteIniEntry(const CExoString& value, const CExoString& fi
 #endif
     }
 
-    CFileSection* pSection = m_sections.m_pInternal->m_pHead ? static_cast<CFileSection*>(m_sections.m_pInternal->m_pHead->m_pData) : 0;
-    CExoLinkedListNode* secPos = m_sections.m_pInternal->m_pHead;
+    CFileSection* pSection = m_sections.GetHead();
+    CExoLinkedListNode* secPos = m_sections.GetHeadPos();
     char lineBuf[INI_LINE_SIZE];
     while (pSection != 0) {
         const char* line = pSection->m_line.CStr();
@@ -221,8 +216,8 @@ int CExoIniInternal::WriteIniEntry(const CExoString& value, const CExoString& fi
         if (!pStart)
             pStart = lineBuf;
         if (strcmp(pStart + 1, keyBuf) == 0) {
-            CExoLinkedListNode* entPos = pSection->m_keys.m_pInternal->m_pHead;
-            CFileKey* pEntry = entPos ? static_cast<CFileKey*>(entPos->m_pData) : 0;
+            CFileKey* pEntry = pSection->m_keys.GetHead();
+            CExoLinkedListNode* entPos = pSection->m_keys.GetHeadPos();
             while (pEntry != 0) {
                 const char* entryLine = pEntry->m_line.CStr();
                 __strcpy_chk(lineBuf, entryLine, INI_LINE_SIZE);
@@ -285,12 +280,12 @@ write_out:
             msg.CStr();
             return 0;
         }
-        CExoLinkedListNode* wSecPos = m_sections.m_pInternal->m_pHead;
-        CFileSection* wSection = wSecPos ? static_cast<CFileSection*>(wSecPos->m_pData) : 0;
+        CFileSection* wSection = m_sections.GetHead();
+        CExoLinkedListNode* wSecPos = m_sections.GetHeadPos();
         while (wSection != 0) {
             fputs(wSection->m_line.CStr(), f);
-            CExoLinkedListNode* wEntPos = wSection->m_keys.m_pInternal->m_pHead;
-            CFileKey* wEntry = wEntPos ? static_cast<CFileKey*>(wEntPos->m_pData) : 0;
+            CFileKey* wEntry = wSection->m_keys.GetHead();
+            CExoLinkedListNode* wEntPos = wSection->m_keys.GetHeadPos();
             while (wEntry != 0) {
                 fputs(wEntry->m_line.CStr(), f);
                 wEntry = wSection->m_keys.GetNext(wEntPos);

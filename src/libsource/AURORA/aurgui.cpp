@@ -541,9 +541,9 @@ void AurGUICloseViewport() {
 
     short nViewport = --CAurGUIDraw::cm_nCurrentViewport;
     const CAurGUIDraw::Viewport& viewport = CAurGUIDraw::cm_nViewportStack[nViewport];
-    int nBottom = CAurGUIDraw::cm_nViewportStack[0].nHeight - viewport.nY - viewport.nHeight;
 
-    ASLgl::glViewport(viewport.nX, nBottom, viewport.nWidth, viewport.nHeight);
+    ASLgl::glViewport(viewport.nX, CAurGUIDraw::cm_nViewportStack[0].nHeight - viewport.nY - viewport.nHeight,
+                      viewport.nWidth, viewport.nHeight);
 
     if (CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].bBlend)
         GLRender::Enable(Aurora::kCapDepthTest);
@@ -563,13 +563,14 @@ void CAurGUIStringInternal::DrawBoundingRect(Vector, float) {
     GLRender::Disable(Aurora::kCapTexture2D);
     GLRender::Disable(Aurora::kCapBlend);
 
+    int nPosY = m_positionY;
     const CAurGUIDraw::Viewport& viewport =
         CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport];
     float fWidth = static_cast<float>(viewport.nWidth);
     float fHeight = static_cast<float>(viewport.nHeight);
     float fLeft = static_cast<float>(m_positionX) / fWidth;
-    float fTop = 1.0f - static_cast<float>(m_positionY) / fHeight;
-    float fBottom = 1.0f - static_cast<float>(m_positionY + m_sizeY) / fHeight;
+    float fTop = 1.0f - static_cast<float>(nPosY) / fHeight;
+    float fBottom = 1.0f - static_cast<float>(nPosY + m_sizeY) / fHeight;
     float fRight = static_cast<float>(m_positionX + m_sizeX) / fWidth;
 
     GLRender::BeginImmediatePrimitive(Aurora::kPrimLineLoop);
@@ -992,13 +993,14 @@ void CAurGUIStringInternal::Draw(float fAlpha)
 
     char* pszText = m_pText;
     int nLine = 0;
-    float fPenY = static_cast<float>(m_positionY) /
-                  static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nHeight);
+    short nViewWidth = CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nWidth;
+    float fViewHeight =
+        static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nHeight);
+    float fPenY = static_cast<float>(m_positionY) / fViewHeight;
 
     if ((m_alignment & kAlignVerticalMask) == kAlignMiddle) {
         float fCellHeight = m_fFontScale * pFontInfo->m_fBottom * 100.0f;
-        float fHeight =
-            static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nHeight);
+        float fHeight = fViewHeight;
         float fOffset =
             (static_cast<float>(m_sizeY) - fCellHeight * static_cast<float>(m_lines.m_count)) / (fHeight + fHeight);
         float fStep = fCellHeight / fHeight;
@@ -1049,10 +1051,8 @@ void CAurGUIStringInternal::Draw(float fAlpha)
             fHalfTexelV = 0.5f / static_cast<float>(nH);
     }
 #endif
-    float fUnitX =
-        fGlyphScale / static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nWidth);
-    float fUnitY = fGlyphScale /
-                   static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nHeight);
+    float fUnitX = fGlyphScale / static_cast<float>(nViewWidth);
+    float fUnitY = fGlyphScale / fViewHeight;
 
     for (; nLine < m_lines.m_count; nLine++) {
         while (nLine < m_lines.m_count && m_lines.m_pData[nLine] == 0) {
@@ -1169,7 +1169,7 @@ void CAurGUIStringInternal::Draw(float fAlpha)
                         fAdvance = 0.0f;
                     else
 #endif
-                    if (!(ASLPlat_IsControllerPlugged() && nCharIndex < 8) &&
+                    if (!(ASLPlat_IsControllerPlugged() && !(nCharIndex >= 8)) &&
                         static_cast<unsigned char>(c - kPadGlyphFirst) < kPadGlyphCount) {
                         static float s_skipXAmount = s_fScale * 0.01125f;   // the gap a pad glyph leaves
                         fAdvance = s_skipXAmount;
@@ -1253,8 +1253,12 @@ void CAurGUIStringInternal::Draw(float fAlpha)
                 pszText += nCharIndex;
             }
 
-            if (*pszText == '\n' || *pszText == ' ')
+            switch (*pszText) {
+            case '\n':
+            case ' ':
                 pszText++;
+                break;
+            }
 
             if (nChars < 0) {
                 float fRight =
@@ -1333,13 +1337,15 @@ void CAurGUIStringInternal::Draw(float fAlpha)
         float fCellHeight = m_fFontScale * pFontInfo->m_fBottom * 100.0f;
         float fBlockHeight = fCellHeight * static_cast<float>(m_lines.m_count);
         float fSizeY = static_cast<float>(m_sizeY);
-        while (fBlockHeight > fSizeY) {
-            fBlockHeight -= fCellHeight;
-            int nChars = m_lines.m_pData[nLine];
-            pszText += nChars < 0 ? -nChars : nChars;
-            if (*pszText == ' ' || *pszText == '\n')
-                pszText++;
-            nLine++;
+        if (fBlockHeight > fSizeY) {
+            while (fBlockHeight > fSizeY) {
+                fBlockHeight -= fCellHeight;
+                int nChars = m_lines.m_pData[nLine];
+                pszText += nChars < 0 ? -nChars : nChars;
+                if (*pszText == ' ' || *pszText == '\n')
+                    pszText++;
+                nLine++;
+            }
         }
         fPenY += (fSizeY - fBlockHeight) /
                  static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nHeight);
@@ -1372,7 +1378,7 @@ void CAurGUIStringInternal::Draw(float fAlpha)
     ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);   // GL_TEXTURE_MAG_FILTER, GL_LINEAR
     ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);   // GL_TEXTURE_MIN_FILTER, GL_LINEAR
 #else
-    if (m_spFontTextureD3.m_pObject != 0 && fScale > 2.0f)
+    if (fScale > 2.0f && m_spFontTextureD3.m_pObject != 0)
         apTextures[2]->Bind();
     else if (m_spFontTextureD2.m_pObject != 0 && fScale > 1.0f)
         apTextures[1]->Bind();
@@ -1472,14 +1478,8 @@ void CAurGUIStringInternal::Draw(float fAlpha)
                 for (;;) {
                     unsigned char c = static_cast<unsigned char>(*pszText);
                     float fAdvance;
-                    if (!(IsJoystickConnected() && nCharIndex < 8) &&
-                        static_cast<unsigned char>(c - kPadGlyphFirst) < kPadGlyphCount) {
-                        fAdvance = s_skipXAmount;
-                        if (*++pszText == ' ') {
-                            pszText++;
-                            nCharIndex++;
-                        }
-                    } else {
+                    if (!(!(IsJoystickConnected() && nCharIndex < 8) &&
+                        static_cast<unsigned char>(c - kPadGlyphFirst) < kPadGlyphCount)) {
                         float fRight =
                             fPenX + fUnitX * (pFontInfo->m_aMax[c].x - pFontInfo->m_aMin[c].x);
                         float fQuadBottom =
@@ -1513,6 +1513,12 @@ void CAurGUIStringInternal::Draw(float fAlpha)
                                          .nWidth) +
                              pFontInfo->m_aMax[c].x - pFontInfo->m_aMin[c].x);
                         pszText++;
+                    } else {
+                        fAdvance = s_skipXAmount;
+                        if (*++pszText == ' ') {
+                            pszText++;
+                            nCharIndex++;
+                        }
                     }
                     nCharIndex++;
                     fPenX += fAdvance;
@@ -1831,21 +1837,23 @@ void CAurGUIImageInternal::Draw(float x, float y, float w, float h, unsigned cha
 #endif
 
     uint64_t nCorner3, nCorner2, nCorner1, nCorner0;
-    if ((a & kImageFlipMask) == kImageFlipV) {
+    if ((a & kImageFlipMask) != kImageFlipV) {
+        if ((a & kImageFlipMask) == kImageFlipH) {
+            nCorner0 = 3;
+            nCorner1 = 2;
+            nCorner2 = 1;
+            nCorner3 = 0;
+        } else {
+            nCorner0 = 0;
+            nCorner1 = 1;
+            nCorner2 = 2;
+            nCorner3 = 3;
+        }
+    } else {
         nCorner0 = 1;
         nCorner1 = 0;
         nCorner2 = 3;
         nCorner3 = 2;
-    } else if ((a & kImageFlipMask) == kImageFlipH) {
-        nCorner0 = 3;
-        nCorner1 = 2;
-        nCorner2 = 1;
-        nCorner3 = 0;
-    } else {
-        nCorner0 = 0;
-        nCorner1 = 1;
-        nCorner2 = 2;
-        nCorner3 = 3;
     }
 
     float fAngle = (fRot < 0.0f) ? (fRot + 360.0f) : fRot;
@@ -1981,7 +1989,7 @@ void CAurGUIImageInternal::DrawBuffered(float x, float y, float w, float h, unsi
         return;
 
     // The same (-1,-1,-1) sentinel Draw uses, here also stored as the batch's tint flag.
-    int bTint = (v.x != -1.0f) || (v.y != -1.0f) || (v.z != -1.0f);
+    bool bTint = (v.x != -1.0f) || (v.y != -1.0f) || (v.z != -1.0f);
 
     int nTextureTID = m_pMaterial->GetTextureTID();
     if (nTextureTID != CAurGUIImage::cm_nGUITID
@@ -2029,23 +2037,17 @@ void CAurGUIImageInternal::DrawBuffered(float x, float y, float w, float h, unsi
     nQuarter &= 3;
 #endif
     switch (nQuarter) {
-    case 1:
-        anUV[nIdxD] = 1;
-        anUV[nIdxC] = 2;
-        anUV[nIdxB] = 3;
-        anUV[nIdxA] = 0;
-        break;
     case 0:
         anUV[0] = static_cast<unsigned char>(nIdxD);
         anUV[1] = static_cast<unsigned char>(nIdxC);
         anUV[2] = static_cast<unsigned char>(nIdxB);
         anUV[3] = static_cast<unsigned char>(nIdxA);
         break;
-    case 2:
-        anUV[nIdxD] = 2;
-        anUV[nIdxC] = 3;
-        anUV[nIdxB] = 0;
-        anUV[nIdxA] = 1;
+    case 1:
+        anUV[nIdxD] = 1;
+        anUV[nIdxC] = 2;
+        anUV[nIdxB] = 3;
+        anUV[nIdxA] = 0;
         break;
     case 3:
         anUV[nIdxD] = 3;
@@ -2053,11 +2055,17 @@ void CAurGUIImageInternal::DrawBuffered(float x, float y, float w, float h, unsi
         anUV[nIdxB] = 1;
         anUV[nIdxA] = 2;
         break;
+    case 2:
+        anUV[nIdxD] = 2;
+        anUV[nIdxC] = 3;
+        anUV[nIdxB] = 0;
+        anUV[nIdxA] = 1;
+        break;
     }
 
     float fBottom = 1.0f - y;
-    float fTop = 1.0f - (y + h);
     float fRight = x + w;
+    float fTop = 1.0f - (y + h);
 
 
     if (bTint) {

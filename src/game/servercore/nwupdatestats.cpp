@@ -20,19 +20,19 @@ int CSWCreatureStatsUpdate::HasFeat(unsigned short nFeat) {
 
 CSWCreatureStatsUpdate::CSWCreatureStatsUpdate() {
     // Every seed is the -20 "no change" sentinel; fields not seeded here are left uninitialised.
-    __builtin_memset(&m_anAbilityStats, -20,
-                     sizeof(m_anAbilityStats) + sizeof(m_anAbilityBases) +
-                         sizeof(m_anAbilityEffectBonuses));
+    m_nExperience = -20;
+    m_nReserved2 = static_cast<unsigned short>(-20);
+    m_nReserved3 = static_cast<unsigned short>(-20);
     m_nDexACBonus = -20;
+    __builtin_memset(m_anAbilityStats, -20, sizeof(m_anAbilityStats));
+    __builtin_memset(m_anAbilityBases, -20, sizeof(m_anAbilityBases));
+    m_nArmorClass = static_cast<unsigned short>(-20);
     m_nFortSave = static_cast<unsigned char>(-20);
     m_nWillSave = static_cast<unsigned char>(-20);
     m_nReflexSave = static_cast<unsigned char>(-20);
-    m_nReserved2 = static_cast<unsigned short>(-20);
-    m_nReserved3 = static_cast<unsigned short>(-20);
-    m_nExperience = -20;
-    m_bMonkUnarmed = 0;
-    m_nArmorClass = static_cast<unsigned short>(-20);
+    __builtin_memset(m_anAbilityEffectBonuses, -20, sizeof(m_anAbilityEffectBonuses));
     m_paSkillRanks = 0;
+    m_bMonkUnarmed = 0;
     m_pCombatInformation = new CCombatInformation();
     // The rank array is sized by skills.2da's row count and pre-filled with the same sentinel. An
     // empty table leaves m_paSkillRanks at the 0 written above rather than allocating a

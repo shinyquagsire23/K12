@@ -450,9 +450,8 @@ int CClientExoAppInternal::GetPausedByCombat()
 
 void CClientExoAppInternal::SetLastTarget(unsigned long long id, int b)
 {
-    unsigned long long old = m_lastTarget;
+    m_bLastTargetChanged = (m_lastTarget != id) ? (b & 1) : 0;
     m_lastTarget = id;
-    m_bLastTargetChanged = (old != id) ? (b & 1) : 0;
 }
 
 int TestNearestStruct(void* pObjectId, CNearestStruct nearest);
@@ -612,22 +611,23 @@ void CClientExoAppInternal::UpdateCombatMode()
                 if (uAtkA != OBJECT_INVALID) {
                     CGameObject* pObj = pServer->GetGameObject(uAtkA);
                     if (pObj != 0 && pObj->AsSWSObject() != 0) {
-                        if (pObj->AsSWSObject()->GetDead() == 0)
-                            goto set_mode1;
+                        if (pObj->AsSWSObject()->GetDead() == 0) {
+                            pPlayer->SetCombatMode(1);
+                            continue;
+                        }
                     }
                 }
-                if (uAtkB != OBJECT_INVALID && uAtkB != uAtkA && uAtkB != pServerC->m_objectId) {
+                if (uAtkB != OBJECT_INVALID && uAtkB != pServerC->m_objectId && uAtkB != uAtkA) {
                     CGameObject* pObj = pServer->GetGameObject(uAtkB);
                     if (pObj != 0 && pObj->AsSWSObject() != 0) {
-                        if (pObj->AsSWSObject()->GetDead() == 0)
-                            goto set_mode1;
+                        if (pObj->AsSWSObject()->GetDead() == 0) {
+                            pPlayer->SetCombatMode(1);
+                            continue;
+                        }
                     }
                 }
                 continue;
             }
-        set_mode1:
-            pPlayer->SetCombatMode(1);
-            continue;
         }
 
         {
@@ -678,7 +678,7 @@ void CClientExoAppInternal::UpdateCombatMode()
                         continue;
                 }
             }
-            if (!(uA3 != uA2 && uA3 != OBJECT_INVALID && uA3 != uA1))
+            if (!(uA3 != uA1 && uA3 != OBJECT_INVALID && uA3 != uA2))
                 goto set_mode0;
             pObj = pServer->GetGameObject(uA3);
             if (pObj == 0 || pObj->AsSWSObject() == 0)
@@ -820,8 +820,10 @@ void CClientExoAppInternal::UpdateSoundEngine()
         if (pOnAStick != 0) {
             Vector vTarget = pOnAStick->GetTargetHeadPosition();
             vListener.x += (vTarget.x - vListener.x) * 0.75f;
-            vListener.y += (vTarget.y - vListener.y) * 0.75f;
-            vListener.z += (vTarget.z - vListener.z) * 0.75f;
+            float fY = (vTarget.y - vListener.y) * 0.75f;
+            float fZ = (vTarget.z - vListener.z) * 0.75f;
+            vListener.y += fY;
+            vListener.z += fZ;
         } else {
             CSWBehaviorCameraCombat* pCombat = static_cast<CSWBehaviorCameraCombat*>(pCamera->GetBehavior(BEHAVIOR_CAMERA_COMBAT));
             if (pCombat != 0) {
@@ -843,7 +845,7 @@ void CClientExoAppInternal::UpdateSoundEngine()
                     pGui = g_pAppManager->m_pClientExoApp->GetInGameGui();
                     if (pGui->m_lastShotValid != 0) {
                         pGui = g_pAppManager->m_pClientExoApp->GetInGameGui();
-                        vListener = vListener - pGui->m_lastShotD * q.zdir();
+                        vListener -= pGui->m_lastShotD * q.zdir();
                     }
                 }
             }
@@ -1263,8 +1265,8 @@ void CClientExoAppInternal::UpdateDeathSequence()
         m_nGameOverReason = 0;
         m_bGameOver = 1;
         m_pInGameGui->StopGlobalFade();
-        m_fEndGameDelay = 0.0f;
         m_bEndGamePending = 1;
+        m_fEndGameDelay = 0.0f;
         m_bDisplayEndGameGui = 1;
         CSWGuiMessageBox* pBox = m_pInGameGui->m_pSoloModeQueryBox;
         g_pGuiMan->PopModalPanel();
@@ -1833,14 +1835,14 @@ void CClientExoAppInternal::AddFloatyText(unsigned long long objectId, unsigned 
     float fScale;
     switch (bType)
     {
-        case CClientExoApp::FLOATY_DAMAGE:
-            sString = CExoString(nValue);
-            vInfo = CGuiInGame::COLOR_RED;
-            fScale = 1.5f;
-            break;
         case CClientExoApp::FLOATY_HEALED:
             sString = CExoString(nValue);
             vInfo = CGuiInGame::COLOR_GREEN;
+            fScale = 1.5f;
+            break;
+        case CClientExoApp::FLOATY_DAMAGE:
+            sString = CExoString(nValue);
+            vInfo = CGuiInGame::COLOR_RED;
             fScale = 1.5f;
             break;
         case CClientExoApp::FLOATY_MISS:
@@ -1985,8 +1987,8 @@ void CClientExoAppInternal::DoScreenShot()
 
 CExoString CClientExoAppInternal::GetGUIString(uint64_t nStrRef)
 {
-    int nLow = 0;
     int nHigh = m_stringStructs.m_count - 1;
+    int nLow = 0;
     int nPos = 0;
     bool bNotFound = true;
     CExoString strReturn;
@@ -2133,11 +2135,11 @@ void CClientExoAppInternal::UpdateCamera(float fFrameTime)
     if (bPcLook || g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK)
 #endif
     {
-        int nFlip = CameraVertAxisFlip ? 1 : -1;
+        int nFlip = CameraVertAxisFlip;
 #ifdef K2_FIX_ENGINE_BUGS
-        m_pModule->TiltCamera(fMouseSen * fMouseDY * static_cast<float>(nFlip) * MouseLookTiltScale(frameTimeUs));
+        m_pModule->TiltCamera(static_cast<float>(nFlip ? 1 : -1) * (fMouseSen * fMouseDY) * MouseLookTiltScale(frameTimeUs));
 #else
-        m_pModule->TiltCamera(fMouseSen * fMouseDY * static_cast<float>(nFlip));
+        m_pModule->TiltCamera(static_cast<float>(nFlip ? 1 : -1) * (fMouseSen * fMouseDY));
 #endif
     }
 
@@ -2155,15 +2157,17 @@ void CClientExoAppInternal::UpdateCamera(float fFrameTime)
     if (ASLPlat_GetControllerPlugged() == 2)
         fAnalogX = ios_gamepad_analog1X;
     else
-        fAnalogX = SDL_IsChromebook() ? mouseCameraMovement : ios_controller_left_right;
+        if (SDL_IsChromebook())
+            fAnalogX = mouseCameraMovement;
+        else
+            fAnalogX = ios_controller_left_right;
     fAnalogX = fAnalogX < fLimitPos ? fAnalogX : fLimitPos;
     fAnalogX = fAnalogX > fLimitNeg ? fAnalogX : fLimitNeg;
     float fRightStickX = (fAnalogX != 0.0f) ? fAnalogX : fPoll;
 
     CClientOptions* pCamOpts = g_pAppManager->m_pClientExoApp->GetClientOptions();
     if (fRightStickX != 0.0f) {
-        int nFlip = CameraHorzAxisFlip ? 1 : -1;
-        m_pModule->AcclTurnCamera(-(fRightStickX * static_cast<float>(nFlip)), fFrameTime);
+        m_pModule->AcclTurnCamera(-(fRightStickX * static_cast<float>(CameraHorzAxisFlip ? 1 : -1)), fFrameTime);
     } else {
 #ifndef K2_UI_TOUCH
         int nTurn = bPcLook || pCamOpts->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK;
@@ -2177,11 +2181,11 @@ void CClientExoAppInternal::UpdateCamera(float fFrameTime)
                     || g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK;
 #endif
         if (nTurn) {
-            int nFlip = CameraHorzAxisFlip ? 1 : -1;
+            int nFlip = CameraHorzAxisFlip;
 #ifdef K2_FIX_ENGINE_BUGS
-            m_pModule->TurnCamera(fMouseSen * fMouseDX * static_cast<float>(nFlip), MouseLookTurnTime(fFrameTime));
+            m_pModule->TurnCamera(static_cast<float>(nFlip ? 1 : -1) * (fMouseSen * fMouseDX), MouseLookTurnTime(fFrameTime));
 #else
-            m_pModule->TurnCamera(fMouseSen * fMouseDX * static_cast<float>(nFlip), fFrameTime);
+            m_pModule->TurnCamera(static_cast<float>(nFlip ? 1 : -1) * (fMouseSen * fMouseDX), fFrameTime);
 #endif
         } else {
             m_pModule->TurnCamera(0.0f, fFrameTime);
@@ -2284,7 +2288,7 @@ done_zoom:
 
     int bMouseCamRotate = g_bMouseCameraRotateToggleIos;
     int nController = ASLPlat_GetControllerPlugged();
-    float fAnalogX = (nController == 2) ? ios_controller_left_right : ios_gamepad_analog1X;
+    float fAnalogX = (nController == 2) ? ios_gamepad_analog1X : ios_controller_left_right;
     fAnalogX = fAnalogX < fLimitPos ? fAnalogX : fLimitPos;
     fAnalogX = fAnalogX > fLimitNeg ? fAnalogX : fLimitNeg;
     if (fAnalogX != 0.0f)
@@ -2307,12 +2311,11 @@ done_zoom:
         fRightStickX = 0.0f;
     }
 #endif
-    m_pModule->AcclTiltCamera(fJSY * (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay4 ? 1.0f : -1.0f));
+    m_pModule->AcclTiltCamera((g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay4 ? 1.0f : -1.0f) * fJSY);
 
     CClientOptions* pCamOpts = g_pAppManager->m_pClientExoApp->GetClientOptions();
     if (fRightStickX != 0.0f) {
-        int nFlip = CameraHorzAxisFlip ? 1 : -1;
-        m_pModule->AcclTurnCamera(-(fRightStickX * static_cast<float>(nFlip)), fFrameTime);
+        m_pModule->AcclTurnCamera(-(fRightStickX * static_cast<float>(CameraHorzAxisFlip ? 1 : -1)), fFrameTime);
     } else {
 #ifndef K2_UI_TOUCH
         // pc and xbox UIs: the mouse turns and tilts the camera while the camera-rotate latch is set
@@ -2341,13 +2344,13 @@ done_zoom:
         int nTurn = (pCamOpts->m_bGameplay1 ? (bMouseCamRotate == 0) : bMouseCamRotate)
                     || g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK;
         if (nTurn) {
-            int nFlip = CameraHorzAxisFlip ? 1 : -1;
+            int nFlip = CameraHorzAxisFlip;
 #ifdef K2_FIX_ENGINE_BUGS
-            m_pModule->TurnCamera(fMouseSen * fMouseDX * static_cast<float>(nFlip), MouseLookTurnTime(fFrameTime));
+            m_pModule->TurnCamera(static_cast<float>(nFlip ? 1 : -1) * (fMouseSen * fMouseDX), MouseLookTurnTime(fFrameTime));
             if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK)
                 m_pModule->TiltCamera(fMouseSen * fMouseDY / 10.0f * MouseLookTiltScale(frameTimeUs));
 #else
-            m_pModule->TurnCamera(fMouseSen * fMouseDX * static_cast<float>(nFlip), fFrameTime);
+            m_pModule->TurnCamera(static_cast<float>(nFlip ? 1 : -1) * (fMouseSen * fMouseDX), fFrameTime);
             if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK)
                 m_pModule->TiltCamera(fMouseSen * fMouseDY / 10.0f);
 #endif
@@ -2684,7 +2687,7 @@ int CClientExoAppInternal::WaitForMovie(int a)
         int bStop = 0;
         int nCount = 0;
         while (IsMoviePlaying() == 1) {
-            if (bStop || nCount != 500) {
+            if (bStop || !(nCount == 500)) {
                 // Skip the pump on this frame.
             } else {
                 messagepump();
@@ -3574,12 +3577,12 @@ void CClientExoAppInternal::SetEventDescriptions()
             int bDisabled;
             {
                 CExoString colDisabled("Disabled");
-                bDisabled = pKeymap->GetINTEntry(row, colDisabled, &nDisabled) && nDisabled == 1;
+                bDisabled = g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, colDisabled, &nDisabled) && nDisabled == 1;
             }
             if (iScan == INPUTEVENT_FREELOOK || bDisabled)
                 continue;
             int nLang;
-            if (pKeymap->GetINTEntry(row, langCol, &nLang) && nLang >= 0)
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, langCol, &nLang) && nLang >= 0)
                 break;
         }
         if (iScan == INPUTEVENT_KEYMAP_END)
@@ -3603,7 +3606,7 @@ void CClientExoAppInternal::SetEventDescriptions()
         int key = 0;
         if (ini.ReadIniEntry(value, CExoString("swkotor.ini"), CExoString("Keymapping"), row)) {
             key = value.AsINT() & 0xff;
-            if (key != 0 && used[key])
+            if (used[key] && key != 0)
                 continue;
 
             int nEventType = 0;
@@ -3636,7 +3639,7 @@ void CClientExoAppInternal::SetEventDescriptions()
         if (i == INPUTEVENT_LEFT_LOOKABOUT)  // always Left Alt
             key = CExoInput::KEYBOARD_LEFTALT;
 
-        if (key == 0 || !used[key]) {
+        if (!used[key] || key == 0) {
             int nEventType = 0;
             C2DA* pk3 = g_pRules->m_p2DArrays->m_pKeymap;
             if (pk3) {
@@ -3713,7 +3716,7 @@ void CClientExoAppInternal::SetEventDescriptions()
             if ((keyA | keyB) != 0)
                 continue;
         } else {
-            if ((keyA | keyB) != 0 && (keyB == keyA || used[keyB]))
+            if ((keyA | keyB) != 0 && (keyA == keyB || used[keyB]))
                 continue;
         }
         g_pExoInput->CreateNewEvent(i, INPUTKIND_BUTTON_AXIS, CExoInput::INPUTDEVICE_KEYBOARD,
@@ -4006,7 +4009,7 @@ void CClientExoAppInternal::SetEventDescriptions()
             row = CExoString("Action") + CExoString(iScan);
             int nDisabled;
             if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, CExoString("Disabled"), &nDisabled) &&
-                nDisabled == 1)
+                !(nDisabled != 1))
                 continue;
             int nLang;
             if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, langCol, &nLang) && nLang >= 0)
@@ -4062,7 +4065,7 @@ void CClientExoAppInternal::SetEventDescriptions()
         if (key < 0)
             continue;
 
-        if (key == 0 || !used[key]) {
+        if (!used[key] || key == 0) {
             int nEventType = 0;
             C2DA* pk3 = g_pRules->m_p2DArrays->m_pKeymap;
             if (pk3) {
@@ -4139,7 +4142,7 @@ void CClientExoAppInternal::SetEventDescriptions()
             if ((keyA | keyB) != 0)
                 continue;
         } else {
-            if ((keyA | keyB) != 0 && (keyB == keyA || used[keyB]))
+            if ((keyA | keyB) != 0 && (keyA == keyB || used[keyB]))
                 continue;
         }
         g_pExoInput->CreateNewEvent(i, INPUTKIND_BUTTON_AXIS, CExoInput::INPUTDEVICE_KEYBOARD,
@@ -4414,32 +4417,35 @@ void CClientExoAppInternal::StartLoadMusic()
 
     if (g_pExoSound && m_moveToModuleMovies.m_count == 0)
     {
-        if (m_pLoadMusic)
+        if (!m_pLoadMusic)
+        {
+            if (m_loadMusic != "")
+            {
+#if KOTOR1  // the stream is prefetched from HD0 and played with tag 4
+                CExoString sPath;
+                sPath.Format(const_cast<char*>("HD0:STREAMMUSIC\\%s"), m_loadMusic.CStr());
+                g_pExoResMan->CacheResource(sPath, 4);
+                m_pLoadMusic = new CExoStreamingSoundSource();
+                m_pLoadMusic->SetLooping(1);
+                m_pLoadMusic->SetPriorityGroup(PRIORITY_GROUP_STREAMS_MUSIC);
+                m_pLoadMusic->Play(CResRef(m_loadMusic), 4, 0, 1, 0);
+#else
+                m_pLoadMusic = new CExoStreamingSoundSource(1);
+                m_pLoadMusic->SetLooping(1);
+                m_pLoadMusic->SetPriorityGroup(PRIORITY_GROUP_STREAMS_MUSIC);
+                m_pLoadMusic->Play(CResRef(m_loadMusic), 8, 0, 1, 0);
+#endif
+            }
+            else
+            {
+                g_pExoSound->SetSoundMode(CExoSound::CEXOSOUND_MODE_PAUSE_ALL, 0);
+            }
+        }
+        else
         {
             if (m_pLoadMusic->IsPlaying())
                 return;
             m_pLoadMusic->Resume();
-        }
-        else if (m_loadMusic != "")
-        {
-#if KOTOR1  // the stream is prefetched from HD0 and played with tag 4
-            CExoString sPath;
-            sPath.Format(const_cast<char*>("HD0:STREAMMUSIC\\%s"), m_loadMusic.CStr());
-            g_pExoResMan->CacheResource(sPath, 4);
-            m_pLoadMusic = new CExoStreamingSoundSource();
-            m_pLoadMusic->SetLooping(1);
-            m_pLoadMusic->SetPriorityGroup(PRIORITY_GROUP_STREAMS_MUSIC);
-            m_pLoadMusic->Play(CResRef(m_loadMusic), 4, 0, 1, 0);
-#else
-            m_pLoadMusic = new CExoStreamingSoundSource(1);
-            m_pLoadMusic->SetLooping(1);
-            m_pLoadMusic->SetPriorityGroup(PRIORITY_GROUP_STREAMS_MUSIC);
-            m_pLoadMusic->Play(CResRef(m_loadMusic), 8, 0, 1, 0);
-#endif
-        }
-        else
-        {
-            g_pExoSound->SetSoundMode(CExoSound::CEXOSOUND_MODE_PAUSE_ALL, 0);
         }
     }
 }
@@ -4628,13 +4634,13 @@ lblMusic:
     int bFlourishAnim = !GetPlayerMovementInput();
 
     CSWCCreature* pPlayer2 = GetPlayerCreature();
-    if (bFlourishAnim) {
-        pPlayer2->InsertFireForgetAnimation(SERVER_ANIMATION_WIELD_DRAW, 1500, 1.0f, 0, 0);
-    } else {
+    if (!bFlourishAnim) {
         CSWCAnimBase* pAnimBase = pPlayer2->GetAnimationBase();
         CSWCAnimBase* pAnimBase2 = GetPlayerCreature()->GetAnimationBase();
         pAnimBase->SetOverlayAnimation(static_cast<unsigned short>(pAnimBase2->ServerToClientAnimation(SERVER_ANIMATION_WIELD_SWAP)),
                                        1);
+    } else {
+        pPlayer2->InsertFireForgetAnimation(SERVER_ANIMATION_WIELD_DRAW, 1500, 1.0f, 0, 0);
     }
 #else
     CSWCCreature* pPlayer = GetPlayerCreature();
@@ -4673,13 +4679,13 @@ lblMusic:
     int bFlourishAnim = !GetPlayerMovementInput();
 
     CSWCCreature* pPlayer2 = GetPlayerCreature();
-    if (bFlourishAnim) {
-        pPlayer2->InsertFireForgetAnimation(SERVER_ANIMATION_WIELD_DRAW, 1500, 1.0f, 0, 0);
-    } else {
+    if (!bFlourishAnim) {
         CSWCAnimBase* pAnimBase = pPlayer2->GetAnimationBase();
         CSWCAnimBase* pAnimBase2 = GetPlayerCreature()->GetAnimationBase();
         pAnimBase->SetOverlayAnimation(static_cast<unsigned short>(pAnimBase2->ServerToClientAnimation(SERVER_ANIMATION_WIELD_SWAP)),
                                        1);
+    } else {
+        pPlayer2->InsertFireForgetAnimation(SERVER_ANIMATION_WIELD_DRAW, 1500, 1.0f, 0, 0);
     }
     pPlayer->m_nSwitchWeaponsCooldown = 1000;
 #endif
@@ -5185,10 +5191,8 @@ void CClientExoAppInternal::StopMenuMusic()
     if (pMusic)
     {
         FadeAndStopStreamingSoundSource(pMusic, 500);
-        if (m_pMenuMusic) {
-            delete m_pMenuMusic;
-            m_pMenuMusic = 0;
-        }
+        delete m_pMenuMusic;
+        m_pMenuMusic = 0;
     }
 }
 
@@ -5332,7 +5336,6 @@ CClientExoAppInternal::CClientExoAppInternal()
 {
     m_bStartMenuMusicOnMovieEnd = 1;
     m_viewTriggers = 1;
-    m_mouseOverPos = Vector(0.0f, 0.0f, 0.0f);
 #if KOTOR1
     m_bAllowHighMonitorFrequency = 0;
 #endif
@@ -5388,8 +5391,8 @@ CClientExoAppInternal::CClientExoAppInternal()
     m_captureEvents = 0;
     m_captureEventPlayBack = 0;
     m_captureEventPlayBackRate = 30;
-    m_currentVideoMode = -1;
     m_currentTexturePack = 0xff;
+    m_currentVideoMode = -1;
     m_nLastDriveTime = 0;
     m_drivingTimerReset = 0;
     m_nDriveKeyPressTime = 0;
@@ -5464,7 +5467,6 @@ CClientExoAppInternal::CClientExoAppInternal()
     m_oidReserved2 = OBJECT_INVALID;
     m_oidCreatureCache = OBJECT_INVALID;
     m_bTogglePauseAtEndOfFrame = 0;
-    m_bAutoPaused = 0;
     m_bRunScriptSet = 0;
     m_bGuiGameSlow = 0;
     m_bLoadingSaveGame = 0;
@@ -5480,6 +5482,7 @@ CClientExoAppInternal::CClientExoAppInternal()
     m_bLoadScreenNameSet = 0;
     m_bLoadFromIFO = 0;
     m_fTargetHiddenTime = 0.0f;
+    m_bAutoPaused = 0;
     m_fCombatStreak = 0.0f;
     m_fStatusSummaryDelay = 0.0f;
     m_fEndGameDelay = 0;
@@ -5502,8 +5505,8 @@ CClientExoAppInternal::CClientExoAppInternal()
     memset(m_storyHint, 0, sizeof(m_storyHint) - 1);
 #endif
     m_bMainMenuReset = 0;
-    m_fTargetChanging = 0;
     m_bLastTargetChanged = 0;
+    m_fTargetChanging = 0;
     m_flags524_bit1 = 0;
     m_pClientOptions = new CClientOptions;
     m_moduleResourceFlags = 0;
@@ -5660,7 +5663,12 @@ int CClientExoAppInternal::GetClientRangedAnimation(unsigned long long nObjId, i
 void CClientExoAppInternal::SetLoadScreenByModuleName(const CExoString& a)
 {
     CExoString sLoading;
-    if (a.GetLength())
+    if (!a.GetLength())
+    {
+        m_loadScreenName = "";
+        m_bLoadScreenNameSet = 1;
+    }
+    else
     {
         if (g_pRules->m_p2DArrays->m_pAreaTransition->GetCExoStringEntry(a, CExoString("BMPResRef"), &sLoading) == 0)
         {
@@ -5676,11 +5684,6 @@ void CClientExoAppInternal::SetLoadScreenByModuleName(const CExoString& a)
             m_loadScreenName = sLoading;
             m_bLoadScreenNameSet = 1;
         }
-    }
-    else
-    {
-        m_loadScreenName = "";
-        m_bLoadScreenNameSet = 1;
     }
 }
 
@@ -5924,7 +5927,7 @@ l_story:
             nRet = 0;
             for (;;)
             {
-                if (pTable->GetINTEntry(static_cast<unsigned char>(nLookup), sAreaColumn, &nResult) == 0)
+                if (!(pTable->GetINTEntry(static_cast<unsigned char>(nLookup), sAreaColumn, &nResult) != 0))
                 {
                     nLookup = 0;
                     m_storyHint[nDigit] = 0;
@@ -6040,7 +6043,7 @@ int CClientExoAppInternal::SetTexturePack(unsigned char nPack, int nUnused)
     bLoaded = false;
     nResult = 0;
     if (pC2DA == 0)
-        goto lblEpilogue;
+        return nResult;
     if (pC2DA->m_nRows == 0)
         goto lblUnload;
 
@@ -6067,14 +6070,13 @@ lblStoreTwo:
     m_currentTexturePack = 2;
 lblResultOne:
     nResult = 1;
-    goto lblEpilogue;
+    return nResult;
 
 lblUnload:
     pC2DA->Unload2DArray();
 lblDelete:
     delete pC2DA;
     nResult = 0;
-lblEpilogue:
     return nResult;
 
 lblLoad:
@@ -6139,7 +6141,7 @@ int CClientExoAppInternal::PlayMovieQueue(int nArg)
 CSWCCreature* CClientExoAppInternal::GetPlayerCreature()
 {
     if (m_oidCreatureCache == m_playerCreatureId)
-        return static_cast<CSWCCreature*>(m_pCreatureCache);
+        return m_pCreatureCache;
     CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetCreatureByGameObjectID(m_playerCreatureId);
     m_pCreatureCache = pCreature;
     m_oidCreatureCache = m_playerCreatureId;
@@ -7342,8 +7344,11 @@ void CClientExoAppInternal::StopServices()
         if (g_pExoResMan->Exists(CResRef("GLOBAL"), RESTYPE_RIM, static_cast<unsigned int*>(0)))
             g_pExoResMan->RemoveResourceImageFile(CExoString("RIMS:GLOBAL"));
         g_pExoResMan->RemoveResourceDirectory(CExoString("RIMS:"));
-        delete g_pExoResMan;
-        g_pExoResMan = 0;
+        if (g_pExoResMan != NULL)
+        {
+            delete g_pExoResMan;
+            g_pExoResMan = 0;
+        }
     }
 
     if (g_ExoFileThread) {
@@ -7520,12 +7525,12 @@ int CClientExoAppInternal::MainLoop()
     }
 
 update_phase:
-    if (m_pauseFlags & 3) {
+    if (!(m_pauseFlags & 3)) {
+        m_pWorldTimer->SetSnapshotTime();
         if (!(m_pauseFlags & 2))
             m_pExclusionTimer->SetSnapshotTime();
         m_pPauseTimer->SetSnapshotTime();
     } else {
-        m_pWorldTimer->SetSnapshotTime();
         if (!(m_pauseFlags & 2))
             m_pExclusionTimer->SetSnapshotTime();
         m_pPauseTimer->SetSnapshotTime();
@@ -7577,9 +7582,9 @@ update_phase:
 #endif
             DisplayMainMenu(nMenuArg);
             m_pInGameGui->ShutDown();
-            m_bEndGamePending = 0;
             m_bDisplayEndGameGui = 1;
             m_fEndGameDelay = 0.0f;
+            m_bEndGamePending = 0;
 #ifdef K2_FIX_ENGINE_BUGS
             g_pAppManager->m_pClientExoApp->DisableVideoEffect();
 #endif
@@ -7607,9 +7612,9 @@ update_phase:
 #endif
             DisplayMainMenu(nMenuArg);
             m_pInGameGui->ShutDown();
-            m_bEndGamePending = 0;
             m_bDisplayEndGameGui = 1;
             m_fEndGameDelay = 0.0f;
+            m_bEndGamePending = 0;
             g_pAppManager->m_pClientExoApp->DisableVideoEffect();
             g_pExoSound->SetSoundMode(CExoSound::CEXOSOUND_MODE_GENERIC, 0);
             m_bStartMenuMusicOnMovieEnd = 1;
@@ -7726,11 +7731,11 @@ update_phase:
         } else if (m_pLoadGameLoadBar != 0) {
             m_bStartSoundsAfterLoadBar = 1;
         }
-        if (pChar && pCurArea->m_pScene) {
-            if (m_pInGameGui->m_nGlobalDialogState)
-                pCurArea->m_pScene->SetSceneFocus(m_pInGameGui->GetDialogCameraPosition(1));
-            else
+        if (pCurArea->m_pScene && pChar) {
+            if (!(m_pInGameGui->m_nGlobalDialogState))
                 pCurArea->m_pScene->SetSceneFocus(pChar->m_position);
+            else
+                pCurArea->m_pScene->SetSceneFocus(m_pInGameGui->GetDialogCameraPosition(1));
         }
         int bPanelExists = m_pSWGuiManager->PanelExists(
                                static_cast<CSWGuiPanel*>(m_pInGameGui->m_pTutorialBox));
@@ -9551,10 +9556,12 @@ void CClientExoAppInternal::ShowObject(CSWCObject* pObject, int nPartyIndex, int
                     // Records the hostile-target highlight, restamping the row if present, else
                     // appending one.
                     int nCount = m_hiliteList.m_count;
-                    for (int64_t i = 0; i < nCount; i++) {
-                        if (m_hiliteList.m_pArray[i].m_dwObjectId == pObject->m_objectId) {
-                            m_hiliteList.m_pArray[i].m_fHiliteSize = 0.25f;
-                            goto hilited;
+                    if (nCount > 0) {
+                        for (int64_t i = 0; i < nCount; i++) {
+                            if (m_hiliteList.m_pArray[i].m_dwObjectId == pObject->m_objectId) {
+                                m_hiliteList.m_pArray[i].m_fHiliteSize = 0.25f;
+                                goto hilited;
+                            }
                         }
                     }
                     m_hiliteList.SetSize(nCount + 1);
@@ -9577,6 +9584,7 @@ hilited:;
                 pServer = pLocked->AsSWSObject();
         }
         if (pServer) {
+            CExoLinkedListNode* pNode;
             pServer->m_sTag.CStr();
             if (CSWSCreature* pCreature = pServer->AsSWSCreature()) {
                 CPathfindInformation* pPathInfo = pCreature->m_pPathfindInfo;
@@ -9627,7 +9635,7 @@ hilited:;
                         }
                     }
                 }
-                CExoLinkedListNode* pNode = pCreature->m_actionList.m_pInternal->m_pHead;
+                pNode = pCreature->m_actionList.m_pInternal->m_pHead;
                 if (pNode != 0) {
                     unsigned int i = 0;
                     do {
@@ -9778,8 +9786,8 @@ void CClientExoAppInternal::DoPassiveSelection(float fDelta)
         {
             for (int i = 0; i < nCount; i++) {
                 int nParity = listNear.Contains(listAround.m_pArray[i]);
-                m_visibleTable.m_pArray[i].m_flags = static_cast<unsigned char>
-                    ((m_visibleTable.m_pArray[i].m_flags & ~1) | (nParity & 1));
+                CNearestStruct* pEntry = &m_visibleTable.m_pArray[i];
+                pEntry->m_bNear = nParity;
                 if (listAround.m_pArray[i] != nInvalid)
                     listAround.m_pArray[i] |= CLIENT_OBJECT_ID_FLAG;
                 m_visibleTable.m_pArray[i].m_objectId = listAround.m_pArray[i];
@@ -9806,7 +9814,7 @@ void CClientExoAppInternal::DoPassiveSelection(float fDelta)
         if (bEnemyFound == 0)
             goto commit_none;
         bPicked = 1;
-        if (bCommitted != 0 || m_combatMode == 0)
+        if (m_combatMode == 0 || bCommitted != 0)
             goto common_gate;
         if (m_fTargetChanging <= 0.0f)
             goto reacquire_lo;
@@ -9855,7 +9863,9 @@ void CClientExoAppInternal::DoPassiveSelection(float fDelta)
         m_fTargetChanging = 0.0f;
         bCommitted = 0;
         bPicked = 1;
-        goto auto_gate;
+        if (bAutoPause != 0 && bNoHostileTrig != 0)
+            goto enemy_idle;
+        goto loop2;
 
     commit_picked:
         bCommitted = 1;
@@ -9907,7 +9917,8 @@ loop2:
                                 bNoHostileTrig = 1;
                                 if (bAutoPause != 0)
                                     goto gate_pass;
-                                goto scan_advance;
+                                nIdx++;
+                                continue;
                             }
                             if (m_bEnemySighted == 0)
                                 goto commit_enemy;
@@ -9931,7 +9942,9 @@ loop2:
             goto conclude;
         scan_done:
             bPicked = nSavedPicked;
-            goto conclude;
+            if (nFoundOther == 0)
+                goto enemy_timer_head;
+            goto enemy_timer_fresh;
 
         commit_trigger:
             if (m_pClientOptions->m_bAutoPauseMineSighted && m_combatMode == 0)
@@ -9975,8 +9988,13 @@ loop2:
     enemy_timer_fresh:
         m_bEnemySighted = nFoundOther;
         m_fEnemySightedTimer = 10.0f;
-        if (nFoundTrigger != 0)
-            goto trig_fresh;
+        if (nFoundTrigger != 0) {
+            m_bTrapSighted = nFoundTrigger;
+            m_fTrapSightedTimer = 10.0f;
+            if (bCommitted != 0)
+                goto reacquire;
+            goto final_gate;
+        }
         goto trig_decay;
 
     trig_decay:

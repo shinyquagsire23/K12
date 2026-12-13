@@ -94,8 +94,10 @@ void CSWCJournal::JournalUpdated(int bAllowDefer, int nUpdateType, const CExoStr
     pData->SetString(0, sText);
     g_pAppManager->m_pClientExoApp->AddFeedbackMessage(FEEDBACK_QUEST_ENTRY_ADDED, pData, CExoString(""));
     g_pAppManager->m_pClientExoApp->GetInGameGui()->UpdateStatus(CGuiInGame::GUI_STATUS_JOURNAL, 0);
-    g_pAppManager->m_pClientExoApp->GetInGameGui()->UpdateStatus(
-        nUpdateType ? CGuiInGame::GUI_STATUS_COMPLETE_SOUND : CGuiInGame::GUI_STATUS_NEW_QUEST_SOUND, 0);
+    if (nUpdateType)
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->UpdateStatus(CGuiInGame::GUI_STATUS_COMPLETE_SOUND, 0);
+    else
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->UpdateStatus(CGuiInGame::GUI_STATUS_NEW_QUEST_SOUND, 0);
     g_bOverrideJournalSortType = 1;
 }
 
@@ -153,22 +155,23 @@ void CSWCJournal::Add(SJournalEntry entry, unsigned short nFlags)
     int bEnd = entry.m_bEnd;
     int nDone = m_done.m_entries.m_count;
     int nActive = m_active.m_entries.m_count;
+    int bFound;
     SJournalEntry merged;
     CExoString sError;
 
-    int bFound = 0;
+    bFound = 0;
     if (bEnd) {
         for (int i = 0; !bFound && i < nActive; i++) {
-            if (m_active.m_entries.m_pArray[i].m_sPlotId == entry.m_sPlotId) {
-                merged = m_active.m_entries.m_pArray[i];
+            if (m_active.m_entries[i].m_sPlotId == entry.m_sPlotId) {
+                merged = m_active.m_entries[i];
                 Remove(entry.m_sPlotId);
                 bFound = 1;
             }
         }
     } else {
         for (int i = 0; !bFound && i < nDone; i++) {
-            if (m_done.m_entries.m_pArray[i].m_sPlotId == entry.m_sPlotId) {
-                merged = m_done.m_entries.m_pArray[i];
+            if (m_done.m_entries[i].m_sPlotId == entry.m_sPlotId) {
+                merged = m_done.m_entries[i];
                 Remove(entry.m_sPlotId);
                 bFound = 1;
             }
@@ -182,8 +185,8 @@ void CSWCJournal::Add(SJournalEntry entry, unsigned short nFlags)
 
     if (bEnd) {
         for (i = 0; i < nDone; i++) {
-            if (m_done.m_entries.m_pArray[i].m_sPlotId == entry.m_sPlotId) {
-                m_done.m_entries.m_pArray[i].Update(entry, nFlags);
+            if (m_done.m_entries[i].m_sPlotId == entry.m_sPlotId) {
+                m_done.m_entries[i].Update(entry, nFlags);
                 if (m_bSortEnabled)
                     m_done.SortList();
                 return;
@@ -191,8 +194,8 @@ void CSWCJournal::Add(SJournalEntry entry, unsigned short nFlags)
         }
     } else {
         for (i = 0; i < nActive; i++) {
-            if (m_active.m_entries.m_pArray[i].m_sPlotId == entry.m_sPlotId) {
-                m_active.m_entries.m_pArray[i].Update(entry, nFlags);
+            if (m_active.m_entries[i].m_sPlotId == entry.m_sPlotId) {
+                m_active.m_entries[i].Update(entry, nFlags);
                 if (m_bSortEnabled)
                     m_active.SortList();
                 return;
@@ -282,8 +285,8 @@ SJournalEntry* CSWCSortedJournalArrayList::GetEntryAt(int i)
 // Selection-sorts the sort-order index list with the comparator m_nSortBy picks.
 void CSWCSortedJournalArrayList::SortList()
 {
-    int j;
     int i;
+    int j;
     int (CSWCSortedJournalArrayList::*pfnCompare)(int, int);
     if (m_nSortBy == JOURNAL_SORT_BY_DATE)
         pfnCompare = &CSWCSortedJournalArrayList::SortItemsByDate;
@@ -575,8 +578,8 @@ void CSWCWorldJournal::SetSortBy(int nSortBy)
 // changed flag to its caller.
 void CSWCWorldJournal::SortList()
 {
-    int j;
     int i;
+    int j;
     int (CSWCWorldJournal::*pfnCompare)(int, int, int);
     if (m_nSortBy == JOURNAL_SORT_BY_DATE)
         pfnCompare = &CSWCWorldJournal::SortItemsByDate;

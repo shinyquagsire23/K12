@@ -393,7 +393,7 @@ public:
     // Per-room force rating at a world position, fed to CSWSpell::GetAdjustedForcePoints.
     int       GetRoomForceRating(const Vector& v);
     // Per-room weather-disable query.
-    char      GetRoomDisableWeather(const Vector& v);
+    unsigned char GetRoomDisableWeather(const Vector& v);
     unsigned char GetNumMinesSetByPlayerParty();
     int       GetPlayerCanSetMines();
 #if KOTOR1

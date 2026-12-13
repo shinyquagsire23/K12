@@ -67,7 +67,7 @@ public:
     void           OpenDoor(unsigned long long objectId);
     void           PostProcess();
     void           MoveToNextOpenState();
-    void           GetMeshOutline(Vector p1, Vector p2, Vector& out1, Vector& out2,
+    int            GetMeshOutline(Vector p1, Vector p2, Vector& out1, Vector& out2,
                                    Vector& out3, Vector& out4);
     int            NoNonWalkPolysInDoor(const Vector& a, const Vector& b, const float& c,
                                          const float& d, const float& e, CWalkHitInfo* pInfo);

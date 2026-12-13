@@ -209,8 +209,8 @@ void CSWSPlayerCharSheetGUI::SetCreatureDisplayed(unsigned long long objectId)
 // drives, since a player's own AC rides on the ordinary per-object update.
 int CSWSPlayerCharSheetGUI::ComputeCharacterSheetUpdateRequired(CSWSPlayer* pPlayer)
 {
-    int j;
     unsigned char i;
+    int j;
     CSWSCreature* pCreature =
         g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_objectId);
     if (pCreature == 0)
@@ -1083,9 +1083,8 @@ int CSWSPlayer::SaveServerCharacter()
         return 0;
     }
 
-    // Both failure exits jump to the blocks at the bottom: deleting the GFF runs a virtual destructor,
-    // so a copy of the teardown here would sit between the two calls that follow and split their
-    // cleanup range.
+    // The in-transit failure exit jumps to the block at the bottom (it re-arms the plot flag); the
+    // other one tears down in place.
     if (pCreature->m_inTransit != 0)
     {
         pCreature->m_bPlot = 0;
@@ -1101,7 +1100,9 @@ int CSWSPlayer::SaveServerCharacter()
     {
         if (pCreature->SaveCreature(pGff, pStruct) == 0)
         {
-            goto fail;
+            delete pGff;
+            delete pStruct;
+            return 0;
         }
     }
 
@@ -1207,12 +1208,6 @@ failInTransit:
     delete pStruct;
 
     pCreature->m_bPlot = 1;
-
-    return 0;
-
-fail:
-    delete pGff;
-    delete pStruct;
 
     return 0;
 }

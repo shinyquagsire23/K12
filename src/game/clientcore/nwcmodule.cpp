@@ -67,10 +67,10 @@ float fShakePeriod = 30.0f;
 float fShakeMag    = 20.0f;
 
 CSWCModule::CSWCModule() : CGameObject(CGameObject::OBJECT_TYPE_MODULE, OBJECT_INVALID) {
-    m_nCameraMode = -1;
     m_pCamera = 0;
     m_pReserved1 = 0;
     m_pArea = 0;
+    m_nCameraMode = -1;
     m_vSavedPlayerPos = Vector{0.0f, 0.0f, 0.0f};
     m_vCameraPos = Vector{0.0f, 0.0f, 0.0f};
     m_vCameraOffset = Vector{0.0f, 0.0f, 1.0f};
@@ -83,8 +83,8 @@ CSWCModule::CSWCModule() : CGameObject(CGameObject::OBJECT_TYPE_MODULE, OBJECT_I
     m_bAutoTurnSuppressed = 0;
     m_bFindClearView = 0;
     m_nCameraSide = 0;
-    m_fPitchVelCache = 0.0f;
     m_fYawVel = 0.0f;
+    m_fPitchVelCache = 0.0f;
     m_fDistDecay = 0.0f;
     m_sModuleDisplayName = "";
     m_nMinutesPerHour = 5;
@@ -709,7 +709,10 @@ int CSWCModule::LoadModule() {
     if (m_pCamera == 0) {
         m_pCamera = NewCAurCamera(const_cast<char*>("camera"));
         if (m_pCamera == 0) {
-            goto cleanup_area;
+            if (m_pArea != 0)
+                delete m_pArea;
+            m_pArea = 0;
+            return 0;
         }
     }
 
@@ -740,7 +743,13 @@ int CSWCModule::LoadModule() {
     }
 
     if (pMsg->MessageReadOverflow(1) != 0 || pMsg->MessageReadUnderflow(1) != 0) {
-        goto cleanup_all;
+        if (m_pCamera != 0)
+            delete m_pCamera;
+        m_pCamera = 0;
+        if (m_pArea != 0)
+            delete m_pArea;
+        m_pArea = 0;
+        return 0;
     }
 
     g_pAppManager->m_pClientExoApp->SetLoadScreenByModuleName(m_sModuleName);
@@ -753,16 +762,6 @@ int CSWCModule::LoadModule() {
         g_pAppManager->m_pClientExoApp->GetLoadStep(1) + g_pAppManager->m_pClientExoApp->GetLoadStep(0), 1);
     UpdateScreen(0.033333335f, 0, 0);
     return 1;
-
-cleanup_all:
-    if (m_pCamera != 0)
-        delete m_pCamera;
-    m_pCamera = 0;
-cleanup_area:
-    if (m_pArea != 0)
-        delete m_pArea;
-    m_pArea = 0;
-    return 0;
 }
 
 // Computes the camera target's next position, the blended follow position plus the view direction
@@ -782,11 +781,16 @@ int CSWCModule::GetNextCameraPosition(float fDeltaTime, Vector* pvPos) {
     float fPitch = m_pCamera->GetPitch() + m_fPitchVelCache * fDeltaTime;
     float fDist = m_pCamera->GetDist();
     float fDecay = exp2f(m_fDistDecay * fDeltaTime * -0.5f);
+#if KOTOR1
+    float fScaledDist = fDist * fDecay;
+#endif
 
     fPitch = (fPitch < g_fMaxPitch) ? fPitch : g_fMaxPitch;
     float fClampedPitch = (g_fMinPitch > fPitch) ? g_fMinPitch : fPitch;
 
+#if !KOTOR1
     float fScaledDist = fDist * fDecay;
+#endif
     fScaledDist = (fScaledDist < g_fMaxDist) ? fScaledDist : g_fMaxDist;
     float fClampedDist = (g_fMinDist > fScaledDist) ? g_fMinDist : fScaledDist;
 
@@ -963,15 +967,13 @@ SHOT:
             }
             if (bR != 0) {
                 vHit1 = vHit1 + vDir * 0.001f;
-                fOld = fOldDist;
-                fHit = m_pCamera->GetDist() + (fOld - m_pCamera->GetDist()) * 3.5f * fDeltaTime;
+                fHit = m_pCamera->GetDist() + (fOldDist - m_pCamera->GetDist()) * 3.5f * fDeltaTime;
                 bMoved = false;
                 Vector vD = vHit1 - vStart;
                 float fHitSq = vD.x * vD.x + vD.y * vD.y + vD.z * vD.z;
                 if (fHit * fHit >= fHitSq) fHit = __builtin_sqrtf(fHitSq);
             } else {
-                fOld = fOldDist;
-                fHit = m_pCamera->GetDist() + (fOld - m_pCamera->GetDist()) * 3.5f * fDeltaTime;
+                fHit = m_pCamera->GetDist() + (fOldDist - m_pCamera->GetDist()) * 3.5f * fDeltaTime;
                 if (fHit - fOldDist >= -0.0001f) {
                     bMoved = true;
                     fHit = fOldDist;
@@ -1148,7 +1150,7 @@ float CSWCModule::UpdatePushCameraCollision(float fDeltaTime, float fDistDelta) 
     CAurScene* pScene = 0;
     if (m_pArea != 0) pScene = m_pArea->m_pScene;
     CSWCCreature* pPlayer = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
-    if (pPlayer == 0 || pScene == 0 || m_pCamera == 0) return fDistDelta;
+    if (m_pCamera == 0 || pScene == 0 || pPlayer == 0) return fDistDelta;
     if (!pPlayer->ModelIsLoaded()) return fDistDelta;
 
     Vector vCamPos;
@@ -1220,7 +1222,7 @@ float CSWCModule::UpdatePushCameraCollision(float fDeltaTime, float fDistDelta) 
         // The shot resolved, so the hit distance is final; persist the window distance.
         vHit = vHit + vDir * 0.001f;
         fHit = magnitude(vHit - vStart);
-        if (fOldDist != 0.0f) {
+        if (!(fOldDist == 0.0f)) {
             bMoved = false;
         } else {
             bMoved = false;
@@ -1248,12 +1250,11 @@ float CSWCModule::UpdatePushCameraCollision(float fDeltaTime, float fDistDelta) 
                 float fHitSq = vD.x * vD.x + vD.y * vD.y + vD.z * vD.z;
                 if (fHitSq <= fHit * fHit) fHit = __builtin_sqrtf(fHitSq);
             } else {
-                fOld = fOldDist;
-                fHit = m_pCamera->GetDist() + (fOld - m_pCamera->GetDist()) * 3.5f * fDeltaTime;
+                fHit = m_pCamera->GetDist() + (fOldDist - m_pCamera->GetDist()) * 3.5f * fDeltaTime;
                 if (fHit >= fOldDist) {
                     bMoved = true;
+                    fHit = fOldDist;
                     fOldDist = 0.0f;
-                    fHit = fOld;
                 } else {
                     bMoved = true;
                 }
@@ -1369,7 +1370,7 @@ void CSWCModule::UpdateCameraBumpAndShake(float fDeltaTime) {
     CSWBehaviorCameraDialog* pDialog   = static_cast<CSWBehaviorCameraDialog*>(m_pCamera->GetBehavior(BEHAVIOR_CAMERA_DIALOG));
     CSWCameraFreeLook*       pFreeLook = static_cast<CSWCameraFreeLook*>(m_pCamera->GetBehavior(BEHAVIOR_CAMERA_FREE_LOOK));
     CSWBehaviorCameraCombat* pCombat   = static_cast<CSWBehaviorCameraCombat*>(m_pCamera->GetBehavior(BEHAVIOR_CAMERA_COMBAT));
-    if (pOnAStick == 0 && pDialog == 0 && pFreeLook == 0 && pCombat == 0) {
+    if (!pOnAStick && !pDialog && !pFreeLook && !pCombat) {
         return;
     }
 
@@ -1410,8 +1411,9 @@ void CSWCModule::UpdateCameraBumpAndShake(float fDeltaTime) {
         m_nShakeTimeLeftMs = 0;
         fShakeYaw = 0.0f;
     } else {
+        float fMag = fShakeMag;
         double dPhase = nTimeLeftMs * 6.2831852;
-        float fEnvelope = fShakeMag * (static_cast<float>(cos(dPhase / m_nShakePeriodMs)) + 1.0f);
+        float fEnvelope = fMag * (static_cast<float>(cos(dPhase / m_nShakePeriodMs)) + 1.0f);
         float fAmplitude = fEnvelope * static_cast<float>(sin(dPhase / fShakePeriod)) * 0.017453292f;
         fShakeYaw   = fAmplitude * ((rand_wincompatible() + 1) % 2 - 1);
         fShakePitch = fAmplitude * ((rand_wincompatible() + 1) % 2 - 1);
@@ -1521,8 +1523,8 @@ void CSWCModule::UpdateCameraModeChaseCam() {
             m_bPlayerStationary = 0;
         }
     } else {
-        m_bPlayerStationary = 1;
         m_vSavedPlayerPos = pPlayer->m_position;
+        m_bPlayerStationary = 1;
     }
 
     if (m_bCameraMoved) {
@@ -1584,7 +1586,7 @@ void CSWCModule::UpdateCameraModeEQ(float fDeltaTime) {
         pFollow = pBehavior->AsBehaviorCameraFollow();
 
     // A mode change re-seeds the clip range for this camera mode.
-    if (m_bCameraModeChanged && pFollow) {
+    if (pFollow && m_bCameraModeChanged) {
         pFollow->m_fDistClipMin = 6.0f;
         pFollow->m_fDistClipMax = 6.0f;
         pFollow->m_fPitchClipMin = 1.0f;
@@ -1622,8 +1624,8 @@ void CSWCModule::UpdateCameraModeEQ(float fDeltaTime) {
             m_bPlayerStationary = 0;
         }
     } else {
-        m_bPlayerStationary = 1;
         m_vSavedPlayerPos = pPlayer->m_position;
+        m_bPlayerStationary = 1;
     }
     if (m_bCameraMoved) {
         m_bAutoTurnSuppressed = 1;
@@ -1696,7 +1698,7 @@ void CSWCModule::UpdateCameraModeSW(float fDeltaTime) {
         pFollow = pBehavior->AsBehaviorCameraFollow();
 
     // A mode change re-seeds the clip range for this camera mode.
-    if (m_bCameraModeChanged && pFollow) {
+    if (pFollow && m_bCameraModeChanged) {
         pFollow->m_fDistClipMin = 6.5f;
         pFollow->m_fDistClipMax = 6.5f;
         pFollow->m_fPitchClipMin = 1.0f;
@@ -1862,8 +1864,7 @@ int CSWCModule::FindClearView(float fDeltaTime, float* pfYaw, float* pfPitch) {
     pHitInfo->Reset(0, ~CHitInfo::kMaterialTrigger, 0);
     pHitInfo->m_bSkipObjects = 1;
 
-    vReflected.x = vTargetPos.x - (vCamPos.x - vTargetPos.x);
-    vReflected.y = vTargetPos.y - (vCamPos.y - vTargetPos.y);
+    vReflected = vTargetPos - (vCamPos - vTargetPos);
     vReflected.z = vTargetPos.z + (vCamPos.z - vTargetPos.z);
 
     if (!pScene->HitCheck(vReflected, vTargetPos, &vOutPos, pHitInfo)) {
@@ -2053,7 +2054,7 @@ int CSWCModule::RestoreCamera() {
         }
     }
 
-    int bIsCombat = 0;
+    bool bIsCombat = 0;
     pBehavior = m_pCamera->GetBehavior(-1);
     if (pBehavior) {
         CAurBehavior* pBehavior2 = m_pCamera->GetBehavior(-1);
@@ -2070,7 +2071,29 @@ int CSWCModule::RestoreCamera() {
 
     if (!m_cSavedCameraSettings.m_bValid) return 0;
 
-    if (m_cSavedCameraSettings.m_pTarget.m_pObject) {
+    if (!m_cSavedCameraSettings.m_pTarget.m_pObject) {
+        // With nothing saved, build a fresh behavior for the party leader.
+        CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
+        if (pCreature) {
+            if (m_cSavedCameraSettings.m_nCameraType == 0) {
+                CSWCameraOnAStick* pOnAStick = new CSWCameraOnAStick(
+                    m_pCamera->AsCAurObject(), static_cast<CAurObject*>(pCreature->GetCameraFollowPart()));
+                pOnAStick->m_nFollowingBody = pCreature->GetFollowingBody();
+                pOnAStick->m_fCameraOffset =
+                    pCreature->GetHeadHeightOffset() + pCreature->GetCameraOffset();
+                if (bIsCombat) {
+                    pOnAStick->ResetLastPosition(vYaw, qPitch);
+                }
+                pOnAStick->m_bIsDialog = bIsDialogOrFreeLook;
+                m_pCamera->SetBehavior(pOnAStick);
+            } else if (m_cSavedCameraSettings.m_nCameraType == 1) {
+                CSWCameraFreeLook* pFreeLook = new CSWCameraFreeLook(
+                    m_pCamera->AsCAurObject(), static_cast<CAurObject*>(pCreature->GetCameraFollowPart()),
+                    pCreature->GetFreeLookVideoEffect());
+                m_pCamera->SetBehavior(pFreeLook);
+            }
+        }
+    } else {
         if (m_cSavedCameraSettings.m_nCameraType == 0) {
             // For an on-a-stick camera, refresh the saved target from the party leader.
             CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
@@ -2092,28 +2115,6 @@ int CSWCModule::RestoreCamera() {
             CSWCameraFreeLook* pFreeLook = new CSWCameraFreeLook(m_cSavedCameraSettings);
             m_pCamera->SetBehavior(pFreeLook);
             m_nCameraMode = CClientOptions::CAMERA_MODE_FREE_LOOK;
-        }
-    } else {
-        // With nothing saved, build a fresh behavior for the party leader.
-        CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
-        if (pCreature) {
-            if (m_cSavedCameraSettings.m_nCameraType == 0) {
-                CSWCameraOnAStick* pOnAStick = new CSWCameraOnAStick(
-                    m_pCamera->AsCAurObject(), static_cast<CAurObject*>(pCreature->GetCameraFollowPart()));
-                pOnAStick->m_nFollowingBody = pCreature->GetFollowingBody();
-                pOnAStick->m_fCameraOffset =
-                    pCreature->GetHeadHeightOffset() + pCreature->GetCameraOffset();
-                if (bIsCombat) {
-                    pOnAStick->ResetLastPosition(vYaw, qPitch);
-                }
-                pOnAStick->m_bIsDialog = bIsDialogOrFreeLook;
-                m_pCamera->SetBehavior(pOnAStick);
-            } else if (m_cSavedCameraSettings.m_nCameraType == 1) {
-                CSWCameraFreeLook* pFreeLook = new CSWCameraFreeLook(
-                    m_pCamera->AsCAurObject(), static_cast<CAurObject*>(pCreature->GetCameraFollowPart()),
-                    pCreature->GetFreeLookVideoEffect());
-                m_pCamera->SetBehavior(pFreeLook);
-            }
         }
     }
 

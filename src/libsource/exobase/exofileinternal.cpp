@@ -227,8 +227,8 @@ CExoFileInternal::CExoFileInternal(const CExoString& path, unsigned short resTyp
     m_bCompressed = 0;
     std::string sCompressed(sPath);
     std::string sTv(sPath);
-    bool bCompressed = false;
     bool bTv = false;
+    bool bCompressed = false;
     if (static_cast<unsigned int>(resType - 9997) < 2) {
         sCompressed.replace(sCompressed.size() - 2, 1, "z", 1);
         m_pFile = SDL_RWFromFile(sCompressed.c_str(), mode.CStr());
@@ -358,7 +358,7 @@ unsigned int CExoFileInternal::Read(void* pBuffer, unsigned int elemSize, unsign
     unsigned int nWant = count * elemSize;
     if (nRead == nWant)
         return nRead;
-    for (nAttempt = 0; nAttempt < 10; nAttempt++) {
+    for (nAttempt = 0; !(nAttempt >= 10); nAttempt++) {
         g_sErrorString.Format(const_cast<char*>("%sFAILED READ (%s) - ATTEMPT %d - Asked for %d bytes got %d bytes\n"),
                               m_path.CStr(), g_sErrorString.CStr(), nAttempt, nWant, nRead);
         Sleep(500);
@@ -378,8 +378,10 @@ unsigned int CExoFileInternal::Read(void* pBuffer, unsigned int elemSize, unsign
         if (nRead == nWant)
             break;
     }
-    g_sErrorString.Format(const_cast<char*>(nRead == nWant ? "%sFile write recovered.\n" : "%sFile write failed.  Giving up\n"),
-                          g_sErrorString.CStr());
+    if (!(nRead == nWant))
+        g_sErrorString.Format(const_cast<char*>("%sFile write failed.  Giving up\n"), g_sErrorString.CStr());
+    else
+        g_sErrorString.Format(const_cast<char*>("%sFile write recovered.\n"), g_sErrorString.CStr());
     return nRead;
 #else
     if (m_pFile) {

@@ -495,8 +495,15 @@ void InputBinary::ResetMdlNode(MdlNode*& pNode, unsigned char* pBase)
     ByteSwap(&pNode->m_listFloats.m_count);
     ByteSwap(&pNode->m_listFloats.m_capacity);
 
-    if (nType == MdlNode::MDLNODE_BASE_ID || nType == MdlNode::MDLNODE_CAMERA_ID) {
-        ResetMdlNodeParts(pNode, pBase);
+    if (nType == MdlNode::MDLNODE_AABB_ID) {
+        MdlNodeAABB* pAABB = static_cast<MdlNodeAABB*>(pNode);
+        ByteSwap(reinterpret_cast<uint64_t*>(&pAABB->m_pAABB));
+        pAABB->m_pAABB = PointerMap::s_pointerMap.CreateAABB(
+            static_cast<AABB32*>(ImageAddress(static_cast<unsigned int>(reinterpret_cast<uintptr_t>(pAABB->m_pAABB)), pBase)));
+        ResetAABBTree(pAABB->m_pAABB, pBase);
+        pAABB->m_pfnGenVertices = MdlNodeTriMeshGenVertices;
+        pAABB->m_pfnRemoveTemporaryArrays = MdlNodeTriMeshRemoveTemporaryArrays;
+        ResetTriMeshParts(pAABB, pBase);
     } else if (nType == MdlNode::MDLNODE_ANIM_ID) {
         MdlNodeAnimMesh* pAnim = static_cast<MdlNodeAnimMesh*>(pNode);
         RelocateList(pAnim->m_lAnimVerts, pBase);
@@ -508,15 +515,8 @@ void InputBinary::ResetMdlNode(MdlNode*& pNode, unsigned char* pBase)
         pAnim->m_pfnGenVertices = MdlNodeAnimMeshGenVertices;
         pAnim->m_pfnRemoveTemporaryArrays = MdlNodeAnimMeshRemoveTemporaryArrays;
         ResetTriMeshParts(pAnim, pBase);
-    } else if (nType == MdlNode::MDLNODE_AABB_ID) {
-        MdlNodeAABB* pAABB = static_cast<MdlNodeAABB*>(pNode);
-        ByteSwap(reinterpret_cast<uint64_t*>(&pAABB->m_pAABB));
-        pAABB->m_pAABB = PointerMap::s_pointerMap.CreateAABB(
-            static_cast<AABB32*>(ImageAddress(static_cast<unsigned int>(reinterpret_cast<uintptr_t>(pAABB->m_pAABB)), pBase)));
-        ResetAABBTree(pAABB->m_pAABB, pBase);
-        pAABB->m_pfnGenVertices = MdlNodeTriMeshGenVertices;
-        pAABB->m_pfnRemoveTemporaryArrays = MdlNodeTriMeshRemoveTemporaryArrays;
-        ResetTriMeshParts(pAABB, pBase);
+    } else if (nType == MdlNode::MDLNODE_BASE_ID || nType == MdlNode::MDLNODE_CAMERA_ID) {
+        ResetMdlNodeParts(pNode, pBase);
     } else if (nType == MdlNode::MDLNODE_DANGLY_ID) {
         MdlNodeDanglyMesh* pDangly = static_cast<MdlNodeDanglyMesh*>(pNode);
         ResetTriMeshParts(pDangly, pBase);
@@ -1251,7 +1251,17 @@ static void MDLWriteNode(MDLWriteContext* pCtx, MdlNode* pNode, unsigned char* p
     pLink->m_nOffset = *pnOffset;
     pCtx->m_links.Add(pLink);
 
-    if (pNode->m_nFlags == MdlNode::MDLNODE_ANIM_ID) {
+    if (pNode->m_nFlags == MdlNode::MDLNODE_AABB_ID) {
+        MdlNodeAABB* pAABB = static_cast<MdlNodeAABB*>(pNode);
+        __builtin_memcpy(pOut + *pnOffset, pNode, sizeof(MdlNodeAABB));
+        unsigned int nBase = *pnOffset;
+        *pnOffset += sizeof(MdlNodeAABB);
+        if (pAABB->m_pAABB) {
+            MDLImage<MdlNodeAABB>(pOut, nBase)->m_pAABB = MDLImageOffset{*pnOffset};
+            MDLWriteAABBTree(pAABB->m_pAABB, pOut, pnOffset);
+        }
+        MDLWriteTriMeshParts(pCtx, pAABB, pOut, pnOffset, nBase);
+    } else if (pNode->m_nFlags == MdlNode::MDLNODE_ANIM_ID) {
         MdlNodeAnimMesh* pAnim = static_cast<MdlNodeAnimMesh*>(pNode);
         __builtin_memcpy(pOut + *pnOffset, pNode, sizeof(MdlNodeAnimMesh));
         unsigned int nBase = *pnOffset;
@@ -1275,16 +1285,6 @@ static void MDLWriteNode(MDLWriteContext* pCtx, MdlNode* pNode, unsigned char* p
             *pnOffset += pAnim->m_nTexCoordFrameCount * static_cast<short>(pAnim->m_nVertexCount) * sizeof(Vector2);
         }
         MDLWriteTriMeshParts(pCtx, pAnim, pOut, pnOffset, nBase);
-    } else if (pNode->m_nFlags == MdlNode::MDLNODE_AABB_ID) {
-        MdlNodeAABB* pAABB = static_cast<MdlNodeAABB*>(pNode);
-        __builtin_memcpy(pOut + *pnOffset, pNode, sizeof(MdlNodeAABB));
-        unsigned int nBase = *pnOffset;
-        *pnOffset += sizeof(MdlNodeAABB);
-        if (pAABB->m_pAABB) {
-            MDLImage<MdlNodeAABB>(pOut, nBase)->m_pAABB = MDLImageOffset{*pnOffset};
-            MDLWriteAABBTree(pAABB->m_pAABB, pOut, pnOffset);
-        }
-        MDLWriteTriMeshParts(pCtx, pAABB, pOut, pnOffset, nBase);
     } else if (pNode->m_nFlags == MdlNode::MDLNODE_BASE_ID) {
         __builtin_memcpy(pOut + *pnOffset, pNode, sizeof(MdlNode));
         unsigned int nBase = *pnOffset;
@@ -1545,9 +1545,9 @@ bool IODispatcher::Write(MaxTree* pTree, FILE* pFile, FILE* pOut) {
     }
 
 #if KOTOR1  // K1: both images are byte-swapped word by word before the write
-    for (unsigned int i = 0; i < ctx.m_nMdlSize; i += 4)
+    for (uint64_t i = 0; i < ctx.m_nMdlSize; i += 4)
         ByteSwap(reinterpret_cast<unsigned int*>(pMdlBuf + i));
-    for (unsigned int i = 0; i < ctx.m_nMdxSize; i += 4)
+    for (uint64_t i = 0; i < ctx.m_nMdxSize; i += 4)
         ByteSwap(reinterpret_cast<unsigned int*>(pMdxBuf + i));
     SDL_RWwrite(pFile, pMdlBuf, 1, ctx.m_nMdlSize);
     SDL_RWwrite(pOut, pMdxBuf, 1, ctx.m_nMdxSize);

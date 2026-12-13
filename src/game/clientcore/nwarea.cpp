@@ -75,10 +75,14 @@ int CSWArea::IntersectLineSegments(float ax, float ay, float bx, float by,
                                    float cx, float cy, float dx, float dy,
                                    float* pOutT1, float* pOutT2)
 {
-    float d1x = bx - ax;
-    float d1y = by - ay;
-    float d2x = dx - cx;
-    float d2y = dy - cy;
+    float d1x;
+    float d1y;
+    float d2x;
+    float d2y;
+    d1x = bx - ax;
+    d2x = dx - cx;
+    d1y = by - ay;
+    d2y = dy - cy;
 
     if ((d1x * d2x + d1y * d2y) / sqrtf(d1x * d1x + d1y * d1y) /
             sqrtf(d2x * d2x + d2y * d2y) == 1.0f)
@@ -109,7 +113,7 @@ int CSWArea::IntersectLineSegments(float ax, float ay, float bx, float by,
     }
 
     float m2 = d2y / d2x;
-    if (m2 - m1 == 0.0f)
+    if (!(m2 - m1 != 0.0f))
         return 0;
 
     float b1 = ay - m1 * ax;

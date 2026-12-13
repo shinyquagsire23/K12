@@ -62,9 +62,9 @@ CExoInputInternal::CExoInputInternal(HINSTANCE__* hInst, HWND__* hWnd)
     uint64_ll_t nTimer;
     m_pMainDevice = 0;
     m_nKeyboardMode = 0;
-    m_bCaptureKeyboardKeys = 0;
     m_nEventQueueCount = 0;
     m_bActive = 0;
+    m_bCaptureKeyboardKeys = 0;
     __builtin_memset(m_aReserved5, 0, sizeof(m_aReserved5));
 
 #if KOTOR1 && !defined(K2_UI_PC)
@@ -755,6 +755,8 @@ CExoInputEventDesc* CExoInputInternal::IsControlUsed(unsigned int nControl, int 
     if (static_cast<unsigned int>(nDevice) > 5)
         return 0;
     CExoLinkedListNode* pNode = m_aEventClass[nType].m_apDeviceLists[nDevice].GetHeadPos();
+    if (pNode == 0)
+        return 0;
     while (pNode != 0) {
         int nEvent = *reinterpret_cast<int*>(m_aEventClass[nType].m_apDeviceLists[nDevice].GetAtPos(pNode));
         CExoInputEventDesc* pDesc = m_aEvents.m_pArray[nEvent];
@@ -889,7 +891,7 @@ int CExoInputInternal::ScaleEvent(unsigned int nEvent, float fScaleX, float fSca
             static_cast<CExoInputEventDescDetailed*>(pDesc)->m_fScaleY = fScaleY;
             static_cast<CExoInputEventDescDetailed*>(pDesc)->m_bScaled = 1;
             bScaled = 1;
-        } else if (static_cast<unsigned int>(pDesc->m_nEventClass) <= 5 &&
+        } else if (!(static_cast<unsigned int>(pDesc->m_nEventClass) > 5) &&
                    ((1 << pDesc->m_nEventClass) &
                     ((1 << INPUTKIND_STATE) | (1 << INPUTKIND_STATE_B) | (1 << INPUTKIND_STATE_C))) != 0) {
             CExoInputEventDescDetailed* pNew = new CExoInputEventDescDetailed(pDesc);
@@ -1066,21 +1068,16 @@ float CExoInputInternal::ScaledValue(CExoInputEventDesc* pDesc, unsigned int nCo
             nSteps = -1;
         return static_cast<float>(nSteps);
 #else
-        float fClamped;
-        if (fScaled > 1.0f)
-            fClamped = 1.0f;
-        else if (fScaled < -1.0f)
-            fClamped = -1.0f;
-        else
-            fClamped = fScaled;
-        return fClamped;
+        if (fScaled > 1.0f || fScaled < -1.0f)
+            fScaled = (fScaled > 1.0f) ? 1.0f : -1.0f;
+        return fScaled;
 #endif
     }
 
     if (static_cast<unsigned int>(CExoInput::JOYSTICK_XAXIS) == nControl ||
         static_cast<unsigned int>(CExoInput::JOYSTICK_YAXIS) == nControl ||
-        !(static_cast<unsigned int>(CExoInput::JOYSTICK_SLIDER0) > nControl &&
-          static_cast<unsigned int>(CExoInput::JOYSTICK_SLIDER2) < nControl)) {
+        (static_cast<unsigned int>(CExoInput::JOYSTICK_SLIDER0) > nControl &&
+          static_cast<unsigned int>(CExoInput::JOYSTICK_SLIDER2) < nControl) == 0) {
         if (static_cast<int>(nRawValue) == 0)
             return fValue;
         float fMax = m_pMainDevice->GetMaxUseable(pDesc->m_nDevice, m_keyArray[nControl]);
@@ -1382,14 +1379,14 @@ int CExoInputInternal::BufferEvent(void* pMessage)
     }
 
     case WM_MBUTTONUP: {
-        if (m_bMousePosForced) {
-            m_bMousePosForced = 0;
-        } else {
+        if (!m_bMousePosForced) {
             unsigned int nPos = static_cast<unsigned int>(pMsg->lParam);
             BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, static_cast<unsigned short>(nPos));
             BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_YAXIS, nPos >> 16);
             m_nMouseX = -1;
             m_nMouseY = -1;
+        } else {
+            m_bMousePosForced = 0;
         }
         nControl = CExoInput::MOUSE_BUTTON2;
         nValue = 0;
@@ -1505,7 +1502,7 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
         gResetController_Mac = 0;
         int nNewCount = m_pMainDevice->m_nNumJoysticks;
         m_nDeviceCount = nNewCount + 2;
-        if (nNewCount < nOldCount)
+        if (nOldCount > nNewCount)
             g_GamePauseNeeded = 1;
     }
 #endif
@@ -1568,13 +1565,13 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
         // drain round-robin instead of device-first.
         int nBest = -1;
         int nLastKey = 0;
-        bool bAllConsumed;
+        int bAllConsumed;
         do {
             // Every early exit from a pass is a goto to the next pass, never a continue. A continue
             // would re-test the stale all-consumed flag and can spin forever when a buffered key has
             // no binding in this class.
             {
-            if (nDevices < 1)
+            if (!(nDevices >= 1))
                 goto next_pass;
             // The selection pass finds the first device (subject to nBest) with a matching
             // descriptor.
@@ -1594,7 +1591,7 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
                                 CExoInputKeyEvent* pEntry = &aBuffers[i].m_pEntries[aConsumed[i]];
                                 int* pnId = reinterpret_cast<int*>(rList.GetHead());
                                 do {
-                                    CExoInputEventDesc* pDesc = m_aEvents.m_pArray[*pnId];
+                                    CExoInputEventDesc* pDesc = m_aEvents[*pnId];
                                     if (m_keyArray[static_cast<unsigned int>(pDesc->m_nKeyCode)] == pEntry->m_nKeyCode ||
                                         (pDesc->Is2Button() != 0 &&
                                          m_keyArray[static_cast<unsigned int>(static_cast<CExoInputeventDesc2ButtonAxis*>(pDesc)->m_nKeyCode2)] == pEntry->m_nKeyCode)) {
@@ -1639,7 +1636,7 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
             {
                 CExoInputKeyEvent* pEntry = &aBuffers[nIdx].m_pEntries[aConsumed[nIdx]];
                 int* pnId = reinterpret_cast<int*>(m_aEventClass[nInputClass].m_apDeviceLists[nIdx].GetAtPos(apNodes[nIdx]));
-                CExoInputEventDesc* pDesc = m_aEvents.m_pArray[*pnId];
+                CExoInputEventDesc* pDesc = m_aEvents[*pnId];
                 if (pDesc->m_nCooldown == 0 && static_cast<unsigned int>(pDesc->m_nEventClass) <= 5) {
                     switch (pDesc->m_nEventClass) {
                     case INPUTKIND_STATE:
@@ -1737,7 +1734,7 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
         while (pNode != 0) {
             CExoInputEventDesc* pFound;
             int* pnId = reinterpret_cast<int*>(rBound.GetAtPos(pNode));
-            pFound = m_aEvents.m_pArray[*pnId];
+            pFound = m_aEvents[*pnId];
             if (static_cast<int>(static_cast<unsigned char>(pFound->m_nKeyCode)) == pEvent->m_pEvent->m_nKeyCode) {
                 CExoInputEvent sEvent;
                 sEvent.m_nValue = pEvent->m_nValue;
@@ -1797,7 +1794,7 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
             // The repeat record mirrors the bound descriptor's current state word. A nonzero state
             // arms the timer, a state change restarts it, and the two thresholds (the first-repeat and
             // subsequent-repeat delays) decide when a repeat event is due.
-            CExoInputEventDesc* pDesc = m_aEvents.m_pArray[pRec->m_nEventIndex];
+            CExoInputEventDesc* pDesc = m_aEvents[pRec->m_nEventIndex];
             int nState = pDesc->m_nState;
             if (nState == 0) {
                 pRec->m_nRepeatState = 0;

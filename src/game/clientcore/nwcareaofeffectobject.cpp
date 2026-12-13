@@ -54,25 +54,24 @@ static inline float RandomScaled(float fMax)
 
 bool QueryPointInFrustrum(Vector& vPoint, float fRadius);
 
-// EFFECTIVE (K2 armv7): the store order and the band loop match; the loop counter and the address
-// register swap (r1/r2), and the vptr store does not post-increment to &m_position.
 CSWCAreaOfEffectObject::CSWCAreaOfEffectObject()
     : CSWCObject(11)
 {
+    int i;
     unsigned int nDay;
     unsigned int nTimeOfDay;
     g_pAppManager->m_pClientExoApp->GetWorldTimer()->GetWorldTime(&nDay, &nTimeOfDay);
 
-    m_position    = Vector(0.0f, 0.0f, 0.0f);
-    m_orientation = Vector(0.0f, 1.0f, 0.0f);
     m_nLastAIUpdateDay = nDay;
     m_nLastAIUpdateTod = nTimeOfDay;
+    m_orientation = Vector(0.0f, 1.0f, 0.0f);
+    m_position    = Vector(0.0f, 0.0f, 0.0f);
 
-    m_cShape            = 0;
     m_fRadius           = 0.0f;
     m_fWidth            = 0.0f;
     m_fLength           = 0.0f;
-    for (int i = 0; i < 3; i++) {
+    m_cShape            = 0;
+    for (i = 0; i < 3; i++) {
         m_anBandChance[i]   = 0;
         m_anBandCount[i]    = 0;
         m_anBandDuration[i] = 0;
@@ -94,8 +93,8 @@ CSWCAreaOfEffectObject::CSWCAreaOfEffectObject()
     m_nHitSoundChance   = 0;
     m_bOrientWithGround            = 0;
     m_nPersistentEffect = -1;
-    m_bSoundStarted            = 0;
     m_nCreatorId        = OBJECT_INVALID;
+    m_bSoundStarted            = 0;
 }
 
 CSWCAreaOfEffectObject::~CSWCAreaOfEffectObject() {
@@ -243,7 +242,34 @@ void CSWCAreaOfEffectObject::UpdateInstancePosition() {
 
     if (m_pModel) {
         for (int i = 0; i < m_nInstances; i++) {
-            if (m_panInstanceDelay[i] != 0) {
+            if (m_panInstanceDelay[i] == 0) {
+                if (m_bStopping) {
+                    nFinished++;
+                } else if (m_panInstanceTimer[i] != 0) {
+                    if (m_panInstanceTimer[i] > static_cast<unsigned int>(m_nAIUpdateDeltaMs)) {
+                        m_panInstanceTimer[i] -= static_cast<unsigned int>(m_nAIUpdateDeltaMs);
+                    } else if (SetInstanceRandomPosition(static_cast<unsigned char>(i))) {
+                        // The first move attaches the instance to the scene; later ones leave it there.
+                        if (!m_panInstanceDone[i]) {
+                            m_pModel[i].AttachToScene(m_pScene);
+                            m_panInstanceDone[i] = 1;
+                        }
+                        SetAnimation(1, static_cast<unsigned char>(i));
+                        ResetTimer(i);
+                        m_panInstanceTimer[i] = 0;
+
+                        // A per-hit one-shot, rolled against the 2DA's sound chance.
+                        if (m_sHitSound.GetResRef()[0] != 0 &&
+                            rand_wincompatible() % 100 < m_nHitSoundChance &&
+                            m_pModel[i].GetModel(ANIM_MODEL_BODY))
+                            g_pExoSound->Play3DOneShotSound(
+                                m_sHitSound,
+                                static_cast<CAurObject*>(m_pModel[i].GetModel(ANIM_MODEL_BODY))
+                                    ->GetPosition(),
+                                1.5f, PRIORITY_GROUP_AREA_SPELL_EFFECTS, 0, 0, 0.0f, 0.0f);
+                    }
+                }
+            } else {
                 // Only a stopping instance is ticked with the frame delta.
                 if (m_panInstanceState[i] == 2) {
                     if (m_panInstanceDelay[i] > static_cast<unsigned int>(m_nAIUpdateDeltaMs)) {
@@ -253,38 +279,13 @@ void CSWCAreaOfEffectObject::UpdateInstancePosition() {
                         m_panInstanceDelay[i] = 0;
                     }
                 }
-            } else if (m_bStopping) {
-                nFinished++;
-            } else if (m_panInstanceTimer[i] != 0) {
-                if (m_panInstanceTimer[i] > static_cast<unsigned int>(m_nAIUpdateDeltaMs)) {
-                    m_panInstanceTimer[i] -= static_cast<unsigned int>(m_nAIUpdateDeltaMs);
-                } else if (SetInstanceRandomPosition(static_cast<unsigned char>(i))) {
-                    // The first move attaches the instance to the scene; later ones leave it there.
-                    if (!m_panInstanceDone[i]) {
-                        m_pModel[i].AttachToScene(m_pScene);
-                        m_panInstanceDone[i] = 1;
-                    }
-                    SetAnimation(1, static_cast<unsigned char>(i));
-                    ResetTimer(i);
-                    m_panInstanceTimer[i] = 0;
-
-                    // A per-hit one-shot, rolled against the 2DA's sound chance.
-                    if (m_sHitSound.GetResRef()[0] != 0 &&
-                        rand_wincompatible() % 100 < m_nHitSoundChance &&
-                        m_pModel[i].GetModel(ANIM_MODEL_BODY))
-                        g_pExoSound->Play3DOneShotSound(
-                            m_sHitSound,
-                            static_cast<CAurObject*>(m_pModel[i].GetModel(ANIM_MODEL_BODY))
-                                ->GetPosition(),
-                            1.5f, PRIORITY_GROUP_AREA_SPELL_EFFECTS, 0, 0, 0.0f, 0.0f);
-                }
             }
         }
     }
 
     // The AoE is finished once every instance is done and the persisted effect is gone or done.
-    bool bEffectDone = !m_pVisualEffect || m_pVisualEffect->m_bFinished != 0;
-    if (bEffectDone && m_bStopping && nFinished == m_nInstances)
+    int bEffectDone = !m_pVisualEffect || m_pVisualEffect->m_bFinished != 0;
+    if (m_bStopping && bEffectDone && nFinished == m_nInstances)
         m_bAllInstancesDone = 1;
 }
 
@@ -297,8 +298,8 @@ int CSWCAreaOfEffectObject::SetInstanceRandomPosition(unsigned char nInstance)
         return 0;
 
     // Cumulative band boundaries.
-    int nBand = 0;
     int nBound = 0;
+    int nBand = 0;
     for (; nBand < 3; nBand++) {
         nBound += m_anBandCount[nBand];
         if (nInstance < nBound)
@@ -467,12 +468,13 @@ void CSWCAreaOfEffectObject::SetPosition(const Vector& v)
 // Returns 0 when the row has no usable duration-effect node, 1 once the bank is built.
 int CSWCAreaOfEffectObject::LoadEffect(unsigned int nEffect) {
     int i;
+    unsigned int nTimer;
+    int nOrientWithGround;
     CExoString sModel[3];
     CExoString sShape;
     CExoString sDurationVFX;
     float fBandWeight[3];
 
-    int nOrientWithGround;
     CClientOptions* pOptions;
     float fSoundOneShotChance;
     int nInstances;
@@ -520,17 +522,17 @@ int CSWCAreaOfEffectObject::LoadEffect(unsigned int nEffect) {
     g_pRules->m_p2DArrays->m_pPersistentVisualEffect->GetCExoStringEntry(
         nEffect, g_pRules->m_p2DArrays->COL2DA_PERSISTENTVISUALEFFECT_SHAPE, &sShape);
     m_cShape = sShape.CStr()[0];
-    if (m_cShape == 'R') {
+    if (m_cShape == 'C') {
+        if (!g_pRules->m_p2DArrays->m_pPersistentVisualEffect->GetFLOATEntry(
+                nEffect, g_pRules->m_p2DArrays->COL2DA_PERSISTENTVISUALEFFECT_RADIUS, &m_fRadius))
+            m_fRadius = 1.0f;
+    } else if (m_cShape == 'R') {
         if (!g_pRules->m_p2DArrays->m_pPersistentVisualEffect->GetFLOATEntry(
                 nEffect, g_pRules->m_p2DArrays->COL2DA_PERSISTENTVISUALEFFECT_WIDTH, &m_fWidth))
             m_fWidth = 1.0f;
         if (!g_pRules->m_p2DArrays->m_pPersistentVisualEffect->GetFLOATEntry(
                 nEffect, g_pRules->m_p2DArrays->COL2DA_PERSISTENTVISUALEFFECT_LENGTH, &m_fLength))
             m_fLength = 1.0f;
-    } else if (m_cShape == 'C') {
-        if (!g_pRules->m_p2DArrays->m_pPersistentVisualEffect->GetFLOATEntry(
-                nEffect, g_pRules->m_p2DArrays->COL2DA_PERSISTENTVISUALEFFECT_RADIUS, &m_fRadius))
-            m_fRadius = 1.0f;
     }
 
 // Bit 0 of m_bFlags0Hi selects the full Model01/02/03 columns; otherwise ModelMin01/02/03
@@ -648,7 +650,7 @@ int CSWCAreaOfEffectObject::LoadEffect(unsigned int nEffect) {
 // One pass per band loads the band's model into its instances and staggers their re-randomise
 // timers by the band's step.
     int nIndex = 0;
-    unsigned int nTimer = 0;
+    nTimer = 0;
     for (i = 0; i < m_anBandCount[0]; i++) {
         K2_ASSUME(nIndex < nInstances);   // the three bands sum to the instance count
         if (m_pModel[nIndex].LoadModel(CResRef(sModel[0]), ANIM_MODEL_BODY)) {
@@ -795,11 +797,12 @@ void CSWCAreaOfEffectObject::StopEffect() {
 
 int CSWCAreaOfEffectObject::SetEnvMap(int a, int b, const CResRef& r) {
     int i;
+    CSWCModule* pModule;
     CExoString sEnvMap;
     if (!m_pModel)
         return 0;
 
-    CSWCModule* pModule = g_pAppManager->m_pClientExoApp->GetModule();
+    pModule = g_pAppManager->m_pClientExoApp->GetModule();
     if (r == const_cast<char*>("DEFAULT")) {
         if (pModule && pModule->m_pArea) {
             CResRef envMap(pModule->m_pArea->m_defaultEnvMap);

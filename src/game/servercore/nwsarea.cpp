@@ -130,8 +130,8 @@ float GetObstructionFactor(Vector vFrom, Vector vTo)
                 Vector vHit = Vector(0.0f, 0.0f, 0.0f);
                 unsigned long long nHitId = OBJECT_INVALID;
 
-                unsigned long long nPrevHitId = OBJECT_INVALID;
                 unsigned int nElapsed = 0;
+                unsigned long long nPrevHitId = OBJECT_INVALID;
 
                 while (true)
                 {
@@ -202,12 +202,10 @@ void CSWSArea::SetCurrentStealthXP(unsigned int xp)
 
 unsigned char CSWSArea::GetNextTransitionPendingID()
 {
-    unsigned int next = static_cast<unsigned int>(m_transitionPendingID) + 1;
-    unsigned char id;
-    if (next & 256)
+    int next = m_transitionPendingID + 1;
+    unsigned char id = static_cast<unsigned char>(next);
+    if (id != next)
         id = 1;
-    else
-        id = static_cast<unsigned char>(next);
     m_transitionPendingID = id;
     return id;
 }
@@ -330,24 +328,7 @@ void CSWSArea::EventHandler(unsigned int nEventType, unsigned long long nCallerI
     }
     else if (nEventType == static_cast<unsigned int>(CServerAIMaster::EVENT_AREA_TRANSITION))
     {
-        if (m_bTransitionPending != 0)
-        {
-            // A transition is already armed and this is its own re-fired event: only the one
-            // carrying the in-flight id wins, so a stale queued transition is dropped.
-            if (pEvent->GetInteger(0) == m_activeTransitionID)
-            {
-                g_pAppManager->m_pServerExoApp->SetMoveToModulePending(1);
-                g_pAppManager->m_pServerExoApp->SetMoveToModuleString(pEvent->GetString(0));
-                g_pAppManager->m_pServerExoApp->SetMoveToModuleStartWaypoint(
-                    pEvent->GetString(1));
-                for (i = 2; i < 8; i++)
-                {
-                    g_pAppManager->m_pClientExoApp->AddMoveToModuleMovie(pEvent->GetString(i));
-                }
-                SetTransitionPending(0, 0);
-            }
-        }
-        else
+        if (m_bTransitionPending == 0)
         {
             // Nothing armed yet: take the next pending id, copy the whole event forward, fade
             // out and re-fire 500ms later to land in the arm above.
@@ -371,6 +352,23 @@ void CSWSArea::EventHandler(unsigned int nEventType, unsigned long long nCallerI
             Vector vFade;  // black
             pInGameGui->StartGlobalFade(0, 0.0f, 0.5f, vFade);
             SetTransitionPending(1, nPendingID);
+        }
+        else
+        {
+            // A transition is already armed and this is its own re-fired event: only the one
+            // carrying the in-flight id wins, so a stale queued transition is dropped.
+            if (pEvent->GetInteger(0) == m_activeTransitionID)
+            {
+                g_pAppManager->m_pServerExoApp->SetMoveToModulePending(1);
+                g_pAppManager->m_pServerExoApp->SetMoveToModuleString(pEvent->GetString(0));
+                g_pAppManager->m_pServerExoApp->SetMoveToModuleStartWaypoint(
+                    pEvent->GetString(1));
+                for (i = 2; i < 8; i++)
+                {
+                    g_pAppManager->m_pClientExoApp->AddMoveToModuleMovie(pEvent->GetString(i));
+                }
+                SetTransitionPending(0, 0);
+            }
         }
         delete pEvent;
     }
@@ -529,13 +527,17 @@ int CSWSArea::GetPlayerCanSetMines()
 #if !KOTOR1  // K2-only (no K1 counterpart)
 // Seeds a dirty texture from the current area's own per-index dirty arrays and hands it to
 // the base Init.
+static inline int AreaDirtySize(CSWSArea* pArea, int nIndex) { return pArea->m_dirtySize[nIndex]; }
+static inline int AreaDirtyARGB(CSWSArea* pArea, int nIndex) { return pArea->m_dirtyARGB[nIndex]; }
+static inline int AreaDirtyFormula(CSWSArea* pArea, int nIndex) { return pArea->m_dirtyFormula[nIndex]; }
+static inline int AreaDirtyFunction(CSWSArea* pArea, int nIndex) { return pArea->m_dirtyFunction[nIndex]; }
 void DirtyTextureController::Init()
 {
     if (g_pAppManager->m_pServerExoApp != 0 && g_pAppManager->m_pServerExoApp->GetModule() != 0) {
-        int nSize = g_pAppManager->m_pServerExoApp->GetModule()->GetArea()->m_dirtySize[m_nDirtyIndex];
-        int nColor = g_pAppManager->m_pServerExoApp->GetModule()->GetArea()->m_dirtyARGB[m_nDirtyIndex];
-        int nFormula = g_pAppManager->m_pServerExoApp->GetModule()->GetArea()->m_dirtyFormula[m_nDirtyIndex];
-        int nFunction = g_pAppManager->m_pServerExoApp->GetModule()->GetArea()->m_dirtyFunction[m_nDirtyIndex];
+        int nSize = AreaDirtySize(g_pAppManager->m_pServerExoApp->GetModule()->GetArea(), m_nDirtyIndex);
+        int nColor = AreaDirtyARGB(g_pAppManager->m_pServerExoApp->GetModule()->GetArea(), m_nDirtyIndex);
+        int nFormula = AreaDirtyFormula(g_pAppManager->m_pServerExoApp->GetModule()->GetArea(), m_nDirtyIndex);
+        int nFunction = AreaDirtyFunction(g_pAppManager->m_pServerExoApp->GetModule()->GetArea(), m_nDirtyIndex);
         if (nSize != 0)
             Init(nColor, nSize, nFormula, nFunction);
         else
@@ -684,12 +686,12 @@ int CSWSArea::GetFirstObjectIndiceByX(int* pOutIndex, float fX)
     int nLast = m_aObjectsByX.m_count - 1;
     int lo = 0;
     int hi = nLast;
+    CGameObject* pObj;
 
     CExoArrayList<unsigned long long>& aObjects = m_aObjectsByX;
     while (lo < hi || lo == nLast)
     {
         int mid = (lo + hi) >> 1;
-        CGameObject* pObj;
         if (pObjectArray->GetGameObject(aObjects.m_pArray[mid], &pObj) != CGameObjectArray::SUCCESS)
             return 0;
         if (fX <= static_cast<CSWSObject*>(pObj)->m_position.x)
@@ -727,10 +729,10 @@ int CSWSArea::AddObjectToArea(unsigned long long objectId, int n)
 
     float fX = static_cast<CSWSObject*>(pObject)->m_position.x;
     int nIndice;
-    if (GetFirstObjectIndiceByX(&nIndice, fX))
-        m_aObjectsByX.Insert(objectId, nIndice);
-    else
+    if (!GetFirstObjectIndiceByX(&nIndice, fX))
         m_aObjectsByX.Add(objectId);
+    else
+        m_aObjectsByX.Insert(objectId, nIndice);
 
     // A creature with a client representation counts toward the area's player count, and
     // signals OnEnter when it arrives with n == 1.
@@ -1222,11 +1224,8 @@ int CSWSArea::LoadAreaEffects(CResGFF* pGff, CResStruct* pStruct, int nFlags, in
         float fX = pGff->ReadFieldFLOAT(&stElem, const_cast<char*>("OrientationX"), bSuccess, 0.0f);
         float fY = pGff->ReadFieldFLOAT(&stElem, const_cast<char*>("OrientationY"), bSuccess, 0.0f);
         float fZ = pGff->ReadFieldFLOAT(&stElem, const_cast<char*>("OrientationZ"), bSuccess, 0.0f);
-        Vector v;
-        v.x = fX;
-        v.y = fY;
-        v.z = fZ;
-        if (fX * fX + fY * fY + fZ * fZ > 0.0001f)
+        Vector v(fX, fY, fZ);
+        if (dot(v, v) > 0.0001f)
             v = normalize(v);
         else
         {
@@ -1327,11 +1326,8 @@ int CSWSArea::LoadStores(CResGFF* pGff, CResStruct* pStruct, int nFlags, int nUs
         float fX = pGff->ReadFieldFLOAT(&stElem, const_cast<char*>("XOrientation"), bSuccess, 0.0f);
         float fY = pGff->ReadFieldFLOAT(&stElem, const_cast<char*>("YOrientation"), bSuccess, 0.0f);
         float fZ = pGff->ReadFieldFLOAT(&stElem, const_cast<char*>("ZOrientation"), bSuccess, 0.0f);
-        Vector v;
-        v.x = fX;
-        v.y = fY;
-        v.z = fZ;
-        if (fX * fX + fY * fY + fZ * fZ > 1e-5f)
+        Vector v(fX, fY, fZ);
+        if (dot(v, v) > 1e-5f)
             v = normalize(v);
         else
         {
@@ -2405,10 +2401,10 @@ void CSWSArea::SaveGIT(CERFFile* pERF, const CExoString& sFileName, CExoArrayLis
         {
             if (pObj->AsSWSCreature() != 0)
             {
-                if (pObj->AsSWSCreature()->m_pStats->m_bIsPC == 0)
-                    aCreatures.Add(m_aObjectsByX.m_pArray[n]);
-                else
+                if (!(pObj->AsSWSCreature()->m_pStats->m_bIsPC == 0))
                     aSectionLists.Add(m_aObjectsByX.m_pArray[n]);
+                else
+                    aCreatures.Add(m_aObjectsByX.m_pArray[n]);
             }
             else if (pObj->AsSWSItem() != 0)
                 aItems.Add(m_aObjectsByX.m_pArray[n]);
@@ -2783,9 +2779,9 @@ int CSWSArea::UpdatePositionInObjectsArray(CGameObject* pObject)
                 if (!(static_cast<CSWSObject*>(pOther)->m_position.x < fX))
                     break;
 
-                unsigned long long oidSwap = m_aObjectsByX.m_pArray[i];
-                m_aObjectsByX.m_pArray[i] = m_aObjectsByX.m_pArray[i + 1];
-                m_aObjectsByX.m_pArray[i + 1] = oidSwap;
+                unsigned long long oidSwap = m_aObjectsByX.m_pArray[i + 1];
+                m_aObjectsByX.m_pArray[i + 1] = m_aObjectsByX.m_pArray[i];
+                m_aObjectsByX.m_pArray[i] = oidSwap;
                 i++;
             }
             return 1;
@@ -3011,18 +3007,18 @@ int CSWSArea::HandleTransparentDoors(const Vector& from, const Vector& to, float
     int nBlockSight;
     unsigned char nAppearance = pDoor->m_appearance;
 
-    if (nAppearance)
-    {
-        C2DA* pDoorTypes = g_pRules->m_p2DArrays->m_pDoorTypes;
-        CExoString sColumn("BlockSight");
-        pDoorTypes->GetINTEntry(nAppearance, sColumn, &nBlockSight);
-    }
-    else
+    if (!nAppearance)
     {
         C2DA* pGenericDoors = g_pRules->m_p2DArrays->m_pGenericDoors;
         unsigned char nGenericType = pDoor->m_genericType;
         CExoString sColumn("BlockSight");
         pGenericDoors->GetINTEntry(nGenericType, sColumn, &nBlockSight);
+    }
+    else
+    {
+        C2DA* pDoorTypes = g_pRules->m_p2DArrays->m_pDoorTypes;
+        CExoString sColumn("BlockSight");
+        pDoorTypes->GetINTEntry(nAppearance, sColumn, &nBlockSight);
     }
 
     if (pHits == 0)
@@ -3049,7 +3045,7 @@ int CSWSArea::NoNonWalkPolysInDoors(const Vector& a, const Vector& b, float z, f
     if (m_nStaticBBoxCount < 1)
         return 1;
 
-    float fXMin, fXMax, fYMin, fYMax;
+    float fXMax, fXMin, fYMax, fYMin;
     if (a.x < b.x) {
         fXMin = a.x;
         fXMax = b.x;
@@ -3132,7 +3128,6 @@ int CSWSArea::NoNonWalkPolysDetailed(const Vector& from, const Vector& to, float
                                      CExoArrayList<CGameObject*>* pList, int b,
                                      CWalkHitInfo* pHit, int c)
 {
-    int i;
 #if KOTOR1  // K1 has an equal(to, from) test whose result is never used
     equal(to, from);
 #endif
@@ -3145,12 +3140,13 @@ int CSWSArea::NoNonWalkPolysDetailed(const Vector& from, const Vector& to, float
     float fYMax = (from.y < to.y) ? to.y : from.y;
 
     fXMin -= radius;
-    fXMax += radius;
     fYMin -= radius;
+    fXMax += radius;
     fYMax += radius;
 
     int nResult = 1;
 
+    int i;
     for (i = 0; i < m_nStaticBBoxCount; i++)
     {
         if (c)
@@ -3341,6 +3337,8 @@ void CSWSArea::BudgeCreatures(const Vector& vPosition, const Vector& vMin, const
 // success and 0 when there is no message to write into.
 int CSWSArea::PackAreaIntoMessage(int nX, int nY, int nZ, CSWSPlayer* pPlayer)
 {
+    unsigned char nMs;
+    unsigned int i;
     CSWSMessage* pMsg = g_pAppManager->m_pServerExoApp->GetSWSMessage();
     CExoString sUnused;
     CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
@@ -3392,7 +3390,6 @@ int CSWSArea::PackAreaIntoMessage(int nX, int nY, int nZ, CSWSPlayer* pPlayer)
 
     unsigned int nDate, nHour, nMinute, nSecond;
     unsigned int nTimeOfDayElapsed;
-    unsigned char nMs;
     unsigned char nDawn, nDusk;
     g_pAppManager->m_pServerExoApp->GetModule()->GetTime(&nDate, &nHour, &nMinute, &nSecond,
                                                         &nMs, &nTimeOfDayElapsed);
@@ -3466,35 +3463,39 @@ int CSWSArea::PackAreaIntoMessage(int nX, int nY, int nZ, CSWSPlayer* pPlayer)
         if (pObjectArray->GetGameObject(m_aObjectsByX.m_pArray[i], &pObject) != CGameObjectArray::SUCCESS)
             continue;
         pWaypoint = pObject->AsSWSWaypoint();
-        if (pWaypoint == 0)
+        if (!(pWaypoint == 0))
         {
-            if (pObject->AsSWSSoundObject() != 0)
-                aSounds.Add(m_aObjectsByX.m_pArray[i]);
-        }
-        else if (pWaypoint->m_bHasMapNote != 0)
+            if (pWaypoint->m_bHasMapNote != 0)
         {
             aWaypoints.Add(m_aObjectsByX.m_pArray[i]);
             nCount++;
         }
+        }
+        else {
+            if (pObject->AsSWSSoundObject() != 0)
+                aSounds.Add(m_aObjectsByX.m_pArray[i]);
+        }
     }
 
     pMsg->WriteINT(nCount, 32);
-    for (int i = 0; i < nCount; i++)
-    {
-        CGameObject* pObject;
-        CSWSWaypoint* pWaypoint;
-        if (pObjectArray->GetGameObject(aWaypoints.m_pArray[i], &pObject) != CGameObjectArray::SUCCESS)
-            continue;
-        pWaypoint = pObject->AsSWSWaypoint();
-        if (pWaypoint == 0)
-            continue;
-        pMsg->WriteOBJECTIDServer(pWaypoint->m_objectId);
-        Vector vPosition = pWaypoint->m_position;
-        pMsg->WriteFLOAT(vPosition.x, 1.0f, 32);
-        pMsg->WriteFLOAT(vPosition.y, 1.0f, 32);
-        pMsg->WriteFLOAT(vPosition.z, 1.0f, 32);
-        pMsg->WriteBOOL(pWaypoint->m_bMapNoteEnabled);
-        pMsg->WriteCExoLocStringServer(pWaypoint->m_mapNote, 0);
+    if (nCount > 0) {
+        for (int i = 0; i < nCount; i++)
+        {
+            CGameObject* pObject;
+            CSWSWaypoint* pWaypoint;
+            if (pObjectArray->GetGameObject(aWaypoints.m_pArray[i], &pObject) != CGameObjectArray::SUCCESS)
+                continue;
+            pWaypoint = pObject->AsSWSWaypoint();
+            if (pWaypoint == 0)
+                continue;
+            pMsg->WriteOBJECTIDServer(pWaypoint->m_objectId);
+            Vector vPosition = pWaypoint->m_position;
+            pMsg->WriteFLOAT(vPosition.x, 1.0f, 32);
+            pMsg->WriteFLOAT(vPosition.y, 1.0f, 32);
+            pMsg->WriteFLOAT(vPosition.z, 1.0f, 32);
+            pMsg->WriteBOOL(pWaypoint->m_bMapNoteEnabled);
+            pMsg->WriteCExoLocStringServer(pWaypoint->m_mapNote, 0);
+        }
     }
 
     // Map pins live as script variables on the player's own creature; only the pins that name
@@ -3510,7 +3511,7 @@ int CSWSArea::PackAreaIntoMessage(int nX, int nY, int nZ, CSWSPlayer* pPlayer)
         if (nPins != 0)
         {
             // The loop is unsigned, so a negative NW_TOTAL_MAP_PINS wraps.
-            for (unsigned int i = 0; i <= static_cast<unsigned int>(nPins); i++)
+            for (i = 0; i <= static_cast<unsigned int>(nPins); i++)
             {
                 sName.Format(const_cast<char*>("NW_MAP_PIN_NTRY_%i"), i);
                 sValue = pCreature->m_scriptVars.GetString(sName);
@@ -3545,15 +3546,17 @@ int CSWSArea::PackAreaIntoMessage(int nX, int nY, int nZ, CSWSPlayer* pPlayer)
 
     nSoundCount = static_cast<unsigned short>(aSounds.m_count);
     pMsg->WriteWORD(nSoundCount, 16);
-    for (unsigned short i = 0; i < nSoundCount; i++)
-    {
-        CGameObject* pObject;
-        CSWSSoundObject* pSound;
-        if (pObjectArray->GetGameObject(aSounds.m_pArray[i], &pObject) != CGameObjectArray::SUCCESS)
-            continue;
-        pSound = pObject->AsSWSSoundObject();
-        if (pSound != 0)
-            pSound->PackIntoMessage(pMsg);
+    if (nSoundCount > 0) {
+        for (unsigned short i = 0; i < nSoundCount; i++)
+        {
+            CGameObject* pObject;
+            CSWSSoundObject* pSound;
+            if (pObjectArray->GetGameObject(aSounds.m_pArray[i], &pObject) != CGameObjectArray::SUCCESS)
+                continue;
+            pSound = pObject->AsSWSSoundObject();
+            if (pSound != 0)
+                pSound->PackIntoMessage(pMsg);
+        }
     }
 
     // -- placeables: two counts and two matching lists (lit, and "Static" == 1).

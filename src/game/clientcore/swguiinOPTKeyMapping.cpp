@@ -405,7 +405,7 @@ CSWGuiKeyMapButton* CSWGuiInGameOptKeyMappings::CreateOption(int nActionId, CSWG
     }
     pButton->SetExtent(extent);
 #else
-    if ((nForceDisplay == 0 && nReMappable == 0) || nDisabled == 1) {
+    if ((nReMappable == 0 && nForceDisplay == 0) || nDisabled == 1) {
         delete pButton;
         return 0;
     }
@@ -487,20 +487,20 @@ void CSWGuiKeyMapButton::SetDescription(const CExoString& sActionName)
         static_cast<CExoInputEventDesc*>(g_pExoInput->GetEvent(m_nActionId, -1));
     if (pEvent != 0) {
         if (pEvent->Is2Button() != 0 && m_nEventClass >= 2) {
-            if (m_bChanged == 0) {
+            if (m_bChanged != 0) {
+                nKey = m_nKeyCode;
+            } else {
                 nKey = static_cast<CExoInputeventDesc2ButtonAxis*>(pEvent)->m_nKeyCode2;
                 m_nDefaultKey = nKey;
-            } else {
-                nKey = m_nKeyCode;
             }
             if (nKey != 0)
                 sKey = g_pAppManager->m_pClientExoApp->GetDisplayCharacterForKey(nKey);
         } else {
-            if (m_bChanged == 0) {
+            if (m_bChanged != 0) {
+                nKey = m_nKeyCode;
+            } else {
                 nKey = pEvent->m_nKeyCode;
                 m_nDefaultKey = nKey;
-            } else {
-                nKey = m_nKeyCode;
             }
             if (nKey != 0)
                 sKey = g_pAppManager->m_pClientExoApp->GetDisplayCharacterForKey(nKey);

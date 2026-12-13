@@ -792,15 +792,14 @@ char CSWCObject::GetReticlePoint(Vector& v)
         if (pPart != 0) {
             pPart->GetWorld(v, qIdentity);
             CAurCamera* pCamera = g_pAppManager->m_pClientExoApp->GetModuleCamera();
-#if KOTOR1
-            Quaternion qOrientation = pCamera->GetOrientation();
-            Vector vDir = -qOrientation.zdir();
-#else
             Vector vDir = -pCamera->GetOrientation().zdir();
-#endif
             float fPoint = dot(v, vDir);
             float fCam = dot(vDir, pCamera->GetPosition());
-            char nRet = !(fPoint > fCam) ? 2 : 1;
+            char nRet;
+            if (!(fPoint > fCam))
+                nRet = 2;
+            else
+                nRet = 1;
             v = pCamera->MapToScreen(v, true);
             short nWidth = g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nScreenWidth;
             v.x = v.x * nWidth;
@@ -848,78 +847,77 @@ float CSWCObject::GetFinalFadeAlpha()
 // m_fadeState 2 and 3 mean still stepping in or out, 1 and 0 mean arrived.
 int CSWCObject::FadeObject()
 {
-    if (m_fadeState == m_desiredFadeState)
+    if (m_fadeState != m_desiredFadeState)
     {
-        if (m_bTimedFade != 0)
+        uint64_ll_t nSnapshotDelta =
+            g_pAppManager->m_pClientExoApp->GetWorldTimer()->GetSnapshotTimeDifference();
+        unsigned int nElapsed = static_cast<unsigned int>(nSnapshotDelta / 1000);
+        if (m_desiredFadeState == 1)
         {
-            unsigned int nDay, nTime;
-            g_pAppManager->m_pClientExoApp->GetWorldTimer()->GetWorldTime(&nDay, &nTime);
-            unsigned int nDayDelta, nTimeDelta;
-            g_pAppManager->m_pClientExoApp->GetWorldTimer()->SubtractWorldTimes(
-                nDay, nTime, m_fadeStartDay, m_fadeStartTime, &nDayDelta, &nTimeDelta);
-            if (nTimeDelta >= m_nFadeHoldMs + m_nFadeStartDelayMs)
-                return 1;
+            if (m_finalFadeAlpha >= GetFinalFadeAlpha())
+            {
+                m_finalFadeAlpha = GetFinalFadeAlpha();
+                m_fadeState = 1;
+            }
+            else
+            {
+                m_finalFadeAlpha = static_cast<float>(nElapsed) / 2000.0f + m_finalFadeAlpha;
+                m_fadeState = 2;
+            }
         }
+        else if (m_desiredFadeState == 0)
+        {
+            if (m_nFadeStartDelayMs != 0)
+            {
+                unsigned int nDay, nTime;
+                g_pAppManager->m_pClientExoApp->GetWorldTimer()->GetWorldTime(&nDay, &nTime);
+                unsigned int nDayDelta, nTimeDelta;
+                g_pAppManager->m_pClientExoApp->GetWorldTimer()->SubtractWorldTimes(
+                    nDay, nTime, m_fadeStartDay, m_fadeStartTime, &nDayDelta, &nTimeDelta);
+                if (nTimeDelta <= m_nFadeStartDelayMs)
+                    return 0;
+            }
+            CSWCCreature* pCreature = AsSWCCreature();
+            if (pCreature && pCreature->m_bInParty)
+                pCreature->SetInParty(0);
+            if (m_finalFadeAlpha <= GetFinalFadeAlpha())
+            {
+                m_finalFadeAlpha = GetFinalFadeAlpha();
+                m_fadeState = 0;
+                if (m_bTimedFade != 0)
+                {
+                    g_pAppManager->m_pClientExoApp->GetWorldTimer()->GetWorldTime(
+                        &m_fadeStartDay, &m_fadeStartTime);
+                    m_pModel->AttachToScene(0);
+                }
+                CSWCCreature* pDoneCreature = AsSWCCreature();
+                if (pDoneCreature && pDoneCreature->m_bInParty)
+                    pDoneCreature->SetInParty(0);
+            }
+            else
+            {
+                m_finalFadeAlpha = static_cast<float>(nElapsed) / -2000.0f + m_finalFadeAlpha;
+                m_fadeState = 3;
+            }
+        }
+        if (m_finalFadeAlpha < 0.0f)
+            m_finalFadeAlpha = 0.0f;
+        else if (m_finalFadeAlpha > 1.0f)
+            m_finalFadeAlpha = 1.0f;
+        if (m_pModel)
+            m_pModel->SetAlpha(m_finalFadeAlpha, ANIM_MODEL_BODY);
         return 0;
     }
-
-    uint64_ll_t nSnapshotDelta =
-        g_pAppManager->m_pClientExoApp->GetWorldTimer()->GetSnapshotTimeDifference();
-    unsigned int nElapsed = static_cast<unsigned int>(nSnapshotDelta / 1000);
-    if (m_desiredFadeState == 1)
+    if (m_bTimedFade != 0)
     {
-        if (m_finalFadeAlpha >= GetFinalFadeAlpha())
-        {
-            m_finalFadeAlpha = GetFinalFadeAlpha();
-            m_fadeState = 1;
-        }
-        else
-        {
-            m_finalFadeAlpha = static_cast<float>(nElapsed) / 2000.0f + m_finalFadeAlpha;
-            m_fadeState = 2;
-        }
+        unsigned int nDay, nTime;
+        g_pAppManager->m_pClientExoApp->GetWorldTimer()->GetWorldTime(&nDay, &nTime);
+        unsigned int nDayDelta, nTimeDelta;
+        g_pAppManager->m_pClientExoApp->GetWorldTimer()->SubtractWorldTimes(
+            nDay, nTime, m_fadeStartDay, m_fadeStartTime, &nDayDelta, &nTimeDelta);
+        if (nTimeDelta >= m_nFadeHoldMs + m_nFadeStartDelayMs)
+            return 1;
     }
-    else if (m_desiredFadeState == 0)
-    {
-        if (m_nFadeStartDelayMs != 0)
-        {
-            unsigned int nDay, nTime;
-            g_pAppManager->m_pClientExoApp->GetWorldTimer()->GetWorldTime(&nDay, &nTime);
-            unsigned int nDayDelta, nTimeDelta;
-            g_pAppManager->m_pClientExoApp->GetWorldTimer()->SubtractWorldTimes(
-                nDay, nTime, m_fadeStartDay, m_fadeStartTime, &nDayDelta, &nTimeDelta);
-            if (nTimeDelta <= m_nFadeStartDelayMs)
-                return 0;
-        }
-        CSWCCreature* pCreature = AsSWCCreature();
-        if (pCreature && pCreature->m_bInParty)
-            pCreature->SetInParty(0);
-        if (m_finalFadeAlpha <= GetFinalFadeAlpha())
-        {
-            m_finalFadeAlpha = GetFinalFadeAlpha();
-            m_fadeState = 0;
-            if (m_bTimedFade != 0)
-            {
-                g_pAppManager->m_pClientExoApp->GetWorldTimer()->GetWorldTime(
-                    &m_fadeStartDay, &m_fadeStartTime);
-                m_pModel->AttachToScene(0);
-            }
-            CSWCCreature* pDoneCreature = AsSWCCreature();
-            if (pDoneCreature && pDoneCreature->m_bInParty)
-                pDoneCreature->SetInParty(0);
-        }
-        else
-        {
-            m_finalFadeAlpha = static_cast<float>(nElapsed) / -2000.0f + m_finalFadeAlpha;
-            m_fadeState = 3;
-        }
-    }
-    if (m_finalFadeAlpha < 0.0f)
-        m_finalFadeAlpha = 0.0f;
-    else if (m_finalFadeAlpha > 1.0f)
-        m_finalFadeAlpha = 1.0f;
-    if (m_pModel)
-        m_pModel->SetAlpha(m_finalFadeAlpha, ANIM_MODEL_BODY);
     return 0;
 }
 
@@ -1465,6 +1463,7 @@ int CSWCObject::SetAnimation(unsigned short nAnimation, int b, int nForce)
 
     if (AnimationLooping(nAnimation))
     {
+        int nAttackId;
         if (m_loopingAnimation != nAnimation)
         {
             // The 0/1 pair swaps straight over without any of the machinery below.
@@ -1562,9 +1561,7 @@ int CSWCObject::SetAnimation(unsigned short nAnimation, int b, int nForce)
                             Quaternion qPart(1.0f, 0.0f, 0.0f, 0.0f);
                             if (pModel->GetPartPosition(static_cast<char*>(sNode.CStr()), &vPosition, &qPart) == 0)
                             {
-                                vPosition.x = m_position.x + 0.0f;
-                                vPosition.y = m_position.y + 0.0f;
-                                vPosition.z = m_position.z + 1.0f;
+                                vPosition = Vector(m_position.x + 0.0f, m_position.y + 0.0f, m_position.z + 1.0f);
                             }
                             if (m_pArea != 0)
                                 m_pArea->ApplyFireAndForgetVisualEffect(
@@ -1578,7 +1575,7 @@ int CSWCObject::SetAnimation(unsigned short nAnimation, int b, int nForce)
             int nSoundId = nId;
             if (m_loopingAnimation == SERVER_ANIMATION_KNOCKED_DOWN_LOOP_2)
                 nSoundId = nPauseReady;
-            int nAttackId = nPauseReady;
+            nAttackId = nPauseReady;
             if (m_loopingAnimation == SERVER_ANIMATION_KNOCKED_DOWN_LOOP ||
                 m_loopingAnimation == SERVER_ANIMATION_WHIRLWIND) {
                 m_nFireForgetTimeLeftMs = 0;
@@ -1858,8 +1855,8 @@ void CSWCObject::ActivateHardCodedVisualWithHighestPriority(unsigned char a,
                                                             CSWCVisualEffectOnObject* pParam)
 {
     K2_UNUSED(pParam);
-    CSWCVisualEffectOnObject* best = 0;
     unsigned char bestPri = 0xff;
+    CSWCVisualEffectOnObject* best = 0;
 
     CSWCVisualEffectOnObject* p = m_visualEffects.GetHead();
     CExoLinkedListNode* pos = m_visualEffects.GetHeadPos();
@@ -1868,24 +1865,27 @@ void CSWCObject::ActivateHardCodedVisualWithHighestPriority(unsigned char a,
         {
             if (p->m_bFinished == 0 && p->GetHardCodedEffectClass() == a)
             {
-                if (p->m_nPriority != 0)
+                if (p->m_nPriority == 0)
+                {
+                    if (p->m_bDarkOnly == 0 ||
+                        g_pAppManager->m_pClientExoApp->GetModule()->m_pArea->GetIsDark())
+                    {
+                        if (p->m_bAttached == 0)
+                            p->ReAttachVisualEffect();
+                    }
+                    else
+                    {
+                        if (p->m_bAttached != 0)
+                            p->DetachVisualEffect();
+                    }
+                }
+                else
                 {
                     if (p->m_nPriority <= bestPri)
                     {
                         best = p;
                         bestPri = p->m_nPriority;
                     }
-                }
-                else if (p->m_bDarkOnly == 0 ||
-                         g_pAppManager->m_pClientExoApp->GetModule()->m_pArea->GetIsDark())
-                {
-                    if (p->m_bAttached == 0)
-                        p->ReAttachVisualEffect();
-                }
-                else
-                {
-                    if (p->m_bAttached != 0)
-                        p->DetachVisualEffect();
                 }
             }
             p = m_visualEffects.GetNext(pos);
@@ -1900,12 +1900,7 @@ void CSWCObject::ActivateHardCodedVisualWithHighestPriority(unsigned char a,
             K2_ASSUME(p != 0);   // the list holds only allocated effects, so a live position has data
             if (p->m_bFinished == 0 && p->GetHardCodedEffectClass() == a && p->m_nPriority != 0)
             {
-                if (p != best)
-                {
-                    if (p->m_bAttached != 0)
-                        p->DetachVisualEffect();
-                }
-                else
+                if (p == best)
                 {
                     unsigned char cls = p->GetHardCodedEffectClass();
                     if (cls == CSWCVisualEffectOnObject::HARDCODED_CLASS_LIGHT_SOURCE && p->m_bDarkOnly != 0 &&
@@ -1921,6 +1916,11 @@ void CSWCObject::ActivateHardCodedVisualWithHighestPriority(unsigned char a,
                         if (p->m_bAttached == 0)
                             p->ReAttachVisualEffect();
                     }
+                }
+                else
+                {
+                    if (p->m_bAttached != 0)
+                        p->DetachVisualEffect();
                 }
             }
             p = m_visualEffects.GetNext(pos);
@@ -2073,7 +2073,8 @@ void CSWGuiInterfaceAction::Clear()
     m_pfnAction = 0;
     m_nObjectId = OBJECT_INVALID;
     m_resRef = const_cast<char*>("");
-    m_nFlags = (m_nFlags & FLAG_KEEP_MASK) | FLAG_ENABLED;
+    m_bEnabled = 1;
+    m_nDisabledReason = 0;
     m_nCount = 1;
 #if !KOTOR1
     m_bChangesState = 0;

@@ -279,9 +279,10 @@ void CSWTlkTable::GetTokenValue(const CTlkTableToken& pToken, CExoString& sValue
         {
             int64_t nACType = pToken.m_nStringRef;
             uint64_t uStrRef;
+            uint64_t uIdx;
             if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bReverseMouseButtons)
             {
-                uint64_t uIdx = static_cast<uint64_t>(static_cast<unsigned int>(nACType));
+                uIdx = static_cast<uint64_t>(static_cast<unsigned int>(nACType));
                 if (uIdx < 4UL)
                     uStrRef = uIdx + STRREF_MOUSE_BUTTON_LEFT;
                 else
@@ -324,6 +325,9 @@ void CSWTlkTable::GetTokenValue(const CTlkTableToken& pToken, CExoString& sValue
 // The gender of the current speaker, clamped to male when out of range.
 unsigned char CSWTlkTable::GetObjectGender()
 {
+#if !KOTOR1  // K1 returns the byte unclamped and has no local
+    unsigned char nGender;
+#endif
     if (m_pSpeakerObj != 0 &&
         m_pSpeakerObj->AsSWCObject() != 0 &&
         m_pSpeakerObj->AsSWCCreature() != 0 &&
@@ -333,7 +337,7 @@ unsigned char CSWTlkTable::GetObjectGender()
         // K1 returns the stored gender byte without clamping.
         return m_pSpeakerObj->AsSWCCreature()->m_pStats->m_nGender;
 #else
-        unsigned char nGender = m_pSpeakerObj->AsSWCCreature()->m_pStats->m_nGender;
+        nGender = m_pSpeakerObj->AsSWCCreature()->m_pStats->m_nGender;
         if (nGender > CTlkTable::GENDER_FEMALE)
             return CTlkTable::GENDER_MALE;
         return nGender;

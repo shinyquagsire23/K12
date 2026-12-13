@@ -93,20 +93,7 @@ static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v
         float xy = x * y, xz = x * z, wx = x * w;
         float yz = y * z, wy = y * w;
         float wz = z * w;
-        Vector r;
-        float m00 = 1.0f - ((yy + zz) + (yy + zz));
-        float m01 = (xy - wz) + (xy - wz);
-        float m02 = (xz + wy) + (xz + wy);
-        float m10 = (xy + wz) + (xy + wz);
-        float m11 = 1.0f - ((xx + zz) + (xx + zz));
-        float m12 = (yz - wx) + (yz - wx);
-        float m20 = (xz - wy) + (xz - wy);
-        float m21 = (yz + wx) + (yz + wx);
-        float m22 = 1.0f - ((xx + yy) + (xx + yy));
-        r.x = v.x * m00 + v.y * m01 + v.z * m02;
-        r.y = v.x * m10 + v.y * m11 + v.z * m12;
-        r.z = v.x * m20 + v.y * m21 + v.z * m22;
-        return r;
+        return Vector((1.0f - ((yy + zz) + (yy + zz))) * v.x + ((xy - wz) + (xy - wz)) * v.y + ((xz + wy) + (xz + wy)) * v.z, ((xy + wz) + (xy + wz)) * v.x + (1.0f - ((xx + zz) + (xx + zz))) * v.y + ((yz - wx) + (yz - wx)) * v.z, ((xz - wy) + (xz - wy)) * v.x + ((yz + wx) + (yz + wx)) * v.y + (1.0f - ((xx + yy) + (xx + yy))) * v.z);
     }
     return v;
 }
@@ -208,7 +195,7 @@ void ExecuteSkinTransforms(MdlNodeSkin* node, List<Vector>& inPositions, List<Ma
             for (nComp = 0; nComp < 4; nComp++) {
                 const float weight = *reinterpret_cast<float*>(pVertexBase + node->m_nGeomBase + static_cast<int64_t>(node->m_nVertexStride) * idx +
                                               node->m_nBoneWeightsOfs + nComp * 4);
-                if (weight == 0.0f)
+                if (!(weight != 0.0f))
                     continue;
                 const int nBoneIdx = node->m_aBoneNodeIndices[static_cast<unsigned int>(*reinterpret_cast<float*>(pVertexBase +
                                     node->m_nGeomBase + static_cast<int64_t>(node->m_nVertexStride) * idx + node->m_nBoneIndicesOfs + nComp * 4))];
@@ -618,7 +605,7 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
         if (nBone == -1)
             continue;
         Vector vCached = RotateVector(tb.m_pData[i], qAcc);
-        Vector vBone = RotateVector(RotateVector(node->m_lTBoneRefInv.m_pData[i], qb.m_pData[i]), qAcc);
+        Vector vBone = RotateVector(RotateVector(node->m_lTBoneRefInv[i], qb.m_pData[i]), qAcc);
         Quaternion q = qAcc * qb.m_pData[i] * node->m_lQBoneRefInv.m_pData[i];
         if (usearbvertexprograms) {
             // inlined Quaternion::getmatrix(): the bone constants are its three columns
@@ -1027,7 +1014,7 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
         if (nBone == -1)
             continue;
         Vector vCached = RotateVector(tb.m_pData[i], qAcc);
-        Vector vBone = RotateVector(RotateVector(node->m_lTBoneRefInv.m_pData[i], qb.m_pData[i]), qAcc);
+        Vector vBone = RotateVector(RotateVector(node->m_lTBoneRefInv[i], qb.m_pData[i]), qAcc);
         Matrix m = (qAcc * qb.m_pData[i] * node->m_lQBoneRefInv.m_pData[i]).getmatrix();
         int nIdx = nBone * 3;
         GLRender::SetVertexShaderConstant(nIdx + 18, m.m_f[0], m.m_f[3], m.m_f[6], vPos.x + vCached.x + vBone.x);
@@ -1165,15 +1152,24 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
                     float qw = lq.w, qx = lq.x, qy = lq.y, qz = lq.z;
                     float nw = -qw;
                     if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-                        float t1 = qy * qy + qz * qz;
-                        float t2 = qx * qx + qz * qz;
-                        float t3 = qx * qy - qz * nw;
-                        float t4 = qx * qy + qz * nw;
-                        float t5 = qy * nw + qx * qz;
-                        float t6 = qx * qz - qy * nw;
-                        float t7 = qy * qz - qx * nw;
-                        float t8 = qx * nw + qy * qz;
-                        float t9 = qx * qx + qy * qy;
+                        float t1;
+                        float t2;
+                        float t3;
+                        float t4;
+                        float t5;
+                        float t6;
+                        float t7;
+                        float t8;
+                        float t9;
+                        t9 = qx * qx + qy * qy;
+                        t1 = qy * qy + qz * qz;
+                        t2 = qx * qx + qz * qz;
+                        t3 = qx * qy - qz * nw;
+                        t4 = qx * qy + qz * nw;
+                        t5 = qy * nw + qx * qz;
+                        t6 = qx * qz - qy * nw;
+                        t7 = qy * qz - qx * nw;
+                        t8 = qx * nw + qy * qz;
                         t4 = (t4 + t4) * vx;
                         t6 = (t6 + t6) * vx;
                         t8 = (t8 + t8) * vy;
@@ -1196,15 +1192,24 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
                         float qw = lq.w, qx = lq.x, qy = lq.y, qz = lq.z;
                         float nw = -qw;
                         if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-                            float t1 = qy * qy + qz * qz;
-                            float t2 = qx * qx + qz * qz;
-                            float t3 = qx * qy - qz * nw;
-                            float t4 = qx * qy + qz * nw;
-                            float t5 = qy * nw + qx * qz;
-                            float t6 = qx * qz - qy * nw;
-                            float t7 = qy * qz - qx * nw;
-                            float t8 = qx * nw + qy * qz;
-                            float t9 = qx * qx + qy * qy;
+                            float t1;
+                            float t2;
+                            float t3;
+                            float t4;
+                            float t5;
+                            float t6;
+                            float t7;
+                            float t8;
+                            float t9;
+                            t9 = qx * qx + qy * qy;
+                            t8 = qx * nw + qy * qz;
+                            t7 = qy * qz - qx * nw;
+                            t6 = qx * qz - qy * nw;
+                            t5 = qy * nw + qx * qz;
+                            t4 = qx * qy + qz * nw;
+                            t3 = qx * qy - qz * nw;
+                            t2 = qx * qx + qz * qz;
+                            t1 = qy * qy + qz * qz;
                             t4 = (t4 + t4) * lx;
                             t6 = (t6 + t6) * lx;
                             t8 = (t8 + t8) * ly;
@@ -1332,15 +1337,24 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
                 float qw = lq.w, qx = lq.x, qy = lq.y, qz = lq.z;
                 float nw = -qw;
                 if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-                    float t1 = qy * qy + qz * qz;
-                    float t2 = qx * qx + qz * qz;
-                    float t3 = qx * qy - qz * nw;
-                    float t4 = qx * qy + qz * nw;
-                    float t5 = qy * nw + qx * qz;
-                    float t6 = qx * qz - qy * nw;
-                    float t7 = qy * qz - qx * nw;
-                    float t8 = qx * nw + qy * qz;
-                    float t9 = qx * qx + qy * qy;
+                    float t1;
+                    float t2;
+                    float t3;
+                    float t4;
+                    float t5;
+                    float t6;
+                    float t7;
+                    float t8;
+                    float t9;
+                    t1 = qy * qy + qz * qz;
+                    t2 = qx * qx + qz * qz;
+                    t3 = qx * qy - qz * nw;
+                    t4 = qx * qy + qz * nw;
+                    t6 = qx * qz - qy * nw;
+                    t5 = qy * nw + qx * qz;
+                    t7 = qy * qz - qx * nw;
+                    t8 = qx * nw + qy * qz;
+                    t9 = qx * qx + qy * qy;
                     t4 = (t4 + t4) * vx;
                     t6 = (t6 + t6) * vx;
                     t8 = (t8 + t8) * vy;
@@ -1363,15 +1377,24 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
                         float qw = lq.w, qx = lq.x, qy = lq.y, qz = lq.z;
                         float nw = -qw;
                         if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-                            float t1 = qy * qy + qz * qz;
-                            float t2 = qx * qx + qz * qz;
-                            float t3 = qx * qy - qz * nw;
-                            float t4 = qx * qy + qz * nw;
-                            float t5 = qy * nw + qx * qz;
-                            float t6 = qx * qz - qy * nw;
-                            float t7 = qy * qz - qx * nw;
-                            float t8 = qx * nw + qy * qz;
-                            float t9 = qx * qx + qy * qy;
+                            float t1;
+                            float t2;
+                            float t3;
+                            float t4;
+                            float t5;
+                            float t6;
+                            float t7;
+                            float t8;
+                            float t9;
+                            t9 = qx * qx + qy * qy;
+                            t8 = qx * nw + qy * qz;
+                            t7 = qy * qz - qx * nw;
+                            t6 = qx * qz - qy * nw;
+                            t5 = qy * nw + qx * qz;
+                            t4 = qx * qy + qz * nw;
+                            t3 = qx * qy - qz * nw;
+                            t2 = qx * qx + qz * qz;
+                            t1 = qy * qy + qz * qz;
                             t4 = (t4 + t4) * lx;
                             t6 = (t6 + t6) * lx;
                             t8 = (t8 + t8) * ly;
@@ -1477,15 +1500,24 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
                 float qw = lq.w, qx = lq.x, qy = lq.y, qz = lq.z;
                 float nw = -qw;
                 if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-                    float t1 = qy * qy + qz * qz;
-                    float t2 = qx * qx + qz * qz;
-                    float t3 = qx * qy - qz * nw;
-                    float t4 = qx * qy + qz * nw;
-                    float t5 = qy * nw + qx * qz;
-                    float t6 = qx * qz - qy * nw;
-                    float t7 = qy * qz - qx * nw;
-                    float t8 = qx * nw + qy * qz;
-                    float t9 = qx * qx + qy * qy;
+                    float t1;
+                    float t2;
+                    float t3;
+                    float t4;
+                    float t5;
+                    float t6;
+                    float t7;
+                    float t8;
+                    float t9;
+                    t9 = qx * qx + qy * qy;
+                    t1 = qy * qy + qz * qz;
+                    t2 = qx * qx + qz * qz;
+                    t3 = qx * qy - qz * nw;
+                    t4 = qx * qy + qz * nw;
+                    t5 = qy * nw + qx * qz;
+                    t6 = qx * qz - qy * nw;
+                    t7 = qy * qz - qx * nw;
+                    t8 = qx * nw + qy * qz;
                     t4 = (t4 + t4) * vx;
                     t6 = (t6 + t6) * vx;
                     t8 = (t8 + t8) * vy;
@@ -1508,15 +1540,24 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
                         float qw = lq.w, qx = lq.x, qy = lq.y, qz = lq.z;
                         float nw = -qw;
                         if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-                            float t1 = qy * qy + qz * qz;
-                            float t2 = qx * qx + qz * qz;
-                            float t3 = qx * qy - qz * nw;
-                            float t4 = qx * qy + qz * nw;
-                            float t5 = qy * nw + qx * qz;
-                            float t6 = qx * qz - qy * nw;
-                            float t7 = qy * qz - qx * nw;
-                            float t8 = qx * nw + qy * qz;
-                            float t9 = qx * qx + qy * qy;
+                            float t1;
+                            float t2;
+                            float t3;
+                            float t4;
+                            float t5;
+                            float t6;
+                            float t7;
+                            float t8;
+                            float t9;
+                            t9 = qx * qx + qy * qy;
+                            t8 = qx * nw + qy * qz;
+                            t7 = qy * qz - qx * nw;
+                            t6 = qx * qz - qy * nw;
+                            t5 = qy * nw + qx * qz;
+                            t4 = qx * qy + qz * nw;
+                            t3 = qx * qy - qz * nw;
+                            t2 = qx * qx + qz * qz;
+                            t1 = qy * qy + qz * qz;
                             t4 = (t4 + t4) * lx;
                             t6 = (t6 + t6) * lx;
                             t8 = (t8 + t8) * ly;
@@ -1768,11 +1809,11 @@ RenderInterface::SetDepthMask(0);
                     float t2 = x * x + z * z;
                     float t3 = x * y - w * z;
                     float t4 = x * y + w * z;
-                    float t5 = w * y + x * z;
                     float t6 = x * z - w * y;
+                    float t5 = w * y + x * z;
+                    float t9 = x * x + y * y;
                     float t7 = y * z - w * x;
                     float t8 = w * x + y * z;
-                    float t9 = x * x + y * y;
                     r.x = (1.0f - (t1 + t1)) * src.x + (t3 + t3) * src.y + (t5 + t5) * src.z;
                     r.y = (t4 + t4) * src.x + (1.0f - (t2 + t2)) * src.y + (t7 + t7) * src.z;
                     r.z = (t6 + t6) * src.x + (t8 + t8) * src.y + (1.0f - (t9 + t9)) * src.z;
@@ -1832,14 +1873,14 @@ RenderInterface::SetDepthMask(0);
         float dy = vCam2.y - vy;
         float dz = vCam2.z - vz;
         float fDot = dx * vNorm.x + dy * vNorm.y + dz * vNorm.z;
-        if ((dx * dx + dy * dy + dz * dz) * 0.75f * 0.75f <
-            (vNorm.z * fDot) * (vNorm.z * fDot) + (vNorm.x * fDot) * (vNorm.x * fDot) +
-                (vNorm.y * fDot) * (vNorm.y * fDot)) {
+        if ((vNorm.x * fDot) * (vNorm.x * fDot) + (vNorm.y * fDot) * (vNorm.y * fDot) +
+                (vNorm.z * fDot) * (vNorm.z * fDot) >
+            (dx * dx + dy * dy + dz * dz) * 0.75f * 0.75f) {
             Vector vSum(dx + vNorm.x, dy + vNorm.y, dz + vNorm.z);
             Vector vDif(dx - vNorm.x, dy - vNorm.y, dz - vNorm.z);
             float fM1 = magnitude(vSum);
             float fM2 = magnitude(vDif);
-            if (fM2 < fM1) {
+            if (fM1 > fM2) {
                 GLRender::SetVertexShaderConstant(13, 1.0f, 0.0f, 0.0f, 0.0f);
 
                 GLRender::SetFrontFace(Aurora::kCullCW);               // GL_CW
@@ -1916,7 +1957,9 @@ void GatherBones(Part* part, List<Vector>& outVectors, List<Quaternion>& outQuat
 {
     float w = orient.w, x = orient.x, y = orient.y, z = orient.z;
     Vector rotated;
-    if (quaternionidentityoptimization == 0 || (w != 1.0f && w != -1.0f)) {
+    if (!(quaternionidentityoptimization == 0 || (w != 1.0f && w != -1.0f))) {
+        rotated = part->m_vLocalPosition;
+    } else {
         float xx = x * x, yy = y * y, zz = z * z;
         float xy = x * y, xz = x * z, wx = x * w;
         float yz = y * z, wy = y * w;
@@ -1930,8 +1973,6 @@ void GatherBones(Part* part, List<Vector>& outVectors, List<Quaternion>& outQuat
         float tz = part->m_vLocalPosition.x * ((xz - wy) + (xz - wy)) +
                    part->m_vLocalPosition.y * ((yz + wx) + (yz + wx));
         rotated.z = part->m_vLocalPosition.z * (1.0f - ((xx + yy) + (xx + yy))) + tz;
-    } else {
-        rotated = part->m_vLocalPosition;
     }
     Vector posOut(pos.x + rotated.x, pos.y + rotated.y, pos.z + rotated.z);
     orient = orient * part->m_qLocalOrientation;
@@ -2103,14 +2144,14 @@ void PartSkin::DrawBumpedOutShellVP()
                     const Vector& vb = node->m_lTBoneRefInv.m_pData[i];
                     rx = vb.x; ry = vb.y; rz = vb.z;
                 }
-                Vector& sv = s_vectors.m_pData[i];
+                Vector& sv = s_vectors[i];
                 sv.x = rx + sv.x;
                 sv.y = ry + sv.y;
                 sv.z = rz + sv.z;
                 Quaternion* pAccQuat = &s_quats.m_pData[i];
                 *pAccQuat = *pAccQuat * node->m_lQBoneRefInv.m_pData[i];
                 Matrix m = pAccQuat->getmatrix();
-                const Vector& vr = s_vectors.m_pData[i];
+                const Vector& vr = s_vectors[i];
                 int ib = bone * 3;
                 GLRender::SetVertexShaderConstant(ib + 18, m.m_f[0], m.m_f[3], m.m_f[6], vr.x);
                 GLRender::SetVertexShaderConstant(ib + 19, m.m_f[1], m.m_f[4], m.m_f[7], vr.y);
@@ -2206,6 +2247,7 @@ void PartSkin::PostProcess(Part* part)
     if (node->m_nVertexCount == 0) {
         bool bTangent = false;       // HasBumpMap probe: the tail calls CalculateTangentSpaceBasis
         bool bDone = false;
+        int nBoneRemap;
 
         if (node->m_lTBoneRefInv.m_count == 0) {
             List<Quaternion> quatFrames; // GatherBones output: world-frame orientations
@@ -2242,7 +2284,8 @@ void PartSkin::PostProcess(Part* part)
                 delete[] node->m_lWeights.m_pData[i].m_paszName0;
                 delete[] node->m_lWeights.m_pData[i].m_paszName1;
                 delete[] node->m_lWeights.m_pData[i].m_paszName2;
-                delete[] node->m_lWeights.m_pData[i].m_paszName3;
+                if (node->m_lWeights.m_pData[i].m_paszName3 != NULL)
+                    operator delete[](node->m_lWeights.m_pData[i].m_paszName3);
                 node->m_lWeights.m_pData[i].m_paszName0 = 0;
                 node->m_lWeights.m_pData[i].m_paszName1 = 0;
                 node->m_lWeights.m_pData[i].m_paszName2 = 0;
@@ -2251,7 +2294,7 @@ void PartSkin::PostProcess(Part* part)
 
             // (3) Node geometry prep.
             node->m_pfnGenVertices(node);
-            pStrat = static_cast<MdlNodeTriMesh_PostProcess*>(node->m_pPostProcess);
+            pStrat = node->m_pPostProcess;
             node->m_nVertexCount = static_cast<unsigned short>(pStrat->m_vertices.m_count);
             node->BuildVertexIndices();
             node->BuildNeighborLists();
@@ -2391,7 +2434,7 @@ void PartSkin::PostProcess(Part* part)
 
             // (7) Skin-segment fill: pair each weight with its remapped bone id in the locked
             // rows, remapping through the bone-index table.
-            int nBoneRemap = 0;
+            nBoneRemap = 0;
             int64_t nRow;
             if (nCount > 0) {
                 int i = 0;
@@ -2406,8 +2449,8 @@ void PartSkin::PostProcess(Part* part)
                         switch (s) {
                         case 3: w = seg.m_fWeight3; break;
                         case 0: w = seg.m_fWeight0; break;
-                        case 1: w = seg.m_fWeight1; break;
                         case 2: w = seg.m_fWeight2; break;
+                        case 1: w = seg.m_fWeight1; break;
                         }
                         *reinterpret_cast<float*>(pW + 4*s) = w;
                         if (w != 0.0f) {
@@ -2463,13 +2506,6 @@ void MdlNodeSkin::InternalGenVertices()
 {
     int64_t j;
     int64_t i;
-#if !KOTOR1  // K1 has no early-out: the empty list is assigned below
-    if (m_faces.m_count < 1) {
-        m_lWeights.m_count = 0;
-        return;
-    }
-#endif
-
     List<SkinVertexWeight> lWeights;
 
     for (i = 0; i < static_cast<int64_t>(m_faces.m_count); i++) {
@@ -2484,8 +2520,8 @@ void MdlNodeSkin::InternalGenVertices()
                 ? &PostProcess()->m_tverts2.m_pData[PostProcess()->m_faces.m_pData[i].m_paTVertIndices[j + 6]] : 0;
             Vector* pTex3 = PostProcess()->m_tverts3.m_count
                 ? &PostProcess()->m_tverts3.m_pData[PostProcess()->m_faces.m_pData[i].m_paTVertIndices[j + 9]] : 0;
-            Vector* pNormal =
-                &PostProcess()->m_normals.m_pData[PostProcess()->m_faces.m_pData[i].m_paNormalIndices[j]];
+            int nNormal = PostProcess()->m_faces.m_pData[i].m_paNormalIndices[j];
+            Vector* pNormal = &PostProcess()->m_normals.m_pData[nNormal];
             int64_t index;
             int bFound = 0;
             NodeVertex* pVertex = new NodeVertex(pPos,

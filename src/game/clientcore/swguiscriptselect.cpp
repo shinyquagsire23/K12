@@ -243,22 +243,22 @@ void CSWGuiScriptSelect::SetCreatureID(unsigned long long nCreatureId)
     int64_t i;
     CSWSCreature* pCreature =
         g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(nCreatureId);
-    if (pCreature == 0)
+    if (pCreature != 0)
     {
-        m_nCreatureId = OBJECT_INVALID;
+        m_nCreatureId = nCreatureId;
+
+        int nAIState = pCreature->m_pStats->m_aiState;
+        for (i = 0; i < m_aScripts.m_count; i++)
+        {
+            if (m_aScripts.m_pArray[i].m_nAIState == nAIState)
+            {
+                m_listBox.SetSelectedControl(static_cast<int>(i), 0);
+                m_listBox.GetControl(static_cast<int>(i))->AsButtonToggle()->bToggledOn = 1;
+            }
+            else
+                m_listBox.GetControl(static_cast<int>(i))->AsButtonToggle()->bToggledOn = 0;
+        }
         return;
     }
-    m_nCreatureId = nCreatureId;
-
-    int nAIState = pCreature->m_pStats->m_aiState;
-    for (i = 0; i < m_aScripts.m_count; i++)
-    {
-        if (m_aScripts.m_pArray[i].m_nAIState == nAIState)
-        {
-            m_listBox.SetSelectedControl(static_cast<int>(i), 0);
-            m_listBox.GetControl(static_cast<int>(i))->AsButtonToggle()->bToggledOn = 1;
-        }
-        else
-            m_listBox.GetControl(static_cast<int>(i))->AsButtonToggle()->bToggledOn = 0;
-    }
+    m_nCreatureId = OBJECT_INVALID;
 }

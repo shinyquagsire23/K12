@@ -210,6 +210,7 @@ int CSWCMessage::UpdateStuntAnimations(CGuiInGame* pGui)
 // mode change.
 int CSWCMessage::HandleServerToPlayerCamera(unsigned char nType)
 {
+    char szMessage[64];
     if (MessageReadOverflow(1))
         return 0;
 
@@ -241,7 +242,6 @@ int CSWCMessage::HandleServerToPlayerCamera(unsigned char nType)
     if (pCamera == 0)
         return 0;
 
-    char szMessage[64];
     if (nMask & 1) {
         sprintf(szMessage, "yaw %f", fYaw);
         pCamera->BehaviorMessage(szMessage);
@@ -448,6 +448,7 @@ int CSWCMessage::HandleServerToPlayerCharacterList(unsigned char nType)
 // sound and the localized and strref variants.
 int CSWCMessage::HandleServerToPlayerChat(unsigned char nType)
 {
+    float fBubbleDuration;
     char szPlayerId[16];
     CExoString sText;
     CExoString sBubbleText;
@@ -457,9 +458,6 @@ int CSWCMessage::HandleServerToPlayerChat(unsigned char nType)
     CExoString sSavedName;
     STR_RES    strRes;
     CClientExoApp* pApp;
-    float fBubbleDuration;
-    float fBubbleScale;
-    int   bHaveName;
     unsigned long long speakerId;
     CGameObject*       pTargetObj;
     unsigned int nStrRef;
@@ -467,8 +465,8 @@ int CSWCMessage::HandleServerToPlayerChat(unsigned char nType)
     CGameObject* pSoundObj;
     int nVolume;
     CGameObject*  pSpeaker;
-    CSWCCreature* pSpeakerCreature;
     CSWCObject*   pSpeakerObj;
+    CSWCCreature* pSpeakerCreature;
     CSWCPlayer* pPlayer;
     CGuiInGame* pGui;
     unsigned int nChannel;
@@ -480,8 +478,8 @@ int CSWCMessage::HandleServerToPlayerChat(unsigned char nType)
     pApp = g_pAppManager->m_pClientExoApp;
 
     fBubbleDuration = 0.0f;
-    fBubbleScale = 1.0f;
-    bHaveName = 0;
+    int bHaveName = 0;
+    float fBubbleScale = 1.0f;
 
     if (MessageReadOverflow(1))
         return 0;
@@ -1204,11 +1202,7 @@ int CSWCMessage::HandleServerToPlayerExportReply()
     nSize = ReadDWORD(32);
     pData = ReadVOIDPtr(nSize);
 
-    if (MessageReadOverflow(1) || MessageReadUnderflow(1))
-    {
-        g_pAppManager->m_pClientExoApp->AddFeedbackMessage(FEEDBACK_CHARACTER_EXPORT_FAILED, 0, CExoString(""));
-    }
-    else
+    if (!(MessageReadOverflow(1) || MessageReadUnderflow(1)))
     {
         sPath = "LOCALVAULT:";
         sPath = sPath
@@ -1219,6 +1213,10 @@ int CSWCMessage::HandleServerToPlayerExportReply()
         pFile->Write(pData, nSize, 1);
         g_pAppManager->m_pClientExoApp->AddFeedbackMessage(FEEDBACK_CHARACTER_EXPORTED, 0, CExoString(""));
         delete pFile;
+    }
+    else
+    {
+        g_pAppManager->m_pClientExoApp->AddFeedbackMessage(FEEDBACK_CHARACTER_EXPORT_FAILED, 0, CExoString(""));
     }
 
     if (g_pAppManager->m_pClientExoApp->m_pInternal->m_nExportRequestState == 1)
@@ -1301,11 +1299,11 @@ int CSWCMessage::HandleServerToPlayerEndGame()
 
 int CSWCMessage::HandleServerToPlayerCheat_DoNasty()
 {
+    CGameObject* pObject;
     unsigned long long objId = ReadOBJECTIDClient();
     if (MessageReadOverflow(1))
         return 0;
 
-    CGameObject* pObject;
     if (g_pAppManager->m_pClientExoApp->GetGameObjectArray()->GetGameObject(objId, &pObject)
             == CGameObjectArray::SUCCESS
         && pObject->AsSWCCreature() != 0) {
@@ -1326,9 +1324,10 @@ int CSWCMessage::HandleServerToPlayerCheat_DoNasty()
             const_cast<char*>("root"), vPos, qOrient * Quaternion(Vector{ 1.0f, 0.0f, 0.0f }, -1.5707964f));
         pCreature->m_pNastyVisualGob->GetPartPosition(const_cast<char*>("root"), &vPos, &qOrient);
 
+        float fZ = vPos.z + 0.4f;
         vPos.x += pCreature->m_position.x;
         vPos.y += pCreature->m_position.y;
-        vPos.z = vPos.z + 0.4f + pCreature->m_position.z;
+        vPos.z = fZ + pCreature->m_position.z;
         pCreature->m_pNastyVisualGob->SetPosition(vPos);
 
         pCreature->m_pNastyVisualGob->SetOrientation(
@@ -1734,7 +1733,8 @@ int CSWCMessage::HandleServerToPlayerUpdate_WorkRemaining()
 
     unsigned char nStep = pApp->GetLoadStep(4);
 
-    float fProgress = static_cast<float>(nDone) / static_cast<float>(nTotal) * static_cast<float>(nStep);
+    float fStep = static_cast<float>(nStep);
+    float fProgress = static_cast<float>(nDone) / static_cast<float>(nTotal) * fStep;
     fProgress += static_cast<float>(g_pAppManager->m_pClientExoApp->GetLoadStep(3));
     fProgress += static_cast<float>(g_pAppManager->m_pClientExoApp->GetLoadStep(2));
     fProgress += static_cast<float>(g_pAppManager->m_pClientExoApp->GetLoadStep(1));
@@ -2125,9 +2125,9 @@ int CSWCMessage::HandleServerToPlayerTriggerUpdate_Update(unsigned long long obj
 int CSWCMessage::HandleServerToPlayerTriggerUpdate_Add()
 {
     int i;
+    unsigned long long objId;
     CExoString sName;
     CExoString sTransitionDestination;
-    unsigned long long objId;
     int bIsTrap;
     int bDetected;
     unsigned char nCursor;
@@ -2361,17 +2361,6 @@ int CSWCMessage::HandleServerToPlayerUpdate_GuiRepository(int nType)
         return 1;
     }
 
-    if (nOperation == 'D')
-    {
-        unsigned long long objId = ReadOBJECTIDClient();
-
-        if (MessageReadOverflow(1))
-            return 0;
-
-        g_pAppManager->m_pClientExoApp->GetItemByGameObjectID(objId);
-        return 1;
-    }
-
     if (nOperation == 'U')
     {
         unsigned long long objId = ReadOBJECTIDClient();
@@ -2387,6 +2376,17 @@ int CSWCMessage::HandleServerToPlayerUpdate_GuiRepository(int nType)
             pItem->SetStackSize(nStackSize);
             pItem->m_nCost = nCost;
         }
+        return 1;
+    }
+
+    if (nOperation == 'D')
+    {
+        unsigned long long objId = ReadOBJECTIDClient();
+
+        if (MessageReadOverflow(1))
+            return 0;
+
+        g_pAppManager->m_pClientExoApp->GetItemByGameObjectID(objId);
         return 1;
     }
 
@@ -2922,45 +2922,44 @@ int CSWCMessage::HandleServerToPlayerJournalMessage_FullQuestUpdate()
         nMask = ReadWORD(16);
         entry.m_sPlotId = ReadCExoString(32);
 
-        if (nMask & MSG_JOURNAL_QUEST_REMOVED)
+        if (!(nMask & MSG_JOURNAL_QUEST_REMOVED))
         {
-            pJournal->Remove(entry.m_sPlotId);
+            bPartial = (nMask & MSG_JOURNAL_QUEST_ALL) == 0 && !bClearAll;
+
+            if ((nMask & MSG_JOURNAL_QUEST_NAME) || !bPartial)
+                entry.m_locName.AddString(g_pAppManager->m_pClientExoApp->GetClientLanguage(),
+                                          ReadCExoLocStringClient(), 0);
+            if ((nMask & MSG_JOURNAL_QUEST_TEXT) || !bPartial)
+                entry.m_locText.AddString(g_pAppManager->m_pClientExoApp->GetClientLanguage(),
+                                          ReadCExoLocStringClient(), 0);
+            if ((nMask & MSG_JOURNAL_QUEST_DATE) || !bPartial)
+                entry.m_nDate = ReadDWORD(32);
+            if ((nMask & MSG_JOURNAL_QUEST_TIME) || !bPartial)
+                entry.m_nTime = ReadDWORD(32);
+            if ((nMask & MSG_JOURNAL_QUEST_STATE) || !bPartial)
+                entry.m_nState = ReadINT(32);
+            if ((nMask & MSG_JOURNAL_QUEST_PRIORITY) || !bPartial)
+                entry.m_nPriority = ReadDWORD(32);
+            if ((nMask & MSG_JOURNAL_QUEST_PICTURE) || !bPartial)
+                entry.m_nPicture = ReadWORD(16);
+            if ((nMask & MSG_JOURNAL_QUEST_END) || !bPartial)
+                entry.m_bEnd = ReadBOOL();
+            if ((nMask & MSG_JOURNAL_QUEST_PLOT_INDEX) || !bPartial)
+                entry.m_nPlotIndex = ReadINT(32);
+            if ((nMask & MSG_JOURNAL_QUEST_PLANET) || !bPartial)
+                entry.m_nPlanetId = ReadINT(32);
+            if ((nMask & MSG_JOURNAL_QUEST_EXPERIENCE) || !bPartial)
+                entry.m_nQuestEntryXP = ReadINT(32);
+
+            if (nMask & MSG_JOURNAL_QUEST_OBSERVED)
+                entry.m_bNewUnobserved = 0;
+            else
+                entry.m_bNewUnobserved = 1;
+
+            pJournal->Add(entry, nMask);
             continue;
         }
-
-        bPartial = (nMask & MSG_JOURNAL_QUEST_ALL) == 0 && !bClearAll;
-
-        if ((nMask & MSG_JOURNAL_QUEST_NAME) || !bPartial)
-            entry.m_locName.AddString(g_pAppManager->m_pClientExoApp->GetClientLanguage(),
-                                      ReadCExoLocStringClient(), 0);
-        if ((nMask & MSG_JOURNAL_QUEST_TEXT) || !bPartial)
-            entry.m_locText.AddString(g_pAppManager->m_pClientExoApp->GetClientLanguage(),
-                                      ReadCExoLocStringClient(), 0);
-        if ((nMask & MSG_JOURNAL_QUEST_DATE) || !bPartial)
-            entry.m_nDate = ReadDWORD(32);
-        if ((nMask & MSG_JOURNAL_QUEST_TIME) || !bPartial)
-            entry.m_nTime = ReadDWORD(32);
-        if ((nMask & MSG_JOURNAL_QUEST_STATE) || !bPartial)
-            entry.m_nState = ReadINT(32);
-        if ((nMask & MSG_JOURNAL_QUEST_PRIORITY) || !bPartial)
-            entry.m_nPriority = ReadDWORD(32);
-        if ((nMask & MSG_JOURNAL_QUEST_PICTURE) || !bPartial)
-            entry.m_nPicture = ReadWORD(16);
-        if ((nMask & MSG_JOURNAL_QUEST_END) || !bPartial)
-            entry.m_bEnd = ReadBOOL();
-        if ((nMask & MSG_JOURNAL_QUEST_PLOT_INDEX) || !bPartial)
-            entry.m_nPlotIndex = ReadINT(32);
-        if ((nMask & MSG_JOURNAL_QUEST_PLANET) || !bPartial)
-            entry.m_nPlanetId = ReadINT(32);
-        if ((nMask & MSG_JOURNAL_QUEST_EXPERIENCE) || !bPartial)
-            entry.m_nQuestEntryXP = ReadINT(32);
-
-        if (nMask & MSG_JOURNAL_QUEST_OBSERVED)
-            entry.m_bNewUnobserved = 0;
-        else
-            entry.m_bNewUnobserved = 1;
-
-        pJournal->Add(entry, nMask);
+        pJournal->Remove(entry.m_sPlotId);
     }
 
     pJournal->EnableSort();
@@ -3133,7 +3132,7 @@ int CSWCMessage::HandleServerToPlayerDoorUpdate_Add()
     nGenericType = 0xff;
 #endif
 
-    if (nDoorType == 0)
+    if (!nDoorType)
         nGenericType = ReadBYTE(8);
 
     sName = ReadCExoLocStringClient();
@@ -3155,7 +3154,7 @@ int CSWCMessage::HandleServerToPlayerDoorUpdate_Add()
     if (MessageReadOverflow(1))
         return 0;
 
-    if (nDoorType != 0)
+    if (nDoorType)
     {
         g_pRules->m_p2DArrays->m_pDoorTypes->GetCExoStringEntry(
             nDoorType, CExoString("Model"), &sModel);
@@ -3852,14 +3851,7 @@ int CSWCMessage::HandleServerToPlayerUpdate_GuiInventory()
         unsigned long long oidNPC = g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(nNPC, 0, 1);
         bSwapped = g_pAppManager->m_pClientExoApp->DontUseThisSetPlayerCreature(oidNPC) != 0;
     }
-    if (nOperation == 'D') {
-        ReadDWORD(32);
-        if (!MessageReadOverflow(1)) {
-            if (bSwapped)
-                g_pAppManager->m_pClientExoApp->DontUseThisSetPlayerCreature(oidPlayer);
-            return 1;
-        }
-    } else if (nOperation == 'A') {
+    if (nOperation == 'A') {
         unsigned int nSlot = ReadDWORD(32);
         CSWCItem* pItem;
         if (!MessageReadOverflow(1) && HandleServerToPlayerItemUpdate_Add(1, &pItem) != 0) {
@@ -3868,6 +3860,13 @@ int CSWCMessage::HandleServerToPlayerUpdate_GuiInventory()
             CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
             if (pCreature != 0 && pCreature->GetEquippedItemID(nSlot) != pItem->m_objectId)
                 pCreature->EquipToInventorySlot(nSlot, pItem);
+            if (bSwapped)
+                g_pAppManager->m_pClientExoApp->DontUseThisSetPlayerCreature(oidPlayer);
+            return 1;
+        }
+    } else if (nOperation == 'D') {
+        ReadDWORD(32);
+        if (!MessageReadOverflow(1)) {
             if (bSwapped)
                 g_pAppManager->m_pClientExoApp->DontUseThisSetPlayerCreature(oidPlayer);
             return 1;
@@ -3957,6 +3956,23 @@ int CSWCMessage::HandleServerToPlayerUpdate_GuiContainer()
             return 1;
         }
 
+        case 'U':
+        {
+            unsigned long long objId = ReadOBJECTIDClient();
+            int nStackSize = ReadDWORD(32);
+            int nCost = ReadDWORD(32);
+
+            if (MessageReadOverflow(1))
+                return 0;
+
+            CSWCItem* pItem = g_pAppManager->m_pClientExoApp->GetItemByGameObjectID(objId);
+            if (pItem)
+            {
+                pItem->SetStackSize(nStackSize);
+                pItem->m_nCost = nCost;
+            }
+            return 1;
+        }
         case 'D':
         {
             unsigned long long objId = ReadOBJECTIDClient();
@@ -3986,23 +4002,6 @@ int CSWCMessage::HandleServerToPlayerUpdate_GuiContainer()
             return 1;
         }
 
-        case 'U':
-        {
-            unsigned long long objId = ReadOBJECTIDClient();
-            int nStackSize = ReadDWORD(32);
-            int nCost = ReadDWORD(32);
-
-            if (MessageReadOverflow(1))
-                return 0;
-
-            CSWCItem* pItem = g_pAppManager->m_pClientExoApp->GetItemByGameObjectID(objId);
-            if (pItem)
-            {
-                pItem->SetStackSize(nStackSize);
-                pItem->m_nCost = nCost;
-            }
-            return 1;
-        }
     }
 
     return 0;
@@ -4155,10 +4154,6 @@ int CSWCMessage::HandleServerToPlayerModule(unsigned char nType)
             HandleServerToPlayerModule_StartStartNewModule();
             return 1;
 
-        case MSG_MODULE_LOADING:
-            g_pAppManager->m_pClientExoApp->UnloadModule();
-            return 1;
-
         case MSG_MODULE_EXPORT_REPLY:
             HandleServerToPlayerExportReply();
             return 1;
@@ -4175,6 +4170,10 @@ int CSWCMessage::HandleServerToPlayerModule(unsigned char nType)
 
         default:
             break;
+        case MSG_MODULE_LOADING:
+            g_pAppManager->m_pClientExoApp->UnloadModule();
+            return 1;
+
     }
 
     return 0;
@@ -4397,7 +4396,7 @@ int CSWCMessage::HandleServerToPlayerItemUpdate_Add(int nMode, CSWCItem** ppItem
             g_pAppManager->m_pClientExoApp->GetPlayerCreature();
     }
 
-    if (pItem != 0 && nMode == 1)
+    if (pItem != 0 && !(nMode != 1))
     {
         pItem->SetArea(0);
         *ppItem = pItem;
@@ -4568,13 +4567,13 @@ int CSWCMessage::HandleServerToPlayerItemScript_Add()
 // The two arms guard asymmetrically; destroy null-checks the out-parameter, drop does not.
 int CSWCMessage::HandleServerToPlayerItemUpdate_Delete()
 {
+    CGameObject* pObject;
     unsigned long long objId = ReadOBJECTIDClient();
     int bDestroy = ReadBOOL();
 
     if (MessageReadOverflow(1))
         return 0;
 
-    CGameObject* pObject;
 
     if (bDestroy == 1)
     {
@@ -4611,6 +4610,7 @@ int CSWCMessage::HandleServerToPlayerItemUpdate_Delete()
 // Destroys an item outright: drops it from the global object array, then deletes the client object.
 int CSWCMessage::HandleServerToPlayerItemUpdate_DestroyItem()
 {
+    CGameObject* pObject;
     unsigned long long objId = ReadOBJECTIDClient();
 
     if (MessageReadOverflow(1))
@@ -4621,7 +4621,6 @@ int CSWCMessage::HandleServerToPlayerItemUpdate_DestroyItem()
     if (!pItem)
         return 0;
 
-    CGameObject* pObject;
 
     if (g_pAppManager->m_pClientExoApp->GetGameObjectArray()->Delete(pItem->m_objectId,
                                                                     &pObject)
@@ -5248,17 +5247,17 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         {
             switch (i)
             {
-            case 8:
-                if (nValues[8] < 0)
-                    continue;
-                g_pTlkTable->SetCustomToken(0, CExoString(nValues[8]));
-                sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_FIRE, 0, 0, 0);
-                break;
             case 3:
                 if (nValues[3] < 0)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[3]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_UNIVERSAL, 0, 0, 0);
+                break;
+            case 8:
+                if (nValues[8] < 0)
+                    continue;
+                g_pTlkTable->SetCustomToken(0, CExoString(nValues[8]));
+                sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_FIRE, 0, 0, 0);
                 break;
             case 4:
                 if (nValues[4] < 0)
@@ -5318,10 +5317,10 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
                 continue;
             }
 
-            if (nFirst != 0)
-                sOut = sOut + sLabel;
-            else
+            if (!(nFirst != 0))
                 sOut = sOut + CExoString(" ") + sLabel;
+            else
+                sOut = sOut + sLabel;
 
             nFirst = 0;
         }
@@ -6478,13 +6477,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
             g_pTlkTable->SetCustomToken(0, sName);
         }
 
-        if (nSubType == 1)
-        {
-            sOut = g_pSWTlkTable->Fetch(STRREF_FMT_FORCE_RESISTED, 0, 0, 0);
-            g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
-                sOut, kMessageTypeFeedback, 0);
-        }
-        else
+        if (!(nSubType == 1))
         {
             if (nSubType == 0)
                 sType = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_FAILURE);
@@ -6494,6 +6487,12 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
             g_pTlkTable->SetCustomToken(1, sType);
 
             sOut = g_pSWTlkTable->Fetch(STRREF_FMT_ATTEMPTS_TO_RESIST, 0, 0, 0);
+            g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
+                sOut, kMessageTypeFeedback, 0);
+        }
+        else
+        {
+            sOut = g_pSWTlkTable->Fetch(STRREF_FMT_FORCE_RESISTED, 0, 0, 0);
             g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
                 sOut, kMessageTypeFeedback, 0);
         }
@@ -6567,10 +6566,9 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
 
         case 5:
         {
-            int nValue;
 
             objId = ReadOBJECTIDClient();
-            nValue = ReadINT(32);
+            int nValue = ReadINT(32);
 
             if (MessageReadOverflow(1))
                 return 0;
@@ -6703,10 +6701,9 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
 
         case FEEDBACK_DAMAGE_RESISTED:
         {
-            int nValue;
 
             objId = ReadOBJECTIDClient();
-            nValue = ReadINT(32);
+            int nValue = ReadINT(32);
 
             if (MessageReadOverflow(1))
                 return 0;
@@ -6721,10 +6718,9 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
 
         case FEEDBACK_DAMAGE_REDUCED:
         {
-            int nValue;
 
             objId = ReadOBJECTIDClient();
-            nValue = ReadINT(32);
+            int nValue = ReadINT(32);
 
             if (MessageReadOverflow(1))
                 return 0;
@@ -6781,10 +6777,9 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
 
         case FEEDBACK_SPELL_IMMUNITY:
         {
-            int nValue;
 
             objId = ReadOBJECTIDClient();
-            nValue = ReadINT(32);
+            int nValue = ReadINT(32);
 
             if (MessageReadOverflow(1))
                 return 0;
@@ -8681,33 +8676,41 @@ int CSWCMessage::HandleServerToPlayerMessage(unsigned char* pMessage, unsigned i
 
     switch (nCategory)
     {
-    case MSG_MAJOR_SERVER_STATUS:
-        sMessageName = "ServerStatus";
-        bRet = HandleServerToPlayerServerStatus(nType);
-        break;
-    case MSG_MAJOR_LOGIN:
-        sMessageName = "Login";
-        bRet = HandleServerToPlayerLogin(nType);
-        break;
-    case MSG_MAJOR_MODULE:
-        sMessageName = "Module";
-        bRet = HandleServerToPlayerModule(nType);
-        break;
     case MSG_MAJOR_AREA:
         sMessageName = "Area";
         bRet = HandleServerToPlayerArea(nType);
         break;
-    case MSG_MAJOR_GAME_OBJECT_UPDATE:
-        sMessageName = "GameObjUpdate";
-        bRet = HandleServerToPlayerGameObjectUpdate(nType);
+    case MSG_MAJOR_CAMERA:
+        sMessageName = "Camera";
+        bRet = HandleServerToPlayerCamera(nType);
+        break;
+    case MSG_MAJOR_DIALOG:
+        sMessageName = "Dialog";
+        bRet = HandleServerToPlayerDialog(nType);
         break;
     case MSG_MAJOR_CHAT:
         sMessageName = "Chat";
         bRet = HandleServerToPlayerChat(nType);
         break;
-    case MSG_MAJOR_PLAYER_LIST:
-        sMessageName = "PlayerList";
-        bRet = HandleServerToPlayerPlayerList(nType);
+    case MSG_MAJOR_CUSTOM_TOKEN:
+        sMessageName = "CustomToken";
+        bRet = HandleServerToPlayerSetCustomToken(nType);
+        break;
+    case MSG_MAJOR_LOGIN:
+        sMessageName = "Login";
+        bRet = HandleServerToPlayerLogin(nType);
+        break;
+    case MSG_MAJOR_LOAD_BAR:
+        sMessageName = "LoadBar";
+        bRet = HandleServerToPlayerLoadBar(nType);
+        break;
+    case MSG_MAJOR_MODULE:
+        sMessageName = "Module";
+        bRet = HandleServerToPlayerModule(nType);
+        break;
+    case MSG_MAJOR_GAME_OBJECT_UPDATE:
+        sMessageName = "GameObjUpdate";
+        bRet = HandleServerToPlayerGameObjectUpdate(nType);
         break;
     case MSG_MAJOR_INVENTORY:
         sMessageName = "Inventory";
@@ -8717,18 +8720,6 @@ int CSWCMessage::HandleServerToPlayerMessage(unsigned char* pMessage, unsigned i
         sMessageName = "GuiInventory";
         bRet = HandleServerToPlayerGuiInventory(nType);
         break;
-    case MSG_MAJOR_PARTY:
-        sMessageName = "Party";
-        bRet = HandleServerToPlayerParty(nType);
-        break;
-    case MSG_MAJOR_CHEAT:
-        sMessageName = "Cheat";
-        bRet = HandleServerToPlayerCheatMessage(nType);
-        break;
-    case MSG_MAJOR_CAMERA:
-        sMessageName = "Camera";
-        bRet = HandleServerToPlayerCamera(nType);
-        break;
     case MSG_MAJOR_CHAR_LIST:
         sMessageName = "CharList";
         bRet = HandleServerToPlayerCharacterList(nType);
@@ -8736,18 +8727,6 @@ int CSWCMessage::HandleServerToPlayerMessage(unsigned char* pMessage, unsigned i
     case MSG_MAJOR_CLIENT_SIDE_MESSAGE:
         sMessageName = "ClientSideMessage";
         bRet = HandleServerToPlayerCCMessage(nType);
-        break;
-    case MSG_MAJOR_COMBAT_ROUND:
-        sMessageName = "Combat_Round";
-        bRet = HandleServerToPlayerCombatRound(nType);
-        break;
-    case MSG_MAJOR_DIALOG:
-        sMessageName = "Dialog";
-        bRet = HandleServerToPlayerDialog(nType);
-        break;
-    case MSG_MAJOR_GUI_CHARACTER_SHEET:
-        sMessageName = "GUICharacterSheet";
-        bRet = HandleServerToPlayerGUICharacterSheet(nType);
         break;
     case MSG_MAJOR_QUICK_CHAT:
         sMessageName = "QuickChat";
@@ -8757,6 +8736,10 @@ int CSWCMessage::HandleServerToPlayerMessage(unsigned char* pMessage, unsigned i
         sMessageName = "Sound";
         bRet = HandleServerToPlayerSound(nType);
         break;
+    case MSG_MAJOR_SAFE_PROJECTILE:
+        sMessageName = "SafeProjectile";
+        bRet = HandleServerToPlayerSafeProjectile(nType);
+        break;
     case MSG_MAJOR_ITEM_PROPERTY:
         sMessageName = "Item_Property";
         bRet = HandleServerToPlayerActiveItemPropertyUpdate(nType);
@@ -8764,10 +8747,6 @@ int CSWCMessage::HandleServerToPlayerMessage(unsigned char* pMessage, unsigned i
     case MSG_MAJOR_GUI_CONTAINER:
         sMessageName = "GuiContainer";
         bRet = HandleServerToPlayerGuiContainerObjectMessage(nType);
-        break;
-    case MSG_MAJOR_VOICE_CHAT:
-        sMessageName = "VoiceChat";
-        bRet = HandleServerToPlayerVoiceChatMessage(nType);
         break;
     case MSG_MAJOR_GUI_INFO_POPUP:
         sMessageName = "GuiInfoPopup";
@@ -8793,10 +8772,6 @@ int CSWCMessage::HandleServerToPlayerMessage(unsigned char* pMessage, unsigned i
         sMessageName = "DebugInfo";
         bRet = HandleServerToPlayerDebugInfo(nType);
         break;
-    case MSG_MAJOR_SAFE_PROJECTILE:
-        sMessageName = "SafeProjectile";
-        bRet = HandleServerToPlayerSafeProjectile(nType);
-        break;
     case MSG_MAJOR_POPUP_GUI_PANEL:
         sMessageName = "PopUpGUIPanel";
         bRet = HandleServerToPlayerPopUpGUIPanel(nType);
@@ -8808,10 +8783,6 @@ int CSWCMessage::HandleServerToPlayerMessage(unsigned char* pMessage, unsigned i
     case MSG_MAJOR_CHARACTER_DOWNLOAD:
         sMessageName = "Character_Download";
         bRet = HandleServerToPlayerCharacterDownload(nType);
-        break;
-    case MSG_MAJOR_LOAD_BAR:
-        sMessageName = "LoadBar";
-        bRet = HandleServerToPlayerLoadBar(nType);
         break;
     case MSG_MAJOR_SAVE_LOAD:
         sMessageName = "SaveLoad";
@@ -8829,9 +8800,33 @@ int CSWCMessage::HandleServerToPlayerMessage(unsigned char* pMessage, unsigned i
         sMessageName = "PlayModuleCharacterList";
         bRet = HandleServerToPlayerPlayModuleCharacterList(nType);
         break;
-    case MSG_MAJOR_CUSTOM_TOKEN:
-        sMessageName = "CustomToken";
-        bRet = HandleServerToPlayerSetCustomToken(nType);
+    case MSG_MAJOR_GUI_CHARACTER_SHEET:
+        sMessageName = "GUICharacterSheet";
+        bRet = HandleServerToPlayerGUICharacterSheet(nType);
+        break;
+    case MSG_MAJOR_VOICE_CHAT:
+        sMessageName = "VoiceChat";
+        bRet = HandleServerToPlayerVoiceChatMessage(nType);
+        break;
+    case MSG_MAJOR_CHEAT:
+        sMessageName = "Cheat";
+        bRet = HandleServerToPlayerCheatMessage(nType);
+        break;
+    case MSG_MAJOR_COMBAT_ROUND:
+        sMessageName = "Combat_Round";
+        bRet = HandleServerToPlayerCombatRound(nType);
+        break;
+    case MSG_MAJOR_PARTY:
+        sMessageName = "Party";
+        bRet = HandleServerToPlayerParty(nType);
+        break;
+    case MSG_MAJOR_PLAYER_LIST:
+        sMessageName = "PlayerList";
+        bRet = HandleServerToPlayerPlayerList(nType);
+        break;
+    case MSG_MAJOR_SERVER_STATUS:
+        sMessageName = "ServerStatus";
+        bRet = HandleServerToPlayerServerStatus(nType);
         break;
     }
 
@@ -8866,7 +8861,6 @@ int CSWCMessage::HandleServerToPlayerDebugInfo_Creature(unsigned long long objId
     CExoString sAreaTag;
     short nCurrentHitPoints;
     short nMaxHitPoints;
-    short nArmorClass;
     int nAILevel;
     float fChallengeRating;
     unsigned int nEquippedMask;
@@ -8884,7 +8878,7 @@ int CSWCMessage::HandleServerToPlayerDebugInfo_Creature(unsigned long long objId
     resConversation = ReadCResRef(16);
     nCurrentHitPoints = ReadSHORT(16);
     nMaxHitPoints = ReadSHORT(16);
-    nArmorClass = ReadSHORT(16);
+    short nArmorClass = ReadSHORT(16);
     nAILevel = ReadINT(32);
     fChallengeRating = ReadFLOAT(1.0f, 32);
     sAreaTag = ReadCExoString(32);
@@ -9493,7 +9487,7 @@ int CSWCMessage::HandleServerToPlayerInventory(unsigned char nType)
 
         unsigned long long idEquipped =
             g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetEquippedItemID(pItem->m_nInventorySlot);
-        if (nSlot != 1 && idEquipped != pItem->m_objectId)
+        if (idEquipped != pItem->m_objectId && nSlot != 1)
             g_pAppManager->m_pClientExoApp->GetPlayerCreature()->EquipToInventorySlot(nSlot, pItem, 0);
         return 1;
     }
@@ -9551,15 +9545,15 @@ int CSWCMessage::HandleServerToPlayerInventory(unsigned char nType)
 
         pItem->PlayDropSound();
         pItem->AttachToScene(0);
-        if (pItem->m_nPendingEquipSlot != -1)
+        if (pItem->m_nPendingEquipSlot == -1)
+        {
+            pItem->m_bInventoryRequestPending = 0;
+        }
+        else
         {
             CSWCMessage* pMessage = g_pAppManager->m_pClientExoApp->GetSWCMessage();
             if (pMessage != 0)
                 pMessage->SendPlayerToServerInventory_Equip(pItem->m_objectId, pItem->m_nPendingEquipSlot);
-        }
-        else
-        {
-            pItem->m_bInventoryRequestPending = 0;
         }
         pItem->m_nPendingEquipSlot = -1;
         return 1;
@@ -9571,7 +9565,7 @@ int CSWCMessage::HandleServerToPlayerInventory(unsigned char nType)
         // Two separate UNEQUIP tests, so UNEQUIP's jump-table edge stays with UNEQUIP_CANCEL's group.
         int bInstant K2_UNSET;
 #if KOTOR1  // K1: one flag, always the player creature, and no store-panel exception
-        if (nType == MSG_INVENTORY_UNEQUIP)
+        if (!(nType != MSG_INVENTORY_UNEQUIP))
             bInstant = ReadBOOL();
 #else
         int bParam;
@@ -9956,8 +9950,8 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileProjectile()
 
         // Which weapon the shot came out of, and whether the node was found on the creature's own
         // model, in which case the equipped item is never consulted.
-        int          bPartOnCreature = 0;
         unsigned int nWeaponSlot     = 0;
+        int          bPartOnCreature = 0;
 
         switch (nHand)
         {
@@ -10108,11 +10102,12 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileProjectile()
                         CSWCCreature* pTarget =
                             g_pAppManager->m_pClientExoApp->GetCreatureByGameObjectID(targetId);
 
+                        unsigned short nAppearance;
                         if (pTarget)
                         {
                             pProjectile->SetArea(pTarget->m_pArea);
 
-                            unsigned short nAppearance = pTarget->m_pCreatureAppearance->m_nAppearanceId;
+                            nAppearance = pTarget->m_pCreatureAppearance->m_nAppearanceId;
                             int            nShieldRow  = pTarget->GetForceShield();
 
                             int        nColumnValue = 0;
@@ -10221,24 +10216,24 @@ int CSWCMessage::HandleServerToPlayerUpdate_CharacterSheet()
         if (MessageReadOverflow(1))
             return 0;
 
-        pStats->m_abScores[0] = nStr;
-        pStats->m_abScores[1] = nDex;
-        pStats->m_abScores[2] = nCon;
-        pStats->m_abScores[3] = nInt;
-        pStats->m_abScores[4] = nWis;
-        pStats->m_abScores[5] = nCha;
+        pStats->m_nSTR = nStr;
+        pStats->m_nDEX = nDex;
+        pStats->m_nCON = nCon;
+        pStats->m_nINT = nInt;
+        pStats->m_nWIS = nWis;
+        pStats->m_nCHA = nCha;
         pStats->m_abScoreBonuses[0] = nStrBonus;
         pStats->m_abScoreBonuses[1] = nDexBonus;
         pStats->m_abScoreBonuses[2] = nConBonus;
         pStats->m_abScoreBonuses[3] = nIntBonus;
         pStats->m_abScoreBonuses[4] = nWisBonus;
         pStats->m_abScoreBonuses[5] = nChaBonus;
-        pStats->m_abScoresBase[0] = nStrBase;
-        pStats->m_abScoresBase[1] = nDexBase;
-        pStats->m_abScoresBase[2] = nConBase;
-        pStats->m_abScoresBase[3] = nIntBase;
-        pStats->m_abScoresBase[4] = nWisBase;
-        pStats->m_abScoresBase[5] = nChaBase;
+        pStats->m_nSTRBase = nStrBase;
+        pStats->m_nDEXBase = nDexBase;
+        pStats->m_nCONBase = nConBase;
+        pStats->m_nINTBase = nIntBase;
+        pStats->m_nWISBase = nWisBase;
+        pStats->m_nCHABase = nChaBase;
         pStats->m_nDEXArmorAdjust = nDexSkillMod;
     }
 
@@ -10540,7 +10535,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
     // row/gender/variant triple moved), and the three narrow bits below can only ever add to it.
     CSWCCreatureAppearance* pAppearance = pCreature->m_pCreatureAppearance;
     unsigned char nRebuildFlags;
-    int bAppearanceChanged;
+    bool bAppearanceChanged;
     if (appearance.core.m_nAppearanceId == pAppearance->m_nAppearanceId &&
         pAppearance->m_nPhenotype == appearance.core.m_nPhenotype &&
         pAppearance->m_nGender == appearance.core.m_nGender)
@@ -10616,15 +10611,15 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
 
                 // The two weapon hands are not unequipped here -- they are only remembered, so the
                 // single pass at the bottom can decide between a real unequip and a bare detach.
-                if (nSlot == MSG_SLOT_LEFT_WEAPON)
-                {
-                    pLeftHandItem = NULL;
-                    bLeftHandTouched = 1;
-                }
-                else if (nSlot == MSG_SLOT_RIGHT_WEAPON)
+                if (nSlot == MSG_SLOT_RIGHT_WEAPON)
                 {
                     pRightHandItem = NULL;
                     bRightHandTouched = 1;
+                }
+                else if (nSlot == MSG_SLOT_LEFT_WEAPON)
+                {
+                    pLeftHandItem = NULL;
+                    bLeftHandTouched = 1;
                 }
                 else
                 {
@@ -10634,8 +10629,8 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
             else if (cAction == 'A')
             {
                 unsigned int nBaseItem;
-                unsigned char nAppearance;
                 unsigned char nBodyVariation;
+                unsigned char nAppearance;
                 unsigned char nTextureVariation;
                 HandleServerToPlayerItemAppearance(&nBaseItem, &nAppearance,
                                                    &nBodyVariation, &nTextureVariation);
@@ -10677,7 +10672,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
                 int bGenericHead = 1;
 #else
                 CSWSCreature* pServerCreature = pCreature->GetServerCreature();
-                int bGenericHead = 1;
+                bool bGenericHead = 1;
                 if (pServerCreature != NULL)
                 {
                     if (pServerCreature->m_sTag.CompareNoCase("kreia") == 0 &&
@@ -11446,18 +11441,18 @@ int CSWCMessage::HandleServerToPlayerUpdate_PlayerInfo()
             // blocks re-read the stats pointer per store.
             if (pCreature) {
                 CSWCCreatureStats* p = pCreature->m_pStats;
-                p->m_abScoresBase[0] = nStrBase;
-                p->m_abScoresBase[1] = nDexBase;
-                p->m_abScoresBase[2] = nConBase;
-                p->m_abScoresBase[3] = nIntBase;
-                p->m_abScoresBase[4] = nWisBase;
-                p->m_abScoresBase[5] = nChaBase;
-                p->m_abScores[0] = nStr;
-                p->m_abScores[1] = nDex;
-                p->m_abScores[2] = nCon;
-                p->m_abScores[3] = nInt;
-                p->m_abScores[4] = nWis;
-                p->m_abScores[5] = nCha;
+                p->m_nSTRBase = nStrBase;
+                p->m_nDEXBase = nDexBase;
+                p->m_nCONBase = nConBase;
+                p->m_nINTBase = nIntBase;
+                p->m_nWISBase = nWisBase;
+                p->m_nCHABase = nChaBase;
+                p->m_nSTR = nStr;
+                p->m_nDEX = nDex;
+                p->m_nCON = nCon;
+                p->m_nINT = nInt;
+                p->m_nWIS = nWis;
+                p->m_nCHA = nCha;
                 p->m_nWillSavingThrow = nWillSave;
                 p->m_nReflexSavingThrow = nReflexSave;
                 p->m_nFortSavingThrow = nFortSave;
@@ -11660,10 +11655,10 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
 
     unsigned short nAnim = (pCreature != NULL) ? static_cast<CSWCObject*>(pCreature)->GetCurrentAnimation() : 0;
 
-    int nAttackCount = 0;
     unsigned char nAttackKind = 0;
-    unsigned long long oidAttackTarget = CGameObjectArray::INVALIDOBJID;
     float fAttackX = 0.0f;
+    int nAttackCount = 0;
+    unsigned long long oidAttackTarget = CGameObjectArray::INVALIDOBJID;
     float fAttackY = 0.0f;
     float fAttackZ = 0.0f;
     int nSpellId = 0;
@@ -11907,11 +11902,11 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
                     unsigned short nOverlay;
                     switch (nAnim)
                     {
+                    case SERVER_ANIMATION_THROW_SABER_LOOP: nOverlay = SERVER_ANIMATION_THROW_SABER_LOOP_OVERLAY; break;
                     case SERVER_ANIMATION_CAST_1: nOverlay = SERVER_ANIMATION_CAST_1_OVERLAY; break;
                     case SERVER_ANIMATION_CAST_2: nOverlay = SERVER_ANIMATION_CAST_2_OVERLAY; break;
                     case SERVER_ANIMATION_CAST_3: nOverlay = SERVER_ANIMATION_CAST_3_OVERLAY; break;
                     case SERVER_ANIMATION_CAST_4: nOverlay = SERVER_ANIMATION_CAST_4_OVERLAY; break;
-                    case SERVER_ANIMATION_THROW_SABER_LOOP: nOverlay = SERVER_ANIMATION_THROW_SABER_LOOP_OVERLAY; break;
                     default:     nOverlay = SERVER_ANIMATION_POWER_ATTACK; break;
                     }
                     pCreature->SetAnimation(nOverlay, 0, 0);
@@ -12062,9 +12057,12 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
 
                 if (!(dot(pCreature->m_position, pCreature->m_position) <= 1.0e-5f))
                 {
-                    float qx = pCreature->m_position.x - vPosition.x;
-                    float qy = pCreature->m_position.y - vPosition.y;
-                    float qz = pCreature->m_position.z - vPosition.z;
+                    float qx;
+                    float qy;
+                    float qz;
+                    qy = pCreature->m_position.y - vPosition.y;
+                    qx = pCreature->m_position.x - vPosition.x;
+                    qz = pCreature->m_position.z - vPosition.z;
                     if (!(qx * qx + qy * qy + qz * qz >= 36.0f))
                         goto LTailMask;
                 }
@@ -12313,7 +12311,7 @@ LTailMask:
 
         CExoString sSelectableName;
         CExoString sUnused;
-        unsigned long long oidSelectable = CGameObjectArray::INVALIDOBJID;
+        unsigned long long oidSelectable = OBJECT_INVALID;
         if (bHasSelectable)
         {
             oidSelectable = ReadOBJECTIDClient();
@@ -12385,12 +12383,7 @@ LTailMask:
                     pCreature->UpdateRelativePerception(pNode);
                 }
             }
-            else if (!bMissing)
-            {
-                pNode->m_flags = static_cast<unsigned char>((pNode->m_flags & ~(kVisibleSeen | kVisibleHeard | kVisibleInactive)) | (bSeen & 1)
-                    | ((bHeard << 1) & kVisibleHeard) | ((bInactive << 4) & kVisibleInactive));
-            }
-            else
+            else if (!(!bMissing))
             {
                 while (pCreature->m_visibilityList.m_count > 0)
                 {
@@ -12406,12 +12399,18 @@ LTailMask:
                     pCreature->m_visibilityList.Add(pNew);
                 }
             }
+            else
+            {
+                pNode->m_flags = static_cast<unsigned char>((pNode->m_flags & ~(kVisibleSeen | kVisibleHeard | kVisibleInactive)) | (bSeen & 1)
+                    | ((bHeard << 1) & kVisibleHeard) | ((bInactive << 4) & kVisibleInactive));
+            }
         }
     }
 
     if (nFieldMask & MSG_OBJECT_UPDATE_ASSOCIATE_STATE)
     {
         unsigned char nModes = ReadBYTE(8);
+        int bOn;
         if (MessageReadOverflow(1))
             return 0;
 
@@ -12420,7 +12419,6 @@ LTailMask:
         // player info status word above.
         if (pCreature != NULL)
         {
-            int bOn;
 
             bOn = (nModes & MSG_ASSOCIATE_STATE_DETECT) != 0;
             if (bOn) { if (pCreature->m_bDetectMode == 0) {
@@ -12552,6 +12550,7 @@ LTailMask:
 
     if (nFieldMask & MSG_OBJECT_UPDATE_IDENTITY)
     {
+        CSWCAnimBase* pAnimBase;
         CExoString sSubrace;
         unsigned short nRace;
         unsigned char nSubraceIndex;
@@ -12658,7 +12657,7 @@ LTailMask:
 
             pCreature->SetBaseCNPCAlignment(nCNPCAlignment);
 
-            CSWCAnimBase* pAnimBase = static_cast<CSWCObject*>(pCreature)->GetAnimationBase();
+            pAnimBase = static_cast<CSWCObject*>(pCreature)->GetAnimationBase();
             if (pAnimBase != NULL)
                 pAnimBase->m_stanceId = nStanceId;
 #endif

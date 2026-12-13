@@ -127,7 +127,15 @@ public:
 #ifdef CSWGUITUTORIAL_CTOR_DECLARED_ONLY
     CSWGuiTutorial(CSWGuiManager* pGuiManager);
 #else
-    CSWGuiTutorial(CSWGuiManager* pGuiManager) : CSWGuiMessageBox(pGuiManager) {}
+    CSWGuiTutorial(CSWGuiManager* pGuiManager) : CSWGuiMessageBox(pGuiManager)
+    {
+        m_bEnabled = 1;
+        m_nCurrentHelp = 0;
+        m_pAnchorControl = 0;
+#if !KOTOR1
+        m_pPazaakGame = 0;
+#endif
+    }
 #endif
 
     // Resets the page list to one entry and pushes the panel. nOkStrRef == -1 together with
@@ -149,12 +157,12 @@ public:
 #endif
 
     List<uint64_t> m_helpText;
-    int m_nCurrentHelp = 0;                // page cursor into m_helpText
-    int m_bEnabled = 1;                    // master "tutorials are on" gate
-    CSWGuiControl* m_pAnchorControl = 0;   // the control PlaceAbove was last given
+    int m_nCurrentHelp;                    // page cursor into m_helpText
+    int m_bEnabled;                        // master "tutorials are on" gate
+    CSWGuiControl* m_pAnchorControl;       // the control PlaceAbove was last given
     // The pazaak table this bubble is tutoring, if any.
 #if !KOTOR1
-    CSWGuiPazaakGame* m_pPazaakGame = 0;
+    CSWGuiPazaakGame* m_pPazaakGame;
 #endif
 };
 #if KOTOR1
@@ -338,8 +346,8 @@ public:
 #endif
     void ShowDisabledButtons();
 
-    bool IsRightSideActive();
-    bool IsLeftSideActive();
+    int IsRightSideActive();
+    int IsLeftSideActive();
 
     friend class CSWGuiWagerPopup;  // commits through m_pPazaak / resets via m_aAvail
 

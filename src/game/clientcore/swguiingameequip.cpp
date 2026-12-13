@@ -269,9 +269,10 @@ CSWGuiInGameEquip::CSWGuiInGameEquip(CSWGuiManager* pGuiManager)
     m_lblToHitR2.m_text.m_params.SetText(CExoString(""));
     m_lblDef.m_text.m_params.SetText(CExoString(""));
 
-    CSWGuiExtent extent = m_lbDesc.m_pProtoItem->m_extent;
-    extent.h = static_cast<int>(static_cast<float>(extent.h) * GetResolutionTextScalar());
-    m_lblDescription.Initialize(extent, static_cast<CSWGuiLabel*>(m_lbDesc.m_pProtoItem), 1.0f);
+    CSWGuiLabel* pDescProto = static_cast<CSWGuiLabel*>(m_lbDesc.m_pProtoItem);
+    CSWGuiExtent extent = pDescProto->m_extent;
+    extent.h = static_cast<int>(GetResolutionTextScalar() * static_cast<float>(extent.h));
+    m_lblDescription.Initialize(extent, pDescProto, 1.0f);
 
     ShowDescription(0);
 
@@ -560,11 +561,7 @@ void CSWGuiInGameEquip::UpdatePortraits(int bShow) {
         return;
     }
 
-    int nStart;
-    if (static_cast<signed char>(m_btnChange1.m_tail.m_nUserData) == -2)
-        nStart = m_slot.m_nShownNPC + 1;
-    else
-        nStart = static_cast<signed char>(m_btnChange1.m_tail.m_nUserData);
+    char nStart = static_cast<char>(m_btnChange1.m_tail.m_nUserData) == -2 ? m_slot.m_nShownNPC + 1 : static_cast<char>(m_btnChange1.m_tail.m_nUserData);
 
     int nShown = 0;
     int i;
@@ -1549,15 +1546,8 @@ void CSWGuiInGameEquip::UpdateInventory() {
                 CSWGuiLabel* pAttackLabel;
                 int bMirror = nWieldType == CSWBaseItem::WEAPON_WIELD_TWO_HANDED && !bMirrored;
                 int bOffHand = 0;
-                if (nSlot == 0) {
-                    pDamageLabel = &m_lblAtkL;
-                    pAttackLabel = &m_lblToHitL;
-                    bOffHand = 1;
+                if (!(nSlot == 0)) {
                     if (bMirror) {
-                        bMirrored = 1;
-                        nSlot--;
-                    }
-                } else if (bMirror) {
                     pDamageLabel = &m_lblAtkL;
                     pAttackLabel = &m_lblToHitL;
                     bOffHand = 1;
@@ -1566,6 +1556,15 @@ void CSWGuiInGameEquip::UpdateInventory() {
                 } else {
                     pDamageLabel = &m_lblAtkR;
                     pAttackLabel = &m_lblToHitR;
+                }
+                } else {
+                    pDamageLabel = &m_lblAtkL;
+                    pAttackLabel = &m_lblToHitL;
+                    bOffHand = 1;
+                    if (bMirror) {
+                        bMirrored = 1;
+                        nSlot--;
+                    }
                 }
 
                 CSWSCreature* pServerCreature = m_pCreature->GetServerCreature();
@@ -1579,11 +1578,10 @@ void CSWGuiInGameEquip::UpdateInventory() {
                     sDamage.Format(const_cast<char*>("%d-%d"), nMin, nMax);
                 int nMin2 = 0;
                 int nMax2 = 0;
-                int bBetter;
                 int nAttack;
                 pServerCreature->m_pStats->GetTotalDamageRange(pServerCreature, pServerItem,
                                                                nMin2, nMax2, bOffHand, 0);
-                bBetter = nMin > nMin2 || nMax > nMax2;
+                int bBetter = nMin > nMin2 || nMax > nMax2;
 
                 if (nSlot == 1) {
                     if (pServerItem->GetBaseItem()->m_nWeaponSize == CSWBaseItem::WEAPON_SIZE_LARGE
@@ -1618,7 +1616,7 @@ void CSWGuiInGameEquip::UpdateInventory() {
             if ((nWieldType == CSWBaseItem::WEAPON_WIELD_TWO_HANDED && nSlot == GUI_SLOT_WEAP_R) || nWieldType != CSWBaseItem::WEAPON_WIELD_TWO_HANDED)
                 m_apSlotLabels[nSlot].m_border.m_params.SetFillImage(resRef);
         } else {
-            int bReadout = 0;
+            bool bReadout = 0;
             if (nSlot == 1) {
                 CSWSCreature* pServerCreature = m_pCreature->GetServerCreature();
                 if (pServerCreature != 0) {
@@ -1776,7 +1774,7 @@ void CSWGuiInGameEquip::UpdateInventory() {
             CSWGuiLabel* pDamageLabel = 0;
             CSWGuiLabel* pAttackLabel = 0;
 
-            if (nSlot == GUI_SLOT_WEAP_L || nSlot == GUI_SLOT_WEAP_R || nSlot == GUI_SLOT_WEAP_L2 || nSlot == GUI_SLOT_WEAP_R2) {
+            if (nSlot == GUI_SLOT_WEAP_L || nSlot == GUI_SLOT_WEAP_R || nSlot == GUI_SLOT_WEAP_L2 || !(nSlot != GUI_SLOT_WEAP_R2)) {
                 // A `d` item is shown on the left pair first, once per refresh: the slot index steps
                 // back so the next iteration revisits the slot for the right pair.
                 int bMirror = nWieldType == CSWBaseItem::WEAPON_WIELD_TWO_HANDED && !bMirrored;
@@ -1913,6 +1911,12 @@ void CSWGuiInGameEquip::UpdateInventory() {
                 m_slot.m_aoidEquipped[nSlot] = OBJECT_INVALID;
 
                 switch (nSlot) {
+                case GUI_SLOT_WEAP_L2:
+                    m_lblAtkL2.m_text.m_params.SetText("");
+                    m_lblAtkL2.m_text.m_params.SetColor(colorNewText);
+                    m_lblToHitL2.m_text.m_params.SetText("");
+                    m_lblToHitL2.m_text.m_params.SetColor(colorNewText);
+                    break;
                 case GUI_SLOT_WEAP_L:
                     m_lblAtkL.m_text.m_params.SetText("");
                     m_lblAtkL.m_text.m_params.SetColor(colorNewText);
@@ -1924,12 +1928,6 @@ void CSWGuiInGameEquip::UpdateInventory() {
                     m_lblAtkR.m_text.m_params.SetColor(colorNewText);
                     m_lblToHitR.m_text.m_params.SetText("");
                     m_lblToHitR.m_text.m_params.SetColor(colorNewText);
-                    break;
-                case GUI_SLOT_WEAP_L2:
-                    m_lblAtkL2.m_text.m_params.SetText("");
-                    m_lblAtkL2.m_text.m_params.SetColor(colorNewText);
-                    m_lblToHitL2.m_text.m_params.SetText("");
-                    m_lblToHitL2.m_text.m_params.SetColor(colorNewText);
                     break;
                 case GUI_SLOT_WEAP_R2:
                     m_lblAtkR2.m_text.m_params.SetText("");
@@ -2002,10 +2000,11 @@ CSWGuiInGameItemEntry* CSWGuiInGameEquip::AddItemEntryToList(int nIndex) {
         m_lstItemEntries.Add(pEntry);
 
         CSWGuiControl* pProto = m_lbItems.m_pProtoItem;
+        int nWidth = m_lbItems.m_innerExtent.w - m_lbItems.m_nPadding * 2;
         pEntry->Initialize(static_cast<CSWGuiButton*>(pProto)->m_text,
                            static_cast<CSWGuiButton*>(pProto)->m_border,
                            static_cast<CSWGuiButton*>(pProto)->m_borderHilight,
-                           m_lbItems.m_innerExtent.w - m_lbItems.m_nPadding * 2, 1);
+                           nWidth, 1);
         pEntry->AddEvent(SWGUIEVENT_FOCUS, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiInGameEquip::OnItemSelected));
 #if !KOTOR1  // K1: no exit handler
@@ -2100,11 +2099,11 @@ void CSWGuiInGameEquip::OnNextNPCClicked(CSWGuiControl* pControl) {
             case NPC_HANDMAIDEN:  sTag = "handmaiden"; break;
             case NPC_HK_47:       sTag = "hk47";       break;
             case NPC_KREIA:       sTag = "kreia";      break;
+            case NPC_DISCIPLE:    sTag = "disciple";   break;
+            case NPC_HANHARR:     sTag = "hanharr";    break;
             case NPC_MIRA:        sTag = "mira";       break;
             case NPC_T3_M4:       sTag = "t3m4";       break;
             case NPC_VISAS:       sTag = "visasmarr";  break;
-            case NPC_HANHARR:     sTag = "hanharr";    break;
-            case NPC_DISCIPLE:    sTag = "disciple";   break;
             }
 
             CClientExoApp* pClient;
@@ -2223,21 +2222,25 @@ void CSWGuiInGameEquip::OnPanelRemoved() {
 void CSWGuiInGameEquip::ShowCantEquipMessage(int bShow, uint64_t nStrRef) {
 #if KOTOR1
     // K1: the stat readout hides while the message shows; COLOR_BLUE / DISABLED_TEXT caption.
-    m_lblAtkL.m_tail.bVisible = bShow == 0;
-    m_lblAtkR.m_tail.bVisible = bShow == 0;
-    m_lblDef.m_tail.bVisible = bShow == 0;
-    m_lblToHitL.m_tail.bVisible = bShow == 0;
-    m_lblToHitR.m_tail.bVisible = bShow == 0;
-    m_lblVitality.m_tail.bVisible = bShow == 0;
-    m_lblAttackInfo.m_tail.bVisible = bShow == 0;
-    m_lblDefInfo.m_tail.bVisible = bShow == 0;
-    m_lblToHit.m_tail.bVisible = bShow == 0;
-    m_lblDamage.m_tail.bVisible = bShow == 0;
-    if (bShow)
+    int bHide = bShow == 0;
+    m_lblAtkL.m_tail.bVisible = bHide;
+    m_lblAtkR.m_tail.bVisible = bHide;
+    m_lblDef.m_tail.bVisible = bHide;
+    m_lblToHitL.m_tail.bVisible = bHide;
+    m_lblToHitR.m_tail.bVisible = bHide;
+    m_lblVitality.m_tail.bVisible = bHide;
+    m_lblAttackInfo.m_tail.bVisible = bHide;
+    m_lblDefInfo.m_tail.bVisible = bHide;
+    m_lblToHit.m_tail.bVisible = bHide;
+    m_lblDamage.m_tail.bVisible = bHide;
+    if (bShow) {
         m_lblCantEquip.m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(nStrRef));
-    m_lblCantEquip.m_tail.bVisible = static_cast<unsigned char>(bShow);
+        m_lblCantEquip.m_tail.bVisible = static_cast<unsigned char>(bShow);
+    } else {
+        m_lblCantEquip.m_tail.bVisible = 0;
+    }
 
-    m_btnEquip.SetEnabled(bShow == 0);
+    m_btnEquip.SetEnabled(bHide);
     m_btnEquip.m_text.m_params.SetColor(bShow ? CGuiInGame::DISABLED_TEXT : CGuiInGame::COLOR_BLUE);
 #else
     if (bShow) {
@@ -2249,7 +2252,7 @@ void CSWGuiInGameEquip::ShowCantEquipMessage(int bShow, uint64_t nStrRef) {
     }
     m_lblCantEquip.m_tail.bVisible = static_cast<unsigned char>(bShow);
 
-    m_btnEquip.SetEnabled(bShow == 0);
+    m_btnEquip.SetEnabled(!bShow);
     m_btnEquip.m_text.m_params.SetColor(
         bShow ? CGuiInGame::COLOR_NEW_GREEN : CGuiInGame::COLOR_NEW_TEXT);
     m_btnEquip.m_border.m_params.m_color =
@@ -2696,26 +2699,12 @@ void CSWGuiInGameItemEntry::SetItem(unsigned long long oidItem, int bIsEquipped,
     bEquipped = static_cast<unsigned char>(bIsEquipped);
     bNewItem = static_cast<unsigned char>(bIsNewItem);
 
-    if (oidItem == OBJECT_INVALID) {
-        m_borderFrame.m_params.SetFillImage(CResRef("lbl_hex_3"));
-        m_borderFrameHilight.m_params.SetFillImage(CResRef("lbl_hex_3"));
-        m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_TEXT_NONE));
-        m_textCount.m_params = CSWGuiTextParams(CExoString(), CResRef("fnt_d16x16"),
-                                                CGuiInGame::COLOR_BLUE, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
-        resRefIcon = const_cast<char*>("inone");
-    } else {
+    if (!(oidItem == OBJECT_INVALID)) {
         CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
         CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
         CSWSItem* pItem =
             pServer->GetItemByGameObjectID(pServer->ClientToServerObjectId(oidItem));
-        if (pItem == 0) {
-            m_borderFrame.m_params.SetFillImage(CResRef("lbl_hex_3"));
-            m_borderFrameHilight.m_params.SetFillImage(CResRef("lbl_hex_3"));
-            m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_TEXT_NONE));
-            m_textCount.m_params = CSWGuiTextParams(CExoString(), CResRef("fnt_d16x16"),
-                                                    CGuiInGame::COLOR_BLUE, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
-            resRefIcon = const_cast<char*>("inone");
-        } else {
+        if (!(pItem == 0)) {
             CExoString sName;
             pItem->m_localizedName.GetString(pClient->GetClientLanguage(), &sName, 0);
             if (bIsEquipped != 0)
@@ -2753,7 +2742,21 @@ void CSWGuiInGameItemEntry::SetItem(unsigned long long oidItem, int bIsEquipped,
             m_textCount.m_params = CSWGuiTextParams(sCount, CResRef("fnt_d16x16"),
                                                     CGuiInGame::COLOR_BLUE, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
             resRefIcon = pItem->GetIcon();
+        } else {
+            m_borderFrame.m_params.SetFillImage(CResRef("lbl_hex_3"));
+            m_borderFrameHilight.m_params.SetFillImage(CResRef("lbl_hex_3"));
+            m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_TEXT_NONE));
+            m_textCount.m_params = CSWGuiTextParams(CExoString(), CResRef("fnt_d16x16"),
+                                                    CGuiInGame::COLOR_BLUE, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
+            resRefIcon = const_cast<char*>("inone");
         }
+    } else {
+        m_borderFrame.m_params.SetFillImage(CResRef("lbl_hex_3"));
+        m_borderFrameHilight.m_params.SetFillImage(CResRef("lbl_hex_3"));
+        m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_TEXT_NONE));
+        m_textCount.m_params = CSWGuiTextParams(CExoString(), CResRef("fnt_d16x16"),
+                                                CGuiInGame::COLOR_BLUE, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
+        resRefIcon = const_cast<char*>("inone");
     }
 
     m_borderIcon.m_params.m_flags.nFillStyle = 2;
@@ -2785,14 +2788,7 @@ void CSWGuiInGameItemEntry::SetItem(unsigned long long oidItem, int bIsEquipped,
         CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
         CSWSItem* pItem =
             pServer->GetItemByGameObjectID(pServer->ClientToServerObjectId(oidItem));
-        if (pItem == 0) {
-            m_borderFrame.m_params.SetFillImage(CResRef("UIBIT_EQP_ITM1"));
-            m_borderFrameHilight.m_params.SetFillImage(CResRef("UIBIT_EQP_ITM1"));
-            m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_TEXT_NONE));
-            m_textCount.m_params = CSWGuiTextParams(CExoString(), CResRef("fnt_d16x16"),
-                                                    CGuiInGame::COLOR_NEW_TEXT, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
-            resRefIcon = const_cast<char*>("inone");
-        } else {
+        if (pItem != 0) {
             CExoString sName;
             pItem->m_localizedName.GetString(pClient->GetClientLanguage(), &sName, 0);
             // A '<' or '{' in the name means it is a TLK token string; resolve it through the client
@@ -2841,6 +2837,13 @@ void CSWGuiInGameItemEntry::SetItem(unsigned long long oidItem, int bIsEquipped,
             m_textCount.m_params = CSWGuiTextParams(sCount, CResRef("fnt_d16x16"),
                                                     CGuiInGame::COLOR_NEW_TEXT, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
             resRefIcon = pItem->GetIcon();
+        } else {
+            m_borderFrame.m_params.SetFillImage(CResRef("UIBIT_EQP_ITM1"));
+            m_borderFrameHilight.m_params.SetFillImage(CResRef("UIBIT_EQP_ITM1"));
+            m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_TEXT_NONE));
+            m_textCount.m_params = CSWGuiTextParams(CExoString(), CResRef("fnt_d16x16"),
+                                                    CGuiInGame::COLOR_NEW_TEXT, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
+            resRefIcon = const_cast<char*>("inone");
         }
     }
 
@@ -3034,10 +3037,7 @@ void CSWGuiInGameItemEntry::SetExtent(const CSWGuiExtent& extent)
 #else
     CSWGuiExtent extentText;
     int nIdealW = m_textCount.m_params.m_pTextObject->GetIdealWidthAndHeight().w;
-    extentText.x = static_cast<int>(fPad + (s_fScale * 56.0f - static_cast<float>(nIdealW)) + static_cast<float>(nX));
-    extentText.y = static_cast<int>(s_fScale * 32.0f + static_cast<float>(nY));
-    extentText.w = nIdealW;
-    extentText.h = static_cast<int>(s_fScale * 24.0f);
+    extentText = CSWGuiExtent(static_cast<int>(fPad + (s_fScale * 56.0f - static_cast<float>(nIdealW)) + static_cast<float>(nX)), static_cast<int>(s_fScale * 32.0f + static_cast<float>(nY)), nIdealW, static_cast<int>(s_fScale * 24.0f));
     m_textCount.SetExtent(extentText);
 #endif
 
@@ -3162,13 +3162,6 @@ void CSWGuiContainer::HandleInputEvent(int nType, int nVal)
 {
     if (nVal != 0) {
         switch (nType) {
-        case INPUTEVENT_GUI_B:
-        case INPUTEVENT_GUI_BACK:
-            m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
-            g_pAppManager->m_pClientExoApp->GetSWCMessage()
-                ->SendPlayerToServerGuiContainer_Close(m_oidContainer, 0);
-            g_pAppManager->m_pClientExoApp->GetInGameGui()->HideContainerGui();
-            break;
         case INPUTEVENT_GUI_X:
             m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
             if (m_nState & 1)
@@ -3189,6 +3182,13 @@ void CSWGuiContainer::HandleInputEvent(int nType, int nVal)
                     ->SendPlayerToServerGuiContainer_Close(m_oidContainer, bCancelled);
                 g_pAppManager->m_pClientExoApp->GetInGameGui()->HideContainerGui();
             }
+            break;
+        case INPUTEVENT_GUI_B:
+        case INPUTEVENT_GUI_BACK:
+            m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
+            g_pAppManager->m_pClientExoApp->GetSWCMessage()
+                ->SendPlayerToServerGuiContainer_Close(m_oidContainer, 0);
+            g_pAppManager->m_pClientExoApp->GetInGameGui()->HideContainerGui();
             break;
         }
     }
@@ -3249,9 +3249,8 @@ void CSWGuiContainer::SetupGiveMode(int bSelect)
         nRow++;
     }
 
-    CAppManager* pApp = g_pAppManager;
-    CExoString sTitle = pApp->m_pClientExoApp->GetGUIString(STRREF_SWITCH_TO) + CExoString(" ")
-                      + pApp->m_pClientExoApp->GetGUIString(STRREF_GET_ITEMS);  // Get Items here, Give Items on the buttons
+    CExoString sTitle = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_SWITCH_TO) + CExoString(" ")
+                      + g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_GET_ITEMS);  // Get Items here, Give Items on the buttons
     m_lblMessage.m_text.m_params.SetStrRef(STRREF_ITEMS_TO_PLACE_IN_CONTAINER);
     m_lblOk.m_text.m_params.SetStrRef(STRREF_GIVE_ITEMS);
     m_btnOk.m_text.m_params.SetStrRef(STRREF_GIVE_ITEMS);
@@ -3303,10 +3302,10 @@ void CSWGuiContainer::SetContainer(unsigned long long objId, int flag)
         unsigned long long oid =
             pClient->ServerToClientObjectId(pRepo->ItemListGetItemObjectID(i));
 
-        aControls.m_pArray[i] = new CSWGuiInGameItemEntry();
-        static_cast<CSWGuiInGameItemEntry*>(aControls.m_pArray[i])
+        aControls[i] = new CSWGuiInGameItemEntry();
+        static_cast<CSWGuiInGameItemEntry*>(aControls[i])
             ->Initialize(pProto->m_text, pProto->m_border, pProto->m_hilightBorder, nWidth, 0);
-        static_cast<CSWGuiInGameItemEntry*>(aControls.m_pArray[i])->SetItem(oid, 0, 0);
+        static_cast<CSWGuiInGameItemEntry*>(aControls[i])->SetItem(oid, 0, 0);
     }
 
     m_lstItems.AddControls(aControls, 1, 0, 0);
@@ -3408,8 +3407,8 @@ CSWGuiContainer::CSWGuiContainer(CSWGuiManager* pGuiManager)
 
     CSWGuiExtent extent = m_btnOk.m_extent;
     float fOldHOk = static_cast<float>(extent.h);
-    int nNewHOk = static_cast<int>(fScale * fOldHOk);
-    extent.h = nNewHOk;
+    extent.h = static_cast<int>(fScale * fOldHOk);
+    float fGrowOk = static_cast<float>(extent.h) - fOldHOk;
     m_btnOk.SetExtent(extent);
 
     extent = m_btnGiveItems.m_extent;
@@ -3427,7 +3426,7 @@ CSWGuiContainer::CSWGuiContainer(CSWGuiManager* pGuiManager)
     m_btnCancel.SetExtent(extent);
 
     // The member sits inside the float sum, so this assigns from the float expression.
-    m_extent.h = static_cast<int>(static_cast<float>(nNewHOk) - fOldHOk + fGrow + static_cast<float>(m_extent.h));
+    m_extent.h = static_cast<int>(fGrowOk + fGrow + static_cast<float>(m_extent.h));
 
     StopLoadFromLayout();
 
@@ -3530,9 +3529,9 @@ void CSWGuiStoreItemEntry::SetExtent(const CSWGuiExtent& extent)
 #else
     CSWGuiExtent extentText;
     int nIdealW = m_textCount.m_params.m_pTextObject->GetIdealWidthAndHeight().w;
+    extentText.w = nIdealW;
     extentText.x = static_cast<int>(fPad + (fIcon - static_cast<float>(nIdealW)) + static_cast<float>(nX));
     extentText.y = static_cast<int>(fScale * 32.0f + static_cast<float>(nY));
-    extentText.w = nIdealW;
     extentText.h = static_cast<int>(fScale * 24.0f);
     m_textCount.SetExtent(extentText);
 #endif
@@ -3708,15 +3707,9 @@ void CSWGuiStoreItemEntry::SetItem(unsigned long long oidItem, int bIsEquipped)
     CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
     CSWSItem* pItem = pServer->GetItemByGameObjectID(oidItem);
     m_oidItem = oidItem;
-    if (oidItem == OBJECT_INVALID) {
-        m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_TEXT_NONE));
-        resRefIcon = const_cast<char*>("inone");
-    } else {
+    if (oidItem != OBJECT_INVALID) {
         pItem = pServer->GetItemByGameObjectID(oidItem);
-        if (pItem == 0) {
-            m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_TEXT_NONE));
-            resRefIcon = const_cast<char*>("inone");
-        } else {
+        if (pItem != 0) {
             resRefIcon = pItem->GetIcon();
             pItem->m_localizedName.GetString(g_pAppManager->m_pClientExoApp->GetClientLanguage(),
                                              &sName, 0);
@@ -3737,7 +3730,13 @@ void CSWGuiStoreItemEntry::SetItem(unsigned long long oidItem, int bIsEquipped)
             }
             m_textCount.m_params = CSWGuiTextParams(sCount, CResRef("fnt_d16x16"),
                                                     CGuiInGame::COLOR_BLUE, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
+        } else {
+            m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_TEXT_NONE));
+            resRefIcon = const_cast<char*>("inone");
         }
+    } else {
+        m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_TEXT_NONE));
+        resRefIcon = const_cast<char*>("inone");
     }
     CSWGuiBorderParams& iconParams = m_borderIcon.m_params;
     iconParams.m_flags.nFillStyle = 2;
@@ -3761,15 +3760,9 @@ void CSWGuiStoreItemEntry::SetItem(unsigned long long oidItem, int bIsEquipped, 
     CSWSItem* pItem = pServer->GetItemByGameObjectID(oidItem);
     m_nEquippedBy = nEquippedBy;
     m_oidItem = oidItem;
-    if (oidItem == OBJECT_INVALID) {
-        m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_TEXT_NONE));
-        resRefIcon = const_cast<char*>("inone");
-    } else {
+    if (oidItem != OBJECT_INVALID) {
         pItem = pServer->GetItemByGameObjectID(oidItem);
-        if (pItem == 0) {
-            m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_TEXT_NONE));
-            resRefIcon = const_cast<char*>("inone");
-        } else {
+        if (pItem != 0) {
             resRefIcon = pItem->GetIcon();
             pItem->m_localizedName.GetString(g_pAppManager->m_pClientExoApp->GetClientLanguage(),
                                              &sName, 0);
@@ -3798,7 +3791,13 @@ void CSWGuiStoreItemEntry::SetItem(unsigned long long oidItem, int bIsEquipped, 
             }
             m_textCount.m_params = CSWGuiTextParams(sCount, CResRef("fnt_d16x16"),
                                                     m_text.m_params.m_color, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
+        } else {
+            m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_TEXT_NONE));
+            resRefIcon = const_cast<char*>("inone");
         }
+    } else {
+        m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_TEXT_NONE));
+        resRefIcon = const_cast<char*>("inone");
     }
     // A stretch fill on the icon border, then the item's own icon.
     CSWGuiBorderParams& iconParams = m_borderIcon.m_params;

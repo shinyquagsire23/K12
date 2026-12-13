@@ -178,9 +178,8 @@ int CExoMoviePlayerInternal::StartMovie(const CExoString& sMovie)
     {
         nVolume = 0;
     }
-    float fVolume = static_cast<float>(nVolume) * (1.0f / 32768.0f);
-
     bool bStarted = false;
+    float fVolume = static_cast<float>(nVolume) * (1.0f / 32768.0f);
     ASL::PlayBinkMovieGL(m_sMoviePath.CStr(), fVolume, 0, 250, &bStarted, 0);
     m_bSkipped = bStarted;
     return 1;
@@ -189,7 +188,7 @@ int CExoMoviePlayerInternal::StartMovie(const CExoString& sMovie)
 
 void CExoMoviePlayerInternal::ShowFrame(int, int, int, int)
 {
-    double dHalfWidth, dHalfHeight;
+    double dHalfHeight, dHalfWidth;
     if (g_pAurora->FullScreen() != 0)
     {
         dHalfWidth = 1.0;
@@ -197,8 +196,10 @@ void CExoMoviePlayerInternal::ShowFrame(int, int, int, int)
     }
     else
     {
-        dHalfWidth = g_nScreenWidth / 800.0f;
-        dHalfHeight = g_nScreenHeight / 600.0f;
+        float fWidth = g_nScreenWidth / 800.0f;
+        float fHeight = g_nScreenHeight / 600.0f;
+        dHalfHeight = fHeight;
+        dHalfWidth = fWidth;
     }
 
     ASLgl::glClear(GL_COLOR_BUFFER_BIT);  // GL_COLOR_BUFFER_BIT
@@ -436,8 +437,8 @@ extern HWND__* g_hWnd;
 CExoMoviePlayerInternal::CExoMoviePlayerInternal()
 {
     m_sReserved1 = "";
-    m_bStopThread = 0;
     m_bMoviePlaying = 0;
+    m_bStopThread = 0;
     m_nReserved2 = 0;
     m_pReserved4 = 0;
 #if !KOTOR1  // K1 leaves the pause pin uninitialised
@@ -527,7 +528,7 @@ void CExoMoviePlayerInternal::CancelMovie(int nMovie, int bImmediate)
 void CExoMoviePlayerInternal::OnDeactivation(int a)
 {
     m_bDeactivated = 1;
-    if (a == 1 || m_nDeactivationArg == 0)
+    if (m_nDeactivationArg == 0 || a == 1)
         m_nDeactivationArg = a;
 }
 
@@ -589,14 +590,6 @@ int MovieMessageHandler(void* hWnd, unsigned int msg, unsigned int wParam, int l
             PostMessageA(g_hWnd, WM_CLOSE, 0, 0);
         break;
 
-    case WM_ACTIVATEAPP:
-        if (wParam == 0 && g_pAsyncMoviePlayer != 0 && g_pAsyncMoviePlayer->m_bShuttingDown == 0)
-        {
-            g_pAsyncMoviePlayer->OnDeactivation(0);
-            g_pAsyncMoviePlayer->CancelMovie(1, 1);
-        }
-        break;
-
     case WM_KEYDOWN:
         if (wParam != VK_ESCAPE)
             break;
@@ -628,6 +621,14 @@ int MovieMessageHandler(void* hWnd, unsigned int msg, unsigned int wParam, int l
             return 0;
         g_pAsyncMoviePlayer->CancelMovie(0, 0);
         return 0;
+
+    case WM_ACTIVATEAPP:
+        if (wParam == 0 && g_pAsyncMoviePlayer != 0 && g_pAsyncMoviePlayer->m_bShuttingDown == 0)
+        {
+            g_pAsyncMoviePlayer->OnDeactivation(0);
+            g_pAsyncMoviePlayer->CancelMovie(1, 1);
+        }
+        break;
 
     case WM_LBUTTONDOWN:
     case WM_LBUTTONDBLCLK:

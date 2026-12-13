@@ -261,12 +261,6 @@ void CExoStringList::Add(CExoString* pString)
         return;
     }
 
-    if (m_bDuplicate == 2)
-    {
-        MessageBoxA(0, "Duplicate string found.", "Error: ExoStringList", 1);
-        return;
-    }
-
     int insertPos = m_nCount;
     if (m_bDuplicate == 1)
     {
@@ -282,6 +276,11 @@ void CExoStringList::Add(CExoString* pString)
         if (!bAdd)
             return;
     }
+    else if (m_bDuplicate == 2)
+    {
+        MessageBoxA(0, "Duplicate string found.", "Error: ExoStringList", 1);
+        return;
+    }
 
     Introduce(pString, insertPos);
 }
@@ -291,9 +290,10 @@ void CExoStringList::Add(CExoString* pString)
 // existing duplicate.
 void CExoStringList::AddSorted(CExoString* pString)
 {
-    int bDone = 0;
-    int nCmp = 0;
     int nHi = 0;
+    int nCmp = 0;
+    int bDone = 0;
+    int nStep;
 
     if (m_nCount >= 1)
     {
@@ -337,7 +337,7 @@ void CExoStringList::AddSorted(CExoString* pString)
     // side the comparison picked.
     int nLo = 0;
     int nMid = m_nCount / 2;
-    int nStep = nMid;
+    nStep = nMid;
     while (!bDone && nHi - nLo > 1)
     {
         CExoString* pProbe = m_paStrings[nMid];

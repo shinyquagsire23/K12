@@ -246,11 +246,7 @@ void CSWGuiSkillFlowChart::AddPowerSet(unsigned int nPowerA, unsigned int nPower
         pFlow->SetSkillInfo(static_cast<unsigned char>(i), anPowers[i], resRef);
     }
 
-    CSWGuiExtent extent;
-    extent.x = 0;
-    extent.y = 0;
-    extent.w = 262;
-    extent.h = 40;
+    CSWGuiExtent extent(0, 0, 262, 40);
     pFlow->SetExtent(extent);
 
     m_aFlows.Add(pFlow);
@@ -429,6 +425,7 @@ void CSWGuiSkillFlowChart::CreateFeatChart(CSWCCreatureStats* pStats, int nBonus
 
     int bScan = 1;
     for (int64_t nIdx = 0; bScan && nIdx < feats.m_count; nIdx++) {
+        int bChainGate;
         pFeat = g_pRules->GetFeat(feats.m_pArray[nIdx]);
         if (feats.m_pArray[nIdx] == CSWSCreatureStats::FEAT_COMPLEX_UNARMED_ANIMS)
             continue;
@@ -493,7 +490,6 @@ void CSWGuiSkillFlowChart::CreateFeatChart(CSWCCreatureStats* pStats, int nBonus
         nC = -1;
         for (int64_t nChain = nIdx + 1; (nB == -1 || nC == -1) && nChain < feats.m_count; nChain++) {
             pChain = g_pRules->GetFeat(feats.m_pArray[nChain]);
-            int bChainGate;
             if (CExoString(pStats->m_sTag).CompareNoCase("baodur") != 0 &&
                 pChain->m_nBaodurGrantLevel == 0xff) {
                 bChainGate = 1;
@@ -528,6 +524,7 @@ void CSWGuiSkillFlowChart::CreateFeatChart(CSWCCreatureStats* pStats, int nBonus
 // chaining, and the %10 == 1 / %10 == 2 tail fills B/C. A not-known row still charts as a bare
 // secret icon when the creature is a player-made character and the power is a bonus-radial id.
 void CSWGuiSkillFlowChart::CreatePowerChart(CSWSCreatureStats* pStats, int bShowAvailable) {
+    CSWSpell* pSpell;
     CExoArrayList<uint32_l_t> powers;
     CSWSpell* pChain;
 #if !KOTOR1
@@ -543,7 +540,7 @@ void CSWGuiSkillFlowChart::CreatePowerChart(CSWSCreatureStats* pStats, int bShow
     BuildSortedPowerList(powers);
 
     for (int64_t nIdx = 0, nNext = 1; nIdx < powers.m_count; nIdx++, nNext++) {
-        CSWSpell* pSpell = g_pRules->GetSpell(powers.m_pArray[nIdx]);
+        pSpell = g_pRules->GetSpell(powers.m_pArray[nIdx]);
         if (!pSpell)
             continue;
         if (pSpell->GetPriority(0) > 0)
@@ -575,7 +572,7 @@ void CSWGuiSkillFlowChart::CreatePowerChart(CSWSCreatureStats* pStats, int bShow
             nB = -1;
             nC = -1;
             for (int nChain = static_cast<int>(nIdx + 1); nChain < powers.m_count; nChain++) {
-                if (nB != -1 && nC != -1)
+                if (nB != -1 && !(nC == -1))
                     break;
 #if KOTOR1  // K1: the chain members are looked up with HasSpell's third argument 1
                 if (bShowAvailable == 0 && !pStats->HasSpell(0, powers.m_pArray[nChain], 1))
@@ -612,6 +609,16 @@ int CSWGuiSkillFlowChart::HandleInput(int nKey) {
     unsigned char bFlow = m_nSelectedFlow;
     unsigned char bSel = m_nSelectedSlot;
     switch (nKey) {
+    case INPUTEVENT_GUI_DPAD_RIGHT:
+    case INPUTEVENT_GUI_KEY_RIGHT:
+        if (m_nSelectedSlot <= 1) {
+            CSWGuiSkillFlow* pFlow = static_cast<CSWGuiSkillFlow*>(m_aFlows[m_nSelectedFlow]);
+            if (pFlow->m_aSlots[static_cast<unsigned char>(m_nSelectedSlot + 1)].m_nId != -1) {
+                g_pAppManager->m_pClientExoApp->GetSWGuiManager()->PlayGuiSound(GUISOUND_ENTERED_DEFAULT);
+                ++m_nSelectedSlot;
+            }
+        }
+        break;
     case INPUTEVENT_GUI_DPAD_LEFT:
     case INPUTEVENT_GUI_KEY_LEFT:
         if (m_nSelectedSlot != 0) {
@@ -619,20 +626,10 @@ int CSWGuiSkillFlowChart::HandleInput(int nKey) {
             --m_nSelectedSlot;
         }
         break;
-    case INPUTEVENT_GUI_DPAD_RIGHT:
-    case INPUTEVENT_GUI_KEY_RIGHT:
-        if (m_nSelectedSlot <= 1) {
-            CSWGuiSkillFlow* pFlow = static_cast<CSWGuiSkillFlow*>(m_aFlows.m_pArray[m_nSelectedFlow]);
-            if (pFlow->m_aSlots[static_cast<unsigned char>(m_nSelectedSlot + 1)].m_nId != -1) {
-                g_pAppManager->m_pClientExoApp->GetSWGuiManager()->PlayGuiSound(GUISOUND_ENTERED_DEFAULT);
-                ++m_nSelectedSlot;
-            }
-        }
-        break;
     case INPUTEVENT_GUI_DPAD_UP:
     case INPUTEVENT_GUI_KEY_UP: {
         m_nSelectedFlow = static_cast<unsigned char>((m_nSelectedFlow ? m_nSelectedFlow : m_aFlows.m_count) - 1);
-        CSWGuiSkillFlow* pFlow = static_cast<CSWGuiSkillFlow*>(m_aFlows.m_pArray[m_nSelectedFlow]);
+        CSWGuiSkillFlow* pFlow = static_cast<CSWGuiSkillFlow*>(m_aFlows[m_nSelectedFlow]);
         while (pFlow->m_aSlots[m_nSelectedSlot].m_nId == -1)
             --m_nSelectedSlot;
         break;
@@ -640,17 +637,17 @@ int CSWGuiSkillFlowChart::HandleInput(int nKey) {
     case INPUTEVENT_GUI_DPAD_DOWN:
     case INPUTEVENT_GUI_KEY_DOWN: {
         m_nSelectedFlow = m_nSelectedFlow == m_aFlows.m_count - 1 ? 0 : m_nSelectedFlow + 1;
-        CSWGuiSkillFlow* pFlow = static_cast<CSWGuiSkillFlow*>(m_aFlows.m_pArray[m_nSelectedFlow]);
+        CSWGuiSkillFlow* pFlow = static_cast<CSWGuiSkillFlow*>(m_aFlows[m_nSelectedFlow]);
         while (pFlow->m_aSlots[m_nSelectedSlot].m_nId == -1)
             --m_nSelectedSlot;
         break;
     }
     }
     if (bFlow != m_nSelectedFlow || bSel != m_nSelectedSlot) {
-        static_cast<CSWGuiSkillFlow*>(m_aFlows.m_pArray[bFlow])->SetSkillSelected(bSel, 0);
-        static_cast<CSWGuiSkillFlow*>(m_aFlows.m_pArray[m_nSelectedFlow])->SetSkillSelected(m_nSelectedSlot, 1);
+        static_cast<CSWGuiSkillFlow*>(m_aFlows[bFlow])->SetSkillSelected(bSel, 0);
+        static_cast<CSWGuiSkillFlow*>(m_aFlows[m_nSelectedFlow])->SetSkillSelected(m_nSelectedSlot, 1);
     }
-    return static_cast<CSWGuiSkillFlow*>(m_aFlows.m_pArray[m_nSelectedFlow])->m_aSlots[m_nSelectedSlot].m_nId;
+    return static_cast<CSWGuiSkillFlow*>(m_aFlows[m_nSelectedFlow])->m_aSlots[m_nSelectedSlot].m_nId;
 }
 
 // The in-game skill-check popup. Loads "skillinfo_p", binds the three widgets the layout carries,
@@ -978,12 +975,14 @@ void CSWGuiSkillFlow::SetExtent(const CSWGuiExtent& extent) {
 
     for (i = 0; i < 3; i++) {
         CSWGuiExtent iconExtent = m_aSlots[i].m_imageBg.m_extent;
-        int nW = static_cast<int>(static_cast<float>(iconExtent.w) * 0.8f);
-        int nH = static_cast<int>(static_cast<float>(iconExtent.h) * 0.8f);
+        int nW;
+        int nH;
+        nH = static_cast<int>(static_cast<float>(iconExtent.h) * 0.8f);
+        nW = static_cast<int>(static_cast<float>(iconExtent.w) * 0.8f);
         iconExtent.w = nW;
         iconExtent.h = nH;
-        iconExtent.x += (m_aSlots[i].m_imageBg.m_extent.w - nW) / 2;
         iconExtent.y += (m_aSlots[i].m_imageBg.m_extent.h - nH) / 2;
+        iconExtent.x += (m_aSlots[i].m_imageBg.m_extent.w - nW) / 2;
         m_aSlots[i].m_imageIcon.SetExtent(iconExtent);
     }
 

@@ -183,15 +183,18 @@ CSWSRoom* CSWSArea::GetRoom(const Vector& v, int* pOutIndex, int* pTryIndex)
     int nRoom = -1;
     if (pOutIndex != 0)
         *pOutIndex = -1;
-    if (pTryIndex != 0 && *pTryIndex >= 0 && *pTryIndex < m_nRoomCount)
+    if (pTryIndex != 0)
     {
         nRoom = *pTryIndex;
-        if (m_paRooms[nRoom].CheckAABBWalkable(vTop, vBottom, hitInfo) != 0)
+        if (nRoom >= 0 && nRoom < m_nRoomCount)
         {
-            CSWSRoom* pRoom = &m_paRooms[nRoom];
-            if (pOutIndex != 0)
-                *pOutIndex = hitInfo.m_triangleIndex;
-            return pRoom;
+            if (m_paRooms[nRoom].CheckAABBWalkable(vTop, vBottom, hitInfo) != 0)
+            {
+                CSWSRoom* pRoom = &m_paRooms[nRoom];
+                if (pOutIndex != 0)
+                    *pOutIndex = hitInfo.m_triangleIndex;
+                return pRoom;
+            }
         }
     }
     for (i = 0; i < m_nRoomCount; i++)
@@ -261,7 +264,7 @@ int CSWSArea::GetRoomForceRating(const Vector& v)
 }
 
 // Weather-disable flag of the room containing v; 0 when the table is not loaded.
-char CSWSArea::GetRoomDisableWeather(const Vector& v)
+unsigned char CSWSArea::GetRoomDisableWeather(const Vector& v)
 {
     if (m_paRoomDisableWeather == 0)
         return 0;
@@ -353,8 +356,8 @@ Vector CSWSArea::ComputeAwayVector(const Vector& pos, const Vector& target, floa
 
         if (nResult != 1)
         {
-            float fScale = 1.0f;
             int bClear = 0;
+            float fScale = 1.0f;
 
             while (!bClear && fScale >= 0.005f)
             {
@@ -508,7 +511,7 @@ int CSWSArea::TestDirectLine(const Vector& from, const Vector& to, const float& 
         // K2 caps the room hops.
         if (nAttempt > 99)
             nResult = 0;
-        if (nAttempt < 100)
+        if (!(nAttempt >= 100))
             nAttempt++;
 #endif
 
@@ -729,7 +732,6 @@ int CSWSArea::PathPointDFSTransTableGet(float fX, float fY, float* pOutCostA, fl
 // stops runaway searches.
 int CSWSArea::GridDFSearch(int nPathIndex, int nCost, int nCostBound, int nTileX, int nTileY, int nTileZ)
 {
-    int i;
     m_pActivePathfindInfo->m_nGridPathLen = nPathIndex + 1;
     int* pGridPath = m_pActivePathfindInfo->m_pGridPath;
     pGridPath[nPathIndex * 2] = nTileX;
@@ -739,7 +741,7 @@ int CSWSArea::GridDFSearch(int nPathIndex, int nCost, int nCostBound, int nTileX
     if (m_pActivePathfindInfo->m_nBestGridDist > nManhattan)
     {
         m_pActivePathfindInfo->m_nBestGridDist = nManhattan;
-        memcpy(m_pActivePathfindInfo->m_pBestGridPath, pGridPath, (nPathIndex + 1) * 8);  // idiom-exempt: fixed-size best-path mirror copy, orig emits a real bl memcpy (fold would break parity)
+        memcpy(m_pActivePathfindInfo->m_pBestGridPath, pGridPath, (nPathIndex + 1) * 2 * sizeof(int));  // idiom-exempt: fixed-size best-path mirror copy, orig emits a real bl memcpy (fold would break parity)
         m_pActivePathfindInfo->m_nBestGridLen = nPathIndex + 1;
     }
 
@@ -747,9 +749,9 @@ int CSWSArea::GridDFSearch(int nPathIndex, int nCost, int nCostBound, int nTileX
         return 1;
 
     int nTolerance = m_pActivePathfindInfo->m_nStepTolerance;
-    if (nPathIndex > 0 &&
-        static_cast<unsigned>(nTileX * nTileX + nTileY * nTileY + nTileZ * nTileZ) <=
-            static_cast<unsigned>(nTolerance * nTolerance))
+    if (static_cast<unsigned>(nTileX * nTileX + nTileY * nTileY + nTileZ * nTileZ) <=
+            static_cast<unsigned>(nTolerance * nTolerance) &&
+        nPathIndex > 0)
         return 1;
 
     if (nManhattan - nTolerance > nCostBound)
@@ -771,7 +773,7 @@ int CSWSArea::GridDFSearch(int nPathIndex, int nCost, int nCostBound, int nTileX
         int nSuccessors = GridDFSGenerateSuccessors(nCost, nCostBound, nTileX, nTileY, nTileZ,
                                                     &pSuccessors);
         int nResult = 0;
-        for (i = 0; !nResult && i < nSuccessors && m_bGridDFSAborted == 0; i++)
+        for (int i = 0; !nResult && i < nSuccessors && m_bGridDFSAborted == 0; i++)
             nResult = GridDFSearch(nPathIndex + 1, nCost + pSuccessors[i].m_nCostBound,
                                    nCostBound - pSuccessors[i].m_nCostBound,
                                    pSuccessors[i].m_nX, pSuccessors[i].m_nY,
@@ -788,6 +790,7 @@ int CSWSArea::GridDFSearch(int nPathIndex, int nCost, int nCostBound, int nTileX
 int CSWSArea::PathPointDFSearch(int nPathIndex, float fCost, float fCostBound,
                                 unsigned int nCurrent, unsigned int nTarget)
 {
+    CSWSPathPointSuccessors* pSuccessors;
     if (RenderDFS != 0 && bInitnRenderDEFLines != 0 &&
         m_pActivePathfindInfo->m_oidCreature == static_cast<unsigned int>(LockRenderDev))
     {
@@ -818,7 +821,6 @@ int CSWSArea::PathPointDFSearch(int nPathIndex, float fCost, float fCostBound,
     if (fGap > fCostBound)
         return 0;
 
-    CSWSPathPointSuccessors* pSuccessors;
     float fTransCostA;
     float fTransCostB;
     if (PathPointDFSTransTableGet(vFrom.x, vFrom.y, &fTransCostA, &fTransCostB) &&
@@ -851,12 +853,8 @@ int CSWSArea::PathPointDFSearch(int nPathIndex, float fCost, float fCostBound,
             if (RenderDFS != 0 && m_pActivePathfindInfo->m_oidCreature == static_cast<unsigned int>(LockRenderDev))
             {
                 Vector vSquare[4];
-                vSquare[0].x = vFrom.x;
-                vSquare[0].y = vFrom.y;
-                vSquare[0].z = 0.0f;
-                vSquare[1].x = vFrom.x;
-                vSquare[1].y = vFrom.y;
-                vSquare[1].z = 0.0f;
+                vSquare[0] = Vector(vFrom.x, vFrom.y, 0.0f);
+                vSquare[1] = Vector(vFrom.x, vFrom.y, 0.0f);
                 vSquare[2].x = m_paPathPoints[pSuccessors[i].m_nPoint].m_x;
                 vSquare[2].y = m_paPathPoints[pSuccessors[i].m_nPoint].m_y;
                 vSquare[2].z = 0.0f;
@@ -909,9 +907,12 @@ int CSWSArea::PathPointDFSGenerateSuccessors(float fGap, int nPathIndex, unsigne
 {
     int j;
     K2_UNUSED(fGap); K2_UNUSED(nPathIndex);
-    unsigned int nCount = m_paPathPoints[nCurrent].m_nNeighborCount;
-    unsigned int nStart = m_paPathPoints[nCurrent].m_nNeighborStart;
-    float fPersonalSpace = m_pActivePathfindInfo->m_fPersonalSpace;
+    unsigned int nCount;
+    unsigned int nStart;
+    float fPersonalSpace;
+    fPersonalSpace = m_pActivePathfindInfo->m_fPersonalSpace;
+    nStart = m_paPathPoints[nCurrent].m_nNeighborStart;
+    nCount = m_paPathPoints[nCurrent].m_nNeighborCount;
     *ppOut = new CSWSPathPointSuccessors[nCount];
 
     Vector vFrom = { m_paPathPoints[nCurrent].m_x,
@@ -921,18 +922,18 @@ int CSWSArea::PathPointDFSGenerateSuccessors(float fGap, int nPathIndex, unsigne
     for (unsigned int i = nStart; i < nCount + nStart; i++)
     {
         CSWSAreaPathPoint* pPt = &m_paPathPoints[m_paPathPointLinks[i]];
-        float fPtX = pPt->m_x;
-        float fPtY = pPt->m_y;
-        vTo.x = fPtX;
-        vTo.y = fPtY;
+        vTo.x = pPt->m_x;
+        vTo.y = pPt->m_y;
 
         float fCost = 0.0f;
         unsigned long long oidHit;
         if (NoCreaturesOnLine(vFrom, vTo, static_cast<CPathfindInformation*>(m_pPathfindContext), 1, 0,
                               &oidHit, 0, 0) == 0)
         {
-            Vector vDelta = vTo - vFrom;
-            Vector vPerp = { -vDelta.y, vDelta.x, vDelta.z };
+            Vector vPerp = vTo - vFrom;
+            float fNegY = -vPerp.y;
+            vPerp.y = vPerp.x;
+            vPerp.x = fNegY;
             vPerp = normalize(vPerp);
             CSWSCreature* pCreature =
                 g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidHit);
@@ -947,8 +948,8 @@ int CSWSArea::PathPointDFSGenerateSuccessors(float fGap, int nPathIndex, unsigne
             fCost = fCost + magnitude(vB);
         }
 
-        unsigned long long oidHitPoly;
         float fZLow = (vFrom.z < vTo.z ? vFrom.z : vTo.z) + -1000.0f;
+        unsigned long long oidHitPoly;
         float fZHigh = (vFrom.z > vTo.z ? vFrom.z : vTo.z) + 1000.0f;
         if (NoNonWalkPolysDetailed(vFrom, vTo, fZLow, fZHigh, fPersonalSpace, OBJECT_INVALID,
                                    oidHitPoly, 1, 0, 0, 0, 0) == 0)
@@ -959,24 +960,20 @@ int CSWSArea::PathPointDFSGenerateSuccessors(float fGap, int nPathIndex, unsigne
             {
                 CSWSPlaceable* pPlaceable = pObj->AsSWSPlaceable();
                 CSWSDoor* pDoor = pObj->AsSWSDoor();
-#if KOTOR1
-                // K1 skips a blocking placeable without the on-screen debug post.
-                if ((pDoor != 0 && pDoor->m_bStatic != 0) || pPlaceable != 0)
-                    nSkip = 1;
-#else
                 if (pPlaceable != 0)
                 {
+#if !KOTOR1  // K2 posts the blocking placeable on screen.
                     char szBuf[256];
                     Vector vPos = pPlaceable->m_position;
                     const char* pszTag = pPlaceable->m_sTag.CStr();
                     snprintff(szBuf, sizeof(szBuf), "\"%s\" at ( %.1f, %.1f, %.1f )",
                               pszTag, vPos.x, vPos.y, vPos.z);
                     AurPostString(szBuf, 7, 15, 5.0f);
+#endif
                     nSkip = 1;
                 }
-                if (pDoor != 0)
-                    nSkip |= pDoor->m_bStatic;
-#endif
+                if (pDoor != 0 && pDoor->m_bStatic != 0)
+                    nSkip = 1;
             }
             if (nSkip != 0)
                 continue;
@@ -1109,38 +1106,19 @@ void CSWSArea::SmoothCornerOptimize(int nCount, float* pFloats, int* pOutCount, 
         int r1 = ComputeBestCorner((*ppOutFloats)[*pOutCount - 2], (*ppOutFloats)[*pOutCount - 1],
                                    pFloats[i], pFloats[i + 1], pFloats[i + 2], pFloats[i + 3],
                                    fPersonalSpace, fHeight, &c1x, &c1y, &c2x, &c2y);
-        if (r1 == 1)
+        if (r1 != 1)
+        {
+            (*ppOutFloats)[*pOutCount] = pFloats[i];
+            (*ppOutFloats)[*pOutCount + 1] = pFloats[i + 1];
+            *pOutCount += 2;
+        }
+        else
         {
             float d1x, d1y, d2x, d2y;
             int r2 = ComputeBestCorner((*ppOutFloats)[*pOutCount - 2], (*ppOutFloats)[*pOutCount - 1],
                                        c1x, c1y, c2x, c2y,
                                        fPersonalSpace, fHeight, &d1x, &d1y, &d2x, &d2y);
-            if (r2 == 1)
-            {
-                float e1x, e1y, e2x, e2y;
-                int r3 = ComputeBestCorner(d2x, d2y, c2x, c2y, pFloats[i + 2], pFloats[i + 3],
-                                           fPersonalSpace, fHeight, &e1x, &e1y, &e2x, &e2y);
-                (*ppOutFloats)[*pOutCount] = d1x;
-                (*ppOutFloats)[*pOutCount + 1] = d1y;
-                (*ppOutFloats)[*pOutCount + 2] = d2x;
-                (*ppOutFloats)[*pOutCount + 3] = d2y;
-                *pOutCount += 4;
-                if (r3 == 1)
-                {
-                    (*ppOutFloats)[*pOutCount] = e1x;
-                    (*ppOutFloats)[*pOutCount + 1] = e1y;
-                    *pOutCount += 2;
-                    (*ppOutFloats)[*pOutCount] = e2x;
-                    (*ppOutFloats)[*pOutCount + 1] = e2y;
-                }
-                else
-                {
-                    (*ppOutFloats)[*pOutCount] = c2x;
-                    (*ppOutFloats)[*pOutCount + 1] = c2y;
-                }
-                *pOutCount += 2;
-            }
-            else
+            if (r2 != 1)
             {
                 int r3 = ComputeBestCorner(c1x, c1y, c2x, c2y, pFloats[i + 2], pFloats[i + 3],
                                            fPersonalSpace, fHeight, &d1x, &d1y, &d2x, &d2y);
@@ -1165,12 +1143,31 @@ void CSWSArea::SmoothCornerOptimize(int nCount, float* pFloats, int* pOutCount, 
                 }
                 *pOutCount = nOut;
             }
-        }
-        else
-        {
-            (*ppOutFloats)[*pOutCount] = pFloats[i];
-            (*ppOutFloats)[*pOutCount + 1] = pFloats[i + 1];
-            *pOutCount += 2;
+            else
+            {
+                float e1x, e1y, e2x, e2y;
+                int r3 = ComputeBestCorner(d2x, d2y, c2x, c2y, pFloats[i + 2], pFloats[i + 3],
+                                           fPersonalSpace, fHeight, &e1x, &e1y, &e2x, &e2y);
+                (*ppOutFloats)[*pOutCount] = d1x;
+                (*ppOutFloats)[*pOutCount + 1] = d1y;
+                (*ppOutFloats)[*pOutCount + 2] = d2x;
+                (*ppOutFloats)[*pOutCount + 3] = d2y;
+                *pOutCount += 4;
+                if (r3 == 1)
+                {
+                    (*ppOutFloats)[*pOutCount] = e1x;
+                    (*ppOutFloats)[*pOutCount + 1] = e1y;
+                    *pOutCount += 2;
+                    (*ppOutFloats)[*pOutCount] = e2x;
+                    (*ppOutFloats)[*pOutCount + 1] = e2y;
+                }
+                else
+                {
+                    (*ppOutFloats)[*pOutCount] = c2x;
+                    (*ppOutFloats)[*pOutCount + 1] = c2y;
+                }
+                *pOutCount += 2;
+            }
         }
     }
     if (nCount > 2)
@@ -1191,6 +1188,7 @@ void CSWSArea::SmoothSelectNodes(int nCount, float* pFloats, int* pOutCount,
     float fHeight = pPathInfo->m_fHeight;
 
     float fDist = ComputePathDistance(nCount, pFloats);
+    int j;
     *pOutCount = 0;
     float* pOut = new float[nCount + static_cast<int>(fDist) * 2];
     *ppOutFloats = pOut;
@@ -1200,8 +1198,8 @@ void CSWSArea::SmoothSelectNodes(int nCount, float* pFloats, int* pOutCount,
 
     int nHalf = (nCount - 1) >> 1;
     int nDiv = nCount >> 1;
-    int i = 0;
     int nSel = -1;
+    int i = 0;
     float* pScratch = 0;
     float fSelX = 0.0f, fSelY = 0.0f;
 
@@ -1210,7 +1208,7 @@ void CSWSArea::SmoothSelectNodes(int nCount, float* pFloats, int* pOutCount,
         int nAdvance = 0;
         if (bReselect == 1)
         {
-            int j = nDiv - 1 - i;
+            j = nDiv - 1 - i;
             nAdvance = 0;
             while (j > 0)
             {
@@ -1235,7 +1233,22 @@ void CSWSArea::SmoothSelectNodes(int nCount, float* pFloats, int* pOutCount,
         }
         i += nAdvance;
 
-        if (nAdvance != 0)
+        if (nAdvance == 0)
+        {
+            if (nSel > 0)
+            {
+                fSelX = pScratch[nSel * 2 - 2];
+                fSelY = pScratch[nSel * 2 - 1];
+                nSel--;
+            }
+            else
+            {
+                fSelX = pFloats[(i + 1) * 2];
+                fSelY = pFloats[(i + 1) * 2 + 1];
+                i++;
+            }
+        }
+        else
         {
             fSelX = pFloats[i * 2];
             fSelY = pFloats[i * 2 + 1];
@@ -1243,18 +1256,6 @@ void CSWSArea::SmoothSelectNodes(int nCount, float* pFloats, int* pOutCount,
                 delete[] pScratch;
             pScratch = 0;
             nSel = 0;
-        }
-        else if (nSel > 0)
-        {
-            fSelX = pScratch[nSel * 2 - 2];
-            fSelY = pScratch[nSel * 2 - 1];
-            nSel--;
-        }
-        else
-        {
-            fSelX = pFloats[(i + 1) * 2];
-            fSelY = pFloats[(i + 1) * 2 + 1];
-            i++;
         }
 
         if (bSubdivide)
@@ -1312,6 +1313,7 @@ int CSWSArea::SmoothSelectNodesRestartable(int nCount, float* pFloats, int* pOut
                                            float** ppOutFloats, int bSubdivide, int bReselect,
                                            float fSmoothThreshold)
 {
+    int j;
     uint64_ll_t nStartTime = g_pExoBase->m_pTimers->GetHighResolutionTimer();
     float fPersonalSpace = m_pActivePathfindInfo->m_fPersonalSpace + 0.001f;
     float fHeight = m_pActivePathfindInfo->m_fHeight;
@@ -1341,7 +1343,7 @@ int CSWSArea::SmoothSelectNodesRestartable(int nCount, float* pFloats, int* pOut
         int nAdvance = 0;
         if (bReselect == 1)
         {
-            int j = nDiv - 1 - i;
+            j = nDiv - 1 - i;
             nAdvance = 0;
             while (j > 0)
             {
@@ -1368,7 +1370,22 @@ int CSWSArea::SmoothSelectNodesRestartable(int nCount, float* pFloats, int* pOut
         }
         i += nAdvance;
 
-        if (nAdvance != 0)
+        if (nAdvance == 0)
+        {
+            if (nSel >= 1)
+            {
+                fSelX = pScratch[nSel * 2 - 2];
+                fSelY = pScratch[nSel * 2 - 1];
+                nSel--;
+            }
+            else
+            {
+                fSelX = pFloats[(i + 1) * 2];
+                fSelY = pFloats[(i + 1) * 2 + 1];
+                i++;
+            }
+        }
+        else
         {
             fSelX = pFloats[i * 2];
             fSelY = pFloats[i * 2 + 1];
@@ -1380,25 +1397,11 @@ int CSWSArea::SmoothSelectNodesRestartable(int nCount, float* pFloats, int* pOut
             pScratch = 0;
             nSel = 0;
         }
-        else if (nSel >= 1)
-        {
-            fSelX = pScratch[nSel * 2 - 2];
-            fSelY = pScratch[nSel * 2 - 1];
-            nSel--;
-        }
-        else
-        {
-            fSelX = pFloats[(i + 1) * 2];
-            fSelY = pFloats[(i + 1) * 2 + 1];
-            i++;
-        }
 
         if (bSubdivide)
         {
             Vector vDelta;
-            vDelta.x = (*ppOutFloats)[*pOutCount - 2] - fSelX;
-            vDelta.y = (*ppOutFloats)[*pOutCount - 1] - fSelY;
-            vDelta.z = 0.0f;
+            vDelta = Vector((*ppOutFloats)[*pOutCount - 2] - fSelX, (*ppOutFloats)[*pOutCount - 1] - fSelY, 0.0f);
             float fMag = magnitude(vDelta);
             if (fSmoothThreshold <= fMag)
             {
@@ -1521,9 +1524,12 @@ int CSWSArea::ClosestPathPoint(const Vector& v, unsigned int& nOut)
         return 1;
     }
 
-    float fFirstX = m_paPathPoints[0].m_x;
-    float fLastX = m_paPathPoints[m_nPathPointCount - 1].m_x;
-    float fHitFraction = m_pActivePathfindInfo->m_fPersonalSpace;
+    float fFirstX;
+    float fLastX;
+    float fHitFraction;
+    fLastX = m_paPathPoints[m_nPathPointCount - 1].m_x;
+    fFirstX = m_paPathPoints[0].m_x;
+    fHitFraction = m_pActivePathfindInfo->m_fPersonalSpace;
 
     float fMinX = v.x - 10.0f;
     float fMaxX = v.x + 10.0f;
@@ -1535,17 +1541,17 @@ int CSWSArea::ClosestPathPoint(const Vector& v, unsigned int& nOut)
     float fMaxY = v.y;
     float fMinY = v.y;
 
-    unsigned int i = 0;
-    int j = 0;
+    int i = 0;
+    unsigned int j = 0;
     int nBest = -1;
     int nTries = 49;
     float px = 0.0f;
     float py = 0.0f;
 
     do {
-        fMaxY += 10.0f;
         fMinY -= 10.0f;
-        if (i >= m_nPathPointCount)
+        fMaxY += 10.0f;
+        if (static_cast<unsigned int>(i) >= m_nPathPointCount)
             goto expand;
 
         j = i;
@@ -1598,7 +1604,7 @@ int CSWSArea::ClosestPathPoint(const Vector& v, unsigned int& nOut)
         i = j;
     step:
         j++;
-        if (static_cast<unsigned int>(j) >= m_nPathPointCount)
+        if (j >= m_nPathPointCount)
             goto done;
         goto inner;
 
@@ -1648,9 +1654,9 @@ int CSWSArea::PlotPathPointPath(CPathfindInformation* pPathInfo, uint64_ll_t nTi
     Vector vFrom = pPathInfo->m_vStartPoint;
     Vector vTo = pPathInfo->m_goal.m_vPoint;
     uint64_ll_t nTimer = g_pExoBase->m_pTimers->GetHighResolutionTimer();
+    unsigned int nStartPathPoint;
+    unsigned int nEndPathPoint;
     int nState = pPathInfo->m_nPathState;
-    int nStartPathPoint;
-    int nEndPathPoint;
     int nAction = nState;  // returned unchanged when no arm assigns an action
 
     // In the start-points state, snap both endpoints onto the walkmesh and resolve them to the
@@ -1682,8 +1688,8 @@ int CSWSArea::PlotPathPointPath(CPathfindInformation* pPathInfo, uint64_ll_t nTi
                 PositionWalkable(vTo);
             }
         }
-        if (ClosestPathPoint(vFrom, reinterpret_cast<unsigned int&>(nStartPathPoint)) == 0 ||
-            ClosestPathPoint(vTo, reinterpret_cast<unsigned int&>(nEndPathPoint)) == 0)
+        if (ClosestPathPoint(vFrom, nStartPathPoint) == 0 ||
+            ClosestPathPoint(vTo, nEndPathPoint) == 0)
         {
             pPathInfo->HandlePathfindError(2,
                 const_cast<char*>("Error could not find closest path node to start or end"));
@@ -1905,7 +1911,8 @@ int CSWSArea::PlotPathPointPath(CPathfindInformation* pPathInfo, uint64_ll_t nTi
                 return CSWSObject::ACTION_FAILED;
             }
             int* pList = pPathInfo->m_pPathPointList;
-            for (int i = 1; i < nCount; i++)
+            int i;
+            for (i = 1; i < nCount; i++)
                 pList[i - 1] = pList[i];
             pPathInfo->m_nPathPointCount = nCount - 1;
             nStartPathPoint = pList[0];
@@ -1999,8 +2006,8 @@ int CSWSArea::PlotPathPointPath(CPathfindInformation* pPathInfo, uint64_ll_t nTi
         if (pPathInfo->m_nSmoothStep == CPathfindInformation::SMOOTHING_START)
         {
             uint64_ll_t nSmoothTimer = g_pExoBase->m_pTimers->GetHighResolutionTimer();
-            int nSegA = pPathInfo->m_nSegCountA - 2;
             int nPPCount = pPathInfo->m_nPathPointCount;
+            int nSegA = pPathInfo->m_nSegCountA - 2;
             int nSegB = pPathInfo->m_nSegCountB;
             int nTotal = nSegA + nPPCount * 2 + nSegB - 2;
             int* pIdx = pPathInfo->m_pPathPointList;
@@ -2130,8 +2137,8 @@ seedy:
 
     const int nStepMax = nSteps + 36;
     int nItr = 0;
-    while (nGridStep < nStepMax && nAction == CSWSObject::ACTION_IN_PROGRESS &&
-           nElapsed < nGoalDist)
+    while (nElapsed < nGoalDist && nAction == CSWSObject::ACTION_IN_PROGRESS &&
+           nGridStep < nStepMax)
     {
         nGridStep += 2;
         m_bGridDFSAborted = 0;
@@ -2266,11 +2273,16 @@ int CSWSArea::NoCreaturesOnLine(const Vector& from, const Vector& to,
     unsigned long long nIgnoreId2 = pPathInfo->m_oidGoalObject;
     unsigned long long nIgnoreId3 = pPathInfo->m_oidIgnoredBlocker;
 
-    float fMaxX = to.x > from.x ? to.x : from.x;
-    float fMinX = to.x < from.x ? to.x : from.x;
-    float fMaxY = to.y > from.y ? to.y : from.y;
-    float fMinY = to.y < from.y ? to.y : from.y;
-    float fDx = to.x - from.x;
+    float fMaxX;
+    float fMinX;
+    float fMaxY;
+    float fMinY;
+    float fDx;
+    fMaxX = to.x > from.x ? to.x : from.x;
+    fMinX = to.x < from.x ? to.x : from.x;
+    fMaxY = to.y > from.y ? to.y : from.y;
+    fDx = to.x - from.x;
+    fMinY = to.y < from.y ? to.y : from.y;
     float fSlope, fIntercept, fNormalize K2_UNSET;
     if (fDx == 0.0f)
     {
@@ -2286,8 +2298,10 @@ int CSWSArea::NoCreaturesOnLine(const Vector& from, const Vector& to,
 
 #if KOTOR1
     // K1 has no y-band prefilter; these components only feed the discarded magnitude() below.
-    float fSegX = from.x - to.x;
-    float fSegY = from.y - to.y;
+    float fSegX;
+    float fSegY;
+    fSegY = from.y - to.y;
+    fSegX = from.x - to.x;
 #endif
     int nIndex;
     int nLast = m_aObjectsByX.m_count - 1;
@@ -2300,8 +2314,10 @@ int CSWSArea::NoCreaturesOnLine(const Vector& from, const Vector& to,
     if (nFirst <= nLast)
     {
 #if !KOTOR1
-    float fMaxYBound = fMaxY + 6.0f;
-    float fMinYBound = fMinY - 6.0f;
+    float fMaxYBound;
+    float fMinYBound;
+    fMinYBound = fMinY - 6.0f;
+    fMaxYBound = fMaxY + 6.0f;
 #endif
     fCreSpace = fCreSpace + 0.01f;
     int bSkipBump = (pSelf == 0 || b == 0);
@@ -2453,33 +2469,28 @@ int CSWSArea::ComputeSafeLocationInDirection(const Vector& pos, const Vector& di
     {
         int nI = static_cast<int>((fDist + 0.01) / fPersonalSpace);
         int nJ = -nI;
-        if (nJ <= nI)
+        while (nJ <= nI)
         {
-            for (;;)
+            vTemp = pos + vDir * static_cast<float>(nI) + perp * static_cast<float>(nJ);
+            vTemp.z = ComputeHeight(vTemp, 0, 0, 0);
+            if (TestSafeLocationPoint(vTemp, pPathInfo) == 1)
             {
-                vTemp = pos + vDir * static_cast<float>(nI) + perp * static_cast<float>(nJ);
-                vTemp.z = ComputeHeight(vTemp, 0, 0, 0);
-                if (TestSafeLocationPoint(vTemp, pPathInfo) == 1)
+                int bAccept = 1;
+                if (flag != 0)
                 {
-                    int bAccept = 1;
-                    if (flag != 0)
-                    {
-                        float fLow = vTemp.z < pos.z ? vTemp.z : pos.z;
-                        bAccept = NoNonWalkPolysInDoors(pos, vTemp, fLow - 0.1f,
-                                                        fLow + pPathInfo->m_fHeight,
-                                                        fPersonalSpace, OBJECT_INVALID, r, 0, 1,
-                                                        0) == 1;
-                    }
-                    if (bAccept)
-                    {
-                        *pOut = vTemp;
-                        return 1;
-                    }
+                    float fLow = vTemp.z < pos.z ? vTemp.z : pos.z;
+                    bAccept = NoNonWalkPolysInDoors(pos, vTemp, fLow - 0.1f,
+                                                    fLow + pPathInfo->m_fHeight,
+                                                    fPersonalSpace, OBJECT_INVALID, r, 0, 1,
+                                                    0) == 1;
                 }
-                if (nJ >= nI)
-                    break;
-                nJ++;
+                if (bAccept)
+                {
+                    *pOut = vTemp;
+                    return 1;
+                }
             }
+            nJ++;
         }
         fDist += fPersonalSpace;
     }
@@ -2960,6 +2971,7 @@ int CSWSArea::InSubAreas(const Vector& pos, CExoArrayList<unsigned long long>* p
 // the endpoint can put it back inside an earlier creature. Returns nonzero when `out` moved.
 int CSWSArea::ShrinkLineByCreatures(const Vector& from, const Vector& to, Vector& out)
 {
+    int i;
     CExoArrayList<CSWSCreature*> creatures;
     int nIndex;
     float fMinX = std::min(to.x, from.x) - 3.0f;
@@ -3001,7 +3013,7 @@ int CSWSArea::ShrinkLineByCreatures(const Vector& from, const Vector& to, Vector
     for (;;)
     {
         int bHit = 0;
-        for (int i = 0; i < creatures.m_count; i++)
+        for (i = 0; i < creatures.m_count; i++)
         {
             CSWSCreature* pCreature = creatures.m_pArray[i];
             float fDx = pCreature->m_position.x - out.x;
@@ -3012,11 +3024,14 @@ int CSWSArea::ShrinkLineByCreatures(const Vector& from, const Vector& to, Vector
 
             Vector vP1 = { 0.0f, 0.0f, 0.0f };
             Vector vP2 = { 0.0f, 0.0f, 0.0f };
-            Vector vFrom(from.x, from.y, 0.0f);
-            Vector vOut(out.x, out.y, 0.0f);
+            Vector vFrom = from;
+            vFrom.z = 0.0f;
+            Vector vOut = out;
+            vOut.z = 0.0f;
             Vector vDir;
             vDir = normalize(vOut - vFrom);
-            Vector vPos(pCreature->m_position.x, pCreature->m_position.y, 0.0f);
+            Vector vPos = pCreature->m_position;
+            vPos.z = 0.0f;
             int nHit = IntersectCircle2d(vPos, fCam, vFrom, vOut, vP1, vP2, 1);
             float fKx = vDir.x * kShrink;
             float fKy = vDir.y * kShrink;
@@ -3031,8 +3046,9 @@ int CSWSArea::ShrinkLineByCreatures(const Vector& from, const Vector& to, Vector
                 float fD2z = from.z - vP2.z;
                 float fDist1 = fD1x * fD1x + fD1y * fD1y + fD1z * fD1z;
                 float fDist2 = fD2x * fD2x + fD2y * fD2y + fD2z * fD2z;
-                Vector vHit;
-                vHit = (fDist1 < fDist2) ? vP1 : vP2;
+                Vector vHit = vP2;
+                if (fDist1 < fDist2)
+                    vHit = vP1;
                 out.x = vHit.x - fKx;
                 out.y = vHit.y - fKy;
                 out.z = vHit.z - fKz;
@@ -3058,9 +3074,7 @@ int CSWSArea::ShrinkLineByCreatures(const Vector& from, const Vector& to, Vector
             {
                 if (out.x != vP1.x || out.y != vP1.y)
                 {
-                    out.x = vP1.x - fKx;
-                    out.y = vP1.y - fKy;
-                    out.z = vP1.z - fKz;
+                    out = Vector(vP1.x - fKx, vP1.y - fKy, vP1.z - fKz);
                     nModified = 1;
                     bHit = 1;
                 }
@@ -3234,7 +3248,7 @@ int CSWSArea::EvaluateOverlappingTargets(CPathfindInformation* pPathInfo, const 
 
 #define COUNTTRANS_COLLECT(oid, pArea)                                                \
     {                                                                                 \
-        if (nMax >= 1)                                                                \
+        if (!(nMax < 1))                                                                \
         {                                                                             \
             int bFound = 0;                                                           \
             for (int j = 0; j < nMax; j++)                                            \
@@ -3268,6 +3282,7 @@ int CSWSArea::CountAreaTransitionTriggers(unsigned long long* pOut, int nMax,
         {
             unsigned long long oid = m_aObjectsByX.m_pArray[i];
             CGameObject* pObj;
+            CGameObject* pTarget;
             if (pArray->GetGameObject(oid, &pObj) != CGameObjectArray::SUCCESS)
                 continue;
             if (pObj->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER)
@@ -3275,7 +3290,6 @@ int CSWSArea::CountAreaTransitionTriggers(unsigned long long* pOut, int nMax,
                 CSWSTrigger* pTrigger = pObj->AsSWSTrigger();
                 if (pTrigger->m_bAreaTransition != 1)
                     continue;
-                CGameObject* pTarget;
                 if (pArray->GetGameObject(pTrigger->GetTargetArea(), &pTarget) !=
                     CGameObjectArray::SUCCESS)
                     continue;

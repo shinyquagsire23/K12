@@ -80,7 +80,7 @@ int CERFFile::Reset()
 
 void CERFFile::SetVersion(char* version)
 {
-    __builtin_memcpy(&m_header.m_nSignature, version, sizeof(m_header.m_nSignature));
+    memcpy(&m_header.m_nSignature, version, sizeof(m_header.m_nSignature));
 }
 
 // The path-taking overload splits the path into a stem and an extension, opens the file read-only,
@@ -459,7 +459,6 @@ int CERFFile::Write(CExoString& filePath)
     unsigned int i;
     time_t tNow;
     CExoFile file(filePath, RESTYPE_SAV, CExoString("wb"));
-    CExoLinkedListNode* pNode;
     struct tm* pTime;
     if (file.FileOpened() == 0) {
         return 0;
@@ -485,7 +484,7 @@ int CERFFile::Write(CExoString& filePath)
     file.Write(&m_header.m_nDescriptionStrRef, 4, 1);
     file.Write(&m_header.m_abReserved, sizeof(m_header.m_abReserved), 1);
 
-    pNode = m_lstStrings.m_pInternal->m_pHead;
+    CExoLinkedListNode* pNode = m_lstStrings.m_pInternal->m_pHead;
     while (pNode != 0) {
         CERFString* pString = static_cast<CERFString*>(m_lstStrings.GetAtPos(pNode));
         pString->Write(file);
@@ -523,6 +522,7 @@ int CERFFile::Write(CExoString& filePath)
 int CERFFile::SetNumEntries(unsigned int nEntries)
 {
     unsigned int i;
+    unsigned int nPad;
     CERFKey key;
     if (m_pFile == 0) {
         return 0;
@@ -542,7 +542,7 @@ int CERFFile::SetNumEntries(unsigned int nEntries)
     m_pFile->Write(&m_nResTableOffset, 4, 1);
     m_pFile->SeekEnd();
 
-    unsigned int nPad = ERF_RES_ENTRY_CANARY;
+    nPad = ERF_RES_ENTRY_CANARY;
     for (i = 0; i < nEntries; i++) {
         m_pFile->Write(&nPad, 4, 1);
         m_pFile->Write(&nPad, 4, 1);
@@ -638,36 +638,36 @@ void CERFFile::ExportFilesFromERF(const CExoString& path, const CExoString& alia
     K2_UNUSED(fileTypeMask);  // dead in this build
 
     CExoFile file(path, RESTYPE_SAV, CExoString("rb"));
-    if (file.FileOpened() != 0) {
-        CExoString sOutPath;
-        CExoLinkedListNode* pKeyNode = m_lstKeys.GetHeadPos();
-        CExoLinkedListNode* pResNode = m_lstRes.GetHeadPos();
+    if (file.FileOpened() == 0)
+        return;
+    CExoString sOutPath;
+    CExoLinkedListNode* pKeyNode = m_lstKeys.GetHeadPos();
+    CExoLinkedListNode* pResNode = m_lstRes.GetHeadPos();
 
-        unsigned int i;
-        for (i = 0; i < m_header.m_nKeyCount; i++) {
-            // Declared first and assigned after so the pair shares one cleanup scope.
-            CERFKey* pKey;
-            CERFRes* pRes;
-            CExoFile* pOut;
-            pKey = m_lstKeys.GetAtPos(pKeyNode);
-            pRes = m_lstRes.GetAtPos(pResNode);
+    unsigned int i;
+    for (i = 0; i < m_header.m_nKeyCount; i++) {
+        // Declared first and assigned after so the pair shares one cleanup scope.
+        CERFKey* pKey;
+        CERFRes* pRes;
+        CExoFile* pOut;
+        pKey = m_lstKeys.GetAtPos(pKeyNode);
+        pRes = m_lstRes.GetAtPos(pResNode);
 
-            sOutPath = aliasPrefix + CExoString(pKey->m_sName);
-            pOut = new CExoFile(sOutPath, pKey->m_nType, CExoString("wb"));
-            pRes->CopyToFile(&file, pOut, 0);
-            pOut->Flush();
-            if (progressCallback != 0) {
-                progressCallback(i, m_header.m_nKeyCount, progressMin, progressMax);
-            }
-            delete pOut;
-
-            m_lstKeys.GetNext(pKeyNode);
-            m_lstRes.GetNext(pResNode);
-        }
-
+        sOutPath = aliasPrefix + CExoString(pKey->m_sName);
+        pOut = new CExoFile(sOutPath, pKey->m_nType, CExoString("wb"));
+        pRes->CopyToFile(&file, pOut, 0);
+        pOut->Flush();
         if (progressCallback != 0) {
-            progressCallback(m_header.m_nKeyCount, m_header.m_nKeyCount, progressMin, progressMax);
+            progressCallback(i, m_header.m_nKeyCount, progressMin, progressMax);
         }
+        delete pOut;
+
+        m_lstKeys.GetNext(pKeyNode);
+        m_lstRes.GetNext(pResNode);
+    }
+
+    if (progressCallback != 0) {
+        progressCallback(m_header.m_nKeyCount, m_header.m_nKeyCount, progressMin, progressMax);
     }
 }
 

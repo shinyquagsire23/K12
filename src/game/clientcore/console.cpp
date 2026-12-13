@@ -270,8 +270,6 @@ void givemed(char* sArgs) {
             nCount = 99;
         } else if (nCount >= 100) {
             nCount = 99;
-        } else if (nCount <= 0) {
-            return;
         }
         for (int i = 0; i < nCount; i++) {
             g_pAppManager->m_pClientExoApp->CreatureAcquireItem(
@@ -289,8 +287,6 @@ void giverepair(char* sArgs) {
             nCount = 99;
         } else if (nCount >= 100) {
             nCount = 99;
-        } else if (nCount <= 0) {
-            return;
         }
         for (int i = 0; i < nCount; i++) {
             g_pAppManager->m_pClientExoApp->CreatureAcquireItem(
@@ -308,8 +304,6 @@ void givecomspikes(char* sArgs) {
             nCount = 99;
         } else if (nCount >= 100) {
             nCount = 99;
-        } else if (nCount <= 0) {
-            return;
         }
         for (int i = 0; i < nCount; i++) {
             g_pAppManager->m_pClientExoApp->CreatureAcquireItem(
@@ -327,8 +321,6 @@ void givesecspikes(char* sArgs) {
             nCount = 99;
         } else if (nCount >= 100) {
             nCount = 99;
-        } else if (nCount <= 0) {
-            return;
         }
         for (int i = 0; i < nCount; i++) {
             g_pAppManager->m_pClientExoApp->CreatureAcquireItem(
@@ -522,19 +514,19 @@ char* fps(char* sArgs) {
     g_fFPS = fFPS;
     fFPSWindowTime = fFPSWindowTime + fFrameTime;
     if (fFPSWindowTime > 2.0f) {
+        fFPSWindowTime = fFPSWindowTime - 2.0f;
         fPrevFPS = fLastFPS;
         fLastFPS = fFPS;
         fAvgFrameTime = fFrameTimeSum / fFrameCount;
         fFrameTimeSum = 0.0f;
-        fFPSWindowTime = fFPSWindowTime - 2.0f;
         fFrameCount = 0.0f;
     }
     if (fFPSWindowTime < -2.0f)
         fFPSWindowTime = -2.0f;
-    fFrameTimeSum = fFrameTimeSum + fFrameTime;
-    fFrameCount = fFrameCount + 1.0f;
     float fLowFPS = fLastFPS < fFPS ? fLastFPS : fFPS;
     fLastFPS = fLowFPS;
+    fFrameTimeSum = fFrameTimeSum + fFrameTime;
+    fFrameCount = fFrameCount + 1.0f;
     float fLowestFPS = fLowFPS < fPrevFPS ? fLowFPS : fPrevFPS;
     sprintf_s(szBuffer, sizeof(szBuffer), "%04.1f (%04.1f) [%04.1f] %01.5f", static_cast<double>(fFPS),
               static_cast<double>(fLowestFPS), static_cast<double>(1.0f / fAvgFrameTime), static_cast<double>(fFrameTime));
@@ -572,13 +564,13 @@ char* Binarize2DA(char* sArgs) {
     }
 
     int nFailed = pList->GetCount() - nSaved - nSkipped;
-    if (nFailed != 0) {
+    if (nFailed == 0) {
+        sprintf_s(szBuffer, sizeof(szBuffer), "Binarized %d files to logs\\; %d skipped", nSaved,
+                  nSkipped);
+    } else {
         sprintf_s(szBuffer, sizeof(szBuffer),
                   "**** %d files failed!  Binarized %d files to logs\\; %d skipped", nFailed,
                   nSaved, nSkipped);
-    } else {
-        sprintf_s(szBuffer, sizeof(szBuffer), "Binarized %d files to logs\\; %d skipped", nSaved,
-                  nSkipped);
     }
     delete pList;
     return szBuffer;

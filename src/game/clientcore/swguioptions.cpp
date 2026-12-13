@@ -315,32 +315,34 @@ void CSWGuiOptionsGraphicsAdvanced::OnAntiAliasLeft(CSWGuiControl* pControl)
     m_pGuiManager->PlayGuiSound(GUISOUND_ENTERED_DEFAULT);
 }
 
-// EFFECTIVE: the orig tests bFound before nMode in each shared guard block (jump threading); either operand order,
-// and Left's `int bFound; if (Query(n)) bFound = 1;` form, give the same bytes or worse.
 void CSWGuiOptionsGraphicsAdvanced::OnAntiAliasRight(CSWGuiControl* pControl)
 {
     if (pControl->m_tail.nCurrentEventArg == 0)
         return;
+    int bFound = 0;
     int nMode = m_nAntiAlias;
     if (nMode == 8)
         return;
 
-    bool bFound = false;
     if (nMode <= 0) {
         nMode = 2;
-        bFound = AurQueryAntiAliasingMode(nMode) != 0;
+        if (AurQueryAntiAliasingMode(nMode))
+            bFound = 1;
     }
-    if (!bFound && nMode <= 2) {
+    if (!bFound && !(nMode > 2)) {
         nMode = 4;
-        bFound = AurQueryAntiAliasingMode(nMode) != 0;
+        if (AurQueryAntiAliasingMode(nMode))
+            bFound = 1;
     }
-    if (!bFound && nMode <= 4) {
+    if (!bFound && !(nMode > 4)) {
         nMode = 6;
-        bFound = AurQueryAntiAliasingMode(nMode) != 0;
+        if (AurQueryAntiAliasingMode(nMode))
+            bFound = 1;
     }
-    if (!bFound && nMode <= 6) {
+    if (!bFound && !(nMode > 6)) {
         nMode = 8;
-        bFound = AurQueryAntiAliasingMode(nMode) != 0;
+        if (AurQueryAntiAliasingMode(nMode))
+            bFound = 1;
     }
     if (bFound)
         m_nAntiAlias = nMode;
@@ -1046,12 +1048,6 @@ void CSWGuiOptionsFeedback::PopulateOptionsListbox()
                 pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnMiniMap));
                 pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnMiniMap));
                 break;
-            case 7:
-                pCheckbox->m_text.m_params.SetStrRef(STRREF_ENABLE_TOOLTIPS);
-                pCheckbox->m_tail.m_nUserData = STRREF_DESC_TOOLTIPS;
-                pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnEnableToolTips));
-                pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnEnableToolTips));
-                break;
             case 1:
                 pCheckbox->m_text.m_params.SetStrRef(STRREF_TUTORIAL_POPUPS);
                 pCheckbox->m_tail.m_nUserData = STRREF_DESC_TUTORIAL_POPUPS;
@@ -1069,6 +1065,12 @@ void CSWGuiOptionsFeedback::PopulateOptionsListbox()
                 pCheckbox->m_tail.m_nUserData = STRREF_DESC_HIDE_QUICK_MENU;
                 pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnHideInGameGUI));
                 pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnHideInGameGUI));
+                break;
+            case 7:
+                pCheckbox->m_text.m_params.SetStrRef(STRREF_ENABLE_TOOLTIPS);
+                pCheckbox->m_tail.m_nUserData = STRREF_DESC_TOOLTIPS;
+                pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnEnableToolTips));
+                pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnEnableToolTips));
                 break;
             }
             list.Add(pCheckbox);

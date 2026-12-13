@@ -378,17 +378,19 @@ int CExoResMan::GetKeyEntry(const CResRef& resRef, unsigned short resType,
     return false;
 }
 
-bool CExoResMan::Request(CRes* pRes)
+int CExoResMan::Request(CRes* pRes)
 {
     if (pRes == 0 || (pRes->m_dwFlags & CRes::RESFLAG_RESIDENT) != 0) {
-        return false;
+        return 0;
     }
-    if (pRes->m_nRequestCount == 0) {
-        pRes->m_nRequestCount = 0;
-        m_demandQueue.AddTail(pRes);
+    if (pRes->m_nRequestCount != 0) {
+        pRes->m_nRequestCount = pRes->m_nRequestCount + 1;
+        return 1;
     }
+    pRes->m_nRequestCount = 0;
+    m_demandQueue.AddTail(pRes);
     pRes->m_nRequestCount = pRes->m_nRequestCount + 1;
-    return true;
+    return 1;
 }
 
 int CExoResMan::ReleaseResObject(CRes* pRes)
@@ -993,9 +995,9 @@ int CExoResMan::WipeDirectory(const CExoString& path, int a, int b, int c, int d
 #endif
 }
 
-void CExoResMan::NukeDirectory(const CExoString& path, int a, int b)
+int CExoResMan::NukeDirectory(const CExoString& path, int a, int b)
 {
-    WipeDirectory(path, a, 1, 0, b);
+    return WipeDirectory(path, a, 1, 0, b);
 }
 
 int CExoResMan::CleanDirectory(const CExoString& path, int a, int b)
@@ -1280,6 +1282,7 @@ char* CResRef::GetResRefStr() const
 
 int CExoResMan::ServiceFromResFile(CRes* pRes, int bAsync)
 {
+    CExoLinkedListNode* pNode;
     if (pRes == 0) {
         return 0;
     }
@@ -1288,7 +1291,7 @@ int CExoResMan::ServiceFromResFile(CRes* pRes, int bAsync)
     }
     unsigned int nFileIdx = (pRes->m_dwResID >> RESID_FILE_SHIFT) & RESID_FILE_MASK;
 
-    CExoLinkedListNode* pNode = m_fixedKeyTables.GetHeadPos();
+    pNode = m_fixedKeyTables.GetHeadPos();
     CExoKeyTable* pTable = pNode ? m_fixedKeyTables.GetAtPos(pNode) : 0;
     while (pNode) {
         if (pTable && (pTable->m_nRoutingTag & ROUTINGTAG_SLOT_MASK) == ((pRes->m_dwResID >> RESID_SLOT_SHIFT) & RESID_SLOT_MASK)) {
@@ -1329,13 +1332,14 @@ int CExoResMan::ServiceFromResFile(CRes* pRes, int bAsync)
 
 int CExoResMan::ServiceFromEncapsulated(CRes* pRes, int bAsync)
 {
+    CExoLinkedListNode* pNode;
     if (pRes == 0) {
         return 0;
     }
     if ((pRes->m_dwFlags & CRes::RESFLAG_RESIDENT) != 0) {
         return 0;
     }
-    CExoLinkedListNode* pNode = m_encapsulatedFiles.GetHeadPos();
+    pNode = m_encapsulatedFiles.GetHeadPos();
     CExoKeyTable* pTable = pNode ? m_encapsulatedFiles.GetAtPos(pNode) : 0;
     while (pNode) {
         if (pTable && (pTable->m_nRoutingTag & ROUTINGTAG_SLOT_MASK) == ((pRes->m_dwResID >> RESID_SLOT_SHIFT) & RESID_SLOT_MASK)) {
@@ -1532,14 +1536,15 @@ found:
     sPath = pTable->m_sFileName + CExoString("\\") + sFileName;
 #endif
     pFile = new CExoFile(sPath, pRes->m_pKeyEntry->m_resType, CExoString("rb"));
-    if (pFile->FileOpened() == 0) {
+    if (pFile->FileOpened() != 0)
+    {
+        pRes->m_nSize = nSize;
+        pFile->Read(pBuf, nSize, 1);
         delete pFile;
-        return 0;
+        return 1;
     }
-    pRes->m_nSize = nSize;
-    pFile->Read(pBuf, nSize, 1);
     delete pFile;
-    return 1;
+    return 0;
 }
 
 // Two asymmetries of its own: it asks for the resource size and then discards the answer, and it is
@@ -1787,8 +1792,8 @@ int CExoResMan::GetResourcesInMemory(int* pnResourceCount, int* pnKeyEntryCount,
                     resRef = pEntry->m_resRef;
                     unsigned short resType = pEntry->m_resType;
 
-                    CExoKeyTable* pImageTable;
                     CKeyTableEntry* pImageEntry = 0;
+                    CExoKeyTable* pImageTable;
                     if (GetKeyEntryFromTable(m_resourceImageFiles, resRef, resType, &pImageTable, &pImageEntry, 0)) {
                         int nPacked = static_cast<CExoPackedFile*>(pImageTable->m_paDependentFiles[0])
                                           ->GetResourceSize(pImageEntry->m_dwResID);
@@ -1997,7 +2002,7 @@ void CExoResMan::AsyncLoad()
     }
 
     RemoveKeyTable(CExoString("MODULES:"), KEYTABLE_SOURCE_DIRECTORY);
-    if (bResult == 0 || m_bAsyncIsSaveGame != 0) {
+    if (m_bAsyncIsSaveGame != 0 || bResult == 0) {
         goto currentGameOnly;
     }
 
@@ -2025,10 +2030,10 @@ currentGameOnly:
 finish:
     if (bResult == 0) {
         m_nAsyncLoadState = 4;
-    } else if (bOverrideLayer == 0) {
-        m_nAsyncLoadState = 3;
-    } else {
+    } else if (bOverrideLayer != 0) {
         m_nAsyncLoadState = 2;
+    } else {
+        m_nAsyncLoadState = 3;
     }
     m_critSection.LeaveCriticalSection();
 }
@@ -2140,7 +2145,7 @@ void CExoResMan::AsyncLoad()
 unmountModules:
     RemoveModuleOverrideResourceDirectories();
     RemoveResourceDirectory(CExoString("MODULES:"));
-    if (bResult == 0 || m_bAsyncIsSaveGame != 0) {
+    if (m_bAsyncIsSaveGame != 0 || bResult == 0) {
         goto currentGameOnly;
     }
 
@@ -2168,10 +2173,10 @@ currentGameOnly:
 finish:
     if (bResult == 0) {
         m_nAsyncLoadState = 4;
-    } else if (bOverrideLayer == 0) {
-        m_nAsyncLoadState = 3;
-    } else {
+    } else if (bOverrideLayer != 0) {
         m_nAsyncLoadState = 2;
+    } else {
+        m_nAsyncLoadState = 3;
     }
     m_critSection.LeaveCriticalSection();
 }
@@ -2256,15 +2261,17 @@ CRes* CExoResMan::GetResObject(const CResRef& resRef, unsigned short resType)
                 // The arms are in reverse of the natural comparison order.
                 if (pTable->m_nSourceType == KEYTABLE_SOURCE_ENCAPSULATED) {
                     sType = "ERF";
-                } else if (pTable->m_nSourceType == KEYTABLE_SOURCE_DIRECTORY) {
+                } else if (pTable->m_nSourceType != KEYTABLE_SOURCE_DIRECTORY) {
+     if (pTable->m_nSourceType == KEYTABLE_SOURCE_FIXED) {
+                    sType = "BIF";
+                    goto done;
+                }
+ } else {
                     CExoKeyTable* pImageTable;
                     CKeyTableEntry* pImageEntry;
                     if (GetKeyEntryFromTable(m_resourceImageFiles, resRef, resType, &pImageTable, &pImageEntry, 0))
                         goto done;
                     sType = "DIR";
-                } else if (pTable->m_nSourceType == KEYTABLE_SOURCE_FIXED) {
-                    sType = "BIF";
-                    goto done;
                 }
                 sExt = g_pExoBase->GetResourceExtension(pEntry->m_resType);
                 resRef.CopyToString(sPath);

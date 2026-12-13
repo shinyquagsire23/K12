@@ -211,7 +211,16 @@ void k2host_entropy(unsigned char* pOut, int nLen)
 } // extern "C"
 
 K2_WIN32_API_BEGIN
+#if defined(_WIN32)
 void GetSystemTimeAsFileTime(unsigned long long* pFt) { *pFt = NowFileTime(); }
+#else
+void GetSystemTimeAsFileTime(_FILETIME* pFt)
+{
+    uint64_t ft = NowFileTime();
+    pFt->dwLowDateTime = static_cast<unsigned int>(ft);
+    pFt->dwHighDateTime = static_cast<unsigned int>(ft >> 32);
+}
+#endif
 
 void GetSystemTime(SYSTEMTIME* pSt)
 {
@@ -241,8 +250,13 @@ int FileTimeToSystemTime(const FILETIME* pFt, SYSTEMTIME* pSt)
     TmToSystemTime(&tmv, static_cast<unsigned>((ft / 10000ull) % 1000ull), pSt);
     return 1;
 }
-// The engine's FILETIME out-parameter is a 64-bit integer (as for GetSystemTimeAsFileTime).
+// The engine's FILETIME out-parameter: a 64-bit integer on the Windows host, the two-word FILETIME elsewhere
+// (as for GetSystemTimeAsFileTime).
+#if defined(_WIN32)
 int SystemTimeToFileTime(const SYSTEMTIME* pSt, unsigned long long* pFt)
+#else
+int SystemTimeToFileTime(const SYSTEMTIME* pSt, _FILETIME* pFt)
+#endif
 {
     struct tm tmv;
     memset(&tmv, 0, sizeof tmv);
@@ -253,7 +267,13 @@ int SystemTimeToFileTime(const SYSTEMTIME* pSt, unsigned long long* pFt)
     tmv.tm_min = pSt->wMinute;
     tmv.tm_sec = pSt->wSecond;
     time_t t = timegm(&tmv);
-    *pFt = kEpochDelta + static_cast<uint64_t>(t) * 10000000ull + static_cast<uint64_t>(pSt->wMilliseconds) * 10000ull;
+    uint64_t ft = kEpochDelta + static_cast<uint64_t>(t) * 10000000ull + static_cast<uint64_t>(pSt->wMilliseconds) * 10000ull;
+#if defined(_WIN32)
+    *pFt = ft;
+#else
+    pFt->dwLowDateTime = static_cast<unsigned int>(ft);
+    pFt->dwHighDateTime = static_cast<unsigned int>(ft >> 32);
+#endif
     return 1;
 }
 

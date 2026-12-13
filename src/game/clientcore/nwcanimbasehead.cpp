@@ -25,7 +25,7 @@ CSWCAnimBaseHead::CSWCAnimBaseHead()
     m_resTexture = const_cast<char*>("");
     m_bTextureDataCached = 0;
     m_nTextureCount = 0;
-    __builtin_memset(static_cast<void*>(m_anTextureData), 0, sizeof(m_anTextureData));
+    memset(m_anTextureData, 0, sizeof(m_anTextureData));
     m_nTextureOffset = 0;
     m_resEnvMap = const_cast<char*>("");
     m_bEnvMapEnabled = 0;
@@ -254,27 +254,28 @@ int CSWCAnimBaseHead::SetEnvMap(int nIndex, int bCache, CResRef const& cResRef)
     return CSWCAnimBaseTW::SetEnvMap(nIndex, bCache, cResRef);
 }
 
-// EFFECTIVE: the orig keeps a second `return 1` block for the bCache arm (tail duplication, 8 B).
 int CSWCAnimBaseHead::SetEnvMap(unsigned char which, int nIndex, int bCache, CResRef const& cResRef)
 {
     char szName[17];
-    if (which != ANIM_MODEL_HEAD)
-        return CSWCAnimBaseTW::SetEnvMap(which, nIndex, bCache, cResRef);
-    if (!m_pHeadModel)
-        return 0;
-    if (nIndex)
+    if (!(which != ANIM_MODEL_HEAD))
     {
-        cResRef.CopyToString(szName);
-        m_pHeadModel->SetEnvironmentMap(szName);
+        if (!m_pHeadModel)
+            return 0;
+        if (nIndex)
+        {
+            cResRef.CopyToString(szName);
+            m_pHeadModel->SetEnvironmentMap(szName);
+        }
+        else
+            m_pHeadModel->SetEnvironmentMap(const_cast<char*>(""));
+        if (bCache)
+        {
+            m_resEnvMap = cResRef;
+            m_bEnvMapEnabled = nIndex;
+        }
+        return 1;
     }
-    else
-        m_pHeadModel->SetEnvironmentMap(const_cast<char*>(""));
-    if (bCache)
-    {
-        m_resEnvMap = cResRef;
-        m_bEnvMapEnabled = nIndex;
-    }
-    return 1;
+    return CSWCAnimBaseTW::SetEnvMap(which, nIndex, bCache, cResRef);
 }
 
 int CSWCAnimBaseHead::RestoreEnvMap()

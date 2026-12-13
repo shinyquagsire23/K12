@@ -53,11 +53,6 @@ void CSWGuiCreateItemSubMenu::HandleInputEvent(int type, int val)
 {
     if (val) {
         switch (type) {
-        case INPUTEVENT_GUI_B:
-        case INPUTEVENT_GUI_BACK:
-            g_pAppManager->m_pClientExoApp->GetInGameGui()->HideSubItemCreateMenu();
-            break;
-
         case INPUTEVENT_GUI_DPAD_UP:
         case INPUTEVENT_GUI_KEY_UP:
             if (m_nSelectedIndex == -99)
@@ -81,6 +76,11 @@ void CSWGuiCreateItemSubMenu::HandleInputEvent(int type, int val)
             if (m_pGuiManager)
                 m_pGuiManager->PlayGuiSound(GUISOUND_ENTERED_DEFAULT);
             break;
+        case INPUTEVENT_GUI_B:
+        case INPUTEVENT_GUI_BACK:
+            g_pAppManager->m_pClientExoApp->GetInGameGui()->HideSubItemCreateMenu();
+            break;
+
         }
     }
     CSWGuiPanel::HandleInputEvent(type, val);
@@ -117,6 +117,7 @@ CSWGuiButton* CSWGuiCreateItemSubMenu::CreateOption(const CExoString& sText,
 // followed by one row per blueprint.
 void CSWGuiCreateItemSubMenu::LoadItems(int nBaseItem)
 {
+    CResGFF* pGFF;
     m_listItems.m_bSorted = 1;
     m_listRefs.m_bSorted = 1;
 
@@ -130,7 +131,7 @@ void CSWGuiCreateItemSubMenu::LoadItems(int nBaseItem)
         for (; i < nListCount; i++) {
             CExoString* pName = pList->GetString(i);
 
-            CResGFF* pGFF = static_cast<CResGFF*>(g_pExoResMan->GetResObject(CResRef(pName->CStr()), RESTYPE_UTI));
+            pGFF = static_cast<CResGFF*>(g_pExoResMan->GetResObject(CResRef(pName->CStr()), RESTYPE_UTI));
             if (pGFF == 0) {
                 pGFF = new CResGFF();
                 pGFF->SetFileType(const_cast<char*>("UTI "));

@@ -193,8 +193,8 @@ int CResGFF::OnResourceFreed()
         m_paLabels = 0;
         m_paFields = 0;
 #if KOTOR1
-        m_pFileHeader = 0;
         m_paStructs = 0;
+        m_pFileHeader = 0;
         m_bResourceBacked = 0;
 #else
         m_pFileHeader = 0;
@@ -566,8 +566,8 @@ unsigned int CResGFF::GetFieldByLabel(CResStruct* pStruct, char* sLabel)
 
     unsigned int tmp;
     CResGFFStruct rec;
-    CResGFFStruct* pRec;
     unsigned int nFieldCount;
+    CResGFFStruct* pRec;
     if (pStruct == 0 || m_pFileHeader == 0 || m_paStructs == 0) {
         pRec = 0;
         nFieldCount = INVALID_INDEX;
@@ -1587,48 +1587,47 @@ Vector CResGFF::ReadFieldVector(CResStruct* pStruct, char* sLabel, int& bSuccess
     unsigned int tmp;
 #endif
     Vector out;  // zeroed by Vector's default ctor
-    if (pStruct == 0 || sLabel == 0) {
-        bSuccess = 0;
-        return defValue;
-    }
-    unsigned int nField = GetFieldByLabel(pStruct, sLabel);
+    if (!(pStruct == 0 || sLabel == 0))
+    {
+        unsigned int nField = GetFieldByLabel(pStruct, sLabel);
 #if KOTOR1
-    CResGFFAlignedPtr<CResGFFField> pFieldRef = GetField(pStruct, nField);
-    if (pFieldRef.m_p != 0) {
-        CResGFFField field;
-        field = pFieldRef.Get();
-        CResGFFField* pField = &field;
-        unsigned int tmp = pField->nType;
-        ::ByteSwap(&tmp);
-        if (tmp == FIELD_VECTOR) {
-            void* pData = GetDataField(pField, tmp);
-            if (pData != 0 && tmp > 11) {
+        CResGFFAlignedPtr<CResGFFField> pFieldRef = GetField(pStruct, nField);
+        if (pFieldRef.m_p != 0) {
+            CResGFFField field;
+            field = pFieldRef.Get();
+            CResGFFField* pField = &field;
+            unsigned int tmp = pField->nType;
+            ::ByteSwap(&tmp);
+            if (tmp == FIELD_VECTOR) {
+                void* pData = GetDataField(pField, tmp);
+                if (pData != 0 && tmp > 11) {
 #else
-    CResGFFField* pField = GetField(pStruct, nField);
-    if (pField != 0) {
-        if (ByteSwap(pField->nType) == FIELD_VECTOR) {
-            void* pData = GetDataField(pField, tmp);
-            if (pData == 0 || tmp <= 11) {
-                bSuccess = 0;
-                return defValue;
-            }
-            {
+        CResGFFField* pField = GetField(pStruct, nField);
+        if (pField != 0) {
+            if (ByteSwap(pField->nType) == FIELD_VECTOR) {
+                void* pData = GetDataField(pField, tmp);
+                if (pData == 0 || tmp <= 11) {
+                    bSuccess = 0;
+                    return defValue;
+                }
+                {
 #endif
-                bSuccess = 1;
-                memcpy(&out, pData, sizeof(out));
-                ::ByteSwap(&out.x);
-                ::ByteSwap(&out.y);
-                ::ByteSwap(&out.z);
-                return out;
+                    bSuccess = 1;
+                    memcpy(&out, pData, sizeof(out));
+                    ::ByteSwap(&out.x);
+                    ::ByteSwap(&out.y);
+                    ::ByteSwap(&out.z);
+                    return out;
+                }
             }
         }
+        bSuccess = 0;
+        return defValue;
     }
     bSuccess = 0;
     return defValue;
 }
 
-// EFFECTIVE (K2): the loop's remaining-size update reassociates ((n - len) - 8, the image (n - 8) - len); armv7 also
-// allocates the registers and the frame differently.
 CExoLocString CResGFF::ReadFieldCExoLocString(CResStruct* pStruct, char* sLabel, int& bSuccess, const CExoLocString& defValue)
 {
     CExoLocString tmpLoc;
@@ -1690,14 +1689,15 @@ CExoLocString CResGFF::ReadFieldCExoLocString(CResStruct* pStruct, char* sLabel,
 #if KOTOR1
     tmp = ByteSwap(CResGFFAlignedPtr<unsigned int>(&pHdr->nStringRef).Get());
     nStrRef = tmp;
+    tmpLoc.m_nStrRef = nStrRef;
     tmp = ByteSwap(CResGFFAlignedPtr<unsigned int>(&pHdr->nStringCount).Get());
 #else
     tmp = ByteSwap(pHdr->nStringRef);
     nStrRef = tmp;
+    tmpLoc.m_nStrRef = nStrRef;
     tmp = ByteSwap(pHdr->nStringCount);
 #endif
     nCount = tmp;
-    tmpLoc.m_nStrRef = nStrRef;
     p = pData + 12;
     nRemaining = static_cast<int>(nTotal) - 8;
     for (i = 0; i < nCount; i++) {
@@ -1715,9 +1715,10 @@ CExoLocString CResGFF::ReadFieldCExoLocString(CResStruct* pStruct, char* sLabel,
         tmp = ByteSwap(pSub->nStringLength);
 #endif
         nStrLen = static_cast<int>(tmp);
+        nRemaining = nRemaining - 8;
         tmpLoc.AddString(nLang / 2, CExoString(reinterpret_cast<const char*>(p + 8), nStrLen), nLang % 2);
         p = p + 8 + nStrLen;
-        nRemaining = nRemaining - 8 - nStrLen;
+        nRemaining = nRemaining - nStrLen;
     }
     if (nRemaining != 0) {
         bSuccess = 0;
@@ -1764,9 +1765,8 @@ void* CResGFF::ReadFieldVOID(CResStruct* pStruct, void* pBuffer, unsigned int nB
             {
                 tmp = ByteSwap(*pData);
                 if (static_cast<uint64_t>(nSize) >= static_cast<uint64_t>(tmp) + 4) {
-                    unsigned int nCopy = tmp < nBufSize ? tmp : nBufSize;
                     bSuccess = 1;
-                    memcpy(pBuffer, pData + 1, nCopy);  // idiom-exempt: runtime length (file/buffer-derived, no compile-time size)
+                    memcpy(pBuffer, pData + 1, tmp < nBufSize ? tmp : nBufSize);  // idiom-exempt: runtime length (file/buffer-derived, no compile-time size)
                     return pBuffer;
                 }
             }
@@ -1776,7 +1776,6 @@ void* CResGFF::ReadFieldVOID(CResStruct* pStruct, void* pBuffer, unsigned int nB
     return pDefault;
 }
 
-// EFFECTIVE (K1 armv7): -O3 if-converts the old header's delete guard (`cmp; it ne`) where ours branches.
 void CResGFF::InitializeForWriting()
 {
     GFFHeader* pNewHeader = static_cast<GFFHeader*>(::operator new(sizeof(GFFHeader)));
@@ -1875,7 +1874,9 @@ void CResGFF::InitializeForWriting()
         memcpy(pNewListIndices, pOldListIndices, tmp);  // idiom-exempt: runtime length (file/buffer-derived, no compile-time size)
     }
 
-    if (m_bResourceBacked == 0) {
+    if (m_bResourceBacked != 0) {
+        ReleaseResource();
+    } else {
         if (m_pListIndices != 0) {
             delete[] m_pListIndices;
         }
@@ -1900,8 +1901,6 @@ void CResGFF::InitializeForWriting()
         }
 #endif
         delete m_pFileHeader;
-    } else {
-        ReleaseResource();
     }
 
     m_pListIndices = pNewListIndices;
@@ -2074,7 +2073,8 @@ unsigned int CResGFF::AddLabel(char* sLabel)
         GFFLabel* pOld = m_paLabels;
         memcpy(pNew, pOld, static_cast<uint64_t>(n) * sizeof(GFFLabel));
         if (pOld != 0) {
-            delete[] pOld;
+            if (pOld != NULL)
+                operator delete[](pOld);
         }
         m_paLabels = pNew;
     }
@@ -2799,13 +2799,13 @@ int CResGFF::WriteFieldCExoLocString(CResStruct* pStruct, const CExoLocString& v
                 unsigned int* pFirstRecord = pData + 3;
                 unsigned char* p = reinterpret_cast<unsigned char*>(pFirstRecord);
                 for (unsigned int i = 0; i < static_cast<unsigned int>(value.GetStringCount()); i++) {
-                    if (value.GetString(i, &nLang, &str, &nGender)) {
-                        nLen = str.GetLength();
-                    } else {
+                    if (!value.GetString(i, &nLang, &str, &nGender)) {
                         nLen = 0;
                         bSuccess = 0;
                         nLang = -1;
                         nGender = 0;
+                    } else {
+                        nLen = str.GetLength();
                     }
                     WriteAlignedRef(reinterpret_cast<unsigned int*>(p), ByteSwap(static_cast<unsigned int>(nLang * 2) + static_cast<unsigned int>(nGender)));
                     WriteAlignedRef(reinterpret_cast<unsigned int*>(p) + 1, ByteSwap(nLen));  // idiom-exempt: GFF field-data bytes (a substring's length word)
@@ -2855,13 +2855,13 @@ int CResGFF::WriteFieldCExoLocString(CResStruct* pStruct, const CExoLocString& v
                 unsigned int* pFirstRecord = pData + 3;
                 unsigned char* p = reinterpret_cast<unsigned char*>(pFirstRecord);
                 for (unsigned int i = 0; i < static_cast<unsigned int>(value.GetStringCount()); i++) {
-                    if (value.GetString(i, &nLang, &str, &nGender)) {
-                        nLen = str.GetLength();
-                    } else {
+                    if (!value.GetString(i, &nLang, &str, &nGender)) {
                         nLen = 0;
                         bSuccess = 0;
                         nLang = -1;
                         nGender = 0;
+                    } else {
+                        nLen = str.GetLength();
                     }
                     tmp = ByteSwap(static_cast<unsigned int>(nLang * 2) + static_cast<unsigned int>(nGender));
                     reinterpret_cast<unsigned int*>(p)[0] = tmp;

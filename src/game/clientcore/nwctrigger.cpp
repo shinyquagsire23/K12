@@ -141,12 +141,13 @@ void CSWCTrigger::UpdateAreaTransitionDisplay()
     vFrom.z = fEyeHeight;
     vHit.z = fEyeHeight;
 
-    if (m_pArea != 0) {
+    CSWCArea* pArea = m_pArea;
+    if (pArea != 0) {
         int bVisible;
         {
             CHitInfo hitInfo(0, ~CHitInfo::kMaterialTrigger, 0);
-            CAurScene* pScene = m_pArea->m_pScene;
-            CSWSArea* pServerArea = m_pArea->GetServerArea();
+            CAurScene* pScene = pArea->m_pScene;
+            CSWSArea* pServerArea = pArea->GetServerArea();
             hitInfo.m_bSkipObjects = 1;
             if (pScene->HitCheck(vFrom, vHit, 0, &hitInfo) == 0 &&
                 (pServerArea == 0 ||
@@ -425,7 +426,7 @@ void CSWCTrigger::GetMineForcePowers(CSWCCreature* pCreature, int nSpellId,
     list.m_pArray[nOldCount].m_sName =
         g_pAppManager->m_pClientExoApp->GetGUIString(pSpell->m_nNameStrRef);
     list.m_pArray[nOldCount].m_resRef = pSpell->m_iconResRef;
-    list.m_pArray[nOldCount].m_nFlags &= ~CSWGuiInterfaceAction::FLAG_REASON_MASK;
+    list.m_pArray[nOldCount].m_nDisabledReason = 0;
     list.m_pArray[nOldCount].m_nActionId = nSpellId | CSWGuiInterfaceAction::ACTION_ID_SPELL;
     list.m_pArray[nOldCount].m_pfnAction = &CSWCCreature::ForceMenuHostileAction;
     list.m_pArray[nOldCount].m_nObjectId = m_objectId;
@@ -436,8 +437,7 @@ void CSWCTrigger::GetMineForcePowers(CSWCCreature* pCreature, int nSpellId,
     int bEnabled = 0;
     if (nDiscountTier == -1) {
         if (static_cast<unsigned int>(nForcePoints) < static_cast<unsigned int>(nAdjustedFP))
-            list.m_pArray[nOldCount].m_nFlags = (list.m_pArray[nOldCount].m_nFlags & ~CSWGuiInterfaceAction::FLAG_REASON_MASK) |
-                CSWGuiInterfaceAction::FLAG_REASON_NOT_ENOUGH_FORCE;
+            list.m_pArray[nOldCount].m_nDisabledReason = CSWGuiInterfaceAction::REASON_FORCE_DEPLETED;
         else
             bEnabled = 1;
     } else {
@@ -458,15 +458,13 @@ void CSWCTrigger::GetMineForcePowers(CSWCCreature* pCreature, int nSpellId,
         }
         int nDiscount = nPercent * nAdjustedFP / 100;
         if (static_cast<unsigned int>(nForcePoints) < static_cast<unsigned int>(nAdjustedFP - nDiscount))
-            list.m_pArray[nOldCount].m_nFlags = (list.m_pArray[nOldCount].m_nFlags & ~CSWGuiInterfaceAction::FLAG_REASON_MASK) |
-                CSWGuiInterfaceAction::FLAG_REASON_NOT_ENOUGH_FORCE;
+            list.m_pArray[nOldCount].m_nDisabledReason = CSWGuiInterfaceAction::REASON_FORCE_DEPLETED;
         else if (nCurrentHP <= nDiscount)
-            list.m_pArray[nOldCount].m_nFlags = (list.m_pArray[nOldCount].m_nFlags & ~CSWGuiInterfaceAction::FLAG_REASON_MASK) |
-                CSWGuiInterfaceAction::FLAG_REASON_NOT_ENOUGH_HEALTH;
+            list.m_pArray[nOldCount].m_nDisabledReason = CSWGuiInterfaceAction::REASON_NOT_ENOUGH_HEALTH;
         else
             bEnabled = 1;
     }
-    list.m_pArray[nOldCount].m_nFlags = (list.m_pArray[nOldCount].m_nFlags & ~CSWGuiInterfaceAction::FLAG_ENABLED) | bEnabled;
+    list.m_pArray[nOldCount].m_bEnabled = bEnabled;
 }
 #endif // !KOTOR1
 
@@ -737,7 +735,10 @@ char CSWCTrigger::GetCenter(Vector& v)
         Vector vCenter = (vMin + vMax) * 0.5f;
         float fPoint = dot(vDir, vCenter);
         float fCam = dot(vDir, vCamPos);
-        nRet = !(fPoint > fCam) ? 2 : 1;
+        if (!(fPoint > fCam))
+            nRet = 2;
+        else
+            nRet = 1;
 
         Vector vScreen = pCamera->MapToScreen(vCenter, true);
         CSWGuiManager* pGui = g_pAppManager->m_pClientExoApp->GetSWGuiManager();
@@ -764,7 +765,11 @@ char CSWCTrigger::GetReticlePoint(Vector& v)
             Vector vDir = -pCamera->GetOrientation().zdir();
             float fPoint = dot(v, vDir);
             float fCam = dot(vDir, pCamera->GetPosition());
-            char nRet = !(fPoint > fCam) ? 2 : 1;
+            char nRet;
+            if (!(fPoint > fCam))
+                nRet = 2;
+            else
+                nRet = 1;
 
             v = g_pAppManager->m_pClientExoApp->GetModuleCamera()->MapToScreen(v, true);
             short nWidth = g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nScreenWidth;

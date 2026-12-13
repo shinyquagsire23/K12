@@ -423,15 +423,15 @@ void CSWGuiInGameMap::OnDownArrowPressed(CSWGuiControl* pControl)
 void CSWGuiInGameMap::SetMapNote(const CExoString& sMapNote)
 {
     CExoString sText;
-    if (sMapNote.GetLength() != 0)
+    if (sMapNote.GetLength() == 0)
+    {
+        m_lblMapNote.m_text.m_params.SetText(CExoString(""));
+    }
+    else
     {
         // The "Map Note" caption; the shipped text reads "Map Note: <name>".
         sText = g_pTlkTable->GetSimpleString(STRREF_MAP_NOTE) + CExoString(": ") + sMapNote;
         m_lblMapNote.m_text.m_params.SetText(sText);
-    }
-    else
-    {
-        m_lblMapNote.m_text.m_params.SetText(CExoString(""));
     }
 }
 
@@ -526,25 +526,6 @@ void CSWGuiInGameMap::HandleInputEvent(int type, int val)
     {
         switch (type)
         {
-        case INPUTEVENT_GUI_A:
-        {
-            m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
-            unsigned char nFlags = m_nTransitFlags;
-            CGuiInGame* pInGameGui = g_pAppManager->m_pClientExoApp->GetInGameGui();
-            if (nFlags & 1)
-            {
-                pInGameGui->ShowPartySelection(CExoString(""), 0, -1, -1);
-            }
-            else
-            {
-                CSWGuiMessageBox* pBox = pInGameGui->m_pSoloModeQueryBox;
-                pBox->SetAllowCancel(0);
-                pBox->SetMessage(static_cast<uint64_t>(m_nTransitBlockedStrRef));
-                pBox->SetCallback(0, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(0), 0);
-                m_pGuiManager->AddPanel(pBox, 1, 1);
-            }
-            break;
-        }
         case INPUTEVENT_GUI_B:
         case INPUTEVENT_GUI_START:
         case INPUTEVENT_GUI_BACK:
@@ -569,6 +550,25 @@ void CSWGuiInGameMap::HandleInputEvent(int type, int val)
             break;
         default:
             break;
+        case INPUTEVENT_GUI_A:
+        {
+            m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
+            unsigned char nFlags = m_nTransitFlags;
+            CGuiInGame* pInGameGui = g_pAppManager->m_pClientExoApp->GetInGameGui();
+            if (nFlags & 1)
+            {
+                pInGameGui->ShowPartySelection(CExoString(""), 0, -1, -1);
+            }
+            else
+            {
+                CSWGuiMessageBox* pBox = pInGameGui->m_pSoloModeQueryBox;
+                pBox->SetAllowCancel(0);
+                pBox->SetMessage(static_cast<uint64_t>(m_nTransitBlockedStrRef));
+                pBox->SetCallback(0, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(0), 0);
+                m_pGuiManager->AddPanel(pBox, 1, 1);
+            }
+            break;
+        }
         }
     }
 
@@ -645,7 +645,16 @@ void CSWGuiInGameMap::OnXButton(CSWGuiControl* pControl)
 {
     K2_UNUSED(pControl);
     CSWGuiMessageBox* pMessageBox;
-    if ((m_nTransitFlags & TRANSIT_RETURN_ENABLED) == 0)
+    if ((m_nTransitFlags & TRANSIT_RETURN_ENABLED) != 0)
+    {
+        CSWGuiMessageBox* pBox = g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
+        pBox->SetAllowCancel(1);
+        pBox->SetMessage(static_cast<uint64_t>(g_pAppManager->m_pServerExoApp->GetPartyTable()->m_nReturnQueryStrref));
+        pBox->SetCallback(this,
+                          static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiInGameMap::ReturnToEbonHawk), 0);
+        pMessageBox = pBox;
+    }
+    else
     {
         if (m_nTransitBlockedStrRef == 0)
             m_nTransitBlockedStrRef = STRREF_FUNCTION_UNAVAILABLE;
@@ -654,15 +663,6 @@ void CSWGuiInGameMap::OnXButton(CSWGuiControl* pControl)
         // The shared "are you sure?" box's text.
         pBox->SetMessage(static_cast<uint64_t>(m_nTransitBlockedStrRef));
         pBox->SetCallback(0, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(0), 0);
-        pMessageBox = pBox;
-    }
-    else
-    {
-        CSWGuiMessageBox* pBox = g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
-        pBox->SetAllowCancel(1);
-        pBox->SetMessage(static_cast<uint64_t>(g_pAppManager->m_pServerExoApp->GetPartyTable()->m_nReturnQueryStrref));
-        pBox->SetCallback(this,
-                          static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiInGameMap::ReturnToEbonHawk), 0);
         pMessageBox = pBox;
     }
     m_pGuiManager->AddPanel(pMessageBox, 1, 1);
@@ -1033,8 +1033,7 @@ void CSWGuiMapHider::Draw(float f)
                 unsigned int n = 0;
                 float fX = 0.0f;
                 float fY = 0.0f;
-                do
-                {
+                while (n != static_cast<unsigned int>(nCells)) {
                     if (static_cast<int>(n >> 5) > static_cast<int>(nMaskWords))
                         break;
                     if ((pMask[n >> 5] & (1 << (n & 31))) == 0 && g_bEnableFogOfWar != 0)
@@ -1055,7 +1054,7 @@ void CSWGuiMapHider::Draw(float f)
                     {
                         fX = fX + fStepX;
                     }
-                } while (n != static_cast<unsigned int>(nCells));
+                }
             }
         }
 
@@ -1239,8 +1238,7 @@ void CSWGuiMapHider::Draw(float f)
                 unsigned int n = 0;
                 float fX = 0.0f;
                 float fY = 0.0f;
-                do
-                {
+                while (n != static_cast<unsigned int>(nCells)) {
                     if (static_cast<int>(n >> 5) > static_cast<int>(nMaskWords))
                         break;
                     if ((pMask[n >> 5] & (1 << (n & 31))) == 0 && g_bEnableFogOfWar != 0)
@@ -1261,7 +1259,7 @@ void CSWGuiMapHider::Draw(float f)
                     {
                         fX = fX + fStepX;
                     }
-                } while (n != static_cast<unsigned int>(nCells));
+                }
             }
         }
 
@@ -1460,6 +1458,7 @@ extern CTlkTable* g_pTlkTable;
 CSWGuiInGameGalaxyMap::CSWGuiInGameGalaxyMap(CSWGuiManager* pGuiManager)
     : CSWGuiPanel(pGuiManager)
 {
+    CSWGuiButton* pButton;
     CExoString sIcon;
     CExoString sModel;
     CExoString sTag;
@@ -1550,7 +1549,7 @@ CSWGuiInGameGalaxyMap::CSWGuiInGameGalaxyMap(CSWGuiManager* pGuiManager)
         m_aPlanetButtons[i].m_border.m_params.SetFillImage(CResRef(sIcon));
         m_aPlanetButtons[i].m_borderHilight.m_params.SetFillImage(CResRef(sIcon));
         // Through a pointer: SetActive must go through the vtable here.
-        CSWGuiButton* pButton = &m_aPlanetButtons[i];
+        pButton = &m_aPlanetButtons[i];
         pButton->SetActive(0);
         m_aPlanetInfo[i].m_nNameStrRef = nName;
         m_aPlanetInfo[i].m_nDescStrRef = nDesc;

@@ -68,6 +68,7 @@ void CSWNameGen::UnloadNameTable()
 // [0, nCodes]); the rest is block placement.
 CExoString CSWNameGen::GetRandomName(unsigned char nLength)
 {
+    char szName[64];
     int i;
     CExoString sName;
 #ifdef K2_FIX_ENGINE_BUGS
@@ -75,12 +76,11 @@ CExoString CSWNameGen::GetRandomName(unsigned char nLength)
         return sName;
 #endif
     int nCodes = m_pRes->m_pHeader->m_nCodeCount;
-    char szName[64];
     int nLen = 0;
     int i1 K2_UNSET, i2 K2_UNSET, i3 K2_UNSET;
     unsigned char nTries = 0;
-    int bEnd = 0;
     int bFirst = 1;
+    int bEnd = 0;
 
     do {
         if (bEnd)
@@ -108,7 +108,7 @@ CExoString CSWNameGen::GetRandomName(unsigned char nLength)
                                 break;
                     }
                 }
-            } while (i2 >= nCodes || bFail || i3 >= nCodes);
+            } while (i2 >= nCodes || i3 >= nCodes || bFail);
             szName[0] = NameChar(i1);
             szName[1] = NameChar(i2);
             szName[2] = NameChar(i3);
@@ -138,19 +138,19 @@ CExoString CSWNameGen::GetRandomName(unsigned char nLength)
             bEnd = 0;
         }
         if (i3 >= nCodes) {
-            if (nLen < 4) {
-                nTries++;
-                bFirst = 1;
+            if (nLen >= 4)
+            {
+                i2 = NameIndex(szName[nLen - 2]);
+                i1 = NameIndex(szName[nLen - 3]);
+                bFirst = 0;
+                nLen--;
                 continue;
             }
-            i2 = NameIndex(szName[nLen - 2]);
-            i1 = NameIndex(szName[nLen - 3]);
-            bFirst = 0;
-            nLen--;
+            nTries++;
+            bFirst = 1;
             continue;
         }
-        szName[nLen] = NameChar(i3);
-        nLen++;
+        szName[nLen++] = NameChar(i3);
         bFirst = 0;
     } while (nTries < 5);
     if (nTries >= 5)
@@ -231,6 +231,7 @@ CExoString CSWNameGen::GetRandomName(unsigned short nSpecies, unsigned char nGen
             if (nGender & 4)
                 sLast = sTable + CExoString("l");
 
+                int j;
             if (sFirst.GetLength() != 0 &&
                 sLast.GetLength() != 0) {
                 CExoString sFirstPart;
@@ -238,7 +239,7 @@ CExoString CSWNameGen::GetRandomName(unsigned short nSpecies, unsigned char nGen
 
                 UnloadNameTable();
 
-                if (nLength == 0) {
+                if (!nLength) {
                     if (!LoadNameTable(sFirst))
                         return CExoString("");
                     sFirstPart = GetRandomName(0);
@@ -253,7 +254,6 @@ CExoString CSWNameGen::GetRandomName(unsigned short nSpecies, unsigned char nGen
                     return CExoString("");
                 }
 
-                int j;
                 int nSplit = nLength / 3 + rand_wincompatible() % (nLength / 3);
                 int nLimit = (nLength * 2) / 3;
                 if (nSplit >= 1) {

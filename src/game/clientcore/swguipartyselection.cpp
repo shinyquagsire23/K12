@@ -77,16 +77,15 @@ void CSWGuiPartySelectionButton::SetSelected(int bSelected)
     if (bSelected)
     {
         m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_TEXT);
-        m_borderHilight.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_HIGHLIGHT);
+        m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_HIGHLIGHT);
+        m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
     }
     else
     {
         m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
         m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_TEXT);
+        m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
     }
-
-    m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
 }
 #endif
 
@@ -292,8 +291,8 @@ CSWGuiPartySelection::CSWGuiPartySelection(CSWGuiManager* pGuiManager)
     m_pActiveData = 0;
     m_btnDone.m_tail.bFocusOnHover = 0;
     m_bFromScript = 0;
-    m_bAllowCancel = 0;
     m_bCanChangeParty = 1;
+    m_bAllowCancel = 0;
     m_nCannotChangeStrRef = STRREF_CANNOT_CHANGE_PARTY_NOW;
 }
 #endif
@@ -346,46 +345,45 @@ void CSWGuiPartySelection::OnToggled(CSWGuiControl* pControl)
         pData = reinterpret_cast<CSWGuiPartySelectionData*>(pControl->m_tail.m_nUserData);
     }
 
-    if (!pData->m_bSelectable)
+    if (pData->m_bSelectable)
     {
-        // For an empty slot, the confirmation box reports whether the slot is forced and whether
-        // the button is latched.
-        CSWGuiMessageBox* pBox =
-            g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
-        pBox->SetAllowCancel(0);
-        pBox->SetCallback(0, 0, 0);
-#if KOTOR1  // K1: no "already latched" message
-        if (pData->m_bForced)
-            pBox->SetMessage(STRREF_MUST_STAY_IN_PARTY);
-        else
-            pBox->SetMessage(STRREF_UNABLE_TO_JOIN_PARTY);
-#else
-        if (pData->m_bForced)
-            pBox->SetMessage(STRREF_MUST_STAY_IN_PARTY);
-        else if (pButton->m_bSelected)
-            pBox->SetMessage(STRREF_UNABLE_TO_LEAVE_PARTY);
-        else
-            pBox->SetMessage(STRREF_UNABLE_TO_JOIN_PARTY);
-#endif
-        m_pGuiManager->AddPanel(pBox, 1, 1);
+        // For a filled slot, the selection count caps at the pair limit of two, so taking a slot is
+        // gated and dropping one is not.
+        if (pButton->m_bSelected)
+        {
+            m_nSelectedCount--;
+            pButton->SetSelected(0);
+        }
+        else if (m_nSelectedCount <= 1)
+        {
+            m_nSelectedCount++;
+            pButton->SetSelected(1);
+        }
+
+        SetAddRemoveLabel(pButton->m_bSelected == 0);
+        UpdateCount();
         return;
     }
-
-    // For a filled slot, the selection count caps at the pair limit of two, so taking a slot is
-    // gated and dropping one is not.
-    if (pButton->m_bSelected)
-    {
-        m_nSelectedCount--;
-        pButton->SetSelected(0);
-    }
-    else if (m_nSelectedCount <= 1)
-    {
-        m_nSelectedCount++;
-        pButton->SetSelected(1);
-    }
-
-    SetAddRemoveLabel(pButton->m_bSelected == 0);
-    UpdateCount();
+    // For an empty slot, the confirmation box reports whether the slot is forced and whether
+    // the button is latched.
+    CSWGuiMessageBox* pBox =
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
+    pBox->SetAllowCancel(0);
+    pBox->SetCallback(0, 0, 0);
+#if KOTOR1  // K1: no "already latched" message
+    if (pData->m_bForced)
+        pBox->SetMessage(STRREF_MUST_STAY_IN_PARTY);
+    else
+        pBox->SetMessage(STRREF_UNABLE_TO_JOIN_PARTY);
+#else
+    if (pData->m_bForced)
+        pBox->SetMessage(STRREF_MUST_STAY_IN_PARTY);
+    else if (pButton->m_bSelected)
+        pBox->SetMessage(STRREF_UNABLE_TO_LEAVE_PARTY);
+    else
+        pBox->SetMessage(STRREF_UNABLE_TO_JOIN_PARTY);
+#endif
+    m_pGuiManager->AddPanel(pBox, 1, 1);
 }
 
 // Fills in the slot record the rest of the panel reads: the preview creature's stats and
@@ -403,17 +401,7 @@ void CSWGuiPartySelection::OnEnter(CSWGuiControl* pControl)
         CSWSCreature* pCreature = pServerApp->GetCreatureByGameObjectID(
             pTable->GetNPCObject(pData->m_nIndex, 0, 1));
 
-        if (!pCreature)
-        {
-            m_lblNpcName.m_text.m_params.SetText(CExoString("I am broken"));
-            m_lblNpcLevel.m_text.m_params.SetText(CExoString("So very very broken"));
-            m_lblNpcName.m_tail.bVisible = 1;
-            m_lblNpcLevel.m_tail.bVisible = 1;
-            m_view3D.m_tail.bVisible = 0;
-            m_aLabels[LBL_ACCEPT].m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
-            SetAddRemoveLabel(1);
-        }
-        else
+        if (pCreature)
         {
             CExoString sPortrait;
             pCreature->GetPortrait().CopyToString(sPortrait);
@@ -446,6 +434,16 @@ void CSWGuiPartySelection::OnEnter(CSWGuiControl* pControl)
                 m_aLabels[LBL_ACCEPT].m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
 
             SetAddRemoveLabel(static_cast<CSWGuiPartySelectionButton*>(pControl)->m_bSelected == 0);
+        }
+        else
+        {
+            m_lblNpcName.m_text.m_params.SetText(CExoString("I am broken"));
+            m_lblNpcLevel.m_text.m_params.SetText(CExoString("So very very broken"));
+            m_lblNpcName.m_tail.bVisible = 1;
+            m_lblNpcLevel.m_tail.bVisible = 1;
+            m_view3D.m_tail.bVisible = 0;
+            m_aLabels[LBL_ACCEPT].m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
+            SetAddRemoveLabel(1);
         }
 
         if (m_pActiveData)
@@ -485,18 +483,7 @@ void CSWGuiPartySelection::OnEnter(CSWGuiControl* pControl)
         if (!pData->m_pCreature)
             pData->m_pCreature = new CSWCCreature();
 
-        if (!pCreature)
-        {
-            // Listed, but the object no longer resolves, so keep the slot usable and say so.
-            m_lblNpcName.m_text.m_params.SetText(CExoString("I am broken"));
-            m_lblNpcLevel.m_text.m_params.SetText(CExoString("So very very broken"));
-            m_lblNpcName.m_tail.bVisible = 1;
-            m_lblNpcLevel.m_tail.bVisible = 1;
-            m_view3D.m_tail.bVisible = 0;
-            m_aLabels[LBL_ACCEPT].m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
-            SetAddRemoveLabel(1);
-        }
-        else
+        if (pCreature)
         {
             CSWSCreatureStats* pServerStats = pCreature->m_pStats;
             CSWCCreatureStats* pClientStats = pData->m_pCreature->m_pStats;
@@ -565,6 +552,17 @@ void CSWGuiPartySelection::OnEnter(CSWGuiControl* pControl)
 
             SetAddRemoveLabel(static_cast<CSWGuiPartySelectionButton*>(pControl)->m_bSelected == 0);
         }
+        else
+        {
+            // Listed, but the object no longer resolves, so keep the slot usable and say so.
+            m_lblNpcName.m_text.m_params.SetText(CExoString("I am broken"));
+            m_lblNpcLevel.m_text.m_params.SetText(CExoString("So very very broken"));
+            m_lblNpcName.m_tail.bVisible = 1;
+            m_lblNpcLevel.m_tail.bVisible = 1;
+            m_view3D.m_tail.bVisible = 0;
+            m_aLabels[LBL_ACCEPT].m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
+            SetAddRemoveLabel(1);
+        }
 
         // To move the highlight, detach and un-latch whatever slot was active, then latch this one.
         if (m_pActiveData && m_pActiveData != pData)
@@ -608,15 +606,15 @@ void CSWGuiPartySelection::OnPanelAdded()
     CSWParty* pSWParty = pClientApp->GetSWParty();
     CSWPartyTable* pTable = pServerApp->GetPartyTable();
 
-    if (m_bHasForcedNPC == 0 && m_bFromScript == 0)
-    {
-        m_btnBack.m_text.m_params.SetColor(CGuiInGame::COLOR_BLUE);
-        m_btnBack.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::ENABLED_ICON_COLOR);
-    }
-    else
+    if (!(m_bHasForcedNPC == 0 && m_bFromScript == 0))
     {
         m_btnBack.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
         m_btnBack.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+    }
+    else
+    {
+        m_btnBack.m_text.m_params.SetColor(CGuiInGame::COLOR_BLUE);
+        m_btnBack.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::ENABLED_ICON_COLOR);
     }
 
     m_nSelectedCount = m_bHasForcedNPC ? 0 : pTable->m_nNumPartyMembers;
@@ -629,7 +627,7 @@ void CSWGuiPartySelection::OnPanelAdded()
         CSWGuiPartySelectionData* pData = &m_aPartyData[i];
         pData->m_button.SetSelected(0);
 
-        if (pTable->GetIsNPCAvailable(i))
+        if (!(pTable->GetIsNPCAvailable(i) == 0))
         {
             unsigned long long nObjectId = pTable->GetNPCObject(i, 0, 1);
             CSWSCreature* pCreature = pServerApp->GetCreatureByGameObjectID(nObjectId);
@@ -748,15 +746,15 @@ void CSWGuiPartySelection::OnPanelAdded()
 
     // The back button's caption goes grey while the roster is still free to be edited, otherwise
     // it takes the live text colour. The border colour is the opposite of the caption's.
-    if ((m_bHasForcedNPC == 0 && m_bFromScript == 0) || m_bAllowCancel != 0)
-    {
-        m_btnBack.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
-        m_btnBack.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
-    }
-    else
+    if (!((m_bHasForcedNPC == 0 && m_bFromScript == 0) || m_bAllowCancel != 0))
     {
         m_btnBack.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_GREEN);
         m_btnBack.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_TEXT);
+    }
+    else
+    {
+        m_btnBack.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
+        m_btnBack.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
     }
 
     m_nSelectedCount = m_bHasForcedNPC ? 0 : pTable->m_nNumPartyMembers;
@@ -962,8 +960,8 @@ void CSWGuiPartySelection::OnDone(CSWGuiControl* pControl)
 
     if (m_bFromScript != 0)
     {
-        int nNumFilled = 0;
         int nNumForced = 0;
+        int nNumFilled = 0;
         int nNumSelected = 0;
         for (int i = 0; i < 12; i++)
         {
@@ -975,7 +973,7 @@ void CSWGuiPartySelection::OnDone(CSWGuiControl* pControl)
 
         // Nothing to pick from, or the roster is already the forced pair: done is a plain cancel,
         // the same four statements ConfirmPartySelection runs when the box reports accept.
-        if (static_cast<unsigned char>(nNumFilled) == 0 || static_cast<unsigned char>(nNumForced) == 2)
+        if (!static_cast<unsigned char>(nNumFilled) || static_cast<unsigned char>(nNumForced) == 2)
         {
             AcceptParty(0);
             g_pAppManager->m_pClientExoApp->SetInputClass(INPUTCLASS_GAME, 1);
@@ -987,8 +985,10 @@ void CSWGuiPartySelection::OnDone(CSWGuiControl* pControl)
         CSWGuiMessageBox* pBox =
             g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
         pBox->SetAllowCancel(1);
-        pBox->SetMessage((static_cast<unsigned char>(nNumSelected) < 2 && static_cast<unsigned char>(nNumFilled) != 1)
-                             ? STRREF_CONFIRM_SMALL_PARTY : STRREF_CONFIRM_PARTY);
+        if (static_cast<unsigned char>(nNumSelected) < 2 && static_cast<unsigned char>(nNumFilled) != 1)
+            pBox->SetMessage(STRREF_CONFIRM_SMALL_PARTY);
+        else
+            pBox->SetMessage(STRREF_CONFIRM_PARTY);
         pBox->SetCallback(this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPartySelection::ConfirmPartySelection), 0);
         m_pGuiManager->AddPanel(pBox, 1, 1);
@@ -1160,18 +1160,18 @@ void CSWGuiPartySelection::AcceptParty()
         Vector vOffset = pParty->m_members[nMember].m_formationOffset;
         Vector vFollow = pParty->m_members[nMember].m_followPoint;
 
-        if (vFollow.x == 0.0f && vFollow.y == 0.0f && vFollow.z == 0.0f)
-        {
-            vPos = pParty->GetWorldFormationPosition(pPlayer->m_position, vOrientation,
-                                                     nFormationSlot);
-        }
-        else
+        if (!(vFollow.x == 0.0f && vFollow.y == 0.0f && vFollow.z == 0.0f))
         {
             Quaternion qRot(Vector(0.0f, 0.0f, 1.0f),
                             DegToRad(pParty->m_followData.GetPathData(
                                          pParty->m_members[nMember].m_bFollowPointValid)
                                          ->m_fLeaderYaw));
             vPos = vFollow + RotateVector(vOffset, qRot);
+        }
+        else
+        {
+            vPos = pParty->GetWorldFormationPosition(pPlayer->m_position, vOrientation,
+                                                     nFormationSlot);
         }
 
         unsigned long long nObjectId = pTable->SpawnNPC(i, 1, Vector(), Vector(), 1);

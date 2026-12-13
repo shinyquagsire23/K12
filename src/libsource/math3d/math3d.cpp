@@ -143,7 +143,7 @@ float BoxAbovePlane(const Vector& v1, const Vector& v2, const Plane& plane)
     Vector vCorner(plane.normal.x > 0.0f ? v1.x : v2.x,
                    plane.normal.y > 0.0f ? v1.y : v2.y,
                    plane.normal.z > 0.0f ? v1.z : v2.z);
-    return plane.d + (vCorner.x * plane.normal.x + vCorner.y * plane.normal.y + vCorner.z * plane.normal.z);
+    return plane.d + dot(vCorner, plane.normal);
 }
 
 float SphereAbovePlane(const Vector& vSphere, float fRadius, const Plane& plane)
@@ -226,8 +226,6 @@ void Scale(List<Vector>& list, float fScale)
     }
 }
 
-// EFFECTIVE: arm64 22 lines are the two vertex loads' register order; a named `vB` gives 12 there but
-// swaps every armv7 cross-product operand.
 float ComputeArea(List<Vector>& list)
 {
     float fArea = 0.0f;
@@ -238,7 +236,8 @@ float ComputeArea(List<Vector>& list)
         int nCurr = (i + 2) % list.m_count;
         Vector vPrev = list.m_pData[nPrev];
         Vector vA = vPrev - list.m_pData[0];
-        fArea += magnitude(cross(vA, list.m_pData[nCurr] - vPrev)) * 0.5f;
+        Vector vCurr = list.m_pData[nCurr];
+        fArea += magnitude(cross(vA, vCurr - vPrev)) * 0.5f;
     }
     return fArea;
 }
@@ -619,8 +618,6 @@ Quaternion normalize(Quaternion q)
     return q;
 }
 
-// EFFECTIVE: arm64 18 lines (both games) are which of `qTo`'s four loads stays in a callee-saved register;
-// armv7 is exact in both, and the x-first dot loses it.
 Quaternion slerp(Quaternion qFrom, const Quaternion& qTo, float t)
 {
     float fDot = qFrom.w*qTo.w + qFrom.x*qTo.x + qFrom.y*qTo.y + qFrom.z*qTo.z;
@@ -649,10 +646,14 @@ Quaternion slerp(Quaternion qFrom, const Quaternion& qTo, float t)
     qFrom.y *= f0;
     qFrom.z *= f0;
     float f1 = sinf(fT) / fSinTheta;
-    qFrom.w += qTo.w * f1;
-    qFrom.x += qTo.x * f1;
-    qFrom.y += qTo.y * f1;
-    qFrom.z += qTo.z * f1;
+    float fW = qTo.w * f1;
+    float fX = qTo.x * f1;
+    float fY = qTo.y * f1;
+    float fZ = qTo.z * f1;
+    qFrom.w += fW;
+    qFrom.x += fX;
+    qFrom.y += fY;
+    qFrom.z += fZ;
     return qFrom;
 }
 
@@ -889,9 +890,9 @@ unsigned int BoxIntersect(const Vector& a, const Vector& b, const Vector& vMin,
     if ((nOutA & OUTCODE_MIN_X) != 0)
     {
         float t = (vMin.x - a.x) / (b.x - a.x);
-        float fY = t * b.y + (1.0f - t) * a.y;
-        float fZ = t * b.z + (1.0f - t) * a.z;
-        if (fY >= vMin.y && fZ >= vMin.z && fY <= vMax.y && fZ <= vMax.z)
+        float fY = (1.0f - t) * a.y + t * b.y;
+        float fZ = (1.0f - t) * a.z + t * b.z;
+        if (fY >= vMin.y && fY <= vMax.y && fZ >= vMin.z && fZ <= vMax.z)
         {
             *pOut = Vector(vMin.x, fY, fZ);
             return 1;
@@ -900,9 +901,9 @@ unsigned int BoxIntersect(const Vector& a, const Vector& b, const Vector& vMin,
     else if ((nOutA & OUTCODE_MAX_X) != 0)
     {
         float t = (vMax.x - a.x) / (b.x - a.x);
-        float fY = t * b.y + (1.0f - t) * a.y;
-        float fZ = t * b.z + (1.0f - t) * a.z;
-        if (fY >= vMin.y && fZ >= vMin.z && fY <= vMax.y && fZ <= vMax.z)
+        float fY = (1.0f - t) * a.y + t * b.y;
+        float fZ = (1.0f - t) * a.z + t * b.z;
+        if (fY >= vMin.y && fY <= vMax.y && fZ >= vMin.z && fZ <= vMax.z)
         {
             *pOut = Vector(vMax.x, fY, fZ);
             return 2;
@@ -912,9 +913,9 @@ unsigned int BoxIntersect(const Vector& a, const Vector& b, const Vector& vMin,
     if ((nOutA & OUTCODE_MIN_Y) != 0)
     {
         float t = (vMin.y - a.y) / (b.y - a.y);
-        float fX = t * b.x + (1.0f - t) * a.x;
-        float fZ = t * b.z + (1.0f - t) * a.z;
-        if (fX >= vMin.x && fZ >= vMin.z && fX <= vMax.x && fZ <= vMax.z)
+        float fX = (1.0f - t) * a.x + t * b.x;
+        float fZ = (1.0f - t) * a.z + t * b.z;
+        if (fX >= vMin.x && fX <= vMax.x && fZ >= vMin.z && fZ <= vMax.z)
         {
             *pOut = Vector(fX, vMin.y, fZ);
             return 3;
@@ -923,9 +924,9 @@ unsigned int BoxIntersect(const Vector& a, const Vector& b, const Vector& vMin,
     else if ((nOutA & OUTCODE_MAX_Y) != 0)
     {
         float t = (vMax.y - a.y) / (b.y - a.y);
-        float fX = t * b.x + (1.0f - t) * a.x;
-        float fZ = t * b.z + (1.0f - t) * a.z;
-        if (fX >= vMin.x && fZ >= vMin.z && fX <= vMax.x && fZ <= vMax.z)
+        float fX = (1.0f - t) * a.x + t * b.x;
+        float fZ = (1.0f - t) * a.z + t * b.z;
+        if (fX >= vMin.x && fX <= vMax.x && fZ >= vMin.z && fZ <= vMax.z)
         {
             *pOut = Vector(fX, vMax.y, fZ);
             return 4;
@@ -935,8 +936,8 @@ unsigned int BoxIntersect(const Vector& a, const Vector& b, const Vector& vMin,
     if ((nOutA & OUTCODE_MIN_Z) != 0)
     {
         float t = (vMin.z - a.z) / (b.z - a.z);
-        float fY = t * b.y + (1.0f - t) * a.y;
-        float fX = t * b.x + (1.0f - t) * a.x;
+        float fX = (1.0f - t) * a.x + t * b.x;
+        float fY = (1.0f - t) * a.y + t * b.y;
         if (fY >= vMin.y && fY <= vMax.y && fX >= vMin.x && fX <= vMax.x)
         {
             *pOut = Vector(fX, fY, vMin.z);
@@ -946,8 +947,8 @@ unsigned int BoxIntersect(const Vector& a, const Vector& b, const Vector& vMin,
     else if ((nOutA & OUTCODE_MAX_Z) != 0)
     {
         float t = (vMax.z - a.z) / (b.z - a.z);
-        float fY = t * b.y + (1.0f - t) * a.y;
-        float fX = t * b.x + (1.0f - t) * a.x;
+        float fX = (1.0f - t) * a.x + t * b.x;
+        float fY = (1.0f - t) * a.y + t * b.y;
         if (fY >= vMin.y && fY <= vMax.y && fX >= vMin.x && fX <= vMax.x)
         {
             *pOut = Vector(fX, fY, vMax.z);
@@ -973,51 +974,51 @@ unsigned int BoxIntersect(const Vector& a, const Vector& b, const Vector& vMin, 
     if ((nOutA & OUTCODE_MIN_X) != 0)
     {
         float t = (vMin.x - a.x) / (b.x - a.x);
-        float fY = t * b.y + (1.0f - t) * a.y;
-        float fZ = t * b.z + (1.0f - t) * a.z;
-        if (fY >= vMin.y && fZ >= vMin.z && fY <= vMax.y && fZ <= vMax.z)
+        float fY = (1.0f - t) * a.y + t * b.y;
+        float fZ = (1.0f - t) * a.z + t * b.z;
+        if (fY >= vMin.y && fY <= vMax.y && fZ >= vMin.z && fZ <= vMax.z)
             return 1;
     }
     else if ((nOutA & OUTCODE_MAX_X) != 0)
     {
         float t = (vMax.x - a.x) / (b.x - a.x);
-        float fY = t * b.y + (1.0f - t) * a.y;
-        float fZ = t * b.z + (1.0f - t) * a.z;
-        if (fY >= vMin.y && fZ >= vMin.z && fY <= vMax.y && fZ <= vMax.z)
+        float fY = (1.0f - t) * a.y + t * b.y;
+        float fZ = (1.0f - t) * a.z + t * b.z;
+        if (fY >= vMin.y && fY <= vMax.y && fZ >= vMin.z && fZ <= vMax.z)
             return 2;
     }
 
     if ((nOutA & OUTCODE_MIN_Y) != 0)
     {
         float t = (vMin.y - a.y) / (b.y - a.y);
-        float fX = t * b.x + (1.0f - t) * a.x;
-        float fZ = t * b.z + (1.0f - t) * a.z;
-        if (fX >= vMin.x && fZ >= vMin.z && fX <= vMax.x && fZ <= vMax.z)
+        float fX = (1.0f - t) * a.x + t * b.x;
+        float fZ = (1.0f - t) * a.z + t * b.z;
+        if (fX >= vMin.x && fX <= vMax.x && fZ >= vMin.z && fZ <= vMax.z)
             return 3;
     }
     else if ((nOutA & OUTCODE_MAX_Y) != 0)
     {
         float t = (vMax.y - a.y) / (b.y - a.y);
-        float fX = t * b.x + (1.0f - t) * a.x;
-        float fZ = t * b.z + (1.0f - t) * a.z;
-        if (fX >= vMin.x && fZ >= vMin.z && fX <= vMax.x && fZ <= vMax.z)
+        float fX = (1.0f - t) * a.x + t * b.x;
+        float fZ = (1.0f - t) * a.z + t * b.z;
+        if (fX >= vMin.x && fX <= vMax.x && fZ >= vMin.z && fZ <= vMax.z)
             return 4;
     }
 
     if ((nOutA & OUTCODE_MIN_Z) != 0)
     {
         float t = (vMin.z - a.z) / (b.z - a.z);
-        float fY = t * b.y + (1.0f - t) * a.y;
-        float fX = t * b.x + (1.0f - t) * a.x;
-        if (fY >= vMin.y && fX >= vMin.x && fY <= vMax.y && fX <= vMax.x)
+        float fX = (1.0f - t) * a.x + t * b.x;
+        float fY = (1.0f - t) * a.y + t * b.y;
+        if (fY >= vMin.y && fY <= vMax.y && fX >= vMin.x && fX <= vMax.x)
             return 5;
     }
     else if ((nOutA & OUTCODE_MAX_Z) != 0)
     {
         float t = (vMax.z - a.z) / (b.z - a.z);
-        float fY = t * b.y + (1.0f - t) * a.y;
-        float fX = t * b.x + (1.0f - t) * a.x;
-        if (fY >= vMin.y && fX >= vMin.x && fY <= vMax.y && fX <= vMax.x)
+        float fX = (1.0f - t) * a.x + t * b.x;
+        float fY = (1.0f - t) * a.y + t * b.y;
+        if (fY >= vMin.y && fY <= vMax.y && fX >= vMin.x && fX <= vMax.x)
             return 6;
     }
     return 0;
@@ -1133,7 +1134,10 @@ float ClosestDistanceBetweenSegments(const Vector& S1_P0, const Vector& S1_P1,
         sD = (fT < 0.0f || fT > a) ? sD : a;
     }
 
-    sc = fabsf(sN) < static_cast<float>(SMALL_NUM) ? 0.0f : sN / sD;
+    if (fabsf(sN) < static_cast<float>(SMALL_NUM))
+        sc = 0.0f;
+    else
+        sc = sN / sD;
     tc = fabsf(tN) < static_cast<float>(SMALL_NUM) ? 0.0f : tN / tD;
 
     Vector dP = w + u * sc - v * tc;
@@ -1299,8 +1303,8 @@ int IntersectLineSegments2d(const Vector& a, const Vector& b, const Vector& c, c
                             Vector& out)
 {
     float fUx = b.x - a.x;
-    float fUy = b.y - a.y;
     float fVx = d.x - c.x;
+    float fUy = b.y - a.y;
     float fVy = d.y - c.y;
     float fAy = a.y;
     float fCy = c.y;
@@ -1390,8 +1394,6 @@ int IntersectLineSegments2d(const Vector& a, const Vector& b, const Vector& c, c
     return 1;
 }
 
-// EFFECTIVE (K1+K2): s4/s5 and s7/s16 swap between the discriminant/root and two dot-product temporaries;
-// same instructions and operand order, armv7 exact in both games.
 int IntersectCircle2d(const Vector& vCenter, float fRadius, const Vector& vStart,
                       const Vector& vEnd, Vector& vOut1, Vector& vOut2, bool bUnused)
 {
@@ -1400,9 +1402,9 @@ int IntersectCircle2d(const Vector& vCenter, float fRadius, const Vector& vStart
     Vector vToStart = vStart - vCenter;
     float fA = vDir.x * vDir.x + vDir.y * vDir.y + vDir.z * vDir.z;
     float fDot = vDir.x * vToStart.x + vDir.y * vToStart.y + vDir.z * vToStart.z;
+    float fB = 2.0f * fDot;
     float fC = vToStart.x * vToStart.x + vToStart.y * vToStart.y + vToStart.z * vToStart.z
                - fRadius * fRadius;
-    float fB = 2.0f * fDot;
     float fDisc = fB * fB + fA * fC * -4.0f;
     if (fDisc == 0.0f)
     {
@@ -1416,8 +1418,8 @@ int IntersectCircle2d(const Vector& vCenter, float fRadius, const Vector& vStart
     }
     if (fDisc > 0.0f)
     {
-        float fRoot = sqrtf(fDisc);
         float fNegB = -fB;
+        float fRoot = sqrtf(fDisc);
         float fTwoA = 2.0f * fA;
         int nHits = 1;
         float t1 = (fRoot - fB) / fTwoA;

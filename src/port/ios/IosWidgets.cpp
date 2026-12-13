@@ -33,6 +33,7 @@ enum {
 // newlines collapses to two and the trailing ones are trimmed.
 void FilterString(bool bFilterNewline, CExoString& sText, char* pszBuffer, int nBufferSize)
 {
+    char c;
     const char* pSrc = sText.CStr();
     int nOut = 0;
 #if KOTOR1
@@ -57,7 +58,7 @@ void FilterString(bool bFilterNewline, CExoString& sText, char* pszBuffer, int n
     int nRun = 0;
     for (;;)
     {
-        char c = *pSrc;
+        c = *pSrc;
         if (c == 0)
             break;
         if (bFilterNewline)
@@ -109,8 +110,10 @@ void IosControl::DrawTextWithBackground(CAurGUIImage* pImage, char const* pszTex
                                         int n6, int n7, int n8, bool bCenter)
 {
     static float s_fScale = g_SDL_mode.h / 768.0f;
-    int nPadX = static_cast<int>(s_fScale * n2);
-    int nPadY = static_cast<int>(s_fScale * n3);
+    float fPadX = s_fScale * n2;
+    float fPadY = s_fScale * n3;
+    int nPadX = static_cast<int>(fPadX);
+    int nPadY = static_cast<int>(fPadY);
     if (pImage != 0)
     {
         const Vector vTint(-1.0f, -1.0f, -1.0f);
@@ -161,8 +164,8 @@ IosLabel::IosLabel()
 #else
 {
     m_pImage = 0;
-    m_nMaxLines = 12;
     m_nFontSize = 24;
+    m_nMaxLines = 12;
     SetImage(const_cast<char*>("ipho_dialog"));
     m_bFilterNewline = 1;
     m_bCenterText = 1;
@@ -280,14 +283,14 @@ CSWGuiExtent IosDialogReplies::GetContentFrame(int bAbsolute)
 CSWGuiExtent IosDialogReplies::GetReplyExtent(int bAbsolute, int nIndex)
 {
     static float s_fScale = g_SDL_mode.h / 768.0f;
-    CSWGuiExtent extent = GetContentFrame(bAbsolute);
+    const CSWGuiExtent frame = GetContentFrame(bAbsolute);
+    const int nFrameY = frame.y;
     int nScroll = 0;
     if (bAbsolute)
         nScroll = m_nVertScroll;
+    const int nTop = nScroll + nFrameY;
     const int nRowH = static_cast<int>(s_fScale * 72.0f);
-    extent.y = (m_replyLayout.h + nRowH) * nIndex + (nScroll + extent.y);
-    extent.h = nRowH;
-    return extent;
+    return CSWGuiExtent(frame.x, (m_replyLayout.h + nRowH) * nIndex + nTop, frame.w, nRowH);
 }
 
 float IosDialogReplies::GetScrollableHeight()
@@ -337,20 +340,21 @@ CSWGuiExtent IosDialogReplies::GetContentFrame(int bAbsolute)
 CSWGuiExtent IosDialogReplies::GetReplyExtent(int bAbsolute, int nIndex)
 {
     const CSWGuiExtent frame = GetContentFrame(bAbsolute);
+    const int nFrameY = frame.y;
 
     // Only y carries the vertical scroll offset.
     int nScroll = 0;
     if (bAbsolute)
         nScroll = m_nVertScroll;
-    const int nY = frame.y + nScroll;
+    const int nY = nFrameY + nScroll;
 
     const int nColumns = m_nColumns;
-    CSWGuiExtent extent;
-    extent.w = frame.w / nColumns;
-    extent.y = (m_nReplyHeight + m_replyLayout.h) * (nIndex / nColumns) + nY;
-    extent.x = (nIndex % nColumns) * extent.w + frame.x;
-    extent.h = m_nReplyHeight;
-    return extent;
+    const int nCellW = frame.w / nColumns;
+    const int nReplyHeight = m_nReplyHeight;
+    const int nRow = nIndex / nColumns;
+    const int nCol = nIndex % nColumns;
+    const int nRowY = nRow * (nReplyHeight + m_replyLayout.h) + nY;
+    return CSWGuiExtent(nCol * nCellW + frame.x, nRowY, nCellW, nReplyHeight);
 }
 
 // Returns the reply list's total scrollable height, the row pitch times the row count, minus half a
@@ -365,7 +369,7 @@ float IosDialogReplies::GetScrollableHeight()
 // content frame.
 bool IosDialogReplies::EnoughScrollableHeightToScroll()
 {
-    const CSWGuiExtent frame = GetContentFrame(0);
+    const CSWGuiExtent frame = GetContentFrame(1);
     return !(GetScrollableHeight() - static_cast<float>(frame.h) < 20.0f);
 }
 #endif
@@ -422,11 +426,14 @@ void IosDialogReplies::HandleInputEvent(int nType, int nValue)
     const int nReplyBottom = nReplyTop + reply.h;
     const int nWindowTop = -m_nVertScroll;
     const int nWindowBottom = frame.h - m_nVertScroll;
+    const float fWindowBottom = static_cast<float>(nWindowBottom);
+    const float fReplyBottom = static_cast<float>(nReplyBottom);
+    const float fWindowTop = static_cast<float>(nWindowTop);
 
-    if (static_cast<float>(nReplyBottom) - static_cast<float>(nWindowBottom) > 0.0f)
-        m_nVertScroll = static_cast<int>(static_cast<float>(m_nVertScroll) - (static_cast<float>(nReplyBottom) - static_cast<float>(nWindowBottom)));
-    if (static_cast<float>(nWindowTop) - static_cast<float>(nReplyTop) > 0.0f)
-        m_nVertScroll = static_cast<int>((static_cast<float>(nWindowTop) - static_cast<float>(nReplyTop)) + static_cast<float>(m_nVertScroll));
+    if (fReplyBottom - fWindowBottom > 0.0f)
+        m_nVertScroll = static_cast<int>(static_cast<float>(m_nVertScroll) - (fReplyBottom - fWindowBottom));
+    if (fWindowTop - static_cast<float>(nReplyTop) > 0.0f)
+        m_nVertScroll = static_cast<int>((fWindowTop - static_cast<float>(nReplyTop)) + static_cast<float>(m_nVertScroll));
 
     ClampVertScroll();
 }
@@ -443,12 +450,11 @@ void IosDialogReplies::HandleInputEvent(int nType, int nValue)
         nRowDelta = s_nReplyRowDelta[nType - INPUTEVENT_GUI_DPAD_LEFT];
         nLineDelta = s_nReplyLineDelta[nType - INPUTEVENT_GUI_DPAD_LEFT];
     }
+    const int nCount = m_aReplies.m_count;
     if (nRowDelta == 0 && nLineDelta == 0)
         return;
 
-    const int nCount = m_aReplies.m_count;
-    const int nLastIndex = nCount - 2;
-    if (nLastIndex < 0)
+    if (nCount < 2)
         return;
 
     if (m_nColumns == 1)
@@ -478,18 +484,16 @@ void IosDialogReplies::HandleInputEvent(int nType, int nValue)
             const int nRows = (nCount + m_nColumns - 1) / m_nColumns;
             const int nOld = m_nSelectedReply;
             const int nRow = nOld / m_nColumns + nRowDelta;
+            const int nOddCount = nCount & 1;
             m_nSelectedReply = nOld + m_nColumns * nRowDelta;
             if ((nOld & 1) != 0)
             {
                 if (nRow < 0)
                 {
-                    if ((nCount & 1) != 0)
-                        m_nSelectedReply = nCount - 1;
-                    else
-                        m_nSelectedReply = nLastIndex;
+                    m_nSelectedReply = (nOddCount != 0) ? nCount - 1 : nCount - 2;
                 }
-                else if (((nCount & 1) != 0 && nRow >= nRows - 1) ||
-                         ((nCount & 1) == 0 && nRow >= nRows))
+                else if ((nOddCount != 0 && nRow >= nRows - 1) ||
+                         (nRow >= nRows && !nOddCount))
                     m_nSelectedReply = 0;
             }
             else
@@ -498,8 +502,8 @@ void IosDialogReplies::HandleInputEvent(int nType, int nValue)
                     m_nSelectedReply = 1;
                 else if (nRow < 0)
                 {
-                    if ((nCount & 1) != 0)
-                        m_nSelectedReply = nLastIndex;
+                    if (nOddCount != 0)
+                        m_nSelectedReply = nCount - 2;
                     else
                         m_nSelectedReply = nCount - 1;
                 }
@@ -511,16 +515,19 @@ void IosDialogReplies::HandleInputEvent(int nType, int nValue)
     s_iosJoystickReplySelection = m_nSelectedReply;
 
     const CSWGuiExtent frame = GetContentFrame(0);
-    const CSWGuiExtent reply = GetReplyExtent(0, m_nSelectedReply);
-    const int nReplyTop = reply.y - frame.y;
-    const int nReplyBottom = nReplyTop + reply.h;
+    CSWGuiExtent reply = GetReplyExtent(0, m_nSelectedReply);
+    reply.y -= frame.y;
+    const int nReplyBottom = reply.y + reply.h;
     const int nWindowTop = -m_nVertScroll;
     const int nWindowBottom = frame.h - m_nVertScroll;
+    const float fWindowBottom = static_cast<float>(nWindowBottom);
+    const float fReplyBottom = static_cast<float>(nReplyBottom);
+    const float fWindowTop = static_cast<float>(nWindowTop);
 
-    if (static_cast<float>(nReplyBottom) - static_cast<float>(nWindowBottom) > 0.0f)
-        m_nVertScroll = static_cast<int>(static_cast<float>(m_nVertScroll) - (static_cast<float>(nReplyBottom) - static_cast<float>(nWindowBottom)));
-    if (static_cast<float>(nWindowTop) - static_cast<float>(nReplyTop) > 0.0f)
-        m_nVertScroll = static_cast<int>((static_cast<float>(nWindowTop) - static_cast<float>(nReplyTop)) + static_cast<float>(m_nVertScroll));
+    if (fReplyBottom - fWindowBottom > 0.0f)
+        m_nVertScroll = static_cast<int>(static_cast<float>(m_nVertScroll) - (fReplyBottom - fWindowBottom));
+    if (fWindowTop - static_cast<float>(reply.y) > 0.0f)
+        m_nVertScroll = static_cast<int>((fWindowTop - static_cast<float>(reply.y)) + static_cast<float>(m_nVertScroll));
 
     ClampVertScroll();
 }
@@ -672,8 +679,9 @@ void IosDialogReplies::Draw(float fAlpha)
             const int nX = nIdx % m_nColumns * nCellW + frame.x;
             const int nY = (nReplyHeight + m_replyLayout.h) * (nIdx / m_nColumns)
                            + (m_nVertScroll + frame.y);
-            CAurGUIImageInternal* pArrow =
-                (i == m_nSelectedReply) ? m_pReplyDownImage : m_pReplyUpImage;
+            CAurGUIImageInternal* pArrow = m_pReplyUpImage;
+            if (i == m_nSelectedReply)
+                pArrow = m_pReplyDownImage;
             const char* pszText = m_aReplies[static_cast<int>(i)].CStr();
 
             DrawTextWithBackground(pArrow, pszText, m_nFontSize,
@@ -749,7 +757,6 @@ int IosDialogReplies::HandleMouseCapturedMovement(int nDx, int nDy)
     static_cast<CSWGuiPanel*>(m_pContainer)->GetLocalMouseCoords(&nUnusedX, &nMouseY);
 
     const int nPrevY = m_nLastTouchY;
-#if KOTOR1
     const int nY = nMouseY;
     m_nLastTouchY = nY;
 
@@ -762,19 +769,6 @@ int IosDialogReplies::HandleMouseCapturedMovement(int nDx, int nDy)
     const int nPrevScroll = m_nVertScroll;
     if (EnoughScrollableHeightToScroll())
         m_nVertScroll += nY - nPrevY;
-#else
-    const int nPrevScroll = m_nVertScroll;
-    m_nLastTouchY = nMouseY;
-
-    int nDelta = nMouseY - m_nTouchStartY;
-    if (nDelta < 0)
-        nDelta = -nDelta;
-    if (nDelta >= 11)
-        m_nSelectedReply = -1;
-
-    if (EnoughScrollableHeightToScroll())
-        m_nVertScroll = nPrevScroll + (nMouseY - nPrevY);
-#endif
 
     ClampVertScroll();
 
@@ -818,7 +812,7 @@ void IosDialogReplies::SetImages(char* pBackground, char* pScrollbar, char* pUp,
         m_bIpadLayout = 1;
     else
         m_bIpadLayout = 0;
-    m_bNoBackground = (pBackground == 0);
+    m_bNoBackground = (!pBackground);
 #endif
 
     delete m_pBackgroundImage;
@@ -866,8 +860,8 @@ IosDialogReplies::~IosDialogReplies()
 void IosDialogReplies::SetReplies(CExoArrayList<CExoString> aReplies)
 {
     int i;
-    m_fCursorFadePhase = 0.0f;
     m_nConfirmedReply = -1;
+    m_fCursorFadePhase = 0.0f;
     m_nSelectedReply = -1;
     if (ASLPlat_IsControllerPlugged() || SDL_IsChromebook())
         m_nSelectedReply = 0;
@@ -917,11 +911,6 @@ void IosDialogReplies::SetReplies(CExoArrayList<CExoString> aReplies, float fSca
 // Seeds the row pitch and column count, clears the reply state and loads the four stock images.
 IosDialogReplies::IosDialogReplies()
 {
-    m_replyLayout.h = 11;
-#if !KOTOR1
-    m_nReplyHeight = 72;
-    m_nColumns = 2;
-#endif
     m_nConfirmedReply = -1;
     m_nSelectedReply = -1;
     m_nTouchStartX = 0;
@@ -929,10 +918,18 @@ IosDialogReplies::IosDialogReplies()
     m_nVertScroll = 0;
     m_fCursorFadePhase = 0;
     m_bCursorShown = 0;
+    m_replyLayout.w = 0;
+    m_replyLayout.y = 0;
+    m_replyLayout.x = 0;
     m_pBackgroundImage = 0;
     m_pScrollbarImage = 0;
     m_pReplyUpImage = 0;
     m_pReplyDownImage = 0;
+    m_replyLayout.h = 11;
+#if !KOTOR1
+    m_nReplyHeight = 72;
+    m_nColumns = 2;
+#endif
     SetImages(const_cast<char*>("ipho_responsebg"), const_cast<char*>("ipho_scrollbar"), const_cast<char*>("ipho_resup"), const_cast<char*>("ipho_resdown"));
 }
 
@@ -951,16 +948,9 @@ void IosDialogReplies::HandleLMouseDown()
     for (i = 0; i < m_aReplies.m_count; i++)
     {
         const CSWGuiExtent reply = GetReplyExtent(1, i);
-#if KOTOR1
-        // K1 tests x first; K2 tests y first.
         if (nMouseX >= reply.x && nMouseY >= reply.y &&
-            nMouseX <= reply.x + reply.w && nMouseY <= reply.y + reply.h)
+            nMouseX <= reply.w + reply.x && nMouseY <= reply.y + reply.h)
             m_nSelectedReply = i;
-#else
-        if (nMouseY >= reply.y && nMouseX >= reply.x &&
-            nMouseY <= reply.y + reply.h && nMouseX <= reply.x + reply.w)
-            m_nSelectedReply = i;
-#endif
     }
 
     g_pGuiMan->CaptureMouse(this, 1);

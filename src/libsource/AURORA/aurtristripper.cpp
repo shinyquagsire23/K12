@@ -526,6 +526,7 @@ void NvStripifier::RemoveSmallStrips(NvStripInfoVec& allStrips, NvStripInfoVec& 
                                      NvFaceInfoVec& faceList)
 {
     unsigned int i;
+    unsigned int j;
     faceList.clear();
     allBigStrips.clear();  // make sure these are empty
     NvFaceInfoVec tempFaceList;
@@ -533,7 +534,7 @@ void NvStripifier::RemoveSmallStrips(NvStripInfoVec& allStrips, NvStripInfoVec& 
     for (i = 0; i < allStrips.size(); i++) {
         if (static_cast<int>(allStrips[i]->m_faces.size()) < minStripLength) {
             // strip is too small, add faces to faceList
-            for (unsigned int j = 0; j < allStrips[i]->m_faces.size(); j++)
+            for (j = 0; j < allStrips[i]->m_faces.size(); j++)
                 tempFaceList.push_back(allStrips[i]->m_faces[j]);
 
             // and free memory

@@ -175,10 +175,10 @@ CGuiInGame::CGuiInGame()
     m_pCombatMessageBuffer = new CGuiInGameMessage[MESSAGE_BUFFER_SIZE];
 #endif
 
-    m_dialogParticipantIdA = OBJECT_INVALID;
     m_dialogParticipantIdB = OBJECT_INVALID;
-    m_journalFlags.bShowDoneQuests = 0;
+    m_dialogParticipantIdA = OBJECT_INVALID;
     m_nAbilitiesMode = 0;
+    m_journalFlags.bShowDoneQuests = 0;
     m_nInventoryFilter = 0;
     m_nMessageDisplay = 0;
 
@@ -1264,19 +1264,21 @@ CExoString CGuiInGame::DialogNodeSpanningTextParse(const CExoString& text)
     // tells the two apart.
     for (;;) {
         char c = buf[i];
-        if (c == '#') {
+        if (c != '#') {
+            if (c == '\0') {
+                goto finish;
+            } else if (buf[i + 1] != '\0') {
+                i = i + 1;
+                continue;
+            }
+        } else {
             if (buf[i + 1] != '#' && buf[i + 1] != '\0') {
                 i = i + 1;
                 continue;
             }
-        } else if (c == '\0') {
-            goto finish;
-        } else if (buf[i + 1] != '\0') {
-            i = i + 1;
-            continue;
         }
 
-        if (i == 0 && buf[1] != '\0') {
+        if (buf[1] != '\0' && i == 0) {
             goto abandonParse;
         }
 
@@ -1686,7 +1688,8 @@ void CGuiInGame::SetDialogAnimationData(unsigned int index, unsigned long long d
 // Reconciles this frame's animated objects with the previous frame's.
 void CGuiInGame::SetDialogAnimations()
 {
-    for (int i = 0; i < 3; i++) {
+    int i;
+    for (i = 0; i < 3; i++) {
         CGameObject* pObj = g_pAppManager->m_pClientExoApp->GetGameObject(m_paLastPartyCharacterIds[i]);
         if (pObj != 0 && pObj->AsSWCCreature() != 0) {
             CSWCCreature* pCreature = static_cast<CSWCCreature*>(pObj->AsSWCCreature());
@@ -1695,9 +1698,9 @@ void CGuiInGame::SetDialogAnimations()
         }
     }
 
-    int bFoundParticipantB = 0;
     int bFoundParticipantA = 0;
-    for (int i = 0; i < static_cast<int>(m_lastDialogAnimCount); i++) {
+    int bFoundParticipantB = 0;
+    for (i = 0; i < static_cast<int>(m_lastDialogAnimCount); i++) {
         unsigned long long objId = m_paLastDialogAnimData[i];
         CGameObject* pGameObj = g_pAppManager->m_pClientExoApp->GetGameObject(objId);
         if (pGameObj == 0) continue;
@@ -1928,7 +1931,7 @@ void CGuiInGame::SetDialogAnimations()
         }
     }
 
-    for (int i = 0; i < 3; i++) {
+    for (i = 0; i < 3; i++) {
         CSWCCreature* pChar = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(i);
         if (pChar == 0) {
             m_paLastPartyCharacterIds[i] = OBJECT_INVALID;
@@ -2547,7 +2550,6 @@ bool CGuiInGame::HandleDialogReplyChosen(unsigned int a1, unsigned int a2, unsig
 // store to the join where the images keep it in each arm; the stores and their values are the images'.
 void CGuiInGame::HandleDialogSelection(int index, int hasText)
 {
-    int i;
     m_dialogSelectionActive = 0;
     if (index == -2) {
         CloseDialog();
@@ -2574,7 +2576,7 @@ void CGuiInGame::HandleDialogSelection(int index, int hasText)
     if (hasText != 0)
         InitializeDialogAnimationData(m_paReplyFlags[index]);
 
-    for (i = 0; i < static_cast<int>(m_paReplyFlags[index]); i++)
+    for (int i = 0; i < static_cast<int>(m_paReplyFlags[index]); i++)
         SetDialogAnimationData(i, static_cast<unsigned long long*>(m_paReplyAnimObjectIds[index])[i],
                                static_cast<unsigned short*>(m_paReplyAnimations[index])[i]);
 
@@ -2589,13 +2591,13 @@ void CGuiInGame::HandleDialogSelection(int index, int hasText)
         UnlockDialogParticipantOrientations();
 
         uint64_t oidListener = m_paReplyListenerIds[index];
-        if (oidListener == OBJECT_INVALID) {
-            m_oidPrevDialogParticipantB = m_dialogParticipantIdB;
-            m_dialogParticipantIdB = m_dialogParticipantIdA;
-        } else {
+        if (oidListener != OBJECT_INVALID) {
             uint64_t oldB = m_dialogParticipantIdB;
             m_dialogParticipantIdB = oidListener;
             m_oidPrevDialogParticipantB = oldB;
+        } else {
+            m_oidPrevDialogParticipantB = m_dialogParticipantIdB;
+            m_dialogParticipantIdB = m_dialogParticipantIdA;
         }
         m_oidPrevDialogParticipantA = m_dialogParticipantIdA;
         m_dialogParticipantIdA = m_oidDialogPlayer;
@@ -2695,17 +2697,17 @@ bool CGuiInGame::HandleDialogEntry(unsigned int a1, unsigned long long objIdA, u
             m_dialogParticipantIdB = objIdD;
         }
     } else {
-        if (objIdB != OBJECT_INVALID) {
-            unsigned long long oldB = m_dialogParticipantIdB;
-            m_dialogParticipantIdB = objIdB;
-            m_oidPrevDialogParticipantB = oldB;
-        } else {
+        if (objIdB == OBJECT_INVALID) {
             m_oidPrevDialogParticipantB = m_dialogParticipantIdB;
             if (m_dialogParticipantIdA != objIdC) {
                 m_dialogParticipantIdB = m_dialogParticipantIdA;
             } else {
                 m_dialogParticipantIdB = objIdD;
             }
+        } else {
+            unsigned long long oldB = m_dialogParticipantIdB;
+            m_dialogParticipantIdB = objIdB;
+            m_oidPrevDialogParticipantB = oldB;
         }
     }
     m_oidPrevDialogParticipantA = m_dialogParticipantIdA;
@@ -2715,10 +2717,10 @@ bool CGuiInGame::HandleDialogEntry(unsigned int a1, unsigned long long objIdA, u
 
     if (letterboxFadeType != 0) {
         int flag;
-        if (letterboxFadeType == 4 || letterboxFadeType == 1) {
-            flag = 0;
-        } else {
+        if (!(letterboxFadeType == 4 || letterboxFadeType == 1)) {
             flag = 1;
+        } else {
+            flag = 0;
         }
         SetDialogFade(flag, fadeB, fadeC, fadePos);
     }
@@ -2780,15 +2782,7 @@ void CGuiInGame::SetShotFromScript(int charId, int effectFlag)
 {
     if (m_nGlobalDialogState == 0) return;
 
-    if (m_pActiveDialogPanel == m_pDialogComputerPanel) {
-        if (m_bDialogCameraSet == 0) InitializeShotCamera();
-        SetComputerCameraShot(charId, m_nWaitFlags, effectFlag);
-#if !KOTOR1  // K1 has no ApplyCameraShot after the computer shot
-        CSWCModule* pModule = g_pAppManager->m_pClientExoApp->GetModule();
-        CSWBehaviorCameraDialog* pDialog = static_cast<CSWBehaviorCameraDialog*>(pModule->m_pCamera->GetBehavior(BEHAVIOR_CAMERA_DIALOG));
-        pDialog->ApplyCameraShot();
-#endif
-    } else {
+    if (m_pActiveDialogPanel != m_pDialogComputerPanel) {
         CSWCModule* pModule = g_pAppManager->m_pClientExoApp->GetModule();
         CSWBehaviorCameraDialog* pDialog = static_cast<CSWBehaviorCameraDialog*>(pModule->m_pCamera->GetBehavior(BEHAVIOR_CAMERA_DIALOG));
         if (pDialog != 0) {
@@ -2813,8 +2807,8 @@ void CGuiInGame::SetShotFromScript(int charId, int effectFlag)
                 float fD = cam.m_d;
                 pDialog->SetShot(6, pos, rot, fC);
 
-                m_lastShotPos = pos;
                 m_lastShotValid = 1;
+                m_lastShotPos = pos;
                 m_lastShotD = fD;
 
                 if (static_cast<unsigned int>(effectFlag) < static_cast<unsigned int>(VIDEO_EFFECT_NONE_NO_CAPTION)) {
@@ -2822,6 +2816,14 @@ void CGuiInGame::SetShotFromScript(int charId, int effectFlag)
                 }
             }
         }
+    } else {
+        if (m_bDialogCameraSet == 0) InitializeShotCamera();
+        SetComputerCameraShot(charId, m_nWaitFlags, effectFlag);
+#if !KOTOR1  // K1 has no ApplyCameraShot after the computer shot
+        CSWCModule* pModule = g_pAppManager->m_pClientExoApp->GetModule();
+        CSWBehaviorCameraDialog* pDialog = static_cast<CSWBehaviorCameraDialog*>(pModule->m_pCamera->GetBehavior(BEHAVIOR_CAMERA_DIALOG));
+        pDialog->ApplyCameraShot();
+#endif
     }
 }
 
@@ -2856,12 +2858,16 @@ void CGuiInGame::SetComputerCameraShot(int charId, unsigned int arg, int effectF
                 break;
             }
         }
-        Vector pos;
         Quaternion rot;
         float fC, fD;
+        float fX;
+        float fY;
+        float fZ;
         if (bFound) {
             CGuiPlaceableCamera& cam = m_placeableCameras[idx];
-            pos = { cam.m_position.x, cam.m_position.y, cam.m_position.z + cam.m_b };
+            fX = cam.m_position.x;
+            fY = cam.m_position.y;
+            fZ = cam.m_position.z + cam.m_b;
             rot = cam.m_rotation;
             float fYaw = Yaw(rot);
             float fPitch = Pitch(rot) + cam.m_a;
@@ -2870,10 +2876,13 @@ void CGuiInGame::SetComputerCameraShot(int charId, unsigned int arg, int effectF
             fC = cam.m_c;
             fD = cam.m_d;
         } else {
-            pos = { 0.0f, 0.0f, 0.0f };
+            fX = 0.0f;
+            fY = 0.0f;
+            fZ = 0.0f;
             fC = 55.0f;
             fD = 0.0f;
         }
+        Vector pos = { fX, fY, fZ };
         pDialog->SetShot(6, pos, rot, fC);
 
         m_lastShotPos = pos;
@@ -3728,11 +3737,11 @@ int CGuiInGame::IsOnDialogNonDependantList(const CExoString& text)
     void* pData = m_dialogNonDependantList.m_pInternal->m_pHead ? m_dialogNonDependantList.m_pInternal->m_pHead->m_pData : 0;
     CExoLinkedListNode* pos = m_dialogNonDependantList.m_pInternal->m_pHead;
     if (pos == 0) return false;
-    do {
+    while (pos != 0) {
         const char* str = static_cast<CExoString*>(pData)->CStr();
         if (text.CompareNoCase(str) != 0) return true;
         pData = m_dialogNonDependantList.GetNext(pos);
-    } while (pos != 0);
+    }
     return false;
 }
 
@@ -4518,11 +4527,9 @@ bool CGuiInGame::IsDialogStuntAnimation(unsigned short anim)
     return static_cast<unsigned short>(anim - STUNT_ANIM_FIREFORGET_FIRST) < STUNT_ANIM_SPAN;
 }
 
-// EFFECTIVE (K1): the first `return false` is laid out inline in ours and out of line (sharing the
-// GetINTEntry failures' exit) in K1; same tests and calls, armv7 -O3 exact.
 bool CGuiInGame::IsOverlayDialogAnimation(unsigned short anim)
 {
-    if (static_cast<unsigned short>(anim >> 4) < DIALOG_ANIM_2DA_BASE / 16) {
+    if (!(anim >= DIALOG_ANIM_2DA_BASE)) {
         return false;
     }
 
@@ -4724,65 +4731,7 @@ void CGuiInGame::UpdateShotCamera(unsigned int nShotType, int nCharId, float fC,
     if (nShotType != 5) {
         CSWBehaviorCameraDialog* pBehavior = static_cast<CSWBehaviorCameraDialog*>(
             g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->GetBehavior(BEHAVIOR_CAMERA_DIALOG));
-        if (nShotType == 6) {
-            if (pBehavior != 0) {
-                int i;
-                bool bFound = false;
-                for (i = 0; i < m_placeableCameraCount; i++) {
-                    if (m_placeableCameras[i].m_charId == nCharId) {
-                        bFound = true;
-                        break;
-                    }
-                }
-                Vector vPos;
-                Quaternion qRot;
-                float fShotF;
-                float fLastD;
-                if (bFound) {
-                    CGuiPlaceableCamera* pCam = &m_placeableCameras[i];
-                    vPos = pCam->m_position;
-                    vPos.z += pCam->m_b;
-                    qRot = pCam->m_rotation;
-                    qRot = YawPitchRoll(Yaw(qRot), Pitch(qRot) + pCam->m_a, Roll(qRot));
-                    fShotF = pCam->m_c;
-                    fLastD = pCam->m_d;
-                } else {
-                    vPos.x = 0.0f;
-                    vPos.y = 0.0f;
-                    vPos.z = 0.0f;
-                    fShotF = 55.0f;
-                    fLastD = 0.0f;
-                }
-#if !KOTOR1  // K1 has no Aspyr camera hacks
-                if (!IsGameModded() && AspyrHackCarthDialog) {
-                    vPos.x += 2.0f;
-                    vPos.y += -6.0f;
-                    vPos.z += 0.5f;
-                    qRot = YawPitchRoll(Yaw(qRot) + 110.0f, Pitch(qRot), Roll(qRot));
-                }
-#endif
-                pBehavior->SetShot(6, vPos, qRot, fShotF);
-                m_lastShotValid = 1;
-                m_lastShotPos = vPos;
-                m_lastShotD = fLastD;
-#if KOTOR1  // K1: a placeable shot only turns the video effect on
-                if (static_cast<unsigned int>(nVideoEffect) < static_cast<unsigned int>(VIDEO_EFFECT_NONE_NO_CAPTION)) {
-                    g_pAppManager->m_pClientExoApp->EnableVideoEffect(nVideoEffect);
-                }
-#ifdef K2_FIX_ENGINE_BUGS
-                else {
-                    g_pAppManager->m_pClientExoApp->DisableVideoEffect();
-                }
-#endif
-#else
-                if (static_cast<unsigned int>(nVideoEffect) < static_cast<unsigned int>(VIDEO_EFFECT_NONE_NO_CAPTION)) {
-                    g_pAppManager->m_pClientExoApp->EnableVideoEffect(nVideoEffect);
-                } else if (m_bScriptVideoEffect == 0) {
-                    g_pAppManager->m_pClientExoApp->DisableVideoEffect();
-                }
-#endif
-            }
-        } else {
+        if (!(nShotType == 6)) {
             if (pBehavior != 0) {
                 float fRange = 0.0f;
                 if (nShotType == 1) {
@@ -4893,6 +4842,64 @@ void CGuiInGame::UpdateShotCamera(unsigned int nShotType, int nCharId, float fC,
                 }
 #endif
             }
+        } else {
+            if (pBehavior != 0) {
+                int i;
+                bool bFound = false;
+                for (i = 0; i < m_placeableCameraCount; i++) {
+                    if (m_placeableCameras[i].m_charId == nCharId) {
+                        bFound = true;
+                        break;
+                    }
+                }
+                Vector vPos;
+                Quaternion qRot;
+                float fShotF;
+                float fLastD;
+                if (bFound) {
+                    CGuiPlaceableCamera* pCam = &m_placeableCameras[i];
+                    vPos = pCam->m_position;
+                    vPos.z += pCam->m_b;
+                    qRot = pCam->m_rotation;
+                    qRot = YawPitchRoll(Yaw(qRot), Pitch(qRot) + pCam->m_a, Roll(qRot));
+                    fShotF = pCam->m_c;
+                    fLastD = pCam->m_d;
+                } else {
+                    vPos.x = 0.0f;
+                    vPos.y = 0.0f;
+                    vPos.z = 0.0f;
+                    fShotF = 55.0f;
+                    fLastD = 0.0f;
+                }
+#if !KOTOR1  // K1 has no Aspyr camera hacks
+                if (!IsGameModded() && AspyrHackCarthDialog) {
+                    vPos.x += 2.0f;
+                    vPos.y += -6.0f;
+                    vPos.z += 0.5f;
+                    qRot = YawPitchRoll(Yaw(qRot) + 110.0f, Pitch(qRot), Roll(qRot));
+                }
+#endif
+                pBehavior->SetShot(6, vPos, qRot, fShotF);
+                m_lastShotValid = 1;
+                m_lastShotPos = vPos;
+                m_lastShotD = fLastD;
+#if KOTOR1  // K1: a placeable shot only turns the video effect on
+                if (static_cast<unsigned int>(nVideoEffect) < static_cast<unsigned int>(VIDEO_EFFECT_NONE_NO_CAPTION)) {
+                    g_pAppManager->m_pClientExoApp->EnableVideoEffect(nVideoEffect);
+                }
+#ifdef K2_FIX_ENGINE_BUGS
+                else {
+                    g_pAppManager->m_pClientExoApp->DisableVideoEffect();
+                }
+#endif
+#else
+                if (static_cast<unsigned int>(nVideoEffect) < static_cast<unsigned int>(VIDEO_EFFECT_NONE_NO_CAPTION)) {
+                    g_pAppManager->m_pClientExoApp->EnableVideoEffect(nVideoEffect);
+                } else if (m_bScriptVideoEffect == 0) {
+                    g_pAppManager->m_pClientExoApp->DisableVideoEffect();
+                }
+#endif
+            }
         }
     }
 
@@ -4903,6 +4910,7 @@ void CGuiInGame::UpdateShotCamera(unsigned int nShotType, int nCharId, float fC,
 // Loads the first valid quicksave slot listed in the save list.
 void CGuiInGame::DoQuickLoad()
 {
+    CSWGuiSaveLoadEntry* pEntry;
     CExoArrayList<CExoString> fileList;
     CExoString unused;
 
@@ -4916,7 +4924,7 @@ void CGuiInGame::DoQuickLoad()
         g_pExoResMan->CleanDirectory(CExoString("TEMP:"), 0, 0);
 
     for (int i = 0; i < fileList.m_count; i++) {
-        CSWGuiSaveLoadEntry* pEntry = new CSWGuiSaveLoadEntry();
+        pEntry = new CSWGuiSaveLoadEntry();
         pEntry->LoadData(fileList.m_pArray[i]);
         if (pEntry->m_nSaveSlot != 0) {
             delete pEntry;
@@ -4931,53 +4939,53 @@ void CGuiInGame::DoQuickLoad()
         g_pAppManager->m_pClientExoApp->BusyWaitMuteSound();
         CClientExoApp* pClientExoApp = g_pAppManager->m_pClientExoApp;
 
-        if (pEntry->m_bLiveContent == 0 || g_bEnableLiveContentIgnore != 0) {
-            CSWPartyTable::ResetCurrentSessionStartTime();
-            g_pAppManager->m_pClientExoApp->GetInGameGui()->m_unpauseableRefCount += 1;
-            pClientExoApp->SetLoadScreenByModuleName(pEntry->m_moduleName);
-            pClientExoApp->SetLoadMusic(CExoString(""));
-#if KOTOR1  // K1: the three-argument ShowLoadScreen
-            pClientExoApp->ShowLoadScreen(0, 1, 0);
-#else
-            pClientExoApp->ShowLoadScreen(0, 1, 0, 1);
-#endif
-            pClientExoApp->SetGamePlayHint(pEntry->m_gamePlayHint);
-#if KOTOR1  // K1: one story hint
-            pClientExoApp->SetStoryHint(pEntry->m_storyHints[0]);
-#else
-            for (int i = 0; i < 10; i++)
-                pClientExoApp->SetStoryHint(pEntry->m_storyHints[i], static_cast<unsigned char>(i));
-#endif
-#if KOTOR1  // K1: the hint is drawn for an empty module name
-            pClientExoApp->SetLoadScreenHint(
-                pClientExoApp->GetNextLoadScreenHintSTRREF(CExoString(""), 2));
-#else
-            pClientExoApp->SetLoadScreenHint(
-                pClientExoApp->GetNextLoadScreenHintSTRREF(pEntry->m_moduleName, 2));
-#endif
-            pClientExoApp->SetLoadScreenHintUpdateTimer(0);
-            UnpackQuickSaveGame(pEntry->m_nSaveSlot, pEntry->m_saveName);
-            while (m_pGuiManager->m_modalPanels.m_count != 0)
-                m_pGuiManager->PopModalPanel();
-            pClientExoApp->GetInGameGui()->HideSWInGameGui(1);
-            g_pAppManager->m_pServerExoApp->SetLoadFromSaveGame(1);
-            g_pAppManager->m_pClientExoApp->SendLoadGameRequest(pEntry->m_nSaveSlot,
-                                                                pEntry->m_saveName,
-                                                                pEntry->m_moduleName);
-            delete pEntry;
+        if (!(pEntry->m_bLiveContent == 0 || g_bEnableLiveContentIgnore != 0))
+        {
+            CSWGuiMessageBox* pBox =
+                pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
+            pBox->SetAllowCancel(0);
+            pBox->SetCallback(0, 0, 0);
+            CExoString text;
+            text = g_pTlkTable->GetSimpleString(0);
+            g_pTlkTable->SetCustomToken(0, pEntry->m_sTokenValue);
+            g_pTlkTable->ParseStr(text);
+            pBox->SetMessage(text);
+            m_pGuiManager->AddPanel(pBox, 1, 1);
             return;
         }
-
-        CSWGuiMessageBox* pBox =
-            pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
-        pBox->SetAllowCancel(0);
-        pBox->SetCallback(0, 0, 0);
-        CExoString text;
-        text = g_pTlkTable->GetSimpleString(0);
-        g_pTlkTable->SetCustomToken(0, pEntry->m_sTokenValue);
-        g_pTlkTable->ParseStr(text);
-        pBox->SetMessage(text);
-        m_pGuiManager->AddPanel(pBox, 1, 1);
+        CSWPartyTable::ResetCurrentSessionStartTime();
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->m_unpauseableRefCount += 1;
+        pClientExoApp->SetLoadScreenByModuleName(pEntry->m_moduleName);
+        pClientExoApp->SetLoadMusic(CExoString(""));
+#if KOTOR1  // K1: the three-argument ShowLoadScreen
+        pClientExoApp->ShowLoadScreen(0, 1, 0);
+#else
+        pClientExoApp->ShowLoadScreen(0, 1, 0, 1);
+#endif
+        pClientExoApp->SetGamePlayHint(pEntry->m_gamePlayHint);
+#if KOTOR1  // K1: one story hint
+        pClientExoApp->SetStoryHint(pEntry->m_storyHints[0]);
+#else
+        for (int i = 0; i < 10; i++)
+            pClientExoApp->SetStoryHint(pEntry->m_storyHints[i], static_cast<unsigned char>(i));
+#endif
+#if KOTOR1  // K1: the hint is drawn for an empty module name
+        pClientExoApp->SetLoadScreenHint(
+            pClientExoApp->GetNextLoadScreenHintSTRREF(CExoString(""), 2));
+#else
+        pClientExoApp->SetLoadScreenHint(
+            pClientExoApp->GetNextLoadScreenHintSTRREF(pEntry->m_moduleName, 2));
+#endif
+        pClientExoApp->SetLoadScreenHintUpdateTimer(0);
+        UnpackQuickSaveGame(pEntry->m_nSaveSlot, pEntry->m_saveName);
+        while (m_pGuiManager->m_modalPanels.m_count != 0)
+            m_pGuiManager->PopModalPanel();
+        pClientExoApp->GetInGameGui()->HideSWInGameGui(1);
+        g_pAppManager->m_pServerExoApp->SetLoadFromSaveGame(1);
+        g_pAppManager->m_pClientExoApp->SendLoadGameRequest(pEntry->m_nSaveSlot,
+                                                            pEntry->m_saveName,
+                                                            pEntry->m_moduleName);
+        delete pEntry;
         return;
     }
 
@@ -5143,7 +5151,7 @@ void CGuiInGame::ShowPartySelection(const CExoString& text, int a, int forceNpc1
     static_cast<CSWGuiPartySelection*>(m_pMessagesPanel)->m_sExitScript = text;
     static_cast<CSWGuiPartySelection*>(m_pMessagesPanel)->m_bFromScript = a;
     static_cast<CSWGuiPartySelection*>(m_pMessagesPanel)->SetForcedNPC(forceNpc1, forceNpc2);
-    static_cast<CSWGuiPartySelection*>(m_pMessagesPanel)->m_nReturnInputClass = (a == 0) << 1;
+    static_cast<CSWGuiPartySelection*>(m_pMessagesPanel)->m_nReturnInputClass = (!a) << 1;
     m_pGuiManager->AddPanel(m_pMessagesPanel, 3, 1);
     g_pAppManager->m_pClientExoApp->SetInputClass(INPUTCLASS_GUI, 1);
 }

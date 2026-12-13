@@ -1049,6 +1049,7 @@ bool CSWGuiSaveLoad::CopyGameToFutureGame(unsigned int a, const CExoString& b)
 
 void CSWGuiSaveLoad::WriteGame(const CExoString& sModule)
 {
+    CSWPartyTable* pPartyTable;
     CSWGuiSaveLoadEntry* pEntry = static_cast<CSWGuiSaveLoadEntry*>(m_saveList.GetSelectedControl());
 
     if (pEntry->m_nSaveSlot >= 1000) {
@@ -1076,7 +1077,7 @@ void CSWGuiSaveLoad::WriteGame(const CExoString& sModule)
 
         SetToBeDeleted(0);
 #else
-        CSWPartyTable* pPartyTable = g_pAppManager->m_pServerExoApp->GetPartyTable();
+        pPartyTable = g_pAppManager->m_pServerExoApp->GetPartyTable();
     pPartyTable->m_saveNumber = pEntry->m_nSaveSlot;
         g_pAppManager->m_pClientExoApp->SendSaveGameRequest(pEntry->m_nSaveSlot, sName, sModule);
 
@@ -1093,12 +1094,12 @@ void CSWGuiSaveLoad::PromptForSaveName(CSWGuiControl* pControl)
     CExoString sName;
 
     if (pControl != 0) {
-        if (static_cast<CSWGuiSaveLoadEntry*>(pControl)->m_bSaveExists == 0) {
-            sName = CExoString("");
-        } else {
+        if (static_cast<CSWGuiSaveLoadEntry*>(pControl)->m_bSaveExists != 0) {
             if (!g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox->m_bAccepted)
                 return;
             sName = static_cast<CSWGuiSaveLoadEntry*>(pControl)->m_saveGameName;
+        } else {
+            sName = CExoString("");
         }
 
         CSWGuiSaveNamePanel* pPanel = new CSWGuiSaveNamePanel(m_pGuiManager);
@@ -1417,17 +1418,16 @@ CSWGuiSaveLoadEntry::CSWGuiSaveLoadEntry()
 {
     m_gamePlayHint = 0;
     m_storyHints[0] = 0;
+    m_bSaveExists = 0;
     m_nSaveSlot = 0;
     m_nTimePlayed = 0;
-
-    m_bSaveExists = 0;
+    m_nBlocksShort = 0;
     m_bCorrupt = 0;
     m_bNewSlot = 0;
     m_bRebootAutoSave = 0;
     m_bPCAutoSave = 0;
     m_bEmptySlot = 0;
     m_bCheatUsed = 0;
-    m_nBlocksShort = 0;
 
     m_saveGameName = "Bad";
 }
@@ -1435,14 +1435,12 @@ CSWGuiSaveLoadEntry::CSWGuiSaveLoadEntry()
     : m_bCloudSave(0)
 {
     m_gamePlayHint = 0;
-    for (int i = 0; i < 10; i++)
-        m_storyHints[i] = 0;
+    memset(m_storyHints, 0, sizeof(m_storyHints));
 
+    m_bSaveExists = 0;
     m_nSaveSlot = 0;
     m_nTimePlayed = 0;
     m_nBlocksShort = 0;
-
-    m_bSaveExists = 0;
     m_bCorrupt = 0;
     m_bNewSlot = 0;
     m_bRebootAutoSave = 0;
@@ -1695,19 +1693,19 @@ void CSWGuiSaveGameEditBox::HandleKeyPress(int nKey)
     case EDITKEY_BACKSPACE:
         m_editText.RemoveLastChar();
         break;
+    case EDITKEY_ESCAPE:
+        if (m_pContainer != 0) {
+            CSWGuiPanel* pPanel = m_pContainer->AsSWGuiPanel();
+            if (pPanel != 0)
+                pPanel->HandleInputEvent(INPUTEVENT_GUI_B, 1);
+        }
+        break;
     case EDITKEY_LINEFEED:
     case EDITKEY_RETURN:
         if (m_pContainer != 0) {
             CSWGuiPanel* pPanel = m_pContainer->AsSWGuiPanel();
             if (pPanel != 0)
                 pPanel->HandleInputEvent(INPUTEVENT_GUI_A, 1);
-        }
-        break;
-    case EDITKEY_ESCAPE:
-        if (m_pContainer != 0) {
-            CSWGuiPanel* pPanel = m_pContainer->AsSWGuiPanel();
-            if (pPanel != 0)
-                pPanel->HandleInputEvent(INPUTEVENT_GUI_B, 1);
         }
         break;
     default:
@@ -1819,23 +1817,23 @@ void CSWGuiSaveLoad::HandleInputEvent(int nType, int nValue)
 // Cloud-upload counterpart of DeleteGame.
 void CSWGuiSaveLoad::HandleCloudButton(CSWGuiControl* pControl)
 {
-    if (pControl->m_tail.nCurrentEventArg == 0)
-        return;
-
-    CSWGuiMessageBox* pMsgBox =
-        g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
-    pMsgBox->SetAllowCancel(1);
+    if (pControl->m_tail.nCurrentEventArg != 0)
+    {
+        CSWGuiMessageBox* pMsgBox =
+            g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
+        pMsgBox->SetAllowCancel(1);
 
 #if KOTOR1  // K1: the override table is "data/misc.txt"
-    static IosLocalizedStrings sLocalized("data/misc.txt", true);
+        static IosLocalizedStrings sLocalized("data/misc.txt", true);
 #else
-    static IosLocalizedStrings sLocalized("data/miscand.txt", true);
+        static IosLocalizedStrings sLocalized("data/miscand.txt", true);
 #endif
-    pMsgBox->SetMessage(sLocalized.GetString(1, 2));
+        pMsgBox->SetMessage(sLocalized.GetString(1, 2));
 
-    pMsgBox->SetCallback(
-        this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSaveLoad::HandleCloudButton2), pControl);
-    m_pGuiManager->AddPanel(pMsgBox, 1, 1);
+        pMsgBox->SetCallback(
+            this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSaveLoad::HandleCloudButton2), pControl);
+        m_pGuiManager->AddPanel(pMsgBox, 1, 1);
+    }
 }
 
 // Check the writable resource and the free space before saving.
@@ -1856,52 +1854,52 @@ void CSWGuiSaveLoad::HandleSaveButton(CSWGuiControl* pControl)
     }
 
     CSWGuiSaveLoadEntry* pEntry = static_cast<CSWGuiSaveLoadEntry*>(m_saveList.GetSelectedControl());
-    if (pEntry == 0)
-        return;
-
-    if (pEntry->m_bSaveExists != 0)
+    if (pEntry != 0)
     {
-        // The row already has a save: the free-space result is discarded.
+        if (pEntry->m_bSaveExists != 0)
+        {
+            // The row already has a save: the free-space result is discarded.
+            uint64_ll_t nFree;
+            g_pExoResMan->GetFreeDiskSpace(CExoString("SAVES:"), &nFree);
+
+            CSWGuiMessageBox* pMsgBox =
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
+            pMsgBox->SetAllowCancel(1);
+            pMsgBox->SetMessage(static_cast<uint64_t>(STRREF_CONFIRM_OVERWRITE_SAVE));
+            pMsgBox->SetCallback(
+                this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSaveLoad::PromptForSaveName),
+                pEntry);
+            m_pGuiManager->AddPanel(pMsgBox, 1, 1);
+            return;
+        }
+
         uint64_ll_t nFree;
         g_pExoResMan->GetFreeDiskSpace(CExoString("SAVES:"), &nFree);
 
+        if (nNeeded <= (nFree >> 14))
+        {
+            PromptForSaveName(pEntry);
+            return;
+        }
+
+        // How many 16 KiB blocks short, reported in MB.
+        int nShortBy = nNeeded - static_cast<int>(nFree >> 14);
         CSWGuiMessageBox* pMsgBox =
             g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
-        pMsgBox->SetAllowCancel(1);
-        pMsgBox->SetMessage(static_cast<uint64_t>(STRREF_CONFIRM_OVERWRITE_SAVE));
-        pMsgBox->SetCallback(
-            this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSaveLoad::PromptForSaveName),
-            pEntry);
+        pEntry->m_nBlocksShort = nShortBy;
+
+        CExoString sTlk;
+        CExoString sMsg;
+        sMsg.Format(const_cast<char*>("%2.3f"), static_cast<float>(nShortBy << 14) * 1.0e-6f);
+        g_pTlkTable->SetCustomToken(0, sMsg);
+        sTlk = g_pTlkTable->GetSimpleString(STRREF_NOT_ENOUGH_SPACE_FOR_NEW_SLOT);
+        g_pTlkTable->ParseStr(sTlk);
+
+        pMsgBox->SetAllowCancel(0);
+        pMsgBox->SetMessage(sTlk);
+        pMsgBox->SetCallback(this, 0, 0);
         m_pGuiManager->AddPanel(pMsgBox, 1, 1);
-        return;
     }
-
-    uint64_ll_t nFree;
-    g_pExoResMan->GetFreeDiskSpace(CExoString("SAVES:"), &nFree);
-
-    if (nNeeded <= (nFree >> 14))
-    {
-        PromptForSaveName(pEntry);
-        return;
-    }
-
-    // How many 16 KiB blocks short, reported in MB.
-    int nShortBy = nNeeded - static_cast<int>(nFree >> 14);
-    CSWGuiMessageBox* pMsgBox =
-        g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
-    pEntry->m_nBlocksShort = nShortBy;
-
-    CExoString sTlk;
-    CExoString sMsg;
-    sMsg.Format(const_cast<char*>("%2.3f"), static_cast<float>(nShortBy << 14) * 1.0e-6f);
-    g_pTlkTable->SetCustomToken(0, sMsg);
-    sTlk = g_pTlkTable->GetSimpleString(STRREF_NOT_ENOUGH_SPACE_FOR_NEW_SLOT);
-    g_pTlkTable->ParseStr(sTlk);
-
-    pMsgBox->SetAllowCancel(0);
-    pMsgBox->SetMessage(sTlk);
-    pMsgBox->SetCallback(this, 0, 0);
-    m_pGuiManager->AddPanel(pMsgBox, 1, 1);
 }
 
 // Deletes this save: confirm, then RemoveGame.

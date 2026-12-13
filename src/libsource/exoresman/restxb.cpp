@@ -30,7 +30,7 @@ CResTXB::~CResTXB()
 int CResTXB::GetTXBAttrib(int* pWidth, int* pHeight, char* pFormat, int* pnCompressedSize, int* pnUncompressedSize,
                           int* pTXISize, float* pAlphaTest, char* pMipCount)
 {
-    TXBHeader* h = static_cast<TXBHeader*>(m_pTXBHeader);
+    TXBHeader* h = m_pTXBHeader;
     if (h == 0)
         return 0;
     *pWidth = h->m_width;
@@ -40,7 +40,7 @@ int CResTXB::GetTXBAttrib(int* pWidth, int* pHeight, char* pFormat, int* pnCompr
     *pnCompressedSize = m_nCompressedSize;
     *pnUncompressedSize = m_nUncompressedSize;
     *pTXISize = m_nTXISize;
-    unsigned char fmt = static_cast<TXBHeader*>(m_pTXBHeader)->m_formatBits;
+    unsigned char fmt = m_pTXBHeader->m_formatBits;
     if (fmt & 1)
         *pFormat = 1;
     else if (fmt & 2)
@@ -102,7 +102,6 @@ int CResTXB::OnResourceFreed()
 // uncompressed case and once for the DXT block-compressed case. A cubemap (height six times the
 // width) is totalled per face and multiplied by six; the total is rounded up to a 128-byte
 // boundary.
-// EFFECTIVE: length-exact; one `asr` of the compressed mip walk is scheduled a slot apart.
 int CResTXB::OnResourceServiced()
 {
     int i;
@@ -141,7 +140,7 @@ int CResTXB::OnResourceServiced()
         {
             nWidth >>= 1;
             nCurH >>= 1;
-            nSize += ((nWidth + 3) / 4) * nBlockBytes * ((nCurH + 3) / 4);
+            nSize += ((nWidth + 3) / 4) * ((nCurH + 3) / 4) * nBlockBytes;
         }
         if (nAspect == 6)
         {

@@ -125,8 +125,8 @@ CSWSDialog::CSWSDialog()
     m_paStartList = 0;
     m_nStartCount = 0;
 
-    m_bSkippable = 0;
     m_bUnequipItems = 0;
+    m_bSkippable = 0;
 
     m_bEnded = 0;
 #if !KOTOR1  // K1 has no alien VO table and no music ducking
@@ -140,8 +140,8 @@ CSWSDialog::CSWSDialog()
 
     m_nPlayerGender = CTlkTable::GENDER_MALE;
 
-    m_oidCurrentPlayer = OBJECT_INVALID;
     m_ownerId = OBJECT_INVALID;
+    m_oidCurrentPlayer = OBJECT_INVALID;
 
     m_paSpeakers = 0;
     m_nSpeakerCount = 0;
@@ -512,8 +512,8 @@ unsigned int CSWSDialog::GetStartEntry(CSWSObject* pObj)
             }
         }
 
-        int nResult1;
         int bScript1;
+        int nResult1;
         if (m_paStartList[i].m_rActive == const_cast<char*>(""))
         {
             bScript1 = 0;
@@ -621,8 +621,7 @@ unsigned int CSWSDialog::GetStartEntry(CSWSObject* pObj)
                 {
                     CSWSDialogPlayer* pPlayer =
                         static_cast<CSWSDialogPlayer*>(m_lstParticipants.RemoveHead());
-                    if (pPlayer != 0)
-                        delete pPlayer;
+                    delete pPlayer;
                 }
                 return nResult;
                 }
@@ -652,8 +651,7 @@ unsigned int CSWSDialog::GetStartEntry(CSWSObject* pObj)
         {
             CSWSDialogPlayer* pPlayer =
                 static_cast<CSWSDialogPlayer*>(m_lstParticipants.RemoveHead());
-            if (pPlayer != 0)
-                delete pPlayer;
+            delete pPlayer;
         }
         return nResult;
     }
@@ -690,8 +688,8 @@ int CSWSDialog::GetStartEntryOneLiner(CSWSObject* pObj, CExoLocString& sText, CR
         if (m_paEntries[m_paStartList[i].m_nIndex].m_sSpeaker != const_cast<char*>(""))
             continue;
 
-        int nResult1;
         int bScript1;
+        int nResult1;
         if (m_paStartList[i].m_rActive == const_cast<char*>(""))
         {
             bScript1 = 0;
@@ -798,6 +796,7 @@ void CSWSDialog::ClearAllPlayerHostileActions()
 {
     int64_t i;
     unsigned long long playerId = g_pAppManager->m_pServerExoApp->GetPlayerCreatureId();
+    CGameObject* pObject;
     CSWSPlayer* pPlayer =
         g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(playerId);
     unsigned long long gameObjectId = pPlayer->m_gameObjectId;
@@ -806,7 +805,6 @@ void CSWSDialog::ClearAllPlayerHostileActions()
 
     for (i = 0; i < pArea->m_aObjectsByX.m_count; i++)
     {
-        CGameObject* pObject;
         if (pObjectArray->GetGameObject(pArea->m_aObjectsByX.m_pArray[i], &pObject)
             != CGameObjectArray::SUCCESS)
             continue;
@@ -888,7 +886,7 @@ float CSWSDialog::SetDialogDelay(CSWSObject* pObj, CExoLocString& sLoc, unsigned
 {
     CExoString sText;
     float fDelay = 0.0f;
-    if (b != 0 && m_lstParticipants.m_pInternal->m_pHead == 0)
+    if (m_lstParticipants.m_pInternal->m_pHead == 0 && b != 0)
     {
         CSWSMessage::GetLocStringServerTime(PLAYER_ID_ALL, sLoc, sText, fDelay, m_nPlayerGender);
 #if KOTOR1  // CExoString::GetLength is out of line
@@ -1137,10 +1135,7 @@ int CSWSDialog::LoadDialog(CResGFF* pGff, int a)
 
     pGff->GetList(&subList, &sStruct, const_cast<char*>("StartingList"));
     m_nStartCount = pGff->GetListCount(&subList);
-    if (m_nStartCount != 0)
-        m_paStartList = new CSWSDialogLinkEntry[m_nStartCount];
-    else
-        m_paStartList = 0;
+    m_paStartList = (m_nStartCount != 0) ? new CSWSDialogLinkEntry[m_nStartCount] : 0;
 
     for (unsigned long long k = 0; k < m_nStartCount && nReadOk != 0; k++)
     {
@@ -1283,11 +1278,7 @@ void CSWSDialog::LoadDialogBase(CSWSDialogBase& base, CResGFF* pGff, CResStruct&
     }
 #endif
 
-    if (base.m_rVO_ResRef.IsValid())
-    {
-        base.m_bVOResRefUnused = 1;
-    }
-    else
+    if (!base.m_rVO_ResRef.IsValid())
     {
         base.m_rVO_ResRef = rSound;
         if (!base.m_rVO_ResRef.IsValid())
@@ -1295,6 +1286,10 @@ void CSWSDialog::LoadDialogBase(CSWSDialogBase& base, CResGFF* pGff, CResStruct&
             base.m_bVOResRefUnused = 1;
             base.m_nSoundExists = 0;
         }
+    }
+    else
+    {
+        base.m_bVOResRefUnused = 1;
     }
 
     if (base.m_nDelay == 0xffffffff)
@@ -1336,6 +1331,8 @@ void CSWSDialog::LoadDialogBase(CSWSDialogBase& base, CResGFF* pGff, CResStruct&
     if (base.m_nAnimCount != 0)
     {
         base.m_paAnimList = new CSWSDialogAnim[base.m_nAnimCount];
+    }
+    {
         for (i = 0; i < base.m_nAnimCount; i++)
         {
             CResStruct animStruct;
@@ -1382,11 +1379,12 @@ void CSWSDialog::LoadDialogCamera(CSWSDialogCamera& camera, CResGFF* pGff, CResS
 
 int CSWSDialog::SendDialogModels(CSWSObject* pObj, unsigned int nPlayerId)
 {
+    unsigned long long i;
     CClientExoApp* pClientApp = g_pAppManager->m_pClientExoApp;
     CResRef* paResRefs = new CResRef[m_nModelCount];
     unsigned long long* paObjectIds = new unsigned long long[m_nModelCount];
 
-    for (unsigned long long i = 0; i < m_nModelCount; i++)
+    for (i = 0; i < m_nModelCount; i++)
     {
         paObjectIds[i] = OBJECT_INVALID;
 
@@ -1584,10 +1582,10 @@ CSWSObject* CSWSDialog::GetSpeaker(CSWSObject* pObj, const CExoString& sName)
             delete[] paSpeakers;
     }
 
+    CGameObject* pObject;
     if (idSpeaker == OBJECT_INVALID)
         return 0;
 
-    CGameObject* pObject;
     if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(idSpeaker, &pObject)
         != CGameObjectArray::SUCCESS)
         return 0;
@@ -1597,12 +1595,15 @@ CSWSObject* CSWSDialog::GetSpeaker(CSWSObject* pObj, const CExoString& sName)
     float fDistX = pSpeaker->m_position.x - pObj->m_position.x;
     float fDistY = pSpeaker->m_position.y - pObj->m_position.y;
     float fDistZ = pSpeaker->m_position.z - pObj->m_position.z;
-    float fMaxDist = CSWSArea::MAX_OBJECT_CONVERSATION_DISTANCE;
     if (pSpeaker->GetArea() != pObj->GetArea()
 #if KOTOR1  // no ForceAlwaysUpdate override
-        || fDistX * fDistX + fDistY * fDistY + fDistZ * fDistZ > fMaxDist * fMaxDist)
+        || fDistX * fDistX + fDistY * fDistY + fDistZ * fDistZ
+               > CSWSArea::MAX_OBJECT_CONVERSATION_DISTANCE
+                     * CSWSArea::MAX_OBJECT_CONVERSATION_DISTANCE)
 #else
-        || (fDistX * fDistX + fDistY * fDistY + fDistZ * fDistZ > fMaxDist * fMaxDist
+        || (fDistX * fDistX + fDistY * fDistY + fDistZ * fDistZ
+                > CSWSArea::MAX_OBJECT_CONVERSATION_DISTANCE
+                      * CSWSArea::MAX_OBJECT_CONVERSATION_DISTANCE
             && pSpeaker->m_bForceAlwaysUpdate == 0))
 #endif
     {
@@ -1811,7 +1812,6 @@ void CSWSDialog::BarkOneLine(int nEntry)
     }
 }
 #else
-// EFFECTIVE: the g_pTlkTable GOT load before the Fetch is scheduled one instruction earlier.
 void CSWSDialog::BarkOneLine(int nEntry)
 {
     CExoString sText;
@@ -1828,10 +1828,10 @@ void CSWSDialog::BarkOneLine(int nEntry)
     {
         // Keep everything up to and including the second-to-last '.', dropping the VO variant tail. The
         // walk stops as soon as Find fails, and nDot lags one dot behind nLastDot.
-        int nPos = 0;
-        int nDot = 0;
         int nLastDot = 0;
-        while (nPos != -1)
+        int nDot = 0;
+        int nPos = 0;
+        do
         {
             nPos = sText.Find('.', nPos);
             if (nPos != -1)
@@ -1840,7 +1840,7 @@ void CSWSDialog::BarkOneLine(int nEntry)
                 nLastDot = nPos;
                 nPos++;
             }
-        }
+        } while (nPos != -1);
         if (nDot != 0)
             sText = sText.Left(nDot + 1);
     }
@@ -1868,7 +1868,8 @@ void CSWSDialog::BarkOneLine(int nEntry)
     else
     {
         STR_RES sRes;
-        g_pTlkTable->Fetch(static_cast<unsigned int>(m_paEntries[nEntry].m_sText.m_nStrRef), sRes, CTlkTable::GENDER_MALE);
+        unsigned int nStrRef = static_cast<unsigned int>(m_paEntries[nEntry].m_sText.m_nStrRef);
+        g_pTlkTable->Fetch(nStrRef, sRes, CTlkTable::GENDER_MALE);
         rSound = sRes.soundResRef;
     }
 
@@ -1927,64 +1928,64 @@ int CSWSDialog::SendDialogEntryNode(unsigned int nEntry, unsigned long long objI
     // The entry's AnimList resolves to three parallel arrays, all indexed by the same counter,
     // holding the client object id each animated participant resolved to, the animation word to
     // play on it, and, for the name-lookup branch only, the "not on the non-dependant list" flag.
-    int nAnimCount = entry.m_nAnimCount;
-    CClientExoApp* pClientExoApp = g_pAppManager->m_pClientExoApp;
+    int nAnimCount;
+    CClientExoApp* pClientExoApp;
+    pClientExoApp = g_pAppManager->m_pClientExoApp;
+    nAnimCount = entry.m_nAnimCount;
     unsigned long long* paClientIds = 0;
     unsigned short* paAnims = 0;
     int* paFlags = 0;
-    int bHasAnimList = 0;
     if (nAnimCount != 0)
     {
         paClientIds = new unsigned long long[static_cast<unsigned int>(nAnimCount)];
         paAnims = new unsigned short[static_cast<unsigned int>(nAnimCount)];
         paFlags = new int[static_cast<unsigned int>(nAnimCount)];
-        bHasAnimList = nAnimCount > 0;
-        for (i = 0; i < nAnimCount; i++)
+    }
+    for (i = 0; i < nAnimCount; i++)
+    {
+        unsigned long long objectId;
+        if (entry.m_paAnimList[i].m_sParticipant == "PLAYER")
         {
-            unsigned long long objectId;
-            if (entry.m_paAnimList[i].m_sParticipant == "PLAYER")
-            {
-                // While the conversation has participants the listener id is the one IsDialogDelay
-                // publishes; with an empty list there is nobody to listen, so the id is OBJECT_INVALID
-                // and the animation is skipped below.
-                objectId = (m_lstParticipants.m_pInternal->m_pHead != 0) ? m_oidCurrentPlayer : OBJECT_INVALID;
-            }
-            else if (entry.m_paAnimList[i].m_sParticipant == "OWNER")
-            {
-                objectId = m_ownerId;
-            }
-            else if (entry.m_paAnimList[i].m_sParticipant == "NPC1")
-            {
-                CSWCCreature* pMember = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(1);
-                objectId = (pMember != 0)
-                    ? g_pAppManager->m_pServerExoApp->ClientToServerObjectId(pMember->m_objectId)
-                    : OBJECT_INVALID;
-            }
-            else if (entry.m_paAnimList[i].m_sParticipant == "NPC2")
-            {
-                CSWCCreature* pMember = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(2);
-                objectId = (pMember != 0)
-                    ? g_pAppManager->m_pServerExoApp->ClientToServerObjectId(pMember->m_objectId)
-                    : OBJECT_INVALID;
-            }
-            else
-            {
-                objectId = pObj->GetNearestObjectByName(entry.m_paAnimList[i].m_sParticipant, 0.0f);
-                paFlags[i] = (g_pAppManager->m_pClientExoApp->GetInGameGui()
-                                  ->IsOnDialogNonDependantList(entry.m_paAnimList[i].m_sParticipant) == 0);
-            }
-            if (g_pAppManager->m_pServerExoApp->GetGameObject(objectId) != 0)
-            {
-                paClientIds[i] = pClientExoApp->ServerToClientObjectId(objectId);
-                paAnims[i] = entry.m_paAnimList[i].m_nAnimation;
-            }
-            else
-            {
-                CExoString sError;
-                sError.Format(const_cast<char*>("Error: dialogue can't find object '%s'!"), entry.m_paAnimList[i].m_sParticipant.CStr());
-                paClientIds[i] = OBJECT_INVALID;
-                paAnims[i] = 0;
-            }
+            // While the conversation has participants the listener id is the one IsDialogDelay
+            // publishes; with an empty list there is nobody to listen, so the id is OBJECT_INVALID
+            // and the animation is skipped below.
+            objectId = (m_lstParticipants.m_pInternal->m_pHead != 0) ? m_oidCurrentPlayer : OBJECT_INVALID;
+        }
+        else if (entry.m_paAnimList[i].m_sParticipant == "OWNER")
+        {
+            objectId = m_ownerId;
+        }
+        else if (entry.m_paAnimList[i].m_sParticipant == "NPC1")
+        {
+            CSWCCreature* pMember = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(1);
+            objectId = (pMember != 0)
+                ? g_pAppManager->m_pServerExoApp->ClientToServerObjectId(pMember->m_objectId)
+                : OBJECT_INVALID;
+        }
+        else if (entry.m_paAnimList[i].m_sParticipant == "NPC2")
+        {
+            CSWCCreature* pMember = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(2);
+            objectId = (pMember != 0)
+                ? g_pAppManager->m_pServerExoApp->ClientToServerObjectId(pMember->m_objectId)
+                : OBJECT_INVALID;
+        }
+        else
+        {
+            objectId = pObj->GetNearestObjectByName(entry.m_paAnimList[i].m_sParticipant, 0.0f);
+            paFlags[i] = (g_pAppManager->m_pClientExoApp->GetInGameGui()
+                              ->IsOnDialogNonDependantList(entry.m_paAnimList[i].m_sParticipant) == 0);
+        }
+        if (g_pAppManager->m_pServerExoApp->GetGameObject(objectId) != 0)
+        {
+            paClientIds[i] = pClientExoApp->ServerToClientObjectId(objectId);
+            paAnims[i] = entry.m_paAnimList[i].m_nAnimation;
+        }
+        else
+        {
+            CExoString sError;
+            sError.Format(const_cast<char*>("Error: dialogue can't find object '%s'!"), entry.m_paAnimList[i].m_sParticipant.CStr());
+            paClientIds[i] = OBJECT_INVALID;
+            paAnims[i] = 0;
         }
     }
 
@@ -2007,7 +2008,8 @@ int CSWSDialog::SendDialogEntryNode(unsigned int nEntry, unsigned long long objI
 #if !KOTOR1  // K1 has no "Waiting on listening object" message
             CExoString sMessage(const_cast<char*>("Waiting on listening object to spawn clientside: "));
             CGameObject* pServerObject = g_pAppManager->m_pServerExoApp->GetGameObject(objIdB);
-            sMessage = sMessage + CExoString(pServerObject->AsSWSObject()->m_sTag.CStr());
+            CExoString sTag(pServerObject->AsSWSObject()->m_sTag.CStr());
+            sMessage = sMessage + sTag;
 #endif
             return 1;
         }
@@ -2077,34 +2079,32 @@ int CSWSDialog::SendDialogEntryNode(unsigned int nEntry, unsigned long long objI
 
     // The name-resolved participants have to be present on both halves too. Once the wait has expired
     // the check is skipped and the line goes out anyway.
-    if (bHasAnimList)
+    for (i = 0; i < nAnimCount; i++)
     {
-        for (i = 0; i < nAnimCount; i++)
+        if (!paFlags[i])
+            continue;
+        unsigned long long oidClient = paClientIds[i];
+        unsigned long long oidServer =
+            g_pAppManager->m_pServerExoApp->ClientToServerObjectId(oidClient);
+        CGameObject* pServerObject = g_pAppManager->m_pServerExoApp->GetGameObject(oidServer);
+        if ((pServerObject == 0 || pServerObject->AsSWSObject() == 0) && !bExpired)
         {
-            if (paFlags[i] == 0)
-                continue;
-            CGameObject* pServerObject = g_pAppManager->m_pServerExoApp->GetGameObject(
-                g_pAppManager->m_pServerExoApp->ClientToServerObjectId(paClientIds[i]));
-            if ((pServerObject != 0 && pServerObject->AsSWSObject() != 0) || bExpired)
-                nResult = 0;
-            else
-            {
-                nResult = 10;
-                break;
-            }
-            CGameObject* pClientObject = g_pAppManager->m_pClientExoApp->GetGameObject(paClientIds[i]);
-            if ((pClientObject != 0 && pClientObject->AsSWCObject() != 0) || bExpired)
-                nResult = 0;
-            else
-            {
-                nResult = 10;
-                break;
-            }
+            nResult = 10;
+            if (m_nParticipantWaitMs == 0)
+                m_nParticipantWaitMs = 1500;
+            break;
         }
+        nResult = 0;
+        CGameObject* pClientObject = g_pAppManager->m_pClientExoApp->GetGameObject(oidClient);
+        if ((pClientObject == 0 || pClientObject->AsSWCObject() == 0) && !bExpired)
+        {
+            nResult = 10;
+            if (m_nParticipantWaitMs == 0)
+                m_nParticipantWaitMs = 1500;
+            break;
+        }
+        nResult = 0;
     }
-    // Re-arm the wait, so the deferred entry is retried later.
-    if (nResult == 10 && m_nParticipantWaitMs == 0)
-        m_nParticipantWaitMs = 1500;
     if (nResult == 10)
     {
         delete[] paClientIds;
@@ -2152,11 +2152,15 @@ int CSWSDialog::SendDialogEntryNode(unsigned int nEntry, unsigned long long objI
                 g_pAppManager->m_pServerExoApp->ClientToServerObjectId(paClientIds[i]));
     }
 
-    // bPlaySound starts at 1; the entry's own flag replaces it unless the entry is marked "no sound",
-    // the spoken line exists, and the user has left sound on.
-    int bPlaySound = 1;
-    if (!(entry.m_nSoundExists & 2) && (entry.m_nSoundExists & 1) && g_bDisableSound != 1)
-        bPlaySound = entry.m_bVOResRefUnused;
+    // The entry's own flag, forced to 1 when sound is globally off, when the spoken line does not exist,
+    // or when the entry is marked "no sound".
+    int bPlaySound = entry.m_bVOResRefUnused;
+    if (g_bDisableSound == 1)
+        bPlaySound = 1;
+    if (!(entry.m_nSoundExists & 1))
+        bPlaySound = 1;
+    if (entry.m_nSoundExists & 2)
+        bPlaySound = 1;
 
     // One specific talk-table line latches a global of its own. Nothing in the engine reads it.
 #if !KOTOR1  // K1 has no s_oondarDone latch
@@ -2227,15 +2231,15 @@ int CSWSDialog::SendDialogReplies(CSWSObject* pObj, unsigned int nPlayerId)
 
         // Each pass stages at most one reply, so both the front slot and the back slot lie in
         // 1..nReplyCount.
-        unsigned int nIndex = 1;
         unsigned int nChild = 0;
+        unsigned int nIndex = 1;
         for (unsigned long long i = 0; i < m_paEntries[m_nCurrentEntry].m_nReplyCount; i++)
         {
 #if KOTOR1  // the link's one condition script decides alone
             int bUse = CheckScript(pObj, m_paEntries[m_nCurrentEntry].m_paReplies[i].m_rActive);
 #else
-            int nResult1;
             int bScript1;
+            int nResult1;
             if (m_paEntries[m_nCurrentEntry].m_paReplies[i].m_rActive == const_cast<char*>(""))
             {
                 bScript1 = 0;
@@ -2351,14 +2355,11 @@ int CSWSDialog::SendDialogReplies(CSWSObject* pObj, unsigned int nPlayerId)
                 m_bBark = 1;
                 if (nPlayerId == PLAYER_ID_ALL)   // The same re-arm, before the send
                     m_nHandledReply = NODE_INDEX_NONE;
-                if (bFirst || m_bFirstPlayerOnly == 0)
-                    bResult = SendDialogReplyNode(pPlayer->m_nPlayerId, pPlayer->m_objectId,
-                                                  pPlayer->m_nGender, paReplies, 1, 0,
-                                                  m_nCurrentEntry, 1);
-                else
-                    bResult = SendDialogReplyNode(pPlayer->m_nPlayerId, pPlayer->m_objectId,
-                                                  pPlayer->m_nGender, paReplies, nIndex - 1,
-                                                  nChild, m_nCurrentEntry, 1);
+                bResult = !(m_bFirstPlayerOnly == 0 || bFirst)
+                              ? SendDialogReplyNode(pPlayer->m_nPlayerId, pPlayer->m_objectId, pPlayer->m_nGender,
+                                                    paReplies, nIndex - 1, nChild, m_nCurrentEntry, 1)
+                              : SendDialogReplyNode(pPlayer->m_nPlayerId, pPlayer->m_objectId, pPlayer->m_nGender,
+                                                    paReplies, 1, 0, m_nCurrentEntry, 1);
             }
 
             pPlayer = static_cast<CSWSDialogPlayer*>(m_lstParticipants.GetNext(pNode));
@@ -2439,13 +2440,14 @@ int CSWSDialog::SendDialogReplyNode(unsigned int nPlayerId, unsigned long long o
                                     unsigned int nParam5, unsigned int nParam6,
                                     unsigned int nEntry, int bBark)
 {
+    int i;
     int nReplyCount = nParam5 + nParam6;
 
     // A reply list that mixes empty and non-empty lines is the designer error the client shows as the
     // "Last Conversation Node" message.
     int bAnyNonEmpty = 0;
     int bAnyEmpty = 0;
-    for (int i = 0; i < nReplyCount; i++)
+    for (i = 0; i < nReplyCount; i++)
     {
         CExoString sText;
 #if KOTOR1  // the replying player's server-side language
@@ -2499,7 +2501,7 @@ int CSWSDialog::SendDialogReplyNode(unsigned int nPlayerId, unsigned long long o
     int nAssignedAngle = AssignPseudoRandomCameraAngle();
     CClientExoApp* pClientApp = g_pAppManager->m_pClientExoApp;
 
-    for (int i = 0; i < nReplyCount; i++)
+    for (i = 0; i < nReplyCount; i++)
     {
         paText[i] = GetExoStringFromLocString(pReplies[i].m_sText, nGender);
         paA[i] = pReplies[i].m_nLinkIndex;
@@ -2613,7 +2615,7 @@ int CSWSDialog::SendDialogReplyNode(unsigned int nPlayerId, unsigned long long o
     m_bFirstReplyLine = 0;
     if (m_bUnequipItems != 0)
     {
-        for (int i = 0; i < nReplyCount; i++)
+        for (i = 0; i < nReplyCount; i++)
         {
             UnequipItemsForDialog(paB[i]);
             for (int j = 0; j < static_cast<int>(paCount[i]); j++)
@@ -2622,7 +2624,7 @@ int CSWSDialog::SendDialogReplyNode(unsigned int nPlayerId, unsigned long long o
     }
     if (m_bUnequipHItem != 0)
     {
-        for (int i = 0; i < nReplyCount; i++)
+        for (i = 0; i < nReplyCount; i++)
         {
             UnequipHItemForDialog(paB[i]);
             for (int j = 0; j < static_cast<int>(paCount[i]); j++)
@@ -2651,9 +2653,10 @@ int CSWSDialog::SendDialogReplyNode(unsigned int nPlayerId, unsigned long long o
     delete[] paPos;
     delete[] paM;
     delete[] paN;
-    for (int i = 0; i < nReplyCount; i++)
+    for (i = 0; i < nReplyCount; i++)
     {
-        delete[] paU[i];
+        if (paU[i] != NULL)
+            operator delete[](paU[i]);
         delete[] paT[i];
     }
     delete[] paU;
@@ -2770,11 +2773,12 @@ located:
         if (m_paReplies[nReply].m_nWaitFlags & 2)
             SetDialogDelay(pObj, m_paReplies[nReply].m_sText, m_paReplies[nReply].m_nDelay,
                            m_paReplies[nReply].m_nEntryCount != 0, 1);
-        else if (m_paReplies[nReply].m_nEstimateDelay == -1)
-        {
-            if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bAnimatedCut != 0)
-                pObj->SetDialogDelay(0.0f);
-            else
+        else if (!(m_paReplies[nReply].m_nEstimateDelay == -1))
+        SetDialogDelay(pObj, m_paReplies[nReply].m_sText, 0,
+                           m_paReplies[nReply].m_nEntryCount != 0, 1);
+        else
+            {
+            if (!(g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bAnimatedCut != 0))
                 SetDialogDelay(pObj, m_paReplies[nReply].m_sText,
                                static_cast<unsigned int>(m_paReplies[nReply].m_sText.GetSpokenTimeEstimate(
 #if KOTOR1  // the listener's server-side language
@@ -2785,10 +2789,9 @@ located:
 #endif
                                    m_nPlayerGender)),
                                m_paReplies[nReply].m_nEntryCount != 0, 1);
+            else
+                pObj->SetDialogDelay(0.0f);
         }
-        else
-            SetDialogDelay(pObj, m_paReplies[nReply].m_sText, 0,
-                           m_paReplies[nReply].m_nEntryCount != 0, 1);
 
         if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bAnimatedCut != 0)
             pObj->m_dialogWaitFlags = 0;
@@ -3104,8 +3107,7 @@ int CSWSDialog::SendDialogEntry(CSWSObject* pObj, unsigned int a, unsigned int n
         }
     }
 
-    if (paPlayerIds != 0)
-        delete[] paPlayerIds;
+    operator delete[](paPlayerIds);
 
     if (m_lstParticipants.m_pInternal->m_pHead != 0)
         m_oidLastEntrySpeaker = pSpeaker->m_objectId;
@@ -3318,7 +3320,7 @@ int CSWSDialog::SendDialogEntry(CSWSObject* pObj, unsigned int a, unsigned int n
                     // ".wav" stem's own suffix.
                     char szSuffix[32];
                     uint64_t nTail = static_cast<int64_t>(nLen) - 3;
-                    if (nTail < 4)
+                    if (!(nTail >= 4))
                         nTail = 3;
                     else
                         for (int i = 0; static_cast<uint64_t>(i) < nTail - 3; i++)
@@ -3327,10 +3329,10 @@ int CSWSDialog::SendDialogEntry(CSWSObject* pObj, unsigned int a, unsigned int n
 
                     for (int i = 0; i < MAX_OVERRIDE_PATHS; i++)
                     {
+                        char szPath[256];
                         const char* pszOverride = GetOverridePath(i, true);
                         if (pszOverride == 0)
                             break;
-                        char szPath[256];
                         FormatPath(szPath, sizeof(szPath), const_cast<char*>("%s\\streamvoice\\%s\\%s\\%s"),
                                    pszOverride, szLang, szSuffix, sSound.CStr());
                         aPaths[i] = szPath;
@@ -3344,7 +3346,7 @@ int CSWSDialog::SendDialogEntry(CSWSObject* pObj, unsigned int a, unsigned int n
 
             // The first candidate the alias list can resolve and open is the VO.
             CExoString sResolved;
-            int bFound = 0;
+            bool bFound = 0;
             for (int i = 0; i < MAX_OVERRIDE_PATHS; i++)
             {
                 if (aPaths[i] != "")

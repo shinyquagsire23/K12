@@ -229,8 +229,6 @@ void PrintStringScreenPos(char* pszText, float fX, float fY)
 
 // Draws the same line with the current texture font, in a centred hundredth-of-a-pixel ortho box.
 // The two GL state changes at the top happen even for an empty string.
-// EFFECTIVE (K1+K2): x20/x24 swap between the s_LoadedFontList GOT pointer and consoleFont's page, and the
-// second index/list load pair issues in the other order; same loads and calls, armv7 exact in both games.
 void PrintStringScreenPos_UseTextureFont(char* pszText, float fX, float fY)
 {
     GLRender::Enable(Aurora::kCapBlend);
@@ -253,8 +251,8 @@ void PrintStringScreenPos_UseTextureFont(char* pszText, float fX, float fY)
                    static_cast<float>(-(viewport[3] / 2)) * 0.01f, (static_cast<float>(viewport[3] / 2)) * 0.01f, 0.0, 10.0);
     ASLgl::glTranslatef(fX * 0.01f, fY * 0.01f, 0.0f);
 
-    CAurFont::s_LoadedFontList.m_pData[consoleFont]->m_pTexture.m_pObject->Bind();
-    CAurFont::s_LoadedFontList.m_pData[consoleFont]->TextOutA(pszText, static_cast<int>(strlen(pszText)));
+    CAurFont::s_LoadedFontList[consoleFont]->m_pTexture.m_pObject->Bind();
+    CAurFont::s_LoadedFontList[consoleFont]->TextOutA(pszText, static_cast<int>(strlen(pszText)));
 
     ASLgl::glPopMatrix();
     GLRender::SetMatrixMode(Aurora::kMatrixModelView2);
@@ -281,10 +279,14 @@ void AurPrintString(char* pszText, int nX, int nY)
     if (viewport[2] < 300 || viewport[3] < 100)
         return;
 
-    int nCols = viewport[2] / 10;
     int nRows = viewport[3] / 2 / 7;
+    int nCols = viewport[2] / 10;
     if (nY >= nRows)
         nY = nRows - 1;
+    if (nY < 0)
+        nY += nRows;
+    if (nY < 0)
+        nY = 0;
     if (nX < 0)
         nX = static_cast<int>(nX + nCols - strlen(pszText) + 1);
     if (nX + static_cast<int>(strlen(pszText)) > nCols)
@@ -294,19 +296,14 @@ void AurPrintString(char* pszText, int nX, int nY)
     if (!initialized)
         AurInitFont();
 
-    if (nY < 0)
-        nY += nRows;
-    if (nY < 0)
-        nY = 0;
     if (nX < 0)
         nX = 0;
-    float fX = static_cast<float>(nX) / static_cast<float>(nCols);
     nY = nRows - 1 - nY;
     if (!s_bUseBitmapFont)
-        PrintStringScreenPos_UseTextureFont(pszText, fX * static_cast<float>(viewport[2]) - static_cast<float>(viewport[2] / 2),
+        PrintStringScreenPos_UseTextureFont(pszText, static_cast<float>(nX) / static_cast<float>(nCols) * static_cast<float>(viewport[2]) - static_cast<float>(viewport[2] / 2),
                                             static_cast<float>(nY) / static_cast<float>(nRows) * static_cast<float>(viewport[3]) - static_cast<float>(viewport[3] / 2));
     else
-        PrintStringScreenPos(pszText, fX, static_cast<float>(nY) / static_cast<float>(nRows));
+        PrintStringScreenPos(pszText, static_cast<float>(nX) / static_cast<float>(nCols), static_cast<float>(nY) / static_cast<float>(nRows));
     GLRender::Enable(Aurora::kCapLighting);
 #endif
 }
@@ -344,7 +341,7 @@ PostedString::PostedString(char* pszText, int nX, int nY, float fTime)
 
     for (; i != 0; ) {
         i--;
-        PostedString* pOld = posts.m_pData[i];
+        PostedString* pOld = posts[i];
         if (((pOld->m_nX <= m_nX && pOld->m_nX + pOld->m_nLength >= m_nX) ||
              (m_nX <= pOld->m_nX && m_nX + m_nLength >= pOld->m_nX)) &&
             pOld->m_nY == m_nY) {

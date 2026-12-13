@@ -792,8 +792,30 @@ int CSWSObject::AIActionOpenDoor(CSWSObjectActionNode* pNode) {
         AsSWSCreature()->GetUseRange(oidTarget, vPos, fRange, 0, 0);
         if (pDoor->m_nAnimation != SERVER_ANIMATION_CLOSED)
             return ACTION_COMPLETE;
-        if (GetArea() == pObject->AsSWSObject()->GetArea() &&
-            AsSWSCreature()->GetIsInUseRange(oidTarget, 0.0f, 0, 0) != 0) {
+        if (!(GetArea() == pObject->AsSWSObject()->GetArea() &&
+            AsSWSCreature()->GetIsInUseRange(oidTarget, 0.0f, 0, 0) != 0)) {
+            AsSWSCreature()->AddActionToFront(AIACTION_OPEN_DOOR, ACTION_GROUP_NEW,
+                                              ACTION_PARAM_OBJECT, &oidTarget,
+                                              ACTION_PARAM_INT, &nRun, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                              0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            if (pDoor->m_bPreciseUse != 0 && pDoor->m_bLocked != 0) {
+                float fWait = 0.5f;
+                AsSWSCreature()->AddActionToFront(AIACTION_WAIT, ACTION_GROUP_PREVIOUS,
+                                                  ACTION_PARAM_FLOAT, &fWait, 0, 0, 0, 0, 0, 0, 0,
+                                                  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                                  0);
+                AsSWSCreature()->AddActionToFront(AIACTION_CHANGE_FACING_OBJECT,
+                                                  ACTION_GROUP_PREVIOUS,
+                                                  ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0,
+                                                  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                                  0);
+            }
+            AsSWSCreature()->AddMoveToPointActionToFront(
+                ACTION_GROUP_PREVIOUS, vPos, pObject->AsSWSObject()->m_cachedAreaId, OBJECT_INVALID, nRun, fRange,
+                0.0f, 0, 0, 0, 0, 0, 0, Vector{}, 0, 0, 0);
+            m_bOpenDoorPending = 1;
+            return ACTION_COMPLETE;
+        } else {
             if (pDoor->m_bTrapFlag != 0 && pDoor->GetReputation(m_objectId, 0) <= CFactionManager::REPUTATION_FRIENDLY_ABOVE &&
                 pDoor->m_nFaction != static_cast<unsigned int>(AsSWSCreature()->m_pStats->m_factionId)) {
                 CScriptEvent* pEvent = new CScriptEvent();
@@ -819,28 +841,6 @@ int CSWSObject::AIActionOpenDoor(CSWSObjectActionNode* pNode) {
                 m_bOpenDoorPending = 1;
                 return ACTION_COMPLETE;
             }
-        } else {
-            AsSWSCreature()->AddActionToFront(AIACTION_OPEN_DOOR, ACTION_GROUP_NEW,
-                                              ACTION_PARAM_OBJECT, &oidTarget,
-                                              ACTION_PARAM_INT, &nRun, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                              0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-            if (pDoor->m_bPreciseUse != 0 && pDoor->m_bLocked != 0) {
-                float fWait = 0.5f;
-                AsSWSCreature()->AddActionToFront(AIACTION_WAIT, ACTION_GROUP_PREVIOUS,
-                                                  ACTION_PARAM_FLOAT, &fWait, 0, 0, 0, 0, 0, 0, 0,
-                                                  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                                  0);
-                AsSWSCreature()->AddActionToFront(AIACTION_CHANGE_FACING_OBJECT,
-                                                  ACTION_GROUP_PREVIOUS,
-                                                  ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0,
-                                                  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                                  0);
-            }
-            AsSWSCreature()->AddMoveToPointActionToFront(
-                ACTION_GROUP_PREVIOUS, vPos, pObject->AsSWSObject()->m_cachedAreaId, OBJECT_INVALID, nRun, fRange,
-                0.0f, 0, 0, 0, 0, 0, 0, Vector{}, 0, 0, 0);
-            m_bOpenDoorPending = 1;
-            return ACTION_COMPLETE;
         }
     }
     m_bOpenDoorPending = 0;
@@ -1601,8 +1601,12 @@ int CSWSObject::AIActionUnlockObject(CSWSObjectActionNode* pNode) {
                 AsSWSCreature()->GetIsInUseRange(oidTarget, 0.0f, 0, 0) == 0)
                 goto complete;
             if (pDoor != 0) {
-                if (pDoor->m_bLocked == 0)
-                    goto alreadyUnlocked;
+                if (pDoor->m_bLocked == 0) {
+                    if (AsSWSCreature() == 0)
+                        goto returnFailed;
+                    AsSWSCreature()->SendFeedbackMessage(FEEDBACK_OBJECT_NOT_LOCKED, 0);
+                    goto failedInner;
+                }
                 if (pDoor->m_bKeyRequired != 0) {
                     pEvent = new CScriptEvent();
                     goto keyRequiredDoor;
@@ -1614,8 +1618,12 @@ int CSWSObject::AIActionUnlockObject(CSWSObjectActionNode* pNode) {
                     bDidUnlock = 1;
                 }
             } else if (pPlaceable != 0) {
-                if (pPlaceable->m_bLocked == 0)
-                    goto alreadyUnlocked;
+                if (pPlaceable->m_bLocked == 0) {
+                    if (AsSWSCreature() == 0)
+                        goto returnFailed;
+                    AsSWSCreature()->SendFeedbackMessage(FEEDBACK_OBJECT_NOT_LOCKED, 0);
+                    goto failedInner;
+                }
                 if (pPlaceable->m_bKeyRequired != 0) {
                     pEvent = new CScriptEvent();
                     goto keyRequiredPlaceable;
@@ -1793,7 +1801,6 @@ int CSWSObject::AIActionUnlockObject(CSWSObjectActionNode* pNode) {
             goto complete;
             }
 
-        alreadyUnlocked:
             if (AsSWSCreature() == 0)
                 goto returnFailed;
             AsSWSCreature()->SendFeedbackMessage(FEEDBACK_OBJECT_NOT_LOCKED, 0);
@@ -1812,7 +1819,18 @@ int CSWSObject::AIActionUnlockObject(CSWSObjectActionNode* pNode) {
             if (AsSWSCreature() == 0)
                 goto returnFailed;
             pKeyData = new CSWCCMessageData();
-            goto keyRefused;
+            pKeyData->SetObjectID(0, m_objectId);
+            pKeyData->SetObjectID(1, oidTarget);
+            pKeyData->SetInteger(0, STRREF_SECURITY);
+            pKeyData->SetInteger(1, 0);
+            pKeyData->SetInteger(2, 0);
+            pKeyData->SetInteger(3, 0);
+            pKeyData->SetInteger(4, 0);
+            pKeyData->SetInteger(5, 5);
+            pKeyData->SetInteger(6, STRREF_SECURITY);
+            AsSWSCreature()->BroadcastSkillData(pKeyData);
+            AsSWSCreature()->BroadcastVoiceChat(CSWSCreature::VOICE_CHAT_UNLOCK_FAILED);
+            goto returnFailed;
         keyRequiredPlaceable:
             pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_FAIL_TO_OPEN;
             g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
@@ -1826,7 +1844,6 @@ int CSWSObject::AIActionUnlockObject(CSWSObjectActionNode* pNode) {
             if (AsSWSCreature() == 0)
                 goto returnFailed;
             pKeyData = new CSWCCMessageData();
-        keyRefused:
             pKeyData->SetObjectID(0, m_objectId);
             pKeyData->SetObjectID(1, oidTarget);
             pKeyData->SetInteger(0, STRREF_SECURITY);
@@ -2119,7 +2136,7 @@ int CSWSObject::AIActionPlayAnimation(CSWSObjectActionNode* pNode) {
     }
     if (fSpeed != 0.0f)
         fLength = fLength / fAbsSpeed;
-    if (!(fDuration <= 0.0f || bClientPlayed != 0))
+    if (!(!(fDuration > 0.0f) || bClientPlayed != 0))
         fLength = fDuration * 1000.0f;
 
     if (bSoundPlayed == 0 && nSoundDelay <= nElapsedTod) {
@@ -2173,7 +2190,7 @@ int CSWSObject::AIActionUseObject(CSWSObjectActionNode* pNode) {
     if (AsSWSCreature() != 0)
         bDying = AsSWSCreature()->GetDeadTemp();
     if (GetDead() == 1 || GetIsPCDying() == 1 || bDying == 1)
-        goto failed;
+        return ACTION_FAILED;
 #else
     int bDying = 0;
     if (AsSWSCreature() != 0) {
@@ -2182,17 +2199,17 @@ int CSWSObject::AIActionUseObject(CSWSObjectActionNode* pNode) {
     }
     int bDead = GetDead();
     if (bDying || bDead == 1)
-        goto failed;
+        return ACTION_FAILED;
 #endif
     if (AsSWSCreature() != 0 && AsSWSCreature()->m_bInParty != 0 &&
         g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nGlobalDialogState != 0)
-        goto failed;
+        return ACTION_FAILED;
     {
         oidTarget = pNode->m_args.m_aqTargetId;
         CGameObject* pObject;
         if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(oidTarget, &pObject) !=
             CGameObjectArray::SUCCESS)
-            goto failed;
+            return ACTION_FAILED;
         CSWSObject* pTarget = pObject->AsSWSObject();
         // The target's own "can it still be used" preamble, the same three steps as ours above.
 #if KOTOR1
@@ -2200,7 +2217,7 @@ int CSWSObject::AIActionUseObject(CSWSObjectActionNode* pNode) {
         if (pTarget->AsSWSCreature() != 0)
             bTargetDying = pTarget->AsSWSCreature()->GetDeadTemp();
         if (pTarget->GetDead() == 1 || pTarget->GetIsPCDying() == 1 || bTargetDying == 1)
-            goto failed;
+            return ACTION_FAILED;
 #else
         int bTargetDying = 0;
         if (pTarget->AsSWSCreature() != 0) {
@@ -2209,7 +2226,7 @@ int CSWSObject::AIActionUseObject(CSWSObjectActionNode* pNode) {
         }
         int bTargetDead = pTarget->GetDead();
         if (bTargetDying || bTargetDead == 1)
-            goto failed;
+            return ACTION_FAILED;
 #endif
         if (pTarget->GetArea() != 0 && AsSWSCreature() != 0) {
             CSWSCreature* pCreature = AsSWSCreature();
@@ -2249,7 +2266,7 @@ int CSWSObject::AIActionUseObject(CSWSObjectActionNode* pNode) {
         if (pTarget->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
             CSWSPlaceable* pPlaceable = pTarget->AsSWSPlaceable();
             if (pPlaceable->m_bUseable == 0)
-                goto failed;
+                return ACTION_FAILED;
             if (pPlaceable->m_bTrapFlag != 0 && AsSWSCreature() != 0 &&
                 pPlaceable->GetReputation(m_objectId, 0) <= CFactionManager::REPUTATION_FRIENDLY_ABOVE &&
                 pPlaceable->m_nFaction != static_cast<unsigned int>(AsSWSCreature()->m_pStats->m_factionId))
@@ -2401,7 +2418,6 @@ trapRefused : {
     g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
         0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
 }
-failed:
     return ACTION_FAILED;
 signalUsed : {
     CScriptEvent* pEvent = new CScriptEvent();

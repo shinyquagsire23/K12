@@ -60,8 +60,8 @@ CExoStreamingSoundSourceInternal::CExoStreamingSoundSourceInternal(CExoSoundInte
     : m_nStreamHandle(0), m_vPosition(), m_vOcclusionPosition()
 {
     m_nChannel = static_cast<uint64_t>(-1);
-    m_nStreamHandle = 0;
     m_bLooping = 0;
+    m_nStreamHandle = 0;
     m_nPriorityGroup = PRIORITY_GROUP_STREAMS_MUSIC;
     m_pListNode = 0;
     m_pSound = pSound;
@@ -74,7 +74,6 @@ CExoStreamingSoundSourceInternal::CExoStreamingSoundSourceInternal(CExoSoundInte
     m_nStreamLength = 0;
     m_nPlaybackPosition = 0;
     m_nVolume = CExoSound::CMAX_VOLUME;
-    m_fMinDistance = 0.0f;
     m_fMaxDistance = 0.0f;
     m_fVolume = -1.0f;
     m_b3D = 0;
@@ -83,6 +82,7 @@ CExoStreamingSoundSourceInternal::CExoStreamingSoundSourceInternal(CExoSoundInte
     m_vPosition.z = 0.0f;
     m_bReverbEnabled = 1;
     m_bDirty = 1;
+    m_fMinDistance = 0.0f;
 
     m_nGroupVolume = pSound->GetPriorityGroup(PRIORITY_GROUP_STREAMS_MUSIC)->m_nVolume;
 
@@ -442,7 +442,8 @@ int CExoStreamingSoundSourceInternal::Play(const CResRef& resRef, unsigned short
             }
             else if (m_bLooping != 0)
             {
-                goto AddToNonPlayingLooping;
+                m_pSound->AddToNonPlayingStreamingLoopingList(this);
+                return nLength;
             }
             else
             {
@@ -686,8 +687,8 @@ CExoStreamingSoundSourceInternal::~CExoStreamingSoundSourceInternal()
     {
         m_pAudioSystem->StopChannel(m_nChannel);
         m_pAudioSystem->CloseStream(m_nStreamHandle);
-        m_pFile = 0;
         m_nChannel = 0;
+        m_pFile = 0;
         m_nStreamHandle = 0;
 
         g_totalStreamingHandlesAvailable++;
@@ -835,7 +836,7 @@ void CExoStreamingSoundSourceInternal::Update3DStream()
     Vector vListenerPosition = m_pSound->m_vListenerPosition;
     float fDistance = magnitude(m_vPosition - vListenerPosition);
 
-    if (fDistance > m_fMinDistance && m_fMinDistance != m_fMaxDistance) {
+    if (fDistance > m_fMinDistance && !(m_fMinDistance == m_fMaxDistance)) {
         if (fDistance > m_fMaxDistance)
             fVolume = 0.0f;
         else
@@ -1156,8 +1157,8 @@ void CExoStreamingSoundSourceInternal::InitializeSource()
             }
             fclose(m_pFile);
             m_nStreamHandle = 0;
-            m_pFile = 0;
             m_nStreamOffset = 0;
+            m_pFile = 0;
             m_nStreamLength = 0;
         }
 

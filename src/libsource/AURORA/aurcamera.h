@@ -135,7 +135,7 @@ public:
 
     // The camera's own fields, after Gob's.
     float  m_fViewAngle;
-    void*  m_pViewAnimState;
+    struct CameraViewAnim* m_pViewAnimState;
     float  m_fViewAnimDefault;
     float  m_fClipNear;
     float  m_fClipFar;

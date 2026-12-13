@@ -452,11 +452,9 @@ void CSWGuiInGameAbilities::UpdatePortraits()
         return;
     }
 
-    int nStart = static_cast<char>(m_btnChange1.m_tail.m_nUserData);
-    if (nStart == -2)
-        nStart = m_nNPC + 1;
+    char nStart = static_cast<char>(m_btnChange1.m_tail.m_nUserData) == -2 ? m_nNPC + 1 : static_cast<char>(m_btnChange1.m_tail.m_nUserData);
 
-    int nFound = 0;
+    bool bFound = 0;
     for (i = nStart; i < 9; i++) {
         if (i == m_nNPC)
             continue;
@@ -467,7 +465,7 @@ void CSWGuiInGameAbilities::UpdatePortraits()
             g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(i, 0, 1)));
         if (pNPC == 0)
             continue;
-        if (nFound) {
+        if (bFound) {
             m_btnChange2.m_border.m_params.SetFillImage(pNPC->GetPortrait(1));
             m_btnChange2.m_borderHilight.m_params.SetFillImage(pNPC->GetPortrait(1));
             m_btnChange2.m_tail.m_nUserData = i;
@@ -476,11 +474,11 @@ void CSWGuiInGameAbilities::UpdatePortraits()
         m_btnChange1.m_border.m_params.SetFillImage(pNPC->GetPortrait(1));
         m_btnChange1.m_borderHilight.m_params.SetFillImage(pNPC->GetPortrait(1));
         m_btnChange1.m_tail.m_nUserData = i;
-        nFound = 1;
+        bFound = 1;
     }
 
     if (static_cast<unsigned char>(m_nNPC) != 0xff) {
-        if (nFound) {
+        if (bFound) {
             m_btnChange2.m_border.m_params.SetFillImage(
                 g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
             m_btnChange2.m_borderHilight.m_params.SetFillImage(
@@ -493,7 +491,7 @@ void CSWGuiInGameAbilities::UpdatePortraits()
         m_btnChange1.m_borderHilight.m_params.SetFillImage(
             g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
         m_btnChange1.m_tail.m_nUserData = static_cast<uint64_t>(-1);
-        nFound = 1;
+        bFound = 1;
     }
 
     for (i = 0; i < nStart; i++) {
@@ -506,7 +504,7 @@ void CSWGuiInGameAbilities::UpdatePortraits()
             g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(i, 0, 1)));
         if (pNPC == 0)
             continue;
-        if (nFound) {
+        if (bFound) {
             m_btnChange2.m_border.m_params.SetFillImage(pNPC->GetPortrait(1));
             m_btnChange2.m_borderHilight.m_params.SetFillImage(pNPC->GetPortrait(1));
             m_btnChange2.m_tail.m_nUserData = i;
@@ -515,13 +513,13 @@ void CSWGuiInGameAbilities::UpdatePortraits()
         m_btnChange1.m_border.m_params.SetFillImage(pNPC->GetPortrait(1));
         m_btnChange1.m_borderHilight.m_params.SetFillImage(pNPC->GetPortrait(1));
         m_btnChange1.m_tail.m_nUserData = i;
-        nFound = 1;
+        bFound = 1;
     }
-    m_btnChange1.m_tail.bVisible = static_cast<unsigned char>(nFound);
+    m_btnChange1.m_tail.bVisible = static_cast<unsigned char>(bFound);
     m_btnChange2.m_tail.bVisible = 0;
     goto cyclers;
 both:
-    m_btnChange1.m_tail.bVisible = static_cast<unsigned char>(nFound);
+    m_btnChange1.m_tail.bVisible = static_cast<unsigned char>(bFound);
     m_btnChange2.m_tail.bVisible = 1;
 cyclers:
     m_btnCharLeft.m_tail.bVisible =
@@ -979,14 +977,14 @@ void CSWGuiInGameAbilities::OnEnterPower(unsigned int nPower)
         sCostValue.Format(const_cast<char*>("%d"), nDelta);
         color = CGuiInGame::COLOR_GREEN;
         sCostLabel = sAlignment + CExoString(" ") + g_pTlkTable->GetSimpleString(STRREF_ADJUSTMENT);
-    } else if (nDelta == 0) {
-        sCostValue.Format(const_cast<char*>("%d"), 0);
-        color = CGuiInGame::COLOR_BLUE;
-        sCostLabel = g_pTlkTable->GetSimpleString(STRREF_ADJUSTMENT);
-    } else {
+    } else if (nDelta != 0) {
         sCostValue.Format(const_cast<char*>("+%d"), nDelta);
         color = CGuiInGame::COLOR_RED;
         sCostLabel = sAlignment + CExoString(" ") + g_pTlkTable->GetSimpleString(STRREF_ADJUSTMENT);
+    } else {
+        sCostValue.Format(const_cast<char*>("%d"), 0);
+        color = CGuiInGame::COLOR_BLUE;
+        sCostLabel = g_pTlkTable->GetSimpleString(STRREF_ADJUSTMENT);
     }
 
     m_labelBonusVal.m_text.m_params.SetText(sCostValue);
@@ -1040,13 +1038,13 @@ void CSWGuiInGameAbilities::OnEnterPower(unsigned int nPower)
         sCostValue.Format(const_cast<char*>("%d"), nDelta);
         color = *reinterpret_cast<const Vector*>(&CGuiInGame::COLOR_NEW_BONUS);
         sCostLabel = g_pTlkTable->GetSimpleString(STRREF_ADJUSTMENT);
-    } else if (nDelta == 0) {
-        sCostValue.Format(const_cast<char*>("%d"), 0);
-        color = textColor;
-        sCostLabel = g_pTlkTable->GetSimpleString(STRREF_ADJUSTMENT);
-    } else {
+    } else if (nDelta != 0) {
         sCostValue.Format(const_cast<char*>("+%d"), nDelta);
         color = CGuiInGame::COLOR_RED;
+        sCostLabel = g_pTlkTable->GetSimpleString(STRREF_ADJUSTMENT);
+    } else {
+        sCostValue.Format(const_cast<char*>("%d"), 0);
+        color = textColor;
         sCostLabel = g_pTlkTable->GetSimpleString(STRREF_ADJUSTMENT);
     }
 
@@ -1429,12 +1427,14 @@ void CSWGuiInGameSkillEntry::SetExtent(const CSWGuiExtent& extent)
     static float s_fScale = g_SDL_mode.h / 768.0f;
 #endif
 #endif
+    int nX = m_extent.x;
+    int nY = m_extent.y;
     float fSize = s_fScale * 42.0f;
     int nSize = static_cast<int>(fSize);
     int nIconSize = static_cast<int>(s_fScale * 28.0f);
 
-    m_borderIcon.m_extent = CSWGuiExtent(static_cast<int>(s_fScale * 7.0f + static_cast<float>(m_extent.x)),
-                                         static_cast<int>(s_fScale * 7.0f + static_cast<float>(m_extent.y)), nIconSize, nIconSize);
+    m_borderIcon.m_extent = CSWGuiExtent(static_cast<int>(s_fScale * 7.0f + static_cast<float>(nX)),
+                                         static_cast<int>(s_fScale * 7.0f + static_cast<float>(nY)), nIconSize, nIconSize);
     m_borderRow.m_extent = CSWGuiExtent(m_extent.x, m_extent.y, nSize, nSize);
     m_borderHilight.m_extent = CSWGuiExtent(m_extent.x, m_extent.y, nSize, nSize);
 
@@ -1451,7 +1451,10 @@ void CSWGuiInGameSkillEntry::SetExtent(const CSWGuiExtent& extent)
 
     m_extent = extent;
 
-    float fSize = GetResolutionTextScalar() * 42.0f;
+    float fScale = GetResolutionTextScalar();
+    int nX = m_extent.x;
+    int nY = m_extent.y;
+    float fSize = fScale * 42.0f;
     int nSize = static_cast<int>(fSize);
 #ifdef K2_FIX_ENGINE_BUGS
     // In a list a few pixels short of a whole number of rows, one row fewer shows and the slack is
@@ -1473,16 +1476,14 @@ void CSWGuiInGameSkillEntry::SetExtent(const CSWGuiExtent& extent)
 #endif
     int nIconSize = static_cast<int>(static_cast<float>(nSize) * 0.8f);
     int nOffset = (nSize - nIconSize) / 2;
-    int nLeft = static_cast<int>(static_cast<float>(m_extent.x) + fSize);
+    int nIconY = nY + nOffset;
+    m_borderIcon.m_extent = CSWGuiExtent(nX + nOffset, nIconY, nIconSize, nIconSize);
+    m_borderRow.m_extent = CSWGuiExtent(nX, nY, nSize, nSize);
+    m_borderHilight.m_extent = CSWGuiExtent(nX, nY, nSize, nSize);
+    int nLeft = static_cast<int>(static_cast<float>(nX) + fSize);
     int nWidth = static_cast<int>(static_cast<float>(m_extent.w) - fSize);
-
-    m_border.m_extent = CSWGuiExtent(nLeft, m_extent.y, nWidth, nSize);
-    m_hilightBorder.m_extent = CSWGuiExtent(nLeft, m_extent.y, nWidth, nSize);
-
-    m_borderRow.m_extent = CSWGuiExtent(m_extent.x, m_extent.y, nSize, nSize);
-    m_borderHilight.m_extent = CSWGuiExtent(m_extent.x, m_extent.y, nSize, nSize);
-
-    m_borderIcon.m_extent = CSWGuiExtent(m_extent.x + nOffset, m_extent.y + nOffset, nIconSize, nIconSize);
+    m_border.m_extent = CSWGuiExtent(nLeft, nY, nWidth, nSize);
+    m_hilightBorder.m_extent = CSWGuiExtent(nLeft, nY, nWidth, nSize);
 
     m_text.SetExtent(CSWGuiExtent::Intersection(m_border.GetInnerExtent(),
                                                 m_hilightBorder.GetInnerExtent()));

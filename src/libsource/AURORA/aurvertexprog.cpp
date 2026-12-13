@@ -105,11 +105,11 @@ void VertexProgramManager::ResetVertexPrograms()
 #if KOTOR1  // K1 scans the light budget up front, then pins it to 3
 VertexProgram::VertexProgram(char* program, unsigned int* declaration)
     : m_pProgramText(program),
-      m_pDeclaration(declaration),
       m_uProgramARB(0),
       m_nAllowedLights(0),
       m_nInstalledStamp(-1)
 {
+    m_pDeclaration = declaration;
     FindNumberOfAllowedLights();
     m_bProgramLoaded = 0;
     m_nAllowedLights = 3;

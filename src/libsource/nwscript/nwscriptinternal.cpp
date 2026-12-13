@@ -24,17 +24,17 @@ enum { CONDITIONAL_WRAPPER_LENGTH = 22 };
 
 CScriptCompilerIdListEntry::CScriptCompilerIdListEntry()
 {
+    m_nIdentifierType = IDENTIFIER_TYPE_CONSTANT;
+    m_nReturnType = 0;
     m_bImplementationInPlace = 0;
-    m_nParameterSpace = 0;
     m_nIntegerData = 0;
     m_fFloatData = 0.0f;
     m_fVectorData[0] = 0.0f;
     m_fVectorData[1] = 0.0f;
     m_fVectorData[2] = 0.0f;
-    m_nIdentifierType = IDENTIFIER_TYPE_CONSTANT;
-    m_nReturnType = 0;
     m_nParameterCount = 0;
     m_nNonOptionalParameterCount = 0;
+    m_nParameterSpace = 0;
     m_pParameterTypes = 0;
     m_pParameterStructureNames = 0;
     m_pOptionalParameterFlags = 0;
@@ -177,9 +177,9 @@ CScriptCompilerInternal::CScriptCompilerInternal()
 
 void CScriptCompilerInternal::Initialize()
 {
+    m_nSubroutineStackCapacity = 1024;
     m_nLine = 1;
     m_nColumn = 1;
-    m_nSubroutineStackCapacity = 1024;
     m_nSubroutineStackSize = -1;
 
     if (m_pSubroutineStack == 0)
@@ -192,18 +192,18 @@ void CScriptCompilerInternal::Initialize()
     if (m_pStructureFieldList == 0)
         m_pStructureFieldList = new CScriptCompilerStructureFieldEntry[4096];
 
-    m_nSwitchLabelCapacity = SWITCH_LABEL_COUNT;
+    m_nSwitchIdentifier = 0;
     m_nStructureDefinition = 0;
+    m_nSwitchLabelCapacity = SWITCH_LABEL_COUNT;
     m_nGlobalVariableSize = 0;
     m_nVarStackRecursionLevel = 0;
     m_pSwitchLabels = 0;
     m_bGlobalVariableDefinition = 0;
     m_nGlobalVariableCount = 0;
-    m_bSwitchHasDefault = 0;
     m_nSwitchLabelCount = 0;
+    m_bSwitchHasDefault = 0;
     m_nLoopIdentifier = 0;
     m_nSwitchLevel = 0;
-    m_nSwitchIdentifier = 0;
     m_nSwitchStackDepth = 0;
     m_nStructureCount = 0;
     m_nFieldCount = 0;

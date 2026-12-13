@@ -52,6 +52,7 @@ class CSWMiniGameObjectArray;
 class CSWCJournal;
 class CSWCWorldJournal;
 class CSWGuiStore;
+class CSWCVisualEffect;
 class CClientAIMaster;
 class CNetLayer;
 class CGameObjectArray;
@@ -155,7 +156,7 @@ struct CNearestStruct {
     enum { CANSEE_UNKNOWN = 0xff };   // m_canSee before the line-of-sight test has run
     unsigned long long  m_objectId;
     unsigned char       m_canSee;
-    unsigned char       m_flags;
+    unsigned char       m_bNear : 1;   // also in GetNearestObjects' first (hostile-range) list
 };
 
 // Client application object, the pimpl behind CClientExoApp. It holds the timer set, the
@@ -359,7 +360,7 @@ public:
     CExoStreamingSoundSource* m_pLoadMusic;
     int                 m_bLoadGameLoadBarActive;
     int                 m_bRenderTilePathNodes;
-    void*               m_pWalkToRingVFX;
+    CSWCVisualEffect*   m_pWalkToRingVFX;
     unsigned long long  m_nReserved13;
     int                 m_bQuitClicked;
     int                 m_bWMCLOSEQuery;
@@ -439,7 +440,7 @@ public:
     unsigned int        m_tutorialTimerSpan;
     unsigned char       m_tutorialReason;
     unsigned long long  m_oidCreatureCache;
-    void*               m_pCreatureCache;
+    CSWCCreature*       m_pCreatureCache;
     CExoStreamingSoundSource* m_pEvilEndingMusic;
     int                 m_restoreMouseX;
     int                 m_restoreMouseY;

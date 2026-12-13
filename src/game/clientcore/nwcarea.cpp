@@ -97,13 +97,6 @@ static const float s_fWindScale[3]      = {0.0f, 1.0f, 2.0f};
 static const float s_fWindVariationA[3] = {0.0f, 100.0f, 150.0f};
 static const float s_fWindVariationB[3] = {0.0f, 3.0f, 5.0f};
 
-// A two-lane int vector, used where a dawn/dusk pair is written in a single store.
-#ifdef _MSC_VER
-struct CSWCAreaV2si { int x, y; };
-#else
-typedef int CSWCAreaV2si __attribute__((ext_vector_type(2)));
-#endif
-
 CSWCArea* CSWCArea::AsSWCArea()
 {
     return this;
@@ -388,14 +381,10 @@ int CSWCArea::GetIsDark()
 void CSWCArea::ForceBrightSunAndMoon()
 {
     m_sunFogOn = 0;
-    m_vMoonAmbientRG = CSWCAreaVector2(0.0f, 0.0f);
-    m_fMoonAmbientBlue = 0.0f;
-    m_fSunAmbientBlue = 0.0f;
-    m_vSunAmbientRG = m_vMoonAmbientRG;
-    m_vMoonDiffuseRG = CSWCAreaVector2(1.0f, 1.0f);
-    m_fMoonDiffuseBlue = 1.0f;
-    m_fSunDiffuseBlue = 1.0f;
-    m_vSunDiffuseRG = m_vMoonDiffuseRG;
+    m_vMoonAmbient = Vector(0.0f, 0.0f, 0.0f);
+    m_vSunAmbient = m_vMoonAmbient;
+    m_vMoonDiffuse = Vector(1.0f, 1.0f, 1.0f);
+    m_vSunDiffuse = m_vMoonDiffuse;
     if (m_isNight != 0)
         SetAsNight();
     else
@@ -434,7 +423,8 @@ void CSWCArea::SetAsDusk()
     projectionalpha = 0.05f;
     *reinterpret_cast<float*>(&shadowalpha) = static_cast<float>(m_shadowOpacity) / 100.0f;
     m_bDayNightSwitchPending = 1;
-    *reinterpret_cast<CSWCAreaV2si*>(&m_v2iDawnDusk) = CSWCAreaV2si{0, 1};
+    m_v2iDawnDusk.y = 1;
+    m_v2iDawnDusk.x = 0;
     m_isNight = 0;
     UpdateShadowingLights();
 }
@@ -452,8 +442,8 @@ void CSWCArea::SetAsDay()
     m_v2iDawnDusk.y = 0;
     m_isNight = 0;
     SetFog(m_sunFogNear, m_sunFogFar, m_vDayFogColor);
-    SetGlobalLightAmbient(1, Vector{m_vSunAmbientRG.x, m_vSunAmbientRG.y, m_fSunAmbientBlue});
-    SetGlobalLightDiffuse(1, Vector{m_vSunDiffuseRG.x, m_vSunDiffuseRG.y, m_fSunDiffuseBlue});
+    SetGlobalLightAmbient(1, m_vSunAmbient);
+    SetGlobalLightDiffuse(1, m_vSunDiffuse);
     UpdateShadowingLights();
 }
 
@@ -470,8 +460,8 @@ void CSWCArea::SetAsNight()
     m_v2iDawnDusk.y = 0;
     m_isNight = 1;
     SetFog(m_moonFogNear, m_moonFogFar, m_vNightFogColor);
-    SetGlobalLightAmbient(1, Vector{m_vMoonAmbientRG.x, m_vMoonAmbientRG.y, m_fMoonAmbientBlue});
-    SetGlobalLightDiffuse(1, Vector{m_vMoonDiffuseRG.x, m_vMoonDiffuseRG.y, m_fMoonDiffuseBlue});
+    SetGlobalLightAmbient(1, m_vMoonAmbient);
+    SetGlobalLightDiffuse(1, m_vMoonDiffuse);
     UpdateShadowingLights();
 }
 
@@ -613,7 +603,6 @@ int CSWCArea::SetWeather(unsigned char nWeather, float f)
     return 1;
 }
 
-// EFFECTIVE: the sound loop's entry guard is cmp #1/b.lt here, cmp #0/b.le in the orig.
 void CSWCArea::UnloadArea()
 {
 #if !KOTOR1
@@ -631,7 +620,7 @@ void CSWCArea::UnloadArea()
     CGameObjectArray* pArray = g_pAppManager->m_pClientExoApp->GetGameObjectArray();
     CClientAIMaster* pAIMaster = g_pAppManager->m_pClientExoApp->GetClientAIMaster();
     int nSounds = m_soundObjectIdList.m_count;
-    for (int i = 0; i < nSounds; i++) {
+    for (i = 0; i < nSounds; i++) {
         CSWCSoundObject* pSound = g_pAppManager->m_pClientExoApp->GetSoundObjectByGameObjectID(
             m_soundObjectIdList.m_pArray[i]);
         if (pSound != 0) {
@@ -671,7 +660,7 @@ void CSWCArea::UnloadArea()
             delete pObject;
     }
     EmptyCAurObjectToHitCheckIgnoreList();
-    for (int i = m_placeableObjectLights.m_count - 1; i >= 0; i--) {
+    for (i = m_placeableObjectLights.m_count - 1; i >= 0; i--) {
         CSWCPlaceableObjectLight* pEntry = m_placeableObjectLights.m_pArray[i];
         if (pEntry != 0) {
             if (pEntry->m_pLight != 0)
@@ -695,7 +684,7 @@ void CSWCArea::UnloadArea()
         m_nReserved3 = 0xff;
         m_nReserved4 = 0;
     }
-    for (int i = 0; i < 4; i++) {
+    for (i = 0; i < 4; i++) {
         CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetCreatureByGameObjectID(
             m_aCorpseIds[i]);
         if (pCreature != 0) {
@@ -901,9 +890,9 @@ void CSWCArea::UpdateDayNightCycle(float deltaTime)
 {
     K2_UNUSED(deltaTime);
     Vector vFogColor = {0.0f, 0.0f, 0.0f};
+    CSWCAreaVector2 vFog;
     Vector vSunAmb;
     Vector vSunDiff;
-    Vector vFog;
     if (m_v2iDawnDusk.x == 0 && m_v2iDawnDusk.y == 0)
         return;
     CSWCModule* pModule = g_pAppManager->m_pClientExoApp->GetModule();
@@ -911,21 +900,18 @@ void CSWCArea::UpdateDayNightCycle(float deltaTime)
         return;
     float fTime = pModule->m_fTimeOfDay;
     float fMax = pModule->m_fHourLengthSec;
+    int nDawn = m_v2iDawnDusk.x;
     if (m_bDayNightTransitioning == 0)
         m_bDayNightTransitioning = 1;
-    if (m_v2iDawnDusk.x != 0) {
+    if (nDawn != 0) {
         if (fTime >= fMax) {
             // dawn complete: settle on day
             projectionalpha = 0.05f;
             *reinterpret_cast<float*>(&shadowalpha) = static_cast<float>(m_shadowOpacity) / 100.0f;
             m_bDayNightTransitioning = 0;
             m_v2iDawnDusk.x = 0;
-            vSunAmb.x = m_vSunAmbientRG.x;
-            vSunAmb.y = m_vSunAmbientRG.y;
-            vSunAmb.z = m_fSunAmbientBlue;
-            vSunDiff.x = m_vSunDiffuseRG.x;
-            vSunDiff.y = m_vSunDiffuseRG.y;
-            vSunDiff.z = m_fSunDiffuseBlue;
+            vSunAmb = m_vSunAmbient;
+            vSunDiff = m_vSunDiffuse;
             vFogColor = m_vDayFogColor;
             vFog.x = m_sunFogNear;
             vFog.y = m_sunFogFar;
@@ -935,15 +921,10 @@ void CSWCArea::UpdateDayNightCycle(float deltaTime)
             // dawn in progress: night -> day
             float fRatio = fTime / fMax;
             projectionalpha = fRatio * 0.05f + 0.0f;
-            vSunAmb.x = m_vMoonAmbientRG.x + fRatio * (m_vSunAmbientRG.x - m_vMoonAmbientRG.x);
-            vSunAmb.y = m_vMoonAmbientRG.y + fRatio * (m_vSunAmbientRG.y - m_vMoonAmbientRG.y);
-            vFogColor.x = m_vNightFogColor.x + fRatio * (m_vDayFogColor.x - m_vNightFogColor.x);
-            vFogColor.y = m_vNightFogColor.y + fRatio * (m_vDayFogColor.y - m_vNightFogColor.y);
-            vFogColor.z = m_vNightFogColor.z + fRatio * (m_vDayFogColor.z - m_vNightFogColor.z);
-            vSunAmb.z = m_fMoonAmbientBlue + fRatio * (m_fSunAmbientBlue - m_fMoonAmbientBlue);
-            vSunDiff.x = m_vMoonDiffuseRG.x + fRatio * (m_vSunDiffuseRG.x - m_vMoonDiffuseRG.x);
-            vSunDiff.y = m_vMoonDiffuseRG.y + fRatio * (m_vSunDiffuseRG.y - m_vMoonDiffuseRG.y);
-            vSunDiff.z = m_fMoonDiffuseBlue + fRatio * (m_fSunDiffuseBlue - m_fMoonDiffuseBlue);
+            vSunAmb = m_vMoonAmbient;
+            vSunAmb = vSunAmb + fRatio * (m_vSunAmbient - m_vMoonAmbient);
+            vSunDiff = m_vMoonDiffuse + fRatio * (m_vSunDiffuse - m_vMoonDiffuse);
+            vFogColor = m_vNightFogColor + fRatio * (m_vDayFogColor - m_vNightFogColor);
             vFog.x = m_moonFogNear + fRatio * (m_sunFogNear - m_moonFogNear);
             vFog.y = m_moonFogFar + fRatio * (m_sunFogFar - m_moonFogFar);
         }
@@ -954,12 +935,8 @@ void CSWCArea::UpdateDayNightCycle(float deltaTime)
             *reinterpret_cast<float*>(&shadowalpha) = static_cast<float>(m_shadowOpacity) / 100.0f;
             m_v2iDawnDusk.y = 0;
             m_bDayNightTransitioning = 0;
-            vSunAmb.x = m_vMoonAmbientRG.x;
-            vSunAmb.y = m_vMoonAmbientRG.y;
-            vSunAmb.z = m_fMoonAmbientBlue;
-            vSunDiff.x = m_vMoonDiffuseRG.x;
-            vSunDiff.y = m_vMoonDiffuseRG.y;
-            vSunDiff.z = m_fMoonDiffuseBlue;
+            vSunAmb = m_vMoonAmbient;
+            vSunDiff = m_vMoonDiffuse;
             vFogColor = m_vNightFogColor;
             vFog.x = m_fogNear;
             vFog.y = m_fogFar;
@@ -969,22 +946,16 @@ void CSWCArea::UpdateDayNightCycle(float deltaTime)
             // dusk in progress: day -> night
             float fRatio = fTime / fMax;
             projectionalpha = 0.05f - fRatio * 0.05f;
-            vSunAmb.x = m_vSunAmbientRG.x + fRatio * (m_vMoonAmbientRG.x - m_vSunAmbientRG.x);
-            vSunAmb.y = m_vSunAmbientRG.y + fRatio * (m_vMoonAmbientRG.y - m_vSunAmbientRG.y);
-            vFogColor.x = m_vDayFogColor.x + fRatio * (m_vNightFogColor.x - m_vDayFogColor.x);
-            vFogColor.y = m_vDayFogColor.y + fRatio * (m_vNightFogColor.y - m_vDayFogColor.y);
-            vFogColor.z = m_vDayFogColor.z + fRatio * (m_vNightFogColor.z - m_vDayFogColor.z);
-            vSunAmb.z = m_fSunAmbientBlue + fRatio * (m_fMoonAmbientBlue - m_fSunAmbientBlue);
-            vSunDiff.x = m_vSunDiffuseRG.x + fRatio * (m_vMoonDiffuseRG.x - m_vSunDiffuseRG.x);
-            vSunDiff.y = m_vSunDiffuseRG.y + fRatio * (m_vMoonDiffuseRG.y - m_vSunDiffuseRG.y);
-            vSunDiff.z = m_fSunDiffuseBlue + fRatio * (m_fMoonDiffuseBlue - m_fSunDiffuseBlue);
+            vSunAmb = m_vSunAmbient;
+            vSunAmb = vSunAmb + fRatio * (m_vMoonAmbient - m_vSunAmbient);
+            vSunDiff = m_vSunDiffuse + fRatio * (m_vMoonDiffuse - m_vSunDiffuse);
+            vFogColor = m_vDayFogColor + fRatio * (m_vNightFogColor - m_vDayFogColor);
             vFog.x = m_sunFogNear + fRatio * (m_moonFogNear - m_sunFogNear);
             vFog.y = m_sunFogFar + fRatio * (m_moonFogFar - m_sunFogFar);
         }
     } else {
         vSunDiff = Vector{0.0f, 0.0f, 0.0f};
         vSunAmb = Vector{0.0f, 0.0f, 0.0f};
-        vFog = Vector{0.0f, 0.0f, 0.0f};
     }
     float fHalf = fMax * 0.5f;
     if (fTime >= fHalf && m_bDayNightSwitchPending != 0) {
@@ -1085,7 +1056,7 @@ void CSWCArea::Update(float deltaTime)
 #undef K1_WEATHER_GOB
         if (m_pLightningGob != 0) {
             int bDo;
-            if (m_fLightningFlashTime == 0.0f) {
+            if (!(m_fLightningFlashTime != 0.0f)) {
                 bDo = 1;
             } else if (m_fLightningFlashTime <= fDelta) {
                 m_fLightningFlashTime = 0.0f;
@@ -1201,7 +1172,7 @@ void CSWCArea::Update(float deltaTime)
             goto weatherDone;
         {
             int bDo;
-            if (m_fLightningFlashTime == 0.0f) {
+            if (!(m_fLightningFlashTime != 0.0f)) {
                 bDo = 1;
             } else if (m_fLightningFlashTime <= fDelta) {
                 m_fLightningFlashTime = 0.0f;
@@ -1829,10 +1800,12 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
             m_pMiniGame->AddTrack(CResRef(sTrackName), pLayout->GetTrackPosition(i));
         }
         int nObstacles = pLayout->GetObstacleCount();
-        for (int i = 0; i < nObstacles; i++) {
-            char sObsName[17];
-            pLayout->GetObstacleName(i).CopyToString(sObsName);
-            m_pMiniGame->AddObstacle(CResRef(sObsName), pLayout->GetObstaclePosition(i));
+        if (nObstacles > 0) {
+            for (int i = 0; i < nObstacles; i++) {
+                char sObsName[17];
+                pLayout->GetObstacleName(i).CopyToString(sObsName);
+                m_pMiniGame->AddObstacle(CResRef(sObsName), pLayout->GetObstaclePosition(i));
+            }
         }
         if (m_pMiniGame->Load() == 0) {
             delete pLayout;
@@ -1856,18 +1829,20 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
     g_pAppManager->m_pClientExoApp->GetInGameGui();
 
     int nMapPins1 = pMsg->ReadINT(32);
-    for (int i = 0; i < nMapPins1; i++) {
-        CSWCMapPin* pPin = new CSWCMapPin();
-        pPin->m_nPinId = pMsg->ReadOBJECTIDClient();
-        Vector pos;
-        pos.x = pMsg->ReadFLOAT(1.0f, 32);
-        pos.y = pMsg->ReadFLOAT(1.0f, 32);
-        pos.z = pMsg->ReadFLOAT(1.0f, 32);
-        pPin->SetPosition(pos);
-        pPin->m_bActive = pMsg->ReadBOOL();
-        pPin->m_sName = pMsg->ReadCExoLocStringClient();
-        pPin->m_nPinType = 0;
-        m_mapPins.Add(pPin);
+    if (nMapPins1 > 0) {
+        for (int i = 0; i < nMapPins1; i++) {
+            CSWCMapPin* pPin = new CSWCMapPin();
+            pPin->m_nPinId = pMsg->ReadOBJECTIDClient();
+            Vector pos;
+            pos.x = pMsg->ReadFLOAT(1.0f, 32);
+            pos.y = pMsg->ReadFLOAT(1.0f, 32);
+            pos.z = pMsg->ReadFLOAT(1.0f, 32);
+            pPin->SetPosition(pos);
+            pPin->m_bActive = pMsg->ReadBOOL();
+            pPin->m_sName = pMsg->ReadCExoLocStringClient();
+            pPin->m_nPinType = 0;
+            m_mapPins.Add(pPin);
+        }
     }
     int nMapPins2 = pMsg->ReadINT(32);
     for (int i = 0; i < nMapPins2; i++) {
@@ -1946,26 +1921,26 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
             projectionalpha = 0.05f;
 
             // Night fog and ambient colors.
-            m_vMoonAmbientRG.x = static_cast<float>(m_moonAmbientColor & 0xff) / 255.0f;
-            m_vMoonAmbientRG.y = static_cast<float>((m_moonAmbientColor >> 8) & 0xff) / 255.0f;
-            m_fMoonAmbientBlue = static_cast<float>((m_moonAmbientColor >> 16) & 0xff) / 255.0f;
-            m_vMoonDiffuseRG.x = static_cast<float>(m_moonDiffuseColor & 0xff) / 255.0f;
-            m_vMoonDiffuseRG.y = static_cast<float>((m_moonDiffuseColor >> 8) & 0xff) / 255.0f;
-            m_fMoonDiffuseBlue = static_cast<float>((m_moonDiffuseColor >> 16) & 0xff) / 255.0f;
+            m_vMoonAmbient.x = static_cast<float>(m_moonAmbientColor & 0xff) / 255.0f;
+            m_vMoonAmbient.y = static_cast<float>((m_moonAmbientColor >> 8) & 0xff) / 255.0f;
+            m_vMoonAmbient.z = static_cast<float>((m_moonAmbientColor >> 16) & 0xff) / 255.0f;
+            m_vMoonDiffuse.x = static_cast<float>(m_moonDiffuseColor & 0xff) / 255.0f;
+            m_vMoonDiffuse.y = static_cast<float>((m_moonDiffuseColor >> 8) & 0xff) / 255.0f;
+            m_vMoonDiffuse.z = static_cast<float>((m_moonDiffuseColor >> 16) & 0xff) / 255.0f;
             m_vNightFogColor.x = static_cast<float>(m_moonFogColor & 0xff) / 255.0f;
             m_vNightFogColor.y = static_cast<float>((m_moonFogColor >> 8) & 0xff) / 255.0f;
+            m_vNightFogColor.z = static_cast<float>((m_moonFogColor >> 16) & 0xff) / 255.0f;
 
             // Day fog and ambient colors.
             m_vDayFogColor.x = static_cast<float>(m_nFogColor & 0xff) / 255.0f;
             m_vDayFogColor.y = static_cast<float>((m_nFogColor >> 8) & 0xff) / 255.0f;
             m_vDayFogColor.z = static_cast<float>((m_nFogColor >> 16) & 0xff) / 255.0f;
-            m_vNightFogColor.z = static_cast<float>((m_moonFogColor >> 16) & 0xff) / 255.0f;
-            m_vSunAmbientRG.x = static_cast<float>(m_sunAmbientColor & 0xff) / 255.0f;
-            m_vSunAmbientRG.y = static_cast<float>((m_sunAmbientColor >> 8) & 0xff) / 255.0f;
-            m_fSunAmbientBlue = static_cast<float>((m_sunAmbientColor >> 16) & 0xff) / 255.0f;
-            m_vSunDiffuseRG.x = static_cast<float>(m_sunDiffuseColor & 0xff) / 255.0f;
-            m_vSunDiffuseRG.y = static_cast<float>((m_sunDiffuseColor >> 8) & 0xff) / 255.0f;
-            m_fSunDiffuseBlue = static_cast<float>((m_sunDiffuseColor >> 16) & 0xff) / 255.0f;
+            m_vSunAmbient.x = static_cast<float>(m_sunAmbientColor & 0xff) / 255.0f;
+            m_vSunAmbient.y = static_cast<float>((m_sunAmbientColor >> 8) & 0xff) / 255.0f;
+            m_vSunAmbient.z = static_cast<float>((m_sunAmbientColor >> 16) & 0xff) / 255.0f;
+            m_vSunDiffuse.x = static_cast<float>(m_sunDiffuseColor & 0xff) / 255.0f;
+            m_vSunDiffuse.y = static_cast<float>((m_sunDiffuseColor >> 8) & 0xff) / 255.0f;
+            m_vSunDiffuse.z = static_cast<float>((m_sunDiffuseColor >> 16) & 0xff) / 255.0f;
 
             if (m_isNight == 0)
                 SetAsDay();
@@ -2019,15 +1994,11 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
 CSWCArea::CSWCArea()
     : CSWArea()
     , CGameObject(OBJECT_TYPE_AREA, OBJECT_INVALID)
-    , m_vMoonAmbientRG(0.0f, 0.0f)
-    , m_fMoonAmbientBlue(0.0f)
-    , m_vMoonDiffuseRG(0.0f, 0.0f)
-    , m_fMoonDiffuseBlue(0.0f)
+    , m_vMoonAmbient(0.0f, 0.0f, 0.0f)
+    , m_vMoonDiffuse(0.0f, 0.0f, 0.0f)
     , m_vNightFogColor(0.0f, 0.0f, 0.0f)
-    , m_vSunAmbientRG(0.0f, 0.0f)
-    , m_fSunAmbientBlue(0.0f)
-    , m_vSunDiffuseRG(0.0f, 0.0f)
-    , m_fSunDiffuseBlue(0.0f)
+    , m_vSunAmbient(0.0f, 0.0f, 0.0f)
+    , m_vSunDiffuse(0.0f, 0.0f, 0.0f)
     , m_vDayFogColor(0.0f, 0.0f, 0.0f)
     , m_vAmbientColor(0.0f, 0.0f, 0.0f)
 {
@@ -2045,21 +2016,21 @@ CSWCArea::CSWCArea()
     m_v2iDawnDusk = CSWCAreaInt2(0, 0);
     m_isNight = 0;
     m_bDayNightTransitioning = 0;
-    m_vMoonAmbientRG.x = 0.0f;
-    m_vMoonAmbientRG.y = 0.0f;
-    m_fMoonAmbientBlue = 0.0f;
-    m_vMoonDiffuseRG.x = 0.0f;
-    m_vMoonDiffuseRG.y = 0.0f;
-    m_fMoonDiffuseBlue = 0.0f;
+    m_vMoonAmbient.x = 0.0f;
+    m_vMoonAmbient.y = 0.0f;
+    m_vMoonAmbient.z = 0.0f;
+    m_vMoonDiffuse.x = 0.0f;
+    m_vMoonDiffuse.y = 0.0f;
+    m_vMoonDiffuse.z = 0.0f;
     m_vNightFogColor.x = 0.0f;
     m_vNightFogColor.y = 0.0f;
     m_vNightFogColor.z = 0.0f;
-    m_vSunAmbientRG.x = 0.0f;
-    m_vSunAmbientRG.y = 0.0f;
-    m_fSunAmbientBlue = 0.0f;
-    m_vSunDiffuseRG.x = 0.0f;
-    m_vSunDiffuseRG.y = 0.0f;
-    m_fSunDiffuseBlue = 0.0f;
+    m_vSunAmbient.x = 0.0f;
+    m_vSunAmbient.y = 0.0f;
+    m_vSunAmbient.z = 0.0f;
+    m_vSunDiffuse.x = 0.0f;
+    m_vSunDiffuse.y = 0.0f;
+    m_vSunDiffuse.z = 0.0f;
     m_vDayFogColor.x = 0.0f;
     m_vDayFogColor.y = 0.0f;
     m_vDayFogColor.z = 0.0f;
@@ -2088,10 +2059,10 @@ CSWCArea::CSWCArea()
     m_pReserved1 = 0;
     m_nReserved4 = 0;
     m_nRooms = 0;
-    m_nOldestCorpse = 0;
-    m_nNextCorpse = 1;
     m_paRooms = 0;
+    m_nOldestCorpse = 0;
     m_pMiniGame = 0;
+    m_nNextCorpse = 1;
     m_pServerArea = 0;
 }
 CSWCArea::~CSWCArea()

@@ -414,8 +414,8 @@ void CGameEffect::LoadGameEffect(CResGFF* pGff, CResStruct* pStruct)
 #endif
     {
         int nNumIntegers = m_numIntegers;
-        int nSrc = 0;
         unsigned int nDst = 0;
+        int nSrc = 0;
         if (pGff->GetList(&sList, pStruct, const_cast<char*>("IntList")) == 1)
         {
             while (nDst < 21)

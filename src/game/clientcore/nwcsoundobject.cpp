@@ -149,7 +149,7 @@ void CSWCSoundObject::LoadFromMessage(CSWCMessage* pMsg)
     m_nSoundTimeLeft = 0;
     // A single resref that may repeat, and does not shuffle, loops outright unless a repeat
     // interval is configured; the interval path handles the restart in that case.
-    if (nCount == 1 && m_bContinuous && !m_bRandomPosition) {
+    if (m_bContinuous && nCount == 1 && !m_bRandomPosition) {
         if (m_nInterval == 0)
             SetLooping(1);
     }
@@ -391,6 +391,7 @@ void CSWCSoundObject::AIUpdate()
 // message carried, or from the bitmask of states the sound is allowed in.
 void CSWCSoundObject::UpdateTimeOfDay()
 {
+    int nMask;
     if (m_nTimes != 0) {
         switch (g_pAppManager->m_pClientExoApp->GetModule()->m_nTimeOfDayState) {
         case CSWCModule::TIME_OF_DAY_NONE:
@@ -404,7 +405,7 @@ void CSWCSoundObject::UpdateTimeOfDay()
             break;
         }
     } else {
-        int nMask = m_nHours;
+        nMask = m_nHours;
         if ((1 << g_pAppManager->m_pClientExoApp->GetModule()->m_nCalendarHour) & nMask)
             m_bTimeOfDayActive = 1;
         else

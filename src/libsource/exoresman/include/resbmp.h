@@ -68,7 +68,7 @@ public:
     int   m_nStride;       // row stride in DWORDs, not bytes
     void* m_pImageData;
     void* m_pFileHeader;   // also the start of the file buffer
-    void* m_pInfoHeader;
+    BitmapInfoHeader* m_pInfoHeader;
     void* m_pColorTable;
     int   m_bLoaded;
 };

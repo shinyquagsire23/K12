@@ -400,22 +400,24 @@ void CSWGuiInGameInventory::PopulateItemListBox()
 
     m_lbItems.AddControls(aControls, 0, 1, 0);
 
-    if (aControls.m_count < 1) {
+    if (!(aControls.m_count < 1)) {
+        if (m_bRestoreListPosition) {
+            int nMaxTop = m_lbItems.m_aControls.m_count - m_lbItems.m_nVisibleRows;
+            if (nMaxTop < 0)
+                nMaxTop = 0;
+            m_lbItems.m_nTopRow = static_cast<short>(nMaxTop > m_nSavedTopRow ? m_nSavedTopRow : nMaxTop);
+            int nLast = aControls.m_count - 1;
+            m_lbItems.SetSelectedControl(static_cast<short>(nLast > m_nSavedSelectedIndex ? m_nSavedSelectedIndex : nLast), 0);
+            m_bRestoreListPosition = 0;
+        } else {
+            m_lbItems.SetSelectedControl(nSelected == -1 ? 0 : nSelected, 0);
+        }
+    } else {
         m_btnUseItem.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
         m_btnUseItem.m_border.m_params.m_color =
             *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
         m_lbItems.SetSelectedControl(-1, 0);
         m_labelDescription.m_text.m_params.SetText(CExoString(""));
-    } else if (m_bRestoreListPosition) {
-        int nMaxTop = m_lbItems.m_aControls.m_count - m_lbItems.m_nVisibleRows;
-        if (nMaxTop < 0)
-            nMaxTop = 0;
-        m_lbItems.m_nTopRow = static_cast<short>(nMaxTop > m_nSavedTopRow ? m_nSavedTopRow : nMaxTop);
-        int nLast = aControls.m_count - 1;
-        m_lbItems.SetSelectedControl(static_cast<short>(nLast > m_nSavedSelectedIndex ? m_nSavedSelectedIndex : nLast), 0);
-        m_bRestoreListPosition = 0;
-    } else {
-        m_lbItems.SetSelectedControl(nSelected == -1 ? 0 : nSelected, 0);
     }
 
     m_bRebuildItemList = 0;
@@ -484,20 +486,22 @@ void CSWGuiInGameInventory::PopulateItemListBox()
     m_lbItems.AddControls(aControls, 0, 1, 0);
 
     nLast = aControls.m_count - 1;
-    if (nLast < 0) {
+    if (!(nLast < 0)) {
+        if (m_bRestoreListPosition) {
+
+            m_lbItems.SetTopVisible(m_nSavedTopRow);
+            m_lbItems.SetSelectedControl(nLast > m_nSavedSelectedIndex ? m_nSavedSelectedIndex : nLast, 0);
+            m_bRestoreListPosition = 0;
+        } else {
+            m_lbItems.SetSelectedControl(nSelected == -1 ? 0 : nSelected, 0);
+        }
+    } else {
 
         m_btnUseItem.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
         m_btnUseItem.m_border.m_params.m_color =
             *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
         m_lbItems.SetSelectedControl(-1, 0);
         m_labelDescription.m_text.m_params.SetText(CExoString(""));
-    } else if (m_bRestoreListPosition) {
-
-        m_lbItems.SetTopVisible(m_nSavedTopRow);
-        m_lbItems.SetSelectedControl(nLast > m_nSavedSelectedIndex ? m_nSavedSelectedIndex : nLast, 0);
-        m_bRestoreListPosition = 0;
-    } else {
-        m_lbItems.SetSelectedControl(nSelected == -1 ? 0 : nSelected, 0);
     }
 
     m_bRebuildItemList = 0;
@@ -748,10 +752,14 @@ void CSWGuiInGameInventory::Draw(float f)
         m_btnUseItem.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_GREEN);
         pBorderColor = &CGuiInGame::DISABLED_TEXT;
     } else {
-        if (m_btnUseItem.m_tail.bActive)
-            m_btnUseItem.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_HIGHLIGHT);
-        else
+        if (!m_btnUseItem.m_tail.bActive)
+            {
             m_btnUseItem.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
+        }
+        else
+            {
+            m_btnUseItem.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_HIGHLIGHT);
+        }
         pBorderColor = &CGuiInGame::COLOR_NEW_GREEN;
     }
     m_btnUseItem.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(pBorderColor);
@@ -811,7 +819,7 @@ void CSWGuiInGameInventory::CreateItemEntry(CSWCCreature* pCreature, int& nIndex
     static float s_fScale = static_cast<float>(g_SDL_mode.h) / 768.0f;
 #endif
     CSWGuiInGameItemEntry* pEntry;
-    if (m_aItemEntry.m_count == nIndex) {
+    if (nIndex == m_aItemEntry.m_count) {
         pEntry = new CSWGuiInGameItemEntry();
         m_aItemEntry.Add(pEntry);
 
@@ -863,7 +871,11 @@ void CSWGuiInGameInventory::CreateItemEntry(CSWCCreature* pCreature, int& nIndex
                     pEntry->m_tail.m_nUserData = 0;
                 }
             }
-        } else if (pBase->m_nItemType == ITEM_TYPE_SQUAD_RECOVERY_KIT) {
+        } else if (pBase->m_nItemType != ITEM_TYPE_SQUAD_RECOVERY_KIT) {
+            pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
+                                            &CSWGuiInGameInventory::OnControlSelected));
+            pEntry->m_tail.m_nUserData = 1;
+        } else {
             int bBelow = pCreature->m_pStats->m_nCurrentHitPoints <
                           static_cast<short>(pCreature->m_pStats->GetMaxHitPoints());
             CSWCCreature* pM1 = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(1);
@@ -880,10 +892,6 @@ void CSWGuiInGameInventory::CreateItemEntry(CSWCCreature* pCreature, int& nIndex
                                                 &CSWGuiInGameInventory::SquadFullHealth));
                 pEntry->m_tail.m_nUserData = 0;
             }
-        } else {
-            pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
-                                            &CSWGuiInGameInventory::OnControlSelected));
-            pEntry->m_tail.m_nUserData = 1;
         }
     }
 
@@ -904,7 +912,7 @@ void CSWGuiInGameInventory::CreateItemEntry(CSWCCreature* pCreature, int& nIndex
                                             CSWSItem* pItem, int a, int b)
 {
     CSWGuiInGameItemEntry* pEntry;
-    if (m_aItemEntry.m_count == nIndex) {
+    if (nIndex == m_aItemEntry.m_count) {
         pEntry = new CSWGuiInGameItemEntry();
         m_aItemEntry.Add(pEntry);
 
@@ -1343,10 +1351,7 @@ void CSWGuiInGameInventory::OnControlEntered(CSWGuiControl* pControl)
 
     unsigned long long oid = static_cast<CSWGuiInGameItemEntry*>(pControl)->m_oidItem;
 
-    if (oid == OBJECT_INVALID) {
-        m_bSelectedItemUsable = 0;
-        m_labelDescription.m_text.m_params.SetText(CExoString("Error: Invalid item"));
-    } else {
+    if (oid != OBJECT_INVALID) {
         CSWSItem* pItem = g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(oid);
         CExoString sDesc(pItem->GetPropertyDescription());
 
@@ -1373,6 +1378,9 @@ void CSWGuiInGameInventory::OnControlEntered(CSWGuiControl* pControl)
 
         if (pItem->m_bits.m_bNewItem)
             m_aUsedOid.AddUnique(oid);
+    } else {
+        m_bSelectedItemUsable = 0;
+        m_labelDescription.m_text.m_params.SetText(CExoString("Error: Invalid item"));
     }
 
     m_lbDescription.ClearItems();

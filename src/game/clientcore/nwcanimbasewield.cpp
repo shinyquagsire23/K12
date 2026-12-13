@@ -92,22 +92,22 @@ Gob* CSWCAnimBaseWield::GetModel(unsigned char which)
     // The first four selectors address the second wielded item, the next four the first.
     switch (which)
     {
-    case ANIM_MODEL_RIGHT_ITEM_WINGS:
-        return GetItemAurObject(m_oidWieldedRight, ANIM_MODEL_WINGS);
-    case ANIM_MODEL_RIGHT_ITEM_TAIL:
-        return GetItemAurObject(m_oidWieldedRight, ANIM_MODEL_TAIL);
-    case ANIM_MODEL_RIGHT_ITEM_HEAD:
-        return GetItemAurObject(m_oidWieldedRight, ANIM_MODEL_HEAD);
-    case ANIM_MODEL_RIGHT_ITEM_BODY:
-        return GetItemAurObject(m_oidWieldedRight, ANIM_MODEL_BODY);
-    case ANIM_MODEL_LEFT_ITEM_WINGS:
-        return GetItemAurObject(m_oidWieldedLeft, ANIM_MODEL_WINGS);
-    case ANIM_MODEL_LEFT_ITEM_TAIL:
-        return GetItemAurObject(m_oidWieldedLeft, ANIM_MODEL_TAIL);
-    case ANIM_MODEL_LEFT_ITEM_HEAD:
-        return GetItemAurObject(m_oidWieldedLeft, ANIM_MODEL_HEAD);
     case ANIM_MODEL_LEFT_ITEM_BODY:
         return GetItemAurObject(m_oidWieldedLeft, ANIM_MODEL_BODY);
+    case ANIM_MODEL_LEFT_ITEM_HEAD:
+        return GetItemAurObject(m_oidWieldedLeft, ANIM_MODEL_HEAD);
+    case ANIM_MODEL_LEFT_ITEM_TAIL:
+        return GetItemAurObject(m_oidWieldedLeft, ANIM_MODEL_TAIL);
+    case ANIM_MODEL_LEFT_ITEM_WINGS:
+        return GetItemAurObject(m_oidWieldedLeft, ANIM_MODEL_WINGS);
+    case ANIM_MODEL_RIGHT_ITEM_BODY:
+        return GetItemAurObject(m_oidWieldedRight, ANIM_MODEL_BODY);
+    case ANIM_MODEL_RIGHT_ITEM_HEAD:
+        return GetItemAurObject(m_oidWieldedRight, ANIM_MODEL_HEAD);
+    case ANIM_MODEL_RIGHT_ITEM_TAIL:
+        return GetItemAurObject(m_oidWieldedRight, ANIM_MODEL_TAIL);
+    case ANIM_MODEL_RIGHT_ITEM_WINGS:
+        return GetItemAurObject(m_oidWieldedRight, ANIM_MODEL_WINGS);
     }
     return CSWCAnimBaseTW::GetModel(which);
 }
@@ -155,8 +155,22 @@ int CSWCAnimBaseWield::Wield(unsigned long long oid, CExoString const& sName, un
                 pOldModel3->SetObjectScale(1.0f, 1);
             }
         }
-        if (pModel == 0)
+        if (pModel != 0)
         {
+            if (ItemIsValid(oid))
+        {
+            pModel->AttachToObject(m_pModel, sName.CStr(), 0);
+            pModel->SetObjectScale(fSpeed, 1);
+            m_sWieldedLeftNode = sName;
+            CSWCItem* pCheck6 = g_pAppManager->m_pClientExoApp->GetItemByGameObjectID(oid);
+            if (pCheck6 != 0 && pCheck6->GetBaseItem()->m_nItemType == ITEM_TYPE_LIGHT_SOURCE)
+            {
+                pModel->PlayAnimation(const_cast<char*>("equip"), 1.0f, AnimRun::kAnimOnce | AnimRun::kAnimNoBlendIn, 0.0f);
+                m_bTorchLit = 1;
+            }
+        }
+        }
+        else {
             if (m_oidWieldedLeft != m_oidWieldedRight && pOldModel3 != 0)
             {
                 CSWCItem* pCheck5 = g_pAppManager->m_pClientExoApp->GetItemByGameObjectID(m_oidWieldedLeft);
@@ -168,18 +182,6 @@ int CSWCAnimBaseWield::Wield(unsigned long long oid, CExoString const& sName, un
                 }
             }
             m_sWieldedLeftNode = const_cast<char*>("");
-        }
-        else if (ItemIsValid(oid))
-        {
-            pModel->AttachToObject(m_pModel, sName.CStr(), 0);
-            pModel->SetObjectScale(fSpeed, 1);
-            m_sWieldedLeftNode = sName;
-            CSWCItem* pCheck6 = g_pAppManager->m_pClientExoApp->GetItemByGameObjectID(oid);
-            if (pCheck6 != 0 && pCheck6->GetBaseItem()->m_nItemType == ITEM_TYPE_LIGHT_SOURCE)
-            {
-                pModel->PlayAnimation(const_cast<char*>("equip"), 1.0f, AnimRun::kAnimOnce | AnimRun::kAnimNoBlendIn, 0.0f);
-                m_bTorchLit = 1;
-            }
         }
 
         m_oidWieldedLeft = oid;
@@ -199,7 +201,16 @@ int CSWCAnimBaseWield::Wield(unsigned long long oid, CExoString const& sName, un
                 pOldModel->SetObjectScale(1.0f, 1);
             }
         }
-        if (pModel == 0)
+        if (pModel != 0)
+        {
+            if (ItemIsValid(oid))
+            {
+                pModel->AttachToObject(m_pModel, sName.CStr(), 0);
+                pModel->SetObjectScale(fSpeed, 1);
+                m_sWieldedRightNode = sName;
+            }
+        }
+        else
         {
             if (m_oidWieldedRight != m_oidWieldedLeft && pOldModel != 0)
             {
@@ -212,12 +223,6 @@ int CSWCAnimBaseWield::Wield(unsigned long long oid, CExoString const& sName, un
                 }
             }
             m_sWieldedRightNode = const_cast<char*>("");
-        }
-        else if (ItemIsValid(oid))
-        {
-            pModel->AttachToObject(m_pModel, sName.CStr(), 0);
-            pModel->SetObjectScale(fSpeed, 1);
-            m_sWieldedRightNode = sName;
         }
         m_oidWieldedRight = oid;
         RefreshHilite();

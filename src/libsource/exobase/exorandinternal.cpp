@@ -197,10 +197,12 @@ CExoString CExoRandInternal::GetString(unsigned short nID)
     }
 
     K2_ASSUME(nRem < nID);   // a remainder of division by nID
-    for (int k = 0; k < nRem; k++)
-        pBuf[k] ^= m_pEntropyRing[nBlocks * nID + k];
+    if (nRem > 0) {
+        for (int k = 0; k < nRem; k++)
+            pBuf[k] ^= m_pEntropyRing[nBlocks * nID + k];
+    }
 
-    for (int i = 0; i < nID; i++)
+    for (int i = 0; !(i >= nID); i++)
     {
         if (pBuf[i] == 0)
             pBuf[i] = static_cast<char>(static_cast<unsigned int>(Rand()) % 250 + 1);

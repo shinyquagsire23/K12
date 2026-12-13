@@ -199,7 +199,7 @@ CSWItemProperty* CSWCItem::GetActivePropertyByType(unsigned short nType, unsigne
     for (int i = 0; i < m_nNumActiveProperties; i++)
     {
         if (m_paActiveProperties[i].m_type == nType
-            && (nSubType == 0 || m_paActiveProperties[i].m_subType == nSubType))
+            && (m_paActiveProperties[i].m_subType == nSubType || nSubType == 0))
             return &m_paActiveProperties[i];
     }
     return 0;
@@ -341,9 +341,9 @@ CSWCItem::~CSWCItem()
 int CSWCItem::BuildUseSubmenu()
 {
     int i;
+    int nSpellProperties = 0;
     if (m_nNumActiveProperties >= 2)
     {
-        int nSpellProperties = 0;
         for (i = 0; i < m_nNumActiveProperties; i++)
         {
             if (m_paActiveProperties[i].m_type == ITEM_PROPERTY_ACTIVATE_ITEM)
@@ -369,10 +369,10 @@ void CSWCItem::PlayDropSound()
     {
         switch (m_nMaterialClass)
         {
+        case 3: resSound = const_cast<char*>("it_materialcloth"); break;
         case 0: resSound = const_cast<char*>("it_armorleather"); break;
         case 1: resSound = const_cast<char*>("it_armorchain"); break;
         case 2: resSound = const_cast<char*>("it_armorplate"); break;
-        case 3: resSound = const_cast<char*>("it_materialcloth"); break;
         }
     }
     else
@@ -539,14 +539,14 @@ CExoString CSWCItem::GetName(int nForm)
 {
     STR_RES strRes;
     CExoString sName;
-    unsigned int nNameStrRef;
+    CSWBaseItem* pBaseItem;
     if (nForm == 0)
         return m_sDisplayName;
     if (m_sDisplayName.GetLength() > 0
         && m_bIdentified != 0)
         return m_sDisplayName;
-    nNameStrRef = static_cast<unsigned int>(g_pRules->GetBaseItem(m_baseItem)->m_nNameStrRef);
-    g_pTlkTable->Fetch(nNameStrRef, strRes, CTlkTable::GENDER_MALE);
+    pBaseItem = g_pRules->GetBaseItem(m_baseItem);
+    g_pTlkTable->Fetch(static_cast<unsigned int>(pBaseItem->m_nNameStrRef), strRes, CTlkTable::GENDER_MALE);
     sName = strRes.text;
     if (m_bIdentified == 0)
     {

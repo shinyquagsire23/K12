@@ -120,20 +120,22 @@ int CScriptCompilerInternal::ParseCharacterAlphabet(int nChar)
         m_nTokenType = TOKEN_IDENTIFIER;
         m_nTokenLength = 0;
         m_szTokenText[m_nTokenLength] = static_cast<char>(nChar);
-    } else if ((nChar | ('a' - 'A')) == 'x' && m_nTokenType == TOKEN_NUMBER &&
-               m_nTokenLength == 1 && m_szTokenText[0] == '0') {
-        m_szTokenText[1] = static_cast<char>(nChar);
-        m_nTokenType = TOKEN_HEX_NUMBER;
-        m_nTokenLength = 2;
-        return 0;
-    } else if (m_nTokenType == TOKEN_HEX_NUMBER) {
-        if (!((nChar >= 'a' && nChar <= 'f') || (nChar >= 'A' && nChar <= 'F')))
-            return -SCRIPT_ERROR_UNEXPECTED_CHARACTER;
-        m_szTokenText[m_nTokenLength] = static_cast<char>(nChar < 'G' ? nChar + ('a' - 'A') : nChar);
+    } else if (!((nChar | ('a' - 'A')) == 'x' && m_nTokenType == TOKEN_NUMBER &&
+               m_nTokenLength == 1 && m_szTokenText[0] == '0')) {
+        if (m_nTokenType == TOKEN_HEX_NUMBER) {
+            if (!((nChar >= 'a' && nChar <= 'f') || (nChar >= 'A' && nChar <= 'F')))
+                return -SCRIPT_ERROR_UNEXPECTED_CHARACTER;
+            m_szTokenText[m_nTokenLength] = static_cast<char>(nChar < 'G' ? nChar + ('a' - 'A') : nChar);
+        } else {
+            if ((m_nTokenType & ~1) != TOKEN_IDENTIFIER)
+                return -SCRIPT_ERROR_UNEXPECTED_CHARACTER;
+            m_szTokenText[m_nTokenLength] = static_cast<char>(nChar);
+        }
     } else {
-        if ((m_nTokenType & ~1) != TOKEN_IDENTIFIER)
-            return -SCRIPT_ERROR_UNEXPECTED_CHARACTER;
-        m_szTokenText[m_nTokenLength] = static_cast<char>(nChar);
+        m_nTokenLength = 2;
+        m_nTokenType = TOKEN_HEX_NUMBER;
+        m_szTokenText[1] = static_cast<char>(nChar);
+        return 0;
     }
     int nLength = m_nTokenLength;
     m_nTokenLength = nLength + 1;
@@ -165,10 +167,7 @@ int CScriptCompilerInternal::ParseCharacterSlash(int nChar)
         return 1;
     }
     m_nTokenType = TOKEN_DIVIDE;
-    nResult = HandleToken();
-    if (nResult < 0)
-        return nResult;
-    return 0;
+    return HandleToken();
 }
 
 int CScriptCompilerInternal::ParseCharacterAmpersand(int nChar)
@@ -191,10 +190,7 @@ int CScriptCompilerInternal::ParseCharacterAmpersand(int nChar)
         return 1;
     }
     m_nTokenType = TOKEN_AMPERSAND;
-    nResult = HandleToken();
-    if (nResult < 0)
-        return nResult;
-    return 0;
+    return HandleToken();
 }
 
 int CScriptCompilerInternal::ParseCharacterVerticalBar(int nChar)
@@ -217,10 +213,7 @@ int CScriptCompilerInternal::ParseCharacterVerticalBar(int nChar)
         return 1;
     }
     m_nTokenType = TOKEN_VERTICAL_BAR;
-    nResult = HandleToken();
-    if (nResult < 0)
-        return nResult;
-    return 0;
+    return HandleToken();
 }
 
 int CScriptCompilerInternal::ParseCharacterAsterisk(int nChar)
@@ -236,10 +229,7 @@ int CScriptCompilerInternal::ParseCharacterAsterisk(int nChar)
         return 1;
     }
     m_nTokenType = TOKEN_ASTERISK;
-    nResult = HandleToken();
-    if (nResult < 0)
-        return nResult;
-    return 0;
+    return HandleToken();
 }
 
 // Runs while a comment token is live. m_nTokenLength doubles as a "just saw the opening
@@ -325,10 +315,7 @@ int CScriptCompilerInternal::ParseCharacterHyphen(int nChar)
         return 1;
     }
     m_nTokenType = TOKEN_MINUS;
-    nResult = HandleToken();
-    if (nResult < 0)
-        return nResult;
-    return 0;
+    return HandleToken();
 }
 
 int CScriptCompilerInternal::ParseCharacterLeftBrace()
@@ -397,10 +384,7 @@ int CScriptCompilerInternal::ParseCharacterRightAngle(int nChar)
             return 0;
         }
         m_nTokenType = TOKEN_GREATER_THAN;
-        nResult = HandleToken();
-        if (nResult < 0)
-            return nResult;
-        return 0;
+        return HandleToken();
     }
     if (m_nTokenType == TOKEN_SHIFT_RIGHT) {
         if (nChar == '>') {
@@ -415,10 +399,7 @@ int CScriptCompilerInternal::ParseCharacterRightAngle(int nChar)
             return 1;
         }
         m_nTokenType = TOKEN_SHIFT_RIGHT;
-        nResult = HandleToken();
-        if (nResult < 0)
-            return nResult;
-        return 0;
+        return HandleToken();
     }
     if (m_nTokenType == TOKEN_TRIPLE_SHIFT_RIGHT) {
         if (nChar == '=') {
@@ -429,10 +410,7 @@ int CScriptCompilerInternal::ParseCharacterRightAngle(int nChar)
             return 1;
         }
         m_nTokenType = TOKEN_TRIPLE_SHIFT_RIGHT;
-        nResult = HandleToken();
-        if (nResult < 0)
-            return nResult;
-        return 0;
+        return HandleToken();
     }
     return -SCRIPT_ERROR_UNEXPECTED_CHARACTER;
 }
@@ -453,10 +431,7 @@ int CScriptCompilerInternal::ParseCharacterLeftAngle(int nChar)
             return 0;
         }
         m_nTokenType = TOKEN_LESS_THAN;
-        nResult = HandleToken();
-        if (nResult < 0)
-            return nResult;
-        return 0;
+        return HandleToken();
     }
     if (m_nTokenType == TOKEN_SHIFT_LEFT) {
         if (nChar == '=') {
@@ -467,10 +442,7 @@ int CScriptCompilerInternal::ParseCharacterLeftAngle(int nChar)
             return 1;
         }
         m_nTokenType = TOKEN_SHIFT_LEFT;
-        nResult = HandleToken();
-        if (nResult < 0)
-            return nResult;
-        return 0;
+        return HandleToken();
     }
     return -SCRIPT_ERROR_UNEXPECTED_CHARACTER;
 }
@@ -488,10 +460,7 @@ int CScriptCompilerInternal::ParseCharacterExclamationPoint(int nChar)
         return 1;
     }
     m_nTokenType = TOKEN_EXCLAMATION;
-    nResult = HandleToken();
-    if (nResult < 0)
-        return nResult;
-    return 0;
+    return HandleToken();
 }
 
 int CScriptCompilerInternal::ParseCharacterEqualSign(int nChar)
@@ -507,10 +476,7 @@ int CScriptCompilerInternal::ParseCharacterEqualSign(int nChar)
         return 1;
     }
     m_nTokenType = TOKEN_ASSIGN;
-    nResult = HandleToken();
-    if (nResult < 0)
-        return nResult;
-    return 0;
+    return HandleToken();
 }
 
 int CScriptCompilerInternal::ParseCharacterPlusSign(int nChar)
@@ -533,10 +499,7 @@ int CScriptCompilerInternal::ParseCharacterPlusSign(int nChar)
         return 1;
     }
     m_nTokenType = TOKEN_PLUS;
-    nResult = HandleToken();
-    if (nResult < 0)
-        return nResult;
-    return 0;
+    return HandleToken();
 }
 
 int CScriptCompilerInternal::ParseCharacterPercentSign(int nChar)
@@ -552,10 +515,7 @@ int CScriptCompilerInternal::ParseCharacterPercentSign(int nChar)
         return 1;
     }
     m_nTokenType = TOKEN_PERCENT;
-    nResult = HandleToken();
-    if (nResult < 0)
-        return nResult;
-    return 0;
+    return HandleToken();
 }
 
 int CScriptCompilerInternal::ParseCharacterSemicolon()
@@ -579,10 +539,7 @@ int CScriptCompilerInternal::ParseCharacterCarat(int nChar)
         return 1;
     }
     m_nTokenType = TOKEN_CARAT;
-    nResult = HandleToken();
-    if (nResult < 0)
-        return nResult;
-    return 0;
+    return HandleToken();
 }
 
 int CScriptCompilerInternal::ParseCharacterTilde()

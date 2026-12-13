@@ -139,10 +139,13 @@ unsigned int CExoEncapsulatedFile::GetResourceSize(unsigned int resId)
 int CExoEncapsulatedFile::Initialize()
 {
     m_nDrives = 0;
-    // m_nFileSize through m_bAsyncFileOpened are cleared as one run, ints and pointers together.
-    __builtin_memset(&m_nFileSize, 0,
-                     static_cast<size_t>(reinterpret_cast<char*>(&m_bAsyncFileOpened + 1)
-                     - reinterpret_cast<char*>(&m_nFileSize)));
+    m_nFileSize = 0;
+    m_pFile = NULL;
+    m_pAsyncFile = NULL;
+    m_nRefCount = 0;
+    m_nAsyncRefCount = 0;
+    m_bFileOpened = 0;
+    m_bAsyncFileOpened = 0;
     m_pEncapsulatedHeader = NULL;
     m_pResListEntry = NULL;
     m_nFormatTag = 0;
@@ -302,9 +305,13 @@ int CExoResFile::Initialize()
     // sic: another discarded CStr(), exactly like CloseFile's.
     m_sFileName.CStr();
     m_nDrives = 0;
-    __builtin_memset(&m_nFileSize, 0,
-                     static_cast<size_t>(reinterpret_cast<char*>(&m_bAsyncFileOpened + 1)
-                     - reinterpret_cast<char*>(&m_nFileSize)));
+    m_nFileSize = 0;
+    m_pFile = NULL;
+    m_pAsyncFile = NULL;
+    m_nRefCount = 0;
+    m_nAsyncRefCount = 0;
+    m_bFileOpened = 0;
+    m_bAsyncFileOpened = 0;
     m_pBiffHeader = NULL;
     m_pBiffVarResEntry = NULL;
     return 1;
@@ -421,7 +428,8 @@ int CExoResFile::LoadHeader(unsigned char a)
     }
 #endif
 
-    delete m_pBiffHeader;
+    if (m_pBiffHeader != NULL)
+        delete m_pBiffHeader;
     m_pBiffHeader = NULL;
     DeleteRefCount();
     return 0;
@@ -430,7 +438,7 @@ int CExoResFile::LoadHeader(unsigned char a)
 int CExoResFile::ReadResource(unsigned int resId, void* pBuffer, unsigned int nSize, unsigned int nOffset)
 {
     K2_UNUSED(nOffset);
-    if (!pBuffer || !m_bFileOpened)
+    if (!m_bFileOpened || !pBuffer)
         return 0;
 
     unsigned int index = resId & RESID_INDEX_MASK;
@@ -652,7 +660,7 @@ int CExoEncapsulatedFile::ReadResource(unsigned int resId, void* pBuffer, unsign
                                        unsigned int nOffset)
 {
     K2_UNUSED(nOffset);
-    if (!pBuffer || !m_bFileOpened)
+    if (!m_bFileOpened || !pBuffer)
         return 0;
 
     unsigned int index = resId & RESID_INDEX_MASK;
@@ -744,7 +752,6 @@ int CExoResourceImageFile::UnloadHeader()
 }
 
 
-// EFFECTIVE: two conditional branches have the opposite polarity; same targets.
 int CExoEncapsulatedFile::LoadHeader(unsigned char nFormatTag)
 {
     CExoString sText;
@@ -792,21 +799,40 @@ int CExoEncapsulatedFile::LoadHeader(unsigned char nFormatTag)
     // The per-tag magic chain; every arm shares the version check and the teardown.
     if (nFormatTag == ENCAPSULATED_FORMAT_ERF)
     {
-        if (m_pEncapsulatedHeader->m_fileType != FOURCC_ERF)
-            goto fail;
+        if (m_pEncapsulatedHeader->m_fileType != FOURCC_ERF) {
+            delete m_pEncapsulatedHeader;
+            m_pEncapsulatedHeader = NULL;
+            delete m_pFile;
+            m_pFile = NULL;
+            return 0;
+        }
     }
     else if (nFormatTag == ENCAPSULATED_FORMAT_HAK)
     {
-        if (m_pEncapsulatedHeader->m_fileType != FOURCC_HAK)
-            goto fail;
+        if (m_pEncapsulatedHeader->m_fileType != FOURCC_HAK) {
+            delete m_pEncapsulatedHeader;
+            m_pEncapsulatedHeader = NULL;
+            delete m_pFile;
+            m_pFile = NULL;
+            return 0;
+        }
     }
     else if (m_pEncapsulatedHeader->m_fileType != FOURCC_MOD)
     {
-        goto fail;
+        delete m_pEncapsulatedHeader;
+        m_pEncapsulatedHeader = NULL;
+        delete m_pFile;
+        m_pFile = NULL;
+        return 0;
     }
 
-    if (m_pEncapsulatedHeader->m_version != FOURCC_V1_0)
-        goto fail;
+    if (m_pEncapsulatedHeader->m_version != FOURCC_V1_0) {
+        delete m_pEncapsulatedHeader;
+        m_pEncapsulatedHeader = NULL;
+        delete m_pFile;
+        m_pFile = NULL;
+        return 0;
+    }
 
     m_pFile->Seek(m_pEncapsulatedHeader->m_nOffsetToLocalizedString, 0);
     if (m_pEncapsulatedHeader->m_nLocalizedStringSize)
@@ -860,13 +886,6 @@ int CExoEncapsulatedFile::LoadHeader(unsigned char nFormatTag)
     m_bHeaderLoaded = 1;
     delete m_pFile;  // sic: not nulled
     return 1;
-
-fail:
-    delete m_pEncapsulatedHeader;
-    m_pEncapsulatedHeader = NULL;
-    delete m_pFile;
-    m_pFile = NULL;
-    return 0;
 }
 
 
@@ -925,7 +944,7 @@ int CExoResourceImageFile::ReadResource(unsigned int resId, void* pBuffer, unsig
 {
     K2_UNUSED(nOffset);
     unsigned int nCopied = 0;
-    if (!pBuffer || !m_bFileOpened)
+    if (!m_bFileOpened || !pBuffer)
         return nCopied;
 
     unsigned int index = resId & RESID_INDEX_MASK;
@@ -1161,10 +1180,11 @@ int CExoKeyTable::GetEntryCount(int bIncludeStatic)
 CExoStringList* CExoKeyTable::GetKeysOfType(unsigned short resType)
 {
     unsigned int i;
+    CExoStringList* pList;
     if (resType == RESTYPE_INVALID || m_nTableSize == 0)
         return NULL;
 
-    CExoStringList* pList = new CExoStringList(0, 1, 5);
+    pList = new CExoStringList(0, 1, 5);
     for (i = 0; i < m_nTableSize; i++) {
         CKeyTableEntry* pEntry = &m_paEntries[i];
         if (pEntry->m_resType == resType) {
@@ -1386,29 +1406,29 @@ int CExoKeyTable::AddResourceImageContents(int)
     ByteSwap(&pHeader->m_nEntryCount);
     ByteSwap(&pHeader->m_nEntriesOffset);
 #endif
-    if (pHeader->m_nEntryCount != 0) {
-        m_nTableSize = static_cast<unsigned int>(pHeader->m_nEntryCount * 1.2);
-        m_paEntries = AllocateTable(m_nTableSize);
-        for (i = 0; i < pHeader->m_nEntryCount; i++) {
-            entryBuf = static_cast<CExoResourceImageFile*>(m_paDependentFiles[0])->GetKeyListEntry(i);
-            resRef = reinterpret_cast<unsigned char*>(&entryBuf);  // the raw 16 on-disk bytes, no NUL scan
-            entryBuf.m_resIDRaw = (entryBuf.m_resIDRaw & RESID_LOCAL_MASK)
-                                  | ((m_nRoutingTag & RESID_FILE_MASK) << RESID_FILE_SHIFT)
-                                  | RESID_IMAGE;
-#if KOTOR1
-            AddKey(resRef, entryBuf.m_resType, entryBuf.m_resIDRaw, 0);
-#else
-            AddKey(resRef, entryBuf.m_resType, entryBuf.m_resIDRaw, 0, CExoString(""));
-#endif
-        }
-        return 1;
+    if (!(pHeader->m_nEntryCount != 0))
+    {
+        m_bValid = 0;
+        delete static_cast<CExoPackedFile*>(m_paDependentFiles[0]);
+        delete[] m_paDependentFiles;
+        m_paDependentFiles = NULL;
+        return 0;
     }
-
-    m_bValid = 0;
-    delete static_cast<CExoPackedFile*>(m_paDependentFiles[0]);
-    delete[] m_paDependentFiles;
-    m_paDependentFiles = NULL;
-    return 0;
+    m_nTableSize = static_cast<unsigned int>(pHeader->m_nEntryCount * 1.2);
+    m_paEntries = AllocateTable(m_nTableSize);
+    for (i = 0; i < pHeader->m_nEntryCount; i++) {
+        entryBuf = static_cast<CExoResourceImageFile*>(m_paDependentFiles[0])->GetKeyListEntry(i);
+        resRef = reinterpret_cast<unsigned char*>(&entryBuf);  // the raw 16 on-disk bytes, no NUL scan
+        entryBuf.m_resIDRaw = (entryBuf.m_resIDRaw & RESID_LOCAL_MASK)
+                              | ((m_nRoutingTag & RESID_FILE_MASK) << RESID_FILE_SHIFT)
+                              | RESID_IMAGE;
+#if KOTOR1
+        AddKey(resRef, entryBuf.m_resType, entryBuf.m_resIDRaw, 0);
+#else
+        AddKey(resRef, entryBuf.m_resType, entryBuf.m_resIDRaw, 0, CExoString(""));
+#endif
+    }
+    return 1;
 }
 
 int CExoKeyTable::AddEncapsulatedContents(int)
@@ -1472,15 +1492,40 @@ int CExoKeyTable::AddEncapsulatedContents(int)
 #endif
 
     if (formatTag == ENCAPSULATED_FORMAT_ERF) {
-        if (header.m_fileType != FOURCC_ERF) goto fail;
-    } else if (formatTag != ENCAPSULATED_FORMAT_HAK) {
-        if (header.m_fileType != FOURCC_MOD) goto fail;
-    } else if (header.m_fileType != FOURCC_HAK) {
-        goto fail;
+        if (header.m_fileType != FOURCC_ERF) {
+            m_bValid = 0;
+            pFile->~CExoFile();
+            operator delete(pFile);
+            return 0;
+        }
+    } else if (formatTag == ENCAPSULATED_FORMAT_HAK) {
+        if (header.m_fileType != FOURCC_HAK) {
+            m_bValid = 0;
+            pFile->~CExoFile();
+            operator delete(pFile);
+            return 0;
+        }
+    } else {
+        if (header.m_fileType != FOURCC_MOD) {
+            m_bValid = 0;
+            pFile->~CExoFile();
+            operator delete(pFile);
+            return 0;
+        }
     }
 
-    if (header.m_version != FOURCC_V1_0) goto fail;
-    if (header.m_nEntries == 0) goto fail;
+    if (header.m_version != FOURCC_V1_0) {
+        m_bValid = 0;
+        pFile->~CExoFile();
+        operator delete(pFile);
+        return 0;
+    }
+    if (header.m_nEntries == 0) {
+        m_bValid = 0;
+        pFile->~CExoFile();
+        operator delete(pFile);
+        return 0;
+    }
 
     m_nTableSize = static_cast<unsigned int>(header.m_nEntries * 1.2);
     m_paEntries = AllocateTable(m_nTableSize);
@@ -1553,7 +1598,9 @@ int CExoKeyTable::AddKeyTableContents(int)
     pFile = new CExoFile(m_sFileName, RESTYPE_KEY, CExoString("rb"));
     if (!pFile->FileOpened()) {
         m_bValid = 0;
-        goto fail;
+        pFile->~CExoFile();
+        operator delete(pFile);
+        return 0;
     }
 
 #if KOTOR1
@@ -1570,15 +1617,21 @@ int CExoKeyTable::AddKeyTableContents(int)
 #endif
     if (header.m_fileType != FOURCC_KEY) {
         m_bValid = 0;
-        goto fail;
+        pFile->~CExoFile();
+        operator delete(pFile);
+        return 0;
     }
     if (header.m_fileVersion != FOURCC_V1) {
         m_bValid = 0;
-        goto fail;
+        pFile->~CExoFile();
+        operator delete(pFile);
+        return 0;
     }
     if (header.m_nBifCount == 0 && header.m_nKeyCount == 0) {
         m_bValid = 0;
-        goto fail;
+        pFile->~CExoFile();
+        operator delete(pFile);
+        return 0;
     }
 
     m_nTableSize = static_cast<unsigned int>(static_cast<float>(header.m_nKeyCount) / 0.85) + 1023;
@@ -1597,7 +1650,9 @@ int CExoKeyTable::AddKeyTableContents(int)
             m_bValid = 0;
             delete[] m_paEntries;
             m_paEntries = NULL;
-            goto fail;
+            pFile->~CExoFile();
+            operator delete(pFile);
+            return 0;
         }
 
         pFile->Seek(header.m_nOffsetToFileTable, 0);
@@ -1706,11 +1761,6 @@ int CExoKeyTable::AddKeyTableContents(int)
 #endif
         return 1;
     }
-
-fail:
-    pFile->~CExoFile();
-    operator delete(pFile);
-    return 0;
 }
 
 int CExoKeyTable::BuildNewTable(unsigned int routingType, const CExoString& name,

@@ -490,7 +490,10 @@ void WaveTextureController::Init()
             int n = nWidth * y + x;
             K2_ASSUME(n < nSize);   // y < nHeight, x < nWidth
             m_pfPrevHeights[n] = 127.0f;
-            m_pfHeights[n] = pImage ? static_cast<float>(pImage[m_pTexture->GetBPP() * n]) : 127.0f;
+            if (pImage)
+                m_pfHeights[n] = static_cast<float>(pImage[m_pTexture->GetBPP() * n]);
+            else
+                m_pfHeights[n] = 127.0f;
             m_pfHeights[n] = static_cast<float>(rand_wincompatible() % 256);
         }
     }
@@ -523,14 +526,16 @@ void WaveTextureController::Control()
     float fDelta = (DeltaT < 0.04f) ? DeltaT : 0.04f;
 #endif
     float fDeltaSq = fDelta * fDelta;
-    float afKernel[9] = {
-        0.0f, fDeltaSq, 0.0f,
-        fDeltaSq, 2.0f - 4.0f * fDeltaSq, fDeltaSq,
-        0.0f, fDeltaSq, 0.0f,
-    };
+    float afKernel[9] = {0.0f};
+    afKernel[1] = fDeltaSq;
+    afKernel[3] = fDeltaSq;
+    afKernel[4] = 2.0f - 4.0f * fDeltaSq;
+    afKernel[5] = fDeltaSq;
+    afKernel[7] = fDeltaSq;
     for (y = 0; y < nHeight; y++) {
         for (x = 0; x < nWidth; x++) {
             int nIndex = nWidth * y + x;
+            float fPrev = m_pfPrevHeights[nIndex];
             float fSum = 0.0f;
             for (nY = 0; nY < 3; nY++) {
                 for (nX = 0; nX < 3; nX++) {
@@ -539,7 +544,7 @@ void WaveTextureController::Control()
                     fSum = fSum + m_pfHeights[nNeighbor] * afKernel[nY * 3 + nX];
                 }
             }
-            m_pfPrevHeights[nIndex] = fSum - m_pfPrevHeights[nIndex];
+            m_pfPrevHeights[nIndex] = fSum - fPrev;
         }
     }
 
@@ -581,7 +586,7 @@ void WaveTextureController::Control()
         bKeep = false;
     }
     m_pTexture->glImage(true, pImage);
-    if (!bKeep)
+    if (bKeep == 0)
         delete[] pImage;
 }
 
@@ -768,7 +773,7 @@ void DirtyTextureController::Init(int nColor, int nTextureSize, int nFormula, in
     int nBlue = nColor & 0xFF;
     m_pTexture->SetDepth(m_pTexture->GetHeight());
     int nMaxChannel = nRed > nGreen ? nRed : nGreen;
-    if (nBlue > nMaxChannel)
+    if (nMaxChannel < nBlue)
         nMaxChannel = nBlue;
     if (nFunction == 1) {
         MakePerlinTexture(pLayer0, nMaxChannel);
@@ -939,6 +944,7 @@ void RingDistortTextureController::Control()
 // without them.
 void ArturoTextureController::BuildArturoImage()
 {
+    int x;
     int nWidth = m_nArturoWidth;
     int nHeight = m_nArturoHeight;
     int nSize = nHeight * nWidth;
@@ -947,14 +953,14 @@ void ArturoTextureController::BuildArturoImage()
     int nXStart = nRand0 % nWidth;
     int nYStart = nRand1 % nHeight;
     for (int y = 0; y < nHeight; y++) {
-        for (int x = 0; x < nWidth; x++) {
+        for (x = 0; x < nWidth; x++) {
+            float fCur = m_pfHeights[y * nWidth + x];
             float fSum = m_pfHeights[y * nWidth + (x - 1 + nWidth) % nWidth] + 0.0f
                        + m_pfHeights[y * nWidth + (x + 1) % nWidth]
                        + m_pfHeights[((y + nHeight - 1) % nHeight) * nWidth + x]
                        + m_pfHeights[((y + 1) % nHeight) * nWidth + x];
-            float fValue = fSum * 0.5f - m_pfPrevHeights[y * nWidth + x]
-                         + m_pfHeights[y * nWidth + x] * 0.0f;
-            if (x == nXStart && y == nYStart && enablerandomimpulses)
+            float fValue = fCur * 0.0f + (fSum * 0.5f - m_pfPrevHeights[y * nWidth + x]);
+            if (enablerandomimpulses && y == nYStart && x == nXStart)
                 fValue += static_cast<float>(rand_wincompatible() % 256 - 128);
             float fV = fValue + 127.0f;
 #if KOTOR1  // K1 clamps with the libm pair, so a NaN takes the bound
@@ -1015,17 +1021,7 @@ void LifeTextureController::Control()
                 nCount = nCount | 1;
             bool bAlive = (nCount == 3);
 
-            if (bAlive) {
-                aPixel[0] = 0xFF;
-                int nHot = 0;
-                if (nBPP >= 3) {
-                    nHot = m_pCells[nIndex + 2] + 4;
-                    if (nHot > 255)
-                        nHot = 255;
-                }
-                aPixel[1] = static_cast<unsigned char>(nHot);
-                aPixel[2] = static_cast<unsigned char>(nHot);
-            } else {
+            if (!bAlive) {
                 aPixel[0] = 0;
                 aPixel[1] = 0;
                 if (m_pCells[nIndex] != 0) {
@@ -1036,6 +1032,16 @@ void LifeTextureController::Control()
                         nCold = 0;
                     aPixel[2] = static_cast<unsigned char>(nCold);
                 }
+            } else {
+                aPixel[0] = 0xFF;
+                int nHot = 0;
+                if (nBPP >= 3) {
+                    nHot = m_pCells[nIndex + 2] + 4;
+                    if (nHot > 255)
+                        nHot = 255;
+                }
+                aPixel[1] = static_cast<unsigned char>(nHot);
+                aPixel[2] = static_cast<unsigned char>(nHot);
             }
             memcpy(m_pCells + nIndex, aPixel, nBPP);  // idiom-exempt: runtime length
         }
@@ -1085,7 +1091,7 @@ void PerlinTextureController::Control()
     }
     delete[] pNew;
     m_pTexture->glImage(true, pImage);
-    if (!bKeep)
+    if (bKeep == 0)
         delete[] pImage;
 }
 
@@ -1227,20 +1233,25 @@ void WaterTextureController::Control()
     if (m_nCycle == 2 || lowqualityblur == 0) {
         unsigned char* pImage = m_pImage;
         bool bKeep = true;
-        // This arm tests GetBPP() == 1; Arturo's tail tests IsBumpMap and Wave's discards it.
-        if (m_pTexture->GetBPP() == 1) {
-            pImage = m_pImage;
-        } else if (m_nDistort != 0) {
-            pImage = Distort(m_pImage);
-        } else {
-            pImage = Height2Channel(m_pImage, 0);
-            bKeep = false;
+        // This arm converts unless GetBPP() == 1; Arturo's tail tests IsBumpMap and Wave's discards it.
+        if (m_pTexture->GetBPP() != 1) {
+            if (m_nDistort != 0) {
+                pImage = Distort(m_pImage);
+            } else {
+                pImage = Height2Channel(m_pImage, 0);
+                bKeep = false;
+            }
         }
         m_pTexture->glImage(true, pImage);
         if (!bKeep)
             delete[] pImage;
         m_nFrameCounter = m_nFrameCounter + 1;
     }
+}
+
+static inline int ArturoPass()
+{
+    return g_nArturoPass;
 }
 
 // Two nested frame gates. g_fArturoTime advances by DeltaT and, when it passes 0.03f, wraps by
@@ -1254,7 +1265,7 @@ void WaterTextureController::Control()
 void ArturoTextureController::Control()
 {
     int x;
-    int64_t nY;
+    int nY;
     g_fArturoTime = DeltaT + g_fArturoTime;
     if (g_fArturoTime > 0.03f) {
     g_fArturoTime = g_fArturoTime - floorf(g_fArturoTime / 0.03f) * 0.03f;
@@ -1275,25 +1286,23 @@ void ArturoTextureController::Control()
         }
     }
 
-    if (m_nDistort != 0 && g_nArturoPass <= 1) {
+    if (m_nDistort != 0 && ArturoPass() <= 1) {
         int nHalf = nHeight / 2;
         int nYStart = g_nArturoPass * nHalf;
         int nYEnd = (g_nArturoPass == 1) ? nHeight : nHalf * (g_nArturoPass + 1);
-        if (nYStart < nYEnd) {
-            float fStepX = static_cast<float>(m_nArturoWidth) / static_cast<float>(nWidth);
-            float fStepY = static_cast<float>(m_nArturoHeight) / static_cast<float>(nHeight);
-            float fFY = fStepY * static_cast<float>(nYStart);
-            for (nY = nYStart; nY < nYEnd; nY++) {
-                float fFX = 0.0f;
-                for (x = 0; x < nWidth; x++) {
-                    float f68 = FloatInterpolate(m_pfPrevHeights, fFX, fFY, m_nArturoWidth, m_nArturoHeight);
-                    float f60 = FloatInterpolate(m_pfHeights, fFX, fFY, m_nArturoWidth, m_nArturoHeight);
-                    m_pImage[nY * nWidth + x] = static_cast<unsigned char>(static_cast<int>(
-                        (1.0f - m_fBlend) * f68 + m_fBlend * f60 + 127.0f));
-                    fFX += fStepX;
-                }
-                fFY += fStepY;
+        float fStepX = static_cast<float>(m_nArturoWidth) / static_cast<float>(nWidth);
+        float fStepY = static_cast<float>(m_nArturoHeight) / static_cast<float>(nHeight);
+        float fFY = fStepY * static_cast<float>(nYStart);
+        for (nY = nYStart; nY < nYEnd; nY++) {
+            float fFX = 0.0f;
+            for (x = 0; x < nWidth; x++) {
+                float f68 = FloatInterpolate(m_pfPrevHeights, fFX, fFY, m_nArturoWidth, m_nArturoHeight);
+                float f60 = FloatInterpolate(m_pfHeights, fFX, fFY, m_nArturoWidth, m_nArturoHeight);
+                m_pImage[nY * nWidth + x] = static_cast<unsigned char>(static_cast<int>(
+                    (1.0f - m_fBlend) * f68 + m_fBlend * f60 + 127.0f));
+                fFX += fStepX;
             }
+            fFY += fStepY;
         }
     }
 
@@ -1309,7 +1318,7 @@ void ArturoTextureController::Control()
             }
         }
         m_pTexture->glImage(true, pImage);
-        if (!bKeep)
+        if (bKeep == 0)
             delete[] pImage;
     }
     }

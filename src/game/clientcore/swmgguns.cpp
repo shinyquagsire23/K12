@@ -50,174 +50,150 @@ static void GunBankMessage(char* szBuf, int nSize, const char* szFormat, ...)
 #endif
 
 // Rotates a vector by a quaternion, skipping the work when the rotation is the identity.
-static inline __attribute__((always_inline)) Vector RotateByQuaternion(const Vector& v, const Quaternion& q)
+static inline __attribute__((always_inline)) Vector RotateByQuaternion(const Quaternion& q, const Vector& v)
 {
     if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
         return v;
     float x = q.x, y = q.y, z = q.z, w = q.w;
 
     float xx = x * x, yy = y * y, zz = z * z;
-    float xy = x * y, xz = x * z, yz = y * z;
-    float wx = x * w, wy = y * w, wz = z * w;
-    return Vector(v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy)),
-                  v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx)),
-                  v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy))));
+    float xy = x * y, xz = x * z, wx = x * w;
+    float yz = y * z, wy = y * w, wz = z * w;
+    return Vector((1.0f - ((yy + zz) + (yy + zz))) * v.x + ((xy - wz) + (xy - wz)) * v.y + ((xz + wy) + (xz + wy)) * v.z,
+                  ((xy + wz) + (xy + wz)) * v.x + (1.0f - ((xx + zz) + (xx + zz))) * v.y + ((yz - wx) + (yz - wx)) * v.z,
+                  ((xz - wy) + (xz - wy)) * v.x + ((yz + wx) + (yz + wx)) * v.y + (1.0f - ((xx + yy) + (xx + yy))) * v.z);
 }
 
-#if !KOTOR1
-static inline __attribute__((always_inline)) Vector RotateByQuaternionInverse(const Vector& v, const Quaternion& q)
-{
-    if (quaternionidentityoptimization != 0 && (q.w == -1.0f || q.w == 1.0f))
-        return v;
-    float x = q.x, y = q.y, z = q.z, w = q.w;
-    float nw = -w;
-
-    float xx = x * x, yy = y * y, zz = z * z;
-    float xy = x * y, xz = x * z, yz = y * z;
-    float wx = x * nw, wy = y * nw, wz = z * nw;
-    return Vector(v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy)),
-                  v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx)),
-                  v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy))));
-}
+// Half the generator's range: a draw minus this is centred on zero. KOTOR 1 draws from the C library
+// (31 bits), KOTOR II from the 15-bit MSVC generator.
+enum {
+#if KOTOR1
+    SPREAD_RAND_CENTRE = 0x3fffffff,
 #else
-// K1's spelling of the inverse rotate: the forward rotate by `-q`, quaternion operand first.
-static inline __attribute__((always_inline)) Vector RotateByQuaternionK1(const Quaternion& q, const Vector& v)
-{
-    return RotateByQuaternion(v, q);
-}
+    SPREAD_RAND_CENTRE = 16383,
 #endif
+};
 
 void FireGunCallback(CAurObject* pObject, char* pszEvent, void* pData)
 {
     CSWMGGunBank* pGunBank = static_cast<CSWMGGunBank*>(pData);
 
-    if (_strnicmp(pszEvent, "fire", 4) != 0)
+    if (_strnicmp(pszEvent, "fire", 4) == 0)
     {
-        // The compare count is 64 bits wide, so the literal length has to be computed as one.
-        if (_strnicmp(pszEvent, "start", 5) == 0
-            && _strnicmp(pszEvent + 5, "fire", static_cast<StrnicmpCount>(__strlen_chk("fire", sizeof("fire")))) == 0)
+        int nGunIndex;       // deliberately uninitialized: sscanf is the only writer
+        Vector vHook;
+        Quaternion qHook;
+        char szHook[17];
+
+        static_cast<void>(sscanf(pszEvent, "fire%d", &nGunIndex));
+
+        GunBankMessage(szHook, sizeof(szHook), "bullethook%d", nGunIndex);
+
+        if (pObject->GetPartPosition(szHook, &vHook, &qHook))
         {
-            pGunBank->OnFire();
-        }
-        return;
-    }
+            const CResRef& rBullet = pGunBank->m_resBullet;
+            CResRef resBullet = rBullet;
+            char szBullet[17];
+            resBullet.CopyToString(szBullet);
 
-    Vector vHook;
-    Quaternion qHook;
-    int nGunIndex;       // deliberately uninitialized: sscanf is the only writer
+            CAurObject* pBullet = NewCAurObject(szBullet, const_cast<char*>(""), 0, 0);
+            if (pBullet != NULL)
+            {
+                if (pGunBank->IsTargetting())
+                {
+                    CSWMGBehaviorTrackAndFire* pTrack = static_cast<CSWMGBehaviorTrackAndFire*>(
+                        pObject->GetBehavior(BEHAVIOR_TYPE_MGTRACKANDFIRE));
+                    if (pTrack == NULL)
+                    {
+                        delete pBullet;
+                        return;
+                    }
 
-    static_cast<void>(sscanf(pszEvent, "fire%d", &nGunIndex));
+                    float fInaccuracy = pTrack->m_targetting.m_fInaccuracy;
 
-    char szHook[17];
-    GunBankMessage(szHook, sizeof(szHook), "bullethook%d", nGunIndex);
+                    // The local offset is carried into world space by the target's orientation, then
+                    // the sum is rotated back by the inverse of that orientation.
+                    Quaternion qTarget = pTrack->m_pTarget.m_pObject->GetOrientation();
+                    Vector vAim = RotateByQuaternion(
+                        -qTarget,
+                        RotateByQuaternion(qTarget, pTrack->m_pTarget.m_pObject->GetPosition()) +
+                            pTrack->m_vTargetOffset);
+                    Vector vTargetPos = vAim;
 
-    if (!pObject->GetPartPosition(szHook, &vHook, &qHook))
-    {
-        char szMessage[256];
-        GunBankMessage(szMessage, sizeof(szMessage),
-                       "FireGunCallback: no part called bullethook%d", nGunIndex);
-        return;
-    }
+                    if (fInaccuracy > 0.0f)
+                    {
+                        // A random unit vector, scaled by the spread radius and then made
+                        // perpendicular to the firing line (Gram-Schmidt), so the scatter never
+                        // shortens or lengthens the shot.
+                        Vector vSpread(static_cast<float>(rand_wincompatible() - SPREAD_RAND_CENTRE),
+                                       static_cast<float>(rand_wincompatible() - SPREAD_RAND_CENTRE),
+                                       static_cast<float>(rand_wincompatible() - SPREAD_RAND_CENTRE));
+                        vSpread.Normalize();
+                        vSpread *= fInaccuracy * pTrack->m_fSpreadRadius;
 
-    const CResRef& rBullet = pGunBank->m_resBullet;
-    CResRef resBullet = rBullet;
-    char szBullet[17];
-    resBullet.CopyToString(szBullet);
+                        vAim = normalize(vTargetPos - vHook);
+                        vAim = vTargetPos + vSpread - vAim * dot(vSpread, vAim);
+                    }
 
-    CAurObject* pBullet = NewCAurObject(szBullet, const_cast<char*>(""), 0, 0);
-    if (pBullet == NULL)
-    {
-        char szMessage[256];
-        GunBankMessage(szMessage, sizeof(szMessage),
-                       "FireGunCallback: could not create bullet %s", szBullet);
-        return;
-    }
+                    vAim -= vHook;
+                    qHook = pointto(vAim) * Quaternion(Vector(1.0f, 0.0f, 0.0f), 1.5707964f);
+                }
 
-    if (pGunBank->IsTargetting())
-    {
-        CSWMGBehaviorTrackAndFire* pTrack =
-            static_cast<CSWMGBehaviorTrackAndFire*>(pObject->GetBehavior(BEHAVIOR_TYPE_MGTRACKANDFIRE));
-        if (pTrack == NULL)
-        {
-            delete pBullet;
-            return;
-        }
-
-        float fInaccuracy = pTrack->m_targetting.m_fInaccuracy;
-
-#if KOTOR1  // K1: the inverse is the out-of-line `-q`, formed before the position is read
-        Quaternion qTarget = pTrack->m_pTarget.m_pObject->GetOrientation();
-        Vector vTargetPos = RotateByQuaternionK1(
-            -qTarget,
-            RotateByQuaternion(pTrack->m_pTarget.m_pObject->GetPosition(), qTarget) +
-                pTrack->m_vTargetOffset);
-#else
-        Quaternion qTarget = pTrack->m_pTarget.m_pObject->GetOrientation();
-
-        // The local offset is carried into world space by the target's orientation, then the sum is
-        // rotated back by the inverse of that orientation.
-        Vector vTargetPos = RotateByQuaternionInverse(
-            RotateByQuaternion(pTrack->m_pTarget.m_pObject->GetPosition(), qTarget) + pTrack->m_vTargetOffset,
-            qTarget);
-#endif
-        Vector vAim = vTargetPos;
-
-        if (fInaccuracy > 0.0f)
-        {
-            // A random unit vector, scaled by the spread radius and then made perpendicular to the
-            // firing line (Gram-Schmidt), so the scatter never shortens or lengthens the shot.
-            // The draw spans [0, 32767], so subtracting 16383 centres it.
-            float fSpreadX = static_cast<float>(rand_wincompatible() - 16383);
-            float fSpreadY = static_cast<float>(rand_wincompatible() - 16383);
-            float fSpreadZ = static_cast<float>(rand_wincompatible() - 16383);
-            Vector vSpread = { fSpreadX, fSpreadY, fSpreadZ };
-            vSpread.Normalize();
-            vSpread = vSpread * (fInaccuracy * pTrack->m_fSpreadRadius);
-
-            Vector vDirection;
-            vDirection = normalize(vTargetPos - vHook);
-            vAim = vTargetPos + vSpread
-                   - vDirection * (vDirection.x * vSpread.x + vDirection.y * vSpread.y
-                                   + vDirection.z * vSpread.z);
-        }
-
-        vAim = vAim - vHook;
-        qHook = pointto(vAim) * Quaternion(Vector(1.0f, 0.0f, 0.0f), 1.5707964f);
-    }
-
-    pBullet->PlayAnimation(const_cast<char*>("ready"), 1.0f, 0, 0.0f);
+                pBullet->PlayAnimation(const_cast<char*>("ready"), 1.0f, 0, 0.0f);
 
 #if !KOTOR1  // K1: no player-speed fold-in and no player-orientation override
-    CSWTrackFollower* pPlayer =
-        static_cast<CSWMiniGame*>(g_pAppManager->m_pClientExoApp->GetMiniGame())->m_pPlayer;
+                CSWTrackFollower* pPlayer =
+                    static_cast<CSWMiniGame*>(g_pAppManager->m_pClientExoApp->GetMiniGame())->m_pPlayer;
 
-    // A bank riding the same track as the player fires with the player's own speed folded in, so a
-    // shot fired forward from a moving swoop outruns it; the addition is undone after the spawn.
-    if (pGunBank->m_pTrackFollower->m_pTrack == pPlayer->m_pTrack)
-    {
-        float fSpeed = pGunBank->m_bullet.m_fSpeed + pPlayer->m_fSpeed;
-        if (fSpeed >= 0.0f)
-            pGunBank->m_bullet.m_fSpeed = fSpeed;
+                // A bank riding the same track as the player fires with the player's own speed folded
+                // in, so a shot fired forward from a moving swoop outruns it; the addition is undone
+                // after the spawn.
+                if (pGunBank->m_pTrackFollower->m_pTrack == pPlayer->m_pTrack)
+                {
+                    float fSpeed = pGunBank->m_bullet.m_fSpeed + pPlayer->m_fSpeed;
+                    if (fSpeed >= 0.0f)
+                        pGunBank->m_bullet.m_fSpeed = fSpeed;
 
-        qHook = pPlayer->GetModel(0)->GetOrientation();
-    }
+                    qHook = pPlayer->GetModel(0)->GetOrientation();
+                }
 #endif
 
-    pBullet->AttachToScene(pObject->GetScene());
-    pBullet->SetPosition(vHook);
-    pBullet->SetOrientation(qHook);
-    pBullet->SetBehavior(new CSWMGBehaviorBullet(pBullet, pGunBank->m_pTrackFollower,
-                                                 pGunBank->m_bullet));
-    pGunBank->m_pTrackFollower->m_pMiniGame->AddBullet(pBullet);
+                pBullet->AttachToScene(pObject->GetScene());
+                pBullet->SetPosition(vHook);
+                pBullet->SetOrientation(qHook);
+                pBullet->SetBehavior(new CSWMGBehaviorBullet(pBullet, pGunBank->m_pTrackFollower,
+                                                             pGunBank->m_bullet));
+                pGunBank->m_pTrackFollower->m_pMiniGame->AddBullet(pBullet);
 
 #if !KOTOR1
-    if (pGunBank->m_pTrackFollower->m_pTrack == pPlayer->m_pTrack)
-    {
-        float fSpeed = pGunBank->m_bullet.m_fSpeed - pPlayer->m_fSpeed;
-        if (fSpeed >= 0.0f)
-            pGunBank->m_bullet.m_fSpeed = fSpeed;
-    }
+                if (pGunBank->m_pTrackFollower->m_pTrack == pPlayer->m_pTrack)
+                {
+                    float fSpeed = pGunBank->m_bullet.m_fSpeed - pPlayer->m_fSpeed;
+                    if (fSpeed >= 0.0f)
+                        pGunBank->m_bullet.m_fSpeed = fSpeed;
+                }
 #endif
+            }
+            else
+            {
+                char szMessage[256];
+                GunBankMessage(szMessage, sizeof(szMessage),
+                               "FireGunCallback: could not create bullet %s", szBullet);
+            }
+        }
+        else
+        {
+            char szMessage[256];
+            GunBankMessage(szMessage, sizeof(szMessage),
+                           "FireGunCallback: no part called bullethook%d", nGunIndex);
+        }
+    }
+    // The compare count is 64 bits wide, so the literal length has to be computed as one.
+    else if (_strnicmp(pszEvent, "start", 5) == 0
+             && _strnicmp(pszEvent + 5, "fire", static_cast<StrnicmpCount>(__strlen_chk("fire", sizeof("fire")))) == 0)
+    {
+        pGunBank->OnFire();
+    }
 }
 
 void CSWMGGunBank::OnFire()
@@ -565,7 +541,7 @@ void CSWMGGunBank::SetGunModel(const CResRef& res)
                 CAurObject* pParent = pAttach->m_pAttachedTo.m_pObject;
                 CAurPart*   pPart;
 
-                if (pParent != NULL && (pPart = pAttach->m_pAttachedPart) != NULL)
+                if ((pPart = pAttach->m_pAttachedPart) != NULL && pParent != NULL)
                 {
                     char szModel[17];
                     m_resGunModel.CopyToString(szModel);

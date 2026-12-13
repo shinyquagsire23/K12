@@ -755,7 +755,7 @@ void CSWGuiSkillsCharGen::OnEnterPointsButton(CSWGuiControl* pControl)
     for (i = 0; i < 8; i++)
     {
         int bDisabled = 0;
-        if (!m_bCanModify)
+        if (m_bCanModify == 0)
         {
             CSWSkill* pSkill = &g_pRules->m_paSkills[i];
             bool bIsG0T0 = false;
@@ -1031,9 +1031,12 @@ void CSWGuiSkillsCharGen::OnRecommendButton()
 
         // The arrows follow the two cases the constructor uses, except that the plus arrow here is
         // driven by this row's computed ceiling.
-        bool bLevelUp = (m_bLevelUp != 0);
+        CSWCCreature* pCreature;
+        bool bLevelUp;
+        bLevelUp = (m_bLevelUp != 0);
+        pCreature = m_pCreature;
         signed char nRank = (i < g_pRules->m_nNumSkills)
-                                ? m_pCreature->m_pStats->m_pSkillRanksBase[i]
+                                ? pCreature->m_pStats->m_pSkillRanksBase[i]
                                 : 0;
         if (!bLevelUp)
         {
@@ -1041,11 +1044,11 @@ void CSWGuiSkillsCharGen::OnRecommendButton()
         }
         else
         {
-            m_aMinusButtons[i].m_tail.bVisible = (m_abSkillRank[i] != nRank);
+            m_aMinusButtons[i].m_tail.bVisible = (nRank != m_abSkillRank[i]);
         }
         m_aPlusButtons[i].m_tail.bVisible =
             (nMaxRank != static_cast<signed char>((i < g_pRules->m_nNumSkills)
-                                           ? m_pCreature->m_pStats->m_pSkillRanksBase[i]
+                                           ? pCreature->m_pStats->m_pSkillRanksBase[i]
                                            : 0));
 
         // The plus arrow is hidden here, not merely de-highlighted; the greyed arm clears the
@@ -1061,7 +1064,7 @@ void CSWGuiSkillsCharGen::OnRecommendButton()
 
             bool bIsG0T0 = false;
             if (i == 2)
-                bIsG0T0 = m_pCreature->GetServerCreature()->m_sTag.CompareNoCase("g0t0") != 0;
+                bIsG0T0 = pCreature->GetServerCreature()->m_sTag.CompareNoCase("g0t0") != 0;
 
             unsigned char nFlags = pSkill->m_flags;
             if (!(nFlags & SKILL_FLAG_NPC_CAN_USE) || (m_bIsDroid && !(bIsG0T0 | ((nFlags >> 5) & 1))))

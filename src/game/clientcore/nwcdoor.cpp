@@ -46,28 +46,14 @@ extern int quaternionidentityoptimization;
 // Rotates a vector by a quaternion, skipping the work for the identity.
 static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v, const Quaternion& q)
 {
-    if (quaternionidentityoptimization == 0 || (q.w != 1.0f && q.w != -1.0f)) {
-        float x = q.x, y = q.y, z = q.z, w = q.w;
-        float xx = x * x, yy = y * y, zz = z * z;
-        float xy = x * y, xz = x * z, wx = x * w;
-        float yz = y * z, wy = y * w;
-        float wz = z * w;
-        Vector r;
-        float m00 = 1.0f - ((yy + zz) + (yy + zz));
-        float m01 = (xy - wz) + (xy - wz);
-        float m02 = (xz + wy) + (xz + wy);
-        float m10 = (xy + wz) + (xy + wz);
-        float m11 = 1.0f - ((xx + zz) + (xx + zz));
-        float m12 = (yz - wx) + (yz - wx);
-        float m20 = (xz - wy) + (xz - wy);
-        float m21 = (yz + wx) + (yz + wx);
-        float m22 = 1.0f - ((xx + yy) + (xx + yy));
-        r.x = v.x * m00 + v.y * m01 + v.z * m02;
-        r.y = v.x * m10 + v.y * m11 + v.z * m12;
-        r.z = v.x * m20 + v.y * m21 + v.z * m22;
-        return r;
-    }
-    return v;
+    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+        return v;
+    float x = q.x, y = q.y, z = q.z, w = q.w;
+    float xx = x * x, yy = y * y, zz = z * z;
+    float xy = x * y, xz = x * z, wx = x * w;
+    float yz = y * z, wy = y * w;
+    float wz = z * w;
+    return Vector((1.0f - ((yy + zz) + (yy + zz))) * v.x + ((xy - wz) + (xy - wz)) * v.y + ((xz + wy) + (xz + wy)) * v.z, ((xy + wz) + (xy + wz)) * v.x + (1.0f - ((xx + zz) + (xx + zz))) * v.y + ((yz - wx) + (yz - wx)) * v.z, ((xz - wy) + (xz - wy)) * v.x + ((yz + wx) + (yz + wx)) * v.y + (1.0f - ((xx + yy) + (xx + yy))) * v.z);
 }
 
 #include "port/crtapi.h"
@@ -255,12 +241,13 @@ void CSWCDoor::UpdateAreaTransitionDisplay()
     vFrom.z = fEyeHeight;
     vHit.z = fEyeHeight;
 
-    if (m_pArea != 0) {
+    CSWCArea* pArea = m_pArea;
+    if (pArea != 0) {
         int bVisible;
         {
             CHitInfo hitInfo(0, ~CHitInfo::kMaterialTrigger, 0);
-            CAurScene* pScene = m_pArea->m_pScene;
-            CSWSArea* pServerArea = m_pArea->GetServerArea();
+            CAurScene* pScene = pArea->m_pScene;
+            CSWSArea* pServerArea = pArea->GetServerArea();
             hitInfo.m_bSkipObjects = 1;
             if (pScene->HitCheck(vFrom, vHit, 0, &hitInfo) == 0 &&
                 (pServerArea == 0 ||
@@ -346,13 +333,13 @@ void CSWCDoor::AnimationUpdate()
                 int nSoundRow;
                 CExoString sSound;
                 int nAppearance;
-                if (m_nAppearance != 0) {
-                    g_pRules->m_p2DArrays->m_pDoorTypes->GetINTEntry(
-                        m_nAppearance, CTwoDimArrays::COL2DA_DOORTYPES_SOUNDAPPTYPE, &nSoundRow);
-                } else {
+                if (m_nAppearance == 0) {
                     nAppearance = m_nGenericType;
                     g_pRules->m_p2DArrays->m_pGenericDoors->GetINTEntry(
                         nAppearance, CTwoDimArrays::COL2DA_GENERICDOORS_SOUNDAPPTYPE, &nSoundRow);
+                } else {
+                    g_pRules->m_p2DArrays->m_pDoorTypes->GetINTEntry(
+                        m_nAppearance, CTwoDimArrays::COL2DA_DOORTYPES_SOUNDAPPTYPE, &nSoundRow);
                 }
                 if (nAnim == CSWCAnimBase::CLIENT_ANIMATION_DOOR_OPENING_1 || nAnim == CSWCAnimBase::CLIENT_ANIMATION_DOOR_OPENING_2)
                     g_pRules->m_p2DArrays->m_pPlaceableSounds->GetCExoStringEntry(
@@ -640,8 +627,8 @@ void CSWCDoor::GetTargetActions(CSWCCreature* pCreature, int nType,
 #if KOTOR1  // K1 has no door-sabering item property
                     if (static_cast<unsigned char>(pBaseItem->m_nItemType - ITEM_TYPE_DOUBLE_LIGHTSABER) < ITEM_TYPE_LIGHTSABER_COUNT) {
 #else
-                    if (bDoorSabering != 0 ||
-                        static_cast<unsigned char>(pBaseItem->m_nItemType - ITEM_TYPE_DOUBLE_LIGHTSABER) < ITEM_TYPE_LIGHTSABER_COUNT) {
+                    if (static_cast<unsigned char>(pBaseItem->m_nItemType - ITEM_TYPE_DOUBLE_LIGHTSABER) < ITEM_TYPE_LIGHTSABER_COUNT ||
+                        bDoorSabering != 0) {
 #endif
                         list.SetSize(nOldCount + 1);
                         list.m_pArray[nOldCount].m_sName =
@@ -655,7 +642,7 @@ void CSWCDoor::GetTargetActions(CSWCCreature* pCreature, int nType,
                     }
                 }
             }
-            if (m_bPlot == 0 && nAreaMenuDisabled == 0 && bAdded == 0 && m_bLocked != 0) {
+            if (m_bPlot == 0 && nAreaMenuDisabled == 0 && m_bLocked != 0 && bAdded == 0) {
                 list.SetSize(nOldCount + 1);
                 list.m_pArray[nOldCount].m_sName =
                     g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_BASH);

@@ -539,11 +539,7 @@ public:
     void AdjustSpellUsesPerDay();
     // The effective dexterity modifier, optionally capped by the equipped chest armour's maximum
     // dexterity bonus (the base item's inherent cap plus the item's accumulated property).
-#if KOTOR1
     char GetDEXMod(int a);
-#else
-    int  GetDEXMod(int a);
-#endif
     // Returns the total melee attack bonus: effect bonus, base attack bonus, dexterity over
     // strength under finesse, weapon focus, the lightsaber critical-tier feats and the dual-wield
     // and off-hand penalty chains.

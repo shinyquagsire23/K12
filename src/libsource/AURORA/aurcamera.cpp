@@ -60,28 +60,14 @@ extern int quaternionidentityoptimization;
 
 static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v, const Quaternion& q)
 {
-    if (quaternionidentityoptimization == 0 || (q.w != 1.0f && q.w != -1.0f)) {
-        float x = q.x, y = q.y, z = q.z, w = q.w;
-        float xx = x * x, yy = y * y, zz = z * z;
-        float xy = x * y, xz = x * z, wx = x * w;
-        float yz = y * z, wy = y * w;
-        float wz = z * w;
-        Vector r;
-        float m00 = 1.0f - ((yy + zz) + (yy + zz));
-        float m01 = (xy - wz) + (xy - wz);
-        float m02 = (xz + wy) + (xz + wy);
-        float m10 = (xy + wz) + (xy + wz);
-        float m11 = 1.0f - ((xx + zz) + (xx + zz));
-        float m12 = (yz - wx) + (yz - wx);
-        float m20 = (xz - wy) + (xz - wy);
-        float m21 = (yz + wx) + (yz + wx);
-        float m22 = 1.0f - ((xx + yy) + (xx + yy));
-        r.x = v.x * m00 + v.y * m01 + v.z * m02;
-        r.y = v.x * m10 + v.y * m11 + v.z * m12;
-        r.z = v.x * m20 + v.y * m21 + v.z * m22;
-        return r;
-    }
-    return v;
+    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+        return v;
+    float x = q.x, y = q.y, z = q.z, w = q.w;
+    float xx = x * x, yy = y * y, zz = z * z;
+    float xy = x * y, xz = x * z, wx = x * w;
+    float yz = y * z, wy = y * w;
+    float wz = z * w;
+    return Vector((1.0f - ((yy + zz) + (yy + zz))) * v.x + ((xy - wz) + (xy - wz)) * v.y + ((xz + wy) + (xz + wy)) * v.z, ((xy + wz) + (xy + wz)) * v.x + (1.0f - ((xx + zz) + (xx + zz))) * v.y + ((yz - wx) + (yz - wx)) * v.z, ((xz - wy) + (xz - wy)) * v.x + ((yz + wx) + (yz + wx)) * v.y + (1.0f - ((xx + yy) + (xx + yy))) * v.z);
 }
 
 
@@ -270,9 +256,8 @@ void Camera::RenderScene()
 #pragma clang loop unroll(disable)
 #endif
         for (iVolume = 0; iVolume < 6; iVolume++) {
-            Plane& q = m_viewState.m_aViewVolumes[iVolume];
-            q.normal = RotateVector(q.normal, m_qOrientation);
-            q.d = q.d - dot(q.normal, m_vPosition);
+            m_viewState.m_aViewVolumes[iVolume].normal = RotateVector(m_viewState.m_aViewVolumes[iVolume].normal, m_qOrientation);
+            m_viewState.m_aViewVolumes[iVolume].d = m_viewState.m_aViewVolumes[iVolume].d - dot(m_viewState.m_aViewVolumes[iVolume].normal, m_vPosition);
         }
 
         Plane& qPick = m_viewState.m_aViewVolumes[frustumpick];
@@ -425,16 +410,18 @@ int Camera::HitCheck(int nX, int nY, Vector* pResult, CHitInfo* pInfo)
         return 0;
     if (nYRel >= nView[3])
         return 0;
+    float fHeight = static_cast<float>(nView[3]);
     float fScale = m_fViewAnimDefault;
 // The fraction is built as a Vector so both lanes are computed together. 0.5 is the
 // pixel-centre offset, not a rounding artefact.
     Vector vFrac = Vector(static_cast<float>(nXRel) + 0.5f, static_cast<float>(nYRel) + 0.5f, 0.0f);
-    vFrac.x /= static_cast<float>(nView[3]);
-    vFrac.y /= static_cast<float>(nView[3]);
+    vFrac.x /= fHeight;
+    vFrac.y /= fHeight;
     vFrac.x *= fScale;
     vFrac.y *= fScale;
-    Vector vFar  = m_vPosition + Vector(vFrac.x, vFrac.y, -m_fClipNear - m_fClipFar);
-    return m_pScene->HitCheck(m_vPosition + Vector(vFrac.x, vFrac.y, -m_fClipNear), vFar, pResult, pInfo);
+    float fFarZ = -m_fClipNear - m_fClipFar;
+    return m_pScene->HitCheck(m_vPosition + Vector(vFrac.x, vFrac.y, -m_fClipNear),
+                              m_vPosition + Vector(vFrac.x, vFrac.y, fFarZ), pResult, pInfo);
 }
 
 // Nearest plane-line intersection inside the frustum, else the far clip distance.
@@ -574,7 +561,7 @@ void Camera::SetFollow(CAurObject* pFollow)
 void Camera::BeginViewAngleAnimation(float fNewAngle, float fLength, int nType)
 {
     if (m_pViewAnimState) {
-        delete static_cast<CameraViewAnim*>(m_pViewAnimState);
+        delete m_pViewAnimState;
         m_fViewAngle = 45.0f;
     }
     CameraViewAnim* p = new CameraViewAnim;
@@ -589,7 +576,7 @@ void Camera::BeginViewAngleAnimation(float fNewAngle, float fLength, int nType)
 void Camera::EndViewAngleAnimation(bool bReset)
 {
     if (m_pViewAnimState)
-        delete static_cast<CameraViewAnim*>(m_pViewAnimState);
+        delete m_pViewAnimState;
     m_pViewAnimState = 0;
     if (bReset)
         m_fViewAngle = 45.0f;
@@ -598,7 +585,7 @@ void Camera::EndViewAngleAnimation(bool bReset)
 void Camera::Animate(float fDelta)
 {
     if (m_pViewAnimState) {
-        CameraViewAnim* p = static_cast<CameraViewAnim*>(m_pViewAnimState);
+        CameraViewAnim* p = m_pViewAnimState;
         p->fElapsed += fDelta;
         if (p->fElapsed > p->fLength) {
             delete p;

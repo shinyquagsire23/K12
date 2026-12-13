@@ -1335,6 +1335,7 @@ struct Vector3 {
 };
 
 // Node holding a vertex buffer and an index buffer.
+class MdlNodeTriMesh_PostProcess;
 class MdlNodeTriMesh : public MdlNode {
 public:
 
@@ -1359,7 +1360,7 @@ public:
     void (*m_pfnRemoveTemporaryArrays)(void*);
     List<MaxFace> m_faces;
 
-    MdlNodeTriMesh_PostProcess* PostProcess() { return static_cast<MdlNodeTriMesh_PostProcess*>(m_pPostProcess); }
+    MdlNodeTriMesh_PostProcess* PostProcess() { return m_pPostProcess; }
     MaxFace* Faces() { return m_faces.m_pData; }
     short* Indices() { return reinterpret_cast<short*>(m_faces.m_pData); }
     int& FrameCount() { return m_faces.m_count; }
@@ -1382,7 +1383,7 @@ public:
     uint32_l_t m_nLeftOverPool;
     unsigned int m_nLeftOverIndexCount;
     int m_nPrimitiveType;
-    void* m_pPostProcess;
+    MdlNodeTriMesh_PostProcess* m_pPostProcess;
     int  m_nAnimateUV;
     float m_fUVDirectionX;
     float m_fUVDirectionY;
@@ -1794,5 +1795,6 @@ public:
 // borrows its model's).
 inline char* MdlNode::TranslateNodeName()
 {
-    return (m_pTree->AsModel() ? m_pTree->AsModel() : m_pTree->AsAnimation()->m_pModel)->m_listStrings[m_nNameIndex];
+    return m_pTree->AsModel() ? m_pTree->AsModel()->m_listStrings[m_nNameIndex]
+                              : m_pTree->AsAnimation()->m_pModel->m_listStrings[m_nNameIndex];
 }

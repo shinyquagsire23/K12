@@ -89,24 +89,26 @@ CSWGuiPanel::CSWGuiPanel(CSWGuiManager* pGuiManager)
 {
 #if KOTOR1
     m_pBackground = new CSWGuiBorder();
-    m_fAlpha = 1.0f;
-    m_nOpenSoundIndex = static_cast<char>(-1);
     m_pGuiManager = pGuiManager;
     m_pActiveControl = 0;
+    m_stateFlags &= 0xf818;
     m_pLayoutRes = 0;
+    m_fAlpha = 1.0f;
     m_nFullScreenBGIndex = 0;
-    m_stateFlags = (m_stateFlags & 0xf818) | (PANEL_STATE_SHOWN | PANEL_STATE_DRAW);
+    m_stateFlags |= PANEL_STATE_SHOWN | PANEL_STATE_DRAW;
+    m_nOpenSoundIndex = static_cast<char>(-1);
     m_bAllowFontReset = 1;
 #else
     m_pBackground = new CSWGuiBorder();
-    m_fAlpha = 1.0f;
-    m_nOpenSoundIndex = static_cast<char>(-1);
-    m_bAllowFontReset = 1;
     m_pGuiManager = pGuiManager;
     m_pActiveControl = 0;
+    m_stateFlags &= 0xfc08;
     m_pLayoutRes = 0;
+    m_fAlpha = 1.0f;
     m_nFullScreenBGIndex = 0;
-    m_stateFlags = (m_stateFlags & 0xfc08) | (PANEL_STATE_NATIVE_COORDS | PANEL_STATE_SHOWN | PANEL_STATE_DRAW);
+    m_stateFlags |= PANEL_STATE_NATIVE_COORDS | PANEL_STATE_SHOWN | PANEL_STATE_DRAW;
+    m_nOpenSoundIndex = static_cast<char>(-1);
+    m_bAllowFontReset = 1;
     m_pNextInChain = 0;
 #endif
 }
@@ -144,9 +146,10 @@ int CSWGuiManager::GetPosInPanelList(CSWGuiPanel* pPanel)
 {
     int i;
     int nCount = m_panels.m_count;
+    CSWGuiPanel* p;
     for (i = 0; i < nCount; i++)
     {
-        CSWGuiPanel* p = m_panels.m_pArray[i];
+        p = m_panels.m_pArray[i];
         if (p && p == pPanel)
             return i;
     }
@@ -418,6 +421,16 @@ static void K2ScaleListScrollBar(CSWGuiControl& control, float fXMult)
 }
 #endif
 
+// One axis of the pc-layout edge snap: a position in the near half (or with g_scaleMipc 2) scales from
+// the origin, the rest from the far edge.
+static float ScaleTowardScreenEdge(float fPos, float fScreen, float fScale)
+{
+    float fHalf = fScreen * 0.5f;
+    if (fHalf > fPos || g_scaleMipc == 2)
+        return fPos * fScale;
+    return fScreen - (fScreen - fPos) * fScale;
+}
+
 // Binds a layout control to one of the panel's member controls and re-expresses its extent in
 // screen space: offset, letterbox scale, edge snap, safe-area push, then the id-addressed insert.
 void CSWGuiPanel::InitControl(CSWGuiControl& control, const CExoString& sControlName,
@@ -447,18 +460,18 @@ void CSWGuiPanel::InitControl(CSWGuiControl& control, const CExoString& sControl
                 static_cast<float>(static_cast<unsigned int>(g_nGUIWidth)), static_cast<float>(static_cast<unsigned int>(g_nGUIHeight)));
     }
 
-    extent.x = static_cast<int>(extent.x * fXMult);
+    extent.h = static_cast<int>(extent.h * fYMult);
     extent.w = static_cast<int>(extent.w * fXMult);
     extent.y = static_cast<int>(extent.y * fYMult);
-    extent.h = static_cast<int>(extent.h * fYMult);
+    extent.x = static_cast<int>(extent.x * fXMult);
 
     // pc-layout edge-snap: each axis is pushed to the screen half it already sits in and, when the
     // result lands in the middle 8/16ths of the screen, spread to that half's 4:3 letterbox scale.
     if (bScale && g_scaleMipc != 0 && g_pAppManager->m_pClientExoApp->GetSWGuiManager() != 0)
     {
         float fL = static_cast<float>(extent.x);
-        float fT = static_cast<float>(extent.y);
         float fR = static_cast<float>(extent.x) + static_cast<float>(extent.w);
+        float fT = static_cast<float>(extent.y);
         float fB = static_cast<float>(extent.y) + static_cast<float>(extent.h);
         float fScreenW = static_cast<float>(g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nScreenWidth);
         float fScreenH = static_cast<float>(g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nScreenHeight);
@@ -468,6 +481,7 @@ void CSWGuiPanel::InitControl(CSWGuiControl& control, const CExoString& sControl
             float fScreenW;
             float fScreenH;
             float fScaleX;
+            float fScaleY;
 
             float ScaleWidth(float fPos, float fOther)
             {
@@ -480,17 +494,12 @@ void CSWGuiPanel::InitControl(CSWGuiControl& control, const CExoString& sControl
                 }
                 if (bEdge)
                     return fHalf + (fPos - fHalf) * fScaleX;
-                if (fHalf > fPos || g_scaleMipc == 2)
-                    return fPos * fScaleX;
-                return fScreenW - (fScreenW - fPos) * fScaleX;
+                return ScaleTowardScreenEdge(fPos, fScreenW, fScaleX);
             }
 
             float ScaleHeight(float fPos)
             {
-                float fHalf = fScreenH * 0.5f;
-                if (!(fHalf > fPos || g_scaleMipc == 2))
-                    return fScreenH - (fScreenH - fPos) * 1.0f;
-                return fPos * 1.0f;
+                return ScaleTowardScreenEdge(fPos, fScreenH, fScaleY);
             }
         };
 
@@ -498,6 +507,7 @@ void CSWGuiPanel::InitControl(CSWGuiControl& control, const CExoString& sControl
         ste.fScreenW = fScreenW;
         ste.fScreenH = fScreenH;
         ste.fScaleX = 1.3333334f / (fScreenW / fScreenH);
+        ste.fScaleY = 1.0f;
 
         // The right edge is scaled with the already-scaled top edge; the heights have no band test.
         float fNewL = ste.ScaleWidth(fL, fT);
@@ -506,8 +516,8 @@ void CSWGuiPanel::InitControl(CSWGuiControl& control, const CExoString& sControl
         float fNewB = ste.ScaleHeight(fB);
 
         extent.x = static_cast<int>(fNewL);
-        extent.y = static_cast<int>(fNewT);
         extent.w = static_cast<int>(fNewR - fNewL);
+        extent.y = static_cast<int>(fNewT);
         extent.h = static_cast<int>(fNewB - fNewT);
     }
 
@@ -594,17 +604,17 @@ void CSWGuiPanel::InitControl(CSWGuiControl& control, int bAddToTable, int bScal
                 static_cast<float>(static_cast<unsigned int>(g_nGUIWidth)), static_cast<float>(static_cast<unsigned int>(g_nGUIHeight)));
     }
 
-    extent.x = static_cast<int>(extent.x * fXMult);
+    extent.h = static_cast<int>(extent.h * fYMult);
     extent.w = static_cast<int>(extent.w * fXMult);
     extent.y = static_cast<int>(extent.y * fYMult);
-    extent.h = static_cast<int>(extent.h * fYMult);
+    extent.x = static_cast<int>(extent.x * fXMult);
 
     // pc-layout edge-snap, as in the 7-argument overload above.
     if (bScale && g_scaleMipc != 0 && g_pAppManager->m_pClientExoApp->GetSWGuiManager() != 0)
     {
         float fL = static_cast<float>(extent.x);
-        float fT = static_cast<float>(extent.y);
         float fR = static_cast<float>(extent.x) + static_cast<float>(extent.w);
+        float fT = static_cast<float>(extent.y);
         float fB = static_cast<float>(extent.y) + static_cast<float>(extent.h);
         float fScreenW = static_cast<float>(g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nScreenWidth);
         float fScreenH = static_cast<float>(g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nScreenHeight);
@@ -614,6 +624,7 @@ void CSWGuiPanel::InitControl(CSWGuiControl& control, int bAddToTable, int bScal
             float fScreenW;
             float fScreenH;
             float fScaleX;
+            float fScaleY;
 
             float ScaleWidth(float fPos, float fOther)
             {
@@ -626,17 +637,12 @@ void CSWGuiPanel::InitControl(CSWGuiControl& control, int bAddToTable, int bScal
                 }
                 if (bEdge)
                     return fHalf + (fPos - fHalf) * fScaleX;
-                if (fHalf > fPos || g_scaleMipc == 2)
-                    return fPos * fScaleX;
-                return fScreenW - (fScreenW - fPos) * fScaleX;
+                return ScaleTowardScreenEdge(fPos, fScreenW, fScaleX);
             }
 
             float ScaleHeight(float fPos)
             {
-                float fHalf = fScreenH * 0.5f;
-                if (!(fHalf > fPos || g_scaleMipc == 2))
-                    return fScreenH - (fScreenH - fPos) * 1.0f;
-                return fPos * 1.0f;
+                return ScaleTowardScreenEdge(fPos, fScreenH, fScaleY);
             }
         };
 
@@ -644,6 +650,7 @@ void CSWGuiPanel::InitControl(CSWGuiControl& control, int bAddToTable, int bScal
         ste.fScreenW = fScreenW;
         ste.fScreenH = fScreenH;
         ste.fScaleX = 1.3333334f / (fScreenW / fScreenH);
+        ste.fScaleY = 1.0f;
 
         float fNewL = ste.ScaleWidth(fL, fT);
         float fNewT = ste.ScaleHeight(fT);
@@ -651,8 +658,8 @@ void CSWGuiPanel::InitControl(CSWGuiControl& control, int bAddToTable, int bScal
         float fNewB = ste.ScaleHeight(fB);
 
         extent.x = static_cast<int>(fNewL);
-        extent.y = static_cast<int>(fNewT);
         extent.w = static_cast<int>(fNewR - fNewL);
+        extent.y = static_cast<int>(fNewT);
         extent.h = static_cast<int>(fNewB - fNewT);
     }
 
@@ -1085,7 +1092,7 @@ void CSWGuiManager::UpdateMouseOverControl()
     CSWGuiControl* pControl;
     HitCheckMouse(m_currentMousePos.x, m_currentMousePos.y, &pPanel, &pControl, 0);
 
-    if (m_pMouseOverControl != pControl)
+    if (pControl != m_pMouseOverControl)
     {
         if (m_pMouseOverControl)
             m_pMouseOverControl->HandleMouseOver(0);
@@ -1525,7 +1532,7 @@ void CSWGuiManager::HandleMouseMove(int x, int y)
     // neither a listbox nor the control now under the cursor is dropped.
     if (m_bToolTipDisabled == 1 &&
         !pControl->AsListBox() &&
-        pControl != m_pPendingToolTipControl)
+        m_pPendingToolTipControl != pControl)
     {
         SetTemporarilyDisableToolTip(0);
     }
@@ -1557,7 +1564,7 @@ void CSWGuiManager::HandleMouseMove(int x, int y)
                 {
                     if (pSel->m_tail.bFocusOnHover)
                     {
-                        if (pSel->m_tail.bEnabled && pPanel->GetActiveControl() != pSel)
+                        if (pSel->m_tail.bEnabled && pSel != pPanel->GetActiveControl())
                             pSel->HandleFocusChange(1);
                     }
                     else if (pSel->m_tail.bEnabled)
@@ -2270,8 +2277,8 @@ void CSWGuiManager::Draw(float fDelta)
         int nScreenHeight = g_nScreenHeight;
         int nScreenWidth = g_nScreenWidth;
         AurGUIStartLayer();
-        if (!g_pAppManager->m_pClientExoApp->GetLoadScreenVisible() && nMiniGame == 2 &&
-            static_cast<float>(nScreenWidth) / static_cast<float>(nScreenHeight) > 1.3333f && m_pFrameImage)
+        if (!g_pAppManager->m_pClientExoApp->GetLoadScreenVisible() && static_cast<float>(nScreenWidth) / static_cast<float>(nScreenHeight) > 1.3333f &&
+            nMiniGame == 2 && m_pFrameImage)
         {
 #ifndef K2_UI_TOUCH
             // The swoop HUD's widescreen frame is the Android data's "swoop"; a PC install has none,
@@ -2416,17 +2423,18 @@ void CSWGuiManager::Draw(float fDelta)
     {
         CSWGuiPanel* pPanel = m_panels.m_pArray[i];
         unsigned short nFlags = pPanel->m_stateFlags;
-        if ((nFlags & PANEL_REMOVE_MASK) == 0)
-            continue;
-        if ((nFlags & PANEL_REMOVE_MASK) == PANEL_REMOVE_AND_DELETE)
+        if ((nFlags & PANEL_REMOVE_MASK) != 0)
         {
-            RemovePanel(pPanel);
-            delete pPanel;
-        }
-        else
-        {
-            pPanel->m_stateFlags = nFlags & ~PANEL_REMOVE_STATE_MASK;
-            RemovePanel(pPanel);
+            if ((nFlags & PANEL_REMOVE_MASK) == PANEL_REMOVE_AND_DELETE)
+            {
+                RemovePanel(pPanel);
+                delete pPanel;
+            }
+            else
+            {
+                pPanel->m_stateFlags = nFlags & ~PANEL_REMOVE_STATE_MASK;
+                RemovePanel(pPanel);
+            }
         }
     }
 
@@ -2926,7 +2934,7 @@ void CSWGuiManager::BringPanelForward(CSWGuiPanel* pPanel)
     int nIndex = m_panels.IndexOf(pPanel);
     if (nIndex != -1)
     {
-        if (m_panels.m_count - 1 > nIndex)
+        if (nIndex < m_panels.m_count - 1)
         {
             m_panels.DelIndex(nIndex);
             m_panels.Insert(pPanel, nIndex + 1);
@@ -3245,13 +3253,13 @@ CSWGuiControl* CSWGuiPanel::HitCheckMouse(int x, int y)
     int i;
     CSWGuiExtent extent = m_extent;
 
-    if (m_stateFlags & 1)
-        GetExtentAccountingForPanelOffset(&extent);
-    else
+    if (!(m_stateFlags & 1))
     {
         x -= (g_nScreenWidth - 640) / 2;
         y -= (g_nScreenHeight - 480) / 2;
     }
+    else
+        GetExtentAccountingForPanelOffset(&extent);
 
     // The four bounds tests, in this order.
     if (x < extent.x || x > extent.x + extent.w || y < extent.y || y > extent.y + extent.h)
@@ -3487,7 +3495,7 @@ void CSWGuiManager::HandleInputEvent(int nType, int nVal)
         unsigned int nTime = g_pExoBase->m_pTimers->GetLowResolutionTimer();
         bHandled = 1;
 
-        if (nType == INPUTEVENT_GUI_DPAD_LEFT || nType == INPUTEVENT_GUI_DPAD_RIGHT)
+        if (nType == INPUTEVENT_GUI_DPAD_LEFT || !(nType != INPUTEVENT_GUI_DPAD_RIGHT))
         {
             if (m_nRepeatFilterEvent == INPUTEVENT_GUI_DPAD_UP || m_nRepeatFilterEvent == INPUTEVENT_GUI_DPAD_DOWN)
             {

@@ -192,12 +192,18 @@ int CSWCMessage::SendPlayerToServer_LevelUp(CSWCLevelUpStats* pCopy, CSWCLevelUp
 
     if ((pReal->GetLevel() & 3) == 0)
     {
-        for (int i = 0; i < 6; i++) {
-            if (pReal->m_abScoresBase[i] > pCopy->m_abScoresBase[i]) {
-                WriteBYTE(static_cast<unsigned char>(i), 8);
-                break;
-            }
-        }
+        if (pReal->m_nSTRBase > pCopy->m_nSTRBase)
+            WriteBYTE(0, 8);
+        else if (pReal->m_nDEXBase > pCopy->m_nDEXBase)
+            WriteBYTE(1, 8);
+        else if (pReal->m_nCONBase > pCopy->m_nCONBase)
+            WriteBYTE(2, 8);
+        else if (pReal->m_nINTBase > pCopy->m_nINTBase)
+            WriteBYTE(3, 8);
+        else if (pReal->m_nWISBase > pCopy->m_nWISBase)
+            WriteBYTE(4, 8);
+        else if (pReal->m_nCHABase > pCopy->m_nCHABase)
+            WriteBYTE(5, 8);
     }
 
     unsigned int nMask = 0;

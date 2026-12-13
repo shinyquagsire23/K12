@@ -80,29 +80,27 @@ CSWSPlaceable::CSWSPlaceable(unsigned long long objectId)
     m_bInventoryOpen = 0;
     m_lastUpdateDay = 0;
     m_lastUpdateTod = 0;
+    m_oidLastUnlockedBy = OBJECT_INVALID;
+    m_oidLastDisarmedBy = OBJECT_INVALID;
+    m_oidLastLockedBy = OBJECT_INVALID;
     m_oidLastOpenedBy = OBJECT_INVALID;
     m_oidLastClosedBy = OBJECT_INVALID;
     m_oidLastUsedBy = OBJECT_INVALID;
     m_oidEnteringObject = OBJECT_INVALID;
-    m_oidLastDisarmedBy = OBJECT_INVALID;
-    m_oidLastLockedBy = OBJECT_INVALID;
-    m_oidLastUnlockedBy = OBJECT_INVALID;
     m_pItemRepository = new CItemRepository(m_objectId, 0);
     m_bTrapDisarmable = 1;
     m_bTrapDetectable = 1;
     m_bTrapOneShot = 1;
     m_bMineFlagged = 0;
+    m_baseOpenLockDC = 0;
 #if !KOTOR1
     m_lockDCFormula = 1;
     m_lockDCFlatBase = 0;
-#endif
-    m_trapType = TRAP_TYPE_NONE;
-    m_baseOpenLockDC = 0;
-#if !KOTOR1
     m_nOwnerDemolitionsSkill = 0;
     m_bUseTweakColor = 0;
     m_tweakColor = 0;
 #endif
+    m_trapType = TRAP_TYPE_NONE;
     m_bGroundPile = 0;
     m_bDieWhenEmpty = 0;
     m_nInventoryWalkIndex = 0;
@@ -113,20 +111,20 @@ CSWSPlaceable::CSWSPlaceable(unsigned long long objectId)
     m_bearing = 0.0f;
     m_effectSpellId = SPELL_ID_NONE;
     m_lightIsOn = 1;
+    m_bLightIsOnDirty = 0;
+    m_bodyBagAppearanceRow = 0;
+    m_bPreciseUse = 0;
+    m_bPlaceholder = (objectId == OBJECT_INVALID);
     m_nReserved5 = 0;
     m_computerSpikeBonus = 0;
     m_bIsBodyBag = 0;
     m_bIsBodyBagVisible = 1;
-    m_bPlaceholder = (objectId == OBJECT_INVALID);
+    m_oidCorpse = OBJECT_INVALID;
     m_corpse.m_bIsCorpse = 0;
     m_corpse.m_bUseAnimationPending = 0;
 #if !KOTOR1
     m_pOwnedTrigger = 0;
 #endif
-    m_bLightIsOnDirty = 0;
-    m_bodyBagAppearanceRow = 0;
-    m_bPreciseUse = 0;
-    m_oidCorpse = OBJECT_INVALID;
 }
 
 CSWSPlaceable::~CSWSPlaceable() {
@@ -1030,7 +1028,7 @@ void CSWSPlaceable::EventHandler(unsigned int nEventType, unsigned long long nCa
         g_pVirtualMachine->RunScript(&m_scriptsOn[ON_SCRIPT_MELEE_ATTACKED], m_objectId, 1);
         // A trapped placeable struck from within 4 metres arms itself: schedule the
         // trap-trigger event back at the attacker on the next AI tick.
-        if (pAttacker != 0 && m_bTrapFlag == 1) {
+        if (m_bTrapFlag == 1 && pAttacker != 0) {
             Vector vToAttacker = pAttacker->m_position - m_position;
             if (vToAttacker.x * vToAttacker.x + vToAttacker.y * vToAttacker.y +
                     vToAttacker.z * vToAttacker.z <=

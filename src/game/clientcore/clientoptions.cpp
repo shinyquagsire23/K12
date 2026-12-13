@@ -85,8 +85,8 @@ CClientOptions::CClientOptions()
     m_bCameraShakeEnabled = 1;
     m_bFullScreen = 0;
     m_bShowTimingEventBar = 1;
-    m_bReserved1 = 1;
     m_nMinSpecMode = 16;
+    m_bReserved1 = 1;
     m_fMouseWheelSpeedMult = 3.0f;
     m_fCameraTurnMult = 1.0f;
     m_fToolTipTimeDelay = 1.0f;
@@ -94,8 +94,8 @@ CClientOptions::CClientOptions()
     m_nShadowDetail = 2;
     m_nCameraMode = CAMERA_MODE_ON_A_STICK;
     m_nSavedCameraMode = CAMERA_MODE_TOP_DOWN;
-    m_nNumShadowLights = 3;
     m_nReserved4 = 2;
+    m_nNumShadowLights = 3;
     m_nCreatureWindMode = 1;
     m_nViolenceLevel = 2;
     m_nFontSize = 2;
@@ -696,10 +696,12 @@ void CClientOptions::SetMovieShown(const CExoString& sName, int bShown)
     }
     if (static_cast<unsigned int>(nRow) > 87)
         return;
+    int nByte = nRow >> 3;
+    int nMask = 1 << (nRow & 7);
     if (bShown)
-        m_movieShown[nRow / 8] |= 1 << (nRow & 7);
+        m_movieShown[nByte] |= nMask;
     else
-        m_movieShown[nRow / 8] &= ~(1 << (nRow & 7));
+        m_movieShown[nByte] &= ~nMask;
     g_pAppManager->m_pClientExoApp->SaveOptions();
 }
 
@@ -920,13 +922,13 @@ void CClientOptions::SetShadowDetail(unsigned char nMode)
                     continue;
                 if (pObject->AsSWCPlaceable() != 0) {
                     pObject->RemoveShadowBlob();
-                    if (nMode != 2)
+                    if (!(nMode == 2))
                         pObject->ApplyShadowBlob();
                 } else if (pObject->AsSWCCreature() != 0
                            && pObject->m_objectId
                                   != g_pAppManager->m_pClientExoApp->GetPlayerCreatureId()) {
                     pObject->RemoveShadowBlob();
-                    if (nMode != 2)
+                    if (!(nMode == 2))
                         pObject->ApplyShadowBlob();
                 } else if (pObject->GetAnimationBase() != 0) {
                     pObject->RemoveShadowBlob();
@@ -937,8 +939,9 @@ void CClientOptions::SetShadowDetail(unsigned char nMode)
 
     CSWCCreature* pPlayerCreature = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
     if (pPlayerCreature != 0) {
+        bool bApply = nMode == 0;
         pPlayerCreature->RemoveShadowBlob();
-        if (nMode == 0)
+        if (bApply)
             pPlayerCreature->ApplyShadowBlob();
     }
 }
@@ -1126,16 +1129,7 @@ int CClientOptions::SaveOptions()
             if (pServerCreature != 0)
                 bPlayerMadeCharacter = (pServerCreature->m_bPlayerMadeCharacter != 0);
         }
-        if (pPC == 0 || (!bPlayerMadeCharacter && m_nGamesCompleted <= 2)) {
-        sValue.Format(const_cast<char*>("%d"), m_nPCGender);
-        ini.WriteIniEntry(sValue, ".\\swkotor2.ini", "Game Options", "PCGender");
-        sValue.Format(const_cast<char*>("%d"), m_nAppearanceType);
-        ini.WriteIniEntry(sValue, ".\\swkotor2.ini", "Game Options", "AppearanceType");
-        sValue.Format(const_cast<char*>("%d"), m_nBodyVariation);
-        ini.WriteIniEntry(sValue, ".\\swkotor2.ini", "Game Options", "BodyVariation");
-        sValue.Format(const_cast<char*>("%d"), m_nTextureVariation);
-        ini.WriteIniEntry(sValue, ".\\swkotor2.ini", "Game Options", "TextureVariation");
-        } else {
+        if (!(pPC == 0 || (m_nGamesCompleted <= 2 && !bPlayerMadeCharacter))) {
         sValue.Format(const_cast<char*>("%d"), pPC->m_pStats->m_nGender);
         ini.WriteIniEntry(sValue, ".\\swkotor2.ini", "Game Options", "PCGender");
         CSWCCreatureAppearance* pAppearance = pPC->m_pCreatureAppearance;
@@ -1146,6 +1140,15 @@ int CClientOptions::SaveOptions()
         sValue.Format(const_cast<char*>("%d"), nBodyVariation);
         ini.WriteIniEntry(sValue, ".\\swkotor2.ini", "Game Options", "BodyVariation");
         sValue.Format(const_cast<char*>("%d"), nTextureVariation);
+        ini.WriteIniEntry(sValue, ".\\swkotor2.ini", "Game Options", "TextureVariation");
+        } else {
+        sValue.Format(const_cast<char*>("%d"), m_nPCGender);
+        ini.WriteIniEntry(sValue, ".\\swkotor2.ini", "Game Options", "PCGender");
+        sValue.Format(const_cast<char*>("%d"), m_nAppearanceType);
+        ini.WriteIniEntry(sValue, ".\\swkotor2.ini", "Game Options", "AppearanceType");
+        sValue.Format(const_cast<char*>("%d"), m_nBodyVariation);
+        ini.WriteIniEntry(sValue, ".\\swkotor2.ini", "Game Options", "BodyVariation");
+        sValue.Format(const_cast<char*>("%d"), m_nTextureVariation);
         ini.WriteIniEntry(sValue, ".\\swkotor2.ini", "Game Options", "TextureVariation");
         }
     }

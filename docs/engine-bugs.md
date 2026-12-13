@@ -5247,3 +5247,20 @@ code-identical) unless it says otherwise.
   `CreateArrays`' own copy of the blade loop, which writes every corner at `iAttr+1`).
 - **Not fixed** (dead code). Transcribed faithfully since v2973 (sheet `docs/prep/wallread_v2973_L.md`); before that
   our copy wrote corner 0 at the next free float, which is the intended layout but not the original program.
+
+## `Log_Base2` — K1's 32-bit library truncates the damage-flag-to-slot logarithm
+
+- **Where:** the inline `Log_Base2` (`src/game/servercore/include/Log_Base2.h`), inlined at eleven
+  `log10f` sites of K1's armv7 `libKOTOR.so` (`CSWSCombatAttackData::SetDamage` @0x300230 / `AddDamage`,
+  `ExecuteCommandEffectDamage`, `ApplyPoisonDamage`, `SignalRangedDamage`, `GetTotalEffectBonus`,
+  `ResolveDamageShields`, `GetFilteredEffectList`, `UpdateCombatInformation`). There the helper is
+  `(int)(log10f((float)n) * 3.321928f)`: `vmul` + `vcvt.s32.f32`, no `0.5`. K1's arm64 library and both
+  K2 libraries have `(int)(log10f((float)n) * 3.321928f + 0.5f)`.
+- **Impact:** in single precision the product falls just short of the integer for bits 7, 11 and 14
+  (`0x80` -> 6, `0x800` -> 10, `0x4000` -> 13 instead of 7, 11, 14), so on K1 armv7 a damage flag with one
+  of those bits is booked in the slot below its own. The rounded form is exact for every single bit.
+- **Confirmation:** the K1 armv7 rows `SetDamage`, `AddDamage` and `ExecuteCommandEffectDamage` are byte
+  MATCH with the truncating form (v3024) and are not with the rounding one; the same rows of K1 arm64 MATCH
+  with the rounding form.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** the truncating form is compiled only for `KOTOR1` on 32-bit ARM
+  without `K2_FIX_ENGINE_BUGS` (the matching lane); every host build rounds.

@@ -1038,11 +1038,11 @@ extern "C" int SDL_main(int argc, char** argv)
                 break;
             }
             case SDL_WINDOWEVENT:
-                if (ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+                if (ev.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
+                    GameGainedFocus();
+                } else if (ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
                     GameLostFocus();
                     bLostFocus = true;
-                } else if (ev.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
-                    GameGainedFocus();
                 }
                 break;
 
@@ -1110,9 +1110,12 @@ extern "C" int SDL_main(int argc, char** argv)
                 int nScancode = ev.key.keysym.scancode;
                 ios_gamepad_analog0X = 0.0f;
                 ios_gamepad_analog0Y = 0.0f;
-                if (nScancode == SDL_SCANCODE_AUDIOSTOP || nScancode == SDL_SCANCODE_AUDIOPLAY) {
-                    pressedGamepadButtons &= ~GAMEPAD_PAUSE;
+                switch (nScancode) {
+                case SDL_SCANCODE_AUDIOSTOP:
+                case SDL_SCANCODE_AUDIOPLAY:
                     pressedGamepadButtonsThisFrame &= ~GAMEPAD_PAUSE;
+                    pressedGamepadButtons &= ~GAMEPAD_PAUSE;
+                    break;
                 }
                 if (ev.key.keysym.sym == K1_SDLK_AC_BACK) {
                     if (SDL_IsScreenKeyboardShown(g_SDL_Window) && !SDL_IsChromebook()) {

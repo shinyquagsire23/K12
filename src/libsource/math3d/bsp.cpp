@@ -53,15 +53,15 @@ int HitCheck(BSPNode* pNode, int nSide, Vector vStart, Vector vEnd, Vector* pvHi
         if (!(fStart > 0.0f && fEnd > 0.0f))
         {
             Vector vMid = planelineintersection(pNode->m_plane.normal, pNode->m_plane.d, vStart, vEnd);
-            if (fStart > 0.0f)
+            if (!(fStart > 0.0f))
             {
-                if (HitCheck(pNode->m_pFront, 0, vStart, vMid, pvHit))
+                if (HitCheck(pNode->m_pBack, 1, vStart, vMid, pvHit))
                     return 1;
-                return HitCheck(pNode->m_pBack, 1, vMid, vEnd, pvHit);
+                return HitCheck(pNode->m_pFront, 0, vMid, vEnd, pvHit);
             }
-            if (HitCheck(pNode->m_pBack, 1, vStart, vMid, pvHit))
+            if (HitCheck(pNode->m_pFront, 0, vStart, vMid, pvHit))
                 return 1;
-            return HitCheck(pNode->m_pFront, 0, vMid, vEnd, pvHit);
+            return HitCheck(pNode->m_pBack, 1, vMid, vEnd, pvHit);
         }
         return HitCheck(pNode->m_pFront, 0, vStart, vEnd, pvHit);
     }
@@ -97,7 +97,7 @@ int BSPHitCheck(BSPNode* pNode, Vector vStart, Vector vEnd, Vector* pvHit,
         return 1;
     }
 
-    float fStart = dot(pNode->m_plane.normal, vStart) + pNode->m_plane.d;
+    float fStart = dot(vStart, pNode->m_plane.normal) + pNode->m_plane.d;
     float fEnd = dot(pNode->m_plane.normal, vEnd) + pNode->m_plane.d;
 
     // Same straddle handling as HitCheck, but every descent is ORed with this node's own hit.
@@ -191,7 +191,7 @@ void BSPTraverseVolumeApprox(BSPNode* pNode, const Vector& v, List<Plane>& plane
 
     // Descending so that an Add which has to grow a list cannot invalidate the index for the rest
     // of the scan.
-    for (i = planes.m_count - 1; i >= 0; i--)
+    for (i = planes.m_count; i-- != 0;)
     {
         int nMask = RFaceSplitTest(pNode->m_lVerts, planes.m_pData[i]);
 
@@ -221,15 +221,15 @@ void BSPTraverseVolumeApprox(BSPNode* pNode, const Vector& v, List<Plane>& plane
         }
         else if (nMask == 1)
         {
-            if (fDot > 0.0f)
-            {
-                if (!bBound40)
-                    pNode->m_lFrontPlanes.Add(planes.m_pData[i]);
-            }
-            else
+            if (!(fDot > 0.0f))
             {
                 if (!bBound50)
                     pNode->m_lBackPlanes.Add(planes.m_pData[i]);
+            }
+            else
+            {
+                if (!bBound40)
+                    pNode->m_lFrontPlanes.Add(planes.m_pData[i]);
             }
         }
         if (bBound40 && bBound50)
@@ -242,6 +242,7 @@ void BSPTraverseVolumeApprox(BSPNode* pNode, const Vector& v, List<Plane>& plane
     // continuing this function.
     BSPNode* pFirst = fDist > 0.0f ? pNode->m_pFront : pNode->m_pBack;
     BSPNode* pLoop = fDist > 0.0f ? pNode->m_pBack : pNode->m_pFront;
+    int nLoopCount = fDist > 0.0f ? pNode->m_lBackPlanes.m_count : pNode->m_lFrontPlanes.m_count;
 
     // Counts and lists are read straight off the node, so an Add that grows one list cannot
     // invalidate anything the other side still needs.
@@ -257,7 +258,7 @@ void BSPTraverseVolumeApprox(BSPNode* pNode, const Vector& v, List<Plane>& plane
     if (fDist > 0.0f ? bBound50 : bBound40)
         return;
 
-    if ((fDist > 0.0f ? pNode->m_lBackPlanes.m_count : pNode->m_lFrontPlanes.m_count) == 0)
+    if (nLoopCount == 0)
     {
         BSPTraverse(pLoop, v, pfnCallback, pData);
         return;
@@ -339,8 +340,19 @@ BSPNode* BSPSearch(BSPNode* pNode, Vector vPoint, int (*pfnTest)(BSPNode*, void*
             return 0;
 
         float fDist = dot(pNode->m_plane.normal, vPoint) + pNode->m_plane.d;
-        BSPNode* pNear = fDist < 0.0f ? pNode->m_pBack : pNode->m_pFront;
-        pNode = fDist < 0.0f ? pNode->m_pFront : pNode->m_pBack;
+        BSPNode* pNear;
+        BSPNode* pFar;
+        if (fDist < 0.0f)
+        {
+            pNear = pNode->m_pBack;
+            pFar = pNode->m_pFront;
+        }
+        else
+        {
+            pNear = pNode->m_pFront;
+            pFar = pNode->m_pBack;
+        }
+        pNode = pFar;
 
         BSPNode* pFound = BSPSearch(pNear, vPoint, pfnTest, pData);
         if (pFound)

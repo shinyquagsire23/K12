@@ -330,17 +330,18 @@ void CSWGuiFeatsCharGen::BuildAvailableList()
     {
         unsigned short nFeat = static_cast<unsigned short>(g_pRules->m_paFeatIndices[i]);
 
-        if (m_aOwnedFeats.IndexOf(nFeat) != -1)
-            continue;
-        if (m_aNewFeats.IndexOf(nFeat) != -1)
-            continue;
-        if (m_aChosenFeats.IndexOf(nFeat) != -1)
-            continue;
-        if (m_aAvailableFeats.IndexOf(nFeat) != -1)
-            continue;
+        if (m_aOwnedFeats.IndexOf(nFeat) == -1)
+        {
+            if (m_aNewFeats.IndexOf(nFeat) != -1)
+                continue;
+            if (m_aChosenFeats.IndexOf(nFeat) != -1)
+                continue;
+            if (m_aAvailableFeats.IndexOf(nFeat) != -1)
+                continue;
 
-        if (pStats->CanChooseFeat(nFeat, m_nNormalLeft, m_nBonusLeft, &m_aChosenFeats) != 0)
-            m_aAvailableFeats.Add(nFeat);
+            if (pStats->CanChooseFeat(nFeat, m_nNormalLeft, m_nBonusLeft, &m_aChosenFeats) != 0)
+                m_aAvailableFeats.Add(nFeat);
+        }
     }
 }
 
@@ -690,6 +691,7 @@ void CSWGuiFeatsCharGen::RemoveChosenFeat(unsigned short nFeat)
         if (nIndex == -1)
             return;
 
+        unsigned short* pChosen = m_aChosenFeats.m_pArray;
         m_aChosenFeats.DelIndex(nIndex);
         nCount = m_aChosenFeats.m_count;
 
@@ -700,7 +702,7 @@ void CSWGuiFeatsCharGen::RemoveChosenFeat(unsigned short nFeat)
             // The first chosen feat whose prerequisites no longer hold is the next to refund.
             CSWCLevelUpStats* pStats = static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats);
             unsigned int nBad;
-            if (pStats->HasFeatPrereq(g_pRules->GetFeat(m_aChosenFeats.m_pArray[0]),
+            if (pStats->HasFeatPrereq(g_pRules->GetFeat(pChosen[0]),
                                       &m_aChosenFeats)
                 == 0)
             {

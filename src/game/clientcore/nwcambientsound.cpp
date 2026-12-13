@@ -277,10 +277,10 @@ void CSWCAmbientSound::PlayBattleMusic(int nState)
             {
                 m_pMusicSource->SetPriorityGroup(PRIORITY_GROUP_STREAMS_MUSIC);
 
-                if (m_pMusicSource->Play(CResRef(m_battleMusicTrack.m_sResource), 8, 0, 1, 0))
-                    m_nMusicDelayCounter = 0;
-                else
+                if (!(m_pMusicSource->Play(CResRef(m_battleMusicTrack.m_sResource), 8, 0, 1, 0)))
                     m_nMusicDelayCounter = 10000;
+                else
+                    m_nMusicDelayCounter = 0;
             }
         }
     }
@@ -526,28 +526,28 @@ void CSWCAmbientSound::PlayTruncated(int nPlay, CSWCAmbientSoundPriority nPriori
         }
         else if (m_bAmbientPlaying)
         {
-            if (m_bIsDay)
+            if (!m_bIsDay)
             {
-                if (!m_pMusicSource->Play(CResRef(m_ambientDayTrack.m_sResource), 4, 0, 1, 0))
+                if (!m_pMusicSource->Play(CResRef(m_ambientNightTrack.m_sResource), 4, 0, 1, 0))
                     m_nMusicDelayCounter = 10000;
             }
             else
             {
-                if (!m_pMusicSource->Play(CResRef(m_ambientNightTrack.m_sResource), 4, 0, 1, 0))
+                if (!m_pMusicSource->Play(CResRef(m_ambientDayTrack.m_sResource), 4, 0, 1, 0))
                     m_nMusicDelayCounter = 10000;
             }
             m_nCurrentPriority = SOUND_PRIORITY_AMBIENT;
         }
         else if (m_bMusicPlaying)
         {
-            if (m_bIsDay)
+            if (!m_bIsDay)
             {
-                if (!m_pMusicSource->Play(CResRef(m_musicDayTrack.m_sResource), 8, 0, 1, 0))
+                if (!m_pMusicSource->Play(CResRef(m_musicNightTrack.m_sResource), 8, 0, 1, 0))
                     m_nMusicDelayCounter = 10000;
             }
             else
             {
-                if (!m_pMusicSource->Play(CResRef(m_musicNightTrack.m_sResource), 8, 0, 1, 0))
+                if (!m_pMusicSource->Play(CResRef(m_musicDayTrack.m_sResource), 8, 0, 1, 0))
                     m_nMusicDelayCounter = 10000;
             }
             m_nCurrentPriority = SOUND_PRIORITY_MUSIC;

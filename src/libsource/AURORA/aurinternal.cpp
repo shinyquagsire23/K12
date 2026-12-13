@@ -586,10 +586,14 @@ choosePixelFormat:
         };
 
         int iPixelFormat = ChoosePixelFormat(hDC, &pfd);
-        if (iPixelFormat == 0)
-            goto release;
-        if (SetPixelFormat(hDC, iPixelFormat, 0) == 0)
-            goto release;
+        if (iPixelFormat == 0) {
+            ReleaseDC(hWnd, hDC);
+            return 0;
+        }
+        if (SetPixelFormat(hDC, iPixelFormat, 0) == 0) {
+            ReleaseDC(hWnd, hDC);
+            return 0;
+        }
 
         DescribePixelFormat(hDC, iPixelFormat, sizeof(pfd), &pfd);
         CAurInternal::m_nColorDepth = static_cast<short>(pfd.cColorBits);
@@ -598,12 +602,15 @@ choosePixelFormat:
 
 haveGLContext:
     m_pGLContext = wglCreateContext(hDC);
-    if (m_pGLContext == 0)
-        goto release;
+    if (m_pGLContext == 0) {
+        ReleaseDC(hWnd, hDC);
+        return 0;
+    }
     if (wglMakeCurrent(hDC, m_pGLContext) == 0)
     {
         wglDeleteContext(m_pGLContext);
-        goto release;
+        ReleaseDC(hWnd, hDC);
+        return 0;
     }
 
     AurInitExtensions();
@@ -690,10 +697,6 @@ haveGLContext:
     gMac_ShadersNeedInit       = 1;
     gMac_GammaShaderNeedsInit  = 1;
     return 1;
-
-release:
-    ReleaseDC(hWnd, hDC);
-    return 0;
 }
 #endif
 
@@ -860,6 +863,7 @@ bool CAurInternal::GetValidMode(unsigned int* pWidth, unsigned int* pHeight,
                                 unsigned char* pBitsPerPel, unsigned int* pFrequency, bool bSet)
 {
     unsigned int i;
+    unsigned int bestFrequency;
 #if KOTOR1
     PortDevMode devMode;
     __builtin_memset(&devMode, 0, sizeof(devMode));
@@ -875,11 +879,11 @@ bool CAurInternal::GetValidMode(unsigned int* pWidth, unsigned int* pHeight,
     for (i = 1; ; i++)
     {
         if (devMode.m_pelsWidth <= *pWidth && devMode.m_pelsHeight <= *pHeight
-            && devMode.m_bitsPerPel <= *pBitsPerPel && devMode.m_displayFrequency <= *pFrequency
+            && *pBitsPerPel >= devMode.m_bitsPerPel && devMode.m_displayFrequency <= *pFrequency
             && devMode.m_pelsWidth >= best.m_pelsWidth && devMode.m_pelsHeight >= best.m_pelsHeight
             && devMode.m_bitsPerPel >= best.m_bitsPerPel
             && (devMode.m_bitsPerPel != best.m_bitsPerPel || devMode.m_pelsHeight != best.m_pelsHeight
-                || devMode.m_pelsWidth != best.m_pelsWidth
+                || best.m_pelsWidth != devMode.m_pelsWidth
                 || devMode.m_displayFrequency >= best.m_displayFrequency))
         {
             best = devMode;
@@ -919,7 +923,7 @@ bool CAurInternal::GetValidMode(unsigned int* pWidth, unsigned int* pHeight,
     unsigned int bestWidth = 0;
     unsigned int bestHeight = 0;
     unsigned int bestBitsPerPel = 0;
-    unsigned int bestFrequency = 0;
+    bestFrequency = 0;
     bool bFound = false;
 
     for (i = 1; ; i++)

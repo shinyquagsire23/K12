@@ -320,7 +320,7 @@ char* XbxMem(char* pTag)
     int nLevelMem;
     K2_UNUSED(pTag);
     if (usedcomptexmemory != 0) {
-        nTotal = totalvertexpool + animationfootprint + usedtexturememory;
+        nTotal = animationfootprint + totalvertexpool + usedtexturememory;
     } else {
         nTotal = usedlightmapmemory + usedcubemapmemory + usedbumpmapmemory + totalvertexpool
                + animationfootprint
@@ -556,6 +556,7 @@ CExoString g_sGameName;
 CExoString g_sCopyrightInfo;
 int GetMiniGamePlayingType();
 #include "port/win32api.h"
+#include "Win32Find.h"
 #if !KOTOR1
 static int g_nPauseStateOnDeactivate;
 static int g_nMessagePumpTimer = 10;
@@ -624,8 +625,9 @@ void GameGainedFocus()
 {
 #if KOTOR1  // K1: only the session-time bookkeeping
     if (g_pAppManager->m_pClientExoApp != 0) {
-        uint64_ll_t nNow;
-        GetSystemTimeAsFileTime(&nNow);
+        _FILETIME ftNow;
+        GetSystemTimeAsFileTime(&ftNow);
+        uint64_ll_t nNow = (static_cast<uint64_ll_t>(ftNow.dwHighDateTime) << 32) | ftNow.dwLowDateTime;
         uint64_ll_t nElapsed = nNow - s_focusLostTime;
         s_focusLostTime = nElapsed;
         g_nCurrentSessionStartFILETIME += nElapsed;
@@ -635,8 +637,9 @@ void GameGainedFocus()
         if (g_nPauseStateOnDeactivate == 0)
             g_pAppManager->m_pClientExoApp->SetPauseState(2, 0, 0);
 
-        uint64_ll_t nNow;
-        GetSystemTimeAsFileTime(&nNow);
+        _FILETIME ftNow;
+        GetSystemTimeAsFileTime(&ftNow);
+        uint64_ll_t nNow = (static_cast<uint64_ll_t>(ftNow.dwHighDateTime) << 32) | ftNow.dwLowDateTime;
         uint64_ll_t nElapsed = nNow - s_focusLostTime;
         s_focusLostTime = nElapsed;
         g_nCurrentSessionStartFILETIME += nElapsed;
@@ -655,8 +658,9 @@ void GameLostFocus()
 {
 #if KOTOR1  // K1: no auto-pause; a running minigame only gets the escape press
     if (g_pAppManager->m_pClientExoApp != 0) {
-        uint64_ll_t nNow;
-        GetSystemTimeAsFileTime(&nNow);
+        _FILETIME ftNow;
+        GetSystemTimeAsFileTime(&ftNow);
+        uint64_ll_t nNow = (static_cast<uint64_ll_t>(ftNow.dwHighDateTime) << 32) | ftNow.dwLowDateTime;
         s_focusLostTime = nNow;
     }
 
@@ -673,8 +677,9 @@ void GameLostFocus()
             g_GamePauseNeeded = 1;
         }
 
-        uint64_ll_t nNow;
-        GetSystemTimeAsFileTime(&nNow);
+        _FILETIME ftNow;
+        GetSystemTimeAsFileTime(&ftNow);
+        uint64_ll_t nNow = (static_cast<uint64_ll_t>(ftNow.dwHighDateTime) << 32) | ftNow.dwLowDateTime;
         s_focusLostTime = nNow;
     }
 
@@ -978,10 +983,12 @@ void DoConsole(char c)
 #endif
         nCursor = g_console.m_nCursor;
         g_console.m_nCursor = nCursor - 1;
-        if (nCursor > nLen)
+        if (!(nCursor > nLen))
+        {
+            for (i = nCursor - 1; i < nLen; i++)
+                g_console.m_szLine[i] = g_console.m_szLine[i + 1];
             break;
-        for (i = nCursor - 1; i < nLen; i++)
-            g_console.m_szLine[i] = g_console.m_szLine[i + 1];
+        }
         break;
     }
     case '\t': {
@@ -996,7 +1003,7 @@ void DoConsole(char c)
             if (matches.m_count < 15)
                 s_nConsoleScroll = 0;
 #if KOTOR1
-            for (i = 0; i < matches.m_count && i < 15; i++)
+            for (i = 0; i < matches.m_count && !(i >= 15); i++)
                 AurPostString(matches.m_pData[(s_nConsoleScroll + i) % matches.m_count], 4, i + 6, fSize);
 #else
             for (i = 0; i < 15 && i < matches.m_count; i++)
@@ -1012,8 +1019,8 @@ void DoConsole(char c)
         if (g_bGoToKeyboardModeOff != 0)
             g_pExoInput->KeyboardModeOff();
         g_console.m_szLine[0] = 0;
-        g_console.m_nActive = 0;
         g_console.m_nCursor = 0;
+        g_console.m_nActive = 0;
         break;
     }
     default: {
@@ -1030,10 +1037,8 @@ void DoConsole(char c)
                                   ? static_cast<int>(__strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine)))
                                   : g_console.m_nCursor;
 #endif
-        if (nLen > g_console.m_nCursor) {
-            for (i = nLen; i > g_console.m_nCursor; i--)
-                g_console.m_szLine[i] = g_console.m_szLine[i - 1];
-        }
+        for (i = nLen; i > g_console.m_nCursor; i--)
+            g_console.m_szLine[i] = g_console.m_szLine[i - 1];
         g_console.m_szLine[g_console.m_nCursor] = c;
         g_console.m_nCursor = g_console.m_nCursor + 1;
         // nLen + 1, not nLen: the shift above moved the old terminator one slot right, so the new
@@ -1840,7 +1845,7 @@ int64_t WinMessageHandler(HWND__* hWnd, unsigned int msg, unsigned long long wPa
 }
 
 // The black-screen overlay window's message handler, a stub that swallows everything.
-long long BlackScreenWinMessageHandler(HWND__* hWnd, unsigned int uMsg, unsigned long long wParam,
+int64_t BlackScreenWinMessageHandler(HWND__* hWnd, unsigned int uMsg, unsigned long long wParam,
                                        int64_t lParam)
 {
     K2_UNUSED(hWnd);
@@ -2354,7 +2359,7 @@ extern "C" int WinMain(HINSTANCE__* hInstance, HINSTANCE__* hPrevInstance, char*
             AurPrintString(const_cast<char*>("_"), g_console.m_nCursor + 2, 0);
         }
 
-        if (mac_showFPS != 0 && g_bInScreenshotMode == 0) {
+        if (mac_showFPS != 0 && !g_bInScreenshotMode) {
             ++s_framesSinceUpdate;
             nNow = timeGetTime();
             mac_endtime = nNow;
@@ -2494,8 +2499,6 @@ void GameInit()
 
 // Runs one frame, the WinMain loop body without the message pump, the cursor, the FPS readout or
 // the swap, plus the frame-time stamp.
-// EFFECTIVE (K1): in the frame-limit wait the orig converts the elapsed ticks to float before the timer
-// call and keeps it in s9 (d9 saved); ours keeps the tick difference across the call. Same length, calls.
 void GameUpdate()
 {
     uint64_ll_t nFrameStart = g_pExoBase->m_pTimers->GetHighResolutionTimer();
@@ -2563,10 +2566,12 @@ void GameUpdate()
         float fFrameTime = 1000.0f / displayFPS;
         float fElapsed = static_cast<float>(g_pExoBase->m_pTimers->GetHighResolutionTimer() - s_fpsWaitStamp)
                          * 0.001f;
-        uint64_ll_t nNow = g_pExoBase->m_pTimers->GetHighResolutionTimer();
-        while (fElapsed < fFrameTime) {
-            fElapsed = static_cast<float>(nNow - s_fpsWaitStamp) * 0.001f;
+        uint64_ll_t nNow;
+        for (;;) {
             nNow = g_pExoBase->m_pTimers->GetHighResolutionTimer();
+            if (!(fElapsed < fFrameTime))
+                break;
+            fElapsed = static_cast<float>(nNow - s_fpsWaitStamp) * 0.001f;
         }
         s_fpsWaitStamp = nNow;
     }

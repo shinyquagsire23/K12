@@ -30,7 +30,7 @@ public:
     int   m_bLoaded;
     int   m_n2DASize;
     void* m_p2DAData;
-    void* m_p2DAHeader;
+    Header2DA* m_p2DAHeader;
     int   m_b2daBinary;
 };
 

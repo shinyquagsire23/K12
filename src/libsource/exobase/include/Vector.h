@@ -88,6 +88,27 @@ inline Vector operator+(const Vector& a, const Vector& b) {
     return r;
 }
 
+inline Vector& operator+=(Vector& a, const Vector& b) {
+    a.x += b.x;
+    a.y += b.y;
+    a.z += b.z;
+    return a;
+}
+
+inline Vector& operator-=(Vector& a, const Vector& b) {
+    a.x -= b.x;
+    a.y -= b.y;
+    a.z -= b.z;
+    return a;
+}
+
+inline Vector& operator*=(Vector& a, float f) {
+    a.x *= f;
+    a.y *= f;
+    a.z *= f;
+    return a;
+}
+
 inline float dot(const Vector& a, const Vector& b) {
     return a.x * b.x + a.y * b.y + a.z * b.z;
 }

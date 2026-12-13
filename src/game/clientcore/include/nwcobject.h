@@ -247,6 +247,7 @@ public:
     void SetWind(int a, float f);
     void AcquireAnimationBase(CSWCObject* pSource);
     Vector GetCutsceneDummyPosition();
+    const Vector& GetPosition() const { return m_position; }
     unsigned int CalculateProjectileTimeToTarget(const Vector& target, int a);
     void SetFeedbackInfo(const CExoString& s);
     void GetFeedbackInfo(CExoString& out, unsigned int& outTimer);
@@ -344,15 +345,18 @@ public:
         ACTION_ID_BEHAVIOR_SUPPORT        = 1044,
     };
 
-    // m_nFlags: bit 0 enables the entry, bits 1-4 say why it is disabled, and Clear keeps the top
-    // three bits.
+    // m_nDisabledReason: why a disabled entry is greyed out, the main interface's hint string
+    // (s_actionHintValues[reason - 1]; NOT_ENOUGH_HEALTH has none). Clear enables the entry, clears
+    // the reason and keeps m_nKeptFlags.
     enum {
-        FLAG_ENABLED     = 0x01,
-        FLAG_REASON_MASK = 0x1e,
-        FLAG_REASON_NOT_ENOUGH_FORCE  = 0x02,
-        FLAG_REASON_PARTY_MEMBER_DEAD = 0x0c,
-        FLAG_REASON_NOT_ENOUGH_HEALTH = 0x0e,
-        FLAG_KEEP_MASK   = 0xe0,
+        REASON_NONE                = 0,
+        REASON_FORCE_DEPLETED      = 1,
+        REASON_RESTRICTED_BY_ARMOR = 2,
+        REASON_MISSING_ITEM        = 3,
+        REASON_TARGET_TOO_CLOSE    = 4,
+        REASON_FULL_HEALTH         = 5,
+        REASON_PARTY_MEMBER_DEAD   = 6,
+        REASON_NOT_ENOUGH_HEALTH   = 7,
     };
 
     CExoString   m_sName;
@@ -360,7 +364,9 @@ public:
     void (CSWCCreature::*m_pfnAction)(unsigned int, CSWCCreature*);
     unsigned long long m_nObjectId;
     CResRef      m_resRef;
-    unsigned char m_nFlags;
+    unsigned char m_bEnabled : 1;
+    unsigned char m_nDisabledReason : 4;
+    unsigned char m_nKeptFlags : 3;
     int          m_nCount;
 #if !KOTOR1  // K1 has no trailing byte
     unsigned char m_bChangesState;

@@ -244,7 +244,7 @@ void CSWGuiPowersLevelUp::InitiatePowers()
             while (!bFound && nInsert < m_aOwnedPowers.m_count)
             {
                 CExoString sExistingName =
-                    g_pRules->GetSpell(m_aOwnedPowers.m_pArray[nInsert])
+                    g_pRules->GetSpell(m_aOwnedPowers[nInsert])
                         ->GetSpellNameText();
                 if (sExistingName > sPowerName)
                     bFound = 1;
@@ -267,14 +267,14 @@ void CSWGuiPowersLevelUp::InitiatePowers()
     if (aGranted.m_count > 0)
     {
         for (int64_t i = 0; i < aGranted.m_count; i++)
-            m_aNewPowers.Add(aGranted.m_pArray[i]);
+            m_aNewPowers.Add(aGranted[i]);
 
         // A granted power the creature already owns is not new: drop it from the granted list too.
         int nGranted = aGranted.m_count;
         while (0 < nGranted)
         {
             nGranted--;
-            unsigned int nPower = aGranted.m_pArray[nGranted];
+            unsigned int nPower = aGranted[nGranted];
             if (m_aOwnedPowers.Contains(nPower) != 0)
             {
                 aGranted.DelIndex(nGranted);
@@ -318,9 +318,9 @@ void CSWGuiPowersLevelUp::BuildAvailableList()
             continue;
 #endif
 
+        int nInsert;
         if (pStats->CanChooseSpell(nSpell, m_nSelectionsMax, &m_aChosenPowers) != 0)
         {
-            int nInsert;
             int bFound;
             CSWSpell* pSpell = g_pRules->GetSpell(nSpell);
             if (pSpell->m_anPrereq2[0] != -2 && pSpell->m_nNameStrRef != 0)
@@ -501,8 +501,8 @@ void CSWGuiPowersLevelUp::OnPowerPicked(unsigned int nPower)
     switch (nStatus)
     {
     case DRAW_STATE_AVAILABLE:
-        if ((nPower | (FORCE_POWER_DOMINATE - FORCE_POWER_AFFECT_MIND)) == FORCE_POWER_DOMINATE
-            && (m_bFlags & POWERS_FLAG_IS_PC) == 0)
+        if ((m_bFlags & POWERS_FLAG_IS_PC) == 0
+            && (nPower | (FORCE_POWER_DOMINATE - FORCE_POWER_AFFECT_MIND)) == FORCE_POWER_DOMINATE)
         {
             nStrRef = STRREF_ONLY_MAIN_CHARACTER_CAN_SELECT;
         }
@@ -595,7 +595,7 @@ void CSWGuiPowersLevelUp::RemoveChosenPower(unsigned int nPower)
             CSWCLevelUpStats* pStats = static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats);
             unsigned int nBad;
             if (pStats->HasSpellPrereq(
-                    g_pRules->GetSpell(m_aChosenPowers.m_pArray[0]),
+                    g_pRules->GetSpell(m_aChosenPowers[0]),
                     &m_aChosenPowers)
                 == 0)
             {
@@ -613,7 +613,7 @@ void CSWGuiPowersLevelUp::RemoveChosenPower(unsigned int nPower)
                         BuildAvailableList();
                         return;
                     }
-                    unsigned int nCur = m_aChosenPowers.m_pArray[i];
+                    unsigned int nCur = m_aChosenPowers[i];
                     nOk = pStats->HasSpellPrereq(g_pRules->GetSpell(nCur),
                                                  &m_aChosenPowers);
                     i++;
@@ -621,7 +621,7 @@ void CSWGuiPowersLevelUp::RemoveChosenPower(unsigned int nPower)
                 nBad = static_cast<unsigned int>(i - 1);
             }
 
-            nPower = m_aChosenPowers.m_pArray[nBad];
+            nPower = m_aChosenPowers[nBad];
             nCount = m_aChosenPowers.m_count;
         }
         else
@@ -834,6 +834,12 @@ void CSWGuiPowersLevelUp::OnEnterPower(unsigned int nPower)
         AspyrAddButtonIcon(&m_btnSelect, 'x');
         break;
 
+    case DRAW_STATE_UNAVAILABLE:
+        m_btnSelect.m_text.m_params.SetText(m_sPowerAvailableText);
+        m_btnSelect.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_GREEN);
+        m_btnSelect.m_border.m_params.m_color =
+            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+        break;
     case DRAW_STATE_OWNED:
     case DRAW_STATE_GRANTED:
         m_btnSelect.m_text.m_params.SetText(m_sPowerTakenText);
@@ -842,12 +848,6 @@ void CSWGuiPowersLevelUp::OnEnterPower(unsigned int nPower)
             *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
         break;
 
-    case DRAW_STATE_UNAVAILABLE:
-        m_btnSelect.m_text.m_params.SetText(m_sPowerAvailableText);
-        m_btnSelect.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_GREEN);
-        m_btnSelect.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
-        break;
     }
 
     m_lblPower.m_text.m_params.SetStrRef(pSpell->m_nNameStrRef);

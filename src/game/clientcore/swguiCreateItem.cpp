@@ -49,7 +49,11 @@ CSWGuiCreateItemMenu::CSWGuiCreateItemMenu(CSWGuiManager* pGuiManager)
 
     for (int i = 1; i < nSize; i++) {
         CExoString sName;
-        if (g_pRules->GetBaseItem(static_cast<int>(i - 1))->m_nNameStrRef == 0) {
+        if (!(g_pRules->GetBaseItem(static_cast<int>(i - 1))->m_nNameStrRef == 0)) {
+            // Re-derived rather than cached from the test above.
+            sName = g_pRules->GetBaseItem(static_cast<int>(i - 1))->GetNameText();
+        }
+        else {
             // Rows with no TLK strref fall back to the 2DA's own Label column, so an unmapped row is
             // still identifiable. The table is re-opened per row.
             C2DA* p2DA = new C2DA(CResRef("BASEITEMS"), 0);
@@ -58,10 +62,6 @@ CSWGuiCreateItemMenu::CSWGuiCreateItemMenu(CSWGuiManager* pGuiManager)
             p2DA->GetCExoStringEntry(static_cast<int>(i - 1), CExoString("Label"), &sLabel);
             sName.Format(const_cast<char*>("No StrRef: %s"), sLabel.CStr());
             delete p2DA;
-        }
-        else {
-            // Re-derived rather than cached from the test above.
-            sName = g_pRules->GetBaseItem(static_cast<int>(i - 1))->GetNameText();
         }
         list.m_pArray[i] = CreateOption(sName,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiCreateItemMenu::ItemSubTypeMenu), pTemplate);

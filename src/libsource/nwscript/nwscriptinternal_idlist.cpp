@@ -46,6 +46,11 @@ int CScriptCompilerInternal::GenerateIdentifierList()
     case KEYWORD_ENGINE_STRUCTURE0 + 7:
     case KEYWORD_ENGINE_STRUCTURE0 + 8:
     case KEYWORD_ENGINE_STRUCTURE0 + 9:
+        if (m_nIdentifierListState == IDLIST_IDLE) {
+            m_nIdentifierListState = IDLIST_RETURN_TYPE;
+            m_nIdentifierListReturnType = m_nTokenType;
+            return 0;
+        }
         if (m_nIdentifierListState == IDLIST_PARAMETERS) {
             nIndex = m_pIdentifierList[m_nIdentifierCount - 1].m_nParameterCount;
             if (nIndex == m_pIdentifierList[m_nIdentifierCount - 1].m_nParameterSpace) {
@@ -62,84 +67,7 @@ int CScriptCompilerInternal::GenerateIdentifierList()
             m_pIdentifierList[m_nIdentifierCount - 1].m_nParameterCount = nIndex + 1;
             return 0;
         }
-        if (m_nIdentifierListState == IDLIST_IDLE) {
-            m_nIdentifierListState = IDLIST_RETURN_TYPE;
-            m_nIdentifierListReturnType = m_nTokenType;
-            return 0;
-        }
         break;
-
-    case TOKEN_NUMBER:
-        if (m_nIdentifierListState == IDLIST_ENGINE_NUM_STRUCTURES) {
-            if (m_nTokenLength < 1) {
-                nValue = 0;
-            } else {
-                nValue = 0;
-                i = 0;
-                do {
-                    nValue = nValue * 10 + m_szTokenText[i] - '0';
-                    i++;
-                } while (i < m_nTokenLength);
-                if (nValue > 9)
-                    nValue = 10;
-                else if (nValue < 0)
-                    nValue = 1;
-            }
-            m_nEngineStructureCount = nValue;
-            delete[] m_pEngineStructureValid;
-            m_pEngineStructureValid = new int[nValue];
-            for (j = 0; j < nValue; j++)
-                m_pEngineStructureValid[j] = 0;
-            delete[] m_pEngineStructureNames;
-            m_pEngineStructureNames = new CExoString[nValue];
-            m_nIdentifierListState = IDLIST_IDLE;
-            return 0;
-        }
-        if (m_nIdentifierListState == IDLIST_CONSTANT_VALUE && m_bCompileIdentifierConstants == 0)
-            return 0;
-        nIndex = m_nIdentifierCount - 1;
-        if (m_nIdentifierListState == IDLIST_CONSTANT_VALUE) {
-            m_nIdentifierListState = IDLIST_CONSTANT_DONE;
-            if (m_pIdentifierList[nIndex].m_nReturnType != TOKEN_INTEGER_IDENTIFIER ||
-                m_pIdentifierList[nIndex].m_nIdentifierType != IDENTIFIER_TYPE_CONSTANT)
-                return -SCRIPT_ERROR_NON_INTEGER_ID_FOR_INTEGER_CONSTANT;
-            nState = IDLIST_CONSTANT_DONE;
-        } else if (m_nIdentifierListState == IDLIST_PARAMETER_DEFAULT) {
-            nState = IDLIST_PARAMETER_DEFAULT;
-        } else {
-            break;
-        }
-        nSign = m_pIdentifierList[nIndex].m_nIntegerData;
-        if (nSign == -1)
-            m_pIdentifierList[nIndex].m_nIntegerData = 0;
-        else
-            nSign = 1;
-        nSkip = (m_szTokenText[0] == '-') ? 1 : 0;
-        if (nSkip != 0)
-            nSign = -nSign;
-        if (m_nTokenLength > nSkip) {
-            nValue = 0;
-            for (i = nSkip; i < m_nTokenLength; i++)
-                nValue = nValue * 10 + m_szTokenText[i] - '0';
-        } else {
-            nValue = 0;
-        }
-        if (nState == IDLIST_PARAMETER_DEFAULT) {
-            m_nIdentifierListState = IDLIST_PARAMETERS;
-            i = m_pIdentifierList[nIndex].m_nParameterCount - 1;
-            m_pIdentifierList[nIndex].m_pOptionalParameterFlags[i] = 1;
-            m_pIdentifierList[nIndex].m_pOptionalParameterIntegerData[i] = nValue * nSign;
-            return 0;
-        }
-        if (nState != IDLIST_CONSTANT_DONE)
-            return 0;
-        m_pIdentifierList[nIndex].m_nIntegerData = nValue * nSign;
-        m_szTokenText[m_nTokenLength] = '\0';
-        if (nSign == -1)
-            m_pIdentifierList[nIndex].m_sStringData.Format(const_cast<char*>("-%s"), m_szTokenText);
-        else
-            m_pIdentifierList[nIndex].m_sStringData.Format(const_cast<char*>("%s"), m_szTokenText);
-        return 0;
 
     case TOKEN_FLOAT:
         if (m_bCompileIdentifierConstants == 0 && m_nIdentifierListState == IDLIST_CONSTANT_VALUE)
@@ -209,6 +137,79 @@ int CScriptCompilerInternal::GenerateIdentifierList()
         m_pIdentifierList[nIndex].m_sStringData.Format(const_cast<char*>("%s"), m_szTokenText);
         return 0;
 
+    case TOKEN_NUMBER:
+        if (m_nIdentifierListState == IDLIST_ENGINE_NUM_STRUCTURES) {
+            if (m_nTokenLength < 1) {
+                nValue = 0;
+            } else {
+                nValue = 0;
+                i = 0;
+                do {
+                    nValue = nValue * 10 + m_szTokenText[i] - '0';
+                    i++;
+                } while (i < m_nTokenLength);
+                if (nValue > 9)
+                    nValue = 10;
+                else if (nValue < 0)
+                    nValue = 1;
+            }
+            m_nEngineStructureCount = nValue;
+            if (m_pEngineStructureValid != NULL)
+                operator delete[](m_pEngineStructureValid);
+            m_pEngineStructureValid = new int[nValue];
+            for (j = 0; j < nValue; j++)
+                m_pEngineStructureValid[j] = 0;
+            delete[] m_pEngineStructureNames;
+            m_pEngineStructureNames = new CExoString[nValue];
+            m_nIdentifierListState = IDLIST_IDLE;
+            return 0;
+        }
+        if (m_nIdentifierListState == IDLIST_CONSTANT_VALUE && m_bCompileIdentifierConstants == 0)
+            return 0;
+        nIndex = m_nIdentifierCount - 1;
+        if (m_nIdentifierListState == IDLIST_CONSTANT_VALUE) {
+            m_nIdentifierListState = IDLIST_CONSTANT_DONE;
+            if (m_pIdentifierList[nIndex].m_nReturnType != TOKEN_INTEGER_IDENTIFIER ||
+                m_pIdentifierList[nIndex].m_nIdentifierType != IDENTIFIER_TYPE_CONSTANT)
+                return -SCRIPT_ERROR_NON_INTEGER_ID_FOR_INTEGER_CONSTANT;
+            nState = IDLIST_CONSTANT_DONE;
+        } else if (m_nIdentifierListState == IDLIST_PARAMETER_DEFAULT) {
+            nState = IDLIST_PARAMETER_DEFAULT;
+        } else {
+            break;
+        }
+        nSign = m_pIdentifierList[nIndex].m_nIntegerData;
+        if (nSign == -1)
+            m_pIdentifierList[nIndex].m_nIntegerData = 0;
+        else
+            nSign = 1;
+        nSkip = (m_szTokenText[0] == '-') ? 1 : 0;
+        if (nSkip != 0)
+            nSign = -nSign;
+        if (m_nTokenLength > nSkip) {
+            nValue = 0;
+            for (i = nSkip; i < m_nTokenLength; i++)
+                nValue = nValue * 10 + m_szTokenText[i] - '0';
+        } else {
+            nValue = 0;
+        }
+        if (nState == IDLIST_PARAMETER_DEFAULT) {
+            m_nIdentifierListState = IDLIST_PARAMETERS;
+            i = m_pIdentifierList[nIndex].m_nParameterCount - 1;
+            m_pIdentifierList[nIndex].m_pOptionalParameterFlags[i] = 1;
+            m_pIdentifierList[nIndex].m_pOptionalParameterIntegerData[i] = nValue * nSign;
+            return 0;
+        }
+        if (nState != IDLIST_CONSTANT_DONE)
+            return 0;
+        m_pIdentifierList[nIndex].m_nIntegerData = nValue * nSign;
+        m_szTokenText[m_nTokenLength] = '\0';
+        if (nSign == -1)
+            m_pIdentifierList[nIndex].m_sStringData.Format(const_cast<char*>("-%s"), m_szTokenText);
+        else
+            m_pIdentifierList[nIndex].m_sStringData.Format(const_cast<char*>("%s"), m_szTokenText);
+        return 0;
+
     case TOKEN_MINUS:
         if (m_nIdentifierListState != IDLIST_PARAMETER_DEFAULT && m_nIdentifierListState != IDLIST_CONSTANT_VALUE)
             return 0;
@@ -240,13 +241,13 @@ int CScriptCompilerInternal::GenerateIdentifierList()
         return 0;
 
     case TOKEN_ASSIGN:
-        if (m_nIdentifierListState == IDLIST_PARAMETERS) {
-            m_nIdentifierListState = IDLIST_PARAMETER_DEFAULT;
-            return 0;
-        }
         if (m_nIdentifierListState == IDLIST_NAME) {
             m_nIdentifierListState = IDLIST_CONSTANT_VALUE;
             m_pIdentifierList[m_nIdentifierCount - 1].m_nIdentifierType = IDENTIFIER_TYPE_CONSTANT;
+            return 0;
+        }
+        if (m_nIdentifierListState == IDLIST_PARAMETERS) {
+            m_nIdentifierListState = IDLIST_PARAMETER_DEFAULT;
             return 0;
         }
         break;

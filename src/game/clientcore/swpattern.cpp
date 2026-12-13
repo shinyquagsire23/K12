@@ -91,7 +91,8 @@ float CSWRumbleMotorData::GetMagnitude(float fSamplePoint, int bLoop)
         return 0.0f;
 
     int n = m_nCurrentIndex;
-    return m_paMagnitudes[n] + (m_paMagnitudes[n + 1] - m_paMagnitudes[n]) *
+    float fDelta = m_paMagnitudes[n + 1] - m_paMagnitudes[n];
+    return m_paMagnitudes[n] + fDelta *
            ((fSamplePoint - m_paSamplePoints[n]) /
             (m_paSamplePoints[n + 1] - m_paSamplePoints[n]));
 }

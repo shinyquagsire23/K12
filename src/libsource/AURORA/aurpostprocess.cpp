@@ -340,10 +340,10 @@ void MdlNodeLightsaber::InternalPostProcess()
             n++;
 
         switch (i) {
-            case 0: nV0 = nOut; break;
             case 1: nV1 = nOut; break;
             case 2: nV2 = nOut; break;
             case 3: nV3 = nOut; break;
+            case 0: nV0 = nOut; break;
         }
 
         m_aTexCoords[nOut].u = PostProcess()->m_tverts.m_pData[n].x;
@@ -425,10 +425,10 @@ void MdlNodeLightsaber::InternalPostProcess()
             n++;
 
         switch (i) {
-            case 0: nV0 = nOut; break;
             case 1: nV1 = nOut; break;
             case 2: nV2 = nOut; break;
             case 3: nV3 = nOut; break;
+            case 0: nV0 = nOut; break;
         }
 
         m_aTexCoords[nOut].u = PostProcess()->m_tverts.m_pData[n].x;
@@ -527,14 +527,14 @@ void MdlNodeEmitter::InternalPostProcess()
 // Frees this kind's vectors, then the base's temporary arrays.
 void MdlNodeAnimMesh::InternalRemoveTemporaryArrays()
 {
-    for (int64_t i = 0; i < static_cast<MdlNodeTriMesh_PostProcess*>(m_pPostProcess)->m_vertices.m_count; i++) {
-        NodeVertexAnim* pAnim = static_cast<NodeVertexAnim*>(static_cast<MdlNodeTriMesh_PostProcess*>(m_pPostProcess)->m_vertices.m_pData[i]);
+    for (int64_t i = 0; i < m_pPostProcess->m_vertices.m_count; i++) {
+        NodeVertexAnim* pAnim = static_cast<NodeVertexAnim*>(m_pPostProcess->m_vertices.m_pData[i]);
         if (pAnim != 0) {
             pAnim->~NodeVertexAnim();
             operator delete(pAnim);
         }
     }
-    static_cast<MdlNodeTriMesh_PostProcess*>(m_pPostProcess)->m_vertices.SetSize(0);
+    m_pPostProcess->m_vertices.SetSize(0);
     m_lAnimVerts.SetSize(0);
     m_lAnimTVerts.SetSize(0);
     m_lAnimNormals.SetSize(0);
@@ -768,19 +768,21 @@ void MdlNodeTriMesh::BuildNeighborLists()
         face.Normal() = vNormal;
         Vector& vP0 = pVerts[pFace.m_paVertIndices[0]];
         Vector& vN = face.Normal();
-        face.m_fPlaneDist = -dot(vN, vP0);
+        face.m_fPlaneDist = -(vN.x * vP0.x + vN.y * vP0.y + vN.z * vP0.z);
         for (k = 0; k < 3; k++) {
-            int nV0 = pFace.m_paVertIndices[k];
-            int nV1 = pFace.m_paVertIndices[(k + 1) % 3];
+            int nV0;
+            int nV1;
+            nV1 = pFace.m_paVertIndices[(k + 1) % 3];
+            nV0 = pFace.m_paVertIndices[k];
             face.m_anNeighbors[k] = -1;
             for (j = 0; j < m_faces.m_count; j++) {
                 if (j != i) {
                     int* pOther = PostProcess()->m_faces.m_pData[j].m_paVertIndices;
                     bool bEdge = false;
                     for (m = 0; m < 3; m++) {
-                        if (pOther[m] != nV0)
+                        if (nV0 != pOther[m])
                             continue;
-                        if (pOther[(m + 1) % 3] == nV1 || pOther[(m + 2) % 3] == nV1) {
+                        if (nV1 == pOther[(m + 1) % 3] || pOther[(m + 2) % 3] == nV1) {
                             bEdge = true;
                             break;
                         }
@@ -797,7 +799,7 @@ void MdlNodeTriMesh::BuildNeighborLists()
 #if !KOTOR1  // K1 has no "P_HK47" unshared-edge counters
         if (_stricmp(m_pTree->m_szName, "P_HK47") == 0) {
             int nUnshared = 0;
-            for (k = 0; k < 3; k++) {
+            for (int k = 0; k < 3; k++) {
                 if (face.m_anNeighbors[k] == -1)
                     nUnshared++;
             }
@@ -819,18 +821,18 @@ void MdlNodeTriMesh::InternalGenVertices()
     int j;
     for (int i = 0; i < PostProcess()->m_faces.m_count; i++) {
         for (j = 0; j < 3; j++) {
-            int nVert = PostProcess()->m_faces.m_pData[i].m_paVertIndices[j];
-            Vector* pv0 = PostProcess()->m_tverts.m_count ? &PostProcess()->m_tverts.m_pData[PostProcess()->m_faces.m_pData[i].m_paTVertIndices[j]] : 0;
-            Vector* pv1 = PostProcess()->m_tverts1.m_count ? &PostProcess()->m_tverts1.m_pData[PostProcess()->m_faces.m_pData[i].m_paTVertIndices[j + 3]] : 0;
-            Vector* pv2 = PostProcess()->m_tverts2.m_count ? &PostProcess()->m_tverts2.m_pData[PostProcess()->m_faces.m_pData[i].m_paTVertIndices[j + 6]] : 0;
-            Vector* pPos = &PostProcess()->m_verts.m_pData[nVert];
-            Vector* pv3 = PostProcess()->m_tverts3.m_count ? &PostProcess()->m_tverts3.m_pData[PostProcess()->m_faces.m_pData[i].m_paTVertIndices[j + 9]] : 0;
-            Vector* pNormal = &PostProcess()->m_normals.m_pData[PostProcess()->m_faces.m_pData[i].m_paNormalIndices[j]];
-            Vector* pColor = PostProcess()->m_colors.m_count >= 1 ? &PostProcess()->m_colors.m_pData[nVert] : 0;
+            int nVert = PostProcess()->m_faces[i].m_paVertIndices[j];
+            Vector* pv0 = PostProcess()->m_tverts.m_count ? &PostProcess()->m_tverts[PostProcess()->m_faces[i].m_paTVertIndices[j]] : 0;
+            Vector* pv1 = PostProcess()->m_tverts1.m_count ? &PostProcess()->m_tverts1[PostProcess()->m_faces[i].m_paTVertIndices[j + 3]] : 0;
+            Vector* pv2 = PostProcess()->m_tverts2.m_count ? &PostProcess()->m_tverts2[PostProcess()->m_faces[i].m_paTVertIndices[j + 6]] : 0;
+            Vector* pPos = &PostProcess()->m_verts[nVert];
+            Vector* pv3 = PostProcess()->m_tverts3.m_count ? &PostProcess()->m_tverts3[PostProcess()->m_faces[i].m_paTVertIndices[j + 9]] : 0;
+            Vector* pNormal = &PostProcess()->m_normals[PostProcess()->m_faces[i].m_paNormalIndices[j]];
+            Vector* pColor = PostProcess()->m_colors.m_count >= 1 ? &PostProcess()->m_colors[nVert] : 0;
             NodeVertex* pVertex = new NodeVertex(pPos, pv0, pv1, pv2, pv3, pNormal, pColor);
             int index;
             for (index = 0; index < static_cast<int>(PostProcess()->m_vertices.m_count); index++) {
-                if (*PostProcess()->m_vertices.m_pData[index] == *pVertex) {
+                if (*PostProcess()->m_vertices[index] == *pVertex) {
                     delete pVertex;
                     break;
                 }
@@ -905,11 +907,11 @@ void MdlNodeTriMesh::ProcessVerts()
             for (k = 0; k < PostProcess()->m_faces.m_count; k++) {
                 MaxFace_PostProcess& pOther = PostProcess()->m_faces.m_pData[k];
                 int m = 2;
-                while (m != -1) {
+                do {
                     if (pOther.m_paVertIndices[m] == nVert)
                         break;
                     m--;
-                }
+                } while (m != -1);
                 if (m < 0)
                     continue;
                 if (k != i && (pOther.m_nSmoothGroup & nMask) == 0)
@@ -982,13 +984,7 @@ void MdlNodeTriMesh::BuildVertexIndices()
         }
         AurStripify(faceIndices, stripList);
         for (i = 0; i < stripList.m_count - 1; i++) {
-            if (stripList.m_pData[i].m_count >= minstripsize) {
-                m_lVertexIndicesCount.Add(stripList.m_pData[i].m_count);
-                unsigned int* paStrip = new unsigned int[stripList.m_pData[i].m_count];
-                for (int j = 0; j < stripList.m_pData[i].m_count; j++)
-                    paStrip[j] = stripList.m_pData[i].m_pData[j];
-                m_lVertexIndices.Add(paStrip);
-            } else {
+            if (!(stripList.m_pData[i].m_count >= minstripsize)) {
                 for (int j = 0; j < 3; j++)
                     m_lLeftOverFaces.Add(stripList.m_pData[i].m_pData[j]);
                 for (int j = 3; j < stripList.m_pData[i].m_count; j++) {
@@ -1000,6 +996,12 @@ void MdlNodeTriMesh::BuildVertexIndices()
                             m_lLeftOverFaces.Add(stripList.m_pData[i].m_pData[k]);
                     }
                 }
+            } else {
+                m_lVertexIndicesCount.Add(stripList.m_pData[i].m_count);
+                unsigned int* paStrip = new unsigned int[stripList.m_pData[i].m_count];
+                for (int j = 0; j < stripList.m_pData[i].m_count; j++)
+                    paStrip[j] = stripList.m_pData[i].m_pData[j];
+                m_lVertexIndices.Add(paStrip);
             }
         }
         for (int j = 0; j < stripList.m_pData[stripList.m_count - 1].m_count; j++)
@@ -1062,6 +1064,7 @@ void MdlNodeTriMesh::BuildVertexIndices()
 // writes the three basis vectors into the mesh's vertex buffer.
 void MdlNodeTriMesh::CalculateTangentSpaceBasis()
 {
+    int j;
     int64_t l;
     unsigned char* pPool = static_cast<unsigned char*>(GLRender::LockPool(m_pTree->AsModel()->m_nPool, 0, 0, 1));
     Vector vTangentDir;
@@ -1076,8 +1079,8 @@ void MdlNodeTriMesh::CalculateTangentSpaceBasis()
         Vector vE1 = pV1->m_vPos - pV0->m_vPos;
         Vector vE2 = pV2->m_vPos - pV0->m_vPos;
         float fDU1 = pV1->m_vTex0.x - pV0->m_vTex0.x;
-        float fDU2 = pV2->m_vTex0.x - pV0->m_vTex0.x;
         float fDV1 = pV1->m_vTex0.y - pV0->m_vTex0.y;
+        float fDU2 = pV2->m_vTex0.x - pV0->m_vTex0.x;
         float fDV2 = pV2->m_vTex0.y - pV0->m_vTex0.y;
         vTangentDir = vE2 * fDU1 - vE1 * fDU2;
         vBinormalDir = vE2 * fDV1 - vE1 * fDV2;
@@ -1102,7 +1105,8 @@ void MdlNodeTriMesh::CalculateTangentSpaceBasis()
     }
 
     for (int64_t i = 0; i < m_faces.m_count; i++) {
-        for (int j = 0; j < 3; j++) {
+        Vector* pRows;
+        for (j = 0; j < 3; j++) {
             int nIndex = static_cast<short>(m_faces.m_pData[i].m_anVertIndices[j]);
             NodeVertex* pVertex = PostProcess()->m_vertices.m_pData[nIndex];
             Vector vRef = pVertex->m_vPos;
@@ -1144,7 +1148,7 @@ void MdlNodeTriMesh::CalculateTangentSpaceBasis()
                 mtx.m_f[7] += mFace.m_f[7];
                 mtx.m_f[8] += mFace.m_f[8];
             }
-            Vector* pRows = mtx.Rows();
+            pRows = mtx.Rows();
             pRows[0].Normalize();
             pRows[1].Normalize();
             pRows[2].Normalize();
@@ -1270,26 +1274,26 @@ void MdlNodeTriMesh::InternalPostProcess()
             NodeVertex* pVertex = PostProcess()->m_vertices.m_pData[i];
             if (pFirst->m_nTexCoordFlags & kNodeVertexTex0) {
                 *reinterpret_cast<float*>(pPool + i * nOfs + m_nTex0Ofs + nGeomBase) = pVertex->m_vTex0.x;
-                *reinterpret_cast<float*>(pPool + i * nOfs + m_nTex0Ofs + 4 + nGeomBase) = pVertex->m_vTex0.y;
+                *reinterpret_cast<float*>(pPool + i * nOfs + m_nTex0Ofs + nGeomBase + 4) = pVertex->m_vTex0.y;
             }
             if (pFirst->m_nTexCoordFlags & kNodeVertexTex1) {
                 *reinterpret_cast<float*>(pPool + i * nOfs + m_nTex1Ofs + nGeomBase) = pVertex->m_vTex1.x;
-                *reinterpret_cast<float*>(pPool + i * nOfs + m_nTex1Ofs + 4 + nGeomBase) = pVertex->m_vTex1.y;
+                *reinterpret_cast<float*>(pPool + i * nOfs + m_nTex1Ofs + nGeomBase + 4) = pVertex->m_vTex1.y;
             }
             if (pFirst->m_nTexCoordFlags & kNodeVertexTex2) {
                 *reinterpret_cast<float*>(pPool + i * nOfs + m_nTex2Ofs + nGeomBase) = pVertex->m_vTex2.x;
-                *reinterpret_cast<float*>(pPool + i * nOfs + m_nTex2Ofs + 4 + nGeomBase) = pVertex->m_vTex2.y;
+                *reinterpret_cast<float*>(pPool + i * nOfs + m_nTex2Ofs + nGeomBase + 4) = pVertex->m_vTex2.y;
             }
             if (pFirst->m_nTexCoordFlags & kNodeVertexTex3) {
                 *reinterpret_cast<float*>(pPool + i * nOfs + m_nTex3Ofs + nGeomBase) = pVertex->m_vTex3.x;
-                *reinterpret_cast<float*>(pPool + i * nOfs + m_nTex3Ofs + 4 + nGeomBase) = pVertex->m_vTex3.y;
+                *reinterpret_cast<float*>(pPool + i * nOfs + m_nTex3Ofs + nGeomBase + 4) = pVertex->m_vTex3.y;
             }
             *reinterpret_cast<float*>(pPool + i * nOfs + m_nNormalOfs + nGeomBase) = pVertex->m_vNormal.x;
-            *reinterpret_cast<float*>(pPool + i * nOfs + m_nNormalOfs + 4 + nGeomBase) = pVertex->m_vNormal.y;
-            *reinterpret_cast<float*>(pPool + i * nOfs + m_nNormalOfs + 8 + nGeomBase) = pVertex->m_vNormal.z;
+            *reinterpret_cast<float*>(pPool + i * nOfs + m_nNormalOfs + nGeomBase + 4) = pVertex->m_vNormal.y;
+            *reinterpret_cast<float*>(pPool + i * nOfs + m_nNormalOfs + nGeomBase + 8) = pVertex->m_vNormal.z;
             *reinterpret_cast<float*>(pPool + i * nOfs + m_nVertexOfs + nGeomBase) = pVertex->m_vPos.x;
-            *reinterpret_cast<float*>(pPool + i * nOfs + m_nVertexOfs + 4 + nGeomBase) = pVertex->m_vPos.y;
-            *reinterpret_cast<float*>(pPool + i * nOfs + m_nVertexOfs + 8 + nGeomBase) = pVertex->m_vPos.z;
+            *reinterpret_cast<float*>(pPool + i * nOfs + m_nVertexOfs + nGeomBase + 4) = pVertex->m_vPos.y;
+            *reinterpret_cast<float*>(pPool + i * nOfs + m_nVertexOfs + nGeomBase + 8) = pVertex->m_vPos.z;
 #if KOTOR1
             reinterpret_cast<Vector*>(m_paVertices)[i] = pVertex->m_vPos;
 #else
@@ -1326,11 +1330,11 @@ void MdlNodeTriMesh::ComputeLocalSurfaceArea(List<MaxFace>& faces, float& fArea)
     unsigned int nGeom = m_nGeomBase;
     for (i = 0; i < faces.m_count; i++) {
         MaxFace& face = faces.m_pData[i];
-        Vector* pa = reinterpret_cast<Vector*>(pLock + nGeom + static_cast<short>(face.m_anVertIndices[0]) * m_nVertexStride);
-        Vector* pb = reinterpret_cast<Vector*>(pLock + nGeom + static_cast<short>(face.m_anVertIndices[1]) * m_nVertexStride);
-        Vector* pc = reinterpret_cast<Vector*>(pLock + nGeom + static_cast<short>(face.m_anVertIndices[2]) * m_nVertexStride);
-        Vector dV2 = *pb - *pa;   // edge P0 -> P1
-        Vector dV1 = *pc - *pa;   // edge P0 -> P2
+        Vector vA = *reinterpret_cast<Vector*>(pLock + nGeom + static_cast<short>(face.m_anVertIndices[0]) * m_nVertexStride);
+        Vector vB = *reinterpret_cast<Vector*>(pLock + nGeom + static_cast<short>(face.m_anVertIndices[1]) * m_nVertexStride);
+        Vector vC = *reinterpret_cast<Vector*>(pLock + nGeom + static_cast<short>(face.m_anVertIndices[2]) * m_nVertexStride);
+        Vector dV2 = vB - vA;   // edge P0 -> P1
+        Vector dV1 = vC - vA;   // edge P0 -> P2
         Vector v = cross(dV1, dV2);
         fArea += magnitude(v) * 0.5f;
     }
@@ -1343,17 +1347,17 @@ void MdlNodeTriMesh::InternalRemoveTemporaryArrays()
 {
     int64_t i;
     if (m_pPostProcess != 0) {
-        for (i = 0; i < static_cast<MdlNodeTriMesh_PostProcess*>(m_pPostProcess)->m_vertices.m_count; i++) {
-            if (static_cast<MdlNodeTriMesh_PostProcess*>(m_pPostProcess)->m_vertices.m_pData[i] != 0)
-                delete static_cast<MdlNodeTriMesh_PostProcess*>(m_pPostProcess)->m_vertices.m_pData[i];
+        for (i = 0; i < m_pPostProcess->m_vertices.m_count; i++) {
+            if (m_pPostProcess->m_vertices.m_pData[i] != 0)
+                delete m_pPostProcess->m_vertices.m_pData[i];
         }
-        static_cast<MdlNodeTriMesh_PostProcess*>(m_pPostProcess)->m_vertices.SetSize(0);
+        m_pPostProcess->m_vertices.SetSize(0);
     }
     MaxFace_PostProcess::texindices1.m_count = 0;
     MaxFace_PostProcess::texindices2.m_count = 0;
     MaxFace_PostProcess::texindices3.m_count = 0;
     if (m_pPostProcess != 0) {
-        MdlNodeTriMesh_PostProcess* p = static_cast<MdlNodeTriMesh_PostProcess*>(m_pPostProcess);
+        MdlNodeTriMesh_PostProcess* p = m_pPostProcess;
         p->~MdlNodeTriMesh_PostProcess();
         operator delete(p);
     }
@@ -1425,38 +1429,38 @@ void MdlNodeDanglyMesh::InternalPostProcess()
         GLRender::ResizePool(m_pTree->AsModel()->m_nPool,
                              m_pTree->AsModel()->m_nPoolSize + nLow4
                                  + (static_cast<short>(m_nVertexCount) + 1) * nStride);
-        m_nGeomBase = m_pTree->AsModel()->m_nPoolSize + nLow4;
+        unsigned int nGeom = static_cast<unsigned int>(m_pTree->AsModel()->m_nPoolSize + nLow4);
+        m_nGeomBase = static_cast<int>(nGeom);
         m_pTree->AsModel()->m_nPoolSize += (static_cast<short>(m_nVertexCount) + 1) * nStride + nLow4;
 
         char* pPool = static_cast<char*>(GLRender::LockPool(m_pTree->AsModel()->m_nPool, 0, 0, 1));
         m_paVertices = reinterpret_cast<float*>(new Vector3[static_cast<short>(m_nVertexCount) + 1]);
 
-        unsigned int nGeom = m_nGeomBase;
         if (static_cast<short>(m_nVertexCount) > 0) {
             for (i = 0; i < static_cast<short>(m_nVertexCount); i++) {
                 NodeVertex* pVertex = PostProcess()->m_vertices.m_pData[i];
                 if (pFirst->m_nTexCoordFlags & kNodeVertexTex0) {
-                    *reinterpret_cast<float*>(&pPool[nGeom + i * nStride + m_nTex0Ofs]) = pVertex->m_vTex0.x;
-                    *reinterpret_cast<float*>(&pPool[nGeom + i * nStride + m_nTex0Ofs + 4]) = pVertex->m_vTex0.y;
+                    *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nTex0Ofs) = pVertex->m_vTex0.x;
+                    *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nTex0Ofs + 4) = pVertex->m_vTex0.y;
                 }
                 if (pFirst->m_nTexCoordFlags & kNodeVertexTex1) {
-                    *reinterpret_cast<float*>(&pPool[nGeom + i * nStride + m_nTex1Ofs]) = pVertex->m_vTex1.x;
-                    *reinterpret_cast<float*>(&pPool[nGeom + i * nStride + m_nTex1Ofs + 4]) = pVertex->m_vTex1.y;
+                    *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nTex1Ofs) = pVertex->m_vTex1.x;
+                    *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nTex1Ofs + 4) = pVertex->m_vTex1.y;
                 }
                 if (pFirst->m_nTexCoordFlags & kNodeVertexTex2) {
-                    *reinterpret_cast<float*>(&pPool[nGeom + i * nStride + m_nTex2Ofs]) = pVertex->m_vTex2.x;
-                    *reinterpret_cast<float*>(&pPool[nGeom + i * nStride + m_nTex2Ofs + 4]) = pVertex->m_vTex2.y;
+                    *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nTex2Ofs) = pVertex->m_vTex2.x;
+                    *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nTex2Ofs + 4) = pVertex->m_vTex2.y;
                 }
                 if (pFirst->m_nTexCoordFlags & kNodeVertexTex3) {
-                    *reinterpret_cast<float*>(&pPool[nGeom + i * nStride + m_nTex3Ofs]) = pVertex->m_vTex3.x;
-                    *reinterpret_cast<float*>(&pPool[nGeom + i * nStride + m_nTex3Ofs + 4]) = pVertex->m_vTex3.y;
+                    *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nTex3Ofs) = pVertex->m_vTex3.x;
+                    *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nTex3Ofs + 4) = pVertex->m_vTex3.y;
                 }
-                *reinterpret_cast<float*>(&pPool[nGeom + i * nStride + m_nNormalOfs]) = pVertex->m_vNormal.x;
-                *reinterpret_cast<float*>(&pPool[nGeom + i * nStride + m_nNormalOfs + 4]) = pVertex->m_vNormal.y;
-                *reinterpret_cast<float*>(&pPool[nGeom + i * nStride + m_nNormalOfs + 8]) = pVertex->m_vNormal.z;
-                *reinterpret_cast<float*>(&pPool[nGeom + i * nStride + m_nVertexOfs]) = pVertex->m_vPos.x;
-                *reinterpret_cast<float*>(&pPool[nGeom + i * nStride + m_nVertexOfs + 4]) = pVertex->m_vPos.y;
-                *reinterpret_cast<float*>(&pPool[nGeom + i * nStride + m_nVertexOfs + 8]) = pVertex->m_vPos.z;
+                *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nNormalOfs) = pVertex->m_vNormal.x;
+                *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nNormalOfs + 4) = pVertex->m_vNormal.y;
+                *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nNormalOfs + 8) = pVertex->m_vNormal.z;
+                *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nVertexOfs) = pVertex->m_vPos.x;
+                *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nVertexOfs + 4) = pVertex->m_vPos.y;
+                *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nVertexOfs + 8) = pVertex->m_vPos.z;
 #if KOTOR1
                 reinterpret_cast<Vector*>(m_paVertices)[i] = pVertex->m_vPos;
 #else
@@ -1533,11 +1537,11 @@ void MdlNodeDanglyMesh::InternalGenVertices()
 // Frees the scratchpad's vertex array, then the base's temporary arrays.
 void MdlNodeDanglyMesh::InternalRemoveTemporaryArrays()
 {
-    for (int64_t i = 0; i < static_cast<MdlNodeTriMesh_PostProcess*>(m_pPostProcess)->m_vertices.m_count; i++) {
-        NodeVertex* pEntry = static_cast<MdlNodeTriMesh_PostProcess*>(m_pPostProcess)->m_vertices.m_pData[i];
+    for (int64_t i = 0; i < m_pPostProcess->m_vertices.m_count; i++) {
+        NodeVertex* pEntry = m_pPostProcess->m_vertices.m_pData[i];
         if (pEntry != 0)
             delete pEntry;
     }
-    static_cast<MdlNodeTriMesh_PostProcess*>(m_pPostProcess)->m_vertices.SetSize(0);
+    m_pPostProcess->m_vertices.SetSize(0);
     MdlNodeTriMesh::InternalRemoveTemporaryArrays();
 }

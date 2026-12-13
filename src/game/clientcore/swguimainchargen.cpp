@@ -239,12 +239,12 @@ void CSWGuiMainCharGen::AbilitiesChanged()
     static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->SetWillSavingThrow();
     static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->SetReflexSavingThrow();
 
-    m_lblChaAb.m_text.m_params.SetText(CExoString(m_pCreature->m_pStats->m_abScoresBase[5]));
-    m_lblStrAb.m_text.m_params.SetText(CExoString(m_pCreature->m_pStats->m_abScoresBase[0]));
-    m_lblIntAb.m_text.m_params.SetText(CExoString(m_pCreature->m_pStats->m_abScoresBase[3]));
-    m_lblWisAb.m_text.m_params.SetText(CExoString(m_pCreature->m_pStats->m_abScoresBase[4]));
-    m_lblConAb.m_text.m_params.SetText(CExoString(m_pCreature->m_pStats->m_abScoresBase[2]));
-    m_lblDexAb.m_text.m_params.SetText(CExoString(m_pCreature->m_pStats->m_abScoresBase[1]));
+    m_lblChaAb.m_text.m_params.SetText(CExoString(m_pCreature->m_pStats->m_nCHABase));
+    m_lblStrAb.m_text.m_params.SetText(CExoString(m_pCreature->m_pStats->m_nSTRBase));
+    m_lblIntAb.m_text.m_params.SetText(CExoString(m_pCreature->m_pStats->m_nINTBase));
+    m_lblWisAb.m_text.m_params.SetText(CExoString(m_pCreature->m_pStats->m_nWISBase));
+    m_lblConAb.m_text.m_params.SetText(CExoString(m_pCreature->m_pStats->m_nCONBase));
+    m_lblDexAb.m_text.m_params.SetText(CExoString(m_pCreature->m_pStats->m_nDEXBase));
 
     int nArmorClass = 10 + m_pCreature->m_pStats->GetDEXMod();
 

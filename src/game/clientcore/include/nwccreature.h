@@ -222,7 +222,7 @@ public:
     int            m_nPlayerInfoExtra;
     int            m_bMovementSpeedLimited;
     Vector*        m_pWayPoints;
-    void*          m_pCurrentWayPoint;
+    Vector*        m_pCurrentWayPoint;
     Vector         m_vMovingOrientation;
     Vector         m_vStationaryOrientation;
     Vector         m_desiredPosition;
@@ -646,7 +646,7 @@ public:
     int  GetArmourClass();
     void HideEquippedItemsForCasting(const CResRef& r1, const CResRef& r2);
     void HandleItemProperties(CSWCItem* pItem, unsigned int n);
-    void StopLipSync();
+    int  StopLipSync();
     void ActionInitiateCombatMode(unsigned int n, CSWCCreature* p);
     void PartyMenuUseHostileItem(unsigned int n, CSWCCreature* p);
     void ForceMenuAction(unsigned int n, CSWCCreature* p);

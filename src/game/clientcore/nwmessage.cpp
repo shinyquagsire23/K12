@@ -228,11 +228,16 @@ void CSWMessage::WriteSigned(long long nValue, int nBits)
 
 uint64_ll_t CSWMessage::ReadUnsigned(int nBits)
 {
-    if (nBits == 64)
-        return ReadDWORD64(nBits);
-
     uint64_ll_t nValue = 0;
 
+    if (nBits == 64) {
+        if (m_nReadMessagePos + sizeof(uint64_ll_t) > m_nReadMessageSize) {
+            m_nReadMessagePos += sizeof(uint64_ll_t);
+            return 0;
+        }
+        nValue = ReadDWORD64(nBits);
+        nBits -= 64;
+    }
     while (nBits >= 32) {
         if (m_nReadMessagePos + sizeof(unsigned int) > m_nReadMessageSize) {
             m_nReadMessagePos += sizeof(unsigned int);
@@ -542,12 +547,11 @@ int CSWMessage::MessageMoreDataToRead()
     return m_nReadMessagePos < m_nReadMessageSize;
 }
 
-// EFFECTIVE (K2 armv7): same stores and tail call; the image tail-calls conditionally with no frame, ours keeps one.
 void CSWMessage::CreateWriteMessage(unsigned int nSize, unsigned int a2, int a3)
 {
-    m_bWriteMessageOpen = 1;
     m_nPlayerId = a2;
     m_bGuaranteed = a3;
+    m_bWriteMessageOpen = 1;
     m_nWriteMessageSize = 3;
 
     if (m_nWriteMessageSize + nSize > m_nWriteMessageBufferSize)

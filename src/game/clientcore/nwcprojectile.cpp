@@ -385,17 +385,17 @@ void CSWCProjectile::SetBehaviorListBounce()
               (avPoints[1].z - m_desiredPosition.z) * (avPoints[1].z - m_desiredPosition.z);
     fTSelected = (fSpan < fToGoal) ? fT1 : fT2;
 
-    if (fTSelected <= fT1) {
+    if (!(fTSelected <= fT1)) {
+        anTimers[2] = 2 * m_desiredPosTimer2 / 10;
+        anTimers[1] = 3 * m_desiredPosTimer2 / 10;
+        anTimers[0] = m_desiredPosTimer2 - anTimers[1] - anTimers[2];
+        nCount = 3;
+    } else {
         avPoints[0] = avPoints[1];
         avPoints[1] = m_desiredPosition;
         anTimers[1] = 3 * m_desiredPosTimer2 / 10;
         anTimers[0] = m_desiredPosTimer2 - anTimers[1];
         nCount = 2;
-    } else {
-        anTimers[2] = 2 * m_desiredPosTimer2 / 10;
-        anTimers[1] = 3 * m_desiredPosTimer2 / 10;
-        anTimers[0] = m_desiredPosTimer2 - anTimers[1] - anTimers[2];
-        nCount = 3;
     }
 
 buildNodes:
@@ -617,7 +617,7 @@ void CSWCProjectile::SetBehaviorListTripleBallistic(int nCount)
         b4 = pScene->HitCheck(Vector(vAim.x, vAim.y, 1000.0f),
                               Vector(vAim.x, vAim.y, -1000.0f), &vHit, &hitInfo);
 
-        if (b1 && b2 && b3 && b4)
+        if (b1 && b3 && b2 && b4)
         {
             vAim.z = vHit.z;
             nId4 = hitInfo.m_nHitMaterialBit;
@@ -640,7 +640,7 @@ void CSWCProjectile::SetBehaviorListTripleBallistic(int nCount)
 
 triple:
     pBehavior = new CProjectileBehavior(CProjectileBehavior::KIND_BALLISTIC, vPoint1, vPoint1,
-        m_oidTarget, static_cast<int>(0.6f * static_cast<float>(nTimer)), 0, -1.0f, 0);
+        m_oidTarget, static_cast<int>(static_cast<int64_t>(0.6f * static_cast<float>(nTimer))), 0, -1.0f, 0);
     pBehavior->m_nSubProjectileType = 0;
     pBehavior->m_nGrenadeSoundRow = nId1;
     m_behaviorList.AddTail(pBehavior);
@@ -649,7 +649,7 @@ triple:
     magnitude(vPoint1 - vPoint2);
 
     pBehavior = new CProjectileBehavior(CProjectileBehavior::KIND_BALLISTIC, vPoint2, vPoint2,
-        OBJECT_INVALID, static_cast<int>(0.2f * static_cast<float>(nTimer)), 0, -1.0f, 0);
+        OBJECT_INVALID, static_cast<int>(static_cast<int64_t>(0.2f * static_cast<float>(nTimer))), 0, -1.0f, 0);
     pBehavior->m_nSubProjectileType = 0;
     pBehavior->m_nGrenadeSoundRow = nId2;
     m_behaviorList.AddTail(pBehavior);
@@ -658,7 +658,7 @@ triple:
     magnitude(vPoint2 - vPoint3);
 
     pBehavior = new CProjectileBehavior(CProjectileBehavior::KIND_BALLISTIC, vPoint3, vPoint3,
-        OBJECT_INVALID, static_cast<int>(0.1f * static_cast<float>(nTimer)), 0, -1.0f, 0);
+        OBJECT_INVALID, static_cast<int>(static_cast<int64_t>(0.1f * static_cast<float>(nTimer))), 0, -1.0f, 0);
     pBehavior->m_nSubProjectileType = 0;
     pBehavior->m_nGrenadeSoundRow = nId3;
     m_behaviorList.AddTail(pBehavior);
@@ -667,7 +667,7 @@ triple:
     magnitude(vPoint2 - vPoint3);
 
     pBehavior = new CProjectileBehavior(CProjectileBehavior::KIND_BALLISTIC, vAim, vAim,
-        OBJECT_INVALID, static_cast<int>(0.1f * static_cast<float>(nTimer)), 0, -1.0f, 0);
+        OBJECT_INVALID, static_cast<int>(static_cast<int64_t>(0.1f * static_cast<float>(nTimer))), 0, -1.0f, 0);
     pBehavior->m_nSubProjectileType = 0;
     pBehavior->m_nGrenadeSoundRow = nId4;
     m_behaviorList.AddTail(pBehavior);
@@ -783,7 +783,7 @@ void CSWCProjectile::SetBehaviorListSpiral()
         vPitch.y = -vDelta.x;
     }
     vPitch.z = 0.0f;
-    if (vPitch.y * vPitch.y + vPitch.x * vPitch.x + vPitch.z * vPitch.z <= 1.0e-5f)
+    if (vPitch.x * vPitch.x + vPitch.y * vPitch.y + vPitch.z * vPitch.z <= 1.0e-5f)
         vPitch = Vector(0.0f, 1.0f, 0.0f);
     vPitch = normalize(vPitch) * 2.0f;
     if (m_oidTarget == CGameObjectArray::INVALIDOBJID) {
@@ -800,11 +800,11 @@ void CSWCProjectile::SetBehaviorListSpiral()
             pBehavior->m_vEnd = m_desiredPosition;
         else
             pBehavior->m_vEnd = Vector(0.0f, 0.0f, 0.0f);
-        pBehavior->m_nSubProjectileType = 0;
+        pBehavior->m_nSpawnCount = 0;
         pBehavior->m_nTimer = m_desiredPosTimer2 - 2500;
         pBehavior->m_nHandoffTimer = 0;
         pBehavior->m_oidTarget = m_oidTarget;
-        pBehavior->m_nSpawnCount = 0;
+        pBehavior->m_nSubProjectileType = 0;
         pBehavior->m_fRate = 2.0f;
         m_behaviorList.AddTail(pBehavior);
     } else if (m_oidTarget == CGameObjectArray::INVALIDOBJID) {
@@ -828,11 +828,11 @@ void CSWCProjectile::SetBehaviorListSpiral()
         pBehavior->m_vStart = Vector(0.0f, 0.0f, 0.0f);
         pBehavior->m_vEnd = Vector(0.0f, 0.0f, 0.0f);
     }
-    pBehavior->m_nSubProjectileType = 0;
+    pBehavior->m_nSpawnCount = 0;
     pBehavior->m_nTimer = 2500;
     pBehavior->m_nHandoffTimer = 0;
     pBehavior->m_oidTarget = m_oidTarget;
-    pBehavior->m_nSpawnCount = 0;
+    pBehavior->m_nSubProjectileType = 0;
     pBehavior->m_fRate = -1.0f;
     m_behaviorList.AddTail(pBehavior);
 }
@@ -847,10 +847,8 @@ void CSWCProjectile::UnloadModel()
     }
 
     if (m_pModel != 0) {
-        if (m_pMuzzleFlash != 0) {
-            delete m_pMuzzleFlash;
-            m_pMuzzleFlash = 0;
-        }
+        delete m_pMuzzleFlash;
+        m_pMuzzleFlash = 0;
         m_pModel->UnloadModel();
         delete m_pModel;
         m_pModel = 0;
@@ -959,7 +957,13 @@ void CSWCProjectile::SetProjectileType(unsigned int nType)
 void CSWCProjectile::SetDesiredTargetObject(unsigned long long targetId, const CExoString& sPart)
 {
     CGameObject* pTarget = g_pAppManager->m_pClientExoApp->GetGameObject(targetId);
-    if (pTarget != 0) {
+    if (pTarget == 0) {
+        m_oidTarget = CGameObjectArray::INVALIDOBJID;
+        if (sPart == "")
+            m_sTargetPart = const_cast<char*>("impact");
+        else
+            m_sTargetPart = sPart;
+    } else {
         CSWCPlaceable* pPlaceable = pTarget->AsSWCPlaceable();
         CSWCDoor* pDoor = pTarget->AsSWCDoor();
         if (pPlaceable != 0) {
@@ -972,12 +976,6 @@ void CSWCProjectile::SetDesiredTargetObject(unsigned long long targetId, const C
             else
                 m_sTargetPart = sPart;
         }
-    } else {
-        m_oidTarget = CGameObjectArray::INVALIDOBJID;
-        if (sPart == "")
-            m_sTargetPart = const_cast<char*>("impact");
-        else
-            m_sTargetPart = sPart;
     }
     m_oidTarget = targetId;
 }
@@ -1220,7 +1218,7 @@ void CSWCProjectile::MoveProjectileToPosition()
                 vAim = pTarget->m_position;
                 vAim.z += 1.25f;
                 if ((bImpactTarget & ~1) == 2)
-                    vAim = vAim + m_orientation * -0.5f;
+                    vAim += m_orientation * -0.5f;
             }
             m_pCurrentBehavior->m_vEnd = vAim;
             m_desiredPosition = vAim + m_pCurrentBehavior->m_vStart;
@@ -1265,7 +1263,7 @@ skipTick:
                 vAim = pTarget->m_position;
                 vAim.z += 1.25f;
                 if ((bImpactTarget & ~1) == 2)
-                    vAim = vAim + m_orientation * -0.5f;
+                    vAim += m_orientation * -0.5f;
             }
             m_pCurrentBehavior->m_vEnd = vAim;
             m_desiredPosition = vAim + m_pCurrentBehavior->m_vStart;
@@ -1291,7 +1289,7 @@ skipTick:
                 goto tickBehavior;
         }
 
-        m_vPreviousPosition = m_position;
+        m_vPreviousPosition = GetPosition();
         switch (m_pCurrentBehavior->m_nKind) {
         case CProjectileBehavior::KIND_LINKED:
             break;
@@ -1485,9 +1483,11 @@ void CSWCProjectile::MoveProjectileSpiral()
     m_vVelocity = vVelocity;
 
     float fStep = static_cast<float>(m_nAIUpdateDeltaMs) / 1000.0f;
-    vNew = vVelocity * fStep + m_position;
+    vNew = vVelocity * fStep;
+    vNew = vNew + m_position;
 
-    Vector vStep = m_position - vNew;
+    Vector vStep = m_position;
+    vStep = vStep - vNew;
     if (vStep.x * vStep.x + vStep.y * vStep.y + vStep.z * vStep.z >
         vDir.x * vDir.x + vDir.y * vDir.y + vDir.z * vDir.z)
         vNew = m_desiredPosition;

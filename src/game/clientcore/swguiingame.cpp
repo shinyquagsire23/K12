@@ -928,8 +928,8 @@ CSWGuiMessageBox::CSWGuiMessageBox(CSWGuiManager* pGuiManager)
     m_pCallbackObject = 0;
     m_pCallbackControl = 0;
     m_nSavedInputClass = 0;
-    m_nOpenSoundIndex = GUISOUND_PROMPT;
     m_bAccepted = 0;
+    m_nOpenSoundIndex = GUISOUND_PROMPT;
     m_bFocusOkButton = 0;
 #else
     m_bAllowCancel = 1;
@@ -1279,7 +1279,7 @@ void CSWGuiMessageBox::FixMessageLabel()
         }
         extent.w = static_cast<int>(fScale * (m_btnOk.m_border.m_params.m_nInnerOffset * 2) + extent.w);
         m_btnOk.SetExtent(extent);
-        extentPanel.w = static_cast<int>((extentPanel.w > extent.w - (fScale + fScale))
+        extentPanel.w = static_cast<int>((extent.w - (fScale + fScale) < extentPanel.w)
                                   ? extentPanel.w : extent.w - (fScale + fScale));
     }
     if (m_btnCancel.m_tail.bVisible)
@@ -1295,7 +1295,7 @@ void CSWGuiMessageBox::FixMessageLabel()
         }
         extent.w = static_cast<int>(fScale * (m_btnCancel.m_border.m_params.m_nInnerOffset * 2) + extent.w);
         m_btnCancel.SetExtent(extent);
-        extentPanel.w = static_cast<int>((extentPanel.w > extent.w - (fScale + fScale))
+        extentPanel.w = static_cast<int>((extent.w - (fScale + fScale) < extentPanel.w)
                                   ? extentPanel.w : extent.w - (fScale + fScale));
     }
 
@@ -1315,7 +1315,7 @@ void CSWGuiMessageBox::FixMessageLabel()
         int nFontHeight = m_lblMessage.m_text.GetFontHeight();
         while (m_lbMessage.IsOversized())
         {
-            if (!(fScale * 440.0f > extentPanel.w) && !(fScale * 280.0f > extentPanel.h))
+            if (!(extentPanel.w < fScale * 440.0f) && !(extentPanel.h < fScale * 280.0f))
                 break;
             if (extentPanel.h > fScale * 160.0f && fScale * 440.0f > extentPanel.w)
             {
@@ -1671,18 +1671,19 @@ void CSWGuiMessageBox::OnPanelAdded()
     // cursor is the player's to move or a pad is driving the UI anyway.
     if (!gDontMoveCursor_Mac && !IsJoystickConnected())
     {
-        int nMouseX;
-        int nMouseY;
+        int nMouseX = m_extent.x;
+        int nMouseY = m_extent.y;
+        CSWGuiExtent ext;
         if (m_bAllowCancel && !m_bFocusOkButton)
         {
-            nMouseX = m_extent.x + m_btnCancel.m_extent.x + m_btnCancel.m_extent.w / 2;
-            nMouseY = m_extent.y + m_btnCancel.m_extent.y + m_btnCancel.m_extent.h / 2;
+            ext = m_btnCancel.m_extent;
         }
         else
         {
-            nMouseX = m_extent.x + m_btnOk.m_extent.x + m_btnOk.m_extent.w / 2;
-            nMouseY = m_extent.y + m_btnOk.m_extent.y + m_btnOk.m_extent.h / 2;
+            ext = m_btnOk.m_extent;
         }
+        nMouseX += ext.x + ext.w / 2;
+        nMouseY += ext.y + ext.h / 2;
         g_pGuiMan->StoreCurrentMousePosition();
         g_pGuiMan->MoveMouseToPosition(nMouseX, nMouseY);
     }
@@ -1945,10 +1946,13 @@ CSWGuiInGameMessages::~CSWGuiInGameMessages()
     m_lbEffectsGood.ClearItems();
     m_lbEffectsBad.ClearItems();
 #endif
-    delete[] m_paDialogRows;
-    delete[] m_paFeedbackRows;
+    if (m_paDialogRows != NULL)
+        delete[] m_paDialogRows;
+    if (m_paFeedbackRows != NULL)
+        delete[] m_paFeedbackRows;
 #if !KOTOR1
-    delete[] m_paCombatRows;
+    if (m_paCombatRows != NULL)
+        delete[] m_paCombatRows;
 #endif
 }
 
@@ -2595,15 +2599,15 @@ void CSWGuiStatusSummary::OnPanelAdded()
         case SUMMARY_ROW_CREDITS:
             if (m_credits != 0 || (m_flags & SUMMARY_CREDITS_NET) != 0)
             {
-                if (m_credits < 0)
-                {
-                    g_pTlkTable->SetCustomToken(0, CExoString(-m_credits));
-                    sToken = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_CREDITS_LOST);
-                }
-                else
+                if (!(m_credits < 0))
                 {
                     g_pTlkTable->SetCustomToken(0, CExoString(m_credits));
                     sToken = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_CREDITS_RECEIVED);
+                }
+                else
+                {
+                    g_pTlkTable->SetCustomToken(0, CExoString(-m_credits));
+                    sToken = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_CREDITS_LOST);
                 }
                 if (m_flags & SUMMARY_CREDITS_NET)
                     sToken = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_NET_CHANGE) + sToken;
@@ -2732,7 +2736,8 @@ void CSWGuiStatusSummary::OnPanelAdded()
             if (nMinHeight < nIconHeight)
                 nMinHeight = nIconHeight;
 #endif
-            nRowY = nRowY + static_cast<int>(ceilf(s_fScale * 10.0f)) + (nHeight > nMinHeight ? nHeight : nMinHeight);
+            int nRow = (nHeight > nMinHeight) ? nHeight : nMinHeight;
+            nRowY = nRowY + static_cast<int>(ceilf(s_fScale * 10.0f)) + nRow;
         }
         else
         {
@@ -2824,15 +2829,15 @@ void CSWGuiStatusSummary::OnPanelAdded()
         case SUMMARY_ROW_CREDITS:
             if (m_credits != 0 || (m_flags & SUMMARY_CREDITS_NET) != 0)
             {
-                if (m_credits < 0)
-                {
-                    g_pTlkTable->SetCustomToken(0, CExoString(-m_credits));
-                    sToken = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_CREDITS_LOST);
-                }
-                else
+                if (!(m_credits < 0))
                 {
                     g_pTlkTable->SetCustomToken(0, CExoString(m_credits));
                     sToken = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_CREDITS_RECEIVED);
+                }
+                else
+                {
+                    g_pTlkTable->SetCustomToken(0, CExoString(-m_credits));
+                    sToken = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_CREDITS_LOST);
                 }
                 if (m_flags & SUMMARY_CREDITS_NET)
                     sToken = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_NET_CHANGE) + sToken;
@@ -3047,7 +3052,7 @@ void CSWGuiStatusSummary::OnPanelAdded()
             CSWGuiText* pText = &m_aDescLabels[i].m_text;
             CSWGuiExtent extentIdeal = pText->GetIdealWidthAndHeight();
             extent.w = extentIdeal.w;
-            if (nMaxWidth < extent.w)
+            if (extent.w > nMaxWidth)
                 nMaxWidth = extent.w;
             extent.h = static_cast<int>(extent.h * fScale);
             m_aDescLabels[i].SetExtent(extent);
@@ -3097,7 +3102,8 @@ void CSWGuiStatusSummary::OnPanelAdded()
         }
         else
         {
-            m_aValueLabels[i].m_tail.bVisible = 0;
+            CSWGuiLabel* pValueLabel = &m_aValueLabels[i];
+            pValueLabel->m_tail.bVisible = 0;
             m_aDescLabels[i].m_tail.bVisible = 0;
         }
     }

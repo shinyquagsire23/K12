@@ -58,17 +58,7 @@ int CSWPortrait::SetPortraitId(unsigned short nPortraitId)
     if (nPortraitId > PORTRAIT_ID_LAST)
         return 0;
 
-    if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nViolenceLevel != 0)
-    {
-        bFound = g_pRules->m_p2DArrays->m_pPortrait->GetCExoStringEntry(nPortraitId,
-                                                                       "BaseResRef", &sPortrait);
-        if (!bFound)
-        {
-            sAlt = "";
-            sPortrait = "";
-        }
-    }
-    else
+    if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nViolenceLevel == 0)
     {
         bFound = g_pRules->m_p2DArrays->m_pPortrait->GetCExoStringEntry(nPortraitId,
                                                                        "LowGore", &sPortrait);
@@ -81,6 +71,16 @@ int CSWPortrait::SetPortraitId(unsigned short nPortraitId)
                 sAlt = "";
                 sPortrait = "";
             }
+        }
+    }
+    else
+    {
+        bFound = g_pRules->m_p2DArrays->m_pPortrait->GetCExoStringEntry(nPortraitId,
+                                                                       "BaseResRef", &sPortrait);
+        if (!bFound)
+        {
+            sAlt = "";
+            sPortrait = "";
         }
     }
 

@@ -514,7 +514,7 @@ CWorldTimer* CServerExoApp::GetWorldTimer()
 
 CWorldTimer* CServerExoApp::GetTimestopTimer()
 {
-    return static_cast<CWorldTimer*>(m_pInternal->m_pTimestopTimer);
+    return m_pInternal->m_pTimestopTimer;
 }
 
 CWorldTimer* CServerExoApp::GetPauseTimer()

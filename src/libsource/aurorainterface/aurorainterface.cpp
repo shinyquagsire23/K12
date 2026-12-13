@@ -740,7 +740,11 @@ int CAuroraInterface::GetNearestVideoMode(unsigned int nWidth, unsigned int nHei
 #if !KOTOR1
     // The best refresh rate is pinned to 60 Hz whenever a mode is taken, so the refresh comparison
     // below always measures the request against 60.
-    int nRefreshDelta = static_cast<int>(nRefreshRate) > 60 ? static_cast<int>(nRefreshRate) - 60 : 60 - static_cast<int>(nRefreshRate);
+    int nRefreshDelta;
+    if (static_cast<int>(nRefreshRate) > 60)
+        nRefreshDelta = static_cast<int>(nRefreshRate) - 60;
+    else
+        nRefreshDelta = 60 - static_cast<int>(nRefreshRate);
 #endif
 
     int nBestMode = -1;

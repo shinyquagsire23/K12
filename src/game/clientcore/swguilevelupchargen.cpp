@@ -175,12 +175,12 @@ bool CSWGuiLevelUpCharGen::CopyCreatureStats(CSWCCreature* pSrc, CSWCCreature* p
     pDstStats->m_baseCNPCAlignment = static_cast<short>(nNPCAlignment);
 #endif
 
-    pDstStats->SetSTRBase(pSrcStats->m_abScoresBase[0]);
-    pDstStats->SetDEXBase(pSrcStats->m_abScoresBase[1], 1);
-    pDstStats->SetCONBase(pSrcStats->m_abScoresBase[2]);
-    pDstStats->SetINTBase(pSrcStats->m_abScoresBase[3]);
-    pDstStats->SetWISBase(pSrcStats->m_abScoresBase[4]);
-    pDstStats->SetCHABase(pSrcStats->m_abScoresBase[5]);
+    pDstStats->SetSTRBase(pSrcStats->m_nSTRBase);
+    pDstStats->SetDEXBase(pSrcStats->m_nDEXBase, 1);
+    pDstStats->SetCONBase(pSrcStats->m_nCONBase);
+    pDstStats->SetINTBase(pSrcStats->m_nINTBase);
+    pDstStats->SetWISBase(pSrcStats->m_nWISBase);
+    pDstStats->SetCHABase(pSrcStats->m_nCHABase);
 
     pDstStats->m_nHitPointsBase = pSrcStats->m_nHitPointsBase;
     pDstStats->m_nCurrentHitPoints = pSrcStats->m_nCurrentHitPoints;
@@ -314,12 +314,12 @@ void CSWGuiLevelUpCharGen::AbilitiesChanged()
     static_cast<CSWCLevelUpStats*>(pCreature->m_pStats)->SetWillSavingThrow();
     static_cast<CSWCLevelUpStats*>(pCreature->m_pStats)->SetReflexSavingThrow();
 
-    m_lblChaAb.m_text.m_params.SetText(CExoString(pCreature->m_pStats->m_abScoresBase[5]));
-    m_lblStrAb.m_text.m_params.SetText(CExoString(pCreature->m_pStats->m_abScoresBase[0]));
-    m_lblIntAb.m_text.m_params.SetText(CExoString(pCreature->m_pStats->m_abScoresBase[3]));
-    m_lblWisAb.m_text.m_params.SetText(CExoString(pCreature->m_pStats->m_abScoresBase[4]));
-    m_lblConAb.m_text.m_params.SetText(CExoString(pCreature->m_pStats->m_abScoresBase[2]));
-    m_lblDexAb.m_text.m_params.SetText(CExoString(pCreature->m_pStats->m_abScoresBase[1]));
+    m_lblChaAb.m_text.m_params.SetText(CExoString(pCreature->m_pStats->m_nCHABase));
+    m_lblStrAb.m_text.m_params.SetText(CExoString(pCreature->m_pStats->m_nSTRBase));
+    m_lblIntAb.m_text.m_params.SetText(CExoString(pCreature->m_pStats->m_nINTBase));
+    m_lblWisAb.m_text.m_params.SetText(CExoString(pCreature->m_pStats->m_nWISBase));
+    m_lblConAb.m_text.m_params.SetText(CExoString(pCreature->m_pStats->m_nCONBase));
+    m_lblDexAb.m_text.m_params.SetText(CExoString(pCreature->m_pStats->m_nDEXBase));
 
     // This level's hit die and force-point gain come from the last class slot.
     unsigned char nClass = pCreature->m_pStats->GetClass(
@@ -455,12 +455,12 @@ void CSWGuiLevelUpCharGen::ClearAbilities()
     if (pCreature == 0)
         return;
 
-    static_cast<CSWCLevelUpStats*>(pCreature->m_pStats)->SetSTRBase(m_pCreature->m_pStats->m_abScoresBase[0]);
-    static_cast<CSWCLevelUpStats*>(pCreature->m_pStats)->SetCHABase(m_pCreature->m_pStats->m_abScoresBase[5]);
-    static_cast<CSWCLevelUpStats*>(pCreature->m_pStats)->SetINTBase(m_pCreature->m_pStats->m_abScoresBase[3]);
-    static_cast<CSWCLevelUpStats*>(pCreature->m_pStats)->SetWISBase(m_pCreature->m_pStats->m_abScoresBase[4]);
-    static_cast<CSWCLevelUpStats*>(pCreature->m_pStats)->SetCONBase(m_pCreature->m_pStats->m_abScoresBase[2]);
-    static_cast<CSWCLevelUpStats*>(pCreature->m_pStats)->SetDEXBase(m_pCreature->m_pStats->m_abScoresBase[1], 1);
+    static_cast<CSWCLevelUpStats*>(pCreature->m_pStats)->SetSTRBase(m_pCreature->m_pStats->m_nSTRBase);
+    static_cast<CSWCLevelUpStats*>(pCreature->m_pStats)->SetCHABase(m_pCreature->m_pStats->m_nCHABase);
+    static_cast<CSWCLevelUpStats*>(pCreature->m_pStats)->SetINTBase(m_pCreature->m_pStats->m_nINTBase);
+    static_cast<CSWCLevelUpStats*>(pCreature->m_pStats)->SetWISBase(m_pCreature->m_pStats->m_nWISBase);
+    static_cast<CSWCLevelUpStats*>(pCreature->m_pStats)->SetCONBase(m_pCreature->m_pStats->m_nCONBase);
+    static_cast<CSWCLevelUpStats*>(pCreature->m_pStats)->SetDEXBase(m_pCreature->m_pStats->m_nDEXBase, 1);
     static_cast<CSWCLevelUpStats*>(pCreature->m_pStats)->SetFortSavingThrow();
     static_cast<CSWCLevelUpStats*>(pCreature->m_pStats)->SetWillSavingThrow();
     static_cast<CSWCLevelUpStats*>(pCreature->m_pStats)->SetReflexSavingThrow();
@@ -498,16 +498,16 @@ void CSWGuiLevelUpCharGen::ClearSkills()
 // AddUnique.
 void CSWGuiLevelUpCharGen::ClearFeats()
 {
-    unsigned short i;
+    int i;
     CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetCreatureByGameObjectID(m_oid);
     if (pCreature == 0)
         return;
 
     pCreature->m_pStats->ClearFeats();
 
-    for (i = 0; i < static_cast<unsigned short>(m_pCreature->m_pStats->m_lstFeats.m_count); i++) {
+    for (i = 0; static_cast<unsigned short>(i) < static_cast<unsigned short>(m_pCreature->m_pStats->m_lstFeats.m_count); i++) {
         CSWCCreatureStats* pStats = pCreature->m_pStats;
-        unsigned short nFeat = m_pCreature->m_pStats->GetFeat(i);
+        unsigned short nFeat = m_pCreature->m_pStats->GetFeat(static_cast<unsigned short>(i));
 
         pStats->m_lstFeats.AddUnique(nFeat);
     }

@@ -117,12 +117,12 @@ CSWGuiAbilitiesCharGen::CSWGuiAbilitiesCharGen(CSWGuiManager* pGuiManager, CSWCC
     if (m_nMode == 0)
     {
         CSWCCreatureStats* pStats = m_pCreature->m_pStats;
-        m_anStatValues[0] = pStats->m_abScoresBase[0];
-        m_anStatValues[1] = pStats->m_abScoresBase[1];
-        m_anStatValues[2] = pStats->m_abScoresBase[2];
-        m_anStatValues[3] = pStats->m_abScoresBase[4];
-        m_anStatValues[4] = pStats->m_abScoresBase[3];
-        m_anStatValues[5] = pStats->m_abScoresBase[5];
+        m_anStatValues[0] = pStats->m_nSTRBase;
+        m_anStatValues[1] = pStats->m_nDEXBase;
+        m_anStatValues[2] = pStats->m_nCONBase;
+        m_anStatValues[3] = pStats->m_nWISBase;
+        m_anStatValues[4] = pStats->m_nINTBase;
+        m_anStatValues[5] = pStats->m_nCHABase;
     }
     else
     {
@@ -141,12 +141,12 @@ CSWGuiAbilitiesCharGen::CSWGuiAbilitiesCharGen(CSWGuiManager* pGuiManager, CSWCC
         else
         {
             CSWCCreatureStats* pStats = m_pCreature->m_pStats;
-            nSTR = pStats->m_abScoresBase[0];
-            nDEX = pStats->m_abScoresBase[1];
-            nCON = pStats->m_abScoresBase[2];
-            nWIS = pStats->m_abScoresBase[4];
-            nINT = pStats->m_abScoresBase[3];
-            nCHA = pStats->m_abScoresBase[5];
+            nSTR = pStats->m_nSTRBase;
+            nDEX = pStats->m_nDEXBase;
+            nCON = pStats->m_nCONBase;
+            nWIS = pStats->m_nWISBase;
+            nINT = pStats->m_nINTBase;
+            nCHA = pStats->m_nCHABase;
         }
         m_anStatValues[0] = nSTR;
         m_anStatValues[1] = nDEX;
@@ -320,12 +320,12 @@ CSWGuiAbilitiesCharGen::CSWGuiAbilitiesCharGen(CSWGuiManager* pGuiManager, CSWCC
     if (m_nMode == 0)
     {
         CSWCCreatureStats* pStats = m_pCreature->m_pStats;
-        m_anStatValues[0] = pStats->m_abScoresBase[0];
-        m_anStatValues[1] = pStats->m_abScoresBase[1];
-        m_anStatValues[2] = pStats->m_abScoresBase[2];
-        m_anStatValues[3] = pStats->m_abScoresBase[4];
-        m_anStatValues[4] = pStats->m_abScoresBase[3];
-        m_anStatValues[5] = pStats->m_abScoresBase[5];
+        m_anStatValues[0] = pStats->m_nSTRBase;
+        m_anStatValues[1] = pStats->m_nDEXBase;
+        m_anStatValues[2] = pStats->m_nCONBase;
+        m_anStatValues[3] = pStats->m_nWISBase;
+        m_anStatValues[4] = pStats->m_nINTBase;
+        m_anStatValues[5] = pStats->m_nCHABase;
     }
     else
     {
@@ -344,12 +344,12 @@ CSWGuiAbilitiesCharGen::CSWGuiAbilitiesCharGen(CSWGuiManager* pGuiManager, CSWCC
         else
         {
             CSWCCreatureStats* pStats = m_pCreature->m_pStats;
-            nSTR = pStats->m_abScoresBase[0];
-            nDEX = pStats->m_abScoresBase[1];
-            nCON = pStats->m_abScoresBase[2];
-            nWIS = pStats->m_abScoresBase[4];
-            nINT = pStats->m_abScoresBase[3];
-            nCHA = pStats->m_abScoresBase[5];
+            nSTR = pStats->m_nSTRBase;
+            nDEX = pStats->m_nDEXBase;
+            nCON = pStats->m_nCONBase;
+            nWIS = pStats->m_nWISBase;
+            nINT = pStats->m_nINTBase;
+            nCHA = pStats->m_nCHABase;
         }
         m_anStatValues[0] = nSTR;
         m_anStatValues[1] = nDEX;
@@ -771,7 +771,8 @@ void CSWGuiAbilitiesCharGen::OnRecommendButton()
     if (m_nMode == 0)
     {
         CSWCCreatureStats* pStats = m_pCreature->m_pStats;
-        CSWClass* pClass = g_pRules->GetClass(pStats->GetClass(pStats->m_nNumClasses - 1));
+        int nLast = pStats->m_nNumClasses - 1;
+        CSWClass* pClass = g_pRules->GetClass(pStats->GetClass(nLast));
         m_anStatValues[0] = pClass->m_abRecommendedScores[0];
         m_anStatValues[1] = pClass->m_abRecommendedScores[1];
         m_anStatValues[2] = pClass->m_abRecommendedScores[2];
@@ -783,7 +784,8 @@ void CSWGuiAbilitiesCharGen::OnRecommendButton()
     {
 #if KOTOR1
         CSWCCreatureStats* pStats = m_pCreature->m_pStats;
-        CSWClass* pClass = g_pRules->GetClass(pStats->GetClass(pStats->m_nNumClasses - 1));
+        int nLast = pStats->m_nNumClasses - 1;
+        CSWClass* pClass = g_pRules->GetClass(pStats->GetClass(nLast));
 #else  // K2 reads g_pRules before the stats in this arm: the arms share only the creature load (both images call GetClass twice)
         CSWCCreature* pCreature = m_pCreature;
         CSWClass* pClass = g_pRules->GetClass(pCreature->m_pStats->GetClass(pCreature->m_pStats->m_nNumClasses - 1));
@@ -811,22 +813,22 @@ void CSWGuiAbilitiesCharGen::OnRecommendButton()
         signed char nMod = m_pCreature->m_pStats->CalcStatModifier(static_cast<unsigned char>(m_anStatValues[i]));
         if (nMod < 0)
             sMod = CExoString(static_cast<int>(nMod));
-        else if (nMod != 0)
-            sMod = CExoString("+") + CExoString(static_cast<int>(nMod));
-        else
+        else if (nMod == 0)
             sMod = "-";
+        else
+            sMod = CExoString("+") + CExoString(static_cast<int>(nMod));
         m_aBonusLabels[i].m_text.m_params.SetText(sMod);
 #endif
 
-        if (m_nMode == 0)
-        {
-            m_aMinusButtons[i].m_tail.bVisible = (m_anStatValues[i] != 8);
-            m_aPlusButtons[i].m_tail.bVisible = (m_anStatValues[i] != 18);
-        }
-        else
+        if (!(m_nMode == 0))
         {
             // Level-up only steers the minus buttons; the plus buttons keep their state.
             m_aMinusButtons[i].m_tail.bVisible = (m_anStatValues[i] != m_anBaseValues[i]);
+        }
+        else
+        {
+            m_aMinusButtons[i].m_tail.bVisible = (m_anStatValues[i] != 8);
+            m_aPlusButtons[i].m_tail.bVisible = (m_anStatValues[i] != 18);
         }
     }
 

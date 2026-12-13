@@ -79,9 +79,12 @@ CWorldTimer::~CWorldTimer()
 
 int CWorldTimer::GetTimeOfDayFromSeconds(float f)
 {
+    float perDay;
     if (f < 0.0f)
         return 0;
-    float perDay = static_cast<float>(m_nSecondsPerDay);
+    perDay = static_cast<float>(m_nSecondsPerDay);
+    if (perDay > f)
+        return static_cast<unsigned int>(f * 1000.0f);
     while (f >= perDay)
         f -= perDay;
     return static_cast<unsigned int>(f * 1000.0f);
@@ -319,9 +322,9 @@ void CWorldTimer::PauseWorldTimer()
 
     unsigned int nDay, nTod;
     GetWorldTime(&nDay, &nTod);
-    m_bUseFixedRate = 1;
     m_nPauseDay = nDay;
     m_nPauseTime = nTod;
+    m_bUseFixedRate = 1;
 }
 
 void CWorldTimer::UnpauseWorldTimer()
@@ -412,8 +415,8 @@ void CWorldTimer::AdvanceToTime(int hours, int minutes, int seconds, int ms)
     unsigned int totalMinutes = totalSeconds / 60 + minutes;
     // Signed, because its remainder is a signed division, while the day carry and the range gate
     // are unsigned.
-    int totalHours = totalMinutes / 60 + hours;
     unsigned int rSeconds = static_cast<int>(totalSeconds) % 60;
+    int totalHours = totalMinutes / 60 + hours;
     unsigned int rMinutes = static_cast<int>(totalMinutes) % 60;
     unsigned int rHours = totalHours % 24;
     unsigned int nDaysCarry = static_cast<unsigned int>(totalHours) / 24;

@@ -141,17 +141,17 @@ int CExoString::operator!=(const char* str) const
 {
     if (m_sString != 0 && str != 0)
         return strcmp(m_sString, str) != 0;
-    if (m_sString == 0)
+    if (!(m_sString == 0))
     {
-        if (str == 0)
-            return 0;
-        return *str != 0;
+        if (*m_sString != 0)
+            return 1;
+        if (str != 0)
+            return *str != 0;
+        return 0;
     }
-    if (*m_sString != 0)
-        return 1;
-    if (str != 0)
-        return *str != 0;
-    return 0;
+    if (str == 0)
+        return 0;
+    return *str != 0;
 }
 
 int CExoString::operator<(const char* str) const
@@ -165,7 +165,7 @@ int CExoString::operator<(const char* str) const
 
 int CExoString::operator>(const char* str) const
 {
-    if (str != NULL && m_sString != NULL)
+    if (m_sString != NULL && str != NULL)
         return strcmp(m_sString, str) > 0;
     if (m_sString == NULL)
         return 0;
@@ -407,6 +407,7 @@ void CExoString::Format(char* pszFormat, ...)
 int CExoString::Find(const CExoString& other, int nStart) const
 {
     int k;
+    int j;
     const char* h = m_sString;
     if (h == NULL)
         return -1;
@@ -421,7 +422,7 @@ int CExoString::Find(const CExoString& other, int nStart) const
     }
     other.GetLength();
     const char* n = other.m_sString;
-    int j = 0;
+    j = 0;
     while (h[j] != '\0') {
         if (n[j] == '\0')
             return static_cast<int>(h - m_sString);
@@ -480,7 +481,7 @@ CExoString CExoString::SubString(int nStart, int nCount) const
     CExoString result;
     if (m_sString != NULL) {
         int length = static_cast<int>(strlen(m_sString));
-        if (nStart >= 0 && nCount != 0 && static_cast<unsigned>(length) > static_cast<unsigned>(nStart)) {
+        if (nStart >= 0 && static_cast<unsigned>(length) > static_cast<unsigned>(nStart) && nCount != 0) {
             if (nCount < 0)
                 nCount = length - nStart;
             if (result.m_sString != NULL)
@@ -500,12 +501,12 @@ CExoString CExoString::LowerCase() const
     if (m_sString != NULL) {
         result.m_nBufferLength = GetLength() + 1;
         result.AllocString();
-        int i;
+        size_t i;
         for (i = 0; m_sString[i] != '\0'; i++) {
             char c = m_sString[i];
             result.m_sString[i] = static_cast<unsigned char>(c - 'A') < 26 ? static_cast<char>(c + ('a' - 'A')) : c;
         }
-        result.m_sString[i] = '\0';
+        result.m_sString[static_cast<unsigned int>(i)] = '\0';
     }
     return result;
 }
@@ -516,12 +517,12 @@ CExoString CExoString::UpperCase() const
     if (m_sString != NULL) {
         result.m_nBufferLength = GetLength() + 1;
         result.AllocString();
-        int i;
+        size_t i;
         for (i = 0; m_sString[i] != '\0'; i++) {
             char c = m_sString[i];
             result.m_sString[i] = static_cast<unsigned char>(c - 'a') < 26 ? static_cast<char>(c - ('a' - 'A')) : c;
         }
-        result.m_sString[i] = '\0';
+        result.m_sString[static_cast<unsigned int>(i)] = '\0';
     }
     return result;
 }
@@ -545,7 +546,7 @@ CExoString CExoString::operator+(const CExoString& other) const
             result.AllocString();
             strcpy(result.m_sString, other.m_sString);
         } else {
-            result.m_nBufferLength = lenOther + 1 + lenThis;
+            result.m_nBufferLength = lenThis + lenOther + 1;
             result.AllocString();
             strcpy(result.m_sString, m_sString);
             strcat(result.m_sString, other.m_sString);

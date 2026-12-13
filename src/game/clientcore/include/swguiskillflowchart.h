@@ -125,7 +125,7 @@ public:
     {
         if (m_aFlows.m_count < 1)
             return -1;
-        return static_cast<CSWGuiSkillFlow*>(m_aFlows.m_pArray[m_nSelectedFlow])->m_aSlots[m_nSelectedSlot].m_nId;
+        return static_cast<CSWGuiSkillFlow*>(m_aFlows[m_nSelectedFlow])->m_aSlots[m_nSelectedSlot].m_nId;
     }
 
     CExoArrayList<CSWGuiControl*> m_aFlows;

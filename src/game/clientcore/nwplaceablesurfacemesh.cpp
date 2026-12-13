@@ -28,6 +28,11 @@ CSWPlaceableSurfaceMesh::~CSWPlaceableSurfaceMesh()
 // verts or faces block. The verts failure path leaks its line buffer and the faces one frees it.
 int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
 {
+    int sawTrimesh;
+    int gotNode;
+#if KOTOR1
+    Vector vVert;
+#endif
     unsigned char* lineBuf = new unsigned char[MESH_LINE_SIZE];
     unsigned char* cursor = pData;
     unsigned int remaining = size;
@@ -36,8 +41,8 @@ int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int siz
     Vector vVert(0.0f, 0.0f, 0.0f);
 #endif
     int state = 0;
-    int gotNode = 0;
-    int sawTrimesh = 0;
+    gotNode = 0;
+    sawTrimesh = 0;
 
     while (remaining != 0) {
         if (LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) != 1)
@@ -82,9 +87,7 @@ int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int siz
                     delete[] lineBuf;
                     return 0;
                 }
-                m_localOrigin.x = posX;
-                m_localOrigin.y = posY;
-                m_localOrigin.z = posZ;
+                m_localOrigin = Vector(posX, posY, posZ);
                 state = 0;
             } else {
                 if (state != 1 && state != 2) {
@@ -119,6 +122,7 @@ int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int siz
         } else {
 
             int nVertsKw = strncmp(reinterpret_cast<char*>(p), "verts", 5);
+            int nTris;
             if (nVertsKw == 0 || strncmp(reinterpret_cast<char*>(p), "vertices", 8) == 0) {
                 if (nVertsKw == 0)
                     p += 5;
@@ -132,9 +136,8 @@ int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int siz
                     if (LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) == 0)
                         return 0;
 #if KOTOR1
-                    Vector vert;
-                    static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%f %f %f", &vert.x, &vert.y, &vert.z));
-                    m_paVertices.Set(i, vert);
+                    static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%f %f %f", &vVert.x, &vVert.y, &vVert.z));
+                    m_paVertices.Set(i, vVert);
 #else
                     static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%f %f %f", &vVert.x, &vVert.y, &vVert.z));
                     m_paVertices[i] = vVert;
@@ -142,7 +145,6 @@ int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int siz
                 }
             } else if (strncmp(reinterpret_cast<char*>(p), "faces", 5) == 0) {
                 p += 5;
-                int nTris;
                 char ch;
                 static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%d %c", &nTris, &ch));
                 SetTriangleCount(nTris);
@@ -152,7 +154,7 @@ int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int siz
                         return 0;
                     }
                     // A face is three vertex indices plus a trailing attribute record.
-                    int f0, f1, f2, f3, f4, f5, f6;
+                    int f0, f1, f2, f3, f5, f4, f6;
 #if KOTOR1  // K1: the material lands in a local and every store goes through the aligned-pointer setter
                     int nMaterial;
                     static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%d %d %d %d %d %d %d %d", &f0, &f1, &f2, &f3,

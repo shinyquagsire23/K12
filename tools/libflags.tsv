@@ -43,23 +43,23 @@ k1	src/libsource/exobase/exodebuginternal.cpp	-fbuiltin
 *	src/game/clientcore/clientexoappinternal.cpp	-fbuiltin
 
 # --- Single-TU libraries. --------------------------------------------------------------------------
-# pathfindinfo: FindPath_Left/Right @0x7fc0a8/@0x7fc288 zero `new Vector[n]` with a real memset
-# call, and FindPath @0x7fc018 keeps its two callees out of line, which a builtin memcpy undoes.
-*	src/libsource/pathfindinfo	-fbuiltin -fno-builtin-memcpy
+# pathfindinfo: plain builtins (it folds strlen like the port code). Its memset / memcpy are bionic's
+# fortified ones (<string.h> at the top of the unit): opaque calls until late, which is what keeps
+# FindPath's callees out of line. The -fno-builtin-memcpy this row carried until v3025 switched
+# MemCpyOpt off and made a dozen fitted __builtin_memset necessary (docs/CODEGEN.md v3025).
+*	src/libsource/pathfindinfo	-fbuiltin
 
-# --- Exceptions: the store-merging (MemCpyOpt) pass did not run. ----------------------------------
-# LLVM's MemCpyOpt runs only when memset AND memcpy are both available. These TUs' originals keep
-# runs of adjacent zero stores that the pass merges into one memset: CSWCAnimBase() @0x35f548
-# (+0x18..+0x2d), CSWCAnimBaseHead(), CSWCPlaceable, CRIMRes() @0x7cadb8 (+0x14..+0x28),
-# CObjectLookupTable::GetUpdate, CSWGuiTutorial(), AddPowerSet. Reordering the stores reorders the expanded memset instead
-# (CRIMRes: six orders tried, every one DIFF). Other TUs of the same libraries need the pass.
+# --- Exceptions: memcpy opaque (MemCpyOpt off). ---------------------------------------------------
+# LLVM's MemCpyOpt runs only when memset AND memcpy are both available. Until v3025 seven units carried
+# this row for "runs of adjacent zero stores the image did not merge"; five of them turned out to be
+# source (bionic's fortified memset, statement order, a default-constructed CSWGuiExtent, constructor-
+# body assignments: docs/CODEGEN.md v3025), and the flag was costing other functions of those units.
+# What is left: ObjectLookupTable_ring.cpp (GetUpdate returns memcpy's result through a tail call,
+# which only an opaque memcpy gives) and the K1 half of rimfile.cpp (K1's armv7 library has no
+# fortified memset; CRIMRes() and WriteResource want another spelling there: BACKLOG 86 (c)).
+# Probe a unit WITHOUT its row in a private tree before adding to this list.
 *	src/game/clientcore/ObjectLookupTable_ring.cpp	-fbuiltin -fno-builtin-strlen -fno-builtin-memcpy
-*	src/game/clientcore/nwcanimbase.cpp	-fbuiltin -fno-builtin-strlen -fno-builtin-memcpy
-*	src/game/clientcore/nwcanimbasehead.cpp	-fbuiltin -fno-builtin-strlen -fno-builtin-memcpy
-*	src/game/clientcore/nwcplaceable.cpp	-fbuiltin -fno-builtin-strlen -fno-builtin-memcpy
-*	src/game/clientcore/swguipazaak.cpp	-fbuiltin -fno-builtin-strlen -fno-builtin-memcpy
-*	src/game/clientcore/swguiskillflowchart.cpp	-fbuiltin -fno-builtin-strlen -fno-builtin-memcpy
-*	src/libsource/exoresman/rimfile.cpp	-fbuiltin -fno-builtin-strlen -fno-builtin-memcpy
+k1	src/libsource/exoresman/rimfile.cpp	-fbuiltin -fno-builtin-strlen -fno-builtin-memcpy
 
 # --- Exceptions: inlining and tail-merge tuning. ---------------------------------------------------
 # CExoRandInternal: builtins off, like exoencrypt. GenSeed @0x7a3ae8 copies an uninitialised 128-byte

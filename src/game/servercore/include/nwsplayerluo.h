@@ -302,4 +302,7 @@ public:
     unsigned long long m_objectId;
     float              m_fDistance;
     int                m_nCategory;
+
+    // An empty entry; the producer's `new[]` fills each grown block with these.
+    CSWSPlayerLUOSortedObjectList() : m_objectId(OBJECT_INVALID), m_fDistance(0.0f), m_nCategory(0) {}
 };

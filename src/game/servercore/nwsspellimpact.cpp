@@ -144,7 +144,9 @@ void CSWSAreaOfEffectObject::UpdateSubAreas(Vector* pVector)
         if (pObject->m_objectType == GAME_OBJECT_TYPE_CREATURE) {
             CSWSCreature* pCreature = pObject->AsSWSCreature();
             bContains = pCreature->m_currentSubareaIds.Contains(m_objectId);
-            if (m_nShape == 0) {
+            if (m_nShape != 0) {
+                bInRange = InAreaOfEffect(pCreature->m_position);
+            } else {
                 if (pVector == 0) {
                     Vector vSelf = GetPosition();
                     float fDx = pCreature->m_position.x - vSelf.x;
@@ -178,8 +180,6 @@ void CSWSAreaOfEffectObject::UpdateSubAreas(Vector* pVector)
                         }
                     }
                 }
-            } else {
-                bInRange = InAreaOfEffect(pCreature->m_position);
             }
             if (bContains != 0 && bInRange == 0) {
                 pCreature->m_currentSubareaIds.Remove(m_objectId);
@@ -337,7 +337,7 @@ int CSWSAreaOfEffectObject::LineSegmentIntersectAreaOfEffect(Vector from, Vector
         return 0;
     }
 
-    if (from.x == to.x) {
+    if (to.x == from.x) {
         float fDx = GetPosition().x - to.x;
         if (fDx < -m_fRadius || fDx > m_fRadius)
             return 0;

@@ -83,7 +83,7 @@ IosLocalizedStringsImpl::IosLocalizedStringsImpl(const char* pFileName, bool bDe
 #else
             std::string sBuffer(szBuffer);
 #endif
-            int nEnd = static_cast<int>(sBuffer.find('\n'));
+            int nEnd = static_cast<int>(sBuffer.find("\n"));
             if (nEnd != -1)
             {
                 sLine = sBuffer.substr(0, nEnd);

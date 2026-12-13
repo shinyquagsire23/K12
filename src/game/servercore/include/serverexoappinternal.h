@@ -1,5 +1,6 @@
 #pragma once
 #include "k2stdint.h"
+#include "port/libcstring.h"
 #include "ClientExoAppInternal.h"
 #include "include/aurbehavior.h"
 #include "nwccreature.h"
@@ -447,7 +448,7 @@ public:
         m_pauseDay = 0;
         m_pauseTime = 0;
 
-        m_statusSummary = CStatusSummary();
+        memset(&m_statusSummary, 0, sizeof(m_statusSummary));
     }
 
     // Writes the autosave-params sub-struct of the savenfo GFF: the load-music, start-waypoint and movie
@@ -537,7 +538,7 @@ public:
     CNetLayer*                             m_pNetLayer;
     CServerAIMaster*                       m_pServerAIMaster;
     CWorldTimer*                           m_pWorldTimer;
-    void*                                  m_pTimestopTimer;
+    CWorldTimer*                           m_pTimestopTimer;
     CWorldTimer*                           m_pPauseTimer;
     CFactionManager*                       m_pFactionManager;
     void*                                  m_pConnectionLib;

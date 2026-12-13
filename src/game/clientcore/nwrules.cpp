@@ -394,7 +394,8 @@ void CSWRules::LoadRaceInfo()
         CExoString sValue;
 
         p2DA->GetINTEntry(i, CExoString("Name"), &nValue);
-        m_paRaces[i].m_nNameStrRef = nValue;
+        CSWRace* pRace = &m_paRaces[i];
+        pRace->m_nNameStrRef = nValue;
         p2DA->GetINTEntry(i, CExoString("ConverName"), &nValue);
         m_paRaces[i].m_nConverNameStrRef = nValue;
         p2DA->GetINTEntry(i, CExoString("ConverNameLower"), &nValue);
@@ -456,7 +457,8 @@ void CSWRules::LoadClassInfo()
         CExoString sValue;
 
         p2DA->GetINTEntry(i, CExoString("Name"), &nValue);
-        m_paClasses[i].m_nNameStrRef = nValue;
+        CSWClass* pClass = &m_paClasses[i];
+        pClass->m_nNameStrRef = nValue;
         p2DA->GetINTEntry(i, CExoString("SkillPointBase"), &nSkillPointBase);
         m_paClasses[i].m_nSkillPointsBase = static_cast<unsigned char>(nSkillPointBase);
         p2DA->GetINTEntry(i, CExoString("Lower"), &nValue);
@@ -629,7 +631,10 @@ void CSWRules::LoadFeatInfo()
             if (p2DA->GetINTEntry(i, CExoString("REQSKILL"), &nField))
                 m_paFeats[i].m_nReqSkill = static_cast<short>(nField);
             if (p2DA->GetINTEntry(i, CExoString("SUCCESSOR"), &nField))
-                m_paFeats[i].m_nSuccessor = nField;
+            {
+                CSWFeat* pFeat = &m_paFeats[i];
+                pFeat->m_nSuccessor = nField;
+            }
 #if !KOTOR1
             if (p2DA->GetINTEntry(i, CExoString("HANDMAIDEN"), &nField))
                 m_paFeats[i].m_nHandmaidenGrantLevel = static_cast<unsigned char>(nField);
@@ -806,13 +811,13 @@ CCombatInformation::~CCombatInformation()
     m_bOffHandWeaponEquipped = 0;
 
     CExoArrayList<CCombatInformationNode*>& aAttackMods = m_attackBonusMods;
+    CExoArrayList<CCombatInformationNode*>& aDamageMods = m_damageBonusMods;
     while (aAttackMods.m_count > 0)
     {
         CCombatInformationNode* pNode = aAttackMods.m_pArray[0];
         aAttackMods.DelIndex(0);
         delete pNode;
     }
-    CExoArrayList<CCombatInformationNode*>& aDamageMods = m_damageBonusMods;
     while (aDamageMods.m_count > 0)
     {
         CCombatInformationNode* pNode = aDamageMods.m_pArray[0];

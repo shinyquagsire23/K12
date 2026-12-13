@@ -33,18 +33,10 @@ const int CPathfindInformation::SMOOTHING_STEP_2 = 2;
 const int CPathfindInformation::SMOOTHING_STEP_3 = 3;
 const int CPathfindInformation::SMOOTHING_STEP_4 = 4;
 
-// The Vector runs are zeroed a block at a time rather than member by member.
 CPathfindInformation::CPathfindInformation()
 {
-    m_oidIgnoredBlocker = OBJECT_INVALID;
-    __builtin_memset(&m_vPathCutPosition, 0, sizeof(Vector) * 2);
-    __builtin_memset(&m_vGridTransformT, 0, sizeof(Vector) * 4);
-    __builtin_memset(&m_vGridFrom, 0, sizeof(Vector) * 2);
     m_pBestGridPath = 0;
-    __builtin_memset(&m_vCurrentFrom, 0, sizeof(Vector) * 2);
-    __builtin_memset(&m_vSavedFrom, 0, sizeof(Vector) * 2);
-    m_vWalkDestination = Vector();
-    m_vPathTarget = Vector();
+    m_oidIgnoredBlocker = OBJECT_INVALID;
     Initialize();
 }
 
@@ -53,7 +45,7 @@ CPathfindInformation::~CPathfindInformation()
     Shutdown();
 }
 
-// Seeds every field. The Vector runs are cleared as contiguous blocks.
+// Seeds every field.
 void CPathfindInformation::Initialize()
 {
     m_bClientSidePath = 0;
@@ -66,71 +58,96 @@ void CPathfindInformation::Initialize()
     m_bGoalWithinReach = 0;
     m_oidCreature = OBJECT_INVALID;
     m_oidGoalObject = OBJECT_INVALID;
-    __builtin_memset(&m_nReserved2, 0, sizeof(m_nReserved2) + sizeof(m_savedGoal.m_vPoint));
+    m_nReserved2 = 0;
+    m_savedGoal.m_vPoint = Vector(0.0f, 0.0f, 0.0f);
     m_bReturnClosestResult = 0;
-    m_nClientPathId = 0;
-    __builtin_memset(&m_oidSavedGoalArea, 0, sizeof(m_oidSavedGoalArea) + sizeof(m_bNewPathRequested) + sizeof(m_goal.m_vPoint) +
-                                   sizeof(m_goal.m_fRange) + sizeof(m_nStepTolerance) + sizeof(m_oidGoalArea) +
-                                   sizeof(m_vStartPoint));
+    m_oidSavedGoalArea = 0;
+    m_bNewPathRequested = 0;
+    m_goal.m_vPoint = Vector(0.0f, 0.0f, 0.0f);
+    m_goal.m_fRange = 0.0f;
+    m_nStepTolerance = 0;
+    m_oidGoalArea = 0;
+    m_vStartPoint = Vector(0.0f, 0.0f, 0.0f);
+    m_oidStartArea = 0;
     m_bPointsReversed = 0;
-    __builtin_memset(&m_oidStartArea, 0, sizeof(m_oidStartArea) + sizeof(m_bPointsReversed));
     m_bPlotFinished = 1;
     m_nWayPointFloats = 0;
     m_paWayPoints = 0;
     m_nRawWayPointFloats = 0;
-    __builtin_memset(&m_paRawWayPoints, 0, sizeof(m_paRawWayPoints) + sizeof(m_nWayPointCursor) + sizeof(m_bInterAreaPathFound) +
-                                    sizeof(m_bKeepInterAreaRoute) + sizeof(m_nInterAreaCount) + sizeof(m_paInterAreaIds) +
-                                    sizeof(m_paInterAreaTransitionIds) + sizeof(m_nTraversedTransitions));
+    m_paRawWayPoints = 0;
+    m_nWayPointCursor = 0;
+    m_bInterAreaPathFound = 0;
+    m_bKeepInterAreaRoute = 0;
+    m_nInterAreaCount = 0;
+    m_paInterAreaIds = 0;
+    m_paInterAreaTransitionIds = 0;
+    m_nTraversedTransitions = 0;
     m_paTraversedTransitions = 0;
     m_nInterTileCount = 0;
-    __builtin_memset(&m_paInterTileA, 0, sizeof(m_paInterTileA) + sizeof(m_paInterTileB));
+    m_paInterTileA = 0;
+    m_paInterTileB = 0;
     m_nReserved3 = 0;
-    __builtin_memset(&m_paInterTileC, 0, sizeof(m_paInterTileC) + sizeof(m_paInterTileD) +
-                                       sizeof(m_nReserved4) + sizeof(m_nReserved5) + sizeof(m_nReserved6) +
-                                       sizeof(m_nFValueCount) + sizeof(m_pFValueA) + sizeof(m_pFValueB) +
-                                       sizeof(m_paFValueSuccessors) + sizeof(m_pReserved1));
-    m_bPathCut = 0;
+    m_paInterTileC = 0;
+    m_paInterTileD = 0;
+    m_nReserved4 = 0;
+    m_nReserved5 = 0;
+    m_nReserved6 = 0;
+    m_nFValueCount = 0;
+    m_pFValueA = 0;
+    m_pFValueB = 0;
+    m_paFValueSuccessors = 0;
+    m_pReserved1 = 0;
+    m_nClientPathId = 0;
     m_nPathCutCount = 0;
-    __builtin_memset(&m_nPathCutWaypointsLeft, 0, sizeof(m_nPathCutWaypointsLeft) + sizeof(m_vPathCutPosition));
+    m_bPathCut = 0;
+    m_nPathCutWaypointsLeft = 0;
+    m_vPathCutPosition = Vector(0.0f, 0.0f, 0.0f);
     m_vPathCutOrientation = Vector(1.0f, 0.0f, 0.0f);
     m_fGridSearchRadius = 700.0f;
     m_nGridStep = 0;
-    __builtin_memset(&m_pGridSavedTable, 0, sizeof(m_pGridSavedTable) + sizeof(m_vGridFrom) + sizeof(m_vGridTo));
+    m_pGridSavedTable = 0;
+    m_vGridFrom = Vector(0.0f, 0.0f, 0.0f);
+    m_vGridTo = Vector(0.0f, 0.0f, 0.0f);
     m_nBestGridLen = 0;
     if (m_pBestGridPath)
         delete[] m_pBestGridPath;
     m_pBestGridPath = 0;
     m_nBestGridDist = 700;
-    m_bGoalWithinReach = 0;
-    m_bStraightLineOnly = 0;
-    m_nReserved10 = 0;
+    m_fMinGap = 100000.0f;
+    m_oidIgnoreDoor = OBJECT_INVALID;
     m_nSourcePathPoint = -1;
     m_nDestPathPoint = -1;
     m_pPathPointList = 0;
     m_nPathPointCount = 0;
     m_pPathPointTable = 0;
     m_fCurrentRadius = 0.0f;
-    m_fMinGap = 100000.0f;
-    m_pGridPoints = 0;
     m_nBestPathPointLen = 0;
     m_nPathState = 1;
+    m_pGridPoints = 0;
+    m_bGoalWithinReach = 0;
+    m_bStraightLineOnly = 0;
+    m_nReserved10 = 0;
+    m_bIgnoreCrePath = 0;
     m_pSegFloatsA = 0;
     m_pSegFloatsB = 0;
-    m_bIgnoreCrePath = 0;
-    __builtin_memset(&m_nSmoothingFirstFloats, 0, sizeof(m_nSmoothingFirstFloats) + sizeof(m_paSmoothingFirstWayPoints) + sizeof(m_nSmoothingSecondFloats) +
-                                    sizeof(m_nSmoothingThirdFloats) + sizeof(m_paSmoothingSecondWayPoints) + sizeof(m_paSmoothingThirdWayPoints));
-    __builtin_memset(&m_pSmoothResumeFloats, 0,
-                     sizeof(m_pSmoothResumeFloats) + sizeof(m_bResendPath) + sizeof(m_bCheckSightToTarget));
+    m_pSmoothResumeFloats = 0;
+    m_bResendPath = 0;
+    m_bCheckSightToTarget = 0;
     m_nAvoidSide = 0;
     m_oidPathTarget = OBJECT_INVALID;
     m_vPathTarget = Vector();
     m_oidFoundEnemy = OBJECT_INVALID;
+    m_fDesiredOffset = 0.0f;
+    m_nSmoothingFirstFloats = 0;
+    m_paSmoothingFirstWayPoints = 0;
+    m_nSmoothingSecondFloats = 0;
+    m_nSmoothingThirdFloats = 0;
+    m_paSmoothingSecondWayPoints = 0;
+    m_paSmoothingThirdWayPoints = 0;
+    m_oidTarget = OBJECT_INVALID;
     m_bForceMoveDeadline = 0;
     m_nForceMoveDeadlineDay = 0;
     m_nForceMoveDeadlineTimeOfDay = 0;
-    m_oidTarget = OBJECT_INVALID;
-    m_oidIgnoreDoor = OBJECT_INVALID;
-    m_fDesiredOffset = 0.0f;
 }
 
 // Reset and scratch helpers; every caller reaches them through the header's declarations.
@@ -152,36 +169,40 @@ void CPathfindInformation::ComputeStepTolerance()
 // Swaps the live goal (m_goal.m_vPoint/m_oidGoalArea) with the source (m_vStartPoint/m_oidStartArea).
 void CPathfindInformation::FlipStartEndPoints()
 {
-    unsigned long long nToArea = m_oidGoalArea;
-    float b0 = m_vStartPoint.x;
-    float b1 = m_vStartPoint.y;
-    float a0 = m_goal.m_vPoint.x;
-    float a1 = m_goal.m_vPoint.y;
-    float a2 = m_goal.m_vPoint.z;
-    float b2 = m_vStartPoint.z;
-    unsigned long long nFromArea = m_oidStartArea;
-    m_vStartPoint.x = a0;
-    m_vStartPoint.y = a1;
-    m_vStartPoint.z = a2;
-    m_goal.m_vPoint.x = b0;
-    m_goal.m_vPoint.y = b1;
-    m_goal.m_vPoint.z = b2;
-    m_oidGoalArea = nFromArea;
-    m_oidStartArea = nToArea;
+    float x = m_goal.m_vPoint.x;
+    m_goal.m_vPoint.x = m_vStartPoint.x;
+    m_vStartPoint.x = x;
+    float y = m_goal.m_vPoint.y;
+    m_goal.m_vPoint.y = m_vStartPoint.y;
+    m_vStartPoint.y = y;
+    float z = m_goal.m_vPoint.z;
+    m_goal.m_vPoint.z = m_vStartPoint.z;
+    m_vStartPoint.z = z;
+    unsigned long long oid = m_oidGoalArea;
+    m_oidGoalArea = m_oidStartArea;
+    m_oidStartArea = oid;
 }
 
 // Swaps the saved goal (m_savedGoal.m_vPoint/m_oidSavedGoalArea) with the live one (m_goal.m_vPoint/m_oidGoalArea).
 void CPathfindInformation::FlipTempEndPoints()
 {
     unsigned long long nSavedArea = m_oidSavedGoalArea;
-    float a0 = m_savedGoal.m_vPoint.x;
-    float a1 = m_savedGoal.m_vPoint.y;
-    float a2 = m_savedGoal.m_vPoint.z;
-    float a3 = m_savedGoal.m_fRange;
-    float b0 = m_goal.m_vPoint.x;
-    float b1 = m_goal.m_vPoint.y;
-    float b2 = m_goal.m_vPoint.z;
-    float b3 = m_goal.m_fRange;
+    float a0;
+    float a1;
+    float a2;
+    float a3;
+    float b0;
+    float b1;
+    float b2;
+    float b3;
+    b3 = m_goal.m_fRange;
+    b2 = m_goal.m_vPoint.z;
+    b1 = m_goal.m_vPoint.y;
+    b0 = m_goal.m_vPoint.x;
+    a3 = m_savedGoal.m_fRange;
+    a2 = m_savedGoal.m_vPoint.z;
+    a1 = m_savedGoal.m_vPoint.y;
+    a0 = m_savedGoal.m_vPoint.x;
     unsigned long long nLiveArea = m_oidGoalArea;
     m_goal.m_vPoint.x = a0;
     m_goal.m_vPoint.y = a1;
@@ -214,7 +235,8 @@ void CPathfindInformation::ResetGridSearchData()
 {
     m_fGridSearchRadius = 700.0f;
     m_nGridStep = 0;
-    __builtin_memset(&m_vGridFrom, 0, sizeof(Vector) * 2);
+    m_vGridFrom = Vector(0.0f, 0.0f, 0.0f);
+    m_vGridTo = Vector(0.0f, 0.0f, 0.0f);
     m_nBestGridLen = 0;
     delete[] m_pBestGridPath;
     m_pBestGridPath = 0;
@@ -241,11 +263,14 @@ void CPathfindInformation::ResetAtEndOfPath()
 {
     m_bGoalWithinReach = 0;
     m_oidStartArea = 0;
-    __builtin_memset(&m_nReserved2, 0, sizeof(m_nReserved2) + sizeof(m_savedGoal.m_vPoint));
-    __builtin_memset(&m_bNewPathRequested, 0, sizeof(m_bNewPathRequested) + sizeof(m_goal.m_vPoint));
+    m_nReserved2 = 0;
+    m_savedGoal.m_vPoint = Vector(0.0f, 0.0f, 0.0f);
     m_oidSavedGoalArea = 0;
+    m_bNewPathRequested = 0;
+    m_goal.m_vPoint = Vector(0.0f, 0.0f, 0.0f);
     m_goal.m_fRange = 0.0f;
-    __builtin_memset(&m_oidGoalArea, 0, sizeof(m_oidGoalArea) + sizeof(m_vStartPoint));
+    m_oidGoalArea = 0;
+    m_vStartPoint = Vector(0.0f, 0.0f, 0.0f);
     ResetInterAreaSearchData();
 }
 
@@ -262,7 +287,8 @@ CPathfindInfoIntraTileSuccessors::CPathfindInfoIntraTileSuccessors()
 void CPathfindInformation::ResetPathPointSearchData()
 {
     m_nBestPathPointLen = 0;
-    __builtin_memset(&m_vCurrentFrom, 0, sizeof(Vector) * 2);
+    m_vCurrentFrom = Vector(0.0f, 0.0f, 0.0f);
+    m_vCurrentTo = Vector(0.0f, 0.0f, 0.0f);
     m_fCurrentRadius = 0.0f;
     if (m_pGridPoints)
         delete[] m_pGridPoints;
@@ -290,8 +316,11 @@ void CPathfindInformation::ResetInterTileSearchData()
     if (m_paInterTileC) delete[] m_paInterTileC;
     if (m_paInterTileD) delete[] m_paInterTileD;
     m_nInterTileCount = 0;
-    __builtin_memset(&m_paInterTileA, 0, sizeof(m_paInterTileA) + sizeof(m_paInterTileB) + sizeof(m_nReserved3));
-    __builtin_memset(&m_paInterTileC, 0, sizeof(m_paInterTileC) + sizeof(m_paInterTileD));
+    m_paInterTileA = 0;
+    m_paInterTileB = 0;
+    m_nReserved3 = 0;
+    m_paInterTileC = 0;
+    m_paInterTileD = 0;
     ResetIntraTileSearchData();
 }
 
@@ -352,9 +381,11 @@ void CPathfindInformation::ResetInterAreaPathSearchData()
         delete[] m_paInterAreaIds;
     if (m_paInterAreaTransitionIds)
         delete[] m_paInterAreaTransitionIds;
-    __builtin_memset(&m_bInterAreaPathFound, 0,
-                     sizeof(m_bInterAreaPathFound) + sizeof(m_bKeepInterAreaRoute) + sizeof(m_nInterAreaCount) +
-                         sizeof(m_paInterAreaIds) + sizeof(m_paInterAreaTransitionIds));
+    m_bInterAreaPathFound = 0;
+    m_bKeepInterAreaRoute = 0;
+    m_nInterAreaCount = 0;
+    m_paInterAreaIds = 0;
+    m_paInterAreaTransitionIds = 0;
     ResetGridSearchData();
     ResetWayPointData();
     ResetInterTileSearchData();
@@ -475,8 +506,8 @@ int CAvoidCreature::FindEntryAndExit(CPathfindInformation* pPathInfo)
             bool bFromCur = DistSq(vFrom, vCur) < 0.001f;
             bool bToCur = DistSq(vTo, vCur) < 0.001f;
             bool bToNext = DistSq(vTo, vNext) < 0.001f;
-            if (static_cast<int>(bFromNext) + static_cast<int>(bFromCur) + static_cast<int>(bToCur) +
-                    static_cast<int>(bToNext) > 1) {
+            if (!(static_cast<int>(bFromNext) + static_cast<int>(bFromCur) + static_cast<int>(bToCur) +
+                    static_cast<int>(bToNext) <= 1)) {
                 if (nTouching == 0) {
                     if (bFromCur || bFromNext) {
                         m_transitExit.m_nPathSegment = i / 2;
@@ -487,7 +518,7 @@ int CAvoidCreature::FindEntryAndExit(CPathfindInformation* pPathInfo)
                         nTouching = 0;
                     }
                 }
-                if (bToCur || bToNext) {
+                if (bToNext || bToCur) {
                     m_transitExit.m_nPathSegment = i / 2;
                     m_transitExit.m_nHexPoint = k;
                     nTouching++;
@@ -567,22 +598,20 @@ int CAvoidCreature::PlotPathAroundCreature(CSWSCreature* pSelf, CSWSCreature* pB
     float fSpace = pBlocker->m_pPathfindInfo->m_fCrePersonalSpace +
                    pSelf->m_pPathfindInfo->m_fCrePersonalSpace + fPlotAroundCreatureAditionalSpace;
     ComputeHexPoints(pBlocker->m_position, pSelf->m_orientation, fSpace);
-    IsPointInHex(Vector(pSelf->m_pPathfindInfo->m_paWayPoints[0],
-                        pSelf->m_pPathfindInfo->m_paWayPoints[1], 0.0f));
-    Vector vPathEnd(pSelf->m_pPathfindInfo->m_paWayPoints[pSelf->m_pPathfindInfo->m_nWayPointFloats - 2],
-                    pSelf->m_pPathfindInfo->m_paWayPoints[pSelf->m_pPathfindInfo->m_nWayPointFloats - 1], 0.0f);
+    float* pWayPoints = pSelf->m_pPathfindInfo->m_paWayPoints;
+    IsPointInHex(Vector(pWayPoints[0], pWayPoints[1], 0.0f));
+    Vector vPathEnd(pWayPoints[pSelf->m_pPathfindInfo->m_nWayPointFloats - 2],
+                    pWayPoints[pSelf->m_pPathfindInfo->m_nWayPointFloats - 1], 0.0f);
     if (IsPointInHex(vPathEnd) != 0) return AVOIDCREATURE_ENDINHEX;
     Vector* pTrial1;
     Vector* pTrial2;
     if (FindEntryAndExit(pSelf->m_pPathfindInfo) == 0) return AVOIDCREATURE_FAILED;
 
-    int bClear1;
-    int bClear2;
     pTrial1 = FindPath(nPoints1);
-    bClear1 = IsPathClear(pSelf->m_objectId, pTrial1, nPoints1, oidAvoid1);
+    bool bClear1 = IsPathClear(pSelf->m_objectId, pTrial1, nPoints1, oidAvoid1);
     m_nSide = (m_nSide == 0);
     pTrial2 = FindPath(nPoints2);
-    bClear2 = IsPathClear(pSelf->m_objectId, pTrial2, nPoints2, oidAvoid2);
+    bool bClear2 = IsPathClear(pSelf->m_objectId, pTrial2, nPoints2, oidAvoid2);
     int nClass1 = 0;
     if (bClear1) {
         nClass1 = 2;
@@ -605,7 +634,7 @@ int CAvoidCreature::PlotPathAroundCreature(CSWSCreature* pSelf, CSWSCreature* pB
     if (nPick == 2) {
         InsertPathSegmentBetween(m_transitEntry.m_nPathSegment, m_transitExit.m_nPathSegment, pTrial2,
                                  nPoints2, pSelf->m_pPathfindInfo);
-        if (m_transitEntry.m_nPathSegment * 2 < pSelf->m_pPathfindInfo->m_nWayPointCursor) {
+        if (pSelf->m_pPathfindInfo->m_nWayPointCursor > m_transitEntry.m_nPathSegment * 2) {
             int nCursor = m_transitEntry.m_nPathSegment * 2;
             if (nCursor < 0) nCursor = 0;
             pSelf->m_pPathfindInfo->m_nWayPointCursor = nCursor;
@@ -626,7 +655,7 @@ int CAvoidCreature::PlotPathAroundCreature(CSWSCreature* pSelf, CSWSCreature* pB
     } else if (nPick == 1) {
         InsertPathSegmentBetween(m_transitEntry.m_nPathSegment, m_transitExit.m_nPathSegment, pTrial1,
                                  nPoints1, pSelf->m_pPathfindInfo);
-        if (m_transitEntry.m_nPathSegment * 2 < pSelf->m_pPathfindInfo->m_nWayPointCursor) {
+        if (pSelf->m_pPathfindInfo->m_nWayPointCursor > m_transitEntry.m_nPathSegment * 2) {
             int nCursor = m_transitEntry.m_nPathSegment * 2;
             if (nCursor < 0) nCursor = 0;
             pSelf->m_pPathfindInfo->m_nWayPointCursor = nCursor;
@@ -747,11 +776,11 @@ Vector* CAvoidCreature::FindPath_Right(int& n)
 int CAvoidCreature::SideClearOfObstructions(unsigned long long oid, const Vector& a,
                                             const Vector& b, unsigned long long& oidOut)
 {
-    CWalkHitInfo hitInfo;
     oidOut = OBJECT_INVALID;
+    CWalkHitInfo hitInfo;
+    hitInfo.m_hitType = 0;
     hitInfo.m_hitSubType = 0;
     hitInfo.m_hitObjectId = OBJECT_INVALID;
-    __builtin_memset(&hitInfo, 0, __builtin_offsetof(CWalkHitInfo, m_hitObjectId));
     int nResult;
     CSWSCreature* pCreature = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oid);
     if (pCreature == 0) {

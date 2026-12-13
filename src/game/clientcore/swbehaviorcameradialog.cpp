@@ -165,6 +165,8 @@ void CSWBehaviorCameraDialog::GetCameraParameters(unsigned int nType, unsigned i
                                                   Vector vA, Vector vB,
                                                   Vector& vOut, Quaternion& qOut)
 {
+    float fHookZMag;
+    float fTargetZMag;
     Vector vDir(0.0f, 0.0f, 0.0f);
 
     if (equal(vA, vB)) {
@@ -175,11 +177,9 @@ void CSWBehaviorCameraDialog::GetCameraParameters(unsigned int nType, unsigned i
     float fFocusDef;
     float fDistDef;
     float fYawDef = 30.0f;
-    float fHookZMag;
-    float fTargetZMag;
-    float fExtraZMag;
     float fOutZMag;
-    if (nType == 3) {
+    float fExtraZMag;
+    if (!(nType != 3)) {
         fTargetZMag = 0.0f;
         fFocusDef = 0.5f;
         fDistDef = 1.5f;
@@ -233,11 +233,11 @@ void CSWBehaviorCameraDialog::GetCameraParameters(unsigned int nType, unsigned i
                 fZOff = m_fPullBackRange;
             float fZAdj = fZOff * 0.2f;
             fBaseZ = fBaseZ - fZAdj;
-            vDir = normalize(vDir);
+            Vector vDirN = normalize(vDir);
             float fScale = fZOff + 0.5f;
-            vOut.x = vBase.x - vDir.x * fScale;
-            vOut.y = vBase.y - vDir.y * fScale;
-            vOut.z = (fBaseZ - vDir.z * fScale) + 0.0f + m_fCamHeightOffset;
+            vOut.x = vBase.x - vDirN.x * fScale;
+            vOut.y = vBase.y - vDirN.y * fScale;
+            vOut.z = (fBaseZ - vDirN.z * fScale) + 0.0f + m_fCamHeightOffset;
             vOut.z = fZAdj + vOut.z;
         } else {
             Vector vDelta(vB.x - vA.x, vB.y - vA.y, vB.z - vA.z);
@@ -273,8 +273,8 @@ void CSWBehaviorCameraDialog::GetCameraParameters(unsigned int nType, unsigned i
                 vOut = Vector(vBase.x - f0, vBase.y - f1, fBaseZ - f2);
             } else if (nType == 3) {
                 float fSx = fDist * vDir.x;
-                float fSy = fDist * vDir.y;
                 float fSz = fDist * vDir.z;
+                float fSy = fDist * vDir.y;
                 vOut = Vector(vBase.x - fSx, vBase.y - fSy, fBaseZ - fSz);
             }
             vOut.z = fAccum + vOut.z;
@@ -293,21 +293,21 @@ void CSWBehaviorCameraDialog::GetCameraParameters(unsigned int nType, unsigned i
             Quaternion q = YawPitchRoll(fAngle, 0.0f, 0.0f);
             vDir = RotateByQuaternion(Vector(vA.x - vB.x, vA.y - vB.y, vA.z - vB.z), q);
             vDir = normalize(vDir);
-            vDir = normalize(vDir);
-            vOut.x = vBase.x + vDir.x * -0.5f;
-            vOut.y = vBase.y + vDir.y * -0.5f;
-            vOut.z = (fBaseZ + vDir.z * -0.5f) + 0.0f + m_fCamHeightOffset;
+            Vector vDirN = normalize(vDir);
+            vOut.x = vBase.x + vDirN.x * -0.5f;
+            vOut.y = vBase.y + vDirN.y * -0.5f;
+            vOut.z = (fBaseZ + vDirN.z * -0.5f) + 0.0f + m_fCamHeightOffset;
         } else {
             Vector vDelta(vB.x - vA.x, vB.y - vA.y, vB.z - vA.z);
             float fMag = magnitude(vDelta);
             float fHookM = fHookZMag * fMag;
             float fTargetM = fTargetZMag * fMag;
-            float fExtraM = fExtraZMag * fMag;
             float fOutM = fOutZMag * fMag;
+            float fExtraM = fExtraZMag * fMag;
             float fCamHeightOffset = m_fCamHeightOffset;
             float fTarHeightOffset = m_fTarHeightOffset;
-            float fExtraZ = fExtraM + fTarHeightOffset;
             float fVbZ = fTargetM + (fTargetZ + vB.z);
+            float fExtraZ = fExtraM + fTarHeightOffset;
             vA.z = fHookM + (fHookZ + vA.z);
             vB.z = fVbZ;
             float fBaseX = vB.x + fFocus * (vA.x - vB.x);
@@ -394,34 +394,22 @@ int CSWBehaviorCameraDialog::GetSideUnobstructed()
     Vector vPart(0.0f, 0.0f, 0.0f);
     Quaternion qPart(1.0f, 0.0f, 0.0f, 0.0f);
 
-    Vector vHook = m_pShotHook.m_pObject->GetPosition();
-    Vector vTarget = m_pShotTarget.m_pObject->GetPosition();
+    Vector vHookPos = m_pShotHook.m_pObject->GetPosition();
+    Vector vTargetPos = m_pShotTarget.m_pObject->GetPosition();
+    vHookPos.z += 0.1f;
+    vTargetPos.z += 0.1f;
     float fHookAdj = m_fHookHeadHeight;
     float fTargetAdj = m_fTargetHeadHeight;
-    float fHookZ = vHook.z + 0.1f;
-    float fTargetZ = vTarget.z + 0.1f;
-
-    Vector vHookPos = vHook;
-    Vector vTargetPos = vTarget;
-    if (m_nParam != 0) {
-        vHookPos.z = fHookZ;
-        vTargetPos.z = fTargetZ;
-    } else {
+    Vector vMid = vHookPos + (vTargetPos - vHookPos) * 0.5f;
+    vMid.z += fHookAdj + (fHookAdj - fTargetAdj) * 0.5f;
+    if (m_nParam == 0) {
+        vHookPos.z += fHookAdj;
+        vTargetPos.z += fTargetAdj;
         if (m_pShotHook.m_pObject->GetPartPosition(const_cast<char*>("CAMERAHOOK"), &vPart, &qPart) != 0)
             vHookPos = vPart;
-        else
-            vHookPos.z = fHookZ + fHookAdj;
         if (m_pShotTarget.m_pObject->GetPartPosition(const_cast<char*>("CAMERAHOOK"), &vPart, &qPart) != 0)
             vTargetPos = vPart;
-        else
-            vTargetPos.z = fTargetZ + fTargetAdj;
     }
-
-    Vector vMid;
-    vMid.x = vHook.x + (vTarget.x - vHook.x) * 0.5f;
-    vMid.y = vHook.y + (vTarget.y - vHook.y) * 0.5f;
-    vMid.z = (fHookZ + (fTargetZ - fHookZ) * 0.5f) +
-             (fHookAdj + (fHookAdj - fTargetAdj) * 0.5f);
 
     Vector vDir(0.0f, 0.0f, 0.0f); // GetCameraParameters' framing direction out-param
     Vector vOut(0.0f, 0.0f, 0.0f); // the probe's hit point out-param
@@ -601,24 +589,19 @@ void CSWBehaviorCameraDialog::SetShot(unsigned long long a, unsigned long long b
     vTargetPos.z += 0.1f;
     float fHookHeadHeight = m_fHookHeadHeight;
     float fTargetHeadHeight = m_fTargetHeadHeight;
-    Vector vMid;
-    vMid.x = vHookPos.x + (vTargetPos.x - vHookPos.x) * 0.5f;
-    vMid.y = vHookPos.y + (vTargetPos.y - vHookPos.y) * 0.5f;
-    vMid.z = (vHookPos.z + (vTargetPos.z - vHookPos.z) * 0.5f) +
-             (fHookHeadHeight + (fHookHeadHeight - fTargetHeadHeight) * 0.5f);
+    Vector vMid = vHookPos + (vTargetPos - vHookPos) * 0.5f;
+    vMid.z += fHookHeadHeight + (fHookHeadHeight - fTargetHeadHeight) * 0.5f;
 
     if (m_nParam != 0) {
         GetCameraParameters(nType, nSide, m_pShotHook.m_pObject->GetPosition(),
                             m_pShotTarget.m_pObject->GetPosition(), vDir, qRot);
     } else {
+        vHookPos.z += fHookHeadHeight;
+        vTargetPos.z += fTargetHeadHeight;
         if (m_pShotHook.m_pObject->GetPartPosition(const_cast<char*>("CAMERAHOOK"), &vPart, &qPart) != 0)
             vHookPos = vPart;
-        else
-            vHookPos.z += fHookHeadHeight;
         if (m_pShotTarget.m_pObject->GetPartPosition(const_cast<char*>("CAMERAHOOK"), &vPart, &qPart) != 0)
             vTargetPos = vPart;
-        else
-            vTargetPos.z += fTargetHeadHeight;
         GetCameraParameters(nType, nSide, vHookPos, vTargetPos, vDir, qRot);
     }
 

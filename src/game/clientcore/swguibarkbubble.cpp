@@ -334,7 +334,6 @@ void CSWGuiBarkBubble::StopBark(int a)
 
 // The bubble fades while it is still up, and the panel-state handling below runs only on the
 // not-drawn path.
-// EFFECTIVE: length-exact; the orig tests the width clamp as the sign of the difference (`cmp; b.pl`, splits only on overflow) and swaps two registers in the inset arm.
 void CSWGuiBarkBubble::Draw(float fAlpha)
 {
     int i;
@@ -426,19 +425,22 @@ void CSWGuiBarkBubble::Draw(float fAlpha)
     int nScreenWidth = m_pGuiManager->m_nScreenWidth;
     m_pGuiManager->GetSafeMargin(nMarginX, nMarginY);
     int nMaxW = nScreenWidth - nMarginX * 2 - extent.x;
-    if (nMaxW < extent.w)
+    int nSlack = static_cast<unsigned int>(nMaxW) - extent.w;
+    if (nSlack < 0)
         extent.w = nMaxW;
 
     // Keep the bubble inside the screen's horizontal safe-area insets.
     if (g_pAppManager->m_pClientExoApp->GetSWGuiManager() != 0)
     {
         CSWGuiManager* pGuiMgr = g_pAppManager->m_pClientExoApp->GetSWGuiManager();
-        float fInset = static_cast<float>(static_cast<unsigned int>(pGuiMgr->m_nUIEdgeInset));
-        float fX = static_cast<float>(extent.x);
+        float fInset;
+        float fX;
+        fInset = static_cast<float>(static_cast<unsigned int>(pGuiMgr->m_nUIEdgeInset));
+        fX = static_cast<float>(extent.x);
         float fDelta;
         if (fX < fInset)
             fDelta = fInset - fX;
-        else if (static_cast<float>(pGuiMgr->m_nScreenWidth) - fInset < static_cast<float>(extent.x + extent.w))
+        else if (static_cast<float>(extent.x + extent.w) > static_cast<float>(pGuiMgr->m_nScreenWidth) - fInset)
             fDelta = -(fInset - static_cast<float>(pGuiMgr->m_nScreenWidth - (extent.x + extent.w)));
         else
             fDelta = 0.0f;

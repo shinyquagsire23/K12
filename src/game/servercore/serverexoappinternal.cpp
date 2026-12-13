@@ -64,14 +64,19 @@ extern unsigned char g_nClientServerMode;
 // GetLocalTime's SYSTEMTIME as eight words: the fields are never read, and the array form occupies
 // the stack protector's array slots.
 #include "port/win32api.h"
+#include "Win32Find.h"
 struct SystemTimeWords { unsigned short w[8]; };
 static inline void GetLocalTime(SystemTimeWords* pTime)
 {
     GetLocalTime(reinterpret_cast<SYSTEMTIME*>(pTime));
 }
-static inline void SystemTimeToFileTime(const SystemTimeWords* pSystemTime, uint64_ll_t* pFileTime)
+static inline void SystemTimeToFileTime(const SystemTimeWords* pSystemTime, _FILETIME* pFileTime)
 {
+#if defined(_WIN32)
+    SystemTimeToFileTime(reinterpret_cast<const SYSTEMTIME*>(pSystemTime), reinterpret_cast<uint64_ll_t*>(pFileTime));
+#else
     SystemTimeToFileTime(reinterpret_cast<const SYSTEMTIME*>(pSystemTime), pFileTime);
+#endif
 }
 
 #if KOTOR1  // K1 builds paths with std::string
@@ -264,8 +269,8 @@ void CServerExoAppInternal::ClearAreaCache()
 
 void CServerExoAppInternal::StartShutdownTimer(uint64_ll_t a, uint64_ll_t b)
 {
-    m_nShutdownTimeRemaining = b;
     m_nShutdownLastTick = a;
+    m_nShutdownTimeRemaining = b;
 }
 
 void CServerExoAppInternal::SetMoveToWorldTime(unsigned int a, unsigned char b, unsigned char c, unsigned char d,
@@ -329,7 +334,7 @@ void CServerExoAppInternal::SetPauseState(unsigned char a, int b)
         m_pauseFlags = flags | a;
         static_cast<CWorldTimer*>(m_pWorldTimer)->PauseWorldTimer();
         if (m_pauseFlags & 2)
-            static_cast<CWorldTimer*>(m_pTimestopTimer)->PauseWorldTimer();
+            m_pTimestopTimer->PauseWorldTimer();
         pMsg->SendServerToPlayerModule_SetPauseState(a, 1);
     }
     else
@@ -339,35 +344,35 @@ void CServerExoAppInternal::SetPauseState(unsigned char a, int b)
         {
             m_pPauseTimer->PauseWorldTimer();
             ReprocessExclusionListActions(2);
-            m_pPauseTimer->ResetTimer(static_cast<CWorldTimer*>(m_pTimestopTimer));
+            m_pPauseTimer->ResetTimer(m_pTimestopTimer);
             m_pPauseTimer->SetSnapshotTime();
-            static_cast<CWorldTimer*>(m_pTimestopTimer)->SetSnapshotTime();
+            m_pTimestopTimer->SetSnapshotTime();
             m_pPauseTimer->ResetLastSnapshotTime();
-            static_cast<CWorldTimer*>(m_pTimestopTimer)->ResetLastSnapshotTime();
+            m_pTimestopTimer->ResetLastSnapshotTime();
             if ((m_pauseFlags & 3) != 1)
             {
                 static_cast<CWorldTimer*>(m_pWorldTimer)->SetSnapshotTime();
                 m_pWorldTimer->ResetLastSnapshotTime();
                 static_cast<CWorldTimer*>(m_pWorldTimer)->UnpauseWorldTimer();
             }
-            static_cast<CWorldTimer*>(m_pTimestopTimer)->UnpauseWorldTimer();
+            m_pTimestopTimer->UnpauseWorldTimer();
             m_pPauseTimer->UnpauseWorldTimer();
         }
         else if (a == 1)
         {
-            static_cast<CWorldTimer*>(m_pTimestopTimer)->PauseWorldTimer();
+            m_pTimestopTimer->PauseWorldTimer();
             m_pPauseTimer->PauseWorldTimer();
             ReprocessExclusionListActions(1);
-            static_cast<CWorldTimer*>(m_pTimestopTimer)->ResetTimer(static_cast<CWorldTimer*>(m_pWorldTimer));
+            m_pTimestopTimer->ResetTimer(static_cast<CWorldTimer*>(m_pWorldTimer));
             m_pPauseTimer->ResetTimer(static_cast<CWorldTimer*>(m_pWorldTimer));
             static_cast<CWorldTimer*>(m_pWorldTimer)->SetSnapshotTime();
-            static_cast<CWorldTimer*>(m_pTimestopTimer)->SetSnapshotTime();
+            m_pTimestopTimer->SetSnapshotTime();
             m_pPauseTimer->SetSnapshotTime();
             m_pPauseTimer->ResetLastSnapshotTime();
-            static_cast<CWorldTimer*>(m_pTimestopTimer)->ResetLastSnapshotTime();
+            m_pTimestopTimer->ResetLastSnapshotTime();
             m_pWorldTimer->ResetLastSnapshotTime();
             static_cast<CWorldTimer*>(m_pWorldTimer)->UnpauseWorldTimer();
-            static_cast<CWorldTimer*>(m_pTimestopTimer)->UnpauseWorldTimer();
+            m_pTimestopTimer->UnpauseWorldTimer();
             m_pPauseTimer->UnpauseWorldTimer();
         }
         pMsg->SendServerToPlayerModule_SetPauseState(a, b);
@@ -1093,10 +1098,10 @@ unsigned int CServerExoAppInternal::GetPlayerIDByGameObjectID(unsigned long long
 uint64_ll_t CServerExoAppInternal::GetSystemTimeAsDWORD64()
 {
     SystemTimeWords st;
-    uint64_ll_t ft;
+    _FILETIME ft;
     GetLocalTime(&st);
     SystemTimeToFileTime(&st, &ft);
-    return ft;
+    return (static_cast<uint64_ll_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
 }
 
 unsigned long long CServerExoAppInternal::GetPlayerCreatureId()
@@ -1755,21 +1760,21 @@ int CServerExoAppInternal::CopyModuleToCurrentGame(const CExoString& src, const 
     if (pIn == 0)
         pIn = SDL_RWFromFile(sSrc.c_str(), "rb");
     pOut = SDL_RWFromFile(sDst.c_str(), "wb");
-    if (pIn != 0 && pOut != 0)
-    {
-        while ((n = static_cast<unsigned int>(SDL_RWread(pIn, buf, 1, sizeof(buf)))) != 0)
-            SDL_RWwrite(pOut, buf, 1, n);
-        SDL_RWclose(pIn);
-        SDL_RWclose(pOut);
-        result = 1;
-    }
-    else
+    if (!(pIn != 0 && pOut != 0))
     {
         if (pIn != 0)
             SDL_RWclose(pIn);
         if (pOut != 0)
             SDL_RWclose(pOut);
         result = 0;
+    }
+    else
+    {
+        while ((n = static_cast<unsigned int>(SDL_RWread(pIn, buf, 1, sizeof(buf)))) != 0)
+            SDL_RWwrite(pOut, buf, 1, n);
+        SDL_RWclose(pIn);
+        SDL_RWclose(pOut);
+        result = 1;
     }
     return result;
 }
@@ -1819,45 +1824,44 @@ inline void CServerExoAppInternal::SetEstimatedSaveSize(const CExoString&, unsig
     }
 
     int count = static_cast<int>(fileList.m_count);
-    if (count == 0)
+    if (count != 0)
     {
-        m_maxSaveDirectorySize = SAVE_DIRECTORY_SIZE_DEFAULT;
-        return;
-    }
-
-    CExoString name;
-    CExoString path;
-    CExoString ext;
-    unsigned int total = 0;
-    for (i = 0; i < count; i++)
-    {
-        name = fileList.m_pArray[i];
-
+        CExoString name;
+        CExoString path;
+        CExoString ext;
+        unsigned int total = 0;
+        for (i = 0; i < count; i++)
         {
-            CExoString prefix("GAMEINPROGRESS:");
+            name = fileList.m_pArray[i];
+
+            {
+                CExoString prefix("GAMEINPROGRESS:");
 #if KOTOR1  // K1 calls GetLength()
-            CExoString base = name.Left(name.GetLength() - 4);
+                CExoString base = name.Left(name.GetLength() - 4);
 #else
-            int len = name.GetLength();
-            CExoString base = name.Left(len - 4);
+                int len = name.GetLength();
+                CExoString base = name.Left(len - 4);
 #endif
-            path = prefix + base;
+                path = prefix + base;
+            }
+
+            ext = name.Right(3);
+            unsigned short resType = g_pExoBase->GetResTypeFromExtension(ext);
+
+            CExoFile file(path, resType, CExoString("rb"));
+            if (!(file.FileOpened() == 0))
+                total += file.GetSize();
+            else
+                total += SAVE_FILE_SIZE_ESTIMATE;
         }
 
-        ext = name.Right(3);
-        unsigned short resType = g_pExoBase->GetResTypeFromExtension(ext);
-
-        CExoFile file(path, resType, CExoString("rb"));
-        if (file.FileOpened())
-            total += file.GetSize();
-        else
+        if (nFileType != RESTYPE_SAV && nFileType != RESTYPE_RSV)
             total += SAVE_FILE_SIZE_ESTIMATE;
+
+        m_maxSaveDirectorySize = total * 10 / 9;
+        return;
     }
-
-    if (nFileType != RESTYPE_SAV && nFileType != RESTYPE_RSV)
-        total += SAVE_FILE_SIZE_ESTIMATE;
-
-    m_maxSaveDirectorySize = total * 10 / 9;
+    m_maxSaveDirectorySize = SAVE_DIRECTORY_SIZE_DEFAULT;
 }
 
 CSWSModule* CServerExoAppInternal::GetModule()
@@ -2061,6 +2065,7 @@ int CServerExoAppInternal::UnloadModule()
     CSWSModule* pModule = GetModule();
 
     CSWSMessage* pMessage = g_pAppManager->m_pServerExoApp->GetSWSMessage();
+    CExoLinkedListNode* pNode;
     if (g_pAppManager->m_pClientExoApp != 0 && g_pAppManager->m_pClientExoApp->GetSoundPausedByCombat() != 0)
         g_pExoSound->SetSoundMode(CExoSound::CEXOSOUND_MODE_GENERIC, 0);
 
@@ -2073,7 +2078,7 @@ int CServerExoAppInternal::UnloadModule()
     delete m_exclusionList2;
     m_exclusionList2 = new CExoLinkedList<unsigned long long>;
 
-    CExoLinkedListNode* pNode = m_pPlayerList->m_pInternal->m_pHead;
+    pNode = m_pPlayerList->m_pInternal->m_pHead;
     if (pNode != 0)
     {
         unsigned long long invalidAreaId = OBJECT_INVALID;
@@ -2190,9 +2195,7 @@ int CServerExoAppInternal::DebugValidatePath(unsigned long long objectId, int wh
         if (pPoints != 0)
         {
             Vector cur;
-            cur.x = pPoints[0];
-            cur.y = pPoints[1];
-            cur.z = 0.0f;
+            cur = Vector(pPoints[0], pPoints[1], 0.0f);
 #if KOTOR1  // K1 has no room-hint cache
             int roomHint = -1;
             cur.z = pArea->ComputeHeight(cur, 1, 0);
@@ -2212,9 +2215,7 @@ int CServerExoAppInternal::DebugValidatePath(unsigned long long objectId, int wh
             int i = 2;
             while (count > i)
             {
-                cur.x = p[0];
-                cur.y = p[1];
-                cur.z = 0.0f;
+                cur = Vector(p[0], p[1], 0.0f);
                 cur.z = pArea->ComputeHeight(cur, 1, 0, &roomHint);
 #if KOTOR1
                 bool posOk = DebugValidatePath_Point(pArea, cur) != 0;
@@ -2300,7 +2301,11 @@ void* CServerExoAppInternal::GetClientObjectByPlayerId(unsigned int playerId, un
 int CServerExoAppInternal::IncludeModuleInSave(const CExoString& moduleName)
 {
     C2DA* pC2da = new C2DA(CResRef("modulesave"), 0);
-    if (pC2da->Load2DArray() != 0)
+    if (pC2da->Load2DArray() == 0)
+    {
+        delete pC2da;
+    }
+    else
     {
         int value;
         int found;
@@ -2312,20 +2317,16 @@ int CServerExoAppInternal::IncludeModuleInSave(const CExoString& moduleName)
         if (found != 0)
             return value != 0;
     }
-    else
-    {
-        delete pC2da;
-    }
     return 1;
 }
 
 int CServerExoAppInternal::StoreCurrentModule()
 {
+    int included;
     CSWSModule* pModule = GetModule();
     if (pModule == 0)
         return 1;
 
-    int included;
     {
         CExoString resourceName = pModule->GetModuleResourceName();
         included = IncludeModuleInSave(resourceName);
@@ -2384,9 +2385,10 @@ int CServerExoAppInternal::UpdateShutdownTimer(uint64_ll_t now)
 void CServerExoAppInternal::Shutdown(int a, int b)
 {
     unsigned int flag = m_pServerInfo->m_bWarnPlayersOnShutdown;
+    CExoLinkedListNode* pos;
     m_aShutdownPlayerIds.SetSize(0);
 
-    CExoLinkedListNode* pos = m_pPlayerList->GetHeadPos();
+    pos = m_pPlayerList->GetHeadPos();
     bool graceful = flag != 0 && a != 0;
 
     if (graceful)
@@ -2712,14 +2714,14 @@ void CServerExoAppInternal::StopServices()
     {
         m_pNetLayer->EndServerMode();
         m_pNetLayer->ShutDown();
+        CNetLayer* pNetLayer = m_pNetLayer;
+        if (pNetLayer != 0)
+        {
+            pNetLayer->~CNetLayer();
+            operator delete(pNetLayer);
+        }
+        m_pNetLayer = 0;
     }
-    CNetLayer* pNetLayer = m_pNetLayer;
-    if (pNetLayer != 0)
-    {
-        pNetLayer->~CNetLayer();
-        operator delete(pNetLayer);
-    }
-    m_pNetLayer = 0;
 
     CVirtualMachine* pVirtualMachine = g_pVirtualMachine;
     if (pVirtualMachine != 0)
@@ -2790,7 +2792,7 @@ void CServerExoAppInternal::StopServices()
         m_pWorldTimer = 0;
     }
 
-    CWorldTimer* pTimestopTimer = static_cast<CWorldTimer*>(m_pTimestopTimer);
+    CWorldTimer* pTimestopTimer = m_pTimestopTimer;
     if (pTimestopTimer != 0)
     {
         pTimestopTimer->~CWorldTimer();
@@ -2851,8 +2853,8 @@ CSWSArea* CServerExoAppInternal::GetAreaByGameObjectID(unsigned long long id)
     if (m_areaCacheId != id)
     {
 #if defined(_MSC_VER) || !defined(__SIZEOF_INT128__)
-        m_areaCacheId = OBJECT_INVALID;
         m_pCachedArea = 0;
+        m_areaCacheId = OBJECT_INVALID;
 #else
         // raw-offset: the id / pointer pair is cleared as one 16-byte store (two typed stores schedule differently)
     *reinterpret_cast<unsigned __int128*>(&m_areaCacheId) = OBJECT_INVALID;
@@ -3321,12 +3323,7 @@ int CServerExoAppInternal::LoadCharacterFinish(CSWSPlayer* pPlayer, int a)
     pEvent1->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_PLAYER_ENTER;
 
     CScriptEvent* pEvent2;
-    if (pPlayer->GetGameObject() == 0)
-    {
-        pEvent1->SetObjectID(0, OBJECT_INVALID);
-        pEvent2 = 0;
-    }
-    else
+    if (pPlayer->GetGameObject() != 0)
     {
         if (pPlayer->GetGameObject()->AsSWSCreature()->GetDead() == 1
             || pPlayer->GetGameObject()->AsSWSCreature()->GetDeadTemp() == 1)
@@ -3360,6 +3357,11 @@ int CServerExoAppInternal::LoadCharacterFinish(CSWSPlayer* pPlayer, int a)
             }
             pList->GetNext(pNode);
         }
+    }
+    else
+    {
+        pEvent1->SetObjectID(0, OBJECT_INVALID);
+        pEvent2 = 0;
     }
 
     if (pModule == 0)
@@ -3847,9 +3849,10 @@ int CServerExoAppInternal::MainLoop()
 
                     if (m_aCharListRequests.m_count != 0)
                     {
+                        CSWSPlayer* pPlayer;
                         for (i = 0; i < m_aCharListRequests.m_count; i++)
                         {
-                            CSWSPlayer* pPlayer = static_cast<CSWSPlayer*>(GetClientObjectByPlayerId(m_aCharListRequests[static_cast<int>(i)], 0));
+                            pPlayer = static_cast<CSWSPlayer*>(GetClientObjectByPlayerId(m_aCharListRequests[static_cast<int>(i)], 0));
                             if (pPlayer != 0)
                                 m_pSWSMessage->SendServerToPlayerCharList(pPlayer);
                         }
@@ -3885,7 +3888,7 @@ int CServerExoAppInternal::MainLoop()
             pauseFlags = m_pauseFlags;
         }
         if (((pauseFlags >> 1) & 1) == 0)
-            static_cast<CWorldTimer*>(m_pTimestopTimer)->SetSnapshotTime();
+            m_pTimestopTimer->SetSnapshotTime();
         m_pPauseTimer->SetSnapshotTime();
     }
 
@@ -4688,8 +4691,8 @@ void CServerExoAppInternal::DoPCAutosave(const CExoString& moduleName, C2DA* p2d
     }
 
     CExoString areaName;
+    int strRef;
     {
-        int strRef;
         if (p2da->GetINTEntry(moduleName, CExoString("AreaName"), &strRef) != 0)
             areaName = g_pTlkTable->GetSimpleString(static_cast<uint64_t>(strRef));
     }
