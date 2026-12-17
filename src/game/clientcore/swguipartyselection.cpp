@@ -58,13 +58,13 @@ void CSWGuiPartySelectionButton::SetSelected(int bSelected)
     if (bSelected)
     {
         m_border.m_params.m_fAlpha = 1.0f;
-        m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_GREEN);
-        m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_GREEN);
+        m_border.m_params.m_color = CGuiInGame::COLOR_GREEN;
+        m_borderHilight.m_params.m_color = CGuiInGame::COLOR_GREEN;
     }
     else
     {
         m_border.m_params.m_fAlpha = 0.0f;
-        m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+        m_borderHilight.m_params.m_color = CGuiInGame::COLOR_YELLOW;
     }
     m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
 }
@@ -76,14 +76,14 @@ void CSWGuiPartySelectionButton::SetSelected(int bSelected)
 
     if (bSelected)
     {
-        m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_TEXT);
-        m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_HIGHLIGHT);
+        m_border.m_params.m_color = CGuiInGame::DISABLED_TEXT;
+        m_borderHilight.m_params.m_color = CGuiInGame::COLOR_NEW_HIGHLIGHT;
         m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
     }
     else
     {
-        m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
-        m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_TEXT);
+        m_border.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
+        m_borderHilight.m_params.m_color = CGuiInGame::COLOR_NEW_TEXT;
         m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
     }
 }
@@ -124,7 +124,7 @@ CSWGuiPartySelection::CSWGuiPartySelection(CSWGuiManager* pGuiManager)
 
         pData->m_button.m_tail.m_nUserData = reinterpret_cast<unsigned long long>(pData);
         pData->m_button.m_borderHilight.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+            CGuiInGame::COLOR_YELLOW;
         pData->m_button.m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
 
         pData->m_bForced = 0;
@@ -197,7 +197,7 @@ CSWGuiPartySelection::CSWGuiPartySelection(CSWGuiManager* pGuiManager)
 
         pData->m_button.m_tail.m_nUserData = reinterpret_cast<unsigned long long>(pData);
         pData->m_button.m_borderHilight.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_HIGHLIGHT);
+            CGuiInGame::COLOR_NEW_HIGHLIGHT;
         pData->m_button.m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
 
         pData->m_bForced = 0;
@@ -609,12 +609,12 @@ void CSWGuiPartySelection::OnPanelAdded()
     if (!(m_bHasForcedNPC == 0 && m_bFromScript == 0))
     {
         m_btnBack.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
-        m_btnBack.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+        m_btnBack.m_border.m_params.m_color = CGuiInGame::DISABLED_ICON_COLOR;
     }
     else
     {
         m_btnBack.m_text.m_params.SetColor(CGuiInGame::COLOR_BLUE);
-        m_btnBack.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::ENABLED_ICON_COLOR);
+        m_btnBack.m_border.m_params.m_color = CGuiInGame::ENABLED_ICON_COLOR;
     }
 
     m_nSelectedCount = m_bHasForcedNPC ? 0 : pTable->m_nNumPartyMembers;
@@ -749,12 +749,12 @@ void CSWGuiPartySelection::OnPanelAdded()
     if (!((m_bHasForcedNPC == 0 && m_bFromScript == 0) || m_bAllowCancel != 0))
     {
         m_btnBack.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_GREEN);
-        m_btnBack.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_TEXT);
+        m_btnBack.m_border.m_params.m_color = CGuiInGame::DISABLED_TEXT;
     }
     else
     {
         m_btnBack.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
-        m_btnBack.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+        m_btnBack.m_border.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
     }
 
     m_nSelectedCount = m_bHasForcedNPC ? 0 : pTable->m_nNumPartyMembers;
@@ -1046,7 +1046,13 @@ void CSWGuiPartySelection::HandleInputEvent(int type, int val)
 
             // With a sub-panel or a forced member and cancel not allowed, accept only
             // re-arms the confirmation box; otherwise it commits.
-            if ((m_bFromScript != 0 || m_bHasForcedNPC != 0) && m_bAllowCancel == 0)
+            if ((m_bFromScript == 0 && m_bHasForcedNPC == 0) || m_bAllowCancel != 0)
+            {
+                for (i = 0; i < 12; i++)
+                    m_aPartyData[i].m_button.SetSelected(m_aPartyData[i].m_nPartyIndex != -1);
+                AcceptParty(1);
+            }
+            else
             {
                 CSWGuiMessageBox* pBox =
                     g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
@@ -1054,12 +1060,6 @@ void CSWGuiPartySelection::HandleInputEvent(int type, int val)
                 pBox->SetCallback(0, 0, 0);
                 pBox->SetMessage(STRREF_CANNOT_CANCEL_PARTY_SELECTION);
                 m_pGuiManager->AddPanel(pBox, 1, 1);
-            }
-            else
-            {
-                for (i = 0; i < 12; i++)
-                    m_aPartyData[i].m_button.SetSelected(m_aPartyData[i].m_nPartyIndex != -1);
-                AcceptParty(1);
             }
             break;
 
@@ -1650,13 +1650,13 @@ void CSWGuiPartySelection::SetAddRemoveLabel(int bAdd)
     {
         m_btnAccept.m_text.m_params.SetColor(CGuiInGame::COLOR_BLUE);
         m_btnAccept.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::ENABLED_ICON_COLOR);
+            CGuiInGame::ENABLED_ICON_COLOR;
     }
     else
     {
         m_btnAccept.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
         m_btnAccept.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+            CGuiInGame::DISABLED_ICON_COLOR;
     }
 
     IosAddButtonIcon(&m_btnAccept, 'x');
@@ -1665,13 +1665,13 @@ void CSWGuiPartySelection::SetAddRemoveLabel(int bAdd)
     {
         m_btnAccept.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
         m_btnAccept.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+            CGuiInGame::COLOR_NEW_GREEN;
     }
     else
     {
         m_btnAccept.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_GREEN);
         m_btnAccept.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_TEXT);
+            CGuiInGame::DISABLED_TEXT;
     }
 
     AspyrAddButtonIcon(&m_btnAccept, 'a');

@@ -265,17 +265,11 @@ void CSWGuiControl::HandleRMouseDown()
 void CSWGuiControl::HandleLMouseUp()
 {
     CSWGuiControl* pCaptured = g_pGuiMan->m_pMouseOverControl;
-    if (pCaptured) {
-        CSWGuiControl* pMatch = pCaptured;
-        if (pCaptured != this) {
-            pMatch = pCaptured->GetSelectableParent();
-        }
-        if (pMatch == this) {
-            if (g_pGuiMan->m_nMouseStateFlags & 1)
-                HandleInputEvent(SWGUIEVENT_DOUBLE_CLICK, 1);
-            if (m_tail.bEnabled)
-                HandleInputEvent(INPUTEVENT_GUI_A, 1);
-        }
+    if (pCaptured && (pCaptured == this || pCaptured->GetSelectableParent() == this)) {
+        if (g_pGuiMan->m_nMouseStateFlags & 1)
+            HandleInputEvent(SWGUIEVENT_DOUBLE_CLICK, 1);
+        if (m_tail.bEnabled)
+            HandleInputEvent(INPUTEVENT_GUI_A, 1);
     }
     g_pGuiMan->ReleaseMouse(this);
     HandleLoseMouseFocus();
@@ -324,24 +318,30 @@ void CSWGuiNavigable::HandleInputEvent(int type, int val)
                 break;
             }
             if (!pCur)
-                break;
-            if (pCur == this)
-                break;
+                goto done;
 #if KOTOR1  // K1: the walk stops only on a control that is enabled and visible
-            if (pCur->m_tail.bEnabled && pCur->m_tail.bVisible)
+            if (pCur->m_tail.bEnabled) {
+                if (pCur->m_tail.bVisible)
+                    break;
+                if (pCur == this)
+                    break;
+            } else if (pCur == this)
                 break;
 #else
+            if (pCur == this)
+                break;
             if (pCur->m_tail.bEnabled)
                 break;
 #endif
         }
 #if KOTOR1  // K1: the landing control is re-tested before it is activated
-        if (pCur && m_pContainer && pCur->m_tail.bEnabled && pCur != this && pCur->m_tail.bVisible)
+        if (pCur && pCur->m_tail.bEnabled && pCur != this && m_pContainer && pCur->m_tail.bVisible)
 #else
-        if (pCur && pCur != this && m_pContainer)
+        if (pCur && m_pContainer && pCur != this)
 #endif
             m_pContainer->SetActiveControl(pCur, 1);
     }
+done:
     CSWGuiControl::HandleInputEvent(type, val);
 }
 
@@ -886,16 +886,10 @@ void CSWGuiRadioButton::HandleLMouseDown()
 void CSWGuiRadioButton::HandleLMouseUp()
 {
     CSWGuiControl* pCaptured = g_pGuiMan->m_pMouseOverControl;
-    if (pCaptured) {
-        CSWGuiControl* pMatch = pCaptured;
-        if (pCaptured != this) {
-            pMatch = pCaptured->GetSelectableParent();
-        }
-        if (pMatch == this) {
-            if (g_pGuiMan->m_nMouseStateFlags & 1) {
-                HandleInputEvent(INPUTEVENT_GUI_A, 1);
-                HandleInputEvent(SWGUIEVENT_DOUBLE_CLICK, 1);
-            }
+    if (pCaptured && (pCaptured == this || pCaptured->GetSelectableParent() == this)) {
+        if (g_pGuiMan->m_nMouseStateFlags & 1) {
+            HandleInputEvent(INPUTEVENT_GUI_A, 1);
+            HandleInputEvent(SWGUIEVENT_DOUBLE_CLICK, 1);
         }
     }
     g_pGuiMan->ReleaseMouse(this);
@@ -1049,12 +1043,14 @@ void CSWGuiSlider::Initialize(const CSWGuiExtent& extent, CSWGuiSlider* pTemplat
                pTemplate->m_imageThumb.m_params.m_resRefImage);
 }
 
-// EFFECTIVE: K2 armv7 loads extInner's four fields right after the call and if-converts the `return 3` chain;
-// ours reloads them per use. Scalar locals for them: armv7 105 -> 80, arm64 0 -> 129.
+// EFFECTIVE: armv7 residual (K1 11 / K2 15 lines) is the stack-guard reload register: the image's vertical
+// select chain jumps into the shared return block past its reload (same register); ours gives that chain its own
+// `ret` after SimplifyCFG, so its reload is a separate split product (docs/prep/v3040_agents/a2_hitcheckslider.md).
 int CSWGuiSlider::HitCheckSlider(int x, int y)
 {
     CSWGuiExtent extThumb = m_imageThumb.m_extent;
-    CSWGuiExtent extInner = m_border.GetInnerExtent();
+    CSWGuiExtent extInner;
+    extInner = m_border.GetInnerExtent();
 
     if (m_extent.h > m_extent.w)
     {
@@ -1068,9 +1064,10 @@ int CSWGuiSlider::HitCheckSlider(int x, int y)
         {
             return 1;
         }
-        if (extThumb.y + extThumb.h < y && extInner.x < x
-            && extInner.h + extInner.y > y && extInner.w + extInner.x > x)
+        if (extThumb.y + extThumb.h < y && extInner.h + extInner.y > y
+            && extInner.x < x && extInner.w + extInner.x > x)
             return 3;
+        return 0;
     }
     else
     {
@@ -1097,6 +1094,7 @@ void CSWGuiSlider::HandleLMouseDown()
         return;
 
     int nX, nY;
+    CSWGuiExtent extInner;
     static_cast<CSWGuiPanel*>(m_pContainer)->GetLocalMouseCoords(&nX, &nY);
     m_nHitPart = HitCheckSlider(nX, nY);
     if (m_nHitPart == 2)
@@ -1108,7 +1106,7 @@ void CSWGuiSlider::HandleLMouseDown()
     g_pGuiMan->CaptureMouse(this, 1);
 #endif
 
-    CSWGuiExtent extInner = m_border.GetInnerExtent();
+    extInner = m_border.GetInnerExtent();
     if (nX > extInner.x && nX < extInner.w + extInner.x
         && nY > extInner.y && nY < extInner.h + extInner.y)
     {
@@ -1157,6 +1155,7 @@ void CSWGuiSlider::HandleInputEvent(int nType, int nVal)
 #endif
     if (nVal != 0)
     {
+        int bPlaySound = 0;
         if (m_extent.h > m_extent.w)
         {
             switch (nType)
@@ -1167,25 +1166,7 @@ void CSWGuiSlider::HandleInputEvent(int nType, int nVal)
             {
                 int nOld = m_nCurValue;
                 SetCurValue(nOld - 1);
-                if (nOld != 0)
-                {
-                    if (m_pContainer != 0)
-                    {
-                        if (m_pContainer->AsSWGuiPanel() != 0)
-                        {
-                            CSWGuiManager* pGuiManager = m_pContainer->AsSWGuiPanel()->m_pGuiManager;
-                            if (pGuiManager != 0)
-                                pGuiManager->PlayGuiSound(m_nMoveSound);
-                        }
-                        else if (m_pContainer->AsSWGuiListBox() != 0)
-                        {
-                            CSWGuiManager* pGuiManager =
-                                m_pContainer->AsSWGuiListBox()->m_pContainer->AsSWGuiPanel()->m_pGuiManager;
-                            if (pGuiManager != 0)
-                                pGuiManager->PlayGuiSound(m_nMoveSound);
-                        }
-                    }
-                }
+                bPlaySound = nOld != 0;
                 break;
             }
             case INPUTEVENT_GUI_DPAD_DOWN:
@@ -1195,25 +1176,7 @@ void CSWGuiSlider::HandleInputEvent(int nType, int nVal)
                 int nMax = m_nMaxValue;
                 int nOld = m_nCurValue;
                 SetCurValue(nOld + 1);
-                if (nOld != nMax)
-                {
-                    if (m_pContainer != 0)
-                    {
-                        if (m_pContainer->AsSWGuiPanel() != 0)
-                        {
-                            CSWGuiManager* pGuiManager = m_pContainer->AsSWGuiPanel()->m_pGuiManager;
-                            if (pGuiManager != 0)
-                                pGuiManager->PlayGuiSound(m_nMoveSound);
-                        }
-                        else if (m_pContainer->AsSWGuiListBox() != 0)
-                        {
-                            CSWGuiManager* pGuiManager =
-                                m_pContainer->AsSWGuiListBox()->m_pContainer->AsSWGuiPanel()->m_pGuiManager;
-                            if (pGuiManager != 0)
-                                pGuiManager->PlayGuiSound(m_nMoveSound);
-                        }
-                    }
-                }
+                bPlaySound = nOld != nMax;
                 break;
             }
             }
@@ -1228,25 +1191,7 @@ void CSWGuiSlider::HandleInputEvent(int nType, int nVal)
             {
                 int nOld = m_nCurValue;
                 SetCurValue(nOld - 1);
-                if (nOld != 0)
-                {
-                    if (m_pContainer != 0)
-                    {
-                        if (m_pContainer->AsSWGuiPanel() != 0)
-                        {
-                            CSWGuiManager* pGuiManager = m_pContainer->AsSWGuiPanel()->m_pGuiManager;
-                            if (pGuiManager != 0)
-                                pGuiManager->PlayGuiSound(m_nMoveSound);
-                        }
-                        else if (m_pContainer->AsSWGuiListBox() != 0)
-                        {
-                            CSWGuiManager* pGuiManager =
-                                m_pContainer->AsSWGuiListBox()->m_pContainer->AsSWGuiPanel()->m_pGuiManager;
-                            if (pGuiManager != 0)
-                                pGuiManager->PlayGuiSound(m_nMoveSound);
-                        }
-                    }
-                }
+                bPlaySound = nOld != 0;
                 break;
             }
             case INPUTEVENT_GUI_DPAD_RIGHT:
@@ -1256,27 +1201,28 @@ void CSWGuiSlider::HandleInputEvent(int nType, int nVal)
                 int nMax = m_nMaxValue;
                 int nOld = m_nCurValue;
                 SetCurValue(nOld + 1);
-                if (nOld != nMax)
-                {
-                    if (m_pContainer != 0)
-                    {
-                        if (m_pContainer->AsSWGuiPanel() != 0)
-                        {
-                            CSWGuiManager* pGuiManager = m_pContainer->AsSWGuiPanel()->m_pGuiManager;
-                            if (pGuiManager != 0)
-                                pGuiManager->PlayGuiSound(m_nMoveSound);
-                        }
-                        else if (m_pContainer->AsSWGuiListBox() != 0)
-                        {
-                            CSWGuiManager* pGuiManager =
-                                m_pContainer->AsSWGuiListBox()->m_pContainer->AsSWGuiPanel()->m_pGuiManager;
-                            if (pGuiManager != 0)
-                                pGuiManager->PlayGuiSound(m_nMoveSound);
-                        }
-                    }
-                }
+                bPlaySound = nOld != nMax;
                 break;
             }
+            }
+        }
+        if (bPlaySound)
+        {
+            if (m_pContainer != 0)
+            {
+                if (m_pContainer->AsSWGuiPanel() != 0)
+                {
+                    CSWGuiManager* pGuiManager = m_pContainer->AsSWGuiPanel()->m_pGuiManager;
+                    if (pGuiManager != 0)
+                        pGuiManager->PlayGuiSound(m_nMoveSound);
+                }
+                else if (m_pContainer->AsSWGuiListBox() != 0)
+                {
+                    CSWGuiManager* pGuiManager =
+                        m_pContainer->AsSWGuiListBox()->m_pContainer->AsSWGuiPanel()->m_pGuiManager;
+                    if (pGuiManager != 0)
+                        pGuiManager->PlayGuiSound(m_nMoveSound);
+                }
             }
         }
     }
@@ -1987,14 +1933,16 @@ CSWGuiControl* CSWGuiListBox::HitCheckMouseLocal(int* pnIndex)
     int nMouseY;
     static_cast<CSWGuiPanel*>(m_pContainer)->GetLocalMouseCoords(&nMouseX, &nMouseY);
 
-    if (nMouseX >= m_scrollBar.m_extent.x
-        && nMouseX <= m_scrollBar.m_extent.x + m_scrollBar.m_extent.w
-        && nMouseY >= m_scrollBar.m_extent.y
-        && nMouseY <= m_scrollBar.m_extent.y + m_scrollBar.m_extent.h)
+    int nLeft = m_scrollBar.m_extent.x;
+    if (nMouseX <= nLeft + m_scrollBar.m_extent.w && nMouseX >= nLeft)
     {
-        if (pnIndex)
-            *pnIndex = -1;
-        return &m_scrollBar;
+        int nTop = m_scrollBar.m_extent.y;
+        if (nMouseY <= nTop + m_scrollBar.m_extent.h && nMouseY >= nTop)
+        {
+            if (pnIndex)
+                *pnIndex = -1;
+            return &m_scrollBar;
+        }
     }
 
     int nLocalX = nMouseX - m_innerExtent.x;
@@ -2020,22 +1968,18 @@ CSWGuiControl* CSWGuiListBox::HitCheckMouseLocal(int* pnIndex)
 
 int CSWGuiListBox::GetIsSelectable()
 {
-    if (!m_tail.bEnabled)
-        return 0;
-
-    CSWGuiListBox* pListBox = static_cast<CSWGuiListBox*>(AsSWGuiListBox());
-    if (!pListBox)
-        return 0;
-
-    CSWGuiControl* pControl = pListBox->HitCheckMouseLocal(0);
-    if (!pControl)
-        return 0;
-
-    return pControl->GetIsSelectable() != 0;
+    int bResult = 0;
+    if (m_tail.bEnabled) {
+        CSWGuiListBox* pListBox = static_cast<CSWGuiListBox*>(AsSWGuiListBox());
+        if (pListBox) {
+            CSWGuiControl* pControl = pListBox->HitCheckMouseLocal(0);
+            if (pControl && pControl->GetIsSelectable() != 0)
+                bResult = 1;
+        }
+    }
+    return bResult;
 }
 
-// EFFECTIVE (K1): block placement only, as in HandleMouseMove: the image keeps the inlined HitCheckMouseLocal's
-// scrollbar-hit arm inline; ours inverts the last bounds test and places it after the loop. Same instructions.
 int CSWGuiListBox::DisplayToolTip()
 {
     CSWGuiControl* pControl = HitCheckMouseLocal(0);
@@ -2047,8 +1991,6 @@ int CSWGuiListBox::DisplayToolTip()
 // Tracks hover, handing the tool-tip machinery over from the row the mouse just left to the row it
 // just entered and arming the hover timer on the new one. The trailing AsScrollBar() is a discarded
 // result; both of its edges return, so only the guard's test goes away, not the call.
-// EFFECTIVE (K1 arm64): block placement only. The image keeps the inlined HitCheckMouseLocal's scrollbar-hit block
-// inline and the found-row join at the end; ours inverts the last bounds test and swaps the two. Same instructions.
 #if defined(K2_UI_XBOX) || defined(K1_UI_XBOX)
 extern bool g_bK2HoverMoved;
 #endif
@@ -2137,13 +2079,9 @@ void CSWGuiListBox::HandleLMouseDown()
     if (m_tail.bEnabled)
     {
         CSWGuiControl* pCaptured = g_pGuiMan->m_pMouseOverControl;
-        if (pCaptured) {
-            CSWGuiControl* pMatch = pCaptured;
-            if (pCaptured != this)
-                pMatch = pCaptured->GetSelectableParent();
-            if (pMatch == this && (g_pGuiMan->m_nMouseStateFlags & 1))
-                HandleInputEvent(SWGUIEVENT_DOUBLE_CLICK, 1);
-        }
+        if (pCaptured && (pCaptured == this || pCaptured->GetSelectableParent() == this)
+            && (g_pGuiMan->m_nMouseStateFlags & 1))
+            HandleInputEvent(SWGUIEVENT_DOUBLE_CLICK, 1);
         m_nPressedIndex = nIndex;
         HandleInputEvent(SWGUIEVENT_SELECTION_CHANGED, 1);
     }
@@ -2179,9 +2117,11 @@ extern void AurPrintf(const char* pszFormat, ...);
 
 int CSWGuiListBox::HandleMouseCapturedMovement(int a, int b)
 {
-    K2_UNUSED(a); K2_UNUSED(b);
     int nMouseX;
     int nMouseY;
+    int nScreenWidth;
+    int nScreenHeight;
+    K2_UNUSED(a); K2_UNUSED(b);
     static_cast<CSWGuiPanel*>(m_pContainer)->GetLocalMouseCoords(&nMouseX, &nMouseY);
 
     int nTravelX = nMouseX - m_nDragStartX;
@@ -2191,8 +2131,6 @@ int CSWGuiListBox::HandleMouseCapturedMovement(int a, int b)
     if (nTravelY < 0)
         nTravelY = -nTravelY;
 
-    int nScreenWidth;
-    int nScreenHeight;
     int nThreshold = g_nTouchDragThreshold;
     if (IosIsIphone(nScreenWidth, nScreenHeight))
         nThreshold = g_nTouchDragThresholdIphone;
@@ -2896,31 +2834,30 @@ void CSWGuiListBox::UpdateArrowPulsing(float fElapsed)
     m_fArrowAlpha = fAlpha + fRange * ((0.75f - m_fArrowAlphaPulseTime) / 0.75f);
 }
 
-// EFFECTIVE: the orig jump-threads the nCurValue = 0 arm into its own copy of the inlined SetCurValue clamp.
 void CSWGuiListBox::OrganizeOversized()
 {
     CSWGuiExtent extent(m_nPadding, 0, m_innerExtent.w - 2 * m_nPadding, m_nRowHeight);
 
     int nSteps = GetNumSegments();
 
-    int nCurValue;
     if (nSteps == m_nOversizedStep)
     {
-        // As the last step, line the control's bottom edge up with the inner rectangle's.
         extent.y = m_innerExtent.h - m_nRowHeight - m_nPadding;
-        nCurValue = m_nRowHeight;
+        m_scrollBar.SetCurValue(m_nRowHeight);
     }
     else
     {
         extent.y = m_nPadding
                  + static_cast<int>(static_cast<float>(-((m_nOversizedStep - 1) * m_innerExtent.h)) / m_fVisibleLines);
         if (m_nOversizedStep == 1)
-            nCurValue = 0;
+            m_scrollBar.SetCurValue(0);
         else
-            nCurValue = static_cast<int>(static_cast<float>(m_nOversizedStep - 1) / static_cast<float>(nSteps - 1)
+        {
+            int nCurValue = static_cast<int>(static_cast<float>(m_nOversizedStep - 1) / static_cast<float>(nSteps - 1)
                               * static_cast<float>(m_nRowHeight - m_innerExtent.h));
+            m_scrollBar.SetCurValue(nCurValue);
+        }
     }
-    m_scrollBar.SetCurValue(nCurValue);
 
     m_aControls.m_pArray[0]->SetExtent(extent);
 }
@@ -3001,7 +2938,7 @@ void CSWGuiListBox::OrganizeControls()
             if (bStretch)
                 m_scrollBar.SetVisibleValue(1);
             else
-                m_scrollBar.SetVisibleValue(m_nVisibleRows > nCount ? nCount : m_nVisibleRows);
+                m_scrollBar.SetVisibleValue(nCount > m_nVisibleRows ? m_nVisibleRows : nCount);
         }
 
         // If a single row already overflows the box, re-derive how many text lines the box holds

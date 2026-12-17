@@ -1616,18 +1616,18 @@ int CSWSModule::LoadLimboCreatures(CResGFF* pGFF, CResStruct* pStruct, int bFrom
 {
     unsigned int i;
     CResList sList;
+    CResStruct sElement;
+    int bSuccess;
     if (!pGFF->GetList(&sList, pStruct, const_cast<char*>("Creature List")))
         return 1;
 
     for (i = 0; i < pGFF->GetListCount(&sList); i++)
     {
-        CResStruct sElement;
         if (!pGFF->GetListElement(&sElement, &sList, i))
             continue;
         if (pGFF->GetElementType(&sElement) != 4)
             continue;
 
-        int bSuccess;
         unsigned long long oid =
             pGFF->ReadFieldDWORD(&sElement, const_cast<char*>("ObjectId"), bSuccess, OBJECT_INVALID);
 
@@ -2416,10 +2416,10 @@ int CSWSModule::SaveModuleIFOFinish(CResGFF* pGFF, CResStruct* pStruct, CERFFile
 void CSWSModule::SaveLimboCreatures(CResGFF* pGFF, CResStruct* pStruct)
 {
     int64_t i;
-    CGameObjectArray* pArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     CResStruct sElement;
     CGameObject* pObject;
     CResList list;
+    CGameObjectArray* pArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     pGFF->AddList(&list, pStruct, const_cast<char*>("Creature List"));
     for (i = 0; i < static_cast<int64_t>(m_limboList.m_count); i++)
     {
@@ -2710,13 +2710,13 @@ int CSWSModule::SaveModuleIFOStart(CResGFF* pGFF, CResStruct* pStruct)
         for (uint64_t i = 0; i < static_cast<uint64_t>(g_pTlkTable->m_nCustomTokenCount); i++)
         {
             if (static_cast<unsigned int>(g_pTlkTable->m_pCustomTokens[i].m_nId)
-                <= static_cast<unsigned int>(CTlkTable::CUSTOMTOKEN_RESERVED_END))
-                continue;
-            pGFF->AddListElement(&sElement, &list, 7);
-            pGFF->WriteFieldDWORD(&sElement, g_pTlkTable->m_pCustomTokens[i].m_nId,
-                                  const_cast<char*>("Mod_TokensNumber"));
-            pGFF->WriteFieldCExoString(&sElement, g_pTlkTable->m_pCustomTokens[i].m_sValue,
-                                       const_cast<char*>("Mod_TokensValue"));
+                > static_cast<unsigned int>(CTlkTable::CUSTOMTOKEN_RESERVED_END)) {
+                pGFF->AddListElement(&sElement, &list, 7);
+                pGFF->WriteFieldDWORD(&sElement, g_pTlkTable->m_pCustomTokens[i].m_nId,
+                                      const_cast<char*>("Mod_TokensNumber"));
+                pGFF->WriteFieldCExoString(&sElement, g_pTlkTable->m_pCustomTokens[i].m_sValue,
+                                           const_cast<char*>("Mod_TokensValue"));
+            }
         }
     }
 

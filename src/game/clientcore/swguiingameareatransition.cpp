@@ -55,10 +55,9 @@ CSWGuiInGameAreaTransition::CSWGuiInGameAreaTransition(CSWGuiManager* pGuiManage
     StopLoadFromLayout();
 
     // Remembers the layout's own colours so Draw can put them back when the party is healthy: the first
-    // two are border colours (a CSWGuiColor, hence the cast), the third is LBL_DESCRIPTION's text colour,
-    // already a Vector.
-    m_vTextBGColor = *reinterpret_cast<Vector*>(&m_lblTextBG.m_border.m_params.m_color);
-    m_vIconColor = *reinterpret_cast<Vector*>(&m_lblIcon.m_border.m_params.m_color);
+    // two are border colours, the third is LBL_DESCRIPTION's text colour.
+    m_vTextBGColor = m_lblTextBG.m_border.m_params.m_color;
+    m_vIconColor = m_lblIcon.m_border.m_params.m_color;
     m_vDescColor = m_lblDescription.m_text.m_params.m_color;
 
     m_objId = OBJECT_INVALID;
@@ -157,17 +156,17 @@ void CSWGuiInGameAreaTransition::Draw(float f)
 
     if (g_pAppManager->m_pClientExoApp->GetSWParty()->IsPartyTogether() != 0)
     {
-        *reinterpret_cast<Vector*>(&m_lblTextBG.m_border.m_params.m_color) =
+        m_lblTextBG.m_border.m_params.m_color =
             *static_cast<const Vector*>(&CGuiInGame::ENABLED_ICON_COLOR);
-        *reinterpret_cast<Vector*>(&m_lblIcon.m_border.m_params.m_color) =
+        m_lblIcon.m_border.m_params.m_color =
             *static_cast<const Vector*>(&CGuiInGame::ENABLED_ICON_COLOR);
         m_lblDescription.m_text.m_params.SetColor(CGuiInGame::COLOR_BLUE);
     }
     else
     {
-        *reinterpret_cast<Vector*>(&m_lblTextBG.m_border.m_params.m_color) =
+        m_lblTextBG.m_border.m_params.m_color =
             *static_cast<const Vector*>(&CGuiInGame::DISABLED_ICON_COLOR);
-        *reinterpret_cast<Vector*>(&m_lblIcon.m_border.m_params.m_color) =
+        m_lblIcon.m_border.m_params.m_color =
             *static_cast<const Vector*>(&CGuiInGame::DISABLED_ICON_COLOR);
         m_lblDescription.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
     }
@@ -190,16 +189,16 @@ void CSWGuiInGameAreaTransition::Draw(float f)
     {
         // The party is in trouble, so paint both labels with the disabled icon tint and grey the
         // caption out.
-        *reinterpret_cast<Vector*>(&m_lblTextBG.m_border.m_params.m_color) =
+        m_lblTextBG.m_border.m_params.m_color =
             *static_cast<const Vector*>(&CGuiInGame::DISABLED_ICON_COLOR);
-        *reinterpret_cast<Vector*>(&m_lblIcon.m_border.m_params.m_color) =
+        m_lblIcon.m_border.m_params.m_color =
             *static_cast<const Vector*>(&CGuiInGame::DISABLED_ICON_COLOR);
         m_lblDescription.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
     }
     else
     {
-        *reinterpret_cast<Vector*>(&m_lblTextBG.m_border.m_params.m_color) = m_vTextBGColor;
-        *reinterpret_cast<Vector*>(&m_lblIcon.m_border.m_params.m_color) = m_vIconColor;
+        m_lblTextBG.m_border.m_params.m_color = m_vTextBGColor;
+        m_lblIcon.m_border.m_params.m_color = m_vIconColor;
         m_lblDescription.m_text.m_params.SetColor(m_vDescColor);
     }
 

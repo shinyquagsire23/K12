@@ -93,10 +93,10 @@ void CFactionManager::SetNPCFactionReputation(int nFactionId1, int nFactionId2, 
 int CFactionManager::GetNPCFactionReputation(int nFactionId1, int nFactionId2)
 {
     // An invalid id1 with a valid id2 retries with the arguments swapped.
-    if ((nFactionId1 < 1 || m_nNPCFactionCount < nFactionId1)
-        && (nFactionId2 < 1 || m_nNPCFactionCount < nFactionId2))
+    if (!(nFactionId1 >= 1 && nFactionId1 <= m_nNPCFactionCount)
+        && !(nFactionId2 >= 1 && nFactionId2 <= m_nNPCFactionCount))
         return 50;
-    if ((nFactionId1 < 1 || m_nNPCFactionCount < nFactionId1)
+    if (!(nFactionId1 >= 1 && nFactionId1 <= m_nNPCFactionCount)
         && nFactionId2 >= 1 && nFactionId2 <= m_nNPCFactionCount)
         return GetNPCFactionReputation(nFactionId2, nFactionId1);
     int idx = m_nNPCFactionCount * nFactionId2 + nFactionId1 - 1u;

@@ -581,13 +581,13 @@ void CSWGuiFeatsCharGen::OnEnterFeat(unsigned short nFeat)
     case DRAW_STATE_AVAILABLE:
         m_btnSelect.m_text.m_params.SetText(m_sFeatAvailableText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::COLOR_BLUE);
-        m_btnSelect.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::ENABLED_ICON_COLOR);
+        m_btnSelect.m_border.m_params.m_color = CGuiInGame::ENABLED_ICON_COLOR;
         break;
 
     case DRAW_STATE_CHOSEN:
         m_btnSelect.m_text.m_params.SetText(m_sFeatTakenText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::COLOR_BLUE);
-        m_btnSelect.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::ENABLED_ICON_COLOR);
+        m_btnSelect.m_border.m_params.m_color = CGuiInGame::ENABLED_ICON_COLOR;
         break;
 
     case DRAW_STATE_GRANTED:
@@ -595,14 +595,14 @@ void CSWGuiFeatsCharGen::OnEnterFeat(unsigned short nFeat)
         m_btnSelect.m_text.m_params.SetText(m_sFeatTakenText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
         m_btnSelect.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+            CGuiInGame::DISABLED_ICON_COLOR;
         break;
 
     case DRAW_STATE_UNAVAILABLE:
         m_btnSelect.m_text.m_params.SetText(m_sFeatAvailableText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
         m_btnSelect.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+            CGuiInGame::DISABLED_ICON_COLOR;
         break;
     }
 
@@ -614,13 +614,13 @@ void CSWGuiFeatsCharGen::OnEnterFeat(unsigned short nFeat)
     case DRAW_STATE_AVAILABLE:
         m_btnSelect.m_text.m_params.SetText(m_sFeatAvailableText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
-        m_btnSelect.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+        m_btnSelect.m_border.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
         break;
 
     case DRAW_STATE_CHOSEN:
         m_btnSelect.m_text.m_params.SetText(m_sFeatTakenText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
-        m_btnSelect.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+        m_btnSelect.m_border.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
         break;
 
     case DRAW_STATE_GRANTED:
@@ -628,14 +628,14 @@ void CSWGuiFeatsCharGen::OnEnterFeat(unsigned short nFeat)
         m_btnSelect.m_text.m_params.SetText(m_sFeatTakenText);
         m_btnSelect.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
         m_btnSelect.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+            CGuiInGame::DISABLED_ICON_COLOR;
         break;
 
     case DRAW_STATE_UNAVAILABLE:
         m_btnSelect.m_text.m_params.SetText(m_sFeatAvailableText);
         m_btnSelect.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_GREEN);
         m_btnSelect.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+            CGuiInGame::DISABLED_ICON_COLOR;
         break;
     }
 
@@ -855,14 +855,14 @@ void CSWGuiFeatsCharGen::Draw(float f)
         m_btnSelect.m_text.m_params.SetText(m_sFeatTakenText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
         m_btnSelect.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+            CGuiInGame::DISABLED_ICON_COLOR;
     }
     else if (m_nDrawState == DRAW_STATE_UNAVAILABLE)
     {
         m_btnSelect.m_text.m_params.SetText(m_sFeatAvailableText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
         m_btnSelect.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+            CGuiInGame::DISABLED_ICON_COLOR;
     }
 #else
     if (m_nDrawState == DRAW_STATE_GRANTED || m_nDrawState == DRAW_STATE_OWNED)
@@ -870,7 +870,7 @@ void CSWGuiFeatsCharGen::Draw(float f)
         m_btnSelect.m_text.m_params.SetText(m_sFeatTakenText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_GREEN);
         m_btnSelect.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+            CGuiInGame::DISABLED_ICON_COLOR;
         AspyrAddButtonIcon(&m_btnSelect, 'x');
     }
     else if (m_nDrawState == DRAW_STATE_UNAVAILABLE)
@@ -878,7 +878,7 @@ void CSWGuiFeatsCharGen::Draw(float f)
         m_btnSelect.m_text.m_params.SetText(m_sFeatAvailableText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_GREEN);
         m_btnSelect.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+            CGuiInGame::DISABLED_ICON_COLOR;
     }
 #endif
 

@@ -632,12 +632,10 @@ unsigned int CExoBaseInternal::GetDirectorySize(const CExoString& sDir)
     dwErr = 0;
     while (dwErr != ERROR_NO_MORE_FILES)
     {
-        unsigned int nSize;
         sName = fd.cFileName;
-        nSize = fd.nFileSizeLow;
+        nTotal += fd.nFileSizeLow;
         if (!FindNextFileA(hFind, &fd))
             dwErr = GetLastError();
-        nTotal += nSize;
     }
     FindClose(hFind);
     return nTotal;
@@ -724,19 +722,14 @@ int CExoBaseInternal::GetAugmentedDirectoryList(CExoArrayList<CFileInfo>* pOut,
 }
 
 // res-type to extension string, by linear scan of m_pResTypes.
-// EFFECTIVE (K1): K1 tail-duplicates the fallback return into the empty-table guard (ours branches to the
-// loop exit's copy); same loads and result, armv7 -O3 exact.
 const CExoString& CExoBaseInternal::GetResourceExtension(unsigned short nResType)
 {
-    int64_t i;
-    for (i = 0; i < m_nResTypeCount; i++)
+    for (int i = 0; i < m_nResTypeCount; i++)
     {
         if (m_pResTypes[i] == nResType)
-            break;
+            return m_aResourceExtensions[i];
     }
-    if (i >= m_nResTypeCount)
-        i = RES_EXTENSION_FALLBACK;
-    return m_aResourceExtensions[i];
+    return m_aResourceExtensions[RES_EXTENSION_FALLBACK];
 }
 
 // The inverse scan, by case-insensitive name.

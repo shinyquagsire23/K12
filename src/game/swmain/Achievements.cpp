@@ -89,8 +89,8 @@ void Achievements::EvaluateAchievement(uint64_t strRef)
     case STRREF_TEACH_ME_TO_WIELD_THE_FORCE:
         UnlockAchievement(ACHIEVEMENT_TEACH_HANDMAIDEN);
         break;
-    case STRREF_BRING_ME_THE_MASK:
-        s_findersKeeperDialog = true;
+    case STRREF_WHAT_LIGHTSABER_TO_CREATE:
+        s_buildLightsaberDialog = true;
         break;
     case STRREF_FIRST_STEPS_TO_DARK_SIDE:
         UnlockAchievement(ACHIEVEMENT_FIRST_DARK_SIDE_POINTS);
@@ -123,9 +123,8 @@ void Achievements::EvaluateAchievement(uint64_t strRef)
     case STRREF_TAKE_THIS_GOLDEN_CARD:
         UnlockAchievement(ACHIEVEMENT_BEAT_PAZAAK_CHAMP);
         break;
-    case STRREF_SHE_IS_HERE:
-    case STRREF_HER_APPRENTICE_IS_HERE:
-        s_itsATrapDialog = true;
+    case STRREF_WEVE_GOT_COMPANY:
+        s_dontGetCockyFailed = true;
         break;
     case STRREF_GIVE_THE_TURRET_A_WORKOUT:
         s_dontGetCockyStarted = true;
@@ -172,8 +171,13 @@ void Achievements::EvaluateAchievement(uint64_t strRef)
     case STRREF_DROID_POWER_RESTORED:
         UnlockAchievement(ACHIEVEMENT_REPAIR_EBON_HAWK_DROID);
         break;
-    case STRREF_WHAT_LIGHTSABER_TO_CREATE:
-        s_buildLightsaberDialog = true;
+    case STRREF_LETS_GET_OUT_OF_HERE:
+        if (s_dontGetCockyStarted && !s_dontGetCockyFailed) {
+            UnlockAchievement(ACHIEVEMENT_DONT_GET_COCKY);
+        }
+#ifndef K2_FIX_ENGINE_BUGS
+        UnlockAchievement(ACHIEVEMENT_DANCE_FOR_VOGGA);
+#endif
         break;
     case STRREF_DEFINITION_OF_LOVE:
         UnlockAchievement(ACHIEVEMENT_HK47_LOVE);
@@ -187,16 +191,12 @@ void Achievements::EvaluateAchievement(uint64_t strRef)
     case STRREF_HANHARR_JOINS_PARTY:
         UnlockAchievement(ACHIEVEMENT_RECRUIT_HANHARR);
         break;
-    case STRREF_LETS_GET_OUT_OF_HERE:
-        if (s_dontGetCockyStarted && !s_dontGetCockyFailed) {
-            UnlockAchievement(ACHIEVEMENT_DONT_GET_COCKY);
-        }
-#ifndef K2_FIX_ENGINE_BUGS
-        UnlockAchievement(ACHIEVEMENT_DANCE_FOR_VOGGA);
-#endif
+    case STRREF_SHE_IS_HERE:
+    case STRREF_HER_APPRENTICE_IS_HERE:
+        s_itsATrapDialog = true;
         break;
-    case STRREF_WEVE_GOT_COMPANY:
-        s_dontGetCockyFailed = true;
+    case STRREF_BRING_ME_THE_MASK:
+        s_findersKeeperDialog = true;
         break;
     case STRREF_CONVEY_HIS_COMPLIMENTS:
         UnlockAchievement(ACHIEVEMENT_DANCE_FOR_VOGGA);

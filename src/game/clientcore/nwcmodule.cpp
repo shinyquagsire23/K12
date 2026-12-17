@@ -1218,59 +1218,59 @@ float CSWCModule::UpdatePushCameraCollision(float fDeltaTime, float fDistDelta) 
     // Casts from the destination outward; if the cast resolves, the clip distance is final.
     cHitInfo.Reset(0, ~CHitInfo::kMaterialTrigger, 0);
     cHitInfo.m_bSkipObjects = 1;
-    if (pScene->HitCheck(vStart, vCamEnd, &vHit, &cHitInfo) != 0) {
-        // The shot resolved, so the hit distance is final; persist the window distance.
-        vHit = vHit + vDir * 0.001f;
-        fHit = magnitude(vHit - vStart);
-        if (!(fOldDist == 0.0f)) {
-            bMoved = false;
-        } else {
-            bMoved = false;
-            fOldDist = m_pCamera->GetDist();
-        }
-    } else {
+    if (!(pScene->HitCheck(vStart, vCamEnd, &vHit, &cHitInfo) != 0)) {
         // Unresolved, so clamp to the persisted distance window.
-        if (!(fOldDist > 0.0f)) {
-            bMoved = false;
-            fHit = 0.0f;
-        } else {
+        if (!(!(fOldDist > 0.0f))) {
             cHitInfo.Reset(0, ~CHitInfo::kMaterialTrigger, 0);
             cHitInfo.m_bSkipObjects = 1;
             vBack = vStart - vDir * fOldDist;
-            if (m_pCamera->GetDist() < fOldDist) {
-                bR = (pScene->HitCheck(vCamEnd, vBack, &vHit, &cHitInfo) != 0);
-            } else {
+            if (!(m_pCamera->GetDist() < fOldDist)) {
                 bR = (pScene->HitCheck(vBack, vCamEnd, &vHit, &cHitInfo) != 0);
+            } else {
+                bR = (pScene->HitCheck(vCamEnd, vBack, &vHit, &cHitInfo) != 0);
             }
-            if (bR != 0) {
+            if (!(bR != 0)) {
+                fHit = m_pCamera->GetDist() + (fOldDist - m_pCamera->GetDist()) * 3.5f * fDeltaTime;
+                if (!(fHit >= fOldDist)) {
+                    bMoved = true;
+                } else {
+                    bMoved = true;
+                    fHit = fOldDist;
+                    fOldDist = 0.0f;
+                }
+            } else {
                 vHit = vHit + vDir * 0.001f;
                 fHit = m_pCamera->GetDist() + (fOldDist - m_pCamera->GetDist()) * 3.5f * fDeltaTime;
                 bMoved = false;
                 Vector vD = vHit - vStart;
                 float fHitSq = vD.x * vD.x + vD.y * vD.y + vD.z * vD.z;
                 if (fHitSq <= fHit * fHit) fHit = __builtin_sqrtf(fHitSq);
-            } else {
-                fHit = m_pCamera->GetDist() + (fOldDist - m_pCamera->GetDist()) * 3.5f * fDeltaTime;
-                if (fHit >= fOldDist) {
-                    bMoved = true;
-                    fHit = fOldDist;
-                    fOldDist = 0.0f;
-                } else {
-                    bMoved = true;
-                }
             }
+        } else {
+            bMoved = false;
+            fHit = 0.0f;
+        }
+    } else {
+        // The shot resolved, so the hit distance is final; persist the window distance.
+        vHit = vHit + vDir * 0.001f;
+        fHit = magnitude(vHit - vStart);
+        if (!(!(fOldDist == 0.0f))) {
+            bMoved = false;
+            fOldDist = m_pCamera->GetDist();
+        } else {
+            bMoved = false;
         }
     }
 
     // shared ending - gate the result against the clip window
     if (fDistDelta > 0.0f) fOldDist = 0.0f;
-    if ((fHit == 0.0f && m_pCamera->GetDist() < g_fMinDist) ||
-        (fHit > 0.0f && g_fMinDist - fHit >= 0.0001f)) {
+    if (!((fHit == 0.0f && m_pCamera->GetDist() < g_fMinDist) ||
+        (fHit > 0.0f && g_fMinDist - fHit >= 0.0001f))) {
+        bIsPush = true;
+    } else {
         fRet = 0.0f;
         bIsPush = false;
         if (fOldDist < g_fMinDist) fOldDist = g_fMinDist;
-    } else {
-        bIsPush = true;
     }
 
     // Report the clip distance to the follow behaviour while the camera is locked, then gate the

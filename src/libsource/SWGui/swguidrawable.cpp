@@ -501,9 +501,9 @@ CSWGuiBorderParams::CSWGuiBorderParams(const CResRef& resRefCorner, const CResRe
     float fR = color.x;
     float fG = color.y;
     float fB = color.z;
-    m_color.b = fB;
-    m_color.r = fR;
-    m_color.g = fG;
+    m_color.z = fB;
+    m_color.x = fR;
+    m_color.y = fG;
     m_flags.bPulseB = 0;
 
     m_pBorder = 0;
@@ -529,9 +529,9 @@ CSWGuiBorderParams::CSWGuiBorderParams(const CResRef& resRefCorner, const CResRe
     float fR = color.x;
     float fG = color.y;
     float fB = color.z;
-    m_color.b = fB;
-    m_color.r = fR;
-    m_color.g = fG;
+    m_color.x = fR;
+    m_color.z = fB;
+    m_color.y = fG;
     m_flags.bPulseB = 0;
     m_flags.bPulseC = 0;
 
@@ -787,7 +787,7 @@ void CSWGuiBorder::Load(CResGFF* pGFF, CResStruct& rStruct, const CExoString& sF
 #endif
 
     Vector vColor = pGFF->ReadFieldVector(&subStruct, const_cast<char*>("COLOR"), bSuccess, Vector(1.0f, 1.0f, 1.0f));
-    m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&vColor);
+    m_params.m_color = vColor;
 
     unsigned char nPulsing = pGFF->ReadFieldBYTE(&subStruct, const_cast<char*>("PULSING"), bSuccess, 0);
     m_params.SetPulsingAlpha(nPulsing != 0, nPulsing & 1, (nPulsing >> 1) & 1);
@@ -1014,22 +1014,22 @@ void CSWGuiBorder::Draw(float fAlpha)
         // The fifth argument is the corner turn order, 0, 4, 0, 8 for the four stamps, so only the
         // bottom-right one needs an explicit half turn.
         m_pCornerImage->DrawBuffered(m_extent.x, m_extent.y, nInsetW, nInsetH, 0, 0.0f,
-                                     reinterpret_cast<const Vector&>(m_params.m_color), fAlphaImg);
+                                     m_params.m_color, fAlphaImg);
 #if KOTOR1  // K1 turns the corner stamps (0, 90, 180, 270); K2 flips two of them (4, 8)
         m_pCornerImage->DrawBuffered(m_extent.x, nBotY, nInsetW, nBotH, 0, 90.0f,
-                                     reinterpret_cast<const Vector&>(m_params.m_color), fAlphaImg);
+                                     m_params.m_color, fAlphaImg);
 #else
         m_pCornerImage->DrawBuffered(m_extent.x, nBotY, nInsetW, nBotH, 4, 0.0f,
-                                     reinterpret_cast<const Vector&>(m_params.m_color), fAlphaImg);
+                                     m_params.m_color, fAlphaImg);
 #endif
         m_pCornerImage->DrawBuffered(nRightX, nBotY, nRightW, nBotH, 0, 180.0f,
-                                     reinterpret_cast<const Vector&>(m_params.m_color), fAlphaImg);
+                                     m_params.m_color, fAlphaImg);
 #if KOTOR1
         m_pCornerImage->DrawBuffered(nRightX, m_extent.y, nRightW, nInsetH, 0, 270.0f,
-                                     reinterpret_cast<const Vector&>(m_params.m_color), fAlphaImg);
+                                     m_params.m_color, fAlphaImg);
 #else
         m_pCornerImage->DrawBuffered(nRightX, m_extent.y, nRightW, nInsetH, 8, 0.0f,
-                                     reinterpret_cast<const Vector&>(m_params.m_color), fAlphaImg);
+                                     m_params.m_color, fAlphaImg);
 #endif
 
         if (m_pEdgeImage != 0) {
@@ -1043,9 +1043,9 @@ void CSWGuiBorder::Draw(float fAlpha)
                     nRemainderW--;
                 }
                 m_pEdgeImage->DrawBuffered(nX, m_extent.y, nThisW, nInsetH, 0, 0.0f,
-                                           reinterpret_cast<const Vector&>(m_params.m_color), fAlphaImg);
+                                           m_params.m_color, fAlphaImg);
                 m_pEdgeImage->DrawBuffered(nX, nBotY, nThisW, nBotH, 0, 180.0f,
-                                           reinterpret_cast<const Vector&>(m_params.m_color), fAlphaImg);
+                                           m_params.m_color, fAlphaImg);
                 nX += nThisW;
             }
 
@@ -1058,9 +1058,9 @@ void CSWGuiBorder::Draw(float fAlpha)
                     nRemainderH--;
                 }
                 m_pEdgeImage->DrawBuffered(m_extent.x, nY, nInsetW, nThisH, 0, 90.0f,
-                                           reinterpret_cast<const Vector&>(m_params.m_color), fAlphaImg);
+                                           m_params.m_color, fAlphaImg);
                 m_pEdgeImage->DrawBuffered(nRightX, nY, nRightW, nThisH, 0, 270.0f,
-                                           reinterpret_cast<const Vector&>(m_params.m_color), fAlphaImg);
+                                           m_params.m_color, fAlphaImg);
                 nY += nThisH;
             }
         }
@@ -1083,17 +1083,17 @@ void CSWGuiBorder::Draw(float fAlpha)
         switch (m_params.m_flags.nFillStyle) {
         case 0:
             FillTile(nInsetHeight, nInsetWidth, nInsetX, nInsetY, fAlphaFill,
-                     reinterpret_cast<const Vector&>(m_params.m_color));
+                     m_params.m_color);
             break;
         case 1:
             FillCenter(nInsetHeight, nInsetWidth, nInsetX, nInsetY, fAlphaFill,
-                       reinterpret_cast<const Vector&>(m_params.m_color));
+                       m_params.m_color);
             break;
 #if KOTOR1
         // K1: only the stretched copy over the inner rect; no raw-extent case.
         case 2:
             m_pFillImage->Draw(nInsetX, nInsetY, nInsetWidth, nInsetHeight, 0,
-                               m_params.m_fRotate, reinterpret_cast<const Vector&>(m_params.m_color), fAlphaFill);
+                               m_params.m_fRotate, m_params.m_color, fAlphaFill);
             break;
 #else
         case 2:
@@ -1105,7 +1105,7 @@ void CSWGuiBorder::Draw(float fAlpha)
         case 3:
             // Over the raw extent, ignoring the insets.
             m_pFillImage->Draw(nFillX, nFillY, nW, nH, m_params.m_flags.nFlipStyle,
-                               m_params.m_fRotate, reinterpret_cast<const Vector&>(m_params.m_color), fAlphaFill);
+                               m_params.m_fRotate, m_params.m_color, fAlphaFill);
             break;
 #endif
         }
@@ -2126,7 +2126,7 @@ int CSWGuiScene::AddModel(CAurObject* pObject, int nIndex, int bAttachToScene)
 
     // An in-range index means "put it exactly here" (draw order is list order); anything else
     // appends.
-    if (nIndex >= 0 && nIndex < m_aModels.m_count)
+    if (nIndex >= 0 && nIndex < m_aModels.Num())
         m_aModels.Insert(pObject, nIndex);
     else
         m_aModels.Add(pObject);

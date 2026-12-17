@@ -234,11 +234,10 @@ int CSWRules::GetWeightedDamageAmount(int nDamage, int nMaxDamage, int nFlagA, i
             return nWeighted > 1 ? nWeighted : 1;
         }
 
-        nPercent -= 100;
-        if (nPercent == 0)
+        if (nPercent == 100)
             return nDamage;
 
-        return rand_wincompatible() % nPercent * nMaxDamage / 100 + nDamage;
+        return rand_wincompatible() % (nPercent - 100) * nMaxDamage / 100 + nDamage;
     }
 
     return nDamage;
@@ -291,7 +290,6 @@ void CSWRules::LoadDifficultyInfo()
 
 // Loads skill.2da into m_paSkills. The "KeyAbility" column names an ability, which is mapped onto
 // an index by compare; the flag columns each pack a bit into the flags byte.
-// EFFECTIVE (K1 arm64): the flag bits' `and` / `orr` registers swap.
 void CSWRules::LoadSkillInfo()
 {
     int i;
@@ -314,40 +312,28 @@ void CSWRules::LoadSkillInfo()
         m_paSkills[i].m_icon = sValue;
 
         p2DA->GetINTEntry(i, CExoString("Untrained"), &nValue);
-#if KOTOR1
-        m_paSkills[i].m_flags = (m_paSkills[i].m_flags & ~CSWSkill::FLAG_UNTRAINED) | ((nValue & 1) << 1);
-#else
         m_paSkills[i].SetUntrained(nValue);
-#endif
 
         // An unknown "KeyAbility" leaves the default 0 (strength).
         p2DA->GetCExoStringEntry(i, CExoString("KeyAbility"), &sValue);
-        m_paSkills[i].m_nKeyAbility = ABILITY_STRENGTH;
+        m_paSkills[i].SetKeyAbility(ABILITY_STRENGTH);
         if (sValue == "STR")
-            m_paSkills[i].m_nKeyAbility = ABILITY_STRENGTH;
+            m_paSkills[i].SetKeyAbility(ABILITY_STRENGTH);
         else if (sValue == "DEX")
-            m_paSkills[i].m_nKeyAbility = ABILITY_DEXTERITY;
+            m_paSkills[i].SetKeyAbility(ABILITY_DEXTERITY);
         else if (sValue == "CON")
-            m_paSkills[i].m_nKeyAbility = ABILITY_CONSTITUTION;
+            m_paSkills[i].SetKeyAbility(ABILITY_CONSTITUTION);
         else if (sValue == "INT")
-            m_paSkills[i].m_nKeyAbility = ABILITY_INTELLIGENCE;
+            m_paSkills[i].SetKeyAbility(ABILITY_INTELLIGENCE);
         else if (sValue == "WIS")
-            m_paSkills[i].m_nKeyAbility = ABILITY_WISDOM;
+            m_paSkills[i].SetKeyAbility(ABILITY_WISDOM);
         else if (sValue == "CHA")
-            m_paSkills[i].m_nKeyAbility = ABILITY_CHARISMA;
+            m_paSkills[i].SetKeyAbility(ABILITY_CHARISMA);
 
         p2DA->GetINTEntry(i, CExoString("ArmorCheckPenalty"), &nValue);
-#if KOTOR1
-        m_paSkills[i].m_flags = (m_paSkills[i].m_flags & ~CSWSkill::FLAG_ARMOR_CHECK_PENALTY) | ((nValue & 1) << 2);
-#else
         m_paSkills[i].SetArmorCheckPenalty(nValue);
-#endif
         p2DA->GetINTEntry(i, CExoString("AllClassesCanUse"), &nValue);
-#if KOTOR1
-        m_paSkills[i].m_flags = (m_paSkills[i].m_flags & ~CSWSkill::FLAG_ALL_CLASSES_CAN_USE) | ((nValue & 1) << 3);
-#else
         m_paSkills[i].SetAllClassesCanUse(nValue);
-#endif
 
         p2DA->GetINTEntry(i, CExoString("Category"), &nValue);
         m_paSkills[i].m_nCategory = nValue;
@@ -355,23 +341,11 @@ void CSWRules::LoadSkillInfo()
         m_paSkills[i].m_nMaxCR = nValue;
 
         p2DA->GetINTEntry(i, CExoString("HostileSkill"), &nValue);
-#if KOTOR1
-        m_paSkills[i].m_flags = (m_paSkills[i].m_flags & ~CSWSkill::FLAG_HOSTILE) | (nValue & 1);
-#else
         m_paSkills[i].SetHostile(nValue);
-#endif
         p2DA->GetINTEntry(i, CExoString("NPCCanUse"), &nValue);
-#if KOTOR1
-        m_paSkills[i].m_flags = (m_paSkills[i].m_flags & ~CSWSkill::FLAG_NPC_CAN_USE) | ((nValue & 1) << 4);
-#else
         m_paSkills[i].SetNPCCanUse(nValue);
-#endif
         p2DA->GetINTEntry(i, CExoString("DroidCanUse"), &nValue);
-#if KOTOR1
-        m_paSkills[i].m_flags = (m_paSkills[i].m_flags & ~CSWSkill::FLAG_DROID_CAN_USE) | ((nValue & 1) << 5);
-#else
         m_paSkills[i].SetDroidCanUse(nValue);
-#endif
     }
 
     delete p2DA;
@@ -537,10 +511,10 @@ void CSWRules::LoadClassInfo()
 #if KOTOR1  // K1 reads levels 1..20 from the EffCRLvl%02d columns
         {
             CExoString sColumn;
-            for (int nLevel = 0; nLevel < 20; nLevel++) {
-                sColumn.Format(const_cast<char*>("EffCRLvl%02d"), nLevel + 1);
+            for (int nLevel = 1; nLevel != 21; nLevel++) {
+                sColumn.Format(const_cast<char*>("EffCRLvl%02d"), nLevel);
                 p2DA->GetINTEntry(i, CExoString(sColumn.CStr()), &nField);
-                m_paClasses[i].m_anEffCRByLevel[nLevel + 1] = static_cast<unsigned char>(nField);
+                m_paClasses[i].m_anEffCRByLevel[nLevel] = static_cast<unsigned char>(nField);
             }
         }
 #else
@@ -585,9 +559,7 @@ void CSWRules::LoadFeatInfo()
         if (p2DA->GetColumnIndex(sColumn) == -1)
             sColumn = "Feat";
 
-        if (!p2DA->GetINTEntry(i, sColumn, &nValue)) {
-            m_paFeats[i].m_nFlags &= ~CSWFeat::FLAG_PRESENT;
-        } else {
+        if (p2DA->GetINTEntry(i, sColumn, &nValue)) {
             m_paFeatIndices[m_nFeatIndices] = static_cast<short>(i);
             ++m_nFeatIndices;
             m_paFeats[i].m_nNameStrRef = nValue;
@@ -625,7 +597,7 @@ void CSWRules::LoadFeatInfo()
                 sOrReqFeat = "OrReqFeat";
                 sOrReqFeat = sOrReqFeat + CExoString(j);
                 if (p2DA->GetINTEntry(i, sOrReqFeat, &nField))
-                    m_paFeats[i].m_anOrReqFeat[j] = static_cast<unsigned short>(nField);
+                    m_paFeats[i].SetOrReqFeat(static_cast<unsigned char>(j), static_cast<unsigned short>(nField));
             }
 
             if (p2DA->GetINTEntry(i, CExoString("REQSKILL"), &nField))
@@ -659,11 +631,7 @@ void CSWRules::LoadFeatInfo()
             m_paFeats[i].m_nMinSpellLvl = 0;
 
             p2DA->GetINTEntry(i, CExoString("AllClassesCanUse"), &nField);
-#if KOTOR1
-            m_paFeats[i].m_nFlags = (m_paFeats[i].m_nFlags & ~CSWFeat::FLAG_ALL_CLASSES_CAN_USE) | ((nField & 1) << 1);
-#else
             m_paFeats[i].SetAllClassesCanUse(nField);
-#endif
 
             if (p2DA->GetINTEntry(i, CExoString("SpellId"), &nField))
                 m_paFeats[i].m_nSpellId = nField;
@@ -671,24 +639,18 @@ void CSWRules::LoadFeatInfo()
                 m_paFeats[i].m_maxUses = static_cast<unsigned char>(nField);
 
             // The master-feat column is signed, with -1 for a feat that belongs to none.
-            if (p2DA->GetINTEntry(i, CExoString("MASTERFEAT"), &nField))
-                m_paFeats[i].m_nMasterFeat = static_cast<char>(nField);
-            else
+            if (!p2DA->GetINTEntry(i, CExoString("MASTERFEAT"), &nField))
                 m_paFeats[i].m_nMasterFeat = -1;
+            else
+                m_paFeats[i].m_nMasterFeat = static_cast<char>(nField);
 
             if (p2DA->GetINTEntry(i, CExoString("TargetSelf"), &nField))
-#if KOTOR1
-                m_paFeats[i].m_nFlags = (m_paFeats[i].m_nFlags & ~CSWFeat::FLAG_TARGET_SELF) | ((nField & 1) << 2);
-#else
                 m_paFeats[i].SetTargetSelf(nField);
-#endif
 
             p2DA->GetINTEntry(i, CExoString("HostileFeat"), &nField);
-#if KOTOR1
-            m_paFeats[i].m_nFlags = (m_paFeats[i].m_nFlags & ~CSWFeat::FLAG_HOSTILE) | ((nField & 1) << 3);
-#else
             m_paFeats[i].SetHostile(nField);
-#endif
+        } else {
+            m_paFeats[i].m_nFlags &= ~CSWFeat::FLAG_PRESENT;
         }
     }
 
@@ -773,7 +735,14 @@ CCombatInformationNode& CCombatInformationNode::operator=(const CCombatInformati
 // assigned first.
 CCombatInformation::CCombatInformation()
 {
-    __builtin_memset(&m_nNumOnHandAttacks, 0, sizeof(long long));
+    m_nNumOnHandAttacks = 0;
+    m_nAttackModOnHand = 0;
+    m_nStrDamageModOnHand = 0;
+    m_nAttackModOffHand = 0;
+    m_nStrDamageModOffHand = 0;
+    m_nForceResistance = 0;
+    m_nArcaneSpellFailure = 0;
+    m_bArmorCheckPenalty = 0;
     m_nDefaultDamageDie = 1;
 #if KOTOR1
     m_nDefaultDamageDiceCount = 3;
@@ -797,7 +766,14 @@ CCombatInformation::CCombatInformation()
 // so this is the only place the nodes are freed.
 CCombatInformation::~CCombatInformation()
 {
-    __builtin_memset(&m_nNumOnHandAttacks, 0, sizeof(long long));
+    m_nNumOnHandAttacks = 0;
+    m_nAttackModOnHand = 0;
+    m_nStrDamageModOnHand = 0;
+    m_nAttackModOffHand = 0;
+    m_nStrDamageModOffHand = 0;
+    m_nForceResistance = 0;
+    m_nArcaneSpellFailure = 0;
+    m_bArmorCheckPenalty = 0;
     m_nDefaultDamageDie = 1;
 #if KOTOR1
     m_nDefaultDamageDiceCount = 3;

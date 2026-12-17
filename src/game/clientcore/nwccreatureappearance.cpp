@@ -683,9 +683,7 @@ int CSWCCreatureAppearance::CreateHead(unsigned char a, CCAppearanceInfo* pInfo)
     CResRef sModelResRef;
     CResRef sTextureResRef;
     CResRef sEnvMapResRef;
-#if !KOTOR1
     char acSuffix[4];
-#endif
     CExoString sHeadModel;
     CExoString sHeadTexture;
     CExoString sEnvMap;
@@ -765,11 +763,9 @@ int CSWCCreatureAppearance::CreateHead(unsigned char a, CCAppearanceInfo* pInfo)
     else
     {
         sHeadModel = "P";
-#if KOTOR1
-        char acSuffix[4];
-#endif
+        int bFemale = pInfo->core.m_nGender == GENDER_FEMALE;
         g_pRules->m_p2DArrays->m_pGender->GetCExoStringEntry(
-            pInfo->core.m_nGender == GENDER_FEMALE, CTwoDimArrays::COL2DA_GENDER_GENDER, &sEnvMap);
+            bFemale, CTwoDimArrays::COL2DA_GENDER_GENDER, &sEnvMap);
         sHeadModel = sHeadModel + sEnvMap;
         g_pRules->m_p2DArrays->m_pAppearance->GetCExoStringEntry(
             pInfo->core.m_nAppearanceId, CTwoDimArrays::COL2DA_APPEARANCETABLE_RACE, &sEnvMap);
@@ -901,20 +897,21 @@ int CSWCCreatureAppearance::RequestSimple(CCAppearanceInfo* pInfo)
 
 int CSWCCreatureAppearance::HeadExists(CCAppearanceInfo* pInfo)
 {
+    char acSuffix[4];
     int nRow;
     CExoString sModelResRef;
     CExoString sPart;
     int nResult;
     if (pInfo->core.m_nAppearanceId == 3) {
-        if (pInfo->core.m_race == 0xff) {
+        if (pInfo->core.m_race != 0xff) {
+            nRow = pInfo->core.m_race;
+            m_bRebuildHead = 1;
+        } else {
             if (pInfo->core.m_bUseBackupHead != 0) {
                 g_pRules->m_p2DArrays->m_pAppearance->GetINTEntry(3, CExoString("BACKUPHEAD"), &nRow);
             } else {
                 g_pRules->m_p2DArrays->m_pAppearance->GetINTEntry(3, CExoString("NORMALHEAD"), &nRow);
             }
-        } else {
-            nRow = pInfo->core.m_race;
-            m_bRebuildHead = 1;
         }
         g_pRules->m_p2DArrays->m_pHeads->GetCExoStringEntry(nRow, CExoString("HEAD"), &sModelResRef);
         nResult = g_pExoResMan->Exists(CResRef(sModelResRef), RESTYPE_MDL, static_cast<unsigned int*>(nullptr));
@@ -925,9 +922,10 @@ int CSWCCreatureAppearance::HeadExists(CCAppearanceInfo* pInfo)
         sModelResRef = sModelResRef + sPart;
         g_pRules->m_p2DArrays->m_pAppearance->GetCExoStringEntry(
             pInfo->core.m_nAppearanceId, CExoString("RACE"), &sPart);
-        char acSuffix[4];
+        unsigned int nHeadNumber;
         sModelResRef = sModelResRef + sPart + "0_HEAD";
-        FormatAppearanceSuffix(acSuffix, sizeof(acSuffix), "%03u", pInfo->core.m_nHeadNumber);
+        nHeadNumber = pInfo->core.m_nHeadNumber;
+        FormatAppearanceSuffix(acSuffix, sizeof(acSuffix), "%03u", nHeadNumber);
         sModelResRef = sModelResRef + acSuffix;
         nResult = g_pExoResMan->Exists(CResRef(sModelResRef), RESTYPE_MDL, static_cast<unsigned int*>(nullptr));
     }

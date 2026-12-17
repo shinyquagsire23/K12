@@ -231,53 +231,50 @@ CExoString CSWNameGen::GetRandomName(unsigned short nSpecies, unsigned char nGen
             if (nGender & 4)
                 sLast = sTable + CExoString("l");
 
+            if (sFirst.GetLength() == 0 ||
+                sLast.GetLength() == 0)
+                return CExoString("");
+            CExoString sFirstPart;
+            CExoString sLastPart;
+
+            UnloadNameTable();
+
+            if (nLength != 0) {
                 int j;
-            if (sFirst.GetLength() != 0 &&
-                sLast.GetLength() != 0) {
-                CExoString sFirstPart;
-                CExoString sLastPart;
-
-                UnloadNameTable();
-
-                if (!nLength) {
-                    if (!LoadNameTable(sFirst))
-                        return CExoString("");
-                    sFirstPart = GetRandomName(0);
-                    UnloadNameTable();
-                    if (!LoadNameTable(sLast))
-                        return CExoString("");
-                    sLastPart = GetRandomName(0);
-                    UnloadNameTable();
+                int nSplit;
+                nSplit = nLength / 3 + rand_wincompatible() % (nLength / 3);
+                for (; nSplit > 0; nSplit--) {
+                    for (j = nSplit; j < (nLength * 2) / 3; j++) {
+                        if (!LoadNameTable(sFirst))
+                            return CExoString("");
+                        sFirstPart = GetRandomName(static_cast<unsigned char>(j));
+                        UnloadNameTable();
+                        if (!LoadNameTable(sLast))
+                            return CExoString("");
+                        sLastPart = GetRandomName(static_cast<unsigned char>(nLength - j));
+                        UnloadNameTable();
+                        if (sFirstPart.GetLength() >= 1 &&
+                            sLastPart.GetLength() > 0)
+                            break;
+                    }
                     if (sFirstPart.GetLength() >= 1 &&
                         sLastPart.GetLength() >= 1)
                         return sFirstPart + CExoString(" ") + sLastPart;
-                    return CExoString("");
-                }
-
-                int nSplit = nLength / 3 + rand_wincompatible() % (nLength / 3);
-                int nLimit = (nLength * 2) / 3;
-                if (nSplit >= 1) {
-                    for (; nSplit > 0; nSplit--) {
-                        for (j = nSplit; j < nLimit; j++) {
-                            if (!LoadNameTable(sFirst))
-                                return CExoString("");
-                            sFirstPart = GetRandomName(static_cast<unsigned char>(j));
-                            UnloadNameTable();
-                            if (!LoadNameTable(sLast))
-                                return CExoString("");
-                            sLastPart = GetRandomName(static_cast<unsigned char>(nLength - j));
-                            UnloadNameTable();
-                            if (sFirstPart.GetLength() >= 1 &&
-                                sLastPart.GetLength() > 0)
-                                break;
-                        }
-                        if (sFirstPart.GetLength() >= 1 &&
-                            sLastPart.GetLength() >= 1)
-                            return sFirstPart + CExoString(" ") + sLastPart;
-                    }
                 }
                 return CExoString("");
             }
+
+            if (!LoadNameTable(sFirst))
+                return CExoString("");
+            sFirstPart = GetRandomName(0);
+            UnloadNameTable();
+            if (!LoadNameTable(sLast))
+                return CExoString("");
+            sLastPart = GetRandomName(0);
+            UnloadNameTable();
+            if (sFirstPart.GetLength() >= 1 &&
+                sLastPart.GetLength() >= 1)
+                return sFirstPart + CExoString(" ") + sLastPart;
             return CExoString("");
         }
     }

@@ -90,9 +90,14 @@ public:
     int m_nMode;
 #if !KOTOR1  // K1's object ends at m_nMode
     CSWGuiLabel  m_lblPortrait;
-    // Six colour triples, where rows 0/1 are the stat caption's normal and highlight colour, 2/3
-    // the stat row's border pair and 4/5 the plus button's border pair.
-    Vector m_avRowColors[6];
+    // The normal and highlight colour of a stat caption, of a stat row's border and of a plus
+    // button's border.
+    Vector m_vStatTextColor;
+    Vector m_vStatTextHighlight;
+    Vector m_vStatBorderColor;
+    Vector m_vStatBorderHighlight;
+    Vector m_vPlusBorderColor;
+    Vector m_vPlusBorderHighlight;
 #endif
 };
 

@@ -38,19 +38,7 @@ public:
     int          m_nGrassCount;
 
     CAurTriangleListElem();
-#if KOTOR1
-    __attribute__((used)) CAurTriangleListElem(List<float> data, MaxFace* pMaxFace, PartTriMesh* pPartMesh, int nCount)
-        : m_vertexList(data)
-    {
-#else
-    __attribute__((used)) CAurTriangleListElem(List<float> data, MaxFace* pMaxFace, PartTriMesh* pPartMesh, int nCount)
-    {
-        m_vertexList = data;
-#endif
-        m_pMaxFace = pMaxFace;
-        m_pPartMesh = pPartMesh;
-        m_nGrassCount = nCount;
-    }
+    CAurTriangleListElem(List<float> data, MaxFace* pMaxFace, PartTriMesh* pPartMesh, int nCount);
 
     ~CAurTriangleListElem();
 };

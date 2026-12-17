@@ -45,7 +45,6 @@ class CSWGuiCreateMedicalItem;
 class CSWGuiSwoopUpgrade;
 class CSWGuiDialogLetterbox;
 class CSWGuiFade;
-struct CSWGuiColor;
 class CSWGuiMainInterface;
 class CSWGuiDeathDisplay;
 class CSWGuiTutorialBox;
@@ -358,7 +357,7 @@ public:
     static Vector COLOR_NEW_HIGHLIGHT;
     static Vector COLOR_LIGHT_GOLD;
     static Vector COLOR_NEW_TEXT;
-    static CSWGuiColor COLOR_NEW_BONUS;
+    static Vector COLOR_NEW_BONUS;
     static Vector COLOR_DARK_TAN;
     static Vector COLOR_RED;
     static Vector COLOR_GREEN;

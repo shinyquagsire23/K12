@@ -211,6 +211,7 @@ int CSWSPlayerCharSheetGUI::ComputeCharacterSheetUpdateRequired(CSWSPlayer* pPla
 {
     unsigned char i;
     int j;
+    int nResult = 0;
     CSWSCreature* pCreature =
         g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_objectId);
     if (pCreature == 0)
@@ -303,22 +304,24 @@ int CSWSPlayerCharSheetGUI::ComputeCharacterSheetUpdateRequired(CSWSPlayer* pPla
                 }
             }
 
-            return (pUpdate->m_nSkillsChanged != 0) << 7;
+            if (pUpdate->m_nSkillsChanged != 0)
+                nResult = MSG_CHARACTER_SHEET_SKILLS;
+            break;
         }
 
         case ACTION_FEATS:
         {
             int bFeatsChanged = (pCreature->m_objectId != pUpdate->m_objectId);
-            if (static_cast<unsigned short>(pStats->m_feats.m_count) != pUpdate->m_feats.m_count)
+            if (pStats->GetNumFeats() != pUpdate->m_feats.m_count)
                 bFeatsChanged = 1;
-            if (static_cast<unsigned short>(pStats->m_bonusFeats.m_count) != pUpdate->m_bonusFeats.m_count)
+            if (pStats->GetNumBonusFeats() != pUpdate->m_bonusFeats.m_count)
                 bFeatsChanged = 1;
 
             // Both loops walk the whole snapshot list, even after a feat is found missing.
             if (bFeatsChanged == 0)
             {
                 for (unsigned short i = 0;
-                     i < static_cast<unsigned short>(pCreature->m_pStats->m_feats.m_count); i++)
+                     i < pCreature->m_pStats->GetNumFeats(); i++)
                 {
                     unsigned short nFeat = pCreature->m_pStats->GetFeat(i);
                     int bFound = 0;
@@ -335,7 +338,7 @@ int CSWSPlayerCharSheetGUI::ComputeCharacterSheetUpdateRequired(CSWSPlayer* pPla
             if (bFeatsChanged == 0)
             {
                 for (unsigned short i = 0;
-                     i < static_cast<unsigned short>(pCreature->m_pStats->m_bonusFeats.m_count); i++)
+                     i < pCreature->m_pStats->GetNumBonusFeats(); i++)
                 {
                     unsigned short nFeat = pCreature->m_pStats->GetBonusFeat(i);
                     int bFound = 0;
@@ -362,7 +365,7 @@ int CSWSPlayerCharSheetGUI::ComputeCharacterSheetUpdateRequired(CSWSPlayer* pPla
         }
     }
 
-    return 0;
+    return nResult;
 }
 
 CSWSPlayerCharSheetGUI::CSWSPlayerCharSheetGUI()

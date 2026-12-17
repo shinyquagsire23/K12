@@ -640,7 +640,7 @@ public:
     unsigned int GetPlayerIDByGameObjectID(unsigned long long a);
     unsigned int GetPlayerLanguage(unsigned int a);
     int GetModuleLanguage();
-    void* GetActiveTimer(unsigned long long a);
+    CWorldTimer* GetActiveTimer(unsigned long long a);
     int HandleMessage(unsigned int a, unsigned char* b, unsigned int c, int d);
     int Initialize();
     int MainLoop();

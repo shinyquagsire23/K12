@@ -1561,11 +1561,14 @@ int CSWSEffectListHandler::OnApplyAbilityDecrease(CSWSObject* pObject, CGameEffe
         bDown = pCreature->GetDeadTemp();
 #endif
     }
-    if (nAmount < 1)
-        return 1;
+    int nResult = 0;
     if (bDown != 0)
-        return 1;
-    return pCreature->m_bPlot != 0;
+        nResult = 1;
+    else if (nAmount < 1)
+        nResult = 1;
+    else if (pCreature->m_bPlot != 0)
+        nResult = 1;
+    return nResult;
 }
 
 int CSWSEffectListHandler::OnApplySavingThrowDecrease(CSWSObject* pObject, CGameEffect* pEffect, int a) {
@@ -1733,13 +1736,11 @@ int CSWSEffectListHandler::OnRemoveSetAIState(CSWSObject* pObject, CGameEffect* 
 }
 
 // Rebuilds the byte by totalling every other live effect of the same kind.
-// EFFECTIVE (armv7): `i` and `nTotal` are zeroed in the other order; declaring `nTotal` first fixes both armv7 lanes
-// and swaps the arm64 pair instead.
 int CSWSEffectListHandler::OnRemoveEnemyAttackBonus(CSWSObject* pObject, CGameEffect* pEffect) {
     if (pObject->AsSWSCreature() != 0) {
         CSWSCreature* pCreature = pObject->AsSWSCreature();
-        int64_t i = 0;
         int nTotal = 0;
+        int i = 0;
         if (pEffect != 0) {
             if (pCreature->m_effects.m_count > 0) {
                 while (i < pCreature->m_effects.m_count) {
@@ -2922,6 +2923,7 @@ int CSWSEffectListHandler::OnApplyHitPointChangeWhenDying(CSWSObject* pObject, C
     return 0;
 }
 
+#if KOTOR1  // K1 keeps this instantiation out of line; K2 inlines the generic template
 template <> inline void CExoArrayList<CEffectIconObject*>::Allocate(int n) {
     K2_ASSUME(m_count <= n);
     CEffectIconObject** pOld = m_pArray;
@@ -2932,28 +2934,14 @@ template <> inline void CExoArrayList<CEffectIconObject*>::Allocate(int n) {
     delete[] pOld;
 }
 
-#if KOTOR1  // K1 keeps this instantiation out of line
 template <> inline __attribute__((noinline)) void CExoArrayList<CEffectIconObject*>::Insert(CEffectIconObject* v, int index) {
-#else
-template <> inline void CExoArrayList<CEffectIconObject*>::Insert(CEffectIconObject* v, int index) {
-#endif
-#if KOTOR1
     int i = m_count;
     Add(v);
     for (; i > index; i--)
         m_pArray[i] = m_pArray[i - 1];
-#else
-    int64_t i = m_count;
-    Add(v);
-    if (static_cast<int>(i) > index) {
-        do {
-            m_pArray[i] = m_pArray[i - 1];
-            i--;
-        } while (i > index);
-    }
-#endif
     m_pArray[index] = v;
 }
+#endif
 
 int CSWSEffectListHandler::OnApplyBonusFeat(CSWSObject* pObject, CGameEffect* pEffect, int a) {
     K2_UNUSED(a);
@@ -4113,8 +4101,9 @@ int CSWSEffectListHandler::OnRemoveHasteOrSlow(CSWSObject* pObject, CGameEffect*
         pObject->AsSWSCreature()->m_bHasted = 0;
         pObject->AsSWSCreature()->m_bSlowed = 0;
         unsigned short nRemoved = pEffect->m_subType;
+        int i;
         int nTally = 0;
-        for (int i = 0; i < pObject->m_effects.m_count; i++) {
+        for (i = 0; i < pObject->m_effects.m_count; i++) {
             unsigned short nSubType = pObject->m_effects.m_pArray[i]->m_subType;
             if (nSubType == GAME_EFFECT_HASTE)
                 nTally++;
@@ -4209,22 +4198,20 @@ int CSWSEffectListHandler::OnApplyHasteOrSlow(CSWSObject* pObject, CGameEffect* 
         if (nOldState != nNewState) {
             if (nOldState > 0) {
                 for (i = 0; i < pObject->m_effects.m_count; i++) {
-                    CGameEffect* pOther = pObject->m_effects.m_pArray[i];
-                    if (pOther->m_subType == GAME_EFFECT_HASTE_INTERNAL) {
-                        pObject->RemoveEffectById(pOther->m_effectId);
+                    if (pObject->m_effects.m_pArray[i]->m_subType == GAME_EFFECT_HASTE_INTERNAL) {
+                        pObject->RemoveEffectById(pObject->m_effects.m_pArray[i]->m_effectId);
                         break;
                     }
-                    if (pOther->m_subType > GAME_EFFECT_HASTE_INTERNAL)
+                    if (pObject->m_effects.m_pArray[i]->m_subType > GAME_EFFECT_HASTE_INTERNAL)
                         break;
                 }
             } else if (nOldState < 0) {
                 for (i = 0; i < pObject->m_effects.m_count; i++) {
-                    CGameEffect* pOther = pObject->m_effects.m_pArray[i];
-                    if (pOther->m_subType == GAME_EFFECT_SLOW_INTERNAL) {
-                        pObject->RemoveEffectById(pOther->m_effectId);
+                    if (pObject->m_effects.m_pArray[i]->m_subType == GAME_EFFECT_SLOW_INTERNAL) {
+                        pObject->RemoveEffectById(pObject->m_effects.m_pArray[i]->m_effectId);
                         break;
                     }
-                    if (pOther->m_subType > GAME_EFFECT_SLOW_INTERNAL)
+                    if (pObject->m_effects.m_pArray[i]->m_subType > GAME_EFFECT_SLOW_INTERNAL)
                         break;
                 }
             } else {
@@ -4577,28 +4564,28 @@ int CSWSEffectListHandler::OnApplySummonParty(CSWSObject* pObject, CGameEffect* 
                 g_pAppManager->m_pServerExoApp->GetAreaByGameObjectID(pEffect->GetObjectID(0));
             if (pArea == 0) {
                 delete pSummon;
-                return 0;
-            }
-            Vector vWanted = { pEffect->GetFloat(0), pEffect->GetFloat(1), pEffect->GetFloat(2) };
-            Vector vSafe;
-            float fX;
-            float fY;
-            float fZ;
-            if (pArea->ComputeSafeLocation(vWanted, 10.0f, pSummon->m_pPathfindInfo, 0, &vSafe) ==
-                1) {
-                fX = vSafe.x;
-                fY = vSafe.y;
-                fZ = pArea->ComputeHeight(vSafe, 1, 0, 0);
             } else {
-                fX = vWanted.x;
-                fY = vWanted.y;
-                fZ = vWanted.z;
+                Vector vWanted = { pEffect->GetFloat(0), pEffect->GetFloat(1), pEffect->GetFloat(2) };
+                Vector vSafe;
+                float fX;
+                float fY;
+                float fZ;
+                if (pArea->ComputeSafeLocation(vWanted, 10.0f, pSummon->m_pPathfindInfo, 0, &vSafe) ==
+                    1) {
+                    fX = vSafe.x;
+                    fY = vSafe.y;
+                    fZ = pArea->ComputeHeight(vSafe, 1, 0, 0);
+                } else {
+                    fX = vWanted.x;
+                    fY = vWanted.y;
+                    fZ = vWanted.z;
+                }
+                pSummon->AddToArea(pArea, fX, fY, fZ, 0, 0);
+                pSummon->m_bSpawnPerceptionDone = 1;
+                g_pVirtualMachine->RunScript(&pSummon->m_scripts[CSWSCreature::CREATURE_SCRIPT_SPAWN],
+                                             pSummon->m_objectId, 1);
+                pEffect->SetObjectID(1, pSummon->m_objectId);
             }
-            pSummon->AddToArea(pArea, fX, fY, fZ, 0, 0);
-            pSummon->m_bSpawnPerceptionDone = 1;
-            g_pVirtualMachine->RunScript(&pSummon->m_scripts[CSWSCreature::CREATURE_SCRIPT_SPAWN],
-                                         pSummon->m_objectId, 1);
-            pEffect->SetObjectID(1, pSummon->m_objectId);
         }
         return 0;
     }
@@ -4676,9 +4663,10 @@ int CSWSEffectListHandler::OnApplyForcePush(CSWSObject* pObject, CGameEffect* pE
             Vector vDestination = pCreature->m_position + vDirection * fDistance;
             pCreature->SetOrientation(-vDirection);
             if (bClipToWalkmesh) {
-                CWalkHitInfo hitInfo = {};
-                hitInfo.m_hitObjectId = OBJECT_INVALID;
+                CWalkHitInfo hitInfo;
+                hitInfo.m_hitType = 0;
                 hitInfo.m_hitSubType = 0;
+                hitInfo.m_hitObjectId = OBJECT_INVALID;
                 int nHit = g_pAppManager->m_pServerExoApp->TestDirectLine(
                     pCreature->m_objectId, static_cast<CSWSArea*>(pCreature->GetArea())->m_resRef,
                     pCreature->m_position, vDestination,
@@ -5662,7 +5650,7 @@ int CSWSEffectListHandler::OnApplyDeath(CSWSObject* pObject, CGameEffect* pEffec
                     i++;
                     continue;
                 }
-                pCreature->RemoveEffectById(pScan->m_effectId);
+                pCreature->RemoveEffectById(pCreature->m_effects.m_pArray[i]->m_effectId);
                 i = 0;
             }
             if (static_cast<short>(pCreature->GetCurrentHitPoints(1)) >= -10)
@@ -5673,14 +5661,14 @@ int CSWSEffectListHandler::OnApplyDeath(CSWSObject* pObject, CGameEffect* pEffec
             if (bHave == 0)
                 fDelay = 3.0f;
             fDelay *= 1000.0f;
-            if (pCreature->GetDeadTemp() != 0) {
-                unsigned long long nModuleId = g_pAppManager->m_pServerExoApp->GetModule()->m_objectId;
-                CScriptEvent* pEvent = new CScriptEvent();
-                pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_DEATH;
+            if (!(pCreature->GetDeadTemp() != 0)) {
+                if (!(bSpectacularDeath != 0 && bDestroyable != 0)) {
+    if (!bNoXpKeepCorpse) {
                 g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                    0, 0, pCreature->m_objectId, nModuleId,
-                    CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
-            } else if (bSpectacularDeath != 0 && bDestroyable != 0) {
+                    0, static_cast<unsigned int>(fDelay), pEffect->m_creatorId, pObject->m_objectId,
+                    CServerAIMaster::EVENT_DESTROY_OBJECT, 0);
+            }
+} else {
                 CGameEffect* pVfx = new CGameEffect(1);
                 pVfx->m_subType = GAME_EFFECT_VISUALEFFECT;
                 pVfx->m_durationTypeBits = CGameEffect::DURATION_TYPE_INSTANTANEOUS |
@@ -5700,10 +5688,14 @@ int CSWSEffectListHandler::OnApplyDeath(CSWSObject* pObject, CGameEffect* pEffec
                         pCreature->m_bEncounterSlotReleased = 1;
                     }
                 }
-            } else if (!bNoXpKeepCorpse) {
+            }
+            } else {
+                unsigned long long nModuleId = g_pAppManager->m_pServerExoApp->GetModule()->m_objectId;
+                CScriptEvent* pEvent = new CScriptEvent();
+                pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_DEATH;
                 g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                    0, static_cast<unsigned int>(fDelay), pEffect->m_creatorId, pObject->m_objectId,
-                    CServerAIMaster::EVENT_DESTROY_OBJECT, 0);
+                    0, 0, pCreature->m_objectId, nModuleId,
+                    CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
             }
             pCreature->BroadcastVoiceChat(CSWSCreature::VOICE_CHAT_DEATH);
             CExoString sTimestamp;
@@ -5784,9 +5776,11 @@ int CSWSEffectListHandler::OnApplyLightsaberThrow(CSWSObject* pObject, CGameEffe
     unsigned long long nId0 = pEffect->GetObjectID(0);
     unsigned long long nId1 = pEffect->GetObjectID(1);
     unsigned long long nId2 = pEffect->GetObjectID(2);
-    int nSpellId =
-            (pEffect->GetInteger(0) == 0) ? FORCE_POWER_LIGHT_SABER_THROW : FORCE_POWER_LIGHT_SABER_THROW_ADVANCED;
-    CSWSpell* pSpell = g_pRules->GetSpell(nSpellId);
+    CSWSpell* pSpell;
+    if (pEffect->GetInteger(0) == 0)
+        pSpell = g_pRules->GetSpell(FORCE_POWER_LIGHT_SABER_THROW);
+    else
+        pSpell = g_pRules->GetSpell(FORCE_POWER_LIGHT_SABER_THROW_ADVANCED);
     int nPauseMS = pSpell->m_nCastPauseMS;
     CGameObject* apTarget[3];
     apTarget[0] = 0;
@@ -5806,33 +5800,31 @@ int CSWSEffectListHandler::OnApplyLightsaberThrow(CSWSObject* pObject, CGameEffe
     if (apTarget[0] == 0)
         return 0;
 #endif
+    float fLeg = 0.0f;
+    float fClose = 0.0f;
     CGameObject* pObj1 = apTarget[0];
     CGameObject* pObj2 = apTarget[1];
-    CGameObject* pObj3 = apTarget[2];
-    float fClose = 0.0f;
-    float fLeg = 0.0f;
     if (pObj1 != 0) {
-        fClose = magnitude(pCreature->m_position - pObj1->AsSWSObject()->m_position) + 0.0f;
-        fLeg = fClose;
-        if (pObj2 == 0)
-            goto lPostDistance;
-        fLeg = fClose + magnitude(pObj1->AsSWSObject()->m_position -
-                                  pObj2->AsSWSObject()->m_position);
-        fClose = magnitude(pCreature->m_position - pObj2->AsSWSObject()->m_position);
-    } else if (pObj2 == 0) {
-        goto lPostDistance;
+        fLeg += magnitude(pCreature->m_position - pObj1->AsSWSObject()->m_position);
+        fClose = fLeg;
     }
-    if (pObj3 != 0) {
-        fLeg += magnitude(pObj2->AsSWSObject()->m_position - pObj3->AsSWSObject()->m_position);
+    if (!(pObj1 == 0 || pObj2 == 0)) {
+        fLeg += magnitude(pObj1->AsSWSObject()->m_position -
+                           pObj2->AsSWSObject()->m_position);
+        fClose = magnitude(pCreature->m_position - pObj2->AsSWSObject()->m_position);
+    }
+    CGameObject* pObj3 = apTarget[2];
+    if (!(pObj2 == 0 || pObj3 == 0)) {
+        fLeg += magnitude(pObj2->AsSWSObject()->m_position -
+                           pObj3->AsSWSObject()->m_position);
         fClose = magnitude(pCreature->m_position - pObj3->AsSWSObject()->m_position);
     }
-lPostDistance:
     float fRate = (fClose + fLeg) / nPauseMS * 2000.0f;
     pCreature->m_lightSaberThrowRate = fRate;
     CServerAIMaster* pAI = g_pAppManager->m_pServerExoApp->GetServerAIMaster();
     int nDelay = 0;
     int bLast;
-    unsigned int nIdx = 0;
+    int nIdx = 0;
     do {
         CGameObject* pCur = pCreature;
         CGameObject* pNext = apTarget[0];
@@ -5917,9 +5909,11 @@ lPostDistance:
     anIds[1] = pEffect->GetObjectID(0);
     anIds[2] = pEffect->GetObjectID(1);
     anIds[3] = pEffect->GetObjectID(2);
-    int nSpellId =
-            (pEffect->GetInteger(0) == 0) ? FORCE_POWER_LIGHT_SABER_THROW : FORCE_POWER_LIGHT_SABER_THROW_ADVANCED;
-    CSWSpell* pSpell = g_pRules->GetSpell(nSpellId);
+    CSWSpell* pSpell;
+    if (pEffect->GetInteger(0) == 0)
+        pSpell = g_pRules->GetSpell(FORCE_POWER_LIGHT_SABER_THROW);
+    else
+        pSpell = g_pRules->GetSpell(FORCE_POWER_LIGHT_SABER_THROW_ADVANCED);
     int nPauseMS = pSpell->m_nCastPauseMS;
     apObj[0] = 0;
     if (anIds[0] != OBJECT_INVALID) {
@@ -5940,97 +5934,93 @@ lPostDistance:
     if (apObj[0] == 0 || apObj[1] == 0)
         return 0;
 #endif
-    float fClose;
-    float fLeg;
+    float fLeg = 0.0f;
+    float fClose = 0.0f;
     CGameObject* pObj0 = apObj[0];
     CGameObject* pObj1 = apObj[1];
     CGameObject* pObj2 = apObj[2];
-    CGameObject* pObj3 = apObj[3];
     if (pObj1 != 0) {
-        fClose = magnitude(pObj0->AsSWSObject()->m_position -
-                           pObj1->AsSWSObject()->m_position) + 0.0f;
-        if (pObj2 == 0) {
-            fLeg = fClose;
-            goto lPostDistance;
-        } else {
-            fLeg = fClose + magnitude(pObj1->AsSWSObject()->m_position -
-                                      pObj2->AsSWSObject()->m_position);
-            fClose = magnitude(pObj0->AsSWSObject()->m_position -
-                               pObj2->AsSWSObject()->m_position);
-            if (pObj3 == 0)
-                goto lPostDistance;
-        }
-    } else {
-        fClose = 0.0f;
-        fLeg = 0.0f;
-        if (pObj2 == 0)
-            goto lPostDistance;
-        if (pObj3 == 0)
-            goto lPostDistance;
+        fLeg += magnitude(pObj0->AsSWSObject()->m_position -
+                           pObj1->AsSWSObject()->m_position);
+        fClose = fLeg;
     }
-    fLeg += magnitude(pObj2->AsSWSObject()->m_position -
-                      pObj3->AsSWSObject()->m_position);
-    fClose = magnitude(pObj0->AsSWSObject()->m_position -
-                       pObj3->AsSWSObject()->m_position);
-lPostDistance:
+    if (!(pObj1 == 0 || pObj2 == 0)) {
+        fLeg += magnitude(pObj1->AsSWSObject()->m_position -
+                           pObj2->AsSWSObject()->m_position);
+        fClose = magnitude(pObj0->AsSWSObject()->m_position -
+                           pObj2->AsSWSObject()->m_position);
+    }
+    CGameObject* pObj3 = apObj[3];
+    if (!(pObj2 == 0 || pObj3 == 0)) {
+        fLeg += magnitude(pObj2->AsSWSObject()->m_position -
+                           pObj3->AsSWSObject()->m_position);
+        fClose = magnitude(pObj0->AsSWSObject()->m_position -
+                           pObj3->AsSWSObject()->m_position);
+    }
     float fRate = (fClose + fLeg) / nPauseMS * 2000.0f;
     pCreature->m_lightSaberThrowRate = fRate;
     CServerAIMaster* pAI = g_pAppManager->m_pServerExoApp->GetServerAIMaster();
-    if (apObj[0] == 0)
-        return 0;
+    CGameObject* pCur = apObj[0];
     int nDelay = 0;
-    for (unsigned int nIdx = 0; nIdx < 4 && apObj[nIdx] != 0; nIdx++) {
-        CGameObject* pCur = apObj[nIdx];
-        int nNext = nIdx + 1 < 4 && anIds[nIdx + 1] != OBJECT_INVALID ? static_cast<int>(nIdx) + 1 : 0;
+#ifdef K2_FIX_ENGINE_BUGS  // the last trip reads one element past both arrays
+    for (int nIdx = 1; nIdx <= 4 && pCur != 0; pCur = nIdx < 4 ? apObj[nIdx] : 0, nIdx++) {
+        unsigned long long nNextId = nIdx < 4 ? anIds[nIdx] : OBJECT_INVALID;
+#else
+    for (int nIdx = 1; nIdx <= 4 && pCur != 0; pCur = apObj[nIdx], nIdx++) {
+        unsigned long long nNextId = anIds[nIdx];
+#endif
+        unsigned int nNext = nIdx < 4 ? nIdx : 0;
+        if (nNextId == OBJECT_INVALID)
+            nNext = 0;
         CGameObject* pNext = apObj[nNext];
-        if (pCur->AsSWSObject() == 0 || pNext == 0 || pNext->AsSWSObject() == 0)
-            continue;
-        CGameEffect* pFxMove = new CGameEffect(1);
-        pFxMove->m_subType = GAME_EFFECT_VISUALEFFECT;
-        pFxMove->m_durationTypeBits = CGameEffect::DURATION_TYPE_TEMPORARY |
-            (pFxMove->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
-        pFxMove->SetInteger(0, VFX_IMP_MIRV);
-        pFxMove->SetInteger(2, 0);
-        pFxMove->SetObjectID(0, anIds[nIdx]);
-        pFxMove->SetObjectID(1, pCreature->m_objectId);
-        int nLegMS = static_cast<int>(magnitude(pCur->AsSWSObject()->m_position -
-                            pNext->AsSWSObject()->m_position) / fRate * 2000.0f);
-        pAI->AddEventDeltaTime(0, nDelay, anIds[nIdx], anIds[nNext],
-                               CServerAIMaster::EVENT_APPLY_EFFECT, pFxMove);
-        if (nNext != 0) {
-            CGameEffect* pFxDmg = new CGameEffect(1);
-            pFxDmg->m_subType = GAME_EFFECT_DAMAGE;
-            pFxDmg->m_durationTypeBits = CGameEffect::DURATION_TYPE_TEMPORARY |
-                (pFxDmg->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
-            pFxDmg->SetCreator(anIds[0]);
-            pFxDmg->SetNumIntegers(21);
-            for (i = 0; i < 15; i++)
-                pFxDmg->SetInteger(i, -1);
-            int nDmg = g_pRules->RollDice(static_cast<unsigned char>(static_cast<int>(pCreature->m_pStats->GetLevel(0) * 0.5f)), 6) & 0xffff;
-            if (pNext->AsSWSCreature() != 0) {
-                CSWSCreature* pNextCreature = pNext->AsSWSCreature();
-                nDmg = pNextCreature->DoDamageResistance(pCreature, nDmg, DAMAGE_TYPE_BLASTER, 0, 0, 1);
-                nDmg = pNextCreature->DoDamageImmunity(pCreature, nDmg, DAMAGE_TYPE_BLASTER, 0, 0);
+        if (pCur->AsSWSObject() != 0 && pNext != 0 && pNext->AsSWSObject() != 0) {
+            CGameEffect* pFxMove = new CGameEffect(1);
+            pFxMove->m_subType = GAME_EFFECT_VISUALEFFECT;
+            pFxMove->m_durationTypeBits = CGameEffect::DURATION_TYPE_TEMPORARY |
+                (pFxMove->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
+            pFxMove->SetInteger(0, VFX_IMP_MIRV);
+            pFxMove->SetInteger(2, 0);
+            pFxMove->SetObjectID(0, anIds[nIdx - 1]);
+            pFxMove->SetObjectID(1, pCreature->m_objectId);
+            int nLegMS = static_cast<int>(magnitude(pCur->AsSWSObject()->m_position -
+                                pNext->AsSWSObject()->m_position) / fRate * 2000.0f);
+            pAI->AddEventDeltaTime(0, nDelay, anIds[nIdx - 1], anIds[nNext],
+                                   CServerAIMaster::EVENT_APPLY_EFFECT, pFxMove);
+            if (nNext != 0) {
+                CGameEffect* pFxDmg = new CGameEffect(1);
+                pFxDmg->m_subType = GAME_EFFECT_DAMAGE;
+                pFxDmg->m_durationTypeBits = CGameEffect::DURATION_TYPE_TEMPORARY |
+                    (pFxDmg->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
+                pFxDmg->SetCreator(anIds[0]);
+                pFxDmg->SetNumIntegers(21);
+                for (i = 0; i < 15; i++)
+                    pFxDmg->SetInteger(i, -1);
+                int nDmg = g_pRules->RollDice(static_cast<unsigned char>(static_cast<int>(pCreature->m_pStats->GetLevel(0) * 0.5f)), 6) & 0xffff;
+                if (pNext->AsSWSCreature() != 0) {
+                    CSWSCreature* pNextCreature = pNext->AsSWSCreature();
+                    nDmg = pNextCreature->DoDamageResistance(pCreature, nDmg, DAMAGE_TYPE_BLASTER, 0, 0, 1);
+                    nDmg = pNextCreature->DoDamageImmunity(pCreature, nDmg, DAMAGE_TYPE_BLASTER, 0, 0);
+                }
+                pFxDmg->SetInteger(12, nDmg);
+                pFxDmg->SetInteger(14, nDmg);
+                pFxDmg->SetInteger(16, 0);
+                pFxDmg->SetInteger(19, 1);
+                pFxDmg->SetInteger(20, 1);
+                CGameEffect* pFxBack = new CGameEffect(1);
+                pFxBack->m_subType = GAME_EFFECT_VISUALEFFECT;
+                pFxBack->m_durationTypeBits = CGameEffect::DURATION_TYPE_INSTANTANEOUS |
+                    (pFxBack->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
+                pFxBack->SetInteger(0, VFX_IMP_MIRV_IMPACT);
+                pFxBack->SetInteger(2, 0);
+                pFxBack->SetObjectID(0, pCreature->m_objectId);
+                nDelay += nLegMS;
+                pAI->AddEventDeltaTime(0, nDelay, anIds[nIdx - 1], anIds[nNext],
+                                       CServerAIMaster::EVENT_APPLY_EFFECT, pFxDmg);
+                pAI->AddEventDeltaTime(0, nDelay, anIds[nIdx - 1], anIds[nNext],
+                                       CServerAIMaster::EVENT_APPLY_EFFECT, pFxBack);
+            } else {
+                nDelay += nLegMS;
             }
-            pFxDmg->SetInteger(12, nDmg);
-            pFxDmg->SetInteger(14, nDmg);
-            pFxDmg->SetInteger(16, 0);
-            pFxDmg->SetInteger(19, 1);
-            pFxDmg->SetInteger(20, 1);
-            CGameEffect* pFxBack = new CGameEffect(1);
-            pFxBack->m_subType = GAME_EFFECT_VISUALEFFECT;
-            pFxBack->m_durationTypeBits = CGameEffect::DURATION_TYPE_INSTANTANEOUS |
-                (pFxBack->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
-            pFxBack->SetInteger(0, VFX_IMP_MIRV_IMPACT);
-            pFxBack->SetInteger(2, 0);
-            pFxBack->SetObjectID(0, pCreature->m_objectId);
-            nDelay += nLegMS;
-            pAI->AddEventDeltaTime(0, nDelay, anIds[nIdx], anIds[nNext],
-                                   CServerAIMaster::EVENT_APPLY_EFFECT, pFxDmg);
-            pAI->AddEventDeltaTime(0, nDelay, anIds[nIdx], anIds[nNext],
-                                   CServerAIMaster::EVENT_APPLY_EFFECT, pFxBack);
-        } else {
-            nDelay += nLegMS;
         }
     }
     K2_UNUSED(a);
@@ -6280,57 +6270,63 @@ int CSWSEffectListHandler::OnApplyDispelBestMagic(CSWSObject* pObject, CGameEffe
     if (pCasterObject->AsSWSCreature() == 0)
         return 1;
     int nCasterLevel = pCasterObject->AsSWSCreature()->m_pStats->GetLevel(0);
-    int nBest = -1;
+    int nBest;
     CExoArrayList<uint64_ll_t> l_removed;
-    if (pObject->m_effects.m_count >= 1) {
-        do {
-            int bFound = 0;
-            for (i = 0; !bFound && i < pObject->m_effects.m_count; i++) {
-                CGameEffect* pEf = pObject->m_effects.m_pArray[i];
-                if ((pEf->m_durationTypeBits & CGameEffect::SUBTYPE_MASK) != SUBTYPE_MAGICAL ||
-                    ((pEf->m_durationTypeBits & 7) != CGameEffect::DURATION_TYPE_TEMPORARY &&
-                     (pEf->m_durationTypeBits & 7) != CGameEffect::DURATION_TYPE_PERMANENT) ||
-                    l_removed.Contains(pEf->m_effectId) != 0)
-                    continue;
-                CSWSCreature* pEfCaster =
-                    g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(pEf->m_creatorId);
-                if (pEfCaster == 0 || (pEfCaster->m_pStats->GetLevel(0) & 0xff) != 0) {
-                    nBest = static_cast<int>(i);
-                    bFound = 1;
-                }
+    for (;;) {
+        int bFound = 0;
+        for (i = 0; i < pObject->m_effects.m_count && !bFound; i++) {
+            CGameEffect* pEf = pObject->m_effects.m_pArray[i];
+            if ((pEf->m_durationTypeBits & CGameEffect::SUBTYPE_MASK) != SUBTYPE_MAGICAL ||
+                ((pEf->m_durationTypeBits & 7) != CGameEffect::DURATION_TYPE_TEMPORARY &&
+                 (pEf->m_durationTypeBits & 7) != CGameEffect::DURATION_TYPE_PERMANENT) ||
+                l_removed.Contains(pEf->m_effectId) != 0)
+                continue;
+            CSWSCreature* pEfCaster =
+                g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(pEf->m_creatorId);
+            if (pEfCaster == 0) {
+                nBest = static_cast<int>(i);
+                bFound = 1;
+            } else if ((pEfCaster->m_pStats->GetLevel(0) & 0xff) != 0) {
+                nBest = static_cast<int>(i);
+                bFound = 1;
             }
-            if (!bFound)
-                break;
-            CGameEffect* pBest = pObject->m_effects.m_pArray[nBest];
-            unsigned short nRoll = g_pRules->RollDice(1, 20);
-            if ((nCasterLevel & 0xff) + nRoll > 11) {
-                if (pBest->m_spellId != -1) {
-                    CSWCCMessageData* pData = new CSWCCMessageData();
-                    pData->SetObjectID(0, pObject->m_objectId);
-                    pData->SetInteger(0, 1);
-                    pData->SetInteger(1, pBest->m_spellId);
-                    CSWSPlayer* pTargetPlayer =
-                        g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(
-                            pObject->m_objectId);
-                    if (pTargetPlayer != 0)
-                        g_pAppManager->m_pServerExoApp->GetSWSMessage()
-                            ->SendServerToPlayerCCMessage(
-                                pTargetPlayer->m_nPlayerId, CC_MESSAGE_DISPEL, pData, 0);
-                    delete pData;
-                }
-                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                    0, 0, pEffect->m_creatorId, pObject->m_objectId,
-                    CServerAIMaster::EVENT_REMOVE_EFFECT, pBest);
-                // A successful roll ends the dispel, so at most one effect is removed.
-                break;
+        }
+#if KOTOR1
+        if (bFound != 1)
+#else
+        if (!bFound)
+#endif
+            break;
+        CGameEffect* pBest = pObject->m_effects.m_pArray[nBest];
+        unsigned short nRoll = g_pRules->RollDice(1, 20);
+        if ((nCasterLevel & 0xff) + nRoll > 11) {
+            if (pBest->m_spellId != -1) {
+                CSWCCMessageData* pData = new CSWCCMessageData();
+                pData->SetObjectID(0, pObject->m_objectId);
+                pData->SetInteger(0, 1);
+                pData->SetInteger(1, pBest->m_spellId);
+                CSWSPlayer* pTargetPlayer =
+                    g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(
+                        pObject->m_objectId);
+                if (pTargetPlayer != 0)
+                    g_pAppManager->m_pServerExoApp->GetSWSMessage()
+                        ->SendServerToPlayerCCMessage(
+                            pTargetPlayer->m_nPlayerId, CC_MESSAGE_DISPEL, pData, 0);
+                delete pData;
             }
-            l_removed.Add(pBest->m_effectId);
-        } while (pObject->m_effects.m_count > 0);
+            g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                0, 0, pEffect->m_creatorId, pObject->m_objectId,
+                CServerAIMaster::EVENT_REMOVE_EFFECT, pBest);
+            // A successful roll ends the dispel, so at most one effect is removed.
+            break;
+        }
+        l_removed.Add(pBest->m_effectId);
     }
     return 1;
 }
 
 // Adds one row to the creature's live status-icon strip, kept sorted by priority.
+
 int CSWSEffectListHandler::OnApplyEffectIcon(CSWSObject* pObject, CGameEffect* pEffect, int a) {
     K2_UNUSED(a);
     if (pObject != 0 && pObject->AsSWSCreature() != 0) {
@@ -6384,10 +6380,10 @@ int CSWSEffectListHandler::OnApplyEffectIcon(CSWSObject* pObject, CGameEffect* p
                                 nIcon, CExoString("Good"), &nGood);
                             pIcon->m_nIconId = nIcon;
                             pIcon->m_resIcon = sResRef;
-                            pIcon->m_nPriority = static_cast<unsigned short>(nPriority);
                             pIcon->m_bGood = nGood != 0;
+                            pIcon->m_nPriority = static_cast<unsigned short>(nPriority);
                             pIcon->m_nNameStrRef = nStrRef;
-                            for (i = 0; i < pCreature->m_effectIcons.m_count; i++)
+                            for (i = 0; i < pCreature->m_effectIcons.Num(); i++)
                                 if (nPriority
                                     < pCreature->m_effectIcons.m_pArray[i]->m_nPriority)
                                     break;

@@ -35,11 +35,6 @@ enum {
     VFX_ONHIT_HOLD              = 232,
 };
 
-// g_anFlatFootedAIState's length: one entry per m_nAIStateAction value.
-enum {
-    NUM_FLAT_FOOTED_AI_STATES = 32,
-};
-
 // CSWVisibilityNode::m_flags: seen (bit 0), heard (bit 1), the pacify state (bits 2-3) and
 // invisible (bit 4).
 enum {
@@ -1009,17 +1004,23 @@ int CSWSCreature::AIActionPhysicalAttacks(CSWSObjectActionNode* pNode)
 
     // The node's arguments 7..9 default to 0, 4, 0 and are only read when its first argument is
     // set. They are ResolveAttack's last three arguments and nothing else reads them.
+    int bCutsceneAttack;
+    unsigned long long oidTarget;
+    unsigned short nFeatId;
+    int nAttackKind;
+    int nAnimationId;
+    int nPauseTime;
+    int nNumAttacks;
     int nCutsceneAttackResult = 4;
     int nCutsceneAnimation = 0;
     int nCutsceneDamage = 0;
-
-    int bCutsceneAttack = pNode->m_args.m_bAttackCutscene;
-    unsigned long long oidTarget = pNode->m_args.m_attackQueuedTargetId;
-    int nAttackKind = pNode->m_args.m_attackKind;
-    int nAnimationId = pNode->m_args.m_attackAnimationId;
-    int nPauseTime = pNode->m_args.m_attackPauseTime;
-    int nNumAttacks = pNode->m_args.m_attackNumAttacks;
-    unsigned short nFeatId = pNode->m_args.m_attackFeatId;
+    bCutsceneAttack = pNode->m_args.m_bAttackCutscene;
+    oidTarget = pNode->m_args.m_attackQueuedTargetId;
+    nAttackKind = pNode->m_args.m_attackKind;
+    nAnimationId = pNode->m_args.m_attackAnimationId;
+    nPauseTime = pNode->m_args.m_attackPauseTime;
+    nNumAttacks = pNode->m_args.m_attackNumAttacks;
+    nFeatId = pNode->m_args.m_attackFeatId;
     if (bCutsceneAttack != 0) {
         nCutsceneAnimation = pNode->m_args.m_attackCutsceneAnimation;
         nCutsceneAttackResult = pNode->m_args.m_attackCutsceneResult;
@@ -1051,394 +1052,399 @@ int CSWSCreature::AIActionPhysicalAttacks(CSWSObjectActionNode* pNode)
     }
 
     CGameObject* pTarget = g_pAppManager->m_pServerExoApp->GetGameObject(oidTarget);
-    if (pTarget == 0 || pTarget->AsSWSObject() == 0)
-        return ACTION_COMPLETE;
-    CSWSObject* pObject = pTarget->AsSWSObject();
+    if (pTarget != 0 && pTarget->AsSWSObject() != 0) {
+        CSWSObject* pObject = pTarget->AsSWSObject();
 
-    int bTargetDown = 0;
-    if (pObject->AsSWSCreature() != 0) {
-        CSWSCreature* pTargetCreature = pObject->AsSWSCreature();
-        bTargetDown = pTargetCreature->GetDeadTemp();
-    }
-    if (pObject->GetDead() != 0 || bTargetDown != 0)
-        return ACTION_COMPLETE;
-    if (HasTargetBeenDetected(oidTarget, 1) == 0)
-        return ACTION_COMPLETE;
-
-    vDest = pObject->m_position;
-    CSWSArea* pTargetArea = static_cast<CSWSArea*>(pObject->GetArea());
-    int nChoreographed = m_pCombatRound->ResolveChoreographedState(oidTarget);
-    if (nChoreographed != 0)
-        nAnimationId = SERVER_ANIMATION_ATTACK_2;
-    if (pObject->AsSWSDoor() != 0) {
-        float fUseRange = 0.0f;
-        m_pPathfindInfo->m_oidTarget = oidTarget;
-        GetUseRange(oidTarget, vDest, fUseRange, 1, 0);
-        m_pPathfindInfo->m_fDesiredOffset = fUseRange;
-    }
-    fMaxRange = MaxAttackRange(oidTarget, nChoreographed, 0);
-    float fDesired = DesiredAttackRange(oidTarget, nChoreographed);
-
-    unsigned long long oidBlocker = OBJECT_INVALID;
-    Vector vFrom = m_position;
-    vFrom.z = vFrom.z + 1.5f;
-    Vector vTo = {};
-    if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR
-            || pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-        float fPointRange;
-        GetUseRange(pObject->m_objectId, vTo, fPointRange, 0, 0);
-        vDest = vTo;
-    } else {
-        vTo = pObject->m_position;
-    }
-    vTo.z = vTo.z + 1.5f;
-
-    Vector vHit = {};
-    int nLosBlocked = 0;
-    if (GetArea() != 0) {
-        vFrom.z = vFrom.z + 0.01f;
-        vTo.z = vTo.z + -0.01f;
-        nLosBlocked = static_cast<CSWSArea*>(GetArea())->ClearLineOfSight(
-            vFrom, vTo, &vHit, &oidBlocker, m_objectId, oidTarget, RangeWeaponEquipped(), 0);
-        // result unused
-        if (RangeWeaponEquipped() == 0 && nLosBlocked != 0)
-            pObject->AsSWSCreature();
-        if (nLosBlocked != 0) {
-            m_vLastBlockedPos.x = 0.0f;
-            m_vLastBlockedPos.y = 0.0f;
-            m_vLastBlockedPos.z = 0.0f;
-        } else if (equal(m_vLastBlockedPos, m_position) != 0 && m_bPlayerCharacter != 0) {
-            // A clear line, and no perceived movement since the last time it was blocked: give
-            // up on this target and re-acquire.
-            SendFeedbackMessage(FEEDBACK_TARGET_UNREACHABLE, NULL);
-            m_vLastBlockedPos.x = 0.0f;
-            m_vLastBlockedPos.y = 0.0f;
-            m_vLastBlockedPos.z = 0.0f;
-            m_oidAttackTarget = OBJECT_INVALID;
-            unsigned long long oidNew =
-                GetNearestEnemy(MaxAttackRange(m_objectId, 0, 1), oidTarget, OBJECT_INVALID);
-            if (oidNew == OBJECT_INVALID) {
-                CancelAllCombatModes(1);
-                return ACTION_COMPLETE;
-            }
-            CGameObject* pNewTarget = g_pAppManager->m_pServerExoApp->GetGameObject(oidNew);
-            if (pNewTarget == 0
-                    || pNewTarget->m_objectType != CGameObject::OBJECT_TYPE_CREATURE) {
-                CancelAllCombatModes(1);
-                return ACTION_COMPLETE;
-            }
-            InitializeNewAttackTarget(oidNew, pNode);
-            return ACTION_IN_PROGRESS;
-        } else {
-            m_vLastBlockedPos = m_position;
+        int bTargetDown = 0;
+        if (pObject->AsSWSCreature() != 0) {
+            CSWSCreature* pTargetCreature = pObject->AsSWSCreature();
+            bTargetDown = pTargetCreature->GetDeadTemp();
         }
-    }
+        if (pObject->GetDead() == 0 && bTargetDown == 0) {
+            if (HasTargetBeenDetected(oidTarget, 1) != 0) {
 
-    // The flat (XY-only) span to the attack point.
-    Vector vDelta = m_position - vDest;
-    vDelta.z = 0.0f;
-    float fDistSq = vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z;
+                vDest = pObject->m_position;
+                CSWSArea* pTargetArea = static_cast<CSWSArea*>(pObject->GetArea());
+                int nChoreographed = m_pCombatRound->ResolveChoreographedState(oidTarget);
+                if (nChoreographed != 0)
+                    nAnimationId = SERVER_ANIMATION_ATTACK_2;
+                if (pObject->AsSWSDoor() != 0) {
+                    float fUseRange = 0.0f;
+                    m_pPathfindInfo->m_oidTarget = oidTarget;
+                    GetUseRange(oidTarget, vDest, fUseRange, 1, 0);
+                    CPathfindInformation* pPathInfo = m_pPathfindInfo;
+                    pPathInfo->m_fDesiredOffset = fUseRange;
+                }
+                fMaxRange = MaxAttackRange(oidTarget, nChoreographed, 0);
+                float fDesired = DesiredAttackRange(oidTarget, nChoreographed);
 
-    Vector vApproach = {};
+                unsigned long long oidBlocker = OBJECT_INVALID;
+                Vector vFrom = m_position;
+                vFrom.z = vFrom.z + 1.5f;
+                Vector vTo = {};
+                if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR
+                        || pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
+                    float fPointRange;
+                    GetUseRange(pObject->m_objectId, vTo, fPointRange, 0, 0);
+                    vDest = vTo;
+                } else {
+                    vTo = pObject->m_position;
+                }
+                vTo.z = vTo.z + 1.5f;
+
+                int nForceJump = 0;
+                Vector vHit = {};
+                int nLosBlocked = 0;
+                if (GetArea() != 0) {
+                    vFrom.z = vFrom.z + 0.01f;
+                    vTo.z = vTo.z + -0.01f;
+                    nLosBlocked = static_cast<CSWSArea*>(GetArea())->ClearLineOfSight(
+                        vFrom, vTo, &vHit, &oidBlocker, m_objectId, oidTarget, RangeWeaponEquipped(), 0);
+                    // result unused
+                    if (RangeWeaponEquipped() == 0 && nLosBlocked != 0)
+                        pObject->AsSWSCreature();
+                    if (nLosBlocked != 0) {
+                        m_vLastBlockedPos.x = 0.0f;
+                        m_vLastBlockedPos.y = 0.0f;
+                        m_vLastBlockedPos.z = 0.0f;
+                    } else if (equal(m_vLastBlockedPos, m_position) != 0 && m_bPlayerCharacter != 0) {
+                        // A clear line, and no perceived movement since the last time it was blocked: give
+                        // up on this target and re-acquire.
+                        SendFeedbackMessage(FEEDBACK_TARGET_UNREACHABLE, NULL);
+                        m_vLastBlockedPos.x = 0.0f;
+                        m_vLastBlockedPos.y = 0.0f;
+                        m_vLastBlockedPos.z = 0.0f;
+                        m_oidAttackTarget = OBJECT_INVALID;
+                        unsigned long long oidNew =
+                            GetNearestEnemy(MaxAttackRange(m_objectId, 0, 1), oidTarget, OBJECT_INVALID);
+                        if (oidNew == OBJECT_INVALID) {
+                            CancelAllCombatModes(1);
+                            return ACTION_COMPLETE;
+                        }
+                        CGameObject* pNewTarget = g_pAppManager->m_pServerExoApp->GetGameObject(oidNew);
+                        if (pNewTarget == 0
+                                || pNewTarget->m_objectType != CGameObject::OBJECT_TYPE_CREATURE) {
+                            CancelAllCombatModes(1);
+                            return ACTION_COMPLETE;
+                        }
+                        InitializeNewAttackTarget(oidNew, pNode);
+                        return ACTION_IN_PROGRESS;
+                    } else {
+                        m_vLastBlockedPos = m_position;
+                    }
+                }
+
+                // The flat (XY-only) span to the attack point.
+                Vector vDelta = m_position - vDest;
+                vDelta.z = 0.0f;
+                float fDistSq = vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z;
+
+                Vector vApproach = {};
 #if KOTOR1  // K1: no door approach point, no run-distance shortcut, no door distance gate.
-    if (fDistSq < fDesired * fDesired + -0.2f) {
-        {
+                if (fDistSq < fDesired * fDesired + -0.2f) {
+                    Vector vToward = normalize(vDelta * -1.0f);
+                    vApproach = pObject->m_position - vToward * fDesired;
 #else
-    if (fDistSq < fDesired * fDesired + -0.2f
-            || (pObject != 0 && pObject->AsSWSDoor() != 0)) {
-        if (pObject->AsSWSDoor() != 0) {
-            Vector vAway = vDest - pObject->m_position;
-            vAway = normalize(vAway);
-            vApproach = vDest + vAway * fDesired * 2.0f;
-        } else {
+                if (fDistSq < fDesired * fDesired + -0.2f
+                        || (pObject != 0 && pObject->AsSWSDoor() != 0)) {
+                    if (pObject->AsSWSDoor() != 0) {
+                        Vector vAway = vDest - pObject->m_position;
+                        vAway = normalize(vAway);
+                        vApproach = vDest + vAway * fDesired * 2.0f;
+                    } else {
+                        Vector vToward = normalize(vDelta * -1.0f);
+                        vApproach = pObject->m_position - vToward * fDesired;
+                    }
 #endif
-            Vector vToward = vDelta * -1.0f;
-            vToward = normalize(vToward);
-            vApproach = pObject->m_position - vToward * fDesired;
-        }
-        CWalkHitInfo hitInfo = {};
-        hitInfo.m_hitObjectId = OBJECT_INVALID;
-        hitInfo.m_hitSubType = 0;
-        if (g_pAppManager->m_pServerExoApp->TestDirectLine(
-                m_objectId, static_cast<CSWSArea*>(GetArea())->m_resRef, m_position, vApproach,
-                static_cast<float>(m_pPathfindInfo->m_fPersonalSpace), m_pPathfindInfo->m_fHeight, 1,
-                &hitInfo) != 1) {
-            vApproach = hitInfo.m_hitPosition;
-            fDesired = magnitude(pObject->m_position - vApproach);
-        }
-    }
+                    CWalkHitInfo hitInfo;
+                    hitInfo.m_hitType = 0;
+                    hitInfo.m_hitSubType = 0;
+                    hitInfo.m_hitObjectId = OBJECT_INVALID;
+                    if (g_pAppManager->m_pServerExoApp->TestDirectLine(
+                            m_objectId, static_cast<CSWSArea*>(GetArea())->m_resRef, m_position, vApproach,
+                            static_cast<float>(m_pPathfindInfo->m_fPersonalSpace), m_pPathfindInfo->m_fHeight, 1,
+                            &hitInfo) != 1) {
+                        vApproach = hitInfo.m_hitPosition;
+                        fDesired = magnitude(pObject->m_position - vApproach);
+                    }
+                }
 
 #if KOTOR1
-    int bInRange = 0;
-    int nForceJump = 0;
-    if (pTargetArea == static_cast<CSWSArea*>(GetArea())
-            && (fDistSq > fMaxRange * fMaxRange) == 0
-            && (!(fDistSq < fDesired * fDesired + -0.2f) || m_bInParty != 0)
-            && nLosBlocked != 0) {
-        bInRange = 1;
-        goto combatRound;
-    }
+                int bInRange = 0;
+                if (pTargetArea == static_cast<CSWSArea*>(GetArea())
+                        && (fDistSq > fMaxRange * fMaxRange) == 0
+                        && (!(fDistSq < fDesired * fDesired + -0.2f) || m_bInParty != 0)
+                        && nLosBlocked != 0) {
+                    bInRange = 1;
+                    goto combatRound;
+                }
 #else
-    float fDoorDistSq;
-    if (pObject->AsSWSDoor() != 0) {
-        float fGapX = m_position.x - vApproach.x;
-        float fGapY = m_position.y - vApproach.y;
-        float fGapZ = 0.0f;
-        fDoorDistSq = fGapX * fGapX + fGapY * fGapY + fGapZ * fGapZ;
-    } else {
-        fDoorDistSq = 0.0f;
-    }
+                float fDoorDistSq;
+                if (pObject->AsSWSDoor() != 0) {
+                    float fGapX = m_position.x - vApproach.x;
+                    float fGapY = m_position.y - vApproach.y;
+                    float fGapZ = 0.0f;
+                    fDoorDistSq = fGapX * fGapX + fGapY * fGapY + fGapZ * fGapZ;
+                } else {
+                    fDoorDistSq = 0.0f;
+                }
 
-    int bInRange = 0;
-    int nForceJump = 0;
-    if (pObject->AsSWSCreature() != 0) {
-        float fRunDist = 0.0f;
-        g_pRules->m_p2DArrays->m_pAppearance->GetFLOATEntry(
-            m_appearance.m_nAppearanceType, CTwoDimArrays::COL2DA_APPEARANCETABLE_RUNDIST, &fRunDist);
-        if (fRunDist < 0.0001f)
-            goto combatRound;
-    }
+                int bInRange = 0;
+                if (pObject->AsSWSCreature() != 0) {
+                    float fRunDist = 0.0f;
+                    g_pRules->m_p2DArrays->m_pAppearance->GetFLOATEntry(
+                        m_appearance.m_nAppearanceType, CTwoDimArrays::COL2DA_APPEARANCETABLE_RUNDIST, &fRunDist);
+                    if (fRunDist < 0.0001f)
+                        goto combatRound;
+                }
 
-    if (pTargetArea == static_cast<CSWSArea*>(GetArea())
-            && (fDistSq > (fMaxRange + 0.1f) * (fMaxRange + 0.1f)) == 0
-            && (!(fDistSq < fDesired * fDesired + -0.2f) || m_bInParty != 0)
-            && nLosBlocked != 0) {
-        bInRange = 1;
-        if (pObject == 0 || pObject->AsSWSDoor() == 0 || !(fDoorDistSq > fDesired * fDesired))
-            goto combatRound;
-    }
+                if (pTargetArea == static_cast<CSWSArea*>(GetArea())
+                        && (fDistSq > (fMaxRange + 0.1f) * (fMaxRange + 0.1f)) == 0
+                        && (!(fDistSq < fDesired * fDesired + -0.2f) || m_bInParty != 0)
+                        && nLosBlocked != 0) {
+                    bInRange = 1;
+                    if (pObject == 0 || pObject->AsSWSDoor() == 0 || !(fDoorDistSq > fDesired * fDesired))
+                        goto combatRound;
+                }
 #endif
 
-    {
-        int bRangeWeapon = RangeWeaponEquipped();
+                {
+                    int bRangeWeapon = RangeWeaponEquipped();
 #if KOTOR1
-        if (fDistSq < fDesired * fDesired + -0.2f)
-            bInRange = 1;
+                    if (fDistSq < fDesired * fDesired + -0.2f)
+                        bInRange = 1;
 #else
-        if (fDistSq < fDesired * fDesired + -0.2f
-                || (pObject != 0 && pObject->AsSWSDoor() != 0
-                    && fDoorDistSq > fDesired * fDesired))
-            bInRange = 1;
+                    if (fDistSq < fDesired * fDesired + -0.2f
+                            || (pObject != 0 && pObject->AsSWSDoor() != 0
+                                && fDoorDistSq > fDesired * fDesired))
+                        bInRange = 1;
 #endif
-        if (m_bPassiveAttackBehaviour != 0) {
-            CancelAllCombatModes(1);
-            return ACTION_FAILED;
-        }
+                    if (m_bPassiveAttackBehaviour != 0) {
+                        CancelAllCombatModes(1);
+                        return ACTION_FAILED;
+                    }
 
-        unsigned long long oidArea;
-        if (pTargetArea != 0) {
-            oidArea = pTargetArea->m_objectId;
-        } else {
-            if (pObject->AsSWSCreature() == 0 || m_oidEncounter != OBJECT_INVALID) {
-                CancelAllCombatModes(1);
-                return ACTION_FAILED;
-            }
-            oidArea = pObject->AsSWSCreature()->m_currentAreaId;
-            vDest = pObject->AsSWSCreature()->m_vDesiredAreaLocation;
-        }
-        if (nLosBlocked != 0) {
-            nForceJump = ResolveMoveToForceJump(pObject, nFeatId);
-            if (nForceJump != 0) {
-                bInRange = 1;
-                goto combatRound;
-            }
-        }
+                    unsigned long long oidArea;
+                    if (pTargetArea != 0) {
+                        oidArea = pTargetArea->m_objectId;
+                    } else {
+                        if (pObject->AsSWSCreature() == 0 || m_oidEncounter != OBJECT_INVALID) {
+                            CancelAllCombatModes(1);
+                            return ACTION_FAILED;
+                        }
+                        oidArea = pObject->AsSWSCreature()->m_currentAreaId;
+                        vDest = pObject->AsSWSCreature()->m_vDesiredAreaLocation;
+                    }
+                    if (nLosBlocked != 0) {
+                        nForceJump = ResolveMoveToForceJump(pObject, nFeatId);
+                        if (nForceJump != 0) {
+                            bInRange = 1;
+                            goto combatRound;
+                        }
+                    }
 
 #if !KOTOR1  // K1: no party-leader or AI-state gate on the approach actions.
-        int nAiState = m_pStats->m_aiState;
-        unsigned long long oidLeader = OBJECT_INVALID;
-        CSWCCreature* pLeader = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
-        if (pLeader != 0)
-            oidLeader = pLeader->GetServerCreature()->m_objectId;
+                    int nAiState = m_pStats->m_aiState;
+                    unsigned long long oidLeader = OBJECT_INVALID;
+                    CSWCCreature* pLeader = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
+                    if (pLeader != 0)
+                        oidLeader = pLeader->GetServerCreature()->m_objectId;
 #endif
 
-        if (pTarget->AsSWSDoor() != 0) {
-            float fDoorRange;
-            GetUseRange(oidTarget, vDest, fDoorRange, 1, 0);
-            fDesired = fDoorRange;
-            vDest = pTarget->AsSWSDoor()->GetNearestActionPoint(m_position, 0);
-            m_pPathfindInfo->m_oidTarget = oidTarget;
-            m_pPathfindInfo->m_fDesiredOffset = fDoorRange;
-        } else if (pTarget->AsSWSPlaceable() != 0) {
-            float fPlaceRange;
-            bInRange = 0;
-            GetUseRange(oidTarget, vDest, fPlaceRange, 1, 0);
-            fDesired = fPlaceRange;
-            vDest = pTarget->AsSWSPlaceable()->GetNearestActionPoint(m_position);
-        }
+                    if (pTarget->AsSWSDoor() != 0) {
+                        float fDoorRange;
+                        GetUseRange(oidTarget, vDest, fDoorRange, 1, 0);
+                        fDesired = fDoorRange;
+                        vDest = pTarget->AsSWSDoor()->GetNearestActionPoint(m_position, 0);
+                        CPathfindInformation* pPathInfo = m_pPathfindInfo;
+                        pPathInfo->m_oidTarget = oidTarget;
+                        pPathInfo->m_fDesiredOffset = fDoorRange;
+                    } else if (pTarget->AsSWSPlaceable() != 0) {
+                        float fPlaceRange;
+                        bInRange = 0;
+                        GetUseRange(oidTarget, vDest, fPlaceRange, 1, 0);
+                        fDesired = fPlaceRange;
+                        vDest = pTarget->AsSWSPlaceable()->GetNearestActionPoint(m_position);
+                    }
 
-        // Re-queue ourselves behind whatever we are about to add in front of it.
+                    // Re-queue ourselves behind whatever we are about to add in front of it.
 #if defined(K2_FIX_ENGINE_BUGS) || KOTOR1  // K1: the re-queued feat is an int copy.
-        int nFeatParam = nFeatId;   // an int parameter (tag 1) is read as 4 bytes
+                    int nFeatParam = nFeatId;   // an int parameter (tag 1) is read as 4 bytes
 #else
-        unsigned short& nFeatParam = nFeatId;
+                    unsigned short& nFeatParam = nFeatId;
 #endif
-        AddActionToFront(AIACTION_PHYSICAL_ATTACKS, pNode->m_nGroupId,
-                         ACTION_PARAM_INT, &bCutsceneAttack, ACTION_PARAM_OBJECT, &oidTarget,
-                         ACTION_PARAM_INT, &nAttackKind, ACTION_PARAM_INT, &nAnimationId,
-                         ACTION_PARAM_INT, &nPauseTime, ACTION_PARAM_INT, &nNumAttacks,
-                         ACTION_PARAM_INT, &nFeatParam, ACTION_PARAM_INT, &nCutsceneAnimation,
-                         ACTION_PARAM_INT, &nCutsceneAttackResult,
-                         ACTION_PARAM_INT, &nCutsceneDamage, 0, 0, 0, 0, 0, 0);
-        int nOneAgain = 1;
-        if (bInRange != 0) {
-            int bJump = 0;
+                    AddActionToFront(AIACTION_PHYSICAL_ATTACKS, pNode->m_nGroupId,
+                                     ACTION_PARAM_INT, &bCutsceneAttack, ACTION_PARAM_OBJECT, &oidTarget,
+                                     ACTION_PARAM_INT, &nAttackKind, ACTION_PARAM_INT, &nAnimationId,
+                                     ACTION_PARAM_INT, &nPauseTime, ACTION_PARAM_INT, &nNumAttacks,
+                                     ACTION_PARAM_INT, &nFeatParam, ACTION_PARAM_INT, &nCutsceneAnimation,
+                                     ACTION_PARAM_INT, &nCutsceneAttackResult,
+                                     ACTION_PARAM_INT, &nCutsceneDamage, 0, 0, 0, 0, 0, 0);
+                    int nOneAgain = 1;
+                    if (bInRange != 0) {
+                        int bJump = 0;
 #if !KOTOR1
-            if (pObject != 0)
-                bJump = pObject->AsSWSDoor() != 0 && fDoorDistSq > 3.0f;
+                        if (pObject != 0)
+                            bJump = pObject->AsSWSDoor() != 0 && fDoorDistSq > 3.0f;
 #endif
-            AddMoveToPointActionToFront(pNode->m_nGroupId, vApproach, oidArea, OBJECT_INVALID,
-                                        bJump, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0, Vector(), 0, 0, 0);
-            if (fDistSq > 0.25f && m_bInParty != 0) {
-                CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
-                int nIndex = pClient->GetSWParty()->GetIndex(
-                    pClient->ServerToClientObjectId(m_objectId));
-                if (nIndex >= 0)
-                    pClient->GetSWParty()->m_members[nIndex].SetCombatMessage(STRREF_CLOSING_TO_ATTACK_RANGE);
-            }
-            return ACTION_COMPLETE;
-        }
+                        AddMoveToPointActionToFront(pNode->m_nGroupId, vApproach, oidArea, OBJECT_INVALID,
+                                                    bJump, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0, Vector(), 0, 0, 0);
+                        if (fDistSq > 0.25f && m_bInParty != 0) {
+                            CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
+                            int nIndex = pClient->GetSWParty()->GetIndex(
+                                pClient->ServerToClientObjectId(m_objectId));
+                            if (nIndex >= 0)
+                                pClient->GetSWParty()->m_members[nIndex].SetCombatMessage(STRREF_CLOSING_TO_ATTACK_RANGE);
+                        }
+                        return ACTION_COMPLETE;
+                    }
 
-        int nZero = 0;
-        float fRange = fDesired;
-        if (bRangeWeapon != 0)
-            fRange = fMaxRange;
+                    {
+                        int nZero = 0;
+                        float fRange = fDesired;
+                        if (bRangeWeapon != 0)
+                            fRange = fMaxRange;
 #if !KOTOR1
-        if (oidLeader == m_objectId || static_cast<unsigned int>(nAiState - NPC_AISTYLE_PARTY_RANGED) > 1)
+                        if (oidLeader == m_objectId || static_cast<unsigned int>(nAiState - NPC_AISTYLE_PARTY_RANGED) > 1)
 #endif
-        {
-            AddActionToFront(AIACTION_CHECK_MOVE_TO_OBJECT_RADIUS, pNode->m_nGroupId,
-                             ACTION_PARAM_OBJECT, &oidTarget, ACTION_PARAM_INT, &nOneAgain,
-                             ACTION_PARAM_FLOAT, &fRange, ACTION_PARAM_FLOAT, &fMaxRange,
-                             ACTION_PARAM_INT, &nOne, ACTION_PARAM_INT, &nZero,
-                             ACTION_PARAM_INT, &bRangeWeapon, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        }
-        AddActionToFront(AIACTION_CHANGE_FACING_OBJECT, pNode->m_nGroupId,
-                         ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+                        {
+                            AddActionToFront(AIACTION_CHECK_MOVE_TO_OBJECT_RADIUS, pNode->m_nGroupId,
+                                             ACTION_PARAM_OBJECT, &oidTarget, ACTION_PARAM_INT, &nOneAgain,
+                                             ACTION_PARAM_FLOAT, &fRange, ACTION_PARAM_FLOAT, &fMaxRange,
+                                             ACTION_PARAM_INT, &nOne, ACTION_PARAM_INT, &nZero,
+                                             ACTION_PARAM_INT, &bRangeWeapon, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+                        }
+                    }
+                    AddActionToFront(AIACTION_CHANGE_FACING_OBJECT, pNode->m_nGroupId,
+                                     ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                     0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 
-        float fMoveRange = fDesired;
-        if (bRangeWeapon != 0)
-            fMoveRange = fMaxRange;
-        if (pObject->AsSWSCreature() != 0) {
-            CPathfindInformation* pPathInfo = m_pPathfindInfo;
-            pPathInfo->m_fDesiredOffset =
-                fDesired - pObject->AsSWSCreature()->m_pPathfindInfo->m_fCrePersonalSpace;
-            m_pPathfindInfo->m_oidTarget = oidTarget;
-        }
+                    float fMoveRange = fDesired;
+                    if (bRangeWeapon != 0)
+                        fMoveRange = fMaxRange;
+                    if (pObject->AsSWSCreature() != 0) {
+                        CPathfindInformation* pPathInfo = m_pPathfindInfo;
+                        pPathInfo->m_fDesiredOffset =
+                            fDesired - pObject->AsSWSCreature()->m_pPathfindInfo->m_fCrePersonalSpace;
+                        pPathInfo = m_pPathfindInfo;
+                        pPathInfo->m_oidTarget = oidTarget;
+                    }
 #if !KOTOR1
-        if (static_cast<unsigned int>(nAiState - NPC_AISTYLE_PARTY_RANGED) > 1 || oidLeader == m_objectId)
+                    if (static_cast<unsigned int>(nAiState - NPC_AISTYLE_PARTY_RANGED) > 1 || oidLeader == m_objectId)
 #endif
-        {
-            AddMoveToPointActionToFront(pNode->m_nGroupId, vDest, oidArea, oidTarget, 1,
-                                        fMoveRange, 0.0f, 0, 0, 0, 0, 0, 0, Vector(), 0, 0,
-                                        bRangeWeapon);
-            if (m_bInParty != 0 && fDistSq > 0.25f) {
-                CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
-                int nIndex = pClient->GetSWParty()->GetIndex(
-                    pClient->ServerToClientObjectId(m_objectId));
-                if (nIndex >= 0)
-                    pClient->GetSWParty()->m_members[nIndex].SetCombatMessage(STRREF_CLOSING_TO_ATTACK_RANGE);
-            }
-        }
-        return ACTION_COMPLETE;
-    }
+                    {
+                        AddMoveToPointActionToFront(pNode->m_nGroupId, vDest, oidArea, oidTarget, nOneAgain,
+                                                    fMoveRange, 0.0f, 0, 0, 0, 0, 0, 0, Vector(), 0, 0,
+                                                    bRangeWeapon);
+                        if (m_bInParty != 0 && fDistSq > 0.25f) {
+                            CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
+                            int nIndex = pClient->GetSWParty()->GetIndex(
+                                pClient->ServerToClientObjectId(m_objectId));
+                            if (nIndex >= 0)
+                                pClient->GetSWParty()->m_members[nIndex].SetCombatMessage(STRREF_CLOSING_TO_ATTACK_RANGE);
+                        }
+                    }
+                    return ACTION_COMPLETE;
+                }
 
 combatRound:
-    if (m_pCombatRound == 0) {
-        CancelAllCombatModes(1);
-        return ACTION_FAILED;
-    }
-    if (g_pAppManager->m_pServerExoApp->GetPauseState(2) != 0
-            || m_pCombatRound->m_bRoundPaused != 0)
-        return ACTION_IN_PROGRESS;
+                if (m_pCombatRound == 0) {
+                    CancelAllCombatModes(1);
+                    return ACTION_FAILED;
+                }
+                if (g_pAppManager->m_pServerExoApp->GetPauseState(2) != 0
+                        || m_pCombatRound->m_bRoundPaused != 0)
+                    return ACTION_IN_PROGRESS;
 
-    {
-        int nEngaged = m_pCombatRound->ResolveEngagedState(oidTarget);
-        int nMaster = m_pCombatRound->ResolveMasterState(oidTarget, nEngaged);
-        if (nEngaged != 0) {
-            if (IsCreature() != 0
-                    || (pObject->AsSWSCreature() != 0
-                        && pObject->AsSWSCreature()->IsCreature() != 0))
-                nAnimationId = SERVER_ANIMATION_ATTACK_2;
-            if (nMaster != 0) {
-                m_pCombatRound->StartCombatRound(oidTarget, nEngaged, nMaster, nFeatId,
-                                                 bCutsceneAttack);
-                CSWSCreature* pOther =
-                    g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidTarget);
-                if (pOther != 0) {
-                    pOther->m_pCombatRound->StartCombatRound(m_objectId, nEngaged, 0, 0,
+                {
+                    int nEngaged = m_pCombatRound->ResolveEngagedState(oidTarget);
+                    int nMaster = m_pCombatRound->ResolveMasterState(oidTarget, nEngaged);
+                    if (nEngaged != 0) {
+                        if (IsCreature() != 0
+                                || (pObject->AsSWSCreature() != 0
+                                    && pObject->AsSWSCreature()->IsCreature() != 0))
+                            nAnimationId = SERVER_ANIMATION_ATTACK_2;
+                        if (nMaster != 0) {
+                            m_pCombatRound->StartCombatRound(oidTarget, nEngaged, nMaster, nFeatId,
                                                              bCutsceneAttack);
-                    pOther->m_bInitiativeExpired = 1;
-                }
-            }
-        } else {
-            nAnimationId = SERVER_ANIMATION_ATTACK;
-            m_pCombatRound->StartCombatRound(oidTarget, 0, nMaster, nFeatId, bCutsceneAttack);
-        }
+                            CSWSCreature* pOther =
+                                g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidTarget);
+                            if (pOther != 0) {
+                                pOther->m_pCombatRound->StartCombatRound(m_objectId, nEngaged, 0, 0,
+                                                                         bCutsceneAttack);
+                                pOther->m_bInitiativeExpired = 1;
+                            }
+                        }
+                    } else {
+                        nAnimationId = SERVER_ANIMATION_ATTACK;
+                        m_pCombatRound->StartCombatRound(oidTarget, 0, nMaster, nFeatId, bCutsceneAttack);
+                    }
 
-        if (m_pCombatRound->m_bRoundStarted == 0)
-            return ACTION_IN_PROGRESS;
-        if ((nForceJump != 0 || nAttackKind == CSWSCombatRoundAction::TYPE_FEAT_ATTACK)
-            && m_nGuardStanceFeat == 0) {
-            if (m_pInventory->GetItemInSlot(CSWInventory::SLOT_RIGHTWEAPON) != 0) {
-                m_pCombatRound->GetAttack(m_pCombatRound->m_currentAttack)->m_nFeatId = nFeatId;
+                    if (m_pCombatRound->m_bRoundStarted == 0)
+                        return ACTION_IN_PROGRESS;
+                    if ((nForceJump != 0 || nAttackKind == CSWSCombatRoundAction::TYPE_FEAT_ATTACK)
+                        && m_nGuardStanceFeat == 0) {
+                        if (m_pInventory->GetItemInSlot(CSWInventory::SLOT_RIGHTWEAPON) != 0) {
+                            m_pCombatRound->GetAttack(m_pCombatRound->m_currentAttack)->m_nFeatId = nFeatId;
 #if !KOTOR1  // K1: only an armed attacker's feat is queued.
-            } else if (nAttackKind == CSWSCombatRoundAction::TYPE_FEAT_ATTACK
-                       && nFeatId == CSWSCreatureStats::FEAT_SHIELD_BREAKER) {
-                m_pCombatRound->GetAttack(m_pCombatRound->m_currentAttack)->m_nFeatId = CSWSCreatureStats::FEAT_SHIELD_BREAKER;
-            } else if (m_pStats->HasFeat(CSWSCreatureStats::FEAT_COMPLEX_UNARMED_ANIMS) != 0
-                       && nAttackKind == CSWSCombatRoundAction::TYPE_FEAT_ATTACK && nForceJump == 0) {
-                m_pCombatRound->GetAttack(m_pCombatRound->m_currentAttack)->m_nFeatId = nFeatId;
+                        } else if (nAttackKind == CSWSCombatRoundAction::TYPE_FEAT_ATTACK
+                                   && nFeatId == CSWSCreatureStats::FEAT_SHIELD_BREAKER) {
+                            m_pCombatRound->GetAttack(m_pCombatRound->m_currentAttack)->m_nFeatId = CSWSCreatureStats::FEAT_SHIELD_BREAKER;
+                        } else if (m_pStats->HasFeat(CSWSCreatureStats::FEAT_COMPLEX_UNARMED_ANIMS) != 0
+                                   && nAttackKind == CSWSCombatRoundAction::TYPE_FEAT_ATTACK && nForceJump == 0) {
+                            m_pCombatRound->GetAttack(m_pCombatRound->m_currentAttack)->m_nFeatId = nFeatId;
 #endif
-            }
-        }
+                        }
+                    }
 
-        SetAnimation(nAnimationId);
-        SetAttemptedAttackTarget(oidTarget);
-        m_pCombatRound->SetRoundPaused(1, m_objectId);
-        m_pCombatRound->SetPauseTimer(nPauseTime, 0);
-        m_pCombatRound->m_nCastsThisRound = m_pCombatRound->m_nCastsThisRound + 1;
-        if (nEngaged != 0) {
-            if (nMaster != 0) {
-                CSWSCreature* pOther =
-                    g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(
-                        m_pCombatRound->m_oidSlave);
-                if (pOther != 0) {
-                    pOther->m_pCombatRound->SetRoundPaused(1, pOther->m_pCombatRound->m_oidMaster);
-                    pOther->m_pCombatRound->SetPauseTimer(nPauseTime, 1);
-                }
-            } else {
-                CSWSCreature* pOther =
-                    g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidTarget);
-                if (pOther != 0) {
-                    pOther->m_pCombatRound->SetRoundPaused(1, pOther->m_pCombatRound->m_oidSlave);
-                    pOther->m_pCombatRound->SetPauseTimer(nPauseTime, 0);
-                }
-            }
-        }
+                    SetAnimation(nAnimationId);
+                    SetAttemptedAttackTarget(oidTarget);
+                    m_pCombatRound->SetRoundPaused(1, m_objectId);
+                    m_pCombatRound->SetPauseTimer(nPauseTime, 0);
+                    m_pCombatRound->m_nCastsThisRound = m_pCombatRound->m_nCastsThisRound + 1;
+                    if (nEngaged != 0) {
+                        if (nMaster != 0) {
+                            CSWSCreature* pOther =
+                                g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(
+                                    m_pCombatRound->m_oidSlave);
+                            if (pOther != 0) {
+                                pOther->m_pCombatRound->SetRoundPaused(1, pOther->m_pCombatRound->m_oidMaster);
+                                pOther->m_pCombatRound->SetPauseTimer(nPauseTime, 1);
+                            }
+                        } else {
+                            CSWSCreature* pOther =
+                                g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidTarget);
+                            if (pOther != 0) {
+                                pOther->m_pCombatRound->SetRoundPaused(1, pOther->m_pCombatRound->m_oidSlave);
+                                pOther->m_pCombatRound->SetPauseTimer(nPauseTime, 0);
+                            }
+                        }
+                    }
 
-        unsigned long long oidSwap = m_pCombatRound->m_oidPendingTargetSwap;
-        if (oidSwap == OBJECT_INVALID) {
-            oidSwap = oidTarget;
-        } else {
-            InitializeNewAttackTarget(oidSwap, pNode);
-            m_pCombatRound->m_oidPendingTargetSwap = OBJECT_INVALID;
-            oidTarget = oidSwap;
-        }
-        SetLockOrientationToObject(oidSwap, 0);
+                    unsigned long long oidSwap = m_pCombatRound->m_oidPendingTargetSwap;
+                    if (oidSwap == OBJECT_INVALID) {
+                        oidSwap = oidTarget;
+                    } else {
+                        InitializeNewAttackTarget(oidSwap, pNode);
+                        m_pCombatRound->m_oidPendingTargetSwap = OBJECT_INVALID;
+                        oidTarget = oidSwap;
+                    }
+                    SetLockOrientationToObject(oidSwap, 0);
 #if KOTOR1  // K1: the attack always resolves here.
-        ResolveAttack(oidTarget, nNumAttacks, nPauseTime, bCutsceneAttack, nCutsceneAnimation,
-                      nCutsceneAttackResult, nCutsceneDamage);
+                    ResolveAttack(oidTarget, nNumAttacks, nPauseTime, bCutsceneAttack, nCutsceneAnimation,
+                                  nCutsceneAttackResult, nCutsceneDamage);
 #else
-        if (bInRange != 0
-                || (m_sTag.CompareNoCase("g_turretbl002") == 0
-                    && fDistSq < (fMaxRange + 0.1f) * (fMaxRange + 0.1f)))
-            ResolveAttack(oidTarget, nNumAttacks, nPauseTime, bCutsceneAttack, nCutsceneAnimation,
-                          nCutsceneAttackResult, nCutsceneDamage);
+                    if (bInRange != 0
+                            || (m_sTag.CompareNoCase("g_turretbl002") == 0
+                                && fDistSq < (fMaxRange + 0.1f) * (fMaxRange + 0.1f)))
+                        ResolveAttack(oidTarget, nNumAttacks, nPauseTime, bCutsceneAttack, nCutsceneAnimation,
+                                      nCutsceneAttackResult, nCutsceneDamage);
 #endif
-        return ACTION_COMPLETE;
+                }
+            }
+        }
     }
+    return ACTION_COMPLETE;
 }
 
 void CSWSCreature::CancelAllCombatModes(int a)
@@ -1620,11 +1626,6 @@ int CSWSCreature::IsProjectileParryable(CSWSObject* pObject, int a, int b, int& 
 }
 #endif // !KOTOR1
 
-static const int g_anFlatFootedAIState[NUM_FLAT_FOOTED_AI_STATES] = {
-    1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
-};
-
 int CSWSCreature::GetFlatFooted()
 {
     signed char nAIState = m_nAIStateAction;
@@ -1641,8 +1642,31 @@ int CSWSCreature::GetFlatFooted()
 #endif
     if ((m_nAIState & 6) != 6 || GetBlind())
         return 1;
-    if (static_cast<unsigned char>(nAIState) < NUM_FLAT_FOOTED_AI_STATES)
-        return g_anFlatFootedAIState[nAIState];
+    switch (nAIState) {
+    case 0:
+    case AI_STATE_ACTION_PICKING_UP_ITEM:
+    case AI_STATE_ACTION_DROPPING_ITEM:
+    case AI_STATE_ACTION_EQUIPPING:
+    case AI_STATE_ACTION_UNEQUIPPING:
+    case AI_STATE_ACTION_OPENING_DOOR:
+    case AI_STATE_ACTION_CLOSING_DOOR:
+    case AI_STATE_ACTION_DISARMING_MINE:
+    case AI_STATE_ACTION_RECOVERING_MINE:
+    case AI_STATE_ACTION_FLAGGING_MINE:
+    case AI_STATE_ACTION_EXAMINING_MINE:
+    case AI_STATE_ACTION_SETTING_MINE:
+    case AI_STATE_ACTION_GIVING_ITEM:
+    case AI_STATE_ACTION_TAKING_ITEM:
+    case AI_STATE_ACTION_UNLOCKING:
+    case AI_STATE_ACTION_LOCKING:
+    case AI_STATE_ACTION_USING_OBJECT:
+    case AI_STATE_ACTION_ANIMAL_EMPATHY:
+    case AI_STATE_ACTION_RESTING:
+    case AI_STATE_ACTION_PICKING_POCKET:
+    case AI_STATE_ACTION_HEALING:
+    case 31:
+        return 1;
+    }
     return 0;
 }
 
@@ -2136,27 +2160,6 @@ void CSWSCreature::SetAttackSummaryFeedbackEffectData(int nAttack, unsigned long
     CSWSCombatAttackData* pAttack =
         m_pCombatRound->GetAttack(m_pCombatRound->m_currentAttack);
     switch (pAttack->m_effect.m_nFeedbackEffectType) {
-#if !KOTOR1
-    case EFFECT_STATE_HORRIFIED:
-        if (pTarget->m_pStats->HasFeat(FEAT_MANDALORIAN_COURAGE) != 0)
-            pAttack->m_effect.m_bFeedbackEffectData = 1;
-        break;
-    case EFFECT_STATE_KNOCKDOWN:
-        if (pTarget->m_pStats->GetEffectImmunity(
-                static_cast<unsigned char>(CSWSEffectListHandler::IMMUNITY_TYPE_KNOCKDOWN), this) != 0)
-            pAttack->m_effect.m_bFeedbackEffectData = 1;
-        break;
-    case EFFECT_STATE_DROID_CONFUSED:
-        if (pTarget->m_pStats->GetEffectImmunity(
-                static_cast<unsigned char>(CSWSEffectListHandler::IMMUNITY_TYPE_DROID_CONFUSED), this) != 0)
-            pAttack->m_effect.m_bFeedbackEffectData = 1;
-        break;
-    case EFFECT_STATE_MIND_TRICK:
-        if (pTarget->m_pStats->GetEffectImmunity(
-                static_cast<unsigned char>(CSWSEffectListHandler::IMMUNITY_TYPE_MIND_AFFECTING), this) != 0)
-            pAttack->m_effect.m_bFeedbackEffectData = 1;
-        break;
-#endif
     case EFFECT_STATE_SLEEP:
         if (pTarget->m_pStats->GetEffectImmunity(
                 static_cast<unsigned char>(CSWSEffectListHandler::IMMUNITY_TYPE_SLEEP), this) != 0)
@@ -2168,6 +2171,13 @@ void CSWSCreature::SetAttackSummaryFeedbackEffectData(int nAttack, unsigned long
             pTarget->m_pStats->HasFeat(CSWSCreatureStats::FEAT_FORCE_IMMUNITY_PARALYSIS) != 0)
             pAttack->m_effect.m_bFeedbackEffectData = 1;
         break;
+#if !KOTOR1
+    case EFFECT_STATE_MIND_TRICK:
+        if (pTarget->m_pStats->GetEffectImmunity(
+                static_cast<unsigned char>(CSWSEffectListHandler::IMMUNITY_TYPE_MIND_AFFECTING), this) != 0)
+            pAttack->m_effect.m_bFeedbackEffectData = 1;
+        break;
+#endif
     case EFFECT_STATE_STUNNED:
         if (pTarget->m_pStats->GetEffectImmunity(
                 static_cast<unsigned char>(CSWSEffectListHandler::IMMUNITY_TYPE_STUN), this) != 0 ||
@@ -2180,6 +2190,13 @@ void CSWSCreature::SetAttackSummaryFeedbackEffectData(int nAttack, unsigned long
                 static_cast<unsigned char>(CSWSEffectListHandler::IMMUNITY_TYPE_CONFUSED), this) != 0)
             pAttack->m_effect.m_bFeedbackEffectData = 1;
         break;
+#if !KOTOR1
+    case EFFECT_STATE_DROID_CONFUSED:
+        if (pTarget->m_pStats->GetEffectImmunity(
+                static_cast<unsigned char>(CSWSEffectListHandler::IMMUNITY_TYPE_DROID_CONFUSED), this) != 0)
+            pAttack->m_effect.m_bFeedbackEffectData = 1;
+        break;
+#endif
     case EFFECT_STATE_FRIGHTENED:
         if (pTarget->m_pStats->GetEffectImmunity(
                 static_cast<unsigned char>(CSWSEffectListHandler::IMMUNITY_TYPE_FEAR), this) != 0 ||
@@ -2193,6 +2210,17 @@ void CSWSCreature::SetAttackSummaryFeedbackEffectData(int nAttack, unsigned long
 #endif
             pAttack->m_effect.m_bFeedbackEffectData = 1;
         break;
+#if !KOTOR1
+    case EFFECT_STATE_KNOCKDOWN:
+        if (pTarget->m_pStats->GetEffectImmunity(
+                static_cast<unsigned char>(CSWSEffectListHandler::IMMUNITY_TYPE_KNOCKDOWN), this) != 0)
+            pAttack->m_effect.m_bFeedbackEffectData = 1;
+        break;
+    case EFFECT_STATE_HORRIFIED:
+        if (pTarget->m_pStats->HasFeat(FEAT_MANDALORIAN_COURAGE) != 0)
+            pAttack->m_effect.m_bFeedbackEffectData = 1;
+        break;
+#endif
     }
 }
 
@@ -2591,30 +2619,33 @@ void CSWSCreature::SignalRangedDamage(unsigned long long oidTarget)
     if (bAttacked != 0)
         pAIMaster->AddEventDeltaTime(0, nAttack, m_objectId, oidTarget,
                                      CServerAIMaster::EVENT_ON_MELEE_ATTACKED, pAttack);
+    int bDeflected = 0;
     for (i = 0; i < pAttack->m_messages.m_count; i++)
         pAIMaster->AddEventDeltaTime(0, nTime, m_objectId, oidTarget,
                                      CServerAIMaster::EVENT_FEEDBACK_MESSAGE,
                                      pAttack->m_messages.m_pArray[i]);
     pAttack->m_messages.m_count = 0;
 
-    int bDeflected = 0;
     if (bResolved != 0)
     {
-        unsigned int nFlight;
         CSWSCreature* pTarget =
             g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidTarget);
-        if (pTarget != 0 && IsAttackParried(pAttack->m_nAttackResult))
-            bDeflected = 1;
-        if (bDeflected != 0 && (pAttack->m_nAttackResult | 2) == 10)
+        int bDamage = 1;
+        if (IsAttackParried(pAttack->m_nAttackResult) && pTarget != 0)
         {
-            // Deflected clean away: re-aim at a computed miss point and fly there at 42 u/s.
-            Vector vMiss = pTarget->ResolveProjectileMissLocation(this);
-            nFlight = pTarget->CalculateProjectileTimeToTarget(vMiss, 0);
-            pTarget->ResolveProjectileMissImpact(vMiss, nFlight);
-            pAttack->m_vMissLocation = vMiss;
-            pAttack->m_nMissedBy = nFlight;
+            if (pAttack->m_nAttackResult == 8 || pAttack->m_nAttackResult == 10)
+            {
+                Vector vMiss = pTarget->ResolveProjectileMissLocation(this);
+                unsigned int nFlight = pTarget->CalculateProjectileTimeToTarget(vMiss, 0);
+                pTarget->ResolveProjectileMissImpact(vMiss, nFlight);
+                pAttack->m_vMissLocation = vMiss;
+                pAttack->m_nMissedBy = nFlight;
+                bDamage = 0;
+            }
+            else
+                bDeflected = 1;
         }
-        else
+        if (bDamage != 0)
         {
             CGameEffect* pEffect = new CGameEffect(1);
             pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_DAMAGE);
@@ -2657,9 +2688,8 @@ void CSWSCreature::SignalRangedDamage(unsigned long long oidTarget)
             pAIMaster->AddEventDeltaTime(0, nTime, m_objectId, oidTarget,
                                          CServerAIMaster::EVENT_APPLY_EFFECT,
                                          pAttack->m_effects.m_pArray[i]);
-            CGameEffect* pEffect = pAttack->m_effects.m_pArray[i];
-            if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_SETSTATE)
-                SetAttackSummaryFeedbackEffectData(pEffect->GetInteger(0), oidTarget);
+            if (pAttack->m_effects.m_pArray[i]->m_subType == CSWSEffectListHandler::EFFECT_SETSTATE)
+                SetAttackSummaryFeedbackEffectData(pAttack->m_effects.m_pArray[i]->GetInteger(0), oidTarget);
             pAttack->m_effects.m_pArray[i] = 0;
         }
         pAttack->m_effects.m_count = 0;
@@ -2762,6 +2792,8 @@ void CSWSCreature::ResolveOnHitEffect(CSWSObject* pObject, int a, int b)
 
     int nChance = 0;
     int nDurationRounds = 0;
+    int nParam1ResRef;
+    int nDC;
     for (i = 0; i < pWeapon->m_nPassiveProperties; i++)
     {
         CSWItemProperty* pProperty = pWeapon->GetPassiveProperty(i);
@@ -2775,20 +2807,13 @@ void CSWSCreature::ResolveOnHitEffect(CSWSObject* pObject, int a, int b)
 
         void (CSWSCreature::*pfnRounds)(CSWSObject*, int) K2_UNSET;
         void (CSWSCreature::*pfnProperty)(CSWSObject*, CSWItemProperty*) K2_UNSET;
+        int bRoundsHandler;
+        int bSavingThrow;
         unsigned char nSave K2_UNSET;
         unsigned char nSaveVs K2_UNSET;
-        bool bRoundsHandler;
-        int bSavingThrow;
         unsigned short nSubType = pProperty->m_subType;
         switch (nSubType)
         {
-        case IPRP_ONHIT_PARALYZE:
-            pfnRounds = &CSWSCreature::ApplyOnHitHold;
-            nSaveVs = SAVING_THROW_TYPE_PARALYSIS;
-            nSave = SAVING_THROW_FORT;
-            bRoundsHandler = 1;
-            bSavingThrow = 1;
-            break;
         case IPRP_ONHIT_SLEEP:
             pfnRounds = &CSWSCreature::ApplyOnHitSleep;
             nSaveVs = SAVING_THROW_TYPE_MIND_AFFECTING;
@@ -2800,6 +2825,13 @@ void CSWSCreature::ResolveOnHitEffect(CSWSObject* pObject, int a, int b)
             pfnRounds = &CSWSCreature::ApplyOnHitStun;
             nSaveVs = SAVING_THROW_TYPE_MIND_AFFECTING;
             nSave = SAVING_THROW_WILL;
+            bRoundsHandler = 1;
+            bSavingThrow = 1;
+            break;
+        case IPRP_ONHIT_PARALYZE:
+            pfnRounds = &CSWSCreature::ApplyOnHitHold;
+            nSaveVs = SAVING_THROW_TYPE_PARALYSIS;
+            nSave = SAVING_THROW_FORT;
             bRoundsHandler = 1;
             bSavingThrow = 1;
             break;
@@ -2874,17 +2906,17 @@ void CSWSCreature::ResolveOnHitEffect(CSWSObject* pObject, int a, int b)
             continue;
         }
 
-        int nParam1ResRef;
         if (g_pRules->m_p2DArrays->m_pOnHit->GetINTEntry(
-                nSubType, CExoString("Param1ResRef"), &nParam1ResRef) != 0 &&
-            nParam1ResRef == 1)
+                nSubType, CExoString("Param1ResRef"), &nParam1ResRef) != 0)
         {
-            g_pRules->m_p2DArrays->m_pOnHitDuration->GetINTEntry(
-                pProperty->m_nParam1Value, CExoString("EffectChance"), &nChance);
-            g_pRules->m_p2DArrays->m_pOnHitDuration->GetINTEntry(
-                pProperty->m_nParam1Value, CExoString("DurationRounds"), &nDurationRounds);
+            if (nParam1ResRef == 1)
+            {
+                g_pRules->m_p2DArrays->m_pOnHitDuration->GetINTEntry(
+                    pProperty->m_nParam1Value, CExoString("EffectChance"), &nChance);
+                g_pRules->m_p2DArrays->m_pOnHitDuration->GetINTEntry(
+                    pProperty->m_nParam1Value, CExoString("DurationRounds"), &nDurationRounds);
+            }
         }
-        int nDC;
         if (g_pRules->m_p2DArrays->GetIPRPCostTable(IPRP_COST_TABLE_ON_HIT_DC)->GetINTEntry(
                 pProperty->m_costTableValue, CExoString("Value"), &nDC) == 0)
             nDC = 20;

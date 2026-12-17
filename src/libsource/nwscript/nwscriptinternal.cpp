@@ -472,11 +472,7 @@ int CScriptCompilerInternal::CompileScriptChunk(const CExoString& sSource)
 
     m_includeFiles[0].m_sFileName = "!Chunk";
 
-#if KOTOR1
     unsigned int nLength = sSource.GetLength();
-#else
-    unsigned int nLength = sSource.GetLength();
-#endif
     int nWrappedLength = static_cast<int>(nLength) + CHUNK_WRAPPER_LENGTH;
     char* pCode = new char[nLength + 2 * CHUNK_WRAPPER_LENGTH];
     sprintf(pCode, "void main(){%s}", sSource.CStr());
@@ -506,11 +502,7 @@ int CScriptCompilerInternal::CompileScriptConditional(const CExoString& sSource)
 
     m_includeFiles[0].m_sFileName = "!Conditional";
 
-#if KOTOR1
     unsigned int nLength = sSource.GetLength();
-#else
-    unsigned int nLength = sSource.GetLength();
-#endif
     int nWrappedLength = static_cast<int>(nLength) + CONDITIONAL_WRAPPER_LENGTH;
     char* pCode = new char[nLength + 2 * CONDITIONAL_WRAPPER_LENGTH];
     sprintf(pCode, "int main(){ return(%s);}", sSource.CStr());

@@ -673,8 +673,8 @@ bool CSWCTrigger::CheckWindingOrder()
 void CSWCTrigger::UpdatePosition()
 {
     int i;
-    Vector vMax = m_pVertices[0];
     Vector vMin = m_pVertices[0];
+    Vector vMax = m_pVertices[0];
     for (i = 1; i < m_nVertices; i++)
     {
         const Vector& v = m_pVertices[i];
@@ -686,9 +686,7 @@ void CSWCTrigger::UpdatePosition()
         if (v.z > vMax.z) vMax.z = v.z;
     }
     Vector vSize = vMax - vMin;
-    m_position.x = vMin.x + vSize.x * 0.5f;
-    m_position.y = vMin.y + vSize.y * 0.5f;
-    m_position.z = vMin.z + vSize.z * 0.5f;
+    m_position = vMin + vSize * 0.5f;
 }
 
 // Creates this trigger's anim base lazily, loads the model into it, then hands the loaded Gob a

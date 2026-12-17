@@ -915,9 +915,7 @@ partyReady:
         {
         unsigned long long oidPlayerClient = g_pAppManager->m_pClientExoApp->ServerToClientObjectId(pPlayer->m_objectId);
         CGameObject* pPlayerClient = g_pAppManager->m_pClientExoApp->GetGameObject(oidPlayerClient);
-        if (pPlayerClient == 0)
-            return ACTION_IN_PROGRESS;
-        if (pPlayerClient->AsSWCObject() == 0)
+        if (pPlayerClient == 0 || pPlayerClient->AsSWCObject() == 0)
             return ACTION_IN_PROGRESS;
         }
 
@@ -2198,7 +2196,7 @@ int CSWSObject::AIActionUseObject(CSWSObjectActionNode* pNode) {
         bDying = pSelf->GetDeadTemp();
     }
     int bDead = GetDead();
-    if (bDying || bDead == 1)
+    if (bDying == 1 || bDead == 1)
         return ACTION_FAILED;
 #endif
     if (AsSWSCreature() != 0 && AsSWSCreature()->m_bInParty != 0 &&
@@ -2225,7 +2223,7 @@ int CSWSObject::AIActionUseObject(CSWSObjectActionNode* pNode) {
             bTargetDying = pTargetCreature->GetDeadTemp();
         }
         int bTargetDead = pTarget->GetDead();
-        if (bTargetDying || bTargetDead == 1)
+        if (bTargetDying == 1 || bTargetDead == 1)
             return ACTION_FAILED;
 #endif
         if (pTarget->GetArea() != 0 && AsSWSCreature() != 0) {
@@ -2269,8 +2267,13 @@ int CSWSObject::AIActionUseObject(CSWSObjectActionNode* pNode) {
                 return ACTION_FAILED;
             if (pPlaceable->m_bTrapFlag != 0 && AsSWSCreature() != 0 &&
                 pPlaceable->GetReputation(m_objectId, 0) <= CFactionManager::REPUTATION_FRIENDLY_ABOVE &&
-                pPlaceable->m_nFaction != static_cast<unsigned int>(AsSWSCreature()->m_pStats->m_factionId))
-                goto trapRefused;
+                pPlaceable->m_nFaction != static_cast<unsigned int>(AsSWSCreature()->m_pStats->m_factionId)) {
+                CScriptEvent* pEvent = new CScriptEvent();
+                pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_MINE_TRIGGERED;
+                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                    0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+                return ACTION_FAILED;
+            }
             if (pPlaceable->m_bHasInventory == 0)
                 goto signalUsed;
             if (pPlaceable->m_bLocked != 0) {
@@ -2348,7 +2351,46 @@ int CSWSObject::AIActionUseObject(CSWSObjectActionNode* pNode) {
                     if (pSounds->GetCExoStringEntry(nRow, CExoString("Opened"), &sSound) == 0)
                         sSound = "";
                 }
-                if (g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(m_objectId) == 0) {
+                if (g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(m_objectId) != 0) {
+                    if (pPlaceable->m_bInventoryOpen != 0)
+                        return ACTION_COMPLETE;
+                    {
+                        CSWCObject* pClient = static_cast<CSWCObject*>(pPlaceable->GetClientPlaceable());
+                        if (pPlaceable->m_corpse.m_bUseAnimationPending != 0) {
+                            pPlaceable->OpenInventory(m_objectId, 0);
+                            pPlaceable->m_corpse.m_bUseAnimationPending = 0;
+                            pPlaceable->m_fAnimationSpeed = 1.0f;
+                            goto signalUsed;
+                        }
+                        {
+                            AddActionToFront(AIACTION_USE_OBJECT, pNode->m_nGroupId,
+                                             ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+                            float fWait;
+                            if (pClient == 0) {
+                                fWait = 0.5f;
+                            } else {
+                                fWait = pClient->GetAnimationLength(ANIMATION_ROW_CLOSE2OPEN) / 1000.0f;
+                                float fSound = static_cast<float>(static_cast<unsigned int>(g_pExoSound->Play3DOneShotSound(
+                                                   CResRef(sSound), pPlaceable->m_position, 0.0f, PRIORITY_GROUP_SINGLE_SHOT_POSITIONAL,
+                                                   0, 0, 0.0f, 0.0f))) /
+                                               1000.0f;
+#if KOTOR1
+                                if (fSound > fWait)
+#else
+                                if (fSound > fWait && fWait != 0.0f)
+#endif
+                                    fWait = fSound;
+                            }
+                            AddActionToFront(AIACTION_WAIT, pNode->m_nGroupId,
+                                             ACTION_PARAM_FLOAT, &fWait, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+                            pPlaceable->SetAnimation(SERVER_ANIMATION_PLACEABLE_OPEN);
+                            pPlaceable->m_corpse.m_bUseAnimationPending = 1;
+                            return ACTION_COMPLETE;
+                        }
+                    }
+                } else {
                     if (pPlaceable->m_corpse.m_bUseAnimationPending != 0)
                         pPlaceable->m_corpse.m_bUseAnimationPending = 0;
                     SetAnimation(SERVER_ANIMATION_PLACEABLE_OPEN);
@@ -2356,45 +2398,14 @@ int CSWSObject::AIActionUseObject(CSWSObjectActionNode* pNode) {
                                                     PRIORITY_GROUP_SINGLE_SHOT_POSITIONAL, 0, 0, 0.0f, 0.0f);
                     goto signalUsed;
                 }
-                if (pPlaceable->m_bInventoryOpen != 0)
-                    return ACTION_COMPLETE;
-                {
-                    CSWCObject* pClient = static_cast<CSWCObject*>(pPlaceable->GetClientPlaceable());
-                    if (pPlaceable->m_corpse.m_bUseAnimationPending != 0) {
-                        pPlaceable->OpenInventory(m_objectId, 0);
-                        pPlaceable->m_corpse.m_bUseAnimationPending = 0;
-                        pPlaceable->m_fAnimationSpeed = 1.0f;
-                        goto signalUsed;
-                    }
-                    {
-                        AddActionToFront(AIACTION_USE_OBJECT, pNode->m_nGroupId,
-                                         ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-                        float fWait;
-                        if (pClient == 0) {
-                            fWait = 0.5f;
-                        } else {
-                            fWait = pClient->GetAnimationLength(ANIMATION_ROW_CLOSE2OPEN) / 1000.0f;
-                            float fSound = static_cast<float>(static_cast<unsigned int>(g_pExoSound->Play3DOneShotSound(
-                                               CResRef(sSound), pPlaceable->m_position, 0.0f, PRIORITY_GROUP_SINGLE_SHOT_POSITIONAL,
-                                               0, 0, 0.0f, 0.0f))) /
-                                           1000.0f;
-#if KOTOR1
-                            if (fSound > fWait)
-#else
-                            if (fSound > fWait && fWait != 0.0f)
-#endif
-                                fWait = fSound;
-                        }
-                        AddActionToFront(AIACTION_WAIT, pNode->m_nGroupId,
-                                         ACTION_PARAM_FLOAT, &fWait, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-                        pPlaceable->SetAnimation(SERVER_ANIMATION_PLACEABLE_OPEN);
-                        pPlaceable->m_corpse.m_bUseAnimationPending = 1;
-                        return ACTION_COMPLETE;
-                    }
-                }
             }
+        signalUsed : {
+            CScriptEvent* pEvent = new CScriptEvent();
+            pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_USED;
+            g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+        }
+            return ACTION_COMPLETE;
         } else if (pTarget->m_objectType == CGameObject::OBJECT_TYPE_ITEM) {
             // A container item (baseitems.2da's container flag). Using it toggles: if the player already
             // has this item open it shuts, otherwise it opens.
@@ -2411,20 +2422,6 @@ int CSWSObject::AIActionUseObject(CSWSObjectActionNode* pNode) {
             }
         }
     }
-    return ACTION_COMPLETE;
-trapRefused : {
-    CScriptEvent* pEvent = new CScriptEvent();
-    pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_MINE_TRIGGERED;
-    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-        0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
-}
-    return ACTION_FAILED;
-signalUsed : {
-    CScriptEvent* pEvent = new CScriptEvent();
-    pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_USED;
-    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-        0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
-}
     return ACTION_COMPLETE;
 }
 
@@ -2630,10 +2627,10 @@ int CSWSObject::AIActionSwitchWeapons(CSWSObjectActionNode* pNode) {
 extern int OverrideReputation;
 
 int CSWSObject::GetReputation(unsigned long long objectId, int a) {
-    int nTheirFaction;
-    int nMyFaction;
     if (OverrideReputation != -1)
         return OverrideReputation;
+    int nTheirFaction;
+    int nMyFaction;
     CGameObject* pObject;
     if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(objectId, &pObject)
             != CGameObjectArray::SUCCESS)

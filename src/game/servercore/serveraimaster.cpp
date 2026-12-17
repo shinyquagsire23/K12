@@ -633,10 +633,10 @@ int CServerAIMaster::EventPending(unsigned int a, unsigned int b)
 int CServerAIMaster::AddEventDeltaTime(unsigned int a, unsigned int b, unsigned long long c,
                                        unsigned long long d, unsigned int type, void* pEvent)
 {
-    g_pAppManager->m_pServerExoApp->GetActivePauseState();
     unsigned int nDay, nTimeOfDay;
-    m_pExoAppInternal->m_pWorldTimer->GetWorldTime(&nDay, &nTimeOfDay);
     unsigned int nNewDay, nNewTimeOfDay;
+    g_pAppManager->m_pServerExoApp->GetActivePauseState();
+    m_pExoAppInternal->m_pWorldTimer->GetWorldTime(&nDay, &nTimeOfDay);
     if (m_pExoAppInternal->m_pWorldTimer->AddWorldTimes(nDay, nTimeOfDay, a, b,
                                                         &nNewDay, &nNewTimeOfDay) != 0) {
 #ifdef K2_FIX_ENGINE_BUGS  // some event types carry a small integer, not an allocation

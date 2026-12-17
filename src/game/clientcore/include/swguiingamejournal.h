@@ -118,9 +118,9 @@ inline void CSWGuiJournalItemEntry::SetEncouraged(int bEncouraged)
     }
     else
     {
-        m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+        m_border.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
         m_borderHilight.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_HIGHLIGHT);
+            CGuiInGame::COLOR_NEW_HIGHLIGHT;
     }
 }
 #endif

@@ -261,8 +261,9 @@ EventHANDLE::EventHANDLE(_SECURITY_ATTRIBUTES* pSec, int bManualReset, int bInit
 EventHANDLE::~EventHANDLE()
 {
     GetThreadRegistry().m_syncLock.Lock();
+    std::set<SyncPrimitive*>::iterator it;
     std::set<SyncPrimitive*>::iterator itEnd = GetThreadRegistry().m_syncPrimitives.end();
-    std::set<SyncPrimitive*>::iterator it = GetThreadRegistry().m_syncPrimitives.find(this);
+    it = GetThreadRegistry().m_syncPrimitives.find(this);
     if (it != itEnd)
         GetThreadRegistry().m_syncPrimitives.erase(it);
     GetThreadRegistry().m_syncLock.Leave();
@@ -400,8 +401,9 @@ SemaphoreHANDLE::SemaphoreHANDLE(int nInitial, int nMax, K2WChar const* pszName)
 SemaphoreHANDLE::~SemaphoreHANDLE()
 {
     GetThreadRegistry().m_syncLock.Lock();
+    std::set<SyncPrimitive*>::iterator it;
     std::set<SyncPrimitive*>::iterator itEnd = GetThreadRegistry().m_syncPrimitives.end();
-    std::set<SyncPrimitive*>::iterator it = GetThreadRegistry().m_syncPrimitives.find(this);
+    it = GetThreadRegistry().m_syncPrimitives.find(this);
     if (it != itEnd)
         GetThreadRegistry().m_syncPrimitives.erase(it);
     GetThreadRegistry().m_syncLock.Leave();
@@ -451,8 +453,9 @@ MutexHANDLE::MutexHANDLE(bool bInitialOwner, K2WChar const* pszName)
 MutexHANDLE::~MutexHANDLE()
 {
     GetThreadRegistry().m_syncLock.Lock();
+    std::set<SyncPrimitive*>::iterator it;
     std::set<SyncPrimitive*>::iterator itEnd = GetThreadRegistry().m_syncPrimitives.end();
-    std::set<SyncPrimitive*>::iterator it = GetThreadRegistry().m_syncPrimitives.find(this);
+    it = GetThreadRegistry().m_syncPrimitives.find(this);
     if (it != itEnd)
         GetThreadRegistry().m_syncPrimitives.erase(it);
     GetThreadRegistry().m_syncLock.Leave();
@@ -503,8 +506,9 @@ WaitableTimerHANDLE::WaitableTimerHANDLE(_SECURITY_ATTRIBUTES* pSec, int bManual
 WaitableTimerHANDLE::~WaitableTimerHANDLE()
 {
     GetThreadRegistry().m_syncLock.Lock();
+    std::set<SyncPrimitive*>::iterator it;
     std::set<SyncPrimitive*>::iterator itEnd = GetThreadRegistry().m_syncPrimitives.end();
-    std::set<SyncPrimitive*>::iterator it = GetThreadRegistry().m_syncPrimitives.find(this);
+    it = GetThreadRegistry().m_syncPrimitives.find(this);
     if (it != itEnd)
         GetThreadRegistry().m_syncPrimitives.erase(it);
     GetThreadRegistry().m_syncLock.Leave();

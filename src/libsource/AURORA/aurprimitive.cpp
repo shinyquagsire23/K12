@@ -420,8 +420,8 @@ NodeVertexDangly* NodeVertex::AsNodeVertexDangly()
 NodeVertex::NodeVertex(Vector* pPos, Vector* pTex0, Vector* pTex1, Vector* pTex2, Vector* pTex3,
                        Vector* pNormal, Vector* pColor)
 {
-    __builtin_memset(this, 0,
-                     sizeof(m_vPos) * 7 + sizeof(m_nTexCoordFlags) + sizeof(m_nType));
+    m_nTexCoordFlags = 0;
+    m_nType = 0;
     m_vColor = Vector(1.0f, 1.0f, 1.0f);
     m_vPos = *pPos;
     m_vNormal = *pNormal;
@@ -450,7 +450,6 @@ NodeVertex::NodeVertex(Vector* pPos, Vector* pTex0, Vector* pTex1, Vector* pTex2
 NodeVertex::NodeVertex()
 {
     m_nType = 0;
-    __builtin_memset(&m_vPos, 0, sizeof(m_vPos) * 7);
 }
 
 // The three lists are default-constructed and then assigned, so they stay out of the

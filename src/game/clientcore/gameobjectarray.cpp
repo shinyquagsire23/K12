@@ -155,7 +155,7 @@ CGameObjectArray::CGameObjectArray(int bLarge)
     }
 }
 
-CGameObjectArray::~CGameObjectArray() noexcept(false)
+CGameObjectArray::~CGameObjectArray()
 {
     unsigned long long nBuckets = (m_bLarge == 0) ? BUCKETS_PER_LIST : 2 * BUCKETS_PER_LIST;
     for (unsigned long long i = 0; i < nBuckets; i++)

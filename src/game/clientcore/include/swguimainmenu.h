@@ -34,7 +34,10 @@ public:
 
         CErrorMessageData()
         {
-            __builtin_memset(&m_bHideButtons, 0, 32);  // idiom-exempt: the orig's ONE 32-byte zero store; four `= 0` statements give DIFF(16) at the inlined Allocate
+            m_bHideButtons = 0;
+            m_bAllowCancel = 0;
+            m_pCallbackObject = 0;
+            m_pfnCallback = 0;
         }
     };
 

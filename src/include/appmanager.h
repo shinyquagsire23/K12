@@ -69,7 +69,12 @@ struct CSWReentrantServerStats {
     };
 
     CSWReentrantServerStats() {
-        __builtin_memset(&m_flag, 0, __builtin_offsetof(CSWReentrantServerStats, m_saveDirectory));
+        m_flag = 0;
+        m_nStallEvent = 0;
+        m_loadBar.m_total = 0;
+        m_loadBar.m_progress = 0;
+        m_bStallFirstFrame = 0;
+        m_bStallFinished = 0;
     }
 
     int          m_flag;

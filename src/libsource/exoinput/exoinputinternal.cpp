@@ -426,7 +426,7 @@ void CExoInputInternal::KeyboardModeOff()
     }
 }
 
-void* CExoInputInternal::GetEvent(unsigned int nEvent, int nType)
+CExoInputEventDesc* CExoInputInternal::GetEvent(unsigned int nEvent, int nType)
 {
     if (static_cast<unsigned int>(nType) <= 5) {
         if (IsEventInClass(nEvent, nType))
@@ -462,9 +462,8 @@ int CExoInputInternal::GetLastCapturedKeyboardKey()
     int nJoyStart = CExoInput::JOYSTICK_START;
     for (i = 0; i < buffer.m_nCount; i++) {
         if (buffer.m_pEntries[i].m_nValue & INPUTKEY_DOWN) {
-            int nKeyCode = buffer.m_pEntries[i].m_nKeyCode;
             for (j = nKbStart; j < nJoyStart; j++) {
-                if (nKeyCode == m_keyArray[j]) {
+                if (buffer.m_pEntries[i].m_nKeyCode == m_keyArray[j]) {
                     nResult = j;
                     break;
                 }
@@ -489,14 +488,16 @@ void CExoInputInternal::UpdateMouseDelta(float param_1)
     float fY = 0.0f;
     float fX = 0.0f;
     if (m_pMainDevice->GetMouseState(state) == 1) {
+        int nDX = state.m_dx;
+        int nDY = state.m_dy;
         float fMax = fMaxMickies * 0.7f;
-        Ios_lastfDeltaX = g_fMouseDeltaSmoothing * Ios_lastfDeltaX
-                          + (static_cast<float>(-state.m_dx) / fMax) * (1.0f - g_fMouseDeltaSmoothing);
-        Ios_lastfDeltaY = g_fMouseDeltaSmoothing * Ios_lastfDeltaY
-                          + (static_cast<float>(-state.m_dy) / fMax) * (1.0f - g_fMouseDeltaSmoothing);
+        float fDX = static_cast<float>(-nDX) / fMax;
+        float fDY = static_cast<float>(-nDY) / fMax;
+        Ios_lastfDeltaX = g_fMouseDeltaSmoothing * Ios_lastfDeltaX + fDX * (1.0f - g_fMouseDeltaSmoothing);
+        Ios_lastfDeltaY = g_fMouseDeltaSmoothing * Ios_lastfDeltaY + fDY * (1.0f - g_fMouseDeltaSmoothing);
         fX = Ios_lastfDeltaX > 1.0f ? 1.0f : Ios_lastfDeltaX;
-        fY = Ios_lastfDeltaY > 1.0f ? 1.0f : Ios_lastfDeltaY;
         fX = fX < -1.0f ? -1.0f : fX;
+        fY = Ios_lastfDeltaY > 1.0f ? 1.0f : Ios_lastfDeltaY;
         fY = fY < -1.0f ? -1.0f : fY;
     }
     m_fMouseDeltaX = fX;
@@ -891,17 +892,22 @@ int CExoInputInternal::ScaleEvent(unsigned int nEvent, float fScaleX, float fSca
             static_cast<CExoInputEventDescDetailed*>(pDesc)->m_fScaleY = fScaleY;
             static_cast<CExoInputEventDescDetailed*>(pDesc)->m_bScaled = 1;
             bScaled = 1;
-        } else if (!(static_cast<unsigned int>(pDesc->m_nEventClass) > 5) &&
-                   ((1 << pDesc->m_nEventClass) &
-                    ((1 << INPUTKIND_STATE) | (1 << INPUTKIND_STATE_B) | (1 << INPUTKIND_STATE_C))) != 0) {
-            CExoInputEventDescDetailed* pNew = new CExoInputEventDescDetailed(pDesc);
-            bScaled = 1;
-            pNew->m_fScaleX = fScaleX;
-            pNew->m_fScaleY = fScaleY;
-            pNew->m_bScaled = 1;
-            unsigned int nDevice = RemoveEvent(nEvent);
-            m_aEvents.m_pArray[static_cast<int>(nEvent)] = pNew;
-            AddEvent(nEvent, nDevice);
+        } else {
+            switch (pDesc->m_nEventClass) {
+            case INPUTKIND_STATE:
+            case INPUTKIND_STATE_B:
+            case INPUTKIND_STATE_C: {
+                CExoInputEventDescDetailed* pNew = new CExoInputEventDescDetailed(pDesc);
+                bScaled = 1;
+                pNew->m_fScaleX = fScaleX;
+                pNew->m_fScaleY = fScaleY;
+                pNew->m_bScaled = 1;
+                unsigned int nDevice = RemoveEvent(nEvent);
+                m_aEvents.m_pArray[static_cast<int>(nEvent)] = pNew;
+                AddEvent(nEvent, nDevice);
+                break;
+            }
+            }
         }
     }
     return bScaled;
@@ -1105,7 +1111,7 @@ float CExoInputInternal::PollInput(unsigned int nEvent, int nEventClass)
     if (!IsEventInClass(nEvent, nEventClass))
         return 0.0f;
 
-    CExoInputEventDesc* pDesc = static_cast<CExoInputEventDesc*>(GetEvent(nEvent, nEventClass));
+    CExoInputEventDesc* pDesc = GetEvent(nEvent, nEventClass);
     K2_ASSUME(pDesc != 0);   // a registered event's slot is never empty (AddEvent tests it)
     float fValue = 0.0f;
     switch (pDesc->m_nEventClass) {
@@ -1508,6 +1514,7 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
 #endif
 
     CExoDeviceBuffer aBuffers[6];
+    unsigned int aConsumed[6];
     CExoLinkedListNode* apNodes[6];
     int nDevices;
 
@@ -1529,23 +1536,16 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
     }
 
     // Per-device binding-list cursors.
-    nDevices = m_nDeviceCount;
-    for (i = 0; i < nDevices; i++)
+    for (i = 0; i < m_nDeviceCount; i++)
         apNodes[i] = m_aEventClass[nInputClass].m_apDeviceLists[i].GetHeadPos();
 
     // Harvest the keyboard buffer (unless it was captured up-stack) and then one buffer per pad.
-    if (!m_bCaptureKeyboardKeys) {
+    if (!m_bCaptureKeyboardKeys)
         m_pMainDevice->GetKeyboardBuffer(aBuffers[CExoInput::INPUTDEVICE_KEYBOARD]);
-        nDevices = m_nDeviceCount;
-    }
-    if (nDevices > 2) {
-        for (i = 0; i < nDevices - 2; i++) {
-            m_pMainDevice->GetJoystickBuffer(i, aBuffers[i + 2]);
-            nDevices = m_nDeviceCount;
-        }
-    }
+    for (i = 2; i < m_nDeviceCount; i++)
+        m_pMainDevice->GetJoystickBuffer(i - 2, aBuffers[i]);
+    nDevices = m_nDeviceCount;
 
-    unsigned int aConsumed[6];
     int bAllEmpty = 1;
     for (i = 0; i < nDevices; i++) {
         aConsumed[i] = 0;
@@ -1571,8 +1571,6 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
             // would re-test the stale all-consumed flag and can spin forever when a buffered key has
             // no binding in this class.
             {
-            if (!(nDevices >= 1))
-                goto next_pass;
             // The selection pass finds the first device (subject to nBest) with a matching
             // descriptor.
             int bFound = 0;

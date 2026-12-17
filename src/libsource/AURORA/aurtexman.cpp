@@ -265,13 +265,11 @@ int CAurTexture::GetClamp()
 int CAurTexture::GetClamp()
 {
     CAurTextureBasic* pTexture = static_cast<CAurTextureBasic*>(GetReferencedTexture()->AsCAurTextureBasic());
-    if (!pTexture)
-        return 0;
-    if (!strstr(pTexture->m_szName, "uibit_brdr")) {
-        if (ones32popcount(pTexture->m_nWidth) + ones32popcount(pTexture->m_nHeight) <= 2)
-            return 0;
+    if (pTexture) {
+        if (strstr(pTexture->m_szName, "uibit_brdr") || !(ones32popcount(pTexture->m_nWidth) + ones32popcount(pTexture->m_nHeight) <= 2))
+            return 3;
     }
-    return 3;
+    return 0;
 }
 #endif
 
@@ -487,11 +485,11 @@ bool CAurTexture::IsBumpMap()
         if (pTexture->m_nBumpMapType == 1) {
             if (pTexture->m_nBPP == 1)
                 return true;
-        } else if (pTexture->m_nBumpMapType == 2) {
-            return pTexture->m_nBPP == 4;
+        } else if (pTexture->m_nBumpMapType != 2) {
+            return false;
         }
     }
-    return false;
+    return pTexture->m_nBumpMapType == 2 && pTexture->m_nBPP == 4;
 }
 
 bool CAurTexture::IsDiffuseBumpMap()
@@ -752,14 +750,15 @@ int AurTextureReplaceTileReferences(CAurScene* pScene, const Vector& v, char* ps
 
     List<CAurTexture*> listTextures;
     List<CAurTexture*> listMatches;
-    SceneBSPGetTileTextures(reinterpret_cast<Scene*>(pScene), v, listTextures);
     int i;
+    SceneBSPGetTileTextures(reinterpret_cast<Scene*>(pScene), v, listTextures);
     for (i = 0; i < listTextures.m_count; i++)
     {
-        CAurTexture* pTexture = listTextures.m_pData[i];
-        if (pTexture != 0 && pTexture->m_pReferenced == pOldBasic)
+        if (listTextures.m_pData[i] == 0)
+            continue;
+        if (listTextures.m_pData[i]->m_pReferenced == pOldBasic)
         {
-            listMatches.AddUnique(pTexture);
+            listMatches.AddUnique(listTextures.m_pData[i]);
             break;
         }
     }
@@ -1218,20 +1217,9 @@ void CAurTextureBasic::LoadImageHeader()
     m_nHeight = 0;
 
     int bLoaded = 0;
-    if (m_nFileRange == 0)
+    if (!(m_nFileRange == 0))
     {
-        int nFlags = 0;
-        if (!m_bCubeMap)
-            nFlags = (m_nNumX * m_nNumY == 1);
-        bLoaded = AurGetImageHeaderWrapper(m_szResRef, &m_nWidth, &m_nHeight, &m_nBPP,
-                                           &m_nCompressedSize, &m_nTextureFormat, &m_fAlphaMean,
-                                           nFlags);
-    }
-    else if (m_nFileRange <= 0)
-    {
-        bLoaded = 0;
-    }
-    else
+        if (!(m_nFileRange <= 0))
     {
             // A multi-file texture is invalid when its last slice fails every reader.
         for (i = 0; i < m_nFileRange; i++)
@@ -1255,6 +1243,19 @@ void CAurTextureBasic::LoadImageHeader()
             }
             m_nHeight += nHeight;
         }
+    }
+    else
+    {
+        bLoaded = 0;
+    }
+    }
+    else {
+        int nFlags = 0;
+        if (!m_bCubeMap)
+            nFlags = (m_nNumX * m_nNumY == 1);
+        bLoaded = AurGetImageHeaderWrapper(m_szResRef, &m_nWidth, &m_nHeight, &m_nBPP,
+                                           &m_nCompressedSize, &m_nTextureFormat, &m_fAlphaMean,
+                                           nFlags);
     }
     if (bLoaded == 0)
         m_bInvalid = 1;
@@ -1748,11 +1749,11 @@ void CAurTextureBasic::AddToOrderedLists()
 
 CAurTextureBasic::~CAurTextureBasic()
 {
+    TEXTUREMEMORYSTATS stats;
     delete m_pFontInfo;
     delete[] m_panScheme;
     delete m_pController;
 
-    TEXTUREMEMORYSTATS stats;
     if (!m_bTemporary)
     {
         GetMemoryUsage(&stats);
@@ -1832,46 +1833,46 @@ CAurTexture* AurTextureGet(char* pszName, CAurTexture* pTexture, char* pszFilter
     char szFilter[32];
     szFilter[0] = 0;
 
-    if (pTexture != 0)
+    if (pTexture == 0)
     {
-        CAurTexture* pReference = new CAurTexture();
-        pReference->m_pReferenced = pTexture;
-        return pReference;
-    }
-
 #ifdef K2_QOL_CONTROLLER
-    // The button-prompt textures follow the Controller options page's choice.
-    if (const char* pszRenamed = pszName ? k2qol_texture_name(pszName) : 0)
-    {
-        if (pszFilter && *pszFilter && !strcasecmp(pszFilter, pszName))
-            pszFilter = const_cast<char*>(pszRenamed);
-        pszName = const_cast<char*>(pszRenamed);
-    }
+        // The button-prompt textures follow the Controller options page's choice.
+        if (const char* pszRenamed = pszName ? k2qol_texture_name(pszName) : 0)
+        {
+            if (pszFilter && *pszFilter && !strcasecmp(pszFilter, pszName))
+                pszFilter = const_cast<char*>(pszRenamed);
+            pszName = const_cast<char*>(pszRenamed);
+        }
 #endif
 #if KOTOR1 && defined(K1_UI_XBOX)
-    // The PC art's "abutton" is the Spacebar keycap ("Sp"; the swoop HUD's last gear segment,
-    // m17mg_camera): the pad's A glyph instead.
-    if (pszName && !strcasecmp(pszName, "abutton"))
-    {
-        if (pszFilter && *pszFilter && !strcasecmp(pszFilter, pszName))
-            pszFilter = const_cast<char*>("ios_button_a");
-        pszName = const_cast<char*>("ios_button_a");
-    }
+        // The PC art's "abutton" is the Spacebar keycap ("Sp"; the swoop HUD's last gear segment,
+        // m17mg_camera): the pad's A glyph instead.
+        if (pszName && !strcasecmp(pszName, "abutton"))
+        {
+            if (pszFilter && *pszFilter && !strcasecmp(pszFilter, pszName))
+                pszFilter = const_cast<char*>("ios_button_a");
+            pszName = const_cast<char*>("ios_button_a");
+        }
 #endif
 
-    if (pszFilter == 0 || *pszFilter == 0)
-        __strcpy_chk(szFilter, pszName, 32);
-    else
-        __strcpy_chk(szFilter, pszFilter, 32);
+        if (pszFilter == 0 || *pszFilter == 0)
+            __strcpy_chk(szFilter, pszName, 32);
+        else
+            __strcpy_chk(szFilter, pszFilter, 32);
 
-    CAurTexture* pFound = AurTextureFind(pszName, szFilter, pnOffset, nType);
-    if (pFound != 0)
-        return pFound;
+        CAurTexture* pFound = AurTextureFind(pszName, szFilter, pnOffset, nType);
+        if (pFound != 0)
+            return pFound;
 
-    CAurTextureBasic* pNew = new CAurTextureBasic(pszName, szFilter);
-    pNew->Init(pNew->m_szResRef);
-    RefreshTextures.Add(pNew);
-    return pNew;
+        CAurTextureBasic* pNew = new CAurTextureBasic(pszName, szFilter);
+        pNew->Init(pNew->m_szResRef);
+        RefreshTextures.Add(pNew);
+        return pNew;
+    }
+
+    CAurTexture* pReference = new CAurTexture();
+    pReference->m_pReferenced = pTexture;
+    return pReference;
 }
 
 // Looks a texture up in the ordered list, linearly by name, or by hash id, scheme count and resref
@@ -1894,13 +1895,13 @@ CAurTexture* AurTextureFind(char* pszName, char* pszFilter, int* pnOffset, int n
 
     int i = 0;
     while (i < CAurTextureBasic::m_OrderedTextureList.m_count &&
-           CAurTextureBasic::m_OrderedTextureList[i]->m_nHashID < static_cast<unsigned short>(nHash))
+           static_cast<unsigned short>(nHash) > CAurTextureBasic::m_OrderedTextureList[i]->m_nHashID)
         i++;
 
     for (; i < CAurTextureBasic::m_OrderedTextureList.m_count; i++)
     {
         CAurTextureBasic* pTexture = CAurTextureBasic::m_OrderedTextureList[i];
-        if (pTexture->m_nHashID != static_cast<unsigned short>(nHash))
+        if (static_cast<unsigned short>(nHash) != pTexture->m_nHashID)
             break;
         if (pTexture->m_nNumSchemes != nType)
             continue;
@@ -2147,9 +2148,8 @@ int AuroraQueryTextureMemoryInUse()
     while (i < CAurTextureBasic::m_DynamicTextureList.m_count)
     {
         CAurTextureBasic* pTexture = CAurTextureBasic::m_DynamicTextureList.m_pData[i];
-        int nLevel = pTexture->m_nDownSampleLevelBuilt;
-        int nWidth = pTexture->m_nWidth << nLevel;
-        int nHeight = pTexture->m_nHeight << nLevel;
+        int nWidth = pTexture->m_nWidth << pTexture->m_nDownSampleLevelBuilt;
+        int nHeight = pTexture->m_nHeight << pTexture->m_nDownSampleLevelBuilt;
         int nBPP = pTexture->m_nBPP;
         int nSize;
         if (pTexture->m_nCompressedSize >= 1)
@@ -2407,6 +2407,8 @@ void CAurTextureBasic::SetNewDownSampleLevel(int nAmount)
 void AurTextureMemCheck(List<CAurTextureBasic*>& listTexture, int nMaxSize,
                         TEXTUREMEMORYSTATS* pStats, float fRatio)
 {
+    TEXTUREMEMORYSTATS stats;
+    int nGain;
     AurTextureCalculateNewTexMem(listTexture, pStats);
 
     float fLimit = static_cast<float>(nMaxSize) * fRatio;
@@ -2426,8 +2428,7 @@ void AurTextureMemCheck(List<CAurTextureBasic*>& listTexture, int nMaxSize,
                     if (!pTexture->CanDownSampleFurther())
                         continue;
 
-                    int nGain = pTexture->m_nMaxDownSampleLevel - pTexture->m_nDownSampleLevel;
-                    TEXTUREMEMORYSTATS stats;
+                    nGain = pTexture->m_nMaxDownSampleLevel - pTexture->m_nDownSampleLevel;
                     pTexture->GetMemoryUsage(&stats);
                     if (stats.m_anMemory[TMS_TOTAL] > nBestTotal ||
                         (stats.m_anMemory[TMS_TOTAL] == nBestTotal && nGain > nBestGain)) {
@@ -2440,7 +2441,6 @@ void AurTextureMemCheck(List<CAurTextureBasic*>& listTexture, int nMaxSize,
                 if (pBest == 0)
                     break;
 
-                TEXTUREMEMORYSTATS stats;
                 pBest->GetMemoryUsage(&stats);
                 pStats->m_anMemory[TMS_TOTAL] -= stats.m_anMemory[TMS_TOTAL];
                 pStats->m_anMemory[TMS_LIGHTMAP] -= stats.m_anMemory[TMS_LIGHTMAP];
@@ -3178,30 +3178,19 @@ const char* replacetexture(char* pszArg)
     *pszSpace = 0;
     char* pszName = pszSpace + 1;
     pszSpace = strchr(pszName, ' ');
-    int nResult;
-    if (!pszSpace) {
-        nResult = pGob->ReplaceTexture(szTexture, pszName);
-    } else {
+    if (pszSpace) {
         *pszSpace = 0;
         char* pszToken = pszSpace + 1;
         pszSpace = strchr(pszToken, ' ');
-        if (!pszSpace)
-            return szResult;
-        unsigned char nTokens = 2;
         unsigned char nValues = 1;
         char* pszValue = pszSpace;
-        do {
+        while (pszValue != 0) {
             pszValue = strchr(pszValue + 1, ' ');
             nValues++;
-            nTokens++;
-        } while (pszValue != 0);
-        nValues >>= 1;
-        if (!nValues)
+        }
+        if (!(nValues >> 1))
             return szResult;
-        nTokens--;
-        uint64_t nPairs = static_cast<uint64_t>(nTokens) >> 1;
-        unsigned short* pPacked = aValues;
-        do {
+        for (int i = 0; i < nValues >> 1; i++) {
             char* pszEnd = strchr(pszToken, ' ');
             *pszEnd = 0;
             int nHigh = atoi(pszToken);
@@ -3210,14 +3199,18 @@ const char* replacetexture(char* pszArg)
                 *pszNext = 0;
             int nLow = atoi(pszEnd + 1);
             pszToken = pszNext + 1;
-            *pPacked++ = static_cast<unsigned short>((nLow & 0xff) | ((nHigh & 0xff) << 8));
-        } while (--nPairs);
-        nResult = pGob->ReplaceTexture(szTexture, pszName, nValues, aValues, 0);
+            aValues[i] = static_cast<unsigned short>((nLow & 0xff) | ((nHigh & 0xff) << 8));
+        }
+        if (pGob->ReplaceTexture(szTexture, pszName, nValues >> 1, aValues, 0))
+            AurTextureSprintf(szResult, 256, "Success: %i", usedtexturememory);
+        else
+            AurTextureSprintf(szResult, 256, "WARNING: no parts on model use texture %s", szTexture);
+    } else {
+        if (pGob->ReplaceTexture(szTexture, pszName))
+            AurTextureSprintf(szResult, 256, "Success: %i", usedtexturememory);
+        else
+            AurTextureSprintf(szResult, 256, "WARNING: no parts on model use texture %s", szTexture);
     }
-    if (nResult)
-        AurTextureSprintf(szResult, 256, "Success: %i", usedtexturememory);
-    else
-        AurTextureSprintf(szResult, 256, "WARNING: no parts on model use texture %s", szTexture);
     return szResult;
 }
 
@@ -3430,14 +3423,14 @@ void* AurGetImageWrapper(char* pszFile, int* pnWidth, int* pnHeight, int* pnBPP,
                          Aurora::AuroraTextureFormats* pFormat, float* pfAlphaMean,
                          bool* pbProcessed, short* pnNumMipMaps, int nFlags)
 {
+    char nCode;
+    char nMipMaps;
     int nNoCompression = nocompression;
 
     *pnCompressedSize = 0;
     *pnRasterSize = 0;
     *pnTxiSize = 0;
 
-    char nCode;
-    char nMipMaps;
     unsigned char* pImage = AurGetProcessedRaster(pszFile, pnWidth, pnHeight, &nCode,
                                                   pnCompressedSize, pnRasterSize, pnTxiSize,
                                                   pfAlphaMean, &nMipMaps);

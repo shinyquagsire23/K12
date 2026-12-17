@@ -496,11 +496,15 @@ public:
         m_nType = 0;
         m_sName = "";
         m_nSavedStackDepth = 0;
-        __builtin_memset(&m_nValue, 0, sizeof(m_nValue) + sizeof(m_nCodeStart) +
-                                          sizeof(m_nSavedEnclosingState) + sizeof(m_fValue) +
-                                          sizeof(m_fVectorX) + sizeof(m_fVectorY) +
-                                          sizeof(m_fVectorZ) + sizeof(m_nLine) +
-                                          sizeof(m_nColumn));
+        m_nValue = 0;
+        m_nCodeStart = 0;
+        m_nSavedEnclosingState = 0;
+        m_fValue = 0.0f;
+        m_fVectorX = 0.0f;
+        m_fVectorY = 0.0f;
+        m_fVectorZ = 0.0f;
+        m_nLine = 0;
+        m_nColumn = 0;
         m_pLeft = 0;
         m_pRight = 0;
         m_nResultType = 0;

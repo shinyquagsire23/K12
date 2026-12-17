@@ -2124,7 +2124,6 @@ int CSWCMessage::HandleServerToPlayerTriggerUpdate_Update(unsigned long long obj
 
 int CSWCMessage::HandleServerToPlayerTriggerUpdate_Add()
 {
-    int i;
     unsigned long long objId;
     CExoString sName;
     CExoString sTransitionDestination;
@@ -2191,11 +2190,11 @@ int CSWCMessage::HandleServerToPlayerTriggerUpdate_Add()
     pTrigger->SetId(objId);
     pTrigger->SetArea(pArea);
 
-    int nResult = pObjectArray->AddExternalObject(objId, static_cast<CGameObject*>(pTrigger), 1);
-    if (nResult != CGameObjectArray::SUCCESS)
+    if (pObjectArray->AddExternalObject(objId, static_cast<CGameObject*>(pTrigger), 1) != CGameObjectArray::SUCCESS)
         return 0;
 
-    g_pAppManager->m_pClientExoApp->GetClientAIMaster()->AddObject(static_cast<CSWCObject*>(pTrigger));  // idiom-exempt: cast-this-to-base — CSWCTrigger lacks real CSWCObject inheritance
+    int i;
+    g_pAppManager->m_pClientExoApp->GetClientAIMaster()->AddObject(static_cast<CSWCObject*>(pTrigger));
 
     pTrigger->m_name = sName;
 
@@ -3853,24 +3852,36 @@ int CSWCMessage::HandleServerToPlayerUpdate_GuiInventory()
     }
     if (nOperation == 'A') {
         unsigned int nSlot = ReadDWORD(32);
+        if (MessageReadOverflow(1)) {
+            if (bSwapped)
+                g_pAppManager->m_pClientExoApp->DontUseThisSetPlayerCreature(oidPlayer);
+            return 0;
+        }
         CSWCItem* pItem;
-        if (!MessageReadOverflow(1) && HandleServerToPlayerItemUpdate_Add(1, &pItem) != 0) {
-            pItem->m_nInventorySlot = nSlot;
-            pItem->m_nReserved2 = -1;
-            CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
-            if (pCreature != 0 && pCreature->GetEquippedItemID(nSlot) != pItem->m_objectId)
-                pCreature->EquipToInventorySlot(nSlot, pItem);
+        if (HandleServerToPlayerItemUpdate_Add(1, &pItem) == 0) {
             if (bSwapped)
                 g_pAppManager->m_pClientExoApp->DontUseThisSetPlayerCreature(oidPlayer);
-            return 1;
+            return 0;
         }
-    } else if (nOperation == 'D') {
+        pItem->m_nInventorySlot = nSlot;
+        pItem->m_nReserved2 = -1;
+        CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
+        if (pCreature != 0 && pCreature->GetEquippedItemID(nSlot) != pItem->m_objectId)
+            pCreature->EquipToInventorySlot(nSlot, pItem);
+        if (bSwapped)
+            g_pAppManager->m_pClientExoApp->DontUseThisSetPlayerCreature(oidPlayer);
+        return 1;
+    }
+    if (nOperation == 'D') {
         ReadDWORD(32);
-        if (!MessageReadOverflow(1)) {
+        if (MessageReadOverflow(1)) {
             if (bSwapped)
                 g_pAppManager->m_pClientExoApp->DontUseThisSetPlayerCreature(oidPlayer);
-            return 1;
+            return 0;
         }
+        if (bSwapped)
+            g_pAppManager->m_pClientExoApp->DontUseThisSetPlayerCreature(oidPlayer);
+        return 1;
     }
     if (bSwapped)
         g_pAppManager->m_pClientExoApp->DontUseThisSetPlayerCreature(oidPlayer);
@@ -4430,8 +4441,7 @@ int CSWCMessage::HandleServerToPlayerItemUpdate_Add(int nMode, CSWCItem** ppItem
             pItem->SetEquippedBy(0);
 
             CGameObject* pOwner;
-            if (CGameObjectArray::SUCCESS == pArray->GetGameObject(pItem->m_possessorObjectId,
-                                                                   &pOwner))
+            if (pArray->GetGameObject(pItem->m_possessorObjectId, &pOwner) == CGameObjectArray::SUCCESS)
             {
                 if (pOwner->AsSWCCreature() != 0)
                     SwitchWeaponEvent(0, 0, pOwner->AsSWCCreature());
@@ -4997,11 +5007,8 @@ int CSWCMessage::HandleServerToPlayerPlayerList(unsigned char nType)
         if (MessageReadUnderflow(1))
             return 0;
 
-        pPos = pList->m_pInternal->m_pHead;
-        if (pList->m_pInternal->m_pHead == 0)
-            return 0;
-
-        pPlayer = static_cast<CSWCPlayer*>(pList->m_pInternal->m_pHead->m_pData);
+        pPos = pList->GetHeadPos();
+        pPlayer = pList->GetHead();
         while (pPlayer != 0)
         {
             if (pPlayer->m_nPlayerId == nPlayerId)
@@ -8845,7 +8852,6 @@ int CSWCMessage::HandleServerToPlayerDebugInfo_Creature(unsigned long long objId
 {
     unsigned char nClassPos;
     unsigned int i;
-    unsigned int nSlot;
     char szBuf[64];
 
 #if KOTOR1  // K1 has 18 equipment slots
@@ -8861,10 +8867,12 @@ int CSWCMessage::HandleServerToPlayerDebugInfo_Creature(unsigned long long objId
     CExoString sAreaTag;
     short nCurrentHitPoints;
     short nMaxHitPoints;
+    short nArmorClass;
     int nAILevel;
     float fChallengeRating;
     unsigned int nEquippedMask;
     int nNumEquipped;
+    unsigned int nSlot;
     unsigned int nNumRepositoryItems;
     CExoString* paRepositoryTags;
     CSWCCreature* pCreature;
@@ -8878,7 +8886,7 @@ int CSWCMessage::HandleServerToPlayerDebugInfo_Creature(unsigned long long objId
     resConversation = ReadCResRef(16);
     nCurrentHitPoints = ReadSHORT(16);
     nMaxHitPoints = ReadSHORT(16);
-    short nArmorClass = ReadSHORT(16);
+    nArmorClass = ReadSHORT(16);
     nAILevel = ReadINT(32);
     fChallengeRating = ReadFLOAT(1.0f, 32);
     sAreaTag = ReadCExoString(32);
@@ -8917,14 +8925,12 @@ int CSWCMessage::HandleServerToPlayerDebugInfo_Creature(unsigned long long objId
         return 0;
 
     pAppearance = pCreature->m_pCreatureAppearance;
+    pStats = pCreature->m_pStats;
+    pArea = pCreature->m_pArea;
     if (pAppearance == 0)
         return 0;
-
-    pStats = pCreature->m_pStats;
     if (pStats == 0)
         return 0;
-
-    pArea = pCreature->m_pArea;
     if (pArea == 0)
         return 0;
 
@@ -9922,6 +9928,7 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileSpell()
 
 int CSWCMessage::HandleServerToPlayerSafeProjectileProjectile()
 {
+    int nResult = 0;
     unsigned long long sourceId = ReadOBJECTIDClient();
     unsigned long long targetId = ReadOBJECTIDClient();
 
@@ -10019,11 +10026,9 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileProjectile()
                 pMuzzleModel->GetPartPosition(static_cast<char*>(sMuzzlePart.CStr()), &vMuzzlePos, &qMuzzleOrient);
         }
 
-        // An if block with a shared trailing return rather than an early return, so the ammo-row
-        // cleanup region also covers the fall-through path.
+        // An unknown ammo row skips the block and leaves through the trailing return of nResult.
         if (nAmmoRow != 0xff)
         {
-
             CExoString sModelColumn;
             CExoString sModel;
             CExoString sShotSoundColumn;
@@ -10039,7 +10044,7 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileProjectile()
             sModelColumn.Format(const_cast<char*>("Model%d"), nAmmoVariant);
             pAmmo->GetCExoStringEntry(nAmmoRow, sModelColumn, &sModel);
 
-            // The failure path deletes the projectile and falls out of the ammo-row block.
+            // The failure path deletes the projectile and returns 0 from inside the block.
             if (pProjectile->LoadModel(CResRef(sModel), CSWCAnimBase::ANIM_MODEL_BODY, 0))
             {
 
@@ -10082,8 +10087,8 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileProjectile()
                 case 8:
                 case 9:
                 case 10:
-                    pProjectile->m_nImpactMode = 1;
                     pProjectile->m_sourceObjectId = sourceId;
+                    pProjectile->m_nImpactMode = 1;
                     pProjectile->m_nDeflectFlightTime = nBoltVisual;
                     pProjectile->SetDesiredTargetObject(targetId, CExoString("impact_bolt"));
 
@@ -10102,12 +10107,11 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileProjectile()
                         CSWCCreature* pTarget =
                             g_pAppManager->m_pClientExoApp->GetCreatureByGameObjectID(targetId);
 
-                        unsigned short nAppearance;
                         if (pTarget)
                         {
                             pProjectile->SetArea(pTarget->m_pArea);
 
-                            nAppearance = pTarget->m_pCreatureAppearance->m_nAppearanceId;
+                            unsigned short nAppearance = pTarget->m_pCreatureAppearance->m_nAppearanceId;
                             int            nShieldRow  = pTarget->GetForceShield();
 
                             int        nColumnValue = 0;
@@ -10128,8 +10132,8 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileProjectile()
                                                                                   &fRadius);
                         }
 
-                        pProjectile->m_vImpactPosition = vTarget;
                         pProjectile->m_fShieldRadius   = fRadius;
+                        pProjectile->m_vImpactPosition = vTarget;
                         pProjectile->SetSpawnCombatVisualOnImpact(1, 0, 0);
                         pProjectile->SetProjectileType(CSWCProjectile::PROJECTILE_TYPE_REFLECTED);
                     }
@@ -10166,14 +10170,17 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileProjectile()
                 g_pExoSound->Play3DOneShotSound(CResRef(static_cast<char*>(sShotSound.CStr())), vMuzzlePos, 0.0f, PRIORITY_GROUP_COMBAT, 0, 0,
                                                 0.0f, 0.0f);
 
-                return 1;
+                nResult = 1;
             }
-
-            delete pProjectile;
+            else
+            {
+                delete pProjectile;
+                return 0;
+            }
         }
     }
 
-    return 0;
+    return nResult;
 }
 
 int CSWCMessage::HandleServerToPlayerUpdate_CharacterSheet()
@@ -10394,8 +10401,7 @@ int CSWCMessage::HandleServerToPlayerUpdate_CharacterSheet()
             if (MessageReadOverflow(1))
                 return 0;
 
-            if (i < g_pRules->m_nNumSkills)
-                pStats->m_pSkillRanks[i] = nRank;
+            pStats->SetSkillRank(i, nRank);
 
             SetGuiSkillRank(pCreature, 1, static_cast<unsigned short>(bCanUse), i);
         }
@@ -10586,47 +10592,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
             if (MessageReadOverflow(1))
                 return 0;
 
-            if (cAction == 'D')
-            {
-                unsigned char nBit = 0;
-                if (nSlot == MSG_SLOT_HEAD)
-                {
-                    appearance.core.m_oidHeadItem = CGameObjectArray::INVALIDOBJID;
-                    nBit = kRebuildHead;
-                }
-                else if (nSlot == MSG_SLOT_BODY)
-                {
-                    appearance.core.m_aBodyParts[0] = 0;
-                    appearance.core.m_aBodyParts[1] = 0;
-                    appearance.core.m_aBodyParts[2] = 0;
-                    appearance.core.m_aBodyParts[3] = 0;
-                    appearance.core.m_aBodyParts[4] = 0;
-                    appearance.core.m_aBodyParts[5] = 0;
-                    pCreature->GetArmourClass();
-                    appearance.core.m_bArmorEquipped = 0;
-                    appearance.core.m_bTypeVariant = 0;
-                    nBit = kRebuildBody;
-                }
-                nRebuildFlags |= nBit;
-
-                // The two weapon hands are not unequipped here -- they are only remembered, so the
-                // single pass at the bottom can decide between a real unequip and a bare detach.
-                if (nSlot == MSG_SLOT_RIGHT_WEAPON)
-                {
-                    pRightHandItem = NULL;
-                    bRightHandTouched = 1;
-                }
-                else if (nSlot == MSG_SLOT_LEFT_WEAPON)
-                {
-                    pLeftHandItem = NULL;
-                    bLeftHandTouched = 1;
-                }
-                else
-                {
-                    pCreature->EquipToInventorySlot(nSlot, NULL, 0);
-                }
-            }
-            else if (cAction == 'A')
+            if (cAction == 'A')
             {
                 unsigned int nBaseItem;
                 unsigned char nBodyVariation;
@@ -10670,6 +10636,26 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
                 // wears appearance row 454. For those three the head model is left alone.
 #if KOTOR1  // K1: no per-companion head-slot exceptions
                 int bGenericHead = 1;
+
+                // Only the head and weapon-hand slots carry items with their own model.
+                if (nSlot == MSG_SLOT_HEAD || nSlot == MSG_SLOT_RIGHT_WEAPON || nSlot == MSG_SLOT_LEFT_WEAPON)
+                {
+                    Gob* pItemModel = pItem->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1);
+                    if (pItemModel == NULL)
+                    {
+                        if (bGenericHead || nSlot != 1)
+                        {
+                            pItem->LoadModel(pItem->m_modelResRef, CSWCAnimBase::ANIM_MODEL_BODY, 0);
+                            if (pBaseItem->m_bHasEnvMap == 1)
+                                pItem->SetEnvMap(CSWCAnimBase::ANIM_MODEL_BODY, 1, CResRef("default"));
+                        }
+                    }
+                    else if (!(bGenericHead || nSlot != 1))
+                    {
+                        pItem->SetEnvMap(static_cast<unsigned char>(CSWCAnimBase::ANIM_MODEL_BODY), 0, 1, CResRef("DEFAULT"));
+                        pItem->UnloadModel(static_cast<unsigned char>(CSWCAnimBase::ANIM_MODEL_BODY));
+                    }
+                }
 #else
                 CSWSCreature* pServerCreature = pCreature->GetServerCreature();
                 bool bGenericHead = 1;
@@ -10686,29 +10672,29 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
                         bGenericHead = 0;
                     }
                 }
-#endif
 
-                // Only the head and weapon-hand slots carry items with their own model. The load-or-keep
-                // predicate is evaluated once into bUseItemModel and tested on both sides of the model
-                // check.
+                // Only the head and weapon-hand slots carry items with their own model; for the three
+                // exceptions above the head slot keeps (or drops back to) the creature's own model.
+                Gob* pItemModel;
                 if (nSlot == MSG_SLOT_HEAD || nSlot == MSG_SLOT_RIGHT_WEAPON || nSlot == MSG_SLOT_LEFT_WEAPON)
                 {
-                    int bUseItemModel = bGenericHead || nSlot != 1;
-                    if (pItem->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1) == NULL)
+                    pItemModel = pItem->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1);
+                    if (pItemModel == NULL)
                     {
-                        if (bUseItemModel)
+                        if (bGenericHead || nSlot != 1)
                         {
                             pItem->LoadModel(pItem->m_modelResRef, CSWCAnimBase::ANIM_MODEL_BODY, 0);
                             if (pBaseItem->m_bHasEnvMap == 1)
                                 pItem->SetEnvMap(CSWCAnimBase::ANIM_MODEL_BODY, 1, CResRef("default"));
                         }
                     }
-                    else if (!bUseItemModel)
+                    else if (!(bGenericHead || nSlot != 1))
                     {
                         pItem->SetEnvMap(static_cast<unsigned char>(CSWCAnimBase::ANIM_MODEL_BODY), 0, 1, CResRef("DEFAULT"));
                         pItem->UnloadModel(static_cast<unsigned char>(CSWCAnimBase::ANIM_MODEL_BODY));
                     }
                 }
+#endif
 
                 pItem->AttachToScene(pArea->m_pScene);
 
@@ -10718,14 +10704,11 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
                     pRightHandItem = pItem;
                     bRightHandTouched = 1;
                 }
-                else
-#endif
-                if (nSlot == MSG_SLOT_LEFT_WEAPON)
+                else if (nSlot == MSG_SLOT_LEFT_WEAPON)
                 {
                     pLeftHandItem = pItem;
                     bLeftHandTouched = 1;
                 }
-#if KOTOR1  // K1 tests the head before the body
                 else if (nSlot == MSG_SLOT_HEAD)
                 {
                     pItem->AttachToScene(NULL);
@@ -10733,7 +10716,6 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
                     pCreature->EquipToInventorySlot(MSG_SLOT_HEAD, pItem, 0);
                     nRebuildFlags |= kRebuildHead;
                 }
-#endif
                 else if (nSlot == MSG_SLOT_BODY)
                 {
                     // For body armour the item's model is not drawn; its six part numbers are
@@ -10750,20 +10732,81 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
                     pCreature->EquipToInventorySlot(MSG_SLOT_BODY, pItem, 0);
                     nRebuildFlags |= kRebuildBody;
                 }
-#if !KOTOR1
-                else if (nSlot == MSG_SLOT_HEAD)
+#else
+                if (nSlot == MSG_SLOT_BODY)
+                {
+                    // For body armour the item's model is not drawn; its six part numbers are
+                    // folded into the creature's appearance instead.
+                    pItem->AttachToScene(NULL);
+                    pCreature->GetArmourClass();
+                    appearance.core.m_bArmorEquipped = 1;
+                    appearance.core.m_aBodyParts[0] = pItem->m_aModelParts[0];
+                    appearance.core.m_aBodyParts[1] = pItem->m_aModelParts[1];
+                    appearance.core.m_aBodyParts[2] = pItem->m_aModelParts[2];
+                    appearance.core.m_aBodyParts[3] = pItem->m_aModelParts[3];
+                    appearance.core.m_aBodyParts[4] = pItem->m_aModelParts[4];
+                    appearance.core.m_aBodyParts[5] = pItem->m_aModelParts[5];
+                    pCreature->EquipToInventorySlot(MSG_SLOT_BODY, pItem, 0);
+                    nRebuildFlags |= kRebuildBody;
+                }
+                if (nSlot == MSG_SLOT_RIGHT_WEAPON)
+                {
+                    pRightHandItem = pItem;
+                    bRightHandTouched = 1;
+                }
+                if (nSlot == MSG_SLOT_HEAD)
                 {
                     pItem->AttachToScene(NULL);
                     appearance.core.m_oidHeadItem = oidObject;
                     pCreature->EquipToInventorySlot(MSG_SLOT_HEAD, pItem, 0);
                     nRebuildFlags |= kRebuildHead;
                 }
-                else if (nSlot == MSG_SLOT_RIGHT_WEAPON)
+                else if (nSlot == MSG_SLOT_LEFT_WEAPON)
                 {
-                    pRightHandItem = pItem;
-                    bRightHandTouched = 1;
+                    pLeftHandItem = pItem;
+                    bLeftHandTouched = 1;
                 }
 #endif
+            }
+            else if (cAction == 'D')
+            {
+                unsigned char nBit = 0;
+                if (nSlot == MSG_SLOT_HEAD)
+                {
+                    appearance.core.m_oidHeadItem = CGameObjectArray::INVALIDOBJID;
+                    nBit = kRebuildHead;
+                }
+                else if (nSlot == MSG_SLOT_BODY)
+                {
+                    appearance.core.m_aBodyParts[0] = 0;
+                    appearance.core.m_aBodyParts[1] = 0;
+                    appearance.core.m_aBodyParts[2] = 0;
+                    appearance.core.m_aBodyParts[3] = 0;
+                    appearance.core.m_aBodyParts[4] = 0;
+                    appearance.core.m_aBodyParts[5] = 0;
+                    pCreature->GetArmourClass();
+                    appearance.core.m_bArmorEquipped = 0;
+                    appearance.core.m_bTypeVariant = 0;
+                    nBit = kRebuildBody;
+                }
+                nRebuildFlags |= nBit;
+
+                // The two weapon hands are not unequipped here -- they are only remembered, so the
+                // single pass at the bottom can decide between a real unequip and a bare detach.
+                if (nSlot == MSG_SLOT_RIGHT_WEAPON)
+                {
+                    pRightHandItem = NULL;
+                    bRightHandTouched = 1;
+                }
+                else if (nSlot == MSG_SLOT_LEFT_WEAPON)
+                {
+                    pLeftHandItem = NULL;
+                    bLeftHandTouched = 1;
+                }
+                else
+                {
+                    pCreature->EquipToInventorySlot(nSlot, NULL, 0);
+                }
             }
         }
     }
@@ -10882,6 +10925,8 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
 
     if (bAppearanceChanged)
         pCreature->AttachToScene(pArea->m_pScene);
+    else
+        bAppearanceChanged = 0;
 
     if (g_pAppManager->m_pClientExoApp->GetPlayerCreature() == pCreature)
     {
@@ -11472,8 +11517,7 @@ int CSWCMessage::HandleServerToPlayerUpdate_PlayerInfo()
 
             CSWCCreatureStats* pRankStats = pCreature->m_pStats;
             char nRank = ReadCHAR(8);
-            if (i < g_pRules->m_nNumSkills)
-                pRankStats->m_pSkillRanks[i] = nRank;
+            pRankStats->SetSkillRank(i, nRank);
         }
     }
 
@@ -11657,12 +11701,12 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
 
     unsigned char nAttackKind = 0;
     float fAttackX = 0.0f;
-    int nAttackCount = 0;
-    unsigned long long oidAttackTarget = CGameObjectArray::INVALIDOBJID;
+    unsigned char nAttackCount = 0;
+    unsigned long long oidAttackTarget K2_UNSET;
     float fAttackY = 0.0f;
     float fAttackZ = 0.0f;
-    int nSpellId = 0;
-    int nSpellData = 0;
+    int nSpellId K2_UNSET;
+    int nSpellData K2_UNSET;
     int bHasAttackData = 0;
 
     if (nFieldMask & MSG_OBJECT_UPDATE_ANIMATION)
@@ -11733,7 +11777,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
                 fAttackX = ReadFLOAT(1.0f, 32);
                 fAttackY = ReadFLOAT(1.0f, 32);
                 fAttackZ = ReadFLOAT(1.0f, 32);
-                oidAttackTarget = CGameObjectArray::INVALIDOBJID;
+                oidAttackTarget = OBJECT_INVALID;
             }
             else
             {
@@ -12055,14 +12099,11 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
                     pCreature->SetGroundNormal(vGround);
                 }
 
+                float qy = pCreature->m_position.y - vPosition.y;
+                float qx = pCreature->m_position.x - vPosition.x;
+                float qz = pCreature->m_position.z - vPosition.z;
                 if (!(dot(pCreature->m_position, pCreature->m_position) <= 1.0e-5f))
                 {
-                    float qx;
-                    float qy;
-                    float qz;
-                    qy = pCreature->m_position.y - vPosition.y;
-                    qx = pCreature->m_position.x - vPosition.x;
-                    qz = pCreature->m_position.z - vPosition.z;
                     if (!(qx * qx + qy * qy + qz * qz >= 36.0f))
                         goto LTailMask;
                 }
@@ -12117,7 +12158,7 @@ LTailMask:
         if (MessageReadOverflow(1))
             return 0;
 
-        unsigned long long oidCombatTarget = CGameObjectArray::INVALIDOBJID;
+        unsigned long long oidCombatTarget = OBJECT_INVALID;
         if (nAiState == 2)
             oidCombatTarget = ReadOBJECTIDClient();
         if (MessageReadOverflow(1))
@@ -12156,14 +12197,14 @@ LTailMask:
                 pCreature->SetStealthState(0, bStealthFeedback);
             }
         }
-        if (pCreature != NULL)
         {
             if (nCombatFlags != 0)
             {
-                g_pAppManager->m_pClientExoApp->RemoveObjectFromHitcheckIgnoreList(
-                    pCreature->m_objectId);
+                if (pCreature != NULL)
+                    g_pAppManager->m_pClientExoApp->RemoveObjectFromHitcheckIgnoreList(
+                        pCreature->m_objectId);
             }
-            else
+            else if (pCreature != NULL)
             {
                 if (g_pAppManager->m_pClientExoApp->GetPlayerByGameObjectID(
                             pCreature->m_objectId) == NULL
@@ -12188,7 +12229,9 @@ LTailMask:
                     g_pAppManager->m_pClientExoApp->ShowTutorialWindow(
                         TUTORIAL_PARTY_MEMBER_DIES, OBJECT_INVALID, OBJECT_INVALID, 0);
             }
-
+        }
+        if (pCreature != NULL)
+        {
             pCreature->m_nAIStateFlags = nCombatFlags;
             pCreature->m_nAIStateAction = nAiState;
             pCreature->m_nActivityFlags = nActivityFlags;
@@ -12344,7 +12387,7 @@ LTailMask:
     {
         CSWCCreature* pPlayer = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
         unsigned long long oidPlayer = (pPlayer != NULL) ? pPlayer->m_objectId
-                                                         : CGameObjectArray::INVALIDOBJID;
+                                                         : OBJECT_INVALID;
         int bSeen = ReadBOOL();
         int bHeard = ReadBOOL();
         int bInactive = ReadBOOL();
@@ -12383,14 +12426,14 @@ LTailMask:
                     pCreature->UpdateRelativePerception(pNode);
                 }
             }
-            else if (!(!bMissing))
+            else if (bMissing)
             {
                 while (pCreature->m_visibilityList.m_count > 0)
                 {
                     delete pCreature->m_visibilityList.m_pArray[0];
                     pCreature->m_visibilityList.DelIndex(0);
                 }
-                if (oidPlayer != CGameObjectArray::INVALIDOBJID)
+                if (oidPlayer != OBJECT_INVALID)
                 {
                     CSWVisibilityNode* pNew = new CSWVisibilityNode;
                     pNew->m_objectId = oidPlayer;

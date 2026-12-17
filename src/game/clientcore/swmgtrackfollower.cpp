@@ -608,29 +608,28 @@ int CSWTrackFollower::DoObstacleHitCheck(CSWMGObstacle* pObstacle) {
     Part* pPart = pGob->GetPart(const_cast<char*>("hitbump"));
     if (pPart == 0)
         return 0;
-    if (m_models.m_count == 0)
-        return 0;
-
-    CAurObject* pModel = m_models.m_pArray[0].pModel;
-    Vector vPrevious = pModel->GetPreviousPosition();
-    Vector vCurrent = pModel->GetPosition();
-    if (pGob->HitCheckPart(pPart, vPrevious, vCurrent, 0, &DefaultHitInfo) == 0)
-        return 0;
-
+    if (m_models.m_count != 0) {
+        CAurObject* pModel = m_models.m_pArray[0].pModel;
+        Vector vPrevious = pModel->GetPreviousPosition();
+        Vector vCurrent = pModel->GetPosition();
+        if (pGob->HitCheckPart(pPart, vPrevious, vCurrent, 0, &DefaultHitInfo) != 0) {
 #if KOTOR1  // K1: both sides get their hit handler (no obstacle-script choice)
-    m_nLastObstacleHitId = pObstacle->m_nObjectId;
-    OnHitObstacle(0);
-    pObstacle->m_nLastFollowerHit = m_nObjectId;
-    pObstacle->OnHitFollower(0);
+            m_nLastObstacleHitId = pObstacle->m_nObjectId;
+            OnHitObstacle(0);
+            pObstacle->m_nLastFollowerHit = m_nObjectId;
+            pObstacle->OnHitFollower(0);
 #else
-    m_nLastObstacleHitId = pObstacle->m_nObjectId;
-    pObstacle->m_nLastFollowerHit = m_nObjectId;
-    if (pObstacle->GetScriptName(SCRIPT_ON_HIT_FOLLOWER).IsValid())
-        pObstacle->OnHitFollower(0);
-    else
-        OnHitObstacle(0);
+            m_nLastObstacleHitId = pObstacle->m_nObjectId;
+            pObstacle->m_nLastFollowerHit = m_nObjectId;
+            if (pObstacle->GetScriptName(SCRIPT_ON_HIT_FOLLOWER).IsValid())
+                pObstacle->OnHitFollower(0);
+            else
+                OnHitObstacle(0);
 #endif
-    return 1;
+            return 1;
+        }
+    }
+    return 0;
 }
 
 // Appends a model, ignoring nulls and duplicates; the array starts at 16 entries and doubles. A
@@ -965,8 +964,8 @@ static inline __attribute__((always_inline)) Vector RotateByQuaternion(const Vec
         float yz = y * z, wy = w * y;
         float wz = w * z;
         Vector r;
-        r.x = v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((wy + xz) + (wy + xz));
-        r.y = v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx));
+        r.x = v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + ((wy + xz) + (wy + xz)) * v.z;
+        r.y = v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + ((yz - wx) + (yz - wx)) * v.z;
         r.z = v.x * ((xz - wy) + (xz - wy)) + v.y * ((wx + yz) + (wx + yz)) + v.z * (1.0f - ((xx + yy) + (xx + yy)));
         return r;
     }
@@ -1173,8 +1172,7 @@ void CSWMiniPlayer::Control(float fDelta, CSWMGPhysicsState& cur, CSWMGPhysicsSt
 #if !KOTOR1
     CSWMiniGame* pMiniGame = m_pMiniGame;
 #endif
-    Vector vCurPos = cur.m_vPosition;
-    Vector vPrevPos = prev.m_vPosition;
+    Vector vDelta = cur.m_vPosition - prev.m_vPosition;
     if (m_bBumped == 0 && bDoAcceleration != 0 && m_fSpeed != m_maxSpeed)
     {
         float fStep = m_aps * fDelta;
@@ -1200,7 +1198,6 @@ void CSWMiniPlayer::Control(float fDelta, CSWMGPhysicsState& cur, CSWMGPhysicsSt
         fLastSpeedSet = fSpeed;
     }
 
-    Vector vDelta = vCurPos - vPrevPos;
     if (m_pMiniGame->m_bUseInertia != 0)
     {
         Vector vPrevHook = m_vStartHookPosition;
@@ -1210,18 +1207,20 @@ void CSWMiniPlayer::Control(float fDelta, CSWMGPhysicsState& cur, CSWMGPhysicsSt
             int nKeys2 = m_keyInfo2.m_count;
             int nLast1;
             int nLast2;
+            float fBase1;
+            float fBase2;
             if (nKeys1 != 0 || nKeys2 != 0)
             {
                 Vector vTrackPos = m_pTrack->GetPosition();
                 Quaternion qTrack = m_pTrack->GetOrientation();
                 nLast2 = nKeys2 - 1;
                 nLast1 = nKeys1 - 1;
-                int nOut = 0;
-                float fLast = 0.0f;
                 int i = 0;
                 int j = 0;
-                float fBase1 = 0.0f;
-                float fBase2 = 0.0f;
+                int nOut = 0;
+                float fLast = 0.0f;
+                fBase1 = 0.0f;
+                fBase2 = 0.0f;
                 while (j < nLast2 && i < nLast1)
                 {
                     float a1 = fBase1 + m_keyInfo[i].m_fAlpha;
@@ -1299,9 +1298,8 @@ void CSWMiniPlayer::Control(float fDelta, CSWMGPhysicsState& cur, CSWMGPhysicsSt
                     if (pKey->m_bPosition)
                         m_vStartHookPosition = vTrackPos + RotateByQuaternion(pKey->m_vPosition, qTrack);
                     if (pKey->m_fAlpha != 0.0f)
-                        cur.m_vVelocity = DoInertia(vPrevHook, m_vStartHookPosition,
-                                                    m_qStartHookOrientation, pKey->m_fAlpha) +
-                                          cur.m_vVelocity;
+                        cur.m_vVelocity += DoInertia(vPrevHook, m_vStartHookPosition,
+                                                     m_qStartHookOrientation, pKey->m_fAlpha);
                     vPrevHook = m_vStartHookPosition;
                 }
             }
@@ -1318,17 +1316,17 @@ void CSWMiniPlayer::Control(float fDelta, CSWMGPhysicsState& cur, CSWMGPhysicsSt
                 float fAlpha2 = m_keyInfo2[nLast2].m_fAlpha;
                 fTime = fAlpha1 < fAlpha2 ? fAlpha1 : fAlpha2;
             }
-            cur.m_vVelocity = DoInertia(vPrevHook, m_vStartHookPosition, m_qStartHookOrientation, fTime) +
-                              cur.m_vVelocity;
+            cur.m_vVelocity += DoInertia(vPrevHook, m_vStartHookPosition, m_qStartHookOrientation, fTime);
         }
         m_keyInfo.m_count = 0;
         m_keyInfo2.m_count = 0;
     }
 
-    m_vOffset = vDelta + m_vOffset;
+    m_vOffset.x = vDelta.x + m_vOffset.x;
+    m_vOffset.y = vDelta.y + m_vOffset.y;
+    m_vOffset.z = vDelta.z + m_vOffset.z;
     KeepInTunnel(m_vOffset);
 #else
-    Vector vDelta = vCurPos - vPrevPos;
     if (pMiniGame->m_type == CSWMiniGame::MINIGAME_TYPE_SWOOP)
     {
         vDelta.z = vDelta.z + pMiniGame->m_jumpSpeed * fDelta;
@@ -1343,16 +1341,19 @@ void CSWMiniPlayer::Control(float fDelta, CSWMGPhysicsState& cur, CSWMGPhysicsSt
         fLastSpeedSet = fSpeed;
     }
 
-    m_vOffset = vDelta + m_vOffset;
+    m_vOffset.x = vDelta.x + m_vOffset.x;
+    m_vOffset.y = vDelta.y + m_vOffset.y;
+    m_vOffset.z = vDelta.z + m_vOffset.z;
     Vector vPreTunnel = m_vOffset;
     KeepInTunnel(m_vOffset);
 
     if (m_pMiniGame->m_type == CSWMiniGame::MINIGAME_TYPE_SWOOP && __builtin_fabsf(vPreTunnel.x - m_vOffset.x) > 0.01f)
     {
         CSWMGPhysicsState sCur = m_pMiniGame->m_curPhysicsState;
-        CSWMGPhysicsState sPrev = m_pMiniGame->m_prevPhysicsState;
         sCur.m_vVelocity.x = 0.0f;
-        sPrev.m_vVelocity.x = 0.0f;
+        const CSWMGPhysicsState& rPrev = m_pMiniGame->m_prevPhysicsState;
+        CSWMGPhysicsState sPrev(Vector(0.0f, rPrev.m_vVelocity.y, rPrev.m_vVelocity.z),
+                                Vector(rPrev.m_vPosition.x, rPrev.m_vPosition.y, rPrev.m_vPosition.z));
         m_pMiniGame->SetCurrentPhysicsState(sCur);
         m_pMiniGame->SetPreviousPhysicsState(sPrev);
     }
@@ -1362,9 +1363,10 @@ void CSWMiniPlayer::Control(float fDelta, CSWMGPhysicsState& cur, CSWMGPhysicsSt
     int nModels = m_models.m_count;
     for (int i = 0; i < nModels; i++)
     {
-        if (m_models.m_pArray[i].bRotatingModel == 0)
+        SWMGFollowerModel model = m_models.m_pArray[i];
+        if (model.bRotatingModel == 0)
             continue;
-        CAurBehavior* pBehavior = m_models.m_pArray[i].pModel->GetBehavior(-1);
+        CAurBehavior* pBehavior = model.pModel->GetBehavior(-1);
         if (pBehavior == 0)
             continue;
         int nType = pBehavior->GetType();
@@ -1514,16 +1516,15 @@ CSWMGGunBank* CSWMiniPlayer::CreateGunBank(int nBankId, const CResRef& resBullet
         pBank = new CSWMGGunBank(this, resBulletModel, resGunModel, bullet);
         pBank->SetFireSound(resFireSound);
         m_gunBanks.Add(pBank);
-    } else {
-        if (m_gunBanks.m_pArray[nBankId] != 0) {
-            char szMsg[64];
-            snprintff(szMsg, sizeof(szMsg), "CSWMiniPlayer: Recreating gun bank %d", nBankId);
-            return 0;
-        }
+    } else if (m_gunBanks.m_pArray[nBankId] == 0) {
         pBank = new CSWMGGunBank(this, resBulletModel, resGunModel, bullet);
         pBank->SetFireSound(resFireSound);
         m_gunBanks.Insert(pBank, nBankId);
         m_gunBanks.DelIndex(nBankId + 1);
+    } else {
+        char szMsg[64];
+        snprintff(szMsg, sizeof(szMsg), "CSWMiniPlayer: Recreating gun bank %d", nBankId);
+        return 0;
     }
     return pBank;
 }
@@ -1580,7 +1581,7 @@ int CSWMiniPlayer::DoFollowerHitCheck(CExoArrayList<uint32_l_t>& list, int bAppl
                 break;
 
             vCandPos = pCandFollowModel->GetPosition();
-            Vector vCandPrevPos = pCandFollowModel->GetPreviousPosition();
+            Vector vCandPrevPos = pEnemy->m_models.m_pArray[0].pModel->GetPreviousPosition();
             float fEnemyRadius = pEnemy->m_sphereRadius;
             vRelPrevPos = vFollowPrevPos - vCandPrevPos;
             vRelPos = vFollowPos;
@@ -1961,17 +1962,16 @@ CSWMGTargettingGunBank* CSWMiniEnemy::CreateGunBank(int nBankId, const CResRef& 
                                            m_pMiniGame->m_pPlayer);
         pBank->SetFireSound(resFireSound);
         m_gunBanks.Add(pBank);
-    } else {
-        if (m_gunBanks.m_pArray[nBankId] != 0) {
-            char szMsg[64];
-            snprintff(szMsg, sizeof(szMsg), "CSWMiniEnemy: Recreating gun bank %d", nBankId);
-            return 0;
-        }
+    } else if (m_gunBanks.m_pArray[nBankId] == 0) {
         // A bank that fills a padded-out placeholder keeps the constructor's empty fire sound.
         pBank = new CSWMGTargettingGunBank(this, resBulletModel, resGunModel, bullet, targetting,
                                            m_pMiniGame->m_pPlayer);
         m_gunBanks.Insert(pBank, nBankId);
         m_gunBanks.DelIndex(nBankId + 1);
+    } else {
+        char szMsg[64];
+        snprintff(szMsg, sizeof(szMsg), "CSWMiniEnemy: Recreating gun bank %d", nBankId);
+        return 0;
     }
     return pBank;
 }

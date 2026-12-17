@@ -1,6 +1,7 @@
 // MD5 (RFC 1321) behind a class wrapper.
 
 #include "k2stdint.h"
+#include <string.h>
 #include "exobase.h"
 #include "exostring.h"
 #include "exoencrypt.h"
@@ -57,8 +58,8 @@ void CExoEncrypt::MD5Init()
     m_nState[1] = MD5_INIT_B;
     m_nState[2] = MD5_INIT_C;
     m_nState[3] = MD5_INIT_D;
-    __builtin_memset(static_cast<void*>(m_pBuffer), 0, sizeof(m_pBuffer));
-    __builtin_memset(static_cast<void*>(m_pDigest), 0, sizeof(m_pDigest));
+    memset(m_pBuffer, 0, sizeof(m_pBuffer));
+    memset(m_pDigest, 0, sizeof(m_pDigest));
 }
 
 void CExoEncrypt::MD5Update(unsigned char* pInput, unsigned int nInputLen)

@@ -170,7 +170,16 @@ public:
     float m_fTangentLength;
     int   m_nRenderMode;
     char  _pad130[0x134 - 0x130];
-    Vector m_avVectors[10];
+    Vector m_vColorMid;
+    Vector m_vWorldXDir;
+    Vector m_vWorldYDir;
+    Vector m_vWorldZDir;
+    Vector m_vSpawnRemainder;
+    Vector m_vInheritPosition;
+    Vector m_vWorldPosition;
+    Vector m_vPrevWorldPosition;
+    Vector m_vColorEnd;
+    Vector m_vColorStart;
     Quaternion m_qInheritOrientation;
     Quaternion m_qWorldOrientation;
     Quaternion m_qPrevWorldOrientation;

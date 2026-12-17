@@ -48,6 +48,13 @@ enum {
     SKILL_FLAG_DROID_CAN_USE = 0x20,
 };
 
+static inline unsigned char ZNumSkills(CSWRules* pRules) { return pRules->m_nNumSkills; }
+static inline signed char ZGetSkillRankBase(CSWCCreatureStats* pStats, unsigned short nSkill)
+{
+    if (nSkill < ZNumSkills(g_pRules))
+        return pStats->m_pSkillRanksBase[nSkill];
+    return 0;
+}
 // The skill page runs in two modes over one layout. Each row's four controls are bound in the
 // layout's own order and its description is resolved from skill.2da right after them.
 #if KOTOR1
@@ -58,8 +65,6 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
                                          int nMode)
     : CSWGuiPanel(pGuiManager)
 {
-    int nClass;
-    int i;
     m_pCreature = pCreature;
 
     m_bLevelUp = nMode;
@@ -70,6 +75,7 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
                         && g_pAppManager->m_pServerExoApp->GetPartyTable()->m_nControlledNPC == -1));
     m_bIsDroid = (m_pCreature->m_pStats->m_nRace == CSWRace::CRACE_DROID);
 
+    int i;
     m_pCreature->m_pStats->GetClass(m_pCreature->m_pStats->m_nNumClasses - 1);
 
     StartLoadFromLayout(CResRef("SKCHRGEN"));
@@ -152,6 +158,7 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
 
     m_nSelectedRow = 0;
 
+    int nMaxRank;
     for (i = 0; i < 8; i++)
     {
         m_aPointsButtons[i].AddEvent(SWGUIEVENT_FOCUS, this,
@@ -163,46 +170,27 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
         if (m_bLevelUp == 0)
         {
             static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->SetSkillRankBase(static_cast<unsigned short>(i), 0);
-            if (i < g_pRules->m_nNumSkills)
-                m_pCreature->m_pStats->m_pSkillRanks[i] = 0;
+            m_pCreature->m_pStats->SetSkillRank(i, 0);
         }
 
-        unsigned char nRank = (i < g_pRules->m_nNumSkills)
-                                  ? m_pCreature->m_pStats->m_pSkillRanksBase[i]
-                                  : 0;
-        m_abSkillRank[i] = nRank;
-        m_aPointsButtons[i].m_text.m_params.SetText(CExoString(static_cast<int>(nRank)));
+        m_abSkillRank[i] = ZGetSkillRankBase(m_pCreature->m_pStats, i);
+        m_aPointsButtons[i].m_text.m_params.SetText(CExoString(static_cast<int>(m_abSkillRank[i])));
 
-        int nMaxRank = m_pCreature->m_pStats->GetLevel() + 3;
-        for (nClass = 0; nClass < m_pCreature->m_pStats->m_nNumClasses; nClass++)
-        {
-            unsigned char nClassId = m_pCreature->m_pStats->GetClass(static_cast<unsigned char>(nClass));
-            if (g_pRules->m_paClasses[nClassId].IsSkillClassSkill(static_cast<unsigned short>(i)))
-                goto lClassSkillRank;
-        }
-        nMaxRank >>= 1;
-    lClassSkillRank:;
+        nMaxRank = m_pCreature->m_pStats->GetLevel() + 3;
+        if (!IsClassSkill(static_cast<unsigned short>(i)))
+            nMaxRank >>= 1;
 
         if (m_bLevelUp == 0)
         {
-            m_aMinusButtons[i].m_tail.bVisible =
-                (((i < g_pRules->m_nNumSkills)
-                      ? m_pCreature->m_pStats->m_pSkillRanksBase[i]
-                      : 0) != 0);
+            m_aMinusButtons[i].SetVisible(ZGetSkillRankBase(m_pCreature->m_pStats, i) != 0);
         }
         else
         {
-            m_aMinusButtons[i].m_tail.bVisible =
-                (m_abSkillRank[i] != static_cast<signed char>((i < g_pRules->m_nNumSkills)
-                                                       ? m_pCreature->m_pStats->m_pSkillRanksBase[i]
-                                                       : 0));
+            m_aMinusButtons[i].SetVisible(ZGetSkillRankBase(m_pCreature->m_pStats, i) != m_abSkillRank[i]);
         }
-        m_aMinusButtons[i].m_tail.bFocusOnHover = 0;
-        m_aPlusButtons[i].m_tail.bVisible =
-            (nMaxRank != static_cast<signed char>((i < g_pRules->m_nNumSkills)
-                                           ? m_pCreature->m_pStats->m_pSkillRanksBase[i]
-                                           : 0));
-        m_aPlusButtons[i].m_tail.bFocusOnHover = 0;
+        m_aPlusButtons[i].SetVisible(nMaxRank != ZGetSkillRankBase(m_pCreature->m_pStats, i));
+        m_aMinusButtons[i].SetFocusOnHover(0);
+        m_aPlusButtons[i].SetFocusOnHover(0);
 
         m_aMinusButtons[i].AddEvent(INPUTEVENT_GUI_A, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSkillsCharGen::OnMinusButtonPushed));
@@ -211,8 +199,7 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
 
         if (!m_bCanModify)
         {
-            unsigned char nFlags = g_pRules->m_paSkills[i].m_flags;
-            if (!(nFlags & SKILL_FLAG_NPC_CAN_USE) || (m_bIsDroid && !(nFlags & SKILL_FLAG_DROID_CAN_USE)))
+            if (!(g_pRules->m_paSkills[i].m_flags & SKILL_FLAG_NPC_CAN_USE) || (m_bIsDroid && !(g_pRules->m_paSkills[i].m_flags & SKILL_FLAG_DROID_CAN_USE)))
             {
                 m_aSkillLabels[i].m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
                 m_aPointsButtons[i].m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
@@ -221,13 +208,13 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
         }
     }
 
-    m_btnAccept.m_tail.bFocusOnHover = 0;
+    m_btnAccept.SetFocusOnHover(0);
     m_btnAccept.AddEvent(INPUTEVENT_GUI_A, this,
         static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPanel::OnAButtonPressed));
-    m_btnRecommended.m_tail.bFocusOnHover = 0;
+    m_btnRecommended.SetFocusOnHover(0);
     m_btnRecommended.AddEvent(INPUTEVENT_GUI_A, this,
         static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPanel::OnYButtonPressed));
-    m_btnBack.m_tail.bFocusOnHover = 0;
+    m_btnBack.SetFocusOnHover(0);
     m_btnBack.AddEvent(INPUTEVENT_GUI_A, this,
         static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPanel::OnBButtonPressed));
 
@@ -242,11 +229,9 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
     IosAddButtonIcon(&m_btnAccept, 'a');
     IosAddButtonIcon(&m_btnBack, 'b');
 
-    CSWGuiExtent extScroll;
-    extScroll.x = m_listBox.m_extent.x + m_listBox.m_extent.w;
-    extScroll.y = m_listBox.m_extent.y + m_listBox.m_extent.h;
-    extScroll.w = m_listBox.m_extent.w;
-    extScroll.h = m_listBox.m_extent.h;
+    CSWGuiExtent extScroll = m_listBox.m_extent;
+    extScroll.x += extScroll.w;
+    extScroll.y += extScroll.h;
     m_iconDescScroll.InitAndAdd(this, 'x', extScroll, -30, -30);
 #if defined(K2_HOST_BUILD) && !defined(K2_UI_TOUCH)
     // X pages the description. The pc layout's scroll bar lies inside the box, under the corner the
@@ -269,7 +254,6 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
                                          int nMode)
     : CSWGuiPanel(pGuiManager)
 {
-    int i;
     m_pCreature = pCreature;
 
     m_bLevelUp = nMode;
@@ -282,6 +266,7 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
                         && g_pAppManager->m_pServerExoApp->GetPartyTable()->m_nControlledNPC == -1));
     m_bIsDroid = (m_pCreature->m_pStats->m_nRace == CSWRace::CRACE_DROID);
 
+    int i;
     // Called for its side effect.
     m_pCreature->m_pStats->GetClass(m_pCreature->m_pStats->m_nNumClasses - 1);
 
@@ -338,17 +323,17 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
     InitControl(m_aPlusButtons[5],   CExoString("REP_PLUS_BTN"), 1, 1, 0, 0, 0);
     m_asSkillDescriptions[5] = g_pRules->m_paSkills[5].GetDescriptionText();
 
-    InitControl(m_aPointsButtons[3], CExoString("AWARENESS_POINTS_BTN"), 1, 1, 0, 0, 0);
-    InitControl(m_aSkillLabels[3],   CExoString("AWARENESS_LBL"), 1, 1, 0, 0, 0);
-    InitControl(m_aMinusButtons[3],  CExoString("AWA_MINUS_BTN"), 1, 1, 0, 0, 0);
-    InitControl(m_aPlusButtons[3],   CExoString("AWA_PLUS_BTN"), 1, 1, 0, 0, 0);
-    m_asSkillDescriptions[3] = g_pRules->m_paSkills[3].GetDescriptionText();
-
     InitControl(m_aPointsButtons[6], CExoString("SECURITY_POINTS_BTN"), 1, 1, 0, 0, 0);
     InitControl(m_aSkillLabels[6],   CExoString("SECURITY_LBL"), 1, 1, 0, 0, 0);
     InitControl(m_aMinusButtons[6],  CExoString("SEC_MINUS_BTN"), 1, 1, 0, 0, 0);
     InitControl(m_aPlusButtons[6],   CExoString("SEC_PLUS_BTN"), 1, 1, 0, 0, 0);
     m_asSkillDescriptions[6] = g_pRules->m_paSkills[6].GetDescriptionText();
+
+    InitControl(m_aPointsButtons[3], CExoString("AWARENESS_POINTS_BTN"), 1, 1, 0, 0, 0);
+    InitControl(m_aSkillLabels[3],   CExoString("AWARENESS_LBL"), 1, 1, 0, 0, 0);
+    InitControl(m_aMinusButtons[3],  CExoString("AWA_MINUS_BTN"), 1, 1, 0, 0, 0);
+    InitControl(m_aPlusButtons[3],   CExoString("AWA_PLUS_BTN"), 1, 1, 0, 0, 0);
+    m_asSkillDescriptions[3] = g_pRules->m_paSkills[3].GetDescriptionText();
 
     InitControl(m_aPointsButtons[7], CExoString("TREAT_INJURY_POINTS_BTN"), 1, 1, 0, 0, 0);
     InitControl(m_aSkillLabels[7],   CExoString("TREAT_INJURY_LBL"), 1, 1, 0, 0, 0);
@@ -370,6 +355,7 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
 
     m_nSelectedRow = 0;
 
+    int nMaxRank;
     for (i = 0; i < 8; i++)
     {
         // A points row reports both enter and exit; the plus and minus buttons only the press.
@@ -385,14 +371,14 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
                         ->GetSkillPointCostForSkillRank(static_cast<unsigned short>(i), 1);
         if (nCost == 1)
         {
-            m_aSkillLabels[i].m_text.m_params.SetDefaultColor(
-                *reinterpret_cast<const Vector*>(&CGuiInGame::COLOR_NEW_BONUS));
+            m_aSkillLabels[i].GetTextParams().SetDefaultColor(
+                CGuiInGame::COLOR_NEW_BONUS);
             m_aPointsButtons[i].m_text.m_params.SetDefaultColor(
-                *reinterpret_cast<const Vector*>(&CGuiInGame::COLOR_NEW_BONUS));
+                CGuiInGame::COLOR_NEW_BONUS);
         }
         else
         {
-            m_aSkillLabels[i].m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
+            m_aSkillLabels[i].GetTextParams().SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
             m_aPointsButtons[i].m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
         }
 
@@ -401,19 +387,15 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
         if (m_bLevelUp == 0)
         {
             static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->SetSkillRankBase(static_cast<unsigned short>(i), 0);
-            if (i < g_pRules->m_nNumSkills)
-                m_pCreature->m_pStats->m_pSkillRanks[i] = 0;
+            m_pCreature->m_pStats->SetSkillRank(i, 0);
         }
 
-        unsigned char nRank = (i < g_pRules->m_nNumSkills)
-                                  ? m_pCreature->m_pStats->m_pSkillRanksBase[i]
-                                  : 0;
-        m_abSkillRank[i] = nRank;
-        m_aPointsButtons[i].m_text.m_params.SetText(CExoString(static_cast<int>(nRank)));
+        m_abSkillRank[i] = ZGetSkillRankBase(m_pCreature->m_pStats, i);
+        m_aPointsButtons[i].m_text.m_params.SetText(CExoString(static_cast<int>(m_abSkillRank[i])));
 
         // The ceiling for this row is (level + 3), halved unless the creature may buy the skill as
         // a class skill.
-        int nMaxRank = m_pCreature->m_pStats->GetLevel() + 3;
+        nMaxRank = m_pCreature->m_pStats->GetLevel() + 3;
         if (!IsClassSkill(static_cast<unsigned short>(i)))
             nMaxRank >>= 1;
 
@@ -421,24 +403,15 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
         // the plus needs headroom under the ceiling.
         if (m_bLevelUp == 0)
         {
-            m_aMinusButtons[i].m_tail.bVisible =
-                (((i < g_pRules->m_nNumSkills)
-                      ? m_pCreature->m_pStats->m_pSkillRanksBase[i]
-                      : 0) != 0);
+            m_aMinusButtons[i].SetVisible(ZGetSkillRankBase(m_pCreature->m_pStats, i) != 0);
         }
         else
         {
-            m_aMinusButtons[i].m_tail.bVisible =
-                (m_abSkillRank[i] != static_cast<signed char>((i < g_pRules->m_nNumSkills)
-                                                       ? m_pCreature->m_pStats->m_pSkillRanksBase[i]
-                                                       : 0));
+            m_aMinusButtons[i].SetVisible(ZGetSkillRankBase(m_pCreature->m_pStats, i) != m_abSkillRank[i]);
         }
-        m_aMinusButtons[i].m_tail.bFocusOnHover = 0;
-        m_aPlusButtons[i].m_tail.bVisible =
-            (nMaxRank != static_cast<signed char>((i < g_pRules->m_nNumSkills)
-                                           ? m_pCreature->m_pStats->m_pSkillRanksBase[i]
-                                           : 0));
-        m_aPlusButtons[i].m_tail.bFocusOnHover = 0;
+        m_aPlusButtons[i].SetVisible(nMaxRank != ZGetSkillRankBase(m_pCreature->m_pStats, i));
+        m_aMinusButtons[i].SetFocusOnHover(0);
+        m_aPlusButtons[i].SetFocusOnHover(0);
 
         m_aMinusButtons[i].AddEvent(INPUTEVENT_GUI_A, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSkillsCharGen::OnMinusButtonPushed));
@@ -450,12 +423,12 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
         // skill 2 (Stealth) despite being a droid, the one hardcoded exception.
         if (!m_bCanModify)
         {
-            bool bIsG0T0 = false;
+            CSWSkill* pSkill = &g_pRules->m_paSkills[static_cast<unsigned short>(i)];
+            int bIsG0T0 = 0;
             if (i == 2)
                 bIsG0T0 = m_pCreature->GetServerCreature()->m_sTag.CompareNoCase("g0t0") != 0;
 
-            unsigned char nFlags = g_pRules->m_paSkills[i].m_flags;
-            if (!(nFlags & SKILL_FLAG_NPC_CAN_USE) || (m_bIsDroid && !(bIsG0T0 | ((nFlags >> 5) & 1))))
+            if (!pSkill->GetNPCCanUse() || (m_bIsDroid && !(bIsG0T0 | pSkill->GetDroidCanUse())))
             {
                 m_aSkillLabels[i].m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
                 m_aPointsButtons[i].m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
@@ -465,13 +438,13 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
     }
 
     // The three navigation buttons get no highlight and the base panel's own button handlers.
-    m_btnAccept.m_tail.bFocusOnHover = 0;
+    m_btnAccept.SetFocusOnHover(0);
     m_btnAccept.AddEvent(INPUTEVENT_GUI_A, this,
         static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPanel::OnAButtonPressed));
-    m_btnRecommended.m_tail.bFocusOnHover = 0;
+    m_btnRecommended.SetFocusOnHover(0);
     m_btnRecommended.AddEvent(INPUTEVENT_GUI_A, this,
         static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPanel::OnYButtonPressed));
-    m_btnBack.m_tail.bFocusOnHover = 0;
+    m_btnBack.SetFocusOnHover(0);
     m_btnBack.AddEvent(INPUTEVENT_GUI_A, this,
         static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPanel::OnBButtonPressed));
 
@@ -505,7 +478,7 @@ int CSWGuiSkillsCharGen::IsClassSkill(unsigned short nSkill)
         return 1;
 #endif
 
-    for (int i = 0; i < m_pCreature->m_pStats->m_nNumClasses; i++)
+    for (int i = 0; i < m_pCreature->GetLevelUpStats()->m_nNumClasses; i++)
     {
         unsigned char nClass = m_pCreature->m_pStats->GetClass(static_cast<unsigned char>(i));
         if (g_pRules->m_paClasses[nClass].IsSkillClassSkill(nSkill))
@@ -625,8 +598,7 @@ void CSWGuiSkillsCharGen::HandleCancelButton()
         {
             static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->SetSkillRankBase(static_cast<unsigned short>(i), 0);
             // The raw rank array is only as long as skill.2da; the setter above already clamps.
-            if (i < g_pRules->m_nNumSkills)
-                m_pCreature->m_pStats->m_pSkillRanks[i] = 0;
+            m_pCreature->m_pStats->SetSkillRank(i, 0);
         }
         m_pCreature->m_pStats->m_nSkillPointsRemaining = 0;
     }
@@ -652,9 +624,7 @@ void CSWGuiSkillsCharGen::OnMinusButton()
 {
     CSWCLevelUpStats* pStats = static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats);
 
-    signed char nBase = static_cast<unsigned short>(m_nSelectedRow) < g_pRules->m_nNumSkills
-                            ? static_cast<signed char>(pStats->m_pSkillRanksBase[static_cast<unsigned short>(m_nSelectedRow)])
-                            : 0;
+    signed char nBase = pStats->GetSkillRankBase(static_cast<unsigned short>(m_nSelectedRow));
 
     if (nBase == m_abSkillRank[m_nSelectedRow])
         return;
@@ -663,9 +633,7 @@ void CSWGuiSkillsCharGen::OnMinusButton()
 
     m_nPoints = m_pCreature->m_pStats->m_nSkillPointsRemaining;
 
-    CExoString sRank(static_cast<unsigned short>(m_nSelectedRow) < g_pRules->m_nNumSkills
-                         ? static_cast<signed char>(m_pCreature->m_pStats->m_pSkillRanksBase[static_cast<unsigned short>(m_nSelectedRow)])
-                         : 0);
+    CExoString sRank(m_pCreature->m_pStats->GetSkillRankBase(static_cast<unsigned short>(m_nSelectedRow)));
     m_aPointsButtons[m_nSelectedRow].m_text.m_params.SetText(sRank);
 
     CExoString sPoints(m_nPoints);
@@ -675,9 +643,7 @@ void CSWGuiSkillsCharGen::OnMinusButton()
 
     m_aPlusButtons[m_nSelectedRow].m_tail.bVisible = 1;
 
-    if ((static_cast<unsigned short>(m_nSelectedRow) < g_pRules->m_nNumSkills
-             ? static_cast<signed char>(m_pCreature->m_pStats->m_pSkillRanksBase[static_cast<unsigned short>(m_nSelectedRow)])
-             : 0) == m_abSkillRank[m_nSelectedRow])
+    if (m_pCreature->m_pStats->GetSkillRankBase(static_cast<unsigned short>(m_nSelectedRow)) == m_abSkillRank[m_nSelectedRow])
     {
         m_aMinusButtons[m_nSelectedRow].m_tail.bVisible = 0;
         m_aMinusButtons[m_nSelectedRow].SetActive(0);
@@ -758,15 +724,14 @@ void CSWGuiSkillsCharGen::OnEnterPointsButton(CSWGuiControl* pControl)
         if (m_bCanModify == 0)
         {
             CSWSkill* pSkill = &g_pRules->m_paSkills[i];
-            bool bIsG0T0 = false;
+            int bIsG0T0 = 0;
             if (i == 2)
                 bIsG0T0 = m_pCreature->GetServerCreature()->m_sTag.CompareNoCase("g0t0") != 0;
 
-            unsigned char nFlags = pSkill->m_flags;
-            if (!(nFlags & SKILL_FLAG_NPC_CAN_USE))
+            if (!pSkill->GetNPCCanUse())
                 bDisabled = 1;
             else if (m_bIsDroid)
-                bDisabled = !(bIsG0T0 | ((nFlags >> 5) & 1));
+                bDisabled = !(bIsG0T0 | pSkill->GetDroidCanUse());
         }
 
         if (pControl == &m_aPointsButtons[i])
@@ -799,7 +764,7 @@ void CSWGuiSkillsCharGen::OnEnterPointsButton(CSWGuiControl* pControl)
     if (IsClassSkill(static_cast<unsigned short>(m_nSelectedRow)))
     {
         m_lblClassSkill.m_text.m_params.SetStrRef(STRREF_CLASS_SKILL);
-        m_lblClassSkill.m_text.m_params.SetColor(*reinterpret_cast<const Vector*>(&CGuiInGame::COLOR_NEW_BONUS));
+        m_lblClassSkill.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_BONUS);
     }
     else
     {
@@ -821,8 +786,8 @@ void CSWGuiSkillsCharGen::OnEnterPointsButton(CSWGuiControl* pControl)
 
     if (nCost == 1)
     {
-        m_aSkillLabels[m_nSelectedRow].m_text.m_params.SetColor(*reinterpret_cast<const Vector*>(&CGuiInGame::COLOR_NEW_BONUS));
-        m_aPointsButtons[m_nSelectedRow].m_text.m_params.SetColor(*reinterpret_cast<const Vector*>(&CGuiInGame::COLOR_NEW_BONUS));
+        m_aSkillLabels[m_nSelectedRow].m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_BONUS);
+        m_aPointsButtons[m_nSelectedRow].m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_BONUS);
     }
 }
 #endif
@@ -852,7 +817,7 @@ void CSWGuiSkillsCharGen::OnPlusButton()
             if (m_pCreature->GetServerCreature() != 0)
                 bIsG0T0 = m_pCreature->GetServerCreature()->m_sTag.CompareNoCase("g0t0") != 0;
         }
-        if ((bIsG0T0 == false) & (m_bIsDroid != 0))
+        if (m_bIsDroid && !bIsG0T0)
             nRefuseMsg = STRREF_DROIDS_CANNOT_USE_SKILL;
 #endif
     }
@@ -878,12 +843,17 @@ void CSWGuiSkillsCharGen::OnPlusButton()
     int nCost = static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)
                     ->GetSkillPointCostForSkillRank(static_cast<unsigned short>(m_nSelectedRow), 1);
 
-    signed char nBase =
-        static_cast<signed char>(static_cast<unsigned short>(m_nSelectedRow) < g_pRules->m_nNumSkills
-                          ? m_pCreature->m_pStats->m_pSkillRanksBase[static_cast<unsigned short>(m_nSelectedRow)]
-                          : 0);
+    bool bCanAfford = !(nCost > nPointsLeft);
 
-    if ((nCost > nPointsLeft) | (nMaxRank <= nBase))
+    CSWCLevelUpStats* pStats = static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats);
+    signed char nBase =
+        pStats->GetSkillRankBase(static_cast<unsigned short>(m_nSelectedRow));
+
+    if (bCanAfford & (nMaxRank > nBase))
+    {
+        pStats->IncreaseSkillRank(static_cast<unsigned short>(m_nSelectedRow));
+    }
+    else
     {
         // Two refusals share the box, not enough points or the row already at its ceiling.
         CSWGuiMessageBox* pBox =
@@ -895,10 +865,10 @@ void CSWGuiSkillsCharGen::OnPlusButton()
         }
         else if (nMaxRank <= nBase)
         {
-            if (bCrossClass)
-                sMsg = g_pTlkTable->GetSimpleString(STRREF_CROSS_CLASS_SKILL_RANK_LIMIT);
-            else
+            if (!bCrossClass)
                 sMsg = g_pTlkTable->GetSimpleString(STRREF_CLASS_SKILL_RANK_LIMIT);
+            else
+                sMsg = g_pTlkTable->GetSimpleString(STRREF_CROSS_CLASS_SKILL_RANK_LIMIT);
 
             g_pTlkTable->SetCustomToken(0, CExoString(nMaxRank));
             g_pTlkTable->ParseStr(sMsg);
@@ -911,14 +881,10 @@ void CSWGuiSkillsCharGen::OnPlusButton()
         return;
     }
 
-    static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->IncreaseSkillRank(static_cast<unsigned short>(m_nSelectedRow));
-
     m_nPoints = m_pCreature->m_pStats->m_nSkillPointsRemaining;
 
     CExoString sRank(
-        static_cast<signed char>(static_cast<unsigned short>(m_nSelectedRow) < g_pRules->m_nNumSkills
-                          ? m_pCreature->m_pStats->m_pSkillRanksBase[static_cast<unsigned short>(m_nSelectedRow)]
-                          : 0));
+        m_pCreature->m_pStats->GetSkillRankBase(static_cast<unsigned short>(m_nSelectedRow)));
     m_aPointsButtons[m_nSelectedRow].m_text.m_params.SetText(sRank);
 
     CExoString sPoints(m_nPoints);
@@ -930,9 +896,7 @@ void CSWGuiSkillsCharGen::OnPlusButton()
     // mirror of OnMinusButton.
     m_aMinusButtons[m_nSelectedRow].m_tail.bVisible = 1;
 
-    if (nMaxRank == static_cast<signed char>(static_cast<unsigned short>(m_nSelectedRow) < g_pRules->m_nNumSkills
-                                      ? m_pCreature->m_pStats->m_pSkillRanksBase[static_cast<unsigned short>(m_nSelectedRow)]
-                                      : 0))
+    if (nMaxRank == m_pCreature->m_pStats->GetSkillRankBase(static_cast<unsigned short>(m_nSelectedRow)))
     {
         m_aPlusButtons[m_nSelectedRow].m_tail.bVisible = 0;
         m_aPlusButtons[m_nSelectedRow].SetActive(0);
@@ -994,7 +958,7 @@ void CSWGuiSkillsCharGen::OnRecommendButton()
 
     // Create mode throws the pool away and lets the level's allowance re-seed it; level-up mode
     // restores the allowance the constructor recorded and keeps the ranks already bought.
-    CSWCLevelUpStats* pStats = static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats);
+    CSWCLevelUpStats* pStats = m_pCreature->GetLevelUpStats();
 
     if (m_bLevelUp == 0)
     {
@@ -1024,10 +988,8 @@ void CSWGuiSkillsCharGen::OnRecommendButton()
         if (!IsClassSkill(static_cast<unsigned short>(i)))
             nMaxRank >>= 1;
 
-        m_aPointsButtons[i].m_text.m_params.SetText(CExoString(
-            static_cast<signed char>((i < g_pRules->m_nNumSkills)
-                              ? m_pCreature->m_pStats->m_pSkillRanksBase[i]
-                              : 0)));
+        m_aPointsButtons[i].GetTextParams().SetText(CExoString(
+            m_pCreature->m_pStats->GetSkillRankBase(i)));
 
         // The arrows follow the two cases the constructor uses, except that the plus arrow here is
         // driven by this row's computed ceiling.
@@ -1035,21 +997,17 @@ void CSWGuiSkillsCharGen::OnRecommendButton()
         bool bLevelUp;
         bLevelUp = (m_bLevelUp != 0);
         pCreature = m_pCreature;
-        signed char nRank = (i < g_pRules->m_nNumSkills)
-                                ? pCreature->m_pStats->m_pSkillRanksBase[i]
-                                : 0;
+        signed char nRank = pCreature->m_pStats->GetSkillRankBase(i);
         if (!bLevelUp)
         {
             m_aMinusButtons[i].m_tail.bVisible = (nRank != 0);
         }
         else
         {
-            m_aMinusButtons[i].m_tail.bVisible = (nRank != m_abSkillRank[i]);
+            m_aMinusButtons[i].m_tail.bVisible = (nRank != GetSkillRanks()[i]);
         }
         m_aPlusButtons[i].m_tail.bVisible =
-            (nMaxRank != static_cast<signed char>((i < g_pRules->m_nNumSkills)
-                                           ? pCreature->m_pStats->m_pSkillRanksBase[i]
-                                           : 0));
+            (nMaxRank != pCreature->m_pStats->GetSkillRankBase(i));
 
         // The plus arrow is hidden here, not merely de-highlighted; the greyed arm clears the
         // visibility just set.
@@ -1062,12 +1020,11 @@ void CSWGuiSkillsCharGen::OnRecommendButton()
 #else
             CSWSkill* pSkill = &g_pRules->m_paSkills[i];
 
-            bool bIsG0T0 = false;
+            int bIsG0T0 = 0;
             if (i == 2)
                 bIsG0T0 = pCreature->GetServerCreature()->m_sTag.CompareNoCase("g0t0") != 0;
 
-            unsigned char nFlags = pSkill->m_flags;
-            if (!(nFlags & SKILL_FLAG_NPC_CAN_USE) || (m_bIsDroid && !(bIsG0T0 | ((nFlags >> 5) & 1))))
+            if (!pSkill->GetNPCCanUse() || (m_bIsDroid && !(bIsG0T0 | pSkill->GetDroidCanUse())))
 #endif
             {
                 m_aSkillLabels[i].m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);

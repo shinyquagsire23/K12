@@ -326,11 +326,12 @@ int CSWSMessage::ComputeUpdateRequired(CSWSPlayer* pPlayer, CSWSObject* pObject,
         // Animation and playback speed. The flanking/associate bit rides on the same mask and fires
         // only when the chosen animation is one of the two flanking ids; the chosen animation is the
         // live one except on the clean path, where it is the snapshot's.
-        int nAnimation = pCreature->m_nAnimation;
+        int nAnimation;
         if (pLast->m_fAnimationSpeed != pObject->m_fAnimationSpeed ||
             pLast->m_nAnimation != pCreature->m_nAnimation)
         {
             nFlags |= MSG_OBJECT_UPDATE_ANIMATION;
+            nAnimation = pCreature->m_nAnimation;
         }
         else
         {
@@ -386,7 +387,7 @@ int CSWSMessage::ComputeUpdateRequired(CSWSPlayer* pPlayer, CSWSObject* pObject,
         // one against the tail of its plotted path.
         if (pCreature->AnimationStationary(static_cast<unsigned short>(pCreature->m_nAnimation)) == 0)
         {
-            unsigned short n = static_cast<unsigned short>(pPathfindInfo->m_nWayPointFloats / 2);
+            int n = static_cast<unsigned short>(pPathfindInfo->m_nWayPointFloats / 2);
             if (n)
             {
                 float fDx = pPathfindInfo->m_paWayPoints[2 * n - 2] - pLast->m_lastPathPoint.x;
@@ -399,12 +400,9 @@ int CSWSMessage::ComputeUpdateRequired(CSWSPlayer* pPlayer, CSWSObject* pObject,
                     pPathfindInfo->m_bResendPath = 0;
                 }
             }
-            if (pCreature->m_bDriving == 1)
-            {
-                float fFacing = dot(pLast->m_orientation, pCreature->m_orientation);
-                if (fFacing < 0.95f)
-                    nFlags |= MSG_OBJECT_UPDATE_POSITION | MSG_OBJECT_UPDATE_ORIENTATION;
-            }
+            if (pCreature->m_bDriving == 1 &&
+                dot(pLast->m_orientation, pCreature->m_orientation) < 0.95f)
+                nFlags |= MSG_OBJECT_UPDATE_POSITION | MSG_OBJECT_UPDATE_ORIENTATION;
         }
         else
         {
@@ -417,17 +415,11 @@ int CSWSMessage::ComputeUpdateRequired(CSWSPlayer* pPlayer, CSWSObject* pObject,
                 float fDx = pLast->m_position.x - pCreature->m_position.x;
                 float fDy = pLast->m_position.y - pCreature->m_position.y;
                 float fDz = pLast->m_position.z - pCreature->m_position.z;
-                if (fDx * fDx + fDy * fDy + fDz * fDz >= 0.01f)
+                if (fDx * fDx + fDy * fDy + fDz * fDz >= 0.01f ||
+                    (pCreature->GetArea() &&
+                     static_cast<CSWSArea*>(pCreature->GetArea())->m_objectId != pLast->m_oidArea) ||
+                    dot(pLast->m_orientation, pCreature->m_orientation) < 0.95f)
                     nFlags |= MSG_OBJECT_UPDATE_POSITION | MSG_OBJECT_UPDATE_ORIENTATION;
-                else if (pCreature->GetArea() &&
-                         static_cast<CSWSArea*>(pCreature->GetArea())->m_objectId != pLast->m_oidArea)
-                    nFlags |= MSG_OBJECT_UPDATE_POSITION | MSG_OBJECT_UPDATE_ORIENTATION;
-                else
-                {
-                    float fFacing = dot(pLast->m_orientation, pCreature->m_orientation);
-                    if (fFacing < 0.95f)
-                        nFlags |= MSG_OBJECT_UPDATE_POSITION | MSG_OBJECT_UPDATE_ORIENTATION;
-                }
             }
         }
 
@@ -493,9 +485,9 @@ int CSWSMessage::ComputeUpdateRequired(CSWSPlayer* pPlayer, CSWSObject* pObject,
                         pSubject->GetVisibleListElement(pPlayerCreature->m_objectId);
                     if (pElement)
                     {
-                        if (((pElement->m_flags >> 1) & 1) != pLast->m_bHeard ||
-                            pLast->m_bSeen != (pElement->m_flags & 1) ||
-                            pLast->m_bInvisible != ((pElement->m_flags >> 4) & 1))
+                        if (pElement->m_bits.m_bHeard != pLast->m_bHeard ||
+                            pLast->m_bSeen != pElement->m_bits.m_bSeen ||
+                            pLast->m_bInvisible != pElement->m_bits.m_bInactive)
                             nFlags |= MSG_OBJECT_UPDATE_VISIBILITY;
                     }
                     else
@@ -521,7 +513,7 @@ int CSWSMessage::ComputeUpdateRequired(CSWSPlayer* pPlayer, CSWSObject* pObject,
         // The path-state byte, for the local player only; all three portrait outcomes share this tail.
         if (bLocalPlayer != 0)
         {
-            if (pPathfindInfo->m_nClientPathId != static_cast<int>(pLast->m_nClientPathId))
+            if (static_cast<int>(pLast->m_nClientPathId) != pPathfindInfo->m_nClientPathId)
                 nFlags |= MSG_OBJECT_UPDATE_POSITION | MSG_OBJECT_UPDATE_ORIENTATION |
                           MSG_OBJECT_UPDATE_ANIMATION;
         }
@@ -535,11 +527,12 @@ int CSWSMessage::ComputeUpdateRequired(CSWSPlayer* pPlayer, CSWSObject* pObject,
 
     if (pObject->m_objectType == CGameObject::OBJECT_TYPE_ITEM ||
         pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR ||
-        pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE ||
-        pObject->m_objectType == CGameObject::OBJECT_TYPE_AREAOFEFFECTOBJECT)
+        pObject->m_objectType == CGameObject::OBJECT_TYPE_AREAOFEFFECTOBJECT ||
+        pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
     {
-        if (!(pLast->m_fAnimationSpeed == pObject->m_fAnimationSpeed) ||
-            pLast->m_nAnimation != pObject->m_nAnimation)
+        if (pLast->m_fAnimationSpeed != pObject->m_fAnimationSpeed)
+            nFlags |= MSG_OBJECT_UPDATE_ANIMATION;
+        if (pLast->m_nAnimation != pObject->m_nAnimation)
             nFlags |= MSG_OBJECT_UPDATE_ANIMATION;
 
         float fDx = pLast->m_position.x - pObject->m_position.x;
@@ -548,9 +541,7 @@ int CSWSMessage::ComputeUpdateRequired(CSWSPlayer* pPlayer, CSWSObject* pObject,
         if (fDx * fDx + fDy * fDy + fDz * fDz >= 0.01f)
             nFlags |= MSG_OBJECT_UPDATE_POSITION;
 
-        float fFacing = pLast->m_orientation.x * pObject->m_orientation.x
-                         + pLast->m_orientation.y * pObject->m_orientation.y
-                         + pLast->m_orientation.z * pObject->m_orientation.z;
+        float fFacing = dot(pLast->m_orientation, pObject->m_orientation);
         if (fFacing < 0.95f)
             nFlags |= MSG_OBJECT_UPDATE_ORIENTATION;
 
@@ -572,7 +563,7 @@ int CSWSMessage::ComputeUpdateRequired(CSWSPlayer* pPlayer, CSWSObject* pObject,
             if (pObject->AsSWSDoor()->m_bLocked != pLast->m_bLocked ||
                 pObject->AsSWSDoor()->m_bPlot != pLast->m_bPlot ||
                 pObject->AsSWSDoor()->m_bTrapFlag != pLast->m_bTrapFlag ||
-                static_cast<unsigned char>(pObject->AsSWSDoor()->m_bMineFlagged) != pLast->m_bMineFlagged ||
+                pObject->AsSWSDoor()->GetMineFlagged() != pLast->m_bMineFlagged ||
                 CompareCreatureLists(&pObject->AsSWSDoor()->m_objectsAtDoor,
                                      &pLast->m_lstObjectsOnObject) == 0)
                 nFlags |= MSG_OBJECT_UPDATE_STATE;
@@ -582,7 +573,7 @@ int CSWSMessage::ComputeUpdateRequired(CSWSPlayer* pPlayer, CSWSObject* pObject,
             if (pObject->AsSWSPlaceable()->m_bLocked != pLast->m_bLocked ||
                 pObject->AsSWSPlaceable()->m_bPlot != pLast->m_bPlot ||
                 pObject->AsSWSPlaceable()->m_bTrapFlag != pLast->m_bTrapFlag ||
-                static_cast<unsigned char>(pObject->AsSWSPlaceable()->m_bMineFlagged) != pLast->m_bMineFlagged ||
+                pObject->AsSWSPlaceable()->GetMineFlagged() != pLast->m_bMineFlagged ||
                 CompareCreatureLists(&pObject->AsSWSPlaceable()->m_objectsOnPlaceable,
                                      &pLast->m_lstObjectsOnObject) == 0)
                 nFlags |= MSG_OBJECT_UPDATE_STATE;
@@ -1183,18 +1174,18 @@ void CSWSMessage::WriteGameObjUpdate_UpdateObject(CSWSPlayer* pPlayer, CSWSObjec
 
     if (nMask & MSG_OBJECT_UPDATE_VISUAL_EFFECTS)
     {
+        int nLastFxCount = pLast->m_visualEffects.m_count;
+        int nObjectFxCount = pObject->m_visualEffects.m_count;
         CExoArrayList<VisualEffectChange> changes;
         CExoArrayList<unsigned short> ids;
         VisualEffectChange change;
-
-        int nLastFxCount = pLast->m_visualEffects.m_count;
-        int nObjectFxCount = pObject->m_visualEffects.m_count;
 
         for (int i = 0; i < nObjectFxCount; i++)
         {
             CLoopingVisualEffect* pVis = pObject->m_visualEffects.m_pArray[i];
             unsigned short nVisId = pVis->m_nVisualEffectId;
             int bDuplicate = 0;
+            int bFoundInSnapshot = 0;
 
             if (pVis->GetIsBeam())
             {
@@ -1218,7 +1209,6 @@ void CSWSMessage::WriteGameObjUpdate_UpdateObject(CSWSPlayer* pPlayer, CSWSObjec
 
             if (bDuplicate == 0)
             {
-                int bFoundInSnapshot = 0;
                 for (j = 0; !bFoundInSnapshot && j < nLastFxCount; j++)
                 {
                     int bBeam = pVis->GetIsBeam();
@@ -1239,7 +1229,16 @@ void CSWSMessage::WriteGameObjUpdate_UpdateObject(CSWSPlayer* pPlayer, CSWSObjec
                 if (bFoundInSnapshot == 0)
                 {
                     SetVisualEffectChange(change, pVis, 'A');
+#if defined(__arm__)
                     changes.AddUnique(change);
+#else  // the 64-bit source searches the list by hand
+                    bool bExists = false;
+                    for (int k = 0; k < changes.m_count; k++)
+                        if (changes.m_pArray[k] == change)
+                            bExists = true;
+                    if (!bExists)
+                        changes.Add(change);
+#endif
                     ids.Add(nVisId);
                 }
             }
@@ -1270,7 +1269,16 @@ void CSWSMessage::WriteGameObjUpdate_UpdateObject(CSWSPlayer* pPlayer, CSWSObjec
             if (bStillActive == 0)
             {
                 SetVisualEffectChange(change, pLastVis, 'D');
+#if defined(__arm__)
                 changes.AddUnique(change);
+#else  // the 64-bit source searches the list by hand
+                bool bExists = false;
+                for (int k = 0; k < changes.m_count; k++)
+                    if (changes.m_pArray[k] == change)
+                        bExists = true;
+                if (!bExists)
+                    changes.Add(change);
+#endif
             }
         }
 
@@ -1319,24 +1327,22 @@ void CSWSMessage::WriteGameObjUpdate_UpdateObject(CSWSPlayer* pPlayer, CSWSObjec
                 pObject->GetReputation(pPlayer->GetGameObject()->m_objectId,
                                        0) <= kReputationMaxNeutral &&
                 pObject->AsSWSDoor()->m_nFaction !=
-                    static_cast<unsigned int>(pPlayer->GetGameObject()->AsSWSCreature()->m_pStats->m_factionId))
+                    static_cast<unsigned int>(pPlayer->GetGameObject()->AsSWSCreature()->m_pStats->m_factionId) &&
+                pObject->AsSWSDoor()->m_objectsAtDoor.Contains(
+                    pPlayer->GetGameObject()->AsSWSCreature()->m_objectId) == 0)
             {
-                if (pObject->AsSWSDoor()->m_objectsAtDoor.Contains(
-                        pPlayer->GetGameObject()->AsSWSCreature()->m_objectId) != 0)
-                    nState = pObject->AsSWSDoor()->m_bTrapFlag != 0;
-                else
-                    nState = 0;
+                nState = 0;
             }
             else
             {
                 nState = pObject->AsSWSDoor()->m_bTrapFlag != 0;
             }
-            int nDoorLocked = pObject->AsSWSDoor()->m_bLocked;
-            int nDoorPlot = pObject->AsSWSDoor()->m_bPlot;
+            int nDoorLocked = pObject->AsSWSDoor()->m_bLocked == 1;
+            int nDoorPlot = pObject->AsSWSDoor()->m_bPlot == 1;
             WriteBOOL(bFactionDrift);
             WriteBOOL(nState);
-            WriteBOOL(nDoorLocked == 1);
-            WriteBOOL(nDoorPlot == 1);
+            WriteBOOL(nDoorLocked);
+            WriteBOOL(nDoorPlot);
         }
         else if (pObject->AsSWSPlaceable())
         {
@@ -1353,24 +1359,22 @@ void CSWSMessage::WriteGameObjUpdate_UpdateObject(CSWSPlayer* pPlayer, CSWSObjec
                 pObject->GetReputation(pPlayer->GetGameObject()->m_objectId,
                                        0) <= kReputationMaxNeutral &&
                 pObject->AsSWSPlaceable()->m_nFaction !=
-                    static_cast<unsigned int>(pPlayer->GetGameObject()->AsSWSCreature()->m_pStats->m_factionId))
+                    static_cast<unsigned int>(pPlayer->GetGameObject()->AsSWSCreature()->m_pStats->m_factionId) &&
+                pObject->AsSWSPlaceable()->m_objectsOnPlaceable.Contains(
+                    pPlayer->GetGameObject()->AsSWSCreature()->m_objectId) == 0)
             {
-                if (pObject->AsSWSPlaceable()->m_objectsOnPlaceable.Contains(
-                        pPlayer->GetGameObject()->AsSWSCreature()->m_objectId) != 0)
-                    nState = pObject->AsSWSPlaceable()->m_bTrapFlag != 0;
-                else
-                    nState = 0;
+                nState = 0;
             }
             else
             {
                 nState = pObject->AsSWSPlaceable()->m_bTrapFlag != 0;
             }
-            int nPlaceLocked = pObject->AsSWSPlaceable()->m_bLocked;
-            int nPlacePlot = pObject->AsSWSPlaceable()->m_bPlot;
+            int nPlaceLocked = pObject->AsSWSPlaceable()->m_bLocked == 1;
+            int nPlacePlot = pObject->AsSWSPlaceable()->m_bPlot == 1;
             WriteBOOL(bFactionDrift);
             WriteBOOL(nState);
-            WriteBOOL(nPlaceLocked == 1);
-            WriteBOOL(nPlacePlot == 1);
+            WriteBOOL(nPlaceLocked);
+            WriteBOOL(nPlacePlot);
         }
     }
 
@@ -1417,8 +1421,7 @@ void CSWSMessage::WriteGameObjUpdate_UpdateObject(CSWSPlayer* pPlayer, CSWSObjec
                     }
                     nPathSegCount = nRemaining + nPathSegOffset;
                 }
-                if (static_cast<unsigned short>(nPathSegCount) != 0 &&
-                    nPathSegOffset < static_cast<unsigned short>(nPathSegCount))
+                if (static_cast<unsigned short>(nPathSegCount) != 0)
                 {
                     float* pWayPoints = pPathfindInfo->m_paWayPoints;
                     for (int i = nPathSegOffset; i < static_cast<unsigned short>(nPathSegCount); i++)
@@ -1581,14 +1584,7 @@ void CSWSMessage::WriteGameObjUpdate_UpdateObject(CSWSPlayer* pPlayer, CSWSObjec
 
             for (int i = 0; i < pCreature->m_pStats->m_numClasses; i++)
             {
-#if KOTOR1  // K1: CSWSCreatureStats::GetClass is out of line
                 WriteBYTE(pCreature->m_pStats->GetClass(static_cast<unsigned char>(i)), 8);
-#else
-                WriteBYTE((static_cast<unsigned char>(i) < pCreature->m_pStats->m_numClasses)
-                              ? pCreature->m_pStats->m_classInfo[i].m_class
-                              : CLASS_TYPE_INVALID,
-                          8);
-#endif
                 WriteBYTE(pCreature->m_pStats->GetClassLevel(static_cast<unsigned char>(i), 0), 8);
             }
         }
@@ -1676,16 +1672,16 @@ int CSWSMessage::ComputeLastUpdate_GuiFeats(CSWSCreature* pCreature,
 {
     int j;
     unsigned short i;
-    if (pLast->m_feats.m_count != static_cast<unsigned short>(pCreature->m_pStats->m_feats.m_count))
+    if (pLast->m_feats.m_count != pCreature->m_pStats->GetNumFeats())
         return 1;
 
-    if (pLast->m_bonusFeats.m_count != static_cast<unsigned short>(pCreature->m_pStats->m_bonusFeats.m_count))
+    if (pLast->m_bonusFeats.m_count != pCreature->m_pStats->GetNumBonusFeats())
         return 1;
 
     if (pCreature->m_pStats->m_featRemainingUses.m_count != pLast->m_featRemainingUses.m_count)
         return 1;
 
-    for (i = 0; i < static_cast<unsigned short>(pCreature->m_pStats->m_feats.m_count); i++)
+    for (i = 0; i < pCreature->m_pStats->GetNumFeats(); i++)
     {
         unsigned short nFeat = pCreature->m_pStats->GetFeat(i);
 
@@ -1698,7 +1694,7 @@ int CSWSMessage::ComputeLastUpdate_GuiFeats(CSWSCreature* pCreature,
             return 1;
     }
 
-    for (i = 0; i < static_cast<unsigned short>(pCreature->m_pStats->m_bonusFeats.m_count); i++)
+    for (i = 0; i < pCreature->m_pStats->GetNumBonusFeats(); i++)
     {
         unsigned short nFeat = pCreature->m_pStats->GetBonusFeat(i);
 
@@ -2352,11 +2348,11 @@ void CSWSMessage::WriteGameObjUpdate_CharacterSheet(CSWSPlayer* pPlayer, unsigne
     }
     if (nMask & MSG_CHARACTER_SHEET_FEATS)
     {
-        WriteWORD(static_cast<unsigned short>(pCreature->m_pStats->m_feats.m_count), 16);
-        for (unsigned short i = 0; i < static_cast<unsigned short>(pCreature->m_pStats->m_feats.m_count); i++)
+        WriteWORD(pCreature->m_pStats->GetNumFeats(), 16);
+        for (unsigned short i = 0; i < pCreature->m_pStats->GetNumFeats(); i++)
             WriteWORD(pCreature->m_pStats->GetFeat(i), 16);
-        WriteWORD(static_cast<unsigned short>(pCreature->m_pStats->m_bonusFeats.m_count), 16);
-        for (unsigned short i = 0; i < static_cast<unsigned short>(pCreature->m_pStats->m_bonusFeats.m_count); i++)
+        WriteWORD(pCreature->m_pStats->GetNumBonusFeats(), 16);
+        for (unsigned short i = 0; i < pCreature->m_pStats->GetNumBonusFeats(); i++)
             WriteWORD(pCreature->m_pStats->GetBonusFeat(i), 16);
     }
 
@@ -3101,12 +3097,12 @@ int CSWSMessage::SendServerToPlayerCombatRoundStarted(CSWSPlayer* pPlayer)
 // Fans the quick-chat line out to every player in the speaker's area within chatting distance.
 int CSWSMessage::SendServerToPlayerQuickChatMessage(unsigned long long objectId, unsigned short nChat)
 {
+    CExoLinkedListNode* pNode;
+    CGameObject* pObject;
     CExoLinkedList<CSWSClient>* pList = g_pAppManager->m_pServerExoApp->GetPlayerList();
     if (pList == 0)
         return 0;
 
-    CExoLinkedListNode* pNode;
-    CGameObject* pObject;
     CSWArea* pArea = 0;
     int bResult = 0;
     Vector vPos;
@@ -4164,16 +4160,16 @@ int CSWSMessage::SendServerToPlayerJournalAddWorld(CSWSPlayer* pPlayer, int nId,
 // the object, built and sent inside the loop.
 int CSWSMessage::SendServerToAllPlayersCreatureUpdate_StripEquippedItems(unsigned long long objectId)
 {
+    CExoLinkedListNode* pNode;
+    unsigned char* pMsg;
+    unsigned int nSize;
     CExoLinkedList<CSWSClient>* pList = g_pAppManager->m_pServerExoApp->GetPlayerList();
-    CExoLinkedListNode* pNode = pList->m_pInternal->m_pHead;
+    pNode = pList->m_pInternal->m_pHead;
     while (pNode != 0) {
         CSWSPlayer* pOther = static_cast<CSWSPlayer*>(pList->GetAtPos(pNode));
         if (pOther->GetLastUpdateObject(objectId) != 0) {
             CreateWriteMessage(OBJECTID_SIZE, MSG_PLAYERID_ALL_CLIENTS, 1);
             WriteOBJECTIDServer(objectId);
-
-            unsigned char* pMsg;
-            unsigned int nSize;
             if (GetWriteMessage(&pMsg, &nSize) != 0)
                 SendServerToPlayerMessage(pOther->m_nPlayerId, MSG_MAJOR_GAME_OBJECT_UPDATE,
                                           MSG_GAME_OBJECT_UPDATE_STRIP_EQUIPPED_ITEMS, pMsg, nSize);
@@ -4187,6 +4183,8 @@ int CSWSMessage::SendServerToAllPlayersCreatureUpdate_StripEquippedItems(unsigne
 int CSWSMessage::SendServerToPlayerDebugInfo_Item(CSWSPlayer* pPlayer, unsigned long long objectId)
 {
     int i;
+    unsigned char* pMsg;
+    unsigned int nSize;
     CSWSItem* pItem = g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(objectId);
     if (pItem == 0)
         return 0;
@@ -4203,8 +4201,6 @@ int CSWSMessage::SendServerToPlayerDebugInfo_Item(CSWSPlayer* pPlayer, unsigned 
             WriteWORD(pProperty->m_type, 16);
     }
 
-    unsigned char* pMsg;
-    unsigned int nSize;
     if (GetWriteMessage(&pMsg, &nSize) == 0)
         return 0;
 
@@ -4217,6 +4213,8 @@ int CSWSMessage::SendServerToPlayerDebugInfo_Item(CSWSPlayer* pPlayer, unsigned 
 int CSWSMessage::SendServerToPlayerDebugInfo_Placeable(CSWSPlayer* pPlayer,
                                                        unsigned long long objectId)
 {
+    unsigned char* pMsg;
+    unsigned int nSize;
     CSWSPlaceable* pPlaceable =
         g_pAppManager->m_pServerExoApp->GetPlaceableByGameObjectID(objectId);
     if (pPlaceable == 0)
@@ -4246,8 +4244,6 @@ int CSWSMessage::SendServerToPlayerDebugInfo_Placeable(CSWSPlayer* pPlayer,
     WriteCResRef(pPlaceable->m_templateResRef, 16);
     WriteCExoString(pFaction->m_sName, 32);
 
-    unsigned char* pMsg;
-    unsigned int nSize;
     if (GetWriteMessage(&pMsg, &nSize) == 0)
         return 0;
 
@@ -4262,8 +4258,9 @@ int CSWSMessage::SendServerToPlayerPlayerList_Add(unsigned int nPlayerId, CSWSPl
     unsigned int nSubjectId = pPlayer->m_nPlayerId;
     unsigned long long objectId = pPlayer->GetGameObject()->m_objectId;
 
-    CExoString sPlayerName(
-        g_pAppManager->m_pServerExoApp->GetNetLayer()->GetPlayerInfo(nSubjectId)->m_sName);
+    CNetLayerPlayerInfo* pInfo =
+        g_pAppManager->m_pServerExoApp->GetNetLayer()->GetPlayerInfo(nSubjectId);
+    CExoString sPlayerName(pInfo->m_sName);
 
     unsigned long long characterId;
     CSWSCreature* pDriven = pPlayer->GetGameObject()->AsSWSCreature();
@@ -4292,6 +4289,8 @@ int CSWSMessage::SendServerToPlayerPlayerList_Add(unsigned int nPlayerId, CSWSPl
         }
     }
 
+    unsigned char* pMsg;
+    unsigned int nSize;
     CreateWriteMessage(256, MSG_PLAYERID_ALL_CLIENTS, 1);
     WriteDWORD(nSubjectId, 32);
     WriteOBJECTIDServer(objectId);
@@ -4310,8 +4309,6 @@ int CSWSMessage::SendServerToPlayerPlayerList_Add(unsigned int nPlayerId, CSWSPl
             WriteCResRef(resPortrait, 16);
     }
 
-    unsigned char* pMsg;
-    unsigned int nSize;
     if (GetWriteMessage(&pMsg, &nSize) == 0)
         return 0;
 
@@ -4411,9 +4408,9 @@ int CSWSMessage::SendServerToPlayerPlayerList_All(CSWSPlayer* pPlayer)
         {
             unsigned long long objectId = pGameObject->m_objectId;
 
-            CExoString sPlayerName(
-                g_pAppManager->m_pServerExoApp->GetNetLayer()
-                    ->GetPlayerInfo(nSubjectId)->m_sName);
+            CNetLayerPlayerInfo* pInfo =
+                g_pAppManager->m_pServerExoApp->GetNetLayer()->GetPlayerInfo(nSubjectId);
+            CExoString sPlayerName(pInfo->m_sName);
 
             unsigned long long characterId;
             CSWSCreature* pDriven = pOther->GetGameObject()->AsSWSCreature();
@@ -4797,11 +4794,7 @@ int CSWSMessage::SendServerToPlayerArea_ClientArea(CSWSPlayer* pPlayer, CSWSArea
         pPlayer->SetAreaTransitionBMP(0, "");
 
     int i;
-    if (pPlayer->m_nAreaTransitionBMP != 0)
-    {
-        WriteBYTE(static_cast<unsigned char>(pPlayer->m_nAreaTransitionBMP), 8);
-    }
-    else
+    if (pPlayer->m_nAreaTransitionBMP == 0)
     {
         CExoString sAreaTileSet;
         int nRows = g_pRules->m_p2DArrays->m_pAreaTransition->m_nRows;
@@ -4848,6 +4841,10 @@ int CSWSMessage::SendServerToPlayerArea_ClientArea(CSWSPlayer* pPlayer, CSWSArea
             nBmp = rand_wincompatible() % (nRows - 2) + 2;
 
         WriteBYTE(static_cast<unsigned char>(nBmp), 8);
+    }
+    else
+    {
+        WriteBYTE(static_cast<unsigned char>(pPlayer->m_nAreaTransitionBMP), 8);
     }
 
     pPlayer->SetAreaTransitionBMP(-1, "");
@@ -5335,6 +5332,9 @@ int CSWSMessage::SendServerToPlayerUpdateCharResponse(CSWSPlayer* pPlayer, unsig
 // latch.
 int CSWSMessage::SendServerToPlayerCharacterDownloadReply(CSWSPlayer* pPlayer)
 {
+    unsigned char* pMsg;
+    unsigned int nLen;
+
     if (pPlayer->GetGameObject() == 0)
         return 0;
 
@@ -5348,23 +5348,20 @@ int CSWSMessage::SendServerToPlayerCharacterDownloadReply(CSWSPlayer* pPlayer)
         bFlag = 1;
     }
 
-    if (pPlayer->PackCreatureIntoMessage() != 0) {
+    if (pPlayer->PackCreatureIntoMessage() == 0) {
         if (bFlag != 0)
             pCreature->m_bPlot = 1;
-
-        unsigned char* pMsg;
-        unsigned int nLen;
-        if (GetWriteMessage(&pMsg, &nLen) == 0)
-            return 0;
-
-        return SendServerToPlayerMessage(pPlayer->m_nPlayerId, MSG_MAJOR_CHARACTER_DOWNLOAD,
-                                         MSG_CHARACTER_DOWNLOAD_REPLY, pMsg, nLen);
+        return 0;
     }
 
     if (bFlag != 0)
         pCreature->m_bPlot = 1;
 
-    return 0;
+    if (GetWriteMessage(&pMsg, &nLen) == 0)
+        return 0;
+
+    return SendServerToPlayerMessage(pPlayer->m_nPlayerId, MSG_MAJOR_CHARACTER_DOWNLOAD,
+                                     MSG_CHARACTER_DOWNLOAD_REPLY, pMsg, nLen);
 }
 
 int CSWSMessage::SendServerToPlayerCharacterDownloadFail(CSWSPlayer* pPlayer)
@@ -5399,6 +5396,10 @@ int CSWSMessage::SendServerToPlayerCharList(CSWSPlayer* pPlayer)
     unsigned int j;
     int64_t i;
     CExoString sCharName;
+    CResStruct topStruct;
+    CResStruct classStruct;
+    CResList classList;
+    int bSuccess;
     CExoArrayList<CExoString> vaultFiles;
     unsigned char* pMsg;
     unsigned int nSize = 2;
@@ -5406,10 +5407,6 @@ int CSWSMessage::SendServerToPlayerCharList(CSWSPlayer* pPlayer)
     CExoString sVaultDir;
     CExoArrayList<NWPlayerCharacterList_st*> charList;
 
-    CResStruct topStruct;
-    CResStruct classStruct;
-    CResList classList;
-    int bSuccess;
 
     CreateWriteMessage(nSize, MSG_PLAYERID_ALL_CLIENTS, 1);
 
@@ -6111,6 +6108,9 @@ int CSWSMessage::SendServerToPlayerChatMultiLangMessage(unsigned char nLanguage,
                                                         unsigned long long soundId, int nVolume)
 {
     unsigned int i;
+    CExoLinkedListNode* pNode;
+    CGameObject* pObject;
+    int bSent;
     if (nLanguage != 8)
         return 0;
 
@@ -6118,11 +6118,8 @@ int CSWSMessage::SendServerToPlayerChatMultiLangMessage(unsigned char nLanguage,
     if (pList == 0)
         return 0;
 
-    CExoLinkedListNode* pNode;
-    CGameObject* pObject;
     CSWArea* pSrcArea K2_UNSET;
     Vector srcPos;
-    int bSent;
     if (g_pAppManager->m_pServerExoApp->GetObjectArray()
             ->GetGameObject(speakerId, &pObject) == CGameObjectArray::SUCCESS)
     {
@@ -6723,7 +6720,7 @@ void CSWSMessage::DeleteLastUpdateObjectsInOtherAreas(CSWSPlayer* pPlayer)
         }
 
         CGameObject* pGameObject;
-        if (CGameObjectArray::SUCCESS == pArray->GetGameObject(pLast->m_objectId, &pGameObject)
+        if (pArray->GetGameObject(pLast->m_objectId, &pGameObject) == CGameObjectArray::SUCCESS
             && pGameObject->AsSWSObject() != 0
             && pPlayerObject != 0
             && (pGameObject->AsSWSObject()->GetArea() == pPlayerObject->GetArea()
@@ -7009,8 +7006,7 @@ int CSWSMessage::WriteGameObjUpdate_PartyAIState(CSWSPlayer* pPlayer)
                 if (paMembers[i] == pPlayerObject->m_objectId)
                     continue;
 
-                if (CGameObjectArray::SUCCESS !=
-                    pArray->GetGameObject(paMembers[i], &pGameObject))
+                if (pArray->GetGameObject(paMembers[i], &pGameObject) != CGameObjectArray::SUCCESS)
                     continue;
 
                 CSWSCreature* pMember = pGameObject->AsSWSCreature();
@@ -7133,51 +7129,11 @@ void CSWSMessage::WriteRepositoryUpdate(CSWSPlayer* pPlayer, CSWSObject* pObject
             pUpdateItem = pInventory->ItemListGetUpdateItem(pNode, nList);
         }
 
-        if (!(nItem >= 0))
+        if (!(!(nItem >= 0)))
         {
-            // The client still believes in items the repository no longer has.
-            WriteCHAR('G', 8);
-            WriteCHAR(nOpcode, 8);
-            WriteCHAR('D', 8);
-            WriteOBJECTIDServer(pUpdateItem->m_objectId);
-
-            CExoLinkedListNode* pDead = pNode;
-            pInventory->ItemListGetPrev(pNode, nList);
-            pInventory->ItemListRemove(pDead, nList);
-        }
-        else if (pNode == 0)
+            if (!(pNode == 0))
         {
-            // The snapshot ran out first, so everything left in the repository is new to the client.
-            WriteCHAR('G', 8);
-            WriteCHAR(nOpcode, 8);
-            WriteCHAR('A', 8);
-            WriteOBJECTIDServer(objectId);
-
-            // Only an item-typed object carries the appearance and property blocks.
-            K2_ASSUME(pItem != 0);
-            if (pItem->m_objectType == CGameObject::OBJECT_TYPE_ITEM)
-            {
-                AddItemAppearanceToMessage(pItem);
-                AddActiveItemPropertiesToMessage(pItem, pObject->AsSWSCreature());
-            }
-
-            pInventory->ItemListAddHead(objectId, nList, pItem->m_stackCount, pItem->GetCost());
-            nItem--;
-        }
-        else if (objectId != pUpdateItem->m_objectId)
-        {
-            // The two lists have diverged, so drop the snapshot entry and retry this repository
-            // slot against the next one.
-            WriteCHAR('G', 8);
-            WriteCHAR(nOpcode, 8);
-            WriteCHAR('D', 8);
-            WriteOBJECTIDServer(pUpdateItem->m_objectId);
-
-            CExoLinkedListNode* pDead = pNode;
-            pInventory->ItemListGetPrev(pNode, nList);
-            pInventory->ItemListRemove(pDead, nList);
-        }
-        else
+    if (!(objectId != pUpdateItem->m_objectId))
         {
             // Same item on both sides, so an update goes out only if the client's numbers are stale.
             K2_ASSUME(pItem != 0);
@@ -7197,6 +7153,50 @@ void CSWSMessage::WriteRepositoryUpdate(CSWSPlayer* pPlayer, CSWSObject* pObject
 
             nItem--;
             pInventory->ItemListGetPrev(pNode, nList);
+        }
+        else
+        {
+            // The two lists have diverged, so drop the snapshot entry and retry this repository
+            // slot against the next one.
+            WriteCHAR('G', 8);
+            WriteCHAR(nOpcode, 8);
+            WriteCHAR('D', 8);
+            WriteOBJECTIDServer(pUpdateItem->m_objectId);
+
+            CExoLinkedListNode* pDead = pNode;
+            pInventory->ItemListGetPrev(pNode, nList);
+            pInventory->ItemListRemove(pDead, nList);
+        }
+}
+        else {
+            // The snapshot ran out first, so everything left in the repository is new to the client.
+            WriteCHAR('G', 8);
+            WriteCHAR(nOpcode, 8);
+            WriteCHAR('A', 8);
+            WriteOBJECTIDServer(objectId);
+
+            // Only an item-typed object carries the appearance and property blocks.
+            K2_ASSUME(pItem != 0);
+            if (pItem->m_objectType == CGameObject::OBJECT_TYPE_ITEM)
+            {
+                AddItemAppearanceToMessage(pItem);
+                AddActiveItemPropertiesToMessage(pItem, pObject->AsSWSCreature());
+            }
+
+            pInventory->ItemListAddHead(objectId, nList, pItem->m_stackCount, pItem->GetCost());
+            nItem--;
+        }
+        }
+        else {
+            // The client still believes in items the repository no longer has.
+            WriteCHAR('G', 8);
+            WriteCHAR(nOpcode, 8);
+            WriteCHAR('D', 8);
+            WriteOBJECTIDServer(pUpdateItem->m_objectId);
+
+            CExoLinkedListNode* pDead = pNode;
+            pInventory->ItemListGetPrev(pNode, nList);
+            pInventory->ItemListRemove(pDead, nList);
         }
     }
 }
@@ -7406,7 +7406,6 @@ void CSWSMessage::WriteGameObjUpdate_PlayerUpdate(CSWSPlayer* pPlayer,
                                                   CLastUpdateObject* pLastObject,
                                                   unsigned int nMask)
 {
-    int j;
     CSWSCreature* pCreature = pPlayer->GetGameObject()->AsSWSCreature();
     if (pCreature == 0)
         return;
@@ -7558,13 +7557,14 @@ void CSWSMessage::WriteGameObjUpdate_PlayerUpdate(CSWSPlayer* pPlayer,
     // The feat delta, built as two parallel lists - an opcode stream and an id stream - by four
     // set-difference passes, then shipped as opcode/id pairs followed by the remaining-uses table.
     // The opcodes are 'A' add feat, 'D' drop feat, 'B' add bonus feat, 'X' drop bonus feat.
+    int j;
     if (nMask & MSG_PLAYER_UPDATE_FEATS)
     {
         CExoArrayList<char> listOps;
         CExoArrayList<unsigned short> listFeats;
 
         // None of the four searches breaks early: each runs the whole inner list accumulating a found flag.
-        for (unsigned short i = 0; i < static_cast<unsigned short>(pCreature->m_pStats->m_feats.m_count); i++)
+        for (unsigned short i = 0; i < pCreature->m_pStats->GetNumFeats(); i++)
         {
             unsigned short nFeat;
             int bFound;
@@ -7586,7 +7586,7 @@ void CSWSMessage::WriteGameObjUpdate_PlayerUpdate(CSWSPlayer* pPlayer,
             unsigned short nFeat = pLast->m_feats.m_pArray[i];
 
             int bFound = 0;
-            for (unsigned short j = 0; j < static_cast<unsigned short>(pCreature->m_pStats->m_feats.m_count); j++)
+            for (unsigned short j = 0; j < pCreature->m_pStats->GetNumFeats(); j++)
                 if (pCreature->m_pStats->GetFeat(j) == nFeat)
                     bFound = 1;
 
@@ -7598,7 +7598,7 @@ void CSWSMessage::WriteGameObjUpdate_PlayerUpdate(CSWSPlayer* pPlayer,
         }
 
         for (unsigned short i = 0;
-             i < static_cast<unsigned short>(pCreature->m_pStats->m_bonusFeats.m_count); i++)
+             i < pCreature->m_pStats->GetNumBonusFeats(); i++)
         {
             unsigned short nFeat;
             int bFound;
@@ -7621,7 +7621,7 @@ void CSWSMessage::WriteGameObjUpdate_PlayerUpdate(CSWSPlayer* pPlayer,
 
             int bFound = 0;
             for (unsigned short j = 0;
-                 j < static_cast<unsigned short>(pCreature->m_pStats->m_bonusFeats.m_count); j++)
+                 j < pCreature->m_pStats->GetNumBonusFeats(); j++)
                 if (pCreature->m_pStats->GetBonusFeat(j) == nFeat)
                     bFound = 1;
 
@@ -8246,17 +8246,17 @@ void CSWSMessage::WriteGameObjUpdate_MajorGUIPanels(CSWSPlayer* pPlayer)
             UpdateLastUpdateInventory(pPlayer, nSlot);
 
             unsigned int nSlotFlag = 1 << nSlot;
-            if (pObject->AsSWSCreature()->m_pInventory->GetItemInSlot(nSlotFlag) != 0)
-            {
-                // The add frames all go out together below, after the deletes.
-                aChangedSlots.Add(nSlotFlag);
-            }
-            else
+            if (pObject->AsSWSCreature()->m_pInventory->GetItemInSlot(nSlotFlag) == 0)
             {
                 WriteCHAR('G', 8);
                 WriteCHAR('I', 8);
                 WriteCHAR('D', 8);
                 WriteDWORD(nSlotFlag, 32);
+            }
+            else
+            {
+                // The add frames all go out together below, after the deletes.
+                aChangedSlots.Add(nSlotFlag);
             }
         }
 
@@ -8454,9 +8454,9 @@ int CSWSMessage::ComputeGameObjectUpdateForCategory(unsigned int nCategory, unsi
     int i;
     CGameObject* pTarget = 0;
 
-    CSWSArea* pArea = 0;
+    CSWArea* pArea = 0;
     if (pObject != 0)
-        pArea = static_cast<CSWSArea*>(pObject->GetArea());
+        pArea = pObject->GetArea();
 
     if (pArea == 0)
     {
@@ -8583,14 +8583,14 @@ int CSWSMessage::SendServerToPlayerCCMessage(unsigned int nPlayerId, unsigned ch
         WriteOBJECTIDServer(pData->GetObjectID(1));
         for (i = 0; i < 15; i++)
         {
-            if (pData->GetInteger(i) < 0)
-            {
-                WriteBOOL(0);
-            }
-            else
+            if (!(pData->GetInteger(i) < 0))
             {
                 WriteBOOL(1);
                 WriteWORD(static_cast<unsigned short>(pData->GetInteger(i)), 14);
+            }
+            else
+            {
+                WriteBOOL(0);
             }
         }
         WriteBOOL(g_bEnableCombatDebugging);
@@ -8641,17 +8641,17 @@ int CSWSMessage::SendServerToPlayerCCMessage(unsigned int nPlayerId, unsigned ch
         WriteOBJECTIDServer(pData->GetObjectID(0));
         WriteOBJECTIDServer(pData->GetObjectID(2));
         WriteINT(pData->GetInteger(0), 32);
-        if (pData->GetObjectID(1) == OBJECT_INVALID)
-        {
-            WriteBOOL(0);
-        }
-        else
+        if (!(pData->GetObjectID(1) == OBJECT_INVALID))
         {
             WriteBOOL(1);
             CSWSItem* pItem =
                 g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(pData->GetObjectID(1));
             if (pItem)
                 WriteCExoLocStringServer(pItem->m_localizedName, 0);
+        }
+        else
+        {
+            WriteBOOL(0);
         }
         WriteINT(pData->GetInteger(1), 32);
         WriteINT(pData->GetInteger(2), 32);

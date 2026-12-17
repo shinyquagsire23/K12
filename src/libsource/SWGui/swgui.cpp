@@ -860,7 +860,7 @@ static bool BackdropExists(const CExoString& sName)
            g_pExoResMan->Exists(resRef, 3007, static_cast<unsigned int*>(0));
 }
 
-static CSWGuiColor BackdropColor(const CExoString& sName)
+static Vector BackdropColor(const CExoString& sName)
 {
     static CExoString s_sName;
     static bool s_bExists;
@@ -868,7 +868,7 @@ static CSWGuiColor BackdropColor(const CExoString& sName)
         s_sName = sName;
         s_bExists = BackdropExists(sName);
     }
-    return s_bExists ? CSWGuiColor(1.0f, 1.0f, 1.0f) : CSWGuiColor(0.0f, 0.0f, 0.0f);
+    return s_bExists ? Vector(1.0f, 1.0f, 1.0f) : Vector(0.0f, 0.0f, 0.0f);
 }
 #endif
 
@@ -1047,7 +1047,7 @@ void CSWGuiPanel::BringControlForward(CSWGuiControl* pControl)
     if (nIndex == -1)
         return;
 
-    if (m_controls.m_count - 1 <= nIndex)
+    if (nIndex >= m_controls.Num() - 1)
         return;
 
     m_controls.DelIndex(nIndex);
@@ -1099,7 +1099,7 @@ void CSWGuiManager::UpdateMouseOverControl()
         m_pMouseOverControl = pControl;
     }
 
-    if (m_pLastMouseOverControl != pControl)
+    if (pControl != m_pLastMouseOverControl)
         m_nMouseStateFlags &= ~1;
     m_pLastMouseOverControl = pControl;
 }
@@ -1153,25 +1153,27 @@ void CSWGuiManager::DisplayToolTip(const CExoString& text)
 // re-arms the timer only when tooltips were not already suppressed and the client option is on.
 void CSWGuiManager::SetTemporarilyDisableToolTip(int bDisable)
 {
-    CSWGuiControl* pPending = 0;
-
     if (bDisable)
     {
         m_fToolTipTimer = -1.0f;
         if (m_pMouseOverControl)
         {
             if (m_pMouseOverControl->AsListBox())
-                pPending = m_pMouseOverControl->AsListBox()->HitCheckMouseLocal(0);
+                m_pPendingToolTipControl = m_pMouseOverControl->AsListBox()->HitCheckMouseLocal(0);
             else
-                pPending = m_pMouseOverControl;
+                m_pPendingToolTipControl = m_pMouseOverControl;
+        }
+        else
+        {
+            m_pPendingToolTipControl = 0;
         }
     }
     else
     {
         ResetToolTipTimer();
+        m_pPendingToolTipControl = 0;
     }
 
-    m_pPendingToolTipControl = pPending;
     m_bToolTipDisabled = bDisable;
 }
 
@@ -1338,9 +1340,8 @@ int CSWGuiManager::HandleRMouseUp()
 int CSWGuiManager::HandleLMouseDown(int aMode)
 {
     int i;
-    unsigned char bOldFlags = m_nMouseStateFlags;
-    m_nMouseStateFlags = static_cast<unsigned char>((bOldFlags & ~1) | (aMode & 1));
-    if (bOldFlags & 8)
+    m_nMouseStateFlags = static_cast<unsigned char>((m_nMouseStateFlags & ~1) | (aMode & 1));
+    if (m_nMouseStateFlags & 8)
         RemoveToolTip();
 
     if (m_pMouseCaptureObject)
@@ -2009,19 +2010,11 @@ void CSWGuiManager::DetermineNeedToDraw()
             {
                 if (bCovered)
                 {
-#if KOTOR1  // K1: the draw bit is 7
                     pPanel->m_stateFlags = nFlags & ~PANEL_STATE_DRAW;
-#else
-                    pPanel->m_stateFlags = nFlags & ~PANEL_STATE_DRAW;
-#endif
                 }
                 else
                 {
-#if KOTOR1  // K1: the draw bit is 7
                     pPanel->m_stateFlags = nFlags | PANEL_STATE_DRAW;
-#else
-                    pPanel->m_stateFlags = nFlags | PANEL_STATE_DRAW;
-#endif
                     if (nFlags & 8)
                     {
                         m_fullScreenBG = pPanel->GetFullScreenBG();
@@ -2047,19 +2040,11 @@ void CSWGuiManager::DetermineNeedToDraw()
             {
                 if (bCovered)
                 {
-#if KOTOR1  // K1: the draw bit is 7
                     pPanel->m_stateFlags = nFlags & ~PANEL_STATE_DRAW;
-#else
-                    pPanel->m_stateFlags = nFlags & ~PANEL_STATE_DRAW;
-#endif
                 }
                 else
                 {
-#if KOTOR1  // K1: the draw bit is 7
                     pPanel->m_stateFlags = nFlags | PANEL_STATE_DRAW;
-#else
-                    pPanel->m_stateFlags = nFlags | PANEL_STATE_DRAW;
-#endif
                     if (nFlags & 8)
                     {
                         m_fullScreenBG = pPanel->GetFullScreenBG();
@@ -2604,8 +2589,7 @@ void CSWGuiManager::AddPanel(CSWGuiPanel* pPanel, int nFlags, int bPlaySound)
 
     if (GetPosInPanelList(pPanel) == -1)
     {
-        // EFFECTIVE (K1 arm64): the image inserts nFlags >> 1 with one 2-bit bfi; the masked form is lsl + and + orr.
-        pPanel->m_stateFlags = static_cast<unsigned short>((pPanel->m_stateFlags & ~(PANEL_STATE_FULLSCREEN | PANEL_STATE_NOT_CAPTURING)) | (((nFlags >> 1) & 3) << 3));
+        pPanel->SetAddFlags(nFlags >> 1);
 
         if (nFlags & 2)
             m_bSuppressCameraRender++;
@@ -2934,7 +2918,7 @@ void CSWGuiManager::BringPanelForward(CSWGuiPanel* pPanel)
     int nIndex = m_panels.IndexOf(pPanel);
     if (nIndex != -1)
     {
-        if (nIndex < m_panels.m_count - 1)
+        if (nIndex < m_panels.Num() - 1)
         {
             m_panels.DelIndex(nIndex);
             m_panels.Insert(pPanel, nIndex + 1);
@@ -2997,8 +2981,6 @@ void CSWGuiManager::ShowAllPanels()
 // yields nothing is the normal stack consulted.
 int CSWGuiManager::IsOnTop(CSWGuiPanel* pPanel)
 {
-#if KOTOR1
-    // K1 walks the same stacks with its state bits one higher.
     for (int i = m_modalPanels.m_count - 1; i >= 0; i--)
     {
         CSWGuiPanel* p = m_modalPanels.m_pArray[i];
@@ -3011,20 +2993,6 @@ int CSWGuiManager::IsOnTop(CSWGuiPanel* pPanel)
         if ((p->m_stateFlags & PANEL_REMOVE_MASK) == 0)
             return p == pPanel;
     }
-#else
-    for (int i = m_modalPanels.m_count - 1; i >= 0; i--)
-    {
-        CSWGuiPanel* p = m_modalPanels.m_pArray[i];
-        if ((p->m_stateFlags & PANEL_REMOVE_MASK) == 0)
-            return p == pPanel;
-    }
-    for (int i = m_panels.m_count - 1; i >= 0; i--)
-    {
-        CSWGuiPanel* p = m_panels.m_pArray[i];
-        if ((p->m_stateFlags & PANEL_REMOVE_MASK) == 0)
-            return p == pPanel;
-    }
-#endif
     return 0;
 }
 
@@ -3568,33 +3536,18 @@ void CSWGuiManager::HandleInputEvent(int nType, int nVal)
     {
         CSWGuiPanel* pPanel = m_panels.m_pArray[i];
         unsigned short nFlags = pPanel->m_stateFlags;
-#if KOTOR1  // K1's panel state bits sit one higher
-        if ((nFlags & PANEL_REMOVE_MASK) == 0)
-            continue;
-        if ((nFlags & PANEL_REMOVE_MASK) == PANEL_REMOVE_AND_DELETE)
-        {
-            RemovePanel(pPanel);
-            delete pPanel;
+        if ((nFlags & PANEL_REMOVE_MASK) != 0) {
+            if ((nFlags & PANEL_REMOVE_MASK) == PANEL_REMOVE_AND_DELETE)
+            {
+                RemovePanel(pPanel);
+                delete pPanel;
+            }
+            else
+            {
+                pPanel->m_stateFlags = nFlags & ~PANEL_REMOVE_STATE_MASK;
+                RemovePanel(pPanel);
+            }
         }
-        else
-        {
-            pPanel->m_stateFlags = nFlags & ~PANEL_REMOVE_STATE_MASK;
-            RemovePanel(pPanel);
-        }
-#else
-        if ((nFlags & PANEL_REMOVE_MASK) == 0)
-            continue;
-        if ((nFlags & PANEL_REMOVE_MASK) == PANEL_REMOVE_AND_DELETE)
-        {
-            RemovePanel(pPanel);
-            delete pPanel;
-        }
-        else
-        {
-            pPanel->m_stateFlags = nFlags & ~PANEL_REMOVE_STATE_MASK;
-            RemovePanel(pPanel);
-        }
-#endif
     }
 
     if (g_pExoResMan->bMainMenuImageFileLoaded)

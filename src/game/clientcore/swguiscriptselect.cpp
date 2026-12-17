@@ -71,21 +71,15 @@ CSWGuiScriptSelect::CSWGuiScriptSelect(CSWGuiManager* pGuiManager)
     C2DA* p2DA = new C2DA(CResRef("aiscripts"), 0);
     p2DA->Load2DArray();
 
-#if KOTOR1
     buttons.SetSize(p2DA->m_nRows);
     m_aScripts.SetSize(p2DA->m_nRows);
-#else
-    int nSize = p2DA->m_nRows;
-    buttons.SetSize(nSize);
-    m_aScripts.SetSize(nSize);
-#endif
 
+    int nNameStrRef;
+    int nDescStrRef;
+    int nAIState;
     int64_t i;
     for (i = 0; i < p2DA->m_nRows; i++)
     {
-        int nNameStrRef;
-        int nDescStrRef;
-        int nAIState;
         p2DA->GetINTEntry(static_cast<int>(i), CExoString("NAME_STRREF"), &nNameStrRef);
         p2DA->GetINTEntry(static_cast<int>(i), CExoString("DESCRIPTION_STRREF"), &nDescStrRef);
         p2DA->GetINTEntry(static_cast<int>(i), CExoString("AISTATE"), &nAIState);

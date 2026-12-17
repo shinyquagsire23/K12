@@ -45,12 +45,16 @@ void* CObjectLookupTable::GetUpdate(void* pUnused, unsigned int* pnSize)
 #endif
     }
 
-    unsigned int nSize = (m_nCursorB << 3) | static_cast<unsigned int>(sizeof(CObjectLookupBlockHeader));
+    unsigned int nSize = static_cast<unsigned int>(sizeof(CObjectLookupBlockHeader)) + m_nCursorB * static_cast<unsigned int>(sizeof(unsigned long long));
     *pnSize = nSize;
+#if KOTOR1 && defined(__arm__) && !defined(K2_FIX_ENGINE_BUGS)  // K1 armv7 reports the size and builds no buffer
+    return pBuffer;
+#else
     pBuffer = new char[nSize];
     *reinterpret_cast<unsigned int*>(pBuffer) = m_nCursorA;
     return memcpy(pBuffer + sizeof(CObjectLookupBlockHeader), m_paIDs,
                   m_nCursorB * sizeof(unsigned long long)); // idiom-exempt: runtime length
+#endif
 }
 
 void CObjectLookupTable::Update(void* pBuffer, unsigned int nSize)
@@ -64,11 +68,11 @@ void CObjectLookupTable::Update(void* pBuffer, unsigned int nSize)
         m_nCursorB = nReadCursor;
         __builtin_memcpy(m_paIDs, static_cast<char*>(pBuffer) + sizeof(CObjectLookupBlockHeader), RING_SIZE * sizeof(*m_paIDs));
     } else {
-        m_nCursorB = nDataBytes / 8;
+        m_nCursorB = nDataBytes / sizeof(*m_paIDs);
         memcpy(m_paIDs, static_cast<char*>(pBuffer) + sizeof(CObjectLookupBlockHeader), nDataBytes); // idiom-exempt: runtime length
     }
 #else
-    m_nCursorB = (nDataBytes == RING_SIZE * static_cast<unsigned int>(sizeof(*m_paIDs))) ? nReadCursor : nDataBytes / 8;
+    m_nCursorB = (nDataBytes == RING_SIZE * static_cast<unsigned int>(sizeof(*m_paIDs))) ? nReadCursor : nDataBytes / sizeof(*m_paIDs);
     memcpy(m_paIDs, static_cast<char*>(pBuffer) + sizeof(CObjectLookupBlockHeader), nDataBytes); // idiom-exempt: runtime length
 #endif
     operator delete[](pBuffer);

@@ -58,7 +58,7 @@ int isgraph(int c) throw();
 #endif
 
 #if !defined(_LOCALE_H_)
-extern "C" char* setlocale(int nCategory, const char* pszLocale) throw();
+extern "C" char* setlocale(int nCategory, const char* pszLocale);
 #endif
 
 #endif  // K2_HOST_BUILD

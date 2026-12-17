@@ -563,12 +563,6 @@ void CompressQuaternionKey(List<AurGenericKey>& list)
     list = compressed;
 }
 
-// The kind word per key value count, one entry per count 1..4, already shifted into the upper half
-// of the record word.
-static const uint64_ll_t g_anControllerKinds[4] = {
-    1ULL << 32, 0, 3ULL << 32, 4ULL << 32,
-};
-
 int countnewcontrollers;
 
 #if defined(__arm__) || defined(K2_FIX_ENGINE_BUGS)
@@ -580,25 +574,27 @@ extern Model* currentmodel;
 // time goes to the node's float list as one run, then every key's values as a second run, and the
 // controller record points at both. A quaternion list is thinned (CullUnnecessaryKeys) and, unless the
 // model is marked sensitive, packed to one word per key (CompressQuaternionKey).
-// EFFECTIVE (K2 armv7): the second key loop's element pointer and the kind swap r4/fp; K1 armv7 is
-// longer by the inlined List<float>::Add, as in AddGenericControllerSingle.
 void AddGenericController(char* pszName, char* pszType, List<NewController>& controllers,
                           List<float>& floats, void* pOffset, void* pDefaultOffset)
 {
     K2_UNUSED(pszName);
+    int i, j;
+    NewController c;
     List<AurGenericKey> keys;
     Parse(pszType, keys);
-    int nKeys = keys.m_count;
-    if (nKeys == 0)
+    if (keys.m_count == 0)
         return;
 
     int nKind;
+    c.m_target.m_nKeyCount = static_cast<unsigned short>(keys.m_count);
     if (keys.m_pData[0].m_nCount == 4) {
         nKind = NewController::kKeyVector;
-    } else if (keys.m_pData[0].m_nCount == 5) {
+    } else if (keys.m_pData[0].m_nCount != 5) {
+        nKind = NewController::kKeyFloat;
+    } else {
         if (cullunnecessary) {
             CullUnnecessaryKeys(keys);
-            nKeys = keys.m_count;
+            c.m_target.m_nKeyCount = static_cast<unsigned short>(keys.m_count);
         }
         if (compressquaternions && (currentmodel->m_nFlags & Model::kModelSensitive) == 0) {
             CompressQuaternionKey(keys);
@@ -606,25 +602,19 @@ void AddGenericController(char* pszName, char* pszType, List<NewController>& con
         } else {
             nKind = NewController::kKeyQuaternion;
         }
-    } else {
-        nKind = NewController::kKeyFloat;
     }
 
-    unsigned short nTimeIndex = static_cast<unsigned short>(floats.m_count);
-    for (int i = 0; i < keys.m_count; i++)
+    c.m_keys.m_nTimeIndex = static_cast<unsigned short>(floats.m_count);
+    for (i = 0; i < keys.m_count; i++)
         floats.Add(keys.m_pData[i].m_afValues[0]);
-    unsigned short nValueIndex = static_cast<unsigned short>(floats.m_count);
-    for (int i = 0; i < keys.m_count; i++)
-        for (int j = 1; j < keys.m_pData[i].m_nCount; j++)
+    c.m_keys.m_nValueIndex = static_cast<unsigned short>(floats.m_count);
+    for (i = 0; i < keys.m_count; i++)
+        for (j = 1; j < keys.m_pData[i].m_nCount; j++)
             floats.Add(keys.m_pData[i].m_afValues[j]);
     countnewcontrollers += keys.m_count;
 
-    NewController c;
     c.m_target.m_nOffset = static_cast<int>(reinterpret_cast<uintptr_t>(pOffset));
     c.m_target.m_nDefaultOffset = static_cast<short>(reinterpret_cast<uintptr_t>(pDefaultOffset));
-    c.m_target.m_nKeyCount = static_cast<unsigned short>(nKeys);
-    c.m_keys.m_nTimeIndex = nTimeIndex;
-    c.m_keys.m_nValueIndex = nValueIndex;
     c.m_keys.m_nKind = static_cast<unsigned char>(nKind);
     c.m_keys.m_nReserved1 = 0;
     c.m_keys.m_nReserved2 = 0;
@@ -633,35 +623,30 @@ void AddGenericController(char* pszName, char* pszType, List<NewController>& con
 
 // The same for a `<name>bezierkey` list: three values per channel (the point and its two tangents), so
 // the kind is the channel count with the bezier flag.
-// EFFECTIVE: ours sinks the kind's `orr #0x10; uxtb` past the key loops (K2 armv7 +8 B); filling the
-// record before the loops does not move it. K1 armv7 as AddGenericController.
 void AddBezierController(char* pszName, char* pszType, List<NewController>& controllers,
                          List<float>& floats, void* pOffset, void* pDefaultOffset)
 {
     K2_UNUSED(pszName);
+    int i, j;
+    NewController c;
     List<AurGenericKey> keys;
     Parse(pszType, keys);
-    int nKeys = keys.m_count;
-    if (nKeys == 0)
+    if (keys.m_count == 0)
         return;
 
-    unsigned char nKind = static_cast<unsigned char>(((keys.m_pData[0].m_nCount - 1) / 3) | NewController::kKeyBezier);
-    unsigned short nTimeIndex = static_cast<unsigned short>(floats.m_count);
-    for (int i = 0; i < keys.m_count; i++)
+    c.m_target.m_nKeyCount = static_cast<unsigned short>(keys.m_count);
+    c.m_keys.m_nKind = static_cast<unsigned char>(((keys.m_pData[0].m_nCount - 1) / 3) | NewController::kKeyBezier);
+    c.m_keys.m_nTimeIndex = static_cast<unsigned short>(floats.m_count);
+    for (i = 0; i < keys.m_count; i++)
         floats.Add(keys.m_pData[i].m_afValues[0]);
-    unsigned short nValueIndex = static_cast<unsigned short>(floats.m_count);
-    for (int i = 0; i < keys.m_count; i++)
-        for (int j = 1; j < keys.m_pData[i].m_nCount; j++)
+    c.m_keys.m_nValueIndex = static_cast<unsigned short>(floats.m_count);
+    for (i = 0; i < keys.m_count; i++)
+        for (j = 1; j < keys.m_pData[i].m_nCount; j++)
             floats.Add(keys.m_pData[i].m_afValues[j]);
     countnewcontrollers += keys.m_count;
 
-    NewController c;
     c.m_target.m_nOffset = static_cast<int>(reinterpret_cast<uintptr_t>(pOffset));
     c.m_target.m_nDefaultOffset = static_cast<short>(reinterpret_cast<uintptr_t>(pDefaultOffset));
-    c.m_target.m_nKeyCount = static_cast<unsigned short>(nKeys);
-    c.m_keys.m_nTimeIndex = nTimeIndex;
-    c.m_keys.m_nValueIndex = nValueIndex;
-    c.m_keys.m_nKind = nKind;
     c.m_keys.m_nReserved1 = 0;
     c.m_keys.m_nReserved2 = 0;
     controllers.Add(c);
@@ -675,6 +660,7 @@ void AddGenericControllerSingle(char* pszName, char* pszType, List<NewController
 {
     int i;
     K2_UNUSED(pszName);
+    NewController c;
     AurGenericKey key;
     Parse(pszType, key);
 
@@ -691,31 +677,42 @@ void AddGenericControllerSingle(char* pszName, char* pszType, List<NewController
     }
 
     int nCount = key.m_nCount;
-    int nType = nCount - 1;
-    for (i = nType; i >= 0; i--)
+    for (i = nCount - 1; i >= 0; i--)
         key.m_afValues[i + 1] = key.m_afValues[i];
-    key.m_nCount = nCount + 1;
     key.m_afValues[0] = 0.0f;
+    key.m_nCount = nCount + 1;
 
-    uint64_ll_t nKind = 0;
-    if (static_cast<unsigned>(nType) < 4) {
-        K2_ASSUME(nType >= 0);   // the unsigned test bounds both ends
-        nKind = g_anControllerKinds[nType];
+    // Only one, three and four values name a kind. The shipped code leaves the kind unset for any
+    // other count.
+    switch (nCount) {
+    case 1:
+        c.m_keys.m_nKind = NewController::kKeyFloat;
+        break;
+    case 3:
+        c.m_keys.m_nKind = NewController::kKeyVector;
+        break;
+    case 4:
+        c.m_keys.m_nKind = NewController::kKeyQuaternion;
+        break;
+#ifdef K2_FIX_ENGINE_BUGS
+    default:
+        c.m_keys.m_nKind = 0;
+        break;
+#endif
     }
 
-    NewController c;
-    uint64_ll_t nKeysPacked = nKind | static_cast<uint64_ll_t>(static_cast<unsigned short>(floats.m_count));
+    c.m_keys.m_nTimeIndex = static_cast<unsigned short>(floats.m_count);
     floats.Add(0.0f);
-    nKeysPacked |= static_cast<uint64_ll_t>(static_cast<unsigned short>(floats.m_count)) << 16;
-    memcpy(&c.m_keys, &nKeysPacked, sizeof(c.m_keys));
+    c.m_keys.m_nValueIndex = static_cast<unsigned short>(floats.m_count);
     for (i = 1; i < key.m_nCount; i++)
         floats.Add(key.m_afValues[i]);
-    // The first word is built last, so the two pointer arguments do not stay live across the float
-    // loop below.
-    uint64_ll_t nTargetPacked = static_cast<uint64_ll_t>(static_cast<unsigned int>(reinterpret_cast<uintptr_t>(pOffset)))
-              | ((static_cast<uint64_ll_t>(reinterpret_cast<uintptr_t>(pDefaultOffset)) & 0xffff) << 32)
-              | (1ULL << 48);
-    memcpy(&c.m_target, &nTargetPacked, sizeof(c.m_target));
+    c.m_target.m_nOffset = static_cast<int>(reinterpret_cast<uintptr_t>(pOffset));
+    c.m_target.m_nDefaultOffset = static_cast<short>(reinterpret_cast<uintptr_t>(pDefaultOffset));
+    c.m_target.m_nKeyCount = 1;
+#ifdef K2_FIX_ENGINE_BUGS
+    c.m_keys.m_nReserved1 = 0;
+    c.m_keys.m_nReserved2 = 0;
+#endif
     controllers.Add(c);
     countnewcontrollers++;
 }
@@ -913,45 +910,45 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
         if (_stricmp("colorStart", firstword(pszLine)) == 0) {
             int64_t nName = static_cast<int64_t>(strlen("colorStart"));
             AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
-                                       m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_avVectors[9])), reinterpret_cast<void*>(-1));
+                                       m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_vColorStart)), reinterpret_cast<void*>(-1));
         }
         else if (_stricmp("colorStartkey", firstword(pszLine)) == 0)
             AddGenericController(const_cast<char*>("colorStartkey"),
                                  pszLine + strlen("colorStartkey"),
-                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_avVectors[9])), reinterpret_cast<void*>(-1));
+                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_vColorStart)), reinterpret_cast<void*>(-1));
         else if (_stricmp("colorStartbezierkey", firstword(pszLine)) == 0)
             AddBezierController(firstword(pszLine),
                                 pszLine + __strlen_chk("colorStartbezierkey",
                                                        sizeof("colorStartbezierkey")),
-                                m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_avVectors[9])), reinterpret_cast<void*>(-1));
+                                m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_vColorStart)), reinterpret_cast<void*>(-1));
         if (_stricmp("colorMid", firstword(pszLine)) == 0) {
             int64_t nName = static_cast<int64_t>(strlen("colorMid"));
             AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
-                                       m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_avVectors)), reinterpret_cast<void*>(-1));
+                                       m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_vColorMid)), reinterpret_cast<void*>(-1));
         }
         else if (_stricmp("colorMidkey", firstword(pszLine)) == 0)
             AddGenericController(const_cast<char*>("colorMidkey"),
                                  pszLine + strlen("colorMidkey"),
-                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_avVectors)), reinterpret_cast<void*>(-1));
+                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_vColorMid)), reinterpret_cast<void*>(-1));
         else if (_stricmp("colorMidbezierkey", firstword(pszLine)) == 0)
             AddBezierController(firstword(pszLine),
                                 pszLine + __strlen_chk("colorMidbezierkey",
                                                        sizeof("colorMidbezierkey")),
-                                m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_avVectors)), reinterpret_cast<void*>(-1));
+                                m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_vColorMid)), reinterpret_cast<void*>(-1));
         if (_stricmp("colorEnd", firstword(pszLine)) == 0) {
             int64_t nName = static_cast<int64_t>(strlen("colorEnd"));
             AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
-                                       m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_avVectors[8])), reinterpret_cast<void*>(-1));
+                                       m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_vColorEnd)), reinterpret_cast<void*>(-1));
         }
         else if (_stricmp("colorEndkey", firstword(pszLine)) == 0)
             AddGenericController(const_cast<char*>("colorEndkey"),
                                  pszLine + strlen("colorEndkey"),
-                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_avVectors[8])), reinterpret_cast<void*>(-1));
+                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_vColorEnd)), reinterpret_cast<void*>(-1));
         else if (_stricmp("colorEndbezierkey", firstword(pszLine)) == 0)
             AddBezierController(firstword(pszLine),
                                 pszLine + __strlen_chk("colorEndbezierkey",
                                                        sizeof("colorEndbezierkey")),
-                                m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_avVectors[8])), reinterpret_cast<void*>(-1));
+                                m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_vColorEnd)), reinterpret_cast<void*>(-1));
         if (_stricmp("percentStart", firstword(pszLine)) == 0) {
             int64_t nName = static_cast<int64_t>(strlen("percentStart"));
             AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,

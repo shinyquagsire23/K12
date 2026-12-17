@@ -182,6 +182,7 @@ CSWSItem::~CSWSItem()
 
 void CSWSItem::SetPossessor(unsigned long long newOwnerId, int a, int b, unsigned long long prevOwnerId)
 {
+    unsigned long long oidCreatureA = CGameObjectArray::INVALIDOBJID;
     unsigned long long moduleId = g_pAppManager->m_pServerExoApp->GetModule()->m_objectId;
 
     // Already held by the requested owner: still signal the acquire, then leave.
@@ -211,7 +212,6 @@ void CSWSItem::SetPossessor(unsigned long long newOwnerId, int a, int b, unsigne
         m_possessorId = prevOwnerId;
     }
 
-    unsigned long long oidCreatureA = CGameObjectArray::INVALIDOBJID;
     unsigned long long oidPlaceableA = CGameObjectArray::INVALIDOBJID;
 
     if (prevOwnerId != CGameObjectArray::INVALIDOBJID)
@@ -222,9 +222,9 @@ void CSWSItem::SetPossessor(unsigned long long newOwnerId, int a, int b, unsigne
                 == CGameObjectArray::SUCCESS
             && pObject != 0)
         {
-            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
+            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_CREATURE)
             {
-                oidPlaceableA = prevOwnerId;
+                oidCreatureA = m_possessorId;
             }
             else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_ITEM)
             {
@@ -236,15 +236,15 @@ void CSWSItem::SetPossessor(unsigned long long newOwnerId, int a, int b, unsigne
                     && pObject->m_objectType == CGameObject::OBJECT_TYPE_CREATURE)
                     oidCreatureA = pItem->m_possessorId;
             }
-            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_CREATURE)
+            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
             {
-                oidCreatureA = prevOwnerId;
+                oidPlaceableA = m_possessorId;
             }
         }
     }
 
-    unsigned long long oidPlaceableB = CGameObjectArray::INVALIDOBJID;
     unsigned long long oidCreatureB = CGameObjectArray::INVALIDOBJID;
+    unsigned long long oidPlaceableB = CGameObjectArray::INVALIDOBJID;
 
     if (newOwnerId != CGameObjectArray::INVALIDOBJID)
     {
@@ -253,9 +253,9 @@ void CSWSItem::SetPossessor(unsigned long long newOwnerId, int a, int b, unsigne
                 == CGameObjectArray::SUCCESS
             && pObject != 0)
         {
-            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
+            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_CREATURE)
             {
-                oidPlaceableB = newOwnerId;
+                oidCreatureB = newOwnerId;
             }
             else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_ITEM)
             {
@@ -267,9 +267,9 @@ void CSWSItem::SetPossessor(unsigned long long newOwnerId, int a, int b, unsigne
                     && pObject->m_objectType == CGameObject::OBJECT_TYPE_CREATURE)
                     oidCreatureB = pItem->m_possessorId;
             }
-            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_CREATURE)
+            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
             {
-                oidCreatureB = newOwnerId;
+                oidPlaceableB = newOwnerId;
             }
         }
     }
@@ -506,7 +506,7 @@ int CItemRepository::RemoveItem(CSWSItem* pItem)
 {
     if (pItem == 0) return 0;
     int i = 0;
-    while (i < m_aItems.m_count)
+    while (i < m_aItems.Num())
     {
         if (pItem->m_objectId == m_aItems.m_pArray[i])
         {
@@ -730,7 +730,7 @@ void CItemRepository::InsertItem(CSWSItem* pItem, int index)
 {
     if (m_bPartyInventory)
         return;
-    if (index < 0 || m_aItems.m_count <= index)
+    if (index < 0 || m_aItems.Num() <= index)
         m_aItems.Add(pItem->m_objectId);
     else
         m_aItems.Insert(pItem->m_objectId, index);
@@ -850,11 +850,10 @@ int CItemRepository::GetMatchingItemCount(CSWSItem* pItem)
     return 0;
 }
 
-// EFFECTIVE (arm64): the orig keeps the inlined ItemListGetItem's index < m_count test, which the loop test proves.
 int CItemRepository::CalculateContentsWeight()
 {
     int nTotal = 0;
-    for (int i = 0; i < m_aItems.m_count; i++)
+    for (int i = 0; i < m_aItems.Num(); i++)
     {
         CSWSItem* pItem = ItemListGetItem(static_cast<int>(i));
         if (pItem == 0)
@@ -1252,11 +1251,11 @@ int CSWSItem::CopyItem(CSWSItem* pSource)
     m_nUpgrades = pSource->m_nUpgrades;
 #if !KOTOR1  // K1 has no upgrade level or upgrade vars
     m_nUpgradeLevel = pSource->m_nUpgradeLevel;
-    __builtin_memcpy(static_cast<void*>(m_anUpgVars), static_cast<void*>(pSource->m_anUpgVars), sizeof(m_anUpgVars));
+    memcpy(m_anUpgVars, pSource->m_anUpgVars, sizeof(m_anUpgVars));
 #endif
     m_nBodyVariation = pSource->m_nBodyVariation;
     m_nTextureVar = pSource->m_nTextureVar;
-    m_flags = (m_flags & ~FLAG_NON_EQUIPPABLE) | (pSource->m_flags & FLAG_NON_EQUIPPABLE);
+    m_bits.m_bNonEquippable = pSource->m_bits.m_bNonEquippable;
 
     m_baseItem = pSource->m_baseItem;
     for (i = 0; i < 6; i++)
@@ -1700,29 +1699,61 @@ int CSWSItem::GetPropertyByType(CSWItemProperty** ppOut, unsigned short nType,
     int i;
     for (i = 0; i < m_nActiveProperties; i++)
     {
+#if KOTOR1  // K1 stores the indexed slot
         CSWItemProperty* pProp = &m_pActiveProperties[i];
         if (pProp->m_nUpgradeType != CSWItemProperty::UPGRADE_TYPE_NONE && (m_nUpgrades & (1 << pProp->m_nUpgradeType)) == 0) continue;
-        if (pProp->m_type != nType) continue;
-        if (nSubType != 0 && pProp->m_subType != nSubType) continue;
-#if KOTOR1  // K1 stores the indexed slot
-        *ppOut = &m_pActiveProperties[i];
 #else
-        *ppOut = pProp;
+        if (m_pActiveProperties[i].m_nUpgradeType != CSWItemProperty::UPGRADE_TYPE_NONE && (m_nUpgrades & (1 << m_pActiveProperties[i].m_nUpgradeType)) == 0) continue;
+        CSWItemProperty* pProp = &m_pActiveProperties[i];
 #endif
-        return 1;
+        if (pProp->m_type != nType) continue;
+        if (nSubType == 0)
+        {
+#if KOTOR1
+            *ppOut = &m_pActiveProperties[i];
+#else
+            *ppOut = pProp;
+#endif
+            return 1;
+        }
+        if (pProp->m_subType == nSubType)
+        {
+#if KOTOR1
+            *ppOut = &m_pActiveProperties[i];
+#else
+            *ppOut = pProp;
+#endif
+            return 1;
+        }
     }
     for (i = 0; i < m_nPassiveProperties; i++)
     {
+#if KOTOR1  // K1 stores the indexed slot
         CSWItemProperty* pProp = &m_pPassiveProperties[i];
         if (pProp->m_nUpgradeType != CSWItemProperty::UPGRADE_TYPE_NONE && (m_nUpgrades & (1 << pProp->m_nUpgradeType)) == 0) continue;
-        if (pProp->m_type != nType) continue;
-        if (nSubType != 0 && pProp->m_subType != nSubType) continue;
-#if KOTOR1
-        *ppOut = &m_pPassiveProperties[i];
 #else
-        *ppOut = pProp;
+        if (m_pPassiveProperties[i].m_nUpgradeType != CSWItemProperty::UPGRADE_TYPE_NONE && (m_nUpgrades & (1 << m_pPassiveProperties[i].m_nUpgradeType)) == 0) continue;
+        CSWItemProperty* pProp = &m_pPassiveProperties[i];
 #endif
-        return 1;
+        if (pProp->m_type != nType) continue;
+        if (nSubType == 0)
+        {
+#if KOTOR1
+            *ppOut = &m_pPassiveProperties[i];
+#else
+            *ppOut = pProp;
+#endif
+            return 1;
+        }
+        if (pProp->m_subType == nSubType)
+        {
+#if KOTOR1
+            *ppOut = &m_pPassiveProperties[i];
+#else
+            *ppOut = pProp;
+#endif
+            return 1;
+        }
     }
     return 0;
 }
@@ -1823,10 +1854,11 @@ void CSWSItem::OpenInventory(unsigned long long objectId)
 void CSWSItem::AIUpdate()
 {
     int64_t i;
+    unsigned int nDay, nTod;
+    unsigned int nElapsedDay, nElapsedTod;
     if (GetPropertyByTypeExists(ITEM_PROPERTY_ACTIVATE_ITEM, 0) == 0)
         return;
 
-    unsigned int nDay, nTod;
     g_pAppManager->m_pServerExoApp->GetWorldTimer()->GetWorldTime(&nDay, &nTod);
 
     for (i = 0; i < m_nActiveProperties; i++)
@@ -1837,11 +1869,10 @@ void CSWSItem::AIUpdate()
         if (pProp->m_type != ITEM_PROPERTY_ACTIVATE_ITEM)
             continue;
         unsigned short nValue = pProp->m_costTableValue;
-        if (static_cast<unsigned short>(nValue - 14) > 4)
+        if (!((nValue == 14) | (nValue == 15) | (nValue == 16) | (nValue == 17) | (nValue == 18)))
             continue;
         if (static_cast<unsigned char>(pProp->m_bUseable) != 0)
             continue;
-        unsigned int nElapsedDay, nElapsedTod;
         g_pAppManager->m_pServerExoApp->GetWorldTimer()->SubtractWorldTimes(
             nDay, nTod, pProp->m_nLastUseDay, pProp->m_nLastUseTod, &nElapsedDay, &nElapsedTod);
         if (((nValue == 14) & (nElapsedTod > 59999)) |
@@ -2049,6 +2080,7 @@ void CSWSItem::AddGenderRequirements(CExoString& sOut)
 void CSWSItem::AddDamageProperties(CExoString& sOut)
 {
     CExoString sLine;
+    int nAddMin, nAddMax;
 #if KOTOR1  // K1: header first, "0" for a 0x1f item, no clamp
     sOut = sOut + g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_DAMAGE) + ": ";
     if (GetPropertyByTypeExists(ITEM_PROPERTY_NO_DAMAGE, 0))
@@ -2075,7 +2107,6 @@ void CSWSItem::AddDamageProperties(CExoString& sOut)
             for (int i = 0; i < m_nPassiveProperties; i++)
             {
                 CSWItemProperty* pProp = &m_pPassiveProperties[i];
-                int nAddMin, nAddMax;
                 if (pProp == 0)
                     continue;
                 if (pProp->m_nUpgradeType != CSWItemProperty::UPGRADE_TYPE_NONE && (m_nUpgrades & (1 << pProp->m_nUpgradeType)) == 0)
@@ -2092,7 +2123,7 @@ void CSWSItem::AddDamageProperties(CExoString& sOut)
                 }
                 else if (pProp->m_type == ITEM_PROPERTY_DAMAGE_BONUS)
                 {
-                    if ((1 << pProp->m_subType) & GetDamageFlags())
+                    if (GetDamageFlags() & (1 << pProp->m_subType))
                     {
                         GetPropertyDamageRange(pProp->m_costTableValue, nAddMin, nAddMax);
                         nMin += nAddMin;
@@ -2140,8 +2171,7 @@ void CSWSItem::AddDamageProperties(CExoString& sOut)
                 }
                 else if (pProp->m_type == ITEM_PROPERTY_DAMAGE_BONUS)
                 {
-                    int nAddMin, nAddMax;
-                    if ((1 << pProp->m_subType) & GetDamageFlags())
+                    if (GetDamageFlags() & (1 << pProp->m_subType))
                     {
                         GetPropertyDamageRange(pProp->m_costTableValue, nAddMin, nAddMax);
                         nMin += nAddMin;
@@ -2171,21 +2201,23 @@ void CSWSItem::AddDamageProperties(CExoString& sOut)
         }
     }
 #endif
+    int nAmount;
     CExoString sValue;
     CExoString s1, s2, s3, s4;
     CExoString sSpare;
+    char szName[32];
+    int i;
+    int nIndex = -1;
+    int bFound;
     int nMin;
     int nMax;
-    int nIndex;
-    int bFound;
     CSWItemProperty* pProp;
     if (GetPropertyByTypeExists(ITEM_PROPERTY_DAMAGE_BONUS_VS_ALIGNMENT_GROUP, 0))
     {
         nMin = 0;
         nMax = 0;
-        nIndex = -1;
         bFound = 0;
-        for (int i = 0; i < m_nPassiveProperties; i++)
+        for (i = 0; i < m_nPassiveProperties; i++)
         {
             pProp = &m_pPassiveProperties[i];
             if (pProp == 0)
@@ -2194,7 +2226,6 @@ void CSWSItem::AddDamageProperties(CExoString& sOut)
                 continue;
             if (pProp->m_type == ITEM_PROPERTY_DAMAGE_BONUS_VS_ALIGNMENT_GROUP)
             {
-                int nAddMin, nAddMax;
                 GetPropertyDamageRange(pProp->m_costTableValue, nAddMin, nAddMax);
                 nIndex = i;
                 nMin += nAddMin;
@@ -2223,9 +2254,8 @@ void CSWSItem::AddDamageProperties(CExoString& sOut)
     {
         nMin = 0;
         nMax = 0;
-        nIndex = -1;
         bFound = 0;
-        for (int i = 0; i < m_nPassiveProperties; i++)
+        for (i = 0; i < m_nPassiveProperties; i++)
         {
             pProp = &m_pPassiveProperties[i];
             if (pProp == 0)
@@ -2234,7 +2264,6 @@ void CSWSItem::AddDamageProperties(CExoString& sOut)
                 continue;
             if (pProp->m_type == ITEM_PROPERTY_DAMAGE_BONUS_VS_RACIAL_GROUP)
             {
-                int nAddMin, nAddMax;
                 GetPropertyDamageRange(pProp->m_costTableValue, nAddMin, nAddMax);
                 nIndex = i;
                 nMin += nAddMin;
@@ -2269,12 +2298,14 @@ void CSWSItem::AddDamageProperties(CExoString& sOut)
             {
                 unsigned short nSubType = pProp->m_subType;
                 unsigned short nValue = pProp->m_costTableValue;
-                int nAmount;
                 if (GetExistsHigherValuedProperty(ITEM_PROPERTY_DAMAGE_REDUCTION, nSubType, nValue) == 0)
                 {
-                    char szName[64];
                     GetPropertyStrings(ITEM_PROPERTY_DAMAGE_REDUCTION, nSubType, nValue, PROPERTY_PARAM_NONE, d1, d2, d3, d4, 0);
+#ifdef K2_FIX_ENGINE_BUGS
+                    static_cast<void>(sscanf(d2.CStr(), "%31s +%d", szName, &nAmount));
+#else
                     static_cast<void>(sscanf(d2.CStr(), "%s +%d", szName, &nAmount));
+#endif
                     sValue.Format(const_cast<char*>("%d"), nAmount);
                     sOut = sOut + d1 + ": +" + sValue;
                     sValue.Format(const_cast<char*>("%s"), d3.CStr());
@@ -2298,7 +2329,7 @@ void CSWSItem::AddDamageProperties(CExoString& sOut)
             CExoString t1, t2, t3, t4, t5;
             if (pProp->m_type == ITEM_PROPERTY_DAMAGE_BONUS)
             {
-                if (((1 << pProp->m_subType) & GetDamageFlags()) == 0)
+                if ((GetDamageFlags() & (1 << pProp->m_subType)) == 0)
                 {
                     GetPropertyStrings(pProp->m_type, pProp->m_subType, pProp->m_costTableValue,
                                        PROPERTY_PARAM_NONE, t1, t2, t3, t4, 0);
@@ -2310,24 +2341,27 @@ void CSWSItem::AddDamageProperties(CExoString& sOut)
                         CSWItemProperty* pOther = &m_pPassiveProperties[j];
                         if (pOther == 0)
                             continue;
+                        unsigned short nSubType = pProp->m_subType;
+                        unsigned short nOtherSubType = pOther->m_subType;
                         if (pOther->m_nUpgradeType != CSWItemProperty::UPGRADE_TYPE_NONE &&
                             (m_nUpgrades & (1 << pOther->m_nUpgradeType)) == 0)
                             continue;
                         if (pOther->m_type != ITEM_PROPERTY_DAMAGE_BONUS)
                             continue;
-                        if (pOther->m_subType != pProp->m_subType &&
-                            (pProp->m_subType > IPRP_DAMAGETYPE_SLASHING ||
-                             pOther->m_subType > IPRP_DAMAGETYPE_SLASHING))
+                        if (nSubType != nOtherSubType &&
+                            (nSubType > IPRP_DAMAGETYPE_SLASHING ||
+                             nOtherSubType > IPRP_DAMAGETYPE_SLASHING))
                             continue;
                         if (j < i)
                             goto SkipSection;
-                        int nAddMin, nAddMax;
                         GetPropertyDamageRange(pOther->m_costTableValue, nAddMin, nAddMax);
                         nMin += nAddMin;
                         if (nAddMin == nAddMax)
+                        {
                             nMax += nAddMin;
-                        else
-                            nMax += nAddMax;
+                            continue;
+                        }
+                        nMax += nAddMax;
                     }
                     if (nMin == nMax)
                         sValue.Format(const_cast<char*>("+%d"), nMin);
@@ -2744,42 +2778,42 @@ void CSWSItem::AddMiscellaneousProperties(CExoString& sOut)
             CSWItemProperty* pProp = &m_pActiveProperties[i];
             if (pProp == 0)
                 continue;
-            if (pProp->m_nUpgradeType != CSWItemProperty::UPGRADE_TYPE_NONE && (m_nUpgrades & (1 << pProp->m_nUpgradeType)) == 0)
-                continue;
-            if (pProp->m_type != ITEM_PROPERTY_ACTIVATE_ITEM)
-                continue;
-            switch (pProp->m_costTableValue)
-            {
-            case IPRP_CHARGECOST_SINGLE_USE:
-                sOut = sOut + g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_SINGLE_USE) + "\n\n";
-                continue;
-            case IPRP_CHARGECOST_5_CHARGES_PER_USE: nCount = m_nMaxCharges / 5; break;
-            case IPRP_CHARGECOST_4_CHARGES_PER_USE: nCount = m_nMaxCharges / 4; break;
-            case IPRP_CHARGECOST_3_CHARGES_PER_USE: nCount = m_nMaxCharges / 3; break;
-            case IPRP_CHARGECOST_2_CHARGES_PER_USE:
-            case IPRP_CHARGECOST_1_CHARGE_PER_USE: nCount = m_nMaxCharges; break;
-            case IPRP_CHARGECOST_0_CHARGES_PER_USE: nCount = 0; break;
-            case IPRP_CHARGECOST_1_USE_PER_DAY: nCount = 1; break;
-            case IPRP_CHARGECOST_2_USES_PER_DAY: nCount = 2; break;
-            case IPRP_CHARGECOST_3_USES_PER_DAY: nCount = 3; break;
-            case IPRP_CHARGECOST_4_USES_PER_DAY: nCount = 4; break;
-            case IPRP_CHARGECOST_5_USES_PER_DAY: nCount = 5; break;
-            case IPRP_CHARGECOST_UNLIMITED_USE: nCount = 0; break;
-            case IPRP_CHARGECOST_1_PER_MINUTE:
-            case IPRP_CHARGECOST_1_PER_2_MINUTES:
-            case IPRP_CHARGECOST_1_PER_3_MINUTES:
-            case IPRP_CHARGECOST_1_PER_4_MINUTES:
-            case IPRP_CHARGECOST_1_PER_5_MINUTES: nCount = 1; break;
-            }
-            sOut = sOut + g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_USES) + ": ";
-            if (nCount != 0)
-            {
-                sLine.Format(const_cast<char*>("%d/%d\n"), GetUsedActivePropertyUsesLeft(static_cast<unsigned char>(i)), nCount);
-                sOut = sOut + sLine + "\n";
-            }
-            else
-            {
-                sOut = sOut + g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_UNLIMITED) + "\n\n";
+            if (!(pProp->m_nUpgradeType != CSWItemProperty::UPGRADE_TYPE_NONE && (m_nUpgrades & (1 << pProp->m_nUpgradeType)) == 0)) {
+                if (pProp->m_type != ITEM_PROPERTY_ACTIVATE_ITEM)
+                    continue;
+                switch (pProp->m_costTableValue)
+                {
+                case IPRP_CHARGECOST_SINGLE_USE:
+                    sOut = sOut + g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_SINGLE_USE) + "\n\n";
+                    continue;
+                case IPRP_CHARGECOST_5_CHARGES_PER_USE: nCount = m_nMaxCharges / 5; break;
+                case IPRP_CHARGECOST_4_CHARGES_PER_USE: nCount = m_nMaxCharges / 4; break;
+                case IPRP_CHARGECOST_3_CHARGES_PER_USE: nCount = m_nMaxCharges / 3; break;
+                case IPRP_CHARGECOST_2_CHARGES_PER_USE:
+                case IPRP_CHARGECOST_1_CHARGE_PER_USE: nCount = m_nMaxCharges; break;
+                case IPRP_CHARGECOST_0_CHARGES_PER_USE: nCount = 0; break;
+                case IPRP_CHARGECOST_1_USE_PER_DAY: nCount = 1; break;
+                case IPRP_CHARGECOST_2_USES_PER_DAY: nCount = 2; break;
+                case IPRP_CHARGECOST_3_USES_PER_DAY: nCount = 3; break;
+                case IPRP_CHARGECOST_4_USES_PER_DAY: nCount = 4; break;
+                case IPRP_CHARGECOST_5_USES_PER_DAY: nCount = 5; break;
+                case IPRP_CHARGECOST_UNLIMITED_USE: nCount = 0; break;
+                case IPRP_CHARGECOST_1_PER_MINUTE:
+                case IPRP_CHARGECOST_1_PER_2_MINUTES:
+                case IPRP_CHARGECOST_1_PER_3_MINUTES:
+                case IPRP_CHARGECOST_1_PER_4_MINUTES:
+                case IPRP_CHARGECOST_1_PER_5_MINUTES: nCount = 1; break;
+                }
+                sOut = sOut + g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_USES) + ": ";
+                if (nCount != 0)
+                {
+                    sLine.Format(const_cast<char*>("%d/%d\n"), GetUsedActivePropertyUsesLeft(static_cast<unsigned char>(i)), nCount);
+                    sOut = sOut + sLine + "\n";
+                }
+                else
+                {
+                    sOut = sOut + g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_UNLIMITED) + "\n\n";
+                }
             }
         }
     }
@@ -2789,19 +2823,19 @@ void CSWSItem::AddMiscellaneousProperties(CExoString& sOut)
         for (i = 0; i < m_nPassiveProperties; i++)
         {
             CSWItemProperty* pProp = &m_pPassiveProperties[i];
-            if (pProp == 0)
-                continue;
-            if (pProp->m_nUpgradeType != CSWItemProperty::UPGRADE_TYPE_NONE && (m_nUpgrades & (1 << pProp->m_nUpgradeType)) == 0)
-                continue;
-            if (pProp->m_type != ITEM_PROPERTY_IMMUNITY)
-                continue;
-            GetPropertyStrings(pProp->m_type, pProp->m_subType, PROPERTY_VALUE_NONE, PROPERTY_PARAM_NONE, s1, s2, s3, s4, 0);
-            if (nLatch == 0)
-                sOut = sOut + s1 + ": ";
-            if (nLatch > 0)
-                sOut = sOut + ", ";
-            sOut = sOut + s2;
-            nLatch++;
+            if (pProp != 0) {
+                if (pProp->m_nUpgradeType != CSWItemProperty::UPGRADE_TYPE_NONE && (m_nUpgrades & (1 << pProp->m_nUpgradeType)) == 0)
+                    continue;
+                if (pProp->m_type != ITEM_PROPERTY_IMMUNITY)
+                    continue;
+                GetPropertyStrings(pProp->m_type, pProp->m_subType, PROPERTY_VALUE_NONE, PROPERTY_PARAM_NONE, s1, s2, s3, s4, 0);
+                if (nLatch == 0)
+                    sOut = sOut + s1 + ": ";
+                if (nLatch > 0)
+                    sOut = sOut + ", ";
+                sOut = sOut + s2;
+                nLatch++;
+            }
         }
         sOut = sOut + "\n\n";
     }
@@ -2817,29 +2851,28 @@ void CSWSItem::AddMiscellaneousProperties(CExoString& sOut)
                 continue;
             if (pProp->m_nUpgradeType != CSWItemProperty::UPGRADE_TYPE_NONE && (m_nUpgrades & (1 << pProp->m_nUpgradeType)) == 0)
                 continue;
-            if (GetExistsHigherValuedProperty(pProp->m_type, pProp->m_subType,
-                                             pProp->m_costTableValue) != 0)
-                continue;
-            GetPropertyStrings(pProp->m_type, pProp->m_subType, pProp->m_costTableValue, PROPERTY_PARAM_NONE, s1,
-                               s2, s3, s4, 0);
-            switch (pProp->m_type)
-            {
-            case ITEM_PROPERTY_DECREASED_SAVING_THROWS:
-            case ITEM_PROPERTY_DECREASED_SAVING_THROWS_SPECIFIC:
-                if (nLatch > 0)
-                    sOut = sOut + ", ";
-                static_cast<void>(sscanf(s3.CStr(), "%s -%d", szName, &nAmount));
-                sLine.Format(const_cast<char*>("%d"), nAmount);
-                sOut = sOut + s2 + " -" + sLine;
-                nLatch++;
-                break;
-            case ITEM_PROPERTY_IMPROVED_SAVING_THROW:
-            case ITEM_PROPERTY_IMPROVED_SAVING_THROW_SPECIFIC:
-                if (nLatch > 0)
-                    sOut = sOut + ", ";
-                sOut = sOut + s2 + " +" + s3;
-                nLatch++;
-                break;
+            if (GetExistsHigherValuedProperty(pProp->m_type, pProp->m_subType, pProp->m_costTableValue) == 0) {
+                GetPropertyStrings(pProp->m_type, pProp->m_subType, pProp->m_costTableValue, PROPERTY_PARAM_NONE, s1,
+                                   s2, s3, s4, 0);
+                switch (pProp->m_type)
+                {
+                case ITEM_PROPERTY_DECREASED_SAVING_THROWS:
+                case ITEM_PROPERTY_DECREASED_SAVING_THROWS_SPECIFIC:
+                    if (nLatch > 0)
+                        sOut = sOut + ", ";
+                    static_cast<void>(sscanf(s3.CStr(), "%s -%d", szName, &nAmount));
+                    sLine.Format(const_cast<char*>("%d"), nAmount);
+                    sOut = sOut + s2 + " -" + sLine;
+                    nLatch++;
+                    break;
+                case ITEM_PROPERTY_IMPROVED_SAVING_THROW:
+                case ITEM_PROPERTY_IMPROVED_SAVING_THROW_SPECIFIC:
+                    if (nLatch > 0)
+                        sOut = sOut + ", ";
+                    sOut = sOut + s2 + " +" + s3;
+                    nLatch++;
+                    break;
+                }
             }
         }
         sOut = sOut + "\n\n";
@@ -3442,6 +3475,7 @@ void CSWSItem::AddAttackBonusStrings(int nType, CExoString& sOut)
 
 unsigned short CSWSItem::GetUsedActivePropertyUsesLeft(unsigned char nIndex)
 {
+    unsigned short nUses = 0;
     if (m_nActiveProperties <= nIndex)
         return 0;
     CSWItemProperty* pProp = &m_pActiveProperties[nIndex];
@@ -3492,7 +3526,9 @@ unsigned short CSWSItem::GetUsedActivePropertyUsesLeft(unsigned char nIndex)
     case IPRP_CHARGECOST_1_PER_3_MINUTES:
     case IPRP_CHARGECOST_1_PER_4_MINUTES:
     case IPRP_CHARGECOST_1_PER_5_MINUTES:
-        return static_cast<unsigned char>(pProp->m_bUseable) != 0;
+        if (static_cast<unsigned char>(pProp->m_bUseable) != 0)
+            nUses = 1;
+        break;
     case IPRP_CHARGECOST_1_CHARGE_PER_USE:
         if (static_cast<unsigned char>(pProp->m_bUseable) == 0)
             return 0;
@@ -3501,7 +3537,7 @@ unsigned short CSWSItem::GetUsedActivePropertyUsesLeft(unsigned char nIndex)
         else
             return 0;
     }
-    return 0;
+    return nUses;
 }
 
 int CSWSItem::ShowModel()
@@ -3640,14 +3676,14 @@ int CSWSItem::SaveItemProperties(CResGFF* pGFF, CResStruct* pStruct)
 void CSWSItem::ReadContainerItemsFromGff(CResGFF* pGFF, CResStruct* pStruct)
 {
     unsigned int i;
+    CResList list;
+    CResStruct element;
     if (m_pItemRepository == 0)
         return;
-    CResList list;
     if (pGFF->GetList(&list, pStruct, const_cast<char*>("ItemList")) != 1)
         return;
     for (i = 0; i < pGFF->GetListCount(&list); i++)
     {
-        CResStruct element;
         int nReadOk;
         CSWSItem* pItem = 0;
         pGFF->GetListElement(&element, &list, i);
@@ -3995,10 +4031,11 @@ int CSWSItem::CompareItem(CSWSItem* pOther) {
 }
 
 void CSWSItem::DecrementUses(int nIndex, unsigned long long userId) {
+    CSWItemProperty* pProp;
+    int bDestroy;
     if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bUnlimitedItemUses != 0)
         return;
 
-    CSWItemProperty* pProp;
     if (nIndex >= 0 && nIndex < m_nActiveProperties)
         pProp = &m_pActiveProperties[nIndex];
     else
@@ -4006,7 +4043,7 @@ void CSWSItem::DecrementUses(int nIndex, unsigned long long userId) {
 
     int bChanged = 0;
     int bFlag = 1;
-    int bDestroy = 0;
+    bDestroy = 0;
 
 #ifdef K2_FIX_ENGINE_BUGS
     if (pProp == 0)

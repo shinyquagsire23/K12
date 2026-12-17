@@ -1024,6 +1024,13 @@ void CSWCProjectile::SetProjectileVelAndAccel(const Vector& v)
     static int bWentLeft;
 
     switch (m_pCurrentBehavior->m_nKind) {
+    case CProjectileBehavior::KIND_BOUNCE:
+    case CProjectileBehavior::KIND_UNK08:
+    case CProjectileBehavior::KIND_HIGH_ARC:
+    default:
+        m_vVelocity = Vector(0.0f, 0.0f, 0.0f);
+        m_vAcceleration = Vector(0.0f, 0.0f, 0.0f);
+        break;
     case CProjectileBehavior::KIND_HOMING:
     case CProjectileBehavior::KIND_SPIRAL_TAIL:
     case CProjectileBehavior::KIND_UNK0D:
@@ -1031,13 +1038,6 @@ void CSWCProjectile::SetProjectileVelAndAccel(const Vector& v)
         break;
     case CProjectileBehavior::KIND_BALLISTIC:
         m_vAcceleration = Vector(0.0f, 0.0f, -9.81f);
-        break;
-    case CProjectileBehavior::KIND_BOUNCE:
-    case CProjectileBehavior::KIND_UNK08:
-    case CProjectileBehavior::KIND_HIGH_ARC:
-    default:
-        m_vVelocity = Vector(0.0f, 0.0f, 0.0f);
-        m_vAcceleration = Vector(0.0f, 0.0f, 0.0f);
         break;
     case CProjectileBehavior::KIND_BURST_UP: {
         vOrient = normalize(vOrient);
@@ -1072,6 +1072,37 @@ void CSWCProjectile::SetProjectileVelAndAccel(const Vector& v)
         m_vVelocity = Vector(0.0f, 0.0f, 0.0f);
         m_vAcceleration = (vDir - m_vVelocity * fTime) * 2.0f * (1.0f / (fTime * fTime));
         break;
+    case CProjectileBehavior::KIND_BURST: {
+        vOrient = normalize(vOrient);
+        float fAngle = acosf(vOrient.x);
+        if (vOrient.y < 0.0f)
+            fAngle = 6.2831855f - fAngle;
+
+        float fJitter = static_cast<float>(rand_wincompatible() % 900) / 10.0f * 0.017453292f;
+        if (bWentLeft == 0)
+            fAngle += fJitter;
+        else
+            fAngle -= fJitter;
+
+        vSpread.x = cosf(fAngle);
+        vSpread.y = sinf(fAngle);
+        int nSide = rand_wincompatible();
+        vSpread.z = static_cast<float>(rand_wincompatible() % (nSide % 2 == 0 ? 50 : 100)) /
+                    (nSide % 2 == 0 ? -100.0f : 100.0f);
+        bWentLeft = !bWentLeft;
+
+        Vector vNormal = normalize(vSpread);
+        int nRand = rand_wincompatible();
+        int nRange = static_cast<int>(5.0f * logf(magnitude(vDir)));
+        if (nRange < 0)
+            nRange = -nRange;
+        float fSpeed = static_cast<float>(nRand % (nRange + 1)) + 3.0f;
+
+        Vector vVelocity = vNormal * fSpeed;
+        m_vVelocity = vVelocity;
+        m_vAcceleration = (vDir - vVelocity * fTime) * 2.0f * (1.0f / (fTime * fTime));
+        break;
+    }
     case CProjectileBehavior::KIND_LINKED: {
         m_vVelocity = Vector(0.0f, 0.0f, 0.0f);
         m_vAcceleration = Vector(0.0f, 0.0f, 0.0f);
@@ -1105,37 +1136,6 @@ void CSWCProjectile::SetProjectileVelAndAccel(const Vector& v)
             return;
         m_pRootReference->SetPosition(m_pCurrentBehavior->m_vStart);
         pModel->ReattachReference(static_cast<CAurObject*>(m_pRootReference), const_cast<char*>("root"));
-        break;
-    }
-    case CProjectileBehavior::KIND_BURST: {
-        vOrient = normalize(vOrient);
-        float fAngle = acosf(vOrient.x);
-        if (vOrient.y < 0.0f)
-            fAngle = 6.2831855f - fAngle;
-
-        float fJitter = static_cast<float>(rand_wincompatible() % 900) / 10.0f * 0.017453292f;
-        if (bWentLeft == 0)
-            fAngle += fJitter;
-        else
-            fAngle -= fJitter;
-
-        vSpread.x = cosf(fAngle);
-        vSpread.y = sinf(fAngle);
-        int nSide = rand_wincompatible();
-        vSpread.z = static_cast<float>(rand_wincompatible() % (nSide % 2 == 0 ? 50 : 100)) /
-                    (nSide % 2 == 0 ? -100.0f : 100.0f);
-        bWentLeft = !bWentLeft;
-
-        Vector vNormal = normalize(vSpread);
-        int nRand = rand_wincompatible();
-        int nRange = static_cast<int>(5.0f * logf(magnitude(vDir)));
-        if (nRange < 0)
-            nRange = -nRange;
-        float fSpeed = static_cast<float>(nRand % (nRange + 1)) + 3.0f;
-
-        Vector vVelocity = vNormal * fSpeed;
-        m_vVelocity = vVelocity;
-        m_vAcceleration = (vDir - vVelocity * fTime) * 2.0f * (1.0f / (fTime * fTime));
         break;
     }
     case CProjectileBehavior::KIND_SPIRAL: {
@@ -1644,18 +1644,17 @@ void CSWCProjectile::AIUpdate()
                         g_pExoSound->Play3DOneShotSound(m_impactSound, m_position, 0.0f, PRIORITY_GROUP_PROJECTILE, 0,
                                                         0, 0.0f, 0.0f);
 
-                    if (m_bStickToTarget == 0) {
-                        m_desiredPosTimer = 0;
-                    } else {
+                    if (m_bStickToTarget != 0) {
                         CGameObject* pObject;
                         if (g_pAppManager->m_pClientExoApp->GetGameObjectArray()->GetGameObject(
                                 m_oidTarget, &pObject) == CGameObjectArray::SUCCESS) {
                             CSWCObject* pTargetObject = static_cast<CSWCObject*>(pObject);
 
-                            Vector vPart;
                             Quaternion qPart;
+                            Vector vPart;
 
                             CAurObject* pOtherModel = 0;
+                            Gob* pModel;
                             if (m_nImpactMode == 2) {
                                 CSWCItem* pItem =
                                     g_pAppManager->m_pClientExoApp->GetItemByGameObjectID(
@@ -1678,25 +1677,28 @@ void CSWCProjectile::AIUpdate()
                                 }
                             }
 
-                            Gob* pModel = GetModel(ANIM_MODEL_BODY, 1);
+                            pModel = GetModel(ANIM_MODEL_BODY, 1);
+                            int bAttached = 0;
                             if (pOtherModel != 0 && pModel != 0) {
-                                if (m_nImpactMode == 0) {
-                                    pModel->AttachToObject(pOtherModel, m_sTargetPart.CStr(), 0);
-                                } else if (m_nImpactMode == 2) {
+                                if (m_nImpactMode != 2) {
+                                    if (m_nImpactMode == 0) {
+                                        pModel->AttachToObject(pOtherModel, m_sTargetPart.CStr(), 0);
+                                        bAttached = 1;
+                                    }
+                                } else {
                                     CExoString sShieldName;
                                     sShieldName.Format(const_cast<char*>("imp_shield_%d"),
                                                        rand_wincompatible() % 2 + 1);
                                     pModel->AttachToObject(pOtherModel, sShieldName.CStr(), 0);
-                                } else {
-                                    // Any other value skips the root re-orientation.
-                                    goto skip_root;
+                                    bAttached = 1;
                                 }
 
-                                pModel->GetPartPosition(const_cast<char*>("root"), &vPart, &qPart);
-                                qPart = YawPitchRoll(Yaw(m_orientation), Pitch(m_orientation), 0.0f);
-                                pModel->SetPartPosition(const_cast<char*>("root"), vPart, qPart);
+                                if (bAttached) {
+                                    pModel->GetPartPosition(const_cast<char*>("root"), &vPart, &qPart);
+                                    qPart = YawPitchRoll(Yaw(m_orientation), Pitch(m_orientation), 0.0f);
+                                    pModel->SetPartPosition(const_cast<char*>("root"), vPart, qPart);
+                                }
                             }
-                        skip_root:
 
                             if (pTargetObject->AsSWCCreature() != 0 &&
                                 m_bSpawnCombatVisualOnImpact != 0) {
@@ -1712,6 +1714,8 @@ void CSWCProjectile::AIUpdate()
                             }
                         }
                         m_desiredPosTimer = m_nImpactLingerMs;
+                    } else {
+                        m_desiredPosTimer = 0;
                     }
                 }
             }

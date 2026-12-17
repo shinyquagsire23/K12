@@ -344,12 +344,13 @@ void CSWMiniGame::UpdateAxis(Vector& vAxis, float fDelta)
         vAxis.z = fX;
         vAxis.y = fY;
     } else if (m_type == MINIGAME_TYPE_SWOOP) {
+#if KOTOR1  // K1's swoop negates z too
+        vAxis.y = -vAxis.y;
+        vAxis.z = -vAxis.z;
+#else
         float fY = vAxis.y;
         float fZ = vAxis.z;
         vAxis.y = -fY;
-#if KOTOR1  // K1's swoop negates z too
-        vAxis.z = -fZ;
-#else
         vAxis.z = fZ * 0.0f;
 #endif
     } else {
@@ -1343,37 +1344,42 @@ int CSWMiniGame::Load()
 {
     int j;
     int i;
-    CResRef resTemp;
-    CExoArrayList<CResRef> models;
-    CExoArrayList<unsigned char> flags;
-    CExoString sName;
-    CResStruct sTop;
-    CResStruct sMiniGame;
-    int bSuccess;
     unsigned int nValue;
     float fNearClip;
     float fFarClip;
-    CResStruct sPlayer;
-    CResList list;
     int nModels;
     CSWMiniPlayer* pPlayer;
-    CResStruct sMouse;
     int nEnemies;
     int nObstacles;
+    int nEnemyModels;
+    CSWMiniEnemy* pEnemy;
+    CSWMiniGameObject* pObject;
+    CResList list;
+    CResList enemyModels;
+    CResStruct sMiniGame;
+    CResStruct sStruct;
+    CResStruct sModel;
+    CResRef resTemp;
+    CExoArrayList<CResRef> models;
+    CExoArrayList<unsigned char> flags;
+    int bSuccess;
+    CExoString sName;
 
     if (m_pRes->Demand() == 0)
         return 0;
 
-    m_pRes->GetTopLevelStruct(&sTop);
-    m_pRes->GetStructFromStruct(&sMiniGame, &sTop, const_cast<char*>("MiniGame"));
+    m_pRes->GetTopLevelStruct(&sStruct);
+    m_pRes->GetStructFromStruct(&sMiniGame, &sStruct, const_cast<char*>("MiniGame"));
 
     nValue = m_pRes->ReadFieldDWORD(&sMiniGame, const_cast<char*>("Type"), bSuccess, 0);
-    if (!(nValue - 1 >= 2))
+    if (nValue - 1 >= 2)
+        nValue = m_type;
+    else
         m_type = nValue;
 
     // The movement defaults depend on the type already stored, not on the Type field just read.
     m_movementPerSecond = m_pRes->ReadFieldFLOAT(&sMiniGame, const_cast<char*>("MovementPerSec"), bSuccess,
-        m_type == MINIGAME_TYPE_SWOOP ? 6.0f : (m_type == MINIGAME_TYPE_TURRET ? 90.0f : 0.0f));
+        nValue == MINIGAME_TYPE_SWOOP ? 6.0f : (nValue == MINIGAME_TYPE_TURRET ? 90.0f : 0.0f));
     m_lateralAccelPerSec = m_pRes->ReadFieldFLOAT(&sMiniGame, const_cast<char*>("LateralAccel"), bSuccess, 60.0f);
 
     nValue = m_pRes->ReadFieldDWORD(&sMiniGame, const_cast<char*>("Bump_Plane"), bSuccess, 0);
@@ -1393,16 +1399,15 @@ int CSWMiniGame::Load()
     SetClipDist(fNearClip, fFarClip);
     SetViewAngle(m_pRes->ReadFieldFLOAT(&sMiniGame, const_cast<char*>("CameraViewAngle"), bSuccess, 65.0f));
 
-    bSuccess = m_pRes->GetStructFromStruct(&sPlayer, &sMiniGame, const_cast<char*>("Player"));
+    bSuccess = m_pRes->GetStructFromStruct(&sStruct, &sMiniGame, const_cast<char*>("Player"));
     if (bSuccess == 0)
         return 0;
-    bSuccess = m_pRes->GetList(&list, &sPlayer, const_cast<char*>("Models"));
+    bSuccess = m_pRes->GetList(&list, &sStruct, const_cast<char*>("Models"));
     if (bSuccess == 0)
         return 0;
     nModels = m_pRes->GetListCount(&list);
     for (i = 0; i < nModels; i++)
     {
-        CResStruct sModel;
         m_pRes->GetListElement(&sModel, &list, i);
         resTemp = m_pRes->ReadFieldCResRef(&sModel, const_cast<char*>("Model"), bSuccess, CResRef(""));
         if (resTemp.IsValid() == 0)
@@ -1413,7 +1418,7 @@ int CSWMiniGame::Load()
     if (models.m_count == 0)
         return 0;
 
-    resTemp = m_pRes->ReadFieldCResRef(&sPlayer, const_cast<char*>("Track"), bSuccess, CResRef(""));
+    resTemp = m_pRes->ReadFieldCResRef(&sStruct, const_cast<char*>("Track"), bSuccess, CResRef(""));
     if (resTemp.IsValid() == 0)
         return 0;
 
@@ -1421,11 +1426,11 @@ int CSWMiniGame::Load()
     {
         // The camerahook needs a resref of its own; resTemp still holds the track.
         CResRef resCameraHook;
-        resCameraHook = m_pRes->ReadFieldCResRef(&sPlayer, const_cast<char*>("Camera"), bSuccess, CResRef(""));
+        resCameraHook = m_pRes->ReadFieldCResRef(&sStruct, const_cast<char*>("Camera"), bSuccess, CResRef(""));
         unsigned char nCameraRotate;
         if (resCameraHook.IsValid() == 0)
             return 0;
-        nCameraRotate = m_pRes->ReadFieldBYTE(&sPlayer, const_cast<char*>("CameraRotate"), bSuccess, 0);
+        nCameraRotate = m_pRes->ReadFieldBYTE(&sStruct, const_cast<char*>("CameraRotate"), bSuccess, 0);
         pPlayer = SetPlayer(models, flags, resTemp, resCameraHook, nCameraRotate);
     }
     else
@@ -1436,21 +1441,21 @@ int CSWMiniGame::Load()
     flags.SetSize(0);
     if (pPlayer == 0)
         return 0;
-    pPlayer->Load(m_pRes, &sPlayer);
+    pPlayer->Load(m_pRes, &sStruct);
 
     // Everything from here on is optional: a failed lookup just skips its block.
-    bSuccess = m_pRes->GetStructFromStruct(&sMouse, &sMiniGame, const_cast<char*>("Mouse"));
+    bSuccess = m_pRes->GetStructFromStruct(&sStruct, &sMiniGame, const_cast<char*>("Mouse"));
     if (bSuccess != 0)
     {
-        nValue = m_pRes->ReadFieldDWORD(&sMouse, const_cast<char*>("AxisX"), bSuccess, 0);
+        nValue = m_pRes->ReadFieldDWORD(&sStruct, const_cast<char*>("AxisX"), bSuccess, 0);
         if (nValue <= 3)
             m_mouseAxisX = nValue;
-        nValue = m_pRes->ReadFieldDWORD(&sMouse, const_cast<char*>("AxisY"), bSuccess, 0);
+        nValue = m_pRes->ReadFieldDWORD(&sStruct, const_cast<char*>("AxisY"), bSuccess, 0);
         if (nValue <= 3)
             m_mouseAxisY = nValue;
-        if (m_pRes->ReadFieldBYTE(&sMouse, const_cast<char*>("FlipAxisX"), bSuccess, 0) != 0)
+        if (m_pRes->ReadFieldBYTE(&sStruct, const_cast<char*>("FlipAxisX"), bSuccess, 0) != 0)
             m_mouseAxisX = -m_mouseAxisX;
-        if (m_pRes->ReadFieldBYTE(&sMouse, const_cast<char*>("FlipAxisY"), bSuccess, 0) != 0)
+        if (m_pRes->ReadFieldBYTE(&sStruct, const_cast<char*>("FlipAxisY"), bSuccess, 0) != 0)
             m_mouseAxisY = -m_mouseAxisY;
     }
 
@@ -1460,20 +1465,15 @@ int CSWMiniGame::Load()
         nEnemies = m_pRes->GetListCount(&list);
         for (i = 0; i < nEnemies; i++)
         {
-            CResStruct sEnemy;
-            CResList enemyModels;
-            int nEnemyModels;
-            CSWMiniEnemy* pEnemy;
-            bSuccess = m_pRes->GetListElement(&sEnemy, &list, i);
+            bSuccess = m_pRes->GetListElement(&sStruct, &list, i);
             if (bSuccess == 0)
                 continue;
-            bSuccess = m_pRes->GetList(&enemyModels, &sEnemy, const_cast<char*>("Models"));
+            bSuccess = m_pRes->GetList(&enemyModels, &sStruct, const_cast<char*>("Models"));
             if (bSuccess == 0)
                 continue;
             nEnemyModels = m_pRes->GetListCount(&enemyModels);
             for (j = 0; j < nEnemyModels; j++)
             {
-                CResStruct sModel;
                 m_pRes->GetListElement(&sModel, &enemyModels, j);
                 resTemp = m_pRes->ReadFieldCResRef(&sModel, const_cast<char*>("Model"), bSuccess, CResRef(""));
                 if (resTemp.IsValid() != 0)
@@ -1484,7 +1484,7 @@ int CSWMiniGame::Load()
             }
             if (models.m_count == 0)
                 continue;
-            resTemp = m_pRes->ReadFieldCResRef(&sEnemy, const_cast<char*>("Track"), bSuccess, CResRef(""));
+            resTemp = m_pRes->ReadFieldCResRef(&sStruct, const_cast<char*>("Track"), bSuccess, CResRef(""));
             if (resTemp.IsValid() == 0)
             {
                 models.SetSize(0);
@@ -1494,7 +1494,7 @@ int CSWMiniGame::Load()
             pEnemy = AddEnemy(models, flags, resTemp);
             models.SetSize(0);
             flags.SetSize(0);
-            pEnemy->Load(m_pRes, &sEnemy);
+            pEnemy->Load(m_pRes, &sStruct);
         }
     }
 
@@ -1504,12 +1504,10 @@ int CSWMiniGame::Load()
         nObstacles = m_pRes->GetListCount(&list);
         for (i = 0; i < nObstacles; i++)
         {
-            CResStruct sObstacle;
-            CSWMiniGameObject* pObject;
-            bSuccess = m_pRes->GetListElement(&sObstacle, &list, i);
+            bSuccess = m_pRes->GetListElement(&sStruct, &list, i);
             if (bSuccess != 0)
             {
-                resTemp = m_pRes->ReadFieldCResRef(&sObstacle, const_cast<char*>("Name"), bSuccess, CResRef(""));
+                resTemp = m_pRes->ReadFieldCResRef(&sStruct, const_cast<char*>("Name"), bSuccess, CResRef(""));
                 if (resTemp.IsValid() == 0)
                     continue;
                 resTemp.CopyToString(sName);
@@ -1518,7 +1516,7 @@ int CSWMiniGame::Load()
                 pObject =
                     g_pAppManager->m_pClientExoApp->GetMGOArray()->GetMiniGameObjectByName(sName);
                 if (pObject != 0)
-                    static_cast<CSWMGObstacle*>(pObject)->Load(m_pRes, &sObstacle);
+                    static_cast<CSWMGObstacle*>(pObject)->Load(m_pRes, &sStruct);
             }
         }
     }

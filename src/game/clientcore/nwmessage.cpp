@@ -76,16 +76,15 @@ unsigned char CSWMessage::ReadBit(unsigned char nBit)
 uint64_ll_t CSWMessage::ReadBits(int nBits)
 {
     uint64_ll_t nValue = 0;
+    int i;
 
-    if (nBits > 0) {
-        do {
-            nValue = (nValue << 1) | (ReadBit(m_nReadBitIndex) & 1);
-            m_nReadBitIndex++;
-            if (m_nReadBitIndex == 8) {
-                m_nReadFragmentsPos++;
-                m_nReadBitIndex = 0;
-            }
-        } while (--nBits != 0);
+    for (i = 0; i < nBits; i++) {
+        nValue = (nValue << 1) | (ReadBit(m_nReadBitIndex) & 1);
+        m_nReadBitIndex++;
+        if (m_nReadBitIndex == 8) {
+            m_nReadFragmentsPos++;
+            m_nReadBitIndex = 0;
+        }
     }
 
     return nValue;
@@ -120,7 +119,7 @@ void CSWMessage::WriteUnsigned(uint64_ll_t nValue, int nBits)
 
     if (nBits == 64) {
         WriteDWORD64(nValue, nBits);
-        return;
+        nBits -= 64;
     }
 
     while (nBits >= 32) {
@@ -255,8 +254,8 @@ uint64_ll_t CSWMessage::ReadUnsigned(int nBits)
         nBits -= 16;
     }
     while (nBits >= 8) {
-        if (m_nReadMessagePos >= m_nReadMessageSize) {
-            m_nReadMessagePos += 1;
+        if (m_nReadMessagePos + sizeof(unsigned char) > m_nReadMessageSize) {
+            m_nReadMessagePos += sizeof(unsigned char);
             return 0;
         }
         nValue = (nValue << 8) | ReadBYTE(nBits);
@@ -322,12 +321,12 @@ unsigned char CSWMessage::ReadBYTE(int a)
     K2_UNUSED(a);
     unsigned char nValue;
 
-    if (m_nReadMessagePos < m_nReadMessageSize)
-        nValue = m_pReadMessage[m_nReadMessagePos];
-    else
+    if (m_nReadMessagePos + sizeof(unsigned char) > m_nReadMessageSize)
         nValue = 0;
+    else
+        nValue = m_pReadMessage[m_nReadMessagePos];
 
-    m_nReadMessagePos += 1;
+    m_nReadMessagePos += sizeof(unsigned char);
     return nValue;
 }
 
@@ -339,24 +338,22 @@ long long CSWMessage::ReadSigned(int nBits)
     unsigned char bNegative = static_cast<unsigned char>(ReadBits(1));
     long long nValue = ReadUnsigned(nBits - 1);
     if (bNegative) {
+        nValue = -nValue;
         if (nValue == 0)
             return -0x7fffffffffffffffLL - 1;
-        return -nValue;
     }
-
     return nValue;
 }
 
 int CSWMessage::ReadBOOL()
 {
-    int nValue;
+    if (m_nReadMessagePos + sizeof(int) > m_nReadMessageSize) {
+        m_nReadMessagePos += sizeof(int);
+        return 0;
+    }
 
-    if (m_nReadMessagePos + sizeof(nValue) <= m_nReadMessageSize)
-        nValue = *reinterpret_cast<int*>(&m_pReadMessage[m_nReadMessagePos]);
-    else
-        nValue = 0;
-
-    m_nReadMessagePos += sizeof(nValue);
+    int nValue = *reinterpret_cast<int*>(&m_pReadMessage[m_nReadMessagePos]);
+    m_nReadMessagePos += 4;
     return nValue;
 }
 
@@ -365,12 +362,12 @@ char CSWMessage::ReadCHAR(int a)
     K2_UNUSED(a);
     char nValue;
 
-    if (m_nReadMessagePos < m_nReadMessageSize)
-        nValue = m_pReadMessage[m_nReadMessagePos];
-    else
+    if (m_nReadMessagePos + sizeof(char) > m_nReadMessageSize)
         nValue = 0;
+    else
+        nValue = m_pReadMessage[m_nReadMessagePos];
 
-    m_nReadMessagePos += 1;
+    m_nReadMessagePos += sizeof(char);
     return nValue;
 }
 
@@ -391,12 +388,14 @@ short CSWMessage::ReadSHORT(int nBits)
 int CSWMessage::ReadINT(int nBits)
 {
     K2_UNUSED(nBits);
+    int nValue;
+
     if (m_nReadMessagePos + sizeof(int) > m_nReadMessageSize) {
         m_nReadMessagePos += sizeof(int);
         return 0;
     }
 
-    int nValue = *reinterpret_cast<int*>(&m_pReadMessage[m_nReadMessagePos]);
+    nValue = *reinterpret_cast<int*>(&m_pReadMessage[m_nReadMessagePos]);
     m_nReadMessagePos += sizeof(int);
     ByteSwap(&nValue);
     return nValue;
@@ -467,7 +466,8 @@ double CSWMessage::ReadDOUBLE(double scale, int nBits)
         return 0.0;
     }
 
-    double fValue = *reinterpret_cast<double*>(&m_pReadMessage[m_nReadMessagePos]);
+    double fValue;
+    memcpy(&fValue, &m_pReadMessage[m_nReadMessagePos], sizeof(double));
     m_nReadMessagePos += sizeof(double);
     ByteSwap(&fValue);
     return fValue;
@@ -481,7 +481,8 @@ double CSWMessage::ReadDOUBLE(double lo, double hi, int nBits)
         return 0.0;
     }
 
-    double fValue = *reinterpret_cast<double*>(&m_pReadMessage[m_nReadMessagePos]);
+    double fValue;
+    memcpy(&fValue, &m_pReadMessage[m_nReadMessagePos], sizeof(double));
     m_nReadMessagePos += sizeof(double);
     ByteSwap(&fValue);
     return fValue;
@@ -735,8 +736,6 @@ int CSWMessage::GetWriteMessage(unsigned char** ppBuffer, unsigned int* pnSize)
 
 CSWCCMessageData::CSWCCMessageData() : m_nType(0)
 {
-    __builtin_memset(static_cast<void*>(&m_integers), 0,
-                     sizeof(m_integers) + sizeof(m_floats) + sizeof(m_strings) + sizeof(m_objectIds));
 }
 
 int CSWCCMessageData::GetInteger(int index)

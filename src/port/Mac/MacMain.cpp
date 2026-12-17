@@ -59,9 +59,6 @@ static bool  s_bAutoRunTouchMoved;
 static int64_ll_t s_nPrimaryTouchId = -1;
 #endif
 
-static const char* const s_apszLanguageFolders[7] = {
-    "French", "German", "Italian", "English", "English", "English", "Spanish"
-};
 
 #if !KOTOR1
 static void MakeOverridePath(char* pszUnusedBuffer, uint64_t nUnusedSize,
@@ -84,14 +81,17 @@ bool IosIsIphone(int& nScreenWidth, int& nScreenHeight)
 }
 #endif
 
-// The localized asset folder for the current language. ASL language ids start at 3 (English), so the
-// table index is nLanguage - 3; anything outside 3..9 falls back to English.
+// The localized asset folder for the current language: French, German, Italian and Spanish (ASL
+// language ids 3, 4, 5 and 9) have their own; every other id falls back to English.
 const char* GetLocalizationFolderName()
 {
-    int nIndex = ASL::GetLanguage() - 3;
-    if (static_cast<unsigned int>(nIndex) <= 6)
-        return s_apszLanguageFolders[nIndex];
-    return "English";
+    switch (ASL::GetLanguage()) {
+    case 3: return "French";
+    case 4: return "German";
+    case 5: return "Italian";
+    case 9: return "Spanish";
+    default: return "English";
+    }
 }
 
 #if !KOTOR1

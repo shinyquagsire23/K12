@@ -1810,7 +1810,7 @@ void CSWGuiMainMenu::OnPanelAdded()
         CExoString sSave;
         CExoString sName;
         bool bFound = FindNewestSaveGame(sSave, sName);
-        m_btnContinue.m_tail.bVisible = bFound;
+        m_btnContinue.SetVisible(bFound);
         if (bFound)
             SetActiveControl(&m_btnContinue, 0);
         else
@@ -1837,7 +1837,7 @@ void CSWGuiMainMenu::OnPanelAdded()
         }
         if (m_bShowExit == 0)
         {
-            m_btnExit.m_tail.bVisible = 0;
+            m_btnExit.SetVisible(0);
             m_btnGPlay.SetMoveToControl(0, &m_btnOptions);
             m_btnOptions.SetMoveToControl(2, &m_btnGPlay);
             m_btnGPlay.SetExtent(m_btnExit.m_extent);
@@ -2069,7 +2069,7 @@ void CSWGuiMainMenu::PopulateModules()
         }
 
         bool bAdvance;
-        if (nIdxA < nCountA)
+        if (!(nIdxA >= nCountA))
         {
             sB = aModsA.m_pArray[nIdxA];
             if (sB.Find(CExoString("_s.rim"), 0) != -1)

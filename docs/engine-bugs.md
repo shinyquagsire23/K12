@@ -2349,9 +2349,10 @@ Reproduced by our source unless marked. None has a `K2_FIX_ENGINE_BUGS` arm yet.
   dereferenced at +0x28. Latent if every registered gob owns a container. ⚠ Ours skips the gob.
 - **`GetDamageBonusString`** (0x370b6c): the negative-modifier arm drops the accumulated string
   (harmless: it is still "" there).
-- **`CExoSoundInternal::Initialize`** (0x7d1fc8..0x7d1fd8): a NULL source in `m_lPlaying` makes the
-  reap loop spin forever (a degenerate self-branch). ⚠ Ours dereferences the NULL instead; it cannot
-  happen in practice.
+- **`CExoSoundInternal::Initialize`** (0x7d1fc8..0x7d1fd8) and **`StopAllOneShots`**: a NULL source in
+  `m_lPlaying` makes the reap / stop loop spin forever (a degenerate self-branch). Ours reproduces it
+  (v3035); a side-effect-free endless loop is UB, so `K2_FIX_ENGINE_BUGS` steps past the NULL entry
+  with `GetNext`. Cannot happen in practice.
 
 ## v2106 note read — original-game bugs reported (orig addresses; details in `docs/prep/orignote_v2106_{a,b,c}.md`)
 
@@ -5264,3 +5265,49 @@ code-identical) unless it says otherwise.
   with the rounding form.
 - **Fixed under `K2_FIX_ENGINE_BUGS`:** the truncating form is compiled only for `KOTOR1` on 32-bit ARM
   without `K2_FIX_ENGINE_BUGS` (the matching lane); every host build rounds.
+
+## `CSWGuiMainInterface::ShowActionQueue` — the combat-background loop runs one label past its array (K2, v3027)
+
+- **Where:** `ShowActionQueue(int)` shows / hides the action-queue widgets. K1 has three `LBL_COMBATBG` labels and
+  writes `m_lblCombatBg[0..2]`; K2 dropped one (`m_lblCombatBg[2]`, then `m_actionQueueHilight`: the K2 armv7
+  constructor builds two `CSWGuiLabel`s at 0x68d4 and a `CSWGuiLabelHilight` at 0x6b84) and kept the bound: the K2
+  armv7 image's loop compares against `3 * sizeof(CSWGuiLabel)` (`cmp r2, #0x408` from `this + 0x6930`) and has no
+  separate store to the highlight. The third pass lands on the `CSWGuiLabel` base of the next member.
+- **Impact:** none: the highlight label gets the visibility the K1 code gave its third background label, which is
+  what the K2 panel wants. The index is out of bounds in the language, though.
+- **Confirmation:** `ShowActionQueue` is MATCH in all four lanes of both games with the 3-pass loop (v3027; arm64
+  -O2 unrolls the loop and cannot tell, K2 armv7 -Oz keeps it).
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** the loop runs over the two labels and the highlight's flag is stored by
+  name (the same three stores).
+
+## `CSWCLevelUpStats::SetSkillRankBase` — the ability modifier is uninitialised for a key ability outside STR .. CHA (K1 + K2, v3029)
+
+- **Where:** `SetSkillRankBase(unsigned short nSkill, char cRank)` recomputes the displayed rank as base + the key
+  ability's modifier with a `switch` over `g_pRules->m_paSkills[nSkill].m_nKeyAbility` that has six cases and no
+  default; the modifier local is declared without an initialiser. Both arm64 images and both armv7 images keep a
+  branch-only block for the default path and add whatever the register holds (arm64: the raw key-ability id, the
+  value the `cmp w11, #5` was made on).
+- **Impact:** none with the shipped `skills.2da` (every `keyability` is STR .. CHA). A modded row with another value
+  gives a rank off by an arbitrary amount on the level-up screen. The out-of-line twin
+  `CSWCCreatureStats::GetSkillModifier` returns 0 for the same case.
+- **Confirmation:** `SetSkillRankBase` is MATCH in all four lanes of both games with the uninitialised local (v3029;
+  an initialised `int` and a zero-initialised `signed char` are 18 / 10 / 8 / 2 and 12 / 2 / 10 / 2 lines off).
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** the modifier starts at 0, as `GetSkillModifier`'s default returns.
+
+## `AddGenericControllerSingle` — the controller kind is uninitialised for a key of 2 or more than 4 values (K1 + K2, v3030)
+
+- **Where:** `AddGenericControllerSingle` (`aurmodelparse.cpp`, the ASCII model parser's single-key controller) names
+  the record's kind with a `switch` over the parsed value count that has cases 1 (float), 3 (vector) and 4
+  (quaternion) and no default, storing into a `NewController` local declared without an initialiser; its two reserved
+  bytes are never written. The two builds of each game disagree on the unset path, which is how it shows: the arm64
+  images build a lookup table with a 0 hole (count 2) and take 0 out of range, the armv7 images merge the default
+  into case 1 (kind 1 for every count other than 3 and 4).
+- **Impact:** none with the shipped ASCII models' controllers this function parses (one, three or four values per
+  key). A hand-written model with a two-value single key gets kind 0 on arm64 and kind 1 on armv7, and the record's
+  reserved bytes are stack leftovers (zero in the shipped code paths: the bytes compile to zero stores of the
+  widened words).
+- **Confirmation:** MATCH in all four lanes of both games with the default-less `switch` and field stores (agent a6,
+  `docs/prep/v3030_agents/controllers.md`; the earlier hand-written table with a 0 default was 63 / 64 / 80 / 106
+  lines off and a different program from the armv7 images).
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** a `default:` arm stores kind 0 (the arm64 images' value) and the reserved
+  bytes are zeroed.

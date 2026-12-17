@@ -985,7 +985,7 @@ inline int Part::GetDefaultOffset64(int nIndex) {
 // offset is stored where the pointer was.
 static void MDLWriteCollect(MDLWriteContext* pCtx, MdlNode* pNode);
 static void MDLWriteNode(MDLWriteContext* pCtx, MdlNode* pNode, unsigned char* pOut,
-                         unsigned int* pnOffset);
+                         uint32_l_t* pnOffset);
 
 // An image offset, stored where a blitted object's pointer was.
 struct MDLImageOffset {
@@ -1010,14 +1010,21 @@ static inline T* MDLImageAt(unsigned char* pOut, T* pSlot)
 // Appends a list's elements at *pnOffset and points the image's copy of the list at them. The
 // image's capacity is set to the count, so the reader sees an exactly sized list.
 template <class T>
-static inline void MDLWriteList(List<T>& image, List<T>& list, unsigned char* pOut,
-                                unsigned int* pnOffset)
+static inline void MDLWriteList(List<T>& list, unsigned char* pOut, uint32_l_t* pnOffset,
+                                List<T>& image)
 {
-    image.m_pData = MDLImageOffset{*pnOffset};
     uint64_t nSize = list.m_count * sizeof(T);
     memcpy(pOut + *pnOffset, list.m_pData, nSize);  // idiom-exempt: a bulk image copy
     image.m_capacity = list.m_count;
     *pnOffset += static_cast<unsigned int>(nSize);
+}
+
+// A member of a blitted object's image: the member's address in an image at offset 0, moved to
+// the object's own offset.
+template <class T>
+static inline T& MDLImageSlot(T& slot, unsigned int nBase)
+{
+    return *reinterpret_cast<T*>(reinterpret_cast<unsigned char*>(&slot) + nBase);
 }
 
 // The image offset an already written object landed at, or 0 when it has not been written.
@@ -1147,7 +1154,7 @@ static void MDLWriteCollect(MDLWriteContext* pCtx, MdlNode* pNode)
 }
 
 // Writes a box tree depth first, each box followed by its first subtree and then its second.
-static void MDLWriteAABBTree(AABB* pBox, unsigned char* pOut, unsigned int* pnOffset)
+static void MDLWriteAABBTree(AABB* pBox, unsigned char* pOut, uint32_l_t* pnOffset)
 {
     __builtin_memcpy(pOut + *pnOffset, pBox, sizeof(AABB));
     unsigned int nBase = *pnOffset;
@@ -1166,7 +1173,7 @@ static void MDLWriteAABBTree(AABB* pBox, unsigned char* pOut, unsigned int* pnOf
 // offsets they were written at, then the child table and every child, the controllers and the
 // floats are written.
 static void MDLWriteNodeParts(MDLWriteContext* pCtx, MdlNode* pNode, unsigned char* pOut,
-                              unsigned int* pnOffset, unsigned int nBase)
+                              uint32_l_t* pnOffset, unsigned int nBase)
 {
     uint64_t nTree = MDLFindOffset(pCtx, pNode->m_pTree);
     MdlNode* pImage = reinterpret_cast<MdlNode*>(pOut + nBase);
@@ -1174,31 +1181,41 @@ static void MDLWriteNodeParts(MDLWriteContext* pCtx, MdlNode* pNode, unsigned ch
     if (pNode->m_pParent)
         pImage->m_pParent = MDLFindOffset(pCtx, reinterpret_cast<void*>(pNode->m_pParent));
 
-    MDLWriteList(pImage->m_listChildren, pNode->m_listChildren, pOut, pnOffset);
+    pImage->m_listChildren.m_pData = MDLImageOffset{*pnOffset};
+    MDLWriteList(pNode->m_listChildren, pOut, pnOffset, pImage->m_listChildren);
     MdlNode** pChildTable = MDLImageAt(pOut, pImage->m_listChildren.m_pData);
     for (int64_t i = 0; i < pNode->m_listChildren.m_count; i++) {
         pChildTable[i] = MDLImageOffset{*pnOffset};
         MDLWriteNode(pCtx, pNode->m_listChildren.m_pData[i], pOut, pnOffset);
     }
 
-    if (pNode->m_listControllers.m_count > 0)
-        MDLWriteList(pImage->m_listControllers, pNode->m_listControllers, pOut, pnOffset);
-    if (pNode->m_listFloats.m_count > 0)
-        MDLWriteList(pImage->m_listFloats, pNode->m_listFloats, pOut, pnOffset);
+    if (pNode->m_listControllers.m_count > 0) {
+        pImage->m_listControllers.m_pData = MDLImageOffset{*pnOffset};
+        MDLWriteList(pNode->m_listControllers, pOut, pnOffset, pImage->m_listControllers);
+    }
+    if (pNode->m_listFloats.m_count > 0) {
+        pImage->m_listFloats.m_pData = MDLImageOffset{*pnOffset};
+        MDLWriteList(pNode->m_listFloats, pOut, pnOffset, pImage->m_listFloats);
+    }
 }
 
 // The tri-mesh tables every mesh kind shares, then the base node's. A mesh with vertices also gets
 // its vertex array and the contents of its index pools; the pool payload offsets go in m_lIndexPoolOffsets,
 // which is resized on the live node to one entry per pool first.
 static void MDLWriteTriMeshParts(MDLWriteContext* pCtx, MdlNodeTriMesh* pMesh, unsigned char* pOut,
-                                 unsigned int* pnOffset, unsigned int nBase)
+                                 uint32_l_t* pnOffset, unsigned int nBase)
 {
     MdlNodeTriMesh* pImage = reinterpret_cast<MdlNodeTriMesh*>(pOut + nBase);
-    if (pMesh->m_faces.m_count > 0)
-        MDLWriteList(pImage->m_faces, pMesh->m_faces, pOut, pnOffset);
-    if (pMesh->m_lLeftOverFaces.m_count > 0)
-        MDLWriteList(pImage->m_lLeftOverFaces, pMesh->m_lLeftOverFaces, pOut, pnOffset);
-    MDLWriteList(pImage->m_lVertexIndicesCount, pMesh->m_lVertexIndicesCount, pOut, pnOffset);
+    if (pMesh->m_faces.m_count > 0) {
+        pImage->m_faces.m_pData = MDLImageOffset{*pnOffset};
+        MDLWriteList(pMesh->m_faces, pOut, pnOffset, pImage->m_faces);
+    }
+    if (pMesh->m_lLeftOverFaces.m_count > 0) {
+        pImage->m_lLeftOverFaces.m_pData = MDLImageOffset{*pnOffset};
+        MDLWriteList(pMesh->m_lLeftOverFaces, pOut, pnOffset, pImage->m_lLeftOverFaces);
+    }
+    pImage->m_lVertexIndicesCount.m_pData = MDLImageOffset{*pnOffset};
+    MDLWriteList(pMesh->m_lVertexIndicesCount, pOut, pnOffset, pImage->m_lVertexIndicesCount);
     pImage->m_lVertexIndices.m_pData = 0;
 
     if (pImage->m_nVertexCount != 0) {
@@ -1209,8 +1226,10 @@ static void MDLWriteTriMeshParts(MDLWriteContext* pCtx, MdlNodeTriMesh* pMesh, u
 
         pMesh->m_lIndexPoolOffsets.SetSize(pMesh->m_lIndexPools.m_count);
         __builtin_memcpy(static_cast<void*>(&pImage->m_lIndexPoolOffsets), &pMesh->m_lIndexPoolOffsets, sizeof(pImage->m_lIndexPoolOffsets));
-        MDLWriteList(pImage->m_lIndexPoolOffsets, pMesh->m_lIndexPoolOffsets, pOut, pnOffset);
-        MDLWriteList(pImage->m_lIndexPools, pMesh->m_lIndexPools, pOut, pnOffset);
+        pImage->m_lIndexPoolOffsets.m_pData = MDLImageOffset{*pnOffset};
+        MDLWriteList(pMesh->m_lIndexPoolOffsets, pOut, pnOffset, pImage->m_lIndexPoolOffsets);
+        pImage->m_lIndexPools.m_pData = MDLImageOffset{*pnOffset};
+        MDLWriteList(pMesh->m_lIndexPools, pOut, pnOffset, pImage->m_lIndexPools);
 
         // Each pool's payload offset is stored pointer-wide into the 4-byte table (4 bytes in the
         // 32-bit images, 8 on 64-bit), so on 64-bit every entry spills over the next one and the last
@@ -1244,7 +1263,7 @@ static void MDLWriteTriMeshParts(MDLWriteContext* pCtx, MdlNodeTriMesh* pMesh, u
 // kind's own arrays and then the shared tri-mesh and base-node tables.
 // EFFECTIVE: the guarded list writes order an independent zero-extend and add the other way round.
 static void MDLWriteNode(MDLWriteContext* pCtx, MdlNode* pNode, unsigned char* pOut,
-                         unsigned int* pnOffset)
+                         uint32_l_t* pnOffset)
 {
     MDLNodeLink* pLink = new MDLNodeLink;
     pLink->m_pObject = pNode;
@@ -1266,12 +1285,18 @@ static void MDLWriteNode(MDLWriteContext* pCtx, MdlNode* pNode, unsigned char* p
         __builtin_memcpy(pOut + *pnOffset, pNode, sizeof(MdlNodeAnimMesh));
         unsigned int nBase = *pnOffset;
         *pnOffset += sizeof(MdlNodeAnimMesh);
-        if (pAnim->m_lAnimVerts.m_count > 0)
-            MDLWriteList(MDLImage<MdlNodeAnimMesh>(pOut, nBase)->m_lAnimVerts, pAnim->m_lAnimVerts, pOut, pnOffset);
-        if (pAnim->m_lAnimTVerts.m_count > 0)
-            MDLWriteList(MDLImage<MdlNodeAnimMesh>(pOut, nBase)->m_lAnimTVerts, pAnim->m_lAnimTVerts, pOut, pnOffset);
-        if (pAnim->m_lAnimNormals.m_count > 0)
-            MDLWriteList(MDLImage<MdlNodeAnimMesh>(pOut, nBase)->m_lAnimNormals, pAnim->m_lAnimNormals, pOut, pnOffset);
+        if (pAnim->m_lAnimVerts.m_count > 0) {
+            MDLImage<MdlNodeAnimMesh>(pOut, nBase)->m_lAnimVerts.m_pData = MDLImageOffset{*pnOffset};
+            MDLWriteList(pAnim->m_lAnimVerts, pOut, pnOffset, MDLImage<MdlNodeAnimMesh>(pOut, nBase)->m_lAnimVerts);
+        }
+        if (pAnim->m_lAnimTVerts.m_count > 0) {
+            MDLImage<MdlNodeAnimMesh>(pOut, nBase)->m_lAnimTVerts.m_pData = MDLImageOffset{*pnOffset};
+            MDLWriteList(pAnim->m_lAnimTVerts, pOut, pnOffset, MDLImage<MdlNodeAnimMesh>(pOut, nBase)->m_lAnimTVerts);
+        }
+        if (pAnim->m_lAnimNormals.m_count > 0) {
+            MDLImage<MdlNodeAnimMesh>(pOut, nBase)->m_lAnimNormals.m_pData = MDLImageOffset{*pnOffset};
+            MDLWriteList(pAnim->m_lAnimNormals, pOut, pnOffset, MDLImage<MdlNodeAnimMesh>(pOut, nBase)->m_lAnimNormals);
+        }
         if (pAnim->m_paVertexFrames) {
             MDLImage<MdlNodeAnimMesh>(pOut, nBase)->m_paVertexFrames = MDLImageOffset{*pnOffset};
             memcpy(pOut + *pnOffset, pAnim->m_paVertexFrames,  // idiom-exempt: a bulk image copy
@@ -1300,7 +1325,8 @@ static void MDLWriteNode(MDLWriteContext* pCtx, MdlNode* pNode, unsigned char* p
         __builtin_memcpy(pOut + *pnOffset, pNode, sizeof(MdlNodeDanglyMesh));
         unsigned int nBase = *pnOffset;
         *pnOffset += sizeof(MdlNodeDanglyMesh);
-        MDLWriteList(MDLImage<MdlNodeDanglyMesh>(pOut, nBase)->m_lConstraints, pDangly->m_lConstraints, pOut, pnOffset);
+        MDLImage<MdlNodeDanglyMesh>(pOut, nBase)->m_lConstraints.m_pData = MDLImageOffset{*pnOffset};
+        MDLWriteList(pDangly->m_lConstraints, pOut, pnOffset, MDLImage<MdlNodeDanglyMesh>(pOut, nBase)->m_lConstraints);
         MDLImage<MdlNodeDanglyMesh>(pOut, nBase)->m_pVertexSource = MDLImageOffset{*pnOffset};
         memcpy(pOut + *pnOffset, pDangly->m_pVertexSource,  // idiom-exempt: a bulk image copy
                static_cast<short>(pDangly->m_nVertexCount) * sizeof(Vector3));
@@ -1317,7 +1343,8 @@ static void MDLWriteNode(MDLWriteContext* pCtx, MdlNode* pNode, unsigned char* p
         unsigned int nBase = *pnOffset;
         *pnOffset += sizeof(MdlNodeLight);
         if (pLight->m_lFlareNames.m_count > 0) {
-            MDLWriteList(MDLImage<MdlNodeLight>(pOut, nBase)->m_lFlareNames, pLight->m_lFlareNames, pOut, pnOffset);
+            MDLImage<MdlNodeLight>(pOut, nBase)->m_lFlareNames.m_pData = MDLImageOffset{*pnOffset};
+            MDLWriteList(pLight->m_lFlareNames, pOut, pnOffset, MDLImage<MdlNodeLight>(pOut, nBase)->m_lFlareNames);
             char** pNameTable = static_cast<char**>(ImageAddress(
                 reinterpret_cast<uint64_t>(MDLImage<MdlNodeLight>(pOut, nBase)->m_lFlareNames.m_pData), pOut));
             for (int64_t i = 0; i < pLight->m_lFlareNames.m_count; i++) {
@@ -1333,12 +1360,18 @@ static void MDLWriteNode(MDLWriteContext* pCtx, MdlNode* pNode, unsigned char* p
             MDLImage<MdlNodeLight>(pOut, nBase)->m_lFlareTextures.m_count = 0;
             MDLImage<MdlNodeLight>(pOut, nBase)->m_lFlareTextures.m_capacity = 0;
         }
-        if (pLight->m_lFlareSizes.m_count > 0)
-            MDLWriteList(MDLImage<MdlNodeLight>(pOut, nBase)->m_lFlareSizes, pLight->m_lFlareSizes, pOut, pnOffset);
-        if (pLight->m_lFlarePositions.m_count > 0)
-            MDLWriteList(MDLImage<MdlNodeLight>(pOut, nBase)->m_lFlarePositions, pLight->m_lFlarePositions, pOut, pnOffset);
-        if (pLight->m_lFlareColourShifts.m_count > 0)
-            MDLWriteList(MDLImage<MdlNodeLight>(pOut, nBase)->m_lFlareColourShifts, pLight->m_lFlareColourShifts, pOut, pnOffset);
+        if (pLight->m_lFlareSizes.m_count > 0) {
+            MDLImage<MdlNodeLight>(pOut, nBase)->m_lFlareSizes.m_pData = MDLImageOffset{*pnOffset};
+            MDLWriteList(pLight->m_lFlareSizes, pOut, pnOffset, MDLImage<MdlNodeLight>(pOut, nBase)->m_lFlareSizes);
+        }
+        if (pLight->m_lFlarePositions.m_count > 0) {
+            MDLImage<MdlNodeLight>(pOut, nBase)->m_lFlarePositions.m_pData = MDLImageOffset{*pnOffset};
+            MDLWriteList(pLight->m_lFlarePositions, pOut, pnOffset, MDLImage<MdlNodeLight>(pOut, nBase)->m_lFlarePositions);
+        }
+        if (pLight->m_lFlareColourShifts.m_count > 0) {
+            MDLImage<MdlNodeLight>(pOut, nBase)->m_lFlareColourShifts.m_pData = MDLImageOffset{*pnOffset};
+            MDLWriteList(pLight->m_lFlareColourShifts, pOut, pnOffset, MDLImage<MdlNodeLight>(pOut, nBase)->m_lFlareColourShifts);
+        }
         MDLWriteNodeParts(pCtx, pNode, pOut, pnOffset, nBase);
     } else if (pNode->m_nFlags == MdlNode::MDLNODE_REFERENCE_ID) {
         __builtin_memcpy(pOut + *pnOffset, pNode, sizeof(MdlNodeReference));
@@ -1354,9 +1387,12 @@ static void MDLWriteNode(MDLWriteContext* pCtx, MdlNode* pNode, unsigned char* p
         memcpy(pOut + *pnOffset, pSkin->m_paBoneMap,  // idiom-exempt: a bulk image copy
                pSkin->m_nBoneCount * sizeof(float));
         *pnOffset += pSkin->m_nBoneCount * sizeof(float);
-        MDLWriteList(MDLImage<MdlNodeSkin>(pOut, nBase)->m_lQBoneRefInv, pSkin->m_lQBoneRefInv, pOut, pnOffset);
-        MDLWriteList(MDLImage<MdlNodeSkin>(pOut, nBase)->m_lTBoneRefInv, pSkin->m_lTBoneRefInv, pOut, pnOffset);
-        MDLWriteList(MDLImage<MdlNodeSkin>(pOut, nBase)->m_lBoneConstantIndices, pSkin->m_lBoneConstantIndices, pOut, pnOffset);
+        MDLImage<MdlNodeSkin>(pOut, nBase)->m_lQBoneRefInv.m_pData = MDLImageOffset{*pnOffset};
+        MDLWriteList(pSkin->m_lQBoneRefInv, pOut, pnOffset, MDLImage<MdlNodeSkin>(pOut, nBase)->m_lQBoneRefInv);
+        MDLImage<MdlNodeSkin>(pOut, nBase)->m_lTBoneRefInv.m_pData = MDLImageOffset{*pnOffset};
+        MDLWriteList(pSkin->m_lTBoneRefInv, pOut, pnOffset, MDLImage<MdlNodeSkin>(pOut, nBase)->m_lTBoneRefInv);
+        MDLImage<MdlNodeSkin>(pOut, nBase)->m_lBoneConstantIndices.m_pData = MDLImageOffset{*pnOffset};
+        MDLWriteList(pSkin->m_lBoneConstantIndices, pOut, pnOffset, MDLImage<MdlNodeSkin>(pOut, nBase)->m_lBoneConstantIndices);
         MDLWriteTriMeshParts(pCtx, pSkin, pOut, pnOffset, nBase);
     } else if (pNode->m_nFlags == MdlNode::MDLNODE_TRIGGER_ID) {
         __builtin_memcpy(pOut + *pnOffset, pNode, sizeof(MdlNode));
@@ -1396,6 +1432,11 @@ bool IODispatcher::Write(MaxTree* pTree, SDL_RWops* pFile, SDL_RWops* pOut) {
 bool IODispatcher::Write(MaxTree* pTree, FILE* pFile, FILE* pOut) {
     int64_t i;
 #endif
+    uint32_l_t nOffset;
+#if KOTOR1
+    unsigned int nSize;
+    uint64_t nZero;
+#endif
     MDLWriteContext ctx;
 
 #ifdef _MSC_VER
@@ -1407,35 +1448,38 @@ bool IODispatcher::Write(MaxTree* pTree, FILE* pFile, FILE* pOut) {
 
     unsigned char* pMdlBuf;
     unsigned char* pMdxBuf;
-    unsigned int nOffset;
     MDLNodeLink* pModelLink;
     Model* pImage;
     unsigned char* pPool;
     Model* pModel;
+    int nAnimations;
+    int nStrings;
+    Animation** pAnimTable;
+    Animation* pAnimImage0;
 #if KOTOR1
-    unsigned int nSize;
-#endif
-    uint64_t nZero = 0;
-#if KOTOR1
+    nZero = 0;
     SDL_RWwrite(pFile, &nZero, sizeof(nZero), 1);
 #else
+    uint64_t nZero = 0;
     fwrite(&nZero, sizeof(nZero), 1, pFile);
 #endif
 
     pModel = pTree->AsModel();
 
-    ctx.m_nMdxSize = ctx.m_nMdxSize + pModel->m_nPoolSize;
-    int nAnimations = pModel->m_animations.m_count;
-    ctx.m_nMdlSize = ctx.m_nMdlSize + nAnimations * sizeof(Animation*) + sizeof(Model);
+    ctx.m_nMdlSize += sizeof(Model);
+    ctx.m_nMdxSize += pModel->m_nPoolSize;
+    nAnimations = pModel->m_animations.m_count;
+    ctx.m_nMdlSize += nAnimations * sizeof(Animation*);
 
-    for (i = 0; i < nAnimations; i++) {
-        Animation* pAnim = pModel->m_animations.m_pData[i];
+    for (int j = 0; j < nAnimations; j++) {
+        Animation* pAnim = pModel->m_animations.m_pData[j];
         ctx.m_nMdlSize = ctx.m_nMdlSize + pAnim->m_events.m_count * sizeof(AurKey<char[32]>) + sizeof(Animation);
         MDLWriteCollect(&ctx, pAnim->m_pMdlNode);
     }
 
-    ctx.m_nMdlSize = ctx.m_nMdlSize + pModel->m_listStrings.m_count * sizeof(char*);
-    for (i = 0; i < pModel->m_listStrings.m_count; i++)
+    nStrings = pModel->m_listStrings.m_count;
+    ctx.m_nMdlSize = ctx.m_nMdlSize + nStrings * sizeof(char*);
+    for (i = 0; i < nStrings; i++)
         ctx.m_nMdlSize = ctx.m_nMdlSize
                        + static_cast<unsigned int>(strlen(pModel->m_listStrings.m_pData[i])) + 1;
 
@@ -1474,56 +1518,52 @@ bool IODispatcher::Write(MaxTree* pTree, FILE* pFile, FILE* pOut) {
 
     pPool = static_cast<unsigned char*>(GLRender::LockPool(pModel->m_nPool, 0, 0, 8));
     pImage->m_nPool = 0;
-    memcpy(pMdxBuf, pPool, static_cast<unsigned int>(pModel->m_nPoolSize));  // idiom-exempt: a runtime byte count
+    __builtin_memcpy(pMdxBuf, pPool, static_cast<unsigned int>(pModel->m_nPoolSize));  // idiom-exempt: a runtime byte count
     GLRender::UnlockPool(pModel->m_nPool);
 
     pImage->m_listStrings.m_pData = MDLImageOffset{nOffset};
-    memcpy(pMdlBuf + nOffset, pModel->m_listStrings.m_pData,
-           static_cast<uint64_t>(pModel->m_listStrings.m_count) * sizeof(char*));
-    nOffset = nOffset + static_cast<unsigned int>(pModel->m_listStrings.m_count) * sizeof(char*);
-    pImage->m_listStrings.m_capacity = pModel->m_listStrings.m_count;
+    MDLWriteList(pModel->m_listStrings, pMdlBuf, &nOffset, pImage->m_listStrings);
     for (i = 0; i < pModel->m_listStrings.m_count; i++) {
-        MDLImageAt(pMdlBuf, pImage->m_listStrings.m_pData)[i] = MDLImageOffset{nOffset};
-        strcpy(reinterpret_cast<char*>(pMdlBuf + nOffset), pModel->m_listStrings.m_pData[i]);
-        nOffset = nOffset + static_cast<unsigned int>(strlen(pModel->m_listStrings.m_pData[i])) + 1;
+        unsigned int nAt = nOffset;
+        MDLImageAt(pMdlBuf, pImage->m_listStrings.m_pData)[i] = MDLImageOffset{nAt};
+        strcpy(reinterpret_cast<char*>(pMdlBuf + nAt), pModel->m_listStrings.m_pData[i]);
+        nOffset = nAt + static_cast<unsigned int>(strlen(pModel->m_listStrings.m_pData[i])) + 1;
     }
 
     pImage->m_animations.m_pData = MDLImageOffset{nOffset};
-    memcpy(pMdlBuf + nOffset, pModel->m_animations.m_pData,
-           static_cast<uint64_t>(pModel->m_animations.m_count) * sizeof(Animation*));
-    pImage->m_animations.m_capacity = pModel->m_animations.m_count;
-    nOffset = nOffset + static_cast<unsigned int>(pModel->m_animations.m_count) * sizeof(Animation*);
+    {
+        uint64_t nSize = pModel->m_animations.m_count * sizeof(Animation*);
+        memcpy(pMdlBuf + nOffset, pModel->m_animations.m_pData, nSize);  // idiom-exempt: the size is a count
+        pImage->m_animations.m_capacity = pModel->m_animations.m_count;
+        nOffset += static_cast<unsigned int>(nSize);
+    }
 
+    pAnimTable = MDLImageAt(pMdlBuf, pImage->m_animations.m_pData);
+    pAnimImage0 = MDLImage<Animation>(pMdlBuf, 0);
     for (i = 0; i < pModel->m_animations.m_count; i++) {
         unsigned int nObjOffset = nOffset;
-        Animation* pAnimImage = MDLImage<Animation>(pMdlBuf, nObjOffset);
-        MDLImageAt(pMdlBuf, pImage->m_animations.m_pData)[i] = MDLImageOffset{nObjOffset};
+        pAnimTable[i] = MDLImageOffset{nObjOffset};
         Animation* pAnim = pModel->m_animations.m_pData[i];
-        uint64_t nEventSize;
 
         MDLNodeLink* pLink = new MDLNodeLink;
         pLink->m_pObject = pAnim;
         pLink->m_nOffset = nObjOffset;
         ctx.m_links.Add(pLink);
 
-        __builtin_memcpy(pMdlBuf + nObjOffset, pAnim, sizeof(Animation));
+        __builtin_memcpy(pMdlBuf + nOffset, pAnim, sizeof(Animation));
         nOffset = nOffset + sizeof(Animation);
 
-        nEventSize = sizeof(AurKey<char[32]>) * static_cast<uint64_t>(pAnim->m_events.m_count);
         if (pAnim->m_events.m_count != 0) {
-            pAnimImage->m_events.m_pData = MDLImageOffset{nOffset};
-            memcpy(pMdlBuf + nOffset, pAnim->m_events.m_pData,  // idiom-exempt: the size is a count
-                   nEventSize);
-            nOffset = nOffset + static_cast<unsigned int>(nEventSize);
-            pAnimImage->m_events.m_capacity = pAnim->m_events.m_count;
+            MDLImageSlot(pAnimImage0->m_events, nObjOffset).m_pData = MDLImageOffset{nOffset};
+            MDLWriteList(pAnim->m_events, pMdlBuf, &nOffset, MDLImageSlot(pAnimImage0->m_events, nObjOffset));
         }
 
         if (pAnim->m_pMdlNode != 0) {
-            pAnimImage->m_pMdlNode = MDLImageOffset{nOffset};
+            MDLImageSlot(pAnimImage0->m_pMdlNode, nObjOffset) = MDLImageOffset{nOffset};
             MDLWriteNode(&ctx, pAnim->m_pMdlNode, pMdlBuf, &nOffset);
         }
 
-        pAnimImage->m_pModel = 0;
+        MDLImageSlot(pAnimImage0->m_pModel, nObjOffset) = 0;
     }
 
     pImage->m_nRefCount = 0;
@@ -1533,16 +1573,8 @@ bool IODispatcher::Write(MaxTree* pTree, FILE* pFile, FILE* pOut) {
         MDLWriteNode(&ctx, pModel->m_pMdlNode, pMdlBuf, &nOffset);
     }
 
-    if (pModel->m_pAnimationRoot != 0) {
-        uint64_t nFound = 0;
-        for (i = 0; i < ctx.m_links.m_count; i++) {
-            if (ctx.m_links.m_pArray[i]->m_pObject == pModel->m_pAnimationRoot) {
-                nFound = ctx.m_links.m_pArray[i]->m_nOffset;
-                break;
-            }
-        }
-        pImage->m_pAnimationRoot = MDLImageOffset{nFound};
-    }
+    if (pModel->m_pAnimationRoot != 0)
+        pImage->m_pAnimationRoot = MDLImageOffset{MDLFindOffset(&ctx, pModel->m_pAnimationRoot)};
 
 #if KOTOR1  // K1: both images are byte-swapped word by word before the write
     for (uint64_t i = 0; i < ctx.m_nMdlSize; i += 4)

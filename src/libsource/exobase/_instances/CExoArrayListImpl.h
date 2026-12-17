@@ -22,8 +22,10 @@ void CExoArrayList<T>::Allocate(int n)
     for (int i = 0; i < m_count; i++)
 #endif
         m_pArray[i] = pOld[i];
-    if (pOld)
+    if (pOld) {
         delete[] pOld;
+        pOld = 0;
+    }
 }
 
 template <class T>

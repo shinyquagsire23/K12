@@ -68,9 +68,9 @@ void AurDisableHeadLight()
 
 CAurInternal::CAurInternal()
 {
+    m_fGamma = 1.0f;
     m_bDisplayModeSet = 0;
     m_bFullScreen = 0;
-    m_fGamma = 1.0f;
     m_nColorDepth = 0;
 }
 

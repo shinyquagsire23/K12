@@ -41,7 +41,7 @@
 #include "serveranimation.h"
 
 extern CExoSound* g_pExoSound;
-extern int shadowalpha;
+extern float shadowalpha;
 extern CAurCamera* g_pWeatherCamera;
 extern float projectionalpha;
 #include "port/crtapi.h"
@@ -91,7 +91,7 @@ int RyanLevelVertices;
 extern int usedtexturememory;
 extern int countpart;
 
-static volatile int s_shadowAlphaSaved;
+static float s_shadowAlphaSaved;
 
 static const float s_fWindScale[3]      = {0.0f, 1.0f, 2.0f};
 static const float s_fWindVariationA[3] = {0.0f, 100.0f, 150.0f};
@@ -309,22 +309,23 @@ int CSWCArea::AddPlaceableObjectStatic(unsigned long long objectId, int nPlaceab
         CExoString sModelName;
         CClientOptions* pOptions;
         C2DA* p2DA;
+        int nRow = nPlaceableId;
         pOptions = g_pAppManager->m_pClientExoApp->GetClientOptions();
         p2DA = g_pRules->m_p2DArrays->m_pPlaceables;
-        if (pOptions->m_nViolenceLevel != 0) {
-            CExoString sColumn("ModelName");
-            p2DA->GetCExoStringEntry(nPlaceableId, sColumn, &sModelName);
-        } else {
+        if (pOptions->m_nViolenceLevel == 0) {
             int bGot;
             {
                 CExoString sColumn("LowGore");
-                bGot = p2DA->GetCExoStringEntry(nPlaceableId, sColumn, &sModelName);
+                bGot = p2DA->GetCExoStringEntry(nRow, sColumn, &sModelName);
             }
             if (bGot == 0) {
                 p2DA = g_pRules->m_p2DArrays->m_pPlaceables;
                 CExoString sColumn("ModelName");
-                p2DA->GetCExoStringEntry(nPlaceableId, sColumn, &sModelName);
+                p2DA->GetCExoStringEntry(nRow, sColumn, &sModelName);
             }
+        } else {
+            CExoString sColumn("ModelName");
+            p2DA->GetCExoStringEntry(nRow, sColumn, &sModelName);
         }
         pPlaceable = new CSWCPlaceable;
         pPlaceable->SetAppearance(nPlaceableId);
@@ -336,8 +337,7 @@ int CSWCArea::AddPlaceableObjectStatic(unsigned long long objectId, int nPlaceab
         pPlaceable->SetPosition(vPos);
         pPlaceable->SetOrientation(vFacing);
         // The yaw was already applied from the raw Vector above, so this call's result is unused.
-        float fYaw = Yaw(vFacing);
-        YawPitchRoll(fYaw, 0.0f, 0.0f);
+        Quaternion qFacing = YawPitchRoll(Yaw(vFacing), 0.0f, 0.0f);
     }
     pPlaceable->m_bPlot = 1;
     pPlaceable->m_bLockable = 0;
@@ -402,7 +402,7 @@ void CSWCArea::SetAsDawn()
         return;
     }
     projectionalpha = 0.0f;
-    *reinterpret_cast<float*>(&shadowalpha) = static_cast<float>(m_shadowOpacity) / 100.0f;
+    shadowalpha = static_cast<float>(m_shadowOpacity) / 100.0f;
     m_bDayNightSwitchPending = 1;
     m_v2iDawnDusk.x = 1;
     m_v2iDawnDusk.y = 0;
@@ -421,7 +421,7 @@ void CSWCArea::SetAsDusk()
         return;
     }
     projectionalpha = 0.05f;
-    *reinterpret_cast<float*>(&shadowalpha) = static_cast<float>(m_shadowOpacity) / 100.0f;
+    shadowalpha = static_cast<float>(m_shadowOpacity) / 100.0f;
     m_bDayNightSwitchPending = 1;
     m_v2iDawnDusk.y = 1;
     m_v2iDawnDusk.x = 0;
@@ -436,7 +436,7 @@ void CSWCArea::SetAsDay()
         return;
     }
     projectionalpha = 0.05f;
-    *reinterpret_cast<float*>(&shadowalpha) = static_cast<float>(m_shadowOpacity) / 100.0f;
+    shadowalpha = static_cast<float>(m_shadowOpacity) / 100.0f;
     m_bDayNightSwitchPending = 1;
     m_v2iDawnDusk.x = 0;
     m_v2iDawnDusk.y = 0;
@@ -454,7 +454,7 @@ void CSWCArea::SetAsNight()
         return;
     }
     projectionalpha = 0.0f;
-    *reinterpret_cast<float*>(&shadowalpha) = static_cast<float>(m_shadowOpacity) / 100.0f;
+    shadowalpha = static_cast<float>(m_shadowOpacity) / 100.0f;
     m_bDayNightSwitchPending = 1;
     m_v2iDawnDusk.x = 0;
     m_v2iDawnDusk.y = 0;
@@ -489,14 +489,11 @@ void CSWCArea::StopWeather(unsigned char nWeatherType)
     m_weatherTransitionTime = 6000;
 }
 
-// EFFECTIVE (K2 armv7): one `ldr` from the stack is scheduled an instruction later than the orig's.
 int CSWCArea::SetWeather(unsigned char nWeather, float f)
 {
     int i;
     CExoString sAnim;
-#if !KOTOR1  // K2 declares the lightning weather at function scope, K1 in the lightning block
     unsigned char nLightningWeather;
-#endif
     if (f != 0.0f) {
         if (m_nCurrentWeather != nWeather) {
             for (i = 0; i < 6; i++) {
@@ -504,28 +501,6 @@ int CSWCArea::SetWeather(unsigned char nWeather, float f)
             }
             switch (nWeather) {
             case WEATHER_CLEAR:
-                break;
-            case WEATHER_SNOW:
-#if KOTOR1  // K1 spells the six snow gobs out
-                m_apWeatherGobs[0] = static_cast<Gob*>(NewCAurObject(const_cast<char*>("fx_snow"), const_cast<char*>("weather"), 0, 0));
-                if (m_apWeatherGobs[0] == 0) return 0;
-                m_apWeatherGobs[1] = static_cast<Gob*>(NewCAurObject(const_cast<char*>("fx_snow"), const_cast<char*>("weather"), 0, 0));
-                if (m_apWeatherGobs[1] == 0) return 0;
-                m_apWeatherGobs[2] = static_cast<Gob*>(NewCAurObject(const_cast<char*>("fx_snow"), const_cast<char*>("weather"), 0, 0));
-                if (m_apWeatherGobs[2] == 0) return 0;
-                m_apWeatherGobs[3] = static_cast<Gob*>(NewCAurObject(const_cast<char*>("fx_snow"), const_cast<char*>("weather"), 0, 0));
-                if (m_apWeatherGobs[3] == 0) return 0;
-                m_apWeatherGobs[4] = static_cast<Gob*>(NewCAurObject(const_cast<char*>("fx_snow"), const_cast<char*>("weather"), 0, 0));
-                if (m_apWeatherGobs[4] == 0) return 0;
-                m_apWeatherGobs[5] = static_cast<Gob*>(NewCAurObject(const_cast<char*>("fx_snow"), const_cast<char*>("weather"), 0, 0));
-                if (m_apWeatherGobs[5] == 0) return 0;
-#else
-                for (i = 0; i < 6; i++) {
-                    m_apWeatherGobs[i] = static_cast<Gob*>(NewCAurObject(const_cast<char*>("fx_snow"), const_cast<char*>("weather"), 0, 0));
-                    if (m_apWeatherGobs[i] == 0) return 0;
-                    m_apWeatherGobs[i]->SetEmitterAsWeather(1);
-                }
-#endif
                 break;
             case WEATHER_RAIN:
 #if !KOTOR1
@@ -543,6 +518,20 @@ int CSWCArea::SetWeather(unsigned char nWeather, float f)
                     }
                 }
                 break;
+            case WEATHER_SNOW:
+#if KOTOR1
+                for (i = 0; i < 6; i++) {
+                    m_apWeatherGobs[i] = static_cast<Gob*>(NewCAurObject(const_cast<char*>("fx_snow"), const_cast<char*>("weather"), 0, 0));
+                    if (m_apWeatherGobs[i] == 0) return 0;
+                }
+#else
+                for (i = 0; i < 6; i++) {
+                    m_apWeatherGobs[i] = static_cast<Gob*>(NewCAurObject(const_cast<char*>("fx_snow"), const_cast<char*>("weather"), 0, 0));
+                    if (m_apWeatherGobs[i] == 0) return 0;
+                    m_apWeatherGobs[i]->SetEmitterAsWeather(1);
+                }
+#endif
+                break;
             default:
                 return 0;
             }
@@ -553,11 +542,7 @@ int CSWCArea::SetWeather(unsigned char nWeather, float f)
             m_nCurrentWeather = nWeather;
         }
         if (m_chanceLightning != 0) {
-#if KOTOR1
-            unsigned char nLightningWeather = nWeather;
-#else
             nLightningWeather = nWeather;
-#endif
             if (m_pLightningGob != 0) {
                 delete m_pLightningGob;
                 nLightningWeather = m_nCurrentWeather;
@@ -589,9 +574,9 @@ int CSWCArea::SetWeather(unsigned char nWeather, float f)
         sAnim = const_cast<char*>("rain");
     else if (nWeather == WEATHER_SNOW)
         sAnim = const_cast<char*>("snow");
+    float fLen, fCur;
     float fSpeed = f / 100.0f;
     for (i = 0; i < 6; i++) {
-        float fLen, fCur;
         if (m_apWeatherGobs[i] != 0) {
             m_apWeatherGobs[i]->PlayAnimation(static_cast<char*>(sAnim.CStr()), 0.0f, AnimRun::kAnimRemove, 0.0f);
             m_apWeatherGobs[i]->PlayAnimation(static_cast<char*>(sAnim.CStr()), fSpeed, 0, 0.0f);
@@ -907,7 +892,7 @@ void CSWCArea::UpdateDayNightCycle(float deltaTime)
         if (fTime >= fMax) {
             // dawn complete: settle on day
             projectionalpha = 0.05f;
-            *reinterpret_cast<float*>(&shadowalpha) = static_cast<float>(m_shadowOpacity) / 100.0f;
+            shadowalpha = static_cast<float>(m_shadowOpacity) / 100.0f;
             m_bDayNightTransitioning = 0;
             m_v2iDawnDusk.x = 0;
             vSunAmb = m_vSunAmbient;
@@ -932,7 +917,7 @@ void CSWCArea::UpdateDayNightCycle(float deltaTime)
         if (fTime >= fMax) {
             // dusk complete: settle on night
             projectionalpha = 0.0f;
-            *reinterpret_cast<float*>(&shadowalpha) = static_cast<float>(m_shadowOpacity) / 100.0f;
+            shadowalpha = static_cast<float>(m_shadowOpacity) / 100.0f;
             m_v2iDawnDusk.y = 0;
             m_bDayNightTransitioning = 0;
             vSunAmb = m_vMoonAmbient;
@@ -968,10 +953,10 @@ void CSWCArea::UpdateDayNightCycle(float deltaTime)
     }
     if (fTime < fMax) {
         if (m_bDayNightSwitchPending != 0)
-            *reinterpret_cast<float*>(&shadowalpha) = static_cast<float>(m_shadowOpacity) / 100.0f -
+            shadowalpha = static_cast<float>(m_shadowOpacity) / 100.0f -
                 (fTime / fHalf) * (static_cast<float>(m_shadowOpacity) / 100.0f);
         else
-            *reinterpret_cast<float*>(&shadowalpha) = (fTime / fHalf + -1.0f) * (static_cast<float>(m_shadowOpacity) / 100.0f) + 0.0f;
+            shadowalpha = (fTime / fHalf + -1.0f) * (static_cast<float>(m_shadowOpacity) / 100.0f) + 0.0f;
     }
     char buf[128];
     sprintf_s(buf, sizeof(buf), "sun gidy_sun_amb color %f %f %f", vSunAmb.x, vSunAmb.y, vSunAmb.z);
@@ -999,11 +984,12 @@ struct CSWCAreaVec3 {
 void CSWCArea::Update(float deltaTime)
 {
     int i;
-    CWorldTimer* pTimer = g_pAppManager->m_pClientExoApp->GetWorldTimer();
     unsigned int nDay, nTime;
+    unsigned int dDay, dTime;
+    CAurCamera* pCamera;
+    CWorldTimer* pTimer = g_pAppManager->m_pClientExoApp->GetWorldTimer();
     pTimer->GetWorldTime(&nDay, &nTime);
     pTimer = g_pAppManager->m_pClientExoApp->GetWorldTimer();
-    unsigned int dDay, dTime;
     pTimer->SubtractWorldTimes(nDay, nTime, m_nLastUpdateDay, m_nLastUpdateTime, &dDay, &dTime);
     m_nLastUpdateDay = nDay;
     m_nLastUpdateTime = nTime;
@@ -1011,7 +997,7 @@ void CSWCArea::Update(float deltaTime)
         return;
     float fDelta = static_cast<float>(dTime) / 1000.0f;
     CSWCCreature* pPlayer = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
-    CAurCamera* pCamera = g_pAppManager->m_pClientExoApp->GetModuleCamera();
+    pCamera = g_pAppManager->m_pClientExoApp->GetModuleCamera();
 #if !KOTOR1
     g_pWeatherCamera = pCamera;
 #endif
@@ -1107,7 +1093,7 @@ void CSWCArea::Update(float deltaTime)
                         m_fLightningFlashTime = fDuration;
                         m_pLightningGob->PlayAnimation(buf, 1.0f, 3, 0.0f);
                         s_shadowAlphaSaved = shadowalpha;
-                        *reinterpret_cast<float*>(&shadowalpha) = *reinterpret_cast<float*>(&shadowalpha) * 0.4f;
+                        shadowalpha = shadowalpha * 0.4f;
                         g_pAppManager->m_pClientExoApp->GetInGameGui();
                     }
                 }
@@ -1223,7 +1209,7 @@ void CSWCArea::Update(float deltaTime)
                         m_fLightningFlashTime = fDuration;
                         m_pLightningGob->PlayAnimation(buf, 1.0f, AnimRun::kAnimOnce | AnimRun::kAnimNoBlendIn | AnimRun::kAnimNoReuse, 0.0f);
                         s_shadowAlphaSaved = shadowalpha;
-                        *reinterpret_cast<float*>(&shadowalpha) = *reinterpret_cast<float*>(&shadowalpha) * 0.4f;
+                        shadowalpha = shadowalpha * 0.4f;
                         m_pAmbientSound->Thunder(0);
                         g_pAppManager->m_pClientExoApp->GetInGameGui();
                     } else {

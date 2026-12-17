@@ -647,10 +647,10 @@ void AspyrAddStringIcon(CExoString& s, char nIcon)
     switch (nIcon)
     {
     case 'a': sIcon = "\x10 "; break;
-    case 'd': sIcon = "\x14 "; break;
     case 'b': sIcon = "\x11 "; break;
     case 'x': sIcon = "\x12 "; break;
     case 'y': sIcon = "\x13 "; break;
+    case 'd': sIcon = "\x14 "; break;
 #ifdef K2_QOL_CONTROLLER
     case 'l': sIcon = "\x15 "; break;   // the shoulder buttons
     case 'r': sIcon = "\x16 "; break;
@@ -1094,10 +1094,16 @@ void CSWGuiMessageBox::HandleInputEvent(int nType, int nValue)
             case INPUTEVENT_GUI_BACK:
             case SWGUIEVENT_MSGBOX_OK:
             case SWGUIEVENT_MSGBOX_CANCEL:
-                if (nType == SWGUIEVENT_MSGBOX_OK || !m_bAllowCancel)
-                    m_bAccepted = 1;
+                if (nType != SWGUIEVENT_MSGBOX_OK)
+                {
+                    int bAllowCancel = m_bAllowCancel;
+                    if (!bAllowCancel)
+                        m_bAccepted = 1;
+                    else
+                        m_bAccepted = 0;
+                }
                 else
-                    m_bAccepted = 0;
+                    m_bAccepted = 1;
                 m_bHasIcon = 0;
                 m_bAllowCancel = 1;
                 m_bAllowDismissal = 1;
@@ -1130,10 +1136,16 @@ void CSWGuiMessageBox::HandleInputEvent(int nType, int nValue)
                 // 502 is the OK button's own event, 503 the Cancel button's, and 40/46 are the
                 // keyboard escapes, which count as an accept when the box refuses to be
                 // cancelled at all.
-                if (nType == SWGUIEVENT_MSGBOX_OK || !m_bAllowCancel)
-                    m_bAccepted = 1;
+                if (nType != SWGUIEVENT_MSGBOX_OK)
+                {
+                    int bAllowCancel = m_bAllowCancel;
+                    if (!bAllowCancel)
+                        m_bAccepted = 1;
+                    else
+                        m_bAccepted = 0;
+                }
                 else
-                    m_bAccepted = 0;
+                    m_bAccepted = 1;
                 m_bHasIcon = 0;
                 m_bAllowCancel = 1;
                 m_bAllowDismissal = 1;
@@ -1164,16 +1176,16 @@ void CSWGuiMessageBox::HandleInputEvent(int nType, int nValue)
 void CSWGuiMessageBox::SetAllowCancel(int bAllow)
 {
     // A cancellable box opens with the "question" sound, a forced one with the "alert" sound.
-    m_nOpenSoundIndex = bAllow ? 15 : 2;
     m_bAllowCancel = static_cast<unsigned char>(bAllow);
+    m_nOpenSoundIndex = bAllow ? 15 : 2;
     UpdateControls();
 }
 
 void CSWGuiMessageBox::UpdateControls()
 {
-    m_btnOk.m_tail.bVisible = m_bAllowDismissal;
-    m_btnCancel.m_tail.bVisible = m_bAllowCancel && m_bAllowDismissal;
-    m_lblIcon.m_tail.bVisible = m_bHasIcon;
+    m_btnOk.SetVisible(m_bAllowDismissal);
+    m_btnCancel.SetVisible(m_bAllowCancel && m_bAllowDismissal);
+    m_lblIcon.SetVisible(m_bHasIcon);
 }
 
 void CSWGuiMessageBox::SetIcon(const CResRef& resRef)
@@ -1199,16 +1211,16 @@ void CSWGuiMessageBox::SetIcon(const CResRef& resRef)
 #if !KOTOR1  // K1 has no SetMessageColors (the box keeps its layout's colours)
 void CSWGuiMessageBox::SetMessageColors(Vector vBorder, Vector vText)
 {
-    m_pBackground->m_params.m_color.r = vBorder.x;
-    m_pBackground->m_params.m_color.g = vBorder.y;
-    m_pBackground->m_params.m_color.b = vBorder.z;
-    m_btnOk.m_border.m_params.m_color.r = vBorder.x;
-    m_btnOk.m_border.m_params.m_color.g = vBorder.y;
-    m_btnOk.m_border.m_params.m_color.b = vBorder.z;
+    m_pBackground->m_params.m_color.x = vBorder.x;
+    m_pBackground->m_params.m_color.y = vBorder.y;
+    m_pBackground->m_params.m_color.z = vBorder.z;
+    m_btnOk.m_border.m_params.m_color.x = vBorder.x;
+    m_btnOk.m_border.m_params.m_color.y = vBorder.y;
+    m_btnOk.m_border.m_params.m_color.z = vBorder.z;
     m_btnOk.m_text.m_params.SetDefaultColor(vText);
-    m_btnCancel.m_border.m_params.m_color.r = vBorder.x;
-    m_btnCancel.m_border.m_params.m_color.g = vBorder.y;
-    m_btnCancel.m_border.m_params.m_color.b = vBorder.z;
+    m_btnCancel.m_border.m_params.m_color.x = vBorder.x;
+    m_btnCancel.m_border.m_params.m_color.y = vBorder.y;
+    m_btnCancel.m_border.m_params.m_color.z = vBorder.z;
     m_btnCancel.m_text.m_params.SetDefaultColor(vText);
     m_lblMessage.m_text.m_params.SetColor(vText);
 }
@@ -1801,14 +1813,14 @@ CSWGuiInGameMessages::CSWGuiInGameMessages(CSWGuiManager* pGuiManager)
     ScaleExtentForResolution();
 
     pProto = static_cast<CSWGuiLabelHilight*>(m_lbFeedback.m_pProtoItem);
-    pProto->m_hilightBorder.m_params.m_color = reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_YELLOW);
+    pProto->m_hilightBorder.m_params.m_color = CGuiInGame::COLOR_YELLOW;
     pProto->m_hilightBorder.m_params.SetPulsingAlpha(1, 1, 0);
     m_paFeedbackRows = new CSWGuiLabelHilight[64];
     for (i = 0; i < 64; i++)
         m_paFeedbackRows[i].Initialize(extent, pProto);
 
     pProto = static_cast<CSWGuiLabelHilight*>(m_lbDialog.m_pProtoItem);
-    pProto->m_hilightBorder.m_params.m_color = reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_YELLOW);
+    pProto->m_hilightBorder.m_params.m_color = CGuiInGame::COLOR_YELLOW;
     pProto->m_hilightBorder.m_params.SetPulsingAlpha(1, 1, 0);
     m_paDialogRows = new CSWGuiLabelHilight[64];
     for (i = 0; i < 64; i++)
@@ -1826,30 +1838,30 @@ CSWGuiInGameMessages::CSWGuiInGameMessages(CSWGuiManager* pGuiManager)
     SetActiveControl(&m_lbFeedback, 0);
     IosAddButtonIcon(&m_btnExit, 'b');
 #else
-    StartLoadFromLayout(CResRef("messages_p"), 1, 1, 1);
-    InitControl(m_lbFeedback, CExoString("LB_MESSAGES"), 1, 1, 0, 0, 0);
-    InitControl(m_lblMessages, CExoString("LBL_MESSAGES"), 1, 1, 0, 0, 0);
-    InitControl(m_lbDialog, CExoString("LB_DIALOG"), 1, 1, 0, 0, 0);
-    InitControl(m_lbCombat, CExoString("LB_COMBAT"), 1, 1, 0, 0, 0);
-    InitControl(m_lbEffectsGood, CExoString("LB_EFFECTS_GOOD"), 1, 1, 0, 0, 0);
-    InitControl(m_lbEffectsBad, CExoString("LB_EFFECTS_BAD"), 1, 1, 0, 0, 0);
-    InitControl(m_lblEffectsGood, CExoString("LBL_EFFECTS_GOOD"), 1, 1, 0, 0, 0);
-    InitControl(m_lblEffectsBad, CExoString("LBL_EFFECTS_BAD"), 1, 1, 0, 0, 0);
-    InitControl(m_btnExit, CExoString("BTN_EXIT"), 1, 1, 0, 0, 0);
-    AspyrAddButtonIcon(&m_btnExit, 'b');
-    InitControl(m_aBars[0], CExoString("LBL_BAR1"), 1, 1, 0, 0, 0);
-    InitControl(m_aBars[1], CExoString("LBL_BAR2"), 1, 1, 0, 0, 0);
-    InitControl(m_aBars[2], CExoString("LBL_BAR3"), 1, 1, 0, 0, 0);
-    InitControl(m_aBars[3], CExoString("LBL_BAR4"), 1, 1, 0, 0, 0);
-    InitControl(m_aBars[4], CExoString("LBL_BAR5"), 1, 1, 0, 0, 0);
-    InitControl(m_aBars[5], CExoString("LBL_BAR6"), 1, 1, 0, 0, 0);
-    InitControl(m_btnDialog, CExoString("BTN_DIALOG"), 1, 1, 0, 0, 0);
-    InitControl(m_btnFeedback, CExoString("BTN_FEEDBACK"), 1, 1, 0, 0, 0);
-    InitControl(m_btnCombat, CExoString("BTN_COMBAT"), 1, 1, 0, 0, 0);
-    InitControl(m_btnEffects, CExoString("BTN_EFFECTS"), 1, 1, 0, 0, 0);
-    InitControl(m_lblFilter, CExoString("LBL_FILTER"), 1, 1, 0, 0, 0);
     {
         CSWGuiLabelHilight* pProto;
+        StartLoadFromLayout(CResRef("messages_p"), 1, 1, 1);
+        InitControl(m_lbFeedback, CExoString("LB_MESSAGES"), 1, 1, 0, 0, 0);
+        InitControl(m_lblMessages, CExoString("LBL_MESSAGES"), 1, 1, 0, 0, 0);
+        InitControl(m_lbDialog, CExoString("LB_DIALOG"), 1, 1, 0, 0, 0);
+        InitControl(m_lbCombat, CExoString("LB_COMBAT"), 1, 1, 0, 0, 0);
+        InitControl(m_lbEffectsGood, CExoString("LB_EFFECTS_GOOD"), 1, 1, 0, 0, 0);
+        InitControl(m_lbEffectsBad, CExoString("LB_EFFECTS_BAD"), 1, 1, 0, 0, 0);
+        InitControl(m_lblEffectsGood, CExoString("LBL_EFFECTS_GOOD"), 1, 1, 0, 0, 0);
+        InitControl(m_lblEffectsBad, CExoString("LBL_EFFECTS_BAD"), 1, 1, 0, 0, 0);
+        InitControl(m_btnExit, CExoString("BTN_EXIT"), 1, 1, 0, 0, 0);
+        AspyrAddButtonIcon(&m_btnExit, 'b');
+        InitControl(m_aBars[0], CExoString("LBL_BAR1"), 1, 1, 0, 0, 0);
+        InitControl(m_aBars[1], CExoString("LBL_BAR2"), 1, 1, 0, 0, 0);
+        InitControl(m_aBars[2], CExoString("LBL_BAR3"), 1, 1, 0, 0, 0);
+        InitControl(m_aBars[3], CExoString("LBL_BAR4"), 1, 1, 0, 0, 0);
+        InitControl(m_aBars[4], CExoString("LBL_BAR5"), 1, 1, 0, 0, 0);
+        InitControl(m_aBars[5], CExoString("LBL_BAR6"), 1, 1, 0, 0, 0);
+        InitControl(m_btnDialog, CExoString("BTN_DIALOG"), 1, 1, 0, 0, 0);
+        InitControl(m_btnFeedback, CExoString("BTN_FEEDBACK"), 1, 1, 0, 0, 0);
+        InitControl(m_btnCombat, CExoString("BTN_COMBAT"), 1, 1, 0, 0, 0);
+        InitControl(m_btnEffects, CExoString("BTN_EFFECTS"), 1, 1, 0, 0, 0);
+        InitControl(m_lblFilter, CExoString("LBL_FILTER"), 1, 1, 0, 0, 0);
 
         StopLoadFromLayout();
 
@@ -1857,7 +1869,7 @@ CSWGuiInGameMessages::CSWGuiInGameMessages(CSWGuiManager* pGuiManager)
         // prototype is re-tinted to the "new text" highlight and set pulsing.
         pProto = static_cast<CSWGuiLabelHilight*>(m_lbFeedback.m_pProtoItem);
         pProto->m_hilightBorder.m_params.m_color =
-            reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_NEW_HIGHLIGHT);
+            CGuiInGame::COLOR_NEW_HIGHLIGHT;
         pProto->m_hilightBorder.m_params.SetPulsingAlpha(1, 1, 0);
         m_paFeedbackRows = new CSWGuiLabelHilight[64];
         for (i = 0; i < 64; i++)
@@ -1865,7 +1877,7 @@ CSWGuiInGameMessages::CSWGuiInGameMessages(CSWGuiManager* pGuiManager)
 
         pProto = static_cast<CSWGuiLabelHilight*>(m_lbDialog.m_pProtoItem);
         pProto->m_hilightBorder.m_params.m_color =
-            reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_NEW_HIGHLIGHT);
+            CGuiInGame::COLOR_NEW_HIGHLIGHT;
         pProto->m_hilightBorder.m_params.SetPulsingAlpha(1, 1, 0);
         m_paDialogRows = new CSWGuiLabelHilight[64];
         for (i = 0; i < 64; i++)
@@ -1874,7 +1886,7 @@ CSWGuiInGameMessages::CSWGuiInGameMessages(CSWGuiManager* pGuiManager)
         // The combat rows reuse the dialog page's prototype; m_lbCombat.m_pProtoItem is not read
         // here. // sic
         pProto->m_hilightBorder.m_params.m_color =
-            reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_NEW_HIGHLIGHT);
+            CGuiInGame::COLOR_NEW_HIGHLIGHT;
         pProto->m_hilightBorder.m_params.SetPulsingAlpha(1, 1, 0);
         m_paCombatRows = new CSWGuiLabelHilight[64];
         for (i = 0; i < 64; i++)
@@ -3415,11 +3427,11 @@ CSWGuiDeathDisplay::CSWGuiDeathDisplay(CSWGuiManager* pGuiManager)
 
     // The three buttons start grey, with the border taking the disabled colour and the text the
     // new-green default. Draw repaints both once the countdown has expired.
-    m_btnLastSave.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_TEXT);
+    m_btnLastSave.m_border.m_params.m_color = CGuiInGame::DISABLED_TEXT;
     m_btnLastSave.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_GREEN);
-    m_btnLoadGame.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_TEXT);
+    m_btnLoadGame.m_border.m_params.m_color = CGuiInGame::DISABLED_TEXT;
     m_btnLoadGame.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_GREEN);
-    m_btnQuit.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_TEXT);
+    m_btnQuit.m_border.m_params.m_color = CGuiInGame::DISABLED_TEXT;
     m_btnQuit.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_GREEN);
 
     m_fButtonLockTimer = 0.5f;
@@ -3533,11 +3545,11 @@ void CSWGuiDeathDisplay::Draw(float f)
     {
         // The countdown has expired, so the three buttons are re-armed. The text colour here is the
         // new-text default, while the ctor set the new-green one.
-        m_btnLastSave.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+        m_btnLastSave.m_border.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
         m_btnLastSave.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
-        m_btnLoadGame.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+        m_btnLoadGame.m_border.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
         m_btnLoadGame.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
-        m_btnQuit.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+        m_btnQuit.m_border.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
         m_btnQuit.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
     }
     CSWGuiPanel::Draw(f);

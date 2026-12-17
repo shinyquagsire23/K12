@@ -29,7 +29,8 @@ void GraphicsSettings::LoadCardQualitySettings()
 
         if (nVendor != s_myGraphicsCard.m_nVendorId)
             continue;
-        if (static_cast<int>(strtol(line.c_str(), NULL, 16)) != s_myGraphicsCard.m_nDeviceId)
+        int nDevice = static_cast<int>(strtol(line.c_str(), NULL, 16));
+        if (s_myGraphicsCard.m_nDeviceId != nDevice)
             continue;
 
         size_t nEqualsPos = line.find("=");

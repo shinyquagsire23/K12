@@ -326,7 +326,7 @@ void StringGob::ShowAsManyLinesAsYouCan_Temp()
                 break;
         }
     } else {
-        for (i = 0; m_displayInfo.nFirstLine + i >= 0 && m_displayInfo.nFirstLine + i < m_lines.m_count; i++) {
+        for (i = 0; m_displayInfo.nFirstLine + i < m_lines.m_count && m_displayInfo.nFirstLine + i >= 0; i++) {
             fHeight += m_lines[m_displayInfo.nFirstLine + i]->m_fBottom;
             if (!(fHeight <= fMaxHeight))
                 break;
@@ -783,7 +783,7 @@ int StringGob::DeleteTextAtCaret(int nCount)
     if (m_caret.nLine < 0 || m_caret.nLine >= m_lines.m_count)
         return 0;
     int nLength = static_cast<int>(strlen(m_lines[m_caret.nLine]->m_pszText));
-    if (m_caret.nColumn + nCount > nLength)
+    if (nLength < m_caret.nColumn + nCount)
         nCount = nLength - m_caret.nColumn;
     if (nCount == nLength) {
         DeleteLine(m_caret.nLine);
@@ -984,11 +984,7 @@ void StringGob::SetMaxHeight(float f) { m_displayInfo.m_fMaxHeight = f; }
 void StringGob::SetMaxHeight(float f) { m_fMaxHeight = f; }
 #endif
 
-#if KOTOR1
 int StringGob::GetTextLineCount() { return m_lines.m_count; }
-#else
-int StringGob::GetTextLineCount() { return m_lines.m_count; }
-#endif
 
 #if KOTOR1
 int StringGob::GetLineState(int nLine) { return m_lines[nLine]->m_nState; }
@@ -1014,11 +1010,7 @@ int StringGob::GetLineColor(int nLine) { return m_lines[nLine]->m_nColor; }
 int StringGob::GetLineColor(int nLine) { return m_lines.m_pData[nLine]->m_nColor; }
 #endif
 
-#if KOTOR1
 int StringGob::GetNumColors() { return m_colors.m_count; }
-#else
-int StringGob::GetNumColors() { return m_colors.m_count; }
-#endif
 
 SStringGobDisplayInfo* StringGob::GetDisplayInfo() { return &m_displayInfo; }
 
@@ -1028,11 +1020,7 @@ int StringGob::GetCaretLinePos() { return m_caret.nLine; }
 
 int StringGob::GetCaretColumnPos() { return m_caret.nColumn; }
 
-#if KOTOR1
 CStringItem** StringGob::GetStringsArray() { return m_lines.m_pData; }
-#else
-CStringItem** StringGob::GetStringsArray() { return m_lines.m_pData; }
-#endif
 
 void StringGob::SetCaretVisible(bool bVisible) { m_bCaretVisible = bVisible; }
 

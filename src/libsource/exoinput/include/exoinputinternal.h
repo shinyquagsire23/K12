@@ -33,13 +33,13 @@ public:
     // A copy of another descriptor's binding and state, for ScaleEvent's promotion to an axis.
     CExoInputEventDesc(CExoInputEventDesc* pDesc)
     {
+        m_nEventClass = pDesc->m_nEventClass;
+        m_nDevice = pDesc->m_nDevice;
+        m_nKeyCode = pDesc->m_nKeyCode;
         m_nState = pDesc->m_nState;
         m_nClassCount = pDesc->m_nClassCount;
         m_nCooldown = pDesc->m_nCooldown;
         m_nId = pDesc->m_nId;
-        m_nEventClass = pDesc->m_nEventClass;
-        m_nDevice = pDesc->m_nDevice;
-        m_nKeyCode = pDesc->m_nKeyCode;
     }
 };
 
@@ -255,7 +255,7 @@ public:
     void SetEventNonRepeatable(unsigned int);
     void ClearEventRepeat(unsigned int);
     void CoolDownEvent(unsigned int, unsigned int);
-    void* GetEvent(unsigned int, int);
+    CExoInputEventDesc* GetEvent(unsigned int, int);
     int  IsEventInClass(unsigned int, int);
     float PollInput(unsigned int, int);
     void ClearEvents();

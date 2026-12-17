@@ -329,7 +329,7 @@ void CExoStreamingSoundSourceInternal::SetVolume(unsigned char nVolume, int a, f
     unsigned char nGroup = m_nPriorityGroup;
     if (nSliderType == 3)
         fSlider *= m_pSound->m_fDuckVolume;
-    else if ((nGroup & 0xfe) == 4)
+    if (nSliderType != 3 && (nGroup & 0xfe) == 4)
         fSlider *= m_pSound->m_fDuckVolume;
     if ((nGroup & 0xfe) == 4)
         fSlider *= 0.6f;
@@ -370,11 +370,11 @@ int CExoStreamingSoundSourceInternal::Play(const CResRef& resRef, unsigned short
             if ((m_sStreamPath[0] == 'n' || m_sStreamPath[0] == 'N') && m_sStreamPath.GetLength() == 16
                 && m_sStreamPath[1] != '_')
             {
-                char szArea[6];
+                char szArea[8];
                 for (i = 0; i < 5; i++)
                     szArea[i] = m_sStreamPath[i + 1];
                 szArea[5] = 0;
-                char szSpeaker[7];
+                char szSpeaker[8];
                 for (i = 0; i < 6; i++)
                     szSpeaker[i] = m_sStreamPath[i + 6];
                 szSpeaker[6] = 0;
@@ -494,12 +494,11 @@ int CExoStreamingSoundSourceInternal::Play(const CResRef& resRef, unsigned short
 
         m_resRef = resRef;
         m_nResType = a;
+        const char* pszOverride;
         resRef.CopyToString(m_sStreamPath);
 
         for (i = 0; i < 16; i++)
             m_asOverridePaths[i] = "";
-
-        const char* pszOverride;
 
         if (c == 0)
         {
@@ -533,20 +532,10 @@ int CExoStreamingSoundSourceInternal::Play(const CResRef& resRef, unsigned short
                         char szMid[32];
                         uint64_t nMid = static_cast<uint64_t>(nLen) - 3;
                         // Copies the run after the three-character prefix, at least three bytes.
-                        if (nMid >= 4)
-                        {
-                            int64_t i = 0;
-                            do
-                            {
-                                szMid[i] = m_sStreamPath[static_cast<int>(i) + 3];
-                                i++;
-                            } while (static_cast<uint64_t>(i) != nMid - 3);
-                        }
-                        else
-                        {
-                            nMid = 3;
-                        }
-                        szMid[nMid - 3] = 0;
+                        uint64_t j;
+                        for (j = 3; j < nMid; j++)
+                            szMid[j - 3] = m_sStreamPath[static_cast<int>(j)];
+                        szMid[j - 3] = 0;
 
                         m_sStreamPath.Format(const_cast<char*>("HD0:STREAMVOICE\\%s\\%s\\%s"), szFirst, szMid,
                                         m_sStreamPath.CStr());
@@ -710,7 +699,9 @@ CExoStreamingSoundSourceInternal::~CExoStreamingSoundSourceInternal()
 // Whether the source's priority group scales with a caller-supplied factor.
 int CExoStreamingSoundSourceInternal::IsScalable()
 {
-    return m_nPriorityGroup == PRIORITY_GROUP_LOOPING_AREA_WIDE_AMBIENTS || m_nPriorityGroup == PRIORITY_GROUP_SINGLE_SHOT_GLOBAL;
+    if (GetPriorityGroup() == PRIORITY_GROUP_LOOPING_AREA_WIDE_AMBIENTS || GetPriorityGroup() == PRIORITY_GROUP_SINGLE_SHOT_GLOBAL)
+        return 1;
+    return 0;
 }
 
 void CExoStreamingSoundSourceInternal::SetReverbEnabled(int b)
@@ -906,9 +897,134 @@ void CExoStreamingSoundSourceInternal::Update3DStream()
 // own path.
 void CExoStreamingSoundSourceInternal::InitializeSource()
 {
-    const int RIFF = 0x46464952;      // "RIFF", little-endian
+    if (g_bModifiedSound != 0)
+    {
+        if (m_pSound->m_bInitialized == 0)
+            return;
 
-    if (g_bModifiedSound == 0)
+        if (m_pFile)
+        {
+            m_pAudioSystem->CloseStream(m_nStreamHandle);
+            SDL_RWclose(m_pFile);
+            m_nStreamOffset = 0;
+            m_nStreamLength = 0;
+            m_nStreamHandle = 0;
+        }
+        m_pFile = 0;
+
+        if (m_nResType == RESTYPE_MP3)
+        {
+            CExoString sBase = m_sStreamPath.Left(m_sStreamPath.GetLength() - 3) + CExoString("wav");
+
+            std::string sWav(sBase.CStr());
+            std::replace(sWav.begin(), sWav.end(), '\\', '/');
+            int nSkip = 1;
+            m_pFile = g_mainObb->RWFromFile(sWav.c_str());
+
+            if (m_pFile)
+            {
+                char szMagic[4];
+                SDL_RWread(m_pFile, szMagic, 1, 4);
+                if (memcmp(szMagic, "RIFF", 4) == 0)
+                {
+                    unsigned int nChunk;
+                    SDL_RWread(m_pFile, &nChunk, 4, 1);
+                    int nStart = nChunk + 8;
+                    int nFileSize;
+                    SDL_RWseek(m_pFile, 0, RW_SEEK_END);
+                    nFileSize = static_cast<int>(SDL_RWtell(m_pFile));
+                    if (nStart != nFileSize)
+                    {
+                        SDL_RWseek(m_pFile, nStart, RW_SEEK_SET);
+                        m_nStreamOffset = nStart;
+                        m_nStreamLength = nFileSize - nStart;
+                        goto DoCreate;
+                    }
+                    m_pAudioSystem->CloseStream(m_nStreamHandle);
+                    SDL_RWclose(m_pFile);
+                    m_nStreamHandle = 0;
+                    m_pFile = 0;
+                    m_nStreamOffset = 0;
+                    m_nStreamLength = 0;
+                }
+                else
+                {
+                    m_pAudioSystem->CloseStream(m_nStreamHandle);
+                    SDL_RWclose(m_pFile);
+                    m_nStreamHandle = 0;
+                    m_pFile = 0;
+                    m_nStreamOffset = 0;
+                    m_nStreamLength = 0;
+                }
+            }
+
+            {
+                std::string sWavPath(sBase.CStr());
+                std::replace(sWavPath.begin(), sWavPath.end(), '\\', '/');
+                m_pFile = g_mainObb->RWFromFile(sWavPath.c_str());
+                if (m_pFile)
+                {
+                    SDL_RWseek(m_pFile, 0, RW_SEEK_END);
+                    m_nStreamLength = static_cast<int>(SDL_RWtell(m_pFile));
+                    SDL_RWseek(m_pFile, 0, RW_SEEK_SET);
+                    nSkip = 0;
+                }
+            }
+
+            if (nSkip == 0)
+            {
+DoCreate:
+                m_nStreamHandle = m_pAudioSystem->CreateStream(m_sStreamPath.CStr(), m_pFile, m_nStreamOffset,
+                                                        m_nStreamLength, nSkip, m_b3D, m_bLooping);
+                m_nChannel = m_pAudioSystem->PlayStream(m_nStreamHandle, 1);
+            }
+            return;
+        }
+
+        std::string sPath(m_sStreamPath.CStr());
+        std::replace(sPath.begin(), sPath.end(), '\\', '/');
+
+        m_pFile = g_mainObb->RWFromFile(sPath.c_str());
+        if (m_pFile == 0)
+            return;
+
+        char szMagic[4];
+        int nOffset = 0;
+        int nSize;
+        SDL_RWread(m_pFile, szMagic, 1, 4);
+        if (memcmp(szMagic, "RIFF", 4) != 0)
+        {
+            nOffset = WAV_CUSTOM_HEADER_SIZE;
+            SDL_RWseek(m_pFile, nOffset, RW_SEEK_SET);
+            SDL_RWread(m_pFile, szMagic, 1, 4);
+            if (memcmp(szMagic, "RIFF", 4) != 0)
+            {
+                m_pAudioSystem->CloseStream(m_nStreamHandle);
+                SDL_RWclose(m_pFile);
+                m_nStreamHandle = 0;
+                m_pFile = 0;
+                m_nStreamOffset = 0;
+                m_nStreamLength = 0;
+                return;
+            }
+            SDL_RWseek(m_pFile, 0, RW_SEEK_END);
+            nSize = static_cast<int>(SDL_RWtell(m_pFile)) - nOffset;
+            m_nStreamOffset = nOffset;
+            m_nStreamLength = nSize;
+            SDL_RWseek(m_pFile, nOffset, RW_SEEK_SET);
+        }
+        else
+        {
+            SDL_RWseek(m_pFile, 0, RW_SEEK_END);
+            nSize = static_cast<int>(SDL_RWtell(m_pFile));
+            m_nStreamLength = nSize;
+            SDL_RWseek(m_pFile, nOffset, RW_SEEK_SET);
+        }
+        m_nStreamHandle = m_pAudioSystem->CreateStream(m_sStreamPath.CStr(), m_pFile, m_nStreamOffset,
+                                                m_nStreamLength, 0, m_b3D, m_bLooping);
+        m_nChannel = m_pAudioSystem->PlayStream(m_nStreamHandle, 1);
+    }
+    else
     {
         if (m_pSound->m_bInitialized == 0)
             return;
@@ -924,126 +1040,7 @@ void CExoStreamingSoundSourceInternal::InitializeSource()
         m_nStreamHandle = m_pAudioSystem->CreateStream(m_sStreamPath.CStr(), m_pFile, m_nStreamOffset,
                                                 m_nStreamLength, 0, m_b3D, m_bLooping);
         m_nChannel = m_pAudioSystem->PlayStream(m_nStreamHandle, 1);
-        return;
     }
-
-    if (m_pSound->m_bInitialized == 0)
-        return;
-
-    if (m_pFile)
-    {
-        m_pAudioSystem->CloseStream(m_nStreamHandle);
-        SDL_RWclose(m_pFile);
-        m_nStreamHandle = 0;
-        m_pFile = 0;
-        m_nStreamOffset = 0;
-        m_nStreamLength = 0;
-    }
-    m_pFile = 0;
-
-    if (m_nResType == RESTYPE_MP3)
-    {
-        CExoString sBase = m_sStreamPath.Left(m_sStreamPath.GetLength() - 3) + CExoString("wav");
-
-        std::string sWav(sBase.CStr());
-        std::replace(sWav.begin(), sWav.end(), '\\', '/');
-        int nSkip = 1;
-        m_pFile = g_mainObb->RWFromFile(sWav.c_str());
-
-        if (m_pFile)
-        {
-            int nMagic;
-            SDL_RWread(m_pFile, &nMagic, 1, 4);
-            if (nMagic == RIFF)
-            {
-                int nChunk;
-                SDL_RWread(m_pFile, &nChunk, 4, 1);
-                int nFileSize;
-                SDL_RWseek(m_pFile, 0, RW_SEEK_END);
-                nFileSize = static_cast<int>(SDL_RWtell(m_pFile));
-                if (nChunk + 8 != nFileSize)
-                {
-                    SDL_RWseek(m_pFile, nChunk + 8, RW_SEEK_SET);
-                    m_nStreamOffset = nChunk + 8;
-                    m_nStreamLength = nFileSize - (nChunk + 8);
-                    goto DoCreate;
-                }
-                m_pAudioSystem->CloseStream(m_nStreamHandle);
-            }
-            else
-            {
-                m_pAudioSystem->CloseStream(m_nStreamHandle);
-            }
-            SDL_RWclose(m_pFile);
-            m_nStreamHandle = 0;
-            m_pFile = 0;
-            m_nStreamOffset = 0;
-            m_nStreamLength = 0;
-        }
-
-        {
-            std::string sWavPath(sBase.CStr());
-            std::replace(sWavPath.begin(), sWavPath.end(), '\\', '/');
-            m_pFile = g_mainObb->RWFromFile(sWavPath.c_str());
-            if (m_pFile)
-            {
-                SDL_RWseek(m_pFile, 0, RW_SEEK_END);
-                m_nStreamLength = static_cast<int>(SDL_RWtell(m_pFile));
-                SDL_RWseek(m_pFile, 0, RW_SEEK_SET);
-                nSkip = 0;
-            }
-        }
-
-        if (nSkip == 0)
-        {
-DoCreate:
-            m_nStreamHandle = m_pAudioSystem->CreateStream(m_sStreamPath.CStr(), m_pFile, m_nStreamOffset,
-                                                    m_nStreamLength, nSkip, m_b3D, m_bLooping);
-            m_nChannel = m_pAudioSystem->PlayStream(m_nStreamHandle, 1);
-        }
-        return;
-    }
-
-    std::string sPath(m_sStreamPath.CStr());
-    std::replace(sPath.begin(), sPath.end(), '\\', '/');
-
-    m_pFile = g_mainObb->RWFromFile(sPath.c_str());
-    if (m_pFile == 0)
-        return;
-
-    int nMagic;
-    int nOffset = 0;
-    int nSize;
-    SDL_RWread(m_pFile, &nMagic, 1, 4);
-    if (nMagic != RIFF)
-    {
-        nOffset = WAV_CUSTOM_HEADER_SIZE;
-        SDL_RWseek(m_pFile, nOffset, RW_SEEK_SET);
-        SDL_RWread(m_pFile, &nMagic, 1, 4);
-        if (nMagic != RIFF)
-        {
-            m_pAudioSystem->CloseStream(m_nStreamHandle);
-            SDL_RWclose(m_pFile);
-            m_nStreamHandle = 0;
-            m_pFile = 0;
-            m_nStreamOffset = 0;
-            m_nStreamLength = 0;
-            return;
-        }
-        SDL_RWseek(m_pFile, 0, RW_SEEK_END);
-        nSize = static_cast<int>(SDL_RWtell(m_pFile)) - nOffset;
-        m_nStreamOffset = nOffset;
-    }
-    else
-    {
-        SDL_RWseek(m_pFile, 0, RW_SEEK_END);
-        nSize = static_cast<int>(SDL_RWtell(m_pFile));
-    }
-    m_nStreamLength = nSize;
-    SDL_RWseek(m_pFile, nOffset, RW_SEEK_SET);
-    m_nStreamHandle = m_pAudioSystem->CreateStream(m_sStreamPath.CStr(), m_pFile, m_nStreamOffset,
-                                            m_nStreamLength, 0, m_b3D, m_bLooping);
-    m_nChannel = m_pAudioSystem->PlayStream(m_nStreamHandle, 1);
 }
 #else
 // The streaming-open state machine. Three entry shapes, in this order:
@@ -1059,8 +1056,6 @@ DoCreate:
 // chunk) and the guard for that call, since the all-candidates-failed path leaves it at 1.
 void CExoStreamingSoundSourceInternal::InitializeSource()
 {
-    const int RIFF = 0x46464952;      // "RIFF", little-endian
-
     if (m_nChannel == 0)
     {
         if (m_nType == 0 && g_generalStreamingHandlesAvailable < 1)
@@ -1134,19 +1129,20 @@ void CExoStreamingSoundSourceInternal::InitializeSource()
         nSkip = 1;
         if (m_pFile)
         {
-            int nMagic;
-            fread(&nMagic, 1, 4, m_pFile);
-            if (nMagic == RIFF)
+            char szMagic[4];
+            fread(szMagic, 1, 4, m_pFile);
+            if (memcmp(szMagic, "RIFF", 4) == 0)
             {
-                int nChunk;
+                unsigned int nChunk;
                 fread(&nChunk, 4, 1, m_pFile);
+                int nStart = nChunk + 8;
                 fseek(m_pFile, 0, 2 /*SEEK_END*/);
                 int nFileSize = static_cast<int>(ftell(m_pFile));
-                if (nChunk + 8 != nFileSize)
+                if (nStart != nFileSize)
                 {
-                    fseek(m_pFile, nChunk + 8, 0 /*SEEK_SET*/);
-                    m_nStreamOffset = nChunk + 8;
-                    m_nStreamLength = nFileSize - (nChunk + 8);
+                    fseek(m_pFile, nStart, 0 /*SEEK_SET*/);
+                    m_nStreamOffset = nStart;
+                    m_nStreamLength = nFileSize - nStart;
                     goto DoCreate;
                 }
                 m_pAudioSystem->CloseStream(m_nStreamHandle);
@@ -1214,19 +1210,20 @@ DoCreate:
     if (m_pFile == 0)
         return;
 
-    int nMagic;
+    char szMagic[4];
     int nOffset = 0;
     int nSize;
-    fread(&nMagic, 1, 4, m_pFile);
-    if (nMagic != RIFF)
+    fread(szMagic, 1, 4, m_pFile);
+    if (memcmp(szMagic, "RIFF", 4) != 0)
     {
         nOffset = WAV_CUSTOM_HEADER_SIZE;
         fseek(m_pFile, nOffset, 0 /*SEEK_SET*/);
-        fread(&nMagic, 1, 4, m_pFile);
-        if (nMagic != RIFF)
+        fread(szMagic, 1, 4, m_pFile);
+        if (memcmp(szMagic, "RIFF", 4) != 0)
         {
             m_pAudioSystem->CloseStream(m_nStreamHandle);
             fclose(m_pFile);
+            m_pFile = 0;
             m_nStreamHandle = 0;
             m_pFile = 0;
             m_nStreamOffset = 0;

@@ -154,16 +154,17 @@ int CClientMsgSysAdmin::SendSysAdminToServerChangeGMPassword(const CExoString& s
 // sys-admin line.
 int CClientMsgSysAdmin::HandleServerToSysAdminMessage(unsigned char* pMessage, unsigned int nSize)
 {
-    int nLength;
     CExoString sMessage;
     if (pMessage[0] != 'S')
         return 0;
 
+    int nLength;
     sMessage = CExoString(reinterpret_cast<const char*>(pMessage + 1), nSize - 1);
 
     CExoString sToken1;
     CExoString sToken2;
     CExoString sToken3;
+    int nResult = 0;
     int nTokens = GetTokenPair(pMessage + 1, nSize - 1, sToken1, sToken2, sToken3);
 
     if (nTokens >= 1 && sToken1 == "ServerStatus") {
@@ -224,35 +225,30 @@ int CClientMsgSysAdmin::HandleServerToSysAdminMessage(unsigned char* pMessage, u
 
     // The generic arm handles "Control.<option>. <value>" lines, one per newline.
     CServerInfo* pInfo = g_pAppManager->m_pClientExoApp->GetServerInfo();
-    if (nTokens != 3)
-        return 0;
-
-    int nResult = 0;
     unsigned int nNext;
     unsigned int nPos;
-    for (;;) {
+    while (nTokens == 3) {
         int nIndex = g_pAppManager->m_pClientExoApp->GetServerInfo()->FindOptionIndex(sToken1, sToken2);
-        if (nIndex == 0)
-            return nResult;
+        nTokens = 0;
+        if (nIndex != 0) {
+            g_pAppManager->m_pClientExoApp->GetServerInfo()->m_nUpdatedFlags |= 2;
+            if (pInfo->m_Options[nIndex].m_nType == 2)
+                *pInfo->m_Options[nIndex].m_pValue = atoi(sToken3.CStr());
+            else if (pInfo->m_Options[nIndex].m_nType == 1)
+                *pInfo->m_Options[nIndex].m_pValue = sToken3[0] == '1';
 
-        g_pAppManager->m_pClientExoApp->GetServerInfo()->m_nUpdatedFlags |= 2;
-        if (pInfo->m_Options[nIndex].m_nType == 2)
-            *pInfo->m_Options[nIndex].m_pValue = atoi(sToken3.CStr());
-        else if (pInfo->m_Options[nIndex].m_nType == 1)
-            *pInfo->m_Options[nIndex].m_pValue = sToken3[0] == '1';
+            nNext = 1;
+            while (sToken3[nNext - 1] != 0 && sToken3[nNext - 1] != '\n')
+                nNext++;
+            nPos = nNext - 1;
 
-        nNext = 1;
-        while (sToken3[nNext - 1] != 0 && sToken3[nNext - 1] != '\n')
-            nNext++;
-        nPos = nNext - 1;
-
-        nResult = 1;
-        if (sToken3[nPos] != '\n')
-            break;
-        nLength = sToken3.GetLength();
-        if (GetTokenPair(reinterpret_cast<unsigned char*>(sToken3.CStr() + nPos + 1), static_cast<unsigned int>(nLength) - nNext,
-                         sToken1, sToken2, sToken3) != 3)
-            break;
+            nResult = 1;
+            if (sToken3[nPos] == '\n') {
+                nLength = sToken3.GetLength();
+                nTokens = GetTokenPair(reinterpret_cast<unsigned char*>(sToken3.CStr() + nPos + 1), static_cast<unsigned int>(nLength) - nNext,
+                                       sToken1, sToken2, sToken3);
+            }
+        }
     }
     return nResult;
 }

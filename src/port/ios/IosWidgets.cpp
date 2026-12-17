@@ -1057,8 +1057,8 @@ void IosFloatingButtonIcon::InitAndAdd(CSWGuiPanel* pPanel, char nIcon, CSWGuiEx
     switch (nIcon)
     {
     case 'a': resRef = CResRef("ios_button_a"); break;
-    case 'x': resRef = CResRef("ios_button_x"); break;
     case 'b': resRef = CResRef("ios_button_b"); break;
+    case 'x': resRef = CResRef("ios_button_x"); break;
     case 'y': resRef = CResRef("ios_button_y"); break;
 #ifdef K2_QOL_CONTROLLER
     case 'l': resRef = CResRef("ios_button_l"); break;   // the shoulder buttons (padglyphs.py)

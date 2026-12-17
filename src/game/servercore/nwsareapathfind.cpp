@@ -1194,21 +1194,20 @@ void CSWSArea::SmoothSelectNodes(int nCount, float* pFloats, int* pOutCount,
     *ppOutFloats = pOut;
     pOut[0] = pFloats[0];
     pOut[1] = pFloats[1];
-    *pOutCount += 2;
 
     int nHalf = (nCount - 1) >> 1;
-    int nDiv = nCount >> 1;
     int nSel = -1;
     int i = 0;
     float* pScratch = 0;
     float fSelX = 0.0f, fSelY = 0.0f;
+    *pOutCount += 2;
 
     while (i < nHalf || nSel > 0)
     {
         int nAdvance = 0;
         if (bReselect == 1)
         {
-            j = nDiv - 1 - i;
+            j = (nCount >> 1) - 1 - i;
             nAdvance = 0;
             while (j > 0)
             {
@@ -1232,6 +1231,8 @@ void CSWSArea::SmoothSelectNodes(int nCount, float* pFloats, int* pOutCount,
             nAdvance = (nSel <= 0) ? 1 : 0;
         }
         i += nAdvance;
+        fSelX = pFloats[i * 2];
+        fSelY = pFloats[i * 2 + 1];
 
         if (nAdvance == 0)
         {
@@ -1250,8 +1251,6 @@ void CSWSArea::SmoothSelectNodes(int nCount, float* pFloats, int* pOutCount,
         }
         else
         {
-            fSelX = pFloats[i * 2];
-            fSelY = pFloats[i * 2 + 1];
             if (pScratch)
                 delete[] pScratch;
             pScratch = 0;
@@ -1273,13 +1272,15 @@ void CSWSArea::SmoothSelectNodes(int nCount, float* pFloats, int* pOutCount,
                 int n = static_cast<int>(fMag) * 2 + 2;
                 float* pNew = new float[n];
                 float fStepX = fSelX - fLastX;
+                float fStepY = fSelY - fLastY;
                 int k = 0;
+                int n2 = 0;
                 float t = fMag;
                 while (t > 0.0f)
                 {
-                    float fStepY = fSelY - fLastY;
-                    pNew[k * 2] = fLastX + fStepX * t / fMag;
-                    pNew[k * 2 + 1] = fLastY + fStepY * t / fMag;
+                    pNew[n2] = fLastX + fStepX * t / fMag;
+                    pNew[n2 + 1] = fLastY + fStepY * t / fMag;
+                    n2 += 2;
                     k++;
                     t -= 1.0f;
                 }
@@ -1289,9 +1290,9 @@ void CSWSArea::SmoothSelectNodes(int nCount, float* pFloats, int* pOutCount,
                 }
                 else
                 {
-                    nSel = k - 1;
                     fSelX = pNew[k * 2 - 2];
                     fSelY = pNew[k * 2 - 1];
+                    nSel = k - 1;
                 }
                 pScratch = pNew;
             }
@@ -1314,6 +1315,7 @@ int CSWSArea::SmoothSelectNodesRestartable(int nCount, float* pFloats, int* pOut
                                            float fSmoothThreshold)
 {
     int j;
+    float fSelX = 0.0f, fSelY = 0.0f;
     uint64_ll_t nStartTime = g_pExoBase->m_pTimers->GetHighResolutionTimer();
     float fPersonalSpace = m_pActivePathfindInfo->m_fPersonalSpace + 0.001f;
     float fHeight = m_pActivePathfindInfo->m_fHeight;
@@ -1335,15 +1337,13 @@ int CSWSArea::SmoothSelectNodesRestartable(int nCount, float* pFloats, int* pOut
     }
 
     int nHalf = (nCount - 1) >> 1;
-    int nDiv = nCount >> 1;
-    float fSelX = 0.0f, fSelY = 0.0f;
 
     while (i < nHalf || nSel > 0)
     {
         int nAdvance = 0;
         if (bReselect == 1)
         {
-            j = nDiv - 1 - i;
+            j = (nCount >> 1) - 1 - i;
             nAdvance = 0;
             while (j > 0)
             {
@@ -1351,7 +1351,10 @@ int CSWSArea::SmoothSelectNodesRestartable(int nCount, float* pFloats, int* pOut
                 float fLastY = (*ppOutFloats)[*pOutCount - 1];
                 Vector vLast(fLastX, fLastY, 0.0f);
                 Vector vNext(pFloats[(j + i) * 2], pFloats[(j + i) * 2 + 1], 0.0f);
-                if (TestDirectLine(vLast, vNext, fPersonalSpace, fHeight, 0, 0) == 1)
+                int nHit = TestDirectLine(vLast, vNext, fPersonalSpace, fHeight, 0, 0);
+                bDumpData = 0;
+                g_bRenderClipWalkable = 0;
+                if (nHit == 1)
                 {
                     nAdvance += j;
                     j = 0;
@@ -1360,8 +1363,6 @@ int CSWSArea::SmoothSelectNodesRestartable(int nCount, float* pFloats, int* pOut
                     j >>= 1;
                 else
                     j--;
-                bDumpData = 0;
-                g_bRenderClipWalkable = 0;
             }
         }
         else
@@ -1369,6 +1370,8 @@ int CSWSArea::SmoothSelectNodesRestartable(int nCount, float* pFloats, int* pOut
             nAdvance = (nSel < 1) ? 1 : 0;
         }
         i += nAdvance;
+        fSelX = pFloats[i * 2];
+        fSelY = pFloats[i * 2 + 1];
 
         if (nAdvance == 0)
         {
@@ -1387,8 +1390,6 @@ int CSWSArea::SmoothSelectNodesRestartable(int nCount, float* pFloats, int* pOut
         }
         else
         {
-            fSelX = pFloats[i * 2];
-            fSelY = pFloats[i * 2 + 1];
             if (pScratch)
             {
                 delete[] pScratch;
@@ -1400,9 +1401,7 @@ int CSWSArea::SmoothSelectNodesRestartable(int nCount, float* pFloats, int* pOut
 
         if (bSubdivide)
         {
-            Vector vDelta;
-            vDelta = Vector((*ppOutFloats)[*pOutCount - 2] - fSelX, (*ppOutFloats)[*pOutCount - 1] - fSelY, 0.0f);
-            float fMag = magnitude(vDelta);
+            float fMag = magnitude(Vector((*ppOutFloats)[*pOutCount - 2] - fSelX, (*ppOutFloats)[*pOutCount - 1] - fSelY, 0.0f));
             if (fSmoothThreshold <= fMag)
             {
                 float fLastX = (*ppOutFloats)[*pOutCount - 2];
@@ -1416,14 +1415,16 @@ int CSWSArea::SmoothSelectNodesRestartable(int nCount, float* pFloats, int* pOut
                 float* pNew = new float[n];
                 m_pActivePathfindInfo->m_pSmoothResumeFloats = pNew;
                 float fDx = fSelX - fLastX;
+                float fDy = fSelY - fLastY;
                 int k = 0;
+                int n2 = 0;
                 float t = fMag;
                 while (t > 0.0f)
                 {
-                    float fDy = fSelY - fLastY;
-                    K2_ASSUME(k * 2 + 1 < n);
-                    pNew[k * 2]     = fLastX + fDx * t / fMag;
-                    pNew[k * 2 + 1] = fLastY + fDy * t / fMag;
+                    K2_ASSUME(n2 + 1 < n);
+                    pNew[n2]     = fLastX + fDx * t / fMag;
+                    pNew[n2 + 1] = fLastY + fDy * t / fMag;
+                    n2 += 2;
                     k++;
                     t -= 1.0f;
                 }
@@ -1433,9 +1434,9 @@ int CSWSArea::SmoothSelectNodesRestartable(int nCount, float* pFloats, int* pOut
                 }
                 else
                 {
-                    nSel = k - 1;
                     fSelX = pNew[k * 2 - 2];
                     fSelY = pNew[k * 2 - 1];
+                    nSel = k - 1;
                 }
                 pScratch = pNew;
             }
@@ -1587,9 +1588,10 @@ int CSWSArea::ClosestPathPoint(const Vector& v, unsigned int& nOut)
                 goto step;
             Vector v1 = {v.x, v.y, 0.0f};
             Vector v2 = {px, py, 0.0f};
-            CWalkHitInfo hitInfo = {};
-            hitInfo.m_hitObjectId = OBJECT_INVALID;
+            CWalkHitInfo hitInfo;
+            hitInfo.m_hitType = 0;
             hitInfo.m_hitSubType = 0;
+            hitInfo.m_hitObjectId = OBJECT_INVALID;
             float fHeight = m_pActivePathfindInfo->m_fHeight;
             int nRet = TestDirectLine(v1, v2, fHitFraction, fHeight,
                                      static_cast<int>(reinterpret_cast<uintptr_t>(&hitInfo)), &hitInfo);
@@ -1704,8 +1706,8 @@ int CSWSArea::PlotPathPointPath(CPathfindInformation* pPathInfo, uint64_ll_t nTi
     }
     else
     {
-        nStartPathPoint = pPathInfo->m_nSourcePathPoint;
         nEndPathPoint = pPathInfo->m_nDestPathPoint;
+        nStartPathPoint = pPathInfo->m_nSourcePathPoint;
     }
     nState = pPathInfo->m_nPathState;
 
@@ -1875,8 +1877,8 @@ int CSWSArea::PlotPathPointPath(CPathfindInformation* pPathInfo, uint64_ll_t nTi
         {
             pPathInfo->m_vSavedFrom = vFrom;
             pPathInfo->m_vSavedTo = vTo;
-            pPathInfo->m_goal.m_vPoint.x = m_paPathPoints[nStartPathPoint].m_x;
             pPathInfo->m_goal.m_vPoint.y = m_paPathPoints[nStartPathPoint].m_y;
+            pPathInfo->m_goal.m_vPoint.x = m_paPathPoints[nStartPathPoint].m_x;
             pPathInfo->m_nPathType = 1;
             nGrid = PlotGridPath(pPathInfo, nTimeOut);
             pPathInfo->m_nPathType = 0;
@@ -1933,9 +1935,8 @@ int CSWSArea::PlotPathPointPath(CPathfindInformation* pPathInfo, uint64_ll_t nTi
     {
         const Vector vPathPoint(m_paPathPoints[nEndPathPoint].m_x,
                                 m_paPathPoints[nEndPathPoint].m_y, 0.0f);
-        float nHitFraction = pPathInfo->m_fPersonalSpace;
         pPathInfo->m_bIgnoreCrePath = (nStartPathPoint != nEndPathPoint);
-        int nGrid = TestDirectLine(vTo, vPathPoint, nHitFraction,
+        int nGrid = TestDirectLine(vTo, vPathPoint, pPathInfo->m_fPersonalSpace,
                                    pPathInfo->m_fHeight, 0, 0);
         if (nGrid == 1 || nGrid == -3)
         {
@@ -1988,8 +1989,8 @@ int CSWSArea::PlotPathPointPath(CPathfindInformation* pPathInfo, uint64_ll_t nTi
             }
             --pPathInfo->m_nPathPointCount;
             nEndPathPoint = pPathInfo->m_pPathPointList[pPathInfo->m_nPathPointCount - 1];
-            pPathInfo->m_nDestPathPoint = nEndPathPoint;
             pPathInfo->m_nPathState = CPathfindInformation::PATH_POINT_GRIDEND;
+            pPathInfo->m_nDestPathPoint = nEndPathPoint;
             return CSWSObject::ACTION_IN_PROGRESS;
         }
         else if (nGrid == CSWSObject::ACTION_IN_PROGRESS)
@@ -2077,13 +2078,13 @@ int CSWSArea::PlotGridPath(CPathfindInformation* pPathInfo, uint64_ll_t nGoalDis
     const Vector vUp(0.0f, 0.0f, 1.0f);
     int nSteps = static_cast<int>(magnitude(vFrom - vTo) / fRadius + 0.5);
 
-    pPathInfo->m_nReserved7 = 0;
-    pPathInfo->m_nGridSteps = nSteps;
-    pPathInfo->m_nReserved8 = 0;
-    pPathInfo->m_vGridTransformT = vTo;
-    pPathInfo->m_vGridTransformA = vRight;
-    pPathInfo->m_vGridTransformB = vFwd;
     pPathInfo->m_vGridTransformC = vUp;
+    pPathInfo->m_vGridTransformB = vFwd;
+    pPathInfo->m_vGridTransformA = vRight;
+    pPathInfo->m_vGridTransformT = vTo;
+    pPathInfo->m_nReserved8 = 0;
+    pPathInfo->m_nGridSteps = nSteps;
+    pPathInfo->m_nReserved7 = 0;
     pPathInfo->m_bReturnClosestResult = 1;
 
     int* pGridPath = new int[2 * nSteps + 76];
@@ -2092,8 +2093,8 @@ int CSWSArea::PlotGridPath(CPathfindInformation* pPathInfo, uint64_ll_t nGoalDis
     if (pBestGridPath == 0)
     {
         pBestGridPath = new int[2 * nSteps + 76];
-        pPathInfo->m_pBestGridPath = pBestGridPath;
         pPathInfo->m_nBestGridLen = 0;
+        pPathInfo->m_pBestGridPath = pBestGridPath;
     }
 
     int nGridStep;
@@ -3019,67 +3020,41 @@ int CSWSArea::ShrinkLineByCreatures(const Vector& from, const Vector& to, Vector
             float fDx = pCreature->m_position.x - out.x;
             float fDy = pCreature->m_position.y - out.y;
             float fCam = pCreature->m_pPathfindInfo->m_fCameraSpace;
-            if (!(fDx * fDx + fDy * fDy + 0.0f < fCam * fCam))
-                continue;
+            if (fDx * fDx + fDy * fDy + 0.0f < fCam * fCam) {
 
-            Vector vP1 = { 0.0f, 0.0f, 0.0f };
-            Vector vP2 = { 0.0f, 0.0f, 0.0f };
-            Vector vFrom = from;
-            vFrom.z = 0.0f;
-            Vector vOut = out;
-            vOut.z = 0.0f;
-            Vector vDir;
-            vDir = normalize(vOut - vFrom);
-            Vector vPos = pCreature->m_position;
-            vPos.z = 0.0f;
-            int nHit = IntersectCircle2d(vPos, fCam, vFrom, vOut, vP1, vP2, 1);
-            float fKx = vDir.x * kShrink;
-            float fKy = vDir.y * kShrink;
-            float fKz = vDir.z * kShrink;
-            if (nHit == 2)
-            {
-                float fD1x = from.x - vP1.x;
-                float fD1y = from.y - vP1.y;
-                float fD1z = from.z - vP1.z;
-                float fD2x = from.x - vP2.x;
-                float fD2y = from.y - vP2.y;
-                float fD2z = from.z - vP2.z;
-                float fDist1 = fD1x * fD1x + fD1y * fD1y + fD1z * fD1z;
-                float fDist2 = fD2x * fD2x + fD2y * fD2y + fD2z * fD2z;
-                Vector vHit = vP2;
-                if (fDist1 < fDist2)
-                    vHit = vP1;
-                out.x = vHit.x - fKx;
-                out.y = vHit.y - fKy;
-                out.z = vHit.z - fKz;
-                nModified = 1;
-                bHit = 1;
-
-                float fLx = vFrom.x - vOut.x;
-                float fLy = vFrom.y - vOut.y;
-                float fLz = vFrom.z - vOut.z;
-                float fLen = fLx * fLx + fLy * fLy + fLz * fLz;
-                if (fLen != 0.0f)
+                Vector vP1 = { 0.0f, 0.0f, 0.0f };
+                Vector vP2 = { 0.0f, 0.0f, 0.0f };
+                Vector vFrom = from;
+                vFrom.z = 0.0f;
+                Vector vOut = out;
+                vOut.z = 0.0f;
+                Vector vDir;
+                vDir = normalize(vOut - vFrom);
+                Vector vPos = creatures.m_pArray[i]->m_position;
+                vPos.z = 0.0f;
+                int nHit = IntersectCircle2d(vPos, fCam, vFrom, vOut, vP1, vP2, 1);
+                float fKx = vDir.x * kShrink;
+                float fKy = vDir.y * kShrink;
+                float fKz = vDir.z * kShrink;
+                if (nHit == 2)
                 {
-                    float fNx = vFrom.x - out.x;
-                    float fNy = vFrom.y - out.y;
-                    float fNz = vFrom.z - out.z;
-                    float fT = (fNx * fNx + fNy * fNy + fNz * fNz) / fLen;
-                    float fLoZ = std::min(to.z, from.z);
-                    float fHiZ = from.z > to.z ? from.z : to.z;
-                    out.z = fLoZ + (fT * (fHiZ - fLoZ) + kStep);
-                }
-            }
-            else if (nHit == 1)
-            {
-                if (out.x != vP1.x || out.y != vP1.y)
-                {
-                    out = Vector(vP1.x - fKx, vP1.y - fKy, vP1.z - fKz);
+                    float fD1x = from.x - vP1.x;
+                    float fD1y = from.y - vP1.y;
+                    float fD1z = from.z - vP1.z;
+                    float fD2x = from.x - vP2.x;
+                    float fD2y = from.y - vP2.y;
+                    float fD2z = from.z - vP2.z;
+                    float fDist1 = fD1x * fD1x + fD1y * fD1y + fD1z * fD1z;
+                    float fDist2 = fD2x * fD2x + fD2y * fD2y + fD2z * fD2z;
+                    Vector vHit = vP2;
+                    if (fDist1 < fDist2)
+                        vHit = vP1;
+                    out.x = vHit.x - fKx;
+                    out.y = vHit.y - fKy;
+                    out.z = vHit.z - fKz;
                     nModified = 1;
                     bHit = 1;
-                }
-                if (bHit)
-                {
+
                     float fLx = vFrom.x - vOut.x;
                     float fLy = vFrom.y - vOut.y;
                     float fLz = vFrom.z - vOut.z;
@@ -3093,6 +3068,32 @@ int CSWSArea::ShrinkLineByCreatures(const Vector& from, const Vector& to, Vector
                         float fLoZ = std::min(to.z, from.z);
                         float fHiZ = from.z > to.z ? from.z : to.z;
                         out.z = fLoZ + (fT * (fHiZ - fLoZ) + kStep);
+                    }
+                }
+                else if (nHit == 1)
+                {
+                    if (out.x != vP1.x || out.y != vP1.y)
+                    {
+                        out = Vector(vP1.x - fKx, vP1.y - fKy, vP1.z - fKz);
+                        nModified = 1;
+                        bHit = 1;
+                    }
+                    if (bHit)
+                    {
+                        float fLx = vFrom.x - vOut.x;
+                        float fLy = vFrom.y - vOut.y;
+                        float fLz = vFrom.z - vOut.z;
+                        float fLen = fLx * fLx + fLy * fLy + fLz * fLz;
+                        if (fLen != 0.0f)
+                        {
+                            float fNx = vFrom.x - out.x;
+                            float fNy = vFrom.y - out.y;
+                            float fNz = vFrom.z - out.z;
+                            float fT = (fNx * fNx + fNy * fNy + fNz * fNz) / fLen;
+                            float fLoZ = std::min(to.z, from.z);
+                            float fHiZ = from.z > to.z ? from.z : to.z;
+                            out.z = fLoZ + (fT * (fHiZ - fLoZ) + kStep);
+                        }
                     }
                 }
             }
@@ -3188,8 +3189,8 @@ int CSWSArea::SetHitInfoForCreature(const Vector& pos, float fCombined, const Ve
     pHit->m_hitNormal = vN;
     pHit->m_hitPointA = *pPoint + vPerp;
     pHit->m_hitPointB = *pPoint - vPerp;
-    pHit->m_triNormalLocal = vN;
     pHit->m_hitSubType = 1;
+    pHit->m_triNormalLocal = vN;
     return nHit;
 }
 
@@ -3332,14 +3333,12 @@ int CSWSArea::RemoveInterTileExit(int nExitA1, int nExitA2, int nExitB1, int nEx
     int nSlots = nCross * 2;
     int* pNewB = new int[nSlots + 2];
     int* pNewA = new int[nSlots + 2];
-    int* pOldB = pInfo->m_paInterTileB;
     if (nCross > 0)
     {
-        int* pOldA = pInfo->m_paInterTileA;
         for (i = 0; i < nSlots; i++)
         {
-            pNewB[i] = pOldB[i];
-            pNewA[i] = pOldA[i];
+            pNewB[i] = pInfo->m_paInterTileB[i];
+            pNewA[i] = pInfo->m_paInterTileA[i];
         }
     }
     pInfo->m_nInterTileCount++;
@@ -3347,9 +3346,9 @@ int CSWSArea::RemoveInterTileExit(int nExitA1, int nExitA2, int nExitB1, int nEx
     pNewB[nSlots + 1] = nExitB2;
     pNewA[nSlots] = nExitA1;
     pNewA[nSlots + 1] = nExitA2;
-    if (pOldB)
+    if (pInfo->m_paInterTileB)
     {
-        delete[] pOldB;
+        delete[] pInfo->m_paInterTileB;
         m_pActivePathfindInfo->m_paInterTileB = 0;
     }
     if (m_pActivePathfindInfo->m_paInterTileA)

@@ -68,32 +68,41 @@ PartTrigger* AurPartTriggerCreate(CAurScene* pScene, Vector* paVertices, int nVe
 {
     int i;
     PartTrigger* pTrigger = new PartTrigger(&global_nodetrigger);
+    Vector& vMax = pTrigger->m_vBBoxMax;
+    Vector& vMin = pTrigger->m_vBBoxMin;
     CHitInfo* pHit = new CHitInfo(0, ~CHitInfo::kMaterialTrigger, 0);
 
     for (i = 0; i < nVertices; i++)
     {
         if (bSkipGroundProbe == 0)
         {
-            float x = paVertices[i].x;
-            float y = paVertices[i].y;
+            Vector vStart = paVertices[i];
+            Vector vEnd = paVertices[i];
+            vStart.z = 1000.0f;
+            vEnd.z = -11.0f;
 
             pHit->ClearOutput();
             pHit->m_bSkipObjects = 1;
-            if (pScene->HitCheck(Vector(x, y, 1000.0f), Vector(x, y, -11.0f), &paVertices[i], pHit) == 0)
-                pScene->HitCheck(Vector(x + 0.01f, y + 0.01f, 1000.0f),
-                                 Vector(x + 0.01f, y + 0.01f, -11.0f), &paVertices[i], pHit);
+            if (pScene->HitCheck(vStart, vEnd, &paVertices[i], pHit) == 0)
+            {
+                vStart.x += 0.01f;
+                vStart.y += 0.01f;
+                vEnd.x += 0.01f;
+                vEnd.y += 0.01f;
+                pScene->HitCheck(vStart, vEnd, &paVertices[i], pHit);
+            }
             paVertices[i].z = paVertices[i].z + 0.01f;
         }
 
         pTrigger->m_listOutline.Add(paVertices[i]);
     }
 
-    pTrigger->m_vBBoxMin = Vector(100000.0f, 100000.0f, 100000.0f);
-    pTrigger->m_vBBoxMax = Vector(-100000.0f, -100000.0f, -100000.0f);
-    for (i = 0; !(i >= pTrigger->m_listOutline.m_count); i++)
+    vMax = Vector(-100000.0f, -100000.0f, -100000.0f);
+    vMin = Vector(100000.0f, 100000.0f, 100000.0f);
+    for (i = 0; i < pTrigger->m_listOutline.m_count; i++)
     {
-        pTrigger->m_vBBoxMin = VectorMin(pTrigger->m_vBBoxMin, pTrigger->m_listOutline.m_pData[i]);
-        pTrigger->m_vBBoxMax = VectorMax(pTrigger->m_vBBoxMax, pTrigger->m_listOutline.m_pData[i]);
+        vMin = VectorMin(vMin, pTrigger->m_listOutline.m_pData[i]);
+        vMax = VectorMax(vMax, pTrigger->m_listOutline.m_pData[i]);
     }
 
     AurPartTriggerSetColor(pTrigger, pafColor);
@@ -104,11 +113,10 @@ PartTrigger* AurPartTriggerCreate(CAurScene* pScene, Vector* paVertices, int nVe
         listIndices.Add(i);
     pTrigger->Decompose(listIndices);
 
-    Scene* pRenderScene = static_cast<Scene*>(pScene);
-    if (pRenderScene->m_pBSPRoot != 0)
-        SceneBSPAddPart(pRenderScene, pTrigger, 0);
+    if (static_cast<Scene*>(pScene)->m_pBSPRoot != 0)
+        SceneBSPAddPart(static_cast<Scene*>(pScene), pTrigger, 0);
     else
-        SceneAddPartToRooms(pRenderScene, pTrigger);
+        SceneAddPartToRooms(static_cast<Scene*>(pScene), pTrigger);
 
     pHit->~CHitInfo();
     operator delete(pHit);

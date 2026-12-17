@@ -74,7 +74,9 @@ inline int CPazaakCard::GetCardValue()
     if (m_nCardType == PAZAAK_CARD_PLUS_MINUS_1_2) {
         if (m_nValue == 0)
             m_nValue = 1;
-        return m_bIsNegative != 0 ? -m_nValue : m_nValue;
+        if (m_bIsNegative != 0)
+            return -m_nValue;
+        return m_nValue;
     }
     if (m_nCardType != PAZAAK_CARD_DOUBLE && m_nValue == 0)
         return s_pnPazaakCardValues[m_nCardType];
@@ -101,7 +103,7 @@ public:
     int GetNumCardsPlayed();
 #endif
 #if !KOTOR1
-    bool UsedTieBreaker();
+    int UsedTieBreaker();
 #endif
 };
 

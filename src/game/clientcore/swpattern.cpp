@@ -81,7 +81,7 @@ float CSWRumbleMotorData::GetMagnitude(float fSamplePoint, int bLoop)
             bFound = 1;
         }
     }
-    for (i = 0; !bFound && i < m_nCurrentIndex; i++) {
+    for (i = 0; i < m_nCurrentIndex && !bFound; i++) {
         if (fSamplePoint >= m_paSamplePoints[i] && fSamplePoint < m_paSamplePoints[i + 1]) {
             m_nCurrentIndex = i;
             bFound = 1;

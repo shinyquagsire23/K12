@@ -210,9 +210,9 @@ void CSWGuiPortraitCharGen::GetPortraitsList(int nSex)
                 case CLASS_TYPE_SCOUT: pTable->GetINTEntry(i, "AppearanceNumber", &nAppearance); break;
                 case CLASS_TYPE_SCOUNDREL: pTable->GetINTEntry(i, "Appearance_S", &nAppearance); break;
 #else
-                case CLASS_TYPE_JEDIGUARDIAN: pTable->GetINTEntry(i, "Appearance_L", &nAppearance); break;
                 case CLASS_TYPE_JEDICONSULAR: pTable->GetINTEntry(i, "Appearance_S", &nAppearance); break;
                 case CLASS_TYPE_JEDISENTINEL: pTable->GetINTEntry(i, "AppearanceNumber", &nAppearance); break;
+                case CLASS_TYPE_JEDIGUARDIAN: pTable->GetINTEntry(i, "Appearance_L", &nAppearance); break;
 #endif
                 default: pTable->GetINTEntry(i, "AppearanceNumber", &nAppearance); break;
                 }

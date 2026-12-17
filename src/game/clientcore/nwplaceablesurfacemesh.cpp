@@ -30,17 +30,12 @@ int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int siz
 {
     int sawTrimesh;
     int gotNode;
-#if KOTOR1
-    Vector vVert;
-#endif
     unsigned char* lineBuf = new unsigned char[MESH_LINE_SIZE];
     unsigned char* cursor = pData;
     unsigned int remaining = size;
     float posX = 0.0f, posY = 0.0f, posZ = 0.0f;
-#if !KOTOR1
     Vector vVert(0.0f, 0.0f, 0.0f);
-#endif
-    int state = 0;
+    unsigned char state = 0;
     gotNode = 0;
     sawTrimesh = 0;
 
@@ -82,21 +77,16 @@ int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int siz
         if (strncmp(reinterpret_cast<char*>(p), "position", 8) == 0) {
             p += 8;
             static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%f %f %f", &posX, &posY, &posZ));
-            if (state == 0) {
-                if (gotNode != 1) {
-                    delete[] lineBuf;
-                    return 0;
-                }
+            if (state == 0 && gotNode == 1) {
                 m_localOrigin = Vector(posX, posY, posZ);
                 state = 0;
-            } else {
-                if (state != 1 && state != 2) {
-                    delete[] lineBuf;
-                    return 0;
-                }
+            } else if (state == 1 || state == 2) {
                 // The two action-point handles are adjacent members, selected by state - 1.
                 SetActionPoint(state - 1, Vector(posX, posY, posZ));
                 state = 0;
+            } else {
+                delete[] lineBuf;
+                return 0;
             }
             continue;
         }
@@ -112,27 +102,26 @@ int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int siz
 
         if (strncmp(reinterpret_cast<char*>(p), "orientation", 11) == 0) {
             p += 11;
-            float axisX = 0.0f, axisY = 0.0f, axisZ = 0.0f;
+            Vector axis(0.0f, 0.0f, 0.0f);
             float angle;
-            static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%f %f %f %f", &axisX, &axisY, &axisZ, &angle));
-            if (axisX != 0.0f || axisY != 0.0f || axisZ != 0.0f) {
-                Quaternion rotation(Vector(axisX, axisY, axisZ), angle);
+            static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%f %f %f %f", &axis.x, &axis.y, &axis.z, &angle));
+            if (axis.x != 0.0f || axis.y != 0.0f || axis.z != 0.0f) {
+                Quaternion rotation(axis, angle);
                 (void)rotation;
             }
         } else {
 
             int nVertsKw = strncmp(reinterpret_cast<char*>(p), "verts", 5);
-            int nTris;
+            int nCount;
             if (nVertsKw == 0 || strncmp(reinterpret_cast<char*>(p), "vertices", 8) == 0) {
                 if (nVertsKw == 0)
                     p += 5;
                 if (strncmp(reinterpret_cast<char*>(p), "vertices", 8) == 0)
                     p += 8;
-                int nVerts;
                 char ch;
-                static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%d %c", &nVerts, &ch));
-                SetVertexCount(nVerts);
-                for (int i = 0; i < nVerts; i++) {
+                static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%d %c", &nCount, &ch));
+                SetVertexCount(nCount);
+                for (int i = 0; i < nCount; i++) {
                     if (LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) == 0)
                         return 0;
 #if KOTOR1
@@ -143,18 +132,19 @@ int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int siz
                     m_paVertices[i] = vVert;
 #endif
                 }
+                continue;
             } else if (strncmp(reinterpret_cast<char*>(p), "faces", 5) == 0) {
                 p += 5;
                 char ch;
-                static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%d %c", &nTris, &ch));
-                SetTriangleCount(nTris);
-                for (int i = 0; i < nTris; i++) {
+                static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%d %c", &nCount, &ch));
+                SetTriangleCount(nCount);
+                for (int i = 0; i < nCount; i++) {
                     if (LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) == 0) {
                         delete[] lineBuf;
                         return 0;
                     }
                     // A face is three vertex indices plus a trailing attribute record.
-                    int f0, f1, f2, f3, f5, f4, f6;
+                    int f3, f4, f6, f5, f0, f1, f2;
 #if KOTOR1  // K1: the material lands in a local and every store goes through the aligned-pointer setter
                     int nMaterial;
                     static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%d %d %d %d %d %d %d %d", &f0, &f1, &f2, &f3,
@@ -171,6 +161,7 @@ int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int siz
                     m_paTriVertIndices[i * 3 + 2] = f2;
 #endif
                 }
+                continue;
             }
         }
 

@@ -11,8 +11,8 @@ class CSWLevelStats {
 public:
     // The first three are what the level granted (the gained lists) and what it replaced (the lost
     // spell list, re-added by LevelDown).
-    CExoArrayList<uint32_l_t>   m_spellsGained;
-    CExoArrayList<uint32_l_t>   m_spellsLost;
+    CExoArrayList<uint32_l_t>   m_spellsGained[1];
+    CExoArrayList<uint32_l_t>   m_spellsLost[1];
     CExoArrayList<unsigned short> m_featsGained;
     // The per-skill rank-delta array, heap-allocated by the ctor and sized by the rules' skill
     // count (skills.2da rows); GetSkillRankChange indexes it.
@@ -31,11 +31,11 @@ public:
 #if !KOTOR1 && defined(__arm__)  // K2 armv7 calls its weak copy; the other builds inline it
     __attribute__((noinline))
 #endif
-    void AddAddedKnownSpell(unsigned char nClass, uint32_l_t nSpell) { (&m_spellsGained)[nClass].Add(nSpell); }
+    void AddAddedKnownSpell(unsigned char nClass, uint32_l_t nSpell) { m_spellsGained[nClass].Add(nSpell); }
 #if !KOTOR1 && defined(__arm__)  // K2 armv7 calls its weak copy; the other builds inline it
     __attribute__((noinline))
 #endif
-    void AddRemovedKnownSpell(unsigned char nClass, uint32_l_t nSpell) { (&m_spellsLost)[nClass].Add(nSpell); }
+    void AddRemovedKnownSpell(unsigned char nClass, uint32_l_t nSpell) { m_spellsLost[nClass].Add(nSpell); }
 
     // The level's per-skill rank delta; both LevelUp and LevelDown call it twice per skill, once
     // as the gate and once for the delta itself.

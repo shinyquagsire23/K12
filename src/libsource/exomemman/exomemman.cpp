@@ -308,16 +308,17 @@ int CExoMemMan::AddComment(char* pszComment)
             s_nLastFreeComment++;
         }
 
-        if (s_nLastFreeComment != 40000)
+        if (s_nLastFreeComment == 40000)
         {
-            K2_ASSUME(s_nLastFreeComment >= 0 && s_nLastFreeComment < 40000);   // only this scan moves it, up from 0
-            strncpy(m_aComments[s_nLastFreeComment], pszComment, 128);
-            m_aComments[s_nLastFreeComment][127] = '\0';
-            m_nCommentCount++;
-            return s_nLastFreeComment;
+            s_nLastFreeComment = 0;
+            continue;
         }
 
-        s_nLastFreeComment = 0;
+        K2_ASSUME(s_nLastFreeComment >= 0 && s_nLastFreeComment < 40000);   // only this scan moves it, up from 0
+        strncpy(m_aComments[s_nLastFreeComment], pszComment, 128);
+        m_aComments[s_nLastFreeComment][127] = '\0';
+        m_nCommentCount++;
+        return s_nLastFreeComment;
     }
 
     return -1;
@@ -412,9 +413,9 @@ void CExoMemMan::Update()
 void CExoMemMan::PrintHeapWalk(int nUnused)
 {
     K2_UNUSED(nUnused);
-    char szBuffer[256];
 
     CExoMemHeap* pHeap = GetMemMan()->GetHeaps();
+    char szBuffer[256];
     while (pHeap != NULL)
     {
         int nUsedSmallest = pHeap->m_nUsedSmallest;

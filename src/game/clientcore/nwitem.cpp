@@ -66,16 +66,16 @@ void CSWBaseItem::SetRequiredFeatCount(unsigned char count)
 
 int CSWBaseItem::GetIsOneHanded()
 {
-    if (m_weaponWieldType == WEAPON_WIELD_STUN_BATON || m_weaponWieldType == WEAPON_WIELD_ONE_HANDED)
+    if (GetWeaponWieldType() == WEAPON_WIELD_STUN_BATON || GetWeaponWieldType() == WEAPON_WIELD_ONE_HANDED || GetWeaponWieldType() == WEAPON_WIELD_PISTOL)
         return 1;
-    return m_weaponWieldType == WEAPON_WIELD_PISTOL;
+    return 0;
 }
 
 int CSWBaseItem::GetIsTwoHanded()
 {
-    if (m_weaponWieldType == WEAPON_WIELD_TWO_HANDED || m_weaponWieldType == WEAPON_WIELD_RIFLE)
+    if (GetWeaponWieldType() == WEAPON_WIELD_TWO_HANDED || GetWeaponWieldType() == WEAPON_WIELD_RIFLE || GetWeaponWieldType() == WEAPON_WIELD_HEAVY)
         return 1;
-    return m_weaponWieldType == WEAPON_WIELD_HEAVY;
+    return 0;
 }
 
 CSWBaseItemArray::CSWBaseItemArray()

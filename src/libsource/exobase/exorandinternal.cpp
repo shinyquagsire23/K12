@@ -91,7 +91,7 @@ void CExoRandInternal::GenSeed()
     k2host_entropy(m_pEntropyRing, BUFFER_SIZE);
 #else
     unsigned char aStackEntropy[BUFFER_SIZE];
-    __builtin_memcpy(m_pEntropyRing, aStackEntropy, BUFFER_SIZE);  // idiom-exempt: fixed-size ring clear, inlined in the orig
+    memcpy(m_pEntropyRing, aStackEntropy, BUFFER_SIZE);  // idiom-exempt: fixed-size ring clear, inlined in the orig
 #endif
 #if !KOTOR1
     long long llCounter;

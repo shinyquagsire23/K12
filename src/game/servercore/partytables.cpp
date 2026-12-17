@@ -508,15 +508,15 @@ void CSWPartyTable::LoadJournal(CResGFF* pGff, CResStruct* pStruct)
     int state;
     unsigned int date;
     unsigned int time;
-    GetPartyJournal();
-
     CResList entryList;
-    if (pGff->GetList(&entryList, pStruct, const_cast<char*>("JNL_Entries")))
+    int bSuccess;
+    CResStruct elemStruct;
+    CSWSJournal* pJournal = GetPartyJournal();
+
+    if (pJournal != 0 && pGff->GetList(&entryList, pStruct, const_cast<char*>("JNL_Entries")))
     {
-        int bSuccess;
         g_nJournalSortType = pGff->ReadFieldINT(pStruct, const_cast<char*>("JNL_SortOrder"), bSuccess, g_nJournalSortType);
 
-        CResStruct elemStruct;
         CExoString plotId;
         int count = pGff->GetListCount(&entryList);
         for (i = 0; i < count; i++)
@@ -1666,12 +1666,11 @@ int CSWPartyTable::RemovePuppet(int pupIndex)
         SavePuppet(pupIndex, 0);
     }
 
-    int numPuppets = m_nNumPuppets;
-
-    for (int i = 0; i < numPuppets; i++)
+    for (int i = 0; i < m_nNumPuppets; i++)
     {
         if (m_puppetIndex[i] == pupIndex)
         {
+            int numPuppets = m_nNumPuppets;
             for (int j = i + 1; j < numPuppets; j++)
             {
                 K2_ASSUME(j < 2);
@@ -1690,10 +1689,7 @@ int CSWPartyTable::RemoveMember(int npcIndex)
 #if KOTOR1
     if (m_nControlledNPC != -1)
         return 0;
-    if (static_cast<unsigned>(npcIndex) > 8)
-        return 0;
-    if (m_nNumPartyMembers < 1)
-        return 0;
+    if ((static_cast<unsigned>(npcIndex) > 8) | (m_nNumPartyMembers < 1)) return 0;
     if (m_npcAvailable[npcIndex] == 0)
         return 0;
 
@@ -1701,11 +1697,11 @@ int CSWPartyTable::RemoveMember(int npcIndex)
     if (pCreature != 0)
         pCreature->ClearAllEffects(0);
 
-    int numMembers = m_nNumPartyMembers;
-    for (int i = 0; i < numMembers; i++)
+    for (int i = 0; i < m_nNumPartyMembers; i++)
     {
         if (m_partyMemberIndex[i] == npcIndex)
         {
+            int numMembers = m_nNumPartyMembers;
             int j;
             for (j = i + 1; j < numMembers; j++)
             {
@@ -1721,10 +1717,7 @@ int CSWPartyTable::RemoveMember(int npcIndex)
     }
     return 0;
 #else
-    if (static_cast<unsigned>(npcIndex) >= NUM_NPCS)
-        return 0;
-    if (m_nNumPartyMembers < 1)
-        return 0;
+    if ((static_cast<unsigned>(npcIndex) >= NUM_NPCS) | (m_nNumPartyMembers < 1)) return 0;
     if (m_npcAvailable[npcIndex] == 0)
         return 0;
 
@@ -1741,11 +1734,11 @@ int CSWPartyTable::RemoveMember(int npcIndex)
         SaveMember(npcIndex, 0);
     }
 
-    int numMembers = m_nNumPartyMembers;
-    for (int i = 0; i < numMembers; i++)
+    for (int i = 0; i < m_nNumPartyMembers; i++)
     {
         if (m_partyMemberIndex[i] == npcIndex)
         {
+            int numMembers = m_nNumPartyMembers;
             int j;
             for (j = i + 1; j < numMembers; j++)
             {
@@ -1888,10 +1881,7 @@ int CSWPartyTable::AddMember(int index, unsigned long long id)
     if (m_nControlledNPC != -1)
         return 0;
     int result = 0;
-    if (static_cast<unsigned>(index) > 8)
-        return result;
-    if (m_nNumPartyMembers == 2)
-        return result;
+    if ((static_cast<unsigned>(index) > 8) | (m_nNumPartyMembers == 2)) return result;
     if (m_npcAvailable[index] == 0)
         return result;
     if (g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(id) == 0)
@@ -1930,10 +1920,7 @@ int CSWPartyTable::AddMember(int index, unsigned long long id)
     return 1;
 #else
     int result = 0;
-    if (static_cast<unsigned>(index) >= NUM_NPCS)
-        return result;
-    if (m_nNumPartyMembers == 2)
-        return result;
+    if ((static_cast<unsigned>(index) >= NUM_NPCS) | (m_nNumPartyMembers == 2)) return result;
     if (m_npcAvailable[index] == 0)
         return result;
     if (g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(id) == 0)

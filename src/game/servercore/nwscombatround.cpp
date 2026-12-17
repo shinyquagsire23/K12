@@ -499,8 +499,8 @@ void CSWSCombatRound::AddCutsceneMoveActions(unsigned long long oid, Vector vPos
     CSWSCombatRoundAction* pAction = new CSWSCombatRoundAction();
     pAction->m_nActionType = CSWSCombatRoundAction::TYPE_CUTSCENE_MOVE;
     pAction->m_nActionParam = nRun;
-    pAction->m_vTargetPosition = vPos;
     pAction->m_oidTarget = oid;
+    pAction->m_vTargetPosition = vPos;
     AddAction(pAction, -1);
 }
 
@@ -542,11 +542,11 @@ void CSWSCombatRound::AddAttackAction(unsigned long long objectId, unsigned shor
     } else {
         pAction->m_nActionType = CSWSCombatRoundAction::TYPE_ATTACK;
     }
-    pAction->m_nAnimationTime = (g_nCombatStretch + 3000) / 2;
-    pAction->m_nAnimation = SERVER_ANIMATION_ATTACK;
     pAction->m_bIsPC = a;
-    pAction->m_oidTarget = objectId;
+    pAction->m_nAnimation = SERVER_ANIMATION_ATTACK;
+    pAction->m_nAnimationTime = (g_nCombatStretch + 3000) / 2;
     pAction->m_nNumAttacks = c;
+    pAction->m_oidTarget = objectId;
     AddAction(pAction, -1);
 
     if (m_pCreature->m_attemptedAttackTargetId == OBJECT_INVALID)
@@ -718,10 +718,10 @@ void CSWSCombatRound::AddSWSpellAction(unsigned int nSpellId, int nClassIndex, i
     pAction->m_vTargetPosition = vTarget;
     pAction->m_bSkipReadyCount = bSkipReadyCount;
     pAction->m_bNoTarget = a8;
-    pAction->m_bProjectile = a9;
     pAction->m_bIsPC = a14;
-    pAction->m_oidSpellTarget = oidTarget;
+    pAction->m_bProjectile = a9;
     pAction->m_nPathType = a10;
+    pAction->m_oidSpellTarget = oidTarget;
     pAction->m_nFeatId = a12;
     pAction->m_nActionType = CSWSCombatRoundAction::TYPE_CAST_SPELL;
     pAction->m_nAnimation = SERVER_ANIMATION_CAST_1;
@@ -1280,11 +1280,12 @@ int CSWSCombatRound::ResolveEngagedState(unsigned long long objectId)
     unsigned long long idAttack = pCreature->m_attemptedAttackTargetId;
 
     int bEngaged = 0;
-    if (bInCombat == 0 && !(idAttack != OBJECT_INVALID))
+    if (bInCombat == 0 && idAttack == OBJECT_INVALID)
         bEngaged = 1;
     if (idAttack == m_pCreature->m_objectId || pCreature->m_oidAttemptedSpellTarget == m_pCreature->m_objectId)
         bEngaged = 1;
-    if (bInCombat != 0 && idAttack == OBJECT_INVALID)
+    if (bInCombat == 0) {
+    } else if (pCreature->m_attemptedAttackTargetId == OBJECT_INVALID)
         bEngaged = 1;
 
     CSWCCreature* pLeader = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);

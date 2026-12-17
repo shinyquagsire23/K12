@@ -1072,7 +1072,7 @@ void CSWGuiPazaakGame::RefreshDisplay() {
             m_aPlrBoard[n].SetCard(rPlayed0);
             bDirty0 = 1;
         }
-        m_aPlrBoard[n].m_border.m_params.m_color = CSWGuiColor(fTint0, fTint0, fTint0);
+        m_aPlrBoard[n].m_border.m_params.m_color = Vector(fTint0, fTint0, fTint0);
 #if KOTOR1
         const CPazaakCard& rPlayed1 = m_pPazaak->m_opponent.m_cardsPlayed[n];
 #else
@@ -1086,7 +1086,7 @@ void CSWGuiPazaakGame::RefreshDisplay() {
             m_aNpcBoard[n].SetCard(rPlayed1);
             bDirty1 = 1;
         }
-        m_aNpcBoard[n].m_border.m_params.m_color = CSWGuiColor(fTint1, fTint1, fTint1);
+        m_aNpcBoard[n].m_border.m_params.m_color = Vector(fTint1, fTint1, fTint1);
     }
 
     // Hand rows. The player's hand also drives a button enable and two visibility mirrors, keyed
@@ -1116,14 +1116,14 @@ void CSWGuiPazaakGame::RefreshDisplay() {
             m_aPlrHand[n].SetCard(rHand0);
 #ifndef K2_UI_XBOX  // console: no flip/change button row ([7]/[8] are the Change caption + badge)
             m_aCardButtonsA[n].SetEnabled(bAction);
-            m_aCardButtonsA[n].m_tail.bVisible = static_cast<unsigned char>(bAction);
+            m_aCardButtonsA[n].SetVisible(static_cast<unsigned char>(bAction));
 #if !KOTOR1
-            m_aCardButtonsB[n].m_tail.bVisible = rHand0.m_nCardType == PAZAAK_CARD_PLUS_MINUS_1_2;
+            m_aCardButtonsB[n].SetVisible(rHand0.m_nCardType == PAZAAK_CARD_PLUS_MINUS_1_2);
 #endif
 #endif
         }
         const float fTint2 = (m_nGameState == GAME_STATE_PLAYER_PLAY) ? 1.0f : 0.667f;
-        m_aPlrHand[n].m_border.m_params.m_color = CSWGuiColor(fTint2, fTint2, fTint2);
+        m_aPlrHand[n].m_border.m_params.m_color = Vector(fTint2, fTint2, fTint2);
 #if !KOTOR1
         bHandHasPlusMinus12 = (bHandHasPlusMinus12 != 0) | (rHand0.m_nCardType == PAZAAK_CARD_PLUS_MINUS_1_2);
 #endif
@@ -1160,22 +1160,22 @@ void CSWGuiPazaakGame::RefreshDisplay() {
         }
     }
 #ifndef K2_UI_XBOX  // console: m_lblLText and m_lblHelp are the always-shown legend badges
-    m_blbl0.m_tail.bVisible = bHandAction;
-    m_blbl1.m_tail.bVisible = bHandAction;
+    m_blbl0.SetVisible(bHandAction);
+    m_blbl1.SetVisible(bHandAction);
 #if !KOTOR1
-    m_blbl2.m_tail.bVisible = bHandHasPlusMinus12;
-    m_blbl3.m_tail.bVisible = bHandHasPlusMinus12;
+    m_blbl2.SetVisible(bHandHasPlusMinus12);
+    m_blbl3.SetVisible(bHandHasPlusMinus12);
 #endif
 #endif
 
     // Refresh a score label only when that player's played row changed this pass.
     if (bDirty0) {
         CExoString strTotal(m_pPazaak->m_player.GetTotal());
-        m_lbl2.m_text.m_params.SetText(strTotal);
+        m_lbl2.SetText(strTotal);
     }
     if (bDirty1) {
         CExoString strTotal(m_pPazaak->m_opponent.GetTotal());
-        m_lbl3.m_text.m_params.SetText(strTotal);
+        m_lbl3.SetText(strTotal);
     }
 
     // Once a hand resolved, seed each side's next won-round pip slot from its won count.
@@ -1381,13 +1381,20 @@ void CSWGuiPazaakGame::HandleHandCardDrop(CSWGuiControl* pControl) {
         m_pActiveControl = pControl;
         HandleFlipHandCard();
         m_pActiveControl = pSaved;
-    } else if (m_nGameState == GAME_STATE_PLAYER_PLAY &&
-               (pDragged == &m_aPlrBoard[7] || pDragged == &m_aPlrBoard[8] ||
-                pDragged == &m_aPlrBoard[6] || pDragged == &m_aPlrBoard[5] ||
-                pDragged == &m_aPlrBoard[4] || pDragged == &m_aPlrBoard[3] ||
-                pDragged == &m_aPlrBoard[2] || pDragged == &m_aPlrBoard[1] ||
-                pDragged == &m_aPlrBoard[0] || pDragged == &m_actbtn2)) {
-        HandlePlayHandCard(pControl->m_tail.nControlId);
+    } else if (m_nGameState == GAME_STATE_PLAYER_PLAY) {
+        int bHit = 0;
+        if (pDragged == &m_actbtn2) {
+            bHit = 1;
+        } else {
+            for (int i = 0; i < 9; i++) {
+                if (pDragged == &m_aPlrBoard[i]) {
+                    bHit = 1;
+                    break;
+                }
+            }
+        }
+        if (bHit)
+            HandlePlayHandCard(pControl->m_tail.nControlId);
     }
 }
 
@@ -2215,10 +2222,10 @@ void CSWGuiPazaakStart::ShowDisabledButtons()
 #else
     if (!m_nSideDeckComplete) {
         m_btnAccept.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_DARK_TAN);
-        m_btnAccept.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_DARK_TAN);
+        m_btnAccept.m_border.m_params.m_color = CGuiInGame::COLOR_DARK_TAN;
     } else {
         m_btnAccept.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_PAZAAK_GOLD);
-        m_btnAccept.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_PAZAAK_GOLD);
+        m_btnAccept.m_border.m_params.m_color = CGuiInGame::COLOR_PAZAAK_GOLD;
     }
 #endif
 }
@@ -2274,7 +2281,7 @@ int CSWGuiPazaakStart::RemoveChosenCard(int nSlot)
     ++m_anCopies[nCard];
     m_aLabels[nCard].m_text.m_params.SetText(CExoString(m_anCopies[nCard]));
     CSWGuiPazaakCard& rAvail = m_aAvail[nCard];
-    rAvail.m_border.m_params.m_color = CSWGuiColor(1.0f, 1.0f, 1.0f);
+    rAvail.m_border.m_params.m_color = Vector(1.0f, 1.0f, 1.0f);
     rAvail.m_bDragLatch = 1;
     CSWGuiPazaakCard& rChosen = m_aChosen[nSlot];
     rChosen.m_border.m_params.SetFillImage(CResRef(""));
@@ -2317,7 +2324,7 @@ int CSWGuiPazaakStart::AddChosenCard(int nCard, int nSlotPref)
     CResRef cFillImage(rFillImage);
     rChosen.m_border.m_params.SetFillImage(cFillImage);
     if (m_anCopies[nCard] == 0) {
-        rAvail.m_border.m_params.m_color = CSWGuiColor(0.666999996f, 0.666999996f, 0.666999996f);
+        rAvail.m_border.m_params.m_color = Vector(0.666999996f, 0.666999996f, 0.666999996f);
         rAvail.m_bDragLatch = 0;
     }
     CExoString sCaption(rAvail.m_label.m_text.m_params.m_sText);
@@ -2344,16 +2351,10 @@ void CSWGuiPazaakStart::HandleMoveCard(CSWGuiControl* pControl)
         return;
     int nSlot = pControl->m_tail.nControlId;
     m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
-    CSWGuiControl* pDrag = m_pActiveControl;
-    int nDrag = pDrag->m_tail.nControlId;
-    if (static_cast<unsigned>(nDrag) <= 9 && pDrag == &m_aChosen[nDrag]) {
-        if (&m_aChosen[nSlot] == pDrag && RemoveChosenCard(nSlot))
+    if (IsRightSideActive()) {
+        if (&m_aChosen[nSlot] == m_pActiveControl && RemoveChosenCard(nSlot))
             m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
-#if KOTOR1
-    } else if (static_cast<unsigned>(nDrag) <= 17 && pDrag == &m_aAvail[nDrag] && &m_aAvail[nSlot] == pDrag) {
-#else
-    } else if (static_cast<unsigned>(nDrag) <= 23 && pDrag == &m_aAvail[nDrag] && &m_aAvail[nSlot] == pDrag) {
-#endif
+    } else if (IsLeftSideActive() && &m_aAvail[nSlot] == m_pActiveControl) {
         if (AddChosenCard(nSlot, -1)) {
             m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
             ShowDisabledButtons();
@@ -2456,7 +2457,7 @@ void CSWGuiPazaakStart::HandleInputEvent(int nType, int nVal)
         if (nType == INPUTEVENT_KEY_SPACE) {
             CSWGuiControl* pActive = m_pActiveControl;
             int nId = pActive->m_tail.nControlId;
-            nMsg = (static_cast<unsigned>(nId) > 9 || pActive != &m_aChosen[nId]) ? INPUTEVENT_GUI_RIGHT_SHOULDER : INPUTEVENT_GUI_LEFT_SHOULDER;
+            nMsg = (static_cast<unsigned>(nId) > 9 || pActive != GetChosenCard(nId)) ? INPUTEVENT_GUI_RIGHT_SHOULDER : INPUTEVENT_GUI_LEFT_SHOULDER;
         }
         switch (nMsg) {
         case INPUTEVENT_GUI_B:
@@ -2487,10 +2488,10 @@ void CSWGuiPazaakStart::HandleInputEvent(int nType, int nVal)
         case INPUTEVENT_GUI_LEFT_SHOULDER: {
             CSWGuiControl* pActive = m_pActiveControl;
             int nId = pActive->m_tail.nControlId;
-            if (static_cast<unsigned>(nId) <= 9 && pActive == &m_aChosen[nId])
+            if (static_cast<unsigned>(nId) <= 9 && pActive == GetChosenCard(nId))
                 m_pDragChosen = static_cast<CSWGuiPazaakCard*>(pActive);
 #if KOTOR1  // K1: the move button's caption follows the list
-            if (static_cast<unsigned>(nId) > 17 || pActive != &m_aAvail[nId]) {
+            if (static_cast<unsigned>(nId) > 17 || pActive != GetAvailCard(nId)) {
                 SetActiveControl(static_cast<CSWGuiControl*>(m_pDragAvail), 0);
                 m_btnMoveCard.m_text.m_params.SetStrRef(STRREF_ADD_CARD);
 #ifdef K1_UI_XBOX
@@ -2499,7 +2500,7 @@ void CSWGuiPazaakStart::HandleInputEvent(int nType, int nVal)
                 m_pGuiManager->PlayGuiSound(GUISOUND_ENTERED_DEFAULT);
             }
 #else
-            if (static_cast<unsigned>(nId) > 23 || pActive != &m_aAvail[nId]) {
+            if (static_cast<unsigned>(nId) > 23 || pActive != GetAvailCard(nId)) {
                 SetActiveControl(static_cast<CSWGuiControl*>(m_pDragAvail), 0);
                 m_pGuiManager->PlayGuiSound(GUISOUND_ENTERED_DEFAULT);
             }
@@ -2509,9 +2510,9 @@ void CSWGuiPazaakStart::HandleInputEvent(int nType, int nVal)
             CSWGuiControl* pActive = m_pActiveControl;
             int nId = pActive->m_tail.nControlId;
 #if KOTOR1
-            if (static_cast<unsigned>(nId) <= 17 && pActive == &m_aAvail[nId])
+            if (static_cast<unsigned>(nId) <= 17 && pActive == GetAvailCard(nId))
                 m_pDragAvail = static_cast<CSWGuiPazaakCard*>(pActive);
-            if (static_cast<unsigned>(nId) > 9 || pActive != &m_aChosen[nId]) {
+            if (static_cast<unsigned>(nId) > 9 || pActive != GetChosenCard(nId)) {
                 SetActiveControl(static_cast<CSWGuiControl*>(m_pDragChosen), 0);
                 m_btnMoveCard.m_text.m_params.SetStrRef(STRREF_REMOVE_CARD);
 #ifdef K1_UI_XBOX
@@ -2520,9 +2521,9 @@ void CSWGuiPazaakStart::HandleInputEvent(int nType, int nVal)
                 m_pGuiManager->PlayGuiSound(GUISOUND_ENTERED_DEFAULT);
             }
 #else
-            if (static_cast<unsigned>(nId) <= 23 && pActive == &m_aAvail[nId])
+            if (static_cast<unsigned>(nId) <= 23 && pActive == GetAvailCard(nId))
                 m_pDragAvail = static_cast<CSWGuiPazaakCard*>(pActive);
-            if (static_cast<unsigned>(nId) > 9 || pActive != &m_aChosen[nId]) {
+            if (static_cast<unsigned>(nId) > 9 || pActive != GetChosenCard(nId)) {
                 SetActiveControl(static_cast<CSWGuiControl*>(m_pDragChosen), 0);
                 m_pGuiManager->PlayGuiSound(GUISOUND_ENTERED_DEFAULT);
             }
@@ -2585,12 +2586,15 @@ void CSWGuiPazaakStart::UpdateHelpText(int nId)
 #ifdef K2_FIX_ENGINE_BUGS
     if (static_cast<unsigned>(nActive) <= 23 && pActive == &m_aAvail[nActive] &&
         static_cast<unsigned>(nId) < sizeof(m_anCopies) / sizeof(m_anCopies[0]) && m_anCopies[nId] == -1)
+        nStr = -1;
 #else
-    if (pActive == &m_aAvail[nActive] && static_cast<unsigned>(nActive) <= 23 && m_anCopies[nId] == -1)
+    if (static_cast<unsigned>(nActive) <= 23 && pActive == GetAvailCard(nActive) && m_anCopies[nId] == -1)
+        nStr = -1;
 #endif
+    if (static_cast<unsigned>(nActive) <= 9 && pActive == GetChosenCard(nActive))
         nStr = -1;
     CSWGuiTextParams& rHelp = m_lblHelp.m_text.m_params;
-    if ((static_cast<unsigned>(nActive) <= 9 && pActive == &m_aChosen[nActive]) || nStr == -1) {
+    if (nStr == -1) {
         rHelp.SetText(CExoString(""));
     } else {
         rHelp.SetStrRef(nStr);
@@ -2707,7 +2711,7 @@ void CSWGuiPazaakStart::OnPanelAdded()
             m_aLabels[i].m_text.m_params.SetText(CExoString("0"));
         if (m_anCopies[i] == 0) {
 #endif
-            m_aAvail[i].m_border.m_params.m_color = CSWGuiColor(0.667f, 0.667f, 0.667f);
+            m_aAvail[i].m_border.m_params.m_color = Vector(0.667f, 0.667f, 0.667f);
             m_aAvail[i].m_bDragLatch = 0;
         }
     }
@@ -3025,7 +3029,10 @@ void CSWGuiPazaakCard::Draw(float f) {
 }
 
 void CSWGuiPazaakCard::DrawDragDrop(int x, int y) {
-    if (g_pGuiMan->m_pMouseCaptureObject == this && g_pGuiMan->m_nCaptureFlags == 1) {
+    if (!(g_pGuiMan->m_pMouseCaptureObject == this && g_pGuiMan->m_nCaptureFlags == 1)) {
+        // When this is not the captured drag source, nothing is dragging, so clear the ghost latch.
+        g_pGuiMan->m_pDragDropControl = 0;
+    } else {
         // Reposition the card and its caption for the drag, then put both back.
         int ow = m_border.m_extent.w;
         int oh = m_border.m_extent.h;
@@ -3049,9 +3056,6 @@ void CSWGuiPazaakCard::DrawDragDrop(int x, int y) {
         m_border.m_extent.y = oy;
         m_border.m_extent.w = ow;
         m_border.m_extent.h = oh;
-    } else {
-        // When this is not the captured drag source, nothing is dragging, so clear the ghost latch.
-        g_pGuiMan->m_pDragDropControl = 0;
     }
 }
 
@@ -3130,20 +3134,11 @@ void CSWGuiTutorial::ShowHelp(uint64_t nHelpStrRef, uint64_t nOkStrRef,
     m_nCurrentHelp = 0;
     m_pAnchorControl = 0;
     // If it is already on screen, take it down first so AddPanel below re-pushes it on top.
-#if KOTOR1
-    // K1: the same test and clear on the K1 state field.
     if (m_stateFlags & PANEL_REMOVE_MASK)
     {
         m_stateFlags &= ~PANEL_REMOVE_STATE_MASK;
         m_pGuiManager->RemovePanel(this);
     }
-#else
-    if (m_stateFlags & PANEL_REMOVE_MASK)
-    {
-        m_stateFlags &= ~PANEL_REMOVE_STATE_MASK;
-        m_pGuiManager->RemovePanel(this);
-    }
-#endif
     if (!m_bEnabled)
         return;
 
@@ -3504,8 +3499,8 @@ void CSWGuiWagerPopup::FlashArrow(CSWGuiButton& button)
     m_aArrowFlashes.SetSize(nCount + 1);
     m_aArrowFlashes[nCount].m_pButton = &button;
     m_aArrowFlashes[nCount].m_fTimer = 0.25f;
-    button.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
-    button.m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+    button.m_border.m_params.m_color = CGuiInGame::COLOR_YELLOW;
+    button.m_borderHilight.m_params.m_color = CGuiInGame::COLOR_YELLOW;
 }
 #endif
 
@@ -3537,7 +3532,7 @@ void CSWGuiActivatedButton::Draw(float dt) {
         }
         m_text.m_params.SetColor(color);
 #if !KOTOR1
-        m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&color);
+        m_border.m_params.m_color = color;
 #endif
     }
     CSWGuiButton::Draw(dt);
@@ -3553,8 +3548,8 @@ void CSWGuiActivatedButton::SetEnabled(int bEnabled) {
         m_text.m_params.SetColor(m_tail.bEnabled ? CGuiInGame::COLOR_PAZAAK_GOLD
                                                  : CGuiInGame::DISABLED_TEXT);
         m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&(m_tail.bEnabled ? CGuiInGame::COLOR_PAZAAK_GOLD
-                                                   : CGuiInGame::DISABLED_TEXT));
+            (m_tail.bEnabled ? CGuiInGame::COLOR_PAZAAK_GOLD
+                                                   : CGuiInGame::DISABLED_TEXT);
 #endif
         SetActive(m_tail.bEnabled && this == g_pGuiMan->m_pMouseOverControl);
     }

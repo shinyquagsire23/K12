@@ -46,8 +46,11 @@ int CExoIniInternal::ReadIniEntry(CExoString& result, const CExoString& fileName
 #if KOTOR1  // K1 has no port key overrides and keeps the line buffer on the stack
     char lineBuf[INI_LINE_SIZE];
 #else
-    if (strcmp(key.CStr(), "AllowWindowedMode") == 0 ||
-        strcmp(key.CStr(), "AllowHighMonitorFrequency") == 0) {
+    if (strcmp(key.CStr(), "AllowWindowedMode") == 0) {
+        result = "1";
+        return 1;
+    }
+    if (strcmp(key.CStr(), "AllowHighMonitorFrequency") == 0) {
         result = "1";
         return 1;
     }
@@ -146,6 +149,7 @@ int CExoIniInternal::ReadIniEntry(CExoString& result, const CExoString& fileName
 
 int CExoIniInternal::WriteIniEntry(const CExoString& value, const CExoString& fileName, const CExoString& section, const CExoString& key)
 {
+    char lineBuf[INI_LINE_SIZE];
     char sectionBuf[96];  sprintf(sectionBuf, "%s", fileName.CStr());
     char keyBuf[96];      sprintf(keyBuf, "%s", section.CStr());
     char valBufSection[96]; sprintf(valBufSection, "%s", key.CStr());
@@ -176,7 +180,6 @@ int CExoIniInternal::WriteIniEntry(const CExoString& value, const CExoString& fi
         }
 #endif
 
-        char lineBuf[INI_LINE_SIZE];
         while (fgets(lineBuf, INI_LINE_SIZE, f) != 0) {
             if (lineBuf[0] == '[') {
                 CFileSection* pSection = new CFileSection;
@@ -205,7 +208,9 @@ int CExoIniInternal::WriteIniEntry(const CExoString& value, const CExoString& fi
 
     CFileSection* pSection = m_sections.GetHead();
     CExoLinkedListNode* secPos = m_sections.GetHeadPos();
-    char lineBuf[INI_LINE_SIZE];
+    CFileKey* pEntry;
+    CExoLinkedListNode* entPos;
+    char* pEq = 0;
     while (pSection != 0) {
         const char* line = pSection->m_line.CStr();
         __strcpy_chk(lineBuf, line, INI_LINE_SIZE);
@@ -215,47 +220,48 @@ int CExoIniInternal::WriteIniEntry(const CExoString& value, const CExoString& fi
         char* pStart = __strchr_chk(lineBuf, '[', INI_LINE_SIZE);
         if (!pStart)
             pStart = lineBuf;
-        if (strcmp(pStart + 1, keyBuf) == 0) {
-            CFileKey* pEntry = pSection->m_keys.GetHead();
-            CExoLinkedListNode* entPos = pSection->m_keys.GetHeadPos();
-            while (pEntry != 0) {
-                const char* entryLine = pEntry->m_line.CStr();
-                __strcpy_chk(lineBuf, entryLine, INI_LINE_SIZE);
-                char* pEq = __strchr_chk(lineBuf, '=', INI_LINE_SIZE);
-                if (pEq)
-                    *pEq = 0;
-                if (strcmp(lineBuf, valBufSection) == 0) {
-                    if (pEq == 0) {
-                        __builtin___strcat_chk(lineBuf, "=", INI_LINE_SIZE);
-                        __builtin___strcat_chk(lineBuf, valueBuf, INI_LINE_SIZE);
-                    } else {
-                        strcpy(pEq + 1, valueBuf);
-                        *pEq = '=';
-                    }
-                    pEntry->m_line = lineBuf;
-                    pEntry->m_line = pEntry->m_line + "\n";
-                    goto write_out;
-                }
-                pEntry = pSection->m_keys.GetNext(entPos);
+        if (strcmp(pStart + 1, keyBuf) == 0)
+            break;
+        pSection = static_cast<CFileSection*>(m_sections.GetNext(secPos));
+    }
+    if (pSection != 0) {
+        pEntry = pSection->m_keys.GetHead();
+        entPos = pSection->m_keys.GetHeadPos();
+        while (pEntry != 0) {
+            const char* entryLine = pEntry->m_line.CStr();
+            __strcpy_chk(lineBuf, entryLine, INI_LINE_SIZE);
+            pEq = __strchr_chk(lineBuf, '=', INI_LINE_SIZE);
+            if (pEq)
+                *pEq = 0;
+            if (strcmp(lineBuf, valBufSection) == 0)
+                break;
+            pEntry = pSection->m_keys.GetNext(entPos);
+        }
+        if (pEntry != 0) {
+            if (pEq == 0) {
+                __builtin___strcat_chk(lineBuf, "=", INI_LINE_SIZE);
+                __builtin___strcat_chk(lineBuf, valueBuf, INI_LINE_SIZE);
+            } else {
+                strcpy(pEq + 1, valueBuf);
+                *pEq = '=';
             }
+            pEntry->m_line = lineBuf;
+            pEntry->m_line = pEntry->m_line + "\n";
+        } else {
             pEntry = new CFileKey;
             pEntry->m_line = pEntry->m_line + valBufSection;
             pEntry->m_line = pEntry->m_line + "=";
             pEntry->m_line = pEntry->m_line + valueBuf;
             pEntry->m_line = pEntry->m_line + "\n";
             pSection->m_keys.AddHead(pEntry);
-            goto write_out;
         }
-        pSection = static_cast<CFileSection*>(m_sections.GetNext(secPos));
-    }
-
-    {
+    } else {
         CFileSection* pNewSection = new CFileSection;
         pNewSection->m_line = "\n[";
         pNewSection->m_line = pNewSection->m_line + keyBuf;
         pNewSection->m_line = pNewSection->m_line + "]\n";
 
-        CFileKey* pEntry = new CFileKey;
+        pEntry = new CFileKey;
         pEntry->m_line = valBufSection;
         pEntry->m_line = pEntry->m_line + "=";
         pEntry->m_line = pEntry->m_line + valueBuf;
@@ -265,7 +271,6 @@ int CExoIniInternal::WriteIniEntry(const CExoString& value, const CExoString& fi
         m_sections.AddTail(pNewSection);
     }
 
-write_out:
     {
 #if KOTOR1
         SDL_RWops* rw = SDL_RWFromFile(sectionBuf, "w");
@@ -280,17 +285,17 @@ write_out:
             msg.CStr();
             return 0;
         }
-        CFileSection* wSection = m_sections.GetHead();
-        CExoLinkedListNode* wSecPos = m_sections.GetHeadPos();
-        while (wSection != 0) {
-            fputs(wSection->m_line.CStr(), f);
-            CFileKey* wEntry = wSection->m_keys.GetHead();
-            CExoLinkedListNode* wEntPos = wSection->m_keys.GetHeadPos();
-            while (wEntry != 0) {
-                fputs(wEntry->m_line.CStr(), f);
-                wEntry = wSection->m_keys.GetNext(wEntPos);
+        pSection = m_sections.GetHead();
+        secPos = m_sections.GetHeadPos();
+        while (pSection != 0) {
+            fputs(pSection->m_line.CStr(), f);
+            pEntry = pSection->m_keys.GetHead();
+            entPos = pSection->m_keys.GetHeadPos();
+            while (pEntry != 0) {
+                fputs(pEntry->m_line.CStr(), f);
+                pEntry = pSection->m_keys.GetNext(entPos);
             }
-            wSection = static_cast<CFileSection*>(m_sections.GetNext(wSecPos));
+            pSection = static_cast<CFileSection*>(m_sections.GetNext(secPos));
         }
 #if KOTOR1
         SDL_RWclose(rw);

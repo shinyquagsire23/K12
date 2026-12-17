@@ -675,11 +675,9 @@ int PartOutside(PartTriMesh* pPart, List<Plane>& planes)
     return false;
 }
 
-// Sphere sweep of the planes; caches the largest per-plane distance on the light.
-int PartOutside(PartLight* pLight, List<Plane>& planes)
+// Sphere sweep of the planes; raises fMaxDist to the largest per-plane distance seen.
+static bool LightOutside(PartLight* pLight, List<Plane>& planes, float& fMaxDist)
 {
-    float fMaxDist = -10000.0f;
-
     for (int64_t i = 0; i < planes.m_count; i++) {
         float fDist = SphereAbovePlane(pLight->m_vWorldPosition, pLight->m_fLightRadius,
                                        planes.m_pData[i]);
@@ -688,6 +686,17 @@ int PartOutside(PartLight* pLight, List<Plane>& planes)
         if (fDist > 0.0f)
             return true;
     }
+
+    return false;
+}
+
+// Sphere sweep of the planes; caches the largest per-plane distance on the light.
+int PartOutside(PartLight* pLight, List<Plane>& planes)
+{
+    float fMaxDist = -10000.0f;
+
+    if (LightOutside(pLight, planes, fMaxDist))
+        return true;
 
     pLight->m_fCullDistance = fMaxDist + pLight->m_fLightRadius;
     return false;
@@ -994,7 +1003,6 @@ void LightBins(BSPNode* pNode, void* pData)
 // LightNodeTile over the leaf's mesh list plus its bounding-box part.
 void LightNodeMeshes(BSPNode* pNode, void* pData)
 {
-    int m;
     nodedata* pNodeData = pNode->m_pNodeData;
 
     List<PartLight*> bucket;
@@ -1005,11 +1013,12 @@ void LightNodeMeshes(BSPNode* pNode, void* pData)
     if (pNodeData->m_pPartAABB != 0)
         meshes.Add(pNodeData->m_pPartAABB);
 
-    for (m = 0; m < meshes.m_count; m++) {
+    for (int m = 0; m < meshes.m_count; m++) {
+        Vector v;
         bucket.m_count = 0;
         PartTriMesh* pMesh = meshes.m_pData[m];
         MdlNodeTriMesh* pTriMesh = pMesh->m_pNode->AsMdlNodeTriMesh();
-        Vector v = RotateVectorExpanded(pTriMesh->m_vCentroid, pMesh->m_qLocalOrientation)
+        v = RotateVectorExpanded(pTriMesh->m_vCentroid, pMesh->m_qLocalOrientation)
                    + pMesh->m_vLocalPosition;
 
         for (int j = 0; j < lights.m_count; j++) {
@@ -1031,39 +1040,37 @@ void LightNodeMeshes(BSPNode* pNode, void* pData)
 void LightNodeTile(BSPNode* pNode, void* pData)
 {
     int j;
-    int i;
     nodedata* pNodeData = pNode->m_pNodeData;
-    if (pNodeData->m_pTileData == 0)
-        return;
+    if (pNodeData->m_pTileData != 0) {
+        List<PartLight*> bucket;
+        List<PartLight*> lights;
+        lights = static_cast<Scene*>(pData)->m_pLightManager->m_staticLights;
 
-    List<PartLight*> bucket;
-    List<PartLight*> lights;
-    lights = static_cast<Scene*>(pData)->m_pLightManager->m_staticLights;
-
-    for (i = 0; i < pNodeData->m_pTileData->m_aParts.m_count; i++) {
-        MdlNodeTriMesh* pTriMesh;
-        PartTriMesh* pMesh = pNodeData->m_pTileData->m_aParts.m_pData[i]->AsPartTriMesh();
-        PartLight* pLight;
-        if (pMesh == 0)
-            continue;
-
-        bucket.m_count = 0;
-        pTriMesh = pMesh->m_pNode->AsMdlNodeTriMesh();
-        Vector v = RotateVectorExpanded(pTriMesh->m_vCentroid, pMesh->m_qLocalOrientation)
-                   + pMesh->m_vLocalPosition;
-
-        for (j = 0; j < lights.m_count; j++) {
-            pLight = lights.m_pData[j];
-            if (pLight->m_nIsDynamic != 0)
-                continue;
-            if (equal(pLight->m_vLightColour, Vector(0.0f, 0.0f, 0.0f)))
+        for (int i = 0; i < pNodeData->m_pTileData->m_aParts.m_count; i++) {
+            MdlNodeTriMesh* pTriMesh;
+            Vector v;
+            PartTriMesh* pMesh = pNodeData->m_pTileData->m_aParts.m_pData[i]->AsPartTriMesh();
+            if (pMesh == 0)
                 continue;
 
-            if (magnitude(pLight->m_vWorldPosition - v) < pLight->m_fLightRadius + pTriMesh->m_fRadius)
-                bucket.Add(pLight);
+            bucket.m_count = 0;
+            pTriMesh = pMesh->m_pNode->AsMdlNodeTriMesh();
+            v = RotateVectorExpanded(pTriMesh->m_vCentroid, pMesh->m_qLocalOrientation)
+                       + pMesh->m_vLocalPosition;
+
+            for (j = 0; j < lights.m_count; j++) {
+                PartLight* pLight = lights.m_pData[j];
+                if (pLight->m_nIsDynamic != 0)
+                    continue;
+                if (equal(pLight->m_vLightColour, Vector(0.0f, 0.0f, 0.0f)))
+                    continue;
+
+                if (magnitude(pLight->m_vWorldPosition - v) < pLight->m_fLightRadius + pTriMesh->m_fRadius)
+                    bucket.Add(pLight);
+            }
+
+            LightPartTriMesh(pMesh, bucket, static_cast<Scene*>(pData));
         }
-
-        LightPartTriMesh(pMesh, bucket, static_cast<Scene*>(pData));
     }
 }
 
@@ -1107,7 +1114,7 @@ void BSPCreateStaticProjections(Scene* pScene)
 
     List<BSPNode*> nodeList;
     nodeList.Add(pScene->m_pBSPRoot);
-    while (nodeList.m_count > 0) {
+    while (nodeList.m_count != 0) {
         BSPNode* pNode = nodeList.m_pData[nodeList.m_count - 1];
         nodeList.m_count--;
         if (pNode->m_pFront != 0)
@@ -1116,17 +1123,12 @@ void BSPCreateStaticProjections(Scene* pScene)
             nodeList.Add(pNode->m_pBack);
 
         nodedata* pNodeData = pNode->m_pNodeData;
-        if ((pNodeData->m_pTileData != 0 && pNodeData->m_pTileData->m_nMode != 0) ||
-            shadowLights.m_count < 1)
+        if (pNodeData->m_pTileData != 0 && pNodeData->m_pTileData->m_nMode != 0)
             continue;
 
-        for (int64_t i = 0; i < shadowLights.m_count; i++) {
-            PartLight* pLight = shadowLights.m_pData[i];
-            if (pLight->m_fLightRadius < 1000.0f)
+        for (int i = 0; i < shadowLights.m_count; i++) {
+            if (shadowLights.m_pData[i]->m_fLightRadius < 1000.0f)
                 continue;
-            if (pNodeData->m_meshes.m_count < 1)
-                continue;
-
             for (int64_t j = 0; j < pNodeData->m_meshes.m_count; j++) {
                 PartTriMesh* pMesh = pNodeData->m_meshes.m_pData[j];
                 MdlNodeTriMesh* pMdlNode = static_cast<MdlNodeTriMesh*>(pMesh->m_pNode);
@@ -1144,11 +1146,12 @@ void BSPCreateStaticProjections(Scene* pScene)
                     if (fMax < minshadowdim)
                         continue;
                 } else if (shadowcull == 2) {
-                    Vector vSize = pMdlNode->m_vMax - pMdlNode->m_vMin;
-                    float fA = vSize.x, fB = vSize.y, fC = vSize.z, fT;
-                    if (fB < fA) { fT = fA; fA = fB; fB = fT; }
-                    if (fC < fB) { fT = fB; fB = fC; fC = fT; }
-                    if (fA > fB) { fT = fA; fA = fB; fB = fT; }
+                    float fA = pMdlNode->m_vMax.x - pMdlNode->m_vMin.x;
+                    float fB = pMdlNode->m_vMax.y - pMdlNode->m_vMin.y;
+                    float fC = pMdlNode->m_vMax.z - pMdlNode->m_vMin.z;
+                    if (fB < fA) std::swap(fA, fB);
+                    if (fC < fB) std::swap(fB, fC);
+                    if (fB < fA) std::swap(fA, fB);
                     if (fC * fB < minshadowarea)
                         continue;
                 }
@@ -1157,17 +1160,17 @@ void BSPCreateStaticProjections(Scene* pScene)
                     pMesh->m_vBBoxMax.z <= pMesh->m_pTileData->m_vPosition.z)
                     continue;
 
-                if (!pMesh->WithinRange(pLight->m_vWorldPosition, pLight->m_fLightRadius))
+                if (!pMesh->WithinRange(shadowLights.m_pData[i]->m_vWorldPosition, shadowLights.m_pData[i]->m_fLightRadius))
                     continue;
 
                 if (pMdlNode->m_bBeaming) {
-                    PartBeam* pBeam = new PartBeam(pMesh, pLight);
+                    PartBeam* pBeam = new PartBeam(pMesh, shadowLights.m_pData[i]);
                     if (pBeam->m_nQuadCount == 0)
                         delete pBeam;
                     else
                         SceneBSPAddPart(pScene, pBeam, 0);
                 } else {
-                    PartShadow* pShadow = new PartShadow(pMesh, pLight);
+                    PartShadow* pShadow = new PartShadow(pMesh, shadowLights.m_pData[i]);
                     if (pShadow->m_nQuadCount == 0)
                         delete pShadow;
                     else
@@ -1424,8 +1427,8 @@ void LightManager::CollectLightsForGivenRoom(CAurRoom* pRoom)
             PartLight* pLight = static_cast<PartLight*>(pNodeData->m_lights.m_pData[i]);
             if (static_cast<MdlNodeLight*>(pLight->m_pNode)->m_lFlareColourShifts.m_count >= 1)
                 m_lensFlareLights.AddUnique(pLight);
-            if ((pLight->m_vLightColour.x != 0.0f) | (pLight->m_vLightColour.y != 0.0f) ||
-                pLight->m_vLightColour.z != 0.0f)
+            if (!(pLight->m_vLightColour.x == 0.0f && pLight->m_vLightColour.y == 0.0f &&
+                pLight->m_vLightColour.z == 0.0f))
                 m_setupLights.Add(pLight);
         }
 
@@ -1439,8 +1442,8 @@ void LightManager::CollectLightsForGivenRoom(CAurRoom* pRoom)
             PartLight* pLight = movingLights.m_pData[i];
             if (static_cast<MdlNodeLight*>(pLight->m_pNode)->m_lFlareColourShifts.m_count >= 1)
                 m_lensFlareLights.AddUnique(pLight);
-            if (pLight->m_vLightColour.x != 0.0f || pLight->m_vLightColour.y != 0.0f ||
-                pLight->m_vLightColour.z != 0.0f)
+            if (!(pLight->m_vLightColour.x == 0.0f && pLight->m_vLightColour.y == 0.0f &&
+                pLight->m_vLightColour.z == 0.0f))
                 m_setupLights.AddUnique(pLight);
         }
     }
@@ -1967,7 +1970,7 @@ void ManageSceneBSP(Scene* pScene)
     pScene->m_pLightManager->PrioritizeLights(pScene->m_vSceneFocus, 1);
 
     countlights = 0;
-    for (int64_t i = 0; i < pScene->m_pLightManager->m_enabledLights.m_count; i++) {
+    for (int i = 0; i < pScene->m_pLightManager->m_enabledLights.m_count; i++) {
         PartLight* pLight = pScene->m_pLightManager->m_enabledLights.m_pData[i];
         countlights += !pLight->m_vLightColour.IsZero();
     }

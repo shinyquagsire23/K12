@@ -68,10 +68,10 @@ CResRef CSWSDoor::GetDialogResref() {
 // list and advances the action queue. The gate is on the time-of-day delta alone, so a heartbeat
 // straddling midnight is skipped, and a first tick after load only stamps the timestamps.
 void CSWSDoor::AIUpdate() {
-    uint64_ll_t timerSnapshot = g_pExoBase->m_pTimers->GetHighResolutionTimer();
     unsigned int day, tod;
-    g_pAppManager->m_pServerExoApp->GetWorldTimer()->GetWorldTime(&day, &tod);
     unsigned int elapsedDay, elapsedTod;
+    uint64_ll_t timerSnapshot = g_pExoBase->m_pTimers->GetHighResolutionTimer();
+    g_pAppManager->m_pServerExoApp->GetWorldTimer()->GetWorldTime(&day, &tod);
     g_pAppManager->m_pServerExoApp->GetWorldTimer()->SubtractWorldTimes(
         day, tod, m_lastUpdateDay, m_lastUpdateTod, &elapsedDay, &elapsedTod);
     if ((elapsedTod >> 4) >= HEARTBEAT_INTERVAL_16MS) {
@@ -613,26 +613,28 @@ Vector CSWSDoor::GetActionPoint(int state, unsigned char pointIndex) {
 // The lock DC by formula. Formula 4 shifts the base DC by -5/0/+5 for difficulty 0/1/2 and floors it
 // at zero; any other formula starts from m_openLockDiffMod plus 21 (16 + 5 x difficulty below 3), and
 // formula 3 also adds the PC's level at spawn plus 7.
-// EFFECTIVE: one commutative add takes its operands in the other order (m_openLockDiffMod + adj in
-// the orig, adj + m_openLockDiffMod here), which reschedules the non-4 arm. Structure and calls match.
+// EFFECTIVE (arm64): one commutative add takes its operands in the other order (m_openLockDiffMod + adj
+// in the orig, adj + m_openLockDiffMod here): InstCombine puts the zero-extended byte load on the right
+// and Reassociate ranks the adj select above it.
 unsigned char CSWSDoor::GetOpenLockDC() {
     unsigned char formula = m_openLockDiff;
-    int result;
+    int bLevelScaled;
+    int adj;
+    unsigned char result;
     if (formula == 4) {
         unsigned char diff = g_pAppManager->m_pClientExoApp->GetClientOptions()->m_difficultyLevel;
         int val = (diff < 3) ? diff * 5 - 5 : 0;
         val += m_openLockDC;
         result = val < 0 ? 0 : val;
     } else {
-        int bLevelScaled = formula == 3;
-        unsigned char diff = g_pAppManager->m_pClientExoApp->GetClientOptions()->m_difficultyLevel;
-        int adj = (diff < 3) ? diff * 5 + 16 : 21;
-        int extra = m_nPCLevelAtSpawn + 7;
-        if (!bLevelScaled) {
-            extra = 0;
+        bLevelScaled = formula == 3;
+        {
+            unsigned char diff = g_pAppManager->m_pClientExoApp->GetClientOptions()->m_difficultyLevel;
+            adj = (diff < 3) ? diff * 5 + 16 : 21;
         }
         // Read unsigned even though the declared field is a signed char.
-        result = static_cast<unsigned char>(m_openLockDiffMod) + adj + extra;
+        result = static_cast<unsigned char>(m_openLockDiffMod) + adj + m_nPCLevelAtSpawn + 7;
+        if (!bLevelScaled) result = static_cast<unsigned char>(m_openLockDiffMod) + adj;
     }
     return result;
 }

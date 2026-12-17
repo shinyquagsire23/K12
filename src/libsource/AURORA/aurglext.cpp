@@ -167,7 +167,7 @@ bool AurATIValidate()
 {
     static int returnval = -1;
     if (returnval == -1)
-        returnval = AurATIFragmentShaderAvailable();
+        returnval = AurATIFragmentShaderAvailable() != 0;
     return returnval == 1;
 }
 
@@ -232,6 +232,12 @@ int AurVertexProgramsAvailable()
     return AurVertexProgramsARBAvailable() && usearbvertexprograms;
 }
 
+// The port's answer for the desktop extension probes this platform does not have.
+inline int AurExtensionUnavailable()
+{
+    return 0;
+}
+
 // Stub: always unavailable.
 int AurSoftShadowsAvailable()
 {
@@ -241,7 +247,7 @@ int AurSoftShadowsAvailable()
 #else
     static int returnval = -1;
     if (returnval == -1)
-        returnval = 0;
+        returnval = AurExtensionUnavailable();
     return returnval;
 #endif
 }
@@ -253,7 +259,7 @@ int AurATISoftShadowsAvailable()
     static int returnval = -1;
 #if KOTOR1  // K1: no extension test, the latch answers 0
     if (returnval == -1)
-        returnval = 0;
+        returnval = AurExtensionUnavailable();
 #else
     if (returnval == -1)
         returnval = ((ATI_FRAGMENT_SHADER_BIT | WGL_ARB_RENDER_TO_TEXTURE_BIT)
@@ -268,7 +274,7 @@ int AurFrameBufferModificationsAvailable()
 {
     static int returnval = -1;
     if (returnval == -1)
-        returnval = 0;
+        returnval = AurExtensionUnavailable();
     return returnval;
 }
 
@@ -391,9 +397,9 @@ int AurBufferRegionAvailable()
 // The cached stencil answer if it is set, otherwise the ATI path.
 bool AurCheckSoftShadowsAvailable()
 {
-    if (AurSoftShadowsAvailable())
+    if (AurSoftShadowsAvailable() || AurATISoftShadowsAvailable())
         return 1;
-    return AurATISoftShadowsAvailable() != 0;
+    return 0;
 }
 
 bool AurCheckFrameBufferModificationsAvailable()
@@ -408,9 +414,9 @@ bool AurCheckFrameBufferModificationsAvailable()
     // (aurglcore.cpp FrameBufferModificationsEndIos).
     return AuroraUseARBShaders() != 0;
 #else
-    if (AurFrameBufferModificationsAvailable())
+    if (AurFrameBufferModificationsAvailable() || AurATIFrameBufferModificationsAvailable())
         return 1;
-    return AurATIFrameBufferModificationsAvailable() != 0;
+    return 0;
 #endif
 }
 

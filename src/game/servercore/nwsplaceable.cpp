@@ -307,8 +307,13 @@ int CSWSPlaceable::AcquireItemsFromObject(unsigned long long oidOwner, int flag)
         return 0;
 
     CSWSItem* pItem;
-    CItemRepository* pRepository =
-        pCreature != 0 ? pCreature->GetItemRepository(1) : pPlaceable->m_pItemRepository;
+    CItemRepository* pRepository;
+    if (pCreature != 0) {
+        pRepository = pCreature->GetItemRepository(1);
+    } else if (pPlaceable != 0) {
+        pRepository = pPlaceable->m_pItemRepository;
+        flag = 0;
+    }
     CExoArrayList<CSWSItem*> list;
     if (pCreature != 0) {
 #if KOTOR1  // K1 scans 14 equip slots
@@ -320,8 +325,6 @@ int CSWSPlaceable::AcquireItemsFromObject(unsigned long long oidOwner, int flag)
             if (pItem != 0 && (flag == 0 || (pItem->m_flags & 8)))
                 list.Add(pItem);
         }
-    } else {
-        flag = 0;
     }
     for (unsigned int i = 0; i < pRepository->ItemListGetCount(); i++) {
         pItem = pRepository->ItemListGetItem(i);
@@ -330,8 +333,9 @@ int CSWSPlaceable::AcquireItemsFromObject(unsigned long long oidOwner, int flag)
     }
 
     int nAcquired = 0;
-    for (i = 0; i < list.m_count; i++) {
-        pItem = list.m_pArray[i];
+    int j;
+    for (j = 0; j < list.m_count; j++) {
+        pItem = list.m_pArray[j];
         if (pItem != 0 && AcquireItem(&pItem, oidOwner, 1) != 0)
             nAcquired++;
     }
@@ -339,7 +343,7 @@ int CSWSPlaceable::AcquireItemsFromObject(unsigned long long oidOwner, int flag)
     if (pCreature != 0 && pCreature->GetGold() != 0) {
         pItem = new CSWSItem(OBJECT_INVALID);
         pItem->LoadFromTemplate(CResRef("g_i_credits001"));
-        pItem->m_stackCount = pCreature->GetGold();
+        pItem->SetStackSize(pCreature->GetGold());
         pCreature->SetGold(0);
         AcquireItem(&pItem, OBJECT_INVALID, 1);
     }
@@ -353,11 +357,7 @@ int CSWSPlaceable::GetItemCount(int flag) {
     int count = 0;
     for (unsigned int i = 0; i < repo->ItemListGetCount(); i++) {
         CSWSItem* pItem = repo->ItemListGetItem(i);
-#if KOTOR1  // K1 reads the 16-bit flags word
         if (pItem != 0 && (flag == 0 || (pItem->m_flags & 8))) count++;
-#else
-        if (pItem != 0 && (flag == 0 || (pItem->m_flags & 8))) count++;
-#endif
     }
     return count;
 }
@@ -366,25 +366,27 @@ int CSWSPlaceable::GetItemCount(int flag) {
 // The lock DC by formula. Formula 4 shifts the base DC by -5/0/+5 for difficulty 0/1/2 and floors it
 // at zero; any other formula starts from m_lockDCFlatBase plus 21 (16 + 5 x difficulty below 3), and
 // formula 3 also adds the PC's level at spawn plus 7.
-// EFFECTIVE: one commutative add takes its operands in the other order (m_lockDCFlatBase + adj in
-// the orig, adj + m_lockDCFlatBase here), which reschedules the non-4 arm. Structure and calls match.
+// EFFECTIVE (arm64): one commutative add takes its operands in the other order (m_lockDCFlatBase + adj
+// in the orig, adj + m_lockDCFlatBase here): InstCombine puts the zero-extended byte load on the right
+// and Reassociate ranks the adj select above it.
 unsigned char CSWSPlaceable::GetOpenLockDC() {
     unsigned char formula = m_lockDCFormula;
-    int result;
+    int bLevelScaled;
+    int adj;
+    unsigned char result;
     if (formula == 4) {
         unsigned char diff = g_pAppManager->m_pClientExoApp->GetClientOptions()->m_difficultyLevel;
         int val = (diff < 3) ? diff * 5 - 5 : 0;
         val += m_baseOpenLockDC;
-        result = val < 0 ? 0 : val;
+        result = val >= 0 ? static_cast<unsigned char>(val) : 0;
     } else {
-        int bLevelScaled = formula == 3;
-        unsigned char diff = g_pAppManager->m_pClientExoApp->GetClientOptions()->m_difficultyLevel;
-        int adj = (diff < 3) ? diff * 5 + 16 : 21;
-        int extra = m_nPCLevelAtSpawn + 7;
-        if (!bLevelScaled) {
-            extra = 0;
+        bLevelScaled = formula == 3;
+        {
+            unsigned char diff = g_pAppManager->m_pClientExoApp->GetClientOptions()->m_difficultyLevel;
+            adj = (diff < 3) ? diff * 5 + 16 : 21;
         }
-        result = m_lockDCFlatBase + adj + extra;
+        result = m_lockDCFlatBase + adj + m_nPCLevelAtSpawn + 7;
+        if (!bLevelScaled) result = m_lockDCFlatBase + adj;
     }
     return result;
 }
@@ -614,7 +616,12 @@ void CSWSPlaceable::OpenInventory(unsigned long long playerId, int flag) {
     m_bInventoryOpen = 1;
 }
 
-int CSWSPlaceable::GetBodyBagAppearance()
+#if KOTOR1
+unsigned char
+#else
+int
+#endif
+CSWSPlaceable::GetBodyBagAppearance()
 {
     int nAppearance;
     int bGot;
@@ -631,11 +638,7 @@ int CSWSPlaceable::GetBodyBagAppearance()
         if (!bGot)
             nAppearance = 3;
     }
-#if KOTOR1  // K1 stores the full int, not a byte
-    return nAppearance;
-#else
     return static_cast<unsigned char>(nAppearance);
-#endif
 }
 
 // Turns a freshly-constructed placeable into the "body bag" corpse container the area's
@@ -787,23 +790,23 @@ int CSWSPlaceable::LoadFromTemplate(const CResRef& resRef, int flag) {
 
 Vector CSWSPlaceable::GetNearestActionPoint(const Vector& target) {
     Vector result;
-    if (m_walkMesh.LocalToWorld(m_walkMesh.m_headerVec[0]).IsZero()) {
-        result = m_position;
+    if (!(m_walkMesh.LocalToWorld(m_walkMesh.m_headerVec[0]).IsZero()))
+    {
+        Vector vDiff0 = target - m_walkMesh.LocalToWorld(m_walkMesh.m_headerVec[0]);
+        Vector vDiff1 = target - m_walkMesh.LocalToWorld(m_walkMesh.m_headerVec[1]);
+        if (!m_walkMesh.LocalToWorld(m_walkMesh.m_headerVec[1]).IsZero()) {
+            float dist0 = vDiff0.x * vDiff0.x + vDiff0.y * vDiff0.y + vDiff0.z * vDiff0.z;
+            float dist1 = vDiff1.x * vDiff1.x + vDiff1.y * vDiff1.y + vDiff1.z * vDiff1.z;
+            // A tie, and a NaN, picks B rather than A.
+            if (!(dist0 < dist1)) {
+                result = m_walkMesh.LocalToWorld(m_walkMesh.m_headerVec[1]);
+                return result;
+            }
+        }
+        result = m_walkMesh.LocalToWorld(m_walkMesh.m_headerVec[0]);
         return result;
     }
-
-    Vector vDiff0 = target - m_walkMesh.LocalToWorld(m_walkMesh.m_headerVec[0]);
-    Vector vDiff1 = target - m_walkMesh.LocalToWorld(m_walkMesh.m_headerVec[1]);
-    if (!m_walkMesh.LocalToWorld(m_walkMesh.m_headerVec[1]).IsZero()) {
-        float dist0 = vDiff0.x * vDiff0.x + vDiff0.y * vDiff0.y + vDiff0.z * vDiff0.z;
-        float dist1 = vDiff1.x * vDiff1.x + vDiff1.y * vDiff1.y + vDiff1.z * vDiff1.z;
-        // A tie, and a NaN, picks B rather than A.
-        if (!(dist0 < dist1)) {
-            result = m_walkMesh.LocalToWorld(m_walkMesh.m_headerVec[1]);
-            return result;
-        }
-    }
-    result = m_walkMesh.LocalToWorld(m_walkMesh.m_headerVec[0]);
+    result = m_position;
     return result;
 }
 
@@ -882,10 +885,10 @@ int CSWSPlaceable::AIActionCastSpell(CSWSObjectActionNode* pAction) {
 }
 
 void CSWSPlaceable::AIUpdate() {
-    uint64_ll_t timerSnapshot = g_pExoBase->m_pTimers->GetHighResolutionTimer();
     unsigned int day, tod;
-    static_cast<CWorldTimer*>(g_pAppManager->m_pServerExoApp->GetWorldTimer())->GetWorldTime(&day, &tod);
     unsigned int elapsedDay, elapsedTod;
+    uint64_ll_t timerSnapshot = g_pExoBase->m_pTimers->GetHighResolutionTimer();
+    static_cast<CWorldTimer*>(g_pAppManager->m_pServerExoApp->GetWorldTimer())->GetWorldTime(&day, &tod);
     static_cast<CWorldTimer*>(g_pAppManager->m_pServerExoApp->GetWorldTimer())->SubtractWorldTimes(
         day, tod, m_lastUpdateDay, m_lastUpdateTod, &elapsedDay, &elapsedTod);
     if ((elapsedTod >> 4) >= HEARTBEAT_INTERVAL_16MS) {
@@ -1518,10 +1521,10 @@ int CSWSPlaceable::LoadPlaceable(CResGFF* pGFF, CResStruct* pStruct, int bFromTe
     unsigned char bOpen;
 #endif
     unsigned char bStaticField = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("Static"), bSuccess, 0);
-    if (bSuccess)
-        bStatic = bStaticField;
-    else
+    if (!bSuccess)
         bStatic = (m_bUseable != 1);
+    else
+        bStatic = bStaticField;
     if (m_bPlaceholder == 1)
         bStatic = 0;
     m_bStatic = bStatic;
@@ -1641,9 +1644,7 @@ int CSWSPlaceable::LoadPlaceable(CResGFF* pGFF, CResStruct* pStruct, int bFromTe
     // a small table indexed at (state - 1).
     bOpen = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("Open"), bSuccess, 0);
     m_bInventoryOpen = bOpen;
-    if (bOpen) {
-        SetAnimation(SERVER_ANIMATION_PLACEABLE_OPEN);
-    } else {
+    if (!bOpen) {
         int nAnimation;
         unsigned char nAnimationState;
         nAnimation = pGFF->ReadFieldINT(pStruct, const_cast<char*>("Animation"), bSuccess, 0);
@@ -1663,6 +1664,8 @@ int CSWSPlaceable::LoadPlaceable(CResGFF* pGFF, CResStruct* pStruct, int bFromTe
                 SetAnimation(nAnim);
             }
         }
+    } else {
+        SetAnimation(SERVER_ANIMATION_PLACEABLE_OPEN);
     }
 
     // Inventory. `bFromTemplate` picks the source of each item: a blueprint resref named by

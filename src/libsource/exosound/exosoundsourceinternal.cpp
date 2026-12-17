@@ -522,10 +522,10 @@ void CExoSoundSourceInternal::SetVolume(unsigned char nVolume, int a, float f)
     if (IsScalable())
         fScale = f;
 
+    int nScaled = static_cast<int>(fScale * static_cast<float>(nVolume) * static_cast<float>(m_nGroupVolume) / 127.0f);
+
     if (m_pSound->m_bInitialized == 0)
         return;
-
-    int nScaled = static_cast<int>(fScale * static_cast<float>(nVolume) * static_cast<float>(m_nGroupVolume) / 127.0f);
 
     if (m_b3D)
     {

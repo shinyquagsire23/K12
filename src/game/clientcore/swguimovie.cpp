@@ -70,9 +70,9 @@ CSWGuiTitleMovies::CSWGuiTitleMovies(CSWGuiManager* pGuiManager)
     CSWGuiButton* pTemplate = m_listBox.m_pProtoItem->AsButton();
     if (pTemplate != 0)
     {
-        pTemplate->m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
+        pTemplate->m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
         pTemplate->m_borderHilight.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+            CGuiInGame::COLOR_YELLOW;
         pTemplate->m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
     }
 
@@ -112,9 +112,9 @@ CSWGuiTitleMovies::CSWGuiTitleMovies(CSWGuiManager* pGuiManager)
     if (pTemplate != 0)
     {
         pTemplate->m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+            CGuiInGame::COLOR_NEW_GREEN;
         pTemplate->m_borderHilight.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_HIGHLIGHT);
+            CGuiInGame::COLOR_NEW_HIGHLIGHT;
         pTemplate->m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
         pTemplate->m_borderHilight.m_params.SetPulsingAlpha(1, 1, 1);
     }

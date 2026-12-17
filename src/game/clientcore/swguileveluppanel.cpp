@@ -163,20 +163,20 @@ void CSWGuiLevelUpPanel::ChangeState(int nState)
                 m_aPages[j].SetActive(1);
 #if KOTOR1
                 // K1: the global yellow / blue pair.
-                m_aLabels[j].m_text.m_params.SetColor(CGuiInGame::COLOR_YELLOW);
-                m_aButtons[j].m_text.m_params.SetColor(CGuiInGame::COLOR_YELLOW);
+                m_aLabels[j].GetTextParams().SetColor(CGuiInGame::COLOR_YELLOW);
+                m_aButtons[j].GetTextParams().SetColor(CGuiInGame::COLOR_YELLOW);
 #else
-                m_aLabels[j].m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_HIGHLIGHT);
-                m_aButtons[j].m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_HIGHLIGHT);
+                m_aLabels[j].GetTextParams().SetColor(CGuiInGame::COLOR_NEW_HIGHLIGHT);
+                m_aButtons[j].GetTextParams().SetColor(CGuiInGame::COLOR_NEW_HIGHLIGHT);
 #endif
-                m_aLabels[j].m_text.m_params.bHilight = 1;
-                m_aButtons[j].m_text.m_params.bHilight = 1;
+                m_aLabels[j].GetTextParams().bHilight = 1;
+                m_aButtons[j].GetTextParams().bHilight = 1;
             }
             else
             {
                 m_aPages[j].SetActive(0);
-                m_aLabels[j].m_text.m_params.bHilight = 0;
-                m_aButtons[j].m_text.m_params.bHilight = 0;
+                m_aLabels[j].GetTextParams().bHilight = 0;
+                m_aButtons[j].GetTextParams().bHilight = 0;
                 m_aLabels[j].SetEnabled(0);
                 m_aButtons[j].SetEnabled(0);
             }
@@ -188,10 +188,10 @@ void CSWGuiLevelUpPanel::ChangeState(int nState)
     bool bEnabled = (m_nCurrentPage != m_nFirstPage) || (m_bCanCancel != 0);
     m_btnBack.CSWGuiButton::SetEnabled(bEnabled);
 #if KOTOR1
-    m_btnBack.m_text.m_params.SetColor(bEnabled ? CGuiInGame::COLOR_BLUE
+    m_btnBack.GetTextParams().SetColor(bEnabled ? CGuiInGame::COLOR_BLUE
                                                     : CGuiInGame::DISABLED_TEXT);
 #else
-    m_btnBack.m_text.m_params.SetColor(bEnabled ? CGuiInGame::COLOR_NEW_TEXT
+    m_btnBack.GetTextParams().SetColor(bEnabled ? CGuiInGame::COLOR_NEW_TEXT
                                                     : CGuiInGame::DISABLED_TEXT);
 #endif
 }

@@ -1478,7 +1478,7 @@ CSWCameraStaticTracker::CSWCameraStaticTracker(CAurObject* pOwner, CAurObject* p
     AddDependency(pTarget);
     m_spTarget = pTarget;
     Init();
-    m_pOwner->SetPosition(vOffset);
+    SetPosition(vOffset);
     PointToTarget(0.0f);
 }
 

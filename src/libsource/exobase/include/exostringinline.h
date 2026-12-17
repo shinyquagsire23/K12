@@ -13,7 +13,7 @@
 
 inline int CExoString::GetLength() const
 {
-    return m_sString != 0 ? static_cast<int>(strlen(m_sString)) : 0;
+    return m_sString != 0 ? static_cast<int>(FortifiedStrlen(m_sString)) : 0;
 }
 
 inline int CExoString::AsINT() const

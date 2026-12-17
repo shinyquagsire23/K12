@@ -214,8 +214,6 @@ bool HasTouchScreen();
 CExoString g_sErrorString;
 #endif
 
-// EFFECTIVE (K1): the range test's encoding (orig cmp #2 / hs, ours cmp #1 / hi, same branch) and an r5 / r6 swap;
-// `== 9997 || == 9998` and an unsigned short difference both cost 59 armv7 lines.
 CExoFileInternal::CExoFileInternal(const CExoString& path, unsigned short resType, const CExoString& mode)
 {
 #if KOTOR1  // K1 tries the "?z?" compressed twin for 9997/9998, a "tv_" name off-touch, then the OBBs
@@ -229,28 +227,28 @@ CExoFileInternal::CExoFileInternal(const CExoString& path, unsigned short resTyp
     std::string sTv(sPath);
     bool bTv = false;
     bool bCompressed = false;
-    if (static_cast<unsigned int>(resType - 9997) < 2) {
+    if (!(static_cast<unsigned int>(resType - 9997) < 2)) {
+        static bool s_bHasTouchScreen = HasTouchScreen();
+        if (!s_bHasTouchScreen && mode.CompareNoCase("rb")) {
+            {
+                size_t nSlash = sTv.rfind('/');
+                if (nSlash != std::string::npos)
+                    sTv.insert(nSlash + 1, "tv_", 3);
+                else
+                    sTv.insert(0, "tv_", 3);
+            }
+            m_pFile = SDL_RWFromFile(sTv.c_str(), mode.CStr());
+            if (m_pFile)
+                return;
+            bTv = true;
+        }
+    } else {
         sCompressed.replace(sCompressed.size() - 2, 1, "z", 1);
         m_pFile = SDL_RWFromFile(sCompressed.c_str(), mode.CStr());
         bCompressed = true;
         if (m_pFile) {
             m_bCompressed = 1;
             return;
-        }
-    } else {
-        static bool s_bHasTouchScreen = HasTouchScreen();
-        if (!s_bHasTouchScreen && mode.CompareNoCase("rb")) {
-            {
-                size_t nSlash = sTv.rfind('/');
-                if (nSlash == std::string::npos)
-                    sTv.insert(0, "tv_", 3);
-                else
-                    sTv.insert(nSlash + 1, "tv_", 3);
-            }
-            m_pFile = SDL_RWFromFile(sTv.c_str(), mode.CStr());
-            if (m_pFile)
-                return;
-            bTv = true;
         }
     }
     m_pFile = SDL_RWFromFile(sPath.c_str(), mode.CStr());

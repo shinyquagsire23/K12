@@ -144,9 +144,6 @@ public:
     int           m_bInitialized;
     int           m_bMuted;
     unsigned char m_environment;
-#if KOTOR1
-#else
-#endif
     float         m_fAmbientScale;
     float         m_fAmbientScaleRampStart;
     float         m_fLastDesiredAmbientScale;

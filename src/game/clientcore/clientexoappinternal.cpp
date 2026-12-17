@@ -716,13 +716,8 @@ set_mode0:
 
     if (GetPlayerCreature() != 0 && (GetPlayerCreature()->m_nStateFlags & 1) != 0) {
         int iIndex = m_pParty->GetIndex(m_playerCreatureId);
-#if KOTOR1  // K1's "no combat message" strref is 48208
         if (iIndex >= 0 &&
             m_pParty->m_members[iIndex].m_nCombatMessageStrRef != STRREF_COMBAT_MODE_ENGAGED) {
-#else
-        if (iIndex >= 0 &&
-            m_pParty->m_members[iIndex].m_nCombatMessageStrRef != STRREF_COMBAT_MODE_ENGAGED) {
-#endif
             m_pInGameGui->SetCombatMessage(m_pParty->m_members[iIndex].m_nCombatMessageStrRef);
         }
     }
@@ -866,6 +861,8 @@ void CClientExoAppInternal::UpdateRumble(float fRumble)
 {
     int i;
     float fHigh;
+    float fPos;
+    float fMagLow, fMagHigh;
     float fLow = 0.0f;
     if (fRumble > 0.0f && m_bAreaNotReadyToDisplay == 0 &&
         m_pInGameGui->IsGlobalFadeObscuring() == 0 &&
@@ -876,7 +873,6 @@ void CClientExoAppInternal::UpdateRumble(float fRumble)
             fLow = 0.0f;
             for (i = nCount - 1; i >= 0; --i) {
                 CSWRumbleInstance& r = m_rumblePatterns.m_pArray[i];
-                float fPos;
                 if (r.nState != 0) {
                     r.nState = 0;
                     fPos = r.fPhase;
@@ -884,7 +880,6 @@ void CClientExoAppInternal::UpdateRumble(float fRumble)
                     r.fPhase += fRumble;
                     fPos = r.fPhase;
                 }
-                float fMagLow, fMagHigh;
                 int nPattern = r.nPattern;
                 if (m_rumblePatternList.m_pArray[nPattern].GetMagnitudes(fPos, fMagLow, fMagHigh) != 0) {
                     fLow = (fLow > fMagLow) ? fLow : fMagLow;
@@ -1374,18 +1369,20 @@ void CClientExoAppInternal::CleanUpModuleServices()
         m_pPlayerControl->Initialize();
 }
 
-// EFFECTIVE: the orig tests the pause state's 2 before 0 and places the 2-arm last; same arms (v2667 probes: == 1,
-// a switch, nested / inverted ifs, per-arm returns, an int state, an if / return GetActivePauseState: no gain).
 CWorldTimer* CClientExoAppInternal::GetActiveTimer(unsigned long long oid)
 {
     if (oid != OBJECT_INVALID) {
-        unsigned char state = GetActivePauseState();
-        if (state == 2) {
+        switch (GetActivePauseState()) {
+        case 0:
+            return m_pWorldTimer;
+        case 2:
             if (IsOnExclusionList(oid) == 1)
                 return m_pPauseTimer;
-        } else if (state != 0) {
+            break;
+        default:
             if (IsOnExclusionList(oid) == 1)
                 return m_pExclusionTimer;
+            break;
         }
     }
     return m_pWorldTimer;
@@ -1987,10 +1984,11 @@ void CClientExoAppInternal::DoScreenShot()
 
 CExoString CClientExoAppInternal::GetGUIString(uint64_t nStrRef)
 {
+    bool bNotFound;
     int nHigh = m_stringStructs.m_count - 1;
     int nLow = 0;
     int nPos = 0;
-    bool bNotFound = true;
+    bNotFound = true;
     CExoString strReturn;
 
     while (nLow < nHigh && bNotFound) {
@@ -2795,11 +2793,8 @@ bool IsPsButtonIcons()
 
 CSWCPlayer* CClientExoAppInternal::GetPlayerByPlayerID(unsigned int playerId)
 {
-    CExoLinkedListNode* pPrevNode = m_playerList.m_pInternal->m_pHead;
-    CExoLinkedListNode* pNode = m_playerList.m_pInternal->m_pHead;
-    if (pNode == 0)
-        return 0;
-    CSWCPlayer* pPlayer = static_cast<CSWCPlayer*>(pNode->m_pData);
+    CExoLinkedListNode* pPrevNode = m_playerList.GetHeadPos();
+    CSWCPlayer* pPlayer = m_playerList.GetHead();
     while (pPlayer != 0 && pPlayer->m_nPlayerId != playerId)
         pPlayer = m_playerList.GetNext(pPrevNode);
     return pPlayer;
@@ -2807,11 +2802,8 @@ CSWCPlayer* CClientExoAppInternal::GetPlayerByPlayerID(unsigned int playerId)
 
 CSWCPlayer* CClientExoAppInternal::GetPlayerByGameObjectID(unsigned long long objectId)
 {
-    CExoLinkedListNode* pPrevNode = m_playerList.m_pInternal->m_pHead;
-    CExoLinkedListNode* pNode = m_playerList.m_pInternal->m_pHead;
-    if (pNode == 0)
-        return 0;
-    CSWCPlayer* pPlayer = static_cast<CSWCPlayer*>(pNode->m_pData);
+    CExoLinkedListNode* pPrevNode = m_playerList.GetHeadPos();
+    CSWCPlayer* pPlayer = m_playerList.GetHead();
     while (pPlayer != 0 && pPlayer->m_gameObjectId != objectId)
         pPlayer = m_playerList.GetNext(pPrevNode);
     return pPlayer;
@@ -2918,16 +2910,12 @@ CSWCSoundObject* CClientExoAppInternal::GetSoundObjectByGameObjectID(unsigned lo
 
 CSWCPlayer* CClientExoAppInternal::GetPlayerByPlayerName(const CExoString& name)
 {
-    CExoLinkedListNode* pPrevNode = m_playerList.m_pInternal->m_pHead;
-    CExoLinkedListNode* pNode = m_playerList.m_pInternal->m_pHead;
-    CSWCPlayer* pPlayer = 0;
-    if (pNode != 0) {
-        pPlayer = static_cast<CSWCPlayer*>(pNode->m_pData);
-        while (pPlayer != 0) {
-            if (pPlayer->m_sPlayerName == name)
-                break;
-            pPlayer = m_playerList.GetNext(pPrevNode);
-        }
+    CExoLinkedListNode* pPrevNode = m_playerList.GetHeadPos();
+    CSWCPlayer* pPlayer = m_playerList.GetHead();
+    while (pPlayer != 0) {
+        if (pPlayer->m_sPlayerName == name)
+            break;
+        pPlayer = m_playerList.GetNext(pPrevNode);
     }
     return pPlayer;
 }
@@ -3077,22 +3065,22 @@ int CClientExoAppInternal::ChangeCharacterToNextLivingPartyMember(int bOverride,
 #endif
 
     unsigned long long origOid = m_pParty->GetPlayerCharacter()->m_objectId;
-    int bForce;
-    CSWSCreature* pCreature = 0;
+    CSWSCreature* pCreature;
+    bool bForce;
     if (bOverride) {
         pCreature = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(pPlayer->m_gameObjectId);
         if (pCreature == 0 || pCreature->GetDead() != 0 || pCreature->GetDeadTemp() != 0)
-            bForce = 1;
+            bForce = true;
         else
-            bForce = 0;
+            bForce = false;
     } else {
-        bForce = 1;
+        bForce = true;
     }
 
-    unsigned char nFound = 0;
-    CSWCCreature* pNew = 0;
     int nTries = nRounds * 3;
-    do {
+    unsigned char nFound = 0;
+    CSWCCreature* pNew;
+    while (nFound != nRounds && nTries > 0) {
         this->ChangeCharacter(-2, 0);
         pNew = m_pParty->GetPlayerCharacter();
         if (pNew) {
@@ -3106,34 +3094,33 @@ int CClientExoAppInternal::ChangeCharacterToNextLivingPartyMember(int bOverride,
                 nFound++;
             }
         }
-    } while (nTries > 0 && nFound != nRounds);
-
-    if (nFound != nRounds || nTries <= 0)
-        goto fallback;
-    if (m_pParty->GetPlayerCharacter()->m_objectId == origOid)
-        return 0;
-    if (bTeleport == 0) {
-        return 1;
-    } else {
-#if KOTOR1
-        switch (rand() % 3) {
-        case 0:
-            pNew->PlaySoundSetSound(7, 1);
-            break;
-        case 1:
-            pNew->PlaySoundSetSound(8, 1);
-            break;
-        default:
-            pNew->PlaySoundSetSound(9, 1);
-            break;
-        }
-#else
-        PlayCharacterSelectSound(pNew);
-#endif
-        return 1;
     }
 
-fallback:
+    if (nFound == nRounds && nTries > 0) {
+        if (origOid == m_pParty->GetPlayerCharacter()->m_objectId)
+            return 0;
+        if (bTeleport == 0) {
+            return 1;
+        } else {
+#if KOTOR1
+            switch (rand() % 3) {
+            case 0:
+                pNew->PlaySoundSetSound(7, 1);
+                break;
+            case 1:
+                pNew->PlaySoundSetSound(8, 1);
+                break;
+            default:
+                pNew->PlaySoundSetSound(9, 1);
+                break;
+            }
+#else
+            PlayCharacterSelectSound(pNew);
+#endif
+            return 1;
+        }
+    }
+
     if (nTries == 0)
         return 0;
     int nIndex = g_pAppManager->m_pClientExoApp->GetSWParty()->GetIndex(pPlayer->m_gameObjectId);
@@ -3310,17 +3297,17 @@ void CClientExoAppInternal::EndPazaakGame(int bWin, int nWager, int nRestart,
     if (nWager >= 1 && pCreature != 0) {
         int nGold = pCreature->GetGold();
         int nNewGold;
-        if (bWin != 0) {
-            nNewGold = nGold + nWager;
+        if (bWin == 0) {
+            nNewGold = nGold - nWager;
+            if (nNewGold < 0)
+                nNewGold = 0;
         } else {
-            int nSub = nGold - nWager;
-            nNewGold = nSub & ~(nSub >> 31);
+            nNewGold = nGold + nWager;
         }
-        int nDelta = nNewGold - nGold;
-        if (nDelta != 0) {
+        if (nNewGold != nGold) {
             pCreature->SetGold(nNewGold);
             CGuiInGame* pInGame = g_pAppManager->m_pClientExoApp->GetInGameGui();
-            pInGame->UpdateStatus(CGuiInGame::GUI_STATUS_CREDITS, nDelta);
+            pInGame->UpdateStatus(CGuiInGame::GUI_STATUS_CREDITS, nNewGold - nGold);
         }
     }
 
@@ -4458,9 +4445,7 @@ void CClientExoAppInternal::StartMenuMusic(int a, int nVolume, int nPriority)
     K2_UNUSED(a);
     CExoString musicRes("mus_sion");
 #endif
-    bool bDiff = false;
-    if (m_pMenuMusic)
-        bDiff = (m_pMenuMusic->GetFilePlaying() != musicRes);
+    bool bDiff = m_pMenuMusic && (m_pMenuMusic->GetFilePlaying() != musicRes);
 
     if (m_bStartMenuMusicOnMovieEnd || bDiff)
     {
@@ -6649,10 +6634,9 @@ int CClientExoAppInternal::PlayRumblePattern(int nPattern)
         return 0;
 
     int nOldCount = m_rumblePatterns.m_count;
-    CSWRumbleInstance* pScan = m_rumblePatterns.m_pArray;
     if (m_rumblePatternList.m_pArray[nPattern].m_nLooping != 0) {
         for (i = 0; i < nOldCount; ++i) {
-            if (pScan[i].nPattern == nPattern)
+            if (m_rumblePatterns[i].nPattern == nPattern)
                 return 0;
         }
     }
@@ -6978,6 +6962,8 @@ int CClientExoAppInternal::StartServices(int a, const CExoString& b, const CExoS
     m_pSWGuiManager->LoadGuiSounds();
 
     m_pInGameGui = new CGuiInGame;
+    if (m_pInGameGui == 0)
+        return 0;
     m_pMoviePlayer = 0;
     m_pMoviePlayer = new CExoMoviePlayer;
     m_pMoviePlayer->Initialize(0);
@@ -7067,7 +7053,7 @@ int CClientExoAppInternal::StartServices(int a, const CExoString& b, const CExoS
     }
 
     char pDlgBuf[200];
-    int bOpened = 0;
+    bool bOpened = false;
     for (int i = 0; ; ++i) {
         int nRet;
         const char* pDlg = GetOverridePath(i, 1);
@@ -7091,16 +7077,13 @@ int CClientExoAppInternal::StartServices(int a, const CExoString& b, const CExoS
     m_pModule = new CSWCModule;
 
     int nPack;
-    if (ini.ReadIniEntry(sValue, CExoString(".\\swkotor2.ini"), CExoString("Graphics Options"),
-                         CExoString("Texture Quality"))) {
-        nPack = sValue.AsINT();
-        if (nPack <= 3) {
-            SetTexturePack(static_cast<unsigned char>(nPack), 0);
-            goto tex_done;
-        }
-    }
-    SetTexturePack(2, 0);
-tex_done:;
+    int bRead = ini.ReadIniEntry(sValue, CExoString(".\\swkotor2.ini"), CExoString("Graphics Options"),
+                                 CExoString("Texture Quality"));
+    nPack = sValue.AsINT();
+    if (bRead && nPack <= 3)
+        SetTexturePack(static_cast<unsigned char>(nPack), 0);
+    else
+        SetTexturePack(2, 0);
 
     {
         WIN32_FIND_DATAA findData = {};
@@ -7184,6 +7167,8 @@ tex_done:;
     m_pSWGuiManager->LoadGuiSounds();
 
     m_pInGameGui = new CGuiInGame;
+    if (m_pInGameGui == 0)
+        return 0;
     InitializeMoviePlayer();
 
 #ifdef K2_QOL_CONTROLLER
@@ -7543,7 +7528,7 @@ update_phase:
         StallServerCode();
 #if KOTOR1  // a load still in progress keeps the area hidden and ends the frame here
         CSWReentrantServerStats* pInfo = g_pAppManager->m_pLoadGameErrorInfo;
-        if (pInfo->m_flag != 0 && (pInfo->m_nStallEvent | 2) == 3) {
+        if (pInfo->m_flag != 0 && (pInfo->m_nStallEvent == 3 || pInfo->m_nStallEvent == 1)) {
             m_bAreaNotReadyToDisplay = 1;
             UpdateScreen(0.033333335f, 0, 1);
             if (g_pAppManager->m_pLoadGameErrorInfo->m_errorCode == 4) {
@@ -7796,7 +7781,7 @@ update_phase:
             m_pInGameGui->UpdateAreaTransitionGUI();
         }
     }
-    if ((m_inputClass | 4) == 4 && m_bAreaNotReadyToDisplay == 0
+    if ((m_inputClass == 4 || m_inputClass == 0) && m_bAreaNotReadyToDisplay == 0
         && m_pInGameGui->IsGlobalFading() == 0
         && m_pInGameGui->IsGlobalFadeObscuring() == 0) {
 #if KOTOR1  // passive selection runs every other frame
@@ -9557,7 +9542,7 @@ void CClientExoAppInternal::ShowObject(CSWCObject* pObject, int nPartyIndex, int
                     // appending one.
                     int nCount = m_hiliteList.m_count;
                     if (nCount > 0) {
-                        for (int64_t i = 0; i < nCount; i++) {
+                        for (int i = 0; i < nCount; i++) {
                             if (m_hiliteList.m_pArray[i].m_dwObjectId == pObject->m_objectId) {
                                 m_hiliteList.m_pArray[i].m_fHiliteSize = 0.25f;
                                 goto hilited;
@@ -9749,26 +9734,14 @@ void CClientExoAppInternal::DoPassiveSelection(float fDelta)
     int j;
     int           bShowCalled = 0;
     CSWCCreature* pPlayer = m_pParty->GetPlayerCharacter();
-    if (pPlayer == 0)
-        goto final_reset;
-    {
+    if (pPlayer != 0) {
         CSWSCreature* pServerCreature = pPlayer->GetServerCreature();
         if (pServerCreature != 0) {
-
         const unsigned long long nInvalid = OBJECT_INVALID;
         CExoArrayList<unsigned long long> listNear;
         CExoArrayList<unsigned long long> listAround;
         CGameObject* pObj;
         int nCount = 0;
-        int bEnemyFound = 0;
-        int bNoHostileTrig = 1;
-        int bCommitted = 0;
-        int bAutoPause = 1;
-        int bPicked = 0;
-        int bRowCommitted = 0;
-        int nFoundOther = 0;
-        int nFoundTrigger = 0;
-
 #if KOTOR1  // both radii 30
         pServerCreature->GetNearestObjects(30.0f, 30.0f, listNear, listAround);
 #else
@@ -9778,30 +9751,41 @@ void CClientExoAppInternal::DoPassiveSelection(float fDelta)
 
         m_visibleTable.m_count = 0;
         m_visibleTable.SetSize(nCount);
-        if (nCount == 0) {
-            bShowCalled = 0;
-            goto cleanup_return;
-        }
+        if (nCount != 0) {
+        int bNoHostileTrig = 1;
+        int bAutoPause = 1;
+        int i;
+        int bCommitted = 0;
+        int bEnemyFound = 0;
+        int bRowCommitted = 0;
+        int nFoundOther = 0;
+        int nFoundTrigger = 0;
+        int k;
+        unsigned char c;
+        int nIndex;
+        int bCanSee;
+        char cCanSee;
 
-        {
-            for (int i = 0; i < nCount; i++) {
+            for (i = 0; i < nCount; i++) {
                 int nParity = listNear.Contains(listAround.m_pArray[i]);
                 CNearestStruct* pEntry = &m_visibleTable.m_pArray[i];
                 pEntry->m_bNear = nParity;
-                if (listAround.m_pArray[i] != nInvalid)
-                    listAround.m_pArray[i] |= CLIENT_OBJECT_ID_FLAG;
+                listAround.m_pArray[i] = (listAround.m_pArray[i] == nInvalid) ? listAround.m_pArray[i] : (listAround.m_pArray[i] | CLIENT_OBJECT_ID_FLAG);
                 m_visibleTable.m_pArray[i].m_objectId = listAround.m_pArray[i];
                 m_visibleTable.m_pArray[i].m_canSee = static_cast<unsigned char>(CNearestStruct::CANSEE_UNKNOWN);
 
+#if KOTOR1
+                int bMore = bAutoPause || bNoHostileTrig;
+                if (!bEnemyFound || bMore) {
+#else
                 if (!bEnemyFound) {
+#endif
                     pObj = GetGameObject(m_visibleTable.m_pArray[i].m_objectId);
                     if (pObj) {
                         if (pObj->AsSWCCreature() && pObj->AsSWCCreature()->IsHostile()) {
                             bAutoPause = 0;
                             bEnemyFound = 1;
-                        }
-                        if (!bEnemyFound &&
-                            pObj->AsSWCTrigger() && pObj->AsSWCTrigger()->IsHostile()) {
+                        } else if (pObj->AsSWCTrigger() && pObj->AsSWCTrigger()->IsHostile()) {
                             bNoHostileTrig = 0;
                         }
                     }
@@ -9809,270 +9793,146 @@ void CClientExoAppInternal::DoPassiveSelection(float fDelta)
                 if (m_visibleTable.m_pArray[i].m_objectId == m_lastTarget)
                     bCommitted = 1;
             }
-        }
 
-        if (bEnemyFound == 0)
-            goto commit_none;
-        bPicked = 1;
-        if (m_combatMode == 0 || bCommitted != 0)
-            goto common_gate;
-        if (m_fTargetChanging <= 0.0f)
-            goto reacquire_lo;
-        m_fTargetChanging -= fDelta;
-        if (!(m_fTargetChanging > 0.0f))
-            goto tick_timer;
-        {
-            CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
-            CSWSCreature* pSrvC = pServer->GetCreatureByGameObjectID(
-                pServer->ClientToServerObjectId(m_lastTarget));
-            if (pSrvC == 0)
-                goto clear_timer;
-            if (pSrvC->GetDead()) {
-                bPicked = 1;
-                goto commit_picked;
-            }
-            if (pSrvC->GetDeadTemp() == 0)
-                goto clear_timer;
-            bPicked = 1;
-            goto commit_picked;
-        }
-
-    reacquire_lo:
-        {
-            CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
-            CSWSCreature* pSrvC = pServer->GetCreatureByGameObjectID(
-                pServer->ClientToServerObjectId(m_lastTarget));
+            if (bEnemyFound && m_combatMode != 0 && !bCommitted) {
+            if (m_fTargetChanging <= 0.0f) {
+                CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
+                CSWSCreature* pSrvC = pServer->GetCreatureByGameObjectID(
+                    pServer->ClientToServerObjectId(m_lastTarget));
 #if KOTOR1
-            if (pSrvC && (pSrvC->GetDead() || pSrvC->GetDeadTemp())) {
+                if (pSrvC && (pSrvC->GetDead() || pSrvC->GetDeadTemp())) {
 #else
-            if (pSrvC && (pSrvC->GetDead()
-                          || pSrvC->GetDeadTemp() != 0)) {
+                if (pSrvC && (pSrvC->GetDead()
+                              || pSrvC->GetDeadTemp() != 0)) {
 #endif
-                m_fTargetChanging = 1.5f;
-                goto commit_picked;
-            }
-            goto tick_timer;
-        }
-
-    tick_timer:
-        bCommitted = 0;
-        bPicked = 1;
-        goto auto_gate;
-
-    clear_timer:
-        m_fTargetChanging = 0.0f;
-        bCommitted = 0;
-        bPicked = 1;
-        if (bAutoPause != 0 && bNoHostileTrig != 0)
-            goto enemy_idle;
-        goto loop2;
-
-    commit_picked:
-        bCommitted = 1;
-        goto auto_gate;
-
-    commit_none:
-        bPicked = 0;
-
-    common_gate:
-        m_fTargetChanging = 0.0f;
-
-    auto_gate:
-        if (bAutoPause != 0 && bNoHostileTrig != 0)
-            goto enemy_idle;
-        goto loop2;
-
-loop2:
-        if (m_visibleTable.m_count < 1)
-            goto enemy_idle;
-        {
-            int nIdx = 0;
-            int nSavedPicked = bPicked;
-
-            while (nIdx < m_visibleTable.m_count) {
-                pObj = GetGameObject(m_visibleTable.m_pArray[nIdx].m_objectId);
-                if (pObj == 0)
-                    goto scan_advance;
-                if (pObj->AsSWCObject() == 0)
-                    goto scan_advance;
-                if (pObj->AsSWCObject()->IsHostile() == 0)
-                    goto scan_advance;
-                if (m_visibleTable.m_pArray[nIdx].m_canSee == static_cast<unsigned char>(CNearestStruct::CANSEE_UNKNOWN)) {
-                    m_visibleTable.m_pArray[nIdx].m_canSee =
-                        static_cast<unsigned char>(pPlayer->CanSee(pObj->AsSWCObject()));
+                    m_fTargetChanging = 1.5f;
+                    bCommitted = 1;
                 }
-                if (m_visibleTable.m_pArray[nIdx].m_canSee == 0)
-                    goto scan_advance;
-                if (pObj->AsSWCTrigger() != 0 && pObj->AsSWCTrigger()->m_bIsTrap != 0)
-                    nFoundTrigger = 1;
-                else
-                    nFoundOther = 1;
-                {
-                    if (GetPausedByCombat() == 0) {
-                        if (m_nPendingAutoPauseReason == PAUSE_MODE_NO_PENDING) {
-                            if (pObj->AsSWCTrigger() != 0 &&
-                                pObj->AsSWCTrigger()->m_bIsTrap != 0) {
-                                if (m_bTrapSighted == 0)
-                                    goto commit_trigger;
-                                bNoHostileTrig = 1;
-                                if (bAutoPause != 0)
-                                    goto gate_pass;
-                                nIdx++;
-                                continue;
+            } else {
+                m_fTargetChanging -= fDelta;
+                if (m_fTargetChanging > 0.0f) {
+                CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
+                CSWSCreature* pSrvC = pServer->GetCreatureByGameObjectID(
+                    pServer->ClientToServerObjectId(m_lastTarget));
+#if KOTOR1
+                if (pSrvC && (pSrvC->GetDead() || pSrvC->GetDeadTemp())) {
+#else
+                if (pSrvC && (pSrvC->GetDead()
+                              || pSrvC->GetDeadTemp() != 0)) {
+#endif
+                    bCommitted = 1;
+                } else {
+                    m_fTargetChanging = 0.0f;
+                }
+                }
+            }
+            } else {
+                m_fTargetChanging = 0.0f;
+            }
+
+            if (!(bAutoPause && bNoHostileTrig)) {
+                for (int nIdx = 0; nIdx < m_visibleTable.m_count; nIdx++) {
+                    pObj = GetGameObject(m_visibleTable.m_pArray[nIdx].m_objectId);
+                    if (pObj && pObj->AsSWCObject() && pObj->AsSWCObject()->IsHostile()) {
+                        if (m_visibleTable.m_pArray[nIdx].m_canSee == static_cast<unsigned char>(CNearestStruct::CANSEE_UNKNOWN)) {
+                            m_visibleTable.m_pArray[nIdx].m_canSee =
+                                static_cast<unsigned char>(pPlayer->CanSee(pObj->AsSWCObject()));
+                        }
+                        if (m_visibleTable.m_pArray[nIdx].m_canSee) {
+                            if (pObj->AsSWCTrigger() != 0 && pObj->AsSWCTrigger()->m_bIsTrap != 0)
+                                nFoundTrigger = 1;
+                            else
+                                nFoundOther = 1;
+                            if (GetPausedByCombat() == 0 && m_nPendingAutoPauseReason == PAUSE_MODE_NO_PENDING) {
+                                if (pObj->AsSWCTrigger() != 0 && pObj->AsSWCTrigger()->m_bIsTrap != 0) {
+                                    if (m_bTrapSighted == 0) {
+                                        if (m_pClientOptions->m_bAutoPauseMineSighted && m_combatMode == 0)
+                                            SetAutoPaused(1, PAUSE_MODE_MINE_SIGHTED);
+                                        bCommitted = 1;
+                                        bRowCommitted = 1;
+                                        m_lastTarget = m_visibleTable.m_pArray[nIdx].m_objectId;
+                                        break;
+                                    }
+                                    bNoHostileTrig = 1;
+                                } else {
+                                    if (m_bEnemySighted == 0) {
+                                        g_pAppManager->m_pClientExoApp->ShowTutorialWindow(TUTORIAL_HOSTILE_CREATURE_ENCOUNTERED, OBJECT_INVALID, OBJECT_INVALID, 0);
+                                        if (m_pClientOptions->m_bAutoPauseEnemySighted && m_combatMode == 0)
+                                            SetAutoPaused(1, PAUSE_MODE_ENEMY_SIGHTED);
+                                        bCommitted = 1;
+                                        bRowCommitted = 1;
+                                        m_lastTarget = m_visibleTable.m_pArray[nIdx].m_objectId;
+                                        break;
+                                    }
+                                    bAutoPause = 1;
+                                }
                             }
-                            if (m_bEnemySighted == 0)
-                                goto commit_enemy;
-                            bAutoPause = 1;
-                            if (bAutoPause != 0)
-                                goto gate_pass;
-                            goto scan_advance;
+                            if (bAutoPause && bNoHostileTrig)
+                                break;
                         }
                     }
                 }
-                if (bAutoPause == 0 || bNoHostileTrig == 0)
-                    goto scan_advance;
-            gate_pass:
-                if (bNoHostileTrig == 0)
-                    goto scan_advance;
-                goto scan_done;
-
-            scan_advance:
-                nIdx++;
             }
-            goto conclude;
-        scan_done:
-            bPicked = nSavedPicked;
-            if (nFoundOther == 0)
-                goto enemy_timer_head;
-            goto enemy_timer_fresh;
 
-        commit_trigger:
-            if (m_pClientOptions->m_bAutoPauseMineSighted && m_combatMode == 0)
-                SetAutoPaused(1, PAUSE_MODE_MINE_SIGHTED);
-            goto commit_row;
-        commit_enemy:
-            g_pAppManager->m_pClientExoApp->ShowTutorialWindow(TUTORIAL_HOSTILE_CREATURE_ENCOUNTERED, OBJECT_INVALID, OBJECT_INVALID, 0);
-            if (m_pClientOptions->m_bAutoPauseEnemySighted && m_combatMode == 0)
-                SetAutoPaused(1, PAUSE_MODE_ENEMY_SIGHTED);
-
-        commit_row:
-            bCommitted = 1;
-            bRowCommitted = 1;
-            m_lastTarget = m_visibleTable.m_pArray[nIdx].m_objectId;
-            bPicked = nSavedPicked;
-            goto conclude;
-        }
-
-    enemy_idle:
-        bRowCommitted = 0;
-        nFoundOther = 0;
-        nFoundTrigger = 0;
-        if (nFoundOther == 0)
-            goto enemy_timer_head;
-    conclude:
-        if (nFoundOther == 0)
-            goto enemy_timer_head;
-        goto enemy_timer_fresh;
-
-    enemy_timer_head:
-        if (m_bEnemySighted == 0)
-            goto enemy_timer_fresh;
-        if (m_fEnemySightedTimer < 0.0f)
-            m_bEnemySighted = 0;
-        else
-            m_fEnemySightedTimer -= fDelta;
-        if (nFoundTrigger != 0)
-            goto trig_fresh;
-        goto trig_decay;
-
-    enemy_timer_fresh:
-        m_bEnemySighted = nFoundOther;
-        m_fEnemySightedTimer = 10.0f;
-        if (nFoundTrigger != 0) {
-            m_bTrapSighted = nFoundTrigger;
-            m_fTrapSightedTimer = 10.0f;
-            if (bCommitted != 0)
-                goto reacquire;
-            goto final_gate;
-        }
-        goto trig_decay;
-
-    trig_decay:
-        if (m_bTrapSighted == 0)
-            goto trig_fresh;
-        if (!(m_fTrapSightedTimer < 0.0f)) {
-            m_fTrapSightedTimer -= fDelta;
-            if (bCommitted == 0)
-                goto final_gate;
-            goto reacquire;
-        }
-        m_bTrapSighted = 0;
-        if (bCommitted != 0)
-            goto reacquire;
-        goto final_gate;
-
-    trig_fresh:
-        m_bTrapSighted = nFoundTrigger;
-        m_fTrapSightedTimer = 10.0f;
-        if (bCommitted != 0)
-            goto reacquire;
-        goto final_gate;
-
-    reacquire:
-        {
-            pObj = GetGameObject(m_lastTarget);
-            if (pObj == 0)
-                goto final_gate;
-            int nIndex = listAround.IndexOf(m_lastTarget);
-            int bCanSee;
-            if (nIndex != -1) {
-                char cCanSee = static_cast<char>(m_visibleTable.m_pArray[nIndex].m_canSee);
-                if (cCanSee == static_cast<char>(CNearestStruct::CANSEE_UNKNOWN)) {
-                    cCanSee = static_cast<char>(pPlayer->CanSee(pObj->AsSWCObject()));
-                    m_visibleTable.m_pArray[nIndex].m_canSee = static_cast<unsigned char>(cCanSee);
-                }
-                bCanSee = cCanSee;
+            if (m_bEnemySighted != 0 && nFoundOther == 0) {
+                if (m_fEnemySightedTimer < 0.0f)
+                    m_bEnemySighted = 0;
+                else
+                    m_fEnemySightedTimer -= fDelta;
             } else {
-                bCanSee = pPlayer->CanSee(pObj->AsSWCObject());
+                m_bEnemySighted = nFoundOther;
+                m_fEnemySightedTimer = 10.0f;
             }
-            if (bCanSee == 0)
-                goto reacquire_not_visible;
-            m_fTargetHiddenTime = 0.0f;
-            ShowObject(pObj->AsSWCObject(),
-                       bRowCommitted ? 1 : m_bLastTargetChanged, bRowCommitted, 0);
-            goto reacquire_commit;
-
-        reacquire_not_visible:
-            m_fTargetHiddenTime += fDelta;
-            if (!(m_fTargetHiddenTime < 1.0f)) {
-                m_fTargetHiddenTime = 0.0f;
-                goto final_gate;
+            if (m_bTrapSighted != 0 && nFoundTrigger == 0) {
+                if (m_fTrapSightedTimer < 0.0f)
+                    m_bTrapSighted = 0;
+                else
+                    m_fTrapSightedTimer -= fDelta;
+            } else {
+                m_bTrapSighted = nFoundTrigger;
+                m_fTrapSightedTimer = 10.0f;
             }
-            ShowObject(pObj->AsSWCObject(), 0, 0, 0);
-            goto reacquire_commit;
 
-        reacquire_commit:
-            bShowCalled = 1;
-            goto cleanup_return;
-        }
+            if (bCommitted) {
+                pObj = GetGameObject(m_lastTarget);
+                if (pObj) {
+                    nIndex = listAround.IndexOf(m_lastTarget);
+                    if (nIndex != -1) {
+                        cCanSee = static_cast<char>(m_visibleTable.m_pArray[nIndex].m_canSee);
+                        if (cCanSee == static_cast<char>(CNearestStruct::CANSEE_UNKNOWN)) {
+                            cCanSee = static_cast<char>(pPlayer->CanSee(pObj->AsSWCObject()));
+                            m_visibleTable.m_pArray[nIndex].m_canSee = static_cast<unsigned char>(cCanSee);
+                        }
+                        bCanSee = cCanSee;
+                    } else {
+                        bCanSee = pPlayer->CanSee(pObj->AsSWCObject());
+                    }
+                    if (bCanSee) {
+                        m_fTargetHiddenTime = 0.0f;
+                        ShowObject(pObj->AsSWCObject(),
+                                   bRowCommitted ? 1 : m_bLastTargetChanged, bRowCommitted, 0);
+                        bShowCalled = 1;
+                        goto done;
+                    }
+                    m_fTargetHiddenTime += fDelta;
+                    if (m_fTargetHiddenTime < 1.0f) {
+                        ShowObject(pObj->AsSWCObject(), 0, 0, 0);
+                        bShowCalled = 1;
+                        goto done;
+                    }
+                    m_fTargetHiddenTime = 0.0f;
+                }
+            }
 
-    final_gate:
-        if ((bPicked & (m_combatMode != 0)) == 0)
-            goto scan_a2;
-        {
-            int i = 0;
-            CGameObject* pBest = 0;
-            const unsigned long long nInvB = OBJECT_INVALID;
-            if (listNear.m_count > 0) {
-                while (i < listNear.m_count) {
-                    unsigned long long nId = listNear.m_pArray[i];
-                    unsigned long long nMasked = (nId == nInvB) ? nId : (nId | CLIENT_OBJECT_ID_FLAG);
-                    listNear.m_pArray[i] = nMasked;
-                    pObj = GetGameObject(nMasked);
+            if (m_combatMode != 0 && bEnemyFound) {
+                CGameObject* pBest = 0;
+                for (i = 0; i < listNear.m_count; i++) {
+                    listNear.m_pArray[i] = (listNear.m_pArray[i] == nInvalid) ? listNear.m_pArray[i] : (listNear.m_pArray[i] | CLIENT_OBJECT_ID_FLAG);
+                    pObj = GetGameObject(listNear.m_pArray[i]);
                     if (pObj && pObj->AsSWCObject() != 0) {
                         if (pObj->AsSWCObject()->IsHostile() != 0) {
-                            int k = listAround.IndexOf(nMasked);
-                            unsigned char c = m_visibleTable.m_pArray[k].m_canSee;
+                            k = listAround.IndexOf(listNear.m_pArray[i]);
+                            c = m_visibleTable.m_pArray[k].m_canSee;
                             if (c == static_cast<unsigned char>(CNearestStruct::CANSEE_UNKNOWN))
                                 m_visibleTable.m_pArray[k].m_canSee =
                                     c = static_cast<unsigned char>(pPlayer->CanSee(pObj->AsSWCObject()));
@@ -10080,109 +9940,82 @@ loop2:
                                 m_lastTarget = listNear.m_pArray[i];
                                 ShowObject(pObj->AsSWCObject(), 1, 0, 0);
                                 bShowCalled = 1;
-                                goto cleanup_return;
+                                goto done;
                             }
                         } else if (pBest == 0) {
 #ifdef K2_FIX_ENGINE_BUGS
                             // Only a target the player can see, as every other pick here tests.
-                            int k = -1;
+                            int k2 = -1;
                             for (j = 0; j < listAround.m_count; j++) {
-                                if (listAround.m_pArray[j] == nMasked) {
-                                    k = j;
+                                if (listAround.m_pArray[j] == listNear.m_pArray[i]) {
+                                    k2 = j;
                                     break;
                                 }
                             }
-                            unsigned char c = k >= 0 ? m_visibleTable.m_pArray[k].m_canSee
-                                                     : static_cast<unsigned char>(CNearestStruct::CANSEE_UNKNOWN);
-                            if (c == static_cast<unsigned char>(CNearestStruct::CANSEE_UNKNOWN)) {
-                                c = static_cast<unsigned char>(pPlayer->CanSee(pObj->AsSWCObject()));
-                                if (k >= 0)
-                                    m_visibleTable.m_pArray[k].m_canSee = c;
+                            unsigned char c2 = k2 >= 0 ? m_visibleTable.m_pArray[k2].m_canSee
+                                                       : static_cast<unsigned char>(CNearestStruct::CANSEE_UNKNOWN);
+                            if (c2 == static_cast<unsigned char>(CNearestStruct::CANSEE_UNKNOWN)) {
+                                c2 = static_cast<unsigned char>(pPlayer->CanSee(pObj->AsSWCObject()));
+                                if (k2 >= 0)
+                                    m_visibleTable.m_pArray[k2].m_canSee = c2;
                             }
-                            if (c != 0)
+                            if (c2 != 0)
                                 pBest = pObj;
 #else
                             pBest = pObj;
 #endif
                         }
                     }
-                    i++;
                 }
-            }
-            {
-                int nIdxB = 0;
-                while (nIdxB < m_visibleTable.m_count) {
-                    CNearestStruct* pRow = &m_visibleTable.m_pArray[nIdxB];
-                    pObj = GetGameObject(pRow->m_objectId);
-                    if (pObj) {
-                        if (pObj->AsSWCObject() != 0 && pObj->AsSWCObject()->IsHostile() != 0) {
-                            unsigned char c = pRow->m_canSee;
-                            if (c == static_cast<unsigned char>(CNearestStruct::CANSEE_UNKNOWN))
-                                pRow->m_canSee = c = static_cast<unsigned char>(pPlayer->CanSee(pObj->AsSWCObject()));
-                            if (c != 0) {
-                                m_lastTarget = pRow->m_objectId;
-                                ShowObject(pObj->AsSWCObject(), 1, 0, 0);
-                                bShowCalled = 1;
-                                goto cleanup_return;
-                            }
+
+                for (i = 0; i < m_visibleTable.m_count; i++) {
+                    pObj = GetGameObject(m_visibleTable.m_pArray[i].m_objectId);
+                    if (pObj && pObj->AsSWCObject() != 0 && pObj->AsSWCObject()->IsHostile() != 0) {
+                        c = m_visibleTable.m_pArray[i].m_canSee;
+                        if (c == static_cast<unsigned char>(CNearestStruct::CANSEE_UNKNOWN))
+                            m_visibleTable.m_pArray[i].m_canSee =
+                                c = static_cast<unsigned char>(pPlayer->CanSee(pObj->AsSWCObject()));
+                        if (c != 0) {
+                            m_lastTarget = m_visibleTable.m_pArray[i].m_objectId;
+                            ShowObject(pObj->AsSWCObject(), 1, 0, 0);
+                            bShowCalled = 1;
+                            goto done;
                         }
                     }
-                    nIdxB++;
                 }
+
                 if (pBest != 0) {
                     m_lastTarget = pBest->m_objectId;
                     ShowObject(pBest->AsSWCObject(), 1, 0, 0);
                     bShowCalled = 1;
-                    goto cleanup_return;
                 }
-                bShowCalled = 0;
-                goto cleanup_return;
-            }
-        }
-
-    scan_a2:
-        if (listNear.m_count < 1) {
-            bShowCalled = 0;
-        } else {
-            int i = 0;
-            const unsigned long long nInvC = OBJECT_INVALID;
-            while (i < listNear.m_count) {
-                unsigned long long nId = listNear.m_pArray[i];
-                unsigned long long nMasked = (nId == nInvC) ? nId : (nId | CLIENT_OBJECT_ID_FLAG);
-                listNear.m_pArray[i] = nMasked;
-                pObj = GetGameObject(nMasked);
-                if (pObj) {
-                    int k = listAround.IndexOf(nMasked);
-                    unsigned char c = m_visibleTable.m_pArray[k].m_canSee;
-                    if (c == static_cast<unsigned char>(CNearestStruct::CANSEE_UNKNOWN))
-                        m_visibleTable.m_pArray[k].m_canSee =
-                            c = static_cast<unsigned char>(pPlayer->CanSee(pObj->AsSWCObject()));
-                    if (c != 0) {
-                        m_lastTarget = listNear.m_pArray[i];
-                        ShowObject(pObj->AsSWCObject(), 1, 0, 0);
-                        bShowCalled = 1;
-                        goto cleanup_return;
+            } else {
+                for (i = 0; i < listNear.m_count; i++) {
+                    listNear.m_pArray[i] = (listNear.m_pArray[i] == nInvalid) ? listNear.m_pArray[i] : (listNear.m_pArray[i] | CLIENT_OBJECT_ID_FLAG);
+                    pObj = GetGameObject(listNear.m_pArray[i]);
+                    if (pObj) {
+                        k = listAround.IndexOf(listNear.m_pArray[i]);
+                        c = m_visibleTable.m_pArray[k].m_canSee;
+                        if (c == static_cast<unsigned char>(CNearestStruct::CANSEE_UNKNOWN))
+                            m_visibleTable.m_pArray[k].m_canSee =
+                                c = static_cast<unsigned char>(pPlayer->CanSee(pObj->AsSWCObject()));
+                        if (c != 0) {
+                            m_lastTarget = listNear.m_pArray[i];
+                            ShowObject(pObj->AsSWCObject(), 1, 0, 0);
+                            bShowCalled = 1;
+                            goto done;
+                        }
                     }
                 }
-                i++;
             }
-            bShowCalled = 0;
+        done:;
         }
-        // Falling off the list scope runs the CExoArrayList destructors here, shared by the normal
-        // path and every `goto cleanup_return`, which exits the scope.
+        }
     }
-
-cleanup_return:
-    if (bShowCalled)
-        goto epilogue;
-    /* 0x470b60 fall -> final_reset (0x470b64) */
-}
-
-final_reset:
-    m_lastTarget = OBJECT_INVALID;
-    ShowObject(0, 0, 0, 0);
-
-epilogue:
+    if (!bShowCalled) {
+        m_lastTarget = OBJECT_INVALID;
+        ShowObject(0, 0, 0, 0);
+    }
     if (m_pParty)
         m_pParty->m_members[0].m_oidLastTarget = m_lastTarget;
     m_bLastTargetChanged = 0;

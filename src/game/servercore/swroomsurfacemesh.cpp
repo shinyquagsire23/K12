@@ -526,7 +526,11 @@ int CSWRoomSurfaceMesh::ClippedLineSegmentWalkable(const Vector& segStart, const
                                                    Vector& clipStart, Vector& clipEnd,
                                                    float& tStart, float& tEnd, int& outFlags)
 {
-    int i;
+    int64_t i;
+    int v[3];
+    int adj[3];
+    float vx[3], vy[3], vz[3];
+    int side[3];
     int ret = ComputeClippedLineSegment(segStart, segEnd, clipStart, clipEnd, outFlags);
     if (ret == 0)
         return 0;
@@ -539,32 +543,35 @@ int CSWRoomSurfaceMesh::ClippedLineSegmentWalkable(const Vector& segStart, const
 
     int tri = FindTriangle(segStartLocal, 1,
                            {segEnd.x - segStart.x, segEnd.y - segStart.y, segEnd.z - segStart.z});
-    if (tri < 0)
+    if (tri == -1)
         return 0;
 
-    int v[3];
-    GetTriangleVertices(0, tri, &v[0], &v[1], &v[2]);
-    for (i = 0; i < 3; i++)
-        GetVertex(v[i], &triVerts[i]);
+    if (tri >= 0) {
+        GetTriangleVertices(0, tri, &v[0], &v[1], &v[2]);
+        for (i = 0; i < 3; i++)
+            GetVertex(v[i], &triVerts[i]);
 
-    Vector segA = {segStartLocal.x, segStartLocal.y, 1000.0f};
-    if (polyhit(triVerts, 3, segA, Vector(segStartLocal.x, segStartLocal.y, -1000.0f), &hitPoint, &normal)) {
-        segStartLocal.z = hitPoint.z;
-        clipStart.z = hitPoint.z;
+        Vector segA = segStartLocal;
+        segA.z = 1000.0f;
+        Vector segB = segStartLocal;
+        segB.z = -1000.0f;
+        if (polyhit(triVerts, 3, segA, segB, &hitPoint, &normal)) {
+            segStartLocal.z = hitPoint.z;
+            clipStart.z = hitPoint.z;
+        }
     }
 
     int iterCount = 0;
-    do {
-        int adj[3];
+    while (tri >= 0 && iterCount < RAY_WALK_STEP_LIMIT) {
+        iterCount++;
         GetTriangleVertices(0, tri, &v[0], &v[1], &v[2]);
         GetTriangleAdjacency(0, tri, &adj[0], &adj[1], &adj[2]);
-        float vx[3], vy[3], vz[3];
         for (i = 0; i < 3; i++) {
             GetVertex(v[i], &vx[i], &vy[i], &vz[i]);
             GetVertex(v[i], &triVerts[i]);
         }
 
-        if (iterCount == 0) {
+        if (iterCount == 1) {
             tEnd = segStartLocal.z;
             tStart = segStartLocal.z;
         } else if (segStartLocal.z >= tEnd) {
@@ -573,7 +580,6 @@ int CSWRoomSurfaceMesh::ClippedLineSegmentWalkable(const Vector& segStart, const
             tStart = segStartLocal.z;
         }
 
-        int side[3];
         int count = 0;
         for (unsigned char i = 0; i < 3; i++) {
             int n = (i + 1) % 3;
@@ -586,10 +592,37 @@ int CSWRoomSurfaceMesh::ClippedLineSegmentWalkable(const Vector& segStart, const
             }
         }
 
-        switch (count) {
-        case 0:
+        if (count == 0)
             return 0;
-        case 1: {
+        if (count == 3) {
+            Vector segA2 = segEndLocal;
+            segA2.z = 1000.0f;
+            Vector segB2 = segEndLocal;
+            segB2.z = -1000.0f;
+            if (polyhit(triVerts, 3, segA2, segB2, &hitPoint, &normal)) {
+                segEndLocal.z = hitPoint.z;
+                clipEnd.z = hitPoint.z;
+            }
+            if (segEndLocal.z >= tEnd) {
+                tEnd = segEndLocal.z;
+            } else if (segEndLocal.z <= tStart) {
+                tStart = segEndLocal.z;
+            }
+            return 1;
+        }
+        if (count == 2) {
+            Vector isect = {};
+            for (i = 2; i >= 0; i--) {
+                if (side[i] == 0) {
+                    if (!IntersectLineSegments2d(segStartLocal, segEndLocal, triVerts[i],
+                                                 triVerts[(i == 2) ? 0 : i + 1], isect))
+                        return 0;
+                    tri = adj[i];
+                    segStartLocal = isect;
+                }
+            }
+        }
+        if (count == 1) {
             Vector isect = {};
             int found = 0;
             for (i = 2; !found && i >= 0; i--) {
@@ -604,38 +637,10 @@ int CSWRoomSurfaceMesh::ClippedLineSegmentWalkable(const Vector& segStart, const
             }
             if (found == 0)
                 return 0;
-            break;
         }
-        case 3: {
-            Vector segA2 = {segEndLocal.x, segEndLocal.y, 1000.0f};
-            if (polyhit(triVerts, 3, segA2, Vector(segEndLocal.x, segEndLocal.y, -1000.0f), &hitPoint, &normal)) {
-                segEndLocal.z = hitPoint.z;
-                clipEnd.z = hitPoint.z;
-            }
-            if (segEndLocal.z >= tEnd) {
-                tEnd = segEndLocal.z;
-            } else if (segEndLocal.z <= tStart) {
-                tStart = segEndLocal.z;
-            }
-            return 1;
-        }
-        case 2: {
-            Vector isect = {};
-            for (i = 2; i >= 0; i--) {
-                if (side[i] == 0) {
-                    if (!IntersectLineSegments2d(segStartLocal, segEndLocal, triVerts[i],
-                                                 triVerts[(i == 2) ? 0 : i + 1], isect))
-                        return 0;
-                    tri = adj[i];
-                    segStartLocal = isect;
-                }
-            }
-            break;
-        }
-        }
-    } while (tri >= 0 && ++iterCount < RAY_WALK_STEP_LIMIT);
+    }
 
-    if (iterCount >= RAY_WALK_STEP_LIMIT - 1) {
+    if (iterCount >= RAY_WALK_STEP_LIMIT) {
         CExoString s;
         m_resRef.CopyToString(s);
         s.CStr();
@@ -908,27 +913,8 @@ int CSWRoomSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
     int gotAABBNode = 0;
     int sawAABBNode = 0;
     float posX = 0.0f, posY = 0.0f, posZ = 0.0f;
-    int done = 0;
     unsigned char* p = lineBuf;
-    do {
-        for (;;) {
-            if (remaining == 0 || LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) != 1) {
-                if (lineBuf != 0)
-                    delete[] lineBuf;
-                if (walkableMap != 0)
-                    delete[] walkableMap;
-                if (exteriorMap != 0)
-                    delete[] exteriorMap;
-                if (faceVerts != 0)
-                    delete[] faceVerts;
-                if (sawAABBNode) {
-                    ComputeTriangleAdjacency();
-                    ComputeRoomBorder();
-                    return 1;
-                }
-                LoadDefaultMesh();
-                return 1;
-            }
+    while (remaining != 0 && LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) == 1) {
             p = lineBuf - 1;
             do {
                 p++;
@@ -943,22 +929,19 @@ int CSWRoomSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
                 gotAABBNode = 0;
                 p += 7;
             }
-            if (gotAABBNode != 1)
-                continue;
+            if (gotAABBNode == 1) {
             if (strncmp(reinterpret_cast<char*>(p), "position", 8) == 0) {
                 p += 8;
                 static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%f %f %f", &posX, &posY, &posZ));
-                m_localOrigin.z = posZ;
-                m_localOrigin.y = posY;
-                m_localOrigin.x = posX;
+                m_localOrigin = Vector(posX, posY, posZ);
             }
             if (strncmp(reinterpret_cast<char*>(p), "orientation", 11) == 0) {
                 p += 11;
-                float axisX = 0.0f, axisY = 0.0f, axisZ = 0.0f;
+                Vector axis;
                 float angle;
-                static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%f %f %f %f", &axisX, &axisY, &axisZ, &angle));
-                if (axisX != 0.0f || axisY != 0.0f || axisZ != 0.0f) {
-                    m_rotation = Quaternion(Vector{axisX, axisY, axisZ}, angle);
+                static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%f %f %f %f", &axis.x, &axis.y, &axis.z, &angle));
+                if (axis.x != 0.0f || axis.y != 0.0f || axis.z != 0.0f) {
+                    m_rotation = Quaternion(axis, angle);
                 } else {
                     m_rotation.w = 1.0f;
                     m_rotation.x = 0.0f;
@@ -1006,41 +989,37 @@ int CSWRoomSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
                 SetTriangleCount(m_nTriangleCount);
                 faceVerts = new int[m_nTriangleCount * 3];
                 int* faceMats = new int[m_nTriangleCount];
-                int ok = 1;
+                int unused0, unused1, unused2, unused3;
                 for (int f = 0; f < m_nTriangleCount; f++) {
                     if (LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) == 0) {
                         LoadDefaultMesh();
-                        if (lineBuf != 0)
+                        if (lineBuf != 0) {
                             delete[] lineBuf;
-                        ok = 0;
-                        break;
+                            lineBuf = 0;
+                        }
+                        return 1;
                     }
-                    int unused0, unused1, unused2, unused3;
                     static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%d %d %d %d %d %d %d %d",
                            &faceVerts[f * 3 + 0], &faceVerts[f * 3 + 1], &faceVerts[f * 3 + 2],
                            &unused0, &unused1, &unused2, &unused3, &faceMats[f]));
                 }
-                if (ok == 0)
-                    return 1;
                 int* walkableRemap = new int[m_nTriangleCount];
                 int* exteriorRemap = new int[m_nTriangleCount];
                 walkableMap = new int[m_nTriangleCount];
                 exteriorMap = new int[m_nTriangleCount];
                 int nWalk = 0;
                 int nExterior = 0;
+                int walk;
                 for (int f = 0; f < m_nTriangleCount; f++) {
-                    int walk;
                     g_pRules->m_p2DArrays->m_pSurfaceMaterial->GetINTEntry(faceMats[f], CExoString("Walk"), &walk);
-                    if (walk == 0) {
-                        walkableMap[f] = -1;
-                        exteriorMap[f] = nExterior;
-                        exteriorRemap[nExterior] = f;
-                        nExterior++;
-                    } else {
+                    if (walk != 0) {
                         walkableMap[f] = nWalk;
                         exteriorMap[f] = -1;
-                        walkableRemap[nWalk] = f;
-                        nWalk++;
+                        walkableRemap[nWalk++] = f;
+                    } else {
+                        walkableMap[f] = -1;
+                        exteriorMap[f] = nExterior;
+                        exteriorRemap[nExterior++] = f;
                     }
                 }
 #if KOTOR1  // K1: the compacted triangles are written through the aligned-array accessors
@@ -1065,11 +1044,10 @@ int CSWRoomSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
                     m_paTriMaterials[out] = faceMats[walkableRemap[out]];
                 }
                 for (out = 0; out < nExterior; out++) {
-                    int f = exteriorRemap[out];
-                    m_paTriVertIndices[(nWalk + out) * 3 + 0] = faceVerts[f * 3 + 0];
-                    m_paTriVertIndices[(nWalk + out) * 3 + 1] = faceVerts[f * 3 + 1];
-                    m_paTriVertIndices[(nWalk + out) * 3 + 2] = faceVerts[f * 3 + 2];
-                    m_paTriMaterials[nWalk + out] = faceMats[f];
+                    m_paTriVertIndices[(nWalk + out) * 3 + 0] = faceVerts[exteriorRemap[out] * 3 + 0];
+                    m_paTriVertIndices[(nWalk + out) * 3 + 1] = faceVerts[exteriorRemap[out] * 3 + 1];
+                    m_paTriVertIndices[(nWalk + out) * 3 + 2] = faceVerts[exteriorRemap[out] * 3 + 2];
+                    m_paTriMaterials[nWalk + out] = faceMats[exteriorRemap[out]];
                 }
 #endif
                 m_nWalkableTriangleCount = nWalk;
@@ -1079,9 +1057,6 @@ int CSWRoomSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
             }
             if (strncmp(reinterpret_cast<char*>(p), "aabb", 4) == 0) {
                 p += 4;
-                break;
-            }
-        }
 
         // The box-tree section is a depth-first-serialized binary tree of box nodes.
         CExoArrayList<CSWRoomSurfaceMeshAABBNode*> stack;
@@ -1090,65 +1065,73 @@ int CSWRoomSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
         int nNodes = 0;
         int idx = 0;
         do {
-            float minX = 0.0f, minY = 0.0f, minZ = 0.0f;
-            float maxX = 0.0f, maxY = 0.0f, maxZ = 0.0f;
+            Vector vMin;
+            Vector vMax;
 #ifdef K2_FIX_ENGINE_BUGS
             int leafTri = -1;
 #else
             int leafTri;
 #endif
             static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%f %f %f %f %f %f %d",
-                   &minX, &minY, &minZ, &maxX, &maxY, &maxZ, &leafTri));
+                   &vMin.x, &vMin.y, &vMin.z, &vMax.x, &vMax.y, &vMax.z, &leafTri));
             int remapped = -1;
 #ifdef K2_FIX_ENGINE_BUGS
-            if (leafTri != -1 && walkableMap != 0) {
-#else
-            if (leafTri != -1) {
+            if (leafTri != -1 && walkableMap == 0)
+                leafTri = -1;
 #endif
+            if (leafTri != -1) {
                 remapped = walkableMap[leafTri];
                 if (remapped == -1)
-                    remapped = m_nWalkableTriangleCount + exteriorMap[leafTri];
+                    remapped = exteriorMap[leafTri] + m_nWalkableTriangleCount;
+                leafTri = remapped;
             }
-            leafTri = remapped;
-            if (minX > maxX) {
-                float t = minX;
-                minX = maxX;
-                maxX = t;
+            if (vMin.x > vMax.x) {
+                float t = vMin.x;
+                vMin.x = vMax.x;
+                vMax.x = t;
             }
-            if (minY > maxY) {
-                float t = minY;
-                minY = maxY;
-                maxY = t;
+            if (vMin.y > vMax.y) {
+                float t = vMin.y;
+                vMin.y = vMax.y;
+                vMax.y = t;
             }
-            if (minZ > maxZ) {
-                float t = maxZ;
-                maxZ = minZ;
-                minZ = t;
+            if (vMin.z > vMax.z) {
+                float t = vMin.z;
+                vMin.z = vMax.z;
+                vMax.z = t;
             }
             CSWRoomSurfaceMeshAABBNode* node = new CSWRoomSurfaceMeshAABBNode;
             allNodes.Add(node);
             nNodes = allNodes.m_count;
             idx = nNodes - 1;
             node->leafTriangleIndex = leafTri;
-            node->corner0.x = minX - 0.01f;
-            node->corner0.y = minY - 0.01f;
-            node->corner0.z = minZ - 0.01f;
-            node->corner1.x = maxX + 0.01f;
-            node->corner1.y = maxY + 0.01f;
-            node->corner1.z = maxZ + 0.01f;
+            node->corner0.x = vMin.x - 0.01f;
+            node->corner0.y = vMin.y - 0.01f;
+            node->corner0.z = vMin.z - 0.01f;
+            node->corner1.x = vMax.x + 0.01f;
+            node->corner1.y = vMax.y + 0.01f;
+            node->corner1.z = vMax.z + 0.01f;
             if (leafTri == -1) {
                 stack.Add(node);
                 stackIndices.Add(idx);
                 if (LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) == 0) {
                     LoadDefaultMesh();
-                    if (lineBuf != 0)
+                    if (lineBuf != 0) {
                         delete[] lineBuf;
-                    if (walkableMap != 0)
+                        lineBuf = 0;
+                    }
+                    if (walkableMap != 0) {
                         delete[] walkableMap;
-                    if (exteriorMap != 0)
+                        walkableMap = 0;
+                    }
+                    if (exteriorMap != 0) {
                         delete[] exteriorMap;
-                    if (faceVerts != 0)
+                        exteriorMap = 0;
+                    }
+                    if (faceVerts != 0) {
                         delete[] faceVerts;
+                        faceVerts = 0;
+                    }
                     return 1;
                 }
                 p = lineBuf;
@@ -1174,14 +1157,22 @@ int CSWRoomSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
                         stackIndices.Add(parentIdx);
                         if (LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) == 0) {
                             LoadDefaultMesh();
-                            if (lineBuf != 0)
+                            if (lineBuf != 0) {
                                 delete[] lineBuf;
-                            if (walkableMap != 0)
+                                lineBuf = 0;
+                            }
+                            if (walkableMap != 0) {
                                 delete[] walkableMap;
-                            if (exteriorMap != 0)
+                                walkableMap = 0;
+                            }
+                            if (exteriorMap != 0) {
                                 delete[] exteriorMap;
-                            if (faceVerts != 0)
+                                exteriorMap = 0;
+                            }
+                            if (faceVerts != 0) {
                                 delete[] faceVerts;
+                                faceVerts = 0;
+                            }
                             return 1;
                         }
                         p = lineBuf;
@@ -1213,15 +1204,29 @@ int CSWRoomSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
         } while (stack.m_count > 0);
         m_rootAABBIndex = idx;
         for (i = 0; i < nNodes; i++) {
-            CSWRoomSurfaceMeshAABBNode* node = allNodes.m_pArray[i];
-            m_aAABBNodes.Add(*node);
-            if (node != 0)
-                delete node;
+            m_aAABBNodes.Add(*allNodes.m_pArray[i]);
+            if (allNodes.m_pArray[i] != 0)
+                delete allNodes.m_pArray[i];
             allNodes.m_pArray[i] = 0;
         }
-        done = 0;
-    } while (!done);
-    return 1;
+            }
+            }
+    }
+        if (lineBuf != 0)
+            delete[] lineBuf;
+        if (walkableMap != 0)
+            delete[] walkableMap;
+        if (exteriorMap != 0)
+            delete[] exteriorMap;
+        if (faceVerts != 0)
+            delete[] faceVerts;
+        if (sawAABBNode) {
+            ComputeTriangleAdjacency();
+            ComputeRoomBorder();
+            return 1;
+        }
+        LoadDefaultMesh();
+        return 1;
 }
 
 // Builds this room's border data from scratch; binary meshes take the same data from the BWM
@@ -1413,7 +1418,7 @@ void CSWRoomSurfaceMeshHitInfo::ClearAll(uint32_l_t materialMask)
 int CSWRoomSurfaceMesh::WeldEdgeVertices(CSWRoomSurfaceMesh* pOther, float tolerance,
                                          const Vector& min, const Vector& max)
 {
-    int64_t j;
+    int j;
     K2_UNUSED(min); K2_UNUSED(max);
     if (m_bBinaryBacked)
         return 0;
@@ -1421,20 +1426,20 @@ int CSWRoomSurfaceMesh::WeldEdgeVertices(CSWRoomSurfaceMesh* pOther, float toler
     int weldCount = 0;
     Vector v1;
     Vector v2;
-    int64_t i;
-    for (i = 0; i < m_aEdgeAdjacency.m_count; i++)
+    int i;
+    for (i = 0; i < m_aEdgeAdjacency.Num(); i++)
     {
-        GetEdgeVertex(static_cast<int>(i), v1);
-        for (j = 0; j < pOther->m_aEdgeAdjacency.m_count; j++)
+        GetEdgeVertex(i, v1);
+        for (j = 0; j < pOther->m_aEdgeAdjacency.Num(); j++)
         {
-            pOther->GetEdgeVertex(static_cast<int>(j), v2);
+            pOther->GetEdgeVertex(j, v2);
             float dx = v1.x - v2.x;
             float dy = v1.y - v2.y;
             float dz = v1.z - v2.z;
             float dist2 = dx * dx + dy * dy + dz * dz;
             if (dist2 < tolerance)
             {
-                pOther->SetEdgeVertex(static_cast<int>(j), v1);
+                pOther->SetEdgeVertex(j, v1);
                 weldCount++;
             }
         }
@@ -1457,10 +1462,10 @@ int CSWRoomSurfaceMesh::SetRoomAdjacency(CSWRoomSurfaceMesh* pOther, int myRoomI
     int linkCount = 0;
     int border = 0;
     Vector firstA = {0.0f, 0.0f, 0.0f};
-    int64_t i;
-    for (i = 0; i < m_aEdgeAdjacency.m_count; i++)
+    int i;
+    for (i = 0; i < m_aEdgeAdjacency.Num(); i++)
     {
-        GetEdgeVertices(static_cast<int>(i), v1, v1next);
+        GetEdgeVertices(i, v1, v1next);
         if (i == 0)
             firstA = v1;
         v1wrap = v1next;
@@ -1475,9 +1480,9 @@ int CSWRoomSurfaceMesh::SetRoomAdjacency(CSWRoomSurfaceMesh* pOther, int myRoomI
 
         int otherBorder = 0;
         Vector firstB = {0.0f, 0.0f, 0.0f};
-        for (int64_t j = 0; !(j >= pOther->m_aEdgeAdjacency.m_count); j++)
+        for (int j = 0; j < pOther->m_aEdgeAdjacency.Num(); j++)
         {
-            pOther->GetEdgeVertices(static_cast<int>(j), v2, v2next);
+            pOther->GetEdgeVertices(j, v2, v2next);
             if (j == 0)
                 firstB = v2;
             v2wrap = v2next;

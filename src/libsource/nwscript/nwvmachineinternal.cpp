@@ -1367,7 +1367,7 @@ int CVirtualMachineInternal::StackPopCommand(CVirtualMachineScript** ppOut)
         pScript->m_sData = 0;
     }
     pScript->m_nCRC = pSrc->m_nCRC;
-    pScript->m_nSituationIndex = nSituationIndex;
+    pScript->m_nSituationIndex = pSrc->m_nSituationIndex;
     pScript->m_nSecondaryPtr = 0;
     pScript->m_nInstructionPtr = m_nSavedInstructionPtr;
     pScript->m_nStackSize = static_cast<int>(m_sStack.m_nStackPointer);
@@ -1422,20 +1422,22 @@ void CVirtualMachineStack::AddToTopOfStack(int nType)
         m_pValueData = pNewValues;
     }
     K2_ASSUME(m_nStackPointer < static_cast<uint64_t>(m_nCapacity));   // the pointer never passes the capacity
+    if (m_nStackPointer < 0)
+        return;
     m_pTypeData[m_nStackPointer] = static_cast<char>(nType);
     if (nType == NCS_TYPE_STRING) {
-        *reinterpret_cast<int64_t*>(&m_pValueData[m_nStackPointer]) = 0;
+        *reinterpret_cast<StackIndex*>(&m_pValueData[m_nStackPointer]) = 0;
     } else if (nType >= NCS_TYPE_ENGINE_STRUCTURE0 && nType <= NCS_TYPE_ENGINE_STRUCTURE9) {
         if (m_pOwner == 0)
             return;
-        *reinterpret_cast<int64_t*>(&m_pValueData[m_nStackPointer]) = 0;
+        *reinterpret_cast<StackIndex*>(&m_pValueData[m_nStackPointer]) = 0;
     } else if (nType == NCS_TYPE_INTEGER) {
-        *reinterpret_cast<int64_t*>(&m_pValueData[m_nStackPointer]) = 0;
+        *reinterpret_cast<StackIndex*>(&m_pValueData[m_nStackPointer]) = 0;
     } else if (nType == NCS_TYPE_FLOAT) {
         float fValue = 0.0f;
         m_pValueData[m_nStackPointer] = *reinterpret_cast<void**>(&fValue);
     } else if (nType == NCS_TYPE_OBJECT) {
-        *reinterpret_cast<int64_t*>(&m_pValueData[m_nStackPointer]) = OBJECT_INVALID;
+        *reinterpret_cast<StackIndex*>(&m_pValueData[m_nStackPointer]) = OBJECT_INVALID;
     } else {
         return;
     }
@@ -1503,15 +1505,15 @@ void CVirtualMachineStack::AssignLocationToLocation(int nSrc, int nDst)
 // implementer's save slot.
 int CVirtualMachineStack::SaveStack(CResGFF* pGff, CResStruct* pStruct)
 {
+    CResList list;
+    CResStruct elem;
     pGff->WriteFieldINT(pStruct, static_cast<int>(m_nBasePointer), const_cast<char*>("BasePointer"));
     pGff->WriteFieldINT(pStruct, static_cast<int>(m_nStackPointer), const_cast<char*>("StackPointer"));
     pGff->WriteFieldINT(pStruct, m_nCapacity, const_cast<char*>("TotalSize"));
     if (m_nCapacity < 1)
         return 1;
-    CResList list;
     pGff->AddList(&list, pStruct, const_cast<char*>("Stack"));
     for (StackIndex i = 0, nOffset = 0; m_nStackPointer > i; i++, nOffset += sizeof(void*)) {
-        CResStruct elem;
         pGff->AddListElement(&elem, &list, static_cast<unsigned int>(i));
         pGff->WriteFieldCHAR(&elem, m_pTypeData[i], const_cast<char*>("Type"));
         switch (m_pTypeData[i]) {

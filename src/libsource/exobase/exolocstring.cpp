@@ -194,13 +194,12 @@ float CExoLocString::GetSpokenTimeEstimate(int nLanguage, unsigned char gender) 
     if ((nFoundLt & nFoundBrace) != -1)
         g_pTlkTable->ParseStr(s);
 
-    float estimate = 0.0f;
     while (s.GetLength() >= 1 && static_cast<unsigned char>(s[0]) == ' ')
         s = s.SubString(1, s.GetLength() - 1);
     while (s.GetLength() >= 1 && static_cast<unsigned char>(s[s.GetLength() - 1]) == ' ')
         s = s.SubString(0, s.GetLength() - 1);
     if (s.GetLength() != 0)
-        estimate = static_cast<float>(s.GetLength()) * TIME_PER_CHARACTER_SPOKEN + 1.0f;
-    return estimate;
+        return static_cast<float>(s.GetLength()) * TIME_PER_CHARACTER_SPOKEN + 1.0f;
+    return 0.0f;
 #endif
 }

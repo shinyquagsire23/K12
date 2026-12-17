@@ -690,6 +690,10 @@ public:
     };
 
     static void (*pfuncEnablePixelShaders)(int mode, void* param, void*, void*, void*);
+    static void EnablePixelShaders(int mode, void* a, void* b, void* c, void* d)
+    {
+        pfuncEnablePixelShaders(mode, a, b, c, d);
+    }
     static void (*pfuncSetPixelShaderAmbientColor)(Vector& vColor, float fAlpha);
     static void (*pfuncSetBumpLightColor)(Vector& vColor, float fAlpha);
     static int cm_nGLCurrentTID[6];

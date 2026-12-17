@@ -27,18 +27,12 @@ enum {
 
 CRIMRes::CRIMRes()
 {
+    m_nType = RESTYPE_INVALID;
     m_nID = 0;
     m_nOffset = 0;
     m_nSize = 0;
-#if KOTOR1
-    m_pData = 0;
-    memset(static_cast<void*>(m_szName), 0, sizeof(m_szName));
-    m_nType = RESTYPE_INVALID;
-#else
-    m_nType = RESTYPE_INVALID;
     memset(static_cast<void*>(m_szName), 0, sizeof(m_szName));
     m_pData = 0;
-#endif
 }
 
 CRIMRes::~CRIMRes()
@@ -66,26 +60,12 @@ void CRIMRes::SetName(CExoString& sName)
 {
     memset(static_cast<void*>(m_szName), 0, sizeof(m_szName));
     char* pszName = sName.CStr();
-#if KOTOR1  // K1: CExoString::GetLength is out of line, and the memcpy is fortified
-    int nLength = sName.GetLength();
-#ifdef K2_FIX_ENGINE_BUGS
-    if (nLength > static_cast<int>(sizeof(m_szName)))
-        nLength = sizeof(m_szName);
-    memcpy(m_szName, pszName, nLength);  // idiom-exempt: runtime length (clamped to the slot)
-#else
-    if (__builtin_object_size(m_szName, 0) != static_cast<uint64_t>(-1))
-        __memcpy_chk(m_szName, pszName, nLength, __builtin_object_size(m_szName, 0));
-    else
-        memcpy(m_szName, pszName, nLength);  // idiom-exempt: runtime length
-#endif
-#else
     int nLength = sName.GetLength();
 #ifdef K2_FIX_ENGINE_BUGS
     if (nLength > static_cast<int>(sizeof(m_szName)))
         nLength = sizeof(m_szName);
 #endif
     memcpy(m_szName, pszName, nLength);  // idiom-exempt: runtime length (source string's; m_szName is the fixed 16-byte slot)
-#endif
 }
 
 int CRIMRes::Read(CExoFile& file)
@@ -234,6 +214,8 @@ int CRIMFile::WriteHeader()
 int CRIMFile::SetNumEntries(unsigned int nNumEntries)
 {
     unsigned int i;
+    unsigned int nFiller;
+    char aBlank[16];
     if (m_pFile == 0)
         return 0;
 
@@ -244,15 +226,13 @@ int CRIMFile::SetNumEntries(unsigned int nNumEntries)
     // table follows the header, and the cursor sits 16 bytes in, just past the count.
     m_pFile->Seek(__builtin_offsetof(CRIMHeader, m_nNumEntries), 0);
     m_pFile->Write(&nNumEntries, 4, 1);
-    int nResult = 1;
     m_nEntriesOffset = m_pFile->GetOffset() + (CRIM_HEADER_SIZE - 16);
     m_pFile->Write(&m_nEntriesOffset, 4, 1);
     m_pFile->SeekEnd();
 
     // Reserve the entry slots with the filler. The 16-byte name slot written here is never
     // initialised.
-    unsigned int nFiller = CRIM_FILLER;
-    char aBlank[16];
+    nFiller = CRIM_FILLER;
     for (i = 0; i < nNumEntries; i++)
     {
         m_pFile->Write(aBlank, sizeof(aBlank), 1);
@@ -261,7 +241,7 @@ int CRIMFile::SetNumEntries(unsigned int nNumEntries)
         m_pFile->Write(&nFiller, 4, 1);
         m_pFile->Write(&nFiller, 4, 1);
     }
-    return nResult;
+    return 1;
 }
 
 int CRIMFile::WriteResource(const CExoString& sResRef)
@@ -353,11 +333,8 @@ int CRIMFile::WriteResource(char* pszName, unsigned short nType, CRes* pRes, int
         if (nRemainder != 0)
         {
             nAlign -= static_cast<int>(nRemainder);
-            while (nAlign != 0)
-            {
+            for (i = 0; i != nAlign; i++)
                 m_pFile->Write(&cZero, 1, 1);
-                nAlign--;
-            }
         }
 
         nDataOffset = m_pFile->GetOffset();
@@ -413,22 +390,17 @@ void CRIMFile::ExportFiles(const CExoString& sPath)
     CRIMRes* pRes;
     CExoFile* pFile;
 
-    if (m_header.m_nNumEntries != 0)
+    for (i = 0; i < static_cast<unsigned int>(m_header.m_nNumEntries); i++)
     {
-        for (i = 1; ; i++)
-        {
-            pRes = m_lResources.GetAtPos(pNode);
-            sFilePath = sPath + CExoString(pRes->m_szName);
+        pRes = m_lResources.GetAtPos(pNode);
+        sFilePath = sPath + CExoString(pRes->m_szName);
 
-            pFile = new CExoFile(sFilePath, pRes->m_nType, CExoString(CRIM_MODE_WRITE));
-            pFile->Write(pRes->m_pData, pRes->m_nSize, 1);
-            pFile->Flush();
-            pFile->~CExoFile();
-            operator delete(pFile);
+        pFile = new CExoFile(sFilePath, pRes->m_nType, CExoString(CRIM_MODE_WRITE));
+        pFile->Write(pRes->m_pData, pRes->m_nSize, 1);
+        pFile->Flush();
+        pFile->~CExoFile();
+        operator delete(pFile);
 
-            m_lResources.GetNext(pNode);
-            if (i >= static_cast<unsigned int>(m_header.m_nNumEntries))
-                break;
-        }
+        m_lResources.GetNext(pNode);
     }
 }

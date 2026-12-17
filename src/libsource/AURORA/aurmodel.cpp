@@ -411,7 +411,7 @@ Gob::~Gob()
 
     if (m_pLookAt != 0)
     {
-        delete static_cast<LookAtTarget*>(m_pLookAt);
+        delete m_pLookAt;
         m_pLookAt = 0;
     }
     if (m_pLightContainer != 0)
@@ -1817,7 +1817,8 @@ int Gob::ReplaceTextureSubtree(char* pszTexturePath, char* pszTextureName, int n
         n = 256;
 #endif
     int paSizes[256];
-    for (int i = 0; i < n; i++)
+    int i;
+    for (i = 0; i < n; i++)
         paSizes[i] = pa[i];
     List<Material*> materials;
     int bResult = 0;
@@ -2096,7 +2097,7 @@ char* doganmodels(char* pszArgs)
     return const_cast<char*>("SUCKS");
 }
 
-MdlNodeTriMesh_PostProcess::~MdlNodeTriMesh_PostProcess() noexcept(false)
+MdlNodeTriMesh_PostProcess::~MdlNodeTriMesh_PostProcess()
 {
     m_verts.SetSize(0);
     m_normals.SetSize(0);
@@ -2195,6 +2196,8 @@ int PartHasMaterial(CAurPart* pPart)
 
 void Gob::EnableRenderBumpedOut(char* pszTexture, float fBumpDist)
 {
+    int nLength;
+    unsigned char c;
     int i;
     m_cRenderBumpedOut = 1;
     List<CAurPart*> listParts;
@@ -2207,46 +2210,7 @@ void Gob::EnableRenderBumpedOut(char* pszTexture, float fBumpDist)
     Aurora::AuroraBlendModes eBlendSrc = Aurora::kBlendSrcAlpha;
     Aurora::AuroraBlendModes eBlendDst = Aurora::kBlendInvSrcAlpha;
 
-    if (pTexture->IsTxiLoaded())
-    {
-        unsigned char* pTxi;
-        int nLength;
-        pTxi = pTexture->GetTxiData();
-        nLength = pTexture->GetTxiSize();
-        if (pTxi != 0 && nLength >= 1)
-        {
-            char szLine[8192];
-            int nRemaining = nLength;
-            do {
-                int64_t i = 0;
-                unsigned char c;
-                do {
-                    c = pTxi[i];
-                    szLine[i++] = c;
-                } while (i < nRemaining && c != '\n');
-                nRemaining -= static_cast<int>(i);
-                pTxi += i;
-                if (nRemaining < 0)
-                    break;
-                szLine[i] = 0;
-                char* pszLine = szLine;
-                while (*pszLine == ' ' || *pszLine == '\t')
-                    pszLine++;
-                if (_stricmp("blending", firstword(pszLine)) == 0)
-                    Parse(pszLine + __strlen_chk("blending", sizeof("blending")), szBlending);
-                if (szBlending[0] != 0) {
-                    if (memcmp(szBlending, "additive", sizeof("additive")) == 0) {
-                        eBlendSrc = Aurora::kBlendSrcAlpha;
-                        eBlendDst = Aurora::kBlendOne;
-                    } else if (memcmp(szBlending, "punchthrough", sizeof("punchthrough")) == 0) {
-                        eBlendSrc = Aurora::kBlendOne;
-                        eBlendDst = Aurora::kBlendZero;
-                    }
-                }
-            } while (nRemaining > 0);
-        }
-    }
-    else
+    if (!pTexture->IsTxiLoaded())
     {
         void* pRes;
         int nCount;
@@ -2280,6 +2244,43 @@ void Gob::EnableRenderBumpedOut(char* pszTexture, float fBumpDist)
         }
         AurResFree(pRes, nSize);
         pTexture->SetTxiLoaded(true);
+    }
+    else
+    {
+        unsigned char* pTxi;
+        pTxi = pTexture->GetTxiData();
+        nLength = pTexture->GetTxiSize();
+        char szLine[8192];
+        if (pTxi != 0 && nLength >= 1)
+        {
+            int nRemaining = nLength;
+            do {
+                int64_t i = 0;
+                do {
+                    c = pTxi[i];
+                    szLine[i++] = c;
+                } while (i < nRemaining && c != '\n');
+                nRemaining -= static_cast<int>(i);
+                pTxi += i;
+                if (nRemaining < 0)
+                    break;
+                szLine[i] = 0;
+                char* pszLine = szLine;
+                while (*pszLine == ' ' || *pszLine == '\t')
+                    pszLine++;
+                if (_stricmp("blending", firstword(pszLine)) == 0)
+                    Parse(pszLine + __strlen_chk("blending", sizeof("blending")), szBlending);
+                if (szBlending[0] != 0) {
+                    if (memcmp(szBlending, "additive", sizeof("additive")) == 0) {
+                        eBlendSrc = Aurora::kBlendSrcAlpha;
+                        eBlendDst = Aurora::kBlendOne;
+                    } else if (memcmp(szBlending, "punchthrough", sizeof("punchthrough")) == 0) {
+                        eBlendSrc = Aurora::kBlendOne;
+                        eBlendDst = Aurora::kBlendZero;
+                    }
+                }
+            } while (nRemaining > 0);
+        }
     }
 
     for (i = 0; i < listParts.m_count; i++)
@@ -3344,11 +3345,18 @@ MdlNodeTriMesh::MdlNodeTriMesh(char* pszName) : MdlNode(pszName)
     m_pfnRemoveTemporaryArrays = MdlNodeTriMeshRemoveTemporaryArrays;
     m_nVertexStride = -1;
     m_uVertexFlags = 0;
-// Every unbound element offset is disabled, i.e. -1, so the fill is all ones rather than zero.
-    __builtin_memset(&m_nVertexOfs, -1,
-                     sizeof(m_nVertexOfs) + sizeof(m_nNormalOfs) + sizeof(int)
-                     + 4 * sizeof(m_nTex0Ofs) + sizeof(m_nTangentOfs)
-                     + 3 * sizeof(m_nReserved1));
+    // Every unbound element offset is disabled.
+    m_nVertexOfs = -1;
+    m_nNormalOfs = -1;
+    m_nColorOfs = -1;
+    m_nTex0Ofs = -1;
+    m_nTex1Ofs = -1;
+    m_nTex2Ofs = -1;
+    m_nTex3Ofs = -1;
+    m_nTangentOfs = -1;
+    m_nReserved1 = -1;
+    m_nReserved2 = -1;
+    m_nReserved3 = -1;
     m_fSurfaceArea = 0.0f;
     m_fReserved4 = 0.0f;
     m_nTransparencyHint = 0;
@@ -3712,6 +3720,10 @@ static inline __attribute__((always_inline)) Vector RotateByTranspose(const Vect
 Part::Part(MdlNode* p)
 {
     m_pNode = p;
+    m_pParent = 0;
+    m_pGob = 0;
+    m_pMaterial = 0;
+    m_nLocalPositionSet = 0;
     countpart++;
     m_nNodeID = 0;
     m_bDrawEnabled = false;
@@ -3913,8 +3925,10 @@ void Part::GetMinimumBoundingBox(Vector& outMin, Vector& outMax, float scale)
                 Vector r = RotateVector(v, worldOrient);
 #if KOTOR1
                 Vector a = r + worldPos;
-                Quaternion qi = -trimesh->m_pGob->m_qOrientation;
-                a = RotateVector(a - trimesh->m_pGob->m_vPosition, qi);
+                {
+                    Quaternion qi = -trimesh->m_pGob->m_qOrientation;
+                    a = RotateVector(a - trimesh->m_pGob->m_vPosition, qi);
+                }
 #else
                 Vector a = (r + worldPos) - trimesh->m_pGob->m_vPosition;
                 a = RotateByTranspose(a, trimesh->m_pGob->m_qOrientation);
@@ -4183,8 +4197,10 @@ void Part::GetLocal(Vector& outPos, Quaternion& outOrient)
         fScale = m_pParent->m_scale.m_fScale;
     } else if (m_pGob != 0) {
         outOrient = -m_pGob->m_qOrientation * outOrient;
-        Quaternion qGobInverse = -m_pGob->m_qOrientation;
-        outPos = RotateVector(outPos - m_pGob->m_vPosition, qGobInverse);
+        {
+            Quaternion qGobInverse = -m_pGob->m_qOrientation;
+            outPos = RotateVector(outPos - m_pGob->m_vPosition, qGobInverse);
+        }
         fScale = m_pGob->m_fObjectScale;
     }
 
@@ -5223,16 +5239,16 @@ int GetOffset64(int nOffset, int nType) {
         {260, K2_PART_OFFSET(PartEmitter, m_fControlPtRadius)}, {264, K2_PART_OFFSET(PartEmitter, m_fControlPtDelay)},
         {268, K2_PART_OFFSET(PartEmitter, m_fTangentSpread)}, {272, K2_PART_OFFSET(PartEmitter, m_fTangentLength)},
         {276, K2_PART_OFFSET(PartEmitter, m_nRenderMode)}, {280, K2_PART_OFFSET(PartEmitter, _pad130)},
-        {284, K2_PART_OFFSET(PartEmitter, m_avVectors)},
-        {296, K2_PART_OFFSET(PartEmitter, m_avVectors) + 12},
-        {308, K2_PART_OFFSET(PartEmitter, m_avVectors) + 24},
-        {320, K2_PART_OFFSET(PartEmitter, m_avVectors) + 36},
-        {332, K2_PART_OFFSET(PartEmitter, m_avVectors) + 48},
-        {344, K2_PART_OFFSET(PartEmitter, m_avVectors) + 60},
-        {356, K2_PART_OFFSET(PartEmitter, m_avVectors) + 72},
-        {368, K2_PART_OFFSET(PartEmitter, m_avVectors) + 84},
-        {380, K2_PART_OFFSET(PartEmitter, m_avVectors) + 96},
-        {392, K2_PART_OFFSET(PartEmitter, m_avVectors) + 108},
+        {284, K2_PART_OFFSET(PartEmitter, m_vColorMid)},
+        {296, K2_PART_OFFSET(PartEmitter, m_vWorldXDir)},
+        {308, K2_PART_OFFSET(PartEmitter, m_vWorldYDir)},
+        {320, K2_PART_OFFSET(PartEmitter, m_vWorldZDir)},
+        {332, K2_PART_OFFSET(PartEmitter, m_vSpawnRemainder)},
+        {344, K2_PART_OFFSET(PartEmitter, m_vInheritPosition)},
+        {356, K2_PART_OFFSET(PartEmitter, m_vWorldPosition)},
+        {368, K2_PART_OFFSET(PartEmitter, m_vPrevWorldPosition)},
+        {380, K2_PART_OFFSET(PartEmitter, m_vColorEnd)},
+        {392, K2_PART_OFFSET(PartEmitter, m_vColorStart)},
         {404, K2_PART_OFFSET(PartEmitter, m_qInheritOrientation)}, {420, K2_PART_OFFSET(PartEmitter, m_qWorldOrientation)},
         {436, K2_PART_OFFSET(PartEmitter, m_qPrevWorldOrientation)}, {452, K2_PART_OFFSET(PartEmitter, m_spWindManager)},
         {456, K2_PART_OFFSET(PartEmitter, m_lParticles)},

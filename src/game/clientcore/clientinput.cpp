@@ -134,12 +134,14 @@ __attribute__((visibility("hidden"))) float s_fSwoopIosScale = 20.0f;
 #else
 extern float s_iosCtrlAxisScale;
 #endif
+#if !KOTOR1
 extern float s_iosType1Scaler;
 extern float s_iosType2Scaler;
+#endif
 #if KOTOR1
 static bool s_bMouseDragged;
-__attribute__((visibility("hidden"))) float s_iosType1Scaler;
-__attribute__((visibility("hidden"))) float s_iosType2Scaler;
+static volatile float s_iosType1Scaler;
+static volatile float s_iosType2Scaler;
 static int s_nLButtonDownX;
 __attribute__((visibility("hidden"))) int g_nMouseDragThreshold = 25;
 #endif
@@ -175,11 +177,11 @@ static inline __attribute__((always_inline)) Vector RotateByQuaternion(const Vec
         return v;
     float x = q.x, y = q.y, z = q.z, w = q.w;
     float xx = x * x, yy = y * y, zz = z * z;
-    float xy = x * y, xz = x * z, yz = y * z;
-    float wx = x * w, wy = y * w, wz = z * w;
+    float xy = x * y, xz = x * z, wx = x * w;
+    float yz = y * z, wy = y * w, wz = z * w;
     Vector r;
-    r.x = v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy));
-    r.y = v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx));
+    r.x = v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + ((xz + wy) + (xz + wy)) * v.z;
+    r.y = v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + ((yz - wx) + (yz - wx)) * v.z;
     r.z = v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy)));
     return r;
 }
@@ -2069,61 +2071,64 @@ void CClientExoAppInternal::PlayBackInputEvents()
         m_captureEventPlayBack = 0;
         m_pWorldTimer->SetFixedSnapshotRate(0, 30);
     } else {
-        while (m_playbackEvents.m_pInternal->m_pHead != 0) {
+        int bContinue = 1;
+        while (m_playbackEvents.m_pInternal->m_pHead != 0 && bContinue == 1) {
             CPlayBackEventNode* pEvt = m_playbackEvents.GetAtPos(m_playbackEvents.m_pInternal->m_pHead);
             long long lTime = static_cast<long long>(pEvt->m_nTime);
             uint64_ll_t nSnap = static_cast<uint64_ll_t>(
                 g_pAppManager->m_pClientExoApp->GetWorldTimer()->GetSnapshotTime());
-            if (nSnap / 1000 <= static_cast<uint64_ll_t>(lTime))
-                break;
-            pEvt = m_playbackEvents.RemoveHead();
-            if (pEvt->m_type == 'K') {
-                HandleWMKeyDownMessage(0, static_cast<unsigned long long>(pEvt->m_wmParam), 0);
-            }
-            if (pEvt->m_type == 'C') {
-                HandleWMCharMessage(pEvt->m_wmParam);
-            }
-            if (pEvt->m_type == 'L') {
-                g_pAppManager->m_pClientExoApp->GetNetLayer()->SetUpPlayBackConnection();
-            }
-            if (pEvt->m_type == 'M') {
-                HandleMessage(pEvt->m_nMsgA, pEvt->m_pMsgData, pEvt->m_nMsgB, pEvt->m_nMsgC);
-                if (pEvt->m_pMsgData)
-                    delete pEvt->m_pMsgData;
-            }
-            if (pEvt->m_type == 'I') {
-                HandleInputEvent(pEvt->m_nCX, pEvt->m_nCY);
-            }
-            if (pEvt->m_type == 'Z') {
-                m_moveTypeMode = 1;
-                HandleInputEvent(pEvt->m_nCX, pEvt->m_nCY);
-            }
-            if (pEvt->m_type == 'V') {
-                CAurCamera* pCam = GetModule()->m_pCamera;
-                char aBuf[64];
-                CameraPosMessage(aBuf, 0, "dist %f", static_cast<double>(pEvt->m_fA));
-                pCam->BehaviorMessage(aBuf);
-                CameraPosMessage(aBuf, 0, "pitch %f", static_cast<double>(pEvt->m_fB));
-                pCam->BehaviorMessage(aBuf);
-                CameraPosMessage(aBuf, 0, "yaw %f", static_cast<double>(pEvt->m_fC));
-                pCam->BehaviorMessage(aBuf);
-            }
-            if (pEvt->m_type == 'Y') {
-                Vector vPos;
-                vPos.x = pEvt->m_fA;
-                vPos.y = pEvt->m_fB;
-                vPos.z = pEvt->m_fC;
-                unsigned long long nOid = pEvt->m_oid;
-                CGameObject* pObj;   // deliberately not zero-initialised: an uninitialised out-parameter is passed in
-                if (g_pAppManager->m_pClientExoApp->GetGameObjectArray()->GetGameObject(nOid, &pObj) ==
-                    CGameObjectArray::SUCCESS) {
-                    if (pObj->AsSWCCreature()) {
-                        pObj->AsSWCCreature()->SetPosition(vPos);
-                        pObj->AsSWCCreature()->m_desiredPosition = vPos;
+            if (nSnap / 1000 <= static_cast<uint64_ll_t>(lTime)) {
+                bContinue = 0;
+            } else {
+                pEvt = m_playbackEvents.RemoveHead();
+                if (pEvt->m_type == 'K') {
+                    HandleWMKeyDownMessage(0, static_cast<unsigned long long>(pEvt->m_wmParam), 0);
+                }
+                if (pEvt->m_type == 'C') {
+                    HandleWMCharMessage(pEvt->m_wmParam);
+                }
+                if (pEvt->m_type == 'L') {
+                    g_pAppManager->m_pClientExoApp->GetNetLayer()->SetUpPlayBackConnection();
+                }
+                if (pEvt->m_type == 'M') {
+                    HandleMessage(pEvt->m_nMsgA, pEvt->m_pMsgData, pEvt->m_nMsgB, pEvt->m_nMsgC);
+                    if (pEvt->m_pMsgData)
+                        delete pEvt->m_pMsgData;
+                }
+                if (pEvt->m_type == 'I') {
+                    HandleInputEvent(pEvt->m_nCX, pEvt->m_nCY);
+                }
+                if (pEvt->m_type == 'Z') {
+                    m_moveTypeMode = 1;
+                    HandleInputEvent(pEvt->m_nCX, pEvt->m_nCY);
+                }
+                if (pEvt->m_type == 'V') {
+                    CAurCamera* pCam = GetModule()->m_pCamera;
+                    char aBuf[64];
+                    CameraPosMessage(aBuf, 0, "dist %f", static_cast<double>(pEvt->m_fA));
+                    pCam->BehaviorMessage(aBuf);
+                    CameraPosMessage(aBuf, 0, "pitch %f", static_cast<double>(pEvt->m_fB));
+                    pCam->BehaviorMessage(aBuf);
+                    CameraPosMessage(aBuf, 0, "yaw %f", static_cast<double>(pEvt->m_fC));
+                    pCam->BehaviorMessage(aBuf);
+                }
+                if (pEvt->m_type == 'Y') {
+                    Vector vPos;
+                    vPos.x = pEvt->m_fA;
+                    vPos.y = pEvt->m_fB;
+                    vPos.z = pEvt->m_fC;
+                    unsigned long long nOid = pEvt->m_oid;
+                    CGameObject* pObj;   // deliberately not zero-initialised: an uninitialised out-parameter is passed in
+                    if (g_pAppManager->m_pClientExoApp->GetGameObjectArray()->GetGameObject(nOid, &pObj) ==
+                        CGameObjectArray::SUCCESS) {
+                        if (pObj->AsSWCCreature()) {
+                            pObj->AsSWCCreature()->SetPosition(vPos);
+                            pObj->AsSWCCreature()->m_desiredPosition = vPos;
+                        }
                     }
                 }
+                delete pEvt;
             }
-            delete pEvt;
         }
     }
 #endif
@@ -2321,104 +2326,85 @@ void CClientExoAppInternal::UpdateDriveMode()
 
     long long nNow = g_pAppManager->m_pClientExoApp->m_pInternal->m_pPauseTimer->GetSnapshotTime();
 
-    bool bDrive = 0;
+    int bDrive = 0;
     if (m_bForceDriveUpdate != 0) {
         bDrive = 1;
-        m_drivingTimerReset = nNow;
     } else if (m_keyboardModalFlags[0] || m_keyboardModalFlags[1] || m_keyboardModalFlags[2] ||
                m_keyboardModalFlags[3] || m_keyboardModalFlags[4] || m_keyboardModalFlags[5] ||
                m_keyboardModalFlags[6]) {
-        if (static_cast<unsigned int>(nNow) - static_cast<unsigned int>(m_drivingTimerReset) <= 499999) {
-            if (static_cast<unsigned int>(nNow) - static_cast<unsigned int>(m_nLastDriveTime) < 250000)
-                return;
-        } else {
+        if (static_cast<unsigned int>(nNow) - static_cast<unsigned int>(m_drivingTimerReset) > 499999)
             bDrive = 1;
-            m_drivingTimerReset = nNow;
-        }
+        else if (static_cast<unsigned int>(nNow) - static_cast<unsigned int>(m_nLastDriveTime) < 250000)
+            return;
     }
+    if (bDrive != 0)
+        m_drivingTimerReset = nNow;
 
     unsigned char nOrigMode = m_moveTypeMode;
     m_moveTypeMode = 2;
 
     int nMoveBits;
     unsigned char nTag;
-    if (m_keyboardModalFlags[0] != 0 || m_keyboardModalFlags[1] != 0) {
-        if (m_keyboardModalFlags[1] != 0) {
-            CSWCCreature* pOther = GetPlayerCreature();
-            unsigned short nOtherFlags = pOther->m_nActivityFlags;
-            if (pPlayer->m_bMovementSpeedLimited != 0)
-                nMoveBits = DRIVE_WALK;
-#if KOTOR1
-            else if ((nOtherFlags & 1) != 0 || (nOtherFlags & 2) != 0)  // K1: no stealth-run exemption
-                nMoveBits = DRIVE_WALK;
-#else
-            else if ((nOtherFlags & 1) != 0 && pPlayer->m_pStats->HasFeat(FEAT_STEALTH_RUN) == 0)
-                nMoveBits = DRIVE_WALK;
-            else if ((nOtherFlags & 2) != 0)
-                nMoveBits = DRIVE_WALK;
-#endif
-            else
-                nMoveBits = DRIVE_RUN;
-        } else {
-            nMoveBits = (m_pClientOptions->m_bAlwaysRun != 0) ? DRIVE_RUN : DRIVE_WALK;
-        }
-    } else if (m_keyboardModalFlags[2] == 0 && m_keyboardModalFlags[5] == 0 && m_keyboardModalFlags[6] == 0) {
+    if (m_keyboardModalFlags[0] == 0 && m_keyboardModalFlags[1] == 0 && m_keyboardModalFlags[2] == 0 &&
+        m_keyboardModalFlags[5] == 0 && m_keyboardModalFlags[6] == 0)
         goto turn_in_place;
+
+    if (m_keyboardModalFlags[1] != 0) {
+        CSWCCreature* pOther = GetPlayerCreature();
+        unsigned short nOtherFlags = pOther->m_nActivityFlags;
+#if KOTOR1
+        if (pPlayer->m_bMovementSpeedLimited == 0 && (nOtherFlags & 1) == 0 && (nOtherFlags & 2) == 0)
+            nMoveBits = DRIVE_RUN;
+        else
+            nMoveBits = DRIVE_WALK;
+#else
+        if (pPlayer->m_bMovementSpeedLimited == 0 &&
+            !((nOtherFlags & 1) != 0 && pPlayer->m_pStats->HasFeat(FEAT_STEALTH_RUN) == 0) &&
+            (nOtherFlags & 2) == 0)
+            nMoveBits = DRIVE_RUN;
+        else
+            nMoveBits = DRIVE_WALK;
+#endif
+    } else if (m_keyboardModalFlags[0] != 0) {
+        nMoveBits = (m_pClientOptions->m_bAlwaysRun != 0) ? DRIVE_RUN : DRIVE_WALK;
     } else {
         nMoveBits = (m_keyboardModalFlags[2] != 0) ? DRIVE_BACK : 0;
     }
 
-    if (m_keyboardModalFlags[5] != m_keyboardModalFlags[6])
-        nMoveBits |= (m_keyboardModalFlags[5] != 0) ? DRIVE_STRAFE_LEFT : DRIVE_STRAFE_RIGHT;
+    if (m_keyboardModalFlags[5] != m_keyboardModalFlags[6]) {
+        if (m_keyboardModalFlags[5] != 0)
+            nMoveBits |= DRIVE_STRAFE_LEFT;
+        else if (m_keyboardModalFlags[6] != 0)
+            nMoveBits |= DRIVE_STRAFE_RIGHT;
+    }
 
     if (m_keyboardModalFlags[3] != m_keyboardModalFlags[4]) {
         if (m_keyboardModalFlags[3] != 0)
             nMoveBits |= DRIVE_TURN_LEFT;
         else if (m_keyboardModalFlags[4] != 0)
             nMoveBits |= DRIVE_TURN_RIGHT;
-    } else if (nMoveBits == 0) {
-        goto exit_restore;
     }
+    if (nMoveBits == 0)
+        goto exit_restore;
 
     nTag = pPlayer->m_commandTag + 1;
     pPlayer->m_commandTag = nTag;
 
     if (pPlayer->m_nAIStateAction == 2) {
         if (m_keyboardModalFlags[1] != 0 || m_keyboardModalFlags[0] != 0) {
-            if (static_cast<uint64_ll_t>(nNow) - m_nDriveKeyPressTime > 49) {
-                if (bDrive) {
-                    vFacing = pPlayer->m_orientation;
-                    double dFacing = atan2(static_cast<double>(vFacing.y), static_cast<double>(vFacing.x)) * 57.295776f;
-                    if (dFacing < 0.0)
-                        dFacing = dFacing + 360.0;
-                    int nHeading = static_cast<unsigned short>(static_cast<int>(dFacing * 10.0));
-                    m_pSWCMessage->SendPlayerToServerInput_DriveControl(pPlayer->m_position,
-                                                                        static_cast<unsigned short>(nHeading),
-                                                                        nTag, static_cast<unsigned char>(nMoveBits));
-                    double dAngle = static_cast<double>(nHeading) / 10.0 * 0.017453292f;
-                    vFacing.x = static_cast<float>(cos(dAngle));
-                    vFacing.y = static_cast<float>(sin(dAngle));
-                    vFacing.z = 0.0f;
-                    vFacing.Normalize();
-                    pPlayer->SetOrientation(vFacing);
-                    pPlayer->SetDesiredWalkOrientation(vFacing);
-                    pPlayer->SetDesiredStationaryOrientation(vFacing);
-                }
-                DrivePlayer(static_cast<unsigned char>(nMoveBits));
+            if (static_cast<uint64_ll_t>(nNow) - m_nDriveKeyPressTime <= 49) {
+                Vector vTarget;
+                Vector vDir = -pPlayer->m_orientation;
+                vDir = normalize(vDir) * 0.5f;
+                vTarget = pPlayer->m_position - vDir;
+                pPlayer->ComputeZValue(pPlayer->m_pArea, &vTarget, pPlayer->m_position.z, 0);
+                m_pSWCMessage->SendPlayerToServerInput_WalkToWayPoint(
+                    pPlayer->m_pArea->m_objectId, vTarget.x, vTarget.y, vTarget.z,
+                    nTag, 0, 0, 0, OBJECT_INVALID);
                 pPlayer->m_appliedCommandTag = nTag;
                 goto exit_restore;
             }
-            Vector vDir = -pPlayer->m_orientation;
-            vDir = normalize(vDir) * 0.5f;
-            Vector vTarget = pPlayer->m_position - vDir;
-            pPlayer->ComputeZValue(pPlayer->m_pArea, &vTarget, pPlayer->m_position.z, 0);
-            m_pSWCMessage->SendPlayerToServerInput_WalkToWayPoint(
-                pPlayer->m_pArea->m_objectId, vTarget.x, vTarget.y, vTarget.z,
-                nTag, 0, 0, 0, OBJECT_INVALID);
-            pPlayer->m_appliedCommandTag = nTag;
-            goto exit_restore;
-        }
-        if (m_keyboardModalFlags[2] != 0) {
+        } else if (m_keyboardModalFlags[2] != 0) {
             CSWCCreature* pTarget =
                 g_pAppManager->m_pClientExoApp->GetCreatureByGameObjectID(pPlayer->m_oidCombatTarget);
             if (pTarget != 0) {
@@ -2426,9 +2412,10 @@ void CClientExoAppInternal::UpdateDriveMode()
                 float dy = pTarget->m_position.y - pPlayer->m_position.y;
                 float dz = pTarget->m_position.z - pPlayer->m_position.z;
                 if (dx * dx + dy * dy + dz * dz <= 4.0f) {
+                    Vector vTarget;
                     Vector vDir = pPlayer->m_orientation;
                     vDir = normalize(vDir) * 0.5f;
-                    Vector vTarget = pPlayer->m_position - vDir;
+                    vTarget = pPlayer->m_position - vDir;
                     pPlayer->ComputeZValue(pPlayer->m_pArea, &vTarget, pPlayer->m_position.z, 0);
                     m_pSWCMessage->SendPlayerToServerInput_WalkToWayPoint(
                         pPlayer->m_pArea->m_objectId, vTarget.x, vTarget.y, vTarget.z,
@@ -2437,23 +2424,34 @@ void CClientExoAppInternal::UpdateDriveMode()
                     goto exit_restore;
                 }
             }
-            goto waypoint_else;
+        } else if (m_keyboardModalFlags[5] != m_keyboardModalFlags[6]) {
+            Vector vTarget;
+            Vector vDir;
+            if (m_keyboardModalFlags[5] != 0)
+                vDir = Vector(-pPlayer->m_orientation.y, pPlayer->m_orientation.x, pPlayer->m_orientation.z);
+            else if (m_keyboardModalFlags[6] != 0)
+                vDir = Vector(pPlayer->m_orientation.y, -pPlayer->m_orientation.x, pPlayer->m_orientation.z);
+            vDir = normalize(vDir) * 0.5f;
+            vTarget = vDir + pPlayer->m_position;
+            pPlayer->ComputeZValue(pPlayer->m_pArea, &vTarget, pPlayer->m_position.z, 0);
+            m_pSWCMessage->SendPlayerToServerInput_WalkToWayPoint(
+                pPlayer->m_pArea->m_objectId, vTarget.x, vTarget.y, vTarget.z,
+                nTag, 0, 0, 0, OBJECT_INVALID);
+            pPlayer->m_appliedCommandTag = nTag;
+            goto exit_restore;
         }
-        if (m_keyboardModalFlags[5] != m_keyboardModalFlags[6])
-            goto turn_walk;
     }
 
-waypoint_else:
-    if (bDrive) {
+    if (bDrive == 1) {
         vFacing = pPlayer->m_orientation;
         double dFacing = atan2(static_cast<double>(vFacing.y), static_cast<double>(vFacing.x)) * 57.295776f;
         if (dFacing < 0.0)
             dFacing = dFacing + 360.0;
-        int nHeading = static_cast<unsigned short>(static_cast<int>(dFacing * 10.0));
+        unsigned short nHeading = static_cast<unsigned short>(static_cast<int>(dFacing * 10.0));
         m_pSWCMessage->SendPlayerToServerInput_DriveControl(pPlayer->m_position,
-                                                            static_cast<unsigned short>(nHeading),
+                                                            nHeading,
                                                             nTag, static_cast<unsigned char>(nMoveBits));
-        double dAngle = static_cast<double>(nHeading) / 10.0 * 0.017453292f;
+        double dAngle = static_cast<double>(static_cast<int>(nHeading)) / 10.0 * 0.017453292f;
         vFacing.x = static_cast<float>(cos(dAngle));
         vFacing.y = static_cast<float>(sin(dAngle));
         vFacing.z = 0.0f;
@@ -2466,24 +2464,6 @@ waypoint_else:
     pPlayer->m_appliedCommandTag = nTag;
     goto exit_restore;
 
-turn_walk:
-    {
-        Vector vDir;
-        Vector vTarget;
-        if (m_keyboardModalFlags[5] != 0)
-            vDir = Vector(-pPlayer->m_orientation.y, pPlayer->m_orientation.x, pPlayer->m_orientation.z);
-        else if (m_keyboardModalFlags[6] != 0)
-            vDir = Vector(pPlayer->m_orientation.y, -pPlayer->m_orientation.x, pPlayer->m_orientation.z);
-        vDir = normalize(vDir) * 0.5f;
-        vTarget = vDir + pPlayer->m_position;
-        pPlayer->ComputeZValue(pPlayer->m_pArea, &vTarget, pPlayer->m_position.z, 0);
-        m_pSWCMessage->SendPlayerToServerInput_WalkToWayPoint(
-            pPlayer->m_pArea->m_objectId, vTarget.x, vTarget.y, vTarget.z,
-            nTag, 0, 0, 0, OBJECT_INVALID);
-        pPlayer->m_appliedCommandTag = nTag;
-        goto exit_restore;
-    }
-
 turn_in_place:
     if ((static_cast<CSWCObject*>(pPlayer)->GetCurrentAnimation() == SERVER_ANIMATION_PAUSE ||
          static_cast<CSWCObject*>(pPlayer)->GetCurrentAnimation() == SERVER_ANIMATION_READY ||
@@ -2492,15 +2472,13 @@ turn_in_place:
          static_cast<CSWCObject*>(pPlayer)->GetCurrentAnimation() == SERVER_ANIMATION_TURN2 ||
          static_cast<CSWCObject*>(pPlayer)->GetCurrentAnimation() == SERVER_ANIMATION_TURN2_BACKWARD)) {
         if (m_keyboardModalFlags[3] != 0 && m_keyboardModalFlags[4] == 0) {
-            Vector vFacing =
-                RotateByQuaternion(pPlayer->m_orientation, YawPitchRoll(30.0f, 0.0f, 0.0f));
+            vFacing = RotateByQuaternion(pPlayer->m_orientation, YawPitchRoll(30.0f, 0.0f, 0.0f));
             vFacing.Normalize();
             pPlayer->SetDesiredWalkOrientation(vFacing);
             pPlayer->SetDesiredStationaryOrientation(vFacing);
             m_pSWCMessage->SendPlayerToServerInput_TurnOnSpot(vFacing);
-        } else if (m_keyboardModalFlags[4] != 0 && m_keyboardModalFlags[3] == 0) {
-            Vector vFacing =
-                RotateByQuaternion(pPlayer->m_orientation, YawPitchRoll(-30.0f, 0.0f, 0.0f));
+        } else if (m_keyboardModalFlags[3] == 0 && m_keyboardModalFlags[4] != 0) {
+            vFacing = RotateByQuaternion(pPlayer->m_orientation, YawPitchRoll(-30.0f, 0.0f, 0.0f));
             vFacing.Normalize();
             pPlayer->SetDesiredWalkOrientation(vFacing);
             pPlayer->SetDesiredStationaryOrientation(vFacing);
@@ -2602,7 +2580,11 @@ void CClientExoAppInternal::ReadPlayBackInputEvents()
     unsigned char cType;
     int           nTime;
 #if !KOTOR1  // K1's frame keeps the WM code below the floats
+#ifdef K2_FIX_ENGINE_BUGS
     int           nWm;
+#else
+    unsigned short nWm;
+#endif
 #endif
     int           nCX, nCY;
     int           nMsgA, nMsgC;
@@ -2614,14 +2596,17 @@ void CClientExoAppInternal::ReadPlayBackInputEvents()
 #endif
     CExoFile*     pFile;
     int           bMsgStarted = 0;
+    int           bEol;
 
     // The header line is read through its terminating newline; EOF aborts before any parse.
     char* pch = szLine;
-    do {
+    bEol = 0;
+    while (!bEol) {
         pFile = static_cast<CExoFile*>(g_pAppManager->m_pClientExoApp->GetCaptureEventFile());
         if (pFile->Read(pch, 1, 1) == 0)
             goto Exit;
-    } while (*pch++ != '\n');
+        bEol = *pch++ == '\n';
+    }
 
     // The first token of the header is the recording start time; every later time is a delta
     // from it.
@@ -2660,19 +2645,26 @@ void CClientExoAppInternal::ReadPlayBackInputEvents()
 
         // Generic records are tags C, I, K and Z only.
         if (static_cast<unsigned int>(cType - 'C') <= 'Z' - 'C' &&
-            ((1u << ((cType - 'C') & 31)) & kPlaybackRecordTags) != 0) {
+            ((1u << (cType - 'C')) & kPlaybackRecordTags) != 0) {
             pch = szLine;
-            do {
+            bEol = 0;
+            while (!bEol) {
                 pFile = static_cast<CExoFile*>(g_pAppManager->m_pClientExoApp->GetCaptureEventFile());
                 if (pFile->Read(pch, 1, 1) == 0)
                     goto Exit;
-            } while (*pch++ != '\n');
+                bEol = *pch++ == '\n';
+            }
 
             CPlayBackEventNode* pEvt = new CPlayBackEventNode;
             pEvt->m_nTime = nTime - nStart;
             pEvt->m_type = cType;
             if ((cType | 8) == 'K') {   // 'C' or 'K': a WM code follows
+#if KOTOR1 || defined(K2_FIX_ENGINE_BUGS)
                 static_cast<void>(sscanf(szLine, "%d", &nWm));
+#else
+                // sic: "%d" stores four bytes into the two-byte nWm.
+                static_cast<void>(sscanf(szLine, "%d", reinterpret_cast<int*>(&nWm)));
+#endif
                 pEvt->m_wmParam = static_cast<unsigned short>(nWm);
             }
             if (cType == 'Z' || cType == 'I') {   // move-to and input coords
@@ -2693,7 +2685,9 @@ void CClientExoAppInternal::ReadPlayBackInputEvents()
                 bMsgStarted = 1;
             }
             // Read through the third space, counting embedded newlines: a message may span lines.
-            unsigned int nIdx = 0, nNewlines = 0, nSpaces3 = 0;
+            int nIdx = 0;
+            unsigned int nSpaces3 = 0;
+            unsigned int nNewlines = 0;
             while (nSpaces3 < 3) {
                 pFile = static_cast<CExoFile*>(g_pAppManager->m_pClientExoApp->GetCaptureEventFile());
                 if (pFile->Read(&szLine[nIdx], 1, 1) == 0)
@@ -2718,32 +2712,33 @@ void CClientExoAppInternal::ReadPlayBackInputEvents()
             pFile = static_cast<CExoFile*>(g_pAppManager->m_pClientExoApp->GetCaptureEventFile());
             if (pFile->Read(pData, nSize, 1) != nSize)
                 goto Exit;
-            if (nNewlines == 0) {
-                // With no newline in the scan, swallow the rest of the single-line message.
-                pch = &szLine[nIdx];
-                do {
-                    pFile = static_cast<CExoFile*>(g_pAppManager->m_pClientExoApp->GetCaptureEventFile());
-                    if (pFile->Read(pch, 1, 1) == 0)
-                        goto Exit;
-                } while (*pch++ != '\n');
+            // With no newline in the scan, swallow the rest of the single-line message.
+            while (nNewlines == 0) {
+                pFile = static_cast<CExoFile*>(g_pAppManager->m_pClientExoApp->GetCaptureEventFile());
+                if (pFile->Read(&szLine[nIdx], 1, 1) == 0)
+                    goto Exit;
+                nNewlines = szLine[nIdx] == '\n';
+                nIdx++;
             }
             CPlayBackEventNode* pEvt = new CPlayBackEventNode;
             pEvt->m_nTime = nTime - nStart;
             pEvt->m_type = cType;
-            pEvt->m_nMsgA = nMsgA;
-            pEvt->m_nMsgC = nMsgC;
             pEvt->m_nMsgB = nSize;
+            pEvt->m_nMsgC = nMsgC;
+            pEvt->m_nMsgA = nMsgA;
             pEvt->m_pMsgData = pData;
             m_playbackEvents.AddTail(pEvt);
         }
 
         if (cType == 'V') {
             pch = szLine;
-            do {
+            bEol = 0;
+            while (!bEol) {
                 pFile = static_cast<CExoFile*>(g_pAppManager->m_pClientExoApp->GetCaptureEventFile());
                 if (pFile->Read(pch, 1, 1) == 0)
                     goto Exit;
-            } while (*pch++ != '\n');
+                bEol = *pch++ == '\n';
+            }
             CPlayBackEventNode* pEvt = new CPlayBackEventNode;
             pEvt->m_nTime = nTime - nStart;
             pEvt->m_type = cType;
@@ -2756,11 +2751,13 @@ void CClientExoAppInternal::ReadPlayBackInputEvents()
 
         if (cType == 'Y') {
             pch = szLine;
-            do {
+            bEol = 0;
+            while (!bEol) {
                 pFile = static_cast<CExoFile*>(g_pAppManager->m_pClientExoApp->GetCaptureEventFile());
                 if (pFile->Read(pch, 1, 1) == 0)
                     goto Exit;
-            } while (*pch++ != '\n');
+                bEol = *pch++ == '\n';
+            }
             CPlayBackEventNode* pEvt = new CPlayBackEventNode;
             pEvt->m_nTime = nTime - nStart;
             pEvt->m_type = cType;
@@ -2772,10 +2769,10 @@ void CClientExoAppInternal::ReadPlayBackInputEvents()
             // %x stores 32 bits: the id's high half keeps whatever the slot held.
             static_cast<void>(sscanf(szLine, "%x %f %f %f", reinterpret_cast<unsigned int*>(&nOid), &fA, &fB, &fC));
 #endif
-            pEvt->m_oid = nOid;
             pEvt->m_fA = fA;
             pEvt->m_fB = fB;
             pEvt->m_fC = fC;
+            pEvt->m_oid = nOid;
             m_playbackEvents.AddTail(pEvt);
         }
     }
@@ -2836,8 +2833,8 @@ int CClientExoAppInternal::PerformYMouseMoveAction(int nY)
 void CClientExoAppInternal::PerformLButtonDownAction(int a)
 {
 #if KOTOR1
-    s_bMouseDragged = false;
     s_nLButtonDownX = m_restoreMouseX;
+    s_bMouseDragged = false;
 #endif
     g_bMouseCameraRotateToggleIos = (m_pSWGuiManager->m_modalPanels.m_count == 0);
     g_bLeftMouseDown = 1;
@@ -2848,12 +2845,13 @@ void CClientExoAppInternal::PerformLButtonDownAction(int a)
                                                 (m_pSWGuiManager->m_nMouseStateFlags >> 2) & 1, 1);
     int nToggle = g_bMouseCameraRotateToggle;
     CClientOptions* pOptions = g_pAppManager->m_pClientExoApp->GetClientOptions();
-    if ((m_inputClass & ~1) != INPUTCLASS_GUI && pOptions->m_bGameplay1 != 0)
+    const volatile int& rInputClass = m_inputClass;
+    if (pOptions->m_bGameplay1 != 0 && (rInputClass & ~1) != INPUTCLASS_GUI)
         nToggle = (nToggle == 0);   // the gamepad path overrides the toggle
     if (nToggle) {
-        if ((m_inputClass & ~1) != INPUTCLASS_GUI)
+        if ((rInputClass & ~1) != INPUTCLASS_GUI)
             return;
-    } else if (m_inputClass == INPUTCLASS_FREELOOK) {
+    } else if (rInputClass == INPUTCLASS_FREELOOK) {
         return;
     }
     if (a == 0)
@@ -2872,23 +2870,30 @@ void CClientExoAppInternal::PerformLButtonUpAction()
                                                 (m_pSWGuiManager->m_nMouseStateFlags >> 2) & 1, 0);
     int nToggle = g_bMouseCameraRotateToggle;
     CClientOptions* pOptions = g_pAppManager->m_pClientExoApp->GetClientOptions();
-    if ((m_inputClass & ~1) != INPUTCLASS_GUI && pOptions->m_bGameplay1 != 0)
+    const volatile int& rInputClass = m_inputClass;
+    if (pOptions->m_bGameplay1 != 0 && (rInputClass & ~1) != INPUTCLASS_GUI)
         nToggle = (nToggle == 0);
     if (nToggle) {
-        if ((m_inputClass & ~1) != INPUTCLASS_GUI)
+        if ((rInputClass & ~1) != INPUTCLASS_GUI)
             return;
-    } else if (m_inputClass == INPUTCLASS_FREELOOK) {
+    } else if (rInputClass == INPUTCLASS_FREELOOK) {
         return;
     }
     K2_ASSUME(m_pSWGuiManager != 0);   // non-null for the whole input lifetime
     CSWGuiControl* pControl = m_pSWGuiManager->m_pMouseOverControl;
     if (pControl != 0 &&
-        m_pInGameGui->m_pMainInterface->m_targetActionMenu
-            .IsTargetActionMenuControl(pControl) == 1)
-        goto mouseclick;
+        m_pInGameGui->m_pMainInterface->m_targetActionMenu.IsTargetActionMenuControl(pControl) == 1) {
+        if (g_pAppManager->m_pServerExoApp == 0)
+            return;
+#if KOTOR1
+        if (s_bMouseDragged)
+            return;
+#endif
+        HandleMouseClickInWorld();
+        return;
+    }
     if (g_pGuiMan->HandleLMouseUp() != 0)
         return;
-mouseclick:
     if (g_pAppManager->m_pServerExoApp == 0)
         return;
 #if KOTOR1
@@ -3295,6 +3300,7 @@ lblWalk:
     }
 
     float fHitFraction;
+    CGameObject* pObj;
     if (m_moveTypeMode != 1)
     {
         CSWCCreatureAppearance* pAppearance = pPlayer->m_pCreatureAppearance;
@@ -3316,7 +3322,6 @@ lblWalk:
     if (pPlayer->m_nAIStateAction == 2)
     {
         CGameObjectArray* pArr = g_pAppManager->m_pClientExoApp->GetGameObjectArray();
-        CGameObject* pObj;
         if (pArr->GetGameObject(pPlayer->m_oidCombatTarget, &pObj) == CGameObjectArray::SUCCESS
             && pObj->AsSWCCreature())
         {
@@ -3343,7 +3348,7 @@ lblWalk:
     if (nWalkBusy != 0)
         nWalkBusy = (pPlayer->ClientSideWalkCommand(vTarget, static_cast<unsigned char>(a), static_cast<unsigned char>(m_moveTypeMode)) == 1);
 
-    if ((m_pClientOptions->m_nCameraMode | 2) == 2)
+    if ((m_pClientOptions->m_nCameraMode == 2 || m_pClientOptions->m_nCameraMode == 0))
     {
         if (GetModule())
         {

@@ -178,7 +178,7 @@ void MakeMatrix4x4Transpose(float* pOut, const Vector& vPos, const Quaternion& q
 extern uint64_t topMask[5];
 
 // Five-level bisection floor-log2 over the low 32 bits.
-uint64_t FloorLogBase2(uint64_t x);
+int FloorLogBase2(uint64_t x);
 
 // Three-level de Casteljau fold. The four parameters are used in the order 0, 2, 3, 1, so the clean
 // reading is (start, end, control1, control2).

@@ -31,7 +31,7 @@ extern "C" void srand_wincompatible(unsigned int nSeed);
 #if KOTOR1
 #define _stricmp strcasecmp
 #elif !defined(_MSC_VER)
-extern "C" int _stricmp(const char* pszA, const char* pszB) throw();
+extern "C" int _stricmp(const char* pszA, const char* pszB);
 #endif
 
 // The length-limited compare; the port layer reads the count 32 bits wide. KOTOR 1 calls the C

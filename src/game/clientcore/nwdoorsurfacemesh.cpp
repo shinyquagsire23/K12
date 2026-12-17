@@ -108,9 +108,9 @@ int CSWDoorSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
             continue;
         }
 
-        if (gotNode != 1)
-            continue;
         if (nodeDoorType == -1)
+            continue;
+        if (gotNode != 1)
             continue;
 
         if (strncmp(reinterpret_cast<char*>(p), "position", 8) == 0) {
@@ -164,6 +164,7 @@ int CSWDoorSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
                     m_paVertices[i] = vert;
 #endif
                 }
+                continue;
             } else if (strncmp(reinterpret_cast<char*>(p), "faces", 5) == 0) {
                 p += 5;
                 int nTris;
@@ -177,7 +178,7 @@ int CSWDoorSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
                     }
                     // A face stores three vertex indices plus a trailing record whose last
                     // field goes to m_paTriMaterials.
-                    int f0, f1, f2, f3, f4, f6, f5, f7;
+                    int f3, f4, f6, f5, f0, f1, f2, f7;
                     static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%d %d %d %d %d %d %d %d", &f0, &f1, &f2, &f3,
                            &f4, &f5, &f6, &f7));
 #if KOTOR1  // K1: every store goes through the aligned-pointer setter
@@ -192,6 +193,7 @@ int CSWDoorSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
                     m_paTriVertIndices[i * 3 + 2] = f2;
 #endif
                 }
+                continue;
             }
         }
 
@@ -205,19 +207,17 @@ int CSWDoorSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
     return 1;
 }
 
-// EFFECTIVE: the orig's switch tests 0 (cbz), 2, 1; ours 2, 1, 0. Else-if chains in four orders are worse (the
-// open arms stop sharing a store), and an `if (doorType == 0)` ahead of the switch is folded back into it.
 void CSWDoorSurfaceMesh::SetDoorType(int doorType) {
     m_doorType = doorType;
     switch (doorType) {
-    case 0:
-        strcpy(m_doorState, "closed");
-        break;
     case 1:
         strcpy(m_doorState, "open1");
         break;
     case 2:
         strcpy(m_doorState, "open2");
+        break;
+    case 0:
+        strcpy(m_doorState, "closed");
         break;
     default:
         strcpy(m_doorState, " ");

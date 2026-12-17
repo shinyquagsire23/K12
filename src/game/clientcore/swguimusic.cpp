@@ -361,16 +361,14 @@ void CSWGuiTitleMusic::OnSongPicked(CSWGuiControl* pControl)
     if (m_pSelectedRow != 0)
     {
         static_cast<CSWGuiButton*>(m_pSelectedRow)->m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+            CGuiInGame::COLOR_NEW_GREEN;
         static_cast<CSWGuiButton*>(m_pSelectedRow)->m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
     }
 
     m_pSelectedRow = pControl->AsButton();
     static_cast<CSWGuiButton*>(m_pSelectedRow)->m_border.m_params.m_color = CGuiInGame::COLOR_NEW_BONUS;
-    // COLOR_NEW_BONUS is typed CSWGuiColor here, but this call takes its address as a Vector: both
-    // are the same 12-byte float triple, so the pun is intended.
     static_cast<CSWGuiButton*>(m_pSelectedRow)->m_text.m_params.SetDefaultColor(
-        *reinterpret_cast<const Vector*>(&CGuiInGame::COLOR_NEW_BONUS));
+        CGuiInGame::COLOR_NEW_BONUS);
 
     int nTrack = m_listBox.m_nSelectedIndex + 1;
     CExoString sPosition;

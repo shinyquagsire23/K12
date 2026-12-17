@@ -303,9 +303,9 @@ void CSWGuiInGameJournal::PopulateItemListBox()
         if (pEntry->m_bNewUnobserved && !pRow->m_bNewHilight)
         {
             pRow->m_bNewHilight = 1;
-            pRow->m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_PURPLE);
+            pRow->m_border.m_params.m_color = CGuiInGame::COLOR_PURPLE;
             pRow->m_border.m_params.m_fAlpha = 0.5f;
-            pRow->m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_PURPLE);
+            pRow->m_borderHilight.m_params.m_color = CGuiInGame::COLOR_PURPLE;
         }
 #else
         if (pEntry->m_bNewUnobserved)
@@ -648,9 +648,9 @@ CSWGuiInGameJournal::CSWGuiInGameJournal(CSWGuiManager* pGuiManager)
     m_lblDescription.Initialize(pProtoDesc->m_extent, pProtoDesc, 1.0f);
 
     CSWGuiButton* pProtoRow = static_cast<CSWGuiButton*>(m_lbItems.m_pProtoItem);
-    pProtoRow->m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
+    pProtoRow->m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
     pProtoRow->m_borderHilight.m_params.m_color =
-        *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+        CGuiInGame::COLOR_YELLOW;
     pProtoRow->m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
 
     m_lbItems.bShowScrollBar = 1;
@@ -748,13 +748,13 @@ CSWGuiInGameJournal::CSWGuiInGameJournal(CSWGuiManager* pGuiManager)
     // once.
     CSWGuiButton* pProtoRow = static_cast<CSWGuiButton*>(m_lbItems.m_pProtoItem);
 #if KOTOR1
-    pProtoRow->m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
+    pProtoRow->m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
     pProtoRow->m_borderHilight.m_params.m_color =
-        *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+        CGuiInGame::COLOR_YELLOW;
 #else
-    pProtoRow->m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+    pProtoRow->m_border.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
     pProtoRow->m_borderHilight.m_params.m_color =
-        *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_HIGHLIGHT);
+        CGuiInGame::COLOR_NEW_HIGHLIGHT;
 #endif
     pProtoRow->m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
 

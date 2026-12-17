@@ -400,11 +400,11 @@ int CSWCAnimBase::ReplaceTexture(unsigned char which, CResRef const& sOld, CResR
                                  unsigned int nCount, unsigned short* paData, int bCache,
                                  unsigned int nOffset)
 {
+    char szOld[17];
+    char szNew[17];
     int nResult = 0;
     if (!m_pModel || which != ANIM_MODEL_BODY)
         return nResult;
-    char szOld[17];
-    char szNew[17];
     sOld.CopyToString(szOld);
     sNew.CopyToString(szNew);
     _strlwr(szOld);
@@ -1826,18 +1826,10 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
             nResult = CLIENT_ANIMATION_CAST_OUT_3;
             break;
         case SERVER_ANIMATION_DROID_UTILITY_CONJURE:
-#if KOTOR1
             nResult = CLIENT_ANIMATION_DROID_UTILITY_CONJURE;
-#else
-            nResult = CLIENT_ANIMATION_DROID_UTILITY_CONJURE;
-#endif
             break;
         case SERVER_ANIMATION_DROID_UTILITY_CAST:
-#if KOTOR1
             nResult = CLIENT_ANIMATION_DROID_UTILITY_CAST;
-#else
-            nResult = CLIENT_ANIMATION_DROID_UTILITY_CAST;
-#endif
             break;
         }
     } else {
@@ -2022,18 +2014,10 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
             nResult = CLIENT_ANIMATION_MONSTER_CONJURE_3;
             break;
         case SERVER_ANIMATION_DROID_UTILITY_CONJURE:
-#if KOTOR1
             nResult = CLIENT_ANIMATION_DROID_UTILITY_CONJURE;
-#else
-            nResult = CLIENT_ANIMATION_DROID_UTILITY_CONJURE;
-#endif
             break;
         case SERVER_ANIMATION_DROID_UTILITY_CAST:
-#if KOTOR1
             nResult = CLIENT_ANIMATION_DROID_UTILITY_CAST;
-#else
-            nResult = CLIENT_ANIMATION_DROID_UTILITY_CAST;
-#endif
             break;
         }
     }

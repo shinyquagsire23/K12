@@ -348,6 +348,8 @@ public:
 
     int IsRightSideActive();
     int IsLeftSideActive();
+    CSWGuiPazaakCard* GetChosenCard(int n) { return &m_aChosen[n]; }
+    CSWGuiPazaakCard* GetAvailCard(int n) { return &m_aAvail[n]; }
 
     friend class CSWGuiWagerPopup;  // commits through m_pPazaak / resets via m_aAvail
 

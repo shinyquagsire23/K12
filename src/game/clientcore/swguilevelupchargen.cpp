@@ -234,7 +234,7 @@ bool CSWGuiLevelUpCharGen::CopyCreatureStats(CSWCCreature* pSrc, CSWCCreature* p
 
     pDstStats->ClearFeats();
 
-    for (unsigned short i = 0; i < static_cast<unsigned short>(pSrcStats->m_lstFeats.m_count); i++) {
+    for (unsigned short i = 0; i < pSrcStats->GetNumFeats(); i++) {
         unsigned short nFeat = pSrcStats->GetFeat(i);
 
         pDstStats->m_lstFeats.AddUnique(nFeat);

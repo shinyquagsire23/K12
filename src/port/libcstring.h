@@ -66,6 +66,17 @@ char*  __strchr_chk(const char* s, int c, size_t nObjSize) throw();
 
 #endif  // K2_HOST_BUILD
 
+// strlen as a header inline of the engine sees it under bionic's _FORTIFY_SOURCE: an always-inline
+// function with no exception specification over the C library's. A header inline that calls it is
+// not nounwind for the frontend, and its callers invoke it.
+#if defined(__GNUC__)
+__attribute__((always_inline))
+#endif
+inline size_t FortifiedStrlen(const char* s)
+{
+    return strlen(s);
+}
+
 #if !defined(K2_HOST_BUILD) && (!defined(_FORTIFY_SOURCE) || (defined(__ANDROID_API__) && __ANDROID_API__ < 17))
 // port/libcbase.h's plain calls for the checked entry points.
 #include "port/libcbase.h"

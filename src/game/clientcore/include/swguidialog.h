@@ -1,8 +1,5 @@
 #pragma once
 
-__attribute__((visibility("hidden"))) extern int g_nReplyButtonWidth;
-__attribute__((visibility("hidden"))) extern int g_nReplyButtonHeight;
-
 // The in-game conversation panel.
 #include "swgui.h"
 #include "swguicontrol.h"

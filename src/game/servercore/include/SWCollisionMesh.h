@@ -29,9 +29,7 @@ enum : unsigned int {
     DEBUG_COLOR_GREEN = 0xff00ff00,
 };
 
-// Walkmesh line-of-sight and collision query result. Its fields are 32-bit aligned, which the
-// following pragma reproduces.
-#pragma pack(push, 4)
+// Walkmesh line-of-sight and collision query result.
 class CResBWM;
 class CResRef;
 struct Vector;
@@ -46,7 +44,6 @@ struct CWalkHitInfo {
     unsigned long long m_hitObjectId;
     int                m_hitSubType;
 };
-#pragma pack(pop)
 
 #include "resBWM.h"
 

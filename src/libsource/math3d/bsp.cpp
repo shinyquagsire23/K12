@@ -47,25 +47,21 @@ int HitCheck(BSPNode* pNode, int nSide, Vector vStart, Vector vEnd, Vector* pvHi
     float fStart = dot(pNode->m_plane.normal, vStart) + pNode->m_plane.d;
     float fEnd = dot(pNode->m_plane.normal, vEnd) + pNode->m_plane.d;
 
-    // Either endpoint in front; the straddling case means the plane is crossed.
-    if (fStart > 0.0f || fEnd > 0.0f)
-    {
-        if (!(fStart > 0.0f && fEnd > 0.0f))
-        {
-            Vector vMid = planelineintersection(pNode->m_plane.normal, pNode->m_plane.d, vStart, vEnd);
-            if (!(fStart > 0.0f))
-            {
-                if (HitCheck(pNode->m_pBack, 1, vStart, vMid, pvHit))
-                    return 1;
-                return HitCheck(pNode->m_pFront, 0, vMid, vEnd, pvHit);
-            }
-            if (HitCheck(pNode->m_pFront, 0, vStart, vMid, pvHit))
-                return 1;
-            return HitCheck(pNode->m_pBack, 1, vMid, vEnd, pvHit);
-        }
+    // Both endpoints behind, both in front, else the segment straddles the plane.
+    if (!(fStart > 0.0f || fEnd > 0.0f))
+        return HitCheck(pNode->m_pBack, 1, vStart, vEnd, pvHit);
+    if (fStart > 0.0f && fEnd > 0.0f)
         return HitCheck(pNode->m_pFront, 0, vStart, vEnd, pvHit);
+    Vector vMid = planelineintersection(pNode->m_plane.normal, pNode->m_plane.d, vStart, vEnd);
+    if (!(fStart > 0.0f))
+    {
+        if (HitCheck(pNode->m_pBack, 1, vStart, vMid, pvHit))
+            return 1;
+        return HitCheck(pNode->m_pFront, 0, vMid, vEnd, pvHit);
     }
-    return HitCheck(pNode->m_pBack, 1, vStart, vEnd, pvHit);
+    if (HitCheck(pNode->m_pFront, 0, vStart, vMid, pvHit))
+        return 1;
+    return HitCheck(pNode->m_pBack, 1, vMid, vEnd, pvHit);
 }
 
 int BSPHitCheck(BSPNode* pNode, Vector vStart, Vector vEnd, Vector* pvHit,
@@ -87,38 +83,32 @@ int BSPHitCheck(BSPNode* pNode, Vector vStart, Vector vEnd, Vector* pvHit,
     {
         // With a callback, a reported hit ends the walk whatever the node's type; without one, only a
         // type-1 leaf reports, at the segment's entry point.
-        if (pfnTest)
-            return nHit;
-        if (pNode->m_nType != 1)
-            return 0;
-        if (!pvHit)
+        if (pfnTest == 0 && pNode->m_nType == 1) {
+            if (pvHit)
+                *pvHit = vStart;
             return 1;
-        *pvHit = vStart;
-        return 1;
+        }
+        return nHit;
     }
 
     float fStart = dot(vStart, pNode->m_plane.normal) + pNode->m_plane.d;
     float fEnd = dot(pNode->m_plane.normal, vEnd) + pNode->m_plane.d;
 
     // Same straddle handling as HitCheck, but every descent is ORed with this node's own hit.
-    if (fStart > 0.0f || fEnd > 0.0f)
-    {
-        if (!(fStart > 0.0f && fEnd > 0.0f))
-        {
-            Vector vMid = planelineintersection(pNode->m_plane.normal, pNode->m_plane.d, vStart, vEnd);
-            if (fStart > 0.0f)
-            {
-                if (BSPHitCheck(pNode->m_pFront, vStart, vMid, pvHit, pfnTest))
-                    return 1;
-                return nHit | BSPHitCheck(pNode->m_pBack, vMid, vEnd, pvHit, pfnTest);
-            }
-            if (BSPHitCheck(pNode->m_pBack, vStart, vMid, pvHit, pfnTest))
-                return 1;
-            return nHit | BSPHitCheck(pNode->m_pFront, vMid, vEnd, pvHit, pfnTest);
-        }
+    if (!(fStart > 0.0f || fEnd > 0.0f))
+        return nHit | BSPHitCheck(pNode->m_pBack, vStart, vEnd, pvHit, pfnTest);
+    if (fStart > 0.0f && fEnd > 0.0f)
         return nHit | BSPHitCheck(pNode->m_pFront, vStart, vEnd, pvHit, pfnTest);
+    Vector vMid = planelineintersection(pNode->m_plane.normal, pNode->m_plane.d, vStart, vEnd);
+    if (fStart > 0.0f)
+    {
+        if (BSPHitCheck(pNode->m_pFront, vStart, vMid, pvHit, pfnTest))
+            return 1;
+        return nHit | BSPHitCheck(pNode->m_pBack, vMid, vEnd, pvHit, pfnTest);
     }
-    return nHit | BSPHitCheck(pNode->m_pBack, vStart, vEnd, pvHit, pfnTest);
+    if (BSPHitCheck(pNode->m_pBack, vStart, vMid, pvHit, pfnTest))
+        return 1;
+    return nHit | BSPHitCheck(pNode->m_pFront, vMid, vEnd, pvHit, pfnTest);
 }
 
 void BSPTraverse(BSPNode* pNode, void (*pfnCallback)(BSPNode*, void*), void* pData)
@@ -186,8 +176,8 @@ void BSPTraverseVolumeApprox(BSPNode* pNode, const Vector& v, List<Plane>& plane
     // its positive side sets the first flag but is only recorded once the second is already known,
     // and the other way round. A candidate that bounds only one side records the opposite list.
     // Both flags set means the node's volume is fully bounded and the walk stops where it is.
-    int bBound40 = 0;
-    int bBound50 = 0;
+    bool bBound50 = false;
+    bool bBound40 = false;
 
     // Descending so that an Add which has to grow a list cannot invalidate the index for the rest
     // of the scan.
@@ -204,22 +194,7 @@ void BSPTraverseVolumeApprox(BSPNode* pNode, const Vector& v, List<Plane>& plane
 
         float fDot = dot(planes.m_pData[i].normal, pNode->m_plane.normal);
 
-        if (nMask == 2)
-        {
-            if (fDot > 0.0f)
-            {
-                bBound40 = 1;
-                if (!bBound50)
-                    pNode->m_lBackPlanes.Add(planes.m_pData[i]);
-            }
-            else
-            {
-                bBound50 = 1;
-                if (!bBound40)
-                    pNode->m_lFrontPlanes.Add(planes.m_pData[i]);
-            }
-        }
-        else if (nMask == 1)
+        if (nMask == 1)
         {
             if (!(fDot > 0.0f))
             {
@@ -228,6 +203,21 @@ void BSPTraverseVolumeApprox(BSPNode* pNode, const Vector& v, List<Plane>& plane
             }
             else
             {
+                if (!bBound40)
+                    pNode->m_lFrontPlanes.Add(planes.m_pData[i]);
+            }
+        }
+        else if (nMask == 2)
+        {
+            if (fDot > 0.0f)
+            {
+                bBound40 = true;
+                if (!bBound50)
+                    pNode->m_lBackPlanes.Add(planes.m_pData[i]);
+            }
+            else
+            {
+                bBound50 = true;
                 if (!bBound40)
                     pNode->m_lFrontPlanes.Add(planes.m_pData[i]);
             }
@@ -243,6 +233,7 @@ void BSPTraverseVolumeApprox(BSPNode* pNode, const Vector& v, List<Plane>& plane
     BSPNode* pFirst = fDist > 0.0f ? pNode->m_pFront : pNode->m_pBack;
     BSPNode* pLoop = fDist > 0.0f ? pNode->m_pBack : pNode->m_pFront;
     int nLoopCount = fDist > 0.0f ? pNode->m_lBackPlanes.m_count : pNode->m_lFrontPlanes.m_count;
+    bool bLoopBound = fDist > 0.0f ? bBound50 : bBound40;
 
     // Counts and lists are read straight off the node, so an Add that grows one list cannot
     // invalidate anything the other side still needs.
@@ -255,7 +246,7 @@ void BSPTraverseVolumeApprox(BSPNode* pNode, const Vector& v, List<Plane>& plane
             BSPTraverse(pFirst, v, pfnCallback, pData);
     }
 
-    if (fDist > 0.0f ? bBound50 : bBound40)
+    if (bLoopBound)
         return;
 
     if (nLoopCount == 0)

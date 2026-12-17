@@ -54,7 +54,7 @@ public:
     };
 
     CGameObjectArray(int bLarge);
-    ~CGameObjectArray() noexcept(false);
+    ~CGameObjectArray();
 
     unsigned char GetGameObject(unsigned long long id, CGameObject** ppObject);
     unsigned char Delete(unsigned long long id);

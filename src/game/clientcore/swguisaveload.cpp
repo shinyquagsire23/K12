@@ -133,8 +133,8 @@ CSWGuiSaveLoad::CSWGuiSaveLoad(CSWGuiManager* pGuiManager, int nSaveMode, int nE
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSaveLoad::VerifyLoadGame));
 
     CSWGuiButton* pProtoRow = m_saveList.m_pProtoItem->AsButton();
-    pProtoRow->m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-    pProtoRow->m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+    pProtoRow->m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
+    pProtoRow->m_borderHilight.m_params.m_color = CGuiInGame::COLOR_YELLOW;
     pProtoRow->m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
 
     m_nModeFlags = static_cast<unsigned char>((m_nModeFlags & ~(SAVELOAD_MODE_SAVE | SAVELOAD_MODE_EXIT_MODULE)) | ((nSaveMode & 1) | ((nExitMode & 1) << 1)));
@@ -358,20 +358,22 @@ void CSWGuiSaveLoad::PopulateGameList()
             }
         }
 
-        if ((m_nModeFlags & SAVELOAD_MODE_SAVE) == 0)
+        if (!((m_nModeFlags & SAVELOAD_MODE_SAVE) == 0))
+        {
+            if (!(pEntry->m_nSaveSlot < 2))
         {
             pEntry->AddEvent(INPUTEVENT_GUI_A, this,
-                static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSaveLoad::VerifyLoadGame));
+                static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSaveLoad::HandleSaveButton));
         }
-        else if (pEntry->m_nSaveSlot < 2)
+        else
         {
             delete pEntry;
             continue;
         }
-        else
-        {
+        }
+        else {
             pEntry->AddEvent(INPUTEVENT_GUI_A, this,
-                static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSaveLoad::HandleSaveButton));
+                static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSaveLoad::VerifyLoadGame));
         }
 
         pEntry->AddEvent(INPUTEVENT_GUI_X, this,
@@ -390,7 +392,28 @@ void CSWGuiSaveLoad::PopulateGameList()
     }
 
     unsigned int nNextSlot;
-    if ((m_nModeFlags & SAVELOAD_MODE_SAVE) != 0)
+    if (!((m_nModeFlags & SAVELOAD_MODE_SAVE) != 0))
+    {
+        if (aEntries.m_count == 0)
+        {
+            // Nothing to load: close the panel with the "no saves" box.
+            SetToBeDeleted(0);
+            if (!((m_nModeFlags & SAVELOAD_MODE_EXIT_MODULE) != 0))
+                m_pGuiManager->PopModalPanel();
+            else
+                g_pAppManager->m_pClientExoApp->DisplayMainMenu(0);
+
+            CSWGuiMessageBox* pMsgBox =
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
+            pMsgBox->SetAllowCancel(0);
+            pMsgBox->SetCallback(0, 0, 0);
+            pMsgBox->SetMessage(static_cast<uint64_t>(STRREF_NO_SAVED_GAMES));
+            m_pGuiManager->AddPanel(pMsgBox, 1, 1);
+            return;
+        }
+        nNextSlot = 2;
+    }
+    else
     {
         unsigned int nMaxSlot = 0;
         nNextSlot = 2;
@@ -433,27 +456,6 @@ void CSWGuiSaveLoad::PopulateGameList()
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSaveLoad::ShowGame));
         aEntries.Insert(pEntry, 0);
     }
-    else
-    {
-        if (aEntries.m_count == 0)
-        {
-            // Nothing to load: close the panel with the "no saves" box.
-            SetToBeDeleted(0);
-            if ((m_nModeFlags & SAVELOAD_MODE_EXIT_MODULE) != 0)
-                g_pAppManager->m_pClientExoApp->DisplayMainMenu(0);
-            else
-                m_pGuiManager->PopModalPanel();
-
-            CSWGuiMessageBox* pMsgBox =
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
-            pMsgBox->SetAllowCancel(0);
-            pMsgBox->SetCallback(0, 0, 0);
-            pMsgBox->SetMessage(static_cast<uint64_t>(STRREF_NO_SAVED_GAMES));
-            m_pGuiManager->AddPanel(pMsgBox, 1, 1);
-            return;
-        }
-        nNextSlot = 2;
-    }
 
     m_saveList.AddControls(aEntries, 1, 0, 0);
     m_nNextSaveSlot = nNextSlot;
@@ -493,14 +495,16 @@ void CSWGuiSaveLoad::PopulateGameList()
         g_pExoResMan->CleanDirectory(CExoString("TEMP:"), 0, 0);
 
     // No saves on disk: add the cloud placeholder and start the sync.
-    if (fileList.m_count == 0 && m_nCloudSyncState == CLOUD_SYNC_NONE)
+    if (!(fileList.m_count == 0 && m_nCloudSyncState == CLOUD_SYNC_NONE))
     {
-        fileList.Add(CExoString("Cloud0000"));
-        m_nCloudSyncState = CLOUD_SYNC_STARTED;
-    }
-    else if (m_nCloudSyncState == CLOUD_SYNC_STARTED)
+        if (m_nCloudSyncState == CLOUD_SYNC_STARTED)
     {
         m_nCloudSyncState = CLOUD_SYNC_PENDING;
+    }
+    }
+    else {
+        fileList.Add(CExoString("Cloud0000"));
+        m_nCloudSyncState = CLOUD_SYNC_STARTED;
     }
 
     // Status box once a sync has finished: succeeded, failed or found no data.
@@ -542,20 +546,22 @@ void CSWGuiSaveLoad::PopulateGameList()
                 continue;
         }
 
-        if ((m_nModeFlags & SAVELOAD_MODE_SAVE) == 0)
+        if (!((m_nModeFlags & SAVELOAD_MODE_SAVE) == 0))
+        {
+            if (!(pEntry->m_nSaveSlot < 2))
         {
             pEntry->AddEvent(INPUTEVENT_GUI_A, this,
-                static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSaveLoad::VerifyLoadGame));
+                static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSaveLoad::HandleSaveButton));
         }
-        else if (pEntry->m_nSaveSlot < 2)
+        else
         {
             delete pEntry;
             continue;
         }
-        else
-        {
+        }
+        else {
             pEntry->AddEvent(INPUTEVENT_GUI_A, this,
-                static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSaveLoad::HandleSaveButton));
+                static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSaveLoad::VerifyLoadGame));
         }
 
         pEntry->AddEvent(INPUTEVENT_GUI_X, this,
@@ -575,8 +581,32 @@ void CSWGuiSaveLoad::PopulateGameList()
             ShowGame(pEntry);
     }
 
-    if ((m_nModeFlags & SAVELOAD_MODE_SAVE) != 0)
+    if (!((m_nModeFlags & SAVELOAD_MODE_SAVE) != 0))
     {
+        if (!(aEntries.m_count == 0))
+    {
+        nNextSlot = 2;
+    }
+    else
+    {
+        if (m_nCloudSyncState != CLOUD_SYNC_STARTED)
+        {
+            // Nothing loadable and no sync pending: leave the screen.
+            ExitPanel();
+
+            CSWGuiMessageBox* pMsgBox =
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
+            pMsgBox->SetAllowCancel(0);
+            pMsgBox->SetCallback(0, 0, 0);
+            pMsgBox->SetMessage(static_cast<uint64_t>(STRREF_NO_SAVED_GAMES));
+            m_pGuiManager->AddPanel(pMsgBox, 1, 1);
+            return;
+        }
+
+        nNextSlot = 2;
+    }
+    }
+    else {
         // The save screen always offers one extra empty slot.
         nMaxSlot = 0;
         nNextSlot = 2;
@@ -600,28 +630,6 @@ void CSWGuiSaveLoad::PopulateGameList()
         pEntry->AddEvent(SWGUIEVENT_FOCUS, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSaveLoad::ShowGame));
         aEntries.Insert(pEntry, 0);
-    }
-    else if (aEntries.m_count == 0)
-    {
-        if (m_nCloudSyncState != CLOUD_SYNC_STARTED)
-        {
-            // Nothing loadable and no sync pending: leave the screen.
-            ExitPanel();
-
-            CSWGuiMessageBox* pMsgBox =
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
-            pMsgBox->SetAllowCancel(0);
-            pMsgBox->SetCallback(0, 0, 0);
-            pMsgBox->SetMessage(static_cast<uint64_t>(STRREF_NO_SAVED_GAMES));
-            m_pGuiManager->AddPanel(pMsgBox, 1, 1);
-            return;
-        }
-
-        nNextSlot = 2;
-    }
-    else
-    {
-        nNextSlot = 2;
     }
 
     if (aEntries.m_count >= 2)
@@ -649,7 +657,11 @@ void CSWGuiSaveLoad::PopulateGameList()
             {
                 CExoString sPcName(
                     g_pAppManager->m_pServerExoApp->GetPartyTable()->m_saveTableName);
-                if (m_filterNames.Contains(sPcName) != 0)
+                if (!(m_filterNames.Contains(sPcName) != 0))
+                {
+                    m_filterNames.Insert(CExoString(sPcName), 0);
+                }
+                else
                 {
                     for (i = 0; i < m_filterNames.m_count; i++)
                     {
@@ -659,10 +671,6 @@ void CSWGuiSaveLoad::PopulateGameList()
                             break;
                         }
                     }
-                }
-                else
-                {
-                    m_filterNames.Insert(CExoString(sPcName), 0);
                 }
             }
         }
@@ -819,6 +827,7 @@ void CSWGuiSaveLoad::LoadPCAutoSave(const CExoString& sModule)
     sGamePath = sSavesDir + "/" + "pifo";
     g_pExoResMan->FileCopy(sGamePath, CExoString("TEMP:pifo"), RESTYPE_IFO, RESTYPE_INVALID);
 
+    CResStruct topStruct;
     g_pAppManager->m_pClientExoApp->SetLoadFromIFO(1);
     g_pAppManager->m_pClientExoApp->SetLoadBarProgress(25, 1);
     UpdateScreen(0.033333335f, 0, 0);
@@ -830,7 +839,6 @@ void CSWGuiSaveLoad::LoadPCAutoSave(const CExoString& sModule)
     g_pAppManager->m_pClientExoApp->SetLoadBarProgress(35, 1);
     UpdateScreen(0.033333335f, 0, 0);
 
-    CResStruct topStruct;
     CResStruct autoSaveStruct;
     CResGFF* pGff = new CResGFF(0, const_cast<char*>("NFO "), CResRef("savenfo"));
     pGff->GetTopLevelStruct(&topStruct);
@@ -2360,7 +2368,7 @@ void CSWGuiSaveLoad::ShowGame(CSWGuiControl* pControl)
     {
         m_btnSaveLoad.m_text.m_params.SetColor(CGuiInGame::COLOR_BLUE);
         const Vector& vSave = CGuiInGame::ENABLED_ICON_COLOR;
-        m_btnSaveLoad.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&vSave);
+        m_btnSaveLoad.m_border.m_params.m_color = vSave;
     }
     else
     {
@@ -2368,13 +2376,13 @@ void CSWGuiSaveLoad::ShowGame(CSWGuiControl* pControl)
             pEntry->m_bLiveContent ? CGuiInGame::DISABLED_TEXT : CGuiInGame::COLOR_BLUE);
         const Vector& vSave = pEntry->m_bLiveContent ? CGuiInGame::DISABLED_ICON_COLOR
                                                      : CGuiInGame::ENABLED_ICON_COLOR;
-        m_btnSaveLoad.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&vSave);
+        m_btnSaveLoad.m_border.m_params.m_color = vSave;
     }
     m_btnDelete.m_text.m_params.SetColor(
         pEntry->m_bSaveExists ? CGuiInGame::COLOR_BLUE : CGuiInGame::DISABLED_TEXT);
     const Vector& vDelete = pEntry->m_bSaveExists ? CGuiInGame::ENABLED_ICON_COLOR
                                                   : CGuiInGame::DISABLED_ICON_COLOR;
-    m_btnDelete.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&vDelete);
+    m_btnDelete.m_border.m_params.m_color = vDelete;
 #else
     if (pControl->m_tail.nCurrentEventArg == 0)
         return;
@@ -2470,7 +2478,7 @@ void CSWGuiSaveLoad::ShowGame(CSWGuiControl* pControl)
     {
         m_btnSaveLoad.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
         const Vector& vSave = CGuiInGame::COLOR_NEW_GREEN;
-        m_btnSaveLoad.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&vSave);
+        m_btnSaveLoad.m_border.m_params.m_color = vSave;
     }
     else
     {
@@ -2478,13 +2486,13 @@ void CSWGuiSaveLoad::ShowGame(CSWGuiControl* pControl)
             pEntry->m_bLiveContent ? CGuiInGame::COLOR_NEW_GREEN : CGuiInGame::COLOR_NEW_TEXT);
         const Vector& vSave =
             pEntry->m_bLiveContent ? CGuiInGame::DISABLED_TEXT : CGuiInGame::COLOR_NEW_GREEN;
-        m_btnSaveLoad.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&vSave);
+        m_btnSaveLoad.m_border.m_params.m_color = vSave;
     }
     m_btnDelete.m_text.m_params.SetDefaultColor(
         pEntry->m_bSaveExists ? CGuiInGame::COLOR_NEW_TEXT : CGuiInGame::COLOR_NEW_GREEN);
     const Vector& vDelete =
         pEntry->m_bSaveExists ? CGuiInGame::COLOR_NEW_GREEN : CGuiInGame::DISABLED_TEXT;
-    m_btnDelete.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&vDelete);
+    m_btnDelete.m_border.m_params.m_color = vDelete;
 
     // "Time played" line: hours and minutes tokens.
     CExoString sPlayed;

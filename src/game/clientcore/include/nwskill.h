@@ -26,12 +26,16 @@ public:
     // StrRef).
     CExoString GetDescriptionText();
 
+    void SetKeyAbility(int n) { m_nKeyAbility = n; }
     void SetHostile(int b) { m_bits.m_bHostile = b; }
     void SetUntrained(int b) { m_bits.m_bUntrained = b; }
     void SetArmorCheckPenalty(int b) { m_bits.m_bArmorCheckPenalty = b; }
     void SetAllClassesCanUse(int b) { m_bits.m_bAllClassesCanUse = b; }
     void SetNPCCanUse(int b) { m_bits.m_bNPCCanUse = b; }
     void SetDroidCanUse(int b) { m_bits.m_bDroidCanUse = b; }
+    int GetNPCCanUse() { return m_bits.m_bNPCCanUse; }
+    int GetUntrained() { return m_bits.m_bUntrained; }
+    int GetDroidCanUse() { return m_bits.m_bDroidCanUse; }
 
     int           m_nNameStrRef;
     int           m_nDescriptionStrRef;

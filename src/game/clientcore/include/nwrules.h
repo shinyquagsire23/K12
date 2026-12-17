@@ -34,6 +34,12 @@ public:
     void SetAllClassesCanUse(int b) { m_bits.m_bAllClassesCanUse = b; }
     void SetTargetSelf(int b) { m_bits.m_bTargetSelf = b; }
     void SetHostile(int b) { m_bits.m_bHostile = b; }
+    // One of the five "OrReqFeat" columns; an index past the array is ignored.
+    void SetOrReqFeat(unsigned char n, unsigned short nFeat)
+    {
+        if (n < 5)
+            m_anOrReqFeat[n] = nFeat;
+    }
 
     int         m_nSuccessor;         // next feat in the upgrade chain, -1 when the chain ends
     int         m_nSpellId;
@@ -153,6 +159,8 @@ public:
     int GetDifficultyOption(int nOption, int nDifficulty);
     int GetWeightedDamageAmount(int nBase, int nMax, int nFlagA, int nFlagB, int nPercent);
 };
+
+extern CSWRules* g_pRules;
 
 class CResGFF;
 struct CResStruct;

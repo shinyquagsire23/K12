@@ -111,7 +111,7 @@ int CExoString::operator<=(const CExoString& other) const
 int CExoString::operator>=(const CExoString& other) const
 {
     if (m_sString != 0 && other.m_sString != 0)
-        return strcmp(m_sString, other.m_sString) >= 0;
+        return strcmp(m_sString, other.m_sString) >= 0 ? 1 : 0;
     if (m_sString == 0)
         if (other.m_sString == 0 || *other.m_sString == 0)
             return 1;
@@ -306,12 +306,12 @@ CExoString& CExoString::operator=(const char* str)
 int CExoString::Find(char ch, int nStart) const
 {
     int i;
+    const char* p = m_sString;
     if (nStart < 0)
         return -1;
-    const char* p = m_sString;
     if (p == NULL)
         return -1;
-    for (i = nStart; i >= 1; i--) {
+    for (i = 0; i < nStart; i++) {
         if (*p == '\0')
             return -1;
         p++;
@@ -328,12 +328,12 @@ int CExoString::Find(char ch, int nStart) const
 int CExoString::FindNot(char ch, int nStart) const
 {
     int i;
+    const char* p = m_sString;
     if (nStart < 0)
         return -1;
-    const char* p = m_sString;
     if (p == NULL)
         return -1;
-    for (i = nStart; i >= 1; i--) {
+    for (i = 0; i < nStart; i++) {
         if (*p == '\0')
             return -1;
         p++;
@@ -411,11 +411,10 @@ int CExoString::Find(const CExoString& other, int nStart) const
     const char* h = m_sString;
     if (h == NULL)
         return -1;
-    if (nStart < 0)
+    const char* n0 = other.m_sString;
+    if (nStart < 0 || n0 == NULL)
         return -1;
-    if (other.m_sString == NULL)
-        return -1;
-    for (k = nStart; k != 0; k--) {
+    for (k = 0; k < nStart; k++) {
         if (*h == '\0')
             return -1;
         h++;

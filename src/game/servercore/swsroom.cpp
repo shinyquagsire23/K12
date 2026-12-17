@@ -159,10 +159,12 @@ Vector CSWSRoom::GetNormalOfPoint(Vector vPoint)
 #if KOTOR1
         if (m_pSurfaceMesh->m_paTriNormals != 0)
             return m_pSurfaceMesh->m_paTriNormals.Get(nPoint);
+        return Vector(0.0f, 0.0f, 1.0f);
 #else
         Vector* paNormals = m_pSurfaceMesh->m_paTriNormals;
         if (paNormals != 0)
             return paNormals[nPoint];
+        return Vector(0.0f, 0.0f, 1.0f);
 #endif
     }
     return Vector(0.0f, 0.0f, 1.0f);
@@ -175,10 +177,12 @@ Vector CSWSRoom::GetNormalOfPoint(int nPoint)
 #if KOTOR1
         if (m_pSurfaceMesh->m_paTriNormals != 0)
             return m_pSurfaceMesh->m_paTriNormals.Get(nPoint);
+        return Vector(0.0f, 0.0f, 1.0f);
 #else
         Vector* paNormals = m_pSurfaceMesh->m_paTriNormals;
         if (paNormals != 0)
             return paNormals[nPoint];
+        return Vector(0.0f, 0.0f, 1.0f);
 #endif
     }
     return Vector(0.0f, 0.0f, 1.0f);

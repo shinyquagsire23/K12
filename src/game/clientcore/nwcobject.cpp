@@ -257,7 +257,14 @@ void CSWCObject::RemoveTopFireForgetAnimation()
     {
         unsigned char nCount = m_nFireForgetCount;
 #if KOTOR1
-        *(m_paFireForgetAnims + nCount - 1) = CSWCFireForgetAnim();
+        CSWCFireForgetAnim* pTop = m_paFireForgetAnims + nCount - 1;
+        pTop->m_bActive = 0;
+        pTop->m_nAnimation = CSWCFireForgetAnim::PAUSE_ANIMATION;
+        pTop->m_nStartDay = 0;
+        pTop->m_nStartTime = 0;
+        pTop->m_nDuration = CSWCFireForgetAnim::DEFAULT_DURATION_MS;
+        pTop->m_fSpeed = 1.0f;
+        pTop->m_pPayload = 0;
 #else
         m_paFireForgetAnims[nCount - 1] = CSWCFireForgetAnim();
 #endif
@@ -269,12 +276,7 @@ void CSWCObject::RemoveTopFireForgetAnimation()
 void CSWCObject::RemoveAllFireForgetAnimations()
 {
     unsigned int i;
-#if KOTOR1
-    unsigned int nCapacity = m_nFireForgetCapacity;
-    for (i = 0; i < nCapacity; i++)
-#else
     for (i = 0; i < m_nFireForgetCapacity; i++)
-#endif
         RemoveTopFireForgetAnimation();
 }
 
@@ -1087,8 +1089,6 @@ void CSWCObject::SetArea(CSWCArea* pArea)
 // Decides the object's fade state on entering an area. Only placeables (unless the server marks
 // them a body bag that is still invisible), doors and items participate. An object at the origin,
 // or one no spawn position can see, starts hidden.
-// EFFECTIVE: both arms' SetFadeState sink into one call with a phi here; the images keep one per arm (an int
-// flag, or SetDesiredFadeState written per arm, compile to the same bytes).
 void CSWCObject::SetObjectVisibilityOnSetArea(CSWCArea* pArea)
 {
     Vector vPosition = {0.0f, 0.0f, 0.0f};
@@ -1104,16 +1104,17 @@ void CSWCObject::SetObjectVisibilityOnSetArea(CSWCArea* pArea)
         return;
     }
     vPosition = m_position;
-    if (m_position != Vector() && pArea->GetObjectsAtPositionVisible(vPosition) != 0)
+    if (m_position != Vector())
     {
-        SetFadeState(1);
-        SetDesiredFadeState(1, 0, 0, 0);
+        if (pArea->GetObjectsAtPositionVisible(vPosition) != 0)
+        {
+            SetFadeState(1);
+            SetDesiredFadeState(1, 0, 0, 0);
+            return;
+        }
     }
-    else
-    {
-        SetFadeState(0);
-        SetDesiredFadeState(0, 0, 0, 0);
-    }
+    SetFadeState(0);
+    SetDesiredFadeState(0, 0, 0, 0);
 }
 
 // Resolves the environment-map resref and forwards it to the model. "DEFAULT" pulls the area's

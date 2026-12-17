@@ -270,9 +270,6 @@ public:
     signed char   m_nFortSaveBonus;
     signed char   m_nWillSaveBonus;
     signed char   m_nReflexSaveBonus;
-#if KOTOR1
-#else
-#endif
     CExoString m_sDeity;
     float m_hpAccumulator;
     float m_fpAccumulator;
@@ -452,7 +449,9 @@ public:
     short AdjustHPAccumulatorBy(float delta);
     CExoString& GetTag();
     unsigned short GetFeat(unsigned short nFeat);
+    unsigned short GetNumFeats() { return static_cast<unsigned short>(m_feats.m_count); }
     unsigned short GetBonusFeat(unsigned short nFeat);
+    unsigned short GetNumBonusFeats() { return static_cast<unsigned short>(m_bonusFeats.m_count); }
     unsigned char GetFeatRemainingUses(unsigned short nFeat);
     // Each of the three sums the class-table base, the paired ability modifier, the active-effect
     // total and its own per-creature bonus byte. A nonzero argument skips only the effect query.

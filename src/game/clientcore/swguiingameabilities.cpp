@@ -94,7 +94,7 @@ CSWGuiInGameAbilities::CSWGuiInGameAbilities(CSWGuiManager* pGuiManager)
     m_btnCharRight.m_borderHilight.m_params.m_fRotate = 180.0f;
 
     pProtoRow = static_cast<CSWGuiLabelHilight*>(m_lbAbility.m_pProtoItem);
-    pProtoRow->m_hilightBorder.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+    pProtoRow->m_hilightBorder.m_params.m_color = CGuiInGame::COLOR_YELLOW;
     pProtoRow->m_hilightBorder.m_params.SetPulsingAlpha(1, 1, 0);
     int nWidth = m_lbAbility.m_innerExtent.w - m_lbAbility.m_nPadding * 2;
     for (int i = 0; i < 10; i++) {
@@ -215,7 +215,7 @@ CSWGuiInGameAbilities::CSWGuiInGameAbilities(CSWGuiManager* pGuiManager)
     // box's usable width.
     pProtoRow = static_cast<CSWGuiLabelHilight*>(m_lbAbility.m_pProtoItem);
 #if KOTOR1  // K1: the prototype's highlight border is tinted COLOR_YELLOW first
-    pProtoRow->m_hilightBorder.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+    pProtoRow->m_hilightBorder.m_params.m_color = CGuiInGame::COLOR_YELLOW;
 #endif
     pProtoRow->m_hilightBorder.m_params.SetPulsingAlpha(1, 1, 0);
     int nWidth = m_lbAbility.m_innerExtent.w - m_lbAbility.m_nPadding * 2;
@@ -388,12 +388,12 @@ void CSWGuiInGameAbilities::CreateSkillList()
     for (i = 0; i < nNumSkills; i++) {
         CSWSkill* pSkill = &g_pRules->m_paSkills[i];
         if (pSkill != 0) {
-            char nRank = pServer->m_pStats->GetSkillRank(static_cast<unsigned char>(i), 0, 1);
+            int nRank = pServer->m_pStats->GetSkillRank(static_cast<unsigned char>(i), 0, 1);
             char nRankMod = pServer->m_pStats->GetSkillRank(static_cast<unsigned char>(i), 0, 0);
 
             CSWGuiSkillStruct skill;
             skill.m_pSkill = pSkill;
-            skill.m_nRank = nRank;
+            skill.m_nRank = static_cast<char>(nRank);
             skill.m_nRankModifier = nRankMod - nRank;
             m_aSkillList.Add(skill);
 
@@ -433,7 +433,83 @@ int CSWGuiInGameAbilities::DisplayPowers()
 void CSWGuiInGameAbilities::UpdatePortraits()
 {
     int i;
-    if (!g_pAppManager->m_pServerExoApp->GetServerInfo()->m_bTutorialModule) {
+    if (g_pAppManager->m_pServerExoApp->GetServerInfo()->m_bTutorialModule) {
+        char nStart = static_cast<unsigned char>(m_btnChange1.m_tail.m_nUserData) == 0xfe ? m_nNPC + 1 : static_cast<char>(m_btnChange1.m_tail.m_nUserData);
+
+        int bFound = 0;
+        int bBoth = 0;
+        for (i = nStart; i < 9 && !bBoth; i++) {
+            if (i == m_nNPC)
+                continue;
+            if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
+                continue;
+            CClientExoApp* pApp = g_pAppManager->m_pClientExoApp;
+            CSWCCreature* pNPC = pApp->GetCreatureByGameObjectID(pApp->ServerToClientObjectId(
+                g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(i, 0, 1)));
+            if (pNPC == 0)
+                continue;
+            if (bFound) {
+                m_btnChange2.m_border.m_params.SetFillImage(pNPC->GetPortrait(1));
+                m_btnChange2.m_borderHilight.m_params.SetFillImage(pNPC->GetPortrait(1));
+                m_btnChange2.m_tail.m_nUserData = i;
+                bBoth = 1;
+            } else {
+                m_btnChange1.m_border.m_params.SetFillImage(pNPC->GetPortrait(1));
+                m_btnChange1.m_borderHilight.m_params.SetFillImage(pNPC->GetPortrait(1));
+                m_btnChange1.m_tail.m_nUserData = i;
+                bFound = 1;
+            }
+        }
+
+        if (static_cast<unsigned char>(m_nNPC) != 0xff && !bBoth) {
+            if (bFound) {
+                m_btnChange2.m_border.m_params.SetFillImage(
+                    g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
+                m_btnChange2.m_borderHilight.m_params.SetFillImage(
+                    g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
+                m_btnChange2.m_tail.m_nUserData = static_cast<uint64_t>(-1);
+                bBoth = 1;
+            } else {
+                m_btnChange1.m_border.m_params.SetFillImage(
+                    g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
+                m_btnChange1.m_borderHilight.m_params.SetFillImage(
+                    g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
+                m_btnChange1.m_tail.m_nUserData = static_cast<uint64_t>(-1);
+                bFound = 1;
+            }
+        }
+
+        if (!bBoth) {
+            for (i = 0; i < nStart && !bBoth; i++) {
+                if (i == m_nNPC)
+                    continue;
+                if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
+                    continue;
+                CClientExoApp* pApp = g_pAppManager->m_pClientExoApp;
+                CSWCCreature* pNPC = pApp->GetCreatureByGameObjectID(pApp->ServerToClientObjectId(
+                    g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(i, 0, 1)));
+                if (pNPC == 0)
+                    continue;
+                if (bFound) {
+                    m_btnChange2.m_border.m_params.SetFillImage(pNPC->GetPortrait(1));
+                    m_btnChange2.m_borderHilight.m_params.SetFillImage(pNPC->GetPortrait(1));
+                    m_btnChange2.m_tail.m_nUserData = i;
+                    bBoth = 1;
+                } else {
+                    m_btnChange1.m_border.m_params.SetFillImage(pNPC->GetPortrait(1));
+                    m_btnChange1.m_borderHilight.m_params.SetFillImage(pNPC->GetPortrait(1));
+                    m_btnChange1.m_tail.m_nUserData = i;
+                    bFound = 1;
+                }
+            }
+        }
+        m_btnChange1.m_tail.bVisible = bFound;
+        m_btnChange2.m_tail.bVisible = bBoth;
+        m_btnCharLeft.m_tail.bVisible =
+            g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNumNPCAvailable() > 2;
+        m_btnCharRight.m_tail.bVisible =
+            g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNumNPCAvailable() > 2;
+    } else {
         CSWParty* pParty = g_pAppManager->m_pClientExoApp->GetSWParty();
         if (pParty->m_nCharacterCount >= 2) {
             m_btnChange1.m_tail.bVisible = 1;
@@ -449,83 +525,7 @@ void CSWGuiInGameAbilities::UpdatePortraits()
         } else {
             m_btnChange2.m_tail.bVisible = 0;
         }
-        return;
     }
-
-    char nStart = static_cast<char>(m_btnChange1.m_tail.m_nUserData) == -2 ? m_nNPC + 1 : static_cast<char>(m_btnChange1.m_tail.m_nUserData);
-
-    bool bFound = 0;
-    for (i = nStart; i < 9; i++) {
-        if (i == m_nNPC)
-            continue;
-        if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
-            continue;
-        CClientExoApp* pApp = g_pAppManager->m_pClientExoApp;
-        CSWCCreature* pNPC = pApp->GetCreatureByGameObjectID(pApp->ServerToClientObjectId(
-            g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(i, 0, 1)));
-        if (pNPC == 0)
-            continue;
-        if (bFound) {
-            m_btnChange2.m_border.m_params.SetFillImage(pNPC->GetPortrait(1));
-            m_btnChange2.m_borderHilight.m_params.SetFillImage(pNPC->GetPortrait(1));
-            m_btnChange2.m_tail.m_nUserData = i;
-            goto both;
-        }
-        m_btnChange1.m_border.m_params.SetFillImage(pNPC->GetPortrait(1));
-        m_btnChange1.m_borderHilight.m_params.SetFillImage(pNPC->GetPortrait(1));
-        m_btnChange1.m_tail.m_nUserData = i;
-        bFound = 1;
-    }
-
-    if (static_cast<unsigned char>(m_nNPC) != 0xff) {
-        if (bFound) {
-            m_btnChange2.m_border.m_params.SetFillImage(
-                g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
-            m_btnChange2.m_borderHilight.m_params.SetFillImage(
-                g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
-            m_btnChange2.m_tail.m_nUserData = static_cast<uint64_t>(-1);
-            goto both;
-        }
-        m_btnChange1.m_border.m_params.SetFillImage(
-            g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
-        m_btnChange1.m_borderHilight.m_params.SetFillImage(
-            g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
-        m_btnChange1.m_tail.m_nUserData = static_cast<uint64_t>(-1);
-        bFound = 1;
-    }
-
-    for (i = 0; i < nStart; i++) {
-        if (i == m_nNPC)
-            continue;
-        if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
-            continue;
-        CClientExoApp* pApp = g_pAppManager->m_pClientExoApp;
-        CSWCCreature* pNPC = pApp->GetCreatureByGameObjectID(pApp->ServerToClientObjectId(
-            g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(i, 0, 1)));
-        if (pNPC == 0)
-            continue;
-        if (bFound) {
-            m_btnChange2.m_border.m_params.SetFillImage(pNPC->GetPortrait(1));
-            m_btnChange2.m_borderHilight.m_params.SetFillImage(pNPC->GetPortrait(1));
-            m_btnChange2.m_tail.m_nUserData = i;
-            goto both;
-        }
-        m_btnChange1.m_border.m_params.SetFillImage(pNPC->GetPortrait(1));
-        m_btnChange1.m_borderHilight.m_params.SetFillImage(pNPC->GetPortrait(1));
-        m_btnChange1.m_tail.m_nUserData = i;
-        bFound = 1;
-    }
-    m_btnChange1.m_tail.bVisible = static_cast<unsigned char>(bFound);
-    m_btnChange2.m_tail.bVisible = 0;
-    goto cyclers;
-both:
-    m_btnChange1.m_tail.bVisible = static_cast<unsigned char>(bFound);
-    m_btnChange2.m_tail.bVisible = 1;
-cyclers:
-    m_btnCharLeft.m_tail.bVisible =
-        g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNumNPCAvailable() > 2;
-    m_btnCharRight.m_tail.bVisible =
-        g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNumNPCAvailable() > 2;
 }
 #else
 // An empty override in K2.
@@ -1036,7 +1036,7 @@ void CSWGuiInGameAbilities::OnEnterPower(unsigned int nPower)
     nDelta = nCost - pSpell->m_nBaseForcePoints;
     if (nDelta < 0) {
         sCostValue.Format(const_cast<char*>("%d"), nDelta);
-        color = *reinterpret_cast<const Vector*>(&CGuiInGame::COLOR_NEW_BONUS);
+        color = CGuiInGame::COLOR_NEW_BONUS;
         sCostLabel = g_pTlkTable->GetSimpleString(STRREF_ADJUSTMENT);
     } else if (nDelta != 0) {
         sCostValue.Format(const_cast<char*>("+%d"), nDelta);
@@ -1138,7 +1138,7 @@ void CSWGuiInGameAbilities::OnEnterSkill(CSWGuiControl* pControl)
 #if KOTOR1  // K1: bonus COLOR_GREEN, zero COLOR_BLUE
         color = CGuiInGame::COLOR_GREEN;
 #else
-        color = *reinterpret_cast<const Vector*>(&CGuiInGame::COLOR_NEW_BONUS);
+        color = CGuiInGame::COLOR_NEW_BONUS;
 #endif
     } else if (nModifier < 0) {
         sModifier = CExoString(nModifier);
@@ -1524,21 +1524,21 @@ void CSWGuiInGameSkillEntry::Initialize(CSWGuiText& text, CSWGuiBorder& border,
     m_text.m_params = text.m_params;
     CSWGuiBorderParams& borderParams = m_border.m_params;
     borderParams = border.m_params;
-    borderParams.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
+    borderParams.m_color = CGuiInGame::COLOR_BLUE;
     CSWGuiBorderParams& hilightParams = m_hilightBorder.m_params;
     hilightParams = borderHilight.m_params;
-    hilightParams.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+    hilightParams.m_color = CGuiInGame::COLOR_YELLOW;
     hilightParams.SetPulsingAlpha(1, 1, 0);
 
     CSWGuiBorderParams& rowParams = m_borderRow.m_params;
     rowParams = CSWGuiBorderParams(CResRef(""), CResRef(""), CResRef("lbl_hex_3"),
                                    0, 0, 0, 1.0f, Vector(1.0f, 1.0f, 1.0f), 0, 0);
-    rowParams.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
+    rowParams.m_color = CGuiInGame::COLOR_BLUE;
 
     CSWGuiBorderParams& rowHilightParams = m_borderHilight.m_params;
     rowHilightParams = CSWGuiBorderParams(CResRef(""), CResRef(""), CResRef("lbl_hex_3"),
                                           0, 0, 0, 1.0f, Vector(1.0f, 1.0f, 1.0f), 0, 0);
-    rowHilightParams.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+    rowHilightParams.m_color = CGuiInGame::COLOR_YELLOW;
     rowHilightParams.SetPulsingAlpha(1, 0, 1);
 
 #if !defined(K2_UI_TOUCH) || defined(K2_FIX_ENGINE_BUGS)
@@ -1565,7 +1565,7 @@ void CSWGuiInGameSkillEntry::Initialize(CSWGuiText& text, CSWGuiBorder& border,
     m_text.m_params = text.m_params;
     CSWGuiBorderParams& borderParams = m_border.m_params;
     borderParams = border.m_params;
-    borderParams.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+    borderParams.m_color = CGuiInGame::COLOR_NEW_GREEN;
     CSWGuiBorderParams& hilightParams = m_hilightBorder.m_params;
     hilightParams = borderHilight.m_params;
     hilightParams.SetPulsingAlpha(1, 1, 0);
@@ -1573,7 +1573,7 @@ void CSWGuiInGameSkillEntry::Initialize(CSWGuiText& text, CSWGuiBorder& border,
     CSWGuiBorderParams& rowParams = m_borderRow.m_params;
     rowParams = CSWGuiBorderParams(CResRef(""), CResRef(""), CResRef("UIBIT_EQP_ITM1"),
                                    0, 0, 0, 1.0f, Vector(1.0f, 1.0f, 1.0f), 0, 0);
-    rowParams.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+    rowParams.m_color = CGuiInGame::COLOR_NEW_GREEN;
 
     CSWGuiBorderParams& rowHilightParams = m_borderHilight.m_params;
     rowHilightParams = CSWGuiBorderParams(CResRef(""), CResRef(""), CResRef("UIBIT_EQP_ITM1"),

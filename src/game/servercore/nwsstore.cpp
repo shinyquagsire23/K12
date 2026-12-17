@@ -53,13 +53,18 @@ int CSWSStore::CalculateItemSellPrice(CSWSItem* pItem, unsigned long long qty) {
     return value > 1 ? value : 1;
 }
 
-// EFFECTIVE (K1): a select where the image branches to the shared return-0 block.
 int CSWSStore::CalculateItemBuyPrice(CSWSItem* pItem, unsigned long long qty) {
     K2_UNUSED(qty);
+#if KOTOR1  // K1: one guard, the image branches to the shared return-0 block
+    int value;
+    if (pItem->m_bPlot || (value = pItem->GetCost()) == 0) return 0;
+    return value > 1 ? value : 1;
+#else
     if (pItem->m_bPlot) return 0;
     int value = pItem->GetCost();
     int clamped = value > 1 ? value : 1;
     return value == 0 ? 0 : clamped;
+#endif
 }
 
 int CSWSStore::GetItemInInventory(const CExoString& tag) {

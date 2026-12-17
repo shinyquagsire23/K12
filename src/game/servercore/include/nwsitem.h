@@ -242,6 +242,7 @@ public:
     };
     unsigned char _pad3c2[2];
     int m_stackCount;
+    void SetStackSize(int nStackSize) { m_stackCount = nStackSize; }
     // The item's own unit weight, which GetWeight adds to the container's contents weight or scales
     // by the stack count.
     int m_nWeight;

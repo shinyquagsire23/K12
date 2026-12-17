@@ -216,9 +216,9 @@ struct CSWGuiMainInterfaceAction {  // idiom-exempt: canonical (no other definit
     // Whether any of the widget's four controls is active.
     int GetActive()
     {
-        if (m_icon.m_tail.bActive || m_btnUp.m_tail.bActive || m_btnDown.m_tail.bActive)
+        if (m_icon.GetActive() || m_btnUp.GetActive() || m_btnDown.GetActive())
             return 1;
-        return m_button.m_tail.bActive;
+        return m_button.GetActive();
     }
 
     CSWGuiButton  m_button;
@@ -366,13 +366,8 @@ public:
         void ShowHelp(CSWGuiControl* pControl);
 #endif
 
-#if KOTOR1  // K1 keeps the pair in the base panel's tail padding
         int m_nSelectedEntry;
         int m_nSelectedPartySlot;
-#else
-        int m_nSelectedEntry;
-        int m_nSelectedPartySlot;
-#endif
         int   m_nLastPartySlot;
         int   m_bWasPausedByCombat;
         CSWGuiMainInterface* m_pInterface;
@@ -583,7 +578,8 @@ public:
     CSWGuiLabel   m_actionDescLabel2;
     int           m_nActionDescBottom;
     unsigned char m_interfaceOffset;
-    unsigned char m_nInterfaceFlags;
+    unsigned char m_bInterfaceFlag0 : 1;
+    unsigned char m_bActionQueueShown : 1;
     CSWGuiMainInterfaceStatus m_statusIcons[9];
     CSWGuiButton  m_btnEquip;
     CSWGuiButton  m_btnInventory;
@@ -662,7 +658,8 @@ public:
     CSWGuiLabel   m_actionDescLabel2;
     int           m_nActionDescBottom;
     unsigned char m_interfaceOffset;
-    unsigned char m_nInterfaceFlags;
+    unsigned char m_bInterfaceFlag0 : 1;
+    unsigned char m_bActionQueueShown : 1;
     CSWGuiMainInterfaceStatus m_statusIcons[13];
     CSWGuiButton m_btnEquip;
     CSWGuiButton m_btnInventory;
@@ -732,8 +729,8 @@ inline void CSWGuiMainInterfaceChar::SetHealth(int nCur, int nMax, int bPoisoned
     m_aBars[0].SetMaxValue(nMax);
     m_aBars[0].SetCurValue(nCur);
     m_aBars[0].m_borderProgress.m_params.m_color = bPoisoned
-        ? reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_GREEN)
-        : reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_RED);
+        ? CGuiInGame::COLOR_GREEN
+        : CGuiInGame::COLOR_RED;
     m_nMaxHP = nMax;
     m_nCurHP = nCur;
     m_bToolTipDirty = 1;

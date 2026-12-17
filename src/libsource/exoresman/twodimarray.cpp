@@ -105,19 +105,21 @@ int C2DA::GetRowIndex(const CExoString& sRow) {
 
 #if KOTOR1
 int C2DA::GetFLOATEntry(int nRow, int nColumn, float* pfValue) {
-    if (nRow < 0) {
-        *pfValue = m_sDefaultValue.AsFLOAT();
-        return 0;
-    }
-    if (nColumn < 0) {
-        *pfValue = m_sDefaultValue.AsFLOAT();
-        return 0;
-    }
-    if (m_nRows <= nRow) {
-        *pfValue = m_sDefaultValue.AsFLOAT();
-        return 0;
-    }
-    if (m_nColumns <= nColumn) {
+    if (nRow >= 0) {
+        if (nColumn >= 0) {
+            if (m_nRows <= nRow) {
+                *pfValue = m_sDefaultValue.AsFLOAT();
+                return 0;
+            }
+            if (m_nColumns <= nColumn) {
+                *pfValue = m_sDefaultValue.AsFLOAT();
+                return 0;
+            }
+        } else {
+            *pfValue = m_sDefaultValue.AsFLOAT();
+            return 0;
+        }
+    } else {
         *pfValue = m_sDefaultValue.AsFLOAT();
         return 0;
     }
@@ -145,19 +147,21 @@ int C2DA::GetFLOATEntry(int nRow, int nColumn, float* pfValue) {
 }
 #else
 int C2DA::GetFLOATEntry(int nRow, int nColumn, float* pfValue) {
-    if (nRow < 0) {
-        *pfValue = m_sDefaultValue.AsFLOAT();
-        return 0;
-    }
-    if (nColumn < 0) {
-        *pfValue = m_sDefaultValue.AsFLOAT();
-        return 0;
-    }
-    if (m_nRows <= nRow) {
-        *pfValue = m_sDefaultValue.AsFLOAT();
-        return 0;
-    }
-    if (m_nColumns <= nColumn) {
+    if (nRow >= 0) {
+        if (nColumn >= 0) {
+            if (m_nRows <= nRow) {
+                *pfValue = m_sDefaultValue.AsFLOAT();
+                return 0;
+            }
+            if (m_nColumns <= nColumn) {
+                *pfValue = m_sDefaultValue.AsFLOAT();
+                return 0;
+            }
+        } else {
+            *pfValue = m_sDefaultValue.AsFLOAT();
+            return 0;
+        }
+    } else {
         *pfValue = m_sDefaultValue.AsFLOAT();
         return 0;
     }
@@ -196,19 +200,21 @@ int C2DA::GetCExoStringEntry(int nRow, int nColumn, CExoString* pValue) {
 
 #if KOTOR1
 int C2DA::GetINTEntry(int nRow, int nColumn, int* pnValue) {
-    if (nRow < 0) {
-        *pnValue = m_sDefaultValue.AsINT();
-        return 0;
-    }
-    if (nColumn < 0) {
-        *pnValue = m_sDefaultValue.AsINT();
-        return 0;
-    }
-    if (m_nRows <= nRow) {
-        *pnValue = m_sDefaultValue.AsINT();
-        return 0;
-    }
-    if (m_nColumns <= nColumn) {
+    if (nRow >= 0) {
+        if (nColumn >= 0) {
+            if (m_nRows <= nRow) {
+                *pnValue = m_sDefaultValue.AsINT();
+                return 0;
+            }
+            if (m_nColumns <= nColumn) {
+                *pnValue = m_sDefaultValue.AsINT();
+                return 0;
+            }
+        } else {
+            *pnValue = m_sDefaultValue.AsINT();
+            return 0;
+        }
+    } else {
         *pnValue = m_sDefaultValue.AsINT();
         return 0;
     }
@@ -243,19 +249,21 @@ int C2DA::GetINTEntry(int nRow, int nColumn, int* pnValue) {
 }
 #else
 int C2DA::GetINTEntry(int nRow, int nColumn, int* pnValue) {
-    if (nRow < 0) {
-        *pnValue = m_sDefaultValue.AsINT();
-        return 0;
-    }
-    if (nColumn < 0) {
-        *pnValue = m_sDefaultValue.AsINT();
-        return 0;
-    }
-    if (m_nRows <= nRow) {
-        *pnValue = m_sDefaultValue.AsINT();
-        return 0;
-    }
-    if (m_nColumns <= nColumn) {
+    if (nRow >= 0) {
+        if (nColumn >= 0) {
+            if (m_nRows <= nRow) {
+                *pnValue = m_sDefaultValue.AsINT();
+                return 0;
+            }
+            if (m_nColumns <= nColumn) {
+                *pnValue = m_sDefaultValue.AsINT();
+                return 0;
+            }
+        } else {
+            *pnValue = m_sDefaultValue.AsINT();
+            return 0;
+        }
+    } else {
         *pnValue = m_sDefaultValue.AsINT();
         return 0;
     }
@@ -537,15 +545,17 @@ int C2DA::GetCExoStringEntry(const CExoString& sRow, const CExoString& sColumn,
 #if KOTOR1
 int C2DA::GetFLOATEntry(int nRow, const CExoString& sColumn, float* pfValue) {
     int nColumn = GetColumnIndex(sColumn);
-    if (nRow < 0) {
-        *pfValue = m_sDefaultValue.AsFLOAT();
-        return 0;
-    }
-    if (nColumn == -1) {
-        *pfValue = m_sDefaultValue.AsFLOAT();
-        return 0;
-    }
-    if (m_nRows <= nRow) {
+    if (nRow >= 0) {
+        if (nColumn != -1) {
+            if (m_nRows <= nRow) {
+                *pfValue = m_sDefaultValue.AsFLOAT();
+                return 0;
+            }
+        } else {
+            *pfValue = m_sDefaultValue.AsFLOAT();
+            return 0;
+        }
+    } else {
         *pfValue = m_sDefaultValue.AsFLOAT();
         return 0;
     }
@@ -574,15 +584,17 @@ int C2DA::GetFLOATEntry(int nRow, const CExoString& sColumn, float* pfValue) {
 #else
 int C2DA::GetFLOATEntry(int nRow, const CExoString& sColumn, float* pfValue) {
     int nColumn = GetColumnIndex(sColumn);
-    if (nRow < 0) {
-        *pfValue = m_sDefaultValue.AsFLOAT();
-        return 0;
-    }
-    if (nColumn == -1) {
-        *pfValue = m_sDefaultValue.AsFLOAT();
-        return 0;
-    }
-    if (m_nRows <= nRow) {
+    if (nRow >= 0) {
+        if (nColumn != -1) {
+            if (m_nRows <= nRow) {
+                *pfValue = m_sDefaultValue.AsFLOAT();
+                return 0;
+            }
+        } else {
+            *pfValue = m_sDefaultValue.AsFLOAT();
+            return 0;
+        }
+    } else {
         *pfValue = m_sDefaultValue.AsFLOAT();
         return 0;
     }
@@ -702,15 +714,17 @@ int C2DA::GetFLOATEntry(const CExoString& sRow, const CExoString& sColumn, float
 #if KOTOR1
 int C2DA::GetINTEntry(int nRow, const CExoString& sColumn, int* pnValue) {
     int nColumn = GetColumnIndex(sColumn);
-    if (nRow < 0) {
-        *pnValue = m_sDefaultValue.AsINT();
-        return 0;
-    }
-    if (nColumn == -1) {
-        *pnValue = m_sDefaultValue.AsINT();
-        return 0;
-    }
-    if (m_nRows <= nRow) {
+    if (nRow >= 0) {
+        if (nColumn != -1) {
+            if (m_nRows <= nRow) {
+                *pnValue = m_sDefaultValue.AsINT();
+                return 0;
+            }
+        } else {
+            *pnValue = m_sDefaultValue.AsINT();
+            return 0;
+        }
+    } else {
         *pnValue = m_sDefaultValue.AsINT();
         return 0;
     }
@@ -746,15 +760,17 @@ int C2DA::GetINTEntry(int nRow, const CExoString& sColumn, int* pnValue) {
 #else
 int C2DA::GetINTEntry(int nRow, const CExoString& sColumn, int* pnValue) {
     int nColumn = GetColumnIndex(sColumn);
-    if (nRow < 0) {
-        *pnValue = m_sDefaultValue.AsINT();
-        return 0;
-    }
-    if (nColumn == -1) {
-        *pnValue = m_sDefaultValue.AsINT();
-        return 0;
-    }
-    if (m_nRows <= nRow) {
+    if (nRow >= 0) {
+        if (nColumn != -1) {
+            if (m_nRows <= nRow) {
+                *pnValue = m_sDefaultValue.AsINT();
+                return 0;
+            }
+        } else {
+            *pnValue = m_sDefaultValue.AsINT();
+            return 0;
+        }
+    } else {
         *pnValue = m_sDefaultValue.AsINT();
         return 0;
     }
@@ -1201,19 +1217,27 @@ int C2DA::Load2DArray() {
     if (!m_pRes->Demand())
         return 0;
 
-    char* pData = static_cast<char*>(m_pRes->Get2DADataPtr());
-    unsigned int nSize = m_pRes->Get2DASize();
-    m_b2daBinary = m_pRes->m_b2daBinary;
-
-    char szToken[256];
+    char* pData;
+#if KOTOR1
+    unsigned short nDataSize;
+#endif
+    char* pLinePos;
+    char* pTokenPos;
+    unsigned int nTokenRemaining;
     unsigned int nSkipped;
+    unsigned int nSize;
+    unsigned int nLineLength;
+    char szToken[256];
+
+    pData = static_cast<char*>(m_pRes->Get2DADataPtr());
+    nSize = m_pRes->Get2DASize();
+    m_b2daBinary = m_pRes->m_b2daBinary;
 
     SkipNewLines(&pData, &nSize);
 
-    unsigned int nLineLength = GetNextLineLength(pData, nSize);
-
-    char* pTokenPos = pData;
-    unsigned int nTokenRemaining = nLineLength;
+    pTokenPos = pData;
+    nTokenRemaining = GetNextLineLength(pTokenPos, nSize);
+    nLineLength = nTokenRemaining;
     GetNextToken(&pTokenPos, &nTokenRemaining, szToken, &nSkipped);
     _strupr(szToken);
 
@@ -1227,24 +1251,24 @@ int C2DA::Load2DArray() {
         // not advanced here, so that line is read again as the column-label line; nSize is still
         // shortened by its length.
         GetNextToken(&pTokenPos, &nTokenRemaining, szToken, &nSkipped);
-        char* pszValue = szToken;
         if (szToken[0] == ':') {
-            pszValue = szToken + 1;
-            if (__strlen_chk(pszValue, sizeof(szToken) - 1) == 0) {
+            if (__strlen_chk(szToken + 1, sizeof(szToken) - 1) == 0) {
                 GetNextToken(&pTokenPos, &nTokenRemaining, szToken, &nSkipped);
-                pszValue = szToken;
+                m_sDefaultValue = szToken;
+            } else {
+                m_sDefaultValue = szToken + 1;
             }
+        } else {
+            m_sDefaultValue = szToken;
         }
-        m_sDefaultValue = pszValue;
         nSize -= nLineLength;
     }
 
     SkipNewLines(&pData, &nSize);
 
     m_nColumns = 0;
-    nTokenRemaining = GetNextLineLength(pData, nSize);
-
     pTokenPos = pData;
+    nTokenRemaining = GetNextLineLength(pData, nSize);
     while (GetNextToken(&pTokenPos, &nTokenRemaining, szToken, &nSkipped))
         m_nColumns++;
 
@@ -1257,6 +1281,7 @@ int C2DA::Load2DArray() {
     if (!m_b2daBinary) {
         m_pasColumnLabels = new CExoString[m_nColumns];
 
+        nLineLength = 0;
         int nColumn = 0;
         while (GetNextToken(&pData, &nSize, szToken, &nSkipped)) {
             m_pasColumnLabels[nColumn] = _strlwr(szToken);
@@ -1266,22 +1291,20 @@ int C2DA::Load2DArray() {
         SkipNewLines(&pData, &nSize);
 
 // Count rows.
-        char* pLinePos = pData;
-        nLineLength = nSize;
         m_nRows = 0;
-        if (nSize != 0) {
-            while (nSize != 0) {
-                nTokenRemaining = GetNextLineLength(pData, nSize);
-                pData += nTokenRemaining;
-                nSize -= nTokenRemaining;
-                SkipNewLines(&pData, &nSize);
-                m_nRows++;
-            }
+        pLinePos = pData;
+        nLineLength = nSize;
+        while (nSize != 0) {
+            nTokenRemaining = GetNextLineLength(pData, nSize);
+            pData += nTokenRemaining;
+            nSize -= nTokenRemaining;
+            SkipNewLines(&pData, &nSize);
+            m_nRows++;
         }
         pData = pLinePos;
         nSize = nLineLength;
 
-        if (m_nRows <= 0) {
+        if (m_nRows == 0) {
             m_bLoaded = 1;
             m_pRes->Release();
             return 1;
@@ -1309,12 +1332,14 @@ int C2DA::Load2DArray() {
             m_pasRowLabels[nRow] = _strlwr(szToken);
 
             for (nColumn = 0; nColumn < m_nColumns; nColumn++) {
-                if (!GetNextToken(&pLinePos, &nLineLength, szToken, &nSkipped)) {
-                    m_papasRows[nRow][nColumn] = m_sDefaultValue;
-                } else if (memcmp(szToken, "****", 5) == 0) {
-                    m_papasRows[nRow][nColumn] = const_cast<char*>("");
+                if (GetNextToken(&pLinePos, &nLineLength, szToken, &nSkipped)) {
+                    if (memcmp(szToken, "****", 5) == 0) {
+                        m_papasRows[nRow][nColumn] = const_cast<char*>("");
+                    } else {
+                        m_papasRows[nRow][nColumn] = szToken;
+                    }
                 } else {
-                    m_papasRows[nRow][nColumn] = szToken;
+                    m_papasRows[nRow][nColumn] = m_sDefaultValue;
                 }
             }
 
@@ -1355,13 +1380,16 @@ int C2DA::Load2DArray() {
         }
 
         m_paBinaryEntryOffsets = reinterpret_cast<unsigned short*>(pData + nOffset);
+        pData = reinterpret_cast<char*>(m_paBinaryEntryOffsets + static_cast<int64_t>(m_nRows) * m_nColumns);
 #if KOTOR1
-        unsigned short* pDataSize = m_paBinaryEntryOffsets + static_cast<int64_t>(m_nRows) * m_nColumns;
-        unsigned short nDataSize = *pDataSize++;
+        nDataSize = *reinterpret_cast<unsigned short*>(pData);
         ByteSwap(&nDataSize);
-        m_pBinaryEntryData = reinterpret_cast<char*>(pDataSize);
-
+#endif
+        pData += 2;
+        m_pBinaryEntryData = pData;
+#if KOTOR1
         m_bEntryCacheBuilt = 0;
+
         int nCells = m_nRows * m_nColumns;
         m_pabEntryParsed = new unsigned char[nCells];
         m_panEntryINT = new int[nCells];
@@ -1369,14 +1397,12 @@ int C2DA::Load2DArray() {
         for (int nRow = 0; nRow < m_nRows; nRow++) {
             for (int nCol = 0; nCol < m_nColumns; nCol++) {
                 int nIndex = nRow * m_nColumns + nCol;
-                bool bINT = GetINTEntry(nRow, nCol, &m_panEntryINT[nIndex]);
+                int bINT = GetINTEntry(nRow, nCol, &m_panEntryINT[nIndex]);
                 int bFLOAT = GetFLOATEntry(nRow, nCol, &m_pafEntryFLOAT[nIndex]);
-                m_pabEntryParsed[nIndex] = (bINT != 0) | ((bFLOAT != 0) << 1);
+                m_pabEntryParsed[nIndex] = (bINT ? 1 : 0) | (bFLOAT ? 2 : 0);
             }
         }
         m_bEntryCacheBuilt = 1;
-#else
-        m_pBinaryEntryData = reinterpret_cast<char*>(m_paBinaryEntryOffsets + static_cast<int64_t>(m_nRows) * m_nColumns + 1);
 #endif
     }
 

@@ -124,12 +124,8 @@ void CSWSAreaOfEffectObject::UpdateSubAreas(Vector* pVector)
         fX = GetPosition().x;
         fMaxX = fX > pVector->x ? fX : pVector->x;
 #else
-        fMinX = pVector->x;
-        if (GetPosition().x < fMinX)
-            fMinX = GetPosition().x;
-        fMaxX = pVector->x;
-        if (GetPosition().x > fMaxX)
-            fMaxX = GetPosition().x;
+        fMinX = GetPosition().x < pVector->x ? GetPosition().x : pVector->x;
+        fMaxX = GetPosition().x > pVector->x ? GetPosition().x : pVector->x;
 #endif
     }
     static_cast<CSWSArea*>(GetArea())->GetFirstObjectIndiceByX(&nIndex, fMinX - m_fRadius);

@@ -109,15 +109,9 @@ public:
     int  GetList(CResList* pList, CResStruct* pStruct, char* sLabel);
     unsigned int GetFieldType(CResStruct* pStruct, char* sLabel, unsigned int nIndex);
     unsigned int GetFieldSize(CResStruct* pStruct, char* sLabel, unsigned int nIndex);
-#if KOTOR1
     void* GetDataField(CResGFFField* pField, unsigned int& nSize);
     void* GetDataLayoutField(CResGFFField* pField, unsigned int& nSize);
     void* GetDataLayoutList(CResGFFField* pField, unsigned int& nSize);
-#else
-    void* GetDataField(CResGFFField* pField, unsigned int& nSize);
-    void* GetDataLayoutField(CResGFFField* pField, unsigned int& nSize);
-    void* GetDataLayoutList(CResGFFField* pField, unsigned int& nSize);
-#endif
     void* GetFieldStringID(CResStruct* pStruct, unsigned int nIndex);
     void GetGFFFileInfo(CExoString* pFileType, CExoString* pFileVersion);
     unsigned int GetTotalSize();

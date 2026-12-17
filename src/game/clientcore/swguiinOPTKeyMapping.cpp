@@ -166,21 +166,25 @@ void CSWGuiInGameOptKeyMappings::FillListBox(int nPage)
 {
     int64_t i;
     CExoArrayList<CSWGuiControl*> aPage;
-    int nIndex;
     for (i = 0; i < static_cast<int64_t>(m_aOptions.m_count); i++) {
         CSWGuiKeyMapButton* pButton = static_cast<CSWGuiKeyMapButton*>(m_aOptions.m_pArray[i]);
         if (pButton->m_nPage != nPage)
             continue;
-        // Insertion sort by SortPos: before the first entry that sorts after the new one.
-        if (aPage.m_count < 1) {
-            aPage.Add(pButton);
-        } else {
-            for (nIndex = 0; nIndex < aPage.m_count; nIndex++) {
-                if (static_cast<CSWGuiKeyMapButton*>(aPage.m_pArray[nIndex])->m_nSortPos > pButton->m_nSortPos)
-                    break;
+        // Insertion sort by SortPos: before the first entry that sorts after the new one; -1 = empty page.
+        int nSortPos = pButton->m_nSortPos;
+        int j;
+        int64_t nIndex = -1;
+        for (j = 0; j < aPage.m_count; j++) {
+            nIndex = static_cast<int64_t>(j) + 1;
+            if (static_cast<CSWGuiKeyMapButton*>(aPage.m_pArray[j])->m_nSortPos > nSortPos) {
+                nIndex = j;
+                break;
             }
-            aPage.Insert(pButton, nIndex);
         }
+        if (nIndex != -1)
+            aPage.Insert(pButton, static_cast<int>(nIndex));
+        else
+            aPage.Add(pButton);
     }
 
     m_listBox.ClearItems();
@@ -564,25 +568,25 @@ int CSWGuiInGameOptKeyMappings::IsKeyUsedAlready(unsigned int nKeyCode, int nAct
 #if KOTOR1
                 // K1: unchanged rows STANDARD_BLUE, rebound rows COLOR_PURPLE.
                 if (pButton->m_bChanged == 0)
-                    pButton->m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::STANDARD_BLUE);
+                    pButton->m_border.m_params.m_color = CGuiInGame::STANDARD_BLUE;
                 else
                     pButton->m_border.m_params.m_color =
-                        *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_PURPLE);
+                        CGuiInGame::COLOR_PURPLE;
                 if (pButton->m_bChanged == 0)
                     pButton->m_btnKey.m_border.m_params.m_color =
-                        *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::STANDARD_BLUE);
+                        CGuiInGame::STANDARD_BLUE;
                 else
                     pButton->m_btnKey.m_border.m_params.m_color =
-                        *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_PURPLE);
+                        CGuiInGame::COLOR_PURPLE;
 #else
                 if (pButton->m_bChanged == 0)
                     pButton->m_border.m_params.m_color =
-                        *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+                        CGuiInGame::COLOR_NEW_GREEN;
                 else
                     pButton->m_border.m_params.m_color = CGuiInGame::COLOR_NEW_BONUS;
                 if (pButton->m_bChanged == 0)
                     pButton->m_btnKey.m_border.m_params.m_color =
-                        *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+                        CGuiInGame::COLOR_NEW_GREEN;
                 else
                     pButton->m_btnKey.m_border.m_params.m_color = CGuiInGame::COLOR_NEW_BONUS;
 #endif
@@ -597,19 +601,19 @@ void CSWGuiKeyMapButton::UpdateColor()
 #if KOTOR1
     // K1: unchanged rows STANDARD_BLUE, rebound rows COLOR_PURPLE.
     if (m_bChanged != 0) {
-        m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_PURPLE);
-        m_btnKey.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_PURPLE);
+        m_border.m_params.m_color = CGuiInGame::COLOR_PURPLE;
+        m_btnKey.m_border.m_params.m_color = CGuiInGame::COLOR_PURPLE;
     } else {
-        m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::STANDARD_BLUE);
-        m_btnKey.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::STANDARD_BLUE);
+        m_border.m_params.m_color = CGuiInGame::STANDARD_BLUE;
+        m_btnKey.m_border.m_params.m_color = CGuiInGame::STANDARD_BLUE;
     }
 #else
     if (m_bChanged != 0) {
         m_border.m_params.m_color = CGuiInGame::COLOR_NEW_BONUS;
         m_btnKey.m_border.m_params.m_color = CGuiInGame::COLOR_NEW_BONUS;
     } else {
-        m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
-        m_btnKey.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+        m_border.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
+        m_btnKey.m_border.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
     }
 #endif
 }
@@ -678,10 +682,10 @@ void CSWGuiKeyMapButton::SetEditing(int bEditing)
 #if KOTOR1
         // K1's editing highlight is COLOR_YELLOW.
         m_btnKey.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+            CGuiInGame::COLOR_YELLOW;
 #else
         m_btnKey.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_HIGHLIGHT);
+            CGuiInGame::COLOR_NEW_HIGHLIGHT;
 #endif
         m_btnKey.m_border.m_params.SetPulsingAlpha(1, 1, 1);
     } else {

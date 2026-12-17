@@ -121,7 +121,7 @@ public:
     }
     void MarkTriangle(NvFaceInfo* faceInfo)
     {
-        if (IsExperiment()) {
+        if (m_experimentId >= 0) {
             faceInfo->m_experimentId = m_experimentId;
             faceInfo->m_testStripId = m_stripId;
         } else {
@@ -811,12 +811,12 @@ void NvStripifier::FindAllStrips(NvStripInfoVec& allStrips, NvFaceInfoVec& allFa
 void NvStripifier::SplitUpStripsAndOptimize(NvStripInfoVec& allStrips, NvStripInfoVec& outStrips,
                                             NvEdgeInfoVec& edgeInfos, NvFaceInfoVec& outFaceList)
 {
-    unsigned int faceCtr;
+    unsigned int i, j, k;
     int threshold = 1000;
     NvStripInfoVec tempStrips;
 
     // split up strips into threshold-sized pieces
-    for (unsigned int i = 0; i < allStrips.size(); i++) {
+    for (i = 0; i < allStrips.size(); i++) {
         NvStripInfo* currentStrip;
         NvStripStartInfo startInfo(NULL, NULL, false);
 
@@ -824,11 +824,10 @@ void NvStripifier::SplitUpStripsAndOptimize(NvStripInfoVec& allStrips, NvStripIn
             unsigned int numTimes = static_cast<unsigned int>(allStrips[i]->m_faces.size() / threshold);
             unsigned int numLeftover = allStrips[i]->m_faces.size() % threshold;
 
-            unsigned int j;
             for (j = 0; j < numTimes; j++) {
                 currentStrip = new NvStripInfo(startInfo, 0, -1);
 
-                for (faceCtr = j * threshold; faceCtr < threshold + (j * threshold); faceCtr++)
+                for (unsigned int faceCtr = j * threshold; faceCtr < threshold + (j * threshold); faceCtr++)
                     currentStrip->m_faces.push_back(allStrips[i]->m_faces[faceCtr]);
 
                 tempStrips.push_back(currentStrip);
@@ -839,7 +838,7 @@ void NvStripifier::SplitUpStripsAndOptimize(NvStripInfoVec& allStrips, NvStripIn
             if (numLeftover != 0) {
                 currentStrip = new NvStripInfo(startInfo, 0, -1);
 
-                for (unsigned int k = 0; k < numLeftover; k++)
+                for (k = 0; k < numLeftover; k++)
                     currentStrip->m_faces.push_back(allStrips[i]->m_faces[leftOff++]);
 
                 tempStrips.push_back(currentStrip);
@@ -849,7 +848,7 @@ void NvStripifier::SplitUpStripsAndOptimize(NvStripInfoVec& allStrips, NvStripIn
             // this way we can delete allBigStrips later to free the memory
             currentStrip = new NvStripInfo(startInfo, 0, -1);
 
-            for (unsigned int j = 0; j < allStrips[i]->m_faces.size(); j++)
+            for (j = 0; j < allStrips[i]->m_faces.size(); j++)
                 currentStrip->m_faces.push_back(allStrips[i]->m_faces[j]);
 
             tempStrips.push_back(currentStrip);
@@ -872,11 +871,11 @@ void NvStripifier::SplitUpStripsAndOptimize(NvStripInfoVec& allStrips, NvStripIn
         int firstIndex = 0;
         float minCost = 10000.0f;
 
-        for (unsigned int i = 0; i < tempStrips2.size(); i++) {
+        for (i = 0; i < tempStrips2.size(); i++) {
             int numNeighbors = 0;
 
             // find strip with least number of neighbors per face
-            for (unsigned int j = 0; j < tempStrips2[i]->m_faces.size(); j++)
+            for (j = 0; j < tempStrips2[i]->m_faces.size(); j++)
                 numNeighbors += NumNeighbors(tempStrips2[i]->m_faces[j], edgeInfos);
 
             float currCost = static_cast<float>(numNeighbors) / static_cast<float>(tempStrips2[i]->m_faces.size());
@@ -897,7 +896,6 @@ void NvStripifier::SplitUpStripsAndOptimize(NvStripInfoVec& allStrips, NvStripIn
             bestNumHits = -1.0f;
 
             // find best strip to add next, given the current cache
-            unsigned int i;
             for (i = 0; i < tempStrips2.size(); i++) {
                 if (tempStrips2[i]->visited)
                     continue;
@@ -1219,6 +1217,7 @@ bool NvStripifier::IsCW(NvFaceInfo* faceInfo, int v0, int v1)
 // stripLengths.
 void NvStripifier::CreateStrips(NvStripInfoVec& allStrips, WordVec& stripIndices, WordVec& stripLengths)
 {
+    NvFaceInfo tLastFace(0, 0, 0);
     int j;
     int i;
     int numStrips = static_cast<int>(allStrips.size());
@@ -1227,7 +1226,6 @@ void NvStripifier::CreateStrips(NvStripInfoVec& allStrips, WordVec& stripIndices
 
     stripLengths.resize(numStrips);
 
-    NvFaceInfo tLastFace(0, 0, 0);
     int nPrevSize = 0;
 
     for (i = 0; i < numStrips; i++) {
@@ -1255,10 +1253,11 @@ void NvStripifier::CreateStrips(NvStripInfoVec& allStrips, WordVec& stripIndices
                     }
                 }
 
-                // Check CW/CCW ordering
-                if (!IsCW(strip->m_faces[0], tFirstFace.m_v0, tFirstFace.m_v1))
-                    stripIndices.push_back(static_cast<unsigned short>(tFirstFace.m_v0));
             }
+
+            // Check CW/CCW ordering
+            if (!IsCW(strip->m_faces[0], tFirstFace.m_v0, tFirstFace.m_v1))
+                stripIndices.push_back(static_cast<unsigned short>(tFirstFace.m_v0));
 
             stripIndices.push_back(static_cast<unsigned short>(tFirstFace.m_v0));
             stripIndices.push_back(static_cast<unsigned short>(tFirstFace.m_v1));
@@ -1356,6 +1355,7 @@ void AurStripify(List<int>& faceIndices, List<List<int> >& stripList)
 
     std::vector<unsigned short> indices;
     int nStrips;
+    unsigned int k;
     int n;
     indices.reserve(faces.size() * 3);
     for (unsigned int i = 0; i < faces.size(); i++) {
@@ -1372,11 +1372,10 @@ void AurStripify(List<int>& faceIndices, List<List<int> >& stripList)
     nStrips = static_cast<int>(stripLengths.size()) + 1;
     stripList.SetSize(nStrips);
 
-    // EFFECTIVE (K2 armv7): `i` and `n` take each other's register; the spellings of `n` tried tie.
     n = 0;
-    for (unsigned int i = 0; i < stripLengths.size(); i++)
-        for (int j = 0; j < static_cast<int>(stripLengths[i]); j++)
-            stripList[i].Add(strips[n++]);
+    for (k = 0; k < stripLengths.size(); k++)
+        for (int j = 0; j < static_cast<int>(stripLengths[k]); j++)
+            stripList[k].Add(strips[n++]);
 
     // The loose faces go in the last list.
     unsigned int nLast = static_cast<unsigned int>(stripLengths.size());

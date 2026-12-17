@@ -307,10 +307,10 @@ int CSWSItemPropertyHandler::ApplyAttackPenalty(CSWSItem* pItem, CSWItemProperty
 
     switch (a) {
     case CSWInventory::SLOT_RIGHTWEAPON: pEffect->SetInteger(1, CSWSEffectListHandler::ATTACK_BONUS_ONHAND);   break;
+    case CSWInventory::SLOT_CWEAPON_B: pEffect->SetInteger(1, CSWSEffectListHandler::ATTACK_BONUS_CWEAPON3); break;
     case CSWInventory::SLOT_LEFTWEAPON: pEffect->SetInteger(1, CSWSEffectListHandler::ATTACK_BONUS_OFFHAND);  break;
     case CSWInventory::SLOT_CWEAPON_L: pEffect->SetInteger(1, CSWSEffectListHandler::ATTACK_BONUS_CWEAPON1); break;
     case CSWInventory::SLOT_CWEAPON_R: pEffect->SetInteger(1, CSWSEffectListHandler::ATTACK_BONUS_CWEAPON2); break;
-    case CSWInventory::SLOT_CWEAPON_B: pEffect->SetInteger(1, CSWSEffectListHandler::ATTACK_BONUS_CWEAPON3); break;
     case CSWInventory::SLOT_HANDS: pEffect->SetInteger(1, CSWSEffectListHandler::ATTACK_BONUS_UNARMED);  break;
     }
 
@@ -427,11 +427,11 @@ int CSWSItemPropertyHandler::ApplyDamagePenalty(CSWSItem* pItem, CSWItemProperty
 
     switch (a) {
     case CSWInventory::SLOT_RIGHTWEAPON: pEffect->SetInteger(5, CSWSEffectListHandler::DAMAGE_BONUS_ONHAND);   break;
-    case CSWInventory::SLOT_HANDS: pEffect->SetInteger(5, CSWSEffectListHandler::DAMAGE_BONUS_UNARMED);  break;
+    case CSWInventory::SLOT_CWEAPON_B: pEffect->SetInteger(5, CSWSEffectListHandler::DAMAGE_BONUS_CWEAPON3); break;
     case CSWInventory::SLOT_LEFTWEAPON: pEffect->SetInteger(5, CSWSEffectListHandler::DAMAGE_BONUS_OFFHAND);  break;
     case CSWInventory::SLOT_CWEAPON_L: pEffect->SetInteger(5, CSWSEffectListHandler::DAMAGE_BONUS_CWEAPON1); break;
     case CSWInventory::SLOT_CWEAPON_R: pEffect->SetInteger(5, CSWSEffectListHandler::DAMAGE_BONUS_CWEAPON2); break;
-    case CSWInventory::SLOT_CWEAPON_B: pEffect->SetInteger(5, CSWSEffectListHandler::DAMAGE_BONUS_CWEAPON3); break;
+    case CSWInventory::SLOT_HANDS: pEffect->SetInteger(5, CSWSEffectListHandler::DAMAGE_BONUS_UNARMED);  break;
     }
 
     pEffect->SetInteger(0, nValue);
@@ -1167,25 +1167,21 @@ int CSWSItemPropertyHandler::ApplyRegeneration(CSWSItem* pItem, CSWItemProperty*
     CGameEffect* pEffect = new CGameEffect(1);
 
     unsigned short nValue = pProp->m_costTableValue;
-#if KOTOR1  // K1: a zero value leaks the effect (kept)
-    if (nValue == 0)
-        return 0;
-#else
-    if (nValue == 0)
-    {
+    if (nValue != 0) {
+        pEffect->SetCreator(pItem->m_objectId);
+        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_REGENERATE);
+        pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_EQUIPPED |
+                                      (pEffect->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
+        pEffect->SetInteger(0, nValue);
+        pEffect->SetInteger(1, 6000);
+        pEffect->SetInteger(4, pProp->m_type);
+        pCreature->ApplyEffect(pEffect, b, 0);
+    }
+#if !KOTOR1  // K1: a zero value leaks the effect (kept)
+    else {
         delete pEffect;
-        return 0;
     }
 #endif
-
-    pEffect->SetCreator(pItem->m_objectId);
-    pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_REGENERATE);
-    pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_EQUIPPED |
-                                  (pEffect->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
-    pEffect->SetInteger(0, nValue);
-    pEffect->SetInteger(1, 6000);
-    pEffect->SetInteger(4, pProp->m_type);
-    pCreature->ApplyEffect(pEffect, b, 0);
     return 0;
 }
 
@@ -1380,7 +1376,6 @@ int CSWSItemPropertyHandler::RemoveDamageBonus(CSWSItem* pItem, CSWItemProperty*
         nDamageType = pProp->m_subType;
     else
         nDamageType = pProp->m_nParam1Value;
-    int nFlag = 1 << nDamageType;
 
     for (i = pCreature->m_pStats->m_iFirstDamageIncrease;
          i < pCreature->m_effects.m_count; i++)
@@ -1428,7 +1423,7 @@ int CSWSItemPropertyHandler::RemoveDamageBonus(CSWSItem* pItem, CSWItemProperty*
             continue;
         }
 
-        if (pEffect->GetInteger(1) != nFlag)
+        if (pEffect->GetInteger(1) != (1 << nDamageType))
             continue;
 
         if (pProp->m_type >= ITEM_PROPERTY_DAMAGE_BONUS && pProp->m_type <= ITEM_PROPERTY_DAMAGE_BONUS_VS_ALIGNMENT_GROUP) {
@@ -1445,8 +1440,11 @@ int CSWSItemPropertyHandler::RemoveDamageBonus(CSWSItem* pItem, CSWItemProperty*
                     if (pEffect->GetInteger(4) != ALIGNMENT_LIGHT_SIDE)
                         continue;
                 }
+                pCreature->RemoveEffectById(pEffect->m_effectId);
+                break;
             }
-        } else if (pProp->m_type == ITEM_PROPERTY_DAMAGE_BONUS_VS_RACIAL_GROUP) {
+        }
+        if (pProp->m_type == ITEM_PROPERTY_DAMAGE_BONUS_VS_RACIAL_GROUP) {
             if (pEffect->GetInteger(2) != pProp->m_subType)
                 continue;
         }
@@ -1613,10 +1611,10 @@ int CSWSItemPropertyHandler::ApplyAttackBonus(CSWSItem* pItem, CSWItemProperty* 
     switch (a)
     {
     case CSWInventory::SLOT_RIGHTWEAPON: pEffect->SetInteger(1, CSWSEffectListHandler::ATTACK_BONUS_ONHAND);   break;
+    case CSWInventory::SLOT_CWEAPON_B: pEffect->SetInteger(1, CSWSEffectListHandler::ATTACK_BONUS_CWEAPON3); break;
     case CSWInventory::SLOT_LEFTWEAPON: pEffect->SetInteger(1, CSWSEffectListHandler::ATTACK_BONUS_OFFHAND);  break;
     case CSWInventory::SLOT_CWEAPON_L: pEffect->SetInteger(1, CSWSEffectListHandler::ATTACK_BONUS_CWEAPON1); break;
     case CSWInventory::SLOT_CWEAPON_R: pEffect->SetInteger(1, CSWSEffectListHandler::ATTACK_BONUS_CWEAPON2); break;
-    case CSWInventory::SLOT_CWEAPON_B: pEffect->SetInteger(1, CSWSEffectListHandler::ATTACK_BONUS_CWEAPON3); break;
     case CSWInventory::SLOT_HANDS: pEffect->SetInteger(1, CSWSEffectListHandler::ATTACK_BONUS_UNARMED);  break;
     }
 
@@ -1717,8 +1715,11 @@ int CSWSItemPropertyHandler::RemoveAttackBonus(CSWSItem* pItem, CSWItemProperty*
                     if (pEffect->GetInteger(4) != ALIGNMENT_LIGHT_SIDE)
                         continue;
                 }
+                pCreature->RemoveEffectById(pEffect->m_effectId);
+                break;
             }
-        } else if (pProp->m_type == ITEM_PROPERTY_ATTACK_BONUS_VS_RACIAL_GROUP) {
+        }
+        if (pProp->m_type == ITEM_PROPERTY_ATTACK_BONUS_VS_RACIAL_GROUP) {
             if (pEffect->GetInteger(2) != pProp->m_subType)
                 continue;
         }
@@ -2227,39 +2228,36 @@ int CSWSItemPropertyHandler::ApplyACBonus(CSWSItem* pItem, CSWItemProperty* pPro
     C2DA* pCostTable = g_pRules->m_p2DArrays->GetIPRPCostTable(IPRP_COST_TABLE_BONUS);
     int nValue;
     pCostTable->GetINTEntry(pProp->m_costTableValue, CExoString("Value"), &nValue);
-#if KOTOR1  // K1: a zero bonus leaks the effect (kept)
-    if (nValue == 0)
-        return 0;
-#else
-    if (nValue == 0) {
+    if (nValue != 0) {
+        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_AC_INCREASE);
+        pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_EQUIPPED |
+                                      (pEffect->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
+        pEffect->SetCreator(pItem->m_objectId);
+        pEffect->SetInteger(0, g_pRules->GetBaseItem(pItem->m_baseItem)->m_nACEnchant);
+        pEffect->SetInteger(1, nValue);
+        pEffect->SetInteger(5, CSWSEffectListHandler::DAMAGE_FLAG_PHYSICAL);
+        pEffect->SetInteger(2, g_pRules->m_nNumRaces);
+
+        if (pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_ALIGNMENT_GROUP) {
+            switch (pProp->m_subType) {
+            case ALIGNMENT_NEUTRAL:
+            case ALIGNMENT_LIGHT_SIDE:
+            case ALIGNMENT_DARK_SIDE:
+                pEffect->SetInteger(4, pProp->m_subType);
+            }
+        } else if (pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_DAMAGE_TYPE) {
+            pEffect->SetInteger(5, pProp->m_subType);
+        } else if (pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_RACIAL_GROUP) {
+            pEffect->SetInteger(2, pProp->m_subType);
+        }
+
+        pCreature->ApplyEffect(pEffect, b, 0);
+    }
+#if !KOTOR1  // K1: a zero bonus leaks the effect (kept)
+    else {
         delete pEffect;
-        return 0;
     }
 #endif
-
-    pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_AC_INCREASE);
-    pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_EQUIPPED |
-                                  (pEffect->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
-    pEffect->SetCreator(pItem->m_objectId);
-    pEffect->SetInteger(0, g_pRules->GetBaseItem(pItem->m_baseItem)->m_nACEnchant);
-    pEffect->SetInteger(1, nValue);
-    pEffect->SetInteger(5, CSWSEffectListHandler::DAMAGE_FLAG_PHYSICAL);
-    pEffect->SetInteger(2, g_pRules->m_nNumRaces);
-
-    if (pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_ALIGNMENT_GROUP) {
-        switch (pProp->m_subType) {
-        case ALIGNMENT_NEUTRAL:
-        case ALIGNMENT_LIGHT_SIDE:
-        case ALIGNMENT_DARK_SIDE:
-            pEffect->SetInteger(4, pProp->m_subType);
-        }
-    } else if (pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_DAMAGE_TYPE) {
-        pEffect->SetInteger(5, pProp->m_subType);
-    } else if (pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_RACIAL_GROUP) {
-        pEffect->SetInteger(2, pProp->m_subType);
-    }
-
-    pCreature->ApplyEffect(pEffect, b, 0);
     return 0;
 }
 
@@ -2275,34 +2273,39 @@ int CSWSItemPropertyHandler::RemoveACBonus(CSWSItem* pItem, CSWItemProperty* pPr
     int nValue;
     pCostTable->GetINTEntry(pProp->m_costTableValue, CExoString("Value"), &nValue);
 
-    unsigned char nACEnchant = g_pRules->GetBaseItem(pItem->m_baseItem)->m_nACEnchant;
+    int nACEnchant = g_pRules->GetBaseItem(pItem->m_baseItem)->m_nACEnchant;
 
     for (i = pCreature->m_pStats->m_iFirstACIncrease;
          i < pCreature->m_effects.m_count; i++)
     {
         CGameEffect* pEffect = pCreature->m_effects.m_pArray[i];
-        if (pEffect->m_subType > CSWSEffectListHandler::EFFECT_AC_INCREASE)
-            break;
-        if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_AC_INCREASE &&
-            (pEffect->m_durationTypeBits & 7) == CGameEffect::DURATION_TYPE_EQUIPPED &&
-            pEffect->m_creatorId == pItem->m_objectId &&
-            pEffect->GetInteger(0) == nACEnchant &&
-            pEffect->GetInteger(1) == nValue)
-        {
-            if (pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_ALIGNMENT_GROUP) {
-                if (pProp->m_subType >= ALIGNMENT_NEUTRAL && pProp->m_subType <= ALIGNMENT_DARK_SIDE) {
-                    if (pEffect->GetInteger(4) != pProp->m_subType)
+        if (pEffect->m_subType <= CSWSEffectListHandler::EFFECT_AC_INCREASE) {
+            if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_AC_INCREASE &&
+                (pEffect->m_durationTypeBits & 7) == CGameEffect::DURATION_TYPE_EQUIPPED &&
+                pEffect->m_creatorId == pItem->m_objectId &&
+                pEffect->GetInteger(0) == nACEnchant &&
+                pEffect->GetInteger(1) == nValue)
+            {
+                if (pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_ALIGNMENT_GROUP) {
+                    switch (pProp->m_subType) {
+                    case ALIGNMENT_NEUTRAL:
+                    case ALIGNMENT_LIGHT_SIDE:
+                    case ALIGNMENT_DARK_SIDE:
+                        if (pEffect->GetInteger(4) != pProp->m_subType)
+                            continue;
+                    }
+                } else if (pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_RACIAL_GROUP) {
+                    if (pEffect->GetInteger(2) != pProp->m_subType)
+                        continue;
+                } else if (pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_DAMAGE_TYPE) {
+                    if (pEffect->GetInteger(5) != pProp->m_subType)
                         continue;
                 }
-            } else if (pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_RACIAL_GROUP) {
-                if (pEffect->GetInteger(2) != pProp->m_subType)
-                    continue;
-            } else if (pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_DAMAGE_TYPE) {
-                if (pEffect->GetInteger(5) != pProp->m_subType)
-                    continue;
-            }
 
-            pCreature->RemoveEffectById(pEffect->m_effectId);
+                pCreature->RemoveEffectById(pEffect->m_effectId);
+                break;
+            }
+        } else {
             break;
         }
     }

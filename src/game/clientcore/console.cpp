@@ -549,7 +549,8 @@ char* Binarize2DA(char* sArgs) {
 
     int nSaved = 0;
     int nSkipped = 0;
-    for (int i = 0; i < pList->GetCount(); i++) {
+    int i;
+    for (i = 0; i < pList->GetCount(); i++) {
         char szPath[256];
         C2DA c2da(CResRef(pList->GetString(i)->CStr()), 0);
         if (c2da.Load2DArray()) {
@@ -579,10 +580,10 @@ char* Binarize2DA(char* sArgs) {
 // Starts a macro recording, or stops the one already running. An empty argument records to the
 // default macro.
 char* MacroRecord(char* sArgs) {
-    char cFirst = sArgs[0];
+    const char* sName = sArgs[0] ? sArgs : "inputmacro.default";
     if (!g_pAppManager->m_pClientExoApp->GetCaptureEvents()) {
         g_pAppManager->m_pClientExoApp->SetCaptureEvents(
-            CExoString(cFirst ? sArgs : "inputmacro.default"));
+            CExoString(sName));
         return const_cast<char*>("Macro is recording...");
     }
     g_pAppManager->m_pClientExoApp->SetCaptureEvents(CExoString(""));

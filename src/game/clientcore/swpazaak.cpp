@@ -252,7 +252,7 @@ void CPazaakPlayer::FlipPositiveNegative(int val1, int val2)
         if (pCard->m_nCardType == PAZAAK_CARD_NONE)
             break;
         if (pCard->GetCardValue() == val1 || pCard->GetCardValue() == val2) {
-            if (static_cast<unsigned>(pCard->m_nCardType - PAZAAK_CARD_PLUS_MINUS_1) <= 6)
+            if (pCard->m_nCardType >= PAZAAK_CARD_PLUS_MINUS_1 && (m_cardsPlayed + i)->m_nCardType <= PAZAAK_CARD_TIEBREAKER)
                 pCard->m_bIsNegative = (pCard->m_bIsNegative == 0);
             else
                 pCard->m_nValue = -pCard->GetCardValue();
@@ -287,8 +287,10 @@ int CSWPazaak::DetermineWinner()
 #else
     int num1 = m_player.GetNumCardsPlayed();
     int num2 = m_opponent.GetNumCardsPlayed();
-    if (total1 != -1000000 && num2 != 9 && num1 == 9)
-        return WINNER_PLAYER;
+    if (num1 == 9 && num2 != 9) {
+        if (total1 != -1000000)
+            return WINNER_PLAYER;
+    }
     else if (num1 != 9 && num2 == 9 && total2 != -1000000)
         return WINNER_OPPONENT;
     if (total1 > total2)
@@ -297,7 +299,7 @@ int CSWPazaak::DetermineWinner()
         return WINNER_OPPONENT;
     int tie1 = m_player.UsedTieBreaker();
     int tie2 = m_opponent.UsedTieBreaker();
-    if (!tie2 && tie1)
+    if (tie1 && !tie2)
         return WINNER_PLAYER;
     if (!tie1 && tie2)
         return WINNER_OPPONENT;
@@ -314,78 +316,217 @@ int CPazaakPlayer::GetNumCardsPlayed()
     return i;
 }
 
-bool CPazaakPlayer::UsedTieBreaker()
+int CPazaakPlayer::UsedTieBreaker()
 {
     for (int i = 0; i < 9; i++) {
         if (m_cardsPlayed[i].m_nCardType == PAZAAK_CARD_TIEBREAKER)
-            return true;
+            return 1;
     }
-    return false;
+    return 0;
 }
 
 #endif
 
-void CSWPazaak::LoadInitialSideDeck(int deckIndex, CPazaakCard* pSidedeck)
+int CSWPazaak::PlayAITurn(CPazaakPlayer& aiPlayer, CPazaakPlayer& humanPlayer, EAIState state)
 {
-    C2DA twoDA(CResRef("PazaakDecks"), 0);
-    if (!twoDA.Load2DArray())
-        return;
-    CExoString str;
-    int type;
-    if (deckIndex < 0)
-        deckIndex = PazaakRand() % twoDA.m_nRows;
-#if KOTOR1  // K1 accepts only the '-' and '*' prefixes; no F/V/$/T cards
-    for (int i = 0; i < 10; i++) {
-        twoDA.GetCExoStringEntry(deckIndex, i, &str);
-        int second = str[1];
-        type = second - '1';
-        switch (str[0]) {
-        case '-':
-            type = second - ('1' - PAZAAK_CARD_MINUS_1);
-            break;
-        case '*':
-            type = second - ('1' - PAZAAK_CARD_PLUS_MINUS_1);
-            break;
-        }
-        CPazaakCard card;
-        card.m_nCardType = type;
-        pSidedeck[i] = card;
+    int humanTotal = humanPlayer.GetTotal();
+    if (humanTotal >= 21) {
+        humanPlayer.m_bStanding = 1;
+        humanTotal = -1000000;
     }
+    switch (state) {
+    case EAISTATE_START_TURN:
+        if (aiPlayer.m_bStanding != 0)
+            return EAISTATE_START_TURN;
+        aiPlayer.AddGameCard(DrawCard());
+        return EAISTATE_DREW_CARD;
+    case EAISTATE_DREW_CARD: {
+        int aiTotal = aiPlayer.GetTotal();
+        int humanRoundsWon = humanPlayer.m_nRoundsWon;
+        if (humanPlayer.m_bStanding != 0) {
+#if KOTOR1  // K1 has no nine-card stand
+            if (aiTotal > humanTotal && aiTotal < 21) {
 #else
-    for (int i = 0; i < 10; i++) {
-        twoDA.GetCExoStringEntry(deckIndex, i, &str);
-        int second = str[1];
-        type = second - '1';
-        switch (str[0]) {
-        case 'F':
-        case 'f':
-            type = str[1] == '1' ? PAZAAK_CARD_FLIP_2_4 : PAZAAK_CARD_FLIP_3_6;
-            break;
-        case 'V':
-        case 'v':
-            type = PAZAAK_CARD_PLUS_MINUS_1_2;
-            break;
-        case '-':
-            type = second - ('1' - PAZAAK_CARD_MINUS_1);
-            break;
-        case '$':
-            type = PAZAAK_CARD_DOUBLE;
-            break;
-        case '*':
-            type = second - ('1' - PAZAAK_CARD_PLUS_MINUS_1);
-            break;
-        case 'T':
-        case 't':
-            type = PAZAAK_CARD_TIEBREAKER;
-            break;
-        }
-        pSidedeck[i].m_nCardType = type;
-        pSidedeck[i].m_bIsNegative = 0;
-        pSidedeck[i].m_nValue = 0;
-    }
+            if ((aiTotal > humanTotal && aiTotal < 21) || aiPlayer.GetNumCardsPlayed() >= 9) {
 #endif
-    twoDA.Unload2DArray();
+                aiPlayer.m_bStanding = 1;
+                return EAISTATE_STOOD;
+            }
+        }
+        int idx1;
+        int sideTotal1 = FindPotentialSidecardTotal(aiPlayer, &idx1, 1);
+        int idx0 = -1;
+        int sideTotal0 = FindPotentialSidecardTotal(aiPlayer, &idx0, 0);
+#if KOTOR1
+        bool useCard = false;
+        if (sideTotal0 >= 18 && sideTotal0 >= humanTotal &&
+            (sideTotal0 > 19 || (sideTotal0 == 19 && sideTotal1 > 11) || sideTotal1 > 13) &&
+            idx0 >= 0)
+            useCard = true;
+        else if (aiTotal >= 21) {
+            if (humanTotal >= 18 && humanRoundsWon <= 1 && sideTotal0 < humanTotal)
+                return EAISTATE_ENDED_TURN;
+            if (idx0 >= 0)
+                useCard = true;
+        }
+        if (useCard) {
+            CPazaakCard& card = aiPlayer.m_hand[idx0];
+            aiPlayer.AddGameCard(card);
+            CPazaakCard emptyCard;
+            emptyCard.m_nCardType = PAZAAK_CARD_NONE;
+            card = emptyCard;
+            return EAISTATE_PLAYED_SIDE_CARD;
+        }
+#else
+        if (sideTotal0 >= 18 && sideTotal0 >= humanTotal &&
+            (sideTotal0 > 19 || (sideTotal0 == 19 && sideTotal1 > 11) || sideTotal1 > 13) &&
+            idx0 >= 0) {
+            CPazaakCard& card = aiPlayer.m_hand[idx0];
+            if (card.m_nCardType == PAZAAK_CARD_FLIP_2_4)
+                aiPlayer.FlipPositiveNegative(2, 4);
+            else if (card.m_nCardType == PAZAAK_CARD_FLIP_3_6)
+                aiPlayer.FlipPositiveNegative(3, 6);
+            aiPlayer.AddGameCard(card);
+            card.m_nCardType = PAZAAK_CARD_NONE;
+            card.m_bIsNegative = 0;
+            card.m_nValue = 0;
+            idx0 = -1;
+            return EAISTATE_PLAYED_SIDE_CARD;
+        }
+        if (aiTotal >= 21) {
+            if (humanTotal >= 18 && humanRoundsWon <= 1 && sideTotal0 < humanTotal)
+                return EAISTATE_ENDED_TURN;
+            if (idx0 >= 0) {
+                CPazaakCard& card = aiPlayer.m_hand[idx0];
+                if (card.m_nCardType == PAZAAK_CARD_FLIP_2_4)
+                    aiPlayer.FlipPositiveNegative(2, 4);
+                else if (card.m_nCardType == PAZAAK_CARD_FLIP_3_6)
+                    aiPlayer.FlipPositiveNegative(3, 6);
+                aiPlayer.AddGameCard(card);
+                card.m_nCardType = PAZAAK_CARD_NONE;
+                card.m_bIsNegative = 0;
+                card.m_nValue = 0;
+                idx0 = -1;
+                return EAISTATE_PLAYED_SIDE_CARD;
+            }
+        }
+#endif
+    }
+    case EAISTATE_PLAYED_SIDE_CARD: {
+        int total3 = aiPlayer.GetTotal();
+        if (total3 > 20)
+            total3 = -1000000;
+        if (humanPlayer.m_bStanding != 0 && total3 < humanTotal)
+            return EAISTATE_ENDED_TURN;
+        if (total3 >= 18) {
+            aiPlayer.m_bStanding = 1;
+            return EAISTATE_STOOD;
+        }
+        int idx2 = -1;
+        int sideTotal2 = FindPotentialSidecardTotal(aiPlayer, &idx2, 1);
+        if (sideTotal2 > 15) {
+            aiPlayer.m_bStanding = 1;
+            return EAISTATE_STOOD;
+        }
+        return EAISTATE_ENDED_TURN;
+    }
+    // EAISTATE_STOOD and EAISTATE_ENDED_TURN go straight back to EAISTATE_START_TURN; only an
+    // out-of-range state returns EAISTATE_ENDED_TURN, which is why the switch keeps its default.
+    case EAISTATE_STOOD:
+    case EAISTATE_ENDED_TURN:
+        return EAISTATE_START_TURN;
+    default:
+        return EAISTATE_ENDED_TURN;
+    }
 }
+
+static inline int PzType(CPazaakCard& c) { return c.m_nCardType; }
+int CSWPazaak::FindPotentialSidecardTotal(CPazaakPlayer& player, int* pOutTotal, int nTarget)
+{
+    int j;
+    int total = player.GetTotal();
+    int bestTotal = (total > 20) ? -1000000 : total;
+    int bestFlag = 0;
+    int found = 0;
+    int bestIdx = -1;
+    for (int i = 0; i < 4; i++) {
+        CPazaakCard& card = player.m_hand[i];
+        for (j = 2; j != 0; j--) {
+            int newTotal;
+            int flip = 0;
+            int type = card.m_nCardType;
+#if KOTOR1  // K1 tries only the +/- cards (12..17) both ways
+            if (type >= PAZAAK_CARD_PLUS_MINUS_1 && PzType(card) < PAZAAK_CARD_MAIN_1) {
+                flip = (j == 2);
+                card.m_bIsNegative = flip;
+            } else {
+                j = 1;
+            }
+            newTotal = total + card.GetCardValue();
+#else
+            switch (type) {
+            case PAZAAK_CARD_DOUBLE:
+                newTotal = FindPotentialDoubleTotal(player, i);
+                j = 1;
+                break;
+            case PAZAAK_CARD_FLIP_2_4:
+            case PAZAAK_CARD_FLIP_3_6:
+                newTotal = FindPotentialFlipTotal(player, i);
+                j = 1;
+                break;
+            case PAZAAK_CARD_PLUS_MINUS_1_2:
+                newTotal = FindPotentialChangeTotal(player, i, flip, nTarget);
+                bestFlag = flip;   // unconditional, even when this card is not taken
+                j = 1;
+                break;
+            default:
+                if (PzType(card) >= PAZAAK_CARD_PLUS_MINUS_1 && PzType(card) < PAZAAK_CARD_DOUBLE) {
+                    flip = (j == 2);
+                    card.m_bIsNegative = flip;
+                } else {
+                    j = 1;
+                }
+                newTotal = total + card.GetCardValue();
+                break;
+            }
+#endif
+            if (newTotal > 20)
+                newTotal = -1000000;
+            bool take = (!nTarget && newTotal > bestTotal);
+            if (!take) {
+                if (nTarget != 0)
+#if KOTOR1  // K1: a busted current total is never the bar to go under
+                    take = (newTotal < bestTotal && newTotal > -1000000);
+#else
+                    take = ((newTotal < bestTotal || bestTotal == -1000000) && newTotal > -1000000);
+#endif
+                if (!take)
+                    take = (found && newTotal == bestTotal);
+            }
+            if (take) {
+                found = (static_cast<unsigned>(card.m_nCardType - PAZAAK_CARD_PLUS_MINUS_1) < 6);
+                bestFlag = flip;
+                bestIdx = i;
+                bestTotal = newTotal;
+            }
+        }
+    }
+#if KOTOR1
+    if (bestIdx >= 0) {
+#else
+    if (!(bestIdx < 0)) {
+#endif
+        *pOutTotal = bestIdx;
+#if KOTOR1  // K1: the sign is written back whatever the card type
+        player.m_hand[bestIdx].m_bIsNegative = bestFlag;
+#else
+        if ((PzType(player.m_hand[bestIdx]) >= PAZAAK_CARD_PLUS_MINUS_1 && PzType(player.m_hand[bestIdx]) < PAZAAK_CARD_TIEBREAKER) || PzType(player.m_hand[bestIdx]) == PAZAAK_CARD_TIEBREAKER || PzType(player.m_hand[bestIdx]) == PAZAAK_CARD_PLUS_MINUS_1_2)
+            player.m_hand[bestIdx].m_bIsNegative = bestFlag;
+#endif
+    }
+    return bestTotal;
+}
+
 
 #if !KOTOR1  // K2-only: K1 has no double / flip / value-change side cards
 int CSWPazaak::FindPotentialDoubleTotal(CPazaakPlayer& player, int nTarget)
@@ -460,174 +601,65 @@ int CSWPazaak::FindPotentialChangeTotal(CPazaakPlayer& player, int nTarget, int&
 
 #endif
 
-int CSWPazaak::FindPotentialSidecardTotal(CPazaakPlayer& player, int* pOutTotal, int nTarget)
-{
-    int j;
-    int total = player.GetTotal();
-    int bestTotal = (total > 20) ? -1000000 : total;
-    int found = 0;
-    int bestFlag = 0;
-    int bestIdx = -1;
-    for (int i = 0; i < 4; i++) {
-        CPazaakCard& card = player.m_hand[i];
-        for (j = 2; j != 0; j--) {
-            int newTotal;
-            int flip = 0;
-            int type = card.m_nCardType;
-#if KOTOR1  // K1 tries only the +/- cards (12..17) both ways
-            // EFFECTIVE: the image keeps this range test as two signed compares in most of its
-            // unrolled trips (jump-threaded into GetCardValue's sign test), ours folds it to one
-            // unsigned range test; same program (PARKED v2674).
-            if (type >= PAZAAK_CARD_PLUS_MINUS_1 && type < PAZAAK_CARD_MAIN_1) {
-                flip = (j == 2);
-                card.m_bIsNegative = flip;
-                newTotal = total + card.GetCardValue();
-            } else {
-                newTotal = total + card.GetCardValue();
-                j = 1;
-            }
-#else
-            if (static_cast<unsigned>(type - PAZAAK_CARD_FLIP_2_4) < 2) {
-                newTotal = FindPotentialFlipTotal(player, i);
-                j = 1;
-            } else if (type != PAZAAK_CARD_PLUS_MINUS_1_2) {
-                if (type == PAZAAK_CARD_DOUBLE) {
-                    newTotal = FindPotentialDoubleTotal(player, i);
-                    j = 1;
-                } else if (type >= PAZAAK_CARD_PLUS_MINUS_1 && type < PAZAAK_CARD_DOUBLE) {
-                    flip = (j == 2);
-                    card.m_bIsNegative = flip;
-                    newTotal = total + card.GetCardValue();
-                } else {
-                    newTotal = total + card.GetCardValue();
-                    j = 1;
-                }
-            } else {
-                newTotal = FindPotentialChangeTotal(player, i, flip, nTarget);
-                bestFlag = flip;   // unconditional, even when this card is not taken
-                j = 1;
-            }
-#endif
-            if (newTotal > 20)
-                newTotal = -1000000;
-            bool take = (newTotal > bestTotal && nTarget == 0);
-            if (!take && nTarget != 0)
-#if KOTOR1  // K1: a busted current total is never the bar to go under
-                take = (newTotal < bestTotal && newTotal > -1000000);
-#else
-                take = ((newTotal < bestTotal || bestTotal == -1000000) && newTotal > -1000000);
-#endif
-            if (!take)
-                take = (found && newTotal == bestTotal);
-            if (take) {
-                found = (static_cast<unsigned>(card.m_nCardType - PAZAAK_CARD_PLUS_MINUS_1) < 6);
-                bestFlag = flip;
-                bestIdx = i;
-                bestTotal = newTotal;
-            }
-        }
-    }
-    if (bestIdx >= 0) {
-        *pOutTotal = bestIdx;
-#if KOTOR1  // K1: the sign is written back whatever the card type
-        player.m_hand[bestIdx].m_bIsNegative = bestFlag;
-#else
-        int type = player.m_hand[bestIdx].m_nCardType;
-        if (type == PAZAAK_CARD_TIEBREAKER || type == PAZAAK_CARD_PLUS_MINUS_1_2 ||
-            (type >= PAZAAK_CARD_PLUS_MINUS_1 && type < PAZAAK_CARD_TIEBREAKER))
-            player.m_hand[bestIdx].m_bIsNegative = bestFlag;
-#endif
-    }
-    return bestTotal;
-}
 
-int CSWPazaak::PlayAITurn(CPazaakPlayer& aiPlayer, CPazaakPlayer& humanPlayer, EAIState state)
+void CSWPazaak::LoadInitialSideDeck(int deckIndex, CPazaakCard* pSidedeck)
 {
-    int humanTotal = humanPlayer.GetTotal();
-    if (humanTotal >= 21) {
-        humanPlayer.m_bStanding = 1;
-        humanTotal = -1000000;
+    C2DA twoDA(CResRef("PazaakDecks"), 0);
+    if (!twoDA.Load2DArray())
+        return;
+    CExoString str;
+    int type;
+    if (deckIndex < 0)
+        deckIndex = PazaakRand() % twoDA.m_nRows;
+#if KOTOR1  // K1 accepts only the '-' and '*' prefixes; no F/V/$/T cards
+    for (int i = 0; i < 10; i++) {
+        twoDA.GetCExoStringEntry(deckIndex, i, &str);
+        int second = str[1];
+        type = second - '1';
+        switch (str[0]) {
+        case '-':
+            type = second - ('1' - PAZAAK_CARD_MINUS_1);
+            break;
+        case '*':
+            type = second - ('1' - PAZAAK_CARD_PLUS_MINUS_1);
+            break;
+        }
+        CPazaakCard card;
+        card.m_nCardType = type;
+        pSidedeck[i] = card;
     }
-    switch (state) {
-    case EAISTATE_START_TURN:
-        if (aiPlayer.m_bStanding != 0)
-            return EAISTATE_START_TURN;
-        aiPlayer.AddGameCard(DrawCard());
-        return EAISTATE_DREW_CARD;
-    case EAISTATE_DREW_CARD: {
-        int aiTotal = aiPlayer.GetTotal();
-        int humanRoundsWon = humanPlayer.m_nRoundsWon;
-        if (humanPlayer.m_bStanding != 0) {
-#if KOTOR1  // K1 has no nine-card stand
-            if (aiTotal > humanTotal && aiTotal < 21) {
 #else
-            if ((aiTotal > humanTotal && aiTotal < 21) || aiPlayer.GetNumCardsPlayed() >= 9) {
-#endif
-                aiPlayer.m_bStanding = 1;
-                return EAISTATE_STOOD;
-            }
+    for (int i = 0; i < 10; i++) {
+        twoDA.GetCExoStringEntry(deckIndex, i, &str);
+        int second = str[1];
+        type = second - '1';
+        switch (str[0]) {
+        case 'F':
+        case 'f':
+            type = str[1] == '1' ? PAZAAK_CARD_FLIP_2_4 : PAZAAK_CARD_FLIP_3_6;
+            break;
+        case 'V':
+        case 'v':
+            type = PAZAAK_CARD_PLUS_MINUS_1_2;
+            break;
+        case '-':
+            type = second - ('1' - PAZAAK_CARD_MINUS_1);
+            break;
+        case '$':
+            type = PAZAAK_CARD_DOUBLE;
+            break;
+        case '*':
+            type = second - ('1' - PAZAAK_CARD_PLUS_MINUS_1);
+            break;
+        case 'T':
+        case 't':
+            type = PAZAAK_CARD_TIEBREAKER;
+            break;
         }
-        int idx1;
-        int sideTotal1 = FindPotentialSidecardTotal(aiPlayer, &idx1, 1);
-        int idx0 = -1;
-        int sideTotal0 = FindPotentialSidecardTotal(aiPlayer, &idx0, 0);
-        bool useCard = false;
-        if (sideTotal0 >= 18 && sideTotal0 >= humanTotal &&
-            (sideTotal0 > 19 || sideTotal1 > 13 || (sideTotal0 == 19 && sideTotal1 > 11)) &&
-            idx0 >= 0)
-            useCard = true;
-        if (!(aiTotal < 21)) {
-            if (humanTotal >= 18 && humanRoundsWon <= 1 && sideTotal0 < humanTotal)
-                return EAISTATE_ENDED_TURN;
-            if (idx0 >= 0)
-                useCard = true;
-        }
-        if (useCard) {
-            CPazaakCard& card = aiPlayer.m_hand[idx0];
-#if !KOTOR1
-            if (card.m_nCardType == PAZAAK_CARD_FLIP_2_4)
-                aiPlayer.FlipPositiveNegative(2, 4);
-            else if (card.m_nCardType == PAZAAK_CARD_FLIP_3_6)
-                aiPlayer.FlipPositiveNegative(3, 6);
-#endif
-            aiPlayer.AddGameCard(card);
-#if KOTOR1
-            CPazaakCard emptyCard;
-            emptyCard.m_nCardType = PAZAAK_CARD_NONE;
-            card = emptyCard;
-#else
-            card.m_nCardType = PAZAAK_CARD_NONE;
-            card.m_bIsNegative = 0;
-            card.m_nValue = 0;
-#endif
-            return EAISTATE_PLAYED_SIDE_CARD;
-        }
+        pSidedeck[i].m_nCardType = type;
+        pSidedeck[i].m_bIsNegative = 0;
+        pSidedeck[i].m_nValue = 0;
     }
-    case EAISTATE_PLAYED_SIDE_CARD: {
-        int total3 = aiPlayer.GetTotal();
-        if (total3 > 20)
-            total3 = -1000000;
-        if (humanPlayer.m_bStanding != 0 && total3 < humanTotal)
-            return EAISTATE_ENDED_TURN;
-        if (total3 >= 18) {
-            aiPlayer.m_bStanding = 1;
-            return EAISTATE_STOOD;
-        }
-        int idx2 = -1;
-        int sideTotal2 = FindPotentialSidecardTotal(aiPlayer, &idx2, 1);
-        if (sideTotal2 > 15) {
-            aiPlayer.m_bStanding = 1;
-            return EAISTATE_STOOD;
-        }
-        return EAISTATE_ENDED_TURN;
-    }
-    // EAISTATE_STOOD and EAISTATE_ENDED_TURN fall straight through to EAISTATE_START_TURN; only an
-    // out-of-range state returns EAISTATE_ENDED_TURN, which is why the switch keeps its default.
-    case EAISTATE_STOOD:
-    case EAISTATE_ENDED_TURN:
-        break;
-    default:
-        return EAISTATE_ENDED_TURN;
-    }
-    return EAISTATE_START_TURN;
+#endif
+    twoDA.Unload2DArray();
 }

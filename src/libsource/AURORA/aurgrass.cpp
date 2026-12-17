@@ -295,6 +295,116 @@ extern char cStandardVP[];
 extern char szStandardVPARB[];
 extern unsigned int* cStandardVPDeclaration;
 
+extern int quaternionidentityoptimization;
+extern int enablelightmap;
+extern void AurTextureSetModeStatic();
+extern void AurTextureSetModeDynamic();
+extern CAurTexture* AurTextureGetReference(char* sName, char* sExtension);
+extern Vector VectorMin(Vector a, Vector b);
+extern Vector VectorMax(Vector a, Vector b);
+
+// Rotate v into world space by q, with the identity-quaternion fast path.
+static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v, const Quaternion& q)
+{
+    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+        return v;
+    float x = q.x, y = q.y, z = q.z, w = q.w;
+    float xx = x * x, yy = y * y, zz = z * z;
+    float xy = x * y, xz = x * z, wx = x * w;
+    float yz = y * z, wy = y * w;
+    float wz = z * w;
+    return Vector((1.0f - ((yy + zz) + (yy + zz))) * v.x + ((xy - wz) + (xy - wz)) * v.y + ((xz + wy) + (xz + wy)) * v.z, ((xy + wz) + (xy + wz)) * v.x + (1.0f - ((xx + zz) + (xx + zz))) * v.y + ((yz - wx) + (yz - wx)) * v.z, ((xz - wy) + (xz - wy)) * v.x + ((yz + wx) + (yz + wx)) * v.y + (1.0f - ((xx + yy) + (xx + yy))) * v.z);
+}
+
+// Append the grass blades for one walkmesh face and fold the triangle into the bin bounds.
+void CAurTriangleBin::AddTriangle(const MaxFace& face, PartTriMesh* pMesh, MdlNodeTriMesh* pNode)
+{
+    static Vector v0, v1, v2;
+
+    float* pv = pNode->m_paVertices;
+
+    if (m_nMaterial == -1) {
+        m_nMaterial = face.m_nMaterial;
+        AurTextureSetModeStatic();
+        m_pTexture = AurTextureGetReference(g_GrassInfo[m_nMaterial].m_sName, 0);
+        AurTextureSetModeDynamic();
+    }
+
+    // Per-scalar staging: the three components are copied independently.
+    float* pf0 = &pv[static_cast<short>(face.m_anVertIndices[0]) * 3];
+    v0.x = pf0[0]; v0.y = pf0[1]; v0.z = pf0[2];
+    float* pf1 = &pv[static_cast<short>(face.m_anVertIndices[1]) * 3];
+    v1.x = pf1[0]; v1.y = pf1[1]; v1.z = pf1[2];
+    float* pf2 = &pv[static_cast<short>(face.m_anVertIndices[2]) * 3];
+    v2.x = pf2[0]; v2.y = pf2[1]; v2.z = pf2[2];
+
+    Vector vTranslation;
+    Quaternion qLocal(1.0f, 0.0f, 0.0f, 0.0f);
+    pMesh->GetWorld(vTranslation, qLocal);
+
+    Vector r0 = RotateVector(v0, qLocal);
+    r0.x += vTranslation.x;
+    r0.y += vTranslation.y;
+    r0.z += vTranslation.z;
+    v0 = r0;
+
+    Vector r1 = RotateVector(v1, qLocal);
+    r1.x += vTranslation.x;
+    r1.y += vTranslation.y;
+    r1.z += vTranslation.z;
+    v1 = r1;
+
+    Vector r2 = RotateVector(v2, qLocal);
+    r2.x += vTranslation.x;
+    r2.y += vTranslation.y;
+    r2.z += vTranslation.z;
+    v2 = r2;
+
+    Vector e1 = v1 - v0;
+    Vector e2 = v2 - v1;
+    float fMag = magnitude(Vector(e1.y * e2.z - e1.z * e2.y,
+                                  e1.z * e2.x - e1.x * e2.z,
+                                  e1.x * e2.y - e1.y * e2.x));
+    int nCount = static_cast<int>(fMag * 0.5f * g_GrassInfo[face.m_nMaterial].m_fDensity);
+    if (nCount == 0)
+        return;
+
+    if (pNode->m_bHasLightmap && enablelightmap)
+        m_nFlags |= kGrassLightmapped;
+    else if (pMesh->m_bHasColorPool && !(m_nFlags & kGrassLightmapped))
+        m_nFlags |= kGrassVertexColors;
+
+    List<float> data;
+    data.Add(v0.x);
+    data.Add(v0.y);
+    data.Add(v0.z);
+    data.Add(v1.x);
+    data.Add(v1.y);
+    data.Add(v1.z);
+    data.Add(v2.x);
+    data.Add(v2.y);
+    data.Add(v2.z);
+
+    CAurTriangleListElem elem(data, const_cast<MaxFace*>(&face), pMesh, nCount);
+    m_elements.Add(elem);
+
+    m_nTotalTriangles += nCount;
+
+    if (!(m_nFlags & kGrassBoundsSeeded)) {
+        m_vMin = v0;
+        m_vMax = v0;
+        m_nFlags |= kGrassBoundsSeeded;
+    } else {
+        m_vMin = VectorMin(m_vMin, v0);
+        m_vMax = VectorMax(m_vMax, v0);
+    }
+    m_vMin = VectorMin(m_vMin, v1);
+    m_vMax = VectorMax(m_vMax, v1);
+    m_vMin = VectorMin(m_vMin, v2);
+    m_vMax = VectorMax(m_vMax, v2);
+    m_vCenter = (m_vMin + m_vMax) * 0.5f;
+}
+
 #if KOTOR1
 // K1: the grass row's own colour triples feed ambient/diffuse (no emission), and one
 // DrawLightmappedGrass covers the whole bin.
@@ -388,14 +498,14 @@ void CAurTriangleBin::RenderGrassPolys(int nMaterial, const Vector& vCamera, Win
             s_useAlphaTestShader = true;
             int nStart = 0;
             for (int64_t i = 0; i < m_texCounts.m_count; i++) {
-                GLRender::pfuncEnablePixelShaders(GLRender::kPSLightmap, m_pTexture.m_pObject,
+                GLRender::EnablePixelShaders(GLRender::kPSLightmap, m_pTexture.m_pObject,
                                                   m_textureRefs.m_pData[i].m_pObject, 0, 0);
                 GLRender::DrawLightmappedGrass(m_pGrassVerts, 12, &m_nVertexBytes, nNormalStride,
                                                nStart, m_texCounts.m_pData[i]);
                 nStart += m_texCounts.m_pData[i] * 4;
             }
             s_useAlphaTestShader = false;
-            GLRender::pfuncEnablePixelShaders(GLRender::kPSNone, 0, 0, 0, 0);
+            GLRender::EnablePixelShaders(GLRender::kPSNone, 0, 0, 0, 0);
 
             GLRender::ActivateTextureStage(1);
             GLRender::DisableClientState(Aurora::kClientStateTexCoord);
@@ -413,8 +523,8 @@ void CAurTriangleBin::RenderGrassPolys(int nMaterial, const Vector& vCamera, Win
             m_pTexture.m_pObject->Bind();
             ASLgl::glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
 
-            int i = 0;
             int nStart = 0;
+            int i = 0;
             while (i < m_texCounts.m_count)
             {
                 GLRender::SetActiveTexture(1);
@@ -447,11 +557,11 @@ void CAurTriangleBin::RenderGrassPolys(int nMaterial, const Vector& vCamera, Win
     {
 #ifdef K2_FIX_ENGINE_BUGS
         s_useAlphaTestShader = true;
-        GLRender::pfuncEnablePixelShaders(GLRender::kPSDefault, m_pTexture.m_pObject, 0, 0, 0);
+        GLRender::EnablePixelShaders(GLRender::kPSDefault, m_pTexture.m_pObject, 0, 0, 0);
         GLRender::DrawLightmappedGrass(m_pGrassVerts, 12, &m_nVertexBytes, nNormalStride, 0,
                                        m_nTotalTriangles);
         s_useAlphaTestShader = false;
-        GLRender::pfuncEnablePixelShaders(GLRender::kPSNone, 0, 0, 0, 0);
+        GLRender::EnablePixelShaders(GLRender::kPSNone, 0, 0, 0, 0);
 #else
         GLRender::DrawLightmappedGrass(&m_nX48, 12, &m_nVertexBytes, nNormalStride, 0,
                                        m_nTotalTriangles);
@@ -538,17 +648,17 @@ void CAurTriangleBin::RenderGrassPolys(int nMaterial, const Vector& vCamera, Win
             GLRender::ActivateTextureStage(0);
 
             bool bNoForceSight = (g_ForceSight == 0);
-            int i = 0;
             int nStart = 0;
+            int i = 0;
             while (i < m_texCounts.m_count)
             {
                 CAurTexture* pRef = m_textureRefs.m_pData[i].m_pObject;
                 if (!bNoForceSight) {
-                    GLRender::pfuncEnablePixelShaders(GLRender::kPSDesatLM, m_pTexture.m_pObject, pRef, 0, 0);
+                    GLRender::EnablePixelShaders(GLRender::kPSDesatLM, m_pTexture.m_pObject, pRef, 0, 0);
                     float afSightTint[4] = { 0.0f, 0.0f, 0.0f, 0.75f };
                     ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, afSightTint);
                 } else {
-                    GLRender::pfuncEnablePixelShaders(GLRender::kPSLightmap, m_pTexture.m_pObject, pRef, 0, 0);
+                    GLRender::EnablePixelShaders(GLRender::kPSLightmap, m_pTexture.m_pObject, pRef, 0, 0);
                 }
                 GLRender::DrawLightmappedGrass(m_pGrassVerts, 12, &m_nVertexBytes, nNormalStride,
                                                nStart, m_texCounts.m_pData[i]);
@@ -557,7 +667,7 @@ void CAurTriangleBin::RenderGrassPolys(int nMaterial, const Vector& vCamera, Win
                 bNoForceSight = (g_ForceSight == 0);
             }
 
-            GLRender::pfuncEnablePixelShaders(bNoForceSight ? GLRender::kPSNone : GLRender::kPSDesatOff, 0, 0, 0, 0);
+            GLRender::EnablePixelShaders(bNoForceSight ? GLRender::kPSNone : GLRender::kPSDesatOff, 0, 0, 0, 0);
 
             GLRender::ActivateTextureStage(1);
             GLRender::DisableClientState(Aurora::kClientStateTexCoord);
@@ -575,8 +685,8 @@ void CAurTriangleBin::RenderGrassPolys(int nMaterial, const Vector& vCamera, Win
             m_pTexture.m_pObject->Bind();
             ASLgl::glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
 
-            int i = 0;
             int nStart = 0;
+            int i = 0;
             while (i < m_texCounts.m_count)
             {
                 GLRender::SetActiveTexture(1);
@@ -607,7 +717,7 @@ void CAurTriangleBin::RenderGrassPolys(int nMaterial, const Vector& vCamera, Win
     }
     else
     {
-        GLRender::pfuncEnablePixelShaders(GLRender::kPSDefault, m_pTexture.m_pObject, 0, 0, 0);
+        GLRender::EnablePixelShaders(GLRender::kPSDefault, m_pTexture.m_pObject, 0, 0, 0);
         GLRender::Enable(Aurora::kCapVertexProgram);
 
         static VertexProgram* pGrassVP =
@@ -626,7 +736,7 @@ void CAurTriangleBin::RenderGrassPolys(int nMaterial, const Vector& vCamera, Win
                                           g_GrassInfo.m_pData[nMaterial].m_vEmissive.z, 1.0f);
 
         if (g_ForceSight) {
-            GLRender::pfuncEnablePixelShaders(GLRender::kPSDesat, m_pTexture.m_pObject, 0, 0, 0);
+            GLRender::EnablePixelShaders(GLRender::kPSDesat, m_pTexture.m_pObject, 0, 0, 0);
             float afSight[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
             ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, afSight);
         }
@@ -635,7 +745,7 @@ void CAurTriangleBin::RenderGrassPolys(int nMaterial, const Vector& vCamera, Win
                                        m_nTotalTriangles);
 
         if (g_ForceSight)
-            GLRender::pfuncEnablePixelShaders(GLRender::kPSDesatOff, 0, 0, 0, 0);
+            GLRender::EnablePixelShaders(GLRender::kPSDesatOff, 0, 0, 0, 0);
     }
 
 #if !KOTOR1  // K1 keeps no draw counters
@@ -643,188 +753,6 @@ void CAurTriangleBin::RenderGrassPolys(int nMaterial, const Vector& vCamera, Win
 #endif
 }
 #endif  // KOTOR1
-
-void CAurTriangleBin::UpdateGrassForWind(WindManager* pWind)
-{
-    if (!(m_nFlags & kGrassPolysBuilt))
-        return;
-    if (enablegrasswind == 0)
-        return;
-    if (!currentscene->IsAnimating())
-        return;
-
-    float fDelta = DeltaT;
-    if (fDelta > 0.1f)
-        fDelta = 0.1f;
-
-    static Vector vSpringDist;
-    static Vector vForceDirection;
-    static Vector vWind;
-    static Vector vPoint;
-    static Vector vMiddle;
-
-    float fWindScale = magnitude(pWind->m_vWind);
-    fWindScale = (fWindScale > 5.0f) ? 5.0f / fWindScale : 1.0f;
-
-#if KOTOR1 // K1: the spring factor is recomputed per moved blade, stiffness re-read each time
-    float fQuadSize = g_GrassInfo[m_nMaterial].m_fQuadSize;
-#else
-    float fSpring = fDelta * g_GrassInfo[m_nMaterial].m_fQuadSize * grassstiffness;
-#endif
-
-    unsigned int nPos = 0;
-    int64_t n = 0;
-    while (n < m_nTotalTriangles)
-    {
-        Vector vA = reinterpret_cast<Vector*>(m_pGrassCursor)[nPos];
-        Vector vB = reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 1];
-
-        vMiddle.x = (vA.x + vB.x) * 0.5f;
-        vMiddle.y = (vA.y + vB.y) * 0.5f;
-        vMiddle.z = vA.z;
-
-        vWind = pWind->GetGlobalWindNoPoint(vMiddle, 1.0f) * fWindScale;
-        vPoint = pWind->GetGlobalPointWind(vMiddle, fDelta);
-
-        Vector vC = reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 3];
-
-        vSpringDist.x = vA.x - vC.x;
-        vSpringDist.y = vA.y - vC.y;
-        vSpringDist.z = 0.0f;
-
-        vForceDirection = vWind + vSpringDist + vPoint;
-
-        if (!vForceDirection.IsZero())
-        {
-#if KOTOR1
-            float fNewX = vC.x + fDelta * vForceDirection.x * fQuadSize * grassstiffness;
-            float fNewY = vC.y + fDelta * vForceDirection.y * fQuadSize * grassstiffness;
-#else
-            float fNewX = vC.x + fSpring * vForceDirection.x;
-            float fNewY = vC.y + fSpring * vForceDirection.y;
-#endif
-
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 3].x = fNewX;
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 3].y = fNewY;
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 2].x = vB.x + (fNewX - vA.x);
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 2].y = vB.y + (fNewY - vA.y);
-        }
-
-        nPos += 4;
-        n++;
-    }
-}
-
-
-extern int quaternionidentityoptimization;
-extern int enablelightmap;
-extern void AurTextureSetModeStatic();
-extern void AurTextureSetModeDynamic();
-extern CAurTexture* AurTextureGetReference(char* sName, char* sExtension);
-extern Vector VectorMin(Vector a, Vector b);
-extern Vector VectorMax(Vector a, Vector b);
-
-// Rotate v into world space by q, with the identity-quaternion fast path.
-static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v, const Quaternion& q)
-{
-    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
-        return v;
-    float x = q.x, y = q.y, z = q.z, w = q.w;
-    float xx = x * x, yy = y * y, zz = z * z;
-    float xy = x * y, xz = x * z, wx = x * w;
-    float yz = y * z, wy = y * w;
-    float wz = z * w;
-    return Vector((1.0f - ((yy + zz) + (yy + zz))) * v.x + ((xy - wz) + (xy - wz)) * v.y + ((xz + wy) + (xz + wy)) * v.z, ((xy + wz) + (xy + wz)) * v.x + (1.0f - ((xx + zz) + (xx + zz))) * v.y + ((yz - wx) + (yz - wx)) * v.z, ((xz - wy) + (xz - wy)) * v.x + ((yz + wx) + (yz + wx)) * v.y + (1.0f - ((xx + yy) + (xx + yy))) * v.z);
-}
-
-// Append the grass blades for one walkmesh face and fold the triangle into the bin bounds.
-void CAurTriangleBin::AddTriangle(const MaxFace& face, PartTriMesh* pMesh, MdlNodeTriMesh* pNode)
-{
-    static Vector v0, v1, v2;
-
-    float* pv = pNode->m_paVertices;
-
-    if (m_nMaterial == -1) {
-        m_nMaterial = face.m_nMaterial;
-        AurTextureSetModeStatic();
-        m_pTexture = AurTextureGetReference(g_GrassInfo[m_nMaterial].m_sName, 0);
-        AurTextureSetModeDynamic();
-    }
-
-    // Per-scalar staging: the three components are copied independently.
-    float* pf0 = &pv[static_cast<short>(face.m_anVertIndices[0]) * 3];
-    v0.x = pf0[0]; v0.y = pf0[1]; v0.z = pf0[2];
-    float* pf1 = &pv[static_cast<short>(face.m_anVertIndices[1]) * 3];
-    v1.x = pf1[0]; v1.y = pf1[1]; v1.z = pf1[2];
-    float* pf2 = &pv[static_cast<short>(face.m_anVertIndices[2]) * 3];
-    v2.x = pf2[0]; v2.y = pf2[1]; v2.z = pf2[2];
-
-    Vector vTranslation;
-    Quaternion qLocal(1.0f, 0.0f, 0.0f, 0.0f);
-    pMesh->GetWorld(vTranslation, qLocal);
-
-    Vector r0 = RotateVector(v0, qLocal);
-    r0.x += vTranslation.x;
-    r0.y += vTranslation.y;
-    r0.z += vTranslation.z;
-    v0 = r0;
-
-    Vector r1 = RotateVector(v1, qLocal);
-    r1.x += vTranslation.x;
-    r1.y += vTranslation.y;
-    r1.z += vTranslation.z;
-    v1 = r1;
-
-    Vector r2 = RotateVector(v2, qLocal);
-    r2.z += vTranslation.z;
-    r2.y += vTranslation.y;
-    r2.x += vTranslation.x;
-    v2 = r2;
-
-    Vector e1 = v1 - v0;
-    Vector e2 = v2 - v1;
-    float fMag = magnitude(Vector(e1.y * e2.z - e1.z * e2.y,
-                                  e1.z * e2.x - e1.x * e2.z,
-                                  e1.x * e2.y - e1.y * e2.x));
-    int nCount = static_cast<int>(fMag * 0.5f * g_GrassInfo[face.m_nMaterial].m_fDensity);
-    if (nCount == 0)
-        return;
-
-    if (pNode->m_bHasLightmap && enablelightmap)
-        m_nFlags |= kGrassLightmapped;
-    if (pMesh->m_bHasColorPool && !(m_nFlags & kGrassLightmapped))
-        m_nFlags |= kGrassVertexColors;
-
-    List<float> data;
-    data.Add(v0.x);
-    data.Add(v0.y);
-    data.Add(v0.z);
-    data.Add(v1.x);
-    data.Add(v1.y);
-    data.Add(v1.z);
-    data.Add(v2.x);
-    data.Add(v2.y);
-    data.Add(v2.z);
-
-    CAurTriangleListElem elem(data, const_cast<MaxFace*>(&face), pMesh, nCount);
-    m_elements.Add(elem);
-
-    m_nTotalTriangles += nCount;
-
-    if (!(m_nFlags & kGrassBoundsSeeded)) {
-        m_vMin = v0;
-        m_vMax = v0;
-        m_nFlags |= kGrassBoundsSeeded;
-    } else {
-        m_vMin = VectorMin(m_vMin, v0);
-        m_vMax = VectorMax(m_vMax, v0);
-    }
-    m_vMin = VectorMin(m_vMin, v1);
-    m_vMax = VectorMax(m_vMax, v1);
-    m_vMin = VectorMin(m_vMin, v2);
-    m_vMax = VectorMax(m_vMax, v2);
-    m_vCenter = (m_vMin + m_vMax) * 0.5f;
-}
 
 #include "port/crtapi.h"
 
@@ -1071,6 +999,74 @@ void CAurTriangleBin::CreateArrays()
     m_nFlags |= kGrassPolysBuilt;
 }
 
+void CAurTriangleBin::UpdateGrassForWind(WindManager* pWind)
+{
+    if (!(m_nFlags & kGrassPolysBuilt))
+        return;
+    if (enablegrasswind == 0)
+        return;
+    if (!currentscene->IsAnimating())
+        return;
+
+    float fDelta = DeltaT;
+    if (fDelta > 0.1f)
+        fDelta = 0.1f;
+
+    static Vector vSpringDist;
+    static Vector vForceDirection;
+    static Vector vWind;
+    static Vector vPoint;
+    static Vector vMiddle;
+
+    float fWindScale = magnitude(pWind->m_vWind);
+    fWindScale = (fWindScale > 5.0f) ? 5.0f / fWindScale : 1.0f;
+
+#if KOTOR1 // K1: the spring factor is recomputed per moved blade, stiffness re-read each time
+    float fQuadSize = g_GrassInfo[m_nMaterial].m_fQuadSize;
+#else
+    float fSpring = fDelta * g_GrassInfo[m_nMaterial].m_fQuadSize * grassstiffness;
+#endif
+
+    for (int64_t n = 0; n < m_nTotalTriangles; n++)
+    {
+        unsigned int nPos = static_cast<unsigned int>(n * 4);
+
+        Vector vA = reinterpret_cast<Vector*>(m_pGrassCursor)[nPos];
+        vMiddle.z = vA.z;
+        Vector vB = reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 1];
+
+        vMiddle.x = (vA.x + vB.x) * 0.5f;
+        vMiddle.y = (vA.y + vB.y) * 0.5f;
+
+        vWind = pWind->GetGlobalWindNoPoint(vMiddle, 1.0f) * fWindScale;
+        vPoint = pWind->GetGlobalPointWind(vMiddle, fDelta);
+
+        Vector vC = reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 3];
+
+        vSpringDist.x = vA.x - vC.x;
+        vSpringDist.y = vA.y - vC.y;
+        vSpringDist.z = 0.0f;
+
+        vForceDirection = vWind + vSpringDist + vPoint;
+
+        if (!vForceDirection.IsZero())
+        {
+#if KOTOR1
+            float fNewX = vC.x + fDelta * vForceDirection.x * fQuadSize * grassstiffness;
+            float fNewY = vC.y + fDelta * vForceDirection.y * fQuadSize * grassstiffness;
+#else
+            float fNewX = vC.x + fSpring * vForceDirection.x;
+            float fNewY = vC.y + fSpring * vForceDirection.y;
+#endif
+
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 3].x = fNewX;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 3].y = fNewY;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 2].x = vB.x + (fNewX - vA.x);
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 2].y = vB.y + (fNewY - vA.y);
+        }
+    }
+}
+
 void CAurTriangleBin::ReloadColor() {}
 
 CAurTriangleBin::~CAurTriangleBin()
@@ -1298,6 +1294,14 @@ void CAurTriangleBin::CreateTriangleGrass(const Vector& v0, const Vector& v1, co
 CAurTriangleListElem::CAurTriangleListElem()
     : m_pMaxFace(0), m_pPartMesh(0), m_nGrassCount(0)
 {
+}
+
+CAurTriangleListElem::CAurTriangleListElem(List<float> data, MaxFace* pMaxFace, PartTriMesh* pPartMesh, int nCount)
+{
+    m_vertexList = data;
+    m_pMaxFace = pMaxFace;
+    m_pPartMesh = pPartMesh;
+    m_nGrassCount = nCount;
 }
 
 

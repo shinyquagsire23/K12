@@ -113,6 +113,11 @@ inline float dot(const Vector& a, const Vector& b) {
     return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
+// Component-wise product.
+inline Vector Mul(const Vector& a, const Vector& b) {
+    return Vector(a.x * b.x, a.y * b.y, a.z * b.z);
+}
+
 inline __attribute__((always_inline)) Vector cross(const Vector& a, const Vector& b) {
     Vector r = { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x };
     return r;

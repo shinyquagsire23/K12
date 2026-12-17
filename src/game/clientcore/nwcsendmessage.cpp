@@ -222,7 +222,7 @@ int CSWCMessage::SendPlayerToServer_LevelUp(CSWCLevelUpStats* pCopy, CSWCLevelUp
 
     WriteBYTE(static_cast<unsigned char>(pReal->m_lstFeats.m_count) - static_cast<unsigned char>(pCopy->m_lstFeats.m_count), 8);
 
-    for (unsigned short i = 0; i < static_cast<unsigned short>(pReal->m_lstFeats.m_count); i++) {
+    for (unsigned short i = 0; i < pReal->GetNumFeats(); i++) {
         unsigned short nFeat = pReal->GetFeat(i);
         if (pCopy->FeatAcquired(nFeat, 0) == 0)
             WriteWORD(nFeat, 16);

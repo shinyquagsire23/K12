@@ -47,6 +47,7 @@ public:
     void           RemoveFromArea();
     void           AddToArea(CSWSArea* pArea, float x, float y, float z, int n);
     int            GetIsLinked();
+    unsigned char  GetMineFlagged() { return static_cast<unsigned char>(m_bMineFlagged); }
     void*          GetClientDoor();
     int            LoadFromTemplate(const CResRef& resRef);
 #if KOTOR1  // K1 returns the base value; K2 scales it by difficulty

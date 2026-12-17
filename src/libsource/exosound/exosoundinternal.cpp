@@ -306,14 +306,13 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
             pStream = m_lStreaming.GetNext(pNode);
         }
 
-        if (m_lPlaying.m_pInternal->m_pHead != 0)
+        CExoLinkedListNode* pPos = m_lPlaying.GetHeadPos();
+        CExoSoundSourceInternal* pSource = m_lPlaying.GetHead();
+        while (pPos != 0)
         {
-            CExoSoundSourceInternal* pSource =
-                static_cast<CExoSoundSourceInternal*>(m_lPlaying.m_pInternal->m_pHead->m_pData);
-
-            for (;;)
+            if (pSource != 0)
             {
-                CExoLinkedListNode* pNext = RemoveFromPlayingList(pSource);
+                pPos = RemoveFromPlayingList(pSource);
 
                 if (pSource->IsPlaying())
                 {
@@ -325,27 +324,32 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
                 {
                     if (!m_lStoppingOneShots.Contains(pSource))
                         delete pSource;
+                    pSource = 0;
                 }
                 else
                 {
                     pSource->ShutDownSource();
                 }
 
-                if (pNext == 0)
-                    break;
-
-                pSource = m_lPlaying.GetAtPos(pNext);
+                if (pPos != 0)
+                    pSource = m_lPlaying.GetAtPos(pPos);
             }
+#ifdef K2_FIX_ENGINE_BUGS
+            else
+            {
+                pSource = m_lPlaying.GetNext(pPos);
+            }
+#endif
         }
 
         if (m_pa3DVoices)
         {
-            for (i = 0; i < m_nNumber3DVoices; i++)
+            for (unsigned int j = 0; j < m_nNumber3DVoices; j++)
             {
-                if (m_pa3DVoices[i].m_nChannel != static_cast<uint64_t>(-1))
+                if (m_pa3DVoices[j].m_nChannel != static_cast<uint64_t>(-1))
                 {
-                    m_audioSystem.ReleaseSound(m_pa3DVoices[i].m_pSource->m_pRes->GetID());
-                    m_pa3DVoices[i].m_nChannel = static_cast<uint64_t>(-1);
+                    m_audioSystem.ReleaseSound(m_pa3DVoices[j].m_pSource->m_pRes->GetID());
+                    m_pa3DVoices[j].m_nChannel = static_cast<uint64_t>(-1);
                 }
             }
             delete[] m_pa3DVoices;
@@ -370,9 +374,10 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
     }
     else
     {
-        int n3D = n3DVoices;
-        if (n3D > MAX_VOICES)
-            n3D = MAX_VOICES;
+        unsigned char n3DMax = n3DVoices;
+        if (n3DMax > MAX_VOICES)
+            n3DMax = MAX_VOICES;
+        int n3D = n3DMax;
         if (n3D < MIN_3D_VOICES)
             n3D = MIN_3D_VOICES;
 
@@ -498,14 +503,13 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
             pStream = m_lStreaming.GetNext(pNode);
         }
 
-        if (m_lPlaying.m_pInternal->m_pHead != 0)
+        CExoLinkedListNode* pPos = m_lPlaying.GetHeadPos();
+        CExoSoundSourceInternal* pSource = m_lPlaying.GetHead();
+        while (pPos != 0)
         {
-            CExoSoundSourceInternal* pSource =
-                static_cast<CExoSoundSourceInternal*>(m_lPlaying.m_pInternal->m_pHead->m_pData);
-
-            for (;;)
+            if (pSource != 0)
             {
-                CExoLinkedListNode* pNext = RemoveFromPlayingList(pSource);
+                pPos = RemoveFromPlayingList(pSource);
 
                 if (pSource->IsPlaying())
                 {
@@ -517,20 +521,25 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
                 {
                     if (!m_lStoppingOneShots.Contains(pSource))
                         delete pSource;
+                    pSource = 0;
                 }
                 else
                 {
                     pSource->ShutDownSource(0);
                 }
 
-                if (pNext == 0)
-                    break;
-
-                pSource = m_lPlaying.GetAtPos(pNext);
+                if (pPos != 0)
+                    pSource = m_lPlaying.GetAtPos(pPos);
             }
+#ifdef K2_FIX_ENGINE_BUGS
+            else
+            {
+                pSource = m_lPlaying.GetNext(pPos);
+            }
+#endif
         }
 
-        if (m_pa3DVoices && m_nNumber3DVoices)
+        if (m_pa3DVoices)
         {
             for (i = 0; i < m_nNumber3DVoices; i++)
             {
@@ -543,7 +552,7 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
             }
         }
 
-        if (m_pa2DVoices && m_nNumber2DVoices)
+        if (m_pa2DVoices)
         {
             for (i = 0; i < m_nNumber2DVoices; i++)
             {
@@ -1421,12 +1430,11 @@ void CExoSoundInternal::OcclusionRender(unsigned int nMaxTime)
                 m_nOcclusionTimeUsed += static_cast<int>(nNow - nLastTime);
                 nLastTime = nNow;
 
-                if (pStartNode == pNode)
-                {
-                    m_pOcclusionCursor = pStartNode;
-                    m_nObstructionTests = 0;
-                    goto done;
-                }
+                if (pStartNode != pNode)
+                    continue;
+                m_pOcclusionCursor = pStartNode;
+                m_nObstructionTests = 0;
+                goto done;
             }
 
             if (pNode == 0)
@@ -2301,6 +2309,9 @@ void CExoSoundInternal::StopAllOneShots()
         // An empty payload falls through to the loop's own node test.
         if (pObj == 0)
         {
+#ifdef K2_FIX_ENGINE_BUGS
+            pObj = m_lPlaying.GetNext(pNode);
+#endif
         }
         else if (!pObj->m_bOneShot)
         {

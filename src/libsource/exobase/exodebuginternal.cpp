@@ -16,9 +16,10 @@ CExoDebugInternal::CExoDebugInternal()
     m_bLogFilesOpen = 0;
     // Only the first four file pointers are cleared here. The tail slots stay uninitialised until
     // OpenLogFile assigns them, and CloseLogFiles only frees them once m_bLogFilesOpen is set.
-    __builtin_memset(&m_pLogFile, 0,
-                     offsetof(CExoDebugInternal, m_pResourcesLogFile) + sizeof(m_pResourcesLogFile)
-                     - offsetof(CExoDebugInternal, m_pLogFile));
+    m_pLogFile = 0;
+    m_pScriptLogFile = 0;
+    m_pErrorFile = 0;
+    m_pResourcesLogFile = 0;
 }
 
 CExoDebugInternal::~CExoDebugInternal()
@@ -191,14 +192,14 @@ CExoFile* CExoDebugInternal::OpenLogFile(const CExoString& sName, CExoString sTy
 
     if (sType == CExoString("Tracking"))
     {
-        if (g_bExtendedResourceTracking)
-            return new CExoFile(sLogFileName, 10, CExoString("a"));
+        if (!g_bExtendedResourceTracking)
+            return new CExoFile(sLogFileName, 10, CExoString("w"));
+        return new CExoFile(sLogFileName, 10, CExoString("a"));
     }
     else
     {
         return new CExoFile(sLogFileName, 10, CExoString("w"));
     }
-    return new CExoFile(sLogFileName, 10, CExoString("w"));
 }
 
 void CExoDebugInternal::WriteResourceToScreen(const CExoString& sText, int x, int y, float fDuration)
@@ -277,29 +278,16 @@ extern "C" size_t strlen(const char* s) throw() __attribute__((pure));  // idiom
 #endif
 
 // Narrows a char string into a wide buffer, stopping at the bound or at the source's terminator.
-// EFFECTIVE (K2): the orig tests the length at the loop top, ours rotates it to the latch (116 vs 100 B);
-// same calls and stores.
 K2WChar* ConvertCharToWChar(K2WChar* pDest, const char* pszSrc, unsigned int nMax)
 {
-#if KOTOR1  // K1: a signed index, tested against the length on the left
     int i = 0;
     while (static_cast<size_t>(i) < strlen(pszSrc))
     {
         if (static_cast<unsigned int>(i) == nMax - 1)
         {
-            i = static_cast<int>(nMax - 1);
-            break;
+            pDest[nMax - 1] = 0;
+            return pDest;
         }
-#else
-    size_t i = 0;
-    while (strlen(pszSrc) > i)
-    {
-        if (i == nMax - 1)
-        {
-            i = nMax - 1;
-            break;
-        }
-#endif
         pDest[i] = pszSrc[i];
         i++;
     }

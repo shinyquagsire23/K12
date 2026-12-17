@@ -2578,13 +2578,14 @@ void GLRender::SetViewTransform(Vector& vPosition, Quaternion& qRotation)
         Quaternion qNeg = -qRotation;
         MakeMatrix4x4(aMatrix, vZero, qNeg);
         ASLgl::glMultMatrixf(aMatrix);
+        ASLgl::glTranslatef(-vPosition.x, -vPosition.y, -vPosition.z);
     }
     else
     {
         Vector vAxis = qRotation.axis();
         ASLgl::glRotatef(qRotation.angle() * -57.295776f, vAxis.x, vAxis.y, vAxis.z);
+        ASLgl::glTranslatef(-vPosition.x, -vPosition.y, -vPosition.z);
     }
-    ASLgl::glTranslatef(-vPosition.x, -vPosition.y, -vPosition.z);
 }
 
 void GLRender::RenderObjectsVTC(Aurora::AuroraPrimitiveTypes eType, unsigned int nPool, int nCount)
@@ -4044,22 +4045,40 @@ void GLRender::Shutdown(int nFlag)
 
     if (cm_bPBuffersAllocated)
     {
-        int bFrameBufferModsATI = AurATIFrameBufferModificationsAvailable();
-        for (i = 0; i < 6; i++)
+        if (AurATIFrameBufferModificationsAvailable())
         {
-            ASLgl::glDeleteTextures(1, &cm_nConvolutionRenderTexture[i]);
-            cm_hConvolutionHDC[i] = 0;
-            cm_hConvolutionHGLRC[i] = 0;
-            cm_nConvolutionRenderTexture[i] = 0;
-            cm_hConvolutionPBuffer[i] = 0;
-        }
-        if (bFrameBufferModsATI != 0 || cm_hAccumulationPBuffer != 0)
-        {
+            for (i = 0; i < 6; i++)
+            {
+                ASLgl::glDeleteTextures(1, &cm_nConvolutionRenderTexture[i]);
+                cm_hConvolutionHDC[i] = 0;
+                cm_hConvolutionHGLRC[i] = 0;
+                cm_nConvolutionRenderTexture[i] = 0;
+                cm_hConvolutionPBuffer[i] = 0;
+            }
             ASLgl::glDeleteTextures(1, reinterpret_cast<unsigned int*>(&cm_nAccumulationBlur));
             cm_hAccumulationHDC = 0;
             cm_hAccumulationHGLRC = 0;
             cm_hAccumulationPBuffer = 0;
             cm_nAccumulationBlur = 0;
+        }
+        else
+        {
+            for (i = 0; i < 6; i++)
+            {
+                ASLgl::glDeleteTextures(1, &cm_nConvolutionRenderTexture[i]);
+                cm_hConvolutionHDC[i] = 0;
+                cm_hConvolutionHGLRC[i] = 0;
+                cm_nConvolutionRenderTexture[i] = 0;
+                cm_hConvolutionPBuffer[i] = 0;
+            }
+            if (cm_hAccumulationPBuffer != 0)
+            {
+                ASLgl::glDeleteTextures(1, reinterpret_cast<unsigned int*>(&cm_nAccumulationBlur));
+                cm_hAccumulationHDC = 0;
+                cm_hAccumulationHGLRC = 0;
+                cm_hAccumulationPBuffer = 0;
+                cm_nAccumulationBlur = 0;
+            }
         }
         cm_bPBuffersAllocated = false;
     }

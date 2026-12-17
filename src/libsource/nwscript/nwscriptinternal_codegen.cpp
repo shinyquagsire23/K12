@@ -48,50 +48,28 @@ int CScriptCompilerInternal::GenerateFinalCodeFromParseTree()
 
     CScriptParseTreeNode* pTree = InsertGlobalVariablesInParseTree(pReturnNode);
 
-#if KOTOR1
     if (nResult < 0) {
         OutputWalkTreeError(nResult, 0);
-    }
-    else {
+    } else {
         nResult = WalkParseTree(pTree);
         if (nResult >= 0) {
             if (m_bCompileSymbolicOutput == 0) {
                 nResult = DetermineLocationOfCode();
-                if (nResult < 0)
-                    return CleanUpAfterCompile(nResult, pTree);
-                nResult = ResolveLabels();
-                if (nResult < 0)
-                    return CleanUpAfterCompile(nResult, pTree);
-                WriteResolvedOutput();
+                if (nResult >= 0) {
+                    nResult = ResolveLabels();
+                    if (nResult >= 0) {
+                        WriteResolvedOutput();
+                        CleanUpAfterCompile(0, pTree);
+                        return 0;
+                    }
+                }
+                return CleanUpAfterCompile(nResult, pTree);
             }
             CleanUpAfterCompile(0, pTree);
             return 0;
         }
     }
     return CleanUpAfterCompile(nResult, pTree);
-#else
-    if (nResult < 0) {
-        OutputWalkTreeError(nResult, 0);
-        return CleanUpAfterCompile(nResult, pTree);
-    }
-
-    nResult = WalkParseTree(pTree);
-    if (nResult < 0)
-        return CleanUpAfterCompile(nResult, pTree);
-
-    if (m_bCompileSymbolicOutput != 0)
-        return CleanUpAfterCompile(0, pTree);
-
-    nResult = DetermineLocationOfCode();
-    if (nResult >= 0) {
-        nResult = ResolveLabels();
-        if (nResult >= 0) {
-            WriteResolvedOutput();
-            return CleanUpAfterCompile(0, pTree);
-        }
-    }
-    return CleanUpAfterCompile(nResult, pTree);
-#endif
 }
 
 // Emits the load stub the VM calls: locate the entry point, reserve the #loader slot for the stub
@@ -555,11 +533,7 @@ void CScriptCompilerInternal::ClearAllSymbolLists()
 // Identifier-table lookup by name; compares the cached name length before the text.
 int CScriptCompilerInternal::GetIdentifierByName(const CExoString& sName)
 {
-#if KOTOR1
     int nNameLength = sName.GetLength();
-#else
-    int nNameLength = sName.GetLength();
-#endif
 
     for (int64_t i = 0; i <= m_nIdentifierCount; i++) {
         if (m_pIdentifierList[i].m_nNameLength != nNameLength)
@@ -703,12 +677,7 @@ int CScriptCompilerInternal::ValidateLocationOfIdentifier(const CExoString& sNam
             continue;
 
         CExoString& sSymbol = m_pSymbolQueryList[j].m_sLabel;
-#if KOTOR1
-        int nSymbolLength = sSymbol.GetLength();
-#else
-        int nSymbolLength = sSymbol.GetLength();
-#endif
-        sTarget = sSymbol.Right(nSymbolLength - 3);
+        sTarget = sSymbol.Right(sSymbol.GetLength() - 3);
         nResult = ValidateLocationOfIdentifier(sTarget);
         if (nResult < 0)
             break;
@@ -927,9 +896,9 @@ void CScriptCompilerInternal::ClearSwitchLabelList()
         }
     }
 
+    m_nBinaryCodeOffset += 6;
     m_bSwitchHasDefault = 0;
     m_nSwitchLabelCount = 0;
-    m_nBinaryCodeOffset += 6;
     m_nSwitchLabelCapacity = SWITCH_LABEL_COUNT;
     if (m_pSwitchLabels != 0)
         delete[] m_pSwitchLabels;
@@ -992,11 +961,7 @@ int CScriptCompilerInternal::PreVisitGenerateCode(CScriptParseTreeNode* pNode)
         {
             sprintf(&m_pCompiledCode[m_nCompiledCodeLocation], "FE_%s:\n",
                     m_sFunctionImpName.CStr());
-#if KOTOR1
             uint64_t nNameLen = m_sFunctionImpName.GetLength();
-#else
-            uint64_t nNameLen = m_sFunctionImpName.GetLength();
-#endif
             m_nCompiledCodeLocation += static_cast<int>(nNameLen) + 5;
         }
         else
@@ -1496,7 +1461,6 @@ int CScriptCompilerInternal::PreVisitGenerateCode(CScriptParseTreeNode* pNode)
         }
         else
         {
-            int nLoc = m_nCompiledCodeLocation;
             m_pCompiledCode[m_nCompiledCodeLocation] =
                 static_cast<char>(NCS_OP_DECISP + (pNode->m_nType == NODE_PRE_INCREMENT ? 1 : 0));
             m_pCompiledCode[m_nCompiledCodeLocation + 1] = NCS_TYPE_INTEGER;
@@ -1504,7 +1468,7 @@ int CScriptCompilerInternal::PreVisitGenerateCode(CScriptParseTreeNode* pNode)
             m_pCompiledCode[m_nCompiledCodeLocation + 3] = 0;
             m_pCompiledCode[m_nCompiledCodeLocation + 4] = 0;
             m_pCompiledCode[m_nCompiledCodeLocation + 5] = 0;
-            pNode->m_nCodeStart = nLoc;
+            pNode->m_nCodeStart = m_nCompiledCodeLocation;
             m_nCompiledCodeLocation += 6;
         }
         m_nBinaryCodeOffset += 6;
@@ -1564,18 +1528,20 @@ int CScriptCompilerInternal::InVisitGenerateCode(CScriptParseTreeNode* pNode)
                 return OutputWalkTreeError(-SCRIPT_ERROR_STRUCTURE_REDEFINED, pNode);
         }
         m_pStructureList[m_nStructureCount].m_sName = pNode->m_pLeft->m_sName;
+        m_pStructureList[m_nStructureCount].m_nSize = 0;
         m_pStructureList[m_nStructureCount].m_nFirstField = m_nFieldCount;
         m_pStructureList[m_nStructureCount].m_nLastField = -1;
-        m_pStructureList[m_nStructureCount].m_nSize = 0;
         m_nStructureDefinitionFieldStart = m_nFieldCount;
         return 0;
 
     case NODE_ASSIGNMENT:
-        if (pNode->m_pRight == 0 || pNode->m_pLeft == 0 ||
-            (pNode->m_pRight->m_nType != NODE_STRUCTURE_PART && pNode->m_pRight->m_nType != NODE_VARIABLE))
-            return OutputWalkTreeError(-SCRIPT_ERROR_INVALID_PARAMETERS_FOR_ASSIGNMENT, pNode);
-        m_bAssignmentToVariable = 1;
-        return 0;
+        if (pNode->m_pRight != 0 && pNode->m_pLeft != 0 &&
+            (pNode->m_pRight->m_nType == NODE_STRUCTURE_PART || pNode->m_pRight->m_nType == NODE_VARIABLE))
+        {
+            m_bAssignmentToVariable = 1;
+            return 0;
+        }
+        return OutputWalkTreeError(-SCRIPT_ERROR_INVALID_PARAMETERS_FOR_ASSIGNMENT, pNode);
 
     case NODE_WHILE_BLOCK:
         pNode->m_nCodeStart = m_nCompiledCodeLocation;
@@ -2350,18 +2316,18 @@ int CScriptCompilerInternal::PostVisitGenerateCode(CScriptParseTreeNode* pNode)
 
             CExoString s("");
             int nType = KEYWORD_INT;
-            switch (pRight->m_nType)
+            switch (pNode->m_pRight->m_nType)
             {
-            case NODE_TYPE_STRUCT: s = pRight->m_sName; nType = KEYWORD_STRUCT; break;
+            case NODE_TYPE_STRUCT: s = pNode->m_pRight->m_sName; nType = KEYWORD_STRUCT; break;
             case NODE_TYPE_INT: break;
             case NODE_TYPE_FLOAT: nType = KEYWORD_FLOAT; break;
             case NODE_TYPE_STRING: nType = KEYWORD_STRING; break;
             case NODE_TYPE_OBJECT: nType = KEYWORD_OBJECT; break;
             case NODE_TYPE_VOID: return 0;
             default:
-                if (static_cast<unsigned>(pRight->m_nType - NODE_TYPE_ENGINE_STRUCTURE0) > 9)
+                if (static_cast<unsigned>(pNode->m_pRight->m_nType - NODE_TYPE_ENGINE_STRUCTURE0) > 9)
                     return OutputWalkTreeError(-SCRIPT_ERROR_UNKNOWN_STATE_IN_COMPILER, pNode);
-                nType = pRight->m_nType + (KEYWORD_ENGINE_STRUCTURE0 - NODE_TYPE_ENGINE_STRUCTURE0);
+                nType = pNode->m_pRight->m_nType + (KEYWORD_ENGINE_STRUCTURE0 - NODE_TYPE_ENGINE_STRUCTURE0);
                 break;
             }
 
@@ -2565,11 +2531,7 @@ int CScriptCompilerInternal::PostVisitGenerateCode(CScriptParseTreeNode* pNode)
 
         case NODE_CONSTANT_STRING:
         {
-#if KOTOR1
             int nStrLen = pNode->m_sName.GetLength();
-#else
-            int nStrLen = pNode->m_sName.GetLength();
-#endif
             if (m_bCompileSymbolicOutput != 0)
             {
                 PrintBinaryAddress();

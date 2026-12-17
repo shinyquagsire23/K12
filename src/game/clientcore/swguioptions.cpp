@@ -578,8 +578,6 @@ void CSWGuiOptionsGraphicsAdvanced::SetTexQualText()
 
 void CSWGuiOptionsGraphicsAdvanced::SetAntiAliasText()
 {
-#if KOTOR1
-    // K1: its own dialog.tlk strrefs for the five captions.
     switch (m_nAntiAlias) {
     case 0:
         m_btnAntiAlias.m_text.m_params.SetStrRef(STRREF_ANTIALIAS_OFF);
@@ -597,25 +595,6 @@ void CSWGuiOptionsGraphicsAdvanced::SetAntiAliasText()
         m_btnAntiAlias.m_text.m_params.SetStrRef(STRREF_ANTIALIAS_8X);
         break;
     }
-#else
-    switch (m_nAntiAlias) {
-    case 0:
-        m_btnAntiAlias.m_text.m_params.SetStrRef(STRREF_ANTIALIAS_OFF);
-        break;
-    case 2:
-        m_btnAntiAlias.m_text.m_params.SetStrRef(STRREF_ANTIALIAS_2X);
-        break;
-    case 4:
-        m_btnAntiAlias.m_text.m_params.SetStrRef(STRREF_ANTIALIAS_4X);
-        break;
-    case 6:
-        m_btnAntiAlias.m_text.m_params.SetStrRef(STRREF_ANTIALIAS_6X);
-        break;
-    case 8:
-        m_btnAntiAlias.m_text.m_params.SetStrRef(STRREF_ANTIALIAS_8X);
-        break;
-    }
-#endif
 
     m_btnAntiAliasLeft.m_tail.bVisible = 1;
     m_btnAntiAliasRight.m_tail.bVisible = 1;
@@ -646,8 +625,6 @@ void CSWGuiOptionsGraphicsAdvanced::SetAntiAliasText()
 void CSWGuiOptionsGraphicsAdvanced::SetAnisotropyText()
 {
     // The five cases all end in the same SetStrRef call.
-#if KOTOR1
-    // K1: its own dialog.tlk strrefs for the same five captions.
     switch (m_nAnisotropy) {
     case 1:
         m_btnAnisotropy.m_text.m_params.SetStrRef(STRREF_ANISOTROPY_OFF);
@@ -665,25 +642,6 @@ void CSWGuiOptionsGraphicsAdvanced::SetAnisotropyText()
         m_btnAnisotropy.m_text.m_params.SetStrRef(STRREF_ANISOTROPY_16X);
         break;
     }
-#else
-    switch (m_nAnisotropy) {
-    case 1:
-        m_btnAnisotropy.m_text.m_params.SetStrRef(STRREF_ANISOTROPY_OFF);
-        break;
-    case 2:
-        m_btnAnisotropy.m_text.m_params.SetStrRef(STRREF_ANISOTROPY_2X);
-        break;
-    case 4:
-        m_btnAnisotropy.m_text.m_params.SetStrRef(STRREF_ANISOTROPY_4X);
-        break;
-    case 8:
-        m_btnAnisotropy.m_text.m_params.SetStrRef(STRREF_ANISOTROPY_8X);
-        break;
-    case 16:
-        m_btnAnisotropy.m_text.m_params.SetStrRef(STRREF_ANISOTROPY_16X);
-        break;
-    }
-#endif
 
     m_btnAnisotropyLeft.m_tail.bVisible = 1;
     m_btnAnisotropyRight.m_tail.bVisible = 1;
@@ -1030,11 +988,11 @@ void CSWGuiOptionsFeedback::PopulateOptionsListbox()
                 pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnHide));
                 pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnHide));
                 break;
-            case 4:
-                pCheckbox->m_text.m_params.SetStrRef(STRREF_FLOATING_NUMBERS);
-                pCheckbox->m_tail.m_nUserData = STRREF_DESC_FLOATING_NUMBERS;
-                pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnFloaty));
-                pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnFloaty));
+            case 1:
+                pCheckbox->m_text.m_params.SetStrRef(STRREF_TUTORIAL_POPUPS);
+                pCheckbox->m_tail.m_nUserData = STRREF_DESC_TUTORIAL_POPUPS;
+                pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnTutorial));
+                pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnTutorial));
                 break;
             case 2:
                 pCheckbox->m_text.m_params.SetStrRef(STRREF_SUBTITLES);
@@ -1048,11 +1006,11 @@ void CSWGuiOptionsFeedback::PopulateOptionsListbox()
                 pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnMiniMap));
                 pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnMiniMap));
                 break;
-            case 1:
-                pCheckbox->m_text.m_params.SetStrRef(STRREF_TUTORIAL_POPUPS);
-                pCheckbox->m_tail.m_nUserData = STRREF_DESC_TUTORIAL_POPUPS;
-                pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnTutorial));
-                pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnTutorial));
+            case 4:
+                pCheckbox->m_text.m_params.SetStrRef(STRREF_FLOATING_NUMBERS);
+                pCheckbox->m_tail.m_nUserData = STRREF_DESC_FLOATING_NUMBERS;
+                pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnFloaty));
+                pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnFloaty));
                 break;
             case 5:
                 pCheckbox->m_text.m_params.SetStrRef(STRREF_STATUS_SUMMARY);
@@ -1735,9 +1693,9 @@ CSWGuiOptionsGraphics::CSWGuiOptionsGraphics(CSWGuiManager* pGuiManager, int bIn
     m_bInGame = bInGame;
     if (bInGame) {
         // The mode cannot be changed mid-game, so BTN_RESOLUTION is painted disabled.
-        m_btnResolution.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_TEXT);
+        m_btnResolution.m_border.m_params.m_color = CGuiInGame::DISABLED_TEXT;
         m_btnResolution.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_GREEN);
-        m_btnResolution.m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_TEXT);
+        m_btnResolution.m_borderHilight.m_params.m_color = CGuiInGame::DISABLED_TEXT;
     }
     m_bSlotDescriptionArmed = 0;
 }
@@ -1809,15 +1767,15 @@ void CSWGuiOptionsCheckbox::Load(CResGFF* pGFF, CResStruct& resStruct)
     CSWGuiButtonToggle::Load(pGFF, resStruct);
 #if KOTOR1
     // K1: COLOR_BLUE frames, COLOR_YELLOW highlights.
-    m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-    m_borderToggled.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-    m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
-    m_borderToggledHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+    m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
+    m_borderToggled.m_params.m_color = CGuiInGame::COLOR_BLUE;
+    m_borderHilight.m_params.m_color = CGuiInGame::COLOR_YELLOW;
+    m_borderToggledHilight.m_params.m_color = CGuiInGame::COLOR_YELLOW;
 #else
-    m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_TEXT);
-    m_borderToggled.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_TEXT);
-    m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_HIGHLIGHT);
-    m_borderToggledHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_HIGHLIGHT);
+    m_border.m_params.m_color = CGuiInGame::COLOR_NEW_TEXT;
+    m_borderToggled.m_params.m_color = CGuiInGame::COLOR_NEW_TEXT;
+    m_borderHilight.m_params.m_color = CGuiInGame::COLOR_NEW_HIGHLIGHT;
+    m_borderToggledHilight.m_params.m_color = CGuiInGame::COLOR_NEW_HIGHLIGHT;
 #endif
 }
 
@@ -1901,23 +1859,19 @@ void CSWGuiOptionsGraphics::OnResolution(CSWGuiControl* pControl)
     }
 #else
     if (pControl->m_tail.nCurrentEventArg) {
-        CSWGuiPanel* pPanel;
         if (m_bInGame) {
             CSWGuiMessageBox* pBox = static_cast<CSWGuiMessageBox*>(
                 g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox);
             pBox->SetAllowCancel(0);
             pBox->SetCallback(0, 0, 0);
             pBox->SetMessage(static_cast<uint64_t>(STRREF_RESOLUTION_MAIN_MENU_ONLY));
-            pPanel = pBox;
+            m_pGuiManager->AddPanel(pBox, 1, 1);
         } else {
             CSWGuiOptionsResolution* pResolution = new CSWGuiOptionsResolution(m_pGuiManager);
             pResolution->CenterPanel();
-#if !KOTOR1
             pResolution->AddExtraBorderPanel(m_pGuiManager, CExoString("bg_replacement"));
-#endif
-            pPanel = pResolution;
+            m_pGuiManager->AddPanel(pResolution, 1, 1);
         }
-        m_pGuiManager->AddPanel(pPanel, 1, 1);
     }
 #endif
 }
@@ -2313,13 +2267,8 @@ CSWGuiOptionsSoundAdvanced::CSWGuiOptionsSoundAdvanced(CSWGuiManager* pGuiManage
 
     // The two hover-description payloads, for the checkbox and for BTN_EAX, then the scroll-sound
     // byte.
-#if KOTOR1
-    m_checkForceSoftware.m_tail.m_nUserData = STRREF_DESC_FORCE_SOFTWARE_SOUND;  // K1's own strrefs
-    m_btnEAX.m_tail.m_nUserData = STRREF_DESC_EAX;
-#else
     m_checkForceSoftware.m_tail.m_nUserData = STRREF_DESC_FORCE_SOFTWARE_SOUND;
     m_btnEAX.m_tail.m_nUserData = STRREF_DESC_EAX;
-#endif
     m_listBoxDesc.m_nScrollSound = GUISOUND_ENTERED_DEFAULT;
 
     StopLoadFromLayout();
@@ -2387,15 +2336,11 @@ void CSWGuiOptionsSoundAdvanced::OnForceSoftware(CSWGuiControl* pControl)
 #else
         int nOld = m_nForceSoftware;
         m_nForceSoftware = (nOld == 0);
-        bool bEnabled;
         if (nOld != 0) {
             m_nEAXLevel = 0;
             SetEAXText();
-            bEnabled = (m_nForceSoftware == 0);
-        } else {
-            bEnabled = 0;
         }
-        EnableEAXControls(bEnabled);
+        EnableEAXControls(m_nForceSoftware == 0);
         m_nOptionsChanged = 1;
 #endif
     }
@@ -2403,8 +2348,6 @@ void CSWGuiOptionsSoundAdvanced::OnForceSoftware(CSWGuiControl* pControl)
 
 void CSWGuiOptionsSoundAdvanced::OnEnterOption(CSWGuiControl* pControl)
 {
-#if KOTOR1
-    // K1: the same chain with K1's own strrefs.
     if (pControl == &m_checkForceSoftware)
         SetDescription(STRREF_DESC_FORCE_SOFTWARE_SOUND);
     else if (pControl == &m_btnEAXLeft)
@@ -2413,16 +2356,6 @@ void CSWGuiOptionsSoundAdvanced::OnEnterOption(CSWGuiControl* pControl)
         SetDescription(STRREF_DESC_EAX);
     else if (pControl == &m_btnEAXRight)
         SetDescription(STRREF_DESC_EAX);
-#else
-    if (pControl == &m_checkForceSoftware)
-        SetDescription(STRREF_DESC_FORCE_SOFTWARE_SOUND);
-    else if (pControl == &m_btnEAXLeft)
-        SetDescription(STRREF_DESC_EAX);
-    else if (pControl == &m_btnEAX)
-        SetDescription(STRREF_DESC_EAX);
-    else if (pControl == &m_btnEAXRight)
-        SetDescription(STRREF_DESC_EAX);
-#endif
 }
 
 void CSWGuiOptionsSoundAdvanced::OnEAXLeft(CSWGuiControl* pControl)
@@ -2712,15 +2645,9 @@ CSWGuiOptionsMouse::CSWGuiOptionsMouse(CSWGuiManager* pGuiManager)
 
     // Three hover-description payloads, one for the slider and its caption label, one for the
     // checkbox, which OnEnterRevMouseButtons also uses.
-#if KOTOR1
-    m_sliderSensitivity.m_tail.m_nUserData = STRREF_DESC_MOUSE_SENSITIVITY;  // K1's own strrefs
-    m_labelSensitivity.m_tail.m_nUserData = STRREF_DESC_MOUSE_SENSITIVITY;
-    m_checkRevButtons.m_tail.m_nUserData = STRREF_DESC_REVERSE_MOUSE_BUTTONS;
-#else
     m_sliderSensitivity.m_tail.m_nUserData = STRREF_DESC_MOUSE_SENSITIVITY;
     m_labelSensitivity.m_tail.m_nUserData = STRREF_DESC_MOUSE_SENSITIVITY;
     m_checkRevButtons.m_tail.m_nUserData = STRREF_DESC_REVERSE_MOUSE_BUTTONS;
-#endif
 
     m_btnBack.m_tail.bFocusOnHover = 0;
     m_btnBack.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPanel::OnBButtonPressed));

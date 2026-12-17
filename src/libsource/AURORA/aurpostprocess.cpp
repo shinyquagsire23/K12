@@ -144,15 +144,18 @@ int SiblingOrderCmp(void const* pA, void const* pB)
 void MdlNode::ReorderChildren()
 {
     int64_t i;
+    int bSort = 0;
     for (i = 0; i < m_listChildren.m_count; i++) {
         if (m_listChildren.m_pData[i]->AsMdlNodeTriMesh() == 0)
             continue;
         if (m_listChildren.m_pData[i]->AsMdlNodeTriMesh()->m_nTransparencyHint > 0) {
-            qsort(m_listChildren.m_pData, m_listChildren.m_count, sizeof(MdlNode*),
-                  SiblingOrderCmp);
+            bSort = 1;
             break;
         }
     }
+    if (bSort)
+        qsort(m_listChildren.m_pData, m_listChildren.m_count, sizeof(MdlNode*),
+              SiblingOrderCmp);
 
     for (i = 0; i < m_listChildren.m_count; i++)
         m_listChildren.m_pData[i]->ReorderChildren();
@@ -587,7 +590,7 @@ void MdlNode::ProcessSkinSeams()
 
     void* pPool = 0;
     K2_ASSUME(meshes.m_count == 0 || meshes.m_pData[0] != 0);   // CreateSkinNodeList adds only non-null meshes
-    if (meshes.m_count > 0)
+    if (!(meshes.m_count <= 0))
         pPool = GLRender::LockPool(meshes.m_pData[0]->m_pTree->AsModel()->m_nPool,
                                    0, 0, 16);
 
@@ -978,8 +981,9 @@ void MdlNodeTriMesh::BuildVertexIndices()
     if (enabletristrips) {
         List<int> faceIndices;
         List<List<int> > stripList;
+        int j;
         for (i = 0; i < m_faces.m_count; i++) {
-            for (int j = 0; j < 3; j++)
+            for (j = 0; j < 3; j++)
                 faceIndices.Add(static_cast<short>(m_faces.m_pData[i].m_anVertIndices[j]));
         }
         AurStripify(faceIndices, stripList);
@@ -997,8 +1001,9 @@ void MdlNodeTriMesh::BuildVertexIndices()
                     }
                 }
             } else {
+                unsigned int* paStrip;
                 m_lVertexIndicesCount.Add(stripList.m_pData[i].m_count);
-                unsigned int* paStrip = new unsigned int[stripList.m_pData[i].m_count];
+                paStrip = new unsigned int[stripList.m_pData[i].m_count];
                 for (int j = 0; j < stripList.m_pData[i].m_count; j++)
                     paStrip[j] = stripList.m_pData[i].m_pData[j];
                 m_lVertexIndices.Add(paStrip);
@@ -1018,9 +1023,9 @@ void MdlNodeTriMesh::BuildVertexIndices()
         m_lVertexIndicesCount.Add(nIndices);
         m_nPrimitiveType = 3;
     }
+    uint32_l_t nPool;
     if (enabletristrips) {
         for (i = 0; i < m_lVertexIndices.m_count; i++) {
-            uint32_l_t nPool;
             GLRender::RequestPool(static_cast<Aurora::AuroraBufferRequestType>(1),
                                   m_lVertexIndicesCount.m_pData[i] * 2, 2, 0, &nPool);
             m_lIndexPools.Add(nPool);
@@ -1042,7 +1047,6 @@ void MdlNodeTriMesh::BuildVertexIndices()
         m_lLeftOverFaces.SetSize(0);
     } else {
         for (i = 0; i < m_lVertexIndices.m_count; i++) {
-            uint32_l_t nPool;
             GLRender::RequestPool(static_cast<Aurora::AuroraBufferRequestType>(1),
                                   m_lVertexIndicesCount.m_pData[i] * 2, 2, 0, &nPool);
             m_lIndexPools.Add(nPool);

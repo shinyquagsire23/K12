@@ -2014,7 +2014,7 @@ CSWUpgradeItemEntry* CSWGuiUpgrade::CreateItemEntry(unsigned long long oidItem, 
     if (nMenuType != 0)
     {
         pEntry->m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_DARK_TAN);
+            CGuiInGame::COLOR_DARK_TAN;
         pEntry->m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_DARK_TAN);
         pFn = static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgrade::OnDisabledSelected);
     }
@@ -2138,19 +2138,19 @@ CSWGuiUpgrade::CSWGuiUpgrade(CSWGuiManager* pGuiManager)
     StopLoadFromLayout();
     ScaleExtentForResolution();
 
-    m_lblSlotName.m_border.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-    m_lblLSSlotName.m_border.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-    m_lblUpgradeCount.m_border.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-    m_lblUpgrades.m_border.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-    m_lblProperty.m_border.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-    m_lbItems.m_border.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
+    m_lblSlotName.m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
+    m_lblLSSlotName.m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
+    m_lblUpgradeCount.m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
+    m_lblUpgrades.m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
+    m_lblProperty.m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
+    m_lbItems.m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
     {
         CSWGuiLabel* pProto = static_cast<CSWGuiLabel*>(m_lbDescLS.m_pProtoItem);
         m_lblDescription.Initialize(pProto->m_extent, pProto, 1.0f);
     }
     CSWGuiButton* pBtn = static_cast<CSWGuiButton*>(m_lbItems.m_pProtoItem);
-    pBtn->m_border.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-    pBtn->m_borderHilight.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+    pBtn->m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
+    pBtn->m_borderHilight.m_params.m_color = CGuiInGame::COLOR_YELLOW;
     pBtn->m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
 
     m_nMenuType = CSWSItem::UPGRADABLE_TYPE_NONE;
@@ -2233,14 +2233,14 @@ CSWGuiUpgrade::CSWGuiUpgrade(CSWGuiManager* pGuiManager)
     StopLoadFromLayout();
 
     m_lbItems.bSelectOnLeftClick = 1;
-    m_lblSlotName.m_border.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_UPGRADE_BORDER);
-    m_lblProperty.m_border.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_UPGRADE_BORDER);
-    m_lbItems.m_border.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_UPGRADE_BORDER);
+    m_lblSlotName.m_border.m_params.m_color = CGuiInGame::COLOR_UPGRADE_BORDER;
+    m_lblProperty.m_border.m_params.m_color = CGuiInGame::COLOR_UPGRADE_BORDER;
+    m_lbItems.m_border.m_params.m_color = CGuiInGame::COLOR_UPGRADE_BORDER;
     CSWGuiLabel* pProto = static_cast<CSWGuiLabel*>(m_lbDesc.m_pProtoItem);
     m_lblDescription.Initialize(pProto->m_extent, pProto, 1.0f);
     CSWGuiButton* pBtn = static_cast<CSWGuiButton*>(m_lbItems.m_pProtoItem);
-    pBtn->m_border.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-    pBtn->m_borderHilight.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+    pBtn->m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
+    pBtn->m_borderHilight.m_params.m_color = CGuiInGame::COLOR_YELLOW;
     pBtn->m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
 
     m_nMenuType = CSWSItem::UPGRADABLE_TYPE_NONE;
@@ -2271,92 +2271,76 @@ CSWGuiUpgrade::CSWGuiUpgrade(CSWGuiManager* pGuiManager)
 
 #if KOTOR1  // K1: lbl_hex_3/6/7 backdrops, blue count text, "inone" for an empty row
 void CSWUpgradeItemEntry::SetItem(unsigned long long oidItem, int nMenu, unsigned long long a,
-                                  unsigned int b) {
+                                  uint32_l_t b) {
     CResRef refIcon;
     m_oidItem = oidItem;
+    m_nFlags = static_cast<unsigned char>((m_nFlags & ~1u) | (static_cast<unsigned>(nMenu) & 1u));
     m_oidEquippedBy = a;
     m_nEquippedSlot = b;
-    m_nFlags = static_cast<unsigned char>((m_nFlags & ~1u) | (static_cast<unsigned>(nMenu) & 1u));
 
-    CSWSItem* pItem;
-    if (oidItem == OBJECT_INVALID) {
-        m_borderFrame.m_params.SetFillImage(CResRef("lbl_hex_3"));
-        m_borderFrameHilight.m_params.SetFillImage(CResRef("lbl_hex_3"));
-        m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_NONE_LABEL));
-        m_textCount.m_params = CSWGuiTextParams(CExoString(), CResRef("fnt_d16x16"),
-                                                CGuiInGame::COLOR_BLUE, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
-        refIcon = const_cast<char*>("inone");
-    } else {
-      CClientExoApp* pClientApp = g_pAppManager->m_pClientExoApp;
-      CServerExoApp* pServerApp = g_pAppManager->m_pServerExoApp;
-      pItem = pServerApp->GetItemByGameObjectID(oidItem);
-      if (pItem == 0) {
-        m_borderFrame.m_params.SetFillImage(CResRef("lbl_hex_3"));
-        m_borderFrameHilight.m_params.SetFillImage(CResRef("lbl_hex_3"));
-        m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_NONE_LABEL));
-        m_textCount.m_params = CSWGuiTextParams(CExoString(), CResRef("fnt_d16x16"),
-                                                CGuiInGame::COLOR_BLUE, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
-        refIcon = const_cast<char*>("inone");
-    } else {
-        CExoString sName;
-        pItem->m_localizedName.GetString(pClientApp->GetClientLanguage(), &sName, 0);
-        if (m_nFlags & 1)
-            sName = sName + CExoString(" (") +
-                    g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_EQUIPPED) + CExoString(")");
-        m_text.m_params.SetText(sName);
+    if (oidItem != OBJECT_INVALID) {
+        CClientExoApp* pClientApp = g_pAppManager->m_pClientExoApp;
+        CServerExoApp* pServerApp = g_pAppManager->m_pServerExoApp;
+        CSWSItem* pItem = pServerApp->GetItemByGameObjectID(oidItem);
+        if (pItem != 0) {
+            CExoString sName;
+            pItem->m_localizedName.GetString(pClientApp->GetClientLanguage(), &sName, 0);
+            if (m_nFlags & 1)
+                sName = sName + CExoString(" (") +
+                        g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_EQUIPPED) + CExoString(")");
+            m_text.m_params.SetText(sName);
 
-        CExoString sCount;
-        int nCount = pItem->m_stackCount;
-        if (nCount >= 2) {
-            if (nCount >= 100) {
-                m_borderFrame.m_params.SetFillImage(CResRef("lbl_hex_7"));
-                m_borderFrameHilight.m_params.SetFillImage(CResRef("lbl_hex_7"));
+            CExoString sCount;
+            int nCount = pItem->m_stackCount;
+            if (nCount >= 2) {
+                if (nCount >= 100) {
+                    m_borderFrame.m_params.SetFillImage(CResRef("lbl_hex_7"));
+                    m_borderFrameHilight.m_params.SetFillImage(CResRef("lbl_hex_7"));
+                } else {
+                    m_borderFrame.m_params.SetFillImage(CResRef("lbl_hex_6"));
+                    m_borderFrameHilight.m_params.SetFillImage(CResRef("lbl_hex_6"));
+                }
+                sCount.Format(const_cast<char*>("%d"), nCount);
             } else {
-                m_borderFrame.m_params.SetFillImage(CResRef("lbl_hex_6"));
-                m_borderFrameHilight.m_params.SetFillImage(CResRef("lbl_hex_6"));
+                m_borderFrame.m_params.SetFillImage(CResRef("lbl_hex_3"));
+                m_borderFrameHilight.m_params.SetFillImage(CResRef("lbl_hex_3"));
             }
-            sCount.Format(const_cast<char*>("%d"), nCount);
+            m_textCount.m_params = CSWGuiTextParams(sCount, CResRef("fnt_d16x16"),
+                                                    CGuiInGame::COLOR_BLUE, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
+            refIcon = pItem->GetIcon();
         } else {
             m_borderFrame.m_params.SetFillImage(CResRef("lbl_hex_3"));
             m_borderFrameHilight.m_params.SetFillImage(CResRef("lbl_hex_3"));
+            m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_NONE_LABEL));
+            m_textCount.m_params = CSWGuiTextParams(CExoString(), CResRef("fnt_d16x16"),
+                                                    CGuiInGame::COLOR_BLUE, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
+            refIcon = const_cast<char*>("inone");
         }
-        m_textCount.m_params = CSWGuiTextParams(sCount, CResRef("fnt_d16x16"),
+    } else {
+        m_borderFrame.m_params.SetFillImage(CResRef("lbl_hex_3"));
+        m_borderFrameHilight.m_params.SetFillImage(CResRef("lbl_hex_3"));
+        m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_NONE_LABEL));
+        m_textCount.m_params = CSWGuiTextParams(CExoString(), CResRef("fnt_d16x16"),
                                                 CGuiInGame::COLOR_BLUE, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
-        refIcon = pItem->GetIcon();
-      }
+        refIcon = const_cast<char*>("inone");
     }
     m_borderIcon.m_params.m_flags.nFillStyle = 2;
     m_borderIcon.m_params.SetFillImage(refIcon);
 }
 #else
 void CSWUpgradeItemEntry::SetItem(unsigned long long oidItem, int nMenu, unsigned long long a,
-                                  unsigned int b) {
+                                  uint32_l_t b) {
     CResRef refIcon;
     m_oidItem = oidItem;
+    m_nFlags = static_cast<unsigned char>((m_nFlags & ~1u) | (static_cast<unsigned>(nMenu) & 1u));
     m_oidEquippedBy = a;
     m_nEquippedSlot = b;
-    m_nFlags = static_cast<unsigned char>((m_nFlags & ~1u) | (static_cast<unsigned>(nMenu) & 1u));
 
-    if (oidItem == OBJECT_INVALID) {
-        m_borderFrame.m_params.SetFillImage(CResRef("UIBIT_EQP_ITM1"));
-        m_borderFrameHilight.m_params.SetFillImage(CResRef("UIBIT_EQP_ITM1"));
-        m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_NONE_LABEL));
-        m_textCount.m_params = CSWGuiTextParams(CExoString(), CResRef("fnt_d16x16"),
-                                                CGuiInGame::COLOR_BLUE, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
-        refIcon = const_cast<char*>("inone_blue");
-    } else {
+    if (oidItem != OBJECT_INVALID) {
         CClientExoApp* pClientApp = g_pAppManager->m_pClientExoApp;
         CServerExoApp* pServerApp = g_pAppManager->m_pServerExoApp;
         CSWSItem* pItem = pServerApp->GetItemByGameObjectID(oidItem);
-        if (pItem == 0) {
-            m_borderFrame.m_params.SetFillImage(CResRef("UIBIT_EQP_ITM1"));
-            m_borderFrameHilight.m_params.SetFillImage(CResRef("UIBIT_EQP_ITM1"));
-            m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_NONE_LABEL));
-            m_textCount.m_params = CSWGuiTextParams(CExoString(), CResRef("fnt_d16x16"),
-                                                    CGuiInGame::COLOR_UPGRADE_TEXT, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
-            m_textCount.m_params.SetText(CExoString(""));
-            refIcon = const_cast<char*>("inone_blue");
-        } else {
+        if (pItem != 0) {
             CExoString sName;
             pItem->m_localizedName.GetString(pClientApp->GetClientLanguage(), &sName, 0);
             if (m_nFlags & 1)
@@ -2389,7 +2373,22 @@ void CSWUpgradeItemEntry::SetItem(unsigned long long oidItem, int nMenu, unsigne
                                                     CGuiInGame::COLOR_UPGRADE_TEXT, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
             m_textCount.m_params.SetText(sCount);
             refIcon = pItem->GetIcon();
+        } else {
+            m_borderFrame.m_params.SetFillImage(CResRef("UIBIT_EQP_ITM1"));
+            m_borderFrameHilight.m_params.SetFillImage(CResRef("UIBIT_EQP_ITM1"));
+            m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_NONE_LABEL));
+            m_textCount.m_params = CSWGuiTextParams(CExoString(), CResRef("fnt_d16x16"),
+                                                    CGuiInGame::COLOR_UPGRADE_TEXT, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
+            m_textCount.m_params.SetText(CExoString(""));
+            refIcon = const_cast<char*>("inone_blue");
         }
+    } else {
+        m_borderFrame.m_params.SetFillImage(CResRef("UIBIT_EQP_ITM1"));
+        m_borderFrameHilight.m_params.SetFillImage(CResRef("UIBIT_EQP_ITM1"));
+        m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_NONE_LABEL));
+        m_textCount.m_params = CSWGuiTextParams(CExoString(), CResRef("fnt_d16x16"),
+                                                CGuiInGame::COLOR_BLUE, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
+        refIcon = const_cast<char*>("inone_blue");
     }
     m_borderIcon.m_params.m_flags.nFillStyle = 2;
     m_borderIcon.m_params.SetFillImage(refIcon);
@@ -2545,21 +2544,21 @@ void CSWUpgradeItemEntry::Initialize(CSWGuiText& text, CSWGuiBorder& borderA, CS
     m_text.m_params = text.m_params;
     CSWGuiBorderParams* pParams = &m_border.m_params;
     *pParams = borderA.m_params;
-    pParams->m_color = reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_BLUE);
+    pParams->m_color = CGuiInGame::COLOR_BLUE;
     pParams = &m_borderHilight.m_params;
     *pParams = borderB.m_params;
-    pParams->m_color = reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_YELLOW);
+    pParams->m_color = CGuiInGame::COLOR_YELLOW;
     pParams->SetPulsingAlpha(1, 1, 0);
 
     pParams = &m_borderFrame.m_params;
     *pParams = CSWGuiBorderParams(CResRef(""), CResRef(""), CResRef("lbl_hex_3"),
                                   0, 0, 0, 1.0f, Vector(1.0f, 1.0f, 1.0f), 0, 0);
-    pParams->m_color = reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_BLUE);
+    pParams->m_color = CGuiInGame::COLOR_BLUE;
 
     pParams = &m_borderFrameHilight.m_params;
     *pParams = CSWGuiBorderParams(CResRef(""), CResRef(""), CResRef("lbl_hex_3"),
                                   0, 0, 0, 1.0f, Vector(1.0f, 1.0f, 1.0f), 0, 0);
-    pParams->m_color = reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_YELLOW);
+    pParams->m_color = CGuiInGame::COLOR_YELLOW;
     pParams->SetPulsingAlpha(1, 0, 1);
 
 #if !defined(K2_UI_TOUCH) || defined(K2_FIX_ENGINE_BUGS)
@@ -2584,32 +2583,32 @@ void CSWUpgradeItemEntry::Initialize(CSWGuiText& text, CSWGuiBorder& borderA, CS
     CSWGuiBorderParams* pParams = &m_border.m_params;
     *pParams = borderA.m_params;
     if (nFlag)
-        pParams->m_color = reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_DARK_TAN);
+        pParams->m_color = CGuiInGame::COLOR_DARK_TAN;
     else
-        pParams->m_color = reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_UPGRADE_BORDER);
+        pParams->m_color = CGuiInGame::COLOR_UPGRADE_BORDER;
     pParams = &m_borderHilight.m_params;
     *pParams = borderB.m_params;
     if (nFlag)
-        pParams->m_color = reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_NEW_HIGHLIGHT);
+        pParams->m_color = CGuiInGame::COLOR_NEW_HIGHLIGHT;
     else
-        pParams->m_color = reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_UPGRADE_TEXT);
+        pParams->m_color = CGuiInGame::COLOR_UPGRADE_TEXT;
     pParams->SetPulsingAlpha(1, 1, 0);
 
     pParams = &m_borderFrame.m_params;
     *pParams = CSWGuiBorderParams(CResRef(""), CResRef(""), CResRef("UIBIT_EQP_ITM1"),
                                   0, 0, 0, 1.0f, Vector(1.0f, 1.0f, 1.0f), 0, 0);
     if (nFlag)
-        pParams->m_color = reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_DARK_TAN);
+        pParams->m_color = CGuiInGame::COLOR_DARK_TAN;
     else
-        pParams->m_color = reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_UPGRADE_BORDER);
+        pParams->m_color = CGuiInGame::COLOR_UPGRADE_BORDER;
 
     pParams = &m_borderFrameHilight.m_params;
     *pParams = CSWGuiBorderParams(CResRef(""), CResRef(""), CResRef("UIBIT_EQP_ITM1"),
                                   0, 0, 0, 1.0f, Vector(1.0f, 1.0f, 1.0f), 0, 0);
     if (nFlag)
-        pParams->m_color = reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_NEW_HIGHLIGHT);
+        pParams->m_color = CGuiInGame::COLOR_NEW_HIGHLIGHT;
     else
-        pParams->m_color = reinterpret_cast<const CSWGuiColor&>(CGuiInGame::COLOR_UPGRADE_TEXT);
+        pParams->m_color = CGuiInGame::COLOR_UPGRADE_TEXT;
     pParams->SetPulsingAlpha(1, 0, 1);
 #if !defined(K2_UI_TOUCH) || defined(K2_FIX_ENGINE_BUGS)
 // Stretched frame, matching the equip and inventory item rows.
@@ -5045,8 +5044,8 @@ CSWGuiSwoopUpgrade::CSWGuiSwoopUpgrade(CSWGuiManager* pGuiManager)
     m_btnAssemble.AddEvent(SWGUIEVENT_FOCUS, this,
         static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSwoopUpgrade::OnEnterAssemble));
 
-    m_btnAssemble.m_border.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-    m_btnAssemble.m_borderHilight.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+    m_btnAssemble.m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
+    m_btnAssemble.m_borderHilight.m_params.m_color = CGuiInGame::COLOR_YELLOW;
     m_btnAssemble.m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
 
     for (i = 0; i < 6; i++) {  // one LBL_/BTN_UPGRADE3%d pair per upgrade slot
@@ -5069,12 +5068,12 @@ CSWGuiSwoopUpgrade::CSWGuiSwoopUpgrade(CSWGuiManager* pGuiManager)
     g_nGUIHeight = nSavedGUIHeight;
 #endif
 
-    m_lblSlotName.m_border.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-    m_lblLSSlotName.m_border.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-    m_lblUpgradeCount.m_border.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-    m_lblUpgrades.m_border.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-    m_lblProperty.m_border.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-    m_lbItems.m_border.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
+    m_lblSlotName.m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
+    m_lblLSSlotName.m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
+    m_lblUpgradeCount.m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
+    m_lblUpgrades.m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
+    m_lblProperty.m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
+    m_lbItems.m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
 
     CSWGuiLabel* pProtoLabel = static_cast<CSWGuiLabel*>(m_lbDescLS.m_pProtoItem);
     if (pProtoLabel)
@@ -5082,8 +5081,8 @@ CSWGuiSwoopUpgrade::CSWGuiSwoopUpgrade(CSWGuiManager* pGuiManager)
 
     CSWGuiButton* pBtn = static_cast<CSWGuiButton*>(m_lbItems.m_pProtoItem);
     if (pBtn) {
-        pBtn->m_border.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-        pBtn->m_borderHilight.m_params.m_color = *reinterpret_cast<CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+        pBtn->m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
+        pBtn->m_borderHilight.m_params.m_color = CGuiInGame::COLOR_YELLOW;
         pBtn->m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
     }
 
@@ -5289,6 +5288,7 @@ void CSWGuiSwoopUpgrade::OnEnterSlot(CSWGuiControl* pControl)
         return;
 
     int nSlot = static_cast<int>(pControl->m_tail.m_nUserData);
+    const SSlotInfo& info = SWOOP_SLOT_INFO[nSlot];
 
     CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
     unsigned long long oid =
@@ -5323,19 +5323,19 @@ void CSWGuiSwoopUpgrade::OnEnterSlot(CSWGuiControl* pControl)
             }
         }
     } else {
-        m_lblProperty.m_text.m_params.SetStrRef(SWOOP_SLOT_INFO[nSlot].m_nStrRef);
-        m_lblSlotName.m_text.m_params.SetStrRef(SWOOP_SLOT_INFO[nSlot].m_nStrRef);
+        m_lblProperty.m_text.m_params.SetStrRef(info.m_nStrRef);
+        m_lblSlotName.m_text.m_params.SetStrRef(info.m_nStrRef);
     }
 
     m_lblUpgradeCount.m_text.m_params.SetText(CExoString(nStack));
     m_lblUpgrades.m_text.m_params.SetStrRef(STRREF_UPGRADES);
 
-    if (nStack == 0 && m_apaItems[nSlot] == 0) {
-        m_lblAAction.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
-        m_lblAAction.m_text.m_params.SetStrRef(STRREF_EQUIP);
-    } else {
+    if (nStack != 0 || m_apaItems[nSlot] != 0) {
         m_lblAAction.m_text.m_params.SetColor(CGuiInGame::COLOR_BLUE);
         m_lblAAction.m_text.m_params.SetStrRef(m_apaItems[nSlot] ? STRREF_UNEQUIP : STRREF_EQUIP);
+    } else {
+        m_lblAAction.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
+        m_lblAAction.m_text.m_params.SetStrRef(STRREF_EQUIP);
     }
 }
 
@@ -5974,8 +5974,8 @@ CSWGuiUpgradeSelection::CSWGuiUpgradeSelection(CSWGuiManager* pGuiManager)
         m_abtnType[i].AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgradeSelection::OnTypeSelected));
         m_abtnType[i].AddEvent(SWGUIEVENT_FOCUS, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgradeSelection::OnEnter));
         m_abtnType[i].m_tail.m_nUserData = i;
-        m_abtnType[i].m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-        m_abtnType[i].m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+        m_abtnType[i].m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
+        m_abtnType[i].m_borderHilight.m_params.m_color = CGuiInGame::COLOR_YELLOW;
         m_abtnType[i].m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
         m_alblType[i].m_tail.bVisible = 0;
     }
@@ -6021,14 +6021,14 @@ void CSWGuiUpgradeSelection::OnEnter(CSWGuiControl* pControl)
     {
         m_btnUpgradeItems.m_text.m_params.SetColor(CGuiInGame::COLOR_BLUE);
         m_btnUpgradeItems.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::ENABLED_ICON_COLOR);
+            CGuiInGame::ENABLED_ICON_COLOR;
         m_pSelected = pType;
     }
     else
     {
         m_btnUpgradeItems.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
         m_btnUpgradeItems.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+            CGuiInGame::DISABLED_ICON_COLOR;
         m_pSelected = NULL;
     }
 }
@@ -6285,7 +6285,7 @@ void CSWGuiUpgradeSelection::PopulateItemList()
     {
         m_lbUpgradeList.SetSelectedControl(m_lbUpgradeList.GetControl(0), 0);
         m_btnUpgradeItems.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_UPGRADE_BORDER);
+            CGuiInGame::COLOR_UPGRADE_BORDER;
         m_btnUpgradeItems.m_text.m_params.SetColor(CGuiInGame::COLOR_UPGRADE_TEXT);
         m_btnUpgradeItems.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_UPGRADE_TEXT);
         m_btnUpgradeItems.SetEnabled(1);
@@ -6293,7 +6293,7 @@ void CSWGuiUpgradeSelection::PopulateItemList()
     else
     {
         m_btnUpgradeItems.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_DARK_TAN);
+            CGuiInGame::COLOR_DARK_TAN;
         m_btnUpgradeItems.m_text.m_params.SetColor(CGuiInGame::COLOR_DARK_TAN);
         m_btnUpgradeItems.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_DARK_TAN);
         m_btnUpgradeItems.SetEnabled(0);

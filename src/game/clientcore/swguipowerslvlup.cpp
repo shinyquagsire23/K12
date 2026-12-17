@@ -241,7 +241,7 @@ void CSWGuiPowersLevelUp::InitiatePowers()
 
             nInsert = 0;
             bFound = 0;
-            while (!bFound && nInsert < m_aOwnedPowers.m_count)
+            while (!bFound && nInsert < m_aOwnedPowers.Num())
             {
                 CExoString sExistingName =
                     g_pRules->GetSpell(m_aOwnedPowers[nInsert])
@@ -266,14 +266,13 @@ void CSWGuiPowersLevelUp::InitiatePowers()
 
     if (aGranted.m_count > 0)
     {
-        for (int64_t i = 0; i < aGranted.m_count; i++)
+        for (int i = 0; i < aGranted.m_count; i++)
             m_aNewPowers.Add(aGranted[i]);
 
         // A granted power the creature already owns is not new: drop it from the granted list too.
-        int nGranted = aGranted.m_count;
-        while (0 < nGranted)
+        int nGranted;
+        for (nGranted = aGranted.m_count - 1; nGranted >= 0; nGranted--)
         {
-            nGranted--;
             unsigned int nPower = aGranted[nGranted];
             if (m_aOwnedPowers.Contains(nPower) != 0)
             {
@@ -329,7 +328,7 @@ void CSWGuiPowersLevelUp::BuildAvailableList()
 
                 nInsert = 0;
                 bFound = 0;
-                while (!bFound && nInsert < m_aAvailablePowers.m_count)
+                while (!bFound && nInsert < m_aAvailablePowers.Num())
                 {
                     CExoString sExistingName =
                         g_pRules->GetSpell(
@@ -741,14 +740,14 @@ void CSWGuiPowersLevelUp::Draw(float f)
         m_btnSelect.m_text.m_params.SetText(m_sPowerTakenText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
         m_btnSelect.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+            CGuiInGame::DISABLED_ICON_COLOR;
     }
     else if (m_nDrawState == DRAW_STATE_UNAVAILABLE)
     {
         m_btnSelect.m_text.m_params.SetText(m_sPowerAvailableText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
         m_btnSelect.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+            CGuiInGame::DISABLED_ICON_COLOR;
     }
 #else
     if (m_nDrawState == DRAW_STATE_OWNED || m_nDrawState == DRAW_STATE_GRANTED)
@@ -756,7 +755,7 @@ void CSWGuiPowersLevelUp::Draw(float f)
         m_btnSelect.m_text.m_params.SetText(m_sPowerTakenText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_GREEN);
         m_btnSelect.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+            CGuiInGame::DISABLED_ICON_COLOR;
         AspyrAddButtonIcon(&m_btnSelect, 'x');
     }
     else if (m_nDrawState == DRAW_STATE_UNAVAILABLE)
@@ -764,7 +763,7 @@ void CSWGuiPowersLevelUp::Draw(float f)
         m_btnSelect.m_text.m_params.SetText(m_sPowerAvailableText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_GREEN);
         m_btnSelect.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+            CGuiInGame::DISABLED_ICON_COLOR;
     }
 #endif
 
@@ -790,27 +789,27 @@ void CSWGuiPowersLevelUp::OnEnterPower(unsigned int nPower)
     case DRAW_STATE_AVAILABLE:
         m_btnSelect.m_text.m_params.SetText(m_sPowerAvailableText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::COLOR_BLUE);
-        m_btnSelect.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::ENABLED_ICON_COLOR);
+        m_btnSelect.m_border.m_params.m_color = CGuiInGame::ENABLED_ICON_COLOR;
         break;
 
     case DRAW_STATE_CHOSEN:
         m_btnSelect.m_text.m_params.SetText(m_sPowerTakenText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::COLOR_BLUE);
-        m_btnSelect.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::ENABLED_ICON_COLOR);
+        m_btnSelect.m_border.m_params.m_color = CGuiInGame::ENABLED_ICON_COLOR;
         break;
 
     case DRAW_STATE_OWNED:
         m_btnSelect.m_text.m_params.SetText(m_sPowerTakenText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
         m_btnSelect.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+            CGuiInGame::DISABLED_ICON_COLOR;
         break;
 
     case DRAW_STATE_UNAVAILABLE:
         m_btnSelect.m_text.m_params.SetText(m_sPowerAvailableText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
         m_btnSelect.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+            CGuiInGame::DISABLED_ICON_COLOR;
         break;
     }
 
@@ -823,14 +822,14 @@ void CSWGuiPowersLevelUp::OnEnterPower(unsigned int nPower)
     case DRAW_STATE_AVAILABLE:
         m_btnSelect.m_text.m_params.SetText(m_sPowerAvailableText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
-        m_btnSelect.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+        m_btnSelect.m_border.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
         AspyrAddButtonIcon(&m_btnSelect, 'x');
         break;
 
     case DRAW_STATE_CHOSEN:
         m_btnSelect.m_text.m_params.SetText(m_sPowerTakenText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
-        m_btnSelect.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+        m_btnSelect.m_border.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
         AspyrAddButtonIcon(&m_btnSelect, 'x');
         break;
 
@@ -838,14 +837,14 @@ void CSWGuiPowersLevelUp::OnEnterPower(unsigned int nPower)
         m_btnSelect.m_text.m_params.SetText(m_sPowerAvailableText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_GREEN);
         m_btnSelect.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+            CGuiInGame::DISABLED_ICON_COLOR;
         break;
     case DRAW_STATE_OWNED:
     case DRAW_STATE_GRANTED:
         m_btnSelect.m_text.m_params.SetText(m_sPowerTakenText);
         m_btnSelect.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
         m_btnSelect.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+            CGuiInGame::DISABLED_ICON_COLOR;
         break;
 
     }

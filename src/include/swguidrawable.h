@@ -4,15 +4,7 @@
 #include "exoresman.h"
 
 class CSWGuiBorder;
-struct Vector;
-
-// Three-float colour triple. Its own type rather than a Vector because widgets copy a
-// function-local static instance of it into their borders.
-struct CSWGuiColor {  // idiom-exempt: canonical
-    float r, g, b;
-    CSWGuiColor() : r(0.0f), g(0.0f), b(0.0f) {}
-    CSWGuiColor(float fR, float fG, float fB) : r(fR), g(fG), b(fB) {}
-};
+#include "Vector.h"
 
 // Border-drawing parameters, with three tiled image keys, the frame colour and a back-pointer to
 // the border they are installed on. SetPulsingAlpha packs three independent "pulse this edge's
@@ -63,7 +55,7 @@ public:
 #endif
     float m_fRotate;
     float m_fAlpha;
-    CSWGuiColor m_color;
+    Vector m_color;
 #if KOTOR1
     // K1: a byte of flag bits, with the three image keys following it unaligned.
     struct {
@@ -86,9 +78,6 @@ public:
     CResRef m_cornerImage;
     CResRef m_edgeImage;
     CResRef m_fillImage;
-#if KOTOR1
-#else
-#endif
     CSWGuiBorder* m_pBorder;
 };
 

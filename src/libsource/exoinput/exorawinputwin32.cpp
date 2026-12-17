@@ -313,25 +313,17 @@ int CExoRawInputInternal::IsDigital(unsigned int deviceClass, unsigned int field
     }
     if (deviceClass == static_cast<unsigned int>(CExoInput::INPUTDEVICE_MOUSE)) {
         if ((fieldOffset & ~3u) == DIMOFS_BUTTON0) {
-            goto isTrue;
+            return 1;
         }
         return fieldOffset < 9;
     }
     if (CExoInput::INPUTDEVICE_JOYSTICKSTART <= static_cast<int>(deviceClass)) {
-        if (fieldOffset == DIJOFS_POV0) {
-            goto isTrue;
-        }
-        if (fieldOffset - DIJOFS_BUTTON0 < DIJOFS_BUTTON_END - DIJOFS_BUTTON0) {
-            goto isTrue;
-        }
-        if (fieldOffset - POVCODE_UP < POVCODE_COUNT) {
-            goto isTrue;
-        }
-        return fieldOffset == DIJOFS_RZ;
+        if (fieldOffset == DIJOFS_POV0 || fieldOffset - DIJOFS_BUTTON0 < DIJOFS_BUTTON_END - DIJOFS_BUTTON0 ||
+            fieldOffset - POVCODE_UP < POVCODE_COUNT || fieldOffset == DIJOFS_RZ)
+            return 1;
+        return 0;
     }
     return 0;
-isTrue:
-    return 1;
 #endif
 }
 
@@ -914,8 +906,8 @@ CExoString CExoRawInputInternal::GetDisplayCharacterDirectInputValue(unsigned in
     prop.dwHow = DIPH_BYOFFSET;
     int64_t result = m_pKeyboardDevice->GetProperty(DIPROP_KEYNAME, &prop);
 
-    // EFFECTIVE (K2 armv7): the space arm first gives the image's compare order; the rest is the
-    // `result < 0` sign test, `cmp #0; bmi` in the image and `cmp #-1; ble` here.
+    // The space arm first gives the image's compare order; the success path nested under `result >= 0`
+    // gives its `cmp #0; bmi` sign test (an early `return` on `result < 0` compiles to `cmp #-1; ble`).
     const char* pResult;
     if (key == DIK_SPACE) {
         pResult = GetLocalizedCustomString(CUSTOMSTRING_SPACEBAR);
@@ -930,12 +922,13 @@ CExoString CExoRawInputInternal::GetDisplayCharacterDirectInputValue(unsigned in
         if (pResult != 0)
             return CExoString(pResult);
     }
-    if (result < 0)
-        return CExoString("N/A");
-    char buf[kKeyNameChars];
-    memset(buf, 0, sizeof(buf));
-    g_pExoBase->WcsToMbs(buf, reinterpret_cast<const K2WChar*>(prop.wsz), kKeyNameChars - 1);  // raw-offset: the DIPROPSTRING wide-string bytes
-    return CExoString(buf);
+    if (result >= 0) {
+        char buf[kKeyNameChars];
+        memset(buf, 0, sizeof(buf));
+        g_pExoBase->WcsToMbs(buf, reinterpret_cast<const K2WChar*>(prop.wsz), kKeyNameChars - 1);  // raw-offset: the DIPROPSTRING wide-string bytes
+        return CExoString(buf);
+    }
+    return CExoString("N/A");
 #endif
 }
 
@@ -1420,7 +1413,7 @@ int CExoRawInputInternal::GetJoystickBuffer(int deviceIndex, CExoDeviceBuffer& b
 
                 memcpy(m_pLastJoystickState + deviceIndex, m_pJoystickState + deviceIndex, offsetof(CExoJoystickState, m_nLastUpdateMs));
                 memcpy(m_pJoystickState + deviceIndex, newState, offsetof(CExoJoystickState, m_nLastUpdateMs));
-                pCurState->m_nLastUpdateMs = nNowMs;
+                (m_pJoystickState + deviceIndex)->m_nLastUpdateMs = nNowMs;
             }
         success:
             ok = 1;

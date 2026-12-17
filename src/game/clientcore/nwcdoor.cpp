@@ -617,8 +617,7 @@ void CSWCDoor::GetTargetActions(CSWCCreature* pCreature, int nType,
 
             bAdded = 0;
             if (m_bLocked != 0 && m_bPlot == 0) {
-                CSWSCreature* pServerCreature = pCreature->GetServerCreature();
-                CSWItem* pItem = pServerCreature->m_pInventory->GetItemInSlot(CSWInventory::SLOT_RIGHTWEAPON);
+                CSWItem* pItem = pCreature->GetServerCreature()->m_pInventory->GetItemInSlot(CSWInventory::SLOT_RIGHTWEAPON);
                 if (pItem != 0) {
 #if !KOTOR1
                     int bDoorSabering = static_cast<CSWSItem*>(pItem)->m_bDoorSabering;
@@ -630,14 +629,16 @@ void CSWCDoor::GetTargetActions(CSWCCreature* pCreature, int nType,
                     if (static_cast<unsigned char>(pBaseItem->m_nItemType - ITEM_TYPE_DOUBLE_LIGHTSABER) < ITEM_TYPE_LIGHTSABER_COUNT ||
                         bDoorSabering != 0) {
 #endif
-                        list.SetSize(nOldCount + 1);
+                        int nNewCount = nOldCount + 1;
+                        list.SetSize(nNewCount);
                         list.m_pArray[nOldCount].m_sName =
                             g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_USE_LIGHTSABER);
+                        list.m_pArray[nOldCount].m_nActionId = CSWGuiInterfaceAction::ACTION_ID_DOOR_SABER;
                         list.m_pArray[nOldCount].m_pfnAction =
                             reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCDoor::DoorSaber);
                         list.m_pArray[nOldCount].m_nObjectId = m_objectId;
-                        list.m_pArray[nOldCount].m_nActionId = CSWGuiInterfaceAction::ACTION_ID_DOOR_SABER;
                         list.m_pArray[nOldCount].m_resRef = const_cast<char*>("i_doorsaber");
+                        nOldCount = nNewCount;
                         bAdded = 1;
                     }
                 }
@@ -646,15 +647,15 @@ void CSWCDoor::GetTargetActions(CSWCCreature* pCreature, int nType,
                 list.SetSize(nOldCount + 1);
                 list.m_pArray[nOldCount].m_sName =
                     g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_BASH);
+                list.m_pArray[nOldCount].m_nActionId = CSWGuiInterfaceAction::ACTION_ID_BASH;
                 list.m_pArray[nOldCount].m_pfnAction =
                     reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCDoor::MenuActionBash);
                 list.m_pArray[nOldCount].m_nObjectId = m_objectId;
-                list.m_pArray[nOldCount].m_nActionId = CSWGuiInterfaceAction::ACTION_ID_BASH;
                 list.m_pArray[nOldCount].m_resRef = const_cast<char*>("i_attack");
             }
             return;
         }
-        if (pServerDoor != 0 && m_bLocked != 0 && pServerDoor->m_bKeyRequired == 0 &&
+        if (m_bLocked != 0 && pServerDoor != 0 && pServerDoor->m_bKeyRequired == 0 &&
             pCreature->m_pStats->GetCanUseSkill(SKILL_SECURITY) != 0) {
             list.SetSize(nOldCount + 1);
             list.m_pArray[nOldCount].m_sName =

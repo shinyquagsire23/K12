@@ -235,14 +235,13 @@ void CSWCJournal::Remove(const CExoString& sPlotId)
     for (i = 0; i < n; i++) {
         if (m_active.m_entries.m_pArray[i].m_sPlotId == sPlotId) {
             m_active.m_entries.DelIndex(i);
-            int* pSort = m_active.m_sortOrder.m_pArray;
             for (k = 0; k < n; k++) {
-                if (pSort[k] == i) {
+                if (m_active.m_sortOrder.m_pArray[k] == i) {
                     m_active.m_sortOrder.DelIndex(static_cast<int>(k));
                     n = m_active.m_sortOrder.m_count;
                 }
-                if (k != n && pSort[k] > i)
-                    pSort[k]--;
+                if (k != n && m_active.m_sortOrder.m_pArray[k] > i)
+                    m_active.m_sortOrder.m_pArray[k]--;
             }
             m_active.m_bHasChanged = 1;
             return;
@@ -252,14 +251,13 @@ void CSWCJournal::Remove(const CExoString& sPlotId)
     for (i = 0; i < n; i++) {
         if (m_done.m_entries.m_pArray[i].m_sPlotId == sPlotId) {
             m_done.m_entries.DelIndex(i);
-            int* pSort = m_done.m_sortOrder.m_pArray;
             for (k = 0; k < n; k++) {
-                if (pSort[k] == i) {
+                if (m_done.m_sortOrder.m_pArray[k] == i) {
                     m_done.m_sortOrder.DelIndex(static_cast<int>(k));
                     n = m_done.m_sortOrder.m_count;
                 }
-                if (k != n && pSort[k] > i)
-                    pSort[k]--;
+                if (k != n && m_done.m_sortOrder.m_pArray[k] > i)
+                    m_done.m_sortOrder.m_pArray[k]--;
             }
             m_done.m_bHasChanged = 1;
             return;
@@ -438,7 +436,6 @@ int CSWCJournal::HasNewEntries()
 CSWCWorldJournal::CSWCWorldJournal()
 {
     m_nSortBy = JOURNAL_SORT_BY_DATE;
-    __builtin_memset(static_cast<void*>(this), 0, offsetof(CSWCWorldJournal, m_nSortBy));
     m_bModified = 0;
 }
 
@@ -519,14 +516,13 @@ void CSWCWorldJournal::DeleteEntryStrRef(uint64_t nStrRef)
             continue;
 
         m_entries.DelIndex(i);
-        int* pSort = m_sortOrder.m_pArray;
         for (k = 0; k < n; k++) {
-            if (pSort[k] == i) {
+            if (m_sortOrder.m_pArray[k] == i) {
                 m_sortOrder.DelIndex(k);
                 n = m_sortOrder.m_count;
             }
-            if (k != n && pSort[k] > i)
-                pSort[k]--;
+            if (k != n && m_sortOrder.m_pArray[k] > i)
+                m_sortOrder.m_pArray[k]--;
         }
     }
     m_bModified = 1;

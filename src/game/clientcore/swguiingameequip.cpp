@@ -542,7 +542,84 @@ void CSWGuiInGameEquip::UpdatePortraits(int bShow) {
         return;
     }
 
-    if (!g_pAppManager->m_pServerExoApp->GetServerInfo()->m_bTutorialModule) {
+    int i;
+    if (g_pAppManager->m_pServerExoApp->GetServerInfo()->m_bTutorialModule) {
+        char nStart = static_cast<unsigned char>(m_btnChange1.m_tail.m_nUserData) == 0xfe ? m_slot.m_nShownNPC + 1 : static_cast<char>(m_btnChange1.m_tail.m_nUserData);
+
+        int bFound = 0;
+        int bBoth = 0;
+        for (i = nStart; i < 9 && !bBoth; i++) {
+            if (i == m_slot.m_nShownNPC)
+                continue;
+            if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
+                continue;
+            CSWCCreature* pNPC = g_pAppManager->m_pClientExoApp->GetCreatureByGameObjectID(
+                g_pAppManager->m_pClientExoApp->ServerToClientObjectId(
+                    g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(i, 0, 1)));
+            if (pNPC == 0)
+                continue;
+            if (bFound) {
+                m_btnChange2.m_border.m_params.SetFillImage(pNPC->GetPortrait(1));
+                m_btnChange2.m_borderHilight.m_params.SetFillImage(pNPC->GetPortrait(1));
+                m_btnChange2.m_tail.m_nUserData = i;
+                bBoth = 1;
+            } else {
+                m_btnChange1.m_border.m_params.SetFillImage(pNPC->GetPortrait(1));
+                m_btnChange1.m_borderHilight.m_params.SetFillImage(pNPC->GetPortrait(1));
+                m_btnChange1.m_tail.m_nUserData = i;
+                bFound = 1;
+            }
+        }
+
+        if (static_cast<unsigned char>(m_slot.m_nShownNPC) != 0xff && !bBoth) {
+            if (bFound) {
+                m_btnChange2.m_border.m_params.SetFillImage(
+                    g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
+                m_btnChange2.m_borderHilight.m_params.SetFillImage(
+                    g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
+                m_btnChange2.m_tail.m_nUserData = static_cast<uint64_t>(-1);
+                bBoth = 1;
+            } else {
+                m_btnChange1.m_border.m_params.SetFillImage(
+                    g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
+                m_btnChange1.m_borderHilight.m_params.SetFillImage(
+                    g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
+                m_btnChange1.m_tail.m_nUserData = static_cast<uint64_t>(-1);
+                bFound = 1;
+            }
+        }
+
+        if (!bBoth) {
+            for (i = 0; i < nStart && !bBoth; i++) {
+                if (i == m_slot.m_nShownNPC)
+                    continue;
+                if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
+                    continue;
+                CSWCCreature* pNPC = g_pAppManager->m_pClientExoApp->GetCreatureByGameObjectID(
+                    g_pAppManager->m_pClientExoApp->ServerToClientObjectId(
+                        g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(i, 0, 1)));
+                if (pNPC == 0)
+                    continue;
+                if (bFound) {
+                    m_btnChange2.m_border.m_params.SetFillImage(pNPC->GetPortrait(1));
+                    m_btnChange2.m_borderHilight.m_params.SetFillImage(pNPC->GetPortrait(1));
+                    m_btnChange2.m_tail.m_nUserData = i;
+                    bBoth = 1;
+                } else {
+                    m_btnChange1.m_border.m_params.SetFillImage(pNPC->GetPortrait(1));
+                    m_btnChange1.m_borderHilight.m_params.SetFillImage(pNPC->GetPortrait(1));
+                    m_btnChange1.m_tail.m_nUserData = i;
+                    bFound = 1;
+                }
+            }
+        }
+        m_btnChange1.m_tail.bVisible = bFound;
+        m_btnChange2.m_tail.bVisible = bBoth;
+        m_btnCharLeft.m_tail.bVisible =
+            g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNumNPCAvailable() > 2;
+        m_btnCharRight.m_tail.bVisible =
+            g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNumNPCAvailable() > 2;
+    } else {
         CSWParty* pParty = g_pAppManager->m_pClientExoApp->GetSWParty();
         if (pParty->m_nCharacterCount >= 2) {
             m_btnChange1.m_tail.bVisible = 1;
@@ -558,84 +635,7 @@ void CSWGuiInGameEquip::UpdatePortraits(int bShow) {
         } else {
             m_btnChange2.m_tail.bVisible = 0;
         }
-        return;
     }
-
-    char nStart = static_cast<char>(m_btnChange1.m_tail.m_nUserData) == -2 ? m_slot.m_nShownNPC + 1 : static_cast<char>(m_btnChange1.m_tail.m_nUserData);
-
-    int nShown = 0;
-    int i;
-    for (i = nStart; i < 9; i++) {
-        if (i == m_slot.m_nShownNPC)
-            continue;
-        if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
-            continue;
-        CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetCreatureByGameObjectID(
-            g_pAppManager->m_pClientExoApp->ServerToClientObjectId(
-                g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(i, 0, 1)));
-        if (pCreature == 0)
-            continue;
-        if (nShown == 0) {
-            nShown = 1;
-            m_btnChange1.m_border.m_params.SetFillImage(pCreature->GetPortrait(1));
-            m_btnChange1.m_borderHilight.m_params.SetFillImage(pCreature->GetPortrait(1));
-            m_btnChange1.m_tail.m_nUserData = i;
-        } else {
-            m_btnChange2.m_border.m_params.SetFillImage(pCreature->GetPortrait(1));
-            m_btnChange2.m_borderHilight.m_params.SetFillImage(pCreature->GetPortrait(1));
-            m_btnChange2.m_tail.m_nUserData = i;
-            goto both;
-        }
-    }
-    if (m_slot.m_nShownNPC != -1) {
-        if (nShown != 0) {
-            m_btnChange2.m_border.m_params.SetFillImage(
-                g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
-            m_btnChange2.m_borderHilight.m_params.SetFillImage(
-                g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
-            m_btnChange2.m_tail.m_nUserData = static_cast<uint64_t>(-1);
-            goto both;
-        }
-        nShown = 1;
-        m_btnChange1.m_border.m_params.SetFillImage(
-            g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
-        m_btnChange1.m_borderHilight.m_params.SetFillImage(
-            g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
-        m_btnChange1.m_tail.m_nUserData = static_cast<uint64_t>(-1);
-    }
-    for (i = 0; i < nStart; i++) {
-        if (i == m_slot.m_nShownNPC)
-            continue;
-        if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
-            continue;
-        CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetCreatureByGameObjectID(
-            g_pAppManager->m_pClientExoApp->ServerToClientObjectId(
-                g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(i, 0, 1)));
-        if (pCreature == 0)
-            continue;
-        if (nShown == 0) {
-            nShown = 1;
-            m_btnChange1.m_border.m_params.SetFillImage(pCreature->GetPortrait(1));
-            m_btnChange1.m_borderHilight.m_params.SetFillImage(pCreature->GetPortrait(1));
-            m_btnChange1.m_tail.m_nUserData = i;
-        } else {
-            m_btnChange2.m_border.m_params.SetFillImage(pCreature->GetPortrait(1));
-            m_btnChange2.m_borderHilight.m_params.SetFillImage(pCreature->GetPortrait(1));
-            m_btnChange2.m_tail.m_nUserData = i;
-            goto both;
-        }
-    }
-    m_btnChange1.m_tail.bVisible = static_cast<unsigned char>(nShown);
-    m_btnChange2.m_tail.bVisible = 0;
-    goto arrows;
-both:
-    m_btnChange1.m_tail.bVisible = static_cast<unsigned char>(nShown);
-    m_btnChange2.m_tail.bVisible = 1;
-arrows:
-    m_btnCharLeft.m_tail.bVisible =
-        static_cast<unsigned char>(g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNumNPCAvailable()) > 2;
-    m_btnCharRight.m_tail.bVisible =
-        static_cast<unsigned char>(g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNumNPCAvailable()) > 2;
 }
 #else
 void CSWGuiInGameEquip::UpdatePortraits(int bShow) {
@@ -752,9 +752,10 @@ void CSWGuiInGameEquip::OnSelectSlot(CSWGuiControl* pControl) {
     m_lbItems.SetEnabled(1);
 }
 
-// EFFECTIVE: the slot test's `tst` operands and one IT block vs a branch; swapping the `&` operands trades lanes.
+// EFFECTIVE (K2 armv7 only): weapon set 1's two wield compares are if-converted where the image branches.
 void CSWGuiInGameEquip::OnEnterSlot(CSWGuiControl* pControl) {
     unsigned int i;
+    CSWBaseItem* pBaseItem;
     if (m_pCreature == 0)
         return;
 
@@ -811,7 +812,8 @@ void CSWGuiInGameEquip::OnEnterSlot(CSWGuiControl* pControl) {
             pItem = pRepo->ItemListGetItem(i);
             if (pItem == 0)
                 continue;
-            if ((pItem->GetBaseItem()->m_nEquipableSlots & m_slot.m_nSlotFlag) == 0)
+            pBaseItem = pItem->GetBaseItem();
+            if ((m_slot.m_nSlotFlag & pBaseItem->m_nEquipableSlots) == 0)
                 continue;
             unsigned char nRaceRestrict = pItem->GetBaseItem()->m_nRaceRestriction;
             if (nRaceRestrict == 2) {
@@ -823,7 +825,7 @@ void CSWGuiInGameEquip::OnEnterSlot(CSWGuiControl* pControl) {
             }
 
             nFailedSlot = m_slot.m_nSlotFlag;
-            unsigned char bCanEquip = pServerCreature->CanEquipItem(pItem, &nFailedSlot, 0, 0, 0);
+            unsigned char nCanEquip = pServerCreature->CanEquipItem(pItem, &nFailedSlot, 0, 0, 0) ? CSWGuiInGameItemEntry::CAN_USE_YES : CSWGuiInGameItemEntry::CAN_USE_MISSING_PREREQUISITES;
             CClientOptions* pOptions;
             int bProficient;
             CSWCItem* pClientItem;
@@ -841,8 +843,7 @@ void CSWGuiInGameEquip::OnEnterSlot(CSWGuiControl* pControl) {
             if (pClientItem == 0)
                 continue;
 
-            unsigned char nCanUse = bCanEquip == 0;
-            nCanUse *= 2;
+            unsigned char nCanUse = nCanEquip;
 
             // Both arms compare the same two items; only which one is the client item differs.
             if (m_slot.m_nSlotFlag == CSWInventory::SLOT_RIGHTWEAPON || m_slot.m_nSlotFlag == CSWInventory::SLOT_LEFTWEAPON) {
@@ -862,9 +863,15 @@ void CSWGuiInGameEquip::OnEnterSlot(CSWGuiControl* pControl) {
                         || pItem->GetBaseItem()->m_nWeaponSize != CSWBaseItem::WEAPON_SIZE_LARGE)) {
                     unsigned char nWield = pCompare->GetBaseItem()->m_weaponWieldType;
                     unsigned char nOtherWield = pOther->GetBaseItem()->m_weaponWieldType;
+#if KOTOR1
+                    int bCompatible = nWield == nOtherWield && (nWield == CSWBaseItem::WEAPON_WIELD_ONE_HANDED || nWield == CSWBaseItem::WEAPON_WIELD_PISTOL);
+                    if (!bCompatible)
+                        nCanUse = CSWGuiInGameItemEntry::CAN_USE_INCOMPATIBLE_OFF_HAND;
+#else
                     if (nWield != nOtherWield
                         || (nWield != CSWBaseItem::WEAPON_WIELD_ONE_HANDED && nWield != CSWBaseItem::WEAPON_WIELD_PISTOL))
                         nCanUse = CSWGuiInGameItemEntry::CAN_USE_INCOMPATIBLE_OFF_HAND;
+#endif
                 }
             }
 
@@ -887,8 +894,8 @@ void CSWGuiInGameEquip::OnEnterSlot(CSWGuiControl* pControl) {
                         || pItem->GetBaseItem()->m_nWeaponSize != CSWBaseItem::WEAPON_SIZE_LARGE)) {
                     unsigned char nWield = pCompare->GetBaseItem()->m_weaponWieldType;
                     unsigned char nOtherWield = pOther->GetBaseItem()->m_weaponWieldType;
-                    if (nWield != nOtherWield
-                        || (nWield != CSWBaseItem::WEAPON_WIELD_ONE_HANDED && nWield != CSWBaseItem::WEAPON_WIELD_PISTOL))
+                    int bCompatible = nWield == nOtherWield && (nWield == CSWBaseItem::WEAPON_WIELD_ONE_HANDED || nWield == CSWBaseItem::WEAPON_WIELD_PISTOL);
+                    if (!bCompatible)
                         nCanUse = CSWGuiInGameItemEntry::CAN_USE_INCOMPATIBLE_OFF_HAND;
                 }
             }
@@ -915,11 +922,8 @@ void CSWGuiInGameEquip::OnEnterSlot(CSWGuiControl* pControl) {
         m_lbItems.m_scrollBar.SetCurValue(0);
     }
 
-    m_lblSlotName.m_text.m_params.SetText(
-        g_pAppManager->m_pClientExoApp->GetGUIString(
-            m_pCreature->m_pStats->m_nRace == CSWRace::CRACE_DROID
-                ? SLOT_INFO[nSlot].m_nDroidStrRef
-                : SLOT_INFO[nSlot].m_nStrRef));
+    int64_t nStrRef = m_pCreature->m_pStats->m_nRace == CSWRace::CRACE_DROID ? SLOT_INFO[nSlot].m_nDroidStrRef : SLOT_INFO[nSlot].m_nStrRef;
+    m_lblSlotName.m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(nStrRef));
 }
 
 #if KOTOR1
@@ -1239,10 +1243,10 @@ void CSWGuiInGameEquip::UpdateSlotLocks() {
     for (int i = 0; i < 11; i++) {
         if (m_abSlotLocked[i] != 0)
             m_abtnSlot[i].m_border.m_params.m_color =
-                *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_RED);
+                CGuiInGame::COLOR_RED;
         else
             m_abtnSlot[i].m_border.m_params.m_color =
-                *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+                CGuiInGame::COLOR_NEW_GREEN;
     }
 }
 #endif // !KOTOR1
@@ -2256,7 +2260,7 @@ void CSWGuiInGameEquip::ShowCantEquipMessage(int bShow, uint64_t nStrRef) {
     m_btnEquip.m_text.m_params.SetColor(
         bShow ? CGuiInGame::COLOR_NEW_GREEN : CGuiInGame::COLOR_NEW_TEXT);
     m_btnEquip.m_border.m_params.m_color =
-        *reinterpret_cast<const CSWGuiColor*>(&(bShow ? CGuiInGame::DISABLED_TEXT : CGuiInGame::COLOR_NEW_GREEN));
+        (bShow ? CGuiInGame::DISABLED_TEXT : CGuiInGame::COLOR_NEW_GREEN);
 #endif
 }
 
@@ -2277,7 +2281,7 @@ void CSWGuiInGameEquip::HandleInputEvent(int type, int val)
                 if (m_slot.m_oidSavedItem != 0)
                 {
                     int nSlot = MapGlobalSlotToGuiSlot(m_slot.m_nSlotFlag);
-                    if (m_slot.m_aoidEquipped[nSlot] != static_cast<unsigned long long>(m_slot.m_oidSavedItem))
+                    if (static_cast<unsigned long long>(m_slot.m_oidSavedItem) != m_slot.m_aoidEquipped[nSlot])
                     {
                         if (m_slot.m_oidSavedItem != OBJECT_INVALID)
                         {
@@ -2710,17 +2714,17 @@ void CSWGuiInGameItemEntry::SetItem(unsigned long long oidItem, int bIsEquipped,
             if (bIsEquipped != 0)
                 sName = sName + " (" + g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_EQUIPPED) + ")";
             if (bIsNewItem != 0) {
-                m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_PURPLE);
+                m_border.m_params.m_color = CGuiInGame::COLOR_PURPLE;
                 m_border.m_params.m_fAlpha = 0.5f;
                 m_borderFrame.m_params.m_fAlpha = 0.5f;
-                m_borderFrame.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_PURPLE);
-                m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_PURPLE);
-                m_borderFrameHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_PURPLE);
+                m_borderFrame.m_params.m_color = CGuiInGame::COLOR_PURPLE;
+                m_borderHilight.m_params.m_color = CGuiInGame::COLOR_PURPLE;
+                m_borderFrameHilight.m_params.m_color = CGuiInGame::COLOR_PURPLE;
             } else {
-                m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-                m_borderFrame.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-                m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
-                m_borderFrameHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+                m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
+                m_borderFrame.m_params.m_color = CGuiInGame::COLOR_BLUE;
+                m_borderHilight.m_params.m_color = CGuiInGame::COLOR_YELLOW;
+                m_borderFrameHilight.m_params.m_color = CGuiInGame::COLOR_YELLOW;
             }
             m_text.m_params.SetText(sName);
             CExoString sCount;
@@ -2776,14 +2780,7 @@ void CSWGuiInGameItemEntry::SetItem(unsigned long long oidItem, int bIsEquipped,
     bEquipped = static_cast<unsigned char>(bIsEquipped);
     bNewItem = static_cast<unsigned char>(bIsNewItem);
 
-    if (oidItem == OBJECT_INVALID) {
-        m_borderFrame.m_params.SetFillImage(CResRef("UIBIT_EQP_ITM1"));
-        m_borderFrameHilight.m_params.SetFillImage(CResRef("UIBIT_EQP_ITM1"));
-        m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_TEXT_NONE));
-        m_textCount.m_params = CSWGuiTextParams(CExoString(), CResRef("fnt_d16x16"),
-                                                CGuiInGame::COLOR_NEW_TEXT, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
-        resRefIcon = const_cast<char*>("inone");
-    } else {
+    if (oidItem != OBJECT_INVALID) {
         CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
         CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
         CSWSItem* pItem =
@@ -2808,12 +2805,12 @@ void CSWGuiInGameItemEntry::SetItem(unsigned long long oidItem, int bIsEquipped,
                 m_border.m_params.m_fAlpha = 0.5f;
                 m_borderFrame.m_params.m_fAlpha = 0.5f;
             } else {
-                m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
-                m_borderFrame.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+                m_border.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
+                m_borderFrame.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
                 m_borderHilight.m_params.m_color =
-                    *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_HIGHLIGHT);
+                    CGuiInGame::COLOR_NEW_HIGHLIGHT;
                 m_borderFrameHilight.m_params.m_color =
-                    *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_HIGHLIGHT);
+                    CGuiInGame::COLOR_NEW_HIGHLIGHT;
                 m_border.m_params.m_fAlpha = 1.0f;
                 m_borderFrame.m_params.m_fAlpha = 1.0f;
             }
@@ -2845,6 +2842,13 @@ void CSWGuiInGameItemEntry::SetItem(unsigned long long oidItem, int bIsEquipped,
                                                     CGuiInGame::COLOR_NEW_TEXT, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
             resRefIcon = const_cast<char*>("inone");
         }
+    } else {
+        m_borderFrame.m_params.SetFillImage(CResRef("UIBIT_EQP_ITM1"));
+        m_borderFrameHilight.m_params.SetFillImage(CResRef("UIBIT_EQP_ITM1"));
+        m_text.m_params.SetText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_TEXT_NONE));
+        m_textCount.m_params = CSWGuiTextParams(CExoString(), CResRef("fnt_d16x16"),
+                                                CGuiInGame::COLOR_NEW_TEXT, SWGUIALIGN_BOTTOM | SWGUIALIGN_CENTER, 1.0f);
+        resRefIcon = const_cast<char*>("inone");
     }
 
     // A stretch fill on the always-drawn frame, then the item's own icon.
@@ -2859,23 +2863,23 @@ void CSWGuiInGameItemEntry::SetCanUse(unsigned char nCanUse) {
     case CAN_USE_YES:
     case CAN_USE_EQUIPPED:
 #if KOTOR1  // K1: blue / yellow
-        m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-        m_borderFrame.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
-        m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
-        m_borderFrameHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+        m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
+        m_borderFrame.m_params.m_color = CGuiInGame::COLOR_BLUE;
+        m_borderHilight.m_params.m_color = CGuiInGame::COLOR_YELLOW;
+        m_borderFrameHilight.m_params.m_color = CGuiInGame::COLOR_YELLOW;
 #else
-        m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
-        m_borderFrame.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
-        m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_HIGHLIGHT);
-        m_borderFrameHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_HIGHLIGHT);
+        m_border.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
+        m_borderFrame.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
+        m_borderHilight.m_params.m_color = CGuiInGame::COLOR_NEW_HIGHLIGHT;
+        m_borderFrameHilight.m_params.m_color = CGuiInGame::COLOR_NEW_HIGHLIGHT;
 #endif
         break;
     case CAN_USE_MISSING_PREREQUISITES:
     case CAN_USE_INCOMPATIBLE_OFF_HAND:
-        m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_RED);
-        m_borderFrame.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_RED);
-        m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_RED);
-        m_borderFrameHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_RED);
+        m_border.m_params.m_color = CGuiInGame::COLOR_RED;
+        m_borderFrame.m_params.m_color = CGuiInGame::COLOR_RED;
+        m_borderHilight.m_params.m_color = CGuiInGame::COLOR_RED;
+        m_borderFrameHilight.m_params.m_color = CGuiInGame::COLOR_RED;
         break;
     }
 
@@ -2915,19 +2919,19 @@ void CSWGuiInGameItemEntry::Initialize(CSWGuiText& text, CSWGuiBorder& borderNor
     m_text.m_params = text.m_params;
     CSWGuiBorderParams& paramsNormal = m_border.m_params;
     paramsNormal = borderNormal.m_params;
-    m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
+    m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
     CSWGuiBorderParams& paramsHilight = m_borderHilight.m_params;
     paramsHilight = borderHilight.m_params;
-    m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+    m_borderHilight.m_params.m_color = CGuiInGame::COLOR_YELLOW;
     m_borderHilight.m_params.SetPulsingAlpha(bSelected_, 1, 0);
     CSWGuiBorderParams& paramsFrame = m_borderFrame.m_params;
     paramsFrame = CSWGuiBorderParams("", "", "lbl_hex_3", 0, 0, 0, 1.0f,
                                      Vector(1.0f, 1.0f, 1.0f), 0, 0);
-    m_borderFrame.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
+    m_borderFrame.m_params.m_color = CGuiInGame::COLOR_BLUE;
     CSWGuiBorderParams& paramsFrameHilight = m_borderFrameHilight.m_params;
     paramsFrameHilight = CSWGuiBorderParams("", "", "lbl_hex_3", 0, 0, 0, 1.0f,
                                             Vector(1.0f, 1.0f, 1.0f), 0, 0);
-    m_borderFrameHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+    m_borderFrameHilight.m_params.m_color = CGuiInGame::COLOR_YELLOW;
     m_borderFrameHilight.m_params.SetPulsingAlpha(bSelected_, 0, 1);
 #if !defined(K2_UI_TOUCH) || defined(K2_FIX_ENGINE_BUGS)
     // The frame squares are drawn larger than the 64 px source on a large screen, so stretch
@@ -2948,19 +2952,19 @@ void CSWGuiInGameItemEntry::Initialize(CSWGuiText& text, CSWGuiBorder& borderNor
     m_text.m_params = text.m_params;
     CSWGuiBorderParams& paramsNormal = m_border.m_params;
     paramsNormal = borderNormal.m_params;
-    m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+    m_border.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
     CSWGuiBorderParams& paramsHilight = m_borderHilight.m_params;
     paramsHilight = borderHilight.m_params;
-    m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_HIGHLIGHT);
+    m_borderHilight.m_params.m_color = CGuiInGame::COLOR_NEW_HIGHLIGHT;
     m_borderHilight.m_params.SetPulsingAlpha(bSelected_, 1, 0);
     CSWGuiBorderParams& paramsFrame = m_borderFrame.m_params;
     paramsFrame = CSWGuiBorderParams("", "", "UIBIT_EQP_ITM1", 0, 0, 0, 1.0f,
                                      Vector(1.0f, 1.0f, 1.0f), 0, 0);
-    m_borderFrame.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+    m_borderFrame.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
     CSWGuiBorderParams& paramsFrameHilight = m_borderFrameHilight.m_params;
     paramsFrameHilight = CSWGuiBorderParams("", "", "UIBIT_EQP_ITM1", 0, 0, 0, 1.0f,
                                             Vector(1.0f, 1.0f, 1.0f), 0, 0);
-    m_borderFrameHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_HIGHLIGHT);
+    m_borderFrameHilight.m_params.m_color = CGuiInGame::COLOR_NEW_HIGHLIGHT;
     m_borderFrameHilight.m_params.SetPulsingAlpha(bSelected_, 0, 1);
 #if !defined(K2_UI_TOUCH) || defined(K2_FIX_ENGINE_BUGS)
     // The frame squares are drawn larger than the source bitmap on a large screen, so stretch
@@ -3616,19 +3620,19 @@ void CSWGuiStoreItemEntry::Initialize(CSWGuiText& text, CSWGuiBorder& borderInac
     m_text.m_params = text.m_params;
     CSWGuiBorderParams& paramsNormal = m_border.m_params;
     paramsNormal = borderInactive.m_params;
-    m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
+    m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
     CSWGuiBorderParams& paramsHilight = m_borderHilight.m_params;
     paramsHilight = borderActive.m_params;
-    m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+    m_borderHilight.m_params.m_color = CGuiInGame::COLOR_YELLOW;
     m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
     CSWGuiBorderParams& paramsFrame = m_borderFrame.m_params;
     paramsFrame = CSWGuiBorderParams("", "", "lbl_hex_3", 0, 0, 0, 1.0f,
                                      Vector(1.0f, 1.0f, 1.0f), 0, 0);
-    m_borderFrame.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
+    m_borderFrame.m_params.m_color = CGuiInGame::COLOR_BLUE;
     CSWGuiBorderParams& paramsFrameHilight = m_borderFrameHilight.m_params;
     paramsFrameHilight = CSWGuiBorderParams("", "", "lbl_hex_3", 0, 0, 0, 1.0f,
                                             Vector(1.0f, 1.0f, 1.0f), 0, 0);
-    m_borderFrameHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+    m_borderFrameHilight.m_params.m_color = CGuiInGame::COLOR_YELLOW;
     m_borderFrameHilight.m_params.SetPulsingAlpha(1, 0, 1);
 #if !defined(K2_UI_TOUCH) || defined(K2_FIX_ENGINE_BUGS)
     m_borderFrame.m_params.m_flags.nFillStyle = 2;         // stretched, as the item row's
@@ -3653,19 +3657,19 @@ void CSWGuiStoreItemEntry::Initialize(CSWGuiText& text, CSWGuiBorder& borderInac
     m_text.m_params = text.m_params;
     CSWGuiBorderParams& paramsNormal = m_border.m_params;
     paramsNormal = borderInactive.m_params;
-    m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_DARK_GOLD);
+    m_border.m_params.m_color = CGuiInGame::COLOR_DARK_GOLD;
     CSWGuiBorderParams& paramsHilight = m_borderHilight.m_params;
     paramsHilight = borderActive.m_params;
-    m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_HIGHLIGHT);
+    m_borderHilight.m_params.m_color = CGuiInGame::COLOR_NEW_HIGHLIGHT;
     m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
     CSWGuiBorderParams& paramsFrame = m_borderFrame.m_params;
     paramsFrame = CSWGuiBorderParams("", "", "UIBIT_EQP_ITM1", 0, 0, 0, 1.0f,
                                      Vector(1.0f, 1.0f, 1.0f), 0, 0);
-    m_borderFrame.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_DARK_GOLD);
+    m_borderFrame.m_params.m_color = CGuiInGame::COLOR_DARK_GOLD;
     CSWGuiBorderParams& paramsFrameHilight = m_borderFrameHilight.m_params;
     paramsFrameHilight = CSWGuiBorderParams("", "", "UIBIT_EQP_ITM1", 0, 0, 0, 1.0f,
                                             Vector(1.0f, 1.0f, 1.0f), 0, 0);
-    m_borderFrameHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_HIGHLIGHT);
+    m_borderFrameHilight.m_params.m_color = CGuiInGame::COLOR_NEW_HIGHLIGHT;
     m_borderFrameHilight.m_params.SetPulsingAlpha(1, 0, 1);
 #if !defined(K2_UI_TOUCH) || defined(K2_FIX_ENGINE_BUGS)
     m_borderFrame.m_params.m_flags.nFillStyle = 2;         // stretched, as the item row's
@@ -3681,13 +3685,13 @@ void CSWGuiStoreItemEntry::SetColors(Vector colorFrame, Vector colorText, Vector
                                      Vector colorUnused)
 {
     K2_UNUSED(colorUnused);
-    m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&colorFrame);
-    m_borderFrame.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&colorFrame);
+    m_border.m_params.m_color = colorFrame;
+    m_borderFrame.m_params.m_color = colorFrame;
     m_text.m_params.SetDefaultColor(colorText);
     m_textCount.m_params.SetDefaultColor(colorText);
     m_textCount.m_params.SetColor(colorText);
-    m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&colorHilight);
-    m_borderFrameHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&colorHilight);
+    m_borderHilight.m_params.m_color = colorHilight;
+    m_borderFrameHilight.m_params.m_color = colorHilight;
 }
 #endif // !KOTOR1
 

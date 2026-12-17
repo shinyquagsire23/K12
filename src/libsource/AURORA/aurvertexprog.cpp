@@ -173,27 +173,29 @@ void VertexProgram::Enable(Part* part, bool flag)
     static char* lastProg;
     static unsigned char wasLit;
 
-    unsigned int* pProgramARB = &m_uProgramARB;
-
 #if KOTOR1  // K1 omits the "program named" term and the glIsProgram test, and reaches its light
             // manager at a different Scene offset.
     if (lastProg == m_pProgramText
         && LightManager::cm_bLightManagerUpdated == 0
         && wasLit == (flag & 1)
-        && AurNonRadeon8500Validate() != 0)
-        goto BIND;
+        && AurNonRadeon8500Validate() != 0) {
+        GLRender::BindVertexProgram(static_cast<int>(m_uProgramARB));
+        return;
+    }
 #else
-    if (*pProgramARB != 0
+    if (m_uProgramARB != 0
         && lastProg == m_pProgramText
         && LightManager::cm_bLightManagerUpdated == 0
         && wasLit == (flag & 1)
-        && AurNonRadeon8500Validate() != 0)
-        goto BIND;
+        && AurNonRadeon8500Validate() != 0) {
+        GLRender::BindVertexProgram(static_cast<int>(m_uProgramARB));
+        return;
+    }
 #endif
 
-    LightManager::cm_bLightManagerUpdated = 0;
-    wasLit = flag & 1;
     lastProg = m_pProgramText;
+    wasLit = flag & 1;
+    LightManager::cm_bLightManagerUpdated = 0;
 
     if ((flag & 1) && part != 0)
         currentscene->m_pLightManager->SetUpVertexProgramLightShaderConstants(m_nAllowedLights,
@@ -204,13 +206,16 @@ void VertexProgram::Enable(Part* part, bool flag)
         if ((flag & 1) == 0)
             goto BIND;
 #else
-        if (GLRender::IsProgramNV(*pProgramARB) && (flag & 1) == 0)
+        if (GLRender::IsProgramNV(m_uProgramARB) && (flag & 1) == 0)
             goto BIND;
 #endif
 
-        if (m_bProgramLoaded != 0 && CAurInternal::m_nHeadLightEnabled == 0)
-            goto BIND;
+        if (m_bProgramLoaded != 0 && CAurInternal::m_nHeadLightEnabled == 0) {
+            GLRender::BindVertexProgram(static_cast<int>(m_uProgramARB));
+            return;
+        }
 
+        unsigned int* pProgramARB = &m_uProgramARB;
         m_nInstalledStamp = currentframe;
         __strcpy_chk(m_szProgram, m_pProgramText, 8192);
 
@@ -237,7 +242,11 @@ void VertexProgram::Enable(Part* part, bool flag)
         if (usearbvertexprograms != 0)
             AurGetVertexProgramARBError(m_szProgram);
 
-        if (part != 0 && currentscene != 0 && (flag & 1))
+#if KOTOR1
+        if (part != 0 && currentscene != 0)
+#else
+        if (part != 0 && (flag & 1) && currentscene != 0)
+#endif
             currentscene->m_pLightManager->SetUpVertexProgramLightShaderConstants(m_nAllowedLights,
                                                                                  part->m_pGob == 0);
 
@@ -246,7 +255,7 @@ void VertexProgram::Enable(Part* part, bool flag)
     }
 
 BIND:
-    GLRender::BindVertexProgram(static_cast<int>(*pProgramARB));
+    GLRender::BindVertexProgram(static_cast<int>(m_uProgramARB));
 }
 
 void AurVertexProgramMakeCurrent()

@@ -761,6 +761,9 @@ const char* enableminspec(char* pszArgs) {
         }
         CClientOptions* pOptions = g_pAppManager->m_pClientExoApp->GetClientOptions();
         pOptions->m_nMinSpecMode = 1;
+        g_pAppManager->m_pClientExoApp->GetModule()->m_pArea->m_pAmbientSound->StopSounds(0);
+        g_pAppManager->m_pClientExoApp->GetModule()->m_pArea->m_pAmbientSound->StartSounds();
+        return "Success";
     } else {
         if (g_pAppManager == 0 || g_pAppManager->m_pClientExoApp == 0
             || g_pAppManager->m_pClientExoApp->GetClientOptions() == 0
@@ -769,12 +772,10 @@ const char* enableminspec(char* pszArgs) {
         }
         CClientOptions* pOptions = g_pAppManager->m_pClientExoApp->GetClientOptions();
         pOptions->m_nMinSpecMode = 16;
+        g_pAppManager->m_pClientExoApp->GetModule()->m_pArea->m_pAmbientSound->StopSounds(0);
+        g_pAppManager->m_pClientExoApp->GetModule()->m_pArea->m_pAmbientSound->StartSounds();
+        return "Success";
     }
-    // EFFECTIVE: both images sink only the m_nMinSpecMode store and keep each arm's GetClientOptions;
-    // ours sinks the call too (the store written through the call gives the same bytes).
-    g_pAppManager->m_pClientExoApp->GetModule()->m_pArea->m_pAmbientSound->StopSounds(0);
-    g_pAppManager->m_pClientExoApp->GetModule()->m_pArea->m_pAmbientSound->StartSounds();
-    return "Success";
 }
 
 float setmousewheelspeedmultiplier(char* pszArgs) {

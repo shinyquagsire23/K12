@@ -43,9 +43,19 @@ enum {
     COMBAT_INFO_OFFHAND = 2,
     COMBAT_INFO_MISC    = 6,
     COMBAT_INFO_UNARMED = 7,
-    COMBAT_INFO_LISTED  = (1 << COMBAT_INFO_ONHAND) | (1 << COMBAT_INFO_OFFHAND) |
-                          (1 << COMBAT_INFO_MISC) | (1 << COMBAT_INFO_UNARMED),
 };
+
+// The kinds the character sheet lists.
+static inline int IsCombatInfoListed(unsigned char nType) {
+    switch (nType) {
+    case COMBAT_INFO_ONHAND:
+    case COMBAT_INFO_OFFHAND:
+    case COMBAT_INFO_MISC:
+    case COMBAT_INFO_UNARMED:
+        return 1;
+    }
+    return 0;
+}
 
 // The feat.2da grant level of a feat a companion never receives.
 enum {
@@ -307,9 +317,14 @@ int CSWCCreatureStats::CalculateUnarmedDamageDie()
     return 0;
 }
 
+static inline double StatFloor(double x)
+{
+    return floor(x);
+}
+
 signed char CSWCCreatureStats::CalcStatModifier(unsigned char nStat)
 {
-    return static_cast<signed char>(static_cast<unsigned char>(floor(nStat * 0.5)) - 5);
+    return static_cast<signed char>(static_cast<unsigned char>(StatFloor(nStat * 0.5)) - 5);
 }
 
 int CSWCCreatureStats::CalculateAttackModifier()
@@ -646,24 +661,24 @@ CResRef CSWCCreatureStats::GetPortrait(int nType)
     CExoString sVariant;
     C2DA* pPortraits = g_pRules->m_p2DArrays->m_pPortrait;
     if (pPortraits == 0)
-        return m_portrait.m_baseResRef;
+        return m_portrait.GetBaseResRef();
     if (nType == 0)
-        return m_portrait.m_baseResRef;
+        return m_portrait.GetBaseResRef();
     sVariant = "";
     if (m_alignmentGoodEvil <= 10) {
         if (!pPortraits->GetCExoStringEntry(m_portraitId, CExoString("BaseResRefVVVE"), &sVariant))
-            return m_portrait.m_baseResRef;
+            return m_portrait.GetBaseResRef();
     } else if (m_alignmentGoodEvil <= 20) {
         if (!pPortraits->GetCExoStringEntry(m_portraitId, CExoString("BaseResRefVVE"), &sVariant))
-            return m_portrait.m_baseResRef;
+            return m_portrait.GetBaseResRef();
     } else if (m_alignmentGoodEvil <= 30) {
         if (!pPortraits->GetCExoStringEntry(m_portraitId, CExoString("BaseResRefVE"), &sVariant))
-            return m_portrait.m_baseResRef;
+            return m_portrait.GetBaseResRef();
     } else if (m_alignmentGoodEvil <= 40) {
         if (!pPortraits->GetCExoStringEntry(m_portraitId, CExoString("BaseResRefE"), &sVariant))
-            return m_portrait.m_baseResRef;
+            return m_portrait.GetBaseResRef();
     } else {
-        return m_portrait.m_baseResRef;
+        return m_portrait.GetBaseResRef();
     }
     return sVariant;
 }
@@ -760,19 +775,13 @@ CExoString CSWCCreatureStats::GetAlignmentInfo()
 {
     CExoString s;
     STR_RES strRes;
-    int nCategory;
-    if (m_alignmentGoodEvil <= 40)
-        nCategory = ALIGNMENT_DARK_SIDE;
-    else if (m_alignmentGoodEvil > 59)
-        nCategory = ALIGNMENT_LIGHT_SIDE;
-    else
-        nCategory = ALIGNMENT_NEUTRAL;
-    if (nCategory == ALIGNMENT_NEUTRAL)
+    unsigned char nCategory = GetSimpleAlignmentGoodEvil();
+    if (nCategory == ALIGNMENT_LIGHT_SIDE)
+        g_pTlkTable->Fetch(STRREF_LIGHT_SIDE, strRes, CTlkTable::GENDER_MALE);
+    else if (nCategory == ALIGNMENT_NEUTRAL)
         g_pTlkTable->Fetch(STRREF_NEUTRAL, strRes, CTlkTable::GENDER_MALE);
     else if (nCategory == ALIGNMENT_DARK_SIDE)
         g_pTlkTable->Fetch(STRREF_DARK_SIDE, strRes, CTlkTable::GENDER_MALE);
-    else if (nCategory == ALIGNMENT_LIGHT_SIDE)
-        g_pTlkTable->Fetch(STRREF_LIGHT_SIDE, strRes, CTlkTable::GENDER_MALE);
     s.Format(const_cast<char*>("%s (%d)"), strRes.text.CStr(), m_alignmentGoodEvil);
     return s;
 }
@@ -816,7 +825,8 @@ void CSWCCreatureStats::SetCombatInformation(CCombatInformation* pCombatInformat
 
 CSWCCreatureStats_ClassInfo::CSWCCreatureStats_ClassInfo()
 {
-    __builtin_memset(m_spellLevels, 0, sizeof(m_spellLevels) + sizeof(m_memorizedSpells));
+    __builtin_memset(m_spellLevels, 0, sizeof(m_spellLevels));
+    __builtin_memset(m_memorizedSpells, 0, sizeof(m_memorizedSpells));
     m_nClass = 0;
     m_nLevel = 0;
     m_nReserved2 = 0xFFFF;
@@ -849,8 +859,7 @@ int CSWCCreatureStats_ClassInfo::GetKnownSpell(unsigned char nLevel, unsigned ch
 int CSWCCreatureStats_ClassInfo::HasSpell(unsigned char nLevel, unsigned int nSpellId)
 {
     int i;
-    unsigned short nCount = static_cast<unsigned short>(m_spellLevels[nLevel].m_count);
-    for (i = 0; i < nCount; i++)
+    for (i = 0; i < static_cast<unsigned short>(m_spellLevels[nLevel].m_count); i++)
         if (m_spellLevels[nLevel].m_pArray[i] == nSpellId)
             return 1;
     return 0;
@@ -911,17 +920,16 @@ int CSWCCreatureStats::GetCombatModeAttackModifier(CSWCCreature* pCreature)
 
 CExoString CSWCCreatureStats::GetGeneralAttackBonusString(CSWCCreature* pCreature, int nHand)
 {
-    int i;
     CExoString strReturn("");
     CCombatInformation* pInfo = m_pCombatInformation;
     if (!pInfo)
         return strReturn;
 
     int nFeatSum = 0;
-    for (i = 0; i < pInfo->m_attackBonusMods.m_count; i++) {
+    for (int i = 0; i < pInfo->m_attackBonusMods.m_count; i++) {
         CCombatInformationNode* pMod = pInfo->m_attackBonusMods.m_pArray[i];
         unsigned char nType = pMod->m_nType;
-        if (nType > COMBAT_INFO_UNARMED || ((1 << nType) & COMBAT_INFO_LISTED) == 0)
+        if (!IsCombatInfoListed(nType))
             continue;
         if (pMod->m_nClassReq != g_pRules->m_nNumRaces)
             continue;
@@ -1062,7 +1070,7 @@ CExoString CSWCCreatureStats::GetDamageBonusString(CSWCCreature* pCreature, int 
     pInfo = m_pCombatInformation;
     if (pInfo != 0) {
         pMod = pInfo->m_damageBonusMods.m_pArray[nHand];
-        if (pMod->m_nType < 8 && ((1 << pMod->m_nType) & COMBAT_INFO_LISTED) != 0) {
+        if (IsCombatInfoListed(pMod->m_nType)) {
             if (bOffHand != 0) {
                 if (pMod->m_nType == COMBAT_INFO_ONHAND)
                     return CExoString("");
@@ -1157,11 +1165,11 @@ CExoString CSWCCreatureStats::GetDamageBonusString(CSWCCreature* pCreature, int 
             }
 
             if (pMod->m_nClassReq != g_pRules->m_nNumRaces) {
-                if (bAppendedExtra) {
-                    strReturn = strReturn + " ";
-                } else {
+                if (!bAppendedExtra) {
                     g_pTlkTable->Fetch(0, strTemp, CTlkTable::GENDER_MALE);
                     strReturn = strReturn + " " + strTemp.text + " ";
+                } else {
+                    strReturn = strReturn + " ";
                 }
                 g_pTlkTable->Fetch(g_pRules->m_paRaces[pMod->m_nClassReq].m_nNamePluralStrRef, strTemp, CTlkTable::GENDER_MALE);
                 strReturn = strReturn + strTemp.text;
@@ -1189,7 +1197,7 @@ CExoString CSWCCreatureStats::GetAttackBonusString(CSWCCreature* pCreature, int 
     if (pInfo != 0) {
         pMod = pInfo->m_attackBonusMods.m_pArray[nHand];
         nType = pMod->m_nType;
-        if (nType < 8 && ((1 << nType) & COMBAT_INFO_LISTED) != 0 &&
+        if (IsCombatInfoListed(nType) &&
             (pMod->m_nClassReq != g_pRules->m_nNumRaces || pMod->m_nFlag != 0)) {
 
             if (bOffHand != 0) {
@@ -1203,17 +1211,18 @@ CExoString CSWCCreatureStats::GetAttackBonusString(CSWCCreature* pCreature, int 
             if (nItemID != OBJECT_INVALID && pMod->m_nType == COMBAT_INFO_UNARMED)
                 return CExoString("");
 
-            if (bOffHand != 0) {
-                nNumAttacks = GetNumOffHandAttacks();
-                nAbilityMod = m_pCombatInformation->m_nAttackModOffHand;
-            } else {
+            nFlat = pMod->m_cValue;
+            if (bOffHand == 0) {
                 nNumAttacks = GetNumOnHandAttacks();
                 nAbilityMod = m_pCombatInformation->m_nAttackModOnHand;
+            } else {
+                nNumAttacks = GetNumOffHandAttacks();
+                nAbilityMod = m_pCombatInformation->m_nAttackModOffHand;
             }
 
             nCombatModeMod = GetCombatModeAttackModifier(pCreature);
 
-            nFlat = nAbilityMod + pMod->m_cValue + nCombatModeMod;
+            nFlat = nAbilityMod + nFlat + nCombatModeMod;
             for (int nAttack = 0; nAttack < nNumAttacks; nAttack++) {
                 if (nAttack != 0)
                     strReturn = strReturn + "/";
@@ -1243,11 +1252,11 @@ CExoString CSWCCreatureStats::GetAttackBonusString(CSWCCreature* pCreature, int 
             }
 
             if (pMod->m_nClassReq != g_pRules->m_nNumRaces) {
-                if (bAppendedExtra) {
-                    strReturn = strReturn + " ";
-                } else {
+                if (!bAppendedExtra) {
                     g_pTlkTable->Fetch(0, strTemp, CTlkTable::GENDER_MALE);
                     strReturn = strReturn + " " + strTemp.text + " ";
+                } else {
+                    strReturn = strReturn + " ";
                 }
                 g_pTlkTable->Fetch(g_pRules->m_paRaces[pMod->m_nClassReq].m_nNamePluralStrRef, strTemp, CTlkTable::GENDER_MALE);
                 strReturn = strReturn + strTemp.text;
@@ -1261,10 +1270,10 @@ void CSWCCreatureStats::UpdateAbilityModifiedSkillRanks()
 {
     unsigned short i;
     for (i = 0; i < g_pRules->m_nNumSkills; i++) {
-        unsigned char nRank = (g_pRules->m_paSkills[i].m_flags & 2) | m_pSkillRanksBase[i];
-        if (nRank != 0)
-            nRank = static_cast<unsigned char>(GetSkillModifier(i) + m_pSkillRanksBase[i]);
-        m_pSkillRanks[i] = nRank;
+        if (g_pRules->m_paSkills[i].GetUntrained() || GetSkillRankBase(i) != 0)
+            SetSkillRank(i, static_cast<unsigned char>(GetSkillRankBase(i) + GetSkillModifier(i)));
+        else
+            SetSkillRank(i, 0);
     }
 }
 
@@ -1504,25 +1513,22 @@ int CSWCLevelUpStats::FeatRequirementsMet(unsigned short nFeat, CExoArrayList<un
         return 0;
 
     if (pFeat->m_nMinSpellLvl != 0) {
-        for (i = 0;; i++) {
+        int bFound = 0;
+        for (i = 0; !bFound; i++) {
             if (i >= m_nNumClasses)
                 return 0;
             int nClassId = GetClass(i);
-            CSWClass* pClass = &g_pRules->m_paClasses[nClassId];
-            if (pClass->m_bSpellCaster == 0)
-                continue;
-            if (pClass->GetSpellsKnownPerLevel(GetClassLevel(i), pFeat->m_nMinSpellLvl, nClassId,
-                                                m_nRace, m_nCHABase) != 0)
-                break;
+            CSWClass* pClass = g_pRules->GetClass(nClassId);
+            if (pClass->m_bSpellCaster != 0)
+                bFound = pClass->GetSpellsKnownPerLevel(GetClassLevel(i), pFeat->m_nMinSpellLvl, nClassId,
+                                                m_nRace, m_nCHABase) != 0;
         }
     }
 
     if (pFeat->m_nMinCharLevel > GetLevel())
         return 0;
 
-    int nMinAB = pFeat->m_nMinAttackBonus;
-    unsigned char nAttackBonus = GetBaseAttackBonus();
-    if (nAttackBonus < nMinAB)
+    if (pFeat->m_nMinAttackBonus > GetBaseAttackBonus())
         return 0;
 
     if (pFeat->m_nMinSTR > m_nSTRBase)
@@ -1543,13 +1549,17 @@ int CSWCLevelUpStats::FeatRequirementsMet(unsigned short nFeat, CExoArrayList<un
     return 1;
 }
 
-char CSWCLevelUpStats::GetBaseAttackBonus()
+int CSWCLevelUpStats::GetBaseAttackBonus()
 {
     unsigned char i;
-    int nBonus = 0;
+    unsigned char nBonus = 0;
     for (i = 0; i < m_nNumClasses; i++)
-        nBonus += g_pRules->GetClass(GetClass(i))->GetAttackBonus(GetClassLevel(i));
-    return static_cast<unsigned char>(nBonus);
+    {
+        unsigned char nClass = GetClass(i);
+        unsigned char nLevel = GetClassLevel(i);
+        nBonus += g_pRules->GetClass(nClass)->GetAttackBonus(nLevel);
+    }
+    return nBonus;
 }
 
 int CSWCLevelUpStats::HasFeatPrereq(CSWFeat* pFeat, CExoArrayList<unsigned short>* pFeats)
@@ -1580,18 +1590,18 @@ void CSWCLevelUpStats::SetSkillRankBase(unsigned short nSkill, char cRank)
     if (nSkill >= g_pRules->m_nNumSkills)
         return;
     m_pSkillRanksBase[nSkill] = cRank;
-    if ((g_pRules->m_paSkills[nSkill].m_flags & 2) == 0) {
-        if (nSkill >= g_pRules->m_nNumSkills)
-            return;
-        if (m_pSkillRanksBase[nSkill] == 0) {
-            m_pSkillRanks[nSkill] = 0;
+    if (!g_pRules->m_paSkills[nSkill].GetUntrained()) {
+        if (GetSkillRankBase(nSkill) == 0) {
+            SetSkillRank(nSkill, 0);
             return;
         }
     }
-    // Out-of-range ability ids fall through the switch, leaving the raw id as the modifier.
-    int nKeyAbility = g_pRules->m_paSkills[nSkill].m_nKeyAbility;
-    int nModifier = nKeyAbility;
-    switch (nKeyAbility) {
+#ifdef K2_FIX_ENGINE_BUGS
+    signed char nModifier = 0;
+#else
+    signed char nModifier;  // left uninitialised for a key ability outside STR .. CHA
+#endif
+    switch (g_pRules->m_paSkills[nSkill].m_nKeyAbility) {
     case ABILITY_STRENGTH: nModifier = GetSTRMod(); break;
     case ABILITY_DEXTERITY: nModifier = GetDEXMod(); break;
     case ABILITY_CONSTITUTION: nModifier = GetCONMod(); break;
@@ -1599,8 +1609,7 @@ void CSWCLevelUpStats::SetSkillRankBase(unsigned short nSkill, char cRank)
     case ABILITY_WISDOM: nModifier = GetWISMod(); break;
     case ABILITY_CHARISMA: nModifier = GetCHAMod(); break;
     }
-    if (nSkill < g_pRules->m_nNumSkills)
-        m_pSkillRanks[nSkill] = static_cast<unsigned char>(m_pSkillRanksBase[nSkill] + nModifier);
+    SetSkillRank(nSkill, static_cast<unsigned char>(GetSkillRankBase(nSkill) + nModifier));
 }
 
 #define NWCCREATURESTATS_MAX(a, b) ((a) > (b) ? (a) : (b))
@@ -1640,6 +1649,9 @@ int CSWCLevelUpStats::CanChooseFeat(unsigned short nFeat, unsigned char nNormalL
                                       unsigned char nBonusLeft, CExoArrayList<unsigned short>* pChosen)
 {
     int i;
+    int nNormal = 0;
+    int nBonus = 0;
+    unsigned char nBonusRem = nBonusLeft;
 #if !KOTOR1
     if (nFeat == CSWSCreatureStats::FEAT_COMPLEX_UNARMED_ANIMS ||
         nFeat == CSWSCreatureStats::FEAT_MINE_IMMUNITY)
@@ -1658,8 +1670,8 @@ int CSWCLevelUpStats::CanChooseFeat(unsigned short nFeat, unsigned char nNormalL
         return false;
 #endif
 
-    for (int i = 0; i < static_cast<unsigned short>(m_lstFeats.m_count); i++)
-        if (GetFeat(static_cast<unsigned short>(i)) == nFeat)
+    for (unsigned short i = 0; i < GetNumFeats(); i++)
+        if (GetFeat(i) == nFeat)
             return false;
 
     for (unsigned short i = 0; i < pChosen->m_count; i++)
@@ -1669,63 +1681,58 @@ int CSWCLevelUpStats::CanChooseFeat(unsigned short nFeat, unsigned char nNormalL
     if (!FeatRequirementsMet(nFeat, pChosen))
         return false;
 
-    int nNormal, nBonus;
     SetNormalBonusFlags(nFeat, nNormal, nBonus);
     if (!nNormal && !nBonus)
         return false;
 
     CExoArrayList<int> lstConsumed;
     lstConsumed.SetSize(pChosen->m_count);
-    int* paConsumed = lstConsumed.m_pArray;
-    int nChosenCount = pChosen->m_count;
-    for (i = 0; i < nChosenCount; i++)
-        paConsumed[i] = 0;
+    for (i = 0; i < pChosen->m_count; i++)
+        lstConsumed.m_pArray[i] = 0;
 
     for (unsigned short i = 0; i < pChosen->m_count; i++) {
         SetNormalBonusFlags(pChosen->m_pArray[i], nNormal, nBonus);
-        if (nBonus) {
-            if (nNormal || nBonusLeft == 0)
-                continue;
-            paConsumed[i] = 1;
-            nBonusLeft--;
-        } else {
-            if (!nNormal)
-                continue;
+        if (nNormal && !nBonus) {
             if (nNormalLeft == 0)
                 return false;
-            paConsumed[i] = 1;
+            lstConsumed.m_pArray[i] = 1;
             nNormalLeft--;
+        }
+        if (nBonusRem && !nNormal && nBonus) {
+            lstConsumed.m_pArray[i] = 1;
+            nBonusRem--;
         }
     }
 
-    bool bSelfConsumed = false;
+    int bSelfConsumed = 0;
     SetNormalBonusFlags(nFeat, nNormal, nBonus);
-    if (nBonus) {
-        if (!nNormal) {
-            if (nBonusLeft == 0)
-                return false;
-            nBonusLeft--;
-            bSelfConsumed = true;
-        }
-    } else if (nNormal) {
+    if (nNormal && !nBonus) {
         if (nNormalLeft == 0)
             return false;
         nNormalLeft--;
-        bSelfConsumed = true;
+        bSelfConsumed = 1;
+    }
+    if (!nNormal && nBonus) {
+        if (nBonusRem == 0)
+            return false;
+        nBonusRem--;
+        bSelfConsumed = 1;
     }
 
     for (unsigned short i = 0; i < pChosen->m_count; i++) {
-        if (paConsumed[i])
-            continue;
-        if (nNormalLeft != 0)
-            nNormalLeft--;
-        else if (nBonusLeft != 0)
-            nBonusLeft--;
-        else
-            return false;
+        if (lstConsumed.m_pArray[i] == 0) {
+            if (nNormalLeft != 0)
+                nNormalLeft--;
+            else if (nBonusRem == 0)
+                return false;
+            else {
+                nBonusRem--;
+                nNormalLeft = 0;
+            }
+        }
     }
 
-    return bSelfConsumed | ((nNormalLeft | nBonusLeft) != 0);
+    return bSelfConsumed || nBonusRem || nNormalLeft;
 }
 
 void CSWCLevelUpStats::SetNormalBonusFlags(unsigned short nFeat, int& nNormal, int& nBonus)
@@ -1772,6 +1779,8 @@ unsigned char CSWCLevelUpStats::ComputeNumberKnownSpellsLeft()
     unsigned char nClassPos = static_cast<unsigned char>(m_nNumClasses - 1);
     unsigned char nClassId = GetClass(nClassPos);
     CSWClass* pClass = &g_pRules->m_paClasses[nClassId];
+    unsigned char nGain;
+    unsigned char nResult = 0;
     if (pClass &&
         (nClassId == CSWClass::CCLASS_JEDICONSULAR ||
          nClassId == CSWClass::CCLASS_JEDIGUARDIAN ||
@@ -1786,10 +1795,11 @@ unsigned char CSWCLevelUpStats::ComputeNumberKnownSpellsLeft()
          nClassId == CSWClass::CCLASS_SITHMARAUDER ||
          nClassId == CSWClass::CCLASS_SITHLORD)) {
 #endif
-        unsigned char nGain = pClass->GetSpellGain(GetClassLevel(nClassPos), 0);
-        return (nGain == CSWClass::LEVEL_NONE) ? 0 : nGain;
+        nGain = pClass->GetSpellGain(GetClassLevel(nClassPos), 0);
+        if (nGain != CSWClass::LEVEL_NONE)
+            nResult = nGain;
     }
-    return 0;
+    return nResult;
 }
 
 int CSWCLevelUpStats::CanChooseSpell(unsigned int nSpell, unsigned char nLeft, CExoArrayList<uint32_l_t>* pChosen)
@@ -1826,7 +1836,7 @@ int CSWCLevelUpStats::CanChooseSpell(unsigned int nSpell, unsigned char nLeft, C
     CSWSpell* pSpell = g_pRules->GetSpell(nSpell);
     if (pSpell == 0)
         return false;
-    if ((pSpell->m_nUserType | 4) != 5)
+    if ((pSpell->m_nUserType != 5 && pSpell->m_nUserType != 1))
         return false;
 
     unsigned char nSpellLevel = pSpell->GetSpellLevel(GetClass(static_cast<unsigned char>(nClassPos)));
@@ -1990,34 +2000,29 @@ int CSWCLevelUpStats::IncreaseSkillRank(unsigned short nSkill)
     unsigned char nMaxRank = static_cast<unsigned char>(GetLevel() + 3);
     if (!bIsClassSkill)
         nMaxRank = nMaxRank / 2;
-    short nCost = bIsClassSkill ? -1 : -2;
 #else
     unsigned char nMaxRank;
-    short nCost;
     if (bIsClassSkill) {
         if (m_nSkillPointsRemaining == 0)
             return 0;
         nMaxRank = static_cast<unsigned char>(GetLevel() + 3);
-        nCost = -1;
     } else {
         if (!bCanBuy || m_nSkillPointsRemaining <= 1)
             return 0;
         nMaxRank = static_cast<unsigned char>(GetLevel() + 3) / 2;
-        nCost = -2;
     }
 #endif
 
-    signed char nCurrentRank = (nSkill < g_pRules->m_nNumSkills) ? static_cast<signed char>(m_pSkillRanksBase[nSkill]) : 0;
-    if (nCurrentRank >= nMaxRank)
+    if (GetSkillRankBase(nSkill) >= nMaxRank)
         return 0;
-    signed char nNewRank = (nSkill < g_pRules->m_nNumSkills) ? static_cast<signed char>(m_pSkillRanksBase[nSkill] + 1) : 1;
-    SetSkillRankBase(nSkill, nNewRank);
-    m_nSkillPointsRemaining += nCost;
+    SetSkillRankBase(nSkill, static_cast<char>(GetSkillRankBase(nSkill) + 1));
+    if (bIsClassSkill)
+        m_nSkillPointsRemaining -= 1;
+    else
+        m_nSkillPointsRemaining -= 2;
     return 1;
 }
 
-// EFFECTIVE: the orig selects nCost (1 / 2) at the add; a ternary or assignment-plus-if there gives these bytes.
-// K2 arm64's 60 lines are block placement in the inlined GetClass.
 void CSWCLevelUpStats::DecreaseSkillRank(unsigned short nSkill, unsigned char nRank)
 {
     unsigned char i;
@@ -2043,22 +2048,23 @@ void CSWCLevelUpStats::DecreaseSkillRank(unsigned short nSkill, unsigned char nR
         }
     }
 
-    short nCost;
+    int bClass;
     if (bIsClassSkill) {
-        nCost = 1;
+        bClass = 1;
     } else {
         if (!bCanBuy)
             return;
-        nCost = 2;
+        bClass = 0;
     }
 
-    signed char nCurrentRank = (nSkill < g_pRules->m_nNumSkills) ? static_cast<signed char>(m_pSkillRanksBase[nSkill]) : 0;
-    if (nCurrentRank == nRank)
+    if (GetSkillRankBase(nSkill) == nRank)
         return;
 
-    signed char nNewRank = (nSkill < g_pRules->m_nNumSkills) ? static_cast<signed char>(m_pSkillRanksBase[nSkill] - 1) : -1;
-    SetSkillRankBase(nSkill, nNewRank);
-    m_nSkillPointsRemaining += nCost;
+    SetSkillRankBase(nSkill, static_cast<char>(GetSkillRankBase(nSkill) - 1));
+    if (bClass)
+        m_nSkillPointsRemaining += 1;
+    else
+        m_nSkillPointsRemaining += 2;
 }
 
 void CSWCLevelUpStats::AddDefaultPackageSkills(int nClassId, int bSkipFlagCheck)
@@ -2081,9 +2087,8 @@ void CSWCLevelUpStats::AddDefaultPackageSkills(int nClassId, int bSkipFlagCheck)
                     bNotGoto = pServer->m_sTag.CompareNoCase("g0t0") != 0;
                 }
 #endif
-                unsigned char nFlags = pSkill->m_flags;
-                bDo = (nFlags & CSWSkill::FLAG_NPC_CAN_USE) != 0 && (m_nRace != CSWRace::CRACE_DROID ||
-                (bNotGoto | ((nFlags >> 5) & 1)));
+                bDo = pSkill->GetNPCCanUse() && (m_nRace != CSWRace::CRACE_DROID ||
+                (bNotGoto | pSkill->GetDroidCanUse()));
             }
             if (bDo) {
                 while (IncreaseSkillRank(static_cast<unsigned short>(nSkill))) { }
@@ -2137,26 +2142,20 @@ unsigned char CSWCLevelUpStats::AddDefaultPackageSpells(CExoArrayList<uint32_l_t
 #else
     unsigned char nLeft = ComputeNumberKnownSpellsLeft();
 #endif
-    CSWClass* pClass = g_pRules->GetClass(GetClassLeveledUpIn());
+    unsigned char nClass = GetClassLeveledUpIn();
+    CSWClass* pClass = g_pRules->GetClass(nClass);
+    int nNumSpells = g_pRules->m_pSpellArray->m_nCount;
     if (pClass->m_bSpellCaster == 0)
         return nLeft;
     int bGoodAligned = m_alignmentGoodEvil > 40;
-    int nNumSpells = g_pRules->m_pSpellArray->m_nCount;
-    if (nNumSpells <= 0 || nLeft == 0)
-        return nLeft;
-    int nAdded = 0;
     int nOrder = 1;
-    for (;;) {
+    int nAdded = 0;
+    for (; nOrder <= nNumSpells && nAdded < nLeft; nOrder++) {
         unsigned int nSpellId = pClass->GetRecommendedSpell(bGoodAligned, nOrder);
         if (CanChooseSpell(nSpellId & 0xffff, nLeft, pSpells)) {
             pSpells->Add(nSpellId & 0xffff);
             nAdded++;
         }
-        if (nOrder >= nNumSpells)
-            break;
-        nOrder++;
-        if (nAdded >= nLeft)
-            break;
     }
     return nLeft;
 }
@@ -2440,7 +2439,6 @@ void CSWCLevelUpStats::ClearPackage()
 #endif
 }
 
-// EFFECTIVE (armv7): register choice around the ReadFieldINT result and one load scheduled a call later.
 void CSWCCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct)
 {
     unsigned char i;
@@ -2487,13 +2485,9 @@ void CSWCCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct)
             if (pGFF->GetListElement(&classElem, &classList, i)) {
                 unsigned char defaultClass = GetClass(i);
                 unsigned int nClass = pGFF->ReadFieldINT(&classElem, const_cast<char*>("Class"), success, defaultClass);
-                if (!(nClass == 0xffffffff || !(success == 1))) {
+                if (nClass != 0xffffffff && success == 1)
                     SetClass(i, static_cast<unsigned char>(nClass));
-                } else {
-                    if (i < 2)
-                        nClass = m_classes[i].m_nClass;
-                }
-                if (i < 2 && static_cast<unsigned char>(nClass) != CLASS_TYPE_INVALID) {
+                if (GetClass(i) != CLASS_TYPE_INVALID) {
                     unsigned short nLevel = pGFF->ReadFieldSHORT(&classElem, const_cast<char*>("ClassLevel"), success, GetClassLevel(i));
                     if (static_cast<unsigned char>(nLevel) != 0)
                         SetClassLevel(i, static_cast<unsigned char>(nLevel));
@@ -2564,7 +2558,7 @@ void CSWCCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct)
             unsigned char defaultRank;
             unsigned char nRank;
             if (pGFF->GetListElement(&skillElem, &skillList, i)) {
-                defaultRank = (i < g_pRules->m_nNumSkills) ? m_pSkillRanksBase[i] : 0;
+                defaultRank = GetSkillRankBase(i);
                 nRank = pGFF->ReadFieldBYTE(&skillElem, const_cast<char*>("Rank"), success, defaultRank);
                 if (i < g_pRules->m_nNumSkills)
                     m_pSkillRanksBase[i] = nRank;
@@ -2592,16 +2586,12 @@ void CSWCCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct)
             CExoString label;
             label.Format(const_cast<char*>("%s%d"), const_cast<char*>("KnownList"), 0);
             if (pGFF->GetList(&spellList, &classElem, static_cast<char*>(label.CStr()))) {
-                unsigned short j = 0;
-                while (true) {
-                    if (pGFF->GetListCount(&spellList) <= j)
-                        break;
+                for (unsigned short j = 0; j < pGFF->GetListCount(&spellList); j++) {
                     CResStruct spellElem;
                     if (pGFF->GetListElement(&spellElem, &spellList, j)) {
                         unsigned short nSpell = pGFF->ReadFieldWORD(&spellElem, const_cast<char*>("Spell"), success, 0xffff);
                         AddKnownSpell(i, nSpell);
                     }
-                    j++;
                 }
             }
         }
@@ -2639,7 +2629,7 @@ void CSWCCreatureStats::GetMenuInfo(CExoArrayList<CSWGuiInterfaceAction>& menuLi
                                      float fRangeSq, int nRoomForceRating, int nDiscountTier, int nCurrentHitPoints,
                                      int nStanceOnly, int nStanceId, int bTargetIsDroid, char cCHAMod)
 {
-    unsigned char s;
+    int s;
     int k;
     unsigned char i;
     CSWSModule* pModule = g_pAppManager->m_pServerExoApp->GetModule();
@@ -2648,13 +2638,13 @@ void CSWCCreatureStats::GetMenuInfo(CExoArrayList<CSWGuiInterfaceAction>& menuLi
 
     // Phase 1: concatenate every class's known level-0 spell/power ids.
     CExoArrayList<uint32_l_t> spellIds;
-    int nSpellCount = 0;
     for (i = 0; i < m_nNumClasses; i++) {
-        int nThisCount = m_classes[i].m_spellLevels[0].m_count;
-        spellIds.SetSize(nThisCount + nSpellCount);
-        for (k = 0; k < m_classes[i].m_spellLevels[0].m_count; k++)
-            spellIds.m_pArray[nSpellCount + k] = m_classes[i].m_spellLevels[0].m_pArray[k];
-        nSpellCount = spellIds.m_count;
+        int nSpellCount = spellIds.m_count;
+        spellIds.SetSize(m_classes[i].m_spellLevels[0].m_count + nSpellCount);
+        for (k = 0; k < m_classes[i].m_spellLevels[0].m_count; k++) {
+            spellIds.m_pArray[nSpellCount] = m_classes[i].m_spellLevels[0].m_pArray[k];
+            nSpellCount++;
+        }
     }
 
     CExoArrayList<CSWSpell*>    candSpells;
@@ -2662,192 +2652,193 @@ void CSWCCreatureStats::GetMenuInfo(CExoArrayList<CSWGuiInterfaceAction>& menuLi
     CExoArrayList<short>        candSubgroup;
     CExoArrayList<uint32_l_t> candIds;
 
-    if (nSpellCount > 0) {
-        // Phase 2: filter and decode into candidate (subgroup, rank, spell, id) records, deduped
-        // per subgroup so only the highest-rank power in each menu slot survives.
-        int nAlignment = m_alignmentGoodEvil;
+    // Phase 2: filter and decode into candidate (subgroup, rank, spell, id) records, deduped
+    // per subgroup so only the highest-rank power in each menu slot survives.
+    int nAlignment = m_alignmentGoodEvil;
 
-        for (int i = 0; i < nSpellCount; i++) {
-            int nSpellId = spellIds.m_pArray[i];
-            CSWSpell* pSpell = g_pRules->GetSpell(nSpellId);
-            if (pSpell == 0)
-                continue;
+    for (int i = 0; i < spellIds.m_count; i++) {
+        int nSpellId = spellIds.m_pArray[i];
+        CSWSpell* pSpell = g_pRules->GetSpell(nSpellId);
+        if (pSpell == 0)
+            continue;
 
-            bool bExcludeMaskOk;
-            if ((nSpellId == FORCE_POWER_MIND_TRICK || nSpellId == FORCE_POWER_CONFUSION) &&
-                bTargetIsDroid != 0) {
-                bExcludeMaskOk = false;
-            } else {
-                bExcludeMaskOk = ((bTargetIsDroid != 0) |
-                (nSpellId != FORCE_POWER_BEAST_TRICK && nSpellId != FORCE_POWER_BEAST_CONFUSION)) &
-                                 ((pSpell->m_nExclusionMask & nExcludeMask) == 0);
-            }
+        int bExcludeMaskOk;
+        if ((nSpellId == FORCE_POWER_MIND_TRICK || nSpellId == FORCE_POWER_CONFUSION) &&
+            bTargetIsDroid != 0) {
+            bExcludeMaskOk = 0;
+        } else {
+            bExcludeMaskOk = ((pSpell->m_nExclusionMask & nExcludeMask) == 0) &
+                             ((bTargetIsDroid != 0) |
+                              (nSpellId != FORCE_POWER_BEAST_TRICK && nSpellId != FORCE_POWER_BEAST_CONFUSION));
+        }
 
-            // One shared alignment test for all four arms below.
-            bool bGateA;
-            char bConfActive;
-            CSWGlobalVariableTable* pTable;
-            if (nSpellId == FORCE_POWER_CONFUSION) {
-                bConfActive = 0;
-                pTable = g_pAppManager->m_pServerExoApp->GetGlobalVariableTable();
-                CExoString name("000_Human_Conf_Active");
-                pTable->GetValueNumber(name, bConfActive);
-                bGateA = (bConfActive > 0) ? false : bExcludeMaskOk;
-            } else if (nSpellId == FORCE_POWER_BEAST_CONFUSION) {
-                bConfActive = 0;
-                pTable = g_pAppManager->m_pServerExoApp->GetGlobalVariableTable();
-                CExoString name("000_Beast_Conf_Active");
-                pTable->GetValueNumber(name, bConfActive);
-                bGateA = (bConfActive > 0) ? false : bExcludeMaskOk;
-            } else if (nSpellId == FORCE_POWER_DROID_CONFUSION) {
-                bConfActive = 0;
-                pTable = g_pAppManager->m_pServerExoApp->GetGlobalVariableTable();
-                CExoString name("000_Droid_Conf_Active");
-                pTable->GetValueNumber(name, bConfActive);
-                bGateA = (bConfActive > 0) ? false : bExcludeMaskOk;
-            } else {
-                bGateA = bExcludeMaskOk;
-            }
+        char bConfActive;
+        CSWGlobalVariableTable* pTable;
+        int bGate;
+        unsigned char nSubCount;
+        short nRank;
+        short nSubgroup;
+        int bDone;
+        int idx;
+        if (nSpellId == FORCE_POWER_CONFUSION) {
+            pTable = g_pAppManager->m_pServerExoApp->GetGlobalVariableTable();
+            pTable->GetValueNumber(CExoString("000_Human_Conf_Active"), bConfActive);
+            if (bConfActive > 0)
+                bExcludeMaskOk = 0;
+        } else if (nSpellId == FORCE_POWER_BEAST_CONFUSION) {
+            pTable = g_pAppManager->m_pServerExoApp->GetGlobalVariableTable();
+            pTable->GetValueNumber(CExoString("000_Beast_Conf_Active"), bConfActive);
+            if (bConfActive > 0)
+                bExcludeMaskOk = 0;
+        } else if (nSpellId == FORCE_POWER_DROID_CONFUSION) {
+            pTable = g_pAppManager->m_pServerExoApp->GetGlobalVariableTable();
+            pTable->GetValueNumber(CExoString("000_Droid_Conf_Active"), bConfActive);
+            if (bConfActive > 0)
+                bExcludeMaskOk = 0;
+        }
 
-            bool bFinalGate;
-            if (static_cast<unsigned int>(nSpellId - FORCE_POWER_CRUSH_OPPOSITION_I) < 6)
-                bFinalGate = (nAlignment > 40) ? false : bGateA;
-            else
-                bFinalGate = (static_cast<unsigned int>(nSpellId - FORCE_POWER_INSPIRE_FOLLOWERS_I) < 6 &&
-                              nAlignment < 60) ? false : bGateA;
+        if (static_cast<unsigned int>(nSpellId - FORCE_POWER_CRUSH_OPPOSITION_I) < 6) {
+            if (nAlignment > 40)
+                bExcludeMaskOk = 0;
+        } else if (static_cast<unsigned int>(nSpellId - FORCE_POWER_INSPIRE_FOLLOWERS_I) < 6 && nAlignment < 60) {
+            bExcludeMaskOk = 0;
+        }
 
-            bool bInStanceRange = static_cast<unsigned int>(nSpellId - FORM_SABER_I_SHII_CHO) <=
-                                  FORM_FORCE_IV_MASTERY - FORM_SABER_I_SHII_CHO;
-            bool bStanceGate = bInStanceRange ? bFinalGate : false;
-            bool bNonStanceGate = !bInStanceRange ? bFinalGate : false;
-            bool bGate = bNonStanceGate;
-            if (nStanceOnly != 0)
-                bGate = bStanceGate;
+        bGate = bExcludeMaskOk;
+        if (nStanceOnly != 0) {
+            if (nSpellId < FORM_SABER_I_SHII_CHO || nSpellId > FORM_FORCE_IV_MASTERY)
+                bGate = 0;
+        } else {
+            if (nSpellId >= FORM_SABER_I_SHII_CHO && nSpellId <= FORM_FORCE_IV_MASTERY)
+                bGate = 0;
+        }
 
-            if (pSpell->m_nSubRadialCount != 0 && bGate) {
-                for (s = 0; s < pSpell->m_nSubRadialCount; s++) {
-                    short nRank;
-                    short nSubgroup;
-                    bool bDone;
-                    int idx;
-                    short nExisting;
-                    nRank = static_cast<short>(pSpell->GetPriority(s));
-                    nSubgroup = static_cast<short>(pSpell->GetSlot(s));
-                    if (pSpell->GetMenu(s) == static_cast<int>(nMenuType)) {
+        if (bGate) {
+            nSubCount = pSpell->m_nSubRadialCount;
+            for (s = 0; s < nSubCount; s++) {
+                nRank = static_cast<short>(pSpell->GetPriority(s));
+                nSubgroup = static_cast<short>(pSpell->GetSlot(s));
+                if (pSpell->GetMenu(s) != static_cast<int>(nMenuType))
+                    continue;
 
-                        bDone = false;
-                        for (idx = 0; idx < candSpells.m_count; idx++) {
-                            nExisting = candSubgroup.m_pArray[idx];
-                            if (nExisting == 16 && nSubgroup == 17) {
-                                candRank.m_pArray[idx] = nRank;
-                                candSpells.m_pArray[idx] = pSpell;
-                                candIds.m_pArray[idx] = static_cast<unsigned int>(nSpellId);
-                                candSubgroup.m_pArray[idx] = 17;
-                                bDone = true;
-                                break;
-                            }
-                            if (nSubgroup == 21 && nExisting == 20) {
-                                candRank.m_pArray[idx] = nRank;
-                                candSpells.m_pArray[idx] = pSpell;
-                                candIds.m_pArray[idx] = static_cast<unsigned int>(nSpellId);
-                                candSubgroup.m_pArray[idx] = 21;
-                                bDone = true;
-                                break;
-                            }
-                            if (nExisting == nSubgroup) {
-                                if (candRank.m_pArray[idx] < nRank) {
-                                    candRank.m_pArray[idx] = nRank;
-                                    candSpells.m_pArray[idx] = pSpell;
-                                    candIds.m_pArray[idx] = static_cast<unsigned int>(nSpellId);
-                                }
-                                bDone = true;
-                                break;
-                            }
-                            if (nSubgroup < nExisting) {
-                                candRank.Insert(nRank, static_cast<int>(idx));
-                                candSubgroup.Insert(nSubgroup, static_cast<int>(idx));
-                                candSpells.Insert(pSpell, static_cast<int>(idx));
-                                candIds.Insert(static_cast<unsigned int>(nSpellId), static_cast<int>(idx));
-                                bDone = true;
-                                break;
-                            }
+                bDone = 0;
+                for (idx = 0; idx < candSpells.m_count && !bDone; idx++) {
+                    if (nSubgroup == 17 && candSubgroup.m_pArray[idx] == 16) {
+                        candRank.m_pArray[idx] = nRank;
+                        candSpells.m_pArray[idx] = pSpell;
+                        candIds.m_pArray[idx] = static_cast<unsigned int>(nSpellId);
+                        candSubgroup.m_pArray[idx] = 17;
+                        bDone = 1;
+                    } else if (nSubgroup == 21 && candSubgroup.m_pArray[idx] == 20) {
+                        candRank.m_pArray[idx] = nRank;
+                        candSpells.m_pArray[idx] = pSpell;
+                        candIds.m_pArray[idx] = static_cast<unsigned int>(nSpellId);
+                        candSubgroup.m_pArray[idx] = 21;
+                        bDone = 1;
+                    } else if (candSubgroup.m_pArray[idx] == nSubgroup) {
+                        if (candRank.m_pArray[idx] < nRank) {
+                            candRank.m_pArray[idx] = nRank;
+                            candSpells.m_pArray[idx] = pSpell;
+                            candIds.m_pArray[idx] = static_cast<unsigned int>(nSpellId);
                         }
-                        if (!bDone) {
-                            candSpells.Add(pSpell);
-                            candRank.Add(nRank);
-                            candSubgroup.Add(nSubgroup);
-                            candIds.Add(static_cast<unsigned int>(nSpellId));
-                        }
+                        bDone = 1;
+                        continue;
                     }
+                    if (nSubgroup < candSubgroup.m_pArray[idx]) {
+                        candRank.Insert(nRank, idx);
+                        candSubgroup.Insert(nSubgroup, idx);
+                        candSpells.Insert(pSpell, idx);
+                        candIds.Insert(static_cast<unsigned int>(nSpellId), idx);
+                        bDone = 1;
+                    }
+                }
+                if (!bDone) {
+                    candSpells.Add(pSpell);
+                    candRank.Add(nRank);
+                    candSubgroup.Add(nSubgroup);
+                    candIds.Add(static_cast<unsigned int>(nSpellId));
                 }
             }
         }
+    }
 
-        // Phase 3: emit one CSWGuiInterfaceAction per surviving candidate.
-        int nBase = menuList.m_count;
+    // Phase 3: emit one CSWGuiInterfaceAction per surviving candidate.
+    int nBase = menuList.m_count;
 
-        for (int i = 0; i < candSpells.m_count; i++) {
-            CSWSpell* pSpell = candSpells.m_pArray[i];
-            int nCost;
-            float fRange;
-            CSWGuiInterfaceAction* pEntry;
-            bool bAffordable;
-            unsigned char bBit0;
-            menuList.SetSize(nBase + i + 1);
+    for (int i = 0; i < candSpells.m_count; i++) {
+        CSWSpell* pSpell = candSpells.m_pArray[i];
+        int nCost;
+        float fRange;
+        int bAffordable;
+        unsigned char bBit0;
+        menuList.SetSize(nBase + 1);
 
-            pEntry = &menuList.m_pArray[nBase + i];
-            pEntry->m_sName = g_pAppManager->m_pClientExoApp->GetGUIString(pSpell->m_nNameStrRef);
-            pEntry->m_nActionId = candIds.m_pArray[i] | CSWGuiInterfaceAction::ACTION_ID_SPELL;
-            pEntry->m_resRef = pSpell->m_iconResRef;
-            pEntry->m_nDisabledReason = 0;
+        menuList.m_pArray[nBase].m_sName = g_pAppManager->m_pClientExoApp->GetGUIString(pSpell->m_nNameStrRef);
+        menuList.m_pArray[nBase].m_nActionId = candIds.m_pArray[i] | CSWGuiInterfaceAction::ACTION_ID_SPELL;
+        menuList.m_pArray[nBase].m_resRef = pSpell->m_iconResRef;
+        menuList.m_pArray[nBase].m_nDisabledReason = 0;
 
-            if (nDiscountTier == -1) {
-                nCost = pSpell->GetAdjustedForcePoints(nAlignment, 1, nRoomForceRating, nStanceId, cCHAMod);
-                if (nForcePoints < static_cast<unsigned int>(nCost)) {
-                    pEntry->m_nDisabledReason = CSWGuiInterfaceAction::REASON_FORCE_DEPLETED;
-                    bAffordable = false;
-                } else {
-                    bAffordable = true;
-                }
+        if (nDiscountTier == -1) {
+            nCost = pSpell->GetAdjustedForcePoints(nAlignment, 1, nRoomForceRating, nStanceId, cCHAMod);
+            if (nForcePoints < static_cast<unsigned int>(nCost)) {
+                menuList.m_pArray[nBase].m_nDisabledReason = CSWGuiInterfaceAction::REASON_FORCE_DEPLETED;
+                bAffordable = 0;
             } else {
-                int nDiscountPct = (static_cast<unsigned int>(nDiscountTier) < 3) ? (nDiscountTier * -10 + 50) : 0;
-                int nDiscount;
-                nCost = pSpell->GetAdjustedForcePoints(nAlignment, 1, nRoomForceRating, nStanceId, cCHAMod);
-                nDiscount = (nDiscountPct * nCost) / 100;
-                if (nForcePoints < static_cast<unsigned int>(nCost - nDiscount)) {
-                    pEntry->m_nDisabledReason = CSWGuiInterfaceAction::REASON_FORCE_DEPLETED;
-                    bAffordable = false;
-                } else if (nDiscount < nCurrentHitPoints) {
-                    bAffordable = true;
-                } else {
-                    pEntry->m_nDisabledReason = CSWGuiInterfaceAction::REASON_NOT_ENOUGH_HEALTH;
-                    bAffordable = false;
-                }
+                bAffordable = 1;
             }
-
-            fRange = GetMinSpellRange(pSpell->m_sRangeCode);
-            if (fRangeSq <= fRange * fRange) {
-                pEntry->m_nDisabledReason = CSWGuiInterfaceAction::REASON_TARGET_TOO_CLOSE;
-                bAffordable = false;
+        } else {
+            int nDiscount;
+            int nDiscountPct;
+            nCost = pSpell->GetAdjustedForcePoints(nAlignment, 1, nRoomForceRating, nStanceId, cCHAMod);
+            switch (nDiscountTier) {
+            case 0:
+                nDiscountPct = 50;
+                break;
+            case 1:
+                nDiscountPct = 40;
+                break;
+            case 2:
+                nDiscountPct = 30;
+                break;
+            default:
+                nDiscountPct = 0;
+                break;
             }
+            nDiscount = (nDiscountPct * nCost) / 100;
+            if (nForcePoints < static_cast<unsigned int>(nCost - nDiscount)) {
+                menuList.m_pArray[nBase].m_nDisabledReason = CSWGuiInterfaceAction::REASON_FORCE_DEPLETED;
+                bAffordable = 0;
+            } else if (nDiscount < nCurrentHitPoints) {
+                bAffordable = 1;
+            } else {
+                menuList.m_pArray[nBase].m_nDisabledReason = CSWGuiInterfaceAction::REASON_NOT_ENOUGH_HEALTH;
+                bAffordable = 0;
+            }
+        }
 
-            if ((pSpell->m_nForbidItemMask & nForceItemMask) == 0) {
-                if (bAffordable) {
-                    if ((pSpell->m_nRequireItemMask & nForceItemMask) != pSpell->m_nRequireItemMask) {
-                        pEntry->m_nDisabledReason = CSWGuiInterfaceAction::REASON_MISSING_ITEM;
-                        bBit0 = 0;
-                    } else {
-                        bBit0 = 1;
-                    }
-                } else {
+        fRange = GetMinSpellRange(pSpell->m_sRangeCode);
+        if (fRangeSq <= fRange * fRange) {
+            menuList.m_pArray[nBase].m_nDisabledReason = CSWGuiInterfaceAction::REASON_TARGET_TOO_CLOSE;
+            bAffordable = 0;
+        }
+
+        if ((pSpell->m_nForbidItemMask & nForceItemMask) == 0) {
+            if (bAffordable) {
+                if ((pSpell->m_nRequireItemMask & nForceItemMask) != pSpell->m_nRequireItemMask) {
+                    menuList.m_pArray[nBase].m_nDisabledReason = CSWGuiInterfaceAction::REASON_MISSING_ITEM;
                     bBit0 = 0;
+                } else {
+                    bBit0 = 1;
                 }
             } else {
-                pEntry->m_nDisabledReason = CSWGuiInterfaceAction::REASON_RESTRICTED_BY_ARMOR;
                 bBit0 = 0;
             }
-            pEntry->m_bEnabled = bBit0;
+        } else {
+            menuList.m_pArray[nBase].m_nDisabledReason = CSWGuiInterfaceAction::REASON_RESTRICTED_BY_ARMOR;
+            bBit0 = 0;
         }
+        menuList.m_pArray[nBase].m_bEnabled = bBit0;
+        nBase++;
     }
 }
 #endif // KOTOR1
@@ -2859,8 +2850,9 @@ void CSWCCreatureStats_ClassInfo::GetMenuInfo(CExoArrayList<CSWGuiInterfaceActio
                                                unsigned int nForceItemMask, float fRangeSq)
 {
     int idx;
-    unsigned char s;
+    int s;
     int i;
+    CSWSpell* pSpell;
     CExoArrayList<CSWSpell*>    candSpells;
     CExoArrayList<short>        candRank;
     CExoArrayList<short>        candSubgroup;
@@ -2875,21 +2867,26 @@ void CSWCCreatureStats_ClassInfo::GetMenuInfo(CExoArrayList<CSWGuiInterfaceActio
 
     for (i = 0; i < m_spellLevels[0].m_count; i++) {
         int nSpellId = m_spellLevels[0].m_pArray[i];
-        CSWSpell* pSpell = g_pRules->GetSpell(nSpellId);
+        unsigned char nSubCount;
+        short nRank;
+        short nSubgroup;
+        int bDone;
+        short nExisting;
+        pSpell = g_pRules->GetSpell(nSpellId);
         if (pSpell == 0 || (pSpell->m_nExclusionMask & nExcludeMask) != 0)
             continue;
 
-        for (s = 0; s < pSpell->m_nSubRadialCount; s++) {
-            short nRank;
-            short nSubgroup;
-            bool bDone;
+        nSubCount = pSpell->m_nSubRadialCount;
+        for (s = 0; s < nSubCount; s++) {
             nRank = static_cast<short>(pSpell->GetPriority(s));
             nSubgroup = static_cast<short>(pSpell->GetSlot(s));
-            if (pSpell->GetMenu(s) == static_cast<int>(nMenuType)) {
+            if (pSpell->GetMenu(s) != static_cast<int>(nMenuType))
+                continue;
+            {
 
                 bDone = false;
-                for (idx = 0; !bDone && idx < candSpells.m_count; idx++) {
-                    short nExisting = candSubgroup.m_pArray[idx];
+                for (idx = 0; idx < candSpells.m_count && !bDone; idx++) {
+                    nExisting = candSubgroup.m_pArray[idx];
                     if (nExisting == nSubgroup) {
                         if (candRank.m_pArray[idx] < nRank) {
                             candRank.m_pArray[idx] = nRank;
@@ -2918,34 +2915,35 @@ void CSWCCreatureStats_ClassInfo::GetMenuInfo(CExoArrayList<CSWGuiInterfaceActio
     int nBase = menuList.m_count;
 
     for (i = 0; i < candSpells.m_count; i++) {
-        CSWSpell* pSpell = candSpells.m_pArray[i];
+        pSpell = candSpells.m_pArray[i];
         int nCost;
         float fRange;
         unsigned char bBit0;
-        menuList.SetSize(nBase + i + 1);
+        bool bAffordable;
+        menuList.SetSize(nBase + 1);
 
-        menuList.m_pArray[nBase + i].m_sName = g_pAppManager->m_pClientExoApp->GetGUIString(pSpell->m_nNameStrRef);
-        menuList.m_pArray[nBase + i].m_nActionId = candIds.m_pArray[i] | CSWGuiInterfaceAction::ACTION_ID_SPELL;
-        menuList.m_pArray[nBase + i].m_resRef = pSpell->m_iconResRef;
-        menuList.m_pArray[nBase + i].m_nDisabledReason = 0;
+        menuList.m_pArray[nBase].m_sName = g_pAppManager->m_pClientExoApp->GetGUIString(pSpell->m_nNameStrRef);
+        menuList.m_pArray[nBase].m_nActionId = candIds.m_pArray[i] | CSWGuiInterfaceAction::ACTION_ID_SPELL;
+        menuList.m_pArray[nBase].m_resRef = pSpell->m_iconResRef;
+        menuList.m_pArray[nBase].m_nDisabledReason = 0;
 
-        bool bAffordable = true;
+        bAffordable = true;
         nCost = pSpell->GetAdjustedForcePoints(nAlignment, 1);
         if (nForcePoints < static_cast<unsigned int>(nCost)) {
-            menuList.m_pArray[nBase + i].m_nDisabledReason = CSWGuiInterfaceAction::REASON_FORCE_DEPLETED;
+            menuList.m_pArray[nBase].m_nDisabledReason = CSWGuiInterfaceAction::REASON_FORCE_DEPLETED;
             bAffordable = false;
         }
 
         fRange = GetMinSpellRange(pSpell->m_sRangeCode);
         if (fRangeSq <= fRange * fRange) {
-            menuList.m_pArray[nBase + i].m_nDisabledReason = CSWGuiInterfaceAction::REASON_TARGET_TOO_CLOSE;
+            menuList.m_pArray[nBase].m_nDisabledReason = CSWGuiInterfaceAction::REASON_TARGET_TOO_CLOSE;
             bAffordable = false;
         }
 
         if ((pSpell->m_nForbidItemMask & nForceItemMask) == 0) {
             if (bAffordable) {
                 if ((pSpell->m_nRequireItemMask & nForceItemMask) != pSpell->m_nRequireItemMask) {
-                    menuList.m_pArray[nBase + i].m_nDisabledReason = CSWGuiInterfaceAction::REASON_MISSING_ITEM;
+                    menuList.m_pArray[nBase].m_nDisabledReason = CSWGuiInterfaceAction::REASON_MISSING_ITEM;
                     bBit0 = 0;
                 } else {
                     bBit0 = 1;
@@ -2954,10 +2952,11 @@ void CSWCCreatureStats_ClassInfo::GetMenuInfo(CExoArrayList<CSWGuiInterfaceActio
                 bBit0 = 0;
             }
         } else {
-            menuList.m_pArray[nBase + i].m_nDisabledReason = CSWGuiInterfaceAction::REASON_RESTRICTED_BY_ARMOR;
+            menuList.m_pArray[nBase].m_nDisabledReason = CSWGuiInterfaceAction::REASON_RESTRICTED_BY_ARMOR;
             bBit0 = 0;
         }
-        menuList.m_pArray[nBase + i].m_bEnabled = bBit0;
+        menuList.m_pArray[nBase].m_bEnabled = bBit0;
+        nBase++;
     }
 }
 #else
@@ -2969,7 +2968,7 @@ void CSWCCreatureStats_ClassInfo::GetMenuInfo(CExoArrayList<CSWGuiInterfaceActio
                                                int nCurrentHitPoints, int nStanceOnly, int nStanceId,
                                                int bTargetIsDroid, char cCHAMod)
 {
-    unsigned char s;
+    int s;
     int i;
     CExoArrayList<CSWSpell*>    candSpells;
     CExoArrayList<short>        candRank;
@@ -2982,102 +2981,96 @@ void CSWCCreatureStats_ClassInfo::GetMenuInfo(CExoArrayList<CSWGuiInterfaceActio
 
     // Phase 2: filter and decode into candidate (subgroup, rank, spell, id) records, deduped per
     // subgroup so only the highest-rank power in each menu slot survives.
-    int nSpellCount = m_spellLevels[0].m_count;
-    for (i = 0; i < nSpellCount; i++) {
+    for (i = 0; i < m_spellLevels[0].m_count; i++) {
         int nSpellId = m_spellLevels[0].m_pArray[i];
         CSWSpell* pSpell = g_pRules->GetSpell(nSpellId);
         if (pSpell == 0)
             continue;
 
-        bool bExcludeMaskOk;
+        int bExcludeMaskOk;
         if ((nSpellId == FORCE_POWER_MIND_TRICK || nSpellId == FORCE_POWER_CONFUSION) &&
             bTargetIsDroid != 0) {
-            bExcludeMaskOk = false;
+            bExcludeMaskOk = 0;
         } else {
-            bExcludeMaskOk = ((bTargetIsDroid != 0) |
-            (nSpellId != FORCE_POWER_BEAST_TRICK && nSpellId != FORCE_POWER_BEAST_CONFUSION)) &
-                             ((pSpell->m_nExclusionMask & nExcludeMask) == 0);
+            bExcludeMaskOk = ((pSpell->m_nExclusionMask & nExcludeMask) == 0) &
+                             ((bTargetIsDroid != 0) |
+                              (nSpellId != FORCE_POWER_BEAST_TRICK && nSpellId != FORCE_POWER_BEAST_CONFUSION));
         }
 
-        // One shared alignment test for all four arms below.
-        bool bGateA;
         char bConfActive;
         CSWGlobalVariableTable* pTable;
+        int bGate;
+        unsigned char nSubCount;
+        short nRank;
+        short nSubgroup;
+        int bDone;
+        int idx;
+        short nExisting;
         if (nSpellId == FORCE_POWER_CONFUSION) {
-            bConfActive = 0;
             pTable = g_pAppManager->m_pServerExoApp->GetGlobalVariableTable();
-            CExoString name("000_Human_Conf_Active");
-            pTable->GetValueNumber(name, bConfActive);
-            bGateA = (bConfActive > 0) ? false : bExcludeMaskOk;
+            pTable->GetValueNumber(CExoString("000_Human_Conf_Active"), bConfActive);
+            if (bConfActive > 0)
+                bExcludeMaskOk = 0;
         } else if (nSpellId == FORCE_POWER_BEAST_CONFUSION) {
-            bConfActive = 0;
             pTable = g_pAppManager->m_pServerExoApp->GetGlobalVariableTable();
-            CExoString name("000_Beast_Conf_Active");
-            pTable->GetValueNumber(name, bConfActive);
-            bGateA = (bConfActive > 0) ? false : bExcludeMaskOk;
+            pTable->GetValueNumber(CExoString("000_Beast_Conf_Active"), bConfActive);
+            if (bConfActive > 0)
+                bExcludeMaskOk = 0;
         } else if (nSpellId == FORCE_POWER_DROID_CONFUSION) {
-            bConfActive = 0;
             pTable = g_pAppManager->m_pServerExoApp->GetGlobalVariableTable();
-            CExoString name("000_Droid_Conf_Active");
-            pTable->GetValueNumber(name, bConfActive);
-            bGateA = (bConfActive > 0) ? false : bExcludeMaskOk;
-        } else {
-            bGateA = bExcludeMaskOk;
+            pTable->GetValueNumber(CExoString("000_Droid_Conf_Active"), bConfActive);
+            if (bConfActive > 0)
+                bExcludeMaskOk = 0;
         }
 
-        bool bFinalGate;
-        if (static_cast<unsigned int>(nSpellId - FORCE_POWER_CRUSH_OPPOSITION_I) < 6)
-            bFinalGate = (nAlignment > 40) ? false : bGateA;
-        else
-            bFinalGate = (static_cast<unsigned int>(nSpellId - FORCE_POWER_INSPIRE_FOLLOWERS_I) < 6 &&
-                          nAlignment < 60) ? false : bGateA;
+        if (static_cast<unsigned int>(nSpellId - FORCE_POWER_CRUSH_OPPOSITION_I) < 6) {
+            if (nAlignment > 40)
+                bExcludeMaskOk = 0;
+        } else if (static_cast<unsigned int>(nSpellId - FORCE_POWER_INSPIRE_FOLLOWERS_I) < 6 && nAlignment < 60) {
+            bExcludeMaskOk = 0;
+        }
 
-        bool bInStanceRange = static_cast<unsigned int>(nSpellId - FORM_SABER_I_SHII_CHO) <=
-                              FORM_FORCE_IV_MASTERY - FORM_SABER_I_SHII_CHO;
-        bool bStanceGate = bInStanceRange ? bFinalGate : false;
-        bool bNonStanceGate = !bInStanceRange ? bFinalGate : false;
-        bool bGate = bNonStanceGate;
-        if (nStanceOnly != 0)
-            bGate = bStanceGate;
+        bGate = bExcludeMaskOk;
+        if (nStanceOnly != 0) {
+            if (nSpellId < FORM_SABER_I_SHII_CHO || nSpellId > FORM_FORCE_IV_MASTERY)
+                bGate = 0;
+        } else {
+            if (nSpellId >= FORM_SABER_I_SHII_CHO && nSpellId <= FORM_FORCE_IV_MASTERY)
+                bGate = 0;
+        }
 
         if (bGate) {
-            for (s = 0; s < pSpell->m_nSubRadialCount; s++) {
-                short nRank;
-                short nSubgroup;
-                bool bDone;
-                int64_t idx;
-                short nExisting;
+            nSubCount = pSpell->m_nSubRadialCount;
+            for (s = 0; s < nSubCount; s++) {
                 // All three decoders run before the menu test, as in the class-record twin above.
                 nRank = static_cast<short>(pSpell->GetPriority(s));
                 nSubgroup = static_cast<short>(pSpell->GetSlot(s));
-                if (pSpell->GetMenu(s) == static_cast<int>(nMenuType)) {
+                if (pSpell->GetMenu(s) != static_cast<int>(nMenuType))
+                    continue;
 
-                    bDone = false;
-                    for (idx = 0; !bDone && idx < candSpells.m_count; idx++) {
-                        nExisting = candSubgroup.m_pArray[idx];
-                        if (nExisting == nSubgroup) {
-                            if (candRank.m_pArray[idx] < nRank) {
-                                candRank.m_pArray[idx] = nRank;
-                                candSpells.m_pArray[idx] = pSpell;
-                                candIds.m_pArray[idx] = static_cast<unsigned int>(nSpellId);
-                            }
-                            bDone = true;
-                            break;
+                bDone = 0;
+                for (idx = 0; idx < candSpells.m_count && !bDone; idx++) {
+                    nExisting = candSubgroup.m_pArray[idx];
+                    if (nExisting == nSubgroup) {
+                        if (candRank.m_pArray[idx] < nRank) {
+                            candRank.m_pArray[idx] = nRank;
+                            candSpells.m_pArray[idx] = pSpell;
+                            candIds.m_pArray[idx] = static_cast<unsigned int>(nSpellId);
                         }
-                        if (nSubgroup < nExisting) {
-                            candRank.Insert(nRank, static_cast<int>(idx));
-                            candSubgroup.Insert(nSubgroup, static_cast<int>(idx));
-                            candSpells.Insert(pSpell, static_cast<int>(idx));
-                            candIds.Insert(static_cast<unsigned int>(nSpellId), static_cast<int>(idx));
-                            bDone = true;
-                        }
+                        bDone = 1;
+                    } else if (nSubgroup < nExisting) {
+                        candRank.Insert(nRank, idx);
+                        candSubgroup.Insert(nSubgroup, idx);
+                        candSpells.Insert(pSpell, idx);
+                        candIds.Insert(static_cast<unsigned int>(nSpellId), idx);
+                        bDone = 1;
                     }
-                    if (!bDone) {
-                        candSpells.Add(pSpell);
-                        candRank.Add(nRank);
-                        candSubgroup.Add(nSubgroup);
-                        candIds.Add(static_cast<unsigned int>(nSpellId));
-                    }
+                }
+                if (!bDone) {
+                    candSpells.Add(pSpell);
+                    candRank.Add(nRank);
+                    candSubgroup.Add(nSubgroup);
+                    candIds.Add(static_cast<unsigned int>(nSpellId));
                 }
             }
         }
@@ -3085,54 +3078,67 @@ void CSWCCreatureStats_ClassInfo::GetMenuInfo(CExoArrayList<CSWGuiInterfaceActio
 
     // Phase 3: emit one CSWGuiInterfaceAction per surviving candidate.
     int nBase = menuList.m_count;
-    int nDiscountPct = (2 < static_cast<unsigned int>(nDiscountTier)) ? 0 : (nDiscountTier * -10 + 50);
-
     for (i = 0; i < candSpells.m_count; i++) {
         CSWSpell* pSpell = candSpells.m_pArray[i];
         int nCost;
         float fRange;
         int bAffordable;
         unsigned char bBit0;
-        menuList.SetSize(nBase + i + 1);
+        menuList.SetSize(nBase + 1);
 
-        menuList.m_pArray[nBase + i].m_sName = g_pAppManager->m_pClientExoApp->GetGUIString(pSpell->m_nNameStrRef);
-        menuList.m_pArray[nBase + i].m_nActionId = candIds.m_pArray[i] | CSWGuiInterfaceAction::ACTION_ID_SPELL;
-        menuList.m_pArray[nBase + i].m_resRef = pSpell->m_iconResRef;
-        menuList.m_pArray[nBase + i].m_nDisabledReason = 0;
+        menuList.m_pArray[nBase].m_sName = g_pAppManager->m_pClientExoApp->GetGUIString(pSpell->m_nNameStrRef);
+        menuList.m_pArray[nBase].m_nActionId = candIds.m_pArray[i] | CSWGuiInterfaceAction::ACTION_ID_SPELL;
+        menuList.m_pArray[nBase].m_resRef = pSpell->m_iconResRef;
+        menuList.m_pArray[nBase].m_nDisabledReason = 0;
 
         if (nDiscountTier == -1) {
             nCost = pSpell->GetAdjustedForcePoints(nAlignment, 1, nRoomForceRating, nStanceId, cCHAMod);
             if (nForcePoints < static_cast<unsigned int>(nCost)) {
-                menuList.m_pArray[nBase + i].m_nDisabledReason = CSWGuiInterfaceAction::REASON_FORCE_DEPLETED;
+                menuList.m_pArray[nBase].m_nDisabledReason = CSWGuiInterfaceAction::REASON_FORCE_DEPLETED;
                 bAffordable = 0;
             } else {
                 bAffordable = 1;
             }
         } else {
             int nDiscount;
+            int nDiscountPct;
             nCost = pSpell->GetAdjustedForcePoints(nAlignment, 1, nRoomForceRating, nStanceId, cCHAMod);
+            switch (nDiscountTier) {
+            case 0:
+                nDiscountPct = 50;
+                break;
+            case 1:
+                nDiscountPct = 40;
+                break;
+            case 2:
+                nDiscountPct = 30;
+                break;
+            default:
+                nDiscountPct = 0;
+                break;
+            }
             nDiscount = (nDiscountPct * nCost) / 100;
             if (nForcePoints < static_cast<unsigned int>(nCost - nDiscount)) {
-                menuList.m_pArray[nBase + i].m_nDisabledReason = CSWGuiInterfaceAction::REASON_FORCE_DEPLETED;
+                menuList.m_pArray[nBase].m_nDisabledReason = CSWGuiInterfaceAction::REASON_FORCE_DEPLETED;
                 bAffordable = 0;
             } else if (nDiscount < nCurrentHitPoints) {
                 bAffordable = 1;
             } else {
-                menuList.m_pArray[nBase + i].m_nDisabledReason = CSWGuiInterfaceAction::REASON_NOT_ENOUGH_HEALTH;
+                menuList.m_pArray[nBase].m_nDisabledReason = CSWGuiInterfaceAction::REASON_NOT_ENOUGH_HEALTH;
                 bAffordable = 0;
             }
         }
 
         fRange = GetMinSpellRange(pSpell->m_sRangeCode);
         if (fRangeSq <= fRange * fRange) {
-            menuList.m_pArray[nBase + i].m_nDisabledReason = CSWGuiInterfaceAction::REASON_TARGET_TOO_CLOSE;
+            menuList.m_pArray[nBase].m_nDisabledReason = CSWGuiInterfaceAction::REASON_TARGET_TOO_CLOSE;
             bAffordable = 0;
         }
 
         if ((pSpell->m_nForbidItemMask & nForceItemMask) == 0) {
             if (bAffordable) {
                 if ((pSpell->m_nRequireItemMask & nForceItemMask) != pSpell->m_nRequireItemMask) {
-                    menuList.m_pArray[nBase + i].m_nDisabledReason = CSWGuiInterfaceAction::REASON_MISSING_ITEM;
+                    menuList.m_pArray[nBase].m_nDisabledReason = CSWGuiInterfaceAction::REASON_MISSING_ITEM;
                     bBit0 = 0;
                 } else {
                     bBit0 = 1;
@@ -3141,10 +3147,11 @@ void CSWCCreatureStats_ClassInfo::GetMenuInfo(CExoArrayList<CSWGuiInterfaceActio
                 bBit0 = 0;
             }
         } else {
-            menuList.m_pArray[nBase + i].m_nDisabledReason = CSWGuiInterfaceAction::REASON_RESTRICTED_BY_ARMOR;
+            menuList.m_pArray[nBase].m_nDisabledReason = CSWGuiInterfaceAction::REASON_RESTRICTED_BY_ARMOR;
             bBit0 = 0;
         }
-        menuList.m_pArray[nBase + i].m_bEnabled = bBit0;
+        menuList.m_pArray[nBase].m_bEnabled = bBit0;
+        nBase++;
     }
 }
 #endif // KOTOR1
@@ -3158,7 +3165,7 @@ int CSWCCreatureStats_ClassInfo::GetMenuInfoCount(unsigned int nType)
     for (int i = 0; i < m_spellLevels[0].m_count; i++) {
         int nSpellId = m_spellLevels[0].m_pArray[i];
         CSWSpell* pSpell = g_pRules->GetSpell(nSpellId);
-        if (pSpell && pSpell->m_nSubRadialCount != 0) {
+        if (pSpell) {
             unsigned char nNumSub = pSpell->m_nSubRadialCount;
             for (int j = 0; j < nNumSub; j++) {
                 if (static_cast<short>(pSpell->GetSubRadialSpell(static_cast<unsigned char>(j))) / 1000 == static_cast<int>(nType))

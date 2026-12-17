@@ -220,18 +220,16 @@ int CExoResMan::SetTotalResourceMemory(int nBytes)
     if (__builtin_expect(m_nTotalPhysicalMemory < nBytes, 1)) {
         return 0;
     }
-    int nAvail;
     if (m_nTotalResourceMemory > nBytes) {
         int nDiff = m_nTotalResourceMemory - nBytes;
         if (m_nAvailableResourceMemory < nDiff) {
             return 0;
         }
-        nAvail = m_nAvailableResourceMemory - nDiff;
+        m_nAvailableResourceMemory -= nDiff;
     } else {
-        nAvail = (nBytes - m_nTotalResourceMemory) + m_nAvailableResourceMemory;
+        m_nAvailableResourceMemory += nBytes - m_nTotalResourceMemory;
     }
     m_nTotalResourceMemory = nBytes;
-    m_nAvailableResourceMemory = nAvail;
     return 1;
 }
 
@@ -350,7 +348,7 @@ bool CExoResMan::Malloc(CRes* pRes)
     } else {
         pRes->m_pFileData = new char[nSize];
     }
-    return true;
+    return pRes->m_pFileData != 0;
 }
 
 int CExoResMan::GetKeyEntry(const CResRef& resRef, unsigned short resType,
@@ -1253,7 +1251,10 @@ found:
         delete pFile;
         return 0;
     }
-    Malloc(pRes);
+    if (!Malloc(pRes)) {
+        delete pFile;
+        return 0;
+    }
     if (bAsync != 0) {
         m_pAsyncReadFile = pFile;
         pFile->ReadAsync(pRes->m_pFileData, nSize, 1);
@@ -1262,7 +1263,7 @@ found:
     pFile->Read(pRes->m_pFileData, nSize, 1);
     delete pFile;
     int bServiced = pRes->OnResourceServiced();
-    pRes->m_dwFlags = (pRes->m_dwFlags & ~4u) | (static_cast<unsigned int>(bServiced != 0) << 2);
+    pRes->m_dwFlags = (pRes->m_dwFlags & ~4u) | (bServiced != 0 ? 4u : 0u);
     return bServiced;
 }
 
@@ -1299,7 +1300,10 @@ int CExoResMan::ServiceFromResFile(CRes* pRes, int bAsync)
                 static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[nFileIdx])->AddAsyncRefCount();
                 int nSize = static_cast<int>(static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[nFileIdx])->GetResourceSize(pRes->m_dwResID & RESID_INDEX_MASK));
                 pRes->m_nSize = nSize;
-                Malloc(pRes);
+                if (!Malloc(pRes)) {
+                    static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[nFileIdx])->DeleteAsyncRefCount();
+                    return 0;
+                }
                 m_pAsyncReadFile = static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[nFileIdx])->GetAsyncFile();
                 static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[nFileIdx])->ReadResourceAsync(pRes->m_dwResID, pRes->m_pFileData, nSize, 0);
                 return 1;
@@ -1308,7 +1312,10 @@ int CExoResMan::ServiceFromResFile(CRes* pRes, int bAsync)
             static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[nFileIdx])->AddRefCount();
             int nSize = static_cast<int>(static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[nFileIdx])->GetResourceSize(pRes->m_dwResID & RESID_INDEX_MASK));
             pRes->m_nSize = nSize;
-            Malloc(pRes);
+            if (!Malloc(pRes)) {
+                static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[nFileIdx])->DeleteRefCount();
+                return 0;
+            }
             int nRead = static_cast<int>(static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[nFileIdx])->ReadResource(pRes->m_dwResID, pRes->m_pFileData, nSize, 0));
             static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[nFileIdx])->DeleteRefCount();
             if (nRead != nSize) {
@@ -1322,7 +1329,7 @@ int CExoResMan::ServiceFromResFile(CRes* pRes, int bAsync)
                 static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[nFileIdx])->m_sFileName.CStr();
                 pRes->m_pKeyEntry->m_resRef.GetResRefStr();
             }
-            pRes->m_dwFlags = (pRes->m_dwFlags & ~4u) | (static_cast<unsigned int>(bServiced != 0) << 2);
+            pRes->m_dwFlags = (pRes->m_dwFlags & ~4u) | (bServiced != 0 ? 4u : 0u);
             return bServiced;
         }
         pTable = m_fixedKeyTables.GetNext(pNode);
@@ -1347,7 +1354,10 @@ int CExoResMan::ServiceFromEncapsulated(CRes* pRes, int bAsync)
                 static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[0])->AddAsyncRefCount();
                 int nSize = static_cast<int>(static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[0])->GetResourceSize(pRes->m_dwResID & RESID_INDEX_MASK));
                 pRes->m_nSize = nSize;
-                Malloc(pRes);
+                if (!Malloc(pRes)) {
+                    static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[0])->DeleteAsyncRefCount();
+                    return 0;
+                }
                 m_pAsyncReadFile = static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[0])->GetAsyncFile();
                 static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[0])->ReadResourceAsync(pRes->m_dwResID, pRes->m_pFileData, nSize, 0);
                 return 1;
@@ -1356,7 +1366,10 @@ int CExoResMan::ServiceFromEncapsulated(CRes* pRes, int bAsync)
             static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[0])->AddRefCount();
             int nSize = static_cast<int>(static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[0])->GetResourceSize(pRes->m_dwResID & RESID_INDEX_MASK));
             pRes->m_nSize = nSize;
-            Malloc(pRes);
+            if (!Malloc(pRes)) {
+                static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[0])->DeleteRefCount();
+                return 0;
+            }
             int nRead = static_cast<int>(static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[0])->ReadResource(pRes->m_dwResID, pRes->m_pFileData, nSize, 0));
             static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[0])->DeleteRefCount();
             if (nRead != nSize) {
@@ -1364,7 +1377,7 @@ int CExoResMan::ServiceFromEncapsulated(CRes* pRes, int bAsync)
             }
             int bServiced = pRes->OnResourceServiced();
             // The async and sync flags differ only in bit 2.
-            pRes->m_dwFlags = (pRes->m_dwFlags & ~4u) | (static_cast<unsigned int>(bServiced != 0) << 2);
+            pRes->m_dwFlags = (pRes->m_dwFlags & ~4u) | (bServiced != 0 ? 4u : 0u);
             return bServiced;
         }
         pTable = m_encapsulatedFiles.GetNext(pNode);
@@ -1413,7 +1426,13 @@ void CExoResMan::Update(unsigned int nTimeSlice)
         m_pDemandQueueHeadCache = pNode->m_pData;
     }
     CRes* pRes = static_cast<CRes*>(m_pDemandQueueHeadCache);
-    if (pRes->m_dwResID == RESID_INVALID || (pRes->m_dwFlags & CRes::RESFLAG_RESIDENT) != 0) {
+    if (pRes->m_dwResID == RESID_INVALID) {
+        m_demandQueue.RemoveHead();
+        m_pDemandQueueHeadCache = 0;
+        m_pAsyncReadFile = 0;
+        return;
+    }
+    if ((pRes->m_dwFlags & CRes::RESFLAG_RESIDENT) != 0) {
         m_demandQueue.RemoveHead();
         m_pDemandQueueHeadCache = 0;
         m_pAsyncReadFile = 0;
@@ -1561,7 +1580,9 @@ int CExoResMan::ServiceFromImageRaw(CRes* pRes, int nSize, char* pBuf)
         if (pTable && (pTable->m_nRoutingTag & ROUTINGTAG_SLOT_MASK) == ((pRes->m_dwResID >> RESID_SLOT_SHIFT) & RESID_SLOT_MASK)) {
             static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[0])->GetResourceSize(pRes->m_dwResID & RESID_INDEX_MASK);
             pRes->m_nSize = nSize;
-            Malloc(pRes);
+            if (!Malloc(pRes)) {
+                return 0;
+            }
             return static_cast<int>(static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[0])->ReadResource(pRes->m_dwResID, pBuf, nSize, 0)) == nSize;
         }
         pTable = m_resourceImageFiles.GetNext(pNode);
@@ -1606,14 +1627,17 @@ unsigned int CExoResMan::GetResID(const CResRef& resRef, unsigned short resType)
     return pEntry->m_dwResID;
 }
 
+static inline char GetChar(const char& c) { return c; }
+static inline int GetInt(const int& n) { return n; }
+
 // Mint an unused variant of `resRef`: peel the trailing decimal run to get a base stem and a
 // starting number, then count upwards, re-testing each candidate through GetKeyEntry until one is
 // absent from every table.
 //
-// The digit scan's exits are order-sensitive: the non-digit test must come before the decrement, or
-// the stem length comes out one short. szResRef has a known 20-byte bound, so the length and copy
-// below are spelled as the fortified checked forms; the copy with a non-constant offset stays a
-// plain call.
+// The digit scan keeps i one behind the character under test; the test after the loop steps it
+// back onto the last stem character unless the digit run reached the start of the string.
+// szResRef has a known 20-byte bound, so the length and copy below are spelled as the fortified
+// checked forms; the copy with a non-constant offset stays a plain call.
 int CExoResMan::GetNewResRef(const CResRef& resRef, unsigned short resType, CResRef& resRefNew)
 {
     resRefNew = resRef;
@@ -1627,15 +1651,16 @@ int CExoResMan::GetNewResRef(const CResRef& resRef, unsigned short resType, CRes
     int i = nLength - 1;
     int nDigits = 0;
     char c = szResRef[i];
-    while (c <= '9' && nDigits < 8) {
-        if (c < '0')
-            break;
-        i--;
-        if (i < 0)
+    i--;
+    while (c <= '9') {
+        if (nDigits >= 8 || i < 0 || c < '0')
             break;
         c = szResRef[i];
+        i--;
         nDigits++;
     }
+    if (c > '9' || nDigits == 8 || GetChar(c) < '0')
+        i++;
 
     int nBaseLength = i > 12 ? 13 : i + 1;
 
@@ -1659,7 +1684,7 @@ int CExoResMan::GetNewResRef(const CResRef& resRef, unsigned short resType, CRes
         nNumber = atoi(szNumber);
     }
 #else
-    if (i <= 12 && nLength != nBaseLength) {
+    if (i <= 12 && nLength - nBaseLength != 0) {
         int nNumberLength = nLength - nBaseLength;
         szNumber = static_cast<char*>(calloc(nNumberLength, 1));
         strncpy(szNumber, &szResRef[nBaseLength], nNumberLength);
@@ -1673,7 +1698,7 @@ int CExoResMan::GetNewResRef(const CResRef& resRef, unsigned short resType, CRes
 
     int bResult = 0;
     int nCount = nNumber + 1;
-    while (!bResult && static_cast<int>(strlen(szNumber)) < 4 && nNumber >= 0) {
+    while (!bResult && static_cast<int>(strlen(szNumber)) < 4 && GetInt(nNumber) >= 0) {
         if (szBase != NULL) {
             sprintf(szResRef, "%s%03d", szBase, nCount % 1000);
         } else {
@@ -2503,8 +2528,8 @@ unsigned char CResRef::GetLength() const
     int i;
     for (i = 0; i < 16; i++)
         if (m_sResRef[i] == 0)
-            return static_cast<unsigned char>(i);
-    return 16;
+            break;
+    return static_cast<unsigned char>(i);
 }
 
 // Keys are already lower-cased on assignment, so no case folding is needed here.

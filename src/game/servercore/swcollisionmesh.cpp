@@ -408,6 +408,20 @@ int CSWCollisionMesh::LoadMeshString(unsigned char** ppData, unsigned int* pRema
     return 1;
 }
 
+#if KOTOR1
+// One vertex of the aligned-pointer array, the misaligned case read first through a byte copy.
+static inline Vector ReadMeshVertex(const CAlignedPtr<Vector>& arr, int n)
+{
+    const Vector* p = arr.m_p + n;
+    if (!arr.m_bAligned) {
+        Vector t;
+        __builtin_memcpy(&t, reinterpret_cast<const char*>(p), sizeof(Vector));
+        return t;
+    }
+    return *p;
+}
+#endif
+
 // Computes the mesh's four local-space footprint corners, with z pinned to the minimum, then
 // transforms each one to world space. Returns 0 when the vertex array is null, in which case the
 // outputs are untouched; an empty mesh still writes and transforms the zeroed corners and returns 0.
@@ -417,33 +431,34 @@ int CSWCollisionMesh::GetMeshOutline(Vector& a, Vector& b, Vector& c, Vector& d)
     if (m_paVertices == 0)
         return 0;
     bSet = 0;
-    float minX = 0.0f, minY = 0.0f, minZ = 0.0f;
-    float maxX = 0.0f, maxY = 0.0f;
+    Vector vMax, vMin;
+    float maxX = 0.0f, minX = 0.0f;
     for (int i = 0; i < m_nVertexCount; i++) {
+        Vector v;
 #if KOTOR1
-        Vector v = m_paVertices.Get(i);
+        v = ReadMeshVertex(m_paVertices, i);
 #else
-        Vector v = m_paVertices[i];
+        v = m_paVertices[i];
 #endif
         if (bSet == 0) {
             maxX = v.x;
             minX = v.x;
-            maxY = v.y;
-            minY = v.y;
-            minZ = v.z;
+            vMax.y = v.y;
+            vMin.y = v.y;
+            vMin.z = v.z;
             bSet = 1;
         } else {
-            if (maxX < v.x) maxX = v.x;
+            if (v.x > maxX) maxX = v.x;
             if (v.x < minX) minX = v.x;
-            if (v.y > maxY) maxY = v.y;
-            if (v.y < minY) minY = v.y;
-            if (v.z < minZ) minZ = v.z;
+            if (v.y > vMax.y) vMax.y = v.y;
+            if (v.y < vMin.y) vMin.y = v.y;
+            if (v.z < vMin.z) vMin.z = v.z;
         }
     }
-    a.x = minX; a.y = maxY; a.z = minZ;
-    b.x = minX; b.y = minY; b.z = minZ;
-    c.x = maxX; c.y = minY; c.z = minZ;
-    d.x = maxX; d.y = maxY; d.z = minZ;
+    a.x = minX; a.y = vMax.y; a.z = vMin.z;
+    b.x = minX; b.y = vMin.y; b.z = vMin.z;
+    c.x = maxX; c.y = vMin.y; c.z = vMin.z;
+    d.x = maxX; d.y = vMax.y; d.z = vMin.z;
     a = LocalToWorld(a);
     b = LocalToWorld(b);
     c = LocalToWorld(c);
@@ -924,7 +939,6 @@ CSWCollisionMesh::CSWCollisionMesh(unsigned short resTypeText, unsigned short re
     m_pResource = 0;
 
     m_nVertexCount = 0;
-#if KOTOR1
     m_paVertices = 0;
     m_nTriangleCount = 0;
     m_nWalkableTriangleCount = 0;
@@ -932,12 +946,6 @@ CSWCollisionMesh::CSWCollisionMesh(unsigned short resTypeText, unsigned short re
     m_paTriMaterials = 0;
     m_paTriNormals = 0;
     m_paTriPlaneD = 0;
-#endif
-
-#if !KOTOR1
-    __builtin_memset(&m_paVertices, 0,
-                     reinterpret_cast<char*>(&m_paTriPlaneD) + sizeof(m_paTriPlaneD) - reinterpret_cast<char*>(&m_paVertices));
-#endif
 }
 
 CSWCollisionMesh::~CSWCollisionMesh()

@@ -276,13 +276,13 @@ void CSWCVisualEffect::UnloadModel() {
 
 int CSWCVisualEffect::LoadEffect(unsigned int nEffect) {
     CExoString szResRef;
-    CExoString szRow(nEffect);
-
     float fShakeDuration;
     float fShakeDelay;
     int nOrient;
     int nShakeType;
     bool bFound;
+    CExoString szRow(nEffect);
+
 
     if (!g_pRules->m_p2DArrays->m_pVisualEffect->GetINTEntry(
             szRow, CTwoDimArrays::COL2DA_VISUALEFFECT_ORIENTWITHGROUND, &nOrient))

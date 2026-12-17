@@ -59,19 +59,6 @@ enum {
 };
 #endif
 
-// The pause reasons (CClientExoAppInternal::PAUSE_MODE_*) that put up the pause banner; 10 is
-// "Action added to queue.".
-enum {
-    PAUSE_REASONS_WITH_BANNER = (1 << CClientExoAppInternal::PAUSE_MODE_ENEMY_SIGHTED) |
-                                (1 << CClientExoAppInternal::PAUSE_MODE_PLAYER) |
-                                (1 << CClientExoAppInternal::PAUSE_MODE_END_OF_COMBAT_ROUND) |
-                                (1 << CClientExoAppInternal::PAUSE_MODE_ACTION_MENU) |
-                                (1 << CClientExoAppInternal::PAUSE_MODE_NEW_TARGET) |
-                                (1 << CClientExoAppInternal::PAUSE_MODE_PARTY_MEMBER_DOWN) |
-                                (1 << 10) |
-                                (1 << CClientExoAppInternal::PAUSE_MODE_MINE_SIGHTED),
-};
-
 extern int quaternionidentityoptimization;
 #if KOTOR1
 bool HasTouchScreen();
@@ -99,7 +86,7 @@ const Vector CGuiInGame::DISABLED_TEXT(0.4f, 0.4f, 0.3f);
 Vector CGuiInGame::COLOR_NEW_GREEN(0.05f, 0.35f, 0.27f);
 Vector CGuiInGame::COLOR_NEW_HIGHLIGHT(0.7f, 0.7f, 0.6f);
 Vector CGuiInGame::COLOR_NEW_TEXT(0.1f, 0.7f, 0.55f);
-CSWGuiColor CGuiInGame::COLOR_NEW_BONUS(0.95f, 0.66f, 0.3f);
+Vector CGuiInGame::COLOR_NEW_BONUS(0.95f, 0.66f, 0.3f);
 Vector CGuiInGame::COLOR_LIGHT_GOLD(0.64f, 0.53f, 0.18f);
 Vector CGuiInGame::COLOR_DARK_GOLD(0.31f, 0.25f, 0.09f);
 Vector CGuiInGame::COLOR_DARK_TAN(0.4f, 0.4f, 0.3f);
@@ -1944,8 +1931,7 @@ void CGuiInGame::SetDialogAnimations()
 
 int CGuiInGame::SetAnimatedCamera(unsigned short cameraId, float speed)
 {
-    if (static_cast<unsigned short>(cameraId - STUNT_ANIM_FIREFORGET_FIRST) >= STUNT_ANIM_SPAN) return false;
-    if (m_bAnimatedCameraLoaded == 0) return false;
+    if ((static_cast<unsigned short>(cameraId - STUNT_ANIM_FIREFORGET_FIRST) >= STUNT_ANIM_SPAN) | (m_bAnimatedCameraLoaded == 0)) return false;
     CSWCModule* pModule = static_cast<CSWCModule*>(g_pAppManager->m_pClientExoApp->GetModule());
     if (pModule == 0) return false;
     m_nCameraAnimation = cameraId;
@@ -2349,12 +2335,12 @@ bool CGuiInGame::InitializeStuntModelData(unsigned int count)
 int CGuiInGame::LoadStuntModelsForDialog()
 {
     uint64_t i;
+    char buf[17];
     for (i = 0; i < m_stuntModelCount; i++) {
         CGameObject* pObj = g_pAppManager->m_pClientExoApp->GetGameObject(m_paStuntModelObjIds[i]);
         if (pObj != 0) {
             CSWCObject* pSWCObj = static_cast<CSWCObject*>(pObj->AsSWCObject());
             if (pSWCObj != 0) {
-                char buf[17];
                 m_paStuntModelResRefs[i].CopyToString(buf);
                 if (buf[0] != '\0') {
                     Gob* pModel = pSWCObj->GetModel(ANIMBASE_MODEL_BODY, 0);
@@ -2545,9 +2531,6 @@ bool CGuiInGame::HandleDialogReplyChosen(unsigned int a1, unsigned int a2, unsig
     return true;
 }
 
-// EFFECTIVE: ours tests the fade type against 4 before 1 (every spelling: if / else, switch, ?:,
-// either order, gives the same bytes) and sinks the listener arms' common m_oidPrevDialogParticipantB
-// store to the join where the images keep it in each arm; the stores and their values are the images'.
 void CGuiInGame::HandleDialogSelection(int index, int hasText)
 {
     m_dialogSelectionActive = 0;
@@ -2590,14 +2573,14 @@ void CGuiInGame::HandleDialogSelection(int index, int hasText)
     if (hasText != 0) {
         UnlockDialogParticipantOrientations();
 
-        uint64_t oidListener = m_paReplyListenerIds[index];
-        if (oidListener != OBJECT_INVALID) {
+        if (m_paReplyListenerIds[index] != OBJECT_INVALID) {
             uint64_t oldB = m_dialogParticipantIdB;
-            m_dialogParticipantIdB = oidListener;
+            m_dialogParticipantIdB = m_paReplyListenerIds[index];
             m_oidPrevDialogParticipantB = oldB;
         } else {
+            uint64_t oidA = m_dialogParticipantIdA;
             m_oidPrevDialogParticipantB = m_dialogParticipantIdB;
-            m_dialogParticipantIdB = m_dialogParticipantIdA;
+            m_dialogParticipantIdB = oidA;
         }
         m_oidPrevDialogParticipantA = m_dialogParticipantIdA;
         m_dialogParticipantIdA = m_oidDialogPlayer;
@@ -2643,8 +2626,7 @@ bool CGuiInGame::HandleDialogEntry(unsigned int a1, unsigned long long objIdA, u
 #if KOTOR1  // K1: GetInGameGui is re-fetched for each use
     if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bHoldFadeInForDialog != 0) {
         g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bHoldFadeInForDialog = 0;
-        Vector zero = {0.0f, 0.0f, 0.0f};
-        g_pAppManager->m_pClientExoApp->GetInGameGui()->StartGlobalFade(1, 0.0f, 1.0f, zero);
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->StartGlobalFade(1, 0.0f, 1.0f, Vector(0.0f, 0.0f, 0.0f));
     }
 #else
     CGuiInGame* pInGameGui = g_pAppManager->m_pClientExoApp->GetInGameGui();
@@ -2655,10 +2637,9 @@ bool CGuiInGame::HandleDialogEntry(unsigned int a1, unsigned long long objIdA, u
     }
 #endif
 
-    if (InitializeDialogAnimationData(animCount)) {
-        for (i = 0; i != animCount; i++) {
-            SetDialogAnimationData(i, paAnimData[i], paAnimFlags[i]);
-        }
+    InitializeDialogAnimationData(animCount);
+    for (i = 0; i != animCount; i++) {
+        SetDialogAnimationData(i, paAnimData[i], paAnimFlags[i]);
     }
 
     CExoString localText = text;
@@ -2677,11 +2658,11 @@ bool CGuiInGame::HandleDialogEntry(unsigned int a1, unsigned long long objIdA, u
         if (g_bDisableSound != 0) {
             m_bForceDialogText = 1;
         } else if (m_bAnimatedCut == 0) {
-            int val = bForceText;
-            if (m_pActiveDialogPanel == 0 || m_pActiveDialogPanel != m_pDialogCinematicPanel) {
-                val = 1;
+            if (m_pActiveDialogPanel != 0 && m_pActiveDialogPanel == m_pDialogCinematicPanel) {
+                m_bForceDialogText = bForceText;
+            } else {
+                m_bForceDialogText = 1;
             }
-            m_bForceDialogText = val;
         }
     }
 
@@ -2698,10 +2679,11 @@ bool CGuiInGame::HandleDialogEntry(unsigned int a1, unsigned long long objIdA, u
         }
     } else {
         if (objIdB == OBJECT_INVALID) {
-            m_oidPrevDialogParticipantB = m_dialogParticipantIdB;
             if (m_dialogParticipantIdA != objIdC) {
+                m_oidPrevDialogParticipantB = m_dialogParticipantIdB;
                 m_dialogParticipantIdB = m_dialogParticipantIdA;
             } else {
+                m_oidPrevDialogParticipantB = m_dialogParticipantIdB;
                 m_dialogParticipantIdB = objIdD;
             }
         } else {
@@ -3100,7 +3082,10 @@ void CGuiInGame::LoadAmbientTrackForDialog(const CResRef& resRef)
 void CGuiInGame::EndDialogCamera()
 {
     g_pAppManager->m_pClientExoApp->GetModule()->RestoreCamera();
-    __builtin_memset(&m_bDialogCameraSet, 0, offsetof(CGuiInGame, _pad1060) - offsetof(CGuiInGame, m_bDialogCameraSet));
+    m_bDialogCameraSet = 0;
+    m_bAnimatedCameraActive = 0;
+    m_bAnimatedCameraLoaded = 0;
+    m_fAnimatedCameraLength = 0;
     m_nCameraAnimation = CAMERA_ANIMATION_NONE;
     m_startConversationCount = 0;
     m_oidDialogPlayer = OBJECT_INVALID;
@@ -3171,15 +3156,22 @@ void CGuiInGame::RemoveDeathMessage(bool removePanel)
 }
 #endif // !KOTOR1
 
-// EFFECTIVE: armv7 has the same instructions at the original's length in both games, but the
-// original places the epilogue after the two remove-stamp tails; arm64 is 4 bytes short.
 void CGuiInGame::SetPaused(int pause, unsigned char reason)
 {
     if (m_bInitialized == 0) return;
 
     int result = 0;
     if (pause != 0) {
-        if (reason <= CClientExoAppInternal::PAUSE_MODE_MINE_SIGHTED && ((1 << reason) & PAUSE_REASONS_WITH_BANNER) != 0) {
+        switch (reason) {
+        case CClientExoAppInternal::PAUSE_MODE_ENEMY_SIGHTED:
+        case CClientExoAppInternal::PAUSE_MODE_PLAYER:
+        case CClientExoAppInternal::PAUSE_MODE_END_OF_COMBAT_ROUND:
+        case CClientExoAppInternal::PAUSE_MODE_ACTION_MENU:
+        case CClientExoAppInternal::PAUSE_MODE_NEW_TARGET:
+        case CClientExoAppInternal::PAUSE_MODE_PARTY_MEMBER_DOWN:
+        case 10:  // "Action added to queue."
+        case CClientExoAppInternal::PAUSE_MODE_MINE_SIGHTED:
+        {
             if (static_cast<CSWGuiInGamePause*>(m_pPauseGuiPanel) != 0) {
                 static_cast<CSWGuiInGamePause*>(m_pPauseGuiPanel)->SetPauseReason(reason);
             }
@@ -3195,6 +3187,8 @@ void CGuiInGame::SetPaused(int pause, unsigned char reason)
                 m_pPauseGuiPanel->SetToBeRemoved(0);
             }
             result = 1;
+            break;
+        }
         }
     } else if (m_pPauseGuiPanel != 0 && m_pGuiManager->PanelExists(m_pPauseGuiPanel) != 0) {
         m_pPauseGuiPanel->SetToBeRemoved(0);
@@ -3734,9 +3728,8 @@ void CGuiInGame::StartGlobalFade(int a, float b, float c, const Vector& d)
 int CGuiInGame::IsOnDialogNonDependantList(const CExoString& text)
 {
     if (text.CompareNoCase("") != 0) return false;
-    void* pData = m_dialogNonDependantList.m_pInternal->m_pHead ? m_dialogNonDependantList.m_pInternal->m_pHead->m_pData : 0;
-    CExoLinkedListNode* pos = m_dialogNonDependantList.m_pInternal->m_pHead;
-    if (pos == 0) return false;
+    CExoString* pData = m_dialogNonDependantList.GetHead();
+    CExoLinkedListNode* pos = m_dialogNonDependantList.GetHeadPos();
     while (pos != 0) {
         const char* str = static_cast<CExoString*>(pData)->CStr();
         if (text.CompareNoCase(str) != 0) return true;
@@ -4128,7 +4121,9 @@ bool CGuiInGame::GetCanHeadFollowInDialog(unsigned long long objId)
 
 void CGuiInGame::CleanUpEntryNode()
 {
-    __builtin_memset(&m_lastShotValid, 0, offsetof(CGuiInGame, m_pMessageBuffer) - offsetof(CGuiInGame, m_lastShotValid));
+    m_lastShotValid = 0;
+    m_lastShotPos = Vector(0.0f, 0.0f, 0.0f);
+    m_lastShotD = 0.0f;
     m_pDialogLetterbox->ResetFade();
     if (m_pActiveDialogPanel == 0 || m_pActiveDialogPanel != m_pDialogCinematicPanel) {
         ResetComputerCameraShot();
@@ -4140,7 +4135,9 @@ void CGuiInGame::CleanUpEntryNode()
 
 void CGuiInGame::CleanUpReplyNode()
 {
-    __builtin_memset(&m_lastShotValid, 0, offsetof(CGuiInGame, m_pMessageBuffer) - offsetof(CGuiInGame, m_lastShotValid));
+    m_lastShotValid = 0;
+    m_lastShotPos = Vector(0.0f, 0.0f, 0.0f);
+    m_lastShotD = 0.0f;
     m_pDialogLetterbox->ResetFade();
     ClearRepliesData();
     if (m_pActiveDialogPanel == 0 || m_pActiveDialogPanel != m_pDialogCinematicPanel) {
@@ -5780,9 +5777,9 @@ int CGuiInGame::IsFireForgetDialogAnimation(unsigned short a)
     if (g_pRules->m_p2DArrays->m_pAnimations->GetINTEntry(
             a, CTwoDimArrays::COL2DA_ANIMATIONS_FIREFORGET, &fireForgetEntry) &&
         g_pRules->m_p2DArrays->m_pAnimations->GetINTEntry(
-            a, CTwoDimArrays::COL2DA_ANIMATIONS_DIALOG, &dialogEntry) &&
-        fireForgetEntry != 0 && dialogEntry != 0) {
-        return 1;
+            a, CTwoDimArrays::COL2DA_ANIMATIONS_DIALOG, &dialogEntry)) {
+        if (fireForgetEntry != 0 && dialogEntry != 0)
+            return 1;
     }
 
     return static_cast<unsigned short>(a - STUNT_ANIM_FIREFORGET_FIRST) < STUNT_ANIM_COUNT;
@@ -5814,9 +5811,9 @@ int CGuiInGame::IsLoopingDialogAnimation(unsigned short a)
     if (g_pRules->m_p2DArrays->m_pAnimations->GetINTEntry(
             a, CTwoDimArrays::COL2DA_ANIMATIONS_LOOPING, &loopingEntry) &&
         g_pRules->m_p2DArrays->m_pAnimations->GetINTEntry(
-            a, CTwoDimArrays::COL2DA_ANIMATIONS_DIALOG, &dialogEntry) &&
-        loopingEntry != 0 && dialogEntry != 0) {
-        return 1;
+            a, CTwoDimArrays::COL2DA_ANIMATIONS_DIALOG, &dialogEntry)) {
+        if (loopingEntry != 0 && dialogEntry != 0)
+            return 1;
     }
 
     return static_cast<unsigned short>(a - STUNT_ANIM_LOOPING_FIRST) < STUNT_ANIM_COUNT;

@@ -267,6 +267,8 @@ public:
     CSWCSpellCastVisual* m_pSpellCastVisual;
     unsigned long long m_lockOrientationObjectId;
     CSWCCreatureStats* m_pStats;
+    // The stats as the level-up record every client creature allocates them as.
+    CSWCLevelUpStats* GetLevelUpStats() { return static_cast<CSWCLevelUpStats*>(m_pStats); }
     short          m_nSoundSetFile;
     char           _pad44a[0x44c-0x44a];
     int            m_bLastFootstepVisual;

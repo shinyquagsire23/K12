@@ -375,6 +375,8 @@ void CSWSDialog::AddJournalEntry(const CExoString& sEntry, unsigned int nState,
                                  unsigned int nPlayerId)
 {
     int i;
+    unsigned int nDay;
+    unsigned int nTod;
     if (sEntry.IsEmpty())
         return;
 
@@ -391,8 +393,6 @@ void CSWSDialog::AddJournalEntry(const CExoString& sEntry, unsigned int nState,
         return;
     CSWSCreature* pCreature = pPlayerObject->AsSWSCreature();
 
-    unsigned int nDay;
-    unsigned int nTod;
     g_pAppManager->m_pServerExoApp->GetWorldTimer()->GetWorldTime(&nDay, &nTod);
 
     if (pCreature != 0 && pCreature->GetJournal()->GetState(sEntry) < static_cast<int>(nState))
@@ -496,7 +496,6 @@ unsigned int CSWSDialog::GetStartEntry(CSWSObject* pObj)
     return nResult;
 }
 #else
-// EFFECTIVE: armv7 the six CExoString temporaries' slot order, arm64 the bark-only arm's block placement.
 unsigned int CSWSDialog::GetStartEntry(CSWSObject* pObj)
 {
     int nResult = -1;
@@ -556,12 +555,37 @@ unsigned int CSWSDialog::GetStartEntry(CSWSObject* pObj)
             else
                 bResult = (nResult1 != 0) || (nResult2 != 0);
         }
-        if (bResult == 0)
-            continue;
+        if (bResult != 0) {
+            if (m_paEntries[m_paStartList[i].m_nIndex].m_nReplyCount == 0
+                && m_bNeverBark == 0 && m_bComputerConversation == 0)
+            {
+                BarkOneLine(m_paStartList[i].m_nIndex);
+                g_pVirtualMachine->SetScriptParams(
+                    m_paEntries[m_paStartList[i].m_nIndex].m_nActionParam1,
+                    m_paEntries[m_paStartList[i].m_nIndex].m_nActionParam2,
+                    m_paEntries[m_paStartList[i].m_nIndex].m_nActionParam3,
+                    m_paEntries[m_paStartList[i].m_nIndex].m_nActionParam4,
+                    m_paEntries[m_paStartList[i].m_nIndex].m_nActionParam5,
+                    m_paEntries[m_paStartList[i].m_nIndex].m_sActionParamStrA);
+                RunScript(pObj, m_paEntries[m_paStartList[i].m_nIndex].m_rScript);
+                g_pVirtualMachine->SetScriptParams(
+                    m_paEntries[m_paStartList[i].m_nIndex].m_nActionParam1b,
+                    m_paEntries[m_paStartList[i].m_nIndex].m_nActionParam2b,
+                    m_paEntries[m_paStartList[i].m_nIndex].m_nActionParam3b,
+                    m_paEntries[m_paStartList[i].m_nIndex].m_nActionParam4b,
+                    m_paEntries[m_paStartList[i].m_nIndex].m_nActionParam5b,
+                    m_paEntries[m_paStartList[i].m_nIndex].m_sActionParamStrB);
+                RunScript(pObj, m_paEntries[m_paStartList[i].m_nIndex].m_rScript2);
 
-        if (m_paEntries[m_paStartList[i].m_nIndex].m_nReplyCount != 0
-            || m_bNeverBark != 0 || m_bComputerConversation != 0)
-        {
+                while (m_lstParticipants.m_pInternal->m_pHead != 0)
+                {
+                    CSWSDialogPlayer* pPlayer =
+                        static_cast<CSWSDialogPlayer*>(m_lstParticipants.RemoveHead());
+                    delete pPlayer;
+                }
+                return nResult;
+            }
+
             if (m_paEntries[m_paStartList[i].m_nIndex].m_nReplyCount == 1
                 && m_paReplies[m_paEntries[m_paStartList[i].m_nIndex].m_paReplies[0].m_nIndex]
                        .m_nEntryCount == 0
@@ -624,36 +648,10 @@ unsigned int CSWSDialog::GetStartEntry(CSWSObject* pObj)
                     delete pPlayer;
                 }
                 return nResult;
-                }
+            }
 
             return m_paStartList[i].m_nIndex;
         }
-
-        BarkOneLine(m_paStartList[i].m_nIndex);
-        g_pVirtualMachine->SetScriptParams(
-            m_paEntries[m_paStartList[i].m_nIndex].m_nActionParam1,
-            m_paEntries[m_paStartList[i].m_nIndex].m_nActionParam2,
-            m_paEntries[m_paStartList[i].m_nIndex].m_nActionParam3,
-            m_paEntries[m_paStartList[i].m_nIndex].m_nActionParam4,
-            m_paEntries[m_paStartList[i].m_nIndex].m_nActionParam5,
-            m_paEntries[m_paStartList[i].m_nIndex].m_sActionParamStrA);
-        RunScript(pObj, m_paEntries[m_paStartList[i].m_nIndex].m_rScript);
-        g_pVirtualMachine->SetScriptParams(
-            m_paEntries[m_paStartList[i].m_nIndex].m_nActionParam1b,
-            m_paEntries[m_paStartList[i].m_nIndex].m_nActionParam2b,
-            m_paEntries[m_paStartList[i].m_nIndex].m_nActionParam3b,
-            m_paEntries[m_paStartList[i].m_nIndex].m_nActionParam4b,
-            m_paEntries[m_paStartList[i].m_nIndex].m_nActionParam5b,
-            m_paEntries[m_paStartList[i].m_nIndex].m_sActionParamStrB);
-        RunScript(pObj, m_paEntries[m_paStartList[i].m_nIndex].m_rScript2);
-
-        while (m_lstParticipants.m_pInternal->m_pHead != 0)
-        {
-            CSWSDialogPlayer* pPlayer =
-                static_cast<CSWSDialogPlayer*>(m_lstParticipants.RemoveHead());
-            delete pPlayer;
-        }
-        return nResult;
     }
     return nResult;
 }
@@ -1443,10 +1441,8 @@ unsigned long long CSWSDialog::GetDialogModel(int nIndex, int& nFlag)
 }
 int CSWSDialog::RemovePlayer(unsigned long long objectId)
 {
-    CExoLinkedListNode* pNode = m_lstParticipants.m_pInternal->m_pHead;
-    CSWSDialogPlayer* pPlayer = 0;
-    if (m_lstParticipants.m_pInternal->m_pHead != 0)
-        pPlayer = static_cast<CSWSDialogPlayer*>(m_lstParticipants.m_pInternal->m_pHead->m_pData);
+    CExoLinkedListNode* pNode = m_lstParticipants.GetHeadPos();
+    CSWSDialogPlayer* pPlayer = m_lstParticipants.GetHead();
     int bAtHead = 1;
     while (pPlayer != 0)
     {
@@ -2191,9 +2187,8 @@ int CSWSDialog::SendDialogEntryNode(unsigned int nEntry, unsigned long long objI
 int CSWSDialog::SendDialogReplies(CSWSObject* pObj, unsigned int nPlayerId)
 {
     unsigned int j;
-    int bResult = 0;
     if (m_nCurrentEntry >= m_nEntryCount)
-        return bResult;
+        return 0;
 
     unsigned int nReplyCount = m_paEntries[m_nCurrentEntry].m_nReplyCount;
     const unsigned int nSlots = nReplyCount + 1;
@@ -2203,14 +2198,12 @@ int CSWSDialog::SendDialogReplies(CSWSObject* pObj, unsigned int nPlayerId)
     paReplies[0].m_sText.m_nStrRef = 0xffffffff;
     paReplies[0].m_nLinkIndex = NODE_INDEX_NONE;
 
-    CExoLinkedListNode* pNode = m_lstParticipants.m_pInternal->m_pHead;
-    CSWSDialogPlayer* pPlayer = 0;
-    if (m_lstParticipants.m_pInternal->m_pHead != 0)
-        pPlayer = static_cast<CSWSDialogPlayer*>(pNode->m_pData);
+    CExoLinkedListNode* pNode = m_lstParticipants.GetHeadPos();
+    CSWSDialogPlayer* pPlayer = m_lstParticipants.GetHead();
 
-    bResult = 1;
+    int bResult = 1;
     int bFirst = 1;
-    unsigned long long nSavedId = 0;
+    unsigned long long nSavedId;
     do
     {
         if (pPlayer != 0)
@@ -2295,7 +2288,7 @@ int CSWSDialog::SendDialogReplies(CSWSObject* pObj, unsigned int nPlayerId)
             {
                 CSWSDialogReply* pReply =
                     &m_paReplies[m_paEntries[m_nCurrentEntry].m_paReplies[i].m_nIndex];
-                if (bFirst || m_bFirstPlayerOnly == 0)
+                if (m_bFirstPlayerOnly == 0 || bFirst)
                 {
                     K2_ASSUME(nIndex < nSlots);
                     paReplies[nIndex] = *pReply;
@@ -2353,13 +2346,20 @@ int CSWSDialog::SendDialogReplies(CSWSObject* pObj, unsigned int nPlayerId)
             {
                 // Nothing passed: send the sentinel reply alone.
                 m_bBark = 1;
-                if (nPlayerId == PLAYER_ID_ALL)   // The same re-arm, before the send
-                    m_nHandledReply = NODE_INDEX_NONE;
-                bResult = !(m_bFirstPlayerOnly == 0 || bFirst)
-                              ? SendDialogReplyNode(pPlayer->m_nPlayerId, pPlayer->m_objectId, pPlayer->m_nGender,
-                                                    paReplies, nIndex - 1, nChild, m_nCurrentEntry, 1)
-                              : SendDialogReplyNode(pPlayer->m_nPlayerId, pPlayer->m_objectId, pPlayer->m_nGender,
-                                                    paReplies, 1, 0, m_nCurrentEntry, 1);
+                if (m_bFirstPlayerOnly != 0 && !bFirst)
+                {
+                    if (nPlayerId == PLAYER_ID_ALL)
+                        m_nHandledReply = NODE_INDEX_NONE;
+                    bResult = SendDialogReplyNode(pPlayer->m_nPlayerId, pPlayer->m_objectId, pPlayer->m_nGender,
+                                                  paReplies, nIndex - 1, nChild, m_nCurrentEntry, 1);
+                }
+                else
+                {
+                    if (nPlayerId == PLAYER_ID_ALL)
+                        m_nHandledReply = NODE_INDEX_NONE;
+                    bResult = SendDialogReplyNode(pPlayer->m_nPlayerId, pPlayer->m_objectId, pPlayer->m_nGender,
+                                                  paReplies, 1, 0, m_nCurrentEntry, 1);
+                }
             }
 
             pPlayer = static_cast<CSWSDialogPlayer*>(m_lstParticipants.GetNext(pNode));
@@ -2368,23 +2368,21 @@ int CSWSDialog::SendDialogReplies(CSWSObject* pObj, unsigned int nPlayerId)
         else
         {
             // Nobody is left to be offered the list: answer the entry ourselves.
-            unsigned int nReplyIndex;
             if (nIndex >= 2)
             {
-                nReplyIndex = paReplies[1].m_nLinkIndex;
                 if (nIndex == 2 &&
                     m_paReplies[m_paEntries[m_nCurrentEntry]
-                                    .m_paReplies[nReplyIndex]
+                                    .m_paReplies[paReplies[1].m_nLinkIndex]
                                     .m_nIndex]
                             .m_nEntryCount == 0)
                     m_bBark = 1;
+                bResult = pObj->ReplyDialog(PLAYER_ID_ALL, paReplies[1].m_nLinkIndex, 0, m_nCurrentEntry, 0);
             }
             else
             {
                 m_bBark = 1;
-                nReplyIndex = paReplies[0].m_nLinkIndex;
+                bResult = pObj->ReplyDialog(PLAYER_ID_ALL, paReplies[0].m_nLinkIndex, 0, m_nCurrentEntry, 0);
             }
-            bResult = pObj->ReplyDialog(PLAYER_ID_ALL, nReplyIndex, 0, m_nCurrentEntry, 0);
         }
     } while (bResult != 0 && pNode != 0);
 
@@ -2420,14 +2418,15 @@ int CSWSDialog::SendDialogReplies(CSWSObject* pObj, unsigned int nPlayerId)
                 }
             }
 
-            CGuiInGame* pGui = g_pAppManager->m_pClientExoApp->GetInGameGui();
+            CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
+            CGuiInGame* pGui = pClient->GetInGameGui();
             unsigned int nEntry = m_nCurrentEntry;
             unsigned int nReply = m_nHandledReply;
             CExoString sText = GetExoStringFromLocString(
                 m_paReplies[m_paEntries[nEntry].m_paReplies[nReply].m_nIndex].m_sText, m_nPlayerGender);
             pGui->HandleDialogReplyChosen(
                 nPlayerId, nReply, nEntry, sText,
-                g_pAppManager->m_pClientExoApp->ServerToClientObjectId(nObjectId), m_nPlayerGender,
+                pClient->ServerToClientObjectId(nObjectId), m_nPlayerGender,
                 m_bBark);
         }
     }
@@ -2665,11 +2664,13 @@ int CSWSDialog::SendDialogReplyNode(unsigned int nPlayerId, unsigned long long o
     return 1;
 }
 
-// EFFECTIVE: K2 a frame 8 bytes larger (one more spill slot) and the found-player arm's block placement.
+// EFFECTIVE (arm64, K1 armv7): the image does not PRE the first loop's post-loop head reload (diagnostic
+// `-enable-load-pre=false` reproduces its block); the source lever is not found.
 int CSWSDialog::HandleReply(unsigned int listenerId, CSWSObject* pObj, unsigned int replyIndex,
                             int isEndDialog, unsigned int nEntry, int flag)
 {
     unsigned int i;
+    CGameObject* pGameObject;
     CClientExoApp* pClientExoApp = g_pAppManager->m_pClientExoApp;
     if (isEndDialog == 0 && (m_nHandledReply != NODE_INDEX_NONE || m_nCurrentEntry != nEntry))
         return 1;
@@ -2685,11 +2686,11 @@ int CSWSDialog::HandleReply(unsigned int listenerId, CSWSObject* pObj, unsigned 
         {
             if (isEndDialog != 0)
             {
-                CSWSObject* pObject;
                 if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(
-                        pPlayer->m_objectId, reinterpret_cast<CGameObject**>(&pObject))
+                        pPlayer->m_objectId, &pGameObject)
                     == CGameObjectArray::SUCCESS)
                 {
+                    CSWSObject* pObject = static_cast<CSWSObject*>(pGameObject);
                     if (pObject->AsSWSCreature() != 0)
                         pObject->AsSWSCreature()->SetActivity(CSWSCreature::ACTIVITY_CONVERSATION, 0, 0);
                     else
@@ -2711,9 +2712,8 @@ located:
     // in the server object array.
     if (replyIndex >= m_paEntries[m_nCurrentEntry].m_nReplyCount)
         return 0;
-    CSWSObject* pListenerObject;
     if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(
-            m_oidCurrentPlayer, reinterpret_cast<CGameObject**>(&pListenerObject))
+            m_oidCurrentPlayer, &pGameObject)
         != CGameObjectArray::SUCCESS)
         return 0;
 
@@ -2724,9 +2724,8 @@ located:
     // and the plot XP the reply carries.
     if (m_lstParticipants.m_pInternal->m_pHead != 0)
     {
-        CExoLinkedListNode* pNode = m_lstParticipants.m_pInternal->m_pHead;
-        for (CSWSDialogPlayer* pMember
-                 = static_cast<CSWSDialogPlayer*>(m_lstParticipants.m_pInternal->m_pHead->m_pData);
+        pNode = m_lstParticipants.GetHeadPos();
+        for (CSWSDialogPlayer* pMember = m_lstParticipants.GetHead();
              pMember != 0;
              pMember = static_cast<CSWSDialogPlayer*>(m_lstParticipants.GetNext(pNode)))
         {
@@ -2897,6 +2896,8 @@ int CSWSDialog::SendDialogEntry(CSWSObject* pObj, unsigned int a, unsigned int n
                                 unsigned int& nStatus)
 {
     unsigned int i;
+    CExoLinkedListNode* pNode;
+    CSWSDialogPlayer* pPlayer;
     if (a != PLAYER_ID_ALL)
     {
         CExoString sListener(m_paEntries[m_nCurrentEntry].m_sListener);
@@ -2968,10 +2969,8 @@ int CSWSDialog::SendDialogEntry(CSWSObject* pObj, unsigned int a, unsigned int n
     if (m_lstParticipants.m_pInternal->m_pHead != 0)
     {
         {
-            CExoLinkedListNode* pNode = m_lstParticipants.m_pInternal->m_pHead;
-            CSWSDialogPlayer* pPlayer = 0;
-            if (m_lstParticipants.m_pInternal->m_pHead != 0)
-                pPlayer = static_cast<CSWSDialogPlayer*>(pNode->m_pData);
+            pNode = m_lstParticipants.GetHeadPos();
+            pPlayer = m_lstParticipants.GetHead();
             while (pPlayer != 0)
             {
                 SendDialogEntryNode(pPlayer->m_nPlayerId, pObj->m_objectId, pSpeaker->m_objectId,
@@ -2986,10 +2985,8 @@ int CSWSDialog::SendDialogEntry(CSWSObject* pObj, unsigned int a, unsigned int n
         }
 
         paPlayerIds = new unsigned int[m_lstParticipants.m_pInternal->m_nCount];
-        CExoLinkedListNode* pNode = m_lstParticipants.m_pInternal->m_pHead;
-        CSWSDialogPlayer* pPlayer = 0;
-        if (m_lstParticipants.m_pInternal->m_pHead != 0)
-            pPlayer = static_cast<CSWSDialogPlayer*>(pNode->m_pData);
+        pNode = m_lstParticipants.GetHeadPos();
+        pPlayer = m_lstParticipants.GetHead();
         for (i = 0; pPlayer != 0; i++)
         {
             paPlayerIds[i] = pPlayer->m_nPlayerId;
@@ -3025,8 +3022,8 @@ int CSWSDialog::SendDialogEntry(CSWSObject* pObj, unsigned int a, unsigned int n
                 break;
         }
     }
-    if (m_paEntries[nEntry].m_sSpeaker == "Carth" && nEntry == 1
-        && m_paEntries[nEntry].m_sText.m_nStrRef == STRREF_CARTH_ESCAPE_POD)
+    if (m_paEntries[nEntry].m_sSpeaker == "Carth"
+        && m_paEntries[nEntry].m_sText.m_nStrRef == STRREF_CARTH_ESCAPE_POD && nEntry == 1)
         QueueHelpGui(7);
 
     CClientOptions* pOptions;
@@ -3048,14 +3045,14 @@ int CSWSDialog::SendDialogEntry(CSWSObject* pObj, unsigned int a, unsigned int n
             if ((sSound[0] == 'n' || sSound[0] == 'N') && sSound.GetLength() == 16
                 && sSound[1] != '_')
             {
-                char szModule[6];
+                char szModule[8];
                 szModule[0] = sSound[1];
                 szModule[1] = sSound[2];
                 szModule[2] = sSound[3];
                 szModule[3] = sSound[4];
                 szModule[4] = sSound[5];
                 szModule[5] = 0;
-                char szSpeaker[7];
+                char szSpeaker[8];
                 szSpeaker[0] = sSound[6];
                 szSpeaker[1] = sSound[7];
                 szSpeaker[2] = sSound[8];
@@ -3107,7 +3104,8 @@ int CSWSDialog::SendDialogEntry(CSWSObject* pObj, unsigned int a, unsigned int n
         }
     }
 
-    operator delete[](paPlayerIds);
+    if (paPlayerIds != 0)
+        delete[] paPlayerIds;
 
     if (m_lstParticipants.m_pInternal->m_pHead != 0)
         m_oidLastEntrySpeaker = pSpeaker->m_objectId;
@@ -3145,6 +3143,8 @@ int CSWSDialog::SendDialogEntry(CSWSObject* pObj, unsigned int a, unsigned int n
                                 unsigned int& nStatus)
 {
     unsigned int i;
+    CExoLinkedListNode* pNode;
+    CSWSDialogPlayer* pPlayer;
     if (a != PLAYER_ID_ALL)
     {
         // The current entry, to one participant.
@@ -3202,7 +3202,6 @@ int CSWSDialog::SendDialogEntry(CSWSObject* pObj, unsigned int a, unsigned int n
     CExoString sListener(m_paEntries[nEntry].m_sListener);
     unsigned long long nListenerId;
     unsigned int* paPlayerIds;
-    CExoLinkedListNode* pNode;
     if (sListener != "")
     {
         if (sListener.CompareNoCase("OWNER"))
@@ -3224,10 +3223,8 @@ int CSWSDialog::SendDialogEntry(CSWSObject* pObj, unsigned int a, unsigned int n
     m_bRepliesPending = 0;
     if (m_lstParticipants.m_pInternal->m_pHead != 0)
     {
-        pNode = m_lstParticipants.m_pInternal->m_pHead;
-        for (CSWSDialogPlayer* pPlayer = (m_lstParticipants.m_pInternal->m_pHead != 0)
-                 ? static_cast<CSWSDialogPlayer*>(pNode->m_pData) : 0;
-             pPlayer != 0;)
+        pNode = m_lstParticipants.GetHeadPos();
+        for (pPlayer = m_lstParticipants.GetHead(); pPlayer != 0;)
         {
             SendDialogEntryNode(pPlayer->m_nPlayerId, pObj->m_objectId, pSpeaker->m_objectId,
                                 nListenerId, m_oidCurrentPlayer, m_nPlayerGender, pObj,
@@ -3240,10 +3237,8 @@ int CSWSDialog::SendDialogEntry(CSWSObject* pObj, unsigned int a, unsigned int n
         }
 
         paPlayerIds = new unsigned int[m_lstParticipants.m_pInternal->m_nCount];
-        pNode = m_lstParticipants.m_pInternal->m_pHead;
-        CSWSDialogPlayer* pPlayer = 0;
-        if (m_lstParticipants.m_pInternal->m_pHead != 0)
-            pPlayer = static_cast<CSWSDialogPlayer*>(pNode->m_pData);
+        pNode = m_lstParticipants.GetHeadPos();
+        pPlayer = m_lstParticipants.GetHead();
         for (i = 0; pPlayer != 0; i++)
         {
             paPlayerIds[i] = pPlayer->m_nPlayerId;
@@ -3254,6 +3249,7 @@ int CSWSDialog::SendDialogEntry(CSWSObject* pObj, unsigned int a, unsigned int n
     // The entry's plot XP goes to the whole party.
     GiveDialogPlotXP(m_paEntries[nEntry].m_nPlotIndex, m_paEntries[nEntry].m_fPlotXPPercentage);
 
+    CClientExoApp* pClientExoApp = g_pAppManager->m_pClientExoApp;
     // A VO resref that names an alien-race variation gets its index appended, once.
     if ((m_paEntries[nEntry].m_nSoundExists & 6) == 2)
     {
@@ -3281,7 +3277,7 @@ int CSWSDialog::SendDialogEntry(CSWSObject* pObj, unsigned int a, unsigned int n
     int nVORejected = m_paEntries[nEntry].m_bVOResRefUnused;
     if (!StringContainsPCControls(m_paEntries[nEntry].m_sText.m_nStrRef))
         g_pAppManager->m_pClientExoApp->GetInGameGui()->HandleDialogSound(
-            g_pAppManager->m_pClientExoApp->ServerToClientObjectId(pSpeaker->m_objectId),
+            pClientExoApp->ServerToClientObjectId(pSpeaker->m_objectId),
             m_paEntries[nEntry].m_rVO_ResRef);
 
     CExoString aPaths[MAX_OVERRIDE_PATHS];
@@ -3308,9 +3304,8 @@ int CSWSDialog::SendDialogEntry(CSWSObject* pObj, unsigned int a, unsigned int n
                 // The first three characters are the language code, a real one or a number.
                 // Anything else is not a streamed VO at all.
                 char szLang[4];
-                szLang[0] = sSound[0];
-                szLang[1] = sSound[1];
-                szLang[2] = sSound[2];
+                for (int j = 0; j < 3; j++)
+                    szLang[j] = sSound[j];
                 szLang[3] = 0;
                 int nLang = atoi(szLang);
                 if (_stricmp(szLang, "gbl") == 0 || _stricmp(szLang, "avo") == 0
@@ -3319,20 +3314,18 @@ int CSWSDialog::SendDialogEntry(CSWSObject* pObj, unsigned int a, unsigned int n
                     // The candidate filename drops the language prefix and the trailing three characters, the
                     // ".wav" stem's own suffix.
                     char szSuffix[32];
-                    uint64_t nTail = static_cast<int64_t>(nLen) - 3;
-                    if (!(nTail >= 4))
-                        nTail = 3;
-                    else
-                        for (int i = 0; static_cast<uint64_t>(i) < nTail - 3; i++)
-                            szSuffix[i] = sSound[i + 3];
-                    szSuffix[nTail - 3] = 0;
+                    unsigned long long nTail = static_cast<unsigned long long>(nLen) - 3;
+                    unsigned long long j;
+                    for (j = 3; j < nTail; j++)
+                        szSuffix[j - 3] = sSound[static_cast<int>(j)];
+                    szSuffix[j - 3] = 0;
 
                     for (int i = 0; i < MAX_OVERRIDE_PATHS; i++)
                     {
-                        char szPath[256];
                         const char* pszOverride = GetOverridePath(i, true);
                         if (pszOverride == 0)
                             break;
+                        char szPath[256];
                         FormatPath(szPath, sizeof(szPath), const_cast<char*>("%s\\streamvoice\\%s\\%s\\%s"),
                                    pszOverride, szLang, szSuffix, sSound.CStr());
                         aPaths[i] = szPath;
@@ -3377,16 +3370,17 @@ int CSWSDialog::SendDialogEntry(CSWSObject* pObj, unsigned int a, unsigned int n
                 {
                     sResolved = g_pExoBase->m_pAliasList->ResolveFileName(sSound, 4);
                     pFile = fopen(sResolved.CStr(), "r");
-                    if (pFile == 0)
-                        goto textOnly;
                 }
-                fclose(pFile);
-                bPlaySound = 1;
+                if (pFile != 0)
+                {
+                    fclose(pFile);
+                    bPlaySound = 1;
+                }
             }
         }
-        else
+
+        if (bPlaySound == 0)
         {
-        textOnly:
             // No VO will play: hand the client the line as text-only, unless the user asked for no feedback
             // and the camera is not the dialog's own.
             pOptions = g_pAppManager->m_pClientExoApp->GetClientOptions();

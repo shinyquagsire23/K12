@@ -394,7 +394,7 @@ void CSWSObject::SaveActionQueue(CResGFF* pGff, CResStruct* pStruct)
 
     pGff->AddList(&actionList, pStruct, const_cast<char*>("ActionList"));
 
-    pNode = m_actionList.m_pInternal->m_pHead;
+    pNode = m_actionList.GetHeadPos();
     while (pNode != 0)
     {
         CSWSObjectActionNode* pAction = m_actionList.GetAtPos(pNode);
@@ -420,11 +420,11 @@ void CSWSObject::SaveActionQueue(CResGFF* pGff, CResStruct* pStruct)
                 case ACTION_PARAM_FLOAT:
                     pGff->WriteFieldFLOAT(&paramStruct, pAction->m_params[i].m_f, const_cast<char*>("Value"));
                     break;
-                case ACTION_PARAM_OBJECT:
-                    pGff->WriteFieldDWORD(&paramStruct, static_cast<unsigned int>(pAction->m_params[i].m_n), const_cast<char*>("Value"));
-                    break;
                 case ACTION_PARAM_STRING:
                     pGff->WriteFieldCExoString(&paramStruct, *reinterpret_cast<CExoString*>(pAction->m_params[i].m_n), const_cast<char*>("Value"));
+                    break;
+                case ACTION_PARAM_OBJECT:
+                    pGff->WriteFieldDWORD(&paramStruct, static_cast<unsigned int>(pAction->m_params[i].m_n), const_cast<char*>("Value"));
                     break;
                 case ACTION_PARAM_POINTER:
                     {
@@ -452,6 +452,7 @@ void CSWSObject::LoadActionQueue(CResGFF* pGff, CResStruct* pStruct)
 
     for (i = 0; i < pGff->GetListCount(&actionList); i++)
     {
+        void*        apValues[13];
         CResStruct actionStruct;
         CResStruct paramStruct;
         CResStruct situationStruct;
@@ -460,7 +461,6 @@ void CSWSObject::LoadActionQueue(CResGFF* pGff, CResStruct* pStruct)
         if (!pGff->GetListElement(&actionStruct, &actionList, i))
             continue;
 
-        void*        apValues[13];
         unsigned int anTypes[13];
         int          anAlloc[13];
         for (k = 0; k < 13; k++) {
@@ -507,20 +507,20 @@ void CSWSObject::LoadActionQueue(CResGFF* pGff, CResStruct* pStruct)
                         anAlloc[j] = ACTION_PARAM_FLOAT;
                     }
                     break;
-                case ACTION_PARAM_OBJECT:
-                    {
-                        unsigned int* pValue = new unsigned int;
-                        *pValue = pGff->ReadFieldDWORD(&paramStruct, const_cast<char*>("Value"), bSuccess, 0);
-                        apValues[j] = pValue;
-                        anAlloc[j] = ACTION_PARAM_OBJECT;
-                    }
-                    break;
                 case ACTION_PARAM_STRING:
                     {
                         CExoString* pValue = new CExoString;
                         *pValue = pGff->ReadFieldCExoString(&paramStruct, const_cast<char*>("Value"), bSuccess, CExoString(""));
                         apValues[j] = pValue;
                         anAlloc[j] = ACTION_PARAM_STRING;
+                    }
+                    break;
+                case ACTION_PARAM_OBJECT:
+                    {
+                        unsigned int* pValue = new unsigned int;
+                        *pValue = pGff->ReadFieldDWORD(&paramStruct, const_cast<char*>("Value"), bSuccess, 0);
+                        apValues[j] = pValue;
+                        anAlloc[j] = ACTION_PARAM_OBJECT;
                     }
                     break;
                 case ACTION_PARAM_POINTER:
@@ -863,18 +863,12 @@ void CSWSObject::RemoveEffectTarget(unsigned long long objectId)
         return;
 
     CSWSObject* pTarget = pObject->AsSWSObject();
+    int bFound = 0;
     unsigned n = pTarget->m_effects.m_count;
-    if (n != 0)
-    {
-        CGameEffect* pEffect;
-        int i = 0;
-        do {
-            pEffect = pTarget->m_effects.m_pArray[i];
-            i++;
-        } while (pEffect->m_creatorId != m_objectId && static_cast<unsigned>(i) < n);
-        if (pEffect->m_creatorId == m_objectId)
-            return;
-    }
+    for (unsigned int i = 0; bFound == 0 && i < n; i++)
+        bFound = pTarget->m_effects[i]->m_creatorId == m_objectId;
+    if (bFound)
+        return;
 
     if (m_spellTargets.Contains(objectId))
         m_spellTargets.Remove(objectId);
@@ -889,8 +883,53 @@ void CSWSObject::ApplyEffect(CGameEffect* pEffect, int bLoading, int b)
     pEffect->m_bSkipOnLoad = (m_bApplyingResistanceEffect || pEffect->m_bIsExposed == 0);
 
     if (g_pAppManager->m_pServerExoApp->GetServerAIMaster()->OnEffectApplied(this, pEffect,
-                                                                            bLoading) ==
+                                                                            bLoading) !=
         CSWSEffectListHandler::DELETE_EFFECT)
+    {
+        if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_VISUALEFFECT
+                ? (pEffect->GetInteger(0) == VFX_ARD_LIGHT_YELLOW_10 ||
+                   pEffect->GetInteger(0) == VFX_ARD_LIGHT_YELLOW_20)
+                : pEffect->m_subType != CSWSEffectListHandler::EFFECT_EFFECT_ICON)
+        {
+            m_bApplyingLinkEffect = 0;
+        }
+
+        if ((pEffect->m_durationTypeBits & 7) == CGameEffect::DURATION_TYPE_TEMPORARY && bLoading == 0)
+        {
+            unsigned int nDurationDay = g_pAppManager->m_pServerExoApp->GetWorldTimer()
+                                            ->GetCalendarDayFromSeconds(pEffect->m_fDuration);
+            unsigned int nDurationTod = g_pAppManager->m_pServerExoApp->GetWorldTimer()
+                                            ->GetTimeOfDayFromSeconds(pEffect->m_fDuration);
+            unsigned int nExpiryDay;
+            unsigned int nExpiryTod;
+            g_pAppManager->m_pServerExoApp->GetWorldTimer()->AddWorldTimes(
+                nDay, nTimeOfDay, nDurationDay, nDurationTod, &nExpiryDay, &nExpiryTod);
+            pEffect->SetExpiryTime(nExpiryDay, nExpiryTod);
+        }
+
+        int nIndex;
+        for (nIndex = 0; nIndex < m_effects.Num(); nIndex++)
+        {
+            if (pEffect->m_subType < m_effects.m_pArray[nIndex]->m_subType)
+                break;
+        }
+        m_effects.Insert(pEffect, nIndex);
+
+        if (m_objectType == CGameObject::OBJECT_TYPE_CREATURE)
+        {
+            UpdateEffectPtrs();
+            UpdateAttributesOnEffect(pEffect);
+        }
+
+        if ((pEffect->m_durationTypeBits & CGameEffect::SUBTYPE_MASK) == SUBTYPE_MAGICAL)
+        {
+            CGameObject* pCreator =
+                g_pAppManager->m_pServerExoApp->GetGameObject(pEffect->m_creatorId);
+            if (pCreator && pCreator->AsSWSObject())
+                pCreator->AsSWSObject()->m_spellTargets.AddUnique(m_objectId);
+        }
+    }
+    else
     {
         if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_LINK && b == 1 && m_bApplyingLinkEffect == 1) {
             RemoveEffectById(pEffect->m_effectId);
@@ -899,50 +938,6 @@ void CSWSObject::ApplyEffect(CGameEffect* pEffect, int bLoading, int b)
 #endif
         } else
             delete pEffect;
-        return;
-    }
-
-    if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_VISUALEFFECT
-            ? (pEffect->GetInteger(0) == VFX_ARD_LIGHT_YELLOW_10 ||
-               pEffect->GetInteger(0) == VFX_ARD_LIGHT_YELLOW_20)
-            : pEffect->m_subType != CSWSEffectListHandler::EFFECT_EFFECT_ICON)
-    {
-        m_bApplyingLinkEffect = 0;
-    }
-
-    if ((pEffect->m_durationTypeBits & 7) == CGameEffect::DURATION_TYPE_TEMPORARY && bLoading == 0)
-    {
-        unsigned int nDurationDay = g_pAppManager->m_pServerExoApp->GetWorldTimer()
-                                        ->GetCalendarDayFromSeconds(pEffect->m_fDuration);
-        unsigned int nDurationTod = g_pAppManager->m_pServerExoApp->GetWorldTimer()
-                                        ->GetTimeOfDayFromSeconds(pEffect->m_fDuration);
-        unsigned int nExpiryDay;
-        unsigned int nExpiryTod;
-        g_pAppManager->m_pServerExoApp->GetWorldTimer()->AddWorldTimes(
-            nDay, nTimeOfDay, nDurationDay, nDurationTod, &nExpiryDay, &nExpiryTod);
-        pEffect->SetExpiryTime(nExpiryDay, nExpiryTod);
-    }
-
-    int nIndex;
-    for (nIndex = 0; nIndex < m_effects.m_count; nIndex++)
-    {
-        if (pEffect->m_subType < m_effects.m_pArray[nIndex]->m_subType)
-            break;
-    }
-    m_effects.Insert(pEffect, nIndex);
-
-    if (m_objectType == CGameObject::OBJECT_TYPE_CREATURE)
-    {
-        UpdateEffectPtrs();
-        UpdateAttributesOnEffect(pEffect);
-    }
-
-    if ((pEffect->m_durationTypeBits & CGameEffect::SUBTYPE_MASK) == SUBTYPE_MAGICAL)
-    {
-        CGameObject* pCreator =
-            g_pAppManager->m_pServerExoApp->GetGameObject(pEffect->m_creatorId);
-        if (pCreator && pCreator->AsSWSObject())
-            pCreator->AsSWSObject()->m_spellTargets.AddUnique(m_objectId);
     }
 }
 
@@ -1750,19 +1745,15 @@ void CSWSObject::DeleteCurrentAIAction() {
 }
 
 void CSWSObject::TestActionList() {
-    CExoLinkedListNode* pNode = m_actionList.m_pInternal->m_pHead;
-    if (m_actionList.m_pInternal->m_pHead == 0)
-        return;
-    CSWSObjectActionNode* pAction = static_cast<CSWSObjectActionNode*>(m_actionList.m_pInternal->m_pHead->m_pData);
+    CExoLinkedListNode* pNode = m_actionList.GetHeadPos();
+    CSWSObjectActionNode* pAction = m_actionList.GetHead();
     while (pAction != 0)
         pAction = m_actionList.GetNext(pNode);
 }
 
 void CSWSObject::SetGroupInterruptable(unsigned short nGroupId, int bInterruptable) {
-    CExoLinkedListNode* pNode = m_actionList.m_pInternal->m_pHead;
-    if (m_actionList.m_pInternal->m_pHead == 0)
-        return;
-    CSWSObjectActionNode* pAction = static_cast<CSWSObjectActionNode*>(m_actionList.m_pInternal->m_pHead->m_pData);
+    CExoLinkedListNode* pNode = m_actionList.GetHeadPos();
+    CSWSObjectActionNode* pAction = m_actionList.GetHead();
     while (pAction != 0) {
         if (pAction->m_nGroupId == nGroupId)
             pAction->m_bInterruptable = bInterruptable;
@@ -1797,9 +1788,10 @@ CSWSObjectActionNode* CSWSObject::GetNodeById(unsigned short nId, unsigned short
 }
 
 int CSWSObject::GetNumActionGroups() {
+    CExoLinkedListNode* pNode;
     if (m_actionList.GetHeadPos() == 0)
         return 0;
-    CExoLinkedListNode* pNode = m_actionList.GetHeadPos();
+    pNode = m_actionList.GetHeadPos();
     CSWSObjectActionNode* pAction = m_actionList.GetAtPos(pNode);
     int nGroups = (pAction != 0);
     // The head's group id is read whether or not the head is null.
@@ -1836,13 +1828,14 @@ CExoLinkedListNode* CSWSObject::GetPositionByGroupIndex(int nIndex) {
 
 unsigned short CSWSObject::GetActionByGroupId(unsigned short nGroupId,
                                               CSWSObjectActionNode** ppNode) {
+    CExoLinkedListNode* pNode;
     // Reports the last acceptable action of the run (each hit overwrites), or the no-action
     // sentinel when the group holds none.
     *ppNode = 0;
     unsigned short nActionId = AIACTION_NONE;
     if (m_actionList.m_pInternal->m_pHead == 0)
         return nActionId;
-    CExoLinkedListNode* pNode = m_actionList.m_pInternal->m_pHead;
+    pNode = m_actionList.m_pInternal->m_pHead;
     CSWSObjectActionNode* pAction = m_actionList.GetAtPos(pNode);
     // The run is contiguous, so the first node past it ends the search, but only once the run has
     // been entered (bInGroup).
@@ -1893,7 +1886,7 @@ void CSWSObject::ClearAllActions(int bClearCombatRound) {
         CSWSObjectActionNode* pCurrent = 0;
         if (m_actionList.m_pInternal->m_pHead != 0)
             pCurrent = static_cast<CSWSObjectActionNode*>(m_actionList.m_pInternal->m_pHead->m_pData);
-        if (ClearAction(pAction, pCurrent == pAction) == 1) {
+        if (ClearAction(pAction, pAction == pCurrent) == 1) {
             CSWSObjectActionNode* pRemoved = m_actionList.Remove(pPos);
             if (pRemoved != 0)
                 delete pRemoved;
@@ -2599,9 +2592,10 @@ void CSWSObject::ClearAllEffects(int bKeepOwn) {
 }
 
 void CSWSObject::RemoveGroup(unsigned short nGroupId) {
+    CExoLinkedListNode* pNode;
     if (m_actionList.GetHeadPos() == 0)
         return;
-    CExoLinkedListNode* pNode = m_actionList.GetHeadPos();
+    pNode = m_actionList.GetHeadPos();
     CSWSObjectActionNode* pAction = m_actionList.GetAtPos(pNode);
     while (pNode != 0) {
         CExoLinkedListNode* pCurrentPos = pNode;
@@ -2798,38 +2792,36 @@ void CSWSObject::SpellCastAndImpact(unsigned int spellId, const Vector& loc,
                 nRoomForceRating = pArea->GetRoomForceRating(AsSWSCreature()->m_position);
             int nVitalityCost = 0;
             CSWSCreature* pCreature = AsSWSCreature();
-            CExoArrayList<CGameEffect*>& aEffects = pCreature->m_effects;
-            for (i = 0; i < aEffects.m_count; i++) {
-                CGameEffect* pEffect = aEffects[i];
-                if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_FORCE_BODY) {
-                    int nTier = pEffect->GetInteger(0);
-                    if (nTier == CSWSEffectListHandler::FORCE_BODY_LEVEL_NONE)
-                        goto noForceBody;
-                    int nBaseCost = pSpell->GetAdjustedForcePoints(nAlignment,
-                        AsSWSCreature()->m_bInParty, nRoomForceRating,
-                        AsSWSCreature()->m_stanceId, AsSWSCreature()->m_pStats->m_nCHAMod);
-                    int nPercent = 0;
-                    switch (nTier) {
-                    case CSWSEffectListHandler::FORCE_BODY_LEVEL_BASIC:    nPercent = 50; break;
-                    case CSWSEffectListHandler::FORCE_BODY_LEVEL_IMPROVED: nPercent = 40; break;
-                    case CSWSEffectListHandler::FORCE_BODY_LEVEL_MASTER:   nPercent = 30; break;
-                    }
-                    nVitalityCost = nBaseCost * nPercent / 100;
-                    nFinalForceCost = nVitalityCost;
-                    goto haveForceCost;
+            int nTier = CSWSEffectListHandler::FORCE_BODY_LEVEL_NONE;
+            for (i = 0; i < pCreature->m_effects.m_count; i++) {
+                if (pCreature->m_effects[i]->m_subType == CSWSEffectListHandler::EFFECT_FORCE_BODY) {
+                    nTier = pCreature->m_effects[i]->GetInteger(0);
+                    break;
                 }
             }
-noForceBody:
-            nFinalForceCost = pSpell->GetAdjustedForcePoints(nAlignment,
-                AsSWSCreature()->m_bInParty, nRoomForceRating,
-                AsSWSCreature()->m_stanceId, AsSWSCreature()->m_pStats->m_nCHAMod);
-            nVitalityCost = 0;
-haveForceCost:
+            if (nTier != CSWSEffectListHandler::FORCE_BODY_LEVEL_NONE) {
+                int nBaseCost = pSpell->GetAdjustedForcePoints(nAlignment,
+                    AsSWSCreature()->m_bInParty, nRoomForceRating,
+                    AsSWSCreature()->m_stanceId, AsSWSCreature()->m_pStats->m_nCHAMod);
+                int nPercent = 0;
+                switch (nTier) {
+                case CSWSEffectListHandler::FORCE_BODY_LEVEL_BASIC:    nPercent = 50; break;
+                case CSWSEffectListHandler::FORCE_BODY_LEVEL_IMPROVED: nPercent = 40; break;
+                case CSWSEffectListHandler::FORCE_BODY_LEVEL_MASTER:   nPercent = 30; break;
+                }
+                nVitalityCost = nBaseCost * nPercent / 100;
+                nFinalForceCost = nVitalityCost;
+            } else {
+                nFinalForceCost = pSpell->GetAdjustedForcePoints(nAlignment,
+                    AsSWSCreature()->m_bInParty, nRoomForceRating,
+                    AsSWSCreature()->m_stanceId, AsSWSCreature()->m_pStats->m_nCHAMod);
+            }
             pData->SetInteger(2, nFinalForceCost);
             CSWSCreatureStats* pStats = AsSWSCreature()->m_pStats;
-            pData->SetInteger(3, static_cast<short>(pStats->m_nTemporaryForcePoints + pStats->m_nCurrentForcePoints));
+            pData->SetInteger(3, static_cast<short>(pStats->m_nCurrentForcePoints + pStats->m_nTemporaryForcePoints));
             pData->SetInteger(4, nVitalityCost);
-            pData->SetInteger(5, AsSWSCreature()->GetCurrentHitPoints(0));
+            int nHitPoints = AsSWSCreature()->GetCurrentHitPoints(0);
+            pData->SetInteger(5, nHitPoints);
 #endif
             BroadcastSpellData(pSpell, pData);
             delete pData;
@@ -2887,88 +2879,90 @@ int CSWSObject::StartDialog(unsigned long long targetId, const CExoString& sResR
     m_nReserved3 = 0;
     m_nCameraAnimStartMs = 0;
 
-    CResRef rDialog;
-    if (sResRef == "")
-        rDialog = GetDialogResref();
-    else
-        rDialog = sResRef;
-    if (rDialog == const_cast<char*>(""))
-        return 0;
+    {
+        CResRef rDialog;
+        if (sResRef == "")
+            rDialog = GetDialogResref();
+        else
+            rDialog = sResRef;
+        if (rDialog == const_cast<char*>(""))
+            return 0;
 #if !KOTOR1  // the Aspyr dialog hacks are K2-only
-    if (s_oondarDone != 0 && rDialog == const_cast<char*>("oondar"))
-        return 0;
-    AspyrHackCarthDialog = rDialog == const_cast<char*>("carth");
+        if (s_oondarDone != 0 && rDialog == const_cast<char*>("oondar"))
+            return 0;
+        AspyrHackCarthDialog = rDialog == const_cast<char*>("carth");
 #endif
-
-    CResGFF* pGff = new CResGFF(RESTYPE_DLG, const_cast<char*>("DLG "), rDialog);
-    if (pGff->m_nValid != 0) {
-        m_pDialog = new CSWSDialog();
-        if (m_pDialog->LoadDialog(pGff, 1) != 0) {
+        CResGFF* pGff = new CResGFF(RESTYPE_DLG, const_cast<char*>("DLG "), rDialog);
+        if (pGff->m_nValid == 0) {
             delete pGff;
-            m_pDialog->m_bPrivate = a3;
-            g_pAppManager->m_pClientExoApp->GetInGameGui()->SetGlobalDialogState(1);
-            // An unused copy; the string is not read after this.
-            {
-                CExoString sDialogName;
-                rDialog.CopyToString(sDialogName);
-            }
-            if (g_pAppManager->m_pClientExoApp->m_pInternal->m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK) {
-                g_bShowIndicator = 1;
-                g_pAppManager->m_pClientExoApp->GetModule()->RestoreCamera();
-                g_pAppManager->m_pClientExoApp->SetInputClass(0, 1);
-            }
-            if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(
-                    targetId, reinterpret_cast<CGameObject**>(&pObject)) != CGameObjectArray::SUCCESS)
-                return 0;
-            unsigned char nGender = CTlkTable::GENDER_MALE;
-            CGameObject* pPlayerCreature =
-                g_pAppManager->m_pServerExoApp->GetGameObject(pPlayer->m_gameObjectId);
-            if (pPlayerCreature != 0 && pPlayerCreature->AsSWSCreature() != 0)
-                nGender = pPlayerCreature->AsSWSCreature()->GetGender();
-            CSWSObject* pTarget = pObject;
-            if (pPlayer != 0) {
-                CSWSDialogPlayer* pNode = new CSWSDialogPlayer;
-                pNode->m_nPlayerId = pPlayer->m_nPlayerId;
-                pNode->m_objectId = targetId;
-                pNode->m_nGender = nGender;
-                m_pDialog->m_lstParticipants.AddTail(pNode);
-            }
-            m_pDialog->m_oidCurrentPlayer = targetId;
-            m_pDialog->m_nPlayerGender = nGender;
-            pTarget->m_dialogOwnerId = m_objectId;
-            if (pTarget->AsSWSCreature() != 0) {
-                pTarget->AsSWSCreature()->ActionManager(2);
-                pTarget->AsSWSCreature()->SetActivity(CSWSCreature::ACTIVITY_CONVERSATION, 1, 0);
-            }
-            CGuiInGame* pInGameGui = g_pAppManager->m_pClientExoApp->GetInGameGui();
-            pInGameGui->m_oidDialogOwner = m_objectId;
-            m_dialogOwnerId = m_objectId;
-            m_dialogWaitFlags = 0;
-            if (AsSWSCreature() != 0) {
-                AsSWSCreature()->ActionManager(2);
-                AsSWSCreature()->SetActivity(CSWSCreature::ACTIVITY_CONVERSATION, 1, 0);
-            }
-            m_pDialog->SetDialogOwner(this);
-            int bSent = SendDialogEntry(m_pDialog->GetStartEntry(this));
-            g_pAppManager->m_pClientExoApp->GetInGameGui()->HideContainerGui();
-            if (bSent == 0)
-            {
-                if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bHoldFadeInForDialog != 0) {
-                    g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bHoldFadeInForDialog = 0;
-                    g_pAppManager->m_pClientExoApp->GetInGameGui()->StartGlobalFade(
-                        1, 0.0f, 1.0f, Vector());
-                }
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->SetGlobalDialogState(0);
-                return 0;
-            }
-            g_pAppManager->m_pClientExoApp->ClearEnemySighted();
-            return bSent;
+            return 0;
         }
-        if (m_pDialog != 0)
-            delete m_pDialog;
-        m_pDialog = 0;
+        m_pDialog = new CSWSDialog();
+        if (m_pDialog->LoadDialog(pGff, 1) == 0) {
+            if (m_pDialog != 0)
+                delete m_pDialog;
+            m_pDialog = 0;
+            delete pGff;
+            return 0;
+        }
+        delete pGff;
+        m_pDialog->m_bPrivate = a3;
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->SetGlobalDialogState(1);
+        // An unused copy; the string is not read after this.
+        {
+            CExoString sDialogName;
+            rDialog.CopyToString(sDialogName);
+        }
     }
-    delete pGff;
+    if (g_pAppManager->m_pClientExoApp->m_pInternal->m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK) {
+        g_bShowIndicator = 1;
+        g_pAppManager->m_pClientExoApp->GetModule()->RestoreCamera();
+        g_pAppManager->m_pClientExoApp->SetInputClass(0, 1);
+    }
+    if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(
+            targetId, reinterpret_cast<CGameObject**>(&pObject)) != CGameObjectArray::SUCCESS)
+        return 0;
+    unsigned char nGender = CTlkTable::GENDER_MALE;
+    CGameObject* pPlayerCreature =
+        g_pAppManager->m_pServerExoApp->GetGameObject(pPlayer->m_gameObjectId);
+    if (pPlayerCreature != 0 && pPlayerCreature->AsSWSCreature() != 0)
+        nGender = pPlayerCreature->AsSWSCreature()->GetGender();
+    CSWSObject* pTarget = pObject;
+    if (pPlayer != 0) {
+        CSWSDialogPlayer* pNode = new CSWSDialogPlayer;
+        pNode->m_nPlayerId = pPlayer->m_nPlayerId;
+        pNode->m_objectId = targetId;
+        pNode->m_nGender = nGender;
+        m_pDialog->m_lstParticipants.AddTail(pNode);
+    }
+    m_pDialog->m_oidCurrentPlayer = targetId;
+    m_pDialog->m_nPlayerGender = nGender;
+    pTarget->m_dialogOwnerId = m_objectId;
+    if (pTarget->AsSWSCreature() != 0) {
+        pTarget->AsSWSCreature()->ActionManager(2);
+        pTarget->AsSWSCreature()->SetActivity(CSWSCreature::ACTIVITY_CONVERSATION, 1, 0);
+    }
+    CGuiInGame* pInGameGui = g_pAppManager->m_pClientExoApp->GetInGameGui();
+    pInGameGui->m_oidDialogOwner = m_objectId;
+    m_dialogOwnerId = m_objectId;
+    m_dialogWaitFlags = 0;
+    if (AsSWSCreature() != 0) {
+        AsSWSCreature()->ActionManager(2);
+        AsSWSCreature()->SetActivity(CSWSCreature::ACTIVITY_CONVERSATION, 1, 0);
+    }
+    m_pDialog->SetDialogOwner(this);
+    int bSent = SendDialogEntry(m_pDialog->GetStartEntry(this));
+    g_pAppManager->m_pClientExoApp->GetInGameGui()->HideContainerGui();
+    if (bSent != 0) {
+        g_pAppManager->m_pClientExoApp->ClearEnemySighted();
+        return bSent;
+    }
+    if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bHoldFadeInForDialog != 0) {
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bHoldFadeInForDialog = 0;
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->StartGlobalFade(
+            1, 0.0f, 1.0f, Vector());
+    }
+    g_pAppManager->m_pClientExoApp->GetInGameGui()->SetGlobalDialogState(0);
     return 0;
 }
 

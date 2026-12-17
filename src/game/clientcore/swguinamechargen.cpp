@@ -215,10 +215,18 @@ void CSWGuiNameChargen::HandleDoneButton(CSWGuiControl* pControl)
     CExoString sName;
     sName = m_editBox.m_editText.m_sText;
 
-#if KOTOR1
-    // K1: the page closes itself before the parent is told.
-    if (sName.GetLength() != 0)
+    if (sName.GetLength() == 0)
     {
+        CSWGuiMessageBox* pBox = g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
+        pBox->SetAllowCancel(0);
+        pBox->SetCallback(0, 0, 0);
+        pBox->SetMessage(static_cast<uint64_t>(STRREF_MUST_SPECIFY_NAME));
+        m_pGuiManager->AddPanel(pBox, 1, 1);
+    }
+    else
+    {
+#if KOTOR1
+        // K1: the page closes itself before the parent is told.
         while (sName[sName.GetLength() - 1] == ' ')
             sName = sName.Left(sName.GetLength() - 1);
 
@@ -234,10 +242,7 @@ void CSWGuiNameChargen::HandleDoneButton(CSWGuiControl* pControl)
             static_cast<CSWGuiQuickPanel*>(m_pParentPanel)->NameCreationCompleted();
         else if (m_nParentKind == 2)
             static_cast<CSWGuiCustomPanel*>(m_pParentPanel)->NameCreationCompleted();
-    }
 #else
-    if (sName.GetLength() != 0)
-    {
         while (sName[sName.GetLength() - 1] == ' ')
             sName = sName.Left(sName.GetLength() - 1);
 
@@ -250,15 +255,7 @@ void CSWGuiNameChargen::HandleDoneButton(CSWGuiControl* pControl)
 
         SetToBeDeleted(0);
         m_pGuiManager->PopModalPanel();
-    }
 #endif
-    else
-    {
-        CSWGuiMessageBox* pBox = g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
-        pBox->SetAllowCancel(0);
-        pBox->SetCallback(0, 0, 0);
-        pBox->SetMessage(static_cast<uint64_t>(STRREF_MUST_SPECIFY_NAME));
-        m_pGuiManager->AddPanel(pBox, 1, 1);
     }
 }
 

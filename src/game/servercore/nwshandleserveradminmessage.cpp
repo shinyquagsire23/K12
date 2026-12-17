@@ -14,17 +14,15 @@ int CSWSMessage::HandleServerAdminToServerMessage(unsigned int nPlayerId, unsign
                                                   unsigned int nLength)
 {
     int nPass;
+    unsigned int nSize;
+    unsigned char* pBuffer;
     CExoString sOut;
     if (*pMessage != 's') return 0;
 
-    unsigned int nSize;
-    unsigned char* pBuffer;
-    CNetLayerPlayerInfo* pPlayerInfo = g_pAppManager->m_pServerExoApp->GetNetLayer()
-                                           ->GetPlayerInfo(nPlayerId);
-    if (pPlayerInfo->m_isAdminPermitted == 0) return 0;
+    if (g_pAppManager->m_pServerExoApp->GetNetLayer()->GetPlayerInfo(nPlayerId)->m_isAdminPermitted == 0) return 0;
 
-    nSize = nLength - 1;
     pBuffer = pMessage + 1;
+    nSize = nLength - 1;
 
     // Echo: echoes the message body back to the sender.
     if (ParseToken("Echo", &pBuffer, nSize, 0))
@@ -98,10 +96,10 @@ int CSWSMessage::HandleServerAdminToServerMessage(unsigned int nPlayerId, unsign
                 // existing save.
                 CExoString sSaveName;   // the SubString result (the save's new name)
                 CExoString sScrap;      // never read
+                int nSlot;
                 int nSpace = sOut.Find(' ', 0);
                 if (nSpace >= 1)
                 {
-                    int nSlot;
                     nSlot = sOut.Left(nSpace).AsINT();
                     sSaveName = sOut.SubString(nSpace + 1, -1);
                     if (nSlot >= 2 && sSaveName.GetLength() >= 1)
@@ -109,16 +107,12 @@ int CSWSMessage::HandleServerAdminToServerMessage(unsigned int nPlayerId, unsign
                         CExoString sScrap2;   // never read
                         CExoArrayList<CExoString> saveList;
                         g_pExoBase->GetDirectoryList(&saveList, CExoString("SAVES:"), RESTYPE_INVALID, 1, 0);
-                        int nSlots = static_cast<int>(saveList.m_count);
-                        CExoString* pScan = saveList.m_pArray;
-                        if (nSlots >= 1)
+                        int nSlots = saveList.m_count;
+                        int i;
+                        for (i = 0; i < nSlots; i++)
                         {
-                            while (nSlots != 0) {
-                                if (pScan->AsINT() == nSlot)
-                                    goto slotFound;
-                                ++pScan;
-                                --nSlots;
-                            }
+                            if (saveList.m_pArray[i].AsINT() == nSlot)
+                                goto slotFound;
                         }
 #if KOTOR1  // K1 SaveGame has no temp-save argument
                         g_pAppManager->m_pServerExoApp->SaveGame(nSlot, sSaveName, 0, 0);
@@ -140,8 +134,10 @@ int CSWSMessage::HandleServerAdminToServerMessage(unsigned int nPlayerId, unsign
         if (ParseToken("Boot", &pBuffer, nSize, 1))
         {
             if (nSize == 0) return 0;
+            int nBootId;
             if (ParseGetString(pBuffer, nSize, sOut, 256))
-                sOut.AsINT();
+                nBootId = sOut.AsINT();
+            static_cast<void>(nBootId);
         }
         else if (ParseToken("SAPass", &pBuffer, nSize, 1))
         {
@@ -156,9 +152,10 @@ int CSWSMessage::HandleServerAdminToServerMessage(unsigned int nPlayerId, unsign
                 // Say: broadcast the text to every server admin, then to every regular player. Both
                 // passes resolve the node through the player list.
                 CExoLinkedList<CSWSClient>* pList = g_pAppManager->m_pServerExoApp->GetSysAdminList();
+                CExoLinkedListNode* pNode;
                 for (nPass = 0; nPass < 2; nPass++)
                 {
-                    CExoLinkedListNode* pNode = pList->m_pInternal->m_pHead;
+                    pNode = pList->m_pInternal->m_pHead;
                     while (pNode != 0)
                     {
                         CSWSMessage* pSWSMessage;
@@ -187,59 +184,42 @@ int CSWSMessage::HandleServerAdminToServerMessage(unsigned int nPlayerId, unsign
     int nTokens = GetTokenPair(pBuffer, nSize, sToken0, sToken1, sToken2);
     CServerInfo* pServerInfo = g_pAppManager->m_pServerExoApp->GetServerInfo();
     unsigned int nAllAdmins = CNetLayer::PLAYERID_ALL_SERVERADMINS;
-    // Declared outside the if on purpose: both joins write it.
     int nReturnAccum = 0;
-    if (nTokens == 3)
+    while (nTokens == 3)
     {
-        do
+        int nType;
+        int nValue;
+        unsigned int nPos;
+        int nLen;
+        int nOption = g_pAppManager->m_pServerExoApp->GetServerInfo()
+                          ->FindOptionIndex(sToken0, sToken1);
+        if (nOption == 0) return nReturnAccum;
+        g_pAppManager->m_pServerExoApp->GetServerInfo()->m_nUpdatedFlags |= 2;
+        nType = pServerInfo->m_Options[nOption].m_nType;
+        if (nType == 2)
         {
-            int nType;
-            int nValue;
-            int nPos;
-            int nLen;
-            int nOption = g_pAppManager->m_pServerExoApp->GetServerInfo()
-                              ->FindOptionIndex(sToken0, sToken1);
-            if (nOption == 0) break;   // return nReturnAccum (0 first, 1 after any success)
-            g_pAppManager->m_pServerExoApp->GetServerInfo()->m_nUpdatedFlags |= 2;
-            nType = pServerInfo->m_Options[nOption].m_nType;
-            if (nType == 2)
-            {
-                nValue = atoi(sToken2.CStr());
-                *pServerInfo->m_Options[nOption].m_pValue = nValue;
-            }
-            else if (nType == 1)
-            {
-                nValue = (sToken2[0] == '1') ? 1 : 0;
-                *pServerInfo->m_Options[nOption].m_pValue = nValue;
-            }
+            nValue = atoi(sToken2.CStr());
+            *pServerInfo->m_Options[nOption].m_pValue = nValue;
+        }
+        else if (nType == 1)
+        {
+            nValue = (sToken2[0] == '1') ? 1 : 0;
+            *pServerInfo->m_Options[nOption].m_pValue = nValue;
+        }
 
-            {
-                CExoString sDot(".");
-                CExoString sResp1 = sToken0 + sDot;
-                CExoString sResp2 = sResp1 + sToken1;
-                CExoString sSpace(" ");
-                CExoString sResp3 = sResp2 + sSpace;
-                CExoString sResp4 = sResp3 + sToken2;
-                SendServerToServerAdminMessage(nAllAdmins, sResp4);
-            }
+        SendServerToServerAdminMessage(nAllAdmins, sToken0 + CExoString(".") + sToken1 + CExoString(" ") + sToken2);
 
-            nPos = 0;
-            while (sToken2[nPos] != 0 && sToken2[nPos] != '\n')
-                nPos++;
-            if (sToken2[nPos] != '\n')
-            {
-                nReturnAccum = 1;
-                break;
-            }
-            nReturnAccum = 1;
-            nLen = sToken2.GetLength();
-            nTokens = GetTokenPair(reinterpret_cast<unsigned char*>(sToken2.CStr() + nPos + 1),
-                                   nLen - (nPos + 1), sToken0, sToken1, sToken2);
-            if (nTokens != 3)
-                nReturnAccum = 0;
-        } while (nTokens == 3);
+        nPos = 0;
+        while (sToken2[nPos] != 0 && sToken2[nPos] != '\n')
+            nPos++;
+        if (sToken2[nPos] != '\n')
+            return 1;
+        nReturnAccum = 1;
+        nLen = sToken2.GetLength() - (nPos + 1);
+        nTokens = GetTokenPair(reinterpret_cast<unsigned char*>(sToken2.CStr() + nPos + 1),
+                               nLen, sToken0, sToken1, sToken2);
     }
-    return nReturnAccum;
+    return 0;
 }
 
 int CSWSMessage::ParseToken(char const* pToken, unsigned char** ppBuffer, unsigned int& nSize, int nDelim)
@@ -366,8 +346,7 @@ static int GetTokenPair(unsigned char* pBuffer, unsigned int nSize,
 // first and lets the '0' arm fall through.
 int CSWSMessage::ParseGetBool(unsigned char* pBuffer, unsigned int nSize, int& nResult)
 {
-    if (nSize == 1) return 0;
-    if (pBuffer[0] != ' ') return 0;
+    if ((nSize == 1) | (pBuffer[0] != ' ')) return 0;
     if (pBuffer[1] == '0') { nResult = 0; return 1; }
     if (pBuffer[1] == '1') { nResult = 1; return 1; }
     return 0;

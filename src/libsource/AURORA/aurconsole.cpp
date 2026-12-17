@@ -64,9 +64,7 @@ void ConsoleFuncs_Remove(ConsoleFunc* pFunc) {
         if (strcmp(reinterpret_cast<char*>(pFunc), reinterpret_cast<char*>(ConsoleFuncs[i])) == 0) break;
     }
     int nLast = ConsoleFuncs_num - 1;
-    if (i < nLast) {
-        for (; i < nLast; i++) ConsoleFuncs[i] = ConsoleFuncs[i + 1];
-    }
+    for (; i < nLast; i++) ConsoleFuncs[i] = ConsoleFuncs[i + 1];
     ConsoleFuncs_num = nLast;
 }
 
@@ -109,15 +107,14 @@ char* CommandCompletion(char* pszPartial, List<char*>& matches) {
         if (matches.m_count == 1) {
             FormatReturnValue(pszWord, static_cast<uint64_t>(-1), "%s ", matches.m_pData[0]);
         } else {
-            for (int i = 0;; i++) {
-                unsigned char c = static_cast<unsigned char>(matches.m_pData[0][i]);
-                if (c != 0 && matches.m_count > 1) {
-                    for (int j = 1; c != 0 && j < matches.m_count; j++) {
-                        if (c != static_cast<unsigned char>(matches.m_pData[j][i])) c = 0;
-                    }
+            int i;
+            unsigned char c = ' ';
+            for (i = 0; c != 0; i++) {
+                c = static_cast<unsigned char>(matches.m_pData[0][i]);
+                for (int j = 0; c != 0 && j < matches.m_count; j++) {
+                    if (c != static_cast<unsigned char>(matches.m_pData[j][i])) c = 0;
                 }
                 pszWord[i] = static_cast<char>(c);
-                if (c == 0) break;
             }
         }
     }
@@ -220,25 +217,16 @@ char* FuncPreInterp(char* pszCommand) {
     unsigned char* pszIn = reinterpret_cast<unsigned char*>(pszCommand);
     returnvalue[0] = 0;
     int i = 0;
-    for (;;) {
-        switch (pszIn[i]) {
-        case 0:
-        case ' ':
-        case '=':
-            goto done;
-        default:
+    while (*pszIn != 0 && *pszIn != ' ' && *pszIn != '=') {
 #ifdef K2_FIX_ENGINE_BUGS
-            if (i == static_cast<int>(sizeof(szName)) - 1)   // a longer name is cut; the rest is argument text
-                goto done;
-#endif
-            szName[i] = static_cast<char>(pszIn[i]);
-            i++;
+        if (i == static_cast<int>(sizeof(szName)) - 1)   // a longer name is cut; the rest is argument text
             break;
-        }
+#endif
+        szName[i] = static_cast<char>(*pszIn++);
+        i++;
     }
-done:
     szName[i] = 0;
-    char* pszArgs = pszCommand + i;
+    char* pszArgs = reinterpret_cast<char*>(pszIn);
     while (*pszArgs == '=' || *pszArgs == ' ') pszArgs++;
     funcholder<void (*)()>* pHolder = FindConCallBack(szName);
     if (pHolder) pHolder->PreEngage(pszArgs);
@@ -386,11 +374,19 @@ OpenResource::~OpenResource() {
 // A null argument means "the most recently opened resource"; a non-null one is validated
 // against the table and 0 comes back if it is not there.
 void* GetResource(void* pResource) {
+    OpenResource* p;
     int nCount = Resources.m_count;
-    if (!pResource) return Resources.m_pData[nCount - 1];
-    for (int i = 0; i < Resources.m_count; i++)
-        if (Resources.m_pData[i] == pResource) return Resources.m_pData[i];
-    return 0;
+    if (!pResource) {
+        p = Resources[nCount - 1];
+    } else {
+        int i;
+        for (i = 0; i < Resources.m_count; i++) {
+            p = Resources[i];
+            if (p == pResource) break;
+        }
+        if (i >= Resources.m_count) return 0;
+    }
+    return p;
 }
 
 // Find by pointer, drop the count and shift the tail down over the hole.
@@ -573,29 +569,28 @@ static char* getnextline_res(void* pResource) {
     p->SetupReadBuffer();
     int i = 0;
     do {
-        p->m_pData[i] = pCursor[i];
+        p->m_pData[i] = *pCursor++;
         i++;
     } while (i < p->m_nLength && p->m_pData[i - 1] != '\r' && p->m_pData[i - 1] != '\n'
 #ifdef K2_FIX_ENGINE_BUGS
              && i < p->m_nSize - 1
 #endif
              );
-    char* pNext = pCursor + i;
 #ifdef K2_FIX_ENGINE_BUGS
-    if (p->m_pData[i - 1] == '\r' && i < p->m_nLength && pCursor[i] == '\n') {
+    if (p->m_pData[i - 1] == '\r' && i < p->m_nLength && *pCursor == '\n') {
 #else
-    if (p->m_pData[i - 1] == '\r' && pCursor[i] == '\n') {
+    if (p->m_pData[i - 1] == '\r' && *pCursor == '\n') {
 #endif
         p->m_nLength--;
-        pNext++;
+        pCursor++;
     }
     p->m_nLength -= i;
-    p->m_pCursor = pNext;
+    p->m_pCursor = pCursor;
 #else
     p->SetupReadBuffer();
     int i = 0;
     do {
-        p->m_pData[i] = pCursor[i];
+        p->m_pData[i] = *pCursor++;
         i++;
     } while (i < p->m_nLength && p->m_pData[i - 1] != '\n'
 #ifdef K2_FIX_ENGINE_BUGS
@@ -603,7 +598,7 @@ static char* getnextline_res(void* pResource) {
 #endif
              );
     p->m_nLength -= i;
-    p->m_pCursor = pCursor + i;
+    p->m_pCursor = pCursor;
 #endif
     if (p->m_nLength < 0) return 0;
 #ifdef K2_FIX_ENGINE_BUGS
@@ -696,21 +691,19 @@ char* dofile(char* pszName) {
     char szExt[16];
 
     int i = 0;
-    while (pszName[i] != 0 && pszName[i] != '.') {
-        szName[i] = pszName[i];
+    while (*pszName != 0 && *pszName != '.') {
+        szName[i] = *pszName++;
         i++;
     }
     szName[i] = 0;
 
     int64_t j = 0;
-    if (pszName[i] != 0) {
-        do {
-            szExt[j] = pszName[i + j];
-            j++;
-        } while (pszName[i + j] != 0);
+    while (pszName[j] != 0) {
+        szExt[j] = pszName[j];
+        j++;
     }
     szExt[j] = 0;
-    char* pszEnd = pszName + i + j;
+    char* pszEnd = pszName + j;
 
     OpenResource* pRes = AurResGet(szName, szExt, 0, 0);
     if (!pRes) {

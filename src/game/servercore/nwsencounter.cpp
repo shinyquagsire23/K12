@@ -254,11 +254,12 @@ void CSWSEncounter::BuildInitialSpawnList(CEncounterListEntry* pList, int& nCoun
     if (nToSpawn <= 0)
         return;
 
+    int i;
     CEncounterListEntry entry;
     bool bAllSingleSpawn = true;
 
     // Pass 1: one creature per SingleSpawn slot.
-    for (int i = 0; i < m_nSpawnPointCount; i++) {
+    for (i = 0; i < m_nSpawnPointCount; i++) {
         entry = m_paSpawnPoints[i];
         bAllSingleSpawn &= (entry.m_bSingleSpawn != 0);
         if (entry.m_bSingleSpawn == 1 && entry.m_bAlreadyUsed == 0) {
@@ -1384,6 +1385,8 @@ struct CEncounterSpawnPointPosPod {
 // Loads the SpawnPointList, one spawn-point position per element.
 void CSWSEncounter::LoadEncounterSpawnPoints(CResGFF* pGFF, CResList& resList) {
     int i;
+    CResStruct elem;
+    int found;
     m_nSpawnPointPositionCount = pGFF->GetListCount(&resList);
     if (m_nSpawnPointPositionCount < 1)
         return;
@@ -1392,8 +1395,6 @@ void CSWSEncounter::LoadEncounterSpawnPoints(CResGFF* pGFF, CResList& resList) {
     if (m_nSpawnPointPositionCount != 0)
         __builtin_memset(pNew, 0, m_nSpawnPointPositionCount * sizeof(CEncounterSpawnPointPosPod));
     m_paSpawnPointPositions = reinterpret_cast<CEncounterSpawnPointPos*>(pNew);
-    CResStruct elem;
-    int found;
     for (i = 0; i < m_nSpawnPointPositionCount; i++) {
         if (pGFF->GetListElement(&elem, &resList, i)) {
             m_paSpawnPointPositions[i].m_vPos.x = pGFF->ReadFieldFLOAT(&elem, const_cast<char*>("X"), found, 0.0f);

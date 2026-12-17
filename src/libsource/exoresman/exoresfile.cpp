@@ -408,11 +408,23 @@ int CExoResFile::LoadHeader(unsigned char a)
             m_bHeaderLoaded = 1;
             return 1;
         }
+        if (m_pBiffHeader != NULL)
+            delete m_pBiffHeader;
+        m_pBiffHeader = NULL;
+        DeleteRefCount();
+        return 0;
     }
 #else
     m_pBiffHeader = new BIFFFILE_HEADER;
-    if (m_pFile->Read(m_pBiffHeader, sizeof(BIFFFILE_HEADER), 1) == sizeof(BIFFFILE_HEADER) &&
-        m_pBiffHeader->m_fileType == FOURCC_BIFF &&
+    if (m_pFile->Read(m_pBiffHeader, sizeof(BIFFFILE_HEADER), 1) != sizeof(BIFFFILE_HEADER))
+    {
+        if (m_pBiffHeader != NULL)
+            delete m_pBiffHeader;
+        m_pBiffHeader = NULL;
+        DeleteRefCount();
+        return 0;
+    }
+    if (m_pBiffHeader->m_fileType == FOURCC_BIFF &&
         m_pBiffHeader->m_fileVersion == FOURCC_V1)
     {
         m_pBiffVarResEntry = NULL;
@@ -425,6 +437,11 @@ int CExoResFile::LoadHeader(unsigned char a)
             m_bHeaderLoaded = 1;
             return 1;
         }
+        if (m_pBiffHeader != NULL)
+            delete m_pBiffHeader;
+        m_pBiffHeader = NULL;
+        DeleteRefCount();
+        return 0;
     }
 #endif
 
@@ -756,6 +773,8 @@ int CExoEncapsulatedFile::LoadHeader(unsigned char nFormatTag)
 {
     CExoString sText;
     char* pDescription;
+    unsigned int nLength;
+    int nLanguage;
 
     if (m_bHeaderLoaded)
         return 1;
@@ -849,8 +868,7 @@ int CExoEncapsulatedFile::LoadHeader(unsigned char nFormatTag)
 #if KOTOR1
                 // K1 swaps a copy of each (the language in the lower slot)
                 const CEncapsulatedLocalizedString* pEntry = reinterpret_cast<const CEncapsulatedLocalizedString*>(pRecord);
-                unsigned int nLength;
-                int nLanguage = pEntry->m_nLanguage;
+                nLanguage = pEntry->m_nLanguage;
                 nLength = pEntry->m_nLength;
                 ByteSwap(&nLanguage);
                 ByteSwap(&nLength);
@@ -861,8 +879,8 @@ int CExoEncapsulatedFile::LoadHeader(unsigned char nFormatTag)
                 i++;
 #else
                 const CEncapsulatedLocalizedString* pEntry = reinterpret_cast<const CEncapsulatedLocalizedString*>(pRecord);
-                int nLanguage = pEntry->m_nLanguage;
-                unsigned int nLength = pEntry->m_nLength;
+                nLanguage = pEntry->m_nLanguage;
+                nLength = pEntry->m_nLength;
                 char* pText = pRecord + sizeof(CEncapsulatedLocalizedString);
                 sText = CExoString(pText, nLength);
                 m_sDescription.AddString(nLanguage, sText, 0);
@@ -1582,7 +1600,6 @@ fail:
 int CExoKeyTable::AddKeyTableContents(int)
 {
     CExoFile* pFile;
-    KEYFILE_HEADER header;
     unsigned int nCurrentFileTableSize;
     void* pTableBuf;
     int colonPos;
@@ -1593,6 +1610,7 @@ int CExoKeyTable::AddKeyTableContents(int)
     CExoString driveStr;       // this table's own path, up to its first ':' (e.g. "CD0")
     CExoString bifNameStr;     // one BIF's raw file-table basename (reused/reassigned per BIF)
     CExoString fallbackDrive;  // "CD0:" fallback prefix when LocateBifFile can't find a BIF
+    KEYFILE_HEADER header;
     CResRef keyResRef;         // reused/reassigned per key-table record
 
     pFile = new CExoFile(m_sFileName, RESTYPE_KEY, CExoString("rb"));
@@ -1666,8 +1684,8 @@ int CExoKeyTable::AddKeyTableContents(int)
         m_nDependentFileCount = header.m_nBifCount;
         m_paDependentFiles = new void*[header.m_nBifCount];
 
-        pBifEntry = static_cast<BifTableEntry*>(pTableBuf);
-        for (i = 0; i < header.m_nBifCount; i++, pBifEntry++) {
+        for (i = 0; i < header.m_nBifCount; i++) {
+            pBifEntry = &static_cast<BifTableEntry*>(pTableBuf)[i];
 #if KOTOR1
             ByteSwap(&pBifEntry->m_nFileSize);
             ByteSwap(&pBifEntry->m_nFilenameOffset);
@@ -1744,7 +1762,8 @@ int CExoKeyTable::AddKeyTableContents(int)
             keyResRef = entry.m_resRef;
             entry.m_resID &= ~RESID_SOURCE_BITS;
 #if KOTOR1
-            AddKey(keyResRef, entry.m_resType, entry.m_resID, 0);
+            unsigned int nResID = entry.m_resID;
+            AddKey(keyResRef, entry.m_resType, nResID, 0);
 #else
             AddKey(keyResRef, entry.m_resType, entry.m_resID, 0, CExoString(""));
 #endif

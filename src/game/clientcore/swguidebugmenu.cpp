@@ -371,7 +371,7 @@ void CSWGuiDebugMenu::TurboOpenKillAll(CSWGuiControl* pControl)
             while (bMore) {
                 CSWSCreature* pVictim =
                     g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(objId);
-                if (pVictim && (pVictim->m_pStats->m_factionId | 2) == 3) {
+                if (pVictim && (pVictim->m_pStats->m_factionId == 3 || pVictim->m_pStats->m_factionId == 1)) {
                     CGameEffect* pEffect = new CGameEffect(1);
                     pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_DEATH);
                     pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_INSTANTANEOUS |
@@ -410,28 +410,32 @@ void CSWGuiDebugMenu::KillAllEnemies(CSWGuiControl* pControl)
     K2_UNUSED(pControl);
     unsigned long long playerId = g_pAppManager->m_pServerExoApp->GetPlayerCreatureId();
     CSWSCreature* pCreature = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(playerId);
-    if (pCreature) {
-        CSWSArea* pArea = static_cast<CSWSArea*>(pCreature->GetArea());
-        if (pArea) {
-            unsigned long long objId;
-            int bMore = pArea->GetFirstObjectInArea(objId);
-            while (bMore) {
-                CSWSCreature* pVictim =
-                    g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(objId);
-                if (pVictim && (pVictim->m_pStats->m_factionId | 2) == 3) {
-                    CGameEffect* pEffect = new CGameEffect(1);
-                    pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_DEATH);
-                    pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_INSTANTANEOUS |
-                                                  (pEffect->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
-                    pEffect->SetCreator(OBJECT_INVALID);
-                    pEffect->SetInteger(1, 1);
-                    pVictim->ApplyEffect(pEffect, 0, 0);
-                }
-                bMore = pArea->GetNextObjectInArea(objId);
-            }
-            g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
-        }
+    if (!pCreature) {
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
+        return;
     }
+    CSWSArea* pArea = static_cast<CSWSArea*>(pCreature->GetArea());
+    if (!pArea) {
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
+        return;
+    }
+    unsigned long long objId;
+    int bMore = pArea->GetFirstObjectInArea(objId);
+    while (bMore) {
+        CSWSCreature* pVictim =
+            g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(objId);
+        if (pVictim && (pVictim->m_pStats->m_factionId == 3 || pVictim->m_pStats->m_factionId == 1)) {
+            CGameEffect* pEffect = new CGameEffect(1);
+            pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_DEATH);
+            pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_INSTANTANEOUS |
+                                          (pEffect->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
+            pEffect->SetCreator(OBJECT_INVALID);
+            pEffect->SetInteger(1, 1);
+            pVictim->ApplyEffect(pEffect, 0, 0);
+        }
+        bMore = pArea->GetNextObjectInArea(objId);
+    }
+    g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
     g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
 }
 #endif  // !KOTOR1
@@ -471,39 +475,42 @@ void CSWGuiDebugMenu::IncreaseInfluence(CSWGuiControl* pControl)
 {
     K2_UNUSED(pControl);
     CSWSCreature* pCreature = g_pAppManager->m_pServerExoApp->GetPlayerCreature();
-    if (pCreature) {
-        CSWPartyTable* pPartyTable = g_pAppManager->m_pServerExoApp->GetPartyTable();
-        if (pPartyTable) {
-            int nNpcId = pPartyTable->GetNPCID(pCreature->m_objectId);
-            if (nNpcId != -1) {
-                int nInfluence = pPartyTable->GetInfluence(nNpcId);
-                if (nInfluence != -1) {
-                    if (nInfluence != 100) {
-                        pPartyTable->SetInfluence(nNpcId, nInfluence + 1);
-                        char szBuf[100];
-                        DebugSprintf(szBuf, nullptr, "IncreaseInfluence(): New influence on %s = %d\n.",
-                                     pCreature->m_sTag.CStr(), nInfluence + 1);
-                        AurPostString(szBuf, 5, 10, 10.0f);
-                        pCreature->HandleAlignmentInfluence();
-                    } else {
-                        AurPostString(const_cast<char*>("IncreaseInfluence(): Influence is already at maximum of 100."),
-                                     5, 10, 10.0f);
-                    }
-                } else {
-                    AurPostString(
-                        const_cast<char*>("IncreaseInfluence(): Creature has never been in party. Cannot change influence."),
-                        5, 10, 10.0f);
-                }
-            } else {
-                AurPostString(const_cast<char*>("IncreaseInfluence(): Cannot modify influence on this creature."),
-                             5, 10, 10.0f);
-            }
-        } else {
-            AurPostString(const_cast<char*>("IncreaseInfluence(): Party Table not accessible."), 5, 10, 10.0f);
-        }
-    } else {
+    if (!pCreature) {
         AurPostString(const_cast<char*>("IncreaseInfluence(): Player Creature not accessible."), 5, 10, 10.0f);
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
+        return;
     }
+    CSWPartyTable* pPartyTable = g_pAppManager->m_pServerExoApp->GetPartyTable();
+    if (!pPartyTable) {
+        AurPostString(const_cast<char*>("IncreaseInfluence(): Party Table not accessible."), 5, 10, 10.0f);
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
+        return;
+    }
+    int nNpcId = pPartyTable->GetNPCID(pCreature->m_objectId);
+    if (nNpcId == -1) {
+        AurPostString(const_cast<char*>("IncreaseInfluence(): Cannot modify influence on this creature."), 5, 10, 10.0f);
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
+        return;
+    }
+    int nInfluence = pPartyTable->GetInfluence(nNpcId);
+    if (nInfluence != -1) {
+        if (nInfluence == 100) {
+            AurPostString(const_cast<char*>("IncreaseInfluence(): Influence is already at maximum of 100."), 5, 10,
+                          10.0f);
+            g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
+        } else {
+            pPartyTable->SetInfluence(nNpcId, nInfluence + 1);
+            char szBuf[100];
+            DebugSprintf(szBuf, nullptr, "IncreaseInfluence(): New influence on %s = %d\n.", pCreature->m_sTag.CStr(),
+                         nInfluence + 1);
+            AurPostString(szBuf, 5, 10, 10.0f);
+            pCreature->HandleAlignmentInfluence();
+            g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
+        }
+        return;
+    }
+    AurPostString(
+        const_cast<char*>("IncreaseInfluence(): Creature has never been in party. Cannot change influence."), 5, 10, 10.0f);
     g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
 }
 
@@ -511,39 +518,42 @@ void CSWGuiDebugMenu::DecreaseInfluence(CSWGuiControl* pControl)
 {
     K2_UNUSED(pControl);
     CSWSCreature* pCreature = g_pAppManager->m_pServerExoApp->GetPlayerCreature();
-    if (pCreature) {
-        CSWPartyTable* pPartyTable = g_pAppManager->m_pServerExoApp->GetPartyTable();
-        if (pPartyTable) {
-            int nNpcId = pPartyTable->GetNPCID(pCreature->m_objectId);
-            if (nNpcId != -1) {
-                int nInfluence = pPartyTable->GetInfluence(nNpcId);
-                if (nInfluence != -1) {
-                    if (nInfluence != 0) {
-                        pPartyTable->SetInfluence(nNpcId, nInfluence - 1);
-                        char szBuf[100];
-                        DebugSprintf(szBuf, nullptr, "DecreaseInfluence(): New influence on %s = %d\n.",
-                                     pCreature->m_sTag.CStr(), nInfluence - 1);
-                        AurPostString(szBuf, 5, 10, 10.0f);
-                        pCreature->HandleAlignmentInfluence();
-                    } else {
-                        AurPostString(const_cast<char*>("DecreaseInfluence(): Influence is already at minimum of 0."),
-                                     5, 10, 10.0f);
-                    }
-                } else {
-                    AurPostString(
-                        const_cast<char*>("DecreaseInfluence(): Creature has never been in party. Cannot change influence."),
-                        5, 10, 10.0f);
-                }
-            } else {
-                AurPostString(const_cast<char*>("DecreaseInfluence(): Cannot modify influence on this creature."),
-                             5, 10, 10.0f);
-            }
-        } else {
-            AurPostString(const_cast<char*>("DecreaseInfluence(): Party Table not accessible."), 5, 10, 10.0f);
-        }
-    } else {
+    if (!pCreature) {
         AurPostString(const_cast<char*>("DecreaseInfluence(): Player Creature not accessible."), 5, 10, 10.0f);
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
+        return;
     }
+    CSWPartyTable* pPartyTable = g_pAppManager->m_pServerExoApp->GetPartyTable();
+    if (!pPartyTable) {
+        AurPostString(const_cast<char*>("DecreaseInfluence(): Party Table not accessible."), 5, 10, 10.0f);
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
+        return;
+    }
+    int nNpcId = pPartyTable->GetNPCID(pCreature->m_objectId);
+    if (nNpcId == -1) {
+        AurPostString(const_cast<char*>("DecreaseInfluence(): Cannot modify influence on this creature."), 5, 10, 10.0f);
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
+        return;
+    }
+    int nInfluence = pPartyTable->GetInfluence(nNpcId);
+    if (nInfluence != -1) {
+        if (nInfluence == 0) {
+            AurPostString(const_cast<char*>("DecreaseInfluence(): Influence is already at minimum of 0."), 5, 10,
+                          10.0f);
+            g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
+        } else {
+            pPartyTable->SetInfluence(nNpcId, nInfluence - 1);
+            char szBuf[100];
+            DebugSprintf(szBuf, nullptr, "DecreaseInfluence(): New influence on %s = %d\n.", pCreature->m_sTag.CStr(),
+                         nInfluence - 1);
+            AurPostString(szBuf, 5, 10, 10.0f);
+            pCreature->HandleAlignmentInfluence();
+            g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
+        }
+        return;
+    }
+    AurPostString(
+        const_cast<char*>("DecreaseInfluence(): Creature has never been in party. Cannot change influence."), 5, 10, 10.0f);
     g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
 }
 
@@ -556,33 +566,34 @@ void CSWGuiDebugMenu::ShowInfluenceStats(CSWGuiControl* pControl)
     int i;
     K2_UNUSED(pControl);
     CSWPartyTable* pPartyTable = g_pAppManager->m_pServerExoApp->GetPartyTable();
-    if (pPartyTable) {
-        AurPostString(const_cast<char*>("Character"), 30, 5, 10.0f);
-        AurPostString(const_cast<char*>("Influence"), 45, 5, 10.0f);
-        for (i = 0; i != 12; i++) {
-            int nInfluence = pPartyTable->GetInfluence(i);
-            CExoString sName;
-            CExoString sValue;
-            sValue.Format(const_cast<char*>("%d"), nInfluence);
-            switch (i) {
-            case NPC_ATTON:       sName = "Atton"; break;
-            case NPC_BAO_DUR:     sName = "Bao-Dur"; break;
-            case NPC_CANDEROUS:   sName = "Mand"; break;
-            case NPC_G0T0:        sName = "G0-T0"; break;
-            case NPC_HANDMAIDEN:  sName = "Handmaiden"; break;
-            case NPC_HK_47:       sName = "HK-47"; break;
-            case NPC_KREIA:       sName = "Kreia"; break;
-            case NPC_MIRA:        sName = "Mira"; break;
-            case NPC_T3_M4:       sName = "T3-M4"; break;
-            case NPC_VISAS:       sName = "Visas Marr"; break;
-            case NPC_HANHARR:     sName = "Hanharr"; break;
-            case NPC_DISCIPLE:    sName = "Disciple"; break;
-            }
-            AurPostString(sName.CStr(), 30, i + 6, 10.0f);
-            AurPostString(sValue.CStr(), 45, i + 6, 10.0f);
-        }
-    } else {
+    if (!pPartyTable) {
         AurPostString(const_cast<char*>("ShowInfluenceStats(): Party Table not accessible."), 5, 10, 10.0f);
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
+        return;
+    }
+    AurPostString(const_cast<char*>("Character"), 30, 5, 10.0f);
+    AurPostString(const_cast<char*>("Influence"), 45, 5, 10.0f);
+    for (i = 0; i != 12; i++) {
+        int nInfluence = pPartyTable->GetInfluence(i);
+        CExoString sName;
+        CExoString sValue;
+        sValue.Format(const_cast<char*>("%d"), nInfluence);
+        switch (i) {
+        case NPC_ATTON:       sName = "Atton"; break;
+        case NPC_BAO_DUR:     sName = "Bao-Dur"; break;
+        case NPC_CANDEROUS:   sName = "Mand"; break;
+        case NPC_G0T0:        sName = "G0-T0"; break;
+        case NPC_HANDMAIDEN:  sName = "Handmaiden"; break;
+        case NPC_DISCIPLE:    sName = "Disciple"; break;
+        case NPC_HANHARR:     sName = "Hanharr"; break;
+        case NPC_HK_47:       sName = "HK-47"; break;
+        case NPC_KREIA:       sName = "Kreia"; break;
+        case NPC_MIRA:        sName = "Mira"; break;
+        case NPC_T3_M4:       sName = "T3-M4"; break;
+        case NPC_VISAS:       sName = "Visas Marr"; break;
+        }
+        AurPostString(sName.CStr(), 30, i + 6, 10.0f);
+        AurPostString(sValue.CStr(), 45, i + 6, 10.0f);
     }
     g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
 }
@@ -1206,20 +1217,24 @@ void CSWGuiDebugMenu::OpenAllDoors(CSWGuiControl* pControl)
     K2_UNUSED(pControl);
     unsigned long long playerId = g_pAppManager->m_pServerExoApp->GetPlayerCreatureId();
     CSWSCreature* pCreature = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(playerId);
-    if (pCreature) {
-        CSWSArea* pArea = static_cast<CSWSArea*>(pCreature->GetArea());
-        if (pArea) {
-            unsigned long long objId;
-            int bMore = pArea->GetFirstObjectInArea(objId);
-            while (bMore) {
-                CSWSDoor* pDoor = g_pAppManager->m_pServerExoApp->GetDoorByGameObjectID(objId);
-                if (pDoor) {
-                    pDoor->m_bLocked = 0;
-                    pDoor->AddOpenDoorAction(objId, 0);
-                }
-                bMore = pArea->GetNextObjectInArea(objId);
-            }
+    if (!pCreature) {
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
+        return;
+    }
+    CSWSArea* pArea = static_cast<CSWSArea*>(pCreature->GetArea());
+    if (!pArea) {
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
+        return;
+    }
+    unsigned long long objId;
+    int bMore = pArea->GetFirstObjectInArea(objId);
+    while (bMore) {
+        CSWSDoor* pDoor = g_pAppManager->m_pServerExoApp->GetDoorByGameObjectID(objId);
+        if (pDoor) {
+            pDoor->m_bLocked = 0;
+            pDoor->AddOpenDoorAction(objId, 0);
         }
+        bMore = pArea->GetNextObjectInArea(objId);
     }
     g_pAppManager->m_pClientExoApp->GetInGameGui()->HideDebugMenu();
 }

@@ -175,13 +175,11 @@ void CSWSCreatureStats::ModifyAlignment(short nDelta)
     int nNew = m_nAlignment + nDelta;
     if (nNew > 100)
         nNew = 100;
-    // K1 clamps twice; the second clamp is redundant.
-    int v = nNew;
-    if (v < 0)
-        v = 0;
-    if (v > 100)
-        v = 100;
-    m_nAlignment = static_cast<short>(v);
+    if (nNew < 1)
+        nNew = 0;
+    if (nNew > 99)
+        nNew = 100;
+    m_nAlignment = static_cast<short>(nNew);
     if (m_pOwner != 0)
         m_pOwner->UpdatePureGoodEvilPowers();
     UpdateCombatInformation();
@@ -212,28 +210,26 @@ void CSWSCreatureStats::ModifyAlignment(short nDelta, int a)
         {
             nAlignment = 100;
             m_nAlignment = 100;
-            Achievements::UnlockAchievement(Achievements::ACHIEVEMENT_FULL_LIGHT_SIDE);
         }
         else if (nNew < 0)
         {
             nAlignment = 0;
             m_nAlignment = 0;
-            Achievements::UnlockAchievement(Achievements::ACHIEVEMENT_FULL_DARK_SIDE);
         }
         else
         {
-            nAlignment = static_cast<short>(m_nAlignment + nDelta);
+            nAlignment = static_cast<unsigned short>(m_nAlignment) + nDelta;
             int v = nAlignment;
             if (v < 0)
                 v = 0;
             if (v > 100)
                 v = 100;
             m_nAlignment = static_cast<short>(v);
-            if (nNew == 100)
-                Achievements::UnlockAchievement(Achievements::ACHIEVEMENT_FULL_LIGHT_SIDE);
-            else if (nNew == 0)
-                Achievements::UnlockAchievement(Achievements::ACHIEVEMENT_FULL_DARK_SIDE);
         }
+        if (nAlignment == 100)
+            Achievements::UnlockAchievement(Achievements::ACHIEVEMENT_FULL_LIGHT_SIDE);
+        else if (nAlignment == 0)
+            Achievements::UnlockAchievement(Achievements::ACHIEVEMENT_FULL_DARK_SIDE);
         if (nDelta < 0)
             Achievements::UnlockAchievement(Achievements::ACHIEVEMENT_FIRST_DARK_SIDE_POINTS);
         else if (nDelta > 0)
@@ -258,35 +254,36 @@ void CSWSCreatureStats::ModifyAlignment(short nDelta, int a)
     else if (pOwner->m_bInParty != 0)
     {
         int nNew = m_nBaseNPCAlignment + nDelta;
+        short n;
         if (nNew > 100)
-            m_nBaseNPCAlignment = 100;
+            n = 100;
         else if (nNew < 0)
-            m_nBaseNPCAlignment = 0;
+            n = 0;
         else
-        {
-            m_nBaseNPCAlignment = static_cast<short>(nNew);
-            if (m_nBaseNPCAlignment < 0)
-                m_nBaseNPCAlignment = -1;
-            else if (m_nBaseNPCAlignment > 99)
-                m_nBaseNPCAlignment = 100;
-        }
+            n = static_cast<unsigned short>(m_nBaseNPCAlignment) + nDelta;
+        if (n < 0)
+            m_nBaseNPCAlignment = -1;
+        else if (n > 99)
+            m_nBaseNPCAlignment = 100;
+        else
+            m_nBaseNPCAlignment = n;
         pOwner->HandleAlignmentInfluence();
     }
     else
     {
         int nNew = m_nAlignment + nDelta;
-        if (!(nNew <= 100))
-            m_nAlignment = 100;
+        short n;
+        if (nNew > 100)
+            n = 100;
         else if (nNew < 0)
-            m_nAlignment = 0;
+            n = 0;
         else
-        {
-            m_nAlignment = static_cast<short>(nNew);
-            if (!(m_nAlignment >= 1))
-                m_nAlignment = 0;
-            else if (m_nAlignment > 99)
-                m_nAlignment = 100;
-        }
+            n = static_cast<unsigned short>(m_nAlignment) + nDelta;
+        if (n < 1)
+            n = 0;
+        if (n > 99)
+            n = 100;
+        m_nAlignment = n;
     }
     if (m_pOwner != 0)
         m_pOwner->UpdatePureGoodEvilPowers();
@@ -811,8 +808,7 @@ unsigned short CSWSCreatureStats_ClassInfo::GetNumberKnownSpells(unsigned char n
 int CSWSCreatureStats_ClassInfo::HasSpell(unsigned char nLevel, unsigned int nSpellId)
 {
     int i;
-    unsigned short nCount = static_cast<unsigned short>(m_knownSpells[nLevel].m_count);
-    for (i = 0; i < nCount; i++)
+    for (i = 0; i < GetNumberKnownSpells(nLevel); i++)
         if (m_knownSpells[nLevel].m_pArray[i] == nSpellId)
             return 1;
     return 0;
@@ -821,7 +817,8 @@ int CSWSCreatureStats_ClassInfo::HasSpell(unsigned char nLevel, unsigned int nSp
 // Field assignment order is deliberate; do not reorder.
 CSWSCreatureStats_ClassInfo::CSWSCreatureStats_ClassInfo()
 {
-    __builtin_memset(m_knownSpells, 0, sizeof(m_knownSpells) + sizeof(m_memorizedSpells));
+    memset(m_knownSpells, 0, sizeof(m_knownSpells));
+    memset(m_memorizedSpells, 0, sizeof(m_memorizedSpells));
     m_nReserved3 = 0;
     m_class = 0;
     m_level = 0;
@@ -911,13 +908,16 @@ int CSWSCreatureStats::GetIsJedi()
 // Returns the slot's effective level, its raw level less its negative levels, floored at 0.
 unsigned char CSWSCreatureStats::GetClassLevel(unsigned char classIndex, int bApplyNegativeLevels)
 {
-    if (classIndex >= m_numClasses)
-        return 0;
-
-    int nLevel = m_classInfo[classIndex].m_level;
-    int nNegative = bApplyNegativeLevels ? m_classInfo[classIndex].m_negativeLevels : 0;
-    int nResult = nLevel - nNegative;
-    return static_cast<unsigned char>((nResult < 0) ? 0 : nResult);
+    unsigned char nRet = 0;
+    int nLevel, nNegative, nResult;
+    if (classIndex < m_numClasses) {
+        nLevel = m_classInfo[classIndex].m_level;
+        nNegative = bApplyNegativeLevels ? m_classInfo[classIndex].m_negativeLevels : 0;
+        nResult = nLevel - nNegative;
+        if (nResult > 0)
+            nRet = static_cast<unsigned char>(nResult);
+    }
+    return nRet;
 }
 
 // Bonus force-power slots from the CHA modifier, on top of the class table's gain.
@@ -989,6 +989,9 @@ __attribute__((noinline)) unsigned char CSWSCreatureStats::ComputeNumberKnownSpe
 #else
     unsigned char nClassId = GetClass(classIndex);
     CSWClass* pClass = &g_pRules->m_paClasses[nClassId];
+    unsigned char nLevel;
+    unsigned char nGain;
+    unsigned char nResult = 0;
     if (pClass &&
         (nClassId == CSWClass::CCLASS_JEDICONSULAR ||
          nClassId == CSWClass::CCLASS_JEDIGUARDIAN ||
@@ -999,11 +1002,12 @@ __attribute__((noinline)) unsigned char CSWSCreatureStats::ComputeNumberKnownSpe
          nClassId == CSWClass::CCLASS_SITHASSASSIN ||
          nClassId == CSWClass::CCLASS_SITHMARAUDER ||
          nClassId == CSWClass::CCLASS_SITHLORD)) {
-        unsigned char nLevel = GetClassLevel(classIndex, 0);
-        unsigned char nGain = pClass->GetSpellGain(nLevel + (bLevelUp != 0), 0);
-        return (nGain == CSWClass::LEVEL_NONE) ? 0 : nGain;
+        nLevel = GetClassLevel(classIndex, 0);
+        nGain = pClass->GetSpellGain(nLevel + (bLevelUp != 0), 0);
+        if (nGain != CSWClass::LEVEL_NONE)
+            nResult = nGain;
     }
-    return 0;
+    return nResult;
 #endif
 }
 
@@ -1081,11 +1085,11 @@ int CSWSCreatureStats::ResolveSpecialAttackDamageBonus(CSWSCreature* pTarget)
     case FEAT_IMPROVED_POWER_ATTACK:
         nRes = 8;
         break;
-    case FEAT_IMPROVED_POWER_BLAST:
-        nRes = 8;
-        break;
     case FEAT_MASTER_POWER_BLAST:
         nRes = 10;
+        break;
+    case FEAT_IMPROVED_POWER_BLAST:
+        nRes = 8;
         break;
     case FEAT_MASTER_POWER_ATTACK:
         nRes = 10;
@@ -1195,19 +1199,14 @@ int CSWSCreatureStats::ResolveSpecialAttackAttackBonus(CSWSCreature* pTarget)
         nBonus = -3;
         break;
     case FEAT_IMPROVED_SNIPER_SHOT:
-        pWeapon = m_pOwner->m_pCombatRound->GetCurrentAttackWeapon(0);
-        if (pWeapon != 0)
-            nBonus = (pWeapon->m_bSniper != 0) << 2;
-        break;
     case FEAT_SNIPER_SHOT:
-        pWeapon = m_pOwner->m_pCombatRound->GetCurrentAttackWeapon(0);
-        if (pWeapon != 0)
-            nBonus = (pWeapon->m_bSniper != 0) << 2;
-        break;
     case FEAT_MASTER_SNIPER_SHOT:
         pWeapon = m_pOwner->m_pCombatRound->GetCurrentAttackWeapon(0);
         if (pWeapon != 0)
-            nBonus = (pWeapon->m_bSniper != 0) << 2;
+        {
+            if (pWeapon->m_bSniper != 0)
+                nBonus = 4;
+        }
         break;
     case FEAT_MULTI_SHOT:
         nBonus = -1;
@@ -1300,7 +1299,10 @@ char CSWSCreatureStats::GetDEXMod(int a)
     }
 #if KOTOR1
     if (bHasCap || m_pOwner->IsDebilitated(1))
-        return static_cast<char>((m_nDEXMod < nMaxDexBonus) ? m_nDEXMod : nMaxDexBonus);
+    {
+        const signed char& nDex = m_nDEXMod;
+        return static_cast<char>((nDex < nMaxDexBonus) ? nDex : nMaxDexBonus);
+    }
     return m_nDEXMod;
 #else
     int nMod;
@@ -1828,33 +1830,43 @@ unsigned char CSWSCreatureStats::GetUnarmedDamageDie()
 {
     CSWSCreature* pOwner = m_pOwner;
     int nCreatureSize = pOwner->m_nCreatureSize;
+    unsigned char nDie = 4;
     if (pOwner->GetUseMonkAbilities() == 1)
-        return (nCreatureSize < CREATURE_SIZE_MEDIUM) ? 4 : 6;
+    {
+        if (!(nCreatureSize < CREATURE_SIZE_MEDIUM))
+            nDie = 6;
+    }
+    else
+    {
 #if KOTOR1
-    // K1 keeps the monk test a branch with two returns.
-    return (nCreatureSize < CREATURE_SIZE_MEDIUM) ? 2 : 1;
+        nDie = 1;
+        if (nCreatureSize < CREATURE_SIZE_MEDIUM)
+            nDie = 2;
 #else
-    return 4;
+        nDie = 4;
 #endif
+    }
+    return nDie;
 }
 
 int CSWSCreatureStats::GetUseMonkAttackTables(int a)
 {
-    K2_UNUSED(a);
     if (!m_pOwner->GetUseMonkAbilities())
         return 0;
-    return m_pOwner->m_pInventory->GetItemInSlot(CSWInventory::SLOT_RIGHTWEAPON) == 0;
+    CSWSItem* pItem = m_pOwner->m_pInventory->GetItemInSlot(CSWInventory::SLOT_RIGHTWEAPON);
+    if (pItem != 0 && a == 0)
+        return 0;
+    return pItem == 0;
 }
 
 // Rolls unarmed damage, scaled by the difficulty option and the autobalance table.
-// EFFECTIVE (K2): the three flag registers (w22/w23/w24) are permuted; same instructions otherwise.
 int CSWSCreatureStats::GetUnarmedDamageRoll(CSWSObject* pObject)
 {
     int nDie = GetUnarmedDamageDie();
     int nDice = GetUnarmedDamageDice();
     int nRoll = g_pRules->RollDice(static_cast<unsigned char>(nDice), static_cast<unsigned char>(nDie));
 
-    int nFlagA = 0, nFlagB = 0, nPercent = 100;
+    int nPercent = 100, nFlagA = 0, nFlagB = 0;
     if (pObject != 0 && pObject->AsSWSCreature() != 0)
     {
         if (m_bIsPC == 1 && pObject->AsSWSCreature()->m_bPlayerCharacter == 0)
@@ -2603,9 +2615,9 @@ char CSWSCreatureStats::GetDamageBonus(CSWSCreature* pCreature, int bWieldingOff
     }
 
     int nSpecial = ResolveSpecialAttackDamageBonus(pCreature);
+    nBonus += nSpecial;
     if (nSpecial != 0)
     {
-        nBonus += nSpecial;
         if (g_bEnableCombatDebugging != 0)
         {
             CExoString sLog = m_pOwner->m_pCombatRound
@@ -2660,28 +2672,34 @@ char CSWSCreatureStats::GetDamageBonus(CSWSCreature* pCreature, int bWieldingOff
     if (nAttackType == CSWSCombatRound::WEAPON_ATTACK_TYPE_UNARMED ||
         nAttackType == CSWSCombatRound::WEAPON_ATTACK_TYPE_UNARMED_EXTRA)
     {
+        int nDice = 0;
         if (HasFeat(FEAT_ECHANI_STRIKE_III))
-            nBonus += g_pRules->RollDice(3, 4);
+            nDice = 3;
         else if (HasFeat(FEAT_ECHANI_STRIKE_II))
-            nBonus += g_pRules->RollDice(2, 4);
+            nDice = 2;
         else if (HasFeat(FEAT_ECHANI_STRIKE_I))
-            nBonus += g_pRules->RollDice(1, 4);
+            nDice = 1;
+        if (nDice != 0)
+            nBonus += g_pRules->RollDice(static_cast<unsigned char>(nDice), 4);
+        nDice = 0;
         if (HasFeat(FEAT_UNARMED_SPECIALIST_VIII))
-            nBonus += g_pRules->RollDice(8, 4);
+            nDice = 8;
         else if (HasFeat(FEAT_UNARMED_SPECIALIST_VII))
-            nBonus += g_pRules->RollDice(7, 4);
+            nDice = 7;
         else if (HasFeat(FEAT_UNARMED_SPECIALIST_VI))
-            nBonus += g_pRules->RollDice(6, 4);
+            nDice = 6;
         else if (HasFeat(FEAT_UNARMED_SPECIALIST_V))
-            nBonus += g_pRules->RollDice(5, 4);
+            nDice = 5;
         else if (HasFeat(FEAT_UNARMED_SPECIALIST_IV))
-            nBonus += g_pRules->RollDice(4, 4);
+            nDice = 4;
         else if (HasFeat(FEAT_UNARMED_SPECIALIST_III))
-            nBonus += g_pRules->RollDice(3, 4);
+            nDice = 3;
         else if (HasFeat(FEAT_UNARMED_SPECIALIST_II))
-            nBonus += g_pRules->RollDice(2, 4);
+            nDice = 2;
         else if (HasFeat(FEAT_UNARMED_SPECIALIST_I))
-            nBonus += g_pRules->RollDice(1, 4);
+            nDice = 1;
+        if (nDice != 0)
+            nBonus += g_pRules->RollDice(static_cast<unsigned char>(nDice), 4);
     }
 #endif
     return static_cast<char>(nBonus);
@@ -2818,70 +2836,96 @@ int CSWSCreatureStats::GetMeleeAttackBonus(int a1, int a2, int a3, int a4)
                                                CSWSCreature::EFFECT_BONUS_ANY, CSWSCreature::EFFECT_BONUS_ANY, a1, 0)
                  + GetBaseAttackBonus();
     }
+#if KOTOR1
+    if (!(GetWeaponFinesse(pItem) != 0))
+        nBonus += static_cast<signed char>(m_nSTRMod);
+    else
+        nBonus += GetDEXMod(0);
+    int bFocus = (GetWeaponFocus(pItem) != 0);
+#else
     char nStr;
     char nDex;
-    if (GetWeaponFinesse(pItem) != 0) {
-        nStr = 0;
-        nDex = GetDEXMod(0);
-    } else {
+    if (!(GetWeaponFinesse(pItem) != 0)) {
         nStr = static_cast<signed char>(m_nSTRMod);
         nDex = 0;
+    } else {
+        nStr = 0;
+        nDex = GetDEXMod(0);
     }
     int bFocus = (GetWeaponFocus(pItem) != 0);
+#endif
     int nTier = 0;
 #if !KOTOR1  // K1 has no lightsaber tier.
     if (pItem != 0 && pItem->IsLightsaber()) {
-        if (HasFeat(FEAT_SUPERIOR_WEAPON_FOCUS_LIGHTSABER_3) != 0)
-            nTier = 3;
-        else if (HasFeat(FEAT_SUPERIOR_WEAPON_FOCUS_LIGHTSABER_2) != 0)
-            nTier = 2;
-        else
+        if (!(HasFeat(FEAT_SUPERIOR_WEAPON_FOCUS_LIGHTSABER_3) != 0))
+            {
+            if (!(HasFeat(FEAT_SUPERIOR_WEAPON_FOCUS_LIGHTSABER_2) != 0))
             nTier = HasFeat(FEAT_SUPERIOR_WEAPON_FOCUS_LIGHTSABER_1);
+        else
+            nTier = 2;
+        }
+        else nTier = 3;
     }
 #endif
+#if KOTOR1
+    int nTotal = nBonus + bFocus + nTier;
+#else
     int nTotal = nStr + nBonus + nDex + bFocus + nTier;
+#endif
     if (a3 == 0) {
         CSWSItem* pOff =
                 static_cast<CSWSItem*>(m_pOwner->m_pInventory->GetItemInSlot((!a4) ? CSWInventory::SLOT_LEFTWEAPON : CSWInventory::SLOT_RIGHTWEAPON));
         int nOff = 0;
-        if (a1 == 0) {
-            if (pOff != 0 &&
-                g_pRules->GetBaseItem(pOff->m_baseItem)->m_nWeaponType != 0) {
-                if (m_pOwner->GetRelativeWeaponSize(pOff) == -1)
-                    nOff = -4;
-                else if (g_pRules->GetBaseItem(pOff->m_baseItem)->m_weaponWieldType ==
-                         CSWBaseItem::WEAPON_WIELD_TWO_HANDED)
-                    nOff = -4;
+        if (!(a1 == 0)) {
+            if (pOff != 0) {
+                if (!(HasFeat(FEAT_ADVANCED_DOUBLE_WEAPON_FIGHTING) != 0))
+                    {
+                    if (!(HasFeat(FEAT_DOUBLE_WEAPON_FIGHTING) != 0))
+                    {
+    if (!(HasFeat(FEAT_AMBIDEXTERITY) != 0))
+                    nOff = -10;
                 else
                     nOff = -6;
-                if (HasFeat(FEAT_ADVANCED_DOUBLE_WEAPON_FIGHTING) != 0)
-                    nOff += 4;
-                else if (HasFeat(FEAT_DOUBLE_WEAPON_FIGHTING) != 0)
-                    nOff += 2;
+}
+                else nOff = -4;
+                }
+                else nOff = -2;
 #if !KOTOR1
-                if (HasFeat(FEAT_SUPERIOR_WEAPON_FOCUS_TWO_WEAPON_3) != 0)
-                    nOff += 2;
-                else if (HasFeat(FEAT_SUPERIOR_WEAPON_FOCUS_TWO_WEAPON_2) != 0)
-                    nOff += 2;
-                else
-                    nOff += HasFeat(FEAT_SUPERIOR_WEAPON_FOCUS_TWO_WEAPON_1);
+                if (!(HasFeat(FEAT_SUPERIOR_WEAPON_FOCUS_TWO_WEAPON_3) != 0))
+                    {
+                    if (HasFeat(FEAT_SUPERIOR_WEAPON_FOCUS_TWO_WEAPON_2) == 0)
+                    HasFeat(FEAT_SUPERIOR_WEAPON_FOCUS_TWO_WEAPON_1);
+                }
+                else nOff |= 1;
 #endif
             }
         } else {
-            if (pOff != 0) {
-                if (HasFeat(FEAT_ADVANCED_DOUBLE_WEAPON_FIGHTING) != 0)
-                    nOff = -2;
-                else if (HasFeat(FEAT_DOUBLE_WEAPON_FIGHTING) != 0)
-                    nOff = -4;
-                else if (HasFeat(FEAT_AMBIDEXTERITY) != 0)
+            if (pOff != 0 &&
+                g_pRules->GetBaseItem(pOff->m_baseItem)->m_nWeaponType != 0) {
+                if (!(m_pOwner->GetRelativeWeaponSize(pOff) == -1))
+                    {
+                    if (!(g_pRules->GetBaseItem(pOff->m_baseItem)->m_weaponWieldType ==
+                         CSWBaseItem::WEAPON_WIELD_TWO_HANDED))
                     nOff = -6;
                 else
-                    nOff = -10;
+                    nOff = -4;
+                }
+                else nOff = -4;
+                if (!(HasFeat(FEAT_ADVANCED_DOUBLE_WEAPON_FIGHTING) != 0))
+                    {
+                    if (HasFeat(FEAT_DOUBLE_WEAPON_FIGHTING) != 0)
+                    nOff += 2;
+                }
+                else nOff += 4;
 #if !KOTOR1
-                if (HasFeat(FEAT_SUPERIOR_WEAPON_FOCUS_TWO_WEAPON_3) != 0)
-                    nOff |= 1;
-                else if (HasFeat(FEAT_SUPERIOR_WEAPON_FOCUS_TWO_WEAPON_2) == 0)
-                    HasFeat(FEAT_SUPERIOR_WEAPON_FOCUS_TWO_WEAPON_1);
+                if (!(HasFeat(FEAT_SUPERIOR_WEAPON_FOCUS_TWO_WEAPON_3) != 0))
+                    {
+                    if (!(HasFeat(FEAT_SUPERIOR_WEAPON_FOCUS_TWO_WEAPON_2) != 0))
+                    nOff += HasFeat(FEAT_SUPERIOR_WEAPON_FOCUS_TWO_WEAPON_1);
+                else
+                    nOff += 2;
+                }
+                else nOff += 2;
 #endif
             }
         }
@@ -2905,12 +2949,14 @@ int CSWSCreatureStats::GetMeleeAttackBonus(int a1, int a2, int a3, int a4)
 #endif
     }
     if (bChain != 0) {
-        if (HasFeat(FEAT_MASTER_DUELING) != 0)
-            nDual = 3;
-        else if (HasFeat(FEAT_ADVANCED_DUELING) != 0)
-            nDual = 2;
-        else
+        if (!(HasFeat(FEAT_MASTER_DUELING) != 0))
+            {
+            if (!(HasFeat(FEAT_ADVANCED_DUELING) != 0))
             nDual = HasFeat(FEAT_DUELING);
+        else
+            nDual = 2;
+        }
+        else nDual = 3;
     }
     return nTotal + nDual;
 }
@@ -2929,20 +2975,19 @@ int CSWSCreatureStats::GetAttackModifierVersus(CSWSCreature* pTarget)
         g_pRules->GetBaseItem(pWeapon->m_baseItem);
 
     int nBAB;
-    // EFFECTIVE (K1 armv7): the image lays the OFFHAND arm out of line; ours falls through into it.
-    if (nAttackType == CSWSCombatRound::WEAPON_ATTACK_TYPE_OFFHAND)
+    switch (nAttackType)
     {
+    case CSWSCombatRound::WEAPON_ATTACK_TYPE_OFFHAND:
         nBAB = GetBaseAttackBonus();
         m_pOwner->m_pCombatRound->m_nOffHandTaken++;
-    }
-    else if (nAttackType == CSWSCombatRound::WEAPON_ATTACK_TYPE_EXTRA ||
-             nAttackType == CSWSCombatRound::WEAPON_ATTACK_TYPE_UNARMED_EXTRA)
-    {
+        break;
+    case CSWSCombatRound::WEAPON_ATTACK_TYPE_EXTRA:
+    case CSWSCombatRound::WEAPON_ATTACK_TYPE_UNARMED_EXTRA:
         nBAB = GetBaseAttackBonus();
-    }
-    else
-    {
+        break;
+    default:
         nBAB = GetBaseAttackBonus();
+        break;
     }
     pAttack->m_attack.m_nBaseAttackBonus = static_cast<signed char>(nBAB);
     if (g_bEnableCombatDebugging != 0)
@@ -2980,17 +3025,13 @@ int CSWSCreatureStats::GetAttackModifierVersus(CSWSCreature* pTarget)
         if (pOffWeapon != 0 &&
             g_pRules->GetBaseItem(pOffWeapon->m_baseItem)->m_nWeaponType != 0)
         {
-            int nBase;
+            int nBase = -6;
             if (m_pOwner->GetRelativeWeaponSize(pOffWeapon) == -1 ||
                 g_pRules->GetBaseItem(pOffWeapon->m_baseItem)
                         ->m_weaponWieldType == CSWBaseItem::WEAPON_WIELD_TWO_HANDED)
             {
                 nBase = -4;
                 nDoubleWeapon = 2;
-            }
-            else
-            {
-                nBase = -6;
             }
             int nOff;
             if (HasFeat(FEAT_ADVANCED_DOUBLE_WEAPON_FIGHTING) != 0)
@@ -3302,7 +3343,10 @@ int CSWSCreatureStats::GetAttackModifierVersus(CSWSCreature* pTarget)
     }
 #else
     int nForceFocus = 0;
-    if (pWeapon != 0 && pWeapon->IsLightsaber() != 0)
+    if (pWeapon == 0)
+    {
+    }
+    else if (pWeapon->IsLightsaber() != 0)
     {
         if (HasFeat(FEAT_SUPERIOR_WEAPON_FOCUS_LIGHTSABER_3) != 0)
             nForceFocus = 3;
@@ -3571,8 +3615,7 @@ int CSWSCreatureStats::GetAttackModifierVersus(CSWSCreature* pTarget)
     if (m_pOwner->m_bInParty != 0 && m_bIsPC == 0)
     {
         CSWParty* pParty = g_pAppManager->m_pClientExoApp->GetSWParty();
-        int nCount = pParty->m_nCharacterCount;
-        for (int i = 0; i < nCount; i++)
+        for (int i = 0; i < pParty->m_nCharacterCount; i++)
         {
             CSWSCreatureStats* pMStats = pParty->GetCharacter(i)->GetServerCreature()->m_pStats;
             if (pMStats->m_bIsPC != 0)
@@ -3667,61 +3710,60 @@ int CSWSCreatureStats::GetEffectLinkImmunity(CGameEffect* pEffect)
         if (nRow != 0)
         {
             int nImmunity = 0;
-            int i = 1;
+            int nId = 0;
             do
             {
-                int nId = i - 1;
                 if (nId >= CSWSEffectListHandler::IMMUNITY_TYPE_MAX)
                     break;
                 int nGranted;
-                g_pRules->m_p2DArrays->m_pGameEffects->GetINTEntry(nRow, i, &nGranted);
+                g_pRules->m_p2DArrays->m_pGameEffects->GetINTEntry(nRow, nId + 1, &nGranted);
                 if (nGranted != 0)
                     nImmunity = GetEffectImmunity(static_cast<unsigned char>(nId), 0);
-                i++;
+                nId++;
             } while (nImmunity == 0);
             if (nImmunity != 0)
             {
                 unsigned short nStrRef;
-                if (i - 2 == CSWSEffectListHandler::IMMUNITY_TYPE_MIND_AFFECTING)
+                if (nId - 1 == CSWSEffectListHandler::IMMUNITY_TYPE_MIND_AFFECTING)
                     nStrRef = FEEDBACK_IMMUNE_MIND_EFFECTS;
-                else if (i - 2 == CSWSEffectListHandler::IMMUNITY_TYPE_POISON)
+                else if (nId - 1 == CSWSEffectListHandler::IMMUNITY_TYPE_POISON)
                     nStrRef = FEEDBACK_IMMUNE_POISON;
-                else if (i - 2 == CSWSEffectListHandler::IMMUNITY_TYPE_DISEASE)
+                else if (nId - 1 == CSWSEffectListHandler::IMMUNITY_TYPE_DISEASE)
                     nStrRef = FEEDBACK_IMMUNE_DISEASE;
-                else if (i - 2 == CSWSEffectListHandler::IMMUNITY_TYPE_FEAR)
+                else if (nId - 1 == CSWSEffectListHandler::IMMUNITY_TYPE_FEAR)
                     nStrRef = FEEDBACK_IMMUNE_FEAR;
-                else if (i - 2 == CSWSEffectListHandler::IMMUNITY_TYPE_PARALYSIS)
+                else if (nId - 1 == CSWSEffectListHandler::IMMUNITY_TYPE_PARALYSIS)
                     nStrRef = FEEDBACK_IMMUNE_PARALYSIS;
-                else if (i - 2 == CSWSEffectListHandler::IMMUNITY_TYPE_BLINDNESS)
+                else if (nId - 1 == CSWSEffectListHandler::IMMUNITY_TYPE_BLINDNESS)
                     nStrRef = FEEDBACK_IMMUNE_BLINDNESS;
-                else if (i - 2 == CSWSEffectListHandler::IMMUNITY_TYPE_DEAFNESS)
+                else if (nId - 1 == CSWSEffectListHandler::IMMUNITY_TYPE_DEAFNESS)
                     nStrRef = FEEDBACK_IMMUNE_DEAFNESS;
-                else if (i - 2 == CSWSEffectListHandler::IMMUNITY_TYPE_SLOW)
+                else if (nId - 1 == CSWSEffectListHandler::IMMUNITY_TYPE_SLOW)
                     nStrRef = FEEDBACK_IMMUNE_SLOW;
-                else if (i - 2 == CSWSEffectListHandler::IMMUNITY_TYPE_ENTANGLE)
+                else if (nId - 1 == CSWSEffectListHandler::IMMUNITY_TYPE_ENTANGLE)
                     nStrRef = FEEDBACK_IMMUNE_ENTANGLE;
-                else if (i - 2 == CSWSEffectListHandler::IMMUNITY_TYPE_SILENCE)
+                else if (nId - 1 == CSWSEffectListHandler::IMMUNITY_TYPE_SILENCE)
                     nStrRef = FEEDBACK_IMMUNE_SILENCE;
-                else if (i - 2 == CSWSEffectListHandler::IMMUNITY_TYPE_STUN)
+                else if (nId - 1 == CSWSEffectListHandler::IMMUNITY_TYPE_STUN)
                     nStrRef = FEEDBACK_IMMUNE_STUN;
-                else if (i - 2 == CSWSEffectListHandler::IMMUNITY_TYPE_SLEEP)
+                else if (nId - 1 == CSWSEffectListHandler::IMMUNITY_TYPE_SLEEP)
                     nStrRef = FEEDBACK_IMMUNE_SLEEP;
-                else if (i - 2 == CSWSEffectListHandler::IMMUNITY_TYPE_CONFUSED)
+                else if (nId - 1 == CSWSEffectListHandler::IMMUNITY_TYPE_CONFUSED)
                     nStrRef = FEEDBACK_IMMUNE_CONFUSION;
-                else if (i - 2 == CSWSEffectListHandler::IMMUNITY_TYPE_CURSED)
+                else if (nId - 1 == CSWSEffectListHandler::IMMUNITY_TYPE_CURSED)
                     nStrRef = FEEDBACK_IMMUNE_CURSE;
-                else if (i - 2 == CSWSEffectListHandler::IMMUNITY_TYPE_DAZED)
+                else if (nId - 1 == CSWSEffectListHandler::IMMUNITY_TYPE_DAZED)
                     nStrRef = FEEDBACK_IMMUNE_DAZE;
-                else if (i - 2 == CSWSEffectListHandler::IMMUNITY_TYPE_KNOCKDOWN)
+                else if (nId - 1 == CSWSEffectListHandler::IMMUNITY_TYPE_KNOCKDOWN)
                     nStrRef = FEEDBACK_IMMUNE_KNOCKDOWN;
-                else if (i - 2 == CSWSEffectListHandler::IMMUNITY_TYPE_NEGATIVE_LEVEL)
+                else if (nId - 1 == CSWSEffectListHandler::IMMUNITY_TYPE_NEGATIVE_LEVEL)
                     nStrRef = FEEDBACK_IMMUNE_NEGATIVE_LEVELS;
-                else if (i - 2 == CSWSEffectListHandler::IMMUNITY_TYPE_CRITICAL_HITS)
+                else if (nId - 1 == CSWSEffectListHandler::IMMUNITY_TYPE_CRITICAL_HITS)
                     nStrRef = FEEDBACK_IMMUNE_CRITICAL_HITS;
-                else if (i - 2 == CSWSEffectListHandler::IMMUNITY_TYPE_DEATH_MAGIC)
+                else if (nId - 1 == CSWSEffectListHandler::IMMUNITY_TYPE_DEATH_MAGIC)
                     nStrRef = FEEDBACK_IMMUNE_DEATH;
 #if !KOTOR1
-                else if (i - 2 == CSWSEffectListHandler::IMMUNITY_TYPE_DROID_CONFUSED)
+                else if (nId - 1 == CSWSEffectListHandler::IMMUNITY_TYPE_DROID_CONFUSED)
                     nStrRef = FEEDBACK_IMMUNE_CONFUSION;
 #endif
                 else
@@ -3746,35 +3788,18 @@ int CSWSCreatureStats::GetEffectLinkImmunity(CGameEffect* pEffect)
     int nResult = 0;
     if (pEffect->m_pLinkedEffect1 != 0)
         nResult = GetEffectLinkImmunity(pEffect->m_pLinkedEffect1);
-    if (nResult != 0)
-        return nResult;
-    if (pEffect->m_pLinkedEffect2 != 0)
-        nResult = GetEffectLinkImmunity(pEffect->m_pLinkedEffect2);
+    CGameEffect* pLink2 = pEffect->m_pLinkedEffect2;
+    if (nResult == 0 && pLink2 != 0)
+        nResult = GetEffectLinkImmunity(pLink2);
     return nResult;
 }
 
 int CSWSCreatureStats::HasFeat(unsigned short nFeat)
 {
-    int64_t i;
 #if KOTOR1
 // K1: counts every match in each list instead of stopping at the first.
-    int nFound = 0;
-    int64_t nCount = m_feats.m_count;
-    if (nCount > 0) {
-        unsigned short* pFeat = m_feats.m_pArray;
-        for (i = 0; i < nCount; i++)
-            nFound += (pFeat[i] == nFeat);
-    }
-    if (nFound == 0) {
-        nCount = m_bonusFeats.m_count;
-        if (nCount > 0) {
-            unsigned short* pFeat = m_bonusFeats.m_pArray;
-            for (i = 0; i < nCount; i++)
-                nFound += (pFeat[i] == nFeat);
-        }
-        if (nFound == 0)
-            return 0;
-    }
+    if (!m_feats.Contains(nFeat) && !m_bonusFeats.Contains(nFeat))
+        return 0;
     return 1;
 #else
     if (!m_feats.ContainsFast(nFeat) && !m_bonusFeats.ContainsFast(nFeat))
@@ -4678,14 +4703,17 @@ void CSWSCreatureStats::ResetFeatRemainingUses()
 // The lookup twin of ResetFeatRemainingUses; HasFeat is emitted here.
 unsigned char CSWSCreatureStats::GetFeatRemainingUses(unsigned short nFeat)
 {
+    unsigned short i;
+    int bFound;
+    CFeatUseListEntry* pEntry;
     CSWFeat* pFeat = g_pRules->GetFeat(nFeat);
     if (pFeat == 0)
         return 0;
     if (!HasFeat(nFeat))
         return 0;
-    unsigned short i = 0;
-    int bFound = 0;
-    CFeatUseListEntry* pEntry = 0;
+    i = 0;
+    bFound = 0;
+    pEntry = 0;
     while (!bFound && i < m_featRemainingUses.m_count)
     {
         pEntry = m_featRemainingUses.m_pArray[i++];
@@ -4733,8 +4761,6 @@ unsigned char CSWSCreatureStats::GetIsClass(unsigned char nClass)
 }
 
 // Effective rank in one skill.
-// EFFECTIVE (K1 arm64): the inlined GetDEXMod(0) is the whole residual. The image branches on IsDebilitated with
-// one `m_nDEXMod` load per arm (`ldrsb` + min-0 / `ldrb`, tail duplicated); ours hoists the load and selects (`ccmp`/`csel`).
 char CSWSCreatureStats::GetSkillRank(unsigned char nSkill, CSWSObject* pObject, int a)
 {
     if (nSkill >= g_pRules->m_nNumSkills)
@@ -5198,11 +5224,11 @@ void CSWSCreatureStats::LevelDown(CSWLevelStats* pLevelStats)
     for (unsigned char i = 0; i < static_cast<unsigned short>(pLevelStats->m_featsGained.m_count); i++)
         RemoveFeat(pLevelStats->m_featsGained.m_pArray[i]);
 
-    for (i = 0; i < static_cast<unsigned char>(pLevelStats->m_spellsGained.m_count); i++)
-        RemoveKnownSpell(nClassPos, pLevelStats->m_spellsGained.m_pArray[i]);
+    for (i = 0; i < static_cast<unsigned char>(pLevelStats->m_spellsGained[0].m_count); i++)
+        RemoveKnownSpell(nClassPos, pLevelStats->m_spellsGained[0].m_pArray[i]);
 
-    for (i = 0; i < static_cast<unsigned char>(pLevelStats->m_spellsLost.m_count); i++)
-        AddKnownSpell(nClassPos, pLevelStats->m_spellsLost.m_pArray[i]);
+    for (i = 0; i < static_cast<unsigned char>(pLevelStats->m_spellsLost[0].m_count); i++)
+        AddKnownSpell(nClassPos, pLevelStats->m_spellsLost[0].m_pArray[i]);
 
     m_levelStats.Remove(pLevelStats);
     if (pLevelStats != 0)
@@ -5314,11 +5340,11 @@ void CSWSCreatureStats::LevelUp(CSWLevelStats* pLevelStats, int bAllowRecalc)
     for (unsigned char i = 0; i < static_cast<unsigned short>(pLevelStats->m_featsGained.m_count); i++)
         AddFeat(pLevelStats->m_featsGained.m_pArray[i]);
 
-    for (int i = 0; i < static_cast<unsigned char>(pLevelStats->m_spellsLost.m_count); i++)
-        RemoveKnownSpell(nClassPos, pLevelStats->m_spellsLost.m_pArray[i]);
+    for (int i = 0; i < static_cast<unsigned char>(pLevelStats->m_spellsLost[0].m_count); i++)
+        RemoveKnownSpell(nClassPos, pLevelStats->m_spellsLost[0].m_pArray[i]);
 
-    for (int i = 0; i < static_cast<unsigned char>(pLevelStats->m_spellsGained.m_count); i++)
-        AddKnownSpell(nClassPos, pLevelStats->m_spellsGained.m_pArray[i]);
+    for (int i = 0; i < static_cast<unsigned char>(pLevelStats->m_spellsGained[0].m_count); i++)
+        AddKnownSpell(nClassPos, pLevelStats->m_spellsGained[0].m_pArray[i]);
 
     m_pOwner->SetCurrentHitPoints(m_pOwner->GetMaxHitPoints(1));
     m_nCurrentForcePoints += static_cast<unsigned short>(m_pOwner->GetMaxForcePoints() - nOldMaxForcePoints);
@@ -5344,9 +5370,8 @@ unsigned char CSWSCreatureStats::GetPotentialLevel()
 unsigned char CSWSCreatureStats::GetEffectiveCRForPotentialLevel()
 {
     int i;
+    unsigned char nExtraLevels = 0;
     unsigned char nLevel = GetLevel(0);
-    int nExtraLevels = 0;
-    int nResult = nLevel;
     if (m_bIsPC == 1)
     {
         unsigned int nNeeded = static_cast<unsigned int>(g_pRules->m_aExpTable[nLevel]);
@@ -5359,22 +5384,26 @@ unsigned char CSWSCreatureStats::GetEffectiveCRForPotentialLevel()
         }
         if (g_pRules != 0)
         {
-            nResult = 0;
+            nLevel = 0;
             for (i = 0; i < m_numClasses; i++)
             {
                 CSWClass* pClass = g_pRules->GetClass(GetClass(static_cast<unsigned char>(i)));
+                int bClass = pClass != 0;
                 unsigned char nCR = GetClassLevel(static_cast<unsigned char>(i), 0);
 #if KOTOR1
-                if (pClass != 0 && static_cast<unsigned char>(nCR - 2) < 19)
+                if (bClass == 0 || static_cast<unsigned char>(nCR - 2) >= 19)
 #else
-                if (pClass != 0 && static_cast<unsigned char>(nCR - 2) < 49)
+                if (bClass == 0 || static_cast<unsigned char>(nCR - 2) >= 49)
 #endif
+                {
+                }
+                else
                     nCR = pClass->m_anEffCRByLevel[nCR];
-                nResult += nCR;
+                nLevel += nCR;
             }
         }
     }
-    return static_cast<unsigned char>(nExtraLevels + nResult);
+    return static_cast<unsigned char>(nExtraLevels + nLevel);
 }
 
 // The per-field-bitmask snapshot writer for the server-to-client last-update object.
@@ -5437,11 +5466,11 @@ void CSWSCreatureStats::UpdateLastStatsObject(uint64_ll_t nUpdateFields,
     {
         pUpdate->m_objectId = m_pOwner->m_objectId;
         pUpdate->m_feats.m_count = 0;
-        for (int i = 0; i < static_cast<unsigned short>(m_feats.m_count); i++)
-            pUpdate->m_feats.Add(GetFeat(static_cast<unsigned short>(i)));
+        for (int64_t i = 0; i < static_cast<unsigned short>(m_feats.m_count); i++)
+            pUpdate->m_feats.Add(m_feats.m_count <= static_cast<int>(i) ? 0xffff : m_feats.m_pArray[i]);
         pUpdate->m_bonusFeats.m_count = 0;
-        for (int i = 0; i < static_cast<unsigned short>(m_bonusFeats.m_count); i++)
-            pUpdate->m_bonusFeats.Add(GetBonusFeat(static_cast<unsigned short>(i)));
+        for (int64_t i = 0; i < static_cast<unsigned short>(m_bonusFeats.m_count); i++)
+            pUpdate->m_bonusFeats.Add(m_bonusFeats.m_count <= static_cast<int>(i) ? 0xffff : m_bonusFeats.m_pArray[i]);
     }
 }
 
@@ -6135,15 +6164,16 @@ int CSWSCreatureStats::CheckInclusionMatch(int a1, int a2, int a3)
 {
     int nExclusion = 0;
     int nMatch;
-    if (a1 == 1)
-        nMatch = (g_pRules->m_p2DArrays->m_pFeat->GetINTEntry(a2, CExoString("Exclusion"),
-                                                              &nExclusion) == 0);
-    else if (a1 == 0)
-        nMatch = (g_pRules->m_p2DArrays->m_pSpells->GetINTEntry(a2, CExoString("Exclusion"),
-                                                                &nExclusion) == 0);
+    if (a1 == 1) {
+        nMatch = (g_pRules->m_p2DArrays->m_pFeat->GetINTEntry(a2, CExoString("Exclusion"), &nExclusion) == 0);
+        return nMatch | (nExclusion == 0) | ((nExclusion | a3) == 0);
+    }
+    else if (a1 == 0) {
+        nMatch = (g_pRules->m_p2DArrays->m_pSpells->GetINTEntry(a2, CExoString("Exclusion"), &nExclusion) == 0);
+        return nMatch | (nExclusion == 0) | ((nExclusion | a3) == 0);
+    }
     else
         return 1;
-    return nMatch | (nExclusion == 0) | ((nExclusion | a3) == 0);
 }
 
 // Affordability test for one casting of the spell by the class slot.
@@ -6178,18 +6208,23 @@ unsigned char CSWSCreatureStats::GetSpellUsesLeft(unsigned int nSpellId, unsigne
             break;
         }
     }
-    int nPct = 0;
-    switch (nForceBodyLevel) {
-    case CSWSEffectListHandler::FORCE_BODY_LEVEL_NONE:
-        return static_cast<unsigned int>(nCost) <= static_cast<unsigned int>(static_cast<short>(m_nCurrentForcePoints + m_nTemporaryForcePoints));
-    case CSWSEffectListHandler::FORCE_BODY_LEVEL_BASIC:    nPct = 50; break;
-    case CSWSEffectListHandler::FORCE_BODY_LEVEL_IMPROVED: nPct = 40; break;
-    case CSWSEffectListHandler::FORCE_BODY_LEVEL_MASTER:   nPct = 30; break;
+    unsigned char bResult = 0;
+    if (nForceBodyLevel == CSWSEffectListHandler::FORCE_BODY_LEVEL_NONE) {
+        if (static_cast<unsigned int>(nCost) <= static_cast<unsigned int>(static_cast<short>(m_nCurrentForcePoints + m_nTemporaryForcePoints)))
+            bResult = 1;
     }
-    nPct = nPct * nCost / 100;
-    if (static_cast<unsigned int>(nCost - nPct) <= static_cast<unsigned int>(static_cast<short>(m_nCurrentForcePoints + m_nTemporaryForcePoints)))
-        return nPct < static_cast<short>(m_pOwner->GetCurrentHitPoints(0));
-    return 0;
+    else {
+        int nPct = 0;
+        switch (nForceBodyLevel) {
+        case CSWSEffectListHandler::FORCE_BODY_LEVEL_BASIC:    nPct = 50; break;
+        case CSWSEffectListHandler::FORCE_BODY_LEVEL_IMPROVED: nPct = 40; break;
+        case CSWSEffectListHandler::FORCE_BODY_LEVEL_MASTER:   nPct = 30; break;
+        }
+        nPct = nPct * nCost / 100;
+        if (static_cast<unsigned int>(nCost - nPct) <= static_cast<unsigned int>(static_cast<short>(m_nCurrentForcePoints + m_nTemporaryForcePoints)))
+            bResult = nPct < static_cast<short>(m_pOwner->GetCurrentHitPoints(0));
+    }
+    return bResult;
 #endif
 }
 
@@ -6213,16 +6248,23 @@ int CSWSCreatureStats::HasSpell(unsigned char nSpellLevel, unsigned int nSpellId
         return nCost <= static_cast<short>(m_nCurrentForcePoints + m_nTemporaryForcePoints);
     }
 #else
+    CSWSpell* pSpell;
+    int nForceRating;
+    CSWSArea* pArea;
+    int nForceBodyLevel;
+    CSWSCreature* pOwner;
+    int nCost;
+    int nPct;
     if (a != 0) {
         if (nFound == 0)
             return 0;
-        CSWSpell* pSpell = g_pRules->GetSpell(nSpellId);
-        int nForceRating = 0;
-        CSWSArea* pArea = static_cast<CSWSArea*>(m_pOwner->GetArea());
+        pSpell = g_pRules->GetSpell(nSpellId);
+        nForceRating = 0;
+        pArea = static_cast<CSWSArea*>(m_pOwner->GetArea());
         if (pArea != 0)
             nForceRating = pArea->GetRoomForceRating(m_pOwner->m_position);
-        int nForceBodyLevel = CSWSEffectListHandler::FORCE_BODY_LEVEL_NONE;
-        CSWSCreature* pOwner = m_pOwner;
+        nForceBodyLevel = CSWSEffectListHandler::FORCE_BODY_LEVEL_NONE;
+        pOwner = m_pOwner;
         for (k = 0; k < pOwner->m_effects.m_count; k++) {
             CGameEffect* pEffect = pOwner->m_effects.m_pArray[k];
             if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_FORCE_BODY) {
@@ -6231,24 +6273,28 @@ int CSWSCreatureStats::HasSpell(unsigned char nSpellLevel, unsigned int nSpellId
             }
         }
         if (nForceBodyLevel == CSWSEffectListHandler::FORCE_BODY_LEVEL_NONE) {
-            int nCost = pSpell->GetAdjustedForcePoints(m_nAlignment, m_pOwner->m_bInParty,
-                                                       nForceRating, m_pOwner->m_stanceId,
-                                                       m_nCHAMod);
-            return nCost <= static_cast<short>(m_nCurrentForcePoints + m_nTemporaryForcePoints);
+            nCost = pSpell->GetAdjustedForcePoints(m_nAlignment, m_pOwner->m_bInParty,
+                                                   nForceRating, m_pOwner->m_stanceId,
+                                                   m_nCHAMod);
+            nFound = 0;
+            if (nCost <= static_cast<short>(m_nCurrentForcePoints + m_nTemporaryForcePoints))
+                nFound = 1;
         }
-        int nCost = pSpell->GetAdjustedForcePoints(m_nAlignment, m_pOwner->m_bInParty,
+        else {
+            nCost = pSpell->GetAdjustedForcePoints(m_nAlignment, m_pOwner->m_bInParty,
                                                    nForceRating, m_pOwner->m_stanceId,
                                                    m_pOwner->m_pStats->m_nCHAMod);
-        int nPct = 0;
-        switch (nForceBodyLevel) {
-        case CSWSEffectListHandler::FORCE_BODY_LEVEL_BASIC:    nPct = 50; break;
-        case CSWSEffectListHandler::FORCE_BODY_LEVEL_IMPROVED: nPct = 40; break;
-        case CSWSEffectListHandler::FORCE_BODY_LEVEL_MASTER:   nPct = 30; break;
+            nPct = 0;
+            switch (nForceBodyLevel) {
+            case CSWSEffectListHandler::FORCE_BODY_LEVEL_BASIC:    nPct = 50; break;
+            case CSWSEffectListHandler::FORCE_BODY_LEVEL_IMPROVED: nPct = 40; break;
+            case CSWSEffectListHandler::FORCE_BODY_LEVEL_MASTER:   nPct = 30; break;
+            }
+            nPct = nPct * nCost / 100;
+            if (nPct > static_cast<short>(m_nCurrentForcePoints + m_nTemporaryForcePoints))
+                return 0;
+            nFound = static_cast<short>(m_pOwner->GetCurrentHitPoints(0)) - nPct > 1;
         }
-        nPct = nPct * nCost / 100;
-        if (nPct > static_cast<short>(m_nCurrentForcePoints + m_nTemporaryForcePoints))
-            return 0;
-        return static_cast<short>(m_pOwner->GetCurrentHitPoints(0)) - nPct > 1;
     }
 #endif
     return nFound;
@@ -6273,9 +6319,7 @@ int CSWSCreatureStats::FeatRequirementsMet(unsigned short nFeat,
     if (nGrantLevel != GRANT_LEVEL_NEVER && GetLevel(0) < nGrantLevel)
         return 0;
 #else
-    int nLevel = GetLevel(0);
-    if (bLevelUp)
-        nLevel++;
+    int nLevel = bLevelUp ? GetLevel(0) + 1 : GetLevel(0);
     CSWFeat* pFeat = g_pRules->GetFeat(nFeat);
     if (pFeat == 0)
         return 0;
@@ -6286,13 +6330,13 @@ int CSWSCreatureStats::FeatRequirementsMet(unsigned short nFeat,
 #endif
     if (pFeat->m_nMinSpellLvl != 0) {
         int bFound = 0;
-        for (int64_t i = 0; !bFound; i++) {
+        for (unsigned char i = 0; !bFound; i++) {
             if (i >= m_numClasses)
                 return 0;
             unsigned char nClassId = m_classInfo[i].m_class;
             CSWClass* pClass = &g_pRules->m_paClasses[nClassId];
             if (pClass->m_bSpellCaster != 0)
-                bFound = pClass->GetSpellsKnownPerLevel(GetClassLevel(static_cast<unsigned char>(i), 0), pFeat->m_nMinSpellLvl,
+                bFound = pClass->GetSpellsKnownPerLevel(GetClassLevel(i, 0), pFeat->m_nMinSpellLvl,
                                                         nClassId, m_nRace, m_nCHABase) != 0;
         }
     }
@@ -6324,7 +6368,10 @@ int CSWSCreatureStats::CanChooseFeat(unsigned short nFeat, unsigned char nNormal
                                      CExoArrayList<unsigned short>* pChosenFeats, int bLevelUp)
 #endif
 {
-    int64_t i;
+    int i;
+    int bNormal = 0;
+    int bBonus = 0;
+    unsigned char nBonusRem = nBonusLeft;
 #if !KOTOR1
     if (nFeat == FEAT_COMPLEX_UNARMED_ANIMS || nFeat == FEAT_MINE_IMMUNITY)
         return 0;
@@ -6340,13 +6387,10 @@ int CSWSCreatureStats::CanChooseFeat(unsigned short nFeat, unsigned char nNormal
     if (m_pOwner->m_sTag.CompareNoCase("kreia") != 0 && pFeat->m_nKreiaGrantLevel == GRANT_LEVEL_NEVER)
         return 0;
 #endif
-    if ((m_feats.m_count & 0xffff) != 0)
+    for (unsigned short i = 0; i < GetNumFeats(); i++)
     {
-        for (i = 0; i < static_cast<unsigned short>(m_feats.m_count); i++)
-        {
-            if (GetFeat(static_cast<unsigned short>(i)) == nFeat)
-                return 0;
-        }
+        if (GetFeat(i) == nFeat)
+            return 0;
     }
     for (unsigned short i = 0; i < pChosenFeats->m_count; i++)
     {
@@ -6361,73 +6405,58 @@ int CSWSCreatureStats::CanChooseFeat(unsigned short nFeat, unsigned char nNormal
         return 0;
 #endif
 
-    int bNormal;
-    int bBonus;
     SetNormalBonusFlags(nFeat, bNormal, bBonus);
     if ((bNormal | bBonus) == 0)
         return 0;
 
     CExoArrayList<int> aChosen;
     aChosen.SetSize(pChosenFeats->m_count);
-    for (int i = 0; i < pChosenFeats->m_count; i++)
+    for (i = 0; i < pChosenFeats->m_count; i++)
         aChosen.m_pArray[i] = 0;
-    for (unsigned short i = 0; i < pChosenFeats->m_count; i++)
-    {
+
+    for (unsigned short i = 0; i < pChosenFeats->m_count; i++) {
         SetNormalBonusFlags(pChosenFeats->m_pArray[i], bNormal, bBonus);
-        if (bBonus != 0)
-        {
-            if (bNormal == 0 && nBonusLeft != 0)
-            {
-                nBonusLeft--;
-                aChosen.m_pArray[i] = 1;
-            }
-        }
-        else if (bNormal != 0)
-        {
+        if (bNormal && !bBonus) {
             if (nNormalLeft == 0)
                 return 0;
-            nNormalLeft--;
             aChosen.m_pArray[i] = 1;
+            nNormalLeft--;
+        }
+        if (nBonusRem && !bNormal && bBonus) {
+            aChosen.m_pArray[i] = 1;
+            nBonusRem--;
         }
     }
 
     int bCanChoose = 0;
     SetNormalBonusFlags(nFeat, bNormal, bBonus);
-    if (bBonus != 0)
-    {
-        if (bNormal == 0)
-        {
-            if (nBonusLeft == 0)
-                return 0;
-            nBonusLeft--;
-            bCanChoose = 1;
-        }
-    }
-    else if (bNormal != 0)
-    {
+    if (bNormal && !bBonus) {
         if (nNormalLeft == 0)
             return 0;
         nNormalLeft--;
         bCanChoose = 1;
     }
+    if (!bNormal && bBonus) {
+        if (nBonusRem == 0)
+            return 0;
+        nBonusRem--;
+        bCanChoose = 1;
+    }
 
-    for (unsigned short i = 0; i < pChosenFeats->m_count; i++)
-    {
-        if (aChosen.m_pArray[i] == 0)
-        {
+    for (unsigned short i = 0; i < pChosenFeats->m_count; i++) {
+        if (aChosen.m_pArray[i] == 0) {
             if (nNormalLeft != 0)
                 nNormalLeft--;
-            else if (nBonusLeft == 0)
+            else if (nBonusRem == 0)
                 return 0;
-            else
-            {
+            else {
+                nBonusRem--;
                 nNormalLeft = 0;
-                nBonusLeft--;
             }
         }
     }
-    bCanChoose |= (nBonusLeft != 0 || nNormalLeft != 0);
-    return bCanChoose;
+
+    return bCanChoose || nBonusRem || nNormalLeft;
 }
 
 // Whether the creature may pick the spell.
@@ -6542,25 +6571,25 @@ int CSWSCreatureStats::FeatAcquired(unsigned short nFeat, CExoArrayList<unsigned
 // Checks a feat's prerequisites, the AND-required feats and then the OR list.
 int CSWSCreatureStats::HasFeatPrereq(CSWFeat* pFeat, CExoArrayList<unsigned short>* pChosenFeats)
 {
-    if (pFeat->m_nPrereqFeat1 != 0xffff && !FeatAcquired(pFeat->m_nPrereqFeat1, pChosenFeats))
+    unsigned short nPrereq1 = pFeat->m_nPrereqFeat1;
+    if (nPrereq1 != 0xffff && !FeatAcquired(nPrereq1, pChosenFeats))
         return 0;
-    if (pFeat->m_nPrereqFeat2 != 0xffff && !FeatAcquired(pFeat->m_nPrereqFeat2, pChosenFeats))
+
+    unsigned short nPrereq2 = pFeat->m_nPrereqFeat2;
+    if (nPrereq2 != 0xffff && !FeatAcquired(nPrereq2, pChosenFeats))
         return 0;
-    int bFound = 0;
-    int bSeenAny = 0;
-    int64_t i;
-    for (i = 0; i < 5 && !bFound; i++) {
-        unsigned short nOrFeat = pFeat->m_anOrReqFeat[i];
-        if (nOrFeat != 0xffff) {
-            bSeenAny = 1;
-            bFound = FeatAcquired(nOrFeat, pChosenFeats);
+
+    int bAnyOrReq = 0;
+    int bMatched = 0;
+    for (int slot = 0; !bMatched && slot < 5; slot++) {
+        unsigned short nOrReq = pFeat->m_anOrReqFeat[slot];
+        if (nOrReq != 0xffff) {
+            bAnyOrReq = 1;
+            if (FeatAcquired(nOrReq, pChosenFeats))
+                bMatched = 1;
         }
     }
-#if KOTOR1
-    return bFound || !bSeenAny;
-#else
-    return !bSeenAny || bFound;
-#endif
+    return !bAnyOrReq || bMatched;
 }
 
 // Server-side auto level-up while the banked XP reaches the next requirement.
@@ -6705,7 +6734,7 @@ void CSWSCreatureStats::AutoLevelup(int a)
                     unsigned short nSpell =
                         static_cast<unsigned short>(pClass->GetRecommendedSpell(m_nAlignment > 40, nSpellOrder));
                     if (CanChooseSpell(nSpell, static_cast<unsigned char>(nSpellsLeft), &lstSpells, 1)) {
-                        pLevelStats->m_spellsGained.Add(nSpell);
+                        pLevelStats->m_spellsGained[0].Add(nSpell);
                         lstSpells.Add(nSpell);
                         nSpellsLeft--;
                     }
@@ -6984,7 +7013,7 @@ void CSWSCreatureStats::AutoLevelup(int a)
                 default:
                     continue;
                 }
-                pLevelStats->m_spellsGained.Add(nPower);
+                pLevelStats->m_spellsGained[0].Add(nPower);
                 lstSpells.Add(nPower);
                 nSpellsKnown++;
             }
@@ -6995,7 +7024,7 @@ void CSWSCreatureStats::AutoLevelup(int a)
                     unsigned short nSpell =
                         static_cast<unsigned short>(pClass->GetRecommendedSpell(m_nAlignment > 40, nSpellOrder));
                     if (CanChooseSpell(nSpell, nSpellsKnown, &lstSpells, 1)) {
-                        pLevelStats->m_spellsGained.Add(nSpell);
+                        pLevelStats->m_spellsGained[0].Add(nSpell);
                         lstSpells.Add(nSpell);
                         nSpellsLeft--;
                     }
@@ -7029,9 +7058,14 @@ void CSWSCreatureStats::AutoLevelup(int a)
 }
 #endif
 
+static inline void a30SetSoundSetFile(CSWSCreature* p, unsigned short n) { p->m_nSoundSetFile = n; }
+#if !KOTOR1
+static inline void a30SetStance(CSWSCreature* p, int n) { p->m_stanceId = n; }
+#endif
+static inline void a30SetCurFP(CSWSCreatureStats* p, unsigned short n) { p->m_nCurrentForcePoints = n; }
+static inline void a30SetPrimaryRange(CSWSCreature* p, float f) { p->m_fPerceptionPrimaryRange = f; }
+static inline void a30SetSecondaryRange(CSWSCreature* p, float f) { p->m_fPerceptionSecondaryRange = f; }
 // Reads the stats block out of the GFF.
-// PARKED (K2 armv7): the orig's frame is 0x104 (ours 0xdc): it keeps more nested CResLists in their own slots, in an
-// order no hoist reaches (PARKED v2700).
 int64_t CSWSCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct,
                                          CSWSCreatureAppearanceInfo* pAppearance)
 {
@@ -7045,10 +7079,13 @@ int64_t CSWSCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct,
     int nClampedAlignment;
 #endif
     unsigned char nHead;
-    float fRange;
     CResList classList;
-    unsigned char nCount;
+    CResList skillList;
+    CResList featList;
+    CResList knownList;
     CResList lvlStatList;
+    CResList perceptionList;
+    unsigned char nCount;
     unsigned short nNewForcePoints;
     short nMaxHitPoints;
 
@@ -7075,7 +7112,7 @@ int64_t CSWSCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct,
 
     m_bIsPC = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("IsPC"), success, static_cast<unsigned char>(m_bIsPC));
     SetTag(pGFF->ReadFieldCExoString(pStruct, const_cast<char*>("Tag"), success, m_pOwner->m_sTag));
-    SetDialog(pGFF->ReadFieldCResRef(pStruct, const_cast<char*>("Conversation"), success, m_conversation));
+    SetDialog(pGFF->ReadFieldCResRef(pStruct, const_cast<char*>("Conversation"), success, GetConversation()));
     m_nInterruptable = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("Interruptable"), success, static_cast<unsigned char>(m_nInterruptable));
     m_nAge = pGFF->ReadFieldINT(pStruct, const_cast<char*>("Age"), success, m_nAge);
 
@@ -7105,8 +7142,7 @@ int64_t CSWSCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct,
     SetCHABase(pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("Cha"), success, m_nCHABase));
 
     m_nACNaturalBase = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("NaturalAC"), success, m_nACNaturalBase);
-    m_pOwner->m_nSoundSetFile =
-        pGFF->ReadFieldWORD(pStruct, const_cast<char*>("SoundSetFile"), success, m_pOwner->m_nSoundSetFile);
+    a30SetSoundSetFile(m_pOwner, pGFF->ReadFieldWORD(pStruct, const_cast<char*>("SoundSetFile"), success, m_pOwner->m_nSoundSetFile));
 
     if (m_pOwner->m_bInParty == 0) {
         m_pOwner->SetGold(pGFF->ReadFieldDWORD(pStruct, const_cast<char*>("Gold"), success, m_pOwner->GetGold()));
@@ -7159,11 +7195,9 @@ int64_t CSWSCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct,
     if (nPortraitId >= CSWSObject::PORTRAIT_ID_CUSTOM) {
         // Calls SetPortraitId in both arms.
         m_pOwner->SetPortraitId(nPortraitId);
-        CResRef portrait = pGFF->ReadFieldCResRef(pStruct, const_cast<char*>("Portrait"), success, m_portrait);
-        SetPortrait(portrait);
+        SetPortrait(pGFF->ReadFieldCResRef(pStruct, const_cast<char*>("Portrait"), success, GetPortrait()));
         // The copy's resref string is fetched and discarded.
-        CResRef portraitCopy = m_portrait;
-        portraitCopy.GetResRefStr();
+        GetPortrait().GetResRefStr();
     } else {
         m_pOwner->SetPortraitId(nPortraitId);
     }
@@ -7186,8 +7220,7 @@ int64_t CSWSCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct,
     m_nBaseNPCAlignment = static_cast<short>(nClampedAlignment);
 
     m_nFuryDamageBonus = pGFF->ReadFieldCHAR(pStruct, const_cast<char*>("FuryDamageBonus"), success, -1);
-    CSWSCreature* pOwner = m_pOwner;
-    pOwner->m_stanceId = pGFF->ReadFieldDWORD(pStruct, const_cast<char*>("CurrentForm"), success, 0);
+    a30SetStance(m_pOwner, pGFF->ReadFieldDWORD(pStruct, const_cast<char*>("CurrentForm"), success, 0));
 #endif
 
     m_nColorSkin = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("Color_Skin"), success, m_nColorSkin);
@@ -7218,6 +7251,8 @@ int64_t CSWSCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct,
     m_aiState = static_cast<unsigned short>(pGFF->ReadFieldINT(pStruct, const_cast<char*>("AIState"), success, m_aiState));
     m_pOwner->SetBodyBag(pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("BodyBag"), success, m_pOwner->m_bBodyBag));
 
+    {
+    float fRange;
     if (m_bIsPC == 0) {
         unsigned char nPerceptionRange = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("PerceptionRange"), success, RANGES_ROW_PERCEPTION_DEFAULT);
         switch (nPerceptionRange) {
@@ -7228,7 +7263,7 @@ int64_t CSWSCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct,
                 return STRREF_INVALID_VISIBILITY_RANGE;
             if (!g_pRules->m_p2DArrays->m_pRanges->GetFLOATEntry(nPerceptionDist, CExoString(const_cast<char*>("PrimaryRange")), &fRange))
                 return STRREF_INVALID_VISIBILITY_RANGE;
-            m_pOwner->m_fPerceptionPrimaryRange = fRange;
+            a30SetPrimaryRange(m_pOwner, fRange);
             if (!g_pRules->m_p2DArrays->m_pRanges->GetFLOATEntry(nPerceptionDist, CExoString(const_cast<char*>("SecondaryRange")), &fRange))
                 return STRREF_INVALID_VISIBILITY_RANGE;
             break;
@@ -7238,17 +7273,18 @@ int64_t CSWSCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct,
         default:
             if (!g_pRules->m_p2DArrays->m_pRanges->GetFLOATEntry(nPerceptionRange, CExoString(const_cast<char*>("PrimaryRange")), &fRange))
                 return STRREF_INVALID_VISIBILITY_RANGE;
-            m_pOwner->m_fPerceptionPrimaryRange = fRange;
+            a30SetPrimaryRange(m_pOwner, fRange);
             if (!g_pRules->m_p2DArrays->m_pRanges->GetFLOATEntry(nPerceptionRange, CExoString(const_cast<char*>("SecondaryRange")), &fRange))
                 return STRREF_INVALID_VISIBILITY_RANGE;
             break;
         }
     } else {
         g_pRules->m_p2DArrays->m_pRanges->GetFLOATEntry(RANGES_ROW_PERCEPTION_PLAYER, CExoString(const_cast<char*>("PrimaryRange")), &fRange);
-        m_pOwner->m_fPerceptionPrimaryRange = fRange;
+        a30SetPrimaryRange(m_pOwner, fRange);
         g_pRules->m_p2DArrays->m_pRanges->GetFLOATEntry(RANGES_ROW_PERCEPTION_PLAYER, CExoString(const_cast<char*>("SecondaryRange")), &fRange);
     }
-    m_pOwner->m_fPerceptionSecondaryRange = fRange;
+    a30SetSecondaryRange(m_pOwner, fRange);
+    }
 
     if (pGFF->GetList(&classList, pStruct, const_cast<char*>("ClassList"))) {
         if (pGFF->GetListCount(&classList) == 0)
@@ -7257,7 +7293,7 @@ int64_t CSWSCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct,
         m_numClasses = nCount;
         if (m_numClasses > 2)
             m_numClasses = 2;
-        int64_t i;
+        unsigned char i;
         for (i = 0; i < m_numClasses; i++) {
             CResStruct classElem;
             if (pGFF->GetListElement(&classElem, &classList, static_cast<unsigned int>(i))) {
@@ -7270,7 +7306,7 @@ int64_t CSWSCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct,
                     if (i < m_numClasses)
                         m_classInfo[i].m_class = static_cast<unsigned char>(nClass);
                 }
-                if (i < m_numClasses && m_classInfo[i].m_class != CLASS_TYPE_INVALID) {
+                if (GetClass(static_cast<unsigned char>(i)) != CLASS_TYPE_INVALID) {
                     unsigned short nLevel = pGFF->ReadFieldSHORT(
                         &classElem, const_cast<char*>("ClassLevel"), success,
                         GetClassLevel(static_cast<unsigned char>(i), 0));
@@ -7285,7 +7321,6 @@ int64_t CSWSCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct,
                             unsigned char nLeft;
                             while (true) {
                                 unsigned int nSpellCount = pGFF->GetListCount(&spellsPerDayList);
-                                j = j & 0xff;
                                 if (nSpellCount <= j)
                                     break;
                                 pGFF->GetListElement(&spdElem, &spellsPerDayList, j);
@@ -7306,31 +7341,20 @@ int64_t CSWSCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct,
         if (m_numClasses >= 3 && m_classInfo[2].m_class == CLASS_TYPE_INVALID)
             m_numClasses = 2;
 #endif
-        if (m_numClasses >= 2) {
-            if (m_classInfo[1].m_class == CLASS_TYPE_INVALID) {
-                m_numClasses = 1;
-            } else {
-                if (m_classInfo[0].m_class == m_classInfo[1].m_class)
-                    return STRREF_INVALID_CLASS;
-#ifndef K2_FIX_ENGINE_BUGS
-                if (m_numClasses >= 3 && (m_classInfo[0].m_class == m_classInfo[2].m_class ||
-                                          m_classInfo[1].m_class == m_classInfo[2].m_class))
-                    return STRREF_INVALID_CLASS;
-#endif
-            }
-        }
+        if (m_numClasses >= 2 && m_classInfo[1].m_class == CLASS_TYPE_INVALID)
+            m_numClasses = 1;
     } else {
         if (m_numClasses == 0 || m_classInfo[0].m_level == 0)
             return STRREF_INVALID_CLASS_LEVEL;
-        if (m_numClasses >= 2) {
-            if (m_classInfo[0].m_class == m_classInfo[1].m_class)
-                return STRREF_INVALID_CLASS;
+    }
+    if (m_numClasses >= 2) {
+        if (m_classInfo[0].m_class == m_classInfo[1].m_class)
+            return STRREF_INVALID_CLASS;
 #ifndef K2_FIX_ENGINE_BUGS
-            if (m_numClasses >= 3 && (m_classInfo[0].m_class == m_classInfo[2].m_class ||
-                                      m_classInfo[1].m_class == m_classInfo[2].m_class))
-                return STRREF_INVALID_CLASS;
+        if (m_numClasses >= 3 && (m_classInfo[0].m_class == m_classInfo[2].m_class ||
+                                  m_classInfo[1].m_class == m_classInfo[2].m_class))
+            return STRREF_INVALID_CLASS;
 #endif
-        }
     }
 
     m_nWillSaveBonus = static_cast<signed char>(pGFF->ReadFieldSHORT(pStruct, const_cast<char*>("willbonus"), success, m_nWillSaveBonus));
@@ -7342,8 +7366,6 @@ int64_t CSWSCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct,
         for (int64_t n = 0; n < GetLevel(0); n++) {
             CSWLevelStats* pLvlStats;
             CResStruct lvlElem;
-            CResList skillList;
-            CResList featList;
             if (n == 0) {
                 pLvlStats = GetLevelStats(0);
             } else {
@@ -7362,17 +7384,15 @@ int64_t CSWSCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct,
 
                 {
                     CExoString label;
-                    CResList gainedList;
-                    CResList lostList;
                     label.Format(const_cast<char*>("%s%d"), const_cast<char*>("KnownList"), 0);
-                    if (pGFF->GetList(&gainedList, &lvlElem, static_cast<char*>(label.CStr()))) {
+                    if (pGFF->GetList(&knownList, &lvlElem, static_cast<char*>(label.CStr()))) {
                         unsigned short j = 0;
                         while (true) {
-                            unsigned int nSpellCount = pGFF->GetListCount(&gainedList);
+                            unsigned int nSpellCount = pGFF->GetListCount(&knownList);
                             if (nSpellCount <= j)
                                 break;
                             CResStruct spellElem;
-                            if (pGFF->GetListElement(&spellElem, &gainedList, j)) {
+                            if (pGFF->GetListElement(&spellElem, &knownList, j)) {
                                 unsigned short nSpell =
                                     pGFF->ReadFieldWORD(&spellElem, const_cast<char*>("Spell"), success, 0xffff);
                                 pLvlStats->AddAddedKnownSpell(0, nSpell);
@@ -7381,14 +7401,14 @@ int64_t CSWSCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct,
                         }
                     }
                     label.Format(const_cast<char*>("%s%d"), const_cast<char*>("KnownRemoveList"), 0);
-                    if (pGFF->GetList(&lostList, &lvlElem, static_cast<char*>(label.CStr()))) {
+                    if (pGFF->GetList(&knownList, &lvlElem, static_cast<char*>(label.CStr()))) {
                         unsigned short j = 0;
                         while (true) {
-                            unsigned int nSpellCount = pGFF->GetListCount(&lostList);
+                            unsigned int nSpellCount = pGFF->GetListCount(&knownList);
                             if (nSpellCount <= j)
                                 break;
                             CResStruct spellElem;
-                            if (pGFF->GetListElement(&spellElem, &lostList, j)) {
+                            if (pGFF->GetListElement(&spellElem, &knownList, j)) {
                                 unsigned short nSpell =
                                     pGFF->ReadFieldWORD(&spellElem, const_cast<char*>("Spell"), success, 0xffff);
                                 pLvlStats->AddRemovedKnownSpell(0, nSpell);
@@ -7461,14 +7481,14 @@ int64_t CSWSCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct,
         else
             m_pOwner->SetCurrentHitPoints(nCurHitPoints + m_nCONMod * GetLevel(0));
         if (nCurForce + GetNPCForceModifier() * GetLevel(0) < GetLevel(0))
-            m_pOwner->m_pStats->m_nCurrentForcePoints = GetLevel(0);
+            a30SetCurFP(m_pOwner->m_pStats, GetLevel(0));
         else
-            m_pOwner->m_pStats->m_nCurrentForcePoints = nCurForce + GetNPCForceModifier() * GetLevel(0);
+            a30SetCurFP(m_pOwner->m_pStats, nCurForce + GetNPCForceModifier() * GetLevel(0));
         if (nHitPoints > nCurHitPoints) {
             if (nHitPoints + m_nCONMod * GetLevel(0) > GetLevel(0))
                 m_pOwner->SetCurrentHitPoints(nCurHitPoints + m_nCONMod * GetLevel(0));
             else
-                m_pOwner->SetCurrentHitPoints((nCurHitPoints - nHitPoints) + GetLevel(0));
+                m_pOwner->SetCurrentHitPoints(GetLevel(0) - (nHitPoints - nCurHitPoints));
         } else {
             if (nHitPoints + m_nCONMod * GetLevel(0) > GetLevel(0))
                 m_pOwner->SetCurrentHitPoints(nCurHitPoints + m_nCONMod * GetLevel(0));
@@ -7493,17 +7513,17 @@ int64_t CSWSCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct,
     } else {
         nMaxHitPoints = m_pOwner->GetMaxHitPoints(1);
         m_pOwner->SetCurrentHitPoints(
-            static_cast<short>((nMaxHitPoints + nCurHitPoints) - static_cast<unsigned short>(m_pOwner->m_hitPoints)));
+            static_cast<short>(static_cast<short>(nMaxHitPoints + nCurHitPoints) - static_cast<short>(m_pOwner->m_hitPoints)));
         nNewForcePoints = static_cast<unsigned short>((m_pOwner->GetMaxForcePoints() + nCurForce) - m_pOwner->m_pStats->m_nBaseForcePoints);
     }
     m_nCurrentForcePoints = nNewForcePoints;
 
-    CResList featList;
     short nNewMaxHitPoints;
     short nNewMaxForcePoints;
-    CResList perceptionList;
-    short nOldMaxHitPoints = m_pOwner->GetMaxHitPoints(1);
-    short nOldMaxForcePoints = m_pOwner->GetMaxForcePoints();
+    short nOldMaxHitPoints;
+    short nOldMaxForcePoints;
+    nOldMaxHitPoints = m_pOwner->GetMaxHitPoints(1);
+    nOldMaxForcePoints = m_pOwner->GetMaxForcePoints();
 
     if (pGFF->GetList(&featList, pStruct, const_cast<char*>("FeatList"))) {
         unsigned short nFeatCount = static_cast<unsigned short>(pGFF->GetListCount(&featList));
@@ -7527,25 +7547,20 @@ int64_t CSWSCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct,
 
     if (pGFF->GetList(&perceptionList, pStruct, const_cast<char*>("PerceptionList"))) {
         int nPerceptions = pGFF->GetListCount(&perceptionList);
-        if (nPerceptions > 0) {
-            int i = 0;
-            while (nPerceptions != i) {
-                CResStruct elem;
-                unsigned int nObjectId;
-                unsigned char nData;
-                if (pGFF->GetListElement(&elem, &perceptionList, i)) {
-                    nObjectId = pGFF->ReadFieldDWORD(&elem, const_cast<char*>("ObjectId"), success, 0);
-                    nData = pGFF->ReadFieldBYTE(&elem, const_cast<char*>("PerceptionData"), success, 0);
-                    m_pOwner->AddToVisibleList(nObjectId, nData & 1, (nData >> 1) & 1,
-                                               (nData >> 2) & 1, (nData >> 3) & 1);
-                }
-                i++;
+        for (int i = 0; i < nPerceptions; i++) {
+            CResStruct elem;
+            unsigned int nObjectId;
+            unsigned char nData;
+            if (pGFF->GetListElement(&elem, &perceptionList, i)) {
+                nObjectId = pGFF->ReadFieldDWORD(&elem, const_cast<char*>("ObjectId"), success, 0);
+                nData = pGFF->ReadFieldBYTE(&elem, const_cast<char*>("PerceptionData"), success, 0);
+                m_pOwner->AddToVisibleList(nObjectId, nData & 1, (nData >> 1) & 1,
+                                           (nData >> 2) & 1, (nData >> 3) & 1);
             }
         }
     }
 
     CResStruct combatRoundStruct;
-    CResList skillList;
     if (pGFF->GetStructFromStruct(&combatRoundStruct, pStruct, const_cast<char*>("CombatRoundData")) == 1)
         m_pOwner->m_pCombatRound->LoadCombatRound(pGFF, &combatRoundStruct);
 
@@ -7594,6 +7609,7 @@ int64_t CSWSCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct,
         if (static_cast<char>(pGFF->GetListCount(&specAbilityList)) != 0) {
             nSpecCount = static_cast<unsigned char>(pGFF->GetListCount(&specAbilityList));
             unsigned int i = 0;
+            if (nSpecCount != 0)
             while (nSpecCount != i) {
                 CResStruct specElem;
                 unsigned short nSpell;
@@ -7727,11 +7743,11 @@ void CSWSCreatureStats::SaveStats(CResGFF* pGFF, CResStruct* pStruct)
     pGFF->WriteFieldSHORT(pStruct, m_pOwner->GetMaxForcePoints(), const_cast<char*>("MaxForcePoints"));
     pGFF->WriteFieldDWORD(pStruct, m_nExperience, const_cast<char*>("Experience"));
     pGFF->WriteFieldBYTE(pStruct, static_cast<unsigned char>(m_nMovementRate), const_cast<char*>("MovementRate"));
-    if (m_pOwner->GetPortraitId() != CSWSObject::PORTRAIT_ID_NONE) {
-        pGFF->WriteFieldWORD(pStruct, m_pOwner->GetPortraitId(), const_cast<char*>("PortraitId"));
-    } else {
+    if (m_pOwner->GetPortraitId() == CSWSObject::PORTRAIT_ID_NONE) {
         CResRef portrait = m_pOwner->GetPortrait();
         pGFF->WriteFieldCResRef(pStruct, portrait, const_cast<char*>("Portrait"));
+    } else {
+        pGFF->WriteFieldWORD(pStruct, m_pOwner->GetPortraitId(), const_cast<char*>("PortraitId"));
     }
     pGFF->WriteFieldBYTE(pStruct, static_cast<unsigned char>(m_nAlignment), const_cast<char*>("GoodEvil"));
 #if !KOTOR1
@@ -7781,24 +7797,27 @@ void CSWSCreatureStats::SaveStats(CResGFF* pGFF, CResStruct* pStruct)
 // The class/level-up half of the .bic GFF write.
 void CSWSCreatureStats::SaveClassInfo(CResGFF* pGFF, CResStruct* pStruct)
 {
-    int64_t n;
+    unsigned char n;
     unsigned char j;
-    int64_t i;
-    CExoString label;
-    CResList classList;
-    CResList lvlStatList;
+    unsigned char i;
     CSWLevelStats* pLvl;
-    CResStruct lvlElem;
     int nGained;
     int nLost;
-    CResList lvlSkillList;
-    CResList lvlFeatList;
+    CResList classList;
     CResList skillList;
     CResList featList;
+    CResList knownList;
+    CResList lvlStatList;
     CResList specAbilityList;
+    CResStruct classElem;
+    CResStruct skillElem;
+    CResStruct featElem;
+    CResStruct spellElem;
+    CResStruct lvlElem;
+    CResStruct specElem;
+    CExoString label;
     pGFF->AddList(&classList, pStruct, const_cast<char*>("ClassList"));
     for (i = 0; i < m_numClasses; i++) {
-        CResStruct classElem;
         int nClass = m_classInfo[i].m_class;
         pGFF->AddListElement(&classElem, &classList, 2);
         pGFF->WriteFieldINT(&classElem, nClass, const_cast<char*>("Class"));
@@ -7812,18 +7831,14 @@ void CSWSCreatureStats::SaveClassInfo(CResGFF* pGFF, CResStruct* pStruct)
                                  (i < m_numClasses) ? m_classInfo[i].m_spellsPerDayLeft : 0,
                                  const_cast<char*>("NumSpellsLeft"));
         }
-        if (i < m_numClasses) {
-            short nKnown = static_cast<short>(m_classInfo[i].m_knownSpells[0].m_count);
-            if (nKnown >= 1) {
-                CResList knownList;
-                label.Format(const_cast<char*>("%s%d"), const_cast<char*>("KnownList"), 0);
-                pGFF->AddList(&knownList, &classElem, static_cast<char*>(label.CStr()));
-                for (j = 0; j < nKnown; j++) {
-                    CResStruct spellElem;
-                    pGFF->AddListElement(&spellElem, &knownList, 3);
-                    pGFF->WriteFieldWORD(&spellElem, static_cast<unsigned short>(GetKnownSpell(static_cast<unsigned char>(i), 0, j)),
-                                         const_cast<char*>("Spell"));
-                }
+        short nKnown = GetNumberKnownSpells(i, 0);
+        if (nKnown >= 1) {
+            label.Format(const_cast<char*>("%s%d"), const_cast<char*>("KnownList"), 0);
+            pGFF->AddList(&knownList, &classElem, static_cast<char*>(label.CStr()));
+            for (j = 0; j < nKnown; j++) {
+                pGFF->AddListElement(&spellElem, &knownList, 3);
+                pGFF->WriteFieldWORD(&spellElem, static_cast<unsigned short>(GetKnownSpell(i, 0, j)),
+                                     const_cast<char*>("Spell"));
             }
         }
     }
@@ -7838,45 +7853,37 @@ void CSWSCreatureStats::SaveClassInfo(CResGFF* pGFF, CResStruct* pStruct)
             pGFF->WriteFieldBYTE(&lvlElem, pLvl->m_nHitPointGain, const_cast<char*>("LvlStatHitDie"));
             pGFF->WriteFieldBYTE(&lvlElem, pLvl->m_nForcePointGain, const_cast<char*>("LvlStatForce"));
             pGFF->WriteFieldBYTE(&lvlElem, pLvl->m_nClass, const_cast<char*>("LvlStatClass"));
-            nGained = pLvl->m_spellsGained.m_count;
+            nGained = pLvl->m_spellsGained[0].m_count;
             if (static_cast<unsigned char>(nGained) != 0) {
                 CExoString lvlLabel;
-                CResList gainedList;
                 lvlLabel.Format(const_cast<char*>("%s%d"), const_cast<char*>("KnownList"), 0);
-                pGFF->AddList(&gainedList, &lvlElem, static_cast<char*>(lvlLabel.CStr()));
+                pGFF->AddList(&knownList, &lvlElem, static_cast<char*>(lvlLabel.CStr()));
                 for (int j = 0; j < static_cast<unsigned char>(nGained); j++) {
-                    CResStruct spellElem;
-                    pGFF->AddListElement(&spellElem, &gainedList, 0);
-                    pGFF->WriteFieldWORD(&spellElem, static_cast<unsigned short>(pLvl->m_spellsGained.m_pArray[j]),
+                    pGFF->AddListElement(&spellElem, &knownList, 0);
+                    pGFF->WriteFieldWORD(&spellElem, static_cast<unsigned short>(pLvl->m_spellsGained[0].m_pArray[j]),
                                          const_cast<char*>("Spell"));
                 }
             }
-            nLost = pLvl->m_spellsLost.m_count;
+            nLost = pLvl->m_spellsLost[0].m_count;
             if (static_cast<unsigned char>(nLost) != 0) {
                 CExoString lvlLabel;
-                CResList lostList;
                 lvlLabel.Format(const_cast<char*>("%s%d"), const_cast<char*>("KnownRemoveList"), 0);
-                pGFF->AddList(&lostList, &lvlElem, static_cast<char*>(lvlLabel.CStr()));
+                pGFF->AddList(&knownList, &lvlElem, static_cast<char*>(lvlLabel.CStr()));
                 for (int j = 0; j < static_cast<unsigned char>(nLost); j++) {
-                    CResStruct spellElem;
-                    pGFF->AddListElement(&spellElem, &lostList, 0);
-                    pGFF->WriteFieldWORD(&spellElem, static_cast<unsigned short>(pLvl->m_spellsLost.m_pArray[j]),
+                    pGFF->AddListElement(&spellElem, &knownList, 0);
+                    pGFF->WriteFieldWORD(&spellElem, static_cast<unsigned short>(pLvl->m_spellsLost[0].m_pArray[j]),
                                          const_cast<char*>("Spell"));
                 }
             }
             pGFF->WriteFieldWORD(&lvlElem, pLvl->m_nSkillPoints, const_cast<char*>("SkillPoints"));
-            pGFF->AddList(&lvlSkillList, &lvlElem, const_cast<char*>("SkillList"));
-            unsigned char k = 0;
-            while (k < g_pRules->m_nNumSkills) {
-                CResStruct skillElem;
-                pGFF->AddListElement(&skillElem, &lvlSkillList, 0);
+            pGFF->AddList(&skillList, &lvlElem, const_cast<char*>("SkillList"));
+            for (unsigned char k = 0; k < g_pRules->m_nNumSkills; k++) {
+                pGFF->AddListElement(&skillElem, &skillList, 0);
                 pGFF->WriteFieldBYTE(&skillElem, pLvl->GetSkillRankChange(k), const_cast<char*>("Rank"));
-                k++;
             }
-            pGFF->AddList(&lvlFeatList, &lvlElem, const_cast<char*>("FeatList"));
+            pGFF->AddList(&featList, &lvlElem, const_cast<char*>("FeatList"));
             for (int64_t j = 0; j < static_cast<unsigned short>(pLvl->m_featsGained.m_count); j++) {
-                CResStruct featElem;
-                pGFF->AddListElement(&featElem, &lvlFeatList, 0);
+                pGFF->AddListElement(&featElem, &featList, 0);
                 pGFF->WriteFieldWORD(&featElem, pLvl->m_featsGained.m_pArray[j], const_cast<char*>("Feat"));
             }
         }
@@ -7884,18 +7891,16 @@ void CSWSCreatureStats::SaveClassInfo(CResGFF* pGFF, CResStruct* pStruct)
 
     pGFF->WriteFieldWORD(pStruct, m_nSkillPoints, const_cast<char*>("SkillPoints"));
     pGFF->AddList(&skillList, pStruct, const_cast<char*>("SkillList"));
-    for (int i = 0; i < 8; i++) {
-        CResStruct skillElem;
+    for (j = 0; j < 8; j++) {
         int nRank;
         pGFF->AddListElement(&skillElem, &skillList, 0);
-        nRank = GetSkillRank(static_cast<unsigned char>(i), 0, 1);
+        nRank = GetSkillRank(j, 0, 1);
         pGFF->WriteFieldBYTE(&skillElem, static_cast<unsigned char>(nRank), const_cast<char*>("Rank"));
     }
 
     if (m_feats.m_count > 0) {
         pGFF->AddList(&featList, pStruct, const_cast<char*>("FeatList"));
         for (unsigned short j = 0; j < m_feats.m_count; j++) {
-            CResStruct featElem;
             pGFF->AddListElement(&featElem, &featList, 1);
             pGFF->WriteFieldWORD(&featElem, GetFeat(j), const_cast<char*>("Feat"));
         }
@@ -7903,12 +7908,11 @@ void CSWSCreatureStats::SaveClassInfo(CResGFF* pGFF, CResStruct* pStruct)
 
     if (m_pSpellLikeAbilityList->m_count >= 1) {
         pGFF->AddList(&specAbilityList, pStruct, const_cast<char*>("SpecAbilityList"));
-        for (i = 0; i < m_pSpellLikeAbilityList->m_count; i++) {
-            CResStruct specElem;
+        for (int k = 0; k < m_pSpellLikeAbilityList->m_count; k++) {
             pGFF->AddListElement(&specElem, &specAbilityList, 4);
-            pGFF->WriteFieldWORD(&specElem, static_cast<unsigned short>(m_pSpellLikeAbilityList->m_pArray[i].m_nSpellId), const_cast<char*>("Spell"));
-            pGFF->WriteFieldBYTE(&specElem, static_cast<unsigned char>(m_pSpellLikeAbilityList->m_pArray[i].m_nReady), const_cast<char*>("SpellFlags"));
-            pGFF->WriteFieldBYTE(&specElem, m_pSpellLikeAbilityList->m_pArray[i].m_nCasterLevel, const_cast<char*>("SpellCasterLevel"));
+            pGFF->WriteFieldWORD(&specElem, static_cast<unsigned short>(m_pSpellLikeAbilityList->m_pArray[k].m_nSpellId), const_cast<char*>("Spell"));
+            pGFF->WriteFieldBYTE(&specElem, static_cast<unsigned char>(m_pSpellLikeAbilityList->m_pArray[k].m_nReady), const_cast<char*>("SpellFlags"));
+            pGFF->WriteFieldBYTE(&specElem, m_pSpellLikeAbilityList->m_pArray[k].m_nCasterLevel, const_cast<char*>("SpellCasterLevel"));
         }
     }
 }
@@ -7920,18 +7924,24 @@ int CSWSCreatureStats::UnReadySpell(unsigned int nSpellId)
     CSWSpell* pSpell = g_pRules->GetSpell(nSpellId);
 #if KOTOR1
 // K1: the cost comes out of the bonus pool first, then the main pool.
+    int nCost;
+    short nBonus;
+    short nLeft;
     int bResult = 0;
     if (pSpell != 0) {
-        int nCost = pSpell->GetAdjustedForcePoints(m_nAlignment, m_pOwner->m_bInParty, 0, 0, 0);
-        short nBonus = m_nTemporaryForcePoints;
-        if (nCost <= nBonus) {
+        nCost = pSpell->GetAdjustedForcePoints(m_nAlignment, m_pOwner->m_bInParty, 0, 0, 0);
+        nBonus = m_nTemporaryForcePoints;
+        if (nCost > nBonus) {
+            m_nTemporaryForcePoints = 0;
+            nLeft = static_cast<short>(m_nCurrentForcePoints + static_cast<unsigned short>(nBonus - nCost));
+            bResult = 1;
+            m_nCurrentForcePoints = nLeft;
+            if (nLeft <= 0)
+                m_nCurrentForcePoints = 0;
+        } else {
             m_nTemporaryForcePoints = static_cast<unsigned short>(nBonus - nCost);
-            return 1;
+            bResult = 1;
         }
-        m_nTemporaryForcePoints = 0;
-        short nLeft = static_cast<short>(m_nCurrentForcePoints + static_cast<unsigned short>(nBonus - nCost));
-        m_nCurrentForcePoints = nLeft & ~(nLeft >> 15);
-        bResult = 1;
     }
     return bResult;
 #else

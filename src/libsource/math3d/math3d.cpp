@@ -210,19 +210,17 @@ Vector VectorMin(List<Vector>& list)
 
 void Translate(List<Vector>& list, Vector vOffset)
 {
-    Vector* pData = list.m_pData;
     for (int64_t i = 0; i < list.m_count; i++)
     {
-        pData[i] = vOffset + pData[i];
+        list.m_pData[i] = vOffset + list.m_pData[i];
     }
 }
 
 void Scale(List<Vector>& list, float fScale)
 {
-    Vector* pData = list.m_pData;
     for (int64_t i = 0; i < list.m_count; i++)
     {
-        pData[i] = pData[i] * fScale;
+        list.m_pData[i] = list.m_pData[i] * fScale;
     }
 }
 
@@ -419,16 +417,10 @@ inline float fMaxAbs3(float a, float b, float c)
 }
 
 // Inclusive range test; the bounds may be given in either order.
-inline __attribute__((always_inline)) bool fInRange(float v, float lo, float hi)
-{
-    return (hi >= lo && v >= lo && v <= hi) || (lo >= hi && v >= hi && v <= lo);
-}
+#define fInRange(v, lo, hi) (((hi) >= (lo) && (v) >= (lo) && (v) <= (hi)) || ((lo) >= (hi) && (v) >= (hi) && (v) <= (lo)))
 
 // True when v is outside [lo, hi] in either ordering; a NaN bound is never outside.
-inline __attribute__((always_inline)) bool fOutOfRange(float v, float lo, float hi)
-{
-    return (hi >= lo && !(v >= lo && v <= hi)) || (lo >= hi && !(v >= hi && v <= lo));
-}
+#define fOutOfRange(v, lo, hi) (((hi) >= (lo) && !((v) >= (lo) && (v) <= (hi))) || ((lo) >= (hi) && !((v) >= (hi) && (v) <= (lo))))
 
 Matrix Transpose(const Matrix& m)
 {
@@ -1281,9 +1273,9 @@ float InterpolateBezier(float f0, float f1, float f2, float f3, float t)
 int quaternionidentityoptimization = 1;
 uint64_t topMask[5] = {0xffff0000, 0xff00ff00, 0xf0f0f0f0, 0xcccccccc, 0xaaaaaaaa};
 
-uint64_t FloorLogBase2(uint64_t x)
+int FloorLogBase2(uint64_t x)
 {
-    uint64_t r = 0;
+    int r = 0;
     int nShift = 16;
     for (int i = 0; i < 5; i++)
     {
@@ -1297,8 +1289,8 @@ uint64_t FloorLogBase2(uint64_t x)
     return r;
 }
 
-// EFFECTIVE (K2 armv7): ours sinks the two fAbs(fM2) > 1 arms' range tests into one test of selected operands (the
-// image keeps a copy per arm) and orders fInRange's side-effect-free compares differently; smteq EQUIVALENT-BOUNDED.
+// EFFECTIVE (K2 armv7): register assignment and the entry block's load order differ from the image (v3034: not
+// attributed; four declaration orders did not move it).
 int IntersectLineSegments2d(const Vector& a, const Vector& b, const Vector& c, const Vector& d,
                             Vector& out)
 {
@@ -1388,11 +1380,17 @@ int IntersectLineSegments2d(const Vector& a, const Vector& b, const Vector& c, c
     }
 
     // Interpolate z along c->d on the longer axis.
-    float fT = (fAbs(c.x - d.x) >= fAbs(c.y - d.y) ? out.x - c.x : out.y - c.y)
-             / (fAbs(c.x - d.x) >= fAbs(c.y - d.y) ? d.x - c.x : d.y - c.y);
+    float fT;
+    if (fAbs(c.x - d.x) >= fAbs(c.y - d.y))
+        fT = (out.x - c.x) / (d.x - c.x);
+    else
+        fT = (out.y - c.y) / (d.y - c.y);
     out.z = c.z + (d.z - c.z) * fT;
     return 1;
 }
+
+#undef fInRange
+#undef fOutOfRange
 
 int IntersectCircle2d(const Vector& vCenter, float fRadius, const Vector& vStart,
                       const Vector& vEnd, Vector& vOut1, Vector& vOut2, bool bUnused)

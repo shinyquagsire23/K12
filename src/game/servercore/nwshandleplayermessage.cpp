@@ -108,11 +108,17 @@ int CSWSMessage::HandlePlayerToServerChatMessage(CSWSPlayer* pPlayer, unsigned c
     pObject = pPlayer->GetGameObject();
     if (pObject == 0)
         return 0;
-    if (nChatVolume > MSG_CHAT_SILENT_SHOUT)
+    switch (nChatVolume) {
+    case MSG_CHAT_TALK:
+    case MSG_CHAT_SHOUT:
+    case MSG_CHAT_WHISPER:
+    case MSG_CHAT_TELL:
+    case MSG_CHAT_PARTY:
+    case MSG_CHAT_SILENT_SHOUT:
+        break;
+    default:
         return 0;
-    if (((1 << nChatVolume) & ((1 << MSG_CHAT_TALK) | (1 << MSG_CHAT_SHOUT) | (1 << MSG_CHAT_WHISPER) |
-                                (1 << MSG_CHAT_TELL) | (1 << MSG_CHAT_PARTY) | (1 << MSG_CHAT_SILENT_SHOUT))) == 0)
-        return 0;
+    }
 
     return SendServerToPlayerChatMessage(nChatVolume, pObject->m_objectId, sText, nTellPlayerId,
                                          sTellTargetName);
@@ -1130,6 +1136,8 @@ int CSWSMessage::HandlePlayerToServerGuiContainerMessage(CSWSPlayer* pPlayer, un
 // Client request to (re)open its character sheet, permission-gated to the player's own creature.
 int CSWSMessage::HandlePlayerToServerCharacterSheetMessage(CSWSPlayer* pPlayer, unsigned char nType)
 {
+    CSWSCreature* pOldCreature;
+    CSWSCreature* pNewCreature;
     unsigned char nAction = ReadCHAR(8);
     unsigned long long objectId = ReadOBJECTIDServer();
     if (MessageReadOverflow(1))
@@ -1146,12 +1154,12 @@ int CSWSMessage::HandlePlayerToServerCharacterSheetMessage(CSWSPlayer* pPlayer, 
         objectId = OBJECT_INVALID;
     }
 
-    CSWSCreature* pOldCreature = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(
+    pOldCreature = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(
         pPlayer->m_pCharSheetGUI->m_objectId);
     if (pOldCreature)
         pOldCreature->m_nCharSheetViewers -= 1;
 
-    CSWSCreature* pNewCreature =
+    pNewCreature =
         g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(objectId);
     if (pNewCreature)
         pNewCreature->m_nCharSheetViewers += 1;

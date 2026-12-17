@@ -14,6 +14,9 @@
 // baseitems.2da rows past nwscript.nss's BASE_ITEM_* list.
 enum {
     BASE_ITEM_SONIC_GRENADE_TYPE2 = 97,
+    BASE_ITEM_ARMORED_FLIGHT_SUIT = 98,
+    BASE_ITEM_RESTRICTIVE_JEDI_ROBE = 99,
+    BASE_ITEM_ZEISON_SHA_ARMOR = 102,
 };
 
 // The spells.2da row (ITEM_ABILITY_RECOVERY_STIM) whose activate-item property lifts an item's race
@@ -666,7 +669,8 @@ int CSWSCreature::RemoveItem(CSWSItem* pItem, int a, int b, CSWSItem** ppOut)
 
 // Switches the creature's combat mode. Rapid shot needs a ranged weapon and flurry needs an empty
 // weapon slot; only a forced switch (bForce == 1) also refuses parry and the two power attacks
-// with a ranged weapon, and it skips the mid-round deferral and the no-op check.
+// with a ranged weapon, and it skips the mid-round deferral and the no-op check. Each path stores
+// the new mode itself; the activity of the mode switched on or off follows.
 void CSWSCreature::SetCombatMode(unsigned char nMode, int bForce)
 {
     unsigned char nOldMode;
@@ -674,6 +678,14 @@ void CSWSCreature::SetCombatMode(unsigned char nMode, int bForce)
         nOldMode = m_combatMode;
         if (nMode == CREATURE_COMBAT_MODE_FLURRY) {
             if (m_pInventory->GetItemInSlot(CSWInventory::SLOT_RIGHTWEAPON) != 0) {
+                SendFeedbackMessage(FEEDBACK_COMBAT_MODE_WRONG_WEAPON, 0);
+                return;
+            }
+        } else if (nMode == CREATURE_COMBAT_MODE_RAPID_SHOT) {
+            CSWSItem* pItem =
+                    static_cast<CSWSItem*>(m_pInventory->GetItemInSlot(CSWInventory::SLOT_RIGHTWEAPON));
+            if (pItem == 0
+                    || g_pRules->GetBaseItem(pItem->m_baseItem)->m_bRangedWeapon == 0) {
                 SendFeedbackMessage(FEEDBACK_COMBAT_MODE_WRONG_WEAPON, 0);
                 return;
             }
@@ -686,18 +698,12 @@ void CSWSCreature::SetCombatMode(unsigned char nMode, int bForce)
                 SendFeedbackMessage(FEEDBACK_COMBAT_MODE_WRONG_WEAPON, 0);
                 return;
             }
-        } else if (nMode == CREATURE_COMBAT_MODE_RAPID_SHOT) {
-            CSWSItem* pItem =
-                    static_cast<CSWSItem*>(m_pInventory->GetItemInSlot(CSWInventory::SLOT_RIGHTWEAPON));
-            if (pItem == 0
-                    || g_pRules->GetBaseItem(pItem->m_baseItem)->m_bRangedWeapon == 0) {
-                SendFeedbackMessage(FEEDBACK_COMBAT_MODE_WRONG_WEAPON, 0);
-                return;
-            }
         }
+        m_combatMode = nMode;
     } else if (nMode == CREATURE_COMBAT_MODE_COUNTERSPELL &&
                m_combatMode != CREATURE_COMBAT_MODE_COUNTERSPELL) {
         nOldMode = m_combatMode;
+        m_combatMode = nMode;
     } else {
         if (nMode == m_combatMode)
             return;
@@ -720,28 +726,45 @@ void CSWSCreature::SetCombatMode(unsigned char nMode, int bForce)
             }
         }
         nOldMode = m_combatMode;
+        m_combatMode = nMode;
     }
-    m_combatMode = nMode;
-    if (nMode == CREATURE_COMBAT_MODE_PARRY || nOldMode == CREATURE_COMBAT_MODE_PARRY)
-        SetActivity(ACTIVITY_PARRY, nMode == CREATURE_COMBAT_MODE_PARRY, 0);
-    else if (!(nMode == CREATURE_COMBAT_MODE_POWER_ATTACK ||
-             nOldMode == CREATURE_COMBAT_MODE_POWER_ATTACK))
-    {
-        if (nMode == CREATURE_COMBAT_MODE_IMPROVED_POWER_ATTACK ||
-                 nOldMode == CREATURE_COMBAT_MODE_IMPROVED_POWER_ATTACK)
-            SetActivity(ACTIVITY_IMPROVED_POWER_ATTACK,
-                        nMode == CREATURE_COMBAT_MODE_IMPROVED_POWER_ATTACK, 0);
-        else if (nMode == CREATURE_COMBAT_MODE_COUNTERSPELL ||
-                 nOldMode == CREATURE_COMBAT_MODE_COUNTERSPELL)
-            SetActivity(ACTIVITY_COUNTERSPELL, nMode == CREATURE_COMBAT_MODE_COUNTERSPELL, 0);
-        else if (nMode == CREATURE_COMBAT_MODE_FLURRY || nOldMode == CREATURE_COMBAT_MODE_FLURRY)
-            SetActivity(ACTIVITY_FLURRY, nMode == CREATURE_COMBAT_MODE_FLURRY, 0);
-        else if (nMode == CREATURE_COMBAT_MODE_RAPID_SHOT ||
-                 nOldMode == CREATURE_COMBAT_MODE_RAPID_SHOT)
-            SetActivity(ACTIVITY_RAPID_SHOT, nMode == CREATURE_COMBAT_MODE_RAPID_SHOT, 0);
+    if (nMode == CREATURE_COMBAT_MODE_PARRY ||
+            nOldMode == CREATURE_COMBAT_MODE_PARRY) {
+        if (nMode == CREATURE_COMBAT_MODE_PARRY)
+            SetActivity(ACTIVITY_PARRY, 1, 0);
+        else
+            SetActivity(ACTIVITY_PARRY, 0, 0);
+    } else if (nMode == CREATURE_COMBAT_MODE_POWER_ATTACK ||
+            nOldMode == CREATURE_COMBAT_MODE_POWER_ATTACK) {
+        if (nMode == CREATURE_COMBAT_MODE_POWER_ATTACK)
+            SetActivity(ACTIVITY_POWER_ATTACK, 1, 0);
+        else
+            SetActivity(ACTIVITY_POWER_ATTACK, 0, 0);
+    } else if (nMode == CREATURE_COMBAT_MODE_IMPROVED_POWER_ATTACK ||
+            nOldMode == CREATURE_COMBAT_MODE_IMPROVED_POWER_ATTACK) {
+        if (nMode == CREATURE_COMBAT_MODE_IMPROVED_POWER_ATTACK)
+            SetActivity(ACTIVITY_IMPROVED_POWER_ATTACK, 1, 0);
+        else
+            SetActivity(ACTIVITY_IMPROVED_POWER_ATTACK, 0, 0);
+    } else if (nMode == CREATURE_COMBAT_MODE_COUNTERSPELL ||
+            nOldMode == CREATURE_COMBAT_MODE_COUNTERSPELL) {
+        if (nMode == CREATURE_COMBAT_MODE_COUNTERSPELL)
+            SetActivity(ACTIVITY_COUNTERSPELL, 1, 0);
+        else
+            SetActivity(ACTIVITY_COUNTERSPELL, 0, 0);
+    } else if (nMode == CREATURE_COMBAT_MODE_FLURRY ||
+            nOldMode == CREATURE_COMBAT_MODE_FLURRY) {
+        if (nMode == CREATURE_COMBAT_MODE_FLURRY)
+            SetActivity(ACTIVITY_FLURRY, 1, 0);
+        else
+            SetActivity(ACTIVITY_FLURRY, 0, 0);
+    } else if (nMode == CREATURE_COMBAT_MODE_RAPID_SHOT ||
+            nOldMode == CREATURE_COMBAT_MODE_RAPID_SHOT) {
+        if (nMode == CREATURE_COMBAT_MODE_RAPID_SHOT)
+            SetActivity(ACTIVITY_RAPID_SHOT, 1, 0);
+        else
+            SetActivity(ACTIVITY_RAPID_SHOT, 0, 0);
     }
-    else
-        SetActivity(ACTIVITY_POWER_ATTACK, nMode == CREATURE_COMBAT_MODE_POWER_ATTACK, 0);
 }
 
 int CSWSCreature::CheckUseMagicDeviceSkill(CSWSItem* pItem, int a)
@@ -1131,6 +1154,7 @@ int CSWSCreature::CanUseItem(CSWSItem* pItem, int a, int bSilent)
 {
     K2_UNUSED(a);
     int bOk = 0;
+    int bRestrict;
     if (pItem != 0) {
         if (CheckItemAlignmentRestrictions(pItem) != 0 &&
             CheckItemClassRestrictions(pItem) != 0 &&
@@ -1156,14 +1180,12 @@ int CSWSCreature::CanUseItem(CSWSItem* pItem, int a, int bSilent)
             unsigned char nLevel = m_pStats->GetLevel(0);
             unsigned char nMinLevel = pItem->GetMinEquipLevel();
             if (nLevel < nMinLevel) {
-                CServerInfo* pServerInfo = g_pAppManager->m_pServerExoApp->GetServerInfo();
-                if (bOk == 0)
-                    return 0;
-                if (pServerInfo->m_bItemLevelRestrictions != 0)
+                bRestrict = g_pAppManager->m_pServerExoApp->GetServerInfo()->m_bItemLevelRestrictions;
+                if (bOk == 0 || bRestrict != 0)
                     return 0;
             }
         }
-        if (bOk == 0)
+        if (bOk != 1)
             return 0;
         CSWBaseItem* pBaseItem = g_pRules->GetBaseItem(pItem->m_baseItem);
         int bUsable;
@@ -1174,18 +1196,27 @@ int CSWSCreature::CanUseItem(CSWSItem* pItem, int a, int bSilent)
             bUsable = 0;
             int nCreatureSize = m_nCreatureSize;
             CSWBaseItem* pBaseItem2 = g_pRules->GetBaseItem(pItem->m_baseItem);
-            if (static_cast<int>(pBaseItem2->m_nWeaponSize - nCreatureSize) < 2)
+#if KOTOR1
+            if (static_cast<int>(pBaseItem2->m_nWeaponSize - nCreatureSize) < 2 && bOk != 0)
+                bUsable = 1;
+#else
+            if (static_cast<int>(pBaseItem2->m_nWeaponSize - nCreatureSize) > 1)
+                bUsable = 0;
+            else
                 bUsable = bOk;
+#endif
         }
         bOk = bUsable;
 #ifdef K2_FIX_ENGINE_BUGS
         if (pBaseItem == 0)
             return bOk;
 #endif
-        for (int nSlot = 0; nSlot < NUM_INVENTORY_SLOTS; nSlot++) {
-            unsigned int nSlotMask = 1u << nSlot;
-            if ((pBaseItem->m_nEquipableSlots & nSlotMask) != 0) {
-                return CheckProficiencies(pItem, nSlotMask) != 0 ? bOk : 0;
+        int nSlot;
+        for (nSlot = 0; nSlot < NUM_INVENTORY_SLOTS; nSlot++) {
+            if ((pBaseItem->m_nEquipableSlots & (1u << nSlot)) != 0) {
+                if (CheckProficiencies(pItem, 1u << nSlot) == 0)
+                    bOk = 0;
+                break;
             }
         }
     }
@@ -1198,12 +1229,17 @@ int CSWSCreature::CheckItemCNPCRestrictions(CSWSItem* pItem)
 {
     if (m_sTag.CompareNoCase("baodur") == 0)
         return 1;
-    int nBaseItem = pItem->m_baseItem;
-    unsigned int nDelta = nBaseItem - BASE_ITEM_SONIC_GRENADE_TYPE2;
-    if (nDelta <= 5 && nDelta != 4)
+    switch (pItem->m_baseItem) {
+    case BASE_ITEM_SONIC_GRENADE_TYPE2:
+    case BASE_ITEM_ARMORED_FLIGHT_SUIT:
+    case BASE_ITEM_RESTRICTIVE_JEDI_ROBE:
+    case 100:
+    case BASE_ITEM_ZEISON_SHA_ARMOR:
+    case BASE_ITEM_JEDI_ROBE:
+    case BASE_ITEM_JEDI_KNIGHT_ROBE:
+    case BASE_ITEM_JEDI_MASTER_ROBE:
         return 0;
-    if (static_cast<unsigned int>(nBaseItem - BASE_ITEM_JEDI_ROBE) < 3)
-        return 0;
+    }
     return 1;
 }
 #endif
@@ -1341,8 +1377,9 @@ CSWSObjectActionNode* CSWSCreature::GetAction(unsigned int nAction)
     if (m_actionList.m_pInternal->m_pHead == 0)
         return 0;
     CExoLinkedListNode* pNode = m_actionList.m_pInternal->m_pHead;
+    CSWSObjectActionNode* pAction;
     while (pNode != 0) {
-        CSWSObjectActionNode* pAction = m_actionList.GetAtPos(pNode);
+        pAction = m_actionList.GetAtPos(pNode);
         if (pAction->m_nActionId == static_cast<int>(nAction))
             return pAction;
         m_actionList.GetNext(pNode);
@@ -2586,23 +2623,22 @@ message:
 int CSWSCreature::AIActionSetMine(CSWSObjectActionNode* pNode)
 {
 #if KOTOR1  // K1: no walk latch or mine-kind event; the trap goes straight onto a door/placeable
-    CExoString sTrapScript;
     unsigned long long oidTarget;
     unsigned long long oidMine;
     int   nDC;
     int   nDetectDCMod;
     int   nDisarmDCMod;
+    CExoString sTrapScript;
     float fX;
     float fY;
     float fZ;
     Vector vTarget;
     Vector vDest;
-    float fRange K2_UNSET;
     int nSkillRank;
     int nSkillBase;
     int nSkill;
-    int nTakeTwenty;
     int nRoll;
+    int nTakeTwenty;
     CSWSTrigger* pTrigger;
 
     vTarget.x = 0.0f;
@@ -2654,6 +2690,7 @@ int CSWSCreature::AIActionSetMine(CSWSObjectActionNode* pNode)
         return ACTION_FAILED;
     }
 
+    float fRange K2_UNSET;
     int bInRange;
     if (pObject != 0)
     {
@@ -2696,10 +2733,12 @@ int CSWSCreature::AIActionSetMine(CSWSObjectActionNode* pNode)
     if (m_bMineActionStarted == 0)
     {
         m_bMineActionStarted = 1;
-        int   nAnimation = SERVER_ANIMATION_SET_MINE;
+        int   nAnimation;
         if (pObject != 0 && (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR
                              || pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE))
             nAnimation = SERVER_ANIMATION_GET_MID;
+        else
+            nAnimation = SERVER_ANIMATION_SET_MINE;
         int   nOne       = 1;
         float fSpeed     = 1.0f;
         float fDuration  = 2.0f;
@@ -2717,13 +2756,14 @@ int CSWSCreature::AIActionSetMine(CSWSObjectActionNode* pNode)
 
     int nTrapType = pItem->GetActiveProperty(0)->m_subType;
     g_pRules->m_p2DArrays->m_pTraps->GetINTEntry(nTrapType, CExoString("SetDC"), &nDC);
-    if (nDC <= 0)
-        nDC = 1;
+    nDC = nDC > 0 ? nDC : 1;
 
     // The demolitions rank, +2 when the second GetSkillRank read is above 4.
     nSkillRank = m_pStats->GetSkillRank(SKILL_DEMOLITIONS, 0, 0);
     nSkillBase = m_pStats->GetSkillRank(SKILL_DEMOLITIONS, 0, 1);
-    nSkill = nSkillBase > 4 ? nSkillRank + 2 : nSkillRank;
+    nSkill = nSkillRank;
+    if (nSkillBase > 4)
+        nSkill += 2;
     nTakeTwenty = 1;
     nRoll = 20;
     if (m_bCombatState != 0)
@@ -2745,8 +2785,8 @@ int CSWSCreature::AIActionSetMine(CSWSObjectActionNode* pNode)
         if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
         {
             CSWSDoor* pDoor = pObject->AsSWSDoor();
-            pDoor->m_trapType = static_cast<unsigned char>(nTrapType);
             pDoor->m_bTrapFlag = 1;
+            pDoor->m_trapType = static_cast<unsigned char>(nTrapType);
             pDoor->m_scriptSlots[9] = sTrapScript;
             pDoor->m_baseDetectDC = static_cast<unsigned char>(nDetectDCMod + nTotal);
             pDoor->m_baseDisarmDC = static_cast<unsigned char>(nDisarmDCMod + nTotal);
@@ -2758,8 +2798,8 @@ int CSWSCreature::AIActionSetMine(CSWSObjectActionNode* pNode)
         else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
         {
             CSWSPlaceable* pPlaceable = pObject->AsSWSPlaceable();
-            pPlaceable->m_trapType = static_cast<unsigned char>(nTrapType);
             pPlaceable->m_bTrapFlag = 1;
+            pPlaceable->m_trapType = static_cast<unsigned char>(nTrapType);
             pPlaceable->m_scriptsOn[CSWSPlaceable::ON_SCRIPT_TRAP_TRIGGERED] = sTrapScript;
             pPlaceable->m_baseDetectDC = static_cast<unsigned char>(nDetectDCMod + nTotal);
             pPlaceable->m_baseDisarmDC = static_cast<unsigned char>(nDisarmDCMod + nTotal);
@@ -2774,11 +2814,11 @@ int CSWSCreature::AIActionSetMine(CSWSObjectActionNode* pNode)
             pTrigger->SetCreator(m_objectId);
             pTrigger->m_trapType = static_cast<unsigned char>(nTrapType);
             pTrigger->m_scriptSlots[4] = sTrapScript;
+            pTrigger->m_baseDetectDC = nDetectDCMod + nTotal;
+            pTrigger->m_baseDisarmDC = nDisarmDCMod + nTotal;
             pTrigger->m_bTrap = 1;
             pTrigger->m_bTrapDetectable = 1;
             pTrigger->m_bTrapDisarmable = 1;
-            pTrigger->m_baseDetectDC = nDetectDCMod + nTotal;
-            pTrigger->m_baseDisarmDC = nDisarmDCMod + nTotal;
             pTrigger->SetPosition(m_position, 1, 1, 0);
             pTrigger->m_nFaction = m_pStats->m_factionId;
             int nTrapName = 0;
@@ -2854,26 +2894,24 @@ int CSWSCreature::AIActionSetMine(CSWSObjectActionNode* pNode)
     pData->SetInteger(6, STRREF_DEMOLITIONS);
     BroadcastSkillData(pData);
 
-    int nVoiceChat = (bSuccess != 0) ? VOICE_CHAT_SET_MINE : VOICE_CHAT_UNLOCK_FAILED;
-    BroadcastVoiceChat(nVoiceChat);
+    BroadcastVoiceChat((bSuccess != 0) ? VOICE_CHAT_SET_MINE : VOICE_CHAT_UNLOCK_FAILED);
     ClearActivities((ACTIVITY_DETECT | ACTIVITY_CONVERSATION | ACTIVITY_RESTING));
     RemoveCombatInvisibilityEffects();
     StopGuiTimingBar();
     m_bMineActionStarted = 0;
     return ACTION_COMPLETE;
 #else
-    CExoString sTrapScript;
     unsigned long long oidTarget;
     unsigned long long oidMine;
     int   nDC;
     int   nDetectDCMod;
     int   nDisarmDCMod;
+    CExoString sTrapScript;
     float fX;
     float fY;
     float fZ;
     Vector vTarget;
     Vector vDest;
-    float fRange K2_UNSET;
     CGameObject* pObject;
 
     vTarget.x = 0.0f;
@@ -2926,6 +2964,7 @@ int CSWSCreature::AIActionSetMine(CSWSObjectActionNode* pNode)
         return ACTION_FAILED;
     }
 
+    float fRange K2_UNSET;
     int bInRange;
     if (pObject != 0)
     {
@@ -3028,12 +3067,12 @@ int CSWSCreature::AIActionSetMine(CSWSObjectActionNode* pNode)
 
     g_pRules->m_p2DArrays->m_pTraps->GetINTEntry(nTrapType, CExoString("SetDC"), &nDC);
     int nDifficulty = g_pAppManager->m_pClientExoApp->GetClientOptions()->m_difficultyLevel;
-    nDC = nDC + (nDifficulty == 0 ? -5 : (nDifficulty == 2 ? 5 : 0));
+    nDC += (nDifficulty == 0 ? -5 : (nDifficulty == 2 ? 5 : 0));
     if (nDC <= 0)
         nDC = 1;
 
-    int nTakeTwenty = 1;
     int nRoll = 20;
+    int nTakeTwenty = 1;
     char nSkillRank = m_pStats->GetSkillRank(SKILL_DEMOLITIONS, 0, 0);
     if (m_bCombatState != 0 && pObject == 0)
     {
@@ -3044,8 +3083,8 @@ int CSWSCreature::AIActionSetMine(CSWSObjectActionNode* pNode)
     // The roll total is read as `mod + total`, so it needs its own local.
     int nTotal = nRoll + nSkill;
 
-    bool bSuccess;
     bool bSetOff;
+    bool bSuccess;
     int bWentOff;
     if (nTotal >= nDC)
     {
@@ -3192,11 +3231,11 @@ int CSWSCreature::AIActionSetMine(CSWSObjectActionNode* pNode)
         pTrigger->SetCreator(m_objectId);
         pTrigger->m_trapType = static_cast<unsigned char>(nTrapType);
         pTrigger->m_scriptSlots[4] = sTrapScript;
+        pTrigger->m_baseDetectDC = nDetectDCMod + nTotal;
+        pTrigger->m_baseDisarmDC = nDisarmDCMod + nTotal;
         pTrigger->m_bTrap = 1;
         pTrigger->m_bTrapDetectable = 1;
         pTrigger->m_bTrapDisarmable = 1;
-        pTrigger->m_baseDetectDC = nDetectDCMod + nTotal;
-        pTrigger->m_baseDisarmDC = nDisarmDCMod + nTotal;
         pTrigger->SetPosition(m_position, 1, 1, 0);
         pTrigger->m_nFaction = m_pStats->m_factionId;
         pTrigger->m_nOwnerDemolitionsSkill = m_pStats->GetSkillRank(SKILL_DEMOLITIONS, 0, 0);
@@ -3498,8 +3537,10 @@ unsigned char CSWSCreature::CanEquipItem(CSWSItem* pItem, unsigned int* pnSlot, 
 #if KOTOR1
     CSWBaseItem* pBaseItem = g_pRules->GetBaseItem(pItem->m_baseItem);
     if (pBaseItem == 0)
-        return CAN_EQUIP_NO;
-    return ((*pnSlot & pBaseItem->m_nEquipableSlots) != 0) ? bResult : CAN_EQUIP_NO;
+        bResult = CAN_EQUIP_NO;
+    else if ((*pnSlot & pBaseItem->m_nEquipableSlots) == 0)
+        bResult = CAN_EQUIP_NO;
+    return bResult;
 #else
     unsigned int nSlot = *pnSlot;
     if (nSlot == CSWInventory::SLOT_RIGHTWEAPON2)
@@ -3507,15 +3548,19 @@ unsigned char CSWSCreature::CanEquipItem(CSWSItem* pItem, unsigned int* pnSlot, 
     else if (nSlot == CSWInventory::SLOT_LEFTWEAPON2)
         *pnSlot = (CSWInventory::SLOT_LEFTWEAPON2 | CSWInventory::SLOT_LEFTWEAPON);
     CSWBaseItem* pBaseItem = g_pRules->GetBaseItem(pItem->m_baseItem);
+    // Both operands are read into locals before the slot is put back.
+    unsigned int nSlotMask, nEquipableSlots;
     if (pBaseItem == 0) {
         *pnSlot = nSlot;
-        return CAN_EQUIP_NO;
+        bResult = CAN_EQUIP_NO;
+    } else {
+        nSlotMask = *pnSlot;
+        nEquipableSlots = pBaseItem->m_nEquipableSlots;
+        *pnSlot = nSlot;
+        if ((nEquipableSlots & nSlotMask) == 0)
+            bResult = CAN_EQUIP_NO;
     }
-    // Both operands are read into locals before the slot is put back.
-    unsigned int nSlotMask = *pnSlot;
-    unsigned int nEquipableSlots = pBaseItem->m_nEquipableSlots;
-    *pnSlot = nSlot;
-    return ((nEquipableSlots & nSlotMask) != 0) ? bResult : CAN_EQUIP_NO;
+    return bResult;
 #endif
 }
 
@@ -3867,6 +3912,42 @@ int CSWSCreature::DriveUpdateLocation(int bRun)
     return nResult;
 }
 
+__attribute__((always_inline)) static inline Vector QuickWalkRotate(const Quaternion& q, const Vector& v)
+{
+    if (quaternionidentityoptimization == 0 || (q.w != 1.0f && q.w != -1.0f)) {
+        float x = q.x, y = q.y, z = q.z, w = q.w;
+        float vx = v.x, vy = v.y, vz = v.z;
+        float xx = x * x, yy = y * y, zz = z * z;
+        float xy = x * y, xz = x * z, wx = x * w;
+        float yz = y * z, wy = y * w;
+        float wz = z * w;
+        float m00 = 1.0f - ((yy + zz) + (yy + zz));
+        float m01 = (xy - wz) + (xy - wz);
+        float m10 = (xy + wz) + (xy + wz);
+        float m02 = (xz + wy) + (xz + wy);
+        float m20 = (xz - wy) + (xz - wy);
+        float m11 = 1.0f - ((xx + zz) + (xx + zz));
+        float m12 = (yz - wx) + (yz - wx);
+        float m21 = (yz + wx) + (yz + wx);
+        return Vector(m00 * vx + m01 * vy + m02 * vz,
+                      m10 * vx + m11 * vy + m12 * vz,
+                      m20 * vx + m21 * vy + (1.0f - ((xx + yy) + (xx + yy))) * vz);
+    }
+    return v;
+}
+
+static inline const Vector& QuickWalkFormationOffset(const CSWPartyMemberData* p)
+{
+    return p->m_formationOffset;
+}
+
+static inline void QuickWalkGetMoveTo(CSWSObjectActionNode* pNode, Vector& v)
+{
+    memcpy(&v.x, &pNode->m_args.m_moveToX, sizeof(float));
+    memcpy(&v.y, &pNode->m_args.m_moveToY, sizeof(float));
+    memcpy(&v.z, &pNode->m_args.m_moveToZ, sizeof(float));
+}
+
 int CSWSCreature::WalkUpdateLocation_QuickWalk(int bRestartTimer)
 {
     if (m_bVisibleToPlayer == 0 || m_nMoveState == 1 || GetDead() != 0)
@@ -3891,25 +3972,31 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk(int bRestartTimer)
         m_nLastWalkUpdateTod = nTime;
     }
 
-    if (m_nMoveState >= 4 && m_nMoveState <= 6) {
-        int nPushed = WalkUpdateLocation_QuickWalk_ForcePushed();
-        m_nLastWalkUpdateDay = nDay;
-        m_nLastWalkUpdateTod = nTime;
-        return nPushed;
-    }
-    if (m_nMoveState == 3) {
+    switch (m_nMoveState) {
+    case 3: {
         int nFollowed = WalkUpdateLocation_QuickWalk_FollowLeader();
         m_nLastWalkUpdateDay = nDay;
         m_nLastWalkUpdateTod = nTime;
         return nFollowed;
     }
-#if !KOTOR1  // K1: no walk state 7.
-    if (m_nMoveState == 7) {
+    case 4:
+    case 5:
+    case 6: {
+        int nPushed = WalkUpdateLocation_QuickWalk_ForcePushed();
         m_nLastWalkUpdateDay = nDay;
         m_nLastWalkUpdateTod = nTime;
-        return ACTION_IN_PROGRESS;
+        return nPushed;
+    }
+#if !KOTOR1  // K1: no walk state 7.
+    case 7:
+    {
+        int nInProgress = ACTION_IN_PROGRESS;
+        m_nLastWalkUpdateDay = nDay;
+        m_nLastWalkUpdateTod = nTime;
+        return nInProgress;
     }
 #endif
+    }
 
     // An armed deadline that has expired gives up on steering and hands the walk to the forced-move
     // path. Nothing in the engine arms it (every write of m_bForceMoveDeadline is a 0), so this
@@ -4012,9 +4099,9 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk(int bRestartTimer)
     }
 
     float fSpeed = ComputeSpeedFactor(fRate, m_nWalkDeltaMs);
-    float fStep = (fSpeed + m_fLastSpeedFactor) * (fRate * static_cast<float>(m_nWalkDeltaMs)) * 0.5f / 1000000.0f;
-    m_fLastSpeedFactor = fSpeed;
+    float fStep = (fRate * static_cast<float>(m_nWalkDeltaMs)) * (fSpeed + m_fLastSpeedFactor) * 0.5f / 1000000.0f;
     fStep = NPCTurbo == 0 ? fStep : fStep * 15.0f;
+    m_fLastSpeedFactor = fSpeed;
 
     Vector vNew;
     Vector vFacing;
@@ -4050,9 +4137,8 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk(int bRestartTimer)
     SetOrientation(vFacing);
     // The party leader feeds its own footsteps to the follow-point solver the followers read.
     if (m_bInParty != 0 && g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0) != 0) {
-        unsigned long long oidLeader = g_pAppManager->m_pServerExoApp->ClientToServerObjectId(
-            g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0)->m_objectId);
-        if (m_objectId == oidLeader) {
+        unsigned long long oidLeaderChar = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0)->m_objectId;
+        if (m_objectId == g_pAppManager->m_pServerExoApp->ClientToServerObjectId(oidLeaderChar)) {
             g_pAppManager->m_pClientExoApp->GetSWParty()->m_followData.ProcessPoint(
                 vNew, Yaw(vFacing), 0.5f);
             CSWCCreature* pClientCreature = GetClientCreature();
@@ -4067,6 +4153,8 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk(int bRestartTimer)
         int nIndex = g_pAppManager->m_pClientExoApp->GetSWParty()->GetIndex(oidClient);
         if (nIndex != -1) {
             CSWParty* pParty2 = g_pAppManager->m_pClientExoApp->GetSWParty();
+            CSWPartyMemberData* pMemberData = &pParty2->m_members[nIndex];
+            CSWPartyFollowDataArray* pFollowData = &pParty2->m_followData;
             unsigned long long oidLeader = g_pAppManager->m_pServerExoApp->ClientToServerObjectId(
                 pParty2->m_members[0].id);
             CSWSCreature* pLeader = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidLeader);
@@ -4074,48 +4162,21 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk(int bRestartTimer)
             // re-solve the follow point and re-aim at the member's formation slot around it.
             if (pLeader != 0) {
                 Vector vPulled = pLeader->m_position
-                               - pParty2->m_members[nIndex].m_vLeaderPathOrigin;
+                               - pMemberData->m_vLeaderPathOrigin;
                 if (HasAction(AIACTION_PARTY_FOLLOW_LEADER) != 0 && nResult == 0
                     && vPulled.x * vPulled.x + vPulled.y * vPulled.y + vPulled.z * vPulled.z
                     >= 49.0f) {
                     g_pAppManager->m_pClientExoApp->GetSWParty()->RecaulateFollowPoint();
-                    CSWPartyMemberData* pMemberData = &pParty2->m_members[nIndex];
                     // The follow point and its sample index are read out before GetPathData, which
                     // may alias the member, and written back after the heading load.
                     Vector vFollowPoint = pMemberData->m_followPoint;
                     int nSample = pMemberData->m_bFollowPointValid;
-                    float fHeading = pParty2->m_followData.GetPathData(nSample)->m_fLeaderYaw;
+                    float fHeading = pFollowData->GetPathData(nSample)->m_fLeaderYaw;
                     pMemberData->m_vPathPoint = vFollowPoint;
                     pMemberData->m_nPathIndex = nSample;
 
-                    Vector vOffset;
-                    {
-                    Quaternion q(Vector{0.0f, 0.0f, 1.0f}, DegToRad(fHeading));
-                    float w = q.w;
-                    if (quaternionidentityoptimization == 0 || (w != 1.0f && w != -1.0f)) {
-                        Vector p = pMemberData->m_formationOffset;
-                        float x = q.x, y = q.y, z = q.z;
-                        float xx = x * x, yy = y * y, zz = z * z;
-                        float xy = x * y, xz = x * z, wx = x * w;
-                        float yz = y * z, wy = y * w;
-                        float wz = z * w;
-                        float m00 = 1.0f - ((yy + zz) + (yy + zz));
-                        float m01 = (xy - wz) + (xy - wz);
-                        float m02 = (xz + wy) + (xz + wy);
-                        float m10 = (xy + wz) + (xy + wz);
-                        float m11 = 1.0f - ((xx + zz) + (xx + zz));
-                        float m12 = (yz - wx) + (yz - wx);
-                        float m20 = (xz - wy) + (xz - wy);
-                        float m21 = (yz + wx) + (yz + wx);
-                        float m22 = 1.0f - ((xx + yy) + (xx + yy));
-                        vOffset.x = p.x * m00 + p.y * m01 + p.z * m02;
-                        vOffset.y = p.x * m10 + p.y * m11 + p.z * m12;
-                        vOffset.z = p.x * m20 + p.y * m21 + p.z * m22;
-                    } else {
-                        vOffset = pMemberData->m_formationOffset;
-                    }
-                    }
-                    Vector vDest = vOffset + vFollowPoint;
+                    Vector vDest = QuickWalkRotate(Quaternion(Vector{0.0f, 0.0f, 1.0f}, DegToRad(fHeading)),
+                                                   QuickWalkFormationOffset(pMemberData)) + vFollowPoint;
                     vDest.z = static_cast<CSWSArea*>(GetArea())->ComputeHeight(vDest, 1, 0, 0);
 
                     Vector vCommit = {};
@@ -4139,9 +4200,9 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk(int bRestartTimer)
                     {
                         CSWSObjectActionNode* pMoveAction = GetAction(AIACTION_MOVE_TO_POINT);
                         if (pMoveAction != 0) {
-                            pMoveAction->m_args.m_moveToX = vCommit.x;
-                            pMoveAction->m_args.m_moveToY = vCommit.y;
-                            pMoveAction->m_args.m_moveToZ = vCommit.z;
+                            memcpy(&pMoveAction->m_args.m_moveToX, &vCommit.x, sizeof(float));
+                            memcpy(&pMoveAction->m_args.m_moveToY, &vCommit.y, sizeof(float));
+                            memcpy(&pMoveAction->m_args.m_moveToZ, &vCommit.z, sizeof(float));
                         }
                     }
                     return ACTION_IN_PROGRESS;
@@ -4153,9 +4214,7 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk(int bRestartTimer)
                 CSWSObjectActionNode* pMoveAction = GetAction(AIACTION_MOVE_TO_POINT);
                 Vector vTarget = {};
                 if (pMoveAction != 0) {
-                    vTarget.x = pMoveAction->m_args.m_moveToX;
-                    vTarget.y = pMoveAction->m_args.m_moveToY;
-                    vTarget.z = pMoveAction->m_args.m_moveToZ;
+                    QuickWalkGetMoveTo(pMoveAction, vTarget);
                 }
                 m_nMoveState = -1;
                 m_pPathfindInfo->m_vWalkDestination = vTarget;
@@ -4178,6 +4237,27 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk(int bRestartTimer)
                 SetAnimation(SERVER_ANIMATION_PAUSE);
                 return ACTION_COMPLETE;
             }
+        } else if (pObject->m_objectType == GAME_OBJECT_TYPE_DOOR) {
+            CSWSDoor* pDoor = pObject->AsSWSDoor();
+            if (pDoor->GetIsLinked() != 0 && GetIsInUseRange(oidTarget, 0.0f, 0, 0) != 0) {
+                if (pDoor->m_curOpenState == 0) {
+                    // The door is still shut. Ask it to open, so the two ids go out the other way round
+                    // and no SetObjectID slot is stamped.
+                    CScriptEvent* pEvent = new CScriptEvent;
+                    pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_PATH_BLOCKED;
+                    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                        0, 0, oidTarget, m_objectId, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+                    SetAnimation(SERVER_ANIMATION_PAUSE);
+                    return ACTION_IN_PROGRESS;
+                }
+                CScriptEvent* pEvent = new CScriptEvent;
+                pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_CLICKED;
+                pEvent->SetObjectID(0, m_objectId);
+                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                    0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+                SetAnimation(SERVER_ANIMATION_PAUSE);
+                return ACTION_COMPLETE;
+            }
         } else if (pObject->m_objectType == GAME_OBJECT_TYPE_CREATURE) {
             // The creature this path is chasing has moved more than 2 units since the point was
             // stamped: re-aim at where it is now and let the next tick re-plot.
@@ -4190,27 +4270,6 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk(int bRestartTimer)
                 m_pPathfindInfo->m_vWalkDestination.x = pTarget->m_position.x;
                 m_pPathfindInfo->m_vWalkDestination.y = pTarget->m_position.y;
                 m_pPathfindInfo->m_vWalkDestination.z = pTarget->m_position.z;
-                return ACTION_IN_PROGRESS;
-            }
-        } else if (pObject->m_objectType == GAME_OBJECT_TYPE_DOOR) {
-            CSWSDoor* pDoor = pObject->AsSWSDoor();
-            if (pDoor->GetIsLinked() != 0 && GetIsInUseRange(oidTarget, 0.0f, 0, 0) != 0) {
-                if (pDoor->m_curOpenState != 0) {
-                    CScriptEvent* pEvent = new CScriptEvent;
-                    pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_CLICKED;
-                    pEvent->SetObjectID(0, m_objectId);
-                    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                        0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
-                    SetAnimation(SERVER_ANIMATION_PAUSE);
-                    return ACTION_COMPLETE;
-                }
-                // The door is still shut. Ask it to open, so the two ids go out the other way round
-                // and no SetObjectID slot is stamped.
-                CScriptEvent* pEvent = new CScriptEvent;
-                pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_PATH_BLOCKED;
-                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                    0, 0, oidTarget, m_objectId, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
-                SetAnimation(SERVER_ANIMATION_PAUSE);
                 return ACTION_IN_PROGRESS;
             }
         }
@@ -4364,34 +4423,43 @@ int CSWSCreature::WalkUpdateLocation()
 int CSWSCreature::UpdateSubareasOnMoveTo(const Vector& from, const Vector& to, int bUsePassedList,
                                          CExoArrayList<unsigned long long>* pCrossed, int nFlag)
 {
+    int nResult;
     CExoArrayList<unsigned long long> listNew;
 
     g_pAppManager->m_pServerExoApp->GetObjectArray();
 
     CSWSArea* pArea = static_cast<CSWSArea*>(GetArea());
-    if (pArea == 0)
-        return 0;
+    if (pArea != 0) {
+        int nPrevCount = m_currentSubareaIds.m_count;
+        int bInSubAreas = pArea->InSubAreas(to, &listNew);
 
-    int nPrevCount = m_currentSubareaIds.m_count;
-    int bInSubAreas = pArea->InSubAreas(to, &listNew);
-
-    if (bUsePassedList) {
-        if (nPrevCount <= 0 && bInSubAreas == 0)
-            return 0;
-        if (HandleSubAreaStateChanges(&listNew, pCrossed, nFlag, 1) != 1)
-            return 0;
-        m_currentSubareaIds = listNew;
-        return 1;
+        if (!bUsePassedList) {
+            CExoArrayList<unsigned long long> listCrossed;
+            pArea->IntersectingLineSegment(from, to, &listCrossed);
+            if (!(nPrevCount <= 0 && bInSubAreas == 0)) {
+                if (HandleSubAreaStateChanges(&listNew, &listCrossed, nFlag, 1) == 1) {
+                    m_currentSubareaIds = listNew;
+                    nResult = 1;
+                } else {
+                    nResult = 0;
+                }
+            } else {
+                nResult = 0;
+            }
+        } else if (!(nPrevCount <= 0 && bInSubAreas == 0)) {
+            if (HandleSubAreaStateChanges(&listNew, pCrossed, nFlag, 1) == 1) {
+                m_currentSubareaIds = listNew;
+                nResult = 1;
+            } else {
+                nResult = 0;
+            }
+        } else {
+            nResult = 0;
+        }
+    } else {
+        nResult = 0;
     }
-
-    CExoArrayList<unsigned long long> listCrossed;
-    pArea->IntersectingLineSegment(from, to, &listCrossed);
-    if (nPrevCount <= 0 && bInSubAreas == 0)
-        return 0;
-    if (HandleSubAreaStateChanges(&listNew, &listCrossed, nFlag, 1) != 1)
-        return 0;
-    m_currentSubareaIds = listNew;
-    return 1;
+    return nResult;
 }
 
 int CSWSCreature::UpdateSubareasOnJumpPosition(const Vector& vPos, unsigned long long oidArea,
@@ -4408,13 +4476,12 @@ int CSWSCreature::UpdateSubareasOnJumpPosition(const Vector& vPos, unsigned long
     int bInSubAreas;
     if (oidArea == CGameObjectArray::INVALIDOBJID) {
         pArea = 0;
-        bHadSubareas = m_currentSubareaIds.m_count > 0;
     } else {
         CGameObject* pObject;
         pObjectArray->GetGameObject(oidArea, &pObject);
         pArea = pObject->AsSWSArea();
-        bHadSubareas = m_currentSubareaIds.m_count > 0;
     }
+    bHadSubareas = m_currentSubareaIds.m_count > 0;
     if (pArea != 0)
         bInSubAreas = pArea->InSubAreas(vPos, &listNew);
     else
@@ -4432,7 +4499,8 @@ int CSWSCreature::UpdateSubareasOnJumpPosition(const Vector& vPos, unsigned long
 
     bHadSubareas |= (bInSubAreas != 0);
     if (bHadSubareas) {
-        if (HandleSubAreaStateChanges(&listNew, 0, 0, nRunScripts) == 1) {
+        int nResult = HandleSubAreaStateChanges(&listNew, 0, 0, nRunScripts);
+        if (nResult == 1) {
             m_currentSubareaIds = listNew;
             return 1;
         }
@@ -4482,6 +4550,7 @@ int CSWSCreature::HandleSubAreaStateChanges(CExoArrayList<unsigned long long>* p
         bChanged = 1;
         if (bRunScripts && nStatus == CGameObjectArray::SUCCESS) {
             CScriptEvent* pEvent = new CScriptEvent;
+            int bSignal = 1;
             if ((bCheckAreaTransitions != 0 && pObject->AsSWSTrigger() != 0 &&
                  pObject->AsSWSTrigger()->m_bAreaTransition != 0) ||
                 pObject->AsSWSDoor() != 0) {
@@ -4490,18 +4559,21 @@ int CSWSCreature::HandleSubAreaStateChanges(CExoArrayList<unsigned long long>* p
                             g_pAppManager->m_pClientExoApp->ServerToClientObjectId(m_objectId)) == 0) {
                         pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_CLICKED;
                     } else if (m_bInParty != 0) {
-                        delete pEvent;
-                        bChanged = 0;
-                        continue;
+                        bSignal = 0;
                     }
                 }
             } else {
                 pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_OBJECT_ENTER;
             }
-            pEvent->SetObjectID(0, m_objectId);
-            g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                0, 0, m_objectId, objectId, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
-            bChanged = 1;
+            if (bSignal) {
+                pEvent->SetObjectID(0, m_objectId);
+                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                    0, 0, m_objectId, objectId, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+                bChanged = 1;
+            } else {
+                delete pEvent;
+                bChanged = 0;
+            }
         }
     }
 
@@ -4514,36 +4586,7 @@ int CSWSCreature::HandleSubAreaStateChanges(CExoArrayList<unsigned long long>* p
     for (i = 0; i < pCrossed->m_count; i++) {
         unsigned long long objectId = pCrossed->m_pArray[i];
 
-        int nInCurrent = m_currentSubareaIds.Contains(objectId);
-        if (nInCurrent != 0) {
-            // Was inside and still is, so it was left and re-entered.
-            if (pNew->Contains(objectId) == 0)
-                continue;
-
-            CGameObject* pObject;
-            unsigned char nStatus = g_pAppManager->m_pServerExoApp->GetObjectArray()->
-                GetGameObject(objectId, &pObject);
-            if (!bRunScripts || nStatus != CGameObjectArray::SUCCESS)
-                continue;
-
-            CScriptEvent* pExit = new CScriptEvent;
-            pExit->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_OBJECT_EXIT;
-            pExit->SetObjectID(0, m_objectId);
-            g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                0, 0, m_objectId, objectId, CServerAIMaster::EVENT_SIGNAL_EVENT, pExit);
-
-            CScriptEvent* pEnter = new CScriptEvent;
-            if ((bCheckAreaTransitions != 0 && pObject->AsSWSTrigger() != 0 &&
-                 pObject->AsSWSTrigger()->m_bAreaTransition != 0) ||
-                pObject->AsSWSDoor() != 0)
-                pEnter->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_CLICKED;
-            else
-                pEnter->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_OBJECT_ENTER;
-            pEnter->SetObjectID(0, m_objectId);
-            g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                0, 0, m_objectId, objectId, CServerAIMaster::EVENT_SIGNAL_EVENT, pEnter);
-        }
-        if (nInCurrent == 0) {
+        if (m_currentSubareaIds.Contains(objectId) == 0) {
             // Was outside and still is, so it was entered and left again.
             if (pNew->Contains(objectId) != 0)
                 continue;
@@ -4551,25 +4594,50 @@ int CSWSCreature::HandleSubAreaStateChanges(CExoArrayList<unsigned long long>* p
             CGameObject* pObject;
             unsigned char nStatus = g_pAppManager->m_pServerExoApp->GetObjectArray()->
                 GetGameObject(objectId, &pObject);
-            if (!bRunScripts || nStatus != CGameObjectArray::SUCCESS)
+            if (bRunScripts && nStatus == CGameObjectArray::SUCCESS) {
+                CScriptEvent* pEnter = new CScriptEvent;
+                if ((bCheckAreaTransitions != 0 && pObject->AsSWSTrigger() != 0 &&
+                     pObject->AsSWSTrigger()->m_bAreaTransition != 0) ||
+                    pObject->AsSWSDoor() != 0)
+                    pEnter->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_CLICKED;
+                else
+                    pEnter->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_OBJECT_ENTER;
+                pEnter->SetObjectID(0, m_objectId);
+                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                    0, 0, m_objectId, objectId, CServerAIMaster::EVENT_SIGNAL_EVENT, pEnter);
+
+                CScriptEvent* pExit = new CScriptEvent;
+                pExit->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_OBJECT_EXIT;
+                pExit->SetObjectID(0, m_objectId);
+                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                    0, 0, m_objectId, objectId, CServerAIMaster::EVENT_SIGNAL_EVENT, pExit);
+            }
+        } else {
+            // Was inside and still is, so it was left and re-entered.
+            if (pNew->Contains(pCrossed->m_pArray[i]) == 0)
                 continue;
 
-            CScriptEvent* pEnter = new CScriptEvent;
-            if ((bCheckAreaTransitions != 0 && pObject->AsSWSTrigger() != 0 &&
-                 pObject->AsSWSTrigger()->m_bAreaTransition != 0) ||
-                pObject->AsSWSDoor() != 0)
-                pEnter->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_CLICKED;
-            else
-                pEnter->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_OBJECT_ENTER;
-            pEnter->SetObjectID(0, m_objectId);
-            g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                0, 0, m_objectId, objectId, CServerAIMaster::EVENT_SIGNAL_EVENT, pEnter);
+            CGameObject* pObject;
+            unsigned char nStatus = g_pAppManager->m_pServerExoApp->GetObjectArray()->
+                GetGameObject(objectId, &pObject);
+            if (bRunScripts && nStatus == CGameObjectArray::SUCCESS) {
+                CScriptEvent* pExit = new CScriptEvent;
+                pExit->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_OBJECT_EXIT;
+                pExit->SetObjectID(0, m_objectId);
+                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                    0, 0, m_objectId, objectId, CServerAIMaster::EVENT_SIGNAL_EVENT, pExit);
 
-            CScriptEvent* pExit = new CScriptEvent;
-            pExit->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_OBJECT_EXIT;
-            pExit->SetObjectID(0, m_objectId);
-            g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                0, 0, m_objectId, objectId, CServerAIMaster::EVENT_SIGNAL_EVENT, pExit);
+                CScriptEvent* pEnter = new CScriptEvent;
+                if ((bCheckAreaTransitions != 0 && pObject->AsSWSTrigger() != 0 &&
+                     pObject->AsSWSTrigger()->m_bAreaTransition != 0) ||
+                    pObject->AsSWSDoor() != 0)
+                    pEnter->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_CLICKED;
+                else
+                    pEnter->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_OBJECT_ENTER;
+                pEnter->SetObjectID(0, m_objectId);
+                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                    0, 0, m_objectId, objectId, CServerAIMaster::EVENT_SIGNAL_EVENT, pEnter);
+            }
         }
     }
 
@@ -5451,6 +5519,7 @@ int CSWSCreature::WalkUpdateLocationDistance(float fDistance, Vector* pvPosition
 
     int nPathCount = m_pPathfindInfo->m_nWayPointFloats;
     int nCursor    = m_pPathfindInfo->m_nWayPointCursor;
+    int nResult = (nCursor == nPathCount) || (nPathCount == 0);
 
     Vector vPoint;
     Vector vLeg;
@@ -5485,14 +5554,14 @@ int CSWSCreature::WalkUpdateLocationDistance(float fDistance, Vector* pvPosition
         if (m_pPathfindInfo->m_oidGoalObject != OBJECT_INVALID &&
             GetUseRange(m_pPathfindInfo->m_oidGoalObject, vTargetPos, fTargetRange, 0, 0) != 0 &&
             m_pPathfindInfo->m_goal.m_fRange > fTargetRange) {
+            float fgx = m_position.x - vTargetPos.x;
+            float fgy = m_position.y - vTargetPos.y;
+            float fgz = m_position.z - vTargetPos.z;
             Vector vEye = m_position;
             vEye.z = vEye.z + 1.5f;
             Vector vTargetEye = vTargetPos;
             vTargetEye.z = vTargetEye.z + 1.5f;
             Vector vSightHit = {};
-            float fgx = m_position.x - vTargetPos.x;
-            float fgy = m_position.y - vTargetPos.y;
-            float fgz = m_position.z - vTargetPos.z;
             if (fgx * fgx + fgy * fgy + fgz * fgz <=
                 m_pPathfindInfo->m_goal.m_fRange * m_pPathfindInfo->m_goal.m_fRange) {
                 unsigned long long oidSightHit;
@@ -5547,11 +5616,11 @@ int CSWSCreature::WalkUpdateLocationDistance(float fDistance, Vector* pvPosition
     {
         // "Nothing left to walk" is itself a completed walk: an empty path, or a cursor already
         // sitting on the end of one.
-        int nResult = (nCursor == nPathCount) || (nPathCount == 0);
         float fRemaining = fDistance;
         int   nLastLeg = nPathCount - 2;
 
-        while (nCursor < nPathCount) {
+        int bDone = 0;
+        while (nCursor < nPathCount && !bDone) {
             float fRemSq = fRemaining * fRemaining;
             float fWalked;
             float* paPath = m_pPathfindInfo->m_paWayPoints;
@@ -5582,16 +5651,16 @@ int CSWSCreature::WalkUpdateLocationDistance(float fDistance, Vector* pvPosition
                 fWalked = magnitude(vLeg);
                 vCur = vPoint;
                 vCur.z = static_cast<CSWSArea*>(GetArea())->ComputeHeight(vCur, 1, 0, 0);
-                m_pPathfindInfo->m_nWayPointCursor = nCursor + 2;
-                if (nLastLeg == nCursor) {
-                    // That was the final leg: the walk is over, so face the way it went.
-                    nResult = 1;
-                    if (vLeg.x * vLeg.x + vLeg.y * vLeg.y + vLeg.z * vLeg.z != 0.0f)
-                        *pvDelta = normalize(vLeg);
-                    break;
-                }
                 fRemaining = fRemaining - fWalked;
                 nCursor += 2;
+                m_pPathfindInfo->m_nWayPointCursor = nCursor;
+                if (nCursor == nPathCount) {
+                    // That was the final leg: the walk is over, so face the way it went.
+                    nResult = 1;
+                    bDone = 1;
+                    if (vLeg.x * vLeg.x + vLeg.y * vLeg.y + vLeg.z * vLeg.z != 0.0f)
+                        *pvDelta = normalize(vLeg);
+                }
             } else {
                 // The budget runs out part-way along, so stop there, still in progress.
                 nResult = 0;
@@ -5602,7 +5671,7 @@ int CSWSCreature::WalkUpdateLocationDistance(float fDistance, Vector* pvPosition
                     vCur = vStep;
                     vCur.z = static_cast<CSWSArea*>(GetArea())->ComputeHeight(vCur, 1, 0, 0);
                 }
-                break;
+                bDone = 1;
             }
         }
 
@@ -5720,7 +5789,9 @@ extern float DriveWalkThreshold;
 
 int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader()
 {
-    unsigned long long oidClient = g_pAppManager->m_pClientExoApp->ServerToClientObjectId(m_objectId);
+    float fTimeLeft;
+    CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
+    unsigned long long oidClient = pClient->ServerToClientObjectId(m_objectId);
     int nIndex = g_pAppManager->m_pClientExoApp->GetSWParty()->GetIndex(oidClient);
     // Slot 0 is the leader: it has nobody to follow, so the action is finished. A creature that is
     // not in the party at all (-1) is left running whatever it was already doing.
@@ -5751,62 +5822,68 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader()
     if (m_nWalkDeltaMs == 0)
         return ACTION_IN_PROGRESS;
 
-    float fDx2 = pMember->m_followPoint.x - pMember->m_safePosition.x;
     float fDx1 = pMember->m_followPoint.x - pMember->m_vPathPoint.x;
     float fDy1 = pMember->m_followPoint.y - pMember->m_vPathPoint.y;
-    float fDy2 = pMember->m_followPoint.y - pMember->m_safePosition.y;
     float fDz1 = pMember->m_followPoint.z - pMember->m_vPathPoint.z;
+    float fDx2 = pMember->m_followPoint.x - pMember->m_safePosition.x;
+    float fDy2 = pMember->m_followPoint.y - pMember->m_safePosition.y;
     float fDz2 = pMember->m_followPoint.z - pMember->m_safePosition.z;
     float fToPointSq = fDx1 * fDx1 + fDy1 * fDy1 + fDz1 * fDz1;
     float fToSafeSq  = fDx2 * fDx2 + fDy2 * fDy2 + fDz2 * fDz2;
 
+    bool bFar = fToPointSq >= 16.0f || fToSafeSq >= 100.0f;
     float fLeaderRate =
-        g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0)->m_swAnimationSpeed;
+        pClient->GetSWParty()->GetCharacter(0)->m_swAnimationSpeed;
 
     float fSpeed;
-#if KOTOR1  // K1: each rate is read once, and the debug-logging reads follow every arm.
-    if (fToPointSq >= 16.0f || fToSafeSq >= 100.0f) {
+#if KOTOR1  // K1: each rate is read once.
+    if (bFar) {
         fSpeed = GetRunRate();
         if (fLeaderRate > 0.1f) {
-            float fLeader = g_pAppManager->m_pClientExoApp->GetSWParty()
+            float fLeader = pClient->GetSWParty()
                                 ->GetCharacter(0)->m_swAnimationSpeed * 1000.0f;
             fSpeed = (fSpeed > fLeader) ? fSpeed : fLeader;
         }
     } else if (fLeaderRate > 0.1f) {
-        fSpeed = g_pAppManager->m_pClientExoApp->GetSWParty()
+        fSpeed = pClient->GetSWParty()
                      ->GetCharacter(0)->m_swAnimationSpeed * 1000.0f;
     } else {
         float fEx = pMember->m_vPathPoint.x - pMember->m_followPoint.x;
         float fEy = pMember->m_vPathPoint.y - pMember->m_followPoint.y;
         float fEz = pMember->m_vPathPoint.z - pMember->m_followPoint.z;
         if (fEx * fEx + fEy * fEy + fEz * fEz >= 0.001f) {
+            float fFollow = pMember->m_followDistance;
             float fWalk = GetWalkRate() * 0.9f;
-            fSpeed = (pMember->m_followDistance > fWalk) ? pMember->m_followDistance : fWalk;
+            fSpeed = (fFollow > fWalk) ? fFollow : fWalk;
+            if (FollowLeaderFullLogging) {
+                pClient->GetSWParty()->GetCharacter(0);
+                GetClientCreature();
+            }
         } else {
             float fRun = GetRunRate();
             fSpeed = fRun;
             if (fToPointSq <= 4.0f)
                 fSpeed = fRun * DriveWalkThreshold;
+            if (FollowLeaderFullLogging) {
+                pClient->GetSWParty()->GetCharacter(0);
+                GetClientCreature();
+            }
         }
     }
-    if (FollowLeaderFullLogging) {
-        g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
-        GetClientCreature();
-    }
 #else
-    if (fToPointSq >= 16.0f || fToSafeSq >= 100.0f) {
+    if (bFar) {
         // Well behind (4 units off the path point, or 10 off the safe position), so run.
         fSpeed = GetRunRate();
         if (fLeaderRate > 0.1f) {
-            if (fSpeed > g_pAppManager->m_pClientExoApp->GetSWParty()
+            if (fSpeed > pClient->GetSWParty()
                              ->GetCharacter(0)->m_swAnimationSpeed * 1000.0f)
                 fSpeed = GetRunRate();
             else
-                fSpeed = g_pAppManager->m_pClientExoApp->GetSWParty()
+                fSpeed = pClient->GetSWParty()
                              ->GetCharacter(0)->m_swAnimationSpeed * 1000.0f;
         }
     } else if (fLeaderRate > 0.1f) {
-        fSpeed = g_pAppManager->m_pClientExoApp->GetSWParty()
+        fSpeed = pClient->GetSWParty()
                      ->GetCharacter(0)->m_swAnimationSpeed * 1000.0f;
     } else {
         float fEx = pMember->m_vPathPoint.x - pMember->m_followPoint.x;
@@ -5817,45 +5894,51 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader()
                 fSpeed = pMember->m_followDistance;
             else
                 fSpeed = GetWalkRate() * 0.9f;
+            if (FollowLeaderFullLogging) {
+                pClient->GetSWParty()->GetCharacter(0);
+                GetClientCreature();
+            }
         } else {
             float fRun = GetRunRate();
             fSpeed = fRun;
             if (fToPointSq <= 4.0f)
                 fSpeed = fRun * DriveWalkThreshold;
-        }
-        if (FollowLeaderFullLogging) {
-            g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
-            GetClientCreature();
+            if (FollowLeaderFullLogging) {
+                pClient->GetSWParty()->GetCharacter(0);
+                GetClientCreature();
+            }
         }
     }
 #endif
     // A second, consecutive logging block on the same flag.
     if (FollowLeaderFullLogging) {
-        g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
+        pClient->GetSWParty()->GetCharacter(0);
         GetClientCreature();
     }
 
     float fScale    = !(fToPointSq <= 1.0f) ? (!(fToPointSq <= 225.0f) ? 1.5f : 1.2f) : 0.9f;
-    float fTimeLeft = fSpeed * fScale * static_cast<float>(m_nWalkDeltaMs) / 1000000.0f;
+    fTimeLeft = fSpeed * fScale * static_cast<float>(m_nWalkDeltaMs) / 1000000.0f;
 
     Vector vStart = m_position;
 
     // In marching order, member 1 trails the leader, member 2 trails member 1, and the leader
     // trails nobody.
     int nOther = (nIndex == 2) ? 1 : ((nIndex == 1) ? 2 : 0);
-    g_pAppManager->m_pServerExoApp->ClientToServerObjectId(
-        g_pAppManager->m_pClientExoApp->GetSWParty()->m_members[nOther].id);
+    unsigned long long oidOther = g_pAppManager->m_pClientExoApp->GetSWParty()->m_members[nOther].id;
+    g_pAppManager->m_pServerExoApp->ClientToServerObjectId(oidOther);
 
     // Start the walk with no remembered blocker, and point the area's pathfind scratch at ours.
     m_pPathfindInfo->m_oidIgnoredBlocker = OBJECT_INVALID;
-    static_cast<CSWSArea*>(GetArea())->m_pActivePathfindInfo = m_pPathfindInfo;
+    CSWSArea* pArea0 = static_cast<CSWSArea*>(GetArea());
+    pArea0->m_pActivePathfindInfo = m_pPathfindInfo;
     pMember->m_fPathSpanRatio = 1.0f;
 
     int nResult = ACTION_IN_PROGRESS;
-    while (fTimeLeft >= 0.0f) {
+    while (nResult == ACTION_IN_PROGRESS && fTimeLeft >= 0.0f) {
         nResult = ACTION_IN_PROGRESS;
+        int nState = pMember->m_nFollowState;
         ++pMember->m_nStateSteps;
-        switch (pMember->m_nFollowState) {
+        switch (nState) {
         case CSWPartyMemberData::FOLLOW_STATE_NEW:
             // For a fresh member, seat the safe position on the creature and start it looking for a
             // path.
@@ -5916,9 +5999,7 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader()
         pMember->m_nFollowState = CSWPartyMemberData::FOLLOW_STATE_NEW;
     stepReset:
         pMember->m_nStateSteps = 0;
-    stepChecked:
-        if (nResult != ACTION_IN_PROGRESS)
-            break;
+    stepChecked:;
     }
 
     // Commit whatever position the state machine settled on.
@@ -5930,7 +6011,7 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader()
                                   static_cast<float>(m_pPathfindInfo->m_fPersonalSpace),
                                   m_pPathfindInfo->m_fHeight, 0, NULL) == 1) {
             Vector vSprung;
-            vSprung = Vector(m_position.x + vDelta.x * fSpringFactor, m_position.y + vDelta.y * fSpringFactor, m_position.z + 0.0f);
+            vSprung = Vector(vDelta.x * fSpringFactor, vDelta.y * fSpringFactor, 0.0f) + m_position;
             vSprung.z = static_cast<CSWSArea*>(GetArea())->ComputeHeight(vSprung, 1, NULL, NULL);
             SetPosition(vSprung, 1, 1, 0);
         } else if (static_cast<CSWSArea*>(GetArea())->TestSafeLocationPoint(pMember->m_safePosition,
@@ -5971,7 +6052,8 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader()
 
     float fRate = fMoved * 1000000.0f / static_cast<float>(m_nWalkDeltaMs);
     float fSmoothed = (pMember->m_followDistance + fRate) * 0.5f;
-    fRate = !(static_cast<double>(fRate) <= 0.0001) ? fSmoothed : fRate;
+    bool bSmooth = !(static_cast<double>(fRate) <= 0.0001);
+    fRate = bSmooth ? fSmoothed : fRate;
     fRate = fRate < 10.0f ? 0.0f : fRate;
     pMember->m_followDistance = fSpeed < fRate ? fSpeed : fRate;
     return nResult;
@@ -5988,26 +6070,7 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_FindPath(
     int nSample = pMemberData->m_bFollowPointValid;
     CSWPartyFollowData* pPathData = pFollowData->GetPathData(nSample);
 
-    Vector vOffset;
-    Vector vTarget;
-    {
-    Quaternion q(Vector{0.0f, 0.0f, 1.0f}, DegToRad(pPathData->m_fLeaderYaw));
-    float w = q.w;
-    if (quaternionidentityoptimization == 0 || (w != 1.0f && w != -1.0f)) {
-        Vector p = pMemberData->m_formationOffset;
-        float x = q.x, y = q.y, z = q.z;
-        float xx = x * x, yy = y * y, zz = z * z;
-        float xy = x * y, xz = x * z, wx = x * w;
-        float yz = y * z, wy = y * w;
-        float wz = z * w;
-        vOffset.x = p.x * (1.0f - ((yy + zz) + (yy + zz))) + p.y * ((xy - wz) + (xy - wz)) + p.z * ((xz + wy) + (xz + wy));
-        vOffset.y = p.x * ((xy + wz) + (xy + wz)) + p.y * (1.0f - ((xx + zz) + (xx + zz))) + p.z * ((yz - wx) + (yz - wx));
-        vOffset.z = p.x * ((xz - wy) + (xz - wy)) + p.y * ((yz + wx) + (yz + wx)) + p.z * (1.0f - ((xx + yy) + (xx + yy)));
-    } else {
-        vOffset = pMemberData->m_formationOffset;
-    }
-    vTarget = vOffset + vFollow;
-    }
+    Vector vTarget = QuickWalkRotate(Quaternion(Vector{0.0f, 0.0f, 1.0f}, DegToRad(pPathData->m_fLeaderYaw)), pMemberData->m_formationOffset) + vFollow;
     vTarget.z = static_cast<CSWSArea*>(GetArea())->ComputeHeight(vTarget, 1, 0, 0);
 
     // Re-seat the member's current sample from the recomputed follow point; the inverse of
@@ -6074,9 +6137,10 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_Offset(
     CSWPartyMemberData* pMemberData, CSWPartyFollowDataArray* pFollowData, float& fTimeLeft,
     int nDirection)
 {
-    CWalkHitInfo hitInfo = {};
+    CWalkHitInfo hitInfo;
+    hitInfo.m_hitType = 0;
+    hitInfo.m_hitSubType = 0;
     hitInfo.m_hitObjectId = OBJECT_INVALID;
-    hitInfo.m_hitSubType  = 0;
 
     Vector vAdvanced;
     int nSample;
@@ -6128,7 +6192,7 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_Offset(
     {
     Quaternion q(Vector{0.0f, 0.0f, 1.0f}, DegToRad(fAnglePrev));
     float w = q.w;
-    if (quaternionidentityoptimization == 0 || (w != -1.0f && w != 1.0f)) {
+    if (quaternionidentityoptimization == 0 || (w != 1.0f && w != -1.0f)) {
         float x = q.x, y = q.y, z = q.z;
         float xx = x * x, yy = y * y, zz = z * z;
         float xy = x * y, xz = x * z, wx = x * w;
@@ -6154,10 +6218,9 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_Offset(
     // component-wise.
     Vector vPathSpan   = vPosPrev - vPosCur;
     Vector vTargetSpan = vTargetPrev - vTargetCur;
-    pMemberData->m_fPathSpanRatio =
-        (vTargetSpan.x * vTargetSpan.x + vTargetSpan.y * vTargetSpan.y +
-         vTargetSpan.z * vTargetSpan.z) /
-        (vPathSpan.x * vPathSpan.x + vPathSpan.y * vPathSpan.y + vPathSpan.z * vPathSpan.z);
+    float fPathSq = vPathSpan.x * vPathSpan.x + vPathSpan.y * vPathSpan.y + vPathSpan.z * vPathSpan.z;
+    float fTargetSq = vTargetSpan.x * vTargetSpan.x + vTargetSpan.y * vTargetSpan.y + vTargetSpan.z * vTargetSpan.z;
+    pMemberData->m_fPathSpanRatio = fTargetSq / fPathSq;
 
     if (static_cast<CSWSArea*>(GetArea())->TestDirectLine(pMemberData->m_safePosition, vGoal,
                                                static_cast<float>(m_pPathfindInfo->m_fPersonalSpace),
@@ -6167,19 +6230,22 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_Offset(
                                                            m_pPathfindInfo->m_fHeight, 0, &hitInfo);
         unsigned long long oidClient =
             g_pAppManager->m_pClientExoApp->ServerToClientObjectId(hitInfo.m_hitObjectId);
-        if (nLine == 1 ||
-            (nLine == -3 &&
-             g_pAppManager->m_pClientExoApp->GetSWParty()->IsPartyMember(oidClient) != 0)) {
-            pMemberData->m_safePosition = vGoal;
-            pMemberData->m_nStateSteps = 0;
-            pMemberData->m_vPathPoint = vAdvanced;
-            pMemberData->m_nPathIndex = nSample;
-            return ACTION_COMPLETE;
+        if (nLine != 1 &&
+            (nLine != -3 ||
+             g_pAppManager->m_pClientExoApp->GetSWParty()->IsPartyMember(oidClient) == 0)) {
+            pMemberData->m_nFollowState = CSWPartyMemberData::FOLLOW_STATE_MOVING_TO_PATH;
+            return ACTION_IN_PROGRESS;
         }
+    } else {
+        pMemberData->m_nFollowState = CSWPartyMemberData::FOLLOW_STATE_MOVING_TO_PATH;
+        return ACTION_IN_PROGRESS;
     }
 
-    pMemberData->m_nFollowState = CSWPartyMemberData::FOLLOW_STATE_MOVING_TO_PATH;
-    return ACTION_IN_PROGRESS;
+    pMemberData->m_safePosition = vGoal;
+    pMemberData->m_nStateSteps = 0;
+    pMemberData->m_vPathPoint = vAdvanced;
+    pMemberData->m_nPathIndex = nSample;
+    return ACTION_COMPLETE;
 }
 
 int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_Moving_To_Path(
@@ -6195,23 +6261,24 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_Moving_To_Path(
     Vector vNewPos = {};
     int nState;
     int nResult;
-    if (!(fDistSq <= fStep * fStep)) {
-        // Too far to reach this tick, so step along the direction and spend the whole budget.
-        nState = pMemberData->m_nFollowState;
-        vNewPos = pMemberData->m_safePosition + vDir * fStep;
-        nResult = ACTION_COMPLETE;
-        fTimeLeft = 0.0f;
-    } else {
+    if (fDistSq <= fStep * fStep) {
         // We reach it, so snap on target and refund the time we did not need.
         vNewPos = vTarget;
         nState = CSWPartyMemberData::FOLLOW_STATE_FOLLOWING_PATH;
         nResult = ACTION_IN_PROGRESS;
         fTimeLeft = fTimeLeft - __builtin_sqrtf(fDistSq) / 0.7f;
+    } else {
+        // Too far to reach this tick, so step along the direction and spend the whole budget.
+        nState = pMemberData->m_nFollowState;
+        vNewPos = pMemberData->m_safePosition + vDir * fStep;
+        nResult = ACTION_COMPLETE;
+        fTimeLeft = 0.0f;
     }
 
-    CWalkHitInfo hitInfo = {};
-    hitInfo.m_hitObjectId = OBJECT_INVALID;
+    CWalkHitInfo hitInfo;
+    hitInfo.m_hitType = 0;
     hitInfo.m_hitSubType = 0;
+    hitInfo.m_hitObjectId = OBJECT_INVALID;
     int nLine = static_cast<CSWSArea*>(GetArea())->TestDirectLine(pMemberData->m_safePosition, vNewPos,
                                                        m_pPathfindInfo->m_fPersonalSpace - 0.1f,
                                                        m_pPathfindInfo->m_fHeight, 0, &hitInfo);
@@ -6243,10 +6310,6 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_Following_Path(
     int nDirection)
 {
     {
-    CWalkHitInfo hitInfo = {};
-    hitInfo.m_hitObjectId = OBJECT_INVALID;
-    hitInfo.m_hitSubType  = 0;
-
     Vector vAdvanced = {};
     int nSample;
     float fRemaining = pFollowData->AdvancePointOnPath(
@@ -6254,6 +6317,10 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_Following_Path(
         pMemberData->m_followPoint, pMemberData->m_bFollowPointValid, vAdvanced, nSample);
     pMemberData->m_nStuckTimeMs += m_nWalkDeltaMs;
 
+    CWalkHitInfo hitInfo;
+    hitInfo.m_hitType = 0;
+    hitInfo.m_hitSubType = 0;
+    hitInfo.m_hitObjectId = OBJECT_INVALID;
     int nLine = static_cast<CSWSArea*>(GetArea())->TestDirectLine(pMemberData->m_vPathPoint, vAdvanced,
                                                        m_pPathfindInfo->m_fPersonalSpace - 0.1f,
                                                        m_pPathfindInfo->m_fHeight, 0, &hitInfo);
@@ -6307,7 +6374,9 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_Following_Path(
     {
     Quaternion q(Vector{0.0f, 0.0f, 1.0f}, DegToRad(pFollowData->GetPathData(nSample)->m_fLeaderYaw));
     float w = q.w;
-    if (quaternionidentityoptimization == 0 || (w != 1.0f && w != -1.0f)) {
+    if (!(quaternionidentityoptimization == 0 || (w != 1.0f && w != -1.0f))) {
+        vRot = pMemberData->m_formationOffset;
+    } else {
         Vector p = pMemberData->m_formationOffset;
         float x = q.x, y = q.y, z = q.z;
         float xx = x * x, yy = y * y, zz = z * z;
@@ -6317,8 +6386,6 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_Following_Path(
         vRot.x = p.x * (1.0f - ((yy + zz) + (yy + zz))) + p.y * ((xy - wz) + (xy - wz)) + p.z * ((xz + wy) + (xz + wy));
         vRot.y = p.x * ((xy + wz) + (xy + wz)) + p.y * (1.0f - ((xx + zz) + (xx + zz))) + p.z * ((yz - wx) + (yz - wx));
         vRot.z = p.x * ((xz - wy) + (xz - wy)) + p.y * ((yz + wx) + (yz + wx)) + p.z * (1.0f - ((xx + yy) + (xx + yy)));
-    } else {
-        vRot = pMemberData->m_formationOffset;
     }
     vTarget = vRot + vAdvanced;
     }
@@ -6350,7 +6417,9 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_Following_Path(
             {
             Quaternion q(Vector{0.0f, 0.0f, 1.0f}, DegToRad(fAngle));
             float w = q.w;
-            if (quaternionidentityoptimization == 0 || (w != 1.0f && w != -1.0f)) {
+            if (!(quaternionidentityoptimization == 0 || (w != 1.0f && w != -1.0f))) {
+                vRotA = pMemberData->m_formationOffset;
+            } else {
                 Vector p = pMemberData->m_formationOffset;
                 float x = q.x, y = q.y, z = q.z;
                 float xx = x * x, yy = y * y, zz = z * z;
@@ -6360,8 +6429,6 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_Following_Path(
                 vRotA.x = p.x * (1.0f - ((yy + zz) + (yy + zz))) + p.y * ((xy - wz) + (xy - wz)) + p.z * ((xz + wy) + (xz + wy));
                 vRotA.y = p.x * ((xy + wz) + (xy + wz)) + p.y * (1.0f - ((xx + zz) + (xx + zz))) + p.z * ((yz - wx) + (yz - wx));
                 vRotA.z = p.x * ((xz - wy) + (xz - wy)) + p.y * ((yz + wx) + (yz + wx)) + p.z * (1.0f - ((xx + yy) + (xx + yy)));
-            } else {
-                vRotA = pMemberData->m_formationOffset;
             }
             vNext = vRotA + pMemberData->m_followPoint;
             }
@@ -6413,37 +6480,19 @@ done:
     return ACTION_COMPLETE;
 }
 
-// EFFECTIVE: armv7 is the rotation's vmla operand order and the zero-fill store order; arm64 keeps
-// &m_safePosition live in a callee-saved register where the orig rematerialises it (frame 0x110 vs 0x100).
 int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_Moving_To_Offset(
     CSWPartyMemberData* pMemberData, CSWPartyFollowDataArray* pFollowData, float& fTimeLeft, int a)
 {
     K2_UNUSED(a);
-    CWalkHitInfo hitInfo = {};
-    hitInfo.m_hitObjectId = OBJECT_INVALID;
+    CWalkHitInfo hitInfo;
+    hitInfo.m_hitType = 0;
     hitInfo.m_hitSubType = 0;
+    hitInfo.m_hitObjectId = OBJECT_INVALID;
     float fStep = fTimeLeft * 0.7f;
+    const Vector& vPathPoint = pMemberData->m_vPathPoint;
     CSWPartyFollowData* pPathData = pFollowData->GetPathData(pMemberData->m_nPathIndex);
 
-    Vector vOffset;
-    {
-    Quaternion q(Vector{0.0f, 0.0f, 1.0f}, DegToRad(pPathData->m_fLeaderYaw));
-    float w = q.w;
-    if (quaternionidentityoptimization == 0 || (w != 1.0f && w != -1.0f)) {
-        Vector p = pMemberData->m_formationOffset;
-        float x = q.x, y = q.y, z = q.z;
-        float xx = x * x, yy = y * y, zz = z * z;
-        float xy = x * y, xz = x * z, wx = x * w;
-        float yz = y * z, wy = y * w;
-        float wz = z * w;
-        vOffset.x = p.x * (1.0f - ((yy + zz) + (yy + zz))) + p.y * ((xy - wz) + (xy - wz)) + p.z * ((xz + wy) + (xz + wy));
-        vOffset.y = p.x * ((xy + wz) + (xy + wz)) + p.y * (1.0f - ((xx + zz) + (xx + zz))) + p.z * ((yz - wx) + (yz - wx));
-        vOffset.z = p.x * ((xz - wy) + (xz - wy)) + p.y * ((yz + wx) + (yz + wx)) + p.z * (1.0f - ((xx + yy) + (xx + yy)));
-    } else {
-        vOffset = pMemberData->m_formationOffset;
-    }
-    }
-    Vector vDest = vOffset + pMemberData->m_vPathPoint;
+    Vector vDest = QuickWalkRotate(Quaternion(Vector{0.0f, 0.0f, 1.0f}, DegToRad(pPathData->m_fLeaderYaw)), pMemberData->m_formationOffset) + pMemberData->m_vPathPoint;
     Vector vDelta = vDest - pMemberData->m_safePosition;
     Vector vNorm = normalize(vDelta);
     K2_UNUSED(vNorm);
@@ -6474,7 +6523,7 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_Moving_To_Offset(
     }
 
     int nLine = static_cast<CSWSArea*>(GetArea())
-            ->TestDirectLine(pMemberData->m_safePosition, pMemberData->m_vPathPoint,
+            ->TestDirectLine(pMemberData->m_safePosition, vPathPoint,
                              m_pPathfindInfo->m_fPersonalSpace - 0.1f,
                              m_pPathfindInfo->m_fHeight, 0, &hitInfo) ;
     if (nLine == -3) {
@@ -6511,34 +6560,20 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_WaitingForPath(
         if (pMemberData->m_bWaitForLeaderDistance != 0) {
             Vector vDelta = pLeader->m_position;
             vDelta = vDelta - m_position;
-            if (vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z < 49.0f)
+            if (!(vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z < 49.0f))
+                pMemberData->m_bWaitForLeaderDistance = 0;
+            else
                 return ACTION_COMPLETE;
-        }
-        pMemberData->m_bWaitForLeaderDistance = 0;
-
-        CWalkHitInfo hitInfo = {};
-        hitInfo.m_hitObjectId = OBJECT_INVALID;
-        hitInfo.m_hitSubType = 0;
-        CSWPartyFollowData* pPathData = pFollowData->GetPathData(pMemberData->m_nPathIndex);
-        Vector vOffset;
-        {
-        Quaternion q(Vector{0.0f, 0.0f, 1.0f}, DegToRad(pPathData->m_fLeaderYaw));
-        float w = q.w;
-        if (quaternionidentityoptimization == 0 || (w != 1.0f && w != -1.0f)) {
-            Vector p = pMemberData->m_formationOffset;
-            float x = q.x, y = q.y, z = q.z;
-            float xx = x * x, yy = y * y, zz = z * z;
-            float xy = x * y, xz = x * z, wx = x * w;
-            float yz = y * z, wy = y * w;
-            float wz = z * w;
-            vOffset.x = p.x * (1.0f - ((yy + zz) + (yy + zz))) + p.y * ((xy - wz) + (xy - wz)) + p.z * ((xz + wy) + (xz + wy));
-            vOffset.y = p.x * ((xy + wz) + (xy + wz)) + p.y * (1.0f - ((xx + zz) + (xx + zz))) + p.z * ((yz - wx) + (yz - wx));
-            vOffset.z = p.x * ((xz - wy) + (xz - wy)) + p.y * ((yz + wx) + (yz + wx)) + p.z * (1.0f - ((xx + yy) + (xx + yy)));
         } else {
-            vOffset = pMemberData->m_formationOffset;
+            pMemberData->m_bWaitForLeaderDistance = 0;
         }
-        }
-        Vector vDest = vOffset + pMemberData->m_vPathPoint;
+
+        CWalkHitInfo hitInfo;
+        hitInfo.m_hitType = 0;
+        hitInfo.m_hitSubType = 0;
+        hitInfo.m_hitObjectId = OBJECT_INVALID;
+        CSWPartyFollowData* pPathData = pFollowData->GetPathData(pMemberData->m_nPathIndex);
+        Vector vDest = QuickWalkRotate(Quaternion(Vector{0.0f, 0.0f, 1.0f}, DegToRad(pPathData->m_fLeaderYaw)), pMemberData->m_formationOffset) + pMemberData->m_vPathPoint;
         if (static_cast<CSWSArea*>(GetArea())
                 ->TestDirectLine(pMemberData->m_safePosition, vDest,
                                  m_pPathfindInfo->m_fPersonalSpace - 0.1f,
@@ -6810,9 +6845,8 @@ int CSWSCreature::AIActionChangeFacingObject(CSWSObjectActionNode* pNode)
     unsigned long long oidTarget = pNode->m_args.m_facingTargetId;
     CGameObject* pObject;
     if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(oidTarget, &pObject)
-        != CGameObjectArray::SUCCESS)
-        return ACTION_FAILED;
-    if (pObject->m_objectType <= CGameObject::OBJECT_TYPE_AREA)
+        != CGameObjectArray::SUCCESS ||
+        pObject->m_objectType <= CGameObject::OBJECT_TYPE_AREA)
         return ACTION_FAILED;
     if (static_cast<CSWSObject*>(pObject)->GetArea() != GetArea())
         return ACTION_FAILED;
@@ -6851,11 +6885,11 @@ int CSWSCreature::WalkUpdateLocationTestDistance(const Vector& vFrom, const Vect
     fZLow += -0.1f;
     fZHigh += m_pPathfindInfo->m_fHeight + 0.1f;
 
-    CWalkHitInfo hitInfo = CWalkHitInfo();
     unsigned long long oidDoor     = OBJECT_INVALID;
     unsigned long long oidCreature = OBJECT_INVALID;
-    unsigned long long oidIgnored;
-    hitInfo.m_hitSubType  = 0;
+    CWalkHitInfo hitInfo;
+    hitInfo.m_hitType = 0;
+    hitInfo.m_hitSubType = 0;
     hitInfo.m_hitObjectId = OBJECT_INVALID;
 
     int bResult;
@@ -6882,6 +6916,7 @@ int CSWSCreature::WalkUpdateLocationTestDistance(const Vector& vFrom, const Vect
         CSWSCreature* pOther =
             g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidCreature);
         if (pOther != 0 && BumpFriends(pOther, vTo, vFrom) != 0) {
+            unsigned long long oidIgnored;
             bResult = static_cast<CSWSArea*>(GetArea())->NoCreaturesOnLine(vFrom, vTo, m_pPathfindInfo, 1, 0,
                                                    &oidIgnored, 0, 0) == 1;
         }
@@ -6957,58 +6992,60 @@ int CSWSCreature::AIActionForceFollowObject(CSWSObjectActionNode* pNode)
     float fLastY = pNode->m_args.m_fForceFollowLastY;
 
     CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(oidTarget);
-    if (pObject == 0)
-        return ACTION_FAILED;
-    if (pObject->AsSWSObject() == 0)
-        return ACTION_FAILED;
+    if (pObject != 0)
+    {
+        if (pObject->AsSWSObject() == 0)
+            return ACTION_FAILED;
 
-    // Two separate GetSWParty() calls, one per half of the anchor pose.
-    Vector vAnchor = g_pAppManager->m_pClientExoApp->GetSWParty()->m_followAnchorPosition;
-    Vector vDest = vAnchor + RotateVector(
-        vOffset, g_pAppManager->m_pClientExoApp->GetSWParty()->m_followAnchorOrientation);
+        // Two separate GetSWParty() calls, one per half of the anchor pose.
+        Vector vAnchor = g_pAppManager->m_pClientExoApp->GetSWParty()->m_followAnchorPosition;
+        Vector vDest = vAnchor + RotateVector(
+            vOffset, g_pAppManager->m_pClientExoApp->GetSWParty()->m_followAnchorOrientation);
 
-    unsigned long long oidArea = pObject->AsSWSObject()->m_cachedAreaId;
+        unsigned long long oidArea = pObject->AsSWSObject()->m_cachedAreaId;
 
-    Vector vLast = {};
-    vLast.x = fLastX;
-    vLast.y = fLastY;
-    Vector vDelta = vDest - vLast;
-    float fDistSq = vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z;
+        Vector vLast = {};
+        vLast.x = fLastX;
+        vLast.y = fLastY;
+        Vector vDelta = vDest - vLast;
+        float fDistSq = vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z;
 
-    if (nCheckRange != 0) {
-        float fRange = g_pAppManager->m_pClientExoApp->GetSWParty()->GetFollowRange();
-        if (fDistSq >= fRange * fRange) {
-            nCheckRange = 0;
+        if (nCheckRange != 0) {
+            float fRange = g_pAppManager->m_pClientExoApp->GetSWParty()->GetFollowRange();
+            if (fDistSq >= fRange * fRange) {
+                nCheckRange = 0;
+                AddActionToFront(AIACTION_FORCE_FOLLOW_OBJECT, ACTION_GROUP_NEW,
+                                 ACTION_PARAM_OBJECT, &oidTarget, ACTION_PARAM_INT, &nMoveParam,
+                                 ACTION_PARAM_FLOAT, static_cast<void*>(&vOffset),
+                                 ACTION_PARAM_FLOAT, static_cast<void*>(&vOffset.y),
+                                 ACTION_PARAM_INT, &nCheckRange,
+                                 ACTION_PARAM_FLOAT, static_cast<void*>(&vDest),
+                                 ACTION_PARAM_FLOAT, static_cast<void*>(&vDest.y), 0, 0, 0, 0, 0, 0, 0,
+                                 0, 0, 0, 0, 0);
+            } else {
+                return ACTION_IN_PROGRESS;
+            }
+        } else {
+            nCheckRange = (fDistSq <= 0.1 * 0.1);
             AddActionToFront(AIACTION_FORCE_FOLLOW_OBJECT, ACTION_GROUP_NEW,
                              ACTION_PARAM_OBJECT, &oidTarget, ACTION_PARAM_INT, &nMoveParam,
                              ACTION_PARAM_FLOAT, static_cast<void*>(&vOffset),
                              ACTION_PARAM_FLOAT, static_cast<void*>(&vOffset.y),
                              ACTION_PARAM_INT, &nCheckRange,
                              ACTION_PARAM_FLOAT, static_cast<void*>(&vDest),
-                             ACTION_PARAM_FLOAT, static_cast<void*>(&vDest.y), 0, 0, 0, 0, 0, 0, 0,
-                             0, 0, 0, 0, 0);
-        } else {
-            return ACTION_IN_PROGRESS;
+                             ACTION_PARAM_FLOAT, static_cast<void*>(&vDest.y), 0, 0, 0, 0, 0, 0, 0, 0,
+                             0, 0, 0, 0);
         }
-    } else {
-        nCheckRange = (fDistSq <= 0.1 * 0.1);
-        AddActionToFront(AIACTION_FORCE_FOLLOW_OBJECT, ACTION_GROUP_NEW,
-                         ACTION_PARAM_OBJECT, &oidTarget, ACTION_PARAM_INT, &nMoveParam,
-                         ACTION_PARAM_FLOAT, static_cast<void*>(&vOffset),
-                         ACTION_PARAM_FLOAT, static_cast<void*>(&vOffset.y),
-                         ACTION_PARAM_INT, &nCheckRange,
-                         ACTION_PARAM_FLOAT, static_cast<void*>(&vDest),
-                         ACTION_PARAM_FLOAT, static_cast<void*>(&vDest.y), 0, 0, 0, 0, 0, 0, 0, 0,
-                         0, 0, 0, 0);
+        // A party member re-evaluates ten times as often as anyone else.
+        if (m_bInParty != 0)
+            fWait = 0.025f;
+        AddActionToFront(AIACTION_WAIT, pNode->m_nGroupId, ACTION_PARAM_FLOAT, &fWait, 0, 0, 0, 0, 0, 0,
+                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        AddMoveToPointActionToFront(pNode->m_nGroupId, vDest, oidArea, oidTarget, nMoveParam,
+                                    0.0f, 0.0f, 0, 0, 0, 0, 0, 0, vOffset, 0, 0, 0);
+        return ACTION_COMPLETE;
     }
-    // A party member re-evaluates ten times as often as anyone else.
-    if (m_bInParty != 0)
-        fWait = 0.025f;
-    AddActionToFront(AIACTION_WAIT, pNode->m_nGroupId, ACTION_PARAM_FLOAT, &fWait, 0, 0, 0, 0, 0, 0,
-                     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-    AddMoveToPointActionToFront(pNode->m_nGroupId, vDest, oidArea, oidTarget, nMoveParam,
-                                0.0f, 0.0f, 0, 0, 0, 0, 0, 0, vOffset, 0, 0, 0);
-    return ACTION_COMPLETE;
+    return ACTION_FAILED;
 }
 
 int CSWSCreature::AIActionCheckForceFollowObject(CSWSObjectActionNode* pNode)
@@ -7182,33 +7219,37 @@ int CSWSCreature::AIActionCheckMoveToPoint(CSWSObjectActionNode* pNode)
         return ACTION_FAILED;
     if (!(m_nAIState & AI_STATE_MOBILE))
         return ACTION_FAILED;
-    float fX = pNode->m_args.m_moveToX;
-    float fY = pNode->m_args.m_moveToY;
-    float fZ = pNode->m_args.m_moveToZ;
-    unsigned long long oidArea = pNode->m_args.m_moveToAreaId;
-    unsigned long long oidTarget = pNode->m_args.m_moveToTargetId;
-    int nParam = pNode->m_args.m_bCheckMoveToRun;
+    float fX;
+    float fY;
+    float fZ;
+    unsigned long long oidArea;
+    int nParam;
+    unsigned long long oidTarget;
+    fX = pNode->m_args.m_moveToX;
+    fY = pNode->m_args.m_moveToY;
+    fZ = pNode->m_args.m_moveToZ;
+    oidArea = pNode->m_args.m_moveToAreaId;
+    oidTarget = pNode->m_args.m_moveToTargetId;
+    nParam = pNode->m_args.m_bCheckMoveToRun;
     CGameObject* pObject;
     if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(oidArea, &pObject)
             != CGameObjectArray::SUCCESS)
         return ACTION_FAILED;
     float fPersonalSpace = m_pPathfindInfo->m_fPersonalSpace;
-    if (static_cast<CSWSArea*>(GetArea()) == 0
-            || static_cast<CSWSArea*>(GetArea())->m_objectId == oidArea) {
-        float fDx = m_position.x - fX;
-        float fDy = m_position.y - fY;
-        float fDz = m_position.z - fZ;
-        if (!(fDx * fDx + fDy * fDy + fDz * fDz
-                >= (fPersonalSpace + fPersonalSpace) * (fPersonalSpace + fPersonalSpace)))
-            return ACTION_COMPLETE;
-    }
+    int bOtherArea = static_cast<CSWSArea*>(GetArea()) != 0
+            && oidArea != static_cast<CSWSArea*>(GetArea())->m_objectId;
+    float fDx = m_position.x - fX;
+    float fDy = m_position.y - fY;
+    float fDz = m_position.z - fZ;
+    float fDistSq = fDx * fDx + fDy * fDy + fDz * fDz;
+    if (!bOtherArea && !(fDistSq >= (fPersonalSpace + fPersonalSpace) * (fPersonalSpace + fPersonalSpace)))
+        return ACTION_COMPLETE;
     AddActionToFront(AIACTION_CHECK_MOVE_TO_POINT, pNode->m_nGroupId, ACTION_PARAM_FLOAT, &fX,
                      ACTION_PARAM_FLOAT, &fY, ACTION_PARAM_FLOAT, &fZ,
                      ACTION_PARAM_OBJECT, &oidArea, ACTION_PARAM_OBJECT, &oidTarget,
                      ACTION_PARAM_INT, reinterpret_cast<void*>(static_cast<int64_t>(nParam)), 0, 0,
                      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-    Vector vPos = {fX, fY, fZ};
-    AddMoveToPointActionToFront(pNode->m_nGroupId, vPos, oidArea, oidTarget, nParam,
+    AddMoveToPointActionToFront(pNode->m_nGroupId, Vector(fX, fY, fZ), oidArea, oidTarget, nParam,
                                 0.0f, 0.0f, 0, 0, 0, 0, 0, 0, Vector(), 0, 0, 0);
     AddPathfindingWaitActionToFront(pNode->m_nGroupId, 0.0f);
     return ACTION_COMPLETE;
@@ -7234,18 +7275,17 @@ int CSWSCreature::AIActionCheckMoveToPointRadius(CSWSObjectActionNode* pNode)
     if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(oidArea, &pObject)
             != CGameObjectArray::SUCCESS)
         return ACTION_FAILED;
+    int bOtherArea = static_cast<CSWSArea*>(GetArea()) != 0
+            && oidArea != static_cast<CSWSArea*>(GetArea())->m_objectId;
     float fDz = 0.0f;
-    if ((static_cast<CSWSArea*>(GetArea()) != 0
-            && oidArea != static_cast<CSWSArea*>(GetArea())->m_objectId)
-        || (m_position.x - fX) * (m_position.x - fX) + (m_position.y - fY) * (m_position.y - fY) + fDz * fDz
-               > (fRadius + 0.01f) * (fRadius + 0.01f)) {
+    float fDistSq = (m_position.x - fX) * (m_position.x - fX) + (m_position.y - fY) * (m_position.y - fY) + fDz * fDz;
+    if (bOtherArea || fDistSq > (fRadius + 0.01f) * (fRadius + 0.01f)) {
         AddActionToFront(AIACTION_CHECK_MOVE_TO_POINT_RADIUS, pNode->m_nGroupId,
                          ACTION_PARAM_FLOAT, &fX, ACTION_PARAM_FLOAT, &fY, ACTION_PARAM_FLOAT, &fZ,
                          ACTION_PARAM_OBJECT, &oidArea, ACTION_PARAM_OBJECT, &oidTarget,
                          ACTION_PARAM_INT, &nParam, ACTION_PARAM_FLOAT, &fRadius,
                          ACTION_PARAM_INT, &nParam2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        Vector vPos = {fX, fY, fZ};
-        AddMoveToPointActionToFront(pNode->m_nGroupId, vPos, oidArea, oidTarget, nParam,
+        AddMoveToPointActionToFront(pNode->m_nGroupId, Vector(fX, fY, fZ), oidArea, oidTarget, nParam,
                                     fRadius, 0.0f, 0, 0, 0, 0, 0, 0, Vector(), 0, 0, nParam2);
         AddPathfindingWaitActionToFront(pNode->m_nGroupId, 0.0f);
     }
@@ -7269,12 +7309,12 @@ int CSWSCreature::AIActionCheckMoveToFollowRadius(CSWSObjectActionNode* pNode)
     if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(oidArea, &pObject)
             != CGameObjectArray::SUCCESS)
         return ACTION_FAILED;
-    if ((static_cast<CSWSArea*>(GetArea()) != 0
-            && oidArea != static_cast<CSWSArea*>(GetArea())->m_objectId)
-        || (m_position.x - fX) * (m_position.x - fX)
+    int bOtherArea = static_cast<CSWSArea*>(GetArea()) != 0
+            && oidArea != static_cast<CSWSArea*>(GetArea())->m_objectId;
+    float fDistSq = (m_position.x - fX) * (m_position.x - fX)
              + (m_position.y - fY) * (m_position.y - fY)
-             + (m_position.z - fZ) * (m_position.z - fZ)
-           > (fRadius + 0.01f) * (fRadius + 0.01f)) {
+             + (m_position.z - fZ) * (m_position.z - fZ);
+    if (bOtherArea || fDistSq > (fRadius + 0.01f) * (fRadius + 0.01f)) {
         unsigned long long oidClient =
             g_pAppManager->m_pClientExoApp->ServerToClientObjectId(m_objectId);
         int nIndex = g_pAppManager->m_pClientExoApp->GetSWParty()->GetIndex(oidClient);
@@ -7294,8 +7334,10 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_ForcePushed()
         fSpeed = 5.0f;
     } else {
         float* pPath = m_pPathfindInfo->m_paWayPoints;
-        fSpeed = __builtin_sqrtf((pPath[2] - pPath[0]) * (pPath[2] - pPath[0]) +
-                                 (pPath[3] - pPath[1]) * (pPath[3] - pPath[1]) + 0.0f);
+        Vector vStart(pPath[0], pPath[1], 0.0f);
+        Vector vEnd(pPath[2], pPath[3], 0.0f);
+        Vector vSeg = vEnd - vStart;
+        fSpeed = __builtin_sqrtf(vSeg.x * vSeg.x + vSeg.y * vSeg.y + vSeg.z * vSeg.z);
         fMove = fSpeed / 0.33f;
     }
     fMove = fMove * static_cast<float>(m_nWalkDeltaMs) / 1000.0f;
@@ -7320,8 +7362,9 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_ForcePushed()
             }
             SetPosition(vPos, 1, 1, 0);
             float f = fOld / fSpeed;
+            float fHeight = 0.0f * f + -0.0f * f * f;
             m_fForcePushDistance = fMove + fOld;
-            m_fForcePushHeight = 0.0f * f + -0.0f * f * f;
+            m_fForcePushHeight = fHeight;
         }
     }
     return nResult;
@@ -7631,13 +7674,14 @@ int CSWSCreature::AIActionJumpToPoint(CSWSObjectActionNode* pNode)
             g_pAppManager->m_pServerExoApp->GetModule()->RemoveObjectFromLimbo(m_objectId);
     }
 
-    float fFacingX = m_orientation.x;
-    float fFacingY = m_orientation.y;
+    const Vector& vOrient = m_orientation;
+    float fFacingX = vOrient.x;
+    float fFacingY = vOrient.y;
     float fDestX = pNode->m_args.m_moveToX;
     float fDestY = pNode->m_args.m_moveToY;
     float fDestZ = pNode->m_args.m_moveToZ;
-    unsigned short nParams = pNode->m_nNumParameters;
     unsigned long long oidArea = pNode->m_args.m_moveToAreaId;
+    unsigned short nParams = pNode->m_nNumParameters;
     int nSafeLocation = 1;
     float fSearchRadius = 20.0f;
     if (nParams >= 5) {
@@ -7670,43 +7714,42 @@ int CSWSCreature::AIActionJumpToPoint(CSWSObjectActionNode* pNode)
     CPathfindInformation* pPathfindInfo = m_pPathfindInfo;
     pPathfindInfo->m_oidCreature = m_objectId;
     if (pArea->ComputeSafeLocation(Vector(fDestX, fDestY, fDestZ), fSearchRadius, pPathfindInfo,
-                                   nSafeLocation != 0, &vSafe) != 1) {
-        m_pPathfindInfo->ResetInterAreaSearchData();
-        return ACTION_FAILED;
-    }
+                                   nSafeLocation != 0, &vSafe) == 1) {
+        AutoCloseGUIPanels(0);
+        CutWaypointPath();
 
-    AutoCloseGUIPanels(0);
-    CutWaypointPath();
+        // Only the party leader drags the rest of the party's follow data to the new spot.
+        unsigned long long oidLeader =
+            g_pAppManager->m_pClientExoApp->GetSWParty()->m_members[0].id;
+        if (m_objectId == g_pAppManager->m_pServerExoApp->ClientToServerObjectId(oidLeader)) {
+            CSWParty* pParty = g_pAppManager->m_pClientExoApp->GetSWParty();
+            pParty->ResetAllFollowData(vSafe, Yaw(normalize(Vector(fFacingX, fFacingY, 0.0f))), 1);
+        }
 
-    // Only the party leader drags the rest of the party's follow data to the new spot.
-    unsigned long long oidLeader =
-        g_pAppManager->m_pClientExoApp->GetSWParty()->m_members[0].id;
-    if (m_objectId == g_pAppManager->m_pServerExoApp->ClientToServerObjectId(oidLeader)) {
-        CSWParty* pParty = g_pAppManager->m_pClientExoApp->GetSWParty();
-        pParty->ResetAllFollowData(vSafe, Yaw(normalize(Vector(fFacingX, fFacingY, 0.0f))), 1);
-    }
+        CSWSPlayer* pPlayer =
+            g_pAppManager->m_pServerExoApp->m_pInternal->GetClientObjectByObjectId(m_objectId);
+        if (pArea == static_cast<CSWSArea*>(GetArea())) {
+            SetPosition(vSafe, 1, 1, 0);
+            UpdateSubareasOnJumpPosition(vSafe, pArea->m_objectId, 1);
+        } else if (pPlayer == 0) {
+            AddToArea(pArea, vSafe.x, vSafe.y, vSafe.z, 0, 0);
+            UpdateSubareasOnJumpPosition(vSafe, pArea->m_objectId, 1);
+        } else {
+            UpdateSubareasOnJumpPosition(vSafe, OBJECT_INVALID, 1);
+            AddToArea(pArea, vSafe.x, vSafe.y, vSafe.z, 0, 0);
+            AddActionToFront(AIACTION_AREA_WAIT, pNode->m_nGroupId, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        }
 
-    CSWSPlayer* pPlayer =
-        g_pAppManager->m_pServerExoApp->m_pInternal->GetClientObjectByObjectId(m_objectId);
-    if (pArea == static_cast<CSWSArea*>(GetArea())) {
-        SetPosition(vSafe, 1, 1, 0);
-        UpdateSubareasOnJumpPosition(vSafe, pArea->m_objectId, 1);
-    } else if (pPlayer == 0) {
-        AddToArea(pArea, vSafe.x, vSafe.y, vSafe.z, 0, 0);
-        UpdateSubareasOnJumpPosition(vSafe, pArea->m_objectId, 1);
-    } else {
-        UpdateSubareasOnJumpPosition(vSafe, OBJECT_INVALID, 1);
-        AddToArea(pArea, vSafe.x, vSafe.y, vSafe.z, 0, 0);
-        AddActionToFront(AIACTION_AREA_WAIT, pNode->m_nGroupId, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        SetOrientation(normalize(Vector(fFacingX, fFacingY, 0.0f)));
+        AddActionToFront(AIACTION_CHECK_INTER_AREA_PATHFINDING, pNode->m_nGroupId, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                         0, 0, 0,
                          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        m_bJumpPending = 1;
+        return ACTION_COMPLETE;
     }
-
-    SetOrientation(normalize(Vector(fFacingX, fFacingY, 0.0f)));
-    AddActionToFront(AIACTION_CHECK_INTER_AREA_PATHFINDING, pNode->m_nGroupId, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                     0, 0, 0,
-                     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-    m_bJumpPending = 1;
-    return ACTION_COMPLETE;
+    m_pPathfindInfo->ResetInterAreaSearchData();
+    return ACTION_FAILED;
 }
 
 // EFFECTIVE (K1 armv7 only; the other three lanes MATCH): the cross product's registers.
@@ -8138,10 +8181,10 @@ int CSWSCreature::AIActionItemCastSpell(CSWSObjectActionNode* pAction)
 #endif
 
             if (static_cast<CSWItem*>(pItem)->GetBaseItem()->m_nItemType == ITEM_TYPE_DROID_UTILITY_DEVICE) {
-                pAction->m_args.m_bItemCastHasAnim = 1;
                 pAction->m_args.m_nItemCastAnimation = SERVER_ANIMATION_DROID_UTILITY_CAST;
                 pAction->m_args.m_nItemCastAnimEnd = nPauseTime;
                 pAction->m_nNumParameters = 12;
+                pAction->m_args.m_bItemCastHasAnim = 1;
             }
         }
 

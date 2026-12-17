@@ -5,6 +5,7 @@
 #include "nwrules.h"
 #include "exoresman.h"
 #include "nwportrait.h"
+#include "nwscriptconst.h"
 #include "CExoArrayListDtors.h"
 
 class CSWCCreature;
@@ -174,6 +175,7 @@ public:
     void SetClass(unsigned char nClassPos, unsigned char nClass);
     void SetClassLevel(unsigned char nClassPos, unsigned char nLevel);
     unsigned short GetFeat(unsigned short nFeat);
+    unsigned short GetNumFeats() { return static_cast<unsigned short>(m_lstFeats.m_count); }
     int  HasFeat(unsigned short nFeat);
     int  HasClassSkillFeat(unsigned short nSkill);
     // Whether the feat is in the feat list or the bonus-feat list.
@@ -186,6 +188,7 @@ public:
     unsigned char GetFeatRemainingUses(unsigned short nFeat);
     void SetFeatRemainingUses(unsigned short nFeat, unsigned char nUses);
     unsigned short GetBonusFeat(unsigned short nFeat);
+    unsigned short GetNumBonusFeats() { return static_cast<unsigned short>(m_lstBonusFeats.m_count); }
     int  SpontaneousCastUsesLeft(unsigned char nClassPos, unsigned char nSpellLevel);
     int  GetSpellMinAbilityMet(unsigned char nClassPos, unsigned char nSpellLevel);
     int  GetAlignmentStringRef(int nAlignment);
@@ -218,6 +221,14 @@ public:
     CExoString GetArmorCheckPenaltyInfo();
     CExoString GetCriticalHitInfo(int bOffHand);
     CExoString GetAlignmentInfo();
+    unsigned char GetSimpleAlignmentGoodEvil()
+    {
+        if (m_alignmentGoodEvil < 41)
+            return ALIGNMENT_DARK_SIDE;
+        if (m_alignmentGoodEvil > 59)
+            return ALIGNMENT_LIGHT_SIDE;
+        return ALIGNMENT_NEUTRAL;
+    }
     void SetPortraitId(unsigned short a);
     // The point setters the player-info message uses.
     void SetHitPointsBase(short n) { m_nHitPointsBase = n; }
@@ -228,6 +239,17 @@ public:
     void SetCurrentForcePoints(unsigned short n) { m_nCurrentForcePoints = n; }
     void SetTemporaryForcePoints(unsigned short n) { m_nTemporaryForcePoints = n; }
     void SetMaxForcePoints(unsigned short n) { m_nMaxForcePoints = n; }
+    signed char GetSkillRankBase(unsigned short nSkill)
+    {
+        if (nSkill < g_pRules->m_nNumSkills)
+            return m_pSkillRanksBase[nSkill];
+        return 0;
+    }
+    void SetSkillRank(unsigned short nSkill, unsigned char nRank)
+    {
+        if (nSkill < g_pRules->m_nNumSkills)
+            m_pSkillRanks[nSkill] = nRank;
+    }
     static int CheckCustomPortrait(CResRef* pResRef, int nGender);
     CResRef GetPortrait(int nType);
     unsigned char GetSpellsPerDayLeft(unsigned char nClassPos, unsigned char nSpellLevel);
@@ -309,7 +331,7 @@ public:
     void SetClass(unsigned char nClassPos, unsigned char nClass);
     void SetClassLevel(unsigned char nClassPos, unsigned char nLevel);
     int  FeatRequirementsMet(unsigned short nFeat, CExoArrayList<unsigned short>* pFeats);
-    char GetBaseAttackBonus();
+    int  GetBaseAttackBonus();
     int  HasFeatPrereq(CSWFeat* pFeat, CExoArrayList<unsigned short>* pFeats);
     int  HasSpellPrereq(CSWSpell* pSpell, CExoArrayList<uint32_l_t>* pSpells);
     int  FeatAcquired(unsigned short nFeat, CExoArrayList<unsigned short>* pFeats);

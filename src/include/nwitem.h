@@ -116,6 +116,7 @@ public:
     unsigned short GetRequiredFeat(unsigned char nIndex);
     void           SetRequiredFeat(unsigned char nIndex, unsigned short value);
     void           SetRequiredFeatCount(unsigned char count);
+    unsigned char  GetWeaponWieldType() { return m_weaponWieldType; }
     int            GetIsOneHanded();
     int            GetIsTwoHanded();
     void           SetDefaultIconResRef(const CResRef& r) { m_defaultIconResRef = r; }

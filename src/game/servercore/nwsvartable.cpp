@@ -292,20 +292,20 @@ void CSWSScriptVarTable::SaveVarTable(CResGFF* pGff, CResStruct* pStruct)
         case VARTYPE_INTEGER:
             pGff->WriteFieldINT(&row, GetInt(m_vars[i].m_sName), const_cast<char*>("Value"));
             break;
+        case VARTYPE_LOCATION:
+            location = GetLocation(m_vars[i].m_sName);
+            pGff->AddStructToStruct(&sub, &row, const_cast<char*>("Value"), 1);
+            location.SaveLocation(pGff, &sub);
+            break;
+        case VARTYPE_OBJECT:
+            pGff->WriteFieldDWORD(&row, static_cast<unsigned int>(GetObjectA(m_vars[i].m_sName)), const_cast<char*>("Value"));
+            break;
         case VARTYPE_STRING:
         {
             CExoString sValue = GetString(m_vars[i].m_sName);
             pGff->WriteFieldCExoString(&row, sValue, const_cast<char*>("Value"));
             break;
         }
-        case VARTYPE_OBJECT:
-            pGff->WriteFieldDWORD(&row, static_cast<unsigned int>(GetObjectA(m_vars[i].m_sName)), const_cast<char*>("Value"));
-            break;
-        case VARTYPE_LOCATION:
-            location = GetLocation(m_vars[i].m_sName);
-            pGff->AddStructToStruct(&sub, &row, const_cast<char*>("Value"), 1);
-            location.SaveLocation(pGff, &sub);
-            break;
         }
     }
 }

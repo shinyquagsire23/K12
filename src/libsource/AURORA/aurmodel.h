@@ -144,12 +144,12 @@ public:
 #if KOTOR1  // K1-only GetMinimumSphere cache
 
     struct GetMinimumSphere_cache_data {
-        float  fLocalRadius;
-        bool   bDrawEnabled;
-        int    nAlwaysDomin;
-        bool   bValid;
-        Vector vCentre;
-        float  fRadius;
+        float  fLocalRadius = 0.0f;
+        bool   bDrawEnabled = false;
+        int    nAlwaysDomin = 0;
+        bool   bValid = false;
+        Vector vCentre = {0.0f, 0.0f, 0.0f};
+        float  fRadius = 0.0f;
         List<GetMinimumSphere_cache_data*> lChildren;
     };
     GetMinimumSphere_cache_data* GetMinimumSphere_cache_GetData();
@@ -158,10 +158,10 @@ public:
 #endif
 
     List<Part*> m_aChildren;
-    Part* m_pParent = 0;
-    Gob* m_pGob = 0;
-    Material* m_pMaterial = 0;
-    int  m_nLocalPositionSet = 0;
+    Part* m_pParent;
+    Gob* m_pGob;
+    Material* m_pMaterial;
+    int  m_nLocalPositionSet;
 };
 
 #if !KOTOR1  // K2-only (no K1 counterpart)
@@ -643,11 +643,6 @@ class Scene;
 class StringGob;
 class TileData;
 
-class LookAtTarget {
-public:
-    virtual ~LookAtTarget();
-};
-
 // One animation playing on a Gob: the current time, blend state and playback scale.
 struct AnimRun {
     // The PlayAnimation flags a run keeps in m_nFlags.
@@ -937,7 +932,7 @@ public:
     Material* m_pSingleMaterial;
     PartTriMesh* m_pSingleLightPart;
     TileData* m_pTileData;
-    void* m_pLookAt;
+    class CustomAnimation* m_pLookAt;
     CAurObjectLightContainer* m_pLightContainer;
     bool  m_bDistortion;
     bool  m_bIgnoreHitCheck;
@@ -1664,7 +1659,7 @@ class MdlNodeTriMesh_PostProcess {
 public:
 
     MdlNodeTriMesh_PostProcess();
-    ~MdlNodeTriMesh_PostProcess() noexcept(false);
+    ~MdlNodeTriMesh_PostProcess();
     List<Vector> m_verts;
     List<Vector> m_tverts;
     List<Vector> m_tverts1;

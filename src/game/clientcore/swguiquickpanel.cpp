@@ -282,7 +282,7 @@ void CSWGuiQuickPanel::SetState(int nState)
             m_aButtons[i].SetEnabled(1);
             m_aLabels[i].m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_HIGHLIGHT);
             m_aButtons[i].m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_HIGHLIGHT);
-            m_aButtons[i].m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_HIGHLIGHT);
+            m_aButtons[i].m_border.m_params.m_color = CGuiInGame::COLOR_NEW_HIGHLIGHT;
             m_aLabels[i].m_text.m_params.bHilight = 1;
             m_aButtons[i].m_text.m_params.bHilight = 1;
         }
@@ -295,16 +295,18 @@ void CSWGuiQuickPanel::SetState(int nState)
             {
                 m_aLabels[i].m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
                 m_aButtons[i].m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
-                m_aButtons[i].m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_GREEN);
+                m_aButtons[i].m_border.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
+                m_aLabels[i].SetEnabled(0);
+                m_aButtons[i].SetEnabled(0);
             }
             else
             {
                 m_aLabels[i].m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_GREEN);
                 m_aButtons[i].m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_GREEN);
-                m_aButtons[i].m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_TEXT);
+                m_aButtons[i].m_border.m_params.m_color = CGuiInGame::DISABLED_TEXT;
+                m_aLabels[i].SetEnabled(0);
+                m_aButtons[i].SetEnabled(0);
             }
-            m_aLabels[i].SetEnabled(0);
-            m_aButtons[i].SetEnabled(0);
         }
     }
 

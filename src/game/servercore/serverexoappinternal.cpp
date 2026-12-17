@@ -154,11 +154,12 @@ CServerExoAppInternal::CServerExoAppInternal()
 
 CServerExoAppInternal::~CServerExoAppInternal()
 {
+    CSWSClient* pData;
     if (m_pPlayerList)
     {
         while (m_pPlayerList->m_pInternal->m_pHead)
         {
-            CSWSClient* pData = m_pPlayerList->RemoveHead();
+            pData = m_pPlayerList->RemoveHead();
             if (pData)
             {
                 delete pData;
@@ -170,7 +171,7 @@ CServerExoAppInternal::~CServerExoAppInternal()
     {
         while (m_pSysAdminList->m_pInternal->m_pHead)
         {
-            CSWSClient* pData = m_pSysAdminList->RemoveHead();
+            pData = m_pSysAdminList->RemoveHead();
             if (pData)
             {
                 delete pData;
@@ -1178,11 +1179,12 @@ int CServerExoAppInternal::RemovePendingAuthorization(unsigned int a)
 
 int CServerExoAppInternal::IsOnActiveExclusionList(unsigned long long a)
 {
+    CExoLinkedListNode* pNode;
     CExoLinkedList<unsigned long long>* pList = GetActiveExclusionList();
     if (pList == 0)
         return 1;
 
-    CExoLinkedListNode* pNode = pList->m_pInternal->m_pHead;
+    pNode = pList->m_pInternal->m_pHead;
     while (pNode != 0)
     {
         if (reinterpret_cast<unsigned long long>(pList->GetAtPos(pNode)) == a)
@@ -1285,30 +1287,25 @@ void CServerExoAppInternal::RemoveFromExclusionList(unsigned long long a, unsign
     }
 }
 
-// EFFECTIVE: the orig tests the pause state's 2 before 0 and places the 2-arm last; same arms (v2667 probes: == 1,
-// a switch, nested / inverted ifs, per-arm returns, an int state, an if / return GetActivePauseState: no gain).
-void* CServerExoAppInternal::GetActiveTimer(unsigned long long a)
+CWorldTimer* CServerExoAppInternal::GetActiveTimer(unsigned long long a)
 {
-    void** ppTimer = reinterpret_cast<void**>(&m_pWorldTimer);
     if (a != OBJECT_INVALID)
     {
-        unsigned char pauseState = GetActivePauseState();
-        // EFFECTIVE (K2 armv7): ours tests 0 before 2, the image 2 first; every spelling keeps the order.
-        if (pauseState != 2)
+        switch (GetActivePauseState())
         {
-            if (pauseState != 0)
-            {
-                if (IsOnActiveExclusionList(a) == 1)
-                    ppTimer += 1;
-            }
-        }
-        else
-        {
+        case 0:
+            return m_pWorldTimer;
+        case 2:
             if (IsOnActiveExclusionList(a) == 1)
-                ppTimer += 2;
+                return m_pPauseTimer;
+            break;
+        default:
+            if (IsOnActiveExclusionList(a) == 1)
+                return m_pTimestopTimer;
+            break;
         }
     }
-    return *ppTimer;
+    return m_pWorldTimer;
 }
 
 void CServerExoAppInternal::ReprocessExclusionListActions(unsigned char pauseState)
@@ -1319,7 +1316,7 @@ void CServerExoAppInternal::ReprocessExclusionListActions(unsigned char pauseSta
     while (pNode != 0)
     {
         unsigned long long id = reinterpret_cast<unsigned long long>(pList->GetAtPos(pNode));
-        CWorldTimer* pTimer = static_cast<CWorldTimer*>(GetActiveTimer(id));
+        CWorldTimer* pTimer = GetActiveTimer(id);
         CGameObject* pObject;
         unsigned int a, b;
         pTimer->GetWorldTime(&a, &b);
@@ -1872,15 +1869,15 @@ CSWSModule* CServerExoAppInternal::GetModule()
     CGameObject* pObject = 0;
     m_pObjectArray->GetGameObject(m_moduleObjectId, &pObject);
     CSWSModule* pModule;
-    if (pObject == 0)
-    {
-        m_lastModuleFoundId = OBJECT_INVALID;
-        pModule = 0;
-    }
-    else
+    if (pObject != 0)
     {
         m_lastModuleFoundId = m_moduleObjectId;
         pModule = pObject->AsSWSModule();
+    }
+    else
+    {
+        m_lastModuleFoundId = OBJECT_INVALID;
+        pModule = 0;
     }
     m_pLastModuleFound = pModule;
     return pModule;
@@ -2239,9 +2236,10 @@ int CServerExoAppInternal::DebugValidatePath(unsigned long long objectId, int wh
 int CServerExoAppInternal::DebugValidatePath_Segment(CSWSArea* pArea, CPathfindInformation* pPathInfo,
                                                         const Vector& a, const Vector& b)
 {
-    CWalkHitInfo hitInfo = {};
-    hitInfo.m_hitObjectId = OBJECT_INVALID;
+    CWalkHitInfo hitInfo;
+    hitInfo.m_hitType = 0;
     hitInfo.m_hitSubType = 0;
+    hitInfo.m_hitObjectId = OBJECT_INVALID;
 
     int status;
     {
@@ -4311,9 +4309,7 @@ int CServerExoAppInternal::LoadModule(const CExoString& moduleName, CSWSPlayer* 
     CExoString shortModuleName;
     CExoString estimateSizeArg;
     CExoString unusedScratch;
-#if KOTOR1  // K1 holds freeSpace for the whole body
     uint64_ll_t freeSpace;
-#endif
     CExoString dbgTimestamp;
     int slashPos;
     unsigned short resType;
@@ -4345,12 +4341,7 @@ int CServerExoAppInternal::LoadModule(const CExoString& moduleName, CSWSPlayer* 
     }
     else
     {
-#if KOTOR1  // K1 calls GetLength()
         shortModuleName = moduleName.Right(moduleName.GetLength() - slashPos - 1);
-#else
-        int len = moduleName.GetLength();
-        shortModuleName = moduleName.Right(len - slashPos - 1);
-#endif
         copyDstPath = copyDstPath + shortModuleName;
     }
 
@@ -4504,12 +4495,13 @@ LAB_NotSaved:
     g_pExoResMan->AddResourceDirectory(CExoString("MODULES:"));
     AddModuleOverrideResourceDirectories();
 
+    {
+    char pathBuf[200];
     if (g_pExoResMan->Exists(CResRef(moduleName), RESTYPE_MOD, static_cast<unsigned int*>(0)))
     {
         int overrideIdx = 0;
         const char* overridePath;
         int fileOpened;
-        char pathBuf[200];
         do
         {
             overridePath = GetOverridePath(overrideIdx, true);
@@ -4518,7 +4510,7 @@ LAB_NotSaved:
                 resolvedPath = "MODULES:";
                 resolvedPath = resolvedPath + moduleName;
                 estimateSizeArg = resolvedPath;
-                goto LAB_ModFromDir;
+                break;
             }
             sprintf(pathBuf, "%s\\modules\\%s", overridePath, moduleName.CStr());
             CExoFile* pFile = new CExoFile(CExoString(pathBuf), RESTYPE_MOD, CExoString("rb"));
@@ -4526,10 +4518,12 @@ LAB_NotSaved:
             pFile->~CExoFile();
             operator delete(pFile);
             overrideIdx = overrideIdx + 1;
+            if (fileOpened != 0)
+            {
+                resolvedPath = pathBuf;
+                estimateSizeArg = pathBuf;
+            }
         } while (fileOpened == 0);
-        resolvedPath = pathBuf;
-        estimateSizeArg = pathBuf;
-LAB_ModFromDir:
         resolvedPath = g_pExoBase->m_pAliasList->ResolveFileName(resolvedPath, RESTYPE_MOD);
         copyDstPath = g_pExoBase->m_pAliasList->ResolveFileName(copyDstPath, RESTYPE_MOD);
         resType = RESTYPE_MOD;
@@ -4540,7 +4534,6 @@ LAB_ModFromDir:
         int overrideIdx = 0;
         const char* overridePath;
         int fileOpened;
-        char pathBuf[200];
         do
         {
             overridePath = GetOverridePath(overrideIdx, true);
@@ -4549,7 +4542,7 @@ LAB_ModFromDir:
                 resolvedPath = "MODULES:";
                 resolvedPath = resolvedPath + moduleName;
                 estimateSizeArg = resolvedPath;
-                goto LAB_RimFromDir;
+                break;
             }
             sprintf(pathBuf, "%s\\modules\\%s", overridePath, moduleName.CStr());
             CExoFile* pFile = new CExoFile(CExoString(pathBuf), RESTYPE_RIM, CExoString("rb"));
@@ -4557,10 +4550,12 @@ LAB_ModFromDir:
             pFile->~CExoFile();
             operator delete(pFile);
             overrideIdx = overrideIdx + 1;
+            if (fileOpened != 0)
+            {
+                resolvedPath = pathBuf;
+                estimateSizeArg = pathBuf;
+            }
         } while (fileOpened == 0);
-        resolvedPath = pathBuf;
-        estimateSizeArg = pathBuf;
-LAB_RimFromDir:
         resolvedPath = g_pExoBase->m_pAliasList->ResolveFileName(resolvedPath, RESTYPE_RIM);
         copyDstPath = g_pExoBase->m_pAliasList->ResolveFileName(copyDstPath, RESTYPE_RIM);
         resType = RESTYPE_RIM;
@@ -4573,6 +4568,7 @@ LAB_RimFromDir:
 
     g_pExoResMan->RemoveResourceDirectory(CExoString("MODULES:"));
     RemoveModuleOverrideResourceDirectories();
+    }
 
     if (resType != RESTYPE_INVALID)
         goto LAB_HaveResult;
@@ -4583,9 +4579,6 @@ LAB_RimFromDir:
 
 LAB_HaveResult:
     {
-#if !KOTOR1
-        uint64_ll_t freeSpace;
-#endif
         if (g_pExoResMan->GetFreeDiskSpace(CExoString("CURRENTGAME:"), &freeSpace) == 1)
         {
             CExoFile* pFile;

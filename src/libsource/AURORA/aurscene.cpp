@@ -4,6 +4,7 @@
 
 #include "k2stdint.h"
 #include "port/aslglapi.h"
+#include "port/aslpaths.h"
 #include "aurres.h"
 #if KOTOR1
 #define K1_AURORA_LIST  // K1's AURORA library uses the larger List header
@@ -32,7 +33,7 @@ int enableshadows = 1;
 int enablegrass = 1;
 int enablesoftshadows = 1;
 int enableemitters = 1;
-int shadowalpha = 1056964608;
+float shadowalpha = 0.5f;
 int countdisplaycreates;
 int g_bInScreenshotMode;
 int enablerendertriggers;
@@ -109,7 +110,7 @@ void Transform(const Vector& v, const Quaternion& q, int n);
 void MakeMatrix4x4(float* pMatrix, const Vector& v, const Quaternion& q);
 
 static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v, const Quaternion& q);
-static inline __attribute__((always_inline)) Vector RotatedVector(const Vector& v, const Quaternion& q);
+static inline __attribute__((always_inline)) Vector RotatedVector(const Quaternion& q, const Vector& v);
 
 
 
@@ -2068,18 +2069,10 @@ enum : unsigned int
     kFlareAlphaOpaque = 0xff000000,
 };
 
-static int FlareColourByte(float f)
-{
-    float c = (f > 1.0f ? 1.0f : f) * 255.0f;
-    if (f < 0.0f)
-        c = 0.0f;
-    return static_cast<int>(c);
-}
-
 #if KOTOR1
 bool IosBloomEnabled();
 // K1: the bloom cap on a flare's fade-in.
-__attribute__((visibility("hidden"))) float g_fBloomFlareFadeMax = 0.5f;
+__attribute__((visibility("hidden"))) volatile float g_fBloomFlareFadeMax = 0.5f;
 #endif
 void Scene::RenderLensFlares()
 {
@@ -2090,9 +2083,6 @@ void Scene::RenderLensFlares()
         return;
 
     List<PartLight*> flareLights = m_pLightManager->GetLensFlareLights();
-#if !KOTOR1  // the force-sight tint below
-    float aTint[4] = { 0.0f, 0.0f, 0.0f, 0.75f };
-#endif
 
     static uint32_l_t renderListToken = GLRender::RequestPool(
         static_cast<Aurora::AuroraBufferRequestType>(0), 4 * sizeof(RenderVertexVTC), 0x42, 0x1011,
@@ -2120,6 +2110,7 @@ void Scene::RenderLensFlares()
     if (g_ForceSight)
     {
         GLRender::pfuncEnablePixelShaders(GLRender::kPSDesat, 0, 0, 0, 0);
+        float aTint[4] = { 0.0f, 0.0f, 0.0f, 0.75f };
         ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, aTint);
     }
 #endif
@@ -2128,8 +2119,8 @@ void Scene::RenderLensFlares()
     {
         PartLight* pLight = flareLights.m_pData[i];
 
-        if (magnitude(pLight->m_vWorldPosition - CurrentCamera->m_vPosition)
-                > static_cast<MdlNodeLight*>(pLight->m_pNode)->m_fFlareRange)
+        Vector vToLight = pLight->m_vWorldPosition - CurrentCamera->m_vPosition;
+        if (magnitude(vToLight) > static_cast<MdlNodeLight*>(pLight->m_pNode)->m_fFlareRange)
             continue;
 
         if (hitcheckflare)
@@ -2161,7 +2152,7 @@ void Scene::RenderLensFlares()
             else if (IosBloomEnabled())
             {
                 pLight->m_fFlareFade = min(pLight->m_fFlareFade + DeltaT * flarespeed,
-                                           g_fBloomFlareFadeMax);
+                                           static_cast<float>(g_fBloomFlareFadeMax));
             }
 #endif
             else
@@ -2172,23 +2163,19 @@ void Scene::RenderLensFlares()
 
         MdlNodeLight* pNode = static_cast<MdlNodeLight*>(pLight->m_pNode);
 
-        const Quaternion& qCamera = CurrentCamera->m_qOrientation;
-        Quaternion qInverse = -qCamera;
-        Vector vDir = RotatedVector(pLight->m_vWorldPosition - CurrentCamera->m_vPosition, qInverse);
+        Vector vDir = RotatedVector(-CurrentCamera->m_qOrientation,
+                                    pLight->m_vWorldPosition - CurrentCamera->m_vPosition);
 
         float fDist = magnitude(vDir);
-        if (fDist != 0.0f)
-            vDir = vDir * (1.0f / fDist);
+        vDir = vDir / fDist;
 
-        Vector vPlaneNormal = { 0.0f, 0.0f, -1.0f };
-        Vector vEye = { 0.0f, 0.0f, 0.0f };
-
-        float fFacing = vDir.x * vPlaneNormal.x + vDir.y * vPlaneNormal.y + vDir.z * vPlaneNormal.z;
+        float fFacing = dot(vDir, Vector(0.0f, 0.0f, -1.0f));
         if (fFacing < 0.0f)
             fFacing = 0.0f;
         fFacing = fFacing * fFacing;
 
-        vDir = -planelineintersection(vPlaneNormal, 2.0f, vEye, vDir);
+        vDir = planelineintersection(Vector(0.0f, 0.0f, -1.0f), 2.0f, Vector(0.0f, 0.0f, 0.0f), vDir);
+        vDir = -vDir;
 
         if (pNode->FlareCount() != 0)
         {
@@ -2196,17 +2183,21 @@ void Scene::RenderLensFlares()
             {
                 pNode->FlareTextures()[j]->Bind();
 
+                float fX = pNode->FlarePositions()[j] * vDir.x;
+                float fY = pNode->FlarePositions()[j] * vDir.y;
+                Vector vColour = pLight->m_fFlareFade * (pLight->m_vLightColour + pNode->FlareColourShifts()[j])
+                                 * fFacing * (pNode->m_fFlareRange - fDist);
                 float fRange = pNode->m_fFlareRange;
-                Vector vColour = (pLight->m_vLightColour + pNode->FlareColourShifts()[j])
-                                 * pLight->m_fFlareFade * fFacing * (fRange - fDist);
                 if (fRange != 0.0f)
                     vColour = vColour * (1.0f / fRange);
+                vColour.x = vColour.x < 0.0f ? 0.0f : (vColour.x > 1.0f ? 1.0f : vColour.x);
+                vColour.y = vColour.y < 0.0f ? 0.0f : (vColour.y > 1.0f ? 1.0f : vColour.y);
+                vColour.z = vColour.z < 0.0f ? 0.0f : (vColour.z > 1.0f ? 1.0f : vColour.z);
 
                 float fSize = (fRange - fDist) * pNode->FlareSizes()[j] / fRange * lensflaresize;
 
                 ASLgl::glPushMatrix();
-                ASLgl::glTranslatef(pNode->FlarePositions()[j] * vDir.x,
-                                    pNode->FlarePositions()[j] * vDir.y, 0.0f);
+                ASLgl::glTranslatef(fX, fY, 0.0f);
 
                 static uint32_l_t renderListToken = GLRender::RequestPool(
                     static_cast<Aurora::AuroraBufferRequestType>(0), 4 * sizeof(RenderVertexVTC), 0x42, 0x1011,
@@ -2214,9 +2205,9 @@ void Scene::RenderLensFlares()
 
                 RenderVertexVTC* paVerts = static_cast<RenderVertexVTC*>(GLRender::LockPool(renderListToken, 0, 0, 1));
 
-                unsigned int nColour = kFlareAlphaOpaque | FlareColourByte(vColour.x)
-                                       | (FlareColourByte(vColour.y) << 8)
-                                       | (FlareColourByte(vColour.z) << 16);
+                unsigned int nColour = kFlareAlphaOpaque | static_cast<int>(vColour.x * 255.0f)
+                                       | (static_cast<int>(vColour.y * 255.0f) << 8)
+                                       | (static_cast<int>(vColour.z * 255.0f) << 16);
 
                 for (k = 0; k < 4; k++)
                 {
@@ -2260,11 +2251,11 @@ void Scene::RenderFogOfWarBoxes()
     {
         GLRender::Disable(Aurora::kCapLighting);
         GLRender::Disable(Aurora::kCapTexture2D);
-
-        for (i = 0; i < m_fogOfWarRooms.m_count; i++)
-            GLRender::RenderBox(m_fogOfWarRooms.m_pData[i]->m_bboxMin,
-                                m_fogOfWarRooms.m_pData[i]->m_bboxMax);
     }
+
+    for (i = 0; i < m_fogOfWarRooms.m_count; i++)
+        GLRender::RenderBox(m_fogOfWarRooms.m_pData[i]->m_bboxMin,
+                            m_fogOfWarRooms.m_pData[i]->m_bboxMax);
 
     if (m_fogOfWarRooms.m_count)
     {
@@ -3323,7 +3314,7 @@ static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v
     return v;
 }
 
-static inline __attribute__((always_inline)) Vector RotatedVector(const Vector& v, const Quaternion& q)
+static inline __attribute__((always_inline)) Vector RotatedVector(const Quaternion& q, const Vector& v)
 {
     if (quaternionidentityoptimization == 0 || (q.w != 1.0f && q.w != -1.0f)) {
         float x = q.x, y = q.y, z = q.z, w = q.w;
@@ -4573,11 +4564,10 @@ Gob* Scene::SpawnRoom(char* pszName, const Vector& vPos, const Quaternion& qOrie
         {
             for (j = 0; j < bins.m_pData[i].m_count; j++)
             {
-                CAurTriangleBin* pBin = bins.m_pData[i].m_pData[j];
-                if (pBin == 0)
+                if (bins.m_pData[i].m_pData[j] == 0)
                     continue;
-                pBin->FinishGeometry();
-                pNodeData->m_bins.Add(pBin);
+                bins.m_pData[i].m_pData[j]->FinishGeometry();
+                pNodeData->m_bins.Add(bins.m_pData[i].m_pData[j]);
             }
         }
     }
@@ -4997,7 +4987,7 @@ void ProcessStaticParts(List<Part*>& rParts, Scene* pScene, TileData* pTileData,
         PartTriMesh* pTriMesh = pPart->AsPartTriMesh();
         bool bProcessed = ProcessTilePart(pTileData, pPart, pszName);
 
-        bool bKeep;
+        bool bKeep = false;
 
         if (pTriMesh != 0)
         {
@@ -5012,26 +5002,20 @@ void ProcessStaticParts(List<Part*>& rParts, Scene* pScene, TileData* pTileData,
         {
             PartEmitter* pEmitter = pPart->AsPartEmitter();
 
-            if (nFlag != 0)
+            if (nFlag == 0)
             {
-                bKeep = false;
-            }
-            else
-            {
-                bKeep = bProcessed || (pEmitter != 0) || (pPart->AsPartLight() != 0);
+                if (bProcessed || (pEmitter != 0) || (pPart->AsPartLight() != 0))
+                    bKeep = true;
 
                 if (pEmitter != 0)
                     pEmitter->m_pTileData = pTileData;
             }
         }
 
-        if (!bKeep)
-        {
+        if (bKeep)
+            rTileParts.Add(pPart);
+        else
             delete pPart;
-            continue;
-        }
-
-        rTileParts.Add(pPart);
     }
 }
 

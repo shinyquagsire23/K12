@@ -415,7 +415,7 @@ void CSWGuiInGameInventory::PopulateItemListBox()
     } else {
         m_btnUseItem.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
         m_btnUseItem.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+            CGuiInGame::DISABLED_ICON_COLOR;
         m_lbItems.SetSelectedControl(-1, 0);
         m_labelDescription.m_text.m_params.SetText(CExoString(""));
     }
@@ -482,15 +482,13 @@ void CSWGuiInGameInventory::PopulateItemListBox()
         CreateItemEntry(pPlayer, nIndex, aControls, pItem, 0, 0);
     }
 
-    int nLast;
     m_lbItems.AddControls(aControls, 0, 1, 0);
 
-    nLast = aControls.m_count - 1;
-    if (!(nLast < 0)) {
+    if (!(aControls.m_count < 1)) {
         if (m_bRestoreListPosition) {
 
             m_lbItems.SetTopVisible(m_nSavedTopRow);
-            m_lbItems.SetSelectedControl(nLast > m_nSavedSelectedIndex ? m_nSavedSelectedIndex : nLast, 0);
+            m_lbItems.SetSelectedControl(aControls.m_count - 1 > m_nSavedSelectedIndex ? m_nSavedSelectedIndex : aControls.m_count - 1, 0);
             m_bRestoreListPosition = 0;
         } else {
             m_lbItems.SetSelectedControl(nSelected == -1 ? 0 : nSelected, 0);
@@ -499,7 +497,7 @@ void CSWGuiInGameInventory::PopulateItemListBox()
 
         m_btnUseItem.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
         m_btnUseItem.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+            CGuiInGame::DISABLED_ICON_COLOR;
         m_lbItems.SetSelectedControl(-1, 0);
         m_labelDescription.m_text.m_params.SetText(CExoString(""));
     }
@@ -559,18 +557,18 @@ void CSWGuiInGameInventory::UpdatePortraits()
 {
     CSWParty* pParty = g_pAppManager->m_pClientExoApp->GetSWParty();
     if (pParty->m_nCharacterCount >= 2) {
-        m_btnChange1.m_tail.bVisible = 1;
+        m_btnChange1.SetVisible(1);
         m_btnChange1.m_border.m_params.SetFillImage(pParty->GetCharacter(1)->GetPortrait(1));
         m_btnChange1.m_borderHilight.m_params.SetFillImage(pParty->GetCharacter(1)->GetPortrait(1));
     } else {
-        m_btnChange1.m_tail.bVisible = 0;
+        m_btnChange1.SetVisible(0);
     }
     if (pParty->m_nCharacterCount >= 3) {
-        m_btnChange2.m_tail.bVisible = 1;
+        m_btnChange2.SetVisible(1);
         m_btnChange2.m_border.m_params.SetFillImage(pParty->GetCharacter(2)->GetPortrait(1));
         m_btnChange2.m_borderHilight.m_params.SetFillImage(pParty->GetCharacter(2)->GetPortrait(1));
     } else {
-        m_btnChange2.m_tail.bVisible = 0;
+        m_btnChange2.SetVisible(0);
     }
 }
 #else
@@ -746,23 +744,19 @@ void CSWGuiInGameInventory::Draw(float f)
     }
 
     const Vector* pBorderColor;
-    if (!m_bSelectedItemUsable ||
+    if (m_bSelectedItemUsable &&
         g_pAppManager->m_pServerExoApp->GetPlayerCreature()
-                ->m_nItemUseCooldown != 0) {
+                ->m_nItemUseCooldown == 0) {
+        if (m_btnUseItem.m_tail.bActive)
+            m_btnUseItem.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_HIGHLIGHT);
+        else
+            m_btnUseItem.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
+        pBorderColor = &CGuiInGame::COLOR_NEW_GREEN;
+    } else {
         m_btnUseItem.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_GREEN);
         pBorderColor = &CGuiInGame::DISABLED_TEXT;
-    } else {
-        if (!m_btnUseItem.m_tail.bActive)
-            {
-            m_btnUseItem.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
-        }
-        else
-            {
-            m_btnUseItem.m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_HIGHLIGHT);
-        }
-        pBorderColor = &CGuiInGame::COLOR_NEW_GREEN;
     }
-    m_btnUseItem.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(pBorderColor);
+    m_btnUseItem.m_border.m_params.m_color = *pBorderColor;
     CSWGuiPanel::Draw(f);
 #endif
 }

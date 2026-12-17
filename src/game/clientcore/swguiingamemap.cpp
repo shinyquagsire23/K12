@@ -386,12 +386,12 @@ void CSWGuiInGameMap::OnPanelAdded()
     m_btnReturn.m_text.m_params.SetColor((m_nTransitFlags & TRANSIT_RETURN_ENABLED) ? CGuiInGame::COLOR_BLUE
                                                           : CGuiInGame::DISABLED_TEXT);
     m_btnReturn.m_border.m_params.m_color =
-        *reinterpret_cast<const CSWGuiColor*>((m_nTransitFlags & TRANSIT_RETURN_ENABLED) ? &CGuiInGame::ENABLED_ICON_COLOR
+        *((m_nTransitFlags & TRANSIT_RETURN_ENABLED) ? &CGuiInGame::ENABLED_ICON_COLOR
                                                 : &CGuiInGame::DISABLED_ICON_COLOR);
     m_btnPartySelect.m_text.m_params.SetColor((m_nTransitFlags & TRANSIT_ALLOWED) ? CGuiInGame::COLOR_BLUE
                                                                : CGuiInGame::DISABLED_TEXT);
     m_btnPartySelect.m_border.m_params.m_color =
-        *reinterpret_cast<const CSWGuiColor*>((m_nTransitFlags & TRANSIT_ALLOWED) ? &CGuiInGame::ENABLED_ICON_COLOR
+        *((m_nTransitFlags & TRANSIT_ALLOWED) ? &CGuiInGame::ENABLED_ICON_COLOR
                                                 : &CGuiInGame::DISABLED_ICON_COLOR);
     if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bUseSmallFonts)
     {
@@ -447,13 +447,13 @@ void CSWGuiInGameMap::Draw(float f)
     if ((m_nTransitFlags & TRANSIT_RETURN_ENABLED) == 0)
     {
         m_btnReturn.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
-        m_btnReturn.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+        m_btnReturn.m_border.m_params.m_color = CGuiInGame::DISABLED_ICON_COLOR;
     }
     if ((m_nTransitFlags & TRANSIT_ALLOWED) == 0)
     {
         m_btnPartySelect.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
         m_btnPartySelect.m_border.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+            CGuiInGame::DISABLED_ICON_COLOR;
     }
 
     int x = m_lblMap.m_extent.x;
@@ -754,8 +754,8 @@ CSWGuiMapHider::CSWGuiMapHider()
                                                0, 1.0f, Vector(1.0f, 1.0f, 1.0f), 0, 0));
 
 #if KOTOR1
-    m_noteButton.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
-    m_noteButton.m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+    m_noteButton.m_border.m_params.m_color = CGuiInGame::COLOR_YELLOW;
+    m_noteButton.m_borderHilight.m_params.m_color = CGuiInGame::COLOR_YELLOW;
 #else
     m_noteButton.m_border.m_params.m_color = CGuiInGame::COLOR_NEW_BONUS;
     m_noteButton.m_borderHilight.m_params.m_color = CGuiInGame::COLOR_NEW_BONUS;
@@ -1109,9 +1109,9 @@ void CSWGuiMapHider::Draw(float f)
                                     CSWGuiBorderParams(CResRef(), CResRef(), CResRef("whitetarget"),
                                                        2, 0, 0, 1.0f, Vector(1.0f, 1.0f, 1.0f), 0, 0));
                                 m_aButtons.m_pArray[nDrawn]->m_border.m_params.m_color =
-                                    *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
+                                    CGuiInGame::COLOR_BLUE;
                                 m_aButtons.m_pArray[nDrawn]->m_borderHilight.m_params.m_color =
-                                    *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+                                    CGuiInGame::COLOR_YELLOW;
                                 m_aButtons.m_pArray[nDrawn]->m_tail.bFocusOnHover = 0;
                                 m_aButtons.m_pArray[nDrawn]->AddEvent(
                                     INPUTEVENT_GUI_A, m_pContainer,
@@ -1330,7 +1330,7 @@ void CSWGuiMapHider::Draw(float f)
                                                            2, 0, 0, 1.0f, Vector(1.0f, 1.0f, 1.0f), 0, 0));
                                     // The text colour is a Vector, so copy the three floats whole.
                                     m_aButtons.m_pArray[nDrawn]->m_border.m_params.m_color =
-                                        *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_NEW_TEXT);
+                                        CGuiInGame::COLOR_NEW_TEXT;
                                     m_aButtons.m_pArray[nDrawn]->m_borderHilight.m_params.m_color =
                                         CGuiInGame::COLOR_NEW_BONUS;
                                     m_aButtons.m_pArray[nDrawn]->m_tail.bFocusOnHover = 0;

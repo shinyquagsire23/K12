@@ -411,9 +411,6 @@ public:
     int            m_bDrawOffScreen;
 #endif
     unsigned char  m_nFullScreenBGIndex;
-#if KOTOR1
-#else
-#endif
     float          m_fAlpha;
     Vector         m_vColor;
     CSWGuiBorder*  m_pBackground;
@@ -507,6 +504,16 @@ public:
         } while (pPanel != 0);
 #endif
     }
+
+#if KOTOR1
+    // KOTOR 1: the two placement bits AddPanel takes from its flags argument (FULLSCREEN,
+    // NOT_CAPTURING).
+    void SetAddFlags(int nAddFlags)
+    {
+        m_stateFlags = static_cast<unsigned short>((m_stateFlags & ~(PANEL_STATE_FULLSCREEN | PANEL_STATE_NOT_CAPTURING))
+                                                   | ((nAddFlags & 3) << 3));
+    }
+#endif
 
     // Stamps a plain remove on this panel alone, unless a remove-and-delete is already pending;
     // bDeferred leaves the request to the draw and input sweeps.

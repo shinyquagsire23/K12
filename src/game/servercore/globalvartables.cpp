@@ -478,7 +478,8 @@ void CSWGlobalVariableTable::ReadTableWithCatalogue(CResGFF* pGFF, CResStruct& s
 #endif
                     }
                 }
-                SetBit(m_aBooleanBits, m_aIdentifiers[nSlot].m_nIndex, GetBit(aBooleans, i));
+                int bBit = GetBit(aBooleans, i);
+                SetBit(m_aBooleanBits, m_aIdentifiers[nSlot].m_nIndex, bBit);
             }
         }
     }
@@ -544,27 +545,17 @@ void CSWGlobalVariableTable::ReadTableWithCatalogue(CResGFF* pGFF, CResStruct& s
     if (pGFF->GetList(&list2, &sTop, const_cast<char*>("ValString")))
     {
 #if KOTOR1  // K1 reads the string count once
-        unsigned int nCount = pGFF->GetListCount(&list2);
-        if (nCount > 5)
-            nCount = 5;
-        if (static_cast<int>(nCount) >= 1)
-        {
-            for (unsigned int i = 0; i < nCount; i++)
-            {
-                pGFF->GetListElement(&sStringStruct, &list2, i);
-                aStrings[i] = pGFF->ReadFieldCExoString(&sStringStruct, const_cast<char*>("String"),
-                                                        bSuccess, CExoString(""));
-            }
-        }
+        unsigned int nListCount = pGFF->GetListCount(&list2);
+        int nCount = nListCount > 5 ? 5 : nListCount;
 #else
         int nCount = pGFF->GetListCount(&list2) > 5 ? 5 : pGFF->GetListCount(&list2);
+#endif
         for (i = 0; i < nCount; i++)
         {
             pGFF->GetListElement(&sStringStruct, &list2, i);
             aStrings[i] = pGFF->ReadFieldCExoString(&sStringStruct, const_cast<char*>("String"),
                                                     bSuccess, CExoString(""));
         }
-#endif
 
         pGFF->GetList(&list1, &sTop, const_cast<char*>("CatString"));
         for (i = 0; i < static_cast<int>(pGFF->GetListCount(&list1)); i++)

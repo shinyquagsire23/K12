@@ -16,16 +16,15 @@ void ByteSwap(unsigned long long* p);
 // Byte-swaps an object id into network order, setting the list-type bit unless the id is invalid.
 void CSWSMessage::WriteOBJECTIDServer(unsigned long long nObjectId)
 {
-    unsigned long long nValue = nObjectId;
-    if (m_nWriteMessageSize + sizeof(nValue) > m_nWriteMessageBufferSize)
-        ExtendWriteBuffer(sizeof(nValue));
+    if (m_nWriteMessageSize + sizeof(nObjectId) > m_nWriteMessageBufferSize)
+        ExtendWriteBuffer(sizeof(nObjectId));
 
     if (nObjectId != CGameObjectArray::INVALIDOBJID)
-        nValue = nObjectId | CGameObjectArray::LISTTYPE_MASK;
-    ByteSwap(&nValue);
-    memcpy(&m_pWriteMessage[m_nWriteMessageSize], &nValue, sizeof(nValue));
-    m_nWriteMessageSize += sizeof(nValue);
-    m_nBytesWritten += sizeof(nValue);
+        nObjectId |= CGameObjectArray::LISTTYPE_MASK;
+    ByteSwap(&nObjectId);
+    memcpy(&m_pWriteMessage[m_nWriteMessageSize], &nObjectId, sizeof(nObjectId));
+    m_nWriteMessageSize += sizeof(nObjectId);
+    m_nBytesWritten += sizeof(nObjectId);
 }
 
 // Reads an object id and clears its list-type bit. An overrunning read still advances the cursor

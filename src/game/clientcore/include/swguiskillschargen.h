@@ -36,6 +36,7 @@ public:
     // True when the skill is a class skill for the creature: checked against the class-skill feat
     // first, then against every class the creature has.
     int  IsClassSkill(unsigned short nSkill);
+    unsigned char* GetSkillRanks() { return m_abSkillRank; }
 
     void HandleCancelButton();
     void OnMinusButton();

@@ -16,34 +16,37 @@ static const int s_IdentifierKeywordTypes[3] = { TOKEN_NUMBER, TOKEN_FLOAT, TOKE
 // Parses the token buffer as a float; hand-rolled because the token is not NUL-terminated.
 float CScriptCompilerInternal::ParseFloatFromTokenString()
 {
-    int64_t i;
     float fValue = 0.0f;
+    int nMode = 0;
+    float fScale = 1.0f;
     float fSign = 1.0f;
 
-    float fScale = 1.0f;
-    int bAfterDot = 0;
-    char* pText = m_szTokenText;
-
-    for (i = 0; i < m_nTokenLength; i++) {
-        char c = pText[i];
-        if (c == '-' && i == 0)
+    for (int i = 0; i < m_nTokenLength; i++) {
+        if (m_szTokenText[i] == '-' && i == 0) {
             fSign = -1.0f;
-
-        int nDigit = c - '0';
-        if (static_cast<unsigned int>(nDigit) <= 9) {
-            if (bAfterDot == 0) {
-                fValue = fValue * 10.0f + static_cast<float>(nDigit);
-            } else if (bAfterDot == 1) {
-                fScale /= 10.0f;
-                fValue += fScale * static_cast<float>(nDigit);
-            }
         }
 
-        if (c == '.')
-            bAfterDot = 1;
+        if (m_szTokenText[i] >= '0' &&
+            m_szTokenText[i] <= '9') {
+            if (nMode == 0) {
+                fValue *= 10.0f;
+                fValue += (m_szTokenText[i] - '0');
+            }
+            if (nMode == 1) {
+                fScale /= 10.0f;
+                fValue += ((m_szTokenText[i] - '0') * fScale);
+            }
+        }
+        if (m_szTokenText[i] == '.') {
+            nMode = 1;
+        }
     }
 
-    return fSign < 0.0f ? fValue * fSign : fValue;
+    if (fSign < 0.0f) {
+        fValue = fSign * fValue;
+    }
+
+    return fValue;
 }
 
 // Appends a decimal digit to the token being built, while the 512-byte token buffer has room.
@@ -71,22 +74,33 @@ int CScriptCompilerInternal::ParseCharacterNumeric(int nChar)
 
 int CScriptCompilerInternal::ParseCharacterPeriod()
 {
-    if (m_nTokenType == TOKEN_NUMBER) {
-        m_nTokenType = TOKEN_FLOAT;
-        m_szTokenText[m_nTokenLength] = '.';
-        int nLength = m_nTokenLength;
-        m_nTokenLength = nLength + 1;
-        return nLength > MAX_TOKEN_LENGTH - 2 ? -SCRIPT_ERROR_TOKEN_TOO_LONG : 0;
-    }
-    if (m_nTokenType == TOKEN_IDENTIFIER) {
-        int nResult = HandleIdentifierToken();
-        if (nResult < 0)
-            return nResult;
-    } else if (m_nTokenType != TOKEN_NONE) {
+    if (m_nTokenType == TOKEN_FLOAT) {
         return -SCRIPT_ERROR_UNEXPECTED_CHARACTER;
     }
-    m_nTokenType = TOKEN_PERIOD;
-    return HandleToken();
+    else if (m_nTokenType == TOKEN_NUMBER) {
+        m_nTokenType = TOKEN_FLOAT;
+        m_szTokenText[m_nTokenLength] = '.';
+        ++m_nTokenLength;
+        if (m_nTokenLength >= MAX_TOKEN_LENGTH) {
+            return -SCRIPT_ERROR_TOKEN_TOO_LONG;
+        }
+    }
+    else if (m_nTokenType == TOKEN_IDENTIFIER) {
+        int nResult = HandleIdentifierToken();
+        if (nResult >= 0) {
+            m_nTokenType = TOKEN_PERIOD;
+            nResult = HandleToken();
+        }
+        return nResult;
+    }
+    else if (m_nTokenType == TOKEN_NONE) {
+        m_nTokenType = TOKEN_PERIOD;
+        return HandleToken();
+    }
+    else {
+        return -SCRIPT_ERROR_UNEXPECTED_CHARACTER;
+    }
+    return 0;
 }
 
 int CScriptCompilerInternal::HandleIdentifierToken()
@@ -119,28 +133,34 @@ int CScriptCompilerInternal::ParseCharacterAlphabet(int nChar)
     if (m_nTokenType == TOKEN_NONE) {
         m_nTokenType = TOKEN_IDENTIFIER;
         m_nTokenLength = 0;
+    }
+
+    if (m_nTokenType == TOKEN_NUMBER && (nChar == 'x' || nChar == 'X') &&
+        m_nTokenLength == 1 && m_szTokenText[0] == '0') {
+        m_nTokenType = TOKEN_HEX_NUMBER;
         m_szTokenText[m_nTokenLength] = static_cast<char>(nChar);
-    } else if (!((nChar | ('a' - 'A')) == 'x' && m_nTokenType == TOKEN_NUMBER &&
-               m_nTokenLength == 1 && m_szTokenText[0] == '0')) {
-        if (m_nTokenType == TOKEN_HEX_NUMBER) {
-            if (!((nChar >= 'a' && nChar <= 'f') || (nChar >= 'A' && nChar <= 'F')))
-                return -SCRIPT_ERROR_UNEXPECTED_CHARACTER;
-            m_szTokenText[m_nTokenLength] = static_cast<char>(nChar < 'G' ? nChar + ('a' - 'A') : nChar);
+        ++m_nTokenLength;
+        if (m_nTokenLength >= MAX_TOKEN_LENGTH)
+            return -SCRIPT_ERROR_TOKEN_TOO_LONG;
+    } else if (m_nTokenType == TOKEN_HEX_NUMBER &&
+               ((nChar >= 'a' && nChar <= 'f') ||
+                (nChar >= 'A' && nChar <= 'F'))) {
+        if (nChar <= 'F') {
+            m_szTokenText[m_nTokenLength] = static_cast<char>(nChar + 32);
         } else {
-            if ((m_nTokenType & ~1) != TOKEN_IDENTIFIER)
-                return -SCRIPT_ERROR_UNEXPECTED_CHARACTER;
             m_szTokenText[m_nTokenLength] = static_cast<char>(nChar);
         }
+        ++m_nTokenLength;
+        if (m_nTokenLength >= MAX_TOKEN_LENGTH)
+            return -SCRIPT_ERROR_TOKEN_TOO_LONG;
+    } else if (m_nTokenType == TOKEN_IDENTIFIER || m_nTokenType == TOKEN_STRING) {
+        m_szTokenText[m_nTokenLength] = static_cast<char>(nChar);
+        ++m_nTokenLength;
+        if (m_nTokenLength >= MAX_TOKEN_LENGTH)
+            return -SCRIPT_ERROR_TOKEN_TOO_LONG;
     } else {
-        m_nTokenLength = 2;
-        m_nTokenType = TOKEN_HEX_NUMBER;
-        m_szTokenText[1] = static_cast<char>(nChar);
-        return 0;
+        return -SCRIPT_ERROR_UNEXPECTED_CHARACTER;
     }
-    int nLength = m_nTokenLength;
-    m_nTokenLength = nLength + 1;
-    if (nLength > MAX_TOKEN_LENGTH - 2)
-        return -SCRIPT_ERROR_TOKEN_TOO_LONG;
     return 0;
 }
 
@@ -594,12 +614,6 @@ int CScriptCompilerInternal::TestIdentifierToken()
         if (strncmp(m_szTokenText, "do", 2) == 0)
             m_nTokenType = KEYWORD_DO;
         break;
-    case 3:
-        if (strncmp(m_szTokenText, "int", 3) == 0)
-            m_nTokenType = KEYWORD_INT;
-        if (strncmp(m_szTokenText, "for", 3) == 0)
-            m_nTokenType = KEYWORD_FOR;
-        break;
     case 4:
         if (strncmp(m_szTokenText, "else", 4) == 0)
             m_nTokenType = KEYWORD_ELSE;
@@ -607,6 +621,12 @@ int CScriptCompilerInternal::TestIdentifierToken()
             m_nTokenType = KEYWORD_VOID;
         if (strncmp(m_szTokenText, "case", 4) == 0)
             m_nTokenType = KEYWORD_CASE;
+        break;
+    case 3:
+        if (strncmp(m_szTokenText, "int", 3) == 0)
+            m_nTokenType = KEYWORD_INT;
+        if (strncmp(m_szTokenText, "for", 3) == 0)
+            m_nTokenType = KEYWORD_FOR;
         break;
     case 5:
         if (strncmp(m_szTokenText, "float", 5) == 0)
@@ -644,6 +664,10 @@ int CScriptCompilerInternal::TestIdentifierToken()
         if (strncmp(m_szTokenText, "continue", 8) == 0)
             m_nTokenType = KEYWORD_CONTINUE;
         break;
+    case 21:
+        if (strncmp(m_szTokenText, "ENGINE_NUM_STRUCTURES", 21) == 0)
+            m_nTokenType = KEYWORD_ENGINE_NUM_STRUCTURES;
+        break;
     case 11:
         if (strncmp(m_szTokenText, "OBJECT_SELF", 11) == 0)
             m_nTokenType = KEYWORD_OBJECT_SELF;
@@ -654,12 +678,8 @@ int CScriptCompilerInternal::TestIdentifierToken()
         break;
     case 18:
         if (strncmp(m_szTokenText, "ENGINE_STRUCTURE_", 17) == 0 &&
-            static_cast<unsigned int>(static_cast<unsigned char>(m_szTokenText[17]) - '0') <= 9)
+            m_szTokenText[17] >= '0' && m_szTokenText[17] <= '9')
             m_nTokenType = KEYWORD_ENGINE_STRUCTURE;
-        break;
-    case 21:
-        if (strncmp(m_szTokenText, "ENGINE_NUM_STRUCTURES", 21) == 0)
-            m_nTokenType = KEYWORD_ENGINE_NUM_STRUCTURES;
         break;
     }
 
@@ -667,11 +687,7 @@ int CScriptCompilerInternal::TestIdentifierToken()
     {
         if (m_pEngineStructureValid[nIndex] != 1)
             continue;
-#if KOTOR1
         if (m_nTokenLength != m_pEngineStructureNames[nIndex].GetLength())
-#else
-        if (m_nTokenLength != m_pEngineStructureNames[nIndex].GetLength())
-#endif
             continue;
         if (strncmp(m_szTokenText, m_pEngineStructureNames[nIndex].CStr(), m_nTokenLength) != 0)
             continue;
@@ -687,9 +703,11 @@ int CScriptCompilerInternal::TestIdentifierToken()
     {
         int64_t nNameLength = m_pIdentifierList[nIndex].m_nNameLength;
         nMatch = m_pIdentifierList[nIndex].m_nNameLength == m_nTokenLength;
-        for (int64_t k = 0; nMatch != 0 && k < nNameLength; k++)
-            nMatch = m_pIdentifierList[nIndex].m_sName[static_cast<int>(k)] == m_szTokenText[k];
-        if (nMatch == 0)
+        int64_t k;
+        for (k = 0; k < nNameLength && nMatch == 1; k++)
+            if (m_pIdentifierList[nIndex].m_sName[static_cast<int>(k)] != m_szTokenText[k])
+                nMatch = 0;
+        if (nMatch != 1)
             continue;
 
         if (m_pIdentifierList[nIndex].m_nIdentifierType != IDENTIFIER_TYPE_CONSTANT) {
@@ -699,11 +717,7 @@ int CScriptCompilerInternal::TestIdentifierToken()
         if (static_cast<unsigned int>(m_pIdentifierList[nIndex].m_nReturnType - TOKEN_INTEGER_IDENTIFIER) <= 2)
             m_nTokenType = s_IdentifierKeywordTypes[m_pIdentifierList[nIndex].m_nReturnType - TOKEN_INTEGER_IDENTIFIER];
 
-#if KOTOR1
         int nNewLength = m_pIdentifierList[nIndex].m_sStringData.GetLength();
-#else
-        int nNewLength = m_pIdentifierList[nIndex].m_sStringData.GetLength();
-#endif
         for (int k = 0; k < nNewLength; k++)
             m_szTokenText[k] = m_pIdentifierList[nIndex].m_sStringData.CStr()[k];
         m_nTokenLength = nNewLength;
@@ -719,7 +733,6 @@ int CScriptCompilerInternal::TestIdentifierToken()
 // The lexer's per-character dispatcher, called once per byte ParseSource pumps in. It advances the
 // token state machine in place and returns 0 on success, -1 when the character cannot start here,
 // a negative value when the token buffer would overflow, or a forwarded parser error.
-// EFFECTIVE: same calls and store targets; the orig tail-duplicates the inlined helpers' length increment per arm.
 int CScriptCompilerInternal::ParseNextCharacter(int nChar, int nLookahead)
 {
     if (nChar == -1)

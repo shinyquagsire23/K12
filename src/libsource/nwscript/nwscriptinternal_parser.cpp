@@ -111,19 +111,17 @@ int CScriptCompilerInternal::CheckForBadLValue(CScriptParseTreeNode* pNode)
 {
     if (pNode->m_nType == NODE_VARIABLE)
         return 0;
-    if (pNode->m_nType != NODE_STRUCTURE_PART)
-        return 1;
-    CScriptParseTreeNode* p = pNode->m_pLeft;
-    if (!p)
-        return 1;
-    int nType;
-    do {
-        nType = p->m_nType;
-        if (nType == NODE_VARIABLE)
-            break;
-        p = p->m_pLeft;
-    } while (p != 0);
-    return nType != NODE_VARIABLE;
+    if (pNode->m_nType == NODE_STRUCTURE_PART) {
+        int bReturnValue = 1;
+        CScriptParseTreeNode* p = pNode;
+        while (p->m_pLeft != 0 && bReturnValue == 1) {
+            p = p->m_pLeft;
+            if (p->m_nType == NODE_VARIABLE)
+                bReturnValue = 0;
+        }
+        return bReturnValue;
+    }
+    return 1;
 }
 
 // Runs the tokeniser-driven shift/reduce step, once per token: drains the subroutine stack,
@@ -543,11 +541,7 @@ case GRAMMAR_FUNCTIONAL_UNIT:
         pDecl->m_sName = pNode->m_pLeft->m_pLeft->m_sName;
         int nSavedToken = m_nTokenType;
         m_nTokenType = TOKEN_IDENTIFIER;
-#if KOTOR1
         m_nTokenLength = pDecl->m_sName.GetLength();
-#else
-        m_nTokenLength = pDecl->m_sName.GetLength();
-#endif
         memcpy(m_szTokenText, pDecl->m_sName.CStr(), m_nTokenLength);  // idiom-exempt: runtime length (token length)
         int nResult = TestIdentifierToken();
         if (nResult != 0)
@@ -1956,11 +1950,10 @@ int CScriptCompilerInternal::AddUserDefinedIdentifier(CScriptParseTreeNode* pNod
     if (!nDuplicate) {
         int nSlot = m_nIdentifierCount;
         m_pIdentifierList[nSlot].m_bImplementationInPlace = nFlags;
-        __builtin_memset(&m_pIdentifierList[nSlot].m_nCodeOffset, -1,
-                          sizeof(m_pIdentifierList[nSlot].m_nCodeOffset) +
-                          sizeof(m_pIdentifierList[nSlot].m_nCodeEnd) +
-                          sizeof(m_pIdentifierList[nSlot].m_nOutputStart) +
-                          sizeof(m_pIdentifierList[nSlot].m_nOutputEnd));
+        m_pIdentifierList[nSlot].m_nCodeOffset = -1;
+        m_pIdentifierList[nSlot].m_nCodeEnd = -1;
+        m_pIdentifierList[nSlot].m_nOutputStart = -1;
+        m_pIdentifierList[nSlot].m_nOutputEnd = -1;
         m_nIdentifierCount = nSlot + 1;
         if (nSlot > IDENTIFIER_LIST_COUNT - 2)
             return -SCRIPT_ERROR_IDENTIFIER_LIST_FULL;

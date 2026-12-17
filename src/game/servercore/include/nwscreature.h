@@ -1073,7 +1073,11 @@ public:
     // nAttack is unused.
     void SetAttackSummaryFeedbackEffectData(int nAttack,
                                             unsigned long long oidTarget);
+#if KOTOR1
+    unsigned char GetBodyBagAppearance();
+#else
     int  GetBodyBagAppearance();
+#endif
     int  RequestSell(unsigned long long itemId, unsigned long long storeId);
     void AddGold(int nGold, int bFeedback);
 #if !KOTOR1

@@ -30,7 +30,7 @@ public:
 #else
     virtual void Initialize(CSWGuiText&, CSWGuiBorder&, CSWGuiBorder&, int, int);
 #endif
-    void SetItem(unsigned long long oidItem, int nMenu, unsigned long long a, unsigned int b);
+    void SetItem(unsigned long long oidItem, int nMenu, unsigned long long a, uint32_l_t b);
 
     unsigned long long m_oidItem;
     unsigned long long m_oidEquippedBy;

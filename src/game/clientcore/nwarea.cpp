@@ -58,16 +58,12 @@ CSWArea::CSWArea()
     m_cameraStyle = 0;
 }
 
-// Bounding-box guards for the segment intersection. Both reject a NaN coordinate.
-static inline bool InRange(float v, float lo, float hi)
-{
-    return hi >= lo && v >= lo && v <= hi;
-}
-
-static inline bool OutOf(float v, float lo, float hi)
-{
-    return hi >= lo && !(v >= lo && v <= hi);
-}
+// Bounding-box guards for the segment intersection. InRange rejects a NaN coordinate or bound;
+// OutOf / OutOfS (the same test, comparisons in the other order) reject a NaN coordinate and
+// pass a NaN bound.
+#define InRange(v, lo, hi) ((hi) >= (lo) && (v) >= (lo) && (v) <= (hi))
+#define OutOf(v, lo, hi) ((hi) >= (lo) && !((v) >= (lo) && (v) <= (hi)))
+#define OutOfS(v, lo, hi) ((hi) >= (lo) && !((v) <= (hi) && (v) >= (lo)))
 
 // Intersects two 2D segments, handling the axis-aligned degeneracies separately, and reports
 // whether the intersection lies inside both segments. The outputs receive its x and y.
@@ -90,14 +86,25 @@ int CSWArea::IntersectLineSegments(float ax, float ay, float bx, float by,
 
     if (ax == bx) {
         float m2 = d2y / d2x;
+        float b2 = cy - m2 * cx;
         *pOutT1 = ax;
-        *pOutT2 = m2 * ax + (cy - m2 * cx);
+        *pOutT2 = m2 * ax + b2;
 
-        if (!InRange(*pOutT2, cy, dy) && !InRange(*pOutT2, dy, cy))
+        bool bOut = !InRange(*pOutT2, cy, dy);
+        if (!InRange(*pOutT2, dy, cy) && bOut)
             return 0;
-        if (OutOf(*pOutT1, cx, dx) || OutOf(*pOutT1, dx, cx))
+        int bResult = 1;
+        if (OutOf(*pOutT1, cx, dx))
+            bResult = 0;
+        if (OutOfS(*pOutT1, dx, cx))
+            bResult = 0;
+        if (!bResult)
             return 0;
-        return !OutOf(*pOutT2, ay, by) && !OutOf(*pOutT2, by, ay);
+        if (OutOf(*pOutT2, ay, by))
+            bResult = 0;
+        if (OutOf(*pOutT2, by, ay))
+            bResult = 0;
+        return bResult;
     }
 
     float m1 = d1y / d1x;
@@ -105,26 +112,49 @@ int CSWArea::IntersectLineSegments(float ax, float ay, float bx, float by,
         *pOutT1 = cx;
         *pOutT2 = m1 * cx + (ay - m1 * ax);
 
-        if (!InRange(*pOutT2, ay, by) && !InRange(*pOutT2, by, ay))
+        bool bOut = !InRange(*pOutT2, ay, by);
+        if (!InRange(*pOutT2, by, ay) && bOut)
             return 0;
-        if (OutOf(*pOutT1, ax, bx) || OutOf(*pOutT1, bx, ax))
+        int bResult = 1;
+        if (OutOf(*pOutT1, ax, bx))
+            bResult = 0;
+        if (OutOfS(*pOutT1, bx, ax))
+            bResult = 0;
+        if (!bResult)
             return 0;
-        return !OutOf(*pOutT2, cy, dy) && !OutOf(*pOutT2, dy, cy);
+        if (OutOf(*pOutT2, cy, dy))
+            bResult = 0;
+        if (OutOf(*pOutT2, dy, cy))
+            bResult = 0;
+        return bResult;
     }
 
     float m2 = d2y / d2x;
     if (!(m2 - m1 != 0.0f))
         return 0;
 
+    float fInv = 1.0f / (m1 - m2);
     float b1 = ay - m1 * ax;
     float b2 = cy - m2 * cx;
-    *pOutT1 = (1.0f / (m1 - m2)) * (b2 - b1);
+    *pOutT1 = fInv * (b2 - b1);
     *pOutT2 = b2 + m2 * *pOutT1;
 
-    if (!InRange(*pOutT1, cx, dx) && !InRange(*pOutT1, dx, cx))
+    bool bIn = false;
+    if (InRange(*pOutT1, cx, dx))
+        bIn = true;
+    if (!InRange(*pOutT1, dx, cx) && !bIn)
         return 0;
-    return !OutOf(*pOutT1, ax, bx) && !OutOf(*pOutT1, bx, ax);
+    int bResult = 1;
+    if (OutOf(*pOutT1, ax, bx))
+        bResult = 0;
+    if (OutOf(*pOutT1, bx, ax))
+        bResult = 0;
+    return bResult;
 }
+
+#undef InRange
+#undef OutOf
+#undef OutOfS
 
 int CSWArea::GetIsNight()
 {

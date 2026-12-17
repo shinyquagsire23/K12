@@ -252,6 +252,7 @@ public:
     int                m_nForceMoveDeadlineDay;
     int                m_nForceMoveDeadlineTimeOfDay;
     // Accessors shared by the pathfinding translation units.
+    void SetFoundEnemy(unsigned long long oid) { m_oidFoundEnemy = oid; }
     void SetSmoothingFirstWayPoints(float* p)
     {
         if (m_paSmoothingFirstWayPoints && m_paSmoothingFirstWayPoints != p) {

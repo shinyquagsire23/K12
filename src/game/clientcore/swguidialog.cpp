@@ -54,8 +54,11 @@ void IosGetSafeWidth(int& nSafeWidth, int& nSafeHeight)
     K2_UNUSED(nSafeHeight);
     int nWidth;
     int nHeight;
-    if (IosIsIphone(nWidth, nHeight) && nWidth <= 1023)
-        nSafeWidth += (1024 - nWidth) / 2;
+    if (!IosIsIphone(nWidth, nHeight))
+        return;
+    if (nWidth >= 1024)
+        return;
+    nSafeWidth += (1024 - nWidth) / 2;
 }
 #else
 void IosGetSafeWidth(int& nSafeWidth, int& nSafeHeight)
@@ -554,11 +557,13 @@ void CSWGuiDialogCinematic::Reset()
 }
 #endif
 
-// The reply list's rectangle in the 1024x768 iPad design grid.
-__attribute__((visibility("hidden"))) int g_nReplyListX = 91;
-__attribute__((visibility("hidden"))) int g_nReplyListY = 291;
-__attribute__((visibility("hidden"))) int g_nReplyListW = 800;
-__attribute__((visibility("hidden"))) int g_nReplyListH = 301;
+// The reply buttons' size and the reply list's rectangle in the 1024x768 iPad design grid.
+static volatile int g_nReplyButtonWidth = 60;
+static volatile int g_nReplyButtonHeight = 60;
+static volatile int g_nReplyListX = 91;
+static volatile int g_nReplyListY = 291;
+static volatile int g_nReplyListW = 800;
+static volatile int g_nReplyListH = 301;
 
 extern int s_iosJoystickReplySelection;
 
@@ -680,17 +685,16 @@ CSWGuiDialogComputer::CSWGuiDialogComputer(CSWGuiManager* pGuiManager)
 
         extent = CSWGuiExtent(0x3ac, 0xa0 + i * 0x46,
                               g_nReplyButtonWidth, g_nReplyButtonHeight);
-        CSWGuiButton* pButton = &m_aButtons[i];
-        pButton->SetExtent(extent);
-        pButton->m_text.m_params.SetText(CExoString(""));
-        pButton->m_tail.m_nUserData = i;
-        pButton->m_border.m_params.SetFillImage(CResRef(szName));
-        pButton->m_borderHilight.m_params.SetFillImage(CResRef(szName));
-        pButton->m_tail.bVisible = 0;
-        pButton->m_border.m_params.SetPulsingAlpha(1, 1, 1);
-        pButton->m_borderHilight.m_params.SetPulsingAlpha(1, 1, 1);
-        AddControl(pButton);
-        pButton->AddEvent(INPUTEVENT_GUI_A, this,
+        m_aButtons[i].SetExtent(extent);
+        m_aButtons[i].m_text.m_params.SetText(CExoString(""));
+        m_aButtons[i].m_tail.m_nUserData = i;
+        m_aButtons[i].m_border.m_params.SetFillImage(CResRef(szName));
+        m_aButtons[i].m_borderHilight.m_params.SetFillImage(CResRef(szName));
+        m_aButtons[i].m_tail.bVisible = 0;
+        m_aButtons[i].m_border.m_params.SetPulsingAlpha(1, 1, 1);
+        m_aButtons[i].m_borderHilight.m_params.SetPulsingAlpha(1, 1, 1);
+        AddControl(&m_aButtons[i]);
+        m_aButtons[i].AddEvent(INPUTEVENT_GUI_A, this,
                           static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiDialogComputer::HandleButtonChoice));
     }
 
@@ -717,9 +721,11 @@ CSWGuiDialogComputer::CSWGuiDialogComputer(CSWGuiManager* pGuiManager)
 #endif
 
     int nArrowW = static_cast<int>(ceilf(static_cast<float>(g_SDL_mode.h) * 204.0f / 512.0f));
-    extent = CSWGuiExtent(static_cast<int>((static_cast<float>(g_SDL_mode.w) - ceilf(static_cast<float>(g_SDL_mode.h) * 4.0f / 3.0f)) * 0.5f
-                                - static_cast<float>(nArrowW)),
-                          0, nArrowW, g_SDL_mode.h);
+    extent.w = nArrowW;
+    extent.h = g_SDL_mode.h;
+    extent.x = static_cast<int>((static_cast<float>(g_SDL_mode.w) - ceilf(static_cast<float>(g_SDL_mode.h) * 4.0f / 3.0f)) * 0.5f
+                                - static_cast<float>(nArrowW));
+    extent.y = 0;
     m_imgPanLeft.Initialize(extent, CSWGuiImageParams(CResRef("and_pan_left"), 0, 0, 0.0f, SWGUIALIGN_MIDDLE | SWGUIALIGN_CENTER, 1.0f,
                                                       Vector(1.0f, 1.0f, 1.0f)));
     extent.x = g_SDL_mode.w - extent.x - extent.w;
@@ -796,7 +802,7 @@ CSWGuiDialogComputer::CSWGuiDialogComputer(CSWGuiManager* pGuiManager)
 #ifdef K2_UI_TOUCH
     // The sixteen touch reply buttons, one 60x60 tile per reply.
     CSWGuiExtent extent(m_extent);
-    for (i = 0; i < 16; i++)
+    for (int i = 0; i < 16; i++)
     {
         char szName[256];
         sprintf(szName, "ios_reply_%d", i + 1);
@@ -1681,20 +1687,19 @@ CSWGuiDialogCinematic::CSWGuiDialogCinematic(CSWGuiManager* pGuiManager)
         m_listBox.SetExtent(listExtent);
     }
 
-    CSWGuiExtent extent(nMarginX,
-                        (static_cast<int>(static_cast<float>(m_pGuiManager->m_nScreenWidth) / 2.333333f)
-                         + m_pGuiManager->m_nScreenHeight) / 2,
-                        m_pGuiManager->m_nScreenWidth - nMarginX * 2,
-                        160);
+    CSWGuiExtent extent;
+    extent.x = nMarginX;
+    extent.y = (static_cast<int>(static_cast<float>(m_pGuiManager->m_nScreenWidth) / 2.333333f)
+                + m_pGuiManager->m_nScreenHeight) / 2;
+    extent.w = m_pGuiManager->m_nScreenWidth - nMarginX * 2;
+    extent.h = 160;
     SetExtent(extent);
 
-    int i;
-    for (i = 0; i < 20; i++)
+    CSWGuiLabel* pProtoLabel = static_cast<CSWGuiLabel*>(m_listBox.m_pProtoItem);
+    for (int i = 0; i < 20; i++)
     {
-        CSWGuiExtent replyExtent(0, 0,
-                                 m_listBox.m_innerExtent.w - m_listBox.m_nPadding * 2,
-                                 20);
-        m_replyLabels[i].Initialize(replyExtent, static_cast<CSWGuiLabel*>(m_listBox.m_pProtoItem), 1.0f);
+        m_replyLabels[i].Initialize(CSWGuiExtent(0, 0, m_listBox.m_innerExtent.w - m_listBox.m_nPadding * 2, 20),
+                                    pProtoLabel, 1.0f);
         m_replyLabels[i].AddEvent(SWGUIEVENT_FOCUS, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiDialog::SetReplyActive));
         m_replyLabels[i].AddEvent(SWGUIEVENT_UNFOCUS, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiDialog::SetReplyInactive));
     }
@@ -2143,8 +2148,6 @@ void CSWGuiDialogComputerCamera::SetLiveFeedMessageVisible(int visible)
 }
 
 // The reply button's size, read by the ctor's sizing loop and by SetReplies' re-layout loop.
-__attribute__((visibility("hidden"))) int g_nReplyButtonWidth = 60;
-__attribute__((visibility("hidden"))) int g_nReplyButtonHeight = 60;
 
 int CSWGuiDialogTop::ms_iCurrentClickedChoice = -1;
 
@@ -2198,10 +2201,10 @@ CSWGuiDialogTop::CSWGuiDialogTop(CSWGuiManager* pGuiManager, const CResRef& resR
     for (int i = 0; i < 16; i++)
     {
         char sImage[256];
-        CSWGuiExtent extent(940, 160 + i * 63, g_nReplyButtonWidth, g_nReplyButtonHeight);
         sprintf(sImage, "ios_reply_%d", i + 1);
 
-        m_replyButtons[i].SetExtent(extent);
+        labelExtent = CSWGuiExtent(940, 160 + i * 63, g_nReplyButtonWidth, g_nReplyButtonHeight);
+        m_replyButtons[i].SetExtent(labelExtent);
         m_replyButtons[i].m_text.m_params.SetText(CExoString(""));
         m_replyButtons[i].m_tail.m_nUserData = i;
         m_replyButtons[i].m_border.m_params.SetFillImage(CResRef(sImage));

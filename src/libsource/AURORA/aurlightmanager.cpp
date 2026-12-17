@@ -33,14 +33,16 @@ int lightcmp(void const* a, void const* b)
 {
     PartLight* pLightA = (*static_cast<Part* const*>(a))->AsPartLight();
     PartLight* pLightB = (*static_cast<Part* const*>(b))->AsPartLight();
+    MdlNodeLight* pNodeA = static_cast<MdlNodeLight*>(pLightA->m_pNode);
+    MdlNodeLight* pNodeB = static_cast<MdlNodeLight*>(pLightB->m_pNode);
 
     int nPriorityA = pLightA->m_nLightPriority;
     if (nPriorityA == 0)
-        nPriorityA = static_cast<MdlNodeLight*>(pLightA->m_pNode)->m_nPriority;
+        nPriorityA = pNodeA->m_nPriority;
 
     int nPriorityB = pLightB->m_nLightPriority;
     if (nPriorityB == 0)
-        nPriorityB = static_cast<MdlNodeLight*>(pLightB->m_pNode)->m_nPriority;
+        nPriorityB = pNodeB->m_nPriority;
 
     if (equal(pLightA->m_vLightColour, Vector()))
         return 1;
@@ -59,7 +61,7 @@ int lightcmp(void const* a, void const* b)
         if (pLightB->m_nIsDynamic > 0)
             return 1;
     } else if (nFlagA == 1) {
-        if ((pLightB->m_nIsDynamic | 2) == 2)
+        if (pLightB->m_nIsDynamic == 0 || pLightB->m_nIsDynamic == 2)
             return -1;
     } else if (nFlagA == 2) {
         if (pLightB->m_nIsDynamic != 0)
@@ -83,6 +85,8 @@ int shadowlightcmp(void const* a, void const* b)
 {
     PartLight* pLightA = (*static_cast<Part* const*>(a))->AsPartLight();
     PartLight* pLightB = (*static_cast<Part* const*>(b))->AsPartLight();
+    MdlNodeLight* pNodeA = static_cast<MdlNodeLight*>(pLightA->m_pNode);
+    MdlNodeLight* pNodeB = static_cast<MdlNodeLight*>(pLightB->m_pNode);
 
     if (pLightA->m_nCastsShadows == 0)
     {
@@ -96,11 +100,11 @@ int shadowlightcmp(void const* a, void const* b)
 
     int nPriorityA = pLightA->m_nLightPriority;
     if (nPriorityA == 0)
-        nPriorityA = static_cast<MdlNodeLight*>(pLightA->m_pNode)->m_nPriority;
+        nPriorityA = pNodeA->m_nPriority;
 
     int nPriorityB = pLightB->m_nLightPriority;
     if (nPriorityB == 0)
-        nPriorityB = static_cast<MdlNodeLight*>(pLightB->m_pNode)->m_nPriority;
+        nPriorityB = pNodeB->m_nPriority;
 
     if (equal(pLightA->m_vLightColour, Vector()))
         return 1;
@@ -119,7 +123,7 @@ int shadowlightcmp(void const* a, void const* b)
         if (pLightB->m_nIsDynamic > 0)
             return 1;
     } else if (nFlagA == 1) {
-        if ((pLightB->m_nIsDynamic | 2) == 2)
+        if (pLightB->m_nIsDynamic == 0 || pLightB->m_nIsDynamic == 2)
             return -1;
     } else if (nFlagA == 2) {
         if (pLightB->m_nIsDynamic != 0)
@@ -935,7 +939,7 @@ List<PartLight*>& LightManager::GetShadowLights(int nMode)
         return m_activeShadowLights;
     }
 
-    for (int64_t i = 0; m_activeShadowLights.m_count < m_nMaxShadowLights && i < m_shadowLights.m_count; i++)
+    for (i = 0; m_activeShadowLights.m_count < m_nMaxShadowLights && i < m_shadowLights.m_count; i++)
     {
         PartLight* pLight = m_shadowLights.m_pData[i];
 
@@ -951,18 +955,11 @@ List<PartLight*>& LightManager::GetShadowLights(int nMode)
     }
 
     List<PartLight*> lastShadowLights;
-    bool bRemember;
 
     if (nMode == 1)
-    {
         lastShadowLights = m_lastDynamicShadowLights;
-        bRemember = 1;
-    }
     else
-    {
         lastShadowLights = m_lastShadowLights;
-        bRemember = 0;
-    }
 
     for (i = 0; i < m_activeShadowLights.m_count; i++)
     {
@@ -993,7 +990,7 @@ List<PartLight*>& LightManager::GetShadowLights(int nMode)
         pLight->m_fShadowFade = min(1.0f, pLight->m_fShadowFade + DeltaT / shadowfadespeed);
     }
 
-    if (bRemember)
+    if (nMode == 1)
         m_lastDynamicShadowLights = m_activeShadowLights;
     else
         m_lastShadowLights = m_activeShadowLights;
@@ -1080,12 +1077,7 @@ Vector LightManager::GetEmitterLighting(Vector vPosition, List<PartLight*>* pExc
 
         if (!(pExclude && pExclude->Contains(pLight)))
         {
-            Vector vWorld = pLight->m_vWorldPosition;
-            Vector vDelta = { vWorld.x - vPosition.x,
-                              vWorld.y - vPosition.y,
-                              vWorld.z - vPosition.z };
-
-            float fDistance = magnitude(vDelta);
+            float fDistance = magnitude(pLight->m_vWorldPosition - vPosition);
             if (fDistance == 0.0f)
                 fDistance = 1.0e-6f;
 
@@ -1103,9 +1095,10 @@ Vector LightManager::GetEmitterLighting(Vector vPosition, List<PartLight*>* pExc
 
     if (CAurInternal::m_nHeadLightEnabled)
     {
-        vTotal.x = headlightdiffuse.x + vTotal.x + headlightambient.x;
-        vTotal.y = headlightdiffuse.y + vTotal.y + headlightambient.y;
-        vTotal.z = headlightdiffuse.z + vTotal.z + headlightambient.z;
+        Vector vSum = headlightdiffuse + vTotal;
+        vTotal.x = vSum.x + headlightambient.x;
+        vTotal.y = vSum.y + headlightambient.y;
+        vTotal.z = vSum.z + headlightambient.z;
     }
 
     vTotal.x = std::min(1.0f, vTotal.x);
@@ -1121,8 +1114,6 @@ Vector LightManager::GetEmitterLighting(Vector vPosition, List<PartLight*>* pExc
 void LightManager::ControlLightsFade(List<PartLight*>& fading, List<PartLight*>& previous,
                                      List<PartLight*>& wanted, int bAlternateSet)
 {
-    unsigned int nOff;
-    int k;
     if (nosortlights)
         return;
 
@@ -1169,6 +1160,7 @@ void LightManager::ControlLightsFade(List<PartLight*>& fading, List<PartLight*>&
 
     // Pass 2: count the wanted lights that are not fading yet.
     int nNew = 0;
+    int k;
     for (k = 0; k < nMax && k < wanted.m_count; k++) {
         PartLight* pLight = wanted.m_pData[k];
         if (static_cast<MdlNodeLight*>(pLight->m_pNode)->m_nFadingEnabled != 0)
@@ -1206,13 +1198,13 @@ void LightManager::ControlLightsFade(List<PartLight*>& fading, List<PartLight*>&
             fWeight = *pfWeight;
         } else {
             fading.Add(pLight);
-            if (static_cast<MdlNodeLight*>(pLight->m_pNode)->m_nFadingEnabled != 0) {
+            if (!(static_cast<MdlNodeLight*>(pLight->m_pNode)->m_nFadingEnabled != 0)) {
+                *pfWeight = 1.0f;
+                fWeight = 1.0f;
+            } else {
                 previous.Contains(pLight);  // the result is unused
                 *pfWeight = 0.0f;
                 fWeight = 0.0f;
-            } else {
-                *pfWeight = 1.0f;
-                fWeight = 1.0f;
             }
         }
         *pfWeight = min(1.0f, fWeight + DeltaT);
@@ -1238,7 +1230,8 @@ void LightManager::ControlLightsFade(List<PartLight*>& fading, List<PartLight*>&
                    fading.m_pData[nSlot]->m_fLightRadius, fading.m_pData[nSlot]->m_nAmbientOnly);
     }
 
-    for (nOff = static_cast<unsigned int>(nSlot); nOff < 3; nOff++)
+    unsigned int nOff;
+    for (nOff = static_cast<unsigned int>(nSlot); !(nOff >= 3); nOff++)
         GLRender::DisableLight(static_cast<int>(nOff) + 1);
 
     previous = wanted;
@@ -1249,7 +1242,6 @@ void LightManager::ControlLightsFade(List<PartLight*>& fading, List<PartLight*>&
 // light's position. Every slot the light walk does not reach is zeroed by the tail loop.
 void LightManager::SetUpVertexProgramLightShaderConstants(int nLights, int bFadeList)
 {
-    int i;
     if (CurrentCamera == 0)
         return;
 
@@ -1295,6 +1287,7 @@ void LightManager::SetUpVertexProgramLightShaderConstants(int nLights, int bFade
     bool bFade = bFadeList != 0;
     List<PartLight*>& lights = bFade ? m_fadingDynamicLights : m_renderLights;
 
+    int i;
     int nUploaded = 0;
     for (i = 0; i < lights.m_count; i++) {
         if (nUploaded >= nLights - (m_phongLights.m_count > 0 ? 1 : 0))
@@ -1312,41 +1305,37 @@ void LightManager::SetUpVertexProgramLightShaderConstants(int nLights, int bFade
         if (!bFade)
             fScale = pLight->m_fEmitterScale;
 
-        float fRed = fScale * pLight->m_vLightColour.x;
-        float fGreen = fScale * pLight->m_vLightColour.y;
-        float fBlue = fScale * pLight->m_vLightColour.z;
-
         Vector vSet;
         Vector vClear;
         if (pLight->m_nAmbientOnly != 0) {
-            vSet.x = fRed;
-            vSet.y = fGreen;
-            vSet.z = fBlue;
+            vSet = fScale * pLight->m_vLightColour;
         } else {
-            vClear.x = fRed;
-            vClear.y = fGreen;
-            vClear.z = fBlue;
+            vClear = fScale * pLight->m_vLightColour;
         }
 
-        GLRender::SetVertexShaderConstant(nEnv, pLight->m_vWorldPosition.x, pLight->m_vWorldPosition.y,
+        GLRender::SetVertexShaderConstant(nEnv--, pLight->m_vWorldPosition.x, pLight->m_vWorldPosition.y,
                                           pLight->m_vWorldPosition.z, 0.0f);
-        GLRender::SetVertexShaderConstant(nEnv - 1, vSet.x, vSet.y, vSet.z, 1.0f);
-        GLRender::SetVertexShaderConstant(nEnv - 2, vClear.x, vClear.y, vClear.z, 1.0f);
-        GLRender::SetVertexShaderConstant(nEnv - 3, 0.0f, 0.0f, 0.0f, 1.0f);
-        GLRender::SetVertexShaderConstant(nEnv - 4, 1.0f, 0.0f,
+        GLRender::SetVertexShaderConstant(nEnv--, vSet.x, vSet.y, vSet.z, 1.0f);
+        GLRender::SetVertexShaderConstant(nEnv--, vClear.x, vClear.y, vClear.z, 1.0f);
+        GLRender::SetVertexShaderConstant(nEnv--, 0.0f, 0.0f, 0.0f, 1.0f);
+#if KOTOR1
+        GLRender::SetVertexShaderConstant(nEnv--, 1.0f, 0.0f,
+                                          9.0f / (lights.m_pData[i]->m_fLightRadius *
+                                                  lights.m_pData[i]->m_fLightRadius * 2.0f),
+                                          1.0f);
+#else
+        GLRender::SetVertexShaderConstant(nEnv--, 1.0f, 0.0f,
                                           9.0f / (pLight->m_fLightRadius * pLight->m_fLightRadius * 2.0f),
                                           1.0f);
-
-        nEnv -= 5;
+#endif
     }
 
     for (i = nUploaded; i < nLights; i++) {
-        GLRender::SetVertexShaderConstant(nEnv, 0.0f, 0.0f, 0.0f, 0.0f);
-        GLRender::SetVertexShaderConstant(nEnv - 1, 0.0f, 0.0f, 0.0f, 1.0f);
-        GLRender::SetVertexShaderConstant(nEnv - 2, 0.0f, 0.0f, 0.0f, 1.0f);
-        GLRender::SetVertexShaderConstant(nEnv - 3, 0.0f, 0.0f, 0.0f, 1.0f);
-        GLRender::SetVertexShaderConstant(nEnv - 4, 1.0f, 1.0f, 1.0f, 1.0f);
-        nEnv -= 5;
+        GLRender::SetVertexShaderConstant(nEnv--, 0.0f, 0.0f, 0.0f, 0.0f);
+        GLRender::SetVertexShaderConstant(nEnv--, 0.0f, 0.0f, 0.0f, 1.0f);
+        GLRender::SetVertexShaderConstant(nEnv--, 0.0f, 0.0f, 0.0f, 1.0f);
+        GLRender::SetVertexShaderConstant(nEnv--, 0.0f, 0.0f, 0.0f, 1.0f);
+        GLRender::SetVertexShaderConstant(nEnv--, 1.0f, 1.0f, 1.0f, 1.0f);
     }
 }
 

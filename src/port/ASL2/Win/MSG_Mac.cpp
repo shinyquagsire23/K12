@@ -11,7 +11,7 @@ namespace ASL {
         unsigned char _opaque[0xa0];
         CWin32MSGQueue m_msgQueue;
     };
-    ASLThread* GetCurrentThreadHANDLE() throw();
+    ASLThread* GetCurrentThreadHANDLE();
 
     namespace Internal {
         std::atomic<unsigned char> mWinMainRunning;
@@ -78,42 +78,67 @@ bool CWin32MSGQueue::GetNext(tagMSG* pMsg, HWND__* hwnd, unsigned int nMin,
     if (m_queue.empty())
         return false;
 
-    unsigned int nMask = QS_NEW_WORD & ~(QS_POSTED_PAIR & QS_NEW_WORD);
-    unsigned int nFilterMax = 0xffff;
-    if (nMin != 0 || nMax != 0)
+    unsigned int nFlags = m_nMsgFlags;
+    unsigned int nFilterMax;
+    if (nMin == 0 && nMax == 0)
     {
-        nMask = QS_NEW_WORD & ~(QS_POSTMESSAGE << 16);
+        m_nMsgFlags = nFlags & (QS_NEW_WORD & ~(QS_POSTED_PAIR & QS_NEW_WORD));
+        nFilterMax = 0xffff;
+    }
+    else
+    {
+        m_nMsgFlags = nFlags & (QS_NEW_WORD & ~(QS_POSTMESSAGE << 16));
         nFilterMax = nMax;
     }
     if (nMin == 0)
         nMin = 1;
 
-    m_nMsgFlags &= nMask;
-
     bool bResult;
-    std::deque<MSG_Mac_t>::iterator it;
 
     m_lock.lock();
 
-    for (it = m_queue.begin(); it != m_queue.end(); ++it)
+    std::deque<MSG_Mac_t>::iterator it = m_queue.begin();
+    for (; it != m_queue.end(); ++it)
     {
-        if (nFilterMax >= it->msg.message && it->msg.message >= nMin && it->m_bPosted)
-            goto Found;
+        unsigned int nMessage = it->msg.message;
+        bool bPosted = it->m_bPosted;
+        if (nFilterMax >= nMessage && nMin <= nMessage && bPosted)
+        {
+            *pMsg = it->msg;
+            if (bRemove)
+            {
+                AdjustStatus(*it, true);
+                m_queue.erase(it);
+            }
+            goto Publish;
+        }
     }
     for (it = m_queue.begin(); it != m_queue.end(); ++it)
     {
-        if (it->msg.message >= nMin && it->msg.message <= nFilterMax &&
-            it->msg.message != WM_QUIT && it->msg.message != WM_TIMER)
-            goto Found;
+        unsigned int nMessage = it->msg.message;
+        if (nMin <= nMessage && nFilterMax >= nMessage && nMessage != WM_QUIT && nMessage != WM_TIMER)
+        {
+            *pMsg = it->msg;
+            if (bRemove)
+            {
+                AdjustStatus(*it, true);
+                m_queue.erase(it);
+            }
+            goto Publish;
+        }
     }
     for (it = m_queue.begin(); it != m_queue.end(); ++it)
     {
-        if (nFilterMax < WM_TIMER)
-            continue;
-        if (!(nMin <= WM_TIMER))
-            continue;
-        if (it->msg.message == WM_TIMER)
-            goto Found;
+        if (nFilterMax >= WM_TIMER && it->msg.message == WM_TIMER && nMin <= WM_TIMER)
+        {
+            *pMsg = it->msg;
+            if (bRemove)
+            {
+                AdjustStatus(*it, true);
+                m_queue.erase(it);
+            }
+            goto Publish;
+        }
     }
     for (it = m_queue.begin(); it != m_queue.end(); ++it)
     {
@@ -132,14 +157,6 @@ bool CWin32MSGQueue::GetNext(tagMSG* pMsg, HWND__* hwnd, unsigned int nMin,
     m_lock.unlock();
     bResult = false;
     goto Done;
-
-Found:
-    *pMsg = it->msg;
-    if (bRemove)
-    {
-        AdjustStatus(*it, true);
-        m_queue.erase(it);
-    }
 
 Publish:
     bResult = true;

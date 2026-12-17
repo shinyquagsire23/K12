@@ -173,12 +173,11 @@ void CSWGuiInGamePause::SetPauseReason(unsigned char reason)
     int nIdealPress;
     if (IosIsIphone(nScreenWidth, nScreenHeight))
         nIdealReason = static_cast<int>(s_fScale * 4.0f + nIdealReason);
-    extent.w = m_label1.m_extent.w;
-    extent.x = m_label1.m_extent.x;
-    extent.y = m_label1.m_extent.y;
+    extent = m_label1.m_extent;
     extent.h = nIdealReason;
     m_label1.SetExtent(extent);
 
+    nPressY = static_cast<int>((extent.y + nIdealReason) + (s_fScale + s_fScale));
     extentButton = extent;
 
     if (nLabelFlags != 0)
@@ -186,7 +185,6 @@ void CSWGuiInGamePause::SetPauseReason(unsigned char reason)
         m_label2.m_tail.bVisible = 1;
 
         pText2 = &m_label2.m_text;
-        nPressY = static_cast<int>(s_fScale + s_fScale + (extent.y + nIdealReason));
         nIdealPress = pText2->GetIdealHeight();
         if (IosIsIphone(nScreenWidth, nScreenHeight))
             nIdealPress = static_cast<int>(s_fScale * 4.0f + nIdealPress);
@@ -200,7 +198,9 @@ void CSWGuiInGamePause::SetPauseReason(unsigned char reason)
         m_label2.m_tail.bVisible = 0;
     }
 
-    CSWGuiExtent extentPanel(m_extent.x, m_extent.y, m_extent.w, static_cast<int>(s_fScale * 5.0f + (extent.y + extent.h)));
+    CSWGuiExtent extentPanel;
+    extentPanel = m_extent;
+    extentPanel.h = static_cast<int>((extent.y + extent.h) + s_fScale * 5.0f);
     SetExtent(extentPanel);
 
     extentButton.h = extentPanel.h;
@@ -214,22 +214,25 @@ void CSWGuiInGamePause::SetPauseReason(unsigned char reason)
     extent.h = nIdealReason;
     m_label1.SetExtent(extent);
 
+    CSWGuiText* pText2;
+    int nPressY;
+    int nIdealPress;
+    nPressY = extent.y + nIdealReason + 2;
     extentButton = extent;
-    int nPrevY = extent.y;
 
     if (nLabelFlags != 0)
     {
         m_label2.m_tail.bVisible = 1;
 
+        pText2 = &m_label2.m_text;
         CExoString sPressText(g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_PRESS_PAUSE_TO_CONTINUE));
         g_pTlkTable->ParseStr(sPressText);
         m_label2.m_text.m_params.SetText(sPressText);
 
-        CSWGuiText* pText2 = &m_label2.m_text;
-        int nIdealPress = pText2->GetIdealHeight();
+        nIdealPress = pText2->GetIdealHeight();
         extent = m_label2.m_extent;
         extent.h = nIdealPress;
-        extent.y = nPrevY + nIdealReason + 2;
+        extent.y = nPressY;
         m_label2.SetExtent(extent);
     }
     else

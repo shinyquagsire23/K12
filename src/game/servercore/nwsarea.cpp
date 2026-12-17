@@ -683,10 +683,10 @@ void CSWSArea::UnloadArea()
 int CSWSArea::GetFirstObjectIndiceByX(int* pOutIndex, float fX)
 {
     CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
+    CGameObject* pObj;
     int nLast = m_aObjectsByX.m_count - 1;
     int lo = 0;
     int hi = nLast;
-    CGameObject* pObj;
 
     CExoArrayList<unsigned long long>& aObjects = m_aObjectsByX;
     while (lo < hi || lo == nLast)
@@ -1751,18 +1751,13 @@ int CSWSArea::LoadArea(int nFlags)
 #if !KOTOR1  // K1 has no room-to-area-table index map
     for (i = 0; i < m_nRoomCount; i++)
     {
-        if (m_nRoomAudioCount <= 0)
-            continue;
-        CResRef cResRef = m_paRooms[i].m_resRoom;
-        int nCount = 0;
-        for (j = 0; nCount < m_nRoomAudioCount; j++)
+        for (j = 0; j < m_nRoomAudioCount; j++)
         {
-            if (m_paRoomNames[j].CompareNoCase(cResRef.GetResRefStr()))
+            if (m_paRoomNames[j].CompareNoCase(CResRef(m_paRooms[i].m_resRoom).GetResRefStr()))
             {
-                m_paRoomTableIndex[i] = static_cast<unsigned char>(nCount);
+                m_paRoomTableIndex[i] = static_cast<unsigned char>(j);
                 break;
             }
-            nCount++;
         }
     }
 #endif
@@ -2089,14 +2084,14 @@ int CSWSArea::LoadAreaHeader(CResStruct* pStruct)
 void CSWSArea::SaveCreatures(CResGFF* pGff, CResStruct* pStruct, CExoArrayList<unsigned long long>& aList)
 {
     int n;
+    CResList list;
+    CResStruct st;
+    CGameObject* pObj;
     CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     g_pAppManager->m_pServerExoApp->GetPartyTable();
-    CResList list;
     pGff->AddList(&list, pStruct, const_cast<char*>("Creature List"));
     for (n = 0; n < aList.m_count; n++)
     {
-        CResStruct st;
-        CGameObject* pObj;
         if (pObjectArray->GetGameObject(aList.m_pArray[n], &pObj) == CGameObjectArray::SUCCESS)
         {
             CSWSCreature* pCreature = pObj->AsSWSCreature();
@@ -2119,13 +2114,13 @@ void CSWSArea::SaveCreatures(CResGFF* pGff, CResStruct* pStruct, CExoArrayList<u
 void CSWSArea::SaveItems(CResGFF* pGff, CResStruct* pStruct, CExoArrayList<unsigned long long>& aList)
 {
     int n;
-    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     CResList list;
+    CResStruct st;
+    CGameObject* pObj;
+    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     pGff->AddList(&list, pStruct, const_cast<char*>("List"));
     for (n = 0; n < aList.m_count; n++)
     {
-        CResStruct st;
-        CGameObject* pObj;
         if (pObjectArray->GetGameObject(aList.m_pArray[n], &pObj) == CGameObjectArray::SUCCESS)
         {
             CSWSItem* pItem = pObj->AsSWSItem();
@@ -2140,13 +2135,13 @@ void CSWSArea::SaveItems(CResGFF* pGff, CResStruct* pStruct, CExoArrayList<unsig
 void CSWSArea::SaveDoors(CResGFF* pGff, CResStruct* pStruct, CExoArrayList<unsigned long long>& aList)
 {
     int n;
-    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     CResList list;
+    CResStruct st;
+    CGameObject* pObj;
+    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     pGff->AddList(&list, pStruct, const_cast<char*>("Door List"));
     for (n = 0; n < aList.m_count; n++)
     {
-        CResStruct st;
-        CGameObject* pObj;
         if (pObjectArray->GetGameObject(aList.m_pArray[n], &pObj) == CGameObjectArray::SUCCESS)
         {
             CSWSDoor* pDoor = pObj->AsSWSDoor();
@@ -2161,13 +2156,13 @@ void CSWSArea::SaveDoors(CResGFF* pGff, CResStruct* pStruct, CExoArrayList<unsig
 void CSWSArea::SaveTriggers(CResGFF* pGff, CResStruct* pStruct, CExoArrayList<unsigned long long>& aList)
 {
     int n;
-    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     CResList list;
+    CResStruct st;
+    CGameObject* pObj;
+    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     pGff->AddList(&list, pStruct, const_cast<char*>("TriggerList"));
     for (n = 0; n < aList.m_count; n++)
     {
-        CResStruct st;
-        CGameObject* pObj;
         if (pObjectArray->GetGameObject(aList.m_pArray[n], &pObj) == CGameObjectArray::SUCCESS)
         {
             CSWSTrigger* pTrigger = pObj->AsSWSTrigger();
@@ -2182,13 +2177,13 @@ void CSWSArea::SaveTriggers(CResGFF* pGff, CResStruct* pStruct, CExoArrayList<un
 void CSWSArea::SaveEncounters(CResGFF* pGff, CResStruct* pStruct, CExoArrayList<unsigned long long>& aList)
 {
     int n;
-    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     CResList list;
+    CResStruct st;
+    CGameObject* pObj;
+    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     pGff->AddList(&list, pStruct, const_cast<char*>("Encounter List"));
     for (n = 0; n < aList.m_count; n++)
     {
-        CResStruct st;
-        CGameObject* pObj;
         if (pObjectArray->GetGameObject(aList.m_pArray[n], &pObj) == CGameObjectArray::SUCCESS)
         {
             CSWSEncounter* pEncounter = pObj->AsSWSEncounter();
@@ -2203,13 +2198,13 @@ void CSWSArea::SaveEncounters(CResGFF* pGff, CResStruct* pStruct, CExoArrayList<
 void CSWSArea::SaveWaypoints(CResGFF* pGff, CResStruct* pStruct, CExoArrayList<unsigned long long>& aList)
 {
     int n;
-    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     CResList list;
+    CResStruct st;
+    CGameObject* pObj;
+    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     pGff->AddList(&list, pStruct, const_cast<char*>("WaypointList"));
     for (n = 0; n < aList.m_count; n++)
     {
-        CResStruct st;
-        CGameObject* pObj;
         if (pObjectArray->GetGameObject(aList.m_pArray[n], &pObj) == CGameObjectArray::SUCCESS)
         {
             CSWSWaypoint* pWaypoint = pObj->AsSWSWaypoint();
@@ -2224,13 +2219,13 @@ void CSWSArea::SaveWaypoints(CResGFF* pGff, CResStruct* pStruct, CExoArrayList<u
 void CSWSArea::SaveSounds(CResGFF* pGff, CResStruct* pStruct, CExoArrayList<unsigned long long>& aList)
 {
     int n;
-    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     CResList list;
+    CResStruct st;
+    CGameObject* pObj;
+    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     pGff->AddList(&list, pStruct, const_cast<char*>("SoundList"));
     for (n = 0; n < aList.m_count; n++)
     {
-        CResStruct st;
-        CGameObject* pObj;
         if (pObjectArray->GetGameObject(aList.m_pArray[n], &pObj) == CGameObjectArray::SUCCESS)
         {
             CSWSSoundObject* pSound = pObj->AsSWSSoundObject();
@@ -2245,13 +2240,13 @@ void CSWSArea::SaveSounds(CResGFF* pGff, CResStruct* pStruct, CExoArrayList<unsi
 void CSWSArea::SavePlaceables(CResGFF* pGff, CResStruct* pStruct, CExoArrayList<unsigned long long>& aList)
 {
     int n;
-    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     CResList list;
+    CResStruct st;
+    CGameObject* pObj;
+    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     pGff->AddList(&list, pStruct, const_cast<char*>("Placeable List"));
     for (n = 0; n < aList.m_count; n++)
     {
-        CResStruct st;
-        CGameObject* pObj;
         if (pObjectArray->GetGameObject(aList.m_pArray[n], &pObj) == CGameObjectArray::SUCCESS)
         {
             CSWSPlaceable* pPlaceable = pObj->AsSWSPlaceable();
@@ -2269,13 +2264,13 @@ void CSWSArea::SavePlaceables(CResGFF* pGff, CResStruct* pStruct, CExoArrayList<
 void CSWSArea::SaveStores(CResGFF* pGff, CResStruct* pStruct, CExoArrayList<unsigned long long>& aList)
 {
     int n;
-    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     CResList list;
+    CResStruct st;
+    CGameObject* pObj;
+    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     pGff->AddList(&list, pStruct, const_cast<char*>("StoreList"));
     for (n = 0; n < aList.m_count; n++)
     {
-        CResStruct st;
-        CGameObject* pObj;
         if (pObjectArray->GetGameObject(aList.m_pArray[n], &pObj) == CGameObjectArray::SUCCESS)
         {
             CSWSStore* pStore = pObj->AsSWSStore();
@@ -2290,13 +2285,13 @@ void CSWSArea::SaveStores(CResGFF* pGff, CResStruct* pStruct, CExoArrayList<unsi
 void CSWSArea::SaveAreaEffects(CResGFF* pGff, CResStruct* pStruct, CExoArrayList<unsigned long long>& aList)
 {
     int n;
-    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     CResList list;
+    CResStruct st;
+    CGameObject* pObj;
+    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     pGff->AddList(&list, pStruct, const_cast<char*>("AreaEffectList"));
     for (n = 0; n < aList.m_count; n++)
     {
-        CResStruct st;
-        CGameObject* pObj;
         if (pObjectArray->GetGameObject(aList.m_pArray[n], &pObj) == CGameObjectArray::SUCCESS)
         {
             CSWSAreaOfEffectObject* pAreaEffect = pObj->AsSWSAreaOfEffectObject();
@@ -2354,15 +2349,15 @@ void CSWSArea::SaveMaps(CResGFF* pGff, CResStruct* pStruct)
 void CSWSArea::SavePlaceableCameras(CResGFF* pGff, CResStruct* pStruct)
 {
     int n;
-    CGuiInGame* pInGame = g_pAppManager->m_pClientExoApp->GetInGameGui();
     CResList list;
+    CResStruct st;
+    CGuiInGame* pInGame = g_pAppManager->m_pClientExoApp->GetInGameGui();
     pGff->AddList(&list, pStruct, const_cast<char*>("CameraList"));
     for (n = 0; n < pInGame->m_placeableCameraCount; n++)
     {
         CGuiPlaceableCamera* pCamera = static_cast<CGuiPlaceableCamera*>(pInGame->GetPlaceableCamera(n));
         if (pCamera != 0)
         {
-            CResStruct st;
             pGff->AddListElement(&st, &list, GIT_STRUCT_ID_CAMERA);
             pGff->WriteFieldINT(&st, pCamera->m_charId, const_cast<char*>("CameraID"));
             pGff->WriteFieldVector(&st, pCamera->m_position, const_cast<char*>("Position"));
@@ -2609,8 +2604,7 @@ unsigned long long CSWSArea::GetDoorCrossed(const Vector& from, const Vector& to
 
     for (i = 0; i < m_nStaticBBoxCount; i++)
     {
-        const CSWSAreaDoorBox& box = reinterpret_cast<const CSWSAreaDoorBox*>(m_pStaticBBoxes)[i];
-        if (BoxIntersect(vFrom, vTo, box.m_vMin, box.m_vMax))
+        if (BoxIntersect(vFrom, vTo, m_pStaticBBoxes[i * 2], m_pStaticBBoxes[i * 2 + 1]))
         {
             unsigned long long oidDoor = m_pStaticBBoxIds[i];
             CSWSDoor* pDoor = g_pAppManager->m_pServerExoApp->GetDoorByGameObjectID(oidDoor);
@@ -2816,6 +2810,7 @@ int CSWSArea::UpdatePositionInObjectsArray(CGameObject* pObject)
 
 // Broadcasts a weather change to every player in the area. A nWeather of 255 asks the area to
 // derive the change from its current weather.
+static inline unsigned char SentWeatherOf(CSWSArea* p) { return p->m_nSentWeather; }
 void CSWSArea::SetCurrentWeather(unsigned char nWeather, int bTurnOn)
 {
     if (nWeather == WEATHER_NONE)
@@ -2832,7 +2827,7 @@ void CSWSArea::SetCurrentWeather(unsigned char nWeather, int bTurnOn)
         {
             m_nCurrentWeather = WEATHER_NONE;
 
-            if (nSent == CSWCArea::WEATHER_RAIN || nSent == CSWCArea::WEATHER_SNOW)
+            if (SentWeatherOf(this) == CSWCArea::WEATHER_RAIN || SentWeatherOf(this) == CSWCArea::WEATHER_SNOW)
                 bTurnOn = 0;
             else
                 goto unknown;
@@ -3228,9 +3223,10 @@ int CSWSArea::ClearLineOfSight(const Vector& vFrom, const Vector& vTo, Vector* p
     if (pObject != 0 && pObject->AsSWSObject() != 0)
         aObjects.Add(pObject);
 
-    CWalkHitInfo hitInfo = {};
-    hitInfo.m_hitObjectId = OBJECT_INVALID;
+    CWalkHitInfo hitInfo;
+    hitInfo.m_hitType = 0;
     hitInfo.m_hitSubType = 0;
+    hitInfo.m_hitObjectId = OBJECT_INVALID;
 
     int bResult = 1;
     int nResult = NoNonWalkPolysDetailed(vFrom, vTo, fZLow, fZHigh, 0.001f, OBJECT_INVALID,
@@ -3333,30 +3329,36 @@ void CSWSArea::BudgeCreatures(const Vector& vPosition, const Vector& vMin, const
     }
 }
 
+// TU-local stand-in for an inline accessor of CResHelper (header recommendation: GetResRef()).
+static inline const CResRef& PackAreaResRefR(CResHelper<CResARE, 2012>* p) { return p->m_resRef; }
+
 // Builds the area's client-replication blob into the already-open message. Returns 1 on
 // success and 0 when there is no message to write into.
 int CSWSArea::PackAreaIntoMessage(int nX, int nY, int nZ, CSWSPlayer* pPlayer)
 {
-    unsigned char nMs;
-    unsigned int i;
     CSWSMessage* pMsg = g_pAppManager->m_pServerExoApp->GetSWSMessage();
     CExoString sUnused;
     CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
+    int j;
     int nCount = 0;
+    CGameObject* pObject;
+    unsigned int i;
     CExoArrayList<unsigned long long> aWaypoints;
     CExoString sName;
     CExoString sValue;
     CExoArrayList<int> aPins;
     CExoArrayList<unsigned long long> aSounds;
     CSWSCreature* pCreature;
-    CSWSObject* pPlayerObject;
+    CSWSWaypoint* pWaypoint;
+    Vector vPosition;
+    CSWSScriptVarTable* pScriptVars;
     unsigned short nSoundCount;
 
     if (pMsg == 0)
         return 0;
 
     pMsg->WriteOBJECTIDServer(m_objectId);
-    pMsg->WriteCResRef(m_resRef, 16);
+    pMsg->WriteCResRef(PackAreaResRefR(this), 16);
     pMsg->WriteCExoLocStringServer(m_areaName, 0);
     pMsg->WriteINT(nX, 32);
     pMsg->WriteINT(nY, 32);
@@ -3390,6 +3392,7 @@ int CSWSArea::PackAreaIntoMessage(int nX, int nY, int nZ, CSWSPlayer* pPlayer)
 
     unsigned int nDate, nHour, nMinute, nSecond;
     unsigned int nTimeOfDayElapsed;
+    unsigned char nMs;
     unsigned char nDawn, nDusk;
     g_pAppManager->m_pServerExoApp->GetModule()->GetTime(&nDate, &nHour, &nMinute, &nSecond,
                                                         &nMs, &nTimeOfDayElapsed);
@@ -3412,8 +3415,8 @@ int CSWSArea::PackAreaIntoMessage(int nX, int nY, int nZ, CSWSPlayer* pPlayer)
 #if !KOTOR1
     pMsg->WriteDWORD(m_grassEmissive, 32);
 #endif
-    for (int i = 0; i < 4; i++)
-        pMsg->WriteFLOAT(m_grassProb[i], 1.0f, 32);
+    for (j = 0; j < 4; j++)
+        pMsg->WriteFLOAT(m_grassProb[j], 1.0f, 32);
     pMsg->WriteBYTE(m_chanceLightning, 8);
     pMsg->WriteBYTE(m_windPower, 8);
     if (m_nWeatherOverride == WEATHER_NONE)
@@ -3432,21 +3435,21 @@ int CSWSArea::PackAreaIntoMessage(int nX, int nY, int nZ, CSWSPlayer* pPlayer)
     pMsg->WriteFLOAT(m_alphaTest, 1.0f, 32);
 
     pMsg->WriteINT(m_nRoomAudioCount, 32);
-    for (int i = 0; i < m_nRoomAudioCount; i++)
+    for (j = 0; j < m_nRoomAudioCount; j++)
     {
-        pMsg->WriteCExoString(m_paRoomNames[i], 32);
-        pMsg->WriteINT(m_paRoomEnvAudio[i], 32);
-        pMsg->WriteFLOAT(m_paRoomAmbientScale[i], 1.0f, 32);
+        pMsg->WriteCExoString(m_paRoomNames[j], 32);
+        pMsg->WriteINT(m_paRoomEnvAudio[j], 32);
+        pMsg->WriteFLOAT(m_paRoomAmbientScale[j], 1.0f, 32);
     }
 
     pMsg->WriteINT(m_nPartSoundCount, 32);
-    for (int i = 0; i < m_nPartSoundCount; i++)
+    for (j = 0; j < m_nPartSoundCount; j++)
     {
-        pMsg->WriteCExoString(m_lstPartSoundRoomNames.m_pArray[i], 32);
-        pMsg->WriteBOOL(m_lstPartSoundLooping.m_pArray[i]);
-        pMsg->WriteCExoString(m_lstPartSoundModelParts.m_pArray[i], 32);
-        pMsg->WriteCExoString(m_lstPartSoundOmenEvents.m_pArray[i], 32);
-        pMsg->WriteCResRef(m_lstPartSoundResRefs.m_pArray[i], 16);
+        pMsg->WriteCExoString(m_lstPartSoundRoomNames.m_pArray[j], 32);
+        pMsg->WriteBOOL(m_lstPartSoundLooping.m_pArray[j]);
+        pMsg->WriteCExoString(m_lstPartSoundModelParts.m_pArray[j], 32);
+        pMsg->WriteCExoString(m_lstPartSoundOmenEvents.m_pArray[j], 32);
+        pMsg->WriteCResRef(m_lstPartSoundResRefs.m_pArray[j], 16);
     }
 
     // Read after both room lists, because the client expects the north axis and the extents here.
@@ -3456,69 +3459,64 @@ int CSWSArea::PackAreaIntoMessage(int nX, int nY, int nZ, CSWSPlayer* pPlayer)
 
     // Filters the visible objects in one pass over the spatial index, collecting the objects that
     // need their own blob.
-    for (int i = 0; i < m_aObjectsByX.m_count; i++)
+    for (j = 0; j < m_aObjectsByX.m_count; j++)
     {
-        CGameObject* pObject;
-        CSWSWaypoint* pWaypoint;
-        if (pObjectArray->GetGameObject(m_aObjectsByX.m_pArray[i], &pObject) != CGameObjectArray::SUCCESS)
+        if (pObjectArray->GetGameObject(m_aObjectsByX.m_pArray[j], &pObject) != CGameObjectArray::SUCCESS)
             continue;
         pWaypoint = pObject->AsSWSWaypoint();
         if (!(pWaypoint == 0))
         {
             if (pWaypoint->m_bHasMapNote != 0)
         {
-            aWaypoints.Add(m_aObjectsByX.m_pArray[i]);
+            aWaypoints.Add(m_aObjectsByX.m_pArray[j]);
             nCount++;
         }
         }
         else {
             if (pObject->AsSWSSoundObject() != 0)
-                aSounds.Add(m_aObjectsByX.m_pArray[i]);
+                aSounds.Add(m_aObjectsByX.m_pArray[j]);
         }
     }
 
     pMsg->WriteINT(nCount, 32);
-    if (nCount > 0) {
-        for (int i = 0; i < nCount; i++)
-        {
-            CGameObject* pObject;
-            CSWSWaypoint* pWaypoint;
-            if (pObjectArray->GetGameObject(aWaypoints.m_pArray[i], &pObject) != CGameObjectArray::SUCCESS)
-                continue;
-            pWaypoint = pObject->AsSWSWaypoint();
-            if (pWaypoint == 0)
-                continue;
-            pMsg->WriteOBJECTIDServer(pWaypoint->m_objectId);
-            Vector vPosition = pWaypoint->m_position;
-            pMsg->WriteFLOAT(vPosition.x, 1.0f, 32);
-            pMsg->WriteFLOAT(vPosition.y, 1.0f, 32);
-            pMsg->WriteFLOAT(vPosition.z, 1.0f, 32);
-            pMsg->WriteBOOL(pWaypoint->m_bMapNoteEnabled);
-            pMsg->WriteCExoLocStringServer(pWaypoint->m_mapNote, 0);
-        }
+    for (j = 0; j < nCount; j++)
+    {
+        if (pObjectArray->GetGameObject(aWaypoints.m_pArray[j], &pObject) != CGameObjectArray::SUCCESS)
+            continue;
+        pWaypoint = pObject->AsSWSWaypoint();
+        if (pWaypoint == 0)
+            continue;
+        pMsg->WriteOBJECTIDServer(pWaypoint->m_objectId);
+        vPosition = pWaypoint->m_position;
+        pMsg->WriteFLOAT(vPosition.x, 1.0f, 32);
+        pMsg->WriteFLOAT(vPosition.y, 1.0f, 32);
+        pMsg->WriteFLOAT(vPosition.z, 1.0f, 32);
+        pMsg->WriteBOOL(pWaypoint->m_bMapNoteEnabled);
+        pMsg->WriteCExoLocStringServer(pWaypoint->m_mapNote, 0);
     }
 
     // Map pins live as script variables on the player's own creature; only the pins that name
     // this area are sent.
+    pObject = pPlayer->GetGameObject();
     pCreature = 0;
-    pPlayerObject = pPlayer->GetGameObject();
-    if (pPlayerObject != 0)
-        pCreature = pPlayerObject->AsSWSCreature();
+    if (pObject != 0)
+        pCreature = pObject->AsSWSCreature();
     if (pCreature != 0)
     {
         CExoString sTotal("NW_TOTAL_MAP_PINS");
-        int nPins = pCreature->m_scriptVars.GetInt(sTotal);
+        pScriptVars = &pCreature->m_scriptVars;
+        int nPins = pScriptVars->GetInt(sTotal);
         if (nPins != 0)
         {
             // The loop is unsigned, so a negative NW_TOTAL_MAP_PINS wraps.
             for (i = 0; i <= static_cast<unsigned int>(nPins); i++)
             {
                 sName.Format(const_cast<char*>("NW_MAP_PIN_NTRY_%i"), i);
-                sValue = pCreature->m_scriptVars.GetString(sName);
+                sValue = pScriptVars->GetString(sName);
                 if (sValue != "")
                 {
                     sName.Format(const_cast<char*>("NW_MAP_PIN_AREA_%i"), i);
-                    if (pCreature->m_scriptVars.GetObjectA(sName) == m_objectId)
+                    if (pScriptVars->GetObjectA(sName) == m_objectId)
                         aPins.Add(i);
                 }
             }
@@ -3528,35 +3526,31 @@ int CSWSArea::PackAreaIntoMessage(int nX, int nY, int nZ, CSWSPlayer* pPlayer)
     pMsg->WriteINT(aPins.m_count, 32);
     if (aPins.m_count > 0)
     {
-        for (int i = 0; i < aPins.m_count; i++)
+        for (j = 0; j < aPins.m_count; j++)
         {
-            K2_ASSUME(pCreature != 0);
-            pMsg->WriteINT(aPins.m_pArray[i], 32);
-            sName.Format(const_cast<char*>("NW_MAP_PIN_NTRY_%i"), aPins.m_pArray[i]);
-            sValue = pCreature->m_scriptVars.GetString(sName);
+            pMsg->WriteINT(aPins.m_pArray[j], 32);
+            sName.Format(const_cast<char*>("NW_MAP_PIN_NTRY_%i"), aPins.m_pArray[j]);
+            sValue = pScriptVars->GetString(sName);
             pMsg->WriteCExoString(sValue, 32);
-            sName.Format(const_cast<char*>("NW_MAP_PIN_XPOS_%i"), aPins.m_pArray[i]);
-            pMsg->WriteFLOAT(pCreature->m_scriptVars.GetFloat(sName), 1.0f, 32);
-            sName.Format(const_cast<char*>("NW_MAP_PIN_YPOS_%i"), aPins.m_pArray[i]);
-            pMsg->WriteFLOAT(pCreature->m_scriptVars.GetFloat(sName), 1.0f, 32);
-            sName.Format(const_cast<char*>("NW_MAP_PIN_ZPOS_%i"), aPins.m_pArray[i]);
-            pMsg->WriteFLOAT(pCreature->m_scriptVars.GetFloat(sName), 1.0f, 32);
+            sName.Format(const_cast<char*>("NW_MAP_PIN_XPOS_%i"), aPins.m_pArray[j]);
+            pMsg->WriteFLOAT(pScriptVars->GetFloat(sName), 1.0f, 32);
+            sName.Format(const_cast<char*>("NW_MAP_PIN_YPOS_%i"), aPins.m_pArray[j]);
+            pMsg->WriteFLOAT(pScriptVars->GetFloat(sName), 1.0f, 32);
+            sName.Format(const_cast<char*>("NW_MAP_PIN_ZPOS_%i"), aPins.m_pArray[j]);
+            pMsg->WriteFLOAT(pScriptVars->GetFloat(sName), 1.0f, 32);
         }
     }
 
     nSoundCount = static_cast<unsigned short>(aSounds.m_count);
     pMsg->WriteWORD(nSoundCount, 16);
-    if (nSoundCount > 0) {
-        for (unsigned short i = 0; i < nSoundCount; i++)
-        {
-            CGameObject* pObject;
-            CSWSSoundObject* pSound;
-            if (pObjectArray->GetGameObject(aSounds.m_pArray[i], &pObject) != CGameObjectArray::SUCCESS)
-                continue;
-            pSound = pObject->AsSWSSoundObject();
-            if (pSound != 0)
-                pSound->PackIntoMessage(pMsg);
-        }
+    for (unsigned short i = 0; i < nSoundCount; i++)
+    {
+        CSWSSoundObject* pSound;
+        if (pObjectArray->GetGameObject(aSounds.m_pArray[i], &pObject) != CGameObjectArray::SUCCESS)
+            continue;
+        pSound = pObject->AsSWSSoundObject();
+        if (pSound != 0)
+            pSound->PackIntoMessage(pMsg);
     }
 
     // -- placeables: two counts and two matching lists (lit, and "Static" == 1).
@@ -3585,7 +3579,7 @@ int CSWSArea::PackAreaIntoMessage(int nX, int nY, int nZ, CSWSPlayer* pPlayer)
             continue;
         if (pPlaceable->GetLightIsOn() == 0)
             continue;
-        Vector vPosition = pPlaceable->m_position;
+        vPosition = pPlaceable->m_position;
         pMsg->WriteOBJECTIDServer(pPlaceable->m_objectId);
 #if KOTOR1
         pMsg->WriteBYTE(pPlaceable->m_appearanceType, 8);
@@ -3606,7 +3600,7 @@ int CSWSArea::PackAreaIntoMessage(int nX, int nY, int nZ, CSWSPlayer* pPlayer)
             continue;
         if (pPlaceable->m_bStatic != 1)
             continue;
-        Vector vPosition = pPlaceable->m_position;
+        vPosition = pPlaceable->m_position;
         Vector vOrientation = pPlaceable->CSWSObject::m_orientation;
         pMsg->WriteOBJECTIDServer(pPlaceable->m_objectId);
 #if KOTOR1

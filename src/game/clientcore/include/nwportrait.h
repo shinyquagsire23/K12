@@ -21,6 +21,7 @@ public:
     int     SetPortraitId(unsigned short a);
 
     void    SetPortrait(const CResRef& resRef) { m_baseResRef = resRef; }
+    const CResRef& GetBaseResRef() const { return m_baseResRef; }
 
     static int ReplacePortraitTexture(CAurObject* pObject, const CResRef& resRef);
 };

@@ -41,7 +41,7 @@ extern float DeltaT;      // the last frame's length, which the texture controll
 void AurGrassClearInfo();
 int  AurControlPart(char* pszArgs);   // aurmodel.cpp: the console's "<object> <part> <property> <values>"
 void SetClearColor(char* pszColour);  // main.cpp: the frame's clear colour, "r g b"
-extern int shadowalpha;               // aurscene.cpp: a float in an int's clothing
+extern float shadowalpha;             // aurscene.cpp: the shadow blobs' opacity
 void AurGrassAddInfo(int nMaterial, const CAurGrassInfo& info);
 #if !KOTOR1
 char* SetResolution(char* pTag);   // main.cpp: the console's SetResolution, re-initialised next frame
@@ -220,8 +220,7 @@ void ApplyLighting()
     __builtin_snprintf(szCommand, sizeof(szCommand), "%f %f %f", static_cast<double>(vFog.x), static_cast<double>(vFog.y),
                        static_cast<double>(vFog.z));
     SetClearColor(szCommand);
-    float fShadow = l.fShadowOpacity;
-    __builtin_memcpy(&shadowalpha, &fShadow, sizeof(fShadow));
+    shadowalpha = l.fShadowOpacity;
 #if !KOTOR1
     for (int i = 0; i < 3; i++)
         s_anDirtTID[i] = -1;

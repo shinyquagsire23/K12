@@ -159,9 +159,9 @@ CSWGuiClassSelection::CSWGuiClassSelection(CSWGuiManager* pGuiManager, const CEx
         InitControl(option.m_sceneView, sTemp, 1, 1, 0, 0, 0);
 
 #if KOTOR1
-        option.m_button.m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_BLUE);
+        option.m_button.m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
         option.m_button.m_borderHilight.m_params.m_color =
-            *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::COLOR_YELLOW);
+            CGuiInGame::COLOR_YELLOW;
 #endif
         option.m_button.m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
 

@@ -26,6 +26,8 @@ public:
 
     T& operator[](int i) { return m_pArray[i]; }
 
+    int Num() const { return m_count; }
+
     void Insert(T v, int index);
 
     void Remove(T v) {

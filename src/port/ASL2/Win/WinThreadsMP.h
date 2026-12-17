@@ -198,6 +198,7 @@ public:
     void* m_pReserved1;
     pthread_t m_hOwner;
     int       m_nRecursionCount;
+    int       m_nUnk0x434;
     std::list<unsigned int> m_waiters;
 };
 

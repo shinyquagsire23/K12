@@ -199,25 +199,26 @@ void CSWCPlaceable::GetTargetActions(CSWCCreature* pCreature, int nType,
                     unsigned long long nClientId =
                         g_pAppManager->m_pClientExoApp->ServerToClientObjectId(pPlayer->m_gameObjectId);
                     CGameObject* pObject = g_pAppManager->m_pClientExoApp->GetGameObject(nClientId);
-                    CSWCCreature* pPlayerCreature;
-    #if !KOTOR1
-                    CSWSCreature* pServerCreature;
-    #endif
-                    if (pObject != 0 && pObject->AsSWCCreature() != 0 &&
-                        (pPlayerCreature = static_cast<CSWCCreature*>(pObject->AsSWCCreature()),
-                         pCreature->m_objectId != nClientId) &&
-                        pPlayerCreature->m_bInParty != 0 &&
-                        pPlayerCreature->GetServerCreature() != 0 &&
-    #if KOTOR1  // K1 tests the creature for being dead
-                        (pPlayerCreature->GetServerCreature()->GetDeadTemp() != 0 &&
-    #else
-                        (pServerCreature = pPlayerCreature->GetServerCreature(),
-                         pServerCreature->GetDeadTemp() != 0 &&
-    #endif
-                             GetServerPlaceable() != 0 &&
-                             GetServerPlaceable()->m_bPartyInteract == 0)) {
-                        list.m_pArray[nOldCount].m_bEnabled = 0;
-                        list.m_pArray[nOldCount].m_nDisabledReason = CSWGuiInterfaceAction::REASON_PARTY_MEMBER_DEAD;
+                    if (pObject != 0 && pObject->AsSWCCreature() != 0) {
+                        CSWCCreature* pPlayerCreature;
+#if !KOTOR1
+                        CSWSCreature* pServerCreature;
+#endif
+                        if ((pPlayerCreature = static_cast<CSWCCreature*>(pObject->AsSWCCreature()),
+                                 pCreature->m_objectId != nClientId) &&
+                                pPlayerCreature->m_bInParty != 0 &&
+                                pPlayerCreature->GetServerCreature() != 0 &&
+#if KOTOR1  // K1 tests the creature for being dead
+                                (pPlayerCreature->GetServerCreature()->GetDeadTemp() != 0 &&
+#else
+                                (pServerCreature = pPlayerCreature->GetServerCreature(),
+                                 pServerCreature->GetDeadTemp() != 0 &&
+#endif
+                                     GetServerPlaceable() != 0 &&
+                                     GetServerPlaceable()->m_bPartyInteract == 0)) {
+                            list.m_pArray[nOldCount].m_bEnabled = 0;
+                            list.m_pArray[nOldCount].m_nDisabledReason = CSWGuiInterfaceAction::REASON_PARTY_MEMBER_DEAD;
+                        }
                     }
                 }
                 return;

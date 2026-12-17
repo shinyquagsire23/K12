@@ -675,11 +675,12 @@ void RandomTextureController::Control()
             unsigned char* pImage;
             if (m_nDistort != 0) {
                 pImage = Distort(m_pNoise);
+                m_pTexture->glImage(true, pImage);
             } else {
                 pImage = Height2Channel(m_pNoise, m_pImage);
                 m_pImage = pImage;
+                m_pTexture->glImage(true, pImage);
             }
-            m_pTexture->glImage(true, pImage);
         }
     }
 }
@@ -709,9 +710,9 @@ void PerlinTextureController::Init()
 // Builds the octave pyramid for a square nDim image and evaluates it with ImageGetPerlinPixel.
 void PerlinTextureController::BuildPerlinImage(unsigned char* pDst, int nDim)
 {
-    int nX;
     int64_t nCount = 0;
     uint64_t nBytes = 0;
+    int nX;
     do {
         nCount++;
         nBytes += sizeof(unsigned char*);
@@ -1007,8 +1008,8 @@ void LifeTextureController::Control()
             int nCentre = 0;
             for (nDY = -1; nDY <= 1; nDY++) {
                 for (nDX = -1; nDX <= 1; nDX++) {
-                    unsigned char nValue = pNew[(((y + nHeight + nDY) % nHeight) * nWidth
-                                               + ((x + nWidth + nDX) % nWidth)) * nBPP];
+                    unsigned char nValue = pNew[(((y + nDY + nHeight) % nHeight) * nWidth
+                                               + ((x + nDX + nWidth) % nWidth)) * nBPP];
                     if (nDY == 0 && nDX == 0)
                         nCentre = nValue;
                     else if (nValue != 0)
@@ -1016,34 +1017,33 @@ void LifeTextureController::Control()
                 }
             }
 
-            int nIndex = (y * nWidth + x) * nBPP;
-            if (nCentre != 0)
-                nCount = nCount | 1;
-            bool bAlive = (nCount == 3);
-
-            if (!bAlive) {
-                aPixel[0] = 0;
-                aPixel[1] = 0;
-                if (m_pCells[nIndex] != 0) {
-                    aPixel[2] = 128;
-                } else if (nBPP >= 3) {
-                    int nCold = m_pCells[nIndex + 2] - 4;
-                    if (nCold < 0)
-                        nCold = 0;
-                    aPixel[2] = static_cast<unsigned char>(nCold);
-                }
-            } else {
-                aPixel[0] = 0xFF;
+            if (nCentre != 0 ? (nCount == 2 || nCount == 3) : nCount == 3) {
                 int nHot = 0;
                 if (nBPP >= 3) {
-                    nHot = m_pCells[nIndex + 2] + 4;
+                    nHot = m_pCells[(y * nWidth + x) * nBPP + 2] + 4;
                     if (nHot > 255)
                         nHot = 255;
                 }
+                aPixel[0] = 0xFF;
                 aPixel[1] = static_cast<unsigned char>(nHot);
                 aPixel[2] = static_cast<unsigned char>(nHot);
+            } else {
+                if (m_pCells[(y * nWidth + x) * nBPP] != 0) {
+                    aPixel[0] = 0;
+                    aPixel[1] = 0;
+                    aPixel[2] = 128;
+                } else {
+                    aPixel[0] = 0;
+                    aPixel[1] = 0;
+                    if (nBPP >= 3) {
+                        int nCold = m_pCells[(y * nWidth + x) * nBPP + 2] - 4;
+                        if (nCold < 0)
+                            nCold = 0;
+                        aPixel[2] = static_cast<unsigned char>(nCold);
+                    }
+                }
             }
-            memcpy(m_pCells + nIndex, aPixel, nBPP);  // idiom-exempt: runtime length
+            memcpy(m_pCells + (y * nWidth + x) * nBPP, aPixel, nBPP);  // idiom-exempt: runtime length
         }
     }
 
@@ -1342,9 +1342,8 @@ void ArturoTextureController::Init()
     m_pfNextHeights = new float[nCount];
     m_pImage = new unsigned char[nSize];
 
-    int nDimY = m_nArturoHeight;
-    for (y = 0; y < nDimY; y++) {
-        float fY = static_cast<float>(y) / static_cast<float>(nDimY) * 2.0f - 1.0f;
+    for (y = 0; y < m_nArturoHeight; y++) {
+        float fY = static_cast<float>(y) / static_cast<float>(m_nArturoHeight) * 2.0f - 1.0f;
         float fYSq = fY * fY;
         for (x = 0; x < m_nArturoWidth; x++) {
             float fX = static_cast<float>(x) / static_cast<float>(m_nArturoWidth) * 2.0f - 1.0f;

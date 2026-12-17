@@ -161,15 +161,15 @@ int CAurFont::TextOutA(char* pszText, int nLength)
     float fY0 = m_pFontInfo->m_fBottom;
     float fY1 = m_pFontInfo->m_fTop;
     CStringColor cColor = g_cSavedCol;
+    fY0 = fY1 - fY0;
 
     CAurFontVertex* pVerts = static_cast<CAurFontVertex*>(GLRender::LockPool(nPool, 0, 0, 1));
 
-    fY0 = fY1 - fY0;
-
-    int64_t nVerts = 0;
     unsigned int nColor = 0;
+    int i;
+    int64_t nVerts = 0;
     bool bColorDirty = true;
-    for (int i = 0; i < nLength; i++) {
+    for (i = 0; i < nLength; i++) {
         char* p = &pszText[i];
         unsigned char c = *p;
         if (c == '<') {
@@ -178,18 +178,20 @@ int CAurFont::TextOutA(char* pszText, int nLength)
 
             if (nSkip > 1) {
                 int nNext = i + nSkip;
-                if (pFont != this) {
-                    GLRender::UnlockPool(nPool);
-                    GLRender::RenderObjectsVTC(static_cast<Aurora::AuroraPrimitiveTypes>(3), nPool, static_cast<int>(nVerts));
-                    if (pFont == 0)
-                        return nNext;
-                    pVerts = static_cast<CAurFontVertex*>(GLRender::LockPool(nPool, 0, 0, 1));
-                    pFont->m_pTexture.m_pObject->Bind();
-                    nNext += pFont->TextOutA(&pszText[nNext], nLength - nNext);
-                    pVerts = static_cast<CAurFontVertex*>(GLRender::LockPool(nPool, 0, 0, 1));
-                    m_pTexture.m_pObject->Bind();
-                    nVerts = 0;
+                if (pFont == this) {
+                    i = nNext - 1;
+                    continue;
                 }
+                GLRender::UnlockPool(nPool);
+                GLRender::RenderObjectsVTC(static_cast<Aurora::AuroraPrimitiveTypes>(3), nPool, static_cast<int>(nVerts));
+                if (pFont == 0)
+                    return nNext;
+                pVerts = static_cast<CAurFontVertex*>(GLRender::LockPool(nPool, 0, 0, 1));
+                pFont->m_pTexture.m_pObject->Bind();
+                nNext += pFont->TextOutA(&pszText[nNext], nLength - nNext);
+                pVerts = static_cast<CAurFontVertex*>(GLRender::LockPool(nPool, 0, 0, 1));
+                m_pTexture.m_pObject->Bind();
+                nVerts = 0;
                 i = nNext - 1;
                 continue;
             }
@@ -206,33 +208,33 @@ int CAurFont::TextOutA(char* pszText, int nLength)
         float fX1 = fX0 + (pInfo->m_aMax[g].x - pInfo->m_aMin[g].x) * pInfo->m_fWidthScale;
         g_fPenX = fX1;
 
-        if (bColorDirty)
-            nColor = static_cast<unsigned int>(static_cast<int>(cColor.r * 255.0f))
-                   | (static_cast<unsigned int>(static_cast<int>(cColor.g * 255.0f)) << 8)
-                   | (static_cast<unsigned int>(static_cast<int>(cColor.b * 255.0f)) << 16)
-                   | (static_cast<unsigned int>(static_cast<int>(cColor.a * 255.0f)) << 24);
+        if (bColorDirty) {
+            unsigned int nR = static_cast<int>(cColor.r * 255.0f);
+            unsigned int nG = static_cast<int>(cColor.g * 255.0f);
+            unsigned int nB = static_cast<int>(cColor.b * 255.0f);
+            unsigned int nA = static_cast<int>(cColor.a * 255.0f);
+            nColor = nR | (nG << 8) | (nB << 16) | (nA << 24);
+        }
         bColorDirty = false;
 
-        CAurFontVertex* pQuad = &pVerts[nVerts];
-        pQuad[0].color = nColor;
-        pQuad[1].color = nColor;
-        pQuad[2].color = nColor;
-        pQuad[3].color = nColor;
-        pQuad[4].color = nColor;
-        pQuad[5].color = nColor;
+        // Positions and texture coordinates are written as plain floats (the image re-reads each
+        // glyph's u / v after every vertex: a float store may alias the font's Vector tables).
+        float* pQuad = reinterpret_cast<float*>(&pVerts[nVerts]);
+        for (int k = 0; k < 6; k++)
+            pVerts[nVerts + k].color = nColor;
 
-        pQuad[0].x = fX0; pQuad[0].y = fY0; pQuad[0].z = 0.0f;
-        pQuad[0].u = pInfo->m_aMin[g].x; pQuad[0].v = pInfo->m_aMax[g].y;
-        pQuad[1].x = fX1; pQuad[1].y = fY0; pQuad[1].z = 0.0f;
-        pQuad[1].u = pInfo->m_aMax[g].x; pQuad[1].v = pInfo->m_aMax[g].y;
-        pQuad[2].x = fX0; pQuad[2].y = fY1; pQuad[2].z = 0.0f;
-        pQuad[2].u = pInfo->m_aMin[g].x; pQuad[2].v = pInfo->m_aMin[g].y;
-        pQuad[3].x = fX0; pQuad[3].y = fY1; pQuad[3].z = 0.0f;
-        pQuad[3].u = pInfo->m_aMin[g].x; pQuad[3].v = pInfo->m_aMin[g].y;
-        pQuad[4].x = fX1; pQuad[4].y = fY0; pQuad[4].z = 0.0f;
-        pQuad[4].u = pInfo->m_aMax[g].x; pQuad[4].v = pInfo->m_aMax[g].y;
-        pQuad[5].x = fX1; pQuad[5].y = fY1; pQuad[5].z = 0.0f;
-        pQuad[5].u = pInfo->m_aMax[g].x; pQuad[5].v = pInfo->m_aMin[g].y;
+        pQuad[4] = pInfo->m_aMin[g].x;  pQuad[5] = pInfo->m_aMax[g].y;
+        pQuad[0] = fX0;  pQuad[1] = fY0;  pQuad[2] = 0.0f;
+        pQuad[10] = pInfo->m_aMax[g].x; pQuad[11] = pInfo->m_aMax[g].y;
+        pQuad[6] = fX1;  pQuad[7] = fY0;  pQuad[8] = 0.0f;
+        pQuad[16] = pInfo->m_aMin[g].x; pQuad[17] = pInfo->m_aMin[g].y;
+        pQuad[12] = fX0; pQuad[13] = fY1; pQuad[14] = 0.0f;
+        pQuad[22] = pInfo->m_aMin[g].x; pQuad[23] = pInfo->m_aMin[g].y;
+        pQuad[18] = fX0; pQuad[19] = fY1; pQuad[20] = 0.0f;
+        pQuad[28] = pInfo->m_aMax[g].x; pQuad[29] = pInfo->m_aMax[g].y;
+        pQuad[24] = fX1; pQuad[25] = fY0; pQuad[26] = 0.0f;
+        pQuad[34] = pInfo->m_aMax[g].x; pQuad[35] = pInfo->m_aMin[g].y;
+        pQuad[30] = fX1; pQuad[31] = fY1; pQuad[32] = 0.0f;
         nVerts += 6;
     }
 

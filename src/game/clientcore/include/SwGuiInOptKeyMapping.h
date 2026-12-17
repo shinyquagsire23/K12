@@ -137,9 +137,9 @@ inline void CSWGuiInGameOptKeyMappings::SetCaptureKeyboardMode(int bCapture)
 inline void CSWGuiKeyMapButton::SetUnchangable()
 {
     m_bDisabled = 1;
-    m_border.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+    m_border.m_params.m_color = CGuiInGame::DISABLED_ICON_COLOR;
     m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
-    m_borderHilight.m_params.m_color = *reinterpret_cast<const CSWGuiColor*>(&CGuiInGame::DISABLED_ICON_COLOR);
+    m_borderHilight.m_params.m_color = CGuiInGame::DISABLED_ICON_COLOR;
 }
 
 #endif // CSWGUIKEYMAPBUTTON_H

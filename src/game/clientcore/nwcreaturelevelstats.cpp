@@ -7,6 +7,8 @@
 
 CSWLevelStats::CSWLevelStats()
 {
+    memset(m_spellsGained, 0, sizeof(m_spellsGained));
+    memset(m_spellsLost, 0, sizeof(m_spellsLost));
     m_paSkillRankChanges = new char[g_pRules->m_nNumSkills];
     memset(m_paSkillRankChanges, 0, g_pRules->m_nNumSkills * sizeof(*m_paSkillRankChanges));
     m_nAbilityScoreIncrease = 6;
@@ -24,8 +26,11 @@ CSWLevelStats::~CSWLevelStats()
         m_paSkillRankChanges = 0;
     }
     ClearFeats();
-    m_spellsGained.SetSize(0);
-    m_spellsLost.SetSize(0);
+    for (unsigned char i = 0; i < 1; i++)
+    {
+        m_spellsGained[i].SetSize(0);
+        m_spellsLost[i].SetSize(0);
+    }
 }
 
 void CSWLevelStats::ClearFeats()

@@ -126,7 +126,7 @@ CSWGuiAbilitiesCharGen::CSWGuiAbilitiesCharGen(CSWGuiManager* pGuiManager, CSWCC
     }
     else
     {
-        int nSTR, nDEX, nCON, nWIS, nINT, nCHA;
+        int nCHA, nINT, nSTR, nDEX, nCON, nWIS;
         CSWSCreature* pServer = m_pCreature->GetServerCreature();
         if (pServer != 0)
         {
@@ -169,20 +169,20 @@ CSWGuiAbilitiesCharGen::CSWGuiAbilitiesCharGen(CSWGuiManager* pGuiManager, CSWCC
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiAbilitiesCharGen::OnEnterPointsButton));
         m_aPointsButtons[i].AddEvent(SWGUIEVENT_UNFOCUS, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiAbilitiesCharGen::OnExitPointsButton));
-        m_aPointsButtons[i].m_text.m_params.SetText(CExoString(m_anStatValues[i]));
-        m_aPointsButtons[i].m_tail.m_nUserData = i;
+        m_aPointsButtons[i].SetText(CExoString(m_anStatValues[i]));
+        m_aPointsButtons[i].SetUserData(i);
 
         if (m_nMode == 0)
         {
-            m_aMinusButtons[i].m_tail.bVisible = (m_anStatValues[i] != 8);
-            m_aPlusButtons[i].m_tail.bVisible = (m_anStatValues[i] != 18);
+            m_aMinusButtons[i].SetVisible(m_anStatValues[i] != 8);
+            m_aPlusButtons[i].SetVisible(m_anStatValues[i] != 18);
         }
         else
         {
-            m_aMinusButtons[i].m_tail.bVisible = 0;
+            m_aMinusButtons[i].SetVisible(0);
         }
-        m_aMinusButtons[i].m_tail.bFocusOnHover = 0;
-        m_aPlusButtons[i].m_tail.bFocusOnHover = 0;
+        m_aMinusButtons[i].SetFocusOnHover(0);
+        m_aPlusButtons[i].SetFocusOnHover(0);
 
         m_aMinusButtons[i].AddEvent(INPUTEVENT_GUI_A, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiAbilitiesCharGen::OnMinusButtonPushed));
@@ -307,12 +307,12 @@ CSWGuiAbilitiesCharGen::CSWGuiAbilitiesCharGen(CSWGuiManager* pGuiManager, CSWCC
 #endif
 
     // Take the three colour pairs off the first row; every row is painted from these later.
-    m_avRowColors[0] = m_aStatLabels[0].m_text.m_params.m_color;
-    m_avRowColors[1] = CGuiInGame::COLOR_NEW_HIGHLIGHT;
-    m_avRowColors[2] = *reinterpret_cast<Vector*>(&m_aStatLabels[0].m_border.m_params.m_color);
-    m_avRowColors[3] = CGuiInGame::COLOR_NEW_HIGHLIGHT;
-    m_avRowColors[4] = *reinterpret_cast<Vector*>(&m_aPlusButtons[0].m_border.m_params.m_color);
-    m_avRowColors[5] = CGuiInGame::COLOR_NEW_HIGHLIGHT;
+    m_vStatTextColor = m_aStatLabels[0].m_text.m_params.m_color;
+    m_vStatTextHighlight = CGuiInGame::COLOR_NEW_HIGHLIGHT;
+    m_vStatBorderColor = m_aStatLabels[0].m_border.m_params.m_color;
+    m_vStatBorderHighlight = CGuiInGame::COLOR_NEW_HIGHLIGHT;
+    m_vPlusBorderColor = m_aPlusButtons[0].m_border.m_params.m_color;
+    m_vPlusBorderHighlight = CGuiInGame::COLOR_NEW_HIGHLIGHT;
 
     // Seed the six scores in on-screen order (STR, DEX, CON, WIS, INT, CHA). Create mode reads the
     // pre-racial base off the client stats; level-up mode reads the live scores off the server
@@ -329,7 +329,7 @@ CSWGuiAbilitiesCharGen::CSWGuiAbilitiesCharGen(CSWGuiManager* pGuiManager, CSWCC
     }
     else
     {
-        int nSTR, nDEX, nCON, nWIS, nINT, nCHA;
+        int nCHA, nINT, nSTR, nDEX, nCON, nWIS;
         CSWSCreature* pServer = m_pCreature->GetServerCreature();
         if (pServer != 0)
         {
@@ -373,20 +373,20 @@ CSWGuiAbilitiesCharGen::CSWGuiAbilitiesCharGen(CSWGuiManager* pGuiManager, CSWCC
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiAbilitiesCharGen::OnEnterPointsButton));
         m_aPointsButtons[i].AddEvent(SWGUIEVENT_UNFOCUS, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiAbilitiesCharGen::OnExitPointsButton));
-        m_aPointsButtons[i].m_text.m_params.SetText(CExoString(m_anStatValues[i]));
-        m_aPointsButtons[i].m_tail.m_nUserData = i;
+        m_aPointsButtons[i].SetText(CExoString(m_anStatValues[i]));
+        m_aPointsButtons[i].SetUserData(i);
 
         if (m_nMode == 0)
         {
-            m_aMinusButtons[i].m_tail.bVisible = (m_anStatValues[i] != 8);
-            m_aPlusButtons[i].m_tail.bVisible = (m_anStatValues[i] != 18);
+            m_aMinusButtons[i].SetVisible(m_anStatValues[i] != 8);
+            m_aPlusButtons[i].SetVisible(m_anStatValues[i] != 18);
         }
         else
         {
-            m_aMinusButtons[i].m_tail.bVisible = 0;
+            m_aMinusButtons[i].SetVisible(0);
         }
-        m_aMinusButtons[i].m_tail.bFocusOnHover = 0;
-        m_aPlusButtons[i].m_tail.bFocusOnHover = 0;
+        m_aMinusButtons[i].SetFocusOnHover(0);
+        m_aPlusButtons[i].SetFocusOnHover(0);
 
         m_aMinusButtons[i].AddEvent(INPUTEVENT_GUI_A, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiAbilitiesCharGen::OnMinusButtonPushed));
@@ -398,11 +398,11 @@ CSWGuiAbilitiesCharGen::CSWGuiAbilitiesCharGen(CSWGuiManager* pGuiManager, CSWCC
         signed char nMod = m_pCreature->m_pStats->CalcStatModifier(static_cast<unsigned char>(m_anStatValues[i]));
         if (nMod < 0)
             sMod = CExoString(static_cast<int>(nMod));
-        else if (nMod != 0)
-            sMod = CExoString("+") + CExoString(static_cast<int>(nMod));
-        else
+        else if (nMod == 0)
             sMod = "-";
-        m_aBonusLabels[i].m_text.m_params.SetText(sMod);
+        else
+            sMod = CExoString("+") + CExoString(static_cast<int>(nMod));
+        m_aBonusLabels[i].SetText(sMod);
     }
 
     // The three navigation buttons get no highlight, and the base panel's own button handlers.
@@ -421,7 +421,7 @@ CSWGuiAbilitiesCharGen::CSWGuiAbilitiesCharGen(CSWGuiManager* pGuiManager, CSWCC
     // selections" line. Both modes land in the same local before the one SetText.
     if (m_nMode == 0)
     {
-        m_nPoints = m_pCreature->m_pStats->m_nAbilityPointsRemaining;
+        m_nPoints = m_pCreature->GetLevelUpStats()->m_nAbilityPointsRemaining;
     }
     else
     {
@@ -523,8 +523,8 @@ void CSWGuiAbilitiesCharGen::OnEnterPointsButton(CSWGuiControl* pControl)
     Vector* pNormal = &CGuiInGame::COLOR_BLUE;
     Vector* pHighlight = &CGuiInGame::COLOR_YELLOW;
 #else
-    Vector* pNormal = &m_avRowColors[0];
-    Vector* pHighlight = &m_avRowColors[1];
+    Vector* pNormal = &m_vStatTextColor;
+    Vector* pHighlight = &m_vStatTextHighlight;
 #endif
     for (int i = 0; i < 6; i++)
     {
@@ -613,21 +613,19 @@ void CSWGuiAbilitiesCharGen::HandleCancelButton()
 // always comes back.
 void CSWGuiAbilitiesCharGen::OnMinusButton()
 {
-    if (m_nMode == 0)
+    if (m_nMode != 0)
     {
-        if (m_anStatValues[m_nHoveredRow] == 8)
-        {
-            CSWGuiMessageBox* pBox =
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
-            pBox->SetAllowCancel(0);
-            pBox->SetMessage(STRREF_ATTRIBUTE_MINIMUM);
-            pBox->SetCallback(0, 0, 0);
-            m_pGuiManager->AddPanel(pBox, 1, 1);
+        if (m_anStatValues[m_nHoveredRow] == m_anBaseValues[m_nHoveredRow])
             return;
-        }
     }
-    else if (m_anStatValues[m_nHoveredRow] == m_anBaseValues[m_nHoveredRow])
+    else if (m_anStatValues[m_nHoveredRow] == 8)
     {
+        CSWGuiMessageBox* pBox =
+            g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
+        pBox->SetAllowCancel(0);
+        pBox->SetMessage(STRREF_ATTRIBUTE_MINIMUM);
+        pBox->SetCallback(0, 0, 0);
+        m_pGuiManager->AddPanel(pBox, 1, 1);
         return;
     }
 
@@ -806,7 +804,7 @@ void CSWGuiAbilitiesCharGen::OnRecommendButton()
 
     for (i = 0; i < 6; i++)
     {
-        m_aPointsButtons[i].m_text.m_params.SetText(CExoString(m_anStatValues[i]));
+        m_aPointsButtons[i].GetTextParams().SetText(CExoString(m_anStatValues[i]));
 
 #if !KOTOR1  // K1 has no bonus column
         CExoString sMod;
@@ -817,18 +815,18 @@ void CSWGuiAbilitiesCharGen::OnRecommendButton()
             sMod = "-";
         else
             sMod = CExoString("+") + CExoString(static_cast<int>(nMod));
-        m_aBonusLabels[i].m_text.m_params.SetText(sMod);
+        m_aBonusLabels[i].SetText(sMod);
 #endif
 
         if (!(m_nMode == 0))
         {
             // Level-up only steers the minus buttons; the plus buttons keep their state.
-            m_aMinusButtons[i].m_tail.bVisible = (m_anStatValues[i] != m_anBaseValues[i]);
+            m_aMinusButtons[i].SetVisible(m_anStatValues[i] != m_anBaseValues[i]);
         }
         else
         {
-            m_aMinusButtons[i].m_tail.bVisible = (m_anStatValues[i] != 8);
-            m_aPlusButtons[i].m_tail.bVisible = (m_anStatValues[i] != 18);
+            m_aMinusButtons[i].SetVisible(m_anStatValues[i] != 8);
+            m_aPlusButtons[i].SetVisible(m_anStatValues[i] != 18);
         }
     }
 

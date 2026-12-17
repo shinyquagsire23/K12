@@ -10,19 +10,27 @@ enum {
     LOW_NIBBLE = 0xf,
 };
 
-// The derived-field block is cleared as one span, bounded so no trailing padding is touched.
-#define BMP_CLEAR(p) __builtin_memset(&(p)->m_nColorCount, 0, static_cast<size_t>( \
-    reinterpret_cast<char*>(&(p)->m_bLoaded + 1) - reinterpret_cast<char*>(&(p)->m_nColorCount)))
-
 CResBmp::CResBmp()
 {
-    BMP_CLEAR(this);
+    m_nColorCount = 0;
+    m_nStride = 0;
+    m_pImageData = 0;
+    m_pFileHeader = 0;
+    m_pInfoHeader = 0;
+    m_pColorTable = 0;
+    m_bLoaded = 0;
 }
 
 // Same body as the default constructor; the argument is ignored.
 CResBmp::CResBmp(unsigned int)
 {
-    BMP_CLEAR(this);
+    m_nColorCount = 0;
+    m_nStride = 0;
+    m_pImageData = 0;
+    m_pFileHeader = 0;
+    m_pInfoHeader = 0;
+    m_pColorTable = 0;
+    m_bLoaded = 0;
 }
 
 CResBmp::~CResBmp()
@@ -92,7 +100,7 @@ int CResBmp::GetPixelColor(int x, int y, tagRGBQUAD& rQuad)
     {
         unsigned char* pPixels = static_cast<unsigned char*>(m_pImageData);
         int nRow = pInfo->m_biHeight - 1 - y;
-        rQuad = *reinterpret_cast<tagRGBQUAD*>(pPixels + nRow * m_nStride * 4 + x * 3);
+        rQuad = *reinterpret_cast<tagRGBQUAD*>(pPixels + (nRow * m_nStride * 4 + x * 3));
         return 1;
     }
     }
@@ -102,7 +110,10 @@ int CResBmp::GetPixelColor(int x, int y, tagRGBQUAD& rQuad)
 // The paletted index behind GetPixelColor; 4-bit pixels are packed two per byte, high nibble first.
 unsigned char CResBmp::GetPixelValue(int x, int y)
 {
-    int nValue = 0;
+    unsigned char nValue = 0;
+    unsigned char* pPixels;
+    int nRow;
+    unsigned char nByte;
     if (m_bLoaded)
     {
         BitmapInfoHeader* pHeader = m_pInfoHeader;
@@ -115,18 +126,20 @@ unsigned char CResBmp::GetPixelValue(int x, int y)
                 {
                 case 8:
                 {
-                    unsigned char* pPixels = static_cast<unsigned char*>(m_pImageData);
-                    int nRow = nHeight - 1 - y;
+                    pPixels = static_cast<unsigned char*>(m_pImageData);
+                    nRow = nHeight - 1 - y;
                     return pPixels[nRow * m_nStride * 4 + x];
                 }
                 case 4:
                 {
-                    unsigned char* pPixels = static_cast<unsigned char*>(m_pImageData);
-                    int nRow = nHeight - 1 - y;
-                    unsigned char nByte = pPixels[nRow * m_nStride * 4 + (x >> 1)];
-                    if (x & 1)
-                        return nByte & LOW_NIBBLE;
-                    return nByte >> 4;
+                    pPixels = static_cast<unsigned char*>(m_pImageData);
+                    nRow = nHeight - 1 - y;
+                    nByte = pPixels[nRow * m_nStride * 4 + (x >> 1)];
+                    if ((x & 1) == 0)
+                        nValue = nByte >> 4;
+                    else
+                        nValue = nByte & LOW_NIBBLE;
+                    break;
                 }
                 default:
                     return 0;
@@ -144,7 +157,13 @@ int CResBmp::IsLoaded()
 
 int CResBmp::OnResourceFreed()
 {
-    BMP_CLEAR(this);
+    m_nColorCount = 0;
+    m_nStride = 0;
+    m_pImageData = 0;
+    m_pFileHeader = 0;
+    m_pInfoHeader = 0;
+    m_pColorTable = 0;
+    m_bLoaded = 0;
     return 1;
 }
 

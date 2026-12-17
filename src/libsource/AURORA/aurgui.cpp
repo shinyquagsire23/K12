@@ -405,12 +405,8 @@ CAurGUIDraw::Viewport CAurGUIDraw::cm_nViewportStack[10];
 // alphas multiply, and -1 means nothing has been pushed. The accumulation includes the current
 // entry.
 float GetViewportAlpha() {
-    int64_t nViewport = CAurGUIDraw::cm_nCurrentViewport;
-    if (nViewport < 0) {
-        return 1.0f;
-    }
     float fAlpha = 1.0f;
-    for (int i = 0; i <= nViewport; i++) {
+    for (int i = 0; i <= CAurGUIDraw::cm_nCurrentViewport; i++) {
         fAlpha *= CAurGUIDraw::cm_fViewportAlpha[i];
     }
     return fAlpha;
@@ -646,71 +642,73 @@ int CAurGUIStringInternal::GetIdealPixelHeight(int nWidth)
     // cell is any fraction taller than the box it was sized for.
 #endif
 
-    if (nWidth != -1) {
+    if (nWidth == -1) {
+        if (m_lines.m_count != 0) {
+            CAurFontInfo* pFontInfo = m_spFontTexture.m_pObject->GetFontInfo();
+#if KOTOR1  // K1: rounded up by half the screen scale
+            return static_cast<int>(__builtin_ceilf((pFontInfo->m_fBottom + pFontInfo->m_fSpacingB) * 100.0f *
+                                            m_fFontScale * static_cast<float>(m_lines.m_count) +
+                                        s_fScale * 0.5f));
+#else
+#ifdef K2_QOL_IMPROVEMENTS
+            return static_cast<int>(__builtin_ceilf((pFontInfo->m_fBottom + pFontInfo->m_fSpacingB) * 100.0f *
+                                        m_fFontScale * static_cast<float>(m_lines.m_count)));
+#else
+            return static_cast<int>((pFontInfo->m_fBottom + pFontInfo->m_fSpacingB) * 100.0f * m_fFontScale *
+                             static_cast<float>(m_lines.m_count) + 0.5f);
+#endif
+#endif
+        }
+
         List<int> savedOffsets(m_lineOffsets);
         List<int> savedLines(m_lines);
+        int nLines;
 
-        WrapStrings(nWidth);
+        WrapStrings(-1);
 
-        int nLines = m_lines.m_count;
+        nLines = m_lines.m_count;
         m_lines = savedLines;
         m_lineOffsets = savedOffsets;
 
         CAurFontInfo* pFontInfo = m_spFontTexture.m_pObject->GetFontInfo();
-#if KOTOR1  // K1: the size scale goes into the cell height; both roundings are ceilings
-        int nCellHeight = static_cast<int>(__builtin_ceilf(
-            (pFontInfo->m_fBottom + pFontInfo->m_fSpacingB) * m_fFontScale * 100.0f + s_fScale * 0.5f));
-        return static_cast<int>(__builtin_ceilf(s_fScale * 0.5f + static_cast<float>(nCellHeight))) * static_cast<short>(nLines);
-#else
-        int nCellHeight = static_cast<int>((pFontInfo->m_fBottom + pFontInfo->m_fSpacingB) * 100.0f + 0.5f);
-#ifdef K2_QOL_IMPROVEMENTS
-        (void)nCellHeight;
-        return static_cast<int>(__builtin_ceilf((pFontInfo->m_fBottom + pFontInfo->m_fSpacingB) * 100.0f *
-                                    m_fFontScale)) * static_cast<short>(nLines);
-#else
-        return static_cast<int>(static_cast<float>(nCellHeight) * m_fFontScale + 0.5f) * static_cast<short>(nLines);
-#endif
-#endif
-    }
-
-    if (m_lines.m_count != 0) {
-        CAurFontInfo* pFontInfo = m_spFontTexture.m_pObject->GetFontInfo();
 #if KOTOR1  // K1: rounded up by half the screen scale
         return static_cast<int>(__builtin_ceilf((pFontInfo->m_fBottom + pFontInfo->m_fSpacingB) * 100.0f *
-                                        m_fFontScale * static_cast<float>(m_lines.m_count) +
+                                        m_fFontScale * static_cast<float>(static_cast<short>(nLines)) +
                                     s_fScale * 0.5f));
 #else
 #ifdef K2_QOL_IMPROVEMENTS
         return static_cast<int>(__builtin_ceilf((pFontInfo->m_fBottom + pFontInfo->m_fSpacingB) * 100.0f *
-                                    m_fFontScale * static_cast<float>(m_lines.m_count)));
+                                    m_fFontScale * static_cast<float>(static_cast<short>(nLines))));
 #else
         return static_cast<int>((pFontInfo->m_fBottom + pFontInfo->m_fSpacingB) * 100.0f * m_fFontScale *
-                         static_cast<float>(m_lines.m_count) + 0.5f);
+                         static_cast<float>(static_cast<short>(nLines)) + 0.5f);
 #endif
 #endif
     }
 
     List<int> savedOffsets(m_lineOffsets);
     List<int> savedLines(m_lines);
+    int nLines;
 
-    WrapStrings(-1);
+    WrapStrings(nWidth);
 
-    int nLines = m_lines.m_count;
+    nLines = m_lines.m_count;
     m_lines = savedLines;
     m_lineOffsets = savedOffsets;
 
     CAurFontInfo* pFontInfo = m_spFontTexture.m_pObject->GetFontInfo();
-#if KOTOR1  // K1: rounded up by half the screen scale
-    return static_cast<int>(__builtin_ceilf((pFontInfo->m_fBottom + pFontInfo->m_fSpacingB) * 100.0f *
-                                    m_fFontScale * static_cast<float>(static_cast<short>(nLines)) +
-                                s_fScale * 0.5f));
+#if KOTOR1  // K1: the size scale goes into the cell height; both roundings are ceilings
+    int nCellHeight = static_cast<int>(__builtin_ceilf(
+        (pFontInfo->m_fBottom + pFontInfo->m_fSpacingB) * m_fFontScale * 100.0f + s_fScale * 0.5f));
+    return static_cast<int>(__builtin_ceilf(s_fScale * 0.5f + static_cast<float>(nCellHeight))) * static_cast<short>(nLines);
 #else
+    int nCellHeight = static_cast<int>((pFontInfo->m_fBottom + pFontInfo->m_fSpacingB) * 100.0f + 0.5f);
 #ifdef K2_QOL_IMPROVEMENTS
+    (void)nCellHeight;
     return static_cast<int>(__builtin_ceilf((pFontInfo->m_fBottom + pFontInfo->m_fSpacingB) * 100.0f *
-                                m_fFontScale * static_cast<float>(static_cast<short>(nLines))));
+                                m_fFontScale)) * static_cast<short>(nLines);
 #else
-    return static_cast<int>((pFontInfo->m_fBottom + pFontInfo->m_fSpacingB) * 100.0f * m_fFontScale *
-                     static_cast<float>(static_cast<short>(nLines)) + 0.5f);
+    return static_cast<int>(static_cast<float>(nCellHeight) * m_fFontScale + 0.5f) * static_cast<short>(nLines);
 #endif
 #endif
 }
@@ -2003,30 +2001,36 @@ void CAurGUIImageInternal::DrawBuffered(float x, float y, float w, float h, unsi
         ) {
         CAurGUIImage::FlushBuffer(CAurGUIImage::cm_fAlpha);
         CAurGUIImage::cm_nGUITID = nTextureTID;
+        CAurGUIImage::cm_pMaterial = m_pMaterial;
         CAurGUIImage::cm_bIsVTC = bTint;
         CAurGUIImage::cm_fAlpha = fAlpha;
 #if !KOTOR1
         g_bTextureRefsGotRefreshed = false;
 #endif
-        CAurGUIImage::cm_pMaterial = m_pMaterial;
     }
 
-    uint64_t nIdxA, nIdxB, nIdxC, nIdxD;
-    if ((a & kImageFlipMask) == kImageFlipV) {
-        nIdxA = 2;
-        nIdxB = 3;
-        nIdxC = 0;
-        nIdxD = 1;
-    } else if ((a & kImageFlipMask) == kImageFlipH) {
-        nIdxA = 0;
-        nIdxB = 1;
-        nIdxC = 2;
-        nIdxD = 3;
+#if KOTOR1  // K1: nIdxD declared ahead of nIdxC
+    unsigned char nIdxA, nIdxB, nIdxD, nIdxC;
+#else
+    unsigned char nIdxA, nIdxB, nIdxC, nIdxD;
+#endif
+    if ((a & kImageFlipMask) != kImageFlipV) {
+        if ((a & kImageFlipMask) == kImageFlipH) {
+            nIdxD = 3;
+            nIdxC = 2;
+            nIdxB = 1;
+            nIdxA = 0;
+        } else {
+            nIdxD = 0;
+            nIdxC = 1;
+            nIdxB = 2;
+            nIdxA = 3;
+        }
     } else {
-        nIdxA = 3;
-        nIdxB = 2;
-        nIdxC = 1;
-        nIdxD = 0;
+        nIdxD = 1;
+        nIdxC = 0;
+        nIdxB = 3;
+        nIdxA = 2;
     }
 
     float fAngle = (fRot < 0.0f) ? (fRot + 360.0f) : fRot;
@@ -2038,10 +2042,10 @@ void CAurGUIImageInternal::DrawBuffered(float x, float y, float w, float h, unsi
 #endif
     switch (nQuarter) {
     case 0:
-        anUV[0] = static_cast<unsigned char>(nIdxD);
-        anUV[1] = static_cast<unsigned char>(nIdxC);
-        anUV[2] = static_cast<unsigned char>(nIdxB);
-        anUV[3] = static_cast<unsigned char>(nIdxA);
+        anUV[0] = nIdxD;
+        anUV[1] = nIdxC;
+        anUV[2] = nIdxB;
+        anUV[3] = nIdxA;
         break;
     case 1:
         anUV[nIdxD] = 1;
@@ -2049,86 +2053,83 @@ void CAurGUIImageInternal::DrawBuffered(float x, float y, float w, float h, unsi
         anUV[nIdxB] = 3;
         anUV[nIdxA] = 0;
         break;
-    case 3:
-        anUV[nIdxD] = 3;
-        anUV[nIdxC] = 0;
-        anUV[nIdxB] = 1;
-        anUV[nIdxA] = 2;
-        break;
     case 2:
         anUV[nIdxD] = 2;
         anUV[nIdxC] = 3;
         anUV[nIdxB] = 0;
         anUV[nIdxA] = 1;
         break;
+    case 3:
+        anUV[nIdxD] = 3;
+        anUV[nIdxC] = 0;
+        anUV[nIdxB] = 1;
+        anUV[nIdxA] = 2;
+        break;
     }
 
-    float fBottom = 1.0f - y;
-    float fRight = x + w;
-    float fTop = 1.0f - (y + h);
-
-
-    if (bTint) {
-        int nUsed = CAurGUIImage::cm_nGUIBufferSizeUsed;
-        unsigned int nColor = static_cast<unsigned int>(static_cast<int>(v.x * 255.0f) | (static_cast<int>(v.y * 255.0f) << 8)
-                                             | (static_cast<int>(v.z * 255.0f) << 16)
-                                             | (static_cast<int>(GetViewportAlpha() * fAlpha * 255.0f) << 24));
-        CAurGUIImage::cm_fGUIBuffer[nUsed + 0] = x;
-        CAurGUIImage::cm_fGUIBuffer[nUsed + 1] = fBottom;
-        CAurGUIImage::cm_fGUIBuffer[nUsed + 2] = 0.0f;
-        *reinterpret_cast<unsigned int*>(&CAurGUIImage::cm_fGUIBuffer[nUsed + 3]) = nColor;
-        int64_t nUV0 = anUV[0] * 6 + nUsed;
-        CAurGUIImage::cm_fGUIBuffer[nUV0 + 4] = 0.0f;
-        CAurGUIImage::cm_fGUIBuffer[nUV0 + 5] = 1.0f;
-        CAurGUIImage::cm_fGUIBuffer[nUsed + 6] = x;
-        CAurGUIImage::cm_fGUIBuffer[nUsed + 7] = fTop;
-        CAurGUIImage::cm_fGUIBuffer[nUsed + 8] = 0.0f;
-        *reinterpret_cast<unsigned int*>(&CAurGUIImage::cm_fGUIBuffer[nUsed + 9]) = nColor;
-        int64_t nUV1 = anUV[1] * 6 + nUsed;
-        CAurGUIImage::cm_fGUIBuffer[nUV1 + 4] = 0.0f;
-        CAurGUIImage::cm_fGUIBuffer[nUV1 + 5] = 0.0f;
-        CAurGUIImage::cm_fGUIBuffer[nUsed + 12] = fRight;
-        CAurGUIImage::cm_fGUIBuffer[nUsed + 13] = fTop;
-        CAurGUIImage::cm_fGUIBuffer[nUsed + 14] = 0.0f;
-        *reinterpret_cast<unsigned int*>(&CAurGUIImage::cm_fGUIBuffer[nUsed + 15]) = nColor;
-        int64_t nUV2 = anUV[2] * 6 + nUsed;
-        CAurGUIImage::cm_fGUIBuffer[nUV2 + 4] = 1.0f;
-        CAurGUIImage::cm_fGUIBuffer[nUV2 + 5] = 0.0f;
-        CAurGUIImage::cm_fGUIBuffer[nUsed + 18] = fRight;
-        CAurGUIImage::cm_fGUIBuffer[nUsed + 19] = fBottom;
-        CAurGUIImage::cm_fGUIBuffer[nUsed + 20] = 0.0f;
-        *reinterpret_cast<unsigned int*>(&CAurGUIImage::cm_fGUIBuffer[nUsed + 21]) = nColor;
-        int64_t nUV3 = anUV[3] * 6 + nUsed;
-        CAurGUIImage::cm_fGUIBuffer[nUV3 + 4] = 1.0f;
-        CAurGUIImage::cm_fGUIBuffer[nUV3 + 5] = 1.0f;
-        CAurGUIImage::cm_nGUIBufferSizeUsed = nUsed + 24;
-    } else {
+    if (!bTint) {
         int nUsed = CAurGUIImage::cm_nGUIBufferSizeUsed;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 0] = x;
-        CAurGUIImage::cm_fGUIBuffer[nUsed + 1] = fBottom;
+        CAurGUIImage::cm_fGUIBuffer[nUsed + 1] = 1.0f - y;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 2] = 0.0f;
-        int64_t nUV0 = anUV[0] * 5 + nUsed;
+        int nUV0 = anUV[0] * 5 + nUsed;
         CAurGUIImage::cm_fGUIBuffer[nUV0 + 3] = 0.0f;
         CAurGUIImage::cm_fGUIBuffer[nUV0 + 4] = 1.0f;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 5] = x;
-        CAurGUIImage::cm_fGUIBuffer[nUsed + 6] = fTop;
+        CAurGUIImage::cm_fGUIBuffer[nUsed + 6] = 1.0f - (y + h);
         CAurGUIImage::cm_fGUIBuffer[nUsed + 7] = 0.0f;
-        int64_t nUV1 = anUV[1] * 5 + nUsed;
+        int nUV1 = anUV[1] * 5 + nUsed;
         CAurGUIImage::cm_fGUIBuffer[nUV1 + 3] = 0.0f;
         CAurGUIImage::cm_fGUIBuffer[nUV1 + 4] = 0.0f;
-        CAurGUIImage::cm_fGUIBuffer[nUsed + 10] = fRight;
-        CAurGUIImage::cm_fGUIBuffer[nUsed + 11] = fTop;
+        CAurGUIImage::cm_fGUIBuffer[nUsed + 10] = x + w;
+        CAurGUIImage::cm_fGUIBuffer[nUsed + 11] = 1.0f - (y + h);
         CAurGUIImage::cm_fGUIBuffer[nUsed + 12] = 0.0f;
-        int64_t nUV2 = anUV[2] * 5 + nUsed;
+        int nUV2 = anUV[2] * 5 + nUsed;
         CAurGUIImage::cm_fGUIBuffer[nUV2 + 3] = 1.0f;
         CAurGUIImage::cm_fGUIBuffer[nUV2 + 4] = 0.0f;
-        CAurGUIImage::cm_fGUIBuffer[nUsed + 15] = fRight;
-        CAurGUIImage::cm_fGUIBuffer[nUsed + 16] = fBottom;
+        CAurGUIImage::cm_fGUIBuffer[nUsed + 15] = x + w;
+        CAurGUIImage::cm_fGUIBuffer[nUsed + 16] = 1.0f - y;
         CAurGUIImage::cm_fGUIBuffer[nUsed + 17] = 0.0f;
-        int64_t nUV3 = anUV[3] * 5 + nUsed;
+        int nUV3 = anUV[3] * 5 + nUsed;
         CAurGUIImage::cm_fGUIBuffer[nUV3 + 3] = 1.0f;
         CAurGUIImage::cm_fGUIBuffer[nUV3 + 4] = 1.0f;
         CAurGUIImage::cm_nGUIBufferSizeUsed = nUsed + 20;
+    } else {
+        int nR = static_cast<int>(v.x * 255.0f);
+        int nG = static_cast<int>(v.y * 255.0f);
+        int nB = static_cast<int>(v.z * 255.0f);
+        int nA = static_cast<int>(GetViewportAlpha() * fAlpha * 255.0f);
+        unsigned int nColor = static_cast<unsigned int>(nR | (nG << 8) | (nB << 16) | (nA << 24));
+        int nUsed = CAurGUIImage::cm_nGUIBufferSizeUsed;
+        CAurGUIImage::cm_fGUIBuffer[nUsed + 0] = x;
+        CAurGUIImage::cm_fGUIBuffer[nUsed + 1] = 1.0f - y;
+        CAurGUIImage::cm_fGUIBuffer[nUsed + 2] = 0.0f;
+        *reinterpret_cast<unsigned int*>(&CAurGUIImage::cm_fGUIBuffer[nUsed + 3]) = nColor;
+        int nUV0 = anUV[0] * 6 + nUsed;
+        CAurGUIImage::cm_fGUIBuffer[nUV0 + 4] = 0.0f;
+        CAurGUIImage::cm_fGUIBuffer[nUV0 + 5] = 1.0f;
+        CAurGUIImage::cm_fGUIBuffer[nUsed + 6] = x;
+        CAurGUIImage::cm_fGUIBuffer[nUsed + 7] = 1.0f - (y + h);
+        CAurGUIImage::cm_fGUIBuffer[nUsed + 8] = 0.0f;
+        *reinterpret_cast<unsigned int*>(&CAurGUIImage::cm_fGUIBuffer[nUsed + 9]) = nColor;
+        int nUV1 = anUV[1] * 6 + nUsed;
+        CAurGUIImage::cm_fGUIBuffer[nUV1 + 4] = 0.0f;
+        CAurGUIImage::cm_fGUIBuffer[nUV1 + 5] = 0.0f;
+        CAurGUIImage::cm_fGUIBuffer[nUsed + 12] = x + w;
+        CAurGUIImage::cm_fGUIBuffer[nUsed + 13] = 1.0f - (y + h);
+        CAurGUIImage::cm_fGUIBuffer[nUsed + 14] = 0.0f;
+        *reinterpret_cast<unsigned int*>(&CAurGUIImage::cm_fGUIBuffer[nUsed + 15]) = nColor;
+        int nUV2 = anUV[2] * 6 + nUsed;
+        CAurGUIImage::cm_fGUIBuffer[nUV2 + 4] = 1.0f;
+        CAurGUIImage::cm_fGUIBuffer[nUV2 + 5] = 0.0f;
+        CAurGUIImage::cm_fGUIBuffer[nUsed + 18] = x + w;
+        CAurGUIImage::cm_fGUIBuffer[nUsed + 19] = 1.0f - y;
+        CAurGUIImage::cm_fGUIBuffer[nUsed + 20] = 0.0f;
+        *reinterpret_cast<unsigned int*>(&CAurGUIImage::cm_fGUIBuffer[nUsed + 21]) = nColor;
+        int nUV3 = anUV[3] * 6 + nUsed;
+        CAurGUIImage::cm_fGUIBuffer[nUV3 + 4] = 1.0f;
+        CAurGUIImage::cm_fGUIBuffer[nUV3 + 5] = 1.0f;
+        CAurGUIImage::cm_nGUIBufferSizeUsed = nUsed + 24;
     }
 }
 

@@ -579,6 +579,8 @@ int CAvoidCreature::FindEntryAndExit(CPathfindInformation* pPathInfo)
 // and ties go to the first trial.
 int CAvoidCreature::PlotPathAroundCreature(CSWSCreature* pSelf, CSWSCreature* pBlocker)
 {
+    Vector* pTrial1;
+    Vector* pTrial2;
     nPlotPathAroundCreatureCount++;
     pSelf->m_pPathfindInfo->m_oidPathTarget = pBlocker->m_objectId;
     if (pBlocker->m_objectId == OBJECT_INVALID) {
@@ -591,7 +593,7 @@ int CAvoidCreature::PlotPathAroundCreature(CSWSCreature* pSelf, CSWSCreature* pB
     int nPoints2 = 0;
     CExoString sScript("k_def_pathfail01");
     if (pBlocker->GetReputation(pSelf->m_objectId, 0) < REPUTATION_NEUTRAL_MIN) {
-        pSelf->m_pPathfindInfo->m_oidFoundEnemy = pBlocker->m_objectId;
+        pSelf->m_pPathfindInfo->SetFoundEnemy(pBlocker->m_objectId);
         g_pVirtualMachine->RunScript(&sScript, pSelf->m_objectId, pSelf->m_objectId != OBJECT_INVALID);
         if (pSelf->m_bCommandable != 0) return AVOIDCREATURE_FAILED;
     }
@@ -600,56 +602,28 @@ int CAvoidCreature::PlotPathAroundCreature(CSWSCreature* pSelf, CSWSCreature* pB
     ComputeHexPoints(pBlocker->m_position, pSelf->m_orientation, fSpace);
     float* pWayPoints = pSelf->m_pPathfindInfo->m_paWayPoints;
     IsPointInHex(Vector(pWayPoints[0], pWayPoints[1], 0.0f));
-    Vector vPathEnd(pWayPoints[pSelf->m_pPathfindInfo->m_nWayPointFloats - 2],
-                    pWayPoints[pSelf->m_pPathfindInfo->m_nWayPointFloats - 1], 0.0f);
-    if (IsPointInHex(vPathEnd) != 0) return AVOIDCREATURE_ENDINHEX;
-    Vector* pTrial1;
-    Vector* pTrial2;
+    if (IsPointInHex(Vector(pWayPoints[pSelf->m_pPathfindInfo->m_nWayPointFloats - 2],
+                            pWayPoints[pSelf->m_pPathfindInfo->m_nWayPointFloats - 1], 0.0f)) != 0)
+        return AVOIDCREATURE_ENDINHEX;
     if (FindEntryAndExit(pSelf->m_pPathfindInfo) == 0) return AVOIDCREATURE_FAILED;
+    int bBlocked1;
+    int bBlocked2;
 
     pTrial1 = FindPath(nPoints1);
-    bool bClear1 = IsPathClear(pSelf->m_objectId, pTrial1, nPoints1, oidAvoid1);
+    bBlocked1 = IsPathClear(pSelf->m_objectId, pTrial1, nPoints1, oidAvoid1) == 0;
     m_nSide = (m_nSide == 0);
     pTrial2 = FindPath(nPoints2);
-    bool bClear2 = IsPathClear(pSelf->m_objectId, pTrial2, nPoints2, oidAvoid2);
-    int nClass1 = 0;
-    if (bClear1) {
-        nClass1 = 2;
-    } else if (oidAvoid1 != OBJECT_INVALID) {
-        nClass1 = 1;
-    } else {
-        nClass1 = 0;
-    }
-    int nClass2 = 0;
-    if (bClear2) {
-        nClass2 = 2;
-    } else if (oidAvoid2 != OBJECT_INVALID) {
-        nClass2 = 1;
-    } else {
-        nClass2 = 0;
-    }
+    bBlocked2 = IsPathClear(pSelf->m_objectId, pTrial2, nPoints2, oidAvoid2) == 0;
+    int nClass1 = bBlocked1 ? 0 : 2;
+    if (bBlocked1 && oidAvoid1 != OBJECT_INVALID) nClass1 = 1;
+    if (bBlocked1 && oidAvoid1 == OBJECT_INVALID) nClass1 = 0;
+    int nClass2 = bBlocked2 ? 0 : 2;
+    if (bBlocked2 && oidAvoid2 != OBJECT_INVALID) nClass2 = 1;
+    if (bBlocked2 && oidAvoid2 == OBJECT_INVALID) nClass2 = 0;
     int nPick = (nClass2 != 0) * 2;
-    if (nClass2 <= nClass1) nPick = (nClass1 != 0);
+    if (nClass1 >= nClass2) nPick = (nClass1 != 0);
     int nResult = 0;
-    if (nPick == 2) {
-        InsertPathSegmentBetween(m_transitEntry.m_nPathSegment, m_transitExit.m_nPathSegment, pTrial2,
-                                 nPoints2, pSelf->m_pPathfindInfo);
-        if (pSelf->m_pPathfindInfo->m_nWayPointCursor > m_transitEntry.m_nPathSegment * 2) {
-            int nCursor = m_transitEntry.m_nPathSegment * 2;
-            if (nCursor < 0) nCursor = 0;
-            pSelf->m_pPathfindInfo->m_nWayPointCursor = nCursor;
-        }
-        if (oidAvoid2 != OBJECT_INVALID) {
-            CSWSCreature* pOther =
-                g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidAvoid2);
-            if (pOther != 0 && pOther->GetReputation(pSelf->m_objectId, 0) < REPUTATION_NEUTRAL_MIN) {
-                pSelf->m_pPathfindInfo->m_oidFoundEnemy = oidAvoid2;
-                g_pVirtualMachine->RunScript(&sScript, pSelf->m_objectId,
-                                             pSelf->m_objectId != OBJECT_INVALID);
-            }
-        }
-        nResult = AVOIDCREATURE_SUCSESS;
-    } else if (nPick == 0) {
+    if (nPick == 0) {
         pSelf->m_pPathfindInfo->m_oidFoundEnemy = OBJECT_INVALID;
         g_pVirtualMachine->RunScript(&sScript, pSelf->m_objectId, pSelf->m_objectId != OBJECT_INVALID);
     } else if (nPick == 1) {
@@ -657,7 +631,11 @@ int CAvoidCreature::PlotPathAroundCreature(CSWSCreature* pSelf, CSWSCreature* pB
                                  nPoints1, pSelf->m_pPathfindInfo);
         if (pSelf->m_pPathfindInfo->m_nWayPointCursor > m_transitEntry.m_nPathSegment * 2) {
             int nCursor = m_transitEntry.m_nPathSegment * 2;
+#if KOTOR1
             if (nCursor < 0) nCursor = 0;
+#else
+            if (m_transitEntry.m_nPathSegment < 0) nCursor = 0;
+#endif
             pSelf->m_pPathfindInfo->m_nWayPointCursor = nCursor;
         }
         if (oidAvoid1 != OBJECT_INVALID) {
@@ -665,6 +643,28 @@ int CAvoidCreature::PlotPathAroundCreature(CSWSCreature* pSelf, CSWSCreature* pB
                 g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidAvoid1);
             if (pOther != 0 && pOther->GetReputation(pSelf->m_objectId, 0) < REPUTATION_NEUTRAL_MIN) {
                 pSelf->m_pPathfindInfo->m_oidFoundEnemy = oidAvoid1;
+                g_pVirtualMachine->RunScript(&sScript, pSelf->m_objectId,
+                                             pSelf->m_objectId != OBJECT_INVALID);
+            }
+        }
+        nResult = AVOIDCREATURE_SUCSESS;
+    } else if (nPick == 2) {
+        InsertPathSegmentBetween(m_transitEntry.m_nPathSegment, m_transitExit.m_nPathSegment, pTrial2,
+                                 nPoints2, pSelf->m_pPathfindInfo);
+        if (pSelf->m_pPathfindInfo->m_nWayPointCursor > m_transitEntry.m_nPathSegment * 2) {
+            int nCursor = m_transitEntry.m_nPathSegment * 2;
+#if KOTOR1
+            if (nCursor < 0) nCursor = 0;
+#else
+            if (m_transitEntry.m_nPathSegment < 0) nCursor = 0;
+#endif
+            pSelf->m_pPathfindInfo->m_nWayPointCursor = nCursor;
+        }
+        if (oidAvoid2 != OBJECT_INVALID) {
+            CSWSCreature* pOther =
+                g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidAvoid2);
+            if (pOther != 0 && pOther->GetReputation(pSelf->m_objectId, 0) < REPUTATION_NEUTRAL_MIN) {
+                pSelf->m_pPathfindInfo->m_oidFoundEnemy = oidAvoid2;
                 g_pVirtualMachine->RunScript(&sScript, pSelf->m_objectId,
                                              pSelf->m_objectId != OBJECT_INVALID);
             }
