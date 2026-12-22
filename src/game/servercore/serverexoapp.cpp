@@ -856,28 +856,25 @@ int CServerExoApp::TestDirectLine(unsigned long long a, const CResRef& b, const 
     }
     return 0;
 #else
-    if (pArea != 0 && pCreature != 0)
+    if (pCreature != 0 && pArea != 0)
     {
         pArea->m_pActivePathfindInfo = pCreature->m_pPathfindInfo;
+        return pArea->TestDirectLine(c, d, e, f, g, h);
     }
-    else
+    if (g_pAppManager->m_pClientExoApp->GetMiniGame() != 0)
     {
-        void* miniGame = g_pAppManager->m_pClientExoApp->GetMiniGame();
-        if (miniGame == 0)
-            return static_cast<int>(reinterpret_cast<uintptr_t>(miniGame));  // miniGame is null here
-    }
 #ifdef K2_FIX_ENGINE_BUGS
-    if (pArea == 0)
-        return 0;
+        if (pArea == 0)
+            return 0;
 #endif
-    return pArea->TestDirectLine(c, d, e, f, g, h);
+        return pArea->TestDirectLine(c, d, e, f, g, h);
+    }
+    return 0;
 #endif
 }
 
 void CServerExoApp::SetCreatureFollowing(unsigned long long a, unsigned long long b, int c, const Vector& d)
 {
-    unsigned long long id_b = b;
-    int actionInt = c;
     CSWSCreature* pCreature = GetCreatureByGameObjectID(a);
     if (pCreature != 0)
     {
@@ -888,11 +885,11 @@ void CServerExoApp::SetCreatureFollowing(unsigned long long a, unsigned long lon
             int zeroInt = 0;
             Vector pos = pCreature->m_position;
             pCreature->AddAction(AIACTION_FORCE_FOLLOW_OBJECT, ACTION_GROUP_NEW,
-                ACTION_PARAM_OBJECT, &id_b, ACTION_PARAM_INT, &actionInt,
-                ACTION_PARAM_FLOAT, const_cast<Vector*>(&d),
+                ACTION_PARAM_OBJECT, &b, ACTION_PARAM_INT, &c,
+                ACTION_PARAM_FLOAT, const_cast<float*>(&d.x),
                 ACTION_PARAM_FLOAT, const_cast<float*>(&d.y), ACTION_PARAM_INT, &zeroInt,
                 ACTION_PARAM_FLOAT, &pos,
-                ACTION_PARAM_FLOAT, reinterpret_cast<void*>(reinterpret_cast<unsigned long long>(&pos) | 4),
+                ACTION_PARAM_FLOAT, &pos.y,
                 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         }
     }

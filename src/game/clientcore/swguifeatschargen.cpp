@@ -330,17 +330,13 @@ void CSWGuiFeatsCharGen::BuildAvailableList()
     {
         unsigned short nFeat = static_cast<unsigned short>(g_pRules->m_paFeatIndices[i]);
 
-        if (m_aOwnedFeats.IndexOf(nFeat) == -1)
+        if (m_aOwnedFeats.IndexOf(nFeat) == -1 &&
+            m_aNewFeats.IndexOf(nFeat) == -1 &&
+            m_aChosenFeats.IndexOf(nFeat) == -1 &&
+            m_aAvailableFeats.IndexOf(nFeat) == -1 &&
+            pStats->CanChooseFeat(nFeat, m_nNormalLeft, m_nBonusLeft, &m_aChosenFeats))
         {
-            if (m_aNewFeats.IndexOf(nFeat) != -1)
-                continue;
-            if (m_aChosenFeats.IndexOf(nFeat) != -1)
-                continue;
-            if (m_aAvailableFeats.IndexOf(nFeat) != -1)
-                continue;
-
-            if (pStats->CanChooseFeat(nFeat, m_nNormalLeft, m_nBonusLeft, &m_aChosenFeats) != 0)
-                m_aAvailableFeats.Add(nFeat);
+            m_aAvailableFeats.Add(nFeat);
         }
     }
 }
@@ -684,58 +680,27 @@ void CSWGuiFeatsCharGen::OnRecommendButton()
 // refunded too, which is why the outer loop re-runs from the top each trip.
 void CSWGuiFeatsCharGen::RemoveChosenFeat(unsigned short nFeat)
 {
-    int nCount = m_aChosenFeats.m_count;
-    for (;;)
+    int nIndex = m_aChosenFeats.IndexOf(nFeat);
+    if (nIndex == -1)
+        return;
+    m_aChosenFeats.DelIndex(nIndex);
+    m_nSelectionsLeft++;
+
+    CSWCLevelUpStats* pStats = static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats);
+    int bRemoved = 0;
+    for (int i = 0; i < m_aChosenFeats.m_count; i++)
     {
-        int nIndex = m_aChosenFeats.IndexOf(nFeat);
-        if (nIndex == -1)
-            return;
-
-        unsigned short* pChosen = m_aChosenFeats.m_pArray;
-        m_aChosenFeats.DelIndex(nIndex);
-        nCount = m_aChosenFeats.m_count;
-
-        m_nSelectionsLeft = static_cast<unsigned char>(m_nSelectionsLeft + 1);
-
-        if (nCount >= 1)
+        if (!pStats->HasFeatPrereq(g_pRules->GetFeat(m_aChosenFeats[i]), &m_aChosenFeats))
         {
-            // The first chosen feat whose prerequisites no longer hold is the next to refund.
-            CSWCLevelUpStats* pStats = static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats);
-            unsigned int nBad;
-            if (pStats->HasFeatPrereq(g_pRules->GetFeat(pChosen[0]),
-                                      &m_aChosenFeats)
-                == 0)
-            {
-                nBad = 0;
-            }
-            else
-            {
-                uint64_t i = 1;
-                int nOk;
-                do
-                {
-                    if (static_cast<int64_t>(m_aChosenFeats.m_count) <= static_cast<int64_t>(i))
-                    {
-                        m_aAvailableFeats.m_count = 0;
-                        BuildAvailableList();
-                        return;
-                    }
-                    unsigned short nCur = m_aChosenFeats.m_pArray[i];
-                    nOk = pStats->HasFeatPrereq(g_pRules->GetFeat(nCur), &m_aChosenFeats);
-                    i++;
-                } while (nOk != 0);
-                nBad = static_cast<unsigned int>(i - 1);
-            }
-
-            nFeat = m_aChosenFeats.m_pArray[nBad];
-            nCount = m_aChosenFeats.m_count;
+            RemoveChosenFeat(m_aChosenFeats[i]);
+            bRemoved = 1;
+            break;
         }
-        else
-        {
-            m_aAvailableFeats.m_count = 0;
-            BuildAvailableList();
-            return;
-        }
+    }
+    if (!bRemoved)
+    {
+        m_aAvailableFeats.m_count = 0;
+        BuildAvailableList();
     }
 }
 

@@ -105,78 +105,51 @@ void CSWCTrigger::UpdateAreaTransitionDisplay()
 {
     CGuiInGame* pGui = g_pAppManager->m_pClientExoApp->GetInGameGui();
     CSWCCreature* pPlayer = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
-    if (pGui == 0 || pPlayer == 0)
-        return;
-    if (m_bAreaTransition == 0)
-        return;
+    if (pGui != 0 && pPlayer != 0 && m_bAreaTransition != 0) {
+        Vector vHit;
+        Vector vFacing;
+        if (pGui->m_bAreaTransitionUseCameraFacing != 0) {
+            // The camera's rotated Y axis, flattened.
+            vFacing = g_pAppManager->m_pClientExoApp->GetModuleCamera()->GetOrientation().ydir();
+            vFacing.z = 0.0f;
+            vFacing = normalize(vFacing);
+        } else {
+            vFacing = pPlayer->m_orientation;
+        }
 
-    Vector vHit;
-    Vector vFacing;
-    if (pGui->m_bAreaTransitionUseCameraFacing != 0) {
-        // The camera's rotated Y axis, flattened.
-        vFacing = g_pAppManager->m_pClientExoApp->GetModuleCamera()->GetOrientation().ydir();
-        vFacing.z = 0.0f;
-        vFacing = normalize(vFacing);
-    } else {
-        vFacing = pPlayer->m_orientation;
-    }
+        Vector vFrom = pPlayer->m_position;
+        Vector vAhead = pPlayer->m_position + vFacing * 8.0f;
+        vAhead.z = 0.0f;
+        vFrom.z = 0.0f;
+        if (LineSegmentIntersectTrigger(vFrom, vAhead, &vHit) == 0)
+            return;
 
-    Vector vFrom = pPlayer->m_position;
-    vFrom.z = 0.0f;
-    if (m_pArea == 0)
-        return;
-    Vector vAhead;
-    vAhead.x = pPlayer->m_position.x + vFacing.x * 8.0f;
-    vAhead.y = pPlayer->m_position.y + vFacing.y * 8.0f;
-    vAhead.z = 0.0f;
-    if (LineSegmentIntersectTrigger(vFrom, vAhead, &vHit) == 0)
-        return;
+        Gob* pPlayerGob = pPlayer->GetModel(ANIM_MODEL_HEAD, 1);
+        int bVisible = 1;
+        if (pPlayerGob != 0)
+            vHit.z = vFrom.z = pPlayerGob->GetPosition().z;
+        else
+            vHit.z = vFrom.z = pPlayer->m_position.z + 1.0f;
 
-    Gob* pPlayerGob = pPlayer->GetModel(ANIM_MODEL_HEAD, 1);
-    float fEyeHeight;
-    if (pPlayerGob != 0)
-        fEyeHeight = pPlayerGob->GetPosition().z;
-    else
-        fEyeHeight = pPlayer->m_position.z + 1.0f;
-    vFrom.z = fEyeHeight;
-    vHit.z = fEyeHeight;
-
-    CSWCArea* pArea = m_pArea;
-    if (pArea != 0) {
-        int bVisible;
-        {
+        CSWCArea* pArea = m_pArea;
+        if (pArea != 0) {
             CHitInfo hitInfo(0, ~CHitInfo::kMaterialTrigger, 0);
             CAurScene* pScene = pArea->m_pScene;
             CSWSArea* pServerArea = pArea->GetServerArea();
             hitInfo.m_bSkipObjects = 1;
-            if (pScene->HitCheck(vFrom, vHit, 0, &hitInfo) == 0 &&
-                (pServerArea == 0 ||
-                 pServerArea->NoNonWalkPolys(vFrom, vHit, vFrom.z, vFrom.z, 0.0f, OBJECT_INVALID, 0,
-                                             1) != 0))
-                bVisible = 1;
-            else
+            if (pScene->HitCheck(vFrom, vHit, 0, &hitInfo) ||
+                (pServerArea != 0 &&
+                 !pServerArea->NoNonWalkPolys(vFrom, vHit, vFrom.z, vFrom.z, 0.0f, OBJECT_INVALID, 0, 1)))
                 bVisible = 0;
         }
-        if (bVisible == 0)
-            return;
-    }
-
-    Vector vCurrent = pGui->GetAreaTranstionPosition();
-    if (pGui->m_areaTransitionObjId != OBJECT_INVALID) {
-        float fDistToCurrent = (vCurrent.x - pPlayer->m_position.x) *
-                                   (vCurrent.x - pPlayer->m_position.x) +
-                               (vCurrent.y - pPlayer->m_position.y) *
-                                   (vCurrent.y - pPlayer->m_position.y) +
-                               (vCurrent.z - pPlayer->m_position.z) *
-                                   (vCurrent.z - pPlayer->m_position.z);
-        float fDistToHit = (vHit.x - vFrom.x) * (vHit.x - vFrom.x) +
-                           (vHit.y - vFrom.y) * (vHit.y - vFrom.y) +
-                           (vHit.z - vFrom.z) * (vHit.z - vFrom.z);
-        // A hit point nearer than the advertised one wins.
-        if (fDistToHit < fDistToCurrent)
-            pGui->SetAreaTransition(m_objectId, vHit);
-    } else {
-        pGui->SetAreaTransition(m_objectId, vHit);
+        if (bVisible) {
+            Vector vToTransition = pGui->GetAreaTranstionPosition() - pPlayer->m_position;
+            Vector vToHit = vHit - vFrom;
+            float fDistToTransition = dot(vToTransition, vToTransition);
+            float fDistToHit = dot(vToHit, vToHit);
+            if (pGui->m_areaTransitionObjId == OBJECT_INVALID || fDistToHit < fDistToTransition)
+                pGui->SetAreaTransition(m_objectId, vHit);
+        }
     }
 }
 
@@ -260,26 +233,44 @@ void CSWCTrigger::DisplayTrigger(int a)
 #if !KOTOR1  // K2-only (no K1 counterpart)
 int CSWCTrigger::GetMineStrengthLevel(int a)
 {
-    switch (a) {
-    case TRAP_BASE_TYPE_FLASH_STUN_MINOR: case TRAP_BASE_TYPE_FRAGMENTATION_MINE_MINOR:
-    case TRAP_BASE_TYPE_LASER_SLICING_MINOR: case TRAP_BASE_TYPE_POISON_GAS_MINOR:
-    case TRAP_BASE_TYPE_SONIC_CHARGE_MINOR:
+    if (a == TRAP_BASE_TYPE_FLASH_STUN_MINOR ||
+        a == TRAP_BASE_TYPE_FRAGMENTATION_MINE_MINOR ||
+        a == TRAP_BASE_TYPE_LASER_SLICING_MINOR ||
+        a == TRAP_BASE_TYPE_POISON_GAS_MINOR ||
+        a == TRAP_BASE_TYPE_SONIC_CHARGE_MINOR)
+    {
         return 0;
-    case TRAP_BASE_TYPE_FLASH_STUN_AVERAGE: case TRAP_BASE_TYPE_FRAGMENTATION_MINE_AVERAGE:
-    case TRAP_BASE_TYPE_LASER_SLICING_AVERAGE: case TRAP_BASE_TYPE_POISON_GAS_AVERAGE:
-    case TRAP_BASE_TYPE_SONIC_CHARGE_AVERAGE:
+    }
+    if (a == TRAP_BASE_TYPE_FLASH_STUN_AVERAGE ||
+        a == TRAP_BASE_TYPE_FRAGMENTATION_MINE_AVERAGE ||
+        a == TRAP_BASE_TYPE_LASER_SLICING_AVERAGE ||
+        a == TRAP_BASE_TYPE_POISON_GAS_AVERAGE ||
+        a == TRAP_BASE_TYPE_SONIC_CHARGE_AVERAGE)
+    {
         return 1;
-    case TRAP_BASE_TYPE_FLASH_STUN_STRONG: case TRAP_BASE_TYPE_FRAGMENTATION_MINE_STRONG:
-    case TRAP_BASE_TYPE_LASER_SLICING_STRONG: case TRAP_BASE_TYPE_POISON_GAS_STRONG:
-    case TRAP_BASE_TYPE_SONIC_CHARGE_STRONG:
+    }
+    if (a == TRAP_BASE_TYPE_FLASH_STUN_STRONG ||
+        a == TRAP_BASE_TYPE_FRAGMENTATION_MINE_STRONG ||
+        a == TRAP_BASE_TYPE_LASER_SLICING_STRONG ||
+        a == TRAP_BASE_TYPE_POISON_GAS_STRONG ||
+        a == TRAP_BASE_TYPE_SONIC_CHARGE_STRONG)
+    {
         return 2;
-    case TRAP_BASE_TYPE_FLASH_STUN_DEADLY: case TRAP_BASE_TYPE_FRAGMENTATION_MINE_DEADLY:
-    case TRAP_BASE_TYPE_LASER_SLICING_DEADLY: case TRAP_BASE_TYPE_POISON_GAS_DEADLY:
-    case TRAP_BASE_TYPE_SONIC_CHARGE_DEADLY:
+    }
+    if (a == TRAP_BASE_TYPE_FLASH_STUN_DEADLY ||
+        a == TRAP_BASE_TYPE_FRAGMENTATION_MINE_DEADLY ||
+        a == TRAP_BASE_TYPE_LASER_SLICING_DEADLY ||
+        a == TRAP_BASE_TYPE_POISON_GAS_DEADLY ||
+        a == TRAP_BASE_TYPE_SONIC_CHARGE_DEADLY)
+    {
         return 3;
-    case TRAP_BASE_TYPE_FLASH_STUN_DEVASTATING: case TRAP_BASE_TYPE_FRAGMENTATION_MINE_DEVASTATING:
-    case TRAP_BASE_TYPE_LASER_SLICING_DEVASTATING: case TRAP_BASE_TYPE_POISON_GAS_DEVASTATING:
-    case TRAP_BASE_TYPE_SONIC_CHARGE_DEVASTATING:
+    }
+    if (a == TRAP_BASE_TYPE_FLASH_STUN_DEVASTATING ||
+        a == TRAP_BASE_TYPE_FRAGMENTATION_MINE_DEVASTATING ||
+        a == TRAP_BASE_TYPE_LASER_SLICING_DEVASTATING ||
+        a == TRAP_BASE_TYPE_POISON_GAS_DEVASTATING ||
+        a == TRAP_BASE_TYPE_SONIC_CHARGE_DEVASTATING)
+    {
         return 4;
     }
     return -1;
@@ -332,16 +323,10 @@ void CSWCTrigger::GetTargetActions(CSWCCreature* pCreature, int nType,
                                    CExoArrayList<CSWGuiInterfaceAction>& list)
 {
     int nOldCount = list.m_count;
-#if !KOTOR1  // K1 has no mine force powers (no nType 2 arm)
-    if (nType != 2) {
-#endif
-        if (nType != 1) {
-            if (nType != 0)
-                return;
-            if (pCreature->m_pStats->GetCanUseSkill(SKILL_DEMOLITIONS) == 0)
-                return;
-            if (IsHostile() == 0)
-                return;
+
+    switch (nType) {
+    case 0:
+        if (pCreature->m_pStats->GetCanUseSkill(SKILL_DEMOLITIONS) && IsHostile()) {
             list.SetSize(nOldCount + 1);
             list.m_pArray[nOldCount].m_sName =
                 g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_ACTION_DISABLE_MINE);
@@ -350,41 +335,43 @@ void CSWCTrigger::GetTargetActions(CSWCCreature* pCreature, int nType,
             list.m_pArray[nOldCount].m_nObjectId = m_objectId;
             list.m_pArray[nOldCount].m_nActionId = CSWGuiInterfaceAction::ACTION_ID_DISABLE_MINE;
             list.m_pArray[nOldCount].m_resRef = const_cast<char*>("i_disablemine");
-            return;
         }
-        if (pCreature->m_pStats->GetCanUseSkill(SKILL_DEMOLITIONS) == 0)
-            return;
-        list.SetSize(nOldCount + 1);
-        list.m_pArray[nOldCount].m_sName =
-            g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_RECOVER_MINE);
-        list.m_pArray[nOldCount].m_pfnAction =
-            reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCTrigger::ActionMenuRecoverMine);
-        list.m_pArray[nOldCount].m_nObjectId = m_objectId;
-        list.m_pArray[nOldCount].m_nActionId = CSWGuiInterfaceAction::ACTION_ID_RECOVER_MINE;
-        list.m_pArray[nOldCount].m_resRef = const_cast<char*>("i_recovermine");
-        return;
+        break;
+    case 1:
+        if (pCreature->m_pStats->GetCanUseSkill(SKILL_DEMOLITIONS)) {
+            list.SetSize(nOldCount + 1);
+            list.m_pArray[nOldCount].m_sName =
+                g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_RECOVER_MINE);
+            list.m_pArray[nOldCount].m_pfnAction =
+                reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCTrigger::ActionMenuRecoverMine);
+            list.m_pArray[nOldCount].m_nObjectId = m_objectId;
+            list.m_pArray[nOldCount].m_nActionId = CSWGuiInterfaceAction::ACTION_ID_RECOVER_MINE;
+            list.m_pArray[nOldCount].m_resRef = const_cast<char*>("i_recovermine");
+        }
+        break;
 #if !KOTOR1
-    }
-    {
-        int nLevel = GetMineStrengthLevel(GetServerTrigger()->m_trapType);
-        int bMatched = 0;
-        if (nLevel >= 0 && nLevel <= 2) {
-            if (pCreature->m_pStats->HasSpell(0, FORCE_POWER_DROID_DESTROY)) {
+    case 2:
+        {
+            int nLevel = GetMineStrengthLevel(GetServerTrigger()->m_trapType);
+            int bMatched = 0;
+            if (nLevel >= 0 && nLevel <= 2 &&
+                pCreature->m_pStats->HasSpell(0, FORCE_POWER_DROID_DESTROY)) {
+                bMatched = 1;
                 GetMineForcePowers(pCreature, FORCE_POWER_DROID_DESTROY, list);
+            }
+            if (nLevel >= 0 && nLevel <= 1 && !bMatched &&
+                pCreature->m_pStats->HasSpell(0, FORCE_POWER_DROID_DISABLE)) {
                 bMatched = 1;
-            } else if (nLevel > 1) {
-                // nLevel == 2: the tier chain has no Droid Disable fallback.
-            } else if (pCreature->m_pStats->HasSpell(0, FORCE_POWER_DROID_DISABLE)) {
                 GetMineForcePowers(pCreature, FORCE_POWER_DROID_DISABLE, list);
-                bMatched = 1;
+            }
+            if (nLevel == 0 && !bMatched &&
+                pCreature->m_pStats->HasSpell(0, FORCE_POWER_DROID_STUN)) {
+                GetMineForcePowers(pCreature, FORCE_POWER_DROID_STUN, list);
             }
         }
-        if (bMatched | nLevel)
-            return;
-        if (pCreature->m_pStats->HasSpell(0, FORCE_POWER_DROID_STUN))
-            GetMineForcePowers(pCreature, FORCE_POWER_DROID_STUN, list);
-    }
+        break;
 #endif
+    }
 }
 
 // Builds one radial-menu entry for a mine force power (spell id nSpellId) castable at this trigger,
@@ -434,17 +421,12 @@ void CSWCTrigger::GetMineForcePowers(CSWCCreature* pCreature, int nSpellId,
     int nAdjustedFP = pSpell->GetAdjustedForcePoints(nAlignment, 1,
                                                      nRoomForceRating, nStanceId, cCHAMod);
 
-    int bEnabled = 0;
-    if (nDiscountTier == -1) {
-        if (static_cast<unsigned int>(nForcePoints) < static_cast<unsigned int>(nAdjustedFP))
-            list.m_pArray[nOldCount].m_nDisabledReason = CSWGuiInterfaceAction::REASON_FORCE_DEPLETED;
-        else
-            bEnabled = 1;
-    } else {
-        int nPercent;
+    int bEnabled = 1;
+    if (nDiscountTier != -1) {
+        int nPercent = 0;
         switch (nDiscountTier) {
-        default:
-            nPercent = 0;
+        case 0:
+            nPercent = 50;
             break;
         case 1:
             nPercent = 40;
@@ -452,17 +434,20 @@ void CSWCTrigger::GetMineForcePowers(CSWCCreature* pCreature, int nSpellId,
         case 2:
             nPercent = 30;
             break;
-        case 0:
-            nPercent = 50;
-            break;
         }
         int nDiscount = nPercent * nAdjustedFP / 100;
-        if (static_cast<unsigned int>(nForcePoints) < static_cast<unsigned int>(nAdjustedFP - nDiscount))
+        if (static_cast<unsigned int>(nForcePoints) < static_cast<unsigned int>(nAdjustedFP - nDiscount)) {
+            bEnabled = 0;
             list.m_pArray[nOldCount].m_nDisabledReason = CSWGuiInterfaceAction::REASON_FORCE_DEPLETED;
-        else if (nCurrentHP <= nDiscount)
+        } else if (nCurrentHP <= nDiscount) {
+            bEnabled = 0;
             list.m_pArray[nOldCount].m_nDisabledReason = CSWGuiInterfaceAction::REASON_NOT_ENOUGH_HEALTH;
-        else
-            bEnabled = 1;
+        }
+    } else {
+        if (static_cast<unsigned int>(nForcePoints) < static_cast<unsigned int>(nAdjustedFP)) {
+            bEnabled = 0;
+            list.m_pArray[nOldCount].m_nDisabledReason = CSWGuiInterfaceAction::REASON_FORCE_DEPLETED;
+        }
     }
     list.m_pArray[nOldCount].m_bEnabled = bEnabled;
 }
@@ -660,13 +645,15 @@ bool CSWCTrigger::CheckWindingOrder()
     vEdge.x = -(m_pVertices[1].y - m_pVertices[0].y);
     vEdge.y = m_pVertices[1].x - m_pVertices[0].x;
     vEdge.z = 0.0f;
-    if (!InTrigger((m_pVertices[0] + m_pVertices[1]) * 0.5f + normalize(vEdge) * 0.01f))
-        return false;
-
-    vEdge.x = -(m_pVertices[2].y - m_pVertices[1].y);
-    vEdge.y = m_pVertices[2].x - m_pVertices[1].x;
-    vEdge.z = 0.0f;
-    return InTrigger((m_pVertices[1] + m_pVertices[2]) * 0.5f + normalize(vEdge) * 0.01f);
+    if (InTrigger((m_pVertices[0] + m_pVertices[1]) * 0.5f + normalize(vEdge) * 0.01f))
+    {
+        vEdge.x = -(m_pVertices[2].y - m_pVertices[1].y);
+        vEdge.y = m_pVertices[2].x - m_pVertices[1].x;
+        vEdge.z = 0.0f;
+        if (InTrigger((m_pVertices[1] + m_pVertices[2]) * 0.5f + normalize(vEdge) * 0.01f))
+            return true;
+    }
+    return false;
 }
 
 // Centres the trigger on the bounding box of its ground polygon.
@@ -738,12 +725,10 @@ char CSWCTrigger::GetCenter(Vector& v)
         else
             nRet = 1;
 
-        Vector vScreen = pCamera->MapToScreen(vCenter, true);
+        vCenter = pCamera->MapToScreen(vCenter, true);
         CSWGuiManager* pGui = g_pAppManager->m_pClientExoApp->GetSWGuiManager();
-        short nWidth = pGui->m_nScreenWidth;
-        v.x = vScreen.x * nWidth;
-        short nHeight = pGui->m_nScreenHeight;
-        v.y = vScreen.y * nHeight;
+        v.x = pGui->m_nScreenWidth * vCenter.x;
+        v.y = pGui->m_nScreenHeight * vCenter.y;
     }
     return nRet;
 }

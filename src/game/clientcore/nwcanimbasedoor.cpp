@@ -66,25 +66,24 @@ CExoString CSWCAnimBaseDoor::GetAnimationName(unsigned short nAnimation)
 }
 
 // The message text names CSWCAnimBasePlaceable, which is the exported string, not a typo.
-// EFFECTIVE: one redundant argument truncation; every spelling of it measures the same length.
 unsigned short CSWCAnimBaseDoor::ServerToClientAnimation(unsigned short nAnimation)
 {
     switch (nAnimation)
     {
-    case SERVER_ANIMATION_DAMAGE: return CLIENT_ANIMATION_DOOR_DAMAGE;
-    case SERVER_ANIMATION_DOOR_OPEN1: return CLIENT_ANIMATION_DOOR_OPENED_1;
-    case SERVER_ANIMATION_CLOSED: return CLIENT_ANIMATION_DOOR_CLOSED;
-    case SERVER_ANIMATION_DOOR_OPEN2: return CLIENT_ANIMATION_DOOR_OPENED_2;
+    case SERVER_ANIMATION_DAMAGE: nAnimation = CLIENT_ANIMATION_DOOR_DAMAGE; break;
+    case SERVER_ANIMATION_DOOR_OPEN1: nAnimation = CLIENT_ANIMATION_DOOR_OPENED_1; break;
+    case SERVER_ANIMATION_CLOSED: nAnimation = CLIENT_ANIMATION_DOOR_CLOSED; break;
+    case SERVER_ANIMATION_DOOR_OPEN2: nAnimation = CLIENT_ANIMATION_DOOR_OPENED_2; break;
     case SERVER_ANIMATION_DESTROYED:
-        return m_nDestroyedAnimVariant == 0 ? CLIENT_ANIMATION_DOOR_DEFAULT : CLIENT_ANIMATION_DOOR_DEAD;
-    case SERVER_ANIMATION_DAMAGE_2: return CLIENT_ANIMATION_DOOR_DAMAGE;
-    case SERVER_ANIMATION_DOOR_BUSTED: return CLIENT_ANIMATION_DOOR_BUSTED;
-    case SERVER_ANIMATION_DOOR_TRANSITION: return CLIENT_ANIMATION_DOOR_TRANSITION;
+        nAnimation = m_nDestroyedAnimVariant == 0 ? CLIENT_ANIMATION_DOOR_DEFAULT : CLIENT_ANIMATION_DOOR_DEAD; break;
+    case SERVER_ANIMATION_DAMAGE_2: nAnimation = CLIENT_ANIMATION_DOOR_DAMAGE; break;
+    case SERVER_ANIMATION_DOOR_BUSTED: nAnimation = CLIENT_ANIMATION_DOOR_BUSTED; break;
+    case SERVER_ANIMATION_DOOR_TRANSITION: nAnimation = CLIENT_ANIMATION_DOOR_TRANSITION; break;
     case SERVER_ANIMATION_DAMAGE_3:
     case SERVER_ANIMATION_DAMAGE_4:
     case SERVER_ANIMATION_DAMAGE_5:
     case SERVER_ANIMATION_DAMAGE_6:
-        return CLIENT_ANIMATION_DOOR_DAMAGE;
+        nAnimation = CLIENT_ANIMATION_DOOR_DAMAGE; break;
     default:
         break;
     }

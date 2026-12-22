@@ -157,44 +157,20 @@ extern int quaternionidentityoptimization;
 float Pitch(const Vector& orientation);
 float Yaw(const Vector& orientation);
 
-// Rotates a vector by a quaternion, and by its inverse.
-static inline __attribute__((always_inline)) Vector RotateByQuaternion(const Vector& v, const Quaternion& q)
+// Rotates a vector by a quaternion.
+static inline __attribute__((always_inline)) Vector RotateByQuaternion(const Quaternion& q, const Vector& v)
 {
     if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
         return v;
     float x = q.x, y = q.y, z = q.z, w = q.w;
 
     float xx = x * x, yy = y * y, zz = z * z;
-    float xy = x * y, xz = x * z, yz = y * z;
-    float wx = x * w, wy = y * w, wz = z * w;
-    return Vector(v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy)),
-                  v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx)),
+    float xy = x * y, xz = x * z, wx = x * w;
+    float yz = y * z, wy = y * w, wz = z * w;
+    return Vector(v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + ((xz + wy) + (xz + wy)) * v.z,
+                  v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + ((yz - wx) + (yz - wx)) * v.z,
                   v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy))));
 }
-
-#if !KOTOR1
-static inline __attribute__((always_inline)) Vector RotateByQuaternionInverse(const Vector& v, const Quaternion& q)
-{
-    float nw = -q.w;
-    if (quaternionidentityoptimization != 0 && (nw == 1.0f || nw == -1.0f))
-        return v;
-    float x = q.x, y = q.y, z = q.z;
-
-    float xx = x * x, yy = y * y, zz = z * z;
-    float xy = x * y, xz = x * z, yz = y * z;
-    float wx = x * nw, wy = y * nw, wz = z * nw;
-    return Vector(v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy)),
-                  v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx)),
-                  v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy))));
-}
-#endif
-
-#if KOTOR1  // K1: the inverse is the forward rotate by -q, quaternion first
-static inline __attribute__((always_inline)) Vector RotateByQuaternionK1(const Quaternion& q, const Vector& v)
-{
-    return RotateByQuaternion(v, q);
-}
-#endif
 
 CSWMGBehaviorTrack::CSWMGBehaviorTrack(CAurObject* pObject, CAurObject* pAttachTo,
                                        CAurPart* pPart, CAurObject* pTarget)
@@ -218,19 +194,9 @@ int CSWMGBehaviorTrack::Control(float fParam)
         return 0;
     }
 
-#if KOTOR1  // K1: the inverse is formed from -q first
     Quaternion q = m_pOwner->GetOrientation();
-    Vector vAim = RotateByQuaternionK1(-q, RotateByQuaternion(m_pOwner->GetPosition(), q) + m_vTargetOffset);
-    Vector vLocal = RotateByQuaternionK1(-q, m_pTarget.m_pObject->GetPosition() - vAim);
-#else
-    Quaternion q = m_pOwner->GetOrientation();
-
-    // Rotate the owner position into world space, add the muzzle offset, then rotate back.
-    Vector vAim = RotateByQuaternionInverse(RotateByQuaternion(m_pOwner->GetPosition(), q) + m_vTargetOffset, q);
-
-    // The target's direction from the muzzle, in the owner's local frame.
-    Vector vLocal = RotateByQuaternionInverse(m_pTarget.m_pObject->GetPosition() - vAim, q);
-#endif
+    Vector vAim = RotateByQuaternion(-q, RotateByQuaternion(q, m_pOwner->GetPosition()) + m_vTargetOffset);
+    Vector vLocal = RotateByQuaternion(-q, m_pTarget.m_pObject->GetPosition() - vAim);
 
     if (m_targetting.m_fSensingRadius * m_targetting.m_fSensingRadius <
         vLocal.x * vLocal.x + vLocal.y * vLocal.y + vLocal.z * vLocal.z)
@@ -256,9 +222,7 @@ int CSWMGBehaviorTrack::Control(float fParam)
             fPitch = m_targetting.m_fVerticalSpread;
     }
 
-    float fRoll = Roll(q);
-    Quaternion qAim = YawPitchRoll(fYaw, -fPitch, fRoll);
-    m_pOwner->SetOrientation(qAim * q);
+    m_pOwner->SetOrientation(YawPitchRoll(fYaw, -fPitch, Roll(q)) * q);
     return 1;
 }
 

@@ -360,17 +360,11 @@ void CSWGuiPowersLevelUp::BuildButtons()
         m_powerChart.SetSkillStatus(m_aChosenPowers.m_pArray[i], CSWGuiSkillFlow::SKILL_STATUS_CHOSEN);
     for (i = 0; i < m_aAvailablePowers.m_count; i++)
     {
-        unsigned int nPower = m_aAvailablePowers.m_pArray[i];
-        unsigned char nStatus = CSWGuiSkillFlow::SKILL_STATUS_AVAILABLE;
-        if (!(m_bFlags & POWERS_FLAG_IS_PC)) {
-            switch (nPower) {
-            case FORCE_POWER_AFFECT_MIND:
-            case FORCE_POWER_DOMINATE:
-                nStatus = CSWGuiSkillFlow::SKILL_STATUS_UNAVAILABLE;
-                break;
-            }
-        }
-        m_powerChart.SetSkillStatus(nPower, nStatus);
+        if (!(m_bFlags & POWERS_FLAG_IS_PC) &&
+            (m_aAvailablePowers.m_pArray[i] == FORCE_POWER_AFFECT_MIND || m_aAvailablePowers.m_pArray[i] == FORCE_POWER_DOMINATE))
+            m_powerChart.SetSkillStatus(m_aAvailablePowers.m_pArray[i], CSWGuiSkillFlow::SKILL_STATUS_UNAVAILABLE);
+        else
+            m_powerChart.SetSkillStatus(m_aAvailablePowers.m_pArray[i], CSWGuiSkillFlow::SKILL_STATUS_AVAILABLE);
     }
 #if !KOTOR1  // K1 has no granted-powers list
     for (i = 0; i < m_aNewPowers.m_count; i++)
@@ -478,7 +472,7 @@ void CSWGuiPowersLevelUp::OnAcceptButton()
 
     unsigned char nClass = static_cast<unsigned char>(m_pCreature->m_pStats->m_nNumClasses - 1);
     for (i = 0; i < m_aChosenPowers.m_count; i++)
-        m_pCreature->m_pStats->AddKnownSpell(nClass, m_aChosenPowers.m_pArray[i]);
+        m_pCreature->GetLevelUpStats()->AddKnownSpell(nClass, m_aChosenPowers.m_pArray[i]);
 
     m_pGuiManager->PopModalPanel();
     m_pParentPanel->SetVisible(1);
@@ -576,59 +570,27 @@ void CSWGuiPowersLevelUp::OnRecommendButton()
 // meets is refunded too, which is why the outer loop restarts each trip.
 void CSWGuiPowersLevelUp::RemoveChosenPower(unsigned int nPower)
 {
-    int nCount = m_aChosenPowers.m_count;
-    for (;;)
+    int nIndex = m_aChosenPowers.IndexOf(nPower);
+    if (nIndex == -1)
+        return;
+    m_aChosenPowers.DelIndex(nIndex);
+    m_nSelectionsLeft++;
+
+    CSWCLevelUpStats* pStats = static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats);
+    int bRemoved = 0;
+    for (int i = 0; i < m_aChosenPowers.m_count; i++)
     {
-        int nIndex = m_aChosenPowers.IndexOf(nPower);
-        if (nIndex == -1)
-            return;
-
-        m_aChosenPowers.DelIndex(nIndex);
-        nCount = m_aChosenPowers.m_count;
-
-        m_nSelectionsLeft = static_cast<unsigned char>(m_nSelectionsLeft + 1);
-
-        if (nCount >= 1)
+        if (!pStats->HasSpellPrereq(g_pRules->GetSpell(m_aChosenPowers[i]), &m_aChosenPowers))
         {
-            // The first chosen power whose prerequisites no longer hold is the next to refund.
-            CSWCLevelUpStats* pStats = static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats);
-            unsigned int nBad;
-            if (pStats->HasSpellPrereq(
-                    g_pRules->GetSpell(m_aChosenPowers[0]),
-                    &m_aChosenPowers)
-                == 0)
-            {
-                nBad = 0;
-            }
-            else
-            {
-                uint64_t i = 1;
-                int nOk;
-                do
-                {
-                    if (static_cast<int64_t>(m_aChosenPowers.m_count) <= static_cast<int64_t>(i))
-                    {
-                        m_aAvailablePowers.m_count = 0;
-                        BuildAvailableList();
-                        return;
-                    }
-                    unsigned int nCur = m_aChosenPowers[i];
-                    nOk = pStats->HasSpellPrereq(g_pRules->GetSpell(nCur),
-                                                 &m_aChosenPowers);
-                    i++;
-                } while (nOk != 0);
-                nBad = static_cast<unsigned int>(i - 1);
-            }
-
-            nPower = m_aChosenPowers[nBad];
-            nCount = m_aChosenPowers.m_count;
+            RemoveChosenPower(m_aChosenPowers[i]);
+            bRemoved = 1;
+            break;
         }
-        else
-        {
-            m_aAvailablePowers.m_count = 0;
-            BuildAvailableList();
-            return;
-        }
+    }
+    if (!bRemoved)
+    {
+        m_aAvailablePowers.m_count = 0;
+        BuildAvailableList();
     }
 }
 

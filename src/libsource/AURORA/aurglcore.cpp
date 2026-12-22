@@ -14,6 +14,7 @@
 #include "aurtexman.h"
 #include "AURORA/aurmodel.h"
 #include "math3d.h"
+#include <algorithm>
 
 // The vertex pools grow in whole 4 KB pages: a size rounds up by kPoolPageSlack, then kPoolPageMask.
 enum : unsigned int {
@@ -255,7 +256,107 @@ extern int EXT_SWAP_CONTROL_BIT;
 
 extern const unsigned int primTypeTranslationTable[] = { 0, 1, 3, 4, 5, 6, 7, 8, 9, 2 };
 extern int initialized;
-extern int fontOffset;
+int fontOffset;
+
+// The 8x13 fixed bitmap font, one 13-byte glyph per printable ASCII code from ' ' to '~'.
+unsigned char rasters[95][13] = {
+    { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0x18, 0x18, 0x00, 0x00, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18 },
+    { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x36, 0x36, 0x36, 0x36 },
+    { 0x00, 0x00, 0x00, 0x66, 0x66, 0xff, 0x66, 0x66, 0xff, 0x66, 0x66, 0x00, 0x00 },
+    { 0x00, 0x00, 0x18, 0x7e, 0xff, 0x1b, 0x1f, 0x7e, 0xf8, 0xd8, 0xff, 0x7e, 0x18 },
+    { 0x00, 0x00, 0x0e, 0x1b, 0xdb, 0x6e, 0x30, 0x18, 0x0c, 0x76, 0xdb, 0xd8, 0x70 },
+    { 0x00, 0x00, 0x7f, 0xc6, 0xcf, 0xd8, 0x70, 0x70, 0xd8, 0xcc, 0xcc, 0x6c, 0x38 },
+    { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x18, 0x1c, 0x0c, 0x0e },
+    { 0x00, 0x00, 0x0c, 0x18, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x18, 0x0c },
+    { 0x00, 0x00, 0x30, 0x18, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x18, 0x30 },
+    { 0x00, 0x00, 0x00, 0x00, 0x99, 0x5a, 0x3c, 0xff, 0x3c, 0x5a, 0x99, 0x00, 0x00 },
+    { 0x00, 0x00, 0x00, 0x18, 0x18, 0x18, 0xff, 0xff, 0x18, 0x18, 0x18, 0x00, 0x00 },
+    { 0x00, 0x00, 0x30, 0x18, 0x1c, 0x1c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0x00, 0x38, 0x38, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 },
+    { 0x00, 0x60, 0x60, 0x30, 0x30, 0x18, 0x18, 0x0c, 0x0c, 0x06, 0x06, 0x03, 0x03 },
+    { 0x00, 0x00, 0x3c, 0x66, 0xc3, 0xe3, 0xf3, 0xdb, 0xcf, 0xc7, 0xc3, 0x66, 0x3c },
+    { 0x00, 0x00, 0x7e, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x78, 0x38, 0x18 },
+    { 0x00, 0x00, 0xff, 0xc0, 0xc0, 0x60, 0x30, 0x18, 0x0c, 0x06, 0x03, 0xe7, 0x7e },
+    { 0x00, 0x00, 0x7e, 0xe7, 0x03, 0x03, 0x07, 0x7e, 0x07, 0x03, 0x03, 0xe7, 0x7e },
+    { 0x00, 0x00, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0xff, 0xcc, 0x6c, 0x3c, 0x1c, 0x0c },
+    { 0x00, 0x00, 0x7e, 0xe7, 0x03, 0x03, 0x07, 0xfe, 0xc0, 0xc0, 0xc0, 0xc0, 0xff },
+    { 0x00, 0x00, 0x7e, 0xe7, 0xc3, 0xc3, 0xc7, 0xfe, 0xc0, 0xc0, 0xc0, 0xe7, 0x7e },
+    { 0x00, 0x00, 0x30, 0x30, 0x30, 0x30, 0x18, 0x0c, 0x06, 0x03, 0x03, 0x03, 0xff },
+    { 0x00, 0x00, 0x7e, 0xe7, 0xc3, 0xc3, 0xe7, 0x7e, 0xe7, 0xc3, 0xc3, 0xe7, 0x7e },
+    { 0x00, 0x00, 0x7e, 0xe7, 0x03, 0x03, 0x03, 0x7f, 0xe7, 0xc3, 0xc3, 0xe7, 0x7e },
+    { 0x00, 0x00, 0x00, 0x38, 0x38, 0x00, 0x00, 0x38, 0x38, 0x00, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0x30, 0x18, 0x1c, 0x1c, 0x00, 0x00, 0x1c, 0x1c, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0x06, 0x0c, 0x18, 0x30, 0x60, 0xc0, 0x60, 0x30, 0x18, 0x0c, 0x06 },
+    { 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0x00, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0x60, 0x30, 0x18, 0x0c, 0x06, 0x03, 0x06, 0x0c, 0x18, 0x30, 0x60 },
+    { 0x00, 0x00, 0x18, 0x00, 0x00, 0x18, 0x18, 0x0c, 0x06, 0x03, 0xc3, 0xc3, 0x7e },
+    { 0x00, 0x00, 0x3f, 0x60, 0xcf, 0xdb, 0xd3, 0xdd, 0xc3, 0x7e, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0xc3, 0xc3, 0xc3, 0xc3, 0xff, 0xc3, 0xc3, 0xc3, 0x66, 0x3c, 0x18 },
+    { 0x00, 0x00, 0xfe, 0xc7, 0xc3, 0xc3, 0xc7, 0xfe, 0xc7, 0xc3, 0xc3, 0xc7, 0xfe },
+    { 0x00, 0x00, 0x7e, 0xe7, 0xc0, 0xc0, 0xc0, 0xc0, 0xc0, 0xc0, 0xc0, 0xe7, 0x7e },
+    { 0x00, 0x00, 0xfc, 0xce, 0xc7, 0xc3, 0xc3, 0xc3, 0xc3, 0xc3, 0xc7, 0xce, 0xfc },
+    { 0x00, 0x00, 0xff, 0xc0, 0xc0, 0xc0, 0xc0, 0xfc, 0xc0, 0xc0, 0xc0, 0xc0, 0xff },
+    { 0x00, 0x00, 0xc0, 0xc0, 0xc0, 0xc0, 0xc0, 0xc0, 0xfc, 0xc0, 0xc0, 0xc0, 0xff },
+    { 0x00, 0x00, 0x7e, 0xe7, 0xc3, 0xc3, 0xcf, 0xc0, 0xc0, 0xc0, 0xc0, 0xe7, 0x7e },
+    { 0x00, 0x00, 0xc3, 0xc3, 0xc3, 0xc3, 0xc3, 0xff, 0xc3, 0xc3, 0xc3, 0xc3, 0xc3 },
+    { 0x00, 0x00, 0x7e, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x7e },
+    { 0x00, 0x00, 0x7c, 0xee, 0xc6, 0x06, 0x06, 0x06, 0x06, 0x06, 0x06, 0x06, 0x06 },
+    { 0x00, 0x00, 0xc3, 0xc6, 0xcc, 0xd8, 0xf0, 0xe0, 0xf0, 0xd8, 0xcc, 0xc6, 0xc3 },
+    { 0x00, 0x00, 0xff, 0xc0, 0xc0, 0xc0, 0xc0, 0xc0, 0xc0, 0xc0, 0xc0, 0xc0, 0xc0 },
+    { 0x00, 0x00, 0xc3, 0xc3, 0xc3, 0xc3, 0xc3, 0xc3, 0xdb, 0xff, 0xff, 0xe7, 0xc3 },
+    { 0x00, 0x00, 0xc7, 0xc7, 0xcf, 0xcf, 0xdf, 0xdb, 0xfb, 0xf3, 0xf3, 0xe3, 0xe3 },
+    { 0x00, 0x00, 0x7e, 0xe7, 0xc3, 0xc3, 0xc3, 0xc3, 0xc3, 0xc3, 0xc3, 0xe7, 0x7e },
+    { 0x00, 0x00, 0xc0, 0xc0, 0xc0, 0xc0, 0xc0, 0xfe, 0xc7, 0xc3, 0xc3, 0xc7, 0xfe },
+    { 0x00, 0x00, 0x3f, 0x6e, 0xdf, 0xdb, 0xc3, 0xc3, 0xc3, 0xc3, 0xc3, 0x66, 0x3c },
+    { 0x00, 0x00, 0xc3, 0xc6, 0xcc, 0xd8, 0xf0, 0xfe, 0xc7, 0xc3, 0xc3, 0xc7, 0xfe },
+    { 0x00, 0x00, 0x7e, 0xe7, 0x03, 0x03, 0x07, 0x7e, 0xe0, 0xc0, 0xc0, 0xe7, 0x7e },
+    { 0x00, 0x00, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0xff },
+    { 0x00, 0x00, 0x7e, 0xe7, 0xc3, 0xc3, 0xc3, 0xc3, 0xc3, 0xc3, 0xc3, 0xc3, 0xc3 },
+    { 0x00, 0x00, 0x18, 0x3c, 0x3c, 0x66, 0x66, 0xc3, 0xc3, 0xc3, 0xc3, 0xc3, 0xc3 },
+    { 0x00, 0x00, 0xc3, 0xe7, 0xff, 0xff, 0xdb, 0xdb, 0xc3, 0xc3, 0xc3, 0xc3, 0xc3 },
+    { 0x00, 0x00, 0xc3, 0x66, 0x66, 0x3c, 0x3c, 0x18, 0x3c, 0x3c, 0x66, 0x66, 0xc3 },
+    { 0x00, 0x00, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x3c, 0x3c, 0x66, 0x66, 0xc3 },
+    { 0x00, 0x00, 0xff, 0xc0, 0xc0, 0x60, 0x30, 0x7e, 0x0c, 0x06, 0x03, 0x03, 0xff },
+    { 0x00, 0x00, 0x3c, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x3c },
+    { 0x00, 0x03, 0x03, 0x06, 0x06, 0x0c, 0x0c, 0x18, 0x18, 0x30, 0x30, 0x60, 0x60 },
+    { 0x00, 0x00, 0x3c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x3c },
+    { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc3, 0x66, 0x3c, 0x18 },
+    { 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x18, 0x38, 0x30, 0x70 },
+    { 0x00, 0x00, 0x7f, 0xc3, 0xc3, 0x7f, 0x03, 0xc3, 0x7e, 0x00, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0xfe, 0xc3, 0xc3, 0xc3, 0xc3, 0xfe, 0xc0, 0xc0, 0xc0, 0xc0, 0xc0 },
+    { 0x00, 0x00, 0x7e, 0xc3, 0xc0, 0xc0, 0xc0, 0xc3, 0x7e, 0x00, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0x7f, 0xc3, 0xc3, 0xc3, 0xc3, 0x7f, 0x03, 0x03, 0x03, 0x03, 0x03 },
+    { 0x00, 0x00, 0x7f, 0xc0, 0xc0, 0xfe, 0xc3, 0xc3, 0x7e, 0x00, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0x30, 0x30, 0x30, 0x30, 0x30, 0xfc, 0x30, 0x30, 0x30, 0x33, 0x1e },
+    { 0x7e, 0xc3, 0x03, 0x03, 0x7f, 0xc3, 0xc3, 0xc3, 0x7e, 0x00, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0xc3, 0xc3, 0xc3, 0xc3, 0xc3, 0xc3, 0xfe, 0xc0, 0xc0, 0xc0, 0xc0 },
+    { 0x00, 0x00, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x00, 0x00, 0x18, 0x00 },
+    { 0x38, 0x6c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x00, 0x00, 0x0c, 0x00 },
+    { 0x00, 0x00, 0xc6, 0xcc, 0xf8, 0xf0, 0xd8, 0xcc, 0xc6, 0xc0, 0xc0, 0xc0, 0xc0 },
+    { 0x00, 0x00, 0x7e, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x78 },
+    { 0x00, 0x00, 0xdb, 0xdb, 0xdb, 0xdb, 0xdb, 0xdb, 0xfe, 0x00, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0xc6, 0xc6, 0xc6, 0xc6, 0xc6, 0xc6, 0xfc, 0x00, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0x7c, 0xc6, 0xc6, 0xc6, 0xc6, 0xc6, 0x7c, 0x00, 0x00, 0x00, 0x00 },
+    { 0xc0, 0xc0, 0xc0, 0xfe, 0xc3, 0xc3, 0xc3, 0xc3, 0xfe, 0x00, 0x00, 0x00, 0x00 },
+    { 0x03, 0x03, 0x03, 0x7f, 0xc3, 0xc3, 0xc3, 0xc3, 0x7f, 0x00, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0xc0, 0xc0, 0xc0, 0xc0, 0xc0, 0xe0, 0xfe, 0x00, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0xfe, 0x03, 0x03, 0x7e, 0xc0, 0xc0, 0x7f, 0x00, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0x1c, 0x36, 0x30, 0x30, 0x30, 0x30, 0xfc, 0x30, 0x30, 0x30, 0x00 },
+    { 0x00, 0x00, 0x7e, 0xc6, 0xc6, 0xc6, 0xc6, 0xc6, 0xc6, 0x00, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0x18, 0x3c, 0x3c, 0x66, 0x66, 0xc3, 0xc3, 0x00, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0xc3, 0xe7, 0xff, 0xdb, 0xc3, 0xc3, 0xc3, 0x00, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0xc3, 0x66, 0x3c, 0x18, 0x3c, 0x66, 0xc3, 0x00, 0x00, 0x00, 0x00 },
+    { 0xc0, 0x60, 0x60, 0x30, 0x18, 0x3c, 0x66, 0x66, 0xc3, 0x00, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0xff, 0x60, 0x30, 0x18, 0x0c, 0x06, 0xff, 0x00, 0x00, 0x00, 0x00 },
+    { 0x00, 0x00, 0x0f, 0x18, 0x18, 0x18, 0x38, 0xf0, 0x38, 0x18, 0x18, 0x18, 0x0f },
+    { 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18 },
+    { 0x00, 0x00, 0xf0, 0x18, 0x18, 0x18, 0x1c, 0x0f, 0x1c, 0x18, 0x18, 0x18, 0xf0 },
+    { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x06, 0x8f, 0xf1, 0x60, 0x00, 0x00, 0x00 },
+};
+
 int AurVertexBufferObjectARBAvailable();
 int AurTwoSidedStencilAvailable();
 int usetwosidedshadows;
@@ -299,7 +400,7 @@ bool glExtensionSupported(const char* pszExtension);
 extern int  enablesoftshadows;
 extern int  g_nScreenWidth;
 extern int  g_nScreenHeight;
-extern char s_frameBufferModificationsStarted;
+char s_frameBufferModificationsStarted;
 #if KOTOR1
 bool AurQueryGrassEnabled();
 bool AurQueryShadowsEnabled();
@@ -317,7 +418,7 @@ extern int  ASLGetIPhoneVersion();
 extern int  ASLGetIPadVersion();
 extern float g_fGammaExponent;
 extern bool  gMac_GammaShaderNeedsInit;
-extern unsigned char g_ForceSight;
+extern bool g_ForceSight;
 extern unsigned char g_useDistortionOutput;
 extern bool  g_bLetterBoxMode;
 extern int   g_Letterbox_top;
@@ -337,11 +438,11 @@ float basesize = 64.0f;
 int renderregular = 1;
 
 #if !KOTOR1
-float g_fIosDistortScale   __attribute__((visibility("hidden"))) = 1.9f;
-float g_fIosBloomScaleU    __attribute__((visibility("hidden"))) = 0.75f;
-float g_fIosBloomScaleV    __attribute__((visibility("hidden"))) = 0.8f;
-float g_fIosDistortOffsetU __attribute__((visibility("hidden"))) = 0.5f;
-float g_fIosDistortOffsetV __attribute__((visibility("hidden"))) = 2.4f;
+volatile float g_fIosDistortScale   __attribute__((visibility("hidden"))) = 1.9f;
+volatile float g_fIosBloomScaleU    __attribute__((visibility("hidden"))) = 0.75f;
+volatile float g_fIosBloomScaleV    __attribute__((visibility("hidden"))) = 0.8f;
+volatile float g_fIosDistortOffsetU __attribute__((visibility("hidden"))) = 0.5f;
+volatile float g_fIosDistortOffsetV __attribute__((visibility("hidden"))) = 2.4f;
 #endif
 #if KOTOR1  // K1: file-local and read from memory; nothing writes it, so the bloom term is 0
 static volatile float g_fIosBloomAmount;
@@ -352,11 +453,7 @@ static ImposterTable manRefImposter;
 __attribute__((visibility("hidden"))) ImposterTable manRefImposter;
 #endif
 #if KOTOR1
-float g_afIosPostParams[4] __attribute__((visibility("hidden"))) = { 0.6f, 1.9f, 1.0f, 3.0f };
-#endif
-
-#if KOTOR1
-typedef uint64_t __attribute__((may_alias)) AliasedWord;  // K1 zeroes the pbuffer record's leading 16 bytes as two words
+static volatile float g_afIosPostParams[4] = { 0.6f, 1.9f, 1.0f, 3.0f };
 #endif
 
 static int  s_nSavedFramebuffer;
@@ -1014,20 +1111,22 @@ int GLRender::GetAvailableTextureMemory()
     uint64_t i;
     int nCount = 0;
     cm_nGLCurrentTID[cm_uiCurrentStage] = 0;
-    if (!junk)
     {
         unsigned char aTextureData[256 * 256 * 4];
-        uint64_t i = 0;
-        while (i < 1000)
+        if (!junk)
         {
-            unsigned int nTexture;
-            aTextureData[0] = static_cast<unsigned char>(i);
-            ASLgl::glGenTextures(1, &nTexture);
-            ASLgl::glBindTexture(GL_TEXTURE_2D, nTexture);
-            s_anProbeTextures[i] = nTexture;
-            i++;
-            ASLgl::glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 256, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE,
-                                aTextureData);
+            uint64_t i = 0;
+            while (i < 1000)
+            {
+                unsigned int nTexture;
+                aTextureData[0] = static_cast<unsigned char>(i);
+                ASLgl::glGenTextures(1, &nTexture);
+                ASLgl::glBindTexture(GL_TEXTURE_2D, nTexture);
+                s_anProbeTextures[i] = nTexture;
+                i++;
+                ASLgl::glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 256, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                                    aTextureData);
+            }
         }
     }
     junk = 1;
@@ -1148,20 +1247,9 @@ void GLRender::SetLightmapTexCoordToStage0(unsigned int nStride, int nFlags,
                                            MdlNodeTriMesh* pNode, unsigned int nGeomBase)
 {
     K2_UNUSED(nStride); K2_UNUSED(nFlags); K2_UNUSED(nGate);
-    int bVBO = AurVertexBufferObjectARBAvailable();
-    char* pBuffer = static_cast<char*>(manRef->GetPool(nPool));
-    if (!bVBO)
+    if (AurVertexBufferObjectARBAvailable())
     {
-        pBuffer += nGeomBase;
-        GLRender::ActivateTextureStage(0);
-        ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
-            pBuffer + pNode->m_nTex1Ofs);
-        GLRender::ActivateTextureStage(1);
-        ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
-            pBuffer + pNode->m_nTex0Ofs);
-    }
-    else
-    {
+        char* pBuffer = static_cast<char*>(manRef->GetPool(nPool));
         ASLgl::glBindBufferARB(GL_ARRAY_BUFFER, static_cast<unsigned int>(reinterpret_cast<uintptr_t>(pBuffer)));
         GLRender::ActivateTextureStage(0);
         ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
@@ -1169,8 +1257,20 @@ void GLRender::SetLightmapTexCoordToStage0(unsigned int nStride, int nFlags,
         GLRender::ActivateTextureStage(1);
         ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
             reinterpret_cast<char*>(static_cast<uint64_t>(static_cast<unsigned int>(pNode->m_nTex0Ofs))) + nGeomBase);
+        GLRender::ActivateTextureStage(0);
     }
-    GLRender::ActivateTextureStage(0);
+    else
+    {
+        char* pBuffer = static_cast<char*>(manRef->GetPool(nPool));
+        pBuffer += nGeomBase;
+        GLRender::ActivateTextureStage(0);
+        ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
+            pBuffer + pNode->m_nTex1Ofs);
+        GLRender::ActivateTextureStage(1);
+        ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
+            pBuffer + pNode->m_nTex0Ofs);
+        GLRender::ActivateTextureStage(0);
+    }
 }
 
 // Binds the decal texcoords with the same body, the node's two texcoord sets the other way round.
@@ -1179,20 +1279,9 @@ void GLRender::SetDecalTexCoordToStage0(unsigned int nStride, int nFlags,
                                         MdlNodeTriMesh* pNode, unsigned int nGeomBase)
 {
     K2_UNUSED(nStride); K2_UNUSED(nFlags); K2_UNUSED(nGate);
-    int bVBO = AurVertexBufferObjectARBAvailable();
-    char* pBuffer = static_cast<char*>(manRef->GetPool(nPool));
-    if (!bVBO)
+    if (AurVertexBufferObjectARBAvailable())
     {
-        pBuffer += nGeomBase;
-        GLRender::ActivateTextureStage(0);
-        ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
-            pBuffer + pNode->m_nTex0Ofs);
-        GLRender::ActivateTextureStage(1);
-        ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
-            pBuffer + pNode->m_nTex1Ofs);
-    }
-    else
-    {
+        char* pBuffer = static_cast<char*>(manRef->GetPool(nPool));
         ASLgl::glBindBufferARB(GL_ARRAY_BUFFER, static_cast<unsigned int>(reinterpret_cast<uintptr_t>(pBuffer)));
         GLRender::ActivateTextureStage(0);
         ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
@@ -1200,8 +1289,20 @@ void GLRender::SetDecalTexCoordToStage0(unsigned int nStride, int nFlags,
         GLRender::ActivateTextureStage(1);
         ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
             reinterpret_cast<char*>(static_cast<uint64_t>(static_cast<unsigned int>(pNode->m_nTex1Ofs))) + nGeomBase);
+        GLRender::ActivateTextureStage(0);
     }
-    GLRender::ActivateTextureStage(0);
+    else
+    {
+        char* pBuffer = static_cast<char*>(manRef->GetPool(nPool));
+        pBuffer += nGeomBase;
+        GLRender::ActivateTextureStage(0);
+        ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
+            pBuffer + pNode->m_nTex0Ofs);
+        GLRender::ActivateTextureStage(1);
+        ASLgl::glTexCoordPointer(2, GL_FLOAT, pNode->m_nVertexStride,
+            pBuffer + pNode->m_nTex1Ofs);
+        GLRender::ActivateTextureStage(0);
+    }
 }
 
 void GLRender::DrawElementStreamQuads(Aurora::AuroraPrimitiveTypes eType, unsigned int nCount,
@@ -1305,6 +1406,7 @@ void GLRender::FrameBufferModificationPixelShadersATI(unsigned int nMode, unsign
         ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP);
         ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         ASLgl::glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        ASLgl::glActiveTextureARB(GL_TEXTURE0);
         break;
     case kFBShaderOff:
         ASLgl::glActiveTextureARB(GL_TEXTURE0);
@@ -1329,6 +1431,7 @@ void GLRender::FrameBufferModificationPixelShadersATI(unsigned int nMode, unsign
         ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
         ASLgl::glBindTexture(GL_TEXTURE_1D, 0);
         ASLgl::glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+        ASLgl::glActiveTextureARB(GL_TEXTURE0);
         break;
     case kFBShaderDreamDistort:
         ASLgl::glActiveTextureARB(GL_TEXTURE0);
@@ -1337,12 +1440,10 @@ void GLRender::FrameBufferModificationPixelShadersATI(unsigned int nMode, unsign
         ASLgl::glActiveTextureARB(GL_TEXTURE2);
         ASLgl::glActiveTextureARB(GL_TEXTURE3);
         ASLgl::glEnable(GL_TEXTURE_2D);
-        return;
+        break;
     default:
-        return;
+        break;
     }
-
-    ASLgl::glActiveTextureARB(GL_TEXTURE0);
 #endif
 }
 
@@ -1534,46 +1635,22 @@ void GLRender::FrameBufferModificationPixelShadersARB(unsigned int nMode, unsign
         ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 2, afBlue);
         break;
     }
-    case kFBShaderOff:
-        ASLgl::glDisable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glActiveTextureARB(GL_TEXTURE0);
-        ASLgl::glDisable(GL_TEXTURE_2D);
-        ASLgl::glDisable(GL_TEXTURE_RECTANGLE);
-        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
-        ASLgl::glActiveTextureARB(GL_TEXTURE1);
-        ASLgl::glDisable(GL_TEXTURE_1D);
-        ASLgl::glDisable(GL_TEXTURE_2D);
-        ASLgl::glDisable(GL_TEXTURE_RECTANGLE);
-        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
-        ASLgl::glBindTexture(GL_TEXTURE_1D, 0);
-        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
-        ASLgl::glBindTexture(GL_TEXTURE_RECTANGLE, 0);
-        ASLgl::glActiveTextureARB(GL_TEXTURE2);
-        ASLgl::glDisable(GL_TEXTURE_2D);
-        ASLgl::glDisable(GL_TEXTURE_1D);
-        ASLgl::glDisable(GL_TEXTURE_RECTANGLE);
-        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
-        ASLgl::glBindTexture(GL_TEXTURE_1D, 0);
-        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
-        ASLgl::glBindTexture(GL_TEXTURE_RECTANGLE, 0);
-        ASLgl::glActiveTextureARB(GL_TEXTURE3);
-        ASLgl::glDisable(GL_TEXTURE_2D);
-        ASLgl::glDisable(GL_TEXTURE_1D);
-        ASLgl::glDisable(GL_TEXTURE_RECTANGLE);
-        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
-        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
-        ASLgl::glBindTexture(GL_TEXTURE_1D, 0);
-        ASLgl::glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
-        ASLgl::glBindTexture(GL_TEXTURE_RECTANGLE, 0);
-        ASLgl::glActiveTextureARB(GL_TEXTURE0);
-        break;
-    case kFBShaderDecal:
+    case kFBShaderAccumulationBlur:
         ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nDecalShaderARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nAccumulationBlurShaderARB);
         break;
-    case kFBShaderDecal4:
+    case kFBShaderDreamDistort:
         ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_n4DecalShaderARB);
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 7, s_afDreamDistortParam);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nDreamDistortShaderARB);
+        break;
+    case kFBShaderForceDistortion:
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nForceDistortionShaderARB);
+        break;
+    case kFBShaderFilmNoise:
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nFilmNoiseShaderARB);
         break;
     case kFBShaderSaturation:
         ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 3, s_afSaturationBasisR);
@@ -1581,31 +1658,6 @@ void GLRender::FrameBufferModificationPixelShadersARB(unsigned int nMode, unsign
         ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 5, s_afSaturationBasisB);
         ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nSaturationShaderARB);
-        break;
-    case kFBShaderFilmNoise:
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nFilmNoiseShaderARB);
-        break;
-    case kFBShaderForceDistortion:
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nForceDistortionShaderARB);
-        break;
-    case kFBShaderAccumulationBlur:
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nAccumulationBlurShaderARB);
-        break;
-    case kFBShaderSoftShadow:
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nSoftShadowShaderARB);
-        break;
-    case kFBShaderDreamDistort:
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 7, s_afDreamDistortParam);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nDreamDistortShaderARB);
-        break;
-    case kFBShaderDecalRect:
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nDecalShaderRectARB);
         break;
     case kFBShaderFlare:
         ASLgl::glActiveTextureARB(GL_TEXTURE0);
@@ -1640,12 +1692,58 @@ void GLRender::FrameBufferModificationPixelShadersARB(unsigned int nMode, unsign
         ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, s_afOverbrightenBasisG);
         ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 2, s_afOverbrightenBasisB);
         break;
+    case kFBShaderDecal:
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nDecalShaderARB);
+        break;
+    case kFBShaderDecalRect:
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nDecalShaderRectARB);
+        break;
+    case kFBShaderSoftShadow:
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nSoftShadowShaderARB);
+        break;
+    case kFBShaderDecal4:
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_n4DecalShaderARB);
+        break;
+    case kFBShaderOff:
+        ASLgl::glDisable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glActiveTextureARB(GL_TEXTURE0);
+        ASLgl::glDisable(GL_TEXTURE_2D);
+        ASLgl::glDisable(GL_TEXTURE_RECTANGLE);
+        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
+        ASLgl::glActiveTextureARB(GL_TEXTURE1);
+        ASLgl::glDisable(GL_TEXTURE_1D);
+        ASLgl::glDisable(GL_TEXTURE_2D);
+        ASLgl::glDisable(GL_TEXTURE_RECTANGLE);
+        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
+        ASLgl::glBindTexture(GL_TEXTURE_1D, 0);
+        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
+        ASLgl::glBindTexture(GL_TEXTURE_RECTANGLE, 0);
+        ASLgl::glActiveTextureARB(GL_TEXTURE2);
+        ASLgl::glDisable(GL_TEXTURE_2D);
+        ASLgl::glDisable(GL_TEXTURE_1D);
+        ASLgl::glDisable(GL_TEXTURE_RECTANGLE);
+        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
+        ASLgl::glBindTexture(GL_TEXTURE_1D, 0);
+        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
+        ASLgl::glBindTexture(GL_TEXTURE_RECTANGLE, 0);
+        ASLgl::glActiveTextureARB(GL_TEXTURE3);
+        ASLgl::glDisable(GL_TEXTURE_2D);
+        ASLgl::glDisable(GL_TEXTURE_1D);
+        ASLgl::glDisable(GL_TEXTURE_RECTANGLE);
+        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
+        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
+        ASLgl::glBindTexture(GL_TEXTURE_1D, 0);
+        ASLgl::glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+        ASLgl::glBindTexture(GL_TEXTURE_RECTANGLE, 0);
+        ASLgl::glActiveTextureARB(GL_TEXTURE0);
+        break;
     }
 #endif
 }
-
-void GLRender::FrameBufferModificationPixelShaders(unsigned int a, unsigned int b, unsigned int c,
-                                                   unsigned int d, unsigned int e) { K2_UNUSED(a); K2_UNUSED(b); K2_UNUSED(c); K2_UNUSED(d); K2_UNUSED(e); }
 
 void GLRender::InitializeImageSpaceSoftShadows()
 {
@@ -1856,13 +1954,32 @@ void GLRender::DisableDreamDistortion()
 
 void GLRender::EnableFury(short nLevel)
 {
-    unsigned short nCur = nLevel;
-    if (nLevel <= 0)
-        nCur = 0;
-    else if (nLevel >= 3)
-        nCur = 3;
+    if (nLevel > 3)
+        nLevel = 3;
+    if (nLevel < 0)
+        nLevel = 0;
 
-    if (nLevel < 1)
+    if (nLevel != 0)
+    {
+        if (m_FuryLevel != nLevel)
+        {
+            if (m_pFuryTexture)
+            {
+                cm_nGLCurrentTID[3] = 0;
+                AurTextureRelease(m_pFuryTexture);
+            }
+            char* pszName;
+            if (nLevel == 3)
+                pszName = const_cast<char*>("fx_Fury03");
+            else if (nLevel == 2)
+                pszName = const_cast<char*>("fx_Fury02");
+            else
+                pszName = const_cast<char*>("fx_Fury01");
+            m_pFuryTexture = AurTextureGetReference(pszName, 0);
+            m_FuryLevel = nLevel;
+        }
+    }
+    else
     {
         if (m_pFuryTexture)
         {
@@ -1873,26 +1990,7 @@ void GLRender::EnableFury(short nLevel)
             m_pFuryTexture = 0;
         }
         m_FuryLevel = 0;
-        return;
     }
-
-    if (m_FuryLevel == nCur)
-        return;
-
-    if (m_pFuryTexture)
-    {
-        cm_nGLCurrentTID[3] = 0;
-        AurTextureRelease(m_pFuryTexture);
-    }
-    char* pszName;
-    if (nCur == 3)
-        pszName = const_cast<char*>("fx_Fury03");
-    else if (nCur == 2)
-        pszName = const_cast<char*>("fx_Fury02");
-    else
-        pszName = const_cast<char*>("fx_Fury01");
-    m_pFuryTexture = AurTextureGetReference(pszName, 0);
-    m_FuryLevel = nCur;
 }
 
 
@@ -1931,6 +2029,16 @@ int  AurATIFrameBufferModificationsAvailable();
 void AurGetVertexProgramARBError(char* pszText);
 int doframebuffer = 1;
 float aquadraticterm = 0.5f;
+
+#if !KOTOR1
+// One step of the overbrighten ramps: quadratic below the midpoint, a square root above it.
+static float OverbrightenIntensity(float f)
+{
+    if (f < 0.5f)
+        return aquadraticterm * 4.0f * f * f;
+    return sqrtf((f - 0.5f) * 0.5f) + 0.5f;
+}
+#endif
 
 // Sets up the non-ARB framebuffer path: six downsampling pbuffers, three ramps and the distortion program.
 void GLRender::InitializeFrameBufferModifications()
@@ -2023,14 +2131,14 @@ void GLRender::InitializeFrameBufferModifications()
         ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
-        cm_bPBuffersAllocated = true;
-        for (i = 0; i < 6; i++)
+        for (int nLevel = 0; nLevel < 6; nLevel++)
         {
-            cm_hConvolutionPBuffer[i] = 0;
-            cm_hConvolutionHDC[i] = 0;
-            cm_hConvolutionHGLRC[i] = 0;
-            cm_nConvolutionRenderTexture[i] = 0;
+            cm_hConvolutionPBuffer[nLevel] = 0;
+            cm_hConvolutionHDC[nLevel] = 0;
+            cm_hConvolutionHGLRC[nLevel] = 0;
+            cm_nConvolutionRenderTexture[nLevel] = 0;
         }
+        cm_bPBuffersAllocated = true;
 
         cm_hConvolutionPBuffer[0] = static_cast<HPBUFFERARB__*>(CreatePBuffer(64, 64));
         cm_hConvolutionHDC[0] = static_cast<HDC__*>(wglGetPBufferDCARB(cm_hConvolutionPBuffer[0]));
@@ -2131,21 +2239,20 @@ void GLRender::InitializeFrameBufferModifications()
         ASLgl::glDisable(GL_VERTEX_PROGRAM_ARB);
         AurGetVertexProgramARBError(szForceDistortProg);
 
-        float fQuadraticTerm = aquadraticterm * 4.0f;
         for (i = 0; i < 256; i++)
         {
             float f = static_cast<float>(i) / 255.0f;
-            anRedOverbrighten[i] = (static_cast<unsigned int>((f < 0.5f ? f * f * fQuadraticTerm : sqrtf((f - 0.5f) * 0.5f) + 0.5f) * 255.0f));
+            anRedOverbrighten[i] = (static_cast<unsigned int>(OverbrightenIntensity(f) * 255.0f));
         }
         for (i = 0; i < 256; i++)
         {
             float f = static_cast<float>(i) / 255.0f;
-            anGreenOverbrighten[i] = (static_cast<unsigned int>((f < 0.5f ? f * f * fQuadraticTerm : sqrtf((f - 0.5f) * 0.5f) + 0.5f) * 255.0f) << 8);
+            anGreenOverbrighten[i] = (static_cast<unsigned int>(OverbrightenIntensity(f) * 255.0f) << 8);
         }
         for (i = 0; i < 256; i++)
         {
             float f = static_cast<float>(i) / 255.0f;
-            anBlueOverbrighten[i] = (static_cast<unsigned int>((f < 0.5f ? f * f * fQuadraticTerm : sqrtf((f - 0.5f) * 0.5f) + 0.5f) * 255.0f) << 16);
+            anBlueOverbrighten[i] = (static_cast<unsigned int>(OverbrightenIntensity(f) * 255.0f) << 16);
         }
 
         ASLgl::glGenTextures(1, &cm_nOverbrightenRed);
@@ -2220,14 +2327,14 @@ void GLRender::InitializeFrameBufferModifications()
 
         void* hDC = m_hDC;
         void* hGLRC = m_hGLRC;
-        cm_bPBuffersAllocated = true;
-        for (i = 0; i < 6; i++)
+        for (int nLevel = 0; nLevel < 6; nLevel++)
         {
-            cm_hConvolutionPBuffer[i] = 0;
-            cm_hConvolutionHDC[i] = 0;
-            cm_hConvolutionHGLRC[i] = 0;
-            cm_nConvolutionRenderTexture[i] = 0;
+            cm_hConvolutionPBuffer[nLevel] = 0;
+            cm_hConvolutionHDC[nLevel] = 0;
+            cm_hConvolutionHGLRC[nLevel] = 0;
+            cm_nConvolutionRenderTexture[nLevel] = 0;
         }
+        cm_bPBuffersAllocated = true;
 
         cm_hConvolutionPBuffer[0] = static_cast<HPBUFFERARB__*>(CreatePBuffer(64, 64));
         cm_hConvolutionHDC[0] = static_cast<HDC__*>(wglGetPBufferDCARB(cm_hConvolutionPBuffer[0]));
@@ -2321,21 +2428,20 @@ void GLRender::InitializeFrameBufferModifications()
         ASLgl::glDisable(GL_VERTEX_PROGRAM_ARB);
         AurGetVertexProgramARBError(szForceDistortProg);
 
-        float fQuadraticTerm = aquadraticterm * 4.0f;
         for (i = 0; i < 256; i++)
         {
             float f = static_cast<float>(i) / 255.0f;
-            anRedOverbrighten[i] = (static_cast<unsigned int>((f < 0.5f ? f * f * fQuadraticTerm : sqrtf((f - 0.5f) * 0.5f) + 0.5f) * 255.0f));
+            anRedOverbrighten[i] = (static_cast<unsigned int>(OverbrightenIntensity(f) * 255.0f));
         }
         for (i = 0; i < 256; i++)
         {
             float f = static_cast<float>(i) / 255.0f;
-            anGreenOverbrighten[i] = (static_cast<unsigned int>((f < 0.5f ? f * f * fQuadraticTerm : sqrtf((f - 0.5f) * 0.5f) + 0.5f) * 255.0f) << 8);
+            anGreenOverbrighten[i] = (static_cast<unsigned int>(OverbrightenIntensity(f) * 255.0f) << 8);
         }
         for (i = 0; i < 256; i++)
         {
             float f = static_cast<float>(i) / 255.0f;
-            anBlueOverbrighten[i] = (static_cast<unsigned int>((f < 0.5f ? f * f * fQuadraticTerm : sqrtf((f - 0.5f) * 0.5f) + 0.5f) * 255.0f) << 16);
+            anBlueOverbrighten[i] = (static_cast<unsigned int>(OverbrightenIntensity(f) * 255.0f) << 16);
         }
 
         ASLgl::glGenTextures(1, &cm_nOverbrightenRed);
@@ -2517,10 +2623,7 @@ void* GLRender::CreatePBufferRectangle(int nWidth, int nHeight)
 void* GLRender::CreatePBuffer(int nWidth, int nHeight)
 {
 #if KOTOR1 // K1: an OES framebuffer with an RGBA texture and a 24-bit depth renderbuffer
-    PBUFFERARB* pPBuffer = new PBUFFERARB;
-    AliasedWord* pZero = reinterpret_cast<AliasedWord*>(pPBuffer);
-    pZero[0] = 0;  // raw-offset: the leading 16 bytes are zeroed as two words
-    pZero[1] = 0;
+    PBUFFERARB* pPBuffer = new PBUFFERARB();
     pPBuffer->m_nWidth = nWidth;
     pPBuffer->m_nHeight = nHeight;
     ASLgl::glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT, &s_nSavedFramebuffer);
@@ -2570,7 +2673,7 @@ void GLRender::SetViewTransform(Vector& vPosition, Quaternion& qRotation)
 {
     GLRender::SetMatrixMode(Aurora::kMatrixModelView);
     ASLgl::glLoadIdentity();
-    GLRender::SetMatrixMode(Aurora::kMatrixModelView);
+    GLRender::SetMatrixMode(Aurora::kMatrixModelView2);
     if (multmatrix)
     {
         float aMatrix[16];
@@ -2937,401 +3040,6 @@ void GLRender::EnableCombiners(int nShaderID, CAurTexture* pTex0, CAurTexture* p
 #if !KOTOR1 // K1: an empty body
     switch (nShaderID)
     {
-    case kPSNoiseEMSubtract:
-    case kPSNoiseEMAdd:
-    case kPSNoiseEMMultiply:
-    case kPSDesatNoiseEMSubtract:
-    case kPSDesatNoiseEMAdd:
-    case kPSDesatNoiseEMMultiply:
-    case kPSIllumNoiseEMAdd:
-    case kPSIllumNoiseEMMultiply:
-    case kPSIllumDesatNoiseEMSubtract:
-    case kPSIllumDesatNoiseEMAdd:
-    case kPSIllumDesatNoiseEMMultiply:
-    {
-        if (!pTex2)
-            return;
-        envmapon = 1;
-        tex1on = 1;
-        GLRender::SetActiveTexture(0);
-        pTex0->Bind();
-        GLRender::SetActiveTexture(1);
-        pTex1->Bind();
-        unsigned int nEnable0;
-        unsigned int nEnable1;
-        if (!pTex1->IsCubeMap())
-        {
-            ASLgl::glEnable(GL_TEXTURE_2D);
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            nEnable0 = GL_TEXTURE_GEN_S;
-            nEnable1 = GL_TEXTURE_GEN_T;
-        }
-        else
-        {
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glEnable(GL_TEXTURE_GEN_S);
-            nEnable0 = GL_TEXTURE_GEN_T;
-            nEnable1 = GL_TEXTURE_GEN_R;
-        }
-        ASLgl::glEnable(nEnable0);
-        ASLgl::glEnable(nEnable1);
-        GLRender::SetActiveTexture(2);
-        ASLgl::glEnable(GL_TEXTURE_3D);
-        pTex2->Bind();
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        break;
-    }
-
-    case kPSNoiseAdd:
-    case kPSNoiseMultiply:
-    case kPSDesatNoiseAdd:
-    case kPSDesatNoiseMultiply:
-    case kPSIllumNoiseAdd:
-    case kPSIllumNoiseMultiply:
-    case kPSIllumDesatNoiseAdd:
-    case kPSIllumDesatNoiseMultiply:
-        if (!pTex1)
-            return;
-        GLRender::SetActiveTexture(0);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        GLRender::SetActiveTexture(1);
-        ASLgl::glEnable(GL_TEXTURE_3D);
-        pTex1->Bind();
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        break;
-
-    case kPSNoiseEMLMSubtract:
-    case kPSNoiseEMLMAdd:
-    case kPSNoiseEMLMMultiply:
-    case kPSDesatNoiseEMLMSubtract:
-    case kPSDesatNoiseEMLMAdd:
-    case kPSDesatNoiseEMLMMultiply:
-    {
-        envmapon = 1;
-        tex1on = 1;
-        GLRender::SetActiveTexture(0);
-        pTex0->Bind();
-        GLRender::SetActiveTexture(2);
-        pTex2->Bind();
-        unsigned int nEnable0;
-        unsigned int nEnable1;
-        if (!pTex2->IsCubeMap())
-        {
-            ASLgl::glEnable(GL_TEXTURE_2D);
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            nEnable0 = GL_TEXTURE_GEN_S;
-            nEnable1 = GL_TEXTURE_GEN_T;
-        }
-        else
-        {
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glEnable(GL_TEXTURE_GEN_S);
-            nEnable0 = GL_TEXTURE_GEN_T;
-            nEnable1 = GL_TEXTURE_GEN_R;
-        }
-        ASLgl::glEnable(nEnable0);
-        ASLgl::glEnable(nEnable1);
-        GLRender::SetActiveTexture(1);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        pTex1->Bind();
-        GLRender::SetActiveTexture(3);
-        ASLgl::glEnable(GL_TEXTURE_3D);
-        pTex3->Bind();
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        break;
-    }
-
-    case kPSNoiseLMSubtract:
-    case kPSNoiseLMAdd:
-    case kPSNoiseLMMultiply:
-    case kPSDesatNoiseLMSubtract:
-    case kPSDesatNoiseLMAdd:
-    case kPSDesatNoiseLMMultiply:
-        if (!pTex2)
-            return;
-        GLRender::SetActiveTexture(0);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        pTex0->Bind();
-        GLRender::SetActiveTexture(1);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        pTex1->Bind();
-        tex1on = 1;
-        GLRender::SetActiveTexture(2);
-        ASLgl::glEnable(GL_TEXTURE_3D);
-        pTex2->Bind();
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        break;
-
-    case kPSDesatEM:
-    case kPSIllumEM:
-    case kPSIllumDesatEM:
-    case kPSIllumDesatEMLM:
-    {
-        envmapon = 1;
-        tex1on = 1;
-        GLRender::SetActiveTexture(0);
-        pTex0->Bind();
-        GLRender::SetActiveTexture(1);
-        pTex1->Bind();
-        if (!pTex1->IsCubeMap())
-        {
-            ASLgl::glEnable(GL_TEXTURE_2D);
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glEnable(GL_TEXTURE_GEN_S);
-            ASLgl::glEnable(GL_TEXTURE_GEN_T);
-        }
-        else
-        {
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glEnable(GL_TEXTURE_GEN_S);
-            ASLgl::glEnable(GL_TEXTURE_GEN_T);
-            ASLgl::glEnable(GL_TEXTURE_GEN_R);
-        }
-        break;
-    }
-
-    case kPSNoiseSubtract:
-    case kPSDesatNoiseSubtract:
-    case kPSIllumNoiseSubtract:
-    case kPSIllumDesatNoiseSubtract:
-        if (!pTex1)
-            return;
-        GLRender::SetActiveTexture(0);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        pTex0->Bind();
-        GLRender::SetActiveTexture(1);
-        ASLgl::glEnable(GL_TEXTURE_3D);
-        pTex1->Bind();
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        break;
-
-    case kPSFGlowBumpmap:
-    case kPSDesatBumpmap:
-    case kPSIllumDesatBumpmap:
-        tex1on = 1;
-        ASLgl::glDisable(GL_LIGHTING);
-        GLRender::SetActiveTexture(0);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        pTex0->Bind();
-        GLRender::SetActiveTexture(1);
-        ASLgl::glEnable(GL_TEXTURE_CUBE_MAP);
-        pTex1->Bind();
-        GLRender::SetActiveTexture(2);
-        ASLgl::glEnable(GL_TEXTURE_CUBE_MAP);
-        pTex2->Bind();
-        GLRender::SetActiveTexture(3);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        pTex3->Bind();
-        break;
-
-    case kPSFGlowBumpyShiny:
-    case kPSDesatBumpyShiny:
-    case kPSIllumDesatBumpyShiny:
-        MakeLookUpTexture(5.0f);
-        break;
-
-    case kPSIllumNoiseEMLMSubtract:
-    case kPSIllumNoiseEMLMAdd:
-    case kPSIllumNoiseEMLMMultiply:
-    {
-        if (!pTex2)
-            return;
-        envmapon = 1;
-        tex1on = 1;
-        GLRender::SetActiveTexture(0);
-        pTex0->Bind();
-        GLRender::SetActiveTexture(1);
-        pTex2->Bind();
-        unsigned int nEnable0;
-        unsigned int nEnable1;
-        if (!pTex1->IsCubeMap())
-        {
-            ASLgl::glEnable(GL_TEXTURE_2D);
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            nEnable0 = GL_TEXTURE_GEN_S;
-            nEnable1 = GL_TEXTURE_GEN_T;
-        }
-        else
-        {
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glEnable(GL_TEXTURE_GEN_S);
-            nEnable0 = GL_TEXTURE_GEN_T;
-            nEnable1 = GL_TEXTURE_GEN_R;
-        }
-        ASLgl::glEnable(nEnable0);
-        ASLgl::glEnable(nEnable1);
-        GLRender::SetActiveTexture(2);
-        ASLgl::glEnable(GL_TEXTURE_3D);
-        pTex3->Bind();
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        break;
-    }
-
-    case kPSIllumNoiseLMAdd:
-    case kPSIllumNoiseLMMultiply:
-    case kPSIllumDesatNoiseLMAdd:
-        if (!pTex2)
-            return;
-        GLRender::SetActiveTexture(0);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        GLRender::SetActiveTexture(1);
-        ASLgl::glEnable(GL_TEXTURE_3D);
-        pTex2->Bind();
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        break;
-
-    case kPSIllumDesatNoiseEMLMSubtract:
-    case kPSIllumDesatNoiseEMLMAdd:
-    case kPSIllumDesatNoiseEMLMMultiply:
-    {
-        if (!pTex2)
-            return;
-        envmapon = 1;
-        tex1on = 1;
-        GLRender::SetActiveTexture(0);
-        pTex0->Bind();
-        GLRender::SetActiveTexture(1);
-        pTex2->Bind();
-        unsigned int nEnable0;
-        unsigned int nEnable1;
-        if (!pTex2->IsCubeMap())
-        {
-            ASLgl::glEnable(GL_TEXTURE_2D);
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            nEnable0 = GL_TEXTURE_GEN_S;
-            nEnable1 = GL_TEXTURE_GEN_T;
-        }
-        else
-        {
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glEnable(GL_TEXTURE_GEN_S);
-            nEnable0 = GL_TEXTURE_GEN_T;
-            nEnable1 = GL_TEXTURE_GEN_R;
-        }
-        ASLgl::glEnable(nEnable0);
-        ASLgl::glEnable(nEnable1);
-        GLRender::SetActiveTexture(2);
-        ASLgl::glEnable(GL_TEXTURE_3D);
-        pTex3->Bind();
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        break;
-    }
-    case kPSFGlowLM:
-    case kPSDesatLM:
-        GLRender::SetActiveTexture(0);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        pTex0->Bind();
-        GLRender::SetActiveTexture(1);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        pTex1->Bind();
-        tex1on = 1;
-        break;
-
-    case kPSFGlowEMLM:
-    case kPSDesatEMLM:
-    {
-        envmapon = 1;
-        tex1on = 1;
-        GLRender::SetActiveTexture(0);
-        pTex0->Bind();
-        GLRender::SetActiveTexture(2);
-        pTex2->Bind();
-        unsigned int nEnable0;
-        unsigned int nEnable1;
-        if (!pTex2->IsCubeMap())
-        {
-            ASLgl::glEnable(GL_TEXTURE_2D);
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            nEnable0 = GL_TEXTURE_GEN_S;
-            nEnable1 = GL_TEXTURE_GEN_T;
-        }
-        else
-        {
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glEnable(GL_TEXTURE_GEN_S);
-            nEnable0 = GL_TEXTURE_GEN_T;
-            nEnable1 = GL_TEXTURE_GEN_R;
-        }
-        ASLgl::glEnable(nEnable0);
-        ASLgl::glEnable(nEnable1);
-        GLRender::SetActiveTexture(1);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        pTex1->Bind();
-        break;
-    }
-
-    case kPSHolo:
-    case kPSHoloDesat:
-        GLRender::SetActiveTexture(1);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        m_pHologramFilterTexture->Bind();
-        break;
-
-    case kPSIllumNoiseLMSubtract:
-    case kPSIllumDesatNoiseLMSubtract:
-        if (!pTex2)
-            return;
-        GLRender::SetActiveTexture(0);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        pTex0->Bind();
-        GLRender::SetActiveTexture(1);
-        ASLgl::glEnable(GL_TEXTURE_3D);
-        pTex2->Bind();
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        break;
-
     case kPSNone:
         DisableCombiners(pTex0);
         ASLgl::glEnable(GL_LIGHTING);
@@ -3350,21 +3058,20 @@ void GLRender::EnableCombiners(int nShaderID, CAurTexture* pTex0, CAurTexture* p
         cm_nGLCurrentTID[3] = 0;
         break;
 
-    case kPSLightmapBumpSpecular2:
-        tex1on = 1;
-        ASLgl::glDisable(GL_LIGHTING);
-        GLRender::SetActiveTexture(0);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        pTex0->Bind();
+    case kPSEnvMapLightmapOff:
         GLRender::SetActiveTexture(1);
-        ASLgl::glEnable(GL_TEXTURE_CUBE_MAP);
-        pTex1->Bind();
+        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
+        ASLgl::glDisable(GL_TEXTURE_2D);
+        cm_nGLCurrentTID[cm_uiCurrentStage] = 0;
         GLRender::SetActiveTexture(2);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        pTex2->Bind();
-        GLRender::SetActiveTexture(3);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        pTex3->Bind();
+        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
+        ASLgl::glDisable(GL_TEXTURE_2D);
+        cm_nGLCurrentTID[cm_uiCurrentStage] = 0;
+        ASLgl::glDisable(GL_TEXTURE_GEN_S);
+        ASLgl::glDisable(GL_TEXTURE_GEN_T);
+        ASLgl::glDisable(GL_TEXTURE_GEN_R);
+        DisableCombiners(pTex0);
+        GLRender::SetActiveTexture(0);
         break;
 
     case kPSBumpmapOff:
@@ -3398,15 +3105,17 @@ void GLRender::EnableCombiners(int nShaderID, CAurTexture* pTex0, CAurTexture* p
             ASLgl::glBindTexture(GL_TEXTURE_3D, 0);
             cm_nGLCurrentTID[cm_uiCurrentStage] = 0;
             ASLgl::glDisable(GL_TEXTURE_2D);
-            if (envmapon)
+            if (envmapon != 0)
+            {
                 ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
+            }
         }
         GLRender::SetActiveTexture(1);
         ASLgl::glDisable(GL_TEXTURE_2D);
         ASLgl::glDisable(GL_TEXTURE_3D);
         ASLgl::glBindTexture(GL_TEXTURE_3D, 0);
         cm_nGLCurrentTID[cm_uiCurrentStage] = 0;
-        if (envmapon)
+        if (envmapon != 0)
         {
             ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
             ASLgl::glDisable(GL_TEXTURE_GEN_S);
@@ -3418,43 +3127,253 @@ void GLRender::EnableCombiners(int nShaderID, CAurTexture* pTex0, CAurTexture* p
         DisableCombiners(pTex0);
         break;
 
-    case kPSEnvMapLightmapOff:
-        GLRender::SetActiveTexture(1);
-        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
-        ASLgl::glDisable(GL_TEXTURE_2D);
-        cm_nGLCurrentTID[cm_uiCurrentStage] = 0;
-        GLRender::SetActiveTexture(2);
-        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
-        ASLgl::glDisable(GL_TEXTURE_2D);
-        cm_nGLCurrentTID[cm_uiCurrentStage] = 0;
-        ASLgl::glDisable(GL_TEXTURE_GEN_S);
-        ASLgl::glDisable(GL_TEXTURE_GEN_T);
-        ASLgl::glDisable(GL_TEXTURE_GEN_R);
-        DisableCombiners(pTex0);
+    case kPSLightmapBumpSpecular2:
+        tex1on = 1;
+        ASLgl::glDisable(GL_LIGHTING);
         GLRender::SetActiveTexture(0);
-        break;
-
-    case kPSFGlow:
-        ASLgl::glActiveTextureARB(GL_TEXTURE0);
         ASLgl::glEnable(GL_TEXTURE_2D);
-        break;
-
-    case kPSFGlowEM:
-    {
-        envmapon = 1;
-        GLRender::SetActiveTexture(0);
         pTex0->Bind();
         GLRender::SetActiveTexture(1);
+        ASLgl::glEnable(GL_TEXTURE_CUBE_MAP);
         pTex1->Bind();
-        if (!pTex1->IsCubeMap())
+        GLRender::SetActiveTexture(2);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex2->Bind();
+        GLRender::SetActiveTexture(3);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex3->Bind();
+        break;
+
+    case kPSNoiseSubtract:
+        if (pTex1 != 0)
         {
+            GLRender::SetActiveTexture(0);
             ASLgl::glEnable(GL_TEXTURE_2D);
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glEnable(GL_TEXTURE_GEN_S);
-            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex1->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         }
-        else
+        break;
+
+    case kPSNoiseAdd:
+        if (pTex1 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex1->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSNoiseMultiply:
+        if (pTex1 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex1->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSNoiseEMSubtract:
+        if (pTex2 != 0)
+        {
+            envmapon = 1;
+            tex1on = 1;
+            GLRender::SetActiveTexture(0);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            pTex1->Bind();
+            if (pTex1->IsCubeMap())
+            {
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+                ASLgl::glEnable(GL_TEXTURE_GEN_R);
+            }
+            else
+            {
+                ASLgl::glEnable(GL_TEXTURE_2D);
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            }
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSNoiseEMAdd:
+        if (pTex2 != 0)
+        {
+            envmapon = 1;
+            tex1on = 1;
+            GLRender::SetActiveTexture(0);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            pTex1->Bind();
+            if (pTex1->IsCubeMap())
+            {
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+                ASLgl::glEnable(GL_TEXTURE_GEN_R);
+            }
+            else
+            {
+                ASLgl::glEnable(GL_TEXTURE_2D);
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            }
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSNoiseEMMultiply:
+        if (pTex2 != 0)
+        {
+            envmapon = 1;
+            tex1on = 1;
+            GLRender::SetActiveTexture(0);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            pTex1->Bind();
+            if (pTex1->IsCubeMap())
+            {
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+                ASLgl::glEnable(GL_TEXTURE_GEN_R);
+            }
+            else
+            {
+                ASLgl::glEnable(GL_TEXTURE_2D);
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            }
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSNoiseLMSubtract:
+        if (pTex2 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            pTex1->Bind();
+            tex1on = 1;
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSNoiseLMAdd:
+        if (pTex2 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            pTex1->Bind();
+            tex1on = 1;
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSNoiseLMMultiply:
+        if (pTex2 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            pTex1->Bind();
+            tex1on = 1;
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSNoiseEMLMSubtract:
+        envmapon = 1;
+        tex1on = 1;
+        GLRender::SetActiveTexture(0);
+        pTex0->Bind();
+        GLRender::SetActiveTexture(2);
+        pTex2->Bind();
+        if (pTex2->IsCubeMap())
         {
             ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
             ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
@@ -3463,11 +3382,624 @@ void GLRender::EnableCombiners(int nShaderID, CAurTexture* pTex0, CAurTexture* p
             ASLgl::glEnable(GL_TEXTURE_GEN_T);
             ASLgl::glEnable(GL_TEXTURE_GEN_R);
         }
+        else
+        {
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+        }
+        GLRender::SetActiveTexture(1);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex1->Bind();
+        GLRender::SetActiveTexture(3);
+        ASLgl::glEnable(GL_TEXTURE_3D);
+        pTex3->Bind();
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         break;
-    }
+
+    case kPSNoiseEMLMAdd:
+        envmapon = 1;
+        tex1on = 1;
+        GLRender::SetActiveTexture(0);
+        pTex0->Bind();
+        GLRender::SetActiveTexture(2);
+        pTex2->Bind();
+        if (pTex2->IsCubeMap())
+        {
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            ASLgl::glEnable(GL_TEXTURE_GEN_R);
+        }
+        else
+        {
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+        }
+        GLRender::SetActiveTexture(1);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex1->Bind();
+        GLRender::SetActiveTexture(3);
+        ASLgl::glEnable(GL_TEXTURE_3D);
+        pTex3->Bind();
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        break;
+
+    case kPSNoiseEMLMMultiply:
+        envmapon = 1;
+        tex1on = 1;
+        GLRender::SetActiveTexture(0);
+        pTex0->Bind();
+        GLRender::SetActiveTexture(2);
+        pTex2->Bind();
+        if (pTex2->IsCubeMap())
+        {
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            ASLgl::glEnable(GL_TEXTURE_GEN_R);
+        }
+        else
+        {
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+        }
+        GLRender::SetActiveTexture(1);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex1->Bind();
+        GLRender::SetActiveTexture(3);
+        ASLgl::glEnable(GL_TEXTURE_3D);
+        pTex3->Bind();
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        break;
+
+    case kPSFGlow:
+        ASLgl::glActiveTextureARB(GL_TEXTURE0);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        break;
+
+    case kPSFGlowLM:
+        GLRender::SetActiveTexture(0);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex0->Bind();
+        GLRender::SetActiveTexture(1);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex1->Bind();
+        tex1on = 1;
+        break;
+
+    case kPSFGlowEM:
+        envmapon = 1;
+        GLRender::SetActiveTexture(0);
+        pTex0->Bind();
+        GLRender::SetActiveTexture(1);
+        pTex1->Bind();
+        if (pTex1->IsCubeMap())
+        {
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            ASLgl::glEnable(GL_TEXTURE_GEN_R);
+        }
+        else
+        {
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+        }
+        break;
+
+    case kPSFGlowEMLM:
+        envmapon = 1;
+        tex1on = 1;
+        GLRender::SetActiveTexture(0);
+        pTex0->Bind();
+        GLRender::SetActiveTexture(2);
+        pTex2->Bind();
+        if (pTex2->IsCubeMap())
+        {
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            ASLgl::glEnable(GL_TEXTURE_GEN_R);
+        }
+        else
+        {
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+        }
+        GLRender::SetActiveTexture(1);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex1->Bind();
+        break;
+
+    case kPSFGlowBumpyShiny:
+        MakeLookUpTexture(5.0f);
+        break;
+
+    case kPSFGlowBumpmap:
+        tex1on = 1;
+        ASLgl::glDisable(GL_LIGHTING);
+        GLRender::SetActiveTexture(0);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex0->Bind();
+        GLRender::SetActiveTexture(1);
+        ASLgl::glEnable(GL_TEXTURE_CUBE_MAP);
+        pTex1->Bind();
+        GLRender::SetActiveTexture(2);
+        ASLgl::glEnable(GL_TEXTURE_CUBE_MAP);
+        pTex2->Bind();
+        GLRender::SetActiveTexture(3);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex3->Bind();
+        break;
+
+    case kPSDesatLM:
+        GLRender::SetActiveTexture(0);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex0->Bind();
+        GLRender::SetActiveTexture(1);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex1->Bind();
+        tex1on = 1;
+        break;
+
+    case kPSDesatEM:
+        envmapon = 1;
+        tex1on = 1;
+        GLRender::SetActiveTexture(0);
+        pTex0->Bind();
+        GLRender::SetActiveTexture(1);
+        pTex1->Bind();
+        if (pTex1->IsCubeMap())
+        {
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            ASLgl::glEnable(GL_TEXTURE_GEN_R);
+        }
+        else
+        {
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+        }
+        break;
+
+    case kPSDesatEMLM:
+        envmapon = 1;
+        tex1on = 1;
+        GLRender::SetActiveTexture(0);
+        pTex0->Bind();
+        GLRender::SetActiveTexture(2);
+        pTex2->Bind();
+        if (pTex2->IsCubeMap())
+        {
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            ASLgl::glEnable(GL_TEXTURE_GEN_R);
+        }
+        else
+        {
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+        }
+        GLRender::SetActiveTexture(1);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex1->Bind();
+        break;
+
+    case kPSDesatBumpyShiny:
+        MakeLookUpTexture(5.0f);
+        break;
+
+    case kPSDesatBumpmap:
+        tex1on = 1;
+        ASLgl::glDisable(GL_LIGHTING);
+        GLRender::SetActiveTexture(0);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex0->Bind();
+        GLRender::SetActiveTexture(1);
+        ASLgl::glEnable(GL_TEXTURE_CUBE_MAP);
+        pTex1->Bind();
+        GLRender::SetActiveTexture(2);
+        ASLgl::glEnable(GL_TEXTURE_CUBE_MAP);
+        pTex2->Bind();
+        GLRender::SetActiveTexture(3);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex3->Bind();
+        break;
+
+    case kPSDesatNoiseSubtract:
+        if (pTex1 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex1->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSDesatNoiseEMSubtract:
+        if (pTex2 != 0)
+        {
+            envmapon = 1;
+            tex1on = 1;
+            GLRender::SetActiveTexture(0);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            pTex1->Bind();
+            if (pTex1->IsCubeMap())
+            {
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+                ASLgl::glEnable(GL_TEXTURE_GEN_R);
+            }
+            else
+            {
+                ASLgl::glEnable(GL_TEXTURE_2D);
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            }
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSDesatNoiseLMSubtract:
+        if (pTex2 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            pTex1->Bind();
+            tex1on = 1;
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSDesatNoiseEMLMSubtract:
+        envmapon = 1;
+        tex1on = 1;
+        GLRender::SetActiveTexture(0);
+        pTex0->Bind();
+        GLRender::SetActiveTexture(2);
+        pTex2->Bind();
+        if (pTex2->IsCubeMap())
+        {
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            ASLgl::glEnable(GL_TEXTURE_GEN_R);
+        }
+        else
+        {
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+        }
+        GLRender::SetActiveTexture(1);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex1->Bind();
+        GLRender::SetActiveTexture(3);
+        ASLgl::glEnable(GL_TEXTURE_3D);
+        pTex3->Bind();
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        break;
+
+    case kPSDesatNoiseAdd:
+        if (pTex1 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex1->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSDesatNoiseEMAdd:
+        if (pTex2 != 0)
+        {
+            envmapon = 1;
+            tex1on = 1;
+            GLRender::SetActiveTexture(0);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            pTex1->Bind();
+            if (pTex1->IsCubeMap())
+            {
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+                ASLgl::glEnable(GL_TEXTURE_GEN_R);
+            }
+            else
+            {
+                ASLgl::glEnable(GL_TEXTURE_2D);
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            }
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSDesatNoiseLMAdd:
+        if (pTex2 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            pTex1->Bind();
+            tex1on = 1;
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSDesatNoiseEMLMAdd:
+        envmapon = 1;
+        tex1on = 1;
+        GLRender::SetActiveTexture(0);
+        pTex0->Bind();
+        GLRender::SetActiveTexture(2);
+        pTex2->Bind();
+        if (pTex2->IsCubeMap())
+        {
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            ASLgl::glEnable(GL_TEXTURE_GEN_R);
+        }
+        else
+        {
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+        }
+        GLRender::SetActiveTexture(1);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex1->Bind();
+        GLRender::SetActiveTexture(3);
+        ASLgl::glEnable(GL_TEXTURE_3D);
+        pTex3->Bind();
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        break;
+
+    case kPSDesatNoiseMultiply:
+        if (pTex1 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex1->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSDesatNoiseEMMultiply:
+        if (pTex2 != 0)
+        {
+            envmapon = 1;
+            tex1on = 1;
+            GLRender::SetActiveTexture(0);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            pTex1->Bind();
+            if (pTex1->IsCubeMap())
+            {
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+                ASLgl::glEnable(GL_TEXTURE_GEN_R);
+            }
+            else
+            {
+                ASLgl::glEnable(GL_TEXTURE_2D);
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            }
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSDesatNoiseLMMultiply:
+        if (pTex2 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            pTex1->Bind();
+            tex1on = 1;
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSDesatNoiseEMLMMultiply:
+        envmapon = 1;
+        tex1on = 1;
+        GLRender::SetActiveTexture(0);
+        pTex0->Bind();
+        GLRender::SetActiveTexture(2);
+        pTex2->Bind();
+        if (pTex2->IsCubeMap())
+        {
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            ASLgl::glEnable(GL_TEXTURE_GEN_R);
+        }
+        else
+        {
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+        }
+        GLRender::SetActiveTexture(1);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex1->Bind();
+        GLRender::SetActiveTexture(3);
+        ASLgl::glEnable(GL_TEXTURE_3D);
+        pTex3->Bind();
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        break;
 
     case kPSDesatOff:
         ASLgl::glEnable(GL_LIGHTING);
+        break;
+
+    case kPSHolo:
+        GLRender::SetActiveTexture(1);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        m_pHologramFilterTexture->Bind();
+        break;
+
+    case kPSHoloDesat:
+        GLRender::SetActiveTexture(1);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        m_pHologramFilterTexture->Bind();
         break;
 
     case kPSHoloOff:
@@ -3480,63 +4012,715 @@ void GLRender::EnableCombiners(int nShaderID, CAurTexture* pTex0, CAurTexture* p
         cm_nGLCurrentTID[1] = 0;
         break;
 
-    case kPSIllumNoiseEMSubtract:
-    {
-        if (!pTex2)
-            return;
+    case kPSIllumEM:
         envmapon = 1;
         tex1on = 1;
         GLRender::SetActiveTexture(0);
         pTex0->Bind();
         GLRender::SetActiveTexture(1);
         pTex1->Bind();
-        unsigned int nEnable0;
-        unsigned int nEnable1;
-        if (!pTex1->IsCubeMap())
-        {
-            ASLgl::glEnable(GL_TEXTURE_2D);
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            nEnable0 = GL_TEXTURE_GEN_S;
-            nEnable1 = GL_TEXTURE_GEN_T;
-        }
-        else
+        if (pTex1->IsCubeMap())
         {
             ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
             ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
             ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
             ASLgl::glEnable(GL_TEXTURE_GEN_S);
-            nEnable0 = GL_TEXTURE_GEN_T;
-            nEnable1 = GL_TEXTURE_GEN_R;
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            ASLgl::glEnable(GL_TEXTURE_GEN_R);
         }
-        ASLgl::glEnable(nEnable0);
-        ASLgl::glEnable(nEnable1);
-        GLRender::SetActiveTexture(3);
-        ASLgl::glEnable(GL_TEXTURE_3D);
-        pTex2->Bind();
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        else
+        {
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+        }
         break;
-    }
 
-    case kPSIllumDesatNoiseLMMultiply:
-        if (!pTex1)
-            return;
+    case kPSIllumNoiseSubtract:
+        if (pTex1 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex1->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumNoiseAdd:
+        if (pTex1 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex1->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumNoiseMultiply:
+        if (pTex1 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex1->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumNoiseEMSubtract:
+        if (pTex2 != 0)
+        {
+            envmapon = 1;
+            tex1on = 1;
+            GLRender::SetActiveTexture(0);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            pTex1->Bind();
+            if (pTex1->IsCubeMap())
+            {
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+                ASLgl::glEnable(GL_TEXTURE_GEN_R);
+            }
+            else
+            {
+                ASLgl::glEnable(GL_TEXTURE_2D);
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            }
+            GLRender::SetActiveTexture(3);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumNoiseEMAdd:
+        if (pTex2 != 0)
+        {
+            envmapon = 1;
+            tex1on = 1;
+            GLRender::SetActiveTexture(0);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            pTex1->Bind();
+            if (pTex1->IsCubeMap())
+            {
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+                ASLgl::glEnable(GL_TEXTURE_GEN_R);
+            }
+            else
+            {
+                ASLgl::glEnable(GL_TEXTURE_2D);
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            }
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumNoiseEMMultiply:
+        if (pTex2 != 0)
+        {
+            envmapon = 1;
+            tex1on = 1;
+            GLRender::SetActiveTexture(0);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            pTex1->Bind();
+            if (pTex1->IsCubeMap())
+            {
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+                ASLgl::glEnable(GL_TEXTURE_GEN_R);
+            }
+            else
+            {
+                ASLgl::glEnable(GL_TEXTURE_2D);
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            }
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumNoiseLMSubtract:
+        if (pTex2 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumNoiseLMAdd:
+        if (pTex2 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumNoiseLMMultiply:
+        if (pTex2 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumNoiseEMLMSubtract:
+        if (pTex2 != 0)
+        {
+            envmapon = 1;
+            tex1on = 1;
+            GLRender::SetActiveTexture(0);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            pTex2->Bind();
+            if (pTex1->IsCubeMap())
+            {
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+                ASLgl::glEnable(GL_TEXTURE_GEN_R);
+            }
+            else
+            {
+                ASLgl::glEnable(GL_TEXTURE_2D);
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            }
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex3->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumNoiseEMLMAdd:
+        if (pTex2 != 0)
+        {
+            envmapon = 1;
+            tex1on = 1;
+            GLRender::SetActiveTexture(0);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            pTex2->Bind();
+            if (pTex1->IsCubeMap())
+            {
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+                ASLgl::glEnable(GL_TEXTURE_GEN_R);
+            }
+            else
+            {
+                ASLgl::glEnable(GL_TEXTURE_2D);
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            }
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex3->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumNoiseEMLMMultiply:
+        if (pTex2 != 0)
+        {
+            envmapon = 1;
+            tex1on = 1;
+            GLRender::SetActiveTexture(0);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            pTex2->Bind();
+            if (pTex1->IsCubeMap())
+            {
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+                ASLgl::glEnable(GL_TEXTURE_GEN_R);
+            }
+            else
+            {
+                ASLgl::glEnable(GL_TEXTURE_2D);
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            }
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex3->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumDesatEM:
+    case kPSIllumDesatEMLM:
+        envmapon = 1;
+        tex1on = 1;
+        GLRender::SetActiveTexture(0);
+        pTex0->Bind();
+        GLRender::SetActiveTexture(1);
+        pTex1->Bind();
+        if (pTex1->IsCubeMap())
+        {
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            ASLgl::glEnable(GL_TEXTURE_GEN_R);
+        }
+        else
+        {
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+        }
+        break;
+
+    case kPSIllumDesatBumpyShiny:
+        MakeLookUpTexture(5.0f);
+        break;
+
+    case kPSIllumDesatBumpmap:
+        tex1on = 1;
+        ASLgl::glDisable(GL_LIGHTING);
         GLRender::SetActiveTexture(0);
         ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex0->Bind();
         GLRender::SetActiveTexture(1);
-        ASLgl::glEnable(GL_TEXTURE_3D);
+        ASLgl::glEnable(GL_TEXTURE_CUBE_MAP);
+        pTex1->Bind();
+        GLRender::SetActiveTexture(2);
+        ASLgl::glEnable(GL_TEXTURE_CUBE_MAP);
         pTex2->Bind();
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        GLRender::SetActiveTexture(3);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex3->Bind();
         break;
 
+    case kPSIllumDesatNoiseSubtract:
+        if (pTex1 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex1->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumDesatNoiseLMSubtract:
+        if (pTex2 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumDesatNoiseEMSubtract:
+        if (pTex2 != 0)
+        {
+            envmapon = 1;
+            tex1on = 1;
+            GLRender::SetActiveTexture(0);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            pTex1->Bind();
+            if (pTex1->IsCubeMap())
+            {
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+                ASLgl::glEnable(GL_TEXTURE_GEN_R);
+            }
+            else
+            {
+                ASLgl::glEnable(GL_TEXTURE_2D);
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            }
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumDesatNoiseEMLMSubtract:
+        if (pTex2 != 0)
+        {
+            envmapon = 1;
+            tex1on = 1;
+            GLRender::SetActiveTexture(0);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            pTex2->Bind();
+            if (pTex2->IsCubeMap())
+            {
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+                ASLgl::glEnable(GL_TEXTURE_GEN_R);
+            }
+            else
+            {
+                ASLgl::glEnable(GL_TEXTURE_2D);
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            }
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex3->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumDesatNoiseAdd:
+        if (pTex1 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex1->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumDesatNoiseLMAdd:
+        if (pTex2 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumDesatNoiseEMAdd:
+        if (pTex2 != 0)
+        {
+            envmapon = 1;
+            tex1on = 1;
+            GLRender::SetActiveTexture(0);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            pTex1->Bind();
+            if (pTex1->IsCubeMap())
+            {
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+                ASLgl::glEnable(GL_TEXTURE_GEN_R);
+            }
+            else
+            {
+                ASLgl::glEnable(GL_TEXTURE_2D);
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            }
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumDesatNoiseEMLMAdd:
+        if (pTex2 != 0)
+        {
+            envmapon = 1;
+            tex1on = 1;
+            GLRender::SetActiveTexture(0);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            pTex2->Bind();
+            if (pTex2->IsCubeMap())
+            {
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+                ASLgl::glEnable(GL_TEXTURE_GEN_R);
+            }
+            else
+            {
+                ASLgl::glEnable(GL_TEXTURE_2D);
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            }
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex3->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumDesatNoiseMultiply:
+        if (pTex1 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex1->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumDesatNoiseLMMultiply:
+        if (pTex1 != 0)
+        {
+            GLRender::SetActiveTexture(0);
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            GLRender::SetActiveTexture(1);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumDesatNoiseEMMultiply:
+        if (pTex2 != 0)
+        {
+            envmapon = 1;
+            tex1on = 1;
+            GLRender::SetActiveTexture(0);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            pTex1->Bind();
+            if (pTex1->IsCubeMap())
+            {
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+                ASLgl::glEnable(GL_TEXTURE_GEN_R);
+            }
+            else
+            {
+                ASLgl::glEnable(GL_TEXTURE_2D);
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            }
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex2->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
+
+    case kPSIllumDesatNoiseEMLMMultiply:
+        if (pTex2 != 0)
+        {
+            envmapon = 1;
+            tex1on = 1;
+            GLRender::SetActiveTexture(0);
+            pTex0->Bind();
+            GLRender::SetActiveTexture(1);
+            pTex2->Bind();
+            if (pTex2->IsCubeMap())
+            {
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+                ASLgl::glEnable(GL_TEXTURE_GEN_R);
+            }
+            else
+            {
+                ASLgl::glEnable(GL_TEXTURE_2D);
+                ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+                ASLgl::glEnable(GL_TEXTURE_GEN_S);
+                ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            }
+            GLRender::SetActiveTexture(2);
+            ASLgl::glEnable(GL_TEXTURE_3D);
+            pTex3->Bind();
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        break;
     }
 #endif
 }
@@ -3792,7 +4976,7 @@ void GLRender::InitExtensions()
 // Builds the 64x64 attenuation ramp, a radial falloff with the border rows and columns forced to 0.
 void GLRender::InitAttenuationTexture()
 {
-    unsigned char anAttenuation[64][64][4];
+    unsigned char anAttenuation[64 * 64 * 4];
     for (int nY = 0; nY < 64; nY++)
     {
         for (int nX = 0; nX < 64; nX++)
@@ -3803,10 +4987,10 @@ void GLRender::InitAttenuationTexture()
             if (nX == 0 || nY == 0 || nX == 63 || nY == 63)
                 fValue = 0.0f;
             unsigned char nValue = static_cast<unsigned char>(fValue * 255.0f);
-            anAttenuation[nY][nX][0] = nValue;
-            anAttenuation[nY][nX][1] = nValue;
-            anAttenuation[nY][nX][2] = nValue;
-            anAttenuation[nY][nX][3] = 255;
+            anAttenuation[nY * 64 * 4 + nX * 4 + 0] = nValue;
+            anAttenuation[nY * 64 * 4 + nX * 4 + 1] = nValue;
+            anAttenuation[nY * 64 * 4 + nX * 4 + 2] = nValue;
+            anAttenuation[nY * 64 * 4 + nX * 4 + 3] = 255;
         }
     }
 
@@ -4176,26 +5360,6 @@ void GLRender::RenderPausePlane()
     ASLgl::glEnable(GL_LIGHTING);
 }
 
-// Draws the overbrighten composite as a full-screen quad built from screen-size globals only.
-void GLRender::RenderOverlayOverbrighten(unsigned int nTexture)
-{
-    K2_UNUSED(nTexture);
-    GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendZero);
-    ASLgl::glBegin(7);
-    for (int i = 0; i < 4; i++)
-    {
-        ASLgl::glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
-        ASLgl::glTexCoord2f((i < 2) ? 0.0f : static_cast<float>(g_nScreenWidth),
-                            (i == 0 || i == 3) ? static_cast<float>(g_nScreenHeight) : 0.0f);
-        ASLgl::glVertex4f((i < 2) ? 0.0f : static_cast<float>(g_nScreenWidth),
-                          (i == 0 || i == 3) ? static_cast<float>(g_nScreenHeight) : 0.0f, 0.0f, 1.0f);
-    }
-    ASLgl::glEnd();
-#if !KOTOR1 // K1: the texture stays bound
-    ASLgl::glBindTexture(GL_TEXTURE_RECTANGLE, 0);
-    ASLgl::glDisable(GL_TEXTURE_RECTANGLE);
-#endif
-}
 
 
 void GLRender::FrameBufferModificationsATI2(uint64_t nFlags)
@@ -4207,7 +5371,7 @@ void GLRender::FrameBufferModificationsATI2(uint64_t nFlags)
         return;
     }
 
-    if (!(nFlags & kFBPassSaturation) || !visualizepass4 || !m_bSaturationEnabled)
+    if (!(visualizepass4 && m_bSaturationEnabled && (nFlags & kFBPassSaturation)))
         return;
 
     GLRender::Disable(Aurora::kCapDepthTest);
@@ -4249,7 +5413,7 @@ void GLRender::FrameBufferModificationsATI2(uint64_t nFlags)
         return;
     }
 
-    if (!(nFlags & kFBPassSaturation) || !visualizepass4 || !m_bSaturationEnabled)
+    if (!(visualizepass4 && m_bSaturationEnabled && (nFlags & kFBPassSaturation)))
         return;
 
     GLRender::Disable(Aurora::kCapDepthTest);
@@ -4293,7 +5457,7 @@ void GLRender::FrameBufferModificationsARB2(uint64_t nFlags)
     K2_UNUSED(nFlags);
 #endif
 #if !KOTOR1 // K1: an empty body
-    if (!(nFlags & kFBPassSaturation) || !visualizepass4 || !m_bSaturationEnabled)
+    if (!(visualizepass4 && m_bSaturationEnabled && (nFlags & kFBPassSaturation)))
         return;
 
     GLRender::Disable(Aurora::kCapDepthTest);
@@ -4344,7 +5508,7 @@ void GLRender::FrameBufferModifications2(uint64_t nFlags)
         return;
     }
 
-    if (!(nFlags & kFBPassSaturation) || !visualizepass4 || !m_bSaturationEnabled)
+    if (!(visualizepass4 && m_bSaturationEnabled && (nFlags & kFBPassSaturation)))
         return;
 
     GLRender::Disable(Aurora::kCapDepthTest);
@@ -4387,7 +5551,7 @@ void GLRender::FrameBufferModifications2(uint64_t nFlags)
         return;
     }
 
-    if (!(nFlags & kFBPassSaturation) || !visualizepass4 || !m_bSaturationEnabled)
+    if (!(visualizepass4 && m_bSaturationEnabled && (nFlags & kFBPassSaturation)))
         return;
 
     GLRender::Disable(Aurora::kCapDepthTest);
@@ -4453,8 +5617,8 @@ void GLRender::FrameBufferModifications(uint64_t nFlags)
     ASLgl::glDepthMask(0);
     GLRender::Disable(Aurora::kCapBlend);
 
-    if (!cm_bFirstFrameBufferFrame && (nFlags & kFBPassSpeedBlur) && visualizepass6
-        && m_bSpeedBlurEnabled && s_bSpeedBlurAppliedDefault == 1)
+    if (visualizepass6 && m_bSpeedBlurEnabled && (nFlags & kFBPassSpeedBlur)
+        && !cm_bFirstFrameBufferFrame && s_bSpeedBlurAppliedDefault == 1)
     {
 #ifdef K2_FIX_ENGINE_BUGS
         unsigned int nTexture = 0;
@@ -4470,8 +5634,7 @@ void GLRender::FrameBufferModifications(uint64_t nFlags)
         RenderAccumulationBlur(nTexture);
     }
 
-    bool bBlurred = false;
-    if (m_bSpeedBlurEnabled && visualizepass6 && (nFlags & kFBPassSpeedBlur))
+    if (visualizepass6 && m_bSpeedBlurEnabled && (nFlags & kFBPassSpeedBlur))
     {
         android_port_glActiveTextureARB(GL_TEXTURE0);
         ASLgl::glEnable(GL_TEXTURE_2D);
@@ -4482,9 +5645,10 @@ void GLRender::FrameBufferModifications(uint64_t nFlags)
         ASLgl::glFlush();
         GLRender::SetActiveTexture(0);
         RenderFrameToTexture(cm_nTargetTexture);
-        bBlurred = true;
+        s_bSpeedBlurAppliedDefault = 1;
     }
-    s_bSpeedBlurAppliedDefault = bBlurred;
+    else
+        s_bSpeedBlurAppliedDefault = 0;
 
     if ((nFlags & kFBPassOverbrighten) && visualizepass1)
     {
@@ -4582,8 +5746,8 @@ void GLRender::FrameBufferModifications(uint64_t nFlags)
     ASLgl::glDepthMask(0);
     GLRender::Disable(Aurora::kCapBlend);
 
-    if (!cm_bFirstFrameBufferFrame && !g_ForceSight && (nFlags & kFBPassSpeedBlur) && visualizepass6
-        && m_bSpeedBlurEnabled && s_bSpeedBlurAppliedDefault == 1)
+    if (visualizepass6 && m_bSpeedBlurEnabled && (nFlags & kFBPassSpeedBlur) && !g_ForceSight
+        && !cm_bFirstFrameBufferFrame && s_bSpeedBlurAppliedDefault == 1)
     {
 #ifdef K2_FIX_ENGINE_BUGS
         unsigned int nTexture = 0;
@@ -4599,8 +5763,7 @@ void GLRender::FrameBufferModifications(uint64_t nFlags)
         RenderAccumulationBlur(nTexture);
     }
 
-    bool bBlurred = false;
-    if (!g_ForceSight && (nFlags & kFBPassSpeedBlur) && m_bSpeedBlurEnabled && visualizepass6)
+    if (visualizepass6 && m_bSpeedBlurEnabled && (nFlags & kFBPassSpeedBlur) && !g_ForceSight)
     {
         ASLgl::glActiveTextureARB(GL_TEXTURE0);
         ASLgl::glEnable(GL_TEXTURE_RECTANGLE);
@@ -4611,9 +5774,10 @@ void GLRender::FrameBufferModifications(uint64_t nFlags)
         ASLgl::glFlush();
         GLRender::SetActiveTexture(0);
         RenderFrameToTexture(cm_nTargetTexture);
-        bBlurred = true;
+        s_bSpeedBlurAppliedDefault = 1;
     }
-    s_bSpeedBlurAppliedDefault = bBlurred;
+    else
+        s_bSpeedBlurAppliedDefault = 0;
 
     if ((nFlags & kFBPassOverbrighten) && visualizepass1)
     {
@@ -4746,8 +5910,7 @@ void GLRender::FrameBufferModificationsARB(uint64_t nFlags)
     ASLgl::glPushMatrix();
     ASLgl::glLoadIdentity();
 
-    int bPass = (nFlags & kFBPassSpeedBlur) != 0;
-    if (!cm_bFirstFrameBufferFrame && bPass && visualizepass6 && m_bSpeedBlurEnabled
+    if (visualizepass6 && m_bSpeedBlurEnabled && (nFlags & kFBPassSpeedBlur) && !cm_bFirstFrameBufferFrame
         && s_bSpeedBlurApplied == 1)
     {
 #ifdef K2_FIX_ENGINE_BUGS
@@ -4763,8 +5926,7 @@ void GLRender::FrameBufferModificationsARB(uint64_t nFlags)
         RenderAccumulationBlurARB(nTexture);
     }
 
-    bool bBlurred = false;
-    if (bPass && visualizepass6 && m_bSpeedBlurEnabled)
+    if (visualizepass6 && m_bSpeedBlurEnabled && (nFlags & kFBPassSpeedBlur))
     {
         ASLgl::glEnable(GL_TEXTURE_RECTANGLE);
         ASLgl::glBindTexture(GL_TEXTURE_RECTANGLE, cm_nTargetTexture);
@@ -4775,9 +5937,10 @@ void GLRender::FrameBufferModificationsARB(uint64_t nFlags)
         ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
         GLRender::SetActiveTexture(0);
         RenderFrameToTextureARB(cm_nTargetTexture);
-        bBlurred = true;
+        s_bSpeedBlurApplied = 1;
     }
-    s_bSpeedBlurApplied = bBlurred;
+    else
+        s_bSpeedBlurApplied = 0;
 
     if ((nFlags & kFBPassOverbrighten) && visualizepass1)
     {
@@ -4910,8 +6073,8 @@ void GLRender::FrameBufferModificationsATI(uint64_t nFlags)
     ASLgl::glPushMatrix();
     ASLgl::glLoadIdentity();
 
-    if (!cm_bFirstFrameBufferFrame && !g_ForceSight && (nFlags & kFBPassSpeedBlur) && visualizepass6
-        && m_bSpeedBlurEnabled && s_bSpeedBlurAppliedATI == 1)
+    if (visualizepass6 && m_bSpeedBlurEnabled && (nFlags & kFBPassSpeedBlur) && !g_ForceSight
+        && !cm_bFirstFrameBufferFrame && s_bSpeedBlurAppliedATI == 1)
     {
 #ifdef K2_FIX_ENGINE_BUGS
         unsigned int nTexture = 0;
@@ -4928,8 +6091,7 @@ void GLRender::FrameBufferModificationsATI(uint64_t nFlags)
         RenderAccumulationBlurATI(nTexture);
     }
 
-    bool bBlurred = false;
-    if (!g_ForceSight && (nFlags & kFBPassSpeedBlur) && m_bSpeedBlurEnabled && visualizepass6)
+    if (visualizepass6 && m_bSpeedBlurEnabled && (nFlags & kFBPassSpeedBlur) && !g_ForceSight)
     {
         ASLgl::glEnable(GL_TEXTURE_2D);
         ASLgl::glBindTexture(GL_TEXTURE_2D, cm_nTargetTexture);
@@ -4942,9 +6104,10 @@ void GLRender::FrameBufferModificationsATI(uint64_t nFlags)
         ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
         GLRender::SetActiveTexture(0);
         RenderFrameToTextureATI(cm_nTargetTexture);
-        bBlurred = true;
+        s_bSpeedBlurAppliedATI = 1;
     }
-    s_bSpeedBlurAppliedATI = bBlurred;
+    else
+        s_bSpeedBlurAppliedATI = 0;
 
     if ((nFlags & kFBPassOverbrighten) && visualizepass1)
     {
@@ -4983,7 +6146,7 @@ void GLRender::FrameBufferModificationsATI(uint64_t nFlags)
         RenderForceDistortionATI(cm_nTargetTexture);
     }
 
-    if (m_bScanNoiseEnabled && visualizepass3 && (nFlags & kFBPassNoise) && cm_pFilmNoiseTexture != 0
+    if (visualizepass3 && m_bScanNoiseEnabled && (nFlags & kFBPassNoise) && cm_pFilmNoiseTexture != 0
         && !cm_pFilmNoiseTexture->IsNull())
     {
         ASLgl::glActiveTextureARB(GL_TEXTURE0);
@@ -4995,7 +6158,7 @@ void GLRender::FrameBufferModificationsATI(uint64_t nFlags)
         RenderOverlayFilmNoiseATI(cm_nTargetTexture, true);
     }
 
-    if (m_bFilmNoiseEnabled && visualizepass7 && (nFlags & kFBPassNoise) && cm_pFilmNoiseTexture != 0
+    if (visualizepass7 && m_bFilmNoiseEnabled && (nFlags & kFBPassNoise) && cm_pFilmNoiseTexture != 0
         && !cm_pFilmNoiseTexture->IsNull())
     {
         ASLgl::glActiveTextureARB(GL_TEXTURE0);
@@ -5443,11 +6606,35 @@ void GLRender::RenderOverlayFilmNoiseATI(unsigned int nTexture, bool bScanNoise)
 
 // Draws the bloom/convolution composite with a context switch, three downsample passes and a final
 // blit.
+// Draws the overbrighten composite as a full-screen quad built from screen-size globals only.
+void GLRender::RenderOverlayOverbrighten(unsigned int nTexture)
+{
+    GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendZero);
+    FrameBufferModificationPixelShaders(kFBShaderOverbrighten, nTexture, cm_nOverbrightenRed, cm_nOverbrightenGreen,
+                                        cm_nOverbrightenBlue);
+    ASLgl::glBegin(7);
+    for (int i = 0; i < 4; i++)
+    {
+        ASLgl::glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+        ASLgl::glTexCoord2f((i < 2) ? 0.0f : static_cast<float>(g_nScreenWidth),
+                            (i == 0 || i == 3) ? static_cast<float>(g_nScreenHeight) : 0.0f);
+        ASLgl::glVertex4f((i < 2) ? 0.0f : static_cast<float>(g_nScreenWidth),
+                          (i == 0 || i == 3) ? static_cast<float>(g_nScreenHeight) : 0.0f, 0.0f, 1.0f);
+    }
+    ASLgl::glEnd();
+    FrameBufferModificationPixelShaders(kFBShaderOff, 0, 0, 0, 0);
+#if !KOTOR1 // K1: the texture stays bound
+    ASLgl::glBindTexture(GL_TEXTURE_RECTANGLE, 0);
+    ASLgl::glDisable(GL_TEXTURE_RECTANGLE);
+#endif
+}
+
 void GLRender::RenderOverlayConvolution(unsigned int nTexture)
 {
     int i;
+#if KOTOR1 // K1: an empty body
     K2_UNUSED(nTexture);
-#if !KOTOR1 // K1: an empty body
+#else
     GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendOne);
     GLRender::Enable(Aurora::kCapBlend);
     wglMakeCurrent(cm_hConvolutionHDC[3], cm_hConvolutionHGLRC[3]);
@@ -5463,6 +6650,7 @@ void GLRender::RenderOverlayConvolution(unsigned int nTexture)
     ASLgl::glClear(GL_COLOR_BUFFER_BIT);
     ASLgl::glDisable(GL_DEPTH_TEST);
     GLRender::Disable(Aurora::kCapLighting);
+    FrameBufferModificationPixelShaders(kFBShaderFlare, nTexture, cm_nRedTexture, cm_nGreenTexture, cm_nBlueTexture);
     ASLgl::glBegin(7);
     for (i = 0; i < 4; i++)
     {
@@ -5472,6 +6660,7 @@ void GLRender::RenderOverlayConvolution(unsigned int nTexture)
         ASLgl::glVertex3f((i < 2) ? 0.0f : 512.0f, (i == 0 || i == 3) ? 512.0f : 0.0f, 0.0f);
     }
     ASLgl::glEnd();
+    FrameBufferModificationPixelShaders(kFBShaderOff, 0, 0, 0, 0);
     ASLgl::glFlush();
 
 #ifdef K2_FIX_ENGINE_BUGS
@@ -5525,6 +6714,9 @@ void GLRender::RenderOverlayConvolution(unsigned int nTexture)
 }
 
 // The ARB-shader build of the convolution composite.
+void GLRender::FrameBufferModificationPixelShaders(unsigned int a, unsigned int b, unsigned int c,
+                                                   unsigned int d, unsigned int e) { K2_UNUSED(a); K2_UNUSED(b); K2_UNUSED(c); K2_UNUSED(d); K2_UNUSED(e); }
+
 void GLRender::RenderOverlayConvolutionATI(unsigned int nTexture)
 {
     int i;
@@ -5723,14 +6915,11 @@ void GLRender::BloomFilterATI(void* hDC, void* hGLRC, float fWidth, float fHeigh
     K2_UNUSED(hDC); K2_UNUSED(hGLRC); K2_UNUSED(fWidth); K2_UNUSED(fHeight); K2_UNUSED(pPBuffer); K2_UNUSED(nTexture); K2_UNUSED(fSize); K2_UNUSED(bSoftShadow);
 }
 #else
-// EFFECTIVE: same calls and arguments; the tap loop's float temporaries and corner branches are allocated differently.
 // The ATI bloom accumulation pass, with the same tap walk as the plain build.
 void GLRender::BloomFilterATI(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fHeight,
                               HPBUFFERARB__* pPBuffer, unsigned int nTexture, float fSize,
                               int bSoftShadow)
 {
-    int nCorner;
-    int nIndex;
     FrameBufferModificationPixelShadersATI(kFBShaderOff,  0, 0, 0, 0);
     wglMakeContextCurrentARB(hDC, hDC, hGLRC);
     ASLgl::glEnable(GL_BLEND);
@@ -5785,62 +6974,44 @@ void GLRender::BloomFilterATI(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fH
     ASLgl::glEnable(GL_BLEND);
 
     int nRow = 0;
-    int nCol = 0;
+    int nColumn = 0;
+    int nIndex;
     for (nIndex = 0; nIndex < 25; nIndex += 4)
     {
-        int nRow1 = (nRow + 1) % 5;
-        int nCol1 = nCol + ((nRow + 1) > 4);
-        int nRow2 = (nRow + 2) % 5;
-        int nCol2 = nCol + ((nRow + 2) > 4);
-        int nRow3 = (nRow + 3) % 5;
-        int nCol3 = nCol + ((nRow + 3) > 4);
-        float fU0 = static_cast<float>(nRow),  fV0 = static_cast<float>(nCol);
-        float fU1 = static_cast<float>(nCol1), fV1 = static_cast<float>(nRow1);
-        float fU2 = static_cast<float>(nCol2), fV2 = static_cast<float>(nRow2);
-        float fU3 = static_cast<float>(nCol3), fV3 = static_cast<float>(nRow3);
-
         ASLgl::glBegin(7);
-        for (nCorner = 0; nCorner < 4; nCorner++)
+        for (int nCorner = 0; nCorner < 4; nCorner++)
         {
-            float fTexOffset = 0.0f;
-
             ASLgl::glColor4f(1.0f, 1.0f, 1.0f, multiplier);
-
             ASLgl::glActiveTextureARB(GL_TEXTURE0);
             ASLgl::glMultiTexCoord2fARB(GL_TEXTURE0,
-                (nCorner < 2) ? (fU0 - pixeloffset) / fSize + fTexOffset
-                              : (fU0 + fSize - pixeloffset) / fSize,
-                (nCorner == 0 || nCorner == 3) ? (fV0 + fSize - pixeloffset) / fSize
-                                               : (fV0 - pixeloffset) / fSize + fTexOffset);
-
+                (nCorner == 0 || nCorner == 1) ? 0.0f + (nColumn - pixeloffset) / fSize : (nColumn + fSize - pixeloffset) / fSize,
+                !(nCorner == 0 || nCorner == 3) ? 0.0f + (nRow - pixeloffset) / fSize : (nRow + fSize - pixeloffset) / fSize);
+            int nTextureRow = (nColumn + 1 > 4) ? nRow + 1 : nRow;
+            int nTextureColumn = (nColumn + 1) % 5;
             ASLgl::glActiveTextureARB(GL_TEXTURE1);
             ASLgl::glMultiTexCoord2fARB(GL_TEXTURE1,
-                (nCorner < 2) ? (fU1 - pixeloffset) / fSize + fTexOffset
-                              : (fU1 + fSize - pixeloffset) / fSize,
-                (nCorner == 0 || nCorner == 3) ? (fV1 + fSize - pixeloffset) / fSize
-                                               : (fV1 - pixeloffset) / fSize);
-
+                (nCorner == 0 || nCorner == 1) ? 0.0f + (nTextureRow - pixeloffset) / fSize : (nTextureRow + fSize - pixeloffset) / fSize,
+                !(nCorner == 0 || nCorner == 3) ? (nTextureColumn - pixeloffset) / fSize : (nTextureColumn + fSize - pixeloffset) / fSize);
+            nTextureRow = (nColumn + 2 > 4) ? nRow + 1 : nRow;
+            nTextureColumn = (nColumn + 2) % 5;
             ASLgl::glActiveTextureARB(GL_TEXTURE2);
             ASLgl::glMultiTexCoord2fARB(GL_TEXTURE2,
-                (nCorner < 2) ? (fU2 - pixeloffset) / fSize
-                              : (fU2 + fSize - pixeloffset) / fSize,
-                (nCorner == 0 || nCorner == 3) ? (fV2 + fSize - pixeloffset) / fSize
-                                               : (fV2 - pixeloffset) / fSize);
-
+                (nCorner == 0 || nCorner == 1) ? (nTextureRow - pixeloffset) / fSize : (nTextureRow + fSize - pixeloffset) / fSize,
+                !(nCorner == 0 || nCorner == 3) ? (nTextureColumn - pixeloffset) / fSize : (nTextureColumn + fSize - pixeloffset) / fSize);
+            nTextureRow = (nColumn + 3 > 4) ? nRow + 1 : nRow;
+            nTextureColumn = (nColumn + 3) % 5;
             ASLgl::glActiveTextureARB(GL_TEXTURE3);
             ASLgl::glMultiTexCoord2fARB(GL_TEXTURE3,
-                (nCorner < 2) ? (fU3 - pixeloffset) / fSize
-                              : (fU3 + fSize - pixeloffset) / fSize,
-                (nCorner == 0 || nCorner == 3) ? (fV3 + fSize - pixeloffset) / fSize
-                                               : (fV3 - pixeloffset) / fSize);
+                (nCorner == 0 || nCorner == 1) ? (nTextureRow - pixeloffset) / fSize : (nTextureRow + fSize - pixeloffset) / fSize,
+                !(nCorner == 0 || nCorner == 3) ? (nTextureColumn - pixeloffset) / fSize : (nTextureColumn + fSize - pixeloffset) / fSize);
             ASLgl::glActiveTextureARB(GL_TEXTURE0);
-
-            ASLgl::glVertex3f(nCorner < 2 ? 0.0f : fWidth,
+            ASLgl::glVertex3f((nCorner == 0 || nCorner == 1) ? 0.0f : fWidth,
                               (nCorner == 0 || nCorner == 3) ? fHeight : 0.0f, 0.0f);
         }
         ASLgl::glEnd();
-        nCol += ((nRow + 4) > 4);
-        nRow = (nRow + 4) % 5;
+        if (nColumn + 4 > 4)
+            ++nRow;
+        nColumn = (nColumn + 4) % 5;
     }
 
     ASLgl::glActiveTextureARB(GL_TEXTURE0);
@@ -5866,19 +7037,12 @@ void GLRender::BloomFilter(void* hDC, void* hGLRC, float fWidth, float fHeight, 
     K2_UNUSED(hDC); K2_UNUSED(hGLRC); K2_UNUSED(fWidth); K2_UNUSED(fHeight); K2_UNUSED(pPBuffer); K2_UNUSED(nTexture); K2_UNUSED(fSize); K2_UNUSED(bSoftShadow);
 }
 #else
-// EFFECTIVE: same calls and arguments; the tap loop's float temporaries and corner branches are allocated differently.
 // Runs the bloom accumulation pass with four units on the same pbuffer, seven quads in a rolling
 // 5x5 tap grid.
 void GLRender::BloomFilter(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fHeight,
                            HPBUFFERARB__* pPBuffer, unsigned int nTexture, float fSize,
                            int bSoftShadow)
 {
-    int nCorner;
-    int nIndex;
-    __asm__ __volatile__("" : : "r"(bSoftShadow));  // idiom-exempt: RenderOverlayConvolution + FinishSoftShadows MATCH
-#if defined(_MSC_VER) && !defined(__clang__)
-    K2_UNUSED(bSoftShadow);   // cl.exe has no GNU asm: the barrier above is compiled away
-#endif
     wglMakeCurrent(hDC, hGLRC);
     GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendOne);
     ASLgl::glMatrixMode(GL_PROJECTION);
@@ -5926,62 +7090,48 @@ void GLRender::BloomFilter(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fHeig
     ASLgl::glActiveTextureARB(GL_TEXTURE0);
     ASLgl::glEnable(GL_BLEND);
 
+    if (bSoftShadow)
+        FrameBufferModificationPixelShaders(kFBShaderSoftShadow, 0, 0, 0, 0);
+    else
+        FrameBufferModificationPixelShaders(kFBShaderDecal4, 0, 0, 0, 0);
     int nRow = 0;
-    int nCol = 0;
+    int nColumn = 0;
+    int nIndex;
     for (nIndex = 0; nIndex < 25; nIndex += 4)
     {
-        int nRow1 = (nRow + 1) % 5;
-        int nCol1 = nCol + ((nRow + 1) > 4);
-        int nRow2 = (nRow + 2) % 5;
-        int nCol2 = nCol + ((nRow + 2) > 4);
-        int nRow3 = (nRow + 3) % 5;
-        int nCol3 = nCol + ((nRow + 3) > 4);
-        float fU0 = static_cast<float>(nRow),  fV0 = static_cast<float>(nCol);
-        float fU1 = static_cast<float>(nCol1), fV1 = static_cast<float>(nRow1);
-        float fU2 = static_cast<float>(nCol2), fV2 = static_cast<float>(nRow2);
-        float fU3 = static_cast<float>(nCol3), fV3 = static_cast<float>(nRow3);
-
         ASLgl::glBegin(7);
-        for (nCorner = 0; nCorner < 4; nCorner++)
+        for (int nCorner = 0; nCorner < 4; nCorner++)
         {
-            float fTexOffset = 0.0f;
-
             ASLgl::glColor4f(1.0f, 1.0f, 1.0f, multiplier);
-
             ASLgl::glActiveTextureARB(GL_TEXTURE0);
             ASLgl::glMultiTexCoord2fARB(GL_TEXTURE0,
-                (nCorner < 2) ? (fU0 - pixeloffset) / fSize + fTexOffset
-                              : (fU0 + fSize - pixeloffset) / fSize,
-                (nCorner == 0 || nCorner == 3) ? (fV0 + fSize - pixeloffset) / fSize
-                                               : (fV0 - pixeloffset) / fSize + fTexOffset);
-
+                (nCorner == 0 || nCorner == 1) ? 0.0f + (nColumn - pixeloffset) / fSize : (nColumn + fSize - pixeloffset) / fSize,
+                !(nCorner == 0 || nCorner == 3) ? 0.0f + (nRow - pixeloffset) / fSize : (nRow + fSize - pixeloffset) / fSize);
+            int nTextureRow = (nColumn + 1 > 4) ? nRow + 1 : nRow;
+            int nTextureColumn = (nColumn + 1) % 5;
             ASLgl::glActiveTextureARB(GL_TEXTURE1);
             ASLgl::glMultiTexCoord2fARB(GL_TEXTURE1,
-                (nCorner < 2) ? (fU1 - pixeloffset) / fSize + fTexOffset
-                              : (fU1 + fSize - pixeloffset) / fSize,
-                (nCorner == 0 || nCorner == 3) ? (fV1 + fSize - pixeloffset) / fSize
-                                               : (fV1 - pixeloffset) / fSize);
-
+                (nCorner == 0 || nCorner == 1) ? 0.0f + (nTextureRow - pixeloffset) / fSize : (nTextureRow + fSize - pixeloffset) / fSize,
+                !(nCorner == 0 || nCorner == 3) ? (nTextureColumn - pixeloffset) / fSize : (nTextureColumn + fSize - pixeloffset) / fSize);
+            nTextureRow = (nColumn + 2 > 4) ? nRow + 1 : nRow;
+            nTextureColumn = (nColumn + 2) % 5;
             ASLgl::glActiveTextureARB(GL_TEXTURE2);
             ASLgl::glMultiTexCoord2fARB(GL_TEXTURE2,
-                (nCorner < 2) ? (fU2 - pixeloffset) / fSize
-                              : (fU2 + fSize - pixeloffset) / fSize,
-                (nCorner == 0 || nCorner == 3) ? (fV2 + fSize - pixeloffset) / fSize
-                                               : (fV2 - pixeloffset) / fSize);
-
+                (nCorner == 0 || nCorner == 1) ? (nTextureRow - pixeloffset) / fSize : (nTextureRow + fSize - pixeloffset) / fSize,
+                !(nCorner == 0 || nCorner == 3) ? (nTextureColumn - pixeloffset) / fSize : (nTextureColumn + fSize - pixeloffset) / fSize);
+            nTextureRow = (nColumn + 3 > 4) ? nRow + 1 : nRow;
+            nTextureColumn = (nColumn + 3) % 5;
             ASLgl::glActiveTextureARB(GL_TEXTURE3);
             ASLgl::glMultiTexCoord2fARB(GL_TEXTURE3,
-                (nCorner < 2) ? (fU3 - pixeloffset) / fSize
-                              : (fU3 + fSize - pixeloffset) / fSize,
-                (nCorner == 0 || nCorner == 3) ? (fV3 + fSize - pixeloffset) / fSize
-                                               : (fV3 - pixeloffset) / fSize);
-
-            ASLgl::glVertex3f(nCorner < 2 ? 0.0f : fWidth,
+                (nCorner == 0 || nCorner == 1) ? (nTextureRow - pixeloffset) / fSize : (nTextureRow + fSize - pixeloffset) / fSize,
+                !(nCorner == 0 || nCorner == 3) ? (nTextureColumn - pixeloffset) / fSize : (nTextureColumn + fSize - pixeloffset) / fSize);
+            ASLgl::glVertex3f((nCorner == 0 || nCorner == 1) ? 0.0f : fWidth,
                               (nCorner == 0 || nCorner == 3) ? fHeight : 0.0f, 0.0f);
         }
         ASLgl::glEnd();
-        nCol += ((nRow + 4) > 4);
-        nRow = (nRow + 4) % 5;
+        if (nColumn + 4 > 4)
+            ++nRow;
+        nColumn = (nColumn + 4) % 5;
     }
 
     ASLgl::glActiveTextureARB(GL_TEXTURE0);
@@ -6012,8 +7162,6 @@ void GLRender::BloomFilterFromTexture(void* hDC, void* hGLRC, float fWidth, floa
 void GLRender::BloomFilterFromTexture(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fHeight,
                                       unsigned int nTexture, float fSizeU, float fSizeV)
 {
-    int nCorner;
-    int nIndex;
     K2_UNUSED(hDC); K2_UNUSED(hGLRC);
     GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendOne);
 
@@ -6049,61 +7197,43 @@ void GLRender::BloomFilterFromTexture(HDC__* hDC, HGLRC__* hGLRC, float fWidth, 
     ASLgl::glEnable(GL_BLEND);
 
     int nRow = 0;
-    int nCol = 0;
-    for (nIndex = 0; nIndex < 25; nIndex += 4)
+    int nColumn = 0;
+    int nSample;
+    for (nSample = 0; nSample < 25; nSample += 4)
     {
-        int nRow1 = (nRow + 1) % 5;
-        int nCol1 = nCol + ((nRow + 1) > 4);
-        int nRow2 = (nRow + 2) % 5;
-        int nCol2 = nCol + ((nRow + 2) > 4);
-        int nRow3 = (nRow + 3) % 5;
-        int nCol3 = nCol + ((nRow + 3) > 4);
-        float fU0 = static_cast<float>(nRow),  fV0 = static_cast<float>(nCol);
-        float fU1 = static_cast<float>(nCol1), fV1 = static_cast<float>(nRow1);
-        float fU2 = static_cast<float>(nCol2), fV2 = static_cast<float>(nRow2);
-        float fU3 = static_cast<float>(nCol3), fV3 = static_cast<float>(nRow3);
-
         ASLgl::glBegin(7);
-        for (nCorner = 0; nCorner < 4; nCorner++)
+        for (int nCorner = 0; nCorner < 4; nCorner++)
         {
-            float fTexOffset = 0.0f;
-
             ASLgl::glColor4f(1.0f, 1.0f, 1.0f, multiplier);
-
             ASLgl::glActiveTextureARB(GL_TEXTURE0);
             ASLgl::glMultiTexCoord2fARB(GL_TEXTURE0,
-                (nCorner < 2) ? (fU0 - 1.5f) / fSizeU + fTexOffset
-                              : (fU0 + fSizeU - 1.5f) / fSizeU,
-                (nCorner == 0 || nCorner == 3) ? (fV0 + fSizeV - 1.5f) / fSizeV
-                                               : (fV0 - 1.5f) / fSizeV + fTexOffset);
-
+                (nCorner == 0 || nCorner == 1) ? 0.0f + (nColumn - 1.5f) / fSizeU : (nColumn + fSizeU - 1.5f) / fSizeU,
+                !(nCorner == 0 || nCorner == 3) ? 0.0f + (nRow - 1.5f) / fSizeV : (nRow + fSizeV - 1.5f) / fSizeV);
+            int nTextureRow = (nColumn + 1 > 4) ? nRow + 1 : nRow;
+            int nTextureColumn = (nColumn + 1) % 5;
             ASLgl::glActiveTextureARB(GL_TEXTURE1);
             ASLgl::glMultiTexCoord2fARB(GL_TEXTURE1,
-                (nCorner < 2) ? (fU1 - 1.5f) / fSizeU + fTexOffset
-                              : (fU1 + fSizeU - 1.5f) / fSizeU,
-                (nCorner == 0 || nCorner == 3) ? (fV1 + fSizeV - 1.5f) / fSizeV
-                                               : (fV1 - 1.5f) / fSizeV);
-
+                (nCorner == 0 || nCorner == 1) ? 0.0f + (nTextureRow - 1.5f) / fSizeU : (nTextureRow + fSizeU - 1.5f) / fSizeU,
+                !(nCorner == 0 || nCorner == 3) ? (nTextureColumn - 1.5f) / fSizeV : (nTextureColumn + fSizeV - 1.5f) / fSizeV);
+            nTextureRow = (nColumn + 2 > 4) ? nRow + 1 : nRow;
+            nTextureColumn = (nColumn + 2) % 5;
             ASLgl::glActiveTextureARB(GL_TEXTURE2);
             ASLgl::glMultiTexCoord2fARB(GL_TEXTURE2,
-                (nCorner < 2) ? (fU2 - 1.5f) / fSizeU
-                              : (fU2 + fSizeU - 1.5f) / fSizeU,
-                (nCorner == 0 || nCorner == 3) ? (fV2 + fSizeV - 1.5f) / fSizeV
-                                               : (fV2 - 1.5f) / fSizeV);
-
+                (nCorner == 0 || nCorner == 1) ? (nTextureRow - 1.5f) / fSizeU : (nTextureRow + fSizeU - 1.5f) / fSizeU,
+                !(nCorner == 0 || nCorner == 3) ? (nTextureColumn - 1.5f) / fSizeV : (nTextureColumn + fSizeV - 1.5f) / fSizeV);
+            nTextureRow = (nColumn + 3 > 4) ? nRow + 1 : nRow;
+            nTextureColumn = (nColumn + 3) % 5;
             ASLgl::glActiveTextureARB(GL_TEXTURE3);
             ASLgl::glMultiTexCoord2fARB(GL_TEXTURE3,
-                (nCorner < 2) ? (fU3 - 1.5f) / fSizeU
-                              : (fU3 + fSizeU - 1.5f) / fSizeU,
-                (nCorner == 0 || nCorner == 3) ? (fV3 + fSizeV - 1.5f) / fSizeV
-                                               : (fV3 - 1.5f) / fSizeV);
-
-            ASLgl::glVertex3f(nCorner < 2 ? 0.0f : fWidth,
+                (nCorner == 0 || nCorner == 1) ? (nTextureRow - 1.5f) / fSizeU : (nTextureRow + fSizeU - 1.5f) / fSizeU,
+                !(nCorner == 0 || nCorner == 3) ? (nTextureColumn - 1.5f) / fSizeV : (nTextureColumn + fSizeV - 1.5f) / fSizeV);
+            ASLgl::glVertex3f((nCorner == 0 || nCorner == 1) ? 0.0f : fWidth,
                               (nCorner == 0 || nCorner == 3) ? fHeight : 0.0f, 0.0f);
         }
         ASLgl::glEnd();
-        nCol += ((nRow + 4) > 4);
-        nRow = (nRow + 4) % 5;
+        if (nColumn + 4 > 4)
+            ++nRow;
+        nColumn = (nColumn + 4) % 5;
     }
 
     ASLgl::glActiveTextureARB(GL_TEXTURE0);
@@ -6130,7 +7260,6 @@ void GLRender::BloomFilterFromTextureATI(void* hDC, void* hGLRC, float fWidth, f
     K2_UNUSED(hDC); K2_UNUSED(hGLRC); K2_UNUSED(fWidth); K2_UNUSED(fHeight); K2_UNUSED(nTexture); K2_UNUSED(fSizeU); K2_UNUSED(fSizeV);
 }
 #else
-// EFFECTIVE: same calls and arguments; the tap loop's float temporaries and corner branches are allocated differently.
 // The ATI half of the FromTexture pair, sampling the power-of-two render targets.
 void GLRender::BloomFilterFromTextureATI(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fHeight,
                                          unsigned int nTexture, float fSizeU, float fSizeV)
@@ -6171,64 +7300,45 @@ void GLRender::BloomFilterFromTextureATI(HDC__* hDC, HGLRC__* hGLRC, float fWidt
     ASLgl::glEnable(GL_BLEND);
 
     int nRow = 0;
-    int nCol = 0;
+    int nColumn = 0;
     int nIndex;
     for (nIndex = 0; nIndex < 25; nIndex += 4)
     {
-        int nRow1 = (nRow + 1) % 5;
-        int nCol1 = nCol + ((nRow + 1) > 4);
-        int nRow2 = (nRow + 2) % 5;
-        int nCol2 = nCol + ((nRow + 2) > 4);
-        int nRow3 = (nRow + 3) % 5;
-        int nCol3 = nCol + ((nRow + 3) > 4);
-        float fU0 = static_cast<float>(nRow),  fV0 = static_cast<float>(nCol);
-        float fU1 = static_cast<float>(nCol1), fV1 = static_cast<float>(nRow1);
-        float fU2 = static_cast<float>(nCol2), fV2 = static_cast<float>(nRow2);
-        float fU3 = static_cast<float>(nCol3), fV3 = static_cast<float>(nRow3);
-
         float fSizeW = static_cast<float>(cm_nScreenWidthPow2);
-        float fSizeH = static_cast<float>(cm_nScreenHeightPow2);
+    float fSizeH = static_cast<float>(cm_nScreenHeightPow2);
         ASLgl::glBegin(7);
         for (int nCorner = 0; nCorner < 4; nCorner++)
         {
-            float fTexOffset = 0.0f;
-
             ASLgl::glColor4f(1.0f, 1.0f, 1.0f, multiplier);
-
             ASLgl::glActiveTextureARB(GL_TEXTURE0);
             ASLgl::glMultiTexCoord2fARB(GL_TEXTURE0,
-                (nCorner < 2) ? (fU0 - pixeloffset) / fSizeW + fTexOffset
-                              : (fU0 + fSizeW - pixeloffset) / fSizeW,
-                (nCorner == 0 || nCorner == 3) ? (fV0 + fSizeH - pixeloffset) / fSizeH
-                                               : (fV0 - pixeloffset) / fSizeH + fTexOffset);
-
+                (nCorner == 0 || nCorner == 1) ? 0.0f + (nColumn - pixeloffset) / fSizeW : (nColumn + fSizeW - pixeloffset) / fSizeW,
+                !(nCorner == 0 || nCorner == 3) ? 0.0f + (nRow - pixeloffset) / fSizeH : (nRow + fSizeH - pixeloffset) / fSizeH);
+            int nTextureRow = (nColumn + 1 > 4) ? nRow + 1 : nRow;
+            int nTextureColumn = (nColumn + 1) % 5;
             ASLgl::glActiveTextureARB(GL_TEXTURE1);
             ASLgl::glMultiTexCoord2fARB(GL_TEXTURE1,
-                (nCorner < 2) ? (fU1 - pixeloffset) / fSizeW + fTexOffset
-                              : (fU1 + fSizeW - pixeloffset) / fSizeW,
-                (nCorner == 0 || nCorner == 3) ? (fV1 + fSizeH - pixeloffset) / fSizeH
-                                               : (fV1 - pixeloffset) / fSizeH);
-
+                (nCorner == 0 || nCorner == 1) ? 0.0f + (nTextureRow - pixeloffset) / fSizeW : (nTextureRow + fSizeW - pixeloffset) / fSizeW,
+                !(nCorner == 0 || nCorner == 3) ? (nTextureColumn - pixeloffset) / fSizeH : (nTextureColumn + fSizeH - pixeloffset) / fSizeH);
+            nTextureRow = (nColumn + 2 > 4) ? nRow + 1 : nRow;
+            nTextureColumn = (nColumn + 2) % 5;
             ASLgl::glActiveTextureARB(GL_TEXTURE2);
             ASLgl::glMultiTexCoord2fARB(GL_TEXTURE2,
-                (nCorner < 2) ? (fU2 - pixeloffset) / fSizeW
-                              : (fU2 + fSizeW - pixeloffset) / fSizeW,
-                (nCorner == 0 || nCorner == 3) ? (fV2 + fSizeH - pixeloffset) / fSizeH
-                                               : (fV2 - pixeloffset) / fSizeH);
-
+                (nCorner == 0 || nCorner == 1) ? (nTextureRow - pixeloffset) / fSizeW : (nTextureRow + fSizeW - pixeloffset) / fSizeW,
+                !(nCorner == 0 || nCorner == 3) ? (nTextureColumn - pixeloffset) / fSizeH : (nTextureColumn + fSizeH - pixeloffset) / fSizeH);
+            nTextureRow = (nColumn + 3 > 4) ? nRow + 1 : nRow;
+            nTextureColumn = (nColumn + 3) % 5;
             ASLgl::glActiveTextureARB(GL_TEXTURE3);
             ASLgl::glMultiTexCoord2fARB(GL_TEXTURE3,
-                (nCorner < 2) ? (fU3 - pixeloffset) / fSizeW
-                              : (fU3 + fSizeW - pixeloffset) / fSizeW,
-                (nCorner == 0 || nCorner == 3) ? (fV3 + fSizeH - pixeloffset) / fSizeH
-                                               : (fV3 - pixeloffset) / fSizeH);
-
-            ASLgl::glVertex3f(nCorner < 2 ? 0.0f : fWidth,
+                (nCorner == 0 || nCorner == 1) ? (nTextureRow - pixeloffset) / fSizeW : (nTextureRow + fSizeW - pixeloffset) / fSizeW,
+                !(nCorner == 0 || nCorner == 3) ? (nTextureColumn - pixeloffset) / fSizeH : (nTextureColumn + fSizeH - pixeloffset) / fSizeH);
+            ASLgl::glVertex3f((nCorner == 0 || nCorner == 1) ? 0.0f : fWidth,
                               (nCorner == 0 || nCorner == 3) ? fHeight : 0.0f, 0.0f);
         }
         ASLgl::glEnd();
-        nCol += ((nRow + 4) > 4);
-        nRow = (nRow + 4) % 5;
+        if (nColumn + 4 > 4)
+            ++nRow;
+        nColumn = (nColumn + 4) % 5;
     }
 
     ASLgl::glActiveTextureARB(GL_TEXTURE0);
@@ -6273,9 +7383,6 @@ void GLRender::BloomFilterARB(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fH
                               HPBUFFERARB__* pPBuffer, unsigned int nTexture, float fSize,
                               int bSoftShadow)
 {
-    int nCorner;
-    int k;
-    int nIndex;
     K2_UNUSED(hDC); K2_UNUSED(hGLRC); K2_UNUSED(pPBuffer);
     FrameBufferModificationPixelShadersARB(kFBShaderOff,  0, 0, 0, 0);
     ASLgl::glEnable(GL_BLEND);
@@ -6326,77 +7433,60 @@ void GLRender::BloomFilterARB(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fH
     ASLgl::glEnable(GL_BLEND);
 
     int nRow = 0;
-    int nCol = 0;
+    int nColumn = 0;
+    int nIndex;
     for (nIndex = 0; nIndex < 25; nIndex += 4)
     {
-        if (bSoftShadow)
+        float afParam[4];
+        for (int k = 0; k < 4; ++k)
         {
-            for (k = 0; k < 4; k++)
-            {
-                float afParam[4];
+            if (bSoftShadow)
                 afParam[0] = afParam[1] = afParam[2] = afParam[3] =
                     softshadowdarkeningfactor * s_afBloomKernel[nIndex + k];
-                ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, k, afParam);
-            }
-        }
-        else
-        {
-            for (k = 0; k < 4; k++)
-            {
-                float afParam[4];
-                afParam[0] = afParam[1] = afParam[2] = afParam[3] = s_afBloomKernel[nIndex + k];
-                ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, k, afParam);
-            }
+            else
+                afParam[0] = afParam[1] = afParam[2] = afParam[3] =
+                    s_afBloomKernel[nIndex + k];
+            ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, k, afParam);
         }
 
         ASLgl::glBegin(7);
-        int nRow1 = (nRow + 1) % 5;
-        int nCol1 = nCol + ((nRow + 1) > 4);
-        int nRow2 = (nRow + 2) % 5;
-        int nCol2 = nCol + ((nRow + 2) > 4);
-        int nRow3 = (nRow + 3) % 5;
-        int nCol3 = nCol + ((nRow + 3) > 4);
-        float fU0 = static_cast<float>(nRow),  fV0 = static_cast<float>(nCol);
-        float fU1 = static_cast<float>(nCol1), fV1 = static_cast<float>(nRow1);
-        float fU2 = static_cast<float>(nCol2), fV2 = static_cast<float>(nRow2);
-        float fU3 = static_cast<float>(nCol3), fV3 = static_cast<float>(nRow3);
-        for (nCorner = 0; nCorner < 4; nCorner++)
+        for (int nCorner = 0; nCorner < 4; nCorner++)
         {
-            float fTexOffset = 0.0f;
-
             ASLgl::glColor4f(1.0f, 1.0f, 1.0f, multiplier);
-
             ASLgl::glMultiTexCoord2fARB(GL_TEXTURE0,
-                (nCorner < 2) ? (fU0 - pixeloffset) / fSize + fTexOffset
-                              : (fU0 + fSize - pixeloffset) / fSize,
-                (nCorner == 0 || nCorner == 3) ? (fV0 + fSize - pixeloffset) / fSize
-                                               : (fV0 - pixeloffset) / fSize + fTexOffset);
-
+                (nCorner == 0 || nCorner == 1) ? 0.0f + (nColumn - pixeloffset) / fSize
+                                               : (nColumn + fSize - pixeloffset) / fSize,
+                !(nCorner == 0 || nCorner == 3) ? 0.0f + (nRow - pixeloffset) / fSize
+                                               : (nRow + fSize - pixeloffset) / fSize);
+            int nTextureRow = (nColumn + 1 > 4) ? nRow + 1 : nRow;
+            int nTextureColumn = (nColumn + 1) % 5;
             ASLgl::glMultiTexCoord2fARB(GL_TEXTURE1,
-                (nCorner < 2) ? (fU1 - pixeloffset) / fSize + fTexOffset
-                              : (fU1 + fSize - pixeloffset) / fSize,
-                (nCorner == 0 || nCorner == 3) ? (fV1 + fSize - pixeloffset) / fSize
-                                               : (fV1 - pixeloffset) / fSize);
-
+                (nCorner == 0 || nCorner == 1) ? 0.0f + (nTextureRow - pixeloffset) / fSize
+                                               : (nTextureRow + fSize - pixeloffset) / fSize,
+                !(nCorner == 0 || nCorner == 3) ? (nTextureColumn - pixeloffset) / fSize
+                                               : (nTextureColumn + fSize - pixeloffset) / fSize);
+            nTextureRow = (nColumn + 2 > 4) ? nRow + 1 : nRow;
+            nTextureColumn = (nColumn + 2) % 5;
             ASLgl::glMultiTexCoord2fARB(GL_TEXTURE2,
-                (nCorner < 2) ? (fU2 - pixeloffset) / fSize
-                              : (fU2 + fSize - pixeloffset) / fSize,
-                (nCorner == 0 || nCorner == 3) ? (fV2 + fSize - pixeloffset) / fSize
-                                               : (fV2 - pixeloffset) / fSize);
-
+                (nCorner == 0 || nCorner == 1) ? (nTextureRow - pixeloffset) / fSize
+                                               : (nTextureRow + fSize - pixeloffset) / fSize,
+                !(nCorner == 0 || nCorner == 3) ? (nTextureColumn - pixeloffset) / fSize
+                                               : (nTextureColumn + fSize - pixeloffset) / fSize);
+            nTextureRow = (nColumn + 3 > 4) ? nRow + 1 : nRow;
+            nTextureColumn = (nColumn + 3) % 5;
             ASLgl::glMultiTexCoord2fARB(GL_TEXTURE3,
-                (nCorner < 2) ? (fU3 - pixeloffset) / fSize
-                              : (fU3 + fSize - pixeloffset) / fSize,
-                (nCorner == 0 || nCorner == 3) ? (fV3 + fSize - pixeloffset) / fSize
-                                               : (fV3 - pixeloffset) / fSize);
-
-            ASLgl::glVertex3f(nCorner < 2 ? 0.0f : fWidth,
+                (nCorner == 0 || nCorner == 1) ? (nTextureRow - pixeloffset) / fSize
+                                               : (nTextureRow + fSize - pixeloffset) / fSize,
+                !(nCorner == 0 || nCorner == 3) ? (nTextureColumn - pixeloffset) / fSize
+                                               : (nTextureColumn + fSize - pixeloffset) / fSize);
+            ASLgl::glVertex3f((nCorner == 0 || nCorner == 1) ? 0.0f : fWidth,
                               (nCorner == 0 || nCorner == 3) ? fHeight : 0.0f, 0.0f);
         }
         ASLgl::glEnd();
         ASLgl::glActiveTextureARB(GL_TEXTURE0);
-        nCol += ((nRow + 4) > 4);
-        nRow = (nRow + 4) % 5;
+        if (nColumn + 4 > 4)
+            ++nRow;
+        nColumn = (nColumn + 4) % 5;
     }
 
     ASLgl::glActiveTextureARB(GL_TEXTURE0);
@@ -6463,7 +7553,7 @@ void GLRender::RenderForceDistortion(unsigned int nTexture)
         ASLgl::glActiveTextureARB(GL_TEXTURE2);
         ASLgl::glMultiTexCoord2fARB(GL_TEXTURE2, (i == 0 || i == 1) ? 0.0f : static_cast<float>(g_nScreenWidth),
                                     (i == 0 || i == 3) ? static_cast<float>(g_nScreenHeight) : 0.0f);
-        ASLgl::glVertex3f((i >= 2) ? static_cast<float>(g_nScreenWidth) + 25.0f : 0.0f,
+        ASLgl::glVertex3f(((i == 0 || i == 1) ? -25.0f : static_cast<float>(g_nScreenWidth)) + 25.0f,
                           (i == 0 || i == 3) ? static_cast<float>(g_nScreenHeight) + 25.0f : -25.0f, 0.0f);
     }
 
@@ -6890,7 +7980,7 @@ void GLRender::DrawLightmappedGrass(void* pVertices, int nVertexStride, void* pU
         ASLgl::glBindBufferARB(GL_ARRAY_BUFFER, 0);
         ASLgl::glVertexPointer(3, GL_FLOAT, nVertexStride, pVertices);
         nVertexCount *= 4;
-        pEntries += nVertexCount * 12;
+        pEntries += nVertexCount * sizeof(float) * 3;
         GrassEntry* pEntry = reinterpret_cast<GrassEntry*>(pEntries);
         ASLgl::glNormalPointer(GL_FLOAT, nNormalStride, pEntry->m_afNormal);
         ASLgl::glTexCoordPointer(2, GL_FLOAT, nNormalStride, pEntry->m_afTexCoord0);
@@ -6904,7 +7994,7 @@ void GLRender::DrawLightmappedGrass(void* pVertices, int nVertexStride, void* pU
     {
         ASLgl::glVertexPointer(3, GL_FLOAT, nVertexStride, pVertices);
         nVertexCount *= 4;
-        pEntries += nVertexCount * 12;
+        pEntries += nVertexCount * sizeof(float) * 3;
         GrassEntry* pEntry = reinterpret_cast<GrassEntry*>(pEntries);
         ASLgl::glNormalPointer(GL_FLOAT, nNormalStride, pEntry->m_afNormal);
         ASLgl::glTexCoordPointer(2, GL_FLOAT, nNormalStride, pEntry->m_afTexCoord0);
@@ -6967,34 +8057,29 @@ void GLRender::RenderShadowArray(int nStart, int nCount, int nUnused)
         return;
 
     unsigned short* pData = pShadowData;
-    if (nCount > 0)
+    int nNear = nStart * 2;
+    int nFar = nNear + 1;
+    for (int i = 0, nOut = 0; i < nCount; ++i)
     {
-        int nBase = nStart * 2;
-        unsigned short* pOut = pData;
-        uint64_t i;
-        for (i = 0; i < static_cast<unsigned int>(nCount); i++)
+        int nFirst = m_UsedVertices[PartTriMesh::m_VertexIndices[i * 2]] * 2 - 2;
+        int nSecond = m_UsedVertices[PartTriMesh::m_VertexIndices[i * 2 + 1]] * 2 - 2;
+        if (i % 2 == 0)
         {
-            int nVertex0 = m_UsedVertices[PartTriMesh::m_VertexIndices[i * 2]] * 2;
-            int nVertex1 = m_UsedVertices[PartTriMesh::m_VertexIndices[i * 2 + 1]] * 2;
-            if ((i & 1) == 0)
-            {
-                pOut[1] = static_cast<unsigned short>(nVertex0 - 2);
-                pOut[0] = static_cast<unsigned short>(nBase);
-                pOut[2] = static_cast<unsigned short>(nVertex1 - 2);
-                pOut[3] = static_cast<unsigned short>(nVertex0 - 1);
-                pOut[4] = static_cast<unsigned short>(nVertex1 - 1);
-                pOut[5] = static_cast<unsigned short>(nBase | 1);
-            }
-            else
-            {
-                pOut[2] = static_cast<unsigned short>(nVertex0 - 1);
-                pOut[0] = static_cast<unsigned short>(nBase | 1);
-                pOut[1] = static_cast<unsigned short>(nVertex1 - 1);
-                pOut[3] = static_cast<unsigned short>(nVertex1 - 2);
-                pOut[4] = static_cast<unsigned short>(nVertex0 - 2);
-                pOut[5] = static_cast<unsigned short>(nBase);
-            }
-            pOut += 6;
+            pData[nOut++] = nNear;
+            pData[nOut++] = nFirst;
+            pData[nOut++] = nSecond;
+            pData[nOut++] = nFirst + 1;
+            pData[nOut++] = nSecond + 1;
+            pData[nOut++] = nFar;
+        }
+        else
+        {
+            pData[nOut++] = nFar;
+            pData[nOut++] = nSecond + 1;
+            pData[nOut++] = nFirst + 1;
+            pData[nOut++] = nSecond;
+            pData[nOut++] = nFirst;
+            pData[nOut++] = nNear;
         }
     }
 
@@ -7107,10 +8192,10 @@ int GLRender::BuildShadowArray(Vector const& vOrigin, float const& fHeight, Plan
     for (i = 0; i < nCount; i++)
     {
         uint64_t nIndex = m_UsedVertices[i];
+        uint64_t nOffset = nIndex * 6 - 6;
         if (!nIndex)
             continue;
 
-        uint64_t nOffset = nIndex * 6 - 6;
 
 #if KOTOR1
         scratch[0] = reinterpret_cast<const Vector*>(&pVerts[i])[0];
@@ -8048,10 +9133,7 @@ void GLRender::FinishSoftShadows()
 // available, else a stencil renderbuffer the record does not keep); the renderbuffer binding is not saved.
 PBUFFERARB* CreatePBufferIos(int nWidth, int nHeight)
 {
-    PBUFFERARB* pPBuffer = new PBUFFERARB;
-    AliasedWord* pZero = reinterpret_cast<AliasedWord*>(pPBuffer);
-    pZero[0] = 0;  // raw-offset: the leading 16 bytes are zeroed as two words
-    pZero[1] = 0;
+    PBUFFERARB* pPBuffer = new PBUFFERARB();
     pPBuffer->m_nWidth = nWidth;
     pPBuffer->m_nHeight = nHeight;
     ASLgl::glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT, &s_nSavedFramebuffer);
@@ -8097,10 +9179,7 @@ PBUFFERARB* CreatePBufferIos(int nWidth, int nHeight)
 PBUFFERARB_IOS* CreatePBufferIos(int nWidth, int nHeight, bool bNoDepth)
 {
     PBUFFERARB_IOS* pPBuffer = new PBUFFERARB_IOS;
-    pPBuffer->m_nFramebuffer = 0;
-    pPBuffer->m_nDepthRenderbuffer = 0;
-    pPBuffer->m_nStencilRenderbuffer = 0;
-    pPBuffer->m_nTexture = 0;
+    *pPBuffer = PBUFFERARB_IOS();
     pPBuffer->m_nWidth = nWidth;
     pPBuffer->m_nHeight = nHeight;
     ASLgl::glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT, &s_nSavedFramebuffer);
@@ -8365,6 +9444,41 @@ void FrameBufferModificationsStartIos(bool bEnable)
 #endif
 }
 
+// The state a full-screen quad pass runs under: an orthographic screen-sized projection with depth,
+// alpha test and lighting off, undone when it leaves scope.
+class RenderModificationQuadSetup
+{
+public:
+    RenderModificationQuadSetup()
+    {
+        GLRender::Disable(Aurora::kCapAlphaTest);
+        GLRender::Disable(Aurora::kCapDepthTest);
+        GLRender::Disable(Aurora::kCapLighting);
+        ASLgl::glDepthMask(0);
+        ASLgl::glMatrixMode(GL_PROJECTION);
+        ASLgl::glPushMatrix();
+        ASLgl::glLoadIdentity();
+        ASLgl::glOrtho(0.0, static_cast<double>(g_nScreenWidth), 0.0, static_cast<double>(g_nScreenHeight), -1.0, 1.0);
+        ASLgl::glMatrixMode(GL_MODELVIEW);
+        ASLgl::glPushMatrix();
+        ASLgl::glLoadIdentity();
+    }
+
+    ~RenderModificationQuadSetup()
+    {
+        GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
+        GLRender::Enable(Aurora::kCapAlphaTest);
+        GLRender::Enable(Aurora::kCapDepthTest);
+        GLRender::Enable(Aurora::kCapLighting);
+        ASLgl::glDepthMask(1);
+        ASLgl::glMatrixMode(GL_MODELVIEW);
+        ASLgl::glPopMatrix();
+        ASLgl::glMatrixMode(GL_PROJECTION);
+        ASLgl::glPopMatrix();
+        ASLgl::glMatrixMode(GL_MODELVIEW);
+    }
+};
+
 // Draws the full-screen modification quad with film noise, the distort pbuffer and the distortion
 // texture.
 void RenderModificationQuad()
@@ -8614,7 +9728,7 @@ void RenderDistortIos(CAurTexture* pSrc, CAurTexture* pDst)
 #endif
 
 #if !KOTOR1  // defined after the distort pass: K2 armv7 merges it behind s_pHalfPBuffer3
-float g_fIosBloomAmount __attribute__((visibility("hidden")));
+volatile float g_fIosBloomAmount __attribute__((visibility("hidden")));
 #endif
 
 // Tears down the iOS post-process with one pass per enabled effect, then restores the app
@@ -8625,8 +9739,8 @@ void FrameBufferModificationsEndIos(bool bEnable)
     int   anViewport[4];
     float afParam0[4];
     float afParam1[4];
-    float afParam3[4];
     float afParam2[4];
+    float afParam3[4];
 #ifdef K2_QOL_K1_DISTORTION
     bool bForceDistortion = g_bK1ForceDistortion;
     g_bK1ForceDistortion = false;
@@ -8678,7 +9792,7 @@ void FrameBufferModificationsEndIos(bool bEnable)
             afParam1[1] = 0.0f;
             ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, afParam1);
 
-            float fScale = g_afIosPostParams[1] * (1.0f / static_cast<float>(nHalfWidth));
+            float fScale = 1.0f / static_cast<float>(nHalfWidth) * g_afIosPostParams[1];
             _aglRestoreContext();
             _aglSetCurrentPBuffer(s_apHalfPBuffer[1]);
             ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, GLRender::kPSPostBlur);
@@ -8694,14 +9808,11 @@ void FrameBufferModificationsEndIos(bool bEnable)
             RenderModificationQuad();
             ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, GLRender::kPSPostPresent);
 
-            fScale = g_afIosPostParams[1] * (1.0f / static_cast<float>(nHalfWidth));
+            fScale = 1.0f / static_cast<float>(nHalfWidth) * g_afIosPostParams[1];
             _aglRestoreContext();
             _aglSetCurrentPBuffer(s_apHalfPBuffer[0]);
             ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, GLRender::kPSPostBlur);
-            float fBloom = g_fIosBloomAmount;
-            afParam2[0] = fBloom;
-            afParam2[1] = fBloom;
-            afParam2[2] = fBloom;
+            afParam2[0] = afParam2[1] = afParam2[2] = g_fIosBloomAmount;
             afParam2[3] = g_afIosPostParams[3];
             ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 0, afParam2);
             afParam3[0] = 0.0f;
@@ -8817,8 +9928,7 @@ void FrameBufferModificationsEndIos(bool bEnable)
     afParam0[3] = GLRender::m_bSaturationEnabled ? 1.0f - GLRender::m_fSaturation : 0.0f;
     ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 0, afParam0);
 
-    float fNoise = (GLRender::m_bScanNoiseEnabled || GLRender::m_bFilmNoiseEnabled) ? 1.0f : 0.3f;
-    afParam1[0] = fNoise;
+    afParam1[0] = (GLRender::m_bFilmNoiseEnabled || GLRender::m_bScanNoiseEnabled) ? 1.0f : 0.3f;
     afParam1[1] = 0.0f;
     afParam1[2] = 1.0f;
     afParam1[3] = 1.0f;
@@ -8866,9 +9976,7 @@ void FrameBufferModificationsEndIos(bool bEnable)
     _aglSetCurrentPBuffer(BloomPBuffer());
     ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, GLRender::kPSPostBlur);
 
-    afParam2[0] = g_fIosBloomAmount;
-    afParam2[1] = g_fIosBloomAmount;
-    afParam2[2] = g_fIosBloomAmount;
+    afParam2[0] = afParam2[1] = afParam2[2] = g_fIosBloomAmount;
     afParam2[3] = g_fIosDistortOffsetV;
     ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 0, afParam2);
     afParam1[0] = 0.0f;
@@ -8937,12 +10045,10 @@ void FrameBufferModificationsEndIos(bool bEnable)
     afParam0[3] = GLRender::m_bSaturationEnabled ? 1.0f - GLRender::m_fSaturation : 0.0f;
     ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 0, afParam0);
 
-    float fGammaNoise = (GLRender::m_bScanNoiseEnabled || GLRender::m_bFilmNoiseEnabled)
-                            ? 1.0f : 0.3f;
+    afParam1[0] = (GLRender::m_bFilmNoiseEnabled || GLRender::m_bScanNoiseEnabled) ? 1.0f : 0.3f;
     float fGamma = g_fGammaExponent;
     if (static_cast<double>(g_fGammaExponent) >= 0.98 && static_cast<double>(g_fGammaExponent) <= 1.02)
         g_fGammaExponent = 1.0f;
-    afParam1[0] = fGammaNoise;
     afParam1[2] = fGamma * 0.67f + 0.33f;
     ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, afParam1);
 
@@ -9845,9 +10951,18 @@ void GLRender::DrawTriangles(List<MaxFace>& faces, RenderVertexV* pVerts, Render
     for (i = 0; i < faces.m_count; i++)
     {
         ASLgl::glColor4ubv(reinterpret_cast<const unsigned char*>(&pColors[faces.m_pData[i].m_nMaterial]));
-        v0 = reinterpret_cast<const Vector*>(pVerts)[static_cast<unsigned int>(static_cast<short>(faces.m_pData[i].m_anVertIndices[0]))];
-        v1 = reinterpret_cast<const Vector*>(pVerts)[static_cast<unsigned int>(static_cast<short>(faces.m_pData[i].m_anVertIndices[1]))];
-        v2 = reinterpret_cast<const Vector*>(pVerts)[static_cast<unsigned int>(static_cast<short>(faces.m_pData[i].m_anVertIndices[2]))];
+        const float* p0 = pVerts[static_cast<unsigned int>(static_cast<short>(faces.m_pData[i].m_anVertIndices[0]))].pos;
+        v0.x = p0[0];
+        v0.y = p0[1];
+        v0.z = p0[2];
+        const float* p1 = pVerts[static_cast<unsigned int>(static_cast<short>(faces.m_pData[i].m_anVertIndices[1]))].pos;
+        v1.x = p1[0];
+        v1.y = p1[1];
+        v1.z = p1[2];
+        const float* p2 = pVerts[static_cast<unsigned int>(static_cast<short>(faces.m_pData[i].m_anVertIndices[2]))].pos;
+        v2.x = p2[0];
+        v2.y = p2[1];
+        v2.z = p2[2];
         Vector vNormal = NormalOf(v0, v1, v2);
         ASLgl::glNormal3fv(&vNormal.x);
         ASLgl::glVertex3fv(&v0.x);
@@ -9933,35 +11048,31 @@ void GLRender::ConvertHeightFieldAndLoadNormalMapTexture(unsigned char* pData, i
     SetTextureParameteri(Aurora::kTexTarget2D, Aurora::kTexParamMinFilter, 6);
     CreateTextureImageRaw(Aurora::kTexTarget2D, 0, GL_RGBA8, nWidth, nHeight, 0, Aurora::kTexFormatBGRA, pBuffer);
 
-    if (nHeight > 1 || nWidth > 1)
-    {
-        int nLevel = 1;
-        while (nHeight > 1 || nWidth > 1) {
-            int nNewWidth = nWidth >> 1;
-            int nNewHeight = nHeight >> 1;
-            if (nNewWidth == 0)
-                nNewWidth = 1;
-            if (nNewHeight == 0)
-                nNewHeight = 1;
+    int nLevel = 0;
+    while (nWidth > 1 || nHeight > 1) {
+        ++nLevel;
+        int nNewWidth = nWidth >> 1;
+        int nNewHeight = nHeight >> 1;
+        if (nNewWidth == 0)
+            nNewWidth = 1;
+        if (nNewHeight == 0)
+            nNewHeight = 1;
 
-            pBuffer = downSampleNormalMap(pBuffer, nWidth, nHeight, nNewWidth, nNewHeight);
-            if (nUseSubImage == 0)
-            {
-                CreateTextureImageRaw(Aurora::kTexTarget2D, nLevel, GL_RGBA8, nNewWidth, nNewHeight, 0,
-                                      Aurora::kTexFormatBGRA, pBuffer);
-            }
-            else
-            {
-                CreateTexSubImage(Aurora::kTexTarget2D, nLevel, nNewWidth, nNewHeight, Aurora::kTexFormatRGBA, pBuffer);
-            }
-            nLevel++;
-            nWidth = nNewWidth;
-            nHeight = nNewHeight;
+        pBuffer = downSampleNormalMap(pBuffer, nWidth, nHeight, nNewWidth, nNewHeight);
+        if (nUseSubImage == 0)
+        {
+            CreateTextureImageRaw(Aurora::kTexTarget2D, nLevel, GL_RGBA8, nNewWidth, nNewHeight, 0,
+                                  Aurora::kTexFormatBGRA, pBuffer);
         }
+        else
+        {
+            CreateTexSubImage(Aurora::kTexTarget2D, nLevel, nNewWidth, nNewHeight, Aurora::kTexFormatRGBA, pBuffer);
+        }
+        nWidth = nNewWidth;
+        nHeight = nNewHeight;
     }
 
-    if (pBuffer != 0)
-        delete[] pBuffer;
+    delete[] pBuffer;
 }
 
 
@@ -10348,11 +11459,7 @@ void GLRender::CreateProcessedCubeTexture(CAurTexture* pTexture, bool bParam, in
     unsigned char* pImage = static_cast<unsigned char*>(pTexture->GetImage());
 
     unsigned int eFormat;
-    int nFaceSize;
-    int nBlockSize;
-    nFaceSize = nFaceHeight * nWidth * nBPP;
     eFormat = (nBPP == 4) ? GL_RGBA : GL_RGB;
-    nBlockSize = (nBPP == 4) ? 16 : 8;
 
     for (i = 0; i < 6; i++)
     {
@@ -10360,6 +11467,7 @@ void GLRender::CreateProcessedCubeTexture(CAurTexture* pTexture, bool bParam, in
 
         if (pTexture->GetCompressedSize() >= 1)
         {
+            int nBlockSize = (nBPP == 4) ? 16 : 8;
 #if KOTOR1 // K1: the cube faces upload through the ARB entry point
             android_port_glCompressedTexImage2DARB(nFace, 0,
                 textureFormatTranslationTable[static_cast<unsigned int>(pTexture->GetCompressionFormat())],
@@ -10383,7 +11491,7 @@ void GLRender::CreateProcessedCubeTexture(CAurTexture* pTexture, bool bParam, in
                     if (nH == 0)
                         nH = 1;
                     pImage += nSize;
-                    nSize = ((nW + 3) / 4) * nBlockSize * ((nH + 3) / 4);
+                    nSize = ((nW + 3) / 4) * ((nH + 3) / 4) * nBlockSize;
 #if KOTOR1
                     android_port_glCompressedTexImage2DARB(nFace, nLevel,
                         textureFormatTranslationTable[static_cast<unsigned int>(pTexture->GetCompressionFormat())],
@@ -10409,22 +11517,24 @@ void GLRender::CreateProcessedCubeTexture(CAurTexture* pTexture, bool bParam, in
                 ASLgl::glTexImage2D(nFace, 0, nBPP, nWidth, nFaceHeight, 0, eFormat, GL_UNSIGNED_BYTE,
                                     pImage);
 
-            int nNumMipMaps = pTexture->GetNumMipMaps();
-            int nLevelSize = nFaceSize;
+            int nLevel = 0;
+            int nLevelSize = nFaceHeight * nWidth * nBPP;
             int nW = nWidth >> 1;
             int nH = nFaceHeight >> 1;
-            for (int nLevel = 0; nLevel < nNumMipMaps - 1; nLevel++)
+            int nMip = pTexture->GetNumMipMaps();
+            while (--nMip > 0)
             {
                 if (nW == 0)
                     nW = 1;
                 if (nH == 0)
                     nH = 1;
+                nLevel++;
                 pImage += nLevelSize;
-                if (bParam)
-                    ASLgl::glTexSubImage2D(nFace, nLevel + 1, 0, 0, nW, nH, eFormat, GL_UNSIGNED_BYTE, pImage);
-                else
-                    ASLgl::glTexImage2D(nFace, nLevel + 1, nBPP, nW, nH, 0, eFormat, GL_UNSIGNED_BYTE, pImage);
                 nLevelSize = nH * nW * nBPP;
+                if (bParam)
+                    ASLgl::glTexSubImage2D(nFace, nLevel, 0, 0, nW, nH, eFormat, GL_UNSIGNED_BYTE, pImage);
+                else
+                    ASLgl::glTexImage2D(nFace, nLevel, nBPP, nW, nH, 0, eFormat, GL_UNSIGNED_BYTE, pImage);
                 nW >>= 1;
                 nH >>= 1;
             }
@@ -10644,117 +11754,99 @@ void GLRender::CreateProcessedTexture(CAurTexture* pTexture, bool bParam, int nI
 void AurBuild2DMipMaps(int nWidth, int nHeight, int nBPP, unsigned char* pData, bool bSubImage)
 {
     unsigned char* pImage;
-    int nSrcSize;   // the byte size of the level pSrc holds below
     if (nWidth != nHeight)
     {
-#if KOTOR1
-        int nDimension = (nWidth < nHeight) ? nHeight : nWidth;
+#if KOTOR1  // K1 takes the larger side through std::max, K2 through the macro
+        int nSize = std::max(nWidth, nHeight);
 #else
-        int nDimension = (nWidth > nHeight) ? nWidth : nHeight;
+        int nSize = nWidth > nHeight ? nWidth : nHeight;
 #endif
-        pImage = ImageScale(pData, nWidth, nHeight, nBPP, nDimension, nDimension);
-        nWidth = nDimension;
-        nSrcSize = nDimension * nDimension * nBPP;
+        pImage = ImageScale(pData, nWidth, nHeight, nBPP, nSize, nSize);
+        nHeight = nWidth = nSize;
     }
     else
     {
-        nSrcSize = nWidth * nWidth * nBPP;
-        pImage = new unsigned char[nSrcSize];
-        memcpy(pImage, pData, nSrcSize);  // idiom-exempt: a runtime byte count (nWidth*nWidth*nBPP), no sizeof exists
+        pImage = new unsigned char[nWidth * nHeight * nBPP];
+        memcpy(pImage, pData, nWidth * nHeight * nBPP);  // idiom-exempt: a runtime byte count, no sizeof exists
     }
 
-    int nType = (nBPP == 2) ? GL_UNSIGNED_SHORT_4_4_4_4 : GL_UNSIGNED_BYTE;
-    unsigned int eFormat;
+    int nLevel = 0;
+    int nType = nBPP == 2 ? GL_UNSIGNED_SHORT_4_4_4_4 : GL_UNSIGNED_BYTE;
+    int nFormat;
     if (nBPP != 3)
     {
         if (nBPP == 4)
-            eFormat = GL_RGBA;
+            nFormat = GL_RGBA;
+        else if (nBPP == 2)
+            nFormat = GL_RGBA;
         else
-            eFormat = (nBPP == 2) ? GL_RGBA : GL_LUMINANCE;
+            nFormat = GL_LUMINANCE;
     }
     else
-        eFormat = GL_RGB;
+        nFormat = GL_RGB;
 
-    if (bSubImage)
-        ASLgl::glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, nWidth, nWidth, eFormat, nType, pImage);
+    if (!bSubImage)
+        ASLgl::glTexImage2D(GL_TEXTURE_2D, nLevel, nBPP, nWidth, nHeight, 0, nFormat, nType, pImage);
     else
-        ASLgl::glTexImage2D(GL_TEXTURE_2D, 0, nBPP, nWidth, nWidth, 0, eFormat, nType, pImage);
+        ASLgl::glTexSubImage2D(GL_TEXTURE_2D, nLevel, 0, 0, nWidth, nHeight, nFormat, nType, pImage);
 
-    int nLevel = 0;
-    nHeight = nWidth;
-    unsigned char* pSrc = pImage;
-    unsigned char* pDst;
     while (nWidth * nHeight > 1)
     {
-        int nHalfWidth = nWidth / 2;
-        int nHalfHeight = nHeight / 2;
-        int nDstSize = nHalfHeight * nBPP * nHalfWidth;
-        pDst = new unsigned char[nDstSize];
-
-        for (int y = 0; y < nHalfHeight; y++)
+        unsigned char* pNextImage = new unsigned char[(nWidth / 2) * (nHeight / 2) * nBPP];
+        for (int nY = 0; nY < nHeight / 2; nY++)
         {
-            int nRow0 = 2 * y * nWidth;
-            int nRow1 = (2 * y + 1) * nWidth;
-            int nDstRow = y * nHalfWidth;
-            for (int x = 0; x < nHalfWidth; x++)
+            for (int nX = 0; nX < nWidth / 2; nX++)
             {
-                int nSrcIdx0;
-                int nSrcIdx1;
-                int nSrcIdx2;
-                int nSrcIdx3;
-                int nDstIdx;
-                nSrcIdx1 = (nRow0 + (2 * x + 1)) * nBPP;
-                nSrcIdx2 = (nRow1 + 2 * x) * nBPP;
-                nSrcIdx3 = (nRow1 + (2 * x + 1)) * nBPP;
-                nDstIdx = (nDstRow + x) * nBPP;
-                nSrcIdx0 = (nRow0 + 2 * x) * nBPP;
-                // 2y + 1 < nHeight and 2x + 1 < nWidth: the four taps and the texel stay in their levels.
-                K2_ASSUME(nSrcIdx0 >= 0 && nSrcIdx3 + nBPP <= nSrcSize && nDstIdx >= 0 && nDstIdx + nBPP <= nDstSize);
                 if (nBPP == 2)
                 {
-                    int nLo = (pSrc[nSrcIdx0] & 0xF) + (pSrc[nSrcIdx1] & 0xF)
-                            + (pSrc[nSrcIdx2] & 0xF) + (pSrc[nSrcIdx3] & 0xF);
-                    int nHi = (pSrc[nSrcIdx0] >> 4) + (pSrc[nSrcIdx1] >> 4)
-                            + (pSrc[nSrcIdx2] >> 4) + (pSrc[nSrcIdx3] >> 4);
-                    pDst[nDstIdx] = static_cast<unsigned char>(((nHi << 2) & 0xF0) | (nLo >> 2));
-                    nLo = (pSrc[nSrcIdx0 + 1] & 0xF) + (pSrc[nSrcIdx1 + 1] & 0xF)
-                        + (pSrc[nSrcIdx2 + 1] & 0xF) + (pSrc[nSrcIdx3 + 1] & 0xF);
-                    nHi = (pSrc[nSrcIdx0 + 1] >> 4) + (pSrc[nSrcIdx1 + 1] >> 4)
-                        + (pSrc[nSrcIdx2 + 1] >> 4) + (pSrc[nSrcIdx3 + 1] >> 4);
-                    pDst[nDstIdx + 1] = static_cast<unsigned char>(((nHi << 2) & 0xF0) | (nLo >> 2));
+                    // RGBA4444: average each 4-bit component of the two bytes
+                    int nTopLeft = pImage[(nY * 2 * nWidth + nX * 2) * 2];
+                    int nTopRight = pImage[(nY * 2 * nWidth + (nX * 2 + 1)) * 2];
+                    int nBottomLeft = pImage[((nY * 2 + 1) * nWidth + nX * 2) * 2];
+                    int nBottomRight = pImage[((nY * 2 + 1) * nWidth + (nX * 2 + 1)) * 2];
+                    pNextImage[(nY * (nWidth / 2) + nX) * 2] =
+                        (((nTopLeft & 0xF) + (nTopRight & 0xF) + (nBottomLeft & 0xF) + (nBottomRight & 0xF)) / 4) |
+                        ((((nTopLeft >> 4) + (nTopRight >> 4) + (nBottomLeft >> 4) + (nBottomRight >> 4)) / 4) << 4);
+                    nTopLeft = pImage[(nY * 2 * nWidth + nX * 2) * 2 + 1];
+                    nTopRight = pImage[(nY * 2 * nWidth + (nX * 2 + 1)) * 2 + 1];
+                    nBottomLeft = pImage[((nY * 2 + 1) * nWidth + nX * 2) * 2 + 1];
+                    nBottomRight = pImage[((nY * 2 + 1) * nWidth + (nX * 2 + 1)) * 2 + 1];
+                    pNextImage[(nY * (nWidth / 2) + nX) * 2 + 1] =
+                        (((nTopLeft & 0xF) + (nTopRight & 0xF) + (nBottomLeft & 0xF) + (nBottomRight & 0xF)) / 4) |
+                        ((((nTopLeft >> 4) + (nTopRight >> 4) + (nBottomLeft >> 4) + (nBottomRight >> 4)) / 4) << 4);
                 }
                 else
                 {
-                    for (int k = 0; k < nBPP; k++)
+                    for (int nComponent = 0; nComponent < nBPP; nComponent++)
                     {
-                        K2_ASSUME(nDstIdx + k < nDstSize);
-                        pDst[nDstIdx + k] = (pSrc[nSrcIdx0 + k] + pSrc[nSrcIdx1 + k]
-                                           + pSrc[nSrcIdx2 + k] + pSrc[nSrcIdx3 + k]) >> 2;
+                        pNextImage[(nY * (nWidth / 2) + nX) * nBPP + nComponent] =
+                            (pImage[(nY * 2 * nWidth + nX * 2) * nBPP + nComponent] +
+                             pImage[(nY * 2 * nWidth + (nX * 2 + 1)) * nBPP + nComponent] +
+                             pImage[((nY * 2 + 1) * nWidth + nX * 2) * nBPP + nComponent] +
+                             pImage[((nY * 2 + 1) * nWidth + (nX * 2 + 1)) * nBPP + nComponent]) / 4;
                     }
                 }
             }
         }
-
 #ifdef K2_FIX_ENGINE_BUGS
-        delete[] pSrc;
+        delete[] pImage;
 #else
-        delete pSrc;
+        delete pImage;
 #endif
-        nLevel++;
+        pImage = pNextImage;
         nWidth >>= 1;
         nHeight >>= 1;
+        nLevel++;
         if (!bSubImage)
-            ASLgl::glTexImage2D(GL_TEXTURE_2D, nLevel, nBPP, nWidth, nHeight, 0, eFormat, nType, pDst);
+            ASLgl::glTexImage2D(GL_TEXTURE_2D, nLevel, nBPP, nWidth, nHeight, 0, nFormat, nType, pImage);
         else
-            ASLgl::glTexSubImage2D(GL_TEXTURE_2D, nLevel, 0, 0, nWidth, nHeight, eFormat, nType, pDst);
-        pSrc = pDst;
-        nSrcSize = nDstSize;
+            ASLgl::glTexSubImage2D(GL_TEXTURE_2D, nLevel, 0, 0, nWidth, nHeight, nFormat, nType, pImage);
     }
 
 #ifdef K2_FIX_ENGINE_BUGS
-    delete[] pSrc;
+    delete[] pImage;
 #else
-    delete pSrc;
+    delete pImage;
 #endif
 }
 
@@ -10931,10 +12023,10 @@ void GLRender::MakeLookUpTexture(float fGamma)
     for (i = 0; i < 256; i++)
     {
         unsigned char nValue = static_cast<unsigned char>(pow(dValue / 255.0, fGamma) * 255.99);
-        for (j = 0; j < 256; j++, pRow += 2)
+        for (j = 0; j < 256; j++)
         {
-            pRow[0] = static_cast<unsigned char>(static_cast<unsigned int>(static_cast<float>(j) / 255.0f * 255.99f));
-            pRow[1] = nValue;
+            *pRow++ = static_cast<unsigned char>(static_cast<unsigned int>(static_cast<float>(j) / 255.0f * 255.99f));
+            *pRow++ = nValue;
         }
         dValue += 1.0;
     }

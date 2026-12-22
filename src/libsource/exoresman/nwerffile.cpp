@@ -401,20 +401,20 @@ int CERFFile::WriteResource(const CExoString& filePath, void* pExtra)
     key.m_nID = m_nNextEntry;
     key.m_nType = nResType;
 
-    int nSize = pFile->GetSize();
-
 #if KOTOR1  // K1 copies the whole resource through one heap buffer, not the large temp buffer
+    uint32_l_t nSize = pFile->GetSize();
     char* pBuffer = new char[nSize + 1];
     int nHeaderOffset = m_pFile->GetOffset();
     pFile->Read(pBuffer, nSize, 1);
     m_pFile->Write(pBuffer, nSize, 1);
     delete[] pBuffer;
 #else
-    void* pBuffer = g_pAppManager->GetLargeTempBuffer();
-
+    int nSize = pFile->GetSize();
     // The chunk cap is one byte under the one CopyToFile uses. The copy loop counts down a separate
     // remaining-bytes variable: nSize itself is what the resource-table patch below records.
     int nRemaining = nSize;
+    void* pBuffer = g_pAppManager->GetLargeTempBuffer();
+
     int nHeaderOffset = m_pFile->GetOffset();
     while (nRemaining > 0) {
         int nChunk = nRemaining < ERF_COPY_CHUNK - 1 ? nRemaining : ERF_COPY_CHUNK - 1;
@@ -750,9 +750,9 @@ int CERFFile::ReadModuleDescription(const CExoString& path, unsigned short nType
 CERFKey::CERFKey()
 {
     memset(m_sName, 0, sizeof(m_sName));
+    m_nReserved1 = 0;
     m_nID = 0;
     m_nType = RESTYPE_INVALID;
-    m_nReserved1 = 0;
 }
 
 CERFKey::~CERFKey()
@@ -946,8 +946,6 @@ void CERFString::SetText(CExoString& text)
     m_pString[m_nLength] = 0;
 }
 
-// EFFECTIVE (K1): the inlined SetText reloads m_nLength through the kept &m_nLength in the orig and through
-// this+4 in ours, so x20/x21 swap for the buffer; same loads and stores, armv7 -O3 exact.
 int CERFString::Read(CExoFile& file)
 {
     CExoString sText;

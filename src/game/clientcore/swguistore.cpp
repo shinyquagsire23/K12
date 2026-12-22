@@ -872,14 +872,15 @@ void CSWGuiStore::OnControlInvAButton(CSWGuiControl* pControl)
         CSWCCreature* pChar = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(nSlot);
         if (pChar != NULL)
         {
-            // The four unequippable "creature weapon" slots 14..17, as in
+            // The four unequippable creature slots are skipped, as in
             // PopulateInventoryItemListBox's equipped-item walk.
             for (i = 0; i < 20; i++)
             {
-                if (i >= 14 && i < 18)
+                unsigned int nMask = 1 << i;
+                if (nMask == CSWInventory::SLOT_CWEAPON_L || nMask == CSWInventory::SLOT_CWEAPON_R ||
+                    nMask == CSWInventory::SLOT_CWEAPON_B || nMask == CSWInventory::SLOT_CARMOUR)
                     continue;
 
-                unsigned int nMask = 1 << i;
                 if (pChar->GetEquippedItemID(nMask) == pItem->GetClientItem()->m_objectId)
                     pChar->SetEquippedItemID(nMask, OBJECT_INVALID);
             }
@@ -1005,10 +1006,10 @@ void CSWGuiStore::OnControlEntered(CSWGuiControl* pControl)
 
     if (pStore == NULL)
         return;
-    if (pControl->m_tail.nCurrentEventArg == 0)
-        return;
 
     int bSelling = m_lbInvItems.m_tail.bVisible;
+    if (pControl->m_tail.nCurrentEventArg == 0)
+        return;
     CSWGuiStoreItemEntry* pEntry = static_cast<CSWGuiStoreItemEntry*>(pControl);
     CSWSItem* pItem = g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(
         g_pAppManager->m_pServerExoApp->ClientToServerObjectId(pEntry->m_oidItem));

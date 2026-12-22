@@ -20,7 +20,8 @@ struct CSWCCreatureStats_ClassInfo {
     CExoArrayList<CSWCStats_Spell*> m_memorizedSpells[1];
     unsigned char m_nSpellsPerDayLeft;
     unsigned char m_nReserved1;
-    unsigned short m_nReserved2;
+    unsigned char m_nDomain1;
+    unsigned char m_nDomain2;
     unsigned char m_nClass;
     unsigned char m_nLevel;
 
@@ -372,7 +373,8 @@ public:
 // Client-side per-spell stats entry, the memorized or known-spell slot.
 class CSWCStats_Spell {
 public:
-    void*         m_pReserved1;
+    unsigned int  m_nSpellId;
+    unsigned int  m_nMetaMagicType;
     unsigned char m_nCasterLevel;
     int           m_nReady;
 

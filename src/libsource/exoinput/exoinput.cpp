@@ -203,7 +203,7 @@ void CExoInput::CoolDownEvent(unsigned int a, unsigned int b)
     m_pInternal->CoolDownEvent(a, b);
 }
 
-void* CExoInput::GetEvent(unsigned int a, int b)
+CExoInputEventDesc* CExoInput::GetEvent(unsigned int a, int b)
 {
     return m_pInternal->GetEvent(a, b);
 }

@@ -317,56 +317,57 @@ void CSWSAreaOfEffectObject::RemoveFromArea()
 // flipping it changes both branches.
 int CSWSAreaOfEffectObject::LineSegmentIntersectAreaOfEffect(Vector from, Vector to)
 {
+    float fDx;
     if (m_nShape != 0) {
+        float fT1;
+        float fT2;
         CSWArea* pArea = GetArea();
-        if (pArea == 0)
-            return 0;
-        for (int i = 0; i < 4; i++) {
-            int j = (i == 3) ? 0 : i + 1;
-            float fT1;
-            float fT2;
-            if (pArea->IntersectLineSegments(from.x, from.y, to.x, to.y, m_paCorners[i].x,
-                                             m_paCorners[i].y, m_paCorners[j].x,
-                                             m_paCorners[j].y, &fT1, &fT2) == 1)
-                return 1;
+        if (pArea != 0) {
+            for (int i = 0; i < 4; i++) {
+                int j = (i == 3) ? 0 : i + 1;
+                if (pArea->IntersectLineSegments(from.x, from.y, to.x, to.y, m_paCorners[i].x,
+                                                 m_paCorners[i].y, m_paCorners[j].x,
+                                                 m_paCorners[j].y, &fT1, &fT2) == 1)
+                    return 1;
+            }
         }
-        return 0;
-    }
-
-    if (to.x == from.x) {
-        float fDx = GetPosition().x - to.x;
-        if (fDx < -m_fRadius || fDx > m_fRadius)
+    } else {
+        if (to.x == from.x) {
+            fDx = GetPosition().x - to.x;
+            if (fDx < -m_fRadius || fDx > m_fRadius)
+                return 0;
+            float fMaxY = (from.y > to.y) ? from.y : to.y;
+            float fMinY = (from.y < to.y) ? from.y : to.y;
+            float fDy = __builtin_sqrtf(m_fRadius * m_fRadius - fDx * fDx);
+            if (fMinY >= GetPosition().y - fDy && fMaxY <= GetPosition().y - fDy)
+                return 1;
+            if (fMinY >= GetPosition().y + fDy && fMaxY <= GetPosition().y + fDy)
+                return 1;
             return 0;
-        float fMaxY = (from.y > to.y) ? from.y : to.y;
-        float fMinY = (from.y < to.y) ? from.y : to.y;
-        float fDy = __builtin_sqrtf(m_fRadius * m_fRadius - fDx * fDx);
-        if (fMinY >= GetPosition().y - fDy && fMaxY <= GetPosition().y - fDy)
-            return 1;
-        if (!(fMinY >= GetPosition().y + fDy) || !(fMaxY <= GetPosition().y + fDy))
+        } else {
+            float fSlope = (to.y - from.y) / (to.x - from.x);
+            float fIntercept = to.y - fSlope * to.x;
+            float fA = fSlope * fSlope + 1.0f;
+            float fB = 2.0f * (fSlope * (fIntercept - GetPosition().y) - GetPosition().x);
+            float fC = GetPosition().x * GetPosition().x
+                       - (fIntercept - GetPosition().y) * (fIntercept - GetPosition().y)
+                       - m_fRadius * m_fRadius;
+            float fDisc = fB * fB - 4.0f * fA * fC;
+            if (fDisc < 0.0f)
+                return 0;
+            float fNegB = -fB;
+            float fSqrtDisc = __builtin_sqrtf(fDisc);
+            float fX1 = (fNegB - fSqrtDisc) / (2.0f * fA);
+            float fMaxX = (from.x > to.x) ? from.x : to.x;
+            float fMinX = (from.x < to.x) ? from.x : to.x;
+            float fX2 = (fSqrtDisc - fB) / (2.0f * fA);
+            if (fMinX >= fX1 && fMaxX <= fX1)
+                return 1;
+            if (fMinX >= fX2 && fMaxX <= fX2)
+                return 1;
             return 0;
-        return 1;
+        }
     }
-
-    float fSlope = (to.y - from.y) / (to.x - from.x);
-    float fIntercept = to.y - fSlope * to.x;
-    float fA = fSlope * fSlope + 1.0f;
-    float fB = 2.0f * (fSlope * (fIntercept - GetPosition().y) - GetPosition().x);
-    float fC = GetPosition().x * GetPosition().x
-               - (fIntercept - GetPosition().y) * (fIntercept - GetPosition().y)
-               - m_fRadius * m_fRadius;
-    float fDisc = fB * fB - 4.0f * fA * fC;
-    if (fDisc < 0.0f)
-        return 0;
-    float fNegB = -fB;
-    float fSqrtDisc = __builtin_sqrtf(fDisc);
-    float fX1 = (fNegB - fSqrtDisc) / (2.0f * fA);
-    float fMaxX = (from.x > to.x) ? from.x : to.x;
-    float fMinX = (from.x < to.x) ? from.x : to.x;
-    float fX2 = (fSqrtDisc - fB) / (2.0f * fA);
-    if (fMinX >= fX1 && fMaxX <= fX1)
-        return 1;
-    if (fMinX >= fX2 && fMaxX <= fX2)
-        return 1;
     return 0;
 }
 
@@ -480,7 +481,7 @@ void CSWSAreaOfEffectObject::JumpToPoint(CSWSArea* pArea, const Vector& vPos)
 }
 
 // The vfx_persistent.2da row reader behind CSWSArea::ApplyEffect's OnApplyAreaOfEffect hook. The
-// circle arm writes the shape and radius by hand while the rectangle arm calls SetShape. All five
+// circle and rectangle arms both call SetShape. All five
 // string locals share one scope, so their destructors run together at the epilogue, and the
 // rectangle arm's two floats are uninitialised.
 void CSWSAreaOfEffectObject::LoadAreaEffect(int nRow)
@@ -493,8 +494,7 @@ void CSWSAreaOfEffectObject::LoadAreaEffect(int nRow)
     if (sShape == "C") {
         float fRadius;
         pTable->GetFLOATEntry(m_nAreaEffectId, CExoString("RADIUS"), &fRadius);
-        m_fRadius = fRadius;
-        m_nShape = 0;
+        SetShape(0, fRadius, 0.0f);
     } else if (sShape == "R") {
         float fWidth;
         float fLength;
@@ -536,11 +536,11 @@ int CSWSAreaOfEffectObject::LoadEffect(CResGFF* pGff, CResStruct* pStruct)
     m_nSpellLevel = pGff->ReadFieldINT(pStruct, const_cast<char*>("SpellLevel"), bSuccess, 0);
     if (nShape == 0) {
         float fRadius = pGff->ReadFieldFLOAT(pStruct, const_cast<char*>("Radius"), bSuccess, 0.0f);
-        SetShape(0, fRadius, 0.0f);
+        SetShape(nShape, fRadius, 0.0f);
     } else if (nShape == 1) {
         float fLength = pGff->ReadFieldFLOAT(pStruct, const_cast<char*>("Length"), bSuccess, 0.0f);
         float fWidth = pGff->ReadFieldFLOAT(pStruct, const_cast<char*>("Width"), bSuccess, 0.0f);
-        SetShape(1, fWidth, fLength);
+        SetShape(nShape, fWidth, fLength);
     }
     m_oidCreator = pGff->ReadFieldDWORD(pStruct, const_cast<char*>("CreatorId"), bSuccess, 0);
     m_oidLinkedToObject = pGff->ReadFieldDWORD(pStruct, const_cast<char*>("LinkedToObject"), bSuccess, 0);

@@ -102,10 +102,16 @@ public:
     virtual CExoLocString& GetFirstName();
     virtual CExoLocString& GetLastName();
     virtual int GetDead();
-#if KOTOR1  // K1 only
+#if KOTOR1  // K1 keeps it out of line
     int GetIsPCDying();
+#else
+    int GetIsPCDying() { return 0; }
 #endif
-    virtual short GetMaxHitPoints(int a);
+    int GetPlotObject() { return m_bPlot; }
+    unsigned long long GetId() { return m_objectId; }
+    unsigned long long GetAreaId() { return m_cachedAreaId; }
+    Vector* GetPosition() { return &m_position; }
+    virtual short GetMaxHitPoints(int a) { K2_UNUSED(a); return static_cast<short>(m_hitPoints); }
     virtual short GetCurrentHitPoints(int a);
     virtual void DoDamage(int amount);
     virtual int DoDamageReduction(CSWSCreature* pAttacker, int nDamage, unsigned char a, int b, int c);
@@ -149,7 +155,7 @@ public:
 
     unsigned int  m_dialogWaitFlags;
     int           m_nReserved1;
-    int           m_nReserved2;
+    float         m_fReserved2;
     unsigned int  m_nCameraAnimStartMs;
     unsigned char _pad09c[0xa0 - 0x9c];
     int           m_nReserved3;
@@ -330,7 +336,7 @@ public:
     void SetFadeOutTime(unsigned int nFadeOutTime);
 
     CGameObject* GetClientObject();
-    CSWArea* GetArea();
+    CSWSArea* GetArea();
     int  AddOpenDoorAction(unsigned long long oidDoor, int bRun);
     int  AddCloseDoorAction(unsigned long long oidDoor, int bRun);
     int  AddDoorSaberAction(unsigned long long oidDoor);

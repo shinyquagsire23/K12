@@ -43,6 +43,8 @@ public:
 // Client-side module object: owns the camera stack and the loaded client area.
 class CSWCModule : public CGameObject {
 public:
+    CResRef GetStartMovie() { return m_cStartMovie; }
+
     // m_nLastCameraMode before the first camera update has recorded one.
     enum {
         LAST_CAMERA_MODE_NONE = 0xff,
@@ -92,7 +94,10 @@ public:
     unsigned char m_nDuskHour;
     char         m_aReserved1[2];
     void*        m_pReserved2;
-    char         m_aReserved2[0x105-0xf8];
+    int          m_nCameraModeTime;
+    int          m_nCameraModeDelay;
+    int          m_bCameraModePending;
+    char         m_nCameraModeSub;
     unsigned char m_nLastCameraMode;
     char         m_aReserved3[2];
     int          m_bCameraModeChanged;
@@ -141,6 +146,7 @@ public:
     // fNearAdjust is unused; only fFarAdjust is applied, to both the camera's far clip and the
     // scene's far fog.
     void AdjustCameraClipRange(float fNearAdjust, float fFarAdjust);
+    void SetCameraOffset(Vector vOffset) { m_vCameraOffset = vOffset; }
     void ScrollCamera(Vector vDelta);
     void TiltCamera(float fParam);
     void AcclTiltCamera(float fParam);

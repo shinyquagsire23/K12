@@ -15,6 +15,8 @@ public:
 
     CSWSForcedAction();
 
+    Vector GetTargetLocation() { return m_vPoint; }
+
     // GFF round-trip, called from CServerAIEventNode's forced-action arm.
     int SaveForcedAction(CResGFF* pGFF, CResStruct* pStruct);
     int LoadForcedAction(CResGFF* pGFF, CResStruct* pStruct);

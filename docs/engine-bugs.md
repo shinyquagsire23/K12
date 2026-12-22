@@ -170,6 +170,7 @@ rescaled to its size at 60 fps, so nothing changes at the default 60 fps lock.
   else. Here one of the reaching edges is an explicit, ordinary-looking `if` arm that simply has no
   reason to compute a DC — it skips the roll entirely. **Enumerate every predecessor of the
   consumer block, not just the fall-through one.**
+- **Fixed under `K2_FIX_ENGINE_BUGS` (v3064), both functions:** `nDC` starts at 0 (UB rule 2026-12-11).
 
 ## `CSWSCreature::AIActionDropItem` — the container check dereferences `pPlayer` unguarded
 
@@ -592,31 +593,6 @@ comment. Do NOT "fix" these — matching them exactly is the point.
 - **Reproduction:** the `// sic:` comment in `src/CSWSJournal/CSWSJournal.cpp` — `update
   .m_updateFlags |= 0x8000;` on the `!bAlreadyPresent` branch. Writing the honest `= 0x8000` emits
   a plain `mov w8,#0x8000` and loses the `ldrh`+`orr`+`csel`.
-
-## `CSWRules::LoadDifficultyInfo` — a 4-byte 2DA out-param written into a 1-byte local
-
-- **Fixed under `K2_FIX_ENGINE_BUGS`** (a 4-byte slot). This bug is real on the host: at `-O0` the
-  stray bytes overwrite the loop counters and the loop never terminates.
-
-- **Where:** `_ZN8CSWRules18LoadDifficultyInfoEv` (0x53435c). The out-param is passed as
-  `add x3, sp, #4` to `C2DA::GetINTEntry(int, int, int*)` (30 calls, unrolled 6-wide over 5
-  iterations), and the result is read straight back as a BYTE: `ldrb w8, [sp, #4]`.
-- **Diagnosis:** the `ldrb` is the whole finding, and it is not a codegen artifact — LLVM does not
-  narrow an `i32` load to `i8` just because only the low byte is used (it widens, if anything), so
-  the load was `i8` in the original's IR, which means the *source* read a one-byte lvalue at that
-  address. Since every `GetINTEntry` overload in the dynsym takes `int*` (there is no narrower
-  one), the only shape that produces it is a one-byte local whose address is cast:
-  `unsigned char nValue; ... GetINTEntry(nOption, nDifficulty + 1, (int*)&nValue)`. `GetINTEntry`
-  then writes four bytes into a one-byte object — three bytes past its end.
-- **Impact:** benign in this build by luck of layout, not by design. `sp+4` sits in a 4-byte hole
-  before the `CResRef` temporary at `sp+8` (the stack canary is at `sp+0x18`), so the three
-  overflow bytes land on padding. Any layout change — a different local, a different compiler, a
-  different optimization level — puts a live object at `sp+5..7` and this silently corrupts it.
-  Note the write happens on the failure path too: `GetINTEntry` writes its out-param before
-  returning 0, and the `csel` discards the value afterwards rather than the store.
-- **Reproduction:** the `// sic:` comment in `src/CSWRules/CSWRules.cpp`. Writing the honest
-  `int nValue;` + `(unsigned char)nValue` is length-exact but emits `ldr w8` for all six loads —
-  DIFF(12), i.e. this bug is worth exactly 2 bytes per call site and nothing else.
 
 ## `CSWRules::IsFeatUseable` — dereferences a pointer it just conditionally nulled
 
@@ -2724,6 +2700,9 @@ those paths).
     `CSWSPlaceable::EventHandler`'s attacked event with no attack data (`pAttacker` garbage, then
     dereferenced). 0.
   - `CSWSMessage::WriteGameObjUpdate_MinorGUIPanels`: always returned garbage. 0.
+  - (v3065, K1) `CSWSCreature::GetTotalEffectBonus`: the last damage type is set only by a positive increase, so a decrease before any increase used a garbage
+    type. 0, and each pass sets its own type.
+  - (v3065, K1) `ExecuteCommandGetObjectInShape`: an early stack-pop failure deleted a garbage location pointer. Both pointers start at 0.
   - `CServerExoApp::TestDirectLine`: no module left the area pointer garbage (K1 then dereferenced
     it). 0.
   - VM handlers that push a garbage value or return a garbage status when their object is missing:
@@ -3140,10 +3119,9 @@ code-identical) unless it says otherwise.
 - **Where:** `vformat` K2 @0x826338 (port/android/AndroidJNI.cpp). `pszBuf = realloc(pszBuf, ...)` leaks and then vsnprintf's into null on failure; when the cap ends the loop with the output still truncated, `pszBuf[n] = '\0'` writes past the nCap+1-byte block.
 - **Fixed under `K2_FIX_ENGINE_BUGS`:** a failed realloc frees and returns "?", as does a still-truncated result.
 
-## `CObjectLookupTable::GetUpdate` returns an unset pointer for a full ring
-- **Where:** src/game/clientcore/ObjectLookupTable_ring.cpp `_ZN18CObjectLookupTable9GetUpdateEPvPj` (K1 0x20ae04, K2 0x35e63c). The `m_nCursorA == m_nCursorB` arm stores the 0x84 size and returns without writing x0, so the caller gets `this` back as the "buffer".
-- **Impact:** none today; nothing in the tree calls GetUpdate.
-- **Fixed under `K2_FIX_ENGINE_BUGS`:** returns nullptr. No play-test.
+## `CObjectLookupTable::GetUpdate` never hands its buffer over
+- **Where:** src/game/clientcore/ObjectLookupTable.cpp `_ZN18CObjectLookupTable9GetUpdateEPvPj` (K1 0x20ae04, K2 0x35e63c). The function returns `void` (v3064: with that type every lane matches; the older "returns an unset pointer for a full ring" reading was our wrong return type): it builds the block, reports the size and leaks the buffer.
+- **Impact:** none; nothing in the tree calls GetUpdate. Marked `sic` in the source, no gate.
 
 ## `nMenuArg` / `nUnused`: never-set arguments to callees that ignore them (harmless)
 - **Where:** clientexoappinternal.cpp ShutDownToMainMenu and the two end-game arms of the main loop (`DisplayMainMenu(int)`, both games leave w1 unset); swguidialog.cpp `CSWGuiDialogComputer::SetReplies` (the base SetReplies' 4th argument, w4 clobbered by the preceding call).
@@ -3781,8 +3759,8 @@ code-identical) unless it says otherwise.
   32), and the bitset is word `nIndex >> 5`, bit `nIndex & 31` (no aliasing); the source now says `1u << (nIndex &
   31)` (code-identical, unconditional). `CExoResMan::AddKeyTable`'s probe-slot shift is the same case (the original's
   `lsl w` is mod 32): spelled `static_cast<uint32_t>(static_cast<uint64_t>(1) << (nProbeSlot & 31))`, code-identical.
-- **`FModAudioSystem::CreateStream`** stores the stack `szName` as the `FMOD::Sound` user data, which dangles once the
-  function returns. Not a defect: nothing reads it back (`FMOD::Sound` declares no `getUserData`; the shims store it
+- **`FModAudioSystem::CreateStream`** stores the address of its local `pInfo` as the `FMOD::Sound` user data, which
+  dangles once the function returns (v3064: both images pass `&pInfo`, not the stack name as this note used to say). Not a defect: nothing reads it back (`FMOD::Sound` declares no `getUserData`; the shims store it
   without dereferencing). No gate.
 - **`CExoStringList::Insert` / `Introduce`** (K2 0x7a1594 / 0x7a0ee8, K1 0x651d7c / 0x651698) never check the index.
   Neither has a caller in either game (no branch site, no JUMP_SLOT relocation, nothing in src/). No gate.
@@ -5311,3 +5289,22 @@ code-identical) unless it says otherwise.
   lines off and a different program from the armv7 images).
 - **Fixed under `K2_FIX_ENGINE_BUGS`:** a `default:` arm stores kind 0 (the arm64 images' value) and the reserved
   bytes are zeroed.
+
+## `CScriptCompilerInternal::AddVariableToStack` — the stack type is uninitialised on an unreachable path (K1 + K2, v3049)
+
+- **Where:** the stack-type `if` / `else if` chain (INT, FLOAT, STRING, OBJECT, ENGINE_STRUCTURE0-9) has no final
+  `else`, so clang reports `-Wsometimes-uninitialized` on `nStackType`. The membership test around the chain admits
+  exactly those types, so no input reaches the uninitialised read.
+- **Impact:** none observable; the warning is the only symptom.
+- **Confirmation:** MATCH in all four lanes of both games only with the `else`-less chain (agent r1,
+  `docs/prep/v3049_agents/r1_report.md`); `int nStackType = 0;` scored 18/4/18/6.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** `nStackType` starts at 0, which keeps the host builds warning-clean.
+
+## `CSWGuiPowersFeatsSkillsDebugMenu::AddPrerequisiteSpells` — the creature is read before its null test (K2, v3050)
+
+- **Where:** `int nClass = pCreature->m_pStats->m_numClasses - 1;` sits above `if (pCreature && pSpell)`: the image
+  computes the class index in the entry block (the `sub` before the loop), so the original read `pCreature` first.
+- **Impact:** none observable; both callers (the debug menu's power pick and the recursion) pass a live creature.
+- **Confirmation:** K2 armv7 7 -> 0 only with the read above the guard (agent l2, `docs/prep/v3050_agents/l2_report.md`);
+  inside the `if` MachineSink sinks it to the exit block.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** a null creature returns before the read (UB rule 2026-12-11).

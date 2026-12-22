@@ -15,9 +15,9 @@ class CSWCVisualEffect;
 // cluster.
 class CSWCAreaOfEffectObject : public CSWCObject {
 public:
-    unsigned int*  m_panInstanceDelay;
-    unsigned int*  m_panInstanceTimer;
-    unsigned int*  m_panInstanceLength;
+    uint32_l_t*    m_panInstanceDelay;
+    uint32_l_t*    m_panInstanceTimer;
+    uint32_l_t*    m_panInstanceLength;
     int            m_anBandDuration[3];
     int            m_anBandCount[3];
     int            m_nInstances;

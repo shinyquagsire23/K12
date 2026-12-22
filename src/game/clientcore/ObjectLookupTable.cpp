@@ -2,7 +2,7 @@
 #include "ObjectLookupTable.h"
 #include "gameobjectarray.h"
 
-#include "port/libcstring.h"
+#include <string.h>
 
 CObjectLookupTable::CObjectLookupTable()
 {
@@ -21,15 +21,16 @@ CObjectLookupTable::~CObjectLookupTable()
 
 int CObjectLookupTable::AddID(unsigned long long nID)
 {
-    unsigned int nSlot = m_nCursorB;
-
-    if (m_nCursorA == static_cast<unsigned int>(-1) || m_nCursorA == nSlot) {
+    if (m_nCursorA == m_nCursorB || m_nCursorA == static_cast<unsigned int>(-1)) {
         m_nCursorA++;
         if (m_nCursorA == RING_SIZE)
             m_nCursorA = 0;
     }
 
-    m_paIDs[nSlot] = nID;
+    m_paIDs[m_nCursorB] = nID;
+
+    unsigned int nSlot = m_nCursorB;
+
     m_nCursorB++;
     if (m_nCursorB == RING_SIZE)
         m_nCursorB = 0;
@@ -56,6 +57,62 @@ int CObjectLookupTable::GetIndexFromID(unsigned long long nID)
             nIndex = 0;
     } while (nIndex != m_nCursorB);
     return -1;
+}
+
+void CObjectLookupTable::Touch(uint32_l_t nIndex)
+{
+    unsigned long long nSaved = m_paIDs[nIndex];
+
+    if (m_nCursorA > nIndex || m_nCursorA != m_nCursorB) {
+        // Shifts the run back over the touched slot and appends it at the write end.
+        memmove(&m_paIDs[nIndex], &m_paIDs[nIndex + 1],
+                (m_nCursorB - nIndex - 1) * sizeof(unsigned long long));
+        m_paIDs[m_nCursorB - 1] = nSaved;
+        return;
+    }
+
+    // Shifts the span up by one and puts the touched slot at the read end; when the touched slot is
+    // the read end there is nothing to move.
+    if (m_nCursorA < nIndex) {
+        memmove(&m_paIDs[m_nCursorA + 1], &m_paIDs[m_nCursorA],
+                (nIndex - m_nCursorA) * sizeof(unsigned long long));
+        m_paIDs[m_nCursorA] = nSaved;
+    }
+
+    m_nCursorA++;
+    m_nCursorB++;
+    if (m_nCursorA == RING_SIZE) {
+        m_nCursorA = 0;
+        m_nCursorB = 0;
+    }
+}
+
+// Builds the block Update reads and reports its size. The function returns nothing, so the block is
+// never handed over: sic, and nothing calls it.
+void CObjectLookupTable::GetUpdate(void* pUnused, uint32_l_t* pnSize)
+{
+    K2_UNUSED(pUnused);
+
+    if (m_nCursorA == m_nCursorB) {
+        *pnSize = sizeof(CObjectLookupBlockHeader) + RING_SIZE * static_cast<unsigned int>(sizeof(unsigned long long));
+        return;
+    }
+
+    unsigned int nSize = static_cast<unsigned int>(sizeof(CObjectLookupBlockHeader)) + m_nCursorB * static_cast<unsigned int>(sizeof(unsigned long long));
+    *pnSize = nSize;
+    char* pData = new char[nSize];
+    *reinterpret_cast<unsigned int*>(pData) = m_nCursorA;
+    memcpy(pData + sizeof(CObjectLookupBlockHeader), m_paIDs, m_nCursorB * sizeof(unsigned long long)); // idiom-exempt: runtime length
+}
+
+void CObjectLookupTable::Update(void* pBuffer, unsigned int nSize)
+{
+    unsigned int nReadCursor = *static_cast<unsigned int*>(pBuffer);
+    size_t nDataBytes = nSize - 4;
+    m_nCursorA = nReadCursor;
+    m_nCursorB = (nDataBytes == RING_SIZE * static_cast<unsigned int>(sizeof(*m_paIDs))) ? nReadCursor : nDataBytes / sizeof(*m_paIDs);
+    memcpy(m_paIDs, static_cast<char*>(pBuffer) + sizeof(CObjectLookupBlockHeader), nDataBytes); // idiom-exempt: runtime length
+    operator delete[](pBuffer);
 }
 
 CObjectTableManager::CObjectTableManager()

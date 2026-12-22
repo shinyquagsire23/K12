@@ -501,7 +501,7 @@ void GarbageCollectGameDefinedStructureAll()
     while (s_gameDefinedStructureGarbageCollectEntries.size() != 0)
     {
         s_gameDefinedStructureGarbageCollectEntries.back().Collect();
-        s_gameDefinedStructureGarbageCollectEntries.pop_back();
+        s_gameDefinedStructureGarbageCollectEntries.erase(s_gameDefinedStructureGarbageCollectEntries.end() - 1);
     }
 }
 
@@ -847,8 +847,10 @@ int CSWVirtualMachineCommands::ExecuteCommandResistSpell(int nCommand, int nArgC
                             } else {
                                 nRes = 0;
                             }
+#if !KOTOR1
                         } else {
                             nRes = pSpell->m_nUserType == 2 ? 0 : -1;
+#endif
                         }
                     }
                 }
@@ -1888,17 +1890,9 @@ int CSWVirtualMachineCommands::ExecuteCommandIsAIState(int nCommand, int nArgCou
     int nValue = 1;
     if (pObject != 0) {
         if (pObject->AsSWSCreature() != 0) {
-            if (pObject->AsSWSCreature()->GetDead() == 0) {
-#if KOTOR1  // K1 uses GetIsPCDying() and GetDeadTemp()
-                if (pObject->AsSWSCreature()->GetIsPCDying() == 0)
-                    nValue = pObject->AsSWSCreature()->GetDeadTemp() != 0;
-#else
-                // The discarded cast is deliberate, since the test below reads the local.
-                pObject->AsSWSCreature();
-                CSWSCreature* pC = pObject->AsSWSCreature();
-                nValue = pC->GetDeadTemp();
-#endif
-            }
+            nValue = pObject->AsSWSCreature()->GetDead() ||
+                     pObject->AsSWSCreature()->GetIsPCDying() ||
+                     pObject->AsSWSCreature()->GetDeadTemp();
 #ifdef K2_FIX_ENGINE_BUGS
         } else if (pObject->AsSWSObject() != 0)
 #else
@@ -2397,15 +2391,26 @@ int CSWVirtualMachineCommands::ExecuteCommandGetEmotions(int nCommand, int nArgC
             == CGameObjectArray::SUCCESS) {
         CSWSObject* pSWSObject = pObject->AsSWSObject();
         if (pSWSObject != 0) {
-            if (nCommand == CMD_GetIsEnemy) {
-                if (pObject->AsSWSPlaceable() == 0
-                        || pObject->AsSWSPlaceable()->m_hostileState != 0)
+            switch (nCommand) {
+            case CMD_GetIsEnemy:
+                if (pObject->AsSWSPlaceable() != 0) {
+                    if (pObject->AsSWSPlaceable()->m_hostileState != 0)
+                        nRet = pSWSObject->GetReputation(oidAgainst, 0) < REPUTATION_HOSTILE_BELOW;
+                    else
+                        nRet = 0;
+                } else
                     nRet = pSWSObject->GetReputation(oidAgainst, 0) < REPUTATION_HOSTILE_BELOW;
-            } else if (nCommand == CMD_GetIsFriend)
+                break;
+            case CMD_GetIsFriend:
                 nRet = pSWSObject->GetReputation(oidAgainst, 0) > REPUTATION_FRIENDLY_ABOVE;
-            else if (nCommand == CMD_GetIsNeutral)
-                nRet = static_cast<unsigned>(pSWSObject->GetReputation(oidAgainst, 0) - REPUTATION_HOSTILE_BELOW)
-                       < REPUTATION_FRIENDLY_ABOVE - REPUTATION_HOSTILE_BELOW + 1;
+                break;
+            case CMD_GetIsNeutral:
+            {
+                int nReputation = pSWSObject->GetReputation(oidAgainst, 0);
+                nRet = nReputation >= REPUTATION_HOSTILE_BELOW && nReputation <= REPUTATION_FRIENDLY_ABOVE;
+            }
+                break;
+            }
         }
     }
     if (!g_pVirtualMachine->StackPushInteger(nRet))
@@ -2867,142 +2872,80 @@ int CSWVirtualMachineCommands::ExecuteCommandGetLockInfo(int nCommand, int nArgC
     if (!g_pVirtualMachine->StackPopObject(&oidLockable))
         return VM_ERROR_POP_FAILED;
     CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(oidLockable);
-#if KOTOR1
-    switch (nCommand) {
-    default:
-        return 0;
-    case CMD_GetLockLockDC:
-        if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR) {
-            CSWSDoor* pDoor = pObject->AsSWSDoor();
-            if (!g_pVirtualMachine->StackPushInteger(pDoor->m_closeLockDC))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-            CSWSPlaceable* pPlaceable = pObject->AsSWSPlaceable();
-            if (!g_pVirtualMachine->StackPushInteger(pPlaceable->m_closeLockDC))
-                return VM_ERROR_PUSH_FAILED;
-        } else {
-            if (!g_pVirtualMachine->StackPushInteger(0))
-                return VM_ERROR_PUSH_FAILED;
-        }
-        return 0;
-    case CMD_GetLockUnlockDC:
-        if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR) {
-            CSWSDoor* pDoor = pObject->AsSWSDoor();
-            if (!g_pVirtualMachine->StackPushInteger(pDoor->GetOpenLockDC()))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-            CSWSPlaceable* pPlaceable = pObject->AsSWSPlaceable();
-            if (!g_pVirtualMachine->StackPushInteger(pPlaceable->GetOpenLockDC()))
-                return VM_ERROR_PUSH_FAILED;
-        } else {
-            if (!g_pVirtualMachine->StackPushInteger(0))
-                return VM_ERROR_PUSH_FAILED;
-        }
-        return 0;
-    case CMD_GetLockLockable:
-        if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR) {
-            CSWSDoor* pDoor = pObject->AsSWSDoor();
-            if (!g_pVirtualMachine->StackPushInteger(pDoor->m_bLockable))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-            CSWSPlaceable* pPlaceable = pObject->AsSWSPlaceable();
-            if (!g_pVirtualMachine->StackPushInteger(pPlaceable->m_bLockable))
-                return VM_ERROR_PUSH_FAILED;
-        } else {
-            if (!g_pVirtualMachine->StackPushInteger(0))
-                return VM_ERROR_PUSH_FAILED;
-        }
-        return 0;
-    case CMD_GetLockKeyTag:
-        if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR) {
-            CSWSDoor* pDoor = pObject->AsSWSDoor();
-            if (!g_pVirtualMachine->StackPushString(pDoor->m_keyName))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-            CSWSPlaceable* pPlaceable = pObject->AsSWSPlaceable();
-            if (!g_pVirtualMachine->StackPushString(pPlaceable->m_keyName))
-                return VM_ERROR_PUSH_FAILED;
-        } else {
-            if (!g_pVirtualMachine->StackPushString(CExoString("")))
-                return VM_ERROR_PUSH_FAILED;
-        }
-        return 0;
-    case CMD_GetLockKeyRequired:
-        if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR) {
-            CSWSDoor* pDoor = pObject->AsSWSDoor();
-            if (!g_pVirtualMachine->StackPushInteger(pDoor->m_bKeyRequired))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-            CSWSPlaceable* pPlaceable = pObject->AsSWSPlaceable();
-            if (!g_pVirtualMachine->StackPushInteger(pPlaceable->m_bKeyRequired))
-                return VM_ERROR_PUSH_FAILED;
-        } else {
-            if (!g_pVirtualMachine->StackPushInteger(0))
-                return VM_ERROR_PUSH_FAILED;
-        }
-        return 0;
-    }
-#else
-    int nRet = 0;
-    switch (nCommand) {
-    case CMD_GetLockKeyRequired:
-        if (pObject != 0) {
+    if (nCommand == CMD_GetLockKeyRequired)
+    {
+        int bKeyRequired = 0;
+        if (pObject != 0)
+        {
             if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
-                nRet = pObject->AsSWSDoor()->m_bKeyRequired;
+                bKeyRequired = pObject->AsSWSDoor()->m_bKeyRequired;
             else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
-                nRet = pObject->AsSWSPlaceable()->m_bKeyRequired;
+                bKeyRequired = pObject->AsSWSPlaceable()->m_bKeyRequired;
         }
-        break;
-    case CMD_GetLockKeyTag:
-        if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR) {
-            const CExoString& sKey = pObject->AsSWSDoor()->m_keyName;
-            if (!g_pVirtualMachine->StackPushString(sKey))
-                return VM_ERROR_PUSH_FAILED;
-            return 0;
-        } else if (pObject != 0
-                && pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-            const CExoString& sKey = pObject->AsSWSPlaceable()->m_keyName;
-            if (!g_pVirtualMachine->StackPushString(sKey))
-                return VM_ERROR_PUSH_FAILED;
-            return 0;
-        } else {
-            if (!g_pVirtualMachine->StackPushString(CExoString("")))
-                return VM_ERROR_PUSH_FAILED;
-            return 0;
-        }
-    case CMD_GetLockLockable:
-        if (pObject != 0) {
-            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
-                nRet = pObject->AsSWSDoor()->m_bLockable;
-            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
-                nRet = pObject->AsSWSPlaceable()->m_bLockable;
-        }
-        break;
-    case CMD_GetLockUnlockDC:
-        if (pObject != 0) {
-            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
-                nRet = pObject->AsSWSDoor()->GetOpenLockDC();
-            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
-                nRet = pObject->AsSWSPlaceable()->GetOpenLockDC();
-        }
-        if (!g_pVirtualMachine->StackPushInteger(nRet & 0xff))
+        if (!g_pVirtualMachine->StackPushInteger(bKeyRequired))
             return VM_ERROR_PUSH_FAILED;
-        return 0;
-    case CMD_GetLockLockDC:
-        if (pObject != 0) {
-            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
-                nRet = pObject->AsSWSDoor()->m_closeLockDC;
-            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
-                nRet = pObject->AsSWSPlaceable()->m_closeLockDC;
-        }
-        break;
-    default:
-        return 0;
     }
-    if (!g_pVirtualMachine->StackPushInteger(nRet))
-        return VM_ERROR_PUSH_FAILED;
+    else if (nCommand == CMD_GetLockKeyTag)
+    {
+        CExoString* pKey = 0;
+        if (pObject != 0)
+        {
+            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
+                pKey = &pObject->AsSWSDoor()->m_keyName;
+            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
+                pKey = &pObject->AsSWSPlaceable()->m_keyName;
+        }
+        if (pKey == 0)
+        {
+            if (!g_pVirtualMachine->StackPushString(CExoString("")))
+                return VM_ERROR_PUSH_FAILED;
+        }
+        else
+        {
+            if (!g_pVirtualMachine->StackPushString(*pKey))
+                return VM_ERROR_PUSH_FAILED;
+        }
+    }
+    else if (nCommand == CMD_GetLockLockable)
+    {
+        int bLockable = 0;
+        if (pObject != 0)
+        {
+            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
+                bLockable = pObject->AsSWSDoor()->m_bLockable;
+            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
+                bLockable = pObject->AsSWSPlaceable()->m_bLockable;
+        }
+        if (!g_pVirtualMachine->StackPushInteger(bLockable))
+            return VM_ERROR_PUSH_FAILED;
+    }
+    else if (nCommand == CMD_GetLockUnlockDC)
+    {
+        int nUnlockDC = 0;
+        if (pObject != 0)
+        {
+            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
+                nUnlockDC = pObject->AsSWSDoor()->GetOpenLockDC();
+            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
+                nUnlockDC = pObject->AsSWSPlaceable()->GetOpenLockDC();
+        }
+        if (!g_pVirtualMachine->StackPushInteger(nUnlockDC))
+            return VM_ERROR_PUSH_FAILED;
+    }
+    else if (nCommand == CMD_GetLockLockDC)
+    {
+        int nLockDC = 0;
+        if (pObject != 0)
+        {
+            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
+                nLockDC = pObject->AsSWSDoor()->m_closeLockDC;
+            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
+                nLockDC = pObject->AsSWSPlaceable()->m_closeLockDC;
+        }
+        if (!g_pVirtualMachine->StackPushInteger(nLockDC))
+            return VM_ERROR_PUSH_FAILED;
+    }
     return 0;
-#endif
 }
 
 int CSWVirtualMachineCommands::ExecuteCommandGetLocalValue(int nCommand, int nArgCount)
@@ -3488,7 +3431,6 @@ int CSWVirtualMachineCommands::ExecuteCommandGetInPersistentObject(int nCommand,
     }
 
     unsigned long long oidResult = OBJECT_INVALID;
-    int bDone = 0;
     unsigned char nStatus = g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(
             oidPersistent, &pPersistent);
     if (nStatus == CGameObjectArray::SUCCESS) {
@@ -3500,7 +3442,7 @@ int CSWVirtualMachineCommands::ExecuteCommandGetInPersistentObject(int nCommand,
                 float fScanStartX = 0.0f;
                 float fScanEndX = 0.0f;
                 if (nPersistentZone != 0)
-                    goto pushInvalid;
+                    return g_pVirtualMachine->StackPushObject(CGameObjectArray::INVALIDOBJID) != 0 ? 0 : VM_ERROR_PUSH_FAILED;
 #else
                 float fScanStartX;
                 float fScanEndX;
@@ -3511,16 +3453,17 @@ int CSWVirtualMachineCommands::ExecuteCommandGetInPersistentObject(int nCommand,
                 }
                 if (nCommand == CMD_GetFirstInPersistentObject) {
                     if (!pArea->GetFirstObjectIndiceByX(&nIndex, fScanStartX))
-                        goto pushInvalid;
+                        return g_pVirtualMachine->StackPushObject(CGameObjectArray::INVALIDOBJID) != 0 ? 0 : VM_ERROR_PUSH_FAILED;
                 } else {
                     if (nPersistentZone == 0)
                         nIndex = pEncounter->m_nScanIndex + 1;
                     if (nIndex == pArea->m_aObjectsByX.m_count)
-                        goto pushInvalid;
+                        return g_pVirtualMachine->StackPushObject(CGameObjectArray::INVALIDOBJID) != 0 ? 0 : VM_ERROR_PUSH_FAILED;
                 }
+                bool bFound = false;
                 CSWSObject* pCandidate;
                 Vector vPos;
-                while (bDone == 0 && nIndex < pArea->m_aObjectsByX.m_count) {
+                while (nIndex < pArea->m_aObjectsByX.m_count && !bFound) {
                     if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(
                             pArea->m_aObjectsByX[nIndex], reinterpret_cast<CGameObject**>(&pCandidate)) == nStatus &&
                         pCandidate != 0) {
@@ -3537,25 +3480,27 @@ int CSWVirtualMachineCommands::ExecuteCommandGetInPersistentObject(int nCommand,
                             nResidentObjectType == OBJECT_TYPE_ALL) {
                             vPos = pCandidate->m_position;
                             if (vPos.x > fScanEndX)
-                                goto pushInvalid;
+                                return g_pVirtualMachine->StackPushObject(CGameObjectArray::INVALIDOBJID) != 0 ? 0 : VM_ERROR_PUSH_FAILED;
                             if (nPersistentZone == 0) {
-                                if (pEncounter->GetInActivateArea(vPos) == 0) {
-                                    nIndex++;
-                                } else {
+                                if (pEncounter->GetInActivateArea(vPos) != 0) {
                                     oidResult = pArea->m_aObjectsByX[nIndex];
                                     pEncounter->m_nScanIndex = static_cast<unsigned short>(nIndex + 1);
+                                } else {
+                                    nIndex++;
                                 }
                             }
-                            bDone = 1;
+                            bFound = true;
                         } else {
                             nIndex++;
                         }
+                    } else {
+                        oidResult = OBJECT_INVALID;
                     }
                 }
             }
         } else if (pPersistent->AsSWSAreaOfEffectObject() != 0) {
             if (nPersistentZone != 0)
-                goto pushInvalid;
+                return g_pVirtualMachine->StackPushObject(CGameObjectArray::INVALIDOBJID) != 0 ? 0 : VM_ERROR_PUSH_FAILED;
             CSWSAreaOfEffectObject* pAreaOfEffect = pPersistent->AsSWSAreaOfEffectObject();
             CSWSArea* pArea = static_cast<CSWSArea*>(pPersistent->AsSWSAreaOfEffectObject()->GetArea());
             if (pArea != 0) {
@@ -3563,14 +3508,15 @@ int CSWVirtualMachineCommands::ExecuteCommandGetInPersistentObject(int nCommand,
                 float fScanEndX = pAreaOfEffect->GetPosition().x + pAreaOfEffect->m_fRadius;
                 if (nCommand == CMD_GetFirstInPersistentObject) {
                     if (!pArea->GetFirstObjectIndiceByX(&nIndex, fScanStartX))
-                        goto pushInvalid;
+                        return g_pVirtualMachine->StackPushObject(CGameObjectArray::INVALIDOBJID) != 0 ? 0 : VM_ERROR_PUSH_FAILED;
                 } else {
                     nIndex = pAreaOfEffect->m_nScanIndex;
                     if (pArea->m_aObjectsByX.m_count == nIndex)
-                        goto pushInvalid;
+                        return g_pVirtualMachine->StackPushObject(CGameObjectArray::INVALIDOBJID) != 0 ? 0 : VM_ERROR_PUSH_FAILED;
                 }
+                bool bFound = false;
                 CSWSObject* pCandidate;
-                while (bDone == 0 && nIndex < pArea->m_aObjectsByX.m_count) {
+                while (nIndex < pArea->m_aObjectsByX.m_count && !bFound) {
                     if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(
                             pArea->m_aObjectsByX[nIndex], reinterpret_cast<CGameObject**>(&pCandidate)) == nStatus &&
                         pCandidate != 0) {
@@ -3596,28 +3542,28 @@ int CSWVirtualMachineCommands::ExecuteCommandGetInPersistentObject(int nCommand,
                             if (pCandidate->AsSWSCreature() != 0)
                                 pCandidate->AsSWSCreature()->GetDeadTemp();
                             if (pAreaOfEffect->InAreaOfEffect(vPos) != 0 &&
-                                pCandidate->AsSWSObject()->GetDead() == 0) {
-                                CSWSCreature* pCreature = pCandidate->AsSWSCreature();
-                                if (pCreature->GetDeadTemp() == 0) {
-                                    oidResult = pArea->m_aObjectsByX[nIndex];
-                                    pAreaOfEffect->m_nScanIndex = static_cast<unsigned short>(nIndex + 1);
-                                    bDone = 1;
-                                    continue;
-                                }
+                                pCandidate->AsSWSObject()->GetDead() == 0 &&
+                                pCandidate->AsSWSCreature()->GetDeadTemp() == 0) {
+                                oidResult = pArea->m_aObjectsByX[nIndex];
+                                pAreaOfEffect->m_nScanIndex = static_cast<unsigned short>(nIndex + 1);
+                                bFound = true;
+                            } else {
+                                nIndex++;
                             }
+                        } else {
+                            nIndex++;
                         }
-                        nIndex++;
                     }
                 }
             }
         } else if (pPersistent->AsSWSTrigger() != 0) {
             if (nPersistentZone != 0)
-                goto pushInvalid;
+                return g_pVirtualMachine->StackPushObject(CGameObjectArray::INVALIDOBJID) != 0 ? 0 : VM_ERROR_PUSH_FAILED;
             CSWSTrigger* pTrigger = pPersistent->AsSWSTrigger();
             CSWSArea* pArea = static_cast<CSWSArea*>(pTrigger->GetArea());
             if (pArea != 0) {
-                float fScanStartX = pTrigger->m_pGeomVerts[0].x;
-                float fScanEndX = fScanStartX;
+                float fScanEndX = pTrigger->m_pGeomVerts[0].x;
+                float fScanStartX = fScanEndX;
                 for (i = 1; i < pTrigger->m_nGeomVertCount; i++) {
                     if (pTrigger->m_pGeomVerts[i].x < fScanStartX)
                         fScanStartX = pTrigger->m_pGeomVerts[i].x;
@@ -3626,15 +3572,16 @@ int CSWVirtualMachineCommands::ExecuteCommandGetInPersistentObject(int nCommand,
                 }
                 if (nCommand == CMD_GetFirstInPersistentObject) {
                     if (!pArea->GetFirstObjectIndiceByX(&nIndex, fScanStartX))
-                        goto pushInvalid;
+                        return g_pVirtualMachine->StackPushObject(CGameObjectArray::INVALIDOBJID) != 0 ? 0 : VM_ERROR_PUSH_FAILED;
                 } else {
                     nIndex = pTrigger->m_nScanIndex;
                     if (pArea->m_aObjectsByX.m_count == nIndex)
-                        goto pushInvalid;
+                        return g_pVirtualMachine->StackPushObject(CGameObjectArray::INVALIDOBJID) != 0 ? 0 : VM_ERROR_PUSH_FAILED;
                 }
+                bool bFound = false;
                 CSWSObject* pCandidate;
                 Vector vPos;
-                while (bDone == 0 && nIndex < pArea->m_aObjectsByX.m_count) {
+                while (nIndex < pArea->m_aObjectsByX.m_count && !bFound) {
                     if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(
                             pArea->m_aObjectsByX[nIndex], reinterpret_cast<CGameObject**>(&pCandidate)) == nStatus &&
                         pCandidate != 0) {
@@ -3657,28 +3604,23 @@ int CSWVirtualMachineCommands::ExecuteCommandGetInPersistentObject(int nCommand,
                                 return 0;
                             }
                             if (pTrigger->InTrigger(vPos) != 0 &&
-                                pCandidate->AsSWSObject()->GetDead() == 0) {
-                                CSWSCreature* pCreature = pCandidate->AsSWSCreature();
-                                if (pCreature->GetDeadTemp() == 0) {
-                                    oidResult = pArea->m_aObjectsByX[nIndex];
-                                    pTrigger->m_nScanIndex = static_cast<unsigned short>(nIndex + 1);
-                                    bDone = 1;
-                                    continue;
-                                }
+                                pCandidate->AsSWSObject()->GetDead() == 0 &&
+                                pCandidate->AsSWSCreature()->GetDeadTemp() == 0) {
+                                oidResult = pArea->m_aObjectsByX[nIndex];
+                                pTrigger->m_nScanIndex = static_cast<unsigned short>(nIndex + 1);
+                                bFound = true;
+                            } else {
+                                nIndex++;
                             }
+                        } else {
+                            nIndex++;
                         }
-                        nIndex++;
                     }
                 }
             }
         }
     }
     if (!g_pVirtualMachine->StackPushObject(oidResult))
-        return VM_ERROR_PUSH_FAILED;
-    return 0;
-
-pushInvalid:
-    if (!g_pVirtualMachine->StackPushObject(CGameObjectArray::INVALIDOBJID))
         return VM_ERROR_PUSH_FAILED;
     return 0;
 }
@@ -3689,7 +3631,6 @@ pushInvalid:
 // so the case labels below stay numeric.
 int CSWVirtualMachineCommands::ExecuteCommandGetObjectInShape(int nCommand, int nArgCount)
 {
-    int i;
     K2_UNUSED(nArgCount);
     int nShape;
     int nObjectFilter;
@@ -3700,10 +3641,14 @@ int CSWVirtualMachineCommands::ExecuteCommandGetObjectInShape(int nCommand, int 
     Vector vOrigin;
     Vector vPos;
     Vector vProj;
+#if KOTOR1 && !defined(K2_FIX_ENGINE_BUGS)
+    CScriptLocation* pLocation;
+    CSWSObject* pObject;
+#else
     CScriptLocation* pLocation = 0;
     CSWSObject* pObject = 0;
+#endif
 
-    unsigned long long oidResult;
     CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     if (!g_pVirtualMachine->StackPopInteger(&nShape) ||
         !g_pVirtualMachine->StackPopFloat(&fSize) ||
@@ -3718,72 +3663,82 @@ int CSWVirtualMachineCommands::ExecuteCommandGetObjectInShape(int nCommand, int 
         return VM_ERROR_POP_FAILED;
     }
 
-    CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
-    CSWSCreature* pPlayer = pServer->GetPlayerCreature();
+    CSWSCreature* pPlayer = g_pAppManager->m_pServerExoApp->GetPlayerCreature();
     CSWSArea* pArea = g_pAppManager->m_pServerExoApp->GetModule()->GetArea();
-    if (pPlayer != 0 && pArea != 0) {
-        vTarget = pLocation->m_vPosition;
-        if (nShape == 3 || nShape == 0) {
-            if (pObjectArray->GetGameObject(m_oidSelf, reinterpret_cast<CGameObject**>(&pObject)) == CGameObjectArray::SUCCESS)
-                vOrigin = pObject->m_position;
-        }
+    if (pPlayer == 0 || pArea == 0) {
         if (pLocation != 0) {
             delete pLocation;
             pLocation = 0;
         }
+        return g_pVirtualMachine->StackPushObject(CGameObjectArray::INVALIDOBJID) != 0 ? 0 : VM_ERROR_PUSH_FAILED;
+    }
 
-        float fMaxX;
-        float fMinX;
-        if ((nShape | 2) == 3) {
-            fMinX = (vTarget.x < vOrigin.x) ? vTarget.x : vOrigin.x;
-            fMaxX = (vTarget.x > vOrigin.x) ? vTarget.x : vOrigin.x;
-            fMinX = fMinX - fSize;
-            fMaxX = fSize + fMaxX;
-        } else if (nShape == 0) {
-            Vector vDir;
-            vDir = normalize(vTarget - vOrigin);
-            if (vDir.x * vDir.x + vDir.y * vDir.y + vDir.z * vDir.z <= 0.0001f)
-                vDir = Vector(0.0f, 1.0f, 0.0f);
-            Vector vPerp = Vector(-vDir.y, vDir.x, vDir.z) * 1.5f;
-            vTarget = vOrigin + vDir * fSize;
-            Vector vCorners[4];
-            vCorners[0] = vOrigin + vPerp;
-            vCorners[1] = vOrigin - vPerp;
-            vCorners[2] = vTarget + vPerp;
-            vCorners[3] = vTarget - vPerp;
-            fMinX = vCorners[0].x;
-            fMaxX = vCorners[0].x;
-            for (i = 1; i < 4; i++) {
-                if (vCorners[i].x < fMinX)
-                    fMinX = vCorners[i].x;
-                if (vCorners[i].x > fMaxX)
-                    fMaxX = vCorners[i].x;
-            }
-        } else {
-            fMinX = vTarget.x - fSize;
-            fMaxX = vTarget.x + fSize;
+    vTarget = pLocation->m_vPosition;
+    if (nShape == 3 || nShape == 0) {
+        if (pObjectArray->GetGameObject(m_oidSelf, reinterpret_cast<CGameObject**>(&pObject)) == CGameObjectArray::SUCCESS)
+            vOrigin = pObject->m_position;
+    }
+    if (pLocation != 0) {
+        delete pLocation;
+        pLocation = 0;
+    }
+
+    float fMinX;
+    float fMaxX;
+    switch (nShape) {
+    case 1:
+    case 3:
+        fMinX = (vTarget.x < vOrigin.x ? vTarget.x : vOrigin.x) - fSize;
+        fMaxX = (vTarget.x > vOrigin.x ? vTarget.x : vOrigin.x) + fSize;
+        break;
+    default:
+        fMinX = vTarget.x - fSize;
+        fMaxX = vTarget.x + fSize;
+        break;
+    }
+    if (nShape == 0) {
+        Vector vCorners[4];
+        Vector vDir;
+        vDir = normalize(vTarget - vOrigin);
+        if (dot(vDir, vDir) <= 0.0001f)
+            vDir = Vector(0.0f, 1.0f, 0.0f);
+        vTarget = vOrigin + vDir * fSize;
+        float fX = vDir.x;
+        vDir.x = -vDir.y;
+        vDir.y = fX;
+        Vector vDistance = vDir * 1.5f;
+        vCorners[0] = vOrigin + vDistance;
+        vCorners[1] = vOrigin - vDistance;
+        vCorners[2] = vTarget + vDistance;
+        vCorners[3] = vTarget - vDistance;
+        fMinX = vCorners[0].x;
+        fMaxX = vCorners[0].x;
+        for (int i = 1; i < 4; i++) {
+            if (vCorners[i].x < fMinX)
+                fMinX = vCorners[i].x;
+            if (vCorners[i].x > fMaxX)
+                fMaxX = vCorners[i].x;
         }
+    }
 
-        if (nCommand == CMD_GetFirstObjectInShape) {
-            if (!pArea->GetFirstObjectIndiceByX(&nIndex, fMinX))
-                goto pushNotFound;
-        } else {
-            nIndex = pArea->m_nObjectsByXIndex + 1;
-            if (nIndex == pArea->m_aObjectsByX.m_count)
-                goto pushNotFound;
-        }
+    if (nCommand == CMD_GetFirstObjectInShape) {
+        if (!pArea->GetFirstObjectIndiceByX(&nIndex, fMinX))
+            return g_pVirtualMachine->StackPushObject(CGameObjectArray::INVALIDOBJID) != 0 ? 0 : VM_ERROR_PUSH_FAILED;
+    } else {
+        nIndex = pArea->m_nObjectsByXIndex + 1;
+        if (nIndex == pArea->m_aObjectsByX.m_count)
+            return g_pVirtualMachine->StackPushObject(CGameObjectArray::INVALIDOBJID) != 0 ? 0 : VM_ERROR_PUSH_FAILED;
+    }
 
-        float fSizeSq = fSize * fSize;
-        while (nIndex < pArea->m_aObjectsByX.m_count) {
-            if (pObjectArray->GetGameObject(pArea->m_aObjectsByX.m_pArray[nIndex], reinterpret_cast<CGameObject**>(&pObject))
-                        == CGameObjectArray::SUCCESS &&
-                pObject != 0 && pObject->m_objectType > CGameObject::OBJECT_TYPE_AREA) {
-                vPos = pObject->m_position;
-            }
-            // The index is X-sorted, so a candidate past the bracket ends the walk.
-            if (vPos.x > fMaxX)
-                goto pushNotFound;
-            if (((nObjectFilter & OBJECT_TYPE_CREATURE) != 0 && pObject->m_objectType == GAME_OBJECT_TYPE_CREATURE) ||
+    float fSizeSq = fSize * fSize;
+    for (; nIndex < pArea->m_aObjectsByX.m_count; nIndex++) {
+        int nResult = pObjectArray->GetGameObject(pArea->m_aObjectsByX.m_pArray[nIndex], reinterpret_cast<CGameObject**>(&pObject));
+        if (nResult == CGameObjectArray::SUCCESS && pObject != 0 && pObject->m_objectType > CGameObject::OBJECT_TYPE_AREA)
+            vPos = pObject->m_position;
+        // The index is X-sorted, so a candidate past the bracket ends the walk.
+        if (vPos.x > fMaxX)
+            return g_pVirtualMachine->StackPushObject(CGameObjectArray::INVALIDOBJID) != 0 ? 0 : VM_ERROR_PUSH_FAILED;
+        if (((nObjectFilter & OBJECT_TYPE_CREATURE) != 0 && pObject->m_objectType == GAME_OBJECT_TYPE_CREATURE) ||
                 ((nObjectFilter & OBJECT_TYPE_ITEM) != 0 && pObject->m_objectType == GAME_OBJECT_TYPE_ITEM) ||
                 ((nObjectFilter & OBJECT_TYPE_TRIGGER) != 0 && pObject->m_objectType == GAME_OBJECT_TYPE_TRIGGER) ||
                 ((nObjectFilter & OBJECT_TYPE_DOOR) != 0 && pObject->m_objectType == GAME_OBJECT_TYPE_DOOR) ||
@@ -3794,89 +3749,53 @@ int CSWVirtualMachineCommands::ExecuteCommandGetObjectInShape(int nCommand, int 
                 ((nObjectFilter & OBJECT_TYPE_ENCOUNTER) != 0 && pObject->m_objectType == GAME_OBJECT_TYPE_ENCOUNTER) ||
                 ((nObjectFilter & OBJECT_TYPE_SOUND) != 0 && pObject->m_objectType == GAME_OBJECT_TYPE_SOUND) ||
                 (nObjectFilter & OBJECT_TYPE_ALL) == OBJECT_TYPE_ALL) {
-                switch (nShape) {
-                case 0: {
-                    Vector vFromOrigin = vPos - vOrigin;
-                    if (vFromOrigin.x * vFromOrigin.x + vFromOrigin.y * vFromOrigin.y +
-                            vFromOrigin.z * vFromOrigin.z <= fSizeSq) {
-                        Vector vSpan = vTarget - vOrigin;
-                        Vector vOffset = vPos - vOrigin;
-                        Vector vAxis = normalize(vSpan);
-                        Vector vToPos = normalize(vOffset);
-                        if (vAxis.x * vToPos.x + vAxis.y * vToPos.y + vAxis.z * vToPos.z >= 0.0f) {
-                            vProj = lineproject(vOrigin, vTarget, vPos);
-                            Vector vOff = vPos - vProj;
-                            if (vOff.x * vOff.x + vOff.y * vOff.y + vOff.z * vOff.z <= 2.25f)
-                                goto pushFound;
-                        }
-                    }
-                    break;
-                }
-                case 1: {
+            int bInShape = 0;
+            switch (nShape) {
+            case 0: {
+                Vector vFromOrigin = vPos - vOrigin;
+                if (dot(vFromOrigin, vFromOrigin) <= fSizeSq && dot(normalize(vTarget - vOrigin), normalize(vPos - vOrigin)) >= 0.0f) {
                     vProj = lineproject(vOrigin, vTarget, vPos);
-                    Vector vSpan = vTarget - vOrigin;
-                    Vector vOffset = vPos - vOrigin;
-                    Vector vAxis = normalize(vSpan);
-                    Vector vToPos = normalize(vOffset);
-                    if (vAxis.x * vToPos.x + vAxis.y * vToPos.y + vAxis.z * vToPos.z > 0.0f) {
-                        Vector vOff = vPos - vProj;
-                        float fDistSq = vOff.x * vOff.x + vOff.y * vOff.y + vOff.z * vOff.z;
-                        Vector vSpanAgain = vTarget - vOrigin;
-                        float fRadius = fSize / magnitude(vSpanAgain) * magnitude(vProj);
-                        if (fDistSq <= fRadius * fRadius)
-                            goto pushFound;
-                    }
-                    break;
+                    Vector vDistance = vPos - vProj;
+                    if (dot(vDistance, vDistance) <= 2.25f)
+                        bInShape = 1;
                 }
-                case 2:
-                    if (vPos.x <= vTarget.x + fSize && vPos.x >= vTarget.x - fSize &&
-                        vPos.y <= fSize + vTarget.y && vPos.y >= vTarget.y - fSize &&
-                        vPos.z <= fSize + vTarget.z && vPos.z >= vTarget.z - fSize)
-                        goto pushFound;
-                    break;
-                case 3: {
-                    Vector vHit = lineproject(vOrigin, vTarget, vPos);
-                    Vector vSpan = vTarget - vOrigin;
-                    Vector vOffset = vPos - vOrigin;
-                    Vector vAxis = normalize(vSpan);
-                    Vector vToPos = normalize(vOffset);
-                    if (vAxis.x * vToPos.x + vAxis.y * vToPos.y + vAxis.z * vToPos.z >= 0.866f) {
-                        Vector vAlong = vHit - vOrigin;
-                        if (vAlong.x * vAlong.x + vAlong.y * vAlong.y + vAlong.z * vAlong.z
-                                <= fSizeSq)
-                            goto pushFound;
-                    }
-                    break;
-                }
-                default: {
-                    Vector vOff = vPos - vTarget;
-                    if (vOff.x * vOff.x + vOff.y * vOff.y + vOff.z * vOff.z <= fSizeSq)
-                        goto pushFound;
-                }
-                }
+                break;
             }
-            nIndex++;
-        }
-    } else {
-        if (pLocation != 0) {
-            delete pLocation;
-            pLocation = 0;
+            case 1: {
+                vProj = lineproject(vOrigin, vTarget, vPos);
+                Vector vDistance = vPos - vProj;
+                if (dot(normalize(vTarget - vOrigin), normalize(vPos - vOrigin)) > 0.0f &&
+                    dot(vDistance, vDistance) <= powf(fSize / magnitude(vTarget - vOrigin) * magnitude(vProj), 2.0f))
+                    bInShape = 1;
+                break;
+            }
+            case 2:
+                if (vPos.x <= vTarget.x + fSize && vPos.x >= vTarget.x - fSize &&
+                    vPos.y <= fSize + vTarget.y && vPos.y >= vTarget.y - fSize &&
+                    vPos.z <= fSize + vTarget.z && vPos.z >= vTarget.z - fSize)
+                    bInShape = 1;
+                break;
+            case 3: {
+                Vector vDir;
+                vDir = lineproject(vOrigin, vTarget, vPos) - vOrigin;
+                if (dot(normalize(vTarget - vOrigin), normalize(vPos - vOrigin)) >= 0.866f && dot(vDir, vDir) <= fSizeSq)
+                    bInShape = 1;
+                break;
+            }
+            default: {
+                Vector vDistance = vPos - vTarget;
+                if (dot(vDistance, vDistance) <= fSizeSq)
+                    bInShape = 1;
+                break;
+            }
+            }
+            if (bInShape) {
+                pArea->m_nObjectsByXIndex = nIndex;
+                return g_pVirtualMachine->StackPushObject(pObject->m_objectId) != 0 ? 0 : VM_ERROR_PUSH_FAILED;
+            }
         }
     }
-    goto pushNotFound;
-
-pushFound:
-    pArea->m_nObjectsByXIndex = nIndex;
-    oidResult = pObject->m_objectId;
-    goto push;
-
-pushNotFound:
-    oidResult = CGameObjectArray::INVALIDOBJID;
-
-push:
-    if (!g_pVirtualMachine->StackPushObject(oidResult))
-        return VM_ERROR_PUSH_FAILED;
-    return 0;
+    return g_pVirtualMachine->StackPushObject(CGameObjectArray::INVALIDOBJID) != 0 ? 0 : VM_ERROR_PUSH_FAILED;
 }
 
 int CSWVirtualMachineCommands::ExecuteCommandGetPC(int nCommand, int nArgCount)
@@ -3973,22 +3892,22 @@ int CSWVirtualMachineCommands::ExecuteCommandGetLastHostileActor(int nCommand, i
         } else {
             oidActor = pSelf->m_lastHostileActorId;
             CGameObject* pActor = g_pAppManager->m_pServerExoApp->GetGameObject(oidActor);
-            CSWSCreature* pActorCreature = 0;
             if (pActor != 0) {
+                CSWSCreature* pActorCreature;
                 if (pActor->m_objectType == CGameObject::OBJECT_TYPE_AREAOFEFFECTOBJECT) {
                     oidActor = pActor->AsSWSAreaOfEffectObject()->m_oidCreator;
                     pActorCreature = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidActor);
                 } else if (pActor->m_objectType == CGameObject::OBJECT_TYPE_CREATURE) {
                     pActorCreature = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidActor);
+                } else {
+                    pActorCreature = 0;
                 }
-            }
-#if KOTOR1  // K1 also drops a dying PC
-            if (pActorCreature == 0 || pActorCreature->GetDead() == 1 ||
-                pActorCreature->GetIsPCDying() == 1 || pActorCreature->GetDeadTemp() != 0) {
-#else
-            if (pActorCreature == 0 || pActorCreature->GetDead() == 1 ||
-                pActorCreature->GetDeadTemp() != 0) {
-#endif
+                if (pActorCreature == 0 || pActorCreature->GetDead() == 1 ||
+                    pActorCreature->GetIsPCDying() == 1 || pActorCreature->GetDeadTemp() != 0) {
+                    pSelf->SetLastHostileActor(OBJECT_INVALID, 1);
+                    oidActor = OBJECT_INVALID;
+                }
+            } else {
                 pSelf->SetLastHostileActor(OBJECT_INVALID, 1);
                 oidActor = OBJECT_INVALID;
             }
@@ -4063,443 +3982,243 @@ int CSWVirtualMachineCommands::ExecuteCommandGetMineInfo(int nCommand, int nArgC
 {
     K2_UNUSED(nArgCount);
     unsigned long long oidTrap;
-    if (!g_pVirtualMachine->StackPopObject(&oidTrap))
+    unsigned long long oidCreature;
+    if (g_pVirtualMachine->StackPopObject(&oidTrap) == 0)
         return VM_ERROR_POP_FAILED;
     CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(oidTrap);
-#if KOTOR1  // K1 pushes and tests each answer in its arm; K2 collects it in nValue and pushes once
-    unsigned long long oidDetectedBy;
-    switch (nCommand) {
-    case CMD_SetTrapDetectedBy: {  // returns whether the detector was recorded
-        unsigned long long oidDetector;
-        if (!g_pVirtualMachine->StackPopObject(&oidDetector))
-            return VM_ERROR_POP_FAILED;
-        CSWSCreature* pDetector =
-                g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidDetector);
-        if (pObject != 0 && pDetector != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER) {
-            pObject->AsSWSTrigger()->m_objectsInTrigger.AddUnique(oidDetector);
-            if (!g_pVirtualMachine->StackPushInteger(1))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pDetector != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-            CExoArrayList<unsigned long long>* pList =
-                &pObject->AsSWSPlaceable()->m_objectsOnPlaceable;
-            pList->AddUnique(oidDetector);
-            if (!g_pVirtualMachine->StackPushInteger(1))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pDetector != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR) {
-            pObject->AsSWSDoor()->m_objectsAtDoor.AddUnique(oidDetector);
-            if (!g_pVirtualMachine->StackPushInteger(1))
-                return VM_ERROR_PUSH_FAILED;
-        } else {
-            if (!g_pVirtualMachine->StackPushInteger(0))
-                return VM_ERROR_PUSH_FAILED;
+
+    if (nCommand == CMD_GetTrapDisarmable)
+    {
+        int bDisarmable = 0;
+        if (pObject != 0)
+        {
+            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER)
+                bDisarmable = pObject->AsSWSTrigger()->m_bTrapDisarmable;
+            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
+                bDisarmable = pObject->AsSWSPlaceable()->m_bTrapDisarmable;
+            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
+                bDisarmable = pObject->AsSWSDoor()->m_bTrapDisarmable;
         }
-        return 0;
+        if (g_pVirtualMachine->StackPushInteger(bDisarmable) == 0)
+            return VM_ERROR_PUSH_FAILED;
     }
-
-    case CMD_GetTrapDisarmable:
-        if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER) {
-            CSWSTrigger* pTrigger = pObject->AsSWSTrigger();
-            if (!g_pVirtualMachine->StackPushInteger(pTrigger->m_bTrapDisarmable))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-            CSWSPlaceable* pPlaceable = pObject->AsSWSPlaceable();
-            if (!g_pVirtualMachine->StackPushInteger(pPlaceable->m_bTrapDisarmable))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR) {
-            CSWSDoor* pDoor = pObject->AsSWSDoor();
-            if (!g_pVirtualMachine->StackPushInteger(pDoor->m_bTrapDisarmable))
-                return VM_ERROR_PUSH_FAILED;
-        } else {
-            if (!g_pVirtualMachine->StackPushInteger(0))
-                return VM_ERROR_PUSH_FAILED;
+    else if (nCommand == CMD_GetTrapDetectable)
+    {
+        int bDetectable = 0;
+        if (pObject != 0)
+        {
+            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER)
+                bDetectable = pObject->AsSWSTrigger()->m_bTrapDetectable;
+            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
+                bDetectable = pObject->AsSWSPlaceable()->m_bTrapDetectable;
+            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
+                bDetectable = pObject->AsSWSDoor()->m_bTrapDetectable;
         }
-        return 0;
-
-    case CMD_GetTrapDetectable:
-        if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER) {
-            CSWSTrigger* pTrigger = pObject->AsSWSTrigger();
-            if (!g_pVirtualMachine->StackPushInteger(pTrigger->m_bTrapDetectable))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-            CSWSPlaceable* pPlaceable = pObject->AsSWSPlaceable();
-            if (!g_pVirtualMachine->StackPushInteger(pPlaceable->m_bTrapDetectable))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR) {
-            CSWSDoor* pDoor = pObject->AsSWSDoor();
-            if (!g_pVirtualMachine->StackPushInteger(pDoor->m_bTrapDetectable))
-                return VM_ERROR_PUSH_FAILED;
-        } else {
-            if (!g_pVirtualMachine->StackPushInteger(0))
-                return VM_ERROR_PUSH_FAILED;
-        }
-        return 0;
-
-    case CMD_GetTrapFlagged:  // the trigger keeps the flag as an int, the other two as a byte
-        if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER) {
-            CSWSTrigger* pTrigger = pObject->AsSWSTrigger();
-            if (!g_pVirtualMachine->StackPushInteger(pTrigger->m_bMineFlagged))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-            CSWSPlaceable* pPlaceable = pObject->AsSWSPlaceable();
-            if (!g_pVirtualMachine->StackPushInteger(static_cast<unsigned char>(pPlaceable->m_bMineFlagged)))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR) {
-            CSWSDoor* pDoor = pObject->AsSWSDoor();
-            if (!g_pVirtualMachine->StackPushInteger(static_cast<unsigned char>(pDoor->m_bMineFlagged)))
-                return VM_ERROR_PUSH_FAILED;
-        } else {
-            if (!g_pVirtualMachine->StackPushInteger(0))
-                return VM_ERROR_PUSH_FAILED;
-        }
-        return 0;
-
-    case CMD_GetTrapDetectedBy:  // Contains() returns the match count, which is the answer
-        if (!g_pVirtualMachine->StackPopObject(&oidDetectedBy))
+        if (g_pVirtualMachine->StackPushInteger(bDetectable) == 0)
+            return VM_ERROR_PUSH_FAILED;
+    }
+    else if (nCommand == CMD_GetTrapDetectedBy)
+    {
+        int bDetected = 0;
+        if (g_pVirtualMachine->StackPopObject(&oidCreature) == 0)
             return VM_ERROR_POP_FAILED;
-        if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER) {
-            CSWSTrigger* pTrigger = pObject->AsSWSTrigger();
-            if (!g_pVirtualMachine->StackPushInteger(pTrigger->m_objectsInTrigger.Contains(oidDetectedBy)))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-            CSWSPlaceable* pPlaceable = pObject->AsSWSPlaceable();
-            if (!g_pVirtualMachine->StackPushInteger(pPlaceable->m_objectsOnPlaceable.Contains(oidDetectedBy)))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR) {
-            CSWSDoor* pDoor = pObject->AsSWSDoor();
-            if (!g_pVirtualMachine->StackPushInteger(pDoor->m_objectsAtDoor.Contains(oidDetectedBy)))
-                return VM_ERROR_PUSH_FAILED;
-        } else {
-            if (!g_pVirtualMachine->StackPushInteger(0))
-                return VM_ERROR_PUSH_FAILED;
-        }
-        return 0;
-
-    case CMD_GetTrapBaseType:  // the only command whose "not a trap" answer is -1
-        if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER) {
-            CSWSTrigger* pTrigger = pObject->AsSWSTrigger();
-            if (!g_pVirtualMachine->StackPushInteger(pTrigger->m_trapType))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-            CSWSPlaceable* pPlaceable = pObject->AsSWSPlaceable();
-            if (!g_pVirtualMachine->StackPushInteger(pPlaceable->m_trapType))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR) {
-            CSWSDoor* pDoor = pObject->AsSWSDoor();
-            if (!g_pVirtualMachine->StackPushInteger(pDoor->m_trapType))
-                return VM_ERROR_PUSH_FAILED;
-        } else {
-            if (!g_pVirtualMachine->StackPushInteger(-1))
-                return VM_ERROR_PUSH_FAILED;
-        }
-        return 0;
-
-    case CMD_GetTrapOneShot:
-        if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER) {
-            CSWSTrigger* pTrigger = pObject->AsSWSTrigger();
-            if (!g_pVirtualMachine->StackPushInteger(pTrigger->m_bTrapOneShot))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-            CSWSPlaceable* pPlaceable = pObject->AsSWSPlaceable();
-            if (!g_pVirtualMachine->StackPushInteger(pPlaceable->m_bTrapOneShot))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR) {
-            CSWSDoor* pDoor = pObject->AsSWSDoor();
-            if (!g_pVirtualMachine->StackPushInteger(pDoor->m_bTrapOneShot))
-                return VM_ERROR_PUSH_FAILED;
-        } else {
-            if (!g_pVirtualMachine->StackPushInteger(0))
-                return VM_ERROR_PUSH_FAILED;
-        }
-        return 0;
-
-    case CMD_GetTrapCreator:  // only the trigger records one
-        if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER) {
-            if (!g_pVirtualMachine->StackPushObject(pObject->AsSWSTrigger()->m_creatorId))
-                return VM_ERROR_PUSH_FAILED;
-        } else {
-            if (!g_pVirtualMachine->StackPushObject(OBJECT_INVALID))
-                return VM_ERROR_PUSH_FAILED;
-        }
-        return 0;
-
-    case CMD_GetTrapDisarmDC:  // the trigger's accessor returns int, the other two a byte
-        if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER) {
-            CSWSTrigger* pTrigger = pObject->AsSWSTrigger();
-            if (!g_pVirtualMachine->StackPushInteger(pTrigger->GetDisarmDC()))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-            CSWSPlaceable* pPlaceable = pObject->AsSWSPlaceable();
-            if (!g_pVirtualMachine->StackPushInteger(pPlaceable->GetDisarmDC()))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR) {
-            CSWSDoor* pDoor = pObject->AsSWSDoor();
-            if (!g_pVirtualMachine->StackPushInteger(pDoor->GetDisarmDC()))
-                return VM_ERROR_PUSH_FAILED;
-        } else {
-            if (!g_pVirtualMachine->StackPushInteger(0))
-                return VM_ERROR_PUSH_FAILED;
-        }
-        return 0;
-
-    case CMD_GetTrapKeyTag:
-        if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER) {
-            CSWSTrigger* pTrigger = pObject->AsSWSTrigger();
-            if (!g_pVirtualMachine->StackPushString(pTrigger->m_keyName))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-            CSWSPlaceable* pPlaceable = pObject->AsSWSPlaceable();
-            if (!g_pVirtualMachine->StackPushString(pPlaceable->m_keyName))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR) {
-            CSWSDoor* pDoor = pObject->AsSWSDoor();
-            if (!g_pVirtualMachine->StackPushString(pDoor->m_keyName))
-                return VM_ERROR_PUSH_FAILED;
-        } else {
-            if (!g_pVirtualMachine->StackPushString(CExoString("")))
-                return VM_ERROR_PUSH_FAILED;
-        }
-        return 0;
-
-    case CMD_GetTrapDetectDC:
-        if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER) {
-            CSWSTrigger* pTrigger = pObject->AsSWSTrigger();
-            if (!g_pVirtualMachine->StackPushInteger(pTrigger->GetDetectDC()))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-            CSWSPlaceable* pPlaceable = pObject->AsSWSPlaceable();
-            if (!g_pVirtualMachine->StackPushInteger(pPlaceable->GetDetectDC()))
-                return VM_ERROR_PUSH_FAILED;
-        } else if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR) {
-            CSWSDoor* pDoor = pObject->AsSWSDoor();
-            if (!g_pVirtualMachine->StackPushInteger(pDoor->GetDetectDC()))
-                return VM_ERROR_PUSH_FAILED;
-        } else {
-            if (!g_pVirtualMachine->StackPushInteger(0))
-                return VM_ERROR_PUSH_FAILED;
-        }
-        return 0;
-
-    default:
-        // Spring the trap by signalling the OnDisarm/OnTrapTriggered event. Only the trigger also
-        // queues its own destruction.
-        if (nCommand == CMD_SetTrapDisabled && pObject != 0) {
-            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER) {
-                if (pObject->AsSWSTrigger()->m_bTrap == 1) {
-                    CScriptEvent* pEvent = new CScriptEvent;
-                    pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_DISARM;
-                    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                            0, 0, m_oidSelf, pObject->m_objectId,
-                            CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
-                    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                            0, 1, m_oidSelf, pObject->m_objectId,
-                            CServerAIMaster::EVENT_DESTROY_OBJECT, 0);
-                }
-            } else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-                if (pObject->AsSWSPlaceable()->m_bTrapFlag == 1) {
-                    CScriptEvent* pEvent = new CScriptEvent;
-                    pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_DISARM;
-                    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                            0, 0, m_oidSelf, pObject->m_objectId,
-                            CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
-                }
-            } else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR) {
-                if (pObject->AsSWSDoor()->m_bTrapFlag == 1) {
-                    CScriptEvent* pEvent = new CScriptEvent;
-                    pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_DISARM;
-                    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                            0, 0, m_oidSelf, pObject->m_objectId,
-                            CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
-                }
+        if (pObject != 0)
+        {
+            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER)
+            {
+                CSWSTrigger* pTrap = pObject->AsSWSTrigger();
+                bDetected = pTrap->m_objectsInTrigger.Contains(oidCreature);
+            }
+            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
+            {
+                CSWSPlaceable* pTrap = pObject->AsSWSPlaceable();
+                bDetected = pTrap->m_objectsOnPlaceable.Contains(oidCreature);
+            }
+            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
+            {
+                CSWSDoor* pTrap = pObject->AsSWSDoor();
+                bDetected = pTrap->m_objectsAtDoor.Contains(oidCreature);
             }
         }
-        return 0;
+        if (g_pVirtualMachine->StackPushInteger(bDetected) == 0)
+            return VM_ERROR_PUSH_FAILED;
     }
-#else
-    int nValue = 0;
-    unsigned long long oidDetectedBy;
-    switch (nCommand) {
-    case CMD_GetTrapDisarmDC:  // the trigger's accessor returns int, the other two a byte
-        if (pObject != 0) {
+    else if (nCommand == CMD_GetTrapFlagged)
+    {
+        int bFlagged = 0;
+        if (pObject != 0)
+        {
             if (pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER)
-                nValue = pObject->AsSWSTrigger()->GetDisarmDC();
+                bFlagged = pObject->AsSWSTrigger()->m_bMineFlagged;
             else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
-                nValue = pObject->AsSWSPlaceable()->GetDisarmDC();
+                bFlagged = static_cast<unsigned char>(pObject->AsSWSPlaceable()->m_bMineFlagged);
             else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
-                nValue = pObject->AsSWSDoor()->GetDisarmDC();
+                bFlagged = static_cast<unsigned char>(pObject->AsSWSDoor()->m_bMineFlagged);
         }
-        break;
-
-    case CMD_GetTrapDisarmable:
-        if (pObject != 0) {
-            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER)
-                nValue = pObject->AsSWSTrigger()->m_bTrapDisarmable;
-            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
-                nValue = pObject->AsSWSPlaceable()->m_bTrapDisarmable;
-            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
-                nValue = pObject->AsSWSDoor()->m_bTrapDisarmable;
-        }
-        break;
-
-    case CMD_GetTrapDetectable:
-        if (pObject != 0) {
-            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER)
-                nValue = pObject->AsSWSTrigger()->m_bTrapDetectable;
-            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
-                nValue = pObject->AsSWSPlaceable()->m_bTrapDetectable;
-            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
-                nValue = pObject->AsSWSDoor()->m_bTrapDetectable;
-        }
-        break;
-
-    case CMD_GetTrapDetectedBy: {  // Contains() returns the match count, which is the answer
-        if (!g_pVirtualMachine->StackPopObject(&oidDetectedBy))
-            return VM_ERROR_POP_FAILED;
-        if (pObject != 0) {
-            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER)
-                nValue = pObject->AsSWSTrigger()->m_objectsInTrigger.Contains(oidDetectedBy);
-            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
-                nValue = pObject->AsSWSPlaceable()->m_objectsOnPlaceable.Contains(oidDetectedBy);
-            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
-                nValue = pObject->AsSWSDoor()->m_objectsAtDoor.Contains(oidDetectedBy);
-        }
-        break;
+        if (g_pVirtualMachine->StackPushInteger(bFlagged) == 0)
+            return VM_ERROR_PUSH_FAILED;
     }
-
-    case CMD_GetTrapFlagged:  // the trigger keeps the flag as an int, the other two as a byte
-        if (pObject != 0) {
+    else if (nCommand == CMD_GetTrapBaseType)
+    {
+        int nTrapType = -1;
+        if (pObject != 0)
+        {
             if (pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER)
-                nValue = pObject->AsSWSTrigger()->m_bMineFlagged;
+                nTrapType = pObject->AsSWSTrigger()->m_trapType;
             else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
-                nValue = static_cast<unsigned char>(pObject->AsSWSPlaceable()->m_bMineFlagged);
+                nTrapType = pObject->AsSWSPlaceable()->m_trapType;
             else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
-                nValue = static_cast<unsigned char>(pObject->AsSWSDoor()->m_bMineFlagged);
+                nTrapType = pObject->AsSWSDoor()->m_trapType;
         }
-        break;
-
-    case CMD_GetTrapBaseType:  // the only command whose "not a trap" answer is -1
-        nValue = -1;
-        if (pObject != 0) {
+        if (g_pVirtualMachine->StackPushInteger(nTrapType) == 0)
+            return VM_ERROR_PUSH_FAILED;
+    }
+    else if (nCommand == CMD_GetTrapOneShot)
+    {
+        int bOneShot = 0;
+        if (pObject != 0)
+        {
             if (pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER)
-                nValue = pObject->AsSWSTrigger()->m_trapType;
+                bOneShot = pObject->AsSWSTrigger()->m_bTrapOneShot;
             else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
-                nValue = pObject->AsSWSPlaceable()->m_trapType;
+                bOneShot = pObject->AsSWSPlaceable()->m_bTrapOneShot;
             else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
-                nValue = pObject->AsSWSDoor()->m_trapType;
+                bOneShot = pObject->AsSWSDoor()->m_bTrapOneShot;
         }
-        break;
-
-    case CMD_GetTrapOneShot:
-        if (pObject != 0) {
-            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER)
-                nValue = pObject->AsSWSTrigger()->m_bTrapOneShot;
-            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
-                nValue = pObject->AsSWSPlaceable()->m_bTrapOneShot;
-            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
-                nValue = pObject->AsSWSDoor()->m_bTrapOneShot;
-        }
-        break;
-
-    case CMD_GetTrapCreator: {  // only the trigger records one
+        if (g_pVirtualMachine->StackPushInteger(bOneShot) == 0)
+            return VM_ERROR_PUSH_FAILED;
+    }
+    else if (nCommand == CMD_GetTrapCreator)
+    {
         unsigned long long oidCreator = OBJECT_INVALID;
         if (pObject != 0 && pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER)
             oidCreator = pObject->AsSWSTrigger()->m_creatorId;
-        if (!g_pVirtualMachine->StackPushObject(oidCreator))
+        if (g_pVirtualMachine->StackPushObject(oidCreator) == 0)
             return VM_ERROR_PUSH_FAILED;
-        return 0;
     }
-
-    case CMD_GetTrapKeyTag:
-        if (pObject != 0) {
-            const CExoString* psKeyTag;
+    else if (nCommand == CMD_GetTrapKeyTag)
+    {
+        CExoString* psKeyName = 0;
+        if (pObject != 0)
+        {
             if (pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER)
-                psKeyTag = &pObject->AsSWSTrigger()->m_keyName;
+                psKeyName = &pObject->AsSWSTrigger()->m_keyName;
             else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
-                psKeyTag = &pObject->AsSWSPlaceable()->m_keyName;
+                psKeyName = &pObject->AsSWSPlaceable()->m_keyName;
             else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
-                psKeyTag = &pObject->AsSWSDoor()->m_keyName;
-            else
-                goto pushNoKeyTag;
-            if (!g_pVirtualMachine->StackPushString(*psKeyTag))
+                psKeyName = &pObject->AsSWSDoor()->m_keyName;
+        }
+        if (psKeyName == 0)
+        {
+            if (g_pVirtualMachine->StackPushString(CExoString("")) == 0)
                 return VM_ERROR_PUSH_FAILED;
-            return 0;
         }
-    pushNoKeyTag:
-        return (!g_pVirtualMachine->StackPushString(CExoString(""))) ? VM_ERROR_PUSH_FAILED : 0;
-
-    case CMD_GetTrapDetectDC:
-        if (pObject != 0) {
+        else
+        {
+            if (g_pVirtualMachine->StackPushString(*psKeyName) == 0)
+                return VM_ERROR_PUSH_FAILED;
+        }
+    }
+    else if (nCommand == CMD_GetTrapDisarmDC)
+    {
+        int nDisarmDC = 0;
+        if (pObject != 0)
+        {
             if (pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER)
-                nValue = pObject->AsSWSTrigger()->GetDetectDC();
+                nDisarmDC = pObject->AsSWSTrigger()->GetDisarmDC();
             else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
-                nValue = pObject->AsSWSPlaceable()->GetDetectDC();
+                nDisarmDC = pObject->AsSWSPlaceable()->GetDisarmDC();
             else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
-                nValue = pObject->AsSWSDoor()->GetDetectDC();
+                nDisarmDC = pObject->AsSWSDoor()->GetDisarmDC();
         }
-        break;
-
-    case CMD_SetTrapDetectedBy: {  // returns whether the detector was recorded
+        if (g_pVirtualMachine->StackPushInteger(nDisarmDC) == 0)
+            return VM_ERROR_PUSH_FAILED;
+    }
+    else if (nCommand == CMD_GetTrapDetectDC)
+    {
+        int nDetectDC = 0;
+        if (pObject != 0)
+        {
+            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER)
+                nDetectDC = pObject->AsSWSTrigger()->GetDetectDC();
+            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
+                nDetectDC = pObject->AsSWSPlaceable()->GetDetectDC();
+            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
+                nDetectDC = pObject->AsSWSDoor()->GetDetectDC();
+        }
+        if (g_pVirtualMachine->StackPushInteger(nDetectDC) == 0)
+            return VM_ERROR_PUSH_FAILED;
+    }
+    else if (nCommand == CMD_SetTrapDetectedBy)
+    {
+        int bDetected = 0;
         unsigned long long oidDetector;
-        if (!g_pVirtualMachine->StackPopObject(&oidDetector))
+        if (g_pVirtualMachine->StackPopObject(&oidDetector) == 0)
             return VM_ERROR_POP_FAILED;
-        CSWSCreature* pDetector =
-                g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidDetector);
-        if (pObject != 0 && pDetector != 0) {
-            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER) {
-                pObject->AsSWSTrigger()->m_objectsInTrigger.AddUnique(oidDetector);
-                nValue = 1;
-            } else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-                CExoArrayList<unsigned long long>* pList =
-                    &pObject->AsSWSPlaceable()->m_objectsOnPlaceable;
-                pList->AddUnique(oidDetector);
-                nValue = 1;
-            } else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR) {
-                pObject->AsSWSDoor()->m_objectsAtDoor.AddUnique(oidDetector);
-                nValue = 1;
+        if (g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidDetector) != 0 && pObject != 0)
+        {
+            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER)
+            {
+                CSWSTrigger* pTrap = pObject->AsSWSTrigger();
+                pTrap->m_objectsInTrigger.AddUnique(oidDetector);
+                bDetected = 1;
+            }
+            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
+            {
+                CSWSPlaceable* pTrap = pObject->AsSWSPlaceable();
+                pTrap->m_objectsOnPlaceable.AddUnique(oidDetector);
+                bDetected = 1;
+            }
+            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
+            {
+                CSWSDoor* pTrap = pObject->AsSWSDoor();
+                pTrap->m_objectsAtDoor.AddUnique(oidDetector);
+                bDetected = 1;
             }
         }
-        break;
+        if (g_pVirtualMachine->StackPushInteger(bDetected) == 0)
+            return VM_ERROR_PUSH_FAILED;
     }
-
-    default:
-        // Spring the trap by signalling the OnDisarm/OnTrapTriggered event. Only the trigger also
-        // queues its own destruction.
-        if (nCommand == CMD_SetTrapDisabled && pObject != 0) {
-            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER) {
-                if (pObject->AsSWSTrigger()->m_bTrap == 1) {
-                    CScriptEvent* pEvent = new CScriptEvent;
-                    pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_DISARM;
-                    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                            0, 0, m_oidSelf, pObject->m_objectId,
-                            CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
-                    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                            0, 1, m_oidSelf, pObject->m_objectId,
-                            CServerAIMaster::EVENT_DESTROY_OBJECT, 0);
-                }
-            } else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-                if (pObject->AsSWSPlaceable()->m_bTrapFlag == 1) {
-                    CScriptEvent* pEvent = new CScriptEvent;
-                    pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_DISARM;
-                    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                            0, 0, m_oidSelf, pObject->m_objectId,
-                            CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
-                }
-            } else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR) {
-                if (pObject->AsSWSDoor()->m_bTrapFlag == 1) {
-                    CScriptEvent* pEvent = new CScriptEvent;
-                    pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_DISARM;
-                    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                            0, 0, m_oidSelf, pObject->m_objectId,
-                            CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
-                }
+    else if (nCommand == CMD_SetTrapDisabled && pObject != 0)
+    {
+        if (pObject->m_objectType == CGameObject::OBJECT_TYPE_TRIGGER)
+        {
+            if (pObject->AsSWSTrigger()->m_bTrap == 1)
+            {
+                CScriptEvent* pEvent = new CScriptEvent;
+                pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_DISARM;
+                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                    0, 0, m_oidSelf, pObject->m_objectId,
+                    CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                    0, 1, m_oidSelf, pObject->m_objectId,
+                    CServerAIMaster::EVENT_DESTROY_OBJECT, 0);
             }
         }
-        return 0;
+        else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
+        {
+            if (pObject->AsSWSPlaceable()->m_bTrapFlag == 1)
+            {
+                CScriptEvent* pEvent = new CScriptEvent;
+                pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_DISARM;
+                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                    0, 0, m_oidSelf, pObject->m_objectId,
+                    CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+            }
+        }
+        else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
+        {
+            if (pObject->AsSWSDoor()->m_bTrapFlag == 1)
+            {
+                CScriptEvent* pEvent = new CScriptEvent;
+                pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_DISARM;
+                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                    0, 0, m_oidSelf, pObject->m_objectId,
+                    CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+            }
+        }
     }
-
-    if (!g_pVirtualMachine->StackPushInteger(nValue))
-        return VM_ERROR_PUSH_FAILED;
     return 0;
-#endif
 }
 
 // The nearest-creature and nearest-object queries behind five NWScript entry points. All five seed
@@ -4521,15 +4240,17 @@ int CSWVirtualMachineCommands::ExecuteCommandGetNearestObject(int nCommand, int 
     int nThirdCriteriaValue = -1;
     unsigned long long oidTarget K2_UNSET;
     CExoString sTagRaw;
-#ifdef K2_FIX_ENGINE_BUGS
+#ifdef K2_FIX_ENGINE_BUGS  // the ToLocation forms never set it
     CSWSObject* pTarget = 0;
 #else
     CSWSObject* pTarget;
 #endif
+
     CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     CScriptLocation* pLocation = 0;
     CExoString sTag;
-    int nIndex;
+
+    unsigned long long oidResult = OBJECT_INVALID;
 
     if (nCommand == CMD_GetNearestCreature || nCommand == CMD_GetNearestCreatureToLocation) {
         if (!g_pVirtualMachine->StackPopInteger(&nFirstCriteriaType) ||
@@ -4569,287 +4290,261 @@ int CSWVirtualMachineCommands::ExecuteCommandGetNearestObject(int nCommand, int 
             return VM_ERROR_POP_FAILED;
     }
 
-    unsigned long long oidResult = OBJECT_INVALID;
+    int bSearchReady = 0;
     Vector vSource;
     CSWSArea* pArea;
+    CExoArrayList<unsigned long long>* pAreaObjects;
+    int nIndex;
 
-#ifdef K2_FIX_ENGINE_BUGS  // nNth is 1-based
-    if (nNth < 1)
-        goto push;
-#endif
-    if (nCommand == CMD_GetNearestCreature || nCommand == CMD_GetNearestObjectByTag || nCommand == CMD_GetNearestObject) {
-        if (pObjectArray->GetGameObject(oidTarget, reinterpret_cast<CGameObject**>(&pTarget))
-                != CGameObjectArray::SUCCESS)
-            goto push;
-        if (pTarget->m_objectType <= CGameObject::OBJECT_TYPE_AREA)
-            goto push;
-        vSource = pTarget->m_position;
-        pArea = static_cast<CSWSArea*>(pTarget->GetArea());
-        if (pArea == 0)
-            goto push;
-        if (!pArea->GetFirstObjectIndiceByX(&nIndex, vSource.x))
-            goto push;
-        while (nIndex < pArea->m_aObjectsByX.m_count && oidTarget != pArea->m_aObjectsByX.m_pArray[nIndex])
-            nIndex++;
-        if (nIndex >= pArea->m_aObjectsByX.m_count || pArea->m_aObjectsByX.m_pArray[nIndex] != oidTarget)
-            goto push;
+    if (nCommand == CMD_GetNearestCreature || nCommand == CMD_GetNearestObject || nCommand == CMD_GetNearestObjectByTag) {
+        if (pObjectArray->GetGameObject(oidTarget, reinterpret_cast<CGameObject**>(&pTarget)) == CGameObjectArray::SUCCESS &&
+            pTarget->m_objectType > CGameObject::OBJECT_TYPE_AREA) {
+            vSource = pTarget->m_position;
+            pArea = static_cast<CSWSArea*>(pTarget->GetArea());
+            if (pArea != 0 && pArea->GetFirstObjectIndiceByX(&nIndex, vSource.x) != 0) {
+                pAreaObjects = &pArea->m_aObjectsByX;
+                for (; nIndex < pAreaObjects->m_count; nIndex++) {
+                    if (pAreaObjects->m_pArray[nIndex] == oidTarget)
+                        break;
+                }
+                if (nIndex < pAreaObjects->m_count && pAreaObjects->m_pArray[nIndex] == oidTarget)
+                    bSearchReady = 1;
+            }
+        }
     } else {
         vSource = pLocation->m_vPosition;
-        CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
-        CSWSCreature* pPlayer = pServer->GetPlayerCreature();
-        if (pPlayer == 0)
-            goto push;
-        pArea = static_cast<CSWSArea*>(pPlayer->GetArea());
-        if (pArea == 0)
-            goto push;
-        if (!pArea->GetFirstObjectIndiceByX(&nIndex, vSource.x))
-            goto push;
+        CSWSCreature* pPlayer = g_pAppManager->m_pServerExoApp->GetPlayerCreature();
+        if (pPlayer != 0) {
+            pArea = static_cast<CSWSArea*>(pPlayer->GetArea());
+            if (pArea != 0) {
+                pAreaObjects = &pArea->m_aObjectsByX;
+                if (pArea->GetFirstObjectIndiceByX(&nIndex, vSource.x) != 0)
+                    bSearchReady = 1;
+            }
+        }
     }
-
-    {
+#ifdef K2_FIX_ENGINE_BUGS  // nNth is 1-based
+    if (nNth < 1)
+        bSearchReady = 0;
+#endif
+    if (bSearchReady) {
         CExoArrayList<unsigned long long> alObjects;
         CExoArrayList<float> alDistances;
         int nOffset = 1;
         int bDonePositive = 0;
         int bDoneNegative = 0;
         int bMatch;
-        int nScan;
         CSWSObject* pCandidate;
-
-        while (!bDoneNegative || !bDonePositive) {
-            nScan = nIndex + nOffset;
-            if (!(nScan >= 0)) {
-                nOffset = abs(nOffset);
+        while (!(bDonePositive && bDoneNegative)) {
+            if (nIndex + nOffset < 0) {
                 bDoneNegative = 1;
+                nOffset = abs(nOffset);
                 continue;
             }
-            if (nScan >= pArea->m_aObjectsByX.m_count) {
-                nOffset = -abs(nOffset);
+            if (nIndex + nOffset >= pAreaObjects->m_count) {
                 bDonePositive = 1;
+                nOffset = -abs(nOffset);
                 continue;
             }
-            {
-                unsigned long long oidCandidate = pArea->m_aObjectsByX.m_pArray[nScan];
-                // Skip already-collected ids, since the two directions can meet, and the index can
-                // duplicate an id while it is re-sorted.
-                if (alObjects.Contains(oidCandidate))
-                    goto advance;
-                if (pObjectArray->GetGameObject(oidCandidate, reinterpret_cast<CGameObject**>(&pCandidate))
-                        != CGameObjectArray::SUCCESS)
-                    goto advance;
-
-                switch (nCommand) {
-                case CMD_GetNearestObject:
-                case CMD_GetNearestObjectToLocation: {
-                    unsigned char nType = pCandidate->m_objectType;
-                    int nFilter = nObjectFilter;
-                    bMatch = (nType == GAME_OBJECT_TYPE_CREATURE && (nFilter & OBJECT_TYPE_CREATURE) != 0) ||
-                             (nType == GAME_OBJECT_TYPE_ITEM && (nFilter & OBJECT_TYPE_ITEM) != 0) ||
-                             (nType == GAME_OBJECT_TYPE_TRIGGER && (nFilter & OBJECT_TYPE_TRIGGER) != 0) ||
-                             (nType == GAME_OBJECT_TYPE_DOOR && (nFilter & OBJECT_TYPE_DOOR) != 0) ||
-                             (nType == GAME_OBJECT_TYPE_AREA_OF_EFFECT && (nFilter & OBJECT_TYPE_AREA_OF_EFFECT) != 0) ||
-                             (nType == GAME_OBJECT_TYPE_WAYPOINT && (nFilter & OBJECT_TYPE_WAYPOINT) != 0) ||
-                             (nType == GAME_OBJECT_TYPE_PLACEABLE && (nFilter & OBJECT_TYPE_PLACEABLE) != 0) ||
-                             (nType == GAME_OBJECT_TYPE_STORE && (nFilter & OBJECT_TYPE_STORE) != 0) ||
-                             (nType == GAME_OBJECT_TYPE_ENCOUNTER && (nFilter & OBJECT_TYPE_ENCOUNTER) != 0) ||
-                             (nType == GAME_OBJECT_TYPE_SOUND && (nFilter & OBJECT_TYPE_SOUND) != 0) ||
-                             (nFilter & OBJECT_TYPE_ALL) == OBJECT_TYPE_ALL;
-                    break;
-                }
-                case CMD_GetNearestCreature:
-                case CMD_GetNearestCreatureToLocation: {
-                    CSWSCreature* pCreature;
-                    if (pCandidate->AsSWSCreature() == 0)
-                        goto advance;
-                    pCreature = pCandidate->AsSWSCreature();
-                    if (pCreature == 0)
-                        goto advance;
-
+            unsigned long long oidCandidate = pAreaObjects->m_pArray[nIndex + nOffset];
+            // Skip already-collected ids, since the two directions can meet, and the index can
+            // duplicate an id while it is re-sorted.
+            if (!alObjects.Contains(oidCandidate)) {
+                if (pObjectArray->GetGameObject(oidCandidate, reinterpret_cast<CGameObject**>(&pCandidate)) ==
+                    CGameObjectArray::SUCCESS) {
                     bMatch = 0;
-                    int nCriteriaType = nFirstCriteriaType;
-                    int nCriteriaValue = nFirstCriteriaValue;
-                    for (nCriteria = 0; nCriteria < 3; nCriteria++) {
-                        if (nCriteria == 1) {
-                            nCriteriaType = nSecondCriteriaType;
-                            nCriteriaValue = nSecondCriteriaValue;
-                        } else if (nCriteria == 2) {
-                            nCriteriaType = nThirdCriteriaType;
-                            nCriteriaValue = nThirdCriteriaValue;
-                        }
-                        if (nCriteriaType == -1 || nCriteriaValue == -1)
-                            continue;
-                        switch (nCriteriaType) {
-                        case CREATURE_TYPE_REPUTATION: {
-                            // The reputation criterion is friend, enemy or neutral.
-                            int nReputation;
-#ifdef K2_FIX_ENGINE_BUGS
-                            if (!pTarget)
-                                break;
-#endif
-                            if (nCriteriaValue == REPUTATION_TYPE_FRIEND)
-                                bMatch = (pCreature->AsSWSObject()->GetReputation(
-                                              pTarget->m_objectId, 0) > REPUTATION_FRIENDLY_ABOVE);
-                            else if (nCriteriaValue == REPUTATION_TYPE_ENEMY)
-                                bMatch = (pCreature->AsSWSObject()->GetReputation(
-                                              pTarget->m_objectId, 0) < REPUTATION_HOSTILE_BELOW);
-                            else if (nCriteriaValue == REPUTATION_TYPE_NEUTRAL) {
-                                nReputation = pCreature->AsSWSObject()->GetReputation(pTarget->m_objectId, 0);
-                                bMatch = (nReputation >= REPUTATION_HOSTILE_BELOW
-                                          && nReputation <= REPUTATION_FRIENDLY_ABOVE);
-                            }
-                            break;
-                        }
-                        case CREATURE_TYPE_RACIAL_TYPE:
-                            // RACIAL_TYPE_ALL is the row count and RACIAL_TYPE_INVALID is one
-                            // past it. Both sentinels test the first criteria value rather than the
-                            // loop's current one.
-                            if (nFirstCriteriaValue == g_pRules->m_nNumRaces)
-                                bMatch = 1;
-                            else if (nFirstCriteriaValue == g_pRules->m_nNumRaces + 1)
-                                bMatch = 0;
-                            else
-                                bMatch = (nCriteriaValue == pCreature->m_pStats->m_nRace);
-                            break;
-                        case CREATURE_TYPE_PLAYER_CHAR:
-                            bMatch = (pCreature->m_pStats->m_bIsPC == nCriteriaValue);
-                            break;
-                        case CREATURE_TYPE_CLASS:
-                            // For the class criterion, the first class goes through GetClass(),
-                            // which answers its no-class sentinel for an empty slot; the second and
-                            // third are read directly and simply fail when the creature has fewer
-                            // classes.
+                    switch (nCommand) {
+                    case CMD_GetNearestCreature:
+                    case CMD_GetNearestCreatureToLocation:
+                        if (pCandidate->AsSWSCreature() != 0) {
+                            CSWSCreature* pCreature = pCandidate->AsSWSCreature();
+                            if (pCreature != 0) {
+                                int nCriteriaType = nFirstCriteriaType;
+                                int nCriteriaValue = nFirstCriteriaValue;
+                                for (nCriteria = 0; nCriteria < 3; nCriteria++) {
+                                    if (nCriteria == 1) {
+                                        nCriteriaType = nSecondCriteriaType;
+                                        nCriteriaValue = nSecondCriteriaValue;
+                                    } else if (nCriteria == 2) {
+                                        nCriteriaType = nThirdCriteriaType;
+                                        nCriteriaValue = nThirdCriteriaValue;
+                                    }
+                                    if (nCriteriaType == -1 || nCriteriaValue == -1)
+                                        continue;
+                                    switch (nCriteriaType) {
+                                    case CREATURE_TYPE_RACIAL_TYPE:
+                                        // RACIAL_TYPE_ALL is the row count and RACIAL_TYPE_INVALID is one
+                                        // past it. Both sentinels test the first criteria value rather than the
+                                        // loop's current one.
+                                        if (nFirstCriteriaValue == g_pRules->m_nNumRaces)
+                                            bMatch = 1;
+                                        else if (nFirstCriteriaValue == g_pRules->m_nNumRaces + 1)
+                                            bMatch = 0;
+                                        else
+                                            bMatch = (nCriteriaValue == pCreature->m_pStats->m_nRace);
+                                        break;
+                                    case CREATURE_TYPE_PLAYER_CHAR:
+                                        bMatch = (pCreature->m_pStats->m_bIsPC == nCriteriaValue);
+                                        break;
+                                    case CREATURE_TYPE_CLASS:
+                                        // For the class criterion, the first class goes through GetClass(),
+                                        // which answers its no-class sentinel for an empty slot; the second and
+                                        // third are read directly and simply fail when the creature has fewer
+                                        // classes.
 #if KOTOR1  // K1 reads the second and third classes through GetClass too
-                        {
-                            CSWSCreatureStats* pStats = pCreature->m_pStats;
-                            int nNumClasses = pStats->m_numClasses;
-                            bMatch = (nCriteriaValue == pStats->GetClass(0)) ||
-                                     (nNumClasses >= 2 && nCriteriaValue == pStats->GetClass(1)) ||
-                                     (nNumClasses >= 3 && nCriteriaValue == pStats->GetClass(2));
-                        }
+                                    {
+                                        CSWSCreatureStats* pStats = pCreature->m_pStats;
+                                        int nNumClasses = pStats->m_numClasses;
+                                        bMatch = (nCriteriaValue == pStats->GetClass(0)) ||
+                                                 (nNumClasses >= 2 && nCriteriaValue == pStats->GetClass(1)) ||
+                                                 (nNumClasses >= 3 && nCriteriaValue == pStats->GetClass(2));
+                                    }
 #else
-                            bMatch = (nCriteriaValue == pCreature->m_pStats->GetClass(0)) ||
-                                     (pCreature->m_pStats->m_numClasses >= 2 &&
-                                      nCriteriaValue == pCreature->m_pStats->m_classInfo[1].m_class)
+                                        bMatch = (nCriteriaValue == pCreature->m_pStats->GetClass(0)) ||
+                                                 (pCreature->m_pStats->m_numClasses >= 2 &&
+                                                  nCriteriaValue == pCreature->m_pStats->m_classInfo[1].m_class)
 #ifndef K2_FIX_ENGINE_BUGS
-                                     || (pCreature->m_pStats->m_numClasses >= 3 &&
-                                      nCriteriaValue == pCreature->m_pStats->m_classInfo[2].m_class)
+                                                 || (pCreature->m_pStats->m_numClasses >= 3 &&
+                                                  nCriteriaValue == pCreature->m_pStats->m_classInfo[2].m_class)
 #endif
-                                     ;
+                                                 ;
 #endif
-                            break;
-                        case CREATURE_TYPE_IS_ALIVE:
-                            // No test of its own, the GetDead() and hit-point gate below already
-                            // covers it.
-                            break;
-                        case CREATURE_TYPE_HAS_SPELL_EFFECT:
-                            bMatch = pCreature->HasSpellEffectApplied(nCriteriaValue);
-                            break;
-                        case CREATURE_TYPE_PERCEPTION:
-                            // Each PERCEPTION_* constant is a (want-seen, want-heard) pair where 2
-                            // means "don't care"; the candidate's state is bit 0 (seen) and bit 1
-                            // (heard) of the target's visibility entry.
+                                        break;
+                                    case CREATURE_TYPE_REPUTATION: {
+                                        // The reputation criterion is friend, enemy or neutral.
+                                        int nReputation;
+#ifdef K2_FIX_ENGINE_BUGS
+                                        if (!pTarget)
+                                            break;
+#endif
+                                        if (nCriteriaValue == REPUTATION_TYPE_FRIEND)
+                                            bMatch = (pCreature->AsSWSObject()->GetReputation(
+                                                          pTarget->m_objectId, 0) > REPUTATION_FRIENDLY_ABOVE);
+                                        else if (nCriteriaValue == REPUTATION_TYPE_ENEMY)
+                                            bMatch = (pCreature->AsSWSObject()->GetReputation(
+                                                          pTarget->m_objectId, 0) < REPUTATION_HOSTILE_BELOW);
+                                        else if (nCriteriaValue == REPUTATION_TYPE_NEUTRAL) {
+                                            nReputation = pCreature->AsSWSObject()->GetReputation(pTarget->m_objectId, 0);
+                                            bMatch = (nReputation >= REPUTATION_HOSTILE_BELOW
+                                                      && nReputation <= REPUTATION_FRIENDLY_ABOVE);
+                                        }
+                                        break;
+                                    }
+                                    case CREATURE_TYPE_IS_ALIVE:
+                                        // No test of its own, the GetDead() and hit-point gate below already
+                                        // covers it.
+                                        break;
+                                    case CREATURE_TYPE_HAS_SPELL_EFFECT:
+                                        bMatch = pCreature->HasSpellEffectApplied(nCriteriaValue);
+                                        break;
+                                    case CREATURE_TYPE_DOES_NOT_HAVE_SPELL_EFFECT:
+                                        bMatch = (pCreature->HasSpellEffectApplied(nCriteriaValue) == 0);
+                                        break;
+                                    case CREATURE_TYPE_PERCEPTION:
+                                        // Each PERCEPTION_* constant is a (want-seen, want-heard) pair where 2
+                                        // means "don't care"; the candidate's state is bit 0 (seen) and bit 1
+                                        // (heard) of the target's visibility entry.
 #ifdef K2_FIX_ENGINE_BUGS  // no target object in the ToLocation forms
-                            if (pTarget != 0 && pTarget->AsSWSCreature() != 0) {
+                                        if (pTarget != 0 && pTarget->AsSWSCreature() != 0) {
 #else
-                            if (pTarget->AsSWSCreature() != 0) {
+                                        if (pTarget->AsSWSCreature() != 0) {
 #endif
-                                int nWantSeen;
-                                int nWantHeard;
-                                switch (nCriteriaValue) {
-                                case PERCEPTION_SEEN_AND_HEARD: nWantSeen = 1; nWantHeard = 1; break;
-                                case PERCEPTION_NOT_SEEN_AND_NOT_HEARD: nWantSeen = 0; nWantHeard = 0; break;
-                                case PERCEPTION_HEARD_AND_NOT_SEEN: nWantSeen = 0; nWantHeard = 1; break;
-                                case PERCEPTION_SEEN_AND_NOT_HEARD: nWantSeen = 1; nWantHeard = 0; break;
-                                case PERCEPTION_NOT_HEARD: nWantSeen = 2; nWantHeard = 0; break;
-                                case PERCEPTION_HEARD: nWantSeen = 2; nWantHeard = 1; break;
-                                case PERCEPTION_NOT_SEEN: nWantSeen = 0; nWantHeard = 2; break;
-                                case PERCEPTION_SEEN: nWantSeen = 1; nWantHeard = 2; break;
-                                default: nWantSeen = 2; nWantHeard = 2; break;
+                                            int nWantSeen;
+                                            int nWantHeard;
+                                            switch (nCriteriaValue) {
+                                            case PERCEPTION_SEEN_AND_HEARD: nWantSeen = 1; nWantHeard = 1; break;
+                                            case PERCEPTION_NOT_SEEN_AND_NOT_HEARD: nWantSeen = 0; nWantHeard = 0; break;
+                                            case PERCEPTION_HEARD_AND_NOT_SEEN: nWantSeen = 0; nWantHeard = 1; break;
+                                            case PERCEPTION_SEEN_AND_NOT_HEARD: nWantSeen = 1; nWantHeard = 0; break;
+                                            case PERCEPTION_NOT_HEARD: nWantSeen = 2; nWantHeard = 0; break;
+                                            case PERCEPTION_HEARD: nWantSeen = 2; nWantHeard = 1; break;
+                                            case PERCEPTION_NOT_SEEN: nWantSeen = 0; nWantHeard = 2; break;
+                                            case PERCEPTION_SEEN: nWantSeen = 1; nWantHeard = 2; break;
+                                            default: nWantSeen = 2; nWantHeard = 2; break;
+                                            }
+                                            CSWVisibilityNode* pNode =
+                                                pTarget->AsSWSCreature()->GetVisibleListElement(
+                                                    pCreature->m_objectId);
+                                            int nHeard = 0;
+                                            int nSeen = 0;
+                                            if (pNode != 0) {
+                                                nSeen = pNode->m_flags & 1;
+                                                nHeard = (pNode->m_flags >> 1) & 1;
+                                            }
+                                            bMatch = (nWantSeen == 2 || nSeen == nWantSeen) &&
+                                                     (nWantHeard == 2 || nHeard == nWantHeard);
+                                        }
+                                        break;
+                                    default:
+                                        bMatch = 0;
+                                        break;
+                                    }
+                                    if (!bMatch)
+                                        break;
                                 }
-                                CSWVisibilityNode* pNode =
-                                    pTarget->AsSWSCreature()->GetVisibleListElement(
-                                        pCreature->m_objectId);
-                                int nSeen = 0;
-                                int nHeard = 0;
-                                if (pNode != 0) {
-                                    nSeen = pNode->m_flags & 1;
-                                    nHeard = (pNode->m_flags >> 1) & 1;
-                                }
-                                bMatch = (nWantSeen == 2 || nSeen == nWantSeen) &&
-                                         (nWantHeard == 2 || nHeard == nWantHeard);
+                                if (pCreature->GetDead() == 1 || pCreature->GetIsPCDying() == 1 || pCreature->GetDeadTemp() == 1)
+                                    bMatch = 0;
                             }
-                            break;
-                        case CREATURE_TYPE_DOES_NOT_HAVE_SPELL_EFFECT:
-                            bMatch = (pCreature->HasSpellEffectApplied(nCriteriaValue) == 0);
-                            break;
-                        default:
-                            bMatch = 0;
-                            break;
                         }
-                        if (!bMatch)
-                            break;
+                        break;
+                    case CMD_GetNearestObject:
+                    case CMD_GetNearestObjectToLocation: {
+                        int nType = pCandidate->m_objectType;
+                        bMatch = ((nObjectFilter & OBJECT_TYPE_CREATURE) != 0 && nType == GAME_OBJECT_TYPE_CREATURE) ||
+                             ((nObjectFilter & OBJECT_TYPE_ITEM) != 0 && nType == GAME_OBJECT_TYPE_ITEM) ||
+                             ((nObjectFilter & OBJECT_TYPE_TRIGGER) != 0 && nType == GAME_OBJECT_TYPE_TRIGGER) ||
+                             ((nObjectFilter & OBJECT_TYPE_DOOR) != 0 && nType == GAME_OBJECT_TYPE_DOOR) ||
+                             ((nObjectFilter & OBJECT_TYPE_AREA_OF_EFFECT) != 0 && nType == GAME_OBJECT_TYPE_AREA_OF_EFFECT) ||
+                             ((nObjectFilter & OBJECT_TYPE_WAYPOINT) != 0 && nType == GAME_OBJECT_TYPE_WAYPOINT) ||
+                             ((nObjectFilter & OBJECT_TYPE_PLACEABLE) != 0 && nType == GAME_OBJECT_TYPE_PLACEABLE) ||
+                             ((nObjectFilter & OBJECT_TYPE_STORE) != 0 && nType == GAME_OBJECT_TYPE_STORE) ||
+                             ((nObjectFilter & OBJECT_TYPE_ENCOUNTER) != 0 && nType == GAME_OBJECT_TYPE_ENCOUNTER) ||
+                             ((nObjectFilter & OBJECT_TYPE_SOUND) != 0 && nType == GAME_OBJECT_TYPE_SOUND) ||
+                             (nObjectFilter & OBJECT_TYPE_ALL) == OBJECT_TYPE_ALL;
+                        break;
                     }
-
-                    if (pCreature->GetDead() == 1)
-                        goto advance;
-#if KOTOR1  // K1 uses GetIsPCDying() and GetDeadTemp()
-                    if (pCreature->GetIsPCDying() == 1 || pCreature->GetDeadTemp() == 1)
-#else
-                    if (pCreature->GetDeadTemp() == 1)
-#endif
-                        goto advance;
-                    break;
-                }
-                case CMD_GetNearestObjectByTag:
-                    bMatch = pCandidate->m_sTag == sTag;
-                    break;
-                default:
-                    goto advance;
-                }
-
-                if (!bMatch)
-                    goto advance;
-
-                {
-                    float fdy = pCandidate->m_position.y - vSource.y;
-                    float fdz = pCandidate->m_position.z - vSource.z;
-                    // The index is X-sorted, so once dx**2 alone beats the worst kept distance,
-                    // this side of the seed is finished.
-                    if (alDistances.m_count >= nNth &&
-                        (pCandidate->m_position.x - vSource.x) * (pCandidate->m_position.x - vSource.x) > alDistances.m_pArray[nNth - 1]) {
-                        if (nOffset > 0) {
-                            bDonePositive = 1;
-                            nOffset = -abs(nOffset);
-                        } else {
-                            bDoneNegative = 1;
-                            nOffset = abs(nOffset);
+                    case CMD_GetNearestObjectByTag:
+                        bMatch = pCandidate->m_sTag == sTag;
+                        break;
+                    }
+                    if (bMatch) {
+                        Vector vDifference = pCandidate->m_position - vSource;
+                        float fDistance = vDifference.x * vDifference.x + vDifference.y * vDifference.y + vDifference.z * vDifference.z;
+                        float fX = pCandidate->m_position.x - vSource.x;
+                        // The index is X-sorted, so once dx**2 alone beats the worst kept distance,
+                        // this side of the seed is finished.
+                        if (alDistances.m_count >= nNth && fX * fX > alDistances.m_pArray[nNth - 1]) {
+                            if (nOffset > 0) {
+                                bDonePositive = 1;
+                                nOffset = -abs(nOffset);
+                            } else {
+                                bDoneNegative = 1;
+                                nOffset = abs(nOffset);
+                            }
                         }
+                        int nInsert;
+                        for (nInsert = 0; nInsert < alDistances.m_count && fDistance >= alDistances.m_pArray[nInsert]; nInsert++) {
+                        }
+                        alDistances.Insert(fDistance, nInsert);
+                        alObjects.Insert(oidCandidate, nInsert);
                     }
-                    float fDistSq = (pCandidate->m_position.x - vSource.x) * (pCandidate->m_position.x - vSource.x) + fdy * fdy + fdz * fdz;
-                    int nInsert = 0;
-                    while (nInsert < alDistances.m_count &&
-                           fDistSq >= alDistances.m_pArray[nInsert])
-                        nInsert++;
-                    alDistances.Insert(fDistSq, nInsert);
-                    alObjects.Insert(oidCandidate, nInsert);
                 }
             }
-        advance:
             // Alternate sides while both directions are still live.
-            if (!bDonePositive && !bDoneNegative && !(abs(nOffset) % 2 != (nOffset > 0)))
+            if (abs(nOffset) % 2 == (nOffset > 0) && !bDonePositive && !bDoneNegative)
                 nOffset = -nOffset;
             else
                 nOffset += nOffset / abs(nOffset);
         }
-
         if (nNth <= alObjects.m_count)
             oidResult = alObjects.m_pArray[nNth - 1];
+        else
+            oidResult = OBJECT_INVALID;
     }
 
-push:
     // Kept for its side effects only; the probe's result is discarded.
     CSWSCreature* pNearest = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidResult);
-    if (nCommand != CMD_GetNearestObjectByTag && pNearest != 0 && pNearest->GetDead() == 0)
+    if (pNearest != 0 && nCommand != CMD_GetNearestObjectByTag && !pNearest->GetDead())
         pNearest->GetDeadTemp();
 
     if (!g_pVirtualMachine->StackPushObject(oidResult))
@@ -8617,11 +8312,11 @@ int CSWVirtualMachineCommands::ExecuteCommandDelayCommand(int nCommand, int nArg
     K2_UNUSED(nCommand); K2_UNUSED(nArgCount);
     float fDelay;
     void* pScriptSituation = 0;
-    CGameObject* pObject;
     if (g_pVirtualMachine->StackPopFloat(&fDelay) == 0)
         return VM_ERROR_POP_FAILED;
     if (g_pVirtualMachine->StackPopCommand(&pScriptSituation) == 0)
         return VM_ERROR_POP_FAILED;
+    CGameObject* pObject;
     if (m_nScriptRunArg == 1
         && g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(m_oidSelf, &pObject)
                == CGameObjectArray::SUCCESS) {
@@ -9109,7 +8804,6 @@ int CSWVirtualMachineCommands::ExecuteCommandGetChallengeRating(int nCommand, in
 // 341's extra < 33 clamp is the classes.2da row bound.
 int CSWVirtualMachineCommands::ExecuteCommandGetClassInformation(int nCommand, int nArgCount)
 {
-    unsigned char nSlot;
     K2_UNUSED(nArgCount);
     int nPosition;
     unsigned long long oidCreature;
@@ -9140,9 +8834,11 @@ int CSWVirtualMachineCommands::ExecuteCommandGetClassInformation(int nCommand, i
                 nResult = pCreature->m_pStats->GetClassLevel(static_cast<unsigned char>(nPosition - 1), 0);
         }
         if (nCommand == CMD_GetLevelByClass) {
-            for (nSlot = 0; nSlot < 2; nSlot++) {
-                if (pCreature->m_pStats->GetClass(nSlot) == nPosition)
-                    nResult = pCreature->m_pStats->GetClassLevel(nSlot, 0);
+            int nClass = 0;
+            while (nClass < 2) {
+                if (pCreature->m_pStats->GetClass(static_cast<unsigned char>(nClass)) == nPosition)
+                    nResult = pCreature->m_pStats->GetClassLevel(static_cast<unsigned char>(nClass), 0);
+                ++nClass;
             }
         }
     }
@@ -12306,20 +12002,10 @@ int CSWVirtualMachineCommands::ExecuteCommandActionPauseConversation(int nComman
     if (pObject->AsSWSObject()->m_bCommandable == 0)
         return 0;
     int bDown = 0;
-#if KOTOR1  // K1 uses GetDeadTemp() and GetIsPCDying()
     if (pObject->AsSWSCreature() != 0)
         bDown = pObject->AsSWSCreature()->GetDeadTemp();
     if (pObject->AsSWSObject()->GetDead() == 1 || pObject->AsSWSObject()->GetIsPCDying() == 1 ||
         bDown == 1) {
-#else
-    if (pObject->AsSWSCreature() != 0) {
-        CSWSCreature* pCreature = pObject->AsSWSCreature();
-        bDown = pCreature->GetDeadTemp();
-    }
-    if (pObject->AsSWSObject()->GetDead() == 1) {
-        pObject->AsSWSObject()->SetLockOrientationToObject(CGameObjectArray::INVALIDOBJID);
-    } else if (bDown == 1) {  // EFFECTIVE: armv7 240 vs 244, the image's own AsSWSObject() copy per arm (block placement)
-#endif
         pObject->AsSWSObject()->SetLockOrientationToObject(CGameObjectArray::INVALIDOBJID);
     } else {
         pObject->AsSWSObject()->m_bDialogPaused = 1;
@@ -12360,6 +12046,9 @@ int CSWVirtualMachineCommands::ExecuteCommandActionJumpToObject(int nCommand, in
 // signal event names the shopper, which is the popped player's own game object when the id resolves
 // to a client, otherwise the local player's creature. The event is handed to the AI master and not
 // deleted here; only the unwind path frees it.
+template <class T> static inline const T& min(const T& a, const T& b) { return b < a ? b : a; }
+template <class T> static inline const T& max(const T& a, const T& b) { return a < b ? b : a; }
+
 int CSWVirtualMachineCommands::ExecuteCommandOpenStore(int nCommand, int nArgCount)
 {
     K2_UNUSED(nCommand);
@@ -12367,27 +12056,16 @@ int CSWVirtualMachineCommands::ExecuteCommandOpenStore(int nCommand, int nArgCou
     unsigned long long oidPC;
     int nBonusMarkUp = 0;
     int nBonusMarkDown = 0;
-    if (!g_pVirtualMachine->StackPopObject(&oidStore))
-        return VM_ERROR_POP_FAILED;
-    if (!g_pVirtualMachine->StackPopObject(&oidPC))
+    if (!g_pVirtualMachine->StackPopObject(&oidStore) ||
+        !g_pVirtualMachine->StackPopObject(&oidPC))
         return VM_ERROR_POP_FAILED;
     if (nArgCount >= 3) {
-        if (!g_pVirtualMachine->StackPopInteger(&nBonusMarkUp))
-            return VM_ERROR_POP_FAILED;
-        if (!g_pVirtualMachine->StackPopInteger(&nBonusMarkDown))
+        if (!g_pVirtualMachine->StackPopInteger(&nBonusMarkUp) ||
+            !g_pVirtualMachine->StackPopInteger(&nBonusMarkDown))
             return VM_ERROR_POP_FAILED;
     }
-    if (!(nBonusMarkUp <= 99))
-        nBonusMarkUp = 100;
-    else if (nBonusMarkUp < -99)
-        nBonusMarkUp = -100;
-    if (nBonusMarkDown <= 99)
-    {
-        if (nBonusMarkDown < -99)
-            nBonusMarkDown = -100;
-    }
-    else
-        nBonusMarkDown = 100;
+    nBonusMarkUp = max(-100, min(nBonusMarkUp, 100));
+    nBonusMarkDown = max(-100, min(nBonusMarkDown, 100));
     CSWSPlayer* pPlayer = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(oidPC);
     CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(oidStore);
     if (pObject == 0)
@@ -12401,12 +12079,12 @@ int CSWVirtualMachineCommands::ExecuteCommandOpenStore(int nCommand, int nArgCou
     CScriptEvent* pEvent = new CScriptEvent;
     pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_OPEN;
     CServerAIMaster* pAI = g_pAppManager->m_pServerExoApp->GetServerAIMaster();
-    if (pPlayer != 0)
-        pAI->AddEventDeltaTime(0, 0, pPlayer->GetGameObject()->m_objectId, oidStore,
-                               CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
-    else
+    if (pPlayer == 0)
         pAI->AddEventDeltaTime(0, 0, g_pAppManager->m_pServerExoApp->GetPlayerCreatureId(),
                                oidStore, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+    else
+        pAI->AddEventDeltaTime(0, 0, pPlayer->GetGameObject()->m_objectId, oidStore,
+                               CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
     return 0;
 }
 
@@ -12879,9 +12557,6 @@ int CSWVirtualMachineCommands::ExecuteCommandEffectComplex(int nCommand, int nAr
     CGameEffect* pEffect = new CGameEffect(1);
     pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_INVALIDEFFECT);
     switch (nCommand) {
-    case CMD_EffectAssuredHit:
-        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_ASSUREDHIT);
-        break;
     case CMD_EffectEntangle:
         pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_ENTANGLE);
         break;
@@ -12930,6 +12605,12 @@ int CSWVirtualMachineCommands::ExecuteCommandEffectComplex(int nCommand, int nAr
         pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_SETSTATE);
         pEffect->SetInteger(0, EFFECT_STATE_CONFUSED);
         break;
+#if !KOTOR1
+    case CMD_EffectDroidConfused:
+        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_SETSTATE);
+        pEffect->SetInteger(0, EFFECT_STATE_DROID_CONFUSED);
+        break;
+#endif
     case CMD_EffectFrightened:
         pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_SETSTATE);
         pEffect->SetInteger(0, EFFECT_STATE_FRIGHTENED);
@@ -12937,6 +12618,15 @@ int CSWVirtualMachineCommands::ExecuteCommandEffectComplex(int nCommand, int nAr
     case CMD_EffectStunned:
         pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_SETSTATE);
         pEffect->SetInteger(0, EFFECT_STATE_STUNNED);
+        break;
+#if !KOTOR1
+    case CMD_EffectMindTrick:
+        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_SETSTATE);
+        pEffect->SetInteger(0, EFFECT_STATE_MIND_TRICK);
+        break;
+#endif
+    case CMD_EffectHaste:
+        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_HASTE);
         break;
     case CMD_EffectRegenerate: {
         int nAmount;
@@ -12951,28 +12641,16 @@ int CSWVirtualMachineCommands::ExecuteCommandEffectComplex(int nCommand, int nAr
         pEffect->SetInteger(1, nMilliseconds);
         break;
     }
-    case CMD_EffectAssuredDeflection: {
-        int nAttacks = 0;
-        if (!g_pVirtualMachine->StackPopInteger(&nAttacks))
+    case CMD_EffectTimeStop:
+        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_TIMESTOP);
+        break;
+    case CMD_EffectDispelMagicBest: {
+        int nCasterLevel;
+        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_DISPEL_BEST_MAGIC);
+        if (!g_pVirtualMachine->StackPopInteger(&nCasterLevel))
             return VM_ERROR_POP_FAILED;
-        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_ASSUREDDEFLECTION);
-        pEffect->SetInteger(0, nAttacks);
         break;
     }
-    case CMD_EffectHaste:
-        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_HASTE);
-        break;
-    case CMD_EffectForceResisted: {
-        unsigned long long oidCaster = OBJECT_INVALID;
-        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_FORCERESISTED);
-        if (!g_pVirtualMachine->StackPopObject(&oidCaster))
-            return VM_ERROR_POP_FAILED;
-        pEffect->SetObjectID(0, oidCaster);
-        break;
-    }
-    case CMD_EffectForceFizzle:
-        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_FORCEFIZZLE);
-        break;
     case CMD_EffectDispelMagicAll: {
         int nCasterLevel;
         pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_DISPEL_ALL_MAGIC);
@@ -12989,16 +12667,34 @@ int CSWVirtualMachineCommands::ExecuteCommandEffectComplex(int nCommand, int nAr
         pEffect->SetInteger(1, 0);
         break;
     }
-    case CMD_EffectTimeStop:
-        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_TIMESTOP);
+    case CMD_EffectAssuredHit:
+        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_ASSUREDHIT);
         break;
-    case CMD_EffectDispelMagicBest: {
-        int nCasterLevel;
-        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_DISPEL_BEST_MAGIC);
-        if (!g_pVirtualMachine->StackPopInteger(&nCasterLevel))
+    case CMD_EffectAssuredDeflection: {
+        int nAttacks = 0;
+        if (!g_pVirtualMachine->StackPopInteger(&nAttacks))
             return VM_ERROR_POP_FAILED;
+        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_ASSUREDDEFLECTION);
+        pEffect->SetInteger(0, nAttacks);
         break;
     }
+    case CMD_EffectForceResisted: {
+        unsigned long long oidCaster = OBJECT_INVALID;
+        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_FORCERESISTED);
+        if (!g_pVirtualMachine->StackPopObject(&oidCaster))
+            return VM_ERROR_POP_FAILED;
+        pEffect->SetObjectID(0, oidCaster);
+        break;
+    }
+    case CMD_EffectForceFizzle:
+        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_FORCEFIZZLE);
+        break;
+#if !KOTOR1
+    case CMD_EffectDroidScramble:
+        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_SETSTATE);
+        pEffect->SetInteger(0, EFFECT_STATE_DROID_SCRAMBLE);
+        break;
+#endif
     case CMD_EffectCutSceneHorrified:
         pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_SETSTATE);
         pEffect->SetInteger(0, EFFECT_STATE_HORRIFIED);
@@ -13014,20 +12710,6 @@ int CSWVirtualMachineCommands::ExecuteCommandEffectComplex(int nCommand, int nAr
         pEffect->SetInteger(0, EFFECT_STATE_STUNNED);
         pEffect->SetInteger(1, 1);
         break;
-#if !KOTOR1  // K2-only script commands
-    case CMD_EffectDroidConfused:
-        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_SETSTATE);
-        pEffect->SetInteger(0, EFFECT_STATE_DROID_CONFUSED);
-        break;
-    case CMD_EffectMindTrick:
-        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_SETSTATE);
-        pEffect->SetInteger(0, EFFECT_STATE_MIND_TRICK);
-        break;
-    case CMD_EffectDroidScramble:
-        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_SETSTATE);
-        pEffect->SetInteger(0, EFFECT_STATE_DROID_SCRAMBLE);
-        break;
-#endif
     }
     pEffect->m_durationTypeBits = (pEffect->m_durationTypeBits & ~SUBTYPE_SUPERNATURAL) | SUBTYPE_MAGICAL;
     CGameObject* pObject;
@@ -13049,97 +12731,105 @@ int CSWVirtualMachineCommands::ExecuteCommandDoTouchAttack(int nCommand, int nAr
 {
     unsigned long long oidTarget;
     int bDisplayFeedback = 1;
-    if (!g_pVirtualMachine->StackPopObject(&oidTarget))
-        return VM_ERROR_POP_FAILED;
-    if (nArgCount >= 2 && !g_pVirtualMachine->StackPopInteger(&bDisplayFeedback))
-        return VM_ERROR_POP_FAILED;
-    CGameObjectArray* pArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
+    int nResult = 0;
+    unsigned char nAttackResult = 0;
+    unsigned char nConcealment = 0;
     CGameObject* pTarget;
     CGameObject* pSelf;
-    int nResult = 0;
-    int nAttackResult = 0;
-    int nConcealment = 0;
+    int nArmorClass;
+    int nCriticalRoll;
+    CSWSCombatRound* pCurrentRound;
+    int nAttack;
+    CSWSCombatRound* pCombatRound;
+    CSWSCombatAttackData* pAttack;
 #ifdef K2_FIX_ENGINE_BUGS
     int nAttackBonus = 0;
-#else
-    int nAttackBonus;
-#endif
-#ifdef K2_FIX_ENGINE_BUGS
     int nRoll = 0;
 #else
+    int nAttackBonus;
     int nRoll;
 #endif
-    if (pArray->GetGameObject(oidTarget, &pTarget) == CGameObjectArray::SUCCESS
-            && pArray->GetGameObject(m_oidSelf, &pSelf) == CGameObjectArray::SUCCESS) {
-        if (pSelf->AsSWSCreature() != 0) {
-            if (pTarget->AsSWSCreature() != 0) {
-                CSWSCreatureStats* pStats = pSelf->AsSWSCreature()->m_pStats;
-                if (nCommand == CMD_TouchAttackMelee)
-                    nAttackBonus = pStats->GetMeleeAttackBonus(0, 1, 1, 0);
-                else
-                    nAttackBonus = pStats->GetRangedAttackBonus(0, 1, 1);
-                short nArmorClass = pTarget->AsSWSCreature()->m_pStats
-                        ->GetArmorClassVersus(pSelf->AsSWSCreature(), 1);
-                nRoll = g_pRules->RollDice(1, 20);
-                if (pSelf->AsSWSCreature()->ResolveDefensiveEffects(pTarget->AsSWSObject(), 1)) {
-                    int nAttack = pSelf->AsSWSCreature()->m_pCombatRound->m_currentAttack;
-                    CSWSCombatAttackData* pAttack =
-                        pSelf->AsSWSCreature()->m_pCombatRound->GetAttack(nAttack);
-                    nAttackResult = pAttack->m_nAttackResult;
-                    nConcealment = pAttack->m_nConcealment;
-                    nResult = 0;
-                } else if ((nRoll == 20 || nAttackBonus + nRoll >= nArmorClass)
-                        && nRoll != 1) {
-                    nResult = 1;
-                    if (nRoll == 20) {
-                        if (nAttackBonus + g_pRules->RollDice(1, 20) >= nArmorClass)
-                            nResult = 2;
+    if (!g_pVirtualMachine->StackPopObject(&oidTarget))
+        return VM_ERROR_POP_FAILED;
+    else {
+        if (nArgCount >= 2) {
+            if (!g_pVirtualMachine->StackPopInteger(&bDisplayFeedback))
+                return VM_ERROR_POP_FAILED;
+        }
+        CGameObjectArray* pArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
+        if (pArray->GetGameObject(oidTarget, &pTarget) == CGameObjectArray::SUCCESS
+                && pArray->GetGameObject(m_oidSelf, &pSelf) == CGameObjectArray::SUCCESS) {
+            if (pSelf->AsSWSCreature() != 0) {
+                if (pTarget->AsSWSCreature() != 0) {
+                    if (nCommand == CMD_TouchAttackMelee)
+                        nAttackBonus = pSelf->AsSWSCreature()->m_pStats->GetMeleeAttackBonus(0, 1, 1, 0);
+                    else
+                        nAttackBonus = pSelf->AsSWSCreature()->m_pStats->GetRangedAttackBonus(0, 1, 1);
+                    nArmorClass = pTarget->AsSWSCreature()->m_pStats
+                            ->GetArmorClassVersus(pSelf->AsSWSCreature(), 1);
+                    nRoll = g_pRules->RollDice(1, 20);
+                    if (!pSelf->AsSWSCreature()->ResolveDefensiveEffects(pTarget->AsSWSObject(), 1)) {
+                        if (nRoll != 1 && (nAttackBonus + nRoll >= nArmorClass || nRoll == 20)) {
+                            if (nRoll == 20) {
+                                nCriticalRoll = g_pRules->RollDice(1, 20);
+                                if (nAttackBonus + nCriticalRoll >= nArmorClass)
+                                    nResult = 2;
+                                else
+                                    nResult = 1;
+                            } else
+                                nResult = 1;
+                        } else
+                            nResult = 0;
+                    } else {
+                        nResult = 0;
+                        pCurrentRound = pSelf->AsSWSCreature()->m_pCombatRound;
+                        nAttack = pCurrentRound->m_currentAttack;
+                        pCombatRound = pSelf->AsSWSCreature()->m_pCombatRound;
+                        pAttack = pCombatRound->GetAttack(nAttack);
+                        nAttackResult = pAttack->m_nAttackResult;
+                        nConcealment = pAttack->m_nConcealment;
                     }
+                } else if (pTarget->m_objectType == CGameObject::OBJECT_TYPE_DOOR
+                        || pTarget->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
+                    nResult = 1;
+                else
+                    nResult = 0;
+            } else
+                nResult = 0;
+        } else
+            bDisplayFeedback = 0;
+        if (bDisplayFeedback == 1) {
+            CSWCCMessageData* pMessage = new CSWCCMessageData;
+            pMessage->SetObjectID(0, m_oidSelf);
+            pMessage->SetObjectID(1, pTarget->m_objectId);
+            pMessage->SetInteger(0, nAttackBonus);
+            pMessage->SetInteger(1, nRoll);
+            if (nResult == 0) {
+                if (nAttackResult == 0)
+                    pMessage->SetInteger(2, 4);
+                else {
+                    pMessage->SetInteger(2, nAttackResult);
+                    pMessage->SetInteger(4, nConcealment);
                 }
-            } else {
-                int bDoor = pTarget->m_objectType == CGameObject::OBJECT_TYPE_DOOR;
-                int bPlaceable = pTarget->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE;
-                nResult = bDoor || bPlaceable;
-            }
+            } else if (nResult == 1)
+                pMessage->SetInteger(2, 1);
+            else if (nResult == 2)
+                pMessage->SetInteger(2, 2);
+            if (nCommand == CMD_TouchAttackRanged)
+                pMessage->SetInteger(3, 1);
+            CSWSPlayer* pPlayer =
+                g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(m_oidSelf);
+            if (pPlayer != 0)
+                g_pAppManager->m_pServerExoApp->GetSWSMessage()
+                    ->SendServerToPlayerCCMessage(pPlayer->m_nPlayerId, CC_MESSAGE_ATTACK_ROLL, pMessage, 0);
+            pPlayer = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(pTarget->m_objectId);
+            if (pPlayer != 0)
+                g_pAppManager->m_pServerExoApp->GetSWSMessage()
+                    ->SendServerToPlayerCCMessage(pPlayer->m_nPlayerId, CC_MESSAGE_ATTACK_ROLL, pMessage, 0);
+            delete pMessage;
         }
-    } else {
-        bDisplayFeedback = 0;
-        nResult = 0;
+        return g_pVirtualMachine->StackPushInteger(nResult) != 0 ? 0 : VM_ERROR_PUSH_FAILED;
     }
-    if (bDisplayFeedback == 1) {
-        CSWCCMessageData* pMessage = new CSWCCMessageData;
-        pMessage->SetObjectID(0, m_oidSelf);
-        pMessage->SetObjectID(1, pTarget->m_objectId);
-        pMessage->SetInteger(0, nAttackBonus);
-        pMessage->SetInteger(1, nRoll);
-        if (nResult == 0) {
-            if (nAttackResult != 0) {
-                pMessage->SetInteger(2, nAttackResult);
-                pMessage->SetInteger(4, nConcealment);
-            } else {
-                pMessage->SetInteger(2, 4);
-            }
-        } else if (nResult == 2) {
-            pMessage->SetInteger(2, 2);
-        } else if (nResult == 1) {
-            pMessage->SetInteger(2, 1);
-        }
-        if (nCommand == CMD_TouchAttackRanged)
-            pMessage->SetInteger(3, 1);
-        CSWSPlayer* pPlayer =
-            g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(m_oidSelf);
-        if (pPlayer)
-            g_pAppManager->m_pServerExoApp->GetSWSMessage()
-                ->SendServerToPlayerCCMessage(pPlayer->m_nPlayerId, CC_MESSAGE_ATTACK_ROLL, pMessage, 0);
-        pPlayer = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(pTarget->m_objectId);
-        if (pPlayer)
-            g_pAppManager->m_pServerExoApp->GetSWSMessage()
-                ->SendServerToPlayerCCMessage(pPlayer->m_nPlayerId, CC_MESSAGE_ATTACK_ROLL, pMessage, 0);
-        delete pMessage;
-    }
-    if (!g_pVirtualMachine->StackPushInteger(nResult))
-        return VM_ERROR_PUSH_FAILED;
-    return 0;
 }
 
 // Shifts a creature's good/evil score, and for a player-made character keeps the two running
@@ -13378,8 +13068,8 @@ int CSWVirtualMachineCommands::ExecuteCommandSpawnMine(int nCommand, int nArgCou
         int nDetectDCMod;
         int nDisarmDCMod;
         CExoString sTrapScript;
-        CSWSCreature* pCreature = 0;
         int nFaction = 1;
+        CSWSCreature* pCreature = 0;
         CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(oidCreator);
         if (pObject != 0) {
             if (pObject->AsSWSCreature() != 0) {
@@ -14653,7 +14343,6 @@ int CSWVirtualMachineCommands::ExecuteCommandAttack(int nCommand, int nArgCount)
 // no metamagic, so only the placeable path forwards the popped metamagic value.
 int CSWVirtualMachineCommands::ExecuteCommandCastSpell(int nCommand, int nArgCount)
 {
-    int i;
     int nSpellId;
     int nMetaMagic K2_UNSET;
     int nDomainLevel K2_UNSET;
@@ -14757,37 +14446,30 @@ int CSWVirtualMachineCommands::ExecuteCommandCastSpell(int nCommand, int nArgCou
     }
     if (pCreature->m_bCommandable == 0)
         return 0;
-    unsigned char nClassIndex = 0;
-    unsigned char nCasterLevel = 0;
+    unsigned char nClassIndex = 2;
+    unsigned char nCasterLevel = 0xff;
     if (bCheat != 0) {
         nClassIndex = CAST_CLASS_NONE;
-        nCasterLevel = 0xff;
     } else {
-        int bFoundClass = 0;
+        int i;
         for (i = 0; i < pCreature->m_pStats->m_numClasses; i++) {
-            if (CSWClass::IsJedi(pCreature->m_pStats->GetClass(static_cast<unsigned char>(i))) == 0)
-                continue;
-            if (pCreature->m_pStats->GetSpellUsesLeft(nSpellId, static_cast<unsigned char>(i), 0, 0) == 0)
-                continue;
-            CSWSpell* pSpell = g_pRules->GetSpell(nSpellId);
-            if (pSpell == 0)
-                continue;
-            if (pSpell->GetSpellLevel(pCreature->m_pStats->GetClass(static_cast<unsigned char>(i))) == CSWSpell::SPELL_LEVEL_NONE)
-                continue;
-            nClassIndex = static_cast<unsigned char>(i);
-            if (nClassIndex != 2) {
-                nCasterLevel = 0xff;
-                bFoundClass = 1;
+            if (CSWClass::IsJedi(pCreature->m_pStats->GetClass(static_cast<unsigned char>(i))) &&
+                pCreature->m_pStats->GetSpellUsesLeft(nSpellId, static_cast<unsigned char>(i), 0, 0)) {
+                CSWSpell* pSpell = g_pRules->GetSpell(nSpellId);
+                if (pSpell != 0 &&
+                    pSpell->GetSpellLevel(pCreature->m_pStats->GetClass(static_cast<unsigned char>(i))) != CSWSpell::SPELL_LEVEL_NONE) {
+                    nClassIndex = static_cast<unsigned char>(i);
+                    break;
+                }
             }
-            break;
         }
-        if (bFoundClass == 0) {
+        if (nClassIndex == 2) {
             if (pCreature->m_pStats->GetIsInSpellLikeAbilityList(nSpellId) != 1)
                 return 0;
             unsigned char nAbilityLevel =
                 pCreature->m_pStats->GetSpellLikeAbilityCasterLevel(nSpellId);
-            nCasterLevel = nAbilityLevel;
             nClassIndex = CAST_CLASS_SPELL_LIKE_ABILITY;
+            nCasterLevel = nAbilityLevel;
         }
     }
     nMetaMagic = 0;
@@ -14918,14 +14600,12 @@ int CSWVirtualMachineCommands::ExecuteCommandCreateObject(int nCommand, int nArg
 int CSWVirtualMachineCommands::ExecuteCommandBeginConversation(int nCommand, int nArgCount)
 {
     K2_UNUSED(nCommand);
-    CSWSCreature* pTargetCreature;
-    CSWSCreature* pSelfCreature;
     unsigned long long oidPlayer;
+    unsigned long long oidTarget = OBJECT_INVALID;
     int bStarted = 0;
     CExoString sDialogResRef;
-    unsigned long long oidTarget = OBJECT_INVALID;
-    CSWSObject* pSelfObject;
-    CSWSObject* pTargetObject;
+    CSWSObject* pSelfGameObject;
+    CSWSObject* pTargetGameObject;
     CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     Vector vSelfFacing;
     Vector vTargetFacing;
@@ -14939,42 +14619,44 @@ int CSWVirtualMachineCommands::ExecuteCommandBeginConversation(int nCommand, int
     int bActionConversation = g_pAppManager->m_pServerExoApp->GetActionConversation();
     g_pAppManager->m_pServerExoApp->SetActionConversation(0);
     if ((nDialogGuiState == 0 || bActionConversation != 0) && m_nScriptRunArg == 1
-        && pObjectArray->GetGameObject(m_oidSelf, reinterpret_cast<CGameObject**>(&pSelfObject))
+        && pObjectArray->GetGameObject(m_oidSelf, reinterpret_cast<CGameObject**>(&pSelfGameObject))
                == CGameObjectArray::SUCCESS) {
         if (oidTarget == OBJECT_INVALID)
-            oidTarget = pSelfObject->m_oidLastSpeaker;
-        if (pObjectArray->GetGameObject(oidTarget, reinterpret_cast<CGameObject**>(&pTargetObject))
+            oidTarget = pSelfGameObject->m_oidLastSpeaker;
+        if (pObjectArray->GetGameObject(oidTarget, reinterpret_cast<CGameObject**>(&pTargetGameObject))
                 == CGameObjectArray::SUCCESS
 #ifdef K2_FIX_ENGINE_BUGS  // both ends must be placed objects (a module or an area is not)
-            && pTargetObject->AsSWSObject() != 0 && pSelfObject->AsSWSObject() != 0
+            && pTargetGameObject->AsSWSObject() != 0 && pSelfGameObject->AsSWSObject() != 0
 #endif
-            && pTargetObject != 0 && pSelfObject != 0) {
+            ) {
+          CSWSObject* pTargetObject = pTargetGameObject;
+          if (pTargetObject != 0) {
+            CSWSObject* pSelfObject = pSelfGameObject;
+            if (pSelfObject != 0) {
             CSWSPlayer* pPlayer;
             oidPlayer = g_pAppManager->m_pServerExoApp->GetPlayerCreatureId();
             pPlayer = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(oidPlayer);
-            pTargetCreature = pTargetObject->AsSWSCreature();
-            if (pPlayer != 0 && pTargetCreature != 0) {
-                if (pTargetObject->m_objectId != pPlayer->m_gameObjectId)
-                    pTargetObject->AsSWSCreature()->ClearAllActions(1);
+            if (pTargetGameObject->AsSWSCreature() != 0 && pPlayer != 0) {
+                if (pTargetGameObject->m_objectId != pPlayer->m_gameObjectId)
+                    pTargetGameObject->AsSWSCreature()->ClearAllActions(1);
                 vTargetFacing = pTargetObject->AsSWSCreature()->m_orientation;
                 CLastUpdateObject* pTargetSnapshot =
                     pPlayer->GetLastUpdateObject(pTargetObject->m_objectId);
                 if (pTargetSnapshot != 0) {
-                    pTargetObject->AsSWSCreature()->SetAnimation(SERVER_ANIMATION_PAUSE);
-                    pTargetObject->AsSWSCreature()->ClearDirtyFlag(0);
+                    pTargetGameObject->AsSWSCreature()->SetAnimation(SERVER_ANIMATION_PAUSE);
+                    pTargetGameObject->AsSWSCreature()->ClearDirtyFlag(0);
                     pTargetSnapshot->m_nAnimation = SERVER_ANIMATION_PAUSE;
                 }
             }
-            pSelfCreature = pSelfObject->AsSWSCreature();
-            if (pPlayer != 0 && pSelfCreature != 0) {
-                if (pSelfObject->m_objectId != pPlayer->m_gameObjectId)
-                    pSelfObject->AsSWSCreature()->ClearAllActions(1);
+            if (pSelfGameObject->AsSWSCreature() != 0 && pPlayer != 0) {
+                if (pSelfGameObject->m_objectId != pPlayer->m_gameObjectId)
+                    pSelfGameObject->AsSWSCreature()->ClearAllActions(1);
                 vSelfFacing = pSelfObject->AsSWSCreature()->m_orientation;
                 CLastUpdateObject* pSelfSnapshot =
                     pPlayer->GetLastUpdateObject(pSelfObject->m_objectId);
                 if (pSelfSnapshot != 0) {
-                    pSelfObject->AsSWSCreature()->SetAnimation(SERVER_ANIMATION_PAUSE);
-                    pSelfObject->AsSWSCreature()->ClearDirtyFlag(0);
+                    pSelfGameObject->AsSWSCreature()->SetAnimation(SERVER_ANIMATION_PAUSE);
+                    pSelfGameObject->AsSWSCreature()->ClearDirtyFlag(0);
                     pSelfSnapshot->m_nAnimation = SERVER_ANIMATION_PAUSE;
                 }
             }
@@ -15044,6 +14726,8 @@ int CSWVirtualMachineCommands::ExecuteCommandBeginConversation(int nCommand, int
                     }
                 }
             }
+        }
+        }
         }
     }
     if (bStarted == 0)
@@ -15137,8 +14821,10 @@ int CSWVirtualMachineCommands::ExecuteCommandActionStartConversation(int nComman
     CSWGuiBarkBubble* pBarkBubble =
         g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pBarkBubble;
     if (pBarkBubble != 0) {
-        pBarkBubble->m_nOverrideX = nBarkX;
-        pBarkBubble->m_nOverrideY = nBarkY;
+        int nY = nBarkY;
+        int nX = nBarkX;
+        pBarkBubble->m_nOverrideX = nX;
+        pBarkBubble->m_nOverrideY = nY;
     }
     if (bUseLeader != 0)
         g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bConversationUseLeader = 1;
@@ -15157,14 +14843,13 @@ int CSWVirtualMachineCommands::ExecuteCommandActionStartConversation(int nComman
     int bNoLivingParty = 1;
     for (int i = 0; i < 3; i++) {
         CSWCCreature* pMember = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(i);
-        if (i == 0 || pMember != 0) {
-            if (pMember != 0) {
-                CSWSCreature* pServer = pMember->GetServerCreature();
-                if (pServer != 0 && pServer->GetCurrentHitPoints(0) > 0) {
-                    bNoLivingParty = 0;
-                    break;
-                }
-            } else {
+        if (i == 0 && pMember == 0) {
+            bNoLivingParty = 0;
+            break;
+        }
+        if (pMember != 0) {
+            CSWSCreature* pServer = pMember->GetServerCreature();
+            if (pServer != 0 && pServer->GetCurrentHitPoints(0) > 0) {
                 bNoLivingParty = 0;
                 break;
             }
@@ -15387,8 +15072,8 @@ int CSWVirtualMachineCommands::ExecuteCommandSetCreatureAILevel(int nCommand, in
 int CSWVirtualMachineCommands::ExecuteCommandSetGlobalLocation(int nCommand, int nArgCount)
 {
     K2_UNUSED(nCommand); K2_UNUSED(nArgCount);
-    CScriptLocation* pLocation;
     CExoString sName;
+    CScriptLocation* pLocation;
     if (!g_pVirtualMachine->StackPopString(&sName))
         return VM_ERROR_PUSH_FAILED;
     if (!g_pVirtualMachine->StackPopEngineStructure(ENGINE_STRUCTURE_LOCATION, reinterpret_cast<void**>(&pLocation)))
@@ -16524,7 +16209,7 @@ int CSWVirtualMachineCommands::ExecuteCommandSetMapPinEnabled(int nCommand, int 
         ppPlayers = g_pAppManager->m_pServerExoApp->GetPlayerList();
         if (ppPlayers == 0)
             return 0;
-        pNodePos = ppPlayers->m_pInternal->m_pHead;
+        pNodePos = ppPlayers->GetHeadPos();
         while (pNodePos != 0) {
             CSWSPlayer* pPlayer = static_cast<CSWSPlayer*>(ppPlayers->GetAtPos(pNodePos));
             if (pPlayer != 0 && pPlayer->GetGameObject() != 0 && pMessage != 0)
@@ -17033,12 +16718,12 @@ int CSWVirtualMachineCommands::ExecuteCommandGetCurrentAction(int nCommand, int 
 {
     K2_UNUSED(nCommand); K2_UNUSED(nArgCount);
     unsigned long long oidObject;
-    CExoLinkedListNode* pPos;
     if (!g_pVirtualMachine->StackPopObject(&oidObject))
         return VM_ERROR_POP_FAILED;
     CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(oidObject);
     int nAction = ACTION_INVALID;
     if (pObject != 0 && pObject->AsSWSObject() != 0) {
+        CExoLinkedListNode* pPos;
         CSWSObject* pSWSObject = pObject->AsSWSObject();
         CSWSObjectActionNode* pAction = pSWSObject->m_actionList.GetHead();
         pPos = pSWSObject->m_actionList.GetHeadPos();
@@ -17188,6 +16873,8 @@ int CSWVirtualMachineCommands::ExecuteCommandGetItemPossessedBy(int nCommand, in
     CExoString sItemTag;
     CGameObject* pObject;
     CSWSCreature* pCreature;
+    unsigned long long oidFoundItem;
+    CSWInventory* pInventory;
     if (!g_pVirtualMachine->StackPopObject(&oidPossessor))
         return VM_ERROR_POP_FAILED;
     if (!g_pVirtualMachine->StackPopString(&sItemTag))
@@ -17198,21 +16885,21 @@ int CSWVirtualMachineCommands::ExecuteCommandGetItemPossessedBy(int nCommand, in
             == CGameObjectArray::SUCCESS) {
         if (pObject->AsSWSCreature() != 0) {
             pCreature = pObject->AsSWSCreature();
-            oidItem = pCreature->GetItemRepository(1)->FindItemWithTag(sLowerTag);
-            if (oidItem == OBJECT_INVALID) {
-                CSWInventory* pInventory = pCreature->m_pInventory;
-#if KOTOR1  // K1 has 18 equipment slots (fully unrolled)
-                for (i = 0; i < 18; i++) {
+            oidFoundItem = pCreature->GetItemRepository(1)->FindItemWithTag(sLowerTag);
+            int bFound = oidFoundItem != OBJECT_INVALID;
+            pInventory = pCreature->m_pInventory;
+#if KOTOR1  // K1 has 18 equipment slots
+            for (i = 0; i < 18 && !bFound; ++i) {
 #else
-                for (i = 0; i < 20; i++) {
+            for (i = 0; i < 20 && !bFound; ++i) {
 #endif
-                    CSWSItem* pItem = static_cast<CSWSItem*>(pInventory->GetItemInSlot(1 << i));
-                    if (pItem != 0 && pItem->m_sTag == sLowerTag) {
-                        oidItem = pItem->m_objectId;
-                        i = 20;
-                    }
+                CSWSItem* pItem = static_cast<CSWSItem*>(pInventory->GetItemInSlot(1 << i));
+                if (pItem != 0 && pItem->m_sTag == sLowerTag) {
+                    oidFoundItem = pItem->m_objectId;
+                    bFound = 1;
                 }
             }
+            oidItem = oidFoundItem;
         } else if (pObject->AsSWSPlaceable() != 0) {
             if (pObject->AsSWSPlaceable()->m_bHasInventory != 0
                 && pObject->AsSWSPlaceable()->m_pItemRepository != 0)
@@ -17387,7 +17074,6 @@ int CSWVirtualMachineCommands::ExecuteCommandGetDistanceToObject(int nCommand, i
     K2_UNUSED(nCommand); K2_UNUSED(nArgCount);
     CGameObject* pSelfObject;
     unsigned long long oidTarget;
-    CGameObject* pTargetObject;
     if (!g_pVirtualMachine->StackPopObject(&oidTarget))
         return VM_ERROR_POP_FAILED;
     float fDistance = -1.0f;
@@ -17395,6 +17081,7 @@ int CSWVirtualMachineCommands::ExecuteCommandGetDistanceToObject(int nCommand, i
         unsigned char nStatus = g_pAppManager->m_pServerExoApp->GetObjectArray()
                                     ->GetGameObject(m_oidSelf, &pSelfObject);
         if (nStatus == CGameObjectArray::SUCCESS) {
+            CGameObject* pTargetObject;
             Vector vSelf = static_cast<CSWSObject*>(pSelfObject)->m_position;
             CSWArea* pSelfArea = static_cast<CSWSObject*>(pSelfObject)->GetArea();
             if (g_pAppManager->m_pServerExoApp->GetObjectArray()
@@ -17421,7 +17108,6 @@ int CSWVirtualMachineCommands::ExecuteCommandGetDistanceToObject2D(int nCommand,
     K2_UNUSED(nCommand); K2_UNUSED(nArgCount);
     CGameObject* pSelfObject;
     unsigned long long oidTarget;
-    CGameObject* pTargetObject;
     if (!g_pVirtualMachine->StackPopObject(&oidTarget))
         return VM_ERROR_POP_FAILED;
     float fDistance = -1.0f;
@@ -17429,6 +17115,7 @@ int CSWVirtualMachineCommands::ExecuteCommandGetDistanceToObject2D(int nCommand,
         unsigned char nStatus = g_pAppManager->m_pServerExoApp->GetObjectArray()
                                     ->GetGameObject(m_oidSelf, &pSelfObject);
         if (nStatus == CGameObjectArray::SUCCESS) {
+            CGameObject* pTargetObject;
             Vector vSelf = static_cast<CSWSObject*>(pSelfObject)->m_position;
             CSWArea* pSelfArea = static_cast<CSWSObject*>(pSelfObject)->GetArea();
             if (g_pAppManager->m_pServerExoApp->GetObjectArray()
@@ -18049,27 +17736,21 @@ int CSWVirtualMachineCommands::ExecuteCommandModuleAccess(int nCommand, int nArg
     unsigned long long oidObject = OBJECT_INVALID;
     CSWSModule* pModule = g_pAppManager->m_pServerExoApp->GetModule();
     if (pModule != 0) {
-        switch (nCommand) {
-        case CMD_GetLastItemEquipped:
-            oidObject = pModule->m_oidEquippedItem;
-            break;
-        case CMD_GetLastPlayerDied:
+        if (nCommand == CMD_GetLastPlayerDied)
             oidObject = pModule->m_oidDeadPlayer;
-            break;
-        case CMD_GetLastPlayerDying:
+        else if (nCommand == CMD_GetLastPlayerDying)
             oidObject = pModule->m_oidDyingPlayer;
-            break;
-        case CMD_GetLastRespawnButtonPresser:
-            oidObject = pModule->m_oidSpawningPlayer;
-            break;
-        case CMD_GetStartingLocation:
+        else if (nCommand == CMD_GetStartingLocation) {
             sLocation.m_vPosition.x = pModule->m_pEntryInfo->m_entryX;
             sLocation.m_vPosition.y = pModule->m_pEntryInfo->m_entryY;
             sLocation.m_vPosition.z = pModule->m_pEntryInfo->m_entryZ;
             sLocation.m_vOrientation.x = pModule->m_pEntryInfo->m_entryDirX;
             sLocation.m_vOrientation.y = pModule->m_pEntryInfo->m_entryDirY;
-            break;
         }
+        else if (nCommand == CMD_GetLastRespawnButtonPresser)
+            oidObject = pModule->m_oidSpawningPlayer;
+        else if (nCommand == CMD_GetLastItemEquipped)
+            oidObject = pModule->m_oidEquippedItem;
     }
     switch (nCommand) {
     case CMD_GetLastItemEquipped:
@@ -18573,9 +18254,6 @@ int CSWVirtualMachineCommands::ExecuteCommandItemActivated(int nCommand, int nAr
     K2_UNUSED(nArgCount);
     CSWSModule* pModule = g_pAppManager->m_pServerExoApp->GetModule();
     if (nCommand == CMD_GetItemActivatedTargetLocation) {
-        // The push result is bound, then the location is destroyed, then the result is tested.
-        int bPushed;
-        {
         CScriptLocation sLocation;
         if (pModule != 0) {
             CSWSCreature* pActivator = g_pAppManager->m_pServerExoApp
@@ -18585,23 +18263,26 @@ int CSWVirtualMachineCommands::ExecuteCommandItemActivated(int nCommand, int nAr
                 sLocation.m_vOrientation =
                         normalize(sLocation.m_vPosition - pActivator->m_position);
         }
-        bPushed = g_pVirtualMachine->StackPushEngineStructure(ENGINE_STRUCTURE_LOCATION, &sLocation);
-        }
-        if (bPushed == 0)
+        if (g_pVirtualMachine->StackPushEngineStructure(ENGINE_STRUCTURE_LOCATION, &sLocation) == 0)
             return VM_ERROR_PUSH_FAILED;
-        return 0;
+    } else {
+        unsigned long long oidObject = OBJECT_INVALID;
+        if (pModule != 0) {
+            switch (nCommand) {
+            case CMD_GetItemActivated:
+                oidObject = pModule->m_oidActivatedItem;
+                break;
+            case CMD_GetItemActivator:
+                oidObject = pModule->m_oidItemActivator;
+                break;
+            case CMD_GetItemActivatedTarget:
+                oidObject = pModule->m_oidItemActivateTargetObject;
+                break;
+            }
+        }
+        if (!g_pVirtualMachine->StackPushObject(oidObject))
+            return VM_ERROR_PUSH_FAILED;
     }
-    unsigned long long oidObject = OBJECT_INVALID;
-    if (pModule != 0) {
-        if (nCommand == CMD_GetItemActivated)
-            oidObject = pModule->m_oidActivatedItem;
-        else if (nCommand == CMD_GetItemActivator)
-            oidObject = pModule->m_oidItemActivator;
-        else if (nCommand == CMD_GetItemActivatedTarget)
-            oidObject = pModule->m_oidItemActivateTargetObject;
-    }
-    if (!g_pVirtualMachine->StackPushObject(oidObject))
-        return VM_ERROR_PUSH_FAILED;
     return 0;
 }
 
@@ -18645,13 +18326,15 @@ int CSWVirtualMachineCommands::ExecuteCommandMoveToPoint(int nCommand, int nArgC
                         0, 0, 0, 0, 0, 0, Vector{}, 0, 0, 0);
 #if KOTOR1
                 return 0;   // K1 frees the location only when no area was found
+#else
+                if (pLocation != 0)
+                    delete pLocation;
+                return 0;
 #endif
             }
         }
     }
-    // No null-out after the delete here, because the return is a single block.
-    if (pLocation != 0)
-        delete pLocation;
+    delete pLocation;
     return 0;
 }
 

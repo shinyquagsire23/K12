@@ -33,8 +33,9 @@ CExoInputInternal::~CExoInputInternal()
     // The descriptors have virtual functions but no virtual destructor (theirs are trivial), so
     // each is deleted as its base. Then the index array is released and its count and capacity reset.
     for (int i = 0, nCount = m_aEvents.m_count; i < nCount; i++) {
-        CExoInputEventDesc* pDesc = m_aEvents.m_pArray[i];
-        delete pDesc;
+        if (m_aEvents[i] != 0) {
+            delete m_aEvents[i];
+        }
     }
     m_aEvents.SetSize(0);
     // The repeat-timer list nodes belong to the member's own destructor; the records do not.
@@ -60,10 +61,10 @@ CExoInputInternal::CExoInputInternal(HINSTANCE__* hInst, HWND__* hWnd)
 #endif
 {
     uint64_ll_t nTimer;
-    m_pMainDevice = 0;
-    m_nKeyboardMode = 0;
-    m_nEventQueueCount = 0;
     m_bActive = 0;
+    m_pMainDevice = 0;
+    m_nEventQueueCount = 0;
+    m_nKeyboardMode = 0;
     m_bCaptureKeyboardKeys = 0;
     __builtin_memset(m_aReserved5, 0, sizeof(m_aReserved5));
 
@@ -229,9 +230,9 @@ CExoInputInternal::CExoInputInternal(HINSTANCE__* hInst, HWND__* hWnd)
     }
     // The timer is kept in milliseconds, and the two position pairs below are separate fields.
     nTimer = g_pExoBase->m_pTimers->GetHighResolutionTimer();
+    m_nLastTimer = static_cast<int>(nTimer / 1000);
     m_nReserved6 = 0;
     m_nMouseMode = 0;
-    m_nLastTimer = static_cast<int>(nTimer / 1000);
     m_nMouseX = -1;
     m_nMouseY = -1;
     // The store order matters.
@@ -454,23 +455,22 @@ int CExoInputInternal::GetLastCapturedKeyboardKey()
     unsigned int i;
     CExoDeviceBuffer buffer;
     int nResult = 0;
-    if (m_pMainDevice == 0 || m_bCaptureKeyboardKeys == 0) {
-        return nResult;
-    }
-    m_pMainDevice->GetKeyboardBuffer(buffer);
-    int nKbStart = CExoInput::KEYBOARD_START;
-    int nJoyStart = CExoInput::JOYSTICK_START;
-    for (i = 0; i < buffer.m_nCount; i++) {
-        if (buffer.m_pEntries[i].m_nValue & INPUTKEY_DOWN) {
-            for (j = nKbStart; j < nJoyStart; j++) {
-                if (buffer.m_pEntries[i].m_nKeyCode == m_keyArray[j]) {
-                    nResult = j;
-                    break;
+    if (m_pMainDevice != 0 && m_bCaptureKeyboardKeys != 0) {
+        m_pMainDevice->GetKeyboardBuffer(buffer);
+        for (i = 0; i < buffer.m_nCount; i++) {
+            CExoInputKeyEvent* pEvent = &buffer.m_pEntries[i];
+            if (pEvent->m_nValue & INPUTKEY_DOWN) {
+                for (j = CExoInput::KEYBOARD_START; j < CExoInput::JOYSTICK_START; j++) {
+                    if (pEvent->m_nKeyCode == m_keyArray[j]) {
+                        nResult = j;
+                        break;
+                    }
                 }
             }
         }
+        return nResult;
     }
-    return nResult;
+    return 0;
 }
 
 #if KOTOR1
@@ -702,18 +702,10 @@ bool IsCursorCurrentlyVisible()
 // The client-rect result is discarded while the other three calls are tested.
 bool IsCursorInsideWindow()
 {
-    POINT pt;
-    pt.x = 0;
-    pt.y = 0;
-
     HWND__* hWnd = g_hRenderWnd;
-
+    POINT pt = { 0, 0 };
     if (GetCursorPos(&pt) != 0 && ScreenToClient(hWnd, &pt) != 0) {
-        RECT rc;
-        rc.left = 0;
-        rc.top = 0;
-        rc.right = 0;
-        rc.bottom = 0;
+        RECT rc = { 0, 0, 0, 0 };
         GetClientRect(hWnd, &rc);
 
         if (PtInRect_Win32(&rc, pt) != 0)
@@ -749,24 +741,17 @@ int CExoInputInternal::IsEventInClass(unsigned int nEvent, int nType)
 // only reason the virtual Is2Button dispatch is here. The guard order is nType, nControl, nDevice.
 CExoInputEventDesc* CExoInputInternal::IsControlUsed(unsigned int nControl, int nDevice, int nType)
 {
-    if (static_cast<unsigned int>(nType) > 5)
-        return 0;
-    if (nControl > INPUTCONTROL_LAST)
-        return 0;
-    if (static_cast<unsigned int>(nDevice) > 5)
-        return 0;
-    CExoLinkedListNode* pNode = m_aEventClass[nType].m_apDeviceLists[nDevice].GetHeadPos();
-    if (pNode == 0)
-        return 0;
-    while (pNode != 0) {
-        int nEvent = *reinterpret_cast<int*>(m_aEventClass[nType].m_apDeviceLists[nDevice].GetAtPos(pNode));
-        CExoInputEventDesc* pDesc = m_aEvents.m_pArray[nEvent];
-        if (pDesc->m_nKeyCode == static_cast<int>(nControl))
-            return pDesc;
-        if (pDesc->Is2Button() &&
-            static_cast<CExoInputeventDesc2ButtonAxis*>(pDesc)->m_nKeyCode2 == static_cast<int>(nControl))
-            return pDesc;
-        m_aEventClass[nType].m_apDeviceLists[nDevice].GetNext(pNode);
+    if (static_cast<unsigned int>(nType) <= 5) {
+        if (nControl > INPUTCONTROL_LAST || static_cast<unsigned int>(nDevice) > 5)
+            return 0;
+        for (CExoLinkedListNode* pNode = m_aEventClass[nType].m_apDeviceLists[nDevice].GetHeadPos(); pNode != 0; m_aEventClass[nType].m_apDeviceLists[nDevice].GetNext(pNode)) {
+            int nEvent = *reinterpret_cast<int*>(m_aEventClass[nType].m_apDeviceLists[nDevice].GetAtPos(pNode));
+            CExoInputEventDesc* pDesc = m_aEvents.m_pArray[nEvent];
+            if (pDesc->m_nKeyCode == static_cast<int>(nControl) ||
+                (pDesc->Is2Button() &&
+                 static_cast<CExoInputeventDesc2ButtonAxis*>(pDesc)->m_nKeyCode2 == static_cast<int>(nControl)))
+                return pDesc;
+        }
     }
     return 0;
 }
@@ -778,7 +763,6 @@ CExoInputEventDesc* CExoInputInternal::IsControlUsed(unsigned int nControl, int 
 int CExoInputInternal::CreateNewEvent(unsigned int nEvent, int nEventClass, int nDevice,
                                       unsigned int nKeyCode, unsigned int nKeyCode2)
 {
-    int i;
     if (nDevice > 5)
         return 0;
 #if KOTOR1 && !defined(K2_UI_PC)
@@ -787,11 +771,11 @@ int CExoInputInternal::CreateNewEvent(unsigned int nEvent, int nEventClass, int 
     if (nEvent == INPUTEVENT_PANEL_MAP)
         nKeyCode = CExoInput::JOYSTICK_BUTTON3;
 #endif
-    if (nEvent >= static_cast<unsigned int>(m_aEvents.m_count)) {
-        int nOld = m_aEvents.m_count;
-        int nSize = nEvent * 2 + 1;
-        m_aEvents.SetSize(nSize);
-        for (i = nOld; i < nSize; i++)
+    int nOld = m_aEvents.m_count;
+    if (nEvent >= static_cast<unsigned int>(nOld)) {
+        m_aEvents.SetSize(nEvent * 2 + 1);
+        int nSize = m_aEvents.m_count;
+        for (int i = nOld; i < nSize; i++)
             m_aEvents.m_pArray[i] = 0;
     }
     if (m_aEvents.m_pArray[static_cast<int>(nEvent)] != 0)
@@ -964,35 +948,28 @@ void CExoInputInternal::SetMousePos(int x, int y, bool bKeepForcedFlag)
 // descriptor's own id field, which is why every walker reads a node's data as an int pointer.
 int CExoInputInternal::AddEvent(unsigned int nEvent, unsigned int nEventClass)
 {
-    if (nEventClass > 5)
-        return 0;
-    CExoInputEventDesc* pDesc = m_aEvents.m_pArray[static_cast<int>(nEvent)];
-    if (pDesc == 0)
-        return 0;
-    if (IsEventInClass(nEvent, static_cast<int>(nEventClass)))
-        return 0;
+    if (nEventClass < 6) {
+        CExoInputEventDesc* pDesc = m_aEvents.m_pArray[static_cast<int>(nEvent)];
+        if (pDesc != 0 && IsEventInClass(nEvent, static_cast<int>(nEventClass)) == 0 &&
+            (static_cast<unsigned int>(pDesc->m_nKeyCode) == INPUTCONTROL_NONE || IsControlUsed(static_cast<unsigned int>(pDesc->m_nKeyCode), pDesc->m_nDevice, static_cast<int>(nEventClass)) == 0)) {
+            if (pDesc->Is2Button()) {
+                unsigned int nControl2 = static_cast<unsigned int>(static_cast<CExoInputeventDesc2ButtonAxis*>(pDesc)->m_nKeyCode2);
+                if (nControl2 != INPUTCONTROL_NONE && IsControlUsed(nControl2, pDesc->m_nDevice, static_cast<int>(nEventClass)) != 0)
+                    return 0;
+            }
 
-    CExoInputEventDesc* pOther = 0;
-    unsigned int nControl = static_cast<unsigned int>(pDesc->m_nKeyCode);
-    if (nControl != INPUTCONTROL_NONE)
-        pOther = IsControlUsed(nControl, pDesc->m_nDevice, static_cast<int>(nEventClass));
-    if (pOther == 0 && pDesc->Is2Button()) {
-        nControl = static_cast<unsigned int>(static_cast<CExoInputeventDesc2ButtonAxis*>(pDesc)->m_nKeyCode2);
-        if (nControl != INPUTCONTROL_NONE)
-            pOther = IsControlUsed(nControl, pDesc->m_nDevice, static_cast<int>(nEventClass));
+            pDesc->m_nClassCount++;
+            if (pDesc->m_nDevice == CExoInput::INPUTDEVICE_NONE) {
+                m_aEventClass[nEventClass].m_unboundList.AddHead(reinterpret_cast<uint32_l_t*>(&pDesc->m_nId));
+            } else {
+                m_aEventClass[nEventClass].m_apDeviceLists[pDesc->m_nDevice].AddHead(reinterpret_cast<uint32_l_t*>(&pDesc->m_nId));
+                int nWord = static_cast<int>(nEvent) / 32;
+                m_aEventClass[nEventClass].m_aEventBits.m_pArray[nWord] |= 1 << (nEvent % 32);
+            }
+            return 1;
+        }
     }
-    if (pOther != 0)
-        return 0;
-
-    pDesc->m_nClassCount++;
-    if (pDesc->m_nDevice == CExoInput::INPUTDEVICE_NONE) {
-        m_aEventClass[nEventClass].m_unboundList.AddHead(reinterpret_cast<uint32_l_t*>(&pDesc->m_nId));
-    } else {
-        m_aEventClass[nEventClass].m_apDeviceLists[pDesc->m_nDevice].AddHead(reinterpret_cast<uint32_l_t*>(&pDesc->m_nId));
-        int nWord = static_cast<int>(nEvent) / 32;
-        m_aEventClass[nEventClass].m_aEventBits.m_pArray[nWord] |= 1 << (nEvent % 32);
-    }
-    return 1;
+    return 0;
 }
 
 // Unregisters an event: clears its slot, finds which class it is in, unlinks it from that class's
@@ -1049,7 +1026,7 @@ unsigned int CExoInputInternal::RemoveEvent(unsigned int nEvent)
 // flat 1/128, the two mouse axes are a hard clamp of value/100, and the joystick axes and sliders are
 // normalised against the device's own usable range.
 //
-// sic: the slider test is a vacuous `&&`.
+// sic: the slider test (`>= SLIDER0 || <= SLIDER2`) is always true.
 float CExoInputInternal::ScaledValue(CExoInputEventDesc* pDesc, unsigned int nControl,
                                      unsigned int nRawValue)
 {
@@ -1074,27 +1051,41 @@ float CExoInputInternal::ScaledValue(CExoInputEventDesc* pDesc, unsigned int nCo
             nSteps = -1;
         return static_cast<float>(nSteps);
 #else
-        if (fScaled > 1.0f || fScaled < -1.0f)
-            fScaled = (fScaled > 1.0f) ? 1.0f : -1.0f;
-        return fScaled;
+        // max(-1, min(1, value / 100)) with the macros expanded
+        return (-1.0f > ((1.0f < fValue / 100.0f) ? 1.0f : fValue / 100.0f))
+                   ? -1.0f
+                   : ((1.0f < fValue / 100.0f) ? 1.0f : fValue / 100.0f);
 #endif
     }
 
     if (static_cast<unsigned int>(CExoInput::JOYSTICK_XAXIS) == nControl ||
-        static_cast<unsigned int>(CExoInput::JOYSTICK_YAXIS) == nControl ||
-        (static_cast<unsigned int>(CExoInput::JOYSTICK_SLIDER0) > nControl &&
-          static_cast<unsigned int>(CExoInput::JOYSTICK_SLIDER2) < nControl) == 0) {
-        if (static_cast<int>(nRawValue) == 0)
-            return fValue;
-        float fMax = m_pMainDevice->GetMaxUseable(pDesc->m_nDevice, m_keyArray[nControl]);
-        float fMin = m_pMainDevice->GetMinUseable(pDesc->m_nDevice, m_keyArray[nControl]);
-        float fScaled = (fabsf(fValue) - fMin + -1.0f) / (fMax - fMin);
-        if (fScaled > 1.0f)
-            fScaled = 1.0f;
-        float fSign = 1.0f;
-        if (static_cast<int>(nRawValue) < 0)
-            fSign = -1.0f;
-        return fSign * fScaled;
+        static_cast<unsigned int>(CExoInput::JOYSTICK_YAXIS) == nControl) {
+        if (static_cast<int>(nRawValue) != 0) {
+            float fMax = m_pMainDevice->GetMaxUseable(pDesc->m_nDevice, m_keyArray[nControl]);
+            float fMin = m_pMainDevice->GetMinUseable(pDesc->m_nDevice, m_keyArray[nControl]);
+            float fScaled = (fabsf(fValue) - fMin + -1.0f) / (fMax - fMin);
+            if (fScaled > 1.0f)
+                fScaled = 1.0f;
+            float fSign = 1.0f;
+            if (static_cast<int>(nRawValue) < 0)
+                fSign = -1.0f;
+            return fSign * fScaled;
+        }
+        return fValue;
+    }
+    if (nControl >= static_cast<unsigned int>(CExoInput::JOYSTICK_SLIDER0) ||
+        nControl <= static_cast<unsigned int>(CExoInput::JOYSTICK_SLIDER2)) {
+        if (static_cast<int>(nRawValue) != 0) {
+            float fMax = m_pMainDevice->GetMaxUseable(pDesc->m_nDevice, m_keyArray[nControl]);
+            float fMin = m_pMainDevice->GetMinUseable(pDesc->m_nDevice, m_keyArray[nControl]);
+            float fScaled = (fabsf(fValue) - fMin + -1.0f) / (fMax - fMin);
+            if (fScaled > 1.0f)
+                fScaled = 1.0f;
+            float fSign = 1.0f;
+            if (static_cast<int>(nRawValue) < 0)
+                fSign = -1.0f;
+            return fSign * fScaled;
+        }
     }
     return fValue;
 }
@@ -1221,15 +1212,14 @@ void CExoInputInternal::BufferEvent(int nDevice, unsigned int nControl, unsigned
 {
     CExoInputEvent* pEvent = new CExoInputEvent();
     pEvent->m_nValue = static_cast<int>(nValue);
-    pEvent->m_nTimeStamp = 0;
     pEvent->m_nSequence = 0;
+    pEvent->m_nTimeStamp = 0;
 
-    CExoInputEventDesc* pDesc = new CExoInputEventDesc;
-    pDesc->m_nId = 0;
-    pDesc->m_nEventClass = 0;
-    pDesc->m_nDevice = nDevice;
-    pDesc->m_nKeyCode = static_cast<int>(nControl);
-    pEvent->m_pEvent = pDesc;
+    pEvent->m_pEvent = new CExoInputEventDesc;
+    pEvent->m_pEvent->m_nDevice = nDevice;
+    pEvent->m_pEvent->m_nKeyCode = static_cast<int>(nControl);
+    pEvent->m_pEvent->m_nId = 0;
+    pEvent->m_pEvent->m_nEventClass = 0;
 
     m_mouseEventList.AddHead(pEvent);
 }
@@ -1249,25 +1239,11 @@ enum : unsigned int { MOUSEBUTTON_DOUBLECLICK = 0xffffffffu };
 int CExoInputInternal::BufferEvent(void* pMessage)
 {
     MSG* pMsg = static_cast<MSG*>(pMessage);
+    int nDevice;
     unsigned int nControl;
     unsigned int nValue;
 
     switch (pMsg->message) {
-    case WM_MOUSEWHEEL: {
-        if (m_bMousePosForced) {
-            m_bMousePosForced = 0;
-        } else {
-            int nPos = static_cast<int>(pMsg->lParam);
-            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, static_cast<short>(nPos));
-            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_YAXIS, nPos >> 16);
-            m_nMouseX = -1;
-            m_nMouseY = -1;
-        }
-        nControl = CExoInput::MOUSE_ZAXIS;
-        nValue = static_cast<int>(pMsg->wParam) >> 16;
-        break;
-    }
-
     case WM_MOUSEMOVE: {
         if (m_bMousePosForced) {
             m_bMousePosForced = 0;
@@ -1280,105 +1256,144 @@ int CExoInputInternal::BufferEvent(void* pMessage)
     }
 
     case WM_LBUTTONDOWN: {
-        if (m_bMousePosForced) {
-            m_bMousePosForced = 0;
-        } else {
+        if (!m_bMousePosForced) {
             int nPos = static_cast<int>(pMsg->lParam);
-            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, static_cast<short>(nPos));
-            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_YAXIS, nPos >> 16);
+            int nX = static_cast<short>(nPos);
+            int nY = nPos >> 16;
+            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, nX);
+            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_YAXIS, nY);
             m_nMouseX = -1;
             m_nMouseY = -1;
+        } else {
+            m_bMousePosForced = 0;
         }
+        nDevice = CExoInput::INPUTDEVICE_MOUSE;
         nControl = CExoInput::MOUSE_BUTTON0;
         nValue = 1;
-        break;
-    }
-
-    case WM_LBUTTONUP: {
-        if (m_bMousePosForced) {
-            m_bMousePosForced = 0;
-        } else {
-            int nPos = static_cast<int>(pMsg->lParam);
-            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, static_cast<short>(nPos));
-            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_YAXIS, nPos >> 16);
-            m_nMouseX = -1;
-            m_nMouseY = -1;
-        }
-        nControl = CExoInput::MOUSE_BUTTON0;
-        nValue = 0;
         break;
     }
 
     case WM_LBUTTONDBLCLK: {
-        if (m_bMousePosForced) {
-            m_bMousePosForced = 0;
-        } else {
+        if (!m_bMousePosForced) {
             int nPos = static_cast<int>(pMsg->lParam);
-            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, static_cast<short>(nPos));
-            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_YAXIS, nPos >> 16);
+            int nX = static_cast<short>(nPos);
+            int nY = nPos >> 16;
+            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, nX);
+            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_YAXIS, nY);
             m_nMouseX = -1;
             m_nMouseY = -1;
+        } else {
+            m_bMousePosForced = 0;
         }
+        nDevice = CExoInput::INPUTDEVICE_MOUSE;
         nControl = CExoInput::MOUSE_BUTTON0;
         nValue = MOUSEBUTTON_DOUBLECLICK;
         break;
     }
 
-    case WM_RBUTTONDOWN: {
-        if (m_bMousePosForced) {
-            m_bMousePosForced = 0;
-        } else {
+    case WM_LBUTTONUP: {
+        if (!m_bMousePosForced) {
             int nPos = static_cast<int>(pMsg->lParam);
-            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, static_cast<short>(nPos));
-            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_YAXIS, nPos >> 16);
+            int nX = static_cast<short>(nPos);
+            int nY = nPos >> 16;
+            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, nX);
+            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_YAXIS, nY);
             m_nMouseX = -1;
             m_nMouseY = -1;
+        } else {
+            m_bMousePosForced = 0;
         }
+        nDevice = CExoInput::INPUTDEVICE_MOUSE;
+        nControl = CExoInput::MOUSE_BUTTON0;
+        nValue = 0;
+        break;
+    }
+
+    case WM_RBUTTONDOWN: {
+        if (!m_bMousePosForced) {
+            int nPos = static_cast<int>(pMsg->lParam);
+            int nX = static_cast<short>(nPos);
+            int nY = nPos >> 16;
+            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, nX);
+            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_YAXIS, nY);
+            m_nMouseX = -1;
+            m_nMouseY = -1;
+        } else {
+            m_bMousePosForced = 0;
+        }
+        nDevice = CExoInput::INPUTDEVICE_MOUSE;
         nControl = CExoInput::MOUSE_BUTTON1;
         nValue = 1;
         break;
     }
 
-    case WM_RBUTTONUP: {
-        if (m_bMousePosForced) {
-            m_bMousePosForced = 0;
-        } else {
-            int nPos = static_cast<int>(pMsg->lParam);
-            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, static_cast<short>(nPos));
-            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_YAXIS, nPos >> 16);
-            m_nMouseX = -1;
-            m_nMouseY = -1;
-        }
-        nControl = CExoInput::MOUSE_BUTTON1;
-        nValue = 0;
-        break;
-    }
-
     case WM_RBUTTONDBLCLK: {
-        if (m_bMousePosForced) {
-            m_bMousePosForced = 0;
-        } else {
+        if (!m_bMousePosForced) {
             int nPos = static_cast<int>(pMsg->lParam);
-            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, static_cast<short>(nPos));
-            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_YAXIS, nPos >> 16);
+            int nX = static_cast<short>(nPos);
+            int nY = nPos >> 16;
+            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, nX);
+            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_YAXIS, nY);
             m_nMouseX = -1;
             m_nMouseY = -1;
+        } else {
+            m_bMousePosForced = 0;
         }
+        nDevice = CExoInput::INPUTDEVICE_MOUSE;
         nControl = CExoInput::MOUSE_BUTTON1;
         nValue = MOUSEBUTTON_DOUBLECLICK;
         break;
     }
 
-    case WM_MBUTTONDOWN: {
-        if (m_bMousePosForced) {
-            m_bMousePosForced = 0;
-        } else {
-            unsigned int nPos = static_cast<unsigned int>(pMsg->lParam);
-            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, static_cast<unsigned short>(nPos));
-            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_YAXIS, nPos >> 16);
+    case WM_RBUTTONUP: {
+        if (!m_bMousePosForced) {
+            int nPos = static_cast<int>(pMsg->lParam);
+            int nX = static_cast<short>(nPos);
+            int nY = nPos >> 16;
+            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, nX);
+            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_YAXIS, nY);
             m_nMouseX = -1;
             m_nMouseY = -1;
+        } else {
+            m_bMousePosForced = 0;
         }
+        nDevice = CExoInput::INPUTDEVICE_MOUSE;
+        nControl = CExoInput::MOUSE_BUTTON1;
+        nValue = 0;
+        break;
+    }
+
+    case WM_MOUSEWHEEL: {
+        if (!m_bMousePosForced) {
+            int nPos = static_cast<int>(pMsg->lParam);
+            int nX = static_cast<short>(nPos);
+            int nY = nPos >> 16;
+            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, nX);
+            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_YAXIS, nY);
+            m_nMouseX = -1;
+            m_nMouseY = -1;
+        } else {
+            m_bMousePosForced = 0;
+        }
+        nDevice = CExoInput::INPUTDEVICE_MOUSE;
+        nControl = CExoInput::MOUSE_ZAXIS;
+        nValue = static_cast<int>(pMsg->wParam) >> 16;
+        break;
+    }
+
+    case WM_MBUTTONDOWN: {
+        if (!m_bMousePosForced) {
+            unsigned int nPos = static_cast<unsigned int>(pMsg->lParam);
+            int nX = static_cast<unsigned short>(nPos);
+            int nY = nPos >> 16;
+            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, nX);
+            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_YAXIS, nY);
+            m_nMouseX = -1;
+            m_nMouseY = -1;
+        } else {
+            m_bMousePosForced = 0;
+        }
+        nDevice = CExoInput::INPUTDEVICE_MOUSE;
         nControl = CExoInput::MOUSE_BUTTON2;
         nValue = 1;
         break;
@@ -1387,13 +1402,16 @@ int CExoInputInternal::BufferEvent(void* pMessage)
     case WM_MBUTTONUP: {
         if (!m_bMousePosForced) {
             unsigned int nPos = static_cast<unsigned int>(pMsg->lParam);
-            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, static_cast<unsigned short>(nPos));
-            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_YAXIS, nPos >> 16);
+            int nX = static_cast<unsigned short>(nPos);
+            int nY = nPos >> 16;
+            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, nX);
+            BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_YAXIS, nY);
             m_nMouseX = -1;
             m_nMouseY = -1;
         } else {
             m_bMousePosForced = 0;
         }
+        nDevice = CExoInput::INPUTDEVICE_MOUSE;
         nControl = CExoInput::MOUSE_BUTTON2;
         nValue = 0;
         break;
@@ -1405,7 +1423,7 @@ int CExoInputInternal::BufferEvent(void* pMessage)
         return 0;
     }
 
-    BufferEvent(CExoInput::INPUTDEVICE_MOUSE, nControl, nValue);
+    BufferEvent(nDevice, nControl, nValue);
     return 1;
 }
 

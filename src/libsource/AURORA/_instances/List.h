@@ -139,14 +139,14 @@ void List<T>::allocate(int nNewCapacity) {
 
 template <class T>
 void List<T>::SetSize(int nNewSize) {
-    if (nNewSize) {
-        allocate(nNewSize);
-    } else {
+    if (nNewSize == 0) {
         if (m_pData) {
             delete[] m_pData;
             m_pData = 0;
         }
         m_capacity = 0;
+    } else {
+        allocate(nNewSize);
     }
     m_count = nNewSize;
 }

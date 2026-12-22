@@ -103,9 +103,11 @@ public:
     int   m_bPaused;
     CExoString m_sMoviePath;
     void* m_pReserved4;
-    void* m_pReserved7;
+    int   m_nReserved7[2];
     int   m_nVertexPool;
-    char  _padBC[0xcc - 0xbc];
+    int   m_nReservedBC;
+    void* m_pReservedC0;
+    int   m_nReservedC8;
     int   m_bLoop;
     CExoArrayList<int> m_aInts;
     // The per-movie chapter value, written by StartMovie from a bool and read by the play path.

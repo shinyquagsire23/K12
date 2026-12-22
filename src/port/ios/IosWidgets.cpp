@@ -33,7 +33,6 @@ enum {
 // newlines collapses to two and the trailing ones are trimmed.
 void FilterString(bool bFilterNewline, CExoString& sText, char* pszBuffer, int nBufferSize)
 {
-    char c;
     const char* pSrc = sText.CStr();
     int nOut = 0;
 #if KOTOR1
@@ -56,35 +55,30 @@ void FilterString(bool bFilterNewline, CExoString& sText, char* pszBuffer, int n
     }
 #else
     int nRun = 0;
-    for (;;)
+    for (; *pSrc != 0; pSrc++)
     {
-        c = *pSrc;
-        if (c == 0)
-            break;
-        if (bFilterNewline)
+        bool bCopy = true;
+        if (!bFilterNewline)
         {
-            if (c == '\n')
-            {
-                pszBuffer[nOut++] = ' ';
-                c = ' ';
-            }
-        }
-        else
-        {
-            if (c == '\n')
+            const int nPrev = nRun;
+            if (*pSrc == '\n')
                 nRun++;
             else
                 nRun = 0;
-            if (nRun >= 3)
-            {
-                pSrc++;
-                continue;
-            }
+            if (nPrev >= 2 && *pSrc == '\n')
+                bCopy = false;
         }
-        pszBuffer[nOut++] = c;
+        if (bFilterNewline && *pSrc == '\n')
+        {
+            pszBuffer[nOut++] = ' ';
+            pszBuffer[nOut++] = ' ';
+        }
+        else if (bCopy)
+        {
+            pszBuffer[nOut++] = *pSrc;
+        }
         if (nOut > nBufferSize - 2)
             break;
-        pSrc++;
     }
 #endif
     while (nOut > 0 && pszBuffer[nOut - 1] == '\n')
@@ -95,10 +89,10 @@ void FilterString(bool bFilterNewline, CExoString& sText, char* pszBuffer, int n
 // Forwards to the ASL layer with the current viewport's pixel size and a literal false.
 void IosControl::DrawTextWrapped(char const* pszText, int n1, int n2, int n3, int n4, int n5, int n6, bool bCenter)
 {
-    const CAurGUIDraw::Viewport& viewport =
+    const short* viewport =
         CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport];
-    int nHeight = viewport.nHeight;
-    int nWidth = viewport.nWidth;
+    int nHeight = viewport[VIEWPORT_HEIGHT];
+    int nWidth = viewport[VIEWPORT_WIDTH];
     ::DrawTextWrapped(pszText, false, n1, nWidth, nHeight, n2, n3, n4, n5, n6, bCenter);
 }
 
@@ -120,10 +114,10 @@ void IosControl::DrawTextWithBackground(CAurGUIImage* pImage, char const* pszTex
         static_cast<CAurGUIImageInternal*>(pImage)->Draw(n4, n5, n6, n7, 0, 0.0f, vTint, 1.0f);
     }
 
-    const CAurGUIDraw::Viewport& viewport =
+    const short* viewport =
         CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport];
-    int nHeight = viewport.nHeight;
-    int nWidth = viewport.nWidth;
+    int nHeight = viewport[VIEWPORT_HEIGHT];
+    int nWidth = viewport[VIEWPORT_WIDTH];
     ::DrawTextWrapped(pszText, false, n1, nWidth, nHeight,
                       nPadX + n4, nPadY + n5, n6 - 2 * nPadX, n7 - 2 * nPadY, n8, bCenter);
 }
@@ -262,13 +256,13 @@ static volatile int s_nBarRight  = 14;
 CSWGuiExtent IosDialogReplies::GetContentFrame(int bAbsolute)
 {
     static float s_fScale = g_SDL_mode.h / 768.0f;
-    static int s_nInsetY = static_cast<int>(s_fScale * 36.0f);
-    static int s_nTop = static_cast<int>(s_fScale * 42.0f);
-    static int s_nSide = static_cast<int>(s_fScale * 30.0f);
+    static volatile int s_nInsetY = static_cast<int>(s_fScale * 36.0f);
+    static volatile int s_nTop = static_cast<int>(s_fScale * 42.0f);
+    static volatile int s_nSide = static_cast<int>(s_fScale * 30.0f);
     CSWGuiExtent frame;
     int nY = 0;
     if (bAbsolute) {
-        frame.x = s_nSide + m_extent.x;
+        frame.x = m_extent.x + s_nSide;
         nY = m_extent.y;
     } else {
         frame.x = s_nSide;
@@ -484,16 +478,19 @@ void IosDialogReplies::HandleInputEvent(int nType, int nValue)
             const int nRows = (nCount + m_nColumns - 1) / m_nColumns;
             const int nOld = m_nSelectedReply;
             const int nRow = nOld / m_nColumns + nRowDelta;
-            const int nOddCount = nCount & 1;
+            const bool bOdd = (nCount & 1) != 0;
             m_nSelectedReply = nOld + m_nColumns * nRowDelta;
             if ((nOld & 1) != 0)
             {
                 if (nRow < 0)
                 {
-                    m_nSelectedReply = (nOddCount != 0) ? nCount - 1 : nCount - 2;
+                    if (bOdd)
+                        m_nSelectedReply = nCount - 1;
+                    else
+                        m_nSelectedReply = nCount - 2;
                 }
-                else if ((nOddCount != 0 && nRow >= nRows - 1) ||
-                         (nRow >= nRows && !nOddCount))
+                else if ((bOdd && nRow >= nRows - 1) ||
+                         (nRow >= nRows && !bOdd))
                     m_nSelectedReply = 0;
             }
             else
@@ -502,7 +499,7 @@ void IosDialogReplies::HandleInputEvent(int nType, int nValue)
                     m_nSelectedReply = 1;
                 else if (nRow < 0)
                 {
-                    if (nOddCount != 0)
+                    if (bOdd)
                         m_nSelectedReply = nCount - 2;
                     else
                         m_nSelectedReply = nCount - 1;
@@ -541,51 +538,54 @@ void IosDialogReplies::HandleInputEvent(int nType, int nValue)
 void IosDialogReplies::Draw(float fAlpha)
 {
     int i;
-    const float fRamp = fAlpha * 4.0f + m_fCursorFadePhase;
     const float fScale = g_SDL_mode.h / 768.0f;
-    const bool bFadeIn = !(static_cast<double>(fRamp) >= 12.564);
-    m_fCursorFadePhase = bFadeIn ? fRamp : 12.564f;
+    const float fRamp = fAlpha * 4.0f + m_fCursorFadePhase;
+    bool bShowCursor = !(static_cast<double>(fRamp) >= 12.564);
+    m_fCursorFadePhase = bShowCursor ? fRamp : 12.564f;
 
     const CSWGuiExtent frame = GetContentFrame(1);
 
     if (m_pBackgroundImage != 0)
     {
-        const Vector vTint(-1.0f, -1.0f, -1.0f);
         m_pBackgroundImage->Draw(m_extent.x, m_extent.y, m_extent.w, m_extent.h,
-                            0, 0.0f, vTint, 1.0f);
+                            0, 0.0f, Vector(-1.0f, -1.0f, -1.0f), 1.0f);
     }
 
-    const float fTrackH = static_cast<float>(static_cast<int>(static_cast<float>(m_extent.h) + fScale * -90.0f));
-    const int nThumbY = m_replyLayout.y + static_cast<int>(fScale * 46.0f + static_cast<float>(m_extent.y));
-    const int nThumbX = m_replyLayout.x + static_cast<int>(static_cast<float>(m_extent.x + m_extent.w) + fScale * -15.0f);
-    const int nThumbW = m_replyLayout.w + static_cast<int>(fScale * 8.0f);
+    const int nBarH = static_cast<int>(static_cast<float>(m_extent.h) + fScale * -90.0f);
+    const int nBarTop = static_cast<int>(fScale * 46.0f + static_cast<float>(m_extent.y));
+    const int nBarRight = static_cast<int>(static_cast<float>(m_extent.x + m_extent.w) + fScale * -15.0f);
+    const int nBarWidth = static_cast<int>(fScale * 8.0f);
+    const int nThumbX = m_replyLayout.x + nBarRight;
+    const int nThumbW = m_replyLayout.w + nBarWidth;
+    const int nThumbY = m_replyLayout.y + nBarTop;
 
     float fThumb = static_cast<float>(frame.h) / GetScrollableHeight();
     if (fThumb > 1.0f)
         fThumb = 1.0f;
-    const bool bScrollable = EnoughScrollableHeightToScroll();
-    if (!bScrollable)
+    if (!EnoughScrollableHeightToScroll())
+    {
         fThumb = 1.0f;
+        bShowCursor = false;
+    }
 
     {
-        const Vector vTint(-1.0f, -1.0f, -1.0f);
-        const float fScrollRange = GetScrollableHeight() - static_cast<float>(frame.h);
-        m_pScrollbarImage->Draw(
-            nThumbX,
-            static_cast<int>(static_cast<float>(nThumbY) - (1.0f - fThumb) * fTrackH *
-                      (static_cast<float>(m_nVertScroll) / fScrollRange)),
-            nThumbW, static_cast<int>(fThumb * fTrackH), 0, 0.0f, vTint, 1.0f);
+        const float fScrollable = GetScrollableHeight();
+        const float fSlack = (1.0f - fThumb) * static_cast<float>(nBarH);
+        const int nThumbH = static_cast<int>(fThumb * static_cast<float>(nBarH));
+        const float fOffset = fSlack * (static_cast<float>(m_nVertScroll) / (fScrollable - static_cast<float>(frame.h)));
+        m_pScrollbarImage->Draw(nThumbX, static_cast<int>(static_cast<float>(nThumbY) - fOffset), nThumbW, nThumbH,
+                                0, 0.0f, Vector(-1.0f, -1.0f, -1.0f), 1.0f);
     }
 
     ASLgl::glEnable(GL_SCISSOR_TEST);
-    ASLgl::glScissor(0, CAurGUIDraw::cm_nViewportStack[0].nHeight - (frame.y + frame.h),
-                     CAurGUIDraw::cm_nViewportStack[0].nWidth, frame.h);
+    ASLgl::glScissor(0, CAurGUIDraw::cm_nViewportStack[0][VIEWPORT_HEIGHT] - frame.h - frame.y,
+                     CAurGUIDraw::cm_nViewportStack[0][VIEWPORT_WIDTH], frame.h);
 
     for (i = 0; i < m_aReplies.m_count; i++)
     {
         const CSWGuiExtent reply = GetReplyExtent(1, static_cast<int>(i));
-        CAurGUIImageInternal* pArrow = (i == m_nSelectedReply) ? m_pReplyDownImage : m_pReplyUpImage;
-        DrawTextWithBackground(static_cast<CAurGUIImage*>(pArrow), m_aReplies[static_cast<int>(i)].CStr(), m_nFontSize, 20, 10,
+        CAurGUIImage* pArrow = (i == m_nSelectedReply) ? m_pReplyDownImage : m_pReplyUpImage;
+        DrawTextWithBackground(pArrow, m_aReplies[static_cast<int>(i)].CStr(), m_nFontSize, 20, 10,
                                reply.x, static_cast<int>(fScale * 10.0f + static_cast<float>(reply.y)), reply.w, reply.h,
                                2, true);
     }
@@ -593,21 +593,20 @@ void IosDialogReplies::Draw(float fAlpha)
 #ifdef K2_QOL_CONTROLLER
     // The port resets the box to the whole screen, which can be wider than 2000 pixels (an iPhone's
     // 2868); whatever later enables the scissor test without setting a box clipped the rest.
-    ASLgl::glScissor(0, 0, CAurGUIDraw::cm_nViewportStack[0].nWidth,
-                     CAurGUIDraw::cm_nViewportStack[0].nHeight);
+    ASLgl::glScissor(0, 0, CAurGUIDraw::cm_nViewportStack[0][VIEWPORT_WIDTH],
+                     CAurGUIDraw::cm_nViewportStack[0][VIEWPORT_HEIGHT]);
 #else
     ASLgl::glScissor(0, 0, 2000, 2000);
 #endif
     ASLgl::glDisable(GL_SCISSOR_TEST);
 
     static CAurGUIImageInternal* pCursor = NewCAurGUIImage(const_cast<char*>("ios_touch_cursor"));
-    if (bFadeIn && bScrollable)
+    if (bShowCursor)
     {
-        const Vector vTint(-1.0f, -1.0f, -1.0f);
-        const int nHalfW = m_extent.w / 2;
-        const int nHalfH = m_extent.h / 2;
-        pCursor->Draw(m_extent.x + nHalfW - TOUCH_CURSOR_SIZE / 2, m_extent.y + nHalfH - TOUCH_CURSOR_SIZE / 2,
-                      TOUCH_CURSOR_SIZE, TOUCH_CURSOR_SIZE, 0, 0.0f, vTint,
+        const int nCursorY = m_extent.y + m_extent.h / 2 - TOUCH_CURSOR_SIZE / 2;
+        const int nCursorX = m_extent.x + m_extent.w / 2 - TOUCH_CURSOR_SIZE / 2;
+        pCursor->Draw(nCursorX, nCursorY,
+                      TOUCH_CURSOR_SIZE, TOUCH_CURSOR_SIZE, 0, 0.0f, Vector(-1.0f, -1.0f, -1.0f),
                       (1.0f - cosf(m_fCursorFadePhase)) * 0.5f * 0.75f);
         if (m_bCursorShown == 0)
             m_bCursorShown = 1;
@@ -618,84 +617,76 @@ void IosDialogReplies::Draw(float fAlpha)
 {
     int i;
     const float fRamp = fAlpha * 4.0f + m_fCursorFadePhase;
-    const bool bFadeIn = !(static_cast<double>(fRamp) >= 12.564);
-    m_fCursorFadePhase = bFadeIn ? fRamp : 12.564f;
+    bool bShowCursor = !(static_cast<double>(fRamp) >= 12.564);
+    m_fCursorFadePhase = bShowCursor ? fRamp : 12.564f;
 
     const CSWGuiExtent frame = GetContentFrame(1);
 
     if (m_pBackgroundImage != 0)
     {
-        const Vector vTint(-1.0f, -1.0f, -1.0f);
         m_pBackgroundImage->Draw(m_extent.x, m_extent.y, m_extent.w, m_extent.h,
-                            0, 0.0f, vTint, 1.0f);
+                            0, 0.0f, Vector(-1.0f, -1.0f, -1.0f), 1.0f);
     }
 
-    const float fWidthScale = GetWidthScale();
     const float fHeightScale = GetHeightScale();
-
+    const float fBarY = static_cast<float>(m_extent.y);
     const float fBarTop    = fHeightScale * static_cast<float>(s_nBarTop);
     const float fBarBottom = fHeightScale * static_cast<float>(s_nBarBottom);
-    const int nBarTop   = static_cast<int>(fBarTop + static_cast<float>(m_extent.y));
+    const int nBarTop   = static_cast<int>(fBarTop + fBarY);
     const int nBarH     = static_cast<int>(static_cast<float>(m_extent.h) - (fBarTop + fBarBottom));
+    const float fWidthScale = GetWidthScale();
     const int nBarWidth = static_cast<int>(fWidthScale * static_cast<float>(s_nBarWidth));
     const int nBarRight = static_cast<int>(static_cast<float>(m_extent.x + m_extent.w) - fWidthScale * static_cast<float>(s_nBarRight));
-
     const int nThumbX = static_cast<int>(fWidthScale * static_cast<float>(m_replyLayout.x) + static_cast<float>(nBarRight));
-    const int nThumbY = static_cast<int>(fHeightScale * static_cast<float>(m_replyLayout.y) + static_cast<float>(nBarTop));
     const int nThumbW = static_cast<int>(fWidthScale * static_cast<float>(m_replyLayout.w) + static_cast<float>(nBarWidth));
+    const int nThumbY = static_cast<int>(fHeightScale * static_cast<float>(m_replyLayout.y) + static_cast<float>(nBarTop));
 
-    const float fScrollable = GetScrollableHeight();
-    const float fRatio = static_cast<float>(frame.h) / fScrollable;
-    const bool bScrollable = EnoughScrollableHeightToScroll();
-    const bool bShowCursor = bScrollable && bFadeIn;
-    const float fThumb =
-        bScrollable ? (fRatio > 1.0f ? 1.0f : fRatio) : 1.0f;
-    const float fTrackH = static_cast<float>(nBarH);
+    float fThumb = static_cast<float>(frame.h) / GetScrollableHeight();
+    if (fThumb > 1.0f)
+        fThumb = 1.0f;
+    if (!EnoughScrollableHeightToScroll())
+    {
+        fThumb = 1.0f;
+        bShowCursor = false;
+    }
 
     {
-        const Vector vTint(-1.0f, -1.0f, -1.0f);
-        m_pScrollbarImage->Draw(
-            nThumbX,
-            static_cast<int>(static_cast<float>(nThumbY) - (1.0f - fThumb) * fTrackH *
-                      (static_cast<float>(m_nVertScroll) /
-                       (static_cast<float>(GetScrollableHeight()) - static_cast<float>(frame.h)))),
-            nThumbW, static_cast<int>(fThumb * fTrackH), 0, 0.0f, vTint, 1.0f);
+        const float fScrollable = GetScrollableHeight();
+        const float fSlack = (1.0f - fThumb) * static_cast<float>(nBarH);
+        const int nThumbH = static_cast<int>(fThumb * static_cast<float>(nBarH));
+        const float fOffset = fSlack * (static_cast<float>(m_nVertScroll) / (fScrollable - static_cast<float>(frame.h)));
+        m_pScrollbarImage->Draw(nThumbX, static_cast<int>(static_cast<float>(nThumbY) - fOffset), nThumbW, nThumbH,
+                                0, 0.0f, Vector(-1.0f, -1.0f, -1.0f), 1.0f);
     }
 
     const int nReplyHeight = m_nReplyHeight;
-    const int nColumns = m_nColumns;
+    const int nCellW = frame.w / m_nColumns;
     ASLgl::glEnable(GL_SCISSOR_TEST);
     // Clips against the whole-screen viewport, not the current one.
-    ASLgl::glScissor(0, CAurGUIDraw::cm_nViewportStack[0].nHeight - (frame.y + frame.h),
-                     CAurGUIDraw::cm_nViewportStack[0].nWidth, frame.h);
+    ASLgl::glScissor(0, CAurGUIDraw::cm_nViewportStack[0][VIEWPORT_HEIGHT] - frame.h - frame.y,
+                     CAurGUIDraw::cm_nViewportStack[0][VIEWPORT_WIDTH], frame.h);
 
-    if (m_aReplies.m_count >= 1)
+    for (i = 0; i < m_aReplies.m_count; i++)
     {
-        const int nCellW = frame.w / nColumns;
+        const int nIdx = static_cast<int>(i);
+        const int nCol = nIdx % m_nColumns;
+        const int nRow = nIdx / m_nColumns;
+        const int nX = frame.x + nCol * nCellW;
+        const int nY = frame.y + m_nVertScroll + nRow * (nReplyHeight + m_replyLayout.h);
+        CAurGUIImage* pArrow = (i == m_nSelectedReply) ? m_pReplyDownImage : m_pReplyUpImage;
+        const char* pszText = m_aReplies[static_cast<int>(i)].CStr();
 
-        for (i = 0; i < m_aReplies.m_count; i++)
-        {
-            const int nIdx = static_cast<int>(i);
-            const int nX = nIdx % m_nColumns * nCellW + frame.x;
-            const int nY = (nReplyHeight + m_replyLayout.h) * (nIdx / m_nColumns)
-                           + (m_nVertScroll + frame.y);
-            CAurGUIImageInternal* pArrow = m_pReplyUpImage;
-            if (i == m_nSelectedReply)
-                pArrow = m_pReplyDownImage;
-            const char* pszText = m_aReplies[static_cast<int>(i)].CStr();
-
-            DrawTextWithBackground(pArrow, pszText, m_nFontSize,
-                                   static_cast<int>(GetWidthScale() * 18.0f),
-                                   static_cast<int>(GetHeightScale() * 15.0f), nX, nY, nCellW,
-                                   nReplyHeight, 3, true);
-        }
+        DrawTextWithBackground(pArrow, pszText, m_nFontSize,
+                               static_cast<int>(GetWidthScale() * 18.0f),
+                               static_cast<int>(GetHeightScale() * 15.0f), nX, nY, nCellW,
+                               nReplyHeight, 3, true);
     }
 
 #ifdef K2_QOL_CONTROLLER
     // The port resets the box to the whole screen, which can be wider than 2000 pixels (an iPhone's
     // 2868); whatever later enables the scissor test without setting a box clipped the rest.
-    ASLgl::glScissor(0, 0, CAurGUIDraw::cm_nViewportStack[0].nWidth,
-                     CAurGUIDraw::cm_nViewportStack[0].nHeight);
+    ASLgl::glScissor(0, 0, CAurGUIDraw::cm_nViewportStack[0][VIEWPORT_WIDTH],
+                     CAurGUIDraw::cm_nViewportStack[0][VIEWPORT_HEIGHT]);
 #else
     ASLgl::glScissor(0, 0, 2000, 2000);
 #endif
@@ -704,11 +695,10 @@ void IosDialogReplies::Draw(float fAlpha)
     static CAurGUIImageInternal* pCursor = NewCAurGUIImage(const_cast<char*>("ios_touch_cursor"));
     if (bShowCursor)
     {
-        const Vector vTint(-1.0f, -1.0f, -1.0f);
-        const int nHalfW = m_extent.w / 2;
-        const int nHalfH = m_extent.h / 2;
-        pCursor->Draw(m_extent.x + nHalfW - TOUCH_CURSOR_SIZE / 2, m_extent.y + nHalfH - TOUCH_CURSOR_SIZE / 2,
-                      TOUCH_CURSOR_SIZE, TOUCH_CURSOR_SIZE, 0, 0.0f, vTint,
+        const int nCursorY = m_extent.y + m_extent.h / 2 - TOUCH_CURSOR_SIZE / 2;
+        const int nCursorX = m_extent.x + m_extent.w / 2 - TOUCH_CURSOR_SIZE / 2;
+        pCursor->Draw(nCursorX, nCursorY,
+                      TOUCH_CURSOR_SIZE, TOUCH_CURSOR_SIZE, 0, 0.0f, Vector(-1.0f, -1.0f, -1.0f),
                       (1.0f - cosf(m_fCursorFadePhase)) * 0.5f * 0.75f);
         if (m_bCursorShown == 0)
             m_bCursorShown = 1;
@@ -717,7 +707,6 @@ void IosDialogReplies::Draw(float fAlpha)
 #endif
 
 // Clamps the scroll offset into [-(scrollable - contentH), 0].
-#if KOTOR1
 void IosDialogReplies::ClampVertScroll()
 {
     if (m_nVertScroll >= 1)
@@ -729,23 +718,6 @@ void IosDialogReplies::ClampVertScroll()
     if (m_nVertScroll < nMin)
         m_nVertScroll = nMin;
 }
-#else
-void IosDialogReplies::ClampVertScroll()
-{
-    int nScroll = m_nVertScroll;
-    if (nScroll >= 1)
-    {
-        nScroll = 0;
-        m_nVertScroll = 0;
-    }
-
-    const CSWGuiExtent frame = GetContentFrame(0);
-    const int nRange = static_cast<int>(GetScrollableHeight()) - frame.h;
-    const int nMin = -(nRange < 0 ? 0 : nRange);
-    if (nScroll < nMin)
-        m_nVertScroll = nMin;
-}
-#endif
 
 // Turns a captured drag into a scroll; a touch that moved more than 10 pixels since mouse-down
 // drops the highlighted reply.
@@ -758,6 +730,7 @@ int IosDialogReplies::HandleMouseCapturedMovement(int nDx, int nDy)
 
     const int nPrevY = m_nLastTouchY;
     const int nY = nMouseY;
+    const int nDeltaY = nY - nPrevY;
     m_nLastTouchY = nY;
 
     int nDelta = nY - m_nTouchStartY;
@@ -768,7 +741,7 @@ int IosDialogReplies::HandleMouseCapturedMovement(int nDx, int nDy)
 
     const int nPrevScroll = m_nVertScroll;
     if (EnoughScrollableHeightToScroll())
-        m_nVertScroll += nY - nPrevY;
+        m_nVertScroll += nDeltaY;
 
     ClampVertScroll();
 
@@ -825,12 +798,12 @@ void IosDialogReplies::SetImages(char* pBackground, char* pScrollbar, char* pUp,
     if (pScrollbar != 0)
         m_pScrollbarImage = NewCAurGUIImage(pScrollbar);
 
-    delete m_pReplyUpImage;
+    delete static_cast<CAurGUIImageInternal*>(m_pReplyUpImage);
     m_pReplyUpImage = 0;
     if (pUp != 0)
         m_pReplyUpImage = NewCAurGUIImage(pUp);
 
-    delete m_pReplyDownImage;
+    delete static_cast<CAurGUIImageInternal*>(m_pReplyDownImage);
     m_pReplyDownImage = 0;
     if (pDown != 0)
         m_pReplyDownImage = NewCAurGUIImage(pDown);
@@ -889,8 +862,8 @@ void IosDialogReplies::SetReplies(CExoArrayList<CExoString> aReplies, float fSca
     else
         m_nColumns = 1;
 
-    m_fCursorFadePhase = 0.0f;
     m_nConfirmedReply = -1;
+    m_fCursorFadePhase = 0.0f;
     m_nSelectedReply = -1;
     if (ASLPlat_IsControllerPlugged())
         m_nSelectedReply = 0;
@@ -910,13 +883,14 @@ void IosDialogReplies::SetReplies(CExoArrayList<CExoString> aReplies, float fSca
 
 // Seeds the row pitch and column count, clears the reply state and loads the four stock images.
 IosDialogReplies::IosDialogReplies()
+    : m_replyLayout(0, 0, 0, 11)
 {
+    m_fCursorFadePhase = 0;
     m_nConfirmedReply = -1;
     m_nSelectedReply = -1;
     m_nTouchStartX = 0;
     m_nTouchStartY = 0;
     m_nVertScroll = 0;
-    m_fCursorFadePhase = 0;
     m_bCursorShown = 0;
     m_replyLayout.w = 0;
     m_replyLayout.y = 0;

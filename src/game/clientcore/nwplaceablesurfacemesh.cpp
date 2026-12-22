@@ -16,6 +16,18 @@ CSWPlaceableSurfaceMesh::~CSWPlaceableSurfaceMesh()
 {
 }
 
+#if KOTOR1
+// Stores one entry of the face index array: the address is formed before the alignment test.
+static inline void SetFaceVertex(CAlignedArray<int>& rArray, int n, const int& nVertex)
+{
+    char* p = reinterpret_cast<char*>(rArray.m_p) + n * sizeof(int);  // raw-offset: the aligned-pointer helper steps by sizeof(T)
+    if (rArray.m_bAligned)
+        *reinterpret_cast<int*>(p) = nVertex;
+    else
+        K1FortifiedMemcpy(p, &nVertex, sizeof(int));
+}
+#endif
+
 // Loads the placeable's text .wok, the same walkmesh format the room loader reads without the
 // bounding-volume tree: a node and position block, then optional endnode, orientation, verts and
 // faces blocks.
@@ -28,16 +40,15 @@ CSWPlaceableSurfaceMesh::~CSWPlaceableSurfaceMesh()
 // verts or faces block. The verts failure path leaks its line buffer and the faces one frees it.
 int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
 {
-    int sawTrimesh;
-    int gotNode;
+    int i;
+    int gotNode = 0;
+    int sawTrimesh = 0;
     unsigned char* lineBuf = new unsigned char[MESH_LINE_SIZE];
     unsigned char* cursor = pData;
     unsigned int remaining = size;
     float posX = 0.0f, posY = 0.0f, posZ = 0.0f;
     Vector vVert(0.0f, 0.0f, 0.0f);
     unsigned char state = 0;
-    gotNode = 0;
-    sawTrimesh = 0;
 
     while (remaining != 0) {
         if (LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) != 1)
@@ -121,7 +132,7 @@ int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int siz
                 char ch;
                 static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%d %c", &nCount, &ch));
                 SetVertexCount(nCount);
-                for (int i = 0; i < nCount; i++) {
+                for (i = 0; i < nCount; i++) {
                     if (LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) == 0)
                         return 0;
 #if KOTOR1
@@ -135,24 +146,25 @@ int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int siz
                 continue;
             } else if (strncmp(reinterpret_cast<char*>(p), "faces", 5) == 0) {
                 p += 5;
+                int f3, f4, f5, f6;
                 char ch;
+                int f0, f1, f2;
                 static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%d %c", &nCount, &ch));
                 SetTriangleCount(nCount);
-                for (int i = 0; i < nCount; i++) {
+                for (i = 0; i < nCount; i++) {
                     if (LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) == 0) {
                         delete[] lineBuf;
                         return 0;
                     }
                     // A face is three vertex indices plus a trailing attribute record.
-                    int f3, f4, f6, f5, f0, f1, f2;
 #if KOTOR1  // K1: the material lands in a local and every store goes through the aligned-pointer setter
                     int nMaterial;
                     static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%d %d %d %d %d %d %d %d", &f0, &f1, &f2, &f3,
                            &f4, &f5, &f6, &nMaterial));
                     m_paTriMaterials.SetPlain(i, nMaterial);
-                    m_paTriVertIndices.Set(i * 3 + 0, f0);
-                    m_paTriVertIndices.Set(i * 3 + 1, f1);
-                    m_paTriVertIndices.Set(i * 3 + 2, f2);
+                    SetFaceVertex(m_paTriVertIndices, i * 3 + 0, f0);
+                    SetFaceVertex(m_paTriVertIndices, i * 3 + 1, f1);
+                    SetFaceVertex(m_paTriVertIndices, i * 3 + 2, f2);
 #else
                     static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%d %d %d %d %d %d %d %d", &f0, &f1, &f2, &f3,
                            &f4, &f5, &f6, &m_paTriMaterials[i]));

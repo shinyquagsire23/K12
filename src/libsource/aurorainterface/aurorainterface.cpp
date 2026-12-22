@@ -1,6 +1,7 @@
 // The renderer facade. Its constructor installs this class's static renderer entry points into the
 // `Aur*` function-pointer globals the resource loaders call, so the class itself holds no data.
 
+#include <string.h>
 #include "k2stdint.h"
 #include "port/sdlapi.h"
 #include "aurorainterface.h"
@@ -218,8 +219,7 @@ unsigned char* CAuroraInterface::GetResource(char* sName, char* sType, int* pnSi
     sLower = sName;
     sLower = sLower.LowerCase();
 
-    // The tag is compared as one word: three uppercase characters plus the terminator.
-    if (*reinterpret_cast<unsigned int*>(szTag) == ('M' | ('D' << 8) | ('L' << 16)))
+    if (strcmp(szTag, "MDL") == 0)
     {
         CAuroraModel* pModel = GetModelInternal(sLower, 0, 0, 0);
         if (pModel != 0)
@@ -228,7 +228,7 @@ unsigned char* CAuroraInterface::GetResource(char* sName, char* sType, int* pnSi
             return static_cast<unsigned char*>(pModel->GetModelDataPtr());
         }
     }
-    else if (*reinterpret_cast<unsigned int*>(szTag) == ('M' | ('D' << 8) | ('X' << 16)))
+    else if (strcmp(szTag, "MDX") == 0)
     {
         CAuroraModelX* pModelX = GetModelXInternal(sLower);
         if (pModelX != 0)
@@ -237,24 +237,27 @@ unsigned char* CAuroraInterface::GetResource(char* sName, char* sType, int* pnSi
             return static_cast<unsigned char*>(pModelX->GetModelDataPtr());
         }
     }
-    else if (*reinterpret_cast<unsigned int*>(szTag) == ('T' | ('X' << 8) | ('I' << 16)))
+    else if (strcmp(szTag, "TXI") == 0)
     {
         CAuroraTXI* pTXI = GetTXIInternal(sLower);
-        if (pTXI != 0)
+        if (pTXI == 0)
+        {
+            // A TXI that is not a resource of its own lives inside a TPC, and the processed-texture
+            // wrapper answers for it with a bitwise-negated size: the sign marks it as embedded.
+            CAuroraProcessedTexture* pProcessed = GetProcessedTextureInternal(sLower);
+            if (pProcessed != 0)
+            {
+                *pnSize = ~pProcessed->GetProcessedTextureTXISize();
+                return static_cast<unsigned char*>(pProcessed->GetProcessedTextureTXIPtr());
+            }
+        }
+        else
         {
             *pnSize = pTXI->GetTXIDataSize();
             return static_cast<unsigned char*>(pTXI->GetTXIDataPtr());
         }
-        // A TXI that is not a resource of its own lives inside a TPC, and the processed-texture
-        // wrapper answers for it with a bitwise-negated size: the sign marks it as embedded.
-        CAuroraProcessedTexture* pProcessed = GetProcessedTextureInternal(sLower);
-        if (pProcessed != 0)
-        {
-            *pnSize = ~pProcessed->GetProcessedTextureTXISize();
-            return static_cast<unsigned char*>(pProcessed->GetProcessedTextureTXIPtr());
-        }
     }
-    else if (*reinterpret_cast<unsigned int*>(szTag) == ('T' | ('G' << 8) | ('A' << 16)))
+    else if (strcmp(szTag, "TGA") == 0)
     {
         CAuroraTexture* pTexture = GetTextureInternal(sLower);
         if (pTexture != 0)
@@ -263,7 +266,7 @@ unsigned char* CAuroraInterface::GetResource(char* sName, char* sType, int* pnSi
             return static_cast<unsigned char*>(pTexture->GetTextureDataPtr());
         }
     }
-    else if (*reinterpret_cast<unsigned int*>(szTag) == ('T' | ('P' << 8) | ('C' << 16)))
+    else if (strcmp(szTag, "TPC") == 0)
     {
         CAuroraProcessedTexture* pProcessed = GetProcessedTextureInternal(sLower);
         if (pProcessed != 0)
@@ -272,7 +275,7 @@ unsigned char* CAuroraInterface::GetResource(char* sName, char* sType, int* pnSi
             return static_cast<unsigned char*>(pProcessed->GetProcessedTextureDataPtr());
         }
     }
-    else if (*reinterpret_cast<unsigned int*>(szTag) == ('V' | ('I' << 8) | ('S' << 16)))
+    else if (strcmp(szTag, "VIS") == 0)
     {
         CAuroraVisibility* pVisibility = GetVisibilityInternal(sLower);
         if (pVisibility != 0)
@@ -731,90 +734,71 @@ int CAuroraInterface::GetVideoModes(CExoArrayList<CExoString>& lst,
 int CAuroraInterface::GetNearestVideoMode(unsigned int nWidth, unsigned int nHeight,
                                           unsigned char nBPP, unsigned int nRefreshRate)
 {
-    PortDevMode devMode = PortDevMode();
+    unsigned int nMode;
+    int nBestMode;
+    PortDevMode devMode;
+    PortDevMode bestMode;
+
+    memset(&bestMode, 0, sizeof(bestMode));
+    memset(&devMode, 0, sizeof(devMode));
+    nMode = 0;
     devMode.m_size = sizeof(devMode);
-
-    if (EnumDisplaySettingsA(0, 0, &devMode) == 0)
-        return -1;
-
-#if !KOTOR1
-    // The best refresh rate is pinned to 60 Hz whenever a mode is taken, so the refresh comparison
-    // below always measures the request against 60.
-    int nRefreshDelta;
-    if (static_cast<int>(nRefreshRate) > 60)
-        nRefreshDelta = static_cast<int>(nRefreshRate) - 60;
-    else
-        nRefreshDelta = 60 - static_cast<int>(nRefreshRate);
-#endif
-
-    int nBestMode = -1;
-    unsigned int nBestWidth = 0;
-    unsigned int nBestHeight = 0;
-    unsigned int nBestBPP = 0;
-    unsigned int nBestRefresh = 0;
-    unsigned int nMode = 1;
-
-    for (;;)
+    nBestMode = -1;
+    while (EnumDisplaySettingsA(0, nMode, &devMode))
     {
 #if KOTOR1
-        // K1: only the five PC modes, at 16bpp or better, with no 2..59 Hz rate, are candidates
-        if (IsValidResolution(devMode.m_pelsWidth, devMode.m_pelsHeight) && devMode.m_bitsPerPel >= 16 &&
-            (devMode.m_displayFrequency < 2 || devMode.m_displayFrequency >= 60))
+        if (IsValidResolution(devMode.m_pelsWidth, devMode.m_pelsHeight) &&
+            devMode.m_bitsPerPel >= 16 &&
+            (devMode.m_displayFrequency >= 60 || devMode.m_displayFrequency == 0 ||
+             devMode.m_displayFrequency == 1))
 #else
-        if (devMode.m_bitsPerPel >= 16)
+        devMode.m_displayFrequency = 60;
+        if (devMode.m_bitsPerPel >= 16 &&
+            (devMode.m_displayFrequency >= 60 || devMode.m_displayFrequency == 0 ||
+             devMode.m_displayFrequency == 1))
 #endif
         {
-            // The tuple is replaced only when the candidate is strictly closer at the first field
-            // where the two differ; an equal field falls through to the next one.
-            int nBPPDeltaCur = __builtin_abs(static_cast<int>(devMode.m_bitsPerPel) - static_cast<int>(nBPP));
-            int nBPPDeltaBest = __builtin_abs(static_cast<int>(nBestBPP) - static_cast<int>(nBPP));
-            if (nBPPDeltaCur >= nBPPDeltaBest)
+            int nBitDifference = __builtin_abs(static_cast<int>(devMode.m_bitsPerPel) - static_cast<int>(nBPP));
+            int nBestBitDifference = __builtin_abs(static_cast<int>(bestMode.m_bitsPerPel) - static_cast<int>(nBPP));
+            if (nBitDifference < nBestBitDifference)
             {
-                if (nBPPDeltaCur != nBPPDeltaBest)
-                    goto next;
-
-                int nWidthDeltaCur = __builtin_abs(static_cast<int>(devMode.m_pelsWidth) - static_cast<int>(nWidth));
-                int nWidthDeltaBest = __builtin_abs(static_cast<int>(nBestWidth) - static_cast<int>(nWidth));
-                if (nWidthDeltaCur >= nWidthDeltaBest)
+                memcpy(&bestMode, &devMode, sizeof(devMode));
+                nBestMode = nMode;
+            }
+            else if (nBitDifference == nBestBitDifference)
+            {
+                int nWidthDifference = __builtin_abs(static_cast<int>(devMode.m_pelsWidth) - static_cast<int>(nWidth));
+                int nBestWidthDifference = __builtin_abs(static_cast<int>(bestMode.m_pelsWidth) - static_cast<int>(nWidth));
+                if (nWidthDifference < nBestWidthDifference)
                 {
-                    if (nWidthDeltaCur != nWidthDeltaBest)
-                        goto next;
-
-                    int nHeightDeltaCur = __builtin_abs(static_cast<int>(devMode.m_pelsHeight) - static_cast<int>(nHeight));
-                    int nHeightDeltaBest = __builtin_abs(static_cast<int>(nBestHeight) - static_cast<int>(nHeight));
-                    if (nHeightDeltaCur >= nHeightDeltaBest)
+                    memcpy(&bestMode, &devMode, sizeof(devMode));
+                    nBestMode = nMode;
+                }
+                else if (nWidthDifference == nBestWidthDifference)
+                {
+                    int nHeightDifference = __builtin_abs(static_cast<int>(devMode.m_pelsHeight) - static_cast<int>(nHeight));
+                    int nBestHeightDifference = __builtin_abs(static_cast<int>(bestMode.m_pelsHeight) - static_cast<int>(nHeight));
+                    if (nHeightDifference < nBestHeightDifference)
                     {
-                        if (nHeightDeltaCur != nHeightDeltaBest)
-                            goto next;
-
-#if KOTOR1
-                        if (__builtin_abs(static_cast<int>(devMode.m_displayFrequency) - static_cast<int>(nRefreshRate)) >=
-                            __builtin_abs(static_cast<int>(nBestRefresh) - static_cast<int>(nRefreshRate)))
-                            goto next;
-#else
-                        if (nRefreshDelta >= __builtin_abs(static_cast<int>(nBestRefresh) - static_cast<int>(nRefreshRate)))
-                            goto next;
-#endif
+                        memcpy(&bestMode, &devMode, sizeof(devMode));
+                        nBestMode = nMode;
+                    }
+                    else if (nHeightDifference == nBestHeightDifference)
+                    {
+                        int nRefreshDifference = __builtin_abs(static_cast<int>(devMode.m_displayFrequency) - static_cast<int>(nRefreshRate));
+                        int nBestRefreshDifference = __builtin_abs(static_cast<int>(bestMode.m_displayFrequency) - static_cast<int>(nRefreshRate));
+                        if (nRefreshDifference < nBestRefreshDifference)
+                        {
+                            memcpy(&bestMode, &devMode, sizeof(devMode));
+                            nBestMode = nMode;
+                        }
                     }
                 }
             }
-
-            nBestMode = nMode - 1;
-            nBestWidth = devMode.m_pelsWidth;
-            nBestHeight = devMode.m_pelsHeight;
-            nBestBPP = devMode.m_bitsPerPel;
-#if KOTOR1
-            nBestRefresh = devMode.m_displayFrequency;
-#else
-            nBestRefresh = 60;
-#endif
         }
-
-    next:
-        __builtin_memset(&devMode, 0, sizeof(devMode));
+        memset(&devMode, 0, sizeof(devMode));
         devMode.m_size = sizeof(devMode);
-        if (EnumDisplaySettingsA(0, nMode++, &devMode) == 0)
-            break;
+        nMode++;
     }
     return nBestMode;
 }

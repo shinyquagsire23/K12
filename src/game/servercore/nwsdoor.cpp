@@ -102,36 +102,30 @@ void CSWSDoor::EventHandler(unsigned int nEventType, unsigned long long nCallerI
     int i;
     if (nEventType == static_cast<unsigned int>(CServerAIMaster::EVENT_FEEDBACK_MESSAGE)) {
         CSWCCMessageData* pMsg = static_cast<CSWCCMessageData*>(pData);
-        if (pMsg == 0) return;
-        CSWSCreature* pCreature =
-            g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(nCallerId);
-        // A switch rather than an if/else chain, since the second case shares the default's block.
-        switch (pMsg->m_nType) {
-        case CSWCCMessageData::MESSAGE_TYPE_SAVING_THROW:
-            if (pCreature != 0) {
-                pCreature->BroadcastSavingThrowData(pMsg);
-            }
-            break;
-        case CSWCCMessageData::MESSAGE_TYPE_FEEDBACK_TO_CALLER:
-            if (pCreature != 0) {
-                // The message is handed to the creature and not destroyed on this path.
+        if (pMsg != 0) {
+            CSWSCreature* pCreature =
+                g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(nCallerId);
+            if (pMsg->m_nType == CSWCCMessageData::MESSAGE_TYPE_SAVING_THROW) {
+                if (pCreature != 0) {
+                    pCreature->BroadcastSavingThrowData(pMsg);
+                }
+                delete pMsg;
+            } else if (pMsg->m_nType == CSWCCMessageData::MESSAGE_TYPE_FEEDBACK_TO_CALLER) {
+                if (pCreature != 0) {
+                    pCreature->SendFeedbackMessage(static_cast<unsigned short>(pMsg->GetInteger(0)), pMsg);
+                } else {
+                    delete pMsg;
+                }
+            } else if (pCreature != 0) {
                 pCreature->SendFeedbackMessage(static_cast<unsigned short>(pMsg->GetInteger(0)), pMsg);
-                return;
+            } else {
+                delete pMsg;
             }
-            break;
-        default:
-            if (pCreature != 0) {
-                pCreature->SendFeedbackMessage(static_cast<unsigned short>(pMsg->GetInteger(0)), pMsg);
-                return;
-            }
-            break;
         }
-        pMsg->~CSWCCMessageData();
-        operator delete(pMsg);
     } else if (nEventType == static_cast<unsigned int>(CServerAIMaster::EVENT_ON_MELEE_ATTACKED)) {
         CSWSItem* pWeapon = 0;
         CSWSCombatAttackData* pAttack = static_cast<CSWSCombatAttackData*>(pData);
-        CSWSCreature* pAttacker = 0;
+        CSWSCreature* pAttacker K2_UNSET;  // sic: read unset below when pData is null
         if (pAttack != 0) {
             CSWCCMessageData* pMsg = new CSWCCMessageData();
             pMsg->SetObjectID(0, nCallerId);
@@ -479,20 +473,22 @@ void CSWSDoor::EventHandler(unsigned int nEventType, unsigned long long nCallerI
             g_pVirtualMachine->RunScript(&m_scriptSlots[14], m_objectId, 1);
             if (m_bLocked != 0) {
                 // Suppress the "it's locked" nag when an open action for this door is already queued.
+                int bFound = 0;
                 CExoLinkedListNode* pNode = m_actionList.m_pInternal->m_pHead;
                 while (pNode != 0) {
                     CSWSObjectActionNode* pAction =
                         static_cast<CSWSObjectActionNode*>(m_actionList.GetAtPos(pNode));
                     if (pAction != 0 && pAction->m_nActionId == AIACTION_OPEN_DOOR &&
                         pAction->m_args.m_attackTargetId == m_objectId) {
-                        goto signal_done;
+                        bFound = 1;
+                        break;
                     }
                     m_actionList.GetNext(pNode);
                 }
 #if KOTOR1  // K1: no event-integer gate on the feedback
-                {
+                if (bFound == 0) {
 #else
-                if (pEvent->GetInteger(0) == 0) {
+                if (bFound == 0 && pEvent->GetInteger(0) == 0) {
 #endif
                     CSWSCreature* pCreature =
                         g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(nCallerId);
@@ -508,7 +504,6 @@ void CSWSDoor::EventHandler(unsigned int nEventType, unsigned long long nCallerI
         default:
             break;
         }
-    signal_done:
         delete pEvent;
     } else if (nEventType == static_cast<unsigned int>(CServerAIMaster::EVENT_TIMED_EVENT)) {
         if (pData != 0) {
@@ -736,21 +731,18 @@ void CSWSDoor::MoveToNextOpenState() {
 }
 
 CSWSObject* CSWSDoor::GetLinkedObject() {
-    if (static_cast<unsigned>(m_linkedToFlags - 1) >= 2) {
+    if (!GetIsLinked()) {
         return 0;
     }
-    CSWSObject* pDoor = static_cast<CSWSObject*>(g_pAppManager->m_pServerExoApp->GetDoorByGameObjectID(m_cachedLinkedObjectId));
-    if (pDoor != 0) {
-        return pDoor;
+    CSWSObject* pLinked = static_cast<CSWSObject*>(g_pAppManager->m_pServerExoApp->GetDoorByGameObjectID(m_cachedLinkedObjectId));
+    if (pLinked == 0) {
+        m_cachedLinkedObjectId = g_pAppManager->m_pServerExoApp->GetModule()->FindObjectByTagOrdinal(m_linkedTo, 0);
+        CGameObject* pObject = static_cast<CGameObject*>(g_pAppManager->m_pServerExoApp->GetGameObject(m_cachedLinkedObjectId));
+        if (pObject != 0) {
+            pLinked = pObject->AsSWSObject();
+        }
     }
-    CSWSModule* pModule = g_pAppManager->m_pServerExoApp->GetModule();
-    unsigned long long objectId = pModule->FindObjectByTagOrdinal(m_linkedTo, 0);
-    m_cachedLinkedObjectId = objectId;
-    CGameObject* pObject = static_cast<CGameObject*>(g_pAppManager->m_pServerExoApp->GetGameObject(objectId));
-    if (pObject == 0) {
-        return 0;
-    }
-    return pObject->AsSWSObject();
+    return pLinked;
 }
 
 // One Vector serves as both the raw facing and the result.
@@ -801,24 +793,31 @@ unsigned int CSWSDoor::GetMeshBoundingBox(Vector p1, Vector p2, Vector& outMin, 
         result &= m_meshVariants[state]->GetMeshBoundingBox(localMin, localMax);
         if (nRenderDoorBBox != 0) {
             switch (state) {
-            case 0:
-                GetActionPoint(SERVER_ANIMATION_CLOSED, 0);
-                GetActionPoint(SERVER_ANIMATION_CLOSED, 1);
+            case 0: {
+                Vector vFirst = GetActionPoint(SERVER_ANIMATION_CLOSED, 0);
+                Vector vSecond = GetActionPoint(SERVER_ANIMATION_CLOSED, 1);
                 nRenderDoorBBox = 2;
                 m_meshVariants[state]->RenderMesh(0, DEBUG_COLOR_RED, DEBUG_COLOR_GREEN);
                 break;
-            case 1:
-                GetActionPoint(SERVER_ANIMATION_DOOR_OPEN1, 0);
-                GetActionPoint(SERVER_ANIMATION_DOOR_OPEN1, 1);
+            }
+            case 1: {
+                Vector vFirst = GetActionPoint(SERVER_ANIMATION_DOOR_OPEN1, 0);
+                vFirst.z += 0.2f;
+                Vector vSecond = GetActionPoint(SERVER_ANIMATION_DOOR_OPEN1, 1);
                 nRenderDoorBBox = 3;
+                vSecond.z += 0.2f;
                 m_meshVariants[state]->RenderMesh(0, DEBUG_COLOR_RED, DEBUG_COLOR_GREEN);
                 break;
-            case 2:
-                GetActionPoint(SERVER_ANIMATION_DOOR_OPEN2, 0);
-                GetActionPoint(SERVER_ANIMATION_DOOR_OPEN2, 1);
+            }
+            case 2: {
+                Vector vFirst = GetActionPoint(SERVER_ANIMATION_DOOR_OPEN2, 0);
+                vFirst.z += 0.4f;
+                Vector vSecond = GetActionPoint(SERVER_ANIMATION_DOOR_OPEN2, 1);
                 nRenderDoorBBox = 4;
+                vSecond.z += 0.4f;
                 m_meshVariants[state]->RenderMesh(0, DEBUG_COLOR_RED, DEBUG_COLOR_GREEN);
                 break;
+            }
             }
         }
         if (state == CSWDoorSurfaceMesh::DOOR_STATE_CLOSED) {
@@ -854,45 +853,35 @@ int CSWSDoor::LoadFromTemplate(const CResRef& resRef) {
 
 Vector CSWSDoor::GetNearestActionPoint(const Vector& pos, int stateOverride) {
     Vector result;
-    int curState = m_nAnimation;
+    float chosenDist = 1000.0f;
+    int state = m_nAnimation;
     CSWSArea* pArea = static_cast<CSWSArea*>(GetArea());
-    int state = (stateOverride == 0) ? curState : SERVER_ANIMATION_CLOSED;
+    if (stateOverride) {
+        state = SERVER_ANIMATION_CLOSED;
+    }
 
     Vector candA = GetActionPoint(state, 0);
     Vector candB = GetActionPoint(state, 1);
 
-    float distSqB = (pos.x - candB.x) * (pos.x - candB.x)
-                   + (pos.y - candB.y) * (pos.y - candB.y)
-                   + (pos.z - candB.z) * (pos.z - candB.z);
-
+    float distSqA = dot(pos - candA, pos - candA);
+    float distSqB = dot(pos - candB, pos - candB);
     // Neither point walkable leaves the zero vector.
-    float chosenDist;
-    float distSqA = (pos.x - candA.x) * (pos.x - candA.x)
-                   + (pos.y - candA.y) * (pos.y - candA.y)
-                   + (pos.z - candA.z) * (pos.z - candA.z);
-    if (pArea != 0 && distSqA < distSqB && pArea->PositionWalkable(candA)) {
-        result = candA;
+    if (distSqA < distSqB && pArea != 0 && pArea->PositionWalkable(candA)) {
         chosenDist = distSqA;
+        result = candA;
     } else if (pArea != 0 && pArea->PositionWalkable(candB)) {
-        result = candB;
         chosenDist = distSqB;
-    } else {
-        chosenDist = 1000.0f;
+        result = candB;
     }
 
     if (state != SERVER_ANIMATION_CLOSED) {
         Vector candC = GetActionPoint(SERVER_ANIMATION_CLOSED, 0);
         Vector candD = GetActionPoint(SERVER_ANIMATION_CLOSED, 1);
-
-        float distSqC = (pos.x - candC.x) * (pos.x - candC.x)
-                       + (pos.y - candC.y) * (pos.y - candC.y)
-                       + (pos.z - candC.z) * (pos.z - candC.z);
-        float distSqD = (pos.x - candD.x) * (pos.x - candD.x)
-                       + (pos.y - candD.y) * (pos.y - candD.y)
-                       + (pos.z - candD.z) * (pos.z - candD.z);
-        if (pArea != 0 && distSqC < chosenDist && pArea->PositionWalkable(candC)) {
+        float distSqC = dot(pos - candC, pos - candC);
+        float distSqD = dot(pos - candD, pos - candD);
+        if (distSqC < chosenDist && pArea != 0 && pArea->PositionWalkable(candC)) {
             result = candC;
-        } else if (pArea != 0 && distSqD < chosenDist && pArea->PositionWalkable(candD)) {
+        } else if (distSqD < chosenDist && pArea != 0 && pArea->PositionWalkable(candD)) {
             result = candD;
         }
     }
@@ -965,17 +954,19 @@ int CSWSDoor::LoadDoor(CResGFF* pGFF, CResStruct* pStruct, int bClampCurrentHP)
 
     short nCurrentHP = pGFF->ReadFieldSHORT(pStruct, const_cast<char*>("CurrentHP"), bSuccess,
                                              GetCurrentHitPoints(0));
-    if (bClampCurrentHP && nCurrentHP > static_cast<short>(m_hitPoints))
-        SetCurrentHitPoints(static_cast<short>(m_hitPoints));
+    if (bClampCurrentHP && nCurrentHP > CSWSObject::GetMaxHitPoints(0))
+        SetCurrentHitPoints(CSWSObject::GetMaxHitPoints(0));
     else
         SetCurrentHitPoints(nCurrentHP);
 
-    unsigned char bPlot = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("Invulnerable"), bSuccess, static_cast<unsigned char>(m_bPlot));
+    int bPlot = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("Invulnerable"), bSuccess, static_cast<unsigned char>(m_bPlot));
     if (bSuccess == 0)
         bPlot = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("Plot"), bSuccess, static_cast<unsigned char>(m_bPlot));
-    unsigned char bStatic = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("Static"), bSuccess, 0);
+    int bStatic = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("Static"), bSuccess, 0);
+    if (bStatic)
+        bPlot = 1;
     m_bStatic = bStatic;
-    m_bPlot = bStatic ? 1 : bPlot;
+    m_bPlot = bPlot;
 
 #if !KOTOR1  // K1: no NotBlastable
     m_bNotBlastable = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("NotBlastable"), bSuccess, static_cast<unsigned char>(m_bNotBlastable));
@@ -1007,9 +998,10 @@ int CSWSDoor::LoadDoor(CResGFF* pGFF, CResStruct* pStruct, int bClampCurrentHP)
         else
             SetPortraitId(PORTRAIT_ID_DOOR_DEFAULT);
     } else {
-    // Two calls, not a ternary argument, because the outer else's own SetPortraitId call is the
-    // third arm.
-        SetPortraitId(nPortraitId == 0 ? PORTRAIT_ID_DOOR_DEFAULT : nPortraitId);
+        if (nPortraitId != 0)
+            SetPortraitId(nPortraitId);
+        else
+            SetPortraitId(PORTRAIT_ID_DOOR_DEFAULT);
     }
     m_hardness = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("Hardness"), bSuccess, 0);
     m_firstName = pGFF->ReadFieldCExoLocString(pStruct, const_cast<char*>("LocName"), bSuccess, CExoLocString());
@@ -1325,36 +1317,39 @@ void CSWSDoor::AddToArea(CSWSArea* pArea, float x, float y, float z, int n) {
 // same algorithm CSWSEncounter::GetInActivateArea runs over its activation polygon, with the same
 // edge walk and on-the-ray vertex special case. Returns the parity of the crossing count.
 int CSWSDoor::InDoor(Vector point) {
-    float px = point.x;
-    float py = point.y;
     int count = 0;
     for (int i = 0; i < m_nMeshOutlinePoints; i++) {
             int j = (i == m_nMeshOutlinePoints - 1) ? 0 : i + 1;
             float nextX = m_meshOutline[j].x;
             float curX = m_meshOutline[i].x;
             if (nextX != curX) {
-                float curY = m_meshOutline[i].y;
                 float nextY = m_meshOutline[j].y;
-                float dx = nextX - curX;
+                float curY = m_meshOutline[i].y;
                 float dy = nextY - curY;
+                float dx = nextX - curX;
                 float slope = dy / dx;
-                float curMinusPx = curX - px;
-                float yInt = curY - slope * curMinusPx;
-                if (yInt > py) {
-                    bool inside;
+                float yInt = curY - slope * (curX - point.x);
+                if (yInt > point.y) {
                     if (__builtin_fabsf(dy) > __builtin_fabsf(dx)) {
-                        if (nextY > curY) inside = (yInt >= curY) & (yInt < nextY);
-                        else inside = (curY > nextY) && (yInt > nextY) && (yInt <= curY);
+                        if (nextY > curY) {
+                            if (yInt >= curY && yInt < nextY)
+                                count++;
+                        } else if (curY > nextY && yInt > nextY && yInt <= curY) {
+                            count++;
+                        }
                     } else {
-                        if (nextX > curX) inside = (px >= curX) && (px < nextX);
-                        else inside = (curX > nextX) && (px > nextX) && (px <= curX);
+                        if (nextX > curX) {
+                            if (point.x >= curX && point.x < nextX)
+                                count++;
+                        } else if (curX > nextX && point.x > nextX && point.x <= curX) {
+                            count++;
+                        }
                     }
-                    count += inside;
                 }
             }
-            if (nextX == px) {
-                if (m_meshOutline[j].y > py) count++;
-                else if (m_meshOutline[i].y >= py) count++;
+            if (nextX == point.x) {
+                if (m_meshOutline[j].y > point.y) count++;
+                else if (m_meshOutline[i].y >= point.y) count++;
             }
     }
     return (count % 2) == 1;

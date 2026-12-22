@@ -226,7 +226,7 @@ public:
     Vector         m_vMovingOrientation;
     Vector         m_vStationaryOrientation;
     Vector         m_desiredPosition;
-    int            m_desiredPositionTimer;
+    unsigned int   m_desiredPositionTimer;
     unsigned short m_wayPointCount;
     unsigned char  m_commandTag;
     unsigned char  m_appliedCommandTag;
@@ -461,7 +461,7 @@ public:
     void PlayFootstep();
     void SetDesiredOrientationForLock();
     void SetCombatState(int bCombat);
-    int  GetSpellLikeAbilityUsesLeft(unsigned int spellId, unsigned char nClass);
+    unsigned char GetSpellLikeAbilityUsesLeft(unsigned int spellId, unsigned char nClass);
     char GetMenuPoint(Vector& vOut);
     unsigned char CanDualWield(CSWCItem* pItem);
     void ActionMenuSetMine(unsigned int itemId, CSWCCreature* pTarget);
@@ -513,7 +513,7 @@ public:
                           unsigned char a, unsigned char b, unsigned char c, int d);
     int  GetRelativeWeaponSize(CSWCItem* pItem);
     void PerformCombatFeat(unsigned short nFeat, CSWCCreature* pTarget);
-    void ResolveAttackIndex(unsigned short anim, int a, int exclude);
+    int ResolveAttackIndex(unsigned short anim, int a, int exclude);
     void SetSpecialWalkAnimation(unsigned char a);
     int  GetLastInstant(unsigned int nInstant);
     void SetLastInstant(unsigned int nInstant, int value);

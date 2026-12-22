@@ -72,7 +72,6 @@ public:
         unsigned char m_nClass;
         unsigned char m_nGender;
         unsigned char m_nSoundSet;
-        char _pad03[5];
         uint64_t m_nStrRef;
     };
 

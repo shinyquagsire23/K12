@@ -205,8 +205,8 @@ int CResBmp::OnResourceServiced()
             m_nStride++;
         break;
     case 24:
-        m_pColorTable = 0;
         m_nColorCount = -1;
+        m_pColorTable = 0;
         m_pImageData = pData + reinterpret_cast<BitmapFileHeader*>(pData)->m_bfOffBits;
         m_nStride = (pInfoHeader->m_biWidth * 3) / 4;
         if ((pInfoHeader->m_biWidth * 3) % 4)

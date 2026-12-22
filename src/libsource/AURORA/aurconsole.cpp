@@ -143,23 +143,31 @@ char* FuncInterp(char* pszExpr) {
     }
     returnvalue[0] = 0;
     __strcpy_chk(szLine, pszExpr, sizeof(szLine));
-    if (szLine[0] == '"') szLine[0] = ' ';
-    for (char* p = szLine; *p != 0; p++) {
+    char* p = szLine;
+    if (szLine[0] == '"') {
+        while (*p != 0) {
+            if (*p == '"') {
+                *p = ' ';
+                break;
+            }
+            p++;
+        }
+    }
+    for (p = szLine; *p != 0; p++) {
         if (*p == '"') {
             while (*++p != 0 && *p != '"') {
             }
         } else if (*p == '[') {
-            char* pEnd = p + 1;
+            char* pEnd = p;
             int nDepth = 1;
-            while (*pEnd != 0) {
+            while (nDepth != 0) {
+                pEnd++;
+                if (*pEnd == 0) {
+                    strcpy(reinterpret_cast<char*>(returnvalue), "missing ']'");
+                    return reinterpret_cast<char*>(returnvalue);
+                }
                 if (*pEnd == '[') nDepth++;
                 if (*pEnd == ']') nDepth--;
-                if (nDepth == 0) break;
-                pEnd++;
-            }
-            if (nDepth != 0) {
-                strcpy(reinterpret_cast<char*>(returnvalue), "missing ']'");
-                return reinterpret_cast<char*>(returnvalue);
             }
             *pEnd = 0;
             *p++ = 0;
@@ -173,26 +181,16 @@ char* FuncInterp(char* pszExpr) {
     }
     unsigned char* pszIn = reinterpret_cast<unsigned char*>(szLine);
     while (*pszIn == ' ' || *pszIn == '\t') pszIn++;
-    uint64_t i = 0;
-    for (;;) {
-        switch (pszIn[i]) {
-        case 0:
-        case ' ':
-        case '=':
-            goto done;
-        default:
+    int i;
+    for (i = 0; *pszIn != 0 && *pszIn != ' ' && *pszIn != '='; pszIn++) {
 #ifdef K2_FIX_ENGINE_BUGS
-            if (i == sizeof(szName) - 1)   // a longer name is cut; the rest is argument text
-                goto done;
-#endif
-            szName[i] = static_cast<char>(pszIn[i]);
-            i++;
+        if (i == static_cast<int>(sizeof(szName)) - 1)   // a longer name is cut; the rest is argument text
             break;
-        }
+#endif
+        szName[i++] = static_cast<char>(*pszIn);
     }
-done:
-    szName[static_cast<unsigned int>(i)] = 0;
-    char* pszArgs = reinterpret_cast<char*>(pszIn) + i;
+    szName[i] = 0;
+    char* pszArgs = reinterpret_cast<char*>(pszIn);
     while (*pszArgs == '=' || *pszArgs == ' ') pszArgs++;
     funcholder<void (*)()>* pHolder = FindConCallBack(szName);
     if (pHolder) {
@@ -319,9 +317,7 @@ void DeleteFunc(char* pszName) {
 // The scan runs backward, so each removal's tail shift is free.
 int DeleteFuncWithPrefix(char* pszPrefix) {
     int nDeleted = 0;
-    int i = ConsoleFuncs_num;
-    while (i) {
-        i--;
+    for (int i = ConsoleFuncs_num; i--; ) {
 #if KOTOR1  // K1 reads the entry once, before the compare
         ConsoleFunc* pFunc = ConsoleFuncs[i];
         if (strncmp(reinterpret_cast<char*>(pFunc), pszPrefix, strlen(pszPrefix)) == 0) {
@@ -351,11 +347,11 @@ void HistoryOff() {
 OpenResource::OpenResource(int nSize) {
     m_pFile = 0;
     m_nLine = -1;
-    m_pHandle = 0;
-    m_nLength = 0;
     m_nSize = nSize > 8192 ? nSize : 8192;
     m_pData = 0;
     m_pCursor = 0;
+    m_nLength = 0;
+    m_pHandle = 0;
 }
 
 OpenResource::~OpenResource() {
@@ -624,23 +620,35 @@ char* AurResGetNextLine(void* pResource) {
     return getnextline_res(pRes);
 }
 
+// Wraps a packaged resource from the host in an OpenResource and publishes it.
+static OpenResource* GetOpenResource(char* pszName, char* pszExt, int* pnSize) {
+    int nSize;
+    unsigned char* pHandle = AurGetResource(pszName, pszExt, &nSize);
+    if (pHandle == 0) {
+        return 0;
+    }
+    OpenResource* pRes = new OpenResource(8192);
+    pRes->m_pHandle = pHandle;
+    pRes->m_pCursor = reinterpret_cast<char*>(pHandle);
+    if (nSize >= 0) {
+        pRes->m_nLength = nSize;
+    } else {
+        pRes->m_nLength = -1 - nSize;
+    }
+    if (pnSize != 0) {
+        *pnSize = nSize;
+    }
+    Resources.Add(pRes);
+    return pRes;
+}
+
 // Opens a resource for `dofile` by two paths. It asks the host for a packaged resource first and
 // falls back to a real file when the host has none, or is not installed.
-// EFFECTIVE (K1): the first inlined Resources.Add peels four grow-copy trips in the image, three in ours.
 OpenResource* AurResGet(char* pszName, char* pszExt, int* pnSize, bool bNoFile) {
     if (!pszExt) pszExt = const_cast<char*>("");
     if (AurGetResource) {
-        int nSize;
-        unsigned char* pHandle = AurGetResource(pszName, pszExt, &nSize);
-        if (pHandle) {
-            OpenResource* pRes = new OpenResource(8192);
-            pRes->m_pCursor = reinterpret_cast<char*>(pHandle);
-            pRes->m_nLength = nSize < 0 ? ~nSize : nSize;
-            pRes->m_pHandle = pHandle;
-            if (pnSize) *pnSize = nSize;
-            Resources.Add(pRes);
-            return pRes;
-        }
+        OpenResource* pRes = GetOpenResource(pszName, pszExt, pnSize);
+        if (pRes) return pRes;
         if (bNoFile) return 0;
     }
 
@@ -674,10 +682,9 @@ OpenResource* AurResGet(SDL_RWops* pFile) {
 // m_nSize gets the 500000-byte file-resource ceiling.
 OpenResource* AurResGet(FILE* pFile) {
 #endif
-    OpenResource* pRes = new OpenResource(8192);
+    OpenResource* pRes = new OpenResource(500000);
     pRes->m_pFile = pFile;
     pRes->m_nLine = 0;
-    pRes->m_nSize = 500000;
     Resources.Add(pRes);
     return pRes;
 }
@@ -719,7 +726,11 @@ char* dofile(char* pszName) {
             continue;
 
         char* p = pLine + strlen(pLine) - 1;
+#if defined(__arm__)  // ARCH SPLIT (audit later): the armv7 image compares the pointers as signed ints
+        while (reinterpret_cast<intptr_t>(p) >= reinterpret_cast<intptr_t>(pLine)) {
+#else
         while (p >= pLine) {
+#endif
             if (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')
                 *p-- = 0;
             else
@@ -815,10 +826,10 @@ char* converttobinary(char* pszArgs) {
 
     IODispatcher::GetRef();
     WIN32_FIND_DATAA findData = {};
-    char szFile[260];
     void* hFind = FindFirstFileA(pszFirst, &findData);
     if (hFind != INVALID_HANDLE_VALUE) {
         for (;;) {
+            char szFile[260];
             FormatReturnValue(szFile, 260, "%s", findData.cFileName);
             szFile[__strlen_chk(szFile, 260) - 4] = 0;
             spawn(szFile);

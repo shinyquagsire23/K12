@@ -68,81 +68,27 @@ int CSWCollisionMesh::LoadMeshBinary(CResBWM* pRes)
 {
     m_bBinaryBacked = 1;
 
-    Vector vecA;
-    if (pRes->m_pParsed == 0) {
-        m_bTransformBaked = 0;
-        vecA = Vector{0.0f, 0.0f, 0.0f};
-    } else {
-        CResBWMHeader* pHeader = static_cast<CResBWMHeader*>(pRes->m_pParsed);
-        m_bTransformBaked = pHeader->meshType;
-        vecA = pHeader->vecA;
-    }
-    m_headerVec[0] = vecA;
-
-    Vector vecB;
-    if (pRes->m_pParsed != 0) {
-        vecB = static_cast<CResBWMHeader*>(pRes->m_pParsed)->vecB;
-    } else {
-        vecB = Vector{0.0f, 0.0f, 0.0f};
-    }
-    m_headerVec[1] = vecB;
-
-    Vector localOrigin;
-    if (pRes->m_pParsed == 0) {
-        m_nVertexCount = 0;
-        localOrigin = Vector{0.0f, 0.0f, 0.0f};
-    } else {
-        CResBWMHeader* pHeader = static_cast<CResBWMHeader*>(pRes->m_pParsed);
-        m_nVertexCount = pHeader->nVertexCount;
-        localOrigin = pHeader->localOrigin;
-    }
-    m_localOrigin = localOrigin;
-
+    m_bTransformBaked = pRes->m_pParsed == 0 ? 0 : static_cast<CResBWMHeader*>(pRes->m_pParsed)->meshType;
+    m_headerVec[0] = pRes->m_pParsed == 0 ? Vector{0.0f, 0.0f, 0.0f} : static_cast<CResBWMHeader*>(pRes->m_pParsed)->vecA;
+    m_headerVec[1] = pRes->m_pParsed ? static_cast<CResBWMHeader*>(pRes->m_pParsed)->vecB : Vector{0.0f, 0.0f, 0.0f};
+    m_nVertexCount = pRes->m_pParsed == 0 ? 0 : static_cast<CResBWMHeader*>(pRes->m_pParsed)->nVertexCount;
+    m_localOrigin = pRes->m_pParsed == 0 ? Vector{0.0f, 0.0f, 0.0f} : static_cast<CResBWMHeader*>(pRes->m_pParsed)->localOrigin;
 #if KOTOR1
-    if (pRes->m_pParsed != 0) {
-        CResBWMHeader* pHeader = static_cast<CResBWMHeader*>(pRes->m_pParsed);
-        char* pData = static_cast<char*>(pRes->m_pBWMData);
-        m_paVertices.m_p = reinterpret_cast<Vector*>(pData + pHeader->offVertices);
-        m_nTriangleCount = pHeader->nTriangleCount;
-        m_nWalkableTriangleCount = pHeader->nAdjacencyCount;
-        m_paTriVertIndices.m_p = reinterpret_cast<int*>(pData + pHeader->offTriVertIndices);
-        m_paTriMaterials.m_p = reinterpret_cast<int*>(pData + pHeader->offTriMaterials);
-        m_paTriNormals.m_p = reinterpret_cast<Vector*>(pData + pHeader->offTriNormals);
-    } else {
-        m_paVertices.m_p = 0;
-        m_paTriMaterials.m_p = 0;
-        m_paTriNormals.m_p = 0;
-        m_nWalkableTriangleCount = 0;
-        m_nTriangleCount = 0;
-        m_paTriVertIndices.m_p = 0;
-    }
-    if (pRes->m_pParsed != 0)
-        m_paTriPlaneD.m_p = reinterpret_cast<float*>(static_cast<char*>(pRes->m_pBWMData) + static_cast<CResBWMHeader*>(pRes->m_pParsed)->offTriPlaneD);
-    else
-        m_paTriPlaneD.m_p = 0;
+    m_paVertices.m_p = pRes->m_pParsed ? reinterpret_cast<Vector*>(static_cast<char*>(pRes->m_pBWMData) + pRes->m_pParsed->offVertices) : 0;
+    m_nTriangleCount = pRes->m_pParsed ? pRes->m_pParsed->nTriangleCount : 0;
+    m_nWalkableTriangleCount = pRes->m_pParsed ? pRes->m_pParsed->nAdjacencyCount : 0;
+    m_paTriVertIndices.m_p = pRes->m_pParsed ? reinterpret_cast<int*>(static_cast<char*>(pRes->m_pBWMData) + pRes->m_pParsed->offTriVertIndices) : 0;
+    m_paTriMaterials.m_p = pRes->m_pParsed ? reinterpret_cast<int*>(static_cast<char*>(pRes->m_pBWMData) + pRes->m_pParsed->offTriMaterials) : 0;
+    m_paTriNormals.m_p = pRes->m_pParsed ? reinterpret_cast<Vector*>(static_cast<char*>(pRes->m_pBWMData) + pRes->m_pParsed->offTriNormals) : 0;
+    m_paTriPlaneD.m_p = pRes->m_pParsed ? reinterpret_cast<float*>(static_cast<char*>(pRes->m_pBWMData) + pRes->m_pParsed->offTriPlaneD) : 0;
 #else
-    if (pRes->m_pParsed != 0) {
-        CResBWMHeader* pHeader = static_cast<CResBWMHeader*>(pRes->m_pParsed);
-        char* pData = static_cast<char*>(pRes->m_pBWMData);
-        m_paVertices = reinterpret_cast<Vector*>(pData + pHeader->offVertices);
-        m_nTriangleCount = pHeader->nTriangleCount;
-        unsigned int offTriVertIndices = pHeader->offTriVertIndices;
-        int nAdjacencyCount = pHeader->nAdjacencyCount;
-        m_paTriVertIndices = reinterpret_cast<int*>(pData + offTriVertIndices);
-        m_nWalkableTriangleCount = nAdjacencyCount;
-        m_paTriMaterials = reinterpret_cast<int*>(pData + pHeader->offTriMaterials);
-        m_paTriNormals = reinterpret_cast<Vector*>(pData + pHeader->offTriNormals);
-    } else {
-        m_paVertices = 0;
-        m_nTriangleCount = 0;
-        m_nWalkableTriangleCount = 0;
-        m_paTriMaterials = 0;
-        m_paTriNormals = 0;
-        m_paTriVertIndices = 0;
-    }
-    m_paTriPlaneD = (pRes->m_pParsed != 0)
-        ? reinterpret_cast<float*>(static_cast<char*>(pRes->m_pBWMData) + static_cast<CResBWMHeader*>(pRes->m_pParsed)->offTriPlaneD)
-        : 0;
+    m_paVertices = pRes->m_pParsed ? reinterpret_cast<Vector*>(static_cast<char*>(pRes->m_pBWMData) + static_cast<CResBWMHeader*>(pRes->m_pParsed)->offVertices) : 0;
+    m_nTriangleCount = pRes->m_pParsed ? static_cast<CResBWMHeader*>(pRes->m_pParsed)->nTriangleCount : 0;
+    m_nWalkableTriangleCount = pRes->m_pParsed ? static_cast<CResBWMHeader*>(pRes->m_pParsed)->nAdjacencyCount : 0;
+    m_paTriVertIndices = pRes->m_pParsed ? reinterpret_cast<int*>(static_cast<char*>(pRes->m_pBWMData) + static_cast<CResBWMHeader*>(pRes->m_pParsed)->offTriVertIndices) : 0;
+    m_paTriMaterials = pRes->m_pParsed ? reinterpret_cast<int*>(static_cast<char*>(pRes->m_pBWMData) + static_cast<CResBWMHeader*>(pRes->m_pParsed)->offTriMaterials) : 0;
+    m_paTriNormals = pRes->m_pParsed ? reinterpret_cast<Vector*>(static_cast<char*>(pRes->m_pBWMData) + static_cast<CResBWMHeader*>(pRes->m_pParsed)->offTriNormals) : 0;
+    m_paTriPlaneD = pRes->m_pParsed ? reinterpret_cast<float*>(static_cast<char*>(pRes->m_pBWMData) + static_cast<CResBWMHeader*>(pRes->m_pParsed)->offTriPlaneD) : 0;
 #endif
     return 1;
 }
@@ -372,17 +318,13 @@ int CSWCollisionMesh::LoadMeshString(unsigned char** ppData, unsigned int* pRema
 {
     if (*pRemaining == 0)
         return 0;
-    unsigned int i = 0;
-    unsigned int j;
 #if KOTOR1
+    unsigned int j = static_cast<unsigned int>(-1);
     do {
-        j = i;
+        j++;
         out[j] = *(*ppData)++;
         --*pRemaining;
-        if (j == maxLen - 1) break;
-        if (out[j] == '\n' || out[j] == '\r') break;
-        i = j + 1;
-    } while (*pRemaining != 0);
+    } while (j < maxLen - 1 && out[j] != '\n' && out[j] != '\r' && *pRemaining != 0);
 #ifdef K2_FIX_ENGINE_BUGS
     if (out[j] == '\r' && *pRemaining != 0 && **ppData == '\n') {
         ++*ppData;
@@ -393,6 +335,8 @@ int CSWCollisionMesh::LoadMeshString(unsigned char** ppData, unsigned int* pRema
         ++*ppData;
 #endif
 #else
+    unsigned int i = 0;
+    unsigned int j;
     do {
         j = i;
         out[j] = *(*ppData)++;
@@ -469,28 +413,27 @@ int CSWCollisionMesh::GetMeshOutline(Vector& a, Vector& b, Vector& c, Vector& d)
 // Computes the world-space bounding box of the mesh; returns 0 when the mesh has no vertices.
 int CSWCollisionMesh::GetMeshBoundingBox(Vector& outMin, Vector& outMax)
 {
+    if (m_paVertices == 0)
+        return 0;
     int bSet = 0;
-    if (m_paVertices != 0 && m_nVertexCount >= 1) {
-        for (int i = 0; i < m_nVertexCount; i++) {
+    Vector v;
+    for (int i = 0; i < m_nVertexCount; i++) {
 #if KOTOR1
-            Vector v;
-            v = LocalToWorld(m_paVertices.Get(i));
+        v = LocalToWorld(m_paVertices.Get(i));
 #else
-            Vector v;
-            v = LocalToWorld(m_paVertices[i]);
+        v = LocalToWorld(m_paVertices[i]);
 #endif
-            if (bSet == 0) {
-                outMax = v;
-                outMin = v;
-                bSet = 1;
-            } else {
-                if (v.x > outMax.x) outMax.x = v.x;
-                if (v.x < outMin.x) outMin.x = v.x;
-                if (v.y > outMax.y) outMax.y = v.y;
-                if (v.y < outMin.y) outMin.y = v.y;
-                if (v.z > outMax.z) outMax.z = v.z;
-                if (v.z < outMin.z) outMin.z = v.z;
-            }
+        if (bSet == 0) {
+            outMax = v;
+            outMin = v;
+            bSet = 1;
+        } else {
+            if (v.x > outMax.x) outMax.x = v.x;
+            if (v.x < outMin.x) outMin.x = v.x;
+            if (v.y > outMax.y) outMax.y = v.y;
+            if (v.y < outMin.y) outMin.y = v.y;
+            if (v.z > outMax.z) outMax.z = v.z;
+            if (v.z < outMin.z) outMin.z = v.z;
         }
     }
     return bSet;
@@ -501,404 +444,383 @@ int CSWCollisionMesh::GetMeshBoundingBox(Vector& outMin, Vector& outMax)
 int CSWCollisionMesh::NoNonWalkPolys(const Vector& a, const Vector& b, float c, float d, float e,
                                      CWalkHitInfo* pInfo)
 {
-    int k;
-    int j;
-    int i;
-    Vector start = WorldToLocal(a);
-    Vector end = WorldToLocal(b);
-    if (!m_bTransformBaked) {
-        c = (c - m_translation.z) - m_localOrigin.z;
-        d = (d - m_translation.z) - m_localOrigin.z;
-    }
-    if (end.x == start.x && end.y == start.y)
+    Vector vLocalStart = WorldToLocal(a);
+    Vector vLocalEnd = WorldToLocal(b);
+    float fBottom;
+    float fTop;
+    Vector vMin, vMax;
+    if (m_bTransformBaked)
+        fBottom = c;
+    else
+        fBottom = c - m_translation.z - m_localOrigin.z;
+    if (m_bTransformBaked)
+        fTop = d;
+    else
+        fTop = d - m_translation.z - m_localOrigin.z;
+    if (vLocalEnd.x == vLocalStart.x && vLocalEnd.y == vLocalStart.y)
         return 1;
 
-    Vector quad[4] = {};
-    Vector seg = {end.x - start.x, end.y - start.y, 0.0f};
-    Vector hit = {};
-    float segLen = magnitude(seg);
-    Vector dir = normalize(seg);
+    Vector avCorridor[4];
+    Vector vIntersection;
+    Vector vMove(vLocalEnd.x - vLocalStart.x, vLocalEnd.y - vLocalStart.y, 0.0f);
+    float fLength = magnitude(vMove);
+    Vector vDirection;
+    vDirection = normalize(vMove);
+    Vector vSide(vDirection.y, -vDirection.x, 0.0f);
+    Vector vReach = vDirection * e;
+    Vector vOffset(-vReach.y, vReach.x, 0.0f);
+    avCorridor[0] = vLocalStart + vOffset;
+    Vector vReachEnd = vLocalEnd + vReach;
+    avCorridor[1] = vReachEnd + vOffset;
+    avCorridor[2] = vLocalEnd + vReach - vOffset;
+    avCorridor[3] = vLocalStart - vOffset;
+    float fWidth = e + e;
+    int nCorner;
+    if (vLocalEnd.x >= vLocalStart.x)
+        nCorner = (vLocalEnd.y < vLocalStart.y) ? 0 : 1;
+    else
+        nCorner = (vLocalEnd.y < vLocalStart.y) ? 3 : 2;
+    vMin.x = avCorridor[(nCorner + 3) % 4].x - 0.01f;
+    vMin.y = avCorridor[(nCorner + 2) % 4].y - 0.01f;
+    vMax.x = avCorridor[(nCorner + 1) % 4].x + 0.01f;
+    vMax.y = avCorridor[nCorner % 4].y + 0.01f;
+    avCorridor[1] = avCorridor[1] + normalize(avCorridor[0] - avCorridor[1]) * e;
+    avCorridor[2] = avCorridor[2] + normalize(avCorridor[3] - avCorridor[2]) * e;
 
-    float ex = end.x + dir.x * e;
-    float ey = end.y + dir.y * e;
-    float ez = end.z + dir.z * e;
-    quad[0] = Vector(start.x - dir.y * e, start.y + dir.x * e, start.z + 0.0f);
-    quad[1].x = ex - dir.y * e;
-    quad[1].y = dir.x * e + ey;
-    quad[1].z = ez + 0.0f;
-    quad[2].x = dir.y * e + ex;
-    quad[2].y = ey - dir.x * e;
-    quad[2].z = ez;
-    quad[3].x = start.x + dir.y * e;
-    quad[3].y = start.y - dir.x * e;
-    quad[3].z = start.z;
-
-    // The direction quadrant says which corners hold the swept region's bounds extremes. Both y
-    // tests are written as `end.y < start.y`, so a NaN y picks quadrant 1 on the +x side.
-    int idx = (end.x >= start.x) ? (!(end.y < start.y) ? 1 : 0)
-                                 : ((end.y < start.y) ? 3 : 2);
-    float minX = quad[(idx + 3) & 3].x - 0.01f;
-    float minY = quad[(idx + 2) & 3].y - 0.01f;
-    float maxX = quad[(idx + 1) & 3].x + 0.01f;
-    float maxY = quad[idx].y + 0.01f;
-
-    Vector n01 = normalize(Vector(quad[0].x - quad[1].x, quad[0].y - quad[1].y, quad[0].z - quad[1].z));
-    quad[1].x += n01.x * e;
-    quad[1].y += n01.y * e;
-    quad[1].z += n01.z * e;
-    Vector n32 = normalize(Vector(quad[3].x - quad[2].x, quad[3].y - quad[2].y, quad[3].z - quad[2].z));
-    quad[2] = quad[2] + (n32 * e);
-
-    Vector triVerts[3] = {};
-    Vector v0 = {};
-    Vector v1 = {};
-    Vector bestHit = {};
-    int hitIsVertex = 0;
-    int haveHit = 0;
-    int bestVert = 0;
-    int bestTri = 0;
-    float bestDist = 3.402823466e+38f; // FLT_MAX
-    unsigned int walkMask = GetWalkCheckMaterialMask();
-    for (i = m_nWalkableTriangleCount; i < m_nTriangleCount; i++) {
-        for (j = 0; j < 3; j++) {
-            int vi = m_paTriVertIndices[i * 3 + j];
-            if ((vi < 0) == 0) {
-#if KOTOR1
-                triVerts[j] = m_paVertices.Get(vi);
+    Vector avTriangle[3];
+    int abTestEdge[3];
+    int abOutside[3];
+    int bVertexHit = 0;
+    int bHit = 0;
+    Vector vClosestHit;
+    Vector vFirst;
+    Vector vSecond;
+    int nHitFace K2_UNSET;
+    int nHitEdge K2_UNSET;
+    float fClosest = 3.402823466e+38f;  // FLT_MAX
+    int nMaterialMask = GetWalkCheckMaterialMask();
+    for (int nFace = m_nWalkableTriangleCount; nFace < m_nTriangleCount; ++nFace)
+    {
+        int i;
+#if KOTOR1  // K1 indexes the face table by triangle
+        int (*pIndices)[3] = reinterpret_cast<int (*)[3]>(static_cast<int*>(m_paTriVertIndices));
 #else
-                triVerts[j].z = m_paVertices[vi].z;
-                triVerts[j].x = m_paVertices[vi].x;
-                triVerts[j].y = m_paVertices[vi].y;
+        int nIndex = nFace * 3;
 #endif
-            }
+        for (i = 0; i < 3; ++i)
+        {
+#if KOTOR1
+            int nVertex = pIndices[nFace][i];
+#else
+            int nVertex = m_paTriVertIndices[nIndex + i];
+#endif
+            if (nVertex >= 0)
+#if KOTOR1  // K1 reads the vertices through the aligned-array accessor
+                avTriangle[i] = m_paVertices.Get(nVertex);
+#else
+                avTriangle[i] = m_paVertices[nVertex];
+#endif
         }
-        if (c <= d &&
-            ((walkMask & (1 << m_paTriMaterials[i])) != 0) &&
-            (triVerts[0].z <= d || triVerts[1].z <= d || triVerts[2].z <= d) &&
-            (c <= triVerts[0].z || c <= triVerts[1].z || c <= triVerts[2].z) &&
-            (triVerts[0].x <= maxX || triVerts[1].x <= maxX || triVerts[2].x <= maxX) &&
-            (maxY >= triVerts[0].y || triVerts[1].y <= maxY || triVerts[2].y <= maxY) &&
-            (triVerts[0].x >= minX || minX <= triVerts[1].x || minX <= triVerts[2].x) &&
-            (triVerts[0].y >= minY || triVerts[1].y >= minY || minY <= triVerts[2].y)) {
-            int inside[3];
-            for (j = 0; j < 3; j++) {
-                v0 = triVerts[j];
-                float t = dir.x * (v0.x - quad[0].x) + dir.y * (v0.y - quad[0].y) +
-                          dir.z * (v0.z - quad[0].z);
-                int inRange;
-                if (t <= segLen && t >= 0.0f) {
-                    // Perpendicular distance from the segment, as a 2D cross written in 3D form.
-                    float perp = dir.y * (v0.x - quad[0].x) - dir.x * (v0.y - quad[0].y) +
-                                 (v0.z - quad[0].z) * 0.0f;
-                    inRange = (perp <= e + e && perp >= 0.0f);
-                } else {
-                    // past a segment end: inside only if within the far cap's radius
-                    float d2 = (v0.x - end.x) * (v0.x - end.x) +
-                               (v0.y - end.y) * (v0.y - end.y) +
-                               (v0.z - end.z) * (v0.z - end.z);
-                    inRange = (d2 <= e * e);
+        if (!(fBottom <= fTop) ||
+            !((1 << m_paTriMaterials[nFace]) & nMaterialMask) ||
+            !(avTriangle[0].z <= fTop || avTriangle[1].z <= fTop || avTriangle[2].z <= fTop) ||
+            !(avTriangle[0].z >= fBottom || avTriangle[1].z >= fBottom || avTriangle[2].z >= fBottom) ||
+            !(avTriangle[0].x <= vMax.x || avTriangle[1].x <= vMax.x || avTriangle[2].x <= vMax.x) ||
+            !(avTriangle[0].y <= vMax.y || avTriangle[1].y <= vMax.y || avTriangle[2].y <= vMax.y) ||
+            !(avTriangle[0].x >= vMin.x || avTriangle[1].x >= vMin.x || avTriangle[2].x >= vMin.x) ||
+            !(avTriangle[0].y >= vMin.y || avTriangle[1].y >= vMin.y || avTriangle[2].y >= vMin.y))
+            continue;
+
+        abTestEdge[0] = 1;
+        abTestEdge[1] = 1;
+        abTestEdge[2] = 1;
+        for (i = 0; i < 3; ++i)
+        {
+            vFirst = avTriangle[i];
+            Vector vDelta = vFirst - avCorridor[0];
+            if (!(dot(vDelta, vDirection) <= fLength && dot(vDelta, vDirection) >= 0.0f))
+            {
+                Vector vEndDelta = vFirst - vLocalEnd;
+                if (dot(vEndDelta, vEndDelta) <= e * e)
+                {
+                    abOutside[i] = 0;
                 }
-                if (!inRange) {
-                    inside[j] = 1;
+                else
+                {
+                    abOutside[i] = 1;
                     continue;
                 }
-                inside[j] = 0;
-                if (c <= v0.z && v0.z <= d) {
+                if (vFirst.z >= fBottom && vFirst.z <= fTop)
+                {
                     if (pInfo == 0)
                         return 0;
-                    float t2 = dir.x * (v0.x - start.x) + dir.y * (v0.y - start.y) +
-                               dir.z * (v0.z - start.z);
-                    if (t2 < bestDist) {
-                        haveHit = 1;
-                        hitIsVertex = 1;
-                        bestVert = j;
-                        bestTri = i;
-                        bestHit = v0;
-                        bestDist = t2;
+                    Vector vToFirst = vFirst - vLocalStart;
+                    float fDistance = dot(vToFirst, vDirection);
+                    if (fDistance < fClosest)
+                    {
+                        fClosest = fDistance;
+                        bHit = 1;
+                        bVertexHit = 1;
+                        vClosestHit = vFirst;
+                        nHitFace = nFace;
+                        nHitEdge = i;
                     }
                 }
             }
-            // an edge with both endpoints outside the swept region can't be hit
-            int flag = 1;
-            if (inside[0] == 0 && inside[1] == 0) flag = 0;
-            int edges[2] = {1, 1};
-            if (inside[1] == 0 && inside[2] == 0) edges[0] = 0;
-            if (inside[2] == 0 && inside[0] == 0) edges[1] = 0;
-            Vector* pv = triVerts;
-            // The counter is unsigned char on purpose, because with a wider type the modulus below
-            // is folded away entirely. See this function's heading.
-            for (unsigned char j = 0;; j++) {
-                v0 = *pv;
-                v1 = triVerts[(j + 1) % 3];
-                if (!(flag != 1)) {
-                    for (k = 0; k < 4; k++) {
-                        if (k == 1)
-                            continue;
-                        int r = IntersectLineSegments2d(v0, v1, quad[k], quad[(k + 1) % 4], hit);
-                        if (r == 1) {
-                            if (pInfo == 0)
-                                return 0;
-                            float t = dir.x * (hit.x - start.x) + dir.y * (hit.y - start.y) +
-                                      dir.z * (hit.z - start.z);
-                            if (t < bestDist) {
-                                bestDist = t;
-                                bestHit = hit;
-                                bestVert = j;
-                                bestTri = i;
-                                haveHit = 1;
-                                hitIsVertex = 0;
-                            }
-                        }
-                    }
-                    Vector v0f = {v0.x, v0.y, 0.0f};
-                    Vector v1f = {v1.x, v1.y, 0.0f};
-                    Vector circleC = {end.x, end.y, 0.0f};
-                    Vector c0 = {};
-                    Vector c1 = {};
-                    int nHits = IntersectCircle2d(circleC, e + 0.001f, v0f, v1f, c0, c1,
-                                                  pInfo != 0);
-                    if (pInfo == 0) {
-                        if (nHits > 0)
-                            return 0;
-                    } else {
-                        if (nHits == 2) {
-                            float t = dir.x * (c1.x - start.x) + dir.y * (c1.y - start.y) +
-                                      dir.z * (c1.z - start.z);
-                            if (t >= 0.0f && t < bestDist) {
-                                bestDist = t;
-                                bestHit = c1;
-                                bestVert = j;
-                                bestTri = i;
-                                haveHit = 1;
-                                hitIsVertex = 0;
-                            }
-                            t = dir.x * (c0.x - start.x) + dir.y * (c0.y - start.y) +
-                                dir.z * (c0.z - start.z);
-                            if (t >= 0.0f && t < bestDist) {
-                                bestDist = t;
-                                bestHit = c0;
-                                bestVert = j;
-                                bestTri = i;
-                                haveHit = 1;
-                                hitIsVertex = 0;
-                            }
-                        } else if (nHits == 1) {
-                            float t = dir.x * (c0.x - start.x) + dir.y * (c0.y - start.y) +
-                                      dir.z * (c0.z - start.z);
-                            if (t >= 0.0f && t < bestDist) {
-                                bestDist = t;
-                                bestHit = c0;
-                                bestVert = j;
-                                bestTri = i;
-                                haveHit = 1;
-                                hitIsVertex = 0;
-                            }
-                        }
-                    }
+            else
+            {
+                if (!(dot(vDelta, vSide) <= fWidth && dot(vDelta, vSide) >= 0.0f))
+                {
+                    abOutside[i] = 1;
+                    continue;
                 }
-                if (j == 2) {
-                    // Whether the start point is inside the projected triangle, as 3D cross products
-                    // against the up axis.
-                    if (((zaxis.y * (triVerts[0].z - start.z) -
-                          (triVerts[0].y - start.y) * zaxis.z) * (triVerts[1].x - triVerts[0].x) +
-                         ((triVerts[0].x - start.x) * zaxis.z -
-                          (triVerts[0].z - start.z) * zaxis.x) * (triVerts[1].y - triVerts[0].y) +
-                         ((triVerts[0].y - start.y) * zaxis.x -
-                          (triVerts[0].x - start.x) * zaxis.y) * (triVerts[1].z - triVerts[0].z) >= 0.0f) &&
-                        ((zaxis.y * (triVerts[1].z - start.z) -
-                          (triVerts[1].y - start.y) * zaxis.z) * (triVerts[2].x - triVerts[1].x) +
-                         ((triVerts[1].x - start.x) * zaxis.z -
-                          (triVerts[1].z - start.z) * zaxis.x) * (triVerts[2].y - triVerts[1].y) +
-                         ((triVerts[1].y - start.y) * zaxis.x -
-                          (triVerts[1].x - start.x) * zaxis.y) * (triVerts[2].z - triVerts[1].z) >= 0.0f) &&
-                        ((zaxis.y * (triVerts[2].z - start.z) -
-                          (triVerts[2].y - start.y) * zaxis.z) * (triVerts[0].x - triVerts[2].x) +
-                         ((triVerts[2].x - start.x) * zaxis.z -
-                          (triVerts[2].z - start.z) * zaxis.x) * (triVerts[0].y - triVerts[2].y) +
-                         ((triVerts[2].y - start.y) * zaxis.x -
-                          (triVerts[2].x - start.x) * zaxis.y) * (triVerts[0].z - triVerts[2].z) >= 0.0f)) {
-                        if (pInfo != 0) {
-                            pInfo->m_hitType = 2;
-                            pInfo->m_hitSubType = 3;
-                        }
+                abOutside[i] = 0;
+                if (vFirst.z >= fBottom && vFirst.z <= fTop)
+                {
+                    if (pInfo == 0)
                         return 0;
+                    Vector vToFirst = vFirst - vLocalStart;
+                    float fDistance = dot(vToFirst, vDirection);
+                    if (fDistance < fClosest)
+                    {
+                        fClosest = fDistance;
+                        bHit = 1;
+                        bVertexHit = 1;
+                        vClosestHit = vFirst;
+                        nHitFace = nFace;
+                        nHitEdge = i;
                     }
-                    break;
                 }
-                flag = edges[j];
-                pv++;
             }
         }
-    }
-    if (pInfo != 0 && haveHit == 1) {
-        for (j = 0; j < 3; j++) {
-            int vi = m_paTriVertIndices[bestTri * 3 + j];
-            if (vi >= 0) {
-#if KOTOR1
-                triVerts[j] = m_paVertices.Get(vi);
-#else
-                triVerts[j].z = m_paVertices[vi].z;
-                triVerts[j].x = m_paVertices[vi].x;
-                triVerts[j].y = m_paVertices[vi].y;
-#endif
+        // An edge with both ends inside the corridor cannot cross its outline.
+        if (!abOutside[0] && !abOutside[1])
+            abTestEdge[0] = 0;
+        if (!abOutside[1] && !abOutside[2])
+            abTestEdge[1] = 0;
+        if (!abOutside[2] && !abOutside[0])
+            abTestEdge[2] = 0;
+
+        for (i = 0; i < 3; ++i)
+        {
+            vFirst = avTriangle[i];
+            vSecond = avTriangle[(i + 1) % 3];
+            if (abTestEdge[i] == 1)
+            {
+                for (int j = 0; j < 4; ++j)
+                {
+                    if (j == 1)
+                        continue;
+                    if (IntersectLineSegments2d(vFirst, vSecond, avCorridor[j], avCorridor[(j + 1) % 4],
+                                                vIntersection) == 1)
+                    {
+                        if (pInfo == 0)
+                            return 0;
+                        Vector vToIntersection(vIntersection.x - vLocalStart.x, vIntersection.y - vLocalStart.y,
+                                               vIntersection.z - vLocalStart.z);
+                        float fDistance = dot(vToIntersection, vDirection);
+                        if (fDistance < fClosest)
+                        {
+                            bHit = 1;
+                            bVertexHit = 0;
+                            vClosestHit = vIntersection;
+                            nHitFace = nFace;
+                            nHitEdge = i;
+                            fClosest = fDistance;
+                        }
+                    }
+                }
+                Vector vIntersection1;
+                Vector vIntersection2;
+                Vector vCircleFirst = vFirst;
+                vCircleFirst.z = 0.0f;
+                Vector vCircleSecond = vSecond;
+                vCircleSecond.z = 0.0f;
+                Vector vCircleCenter = vLocalEnd;
+                vCircleCenter.z = 0.0f;
+                int nIntersections = IntersectCircle2d(vCircleCenter, e + 0.001f, vCircleFirst, vCircleSecond,
+                                                       vIntersection1, vIntersection2, pInfo != 0);
+                if (pInfo != 0)
+                {
+                    switch (nIntersections)
+                    {
+                        case 2:
+                        {
+                            Vector vToIntersection(vIntersection2.x - vLocalStart.x,
+                                                   vIntersection2.y - vLocalStart.y,
+                                                   vIntersection2.z - vLocalStart.z);
+                            float fDistance = dot(vToIntersection, vDirection);
+                            if (fDistance >= 0.0f && fDistance < fClosest)
+                            {
+                                fClosest = fDistance;
+                                vClosestHit = vIntersection2;
+                                nHitFace = nFace;
+                                bHit = 1;
+                                bVertexHit = 0;
+                                nHitEdge = i % 3;
+                            }
+                        }
+                        // fall through
+                        case 1:
+                        {
+                            Vector vToIntersection(vIntersection1.x - vLocalStart.x,
+                                                   vIntersection1.y - vLocalStart.y,
+                                                   vIntersection1.z - vLocalStart.z);
+                            float fDistance = dot(vToIntersection, vDirection);
+                            if (fDistance >= 0.0f && fDistance < fClosest)
+                            {
+                                fClosest = fDistance;
+                                bHit = 1;
+                                bVertexHit = 0;
+                                vClosestHit = vIntersection1;
+                                nHitFace = nFace;
+                                nHitEdge = i % 3;
+                            }
+                        }
+                    }
+                }
+                else if (nIntersections > 0)
+                    return 0;
             }
         }
-        v0 = triVerts[bestVert];
-        v1 = triVerts[(bestVert + 1) % 3];
-        Vector v2 = triVerts[(bestVert + 2) % 3];
-        int edgeStyleFill;
-        if (v0.x != v1.x || v0.y != v1.y) {
-            edgeStyleFill = hitIsVertex;
-        } else {
-            edgeStyleFill = (hitIsVertex != 0 || v0.z != v1.z);
+        // Whether the start point is inside the projected triangle.
+        Vector vPerpendicular;
+        Vector vEdge = avTriangle[1] - avTriangle[0];
+        vPerpendicular = cross(zaxis, avTriangle[0] - vLocalStart);
+        if (!(dot(vEdge, vPerpendicular) >= 0.0f))
+            continue;
+        vEdge = avTriangle[2] - avTriangle[1];
+        vPerpendicular = cross(zaxis, avTriangle[1] - vLocalStart);
+        if (!(dot(vEdge, vPerpendicular) >= 0.0f))
+            continue;
+        vEdge = avTriangle[0] - avTriangle[2];
+        vPerpendicular = cross(zaxis, avTriangle[2] - vLocalStart);
+        if (!(dot(vEdge, vPerpendicular) >= 0.0f))
+            continue;
+        if (pInfo != 0)
+        {
+            pInfo->m_hitType = 2;
+            pInfo->m_hitSubType = 3;
         }
-        if (edgeStyleFill) {
-            // vertex hit (or degenerate edge): average the two adjacent edge normals
-            Vector e1 = {v0.x - v1.x, v0.y - v1.y, v0.z - v1.z};
-            Vector n0n = normalize(Vector(zaxis.y * e1.z - e1.y * zaxis.z,
-                                          e1.x * zaxis.z - e1.z * zaxis.x,
-                                          e1.y * zaxis.x - e1.x * zaxis.y));
-            Vector e2 = {v2.x - v0.x, v2.y - v0.y, v2.z - v0.z};
-            Vector n1n = normalize(Vector(zaxis.y * e2.z - e2.y * zaxis.z,
-                                          e2.x * zaxis.z - e2.z * zaxis.x,
-                                          e2.y * zaxis.x - e2.x * zaxis.y));
-            Vector bisn = normalize(Vector(n0n.x + n1n.x, n0n.y + n1n.y, n0n.z + n1n.z));
-            const Vector triN = m_paTriNormals[bestTri];
-            if (triN.x * zaxis.x + triN.y * zaxis.y + triN.z * zaxis.z <= 0.0f &&
-                bisn.x * triN.x + bisn.y * triN.y + bisn.z * triN.z < 0.0f) {
-                bisn.x = -bisn.x;
-                bisn.y = -bisn.y;
-                bisn.z = -bisn.z;
-            }
-            float t = dir.x * (bestHit.x - start.x) + dir.y * (bestHit.y - start.y) +
-                      dir.z * (bestHit.z - start.z);
-            t = t + 0.001f - e;
-            Vector hpw = LocalToWorld((dir * t + start));
-            Vector nw = NormalLocalToWorld(bisn);
-            Vector bhw = LocalToWorld(bestHit);
-            pInfo->m_hitType = 1;
-            pInfo->m_hitPosition = hpw;
-            pInfo->m_hitNormal = nw;
-            pInfo->m_hitPointA = bhw;
-            pInfo->m_hitPointB = bhw;
-            pInfo->m_triNormalLocal = triN;
-            pInfo->m_hitSubType = 2;
-            return 0;
-        }
-        // edge hit: the edge's perpendicular, pushed back out of the wall
-        Vector edge = {v0.x - v1.x, v0.y - v1.y, 0.0f};
-        Vector n = normalize(edge);
-        Vector perp = {-n.y, n.x, 0.0f};
-        Vector line1p = {start.x, start.y, 0.0f};
-        Vector v0f = {v0.x, v0.y, 0.0f};
-        Vector segd = {end.x - start.x, end.y - start.y, 0.0f};
-        Vector e2 = {v1.x - v0.x, v1.y - v0.y, 0.0f};
-        float crz = e2.y * segd.x - e2.x * segd.y;
-        float crx = segd.y * e2.z - e2.y * segd.z;
-        float cry = e2.x * segd.z - segd.x * e2.z;
-        if (cry != 0.0f || crx != 0.0f || crz != 0.0f) {
-            float num = end.z * n.z + (end.x * n.x + end.y * n.y) -
-                        (n.x * start.x + n.y * start.y + n.z * start.z);
-            float den = end.z * 0.0f + (end.y * n.x - end.x * n.y) -
-                        ((n.x * start.y - start.x * n.y) + start.z * 0.0f);
-            float ratio = (num / den) * e;
-            float d0 = __builtin_sqrtf(e * e + ratio * ratio) + 0.03f;
-            DistanceBetweenLines(line1p, segd, v0f, e2, &bestHit, 0);
-            Vector u = normalize({start.x - end.x, start.y - end.y, start.z - end.z});
-            float segLenSq = (end.x - start.x) * (end.x - start.x) +
-                             (end.y - start.y) * (end.y - start.y) +
-                             (end.z - start.z) * (end.z - start.z);
-            Vector newPt;
-            newPt.x = bestHit.x + d0 * u.x;
-            newPt.y = bestHit.y + d0 * u.y;
-            newPt.z = start.z;
-            float dist2 = (newPt.x - start.x) * (newPt.x - start.x) +
-                          (newPt.y - start.y) * (newPt.y - start.y) +
-                          (start.z - start.z) * (start.z - start.z);
-            if (dist2 > segLenSq) {
-                float num2 = ((end.y * (-n.y) - end.x * n.x) - end.z * n.z) -
-                             ((start.y * (-n.y) - start.x * n.x) - start.z * n.z);
-                float den2 = (end.z * 0.0f + (end.x * n.y - end.y * n.x)) -
-                             ((n.y * start.x - n.x * start.y) + start.z * 0.0f);
-                float ratio2 = (num2 / den2) * e + 0.03f;
-                d0 = __builtin_sqrtf(e * e + ratio2 * ratio2);
-                Vector u2 = normalize({start.x - end.x, start.y - end.y, start.z - end.z});
-                newPt = Vector(bestHit.x + d0 * u2.x, bestHit.y + d0 * u2.y, d0 * u2.z + bestHit.z);
-            }
-            newPt.z = start.z + (dist2 * (start.z - end.z)) / segLenSq;
-            if (v0.x == v1.x && v0.y == v1.y) {
-#if KOTOR1  // K1 passes the normal through the aligned-array accessor
-                Vector hpw;
-                hpw = LocalToWorld(newPt);
-                Vector nw = NormalLocalToWorld(m_paTriNormals.Get(bestTri));
-                Vector v0w = LocalToWorld(v0);
-                Vector v1w = LocalToWorld(v1);
-                pInfo->m_hitPosition = hpw;
-                pInfo->m_hitNormal = nw;
-                pInfo->m_hitPointA = v0w;
-                pInfo->m_hitPointB = v1w;
-                pInfo->m_hitSubType = 2;
-                pInfo->m_hitType = 1;
-                pInfo->m_triNormalLocal = m_paTriNormals[bestTri];
-#else
-                const Vector& triN = m_paTriNormals[bestTri];
-                Vector hpw;
-                hpw = LocalToWorld(newPt);
-                Vector nw = NormalLocalToWorld(triN);
-                Vector v0w = LocalToWorld(v0);
-                Vector v1w = LocalToWorld(v1);
-                pInfo->m_hitPosition = hpw;
-                pInfo->m_hitNormal = nw;
-                pInfo->m_hitPointA = v0w;
-                pInfo->m_hitPointB = v1w;
-                pInfo->m_hitSubType = 2;
-                pInfo->m_hitType = 1;
-                pInfo->m_triNormalLocal = triN;
-#endif
-                return 0;
-            }
-            Vector hpw = LocalToWorld(newPt);
-            Vector nw = NormalLocalToWorld(perp);
-            Vector v0w = LocalToWorld(v0);
-            Vector v1w = LocalToWorld(v1);
-            const Vector* pTriN = &m_paTriNormals[bestTri];
-            pInfo->m_hitPosition = hpw;
-            pInfo->m_hitNormal = nw;
-            pInfo->m_hitPointA = v0w;
-            pInfo->m_hitPointB = v1w;
-            pInfo->m_hitSubType = 1;
-            pInfo->m_hitType = 1;
-            pInfo->m_triNormalLocal = *pTriN;
-            return 0;
-        }
-        // segment parallel to the edge: report the start point with the triangle normal
-        bestHit = start;
-#if KOTOR1  // K1 passes the normal through the aligned-array accessor
-        Vector hpw = LocalToWorld(start);
-        Vector triN = m_paTriNormals.Get(bestTri);
-        Vector nw = NormalLocalToWorld(triN);
-        pInfo->m_hitType = 1;
-        pInfo->m_hitPosition = hpw;
-        pInfo->m_hitNormal = nw;
-        pInfo->m_hitPointA = hpw;
-        pInfo->m_hitPointB = hpw;
-        pInfo->m_triNormalLocal = triN;
-        pInfo->m_hitSubType = 2;
-#else
-        const Vector& triN = m_paTriNormals[bestTri];
-        Vector hpw = LocalToWorld(start);
-        Vector nw = NormalLocalToWorld(triN);
-        pInfo->m_hitType = 1;
-        pInfo->m_hitPosition = hpw;
-        pInfo->m_hitNormal = nw;
-        pInfo->m_hitPointA = hpw;
-        pInfo->m_hitPointB = hpw;
-        pInfo->m_triNormalLocal = triN;
-        pInfo->m_hitSubType = 2;
-#endif
         return 0;
     }
-    return 1;
+    if (pInfo == 0 || bHit != 1)
+        return 1;
+#if KOTOR1
+    int nIndex = static_cast<unsigned int>(nHitFace) * 3;
+#else
+    int nIndex = nHitFace * 3;
+#endif
+    int k = 0;
+    while (k < 3)
+    {
+        int nVertex = m_paTriVertIndices[nIndex + k];
+        if (nVertex >= 0)
+#if KOTOR1  // K1 reads the vertices through the aligned-array accessor
+            avTriangle[k] = m_paVertices.Get(nVertex);
+#else
+            avTriangle[k] = m_paVertices[nVertex];
+#endif
+        ++k;
+    }
+    vFirst = avTriangle[nHitEdge];
+    vSecond = avTriangle[(nHitEdge + 1) % 3];
+    Vector vThird = avTriangle[(nHitEdge + 2) % 3];
+    if ((vFirst.x == vSecond.x && vFirst.y == vSecond.y && vFirst.z != vSecond.z) || bVertexHit)
+    {
+        Vector vToHit = vClosestHit - vLocalStart;
+        float fDistance = dot(vToHit, vDirection) + 0.001f;
+        Vector vNormal = normalize(normalize(cross(zaxis, vFirst - vSecond)) + normalize(cross(zaxis, vThird - vFirst)));
+        Vector vCorrection = vDirection * (fDistance - e);
+        Vector vFaceNormal = m_paTriNormals[nHitFace];
+        if (dot(zaxis, vFaceNormal) <= 0.0f && dot(vNormal, vFaceNormal) < 0.0f)
+            vNormal = -vNormal;
+        Vector vPosition = LocalToWorld(vCorrection + vLocalStart);
+        Vector vWorldNormal = NormalLocalToWorld(vNormal);
+        Vector vHit = LocalToWorld(vClosestHit);
+        pInfo->SetHitInfo(1, vPosition, vWorldNormal, vHit, vHit, 2, vFaceNormal);
+        return 0;
+    }
+    else
+    {
+        Vector vRayStart(vLocalStart.x, vLocalStart.y, 0.0f);
+        Vector vRayEnd(vLocalEnd.x, vLocalEnd.y, 0.0f);
+        Vector vEdgeDirection = normalize(Vector(vFirst.x, vFirst.y, 0.0f) - Vector(vSecond.x, vSecond.y, 0.0f));
+        Vector vNormal(-vEdgeDirection.y, vEdgeDirection.x, 0.0f);
+        float fEndAcross = dot(vNormal, vLocalEnd);
+        float fEndAlong = dot(vEdgeDirection, vLocalEnd);
+        float fStartAcross = dot(vNormal, vLocalStart);
+        float fStartAlong = dot(vEdgeDirection, vLocalStart);
+        float fShear = (fEndAlong - fStartAlong) / (fEndAcross - fStartAcross) * e;
+        float fRadiusSquared = e * e;
+        float fAdjustment = __builtin_sqrtf(fShear * fShear + fRadiusSquared) + 0.03f;
+        Vector vEdgeStart(vFirst.x, vFirst.y, 0.0f);
+        Vector vEdgeEnd(vSecond.x, vSecond.y, 0.0f);
+        Vector vCross = cross(vRayEnd - vRayStart, vEdgeEnd - vEdgeStart);
+        if (vCross.x == 0.0f && vCross.y == 0.0f && vCross.z == 0.0f)
+        {
+            vClosestHit = vLocalStart;
+            Vector vPosition = LocalToWorld(vLocalStart);
+#if KOTOR1  // K1 reads the mesh through the aligned-array accessors
+            Vector vWorldNormal = NormalLocalToWorld(m_paTriNormals.Get(nHitFace));
+#else
+            Vector vWorldNormal = NormalLocalToWorld(m_paTriNormals[nHitFace]);
+#endif
+#if KOTOR1  // K1 reads the mesh through the aligned-array accessors
+            pInfo->SetHitInfo(1, vPosition, vWorldNormal, vPosition, vPosition, 2, m_paTriNormals.Get(nHitFace));
+#else
+            pInfo->SetHitInfo(1, vPosition, vWorldNormal, vPosition, vPosition, 2, m_paTriNormals[nHitFace]);
+#endif
+            return 0;
+        }
+        DistanceBetweenLines(vRayStart, vRayEnd - vRayStart, vEdgeStart, vEdgeEnd - vEdgeStart, &vClosestHit, 0);
+        Vector vAdjusted = vClosestHit + normalize(vLocalStart - vLocalEnd) * fAdjustment;
+        vAdjusted.z = vLocalStart.z;
+        Vector vTotalMove = vLocalEnd - vLocalStart;
+        Vector vAdjustedDistance = vAdjusted - vLocalStart;
+        float fMoveSquared = dot(vTotalMove, vTotalMove);
+        float fAdjustedSquared = dot(vAdjustedDistance, vAdjustedDistance);
+        if (fAdjustedSquared > fMoveSquared)
+        {
+            vEdgeDirection = -vEdgeDirection;
+            Vector vPerpendicular(-vEdgeDirection.y, vEdgeDirection.x, 0.0f);
+            float fEndAcross = dot(vPerpendicular, vLocalEnd);
+            float fEndAlong = dot(vEdgeDirection, vLocalEnd);
+            float fStartAcross = dot(vPerpendicular, vLocalStart);
+            float fStartAlong = dot(vEdgeDirection, vLocalStart);
+            fShear = (fEndAlong - fStartAlong) / (fEndAcross - fStartAcross) * e + 0.03f;
+            float fAdjustment = __builtin_sqrtf(fShear * fShear + fRadiusSquared);
+            vAdjusted = vClosestHit + normalize(vLocalStart - vLocalEnd) * fAdjustment;
+        }
+        float fDeltaZ = vLocalStart.z - vLocalEnd.z;
+        vAdjusted.z = fDeltaZ * fAdjustedSquared / fMoveSquared + vLocalStart.z;
+        if (vFirst.x == vSecond.x && vFirst.y == vSecond.y)
+        {
+            Vector vPosition = LocalToWorld(vAdjusted);
+#if KOTOR1
+            Vector vWorldNormal = NormalLocalToWorld(m_paTriNormals.Get(nHitFace));
+#else
+            Vector vWorldNormal = NormalLocalToWorld(m_paTriNormals[nHitFace]);
+#endif
+            Vector vVertex1 = LocalToWorld(vFirst);
+            Vector vVertex2 = LocalToWorld(vSecond);
+#if KOTOR1
+            pInfo->SetHitInfo(1, vPosition, vWorldNormal, vVertex1, vVertex2, 2, m_paTriNormals.Get(nHitFace));
+#else
+            pInfo->SetHitInfo(1, vPosition, vWorldNormal, vVertex1, vVertex2, 2, m_paTriNormals[nHitFace]);
+#endif
+        }
+        else
+        {
+            pInfo->SetHitInfo(1, LocalToWorld(vAdjusted), NormalLocalToWorld(vNormal), LocalToWorld(vFirst),
+#if KOTOR1  // K1 reads the mesh through the aligned-array accessors
+                              LocalToWorld(vSecond), 1, m_paTriNormals.Get(nHitFace));
+#else
+                              LocalToWorld(vSecond), 1, m_paTriNormals[nHitFace]);
+#endif
+        }
+        return 0;
+    }
 }
 
 void CSWCollisionMesh::GetResourceForBinaryWalkMesh(CResRef& out)
@@ -1179,12 +1101,11 @@ void CSWCollisionMesh::ComputeMeshNormals()
         unsigned int idx3 = 0;
         for (tri = 0; tri < m_nTriangleCount; tri++) {
 #if KOTOR1
-            Vector a = m_paVertices.Get(m_paTriVertIndices[idx3]);
-            Vector b = m_paVertices.Get(m_paTriVertIndices[idx3 + 1]);
-            Vector c = m_paVertices.Get(m_paTriVertIndices[idx3 + 2]);
+            Vector a = m_paVertices.Get(m_paTriVertIndices[3 * tri]);
+            Vector b = m_paVertices.Get(m_paTriVertIndices[3 * tri + 1]);
+            Vector c = m_paVertices.Get(m_paTriVertIndices[3 * tri + 2]);
             Vector n = NormalOf(a, b, c);
             m_paTriNormals.SetPlain(tri, n);
-            idx3 += 3;
             m_paTriPlaneD.SetPlain(tri, -(n.x * a.x + n.y * a.y + n.z * a.z));
 #else
             Vector a = m_paVertices[m_paTriVertIndices[idx3]];

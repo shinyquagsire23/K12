@@ -181,9 +181,9 @@ unsigned char CSWCCreatureAppearance::GetAnimType(const CExoString& s)
         return CSWCAnimBase::ANIM_BASE_TYPE_TAIL_WINGS;
     if (s.Find(CExoString("B"), 0) != -1)
         return CSWCAnimBase::ANIM_BASE_TYPE_HEAD_WIELD;
-    if (s.Find('F', 0) != -1)
+    if (s.Find('F', 0) != -1 || s.Find('L', 0) != -1)
         return CSWCAnimBase::ANIM_BASE_TYPE_WIELD;
-    return (s.Find('L', 0) != -1) ? CSWCAnimBase::ANIM_BASE_TYPE_WIELD : CSWCAnimBase::ANIM_BASE_TYPE_TAIL_WINGS;
+    return CSWCAnimBase::ANIM_BASE_TYPE_TAIL_WINGS;
 }
 
 int CSWCCreatureAppearance::CreateTailAppearance(CCAppearanceInfo* pInfo)
@@ -646,17 +646,18 @@ float CSWCCreatureAppearance::GetHeight()
     Vector pos = {};
     Quaternion rot;
     Gob* pModel = m_pCreature->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1);
-    float fHeight;
-    if (pModel == nullptr) {
-        fHeight = 0.0f;
-    } else {
+    if (pModel != nullptr) {
         pModel->GetPartPosition(const_cast<char*>("HEAD_G"), &pos, &rot);
-        fHeight = pos.z - m_pCreature->m_position.z;
-        if (pos.z == 0.0f || fHeight < 0.0f) {
-            fHeight = m_fHeight;
+        if (pos.z == 0.0f) {
+            return m_fHeight;
         }
+        float fHeight = pos.z - m_pCreature->m_position.z;
+        if (fHeight < 0.0f) {
+            return m_fHeight;
+        }
+        return fHeight;
     }
-    return fHeight;
+    return 0.0f;
 }
 
 char CSWCCreatureAppearance::GetGenderChar()

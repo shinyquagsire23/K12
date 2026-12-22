@@ -154,8 +154,8 @@ public:
     float*                  m_paReplyFadeDelays;
     float*                  m_paReplyFadeLengths;
     unsigned int*           m_paReplyFlags;
-    void**                  m_paReplyAnimObjectIds;
-    void**                  m_paReplyAnimations;
+    unsigned long long**    m_paReplyAnimObjectIds;
+    unsigned short**        m_paReplyAnimations;
     unsigned int            m_nWaitFlags;
     unsigned short          m_nCameraAnimation;
     int                     m_nReserved1;
@@ -548,8 +548,9 @@ public:
                               unsigned short** paT, int a7);
     void CleanUpEntryNode();
     void CleanUpReplyNode();
-    bool GetCanOrientInDialog(unsigned long long objId);
-    bool GetCanHeadFollowInDialog(unsigned long long objId);
+    unsigned long long GetDialogParticipantA() { return m_dialogParticipantIdA; }
+    int GetCanOrientInDialog(unsigned long long objId);
+    int GetCanHeadFollowInDialog(unsigned long long objId);
     void SetLockObjectOrientationInDialog(unsigned long long objId, int lock);
     void SetLockHeadFollowInDialog(unsigned long long objId, int lock);
     void HideUpgradeScreen();

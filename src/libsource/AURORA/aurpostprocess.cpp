@@ -31,7 +31,7 @@ extern int countmodelnodes;
 
 #define MAXTREE_OUT_OF_LINE
 
-extern int animationfootprint;
+int animationfootprint;
 
 int GetMaxID(MdlNode* pNode, int nID);
 void SynchronizeNodes(MdlNode* pDst, MdlNode* pSrc, int& rnMaxID);
@@ -44,28 +44,20 @@ extern int quaternionidentityoptimization;
 // Rotates a vector by a quaternion, shared with the other engine TUs.
 static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v, const Quaternion& q)
 {
-    if (quaternionidentityoptimization == 0 || (q.w != 1.0f && q.w != -1.0f)) {
-        float x = q.x, y = q.y, z = q.z, w = q.w;
-        float xx = x * x, yy = y * y, zz = z * z;
-        float xy = x * y, xz = x * z, wx = x * w;
-        float yz = y * z, wy = y * w;
-        float wz = z * w;
-        Vector r;
-        float m00 = 1.0f - ((yy + zz) + (yy + zz));
-        float m01 = (xy - wz) + (xy - wz);
-        float m02 = (xz + wy) + (xz + wy);
-        float m10 = (xy + wz) + (xy + wz);
-        float m11 = 1.0f - ((xx + zz) + (xx + zz));
-        float m12 = (yz - wx) + (yz - wx);
-        float m20 = (xz - wy) + (xz - wy);
-        float m21 = (yz + wx) + (yz + wx);
-        float m22 = 1.0f - ((xx + yy) + (xx + yy));
-        r.x = v.x * m00 + v.y * m01 + v.z * m02;
-        r.y = v.x * m10 + v.y * m11 + v.z * m12;
-        r.z = v.x * m20 + v.y * m21 + v.z * m22;
-        return r;
-    }
-    return v;
+    if (quaternionidentityoptimization && (q.w == 1.0f || q.w == -1.0f))
+        return v;
+    float fXX = q.x * q.x;
+    float fYY = q.y * q.y;
+    float fZZ = q.z * q.z;
+    float fXY = q.y * q.x;
+    float fXZ = q.z * q.x;
+    float fWX = q.x * q.w;
+    float fYZ = q.z * q.y;
+    float fWY = q.y * q.w;
+    float fWZ = q.z * q.w;
+    return Vector((1.0f - (fZZ + fYY) * 2.0f) * v.x + ((fXY - fWZ) * 2.0f) * v.y + ((fWY + fXZ) * 2.0f) * v.z,
+                  ((fWZ + fXY) * 2.0f) * v.x + (1.0f - (fZZ + fXX) * 2.0f) * v.y + ((fYZ - fWX) * 2.0f) * v.z,
+                  ((fXZ - fWY) * 2.0f) * v.x + ((fYZ + fWX) * 2.0f) * v.y + (1.0f - (fYY + fXX) * 2.0f) * v.z);
 }
 
 #if !KOTOR1
@@ -273,16 +265,16 @@ void MdlNodeAnimMesh::InternalGenVertices()
                 l2.Add(m_lAnimNormals.m_pData[k * PostProcess()->m_normals.m_count + nIdx2]);
             }
             for (k = 0; k < m_nTexCoordFrameCount; k++)
-                l1.Add(m_lAnimTVerts.m_pData[k * PostProcess()->m_tverts.m_count + nIdx1]);
+                l1.Add(m_lAnimTVerts[k * PostProcess()->m_tverts.m_count + nIdx1]);
 
             Vector* pVert = &PostProcess()->m_verts.m_pData[nIdx0];
             Vector* pTex0 = PostProcess()->m_tverts.m_count ? &PostProcess()->m_tverts.m_pData[nIdx1] : 0;
             Vector* pTex1 = PostProcess()->m_tverts1.m_count
-                            ? &PostProcess()->m_tverts1.m_pData[PostProcess()->m_faces.m_pData[i].m_paTVertIndices[j + 3]] : 0;
+                            ? &PostProcess()->m_tverts1[PostProcess()->m_faces.m_pData[i].m_paTVertIndices[j + 3]] : 0;
             Vector* pTex2 = PostProcess()->m_tverts2.m_count
-                            ? &PostProcess()->m_tverts2.m_pData[PostProcess()->m_faces.m_pData[i].m_paTVertIndices[j + 6]] : 0;
+                            ? &PostProcess()->m_tverts2[PostProcess()->m_faces.m_pData[i].m_paTVertIndices[j + 6]] : 0;
             Vector* pTex3 = PostProcess()->m_tverts3.m_count
-                            ? &PostProcess()->m_tverts3.m_pData[PostProcess()->m_faces.m_pData[i].m_paTVertIndices[j + 9]] : 0;
+                            ? &PostProcess()->m_tverts3[PostProcess()->m_faces.m_pData[i].m_paTVertIndices[j + 9]] : 0;
             Vector* pNormal = &PostProcess()->m_normals.m_pData[nIdx2];
             Vector* pColor = PostProcess()->m_colors.m_count >= 1
                              ? &PostProcess()->m_colors.m_pData[PostProcess()->m_faces.m_pData[i].m_paVertIndices[j]] : 0;
@@ -342,21 +334,23 @@ void MdlNodeLightsaber::InternalPostProcess()
         while (static_cast<int>(PostProcess()->m_colors.m_pData[n].x * 255.0f + 0.5f) != i)
             n++;
 
-        switch (i) {
-            case 1: nV1 = nOut; break;
-            case 2: nV2 = nOut; break;
-            case 3: nV3 = nOut; break;
-            case 0: nV0 = nOut; break;
-        }
+        if (i == 0)
+            nV0 = nOut;
+        else if (i == 1)
+            nV1 = nOut;
+        else if (i == 2)
+            nV2 = nOut;
+        else if (i == 3)
+            nV3 = nOut;
 
-        m_aTexCoords[nOut].u = PostProcess()->m_tverts.m_pData[n].x;
-        m_aTexCoords[nOut].v = PostProcess()->m_tverts.m_pData[n].y;
-        m_aNormals[nOut].x = PostProcess()->m_normals.m_pData[n].x;
-        m_aNormals[nOut].y = PostProcess()->m_normals.m_pData[n].y;
-        m_aNormals[nOut].z = PostProcess()->m_normals.m_pData[n].z;
-        m_paPositions[nOut].x = PostProcess()->m_verts.m_pData[n].x;
-        m_paPositions[nOut].y = PostProcess()->m_verts.m_pData[n].y;
-        m_paPositions[nOut].z = PostProcess()->m_verts.m_pData[n].z;
+        reinterpret_cast<float*>(&m_aTexCoords[nOut])[0] = reinterpret_cast<float*>(&PostProcess()->m_tverts.m_pData[n])[0];
+        reinterpret_cast<float*>(&m_aTexCoords[nOut])[1] = reinterpret_cast<float*>(&PostProcess()->m_tverts.m_pData[n])[1];
+        reinterpret_cast<float*>(&m_aNormals[nOut])[0] = reinterpret_cast<float*>(&PostProcess()->m_normals.m_pData[n])[0];
+        reinterpret_cast<float*>(&m_aNormals[nOut])[1] = reinterpret_cast<float*>(&PostProcess()->m_normals.m_pData[n])[1];
+        reinterpret_cast<float*>(&m_aNormals[nOut])[2] = reinterpret_cast<float*>(&PostProcess()->m_normals.m_pData[n])[2];
+        reinterpret_cast<float*>(&m_paPositions[nOut])[0] = reinterpret_cast<float*>(&PostProcess()->m_verts.m_pData[n])[0];
+        reinterpret_cast<float*>(&m_paPositions[nOut])[1] = reinterpret_cast<float*>(&PostProcess()->m_verts.m_pData[n])[1];
+        reinterpret_cast<float*>(&m_paPositions[nOut])[2] = reinterpret_cast<float*>(&PostProcess()->m_verts.m_pData[n])[2];
 #if KOTOR1
         reinterpret_cast<Vector3*>(m_paVertices)[nOut] = m_paPositions[nOut];
 #else
@@ -366,52 +360,56 @@ void MdlNodeLightsaber::InternalPostProcess()
 
     // Front ribbon: the four corner slots, repeated per segment.
     for (int s = 0; s < NUM_FRONT_SEGMENTS; s++) {
-        m_aTexCoords[nOut] = m_aTexCoords[nV0];
-        m_aNormals[nOut].x = m_aNormals[nV0].x;
-        m_aNormals[nOut].y = m_aNormals[nV0].y;
-        m_aNormals[nOut].z = m_aNormals[nV0].z;
-        m_paPositions[nOut].x = m_paPositions[nV0].x;
-        m_paPositions[nOut].y = m_paPositions[nV0].y;
-        m_paPositions[nOut].z = m_paPositions[nV0].z;
+        reinterpret_cast<float*>(&m_aTexCoords[nOut])[0] = reinterpret_cast<float*>(&m_aTexCoords[nV0])[0];
+        reinterpret_cast<float*>(&m_aTexCoords[nOut])[1] = reinterpret_cast<float*>(&m_aTexCoords[nV0])[1];
+        reinterpret_cast<float*>(&m_aNormals[nOut])[0] = reinterpret_cast<float*>(&m_aNormals[nV0])[0];
+        reinterpret_cast<float*>(&m_aNormals[nOut])[1] = reinterpret_cast<float*>(&m_aNormals[nV0])[1];
+        reinterpret_cast<float*>(&m_aNormals[nOut])[2] = reinterpret_cast<float*>(&m_aNormals[nV0])[2];
+        reinterpret_cast<float*>(&m_paPositions[nOut])[0] = reinterpret_cast<float*>(&m_paPositions[nV0])[0];
+        reinterpret_cast<float*>(&m_paPositions[nOut])[1] = reinterpret_cast<float*>(&m_paPositions[nV0])[1];
+        reinterpret_cast<float*>(&m_paPositions[nOut])[2] = reinterpret_cast<float*>(&m_paPositions[nV0])[2];
 #if KOTOR1
         reinterpret_cast<Vector3*>(m_paVertices)[nOut] = m_paPositions[nOut];
 #else
         __builtin_memcpy(static_cast<void*>(&reinterpret_cast<Vector3*>(m_paVertices)[nOut]), static_cast<const void*>(&m_paPositions[nOut]), sizeof(Vector3));
 #endif
 
-        m_aTexCoords[nOut + 1] = m_aTexCoords[nV1];
-        m_aNormals[nOut + 1].x = m_aNormals[nV1].x;
-        m_aNormals[nOut + 1].y = m_aNormals[nV1].y;
-        m_aNormals[nOut + 1].z = m_aNormals[nV1].z;
-        m_paPositions[nOut + 1].x = m_paPositions[nV1].x;
-        m_paPositions[nOut + 1].y = m_paPositions[nV1].y;
-        m_paPositions[nOut + 1].z = m_paPositions[nV1].z;
+        reinterpret_cast<float*>(&m_aTexCoords[nOut + 1])[0] = reinterpret_cast<float*>(&m_aTexCoords[nV1])[0];
+        reinterpret_cast<float*>(&m_aTexCoords[nOut + 1])[1] = reinterpret_cast<float*>(&m_aTexCoords[nV1])[1];
+        reinterpret_cast<float*>(&m_aNormals[nOut + 1])[0] = reinterpret_cast<float*>(&m_aNormals[nV1])[0];
+        reinterpret_cast<float*>(&m_aNormals[nOut + 1])[1] = reinterpret_cast<float*>(&m_aNormals[nV1])[1];
+        reinterpret_cast<float*>(&m_aNormals[nOut + 1])[2] = reinterpret_cast<float*>(&m_aNormals[nV1])[2];
+        reinterpret_cast<float*>(&m_paPositions[nOut + 1])[0] = reinterpret_cast<float*>(&m_paPositions[nV1])[0];
+        reinterpret_cast<float*>(&m_paPositions[nOut + 1])[1] = reinterpret_cast<float*>(&m_paPositions[nV1])[1];
+        reinterpret_cast<float*>(&m_paPositions[nOut + 1])[2] = reinterpret_cast<float*>(&m_paPositions[nV1])[2];
 #if KOTOR1
         reinterpret_cast<Vector3*>(m_paVertices)[nOut + 1] = m_paPositions[nOut + 1];
 #else
         __builtin_memcpy(static_cast<void*>(&reinterpret_cast<Vector3*>(m_paVertices)[nOut + 1]), static_cast<const void*>(&m_paPositions[nOut + 1]), sizeof(Vector3));
 #endif
 
-        m_aTexCoords[nOut + 2] = m_aTexCoords[nV2];
-        m_aNormals[nOut + 2].x = m_aNormals[nV2].x;
-        m_aNormals[nOut + 2].y = m_aNormals[nV2].y;
-        m_aNormals[nOut + 2].z = m_aNormals[nV2].z;
-        m_paPositions[nOut + 2].x = m_paPositions[nV2].x;
-        m_paPositions[nOut + 2].y = m_paPositions[nV2].y;
-        m_paPositions[nOut + 2].z = m_paPositions[nV2].z;
+        reinterpret_cast<float*>(&m_aTexCoords[nOut + 2])[0] = reinterpret_cast<float*>(&m_aTexCoords[nV2])[0];
+        reinterpret_cast<float*>(&m_aTexCoords[nOut + 2])[1] = reinterpret_cast<float*>(&m_aTexCoords[nV2])[1];
+        reinterpret_cast<float*>(&m_aNormals[nOut + 2])[0] = reinterpret_cast<float*>(&m_aNormals[nV2])[0];
+        reinterpret_cast<float*>(&m_aNormals[nOut + 2])[1] = reinterpret_cast<float*>(&m_aNormals[nV2])[1];
+        reinterpret_cast<float*>(&m_aNormals[nOut + 2])[2] = reinterpret_cast<float*>(&m_aNormals[nV2])[2];
+        reinterpret_cast<float*>(&m_paPositions[nOut + 2])[0] = reinterpret_cast<float*>(&m_paPositions[nV2])[0];
+        reinterpret_cast<float*>(&m_paPositions[nOut + 2])[1] = reinterpret_cast<float*>(&m_paPositions[nV2])[1];
+        reinterpret_cast<float*>(&m_paPositions[nOut + 2])[2] = reinterpret_cast<float*>(&m_paPositions[nV2])[2];
 #if KOTOR1
         reinterpret_cast<Vector3*>(m_paVertices)[nOut + 2] = m_paPositions[nOut + 2];
 #else
         __builtin_memcpy(static_cast<void*>(&reinterpret_cast<Vector3*>(m_paVertices)[nOut + 2]), static_cast<const void*>(&m_paPositions[nOut + 2]), sizeof(Vector3));
 #endif
 
-        m_aTexCoords[nOut + 3] = m_aTexCoords[nV3];
-        m_aNormals[nOut + 3].x = m_aNormals[nV3].x;
-        m_aNormals[nOut + 3].y = m_aNormals[nV3].y;
-        m_aNormals[nOut + 3].z = m_aNormals[nV3].z;
-        m_paPositions[nOut + 3].x = m_paPositions[nV3].x;
-        m_paPositions[nOut + 3].y = m_paPositions[nV3].y;
-        m_paPositions[nOut + 3].z = m_paPositions[nV3].z;
+        reinterpret_cast<float*>(&m_aTexCoords[nOut + 3])[0] = reinterpret_cast<float*>(&m_aTexCoords[nV3])[0];
+        reinterpret_cast<float*>(&m_aTexCoords[nOut + 3])[1] = reinterpret_cast<float*>(&m_aTexCoords[nV3])[1];
+        reinterpret_cast<float*>(&m_aNormals[nOut + 3])[0] = reinterpret_cast<float*>(&m_aNormals[nV3])[0];
+        reinterpret_cast<float*>(&m_aNormals[nOut + 3])[1] = reinterpret_cast<float*>(&m_aNormals[nV3])[1];
+        reinterpret_cast<float*>(&m_aNormals[nOut + 3])[2] = reinterpret_cast<float*>(&m_aNormals[nV3])[2];
+        reinterpret_cast<float*>(&m_paPositions[nOut + 3])[0] = reinterpret_cast<float*>(&m_paPositions[nV3])[0];
+        reinterpret_cast<float*>(&m_paPositions[nOut + 3])[1] = reinterpret_cast<float*>(&m_paPositions[nV3])[1];
+        reinterpret_cast<float*>(&m_paPositions[nOut + 3])[2] = reinterpret_cast<float*>(&m_paPositions[nV3])[2];
 #if KOTOR1
         reinterpret_cast<Vector3*>(m_paVertices)[nOut + 3] = m_paPositions[nOut + 3];
 #else
@@ -427,21 +425,23 @@ void MdlNodeLightsaber::InternalPostProcess()
         while (static_cast<int>(PostProcess()->m_colors.m_pData[n].z * 255.0f + 0.5f) != i)
             n++;
 
-        switch (i) {
-            case 1: nV1 = nOut; break;
-            case 2: nV2 = nOut; break;
-            case 3: nV3 = nOut; break;
-            case 0: nV0 = nOut; break;
-        }
+        if (i == 0)
+            nV0 = nOut;
+        else if (i == 1)
+            nV1 = nOut;
+        else if (i == 2)
+            nV2 = nOut;
+        else if (i == 3)
+            nV3 = nOut;
 
-        m_aTexCoords[nOut].u = PostProcess()->m_tverts.m_pData[n].x;
-        m_aTexCoords[nOut].v = PostProcess()->m_tverts.m_pData[n].y;
-        m_aNormals[nOut].x = PostProcess()->m_normals.m_pData[n].x;
-        m_aNormals[nOut].y = PostProcess()->m_normals.m_pData[n].y;
-        m_aNormals[nOut].z = PostProcess()->m_normals.m_pData[n].z;
-        m_paPositions[nOut].x = PostProcess()->m_verts.m_pData[n].x;
-        m_paPositions[nOut].y = PostProcess()->m_verts.m_pData[n].y;
-        m_paPositions[nOut].z = PostProcess()->m_verts.m_pData[n].z;
+        reinterpret_cast<float*>(&m_aTexCoords[nOut])[0] = reinterpret_cast<float*>(&PostProcess()->m_tverts.m_pData[n])[0];
+        reinterpret_cast<float*>(&m_aTexCoords[nOut])[1] = reinterpret_cast<float*>(&PostProcess()->m_tverts.m_pData[n])[1];
+        reinterpret_cast<float*>(&m_aNormals[nOut])[0] = reinterpret_cast<float*>(&PostProcess()->m_normals.m_pData[n])[0];
+        reinterpret_cast<float*>(&m_aNormals[nOut])[1] = reinterpret_cast<float*>(&PostProcess()->m_normals.m_pData[n])[1];
+        reinterpret_cast<float*>(&m_aNormals[nOut])[2] = reinterpret_cast<float*>(&PostProcess()->m_normals.m_pData[n])[2];
+        reinterpret_cast<float*>(&m_paPositions[nOut])[0] = reinterpret_cast<float*>(&PostProcess()->m_verts.m_pData[n])[0];
+        reinterpret_cast<float*>(&m_paPositions[nOut])[1] = reinterpret_cast<float*>(&PostProcess()->m_verts.m_pData[n])[1];
+        reinterpret_cast<float*>(&m_paPositions[nOut])[2] = reinterpret_cast<float*>(&PostProcess()->m_verts.m_pData[n])[2];
 #if KOTOR1
         reinterpret_cast<Vector3*>(m_paVertices)[nOut] = m_paPositions[nOut];
 #else
@@ -450,52 +450,56 @@ void MdlNodeLightsaber::InternalPostProcess()
     }
 
     for (int s = 0; s < NUM_BACK_SEGMENTS; s++) {
-        m_aTexCoords[nOut] = m_aTexCoords[nV0];
-        m_aNormals[nOut].x = m_aNormals[nV0].x;
-        m_aNormals[nOut].y = m_aNormals[nV0].y;
-        m_aNormals[nOut].z = m_aNormals[nV0].z;
-        m_paPositions[nOut].x = m_paPositions[nV0].x;
-        m_paPositions[nOut].y = m_paPositions[nV0].y;
-        m_paPositions[nOut].z = m_paPositions[nV0].z;
+        reinterpret_cast<float*>(&m_aTexCoords[nOut])[0] = reinterpret_cast<float*>(&m_aTexCoords[nV0])[0];
+        reinterpret_cast<float*>(&m_aTexCoords[nOut])[1] = reinterpret_cast<float*>(&m_aTexCoords[nV0])[1];
+        reinterpret_cast<float*>(&m_aNormals[nOut])[0] = reinterpret_cast<float*>(&m_aNormals[nV0])[0];
+        reinterpret_cast<float*>(&m_aNormals[nOut])[1] = reinterpret_cast<float*>(&m_aNormals[nV0])[1];
+        reinterpret_cast<float*>(&m_aNormals[nOut])[2] = reinterpret_cast<float*>(&m_aNormals[nV0])[2];
+        reinterpret_cast<float*>(&m_paPositions[nOut])[0] = reinterpret_cast<float*>(&m_paPositions[nV0])[0];
+        reinterpret_cast<float*>(&m_paPositions[nOut])[1] = reinterpret_cast<float*>(&m_paPositions[nV0])[1];
+        reinterpret_cast<float*>(&m_paPositions[nOut])[2] = reinterpret_cast<float*>(&m_paPositions[nV0])[2];
 #if KOTOR1
         reinterpret_cast<Vector3*>(m_paVertices)[nOut] = m_paPositions[nOut];
 #else
         __builtin_memcpy(static_cast<void*>(&reinterpret_cast<Vector3*>(m_paVertices)[nOut]), static_cast<const void*>(&m_paPositions[nOut]), sizeof(Vector3));
 #endif
 
-        m_aTexCoords[nOut + 1] = m_aTexCoords[nV1];
-        m_aNormals[nOut + 1].x = m_aNormals[nV1].x;
-        m_aNormals[nOut + 1].y = m_aNormals[nV1].y;
-        m_aNormals[nOut + 1].z = m_aNormals[nV1].z;
-        m_paPositions[nOut + 1].x = m_paPositions[nV1].x;
-        m_paPositions[nOut + 1].y = m_paPositions[nV1].y;
-        m_paPositions[nOut + 1].z = m_paPositions[nV1].z;
+        reinterpret_cast<float*>(&m_aTexCoords[nOut + 1])[0] = reinterpret_cast<float*>(&m_aTexCoords[nV1])[0];
+        reinterpret_cast<float*>(&m_aTexCoords[nOut + 1])[1] = reinterpret_cast<float*>(&m_aTexCoords[nV1])[1];
+        reinterpret_cast<float*>(&m_aNormals[nOut + 1])[0] = reinterpret_cast<float*>(&m_aNormals[nV1])[0];
+        reinterpret_cast<float*>(&m_aNormals[nOut + 1])[1] = reinterpret_cast<float*>(&m_aNormals[nV1])[1];
+        reinterpret_cast<float*>(&m_aNormals[nOut + 1])[2] = reinterpret_cast<float*>(&m_aNormals[nV1])[2];
+        reinterpret_cast<float*>(&m_paPositions[nOut + 1])[0] = reinterpret_cast<float*>(&m_paPositions[nV1])[0];
+        reinterpret_cast<float*>(&m_paPositions[nOut + 1])[1] = reinterpret_cast<float*>(&m_paPositions[nV1])[1];
+        reinterpret_cast<float*>(&m_paPositions[nOut + 1])[2] = reinterpret_cast<float*>(&m_paPositions[nV1])[2];
 #if KOTOR1
         reinterpret_cast<Vector3*>(m_paVertices)[nOut + 1] = m_paPositions[nOut + 1];
 #else
         __builtin_memcpy(static_cast<void*>(&reinterpret_cast<Vector3*>(m_paVertices)[nOut + 1]), static_cast<const void*>(&m_paPositions[nOut + 1]), sizeof(Vector3));
 #endif
 
-        m_aTexCoords[nOut + 2] = m_aTexCoords[nV2];
-        m_aNormals[nOut + 2].x = m_aNormals[nV2].x;
-        m_aNormals[nOut + 2].y = m_aNormals[nV2].y;
-        m_aNormals[nOut + 2].z = m_aNormals[nV2].z;
-        m_paPositions[nOut + 2].x = m_paPositions[nV2].x;
-        m_paPositions[nOut + 2].y = m_paPositions[nV2].y;
-        m_paPositions[nOut + 2].z = m_paPositions[nV2].z;
+        reinterpret_cast<float*>(&m_aTexCoords[nOut + 2])[0] = reinterpret_cast<float*>(&m_aTexCoords[nV2])[0];
+        reinterpret_cast<float*>(&m_aTexCoords[nOut + 2])[1] = reinterpret_cast<float*>(&m_aTexCoords[nV2])[1];
+        reinterpret_cast<float*>(&m_aNormals[nOut + 2])[0] = reinterpret_cast<float*>(&m_aNormals[nV2])[0];
+        reinterpret_cast<float*>(&m_aNormals[nOut + 2])[1] = reinterpret_cast<float*>(&m_aNormals[nV2])[1];
+        reinterpret_cast<float*>(&m_aNormals[nOut + 2])[2] = reinterpret_cast<float*>(&m_aNormals[nV2])[2];
+        reinterpret_cast<float*>(&m_paPositions[nOut + 2])[0] = reinterpret_cast<float*>(&m_paPositions[nV2])[0];
+        reinterpret_cast<float*>(&m_paPositions[nOut + 2])[1] = reinterpret_cast<float*>(&m_paPositions[nV2])[1];
+        reinterpret_cast<float*>(&m_paPositions[nOut + 2])[2] = reinterpret_cast<float*>(&m_paPositions[nV2])[2];
 #if KOTOR1
         reinterpret_cast<Vector3*>(m_paVertices)[nOut + 2] = m_paPositions[nOut + 2];
 #else
         __builtin_memcpy(static_cast<void*>(&reinterpret_cast<Vector3*>(m_paVertices)[nOut + 2]), static_cast<const void*>(&m_paPositions[nOut + 2]), sizeof(Vector3));
 #endif
 
-        m_aTexCoords[nOut + 3] = m_aTexCoords[nV3];
-        m_aNormals[nOut + 3].x = m_aNormals[nV3].x;
-        m_aNormals[nOut + 3].y = m_aNormals[nV3].y;
-        m_aNormals[nOut + 3].z = m_aNormals[nV3].z;
-        m_paPositions[nOut + 3].x = m_paPositions[nV3].x;
-        m_paPositions[nOut + 3].y = m_paPositions[nV3].y;
-        m_paPositions[nOut + 3].z = m_paPositions[nV3].z;
+        reinterpret_cast<float*>(&m_aTexCoords[nOut + 3])[0] = reinterpret_cast<float*>(&m_aTexCoords[nV3])[0];
+        reinterpret_cast<float*>(&m_aTexCoords[nOut + 3])[1] = reinterpret_cast<float*>(&m_aTexCoords[nV3])[1];
+        reinterpret_cast<float*>(&m_aNormals[nOut + 3])[0] = reinterpret_cast<float*>(&m_aNormals[nV3])[0];
+        reinterpret_cast<float*>(&m_aNormals[nOut + 3])[1] = reinterpret_cast<float*>(&m_aNormals[nV3])[1];
+        reinterpret_cast<float*>(&m_aNormals[nOut + 3])[2] = reinterpret_cast<float*>(&m_aNormals[nV3])[2];
+        reinterpret_cast<float*>(&m_paPositions[nOut + 3])[0] = reinterpret_cast<float*>(&m_paPositions[nV3])[0];
+        reinterpret_cast<float*>(&m_paPositions[nOut + 3])[1] = reinterpret_cast<float*>(&m_paPositions[nV3])[1];
+        reinterpret_cast<float*>(&m_paPositions[nOut + 3])[2] = reinterpret_cast<float*>(&m_paPositions[nV3])[2];
 #if KOTOR1
         reinterpret_cast<Vector3*>(m_paVertices)[nOut + 3] = m_paPositions[nOut + 3];
 #else
@@ -512,11 +516,9 @@ void MdlNodeLightsaber::InternalPostProcess()
 void MdlNodeLight::InternalPostProcess()
 {
     m_lFlareTextures.SetSize(m_lFlareNames.m_count);
-    int64_t i = static_cast<int64_t>(m_lFlareNames.m_count);
-    while (i != 0) {
-        i--;
+    int i = m_lFlareNames.m_count;
+    while (i-- != 0)
         m_lFlareTextures.m_pData[i] = AurTextureGetReference(m_lFlareNames.m_pData[i], 0);
-    }
 }
 
 // Raises the owning model's flare distance to at least 40.0f.
@@ -557,110 +559,122 @@ struct RenderVertexN;
 
 void MdlNode::ProcessSkinSeams()
 {
-    int k;
-    int u;
-    int v;
-    MdlNode* pNode;
-    int64_t i;
-    // A negative tag means the tree is neither a model nor an animation.
-    if (m_pTree->m_cType < 0)
+    if (m_pTree->m_cType & 0x80)
         return;
 
-    List<MdlNodeTriMesh*> meshes;
-    if (CreateSkinNodeList(meshes) == 0)
+    List<MdlNodeTriMesh*> lstNodes;
+    if (CreateSkinNodeList(lstNodes) == 0)
         return;
 
-    List<RenderVertexN*> matchVerts;
-    List<Vector> positions;
-    List<Quaternion> orientations;
-    List<int> matchMeshes;
-    for (i = 0; i < meshes.m_count; i++) {
-        Vector v(0.0f, 0.0f, 0.0f);
-        Quaternion q;
+    unsigned char* pBuffer = 0;
+    unsigned int nPool;
+    Vector* pPosition;
+    RenderVertexN* pNormal;
+    List<RenderVertexN*> lstNormals;
+    List<Vector> lstPositions;
+    List<Quaternion> lstOrientations;
+    List<int> lstNormalNodes;
+    Vector vPosition;
+    Vector vOtherPosition;
+    Vector vLocalNormal;
+    Vector vNormal;
+    Vector vDifference;
 
-        for (pNode = meshes.m_pData[i]; pNode != 0;
-             pNode = reinterpret_cast<MdlNode*>(pNode->m_pParent)) {
-            v = RotateVector(v, pNode->m_qOrientation) + pNode->m_vPosition;
-            q = pNode->m_qOrientation * q;
+    int nNode;
+    int nVertex;
+    int nOther;
+    int nOtherVertex;
+    for (nNode = 0; nNode < lstNodes.m_count; nNode++) {
+        MdlNode* pNode = lstNodes[nNode];
+        Vector vTranslation;
+        Quaternion qOrientation;
+        while (pNode != 0) {
+            vTranslation = RotateVector(vTranslation, pNode->m_qOrientation);
+            vTranslation = vTranslation + pNode->m_vPosition;
+            qOrientation = pNode->m_qOrientation * qOrientation;
+            pNode = pNode->m_pParent;
         }
-
-        positions.Add(v);
-        orientations.Add(q);
+        lstPositions.Add(vTranslation);
+        lstOrientations.Add(qOrientation);
     }
 
-    void* pPool = 0;
-    K2_ASSUME(meshes.m_count == 0 || meshes.m_pData[0] != 0);   // CreateSkinNodeList adds only non-null meshes
-    if (!(meshes.m_count <= 0))
-        pPool = GLRender::LockPool(meshes.m_pData[0]->m_pTree->AsModel()->m_nPool,
-                                   0, 0, 16);
+    if (lstNodes.m_count >= 1) {
+        nPool = lstNodes[0]->m_pTree->AsModel()->m_nPool;
+        pBuffer = static_cast<unsigned char*>(GLRender::LockPool(nPool, 0, 0, 16));
+    }
 
-    for (i = 0; i < meshes.m_count - 1; i++) {
-        MdlNodeTriMesh* pMesh = meshes.m_pData[i];
+    for (nNode = 0; nNode < lstNodes.m_count - 1; nNode++) {
+        for (nVertex = 0; nVertex < static_cast<short>(lstNodes[nNode]->m_nVertexCount); nVertex++) {
+            pPosition = reinterpret_cast<Vector*>(pBuffer +
+                nVertex * lstNodes[nNode]->m_nVertexStride +
+                lstNodes[nNode]->m_nVertexOfs + lstNodes[nNode]->m_nGeomBase);
+            vPosition.x = pPosition->x;
+            vPosition.y = pPosition->y;
+            vPosition.z = pPosition->z;
+            vPosition = RotateVector(vPosition, lstOrientations[nNode]) + lstPositions[nNode];
+            lstNormals.SetSize(0);
+            lstNormalNodes.SetSize(0);
+            pNormal = reinterpret_cast<RenderVertexN*>(pBuffer +
+                nVertex * lstNodes[nNode]->m_nVertexStride +
+                lstNodes[nNode]->m_nNormalOfs + lstNodes[nNode]->m_nGeomBase);
+            lstNormals.Add(pNormal);
+            lstNormalNodes.Add(nNode);
+            vLocalNormal.x = reinterpret_cast<Vector*>(pNormal)->x;
+            vLocalNormal.y = reinterpret_cast<Vector*>(pNormal)->y;
+            vLocalNormal.z = reinterpret_cast<Vector*>(pNormal)->z;
+            vNormal = RotateVector(vLocalNormal, lstOrientations[nNode]);
 
-        for (v = 0; v < static_cast<short>(pMesh->m_nVertexCount); v++) {
-            unsigned char* pVertex = static_cast<unsigned char*>(pPool) + pMesh->m_nGeomBase
-                + pMesh->m_nVertexStride * v;
-
-            Vector vWorld = RotateVector(
-                *reinterpret_cast<Vector*>(pVertex + pMesh->m_nVertexOfs),
-                orientations.m_pData[i]) + positions.m_pData[i];
-            Vector vNormal = RotateVector(
-                *reinterpret_cast<Vector*>(pVertex + pMesh->m_nNormalOfs),
-                orientations.m_pData[i]);
-
-            matchVerts.SetSize(0);
-            matchMeshes.SetSize(0);
-            matchVerts.Add(reinterpret_cast<RenderVertexN*>(pVertex + pMesh->m_nNormalOfs));
-            matchMeshes.Add(static_cast<int>(i));
-
-            int64_t j;
-            for (j = 0; j < meshes.m_count; j++) {
-                if (j == i)
-                    continue;
-
-                MdlNodeTriMesh* pOther = meshes.m_pData[j];
-                for (u = 0; u <= static_cast<short>(pOther->m_nVertexCount); u++) {
-                    unsigned char* pOtherVertex = static_cast<unsigned char*>(pPool) + pOther->m_nGeomBase
-                        + pOther->m_nVertexStride * u;
-                    Vector vOtherWorld = RotateVector(
-                        *reinterpret_cast<Vector*>(pOtherVertex + pOther->m_nVertexOfs),
-                        orientations.m_pData[j]) + positions.m_pData[j];
-
-                    float fDx = vOtherWorld.x - vWorld.x;
-                    float fDy = vOtherWorld.y - vWorld.y;
-                    float fDz = vOtherWorld.z - vWorld.z;
-                    if (SEAM_ABS(fDx) < 0.001f && SEAM_ABS(fDy) < 0.001f
-                        && SEAM_ABS(fDz) < 0.001f) {
-                        matchVerts.Add(
-                            reinterpret_cast<RenderVertexN*>(pOtherVertex + pOther->m_nNormalOfs));
-                        matchMeshes.Add(static_cast<int>(j));
-                        vNormal = vNormal + RotateVector(
-                            *reinterpret_cast<Vector*>(pOtherVertex + pOther->m_nNormalOfs),
-                            orientations.m_pData[j]);
+            for (nOther = 0; nOther < lstNodes.m_count; nOther++) {
+                if (nNode != nOther) {
+                    for (nOtherVertex = 0;
+                         nOtherVertex < static_cast<short>(lstNodes[nOther]->m_nVertexCount) + 1;
+                         nOtherVertex++) {
+                        Vector* pOtherPosition = reinterpret_cast<Vector*>(pBuffer +
+                            nOtherVertex * lstNodes[nOther]->m_nVertexStride +
+                            lstNodes[nOther]->m_nVertexOfs +
+                            lstNodes[nOther]->m_nGeomBase);
+                        vOtherPosition.x = pOtherPosition->x;
+                        vOtherPosition.y = pOtherPosition->y;
+                        vOtherPosition.z = pOtherPosition->z;
+                        vOtherPosition = RotateVector(vOtherPosition, lstOrientations[nOther]) + lstPositions[nOther];
+                        vDifference = vOtherPosition - vPosition;
+                        if (SEAM_ABS(vDifference.x) < 0.001f &&
+                            SEAM_ABS(vDifference.y) < 0.001f &&
+                            SEAM_ABS(vDifference.z) < 0.001f) {
+                            pNormal = reinterpret_cast<RenderVertexN*>(pBuffer +
+                                nOtherVertex * lstNodes[nOther]->m_nVertexStride +
+                                lstNodes[nOther]->m_nNormalOfs +
+                                lstNodes[nOther]->m_nGeomBase);
+                            lstNormals.Add(pNormal);
+                            lstNormalNodes.Add(nOther);
+                            vLocalNormal.x = reinterpret_cast<Vector*>(pNormal)->x;
+                            vLocalNormal.y = reinterpret_cast<Vector*>(pNormal)->y;
+                            vLocalNormal.z = reinterpret_cast<Vector*>(pNormal)->z;
+                            vNormal += RotateVector(vLocalNormal, lstOrientations[nOther]);
+                        }
                     }
                 }
             }
 
-            if (matchVerts.m_count != 1) {
-                if (matchVerts.m_count != 0)
-                    vNormal = vNormal * (1.0f / static_cast<float>(matchVerts.m_count));
-
+            if (lstNormals.m_count != 1) {
+                int nNormal;
+                vNormal = vNormal / static_cast<float>(lstNormals.m_count);
                 vNormal.Normalize();
-
-                for (k = 0; k < matchVerts.m_count; k++)
-#if KOTOR1  // K1 rotates by the out-of-line inverse quaternion
-                    *reinterpret_cast<Vector*>(matchVerts.m_pData[k]) = RotateVector(
-                        vNormal, -orientations.m_pData[matchMeshes.m_pData[k]]);
-#else
-                    *reinterpret_cast<Vector*>(matchVerts.m_pData[k]) = RotateByTranspose(
-                        vNormal, orientations.m_pData[matchMeshes.m_pData[k]]);
-#endif
+                for (nNormal = 0; nNormal < lstNormals.m_count; nNormal++) {
+                    vLocalNormal = RotateVector(vNormal, -lstOrientations[lstNormalNodes[nNormal]]);
+                    Vector* pOut = reinterpret_cast<Vector*>(lstNormals[nNormal]);
+                    pOut->x = vLocalNormal.x;
+                    pOut->y = vLocalNormal.y;
+                    pOut->z = vLocalNormal.z;
+                }
             }
         }
     }
 
-    if (meshes.m_count > 0)
-        GLRender::UnlockPool(meshes.m_pData[0]->m_pTree->AsModel()->m_nPool);
+    if (lstNodes.m_count >= 1) {
+        nPool = lstNodes[0]->m_pTree->AsModel()->m_nPool;
+        GLRender::UnlockPool(nPool);
+    }
 }
 
 // Explicit instantiation used by ProcessSkinSeams.
@@ -693,7 +707,7 @@ void Animation::Prune(MdlNode* pNode)
     if (pNode->m_listControllers.m_count)
         return;
 
-    reinterpret_cast<MdlNode*>(pNode->m_pParent)->m_listChildren.Remove(pNode);
+    pNode->m_pParent->m_listChildren.Remove(pNode);
     delete pNode;
 
     countprunedanimnodes++;
@@ -719,7 +733,7 @@ void Animation::PostProcess()
         return;
 
     MdlNode* pChild = pNode;
-    MdlNode* pParent = reinterpret_cast<MdlNode*>(pChild->m_pParent);
+    MdlNode* pParent = pChild->m_pParent;
     while (pParent) {
         pParent->m_listControllers.SetSize(0);
 
@@ -733,7 +747,7 @@ void Animation::PostProcess()
         }
 
         pChild = pParent;
-        pParent = reinterpret_cast<MdlNode*>(pChild->m_pParent);
+        pParent = pChild->m_pParent;
     }
 
     if (pruneanimations)
@@ -758,44 +772,29 @@ void AurStripify(List<int>& faceIndices, List<List<int> >& stripList);
 // face sharing that edge. K2 also counts the faces whose three edges are all unshared.
 void MdlNodeTriMesh::BuildNeighborLists()
 {
-    int m;
-    int64_t j;
     int k;
-    int64_t i;
-    for (i = 0; i < m_faces.m_count; i++) {
-        Vector* pVerts = PostProcess()->m_verts.m_pData;
-        MaxFace_PostProcess& pFace = PostProcess()->m_faces.m_pData[i];
-        Vector vNormal = NormalOf(pVerts[pFace.m_paVertIndices[0]], pVerts[pFace.m_paVertIndices[1]],
-                                  pVerts[pFace.m_paVertIndices[2]]);
-        MaxFace& face = m_faces.m_pData[i];
-        face.Normal() = vNormal;
-        Vector& vP0 = pVerts[pFace.m_paVertIndices[0]];
-        Vector& vN = face.Normal();
-        face.m_fPlaneDist = -(vN.x * vP0.x + vN.y * vP0.y + vN.z * vP0.z);
+    for (int i = 0; i < m_faces.m_count; i++) {
+        m_faces[i].Normal() = NormalOf(m_pPostProcess->m_verts[m_pPostProcess->m_faces[i].m_paVertIndices[0]],
+                                         m_pPostProcess->m_verts[m_pPostProcess->m_faces[i].m_paVertIndices[1]],
+                                         m_pPostProcess->m_verts[m_pPostProcess->m_faces[i].m_paVertIndices[2]]);
+        m_faces[i].m_fPlaneDist = -dot(m_faces[i].Normal(), m_pPostProcess->m_verts[m_pPostProcess->m_faces[i].m_paVertIndices[0]]);
         for (k = 0; k < 3; k++) {
-            int nV0;
-            int nV1;
-            nV1 = pFace.m_paVertIndices[(k + 1) % 3];
-            nV0 = pFace.m_paVertIndices[k];
-            face.m_anNeighbors[k] = -1;
-            for (j = 0; j < m_faces.m_count; j++) {
-                if (j != i) {
-                    int* pOther = PostProcess()->m_faces.m_pData[j].m_paVertIndices;
-                    bool bEdge = false;
-                    for (m = 0; m < 3; m++) {
-                        if (nV0 != pOther[m])
-                            continue;
-                        if (nV1 == pOther[(m + 1) % 3] || pOther[(m + 2) % 3] == nV1) {
-                            bEdge = true;
+            int nV0 = m_pPostProcess->m_faces[i].m_paVertIndices[k];
+            int nV1 = m_pPostProcess->m_faces[i].m_paVertIndices[(k + 1) % 3];
+            m_faces[i].m_anNeighbors[k] = -1;
+            for (int j = 0; j < m_faces.m_count; j++) {
+                if (i != j) {
+                    for (int m = 0; m < 3; m++) {
+                        m_faces[i].m_anNeighbors[k] = -1;
+                        if (m_pPostProcess->m_faces[j].m_paVertIndices[m] == nV0 &&
+                            (m_pPostProcess->m_faces[j].m_paVertIndices[(m + 1) % 3] == nV1 ||
+                             m_pPostProcess->m_faces[j].m_paVertIndices[(m + 2) % 3] == nV1)) {
+                            m_faces[i].m_anNeighbors[k] = static_cast<short>(j);
                             break;
                         }
                     }
-                    if (bEdge)
-                        face.m_anNeighbors[k] = static_cast<short>(j);
-                    else
-                        face.m_anNeighbors[k] = -1;
                 }
-                if (face.m_anNeighbors[k] >= 0)
+                if (m_faces[i].m_anNeighbors[k] >= 0)
                     break;
             }
         }
@@ -803,15 +802,15 @@ void MdlNodeTriMesh::BuildNeighborLists()
         if (_stricmp(m_pTree->m_szName, "P_HK47") == 0) {
             int nUnshared = 0;
             for (int k = 0; k < 3; k++) {
-                if (face.m_anNeighbors[k] == -1)
+                if (m_faces[i].m_anNeighbors[k] == -1)
                     nUnshared++;
             }
             if (nUnshared == 1)
                 countcrappyfaces1++;
-            else if (nUnshared == 3)
-                countcrappyfaces3++;
             else if (nUnshared == 2)
                 countcrappyfaces2++;
+            else if (nUnshared == 3)
+                countcrappyfaces3++;
         }
 #endif
     }
@@ -825,31 +824,33 @@ void MdlNodeTriMesh::InternalGenVertices()
     for (int i = 0; i < PostProcess()->m_faces.m_count; i++) {
         for (j = 0; j < 3; j++) {
             int nVert = PostProcess()->m_faces[i].m_paVertIndices[j];
+            Vector* pPos = &PostProcess()->m_verts[nVert];
             Vector* pv0 = PostProcess()->m_tverts.m_count ? &PostProcess()->m_tverts[PostProcess()->m_faces[i].m_paTVertIndices[j]] : 0;
             Vector* pv1 = PostProcess()->m_tverts1.m_count ? &PostProcess()->m_tverts1[PostProcess()->m_faces[i].m_paTVertIndices[j + 3]] : 0;
             Vector* pv2 = PostProcess()->m_tverts2.m_count ? &PostProcess()->m_tverts2[PostProcess()->m_faces[i].m_paTVertIndices[j + 6]] : 0;
-            Vector* pPos = &PostProcess()->m_verts[nVert];
             Vector* pv3 = PostProcess()->m_tverts3.m_count ? &PostProcess()->m_tverts3[PostProcess()->m_faces[i].m_paTVertIndices[j + 9]] : 0;
             Vector* pNormal = &PostProcess()->m_normals[PostProcess()->m_faces[i].m_paNormalIndices[j]];
             Vector* pColor = PostProcess()->m_colors.m_count >= 1 ? &PostProcess()->m_colors[nVert] : 0;
             NodeVertex* pVertex = new NodeVertex(pPos, pv0, pv1, pv2, pv3, pNormal, pColor);
-            int index;
-            for (index = 0; index < static_cast<int>(PostProcess()->m_vertices.m_count); index++) {
+            bool bFound = false;
+            for (int index = 0; index < static_cast<int>(PostProcess()->m_vertices.m_count); index++) {
                 if (*PostProcess()->m_vertices[index] == *pVertex) {
                     delete pVertex;
+                    m_faces.m_pData[i].m_anVertIndices[j] = static_cast<unsigned short>(index);
+                    bFound = true;
                     break;
                 }
             }
-            m_faces.m_pData[i].m_anVertIndices[j] = static_cast<unsigned short>(index);
-            if (index == static_cast<int64_t>(PostProcess()->m_vertices.m_count))
+            if (!bFound) {
+                m_faces.m_pData[i].m_anVertIndices[j] = static_cast<unsigned short>(PostProcess()->m_vertices.m_count);
                 PostProcess()->m_vertices.Add(pVertex);
+            }
         }
     }
     if (AsMdlNodeAABB() != 0)
         return;
-    int i = static_cast<int>(m_faces.m_count);
-    while (i != 0) {
-        i--;
+    int i;
+    for (i = static_cast<int>(m_faces.m_count); i--;) {
         MaxFace& face = m_faces.m_pData[i];
         if (face.m_anVertIndices[0] == face.m_anVertIndices[1] ||
             face.m_anVertIndices[0] == face.m_anVertIndices[2] ||
@@ -866,111 +867,94 @@ void MdlNodeTriMesh::InternalGenVertices()
 // Batch vertex transform, and the first step of every derived kind's post-process: fills the
 // shared texcoord index caches, averages each corner's smoothing group into the normal
 // list, and updates the bounds, centroid and radius.
-void MdlNodeTriMesh::ProcessVerts()
+template <class T> static inline const T& min(const T& a, const T& b) { return b < a ? b : a; }
+template <class T> static inline const T& max(const T& a, const T& b) { return a < b ? b : a; }
+static inline int FindFaceCorner(MaxFace_PostProcess* pFace, int nPosition)
 {
-    int c;
-    int k;
-    int j;
-    int i;
-    if (MaxFace_PostProcess::texindices1.m_count == 0 && m_bHasLightmap) {
-        for (i = 0; i < PostProcess()->m_faces.m_count; i++) {
-            int* pnTvert = PostProcess()->m_faces.m_pData[i].m_paTVertIndices;
-            MaxFace_PostProcess::texindices1.Add(
-                Vector(static_cast<float>(pnTvert[0]), static_cast<float>(pnTvert[1]), static_cast<float>(pnTvert[2])));
-        }
+    int nCorner;
+    for (nCorner = 3; nCorner--;) {
+        if (pFace->m_paVertIndices[nCorner] == nPosition)
+            break;
     }
-    for (i = 0; i < PostProcess()->m_faces.m_count; i++) {
-        int nMask = PostProcess()->m_faces.m_pData[i].m_nSmoothGroup;
-        for (j = 0; j < 3; j++) {
-            // Each enabled UV set writes its own three indices into the face record.
-            if (MaxFace_PostProcess::texindices1.m_count != 0) {
-                Vector& vT1 = MaxFace_PostProcess::texindices1.m_pData[i];
-                int* pnT = PostProcess()->m_faces.m_pData[i].m_paTVertIndices;
-                pnT[3] = static_cast<int>(vT1.x);
-                pnT[4] = static_cast<int>(vT1.y);
-                pnT[5] = static_cast<int>(vT1.z);
-            }
-            if (MaxFace_PostProcess::texindices2.m_count != 0) {
-                Vector& vT2 = MaxFace_PostProcess::texindices2.m_pData[i];
-                int* pnT = PostProcess()->m_faces.m_pData[i].m_paTVertIndices;
-                pnT[6] = static_cast<int>(vT2.x);
-                pnT[7] = static_cast<int>(vT2.y);
-                pnT[8] = static_cast<int>(vT2.z);
-            }
-            if (MaxFace_PostProcess::texindices3.m_count != 0) {
-                Vector& vT3 = MaxFace_PostProcess::texindices3.m_pData[i];
-                int* pnT = PostProcess()->m_faces.m_pData[i].m_paTVertIndices;
-                pnT[9] = static_cast<int>(vT3.x);
-                pnT[10] = static_cast<int>(vT3.y);
-                pnT[11] = static_cast<int>(vT3.z);
-            }
-            PostProcess()->m_faces.m_pData[i].m_paNormalIndices[j] = -1;
-            int nVert = PostProcess()->m_faces.m_pData[i].m_paVertIndices[j];
-            Vector vAcc;
-            for (k = 0; k < PostProcess()->m_faces.m_count; k++) {
-                MaxFace_PostProcess& pOther = PostProcess()->m_faces.m_pData[k];
-                int m = 2;
-                do {
-                    if (pOther.m_paVertIndices[m] == nVert)
-                        break;
-                    m--;
-                } while (m != -1);
-                if (m < 0)
-                    continue;
-                if (k != i && (pOther.m_nSmoothGroup & nMask) == 0)
-                    continue;
-                Vector& v0 = PostProcess()->m_verts.m_pData[pOther.m_paVertIndices[0]];
-                Vector& v1 = PostProcess()->m_verts.m_pData[pOther.m_paVertIndices[1]];
-                Vector& v2 = PostProcess()->m_verts.m_pData[pOther.m_paVertIndices[2]];
-                Vector vN = cross(v1 - v0, v2 - v1);
-                vAcc.x += vN.x;
-                vAcc.y += vN.y;
-                vAcc.z += vN.z;
-                if (i <= k)
-                    continue;
-                if (pOther.m_nSmoothGroup != nMask)
-                    continue;
-                PostProcess()->m_faces.m_pData[i].m_paNormalIndices[j] = pOther.m_paNormalIndices[m];
-                break;
-            }
-            if (magnitude(vAcc) != 0.0f)
-                vAcc.Normalize();
-            if (PostProcess()->m_faces.m_pData[i].m_paNormalIndices[j] == -1) {
-                PostProcess()->m_faces.m_pData[i].m_paNormalIndices[j] = PostProcess()->m_normals.m_count;
-                PostProcess()->m_normals.Add(vAcc);
-            }
-        }
-    }
-    Vector vSum;
-    for (i = 0; i < PostProcess()->m_verts.m_count; i++) {
-        Vector& v = PostProcess()->m_verts.m_pData[i];
-        float* pfV = reinterpret_cast<float*>(&v);
-        float* pfMin = reinterpret_cast<float*>(&m_vMin);
-        float* pfMax = reinterpret_cast<float*>(&m_vMax);
-        // Minimum and maximum per axis, then the sum.
-        for (c = 0; c < 3; c++)
-            pfMin[c] = pfV[c] < pfMin[c] ? pfV[c] : pfMin[c];  // raw-offset: a Vector's components by index
-        for (c = 0; c < 3; c++)
-            pfMax[c] = pfMax[c] < pfV[c] ? pfV[c] : pfMax[c];  // raw-offset: a Vector's components by index
-        vSum.x += v.x;
-        vSum.y += v.y;
-        vSum.z += v.z;
-    }
-    if (PostProcess()->m_verts.m_count != 0) {
-        float fInv = 1.0f / static_cast<float>(PostProcess()->m_verts.m_count);
-        vSum.x *= fInv;
-        vSum.y *= fInv;
-        vSum.z *= fInv;
-    }
-    m_vCentroid = vSum;
-    for (i = 0; i < PostProcess()->m_verts.m_count; i++) {
-        Vector vDelta = PostProcess()->m_verts.m_pData[i] - m_vCentroid;
-        float fDist = magnitude(vDelta);
-        if (fDist > m_fRadius)
-            m_fRadius = fDist;
-    }
+    return nCorner;
 }
 
+void MdlNodeTriMesh::ProcessVerts()
+{
+    if (MaxFace_PostProcess::texindices1.m_count == 0 && m_bHasLightmap) {
+        for (int nFace = 0; nFace < m_pPostProcess->m_faces.m_count; nFace++) {
+            MaxFace_PostProcess::texindices1.Add(Vector(
+                static_cast<float>(m_pPostProcess->m_faces[nFace].m_paTVertIndices[0]),
+                static_cast<float>(m_pPostProcess->m_faces[nFace].m_paTVertIndices[1]),
+                static_cast<float>(m_pPostProcess->m_faces[nFace].m_paTVertIndices[2])));
+        }
+    }
+
+    for (int nFace = 0; nFace < m_pPostProcess->m_faces.m_count; nFace++) {
+        int nSmoothingGroup = m_pPostProcess->m_faces[nFace].m_nSmoothGroup;
+        for (int nCorner = 0; nCorner < 3; nCorner++) {
+            if (MaxFace_PostProcess::texindices1.m_count != 0) {
+                m_pPostProcess->m_faces[nFace].m_paTVertIndices[3] = static_cast<int>(MaxFace_PostProcess::texindices1[nFace].x);
+                m_pPostProcess->m_faces[nFace].m_paTVertIndices[4] = static_cast<int>(MaxFace_PostProcess::texindices1[nFace].y);
+                m_pPostProcess->m_faces[nFace].m_paTVertIndices[5] = static_cast<int>(MaxFace_PostProcess::texindices1[nFace].z);
+            }
+            if (MaxFace_PostProcess::texindices2.m_count != 0) {
+                m_pPostProcess->m_faces[nFace].m_paTVertIndices[6] = static_cast<int>(MaxFace_PostProcess::texindices2[nFace].x);
+                m_pPostProcess->m_faces[nFace].m_paTVertIndices[7] = static_cast<int>(MaxFace_PostProcess::texindices2[nFace].y);
+                m_pPostProcess->m_faces[nFace].m_paTVertIndices[8] = static_cast<int>(MaxFace_PostProcess::texindices2[nFace].z);
+            }
+            if (MaxFace_PostProcess::texindices3.m_count != 0) {
+                m_pPostProcess->m_faces[nFace].m_paTVertIndices[9] = static_cast<int>(MaxFace_PostProcess::texindices3[nFace].x);
+                m_pPostProcess->m_faces[nFace].m_paTVertIndices[10] = static_cast<int>(MaxFace_PostProcess::texindices3[nFace].y);
+                m_pPostProcess->m_faces[nFace].m_paTVertIndices[11] = static_cast<int>(MaxFace_PostProcess::texindices3[nFace].z);
+            }
+            m_pPostProcess->m_faces[nFace].m_paNormalIndices[nCorner] = -1;
+            int nPosition = m_pPostProcess->m_faces[nFace].m_paVertIndices[nCorner];
+            Vector vNormal;
+            for (int nOtherFace = 0; nOtherFace < m_pPostProcess->m_faces.m_count; nOtherFace++) {
+                int nOtherCorner = FindFaceCorner(&m_pPostProcess->m_faces[nOtherFace], nPosition);
+                if (nOtherCorner >= 0 &&
+                    (nOtherFace == nFace || (nSmoothingGroup & m_pPostProcess->m_faces[nOtherFace].m_nSmoothGroup) != 0)) {
+                    Vector vFirst = m_pPostProcess->m_verts[m_pPostProcess->m_faces[nOtherFace].m_paVertIndices[0]];
+                    Vector vSecond = m_pPostProcess->m_verts[m_pPostProcess->m_faces[nOtherFace].m_paVertIndices[1]];
+                    Vector vThird = m_pPostProcess->m_verts[m_pPostProcess->m_faces[nOtherFace].m_paVertIndices[2]];
+                    vNormal = vNormal + cross(vSecond - vFirst, vThird - vSecond);
+                    if (nFace > nOtherFace && m_pPostProcess->m_faces[nOtherFace].m_nSmoothGroup == nSmoothingGroup) {
+                        m_pPostProcess->m_faces[nFace].m_paNormalIndices[nCorner] =
+                            m_pPostProcess->m_faces[nOtherFace].m_paNormalIndices[nOtherCorner];
+                        break;
+                    }
+                }
+            }
+            if (magnitude(vNormal) != 0.0f)
+                vNormal.Normalize();
+            if (m_pPostProcess->m_faces[nFace].m_paNormalIndices[nCorner] == -1) {
+                m_pPostProcess->m_faces[nFace].m_paNormalIndices[nCorner] = m_pPostProcess->m_normals.m_count;
+                m_pPostProcess->m_normals.Add(vNormal);
+            }
+        }
+    }
+
+    Vector vCenter;
+    int nVertex;
+    for (nVertex = 0; nVertex < m_pPostProcess->m_verts.m_count; nVertex++) {
+        Vector& vPosition = m_pPostProcess->m_verts[nVertex];
+        m_vMin.x = min(m_vMin.x, vPosition.x);
+        m_vMin.y = min(m_vMin.y, vPosition.y);
+        m_vMin.z = min(m_vMin.z, vPosition.z);
+        m_vMax.x = max(m_vMax.x, vPosition.x);
+        m_vMax.y = max(m_vMax.y, vPosition.y);
+        m_vMax.z = max(m_vMax.z, vPosition.z);
+        vCenter += vPosition;
+    }
+    m_vCentroid = vCenter / static_cast<float>(m_pPostProcess->m_verts.m_count);
+    for (nVertex = 0; nVertex < m_pPostProcess->m_verts.m_count; nVertex++) {
+        Vector& vPosition = m_pPostProcess->m_verts[nVertex];
+        float fRadius = magnitude(vPosition - m_vCentroid);
+        if (fRadius > m_fRadius)
+            m_fRadius = fRadius;
+    }
+}
 // Builds the index buffers. With enabletristrips the faces are stripified and each strip becomes
 // its own buffer, while the strips shorter than minstripsize are expanded back into triangles;
 // otherwise the faces go into one buffer directly. Each buffer is then locked and uploaded
@@ -1068,129 +1052,110 @@ void MdlNodeTriMesh::BuildVertexIndices()
 // writes the three basis vectors into the mesh's vertex buffer.
 void MdlNodeTriMesh::CalculateTangentSpaceBasis()
 {
-    int j;
-    int64_t l;
-    unsigned char* pPool = static_cast<unsigned char*>(GLRender::LockPool(m_pTree->AsModel()->m_nPool, 0, 0, 1));
-    Vector vTangentDir;
-    Vector vBinormalDir;
-
+    uint32_l_t nPool = m_pTree->AsModel()->m_nPool;
+    unsigned char* pPool = static_cast<unsigned char*>(GLRender::LockPool(nPool, 0, 0, 1));
+    Vector vS;
+    Vector vT;
+    Matrix matBasis;
+    Vector vTangent;
+    Vector vBinormal;
     Matrix* paMatrices = new Matrix[m_faces.m_count];
+    List<MaxFace>& lFaces = m_faces;
 
-    for (int64_t i = 0; i < m_faces.m_count; i++) {
-        NodeVertex* pV0 = PostProcess()->m_vertices.m_pData[static_cast<short>(m_faces.m_pData[i].m_anVertIndices[0])];
-        NodeVertex* pV1 = PostProcess()->m_vertices.m_pData[static_cast<short>(m_faces.m_pData[i].m_anVertIndices[1])];
-        NodeVertex* pV2 = PostProcess()->m_vertices.m_pData[static_cast<short>(m_faces.m_pData[i].m_anVertIndices[2])];
-        Vector vE1 = pV1->m_vPos - pV0->m_vPos;
-        Vector vE2 = pV2->m_vPos - pV0->m_vPos;
-        float fDU1 = pV1->m_vTex0.x - pV0->m_vTex0.x;
-        float fDV1 = pV1->m_vTex0.y - pV0->m_vTex0.y;
-        float fDU2 = pV2->m_vTex0.x - pV0->m_vTex0.x;
-        float fDV2 = pV2->m_vTex0.y - pV0->m_vTex0.y;
-        vTangentDir = vE2 * fDU1 - vE1 * fDU2;
-        vBinormalDir = vE2 * fDV1 - vE1 * fDV2;
-        Vector vTangent = normalize(vTangentDir);
-        Vector vBinormal = normalize(vBinormalDir);
-        Vector vNormal = cross(vTangent, vBinormal);
-        Vector& vFaceNormal =
-            PostProcess()->m_normals.m_pData[*PostProcess()->m_faces.m_pData[i].m_paNormalIndices];
-        if (vNormal.x * vFaceNormal.x + vNormal.y * vFaceNormal.y + vNormal.z * vFaceNormal.z < 0.0f) {
-            vBinormal = -vBinormal;
-            vNormal = -vNormal;
+    int nFace;
+    for (nFace = 0; nFace < m_faces.m_count; nFace++) {
+        Vector vPosition0 = m_pPostProcess->m_vertices[static_cast<short>(lFaces[nFace].m_anVertIndices[0])]->m_vPos;
+        Vector vPosition1 = m_pPostProcess->m_vertices[static_cast<short>(lFaces[nFace].m_anVertIndices[1])]->m_vPos;
+        Vector vPosition2 = m_pPostProcess->m_vertices[static_cast<short>(lFaces[nFace].m_anVertIndices[2])]->m_vPos;
+        Vector vTexCoord0 = m_pPostProcess->m_vertices[static_cast<short>(lFaces[nFace].m_anVertIndices[0])]->m_vTex0;
+        Vector vTexCoord1 = m_pPostProcess->m_vertices[static_cast<short>(lFaces[nFace].m_anVertIndices[1])]->m_vTex0;
+        Vector vTexCoord2 = m_pPostProcess->m_vertices[static_cast<short>(lFaces[nFace].m_anVertIndices[2])]->m_vTex0;
+        Vector vEdge1 = vPosition1 - vPosition0;
+        Vector vEdge2 = vPosition2 - vPosition0;
+        float fS1 = vTexCoord1.x - vTexCoord0.x;
+        float fS2 = vTexCoord2.x - vTexCoord0.x;
+        float fT1 = vTexCoord1.y - vTexCoord0.y;
+        float fT2 = vTexCoord2.y - vTexCoord0.y;
+
+        vT = fS1 * vEdge2 - fS2 * vEdge1;
+        vS = fT1 * vEdge2 - fT2 * vEdge1;
+        vTangent = normalize(vT);
+        vBinormal = normalize(vS);
+        Vector vNormal;
+        vNormal = cross(vTangent, vBinormal);
+        Vector vFaceNormal = m_pPostProcess->m_normals[m_pPostProcess->m_faces[nFace].m_paNormalIndices[0]];
+        if (dot(vFaceNormal, vNormal) < 0.0f) {
+            vBinormal = Vector(-vBinormal.x, -vBinormal.y, -vBinormal.z);
+            vNormal = Vector(-vNormal.x, -vNormal.y, -vNormal.z);
         }
-        paMatrices[i].m_f[0] = vTangent.x;
-        paMatrices[i].m_f[1] = vTangent.y;
-        paMatrices[i].m_f[2] = vTangent.z;
-        paMatrices[i].m_f[3] = vBinormal.x;
-        paMatrices[i].m_f[4] = vBinormal.y;
-        paMatrices[i].m_f[5] = vBinormal.z;
-        paMatrices[i].m_f[6] = vNormal.x;
-        paMatrices[i].m_f[7] = vNormal.y;
-        paMatrices[i].m_f[8] = vNormal.z;
+        matBasis.Rows()[0] = vTangent;
+        matBasis.Rows()[1] = vBinormal;
+        matBasis.Rows()[2] = vNormal;
+        paMatrices[nFace] = matBasis;
     }
 
-    for (int64_t i = 0; i < m_faces.m_count; i++) {
-        Vector* pRows;
-        for (j = 0; j < 3; j++) {
-            int nIndex = static_cast<short>(m_faces.m_pData[i].m_anVertIndices[j]);
-            NodeVertex* pVertex = PostProcess()->m_vertices.m_pData[nIndex];
-            Vector vRef = pVertex->m_vPos;
-            int nFlags = PostProcess()->m_faces.m_pData[i].m_nSmoothGroup;
-
-            List<int> faces;
-            faces.Add(static_cast<int>(i));
-            for (int k = 0; k < m_faces.m_count; k++) {
-                if (k == i)
-                    continue;
-                for (int m = 0; m < 3; m++) {
-                    NodeVertex* pTest = PostProcess()->m_vertices.m_pData[
-                        static_cast<short>(m_faces.m_pData[k].m_anVertIndices[m])];
-                    Vector vTest = pTest->m_vPos;
-                    if (equal(vRef, vTest) && (nFlags & PostProcess()->m_faces.m_pData[k].m_nSmoothGroup))
-                        faces.Add(k);
+    for (nFace = 0; nFace < m_faces.m_count; nFace++) {
+        int nCorner;
+        for (nCorner = 0; nCorner < 3; nCorner++) {
+            Vector vPosition = m_pPostProcess->m_vertices[
+                static_cast<short>(lFaces[nFace].m_anVertIndices[nCorner])]->m_vPos;
+            List<int> lstFaces;
+            lstFaces.Add(nFace);
+            int nSmoothingGroups = m_pPostProcess->m_faces[nFace].m_nSmoothGroup;
+            for (int nOtherFace = 0; nOtherFace < m_faces.m_count; nOtherFace++) {
+                if (nOtherFace != nFace) {
+                    for (int nOtherCorner = 0; nOtherCorner < 3; nOtherCorner++) {
+                        Vector vOtherPosition = m_pPostProcess->m_vertices[
+                            static_cast<short>(lFaces[nOtherFace].m_anVertIndices[nOtherCorner])]->m_vPos;
+                        if (equal(vPosition, vOtherPosition) &&
+                            (nSmoothingGroups & m_pPostProcess->m_faces[nOtherFace].m_nSmoothGroup))
+                            lstFaces.Add(nOtherFace);
+                    }
                 }
             }
 
-            Matrix mtx;
-            mtx.m_f[0] = 0.0f;
-            mtx.m_f[1] = 0.0f;
-            mtx.m_f[2] = 0.0f;
-            mtx.m_f[3] = 0.0f;
-            mtx.m_f[4] = 0.0f;
-            mtx.m_f[5] = 0.0f;
-            mtx.m_f[6] = 0.0f;
-            mtx.m_f[7] = 0.0f;
-            mtx.m_f[8] = 0.0f;
-            for (l = 0; l < faces.m_count; l++) {
-                const Matrix& mFace = paMatrices[faces.m_pData[l]];
-                mtx.m_f[0] += mFace.m_f[0];
-                mtx.m_f[1] += mFace.m_f[1];
-                mtx.m_f[2] += mFace.m_f[2];
-                mtx.m_f[3] += mFace.m_f[3];
-                mtx.m_f[4] += mFace.m_f[4];
-                mtx.m_f[5] += mFace.m_f[5];
-                mtx.m_f[6] += mFace.m_f[6];
-                mtx.m_f[7] += mFace.m_f[7];
-                mtx.m_f[8] += mFace.m_f[8];
+            Matrix matAverage(Vector(0.0f, 0.0f, 0.0f),
+                              Vector(0.0f, 0.0f, 0.0f),
+                              Vector(0.0f, 0.0f, 0.0f));
+            int nIndex;
+            for (nIndex = 0; nIndex < lstFaces.m_count; nIndex++) {
+                matAverage.Rows()[0] += paMatrices[lstFaces[nIndex]].Rows()[0];
+                matAverage.Rows()[1] += paMatrices[lstFaces[nIndex]].Rows()[1];
+                matAverage.Rows()[2] += paMatrices[lstFaces[nIndex]].Rows()[2];
             }
-            pRows = mtx.Rows();
-            pRows[0].Normalize();
-            pRows[1].Normalize();
-            pRows[2].Normalize();
-            mtx = Transpose(mtx);
+            matAverage.Rows()[0].Normalize();
+            matAverage.Rows()[1].Normalize();
+            matAverage.Rows()[2].Normalize();
+            matAverage = Transpose(matAverage);
 
+            int nVertex = static_cast<short>(m_faces[nFace].m_anVertIndices[nCorner]);
 #if KOTOR1
-            for (int c = 0; c < 3; c++) {
-                for (int r = 0; r < 3; r++) {
-                    CAlignedPtr<unsigned int>(reinterpret_cast<unsigned int*>(
-                        pPool + (c * 3 + r) * 4 + m_nVertexStride * nIndex + m_nTangentOfs + m_nGeomBase))
-                        .Set(reinterpret_cast<unsigned int&>(mtx.m_f[r * 3 + c]));
-                }
-            }
+            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase)).Set(matAverage.m_f[0]);
+            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 4)).Set(matAverage.m_f[3]);
+            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 8)).Set(matAverage.m_f[6]);
+            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 12)).Set(matAverage.m_f[1]);
+            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 16)).Set(matAverage.m_f[4]);
+            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 20)).Set(matAverage.m_f[7]);
+            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 24)).Set(matAverage.m_f[2]);
+            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 28)).Set(matAverage.m_f[5]);
+            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 32)).Set(matAverage.m_f[8]);
 #else
-            *reinterpret_cast<float*>(pPool + 0 + m_nVertexStride * static_cast<short>(m_faces.m_pData[i].m_anVertIndices[j]) + m_nTangentOfs + m_nGeomBase) =
-                mtx.m_f[0];
-            *reinterpret_cast<float*>(pPool + 4 + m_nVertexStride * static_cast<short>(m_faces.m_pData[i].m_anVertIndices[j]) + m_nTangentOfs + m_nGeomBase) =
-                mtx.m_f[3];
-            *reinterpret_cast<float*>(pPool + 8 + m_nVertexStride * static_cast<short>(m_faces.m_pData[i].m_anVertIndices[j]) + m_nTangentOfs + m_nGeomBase) =
-                mtx.m_f[6];
-            *reinterpret_cast<float*>(pPool + 12 + m_nVertexStride * static_cast<short>(m_faces.m_pData[i].m_anVertIndices[j]) + m_nTangentOfs + m_nGeomBase) =
-                mtx.m_f[1];
-            *reinterpret_cast<float*>(pPool + 16 + m_nVertexStride * static_cast<short>(m_faces.m_pData[i].m_anVertIndices[j]) + m_nTangentOfs + m_nGeomBase) =
-                mtx.m_f[4];
-            *reinterpret_cast<float*>(pPool + 20 + m_nVertexStride * static_cast<short>(m_faces.m_pData[i].m_anVertIndices[j]) + m_nTangentOfs + m_nGeomBase) =
-                mtx.m_f[7];
-            *reinterpret_cast<float*>(pPool + 24 + m_nVertexStride * static_cast<short>(m_faces.m_pData[i].m_anVertIndices[j]) + m_nTangentOfs + m_nGeomBase) =
-                mtx.m_f[2];
-            *reinterpret_cast<float*>(pPool + 28 + m_nVertexStride * static_cast<short>(m_faces.m_pData[i].m_anVertIndices[j]) + m_nTangentOfs + m_nGeomBase) =
-                mtx.m_f[5];
-            *reinterpret_cast<float*>(pPool + 32 + m_nVertexStride * static_cast<short>(m_faces.m_pData[i].m_anVertIndices[j]) + m_nTangentOfs + m_nGeomBase) =
-                mtx.m_f[8];
+            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase) = matAverage.m_f[0];
+            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 4) = matAverage.m_f[3];
+            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 8) = matAverage.m_f[6];
+            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 12) = matAverage.m_f[1];
+            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 16) = matAverage.m_f[4];
+            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 20) = matAverage.m_f[7];
+            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 24) = matAverage.m_f[2];
+            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 28) = matAverage.m_f[5];
+            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 32) = matAverage.m_f[8];
 #endif
         }
     }
 
     delete[] paMatrices;
-    GLRender::UnlockPool(m_pTree->AsModel()->m_nPool);
+    nPool = m_pTree->AsModel()->m_nPool;
+    GLRender::UnlockPool(nPool);
 }
 
 // Builds the interleaved vertex buffer this kind draws from: sanitises the name buffers, lays out
@@ -1224,30 +1189,35 @@ void MdlNodeTriMesh::InternalPostProcess()
         m_uVertexFlags |= MDX_VERTICES | MDX_VERTEX_NORMALS;
         m_nVertexOfs = 0;
         m_nNormalOfs = 12;
-        int nOfs = 24;
+        int nVertexSize = 24;
+        int nOfs = m_nNormalOfs + 12;
         if (pFirst->m_nTexCoordFlags & kNodeVertexTex0) {
-            m_nTex0Ofs = nOfs;
-            nOfs += 8;
-            m_nTexCoordSets++;
             m_uVertexFlags |= MDX_TEX0_VERTICES;
+            m_nTexCoordSets++;
+            nOfs += 8;
+            m_nTex0Ofs = nVertexSize;
+            nVertexSize += 8;
         }
         if (pFirst->m_nTexCoordFlags & kNodeVertexTex1) {
-            m_nTex1Ofs = nOfs;
+            m_uVertexFlags |= MDX_TEX1_VERTICES;
             nOfs += 8;
             m_nTexCoordSets++;
-            m_uVertexFlags |= MDX_TEX1_VERTICES;
+            m_nTex1Ofs = nVertexSize;
+            nVertexSize += 8;
         }
         if (pFirst->m_nTexCoordFlags & kNodeVertexTex2) {
-            m_nTex2Ofs = nOfs;
+            m_uVertexFlags |= MDX_TEX2_VERTICES;
             nOfs += 8;
             m_nTexCoordSets++;
-            m_uVertexFlags |= MDX_TEX2_VERTICES;
+            m_nTex2Ofs = nVertexSize;
+            nVertexSize += 8;
         }
         if (pFirst->m_nTexCoordFlags & kNodeVertexTex3) {
-            m_nTex3Ofs = nOfs;
+            m_uVertexFlags |= MDX_TEX3_VERTICES;
             nOfs += 8;
             m_nTexCoordSets++;
-            m_uVertexFlags |= MDX_TEX3_VERTICES;
+            m_nTex3Ofs = nVertexSize;
+            nVertexSize += 8;
         }
 
         Material* pMat = new Material();
@@ -1255,8 +1225,8 @@ void MdlNodeTriMesh::InternalPostProcess()
         int bTangent = 0;
         if (pMat->HasBumpMap()) {
             if (!pMat->HasNormalMap()) {
-                m_nTangentOfs = nOfs;
                 nOfs += 36;
+                m_nTangentOfs = nVertexSize;
                 m_uVertexFlags |= MDX_TANGENT_SPACE;
                 bTangent = 1;
             }
@@ -1265,8 +1235,7 @@ void MdlNodeTriMesh::InternalPostProcess()
 
         unsigned int nLow4 = m_pTree->AsModel()->m_nPoolSize & 0xf;
         GLRender::ResizePool(m_pTree->AsModel()->m_nPool,
-                             m_pTree->AsModel()->m_nPoolSize + nLow4
-                                 + (static_cast<short>(m_nVertexCount) + 1) * nOfs);
+                             m_pTree->AsModel()->m_nPoolSize + nOfs * (static_cast<short>(m_nVertexCount) + 1) + nLow4);
         unsigned int nGeomBase = m_pTree->AsModel()->m_nPoolSize + nLow4;
         m_nGeomBase = nGeomBase;
         m_pTree->AsModel()->m_nPoolSize += (static_cast<short>(m_nVertexCount) + 1) * nOfs + nLow4;
@@ -1395,44 +1364,40 @@ void MdlNodeDanglyMesh::InternalPostProcess()
         m_nVertexOfs = 0;
         m_pVertexSource = new Vector3[static_cast<short>(m_nVertexCount)];
         m_nNormalOfs = 12;
-        m_uVertexFlags |= MDX_VERTICES | MDX_VERTEX_NORMALS;
         int nOfs = 24;
         m_nVertexStride = nOfs;
+        m_uVertexFlags |= MDX_VERTICES | MDX_VERTEX_NORMALS;
 
         if (pFirst->m_nTexCoordFlags & kNodeVertexTex0) {
-            m_nTex0Ofs = nOfs;
-            nOfs += 8;
-            m_nVertexStride = nOfs;
             m_nTexCoordSets++;
+            m_nTex0Ofs = nOfs;
+            m_nVertexStride = nOfs += 8;
             m_uVertexFlags |= MDX_TEX0_VERTICES;
         }
         if (pFirst->m_nTexCoordFlags & kNodeVertexTex1) {
-            m_nTex1Ofs = nOfs;
-            nOfs += 8;
-            m_nVertexStride = nOfs;
             m_nTexCoordSets++;
+            m_nTex1Ofs = nOfs;
+            m_nVertexStride = nOfs += 8;
             m_uVertexFlags |= MDX_TEX1_VERTICES;
         }
         if (pFirst->m_nTexCoordFlags & kNodeVertexTex2) {
-            m_nTex2Ofs = nOfs;
-            nOfs += 8;
-            m_nVertexStride = nOfs;
             m_nTexCoordSets++;
+            m_nTex2Ofs = nOfs;
+            m_nVertexStride = nOfs += 8;
             m_uVertexFlags |= MDX_TEX2_VERTICES;
         }
         if (pFirst->m_nTexCoordFlags & kNodeVertexTex3) {
-            m_nTex3Ofs = nOfs;
-            nOfs += 8;
-            m_nVertexStride = nOfs;
             m_nTexCoordSets++;
+            m_nTex3Ofs = nOfs;
+            m_nVertexStride = nOfs += 8;
             m_uVertexFlags |= MDX_TEX3_VERTICES;
         }
 
         int nLow4 = m_pTree->AsModel()->m_nPoolSize & 0xf;
         int nStride = m_nVertexStride;
         GLRender::ResizePool(m_pTree->AsModel()->m_nPool,
-                             m_pTree->AsModel()->m_nPoolSize + nLow4
-                                 + (static_cast<short>(m_nVertexCount) + 1) * nStride);
+                             m_pTree->AsModel()->m_nPoolSize
+                                 + nStride * (static_cast<short>(m_nVertexCount) + 1) + nLow4);
         unsigned int nGeom = static_cast<unsigned int>(m_pTree->AsModel()->m_nPoolSize + nLow4);
         m_nGeomBase = static_cast<int>(nGeom);
         m_pTree->AsModel()->m_nPoolSize += (static_cast<short>(m_nVertexCount) + 1) * nStride + nLow4;
@@ -1440,46 +1405,43 @@ void MdlNodeDanglyMesh::InternalPostProcess()
         char* pPool = static_cast<char*>(GLRender::LockPool(m_pTree->AsModel()->m_nPool, 0, 0, 1));
         m_paVertices = reinterpret_cast<float*>(new Vector3[static_cast<short>(m_nVertexCount) + 1]);
 
-        if (static_cast<short>(m_nVertexCount) > 0) {
-            for (i = 0; i < static_cast<short>(m_nVertexCount); i++) {
-                NodeVertex* pVertex = PostProcess()->m_vertices.m_pData[i];
-                if (pFirst->m_nTexCoordFlags & kNodeVertexTex0) {
-                    *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nTex0Ofs) = pVertex->m_vTex0.x;
-                    *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nTex0Ofs + 4) = pVertex->m_vTex0.y;
-                }
-                if (pFirst->m_nTexCoordFlags & kNodeVertexTex1) {
-                    *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nTex1Ofs) = pVertex->m_vTex1.x;
-                    *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nTex1Ofs + 4) = pVertex->m_vTex1.y;
-                }
-                if (pFirst->m_nTexCoordFlags & kNodeVertexTex2) {
-                    *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nTex2Ofs) = pVertex->m_vTex2.x;
-                    *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nTex2Ofs + 4) = pVertex->m_vTex2.y;
-                }
-                if (pFirst->m_nTexCoordFlags & kNodeVertexTex3) {
-                    *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nTex3Ofs) = pVertex->m_vTex3.x;
-                    *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nTex3Ofs + 4) = pVertex->m_vTex3.y;
-                }
-                *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nNormalOfs) = pVertex->m_vNormal.x;
-                *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nNormalOfs + 4) = pVertex->m_vNormal.y;
-                *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nNormalOfs + 8) = pVertex->m_vNormal.z;
-                *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nVertexOfs) = pVertex->m_vPos.x;
-                *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nVertexOfs + 4) = pVertex->m_vPos.y;
-                *reinterpret_cast<float*>(pPool + nGeom + i * nStride + m_nVertexOfs + 8) = pVertex->m_vPos.z;
-#if KOTOR1
-                reinterpret_cast<Vector*>(m_paVertices)[i] = pVertex->m_vPos;
-#else
-                __builtin_memcpy(static_cast<void*>(&reinterpret_cast<Vector*>(m_paVertices)[i]), static_cast<const void*>(&pVertex->m_vPos), sizeof(Vector));
-#endif
-                Vector3* pSrc = &m_pVertexSource[i];
-                pSrc->x = pVertex->m_vPos.x;
-                pSrc->y = pVertex->m_vPos.y;
-                pSrc->z = pVertex->m_vPos.z;
+        for (i = 0; i < static_cast<short>(m_nVertexCount); i++) {
+            NodeVertex* pVertex = PostProcess()->m_vertices.m_pData[i];
+            if (pFirst->m_nTexCoordFlags & kNodeVertexTex0) {
+                *reinterpret_cast<float*>(pPool + i * nStride + m_nTex0Ofs + nGeom) = pVertex->m_vTex0.x;
+                *reinterpret_cast<float*>(pPool + i * nStride + m_nTex0Ofs + nGeom + 4) = pVertex->m_vTex0.y;
             }
+            if (pFirst->m_nTexCoordFlags & kNodeVertexTex1) {
+                *reinterpret_cast<float*>(pPool + i * nStride + m_nTex1Ofs + nGeom) = pVertex->m_vTex1.x;
+                *reinterpret_cast<float*>(pPool + i * nStride + m_nTex1Ofs + nGeom + 4) = pVertex->m_vTex1.y;
+            }
+            if (pFirst->m_nTexCoordFlags & kNodeVertexTex2) {
+                *reinterpret_cast<float*>(pPool + i * nStride + m_nTex2Ofs + nGeom) = pVertex->m_vTex2.x;
+                *reinterpret_cast<float*>(pPool + i * nStride + m_nTex2Ofs + nGeom + 4) = pVertex->m_vTex2.y;
+            }
+            if (pFirst->m_nTexCoordFlags & kNodeVertexTex3) {
+                *reinterpret_cast<float*>(pPool + i * nStride + m_nTex3Ofs + nGeom) = pVertex->m_vTex3.x;
+                *reinterpret_cast<float*>(pPool + i * nStride + m_nTex3Ofs + nGeom + 4) = pVertex->m_vTex3.y;
+            }
+            *reinterpret_cast<float*>(pPool + i * nStride + nGeom + m_nNormalOfs) = pVertex->m_vNormal.x;
+            *reinterpret_cast<float*>(pPool + i * nStride + nGeom + m_nNormalOfs + 4) = pVertex->m_vNormal.y;
+            *reinterpret_cast<float*>(pPool + i * nStride + nGeom + m_nNormalOfs + 8) = pVertex->m_vNormal.z;
+            *reinterpret_cast<float*>(pPool + i * nStride + m_nVertexOfs + nGeom) = pVertex->m_vPos.x;
+            *reinterpret_cast<float*>(pPool + i * nStride + m_nVertexOfs + nGeom + 4) = pVertex->m_vPos.y;
+            *reinterpret_cast<float*>(pPool + i * nStride + m_nVertexOfs + nGeom + 8) = pVertex->m_vPos.z;
+#if KOTOR1
+            reinterpret_cast<Vector*>(m_paVertices)[i] = pVertex->m_vPos;
+#else
+            __builtin_memcpy(static_cast<void*>(&reinterpret_cast<Vector*>(m_paVertices)[i]), static_cast<const void*>(&pVertex->m_vPos), sizeof(Vector));
+#endif
+            reinterpret_cast<float*>(m_pVertexSource)[i * 3] = pVertex->m_vPos.x;
+            reinterpret_cast<float*>(m_pVertexSource)[i * 3 + 1] = pVertex->m_vPos.y;
+            reinterpret_cast<float*>(m_pVertexSource)[i * 3 + 2] = pVertex->m_vPos.z;
         }
 
-        memset(pPool + nGeom + static_cast<short>(m_nVertexCount) * nStride + m_nVertexOfs, 0, nStride);
-        Vector* pCap = reinterpret_cast<Vector*>(pPool + nGeom + static_cast<short>(m_nVertexCount) * nStride
-                                 + m_nVertexOfs);
+        memset(pPool + static_cast<short>(m_nVertexCount) * nStride + m_nVertexOfs + nGeom, 0, nStride);
+        Vector* pCap = reinterpret_cast<Vector*>(pPool + static_cast<short>(m_nVertexCount) * nStride
+                                 + m_nVertexOfs + nGeom);
         pCap->x = 1.0e7f;
         pCap->y = 1.0e7f;
         pCap->z = 1.0e7f;
@@ -1509,7 +1471,7 @@ void MdlNodeDanglyMesh::InternalGenVertices()
                             ? &PostProcess()->m_tverts2.m_pData[PostProcess()->m_faces.m_pData[i].m_paTVertIndices[j + 6]] : 0;
             Vector* pTex3 = PostProcess()->m_tverts3.m_count
                             ? &PostProcess()->m_tverts3.m_pData[PostProcess()->m_faces.m_pData[i].m_paTVertIndices[j + 9]] : 0;
-            Vector* pNormal = &PostProcess()->m_normals.m_pData[PostProcess()->m_faces.m_pData[i].m_paNormalIndices[j]];
+            Vector* pNormal = &PostProcess()->m_normals[PostProcess()->m_faces.m_pData[i].m_paNormalIndices[j]];
 
             int64_t index;
             NodeVertexDangly* pVertex = new NodeVertexDangly(
@@ -1520,13 +1482,14 @@ void MdlNodeDanglyMesh::InternalGenVertices()
 
             for (index = 0; index < static_cast<int64_t>(PostProcess()->m_vertices.m_count); index++) {
                 NodeVertex* pOld = PostProcess()->m_vertices.m_pData[index];
-                if (*pOld->AsNodeVertexDangly() == *pVertex)
+                if (*pOld->AsNodeVertexDangly() == *pVertex) {
+                    delete pVertex;
+                    pVertex = 0;
+                    m_faces.m_pData[i].m_anVertIndices[j] = static_cast<unsigned short>(index);
                     break;
+                }
             }
-            if (index < static_cast<int64_t>(PostProcess()->m_vertices.m_count)) {
-                delete pVertex;
-                m_faces.m_pData[i].m_anVertIndices[j] = static_cast<unsigned short>(index);
-            } else {
+            if (pVertex != 0) {
                 m_faces.m_pData[i].m_anVertIndices[j] = static_cast<unsigned short>(PostProcess()->m_vertices.m_count);
                 PostProcess()->m_vertices.Add(pVertex);
                 lConstraints.Add(m_lConstraints.m_pData[nIdx0]);

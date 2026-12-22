@@ -611,106 +611,110 @@ void CSWGuiInGameInventory::OnChangeCharacter(CSWGuiControl* pControl)
 
 void CSWGuiInGameInventory::OnSwitchLeft(CSWGuiControl* pControl)
 {
-    int i;
-    if (pControl->m_tail.nCurrentEventArg == 0)
-        return;
-    signed char nCur = static_cast<signed char>(m_btnChange1.m_tail.m_nUserData);
-    if (nCur == -2)
-        return;
-
-    m_btnChange2.m_border.m_params.SetFillImage(m_btnChange1.m_border.m_params.m_fillImage);
-    m_btnChange2.m_borderHilight.m_params.SetFillImage(m_btnChange1.m_borderHilight.m_params.m_fillImage);
-    m_btnChange2.m_tail.m_nUserData = m_btnChange1.m_tail.m_nUserData;
-
-    for (i = nCur - 1; i >= 0; i--) {
-        if (i == m_nNPC)
-            continue;
-        if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
-            continue;
-        CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetCreatureByGameObjectID(
-            g_pAppManager->m_pClientExoApp->ServerToClientObjectId(
-                g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(i, 0, 1)));
-        if (pCreature != 0) {
-            m_btnChange1.m_border.m_params.SetFillImage(pCreature->GetPortrait(1));
-            m_btnChange1.m_borderHilight.m_params.SetFillImage(pCreature->GetPortrait(1));
-            m_btnChange1.m_tail.m_nUserData = i;
-            return;
-        }
-    }
-    if (m_nNPC != -1 && static_cast<signed char>(m_btnChange2.m_tail.m_nUserData) != -1) {
-        m_btnChange1.m_border.m_params.SetFillImage(
-            g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
-        m_btnChange1.m_borderHilight.m_params.SetFillImage(
-            g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
-        m_btnChange1.m_tail.m_nUserData = static_cast<uint64_t>(-1);
-        return;
-    }
-    for (i = 8; i > nCur; i--) {
-        if (i == m_nNPC)
-            continue;
-        if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
-            continue;
-        CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetCreatureByGameObjectID(
-            g_pAppManager->m_pClientExoApp->ServerToClientObjectId(
-                g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(i, 0, 1)));
-        if (pCreature != 0) {
-            m_btnChange1.m_border.m_params.SetFillImage(pCreature->GetPortrait(1));
-            m_btnChange1.m_borderHilight.m_params.SetFillImage(pCreature->GetPortrait(1));
-            m_btnChange1.m_tail.m_nUserData = i;
-            return;
+    if (pControl->m_tail.nCurrentEventArg != 0) {
+        signed char nFirst = static_cast<signed char>(m_btnChange1.m_tail.m_nUserData);
+        int bFound = 0;
+        if (nFirst != -2) {
+            m_btnChange2.m_border.m_params.SetFillImage(m_btnChange1.m_border.m_params.m_fillImage);
+            m_btnChange2.m_borderHilight.m_params.SetFillImage(m_btnChange1.m_borderHilight.m_params.m_fillImage);
+            m_btnChange2.m_tail.m_nUserData = m_btnChange1.m_tail.m_nUserData;
+            int nNPC = nFirst - 1;
+            while (nNPC >= 0 && bFound == 0) {
+                if (nNPC != m_nNPC) {
+                    if (g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(nNPC) != 0) {
+                        CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
+                        unsigned long long oidNPC = g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(nNPC, 0, 1);
+                        CSWCCreature* pCreature = pClient->GetCreatureByGameObjectID(pClient->ServerToClientObjectId(oidNPC));
+                        if (pCreature != 0) {
+                            m_btnChange1.m_border.m_params.SetFillImage(pCreature->GetPortrait(1));
+                            m_btnChange1.m_borderHilight.m_params.SetFillImage(pCreature->GetPortrait(1));
+                            m_btnChange1.m_tail.m_nUserData = nNPC;
+                            bFound = 1;
+                        }
+                    }
+                }
+                --nNPC;
+            }
+            if (bFound == 0) {
+                if (m_nNPC == -1 || static_cast<signed char>(m_btnChange2.m_tail.m_nUserData) == -1) {
+                    for (int nHigh = 8; nHigh > nFirst && bFound == 0; --nHigh) {
+                        if (nHigh != m_nNPC) {
+                            if (g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(nHigh) != 0) {
+                                CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
+                                unsigned long long oidNPC = g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(nHigh, 0, 1);
+                                CSWCCreature* pCreature = pClient->GetCreatureByGameObjectID(pClient->ServerToClientObjectId(oidNPC));
+                                if (pCreature != 0) {
+                                    m_btnChange1.m_border.m_params.SetFillImage(pCreature->GetPortrait(1));
+                                    m_btnChange1.m_borderHilight.m_params.SetFillImage(pCreature->GetPortrait(1));
+                                    m_btnChange1.m_tail.m_nUserData = nHigh;
+                                    bFound = 1;
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    m_btnChange1.m_border.m_params.SetFillImage(
+                        g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
+                    m_btnChange1.m_borderHilight.m_params.SetFillImage(
+                        g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
+                    m_btnChange1.m_tail.m_nUserData = static_cast<uint64_t>(-1);
+                }
+            }
         }
     }
 }
 
 void CSWGuiInGameInventory::OnSwitchRight(CSWGuiControl* pControl)
 {
-    int i;
-    if (pControl->m_tail.nCurrentEventArg == 0)
-        return;
-    signed char nCur = static_cast<signed char>(m_btnChange2.m_tail.m_nUserData);
-    if (nCur == -2)
-        return;
-
-    m_btnChange1.m_border.m_params.SetFillImage(m_btnChange2.m_border.m_params.m_fillImage);
-    m_btnChange1.m_borderHilight.m_params.SetFillImage(m_btnChange2.m_borderHilight.m_params.m_fillImage);
-    m_btnChange1.m_tail.m_nUserData = m_btnChange2.m_tail.m_nUserData;
-
-    for (i = nCur + 1; i < 9; i++) {
-        if (i == m_nNPC)
-            continue;
-        if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
-            continue;
-        CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetCreatureByGameObjectID(
-            g_pAppManager->m_pClientExoApp->ServerToClientObjectId(
-                g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(i, 0, 1)));
-        if (pCreature != 0) {
-            m_btnChange2.m_border.m_params.SetFillImage(pCreature->GetPortrait(1));
-            m_btnChange2.m_borderHilight.m_params.SetFillImage(pCreature->GetPortrait(1));
-            m_btnChange2.m_tail.m_nUserData = i;
-            return;
-        }
-    }
-    if (m_nNPC != -1) {
-        m_btnChange2.m_border.m_params.SetFillImage(
-            g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
-        m_btnChange2.m_borderHilight.m_params.SetFillImage(
-            g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
-        m_btnChange2.m_tail.m_nUserData = static_cast<uint64_t>(-1);
-        return;
-    }
-    for (i = 0; i < nCur; i++) {
-        if (i == m_nNPC)
-            continue;
-        if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
-            continue;
-        CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetCreatureByGameObjectID(
-            g_pAppManager->m_pClientExoApp->ServerToClientObjectId(
-                g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(i, 0, 1)));
-        if (pCreature != 0) {
-            m_btnChange2.m_border.m_params.SetFillImage(pCreature->GetPortrait(1));
-            m_btnChange2.m_borderHilight.m_params.SetFillImage(pCreature->GetPortrait(1));
-            m_btnChange2.m_tail.m_nUserData = i;
-            return;
+    if (pControl->m_tail.nCurrentEventArg != 0) {
+        signed char nSecond = static_cast<signed char>(m_btnChange2.m_tail.m_nUserData);
+        int bFound = 0;
+        if (nSecond != -2) {
+            m_btnChange1.m_border.m_params.SetFillImage(m_btnChange2.m_border.m_params.m_fillImage);
+            m_btnChange1.m_borderHilight.m_params.SetFillImage(m_btnChange2.m_borderHilight.m_params.m_fillImage);
+            m_btnChange1.m_tail.m_nUserData = m_btnChange2.m_tail.m_nUserData;
+            int nNPC = nSecond + 1;
+            while (nNPC < 9 && bFound == 0) {
+                if (nNPC != m_nNPC) {
+                    if (g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(nNPC) != 0) {
+                        CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
+                        unsigned long long oidNPC = g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(nNPC, 0, 1);
+                        CSWCCreature* pCreature = pClient->GetCreatureByGameObjectID(pClient->ServerToClientObjectId(oidNPC));
+                        if (pCreature != 0) {
+                            m_btnChange2.m_border.m_params.SetFillImage(pCreature->GetPortrait(1));
+                            m_btnChange2.m_borderHilight.m_params.SetFillImage(pCreature->GetPortrait(1));
+                            m_btnChange2.m_tail.m_nUserData = nNPC;
+                            bFound = 1;
+                        }
+                    }
+                }
+                ++nNPC;
+            }
+            if (bFound == 0) {
+                if (m_nNPC != -1) {
+                    m_btnChange2.m_border.m_params.SetFillImage(
+                        g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
+                    m_btnChange2.m_borderHilight.m_params.SetFillImage(
+                        g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
+                    m_btnChange2.m_tail.m_nUserData = static_cast<uint64_t>(-1);
+                } else {
+                    for (int nLow = 0; nLow < nSecond && bFound == 0; ++nLow) {
+                        if (nLow != m_nNPC) {
+                            if (g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(nLow) != 0) {
+                                CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
+                                unsigned long long oidNPC = g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(nLow, 0, 1);
+                                CSWCCreature* pCreature = pClient->GetCreatureByGameObjectID(pClient->ServerToClientObjectId(oidNPC));
+                                if (pCreature != 0) {
+                                    m_btnChange2.m_border.m_params.SetFillImage(pCreature->GetPortrait(1));
+                                    m_btnChange2.m_borderHilight.m_params.SetFillImage(pCreature->GetPortrait(1));
+                                    m_btnChange2.m_tail.m_nUserData = nLow;
+                                    bFound = 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -729,14 +733,14 @@ void CSWGuiInGameInventory::Draw(float f)
     }
     UpdatePlayerStats();
 
-    const Vector* pColor;
-    if (m_bSelectedItemUsable &&
-        g_pAppManager->m_pServerExoApp->GetPlayerCreature()
-                ->m_nItemUseCooldown == 0)
-        pColor = &CGuiInGame::COLOR_BLUE;
-    else
-        pColor = &CGuiInGame::DISABLED_TEXT;
-    m_btnUseItem.m_text.m_params.SetColor(*pColor);
+    if (m_bSelectedItemUsable) {
+        if (g_pAppManager->m_pServerExoApp->GetPlayerCreature()->m_nItemUseCooldown == 0)
+            m_btnUseItem.m_text.m_params.SetColor(CGuiInGame::COLOR_BLUE);
+        else
+            m_btnUseItem.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
+    } else {
+        m_btnUseItem.m_text.m_params.SetColor(CGuiInGame::DISABLED_TEXT);
+    }
     CSWGuiPanel::Draw(f);
 #else
     if (m_bRebuildItemList) {
@@ -801,8 +805,6 @@ void CSWGuiInGameInventory::OnPanelRemoved()
 
 #if KOTOR1
 
-// EFFECTIVE (K1 armv7): same calls and stores; -O3 tail-duplicates the SetItem / Add tail into the CantEquip /
-// NotUseable arm where the image duplicates it into the last AddEvent arm (swapping that arm pair: same bytes).
 void CSWGuiInGameInventory::CreateItemEntry(CSWCCreature* pCreature, int& nIndex,
                                             CExoArrayList<CSWGuiControl*>& aControls,
                                             CSWSItem* pItem, int a, int b)
@@ -818,8 +820,9 @@ void CSWGuiInGameInventory::CreateItemEntry(CSWCCreature* pCreature, int& nIndex
         m_aItemEntry.Add(pEntry);
 
         CSWGuiButton* pProto = m_lbItems.m_pProtoItem->AsButton();
+        int nWidth = m_lbItems.m_innerExtent.w - m_lbItems.m_nPadding * 2;
         pEntry->Initialize(pProto->m_text, pProto->m_border, pProto->m_borderHilight,
-                           m_lbItems.m_innerExtent.w - m_lbItems.m_nPadding * 2, 1);
+                           nWidth, 1);
 #ifndef K2_UI_TOUCH
 
         if (pProto->m_extent.h > 0 && pProto->m_extent.h < 56) {
@@ -838,54 +841,50 @@ void CSWGuiInGameInventory::CreateItemEntry(CSWCCreature* pCreature, int& nIndex
         pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
                                         &CSWGuiInGameInventory::NotUseableOnHawk));
         pEntry->m_tail.m_nUserData = 0;
-    } else {
-        int bUsable = pCreature->IsLeaderUsableItem(pItem, a, USABLE_CHECK_ALL);
-        CSWBaseItem* pBase = pItem->GetBaseItem();
-
-        if (!bUsable) {
-            if (pBase->m_nEquipableSlots != 0) {
+    } else if (pCreature->IsLeaderUsableItem(pItem, a, USABLE_CHECK_ALL) != 0) {
+        int nItemType = pItem->GetBaseItem()->m_nItemType;
+        if ((nItemType == ITEM_TYPE_MEDICAL_EQUIPMENT || nItemType == ITEM_TYPE_DROID_REPAIR_EQUIPMENT) &&
+            pCreature->m_pStats->m_nCurrentHitPoints >= static_cast<short>(pCreature->m_pStats->GetMaxHitPoints())) {
+            CSWSCreature* pServer = pCreature->GetServerCreature();
+            if (pServer == 0 || pServer->m_bPoisoned == 0) {
                 pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
-                                                &CSWGuiInGameInventory::CantEquip));
-            } else {
-                pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
-                                                &CSWGuiInGameInventory::NotUseable));
+                                                &CSWGuiInGameInventory::FullHealth));
+                pEntry->m_tail.m_nUserData = 0;
             }
-            pEntry->m_tail.m_nUserData = 0;
-        } else if (pBase->m_nItemType == ITEM_TYPE_DROID_REPAIR_EQUIPMENT || pBase->m_nItemType == ITEM_TYPE_MEDICAL_EQUIPMENT) {
-            if (pCreature->m_pStats->m_nCurrentHitPoints <
-                static_cast<short>(pCreature->m_pStats->GetMaxHitPoints())) {
-                pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
-                                                &CSWGuiInGameInventory::OnControlSelected));
-                pEntry->m_tail.m_nUserData = 1;
-            } else {
-                CSWSCreature* pServer = pCreature->GetServerCreature();
-                if (pServer == 0 || pServer->m_bPoisoned == 0) {
-                    pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
-                                                    &CSWGuiInGameInventory::FullHealth));
-                    pEntry->m_tail.m_nUserData = 0;
-                }
+        } else if (nItemType == ITEM_TYPE_SQUAD_RECOVERY_KIT) {
+            int bBelow = 0;
+            if (pCreature->m_pStats->m_nCurrentHitPoints < static_cast<short>(pCreature->m_pStats->GetMaxHitPoints()))
+                bBelow = 1;
+            CSWCCreature* pMember = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(1);
+            if (pMember != 0 && pMember->GetServerCreature() != 0) {
+                if (pMember->m_pStats->m_nCurrentHitPoints < static_cast<short>(pMember->m_pStats->GetMaxHitPoints()))
+                    bBelow |= 1;
             }
-        } else if (pBase->m_nItemType != ITEM_TYPE_SQUAD_RECOVERY_KIT) {
-            pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
-                                            &CSWGuiInGameInventory::OnControlSelected));
-            pEntry->m_tail.m_nUserData = 1;
-        } else {
-            int bBelow = pCreature->m_pStats->m_nCurrentHitPoints <
-                          static_cast<short>(pCreature->m_pStats->GetMaxHitPoints());
-            CSWCCreature* pM1 = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(1);
-            if (pM1 != 0 && pM1->GetServerCreature() != 0)
-                bBelow |= pM1->m_pStats->m_nCurrentHitPoints <
-                          static_cast<short>(pM1->m_pStats->GetMaxHitPoints());
-            CSWCCreature* pM2 = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(2);
-            if (pM2 != 0 && pM2->GetServerCreature() != 0)
-                bBelow |= pM2->m_pStats->m_nCurrentHitPoints <
-                          static_cast<short>(pM2->m_pStats->GetMaxHitPoints());
+            pMember = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(2);
+            if (pMember != 0 && pMember->GetServerCreature() != 0) {
+                if (pMember->m_pStats->m_nCurrentHitPoints < static_cast<short>(pMember->m_pStats->GetMaxHitPoints()))
+                    bBelow |= 1;
+            }
             CSWSCreature* pServer = pCreature->GetServerCreature();
             if (!bBelow || pServer == 0) {
                 pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
                                                 &CSWGuiInGameInventory::SquadFullHealth));
                 pEntry->m_tail.m_nUserData = 0;
             }
+        } else {
+            pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
+                                            &CSWGuiInGameInventory::OnControlSelected));
+            pEntry->m_tail.m_nUserData = 1;
+        }
+    } else {
+        if (pItem->GetBaseItem()->m_nEquipableSlots != 0) {
+            pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
+                                            &CSWGuiInGameInventory::CantEquip));
+            pEntry->m_tail.m_nUserData = 0;
+        } else {
+            pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
+                                            &CSWGuiInGameInventory::NotUseable));
+            pEntry->m_tail.m_nUserData = 0;
         }
     }
 
@@ -911,8 +910,9 @@ void CSWGuiInGameInventory::CreateItemEntry(CSWCCreature* pCreature, int& nIndex
         m_aItemEntry.Add(pEntry);
 
         CSWGuiButton* pProto = m_lbItems.m_pProtoItem->AsButton();
+        int nWidth = m_lbItems.m_innerExtent.w - m_lbItems.m_nPadding * 2;
         pEntry->Initialize(pProto->m_text, pProto->m_border, pProto->m_borderHilight,
-                           m_lbItems.m_innerExtent.w - m_lbItems.m_nPadding * 2, 1);
+                           nWidth, 1);
         pEntry->AddEvent(SWGUIEVENT_FOCUS, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
                                       &CSWGuiInGameInventory::OnControlEntered));
         pEntry->AddEvent(SWGUIEVENT_UNFOCUS, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
@@ -921,73 +921,59 @@ void CSWGuiInGameInventory::CreateItemEntry(CSWCCreature* pCreature, int& nIndex
         pEntry = static_cast<CSWGuiInGameItemEntry*>(m_aItemEntry.m_pArray[nIndex]);
     }
 
-    int bUsable = pCreature->IsLeaderUsableItem(pItem, a, USABLE_CHECK_ALL);
-    CSWBaseItem* pBase = pItem->GetBaseItem();
-    int nItemType = pBase->m_nItemType;
-
-    if (!bUsable) {
-        if (pBase->m_nEquipableSlots != 0) {
-            pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
-                                            &CSWGuiInGameInventory::CantEquip));
-        } else {
-            pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
-                                            &CSWGuiInGameInventory::NotUseable));
-        }
-        pEntry->m_tail.m_nUserData = 0;
-    } else if (nItemType == ITEM_TYPE_DROID_REPAIR_EQUIPMENT || nItemType == ITEM_TYPE_MEDICAL_EQUIPMENT) {
-
-        if (pCreature->m_pStats->m_nCurrentHitPoints <
-            static_cast<short>(pCreature->m_pStats->GetMaxHitPoints())) {
-
-            if ((nItemType == ITEM_TYPE_DROID_REPAIR_EQUIPMENT &&
-                 pCreature->m_pStats->m_nRace != CSWRace::CRACE_DROID) ||
-                (nItemType == ITEM_TYPE_MEDICAL_EQUIPMENT &&
-                 pCreature->m_pStats->m_nRace == CSWRace::CRACE_DROID)) {
-                pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
-                                                &CSWGuiInGameInventory::NotUseable));
-                pEntry->m_tail.m_nUserData = 0;
-            } else {
-                pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
-                                                &CSWGuiInGameInventory::OnControlSelected));
-                pEntry->m_tail.m_nUserData = 1;
-            }
-        } else {
+    if (pCreature->IsLeaderUsableItem(pItem, a, USABLE_CHECK_ALL) != 0) {
+        int nItemType = pItem->GetBaseItem()->m_nItemType;
+        if ((nItemType == ITEM_TYPE_MEDICAL_EQUIPMENT || nItemType == ITEM_TYPE_DROID_REPAIR_EQUIPMENT) &&
+            pCreature->m_pStats->m_nCurrentHitPoints >= static_cast<short>(pCreature->m_pStats->GetMaxHitPoints())) {
             CSWSCreature* pServer = pCreature->GetServerCreature();
             if (pServer == 0 || pServer->m_bPoisoned == 0) {
                 pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
                                                 &CSWGuiInGameInventory::FullHealth));
                 pEntry->m_tail.m_nUserData = 0;
             }
-        }
-    } else if (nItemType == ITEM_TYPE_SQUAD_RECOVERY_KIT) {
-
-        if (pCreature->m_pStats->m_nRace == CSWRace::CRACE_DROID) {
-            pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
-                                            &CSWGuiInGameInventory::OnControlSelected));
-            pEntry->m_tail.m_nUserData = 1;
-        } else {
-
-            int bBelow = pCreature->m_pStats->m_nCurrentHitPoints <
-                          static_cast<short>(pCreature->m_pStats->GetMaxHitPoints());
-            CSWCCreature* pM1 = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(1);
-            if (pM1 != 0 && pM1->GetServerCreature() != 0)
-                bBelow |= pM1->m_pStats->m_nCurrentHitPoints <
-                          static_cast<short>(pM1->m_pStats->GetMaxHitPoints());
-            CSWCCreature* pM2 = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(2);
-            if (pM2 != 0 && pM2->GetServerCreature() != 0)
-                bBelow |= pM2->m_pStats->m_nCurrentHitPoints <
-                          static_cast<short>(pM2->m_pStats->GetMaxHitPoints());
+        } else if (nItemType == ITEM_TYPE_SQUAD_RECOVERY_KIT && pCreature->m_pStats->m_nRace != CSWRace::CRACE_DROID) {
+            int bBelow = 0;
+            if (pCreature->m_pStats->m_nCurrentHitPoints < static_cast<short>(pCreature->m_pStats->GetMaxHitPoints()))
+                bBelow = 1;
+            CSWCCreature* pMember = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(1);
+            if (pMember != 0 && pMember->GetServerCreature() != 0) {
+                if (pMember->m_pStats->m_nCurrentHitPoints < static_cast<short>(pMember->m_pStats->GetMaxHitPoints()))
+                    bBelow |= 1;
+            }
+            pMember = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(2);
+            if (pMember != 0 && pMember->GetServerCreature() != 0) {
+                if (pMember->m_pStats->m_nCurrentHitPoints < static_cast<short>(pMember->m_pStats->GetMaxHitPoints()))
+                    bBelow |= 1;
+            }
             CSWSCreature* pServer = pCreature->GetServerCreature();
             if (!bBelow || pServer == 0) {
                 pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
                                                 &CSWGuiInGameInventory::SquadFullHealth));
                 pEntry->m_tail.m_nUserData = 0;
             }
+        } else if (nItemType == ITEM_TYPE_MEDICAL_EQUIPMENT && pCreature->m_pStats->m_nRace == CSWRace::CRACE_DROID) {
+            pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
+                                            &CSWGuiInGameInventory::NotUseable));
+            pEntry->m_tail.m_nUserData = 0;
+        } else if (nItemType == ITEM_TYPE_DROID_REPAIR_EQUIPMENT && pCreature->m_pStats->m_nRace != CSWRace::CRACE_DROID) {
+            pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
+                                            &CSWGuiInGameInventory::NotUseable));
+            pEntry->m_tail.m_nUserData = 0;
+        } else {
+            pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
+                                            &CSWGuiInGameInventory::OnControlSelected));
+            pEntry->m_tail.m_nUserData = 1;
         }
     } else {
-        pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
-                                        &CSWGuiInGameInventory::OnControlSelected));
-        pEntry->m_tail.m_nUserData = 1;
+        if (pItem->GetBaseItem()->m_nEquipableSlots != 0) {
+            pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
+                                            &CSWGuiInGameInventory::CantEquip));
+            pEntry->m_tail.m_nUserData = 0;
+        } else {
+            pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
+                                            &CSWGuiInGameInventory::NotUseable));
+            pEntry->m_tail.m_nUserData = 0;
+        }
     }
 
     pEntry->SetItem(pItem->m_objectId, b, pItem->m_bits.m_bNewItem);
@@ -1064,10 +1050,8 @@ int CSWGuiInGameInventory::CheckFilter(CSWSItem* pItem, CSWSCreature* pCreature,
         return 0;
 
     switch (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nInventoryFilter) {
-#if KOTOR1
     default:
         return 0;
-#endif
     case INVENTORY_FILTER_ALL:
         return 1;
     case INVENTORY_FILTER_NEW:
@@ -1094,11 +1078,17 @@ int CSWGuiInGameInventory::CheckFilter(CSWSItem* pItem, CSWSCreature* pCreature,
                ((pItem->GetBaseItem()->m_nEquipableSlots & (CSWInventory::SLOT_RIGHTWEAPON | CSWInventory::SLOT_LEFTWEAPON)) != 0 ||
                 ((pItem->GetBaseItem()->m_nEquipableSlots & (CSWInventory::SLOT_LEFTARM | CSWInventory::SLOT_RIGHTARM)) != 0 &&
                  pItem->GetBaseItem()->m_nRaceRestriction == 2));
-    case INVENTORY_FILTER_ARMOR:
-        return pItem->GetBaseItem() != 0 &&
-               (pItem->GetBaseItem()->m_nEquipableSlots & SLOTS_WORN_NOT_WEAPON) != 0 &&
-               ((pItem->GetBaseItem()->m_nEquipableSlots & (CSWInventory::SLOT_LEFTARM | CSWInventory::SLOT_RIGHTARM)) == 0 ||
-                pItem->GetBaseItem()->m_nRaceRestriction != 2);
+    case INVENTORY_FILTER_ARMOR: {
+        int nResult = 0;
+        if (pItem->GetBaseItem() != 0) {
+            nResult = (pItem->GetBaseItem()->m_nEquipableSlots & SLOTS_WORN_NOT_WEAPON) != 0;
+            if (nResult != 0 &&
+                (pItem->GetBaseItem()->m_nEquipableSlots & (CSWInventory::SLOT_LEFTARM | CSWInventory::SLOT_RIGHTARM)) != 0 &&
+                pItem->GetBaseItem()->m_nRaceRestriction == 2)
+                nResult = 0;
+        }
+        return nResult;
+    }
     case INVENTORY_FILTER_USEABLE_TAB:
         return pCreature->GetClientCreature() != 0 &&
                static_cast<unsigned>(pItem->m_baseItem - BASE_ITEM_ADRENALINE) < 4;
@@ -1114,9 +1104,6 @@ int CSWGuiInGameInventory::CheckFilter(CSWSItem* pItem, CSWSCreature* pCreature,
     }
 #endif
     }
-#if !KOTOR1
-    return 0;
-#endif
 }
 
 void CSWGuiInGameInventory::HandleInputEvent(int type, int val)

@@ -15,6 +15,9 @@ struct CSWGuiExtent {  // idiom-exempt: canonical
 
     CSWGuiExtent(int x_, int y_, int w_, int h_) { x = x_; y = y_; w = w_; h = h_; }
 
+    int GetRight() const { return x + w; }
+    int GetBottom() const { return y + h; }
+
     void Load(CResGFF* pGFF, CResStruct& resStruct);
 
     // Overlap of the two rectangles.
@@ -236,6 +239,7 @@ public:
     CSWGuiPanel* PopModalPanel();
     void Update(float deltaTime);
     void Draw(float deltaTime);
+    void SetGuiScale(float fScale) { m_fDeltaTStore = fScale; }
     // Draws the cached full-screen background label, re-tinting it every frame.
     void DrawPCBG(float fAlpha);
     // Draws the safe-region overlay panel and the label it holds.

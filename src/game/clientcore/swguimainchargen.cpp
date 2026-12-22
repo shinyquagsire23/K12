@@ -130,11 +130,11 @@ CSWGuiMainCharGen::CSWGuiMainCharGen(CSWGuiManager* pGuiManager, CSWCCreature* p
     // The portrait page's border image comes from the creature's own portrait.
     m_lblPortrait.m_border.m_params.SetFillImage(m_pCreature->GetPortrait(0));
 
+    // Held in locals because the camera is used again at the end of the block.
+    CAurScene* pScene = m_sceneView.m_scene.m_pScene;
+    CAurCamera* pCamera = m_sceneView.m_scene.m_pCamera;
     if (g_bDo3DGUIs)
     {
-        // Held in locals because the camera is used again at the end of the block.
-        CAurScene* pScene = m_sceneView.m_scene.m_pScene;
-        CAurCamera* pCamera = m_sceneView.m_scene.m_pCamera;
         // A 180-degree rotation about Z, not the identity quaternion.
         pScene->SpawnRoom(const_cast<char*>("gui3D_room"), Vector(0.0f, 0.0f, 0.0f), Quaternion(0.0f, 0.0f, 0.0f, 1.0f));
         m_sceneView.m_scene.AddModel(CExoString("charrec_light"), -1);

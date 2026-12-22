@@ -69,7 +69,7 @@ float KeyboardCameraRotationSpeed = -1.0f;
 float KeyboardCameraRotationAccl = -1.0f;
 float KeyboardCameraRotationDecel = -1.0f;
 
-extern unsigned char g_ForceSight;
+extern bool g_ForceSight;
 
 float creaturewindintensity = 2.5f;
 
@@ -89,7 +89,6 @@ CClientOptions::CClientOptions()
     m_bReserved1 = 1;
     m_fMouseWheelSpeedMult = 3.0f;
     m_fCameraTurnMult = 1.0f;
-    m_fToolTipTimeDelay = 1.0f;
     m_nHideFadeGeometryMode = 0;
     m_nShadowDetail = 2;
     m_nCameraMode = CAMERA_MODE_ON_A_STICK;
@@ -100,6 +99,7 @@ CClientOptions::CClientOptions()
     m_nViolenceLevel = 2;
     m_nFontSize = 2;
     m_fReserved1 = 5.0f;
+    m_fToolTipTimeDelay = 1.0f;
     if (g_pGuiMan)
         g_pGuiMan->m_fToolTipTimeDelay = 1.0f;
 #if KOTOR1
@@ -125,13 +125,11 @@ void CClientOptions::SetDefaultOptions()
     SetDefaultGameplayOptions();
     SetDefaultFeedbackOptions();
     SetDefaultAutopauseOptions();
-    SetDefaultGamma();
     SetDefaultGraphicsOptions();
     SetDefaultAdvancedGraphicsOptions();
     SetDefaultSoundOptions();
-    SetDefaultMouseSen();
     SetDefaultMouseOptions();
-    SetDefaultScreenShotOptions();
+    m_bScreenShotEnabled = 0;
 #if KOTOR1
     SetDefaultGUIsInScreenShotOptions();
 #endif
@@ -549,7 +547,6 @@ void CClientOptions::SetDefaultAutopauseOptions()
     m_bAutoPauseNewTarget = 1;
 }
 
-// EFFECTIVE: same instructions, scheduler tie-break in the four graphics default assignments.
 void CClientOptions::SetDefaultGraphicsOptions()
 {
     m_nGammaIndex = 57;
@@ -723,12 +720,13 @@ int CClientOptions::GetMovieShown(const CResRef& resRef)
     int nRow = g_pRules->m_p2DArrays->m_pMovies->GetRowIndex(sName);
     if (nRow < 0)
         return 0;
-    // The byte index is a narrow local so the two range guards stay separate, and the bit offset is
-    // the division's remainder.
+    // The byte index and the bit offset (the division's remainder) are narrow locals: the byte index
+    // keeps the two range guards separate.
     unsigned char nByteIndex = static_cast<unsigned char>(nRow / 8);
     if (nByteIndex > 10)
         return 0;
-    return (1 << (nRow - nByteIndex * 8)) & m_movieShown[nByteIndex];
+    unsigned char nBit = static_cast<unsigned char>(nRow - 8 * nByteIndex);
+    return m_movieShown[nByteIndex] & (1 << nBit);
 }
 
 const char* showallmovies(char* pszArgs) {

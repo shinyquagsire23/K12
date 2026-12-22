@@ -960,38 +960,41 @@ void CSWGuiPartySelection::OnDone(CSWGuiControl* pControl)
 
     if (m_bFromScript != 0)
     {
-        int nNumForced = 0;
-        int nNumFilled = 0;
-        int nNumSelected = 0;
+        unsigned char nNumSelected = 0;
+        unsigned char nNumForced = 0;
+        unsigned char nNumFilled = 0;
         for (int i = 0; i < 12; i++)
         {
-            nNumFilled += m_aPartyData[i].m_bSelectable;
-            nNumForced += m_aPartyData[i].m_bForced;
+            if (m_aPartyData[i].m_bSelectable)
+                nNumFilled++;
+            if (m_aPartyData[i].m_bForced)
+                nNumForced++;
             if (m_aPartyData[i].m_button.m_bSelected)
                 nNumSelected++;
         }
 
         // Nothing to pick from, or the roster is already the forced pair: done is a plain cancel,
         // the same four statements ConfirmPartySelection runs when the box reports accept.
-        if (!static_cast<unsigned char>(nNumFilled) || static_cast<unsigned char>(nNumForced) == 2)
+        if (nNumFilled == 0 || nNumForced == 2)
         {
             AcceptParty(0);
             g_pAppManager->m_pClientExoApp->SetInputClass(INPUTCLASS_GAME, 1);
             g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bInGameMenuShown = 0;
             SetToBeRemoved(1);
-            return;
         }
-
-        CSWGuiMessageBox* pBox =
-            g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
-        pBox->SetAllowCancel(1);
-        if (static_cast<unsigned char>(nNumSelected) < 2 && static_cast<unsigned char>(nNumFilled) != 1)
-            pBox->SetMessage(STRREF_CONFIRM_SMALL_PARTY);
-        else
-            pBox->SetMessage(STRREF_CONFIRM_PARTY);
-        pBox->SetCallback(this,
-            static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPartySelection::ConfirmPartySelection), 0);
-        m_pGuiManager->AddPanel(pBox, 1, 1);
+        else if (nNumFilled > 0)
+        {
+            CSWGuiMessageBox* pBox =
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
+            pBox->SetAllowCancel(1);
+            if (nNumFilled > 1 && nNumSelected < 2)
+                pBox->SetMessage(STRREF_CONFIRM_SMALL_PARTY);
+            else
+                pBox->SetMessage(STRREF_CONFIRM_PARTY);
+            pBox->SetCallback(this,
+                static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPartySelection::ConfirmPartySelection), 0);
+            m_pGuiManager->AddPanel(pBox, 1, 1);
+        }
         return;
     }
 
@@ -1080,25 +1083,22 @@ void CSWGuiPartySelection::HandleInputEvent(int type, int val)
 }
 #endif
 
-static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v, const Quaternion& q)
+static inline __attribute__((always_inline)) Vector operator*(const Quaternion& q, const Vector& v)
 {
-    if (quaternionidentityoptimization == 0 || (q.w != 1.0f && q.w != -1.0f))
-    {
-        float x = q.x, y = q.y, z = q.z, w = q.w;
-        float xx = x * x, yy = y * y, zz = z * z;
-        float xy = x * y, xz = x * z, wx = x * w;
-        float yz = y * z, wy = y * w;
-        float wz = z * w;
-        Vector r;
-        r.x = v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) +
-              v.z * ((xz + wy) + (xz + wy));
-        r.y = v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) +
-              v.z * ((yz - wx) + (yz - wx));
-        r.z = v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) +
-              v.z * (1.0f - ((xx + yy) + (xx + yy)));
-        return r;
-    }
-    return v;
+    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+        return v;
+    float fXX = q.x * q.x;
+    float fYY = q.y * q.y;
+    float fZZ = q.z * q.z;
+    float fXY = q.y * q.x;
+    float fXZ = q.z * q.x;
+    float fWX = q.x * q.w;
+    float fYZ = q.z * q.y;
+    float fWY = q.y * q.w;
+    float fWZ = q.z * q.w;
+    return Vector((1.0f - (fZZ + fYY) * 2.0f) * v.x + ((fXY - fWZ) * 2.0f) * v.y + ((fWY + fXZ) * 2.0f) * v.z,
+                  ((fWZ + fXY) * 2.0f) * v.x + (1.0f - (fZZ + fXX) * 2.0f) * v.y + ((fYZ - fWX) * 2.0f) * v.z,
+                  ((fXZ - fWY) * 2.0f) * v.x + ((fYZ + fWX) * 2.0f) * v.y + (1.0f - (fYY + fXX) * 2.0f) * v.z);
 }
 
 #if KOTOR1  // K1: nine slots, no index re-sync; the panel leaves the modal chain itself
@@ -1162,11 +1162,8 @@ void CSWGuiPartySelection::AcceptParty()
 
         if (!(vFollow.x == 0.0f && vFollow.y == 0.0f && vFollow.z == 0.0f))
         {
-            Quaternion qRot(Vector(0.0f, 0.0f, 1.0f),
-                            DegToRad(pParty->m_followData.GetPathData(
-                                         pParty->m_members[nMember].m_bFollowPointValid)
-                                         ->m_fLeaderYaw));
-            vPos = vFollow + RotateVector(vOffset, qRot);
+            float fFacing = pParty->m_followData.GetPathData(pParty->m_members[nMember].m_bFollowPointValid)->m_fLeaderYaw;
+            vPos = vFollow + Quaternion(Vector(0.0f, 0.0f, 1.0f), DegToRad(fFacing)) * vOffset;
         }
         else
         {
@@ -1346,19 +1343,16 @@ void CSWGuiPartySelection::AcceptParty(int nSelected)
         Vector vOffset = pParty->m_members[nMember].m_formationOffset;
         Vector vFollow = pParty->m_members[nMember].m_followPoint;
 
-        if (vFollow.x == 0.0f && vFollow.y == 0.0f && vFollow.z == 0.0f)
+        if (!vFollow.IsZero())
         {
-            vPos = pParty->GetWorldFormationPosition(pPlayer->m_position, vOrientation,
-                                                     nFormationSlot);
+            // The follow sample's yaw is in degrees; the rotation is about +Z.
+            float fFacing = pParty->m_followData.GetPathData(pParty->m_members[nMember].m_bFollowPointValid)->m_fLeaderYaw;
+            vPos = vFollow + Quaternion(Vector(0.0f, 0.0f, 1.0f), DegToRad(fFacing)) * vOffset;
         }
         else
         {
-            // The follow sample's yaw is in degrees; the rotation is about +Z.
-            Quaternion qRot(Vector(0.0f, 0.0f, 1.0f),
-                            DegToRad(pParty->m_followData.GetPathData(
-                                         pParty->m_members[nMember].m_bFollowPointValid)
-                                         ->m_fLeaderYaw));
-            vPos = vFollow + RotateVector(vOffset, qRot);
+            vPos = pParty->GetWorldFormationPosition(pPlayer->m_position, vOrientation,
+                                                     nFormationSlot);
         }
 
         unsigned long long nObjectId = pTable->SpawnNPC(i, 1, Vector(), Vector(), 1);
@@ -1456,6 +1450,7 @@ void CSWGuiPartySelection::UpdateVisibleCharacters()
     // available, and the hidden slot's flag mirrors it.
     int nShow;
     CSWGuiButton* pShowBtn;
+    int* pHidden;
     if (pTable->GetIsNPCAvailable(10))
     {
         m_aPartyData[7].m_lblNA.m_tail.bVisible = 0;
@@ -1467,6 +1462,7 @@ void CSWGuiPartySelection::UpdateVisibleCharacters()
         m_aPartyData[10].m_button.m_tail.bVisible = 1;
         nShow = 10;
         pShowBtn = &m_aPartyData[10].m_button;
+        pHidden = &m_aPartyData[10].m_bHidden;
     }
     else
     {
@@ -1479,16 +1475,17 @@ void CSWGuiPartySelection::UpdateVisibleCharacters()
         m_aPartyData[7].m_lblChar.m_tail.bVisible = 1;
         nShow = 7;
         pShowBtn = &m_aPartyData[7].m_button;
+        pHidden = &m_aPartyData[7].m_bHidden;
     }
-    m_aPartyData[nShow].m_bHidden = 0;
+    *pHidden = 0;
 
     m_aPartyData[5].m_button.SetMoveToControl(2, pShowBtn);
-    m_aPartyData[0].m_button.SetMoveToControl(
-        0, IsJoystickConnected() ? pShowBtn : &m_btnDone);
+    CSWGuiControl* pUp = IsJoystickConnected() ? pShowBtn : &m_btnDone;
+    m_aPartyData[0].m_button.SetMoveToControl(0, pUp);
     m_aPartyData[8].m_button.SetMoveToControl(1, pShowBtn);
     m_aPartyData[9].m_button.SetMoveToControl(3, pShowBtn);
-    m_aPartyData[nShow].m_button.SetMoveToControl(
-        2, IsJoystickConnected() ? &m_aPartyData[0].m_button : &m_btnDone);
+    bool bJoy = IsJoystickConnected();
+    m_aPartyData[nShow].m_button.SetMoveToControl(2, bJoy ? &m_aPartyData[0].m_button : &m_btnDone);
     m_aPartyData[nShow].m_button.SetMoveToControl(0, &m_aPartyData[5].m_button);
     m_aPartyData[nShow].m_button.SetMoveToControl(1, &m_aPartyData[9].m_button);
     m_aPartyData[nShow].m_button.SetMoveToControl(3, &m_aPartyData[8].m_button);

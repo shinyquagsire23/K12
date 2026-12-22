@@ -36,7 +36,7 @@ public:
 
     void  Set2D3DBias(float fBias);
     float Get2D3DBias();
-    int   Test2D3DBias();
+    void  Test2D3DBias();
 
     void SetRollOffFactor(float f);
     unsigned char GetNumber2DVoices();

@@ -68,8 +68,8 @@ CSWCVisualEffect::CSWCVisualEffect(int a) : CSWCObject(GAME_OBJECT_TYPE_AREA_OF_
     m_bOrientWithGround = 0;
     m_bDetachWhenFinished = 0;
     m_bNoFinishDelay = 0;
-    m_bAnimateWhilePaused = 0;
     m_nEffectId = -1;
+    m_bAnimateWhilePaused = 0;
 }
 
 CSWCVisualEffect::~CSWCVisualEffect() {

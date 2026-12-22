@@ -277,16 +277,16 @@ void CSWMiniGame::SetCurPos(Vector v)
     m_pPlayer->m_pTrack->GetPart(const_cast<char*>("modelhook"));
     m_pPlayer->m_pTrack->PlayAnimation(0, 0.0f, 2, 0.0f);
     m_pPlayer->m_pTrack->PlayAnimation(const_cast<char*>("track"), 0.0f, 2, 0.0f);
-    m_curPhysicsState.m_vVelocity.x = 0.0f;
-    m_prevPhysicsState.m_vVelocity.y = 0.0f;
+    m_prevPhysicsState.m_vVelocity.x = 0.0f;
     m_prevPhysicsState.m_vPosition.x = 0.0f;
-    m_prevPhysicsState.m_vPosition.y = 0.0f;
     m_curPhysicsState.m_vPosition.x = 0.0f;
+    m_prevPhysicsState.m_vPosition.y = 0.0f;
     m_curPhysicsState.m_vPosition.y = 0.0f;
     m_vSteerAxis.x = 0.0f;
     m_vSteerAxis.y = 0.0f;
+    m_curPhysicsState.m_vVelocity.x = 0.0f;
+    m_prevPhysicsState.m_vVelocity.y = 0.0f;
     m_lateralAccelPerSec = 0.0f;
-    m_prevPhysicsState.m_vVelocity.x = 0.0f;
     Vector vZero;
     static_cast<CSWMiniPlayer*>(m_pPlayer)->SetOffset(vZero);
     SetCamera(m_pCamera);
@@ -303,14 +303,13 @@ void CSWMiniGame::AxisAcceleration(const Vector& vAxis, float fDelta)
     CSWMGPhysicsState sStage, k1, k2, k3, k4;
     Vector vAxisMid = (vAxis + m_vSteerAxis) * 0.5f;
 
-    k1 = CSWMGPhysicsState(GetAcceleration(m_prevPhysicsState, m_vSteerAxis) * fDelta,
-                           m_prevPhysicsState.m_vVelocity * fDelta);
+    k1 = CSWMGPhysicsState(GetAcceleration(m_prevPhysicsState, m_vSteerAxis), m_prevPhysicsState.m_vVelocity) * fDelta;
     sStage = m_prevPhysicsState + k1 * 0.5f;
-    k2 = CSWMGPhysicsState(GetAcceleration(sStage, vAxisMid) * fDelta, sStage.m_vVelocity * fDelta);
+    k2 = CSWMGPhysicsState(GetAcceleration(sStage, vAxisMid), sStage.m_vVelocity) * fDelta;
     sStage = m_prevPhysicsState + k2 * 0.5f;
-    k3 = CSWMGPhysicsState(GetAcceleration(sStage, vAxisMid) * fDelta, sStage.m_vVelocity * fDelta);
+    k3 = CSWMGPhysicsState(GetAcceleration(sStage, vAxisMid), sStage.m_vVelocity) * fDelta;
     sStage = m_prevPhysicsState + k3;
-    k4 = CSWMGPhysicsState(GetAcceleration(sStage, vAxis) * fDelta, sStage.m_vVelocity * fDelta);
+    k4 = CSWMGPhysicsState(GetAcceleration(sStage, vAxis), sStage.m_vVelocity) * fDelta;
 
     m_curPhysicsState = m_prevPhysicsState + k1 / 6.0f + k2 / 3.0f + k3 / 3.0f + k4 / 6.0f;
 
@@ -320,7 +319,7 @@ void CSWMiniGame::AxisAcceleration(const Vector& vAxis, float fDelta)
         if (m_curPhysicsState.m_vPosition.z <= 0.0f)
             m_curPhysicsState.m_vVelocity.z = 0.0f;
         if (vAxis.x == 0.0f) {
-            m_curPhysicsState.m_vVelocity.x += fDelta * -2.0f * m_curPhysicsState.m_vVelocity.x;
+            m_curPhysicsState.m_vVelocity.x = m_curPhysicsState.m_vVelocity.x + fDelta * -2.0f * m_curPhysicsState.m_vVelocity.x;
         } else if (__builtin_fabsf(m_curPhysicsState.m_vVelocity.x) > 20.0f) {
             if ((vAxis.x < 0.0f) != (m_curPhysicsState.m_vVelocity.x < 0.0f))
                 m_curPhysicsState.m_vVelocity.x += fDelta * -5.0f * m_curPhysicsState.m_vVelocity.x;
@@ -440,19 +439,18 @@ void CSWMiniGame::Control(float fDelta)
             m_fBankAngle = fStep;
         }
     } else if (m_fBankAngle != 0.0f) {
-        float fSign = static_cast<float>(nSign);
         if (m_bBankDetentLatched == 0) {
             if (fAbs >= 0.23f && fAbs < 0.235f)
-                m_fBankAngle = fSign * 0.235f;
+                m_fBankAngle = nSign * 0.235f;
             else if (fAbs >= 0.17f && fAbs < 0.175f)
-                m_fBankAngle = fSign * 0.175f;
+                m_fBankAngle = nSign * 0.175f;
             else if (fAbs >= 0.1f && fAbs < 0.105f)
-                m_fBankAngle = fSign * 0.105f;
+                m_fBankAngle = nSign * 0.105f;
             else if (fAbs >= 0.042f && fAbs < 0.047f)
-                m_fBankAngle = fSign * 0.042f;
+                m_fBankAngle = nSign * 0.042f;
             m_bBankDetentLatched = 1;
         }
-        float fStep = fSign * fDelta;
+        float fStep = nSign * fDelta;
         m_fBankAngle = (__builtin_fabsf(fStep) > __builtin_fabsf(m_fBankAngle)) ? 0.0f : m_fBankAngle - fStep;
     }
 
@@ -717,12 +715,11 @@ CAurCamera* CSWMiniGame::SetCamera(CAurCamera* pCamera)
         }
         else if (m_type == MINIGAME_TYPE_SWOOP)
         {
-            CAurObject* pModel = 0;
+            CAurObject* pModel;
             Part* pPart = 0;
-            for (i = 1; pPart == 0 && i <= nModels; i++)
+            for (i = 0; pPart == 0 && i < nModels; i++)
             {
-                pModel = m_pPlayer->GetModel(i - 1);
-                pPart = 0;
+                pModel = m_pPlayer->GetModel(i);
                 if (pModel != 0)
                     pPart = pModel->GetPart(const_cast<char*>("camerahook"));
             }
@@ -831,22 +828,22 @@ CSWMiniGame::CSWMiniGame(CSWCArea* pArea)
     m_prevPhysicsState.m_vPosition = Vector();
     m_curPhysicsState.m_vVelocity = Vector();
     m_curPhysicsState.m_vPosition = Vector();
-    m_nPhysicsModel = 1;
 #if KOTOR1
     Ios_minigamePaused = 0;
 #endif
-    m_pCamera = 0;
-    m_pPlayer = 0;
     m_pArea = pArea;
+    m_pPlayer = 0;
+    m_pCamera = 0;
+    m_fBankAngle = 0.0f;
+    m_clipNear = 0.1f;
+    m_viewAngle = 65.0f;
+    m_clipFar = 100.0f;
     m_bumpPlane = 0;
     m_dof = 0;
     m_type = 0;
     m_mouseAxisX = 0;
     m_mouseAxisY = 0;
-    m_fBankAngle = 0.0f;
-    m_clipNear = 0.1f;
-    m_viewAngle = 65.0f;
-    m_clipFar = 100.0f;
+    m_nPhysicsModel = 1;
     m_pPlayerRoom = 0;
     m_pSound = new CExoStreamingSoundSource(1);
     m_pSound->SetLooping(1);
@@ -998,9 +995,7 @@ int CSWMiniGame::HitCheckBullet(CAurObject* pBullet, CAurObject* pObject, CSWMin
     if (pPart == 0)
         return 0;
 
-    Vector vPrevious = pBullet->GetPreviousPosition();
-    Vector vCurrent = pBullet->GetPosition();
-    if (pObject->HitCheckPart(pPart, vPrevious, vCurrent, 0, &DefaultHitInfo) == 0)
+    if (pObject->HitCheckPart(pPart, pBullet->GetPreviousPosition(), pBullet->GetPosition(), 0, &DefaultHitInfo) == 0)
         return 0;
 
     pHitInfo->m_bullet = pBehavior->m_bullet;
@@ -1050,7 +1045,7 @@ int CSWMiniGame::HitCheckBullet(CAurObject* pBullet, CAurObject* pObject, CSWMin
 // K1 scales the collision radius by the difficulty setting, destroys the bullet on an obstacle hit
 // instead of removing the obstacle, and has no walkmesh probe or area sweep.
 extern float IosCollisionRadiusMultiplier;
-__attribute__((visibility("hidden"))) float g_afIosBulletRadiusScale[3] = { 1.9f, 1.4f, 1.0f };
+static volatile float g_afIosBulletRadiusScale[3] = { 1.9f, 1.4f, 1.0f };
 
 void CSWMiniGame::DoHitCheck()
 {
@@ -1088,8 +1083,8 @@ void CSWMiniGame::DoHitCheck()
             }
             unsigned char nDifficulty =
                 g_pAppManager->m_pClientExoApp->GetClientOptions()->m_difficultyLevel;
-            IosCollisionRadiusMultiplier =
-                g_afIosBulletRadiusScale[nDifficulty == 2 ? 2 : (nDifficulty == 1 ? 1 : 0)];
+            IosCollisionRadiusMultiplier = nDifficulty == 2 ? g_afIosBulletRadiusScale[2]
+                : (nDifficulty == 1 ? g_afIosBulletRadiusScale[1] : g_afIosBulletRadiusScale[0]);
             int bEnemyHit = pEnemy->DoBulletHitCheck(pBullet);
             IosCollisionRadiusMultiplier = 1.0f;
             if (bEnemyHit)
@@ -1151,7 +1146,6 @@ void CSWMiniGame::DoHitCheck()
     int j;
     int i = m_bullets.m_count - 1;
     CSWMiniGameObjectArray* pArray = g_pAppManager->m_pClientExoApp->GetMGOArray();
-    const unsigned int nEventSignal = CServerAIMaster::EVENT_SIGNAL_EVENT;
 
     for (; i >= 0; i--)
     {
@@ -1298,7 +1292,7 @@ void CSWMiniGame::DoHitCheck()
                 pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_USER_DEFINED_EVENT;
                 pEvent->SetInteger(0, pBehavior->m_bullet.m_nDamage);
                 g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                    0, 0, oid, oid, nEventSignal, pEvent);
+                    0, 0, oid, oid, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
 
                 delete pBullet;
                 delete m_bullets.m_pArray[i];

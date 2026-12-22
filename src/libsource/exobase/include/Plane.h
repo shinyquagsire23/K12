@@ -15,6 +15,7 @@ struct Plane {
 
     Plane() : normal(0.0f, 0.0f, 0.0f), d(0.0f) {}
     Plane(float _a, float _b, float _c, float _d) : normal(_a, _b, _c), d(_d) {}
+    Plane(Vector vNormal, float fDistance) : normal(vNormal), d(fDistance) {}
 
     // Rotates the normal by `q` and re-derives `d` for the translated frame, in place.
     void Transform(const Vector& v, const Quaternion& q);

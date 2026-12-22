@@ -219,11 +219,16 @@ int CSWCMessage::HandleServerToPlayerCamera(unsigned char nType)
     if (MessageReadOverflow(1))
         return 0;
 
-    double fYaw = __builtin_nan("");
-    double fDist = __builtin_nan("");
-    double fPitch = __builtin_nan("");
+    float fYaw;
+    float fDist;
+    float fPitch;
+#ifdef K2_FIX_ENGINE_BUGS
+    fYaw = 0.0f;
+    fDist = 0.0f;
+    fPitch = 0.0f;
+#endif
     if (nMask & 1)
-        fYaw = (ReadFLOAT(1.0f, 32) + -1.5707964f) * 57.295776f;
+        fYaw = ReadFLOAT(1.0f, 32);
     if (nMask & 2)
         fDist = ReadFLOAT(1.0f, 32);
     if (nMask & 4)
@@ -243,7 +248,7 @@ int CSWCMessage::HandleServerToPlayerCamera(unsigned char nType)
         return 0;
 
     if (nMask & 1) {
-        sprintf(szMessage, "yaw %f", fYaw);
+        sprintf(szMessage, "yaw %f", (fYaw + -1.5707964f) * 57.295776f);
         pCamera->BehaviorMessage(szMessage);
     }
     if (nMask & 2) {
@@ -273,7 +278,9 @@ int CSWCMessage::HandleServerToPlayerArea(unsigned char nType)
     if (MessageReadOverflow(1))
         return 0;
 
-    if (nType == MSG_AREA_VISUAL_EFFECT)
+    switch (nType)
+    {
+    case MSG_AREA_VISUAL_EFFECT:
     {
         unsigned short nEffect = ReadWORD(16);
         Vector vPos;
@@ -286,8 +293,9 @@ int CSWCMessage::HandleServerToPlayerArea(unsigned char nType)
             return 0;
 
         pModule->m_pArea->ApplyFireAndForgetVisualEffect(nEffect, vPos);
+        break;
     }
-    else if (nType == MSG_AREA_CLIENT_AREA)
+    case MSG_AREA_CLIENT_AREA:
     {
         CSWCModule* pModule = g_pAppManager->m_pClientExoApp->GetModule();
         if (pModule == 0)
@@ -296,13 +304,8 @@ int CSWCMessage::HandleServerToPlayerArea(unsigned char nType)
             return 0;
         }
         CSWCArea* pArea = pModule->m_pArea;
-        if (pArea == 0)
-        {
-            ClearReadMessage();
-            return 0;
-        }
         CAurCamera* pCamera = pModule->m_pCamera;
-        if (pCamera == 0)
+        if (!pArea || !pCamera)
         {
             ClearReadMessage();
             return 0;
@@ -400,8 +403,9 @@ int CSWCMessage::HandleServerToPlayerArea(unsigned char nType)
 
             pCreature->SetWayPoints(0, 0);
         }
+        break;
     }
-    else if (nType == MSG_AREA_WEATHER)
+    case MSG_AREA_WEATHER:
     {
         unsigned char nWeather = ReadBYTE(8);
         int bActive = ReadBOOL();
@@ -429,9 +433,9 @@ int CSWCMessage::HandleServerToPlayerArea(unsigned char nType)
         {
             pArea->StopWeather(nWeather);
         }
+        break;
     }
-    else
-    {
+    default:
         return 0;
     }
 
@@ -1422,47 +1426,49 @@ int CSWCMessage::HandleServerToPlayerJournalMessage(unsigned char nType)
     return 0;
 }
 
-// EFFECTIVE (K1): ours tail-duplicates the shared `return 0` block into the first overflow check; K1 keeps
-// one copy (armv7 -O3 exact, same calls and returns on every path).
 int CSWCMessage::HandleServerToPlayerLevelUpMessage(unsigned char nType)
 {
+    int bResult = 0;
     if (MessageReadOverflow(1))
         return 0;
 
-    if (nType == MSG_LEVEL_UP_CONFIRMED)
+    switch (nType)
+    {
+    case MSG_LEVEL_UP_CONFIRMED:
     {
         CGuiInGame* pGui = g_pAppManager->m_pClientExoApp->GetInGameGui();
         if (pGui)
             pGui->SetLevelUpMode(0);
+        break;
+    }
     }
 
-    if (MessageReadOverflow(1))
-        return 0;
-
-    return MessageReadUnderflow(1) == 0;
+    if (!MessageReadOverflow(1) && MessageReadUnderflow(1) == 0)
+        bResult = 1;
+    return bResult;
 }
 
 // GetInGameGui() is called for its side effect of forcing the character sheet into existence.
-// EFFECTIVE (K1): ours tail-duplicates the shared `return 0` block into the first overflow check; K1 keeps
-// one copy (armv7 -O3 exact, same calls and returns on every path).
 int CSWCMessage::HandleServerToPlayerGUICharacterSheet(unsigned char nType)
 {
+    int bResult = 0;
     if (MessageReadOverflow(1))
         return 0;
 
-    if (nType == MSG_GUI_CHARACTER_SHEET_NOT_PERMITTED)
+    switch (nType)
     {
+    case MSG_GUI_CHARACTER_SHEET_NOT_PERMITTED:
         ReadOBJECTIDClient();
         if (MessageReadOverflow(1))
             return 0;
 
         g_pAppManager->m_pClientExoApp->GetInGameGui();
+        break;
     }
 
-    if (MessageReadOverflow(1))
-        return 0;
-
-    return MessageReadUnderflow(1) == 0;
+    if (!MessageReadOverflow(1) && MessageReadUnderflow(1) == 0)
+        bResult = 1;
+    return bResult;
 }
 
 void CSWCMessage::HandleSaveLoadErrorPanelExit(int nButton)
@@ -1754,7 +1760,7 @@ int CSWCMessage::HandleServerToPlayerUpdate_WorkRemaining()
 
         CExoString sModule;
 
-        CResRef(pModule->m_cStartMovie).CopyToString(sModule);
+        pModule->GetStartMovie().CopyToString(sModule);
         SendPlayerToServerArea_AreaLoaded();
     }
 
@@ -1933,20 +1939,22 @@ int CSWCMessage::HandleServerToPlayerGuiQuickbar(unsigned char nType)
     return 0;
 }
 
-// EFFECTIVE (K1): ours tail-duplicates the shared `return 0` block into the first overflow check; K1 keeps
-// one copy (armv7 -O3 exact, same calls and returns on every path).
 int CSWCMessage::HandleServerToPlayerGuiTimingEvent(unsigned char nType)
 {
+    int bResult = 0;
     if (MessageReadOverflow(1))
         return 0;
 
-    if (nType == MSG_GUI_TIMING_EVENT_INFO)
+    switch (nType)
+    {
+    case MSG_GUI_TIMING_EVENT_INFO:
         HandleServerToPlayerGuiTimingEvent_Info();
+        break;
+    }
 
-    if (MessageReadOverflow(1))
-        return 0;
-
-    return MessageReadUnderflow(1) == 0;
+    if (!MessageReadOverflow(1) && MessageReadUnderflow(1) == 0)
+        bResult = 1;
+    return bResult;
 }
 
 int CSWCMessage::HandleServerToPlayerMapPinEnabled()
@@ -2275,7 +2283,6 @@ int CSWCMessage::HandleServerToPlayerTriggerUpdate_Delete()
     if (nMode == 1)
     {
         CExoString sSound;
-
         if (pTrigger->m_nTrapType != 0xff
             && g_pRules->m_p2DArrays->m_pTraps->GetCExoStringEntry(
                    pTrigger->m_nTrapType, CExoString("ExplosionSound"), &sSound))
@@ -2283,27 +2290,22 @@ int CSWCMessage::HandleServerToPlayerTriggerUpdate_Delete()
             g_pExoSound->Play3DOneShotSound(CResRef(sSound), pTrigger->m_position,
                                             0.0f, PRIORITY_GROUP_SINGLE_SHOT_POSITIONAL, 0, 0, 0.0f, 0.0f);
         }
-
         pTrigger->AddFireAndForgetAnimation(CSWCAnimBase::CLIENT_ANIMATION_TRIGGER_ACTIVATE, 0, 0);
-        return 1;
     }
-
-    if (nMode == 2)
+    else if (nMode == 2)
     {
         pTrigger->AddFireAndForgetAnimation(CSWCAnimBase::CLIENT_ANIMATION_TRIGGER_DEACTIVATE, 0, 0);
-        return 1;
     }
-
-    CGameObject* pObject;
-
-    if (g_pAppManager->m_pClientExoApp->GetGameObjectArray()->Delete(objId, &pObject)
-        != CGameObjectArray::SUCCESS)
-        return 0;
-
-    if (!pObject)
-        return 0;
-
-    delete static_cast<CSWCTrigger*>(pObject->AsSWCTrigger());
+    else
+    {
+        CGameObject* pObject;
+        if (g_pAppManager->m_pClientExoApp->GetGameObjectArray()->Delete(objId, &pObject)
+            != CGameObjectArray::SUCCESS)
+            return 0;
+        if (!pObject)
+            return 0;
+        delete static_cast<CSWCTrigger*>(pObject->AsSWCTrigger());
+    }
     return 1;
 }
 
@@ -2319,16 +2321,16 @@ int CSWCMessage::HandleServerToPlayerUpdate_GuiElements()
 
     switch (nType)
     {
-        case 'A':
-            return HandleServerToPlayerUpdate_GuiRepository(nType);
-        case 'B':
-            return HandleServerToPlayerUpdate_GuiRepository(nType);
-        case 'R':
-            return HandleServerToPlayerUpdate_GuiRepository(nType);
         case 'C':
             return HandleServerToPlayerUpdate_GuiContainer();
         case 'I':
             return HandleServerToPlayerUpdate_GuiInventory();
+        case 'R':
+            return HandleServerToPlayerUpdate_GuiRepository(nType);
+        case 'A':
+            return HandleServerToPlayerUpdate_GuiRepository(nType);
+        case 'B':
+            return HandleServerToPlayerUpdate_GuiRepository(nType);
         case 'S':
             return HandleServerToPlayerUpdate_CharacterSheet();
         case 'Q':
@@ -3091,15 +3093,10 @@ int CSWCMessage::HandleServerToPlayerSoundObject_ChangePosition()
 
 int CSWCMessage::HandleServerToPlayerDoorUpdate_Add()
 {
-#if KOTOR1
     unsigned long long objId;
-#endif
     CExoString sModel;
     CExoString sName;
     CExoString sTransitionDestination;
-#if !KOTOR1
-    unsigned long long objId;
-#endif
     int nVisibleModel = 1;
     CGameObjectArray* pObjectArray;
     CSWCArea* pArea;
@@ -3241,13 +3238,14 @@ int CSWCMessage::HandleServerToPlayerDoorUpdate_Add()
     if (pServerDoor && pServerDoor->m_bUseTweakColor)
     {
         unsigned int nColor = pServerDoor->m_tweakColor;
+        float fRed = (nColor & 0xff) / 255.0f;
+        float fGreen = ((nColor >> 8) & 0xff) / 255.0f;
+        float fBlue = ((nColor >> 16) & 0xff) / 255.0f;
 
         Gob* pModel = pDoor->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1);
 
         if (pModel)
-            pModel->EnableIllumination(1, (nColor & 0xff) / 255.0f,
-                                       ((nColor >> 8) & 0xff) / 255.0f,
-                                       ((nColor >> 16) & 0xff) / 255.0f);
+            pModel->EnableIllumination(1, fRed, fGreen, fBlue);
     }
 #endif
 
@@ -3307,13 +3305,16 @@ int CSWCMessage::HandleServerToPlayerPlaceableUpdate_Add()
     {
         CExoString sModel;
 
-        if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nViolenceLevel)
+        if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nViolenceLevel == 0)
         {
-            g_pRules->m_p2DArrays->m_pPlaceables->GetCExoStringEntry(
-                nAppearance, CExoString("ModelName"), &sModel);
-        }
-        else if (!g_pRules->m_p2DArrays->m_pPlaceables->GetCExoStringEntry(
+            if (!g_pRules->m_p2DArrays->m_pPlaceables->GetCExoStringEntry(
                      nAppearance, CExoString("LowGore"), &sModel))
+            {
+                g_pRules->m_p2DArrays->m_pPlaceables->GetCExoStringEntry(
+                    nAppearance, CExoString("ModelName"), &sModel);
+            }
+        }
+        else
         {
             g_pRules->m_p2DArrays->m_pPlaceables->GetCExoStringEntry(
                 nAppearance, CExoString("ModelName"), &sModel);
@@ -3378,8 +3379,8 @@ int CSWCMessage::HandleServerToPlayerPlaceableUpdate_Add()
 
         pPlaceable->LoadLight();
 
-        if (pServerPlaceable && pServerPlaceable->m_bIsBodyBag && pArea
-            && !pServerPlaceable->m_bIsBodyBagVisible
+        if (pServerPlaceable && pServerPlaceable->m_bIsBodyBag
+            && !pServerPlaceable->m_bIsBodyBagVisible && pArea
             && pArea->ParentCorpseExists(pPlaceable->m_objectId))
         {
             pPlaceable->SetDesiredFadeState(0, 0, 0, 0);
@@ -4376,6 +4377,7 @@ int CSWCMessage::HandleServerToPlayerGameObjectUpdate(unsigned char nType)
 
 int CSWCMessage::HandleServerToPlayerItemUpdate_Add(int nMode, CSWCItem** ppItem)
 {
+    char cGender = 'M';
     unsigned long long objId = ReadOBJECTIDClient();
 
     if (MessageReadOverflow(1))
@@ -4395,93 +4397,93 @@ int CSWCMessage::HandleServerToPlayerItemUpdate_Add(int nMode, CSWCItem** ppItem
     CGameObjectArray* pArray = g_pAppManager->m_pClientExoApp->GetGameObjectArray();
 
     CGameObject* pObject;
-    CSWCItem*    pItem = 0;
-
     if (pArray->GetGameObject(objId, &pObject) == CGameObjectArray::SUCCESS)
     {
-        pItem = static_cast<CSWCItem*>(pObject->AsSWCItem());
+        CSWCItem* pItem = static_cast<CSWCItem*>(pObject->AsSWCItem());
         pItem->m_bInContainer = 0;
-
         CSWBaseItem* pBaseItem = g_pRules->GetBaseItem(pItem->m_baseItem);
         if (pBaseItem != 0 && pBaseItem->m_nModelType == 1)
+        {
             g_pAppManager->m_pClientExoApp->GetPlayerCreature();
-    }
-
-    if (pItem != 0 && !(nMode != 1))
-    {
-        pItem->SetArea(0);
-        *ppItem = pItem;
-    }
-    else if (pItem != 0 && nMode == 0)
-    {
-        if (pItem->m_possessorObjectId == OBJECT_INVALID)
-        {
-            pItem->SetObjectVisibilityOnSetArea(pArea);
-            pItem->AttachToScene(pArea->m_pScene);
-            g_pAppManager->m_pClientExoApp->GetClientAIMaster()->AddObject(pItem);
         }
-        else
+        if (nMode == 0)
         {
-            CSWCCreature* pCreature = pItem->GetEquippedBy();
-
-            if (pCreature != 0)
+            if (pItem->m_possessorObjectId == OBJECT_INVALID)
             {
-                if (pCreature->GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON) == objId)
-                    pCreature->EquipToInventorySlot(MSG_SLOT_RIGHT_WEAPON, 0, 0);
-                if (pCreature->GetEquippedItemID(MSG_SLOT_LEFT_WEAPON) == objId)
-                    pCreature->EquipToInventorySlot(MSG_SLOT_LEFT_WEAPON, 0, 0);
-                if (pCreature->GetEquippedItemID(1) == objId)
-                    pCreature->EquipToInventorySlot(1, 0, 0);
+                pItem->SetObjectVisibilityOnSetArea(pArea);
+                pItem->AttachToScene(pArea->m_pScene);
+                CClientAIMaster* pAIMaster = g_pAppManager->m_pClientExoApp->GetClientAIMaster();
+                pAIMaster->AddObject(pItem);
+                HandleServerToPlayerActiveItemProperties(objId);
+                return 1;
             }
             else
             {
-                g_pAppManager->m_pClientExoApp->GetClientAIMaster()->AddObject(pItem);
-            }
-
-            pItem->SetEquippedBy(0);
-
-            CGameObject* pOwner;
-            if (pArray->GetGameObject(pItem->m_possessorObjectId, &pOwner) == CGameObjectArray::SUCCESS)
-            {
-                if (pOwner->AsSWCCreature() != 0)
+                CSWCCreature* pCreature = pItem->GetEquippedBy();
+                if (pCreature != 0)
+                {
+                    if (pCreature->GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON) == objId)
+                        pCreature->EquipToInventorySlot(MSG_SLOT_RIGHT_WEAPON, 0, 0);
+                    if (pCreature->GetEquippedItemID(MSG_SLOT_LEFT_WEAPON) == objId)
+                        pCreature->EquipToInventorySlot(MSG_SLOT_LEFT_WEAPON, 0, 0);
+                    if (pCreature->GetEquippedItemID(1) == objId)
+                        pCreature->EquipToInventorySlot(1, 0, 0);
+                }
+                else
+                {
+                    CClientAIMaster* pAIMaster = g_pAppManager->m_pClientExoApp->GetClientAIMaster();
+                    pAIMaster->AddObject(pItem);
+                }
+                pItem->SetEquippedBy(0);
+                CGameObject* pOwner;
+                unsigned long long nOwnerId = pItem->m_possessorObjectId;
+                if (pArray->GetGameObject(nOwnerId, &pOwner) == CGameObjectArray::SUCCESS &&
+                    pOwner->AsSWCCreature() != 0)
+                {
                     SwitchWeaponEvent(0, 0, pOwner->AsSWCCreature());
+                }
+                pItem->SetArea(0);
+                pItem->AttachToScene(pArea->m_pScene);
             }
-
-            pItem->SetArea(0);
-            pItem->AttachToScene(pArea->m_pScene);
+            HandleServerToPlayerActiveItemProperties(objId);
+            return 1;
         }
+        else if (nMode == 1)
+        {
+            pItem->SetArea(0);
+            *ppItem = pItem;
+            HandleServerToPlayerActiveItemProperties(objId);
+            return 1;
+        }
+    }
+    CSWCCreature* pPlayer = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
+    if (pPlayer != 0 && pPlayer->m_pCreatureAppearance != 0)
+    {
+        cGender = pPlayer->m_pCreatureAppearance->GetGenderChar();
+    }
+    CSWCItem* pNewItem = CreateItem(nBaseItem, nModelVariation, cGender);
+    if (pNewItem == 0)
+    {
+        return 0;
+    }
+    pNewItem->SetId(objId);
+    if (nMode == 1)
+    {
+        pNewItem->AttachToScene(0);
+        pNewItem->SetArea(0);
+        *ppItem = pNewItem;
     }
     else
     {
-        CSWCCreature* pPlayer = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
-
-        char cGender = 'M';
-        if (pPlayer != 0 && pPlayer->m_pCreatureAppearance != 0)
-            cGender = pPlayer->m_pCreatureAppearance->GetGenderChar();
-
-        CSWCItem* pNewItem = CreateItem(nBaseItem, nModelVariation, cGender);
-        if (pNewItem == 0)
-            return 0;
-
-        pNewItem->SetId(objId);
-
-        if (nMode == 1)
-        {
-            pNewItem->AttachToScene(0);
-            pNewItem->SetArea(0);
-            *ppItem = pNewItem;
-        }
-        else
-        {
-            pNewItem->AttachToScene(pArea->m_pScene);
-            pNewItem->SetArea(pArea);
-            g_pAppManager->m_pClientExoApp->GetClientAIMaster()->AddObject(pNewItem);
-        }
-
-        if (CGameObjectArray::SUCCESS != pArray->AddExternalObject(objId, static_cast<CGameObject*>(pNewItem), 1))
-            return 0;
+        pNewItem->AttachToScene(pArea->m_pScene);
+        pNewItem->SetArea(pArea);
+        CClientAIMaster* pAIMaster = g_pAppManager->m_pClientExoApp->GetClientAIMaster();
+        pAIMaster->AddObject(pNewItem);
     }
-
+    if (pArray->AddExternalObject(objId, static_cast<CGameObject*>(pNewItem), 1) != CGameObjectArray::SUCCESS)
+    {
+        return 0;
+    }
     HandleServerToPlayerActiveItemProperties(objId);
     return 1;
 }
@@ -4889,10 +4891,7 @@ int CSWCMessage::HandleServerToPlayerLoadBar(unsigned char nType)
         if (nStep == CSWReentrantServerStats::STALL_EVENT_SAVE_GAME)
             pApp->AddFeedbackMessage(FEEDBACK_STALL_EVENT_STARTED, 0, CExoString(""));
 
-        g_pAppManager->m_pLoadGameErrorInfo->m_flag = 1;
-        g_pAppManager->m_pLoadGameErrorInfo->m_nStallEvent = nStep;
-        g_pAppManager->m_pLoadGameErrorInfo->m_bStallFirstFrame = 1;
-        g_pAppManager->m_pLoadGameErrorInfo->m_errorCode = 0;
+        g_pAppManager->m_pLoadGameErrorInfo->StartStallEvent(nStep);
         g_pAppManager->m_pLoadGameErrorInfo->m_loadBar.m_total = 0;
         g_pAppManager->m_pLoadGameErrorInfo->m_loadBar.m_progress = 0;
         return 1;
@@ -5095,7 +5094,7 @@ int CSWCMessage::HandleServerToPlayerPlayerList(unsigned char nType)
             }
         }
 
-        if (bIsNew)
+        if (bIsNew == 1)
             pList->AddHead(pPlayer);
     }
 
@@ -8715,6 +8714,14 @@ int CSWCMessage::HandleServerToPlayerMessage(unsigned char* pMessage, unsigned i
         sMessageName = "Module";
         bRet = HandleServerToPlayerModule(nType);
         break;
+    case MSG_MAJOR_SERVER_STATUS:
+        sMessageName = "ServerStatus";
+        bRet = HandleServerToPlayerServerStatus(nType);
+        break;
+    case MSG_MAJOR_PLAYER_LIST:
+        sMessageName = "PlayerList";
+        bRet = HandleServerToPlayerPlayerList(nType);
+        break;
     case MSG_MAJOR_GAME_OBJECT_UPDATE:
         sMessageName = "GameObjUpdate";
         bRet = HandleServerToPlayerGameObjectUpdate(nType);
@@ -8722,6 +8729,10 @@ int CSWCMessage::HandleServerToPlayerMessage(unsigned char* pMessage, unsigned i
     case MSG_MAJOR_INVENTORY:
         sMessageName = "Inventory";
         bRet = HandleServerToPlayerInventory(nType);
+        break;
+    case MSG_MAJOR_PARTY:
+        sMessageName = "Party";
+        bRet = HandleServerToPlayerParty(nType);
         break;
     case MSG_MAJOR_GUI_INVENTORY:
         sMessageName = "GuiInventory";
@@ -8743,6 +8754,10 @@ int CSWCMessage::HandleServerToPlayerMessage(unsigned char* pMessage, unsigned i
         sMessageName = "Sound";
         bRet = HandleServerToPlayerSound(nType);
         break;
+    case MSG_MAJOR_COMBAT_ROUND:
+        sMessageName = "Combat_Round";
+        bRet = HandleServerToPlayerCombatRound(nType);
+        break;
     case MSG_MAJOR_SAFE_PROJECTILE:
         sMessageName = "SafeProjectile";
         bRet = HandleServerToPlayerSafeProjectile(nType);
@@ -8750,6 +8765,14 @@ int CSWCMessage::HandleServerToPlayerMessage(unsigned char* pMessage, unsigned i
     case MSG_MAJOR_ITEM_PROPERTY:
         sMessageName = "Item_Property";
         bRet = HandleServerToPlayerActiveItemPropertyUpdate(nType);
+        break;
+    case MSG_MAJOR_CHEAT:
+        sMessageName = "Cheat";
+        bRet = HandleServerToPlayerCheatMessage(nType);
+        break;
+    case MSG_MAJOR_VOICE_CHAT:
+        sMessageName = "VoiceChat";
+        bRet = HandleServerToPlayerVoiceChatMessage(nType);
         break;
     case MSG_MAJOR_GUI_CONTAINER:
         sMessageName = "GuiContainer";
@@ -8803,37 +8826,13 @@ int CSWCMessage::HandleServerToPlayerMessage(unsigned char* pMessage, unsigned i
         sMessageName = "LevelUp";
         bRet = HandleServerToPlayerGuiTimingEvent(nType);
         break;
-    case MSG_MAJOR_PLAY_MODULE_CHARACTER_LIST:
-        sMessageName = "PlayModuleCharacterList";
-        bRet = HandleServerToPlayerPlayModuleCharacterList(nType);
-        break;
     case MSG_MAJOR_GUI_CHARACTER_SHEET:
         sMessageName = "GUICharacterSheet";
         bRet = HandleServerToPlayerGUICharacterSheet(nType);
         break;
-    case MSG_MAJOR_VOICE_CHAT:
-        sMessageName = "VoiceChat";
-        bRet = HandleServerToPlayerVoiceChatMessage(nType);
-        break;
-    case MSG_MAJOR_CHEAT:
-        sMessageName = "Cheat";
-        bRet = HandleServerToPlayerCheatMessage(nType);
-        break;
-    case MSG_MAJOR_COMBAT_ROUND:
-        sMessageName = "Combat_Round";
-        bRet = HandleServerToPlayerCombatRound(nType);
-        break;
-    case MSG_MAJOR_PARTY:
-        sMessageName = "Party";
-        bRet = HandleServerToPlayerParty(nType);
-        break;
-    case MSG_MAJOR_PLAYER_LIST:
-        sMessageName = "PlayerList";
-        bRet = HandleServerToPlayerPlayerList(nType);
-        break;
-    case MSG_MAJOR_SERVER_STATUS:
-        sMessageName = "ServerStatus";
-        bRet = HandleServerToPlayerServerStatus(nType);
+    case MSG_MAJOR_PLAY_MODULE_CHARACTER_LIST:
+        sMessageName = "PlayModuleCharacterList";
+        bRet = HandleServerToPlayerPlayModuleCharacterList(nType);
         break;
     }
 
@@ -9439,230 +9438,216 @@ int CSWCMessage::HandleServerToPlayerDebugInfo_Item(unsigned long long objId)
 int CSWCMessage::HandleServerToPlayerInventory(unsigned char nType)
 {
     CGameObject* pObject = 0;
-
+#if !KOTOR1
+    int bInstant K2_UNSET;
+#endif
     unsigned long long objId = ReadOBJECTIDClient();
     if (MessageReadOverflow(1))
         return 0;
-
     CGameObjectArray* pArray = g_pAppManager->m_pClientExoApp->GetGameObjectArray();
     if (pArray == 0)
         return 0;
 
     switch (nType)
     {
-    case MSG_INVENTORY_CONFIRM_DROP:
-    {
-        if (MessageReadOverflow(1))
-            return 0;
+    case MSG_INVENTORY_DROP:
+    case MSG_INVENTORY_DROP_CANCEL:
         if (MessageReadUnderflow(1))
             return 0;
-        if (pArray->GetGameObject(objId, &pObject) != CGameObjectArray::SUCCESS)
-            return 1;
-        if (pObject == 0)
-            return 1;
-        CSWCItem* pItem = static_cast<CSWCItem*>(pObject->AsSWCItem());
-        if (pItem == 0)
-            return 1;
-        pItem->PlayDropSound();
+        if (pArray->GetGameObject(objId, &pObject) == CGameObjectArray::SUCCESS)
+        {
+            CSWCItem* pItem = static_cast<CSWCItem*>(pObject->AsSWCItem());
+            if (pItem != 0)
+            {
+                if (nType != MSG_INVENTORY_DROP_CANCEL)
+                {
+                    pItem->PlayDropSound();
+                    CSWCCreature* pEquippedBy = pItem->GetEquippedBy();
+                    if (pEquippedBy != 0)
+                        SwitchWeaponEvent(0, 0, pEquippedBy);
+                }
+                pItem->m_bInventoryRequestPending = 0;
+                if (nType == MSG_INVENTORY_DROP &&
+                    g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetEquippedItemID(pItem->m_nInventorySlot)
+                        == pItem->m_objectId)
+                {
+                    if (pItem->m_nInventorySlot != 1)
+                        g_pAppManager->m_pClientExoApp->GetPlayerCreature()->EquipToInventorySlot(pItem->m_nInventorySlot, 0, 0);
+                }
+            }
+        }
         return 1;
-    }
 
     case MSG_INVENTORY_EQUIP:
     case MSG_INVENTORY_EQUIP_CANCEL:
     {
         unsigned int nSlot = ReadDWORD(32);
+#if KOTOR1
         int bInstant K2_UNSET;
+#endif
         if (nType == MSG_INVENTORY_EQUIP)
             bInstant = ReadBOOL();
-        if (MessageReadOverflow(1))
-            return 0;
-        if (MessageReadUnderflow(1))
+        if (MessageReadOverflow(1) || MessageReadUnderflow(1))
             return 0;
         if (nType != MSG_INVENTORY_EQUIP)
             return 1;
-
-        if (g_pAppManager->m_pClientExoApp->GetPlayerCreature() == 0)
-            return 1;
-        g_pAppManager->m_pClientExoApp->GetPlayerCreature()->SetLastInstant(nSlot, bInstant);
-
-        if (pArray->GetGameObject(objId, &pObject) != CGameObjectArray::SUCCESS)
-            return 1;
-        CSWCItem* pItem = static_cast<CSWCItem*>(pObject->AsSWCItem());
-        if (pItem == 0)
-            return 1;
-
-        unsigned long long idEquipped =
-            g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetEquippedItemID(pItem->m_nInventorySlot);
-        if (idEquipped != pItem->m_objectId && nSlot != 1)
-            g_pAppManager->m_pClientExoApp->GetPlayerCreature()->EquipToInventorySlot(nSlot, pItem, 0);
-        return 1;
-    }
-
-    case MSG_INVENTORY_DROP:
-    case MSG_INVENTORY_DROP_CANCEL:
-    {
-        if (MessageReadUnderflow(1))
-            return 0;
-        if (pArray->GetGameObject(objId, &pObject) != CGameObjectArray::SUCCESS)
-            return 1;
-        CSWCItem* pItem = static_cast<CSWCItem*>(pObject->AsSWCItem());
-        if (pItem == 0)
-            return 1;
-        if (nType == MSG_INVENTORY_DROP_CANCEL)
+        if (g_pAppManager->m_pClientExoApp->GetPlayerCreature() != 0)
         {
-            pItem->m_bInventoryRequestPending = 0;
-            return 1;
+            g_pAppManager->m_pClientExoApp->GetPlayerCreature()->SetLastInstant(nSlot, bInstant);
+            if (pArray->GetGameObject(objId, &pObject) == CGameObjectArray::SUCCESS)
+            {
+                CSWCItem* pItem = static_cast<CSWCItem*>(pObject->AsSWCItem());
+                if (pItem != 0 &&
+                    g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetEquippedItemID(pItem->m_nInventorySlot)
+                        != pItem->m_objectId &&
+                    nSlot != 1)
+                    g_pAppManager->m_pClientExoApp->GetPlayerCreature()->EquipToInventorySlot(nSlot, pItem, 0);
+            }
         }
-
-        pItem->PlayDropSound();
-        CSWCCreature* pEquippedBy = pItem->GetEquippedBy();
-        if (pEquippedBy != 0)
-            SwitchWeaponEvent(0, 0, pEquippedBy);
-        pItem->m_bInventoryRequestPending = 0;
-
-        if (g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetEquippedItemID(pItem->m_nInventorySlot)
-            != pItem->m_objectId)
-            return 1;
-        if (pItem->m_nInventorySlot == 1)
-            return 1;
-        g_pAppManager->m_pClientExoApp->GetPlayerCreature()->EquipToInventorySlot(pItem->m_nInventorySlot, 0, 0);
-        return 1;
     }
+        return 1;
 
     case MSG_INVENTORY_PICKUP:
     case MSG_INVENTORY_PICKUP_CANCEL:
-    {
-        if (MessageReadOverflow(1))
+        if (MessageReadOverflow(1) || MessageReadUnderflow(1))
             return 0;
-        if (MessageReadUnderflow(1))
-            return 0;
-        if (pArray->GetGameObject(objId, &pObject) != CGameObjectArray::SUCCESS)
-            return 1;
-        if (pObject == 0)
-            return 1;
-        CSWCItem* pItem = static_cast<CSWCItem*>(pObject->AsSWCItem());
-        if (pItem == 0)
-            return 1;
-        if (nType == MSG_INVENTORY_PICKUP_CANCEL)
+        if (pArray->GetGameObject(objId, &pObject) == CGameObjectArray::SUCCESS && pObject != 0)
         {
-            pItem->m_bInventoryRequestPending = 0;
-            return 1;
+            CSWCItem* pItem = static_cast<CSWCItem*>(pObject->AsSWCItem());
+            if (pItem != 0)
+            {
+                if (nType == MSG_INVENTORY_PICKUP_CANCEL)
+                {
+                    pItem->m_bInventoryRequestPending = 0;
+                }
+                else
+                {
+                    pItem->PlayDropSound();
+                    pItem->AttachToScene(0);
+                    if (pItem->m_nPendingEquipSlot != -1)
+                    {
+                        CSWCMessage* pMessage = g_pAppManager->m_pClientExoApp->GetSWCMessage();
+                        if (pMessage != 0)
+                            pMessage->SendPlayerToServerInventory_Equip(pItem->m_objectId, pItem->m_nPendingEquipSlot);
+                    }
+                    else
+                    {
+                        pItem->m_bInventoryRequestPending = 0;
+                    }
+                    pItem->m_nPendingEquipSlot = -1;
+                }
+            }
         }
-
-        pItem->PlayDropSound();
-        pItem->AttachToScene(0);
-        if (pItem->m_nPendingEquipSlot == -1)
-        {
-            pItem->m_bInventoryRequestPending = 0;
-        }
-        else
-        {
-            CSWCMessage* pMessage = g_pAppManager->m_pClientExoApp->GetSWCMessage();
-            if (pMessage != 0)
-                pMessage->SendPlayerToServerInventory_Equip(pItem->m_objectId, pItem->m_nPendingEquipSlot);
-        }
-        pItem->m_nPendingEquipSlot = -1;
         return 1;
-    }
+
+    case MSG_INVENTORY_CONFIRM_DROP:
+        if (MessageReadOverflow(1) || MessageReadUnderflow(1))
+            return 0;
+        if (pArray->GetGameObject(objId, &pObject) == CGameObjectArray::SUCCESS && pObject != 0)
+        {
+            CSWCItem* pItem = static_cast<CSWCItem*>(pObject->AsSWCItem());
+            if (pItem != 0)
+                pItem->PlayDropSound();
+        }
+        return 1;
 
     case MSG_INVENTORY_UNEQUIP:
     case MSG_INVENTORY_UNEQUIP_CANCEL:
     {
-        // Two separate UNEQUIP tests, so UNEQUIP's jump-table edge stays with UNEQUIP_CANCEL's group.
-        int bInstant K2_UNSET;
 #if KOTOR1  // K1: one flag, always the player creature, and no store-panel exception
-        if (!(nType != MSG_INVENTORY_UNEQUIP))
+        int bInstant K2_UNSET;
+        if (nType == MSG_INVENTORY_UNEQUIP)
             bInstant = ReadBOOL();
 #else
         int bParam;
         if (nType == MSG_INVENTORY_UNEQUIP)
+        {
             bInstant = ReadBOOL();
-        if (nType == MSG_INVENTORY_UNEQUIP)
             bParam = ReadBOOL();
+        }
         else
+        {
             bParam = 0;
+        }
 #endif
-        if (MessageReadOverflow(1))
+        if (MessageReadOverflow(1) || MessageReadUnderflow(1))
             return 0;
-        if (MessageReadUnderflow(1))
-            return 0;
-        if (pArray->GetGameObject(objId, &pObject) != CGameObjectArray::SUCCESS)
-            return 1;
-        if (pObject == 0)
-            return 1;
-        CSWCItem* pItem = static_cast<CSWCItem*>(pObject->AsSWCItem());
-        if (pItem == 0)
-            return 1;
-
-        if (nType != MSG_INVENTORY_UNEQUIP_CANCEL && !bInstant)
-            pItem->PlayDropSound();
-        pItem->m_bInventoryRequestPending = 0;
-        if (nType != MSG_INVENTORY_UNEQUIP)
-            return 1;
-
+        if (pArray->GetGameObject(objId, &pObject) == CGameObjectArray::SUCCESS && pObject != 0)
+        {
+            CSWCItem* pItem = static_cast<CSWCItem*>(pObject->AsSWCItem());
+            if (pItem != 0)
+            {
+                if (nType != MSG_INVENTORY_UNEQUIP_CANCEL && !bInstant)
+                    pItem->PlayDropSound();
+                pItem->m_bInventoryRequestPending = 0;
 #if KOTOR1
-        if (g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetEquippedItemID(pItem->m_nInventorySlot)
-            != pItem->m_objectId)
-            return 1;
-        if (pItem->m_nInventorySlot != 1)
-        {
-            g_pAppManager->m_pClientExoApp->GetPlayerCreature()->SetLastInstant(pItem->m_nInventorySlot, bInstant);
-            g_pAppManager->m_pClientExoApp->GetPlayerCreature()->EquipToInventorySlot(pItem->m_nInventorySlot, 0);
-        }
+                if (nType == MSG_INVENTORY_UNEQUIP &&
+                    g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetEquippedItemID(pItem->m_nInventorySlot)
+                        == pItem->m_objectId)
+                {
+                    if (pItem->m_nInventorySlot != 1)
+                    {
+                        g_pAppManager->m_pClientExoApp->GetPlayerCreature()->SetLastInstant(pItem->m_nInventorySlot, bInstant);
+                        g_pAppManager->m_pClientExoApp->GetPlayerCreature()->EquipToInventorySlot(pItem->m_nInventorySlot, 0);
+                    }
+                    if (pItem->m_nInventorySlot != -1)
+                        pItem->m_nInventorySlot = -1;
+                }
 #else
-        // The unequip applies to the party member the top menu overrides to, otherwise to the player.
-        CSWCCreature* pCreature;
-        if (g_pAppManager->m_pClientExoApp->GetInGameGui() == 0)
-        {
-            pCreature = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
-        }
-        else
-        {
-            int nCharacter =
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->GetTopMenuOverrideCharacter();
-            if (nCharacter == -1)
-            {
-                pCreature = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
-            }
-            else
-            {
-                CServerExoApp* pServerApp = g_pAppManager->m_pServerExoApp;
-                pCreature = static_cast<CSWSCreature*>(pServerApp->GetGameObject(
-                    pServerApp->GetPartyTable()->GetNPCObject(nCharacter, 0, 1)))->GetClientCreature();
-            }
-        }
-
-        if (pCreature->GetEquippedItemID(pItem->m_nInventorySlot) != pItem->m_objectId)
-            return 1;
-        if (pItem->m_nInventorySlot != 1
-            || (g_pGuiMan != 0
-                && g_pGuiMan->PanelExists(
-                       g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pStorePanel)))
-        {
-            pCreature->SetLastInstant(pItem->m_nInventorySlot, bInstant);
-            pCreature->EquipToInventorySlot(pItem->m_nInventorySlot, 0, bParam);
-        }
+                if (nType == MSG_INVENTORY_UNEQUIP)
+                {
+                    // The unequip applies to the party member the top menu overrides to, otherwise to the player.
+                    CSWCCreature* pCreature;
+                    int nCharacter;
+                    if (g_pAppManager->m_pClientExoApp->GetInGameGui() != 0)
+                    {
+                        nCharacter = g_pAppManager->m_pClientExoApp->GetInGameGui()->GetTopMenuOverrideCharacter();
+                        if (nCharacter != -1)
+                        {
+                            CServerExoApp* pServerApp = g_pAppManager->m_pServerExoApp;
+                            pCreature = static_cast<CSWSCreature*>(pServerApp->GetGameObject(
+                                pServerApp->GetPartyTable()->GetNPCObject(nCharacter, 0, 1)))->GetClientCreature();
+                        }
+                        else
+                        {
+                            pCreature = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
+                        }
+                    }
+                    else
+                    {
+                        pCreature = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
+                    }
+                    int nEquipSlot = pItem->m_nInventorySlot;
+                    if (pCreature->GetEquippedItemID(nEquipSlot) == pItem->m_objectId)
+                    {
+                        if (pItem->m_nInventorySlot != 1 ||
+                            (g_pGuiMan != 0 &&
+                             g_pGuiMan->PanelExists(g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pStorePanel)))
+                        {
+                            pCreature->SetLastInstant(pItem->m_nInventorySlot, bInstant);
+                            pCreature->EquipToInventorySlot(pItem->m_nInventorySlot, 0, bParam);
+                        }
+                        if (pItem->m_nInventorySlot != -1)
+                            pItem->m_nInventorySlot = -1;
+                    }
+                }
 #endif
-        if (pItem->m_nInventorySlot != -1)
-            pItem->m_nInventorySlot = -1;
-        return 1;
+            }
+        }
     }
+        return 1;
 
     case MSG_INVENTORY_LEARNED_SCROLL:
-    {
-        if (MessageReadOverflow(1))
-            return 0;
-        if (MessageReadUnderflow(1))
+        if (MessageReadOverflow(1) || MessageReadUnderflow(1))
             return 0;
         pObject = g_pAppManager->m_pClientExoApp->GetGameObject(objId);
-        if (pObject == 0)
-            return 1;
-        CSWCItem* pItem = static_cast<CSWCItem*>(pObject->AsSWCItem());
-        if (pItem == 0)
-            return 1;
-        pItem->m_bInventoryRequestPending = 0;
+        if (pObject != 0)
+        {
+            CSWCItem* pItem = static_cast<CSWCItem*>(pObject->AsSWCItem());
+            if (pItem != 0)
+                pItem->m_bInventoryRequestPending = 0;
+        }
         return 1;
-    }
 
     default:
         return 0;
@@ -9742,11 +9727,7 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileSpell()
 
     if (fDeltaX * fDeltaX + fDeltaY * fDeltaY + fDeltaZ * fDeltaZ > 1e-5f)
     {
-        Vector vDelta;
-        vDelta.x = fDeltaX;
-        vDelta.y = fDeltaY;
-        vDelta.z = fDeltaZ;
-        vDirection = normalize(vDelta);
+        vDirection = normalize(vTarget - vSource);
     }
     else
     {
@@ -9815,7 +9796,7 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileSpell()
         if (pSource->AsSWCCreature())
         {
             pSource->AsSWCCreature()->m_pSpellCastVisual->LoadCastVisual(
-                pSpell->m_castHeadVisual, pSpell->m_castHandVisual, pSpell->m_castGrndVisual,
+                pSpell->GetSpellCastHeadVisual(), pSpell->GetSpellCastHandVisual(), pSpell->GetSpellCastGroundVisual(),
                 pSource->AsSWCCreature());
             pSource->AsSWCCreature()->m_pSpellCastVisual->m_bCastStarted = 1;
         }
@@ -9862,10 +9843,7 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileSpell()
         return 1;
     }
 
-    {
-        Vector vSpawn = vCastPos;
-        pProjectile->SetPosition(vSpawn);
-    }
+    pProjectile->SetPosition(Vector(vCastPos.x, vCastPos.y, vCastPos.z));
 
     if (nProjectileType != 7)
     {
@@ -9905,10 +9883,7 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileSpell()
             continue;
         }
 
-        {
-            Vector vSpread = vCastPos;
-            pProjectile->SetPosition(vSpread);
-        }
+        pProjectile->SetPosition(Vector(vCastPos.x, vCastPos.y, vCastPos.z));
         pProjectile->SetOrientation(vDirection);
 
         CSWCModule* pSpreadModule = g_pAppManager->m_pClientExoApp->GetModule();
@@ -10070,18 +10045,6 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileProjectile()
 
                 switch (nShotType)
                 {
-                // The blaster arms fire a plain bolt homing on the target's "impact" node. Sub-type
-                // 2 also spawns a combat visual where it lands.
-                case 1:
-                case 2:
-                case 3:
-                case 5:
-                    pProjectile->SetDesiredTargetObject(targetId, CExoString("impact"));
-                    pProjectile->m_nImpactMode = 1;
-                    pProjectile->SetSpawnCombatVisualOnImpact(1, nShotType == 2, 0);
-                    pProjectile->SetProjectileType(1);
-                    break;
-
                 // The energy-bolt arms share the target node and the two wire scalars; they differ only
                 // in where the impact point comes from.
                 case 8:
@@ -10151,6 +10114,18 @@ int CSWCMessage::HandleServerToPlayerSafeProjectileProjectile()
                 default:
                     pProjectile->SetDesiredTargetObject(OBJECT_INVALID, CExoString(""));
                     pProjectile->m_desiredPosition = vTarget;
+                    pProjectile->SetProjectileType(1);
+                    break;
+
+                // The blaster arms fire a plain bolt homing on the target's "impact" node. Sub-type
+                // 2 also spawns a combat visual where it lands.
+                case 1:
+                case 2:
+                case 3:
+                case 5:
+                    pProjectile->SetDesiredTargetObject(targetId, CExoString("impact"));
+                    pProjectile->m_nImpactMode = 1;
+                    pProjectile->SetSpawnCombatVisualOnImpact(1, nShotType == 2, 0);
                     pProjectile->SetProjectileType(1);
                     break;
                 }
@@ -10543,8 +10518,8 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
     unsigned char nRebuildFlags;
     bool bAppearanceChanged;
     if (appearance.core.m_nAppearanceId == pAppearance->m_nAppearanceId &&
-        pAppearance->m_nPhenotype == appearance.core.m_nPhenotype &&
-        pAppearance->m_nGender == appearance.core.m_nGender)
+        appearance.core.m_nPhenotype == pAppearance->m_nPhenotype &&
+        appearance.core.m_nGender == pAppearance->m_nGender)
     {
         bAppearanceChanged = 0;
         nRebuildFlags = 0;
@@ -10567,12 +10542,12 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
     // hand-attached weapon path below exists for.
     Gob* pBodyModel = pCreature->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 0);
 
-    CSWCItem* pRightHandItem = NULL;
     CSWCItem* pLeftHandItem = NULL;
-    int bRightHandTouched = 0;
+    CSWCItem* pRightHandItem = NULL;
     int bLeftHandTouched = 0;
-    int nRightHandInstant = 0;
+    int bRightHandTouched = 0;
     int nLeftHandInstant = 0;
+    int nRightHandInstant = 0;
 
     if (nFieldMask & MSG_APPEARANCE_UPDATE_EQUIPMENT)
     {
@@ -10643,14 +10618,14 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
                     Gob* pItemModel = pItem->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1);
                     if (pItemModel == NULL)
                     {
-                        if (bGenericHead || nSlot != 1)
+                        if (nSlot != 1 || bGenericHead)
                         {
                             pItem->LoadModel(pItem->m_modelResRef, CSWCAnimBase::ANIM_MODEL_BODY, 0);
                             if (pBaseItem->m_bHasEnvMap == 1)
                                 pItem->SetEnvMap(CSWCAnimBase::ANIM_MODEL_BODY, 1, CResRef("default"));
                         }
                     }
-                    else if (!(bGenericHead || nSlot != 1))
+                    else if (!(nSlot != 1 || bGenericHead))
                     {
                         pItem->SetEnvMap(static_cast<unsigned char>(CSWCAnimBase::ANIM_MODEL_BODY), 0, 1, CResRef("DEFAULT"));
                         pItem->UnloadModel(static_cast<unsigned char>(CSWCAnimBase::ANIM_MODEL_BODY));
@@ -10681,14 +10656,14 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
                     pItemModel = pItem->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1);
                     if (pItemModel == NULL)
                     {
-                        if (bGenericHead || nSlot != 1)
+                        if (nSlot != 1 || bGenericHead)
                         {
                             pItem->LoadModel(pItem->m_modelResRef, CSWCAnimBase::ANIM_MODEL_BODY, 0);
                             if (pBaseItem->m_bHasEnvMap == 1)
                                 pItem->SetEnvMap(CSWCAnimBase::ANIM_MODEL_BODY, 1, CResRef("default"));
                         }
                     }
-                    else if (!(bGenericHead || nSlot != 1))
+                    else if (!(nSlot != 1 || bGenericHead))
                     {
                         pItem->SetEnvMap(static_cast<unsigned char>(CSWCAnimBase::ANIM_MODEL_BODY), 0, 1, CResRef("DEFAULT"));
                         pItem->UnloadModel(static_cast<unsigned char>(CSWCAnimBase::ANIM_MODEL_BODY));
@@ -10698,28 +10673,9 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
 
                 pItem->AttachToScene(pArea->m_pScene);
 
-#if KOTOR1  // K1 tests the right hand first
-                if (nSlot == MSG_SLOT_RIGHT_WEAPON)
+#if KOTOR1
+                if (nSlot == MSG_SLOT_BODY)
                 {
-                    pRightHandItem = pItem;
-                    bRightHandTouched = 1;
-                }
-                else if (nSlot == MSG_SLOT_LEFT_WEAPON)
-                {
-                    pLeftHandItem = pItem;
-                    bLeftHandTouched = 1;
-                }
-                else if (nSlot == MSG_SLOT_HEAD)
-                {
-                    pItem->AttachToScene(NULL);
-                    appearance.core.m_oidHeadItem = oidObject;
-                    pCreature->EquipToInventorySlot(MSG_SLOT_HEAD, pItem, 0);
-                    nRebuildFlags |= kRebuildHead;
-                }
-                else if (nSlot == MSG_SLOT_BODY)
-                {
-                    // For body armour the item's model is not drawn; its six part numbers are
-                    // folded into the creature's appearance instead.
                     pItem->AttachToScene(NULL);
                     pCreature->GetArmourClass();
                     appearance.core.m_bArmorEquipped = 1;
@@ -10729,8 +10685,28 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
                     appearance.core.m_aBodyParts[3] = pItem->m_aModelParts[3];
                     appearance.core.m_aBodyParts[4] = pItem->m_aModelParts[4];
                     appearance.core.m_aBodyParts[5] = pItem->m_aModelParts[5];
-                    pCreature->EquipToInventorySlot(MSG_SLOT_BODY, pItem, 0);
                     nRebuildFlags |= kRebuildBody;
+                    pCreature->EquipToInventorySlot(MSG_SLOT_BODY, pItem, 0);
+                }
+                else if (nSlot == MSG_SLOT_HEAD)
+                {
+                    pItem->AttachToScene(NULL);
+                    appearance.core.m_oidHeadItem = oidObject;
+                    nRebuildFlags |= kRebuildHead;
+                    pCreature->EquipToInventorySlot(MSG_SLOT_HEAD, pItem, 0);
+                }
+                else if (nSlot == MSG_SLOT_LEFT_WEAPON || nSlot == MSG_SLOT_RIGHT_WEAPON)
+                {
+                    if (nSlot == MSG_SLOT_LEFT_WEAPON)
+                    {
+                        pLeftHandItem = pItem;
+                        bLeftHandTouched = 1;
+                    }
+                    else if (nSlot == MSG_SLOT_RIGHT_WEAPON)
+                    {
+                        pRightHandItem = pItem;
+                        bRightHandTouched = 1;
+                    }
                 }
 #else
                 if (nSlot == MSG_SLOT_BODY)
@@ -10771,12 +10747,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
             else if (cAction == 'D')
             {
                 unsigned char nBit = 0;
-                if (nSlot == MSG_SLOT_HEAD)
-                {
-                    appearance.core.m_oidHeadItem = CGameObjectArray::INVALIDOBJID;
-                    nBit = kRebuildHead;
-                }
-                else if (nSlot == MSG_SLOT_BODY)
+                if (nSlot == MSG_SLOT_BODY)
                 {
                     appearance.core.m_aBodyParts[0] = 0;
                     appearance.core.m_aBodyParts[1] = 0;
@@ -10789,19 +10760,22 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
                     appearance.core.m_bTypeVariant = 0;
                     nBit = kRebuildBody;
                 }
+                else if (nSlot == MSG_SLOT_HEAD)
+                {
+                    appearance.core.m_oidHeadItem = CGameObjectArray::INVALIDOBJID;
+                    nBit = kRebuildHead;
+                }
                 nRebuildFlags |= nBit;
 
-                // The two weapon hands are not unequipped here -- they are only remembered, so the
-                // single pass at the bottom can decide between a real unequip and a bare detach.
-                if (nSlot == MSG_SLOT_RIGHT_WEAPON)
-                {
-                    pRightHandItem = NULL;
-                    bRightHandTouched = 1;
-                }
-                else if (nSlot == MSG_SLOT_LEFT_WEAPON)
+                if (nSlot == MSG_SLOT_LEFT_WEAPON)
                 {
                     pLeftHandItem = NULL;
                     bLeftHandTouched = 1;
+                }
+                else if (nSlot == MSG_SLOT_RIGHT_WEAPON)
+                {
+                    pRightHandItem = NULL;
+                    bRightHandTouched = 1;
                 }
                 else
                 {
@@ -10819,7 +10793,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
             {
                 // Off-screen, rebuild synchronously and completely.
                 if (pCreature->SetAppearance(&appearance, kRebuildAll,
-                                             !(bLeftHandTouched || bRightHandTouched), 0) == 0)
+                                             !bLeftHandTouched && !bRightHandTouched, 0) == 0)
                     return 0;
             }
             else
@@ -10836,7 +10810,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
             }
         }
         else if (pCreature->SetAppearance(&appearance, nRebuildFlags,
-                                          !(bLeftHandTouched || bRightHandTouched), 0) == 0)
+                                          !bLeftHandTouched && !bRightHandTouched, 0) == 0)
         {
             return 0;
         }
@@ -10916,7 +10890,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
         }
     }
 
-    if (bRightHandTouched || bLeftHandTouched)
+    if (bLeftHandTouched || bRightHandTouched)
     {
         pCreature->DetachVisualEffects();
         pCreature->ReAttachVisualEffects();
@@ -10982,9 +10956,6 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
     return 1;
 }
 
-// EFFECTIVE (K1 armv7): the feat tags test 'X', 'B', 'A' where the orig tests 'A', 'X', 'B' (same arm per tag),
-// the bit-9 stat stores reload the stats pointer per store, and the visibility flags' bit 4 is an `orr` where the orig
-// `bfi`s it (ours knows the constructor cleared it).
 int CSWCMessage::HandleServerToPlayerUpdate_PlayerInfo()
 {
     unsigned long long objId = ReadOBJECTIDClient();
@@ -11282,7 +11253,7 @@ int CSWCMessage::HandleServerToPlayerUpdate_PlayerInfo()
     }
 
     // --- bit 2: the feat deltas: a tagged stream over the two feat lists, then the remaining-uses
-    // list. The tag chain is 'A', 'X', 'B', default in source order, so it is an if/else chain rather
+    // list. The tag chain is 'B', 'X', 'A', default in source order, so it is an if/else chain rather
     // than a switch. 'X' removes from the bonus list while the default arm removes from the ordinary
     // one.
     if (nMask & MSG_PLAYER_UPDATE_FEATS) {
@@ -11296,22 +11267,22 @@ int CSWCMessage::HandleServerToPlayerUpdate_PlayerInfo()
             if (MessageReadOverflow(1))
                 return 0;
 
-            if (cTag == 'A') {
+            if (cTag == 'B') {
                 if (pCreature)
-                    pStats->m_lstFeats.AddUnique(nFeat);
+                    pStats->m_lstBonusFeats.AddUnique(nFeat);
             } else if (cTag == 'X') {
                 if (pCreature)
                     pStats->m_lstBonusFeats.Remove(nFeat);
-            } else if (cTag == 'B') {
+            } else if (cTag == 'A') {
                 if (pCreature)
-                    pStats->m_lstBonusFeats.AddUnique(nFeat);
+                    pStats->m_lstFeats.AddUnique(nFeat);
             } else {
                 if (pCreature)
                     pStats->m_lstFeats.Remove(nFeat);
             }
         }
 
-        unsigned short nUses = ReadWORD(16);
+        int nUses = ReadWORD(16);
         if (MessageReadOverflow(1))
             return 0;
 
@@ -11336,47 +11307,38 @@ int CSWCMessage::HandleServerToPlayerUpdate_PlayerInfo()
         for (int i = 0; i < nCount; i++) {
             unsigned char cTag = ReadCHAR(8);
 
-            switch (cTag) {
-                case 'D':
-                    ReadWORD(16);
-                    ReadWORD(16);
-                    if (MessageReadOverflow(1))
-                        return 0;
-                    break;
-
-                case 'A': {
-                    // Target types 0 and 2 carry no object id; only 4, 12 and 19 go on to the three
-                    // floats, and only 4 and 19 carry a trailing spell id.
-                    unsigned short nTargetType = ReadWORD(16);
-                    ReadWORD(16);
-                    if (nTargetType != 0 && nTargetType != 2) {
-                        ReadOBJECTIDClient();
-                        if (nTargetType != 4 && nTargetType != 12 && nTargetType != 19)
-                            break;
-                    }
+            if (cTag == 'D') {
+                ReadWORD(16);
+                ReadWORD(16);
+                if (MessageReadOverflow(1))
+                    return 0;
+            } else if (cTag == 'S') {
+                ReadWORD(16);
+                ReadWORD(16);
+                ReadOBJECTIDClient();
+                if (MessageReadOverflow(1))
+                    return 0;
+            } else if (cTag == 'A') {
+                unsigned short nTargetType = ReadWORD(16);
+                ReadWORD(16);
+                if (nTargetType != 0 && nTargetType != 2)
+                    ReadOBJECTIDClient();
+                if (nTargetType == 0 || nTargetType == 4 || nTargetType == 12 || nTargetType == 2 || nTargetType == 19) {
                     ReadFLOAT(1.0f, 32);
                     ReadFLOAT(1.0f, 32);
                     ReadFLOAT(1.0f, 32);
-                    if (nTargetType == 19 || nTargetType == 4) {
-                        int nSpellId = ReadDWORD(32);
-                        g_pRules->GetSpell(nSpellId);
-                    }
-                    break;
                 }
-
-                case 'S':
-                    ReadWORD(16);
-                    ReadWORD(16);
-                    ReadOBJECTIDClient();
-                    if (MessageReadOverflow(1))
-                        return 0;
-                    break;
-
-                case 'U':
-                    ReadWORD(16);
-                    ReadWORD(16);
-                    ReadOBJECTIDClient();
-                    break;
+                if (nTargetType == 4) {
+                    int nSpellId = ReadDWORD(32);
+                    g_pRules->GetSpell(nSpellId);
+                } else if (nTargetType == 19) {
+                    int nSpellId = ReadDWORD(32);
+                    g_pRules->GetSpell(nSpellId);
+                }
+            } else if (cTag == 'U') {
+                ReadWORD(16);
+                ReadWORD(16);
+                ReadOBJECTIDClient();
             }
         }
     }
@@ -11419,10 +11381,12 @@ int CSWCMessage::HandleServerToPlayerUpdate_PlayerInfo()
             if (MessageReadOverflow(1))
                 return 0;
 
-            CSWVisibilityNode* pNode = 0;
-            for (int64_t j = 0; j < pCreature->m_visibilityList.m_count; j++) {
-                if (pCreature->m_visibilityList.m_pArray[j]->m_objectId == nodeId) {
-                    pNode = pCreature->m_visibilityList.m_pArray[j];
+            CSWVisibilityNode* pNode K2_UNSET;
+            int bFound = 0;
+            for (int j = 0; j < pCreature->m_visibilityList.m_count; j++) {
+                pNode = pCreature->m_visibilityList[j];
+                if (pNode->m_objectId == nodeId) {
+                    bFound = 1;
                     break;
                 }
             }
@@ -11430,15 +11394,17 @@ int CSWCMessage::HandleServerToPlayerUpdate_PlayerInfo()
             // The two branches do not compute the same flags. On a new node, bit 1 comes from bB and
             // bit 0 stays at the constructor's 0; on an existing node, bit 1 comes from bA and bit 0
             // from bB.
-            if (pNode == 0) {
+            if (!bFound) {
                 pNode = new CSWVisibilityNode;
                 pNode->m_objectId = nodeId;
                 if (bA == 1) {
                     pNode->m_bits.m_bSeen = 1;
                     pNode->m_bits.m_bHeard = 1;
-                } else
+                    pNode->m_bits.m_bInactive = bC;
+                } else {
                     pNode->m_bits.m_bHeard = bB;
-                pNode->m_bits.m_bInactive = bC;
+                    pNode->m_bits.m_bInactive = bC;
+                }
 
                 pCreature->m_visibilityList.Add(pNode);
             } else {
@@ -11553,42 +11519,35 @@ int CSWCMessage::HandleServerToPlayerUpdate_PlayerInfo()
         if (MessageReadOverflow(1))
             return 0;
 
-        for (unsigned short i = nOps; i != 0; i--) {
+        while (nOps != 0) {
             unsigned char cTag = ReadBYTE(8);
             if (MessageReadOverflow(1))
                 return 0;
 
-            switch (cTag) {
-                case 'S': {
-                    if (pCreature && pCreature->m_pSpellLikeAbilityList == 0)
-                        pCreature->CreateNewSpellLikeAbilityList();
+            if (cTag == 'S') {
+                if (pCreature && pCreature->m_pSpellLikeAbilityList == 0)
+                    pCreature->CreateNewSpellLikeAbilityList();
 
-                    unsigned short nSize = ReadWORD(16);
-                    if (MessageReadOverflow(1))
-                        return 0;
-                    if (!pCreature)
-                        break;
-
+                unsigned short nSize = ReadWORD(16);
+                if (MessageReadOverflow(1))
+                    return 0;
+                if (pCreature)
                     pCreature->m_pSpellLikeAbilityList->SetSize(nSize);
-                    break;
-                }
-
-                case 'U': {
-                    unsigned short nIndex = ReadWORD(16);
-                    int bReady = ReadBOOL();
-                    unsigned char nCasterLevel = ReadBYTE(8);
-                    unsigned short nSpellId = ReadWORD(16);
-                    if (MessageReadOverflow(1))
-                        return 0;
-                    if (!pCreature)
-                        break;
-
+            } else if (cTag == 'U') {
+                unsigned short nIndex = ReadWORD(16);
+                int bReady = ReadBOOL();
+                unsigned char nCasterLevel = ReadBYTE(8);
+                unsigned short nSpellId = ReadWORD(16);
+                if (MessageReadOverflow(1))
+                    return 0;
+                if (pCreature) {
                     pCreature->m_pSpellLikeAbilityList->m_pArray[nIndex].m_nReady = bReady;
                     pCreature->m_pSpellLikeAbilityList->m_pArray[nIndex].m_nCasterLevel = nCasterLevel;
                     pCreature->m_pSpellLikeAbilityList->m_pArray[nIndex].m_nSpellId = nSpellId;
-                    break;
                 }
             }
+
+            nOps--;
         }
     }
 

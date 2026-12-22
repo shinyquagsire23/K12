@@ -167,7 +167,7 @@ void CSWGuiInGameOptKeyMappings::FillListBox(int nPage)
     int64_t i;
     CExoArrayList<CSWGuiControl*> aPage;
     for (i = 0; i < static_cast<int64_t>(m_aOptions.m_count); i++) {
-        CSWGuiKeyMapButton* pButton = static_cast<CSWGuiKeyMapButton*>(m_aOptions.m_pArray[i]);
+        CSWGuiKeyMapButton* pButton = static_cast<CSWGuiKeyMapButton*>(m_aOptions[i]);
         if (pButton->m_nPage != nPage)
             continue;
         // Insertion sort by SortPos: before the first entry that sorts after the new one; -1 = empty page.
@@ -176,15 +176,15 @@ void CSWGuiInGameOptKeyMappings::FillListBox(int nPage)
         int64_t nIndex = -1;
         for (j = 0; j < aPage.m_count; j++) {
             nIndex = static_cast<int64_t>(j) + 1;
-            if (static_cast<CSWGuiKeyMapButton*>(aPage.m_pArray[j])->m_nSortPos > nSortPos) {
+            if (static_cast<CSWGuiKeyMapButton*>(aPage[j])->m_nSortPos > nSortPos) {
                 nIndex = j;
                 break;
             }
         }
-        if (nIndex != -1)
-            aPage.Insert(pButton, static_cast<int>(nIndex));
-        else
+        if (nIndex == -1)
             aPage.Add(pButton);
+        else
+            aPage.Insert(pButton, static_cast<int>(nIndex));
     }
 
     m_listBox.ClearItems();
@@ -488,7 +488,7 @@ void CSWGuiKeyMapButton::SetDescription(const CExoString& sActionName)
 
     int nKey;
     CExoInputEventDesc* pEvent =
-        static_cast<CExoInputEventDesc*>(g_pExoInput->GetEvent(m_nActionId, -1));
+        g_pExoInput->GetEvent(m_nActionId, -1);
     if (pEvent != 0) {
         if (pEvent->Is2Button() != 0 && m_nEventClass >= 2) {
             if (m_bChanged != 0) {
@@ -550,47 +550,16 @@ int CSWGuiInGameOptKeyMappings::UpdateEvent(int nActionId, int nEventClass, unsi
 int CSWGuiInGameOptKeyMappings::IsKeyUsedAlready(unsigned int nKeyCode, int nActionId,
                                                  int nEventClass, unsigned int nInputClassMask)
 {
-    int i;
-    for (i = 0; i < m_aOptions.m_count; i++) {
+    for (int i = 0; i < m_aOptions.m_count; i++) {
         CSWGuiKeyMapButton* pButton = static_cast<CSWGuiKeyMapButton*>(m_aOptions.m_pArray[i]);
         if ((pButton->m_nActionId != nActionId || pButton->m_nEventClass != nEventClass) &&
-            (pButton->m_nInputClassMask & nInputClassMask) != 0) {
-            int nKey;
-            if (pButton->m_bChanged == 0)
-                nKey = pButton->m_nDefaultKey;
-            else
-                nKey = pButton->m_nKeyCode;
-            if (static_cast<unsigned int>(nKey) == nKeyCode) {
-                pButton->m_bChanged = 1;
-                pButton->m_nKeyCode = 0;
-                pButton->SetDescription(pButton->GetActionId(pButton->m_nActionId,
-                                                              pButton->m_nEventClass));
-#if KOTOR1
-                // K1: unchanged rows STANDARD_BLUE, rebound rows COLOR_PURPLE.
-                if (pButton->m_bChanged == 0)
-                    pButton->m_border.m_params.m_color = CGuiInGame::STANDARD_BLUE;
-                else
-                    pButton->m_border.m_params.m_color =
-                        CGuiInGame::COLOR_PURPLE;
-                if (pButton->m_bChanged == 0)
-                    pButton->m_btnKey.m_border.m_params.m_color =
-                        CGuiInGame::STANDARD_BLUE;
-                else
-                    pButton->m_btnKey.m_border.m_params.m_color =
-                        CGuiInGame::COLOR_PURPLE;
-#else
-                if (pButton->m_bChanged == 0)
-                    pButton->m_border.m_params.m_color =
-                        CGuiInGame::COLOR_NEW_GREEN;
-                else
-                    pButton->m_border.m_params.m_color = CGuiInGame::COLOR_NEW_BONUS;
-                if (pButton->m_bChanged == 0)
-                    pButton->m_btnKey.m_border.m_params.m_color =
-                        CGuiInGame::COLOR_NEW_GREEN;
-                else
-                    pButton->m_btnKey.m_border.m_params.m_color = CGuiInGame::COLOR_NEW_BONUS;
-#endif
-            }
+            (pButton->m_nInputClassMask & nInputClassMask) != 0 &&
+            static_cast<unsigned int>(pButton->m_bChanged ? pButton->m_nKeyCode : pButton->m_nDefaultKey) == nKeyCode) {
+            pButton->m_bChanged = 1;
+            pButton->m_nKeyCode = 0;
+            pButton->SetDescription(pButton->GetActionId(pButton->m_nActionId,
+                                                  pButton->m_nEventClass));
+            pButton->UpdateColor();
         }
     }
     return 0;
@@ -623,24 +592,24 @@ void CSWGuiKeyMapButton::ResetToDefault()
     C2DA* pKeymap = g_pRules->m_p2DArrays->m_pKeymap;
 
     int nDefaultKey;
-    if (pKeymap->GetINTEntry(GetActionId(m_nActionId, m_nEventClass), CExoString("Language0"),
-                             &nDefaultKey) != 0) {
+    if (!pKeymap->GetINTEntry(GetActionId(m_nActionId, m_nEventClass), CExoString("Language0"),
+                              &nDefaultKey))
+        return;
 #if KOTOR1
-        // K1 forces the default back to Left Alt.
-        if (m_nActionId == INPUTEVENT_LEFT_LOOKABOUT)
-            nDefaultKey = CExoInput::KEYBOARD_LEFTALT;
+    // K1 forces the default back to Left Alt.
+    if (m_nActionId == INPUTEVENT_LEFT_LOOKABOUT)
+        nDefaultKey = CExoInput::KEYBOARD_LEFTALT;
 #endif
-        m_bChanged = (m_nDefaultKey != nDefaultKey);
-        m_nKeyCode = nDefaultKey;
-        SetDescription(GetActionId(m_nActionId, m_nEventClass));
-        UpdateColor();
-    }
+    m_bChanged = (m_nDefaultKey != nDefaultKey);
+    m_nKeyCode = nDefaultKey;
+    SetDescription(GetActionId(m_nActionId, m_nEventClass));
+    UpdateColor();
 }
 
 void CSWGuiKeyMapButton::PostChangeToEvent()
 {
     CExoInputEventDesc* pEvent =
-        static_cast<CExoInputEventDesc*>(g_pExoInput->GetEvent(m_nActionId, -1));
+        g_pExoInput->GetEvent(m_nActionId, -1);
     if (pEvent != 0) {
         if (pEvent->Is2Button() != 0 && m_nEventClass >= 2)
             static_cast<CExoInputeventDesc2ButtonAxis*>(pEvent)->m_nKeyCode2 = m_nKeyCode;

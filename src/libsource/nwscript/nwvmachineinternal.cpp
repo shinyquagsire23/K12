@@ -13,6 +13,19 @@
 #include <string.h>
 #include "exostringinline.h"
 
+// The big-endian operands of a compiled instruction, at byte n of the code.
+#define SCRIPT_CODE_INTEGER(n) (((pCode[n] << 24) & 0xff000000) + ((pCode[(n) + 1] << 16) & 0x00ff0000) + \
+    ((pCode[(n) + 2] << 8) & 0x0000ff00) + (pCode[(n) + 3] & 0x000000ff))
+#define SCRIPT_CODE_SHORT(n) (static_cast<short>(((pCode[n] << 8) & 0xff00) + (pCode[(n) + 1] & 0x00ff)))
+
+// A stack cell seen as an integer. The images' copies move the cells as integers although the array is typed void*,
+// so the host compilers are told that the two views overlap.
+#if defined(__ANDROID__)
+typedef intptr_t StackCell;
+#else
+typedef intptr_t StackCell __attribute__((may_alias));
+#endif
+
 enum { SCRIPT_SITUATION_COUNT = 8 };        // m_aScriptSituations
 enum { INSTRUCTION_PTR_STACK_SIZE = 128 };  // m_anInstructionPtrs
 
@@ -241,723 +254,613 @@ int CVirtualMachineInternal::RunScriptSituation(CVirtualMachineScript* pSituatio
 // full instruction-pointer table; SCRIPT_ERROR_STACK_UNDERFLOW also covers a bad frame pointer.
 int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
 {
-    int i;
-    int nValue1;
-    int nValue2;
-    float fValue1;
-    float fValue2;
-    int nResult;
-
-    while (*pnOffset != -1) {
+    for (;;)
+    {
+        if (*pnOffset == -1)
+        {
+            break;
+        }
         if (*pnOffset + 1 >= nSize)
+        {
             return -SCRIPT_ERROR_IP_OUT_OF_CODE_SEGMENT;
-        if (m_nInstructionsExecuted++ > MAX_INSTRUCTIONS - 1)
+        }
+        if (++m_nInstructionsExecuted > MAX_INSTRUCTIONS)
+        {
             return -SCRIPT_ERROR_TOO_MANY_INSTRUCTIONS;
-
-        int nOpcode = static_cast<unsigned char>(pCode[*pnOffset]);
-        int nType = static_cast<unsigned char>(pCode[*pnOffset + 1]);
-        if (static_cast<unsigned>(nOpcode - NCS_OP_CPDOWNSP) > NCS_OP_STORE_STATE - NCS_OP_CPDOWNSP)
-            return -SCRIPT_ERROR_INVALID_OP_CODE;
-
-        switch (nOpcode) {
-        // Unwind the stack down to a code-supplied frame.
-        case NCS_OP_MOVSP: {
-            int nVal = (static_cast<unsigned char>(pCode[*pnOffset + 2]) << 24) |
-                       (static_cast<unsigned char>(pCode[*pnOffset + 3]) << 16) |
-                       (static_cast<unsigned char>(pCode[*pnOffset + 4]) << 8) |
-                       static_cast<unsigned char>(pCode[*pnOffset + 5]);
-            m_sStack.SetStackPointer(static_cast<int>(m_sStack.m_nStackPointer) - (-nVal >> 2));
-            *pnOffset += 6;
-            break;
         }
+        unsigned char nOpcode = pCode[*pnOffset];
+        unsigned char nType = pCode[*pnOffset + 1];
 
-        // Copy down / copy to top move nCount/4 cells of the value stack.
+        switch (nOpcode)
+        {
+        // Copy cells from the top of the stack down into the frame.
         case NCS_OP_CPDOWNSP:
-        case NCS_OP_CPDOWNBP: {
-            CVirtualMachineStack::StackIndex* pBase;
-            if (nOpcode == NCS_OP_CPDOWNBP)
-                pBase = &m_sStack.m_nBasePointer;
-            else if (nOpcode == NCS_OP_CPDOWNSP)
-                pBase = &m_sStack.m_nStackPointer;
-            else
-                pBase = &m_sStack.m_nStackPointer;
-
-            int nOffset = *pnOffset;
-            int nVal = (static_cast<unsigned char>(pCode[nOffset + 2]) << 24) |
-                       (static_cast<unsigned char>(pCode[nOffset + 3]) << 16) |
-                       (static_cast<unsigned char>(pCode[nOffset + 4]) << 8) |
-                       static_cast<unsigned char>(pCode[nOffset + 5]);
-            int nDst = static_cast<int>(*pBase) - (-nVal >> 2);
-            if (nDst < 0)
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-
-            int nCount = static_cast<short>((static_cast<unsigned char>(pCode[nOffset + 6]) << 8) |
-                                 static_cast<unsigned char>(pCode[nOffset + 7]));
-            if (nCount >= 4) {
-                int nWords = nCount >> 2;
-                for (i = 0; i < nWords; i++)
-                    m_sStack.AssignLocationToLocation(
-                        static_cast<int>(m_sStack.m_nStackPointer) - nWords + i, nDst + i);
+        case NCS_OP_CPDOWNBP:
+            {
+                int nOffset = SCRIPT_CODE_INTEGER(*pnOffset + 2);
+                short nCount = SCRIPT_CODE_SHORT(*pnOffset + 6);
+                int nDestination K2_UNSET;
+                if (nOpcode == NCS_OP_CPDOWNSP)
+                {
+                    nDestination = static_cast<int>(m_sStack.m_nStackPointer) - (-nOffset >> 2);
+                }
+                else if (nOpcode == NCS_OP_CPDOWNBP)
+                {
+                    nDestination = static_cast<int>(m_sStack.m_nBasePointer) - (-nOffset >> 2);
+                }
+                nCount >>= 2;
+                if (nDestination < 0)
+                {
+                    return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                }
+                for (int i = 0; i < nCount; ++i)
+                {
+                    m_sStack.AssignLocationToLocation(static_cast<int>(m_sStack.m_nStackPointer) + i - nCount, nDestination + i);
+                }
+                *pnOffset += 8;
             }
-            *pnOffset += 8;
             break;
-        }
-
-        // The same move with the two ends swapped.
-        case NCS_OP_CPTOPSP:
-        case NCS_OP_CPTOPBP: {
-            CVirtualMachineStack::StackIndex* pBase;
-            if (nOpcode == NCS_OP_CPTOPBP)
-                pBase = &m_sStack.m_nBasePointer;
-            else if (nOpcode == NCS_OP_CPTOPSP)
-                pBase = &m_sStack.m_nStackPointer;
-            else
-                pBase = &m_sStack.m_nStackPointer;
-
-            int nOffset = *pnOffset;
-            int nVal = (static_cast<unsigned char>(pCode[nOffset + 2]) << 24) |
-                       (static_cast<unsigned char>(pCode[nOffset + 3]) << 16) |
-                       (static_cast<unsigned char>(pCode[nOffset + 4]) << 8) |
-                       static_cast<unsigned char>(pCode[nOffset + 5]);
-            int nDst = static_cast<int>(*pBase) - (-nVal >> 2);
-            if (!(nDst >= 0))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-
-            int nCount = static_cast<short>((static_cast<unsigned char>(pCode[nOffset + 6]) << 8) |
-                                 static_cast<unsigned char>(pCode[nOffset + 7]));
-            if (nCount >= 4) {
-                int nWords = nCount >> 2;
-                int nSp = static_cast<int>(m_sStack.m_nStackPointer);
-                for (i = 0; i < nWords; i++)
-                    m_sStack.AssignLocationToLocation(nDst + i, nSp + i);
-            }
-            *pnOffset += 8;
-            break;
-        }
-
-        // DECxSP / INCxSP, and the base-pointer pair. A non-int cell, or a stack with no
-        // owner, makes the opcode a silent no-op that still advances *pnOffset; the cell is
-        // incremented as a whole 8-byte value.
-        case NCS_OP_DECISP:
-        case NCS_OP_INCISP:
-        case NCS_OP_DECIBP:
-        case NCS_OP_INCIBP: {
-            if (nType != NCS_TYPE_INTEGER) {
-                *pnOffset += 6;
-                break;
-            }
-            int nOffset = *pnOffset;
-            int nVal = (static_cast<unsigned char>(pCode[nOffset + 2]) << 24) |
-                       (static_cast<unsigned char>(pCode[nOffset + 3]) << 16) |
-                       (static_cast<unsigned char>(pCode[nOffset + 4]) << 8) |
-                       static_cast<unsigned char>(pCode[nOffset + 5]);
-            unsigned long long nBase;
-            if (nOpcode == NCS_OP_DECISP || nOpcode == NCS_OP_INCISP)
-                nBase = m_sStack.m_nStackPointer;
-            else
-                nBase = m_sStack.m_nBasePointer;
-            int nDst = static_cast<int>(nBase) - (-nVal >> 2);
-            if (nDst < 0)
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            m_sStack.ModifyIntegerAtLocation(nDst, (nOpcode == NCS_OP_INCISP || nOpcode == NCS_OP_INCIBP) ? 1 : -1);
-            *pnOffset += 6;
-            break;
-        }
-
         // Reserve one cell and seed it with the type's zero.
-        case NCS_OP_RSADD: {
-            switch (nType) {
-            case NCS_TYPE_INTEGER:
-                StackPushInteger(0);
-                break;
-            case NCS_TYPE_FLOAT:
-                StackPushFloat(0.0f);
-                break;
-            case NCS_TYPE_STRING:
-                StackPushString(CExoString(""));
-                break;
-            default:
-                if (nType < NCS_TYPE_ENGINE_STRUCTURE0 || !(nType <= NCS_TYPE_ENGINE_STRUCTURE9))
-                    return -SCRIPT_ERROR_INVALID_AUX_CODE;
-                if (!StackPushEngineStructure(nType - NCS_TYPE_ENGINE_STRUCTURE0, 0))
-                    return -SCRIPT_ERROR_STACK_OVERFLOW;
-                break;
-            case NCS_TYPE_OBJECT:
-                StackPushObject(OBJECT_INVALID);
-                break;
+        case NCS_OP_RSADD:
+            if (nType == NCS_TYPE_INTEGER)
+            {
+                if (!StackPushInteger(0)) return -SCRIPT_ERROR_STACK_OVERFLOW;
             }
+            else if (nType == NCS_TYPE_FLOAT)
+            {
+                if (!StackPushFloat(0.0f)) return -SCRIPT_ERROR_STACK_OVERFLOW;
+            }
+            else if (nType == NCS_TYPE_STRING)
+            {
+                CExoString sValue("");
+                if (!StackPushString(sValue)) return -SCRIPT_ERROR_STACK_OVERFLOW;
+            }
+            else if (nType == NCS_TYPE_OBJECT)
+            {
+                if (!StackPushObject(OBJECT_INVALID)) return -SCRIPT_ERROR_STACK_OVERFLOW;
+            }
+            else if (nType >= NCS_TYPE_ENGINE_STRUCTURE0 && nType <= NCS_TYPE_ENGINE_STRUCTURE9)
+            {
+                if (!StackPushEngineStructure(nType - NCS_TYPE_ENGINE_STRUCTURE0, 0)) return -SCRIPT_ERROR_STACK_OVERFLOW;
+            }
+            else return -SCRIPT_ERROR_INVALID_AUX_CODE;
             *pnOffset += 2;
             break;
-        }
-
+        // Copy cells of the frame onto the top of the stack.
+        case NCS_OP_CPTOPSP:
+        case NCS_OP_CPTOPBP:
+            {
+                int nOffset = SCRIPT_CODE_INTEGER(*pnOffset + 2);
+                short nCount = SCRIPT_CODE_SHORT(*pnOffset + 6);
+                int nSource K2_UNSET;
+                if (nOpcode == NCS_OP_CPTOPSP)
+                {
+                    nSource = static_cast<int>(m_sStack.m_nStackPointer) - (-nOffset >> 2);
+                }
+                else if (nOpcode == NCS_OP_CPTOPBP)
+                {
+                    nSource = static_cast<int>(m_sStack.m_nBasePointer) - (-nOffset >> 2);
+                }
+                nCount >>= 2;
+                if (nSource < 0) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                int nDestination = static_cast<int>(m_sStack.m_nStackPointer);
+                for (int i = 0; i < nCount; ++i)
+                {
+                    m_sStack.AssignLocationToLocation(nSource + i, nDestination + i);
+                }
+                *pnOffset += 8;
+            }
+            break;
         // A literal baked into the instruction, typed by nType.
-        case NCS_OP_CONST: {
-            switch (nType) {
-            case NCS_TYPE_INTEGER: {
-                int nOffset = *pnOffset;
-                int nValue = (static_cast<unsigned char>(pCode[nOffset + 2]) << 24) |
-                             (static_cast<unsigned char>(pCode[nOffset + 3]) << 16) |
-                             (static_cast<unsigned char>(pCode[nOffset + 4]) << 8) |
-                             static_cast<unsigned char>(pCode[nOffset + 5]);
-                StackPushInteger(nValue);
+        case NCS_OP_CONST:
+            if (nType == NCS_TYPE_INTEGER)
+            {
+                int nValue = SCRIPT_CODE_INTEGER(*pnOffset + 2);
+                if (!StackPushInteger(nValue)) return -SCRIPT_ERROR_STACK_OVERFLOW;
                 *pnOffset += 6;
-                break;
             }
-            case NCS_TYPE_FLOAT: {
-                int nOffset = *pnOffset;
-                int nBits = (static_cast<unsigned char>(pCode[nOffset + 2]) << 24) |
-                            (static_cast<unsigned char>(pCode[nOffset + 3]) << 16) |
-                            (static_cast<unsigned char>(pCode[nOffset + 4]) << 8) |
-                            static_cast<unsigned char>(pCode[nOffset + 5]);
-                StackPushFloat(*reinterpret_cast<float*>(&nBits));
+            else if (nType == NCS_TYPE_OBJECT)
+            {
+                int nObject = SCRIPT_CODE_INTEGER(*pnOffset + 2);
+                unsigned long long oidObject = OBJECT_INVALID;
+                // A zero id means "this situation's object"; every other value pushes OBJECT_INVALID.
+                if (nObject == 0 &&
+                         m_anScriptParam[m_nSituationCount] == 1)
+                {
+                    oidObject = m_anScriptOid[m_nSituationCount];
+                }
+                if (!StackPushObject(oidObject)) return -SCRIPT_ERROR_STACK_OVERFLOW;
                 *pnOffset += 6;
-                break;
             }
-            case NCS_TYPE_STRING: {
+            else if (nType == NCS_TYPE_FLOAT)
+            {
+                int nBits = SCRIPT_CODE_INTEGER(*pnOffset + 2);
+                if (!StackPushFloat(*reinterpret_cast<float*>(&nBits))) return -SCRIPT_ERROR_STACK_OVERFLOW;
+                *pnOffset += 6;
+            }
+            else if (nType == NCS_TYPE_STRING)
+            {
+                int i = 0;
                 CExoString sValue;
-                int nOffset = *pnOffset;
-                int nLen = static_cast<short>((static_cast<unsigned char>(pCode[nOffset + 2]) << 8) |
-                                   static_cast<unsigned char>(pCode[nOffset + 3]));
-                char* pData = new char[nLen + 1];
-                for (i = 0; i < nLen; i++)
-                    pData[i] = pCode[nOffset + 4 + i];
-                pData[nLen] = 0;
-                sValue.Format(const_cast<char*>("%s"), pData);
-                delete[] pData;
-                StackPushString(sValue);
-                // A string literal is nLen + 4 bytes; the other arms are a fixed 6, so the
-                // string arm must advance the offset by the extra length itself.
-                *pnOffset += nLen + 4;
-                break;
-            }
-            default: {
-                if (nType != NCS_TYPE_OBJECT)
-                    return -SCRIPT_ERROR_INVALID_AUX_CODE;
-                int nOffset = *pnOffset;
-                int nId = (static_cast<unsigned char>(pCode[nOffset + 2]) << 24) |
-                          (static_cast<unsigned char>(pCode[nOffset + 3]) << 16) |
-                          (static_cast<unsigned char>(pCode[nOffset + 4]) << 8) |
-                          static_cast<unsigned char>(pCode[nOffset + 5]);
-                // A zero id means "this situation's object"; every other value pushes
-                // OBJECT_INVALID rather than the id the code carries.
-                unsigned long long oid = OBJECT_INVALID;
-                if (nId == 0 && m_anScriptParam[m_nSituationCount] == 1)
-                    oid = m_anScriptOid[m_nSituationCount];
-                StackPushObject(oid);
-                *pnOffset += 6;
-                break;
-            }
-            }
-            break;
-        }
-
-        // Hand the command to the implementer.
-        case NCS_OP_ACTION: {
-            if (m_pCmdImplementer == 0)
-                return -SCRIPT_ERROR_COMMAND_IMPLEMENTER_NOT_SET;
-            int nCommand = static_cast<short>((static_cast<unsigned char>(pCode[*pnOffset + 2]) << 8) |
-                                   static_cast<unsigned char>(pCode[*pnOffset + 3]));
-            nResult = m_pCmdImplementer->ExecuteCommand(nCommand, static_cast<int>(static_cast<unsigned char>(pCode[*pnOffset + 4])));
-            if (nResult < 0)
-                return nResult;
-            *pnOffset += 5;
-            break;
-        }
-
-        // The bitwise and/or/xor group and the logical and/or pair.
-        case NCS_OP_LOGANDII: {
-            if (nType != NCS_TYPE_INTEGER_INTEGER)
-                return -SCRIPT_ERROR_INVALID_AUX_CODE;
-            if (!StackPopInteger(&nValue1))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            if (!StackPopInteger(&nValue2))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            StackPushInteger((nValue2 != 0) & (nValue1 != 0));
-            *pnOffset += 2;
-            break;
-        }
-        case NCS_OP_LOGORII: {
-            if (nType != NCS_TYPE_INTEGER_INTEGER)
-                return -SCRIPT_ERROR_INVALID_AUX_CODE;
-            if (!StackPopInteger(&nValue1))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            if (!StackPopInteger(&nValue2))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            StackPushInteger((nValue1 | nValue2) != 0);
-            *pnOffset += 2;
-            break;
-        }
-        case NCS_OP_INCORII: {
-            if (nType != NCS_TYPE_INTEGER_INTEGER)
-                return -SCRIPT_ERROR_INVALID_AUX_CODE;
-            if (!StackPopInteger(&nValue1))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            if (!StackPopInteger(&nValue2))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            StackPushInteger(nValue1 | nValue2);
-            *pnOffset += 2;
-            break;
-        }
-        case NCS_OP_EXCORII: {
-            if (nType != NCS_TYPE_INTEGER_INTEGER)
-                return -SCRIPT_ERROR_INVALID_AUX_CODE;
-            if (!StackPopInteger(&nValue1))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            if (!StackPopInteger(&nValue2))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            StackPushInteger(nValue1 ^ nValue2);
-            *pnOffset += 2;
-            break;
-        }
-        case NCS_OP_BOOLANDII: {
-            if (nType != NCS_TYPE_INTEGER_INTEGER)
-                return -SCRIPT_ERROR_INVALID_AUX_CODE;
-            if (!StackPopInteger(&nValue1))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            if (!StackPopInteger(&nValue2))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            StackPushInteger(nValue1 & nValue2);
-            *pnOffset += 2;
-            break;
-        }
-
-        // Equality and inequality compare nWords/2 cell pairs.
-        case NCS_OP_EQUAL:
-        case NCS_OP_NEQUAL: {
-            int nWords;
-            int nAdvance;
-            if (!(nType >= NCS_TYPE_INTEGER_INTEGER && nType <= NCS_TYPE_STRUCT_STRUCT)) {
-                if (nType >= NCS_TYPE_ENGINE_STRUCTURE0_PAIR && nType <= NCS_TYPE_ENGINE_STRUCTURE9_PAIR) {
-                nWords = 4;
-                nAdvance = 2;
-            } else
-                return -SCRIPT_ERROR_INVALID_AUX_CODE;
-            } else {
-                if (nType == NCS_TYPE_STRUCT_STRUCT) {
-                    nWords = static_cast<short>((static_cast<unsigned char>(pCode[*pnOffset + 2]) << 8) |
-                                     static_cast<unsigned char>(pCode[*pnOffset + 3]));
-                    nAdvance = 4;
-                } else {
-                    nWords = 4;
-                    nAdvance = 2;
+                short nCount = SCRIPT_CODE_SHORT(*pnOffset + 2);
+                char* sText = new char[nCount + 1];
+                for (i = 0; i < nCount; ++i)
+                {
+                    sText[i] = pCode[*pnOffset + i + 4];
                 }
+                sText[nCount] = 0;
+                sValue.Format(const_cast<char*>("%s"), sText);
+                delete[] sText;
+                if (!StackPushString(sValue)) return -SCRIPT_ERROR_STACK_OVERFLOW;
+                *pnOffset += i + 4;
             }
-
-            int nPairs = nWords >> 2;
-            if (static_cast<int>(m_sStack.m_nStackPointer) < (nWords >> 1))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-
-            int bEqual = 1;
-            if (!(nWords < 4)) {
-                int nTop = static_cast<int>(m_sStack.m_nStackPointer) - 1;
-                for (i = 0; i < nPairs; i++, nTop--) {
-                    int nTag = static_cast<unsigned char>(m_sStack.m_pTypeData[nTop]);
-                    if (nTag == NCS_TYPE_INTEGER || nTag == NCS_TYPE_FLOAT || nTag == NCS_TYPE_OBJECT) {
-                        if (m_sStack.m_pValueData[nTop] != m_sStack.m_pValueData[nTop - nPairs])
-                            bEqual = 0;
-                    } else if (nTag == NCS_TYPE_STRING) {
-                        CExoString* pA = static_cast<CExoString*>(m_sStack.m_pValueData[nTop]);
-                        CExoString* pB = static_cast<CExoString*>(m_sStack.m_pValueData[nTop - nPairs]);
-                        // CompareNoCase returns 1 when the strings are equal, so a zero
-                        // result clears bEqual.
-                        if (!pA->CompareNoCase(*pB))
-                            bEqual = 0;
-                    } else if (nTag >= NCS_TYPE_ENGINE_STRUCTURE0 && !(nTag > NCS_TYPE_ENGINE_STRUCTURE9)) {
-                        if (m_pCmdImplementer == 0)
-                            return -SCRIPT_ERROR_COMMAND_IMPLEMENTER_NOT_SET;
-                        if (m_pCmdImplementer->GetEqualGameDefinedStructure(
-                                nTag - NCS_TYPE_ENGINE_STRUCTURE0, m_sStack.m_pValueData[nTop],
-                                m_sStack.m_pValueData[nTop - nPairs]) == 0)
-                            bEqual = 0;
-                    } else
-                        return -SCRIPT_ERROR_UNKNOWN_TYPE_ON_RUN_TIME_STACK;
-                }
-            }
-            m_sStack.SetStackPointer(static_cast<int>(m_sStack.m_nStackPointer) - 2 * nPairs);
-            nResult = (nOpcode == NCS_OP_EQUAL) ? bEqual : (bEqual == 0);
-            StackPushInteger(nResult);
-            *pnOffset += nAdvance;
-            break;
-        }
-
-        // GEQ / GT / LT / LEQ.
-        case NCS_OP_GEQ: case NCS_OP_GT: case NCS_OP_LT: case NCS_OP_LEQ: {
-            int bTrue = 0;
-            if (nType == NCS_TYPE_FLOAT_FLOAT) {
-                if (!StackPopFloat(&fValue1))
-                    return -SCRIPT_ERROR_STACK_UNDERFLOW;
-                if (!StackPopFloat(&fValue2))
-                    return -SCRIPT_ERROR_STACK_UNDERFLOW;
-                switch (nOpcode) {
-                case NCS_OP_GEQ: bTrue = (fValue1 <= fValue2); break;
-                case NCS_OP_GT: bTrue = (fValue2 >  fValue1); break;
-                case NCS_OP_LT: bTrue = (fValue2 <  fValue1); break;
-                case NCS_OP_LEQ: bTrue = (fValue2 <= fValue1); break;
-                }
-            } else {
-                if (nType != NCS_TYPE_INTEGER_INTEGER)
-                    return -SCRIPT_ERROR_INVALID_AUX_CODE;
-                if (!StackPopInteger(&nValue1))
-                    return -SCRIPT_ERROR_STACK_UNDERFLOW;
-                if (!StackPopInteger(&nValue2))
-                    return -SCRIPT_ERROR_STACK_UNDERFLOW;
-                switch (nOpcode) {
-                case NCS_OP_GEQ: bTrue = (nValue2 >= nValue1); break;
-                case NCS_OP_GT: bTrue = (nValue2 >  nValue1); break;
-                case NCS_OP_LT: bTrue = (nValue2 <  nValue1); break;
-                case NCS_OP_LEQ: bTrue = (nValue2 <= nValue1); break;
-                }
-            }
-            StackPushInteger(bTrue);
-            *pnOffset += 2;
-            break;
-        }
-
-        // Shifts: left, arithmetic right, and truncating unsigned right.
-        case NCS_OP_SHLEFTII: {
-            if (nType != NCS_TYPE_INTEGER_INTEGER)
-                return -SCRIPT_ERROR_INVALID_AUX_CODE;
-            if (!StackPopInteger(&nValue1))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            if (!StackPopInteger(&nValue2))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            StackPushInteger(nValue2 << nValue1);
-            *pnOffset += 2;
-            break;
-        }
-        case NCS_OP_SHRIGHTII: {
-            if (nType != NCS_TYPE_INTEGER_INTEGER)
-                return -SCRIPT_ERROR_INVALID_AUX_CODE;
-            if (!StackPopInteger(&nValue1))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            if (!StackPopInteger(&nValue2))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            if (nValue2 < 0)
-                StackPushInteger(-((-nValue2) >> nValue1));
             else
-                StackPushInteger(nValue2 >> nValue1);
-            *pnOffset += 2;
-            break;
-        }
-        case NCS_OP_USHRIGHTII: {
-            if (nType != NCS_TYPE_INTEGER_INTEGER)
+            {
                 return -SCRIPT_ERROR_INVALID_AUX_CODE;
-            if (!StackPopInteger(&nValue1))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            if (!StackPopInteger(&nValue2))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            StackPushInteger(nValue2 >> nValue1);
-            *pnOffset += 2;
+            }
             break;
-        }
-
-        // ADD / SUB / MUL / DIV, dispatched on nType.
-        case NCS_OP_ADD: case NCS_OP_SUB: case NCS_OP_MUL: case NCS_OP_DIV: {
-            if (nType == NCS_TYPE_INTEGER_INTEGER) {
-                if (!StackPopInteger(&nValue1))
-                    return -SCRIPT_ERROR_STACK_UNDERFLOW;
-                if (!StackPopInteger(&nValue2))
-                    return -SCRIPT_ERROR_STACK_UNDERFLOW;
-                switch (nOpcode) {
-                case NCS_OP_ADD: nResult = nValue1 + nValue2; break;
-                case NCS_OP_SUB: nResult = nValue2 - nValue1; break;
-                case NCS_OP_MUL: nResult = nValue1 * nValue2; break;
-                default:
-                    if (nValue1 == 0)
-                        return -SCRIPT_ERROR_DIVIDE_BY_ZERO;
-                    nResult = nValue2 / nValue1;
-                    break;
-                }
-                StackPushInteger(nResult);
+        // Hand the command to the implementer.
+        case NCS_OP_ACTION:
+            {
+                if (!m_pCmdImplementer) return -SCRIPT_ERROR_COMMAND_IMPLEMENTER_NOT_SET;
+                unsigned char nArguments = pCode[*pnOffset + 4];
+                short nCommand = SCRIPT_CODE_SHORT(*pnOffset + 2);
+                int nResult = m_pCmdImplementer->ExecuteCommand(nCommand, nArguments);
+                if (nResult < 0) return nResult;
+                *pnOffset += 5;
+            }
+            break;
+        case NCS_OP_LOGANDII:
+            {
+                if (nType != NCS_TYPE_INTEGER_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
+                int nRight, nLeft;
+                if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                if (nLeft && nRight) StackPushInteger(1);
+                else StackPushInteger(0);
                 *pnOffset += 2;
-                break;
             }
-
-            Vector vTop;
-            Vector vNext;
-            float fScale K2_UNSET;
-            switch (nType) {
-            case NCS_TYPE_FLOAT_FLOAT:
-            case NCS_TYPE_INTEGER_FLOAT:
-            case NCS_TYPE_FLOAT_INTEGER:
-                if (!(nType == NCS_TYPE_INTEGER_FLOAT)) {
-                    if (nType == NCS_TYPE_FLOAT_INTEGER) {
-                    if (!StackPopInteger(&nValue1))
-                        return -SCRIPT_ERROR_STACK_UNDERFLOW;
-                    fValue1 = static_cast<float>(nValue1);
-                    if (!StackPopFloat(&fValue2))
-                        return -SCRIPT_ERROR_STACK_UNDERFLOW;
-                } else {
-                    if (!StackPopFloat(&fValue1))
-                        return -SCRIPT_ERROR_STACK_UNDERFLOW;
-                    if (!StackPopFloat(&fValue2))
-                        return -SCRIPT_ERROR_STACK_UNDERFLOW;
+            break;
+        case NCS_OP_LOGORII:
+            {
+                if (nType != NCS_TYPE_INTEGER_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
+                int nRight, nLeft;
+                if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                if (nLeft || nRight) StackPushInteger(1);
+                else StackPushInteger(0);
+                *pnOffset += 2;
+            }
+            break;
+        case NCS_OP_INCORII:
+            {
+                if (nType != NCS_TYPE_INTEGER_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
+                int nRight, nLeft;
+                if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                StackPushInteger(nLeft | nRight);
+                *pnOffset += 2;
+            }
+            break;
+        case NCS_OP_EXCORII:
+            {
+                if (nType != NCS_TYPE_INTEGER_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
+                int nRight, nLeft;
+                if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                StackPushInteger(nLeft ^ nRight);
+                *pnOffset += 2;
+            }
+            break;
+        case NCS_OP_BOOLANDII:
+            {
+                if (nType != NCS_TYPE_INTEGER_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
+                int nRight, nLeft;
+                if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                StackPushInteger(nLeft & nRight);
+                *pnOffset += 2;
+            }
+            break;
+        // Compare nCount cell pairs. CompareNoCase returns 1 when the strings are equal.
+        case NCS_OP_EQUAL:
+        case NCS_OP_NEQUAL:
+            {
+                if (!(nType == NCS_TYPE_INTEGER_INTEGER || nType == NCS_TYPE_FLOAT_FLOAT ||
+                      nType == NCS_TYPE_OBJECT_OBJECT || nType == NCS_TYPE_STRING_STRING ||
+                      nType == NCS_TYPE_STRUCT_STRUCT ||
+                      (nType >= NCS_TYPE_ENGINE_STRUCTURE0_PAIR && nType <= NCS_TYPE_ENGINE_STRUCTURE9_PAIR)))
+                    return -SCRIPT_ERROR_INVALID_AUX_CODE;
+                short nCount = 4;
+                if (nType == NCS_TYPE_STRUCT_STRUCT)
+                {
+                    nCount = SCRIPT_CODE_SHORT(*pnOffset + 2);
                 }
-                } else {
-                    if (!StackPopFloat(&fValue1))
-                        return -SCRIPT_ERROR_STACK_UNDERFLOW;
-                    if (!StackPopInteger(&nValue2))
-                        return -SCRIPT_ERROR_STACK_UNDERFLOW;
-                    fValue2 = static_cast<float>(nValue2);
+                int nTop = static_cast<int>(m_sStack.m_nStackPointer);
+                int bEqual = 1;
+                if (nTop < (nCount >> 1)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                nCount >>= 2;
+                for (int i = 0; i < nCount; ++i)
+                {
+                    --nTop;
+                    int nValueType = m_sStack.m_pTypeData[nTop];
+                    if (nValueType == NCS_TYPE_INTEGER || nValueType == NCS_TYPE_FLOAT ||
+                        nValueType == NCS_TYPE_OBJECT)
+                    {
+                        if (m_sStack.m_pValueData[nTop] !=
+                            m_sStack.m_pValueData[nTop - nCount]) bEqual = 0;
+                    }
+                    else if (nValueType == NCS_TYPE_STRING)
+                    {
+                        CExoString* pRight = static_cast<CExoString*>(m_sStack.m_pValueData[nTop]);
+                        CExoString* pLeft = static_cast<CExoString*>(m_sStack.m_pValueData[nTop - nCount]);
+                        if (!pRight->CompareNoCase(*pLeft)) bEqual = 0;
+                    }
+                    else
+                    {
+                        if (nValueType < NCS_TYPE_ENGINE_STRUCTURE0 || nValueType > NCS_TYPE_ENGINE_STRUCTURE9)
+                            return -SCRIPT_ERROR_UNKNOWN_TYPE_ON_RUN_TIME_STACK;
+                        void* pRight = m_sStack.m_pValueData[nTop];
+                        void* pLeft = m_sStack.m_pValueData[nTop - nCount];
+                        if (!m_pCmdImplementer) return -SCRIPT_ERROR_COMMAND_IMPLEMENTER_NOT_SET;
+                        if (!m_pCmdImplementer->GetEqualGameDefinedStructure(
+                            nValueType - NCS_TYPE_ENGINE_STRUCTURE0, pRight, pLeft)) bEqual = 0;
+                    }
                 }
-                switch (nOpcode) {
-                case NCS_OP_ADD: StackPushFloat(fValue1 + fValue2); break;
-                case NCS_OP_SUB: StackPushFloat(fValue2 - fValue1); break;
-                case NCS_OP_MUL: StackPushFloat(fValue1 * fValue2); break;
-                default:
-                    if (fValue1 == 0.0f)
-                        return -SCRIPT_ERROR_DIVIDE_BY_ZERO;
-                    StackPushFloat(fValue2 / fValue1);
-                    break;
+                m_sStack.SetStackPointer(static_cast<int>(m_sStack.m_nStackPointer) - 2 * nCount);
+                StackPushInteger(nOpcode == NCS_OP_EQUAL ? bEqual : !bEqual);
+                if (nType == NCS_TYPE_STRUCT_STRUCT) *pnOffset += 4;
+                else *pnOffset += 2;
+            }
+            break;
+        case NCS_OP_GEQ:
+        case NCS_OP_GT:
+        case NCS_OP_LT:
+        case NCS_OP_LEQ:
+            {
+                if (nType == NCS_TYPE_INTEGER_INTEGER)
+                {
+                    int nRight, nLeft;
+                    if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                    if ((nOpcode == NCS_OP_GEQ && nLeft >= nRight) ||
+                        (nOpcode == NCS_OP_LEQ && nLeft <= nRight) ||
+                        (nOpcode == NCS_OP_GT && nLeft > nRight) ||
+                        (nOpcode == NCS_OP_LT && nLeft < nRight))
+                    {
+                        StackPushInteger(1);
+                    }
+                    else
+                    {
+                        StackPushInteger(0);
+                    }
+                    *pnOffset += 2;
                 }
-                break;
-
-            case NCS_TYPE_STRING_STRING: {
-                CExoString sTop;
-                if (!StackPopString(&sTop))
-                    return -SCRIPT_ERROR_STACK_UNDERFLOW;
-                CExoString sNext;
-                if (!StackPopString(&sNext))
-                    return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                else if (nType == NCS_TYPE_FLOAT_FLOAT)
+                {
+                    float fRight, fLeft;
+                    if (!StackPopFloat(&fRight) || !StackPopFloat(&fLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                    if ((nOpcode == NCS_OP_GEQ && fLeft >= fRight) ||
+                        (nOpcode == NCS_OP_LEQ && fLeft <= fRight) ||
+                        (nOpcode == NCS_OP_GT && fLeft > fRight) ||
+                        (nOpcode == NCS_OP_LT && fLeft < fRight))
+                    {
+                        StackPushInteger(1);
+                    }
+                    else
+                    {
+                        StackPushInteger(0);
+                    }
+                    *pnOffset += 2;
+                }
+                else return -SCRIPT_ERROR_INVALID_AUX_CODE;
+            }
+            break;
+        case NCS_OP_SHLEFTII:
+            {
+                if (nType != NCS_TYPE_INTEGER_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
+                int nRight, nLeft;
+                if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                StackPushInteger(nLeft << nRight);
+                *pnOffset += 2;
+            }
+            break;
+        case NCS_OP_SHRIGHTII:
+            {
+                if (nType != NCS_TYPE_INTEGER_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
+                int nRight, nLeft;
+                if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                if (nLeft < 0)
+                    StackPushInteger(-(-nLeft >> nRight));
+                else
+                    StackPushInteger(nLeft >> nRight);
+                *pnOffset += 2;
+            }
+            break;
+        case NCS_OP_USHRIGHTII:
+            {
+                if (nType != NCS_TYPE_INTEGER_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
+                int nRight, nLeft;
+                if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                StackPushInteger(nLeft >> nRight);
+                *pnOffset += 2;
+            }
+            break;
+        case NCS_OP_ADD:
+        case NCS_OP_SUB:
+        case NCS_OP_MUL:
+        case NCS_OP_DIV:
+            if (nType == NCS_TYPE_INTEGER_INTEGER)
+            {
+                int nRight, nLeft;
+                if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
                 if (nOpcode == NCS_OP_ADD)
-                    StackPushString(sNext + sTop);
-                break;
+                {
+                    StackPushInteger(nLeft + nRight);
+                }
+                else if (nOpcode == NCS_OP_SUB)
+                {
+                    StackPushInteger(nLeft - nRight);
+                }
+                else if (nOpcode == NCS_OP_MUL)
+                {
+                    StackPushInteger(nLeft * nRight);
+                }
+                else
+                {
+                    if (nRight == 0) return -SCRIPT_ERROR_DIVIDE_BY_ZERO;
+                    StackPushInteger(nLeft / nRight);
+                }
+                *pnOffset += 2;
             }
-
-            case NCS_TYPE_VECTOR_VECTOR: {
-                int bOk = StackPopVector(&vTop);
-                if (bOk)
-                    bOk = StackPopVector(&vNext);
-                if (!bOk)
-                    return -SCRIPT_ERROR_STACK_UNDERFLOW;
-                if (nOpcode == NCS_OP_SUB)
-                    StackPushVector(Vector(vNext.x - vTop.x, vNext.y - vTop.y, vNext.z - vTop.z));
-                else if (nOpcode == NCS_OP_ADD)
-                    StackPushVector(Vector(vNext.x + vTop.x, vNext.y + vTop.y, vNext.z + vTop.z));
-                break;
+            else if (nType == NCS_TYPE_INTEGER_FLOAT || nType == NCS_TYPE_FLOAT_INTEGER ||
+                     nType == NCS_TYPE_FLOAT_FLOAT)
+            {
+                float fRight;
+                int nRight;
+                float fLeft;
+                int nLeft;
+                if (nType == NCS_TYPE_FLOAT_INTEGER)
+                {
+                    if (!StackPopInteger(&nRight)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                    fRight = static_cast<float>(nRight);
+                }
+                else if (!StackPopFloat(&fRight)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                if (nType == NCS_TYPE_INTEGER_FLOAT)
+                {
+                    if (!StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                    fLeft = static_cast<float>(nLeft);
+                }
+                else if (!StackPopFloat(&fLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                if (nOpcode == NCS_OP_ADD)
+                {
+                    StackPushFloat(fLeft + fRight);
+                }
+                else if (nOpcode == NCS_OP_SUB)
+                {
+                    StackPushFloat(fLeft - fRight);
+                }
+                else if (nOpcode == NCS_OP_MUL)
+                {
+                    StackPushFloat(fLeft * fRight);
+                }
+                else
+                {
+                    if (fRight == 0.0f) return -SCRIPT_ERROR_DIVIDE_BY_ZERO;
+                    StackPushFloat(fLeft / fRight);
+                }
+                *pnOffset += 2;
             }
-
-            case NCS_TYPE_VECTOR_FLOAT:
-            case NCS_TYPE_FLOAT_VECTOR: {
+            else if (nType == NCS_TYPE_STRING_STRING)
+            {
+                CExoString sRight;
+                if (!StackPopString(&sRight)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                CExoString sLeft;
+                if (!StackPopString(&sLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                if (nOpcode == NCS_OP_ADD) StackPushString(sLeft + sRight);
+                *pnOffset += 2;
+            }
+            else if (nType == NCS_TYPE_VECTOR_VECTOR)
+            {
+                Vector vRight;
+                if (!StackPopVector(&vRight)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                Vector vLeft;
+                if (!StackPopVector(&vLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                if (nOpcode == NCS_OP_ADD) StackPushVector(vLeft + vRight);
+                else if (nOpcode == NCS_OP_SUB) StackPushVector(vLeft - vRight);
+                *pnOffset += 2;
+            }
+            else if (nType == NCS_TYPE_VECTOR_FLOAT || nType == NCS_TYPE_FLOAT_VECTOR)
+            {
+                float fValue K2_UNSET;
                 Vector vValue;
-                int bOk;
-                if (nType == NCS_TYPE_FLOAT_VECTOR) {
-                    bOk = StackPopVector(&vValue);
-                    if (bOk)
-                        bOk = StackPopFloat(&fScale);
-                } else {
-                    bOk = StackPopFloat(&fScale);
-                    if (bOk)
-                        bOk = StackPopVector(&vValue);
+                if (nType == NCS_TYPE_VECTOR_FLOAT)
+                {
+                    if (!StackPopFloat(&fValue) || !StackPopVector(&vValue)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
                 }
-                if (!bOk)
-                    return -SCRIPT_ERROR_STACK_UNDERFLOW;
-                if (nOpcode == NCS_OP_MUL)
-                    StackPushVector(Vector(vValue.x * fScale, vValue.y * fScale, vValue.z * fScale));
-                else if (nOpcode == NCS_OP_DIV) {
-                    if (fScale == 0.0f)
-                        return -SCRIPT_ERROR_DIVIDE_BY_ZERO;
-                    float fInv = 1.0f / fScale;
-                    StackPushVector(Vector(vValue.x * fInv, vValue.y * fInv, vValue.z * fInv));
+                else if (nType == NCS_TYPE_FLOAT_VECTOR)
+                {
+                    if (!StackPopVector(&vValue) || !StackPopFloat(&fValue)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
                 }
-                break;
+                if (nOpcode == NCS_OP_MUL) StackPushVector(vValue * fValue);
+                else if (nOpcode == NCS_OP_DIV)
+                {
+                    if (fValue == 0.0f) return -SCRIPT_ERROR_DIVIDE_BY_ZERO;
+                    StackPushVector(vValue / fValue);
+                }
+                *pnOffset += 2;
             }
-
-            default:
-                return -SCRIPT_ERROR_INVALID_AUX_CODE;
+            else return -SCRIPT_ERROR_INVALID_AUX_CODE;
+            break;
+        case NCS_OP_MOD:
+            {
+                if (nType != NCS_TYPE_INTEGER_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
+                int nRight, nLeft;
+                if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                if (nRight == 0) return -SCRIPT_ERROR_DIVIDE_BY_ZERO;
+                StackPushInteger(nLeft % nRight);
+                *pnOffset += 2;
             }
-            *pnOffset += 2;
             break;
-        }
-
-        // MOD.
-        case NCS_OP_MOD: {
-            if (nType != NCS_TYPE_INTEGER_INTEGER)
-                return -SCRIPT_ERROR_INVALID_AUX_CODE;
-            if (!StackPopInteger(&nValue1))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            if (!StackPopInteger(&nValue2))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            if (nValue1 == 0)
-                return -SCRIPT_ERROR_DIVIDE_BY_ZERO;
-            nResult = nValue2 % nValue1;
-            StackPushInteger(nResult);
-            *pnOffset += 2;
+        case NCS_OP_NEG:
+            if (nType == NCS_TYPE_INTEGER)
+            {
+                int nValue;
+                if (!StackPopInteger(&nValue)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                StackPushInteger(-nValue);
+                *pnOffset += 2;
+            }
+            else if (nType == NCS_TYPE_FLOAT)
+            {
+                float fValue;
+                if (!StackPopFloat(&fValue)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                StackPushFloat(-fValue);
+                *pnOffset += 2;
+            }
+            else return -SCRIPT_ERROR_INVALID_AUX_CODE;
             break;
-        }
-
-        // NEG.
-        case NCS_OP_NEG: {
-            if (nType == NCS_TYPE_INTEGER) {
-                if (!StackPopInteger(&nValue1))
-                    return -SCRIPT_ERROR_STACK_UNDERFLOW;
-                StackPushInteger(-nValue1);
-            } else if (nType == NCS_TYPE_FLOAT) {
-                if (!StackPopFloat(&fValue1))
-                    return -SCRIPT_ERROR_STACK_UNDERFLOW;
-                StackPushFloat(-fValue1);
-            } else
-                return -SCRIPT_ERROR_INVALID_AUX_CODE;
-            *pnOffset += 2;
+        case NCS_OP_COMP:
+            {
+                if (nType != NCS_TYPE_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
+                int nValue;
+                if (!StackPopInteger(&nValue)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                StackPushInteger(~nValue);
+                *pnOffset += 2;
+            }
             break;
-        }
-
-        // One's complement.
-        case NCS_OP_COMP: {
-            if (nType != NCS_TYPE_INTEGER)
-                return -SCRIPT_ERROR_INVALID_AUX_CODE;
-            if (!StackPopInteger(&nValue1))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            StackPushInteger(~nValue1);
-            *pnOffset += 2;
+        case NCS_OP_MOVSP:
+            {
+                int nOffset = SCRIPT_CODE_INTEGER(*pnOffset + 2);
+                m_sStack.SetStackPointer(static_cast<int>(m_sStack.m_nStackPointer) - (-nOffset >> 2));
+                *pnOffset += 6;
+            }
             break;
-        }
-
-        // STORE_STATE: record the situation breadcrumb.
+        // Record the situation breadcrumb.
         case NCS_OP_STORE_STATEALL:
             m_nSavedInstructionPtr = *pnOffset + nType;
             m_nStackSizeToSave = 0;
             m_nBaseStackSizeToSave = 0;
             *pnOffset += 2;
             break;
-
-        // JMP.
         case NCS_OP_JMP:
-            *pnOffset += (static_cast<unsigned char>(pCode[*pnOffset + 2]) << 24) |
-                         (static_cast<unsigned char>(pCode[*pnOffset + 3]) << 16) |
-                         (static_cast<unsigned char>(pCode[*pnOffset + 4]) << 8) |
-                         static_cast<unsigned char>(pCode[*pnOffset + 5]);
+            *pnOffset += SCRIPT_CODE_INTEGER(*pnOffset + 2);
             break;
-
-        // JSR: push the return offset, then jump. The middle bytes are masked to their
-        // lane, so a sign-extended plain char cannot spill into the bytes above it.
-        case NCS_OP_JSR: {
-            int nOffset = *pnOffset;
-            int nTarget = (pCode[nOffset + 2] << 24) |
-                          ((pCode[nOffset + 3] << 16) & 0xFF0000) |
-                          ((pCode[nOffset + 4] << 8) & 0xFF00) |
-                          (pCode[nOffset + 5] & 0xFF);
+        // Push the return offset, then jump.
+        case NCS_OP_JSR:
+            {
+                int nOffset = SCRIPT_CODE_INTEGER(*pnOffset + 2);
+                *pnOffset += 6;
+                if (!PushInstructionPtr(*pnOffset)) return -SCRIPT_ERROR_STACK_OVERFLOW;
+                *pnOffset += nOffset - 6;
+            }
+            break;
+        case NCS_OP_JZ:
+            {
+                int nValue;
+                if (!StackPopInteger(&nValue)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                if (nValue == 0)
+                {
+                    *pnOffset += SCRIPT_CODE_INTEGER(*pnOffset + 2);
+                }
+                else *pnOffset += 6;
+            }
+            break;
+        case NCS_OP_RETN:
+            if (!PopInstructionPtr(pnOffset)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+            break;
+        // Drop nCount cells off the top, keeping nSavedSize of them from nOffset on.
+        case NCS_OP_DESTRUCT:
+            {
+                short nCount = SCRIPT_CODE_SHORT(*pnOffset + 2);
+                short nOffset = SCRIPT_CODE_SHORT(*pnOffset + 4);
+                short nSavedSize = SCRIPT_CODE_SHORT(*pnOffset + 6);
+                nCount >>= 2;
+                nOffset >>= 2;
+                nSavedSize >>= 2;
+                int nTop = static_cast<int>(m_sStack.m_nStackPointer);
+                if (nOffset + nSavedSize < nCount)
+                {
+                    nTop = nTop - nCount + (nOffset + nSavedSize);
+                    m_sStack.SetStackPointer(nTop);
+                }
+                for (int i = nTop - (nOffset + nSavedSize); i < nTop - nOffset; ++i)
+                {
+                    m_sStack.AssignLocationToLocation(i + nOffset, i);
+                }
+                if (nOffset > 0)
+                    m_sStack.SetStackPointer(static_cast<int>(m_sStack.m_nStackPointer) - nOffset);
+                *pnOffset += 8;
+            }
+            break;
+        case NCS_OP_NOTI:
+            {
+                if (nType != NCS_TYPE_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
+                int nValue;
+                if (!StackPopInteger(&nValue)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                StackPushInteger(nValue == 0);
+                *pnOffset += 2;
+            }
+            break;
+        // A non-integer cell, or a stack with no owner, is a silent no-op that still advances *pnOffset.
+        case NCS_OP_DECISP:
+        case NCS_OP_INCISP:
+        case NCS_OP_DECIBP:
+        case NCS_OP_INCIBP:
+            if (nType == NCS_TYPE_INTEGER)
+            {
+                int nOffset = SCRIPT_CODE_INTEGER(*pnOffset + 2);
+                int nLocation K2_UNSET;
+                if (nOpcode == NCS_OP_INCISP || nOpcode == NCS_OP_DECISP)
+                {
+                    nLocation = static_cast<int>(m_sStack.m_nStackPointer) - (-nOffset >> 2);
+                }
+                else if (nOpcode == NCS_OP_INCIBP || nOpcode == NCS_OP_DECIBP)
+                {
+                    nLocation = static_cast<int>(m_sStack.m_nBasePointer) - (-nOffset >> 2);
+                }
+                if (nLocation < 0) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                if (nOpcode == NCS_OP_INCISP || nOpcode == NCS_OP_INCIBP)
+                {
+                    m_sStack.ModifyIntegerAtLocation(nLocation, 1);
+                }
+                else
+                {
+                    m_sStack.ModifyIntegerAtLocation(nLocation, -1);
+                }
+            }
             *pnOffset += 6;
-            if (!PushInstructionPtr(*pnOffset))
-                return -SCRIPT_ERROR_STACK_OVERFLOW;
-            *pnOffset += nTarget - 6;
             break;
-        }
-
-        // JZ.
-        case NCS_OP_JZ: {
-            if (!StackPopInteger(&nValue1))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            if (nValue1 == 0)
-                *pnOffset += (static_cast<unsigned char>(pCode[*pnOffset + 2]) << 24) |
-                             (static_cast<unsigned char>(pCode[*pnOffset + 3]) << 16) |
-                             (static_cast<unsigned char>(pCode[*pnOffset + 4]) << 8) |
-                             static_cast<unsigned char>(pCode[*pnOffset + 5]);
-            else
-                *pnOffset += 6;
-            break;
-        }
-
-        // JNZ.
-        case NCS_OP_JNZ: {
-            if (!StackPopInteger(&nValue1))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            if (nValue1 != 0)
-                *pnOffset += (static_cast<unsigned char>(pCode[*pnOffset + 2]) << 24) |
-                             (static_cast<unsigned char>(pCode[*pnOffset + 3]) << 16) |
-                             (static_cast<unsigned char>(pCode[*pnOffset + 4]) << 8) |
-                             static_cast<unsigned char>(pCode[*pnOffset + 5]);
-            else
-                *pnOffset += 6;
-            break;
-        }
-
-        // Return from the script.
-        case NCS_OP_RETN: {
-            if (!PopInstructionPtr(&nResult))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            *pnOffset = nResult;
-            break;
-        }
-
-        // Move a frame's worth of cells and drop the frame. Bytes 2..3 and 4..5 are cell
-        // counts (>>2); bytes 6..7 are a signed cell delta. When the destination frame is
-        // below the current one the stack is first unwound onto it.
-        case NCS_OP_DESTRUCT: {
-            int nOffset = *pnOffset;
-            int nRawB = static_cast<short>((static_cast<unsigned char>(pCode[nOffset + 4]) << 8) |
-                                static_cast<unsigned char>(pCode[nOffset + 5]));
-            int nA = static_cast<short>((static_cast<unsigned char>(pCode[nOffset + 2]) << 8) |
-                             static_cast<unsigned char>(pCode[nOffset + 3])) >> 2;
-            int nB = nRawB >> 2;
-            int nBase = nB +
-                        ((static_cast<short>((static_cast<unsigned char>(pCode[nOffset + 6]) << 8) |
-                                  static_cast<unsigned char>(pCode[nOffset + 7]))) >> 2);
-            int nSp = static_cast<int>(m_sStack.m_nStackPointer);
-            if (nBase < nA) {
-                nSp = nSp - nA + nBase;
-                m_sStack.SetStackPointer(nSp);
+        case NCS_OP_JNZ:
+            {
+                int nValue;
+                if (!StackPopInteger(&nValue)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                if (nValue != 0)
+                {
+                    *pnOffset += SCRIPT_CODE_INTEGER(*pnOffset + 2);
+                }
+                else *pnOffset += 6;
             }
-
-            if (nBase > nB) {
-                for (i = -nBase; nB + i != 0; i++)
-                    m_sStack.AssignLocationToLocation(nSp + nB + i, nSp + i);
+            break;
+        case NCS_OP_SAVEBP:
+            {
+                int nStackPointer = static_cast<int>(m_sStack.m_nStackPointer);
+                StackPushInteger(static_cast<int>(m_sStack.m_nBasePointer));
+                m_sStack.m_nBasePointer = nStackPointer;
+                *pnOffset += 2;
             }
-
-            if (nRawB > 3)
-                m_sStack.SetStackPointer(static_cast<int>(m_sStack.m_nStackPointer) - nB);
-
-            *pnOffset += 8;
             break;
-        }
-
-        // NOT.
-        case NCS_OP_NOTI: {
-            if (nType != NCS_TYPE_INTEGER)
-                return -SCRIPT_ERROR_INVALID_AUX_CODE;
-            if (!StackPopInteger(&nValue1))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            StackPushInteger(nValue1 == 0);
-            *pnOffset += 2;
+        case NCS_OP_RESTOREBP:
+            {
+                int nBasePointer;
+                if (!StackPopInteger(&nBasePointer)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                m_sStack.m_nBasePointer = nBasePointer;
+                *pnOffset += 2;
+            }
             break;
-        }
-
-        // Push the base pointer, then rebase it on the stack pointer.
-        case NCS_OP_SAVEBP: {
-            int nBp;
-            int nSp;
-            nSp = static_cast<int>(m_sStack.m_nStackPointer);
-            nBp = static_cast<int>(m_sStack.m_nBasePointer);
-            StackPushInteger(nBp);
-            m_sStack.m_nBasePointer = static_cast<unsigned long long>(nSp);
-            *pnOffset += 2;
+        case NCS_OP_STORE_STATE:
+            {
+                m_nSavedInstructionPtr = *pnOffset + nType;
+                int nBaseStackSize = SCRIPT_CODE_INTEGER(*pnOffset + 2);
+                int nStackSize = SCRIPT_CODE_INTEGER(*pnOffset + 6);
+                m_nBaseStackSizeToSave = nBaseStackSize;
+                m_nStackSizeToSave = nStackSize;
+                *pnOffset += 10;
+            }
             break;
-        }
-        case NCS_OP_RESTOREBP: {
-            if (!StackPopInteger(&nValue1))
-                return -SCRIPT_ERROR_STACK_UNDERFLOW;
-            m_sStack.m_nBasePointer = static_cast<unsigned long long>(nValue1);
-            *pnOffset += 2;
-            break;
-        }
-
-        // The three-word breadcrumb.
-        case NCS_OP_STORE_STATE: {
-            m_nSavedInstructionPtr = *pnOffset + nType;
-            int nBaseSize = (static_cast<unsigned char>(pCode[*pnOffset + 2]) << 24) |
-                            (static_cast<unsigned char>(pCode[*pnOffset + 3]) << 16) |
-                            (static_cast<unsigned char>(pCode[*pnOffset + 4]) << 8) |
-                            static_cast<unsigned char>(pCode[*pnOffset + 5]);
-            int nStackSize = (static_cast<unsigned char>(pCode[*pnOffset + 6]) << 24) |
-                             (static_cast<unsigned char>(pCode[*pnOffset + 7]) << 16) |
-                             (static_cast<unsigned char>(pCode[*pnOffset + 8]) << 8) |
-                             static_cast<unsigned char>(pCode[*pnOffset + 9]);
-            m_nBaseStackSizeToSave = nBaseSize;
-            m_nStackSizeToSave = nStackSize;
-            *pnOffset += 10;
-            break;
-        }
-
         default:
             return -SCRIPT_ERROR_INVALID_OP_CODE;
         }
@@ -1106,7 +1009,6 @@ CVirtualMachineStack::~CVirtualMachineStack()
     ClearStack();
 }
 
-// EFFECTIVE: the value and type array pointers are reloaded at different points in the loop.
 void CVirtualMachineStack::ClearStack()
 {
     if (m_pTypeData != 0 && m_pValueData != 0) {
@@ -1163,20 +1065,17 @@ void CVirtualMachineStack::CopyFromStack(CVirtualMachineStack* pFrom, int nTopBo
     m_nBasePointer = 0;
     m_nCapacity = 0;
 
-    int nBase;
-    int nTop;
-    if (((nTopBound >> 2) | (nBaseBound >> 2)) == 0) {
+    int nTop = nTopBound >> 2;
+    int nBase = nBaseBound >> 2;
+    if (nTop == 0 && nBase == 0) {
+        nTop = static_cast<int>(pFrom->m_nStackPointer) - static_cast<int>(pFrom->m_nBasePointer);
         nBase = static_cast<int>(pFrom->m_nBasePointer);
-        nTop = static_cast<int>(pFrom->m_nStackPointer) - nBase;
-    } else {
-        nTop = nTopBound >> 2;
-        nBase = nBaseBound >> 2;
     }
     if (nBase > MAX_STACK_COPY_CELLS)
         nBase = MAX_STACK_COPY_CELLS;
     if (nBase < 0)
         nBase = 0;
-    if (static_cast<StackIndex>(nBase) > pFrom->m_nBasePointer)
+    if (pFrom->m_nBasePointer < static_cast<StackIndex>(nBase))
         nBase = static_cast<int>(pFrom->m_nBasePointer);
     if (nTop > MAX_STACK_COPY_CELLS)
         nTop = MAX_STACK_COPY_CELLS;
@@ -1186,7 +1085,7 @@ void CVirtualMachineStack::CopyFromStack(CVirtualMachineStack* pFrom, int nTopBo
     if (static_cast<uint64_t>(nTop) > pFrom->m_nStackPointer)
         nTop = static_cast<int>(pFrom->m_nStackPointer);
 #else
-    if (static_cast<StackIndex>(nBase) > pFrom->m_nBasePointer)
+    if (pFrom->m_nBasePointer < static_cast<StackIndex>(nBase))
         nBase = static_cast<int>(pFrom->m_nBasePointer);
 #endif
 
@@ -1204,33 +1103,30 @@ void CVirtualMachineStack::CopyFromStack(CVirtualMachineStack* pFrom, int nTopBo
 
     for (i = 0; i < nBase; i++) {
         int64_t nSrc = pFrom->m_nBasePointer - nBase + i;
-        void* pValue;
-        if (m_pTypeData[i] == NCS_TYPE_STRING) {
-            CExoString* pSrc = static_cast<CExoString*>(pFrom->m_pValueData[nSrc]);
+        if (static_cast<unsigned char>(m_pTypeData[i]) == NCS_TYPE_STRING) {
+            CExoString* pSrc = reinterpret_cast<CExoString*>(reinterpret_cast<StackCell*>(pFrom->m_pValueData)[nSrc]);
             CExoString* pNew = new CExoString();
             *pNew = *pSrc;
-            pValue = pNew;
-        } else if (m_pTypeData[i] >= NCS_TYPE_ENGINE_STRUCTURE0 && m_pTypeData[i] <= NCS_TYPE_ENGINE_STRUCTURE9) {
-            pValue = m_pOwner->m_pCmdImplementer->CopyGameDefinedStructure(
-                pFrom->m_pTypeData[nSrc] - NCS_TYPE_ENGINE_STRUCTURE0, pFrom->m_pValueData[nSrc]);
+            reinterpret_cast<StackCell*>(m_pValueData)[i] = reinterpret_cast<intptr_t>(pNew);
+        } else if (static_cast<unsigned char>(m_pTypeData[i]) >= NCS_TYPE_ENGINE_STRUCTURE0 && static_cast<unsigned char>(m_pTypeData[i]) <= NCS_TYPE_ENGINE_STRUCTURE9) {
+            reinterpret_cast<StackCell*>(m_pValueData)[i] = reinterpret_cast<intptr_t>(m_pOwner->m_pCmdImplementer->CopyGameDefinedStructure(
+                pFrom->m_pTypeData[nSrc] - NCS_TYPE_ENGINE_STRUCTURE0, reinterpret_cast<void*>(reinterpret_cast<StackCell*>(pFrom->m_pValueData)[nSrc])));
         } else {
-            pValue = pFrom->m_pValueData[nSrc];
+            reinterpret_cast<StackCell*>(m_pValueData)[i] = reinterpret_cast<StackCell*>(pFrom->m_pValueData)[nSrc];
         }
-        m_pValueData[i] = pValue;
     }
     for (i = 0; i < nTop; i++) {
         int nSrc = static_cast<int>(pFrom->m_nStackPointer - nTop + i);
-        if (m_pTypeData[m_nBasePointer + i] == NCS_TYPE_STRING) {
-            CExoString* pSrc = static_cast<CExoString*>(pFrom->m_pValueData[nSrc]);
+        if (static_cast<unsigned char>(m_pTypeData[m_nBasePointer + i]) == NCS_TYPE_STRING) {
+            CExoString* pSrc = reinterpret_cast<CExoString*>(reinterpret_cast<StackCell*>(pFrom->m_pValueData)[nSrc]);
             CExoString* pNew = new CExoString();
             *pNew = *pSrc;
-            m_pValueData[m_nBasePointer + i] = pNew;
-        } else if (m_pTypeData[m_nBasePointer + i] >= NCS_TYPE_ENGINE_STRUCTURE0
-                   && m_pTypeData[m_nBasePointer + i] <= NCS_TYPE_ENGINE_STRUCTURE9) {
-            m_pValueData[m_nBasePointer + i] = m_pOwner->m_pCmdImplementer->CopyGameDefinedStructure(
-                pFrom->m_pTypeData[nSrc] - NCS_TYPE_ENGINE_STRUCTURE0, pFrom->m_pValueData[nSrc]);
+            reinterpret_cast<StackCell*>(m_pValueData)[m_nBasePointer + i] = reinterpret_cast<intptr_t>(pNew);
+        } else if (static_cast<unsigned char>(m_pTypeData[m_nBasePointer + i]) >= NCS_TYPE_ENGINE_STRUCTURE0 && static_cast<unsigned char>(m_pTypeData[m_nBasePointer + i]) <= NCS_TYPE_ENGINE_STRUCTURE9) {
+            reinterpret_cast<StackCell*>(m_pValueData)[m_nBasePointer + i] = reinterpret_cast<intptr_t>(m_pOwner->m_pCmdImplementer->CopyGameDefinedStructure(
+                pFrom->m_pTypeData[nSrc] - NCS_TYPE_ENGINE_STRUCTURE0, reinterpret_cast<void*>(reinterpret_cast<StackCell*>(pFrom->m_pValueData)[nSrc])));
         } else {
-            m_pValueData[m_nBasePointer + i] = pFrom->m_pValueData[nSrc];
+            reinterpret_cast<StackCell*>(m_pValueData)[m_nBasePointer + i] = reinterpret_cast<StackCell*>(pFrom->m_pValueData)[nSrc];
         }
     }
 }
@@ -1250,11 +1146,11 @@ void CVirtualMachineStack::SetStackPointer(int nNew)
         return;
     for (int i = static_cast<int>(m_nStackPointer - 1); i >= nNew; i--) {
 #endif
-        if (m_pTypeData[i] == NCS_TYPE_STRING) {
+        if (static_cast<unsigned char>(m_pTypeData[i]) == NCS_TYPE_STRING) {
             CExoString* pString = static_cast<CExoString*>(m_pValueData[i]);
             if (pString != 0)
                 delete pString;
-        } else if (m_pTypeData[i] >= NCS_TYPE_ENGINE_STRUCTURE0 && m_pTypeData[i] <= NCS_TYPE_ENGINE_STRUCTURE9) {
+        } else if (static_cast<unsigned char>(m_pTypeData[i]) >= NCS_TYPE_ENGINE_STRUCTURE0 && static_cast<unsigned char>(m_pTypeData[i]) <= NCS_TYPE_ENGINE_STRUCTURE9) {
             m_pOwner->m_pCmdImplementer->DestroyGameDefinedStructure(m_pTypeData[i] - NCS_TYPE_ENGINE_STRUCTURE0,
                                                                      m_pValueData[i]);
         }
@@ -1463,7 +1359,6 @@ void CVirtualMachineStack::AssignLocationToLocation(int nSrc, int nDst)
     if (m_nStackPointer == static_cast<StackIndex>(nDst))
         AddToTopOfStack(m_pTypeData[nSrc]);
     char nType = m_pTypeData[nSrc];
-    void* pValue;
 #ifdef K2_FIX_ENGINE_BUGS  // the destination cell's payload is freed by its own tag
     if (m_nStackPointer > static_cast<StackIndex>(nDst)) {
         unsigned char nDstType = static_cast<unsigned char>(m_pTypeData[nDst]);
@@ -1476,26 +1371,25 @@ void CVirtualMachineStack::AssignLocationToLocation(int nSrc, int nDst)
 #endif
     if (static_cast<unsigned char>(nType) == NCS_TYPE_STRING) {
 #ifndef K2_FIX_ENGINE_BUGS
-        CExoString* pOld = static_cast<CExoString*>(m_pValueData[nDst]);
-        if (pOld != 0)
-            delete pOld;
+        delete reinterpret_cast<CExoString*>(reinterpret_cast<StackCell*>(m_pValueData)[nDst]);
 #endif
-        CExoString* pSrc = static_cast<CExoString*>(m_pValueData[nSrc]);
+        CExoString* pSrc = reinterpret_cast<CExoString*>(reinterpret_cast<StackCell*>(m_pValueData)[nSrc]);
         K2_ASSUME(pSrc != 0);   // a string cell always owns its CExoString (StackPushString, LoadStack)
         CExoString* pNew = new CExoString();
         *pNew = *pSrc;
-        pValue = pNew;
+        reinterpret_cast<StackCell*>(m_pValueData)[nDst] = reinterpret_cast<intptr_t>(pNew);
     } else if (static_cast<unsigned char>(nType) >= NCS_TYPE_ENGINE_STRUCTURE0 && static_cast<unsigned char>(nType) <= NCS_TYPE_ENGINE_STRUCTURE9) {
 #ifndef K2_FIX_ENGINE_BUGS
-        if (m_pValueData[nDst] != 0)
-            m_pOwner->m_pCmdImplementer->DestroyGameDefinedStructure(nType - NCS_TYPE_ENGINE_STRUCTURE0, m_pValueData[nDst]);
+        if (reinterpret_cast<StackCell*>(m_pValueData)[nDst] != 0)
+            m_pOwner->m_pCmdImplementer->DestroyGameDefinedStructure(nType - NCS_TYPE_ENGINE_STRUCTURE0,
+                                                                     reinterpret_cast<void*>(reinterpret_cast<StackCell*>(m_pValueData)[nDst]));
 #endif
-        pValue = m_pOwner->m_pCmdImplementer->CopyGameDefinedStructure(m_pTypeData[nSrc] - NCS_TYPE_ENGINE_STRUCTURE0,
-                                                                       m_pValueData[nSrc]);
+        reinterpret_cast<StackCell*>(m_pValueData)[nDst] = reinterpret_cast<intptr_t>(
+            m_pOwner->m_pCmdImplementer->CopyGameDefinedStructure(m_pTypeData[nSrc] - NCS_TYPE_ENGINE_STRUCTURE0,
+                                                                  reinterpret_cast<void*>(reinterpret_cast<StackCell*>(m_pValueData)[nSrc])));
     } else {
-        pValue = m_pValueData[nSrc];
+        reinterpret_cast<StackCell*>(m_pValueData)[nDst] = reinterpret_cast<StackCell*>(m_pValueData)[nSrc];
     }
-    m_pValueData[nDst] = pValue;
     m_pTypeData[nDst] = m_pTypeData[nSrc];
 }
 
@@ -1510,30 +1404,29 @@ int CVirtualMachineStack::SaveStack(CResGFF* pGff, CResStruct* pStruct)
     pGff->WriteFieldINT(pStruct, static_cast<int>(m_nBasePointer), const_cast<char*>("BasePointer"));
     pGff->WriteFieldINT(pStruct, static_cast<int>(m_nStackPointer), const_cast<char*>("StackPointer"));
     pGff->WriteFieldINT(pStruct, m_nCapacity, const_cast<char*>("TotalSize"));
-    if (m_nCapacity < 1)
-        return 1;
+    if (m_nCapacity > 0) {
     pGff->AddList(&list, pStruct, const_cast<char*>("Stack"));
-    for (StackIndex i = 0, nOffset = 0; m_nStackPointer > i; i++, nOffset += sizeof(void*)) {
-        pGff->AddListElement(&elem, &list, static_cast<unsigned int>(i));
+    for (int i = 0; static_cast<StackIndex>(i) < m_nStackPointer; i++) {
+        pGff->AddListElement(&elem, &list, i);
         pGff->WriteFieldCHAR(&elem, m_pTypeData[i], const_cast<char*>("Type"));
         switch (m_pTypeData[i]) {
         case NCS_TYPE_INTEGER:
-            pGff->WriteFieldINT(&elem, *reinterpret_cast<int*>(reinterpret_cast<char*>(m_pValueData) + nOffset), const_cast<char*>("Value"));
+            pGff->WriteFieldINT(&elem, *reinterpret_cast<int*>(&m_pValueData[i]), const_cast<char*>("Value"));
             break;
         case NCS_TYPE_FLOAT:
-            pGff->WriteFieldFLOAT(&elem, *reinterpret_cast<float*>(reinterpret_cast<char*>(m_pValueData) + nOffset), const_cast<char*>("Value"));
+            pGff->WriteFieldFLOAT(&elem, *reinterpret_cast<float*>(&m_pValueData[i]), const_cast<char*>("Value"));
             break;
         case NCS_TYPE_STRING:
-            pGff->WriteFieldCExoString(&elem, **reinterpret_cast<CExoString**>(reinterpret_cast<char*>(m_pValueData) + nOffset), const_cast<char*>("Value"));
+            pGff->WriteFieldCExoString(&elem, **reinterpret_cast<CExoString**>(&m_pValueData[i]), const_cast<char*>("Value"));
             break;
         case NCS_TYPE_OBJECT:
-            pGff->WriteFieldDWORD(&elem, *reinterpret_cast<unsigned int*>(reinterpret_cast<char*>(m_pValueData) + nOffset), const_cast<char*>("Value"));
+            pGff->WriteFieldDWORD(&elem, *reinterpret_cast<unsigned int*>(&m_pValueData[i]), const_cast<char*>("Value"));
             break;
         default:
-            m_pOwner->m_pCmdImplementer->SaveGameDefinedStructure(m_pTypeData[i] - NCS_TYPE_ENGINE_STRUCTURE0,
-                                                                  *reinterpret_cast<void**>(reinterpret_cast<char*>(m_pValueData) + nOffset), pGff, &elem);
+            m_pOwner->m_pCmdImplementer->SaveGameDefinedStructure(m_pTypeData[i] - NCS_TYPE_ENGINE_STRUCTURE0, m_pValueData[i], pGff, &elem);
             break;
         }
+    }
     }
     return 1;
 }
@@ -1544,6 +1437,7 @@ int CVirtualMachineStack::SaveStack(CResGFF* pGff, CResStruct* pStruct)
 // entry count.
 int CVirtualMachineStack::LoadStack(CResGFF* pGff, CResStruct* pStruct)
 {
+    CResList list;
     CResStruct elem;
     int nSuccess;
     m_nBasePointer = pGff->ReadFieldINT(pStruct, const_cast<char*>("BasePointer"), nSuccess, 0);
@@ -1566,38 +1460,36 @@ int CVirtualMachineStack::LoadStack(CResGFF* pGff, CResStruct* pStruct)
 #endif
     m_pTypeData = new char[nCapacity];
     m_pValueData = new void*[nCapacity];
-    CResList list;
     pGff->GetList(&list, pStruct, const_cast<char*>("Stack"));
-    unsigned long long nOffset = 0;
-    for (StackIndex i = 0; m_nStackPointer > i; i++, nOffset += sizeof(void*)) {
-        pGff->GetListElement(&elem, &list, static_cast<unsigned int>(i));
-        K2_ASSUME(i < static_cast<uint64_t>(nCapacity));   // the stack pointer is clamped to the capacity above
+    for (int i = 0; static_cast<StackIndex>(i) < m_nStackPointer; i++) {
+        pGff->GetListElement(&elem, &list, i);
+        K2_ASSUME(i < nCapacity);   // the stack pointer is clamped to the capacity above
         m_pTypeData[i] = pGff->ReadFieldCHAR(&elem, const_cast<char*>("Type"), nSuccess, 0);
         switch (m_pTypeData[i]) {
         case NCS_TYPE_INTEGER: {
             int nValue = pGff->ReadFieldINT(&elem, const_cast<char*>("Value"), nSuccess, 0);
-            *reinterpret_cast<void**>(reinterpret_cast<char*>(m_pValueData) + nOffset) = reinterpret_cast<void*>(static_cast<long long>(nValue));
+            reinterpret_cast<StackCell*>(m_pValueData)[i] = nValue;
             break;
         }
         case NCS_TYPE_FLOAT: {
             float fValue = pGff->ReadFieldFLOAT(&elem, const_cast<char*>("Value"), nSuccess, 0.0f);
-            *reinterpret_cast<void**>(reinterpret_cast<char*>(m_pValueData) + nOffset) = reinterpret_cast<void*>(static_cast<long long>(*reinterpret_cast<int*>(&fValue)));
+            reinterpret_cast<StackCell*>(m_pValueData)[i] = *reinterpret_cast<int*>(&fValue);
             break;
         }
         case NCS_TYPE_STRING: {
             CExoString* pValue = new CExoString;
             *pValue = pGff->ReadFieldCExoString(&elem, const_cast<char*>("Value"), nSuccess, CExoString(""));
-            *reinterpret_cast<void**>(reinterpret_cast<char*>(m_pValueData) + nOffset) = pValue;
+            m_pValueData[i] = pValue;
             break;
         }
         case NCS_TYPE_OBJECT: {
             int nValue = static_cast<int>(pGff->ReadFieldDWORD(&elem, const_cast<char*>("Value"), nSuccess, 0));
-            *reinterpret_cast<void**>(reinterpret_cast<char*>(m_pValueData) + nOffset) = reinterpret_cast<void*>(static_cast<long long>(nValue));
+            reinterpret_cast<StackCell*>(m_pValueData)[i] = nValue;
             break;
         }
         default:
             m_pOwner->m_pCmdImplementer->LoadGameDefinedStructure(m_pTypeData[i] - NCS_TYPE_ENGINE_STRUCTURE0,
-                                                                  reinterpret_cast<void**>(reinterpret_cast<char*>(m_pValueData) + nOffset), pGff, &elem);
+                                                                  &m_pValueData[i], pGff, &elem);
             break;
         }
     }

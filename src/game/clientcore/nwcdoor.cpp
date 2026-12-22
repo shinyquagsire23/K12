@@ -175,107 +175,71 @@ void CSWCDoor::UpdateAreaTransitionDisplay()
         vFacing = pPlayer->m_orientation;
     }
 
-    float fDot = (m_position.x - pPlayer->m_position.x) * vFacing.x +
-                 (m_position.y - pPlayer->m_position.y) * vFacing.y +
-                 (m_position.z - pPlayer->m_position.z) * vFacing.z;
+    float fDot = dot(m_position - pPlayer->m_position, vFacing);
     if (fDot <= 0.0f)
         return;
 
-    if (GetModel(ANIM_MODEL_BODY, 1) == 0) {
-        if (fDot >= 0.866) {
-            float fDistToDoor = (m_position.x - pPlayer->m_position.x) *
-                                    (m_position.x - pPlayer->m_position.x) +
-                                (m_position.y - pPlayer->m_position.y) *
-                                    (m_position.y - pPlayer->m_position.y) +
-                                (m_position.z - pPlayer->m_position.z) *
-                                    (m_position.z - pPlayer->m_position.z);
-            if (fDistToDoor <= 64.0f) {
-                Vector vCurrent = pGui->GetAreaTranstionPosition();
-                if (pGui->m_areaTransitionObjId != OBJECT_INVALID) {
-                    float fDistToCurrent = (vCurrent.x - pPlayer->m_position.x) *
-                                               (vCurrent.x - pPlayer->m_position.x) +
-                                           (vCurrent.y - pPlayer->m_position.y) *
-                                               (vCurrent.y - pPlayer->m_position.y) +
-                                           (vCurrent.z - pPlayer->m_position.z) *
-                                               (vCurrent.z - pPlayer->m_position.z);
-                    if (fDistToDoor < fDistToCurrent)
-                        pGui->SetAreaTransition(m_objectId, m_position);
-                } else {
-                    pGui->SetAreaTransition(m_objectId, m_position);
-                }
-            }
-        }
-        return;
-    }
+    if (GetModel(ANIM_MODEL_BODY, 1) != 0) {
+        Quaternion qDoor;
+        Vector vLeft;
+        Vector vRight;
+        GetModel(ANIM_MODEL_BODY, 1)->GetBoundingBox(vLeft, vRight);
+        Vector vForward(0.0f, 1.0f, 0.0f);
+        vLeft.z = 0.0f;
+        vLeft.y = 0.0f;
+        vRight.z = 0.0f;
+        vRight.y = 0.0f;
+        qDoor = RotationArc(vForward, m_orientation);
+        vLeft = RotateVector(vLeft, qDoor);
+        vRight = RotateVector(vRight, qDoor);
+        vLeft = vLeft + m_position;
+        vRight = vRight + m_position;
 
-    Vector vLeft;
-    Vector vRight;
-    GetModel(ANIM_MODEL_BODY, 1)->GetBoundingBox(vLeft, vRight);
-    vLeft.y = 0.0f;
-    vLeft.z = 0.0f;
-    vRight.y = 0.0f;
-    vRight.z = 0.0f;
-    Quaternion qDoor;
-    qDoor = RotationArc(Vector(0.0f, 1.0f, 0.0f), m_orientation);
-    vLeft = RotateVector(vLeft, qDoor);
-    vRight = RotateVector(vRight, qDoor);
-    vLeft = vLeft + m_position;
-    vRight = vRight + m_position;
+        Vector vHit;
+        Vector vStep = vFacing * 8.0f;
+        Vector vFrom = pPlayer->m_position;
+        Vector vAhead = pPlayer->m_position + vStep;
+        vAhead.z = 0.0f;
+        vFrom.z = 0.0f;
+        if (!IntersectLineSegments2d(vFrom, vAhead, vLeft, vRight, vHit))
+            return;
 
-    Vector vHit;
-    Vector vFrom = pPlayer->m_position;
-    vFrom.z = 0.0f;
-    Vector vAhead;
-    vAhead.x = vFrom.x + vFacing.x * 8.0f;
-    vAhead.y = vFrom.y + vFacing.y * 8.0f;
-    vAhead.z = 0.0f;
-    if (IntersectLineSegments2d(vFrom, vAhead, vLeft, vRight, vHit) == 0)
-        return;
+        Gob* pPlayerGob = pPlayer->GetModel(ANIM_MODEL_HEAD, 1);
+        int bVisible = 1;
+        if (pPlayerGob != 0)
+            vHit.z = vFrom.z = pPlayerGob->GetPosition().z;
+        else
+            vHit.z = vFrom.z = pPlayer->m_position.z + 1.0f;
 
-    Gob* pPlayerGob = pPlayer->GetModel(ANIM_MODEL_HEAD, 1);
-    float fEyeHeight;
-    if (pPlayerGob != 0)
-        fEyeHeight = pPlayerGob->GetPosition().z;
-    else
-        fEyeHeight = pPlayer->m_position.z + 1.0f;
-    vFrom.z = fEyeHeight;
-    vHit.z = fEyeHeight;
-
-    CSWCArea* pArea = m_pArea;
-    if (pArea != 0) {
-        int bVisible;
-        {
+        CSWCArea* pArea = m_pArea;
+        if (pArea != 0) {
             CHitInfo hitInfo(0, ~CHitInfo::kMaterialTrigger, 0);
             CAurScene* pScene = pArea->m_pScene;
             CSWSArea* pServerArea = pArea->GetServerArea();
             hitInfo.m_bSkipObjects = 1;
-            if (pScene->HitCheck(vFrom, vHit, 0, &hitInfo) == 0 &&
-                (pServerArea == 0 ||
-                 pServerArea->NoNonWalkPolys(vFrom, vHit, vFrom.z, vFrom.z, 0.0f, OBJECT_INVALID, 0,
-                                             1) != 0))
-                bVisible = 1;
-            else
+            if (pScene->HitCheck(vFrom, vHit, 0, &hitInfo) ||
+                (pServerArea != 0 &&
+                 !pServerArea->NoNonWalkPolys(vFrom, vHit, vFrom.z, vFrom.z, 0.0f, OBJECT_INVALID, 0, 1)))
                 bVisible = 0;
         }
-        if (bVisible == 0)
+        if (!bVisible)
             return;
-    }
 
-    Vector vCurrent = pGui->GetAreaTranstionPosition();
-    if (pGui->m_areaTransitionObjId != OBJECT_INVALID) {
-        float fDistToCurrent = (vCurrent.x - pPlayer->m_position.x) *
-                                   (vCurrent.x - pPlayer->m_position.x) +
-                               (vCurrent.y - pPlayer->m_position.y) *
-                                   (vCurrent.y - pPlayer->m_position.y) +
-                               (vCurrent.z - pPlayer->m_position.z) *
-                                   (vCurrent.z - pPlayer->m_position.z);
-        float fDistToHit = (vFrom.x - vHit.x) * (vFrom.x - vHit.x) +
-                           (vFrom.y - vHit.y) * (vFrom.y - vHit.y) +
-                           (vFrom.z - vHit.z) * (vFrom.z - vHit.z);
-        if (fDistToCurrent < fDistToHit)
+        Vector vPrevious = pGui->GetAreaTranstionPosition() - pPlayer->m_position;
+        Vector vDelta = vFrom - vHit;
+        float fPrev = dot(vPrevious, vPrevious);
+        float fDelta = dot(vDelta, vDelta);
+        if (pGui->m_areaTransitionObjId == OBJECT_INVALID || fPrev < fDelta)
             pGui->SetAreaTransition(m_objectId, m_position);
     } else {
-        pGui->SetAreaTransition(m_objectId, m_position);
+        Vector vDistance = m_position - pPlayer->m_position;
+        float fDistSq = dot(vDistance, vDistance);
+        if (fDistSq <= 64.0f && fDot >= 0.866) {
+            Vector vPrevious = pGui->GetAreaTranstionPosition() - pPlayer->m_position;
+            float fPrev = dot(vPrevious, vPrevious);
+            if (pGui->m_areaTransitionObjId == OBJECT_INVALID || fDistSq < fPrev)
+                pGui->SetAreaTransition(m_objectId, m_position);
+        }
     }
 }
 

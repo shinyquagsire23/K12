@@ -36,8 +36,8 @@ public:
     void SetPartyMemberWorldLocation(int index, Vector pos);
     void SetPartyMemberWorldOrientation(int index, Vector orient);
 
-    unsigned int* m_pData;      // the saved map blob, one bitfield word per 32 cells
-    unsigned int  m_nSize;      // dword count of m_pData; the HUD's "is there a map" gate
+    uint32_l_t*   m_pData;      // the saved map blob, one bitfield word per 32 cells
+    uint32_l_t    m_nSize;      // dword count of m_pData; the HUD's "is there a map" gate
     int           m_nResX;
     int           m_nResY;
     unsigned int  m_nNorthAxis; // a quadrant select, 0 through 3

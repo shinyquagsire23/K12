@@ -405,7 +405,7 @@ void CSWGuiBarkBubble::Draw(float fAlpha)
     // behaviour.
     if (pInterface->m_lblCombatMsgBg.m_extent.w > 0) {
         int nLimit = pInterface->m_lblCombatMsgBg.m_extent.y + pInterface->m_lblCombatMsgBg.m_extent.h;
-        nLimit += pInterface->m_targetActionMenu.m_aViewport[3];
+        nLimit += pInterface->m_targetActionMenu.m_extent.h;
         if (nY <= nLimit)
             extent.y = nLimit + 20;
     } else if (pInterface->m_targetActionMenu.m_lblNameBg.m_extent.w > 0) {
@@ -417,7 +417,7 @@ void CSWGuiBarkBubble::Draw(float fAlpha)
 #else
     int nLimit = pInterface->m_lblCombatMsgBg.m_extent.y + pInterface->m_lblCombatMsgBg.m_extent.h;
     nLimit += g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->m_targetActionMenu
-                  .m_aViewport[3];
+                  .m_extent.h;
     if (nY <= nLimit)
         extent.y = nLimit + 20;
 #endif

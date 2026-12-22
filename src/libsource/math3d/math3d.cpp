@@ -377,22 +377,22 @@ Matrix Inverse(Matrix m)
 
 Matrix inverse2(Matrix m)
 {
-    m.m_f[2] = 0.0f;
+    m.Rows()[2] = Vector(0.0f, 0.0f, 1.0f);
     m.m_f[5] = 0.0f;
-    m.m_f[6] = 0.0f;
-    m.m_f[7] = 0.0f;
-    m.m_f[8] = 1.0f;
-    float a0 = m.m_f[0];
-    float a1 = m.m_f[1];
-    float a3 = m.m_f[3];
-    float a4 = m.m_f[4];
-    float d = 1.0f / Determinant(m);
-    m.m_f[0] =  a4 * d;
-    m.m_f[1] = -a1 * d;
-    m.m_f[2] =  m.m_f[2] * d;
-    m.m_f[3] = -a3 * d;
-    m.m_f[4] =  a0 * d;
-    m.m_f[5] =  m.m_f[5] * d;
+    m.m_f[2] = 0.0f;
+    float fDet = Determinant(m);
+    float fTemp = m.m_f[0];
+    m.m_f[0] = m.m_f[4];
+    m.m_f[4] = fTemp;
+    m.m_f[1] = -m.m_f[1];
+    m.m_f[3] = -m.m_f[3];
+    float fInv = 1.0f / fDet;
+    m.m_f[0] = fInv * m.m_f[0];
+    m.m_f[1] = fInv * m.m_f[1];
+    m.m_f[2] = fInv * m.m_f[2];
+    m.m_f[3] = fInv * m.m_f[3];
+    m.m_f[4] = fInv * m.m_f[4];
+    m.m_f[5] = fInv * m.m_f[5];
     return m;
 }
 
@@ -429,12 +429,23 @@ Matrix Transpose(const Matrix& m)
 }
 
 
+// K1 exports the row norm; K2 keeps it inline (no symbol in the K2 image).
+#if KOTOR1
+float norm(const Vector& v)
+#else
+static inline __attribute__((always_inline)) float norm(const Vector& v)
+#endif
+{
+    return fAbs(v.x) > (fAbs(v.y) > fAbs(v.z) ? fAbs(v.y) : fAbs(v.z))
+               ? fAbs(v.x)
+               : (fAbs(v.y) > fAbs(v.z) ? fAbs(v.y) : fAbs(v.z));
+}
+
 float norm(const Matrix& m)
 {
-    float fRow0 = fMaxAbs3(m.m_f[0], m.m_f[1], m.m_f[2]);
-    float fRow1 = fMaxAbs3(m.m_f[3], m.m_f[4], m.m_f[5]);
-    float fRow2 = fMaxAbs3(m.m_f[6], m.m_f[7], m.m_f[8]);
-    return fMax3(fRow0, fRow1, fRow2);
+    return norm(m.Rows()[0]) > (norm(m.Rows()[1]) > norm(m.Rows()[2]) ? norm(m.Rows()[1]) : norm(m.Rows()[2]))
+               ? norm(m.Rows()[0])
+               : (norm(m.Rows()[1]) > norm(m.Rows()[2]) ? norm(m.Rows()[1]) : norm(m.Rows()[2]));
 }
 
 Vector operator*(const Matrix& m, const Vector& v)
@@ -511,20 +522,24 @@ Quaternion Matrix::getquaternion() const
 
 extern int quaternionidentityoptimization;
 
-// Rotates v by q. This is the inverse-rotation spelling: the scalar is negated first, which the
-// AURORA copies of this helper reach the other way round.
-static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v, const Quaternion& q)
+// Rotates `vector` by `quaternion` (the identity is passed through when the optimization is on).
+static inline __attribute__((always_inline)) Vector operator*(const Quaternion& quaternion, const Vector& vector)
 {
-    float x = q.x, y = q.y, z = q.z, w = -q.w;
-    if (quaternionidentityoptimization == 0 || (w != 1.0f && w != -1.0f)) {
-        float xx = x * x, yy = y * y, zz = z * z;
-        float xy = x * y, xz = x * z, yz = y * z;
-        float xw = x * w, yw = y * w, zw = z * w;
-        return Vector((1.0f - 2.0f*(yy + zz)) * v.x + 2.0f*(xy - zw) * v.y + 2.0f*(xz + yw) * v.z,
-                      2.0f*(xy + zw) * v.x + (1.0f - 2.0f*(zz + xx)) * v.y + 2.0f*(yz - xw) * v.z,
-                      2.0f*(xz - yw) * v.x + 2.0f*(yz + xw) * v.y + (1.0f - 2.0f*(xx + yy)) * v.z);
-    }
-    return v;
+    if (quaternionidentityoptimization &&
+        (quaternion.w == 1.0f || quaternion.w == -1.0f))
+        return vector;
+    float fXX = quaternion.x * quaternion.x;
+    float fYY = quaternion.y * quaternion.y;
+    float fZZ = quaternion.z * quaternion.z;
+    float fXY = quaternion.y * quaternion.x;
+    float fXZ = quaternion.z * quaternion.x;
+    float fWX = quaternion.x * quaternion.w;
+    float fYZ = quaternion.z * quaternion.y;
+    float fWY = quaternion.y * quaternion.w;
+    float fWZ = quaternion.z * quaternion.w;
+    return Vector((1.0f - (fZZ + fYY) * 2.0f) * vector.x + ((fXY - fWZ) * 2.0f) * vector.y + ((fWY + fXZ) * 2.0f) * vector.z,
+                  ((fWZ + fXY) * 2.0f) * vector.x + (1.0f - (fZZ + fXX) * 2.0f) * vector.y + ((fYZ - fWX) * 2.0f) * vector.z,
+                  ((fXZ - fWY) * 2.0f) * vector.x + ((fYZ + fWX) * 2.0f) * vector.y + (1.0f - (fYY + fXX) * 2.0f) * vector.z);
 }
 
 void Plane::Transform(const Vector& vPoint, const Quaternion& q)
@@ -532,8 +547,8 @@ void Plane::Transform(const Vector& vPoint, const Quaternion& q)
     static Vector newnormal;
     static Vector origin;
 
-    newnormal = RotateVector(normal, q);
-    origin = RotateVector(-(normal * d) - vPoint, q);
+    newnormal = -q * normal;
+    origin = -q * (-normal * d - vPoint);
     normal = newnormal;
     d = -dot(newnormal, origin);
 }
@@ -556,7 +571,12 @@ Quaternion operator*(const Quaternion& a, const Quaternion& b)
 
 Quaternion operator*(const Quaternion& q, float f)
 {
-    return Quaternion(q.w * f, q.x * f, q.y * f, q.z * f);
+    Quaternion r;
+    r.w = q.w * f;
+    r.x = q.x * f;
+    r.y = q.y * f;
+    r.z = q.z * f;
+    return r;
 }
 
 Quaternion& Quaternion::operator*=(float f)
@@ -578,12 +598,6 @@ float dot(const Quaternion& a, const Quaternion& b)
     return a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
-float norm(const Vector& v)
-{
-    return fAbs(v.x) > (fAbs(v.y) > fAbs(v.z) ? fAbs(v.y) : fAbs(v.z))
-               ? fAbs(v.x)
-               : (fAbs(v.y) > fAbs(v.z) ? fAbs(v.y) : fAbs(v.z));
-}
 #endif
 
 // A stub that ignores both arguments and returns the zero vector.
@@ -602,12 +616,7 @@ Quaternion normalize(Quaternion q)
         q.x = q.y = q.z = 0.0f;
         return q;
     }
-    float fInv = 1.0f / fLen;
-    q.w *= fInv;
-    q.x *= fInv;
-    q.y *= fInv;
-    q.z *= fInv;
-    return q;
+    return q * (1.0f / fLen);
 }
 
 Quaternion slerp(Quaternion qFrom, const Quaternion& qTo, float t)
@@ -654,17 +663,14 @@ Quaternion YawPitchRoll(float yaw, float pitch, float roll)
     float fYawRad = DegToRad(yaw);
     float fPitchRad = DegToRad(pitch);
     float fRollRad = DegToRad(roll);
-    Quaternion qYaw(zaxis, fYawRad);
-    Quaternion qPitch(xaxis, fPitchRad);
-    Quaternion qRoll(yaxis, fRollRad);
-    return qYaw * qPitch * qRoll;
+    return Quaternion(zaxis, fYawRad) * Quaternion(xaxis, fPitchRad) * Quaternion(yaxis, fRollRad);
 }
 
 float Yaw(const Quaternion& q)
 {
     static Vector v;
     v = q.ydir();
-    if (v.x == 0.0f && v.y == 0.0f)
+    if (v.y == 0.0f && v.x == 0.0f)
         return 0.0f;
     return atan2f(-v.x, v.y) * 57.295776f;
 }
@@ -731,11 +737,11 @@ Quaternion RotationArc(Vector from, Vector to)
     from.Normalize();
     to.Normalize();
 
-    float fDot = from.x * to.x + from.y * to.y + from.z * to.z;
+    Vector vAxis = cross(from, to);
+    float fDot = dot(from, to);
     if (fDot <= -1.0f)
         return Quaternion(0.0f, 1.0f, 0.0f, 0.0f);
 
-    Vector vAxis = cross(from, to);
     float fScale = sqrtf(2.0f * (1.0f + fDot));
 
     q.x = vAxis.x / fScale;
@@ -810,8 +816,9 @@ unsigned int polyhit(const Vector* pa, int nCount, const Vector& c, const Vector
     int bInside = 1;
     for (int i = 0; bInside && i < nCount; i++)
     {
-        Vector vToPoint = the_point - pa[i];
-        Vector side = cross(pa[(i + 1) % nCount] - pa[i], vToPoint);
+        Vector vFirst = pa[i];
+        Vector vSecond = pa[(i + 1) % nCount];
+        Vector side = cross(vSecond - vFirst, the_point - vFirst);
         // A NaN edge dot counts as a miss.
         bInside = b.x * side.x + b.y * side.y + b.z * side.z >= 0.0f;
     }
@@ -1077,8 +1084,10 @@ float ClosestDistanceBetweenSegments(const Vector& S1_P0, const Vector& S1_P1,
     float d = u.x * w.x + u.y * w.y + u.z * w.z;
     float e = v.x * w.x + v.y * w.y + v.z * w.z;
     float D = a * c - b * b;
-    float sc, sN, sD = D;
-    float tc, tN, tD = D;
+    float tD = D;
+    float tN;
+    float sN;
+    float sD = D;
 
     if (D < SMALL_NUM)
     {
@@ -1121,21 +1130,25 @@ float ClosestDistanceBetweenSegments(const Vector& S1_P0, const Vector& S1_P1,
     else if (tN > tD)
     {
         tN = tD;
-        float fT = -d + b;
-        sN = fT < 0.0f ? 0.0f : (fT > a ? sD : fT);
-        sD = (fT < 0.0f || fT > a) ? sD : a;
+        if (-d + b < 0.0f)
+            sN = 0.0f;
+        else if (-d + b > a)
+            sN = sD;
+        else
+        {
+            sN = -d + b;
+            sD = a;
+        }
     }
 
-    if (fabsf(sN) < static_cast<float>(SMALL_NUM))
-        sc = 0.0f;
-    else
-        sc = sN / sD;
-    tc = fabsf(tN) < static_cast<float>(SMALL_NUM) ? 0.0f : tN / tD;
+    float sc = fabsf(sN) < static_cast<float>(SMALL_NUM) ? 0.0f : sN / sD;
+    float tc = fabsf(tN) < static_cast<float>(SMALL_NUM) ? 0.0f : tN / tD;
 
     Vector dP = w + u * sc - v * tc;
-    return fAbs(dP.x) > (fAbs(dP.y) > fAbs(dP.z) ? fAbs(dP.y) : fAbs(dP.z))
+    float fDist = fAbs(dP.x) > (fAbs(dP.y) > fAbs(dP.z) ? fAbs(dP.y) : fAbs(dP.z))
                ? fAbs(dP.x)
                : (fAbs(dP.y) > fAbs(dP.z) ? fAbs(dP.y) : fAbs(dP.z));
+    return fDist;
 }
 
 // n == 0 counts as a power of two.
@@ -1159,8 +1172,7 @@ Quaternion VirtualTrackBall(const Vector& a0, const Vector& a1, const Vector& a2
     float fLen1 = magnitude(v1);
     if (fLen1 > 1.0f)
     {
-        if (fLen1 != 0.0f)
-            v1 = v1 * (1.0f / fLen1);
+        v1 = v1 / fLen1;
     }
     else
     {
@@ -1173,8 +1185,7 @@ Quaternion VirtualTrackBall(const Vector& a0, const Vector& a1, const Vector& a2
     float fLen2 = magnitude(v2);
     if (fLen2 > 1.0f)
     {
-        if (fLen2 != 0.0f)
-            v2 = v2 * (1.0f / fLen2);
+        v2 = v2 / fLen2;
     }
     else
     {
@@ -1451,12 +1462,11 @@ Quaternion::Quaternion(Vector axis, float angle)
         x = y = z = 0.0f;
         return;
     }
-    Vector vAxis = normalize(axis);
-    float fSin = sinf(angle * 0.5f);
-    float fCos = cosf(angle * 0.5f);
-    Vector vScaled = vAxis * fSin;
-    w = fCos;
-    x = vScaled.x;
-    y = vScaled.y;
-    z = vScaled.z;
+    axis = normalize(axis);
+    float fHalfAngle = angle * 0.5f;
+    w = cosf(fHalfAngle);
+    axis = axis * sinf(fHalfAngle);
+    x = axis.x;
+    y = axis.y;
+    z = axis.z;
 }

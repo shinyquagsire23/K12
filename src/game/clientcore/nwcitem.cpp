@@ -45,14 +45,14 @@ CSWCItem::CSWCItem(unsigned int nBaseItem)
     : CSWItem(),
       CSWCObject(CGameObject::OBJECT_TYPE_ITEM)
 {
-    m_nReserved2 = -1;
-    m_bInventoryRequestPending = 0;
-    m_nPendingEquipSlot = -1;
-    m_nReserved1 = -1;
-    m_nInventorySlot = -1;
     m_baseItem = nBaseItem;
     m_nRepositoryX = REPOSITORY_POSITION_NONE;
     m_nRepositoryY = REPOSITORY_POSITION_NONE;
+    m_nReserved1 = -1;
+    m_nPendingEquipSlot = -1;
+    m_nInventorySlot = -1;
+    m_bInventoryRequestPending = 0;
+    m_nReserved2 = -1;
     m_equippedByObjectId = OBJECT_INVALID;
     m_possessorObjectId = OBJECT_INVALID;
     m_nReserved3 = 0xff;

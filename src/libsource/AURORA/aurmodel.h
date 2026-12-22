@@ -26,25 +26,6 @@ public:
     virtual List<Part*>* GetChildren() = 0;
     virtual Part* GetParent() = 0;
     virtual void* GetAurObject() = 0;
-    MdlNode* m_pNode;
-    Vector m_vLocalPosition;
-    Quaternion m_qLocalOrientation;
-
-    // The bits of 1.0f, the scale's initial value: the image stores it as an integer.
-    enum
-    {
-        kScaleOneBits = 0x3f800000,
-    };
-    union {
-        int   m_nScaleBits = kScaleOneBits;
-        float m_fScale;
-    } m_scale;
-    int  m_nNodeID;
-    bool m_bDrawEnabled;
-#if !KOTOR1  // K2-only: Gob::EnableHologramRendering / EnablePerObjectIllumination
-    bool m_bHologramRendering;
-    bool m_bPerObjectIllumination;
-#endif
 };
 
 #ifndef PART_H
@@ -70,6 +51,21 @@ struct Plane;
 // interface the renderer and the geometry code dispatch through.
 class Part : public CAurPart {
 public:
+    MdlNode* m_pNode;
+    Vector m_vLocalPosition;
+    Quaternion m_qLocalOrientation;
+
+    union {
+        int   m_nScaleBits;
+        float m_fScale;
+    } m_scale;
+    int  m_nNodeID;
+    bool m_bDrawEnabled;
+#if !KOTOR1  // K2-only: Gob::EnableHologramRendering / EnablePerObjectIllumination
+    bool m_bHologramRendering;
+    bool m_bPerObjectIllumination;
+#endif
+
 
     Part(MdlNode* p);
     char* Name();
@@ -99,7 +95,7 @@ public:
     virtual void* HitCheck(Vector, Vector, Vector*, CHitInfo*, float);
 
 #if !KOTOR1  // K1 has no printMemory slot
-    virtual int printMemory();
+    virtual void printMemory();
 
 #endif
     virtual int HitCheckGeom(Vector const&, Vector&, Vector*, CHitInfo*, float);
@@ -166,9 +162,9 @@ public:
 
 #if !KOTOR1  // K2-only (no K1 counterpart)
 // The member offsets, printed in this build's layout. Inline: the subclasses' printMemory open with it.
-inline int Part::printMemory()
+inline void Part::printMemory()
 {
-    return printf("Part: %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d\n",
+    printf("Part: %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d\n",
                   static_cast<int>(K2_OFFSETOF(Part, m_pNode)),
                   static_cast<int>(K2_OFFSETOF(Part, m_vLocalPosition)),
                   static_cast<int>(K2_OFFSETOF(Part, m_qLocalOrientation)),
@@ -231,7 +227,7 @@ public:
     virtual ~PartTriMesh();
 
 #if !KOTOR1  // K1 has no printMemory slot
-    virtual int printMemory();
+    virtual void printMemory();
 
 #endif
     virtual int HitCheckGeom(Vector const&, Vector&, Vector*, CHitInfo*, float);
@@ -255,13 +251,13 @@ public:
     Vector m_vBBoxMin;
     Vector m_vBBoxMax;
     Vector m_vSelfIllumColor;
-    VertexPrimitive* m_pVertexPrimitive = 0;
-    int m_nColorPool = -1;
-    int m_nUVPool = -1;
+    VertexPrimitive* m_pVertexPrimitive;
+    int m_nColorPool;
+    int m_nUVPool;
     bool m_bHasColorPool;
     char m_bFog;
-    TileData* m_pTileData = 0;
-    float m_fOpacity = 1.0f;
+    TileData* m_pTileData;
+    float m_fOpacity;
     char _padac[0xb0 - 0xac];
     int  m_nPartID;
     float* m_pafBaseUVs;  // (u, v) per vertex, the first UV set
@@ -269,7 +265,7 @@ public:
 #if KOTOR1  // K1 caches GetRenderPath() here
     int   m_nRenderPath = -1;
 #endif
-    float m_fTextureAngle = 0.0f;
+    float m_fTextureAngle;
 };
 
 #endif
@@ -346,7 +342,7 @@ public:
     virtual ~PartDanglyMesh();
 
 #if !KOTOR1  // K1 has no printMemory slot
-    virtual int printMemory();
+    virtual void printMemory();
 #endif
 
     virtual PartDanglyMesh* AsPartDanglyMesh() { return this; }
@@ -373,28 +369,28 @@ public:
     virtual ~PartLight();
 
 #if !KOTOR1  // K1 has no printMemory slot
-    virtual int printMemory();
+    virtual void printMemory();
 #endif
     virtual PartLight* AsPartLight();
     virtual void* AsPartDummy();
     virtual void Mat();
     virtual void Draw(bool);
     Vector m_vLightColour;
-    float m_fLightRadius = 0.0f;
-    int  m_nCastsShadows = 0;
-    float m_fShadowRadius = -1.0f;
-    float m_fVerticalDisplacement = 0.0f;
-    int  m_nAmbientOnly = 0;
-    int  m_nAffectDynamic = 0;
-    int  m_nIsDynamic = 0;
-    int  m_nLightPriority = 0;
-    float m_fEmitterScale = 1.0f;
-    float m_fFadeWeightAlt = 0.0f;
-    float m_fDistanceRatio = 0.0f;
-    float m_fCullDistance = 0.0f;
-    float m_fFlareFade = 0.0f;
-    float m_fLightScale = 1.0f;
-    float m_fShadowFade = 0.0f;
+    float m_fLightRadius;
+    int  m_nCastsShadows;
+    float m_fShadowRadius;
+    float m_fVerticalDisplacement;
+    int  m_nAmbientOnly;
+    int  m_nAffectDynamic;
+    int  m_nIsDynamic;
+    int  m_nLightPriority;
+    float m_fEmitterScale;
+    float m_fFadeWeightAlt;
+    float m_fDistanceRatio;
+    float m_fCullDistance;
+    float m_fFlareFade;
+    float m_fLightScale;
+    float m_fShadowFade;
     Vector m_vWorldPosition;
 };
 
@@ -486,6 +482,7 @@ public:
 #include "SafePointer.h"
 
 struct AnimRun;
+struct OOAnimRun;
 class CAurBehavior;
 class CAurCamera;
 class CAurPart;
@@ -508,7 +505,7 @@ public:
     virtual void  Render(bool bParam) = 0;
     virtual void  Animate(float fParam) = 0;
     virtual int   PlayAnimation(char* pszName, float fParam, int nParam, float fParam2) = 0;
-    virtual AnimRun* GetAnimation(char* pszName, float* pfParam1, float* pfParam2) = 0;
+    virtual OOAnimRun* GetAnimation(char* pszName, float* pfParam1, float* pfParam2) = 0;
     virtual bool  LoadAddInAnimations(char* pszName) = 0;
     virtual void  RemoveAddInAnimations() = 0;
     virtual CallBack* RegisterCallBack(void (*cb)(CAurObject*, char*, void*),
@@ -538,7 +535,7 @@ public:
     virtual void  SetExternalDataType(int) = 0;
     virtual void  InheritExternal(CAurObject*) = 0;
     virtual void  HitCheckHack(Vector, Vector, Vector*) = 0;
-    virtual Gob*  HitCheckPart(CAurPart*, Vector, Vector, Vector*, CHitInfo*) = 0;
+    virtual CAurObject* HitCheckPart(CAurPart*, Vector, Vector, Vector*, CHitInfo*) = 0;
     virtual void* HitCheck(Vector, Vector, Vector*, CHitInfo*) = 0;
     virtual void  SetIgnoreHitCheck(bool) = 0;
     virtual int   SetPartPosition(char*, Vector, Quaternion) = 0;
@@ -702,7 +699,7 @@ public:
     virtual void Render(bool a);
     virtual void Animate(float a);
     virtual int PlayAnimation(char* a, float b, int c, float d);
-    virtual AnimRun* GetAnimation(char* pszName, float* pfTime, float* pfLength);
+    virtual OOAnimRun* GetAnimation(char* pszName, float* pfTime, float* pfLength);
     virtual bool LoadAddInAnimations(char* pszName);
     virtual void RemoveAddInAnimations();
     virtual CallBack* RegisterCallBack(void (*cb)(CAurObject*, char*, void*),
@@ -734,7 +731,7 @@ public:
     virtual void SetExternalDataType(int a);
     virtual void InheritExternal(CAurObject* a);
     virtual void HitCheckHack(Vector a, Vector b, Vector* c);
-    virtual Gob* HitCheckPart(CAurPart* a, Vector b, Vector c,
+    virtual CAurObject* HitCheckPart(CAurPart* a, Vector b, Vector c,
                               Vector* d, CHitInfo* e);
     virtual void* HitCheck(Vector a, Vector b, Vector* c, CHitInfo* d);
     virtual void SetIgnoreHitCheck(bool a);
@@ -1158,7 +1155,7 @@ public:
         m_nNodeID = p.m_nNodeID;
         m_nNameIndex = p.m_nNameIndex;
         m_pTree = reinterpret_cast<MaxTree*>(static_cast<intptr_t>(p.m_pTree));
-        m_pParent = static_cast<unsigned long long>(static_cast<long long>(p.m_pParent));
+        m_pParent = reinterpret_cast<MdlNode*>(static_cast<intptr_t>(p.m_pParent));
         m_vPosition = p.m_vPosition;
         m_qOrientation = p.m_qOrientation;
         m_listChildren.m_pData = reinterpret_cast<MdlNode**>(static_cast<intptr_t>(p.m_pChildren));
@@ -1216,7 +1213,7 @@ public:
     short m_nNodeID;
     int  m_nNameIndex;
     MaxTree* m_pTree;
-    unsigned long long m_pParent;
+    MdlNode* m_pParent;
     Vector     m_vPosition;
     Quaternion m_qOrientation;
     List<MdlNode*>     m_listChildren;

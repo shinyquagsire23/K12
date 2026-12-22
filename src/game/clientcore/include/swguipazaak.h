@@ -449,7 +449,7 @@ public:
     CSWGuiButton       m_btnWager;
     CSWGuiButton       m_btnQuit;
 #if !KOTOR1  // K1 has no LBL_BAR1
-    CSWGuiLabel        m_lblBar1;
+    CSWGuiLabel        m_alblBar[1];
 #endif
     CSWGuiLabel        m_lblBg;
     int                m_nWager;       // the live value, shown by UpdateWagerText

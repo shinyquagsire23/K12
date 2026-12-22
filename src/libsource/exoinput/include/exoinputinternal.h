@@ -17,7 +17,7 @@ public:
     int m_nState;
     int m_nClassCount;
     int m_nCooldown;
-    int m_nId;
+    uint32_l_t m_nId;
     int m_nEventClass;
     int m_nDevice;
     int m_nKeyCode;
@@ -74,10 +74,10 @@ public:
 
     CExoInputEventDescDetailed()
     {
-        m_bScaled = 0;
-        m_nAxisState = 0;
         m_fScaleX = 1.0f;
         m_fScaleY = 1.0f;
+        m_bScaled = 0;
+        m_nAxisState = 0;
     }
 
     // An unscaled axis with pDesc's binding and state.

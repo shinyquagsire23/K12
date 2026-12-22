@@ -123,9 +123,9 @@ CSWGuiLegalScreen::~CSWGuiLegalScreen()
 // time, advancing the alpha by a scaled timer delta.
 void CSWGuiLegalScreen::SetImage(const CResRef& resRef)
 {
+    float fAlpha = m_fAlpha;
     if (m_fadeBusy != 0)
     {
-        float fAlpha = m_fAlpha;
 
         while (true)
         {
@@ -162,7 +162,7 @@ void CSWGuiLegalScreen::SetImage(const CResRef& resRef)
         UpdateScreen(1.0f / 30.0f, 0, 0);
 
 #if KOTOR1
-        float fAlpha = 0.0f;
+        fAlpha = 0.0f;
         unsigned int nTimer = g_pExoBase->m_pTimers->GetLowResolutionTimer();
 #else
         unsigned int nTimer = g_pExoBase->m_pTimers->GetLowResolutionTimer();

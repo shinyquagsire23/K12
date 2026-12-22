@@ -119,24 +119,24 @@ void CSWMiniGameObject::Update(float)
 // sentinel) when the recorded id is stale or names a non-follower.
 CSWTrackFollower* CSWMiniGameObject::GetLastBulletHitShooter()
 {
-    CSWMiniGameObjectArray* pObjects = static_cast<CSWMiniGameObjectArray*>(g_pAppManager->m_pClientExoApp->GetMGOArray());
-    CSWTrackFollower* pFollower = static_cast<CSWTrackFollower*>(
-        pObjects->GetMiniGameObject(m_nLastBulletHitShooter, CSWMiniGameObjectArray::PROBE_FOLLOWER));
-    if (pFollower != NULL)
-        return pFollower;
-    m_nLastBulletHitShooter = CSWMiniGameObjectArray::OBJECT_ID_NONE;
-    return NULL;
+    CClientExoApp* pApp = g_pAppManager->m_pClientExoApp;
+    CSWMiniGameObject* pResult;
+
+    pResult = static_cast<CSWMiniGameObjectArray*>(pApp->GetMGOArray())->GetMiniGameObject(m_nLastBulletHitShooter, CSWMiniGameObjectArray::PROBE_FOLLOWER);
+    if (pResult == 0)
+        m_nLastBulletHitShooter = CSWMiniGameObjectArray::OBJECT_ID_NONE;
+    return static_cast<CSWTrackFollower*>(pResult);
 }
 
 CSWTrackFollower* CSWMiniGameObject::GetLastFollowerHit()
 {
-    CSWMiniGameObjectArray* pObjects = static_cast<CSWMiniGameObjectArray*>(g_pAppManager->m_pClientExoApp->GetMGOArray());
-    CSWTrackFollower* pFollower = static_cast<CSWTrackFollower*>(
-        pObjects->GetMiniGameObject(m_nLastFollowerHit, CSWMiniGameObjectArray::PROBE_FOLLOWER));
-    if (pFollower != NULL)
-        return pFollower;
-    m_nLastFollowerHit = CSWMiniGameObjectArray::OBJECT_ID_NONE;
-    return NULL;
+    CClientExoApp* pApp = g_pAppManager->m_pClientExoApp;
+    CSWMiniGameObject* pResult;
+
+    pResult = static_cast<CSWMiniGameObjectArray*>(pApp->GetMGOArray())->GetMiniGameObject(m_nLastFollowerHit, CSWMiniGameObjectArray::PROBE_FOLLOWER);
+    if (pResult == 0)
+        m_nLastFollowerHit = CSWMiniGameObjectArray::OBJECT_ID_NONE;
+    return static_cast<CSWTrackFollower*>(pResult);
 }
 
 // nShooterId == 0 is the script-notification form (script slot 1, "OnHitBullet"); nonzero, or id 0

@@ -495,29 +495,20 @@ void CSWCAmbientSound::PlayTruncated(int nPlay, CSWCAmbientSoundPriority nPriori
 
     if (m_pMusicSource->IsPlaying())
     {
-        if (m_nCurrentPriority < nPriority)
+        if (nPriority > m_nCurrentPriority)
         {
             if (nPlay)
                 m_pMusicSource->FadeAndStop(1000);
         }
-        else
+        else if (nPriority == m_nCurrentPriority && !nPlay)
         {
-            if (nPlay)
-                return;
-
-            if (m_nCurrentPriority == nPriority)
-            {
-                m_pMusicSource->FadeAndStop(1000);
-                if (nPriority == SOUND_PRIORITY_BATTLE)
-                    PlayStinger(&m_battleMusicTrack);
-            }
+            m_pMusicSource->FadeAndStop(1000);
+            if (nPriority == SOUND_PRIORITY_BATTLE)
+                PlayStinger(&m_battleMusicTrack);
         }
     }
-    else
+    else if (nPlay)
     {
-        if (!nPlay)
-            return;
-
         if (m_bBattleMusicPlaying)
         {
             if (!m_pMusicSource->Play(CResRef(m_battleMusicTrack.m_sResource), 8, 0, 1, 0))
@@ -526,31 +517,33 @@ void CSWCAmbientSound::PlayTruncated(int nPlay, CSWCAmbientSoundPriority nPriori
         }
         else if (m_bAmbientPlaying)
         {
-            if (!m_bIsDay)
-            {
-                if (!m_pMusicSource->Play(CResRef(m_ambientNightTrack.m_sResource), 4, 0, 1, 0))
-                    m_nMusicDelayCounter = 10000;
-            }
-            else
+            if (m_bIsDay)
             {
                 if (!m_pMusicSource->Play(CResRef(m_ambientDayTrack.m_sResource), 4, 0, 1, 0))
                     m_nMusicDelayCounter = 10000;
-            }
-            m_nCurrentPriority = SOUND_PRIORITY_AMBIENT;
-        }
-        else if (m_bMusicPlaying)
-        {
-            if (!m_bIsDay)
-            {
-                if (!m_pMusicSource->Play(CResRef(m_musicNightTrack.m_sResource), 8, 0, 1, 0))
-                    m_nMusicDelayCounter = 10000;
+                m_nCurrentPriority = SOUND_PRIORITY_AMBIENT;
             }
             else
             {
+                if (!m_pMusicSource->Play(CResRef(m_ambientNightTrack.m_sResource), 4, 0, 1, 0))
+                    m_nMusicDelayCounter = 10000;
+                m_nCurrentPriority = SOUND_PRIORITY_AMBIENT;
+            }
+        }
+        else if (m_bMusicPlaying)
+        {
+            if (m_bIsDay)
+            {
                 if (!m_pMusicSource->Play(CResRef(m_musicDayTrack.m_sResource), 8, 0, 1, 0))
                     m_nMusicDelayCounter = 10000;
+                m_nCurrentPriority = SOUND_PRIORITY_MUSIC;
             }
-            m_nCurrentPriority = SOUND_PRIORITY_MUSIC;
+            else
+            {
+                if (!m_pMusicSource->Play(CResRef(m_musicNightTrack.m_sResource), 8, 0, 1, 0))
+                    m_nMusicDelayCounter = 10000;
+                m_nCurrentPriority = SOUND_PRIORITY_MUSIC;
+            }
         }
         else
         {

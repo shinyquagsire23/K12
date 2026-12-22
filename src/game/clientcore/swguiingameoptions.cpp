@@ -102,7 +102,7 @@ CSWGuiInGameOptions::CSWGuiInGameOptions(CSWGuiManager* pGuiManager)
         static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPanel::OnBButtonPressed));
 
 #if KOTOR1  // K1: start on the load button and use the iOS glyph helper
-    SetActiveControl(&m_aButtons[0], 0);
+    SetActiveButton(0);
     IosAddButtonIcon(&m_btnExit, 'b');
 #else
     SetActiveControl(&m_aButtons[1], 0);
@@ -213,8 +213,6 @@ void CSWGuiInGameOptions::OnQuit(CSWGuiControl* pControl)
     }
 }
 
-// EFFECTIVE: the image tests the index as `cmp #7; b.hi` where ours is `cmp #8; b.hs` (the same range); every
-// spelling that gives `ugt 7` (an early return) lays the return block out first.
 void CSWGuiInGameOptions::OnEnterSlot(CSWGuiControl* pControl)
 {
     int nIndex = -1;

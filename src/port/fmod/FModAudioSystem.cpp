@@ -3,14 +3,13 @@
 #include "FModAudioSystem.h"
 #include <list>
 #include <map>
-#include <inttypes.h>
 #include "exosoundinternal.h"
 #include "exosound.h"
 
 #if !KOTOR1 || defined(K2_HOST_BUILD)  // K1's FMOD backend is libandroid_port.so, not libKOTOR.so
 
 extern CExoSound* g_pExoSound;
-extern bool       g_bIsInBackground;
+extern volatile bool g_bIsInBackground;
 
 #include "port/libcbase.h"
 #include "port/libcstdlib.h"
@@ -682,23 +681,16 @@ int FModAudioSystem::ReleaseSound(int nSoundId)
 
 // Drops a reference to a sound and, at zero, frees it. Every channel still pointing at it is
 // stopped first, with the matching channel ids collected into a list before anything is stopped.
-// The trailing check for -1 is real, because the list can legitimately hold it.
 int FModAudioSystem::ReleaseSound(FMOD::Sound* pSound)
 {
     std::list<unsigned int> aChannels;
-    for (std::map<unsigned int, FModAudioSystemChannelInfo*>::iterator it = CHANNEL_MAP.begin();
-         it != CHANNEL_MAP.end(); it++)
+    for (ChannelMap::value_type& entry : CHANNEL_MAP)
     {
-        if (it->second->m_pSound == pSound)
-            aChannels.push_back(it->first);
+        if (entry.second->m_pSound == pSound)
+            aChannels.push_back(entry.first);
     }
-    for (std::list<unsigned int>::iterator it = aChannels.begin(); it != aChannels.end(); it++)
-    {
-        unsigned int nChannel = *it;
-        if (nChannel == static_cast<unsigned int>(kInvalidChannel))
-            continue;
+    for (unsigned int nChannel : aChannels)
         StopChannel(nChannel);
-    }
     m_nLastResult = pSound->release();
     return m_nLastResult == FMOD_OK;
 }
@@ -711,34 +703,29 @@ int FModAudioSystem::CreateSound(char* pszName, int nSoundId, void* pData, unsig
 {
     K2_UNUSED(pszName); K2_UNUSED(bFlags);
     SoundMap::iterator it = SOUND_MAP.find(nSoundId);
-    if (it != SOUND_MAP.end())
+    if (it == SOUND_MAP.end())
     {
+        FMOD::Sound* pSound = 0;
+        FMOD_CREATESOUNDEXINFO exinfo;
+        memset(&exinfo, 0, sizeof(exinfo));
+        exinfo.cbsize = sizeof(exinfo);
+        exinfo.length = nLength;
+        exinfo.suggestedsoundtype = FMOD_SOUND_TYPE_WAV;
+
+        m_nLastResult = m_pSystem->createSound(static_cast<const char*>(pData),
+                                               FMOD_LOWMEM | FMOD_OPENMEMORY | FMOD_LOOP_OFF
+                                                   | (b3D != 0 ? FMOD_3D : FMOD_2D),
+                                               &exinfo, &pSound);
+        if (m_nLastResult != FMOD_OK)
+            return 0;
+        FModAudioSystemSoundInfo* pInfo = new FModAudioSystemSoundInfo();
+        pInfo->m_nRefCount = 1;
+        pInfo->m_pSound = pSound;
+        if (!SOUND_MAP.insert(std::make_pair(nSoundId, pInfo)).second)
+            delete pInfo;
+    }
+    else
         it->second->m_nRefCount++;
-        return 1;
-    }
-
-    FMOD::Sound* pSound = 0;
-    FMOD_CREATESOUNDEXINFO exinfo;
-    memset(&exinfo, 0, sizeof(exinfo));
-    exinfo.cbsize = sizeof(exinfo);
-    exinfo.length = nLength;
-    exinfo.suggestedsoundtype = FMOD_SOUND_TYPE_WAV;
-
-    m_nLastResult = m_pSystem->createSound(static_cast<const char*>(pData),
-                                           FMOD_LOWMEM | FMOD_OPENMEMORY | FMOD_LOOP_OFF
-                                               | (b3D != 0 ? FMOD_3D : FMOD_2D),
-                                           &exinfo, &pSound);
-    if (m_nLastResult != FMOD_OK)
-        return 0;
-
-    FModAudioSystemSoundInfo* pInfo = new FModAudioSystemSoundInfo();
-    pInfo->m_nRefCount = 1;
-    pInfo->m_pSound = pSound;
-    if (!SOUND_MAP.insert(std::make_pair(nSoundId, pInfo)).second)
-    {
-        pInfo->~FModAudioSystemSoundInfo();
-        operator delete(pInfo);
-    }
     return 1;
 }
 
@@ -772,13 +759,6 @@ int FModAudioSystem::PlaySoundA(int nSoundId)
 }
 
 
-static int FModFormatStreamName(char* pszBuf, uint64_t nDstSize, uint64_t nSize,
-                                uint64_t nFlag, unsigned int nStreamId)
-{
-    K2_UNUSED(nDstSize); K2_UNUSED(nFlag);
-    return snprintf(pszBuf, nSize, "%" PRIu64, static_cast<uint64_t>(nStreamId));
-}
-
 #if KOTOR1
 uint64_t FModAudioSystem::CreateStream(char* pszName, SDL_RWops* pFile, int nOffset, int nSize,
                                   int bSkip, int b3D, int bLoop)
@@ -791,60 +771,57 @@ int FModAudioSystem::CreateStream(char* pszName, __sFILE* pFile, int nOffset, in
 #if KOTOR1
     K2_UNUSED(b3D);
 #endif
+    FMOD::Sound* pSound = 0;
     FMOD_CREATESOUNDEXINFO exinfo;
     memset(&exinfo, 0, sizeof(exinfo));
     exinfo.cbsize = sizeof(exinfo);
     exinfo.length = nSize;
-    exinfo.decodebuffersize = STREAM_BUFFER_SIZE;
     exinfo.suggestedsoundtype = (bSkip == 0) ? FMOD_SOUND_TYPE_WAV : FMOD_SOUND_TYPE_MPEG;
+    exinfo.decodebuffersize = STREAM_BUFFER_SIZE;
     exinfo.filebuffersize = nSize;
-    FMOD::Sound* pSound = 0;
 
     FModAudioSystemStreamInfo* pInfo = new FModAudioSystemStreamInfo();
-
-    unsigned int nStreamId = static_cast<unsigned int>(++m_nNextStreamId);
-    if (nStreamId == 0)
+    pInfo->m_nStreamId = static_cast<int>(++m_nNextStreamId);
+    if (m_nNextStreamId == 0)
     {
-        nStreamId = 1;
         m_nNextStreamId = 1;
+        pInfo->m_nStreamId = 1;
     }
-    pInfo->m_nStreamId = nStreamId;
     pInfo->m_pFile = pFile;
     pInfo->m_nOffset = nOffset;
     pInfo->m_nSize = nSize;
-    if (!STREAM_MAP.insert(std::make_pair(nStreamId, pInfo)).second)
+    if (STREAM_MAP.insert(std::make_pair(static_cast<unsigned int>(m_nNextStreamId), pInfo)).second)
     {
-        pInfo->~FModAudioSystemStreamInfo();
-        operator delete(pInfo);
-        return 0;
-    }
-
-    int nLen = FModFormatStreamName(0, static_cast<uint64_t>(-1), 0, 0, static_cast<unsigned int>(m_nNextStreamId));
+        int nLen = snprintf(0, 0, "%lu", static_cast<unsigned long>(m_nNextStreamId));
 #ifdef K2_HOST_BUILD
-    char szName[21];  // standard C++ has no VLA; a uint64_t is at most 20 digits
+        char szName[21];  // standard C++ has no VLA; a uint64_t is at most 20 digits
 #else
-    char szName[nLen + 1];
+        char szName[nLen + 1];
 #endif
-    FModFormatStreamName(szName, static_cast<uint64_t>(-1), nLen + 1, 0, static_cast<unsigned int>(m_nNextStreamId));
+        snprintf(szName, nLen + 1, "%lu", static_cast<unsigned long>(m_nNextStreamId));
 
-    m_pSystem->setStreamBufferSize(STREAM_BUFFER_SIZE, FMOD_TIMEUNIT_RAWBYTES);
-
-    unsigned int nMode = FMOD_CREATESTREAM | (bLoop != 0 ? FMOD_LOOP_NORMAL : FMOD_LOOP_OFF);
+        m_pSystem->setStreamBufferSize(STREAM_BUFFER_SIZE, FMOD_TIMEUNIT_RAWBYTES);
+        m_nLastResult = m_pSystem->createSound(szName,
+                                               (FMOD_CREATESTREAM | (bLoop != 0 ? FMOD_LOOP_NORMAL : FMOD_LOOP_OFF))
 #if KOTOR1 && defined(K2_FIX_ENGINE_BUGS)
-    // K1 places its streams itself and never positions one.
-    nMode |= FMOD_LOWMEM | FMOD_2D;
+                                               // K1 places its streams itself and never positions one.
+                                               | (FMOD_LOWMEM | FMOD_2D),
 #else
-    nMode |= FMOD_LOWMEM | (b3D == 0 ? FMOD_2D : FMOD_3D);
+                                               | (FMOD_LOWMEM | (b3D == 0 ? FMOD_2D : FMOD_3D)),
 #endif
-
-    m_nLastResult = m_pSystem->createSound(szName, nMode, &exinfo, &pSound);
-    if (m_nLastResult != FMOD_OK)
-        return 0;
-
-    pInfo->m_pSound = pSound;
-    pSound->setUserData(szName);
-    GetStreamInfoFromMap(static_cast<unsigned int>(m_nNextStreamId))->m_pSound = pSound;
-    return static_cast<int>(m_nNextStreamId);
+                                               &exinfo, &pSound);
+        if (m_nLastResult == FMOD_OK)
+        {
+            pInfo->m_pSound = pSound;
+            pSound->setUserData(&pInfo);  // sic: the local's address, not the record; nothing reads it back
+            FModAudioSystemStreamInfo* pStream = GetStreamInfoFromMap(static_cast<unsigned int>(m_nNextStreamId));
+            pStream->m_pSound = pSound;
+            return static_cast<int>(m_nNextStreamId);
+        }
+    }
+    else
+        delete pInfo;
+    return 0;
 }
 
 // The loop flag is passed as the paused argument, not as the looping flag.
@@ -857,20 +834,20 @@ int FModAudioSystem::PlayStream(FModId nStreamId, int bLoop)
     FModAudioSystemStreamInfo* pStream = GetStreamInfoFromMap(static_cast<unsigned int>(nStreamId));
     if (pStream == 0)
         return kInvalidChannel;
+    FMOD::Channel* pFmodChannel;
     FModAudioSystemChannelInfo* pChannel = GetFreeChannel();
     if (pChannel == 0)
         return kInvalidChannel;
 
-    FMOD::Channel* pFmodChannel = 0;
     m_nLastResult = m_pSystem->playSound(pStream->m_pSound, 0, bLoop != 0, &pFmodChannel);
     if (m_nLastResult != FMOD_OK)
         return kInvalidChannel;
 
     pChannel->Reset();
     pChannel->m_bIsStream = 1;
-    pChannel->m_bInUse = 1;
-    pChannel->m_pChannel = pFmodChannel;
     pChannel->m_pSound = pStream->m_pSound;
+    pChannel->m_pChannel = pFmodChannel;
+    pChannel->m_bInUse = 1;
     pFmodChannel->setUserData(pChannel);
     pFmodChannel->setCallback(ChannelCallback);
     return pChannel->m_nUID;
@@ -878,7 +855,7 @@ int FModAudioSystem::PlayStream(FModId nStreamId, int bLoop)
 
 int FModAudioSystem::CloseStream(FModId nStreamId)
 {
-    std::map<unsigned int, FModAudioSystemStreamInfo*>::iterator it = STREAM_MAP.find(static_cast<unsigned int>(nStreamId));
+    std::map<unsigned int, FModAudioSystemStreamInfo*>::iterator it = STREAM_MAP.find(nStreamId);
     if (it == STREAM_MAP.end())
         return 0;
     FModAudioSystemStreamInfo* pStream = it->second;
@@ -886,13 +863,13 @@ int FModAudioSystem::CloseStream(FModId nStreamId)
     {
         // The loop stops the first channel playing this stream and then leaves; StopChannel's own
         // result is discarded.
-        for (std::map<unsigned int, FModAudioSystemChannelInfo*>::iterator itCh = CHANNEL_MAP.begin();
-             itCh != CHANNEL_MAP.end(); ++itCh)
+        for (ChannelMap::value_type& entry : CHANNEL_MAP)
         {
-            if (itCh->second->m_pSound != pStream->m_pSound)
-                continue;
-            StopChannel(itCh->first);
-            break;
+            if (entry.second->m_pSound == pStream->m_pSound)
+            {
+                StopChannel(entry.first);
+                break;
+            }
         }
         m_nLastResult = pStream->m_pSound->release();
         pStream->m_pFile = 0;

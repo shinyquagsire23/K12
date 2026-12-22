@@ -2,6 +2,7 @@
 #define K1_AURORA_LIST  // K1's AURORA library spells List.h differently
 #endif
 // <string.h> is needed for the strlen calls on the command literals in the Message handlers.
+#include <stdio.h>
 #include <string.h>
 #include "include/aurbehavior.h"
 
@@ -44,20 +45,6 @@ void Parse(char* pszLine, Vector& vValue);
 void Parse(char* pszLine, float& fValue);
 
 float DegToRad(float fDegrees);
-
-// A local variadic formatter that prints " %f  %f " into the buffer it is handed. Nothing reads
-// the result; it exists so Control's call to it stays direct.
-#include <stdarg.h>
-#if defined(K2_NO_FORTIFY)
-#define FormatDebugFloats(pszBuffer, ...) sprintf(pszBuffer, " %f  %f ", __VA_ARGS__)
-#else
-static void FormatDebugFloats(char* pszBuffer, ...) {
-    va_list args;
-    va_start(args, pszBuffer);
-    vsprintf(pszBuffer, " %f  %f ", args);
-    va_end(args);
-}
-#endif
 
 // All five of the CAurBehavior base's own leaf bodies are stubs.
 void CAurBehavior::SetScene() {
@@ -154,19 +141,10 @@ int CAurBehaviorAttachTranslate::Control(float fParam) {
     // The offset is either the raw m_vTranslation, when m_bUnrotatedTranslation says it is already
     // expressed in world space, or that vector rotated by the owner's own orientation.
     CAurObject* pOwner = m_pOwner;
-#if KOTOR1  // K1 reads the position in each arm
     if (m_bUnrotatedTranslation)
         pOwner->SetPosition(pOwner->GetPosition() + m_vTranslation);
     else
         pOwner->SetPosition(pOwner->GetPosition() + RotateVector(m_vTranslation, m_pOwner->GetOrientation()));
-#else
-    int nUnrotated = m_bUnrotatedTranslation;
-    Vector vPosition = pOwner->GetPosition();
-    if (nUnrotated)
-        pOwner->SetPosition(vPosition + m_vTranslation);
-    else
-        pOwner->SetPosition(vPosition + RotateVector(m_vTranslation, m_pOwner->GetOrientation()));
-#endif
     return nResult;
 }
 
@@ -338,14 +316,16 @@ CAurBehaviorAttach::~CAurBehaviorAttach() {
     if (pAttached != 0) {
         // Detach from the owner unless the owner's current behavior is still this attachment and
         // still aimed at the same object, in which case the owner tears it down itself.
-        if (m_pOwner != 0) {
-            CAurBehavior* pOwnerBehavior = static_cast<Gob*>(m_pOwner)->m_pBehavior;
-            if (pOwnerBehavior == 0) {
-                static_cast<Gob*>(pAttached)->RemoveAttachment(static_cast<Gob*>(m_pOwner));
-            } else {
-                CAurBehaviorAttach* pOwnerAttach = static_cast<CAurBehaviorAttach*>(pOwnerBehavior->AsBehaviorAttach());
-                if (pOwnerAttach == 0 || pOwnerAttach->m_pAttachedTo.m_pObject != m_pAttachedTo.m_pObject)
+        Gob* pOwner = static_cast<Gob*>(m_pOwner);
+        if (pOwner != 0) {
+            CAurBehavior* pOwnerBehavior = pOwner->m_pBehavior;
+            CAurBehaviorAttach* pOwnerAttach;
+            if (pOwnerBehavior != 0 && (pOwnerAttach = static_cast<CAurBehaviorAttach*>(pOwnerBehavior->AsBehaviorAttach())) != 0) {
+                if (pOwnerAttach->m_pAttachedTo.m_pObject != m_pAttachedTo.m_pObject)
                     static_cast<Gob*>(pAttached)->RemoveAttachment(static_cast<Gob*>(m_pOwner));
+            } else {
+                Gob* pOwnerGob = static_cast<Gob*>(m_pOwner);
+                static_cast<Gob*>(pAttached)->RemoveAttachment(pOwnerGob);
             }
         }
         pAttached->DeregisterCallback(m_pUpdateScenesCallBack);
@@ -565,13 +545,13 @@ CAurBehaviorCameraOnAStick::CAurBehaviorCameraOnAStick(CAurObject* pCamera, CAur
     AddDependency(pTarget);
     m_pTarget = pTarget;
 
-    // m_fMaxDist holds the float 100.0f as its bit pattern.
     m_fDist = 2.5f;
     m_fSpeed = 20.0f;
-    m_bOrientWithTarget = 0;
-    m_vDir = Vector(0.0f, 0.0f, 0.0f);
     m_fPitch = 70.0f;
     m_fHeight = 4.0f;
+    m_bOrientWithTarget = 0;
+    m_vDir = Vector(0.0f, 0.0f, 0.0f);
+    // m_fMaxDist holds the float 100.0f as its bit pattern.
     m_fMaxDist = 0x42C80000;
 
     q = YawPitchRoll(0.0f, 70.0f, 0.0f);
@@ -580,9 +560,9 @@ CAurBehaviorCameraOnAStick::CAurBehaviorCameraOnAStick(CAurObject* pCamera, CAur
 
     // The camera parks m_fDist behind the target along the orientation's local +Z. The rotated Z
     // result is discarded: the camera's height is m_fHeight.
-    Vector vTarget = m_pTarget.m_pObject->GetPosition();
-    Vector vZ = q.zdir();
-    Vector vNew = vTarget + vZ * m_fDist;
+    Vector vZ;
+    vZ = q.zdir();
+    Vector vNew = m_pTarget.m_pObject->GetPosition() + vZ * m_fDist;
     vNew.z = m_fHeight;
     m_pOwner->SetPosition(vNew);
     m_vPos = vNew;
@@ -609,8 +589,6 @@ void CAurBehaviorCameraOnAStick::Message(char* pszParam) {
         Parse(pszParam + strlen("m_vDir"), m_vDir);
 }
 
-// EFFECTIVE: armv7's one residual is a commutative vmul / vmla operand swap in fStep's use; the
-// spelling that fixes it costs arm64 a callee-saved register.
 int CAurBehaviorCameraOnAStick::Control(float fParam) {
     // The same per-frame current-scene hook Navigate::Control makes, but here the result is
     // discarded.
@@ -635,12 +613,15 @@ int CAurBehaviorCameraOnAStick::Control(float fParam) {
     // and the result is rooted again. Only the first of the three magnitude calls here gets that
     // extra step; the two inside the orientation test do not.
     float fDist = sqrtf(magnitude(vDiff));
-    float fStep = (fDist - m_fDist) / m_fDist * fParam * m_fSpeed;
+    float fStep = (fDist - m_fDist) / m_fDist * fParam;
+    float fDX = (vTarget.x - vCam.x) / fDist;
+    float fDY = (vTarget.y - vCam.y) / fDist;
+    float fMove = fStep * m_fSpeed;
 
     // The camera moves in place; z is m_fHeight for both arms, and only the orientation test can
     // rewrite x/y.
-    vCam.x += (vTarget.x - vCam.x) / fDist * fStep;
-    vCam.y += (vTarget.y - vCam.y) / fDist * fStep;
+    vCam.x += fDX * fMove;
+    vCam.y += fDY * fMove;
     vCam.z = m_fHeight;
 
     if (m_bOrientWithTarget != 0 && magnitude(m_vDir) > 0.0f) {
@@ -671,14 +652,14 @@ CAurBehaviorCameraFollow::CAurBehaviorCameraFollow(CAurObject* pCam, CAurObject*
     m_fYawVel = 0.0f;
     m_fPitch = 45.0f;
     m_fPitchVel = 0.0f;
-    m_fYawClipGate = 0.0f;
-    m_fYawClipMax = 360.0f;
     m_fYawClipMin = 0.0f;
-    m_fDistClipMax = 10.0f;
-    m_fDistClipMin = 0.0f;
-    m_fPitchClipGate = 0.0f;
+    m_fYawClipMax = 360.0f;
+    m_fYawClipGate = 0.0f;
     m_fPitchClipMin = 0.0f;
     m_fPitchClipMax = 360.0f;
+    m_fPitchClipGate = 0.0f;
+    m_fDistClipMin = 0.0f;
+    m_fDistClipMax = 10.0f;
     m_fDistClipGate = 0.0f;
 }
 
@@ -876,11 +857,10 @@ int CAurBehaviorCameraLooseFollow::Control(float fParam) {
         m_bCenterOnTarget == 0 && m_bMovingToGoal == 0) {
         Vector vTarget = m_pTarget.m_pObject->GetPosition();
         Vector vOwner = m_pOwner->GetPosition();
-        Quaternion qOwner = m_pOwner->GetOrientation();
 
         // The owner orientation's local +Z axis, negated and projected to XY. It is the axis the
         // dead-zone correction below slides the owner along.
-        Vector vDir = -qOwner.zdir();
+        Vector vDir = -m_pOwner->GetOrientation().zdir();
         vTarget.z = 0.0f;
         vOwner.z = 0.0f;
         vDir.z = 0.0f;
@@ -895,14 +875,12 @@ int CAurBehaviorCameraLooseFollow::Control(float fParam) {
         Vector vDiff = vTarget - vOwner;
         float fProj = vDiff.x * vDir.x + vDiff.y * vDir.y + vDir.z * vDiff.z;
 
-        float fAngle = acosf(fDot);
-
-        // A discarded debug format; see FormatDebugFloats. The divisor is a float PI constant
+        // A discarded debug format: nothing reads the buffer. The divisor is a float PI constant
         // widened into the double expression.
         char szDebug[256];
-        FormatDebugFloats(szDebug, static_cast<double>(fDot), fAngle * 180.0 / static_cast<double>(3.1415927f));
+        sprintf(szDebug, " %f  %f ", static_cast<double>(fDot), acosf(fDot) * 180.0 / static_cast<double>(3.1415927f));
 
-        float fDeg = fAngle * 180.0f / 3.1415927f;
+        float fDeg = acosf(fDot) * 180.0f / 3.1415927f;
 
         // In the dead zone, pull the owner toward the target when it lags, push it away when it
         // leads. The two arms are written separately and their identical tails merge into one
@@ -912,14 +890,16 @@ int CAurBehaviorCameraLooseFollow::Control(float fParam) {
             CAurObject* pOwner = m_pOwner;
             pOwner->SetPosition(pOwner->GetPosition() + vDir * (fProj - m_fDistClipMax));
             if (fCross < 0.0f)
-                fDeg = -fDeg;
-            m_fYawVel = fDeg;
+                m_fYawVel = -fDeg;
+            else
+                m_fYawVel = fDeg;
         } else if (fProj < m_fDistClipMin) {
             CAurObject* pOwner = m_pOwner;
             pOwner->SetPosition(pOwner->GetPosition() - vDir * (m_fDistClipMin - fProj));
             if (fCross < 0.0f)
-                fDeg = -fDeg;
-            m_fYawVel = fDeg;
+                m_fYawVel = -fDeg;
+            else
+                m_fYawVel = fDeg;
         }
 
         // View-volume 3 / 2 rejection tests the target's position relative to the camera plane. The
@@ -965,8 +945,10 @@ int CAurBehaviorCameraLooseFollow::Control(float fParam) {
     if (m_bRestartMove != 0) {
         // Both results are dropped: this is a re-init pass that only flips the flags. The two
         // calls must stay, since they cannot be proven side-effect free.
-        m_pOwner->GetPosition();
-        m_pTarget.m_pObject->GetPosition();
+        Vector vOwner = m_pOwner->GetPosition();
+        Vector vTarget = m_pTarget.m_pObject->GetPosition();
+        K2_UNUSED(vOwner);
+        K2_UNUSED(vTarget);
         m_bMovingToGoal = 1;
         m_bRestartMove = 0;
     }
@@ -976,9 +958,9 @@ int CAurBehaviorCameraLooseFollow::Control(float fParam) {
         m_vGoalPosition = m_pTarget.m_pObject->GetPosition() + m_vOffset;
         m_bCenterOnTarget = 0;
         m_bMovingToGoal = 1;
-    } else if (m_bMovingToGoal == 0) {
-        return 1;
     }
+    if (m_bMovingToGoal == 0)
+        return 1;
 
     // Blend the previous frame's position toward the target's, then push it back out along the
     // owner's local +Z by the follow distance, as the on-a-stick ctor does.

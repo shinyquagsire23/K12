@@ -58,11 +58,17 @@ void CSWSJournal::SetState(const CExoString& sPlotId, unsigned int nState, int b
     int j;
     SJournalEntry entry;
     int nCount = m_entries.m_count;
+    CResStruct topStruct;
+    CResList catList;
+    CResStruct catStruct;
+    CResList entryList;
+    CResStruct entryStruct;
     int bSuccess = 1;
     CSWSMessage* pMessage = g_pAppManager->m_pServerExoApp->GetSWSMessage();
     CSWSPlayerJournalQuestUpdates update;
     CExoLocString locString;
     CExoString sTag;
+    int bCategoryMissing = 1;
 
     short nFlags = bFlag ? MSG_JOURNAL_QUEST_OBSERVED : 0;
 
@@ -82,15 +88,15 @@ void CSWSJournal::SetState(const CExoString& sPlotId, unsigned int nState, int b
         i = m_entries.m_count - 1;
     }
 
-    CResStruct topStruct;
-    CResList catList;
     CResGFF* pGff = new CResGFF(RESTYPE_JRL, const_cast<char*>("JRL "), CResRef("Global"));
-    if (pGff->m_nValid) {
+    if (!pGff->m_nValid) {
+        delete pGff;
+        return;
+    }
+    {
         pGff->GetTopLevelStruct(&topStruct);
         pGff->GetList(&catList, &topStruct, const_cast<char*>("Categories"));
 
-        CResStruct catStruct;
-        int nCategories;
         int c;
         unsigned int nPriority;
         unsigned short nPicture;
@@ -98,12 +104,12 @@ void CSWSJournal::SetState(const CExoString& sPlotId, unsigned int nState, int b
         int nPlanetId;
         CServerExoApp* pServerApp;
         CSWSPlayer* pPlayer;
-        CResList entryList;
-        nCategories = pGff->GetListCount(&catList);
+        int nCategories = pGff->GetListCount(&catList);
         for (c = 0; c < nCategories; c++) {
             pGff->GetListElement(&catStruct, &catList, c);
             sTag = pGff->ReadFieldCExoString(&catStruct, const_cast<char*>("Tag"), bSuccess, CExoString(""));
             if (bSuccess && sTag != "" && sPlotId.CompareNoCase(sTag)) {
+                bCategoryMissing = 0;
                 // For this quest's category, refresh the live entry from the resource.
                 if ((locString = pGff->ReadFieldCExoLocString(&catStruct, const_cast<char*>("Name"), bSuccess,
                                                               CExoLocString()))
@@ -140,17 +146,14 @@ void CSWSJournal::SetState(const CExoString& sPlotId, unsigned int nState, int b
                 // Among the category's numbered entries, find the one this state selects and take
                 // its text.
                 pGff->GetList(&entryList, &catStruct, const_cast<char*>("EntryList"));
-                CResStruct entryStruct;
-                int nEntries;
                 int k;
                 float fXpPercentage;
-                int nPlotXP;
                 int nAward;
                 unsigned short nEnd;
                 CSWSPlayerJournalState* pState;
                 int bFoundRecord;
                 int nUpdCount;
-                nEntries = pGff->GetListCount(&entryList);
+                int nEntries = pGff->GetListCount(&entryList);
                 for (k = 0; k < nEntries; k++) {
                     pGff->GetListElement(&entryStruct, &entryList, k);
                     if (pGff->ReadFieldDWORD(&entryStruct, const_cast<char*>("ID"), bSuccess, 0) == nState) {
@@ -166,7 +169,7 @@ void CSWSJournal::SetState(const CExoString& sPlotId, unsigned int nState, int b
                         fXpPercentage = pGff->ReadFieldFLOAT(
                             &entryStruct, const_cast<char*>("XP_Percentage"), bSuccess, 0.0f);
                         if (bSuccess) {
-                            nPlotXP = 0;
+                            int nPlotXP = 0;
                             g_pRules->m_p2DArrays->m_pPlotXP->GetINTEntry(
                                 m_entries.m_pArray[i].m_nPlotIndex, CExoString("XP"), &nPlotXP);
                             nAward = static_cast<int>(fXpPercentage * static_cast<float>(nPlotXP) + 0.5f);
@@ -204,22 +207,23 @@ void CSWSJournal::SetState(const CExoString& sPlotId, unsigned int nState, int b
                         nUpdCount = pState->m_updates.m_count;
                         for (j = 0; j < nUpdCount; j++) {
                             if (pState->m_updates.m_pArray[j].m_sQuestTag.CompareNoCase(sPlotId)) {
-                                CSWSPlayerJournalQuestUpdates& rec = pState->m_updates.m_pArray[j];
-                                if (bAlreadyPresent)
-                                    rec.m_updateFlags = static_cast<unsigned short>((rec.m_updateFlags & ~MSG_JOURNAL_QUEST_REMOVED) | nFlags);
-                                else
-                                    rec.m_updateFlags = MSG_JOURNAL_QUEST_ALL;
+                                if (bAlreadyPresent) {
+                                    pState->m_updates.m_pArray[j].m_updateFlags &= ~MSG_JOURNAL_QUEST_REMOVED;
+                                    pState->m_updates.m_pArray[j].m_updateFlags |= nFlags;
+                                } else {
+                                    pState->m_updates.m_pArray[j].m_updateFlags = MSG_JOURNAL_QUEST_ALL;
+                                }
                                 bFoundRecord = 1;
                                 break;
                             }
                         }
                         if (!bFoundRecord) {
-                            if (bAlreadyPresent)
-                                update.m_updateFlags = nFlags;
-                            else
+                            if (bAlreadyPresent == 0)
                                 // sic: `update` is a fresh record whose flags the implicit default
                                 // constructor never initializes, so this ORs into uninitialized stack.
                                 update.m_updateFlags |= MSG_JOURNAL_QUEST_ALL;
+                            else
+                                update.m_updateFlags = nFlags;
                             update.m_sQuestTag = sPlotId.LowerCase();
                             pState->m_updates.Add(update);
                         }
@@ -229,14 +233,15 @@ void CSWSJournal::SetState(const CExoString& sPlotId, unsigned int nState, int b
                             pPlayer, 1, m_entries.m_pArray[i].m_bEnd,
                             m_entries.m_pArray[i].m_locName);
                 }
-                goto done;
+                break;
             }
         }
 
+        delete pGff;
+
         // With no category authored for this plot, nothing was refreshed, so there is no delta
         // worth recording. Just hand the player the entry as it stands if they are looking at it.
-        delete pGff;
-        {
+        if (bCategoryMissing) {
             pServerApp = g_pAppManager->m_pServerExoApp;
             pPlayer = pServerApp->GetClientObjectByObjectId(pServerApp->GetPlayerCreatureId());
             if (pPlayer != 0 && pPlayer->m_pJournalState != 0
@@ -250,10 +255,7 @@ void CSWSJournal::SetState(const CExoString& sPlotId, unsigned int nState, int b
                     m_entries.m_pArray[i].m_nQuestEntryXP);
             }
         }
-        return;
     }
-done:
-    delete pGff;
 }
 
 // Sets a quest's journal date, adding the quest if the player has never seen it, and records
@@ -381,11 +383,11 @@ SJournalEntry::SJournalEntry()
     m_nState = -1;
     m_nPriority = 0xffffffff;
     m_nPicture = 0xffff;
-    m_nPlotIndex = 0;
-    m_nPlanetId = -1;
     m_bEnd = 0;
     m_bReserved1 = 0;
     m_bNewUnobserved = 0;
+    m_nPlotIndex = 0;
+    m_nPlanetId = -1;
     m_nQuestEntryXP = 0;
 }
 #endif // !KOTOR1
@@ -444,7 +446,7 @@ void SJournalEntry::Update(SJournalEntry other, unsigned short nFlags)
 // source index so the walking base anchors on the destination element.
 void CSWSJournal::Destroy(const CExoString& sPlotId)
 {
-    int64_t i = m_entries.m_count;
+    int i = m_entries.m_count;
     CSWSMessage* pMsg = g_pAppManager->m_pServerExoApp->GetSWSMessage();
     CSWSPlayerJournalQuestUpdates update;
     CExoLocString locName;
@@ -454,45 +456,46 @@ void CSWSJournal::Destroy(const CExoString& sPlotId)
     CSWSPlayerJournalState* pState;
     int nCount;
     int k;
+    int bQueued;
 
     while (--i >= 0) {
-        if (m_entries.m_pArray[i].m_sPlotId.CompareNoCase(sPlotId))
-            break;
-    }
-    if (i < 0)
-        return;
+        if (m_entries.m_pArray[i].m_sPlotId.CompareNoCase(sPlotId)) {
+            bEnd = m_entries.m_pArray[i].m_bEnd;
+            locName = m_entries.m_pArray[i].m_locName;
+            m_entries.DelIndex(i);
 
-    bEnd = m_entries.m_pArray[i].m_bEnd;
-    locName = m_entries.m_pArray[i].m_locName;
-    m_entries.DelIndex(static_cast<int>(i));
+            pApp = g_pAppManager->m_pServerExoApp;
+            pPlayer = pApp->GetClientObjectByObjectId(pApp->GetPlayerCreatureId());
+            if (!pPlayer)
+                return;
 
-    pApp = g_pAppManager->m_pServerExoApp;
-    pPlayer = pApp->GetClientObjectByObjectId(pApp->GetPlayerCreatureId());
-    if (!pPlayer)
-        return;
+            pState = pPlayer->m_pJournalState;
+            if (pState->m_bQuestScreenOpen) {
+                pMsg->SendServerToPlayerJournalRemoveQuest(pPlayer, sPlotId.LowerCase());
+                return;
+            }
 
-    pState = pPlayer->m_pJournalState;
-    if (pState->m_bQuestScreenOpen) {
-        pMsg->SendServerToPlayerJournalRemoveQuest(pPlayer, sPlotId.LowerCase());
-        return;
-    }
+            if (!pState->m_bFullUpdateNeeded) {
+                nCount = pState->m_updates.m_count;
+                bQueued = 0;
+                for (k = 0; k < nCount; k++) {
+                    if (pState->m_updates.m_pArray[k].m_sQuestTag.CompareNoCase(sPlotId)) {
+                        pState->m_updates.m_pArray[k].m_updateFlags = MSG_JOURNAL_QUEST_REMOVED;
+                        bQueued = 1;
+                        break;
+                    }
+                }
+                if (bQueued == 0) {
+                    update.m_updateFlags = MSG_JOURNAL_QUEST_REMOVED;
+                    update.m_sQuestTag = sPlotId.LowerCase();
+                    pState->m_updates.Add(update);
+                }
+            }
 
-    if (!pState->m_bFullUpdateNeeded) {
-        nCount = pState->m_updates.m_count;
-        for (k = 0; k < nCount; k++) {
-            if (pState->m_updates.m_pArray[k].m_sQuestTag.CompareNoCase(sPlotId))
-                break;
+            pMsg->SendServerToPlayerJournalUpdated(pPlayer, 1, bEnd, locName);
+            return;
         }
-        if (!(k < nCount)) {
-            update.m_updateFlags = MSG_JOURNAL_QUEST_REMOVED;
-            update.m_sQuestTag = sPlotId.LowerCase();
-            pState->m_updates.Add(update);
-        } else {
-            pState->m_updates.m_pArray[k].m_updateFlags = MSG_JOURNAL_QUEST_REMOVED;
-        }
     }
-
-    pMsg->SendServerToPlayerJournalUpdated(pPlayer, 1, bEnd, locName);
 }
 
 // Merges another journal's entries into this one, skipping duplicates, and reports how many

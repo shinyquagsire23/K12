@@ -85,7 +85,6 @@ extern int g_nJournalSortType;
 #include "exostringinline.h"
 
 extern CAppManager* g_pAppManager;
-CSWRules* g_pRules;
 
 CSWPartyTable::CSWPartyTable()
 {
@@ -117,16 +116,22 @@ void CSWPartyTable::ClearTable()
 {
     int i;
 #if KOTOR1
-    __builtin_memset(&m_planets, 0, sizeof(m_planets));
-    m_nControlledNPC = -1;
-    m_gameInProgressRefCount = 0;
-    m_nXPPool = 0;
     m_nGold = 0;
+    m_gameInProgressRefCount = 0;
+    m_nControlledNPC = -1;
+    m_nXPPool = 0;
     m_bShowReturn = 1;
     m_nReturnStrref = STRREF_RETURN_TO_SPACEPORT;
-    m_bKeepSavedPositions = 0;
     m_nReturnQueryStrref = STRREF_RETURN_TO_EBON_HAWK;
     m_nTotalPlayedSecondsAccum = 0;
+    m_bKeepSavedPositions = 0;
+
+    for (i = 0; i < 16; i++)
+    {
+        m_planets.m_aAvailable[i] = 0;
+        m_planets.m_aSelectable[i] = 0;
+    }
+
     m_selectedPlanet = -1;
     m_soloMode = 0;
     m_cheatUsedFlags = 0;
@@ -146,15 +151,21 @@ void CSWPartyTable::ClearTable()
     m_bPartyCreated = 0;
     for (i = 0; i < 9; i++)
     {
-        m_npcSelectability[i] = 1;
         m_npcAvailable[i] = 0;
+        m_npcSelectability[i] = 1;
+        m_partyMemberID[i] = OBJECT_INVALID;
     }
-    ClearMembers();
-    for (i = 0; i < 5; i++)
-        m_pazaakCards[i] = 2;
+
+    m_pazaakCards[0] = 2;
+    m_pazaakCards[1] = 2;
+    m_pazaakCards[2] = 2;
+    m_pazaakCards[3] = 2;
+    m_pazaakCards[4] = 2;
     for (i = 5; i < 18; i++)
         m_pazaakCards[i] = 0;
-    __builtin_memset(m_pazaakSideDeck, 0xff, sizeof(m_pazaakSideDeck));
+
+    for (i = 0; i < 10; i++)
+        m_pazaakSideDeck[i] = -1;
 
     CSWSJournal* pJournal = m_pJournal;
     if (pJournal)
@@ -229,11 +240,11 @@ void CSWPartyTable::ClearTable()
         m_pJournal = 0;
     }
 
+    m_saveNumber = 0;
+    m_forfeitViolations = 0;
     m_forfeitConditions = 0;
     m_disableMap = 0;
     m_disableRegen = 0;
-    m_saveNumber = 0;
-    m_forfeitViolations = 0;
 #endif
 }
 
@@ -1449,31 +1460,29 @@ void CSWPartyTable::SaveMember(int index, int value)
 #if !KOTOR1
 void CSWPartyTable::SavePuppet(int index, int value)
 {
-    if (static_cast<unsigned>(index) > 2)
-        return;
+    if (index >= 0 && index < 3) {
+        CSWSCreature* pCreature = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_puppetID[index]);
+        if (pCreature != 0) {
+            if (value != 0)
+                pCreature->ClearAllActions(1);
 
-    CSWSCreature* pCreature = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_puppetID[index]);
-    if (pCreature == 0)
-        return;
+            CExoString name = GetPupFilename(index);
+            CResStruct topStruct;
 
-    if (value != 0)
-        pCreature->ClearAllActions(1);
+            CResGFF* pGff = new CResGFF();
+            {
+                CExoString type("UTC ");
+                CExoString version("V2.0");
+                pGff->CreateGFFFile(&topStruct, type, version);
+            }
+            pCreature->SaveCreature(pGff, &topStruct);
 
-    CResStruct topStruct;
-    CExoString name = GetPupFilename(index);
+            CExoString gameInProgressPath = CExoString("GAMEINPROGRESS:") + name;
+            pGff->WriteGFFFile(gameInProgressPath.CStr(), RESTYPE_UTC);
 
-    CResGFF* pGff = new CResGFF();
-    {
-        CExoString type("UTC ");
-        CExoString version("V2.0");
-        pGff->CreateGFFFile(&topStruct, type, version);
+            delete pGff;
+        }
     }
-    pCreature->SaveCreature(pGff, &topStruct);
-
-    CExoString gameInProgressPath = CExoString("GAMEINPROGRESS:") + name;
-    pGff->WriteGFFFile(gameInProgressPath.CStr(), RESTYPE_UTC);
-
-    delete pGff;
 }
 #endif
 
@@ -1932,7 +1941,7 @@ int CSWPartyTable::AddMember(int index, unsigned long long id)
     }
     for (k = 0; k < 12; k++)
     {
-        if (m_partyMemberID[k] == id && k != index)
+        if (k != index && m_partyMemberID[k] == id)
             return result;
     }
     m_partyMemberIndex[m_nNumPartyMembers] = index;
@@ -1971,39 +1980,33 @@ int CSWPartyTable::AddMember(int index, unsigned long long id)
 #if !KOTOR1
 int CSWPartyTable::AddPuppet(int index, unsigned long long id)
 {
-    int i;
-    if (static_cast<unsigned>(index) > 2)
-        return 0;
-    if (m_nNumPuppets == 2)
-        return 0;
-    if (m_pupAvailable[index] == 0)
-        return 0;
+    if (m_nNumPuppets != 2 && index >= 0 && index < 3 && m_pupAvailable[index] != 0 &&
+        g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(id) != 0) {
+        for (int i = 0; i < m_nNumPuppets; i++) {
+            if (index == m_puppetIndex[i])
+                return 0;
+        }
+        for (int j = 0; j < 3; j++) {
+            if (j != index && m_puppetID[j] == id)
+                return 0;
+        }
 
-    if (g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(id) == 0)
-        return 0;
+        m_puppetIndex[m_nNumPuppets] = index;
+        m_puppetID[index] = id;
 
-    for (i = 0; i < m_nNumPuppets; i++) {
-        if (m_puppetIndex[i] == index)
-            return 0;
+        CClientExoApp* pClientExoApp = g_pAppManager->m_pClientExoApp;
+        CSWCCreature* pClientCreature = pClientExoApp->GetCreatureByGameObjectID(
+            pClientExoApp->ServerToClientObjectId(id));
+        CSWSCreature* pServerCreature = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(id);
+        if (pClientCreature != 0)
+            pClientCreature->m_bIsPuppet = 1;
+        if (pServerCreature != 0)
+            pServerCreature->SetIsPuppet(1);
+
+        m_nNumPuppets++;
+        return 1;
     }
-    for (i = 0; i < 3; i++) {
-        if (i != index && m_puppetID[i] == id)
-            return 0;
-    }
-
-    m_puppetIndex[m_nNumPuppets] = index;
-    m_puppetID[index] = id;
-
-    CSWCCreature* pClientCreature = g_pAppManager->m_pClientExoApp->GetCreatureByGameObjectID(
-        g_pAppManager->m_pClientExoApp->ServerToClientObjectId(id));
-    CSWSCreature* pServerCreature = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(id);
-    if (pClientCreature != 0)
-        pClientCreature->m_bIsPuppet = 1;
-    if (pServerCreature != 0)
-        pServerCreature->SetIsPuppet(1);
-
-    m_nNumPuppets++;
-    return 1;
+    return 0;
 }
 #endif
 
@@ -2579,47 +2582,49 @@ int CSWPartyTable::SwitchPlayerCharacter(int index)
         {
             KillNPCObject(m_nControlledNPC, 1);
         }
-        if (pNewPC == 0)
-            return 0;
     }
-    pParty = pClientApp->GetSWParty();
-    pParty->ClearParty();
-    pNewPC->SetInParty(1, 1);
-    pNewPC->m_pStats->m_bIsPC = 1;
-    pNewPC->m_bPlayerCharacter = 1;
+    if (pNewPC != 0)
+    {
+        pParty = pClientApp->GetSWParty();
+        pParty->ClearParty();
+        pNewPC->SetInParty(1, 1);
+        pNewPC->m_pStats->m_bIsPC = 1;
+        pNewPC->m_bPlayerCharacter = 1;
 #if !KOTOR1  // K1 keeps the leader index across the switch
-    m_nLeaderIndex = -1;
+        m_nLeaderIndex = -1;
 #endif
-    CItemRepository* pRepo = pNewPC->GetItemRepository(1);
-    if (pRepo != 0)
-    {
-        for (i = 0; i < pRepo->ItemListGetCount(); i++)
+        CItemRepository* pRepo = pNewPC->GetItemRepository(1);
+        if (pRepo != 0)
         {
-            CSWSItem* pItem = m_pItemRepository->ItemListGetItem(i);
-            if (pItem != 0)
-                pItem->SetPossessor(pNewPC->m_objectId, 0, 0, OBJECT_INVALID);
+            for (i = 0; i < pRepo->ItemListGetCount(); i++)
+            {
+                CSWSItem* pItem = m_pItemRepository->ItemListGetItem(i);
+                if (pItem != 0)
+                    pItem->SetPossessor(pNewPC->m_objectId, 0, 0, OBJECT_INVALID);
+            }
         }
-    }
-    if (bFromTemplate)
-    {
-        pNewPC->AddToArea(pArea, pos.x, pos.y, pos.z, 0, 0);
-        pNewPC->SetOrientation(orient);
-    }
-    pPlayer->m_gameObjectId = pNewPC->m_objectId;
-    pPlayer->SetGameObject(pNewPC);
+        if (bFromTemplate)
+        {
+            pNewPC->AddToArea(pArea, pos.x, pos.y, pos.z, 0, 0);
+            pNewPC->SetOrientation(orient);
+        }
+        pPlayer->m_gameObjectId = pNewPC->m_objectId;
+        pPlayer->SetGameObject(pNewPC);
 #if KOTOR1
-    int64_t j;
-    for (j = static_cast<int64_t>(m_nNumPartyMembers); j > 0; j--)
+        int64_t j;
+        for (j = static_cast<int64_t>(m_nNumPartyMembers); j > 0; j--)
 #else
-    for (int64_t j = static_cast<int64_t>(m_nNumPartyMembers); j > 0; j--)
+        for (int64_t j = static_cast<int64_t>(m_nNumPartyMembers); j > 0; j--)
 #endif
-    {
-        int memberIndex = m_partyMemberIndex[j - 1];
-        RemoveMember(memberIndex);
-        KillNPCObject(memberIndex, 1);
+        {
+            int memberIndex = m_partyMemberIndex[j - 1];
+            RemoveMember(memberIndex);
+            KillNPCObject(memberIndex, 1);
+        }
+        m_nControlledNPC = index;
+        return 1;
     }
-    m_nControlledNPC = index;
-    return 1;
+    return 0;
 }
 
 // Materializes the party after a new game or module load, one-shot and gated on m_bPartyCreated:

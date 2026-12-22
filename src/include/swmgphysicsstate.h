@@ -10,8 +10,7 @@ struct CSWMGPhysicsState {
     Vector m_vVelocity;
     Vector m_vPosition;
 
-    CSWMGPhysicsState() : m_vVelocity(), m_vPosition() {}
-    CSWMGPhysicsState(const Vector& vVelocity, const Vector& vPosition)
+    CSWMGPhysicsState(const Vector& vVelocity = Vector(), const Vector& vPosition = Vector())
         : m_vVelocity(vVelocity), m_vPosition(vPosition) {}
 };
 

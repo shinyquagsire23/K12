@@ -117,11 +117,11 @@ CSWGuiButton* CSWGuiCreateItemSubMenu::CreateOption(const CExoString& sText,
 // followed by one row per blueprint.
 void CSWGuiCreateItemSubMenu::LoadItems(int nBaseItem)
 {
-    CResGFF* pGFF;
+    CSWGuiButton* pTemplate = static_cast<CSWGuiButton*>(m_listBox.m_pProtoItem);
+    CResStruct sTop;
+
     m_listItems.m_bSorted = 1;
     m_listRefs.m_bSorted = 1;
-
-    CSWGuiButton* pTemplate = static_cast<CSWGuiButton*>(m_listBox.m_pProtoItem);
 
     CExoStringList* pList = g_pExoResMan->GetResOfType(RESTYPE_UTI, 0);
     if (pList != 0) {
@@ -131,17 +131,18 @@ void CSWGuiCreateItemSubMenu::LoadItems(int nBaseItem)
         for (; i < nListCount; i++) {
             CExoString* pName = pList->GetString(i);
 
-            pGFF = static_cast<CResGFF*>(g_pExoResMan->GetResObject(CResRef(pName->CStr()), RESTYPE_UTI));
-            if (pGFF == 0) {
-                pGFF = new CResGFF();
-                pGFF->SetFileType(const_cast<char*>("UTI "));
-                g_pExoResMan->SetResObject(CResRef(pName->CStr()), RESTYPE_UTI, pGFF);
+            CRes* pRes = g_pExoResMan->GetResObject(CResRef(pName->CStr()), RESTYPE_UTI);
+            if (pRes == 0) {
+                CResGFF* pNewGFF = new CResGFF();
+                pNewGFF->SetFileType(const_cast<char*>("UTI "));
+                g_pExoResMan->SetResObject(CResRef(pName->CStr()), RESTYPE_UTI, pNewGFF);
                 bNewGff = 1;
+                pRes = pNewGFF;
             }
 
+            CResGFF* pGFF = static_cast<CResGFF*>(pRes);
             if (pGFF->Demand() != 0) {
                 CResRef templateRef;
-                CResStruct sTop;
                 pGFF->GetTopLevelStruct(&sTop);
 
                 int bOk;

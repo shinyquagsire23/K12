@@ -20,17 +20,22 @@ extern float AspyrHackCameraDistance;
 extern float AspyrHackCameraYaw;
 
 // Rotates a vector by a quaternion, skipping the work when the rotation is the identity.
-static inline __attribute__((always_inline)) Vector RotateByQuaternion(const Vector& v, const Quaternion& q)
+static inline __attribute__((always_inline)) Vector operator*(const Quaternion& q, const Vector& v)
 {
-    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+    if (quaternionidentityoptimization && (q.w == 1.0f || q.w == -1.0f))
         return v;
-    float x = q.x, y = q.y, z = q.z, w = q.w;
-    float xx = x * x, yy = y * y, zz = z * z;
-    float xy = x * y, xz = x * z, yz = y * z;
-    float wx = x * w, wy = y * w, wz = z * w;
-    return Vector(v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy)),
-                  v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx)),
-                  v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy))));
+    float fXX = q.x * q.x;
+    float fYY = q.y * q.y;
+    float fZZ = q.z * q.z;
+    float fXY = q.y * q.x;
+    float fXZ = q.z * q.x;
+    float fWX = q.x * q.w;
+    float fYZ = q.z * q.y;
+    float fWY = q.y * q.w;
+    float fWZ = q.z * q.w;
+    return Vector((1.0f - (fZZ + fYY) * 2.0f) * v.x + ((fXY - fWZ) * 2.0f) * v.y + ((fWY + fXZ) * 2.0f) * v.z,
+                  ((fWZ + fXY) * 2.0f) * v.x + (1.0f - (fZZ + fXX) * 2.0f) * v.y + ((fYZ - fWX) * 2.0f) * v.z,
+                  ((fXZ - fWY) * 2.0f) * v.x + ((fYZ + fWX) * 2.0f) * v.y + (1.0f - (fYY + fXX) * 2.0f) * v.z);
 }
 
 // This behavior ignores every scripted message.
@@ -51,22 +56,22 @@ CSWBehaviorCameraDialog::~CSWBehaviorCameraDialog()
 
 CSWBehaviorCameraDialog::CSWBehaviorCameraDialog(CAurObject* pTarget, int nParam)
     : CAurBehavior(pTarget)
-    , m_fHookHeadHeight(0.0f), m_fTargetHeadHeight(0.0f)
-    , m_fCamHeightOffset(0.0f), m_fTarHeightOffset(0.0f), m_fPullBackRange(0.0f)
-    , m_vShotPos(0.0f, 0.0f, 0.0f)
-    , m_qShotRot(1.0f, 0.0f, 0.0f, 0.0f)
-    , m_pShotHook(), m_pShotTarget()
 {
+    m_fHookHeadHeight = 0.0f;
+    m_fTargetHeadHeight = 0.0f;
+    m_fCamHeightOffset = 0.0f;
+    m_fTarHeightOffset = 0.0f;
+    m_fPullBackRange = 0.0f;
     m_pShotHook = 0;
     m_pShotTarget = 0;
+    m_nParam = nParam;
     m_fShakeYaw = 0.0f;
     m_fShakePitch = 0.0f;
     m_bShotObstructed = 0;
-    m_nParam = nParam;
     for (int i = 0; i < 4; i++) {
+        m_slots[i].m_side = 0;
         m_slots[i].m_a = 0xffffffff;
         m_slots[i].m_b = 0xffffffff;
-        m_slots[i].m_side = 0;
     }
     m_bRunBaseControl = 1;
 }
@@ -167,40 +172,47 @@ void CSWBehaviorCameraDialog::GetCameraParameters(unsigned int nType, unsigned i
 {
     float fHookZMag;
     float fTargetZMag;
-    Vector vDir(0.0f, 0.0f, 0.0f);
+    float fExtraZMag;
+    float fOutZMag;
+    float fFocusDef;
+    float fDistDef;
+    float fYawDef;
+    Vector vDir;
+    Vector vBase;
 
     if (equal(vA, vB)) {
-        vB = Vector(vA.x + 1.5f, vA.y + 1.5f, vA.z + 0.1f);
+        vB = vA + Vector(1.5f, 1.5f, 0.1f);
         m_bShotObstructed = 1;
     }
 
-    float fFocusDef;
-    float fDistDef;
-    float fYawDef = 30.0f;
-    float fOutZMag;
-    float fExtraZMag;
-    if (!(nType != 3)) {
-        fTargetZMag = 0.0f;
+    switch (nType) {
+    case 3:
         fFocusDef = 0.5f;
         fDistDef = 1.5f;
+        fHookZMag = 0.0f;
+        fTargetZMag = 0.0f;
+        fYawDef = 90.0f;
         fExtraZMag = -0.2f;
         fOutZMag = 0.3f;
-        fYawDef = 90.0f;
-        fHookZMag = 0.0f;
-    } else if (nType == 2) {
-        fHookZMag = -0.1f;
-        fTargetZMag = -0.05f;
+        break;
+    case 2:
         fFocusDef = 0.3f;
         fDistDef = 0.8f;
-        fOutZMag = 0.0f;
+        fHookZMag = -0.1f;
+        fTargetZMag = -0.05f;
+        fYawDef = 30.0f;
         fExtraZMag = 0.0f;
-    } else {
+        fOutZMag = 0.0f;
+        break;
+    default:
         fFocusDef = 1.0f;
-        fOutZMag = 0.0f;
         fDistDef = 0.5f;
-        fExtraZMag = 0.0f;
-        fTargetZMag = 0.0f;
         fHookZMag = 0.0f;
+        fTargetZMag = 0.0f;
+        fYawDef = 30.0f;
+        fExtraZMag = 0.0f;
+        fOutZMag = 0.0f;
+        break;
     }
 
 #if KOTOR1  // no Aspyr shot overrides in K1
@@ -212,133 +224,45 @@ void CSWBehaviorCameraDialog::GetCameraParameters(unsigned int nType, unsigned i
     float fDist = (AspyrHackCameraDistance != 0.0f) ? AspyrHackCameraDistance : fDistDef;
     float fYaw = (AspyrHackCameraYaw != 0.0f) ? AspyrHackCameraYaw : fYawDef;
 #endif
-    float fYawSign = (nSide == 2) ? -fYaw : fYaw;
+    if (nSide == 2)
+        fYaw = -fYaw;
 
-    Vector vBase;
-    float fBaseZ = 0.0f;
-
-    if (m_nParam == 0) {
-        if (!(nType == 1 || m_bShotObstructed == 1)) {
-            Vector vDelta(vB.x - vA.x, vB.y - vA.y, vB.z - vA.z);
-            float fMag = magnitude(vDelta);
+    if (m_nParam) {
+        float fHookZ = m_fHookHeadHeight;
+        float fTargetZ = m_fTargetHeadHeight;
+        if (nType != 1) {
+            float fMag = magnitude(vB - vA);
             float fHookM = fHookZMag * fMag;
             float fTargetM = fTargetZMag * fMag;
             float fExtraM = fExtraZMag * fMag;
             float fOutM = fOutZMag * fMag;
-            float fCamHeightOffset = m_fCamHeightOffset;
-            float fTarHeightOffset = m_fTarHeightOffset;
-            float fExtraZ = fExtraM + fTarHeightOffset;
-            float fVbZ = fTargetM + vB.z;
-            vA.z = fHookM + vA.z;
-            vB.z = fVbZ;
-            float fBaseX = vB.x + fFocus * (vA.x - vB.x);
-            float fBaseY = vB.y + fFocus * (vA.y - vB.y);
-            fBaseZ = fVbZ + fFocus * (vA.z - vB.z);
-            fBaseZ = fExtraZ + fBaseZ;
-            Quaternion q = YawPitchRoll(fYawSign, 0.0f, 0.0f);
-            vDir = RotateByQuaternion(Vector(vA.x - vB.x, vA.y - vB.y, vA.z - vB.z), q);
-            vBase.x = fBaseX;
-            vBase.y = fBaseY;
-            float fAccum = fOutM + fCamHeightOffset;
+            float fExtraZ = fExtraM + m_fTarHeightOffset;
+            float fAccum = fOutM + m_fCamHeightOffset;
+            vB.z = fTargetM + (fTargetZ + vB.z);
+            vA.z = fHookM + (fHookZ + vA.z);
+            vBase = fFocus * (vA - vB) + vB;
+            vBase.z = fExtraZ + vBase.z;
+            vDir = YawPitchRoll(fYaw, 0.0f, 0.0f) * (vA - vB);
             if (nType == 2) {
-                Vector vN2;
-                vN2 = normalize(vDir);
-                float fSx = fDist * vDir.x;
-                float fSy = fDist * vDir.y;
-                float fSz = fDist * vDir.z;
-                float f0 = fSx + vN2.x * 0.15f;
-                float f1 = fSy + vN2.y * 0.15f;
-                float f2 = fSz + vN2.z * 0.15f;
-                vOut = Vector(vBase.x - f0, vBase.y - f1, fBaseZ - f2);
+                vOut = vBase - (fDist * vDir + 0.15f * normalize(vDir));
             } else if (nType == 3) {
-                float fSx = fDist * vDir.x;
-                float fSz = fDist * vDir.z;
-                float fSy = fDist * vDir.y;
-                vOut = Vector(vBase.x - fSx, vBase.y - fSy, fBaseZ - fSz);
+                vOut = vBase - fDist * vDir;
             }
             vOut.z = fAccum + vOut.z;
         } else {
-            float fAngle = (nSide == 2) ? -30.0f : 30.0f;
-            vB.z = vA.z;
-            Vector vN = normalize(Vector(vA.x - vB.x, vA.y - vB.y, vA.z - vB.z));
-            vBase.x = vA.x + vN.x * -0.2f;
-            vBase.y = vA.y + vN.y * -0.2f;
-            fBaseZ = (vA.z + vN.z * -0.2f) - 0.04f + m_fTarHeightOffset;
-            Quaternion q = YawPitchRoll(fAngle, 0.0f, 0.0f);
-            vDir = RotateByQuaternion(Vector(vA.x - vB.x, vA.y - vB.y, vA.z - vB.z), q);
-            vDir = normalize(vDir);
-            float fZOff = 0.0f;
-            if (m_bShotObstructed == 0)
-                fZOff = m_fPullBackRange;
-            float fZAdj = fZOff * 0.2f;
-            fBaseZ = fBaseZ - fZAdj;
-            Vector vDirN = normalize(vDir);
-            float fScale = fZOff + 0.5f;
-            vOut.x = vBase.x - vDirN.x * fScale;
-            vOut.y = vBase.y - vDirN.y * fScale;
-            vOut.z = (fBaseZ - vDirN.z * fScale) + 0.0f + m_fCamHeightOffset;
-            vOut.z = fZAdj + vOut.z;
-        }
-    } else {
-        float fHookZ = m_fHookHeadHeight;
-        float fTargetZ = m_fTargetHeadHeight;
-        if (nType == 1) {
             float fAngle = (nSide == 2) ? -30.0f : 30.0f;
             vA.z = fHookZ + vA.z;
             vB.z = fHookZ + vB.z;
-            Vector vN = normalize(Vector(vA.x - vB.x, vA.y - vB.y, vA.z - vB.z));
-            vBase.x = vA.x + vN.x * -0.2f;
-            vBase.y = vA.y + vN.y * -0.2f;
-            fBaseZ = (vA.z + vN.z * -0.2f) - 0.04f + m_fTarHeightOffset;
-            Quaternion q = YawPitchRoll(fAngle, 0.0f, 0.0f);
-            vDir = RotateByQuaternion(Vector(vA.x - vB.x, vA.y - vB.y, vA.z - vB.z), q);
+            vBase = vA - 0.2f * normalize(vA - vB);
+            vBase.z = vBase.z - 0.04f + m_fTarHeightOffset;
+            vDir = YawPitchRoll(fAngle, 0.0f, 0.0f) * (vA - vB);
             vDir = normalize(vDir);
-            Vector vDirN = normalize(vDir);
-            vOut.x = vBase.x + vDirN.x * -0.5f;
-            vOut.y = vBase.y + vDirN.y * -0.5f;
-            vOut.z = (fBaseZ + vDirN.z * -0.5f) + 0.0f + m_fCamHeightOffset;
-        } else {
-            Vector vDelta(vB.x - vA.x, vB.y - vA.y, vB.z - vA.z);
-            float fMag = magnitude(vDelta);
-            float fHookM = fHookZMag * fMag;
-            float fTargetM = fTargetZMag * fMag;
-            float fOutM = fOutZMag * fMag;
-            float fExtraM = fExtraZMag * fMag;
-            float fCamHeightOffset = m_fCamHeightOffset;
-            float fTarHeightOffset = m_fTarHeightOffset;
-            float fVbZ = fTargetM + (fTargetZ + vB.z);
-            float fExtraZ = fExtraM + fTarHeightOffset;
-            vA.z = fHookM + (fHookZ + vA.z);
-            vB.z = fVbZ;
-            float fBaseX = vB.x + fFocus * (vA.x - vB.x);
-            float fBaseY = vB.y + fFocus * (vA.y - vB.y);
-            fBaseZ = fVbZ + fFocus * (vA.z - vB.z);
-            fBaseZ = fExtraZ + fBaseZ;
-            Quaternion q = YawPitchRoll(fYawSign, 0.0f, 0.0f);
-            vDir = RotateByQuaternion(Vector(vA.x - vB.x, vA.y - vB.y, vA.z - vB.z), q);
-            vBase.x = fBaseX;
-            vBase.y = fBaseY;
-            float fAccum = fOutM + fCamHeightOffset;
-            if (nType == 2) {
-                Vector vN2;
-                vN2 = normalize(vDir);
-                float fSx = fDist * vDir.x;
-                float fSy = fDist * vDir.y;
-                float fSz = fDist * vDir.z;
-                float f0 = fSx + vN2.x * 0.15f;
-                float f1 = fSy + vN2.y * 0.15f;
-                float f2 = fSz + vN2.z * 0.15f;
-                vOut = Vector(vBase.x - f0, vBase.y - f1, fBaseZ - f2);
-            } else if (nType == 3) {
-                float fSx = fDist * vDir.x;
-                float fSy = fDist * vDir.y;
-                float fSz = fDist * vDir.z;
-                vOut = Vector(vBase.x - fSx, vBase.y - fSy, fBaseZ - fSz);
-            }
-            vOut.z = fAccum + vOut.z;
+            vOut = vBase - 0.5f * normalize(vDir);
+            vOut.z += 0.0f;
+            vOut.z += m_fCamHeightOffset;
         }
         if (m_bShotObstructed != 0) {
-            Vector vHitPoint(0.0f, 0.0f, 0.0f);
+            Vector vHitPoint;
             CHitInfo hit(0, ~CHitInfo::kMaterialTrigger, 0);
             CSWCObject* pObj;
             Gob* pModel;
@@ -364,19 +288,51 @@ void CSWBehaviorCameraDialog::GetCameraParameters(unsigned int nType, unsigned i
                 if (pModel != 0)
                     hit.m_ignoreList.Add(static_cast<CAurObject*>(pModel));
             }
-            if (m_pOwner->GetScene()->HitCheck(Vector(vBase.x, vBase.y, fBaseZ), vOut, &vHitPoint,
-                                              &hit) != 0) {
-                Vector vAim(vHitPoint.x - vBase.x, vHitPoint.y - vBase.y, vHitPoint.z - fBaseZ);
-                vAim = normalize(vAim);
-                vOut.x = vHitPoint.x + vAim.x * -0.1f;
-                vOut.y = vHitPoint.y + vAim.y * -0.1f;
-                vOut.z = vHitPoint.z + vAim.z * -0.1f;
+            if (m_pOwner->GetScene()->HitCheck(vBase, vOut, &vHitPoint, &hit) != 0) {
+                vOut = vHitPoint - 0.1f * normalize(vHitPoint - vBase);
             }
+        }
+    } else {
+        if (nType != 1 && m_bShotObstructed != 1) {
+            float fMag = magnitude(vB - vA);
+            float fHookM = fHookZMag * fMag;
+            float fTargetM = fTargetZMag * fMag;
+            float fExtraM = fExtraZMag * fMag;
+            float fOutM = fOutZMag * fMag;
+            float fExtraZ = fExtraM + m_fTarHeightOffset;
+            float fAccum = fOutM + m_fCamHeightOffset;
+            vB.z = fTargetM + vB.z;
+            vA.z = fHookM + vA.z;
+            vBase = fFocus * (vA - vB) + vB;
+            vBase.z = fExtraZ + vBase.z;
+            vDir = YawPitchRoll(fYaw, 0.0f, 0.0f) * (vA - vB);
+            if (nType == 2) {
+                vOut = vBase - (fDist * vDir + 0.15f * normalize(vDir));
+            } else if (nType == 3) {
+                vOut = vBase - fDist * vDir;
+            }
+            vOut.z = fAccum + vOut.z;
+        } else {
+            float fAngle = (nSide == 2) ? -30.0f : 30.0f;
+            vB.z = vA.z;
+            vBase = vA - 0.2f * normalize(vA - vB);
+            vBase.z = vBase.z - 0.04f + m_fTarHeightOffset;
+            vDir = YawPitchRoll(fAngle, 0.0f, 0.0f) * (vA - vB);
+            vDir = normalize(vDir);
+            float fZOff = 0.0f;
+            if (m_bShotObstructed == 0)
+                fZOff = m_fPullBackRange;
+            float fZAdj = 0.2f * fZOff;
+            vBase.z -= fZAdj;
+            vOut = vBase - normalize(vDir) * (fZOff + 0.5f);
+            vOut.z += 0.0f;
+            vOut.z += m_fCamHeightOffset;
+            vOut.z = fZAdj + vOut.z;
         }
     }
 
     qOut = YawPitchRoll(Yaw(normalize(vDir)),
-                        Pitch(normalize(Vector(vBase.x - vOut.x, vBase.y - vOut.y, fBaseZ - vOut.z))) + 90.0f,
+                        Pitch(normalize(vBase - vOut)) + 90.0f,
                         0.0f);
 }
 

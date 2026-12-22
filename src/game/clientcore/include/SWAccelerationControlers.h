@@ -9,8 +9,7 @@ struct CSWPhysicsState {
     Vector m_vValue;
     Vector m_vDisplacement;
 
-    CSWPhysicsState() : m_vValue(), m_vDisplacement() {}
-    CSWPhysicsState(const Vector& vValue, const Vector& vDisplacement)
+    CSWPhysicsState(const Vector& vValue = Vector(), const Vector& vDisplacement = Vector())
         : m_vValue(vValue), m_vDisplacement(vDisplacement) {}
 
     CSWPhysicsState& operator+=(const CSWPhysicsState& s)

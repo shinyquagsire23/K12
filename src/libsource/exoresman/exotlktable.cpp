@@ -64,7 +64,7 @@ struct TLKStringEntry {
 
 #if !KOTOR1
 // Formats into a fixed 1024-byte buffer through the fortified vsprintf.
-void AspyrFormatString(char* pDst, int, int, const char* pFmt, ...)
+void AspyrFormatString(char* pDst, int, const char* pFmt, ...)
 {
     __builtin_va_list ap;
     __builtin_va_start(ap, pFmt);
@@ -254,169 +254,182 @@ int CTlkTable::FetchInternal(unsigned int strRef, STR_RES& res, int bParse)
 // suppresses the escapes and every literal-run flush.
 void CTlkTable::ParseStr(CExoString& sText)
 {
-    CExoString sResult;
-    CExoString sToken;
-
-    m_bSuppressText = 0;
+    CExoString sParsed;
+    CExoString sValue;
 
     int nStart;
-    int i;
-    int nEnd;
-    unsigned int nNameLen;
-    unsigned int nCustom;
+    const char* pText;
+    int nPos;
+    int nTokenStart;
+    int nLength;  // characters walked so far, until a token's own length replaces it
+    unsigned int nToken;
+    int nMultiplier;
     int nDigit;
-    bool bDigits;
-    int k;
     unsigned int nLow;
     unsigned int nHigh;
-    unsigned int nMid;
-    unsigned int nId;
+    unsigned int nMiddle;
+    const char* pToken;
     unsigned int nHash;
-    unsigned int nMidHash;
-    unsigned int nNameSize;
-    char* pStr = static_cast<char*>(sText.CStr());
-    if (pStr[0] == '\0')
-        return;
 
+    m_bSuppressText = 0;
     nStart = 0;
-    i = 0;
-    do
+    pText = sText.CStr();
+    nPos = 0;
+    nLength = 0;
+
+    while (pText[nPos] != '\0')
     {
-#if !KOTOR1  // K1 has no {}-run discard: only <> tokens are parsed
-        if (pStr[i] == '{')
+        ++nLength;
+        if (pText[nPos] == '<')
         {
-            int j = i + 1;
-            if (pStr[j] == '{')
+            // A doubled bracket is an escape for one: flush the run up to the second.
+            if (pText[nPos + 1] == '<')
             {
-                // The doubled bracket is an escape, so flush the run, then skip both characters.
+                ++nPos;
                 if (m_bSuppressText == 0)
-                    sResult = sResult + CExoString(&pStr[nStart], j - nStart);
-                i++;
-                nStart = i + 1;
-                continue;
-            }
-
-            if (m_bSuppressText == 0)
-                sResult = sResult + CExoString(&pStr[nStart], i - nStart);
-
-            // A braced run is discarded, closing bracket included (there is no {}-family token).
-            int n = j;
-            while (pStr[n] != '\0' && pStr[n] != '}')
-                n++;
-
-            i = n;
-            nStart = i + 1;
-            continue;
-        }
-
-#endif
-        if (pStr[i] == '<')
-        {
-            int j = i + 1;
-            if (pStr[j] == '<')
-            {
-                if (m_bSuppressText == 0)
-                    sResult = sResult + CExoString(&pStr[nStart], j - nStart);
-                i++;
-                nStart = i + 1;
-                continue;
-            }
-
-            if (m_bSuppressText == 0)
-                sResult = sResult + CExoString(&pStr[nStart], i - nStart);
-
-            sToken = "<UNRECOGNIZED TOKEN>";
-
-            // Find the closing bracket.
-            nEnd = j;
-            while (pStr[nEnd] != '\0' && pStr[nEnd] != '>')
-                nEnd++;
-
-            nNameLen = static_cast<unsigned int>(nEnd - j);
-            if (nEnd > j)
-            {
-                if (nNameLen >= 7 && memcmp(&pStr[j], "CUSTOM", 6) == 0)
                 {
-                    // <CUSTOMnnn>: parse the digits backwards from the closing bracket.
-                    nCustom = 0;
-                    nDigit = 1;
-                    bDigits = true;
-                    k = nEnd - 1;
-                    while (k > i + 6)
+                    sParsed = sParsed + CExoString(pText + nStart, nPos - nStart);
+                }
+                nStart = nPos + 1;
+            }
+            else
+            {
+                if (m_bSuppressText == 0)
+                {
+                    sParsed = sParsed + CExoString(pText + nStart, nPos - nStart);
+                }
+                sValue = "<UNRECOGNIZED TOKEN>";
+                nTokenStart = nPos + 1;
+                for (++nPos; ; ++nPos)
+                {
+                    if (pText[nPos] == '\0')
                     {
-                        int d = pStr[k] - '0';
-                        if (static_cast<unsigned int>(d) > 9)
-                        {
-                            bDigits = false;
-                            break;
-                        }
-                        nCustom += static_cast<unsigned int>(d) * nDigit;
-                        nDigit *= 10;
-                        k--;
+                        goto TokenDone;
                     }
-
-                    if (bDigits && nCustom != static_cast<unsigned int>(-1))
+                    ++nLength;
+                    if (pText[nPos] == '>')
                     {
-                        // Sorted binary search over the custom-token table by id.
+                        break;
+                    }
+                }
+                if (nTokenStart < nPos)
+                {
+                    nLength = nPos - nTokenStart;
+                    // <CUSTOMnnn>: the digits are read backwards from the closing bracket.
+                    if (static_cast<unsigned int>(nLength) >= 7 && memcmp(&pText[nTokenStart], "CUSTOM", 6) == 0)
+                    {
+                        nToken = 0;
+                        nMultiplier = 1;
+                        for (nDigit = nPos - 1; nDigit >= nTokenStart + 6; --nDigit)
+                        {
+                            if (pText[nDigit] < '0' || pText[nDigit] > '9')
+                            {
+                                goto TokenDone;
+                            }
+                            nToken += (pText[nDigit] - '0') * nMultiplier;
+                            nMultiplier *= 10;
+                        }
+                        if (nToken == static_cast<unsigned int>(-1))
+                        {
+                            goto TokenDone;
+                        }
+                        // Binary search of the custom-token table, sorted by id.
                         nLow = 0;
                         nHigh = m_nCustomTokenCount;
                         while (nHigh > nLow)
                         {
-                            nMid = (nLow + nHigh) >> 1;
-                            nId = static_cast<unsigned int>(m_pCustomTokens[nMid].m_nId);
-                            if (nId > nCustom)
-                                nHigh = nMid;
-                            else if (nId < nCustom)
-                                nLow = nMid + 1;
+                            nMiddle = (nHigh + nLow) / 2;
+                            if (static_cast<unsigned int>(m_pCustomTokens[nMiddle].m_nId) > nToken)
+                            {
+                                nHigh = nMiddle;
+                            }
+                            else if (static_cast<unsigned int>(m_pCustomTokens[nMiddle].m_nId) < nToken)
+                            {
+                                nLow = nMiddle + 1;
+                            }
                             else
                             {
-                                sToken = m_pCustomTokens[nMid].m_sValue;
+                                sValue = m_pCustomTokens[nMiddle].m_sValue;
+                                break;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        // Any other name is looked up by hash in the sorted StringTokens table.
+                        pToken = &pText[nTokenStart];
+                        nHash = CResGFFFieldIDHash::Hash(pToken, nLength);
+                        nLow = 0;
+                        nHigh = m_nStringTokenCount;
+                        while (nHigh > nLow)
+                        {
+                            nMiddle = (nHigh + nLow) / 2;
+                            if (m_pStringTokens[nMiddle].m_nNameHash > nHash)
+                            {
+                                nHigh = nMiddle;
+                            }
+                            else if (m_pStringTokens[nMiddle].m_nNameHash < nHash)
+                            {
+                                nLow = nMiddle + 1;
+                            }
+                            else
+                            {
+                                if (m_pStringTokens[nMiddle].m_sName.GetLength() == nLength &&
+                                    strncmp(m_pStringTokens[nMiddle].m_sName.CStr(), pToken, nLength) == 0)
+                                {
+                                    GetTokenValue(m_pStringTokens[nMiddle], sValue);
+                                }
                                 break;
                             }
                         }
                     }
                 }
-                else
+TokenDone:
+                nStart = nPos + 1;
+                sParsed = sParsed + sValue;
+            }
+        }
+#if !KOTOR1  // K1 has no {}-run discard: only <> tokens are parsed
+        else if (pText[nPos] == '{')
+        {
+            if (pText[nPos + 1] == '{')
+            {
+                ++nPos;
+                if (m_bSuppressText == 0)
                 {
-                    // Hashed lookup in the sorted StringTokens table.
-                    nHash = CResGFFFieldIDHash::Hash(&pStr[j], nNameLen);
-                    nLow = 0;
-                    nHigh = m_nStringTokenCount;
-                    while (nHigh > nLow)
+                    sParsed = sParsed + CExoString(pText + nStart, nPos - nStart);
+                }
+                nStart = nPos + 1;
+            }
+            else
+            {
+                if (m_bSuppressText == 0)
+                {
+                    sParsed = sParsed + CExoString(pText + nStart, nPos - nStart);
+                }
+                for (++nPos; pText[nPos] != '\0'; ++nPos)
+                {
+                    ++nLength;
+                    if (pText[nPos] == '}')
                     {
-                        nMid = (nLow + nHigh) >> 1;
-                        nMidHash = m_pStringTokens[nMid].m_nNameHash;
-                        if (nMidHash > nHash)
-                            nHigh = nMid;
-                        else if (nMidHash < nHash)
-                            nLow = nMid + 1;
-                        else
-                        {
-                            nNameSize = m_pStringTokens[nMid].m_sName.GetLength();
-                            if (nNameSize != nNameLen ||
-                                strncmp(m_pStringTokens[nMid].m_sName.CStr(), &pStr[j], nNameLen) != 0)
-                                break;
-
-                            GetTokenValue(m_pStringTokens[nMid], sToken);
-                            break;
-                        }
+                        break;
                     }
                 }
+                nStart = nPos + 1;
             }
-
-            i = nEnd;
-            sResult = sResult + sToken;
-            nStart = i + 1;
-            continue;
         }
-} while (pStr[++i] != '\0');
-    if (nStart == 0)
-        return;
-
-    if (i > nStart && m_bSuppressText == 0)
-        sResult = sResult + CExoString(&pStr[nStart]);
-
-    sText = sResult;
+#endif
+        ++nPos;
+    }
+    if (nStart > 0)
+    {
+        if (nStart < nPos && m_bSuppressText == 0)
+        {
+            pText += nStart;
+            sParsed = sParsed + CExoString(pText);
+        }
+        sText = sParsed;
+    }
 }
 
 CExoString CTlkTable::GetSimpleString(uint64_t strRef)
@@ -471,7 +484,7 @@ int CTlkTable::OpenFile(const CExoString& sPath)
         for (int i = 0; i < 2; i++)
         {
             char szOverride[ASPYR_FORMAT_BUFFER_SIZE];
-            AspyrFormatString(szOverride, 0, 0, "%s_%s", pszName, i == 0 ? "touch" : "control");
+            AspyrFormatString(szOverride, 0, "%s_%s", pszName, i == 0 ? "touch" : "control");
 
             AspyrLocalizedStrings localized(szOverride, true);
 
@@ -497,19 +510,15 @@ int CTlkTable::OpenFile(const CExoString& sPath)
 
                     // Skip past the first comma, then strip one leading and one trailing '"'.
                     p = pszLine;
-                    do
-                        c = *p++;
-                    while (c != ',' && c != '\0');
-                    if (c == '\0')
-                        p--;
+                    while (*p != '\0' && *p != ',')
+                        p++;
+                    if (*p != '\0')
+                        p++;
                     if (*p == '"')
                         p++;
                     n = 0;
-                    while (p[n] != '\0' && p[n] != '"')
-                    {
-                        pszText[n] = p[n];
-                        n++;
-                    }
+                    while ((c = p[n]) != '\0' && c != '"')
+                        pszText[n++] = c;
                     pszText[n] = '\0';
 
                     m_overrideStrRefs[i].Add(nStrRef);

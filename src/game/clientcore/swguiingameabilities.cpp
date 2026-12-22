@@ -380,24 +380,20 @@ void CSWGuiInGameAbilities::CreateFeatList()
 // row's icon and name strref from the rules table.
 void CSWGuiInGameAbilities::CreateSkillList()
 {
-    unsigned int i;
+    int nNumSkills = g_pRules->m_nNumSkills;
     m_aSkillList.m_count = 0;
-    unsigned char nNumSkills = g_pRules->m_nNumSkills;
     CSWSCreature* pServer = m_pCreature->GetServerCreature();
+    int i = 0;
     int nRow = 0;
-    for (i = 0; i < nNumSkills; i++) {
+    for (; i < nNumSkills; i++) {
         CSWSkill* pSkill = &g_pRules->m_paSkills[i];
         if (pSkill != 0) {
-            int nRank = pServer->m_pStats->GetSkillRank(static_cast<unsigned char>(i), 0, 1);
-            char nRankMod = pServer->m_pStats->GetSkillRank(static_cast<unsigned char>(i), 0, 0);
-
             CSWGuiSkillStruct skill;
             skill.m_pSkill = pSkill;
-            skill.m_nRank = static_cast<char>(nRank);
-            skill.m_nRankModifier = nRankMod - nRank;
+            skill.m_nRank = pServer->m_pStats->GetSkillRank(i, 0, 1);
+            skill.m_nRankModifier = pServer->m_pStats->GetSkillRank(i, 0, 0) - skill.m_nRank;
             m_aSkillList.Add(skill);
-
-            m_aSkillEntry[nRow].SetSkill(static_cast<unsigned int>(i), CSWGuiInGameSkillEntry::ENTRY_SKILL);
+            m_aSkillEntry[nRow].SetSkill(i, CSWGuiInGameSkillEntry::ENTRY_SKILL);
             nRow++;
         }
     }
@@ -577,53 +573,55 @@ void CSWGuiInGameAbilities::OnChangeCharacter(CSWGuiControl* pControl)
 // K1: BTN_CHARLEFT steps the left portrait down to the previous available NPC (or the PC), wrapping.
 void CSWGuiInGameAbilities::OnSwitchLeft(CSWGuiControl* pControl)
 {
-    int i;
-    if (pControl->m_tail.nCurrentEventArg == 0)
-        return;
-    char nCur = static_cast<char>(m_btnChange1.m_tail.m_nUserData);
-    if (nCur == -2)
-        return;
-    m_btnChange2.m_border.m_params.SetFillImage(m_btnChange1.m_border.m_params.m_fillImage);
-    m_btnChange2.m_borderHilight.m_params.SetFillImage(
-        m_btnChange1.m_borderHilight.m_params.m_fillImage);
-    m_btnChange2.m_tail.m_nUserData = m_btnChange1.m_tail.m_nUserData;
-
-    for (i = nCur - 1; i >= 0; i--) {
-        if (i == m_nNPC)
-            continue;
-        if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
-            continue;
-        CClientExoApp* pApp = g_pAppManager->m_pClientExoApp;
-        CSWCCreature* pNPC = pApp->GetCreatureByGameObjectID(pApp->ServerToClientObjectId(
-            g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(i, 0, 1)));
-        if (pNPC) {
-            m_btnChange1.m_border.m_params.SetFillImage(pNPC->GetPortrait(1));
-            m_btnChange1.m_borderHilight.m_params.SetFillImage(pNPC->GetPortrait(1));
-            m_btnChange1.m_tail.m_nUserData = i;
-            return;
-        }
-    }
-    if (static_cast<unsigned char>(m_nNPC) != 0xff && static_cast<char>(m_btnChange2.m_tail.m_nUserData) != -1) {
-        m_btnChange1.m_border.m_params.SetFillImage(
-            g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
-        m_btnChange1.m_borderHilight.m_params.SetFillImage(
-            g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
-        m_btnChange1.m_tail.m_nUserData = static_cast<uint64_t>(-1);
-        return;
-    }
-    for (i = 8; i > nCur; i--) {
-        if (i == m_nNPC)
-            continue;
-        if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
-            continue;
-        CClientExoApp* pApp = g_pAppManager->m_pClientExoApp;
-        CSWCCreature* pNPC = pApp->GetCreatureByGameObjectID(pApp->ServerToClientObjectId(
-            g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(i, 0, 1)));
-        if (pNPC) {
-            m_btnChange1.m_border.m_params.SetFillImage(pNPC->GetPortrait(1));
-            m_btnChange1.m_borderHilight.m_params.SetFillImage(pNPC->GetPortrait(1));
-            m_btnChange1.m_tail.m_nUserData = i;
-            return;
+    if (pControl->m_tail.nCurrentEventArg != 0) {
+        char nFirst = static_cast<char>(m_btnChange1.m_tail.m_nUserData);
+        int bFound = 0;
+        if (nFirst != -2) {
+            m_btnChange2.m_border.m_params.SetFillImage(m_btnChange1.m_border.m_params.m_fillImage);
+            m_btnChange2.m_borderHilight.m_params.SetFillImage(m_btnChange1.m_borderHilight.m_params.m_fillImage);
+            m_btnChange2.m_tail.m_nUserData = m_btnChange1.m_tail.m_nUserData;
+            int nNPC = nFirst - 1;
+            while (nNPC >= 0 && bFound == 0) {
+                if (nNPC != m_nNPC) {
+                    if (g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(nNPC) != 0) {
+                        CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
+                        unsigned long long oidNPC = g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(nNPC, 0, 1);
+                        CSWCCreature* pCreature = pClient->GetCreatureByGameObjectID(pClient->ServerToClientObjectId(oidNPC));
+                        if (pCreature != 0) {
+                            m_btnChange1.m_border.m_params.SetFillImage(pCreature->GetPortrait(1));
+                            m_btnChange1.m_borderHilight.m_params.SetFillImage(pCreature->GetPortrait(1));
+                            m_btnChange1.m_tail.m_nUserData = nNPC;
+                            bFound = 1;
+                        }
+                    }
+                }
+                --nNPC;
+            }
+            if (bFound == 0) {
+                if (static_cast<unsigned char>(m_nNPC) == 0xff || static_cast<char>(m_btnChange2.m_tail.m_nUserData) == -1) {
+                    for (int nHigh = 8; nHigh > nFirst && bFound == 0; --nHigh) {
+                        if (nHigh != m_nNPC) {
+                            if (g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(nHigh) != 0) {
+                                CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
+                                unsigned long long oidNPC = g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(nHigh, 0, 1);
+                                CSWCCreature* pCreature = pClient->GetCreatureByGameObjectID(pClient->ServerToClientObjectId(oidNPC));
+                                if (pCreature != 0) {
+                                    m_btnChange1.m_border.m_params.SetFillImage(pCreature->GetPortrait(1));
+                                    m_btnChange1.m_borderHilight.m_params.SetFillImage(pCreature->GetPortrait(1));
+                                    m_btnChange1.m_tail.m_nUserData = nHigh;
+                                    bFound = 1;
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    m_btnChange1.m_border.m_params.SetFillImage(
+                        g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
+                    m_btnChange1.m_borderHilight.m_params.SetFillImage(
+                        g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
+                    m_btnChange1.m_tail.m_nUserData = static_cast<uint64_t>(-1);
+                }
+            }
         }
     }
 }
@@ -631,53 +629,55 @@ void CSWGuiInGameAbilities::OnSwitchLeft(CSWGuiControl* pControl)
 // K1: BTN_CHARRIGHT steps the right portrait up to the next available NPC (or the PC), wrapping.
 void CSWGuiInGameAbilities::OnSwitchRight(CSWGuiControl* pControl)
 {
-    int i;
-    if (pControl->m_tail.nCurrentEventArg == 0)
-        return;
-    char nCur = static_cast<char>(m_btnChange2.m_tail.m_nUserData);
-    if (nCur == -2)
-        return;
-    m_btnChange1.m_border.m_params.SetFillImage(m_btnChange2.m_border.m_params.m_fillImage);
-    m_btnChange1.m_borderHilight.m_params.SetFillImage(
-        m_btnChange2.m_borderHilight.m_params.m_fillImage);
-    m_btnChange1.m_tail.m_nUserData = m_btnChange2.m_tail.m_nUserData;
-
-    for (i = nCur + 1; i < 9; i++) {
-        if (i == m_nNPC)
-            continue;
-        if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
-            continue;
-        CClientExoApp* pApp = g_pAppManager->m_pClientExoApp;
-        CSWCCreature* pNPC = pApp->GetCreatureByGameObjectID(pApp->ServerToClientObjectId(
-            g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(i, 0, 1)));
-        if (pNPC) {
-            m_btnChange2.m_border.m_params.SetFillImage(pNPC->GetPortrait(1));
-            m_btnChange2.m_borderHilight.m_params.SetFillImage(pNPC->GetPortrait(1));
-            m_btnChange2.m_tail.m_nUserData = i;
-            return;
-        }
-    }
-    if (static_cast<unsigned char>(m_nNPC) != 0xff) {
-        m_btnChange2.m_border.m_params.SetFillImage(
-            g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
-        m_btnChange2.m_borderHilight.m_params.SetFillImage(
-            g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
-        m_btnChange2.m_tail.m_nUserData = static_cast<uint64_t>(-1);
-        return;
-    }
-    for (i = 0; i < nCur; i++) {
-        if (i == m_nNPC)
-            continue;
-        if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
-            continue;
-        CClientExoApp* pApp = g_pAppManager->m_pClientExoApp;
-        CSWCCreature* pNPC = pApp->GetCreatureByGameObjectID(pApp->ServerToClientObjectId(
-            g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(i, 0, 1)));
-        if (pNPC) {
-            m_btnChange2.m_border.m_params.SetFillImage(pNPC->GetPortrait(1));
-            m_btnChange2.m_borderHilight.m_params.SetFillImage(pNPC->GetPortrait(1));
-            m_btnChange2.m_tail.m_nUserData = i;
-            return;
+    if (pControl->m_tail.nCurrentEventArg != 0) {
+        char nSecond = static_cast<char>(m_btnChange2.m_tail.m_nUserData);
+        int bFound = 0;
+        if (nSecond != -2) {
+            m_btnChange1.m_border.m_params.SetFillImage(m_btnChange2.m_border.m_params.m_fillImage);
+            m_btnChange1.m_borderHilight.m_params.SetFillImage(m_btnChange2.m_borderHilight.m_params.m_fillImage);
+            m_btnChange1.m_tail.m_nUserData = m_btnChange2.m_tail.m_nUserData;
+            int nNPC = nSecond + 1;
+            while (nNPC < 9 && bFound == 0) {
+                if (nNPC != m_nNPC) {
+                    if (g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(nNPC) != 0) {
+                        CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
+                        unsigned long long oidNPC = g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(nNPC, 0, 1);
+                        CSWCCreature* pCreature = pClient->GetCreatureByGameObjectID(pClient->ServerToClientObjectId(oidNPC));
+                        if (pCreature != 0) {
+                            m_btnChange2.m_border.m_params.SetFillImage(pCreature->GetPortrait(1));
+                            m_btnChange2.m_borderHilight.m_params.SetFillImage(pCreature->GetPortrait(1));
+                            m_btnChange2.m_tail.m_nUserData = nNPC;
+                            bFound = 1;
+                        }
+                    }
+                }
+                ++nNPC;
+            }
+            if (bFound == 0) {
+                if (static_cast<unsigned char>(m_nNPC) != 0xff) {
+                    m_btnChange2.m_border.m_params.SetFillImage(
+                        g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
+                    m_btnChange2.m_borderHilight.m_params.SetFillImage(
+                        g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
+                    m_btnChange2.m_tail.m_nUserData = static_cast<uint64_t>(-1);
+                } else {
+                    for (int nLow = 0; nLow < nSecond && bFound == 0; ++nLow) {
+                        if (nLow != m_nNPC) {
+                            if (g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(nLow) != 0) {
+                                CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
+                                unsigned long long oidNPC = g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(nLow, 0, 1);
+                                CSWCCreature* pCreature = pClient->GetCreatureByGameObjectID(pClient->ServerToClientObjectId(oidNPC));
+                                if (pCreature != 0) {
+                                    m_btnChange2.m_border.m_params.SetFillImage(pCreature->GetPortrait(1));
+                                    m_btnChange2.m_borderHilight.m_params.SetFillImage(pCreature->GetPortrait(1));
+                                    m_btnChange2.m_tail.m_nUserData = nLow;
+                                    bFound = 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1177,7 +1177,6 @@ void CSWGuiInGameAbilities::HandleInputEvent(int type, int val)
                     m_lbDesc.HandleInputEvent(SWGUIEVENT_SCROLL_LINE_DOWN, 1);
             }
             break;
-
 #ifdef K1_UI_XBOX  // xbox: RB (0x2b in menus) changes the character, not Y
         case INPUTEVENT_GUI_BLACK:
 #else
@@ -1185,28 +1184,59 @@ void CSWGuiInGameAbilities::HandleInputEvent(int type, int val)
 #endif
         case INPUTEVENT_CHANGE_CHARACTER:
             m_pGuiManager->PlayGuiSound(GUISOUND_ENTERED_DEFAULT);
-            if (!g_pAppManager->m_pServerExoApp->GetServerInfo()->m_bTutorialModule) {
-                g_pAppManager->m_pClientExoApp->ChangeCharacterToNextLivingPartyMember(0, 0, 1);
-            } else {
-                for (i = m_nNPC + 1; i <= 8; i++) {
-                    if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i))
-                        continue;
-                    CClientExoApp* pApp = g_pAppManager->m_pClientExoApp;
-                    CSWCCreature* pNPC = pApp->GetCreatureByGameObjectID(pApp->ServerToClientObjectId(
-                        g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(i, 0, 1)));
-                    if (pNPC == 0)
-                        continue;
-                    SetCharacter(pNPC);
-                    m_nNPC = static_cast<signed char>(i);
-                    goto portraits;
+            if (g_pAppManager->m_pServerExoApp->GetServerInfo()->m_bTutorialModule) {
+                int bFound = 0;
+                for (i = m_nNPC + 1; i < 9 && !bFound; i++) {
+                    if (g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(i)) {
+                        CClientExoApp* pApp = g_pAppManager->m_pClientExoApp;
+                        CSWCCreature* pNPC = pApp->GetCreatureByGameObjectID(pApp->ServerToClientObjectId(
+                            g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(i, 0, 1)));
+                        if (pNPC != 0) {
+                            SetCharacter(pNPC);
+                            m_nNPC = static_cast<signed char>(i);
+                            bFound = 1;
+                        }
+                    }
                 }
-                m_nNPC = -1;
+                if (!bFound) {
+                    m_nNPC = -1;
+                    SetCharacter(g_pAppManager->m_pClientExoApp->GetSWParty()->GetPlayerCharacter());
+                }
+            } else {
+                g_pAppManager->m_pClientExoApp->ChangeCharacterToNextLivingPartyMember(0, 0, 1);
+                SetCharacter(g_pAppManager->m_pClientExoApp->GetSWParty()->GetPlayerCharacter());
             }
-            SetCharacter(g_pAppManager->m_pClientExoApp->GetSWParty()->GetPlayerCharacter());
-        portraits:
             UpdatePortraits();
             break;
-
+        case INPUTEVENT_GUI_X:
+            m_pGuiManager->PlayGuiSound(GUISOUND_ENTERED_DEFAULT);
+            switch (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode) {
+            case 0:
+                if (DisplayPowers())
+                    g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode = 1;
+                else
+                    g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode = 2;
+                break;
+            case 1:
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode = 2;
+                break;
+            case 2:
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode = 0;
+                break;
+            }
+            UpdateView();
+            break;
+        case INPUTEVENT_GUI_SCROLL_DOWN:
+            m_lbDesc.HandleInputEvent(INPUTEVENT_GUI_DPAD_DOWN, 1);
+            break;
+        case INPUTEVENT_GUI_SCROLL_UP:
+            m_lbDesc.HandleInputEvent(INPUTEVENT_GUI_DPAD_UP, 1);
+            break;
+        case INPUTEVENT_GUI_B: case INPUTEVENT_GUI_START: case INPUTEVENT_GUI_BACK:
+        case INPUTEVENT_GUI:
+            if (g_pAppManager->m_pClientExoApp->GetInGameGui()->HideSWInGameGui(0) != 0)
+                g_pAppManager->m_pClientExoApp->SetInputClass(INPUTCLASS_GAME, 1);
+            break;
         case INPUTEVENT_GUI_DPAD_LEFT: case INPUTEVENT_GUI_DPAD_RIGHT: case INPUTEVENT_GUI_KEY_LEFT: case INPUTEVENT_GUI_KEY_RIGHT:
             if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode != 0)
                 m_pGuiManager->PlayGuiSound(GUISOUND_ENTERED_DEFAULT);
@@ -1216,39 +1246,6 @@ void CSWGuiInGameAbilities::HandleInputEvent(int type, int val)
             else if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode == 2)
                 OnEnterFeat(static_cast<unsigned short>(m_featChart.HandleInput(type)));
             break;
-
-        case INPUTEVENT_GUI_B: case INPUTEVENT_GUI_START: case INPUTEVENT_GUI_BACK:
-        case INPUTEVENT_GUI:
-            if (g_pAppManager->m_pClientExoApp->GetInGameGui()->HideSWInGameGui(0) != 0)
-                g_pAppManager->m_pClientExoApp->SetInputClass(INPUTCLASS_GAME, 1);
-            break;
-
-        case INPUTEVENT_GUI_X:
-            {
-                m_pGuiManager->PlayGuiSound(GUISOUND_ENTERED_DEFAULT);
-                unsigned char nMode =
-                    g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode;
-                if (nMode == 0) {
-                    if (DisplayPowers())
-                        g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode = 1;
-                    else
-                        g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode = 2;
-                } else if (nMode == 2) {
-                    g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode = 0;
-                } else if (nMode == 1) {
-                    g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nAbilitiesMode = 2;
-                }
-                UpdateView();
-            }
-            break;
-
-        case INPUTEVENT_GUI_SCROLL_UP:
-            m_lbDesc.HandleInputEvent(INPUTEVENT_GUI_DPAD_UP, 1);
-            break;
-        case INPUTEVENT_GUI_SCROLL_DOWN:
-            m_lbDesc.HandleInputEvent(INPUTEVENT_GUI_DPAD_DOWN, 1);
-            break;
-
         default:
             break;
         }
@@ -1585,7 +1582,8 @@ void CSWGuiInGameSkillEntry::Initialize(CSWGuiText& text, CSWGuiBorder& border,
     rowHilightParams.m_flags.nFillStyle = 2;
 #endif
 
-    SetExtent(CSWGuiExtent(0, 0, nWidth, static_cast<int>(GetResolutionTextScalar() * 42.0f)));
+    float fScale = GetResolutionTextScalar();
+    SetExtent(CSWGuiExtent(0, 0, nWidth, static_cast<int>(fScale * 42.0f)));
 #endif
 }
 

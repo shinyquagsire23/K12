@@ -123,7 +123,8 @@ void CSWGuiInGameJournal::Draw(float fDelta)
 
 void CSWGuiInGameJournal::MarkNewQuestsObserved()
 {
-    for (int64_t i = 0; i < m_aNewQuestRows.m_count; i++)
+    int i;
+    for (i = 0; i < m_aNewQuestRows.m_count; i++)
     {
         SJournalEntry* pEntry = GetQuestEntryAt(m_aNewQuestRows.m_pArray[i]);
         if (pEntry)
@@ -272,7 +273,6 @@ void CSWGuiInGameJournal::PopulateItemListBox()
 
         pRow = new CSWGuiJournalItemEntry;
         pRow->m_nEntryIndex = i;
-        pRow->m_bNewHilight = 0;
         pRow->Initialize(extent, pProtoRow);
         pRow->AddEvent(SWGUIEVENT_FOCUS, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
                                     &CSWGuiInGameJournal::OnControlEntered));

@@ -312,6 +312,7 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
     CExoString sPath;
     CExoString sFileName;
     CExoString sExtension;
+    struct stat st;
 
     sExtension = g_pExoBase->GetResourceExtension(nResType);
     if (sExtension == "" || a)
@@ -349,9 +350,9 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
         }
     }
 
-    DIR* pDir = NULL;
+    DIR* pDir K2_UNSET;
     std::vector<ObbEntry*>* pChildren = NULL;
-    int nChildren = 0;
+    size_t nChildren = 0;
 #ifdef K2_FIX_ENGINE_BUGS
     std::vector<ObbEntry*> aMerged;
 #endif
@@ -386,27 +387,29 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
             }
         }
 #endif
-        nChildren = static_cast<int>(pChildren->size());
+        nChildren = pChildren->size();
     }
 
     CExoArrayList<unsigned long long> aFileTimes;
     int i;
     int nChild = 0;
+    dirent* pEnt K2_UNSET;
     for (;;) {
-        std::string sName;
-        ObbEntry* pEntry K2_UNSET;
-        dirent* pEnt K2_UNSET;
+        ObbEntry* pEntry = NULL;
         if (bObb) {
-            if (nChild >= nChildren)
+            if (nChild >= static_cast<int>(nChildren))
                 break;
             pEntry = (*pChildren)[nChild++];
-            sName = pEntry->m_sName;
         } else {
             pEnt = readdir(pDir);
-            if (!pEnt) {
-                closedir(pDir);
+            if (!pEnt)
                 break;
-            }
+        }
+
+        std::string sName;
+        if (bObb) {
+            sName = pEntry->m_sName;
+        } else {
 #ifdef K2_FIX_ENGINE_BUGS
             sName = pEnt->d_name;
 #else
@@ -429,17 +432,17 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
                 && strcmp(sFileName.CStr(), ".") != 0
                 && strcmp(sFileName.CStr(), "..") != 0)
             {
-                if (b == 0) {
-                    pOut->AddUnique(sFileName);
-                } else {
+                if (b != 0) {
                     for (i = 0; i < pOut->m_count; i++) {
                         if (pOut->m_pArray[i].LowerCase() >= sLowerName)
                             break;
                     }
                     pOut->Insert(sFileName, i);
+                } else {
+                    pOut->AddUnique(sFileName);
                 }
             }
-        } else if (!(bObb ? pEntry->m_bDirectory != 0 : pEnt->d_type == DT_DIR)) {
+        } else if (!(bObb ? pEntry->m_bDirectory : pEnt->d_type == DT_DIR)) {
             if (b == 1) {
                 int nLower = 0;
                 int nUpper = pOut->m_count - 1;
@@ -466,7 +469,6 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
                     aFileTimes.Insert(pEntry->m_nTime, i);
                     pOut->Insert(sFileName, i);
                 } else {
-                    struct stat st;
                     int nStat;
                     if (bExists)
                         nStat = stat((sFullPath + "/" + sName).c_str(), &st);
@@ -491,6 +493,8 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
             }
         }
     }
+    if (!bObb)
+        closedir(pDir);
     return 1;
 }
 #else
@@ -510,6 +514,9 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
     WIN32_FIND_DATAA fd;
     void* hFind;
     int i;
+#if !defined(__arm__)  // ARCH SPLIT (audit later): 64-bit port hoists aFileTimes to function top; 32-bit ASL declares it after FindFirstFileA
+    CExoArrayList<FILETIME> aFileTimes;
+#endif
 
     sExtension = g_pExoBase->GetResourceExtension(nResType);
     if (sExtension == "" || a)
@@ -522,10 +529,15 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
         sPath.Format(const_cast<char*>("%s\\*.%s"), sPath.CStr(), sExtension.CStr());
 
     hFind = FindFirstFileA(sPath.CStr(), &fd);
+#if defined(__arm__)
+    CExoArrayList<FILETIME> aFileTimes;
+    if (hFind != INVALID_HANDLE_VALUE)
+    {
+#else
     if (hFind == INVALID_HANDLE_VALUE)
         return 0;
+#endif
 
-    CExoArrayList<FILETIME> aFileTimes;
     unsigned int dwErr = 0;
     while (dwErr != ERROR_NO_MORE_FILES)
     {
@@ -541,11 +553,7 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
                     && strcmp(sFileName.CStr(), ".") != 0
                     && strcmp(sFileName.CStr(), "..") != 0)
                 {
-                    if (b == 0)
-                    {
-                        pOut->Add(sFileName);
-                    }
-                    else
+                    if (b != 0)
                     {
                         for (i = 0; i < pOut->m_count; i++)
                         {
@@ -553,6 +561,10 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
                                 break;
                         }
                         pOut->Insert(sFileName, i);
+                    }
+                    else
+                    {
+                        pOut->Add(sFileName);
                     }
                 }
             }
@@ -562,19 +574,19 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
                 {
                     int nLower = 0;
                     int nUpper = pOut->m_count - 1;
-                    int nMid = nUpper / 2;
+                    i = (pOut->m_count - 1) / 2;
                     while (nLower < nUpper)
                     {
-                        if (pOut->m_pArray[nMid].LowerCase() < sLowerName)
-                            nLower = nMid + 1;
+                        if ((*pOut)[i].LowerCase() < sLowerName)
+                            nLower = i + 1;
                         else
-                            nUpper = nMid;
-                        nMid = (nLower + nUpper) / 2;
+                            nUpper = i;
+                        i = (nLower + nUpper) / 2;
                     }
-                    if (nUpper >= 0 && pOut->m_pArray[nMid].LowerCase() < sLowerName)
-                        pOut->Insert(sFileName, nMid + 1);
+                    if (nUpper >= 0 && (*pOut)[i].LowerCase() < sLowerName)
+                        pOut->Insert(sFileName, i + 1);
                     else
-                        pOut->Insert(sFileName, nMid);
+                        pOut->Insert(sFileName, i);
                 }
                 else if (b == 2)
                 {
@@ -598,6 +610,11 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
     }
     FindClose(hFind);
     return 1;
+#if defined(__arm__)
+    }
+
+    return 0;
+#endif
 }
 #endif
 
@@ -965,6 +982,7 @@ void CExoBaseInternal::SpawnExternalApplication(const CExoString& sPath,
 {
     STARTUPINFOA si = {};
     PROCESS_INFORMATION pi;
+    memset(&si, 0, sizeof(pi));  // sic: pi's size, and si is already zero
 
 
     int bLaunched = CreateProcessA(sPath.CStr(), sArgs.CStr(), 0, 0, 0, 0, 0,
@@ -986,14 +1004,17 @@ int CExoBaseInternal::WcsToMbs(char* dst, const K2WChar* src, uint64_t n)
     uint64_t nLen = wcslen(src);
 #if KOTOR1
     uint64_t nLimit = (nLen > n) ? n : nLen;
-#else
-    uint64_t nLimit = (nLen < n) ? nLen : n;
-#endif
     if (nLimit == 0)
         return 1;
 
     int nOut = 0;
     for (uint64_t i = 0; i < nLimit; i++)
+#else  // no empty-string guard; the counter is declared ahead of the output index
+    uint64_t nLimit = (nLen < n) ? nLen : n;
+    uint64_t i;
+    int nOut = 0;
+    for (i = 0; i < nLimit; i++)
+#endif
     {
         int nChar = wctomb(dst + nOut, src[i]);
         if (nChar == -1 || static_cast<uint64_t>(src[i] - 1) <= 30)

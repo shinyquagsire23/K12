@@ -15,7 +15,7 @@
 #include "port/k1obb.h"
 #endif
 
-CloudSynchStatus g_CloudSynchStatus = CloudSynchStatus_Idle;
+volatile CloudSynchStatus g_CloudSynchStatus = CloudSynchStatus_Idle;
 SDL_mutex* g_UI_mutex;
 SDL_cond* g_UI_cond;
 #if KOTOR1
@@ -32,7 +32,7 @@ volatile bool g_HasTouchScreen;
 bool g_TouchScreenStatusChecked;
 #if !KOTOR1
 volatile bool g_GooglePlay;
-bool g_cloudSaveChanged;
+volatile bool g_cloudSaveChanged;
 #endif
 
 const char* GetLocalizedCustomString(int nIndex);
@@ -469,14 +469,14 @@ void OutputDebugPrint(const char* pszFmt, ...)
 }
 
 
-extern bool g_bIsInBackground;
+extern volatile bool g_bIsInBackground;
 #if !KOTOR1
-bool g_bIsInBackground;
+volatile bool g_bIsInBackground;
 #endif
 extern bool g_facebookLoggedIn;
 bool g_facebookLoggedIn;
 extern volatile bool g_GooglePlay;
-extern bool g_cloudSaveChanged;
+extern volatile bool g_cloudSaveChanged;
 std::string gVendorId = "";
 
 #if KOTOR1
@@ -704,21 +704,6 @@ extern "C" void Java_com_aspyr_base_ASPYR_nativeCloudSynchRemoveTempFolder(JNIEn
     SDL_UnlockMutex(g_UI_mutex);
 
     env->ReleaseStringUTFChars(strFolder, pszFolder);
-}
-
-static std::string s_mainObbFileName;
-static std::string s_patchObbFileName;
-
-extern "C" void Java_com_aspyr_base_ASPYR_mainObbFileName(JNIEnv* env, jobject, jstring strObbName)
-{
-    const char* pszName = env->GetStringUTFChars(strObbName, 0);
-    s_mainObbFileName.assign(pszName);
-}
-
-extern "C" void Java_com_aspyr_base_ASPYR_patchObbFileName(JNIEnv* env, jobject, jstring strObbName)
-{
-    const char* pszName = env->GetStringUTFChars(strObbName, 0);
-    s_patchObbFileName.assign(pszName);
 }
 
 #if KOTOR1

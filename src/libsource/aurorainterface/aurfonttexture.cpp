@@ -59,11 +59,13 @@ int CAuroraFontTexture::GetFontTextureDataSize() {
 }
 
 int CAuroraFontTexture::Load() {
+    unsigned int nWidth, nHeight;
+    unsigned char nBitsPerPixel;
+    CResHelperInfo* pInfo;
+
     if (m_pRes->Demand() == 0)
         return 0;
 
-    unsigned int nWidth, nHeight;
-    unsigned char nBitsPerPixel;
     m_pRes->GetTGAAttrib(&nWidth, &nHeight, &nBitsPerPixel);
 
     // Only 24- and 32-bit font bitmaps.
@@ -77,7 +79,7 @@ int CAuroraFontTexture::Load() {
         return 0;
     }
 
-    CResHelperInfo* pInfo = reinterpret_cast<CResHelperInfo*>(static_cast<char*>(m_pRes->GetFNTHeaderPtr())
+    pInfo = reinterpret_cast<CResHelperInfo*>(static_cast<char*>(m_pRes->GetFNTHeaderPtr())
                                               + *static_cast<int*>(m_pRes->GetFNTHeaderPtr()) * FNT_GLYPH_SIZE
                                               + FNT_HEADER_SIZE);
 #if KOTOR1

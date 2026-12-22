@@ -364,9 +364,11 @@ void CExoStringList::AddSorted(CExoString* pString)
         nMid += nStep;
     }
 
-    if (bDone)
-        return;
-    if (nCmp > 0)
-        nMid++;
-    Introduce(pString, nMid);
+    if (!bDone)
+    {
+        if (nCmp <= 0)
+            Introduce(pString, nMid);
+        else
+            Introduce(pString, nMid + 1);
+    }
 }

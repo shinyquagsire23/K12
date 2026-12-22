@@ -207,20 +207,20 @@ int CSWCMessage::SendPlayerToServer_LevelUp(CSWCLevelUpStats* pCopy, CSWCLevelUp
     }
 
     unsigned int nMask = 0;
-    unsigned int i;
+    unsigned char i;
     for (i = 0; i < g_pRules->m_nNumSkills; i++)
-        if (pReal->m_pSkillRanksBase[i] != pCopy->m_pSkillRanksBase[i])
+        if (pReal->GetSkillRankBase(i) != pCopy->GetSkillRankBase(i))
             nMask |= 1 << i;
 
     WriteDWORD(nMask, 32);
 
     for (i = 0; i < g_pRules->m_nNumSkills; i++)
         if (nMask & (1 << i))
-            WriteCHAR(pReal->m_pSkillRanksBase[i] - pCopy->m_pSkillRanksBase[i], 8);
+            WriteCHAR(pReal->GetSkillRankBase(i) - pCopy->GetSkillRankBase(i), 8);
 
     WriteWORD(pReal->m_nSkillPointsRemaining, 16);
 
-    WriteBYTE(static_cast<unsigned char>(pReal->m_lstFeats.m_count) - static_cast<unsigned char>(pCopy->m_lstFeats.m_count), 8);
+    WriteBYTE(pReal->GetNumFeats() - pCopy->GetNumFeats(), 8);
 
     for (unsigned short i = 0; i < pReal->GetNumFeats(); i++) {
         unsigned short nFeat = pReal->GetFeat(i);
@@ -228,10 +228,10 @@ int CSWCMessage::SendPlayerToServer_LevelUp(CSWCLevelUpStats* pCopy, CSWCLevelUp
             WriteWORD(nFeat, 16);
     }
 
+    unsigned char nClassPos = pReal->m_nNumClasses - 1;
     {
     CExoArrayList<uint32_l_t> lstAdd;
     CExoArrayList<uint32_l_t> lstRemove;
-    unsigned char nClassPos = pReal->m_nNumClasses - 1;
 
     unsigned char i;
     for (i = 0; i < pReal->GetNumberKnownSpells(nClassPos, 0); i++) {
@@ -239,7 +239,7 @@ int CSWCMessage::SendPlayerToServer_LevelUp(CSWCLevelUpStats* pCopy, CSWCLevelUp
         int bFound = 0;
         unsigned char j;
         for (j = 0; !bFound && j < pCopy->GetNumberKnownSpells(nClassPos, 0); j++) {
-            if (pCopy->GetKnownSpell(nClassPos, 0, j) == nSpell) {
+            if (nSpell == pCopy->GetKnownSpell(nClassPos, 0, j)) {
                 bFound = 1;
             }
         }
@@ -251,7 +251,7 @@ int CSWCMessage::SendPlayerToServer_LevelUp(CSWCLevelUpStats* pCopy, CSWCLevelUp
         int nSpell = pCopy->GetKnownSpell(nClassPos, 0, i);
         int bFound = 0;
         for (unsigned char j = 0; !bFound && j < pReal->GetNumberKnownSpells(nClassPos, 0); j++) {
-            if (pReal->GetKnownSpell(nClassPos, 0, j) == nSpell) {
+            if (nSpell == pReal->GetKnownSpell(nClassPos, 0, j)) {
                 bFound = 1;
             }
         }
@@ -2085,12 +2085,18 @@ static int sprintf_s(char* buf, uint64_t n, const char* fmt, ...) {
 // is an optional offset from the player, added to the player's position after the direction part is
 // normalized.
 char* spawnitem(char* sArgs) {
-    CSWCCreature* pCreature;
-    CSWCArea* pArea;
-    CSWCMessage* pMessage;
-    if ((pCreature = g_pAppManager->m_pClientExoApp->GetPlayerCreature()) == nullptr
-        || (pArea = pCreature->m_pArea) == nullptr
-        || (pMessage = g_pAppManager->m_pClientExoApp->GetSWCMessage()) == nullptr) {
+    CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
+    if (!pCreature) {
+        sprintf_s(szResult, sizeof(szResult), "Failure");
+        return szResult;
+    }
+    CSWCArea* pArea = pCreature->m_pArea;
+    if (!pArea) {
+        sprintf_s(szResult, sizeof(szResult), "Failure");
+        return szResult;
+    }
+    CSWCMessage* pMessage = g_pAppManager->m_pClientExoApp->GetSWCMessage();
+    if (!pMessage) {
         sprintf_s(szResult, sizeof(szResult), "Failure");
         return szResult;
     }
@@ -2133,12 +2139,18 @@ char* spawnitem(char* sArgs) {
 // `spawnweapon <resref> [<a> <b> <c>]`: the same body as spawnitem, except the three trailing
 // numbers are parsed with atoi rather than atof and become the item's three byte counts.
 char* spawnweapon(char* sArgs) {
-    CSWCCreature* pCreature;
-    CSWCArea* pArea;
-    CSWCMessage* pMessage;
-    if ((pCreature = g_pAppManager->m_pClientExoApp->GetPlayerCreature()) == nullptr
-        || (pArea = pCreature->m_pArea) == nullptr
-        || (pMessage = g_pAppManager->m_pClientExoApp->GetSWCMessage()) == nullptr) {
+    CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
+    if (!pCreature) {
+        sprintf_s(szResult, sizeof(szResult), "Failure");
+        return szResult;
+    }
+    CSWCArea* pArea = pCreature->m_pArea;
+    if (!pArea) {
+        sprintf_s(szResult, sizeof(szResult), "Failure");
+        return szResult;
+    }
+    CSWCMessage* pMessage = g_pAppManager->m_pClientExoApp->GetSWCMessage();
+    if (!pMessage) {
         sprintf_s(szResult, sizeof(szResult), "Failure");
         return szResult;
     }
@@ -2157,23 +2169,23 @@ char* spawnweapon(char* sArgs) {
     Vector vOrientation = g_pAppManager->m_pClientExoApp->GetPlayerCreature()->m_orientation;
     Vector vPos = vStart + normalize(vOrientation);
 
-    int nA = 0;
-    int nB = 0;
-    int nC = 0;
+    unsigned char nA = 0;
+    unsigned char nB = 0;
+    unsigned char nC = 0;
     char* pSpace2 = strchr(sArgs, ' ');
     if (pSpace2) {
         *pSpace2++ = '\0';
-        nA = atoi(sArgs);
+        nA = static_cast<unsigned char>(atoi(sArgs));
         char* pSpace3 = strchr(pSpace2, ' ');
         if (pSpace3) {
             *pSpace3++ = '\0';
-            nB = atoi(pSpace2);
-            nC = atoi(pSpace3);
+            nB = static_cast<unsigned char>(atoi(pSpace2));
+            nC = static_cast<unsigned char>(atoi(pSpace3));
         }
     }
 
     pMessage->SendPlayerToServerItem_Add(pArea->m_objectId, vPos, CResRef(szTemplate),
-                                         static_cast<unsigned char>(nA), static_cast<unsigned char>(nB), static_cast<unsigned char>(nC));
+                                         nA, nB, nC);
     sprintf_s(szResult, sizeof(szResult), "Success");
     return szResult;
 }
@@ -2381,8 +2393,10 @@ char* verifyallcreatures(char* sArgs) {
                 if (pCreature->GetAnimationBase()->m_creatureType == 1) {
                     continue;
                 }
-                if ((nAnim | 2) == CSWCAnimBase::CLIENT_ANIMATION_STAND_UP) {
-                    continue;
+                switch (nAnim) {
+                    case CSWCAnimBase::CLIENT_ANIMATION_SIT_DOWN:
+                    case CSWCAnimBase::CLIENT_ANIMATION_STAND_UP:
+                        continue;
                 }
             }
             if (pCreature->GetAnimationBase()
@@ -2587,9 +2601,10 @@ char* setvideomode(char* sArgs) {
     int nHeight = 600;
     int nBpp = 32;
     int nRefresh = 60;
+    PortDevMode devMode;
     static_cast<void>(sscanf(sArgs, "%i %i %i %i", &nWidth, &nHeight, &nBpp, &nRefresh));
 
-    PortDevMode devMode = PortDevMode();
+    memset(&devMode, 0, sizeof(devMode));
     devMode.m_size = DEVMODE_SIZE;
 
     unsigned int nMode = 0;
@@ -2607,9 +2622,9 @@ char* setvideomode(char* sArgs) {
             g_pAppManager->m_pClientExoApp->SetVideoMode(nMode);
             return const_cast<char*>("Success");
         }
-        ++nMode;
         __builtin_memset(&devMode, 0, sizeof(devMode));
         devMode.m_size = DEVMODE_SIZE;
+        nMode++;
     }
     return const_cast<char*>("Failure");
 }
@@ -2713,10 +2728,11 @@ char* giveforcepowers(char* sArgs) {
     CExoIni ini;
     CExoString sValue;
     CExoString sKey;
+    int i;
     int bAny = 0;
     CSWSCreature* pCreature = g_pAppManager->m_pServerExoApp->GetPlayerCreature();
 
-    for (int i = 1; i < 1000; i++) {
+    for (i = 1; i < 1000; i++) {
         int nSpell;
         sKey.Format(const_cast<char*>("power%d"), i);
 #if KOTOR1

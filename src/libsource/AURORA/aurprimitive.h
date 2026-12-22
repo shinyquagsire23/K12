@@ -7,6 +7,7 @@ class VertexPrimitive;
 
 struct Vector;
 class MdlNode;
+class MdlNodeTriMesh;
 class VertexPrimitiveFlat;
 class VertexPrimitiveSkinned;
 class VertexPrimitiveAnim;
@@ -34,7 +35,7 @@ public:
     virtual unsigned char* ReconnectArraysVAR(unsigned char*) = 0;
     virtual void Rebuild();
 
-    MdlNode* m_pNode;
+    MdlNodeTriMesh* m_pNode;
     Part* m_pPart;
     int m_nArrayCount;
     int m_bStaticArrays;

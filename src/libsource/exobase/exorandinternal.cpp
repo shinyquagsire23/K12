@@ -175,6 +175,8 @@ void CExoRandInternal::SignalEvent(unsigned int nEvent)
 // divisor, so callers must not pass zero.
 CExoString CExoRandInternal::GetString(unsigned short nID)
 {
+    unsigned short i;
+    unsigned short k;
     unsigned short nBlocks = BUFFER_SIZE / nID;
     unsigned short nRem = static_cast<unsigned short>(BUFFER_SIZE % nID);
 
@@ -189,20 +191,19 @@ CExoString CExoRandInternal::GetString(unsigned short nID)
     memcpy(pBuf, m_pEntropyRing, nID);  // idiom-exempt: nID is the caller's byte count, not an object size
 #endif
 
-    int i;
     for (i = 1; i < nBlocks; i++)
     {
-        for (int k = 0; k < nID; k++)
-            pBuf[k] ^= m_pEntropyRing[k + i * nID];
+        for (k = 0; k < nID; k++)
+            pBuf[k] = pBuf[k] ^ m_pEntropyRing[i * nID + k];
     }
 
     K2_ASSUME(nRem < nID);   // a remainder of division by nID
-    if (nRem > 0) {
-        for (int k = 0; k < nRem; k++)
-            pBuf[k] ^= m_pEntropyRing[nBlocks * nID + k];
+    if (nRem) {
+        for (k = 0; k < nRem; k++)
+            pBuf[k] = pBuf[k] ^ m_pEntropyRing[nBlocks * nID + k];
     }
 
-    for (int i = 0; !(i >= nID); i++)
+    for (i = 0; i < nID; i++)
     {
         if (pBuf[i] == 0)
             pBuf[i] = static_cast<char>(static_cast<unsigned int>(Rand()) % 250 + 1);

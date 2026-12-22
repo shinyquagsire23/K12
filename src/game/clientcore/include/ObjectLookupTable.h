@@ -16,13 +16,13 @@ public:
     unsigned long long GetIDFromIndex(unsigned int nIndex);
     // -1 when the id is not in the ring.
     int  GetIndexFromID(unsigned long long nID);
-    void Touch(unsigned int nIndex);
-    void* GetUpdate(void* pUnused, unsigned int* pnSize);
+    void Touch(uint32_l_t nIndex);
+    void GetUpdate(void* pUnused, uint32_l_t* pnSize);
     void Update(void* pBuffer, unsigned int nSize);
 
     unsigned long long* m_paIDs;
-    unsigned int m_nCursorA;
-    unsigned int m_nCursorB;
+    uint32_l_t m_nCursorA;
+    uint32_l_t m_nCursorB;
     int m_nReserved1;
 };
 

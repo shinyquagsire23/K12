@@ -242,6 +242,14 @@ public:
     unsigned short m_nArmorCheckPenalty;
     CResRef m_portrait;
     short m_nAlignment;
+    void SetGoodEvilAlignment(short nAlignment) {
+        int nValue = nAlignment;
+        if (nValue < 0)
+            nValue = 0;
+        if (nValue > 100)
+            nValue = 100;
+        m_nAlignment = static_cast<short>(nValue);
+    }
 #if KOTOR1  // K1 has no "BaseCNPCAlignment" field.
     unsigned char _pad1ec[0x1ee - 0x1ec];
 #else
@@ -281,6 +289,7 @@ public:
     void    SetPortrait(CResRef cPortrait) { m_portrait = cPortrait; }
     CResRef GetPortrait() { return m_portrait; }
     CResRef GetConversation() { return m_conversation; }
+    CSWSCreature* GetCreature() { return m_pOwner; }
 
     unsigned char GetPotentialLevel();
     unsigned char GetEffectiveCRForPotentialLevel();

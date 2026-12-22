@@ -28,7 +28,6 @@ const unsigned char CSWClass::CCLASS_SITHASSASSIN = 16;
 
 // Seeds the row's defaults. K2 fills the attack-bonus and spell-gain tables with '0', then clears
 // the spell-gain table again with the saving-throw tables.
-// EFFECTIVE (K2 armv7): the armor/spells-known pointer pair's strd issues last, after the third store in the orig.
 CSWClass::CSWClass()
 {
     m_nNameStrRef = STRREF_NONE;
@@ -58,7 +57,9 @@ CSWClass::CSWClass()
     memset(m_aSpellGainMinLevel, 0, sizeof(m_aSpellGainMinLevel));
     memset(m_aSpellGain, 0, sizeof(m_aSpellGain));
     m_paClassSkills = 0;
+    m_paSpellsKnownPerLevel = 0;
     m_paRecommendedSpells = 0;
+    m_pArmorBonusTable = 0;
     m_nHitDie = 0;
     m_nNumClassSkills = 0;
     m_bPlayerClass = 0;
@@ -68,8 +69,6 @@ CSWClass::CSWClass()
     m_nPrimaryAbility = 0;
     m_alignRestrict = 0;
     m_nAlignRestrictType = 0;
-    m_pArmorBonusTable = 0;
-    m_paSpellsKnownPerLevel = 0;
 }
 
 // Per-level bonus tables, 1-based class level 1..60; 0 means out of range.
@@ -439,11 +438,12 @@ void CSWClass::LoadFeatsTable(const CExoString& sTable, CSWRules* pRules)
         // fill it on success.
 #if KOTOR1
         // K1 names the source slot's feat before the resolution test.
-        m_paGrantedFeats[i].m_nFeatList = 0;
-        m_paGrantedFeats[i].m_nLevel = 0;
         m_paGrantedFeats[i].m_nFeat = 0;
-        m_paGrantedFeats[nEntry].m_nFeatList = 0;
+        m_paGrantedFeats[i].m_nLevel = 0;
+        m_paGrantedFeats[i].m_nFeatList = 0;
+        m_paGrantedFeats[nEntry].m_nFeat = 0;
         m_paGrantedFeats[nEntry].m_nLevel = 0;
+        m_paGrantedFeats[nEntry].m_nFeatList = 0;
         m_paGrantedFeats[nEntry].m_nFeat = i;
 #else
         m_paGrantedFeats[i].m_nFeat = 0;
@@ -588,11 +588,13 @@ void CSWClass::LoadSpellGainTable(const CExoString& sTable)
 #endif
         p2DAJedi->GetINTEntry(i, CExoString("NumSpellLevels"), &nValue);
         m_aSpellGainMinLevel[i] = static_cast<unsigned char>(nValue);
-        for (j = 0; j < m_aSpellGainMinLevel[i]; j++) {
-            if (p2DAGain->GetINTEntry(i, sTable, &nValue))
-                m_aSpellGain[i] = static_cast<unsigned char>(nValue);
-            else
-                m_aSpellGain[i] = static_cast<unsigned char>(-1);
+        if (m_aSpellGainMinLevel[i]) {
+            for (j = 0; j < m_aSpellGainMinLevel[i]; j++) {
+                if (p2DAGain->GetINTEntry(i, sTable, &nValue))
+                    m_aSpellGain[i] = static_cast<unsigned char>(nValue);
+                else
+                    m_aSpellGain[i] = static_cast<unsigned char>(-1);
+            }
         }
     }
 

@@ -232,15 +232,15 @@ unsigned char CGameObjectArray::AddInternalObject(unsigned long long& id, CGameO
 
 unsigned char CGameObjectArray::AddCharacterObjectAtPos(unsigned long long id, CGameObject* pObject)
 {
-    if (__builtin_expect(pObject == 0, 0))
+    if (pObject == 0)
         return 4;
-    if (__builtin_expect((static_cast<unsigned int>(id) & OBJECT_INVALID) != 0, 0))
-        return 1;
-    unsigned int nId = static_cast<unsigned int>(id) & ID_VALUE_MASK;
-    if (__builtin_expect(nId < OBJECT_INVALID + 1, 0))
-        return 1;
     unsigned int list = static_cast<unsigned int>(id >> 31) & 1;
     unsigned long long idx = (list << 12) + (id & BUCKET_MASK);
+    unsigned int nId = static_cast<unsigned int>(id) & ID_VALUE_MASK;
+    if ((nId & OBJECT_INVALID) != 0)
+        return 1;
+    if (nId < OBJECT_INVALID + 1 || nId > ID_VALUE_MASK)
+        return 1;
     if (m_nNextCharacterObjectId[list] >= nId)
         m_nNextCharacterObjectId[list] = nId - 1;
 
@@ -284,8 +284,7 @@ unsigned char CGameObjectArray::AddExternalObject(unsigned long long& id, CGameO
     K2_UNUSED(bChar);
     if (pObject == 0)
         return 4;
-    unsigned long long origId = id;
-    unsigned int nId = static_cast<unsigned int>(origId) & ID_VALUE_MASK;
+    unsigned int nId = static_cast<unsigned int>(id) & ID_VALUE_MASK;
     unsigned int nBucket = (nId & BUCKET_MASK) + BUCKETS_PER_LIST;
     if (nId & OBJECT_INVALID)
     {
@@ -304,7 +303,7 @@ unsigned char CGameObjectArray::AddExternalObject(unsigned long long& id, CGameO
             m_nNextObjectId[1] = nId + 1;
     }
 
-    CGameObjectArrayNode* pNode = static_cast<CGameObjectArrayNode*>(::operator new(sizeof(CGameObjectArrayNode)));
+    CGameObjectArrayNode* pNode = new CGameObjectArrayNode;
     pNode->m_id = nId;
     pNode->m_pObject = pObject;
     pNode->m_pNext = 0;
@@ -339,7 +338,7 @@ unsigned char CGameObjectArray::AddExternalObject(unsigned long long& id, CGameO
             pPrev->m_pNext = pNode;
         }
     }
-    id = origId | ID_LIST_BIT;
+    id |= ID_LIST_BIT;
     return 0;
 }
 

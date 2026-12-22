@@ -11,6 +11,7 @@
 #include "Quaternion.h"
 
 #include "exoresman.h"
+#include "gameobjectarray.h"
 #if KOTOR1
 #include "alignedptr.h"
 template <class T> using CAlignedArray = CAlignedPtr<T>;
@@ -43,6 +44,25 @@ struct CWalkHitInfo {
     Vector             m_triNormalLocal;
     unsigned long long m_hitObjectId;
     int                m_hitSubType;
+
+    CWalkHitInfo()
+    {
+        m_hitType = 0;
+        m_hitSubType = 0;
+        m_hitObjectId = OBJECT_INVALID;
+    }
+
+    void SetHitInfo(int nFailureReason, const Vector& vHitPosition, const Vector& vNormal, const Vector& vVertex1,
+                    const Vector& vVertex2, int nIntersectionType, const Vector& vDirection)
+    {
+        m_hitType = nFailureReason;
+        m_hitPosition = vHitPosition;
+        m_hitNormal = vNormal;
+        m_hitPointA = vVertex1;
+        m_hitPointB = vVertex2;
+        m_hitSubType = nIntersectionType;
+        m_triNormalLocal = vDirection;
+    }
 };
 
 #include "resBWM.h"

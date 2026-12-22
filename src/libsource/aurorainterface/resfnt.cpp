@@ -56,7 +56,6 @@ int CResFNT::OnResourceFreed()
 // far end of the TGA payload.
 //
 // Every ByteSwap re-reads its member rather than using a cached local.
-// EFFECTIVE (arm64): the inlined ReadColorMappedRLETGA loop takes w8 / w9 the other way round.
 int CResFNT::OnResourceServiced()
 {
     if (m_pFileData == 0)
@@ -80,6 +79,7 @@ int CResFNT::OnResourceServiced()
     m_pTGAColorMap = static_cast<unsigned char*>(m_pFileData) + nIDLength + TGA_HEADER_SIZE;
     unsigned int nColorMapLength = *reinterpret_cast<const unsigned short*>(&h->aColorMapSpec[2]);  // raw-offset: TGA file header
 
+    int bResult;
     switch (h->nImageType) {
     default:
         m_pTGAColorMap = 0;
@@ -92,6 +92,7 @@ int CResFNT::OnResourceServiced()
             m_bColorMapped = 1;
             m_pTGAData = static_cast<unsigned char*>(m_pTGAColorMap) + nColorMapSize;
             m_pFNTHeader = static_cast<unsigned char*>(m_pTGAData) + m_tgaSize;
+            bResult = 1;
         }
         break;
     case 2:
@@ -100,6 +101,7 @@ int CResFNT::OnResourceServiced()
             unsigned int nColorMapSize = (h->aColorMapSpec[4] >> 3) * nColorMapLength;
             m_pTGAData = static_cast<unsigned char*>(m_pTGAColorMap) + nColorMapSize;
             m_pFNTHeader = static_cast<unsigned char*>(m_pTGAData) + m_tgaSize;
+            bResult = 1;
         }
         break;
     case 9:
@@ -112,7 +114,7 @@ int CResFNT::OnResourceServiced()
         m_bColorMapped = 1;
         m_bCompressed = 1;
         m_pFNTHeader = static_cast<unsigned char*>(m_pTGAData) + m_nTGABlobSize;
-        ReadColorMappedRLETGA();
+        bResult = ReadColorMappedRLETGA();
         break;
     case 10:
         {
@@ -123,11 +125,12 @@ int CResFNT::OnResourceServiced()
         }
         m_bCompressed = 1;
         m_pFNTHeader = static_cast<unsigned char*>(m_pTGAData) + m_nTGABlobSize;
-        if (!ReadUnmappedRLETGA()) {
-            OnResourceFreed();
-            return 0;
-        }
+        bResult = ReadUnmappedRLETGA();
         break;
+    }
+    if (bResult == 0) {
+        OnResourceFreed();
+        return 0;
     }
 
     // The FNT blob's own header is endian-round-tripped in place -- one int then five floats.
@@ -159,6 +162,8 @@ int CResFNT::ReadColorMappedRLETGA()
     uint64_t size = m_fntSize;
 #endif
     m_pTGAData = new unsigned char[size];
+    if (m_pTGAData == 0)
+        return 0;
     unsigned int dstPos = 0;
     unsigned int srcPos = 0;
     while (dstPos < m_tgaSize) {
@@ -190,55 +195,10 @@ int CResFNT::ReadUnmappedRLETGA()
     unsigned char* src = static_cast<unsigned char*>(m_pTGAData);
     m_pTGAData = new unsigned char[size];
     HeaderTGA* h = static_cast<HeaderTGA*>(m_pTGAHeader);
+    unsigned int srcPos = 0;
+    unsigned int dstPos = 0;
 
-    if (h->nBitsPerPixel != 24) {
-        if (h->nBitsPerPixel == 32) {
-            unsigned int dstPos = 0;
-            unsigned int srcPos = 0;
-            while (dstPos < m_tgaSize) {
-                // The control byte's own position is kept here, unlike the 24-bit arm which steps
-                // past it: the pixel bytes are at ctrl+1..+4, a run packet is 5 bytes and a
-                // literal is 1 + 4*count.
-                unsigned char ctrl = src[srcPos];
-                unsigned int newPos = dstPos + 4 * ((ctrl & RLE_COUNT_MASK) + 1);
-    #ifdef K2_FIX_ENGINE_BUGS
-                if (newPos > m_tgaSize)   // a final packet longer than the image
-                    newPos = m_tgaSize;
-    #endif
-                if (ctrl & RLE_RUN_FLAG) {
-                    while (dstPos < newPos) {
-    #ifdef K2_FIX_ENGINE_BUGS
-                        K2_ASSUME(dstPos + 3 < size);   // dstPos and the clamped newPos are whole pixels
-    #endif
-                        static_cast<unsigned char*>(m_pTGAData)[dstPos] = src[srcPos + 1];
-                        static_cast<unsigned char*>(m_pTGAData)[dstPos + 1] = src[srcPos + 2];
-                        static_cast<unsigned char*>(m_pTGAData)[dstPos + 2] = src[srcPos + 3];
-                        static_cast<unsigned char*>(m_pTGAData)[dstPos + 3] = src[srcPos + 4];
-                        dstPos += 4;
-                    }
-                    srcPos += 5;
-                } else {
-                    unsigned int nIdx = 0;
-                    while (dstPos + nIdx < newPos) {
-    #ifdef K2_FIX_ENGINE_BUGS
-                        K2_ASSUME(dstPos + nIdx + 3 < size);   // dstPos, nIdx and the clamped newPos are whole pixels
-    #endif
-                        static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx] = src[srcPos + nIdx + 1];
-                        static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx + 1] = src[srcPos + nIdx + 2];
-                        static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx + 2] = src[srcPos + nIdx + 3];
-                        static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx + 3] = src[srcPos + nIdx + 4];
-                        nIdx += 4;
-                    }
-                    dstPos += nIdx;
-                    srcPos += nIdx + 1;
-                }
-            }
-        } else {
-            return 0;
-        }
-    } else {
-        unsigned int dstPos = 0;
-        unsigned int srcPos = 0;
+    if (h->nBitsPerPixel == 24) {
         while (dstPos < m_tgaSize) {
             unsigned char ctrl = src[srcPos++];
             unsigned int newPos = dstPos + 3 * ((ctrl & RLE_COUNT_MASK) + 1);
@@ -262,14 +222,46 @@ int CResFNT::ReadUnmappedRLETGA()
 #ifdef K2_FIX_ENGINE_BUGS
                     K2_ASSUME(dstPos + 2 < size);   // dstPos and the clamped newPos are whole pixels
 #endif
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos] = src[srcPos];
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos + 1] = src[srcPos + 1];
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos + 2] = src[srcPos + 2];
-                    dstPos += 3;
-                    srcPos += 3;
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos++] = src[srcPos++];
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos++] = src[srcPos++];
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos++] = src[srcPos++];
                 }
             }
         }
+    } else if (h->nBitsPerPixel == 32) {
+        while (dstPos < m_tgaSize) {
+            unsigned char ctrl = src[srcPos++];
+            unsigned int newPos = dstPos + 4 * ((ctrl & RLE_COUNT_MASK) + 1);
+#ifdef K2_FIX_ENGINE_BUGS
+            if (newPos > m_tgaSize)   // a final packet longer than the image
+                newPos = m_tgaSize;
+#endif
+            if (ctrl & RLE_RUN_FLAG) {
+                while (dstPos < newPos) {
+#ifdef K2_FIX_ENGINE_BUGS
+                    K2_ASSUME(dstPos + 3 < size);   // dstPos and the clamped newPos are whole pixels
+#endif
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos] = src[srcPos];
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos + 1] = src[srcPos + 1];
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos + 2] = src[srcPos + 2];
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos + 3] = src[srcPos + 3];
+                    dstPos += 4;
+                }
+                srcPos += 4;
+            } else {
+                while (dstPos < newPos) {
+#ifdef K2_FIX_ENGINE_BUGS
+                    K2_ASSUME(dstPos + 3 < size);   // dstPos and the clamped newPos are whole pixels
+#endif
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos++] = src[srcPos++];
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos++] = src[srcPos++];
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos++] = src[srcPos++];
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos++] = src[srcPos++];
+                }
+            }
+        }
+    } else {
+        return 0;
     }
 
     m_bTGADataOwned = 1;

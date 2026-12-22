@@ -52,10 +52,10 @@ CSWGuiCustomPanel::CSWGuiCustomPanel(CSWGuiManager* pGuiManager, CSWCCreature* p
     {
         s.Format(const_cast<char*>("LBL_%d"), i + 1);
         InitControl(m_aHilights[i], s, 1, 1, 0, 0, 0);
-        m_aHilights[i].m_hilightBorder.m_params.SetPulsingAlpha(1, 0, 1);
+        m_aHilights[i].GetHilightParams().SetPulsingAlpha(1, 0, 1);
 #if !KOTOR1
-        m_aHilights[i].m_border.m_params.m_flags.nFillStyle = 2;
-        m_aHilights[i].m_hilightBorder.m_params.m_flags.nFillStyle = 2;
+        m_aHilights[i].GetBorderParams().m_flags.nFillStyle = 2;
+        m_aHilights[i].GetHilightParams().m_flags.nFillStyle = 2;
 #endif
 
         s.Format(const_cast<char*>("BTN_STEPNAME%d"), i + 1);
@@ -152,7 +152,7 @@ void CSWGuiCustomPanel::SetState(int nState)
             m_aLabels[i].SetEnabled(1);
             m_aButtons[i].SetEnabled(1);
             m_aLabels[i].m_text.m_params.SetColor(CGuiInGame::COLOR_YELLOW);
-            m_aButtons[i].m_text.m_params.SetColor(CGuiInGame::COLOR_YELLOW);
+            m_aButtons[i].GetTextParams().SetColor(CGuiInGame::COLOR_YELLOW);
             m_aLabels[i].m_text.m_params.bHilight = 1;
             m_aButtons[i].m_text.m_params.bHilight = 1;
         }
@@ -160,7 +160,7 @@ void CSWGuiCustomPanel::SetState(int nState)
         {
             m_aHilights[i].SetActive(0);
             m_aLabels[i].GetTextParams().bHilight = 0;
-            m_aButtons[i].m_text.m_params.bHilight = 0;
+            m_aButtons[i].GetTextParams().bHilight = 0;
             m_aLabels[i].SetEnabled(0);
             m_aButtons[i].SetEnabled(0);
         }
@@ -193,7 +193,7 @@ void CSWGuiCustomPanel::SetState(int nState)
             m_aLabels[i].m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_HIGHLIGHT);
             m_aButtons[i].m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_HIGHLIGHT);
             m_aButtons[i].m_border.m_params.m_color = CGuiInGame::COLOR_NEW_HIGHLIGHT;
-            m_aLabels[i].GetTextParams().bHilight = 1;
+            m_aLabels[i].m_text.m_params.bHilight = 1;
             m_aButtons[i].m_text.m_params.bHilight = 1;
         }
         else
@@ -206,15 +206,17 @@ void CSWGuiCustomPanel::SetState(int nState)
                 m_aLabels[i].m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
                 m_aButtons[i].m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_TEXT);
                 m_aButtons[i].m_border.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
+                m_aLabels[i].SetEnabled(0);
+                m_aButtons[i].SetEnabled(0);
             }
             else
             {
                 m_aLabels[i].m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_GREEN);
                 m_aButtons[i].m_text.m_params.SetColor(CGuiInGame::COLOR_NEW_GREEN);
                 m_aButtons[i].m_border.m_params.m_color = CGuiInGame::DISABLED_TEXT;
+                m_aLabels[i].SetEnabled(0);
+                m_aButtons[i].SetEnabled(0);
             }
-            m_aLabels[i].SetEnabled(0);
-            m_aButtons[i].SetEnabled(0);
         }
     }
 

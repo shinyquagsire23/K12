@@ -16,11 +16,6 @@
 #include "Vector.h"
 #include "Matrix.h"
 
-// The ASCII model loader's key-list switches (AddGenericController, aurmodelparse.cpp).
-int compressquaternions = 1;
-float cullvalueforkeys = 9.99999975e-05f;
-int cullunnecessary = 1;
-
 int LightManager::m_nMaxLights = 3;
 int LightManager::m_nMaxShadowLights = 1;
 
@@ -171,7 +166,11 @@ Vector headlightdiffuse(0.8f, 0.8f, 0.8f);
 template <class T> static inline const T& min(const T& a, const T& b) { return b < a ? b : a; }
 template <class T> static inline const T& max(const T& a, const T& b) { return a < b ? b : a; }
 
+#if KOTOR1
 float DeltaT = 0.100000001f;
+#else
+extern float DeltaT;
+#endif
 float shadowfadespeed = 0.300000012f;
 
 float lightfadespeed = 3.0f;
@@ -501,23 +500,20 @@ void LightManager::AddLight(PartLight* pLight)
 // popping, and re-uploads the GL slots only when the result changed.
 void LightManager::EnableHighestPriorityLightsFade(int nMaxLights, CAurObjectLightContainer* pContainer)
 {
-    int j;
-    int i;
-    static List<PartLight*> listHighestPriorityLights;
-
     List<PartLight*>& lights = pContainer->m_lights;
     List<float>& weights = pContainer->m_lightWeights;
+    static List<PartLight*> listHighestPriorityLights;
+    int j;
+    int i;
 
     listHighestPriorityLights.m_count = 0;
 
     for (i = 0; i < nMaxLights && i < m_renderLights.m_count; i++)
         listHighestPriorityLights.Add(m_renderLights.m_pData[i]);
 
-    int nIdx = lights.m_count;
-    while (nIdx)
+    int nIdx;
+    for (nIdx = lights.m_count; nIdx--;)
     {
-        nIdx--;
-
         PartLight* pLight = lights.m_pData[nIdx];
         MdlNodeLight* pNode = pLight->m_pNode->AsMdlNodeLight();
 
@@ -545,101 +541,103 @@ void LightManager::EnableHighestPriorityLightsFade(int nMaxLights, CAurObjectLig
 
     if (lights.m_count < nMaxLights && lights.m_count < listHighestPriorityLights.m_count)
     {
-        for (int64_t i = 0; lights.m_count < nMaxLights
-                         && i < listHighestPriorityLights.m_count; i++)
+        for (i = 0; i < listHighestPriorityLights.m_count; i++)
         {
+            if (lights.m_count >= nMaxLights)
+                break;
             PartLight* pLight = listHighestPriorityLights.m_pData[i];
-
-            if (lights.Contains(pLight))
-                continue;
-
-            lights.Add(pLight);
-            weights.Add(0.0f);
+            if (!lights.Contains(pLight))
+            {
+                lights.Add(pLight);
+                weights.Add(0.0f);
+            }
         }
     }
 
     PartLight* pShadowLight = 0;
     for (i = 0; i < m_renderLights.m_count; i++)
     {
-        if (m_renderLights.m_pData[i]->m_nCastsShadows)
+        PartLight* pLight = m_renderLights.m_pData[i];
+        if (pLight->m_nCastsShadows)
         {
-            pShadowLight = m_renderLights.m_pData[i];
+            pShadowLight = pLight;
             break;
         }
     }
 
-    if (pShadowLight)
+    if (pShadowLight == 0)
     {
-        if (!pContainer->m_pSelectedLight)
-        {
-            pContainer->m_pSelectedLight = pShadowLight;
-            pContainer->m_fSelectedWeight =
-                min(1.0f, pContainer->m_fSelectedWeight + DeltaT * lightshadowfadespeed);
-        }
-        else if (pContainer->m_pSelectedLight == pShadowLight)
-        {
-            pContainer->m_fSelectedWeight =
-                min(1.0f, pContainer->m_fSelectedWeight + DeltaT * lightshadowfadespeed);
-        }
-        else
+        if (pContainer->m_pSelectedLight)
         {
             pContainer->m_fSelectedWeight =
                 max(0.0f, pContainer->m_fSelectedWeight - DeltaT * lightshadowfadespeed);
 
             if (pContainer->m_fSelectedWeight <= 0.0f)
-            {
-                pContainer->m_pSelectedLight = pShadowLight;
-                pContainer->m_fSelectedWeight =
-                    min(1.0f, pContainer->m_fSelectedWeight + DeltaT * lightshadowfadespeed);
-            }
+                pContainer->m_pSelectedLight = 0;
         }
     }
-    else if (pContainer->m_pSelectedLight)
+    else if (!pContainer->m_pSelectedLight)
+    {
+        pContainer->m_pSelectedLight = pShadowLight;
+        pContainer->m_fSelectedWeight =
+            min(1.0f, pContainer->m_fSelectedWeight + DeltaT * lightshadowfadespeed);
+    }
+    else if (pContainer->m_pSelectedLight == pShadowLight)
+    {
+        pContainer->m_fSelectedWeight =
+            min(1.0f, pContainer->m_fSelectedWeight + DeltaT * lightshadowfadespeed);
+    }
+    else
     {
         pContainer->m_fSelectedWeight =
             max(0.0f, pContainer->m_fSelectedWeight - DeltaT * lightshadowfadespeed);
 
         if (pContainer->m_fSelectedWeight <= 0.0f)
-            pContainer->m_pSelectedLight = 0;
+        {
+            pContainer->m_pSelectedLight = pShadowLight;
+            pContainer->m_fSelectedWeight =
+                min(1.0f, pContainer->m_fSelectedWeight + DeltaT * lightshadowfadespeed);
+        }
     }
 
-    int bChanged = 1;
     if (lights.m_count == m_lastUploadedLights.m_count)
     {
-        bChanged = 0;
+        bool bSame = true;
         for (i = 0; i < lights.m_count; i++)
         {
             if (lights.m_pData[i] != m_lastUploadedLights.m_pData[i]
                 || weights.m_pData[i] != m_lastUploadedWeights.m_pData[i])
             {
-                bChanged = 1;
+                bSame = false;
                 break;
             }
         }
-    }
-
-    if (bChanged)
-    {
-        m_lastUploadedLights = lights;
-        m_lastUploadedWeights = weights;
-        cm_bLightManagerUpdated = 1;
-
-        for (i = 0; i < lights.m_count; i++)
+        if (bSame)
         {
-            PartLight* pLight = lights.m_pData[i];
-            pLight->m_fEmitterScale = weights.m_pData[i];
-
-            GLRender::EnableLight(static_cast<int>(i) + 1);
-
-            Vector vColour = pLight->m_vLightColour * pLight->m_fEmitterScale;
-
-            SetLightGL(static_cast<int>(i), pLight->m_vWorldPosition, vColour,
-                       pLight->m_fLightRadius, pLight->m_nAmbientOnly);
+            m_renderLights = lights;
+            return;
         }
-
-        for (j = lights.m_count; j < 3; j++)
-            GLRender::DisableLight(j + 1);
     }
+
+    m_lastUploadedLights = lights;
+    m_lastUploadedWeights = weights;
+    cm_bLightManagerUpdated = 1;
+
+    for (i = 0; i < lights.m_count; i++)
+    {
+        PartLight* pLight = lights.m_pData[i];
+        pLight->m_fEmitterScale = weights.m_pData[i];
+
+        GLRender::EnableLight(static_cast<int>(i) + 1);
+
+        Vector vColour = pLight->m_vLightColour * pLight->m_fEmitterScale;
+
+        SetLightGL(static_cast<int>(i), pLight->m_vWorldPosition, vColour,
+                   pLight->m_fLightRadius, pLight->m_nAmbientOnly);
+    }
+
+    for (j = lights.m_count; j < 3; j++)
+        GLRender::DisableLight(j + 1);
 
     m_renderLights = lights;
 }
@@ -1130,9 +1128,8 @@ void LightManager::ControlLightsFade(List<PartLight*>& fading, List<PartLight*>&
     }
 
     // Pass 1: ramp every already-fading light and drop the ones that hit zero.
-    int i = fading.m_count;
-    while (i) {
-        i--;
+    int i;
+    for (i = fading.m_count; i--;) {
         PartLight* pLight = fading.m_pData[i];
         float* pfWeight = bAlternateSet != 0 ? &pLight->m_fFadeWeightAlt : &pLight->m_fEmitterScale;
 
@@ -1219,9 +1216,9 @@ void LightManager::ControlLightsFade(List<PartLight*>& fading, List<PartLight*>&
     int nSlot;
     for (nSlot = 0; nSlot < fading.m_count; nSlot++) {
         PartLight* pLight = fading.m_pData[nSlot];
-        float fWeight = bAlternateSet != 0 ? pLight->m_fFadeWeightAlt : pLight->m_fEmitterScale;
+        float& fWeight = bAlternateSet != 0 ? pLight->m_fFadeWeightAlt : pLight->m_fEmitterScale;
 
-        Vector vColour = pLight->m_vLightColour * fWeight * pLight->m_fLightScale;
+        Vector vColour = (fWeight * pLight->m_vLightColour) * pLight->m_fLightScale;
         if (vColour.x < 0.0f)
             containsnegative = 1;
 
@@ -1354,6 +1351,7 @@ char* LightManager::SetupVertexProgramLights(char* pszBuffer, int nLights, int n
 
     Matrix matCamera;
     Vector vCamera;
+    vCamera = Vector(0.0f, 0.0f, 0.0f);
     if (CurrentCamera != 0) {
         matCamera = CurrentCamera->m_qOrientation.getmatrix();
         vCamera = CurrentCamera->m_vPosition;
@@ -1381,17 +1379,14 @@ char* LightManager::SetupVertexProgramLights(char* pszBuffer, int nLights, int n
         sprintf(temp, "MOV R9.xyzw, c[89].xxxw;DP4 R0.x, R10, c[92];DP4 R0.y, R10, c[91];DP4 R0.z, R10, c[90];DP4 R0.w, R10, c[89];MOV R10, R0;DP3 R0.x, R11, c[92];DP3 R0.y, R11, c[91];DP3 R0.z, R11, c[90];MOV R11, R0;");
     strcat(pszBuffer, temp);
 
-    // The counters step before the appends: the -Oz image shares one strcat call between the
-    // preamble's append and each pass's last. EFFECTIVE: the camera floats' registers differ.
     int nEnv = 87;
     int i = 0;
     while (i < nLights) {
-        GLRender::SetVertexShaderConstant(nEnv, 0.0f, 0.0f, 0.0f, 0.0f);
-        GLRender::SetVertexShaderConstant(nEnv - 1, 0.0f, 0.0f, 0.0f, 1.0f);
-        GLRender::SetVertexShaderConstant(nEnv - 2, 0.0f, 0.0f, 0.0f, 1.0f);
-        GLRender::SetVertexShaderConstant(nEnv - 3, 0.0f, 0.0f, 0.0f, 1.0f);
-        GLRender::SetVertexShaderConstant(nEnv - 4, 1.0f, 1.0f, 1.0f, 1.0f);
-
+        GLRender::SetVertexShaderConstant(nEnv--, 0.0f, 0.0f, 0.0f, 0.0f);
+        GLRender::SetVertexShaderConstant(nEnv--, 0.0f, 0.0f, 0.0f, 1.0f);
+        GLRender::SetVertexShaderConstant(nEnv--, 0.0f, 0.0f, 0.0f, 1.0f);
+        GLRender::SetVertexShaderConstant(nEnv--, 0.0f, 0.0f, 0.0f, 1.0f);
+        GLRender::SetVertexShaderConstant(nEnv--, 1.0f, 1.0f, 1.0f, 1.0f);
         if (usearbvertexprograms) {
             sprintf(temp, "ADD vReg0, -vReg10, program.env[%d];\n"
                           "DP3 vReg0.w, vReg0, vReg0;\n"
@@ -1402,18 +1397,17 @@ char* LightManager::SetupVertexProgramLights(char* pszBuffer, int nLights, int n
                           "RCP vReg3.w, vReg3.w;\n"
                           "DP3 vReg0.x, vNormalWorld, vReg2;\n"
                           "LIT vReg0, vReg0;\n"
-                          "MUL vReg0, vReg0, vReg3.w;\n", nEnv, nEnv - 4);
+                          "MUL vReg0, vReg0, vReg3.w;\n", nEnv + 5, nEnv + 1);
             sprintf(temp2, "MUL vReg1, vReg0.x, program.env[%d];\n"
-                           "MAD vFinalColour.xyzw, vReg1, program.env[95], vFinalColour;\n", nEnv - 1);
+                           "MAD vFinalColour.xyzw, vReg1, program.env[95], vFinalColour;\n", nEnv + 4);
             sprintf(temp3, "MUL vReg1, vReg0.y, program.env[%d];\n"
-                           "MAD vFinalColour.xyzw, vReg1, program.env[94], vFinalColour;\n", nEnv - 2);
+                           "MAD vFinalColour.xyzw, vReg1, program.env[94], vFinalColour;\n", nEnv + 3);
         } else {
-            sprintf(temp, "ADD R0, -R10, c[%d];DP3 R0.w, R0, R0;RSQ R1.w, R0.w;MUL R2, R0, R1.w;DST R3, R0.w, R1.w;DP3 R3.w, R3, c[%d];RCP R3.w, R3.w;DP3 R0.x, R11, R2;LIT R0, R0;MUL R0, R0, R3.w;", nEnv, nEnv - 4);
-            sprintf(temp2, "MUL R1, R0.x, c[%d];MAD R9.xyzw, R1, c[95], R9;", nEnv - 1);
-            sprintf(temp3, "MUL R1, R0.y, c[%d];MAD R9.xyzw, R1, c[94], R9;", nEnv - 2);
+            sprintf(temp, "ADD R0, -R10, c[%d];DP3 R0.w, R0, R0;RSQ R1.w, R0.w;MUL R2, R0, R1.w;DST R3, R0.w, R1.w;DP3 R3.w, R3, c[%d];RCP R3.w, R3.w;DP3 R0.x, R11, R2;LIT R0, R0;MUL R0, R0, R3.w;", nEnv + 5, nEnv + 1);
+            sprintf(temp2, "MUL R1, R0.x, c[%d];MAD R9.xyzw, R1, c[95], R9;", nEnv + 4);
+            sprintf(temp3, "MUL R1, R0.y, c[%d];MAD R9.xyzw, R1, c[94], R9;", nEnv + 3);
         }
 
-        nEnv -= 5;
         i++;
         strcat(pszBuffer, temp);
         strcat(pszBuffer, temp2);

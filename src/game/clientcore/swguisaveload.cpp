@@ -52,7 +52,7 @@ CloudSynchStatus GetCloudSynchStatus();
 void SetCloudSynchStatus(CloudSynchStatus eStatus);
 const char* GetCloudStatusString();
 
-extern bool g_cloudSaveChanged;
+extern volatile bool g_cloudSaveChanged;
 extern CExoSound* g_pExoSound;
 
 #include "port/ios/IosLocalizedStrings.h"
@@ -137,7 +137,8 @@ CSWGuiSaveLoad::CSWGuiSaveLoad(CSWGuiManager* pGuiManager, int nSaveMode, int nE
     pProtoRow->m_borderHilight.m_params.m_color = CGuiInGame::COLOR_YELLOW;
     pProtoRow->m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
 
-    m_nModeFlags = static_cast<unsigned char>((m_nModeFlags & ~(SAVELOAD_MODE_SAVE | SAVELOAD_MODE_EXIT_MODULE)) | ((nSaveMode & 1) | ((nExitMode & 1) << 1)));
+    m_nModeFlags = static_cast<unsigned char>((m_nModeFlags & ~SAVELOAD_MODE_SAVE) | (nSaveMode & 1));
+    m_nModeFlags = static_cast<unsigned char>((m_nModeFlags & ~SAVELOAD_MODE_EXIT_MODULE) | ((nExitMode & 1) << 1));
     m_nNextSaveSlot = 2;
     if ((nSaveMode & 1) == 0)
     {
@@ -157,8 +158,8 @@ CSWGuiSaveLoad::CSWGuiSaveLoad(CSWGuiManager* pGuiManager, int nSaveMode, int nE
     int nScreenWidth;
     int nScreenHeight;
     if (IosIsIphone(nScreenWidth, nScreenHeight)) {
-        CSWGuiExtent extent = m_lblScreenshot.m_extent;
         float fScreenAspect = static_cast<float>(nScreenWidth) / static_cast<float>(nScreenHeight);
+        CSWGuiExtent extent = m_lblScreenshot.m_extent;
         if (static_cast<float>(extent.w) / static_cast<float>(extent.h) != fScreenAspect) {
             int nHeight = static_cast<int>(static_cast<float>(extent.w) / fScreenAspect);
             int nY = extent.y + (extent.h - nHeight) / 2;
@@ -262,8 +263,8 @@ CSWGuiSaveLoad::CSWGuiSaveLoad(CSWGuiManager* pGuiManager, int nSaveMode, int nE
     // Bit 0 selects the save/load flavour, bit 1 records nExitMode.
     m_nModeFlags = static_cast<unsigned char>((m_nModeFlags & ~(SAVELOAD_MODE_SAVE | SAVELOAD_MODE_EXIT_MODULE)) | (nSaveMode & 1));
     m_nModeFlags = static_cast<unsigned char>(m_nModeFlags | ((nExitMode & 1) << 1));
-    m_nFilterIndex = 0;
     m_nNextSaveSlot = 2;
+    m_nFilterIndex = 0;
     if ((nSaveMode & 1) == 0)
     {
         m_btnSaveLoad.m_text.m_params.SetStrRef(STRREF_LOAD);
@@ -274,10 +275,10 @@ CSWGuiSaveLoad::CSWGuiSaveLoad(CSWGuiManager* pGuiManager, int nSaveMode, int nE
         m_btnSaveLoad.m_text.m_params.SetStrRef(STRREF_SAVE);
         m_lblPanelName.m_text.m_params.SetStrRef(STRREF_SAVE_GAME);
     }
-    m_nReserved1 = 0;
-    m_nCloudSyncState = CLOUD_SYNC_NONE;
     m_bEndGameMode = nEndGameMode;
+    m_nReserved1 = 0;
     m_nModeFlags &= ~SAVELOAD_MODE_FILTERS_BUILT;
+    m_nCloudSyncState = CLOUD_SYNC_NONE;
 
     PopulateGameList();
     // Screenshots live in the temp resource directory, mounted here and removed by the destructor.
@@ -313,11 +314,11 @@ CSWGuiSaveLoad::~CSWGuiSaveLoad()
 void CSWGuiSaveLoad::PopulateGameList()
 {
     int i;
-    CSWGuiSaveLoadEntry* pTemplate = static_cast<CSWGuiSaveLoadEntry*>(m_saveList.m_pProtoItem);
     CExoArrayList<CExoString> fileList;
     CExoArrayList<CSWGuiControl*> aEntries;
     CSWGuiExtent extent;
     extent.h = 42;
+    CSWGuiSaveLoadEntry* pTemplate = static_cast<CSWGuiSaveLoadEntry*>(m_saveList.m_pProtoItem);
     CExoString unused;
     CSWGuiSaveLoadEntry* pCloud = 0;
 
@@ -339,7 +340,8 @@ void CSWGuiSaveLoad::PopulateGameList()
             CSWGuiExtent rowExtent(pEntry->m_extent.x, pEntry->m_extent.y, pEntry->m_extent.w,
                                    pEntry->m_extent.h * 768 / 480);
 #else
-            CSWGuiExtent rowExtent(pEntry->m_extent.x, pEntry->m_extent.y, pEntry->m_extent.w, 60);
+            CSWGuiExtent rowExtent = pEntry->m_extent;
+            rowExtent.h = 60;
 #endif
             pEntry->SetExtent(rowExtent);
             pEntry->ScaleExtentForResolution();
@@ -391,41 +393,17 @@ void CSWGuiSaveLoad::PopulateGameList()
             ShowGame(pEntry);
     }
 
-    unsigned int nNextSlot;
-    if (!((m_nModeFlags & SAVELOAD_MODE_SAVE) != 0))
-    {
-        if (aEntries.m_count == 0)
-        {
-            // Nothing to load: close the panel with the "no saves" box.
-            SetToBeDeleted(0);
-            if (!((m_nModeFlags & SAVELOAD_MODE_EXIT_MODULE) != 0))
-                m_pGuiManager->PopModalPanel();
-            else
-                g_pAppManager->m_pClientExoApp->DisplayMainMenu(0);
-
-            CSWGuiMessageBox* pMsgBox =
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
-            pMsgBox->SetAllowCancel(0);
-            pMsgBox->SetCallback(0, 0, 0);
-            pMsgBox->SetMessage(static_cast<uint64_t>(STRREF_NO_SAVED_GAMES));
-            m_pGuiManager->AddPanel(pMsgBox, 1, 1);
-            return;
-        }
-        nNextSlot = 2;
-    }
-    else
-    {
-        unsigned int nMaxSlot = 0;
-        nNextSlot = 2;
-        for (i = 0; i < aEntries.m_count; i++)
-        {
-            unsigned int nSlot = static_cast<CSWGuiSaveLoadEntry*>(aEntries.m_pArray[i])->m_nSaveSlot;
+    unsigned int nNextSlot = 2;
+    int nEntry;
+    unsigned int nMaxSlot = 0;
+    if ((m_nModeFlags & SAVELOAD_MODE_SAVE) != 0) {
+        for (nEntry = 0; nEntry < aEntries.Num(); nEntry++) {
+            unsigned int nSlot = static_cast<CSWGuiSaveLoadEntry*>(aEntries.m_pArray[nEntry])->m_nSaveSlot;
             if (nSlot == nNextSlot)
                 nNextSlot++;
-            if (nMaxSlot <= nSlot)
-                nMaxSlot = nSlot;
+            nSlot = nMaxSlot > nSlot ? nMaxSlot : nSlot;
+            nMaxSlot = nSlot;
         }
-
         CSWGuiSaveLoadEntry* pEntry = new CSWGuiSaveLoadEntry();
         pEntry->Initialize(extent, pTemplate);
 #if !defined(K2_UI_TOUCH) || defined(K2_FIX_ENGINE_BUGS)
@@ -448,13 +426,21 @@ void CSWGuiSaveLoad::PopulateGameList()
 #endif
         pEntry->m_text.m_params.SetStrRef(STRREF_NEW_SLOT);
         pEntry->m_nSaveSlot = static_cast<int>(nMaxSlot + 1) <= 2 ? 2 : nMaxSlot + 1;
-        pEntry->m_bNewSlot = 1;
-        pEntry->m_bEmptySlot = 1;
+        pEntry->m_bNewSlot = pEntry->m_bEmptySlot = 1;
         pEntry->AddEvent(INPUTEVENT_GUI_A, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSaveLoad::HandleSaveButton));
         pEntry->AddEvent(SWGUIEVENT_FOCUS, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSaveLoad::ShowGame));
         aEntries.Insert(pEntry, 0);
+    } else if (aEntries.m_count == 0) {
+        ExitPanel();
+        CSWGuiMessageBox* pMsgBox =
+            g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
+        pMsgBox->SetAllowCancel(0);
+        pMsgBox->SetCallback(0, 0, 0);
+        pMsgBox->SetMessage(static_cast<uint64_t>(STRREF_NO_SAVED_GAMES));
+        m_pGuiManager->AddPanel(pMsgBox, 1, 1);
+        return;
     }
 
     m_saveList.AddControls(aEntries, 1, 0, 0);
@@ -477,17 +463,15 @@ void CSWGuiSaveLoad::PopulateGameList()
     }
 }
 #else
-// EFFECTIVE (K2 armv7): the slot `< 2` test is `cmp #1; bhi` where the orig encodes `cmp #2; bhs`, and the
-// in-flight sync arm's blocks sit in another order.
 void CSWGuiSaveLoad::PopulateGameList()
 {
     int i;
     pCloudSave = 0;
-    CSWGuiSaveLoadEntry* pTemplate = static_cast<CSWGuiSaveLoadEntry*>(m_saveList.m_pProtoItem);
     CExoArrayList<CExoString> fileList;
     CExoArrayList<CSWGuiControl*> aEntries;
     CSWGuiExtent extent;
     extent.h = 36;
+    CSWGuiSaveLoadEntry* pTemplate = static_cast<CSWGuiSaveLoadEntry*>(m_saveList.m_pProtoItem);
     CExoString unused;
 
     g_pExoBase->GetDirectoryList(&fileList, CExoString("SAVES:"), RESTYPE_INVALID, 1, 1);
@@ -527,9 +511,6 @@ void CSWGuiSaveLoad::PopulateGameList()
         if (GetCloudSynchStatus() != CloudSynchStatus_Failed)
             SetCloudSynchStatus(CloudSynchStatus_Reported);
     }
-
-    unsigned int nMaxSlot = 0;
-    unsigned int nNextSlot = 2;
 
     for (i = 0; i < fileList.m_count; i++)
     {
@@ -581,6 +562,8 @@ void CSWGuiSaveLoad::PopulateGameList()
             ShowGame(pEntry);
     }
 
+    unsigned int nNextSlot = 2;
+    unsigned int nMaxSlot = 0;
     if (!((m_nModeFlags & SAVELOAD_MODE_SAVE) != 0))
     {
         if (!(aEntries.m_count == 0))
@@ -632,8 +615,7 @@ void CSWGuiSaveLoad::PopulateGameList()
         aEntries.Insert(pEntry, 0);
     }
 
-    if (aEntries.m_count >= 2)
-        SortGamesByTimeStamp(aEntries);
+    SortGamesByTimeStamp(aEntries);
 
     // Tab names come from the rows' PC names, deduplicated in first-seen order.
     if ((m_nModeFlags & SAVELOAD_MODE_FILTERS_BUILT) == 0)
@@ -918,7 +900,6 @@ void CSWGuiSaveLoad::LoadPCAutoSave(const CExoString& sModule, bool bCloud)
 
     g_pAppManager->m_pClientExoApp->SetLoadBarProgress(10, 1);
     UpdateScreen(0.033333335f, 0, 0);
-    CResStruct autoSaveStruct;
     pErf->ExportFilesFromERF(sGamePath, CExoString("GAMEINPROGRESS:"), reinterpret_cast<void*>(-1), LoadScreenUpdate,
                              10, 10);
 
@@ -926,6 +907,7 @@ void CSWGuiSaveLoad::LoadPCAutoSave(const CExoString& sModule, bool bCloud)
     sGamePath = sSavesDir + "\\" + "pifo";
     g_pExoResMan->FileCopy(sGamePath, CExoString("TEMP:pifo"), RESTYPE_IFO, RESTYPE_INVALID);
 
+    CResStruct topStruct;
     g_pAppManager->m_pClientExoApp->SetLoadFromIFO(1);
     g_pAppManager->m_pClientExoApp->SetLoadBarProgress(25, 1);
     UpdateScreen(0.033333335f, 0, 0);
@@ -937,13 +919,13 @@ void CSWGuiSaveLoad::LoadPCAutoSave(const CExoString& sModule, bool bCloud)
     g_pAppManager->m_pClientExoApp->SetLoadBarProgress(35, 1);
     UpdateScreen(0.033333335f, 0, 0);
 
-    CResStruct topStruct;
     CResGFF* pGff = new CResGFF(0, const_cast<char*>("NFO "), CResRef("savenfo"));
     pGff->GetTopLevelStruct(&topStruct);
     g_pAppManager->m_pClientExoApp->SetLoadBarProgress(40, 1);
     UpdateScreen(0.033333335f, 0, 0);
 
     KOTOR_AUTOSAVE_PARAMS params;
+    CResStruct autoSaveStruct;
     if (pGff->GetStructFromStruct(&autoSaveStruct, &topStruct, const_cast<char*>("AUTOSAVEPARAMS")) != 0)
         params.LoadFromGFF(pGff, autoSaveStruct);
 
@@ -1467,8 +1449,9 @@ CSWGuiSaveLoadEntry::CSWGuiSaveLoadEntry()
 CSWGuiSaveLoadEntry::CSWGuiSaveLoadEntry(CSWGuiSaveLoadEntry* pOther)
     : m_bCloudSave(0)
 {
-    CSWGuiExtent extent(0, 0, 0, 36);
-    extent.h = static_cast<int>(extent.h * GetResolutionTextScalar());
+    CSWGuiExtent extent;
+    extent.h = 36;
+    extent.h = static_cast<int>(GetResolutionTextScalar() * extent.h);
     Initialize(extent, pOther);
 
     m_gamePlayHint = pOther->m_gamePlayHint;
@@ -1495,17 +1478,17 @@ CSWGuiSaveLoadEntry::CSWGuiSaveLoadEntry(CSWGuiSaveLoadEntry* pOther)
     m_sTitle = pOther->m_sTitle;
     m_screenshot = pOther->m_screenshot;
 
-    m_aPlayerPortrait[0] = CResRef(pOther->m_aPlayerPortrait[0]);
-    m_aPlayerPortrait[1] = CResRef(pOther->m_aPlayerPortrait[1]);
-    m_aPlayerPortrait[2] = CResRef(pOther->m_aPlayerPortrait[2]);
+    m_aPlayerPortrait[0] = pOther->GetPlayerPortrait(0);
+    m_aPlayerPortrait[1] = pOther->GetPlayerPortrait(1);
+    m_aPlayerPortrait[2] = pOther->GetPlayerPortrait(2);
 
     m_timeStamp = pOther->m_timeStamp;
     m_pcName = CExoString(pOther->m_pcName);
     m_nSaveNumber = pOther->m_nSaveNumber;
     m_bCloudSave = (pOther->m_bCloudSave != 0);
 
-    CSWGuiObject* pObject = 0;
     void (CSWGuiObject::*pFunc)(CSWGuiControl*) = 0;
+    CSWGuiObject* pObject = 0;
 
     pOther->GetEvent(INPUTEVENT_GUI_A, &pObject, &pFunc);
     if (pObject && pFunc)
@@ -1884,16 +1867,17 @@ void CSWGuiSaveLoad::HandleSaveButton(CSWGuiControl* pControl)
         uint64_ll_t nFree;
         g_pExoResMan->GetFreeDiskSpace(CExoString("SAVES:"), &nFree);
 
-        if (nNeeded <= (nFree >> 14))
+        uint64_ll_t nFreeUnits = nFree >> 14;
+        if (nNeeded <= nFreeUnits)
         {
             PromptForSaveName(pEntry);
             return;
         }
 
         // How many 16 KiB blocks short, reported in MB.
-        int nShortBy = nNeeded - static_cast<int>(nFree >> 14);
         CSWGuiMessageBox* pMsgBox =
             g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
+        int nShortBy = nNeeded - static_cast<int>(nFreeUnits);
         pEntry->m_nBlocksShort = nShortBy;
 
         CExoString sTlk;
@@ -1996,8 +1980,10 @@ void CSWGuiSaveLoad::CheckCloudSync(bool bParam)
                                              nXOffset, nYOffset, static_cast<float>(static_cast<unsigned>(g_nGUIWidth)),
                                              static_cast<float>(static_cast<unsigned>(g_nGUIHeight)));
 
-    pMsgBox->SetExtent(CSWGuiExtent(pMsgBox->m_extent.x, pMsgBox->m_extent.y,
-                                    pMsgBox->m_extent.w, static_cast<int>(fYMult * 50.0f)));
+    int nHeight = static_cast<int>(fYMult * 50.0f);
+    CSWGuiExtent extent = pMsgBox->m_extent;
+    extent.h = nHeight;
+    pMsgBox->SetExtent(extent);
     m_pGuiManager->AddPanel(pMsgBox, 1, 1);
     m_pGuiManager->BringPanelToFront(pMsgBox);
 }
@@ -2096,7 +2082,6 @@ int CSWGuiSaveLoad::LaunchMostRecentSave()
 #endif
 
 // Three ways to start a load: PC autosave, leave-the-module, or in place.
-// EFFECTIVE (K1 armv7): ours tail-duplicates the unlock epilogue into one arm; same unlock paths.
 void CSWGuiSaveLoad::LoadGame(CSWGuiControl* pControl)
 {
     int i;
@@ -2104,186 +2089,174 @@ void CSWGuiSaveLoad::LoadGame(CSWGuiControl* pControl)
 
 #if KOTOR1  // K1: no end-game mode; the body runs under g_UI_mutex
     SDL_LockMutex(g_UI_mutex);
-    if ((m_nModeFlags & SAVELOAD_MODE_EXIT_MODULE) == 0 &&
-        !g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox->m_bAccepted)
-    {
-        SDL_UnlockMutex(g_UI_mutex);
-        return;
-    }
+    if ((m_nModeFlags & SAVELOAD_MODE_EXIT_MODULE) != 0 ||
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox->m_bAccepted)
 #else
-    if ((m_nModeFlags & SAVELOAD_MODE_EXIT_MODULE) == 0 &&
-        !g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox->m_bAccepted &&
-        m_bEndGameMode == 0)
-        return;
+    if ((m_nModeFlags & SAVELOAD_MODE_EXIT_MODULE) != 0 ||
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox->m_bAccepted ||
+        m_bEndGameMode != 0)
 #endif
-
-    g_pExoSound->SetSoundMode(CExoSound::CEXOSOUND_MODE_GENERIC, 0);
-
-    if ((m_nModeFlags & SAVELOAD_MODE_EXIT_MODULE) != 0)
-        g_pAppManager->m_pClientExoApp->BusyWaitMenuMusic();
-    else
-        g_pAppManager->m_pClientExoApp->BusyWaitMuteSound();
-
-    CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
-
-    if (pEntry->m_bLiveContent != 0 && g_bEnableLiveContentIgnore == 0)
     {
-        CSWGuiMessageBox* pBox = pClient->GetInGameGui()->m_pSoloModeQueryBox;
-        pBox->SetAllowCancel(0);
-        pBox->SetCallback(0, 0, 0);
+        g_pExoSound->SetSoundMode(CExoSound::CEXOSOUND_MODE_GENERIC, 0);
 
-        CExoString text;
-        text = g_pTlkTable->GetSimpleString(0);
-        g_pTlkTable->SetCustomToken(0, pEntry->m_sTokenValue);
-        g_pTlkTable->ParseStr(text);
-        pBox->SetMessage(text);
-        m_pGuiManager->AddPanel(pBox, 1, 1);
-#if KOTOR1 && defined(K2_FIX_ENGINE_BUGS)
-        SDL_UnlockMutex(g_UI_mutex);
-#endif
-        return;  // K1: still holding g_UI_mutex (no unlock on this path)
-    }
+        if ((m_nModeFlags & SAVELOAD_MODE_EXIT_MODULE) != 0)
+            g_pAppManager->m_pClientExoApp->BusyWaitMenuMusic();
+        else
+            g_pAppManager->m_pClientExoApp->BusyWaitMuteSound();
 
-    CSWPartyTable::ResetCurrentSessionStartTime();
-    g_pAppManager->m_pClientExoApp->GetInGameGui()->SetGlobalUnpauseableState(1);
+        CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
 
-#if KOTOR1
-    if (pEntry->m_bRebootAutoSave != 0)
-    {
-        SDL_UnlockMutex(g_UI_mutex);
-        return;
-    }
-#else
-    if (pEntry->m_bRebootAutoSave != 0)
-        return;
-#endif
-#ifdef K2_FIX_ENGINE_BUGS
-    g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bHoldFadeInForDialog = 0;
-#endif
-
-    if (pEntry->m_bPCAutoSave != 0)
-    {
-        m_pGuiManager->PopModalPanel();
-        pClient->GetInGameGui()->HideSWInGameGui(0);
-        pClient->SetLoadScreenByModuleName(pEntry->m_moduleName);
-        pClient->SetLoadMusic(CExoString(""));
-#if KOTOR1
-        pClient->ShowLoadScreen(1, 1, 0);
-#else
-        pClient->ShowLoadScreen(1, 1, 0, 1);
-#endif
-        pClient->SetLoadBarProgress(0, 1);
-        UpdateScreen(1.0f / 30.0f, 0, 0);
-
-        if ((m_nModeFlags & SAVELOAD_MODE_EXIT_MODULE) == 0)
+        if (pEntry->m_bLiveContent != 0 && g_bEnableLiveContentIgnore == 0)
         {
-            g_pAppManager->DestroyServer();
-            g_pAppManager->m_pClientExoApp->UnloadModule();
+            CSWGuiMessageBox* pBox = pClient->GetInGameGui()->m_pSoloModeQueryBox;
+            pBox->SetAllowCancel(0);
+            pBox->SetCallback(0, 0, 0);
+
+            CExoString text;
+            text = g_pTlkTable->GetSimpleString(0);
+            g_pTlkTable->SetCustomToken(0, pEntry->m_sTokenValue);
+            g_pTlkTable->ParseStr(text);
+            pBox->SetMessage(text);
+            m_pGuiManager->AddPanel(pBox, 1, 1);
+#if KOTOR1 && defined(K2_FIX_ENGINE_BUGS)
+            SDL_UnlockMutex(g_UI_mutex);
+#endif
+            return;  // K1: still holding g_UI_mutex (no unlock on this path)
         }
 
-        g_pAppManager->CreateServer(0);
-        g_pAppManager->m_pClientExoApp->GetWorldTimer()->PauseWorldTimer();
-        g_pAppManager->m_pServerExoApp->GetWorldTimer()->PauseWorldTimer();
-
-        pClient->GetNetLayer()->StartConnectToSession(0, pClient->GetClientName(),
-                                                      CExoString(""), 10,
-                                                      CNetLayer::CONNECTTYPE_PLAYER);
-
-        pClient->GetSWCMessage()->SendPlayerToServerStatus_RequestStatus();
-        pClient->SetInputClass(INPUTCLASS_GAME, 1);
-        pClient->DisableInput();
-#if KOTOR1
-        LoadPCAutoSave(pEntry->m_moduleName);
-#else
-        LoadPCAutoSave(pEntry->m_moduleName, pEntry->m_bCloudSave != 0);
+        CSWPartyTable::ResetCurrentSessionStartTime();
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->SetGlobalUnpauseableState(1);
+        if (pEntry->m_bRebootAutoSave == 0)
+        {
+#ifdef K2_FIX_ENGINE_BUGS
+            g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bHoldFadeInForDialog = 0;
 #endif
 
-        SetToBeDeleted(0);
-    }
-    else if ((m_nModeFlags & SAVELOAD_MODE_EXIT_MODULE) != 0)
-    {
-        pClient->SetLoadScreenByModuleName(pEntry->m_moduleName);
-        pClient->SetLoadMusic(CExoString(""));
+            if (pEntry->m_bPCAutoSave != 0)
+            {
+                m_pGuiManager->PopModalPanel();
+                pClient->GetInGameGui()->HideSWInGameGui(0);
+                pClient->SetLoadScreenByModuleName(pEntry->m_moduleName);
+                pClient->SetLoadMusic(CExoString(""));
 #if KOTOR1
-        pClient->ShowLoadScreen(0, 1, 0);
+                pClient->ShowLoadScreen(1, 1, 0);
 #else
-        pClient->ShowLoadScreen(0, 1, 0, 1);
+                pClient->ShowLoadScreen(1, 1, 0, 1);
 #endif
-        pClient->SetGamePlayHint(pEntry->m_gamePlayHint);
+                pClient->SetLoadBarProgress(0, 1);
+                UpdateScreen(1.0f / 30.0f, 0, 0);
+
+                if ((m_nModeFlags & SAVELOAD_MODE_EXIT_MODULE) == 0)
+                {
+                    g_pAppManager->DestroyServer();
+                    g_pAppManager->m_pClientExoApp->UnloadModule();
+                }
+
+                g_pAppManager->CreateServer(0);
+                g_pAppManager->m_pClientExoApp->GetWorldTimer()->PauseWorldTimer();
+                g_pAppManager->m_pServerExoApp->GetWorldTimer()->PauseWorldTimer();
+
+                pClient->GetNetLayer()->StartConnectToSession(0, pClient->GetClientName(),
+                                                              CExoString(""), 10,
+                                                              CNetLayer::CONNECTTYPE_PLAYER);
+
+                pClient->GetSWCMessage()->SendPlayerToServerStatus_RequestStatus();
+                pClient->SetInputClass(INPUTCLASS_GAME, 1);
+                pClient->DisableInput();
+#if KOTOR1
+                LoadPCAutoSave(pEntry->m_moduleName);
+#else
+                LoadPCAutoSave(pEntry->m_moduleName, pEntry->m_bCloudSave != 0);
+#endif
+
+                SetToBeDeleted(0);
+            }
+            else if ((m_nModeFlags & SAVELOAD_MODE_EXIT_MODULE) != 0)
+            {
+                pClient->SetLoadScreenByModuleName(pEntry->m_moduleName);
+                pClient->SetLoadMusic(CExoString(""));
+#if KOTOR1
+                pClient->ShowLoadScreen(0, 1, 0);
+#else
+                pClient->ShowLoadScreen(0, 1, 0, 1);
+#endif
+                pClient->SetGamePlayHint(pEntry->m_gamePlayHint);
 #if KOTOR1  // K1: one story hint
-        pClient->SetStoryHint(pEntry->m_storyHints[0]);
+                pClient->SetStoryHint(pEntry->m_storyHints[0]);
 #else
-        for (i = 0; i < 10; i++)
-            pClient->SetStoryHint(pEntry->m_storyHints[i], static_cast<unsigned char>(i));
+                for (i = 0; i < 10; i++)
+                    pClient->SetStoryHint(pEntry->m_storyHints[i], static_cast<unsigned char>(i));
 #endif
 #if KOTOR1  // K1: the hint is drawn from the generic pool, not the save's module
-        pClient->SetLoadScreenHint(pClient->GetNextLoadScreenHintSTRREF(CExoString(""), 2));
+                pClient->SetLoadScreenHint(pClient->GetNextLoadScreenHintSTRREF(CExoString(""), 2));
 #else
-        pClient->SetLoadScreenHint(
-            pClient->GetNextLoadScreenHintSTRREF(pEntry->m_moduleName, 2));
+                pClient->SetLoadScreenHint(
+                    pClient->GetNextLoadScreenHintSTRREF(pEntry->m_moduleName, 2));
 #endif
-        pClient->SetLoadScreenHintUpdateTimer(0);
+                pClient->SetLoadScreenHintUpdateTimer(0);
 
-        unsigned int nSaveSlot = pEntry->m_nSaveSlot;
-        CExoString sSaveName(pEntry->m_saveName);
-        CExoString sModule(pEntry->m_moduleName);
-        UnpackGame(pEntry->m_nSaveSlot, pEntry->m_saveName, pControl);
+                unsigned int nSaveSlot = pEntry->m_nSaveSlot;
+                CExoString sSaveName(pEntry->m_saveName);
+                CExoString sModule(pEntry->m_moduleName);
+                UnpackGame(pEntry->m_nSaveSlot, pEntry->m_saveName, pControl);
 
-        SetToBeDeleted(0);
+                SetToBeDeleted(0);
 
-        g_pAppManager->CreateServer(0);
-        g_pAppManager->m_pClientExoApp->GetWorldTimer()->PauseWorldTimer();
-        g_pAppManager->m_pServerExoApp->GetWorldTimer()->PauseWorldTimer();
+                g_pAppManager->CreateServer(0);
+                g_pAppManager->m_pClientExoApp->GetWorldTimer()->PauseWorldTimer();
+                g_pAppManager->m_pServerExoApp->GetWorldTimer()->PauseWorldTimer();
 
-        pClient->GetNetLayer()->StartConnectToSession(0, pClient->GetClientName(),
-                                                      CExoString(""), 10,
-                                                      CNetLayer::CONNECTTYPE_PLAYER);
+                pClient->GetNetLayer()->StartConnectToSession(0, pClient->GetClientName(),
+                                                              CExoString(""), 10,
+                                                              CNetLayer::CONNECTTYPE_PLAYER);
 
-        pClient->GetSWCMessage()->SendPlayerToServerStatus_RequestStatus();
-        pClient->SetPlayerCharacterName(CExoString("test"));
-        pClient->SetInputClass(INPUTCLASS_GAME, 1);
-        pClient->DisableInput();
-        g_pAppManager->m_pServerExoApp->SetLoadFromSaveGame(1);
-        g_pAppManager->m_pClientExoApp->SetLoadingSaveGame(1);
-        g_pAppManager->m_pClientExoApp->SendLoadGameRequest(nSaveSlot, sSaveName, sModule);
-    }
-    else
-    {
-        pClient = g_pAppManager->m_pClientExoApp;
-        pClient->SetLoadScreenByModuleName(pEntry->m_moduleName);
-        pClient->SetLoadMusic(CExoString(""));
+                pClient->GetSWCMessage()->SendPlayerToServerStatus_RequestStatus();
+                pClient->SetPlayerCharacterName(CExoString("test"));
+                pClient->SetInputClass(INPUTCLASS_GAME, 1);
+                pClient->DisableInput();
+                g_pAppManager->m_pServerExoApp->SetLoadFromSaveGame(1);
+                g_pAppManager->m_pClientExoApp->SetLoadingSaveGame(1);
+                g_pAppManager->m_pClientExoApp->SendLoadGameRequest(nSaveSlot, sSaveName, sModule);
+            }
+            else
+            {
+                pClient = g_pAppManager->m_pClientExoApp;
+                pClient->SetLoadScreenByModuleName(pEntry->m_moduleName);
+                pClient->SetLoadMusic(CExoString(""));
 #if KOTOR1
-        pClient->ShowLoadScreen(0, 1, 0);
+                pClient->ShowLoadScreen(0, 1, 0);
 #else
-        pClient->ShowLoadScreen(0, 1, 0, 1);
+                pClient->ShowLoadScreen(0, 1, 0, 1);
 #endif
-        pClient->SetGamePlayHint(pEntry->m_gamePlayHint);
+                pClient->SetGamePlayHint(pEntry->m_gamePlayHint);
 #if KOTOR1  // K1: one story hint
-        pClient->SetStoryHint(pEntry->m_storyHints[0]);
+                pClient->SetStoryHint(pEntry->m_storyHints[0]);
 #else
-        for (i = 0; i < 10; i++)
-            pClient->SetStoryHint(pEntry->m_storyHints[i], static_cast<unsigned char>(i));
+                for (i = 0; i < 10; i++)
+                    pClient->SetStoryHint(pEntry->m_storyHints[i], static_cast<unsigned char>(i));
 #endif
 #if KOTOR1  // K1: the hint is drawn from the generic pool, not the save's module
-        pClient->SetLoadScreenHint(pClient->GetNextLoadScreenHintSTRREF(CExoString(""), 2));
+                pClient->SetLoadScreenHint(pClient->GetNextLoadScreenHintSTRREF(CExoString(""), 2));
 #else
-        pClient->SetLoadScreenHint(
-            pClient->GetNextLoadScreenHintSTRREF(pEntry->m_moduleName, 2));
+                pClient->SetLoadScreenHint(
+                    pClient->GetNextLoadScreenHintSTRREF(pEntry->m_moduleName, 2));
 #endif
-        pClient->SetLoadScreenHintUpdateTimer(0);
+                pClient->SetLoadScreenHintUpdateTimer(0);
 
-        UnpackGame(pEntry->m_nSaveSlot, pEntry->m_saveName, pControl);
+                UnpackGame(pEntry->m_nSaveSlot, pEntry->m_saveName, pControl);
 
-        SetToBeDeleted(0);
+                SetToBeDeleted(0);
 
-        while (m_pGuiManager->m_modalPanels.m_count != 0)
-            m_pGuiManager->PopModalPanel();
+                while (m_pGuiManager->m_modalPanels.m_count != 0)
+                    m_pGuiManager->PopModalPanel();
 
-        pClient->GetInGameGui()->HideSWInGameGui(1);
-        g_pAppManager->m_pServerExoApp->SetLoadFromSaveGame(1);
-        g_pAppManager->m_pClientExoApp->SetLoadingSaveGame(1);
-        g_pAppManager->m_pClientExoApp->SendLoadGameRequest(pEntry->m_nSaveSlot, pEntry->m_saveName,
-                                                            pEntry->m_moduleName);
+                pClient->GetInGameGui()->HideSWInGameGui(1);
+                g_pAppManager->m_pServerExoApp->SetLoadFromSaveGame(1);
+                g_pAppManager->m_pClientExoApp->SetLoadingSaveGame(1);
+                g_pAppManager->m_pClientExoApp->SendLoadGameRequest(pEntry->m_nSaveSlot, pEntry->m_saveName,
+                                                                    pEntry->m_moduleName);
+            }
+        }
     }
 #if KOTOR1
     SDL_UnlockMutex(g_UI_mutex);

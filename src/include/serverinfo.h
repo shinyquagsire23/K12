@@ -6,6 +6,15 @@
 // One row of CServerInfo's server-option table: a category and option name to match on, the member
 // the row reads and writes, and how to parse its value.
 struct ServerOption {
+    ServerOption() {}
+    ServerOption(const char* szCategory, const char* szName, int* pValue, int nType)
+      : m_szCategory(szCategory)
+      , m_szName(szName)
+      , m_pValue(pValue)
+      , m_nType(nType)
+    {
+    }
+
     const char* m_szCategory;
     const char* m_szName;
     int*        m_pValue;   // 0 marks the sentinel row
@@ -26,61 +35,70 @@ public:
     CExoString m_sSavegameList;
     CExoString m_sCharacterVaultList;
 
-    int m_bAllowLocal;
-    int m_bAllowServer;
-    int m_bAllowVault;
-    int m_bFixedParties;
-    int m_bAllowFighter;
-    int m_bAllowBarbarian;
-    int m_bAllowRanger;
-    int m_bAllowPaladin;
-    int m_bAllowWizard;
-    int m_bAllowSorcerer;
-    int m_bAllowCleric;
-    int m_bAllowDruid;
-    int m_bAllowRogue;
-    int m_bAllowBard;
-    int m_bAllowMonk;
-    int m_bAllowHuman;
-    int m_bAllowElf;
-    int m_bAllowDwarf;
-    int m_bAllowGnome;
-    int m_bAllowHalfling;
-    int m_bAllowHalfOrc;
-    int m_bAllowHalfElf;
-    int m_nMaxPlayers;
-    int m_nMaxParties;
-    int m_nMaxItemPoints;
-    int m_nMaxStatTotal;
-    int m_nMinCharacterLevel;
-    int m_nMaxCharacterLevel;
+    // The option table's categories: JoiningRestrictions, PlayOptions, ResetOption, AutoSave.
+    struct {
+        int m_bAllowLocal;
+        int m_bAllowServer;
+        int m_bAllowVault;
+        int m_bFixedParties;
+        int m_bAllowFighter;
+        int m_bAllowBarbarian;
+        int m_bAllowRanger;
+        int m_bAllowPaladin;
+        int m_bAllowWizard;
+        int m_bAllowSorcerer;
+        int m_bAllowCleric;
+        int m_bAllowDruid;
+        int m_bAllowRogue;
+        int m_bAllowBard;
+        int m_bAllowMonk;
+        int m_bAllowHuman;
+        int m_bAllowElf;
+        int m_bAllowDwarf;
+        int m_bAllowGnome;
+        int m_bAllowHalfling;
+        int m_bAllowHalfOrc;
+        int m_bAllowHalfElf;
+        int m_nMaxPlayers;
+        int m_nMaxParties;
+        int m_nMaxItemPoints;
+        int m_nMaxStatTotal;
+        int m_nMinCharacterLevel;
+        int m_nMaxCharacterLevel;
+    };
 
     unsigned int m_bWarnPlayersOnShutdown;
-    int m_bAllKillable;
-    int m_bNonPartyKillable;
-    int m_bRequireResurrection;
-    int m_bLoseStolenItems;
-    int m_bLoseItems;
-    int m_bLoseExp;
-    int m_bLoseGold;
-    int m_nLoseGoldNum;
-    int m_nLoseExpNum;
-    int m_nLoseItemsNum;
-    int m_bPauseAndPlay;
+    struct {
+        int m_bAllKillable;
+        int m_bNonPartyKillable;
+        int m_bRequireResurrection;
+        int m_bLoseStolenItems;
+        int m_bLoseItems;
+        int m_bLoseExp;
+        int m_bLoseGold;
+        int m_nLoseGoldNum;
+        int m_nLoseExpNum;
+        int m_nLoseItemsNum;
+        int m_bPauseAndPlay;
 #if !KOTOR1  // K1 has no such words here
-    int m_bBlockPartyChanges;
-    int m_nReserved1;
+        int m_bBlockPartyChanges;
+        int m_nReserved1;
 #endif
-    unsigned int m_bItemLevelRestrictions;        // CanUseItem gate
-    int m_bResetOnVacant;
-    int m_bResetOnVictory;
-    int m_bResetOnFailure;
-    int m_bResetOnDeath;
-    int m_bResetOnPartyDeath;
-    int m_bAutoSaveAtIntervals;
-    int m_bAutoSaveAtSavePoints;
-    int m_bAutoSaveOnPlayerChange;
-    int m_nAutoSaveInterval;
+        unsigned int m_bItemLevelRestrictions;        // CanUseItem gate
+    };
+    struct {
+        int m_bResetOnVacant;
+        int m_bResetOnVictory;
+        int m_bResetOnFailure;
+        int m_bResetOnDeath;
+        int m_bResetOnPartyDeath;
+    };
+    struct {
+        int m_bAutoSaveAtIntervals;
+        int m_bAutoSaveAtSavePoints;
+        int m_bAutoSaveOnPlayerChange;
+        int m_nAutoSaveInterval;
+    };
     int    m_nReserved2;
     int    m_nReserved3;
     int    m_nReserved4;

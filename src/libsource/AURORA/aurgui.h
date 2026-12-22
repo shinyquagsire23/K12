@@ -4,17 +4,17 @@
 #define CAURGUIDRAW_H
 
 // Abstract root of the GUI draw hierarchy; it owns the GUI's viewport stack.
+// The columns of CAurGUIDraw::cm_nViewportStack: one row per pushed viewport, row 0 the whole screen.
+enum {
+    VIEWPORT_X = 0,
+    VIEWPORT_Y = 1,
+    VIEWPORT_WIDTH = 2,
+    VIEWPORT_HEIGHT = 3,
+    VIEWPORT_SCISSOR = 4,  // bool-ish: picks glEnable or glDisable on the push
+};
+
 class CAurGUIDraw {
 public:
-    // One entry of the GUI's viewport stack. Entry 0 is the whole screen.
-    struct Viewport {
-        short nX;
-        short nY;
-        short nWidth;
-        short nHeight;
-        short bBlend;   // bool-ish: picks glEnable or glDisable on the push
-    };
-    K2_LAYOUT_ASSERT(sizeof(Viewport) == 10, "stride pinned by every indexing site (#0xa)");
 
     CAurGUIDraw();
     ~CAurGUIDraw();
@@ -22,7 +22,7 @@ public:
     virtual void Draw() = 0;
 
     static short cm_nCurrentViewport;
-    static Viewport cm_nViewportStack[10];
+    static short cm_nViewportStack[10][5];
     // Per-viewport alpha, accumulated by GetViewportAlpha as the viewport stack is walked.
     static float cm_fViewportAlpha[10];
 };

@@ -231,67 +231,14 @@ void UnlockAchievement(const char* pszName);
 void EvaluateAchievement(uint64_t nStrRef)
 {
     switch (nStrRef) {
-    case STRREF_AFFECTED_IN_WAYS_I_DID_NOT_ANTICIPATE:
-        UnlockAchievement("a_mandalorian_affair");
-        break;
-    case STRREF_RECOVERED_LAST_DELETED_MEMORY: UnlockAchievement("memory_backup_completed"); break;
-    case STRREF_CATHAR_WORM_LAST_LAUGH: UnlockAchievement("end_of_a_slaver"); break;
-    case STRREF_JUHANI_MAY_ACCOMPANY_YOU: UnlockAchievement("betrayed_by_anger"); break;
-    case STRREF_YOUR_TRAINING_IS_COMPLETE: UnlockAchievement("your_training_continues"); break;
-    case STRREF_WHERE_THEIR_JOURNEY_BEGAN: UnlockAchievement("student_of_the_force"); break;
+    case STRREF_IM_CARTH: UnlockAchievement("rude_awakening"); break;
     case STRREF_BACK_ON_DANTOOINE:
     case STRREF_BACK_ON_DANTOOINE_2:
         UnlockAchievement("wrath_of_the_sith");
         break;
-    case STRREF_ROUGH_LANDING:
-    case STRREF_ROUGH_LANDING_2:
-    case STRREF_ROUGH_LANDING_3:
-        UnlockAchievement("crash_landing");
-        break;
-    case STRREF_BASTILA_SACRIFICED_HERSELF: UnlockAchievement("captured"); break;
-    case STRREF_YOU_RULE_KASHYYYK:
-    case STRREF_WE_HAVE_DONE_IT:
-        UnlockAchievement("roooarrgh_ur_roo_");
-        break;
-    case STRREF_ANCIENT_ANSWERS: UnlockAchievement("back_on_the_wagon"); break;
+    case STRREF_WHERE_THEIR_JOURNEY_BEGAN: UnlockAchievement("student_of_the_force"); break;
     case STRREF_STAR_MAP_ACTIVATION: UnlockAchievement("lost_to_the_jungle"); break;
-    case STRREF_YOU_KNEW_SELENE:
-    case STRREF_SELENE_CONVINCED_ME:
-        UnlockAchievement("revealing_the_obvious");
-        break;
-    case STRREF_RETURN_WITH_THE_LIGHTSABER: UnlockAchievement("in_wolfs_clothing"); break;
-    case STRREF_I_HAVE_TAKEN_YOUR_PLACE:
-        UnlockAchievement("thats_not_true_thats_impossible");
-        break;
-    case STRREF_THANK_YOU_FOR_SAVING_ME: UnlockAchievement("objection_your_honor"); break;
     case STRREF_DID_YOU_FIND_YOUR_STAR_MAP: UnlockAchievement("sea_of_intrigue"); break;
-    case STRREF_I_CANNOT_BE_BEATEN: UnlockAchievement("the_chosen_one"); break;
-    case STRREF_IM_CARTH: UnlockAchievement("rude_awakening"); break;
-    case STRREF_ABANDONED_APARTMENT_BASE: UnlockAchievement("allies_of_convenience"); break;
-    case STRREF_T3M4_IS_YOURS: case STRREF_TAKE_THE_DROID: UnlockAchievement("skeleton_key"); break;
-    case STRREF_STEAL_THE_EBON_HAWK:
-    case STRREF_STEAL_THE_EBON_HAWK_2:
-        UnlockAchievement("a_bigger_gun");
-        break;
-    case STRREF_GAMORREAN_SEWER_CAMPS: UnlockAchievement("why_dont_you_put_her_in_charge"); break;
-    case STRREF_LIFEDEBT: UnlockAchievement("the_wookies_with_me"); break;
-    case STRREF_HK47_ENTERS_SERVICE: UnlockAchievement("lets_find_some_meatbags"); break;
-    case STRREF_I_HAVE_THE_HOLOCRON: UnlockAchievement("treasure_hunters_legacy"); break;
-    case STRREF_TARISIAN_ALE_MISTAKE: UnlockAchievement("still_in_trouble"); break;
-    case STRREF_I_LOVE_YOU: UnlockAchievement("cant_wait"); break;
-    case STRREF_JEDI_NOT_ALLOWED_TO_LOVE:
-    case STRREF_JEDI_NOT_ALLOWED_TO_LOVE_2:
-        UnlockAchievement("an_extra_bond");
-        break;
-    case STRREF_JEDI_ON_THE_STAR_FORGE: UnlockAchievement("thats_no_moon"); break;
-    case STRREF_ALL_HAIL_DARTH_REVAN:
-    case STRREF_ALL_HAIL_DARTH_REVAN_2:
-        UnlockAchievement("sith_lord");
-        break;
-    case STRREF_SAVIORS_OF_THE_REPUBLIC:
-    case STRREF_SAVIORS_OF_THE_REPUBLIC_2:
-        UnlockAchievement("jedi_knight");
-        break;
     case STRREF_T3M4_BOOP_BEEP:
     case STRREF_T3M4_BOOP_BEEP_2:
     case STRREF_T3M4_BOOP_BEEP_3:
@@ -307,6 +254,59 @@ void EvaluateAchievement(uint64_t nStrRef)
     case STRREF_STAR_MAP_ENSLAVED_DRAGON_3:
         UnlockAchievement("beneath_the_sand");
         break;
+    case STRREF_RETURN_WITH_THE_LIGHTSABER: UnlockAchievement("in_wolfs_clothing"); break;
+    case STRREF_BASTILA_SACRIFICED_HERSELF: UnlockAchievement("captured"); break;
+    case STRREF_ROUGH_LANDING:
+    case STRREF_ROUGH_LANDING_2:
+    case STRREF_ROUGH_LANDING_3:
+        UnlockAchievement("crash_landing");
+        break;
+    case STRREF_JEDI_ON_THE_STAR_FORGE: UnlockAchievement("thats_no_moon"); break;
+    case STRREF_I_CANNOT_BE_BEATEN: UnlockAchievement("the_chosen_one"); break;
+    case STRREF_SAVIORS_OF_THE_REPUBLIC:
+    case STRREF_SAVIORS_OF_THE_REPUBLIC_2:
+        UnlockAchievement("jedi_knight");
+        break;
+    case STRREF_ALL_HAIL_DARTH_REVAN:
+    case STRREF_ALL_HAIL_DARTH_REVAN_2:
+        UnlockAchievement("sith_lord");
+        break;
+    case STRREF_I_HAVE_TAKEN_YOUR_PLACE:
+        UnlockAchievement("thats_not_true_thats_impossible");
+        break;
+    case STRREF_YOUR_TRAINING_IS_COMPLETE: UnlockAchievement("your_training_continues"); break;
+    case STRREF_ABANDONED_APARTMENT_BASE: UnlockAchievement("allies_of_convenience"); break;
+    case STRREF_STEAL_THE_EBON_HAWK:
+    case STRREF_STEAL_THE_EBON_HAWK_2:
+        UnlockAchievement("a_bigger_gun");
+        break;
+    case STRREF_GAMORREAN_SEWER_CAMPS: UnlockAchievement("why_dont_you_put_her_in_charge"); break;
+    case STRREF_LIFEDEBT: UnlockAchievement("the_wookies_with_me"); break;
+    case STRREF_ANCIENT_ANSWERS: UnlockAchievement("back_on_the_wagon"); break;
+    case STRREF_JUHANI_MAY_ACCOMPANY_YOU: UnlockAchievement("betrayed_by_anger"); break;
+    case STRREF_HK47_ENTERS_SERVICE: UnlockAchievement("lets_find_some_meatbags"); break;
+    case STRREF_T3M4_IS_YOURS: case STRREF_TAKE_THE_DROID: UnlockAchievement("skeleton_key"); break;
+    case STRREF_I_HAVE_THE_HOLOCRON: UnlockAchievement("treasure_hunters_legacy"); break;
+    case STRREF_THANK_YOU_FOR_SAVING_ME: UnlockAchievement("objection_your_honor"); break;
+    case STRREF_YOU_RULE_KASHYYYK:
+    case STRREF_WE_HAVE_DONE_IT:
+        UnlockAchievement("roooarrgh_ur_roo_");
+        break;
+    case STRREF_RECOVERED_LAST_DELETED_MEMORY: UnlockAchievement("memory_backup_completed"); break;
+    case STRREF_TARISIAN_ALE_MISTAKE: UnlockAchievement("still_in_trouble"); break;
+    case STRREF_AFFECTED_IN_WAYS_I_DID_NOT_ANTICIPATE:
+        UnlockAchievement("a_mandalorian_affair");
+        break;
+    case STRREF_YOU_KNEW_SELENE:
+    case STRREF_SELENE_CONVINCED_ME:
+        UnlockAchievement("revealing_the_obvious");
+        break;
+    case STRREF_CATHAR_WORM_LAST_LAUGH: UnlockAchievement("end_of_a_slaver"); break;
+    case STRREF_JEDI_NOT_ALLOWED_TO_LOVE:
+    case STRREF_JEDI_NOT_ALLOWED_TO_LOVE_2:
+        UnlockAchievement("an_extra_bond");
+        break;
+    case STRREF_I_LOVE_YOU: UnlockAchievement("cant_wait"); break;
     }
 }
 

@@ -262,8 +262,8 @@ public:
         CPazaakData()
         {
             m_bIsRunning = 0;
-            m_nWager = 0;
             m_bWon = 0;
+            m_nWager = 0;
             m_nOpponentDeck = 0;
         }
     };
@@ -278,9 +278,10 @@ public:
     int                 m_hitCheckMaterialMask;
     unsigned char       m_moveTypeMode;
     float               m_fCameraCollision;
-    int                 m_nReserved6;
-    int                 m_nReserved7;
-    unsigned int        m_aReserved1[6];
+    float               m_fCameraTilt;
+    float               m_fCameraTurn;
+    Vector              m_vCameraPosition;
+    Vector              m_vCameraTarget;
     int                 m_nScrollSpeedX;
     int                 m_nScrollSpeedY;
     void*               m_pReserved1;
@@ -313,9 +314,10 @@ public:
     CExoLinkedList<CQueuedAnim> m_queuedAnims;
     float               m_fQueuedAnimDelay;
     unsigned long long  m_oidReserved1;
-    unsigned long long  m_nReserved10;
-    unsigned char       m_nReserved11;
-    char                _pad241[0x250-0x241];
+    int                 m_nPlayerAnimation;
+    int                 m_nPlayerAnimationFlags;
+    unsigned char       m_nPlayerAnimationState;
+    int                 _pad244[2];  // Odyssey m_aUnmapped17D[11]: 3 alignment bytes, then 8 (arm64 aligns the next pointer to 0x250)
     void*               m_pLoadGameLoadBar;
     int                 m_loadBarState;
     CExoLinkedList<unsigned long long> m_hitCheckIgnoreList;

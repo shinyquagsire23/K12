@@ -23,14 +23,12 @@ CWorldTimer::CWorldTimer()
 {
     m_nFixedRateNumerator = 0;
     m_nMinutesPerHour = 5;
-    m_nSnapshotScale = 100;
-    m_nMillisecondsPerDay = 7200000;
     m_nSecondsPerDay = 7200;
-    long long t1 = g_pExoBase->m_pTimers->GetHighResolutionTimer();
-    m_nSnapshotTime = t1;
-    long long t2 = g_pExoBase->m_pTimers->GetHighResolutionTimer();
+    m_nMillisecondsPerDay = 7200000;
+    m_nSnapshotScale = 100;
+    m_nSnapshotTime = g_pExoBase->m_pTimers->GetHighResolutionTimer();
+    m_nLastHighResTime = g_pExoBase->m_pTimers->GetHighResolutionTimer();
     m_nLastSnapshotTime = m_nSnapshotTime;
-    m_nLastHighResTime = t2;
     SetWorldTime(1340, 6, 1, 23, 59, 56, 0, 0);
     m_bUseFixedRate = 0;
 }
@@ -244,9 +242,10 @@ int CWorldTimer::GetTimeDifferenceFromWorldTime(unsigned int day, unsigned int t
 {
     unsigned int nDay, nTod;
     GetWorldTime(&nDay, &nTod);
-    unsigned int nDiffDay = 0;
-    unsigned int nDiffTod = 0;
-    SubtractWorldTimes(nDay, nTod, day, tod, &nDiffDay, &nDiffTod);
+    unsigned int nDiffDay;
+    unsigned int nDiffTod;
+    if (SubtractWorldTimes(nDay, nTod, day, tod, &nDiffDay, &nDiffTod) == -2)
+        return 0;
     return nDiffTod;
 }
 
@@ -403,49 +402,50 @@ void CWorldTimer::GetWorldTime(unsigned int* pDay, unsigned int* pTod)
 // already passed: negative components bail out, the fields carry up from milliseconds, and the date
 // carries days and months, bailing past year 32000.
 //
-// totalHours is signed while its day carry is unsigned: a total past the int range leaves a negative
-// remainder, which the unsigned clamp turns into the fixed maximum.
+// Each carry divides the field as unsigned, while the remainder left in it is a signed one.
 void CWorldTimer::AdvanceToTime(int hours, int minutes, int seconds, int ms)
 {
-    if ((minutes | hours | seconds | ms) < 0)
-        return;
-
-    unsigned int totalSeconds = static_cast<unsigned int>(ms) / 1000 + seconds;
-    int rMs = ms % 1000;
-    unsigned int totalMinutes = totalSeconds / 60 + minutes;
-    // Signed, because its remainder is a signed division, while the day carry and the range gate
-    // are unsigned.
-    unsigned int rSeconds = static_cast<int>(totalSeconds) % 60;
-    int totalHours = totalMinutes / 60 + hours;
-    unsigned int rMinutes = static_cast<int>(totalMinutes) % 60;
-    unsigned int rHours = totalHours % 24;
-    unsigned int nDaysCarry = static_cast<unsigned int>(totalHours) / 24;
-
-    unsigned int nDay, nTod;
-    GetWorldTime(&nDay, &nTod);
-
-    unsigned int nYear, nMonth, nDayOfMonth;
-    ConvertFromCalendarDay(nDay, &nYear, &nMonth, &nDayOfMonth);
-
-    if (static_cast<unsigned int>(totalHours) < 24) {
-        unsigned int nTargetTod = ConvertToTimeOfDay(rHours, rMinutes, rSeconds, rMs);
-        if (CompareWorldTimes(nDay, nTod, nDay, nTargetTod) != 1)
-            goto finalize;
-        nDaysCarry = 1;
-    }
-
+    if (hours < 0 || minutes < 0 || seconds < 0 || ms < 0)
     {
-        unsigned int nSum = nDaysCarry + nDayOfMonth;
-        unsigned int nMonthCarry = nSum / (DAYS_PER_MONTH + 1);
-        nMonth = nMonthCarry + nMonth;
-        unsigned int nYearCarry = nMonth / (MONTHS_PER_YEAR + 1);
-        nYear = nYearCarry + nYear;
-        if (nYear > 32000)
-            return;
-        nDayOfMonth = nSum % (DAYS_PER_MONTH + 1);
-        nMonth = nMonth % (MONTHS_PER_YEAR + 1);
+        return;
     }
 
-finalize:
-    SetWorldTime(ConvertToCalendarDay(nYear, nMonth, nDayOfMonth), ConvertToTimeOfDay(rHours, rMinutes, rSeconds, rMs), 0);
+    seconds += static_cast<unsigned int>(ms) / 1000;
+    ms %= 1000;
+    minutes += static_cast<unsigned int>(seconds) / 60;
+    seconds %= 60;
+    hours += static_cast<unsigned int>(minutes) / 60;
+    minutes %= 60;
+    unsigned int nDays = static_cast<unsigned int>(hours) / 24;
+    hours %= 24;
+
+    unsigned int nCalendarDay;
+    unsigned int nTimeOfDay;
+    GetWorldTime(&nCalendarDay, &nTimeOfDay);
+    unsigned int nYear;
+    unsigned int nMonth;
+    unsigned int nDay;
+    ConvertFromCalendarDay(nCalendarDay, &nYear, &nMonth, &nDay);
+    if (nDays == 0)
+    {
+        unsigned int nTime = ConvertToTimeOfDay(hours, minutes, seconds, ms);
+        if (CompareWorldTimes(nCalendarDay, nTimeOfDay, nCalendarDay, nTime) == 1)
+        {
+            nDays = 1;
+        }
+    }
+    if (nDays > 0)
+    {
+        nDay += nDays;
+        nMonth += nDay / (DAYS_PER_MONTH + 1);
+        nDay %= DAYS_PER_MONTH + 1;
+        nYear += nMonth / (MONTHS_PER_YEAR + 1);
+        nMonth %= MONTHS_PER_YEAR + 1;
+        if (nYear > 32000)
+        {
+            return;
+        }
+    }
+    SetWorldTime(ConvertToCalendarDay(nYear, nMonth, nDay),
+                 ConvertToTimeOfDay(hours, minutes, seconds, ms), 0);
 }

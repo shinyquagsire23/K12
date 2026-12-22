@@ -455,122 +455,124 @@ const int   CAvoidCreature::AVOIDCREATURE_ENDINHEX   = -2;
 const float CAvoidCreature::LINEFACTOR               = 0.866025f;
 
 // Rotates a vector by a quaternion.
-static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v, const Quaternion& q)
+static inline __attribute__((always_inline)) Vector operator*(const Quaternion& q, const Vector& v)
 {
-    if (quaternionidentityoptimization == 0 || (q.w != 1.0f && q.w != -1.0f)) {
-        float x = q.x, y = q.y, z = q.z, w = q.w;
-        float xx = x * x, yy = y * y, zz = z * z;
-        float xy = x * y, xz = x * z, wx = x * w;
-        float yz = y * z, wy = y * w;
-        float wz = z * w;
-        Vector r;
-        r.x = v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy));
-        r.y = v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx));
-        r.z = v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy)));
-        return r;
-    }
-    return v;
+    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+        return v;
+    float fXX = q.x * q.x;
+    float fYY = q.y * q.y;
+    float fZZ = q.z * q.z;
+    float fXY = q.y * q.x;
+    float fXZ = q.z * q.x;
+    float fWX = q.x * q.w;
+    float fYZ = q.z * q.y;
+    float fWY = q.y * q.w;
+    float fWZ = q.z * q.w;
+    return Vector((1.0f - (fZZ + fYY) * 2.0f) * v.x + ((fXY - fWZ) * 2.0f) * v.y + ((fWY + fXZ) * 2.0f) * v.z,
+                  ((fWZ + fXY) * 2.0f) * v.x + (1.0f - (fZZ + fXX) * 2.0f) * v.y + ((fYZ - fWX) * 2.0f) * v.z,
+                  ((fXZ - fWY) * 2.0f) * v.x + ((fYZ + fWX) * 2.0f) * v.y + (1.0f - (fYY + fXX) * 2.0f) * v.z);
 }
 
-// The four "is this segment end sitting on that hex corner" probes are one squared distance.
-static inline float DistSq(const Vector& a, const Vector& b)
-{
-    float dx = a.x - b.x;
-    float dy = a.y - b.y;
-    float dz = a.z - b.z;
-    return dx * dx + dy * dy + dz * dz;
-}
 
-// Works out which hex edge the flat xy path enters through (m_transitEntry) and which it leaves
-// through (m_transitExit). Each path segment is tested against all six edges two ways: a corner-touch
-// test, which fills the exit record, and an IntersectLineSegments2d hit, which fills the exit record
-// on the first hit and rolls entry <- exit on every later one. Whichever end was never found is
-// filled from the nearest hex corner.
 int CAvoidCreature::FindEntryAndExit(CPathfindInformation* pPathInfo)
 {
-    int k;
-    int i;
+    int nTouching = 0;
     Vector vFrom;
     Vector vTo;
-    int nTouching = 0;
-    if (pPathInfo == 0 || pPathInfo->m_paWayPoints == 0 || pPathInfo->m_nWayPointFloats == 0) return 0;
-    vFrom = Vector(pPathInfo->m_paWayPoints[0], pPathInfo->m_paWayPoints[1], 0.0f);
-    nTouching = 0;
-    for (i = 2; i < pPathInfo->m_nWayPointFloats; i += 2) {
-        vTo = Vector(pPathInfo->m_paWayPoints[i], pPathInfo->m_paWayPoints[i + 1], 0.0f);
+    if (pPathInfo == 0 || pPathInfo->m_paWayPoints == 0 || pPathInfo->m_nWayPointFloats == 0)
+        return 0;
+    float* pWayPoints = pPathInfo->m_paWayPoints;
+    vFrom = Vector(pWayPoints[0], pWayPoints[1], 0.0f);
+    for (int nPoint = 2; nPoint < pPathInfo->m_nWayPointFloats; nPoint += 2) {
+        vTo = Vector(pWayPoints[nPoint], pWayPoints[nPoint + 1], 0.0f);
         Vector vHit;
-        for (k = 0; k < 6; k++) {
-            const Vector& vNext = m_vHexPoints[(k + 1) % 6];
-            const Vector& vCur = m_vHexPoints[k];
-            bool bFromNext = DistSq(vFrom, vNext) < 0.001f;
-            bool bFromCur = DistSq(vFrom, vCur) < 0.001f;
-            bool bToCur = DistSq(vTo, vCur) < 0.001f;
-            bool bToNext = DistSq(vTo, vNext) < 0.001f;
-            if (!(static_cast<int>(bFromNext) + static_cast<int>(bFromCur) + static_cast<int>(bToCur) +
-                    static_cast<int>(bToNext) <= 1)) {
-                if (nTouching == 0) {
-                    if (bFromCur || bFromNext) {
-                        m_transitExit.m_nPathSegment = i / 2;
-                        m_transitExit.m_nHexPoint = k;
-                        nTouching = 1;
-                        m_transitExit.m_vPoint = vFrom;
-                    } else {
-                        nTouching = 0;
-                    }
+        for (int nSide = 0; nSide < 6; ++nSide) {
+            Vector vFromFirst = vFrom - m_vHexPoints[nSide];
+            Vector vFromSecond = vFrom - m_vHexPoints[(nSide + 1) % 6];
+            Vector vToFirst = vTo - m_vHexPoints[nSide];
+            Vector vToSecond = vTo - m_vHexPoints[(nSide + 1) % 6];
+            int bFromFirst = dot(vFromFirst, vFromFirst) < 0.001f;
+            int bFromSecond = dot(vFromSecond, vFromSecond) < 0.001f;
+            int bToFirst = dot(vToFirst, vToFirst) < 0.001f;
+            int bToSecond = dot(vToSecond, vToSecond) < 0.001f;
+            if (bFromFirst + bFromSecond + bToFirst + bToSecond >= 2) {
+                if (nTouching == 0 && (bFromFirst || bFromSecond)) {
+                    m_transitExit.m_nHexPoint = nSide;
+                    m_transitExit.m_nPathSegment = nPoint / 2;
+                    m_transitExit.m_vPoint = vFrom;
+                    nTouching = 1;
                 }
-                if (bToNext || bToCur) {
-                    m_transitExit.m_nPathSegment = i / 2;
-                    m_transitExit.m_nHexPoint = k;
-                    nTouching++;
+                if (bToFirst || bToSecond) {
+                    m_transitExit.m_nHexPoint = nSide;
+                    m_transitExit.m_nPathSegment = nPoint / 2;
                     m_transitExit.m_vPoint = vTo;
+                    ++nTouching;
                 }
             }
-            if (IntersectLineSegments2d(vFrom, vTo, vCur, vNext, vHit) != 0) {
-                if (nTouching == 0) {
-                    m_transitExit.m_nPathSegment = i / 2;
-                    m_transitExit.m_nHexPoint = k;
-                    m_transitExit.m_vPoint = vHit;
-                    nTouching = 1;
-                } else if (nTouching >= 1) {
-                    m_transitEntry.m_nPathSegment = m_transitExit.m_nPathSegment;
-                    m_transitEntry.m_nHexPoint = m_transitExit.m_nHexPoint;
-                    m_transitEntry.m_vPoint = m_transitExit.m_vPoint;
-                    nTouching++;
-                    m_transitExit.m_nPathSegment = i / 2;
-                    m_transitExit.m_nHexPoint = k;
-                    m_transitExit.m_vPoint = vHit;
-                }
+            if (!IntersectLineSegments2d(vFrom, vTo, m_vHexPoints[nSide],
+                                        m_vHexPoints[(nSide + 1) % 6], vHit))
+                continue;
+            if (nTouching == 0) {
+                m_transitExit.m_nHexPoint = nSide;
+                m_transitExit.m_nPathSegment = nPoint / 2;
+                m_transitExit.m_vPoint = vHit;
+                nTouching = 1;
+                break;
+            } else if (nTouching >= 1) {
+                m_transitEntry.m_nHexPoint = m_transitExit.m_nHexPoint;
+                m_transitEntry.m_nPathSegment = m_transitExit.m_nPathSegment;
+                m_transitEntry.m_vPoint = m_transitExit.m_vPoint;
+                m_transitExit.m_nHexPoint = nSide;
+                m_transitExit.m_nPathSegment = nPoint / 2;
+                m_transitExit.m_vPoint = vHit;
+                ++nTouching;
                 break;
             }
         }
         vFrom = vTo;
     }
-    if (m_transitEntry.m_nHexPoint == -1) {
-        if (m_transitExit.m_nHexPoint == -1) return 0;
-        int nStart = pPathInfo->m_nWayPointCursor - 2;
-        if (nStart < 0) nStart = 0;
-        vTo = Vector(pPathInfo->m_paWayPoints[nStart], pPathInfo->m_paWayPoints[nStart + 1], 0.0f);
-        int nBest = GetClosestPointTo(vTo);
-        m_transitEntry.m_nHexPoint = nBest;
-        int nSegment = 0;
-        if (pPathInfo->m_nWayPointCursor >= 4) nSegment = (pPathInfo->m_nWayPointCursor - 2) / 2;
-        m_transitEntry.m_nPathSegment = nSegment;
-        m_transitEntry.m_vPoint = m_vHexPoints[nBest];
-        nTouching++;
+    int bFound;
+    if (m_transitEntry.m_nHexPoint == -1 && m_transitExit.m_nHexPoint == -1) {
+        bFound = 0;
     } else {
-        if (m_transitExit.m_nHexPoint == -1) {
-            int nCount = pPathInfo->m_nWayPointFloats;
-            vTo = Vector(pPathInfo->m_paWayPoints[nCount - 2], pPathInfo->m_paWayPoints[nCount - 1], 0.0f);
-            int nBest = GetClosestPointTo(vTo);
-            m_transitExit.m_nPathSegment = nCount / 2;
-            m_transitExit.m_nHexPoint = nBest;
-            m_transitExit.m_vPoint = m_vHexPoints[nBest];
-            nTouching++;
+        if (m_transitEntry.m_nHexPoint == -1) {
+#if KOTOR1
+            Vector vPoint(pWayPoints[(0 < pPathInfo->m_nWayPointCursor - 2) ? (pPathInfo->m_nWayPointCursor - 2) : 0],
+                          pWayPoints[(1 < pPathInfo->m_nWayPointCursor - 1) ? (pPathInfo->m_nWayPointCursor - 1) : 1], 0.0f);
+            m_transitEntry.m_nHexPoint = GetClosestPointTo(vPoint);
+            int nSegment = (pPathInfo->m_nWayPointCursor - 2) / 2;
+            if (nSegment < 0) nSegment = 0;
+            m_transitEntry.m_nPathSegment = nSegment;
+#else  // K2 spells the start of the path out
+            int nCurrent = pPathInfo->m_nWayPointCursor;
+            float fX;
+            int nY;
+            if (nCurrent < 2) {
+                fX = pWayPoints[0];
+                nY = 1;
+            } else {
+                fX = pWayPoints[nCurrent - 2];
+                nY = nCurrent - 1;
+            }
+            Vector vPoint(fX, pWayPoints[nY], 0.0f);
+            m_transitEntry.m_nHexPoint = GetClosestPointTo(vPoint);
+            m_transitEntry.m_nPathSegment = nCurrent < 4 ? 0 : (nCurrent - 2) / 2;
+#endif
+            m_transitEntry.m_vPoint = m_vHexPoints[m_transitEntry.m_nHexPoint];
+            ++nTouching;
         }
+        if (m_transitExit.m_nHexPoint == -1) {
+            Vector vPoint(pWayPoints[pPathInfo->m_nWayPointFloats - 2],
+                          pWayPoints[pPathInfo->m_nWayPointFloats - 1], 0.0f);
+            m_transitExit.m_nHexPoint = GetClosestPointTo(vPoint);
+            m_transitExit.m_nPathSegment = pPathInfo->m_nWayPointFloats / 2;
+            m_transitExit.m_vPoint = m_vHexPoints[m_transitExit.m_nHexPoint];
+            ++nTouching;
+        }
+        bFound = nTouching >= 2;
+        equal(m_transitExit.m_vPoint, m_transitEntry.m_vPoint);
     }
-    bool bResult = nTouching > 1;
-    equal(m_transitExit.m_vPoint, m_transitEntry.m_vPoint);
-    return bResult;
+    return bFound;
 }
 
 // Aims the path target at the blocker, warns it off when it is hostile, fits the hexagon around it,
@@ -614,14 +616,20 @@ int CAvoidCreature::PlotPathAroundCreature(CSWSCreature* pSelf, CSWSCreature* pB
     m_nSide = (m_nSide == 0);
     pTrial2 = FindPath(nPoints2);
     bBlocked2 = IsPathClear(pSelf->m_objectId, pTrial2, nPoints2, oidAvoid2) == 0;
-    int nClass1 = bBlocked1 ? 0 : 2;
+    int nClass1 = 0;
+    int nClass2 = 0;
+    if (!bBlocked1) nClass1 = 2;
     if (bBlocked1 && oidAvoid1 != OBJECT_INVALID) nClass1 = 1;
     if (bBlocked1 && oidAvoid1 == OBJECT_INVALID) nClass1 = 0;
-    int nClass2 = bBlocked2 ? 0 : 2;
+    if (!bBlocked2) nClass2 = 2;
     if (bBlocked2 && oidAvoid2 != OBJECT_INVALID) nClass2 = 1;
     if (bBlocked2 && oidAvoid2 == OBJECT_INVALID) nClass2 = 0;
-    int nPick = (nClass2 != 0) * 2;
-    if (nClass1 >= nClass2) nPick = (nClass1 != 0);
+    int nPick = 0;
+    if (nClass1 >= nClass2) {
+        if (nClass1 > 0) nPick = 1;
+    } else if (nClass2 > 0) {
+        nPick = 2;
+    }
     int nResult = 0;
     if (nPick == 0) {
         pSelf->m_pPathfindInfo->m_oidFoundEnemy = OBJECT_INVALID;
@@ -680,22 +688,45 @@ int CAvoidCreature::PlotPathAroundCreature(CSWSCreature* pSelf, CSWSCreature* pB
 // walk the step vector round a further -60 degrees each and resolve their ground height.
 void CAvoidCreature::ComputeHexPoints(const Vector& a, const Vector& b, float f)
 {
-    int i;
     Reset();
-    Vector vStep = normalize(-b);   // the step lives in normalize's result: scaled in place
-    vStep = vStep * (f / LINEFACTOR);
+    Vector vStep = normalize(-b);
+    float fScale = f / LINEFACTOR;
+    vStep *= fScale;
     Quaternion q(Vector(0.0f, 0.0f, 1.0f), -1.0471976f);
-    Vector vPoint = a + vStep;
+
+    Vector vPoint;
+    vPoint = a + vStep;
     m_vHexPoints[0] = vPoint;
-#pragma clang loop unroll(full)
-    for (i = 1; i < 6; i++) {
-        vStep = RotateVector(vStep, q);
-        vPoint = a + vStep;
-        vPoint.z = g_pAppManager->m_pServerExoApp->ComputeHeight(
-            static_cast<CSWSArea*>(g_pAppManager->m_pServerExoApp->GetModule()->GetArea())->m_resRef, vPoint,
-            1);
-        m_vHexPoints[i] = vPoint;
-    }
+
+    vStep = q * vStep;
+    vPoint = a + vStep;
+    vPoint.z = g_pAppManager->m_pServerExoApp->ComputeHeight(
+        static_cast<CSWSArea*>(g_pAppManager->m_pServerExoApp->GetModule()->GetArea())->m_resRef, vPoint, 1);
+    m_vHexPoints[1] = vPoint;
+
+    vStep = q * vStep;
+    vPoint = a + vStep;
+    vPoint.z = g_pAppManager->m_pServerExoApp->ComputeHeight(
+        static_cast<CSWSArea*>(g_pAppManager->m_pServerExoApp->GetModule()->GetArea())->m_resRef, vPoint, 1);
+    m_vHexPoints[2] = vPoint;
+
+    vStep = q * vStep;
+    vPoint = a + vStep;
+    vPoint.z = g_pAppManager->m_pServerExoApp->ComputeHeight(
+        static_cast<CSWSArea*>(g_pAppManager->m_pServerExoApp->GetModule()->GetArea())->m_resRef, vPoint, 1);
+    m_vHexPoints[3] = vPoint;
+
+    vStep = q * vStep;
+    vPoint = a + vStep;
+    vPoint.z = g_pAppManager->m_pServerExoApp->ComputeHeight(
+        static_cast<CSWSArea*>(g_pAppManager->m_pServerExoApp->GetModule()->GetArea())->m_resRef, vPoint, 1);
+    m_vHexPoints[4] = vPoint;
+
+    vStep = q * vStep;
+    vPoint = a + vStep;
+    vPoint.z = g_pAppManager->m_pServerExoApp->ComputeHeight(
+        static_cast<CSWSArea*>(g_pAppManager->m_pServerExoApp->GetModule()->GetArea())->m_resRef, vPoint, 1);
+    m_vHexPoints[5] = vPoint;
 }
 
 // Walks the polyline one segment at a time; the first blocked segment wins.
@@ -778,9 +809,6 @@ int CAvoidCreature::SideClearOfObstructions(unsigned long long oid, const Vector
 {
     oidOut = OBJECT_INVALID;
     CWalkHitInfo hitInfo;
-    hitInfo.m_hitType = 0;
-    hitInfo.m_hitSubType = 0;
-    hitInfo.m_hitObjectId = OBJECT_INVALID;
     int nResult;
     CSWSCreature* pCreature = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oid);
     if (pCreature == 0) {
@@ -805,10 +833,6 @@ int CAvoidCreature::SideClearOfObstructions(unsigned long long oid, const Vector
     switch (nResult) {
     case 1:
         break;
-    case -3:
-        nResult = 0;
-        oidOut = hitInfo.m_hitObjectId;
-        break;
     case -2:
         nResult = 0;
         break;
@@ -817,6 +841,10 @@ int CAvoidCreature::SideClearOfObstructions(unsigned long long oid, const Vector
         break;
     case 0:
         nResult = 0;
+        break;
+    case -3:
+        nResult = 0;
+        oidOut = hitInfo.m_hitObjectId;
         break;
     default:
         nResult = 0;

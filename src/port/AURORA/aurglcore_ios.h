@@ -162,12 +162,5 @@ bool IosBloomEnabled();
 void FrameBufferModificationsStartIos(bool bEnable);
 void RenderModificationQuad();
 
-class RenderModificationQuadSetup
-{
-public:
-    RenderModificationQuadSetup();
-    ~RenderModificationQuadSetup();
-};
-
 void RenderDistortIos(CAurTexture* pSrc, CAurTexture* pDst);
 void FrameBufferModificationsEndIos(bool bEnable);

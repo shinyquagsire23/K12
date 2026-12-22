@@ -19,7 +19,6 @@ CExoLocString::CExoLocString(const CExoLocString& other)
     *this = other;
 }
 
-// EFFECTIVE: scheduler tie-break on the frame-setup slot, not source-fixable.
 CExoLocString::~CExoLocString()
 {
     CExoLocStringInternal* pInternal = m_pInternal;
@@ -47,36 +46,24 @@ int CExoLocString::operator==(const CExoLocString& other) const
 
 int CExoLocString::Compare(const CExoLocString& other) const
 {
-    CExoLocStringInternal* pThis = m_pInternal;
-    CExoLocStringInternal* pOther = other.m_pInternal;
-    if (pThis->m_bTlkFetched != 0)
-    {
-        if (pOther->m_bTlkFetched == 0)
-        {
-            if (pOther->m_nCount != 0)
-                return 0;
-        }
+    if (m_pInternal->m_bTlkFetched && other.m_pInternal->m_bTlkFetched)
+        return m_nStrRef == other.m_nStrRef;
+    if (m_pInternal->m_bTlkFetched) {
+        if (other.m_pInternal->m_nCount == 0)
+            return m_nStrRef == other.m_nStrRef;
+        return 0;
     }
-    else
-    {
-        if (pOther->m_bTlkFetched != 0)
-        {
-            if (pThis->m_nCount != 0)
-                return 0;
-        }
-        else if (!pThis->Compare(other))
-        {
-            return 0;
-        }
+    if (other.m_pInternal->m_bTlkFetched) {
+        if (m_pInternal->m_nCount == 0)
+            return m_nStrRef == other.m_nStrRef;
+        return 0;
     }
-    return m_nStrRef == other.m_nStrRef;
+    return m_pInternal->Compare(other) != 0 && m_nStrRef == other.m_nStrRef;
 }
 
-// EFFECTIVE (arm64 both games, K1 armv7): the image applies the `^ 1` after the inlined Compare's merge; ours
-// folds it into each return. `^ 1`, `== 0`, `!(*this == other)` and a named local give the same or worse bytes.
 int CExoLocString::operator!=(const CExoLocString& other) const
 {
-    return !Compare(other);
+    return Compare(other) == 0;
 }
 
 int CExoLocString::AddString(int nLanguage, const CExoString& str, unsigned char gender)
@@ -133,7 +120,6 @@ int CExoLocString::GetString(unsigned int nIndex, int* pLanguage, CExoString* pS
     return result;
 }
 
-// EFFECTIVE: stack-slot tie-break on the STR_RES local, not source-fixable.
 int CExoLocString::GetString(int nLanguage, CExoString* pStr, unsigned char gender) const
 {
     unsigned char g = (nLanguage != 0) ? gender : 0;

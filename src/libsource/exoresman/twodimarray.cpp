@@ -1114,7 +1114,7 @@ int C2DA::SaveBinary2da(char* pFileName) {
     int bResult = 0;
     int nUniqueCount;
     if (m_bLoaded) {
-        int nCells = m_nRows * m_nColumns;
+        int nCells = m_nColumns * m_nRows;
 
         CExoString* paUniqueStrings = new CExoString[nCells];
         int* pnCellIndices = new int[m_nRows * m_nColumns];
@@ -1123,16 +1123,16 @@ int C2DA::SaveBinary2da(char* pFileName) {
         nUniqueCount = 0;
         for (nRow = 0; nRow < m_nRows; nRow++) {
             for (nColumn = 0; nColumn < m_nColumns; nColumn++) {
-                int nIndex = 0;
-                for (; nIndex < nUniqueCount; nIndex++) {
-                    if (m_papasRows[nRow][nColumn] == paUniqueStrings[nIndex])
-                        break;
-                }
-                // Cells visited so far bound both the unique count and this cell's index.
                 K2_ASSUME(nUniqueCount <= nRow * m_nColumns + nColumn && nRow * m_nColumns + nColumn < nCells);
-                if (nIndex == nUniqueCount) {
-                    paUniqueStrings[nUniqueCount] = m_papasRows[nRow][nColumn];
-                    nUniqueCount++;
+                int nIndex;
+                for (nIndex = 0;; nIndex++) {
+                    CExoString& sCell = m_papasRows[nRow][nColumn];
+                    if (nIndex >= nUniqueCount) {
+                        paUniqueStrings[nUniqueCount++] = sCell;
+                        break;
+                    }
+                    if (sCell == paUniqueStrings[nIndex])
+                        break;
                 }
                 pnCellIndices[nRow * m_nColumns + nColumn] = nIndex;
             }

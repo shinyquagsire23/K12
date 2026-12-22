@@ -46,12 +46,6 @@ static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v
     return v;
 }
 
-// A random draw in [0, fMax), quantised to hundredths.
-static inline float RandomScaled(float fMax)
-{
-    return static_cast<float>(rand_wincompatible() % static_cast<unsigned int>(fMax * 100.0f)) / 100.0f;
-}
-
 bool QueryPointInFrustrum(Vector& vPoint, float fRadius);
 
 CSWCAreaOfEffectObject::CSWCAreaOfEffectObject()
@@ -331,8 +325,8 @@ int CSWCAreaOfEffectObject::SetInstanceRandomPosition(unsigned char nInstance)
         } else if (m_cShape == 'R') {
             int nFlip = rand_wincompatible();
             int nSign = rand_wincompatible();
-            int nRand = rand_wincompatible();
             bool bPositive = (nSign & 1) != 0;
+            int nRand = rand_wincompatible();
             if ((nFlip & 1) == 0) {
 // Random along the length axis, pinned to the +/-width/2 edge.
                 float fValue = static_cast<float>(nRand % static_cast<unsigned int>(m_fLength * 50.0f)) / 100.0f;
@@ -359,26 +353,27 @@ int CSWCAreaOfEffectObject::SetInstanceRandomPosition(unsigned char nInstance)
         }
     } else {
         if (m_cShape == 'C') {
-            int nFlip = rand_wincompatible();
-            int nSign = rand_wincompatible();
-            int nRand = rand_wincompatible();
-            float fValue = static_cast<float>(nRand % static_cast<unsigned int>(m_fRadius * 100.0f)) / 100.0f;
-            float fX = (nSign & 1) ? (fValue - 0.5f) : (0.5f - fValue);
-            float fRemainder = __builtin_sqrtf(m_fRadius * m_fRadius - fX * fX);
-            int nSign2 = rand_wincompatible();
-            float fValue2 = RandomScaled(fRemainder);
-            if (nFlip & 1) {
-                vOffset.x = fX;
-                if (nSign2 & 1)
-                    vOffset.y = fValue2 - 0.5f;
+            float fRadius;
+            if (rand_wincompatible() & 1) {
+                if (rand_wincompatible() & 1)
+                    vOffset.x = static_cast<float>(rand_wincompatible() % static_cast<unsigned int>(m_fRadius * 100.0f)) / 100.0f - 0.5f;
                 else
-                    vOffset.y = 0.5f - fValue2;
+                    vOffset.x = 0.5f - static_cast<float>(rand_wincompatible() % static_cast<unsigned int>(m_fRadius * 100.0f)) / 100.0f;
+                fRadius = __builtin_sqrtf(m_fRadius * m_fRadius - vOffset.x * vOffset.x);
+                if (rand_wincompatible() & 1)
+                    vOffset.y = static_cast<float>(rand_wincompatible() % static_cast<unsigned int>(fRadius * 100.0f)) / 100.0f - 0.5f;
+                else
+                    vOffset.y = 0.5f - static_cast<float>(rand_wincompatible() % static_cast<unsigned int>(fRadius * 100.0f)) / 100.0f;
             } else {
-                if (nSign2 & 1)
-                    vOffset.x = fValue2 - 0.5f;
+                if (rand_wincompatible() & 1)
+                    vOffset.y = static_cast<float>(rand_wincompatible() % static_cast<unsigned int>(m_fRadius * 100.0f)) / 100.0f - 0.5f;
                 else
-                    vOffset.x = 0.5f - fValue2;
-                vOffset.y = fX;
+                    vOffset.y = 0.5f - static_cast<float>(rand_wincompatible() % static_cast<unsigned int>(m_fRadius * 100.0f)) / 100.0f;
+                fRadius = __builtin_sqrtf(m_fRadius * m_fRadius - vOffset.y * vOffset.y);
+                if (rand_wincompatible() & 1)
+                    vOffset.x = static_cast<float>(rand_wincompatible() % static_cast<unsigned int>(fRadius * 100.0f)) / 100.0f - 0.5f;
+                else
+                    vOffset.x = 0.5f - static_cast<float>(rand_wincompatible() % static_cast<unsigned int>(fRadius * 100.0f)) / 100.0f;
             }
         } else if (m_cShape == 'R') {
             int nSignX = rand_wincompatible();
@@ -396,15 +391,18 @@ int CSWCAreaOfEffectObject::SetInstanceRandomPosition(unsigned char nInstance)
 // The offset is in local space; rotate it by the object's ground orientation.
     vOffset = RotateVector(vOffset, RotationArc(Vector(0.0f, 1.0f, 0.0f), m_orientation));
 
-    Vector vPos = m_position;
-    Vector vFrom(vPos.x + vOffset.x, vPos.y + vOffset.y, vPos.z + vOffset.z + 10.0f);
-    Vector vTo(vFrom.x, vFrom.y, vPos.z + vOffset.z - 10.0f);
-
+    vOffset = vOffset + m_position;
+    Vector vFrom;
+    Vector vTo;
     CHitInfo hitInfo(0, ~CHitInfo::kMaterialTrigger, 0);
     Vector vHit;
     CAurScene* pScene = g_pAppManager->m_pClientExoApp->GetModule()->m_pArea->m_pScene;
     hitInfo.m_bSkipObjects = 1;
     hitInfo.m_nMaterialMask = g_pAppManager->m_pClientExoApp->GetHitCheckMaterialMask();
+    vFrom = vOffset;
+    vFrom.z += 10.0f;
+    vTo = vOffset;
+    vTo.z -= 10.0f;
 
     if (pScene->HitCheck(vFrom, vTo, &vHit, &hitInfo)) {
         m_pModel[nInstance].SetPosition(vHit);
@@ -423,6 +421,8 @@ void CSWCAreaOfEffectObject::SetPosition(const Vector& v)
     int i;
     CHitInfo hitInfo(0, ~CHitInfo::kMaterialTrigger, 0);
     Vector vHit;
+    Vector vStart;
+    Vector vEnd;
     CAurScene* pScene = g_pAppManager->m_pClientExoApp->GetModule()->m_pArea->m_pScene;
 
     if (m_pVisualEffect) {
@@ -430,15 +430,18 @@ void CSWCAreaOfEffectObject::SetPosition(const Vector& v)
         if (pScene && m_bOrientWithGround) {
             hitInfo.m_bSkipObjects = 1;
             hitInfo.m_nMaterialMask = g_pAppManager->m_pClientExoApp->GetHitCheckMaterialMask();
-            if (pScene->HitCheck(Vector(v.x, v.y, v.z + 10.0f),
-                                 Vector(v.x, v.y, v.z - 10.0f), &vHit, &hitInfo))
+            vStart = v;
+            vStart.z += 10.0f;
+            vEnd = v;
+            vEnd.z -= 10.0f;
+            if (pScene->HitCheck(vStart, vEnd, &vHit, &hitInfo))
                 m_pVisualEffect->GetAnimationBase()->SetOrientation(
                     RotationArc(Vector(0.0f, 0.0f, 1.0f), hitInfo.m_vHitNormal));
         }
     }
 
+    Vector vDelta = v - m_position;
     if (m_pModel) {
-        Vector vDelta(v.x - m_position.x, v.y - m_position.y, v.z - m_position.z);
         for (i = 0; i < m_nInstances; i++) {
             CAurObject* pObject;
             Vector vPos;
@@ -452,8 +455,11 @@ void CSWCAreaOfEffectObject::SetPosition(const Vector& v)
                     hitInfo.Reset(0, ~CHitInfo::kMaterialTrigger, 0);
                     hitInfo.m_bSkipObjects = 1;
                     hitInfo.m_nMaterialMask = g_pAppManager->m_pClientExoApp->GetHitCheckMaterialMask();
-                    if (pScene->HitCheck(Vector(vNew.x, vNew.y, vNew.z + 10.0f),
-                                         Vector(vNew.x, vNew.y, vNew.z - 10.0f), &vHit, &hitInfo))
+                    vStart = vNew;
+                    vStart.z += 10.0f;
+                    vEnd = vNew;
+                    vEnd.z -= 10.0f;
+                    if (pScene->HitCheck(vStart, vEnd, &vHit, &hitInfo))
                         m_pModel[i].SetOrientation(
                             RotationArc(Vector(0.0f, 0.0f, 1.0f), hitInfo.m_vHitNormal));
                 }
@@ -467,17 +473,14 @@ void CSWCAreaOfEffectObject::SetPosition(const Vector& v)
 // Loads a vfx_persistent.2da row: builds the persisted visual effect and the instance bank.
 // Returns 0 when the row has no usable duration-effect node, 1 once the bank is built.
 int CSWCAreaOfEffectObject::LoadEffect(unsigned int nEffect) {
-    int i;
-    unsigned int nTimer;
-    int nOrientWithGround;
     CExoString sModel[3];
     CExoString sShape;
+    int i;
+    int nOrientWithGround;
     CExoString sDurationVFX;
     float fBandWeight[3];
 
     CClientOptions* pOptions;
-    float fSoundOneShotChance;
-    int nInstances;
     if (!g_pRules->m_p2DArrays->m_pPersistentVisualEffect->GetINTEntry(
         nEffect, g_pRules->m_p2DArrays->COL2DA_PERSISTENTVISUALEFFECT_ORIENTWITHGROUND,
         &nOrientWithGround))
@@ -596,25 +599,17 @@ int CSWCAreaOfEffectObject::LoadEffect(unsigned int nEffect) {
 
     m_nAIUpdateDeltaMs = 0;
 
-    unsigned int nWeight = static_cast<int>(fBandWeight[0] * 100.0f);
-    if (nWeight > 100)
-        nWeight = 100;
-    m_anBandChance[0] = static_cast<unsigned char>(nWeight);
-
-    nWeight = static_cast<int>(fBandWeight[1] * 100.0f);
-    if (nWeight > 100)
-        nWeight = 100;
-    m_anBandChance[1] = static_cast<unsigned char>(nWeight);
-
-    nWeight = static_cast<int>(fBandWeight[2] * 100.0f);
-    if (nWeight > 100)
-        nWeight = 100;
-    m_anBandChance[2] = static_cast<unsigned char>(nWeight);
+    for (i = 0; i < 3; i++) {
+        m_anBandChance[i] = static_cast<unsigned char>(fBandWeight[i] * 100.0f);
+        if (m_anBandChance[i] > 100)
+            m_anBandChance[i] = 100;
+    }
 
     CExoString sUnusedEffectName;
     (void)sUnusedEffectName;
 
     CExoString sSoundOneShot;
+    float fSoundOneShotChance;
     if (g_pRules->m_p2DArrays->m_pPersistentVisualEffect->GetCExoStringEntry(
             nEffect, g_pRules->m_p2DArrays->COL2DA_PERSISTENTVISUALEFFECT_SOUNDONESHOT,
             &sSoundOneShot))
@@ -631,56 +626,68 @@ int CSWCAreaOfEffectObject::LoadEffect(unsigned int nEffect) {
         return 1;
 
     m_pModel = new CSWCAnimBaseVisualEffect[m_nInstances];
-
-    nInstances = m_nInstances;
-    m_panInstanceDelay  = new unsigned int[nInstances];
-    m_panInstanceTimer  = new unsigned int[nInstances];
-    m_panInstanceDone   = new unsigned int[nInstances];
-    m_panInstanceLength = new unsigned int[nInstances];
-    m_panInstanceState  = new unsigned short[nInstances];
-
-    for (i = 0; i < nInstances; i++) {
-        m_panInstanceState[i]  = 0;
+    if (m_pModel == 0) {
+        UnloadModel();
+        return 0;
+    }
+    m_panInstanceDelay  = new uint32_l_t[m_nInstances];
+    if (m_panInstanceDelay == 0) {
+        UnloadModel();
+        return 0;
+    }
+    m_panInstanceTimer  = new uint32_l_t[m_nInstances];
+    if (m_panInstanceTimer == 0) {
+        UnloadModel();
+        return 0;
+    }
+    m_panInstanceDone   = new unsigned int[m_nInstances];
+    if (m_panInstanceDone == 0) {
+        UnloadModel();
+        return 0;
+    }
+    m_panInstanceLength = new uint32_l_t[m_nInstances];
+    if (m_panInstanceLength == 0) {
+        UnloadModel();
+        return 0;
+    }
+    m_panInstanceState  = new unsigned short[m_nInstances];
+    if (m_panInstanceState == 0) {
+        UnloadModel();
+        return 0;
+    }
+    for (i = 0; i < m_nInstances; i++) {
         m_panInstanceDone[i]   = 0;
         m_panInstanceTimer[i]  = 0;
         m_panInstanceDelay[i]  = 0;
+        m_panInstanceState[i]  = 0;
         m_panInstanceLength[i] = 0;
     }
 
 // One pass per band loads the band's model into its instances and staggers their re-randomise
 // timers by the band's step.
     int nIndex = 0;
-    nTimer = 0;
     for (i = 0; i < m_anBandCount[0]; i++) {
-        K2_ASSUME(nIndex < nInstances);   // the three bands sum to the instance count
         if (m_pModel[nIndex].LoadModel(CResRef(sModel[0]), ANIM_MODEL_BODY)) {
-            m_panInstanceTimer[nIndex] = nTimer;
+            m_panInstanceTimer[nIndex] = i * 300;
             m_pModel[nIndex].Hilite(Vector(1.0f, 1.0f, 1.0f), 3, 0);
         }
         nIndex++;
-        nTimer += 300;
     }
 
-    nTimer = 300;
     for (i = 0; i < m_anBandCount[1]; i++) {
-        K2_ASSUME(nIndex < nInstances);   // the three bands sum to the instance count
         if (m_pModel[nIndex].LoadModel(CResRef(sModel[1]), ANIM_MODEL_BODY)) {
-            m_panInstanceTimer[nIndex] = nTimer;
+            m_panInstanceTimer[nIndex] = 300 + i * 400;
             m_pModel[nIndex].Hilite(Vector(1.0f, 1.0f, 1.0f), 3, 0);
         }
         nIndex++;
-        nTimer += 400;
     }
 
-    nTimer = 700;
     for (i = 0; i < m_anBandCount[2]; i++) {
-        K2_ASSUME(nIndex < nInstances);   // the three bands sum to the instance count
         if (m_pModel[nIndex].LoadModel(CResRef(sModel[2]), ANIM_MODEL_BODY)) {
-            m_panInstanceTimer[nIndex] = nTimer;
+            m_panInstanceTimer[nIndex] = 700 + i * 350;
             m_pModel[nIndex].Hilite(Vector(1.0f, 1.0f, 1.0f), 3, 0);
         }
         nIndex++;
-        nTimer += 350;
     }
 
 // Row 7 is the "default" persistent effect: it re-applies the containing area's env map.
@@ -822,14 +829,12 @@ int CSWCAreaOfEffectObject::SetEnvMap(int a, int b, const CResRef& r) {
 
 int CSWCAreaOfEffectObject::SetEnvMap(unsigned char nSubObject, int a, int b, const CResRef& r) {
     int i;
+    CSWCModule* pModule;
     CExoString sEnvMap;
-    if (nSubObject != ANIM_MODEL_BODY)
+    if (!m_pModel || nSubObject != ANIM_MODEL_BODY)
         return 0;
 
-    if (!m_pModel)
-        return 0;
-
-    CSWCModule* pModule = g_pAppManager->m_pClientExoApp->GetModule();
+    pModule = g_pAppManager->m_pClientExoApp->GetModule();
     if (r == const_cast<char*>("DEFAULT")) {
         if (pModule && pModule->m_pArea) {
             CResRef envMap(pModule->m_pArea->m_defaultEnvMap);

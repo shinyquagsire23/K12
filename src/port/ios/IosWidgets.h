@@ -112,8 +112,8 @@ public:
     unsigned char m_bNoBackground;
     CAurGUIImageInternal* m_pBackgroundImage;
     CAurGUIImageInternal* m_pScrollbarImage;
-    CAurGUIImageInternal* m_pReplyUpImage;
-    CAurGUIImageInternal* m_pReplyDownImage;
+    CAurGUIImage* m_pReplyUpImage;
+    CAurGUIImage* m_pReplyDownImage;
 };
 
 #if KOTOR1

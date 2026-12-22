@@ -1,7 +1,7 @@
 #include "k2stdint.h"
 #include "netlayer.h"
 
-#include "port/libcstring.h"
+#include <string.h>
 #include "port/libcstdlib.h"
 #include "exostringinline.h"
 
@@ -79,21 +79,20 @@ int CNetLayer::Initialize(CBaseExoApp* pApp)
     *ppTarget = this;
     m_nReadPos = 0;
     m_nWritePos = 0;
-    int bDidInit = 0;
-    if (m_bInitialized != 1)
+    if (m_bInitialized == 1)
     {
-        m_pApp = pApp;
-        m_bServerModeActive = 0;
-        bDidInit = 1;
-        m_bInitialized = bDidInit;
-        m_playerInfo.Initialize();
-        m_bConnecting = 0;
-        m_nConnectType = 0;
-        m_bConnectResponseReceived = 0;
-        m_nConnectResult = 0;
-        m_bAccepted = 0;
+        return 0;
     }
-    return bDidInit;
+    m_pApp = pApp;
+    m_bInitialized = 1;
+    m_bServerModeActive = 0;
+    m_playerInfo.Initialize();
+    m_bConnecting = 0;
+    m_nConnectType = 0;
+    m_bConnectResponseReceived = 0;
+    m_nConnectResult = 0;
+    m_bAccepted = 0;
+    return 1;
 }
 
 void CNetLayer::SetDestNetLayer(CNetLayer* pDest)
@@ -312,17 +311,16 @@ void CNetLayer::ProcessReceivedFrames(int bProcess)
     if (!bProcess) return;
     while (m_nReadPos != m_nWritePos)
     {
-        unsigned int offset = static_cast<unsigned int>(m_nReadPos);
-        if (offset >= FRAME_RING_SIZE)
+        if (static_cast<unsigned int>(m_nReadPos) >= FRAME_RING_SIZE)
         {
-            offset = 0;
             m_nReadPos = 0;
         }
+        unsigned int offset = static_cast<unsigned int>(m_nReadPos);
         unsigned int len = *reinterpret_cast<unsigned int*>(m_abFrameBuffer + offset);  // raw-offset: network frame buffer
         unsigned int payloadOff = offset + 4;
         m_nReadPos = payloadOff;
         unsigned char* payload = m_abFrameBuffer + payloadOff;
-        unsigned int nextPos = ((len + payloadOff) - (len & 3)) + 4;
+        unsigned int nextPos = payloadOff + len - (len & 3) + 4;
         if (payload[0] == 'B' && m_abFrameBuffer[offset + 5] == 'N')
         {
             NonWindowMessages(0, payload, len);

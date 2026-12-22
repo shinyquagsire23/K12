@@ -91,6 +91,12 @@ K2_LAYOUT_ASSERT(sizeof(CSWGuiInGameJournal) == 0x23d0, "CSWGuiInGameJournal siz
 // One row of the quest list box. It is a CSWGuiButton with two extra fields and no overrides.
 class CSWGuiJournalItemEntry : public CSWGuiButton {
 public:
+    CSWGuiJournalItemEntry()
+    {
+        m_nEntryIndex = 0;
+        m_bNewHilight = 0;
+    }
+
     int           m_nEntryIndex;
     unsigned char m_bNewHilight : 1;
     unsigned char _rest26c      : 7;

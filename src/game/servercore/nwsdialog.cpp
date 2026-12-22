@@ -47,7 +47,7 @@ extern float checkaabbtime;
 extern int g_bRenderClipWalkable;
 extern int g_nCombatAttackRoll;
 extern int g_bDisableDamage;
-float g_AIModuleTime;
+extern float g_AIModuleTime;
 extern int g_bLogEventAdd;
 extern int RenderPlaceableBBox;
 
@@ -125,20 +125,10 @@ CSWSDialog::CSWSDialog()
     m_paStartList = 0;
     m_nStartCount = 0;
 
-    m_bUnequipItems = 0;
-    m_bSkippable = 0;
-
-    m_bEnded = 0;
-#if !KOTOR1  // K1 has no alien VO table and no music ducking
-    m_bNodeUnskippable = 0;
-#endif
-
     m_bRepliesPending = 0;
     m_bBark = 0;
     m_nCurrentEntry = 0;
     m_nHandledReply = NODE_INDEX_NONE;
-
-    m_nPlayerGender = CTlkTable::GENDER_MALE;
 
     m_ownerId = OBJECT_INVALID;
     m_oidCurrentPlayer = OBJECT_INVALID;
@@ -147,7 +137,15 @@ CSWSDialog::CSWSDialog()
     m_nSpeakerCount = 0;
     m_bFirstPlayerOnly = 0;
     m_bPrivate = 0;
+
+    m_nPlayerGender = CTlkTable::GENDER_MALE;
+    m_bUnequipItems = 0;
+    m_bSkippable = 0;
+    m_bEnded = 0;
     m_bUnequipHItem = 0;
+#if !KOTOR1  // K1 has no alien VO table and no music ducking
+    m_bNodeUnskippable = 0;
+#endif
 
     m_oidLastEntrySpeaker = OBJECT_INVALID;
     m_oidLastReplySpeaker = OBJECT_INVALID;
@@ -966,7 +964,7 @@ void CSWSDialog::RunEndConversationScript(CSWSObject* pObj, int bBark)
     }
 }
 
-int CSWSDialog::LoadDialog(CResGFF* pGff, int a)
+int CSWSDialog::LoadDialog(CResGFF* pGff, int bLoadReplies)
 {
     CResList list;
     CResList subList;
@@ -979,7 +977,7 @@ int CSWSDialog::LoadDialog(CResGFF* pGff, int a)
     InitializePsuedoRandomCameraAngles(pGff);
     m_bFirstEntryLine = 1;
     m_bFirstReplyLine = 1;
-#if !KOTOR1  // K1 has no alien VO variation, no "AlienRaceOwner" and no computer-conversation flag
+#if !KOTOR1
     InitializePseudoRandomAlienVOVariation(pGff);
 #endif
     Cleanup();
@@ -987,10 +985,9 @@ int CSWSDialog::LoadDialog(CResGFF* pGff, int a)
     pGff->GetTopLevelStruct(&sStruct);
 
     m_rCameraModel = pGff->ReadFieldCResRef(&sStruct, const_cast<char*>("CameraModel"), bSuccess, CResRef(""));
-
-    unsigned int nDefaultDelay = pGff->ReadFieldDWORD(&sStruct, const_cast<char*>("DelayEntry"), nReadOk, 0);
-    pGff->ReadFieldDWORD(&sStruct, const_cast<char*>("DelayReply"), nReadOk, 0);
-
+    uint32_l_t nDefaultDelay = pGff->ReadFieldDWORD(&sStruct, const_cast<char*>("DelayEntry"), nReadOk, 0);
+    unsigned int nDelayReply = pGff->ReadFieldDWORD(&sStruct, const_cast<char*>("DelayReply"), nReadOk, 0);
+    (void)nDelayReply;
     m_rScriptEndConversation
         = pGff->ReadFieldCResRef(&sStruct, const_cast<char*>("EndConversation"), bSuccess, CResRef(""));
     m_rScriptEndConverAbort
@@ -1002,8 +999,8 @@ int CSWSDialog::LoadDialog(CResGFF* pGff, int a)
     m_rAmbientTrack = pGff->ReadFieldCResRef(&sStruct, const_cast<char*>("AmbientTrack"), bSuccess, CResRef(""));
     m_bUnequipItems = pGff->ReadFieldBYTE(&sStruct, const_cast<char*>("UnequipItems"), bSuccess, 0);
     m_bUnequipHItem = pGff->ReadFieldBYTE(&sStruct, const_cast<char*>("UnequipHItem"), bSuccess, 0);
-    unsigned char nAnimatedCut = pGff->ReadFieldBYTE(&sStruct, const_cast<char*>("AnimatedCut"), bSuccess, 0);
-    unsigned char nOldHitCheck = pGff->ReadFieldBYTE(&sStruct, const_cast<char*>("OldHitCheck"), bSuccess, 0);
+    int nAnimatedCut = pGff->ReadFieldBYTE(&sStruct, const_cast<char*>("AnimatedCut"), bSuccess, 0);
+    int nOldHitCheck = pGff->ReadFieldBYTE(&sStruct, const_cast<char*>("OldHitCheck"), bSuccess, 0);
 #if !KOTOR1
     m_nAlienRaceOwner = pGff->ReadFieldINT(&sStruct, const_cast<char*>("AlienRaceOwner"), bSuccess, 0);
 #endif
@@ -1021,163 +1018,148 @@ int CSWSDialog::LoadDialog(CResGFF* pGff, int a)
     else
     {
         g_pAppManager->m_pClientExoApp->GetInGameGui()->SetConversationType(0, 0);
-        g_pAppManager->m_pServerExoApp->GetPartyTable()->UnstealthParty(1);  // K1: no SetKeepStealthInDialog
+        g_pAppManager->m_pServerExoApp->GetPartyTable()->UnstealthParty(1);
     }
 #else
-
-    // Only the computer conversation skips the stealth release below; it and the normal arm rejoin at
-    // the unpauseable-state test.
     if (nConversationType == 2)
+    {
         m_bNeverBark = 1;
+    }
     if (nConversationType == 1)
     {
-        m_bComputerConversation = 1;
+        m_bComputerConversation = nConversationType;
         g_pAppManager->m_pClientExoApp->GetInGameGui()->SetConversationType(1, nComputerType);
     }
     else
     {
         g_pAppManager->m_pClientExoApp->GetInGameGui()->SetConversationType(0, 0);
-
         if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bKeepStealthInDialog == 0)
+        {
             g_pAppManager->m_pServerExoApp->GetPartyTable()->UnstealthParty(1);
+        }
     }
 #endif
 
-    if (nAnimatedCut != 0)
+    if (nAnimatedCut)
+    {
         g_pAppManager->m_pClientExoApp->GetInGameGui()->SetGlobalUnpauseableState(1);
+    }
 
     pGff->GetList(&list, &sStruct, const_cast<char*>("ReplyList"));
     m_nReplyCount = pGff->GetListCount(&list);
     pGff->GetList(&list, &sStruct, const_cast<char*>("EntryList"));
     m_nEntryCount = pGff->GetListCount(&list);
     m_paEntries = new CSWSDialogEntry[m_nEntryCount];
-
-    if (nReadOk == 0)
-        goto fail;
-
-    for (unsigned long long i = 0; i < m_nEntryCount; i++)
+    unsigned int nNode;
+    unsigned int nLink;
+    for (nNode = 0; nReadOk && nNode < static_cast<unsigned int>(m_nEntryCount); ++nNode)
     {
-        pGff->GetListElement(&sEntryStruct, &list, static_cast<unsigned int>(i));
-        LoadDialogBase(m_paEntries[i], pGff, sEntryStruct, nDefaultDelay, nReadOk);
-        LoadDialogCamera(m_paEntries[i], pGff, sEntryStruct, nReadOk);
-
+        pGff->GetListElement(&sEntryStruct, &list, nNode);
+        LoadDialogBase(m_paEntries[nNode], pGff, sEntryStruct, nDefaultDelay, nReadOk);
+        LoadDialogCamera(m_paEntries[nNode], pGff, sEntryStruct, nReadOk);
         pGff->GetList(&subList, &sEntryStruct, const_cast<char*>("RepliesList"));
-        m_paEntries[i].m_nReplyCount = pGff->GetListCount(&subList);
-
-        if (a == 0)
+        m_paEntries[nNode].m_nReplyCount = pGff->GetListCount(&subList);
+        if (bLoadReplies)
         {
-            if (nReadOk == 0)
-                goto fail;
-        }
-        else
-        {
-            if (m_paEntries[i].m_nReplyCount != 0)
-                m_paEntries[i].m_paReplies
-                    = new CSWSDialogLinkReply[m_paEntries[i].m_nReplyCount];
-
-            if (nReadOk == 0)
-                goto fail;
-
-            for (unsigned long long j = 0; j < m_paEntries[i].m_nReplyCount; j++)
+            if (m_paEntries[nNode].m_nReplyCount)
             {
-                pGff->GetListElement(&sLinkStruct, &subList, static_cast<unsigned int>(j));
-                LoadDialogLinkedNode(m_paEntries[i].m_paReplies[j], pGff, sLinkStruct, nReadOk,
+                m_paEntries[nNode].m_paReplies
+                    = new CSWSDialogLinkReply[m_paEntries[nNode].m_nReplyCount];
+            }
+            for (nLink = 0; nReadOk && nLink < static_cast<unsigned int>(m_paEntries[nNode].m_nReplyCount); ++nLink)
+            {
+                pGff->GetListElement(&sLinkStruct, &subList, nLink);
+                LoadDialogLinkedNode(m_paEntries[nNode].m_paReplies[nLink], pGff, sLinkStruct, nReadOk,
                                      m_nReplyCount);
-                m_paEntries[i].m_paReplies[j].m_nIsChild
+                m_paEntries[nNode].m_paReplies[nLink].m_nIsChild
                     = pGff->ReadFieldBYTE(&sLinkStruct, const_cast<char*>("DisplayInactive"), bSuccess, 0) != 0;
-
-                if (nReadOk == 0)
-                    goto fail;
             }
         }
     }
-
-    if (a == 0)
+    if (!nReadOk)
     {
-        m_nReplyCount = 0;
+        Cleanup();
+        return nReadOk;
     }
-    else
+    if (bLoadReplies)
     {
         pGff->GetList(&list, &sStruct, const_cast<char*>("ReplyList"));
         m_paReplies = new CSWSDialogReply[m_nReplyCount];
-
-        if (nReadOk == 0)
-            goto fail;
-
-        for (unsigned long long j = 0; j < m_nReplyCount; j++)
+        for (nNode = 0; nReadOk && nNode < static_cast<unsigned int>(m_nReplyCount); ++nNode)
         {
-            pGff->GetListElement(&sEntryStruct, &list, static_cast<unsigned int>(j));
-            LoadDialogBase(m_paReplies[j], pGff, sEntryStruct, nDefaultDelay, nReadOk);
-            LoadDialogCamera(m_paReplies[j], pGff, sEntryStruct, nReadOk);
-
+            pGff->GetListElement(&sEntryStruct, &list, nNode);
+            LoadDialogBase(m_paReplies[nNode], pGff, sEntryStruct, nDefaultDelay, nReadOk);
+            LoadDialogCamera(m_paReplies[nNode], pGff, sEntryStruct, nReadOk);
             pGff->GetList(&subList, &sEntryStruct, const_cast<char*>("EntriesList"));
-            m_paReplies[j].m_nEntryCount = pGff->GetListCount(&subList);
-            if (m_paReplies[j].m_nEntryCount != 0)
-                m_paReplies[j].m_paEntries
-                    = new CSWSDialogLinkEntry[m_paReplies[j].m_nEntryCount];
-
-            if (nReadOk == 0)
-                goto fail;
-
-            for (unsigned long long k = 0; k < m_paReplies[j].m_nEntryCount; k++)
+            m_paReplies[nNode].m_nEntryCount = pGff->GetListCount(&subList);
+            if (m_paReplies[nNode].m_nEntryCount)
             {
-                pGff->GetListElement(&sLinkStruct, &subList, static_cast<unsigned int>(k));
-                LoadDialogLinkedNode(m_paReplies[j].m_paEntries[k], pGff, sLinkStruct, nReadOk,
+                m_paReplies[nNode].m_paEntries
+                    = new CSWSDialogLinkEntry[m_paReplies[nNode].m_nEntryCount];
+            }
+            for (nLink = 0; nReadOk && nLink < static_cast<unsigned int>(m_paReplies[nNode].m_nEntryCount); ++nLink)
+            {
+                pGff->GetListElement(&sLinkStruct, &subList, nLink);
+                LoadDialogLinkedNode(m_paReplies[nNode].m_paEntries[nLink], pGff, sLinkStruct, nReadOk,
                                      m_nEntryCount);
-
-                if (nReadOk == 0)
-                    goto fail;
             }
         }
+        if (!nReadOk)
+        {
+            Cleanup();
+            return nReadOk;
+        }
+    }
+    else
+    {
+        m_nReplyCount = 0;
     }
 
     pGff->GetList(&subList, &sStruct, const_cast<char*>("StartingList"));
     m_nStartCount = pGff->GetListCount(&subList);
-    m_paStartList = (m_nStartCount != 0) ? new CSWSDialogLinkEntry[m_nStartCount] : 0;
-
-    for (unsigned long long k = 0; k < m_nStartCount && nReadOk != 0; k++)
+    if (!m_nStartCount)
     {
-        pGff->GetListElement(&sLinkStruct, &subList, static_cast<unsigned int>(k));
-        LoadDialogLinkedNode(m_paStartList[k], pGff, sLinkStruct, nReadOk, m_nEntryCount);
+        m_paStartList = 0;
     }
-
-    if (nReadOk == 0)
+    else
+    {
+        m_paStartList = new CSWSDialogLinkEntry[m_nStartCount];
+    }
+    for (nNode = 0; nReadOk && nNode < static_cast<unsigned int>(m_nStartCount); ++nNode)
+    {
+        pGff->GetListElement(&sLinkStruct, &subList, nNode);
+        LoadDialogLinkedNode(m_paStartList[nNode], pGff, sLinkStruct, nReadOk, m_nEntryCount);
+    }
+    if (!nReadOk)
+    {
         Cleanup();
+    }
 
     CResList stuntList;
     pGff->GetList(&stuntList, &sStruct, const_cast<char*>("StuntList"));
     m_nModelCount = pGff->GetListCount(&stuntList);
-    if (m_nModelCount != 0)
-    {
-        m_paStuntModels = new CSWSDialogStuntModel[m_nModelCount];
-
-        if (nReadOk != 0)
-        {
-            for (unsigned long long k = 0; k < m_nModelCount && nReadOk != 0; k++)
-            {
-                CResStruct sModelStruct;
-                pGff->GetListElement(&sModelStruct, &stuntList, static_cast<unsigned int>(k));
-                m_paStuntModels[k].m_sObject = pGff->ReadFieldCExoString(
-                    &sModelStruct, const_cast<char*>("Participant"), nReadOk, CExoString(""));
-                m_paStuntModels[k].m_rModel = pGff->ReadFieldCResRef(
-                    &sModelStruct, const_cast<char*>("StuntModel"), nReadOk, CResRef(""));
-            }
-        }
-    }
-    else
+    if (!m_nModelCount)
     {
         m_paStuntModels = 0;
     }
+    else
+    {
+        m_paStuntModels = new CSWSDialogStuntModel[m_nModelCount];
+    }
+    CResStruct sModelStruct;
+    for (unsigned int nStunt = 0; nStunt < m_nModelCount && nReadOk; ++nStunt)
+    {
+        pGff->GetListElement(&sModelStruct, &stuntList, nStunt);
+        m_paStuntModels[nStunt].m_sObject = pGff->ReadFieldCExoString(
+            &sModelStruct, const_cast<char*>("Participant"), nReadOk, CExoString(""));
+        m_paStuntModels[nStunt].m_rModel = pGff->ReadFieldCResRef(
+            &sModelStruct, const_cast<char*>("StuntModel"), nReadOk, CResRef(""));
+    }
 
-    return nReadOk;
-
-fail:
-    Cleanup();
     return nReadOk;
 }
-
 void CSWSDialog::LoadDialogBase(CSWSDialogBase& base, CResGFF* pGff, CResStruct& sStruct,
-                                unsigned int& nDefaultDelay, int& nReadOk)
+                                uint32_l_t& nDefaultDelay, int& nReadOk)
 {
     unsigned int i;
     int bSuccess = 0;
@@ -2531,62 +2513,61 @@ int CSWSDialog::SendDialogReplyNode(unsigned int nPlayerId, unsigned long long o
 
         // The reply's own AnimList, resolved as in SendDialogEntryNode.
         unsigned int nAnimCount = pReplies[i].m_nAnimCount;
-        paU[i] = 0;
         paCount[i] = nAnimCount;
+        paU[i] = 0;
         paT[i] = 0;
         if (nAnimCount != 0)
         {
             paU[i] = new unsigned long long[nAnimCount];
             paT[i] = new unsigned short[nAnimCount];
-            for (int j = 0; j < static_cast<int>(nAnimCount); j++)
+        }
+        for (int j = 0; j < static_cast<int>(nAnimCount); j++)
+        {
+            unsigned long long animObjectId;
+            if (pReplies[i].m_paAnimList[j].m_sParticipant == "PLAYER")
             {
-                unsigned long long animObjectId;
-                if (pReplies[i].m_paAnimList[j].m_sParticipant == "PLAYER")
-                {
-                    animObjectId = (m_lstParticipants.m_pInternal->m_pHead != 0) ? m_oidCurrentPlayer
-                                                                                : OBJECT_INVALID;
-                }
-                else if (pReplies[i].m_paAnimList[j].m_sParticipant == "OWNER")
-                {
-                    animObjectId = m_ownerId;
-                }
-                else if (pReplies[i].m_paAnimList[j].m_sParticipant == "NPC1")
-                {
-                    CSWCCreature* pMember = g_pAppManager->m_pClientExoApp->GetSWParty()
-                                                ->GetCharacter(1);
-                    animObjectId = (pMember != 0)
-                        ? g_pAppManager->m_pServerExoApp->ClientToServerObjectId(pMember->m_objectId)
-                        : OBJECT_INVALID;
-                }
-                else if (pReplies[i].m_paAnimList[j].m_sParticipant == "NPC2")
-                {
-                    CSWCCreature* pMember = g_pAppManager->m_pClientExoApp->GetSWParty()
-                                                ->GetCharacter(2);
-                    animObjectId = (pMember != 0)
-                        ? g_pAppManager->m_pServerExoApp->ClientToServerObjectId(pMember->m_objectId)
-                        : OBJECT_INVALID;
-                }
-                else
-                {
-                    animObjectId = pOwner->GetNearestObjectByName(
-                        pReplies[i].m_paAnimList[j].m_sParticipant, 0.0f);
-                }
-                if (g_pAppManager->m_pServerExoApp->GetGameObject(animObjectId) != 0)
-                {
-                    paU[i][j] = pClientApp->ServerToClientObjectId(animObjectId);
-                    paT[i][j] = pReplies[i].m_paAnimList[j].m_nAnimation;
-                }
-                else
-                {
-                    CExoString sError;
-                    sError.Format(const_cast<char*>("Error: dialogue can't find object '%s'!"),
-                                  pReplies[i].m_paAnimList[j].m_sParticipant.CStr());
-                    paU[i][j] = OBJECT_INVALID;
-                    paT[i][j] = 0;
-                }
+                animObjectId = (m_lstParticipants.m_pInternal->m_pHead != 0) ? m_oidCurrentPlayer
+                                                                            : OBJECT_INVALID;
+            }
+            else if (pReplies[i].m_paAnimList[j].m_sParticipant == "OWNER")
+            {
+                animObjectId = m_ownerId;
+            }
+            else if (pReplies[i].m_paAnimList[j].m_sParticipant == "NPC1")
+            {
+                CSWCCreature* pMember = g_pAppManager->m_pClientExoApp->GetSWParty()
+                                            ->GetCharacter(1);
+                animObjectId = (pMember != 0)
+                    ? g_pAppManager->m_pServerExoApp->ClientToServerObjectId(pMember->m_objectId)
+                    : OBJECT_INVALID;
+            }
+            else if (pReplies[i].m_paAnimList[j].m_sParticipant == "NPC2")
+            {
+                CSWCCreature* pMember = g_pAppManager->m_pClientExoApp->GetSWParty()
+                                            ->GetCharacter(2);
+                animObjectId = (pMember != 0)
+                    ? g_pAppManager->m_pServerExoApp->ClientToServerObjectId(pMember->m_objectId)
+                    : OBJECT_INVALID;
+            }
+            else
+            {
+                animObjectId = pOwner->GetNearestObjectByName(
+                    pReplies[i].m_paAnimList[j].m_sParticipant, 0.0f);
+            }
+            if (g_pAppManager->m_pServerExoApp->GetGameObject(animObjectId) != 0)
+            {
+                paU[i][j] = pClientApp->ServerToClientObjectId(animObjectId);
+                paT[i][j] = pReplies[i].m_paAnimList[j].m_nAnimation;
+            }
+            else
+            {
+                CExoString sError;
+                sError.Format(const_cast<char*>("Error: dialogue can't find object '%s'!"),
+                              pReplies[i].m_paAnimList[j].m_sParticipant.CStr());
+                paU[i][j] = OBJECT_INVALID;
+                paT[i][j] = 0;
             }
         }
-        paB[i] = listenerId;
 
         // Commit this line's camera angle; a zero angle means the DLG picked none.
         if (pReplies[i].m_nCameraAngle == 0)
@@ -2596,6 +2577,7 @@ int CSWSDialog::SendDialogReplyNode(unsigned int nPlayerId, unsigned long long o
             else
                 pReplies[i].m_nCameraAngle = 2;
         }
+        paB[i] = listenerId;
         paC[i] = pReplies[i].m_nCameraAngle;
         paD[i] = pReplies[i].m_nCameraID;
         paE[i] = pReplies[i].m_fHeightOffset;
@@ -2654,9 +2636,12 @@ int CSWSDialog::SendDialogReplyNode(unsigned int nPlayerId, unsigned long long o
     delete[] paN;
     for (i = 0; i < nReplyCount; i++)
     {
-        if (paU[i] != NULL)
-            operator delete[](paU[i]);
-        delete[] paT[i];
+        unsigned long long* pU = paU[i];
+        unsigned short* pT = paT[i];
+        if (pU != NULL)
+            operator delete[](pU);
+        if (pT != NULL)
+            operator delete[](pT);
     }
     delete[] paU;
     delete[] paT;
@@ -2769,28 +2754,31 @@ located:
     // sentinel means "measure the line", falling back to the client's own deferred delay.
     if (flag == 0)
     {
-        if (m_paReplies[nReply].m_nWaitFlags & 2)
-            SetDialogDelay(pObj, m_paReplies[nReply].m_sText, m_paReplies[nReply].m_nDelay,
-                           m_paReplies[nReply].m_nEntryCount != 0, 1);
-        else if (!(m_paReplies[nReply].m_nEstimateDelay == -1))
-        SetDialogDelay(pObj, m_paReplies[nReply].m_sText, 0,
-                           m_paReplies[nReply].m_nEntryCount != 0, 1);
-        else
+        if (!(m_paReplies[nReply].m_nWaitFlags & 2))
+        {
+            if (m_paReplies[nReply].m_nEstimateDelay == -1)
             {
-            if (!(g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bAnimatedCut != 0))
-                SetDialogDelay(pObj, m_paReplies[nReply].m_sText,
-                               static_cast<unsigned int>(m_paReplies[nReply].m_sText.GetSpokenTimeEstimate(
+                if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bAnimatedCut == 0)
+                    SetDialogDelay(pObj, m_paReplies[nReply].m_sText,
+                                   static_cast<unsigned int>(m_paReplies[nReply].m_sText.GetSpokenTimeEstimate(
 #if KOTOR1  // the listener's server-side language
                                    g_pAppManager->m_pServerExoApp->GetPlayerLanguage(
                                        static_cast<unsigned int>(m_oidCurrentPlayer)),
 #else
                                    g_pAppManager->m_pClientExoApp->GetClientLanguage(),
 #endif
-                                   m_nPlayerGender)),
-                               m_paReplies[nReply].m_nEntryCount != 0, 1);
+                                       m_nPlayerGender)),
+                                   m_paReplies[nReply].m_nEntryCount != 0, 1);
+                else
+                    pObj->SetDialogDelay(0.0f);
+            }
             else
-                pObj->SetDialogDelay(0.0f);
+                SetDialogDelay(pObj, m_paReplies[nReply].m_sText, 0,
+                               m_paReplies[nReply].m_nEntryCount != 0, 1);
         }
+        else
+            SetDialogDelay(pObj, m_paReplies[nReply].m_sText, m_paReplies[nReply].m_nDelay,
+                           m_paReplies[nReply].m_nEntryCount != 0, 1);
 
         if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bAnimatedCut != 0)
             pObj->m_dialogWaitFlags = 0;

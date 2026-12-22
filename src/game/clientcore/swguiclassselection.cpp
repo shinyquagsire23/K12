@@ -55,21 +55,21 @@ void UpdateScreen(float deltaTime, int a, int b);
 // The six class rows this screen offers, each a class id, gender, sound set and name strref. The
 // male rows come first, and K1's table is the scoundrel/scout/soldier triple.
 CSWGuiClassSelection::ClassEntry CSWGuiClassSelection::CHAR_TYPES[6] = {
-    { 2, 0, 85, {0}, STRREF_SCOUNDREL_DESCRIPTION },
-    { 1, 0, 85, {0}, STRREF_SCOUT_DESCRIPTION },
-    { 0, 0, 85, {0}, STRREF_SOLDIER_DESCRIPTION },
-    { 0, 1, 83, {0}, STRREF_SOLDIER_DESCRIPTION },
-    { 1, 1, 83, {0}, STRREF_SCOUT_DESCRIPTION },
-    { 2, 1, 83, {0}, STRREF_SCOUNDREL_DESCRIPTION },
+    { 2, 0, 85, STRREF_SCOUNDREL_DESCRIPTION },
+    { 1, 0, 85, STRREF_SCOUT_DESCRIPTION },
+    { 0, 0, 85, STRREF_SOLDIER_DESCRIPTION },
+    { 0, 1, 83, STRREF_SOLDIER_DESCRIPTION },
+    { 1, 1, 83, STRREF_SCOUT_DESCRIPTION },
+    { 2, 1, 83, STRREF_SCOUNDREL_DESCRIPTION },
 };
 #else
 CSWGuiClassSelection::ClassEntry CSWGuiClassSelection::CHAR_TYPES[6] = {
-    { 4, 0, 85, {0}, STRREF_JEDI_CONSULAR_DESCRIPTION },
-    { 5, 0, 85, {0}, STRREF_JEDI_SENTINEL_DESCRIPTION },
-    { 3, 0, 85, {0}, STRREF_JEDI_GUARDIAN_DESCRIPTION },
-    { 3, 1, 83, {0}, STRREF_JEDI_GUARDIAN_DESCRIPTION },
-    { 5, 1, 83, {0}, STRREF_JEDI_SENTINEL_DESCRIPTION },
-    { 4, 1, 83, {0}, STRREF_JEDI_CONSULAR_DESCRIPTION },
+    { 4, 0, 85, STRREF_JEDI_CONSULAR_DESCRIPTION },
+    { 5, 0, 85, STRREF_JEDI_SENTINEL_DESCRIPTION },
+    { 3, 0, 85, STRREF_JEDI_GUARDIAN_DESCRIPTION },
+    { 3, 1, 83, STRREF_JEDI_GUARDIAN_DESCRIPTION },
+    { 5, 1, 83, STRREF_JEDI_SENTINEL_DESCRIPTION },
+    { 4, 1, 83, STRREF_JEDI_CONSULAR_DESCRIPTION },
 };
 #endif
 
@@ -83,14 +83,18 @@ static float s_fRestY = 121.0f;
 CSWGuiClassSelection::CSWGuiClassSelection(CSWGuiManager* pGuiManager, const CExoString& sModule)
     : CSWGuiPanel(pGuiManager)
 {
+    int nSex;
+    int nAppearance;
+    int nForPC;
     CExoString sTemp;
+    CCAppearanceInfo appearance;
     Vector vPos;
     Quaternion qRot(0.0f, 0.0f, 0.0f, 1.0f);
 
     g_pAppManager->m_pClientExoApp->SetLoadScreenByModuleName(CExoString("classsel"));
 #if KOTOR1
     g_pAppManager->m_pClientExoApp->SetLoadScreenHint(0);
-    g_pAppManager->m_pClientExoApp->ShowLoadScreen(1, 1, 0);
+    g_pAppManager->m_pClientExoApp->ShowLoadScreen(1, 0, 0);
 #else
     g_pAppManager->m_pClientExoApp->SetLoadMusic(
         g_pAppManager->m_pClientExoApp->GetLoadMusicByModuleName(CExoString("classsel")));
@@ -115,13 +119,13 @@ CSWGuiClassSelection::CSWGuiClassSelection(CSWGuiManager* pGuiManager, const CEx
 
     C2DA* pPortraits = new C2DA(CResRef("PORTRAITS"), 0);
     pPortraits->Load2DArray();
+    int nProgress;
     int nRows = pPortraits->m_nRows;
 
+    int i;
     CExoArrayList<int> aPortraitsFemale;
     CExoArrayList<int> aPortraitsMale;
-    int nSex;
-    int nForPC;
-    for (int i = 0; i < nRows; i++)
+    for (i = 0; i < nRows; i++)
     {
         pPortraits->GetINTEntry(i, CExoString("ForPC"), &nForPC);
         if (nForPC != 0)
@@ -134,11 +138,11 @@ CSWGuiClassSelection::CSWGuiClassSelection(CSWGuiManager* pGuiManager, const CEx
         }
     }
 
-    int nProgress = 4;
+    nProgress = 4;
     g_pAppManager->m_pClientExoApp->SetLoadBarProgress(18, 1);
     UpdateScreen(0.033333335f, 0, 0);
 
-    for (int i = 0; i < 6; i++)
+    for (i = 0; i < 6; i++)
     {
         ClassOption& option = m_aOptions[i];
         CAurScene* pScene;
@@ -146,10 +150,8 @@ CSWGuiClassSelection::CSWGuiClassSelection(CSWGuiManager* pGuiManager, const CEx
         CAurObject* pModel;
         CSWCCreature* pCreature;
         CSWCCreatureStats* pStats;
-        CCAppearanceInfo appearance;
         int nPortraitId K2_UNSET;
         int nIndex;
-        int nAppearance;
         unsigned char nClass;
 
         sTemp.Format(const_cast<char*>("BTN_SEL%d"), i + 1);
@@ -175,9 +177,9 @@ CSWGuiClassSelection::CSWGuiClassSelection(CSWGuiManager* pGuiManager, const CEx
         option.m_nSlideState = 0;
 
         pScene = option.m_sceneView.m_scene.m_pScene;
+        pCamera = option.m_sceneView.m_scene.m_pCamera;
         if (g_bDo3DGUIs)
         {
-            pCamera = option.m_sceneView.m_scene.m_pCamera;
             pScene->SpawnRoom(const_cast<char*>("gui3D_room"), vPos, qRot);
             pModel = option.m_sceneView.m_scene.AddModel(CExoString("cgbody_light"), -1);
             if (pModel != 0)
@@ -246,7 +248,8 @@ CSWGuiClassSelection::CSWGuiClassSelection(CSWGuiManager* pGuiManager, const CEx
 #endif
 
         pCreature->SetPortraitId(static_cast<unsigned short>(nPortraitId));
-        pCreature->m_pStats->m_nAppearanceType = static_cast<unsigned short>(nAppearance);
+        pStats = pCreature->m_pStats;
+        pStats->m_nAppearanceType = static_cast<unsigned short>(nAppearance);
         appearance.core.m_nAppearanceId = static_cast<unsigned short>(nAppearance);
         appearance.core.m_bArmorEquipped = 1;
 #if KOTOR1
@@ -357,85 +360,91 @@ void CSWGuiClassSelection::Draw(float f)
         if (option.m_nSlideState != 0)
 #endif
         {
-            float fW1 = s_fScale * 193.0f;
-            nDelta = static_cast<int>(extentButton.y - fW1);
-            if (nDelta == 0)
+            nDelta = static_cast<int>(extentButton.y - s_fScale * 193.0f);
+            if (nDelta != 0)
             {
-                option.m_fSlideTimer = -1.0f;
-                continue;
+                if (option.m_fSlideTimer == -1.0f)
+                {
+                    option.m_fSlideTimer = nDelta / 16 / s_fScale * 0.25f;
+                }
+                else
+                {
+                    option.m_fSlideTimer = option.m_fSlideTimer - f;
+                    if (option.m_fSlideTimer <= 0.0f)
+                        nY = static_cast<int>(s_fScale * 193.0f);
+                    else
+                        nY = static_cast<int>(s_fScale * 209.0f
+                                   - static_cast<int>(s_fScale * ((0.25f - option.m_fSlideTimer) * 4.0f * 16.0f)));
+                    if (s_fScale * 193.0f >= static_cast<float>(nY))
+                    {
+                        option.m_fSlideTimer = -1.0f;
+                        nY = static_cast<int>(s_fScale * 193.0f);
+                    }
+                    nDelta = extentButton.y - nY;
+                    if (nDelta != 0)
+                    {
+                        extentButton.y = nY;
+                        extentButton.x -= nDelta;
+                        extentButton.w += nDelta * 2;
+                        extentButton.h += nDelta * 2;
+                        option.m_button.SetExtent(extentButton);
+
+                        extentView.y -= nDelta;
+                        extentView.x -= nDelta;
+                        extentView.w += nDelta * 2;
+                        extentView.h += nDelta * 2;
+                        option.m_sceneView.SetExtent(extentView);
+                    }
+                }
             }
-            if (option.m_fSlideTimer == -1.0f)
-            {
-                option.m_fSlideTimer = nDelta / 16 / s_fScale * 0.25f;
-                continue;
-            }
-            option.m_fSlideTimer = option.m_fSlideTimer - f;
-            if (option.m_fSlideTimer <= 0.0f)
-                nY = static_cast<int>(fW1);
             else
-                nY = static_cast<int>(s_fScale * 209.0f
-                           - static_cast<int>(s_fScale * ((0.25f - option.m_fSlideTimer) * 4.0f * 16.0f)));
-            if (fW1 >= static_cast<float>(nY))
             {
                 option.m_fSlideTimer = -1.0f;
-                nY = static_cast<int>(fW1);
             }
-            nDelta = extentButton.y - nY;
-            if (nDelta == 0)
-                continue;
-
-            extentButton.y = nY;
-            extentButton.x -= nDelta;
-            extentButton.w += nDelta * 2;
-            extentButton.h += nDelta * 2;
-            option.m_button.SetExtent(extentButton);
-
-            extentView.y -= nDelta;
-            extentView.x -= nDelta;
-            extentView.w += nDelta * 2;
-            extentView.h += nDelta * 2;
-            option.m_sceneView.SetExtent(extentView);
         }
         else
         {
-            float fW2 = s_fScale * 209.0f;
-            nDelta = static_cast<int>(fW2 - extentButton.y);
-            if (nDelta == 0)
+            nDelta = static_cast<int>(s_fScale * 209.0f - extentButton.y);
+            if (nDelta != 0)
             {
-                option.m_fSlideTimer = -1.0f;
-                continue;
+                if (option.m_fSlideTimer == -1.0f)
+                {
+                    option.m_fSlideTimer = nDelta / 16 / s_fScale * 0.25f;
+                }
+                else
+                {
+                    option.m_fSlideTimer = option.m_fSlideTimer - f;
+                    if (option.m_fSlideTimer <= 0.0f)
+                        nY = static_cast<int>(s_fScale * 209.0f);
+                    else
+                        nY = static_cast<int>(s_fScale * 193.0f
+                                   + static_cast<int>(s_fScale * ((0.25f - option.m_fSlideTimer) * 4.0f * 16.0f)));
+                    if (s_fScale * 209.0f <= static_cast<float>(nY))
+                    {
+                        option.m_fSlideTimer = -1.0f;
+                        nY = static_cast<int>(s_fScale * 209.0f);
+                    }
+                    nDelta = nY - extentButton.y;
+                    if (nDelta != 0)
+                    {
+                        extentButton.y = nY;
+                        extentButton.x += nDelta;
+                        extentButton.w -= nDelta * 2;
+                        extentButton.h -= nDelta * 2;
+                        option.m_button.SetExtent(extentButton);
+
+                        extentView.y += nDelta;
+                        extentView.x += nDelta;
+                        extentView.w -= nDelta * 2;
+                        extentView.h -= nDelta * 2;
+                        option.m_sceneView.SetExtent(extentView);
+                    }
+                }
             }
-            if (option.m_fSlideTimer == -1.0f)
-            {
-                option.m_fSlideTimer = nDelta / 16 / s_fScale * 0.25f;
-                continue;
-            }
-            option.m_fSlideTimer = option.m_fSlideTimer - f;
-            if (option.m_fSlideTimer <= 0.0f)
-                nY = static_cast<int>(fW2);
             else
-                nY = static_cast<int>(s_fScale * 193.0f
-                           + static_cast<int>(s_fScale * ((0.25f - option.m_fSlideTimer) * 4.0f * 16.0f)));
-            if (fW2 <= static_cast<float>(nY))
             {
                 option.m_fSlideTimer = -1.0f;
-                nY = static_cast<int>(fW2);
             }
-            nDelta = nY - extentButton.y;
-            if (nDelta == 0)
-                continue;
-
-            extentButton.y = nY;
-            extentButton.x += nDelta;
-            extentButton.w -= nDelta * 2;
-            extentButton.h -= nDelta * 2;
-            option.m_button.SetExtent(extentButton);
-
-            extentView.y += nDelta;
-            extentView.x += nDelta;
-            extentView.w -= nDelta * 2;
-            extentView.h -= nDelta * 2;
-            option.m_sceneView.SetExtent(extentView);
         }
     }
 

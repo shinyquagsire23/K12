@@ -35,18 +35,19 @@ float sineLUT(float fAngle);
 // from the coordinate less a half, but the weights are measured from the unbiased coordinate.
 inline float FloatInterpolate(float* pfGrid, float fX, float fY, int nWidth, int nHeight)
 {
-    int nX0 = static_cast<int>(fX - 0.5f);
-    int nY0 = static_cast<int>(fY - 0.5f);
-    int nX1 = (nX0 + 1) % nWidth;
-    int nY1 = (nY0 + 1) % nHeight;
-    float fWX1 = fX - static_cast<float>(nX0);
-    float fWX0 = 1.0f - fWX1;
-    float fWY1 = fY - static_cast<float>(nY0);
-    float fWY0 = 1.0f - fWY1;
-    int nRow0 = nWidth * nY0;
-    int nRow1 = nWidth * nY1;
-    return fWY0 * (fWX0 * pfGrid[nRow0 + nX0] + fWX1 * pfGrid[nRow0 + nX1])
-         + fWY1 * (fWX0 * pfGrid[nRow1 + nX0] + fWX1 * pfGrid[nRow1 + nX1]);
+    int nColumn = static_cast<int>(fX - 0.5f);
+    int nRow = static_cast<int>(fY - 0.5f);
+    int nNextColumn = (nColumn + 1) % nWidth;
+    int nNextRow = (nRow + 1) % nHeight;
+    float fColumnWeight = fX - static_cast<float>(nColumn);
+    float fRowWeight = fY - static_cast<float>(nRow);
+
+    return (1.0f - fRowWeight) *
+               ((1.0f - fColumnWeight) * pfGrid[nRow * nWidth + nColumn] +
+                fColumnWeight * pfGrid[nRow * nWidth + nNextColumn]) +
+           fRowWeight *
+               ((1.0f - fColumnWeight) * pfGrid[nNextRow * nWidth + nColumn] +
+                fColumnWeight * pfGrid[nNextRow * nWidth + nNextColumn]);
 }
 
 TextureController::TextureController(CAurTexture* pTexture)
@@ -64,7 +65,6 @@ TextureController::TextureController(CAurTexture* pTexture)
 // and uses -1.0f as the "unset" sentinel.
 void TextureController::ParseField(char* pszLine)
 {
-    int i;
     if (!_stricmp("channelscale", firstword(pszLine)))
         Parse(pszLine + strlen("channelscale"), m_lstChannelScale);
     if (!_stricmp("channeltranslate", firstword(pszLine)))
@@ -78,109 +78,122 @@ void TextureController::ParseField(char* pszLine)
     if (!_stricmp("speed", firstword(pszLine)))
         Parse(pszLine + strlen("speed"), m_fSpeed);
 
-    float fValue;
-    fValue = -1.0f;
-    if (!_stricmp("channelscale0", firstword(pszLine)))
-        Parse(pszLine + strlen("channelscale0"), fValue);
-    if (fValue >= 0.0f) {
-        if (m_lstChannelScale.m_count == 0) {
-            m_lstChannelScale.SetSize(4);
-            for (i = 0; i < 4; i++)
-                m_lstChannelScale.m_pData[i] = 1.0f;
+    {
+        float fValue = -1.0f;
+        if (!_stricmp("channelscale0", firstword(pszLine)))
+            Parse(pszLine + strlen("channelscale0"), fValue);
+        if (fValue >= 0.0f) {
+            if (m_lstChannelScale.m_count == 0) {
+                m_lstChannelScale.SetSize(4);
+                for (int i = 0; i < 4; i++)
+                    m_lstChannelScale.m_pData[i] = 1.0f;
+            }
+            m_lstChannelScale.m_pData[0] = fValue;
         }
-        m_lstChannelScale.m_pData[0] = fValue;
     }
-    fValue = -1.0f;
-    if (!_stricmp("channelscale1", firstword(pszLine)))
-        Parse(pszLine + strlen("channelscale1"), fValue);
-    if (fValue >= 0.0f) {
-        if (m_lstChannelScale.m_count == 0) {
-            m_lstChannelScale.SetSize(4);
-            for (i = 0; i < 4; i++)
-                m_lstChannelScale.m_pData[i] = 1.0f;
+    {
+        float fValue = -1.0f;
+        if (!_stricmp("channelscale1", firstword(pszLine)))
+            Parse(pszLine + strlen("channelscale1"), fValue);
+        if (fValue >= 0.0f) {
+            if (m_lstChannelScale.m_count == 0) {
+                m_lstChannelScale.SetSize(4);
+                for (int i = 0; i < 4; i++)
+                    m_lstChannelScale.m_pData[i] = 1.0f;
+            }
+            m_lstChannelScale.m_pData[1] = fValue;
         }
-        m_lstChannelScale.m_pData[1] = fValue;
     }
-    fValue = -1.0f;
-    if (!_stricmp("channelscale2", firstword(pszLine)))
-        Parse(pszLine + strlen("channelscale2"), fValue);
-    if (fValue >= 0.0f) {
-        if (m_lstChannelScale.m_count == 0) {
-            m_lstChannelScale.SetSize(4);
-            for (i = 0; i < 4; i++)
-                m_lstChannelScale.m_pData[i] = 1.0f;
+    {
+        float fValue = -1.0f;
+        if (!_stricmp("channelscale2", firstword(pszLine)))
+            Parse(pszLine + strlen("channelscale2"), fValue);
+        if (fValue >= 0.0f) {
+            if (m_lstChannelScale.m_count == 0) {
+                m_lstChannelScale.SetSize(4);
+                for (int i = 0; i < 4; i++)
+                    m_lstChannelScale.m_pData[i] = 1.0f;
+            }
+            m_lstChannelScale.m_pData[2] = fValue;
         }
-        m_lstChannelScale.m_pData[2] = fValue;
     }
-    fValue = -1.0f;
-    if (!_stricmp("channelscale3", firstword(pszLine)))
-        Parse(pszLine + strlen("channelscale3"), fValue);
-    if (fValue >= 0.0f) {
-        if (m_lstChannelScale.m_count == 0) {
-            m_lstChannelScale.SetSize(4);
-            for (i = 0; i < 4; i++)
-                m_lstChannelScale.m_pData[i] = 1.0f;
+    {
+        float fValue = -1.0f;
+        if (!_stricmp("channelscale3", firstword(pszLine)))
+            Parse(pszLine + strlen("channelscale3"), fValue);
+        if (fValue >= 0.0f) {
+            if (m_lstChannelScale.m_count == 0) {
+                m_lstChannelScale.SetSize(4);
+                for (int i = 0; i < 4; i++)
+                    m_lstChannelScale.m_pData[i] = 1.0f;
+            }
+            m_lstChannelScale.m_pData[3] = fValue;
         }
-        m_lstChannelScale.m_pData[3] = fValue;
     }
-    fValue = -1.0f;
-    if (!_stricmp("channeltranslate0", firstword(pszLine)))
-        Parse(pszLine + strlen("channeltranslate0"), fValue);
-    if (fValue >= 0.0f) {
-        if (m_lstChannelTranslate.m_count == 0) {
-            m_lstChannelTranslate.SetSize(4);
-            for (i = 0; i < 4; i++)
-                m_lstChannelTranslate.m_pData[i] = 1.0f;
+    {
+        float fValue = -1.0f;
+        if (!_stricmp("channeltranslate0", firstword(pszLine)))
+            Parse(pszLine + strlen("channeltranslate0"), fValue);
+        if (fValue >= 0.0f) {
+            if (m_lstChannelTranslate.m_count == 0) {
+                m_lstChannelTranslate.SetSize(4);
+                for (int i = 0; i < 4; i++)
+                    m_lstChannelTranslate.m_pData[i] = 1.0f;
+            }
+            m_lstChannelTranslate.m_pData[0] = fValue;
         }
-        m_lstChannelTranslate.m_pData[0] = fValue;
     }
-    fValue = -1.0f;
-    if (!_stricmp("channeltranslate1", firstword(pszLine)))
-        Parse(pszLine + strlen("channeltranslate1"), fValue);
-    if (fValue >= 0.0f) {
-        if (m_lstChannelTranslate.m_count == 0) {
-            m_lstChannelTranslate.SetSize(4);
-            for (i = 0; i < 4; i++)
-                m_lstChannelTranslate.m_pData[i] = 1.0f;
+    {
+        float fValue = -1.0f;
+        if (!_stricmp("channeltranslate1", firstword(pszLine)))
+            Parse(pszLine + strlen("channeltranslate1"), fValue);
+        if (fValue >= 0.0f) {
+            if (m_lstChannelTranslate.m_count == 0) {
+                m_lstChannelTranslate.SetSize(4);
+                for (int i = 0; i < 4; i++)
+                    m_lstChannelTranslate.m_pData[i] = 1.0f;
+            }
+            m_lstChannelTranslate.m_pData[1] = fValue;
         }
-        m_lstChannelTranslate.m_pData[1] = fValue;
     }
-    fValue = -1.0f;
-    if (!_stricmp("channeltranslate2", firstword(pszLine)))
-        Parse(pszLine + strlen("channeltranslate2"), fValue);
-    if (fValue >= 0.0f) {
-        if (m_lstChannelTranslate.m_count == 0) {
-            m_lstChannelTranslate.SetSize(4);
-            for (i = 0; i < 4; i++)
-                m_lstChannelTranslate.m_pData[i] = 1.0f;
+    {
+        float fValue = -1.0f;
+        if (!_stricmp("channeltranslate2", firstword(pszLine)))
+            Parse(pszLine + strlen("channeltranslate2"), fValue);
+        if (fValue >= 0.0f) {
+            if (m_lstChannelTranslate.m_count == 0) {
+                m_lstChannelTranslate.SetSize(4);
+                for (int i = 0; i < 4; i++)
+                    m_lstChannelTranslate.m_pData[i] = 1.0f;
+            }
+            m_lstChannelTranslate.m_pData[2] = fValue;
         }
-        m_lstChannelTranslate.m_pData[2] = fValue;
     }
-    fValue = -1.0f;
-    if (!_stricmp("channeltranslate3", firstword(pszLine)))
-        Parse(pszLine + strlen("channeltranslate3"), fValue);
-    if (fValue >= 0.0f) {
-        if (m_lstChannelTranslate.m_count == 0) {
-            m_lstChannelTranslate.SetSize(4);
-            for (i = 0; i < 4; i++)
-                m_lstChannelTranslate.m_pData[i] = 1.0f;
+    {
+        float fValue = -1.0f;
+        if (!_stricmp("channeltranslate3", firstword(pszLine)))
+            Parse(pszLine + strlen("channeltranslate3"), fValue);
+        if (fValue >= 0.0f) {
+            if (m_lstChannelTranslate.m_count == 0) {
+                m_lstChannelTranslate.SetSize(4);
+                for (int i = 0; i < 4; i++)
+                    m_lstChannelTranslate.m_pData[i] = 1.0f;
+            }
+            m_lstChannelTranslate.m_pData[3] = fValue;
         }
-        m_lstChannelTranslate.m_pData[3] = fValue;
     }
 }
 
 WaterTextureController::WaterTextureController(CAurTexture* pTexture)
-    : TextureController(pTexture)
+    : TextureController(pTexture), m_fForceCycleSpeed(57.295776f),   // 180/pi, so the cycle speed is in radians per second
+      m_fAngleCycleSpeed(2.8647888f)
 {
-    m_nWaterWidth = 31;
-    m_nWaterHeight = 31;
-    m_pfHeights = 0;
-    m_pfNextHeights = 0;
-    m_pfVelocities = 0;
-    m_fForceCycleSpeed = 57.295776f;   // 180/pi, so the cycle speed is in radians per second
-    m_fAngleCycleSpeed = 2.8647888f;
-    m_pImage = 0;
     m_pBlurImage = 0;
+    m_pfHeights = 0;
+    m_pfVelocities = 0;
+    m_pfNextHeights = 0;
+    m_nWaterHeight = m_nWaterWidth = 31;
+    m_pImage = 0;
     m_nCycle = 2;
 }
 
@@ -240,30 +253,30 @@ unsigned char* TextureController::Distort(unsigned char* pImage)
 
     if (m_nDistortAngle != 0) {
         for (y = 0; y < nHeight; y++) {
+            int nPix = y * nWidth;
             for (x = 0; x < nWidth; x++) {
-                float fAngle = static_cast<float>(pImage[x]) * 0.024543693f;
+                float fAngle = static_cast<float>(pImage[nPix + x]) * 0.024543693f;
                 int nOffX = static_cast<int>(m_fDistortionAmplitude * cosineLUT(fAngle) - 0.5f);
                 int nOffY = static_cast<int>(m_fDistortionAmplitude * sineLUT(fAngle) - 0.5f);
                 int nRow = (nHeight + y + nOffX) & (nHeight - 1);
                 int nCol = (nWidth + x + nOffY) & (nWidth - 1);
-                memcpy(&newimage[(y * nWidth + x) * nBPP],
+                memcpy(&newimage[(nPix + x) * nBPP],
                        &m_pSourceImage[(nRow * nWidth + nCol) * nBPP],
                        nBPP);  // idiom-exempt: runtime length
             }
-            pImage += nWidth;
         }
     } else {
         for (y = 0; y < nHeight; y++) {
+            int nPix = y * nWidth;
             for (x = 0; x < nWidth; x++) {
-                int nOff = static_cast<int>(m_fDistortionAmplitude
-                               * (static_cast<float>(pImage[x] - 127) * 0.0078125f) - 0.5f);
+                float fHeight = static_cast<float>(pImage[nPix + x] - 127) * 0.0078125f;
+                int nOff = static_cast<int>(fHeight * m_fDistortionAmplitude - 0.5f);
                 int nRow = (y + nOff) & (nHeight - 1);
                 int nCol = (x + nOff) & (nWidth - 1);
-                memcpy(&newimage[(y * nWidth + x) * nBPP],
+                memcpy(&newimage[(nPix + x) * nBPP],
                        &m_pSourceImage[(nRow * nWidth + nCol) * nBPP],
                        nBPP);  // idiom-exempt: runtime length
             }
-            pImage += nWidth;
         }
     }
     return newimage;
@@ -279,39 +292,36 @@ void Parse(char* pszLine, List<T>& list)
     int nCount = 0;
     char cType;
     int nScan = sscanf(pszLine, "%d %c", &nCount, &cType);
-    if (nScan <= 0) {
+    if (nScan > 0) {
+        list.SetSize(nCount);
+        if (nScan == 1) {
+            // In the count-only form there is one element per following line.
+            for (int64_t i = 0; i < list.m_count; i++) {
+                char* pszNext = AurResGetNextLine();
+                if (!pszNext)
+                    break;
+                Parse(pszNext, list.m_pData[i]);
+            }
+        } else {
+            // In the packed-blob form the elements are the resource's raw bytes.
+            int nBytes = nCount * sizeof(T);
+            memcpy(list.m_pData, AurResGetData(nBytes), nBytes);  // idiom-exempt: runtime length
+            pszLine[0] = 0;
+        }
+    } else {
         // `endlist`-terminated form: one element per line until the terminator (or EOF).
         while ((pszLine = AurResGetNextLine()) != 0) {
             if (!strncmp(skipspace(pszLine), "endlist", strlen("endlist")))
                 break;
-            if (list.m_count != 0) {
-                if (list.m_count == nCount)
-                    list.Add(list.m_pData[list.m_count - 1]);
-            } else {
+            if (list.m_count == 0)
                 list.SetSize(1);
-            }
+            else if (list.m_count == nCount)
+                list.Add(list.m_pData[list.m_count - 1]);
             int n = nCount;
             Parse(pszLine, list.m_pData[n]);
             nCount++;
         }
         skipspace(skipspace(pszLine) + strlen("endlist"));
-        return;
-    }
-
-    list.SetSize(nCount);
-    if (nScan == 1) {
-        // In the count-only form there is one element per following line.
-        for (int64_t i = 0; i < list.m_count; i++) {
-            char* pszNext = AurResGetNextLine();
-            if (!pszNext)
-                break;
-            Parse(pszNext, list.m_pData[i]);
-        }
-    } else {
-        // In the packed-blob form the elements are the resource's raw bytes.
-        int nBytes = nCount * sizeof(T);
-        memcpy(list.m_pData, AurResGetData(nBytes), nBytes);  // idiom-exempt: runtime length
-        pszLine[0] = 0;
     }
 }
 
@@ -334,69 +344,74 @@ template void Parse<float>(char*, List<float>&);
 // A null pDst is allocated here and returned.
 unsigned char* TextureController::Height2Channel(unsigned char* pSrc, unsigned char* pDst)
 {
-    int n;
-    int x;
-    int y;
+    int i;
     int nHeight = m_pTexture->GetHeight();
     int nWidth = m_pTexture->GetWidth();
     int nBPP = m_pTexture->GetBPP();
+    unsigned char* pResult;
     if (pDst == 0)
-        pDst = new unsigned char[nWidth * nHeight * nBPP];
+        pResult = new unsigned char[nHeight * nWidth * nBPP];
+    else
+        pResult = pDst;
 
-    for (y = 0; y < nHeight; y++) {
-        for (x = 0; x < nWidth; x++) {
-            unsigned char uSrc = pSrc[y * nWidth + x];
-            if (nBPP == 4) {
-                for (n = 0; n < 4; n++) {
-                    float fScale = 1.0f;
-                    if (m_lstChannelScale.m_count > n)
-                        fScale = m_lstChannelScale.m_pData[n];
-                    float fTranslate = 0.0f;
-                    if (m_lstChannelTranslate.m_count > n)
-                        fTranslate = m_lstChannelTranslate.m_pData[n];
-                    unsigned char uValue = 0;
+    for (i = 0; i < nHeight; i++)
+    {
+        for (int j = 0; j < nWidth; j++)
+        {
+            int nPixel = (i * nWidth) + j;
+            float fScale;
+            float fTranslate;
+            if (nBPP == 4)
+            {
+                unsigned char nHeightValue = pSrc[nPixel];
+                for (int k = 0; k < nBPP; k++)
+                {
+                    int nOffset = nPixel * 4 + k;
+                    fScale = 1.0f;
+                    fTranslate = 0.0f;
+                    if (m_lstChannelScale.m_count > k)
+                        fScale = m_lstChannelScale[k];
+                    if (m_lstChannelTranslate.m_count > k)
+                        fTranslate = m_lstChannelTranslate[k];
+                    pResult[nOffset] = 0;
                     if (fScale > 0.0f)
-                        uValue = static_cast<unsigned char>(static_cast<float>(uSrc) * fScale);
+                        pResult[nOffset] = static_cast<unsigned char>(nHeightValue * fScale);
                     if (fTranslate > 0.0f)
-                        uValue = uValue + static_cast<unsigned char>(fTranslate * 255.0f);
-                    pDst[(y * nWidth + x) * 4 + n] = uValue;
+                        pResult[nOffset] += static_cast<unsigned char>(fTranslate * 255.0f);
                 }
-            } else if (nBPP >= 1) {
-                unsigned char* pDstRow = pDst + y * nWidth * nBPP;
-                float fValue = static_cast<float>(uSrc >> 4);
-                for (n = 0; n < nBPP; n++) {
-                    float fScaleLo = 1.0f;
-                    if (m_lstChannelScale.m_count > n * 2)
-                        fScaleLo = m_lstChannelScale.m_pData[n * 2];
-                    float fTranslateLo = 0.0f;
-                    if (m_lstChannelTranslate.m_count > n * 2)
-                        fTranslateLo = m_lstChannelTranslate.m_pData[n * 2];
-                    unsigned char uValue = 0;
-                    if (fScaleLo > 0.0f)
-                        uValue = static_cast<unsigned char>(static_cast<unsigned char>(fValue * fScaleLo)) & 0x0F;
-                    if (fTranslateLo > 0.0f)
-                        uValue = (static_cast<unsigned char>(uValue + static_cast<unsigned char>(fTranslateLo * 15.0f))) & 0x0F;
-                    pDstRow[x * nBPP + n] = uValue;
-
-                    float fScaleHi = 1.0f;
-                    if (m_lstChannelScale.m_count > n * 2 + 1)
-                        fScaleHi = m_lstChannelScale.m_pData[n * 2 + 1];
-                    float fTranslateHi = 0.0f;
-                    if (m_lstChannelTranslate.m_count > n * 2 + 1)
-                        fTranslateHi = m_lstChannelTranslate.m_pData[n * 2 + 1];
-                    if (fScaleHi > 0.0f) {
-                        uValue = static_cast<unsigned char>(static_cast<unsigned char>(fValue * fScaleHi) << 4);
-                        pDstRow[x * nBPP + n] = uValue;
-                    }
-                    if (fTranslateHi > 0.0f) {
-                        uValue = (static_cast<unsigned char>(uValue + (static_cast<unsigned char>(fTranslateHi * 15.0f) << 4))) & 0xF0;
-                        pDstRow[x * nBPP + n] = uValue;
-                    }
+            }
+            else
+            {
+                unsigned char nHeightValue = pSrc[nPixel] >> 4;
+                for (int k = 0; k < nBPP; k++)
+                {
+                    int nOffset = nPixel * nBPP + k;
+                    fScale = 1.0f;
+                    fTranslate = 0.0f;
+                    if (m_lstChannelScale.m_count > k * 2)
+                        fScale = m_lstChannelScale[k * 2];
+                    if (m_lstChannelTranslate.m_count > k * 2)
+                        fTranslate = m_lstChannelTranslate[k * 2];
+                    pResult[nOffset] = 0;
+                    if (fScale > 0.0f)
+                        pResult[nOffset] = static_cast<unsigned char>(nHeightValue * fScale) & 0x0F;
+                    if (fTranslate > 0.0f)
+                        pResult[nOffset] = (pResult[nOffset] + static_cast<unsigned char>(fTranslate * 15.0f)) & 0x0F;
+                    fScale = 1.0f;
+                    fTranslate = 0.0f;
+                    if (m_lstChannelScale.m_count > k * 2 + 1)
+                        fScale = m_lstChannelScale[k * 2 + 1];
+                    if (m_lstChannelTranslate.m_count > k * 2 + 1)
+                        fTranslate = m_lstChannelTranslate[k * 2 + 1];
+                    if (fScale > 0.0f)
+                        pResult[nOffset] = (pResult[nOffset] + (static_cast<unsigned char>(nHeightValue * fScale) << 4)) & 0xF0;
+                    if (fTranslate > 0.0f)
+                        pResult[nOffset] = (pResult[nOffset] + (static_cast<unsigned char>(fTranslate * 15.0f) << 4)) & 0xF0;
                 }
             }
         }
     }
-    return pDst;
+    return pResult;
 }
 
 // Engine-scope globals, declared at the point of use because no header in src/ declares them.
@@ -525,13 +540,16 @@ void WaveTextureController::Control()
 #else
     float fDelta = (DeltaT < 0.04f) ? DeltaT : 0.04f;
 #endif
-    float fDeltaSq = fDelta * fDelta;
-    float afKernel[9] = {0.0f};
-    afKernel[1] = fDeltaSq;
-    afKernel[3] = fDeltaSq;
-    afKernel[4] = 2.0f - 4.0f * fDeltaSq;
-    afKernel[5] = fDeltaSq;
-    afKernel[7] = fDeltaSq;
+    float afKernel[3][3] = {
+        {0.0f, 0.0f, 0.0f},
+        {0.0f, 0.0f, 0.0f},
+        {0.0f, 0.0f, 0.0f}
+    };
+    afKernel[1][0] = fDelta * fDelta;
+    afKernel[0][1] = fDelta * fDelta;
+    afKernel[2][1] = fDelta * fDelta;
+    afKernel[1][2] = fDelta * fDelta;
+    afKernel[1][1] = (2.0f - (4.0f * (fDelta * fDelta)));
     for (y = 0; y < nHeight; y++) {
         for (x = 0; x < nWidth; x++) {
             int nIndex = nWidth * y + x;
@@ -541,7 +559,7 @@ void WaveTextureController::Control()
                 for (nX = 0; nX < 3; nX++) {
                     int nNeighbor = ((y + nY + nWidth - 1) % nHeight) * nWidth
                                   + ((x + nX + nHeight - 1) % nWidth);
-                    fSum = fSum + m_pfHeights[nNeighbor] * afKernel[nY * 3 + nX];
+                    fSum = fSum + m_pfHeights[nNeighbor] * afKernel[nY][nX];
                 }
             }
             m_pfPrevHeights[nIndex] = fSum - fPrev;
@@ -710,29 +728,27 @@ void PerlinTextureController::Init()
 // Builds the octave pyramid for a square nDim image and evaluates it with ImageGetPerlinPixel.
 void PerlinTextureController::BuildPerlinImage(unsigned char* pDst, int nDim)
 {
-    int64_t nCount = 0;
-    uint64_t nBytes = 0;
-    int nX;
-    do {
-        nCount++;
-        nBytes += sizeof(unsigned char*);
-    } while (4 << nCount <= nDim);
-    unsigned char** ppImages = reinterpret_cast<unsigned char**>(new char[nBytes]);
-
-    int nRes = 4;
+    int nImageSize = 4;
     float fScale = 1.0f;
-    for (int64_t i = 0; i < nCount; i++) {
-        ppImages[i] = ImageBuildPerlin(nRes, fScale);
-        nRes <<= 1;
-        fScale *= 0.5f;
+    int nLevels = 1;
+    int i;
+    int j;
+    unsigned char** ppImages;
+
+    while ((4 << nLevels) <= nDim)
+        nLevels++;
+
+    ppImages = new unsigned char*[nLevels];
+    for (i = 0; i < nLevels; i++, nImageSize *= 2, fScale *= 0.5f) {
+        ppImages[i] = ImageBuildPerlin(nImageSize, fScale);
     }
 
-    for (int nY = 0; nY < nDim; nY++) {
-        for (nX = 0; nX < nDim; nX++)
-            pDst[nY * nDim + nX] = static_cast<unsigned char>(ImageGetPerlinPixel(ppImages, nY, nX, 4, static_cast<int>(nCount), nDim));
+    for (i = 0; i < nDim; i++) {
+        for (j = 0; j < nDim; j++)
+            pDst[i * nDim + j] = static_cast<unsigned char>(ImageGetPerlinPixel(ppImages, i, j, 4, nLevels, nDim));
     }
 
-    for (int64_t i = 0; i < nCount; i++)
+    for (i = 0; i < nLevels; i++)
         delete[] ppImages[i];
     delete[] ppImages;
 }
@@ -750,70 +766,76 @@ void DirtyTextureController::Init(int nColor, int nTextureSize, int nFormula, in
 {
     int nB;
     int nA;
+    int nC;
     int nBPP = m_pTexture->GetBPP();
     m_nReserved1 = 0;
     m_nFormula = static_cast<char>(nFormula);
-    int nLayerSize = nTextureSize * nTextureSize;
-    unsigned char* pLayer0 = new unsigned char[nLayerSize];
-    unsigned char* pLayer1 = new unsigned char[nLayerSize];
-    unsigned char* pLayer2 = new unsigned char[nLayerSize];
-#ifdef K2_FIX_ENGINE_BUGS
-    // The texel loop below writes four bytes per texel whatever the base texture's depth.
-    int nTexelBytes = nBPP < 4 ? 4 : nBPP;
-    m_pImage = new unsigned char[nLayerSize * nTextureSize * nTexelBytes];
-#else
-    m_pImage = new unsigned char[nLayerSize * nTextureSize * nBPP];
-#endif
+    unsigned char* pLayer0 = new unsigned char[nTextureSize * nTextureSize];
+    unsigned char* pLayer1 = new unsigned char[nTextureSize * nTextureSize];
+    unsigned char* pLayer2 = new unsigned char[nTextureSize * nTextureSize];
+    m_pImage = new unsigned char[nBPP * nTextureSize * nTextureSize * nTextureSize];
     m_pTexture->SetDepth(nTextureSize);
     m_pTexture->SetHeight(nTextureSize);
     m_pTexture->SetWidth(nTextureSize);
     int nWidth = m_pTexture->GetWidth();
     int nHeight = m_pTexture->GetHeight();
+    int nAlpha = nColor >> 24;
     int nRed = (nColor >> 16) & 0xFF;
     int nGreen = (nColor >> 8) & 0xFF;
     int nBlue = nColor & 0xFF;
-    m_pTexture->SetDepth(m_pTexture->GetHeight());
+    int nDepth = m_pTexture->GetHeight();
+    m_pTexture->SetDepth(nDepth);
+    int nDest = 0;
     int nMaxChannel = nRed > nGreen ? nRed : nGreen;
-    if (nMaxChannel < nBlue)
-        nMaxChannel = nBlue;
+    nMaxChannel = nMaxChannel > nBlue ? nMaxChannel : nBlue;
     if (nFunction == 1) {
         MakePerlinTexture(pLayer0, nMaxChannel);
         MakePerlinTexture(pLayer1, nMaxChannel);
         MakePerlinTexture(pLayer2, nMaxChannel);
     }
-    int nAlpha = nColor >> 24;
-    int nDest = 0;
-    unsigned char* pLayer1Row = pLayer1;
     for (nA = 0; nA < nHeight; nA++) {
-        unsigned char* pLayer2Row = pLayer2;
         for (nB = 0; nB < nWidth; nB++) {
-            int64_t nLayer0Index = nA * nHeight + nB;
-            unsigned char* p1 = pLayer1Row;
-            unsigned char* p2 = pLayer2Row;
-            int64_t nC = 0;
-            do {
-#ifdef K2_FIX_ENGINE_BUGS
-                // the setters above made the texture nTextureSize on each side (or left
-                // it 0 x 0), so the layers hold nTextureSize^2 bytes and the image
-                // nTextureSize^3 texels of four bytes
-                K2_ASSUME(nLayer0Index < nLayerSize);
-                K2_ASSUME(nDest + nC * 4 + 3 < nLayerSize * nTextureSize * nTexelBytes);
-#endif
-                int nValue = nFunction == 1
-                    ? pLayer0[nLayer0Index] + *p1 + *p2
-                    : (rand_wincompatible() & 0xFF);
-                m_pImage[nDest + nC * 4 + 3] = static_cast<unsigned char>(nAlpha != 0 ? (nValue % nAlpha) : 0);
-                m_pImage[nDest + nC * 4] = static_cast<unsigned char>(nRed != 0 ? (nValue % nRed) : 0);
-                m_pImage[nDest + nC * 4 + 1] = static_cast<unsigned char>(nGreen != 0 ? (nValue % nGreen) : 0);
-                m_pImage[nDest + nC * 4 + 2] = static_cast<unsigned char>(nBlue != 0 ? (nValue % nBlue) : 0);
-                p1++;
-                p2++;
-                nC++;
-            } while (nC < nWidth);
-            nDest += nWidth * 4;
-            pLayer2Row += nWidth;
+            for (nC = 0; nC < nWidth; nC++) {
+                if (nFunction == 1) {
+                    int nValue = pLayer0[nA * nHeight + nB] + pLayer1[nA * nHeight + nC] + pLayer2[nB * nWidth + nC];
+                    if (nAlpha)
+                        m_pImage[nDest + 3] = nValue % nAlpha;
+                    else
+                        m_pImage[nDest + 3] = 0;
+                    if (nRed)
+                        m_pImage[nDest] = nValue % nRed;
+                    else
+                        m_pImage[nDest] = 0;
+                    if (nGreen)
+                        m_pImage[nDest + 1] = nValue % nGreen;
+                    else
+                        m_pImage[nDest + 1] = 0;
+                    if (nBlue)
+                        m_pImage[nDest + 2] = nValue % nBlue;
+                    else
+                        m_pImage[nDest + 2] = 0;
+                } else {
+                    int nValue = static_cast<unsigned char>(rand_wincompatible());
+                    if (nAlpha == 0)
+                        m_pImage[nDest + 3] = 0;
+                    else
+                        m_pImage[nDest + 3] = nValue % nAlpha;
+                    if (nRed == 0)
+                        m_pImage[nDest] = 0;
+                    else
+                        m_pImage[nDest] = nValue % nRed;
+                    if (nGreen == 0)
+                        m_pImage[nDest + 1] = 0;
+                    else
+                        m_pImage[nDest + 1] = nValue % nGreen;
+                    if (nBlue == 0)
+                        m_pImage[nDest + 2] = 0;
+                    else
+                        m_pImage[nDest + 2] = nValue % nBlue;
+                }
+                nDest += 4;
+            }
         }
-        pLayer1Row += nHeight;
     }
     delete[] pLayer0;
     delete[] pLayer1;
@@ -827,34 +849,29 @@ void DirtyTextureController::Init(int nColor, int nTextureSize, int nFormula, in
 // pixel pass, but the dimension comes from GetHeight() and the image buffer is a parameter.
 void DirtyTextureController::MakePerlinTexture(unsigned char* pImage, int nMaxChannel)
 {
-    int nX;
-    int nY;
-    int64_t i;
     m_pTexture->GetWidth();  // result discarded
-    int nHeight = m_pTexture->GetHeight();
-
-    int64_t nCount = 0;
-    uint64_t nBytes = 0;
-    do {
-        nCount++;
-        nBytes += sizeof(unsigned char*);
-    } while (4 << nCount <= nHeight);
-    unsigned char** ppImages = reinterpret_cast<unsigned char**>(new char[nBytes]);
-
-    int nRes = 4;
+    int nImageSize = 4;
+    int nSize = m_pTexture->GetHeight();
     float fScale = 1.0f;
-    for (i = 0; i < nCount; i++) {
-        ppImages[i] = ImageBuildParameterPerlin(nRes, fScale, nMaxChannel, 0);
-        nRes <<= 1;
-        fScale *= 0.5f;
+    int nLevels = 1;
+    int i;
+    int j;
+    unsigned char** ppImages;
+
+    while ((4 << nLevels) <= nSize)
+        nLevels++;
+
+    ppImages = new unsigned char*[nLevels];
+    for (i = 0; i < nLevels; i++, nImageSize *= 2, fScale *= 0.5f) {
+        ppImages[i] = ImageBuildParameterPerlin(nImageSize, fScale, nMaxChannel, 0);
     }
 
-    for (nY = 0; nY < nHeight; nY++) {
-        for (nX = 0; nX < nHeight; nX++)
-            pImage[nY * nHeight + nX] = static_cast<unsigned char>(ImageGetPerlinPixel(ppImages, nY, nX, 4, static_cast<int>(nCount), nHeight));
+    for (i = 0; i < nSize; i++) {
+        for (j = 0; j < nSize; j++)
+            pImage[i * nSize + j] = static_cast<unsigned char>(ImageGetPerlinPixel(ppImages, i, j, 4, nLevels, nSize));
     }
 
-    for (i = 0; i < nCount; i++)
+    for (i = 0; i < nLevels; i++)
         delete[] ppImages[i];
     delete[] ppImages;
 }
@@ -1137,41 +1154,43 @@ void WaterTextureController::Control()
         // four subtract their offset; with + they would land on the mirrored corners.
         float fAmplitude = cosineLUT(m_fForcePhase) * 0.25f + 0.2f;
         float fPhase = cosineLUT(m_fAnglePhase) + 0.0f;
-        float afKernel[9] = { 0.5f, 1.0f, 0.5f, 1.0f, 0.0f, 1.0f, 0.5f, 1.0f, 0.5f };
-        afKernel[0] = fAmplitude * cosineLUT(fPhase - 0.7853982f) + 0.5f;
-        afKernel[2] = fAmplitude * cosineLUT(fPhase - 2.3561945f) + 0.5f;
-        afKernel[8] = fAmplitude * cosineLUT(fPhase - 3.926991f) + 0.5f;
-        afKernel[6] = fAmplitude * cosineLUT(fPhase - 5.4977875f) + 0.5f;
+        float afKernel[3][3] = {
+            {0.5f, 1.0f, 0.5f},
+            {1.0f, 0.0f, 1.0f},
+            {0.5f, 1.0f, 0.5f}
+        };
+        afKernel[0][0] += cosineLUT(fPhase - 0.7853982f) * fAmplitude;
+        afKernel[0][2] += cosineLUT(fPhase - 2.3561945f) * fAmplitude;
+        afKernel[2][2] += cosineLUT(fPhase - 3.926991f) * fAmplitude;
+        afKernel[2][0] += cosineLUT(fPhase - 5.4977875f) * fAmplitude;
 
         int nImageWidth = m_pTexture->GetWidth();
-        float fWaterHeight = static_cast<float>(m_nWaterHeight);
-        int nTexHeight = m_pTexture->GetHeight();
-        float fWaterWidth = static_cast<float>(m_nWaterWidth);
-        int nTexWidth = m_pTexture->GetWidth();
+        float fStepY = static_cast<float>(m_nWaterHeight) / m_pTexture->GetHeight();
+        float fStepX = static_cast<float>(m_nWaterWidth) / m_pTexture->GetWidth();
 
         // The wave kernel is a 3x3 stencil over the height field, damped by m_pfVelocities.
         for (int y = 0; y < nWidth; y++) {
             for (int x = 0; x < nWidth; x++) {
-                int nIndex = y * nWidth + x;
-                float fLevel = m_pfVelocities[nIndex];
-                float fCenter = m_pfHeights[nIndex] - 127.0f;
                 float fSum = 0.0f;
+                float fLevel = m_pfVelocities[y * nWidth + x];
+                float fCenter = m_pfHeights[y * nWidth + x] - 127.0f;
                 for (int nY = 0; nY < 3; nY++) {
                     for (int nX = 0; nX < 3; nX++) {
-                        if (nY == 1 && nX == 1) {
-                            fSum = fSum - fCenter * afKernel[nY * 3 + nX];
-                        } else {
-                            int nNeighbor = ((y + nY + nWidth - 1) % nWidth) * nWidth
-                                          + ((x + nX + nWidth - 1) % nWidth);
-                            fSum = fSum + ((m_pfHeights[nNeighbor] - 127.0f) - fCenter)
-                                        * afKernel[nY * 3 + nX];
-                        }
+                        int nRow = (y + nY + nWidth - 1) % nWidth;
+                        int nColumn = (x + nX + nWidth - 1) % nWidth;
+                        float fDifference;
+                        if (nY == 1 && nX == 1)
+                            fDifference = fCenter;
+                        else
+                            fDifference = -(m_pfHeights[nRow * nWidth + nColumn] - 127.0f - fCenter);
+                        fSum -= fDifference * afKernel[nY][nX];
                     }
                 }
                 fSum = fSum + fLevel * -0.025f;
-                m_pfVelocities[nIndex] = fLevel + fDelta * fSum;
-                m_pfNextHeights[nIndex] = (fDelta * fLevel + fCenter)
-                                  + fSum * 0.5f * fDelta * fDelta;
+                float fNextHeight = fCenter + fLevel * fDelta + 0.5f * fSum * fDelta * fDelta;
+                float fNextVelocity = fLevel + fSum * fDelta;
+                m_pfVelocities[y * nWidth + x] = fNextVelocity;
+                m_pfNextHeights[y * nWidth + x] = fNextHeight;
             }
         }
 
@@ -1200,8 +1219,6 @@ void WaterTextureController::Control()
 
         // Bilinear resample of the level into the texture image.
         {
-            float fStepY = fWaterHeight / static_cast<float>(nTexHeight);
-            float fStepX = fWaterWidth / static_cast<float>(nTexWidth);
             for (int y = 0; y < m_pTexture->GetHeight(); y++) {
                 float fFY = fStepY * static_cast<float>(y);
                 for (int x = 0; x < nImageWidth; x++) {
@@ -1232,18 +1249,18 @@ void WaterTextureController::Control()
 
     if (m_nCycle == 2 || lowqualityblur == 0) {
         unsigned char* pImage = m_pImage;
-        bool bKeep = true;
+        bool bDelete = false;
         // This arm converts unless GetBPP() == 1; Arturo's tail tests IsBumpMap and Wave's discards it.
         if (m_pTexture->GetBPP() != 1) {
             if (m_nDistort != 0) {
                 pImage = Distort(m_pImage);
             } else {
                 pImage = Height2Channel(m_pImage, 0);
-                bKeep = false;
+                bDelete = true;
             }
         }
         m_pTexture->glImage(true, pImage);
-        if (!bKeep)
+        if (bDelete)
             delete[] pImage;
         m_nFrameCounter = m_nFrameCounter + 1;
     }

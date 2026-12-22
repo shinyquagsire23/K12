@@ -21,6 +21,7 @@ class ThreadHANDLE;
 
 struct _SECURITY_ATTRIBUTES;
 struct _OVERLAPPED;
+union _SLIST_HEADER;
 struct _LARGE_INTEGER { long long QuadPart; };
 
 // Defined and compiled in its own translation unit, so the thread handle's calls to it stay out of
@@ -106,12 +107,12 @@ public:
 // rather than in its sync-object set.
 class ThreadHANDLE : public HANDLE_Mac {
 public:
-    ThreadHANDLE(unsigned int (*pfn)(void*), void* pArg, unsigned int nStackSize, bool bOne, bool bTwo);
+    ThreadHANDLE(uint32_l_t (*pfn)(void*), void* pArg, unsigned int nStackSize, bool bOne, bool bTwo);
     virtual ~ThreadHANDLE();
 
     virtual unsigned int WaitForSingleObject(unsigned int dwMilliseconds);
 
-    static unsigned int ThreadProc(void* pArg);
+    static uint32_l_t ThreadProc(void* pArg);
 
     void AddPendingIO(MacPendingIO* pPendingIO);
     void SignalCompletedIO(MacPendingIO* pPendingIO);
@@ -120,15 +121,15 @@ public:
     void DisableRunnableState();
 
     unsigned int m_nId;
-    pthread_t   m_hThread;
+    volatile pthread_t m_hThread;
     bool        m_bCreateSuspended;
     bool        m_bRunnable;
     pthread_cond_t  m_cond;
     pthread_mutex_t m_mutex;
-    unsigned int (*m_pFunc)(void*);
+    uint32_l_t  (*m_pFunc)(void*);
     void*       m_pArg;
     unsigned int m_nExitCode;
-    void*       m_pPendingIOTail;
+    _SLIST_HEADER* m_pPendingIOTail;
     void*       m_hPendingIOSem;
     CWin32MSGQueue m_msgQueue;
     bool        m_bUseEndThread;

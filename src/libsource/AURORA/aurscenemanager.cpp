@@ -1,5 +1,6 @@
 #include "k2stdint.h"
 #include "port/aslglapi.h"
+#include "port/aslpaths.h"
 #if KOTOR1
 #define K1_AURORA_LIST  // K1's AURORA library (List.h grows from 8)
 #endif
@@ -72,7 +73,7 @@ static int NodeContainsGob(BSPNode* pNode, void* pData)
 void LightBins(BSPNode* pNode, void* pData);
 
 #if KOTOR1  // K1 defines the outside reference point and its per-texture arrays ahead of the lists
-__attribute__((visibility("hidden"))) Vector vOutsideRef;
+static Vector vOutsideRef;
 
 Bucket meshbuckets[5000];
 Bucket fadebuckets[5000];
@@ -135,28 +136,24 @@ extern List<Model*> Models;
 extern float DeltaT;
 
 #if !KOTOR1
-__attribute__((visibility("hidden"))) Vector vOutsideRef;
+static Vector vOutsideRef;
 #endif
 
-__attribute__((visibility("hidden"))) float fOutsideClampRadius = 40.0f;
-__attribute__((visibility("hidden"))) float fOutsideDistThreshold = 15.0f;
-__attribute__((visibility("hidden"))) float fOutsideDistRatio = 0.05f;
-
-__attribute__((visibility("hidden"))) float fTriMeshDistThreshold = 15.0f;
-__attribute__((visibility("hidden"))) float fTriMeshMinigameOffRatio = 0.0045f;
-__attribute__((visibility("hidden"))) float fTriMeshMinigameOnRatio = 0.0115f;
-
-__attribute__((visibility("hidden"))) float fGobOutRadiusLimit = 2.5f;
-__attribute__((visibility("hidden"))) float fGobOutSmallDistThreshold = 15.0f;
-__attribute__((visibility("hidden"))) float fGobOutSmallDistRatio = 0.035f;
-#if KOTOR1
-__attribute__((visibility("hidden"))) float fGobOutNoBBDistThreshold = 15.0f;
-#else
-__attribute__((visibility("hidden"))) float fGobOutNoBBDistThreshold = 80.0f;
+#ifdef K2_MOBILE_OPT   // the mobile port's culls read these; the PC lineage has only the planes
+static volatile float fTriMeshDistThreshold = 15.0f;
+static volatile float fTriMeshMinigameOffRatio = 0.0045f;
 #endif
-__attribute__((visibility("hidden"))) float fGobOutNoBBOnRatio = 0.015f;
-__attribute__((visibility("hidden"))) float fGobOutBigDistThreshold = 15.0f;
-__attribute__((visibility("hidden"))) float fGobOutNoBBOffRatio;
+#if defined(K2_MOBILE_OPT) || !KOTOR1   // K2's per-module minigame overrides write these too
+static volatile float fTriMeshMinigameOnRatio = 0.0115f;
+#endif
+
+#ifdef K2_MOBILE_OPT
+static volatile float fOutsideClampRadius = 40.0f;
+static volatile float fOutsideDistThreshold = 15.0f;
+#endif
+#if defined(K2_MOBILE_OPT) || !KOTOR1
+static volatile float fOutsideDistRatio = 0.05f;
+#endif
 
 int enablebboxtest;
 
@@ -204,11 +201,9 @@ static inline __attribute__((always_inline)) Vector RotateVectorExpanded(const V
     float xy = x * y, xz = x * z, wx = x * w;
     float yz = y * z, wy = y * w;
     float wz = z * w;
-    Vector r;
-    r.x = (1.0f - ((yy + zz) + (yy + zz))) * v.x + ((xy - wz) + (xy - wz)) * v.y + ((xz + wy) + (xz + wy)) * v.z;
-    r.y = ((xy + wz) + (xy + wz)) * v.x + (1.0f - ((xx + zz) + (xx + zz))) * v.y + ((yz - wx) + (yz - wx)) * v.z;
-    r.z = ((xz - wy) + (xz - wy)) * v.x + ((yz + wx) + (yz + wx)) * v.y + (1.0f - ((xx + yy) + (xx + yy))) * v.z;
-    return r;
+    return Vector((1.0f - ((yy + zz) + (yy + zz))) * v.x + ((xy - wz) + (xy - wz)) * v.y + ((xz + wy) + (xz + wy)) * v.z,
+                  ((xy + wz) + (xy + wz)) * v.x + (1.0f - ((xx + zz) + (xx + zz))) * v.y + ((yz - wx) + (yz - wx)) * v.z,
+                  ((xz - wy) + (xz - wy)) * v.x + ((yz + wx) + (yz + wx)) * v.y + (1.0f - ((xx + yy) + (xx + yy))) * v.z);
 }
 
 #if KOTOR1
@@ -642,12 +637,14 @@ bool TwoDBoxAbovePlane(const Vector& vCorner0, const Vector& vCorner1, const Pla
 // Distance pre-reject, then a box sweep of the planes from a persistent cursor.
 int PartOutside(PartTriMesh* pPart, List<Plane>& planes)
 {
+    int nRet = 0;
 #ifdef K2_MOBILE_OPT   // the mobile port's size-over-distance cull; the PC lineage has only the planes
     MdlNodeTriMesh* pNode = pPart->m_pNode->AsMdlNodeTriMesh();
 
-    Vector vWorldPosition = pPart->m_vLocalPosition
-        + RotateVector(pNode->m_vCentroid, pPart->m_qLocalOrientation);
-    float fDist = magnitude(vOutsideRef - vWorldPosition) - pNode->m_fRadius;
+    Vector vRef = vOutsideRef;
+    Vector vLocalPos = pPart->m_vLocalPosition;
+    float fDist = magnitude(vRef - (vLocalPos
+        + RotateVectorExpanded(pNode->m_vCentroid, pPart->m_qLocalOrientation))) - pNode->m_fRadius;
 
 #ifdef K2_QOL_IMPROVEMENTS
     if (fDist > fTriMeshDistThreshold && fDist > s_fFogCullFloor) {
@@ -658,21 +655,24 @@ int PartOutside(PartTriMesh* pPart, List<Plane>& planes)
         float fLimit = GetMiniGamePlayingType() != 0 ? fTriMeshMinigameOffRatio
                                                      : fTriMeshMinigameOnRatio;
         if (fRatio < fLimit)
-            return true;
+            nRet = 1;
     }
 #endif
 
     static int lastClipped = 0;
 
-    for (int i = 0; i < planes.m_count; i++) {
-        int nPlane = (lastClipped + i) % planes.m_count;
-        if (BoxAbovePlane(pPart->m_vBBoxMin, pPart->m_vBBoxMax, planes.m_pData[nPlane]) > 0.0f) {
-            lastClipped = (lastClipped + i) % planes.m_count;
-            return true;
+    if (!nRet) {
+        for (int i = 0; i < planes.m_count; i++) {
+            int nPlane = (i + lastClipped) % planes.m_count;
+            if (BoxAbovePlane(pPart->m_vBBoxMin, pPart->m_vBBoxMax, planes[nPlane]) > 0.0f) {
+                lastClipped = (lastClipped + i) % planes.m_count;
+                nRet = 1;
+                break;
+            }
         }
     }
 
-    return false;
+    return nRet;
 }
 
 // Sphere sweep of the planes; raises fMaxDist to the largest per-plane distance seen.
@@ -711,7 +711,8 @@ int PartOutside(PartEmitter* pPart, List<Plane>& planes)
 
 #ifdef K2_MOBILE_OPT   // the mobile port's size-over-distance cull; the PC lineage has only the planes
     float fMin = __builtin_fminf(pPart->m_fRadius, fOutsideClampRadius);
-    float fDist = magnitude(vOutsideRef - vWorldPosition);
+    Vector vRef = vOutsideRef;
+    float fDist = magnitude(vRef - vWorldPosition);
 #ifdef K2_QOL_IMPROVEMENTS
     if (fDist - fMin > fOutsideDistThreshold && fDist - fMin > s_fFogCullFloor) {
 #else
@@ -806,6 +807,28 @@ const char* setbsphere(char* pszArgs)
     return "0";
 }
 
+#ifdef K2_MOBILE_OPT
+static volatile float fGobOutRadiusLimit = 2.5f;
+static volatile float fGobOutSmallDistThreshold = 15.0f;
+#endif
+#if defined(K2_MOBILE_OPT) || !KOTOR1
+static volatile float fGobOutSmallDistRatio = 0.035f;
+#endif
+#ifdef K2_MOBILE_OPT
+#if KOTOR1
+static volatile float fGobOutNoBBDistThreshold = 15.0f;
+#else
+static volatile float fGobOutNoBBDistThreshold = 80.0f;
+#endif
+#endif
+#if defined(K2_MOBILE_OPT) || !KOTOR1
+static volatile float fGobOutNoBBOnRatio = 0.015f;
+#endif
+#ifdef K2_MOBILE_OPT
+static volatile float fGobOutBigDistThreshold = 15.0f;
+static volatile float fGobOutNoBBOffRatio;
+#endif
+
 // The scene-graph node's outside test, over its own bounding sphere.
 int GobOutside(Gob* pGob, List<Plane>& planes)
 {
@@ -813,8 +836,8 @@ int GobOutside(Gob* pGob, List<Plane>& planes)
         return 1;
 
 #ifdef K2_MOBILE_OPT   // the mobile port's size-over-distance culls; the PC lineage has only the planes
-    Vector vGobPos = pGob->m_vPosition;
     Vector vRef = vOutsideRef;
+    Vector vGobPos = pGob->m_vPosition;
     float fDist = magnitude(vRef - (vGobPos
                        + RotateVectorExpanded(pGob->m_vMinSphereCenter, pGob->m_qOrientation)))
                 - pGob->m_fMinSphereRadius;
@@ -825,7 +848,11 @@ int GobOutside(Gob* pGob, List<Plane>& planes)
     } else
 #endif
     if (pGob->m_fMinSphereRadius < fGobOutRadiusLimit) {
-        if (pGob->m_cHasSkin == 0) {
+        if (pGob->m_cHasSkin != 0) {
+            if (fDist > fGobOutSmallDistThreshold
+                && pGob->m_fMinSphereRadius / fDist < fGobOutSmallDistRatio)
+                return 1;
+        } else {
 #if KOTOR1  // K1 uses one ratio and a 15.0 threshold, with no mini-game case
             if (fDist > fGobOutNoBBDistThreshold
                 && pGob->m_fMinSphereRadius / fDist < fGobOutNoBBOnRatio)
@@ -839,10 +866,6 @@ int GobOutside(Gob* pGob, List<Plane>& planes)
                     return 1;
             }
 #endif
-        } else {
-            if (fDist > fGobOutSmallDistThreshold
-                && pGob->m_fMinSphereRadius / fDist < fGobOutSmallDistRatio)
-                return 1;
         }
     } else {
         if (fDist > fGobOutBigDistThreshold) {
@@ -1101,6 +1124,7 @@ void RemoveBeams(BSPNode* pNode, void* pData)
 // Build a beam or shadow part for every shadow-casting mesh and light pair.
 void BSPCreateStaticProjections(Scene* pScene)
 {
+    Vector vSize;
     if (buildstaticshadows == 0)
         return;
 
@@ -1137,7 +1161,7 @@ void BSPCreateStaticProjections(Scene* pScene)
 
                 float fMax;
                 if (shadowcull == 1) {
-                    Vector vSize = pMdlNode->m_vMax - pMdlNode->m_vMin;
+                    vSize = pMdlNode->m_vMax - pMdlNode->m_vMin;
                     fMax = vSize.y;
                     if (fMax < vSize.z)
                         fMax = vSize.z;
@@ -1182,20 +1206,26 @@ void BSPCreateStaticProjections(Scene* pScene)
 }
 
 // Destroy a leaf's payload and the parts left in its lists.
+template <class T> inline void DeletePart(T*& pPart)
+{
+    if (pPart != 0)
+        delete pPart;
+}
+
 void DeleteNonGobParts(BSPNode* pNode, void* pData)
 {
     K2_UNUSED(pData);
     nodedata* pNodeData = pNode->m_pNodeData;
 
     for (int64_t i = pNodeData->m_shadows.m_count - 1; i != -1; i--) {
-        if (pNodeData->m_shadows.m_pData[i]->m_pGob == 0 && pNodeData->m_shadows.m_pData[i] != 0)
-            delete pNodeData->m_shadows.m_pData[i];
+        if (pNodeData->m_shadows.m_pData[i]->m_pGob == 0)
+            DeletePart(pNodeData->m_shadows.m_pData[i]);
         pNodeData->m_shadows.m_count--;
     }
 
     for (int64_t i = pNodeData->m_beams.m_count - 1; i != -1; i--) {
         if (pNodeData->m_beams.m_pData[i]->m_pGob == 0)
-            delete pNodeData->m_beams.m_pData[i];
+            DeletePart(pNodeData->m_beams.m_pData[i]);
         pNodeData->m_beams.m_count--;
     }
 
@@ -1374,15 +1404,21 @@ void AddEmitterToRooms(Scene* pScene, PartEmitter* pEmitter)
 }
 
 // File a Gob in the room containing its bounding-box centre.
+static inline Vector GetGobCenter(Gob* pGob)
+{
+    Vector vCenter;
+    if (pGob->m_pModel != 0 && (pGob->m_pModel->m_nFlags & 4) != 0) {
+        vCenter = pGob->m_vPosition;
+    } else {
+        vCenter = pGob->m_vPosition
+                  + RotateVectorExpanded((pGob->m_vBoundingBoxMin + pGob->m_vBoundingBoxMax) * 0.5f, pGob->m_qOrientation);
+    }
+    return vCenter;
+}
+
 void AddObjectToRooms(Scene* pScene, Gob* pGob)
 {
-    Vector vWorldPos;
-    if (pGob->m_pModel != 0 && (pGob->m_pModel->m_nFlags & 4) != 0) {
-        vWorldPos = pGob->m_vPosition;
-    } else {
-        vWorldPos = pGob->m_vPosition
-                    + RotateVectorExpanded((pGob->m_vBoundingBoxMin + pGob->m_vBoundingBoxMax) * 0.5f, pGob->m_qOrientation);
-    }
+    Vector vWorldPos = GetGobCenter(pGob);
 
     int nAdded = 0;
     if (pGob->m_pModel == 0 || (pGob->m_pModel->m_nFlags & Model::kModelRoom) == 0) {
@@ -1433,8 +1469,7 @@ void LightManager::CollectLightsForGivenRoom(CAurRoom* pRoom)
         }
 
 #if KOTOR1  // K1 walks a by-value copy of the moving lights
-        List<PartLight*> movingLights;
-        movingLights = pNodeData->m_movingLights;
+        List<PartLight*> movingLights(pNodeData->m_movingLights);
 #else
         List<PartLight*>& movingLights = pNodeData->m_movingLights;
 #endif
@@ -1453,6 +1488,16 @@ void LightManager::CollectLightsForGivenRoom(CAurRoom* pRoom)
 template <class T> static inline const T& min(const T& a, const T& b) { return b < a ? b : a; }
 template <class T> static inline const T& max(const T& a, const T& b) { return a < b ? b : a; }
 
+#if KOTOR1
+// Reads a float from vertex data of any alignment.
+static inline float ReadUnalignedFloat(const unsigned char* p)
+{
+    float f;
+    memcpy(&f, p, sizeof(f));
+    return f;
+}
+#endif
+
 void LightPartTriMesh(PartTriMesh* pPart, List<PartLight*> lights, Scene* pScene)
 {
     K2_UNUSED(pScene);
@@ -1468,26 +1513,25 @@ void LightPartTriMesh(PartTriMesh* pPart, List<PartLight*> lights, Scene* pScene
     if (pNode->m_nVertexCount == 0)
         return;
 
-    if (lights.m_count == 0) {
-        if (equal(pPart->m_vSelfIllumColor, Vector())) {
-            if (pPart->m_bHasColorPool) {
-                GLRender::DeletePool(pPart->m_nColorPool);
-                pPart->m_nColorPool = -1;
-                pPart->m_bHasColorPool = false;
-                pPart->m_pVertexPrimitive->Rebuild();
-            }
-            return;
+    if (lights.m_count == 0 && equal(pPart->m_vSelfIllumColor, Vector())) {
+        if (pPart->m_bHasColorPool) {
+            GLRender::DeletePool(pPart->m_nColorPool);
+            pPart->m_nColorPool = -1;
+            pPart->m_bHasColorPool = false;
+            pPart->m_pVertexPrimitive->Rebuild();
         }
-        if (!pPart->m_bHasColorPool && pNode->m_nVertexCount == 0)
-            return;
+        return;
     }
-
     if (!pPart->m_bHasColorPool) {
-        GLRender::RequestPool(static_cast<Aurora::AuroraBufferRequestType>(0),
-                              static_cast<short>(pNode->m_nVertexCount) * 4 + 4, 0x42, 0,
-                              reinterpret_cast<uint32_l_t*>(&pPart->m_nColorPool));
-        pPart->m_bHasColorPool = true;
-        pPart->m_pVertexPrimitive->Rebuild();
+        if (pNode->m_nVertexCount != 0) {
+            GLRender::RequestPool(static_cast<Aurora::AuroraBufferRequestType>(0),
+                                  static_cast<short>(pNode->m_nVertexCount) * 4 + 4, 0x42, 0,
+                                  reinterpret_cast<uint32_l_t*>(&pPart->m_nColorPool));
+            pPart->m_bHasColorPool = true;
+            pPart->m_pVertexPrimitive->Rebuild();
+        }
+        else
+            return;
     }
     pPart->GetWorld(vWorldPos, q);
 
@@ -1496,10 +1540,25 @@ void LightPartTriMesh(PartTriMesh* pPart, List<PartLight*> lights, Scene* pScene
                                                                0, 0, 16)) + static_cast<unsigned int>(pNode->m_nGeomBase);
 
     for (int i = 0; i < static_cast<short>(pNode->m_nVertexCount); i++) {
-        PartLight* pLight;
-        unsigned char* pVertex = pVerts + pNode->m_nVertexStride * i;
-        Vector r1 = RotateVector(*reinterpret_cast<Vector*>(pVertex + pNode->m_nVertexOfs), q) + vWorldPos;
-        Vector r2 = RotateVector(*reinterpret_cast<Vector*>(pVertex + pNode->m_nNormalOfs), q);
+#if KOTOR1  // K1 reads the vertex floats without assuming their alignment
+        const unsigned char* pPosition = pVerts + i * pNode->m_nVertexStride + pNode->m_nVertexOfs;
+        const unsigned char* pNormal = pVerts + i * pNode->m_nVertexStride + pNode->m_nNormalOfs;
+        float fVertexZ = ReadUnalignedFloat(pPosition + 8);
+        float fVertexY = ReadUnalignedFloat(pPosition + 4);
+        float fVertexX = ReadUnalignedFloat(pPosition);
+        Vector vVertex(fVertexX, fVertexY, fVertexZ);
+        float fNormalZ = ReadUnalignedFloat(pNormal + 8);
+        float fNormalY = ReadUnalignedFloat(pNormal + 4);
+        float fNormalX = ReadUnalignedFloat(pNormal);
+        Vector vNormal(fNormalX, fNormalY, fNormalZ);
+#else
+        float* pPosition = reinterpret_cast<float*>(pVerts + i * pNode->m_nVertexStride + pNode->m_nVertexOfs);
+        float* pNormal = reinterpret_cast<float*>(pVerts + i * pNode->m_nVertexStride + pNode->m_nNormalOfs);
+        Vector vVertex(pPosition[0], pPosition[1], pPosition[2]);
+        Vector vNormal(pNormal[0], pNormal[1], pNormal[2]);
+#endif
+        Vector r1 = vWorldPos + RotateVectorExpanded(vVertex, q);
+        Vector r2 = RotateVectorExpanded(vNormal, q);
 
         static Vector accumulator;
         accumulator = Vector(0.0f, 0.0f, 0.0f);
@@ -1509,37 +1568,33 @@ void LightPartTriMesh(PartTriMesh* pPart, List<PartLight*> lights, Scene* pScene
             accumulator = pPart->m_vSelfIllumColor;
 
         for (int j = 0; j < lights.m_count; j++) {
-            pLight = lights.m_pData[j];
+            PartLight* pLight = lights.m_pData[j];
+            MdlNodeLight* pLightNode = static_cast<MdlNodeLight*>(pLight->m_pNode);
             if (pLight->m_fLightRadius == 0.0f)
                 continue;
-
-            Vector vDelta = pLight->m_vWorldPosition - r1;
-            float fDist = magnitude(vDelta);
+            float fDist = magnitude(pLight->m_vWorldPosition - r1);
             if (fDist == 0.0f)
                 fDist = 1.0e-6f;
             float fAtten = 1.0f - fDist / pLight->m_fLightRadius;
             if (fAtten < 0.0f)
                 continue;
-
-            const Vector* pNormal;
-            float fLambert;
-            if (static_cast<MdlNodeLight*>(pLight->m_pNode)->m_bAmbientOnly) {
-                pNormal = &pNode->m_vAmbient;
-                fLambert = 1.0f;
-            } else {
-                Vector vDir = vDelta * (1.0f / fDist);
-                fLambert = r2.x * vDir.x + r2.y * vDir.y + r2.z * vDir.z;
+            Vector vDir = (pLight->m_vWorldPosition - r1) * (1.0f / fDist);
+            float fLambert = 1.0f;
+            if (!pLightNode->m_bAmbientOnly) {
+                fLambert = dot(vDir, r2);
                 if (fLambert < 0.0f)
                     continue;
-                pNormal = &pNode->m_vDiffuse;
             }
-
-            float fScale = fAtten * fLambert;
-            accumulator = accumulator + Vector(pNormal->x * (pLight->m_vLightColour.x * fScale), pNormal->y * (pLight->m_vLightColour.y * fScale), pNormal->z * (pLight->m_vLightColour.z * fScale));
+            Vector vMat = pLightNode->m_bAmbientOnly ? pNode->m_vAmbient : pNode->m_vDiffuse;
+            Vector vContribution = pLight->m_vLightColour * (fLambert * fAtten);
+            vContribution.x *= vMat.x;
+            vContribution.y *= vMat.y;
+            vContribution.z *= vMat.z;
+            accumulator = vContribution + accumulator;
         }
 
         if (pNode->m_nColorOfs != -1) {
-            unsigned char* pVertexColor = pVertex + pNode->m_nColorOfs;
+            unsigned char* pVertexColor = pVerts + i * pNode->m_nVertexStride + pNode->m_nColorOfs;
             accumulator.x *= static_cast<float>(pVertexColor[0]) / 255.0f;
             accumulator.y *= static_cast<float>(pVertexColor[1]) / 255.0f;
             accumulator.z *= static_cast<float>(pVertexColor[2]) / 255.0f;
@@ -1641,15 +1696,12 @@ void SceneRemovePartFromRooms(Scene* pScene, Part* pPart)
 {
     PartTrigger* pTrigger = static_cast<PartTrigger*>(pPart->AsPartTrigger());
 
-    for (int64_t i = 0; i < pScene->m_rooms.m_count; i++) {
-        if (pTrigger == 0)
-            continue;
-
-        CAurRoom* pRoom = pScene->m_rooms.m_pData[i];
-        if (pRoom->m_pNodeData->m_parts.Contains(pTrigger) == 0)
-            continue;
-
-        pRoom->m_pNodeData->m_parts.Remove(pTrigger);
+    for (int i = 0; i < pScene->m_rooms.m_count; i++) {
+        nodedata* pNodeData = pScene->m_rooms.m_pData[i]->m_pNodeData;
+        if (pTrigger != 0) {
+            if (pNodeData->m_parts.Contains(pTrigger))
+                pNodeData->m_parts.Remove(pTrigger);
+        }
     }
 }
 
@@ -1659,9 +1711,13 @@ float fadeWidth = 1.0f;
 float wedgeCloseFactor = 0.333299994f;
 float perpCloseFactor;
 
-__attribute__((visibility("hidden"))) float fTriMeshMinigameAltRatio = 0.1f;
-__attribute__((visibility("hidden"))) float fBladeDistThreshold = 15.0f;
-__attribute__((visibility("hidden"))) float fBladeRadiusMinRatio = 1.0f;
+#if defined(K2_MOBILE_OPT) || !KOTOR1
+static volatile float fTriMeshMinigameAltRatio = 0.1f;
+#endif
+#ifdef K2_MOBILE_OPT
+static volatile float fBladeDistThreshold = 15.0f;
+static volatile float fBladeRadiusMinRatio = 1.0f;
+#endif
 
 extern int countculledpart;
 extern int countculledshadows;
@@ -1680,46 +1736,59 @@ inline List<Plane>& FadePlaneList(Camera* pCamera)
 
 static void ProcessParts(BSPNode* pNode, void* pData, List<Plane>& planes);
 
-static void ConstructCameraFadePlaneDef(Scene* pScene, const Vector& vTarget, const Vector& vCamPos,
-                                        Vector vDelta, const Vector& vDir, float fMag);
-
-static void ConstructCameraFadePlaneDef(Scene* pScene, const Vector& vTarget, const Vector& vCamPos,
-                                        Vector vDelta, const Vector& vDir, float fMag)
+static inline __attribute__((always_inline)) Vector operator*(const Quaternion& q, const Vector& v)
 {
-    static Vector vertZ = Vector(0.0f, 0.0f, 1.0f);
+    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+        return v;
+    float fXX = q.x * q.x;
+    float fYY = q.y * q.y;
+    float fZZ = q.z * q.z;
+    float fXY = q.y * q.x;
+    float fXZ = q.z * q.x;
+    float fWX = q.x * q.w;
+    float fYZ = q.z * q.y;
+    float fWY = q.y * q.w;
+    float fWZ = q.z * q.w;
+    return Vector((1.0f - (fZZ + fYY) * 2.0f) * v.x + ((fXY - fWZ) * 2.0f) * v.y + ((fWY + fXZ) * 2.0f) * v.z,
+                  ((fWZ + fXY) * 2.0f) * v.x + (1.0f - (fZZ + fXX) * 2.0f) * v.y + ((fYZ - fWX) * 2.0f) * v.z,
+                  ((fXZ - fWY) * 2.0f) * v.x + ((fYZ + fWX) * 2.0f) * v.y + (1.0f - (fYY + fXX) * 2.0f) * v.z);
+}
 
-    vDelta.z = 0.0f;
-    // The wedge's half-width offset, perpendicular to the flat view direction.
-    Vector vPerp = Vector(-vDir.y, vDir.x, 0.0f) * fadeWidth;
+static void ConstructCameraFadePlane(Scene* pScene)
+{
+    CAurBehaviorCameraFollow* pFollow = 0;
+    if (CurrentCamera != 0 && CurrentCamera->m_pBehavior != 0)
+        pFollow = CurrentCamera->m_pBehavior->AsBehaviorCameraFollow();
+    if (pFollow == 0) {
+        pScene->m_eFadeState = Scene::FADING_OFF;
+        return;
+    }
 
-    Vector vNear = normalize(cross(vertZ, vDelta * (1.0f - wedgeCloseFactor) - vPerp));
-    Vector vNearPoint = vCamPos + vPerp;
-    Plane planeNear;
-    planeNear.normal.x = vNear.x;
-    planeNear.normal.y = vNear.y;
-    planeNear.normal.z = vNear.z;
-    planeNear.d = -(vNear.x * vNearPoint.x + vNear.y * vNearPoint.y + vNear.z * vNearPoint.z);
-
-    Vector vFar = normalize(cross(vDelta * (1.0f - wedgeCloseFactor) + vPerp, vertZ));
-    Vector vFarPoint = vCamPos - vPerp;
-    Plane planeFar;
-    planeFar.normal.x = vFar.x;
-    planeFar.normal.y = vFar.y;
-    planeFar.normal.z = vFar.z;
-    planeFar.d = -(vFar.x * vFarPoint.x + vFar.y * vFarPoint.y + vFar.z * vFarPoint.z);
-
-    pScene->m_eFadeState = Scene::FADING_ON;
-
-    Camera* pCam = CurrentCamera;
-    Vector vNormal = Vector(vDir.x, vDir.y, 0.0f) * (1.0f / fMag);
-    Vector vPoint = vTarget - vDelta * perpCloseFactor;
-    pCam->m_viewState.m_fadePlane.normal.x = vNormal.x;
-    pCam->m_viewState.m_fadePlane.normal.y = vNormal.y;
-    pCam->m_viewState.m_fadePlane.normal.z = vNormal.z;
-    pCam->m_viewState.m_fadePlane.d =
-        -(vNormal.x * vPoint.x + vNormal.y * vPoint.y + vNormal.z * vPoint.z);
-
-    pCam->SetFadePlanes(planeNear, planeFar);
+    Vector vTarget = pFollow->GetTargetWorldPosition();
+    Vector vCamPos = CurrentCamera->GetPosition();
+    Vector vDelta = vTarget - vCamPos;
+    Vector vDir = normalize(vDelta);
+    float fMag = sqrtf(vDir.x * vDir.x + vDir.y * vDir.y);
+    if (fMag < 0.4) {
+        pScene->m_eFadeState = Scene::FADING_OFF;
+    } else {
+        vDir.z = 0.0f;
+        vDelta.z = 0.0f;
+        static Vector vertZ(0.0f, 0.0f, 1.0f);
+        Vector vRight = fadeWidth * Vector(-vDir.y, vDir.x, 0.0f);
+        Vector vLeft = -vRight;
+        Vector vEdge = (1.0f - wedgeCloseFactor) * vDelta - vRight;
+        Vector vNormalRight = normalize(cross(vertZ, vEdge));
+        Plane planeRight(vNormalRight, -dot(vNormalRight, vRight + vCamPos));
+        vEdge = (1.0f - wedgeCloseFactor) * vDelta - vLeft;
+        Vector vNormalLeft = normalize(cross(vEdge, vertZ));
+        Plane planeLeft(vNormalLeft, -dot(vNormalLeft, vLeft + vCamPos));
+        vDir = (1.0f / fMag) * vDir;
+        pScene->m_eFadeState = Scene::FADING_ON;
+        float fOffset = dot(vTarget - perpCloseFactor * vDelta, vDir);
+        CurrentCamera->m_viewState.m_fadePlane = Plane(vDir, -fOffset);
+        CurrentCamera->SetFadePlanes(planeRight, planeLeft);
+    }
 }
 
 // Runs the frame's scene pass: visibility, room registration, static lighting, buckets.
@@ -1742,29 +1811,11 @@ void ManageSceneBSP(Scene* pScene)
     for (int64_t i = 0; i < pScene->Objects().m_count; i++)
         pScene->Objects().m_pData[i]->DisableInViewVolume();
 
-#if KOTOR1  // K1 reads the light manager once; K2 re-reads pScene->m_pLightManager at each use
-    LightManager* pLightManager = pScene->m_pLightManager;
-#endif
+    List<PartLight*>& lstLights = pScene->m_pLightManager->m_dynamicGobLights;
     static Vector lastcamerapos;
     static Quaternion lastcameraorientation;
 
-    // Does the view need a fade wedge?
-    CAurBehaviorCameraFollow* pFollow = 0;
-    if (CurrentCamera != 0 && CurrentCamera->m_pBehavior != 0)
-        pFollow = CurrentCamera->m_pBehavior->AsBehaviorCameraFollow();
-    if (pFollow != 0) {
-        Vector vTarget = pFollow->GetTargetWorldPosition();
-        Vector vCamPos = CurrentCamera->GetPosition();
-        Vector vDelta = vTarget - vCamPos;
-        Vector vDir = normalize(vDelta);
-        float fMag = sqrtf(vDir.x * vDir.x + vDir.y * vDir.y);
-        if (fMag < 0.4)
-            pScene->m_eFadeState = Scene::FADING_OFF;
-        else
-            ConstructCameraFadePlaneDef(pScene, vTarget, vCamPos, vDelta, vDir, fMag);
-    } else {
-        pScene->m_eFadeState = Scene::FADING_OFF;
-    }
+    ConstructCameraFadePlane(pScene);
 
     DoStaticLightBuckets(pScene);
     ClearBuckets(pScene);
@@ -1775,13 +1826,8 @@ void ManageSceneBSP(Scene* pScene)
 
     // Re-file every enabled light into the rooms it reaches, and re-add it to the BSP when the
     // frame culled the room table away.
-#if KOTOR1
-    for (int64_t i = 0; i < pLightManager->m_dynamicGobLights.m_count; i++) {
-        PartLight* pLight = pLightManager->m_dynamicGobLights.m_pData[i];
-#else
-    for (int64_t i = 0; i < pScene->m_pLightManager->m_dynamicGobLights.m_count; i++) {
-        PartLight* pLight = pScene->m_pLightManager->m_dynamicGobLights.m_pData[i];
-#endif
+    for (int64_t i = 0; i < lstLights.m_count; i++) {
+        PartLight* pLight = lstLights.m_pData[i];
         AddLightToRooms(pScene, pLight);
         if (pScene->m_rooms.m_count == 0) {
             SceneBSPRemovePart(pScene, pLight);
@@ -1992,16 +2038,16 @@ void ManageSceneBSP(Scene* pScene)
 
                 if (pGob->IsForcePushDistortion()) {
                     g_listForcePushBucket.Add(pGob);
-#if KOTOR1
-                } else if ((pGob->m_pModel->m_nFlags & Model::kModelLightsaber) != 0) {
-#else
+#ifdef K2_FIX_ENGINE_BUGS
                 } else if (pGob->m_pModel != 0 && (pGob->m_pModel->m_nFlags & Model::kModelLightsaber) != 0) {
+#else
+                } else if ((pGob->m_pModel->m_nFlags & Model::kModelLightsaber) != 0) {
 #endif
-                    // A null model falls to gobbucket, not to this test.
 #ifdef K2_MOBILE_OPT   // the mobile port drops a blade past 15 m; the PC lineage draws every one
-                    Vector vCenter = RotateVector(pGob->m_vMinSphereCenter, pGob->m_qOrientation)
+                    Vector vRef = vOutsideRef;
+                    Vector vCenter = pGob->m_qOrientation * pGob->m_vMinSphereCenter
                                      + pGob->m_vPosition;
-                    float fDist = magnitude(vOutsideRef - vCenter) - pGob->m_fMinSphereRadius;
+                    float fDist = magnitude(vRef - vCenter) - pGob->m_fMinSphereRadius;
                     if (!(fDist > fBladeDistThreshold
                           && pGob->m_fMinSphereRadius / fDist < fBladeRadiusMinRatio))
 #endif
@@ -2028,12 +2074,14 @@ int cullfoggeometry = 1;
 
 float fadeToZeroTime = 0.25f;
 
-__attribute__((visibility("hidden"))) float fMeshDistThreshold = 15.0f;
-__attribute__((visibility("hidden"))) float fMeshMinigameOnRatio = 0.0045f;
+#ifdef K2_MOBILE_OPT
+static volatile float fMeshDistThreshold = 15.0f;
+static volatile float fMeshMinigameOnRatio = 0.0045f;
 #if KOTOR1
-__attribute__((visibility("hidden"))) float fMeshMinigameOffRatio = 0.0115f;
+static volatile float fMeshMinigameOffRatio = 0.0115f;
 #else
-__attribute__((visibility("hidden"))) float fMeshMinigameOffRatio = 0.004f;
+static volatile float fMeshMinigameOffRatio = 0.004f;
+#endif
 #endif
 
 #include "port/crtapi.h"

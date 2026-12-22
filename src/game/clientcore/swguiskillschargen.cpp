@@ -666,7 +666,7 @@ void CSWGuiSkillsCharGen::OnEnterPointsButton(CSWGuiControl* pControl)
         int bDisabled = 0;
         if (!m_bCanModify)
         {
-            unsigned char nFlags = g_pRules->m_paSkills[i].m_flags;
+            unsigned char nFlags = g_pRules->m_paSkills[static_cast<unsigned short>(i)].m_flags;
             if (!(nFlags & SKILL_FLAG_NPC_CAN_USE))
                 bDisabled = 1;
             else if (m_bIsDroid)

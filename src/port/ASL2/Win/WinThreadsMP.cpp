@@ -15,6 +15,13 @@ enum {
 };
 
 
+#if defined(__arm__) && !defined(K2_HOST_BUILD)
+K2_WIN32_API_BEGIN
+void* InterlockedPushEntrySList(void* pListHead, void* pListEntry) throw();
+int ReleaseSemaphore(void* hSemaphore, int nReleaseCount, int* pnPreviousCount) throw();
+K2_WIN32_API_END
+#endif
+
 static std::atomic<int> s_nNextThreadId;
 __attribute__((visibility("hidden"))) unsigned int s_nTlsIdSlot;
 __attribute__((visibility("hidden"))) unsigned int s_nTlsHandleSlot;
@@ -46,7 +53,7 @@ ASLThreadRegistry::ASLThreadRegistry()
 {
 }
 
-ASLThreadRegistry& GetThreadRegistry()
+__attribute__((visibility("hidden"))) ASLThreadRegistry& GetThreadRegistry()
 {
     static ASLThreadRegistry* s_pRegistry = new ASLThreadRegistry();
     return *s_pRegistry;
@@ -55,17 +62,17 @@ ASLThreadRegistry& GetThreadRegistry()
 
 // bTwo both starts the thread suspended and gates the mutex/cond pair; bOne is stored and never
 // read.
-ThreadHANDLE::ThreadHANDLE(unsigned int (*pfn)(void*), void* pArg, unsigned int nStackSize,
+ThreadHANDLE::ThreadHANDLE(uint32_l_t (*pfn)(void*), void* pArg, unsigned int nStackSize,
                            bool bOne, bool bTwo)
 {
     m_nId = ++s_nNextThreadId;
     m_hThread = 0;
-    m_bUseEndThread = bOne;
-    m_pFunc = pfn;
-    m_pArg = pArg;
     m_nExitCode = STILL_ACTIVE;
     m_pPendingIOTail = 0;
     m_hPendingIOSem = reinterpret_cast<void*>(-1);
+    m_pFunc = pfn;
+    m_pArg = pArg;
+    m_bUseEndThread = bOne;
     m_bRunnable = !bTwo;
     m_bCreateSuspended = bTwo;
 
@@ -103,16 +110,26 @@ ThreadHANDLE::ThreadHANDLE(unsigned int (*pfn)(void*), void* pArg, unsigned int 
     GetThreadRegistry().m_lock.Leave();
 }
 
-unsigned int ThreadHANDLE::ThreadProc(void* pArg)
+__attribute__((visibility("hidden"))) void SetCurrentThreadId(unsigned int nId)
+{
+    *static_cast<unsigned int*>(ASLAutoTLSGet(s_nTlsIdSlot)) = nId;
+    (void)ASLAutoTLSGet(s_nTlsIdSlot);
+}
+
+__attribute__((visibility("hidden"))) void SetCurrentThreadHANDLE(ThreadHANDLE* pThread)
+{
+    *static_cast<ThreadHANDLE**>(ASLAutoTLSGet(s_nTlsHandleSlot)) = pThread;
+    (void)ASLAutoTLSGet(s_nTlsHandleSlot);
+}
+
+uint32_l_t ThreadHANDLE::ThreadProc(void* pArg)
 {
     ThreadHANDLE* pThis = static_cast<ThreadHANDLE*>(pArg);
 
     ASLInitAutoTLSStorageForCurrentThread();
     // Each published value is followed by a read of the same slot whose result is discarded.
-    *static_cast<unsigned int*>(ASLAutoTLSGet(s_nTlsIdSlot)) = pThis->m_nId;
-    (void)ASLAutoTLSGet(s_nTlsIdSlot);
-    *static_cast<ThreadHANDLE**>(ASLAutoTLSGet(s_nTlsHandleSlot)) = pThis;
-    (void)ASLAutoTLSGet(s_nTlsHandleSlot);
+    SetCurrentThreadId(pThis->m_nId);
+    SetCurrentThreadHANDLE(pThis);
 
     ASL::OnCreateThread(pThis->m_nId > 1 ? "Win" : "WinMain");
 
@@ -165,16 +182,26 @@ ThreadHANDLE::~ThreadHANDLE()
 
 unsigned int ThreadHANDLE::WaitForSingleObject(unsigned int dwMilliseconds)
 {
-    if (dwMilliseconds != INFINITE) {
+    if (dwMilliseconds == INFINITE) {
+        while (m_hThread != 0)
+            Sleep(0);
+        return 0;
+    } else {
         unsigned int nDeadline = GetTickCount() + dwMilliseconds;
         while (m_hThread != 0 && GetTickCount() < nDeadline)
             Sleep(0);
         return m_hThread == 0 ? 0 : WAIT_TIMEOUT;
     }
-    while (m_hThread != 0)
-        Sleep(0);
-    return 0;
 }
+
+#ifndef K2_HOST_BUILD  // a host's port layer has its own
+K2_WIN32_API_BEGIN
+void Sleep(unsigned int dwMilliseconds)
+{
+    SleepEx(dwMilliseconds, 0);
+}
+K2_WIN32_API_END
+#endif
 
 // The semaphore and the free-list head are created once, on the first pending IO.
 void ThreadHANDLE::AddPendingIO(MacPendingIO* pPendingIO)
@@ -183,13 +210,19 @@ void ThreadHANDLE::AddPendingIO(MacPendingIO* pPendingIO)
     if (m_pPendingIOTail != 0)
         return;
     m_hPendingIOSem = CreateSemaphoreA(0, 0, 100, 0);
-    m_pPendingIOTail = operator new(2 * sizeof(void*));  // an SLIST_HEADER
+    m_pPendingIOTail = static_cast<_SLIST_HEADER*>(operator new(2 * sizeof(void*)));
     InitializeSListHead(m_pPendingIOTail);
 }
 
 void ThreadHANDLE::SignalCompletedIO(MacPendingIO* pPendingIO)
 {
+#if defined(__arm__) && !defined(K2_HOST_BUILD)  // ARCH SPLIT (audit later): the arm64 image's body is empty
+    InterlockedPushEntrySList(m_pPendingIOTail, pPendingIO);
+    while (!ReleaseSemaphore(m_hPendingIOSem, 1, 0))
+        ;
+#else
     K2_UNUSED(pPendingIO);
+#endif
 }
 
 unsigned int ThreadHANDLE::WaitForPendingIO(unsigned int dwMilliseconds)
@@ -282,7 +315,6 @@ EventHANDLE::~EventHANDLE()
 // sampled once per attempt set to decide the verdict afterwards.
 unsigned int EventHANDLE::WaitForSingleObject(unsigned int dwMilliseconds)
 {
-    unsigned int nResult;
     if (dwMilliseconds == 0) {
         if (pthread_mutex_trylock(&m_mutex) != 0)
             return WAIT_TIMEOUT;
@@ -290,6 +322,11 @@ unsigned int EventHANDLE::WaitForSingleObject(unsigned int dwMilliseconds)
         pthread_mutex_lock(&m_mutex);
     }
 
+    int nSec = static_cast<int>(dwMilliseconds / 1000);
+    int nUsec = static_cast<int>(dwMilliseconds % 1000) * 1000000;
+    int nOldCount = m_nSignalCount;
+    int nRet = 0;
+    unsigned int nResult;
     while (true) {
         if (m_bSignaled) {
             if (!m_bManualReset)
@@ -297,42 +334,27 @@ unsigned int EventHANDLE::WaitForSingleObject(unsigned int dwMilliseconds)
             nResult = 0;
             break;
         }
-        if (!(dwMilliseconds >= 2)) {
-            nResult = WAIT_TIMEOUT;
+        int nCount = m_nSignalCount;
+        if (dwMilliseconds < 2 || nRet == ETIMEDOUT || nOldCount != nCount) {
+            nResult = (nOldCount == nCount) ? WAIT_TIMEOUT : 0;
             break;
         }
-
-        int nOldCount = m_nSignalCount;
-        int nSec = static_cast<int>(dwMilliseconds / 1000);
-        int nUsec = static_cast<int>(dwMilliseconds % 1000) * 1000000;
-        int nRet;
-        bool bWoke = false;
-        do {
-            m_nWaiterCount++;
-            if (dwMilliseconds == INFINITE) {
-                nRet = pthread_cond_wait(&m_cond, &m_mutex);
-            } else {
-                timeval tv;
-                gettimeofday(&tv, 0);
-                timespec ts;
-                ts.tv_sec = tv.tv_sec + nSec;
-                ts.tv_nsec = tv.tv_usec * 1000 + nUsec;
-                if (ts.tv_nsec >= 1000000000) {
-                    ts.tv_sec++;
-                    ts.tv_nsec -= 1000000000;
-                }
-                nRet = pthread_cond_timedwait(&m_cond, &m_mutex, &ts);
+        m_nWaiterCount++;
+        if (dwMilliseconds == INFINITE) {
+            nRet = pthread_cond_wait(&m_cond, &m_mutex);
+        } else {
+            timeval tv;
+            gettimeofday(&tv, 0);
+            timespec ts;
+            ts.tv_sec = tv.tv_sec + nSec;
+            ts.tv_nsec = tv.tv_usec * 1000 + nUsec;
+            if (ts.tv_nsec >= 1000000000) {
+                ts.tv_sec++;
+                ts.tv_nsec -= 1000000000;
             }
-            m_nWaiterCount--;
-            if (m_bSignaled) {
-                bWoke = true;
-                break;
-            }
-        } while (dwMilliseconds >= 2 && nRet != ETIMEDOUT && nOldCount == m_nSignalCount);
-        if (bWoke)
-            continue;
-        nResult = (nOldCount == m_nSignalCount) ? WAIT_TIMEOUT : 0;
-        break;
+            nRet = pthread_cond_timedwait(&m_cond, &m_mutex, &ts);
+        }
+        m_nWaiterCount--;
     }
 
     pthread_mutex_unlock(&m_mutex);
@@ -526,7 +548,7 @@ unsigned int WaitableTimerHANDLE::Set(const _LARGE_INTEGER* pDueTime, int nPerio
                                      void* pArg, int bResume)
 {
     K2_UNUSED(pArg);
-    if (pfn == 0 && pDueTime->QuadPart <= 0 && nPeriod == 0) {
+    if (pDueTime->QuadPart <= 0 && nPeriod == 0 && pfn == 0) {
         if (bResume)
             SetLastError(ERROR_NOT_SUPPORTED);
         return 1;

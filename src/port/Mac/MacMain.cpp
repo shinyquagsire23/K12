@@ -291,10 +291,10 @@ bool Hooks::PreProcessEvent(SDL_Event& event)
     SDL_DisplayMode mode;
     SDL_GetCurrentDisplayMode(0, &mode);
     float fScreenH = static_cast<float>(mode.h);
-    float fScreenW = static_cast<float>(mode.w);
+    int nScreenW = mode.w;
 
-    int nTapY;
     int nTapX;
+    int nTapY;
     int nMiniGame;
     switch (event.type) {
     case SDL_KEYUP:
@@ -312,6 +312,10 @@ bool Hooks::PreProcessEvent(SDL_Event& event)
     case SDL_WINDOWEVENT:
         printf("SDL_WINDOWEVENT");
         switch (event.window.event) {
+        case SDL_WINDOWEVENT_FOCUS_GAINED:
+            puts("SDL_WINDOWEVENT_FOCUS_GAINED");
+            GameGainedFocus();
+            return false;
         case SDL_WINDOWEVENT_FOCUS_LOST: {
             puts("SDL_WINDOWEVENT_FOCUS_LOST");
             GameLostFocus();
@@ -333,10 +337,6 @@ bool Hooks::PreProcessEvent(SDL_Event& event)
             } while (!bGained);
             return false;
         }
-        case SDL_WINDOWEVENT_FOCUS_GAINED:
-            puts("SDL_WINDOWEVENT_FOCUS_GAINED");
-            GameGainedFocus();
-            return false;
         case SDL_WINDOWEVENT_ENTER:
             RevealAndroidWindowIfNeeded();
             break;
@@ -368,25 +368,27 @@ bool Hooks::PreProcessEvent(SDL_Event& event)
         if (SDL_IsTextInputActive())
             SDL_StopTextInput();
         int64_ll_t nFingerId = event.tfinger.fingerId;
+        int nX = static_cast<int>(event.tfinger.x * 1024.0f);
+        int nY = static_cast<int>(event.tfinger.y * 768.0f);
         if (s_nPrimaryTouchId == -1)
             s_nPrimaryTouchId = nFingerId;
         TrackedTouch touch;
-        touch.m_nStartX = static_cast<int>(event.tfinger.x * 1024.0f);
-        touch.m_nStartY = static_cast<int>(event.tfinger.y * 768.0f);
+        touch.m_nStartX = nX;
+        touch.m_nStartY = nY;
         touch.m_nX = touch.m_nStartX;
         touch.m_nY = touch.m_nStartY;
         touch.m_nTime = event.tfinger.timestamp;
         s_mapTrackedTouches.insert(std::make_pair(nFingerId, touch));
         if (SWGuiGetAutoRun() && GetMiniGamePlayingType() == 0) {
-            s_bAutoRunTouchMoved = false;
             s_fAutoRunTouchUD = s_fIosTouchLR;
+            s_bAutoRunTouchMoved = false;
         } else {
             s_fIosTouchLR = 0.0f;
         }
-        s_fIosMaxLR = 0.0f;
         ios_left_right = 0.0f;
+        s_fIosMaxLR = 0.0f;
         s_fIosMaxUD = 0.0f;
-        nTapX = static_cast<int>(event.tfinger.x * fScreenW);
+        nTapX = static_cast<int>(event.tfinger.x * static_cast<float>(nScreenW));
         nTapY = static_cast<int>(event.tfinger.y * fScreenH);
         nMiniGame = GetMiniGamePlayingType();
         break;
@@ -425,18 +427,22 @@ bool Hooks::PreProcessEvent(SDL_Event& event)
             return true;
         if (s_fIosMaxLR != 0.0f) {
             int nDelta = nX - touch.m_nStartX;
-            if (__builtin_fabsf(static_cast<float>(nDelta)) > s_fIosMaxLR)
-                touch.m_nStartX = static_cast<int>(static_cast<float>(nX) - s_fIosMaxLR * (nDelta < 0 ? -1.0f : 1.0f));
+            if (__builtin_fabsf(static_cast<float>(nDelta)) > s_fIosMaxLR) {
+                float fSign = nDelta < 0 ? -1.0f : 1.0f;
+                touch.m_nStartX = static_cast<int>(static_cast<float>(nX) - s_fIosMaxLR * fSign);
+            }
         }
         if (s_fIosMaxUD != 0.0f) {
             int nDelta = nY - touch.m_nStartY;
-            if (__builtin_fabsf(static_cast<float>(nDelta)) > s_fIosMaxUD)
-                touch.m_nStartY = static_cast<int>(static_cast<float>(nY) - s_fIosMaxUD * (nDelta < 0 ? -1.0f : 1.0f));
+            if (__builtin_fabsf(static_cast<float>(nDelta)) > s_fIosMaxUD) {
+                float fSign = nDelta < 0 ? -1.0f : 1.0f;
+                touch.m_nStartY = static_cast<int>(static_cast<float>(nY) - s_fIosMaxUD * fSign);
+            }
         }
         if (SWGuiGetAutoRun() && GetMiniGamePlayingType() == 0) {
-            float fLimit = s_fIosMaxUD != 0.0f ? s_fIosMaxUD : 150.0f;
             int nDX = nX - touch.m_nStartX;
             int nDY = nY - touch.m_nStartY;
+            float fLimit = s_fIosMaxUD != 0.0f ? s_fIosMaxUD : 150.0f;
             ios_left_right = static_cast<float>(nDX);
             s_fIosTouchLR = __builtin_fmaxf(-fLimit, __builtin_fminf(fLimit, s_fAutoRunTouchUD + static_cast<float>(nDY)));
             if (__builtin_fabsf(static_cast<float>(nDX)) > 15.0f || __builtin_fabsf(static_cast<float>(nDY)) > 15.0f)
@@ -454,27 +460,30 @@ bool Hooks::PreProcessEvent(SDL_Event& event)
 
     if (nMiniGame == 0)
         return true;
+    float fScreenW = static_cast<float>(nScreenW);
     float fScale = fScreenH / 768.0f;
     float fCorner = fScale * 128.0f;
-    if (fCorner > static_cast<float>(nTapY) && fCorner > static_cast<float>(nTapX)) {
+    float fTapX = static_cast<float>(nTapX);
+    float fTapY = static_cast<float>(nTapY);
+    if (fCorner > fTapY && fCorner > fTapX) {
         Ios_escPress = 1;
         return false;
     }
     if (nMiniGame == 2) {
         float fAction = fScale * 170.0f;
-        if (fScreenH - fAction < static_cast<float>(nTapY) && fAction > static_cast<float>(nTapX)) {
+        if (fScreenH - fAction < fTapY && fAction > fTapX) {
             Ios_spacePress = 1;
             return false;
         }
         if (!Ios_minigamePaused)
             return true;
-        if (fCorner > static_cast<float>(nTapY) && fScreenW - fCorner < static_cast<float>(nTapX)) {
+        if (fCorner > fTapY && fScreenW - fCorner < fTapX) {
             Ios_forfeitPress = 1;
             return false;
         }
         return true;
     }
-    if (fScreenH - fCorner < static_cast<float>(nTapY) && fCorner > static_cast<float>(nTapX)) {
+    if (fScreenH - fCorner < fTapY && fCorner > fTapX) {
         Ios_spacePress = 1;
         return false;
     }
@@ -743,8 +752,9 @@ void CloseFirstJoystick(int nId)
 void ReplaceGamepadInputForCombo(unsigned int nCombo, unsigned int nReplacement)
 {
     if ((pressedGamepadButtons & nCombo) == nCombo) {
+        pressedGamepadButtonsThisFrame &= ~nCombo;
         pressedGamepadButtons |= nReplacement;
-        pressedGamepadButtonsThisFrame = (pressedGamepadButtonsThisFrame & ~nCombo) | nReplacement;
+        pressedGamepadButtonsThisFrame |= nReplacement;
     } else {
         pressedGamepadButtons &= ~nReplacement;
     }

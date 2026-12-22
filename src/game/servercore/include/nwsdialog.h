@@ -272,7 +272,7 @@ public:
     // AnimList. nDefaultDelay is the DLG root's own delay; nReadOk only reports the Text and
     // AnimList reads.
     void LoadDialogBase(CSWSDialogBase& base, CResGFF* pGff, CResStruct& sStruct,
-                        unsigned int& nDefaultDelay, int& nReadOk);
+                        uint32_l_t& nDefaultDelay, int& nReadOk);
     // Reads one camera block of the DLG GFF. Neither `this` nor the trailing `int&` is used.
     void LoadDialogCamera(CSWSDialogCamera& camera, CResGFF* pGff, CResStruct& sStruct,
                           int& nUnused);

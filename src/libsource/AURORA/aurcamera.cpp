@@ -9,13 +9,10 @@
 #include "Plane.h"
 #include "aurscene.h"
 
-int g_nOriginalScreenWidth = 800;
-int g_nOriginalScreenHeight = 600;
-int g_nScaledNativeWidth = 800;
-int g_nScaledNativeHeight = 600;
-#if !KOTOR1
-float limitFPS = 60.0f;
-#endif
+extern int g_nOriginalScreenWidth;
+extern int g_nOriginalScreenHeight;
+extern int g_nScaledNativeWidth;
+extern int g_nScaledNativeHeight;
 
 extern int g_nDesiredFullScreenRefreshRate;
 extern unsigned char g_nBitsPerPixel;
@@ -42,14 +39,14 @@ Vector planelineintersection(const Vector& v, float f, const Vector& a, const Ve
 Vector normalize(const Vector& v);
 int equal(const Vector& a, const Vector& b);
 
-int    g_nScreenWidth = 800;
-int    g_nScreenHeight = 600;
-char   s_frameBufferModificationsStarted;
+extern int g_nScreenWidth;
+extern int g_nScreenHeight;
+extern char s_frameBufferModificationsStarted;
 int    overridecamera;
 Vector cameraposition;
 Quaternion cameraorientation;
 #if KOTOR1
-float  IOS_FOG_CLIPDIST = 10000.0f;
+volatile float  IOS_FOG_CLIPDIST = 10000.0f;
 #endif
 int    frustumpick;
 Vector frustumn;
@@ -163,8 +160,8 @@ void Camera::RenderScene()
 #else
             if (static_cast<unsigned int>(avwViewport[0]) < 10u && static_cast<unsigned int>(avwViewport[1]) < 10u &&
                 avwViewport[2] == g_nScreenWidth && avwViewport[3] == g_nScreenHeight) {
-                int nAAW = avwViewport[2];
                 s_frameBufferModificationsStarted = 1;
+                int nAAW = avwViewport[2];
                 int nAAH = avwViewport[3];
 #endif
                 IosAntiAliasScaleSize(nAAW, nAAH);
@@ -173,23 +170,25 @@ void Camera::RenderScene()
         }
         GLRender::GetViewPort(avwViewport);
 
-        int nViewW, nViewH;
+        float fAspect;
         if (m_nViewW != 0 || m_nViewH != 0) {
             if (m_nViewX >= g_nScreenWidth || (m_nViewX + m_nViewW) < 0 ||
                 m_nViewY >= g_nScreenHeight || (m_nViewY + m_nViewH) < 0) {
                 m_pScene->m_nAnimateTick += 1;
-                goto done;
+                return;
             }
             ASLgl::glViewport(m_nViewX, m_nViewY, m_nViewW, m_nViewH);
-            nViewW = m_nViewW;
-            nViewH = m_nViewH;
+            float fWidth = static_cast<float>(m_nViewW);
+            float fHeight = static_cast<float>(m_nViewH);
+            fAspect = fWidth / fHeight;
+            m_fViewAnimDefault = static_cast<float>(m_nViewH) * 0.01f;
         } else {
-            nViewW = avwViewport[2];
-            nViewH = avwViewport[3];
+            float fWidth = static_cast<float>(avwViewport[2]);
+            float fHeight = static_cast<float>(avwViewport[3]);
+            fAspect = fWidth / fHeight;
+            m_fViewAnimDefault = static_cast<float>(avwViewport[3]) * 0.01f;
         }
 
-        float fAspect = static_cast<float>(nViewW) / static_cast<float>(nViewH);
-        m_fViewAnimDefault = static_cast<float>(nViewH) * 0.01f;
 
         GLRender::SetMatrixMode(Aurora::kMatrixProjection);
         ASLgl::glLoadIdentity();
@@ -202,8 +201,8 @@ void Camera::RenderScene()
                 m_fClipFar = 10000.0f;
         }
 #endif
-        m_viewState.m_aViewVolumes[0] = Plane(0.0f, 0.0f, 1.0f, m_fClipNear);
-        m_viewState.m_aViewVolumes[1] = Plane(0.0f, 0.0f, -1.0f, -m_fClipFar);
+        m_viewState.m_aViewVolumes[0] = Plane(Vector(0.0f, 0.0f, 1.0f), m_fClipNear);
+        m_viewState.m_aViewVolumes[1] = Plane(Vector(0.0f, 0.0f, -1.0f), -m_fClipFar);
 
         if (m_fViewAngle > 0.0f) {
             gluPerspective(static_cast<double>(m_fViewAngle), static_cast<double>(fAspect), static_cast<double>(m_fClipNear),
@@ -214,37 +213,21 @@ void Camera::RenderScene()
             float fBottom = -tanf(DegToRad(m_fViewAngle * 0.5f));
             float fTop    =  tanf(DegToRad(m_fViewAngle * 0.5f));
 
-            {
-                Vector n = NormalOf(Vector(0.0f, 0.0f, 0.0f), Vector(fLeft, fTop, -1.0f),
-                                    Vector(fLeft, fBottom, -1.0f));
-                Plane& q = m_viewState.m_aViewVolumes[2];
-                q.normal = n; q.d = 0.0f;
-            }
-            {
-                Vector n = NormalOf(Vector(0.0f, 0.0f, 0.0f), Vector(fRight, fBottom, -1.0f),
-                                    Vector(fRight, fTop, -1.0f));
-                Plane& q = m_viewState.m_aViewVolumes[3];
-                q.normal = n; q.d = 0.0f;
-            }
-            {
-                Vector n = NormalOf(Vector(0.0f, 0.0f, 0.0f), Vector(fRight, fTop, -1.0f),
-                                    Vector(fLeft, fTop, -1.0f));
-                Plane& q = m_viewState.m_aViewVolumes[4];
-                q.normal = n; q.d = 0.0f;
-            }
-            {
-                Vector n = NormalOf(Vector(0.0f, 0.0f, 0.0f), Vector(fLeft, fBottom, -1.0f),
-                                    Vector(fRight, fBottom, -1.0f));
-                Plane& q = m_viewState.m_aViewVolumes[5];
-                q.normal = n; q.d = 0.0f;
-            }
+            m_viewState.m_aViewVolumes[2] = Plane(
+                NormalOf(Vector(0.0f, 0.0f, 0.0f), Vector(fLeft, fTop, -1.0f), Vector(fLeft, fBottom, -1.0f)), 0.0f);
+            m_viewState.m_aViewVolumes[3] = Plane(
+                NormalOf(Vector(0.0f, 0.0f, 0.0f), Vector(fRight, fBottom, -1.0f), Vector(fRight, fTop, -1.0f)), 0.0f);
+            m_viewState.m_aViewVolumes[4] = Plane(
+                NormalOf(Vector(0.0f, 0.0f, 0.0f), Vector(fRight, fTop, -1.0f), Vector(fLeft, fTop, -1.0f)), 0.0f);
+            m_viewState.m_aViewVolumes[5] = Plane(
+                NormalOf(Vector(0.0f, 0.0f, 0.0f), Vector(fLeft, fBottom, -1.0f), Vector(fRight, fBottom, -1.0f)), 0.0f);
         } else {
             ASLgl::glOrtho(0.0, static_cast<double>(fAspect * m_fViewAnimDefault), 0.0, static_cast<double>(m_fViewAnimDefault),
                            static_cast<double>(m_fClipNear), static_cast<double>(m_fClipFar));
-            m_viewState.m_aViewVolumes[2] = Plane(-1.0f, 0.0f, 0.0f, 0.0f);
-            m_viewState.m_aViewVolumes[3] = Plane(1.0f, 0.0f, 0.0f, -(fAspect * m_fViewAnimDefault));
-            m_viewState.m_aViewVolumes[4] = Plane(0.0f, -1.0f, 0.0f, 0.0f);
-            m_viewState.m_aViewVolumes[5] = Plane(0.0f, 1.0f, 0.0f, -m_fViewAnimDefault);
+            m_viewState.m_aViewVolumes[2] = Plane(Vector(-1.0f, 0.0f, 0.0f), 0.0f);
+            m_viewState.m_aViewVolumes[3] = Plane(Vector(1.0f, 0.0f, 0.0f), -(fAspect * m_fViewAnimDefault));
+            m_viewState.m_aViewVolumes[4] = Plane(Vector(0.0f, -1.0f, 0.0f), 0.0f);
+            m_viewState.m_aViewVolumes[5] = Plane(Vector(0.0f, 1.0f, 0.0f), -m_fViewAnimDefault);
         }
 
         if (overridecamera)
@@ -257,7 +240,7 @@ void Camera::RenderScene()
 #endif
         for (iVolume = 0; iVolume < 6; iVolume++) {
             m_viewState.m_aViewVolumes[iVolume].normal = RotateVector(m_viewState.m_aViewVolumes[iVolume].normal, m_qOrientation);
-            m_viewState.m_aViewVolumes[iVolume].d = m_viewState.m_aViewVolumes[iVolume].d - dot(m_viewState.m_aViewVolumes[iVolume].normal, m_vPosition);
+            m_viewState.m_aViewVolumes[iVolume].d -= dot(m_viewState.m_aViewVolumes[iVolume].normal, m_vPosition);
         }
 
         Plane& qPick = m_viewState.m_aViewVolumes[frustumpick];
@@ -277,8 +260,6 @@ void Camera::RenderScene()
         if (m_nViewW != 0 || m_nViewH != 0)
             ASLgl::glViewport(avwViewport[0], avwViewport[1], avwViewport[2], avwViewport[3]);
     }
-done:
-    ;
 }
 
 // Direction of the mouse ray through the view rectangle.
@@ -470,22 +451,16 @@ bool Camera::SceneBoundaryCheck(const Vector& vStart, const Vector& vEnd, const 
 {
     int i;
     static const int knBoundaryPartner[4] = { 4, 5, 3, 2 };
-    Plane cGround(0.0f, 0.0f, 1.0f, 0.0f);
+    Plane cGround(Vector(0.0f, 0.0f, 1.0f), 0.0f);
     Vector aResults[4] = {};
     int nBest = 0;
     float fBest = 0.0f;
     for (i = 0; i < 4; i++) {
         const Plane& qA = m_viewState.m_aViewVolumes[i + 2];
         const Plane& qB = m_viewState.m_aViewVolumes[knBoundaryPartner[i]];
-        Vector vA = qA.normal;
-        Vector vB = qB.normal;
-        Vector vCross;
-        vCross.x = vA.y * vB.z - vA.z * vB.y;
-        vCross.y = vA.z * vB.x - vA.x * vB.z;
-        vCross.z = vA.x * vB.y - vA.y * vB.x;
-        Vector vRes = planelineintersection(cGround.normal, cGround.d,
+        Vector vCross = cross(qA.normal, qB.normal);
+        aResults[i] = planelineintersection(cGround.normal, cGround.d,
                                             m_vPosition, m_vPosition + vCross);
-        aResults[i] = vRes;
         float fDist = dot(aResults[i], cPlane.normal) + cPlane.d;
         if (fDist > fBest) {
             fBest = fDist;
@@ -495,20 +470,10 @@ bool Camera::SceneBoundaryCheck(const Vector& vStart, const Vector& vEnd, const 
     if (fBest == 0.0f)
         return false;
 
-    Vector vRes = aResults[nBest];
-    Vector vDiff;
-    vDiff.x = m_vPosition.x - vRes.x;
-    vDiff.y = m_vPosition.y - vRes.y;
-    vDiff.z = m_vPosition.z - vRes.z;
-    Vector vDelta;
-    vDelta.x = vEnd.x - vStart.x;
-    vDelta.y = vEnd.y - vStart.y;
-    vDelta.z = vEnd.z - vStart.z;
-    Vector vNorm = normalize(Vector(vDiff.y * vDelta.z - vDiff.z * vDelta.y,
-                                    vDiff.z * vDelta.x - vDiff.x * vDelta.z,
-                                    vDiff.x * vDelta.y - vDiff.y * vDelta.x));
-    float fDot = dot(vNorm, vStart);
-    Plane cPlane2(vNorm.x, vNorm.y, vNorm.z, -fDot);
+    Vector vDiff = m_vPosition - aResults[nBest];
+    Vector vNorm;
+    vNorm = normalize(cross(vDiff, vEnd - vStart));
+    Plane cPlane2(vNorm, -dot(vNorm, vStart));
     Vector vOut = planelineintersection(cPlane2.normal, cPlane2.d,
                                         m_vPosition,
                                         m_vPosition + m_viewState.m_aViewVolumes[1].normal);
@@ -591,24 +556,18 @@ void Camera::Animate(float fDelta)
             delete p;
             m_pViewAnimState = 0;
         } else {
+            int nType = p->nType;
             float t = p->fElapsed / p->fLength;
-            // case 3 falls through into case 0
-            switch (p->nType) {
-            case 1: {   // cosine smoothstep
-                float c = cosf(t * 3.14159265f);
-                float w = (c + 1.0f) * -0.5f + 1.0f;
-                m_fViewAngle = (1.0f - w) * p->fOldAngle + w * p->fNewAngle;
-                break;
-            }
-            case 2: {   // half-cosine; the 1-(1-c) is deliberate
-                float c = cosf(t * 3.14159265f / 2.0f);
-                m_fViewAngle = (1.0f - (1.0f - c)) * p->fOldAngle + (1.0f - c) * p->fNewAngle;
-                break;
-            }
-            case 3: {   // half-sine: folds t and shares case 0's body
+            if (nType == 0) {
+                m_fViewAngle = (1.0f - t) * p->fOldAngle + t * p->fNewAngle;
+            } else if (nType == 1) {
+                t = (cosf(t * 3.14159265f) + 1.0f) * -0.5f + 1.0f;
+                m_fViewAngle = (1.0f - t) * p->fOldAngle + t * p->fNewAngle;
+            } else if (nType == 2) {
+                t = 1.0f - cosf(t * 3.14159265f / 2.0f);
+                m_fViewAngle = (1.0f - t) * p->fOldAngle + t * p->fNewAngle;
+            } else if (nType == 3) {
                 t = sinf(t * 3.14159265f / 2.0f);
-            }
-            case 0:     // linear, and the shared tail for case 3
                 m_fViewAngle = (1.0f - t) * p->fOldAngle + t * p->fNewAngle;
             }
         }

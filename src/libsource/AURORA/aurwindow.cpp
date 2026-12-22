@@ -45,7 +45,11 @@ int aurlite;
 HWND__* aurlitehwnd;
 
 extern float FPS;
+#if KOTOR1
 extern float DeltaT;
+#else
+float DeltaT = 0.100000001f;
+#endif
 extern float GlobalTime;
 
 // Maintains the frame-timing globals. The statics are TU-local: a one-shot init latch, the FPS
@@ -192,6 +196,12 @@ void doconsole(char c)
         AurPostString(FuncInterp(comstring), 0, 1, 5.0f);
         break;
     }
+    case '\b': {
+        char* pCom = comstring;
+        if (__strlen_chk(pCom, 512) != 0)
+            pCom[__strlen_chk(pCom, 512) - 1] = '\0';
+        break;
+    }
     case '\t': {
         List<char*> matches;
         char* pMatch = CommandCompletion(comstring, matches);
@@ -204,16 +214,15 @@ void doconsole(char c)
                 fSize = 4.0f;
             if (matches.m_count < 15)
                 nScroll = 0;
-            for (int i = 0; i < 15 && i < matches.m_count; i++)
-                AurPostString(matches.m_pData[(nScroll + i) % matches.m_count], 4, i + 6, fSize);
+            for (int i = 0;; i++) {
+                int nIndex = nScroll + i;
+                if (i < matches.m_count && i < 15)
+                    AurPostString(matches.m_pData[nIndex % matches.m_count], 4, i + 6, fSize);
+                else
+                    break;
+            }
             nScroll += 5;
         }
-        break;
-    }
-    case '\b': {
-        char* pCom = comstring;
-        if (__strlen_chk(pCom, 512) != 0)
-            pCom[__strlen_chk(pCom, 512) - 1] = '\0';
         break;
     }
     default: {
@@ -361,26 +370,80 @@ extern int MouseRight;
 void AurTextureRefreshAll();
 
 #if !KOTOR1  // K1's library has no Win32 window: SDL owns it (MacMain.cpp's SDL_main)
-static char g_paintStruct[72];
+struct AurPaintStruct {
+    void* hdc;
+    int fErase;
+    int rcPaint[4];
+    int fRestore;
+    int fIncUpdate;
+    unsigned char rgbReserved[32];
+};
+static AurPaintStruct g_paintStruct;
 static unsigned char g_bAltEnterQuit;
 
 int64_t AurWndProc(HWND__* hwnd, unsigned int nMsg, unsigned long long wParam, int64_t lParam)
 {
     switch (nMsg) {
-    case WM_DESTROY:
-        if (g_bAltEnterQuit == 1) {
-            g_bAltEnterQuit = 0;
-            return 0;
-        }
-        /* fall through */
-    case WM_CLOSE:
-        PostQuitMessage(0);
+    case WM_PAINT:
+        BeginPaint(hwnd, &g_paintStruct);
+        EndPaint(hwnd, &g_paintStruct);
         return 0;
     case WM_SIZE:
         if (s_pAurora != 0)
             Reshape(static_cast<int>(lParam & 0xffff), static_cast<int>((lParam >> 16) & 0xffff));
         PostMessageA(hwnd, WM_PAINT, 0, static_cast<int64_t>(0));
         return 0;
+    case WM_CHAR:
+        if (entertext != 0) {
+            doconsole(static_cast<char>(wParam));
+        } else if (wParam == VK_ESCAPE) {
+            // Esc quits (sharing WM_CLOSE's PostQuitMessage), it does not open the console.
+            PostQuitMessage(0);
+        } else if (wParam == '\n' || wParam == VK_RETURN) {
+            entertext = 1;
+            comstring[0] = '\0';
+        }
+        return 0;
+    case WM_MOUSEMOVE:
+        ComputeMouseVector(static_cast<int>(lParam & 0xffff), static_cast<int>((lParam >> 16) & 0xffff));
+        return 0;
+    case WM_LBUTTONDOWN: {
+        SetCapture(hwnd);
+        ComputeMouseVector(static_cast<int>(lParam & 0xffff), static_cast<int>((lParam >> 16) & 0xffff));
+        MouseLeft = 1;
+        return 0;
+    }
+    case WM_RBUTTONDOWN: {
+        SetCapture(hwnd);
+        ComputeMouseVector(static_cast<int>(lParam & 0xffff), static_cast<int>((lParam >> 16) & 0xffff));
+        MouseRight = 1;
+        return 0;
+    }
+    case WM_LBUTTONUP: {
+        ComputeMouseVector(static_cast<int>(lParam & 0xffff), static_cast<int>((lParam >> 16) & 0xffff));
+        MouseLeft = 0;
+        if (MouseRight == 0)
+            ReleaseCapture();
+        return 0;
+    }
+    case WM_RBUTTONUP: {
+        ComputeMouseVector(static_cast<int>(lParam & 0xffff), static_cast<int>((lParam >> 16) & 0xffff));
+        MouseRight = 0;
+        if (MouseLeft == 0)
+            ReleaseCapture();
+        return 0;
+    case WM_SYSKEYDOWN:  // alt+enter toggles the display mode; anything else here
+                         // falls through to DefWindowProcA, not to the handled return
+        if (s_pAurora != 0 && (lParam & KEYDATA_ALTDOWN) && wParam == VK_RETURN) {
+            s_pAurora->FullScreen();
+            g_bAltEnterQuit = 1;
+            ReleaseDC(hwnd, hDC);
+            s_pAurora->ShutDown(1, 1);
+            AurTextureRefreshAll();
+            hDC = GetDC(hwnd);
+            return 0;
+        }
+        break;
     case WM_ACTIVATE:
         if (s_pAurora != 0) {
             if (wParam != 0) {
@@ -398,60 +461,14 @@ int64_t AurWndProc(HWND__* hwnd, unsigned int nMsg, unsigned long long wParam, i
             }
         }
         return 0;
-    case WM_PAINT:
-        BeginPaint(hwnd, g_paintStruct);
-        EndPaint(hwnd, g_paintStruct);
-        return 0;
-    case WM_CHAR:
-        if (entertext != 0) {
-            doconsole(static_cast<char>(wParam));
-        } else if (wParam == '\n' || wParam == VK_RETURN) {
-            entertext = 1;
-            comstring[0] = '\0';
-        } else if (wParam == VK_ESCAPE) {
-            // Esc quits (sharing WM_CLOSE's PostQuitMessage), it does not open the console.
-            PostQuitMessage(0);
-        }
-        return 0;
-    case WM_SYSKEYDOWN:  // alt+enter toggles the display mode; anything else here
-                         // falls through to DefWindowProcA, not to the handled return
-        if (s_pAurora != 0 && (lParam & KEYDATA_ALTDOWN) && wParam == VK_RETURN) {
-            s_pAurora->FullScreen();
-            g_bAltEnterQuit = 1;
-            ReleaseDC(hwnd, hDC);
-            s_pAurora->ShutDown(1, 1);
-            AurTextureRefreshAll();
-            hDC = GetDC(hwnd);
+    case WM_DESTROY:
+        if (g_bAltEnterQuit == 1) {
+            g_bAltEnterQuit = 0;
             return 0;
         }
-        break;
-    case WM_MOUSEMOVE:
-        ComputeMouseVector(static_cast<int>(lParam & 0xffff), static_cast<int>((lParam >> 16) & 0xffff));
-        return 0;
-    case WM_LBUTTONDOWN: {
-        SetCapture(hwnd);
-        ComputeMouseVector(static_cast<int>(lParam & 0xffff), static_cast<int>((lParam >> 16) & 0xffff));
-        MouseLeft = 1;
-        return 0;
-    }
-    case WM_LBUTTONUP: {
-        ComputeMouseVector(static_cast<int>(lParam & 0xffff), static_cast<int>((lParam >> 16) & 0xffff));
-        MouseLeft = 0;
-        if (MouseRight == 0)
-            ReleaseCapture();
-        return 0;
-    }
-    case WM_RBUTTONDOWN: {
-        SetCapture(hwnd);
-        ComputeMouseVector(static_cast<int>(lParam & 0xffff), static_cast<int>((lParam >> 16) & 0xffff));
-        MouseRight = 1;
-        return 0;
-    }
-    case WM_RBUTTONUP: {
-        ComputeMouseVector(static_cast<int>(lParam & 0xffff), static_cast<int>((lParam >> 16) & 0xffff));
-        MouseRight = 0;
-        if (MouseLeft == 0)
-            ReleaseCapture();
+        /* fall through */
+    case WM_CLOSE:
+        PostQuitMessage(0);
         return 0;
     }
     }

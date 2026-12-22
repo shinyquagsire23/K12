@@ -64,7 +64,7 @@ public:
     int            LoadStore(CResGFF* pGFF, CResStruct* pStruct, int flag);
     int            SaveStore(CResGFF* pGFF, CResStruct* pStruct);
 
-    CExoString m_sOnOpenStore;
+    CExoString m_sOnOpenStore[1];
     CItemRepository* m_pItemRepository;
     CExoLocString m_locName;
     unsigned long long m_oidLastOpenedBy;

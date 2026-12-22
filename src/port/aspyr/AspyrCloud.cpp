@@ -20,6 +20,17 @@ void SynchCloudSave()
 }
 
 
+static void WriteCloudSaveFile(const char* pszMethod, const char* pszPath, const char* pszData, unsigned int nLen)
+{
+    JNIEnv* env = Android_JNI_GetEnv();
+    jclass cls = env->FindClass("com/aspyr/base/ASPYR");
+    jmethodID mid = env->GetStaticMethodID(cls, pszMethod, "(Ljava/lang/String;Ljava/lang/String;J)V");
+    jstring jstrPath = env->NewStringUTF(pszPath);
+    env->CallStaticVoidMethod(cls, mid, jstrPath, env->NewStringUTF(pszData), static_cast<jlong>(nLen));
+    env->DeleteLocalRef(jstrPath);
+    env->DeleteLocalRef(cls);
+}
+
 // Writes several files with the same path idiom as the single-file writer below, wrapped in a loop
 // over the files, with each path appended to one semicolon-separated list that is what reaches
 // Java.
@@ -36,24 +47,10 @@ void IosCloudWriteFiles(const char** ppszFiles, int nCount, const char* pszData,
             (std::string(SDL_AndroidGetExternalStoragePath()) + "/" + strPath).c_str();
 
         strAll.append(strFull);
-        strAll.append(";", 1);
+        strAll += ";";
     }
 
-    JNIEnv* env;
-    jclass cls;
-    jmethodID mid;
-    jstring jstrAll;
-    const char* pszAll;
-
-    pszAll = strAll.c_str();
-    env = Android_JNI_GetEnv();
-    cls = env->FindClass("com/aspyr/base/ASPYR");
-    mid = env->GetStaticMethodID(cls, "WriteMultiFileCloudSave",
-                                 "(Ljava/lang/String;Ljava/lang/String;J)V");
-    jstrAll = env->NewStringUTF(pszAll);
-    env->CallStaticVoidMethod(cls, mid, jstrAll, env->NewStringUTF(pszData), static_cast<jlong>(nLen));
-    env->DeleteLocalRef(jstrAll);
-    env->DeleteLocalRef(cls);
+    WriteCloudSaveFile("WriteMultiFileCloudSave", strAll.c_str(), pszData, nLen);
 }
 
 // The cloud layer's writer. It normalises the path, glues it onto the external-storage root, and
@@ -65,20 +62,7 @@ void IosCloudWrite(const char* pszPath, const char* pszData, unsigned int nLen)
 
     std::string strFull =
         (std::string(SDL_AndroidGetExternalStoragePath()) + "/" + strPath).c_str();
-    JNIEnv* env;
-    jclass cls;
-    jmethodID mid;
-    jstring jstrPath;
-    const char* pszFull;
-
-    pszFull = strFull.c_str();
-    env = Android_JNI_GetEnv();
-    cls = env->FindClass("com/aspyr/base/ASPYR");
-    mid = env->GetStaticMethodID(cls, "WriteCloudSave", "(Ljava/lang/String;Ljava/lang/String;J)V");
-    jstrPath = env->NewStringUTF(pszFull);
-    env->CallStaticVoidMethod(cls, mid, jstrPath, env->NewStringUTF(pszData), static_cast<jlong>(nLen));
-    env->DeleteLocalRef(jstrPath);
-    env->DeleteLocalRef(cls);
+    WriteCloudSaveFile("WriteCloudSave", strFull.c_str(), pszData, nLen);
 }
 
 // The rest of the family does nothing on Android. The file is named for iOS and ships in the

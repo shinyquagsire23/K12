@@ -601,16 +601,21 @@ void CSWMGGunBank::SetGunModel(const CResRef& res)
     }
 }
 
+static inline void SetBulletDamage(CSWMGGunBank* pBank, int nDamage)
+{
+    pBank->m_bullet.m_nDamage = nDamage;
+}
+
 // Builds a gun bank for one vehicle. The bullet's fields arrive through the class's own validating
 // setters, so an out-of-range speed, lifespan or target type is silently dropped instead of copied;
-// m_nDamage has no setter and is assigned directly.
+// m_nDamage is taken unchecked.
 CSWMGGunBank::CSWMGGunBank(CSWTrackFollower* pTrackFollower, const CResRef& resBullet,
                            const CResRef& resGun, const CSWMGBullet& bullet)
 {
     SetBulletModel(resBullet);
     SetGunModel(resGun);
 
-    m_bullet.m_nDamage = bullet.m_nDamage;
+    SetBulletDamage(this, bullet.m_nDamage);
     SetBulletSpeed(bullet.m_fSpeed);
     SetRateOfFire(bullet.m_fRateOfFire);
     SetBulletLifeSpan(bullet.m_fLifeSpan);

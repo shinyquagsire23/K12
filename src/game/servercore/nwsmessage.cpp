@@ -98,8 +98,7 @@ void CSWSMessage::WriteCExoLocStringServer(CExoLocString& s, unsigned char nLang
             }
             else if (s.m_nStrRef == 0xFFFFFFFF)
             {
-                if (sString.GetLength() +
-                    m_nWriteMessageSize > m_nWriteMessageBufferSize)
+                if (m_nWriteMessageSize + sString.GetLength() > m_nWriteMessageBufferSize)
                     ExtendWriteBuffer(sString.GetLength());
                 WriteBOOL(0);
                 WriteCExoString(sString, 32);

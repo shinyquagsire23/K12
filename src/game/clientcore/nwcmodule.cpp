@@ -1,3 +1,4 @@
+#include <math.h>
 #include <string.h>
 #include "k2stdint.h"
 #include "port/aslpaths.h"
@@ -50,9 +51,15 @@ inline void* operator new(size_t, void* p) throw() { return p; }
 #include "port/libcmath.h"
 #include "port/crtapi.h"
 
-// Local min/max for the clip globals below, which are loaded at run time.
-inline float min(float a, float b) { return a < b ? a : b; }
-inline float max(float a, float b) { return a > b ? a : b; }
+// Local min/max for the clip globals below, which are loaded at run time: K1 has by-reference functions,
+// K2 the macros.
+#if KOTOR1
+inline float min(const float& a, const float& b) { return a < b ? a : b; }
+inline float max(const float& a, const float& b) { return a > b ? a : b; }
+#else
+#define min(a, b) (((a) < (b)) ? (a) : (b))
+#define max(a, b) (((a) > (b)) ? (a) : (b))
+#endif
 float Yaw(const Vector& orientation);
 int lockcamera(char* pszTarget);       // camera-lock query; NULL means the current target
 CAurCamera* NewCAurCamera(char* pszName);  // creates the renderer camera
@@ -73,29 +80,32 @@ CSWCModule::CSWCModule() : CGameObject(CGameObject::OBJECT_TYPE_MODULE, OBJECT_I
     m_nCameraMode = -1;
     m_vSavedPlayerPos = Vector{0.0f, 0.0f, 0.0f};
     m_vCameraPos = Vector{0.0f, 0.0f, 0.0f};
+    m_bCameraMoved = 0;
+    m_bCameraAutoTurning = 0;
+    m_bAutoTurnSuppressed = 0;
     m_vCameraOffset = Vector{0.0f, 0.0f, 1.0f};
     m_oidCameraFollow = CGameObjectArray::INVALIDOBJID;
     m_fCameraDist = 0.0f;
     m_fCameraYaw = 0.0f;
     m_fCameraPitch = 0.0f;
-    m_bCameraMoved = 0;
-    m_bCameraAutoTurning = 0;
-    m_bAutoTurnSuppressed = 0;
-    m_bFindClearView = 0;
     m_nCameraSide = 0;
-    m_fYawVel = 0.0f;
+    m_bFindClearView = 0;
     m_fPitchVelCache = 0.0f;
+    m_fYawVel = 0.0f;
     m_fDistDecay = 0.0f;
     m_sModuleDisplayName = "";
-    m_nMinutesPerHour = 5;
     m_nCalendarYear = CWorldTimer::DEFAULT_YEAR;
     m_nCalendarMonth = 1;
     m_nCalendarDay = 1;
     m_nCalendarHour = 0;
     m_nTimeOfDayState = TIME_OF_DAY_NONE;
+    m_nMinutesPerHour = 5;
     m_fTimeOfDay = 0.0f;
     m_fHourLengthSec = 0.0f;
-    memset(m_aReserved2, 0, sizeof(m_aReserved2));
+    m_nCameraModeTime = 0;
+    m_nCameraModeDelay = 0;
+    m_bCameraModePending = 0;
+    m_nCameraModeSub = 0;
     m_nLastCameraMode = LAST_CAMERA_MODE_NONE;
     m_bCameraModeChanged = 0;
     m_nShakeTimeLeftMs = 0;
@@ -509,13 +519,14 @@ void CSWCModule::TurnCamera(float fParam1, float fParam2) {
     } else if (m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK) {
         CSWCameraFreeLook* pFreeLook = static_cast<CSWCameraFreeLook*>(m_pCamera->GetBehavior(BEHAVIOR_CAMERA_FREE_LOOK));
         if (pFreeLook != 0) {
+            float fHalf = fParam1 * 0.5f;
+            if (fHalf > 30.0f) fHalf = 30.0f;
+            if (fHalf <= -30.0f) fHalf = -30.0f;
             float fTurnSpeed = pFreeLook->m_fTurnSpeed;
+            fTurnSpeed *= fParam2;
+            float fAngle = fTurnSpeed * fHalf;
             CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
             if (pCreature != 0) {
-                float fHalf = fParam1 * 0.5f;
-                if (fHalf > 30.0f) fHalf = 30.0f;
-                if (fHalf <= -30.0f) fHalf = -30.0f;
-                float fAngle = fHalf * (fTurnSpeed * fParam2);
                 pCreature->m_fFreeLookTurnVel = 0.0f;
 
                 Quaternion q = pointto(pCreature->m_orientation);
@@ -664,9 +675,8 @@ void CSWCModule::SetCameraFollow(unsigned long long oid, int bFindClearView) {
             CAurBehaviorCameraFollow* pFollow =
                 pBehavior->AsBehaviorCameraFollow();
             if (pFollow != 0) {
-                float fMaxPitch = g_fMaxPitch;
+                pFollow->m_fPitch = g_fMaxPitch;
                 pFollow->m_fFOV = 750.0f;
-                pFollow->m_fPitch = fMaxPitch;
 
                 if (lockcamera(0) != 0) {
                     pFollow->m_fPitchClipGate = 1.0f;
@@ -796,25 +806,14 @@ int CSWCModule::GetNextCameraPosition(float fDeltaTime, Vector* pvPos) {
 
     float fBlend = 1.0f - exp2f(fDeltaTime * -750.0f);
 
-    Vector vTargetPos;
-    vTargetPos = pModel->GetPosition();
-    float fInvBlend = 1.0f - fBlend;
-    Vector vBlended = Vector{
-        (vTargetPos.x + m_vCameraOffset.x) * fBlend + m_vCameraPos.x * fInvBlend,
-        (vTargetPos.y + m_vCameraOffset.y) * fBlend + m_vCameraPos.y * fInvBlend,
-        (vTargetPos.z + m_vCameraOffset.z) * fBlend + m_vCameraPos.z * fInvBlend
-    };
+    Vector vBlended = (pModel->GetPosition() + m_vCameraOffset) * fBlend + m_vCameraPos * (1.0f - fBlend);
 
     qTarget = YawPitchRoll(fYaw, fClampedPitch, 0.0f);
     q = normalize(slerp(m_pCamera->GetOrientation(), qTarget, fBlend));
 
-    Vector vDir;
-    vDir = q.zdir();
-
+    Vector vDir = q.zdir() * fClampedDist;
     m_vCameraPos = vBlended;
-    pvPos->z = vBlended.z + vDir.z * fClampedDist;
-    pvPos->x = vBlended.x + vDir.x * fClampedDist;
-    pvPos->y = vBlended.y + vDir.y * fClampedDist;
+    *pvPos = vBlended + vDir;
     return true;
 }
 
@@ -828,187 +827,160 @@ float CSWCModule::UpdateNormalCameraCollision(float fDeltaTime, float fDistDelta
     CAurScene* pScene = 0;
     if (m_pArea != 0) pScene = m_pArea->m_pScene;
     CSWCCreature* pPlayer = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
-    if (pPlayer == 0 || pScene == 0 || m_pCamera == 0) return fDistDelta;
-    if (!pPlayer->ModelIsLoaded()) return fDistDelta;
+    if (m_pCamera == 0 || pScene == 0 || pPlayer == 0 || !pPlayer->ModelIsLoaded()) return fDistDelta;
 
     Vector vCamPos;
     vCamPos = m_pCamera->GetPosition();
-    Vector vStart = pPlayer->m_position + m_vCameraOffset;
-    Vector vDelta = vStart - vCamPos;
-    float fSq = vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z;
-    if (!(fSq > 0.0f)) return fDistDelta;
+    Vector vStart;
+    vStart = pPlayer->GetPosition();
+    vStart = vStart + m_vCameraOffset;
+    Vector vDelta;
+    vDelta = vStart - vCamPos;
+    if (!(vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z > 0.0f)) return fDistDelta;
 
     CHitInfo cHitInfo(0, ~CHitInfo::kMaterialTrigger, 0);
-    Vector vHit1 = Vector{0.0f, 0.0f, 0.0f};
-    Vector vHit2 = Vector{0.0f, 0.0f, 0.0f};
+    float fRet = fDistDelta;
+    Vector vHit1;
+    Vector vHit2;
+    int bPushMissed = 0;
+    int bClamp = 1;
+    float fHit = 0.0f;
+    int bReturning = 0;
     Vector vDir;
     vDir = normalize(vStart - vCamPos);
-    float fPushDist = g_fMaxDist;   // only the push casts below use it
+    Vector vMaxPos;
+    vMaxPos = vStart - vDir * g_fMaxDist;
 
-    static Vector vLastPos;
     static float fOldDist;
-    Quaternion q;
+    static Vector vLastPos;
+    Quaternion qDesired;
     Quaternion qBlend;
     float fYaw;
     float fPitch;
-    float fCamDist;
-    float fDecay;
-    float fPitchClamped;
     float fDist;
     float fBlend;
-    float fInvBlend;
-    Vector vDir2;
-    Vector vPos;
-    Vector vLast;
     Vector vNew;
-    float fEndDist;
     Vector vCamEnd;
-    float fHit = 0.0f;          // the collision-limit distance
-    float fRet = fDistDelta;    // the return accumulator
-    bool bIsPush = false;       // set when the push arm produced the result
-    bool bMoved = false;
-    bool bPushHit;
-    Vector vBack;
-    float fMask;
+    int bPushHit;
+    Vector vLimit;
     if (vLastPos.x == 0.0f && vLastPos.y == 0.0f && vLastPos.z == 0.0f)
-        vLastPos = pPlayer->m_position;
+        vLastPos = pPlayer->GetPosition();
 
     fYaw = m_pCamera->GetYaw() + m_fYawVel * fDeltaTime;
     fPitch = m_pCamera->GetPitch() + m_fPitchVelCache * fDeltaTime;
-    fCamDist = m_pCamera->GetDist();
-    fDecay = exp2f(fDistDelta * fDeltaTime * -0.5f);
-    fPitchClamped = max(g_fMinPitch, min(fPitch, g_fMaxPitch));
-    fDist = fCamDist * fDecay;
-    fDist = min(fDist, g_fMaxDist);
-    fEndDist = max(g_fMinDist, fDist);
+    fDist = m_pCamera->GetDist() * exp2f(fDistDelta * fDeltaTime * -0.5f);
+    fPitch = max(g_fMinPitch, min(fPitch, g_fMaxPitch));
+    fDist = max(g_fMinDist, min(fDist, g_fMaxDist));
     fBlend = 1.0f - exp2f(fDeltaTime * -750.0f);
-    fInvBlend = 1.0f - fBlend;
-    vPos = pPlayer->m_position;
-    vLast = vLastPos;
-
-    q = YawPitchRoll(fYaw, fPitchClamped, 0.0f);
-    qBlend = normalize(slerp(m_pCamera->GetOrientation(), q, fBlend));
-
-    vDir2 = qBlend.zdir();
-
-    vNew = (vPos + Vector(0.0f, 0.0f, 1.0f)) * fBlend + vLast * fInvBlend;
+    vNew = pPlayer->GetPosition() + Vector(0.0f, 0.0f, 1.0f);
+    vNew = vLastPos * (1.0f - fBlend) + vNew * fBlend;
+    qDesired = YawPitchRoll(fYaw, fPitch, 0.0f);
+    qBlend = normalize(slerp(m_pCamera->GetOrientation(), qDesired, fBlend));
+    vCamEnd = vNew + qBlend.zdir() * fDist;
     vLastPos = vNew;
 
-    vCamEnd = vNew + vDir2 * fEndDist;
-
-    // A negative delta casts from the destination outward first; the normal cast below runs only
-    // when nothing blocks it.
-    if (fDistDelta < 0.0f) {
-        cHitInfo.Reset(0, ~CHitInfo::kMaterialTrigger, 0);
-        cHitInfo.m_bSkipObjects = 1;
-        vBack = vStart - vDir * fPushDist;
-        if (pScene->HitCheck(vCamEnd, vBack, &vHit1, &cHitInfo) == 0) {
+    do {
+        // A negative delta casts from the destination outward first; the normal cast below runs only
+        // when nothing blocks it.
+        if (fDistDelta < 0.0f) {
             cHitInfo.Reset(0, ~CHitInfo::kMaterialTrigger, 0);
             cHitInfo.m_bSkipObjects = 1;
-            bPushHit = (pScene->HitCheck(vBack, vCamEnd, &vHit2, &cHitInfo) != 0);
-        } else {
-            vHit1 = vHit1 + vDir * 0.001f;
-            cHitInfo.Reset(0, ~CHitInfo::kMaterialTrigger, 0);
-            cHitInfo.m_bSkipObjects = 1;
-            bPushHit = (pScene->HitCheck(vHit1, vCamEnd, &vHit2, &cHitInfo) != 0);
-        }
-        if (bPushHit == 0) {
-            bIsPush = true;
-            goto SHOT;   // unresolved: try the normal cast
-        }
-        vHit2 = vHit2 - vDir * 0.001f;
-        fHit = magnitude(vHit2 - vStart);
-        bMoved = false;
-        fOldDist = 0.0f;
-        bIsPush = true;
-        goto JOINOUT;
-    }
-
-SHOT:
-    {
-    // The camera is inside the clip, so push it out along the direction, or fall back to the
-    // persisted distance window.
-    bool bSecond;
-    bool bR;
-    float fOld;
-    cHitInfo.Reset(0, ~CHitInfo::kMaterialTrigger, 0);
-    cHitInfo.m_bSkipObjects = 1;
-    if (pScene->HitCheck(vCamEnd, vStart, &vHit1, &cHitInfo) == 0) {
-        cHitInfo.Reset(0, ~CHitInfo::kMaterialTrigger, 0);
-        cHitInfo.m_bSkipObjects = 1;
-        bSecond = (pScene->HitCheck(vStart, vCamEnd, &vHit2, &cHitInfo) != 0);
-    } else {
-        vHit1 = vHit1 - vDir * 0.001f;
-        cHitInfo.Reset(0, ~CHitInfo::kMaterialTrigger, 0);
-        cHitInfo.m_bSkipObjects = 1;
-        bSecond = (pScene->HitCheck(vHit1, vCamEnd, &vHit2, &cHitInfo) != 0);
-    }
-
-    if (bSecond != 0) {
-        // The second shot succeeded, so the hit distance is final.
-        if (fOldDist == 0.0f) fOldDist = m_pCamera->GetDist();
-        vHit2 = vHit2 + vDir * 0.001f;
-        fHit = magnitude(vHit2 - vStart);
-        bMoved = false;
-        fRet = bIsPush == 0 ? fDistDelta : 0.0f;
-    } else {
-        // Both casts failed, so clamp to the persisted distance window.
-        if (!(fOldDist > 0.0f)) {
-            bMoved = false;
-            fHit = 0.0f;
-        } else {
-            cHitInfo.Reset(0, ~CHitInfo::kMaterialTrigger, 0);
-            cHitInfo.m_bSkipObjects = 1;
-            vBack = vStart - vDir * fOldDist;
-            if (m_pCamera->GetDist() < fOldDist) {
-                bR = (pScene->HitCheck(vCamEnd, vBack, &vHit1, &cHitInfo) != 0);
+            bPushHit = pScene->HitCheck(vCamEnd, vMaxPos, &vHit1, &cHitInfo);
+            if (bPushHit) {
+                vHit1 = vHit1 + vDir * 0.001f;
+                cHitInfo.Reset(0, ~CHitInfo::kMaterialTrigger, 0);
+                cHitInfo.m_bSkipObjects = 1;
+                bPushHit = pScene->HitCheck(vHit1, vCamEnd, &vHit2, &cHitInfo);
             } else {
-                bR = (pScene->HitCheck(vBack, vCamEnd, &vHit1, &cHitInfo) != 0);
+                cHitInfo.Reset(0, ~CHitInfo::kMaterialTrigger, 0);
+                cHitInfo.m_bSkipObjects = 1;
+                bPushHit = pScene->HitCheck(vMaxPos, vCamEnd, &vHit2, &cHitInfo);
             }
-            if (bR != 0) {
+            if (bPushHit) {
+                vHit2 = vHit2 - vDir * 0.001f;
+                fHit = magnitude(vHit2 - vStart);
+                fOldDist = 0.0f;
+                break;
+            }
+            bPushMissed = 1;
+        }
+        int bHit;
+        int bCanReturn = 0;
+        if (!(fDistDelta > 0.0f))
+            bCanReturn = 1;
+        cHitInfo.Reset(0, ~CHitInfo::kMaterialTrigger, 0);
+        cHitInfo.m_bSkipObjects = 1;
+        bHit = pScene->HitCheck(vCamEnd, vStart, &vHit1, &cHitInfo);
+        if (bHit) {
+            vHit1 = vHit1 - vDir * 0.001f;
+            cHitInfo.Reset(0, ~CHitInfo::kMaterialTrigger, 0);
+            cHitInfo.m_bSkipObjects = 1;
+            bHit = pScene->HitCheck(vHit1, vCamEnd, &vHit2, &cHitInfo);
+        } else {
+            cHitInfo.Reset(0, ~CHitInfo::kMaterialTrigger, 0);
+            cHitInfo.m_bSkipObjects = 1;
+            bHit = pScene->HitCheck(vStart, vCamEnd, &vHit2, &cHitInfo);
+        }
+        if (bHit) {
+            if (fOldDist == 0.0f)
+                fOldDist = m_pCamera->GetDist();
+            if (bPushMissed)
+                fRet = 0.0f;
+            vHit2 = vHit2 + vDir * 0.001f;
+            fHit = magnitude(vHit2 - vStart);
+        } else if (fOldDist > 0.0f) {
+            vLimit = vStart - vDir * fOldDist;
+            cHitInfo.Reset(0, ~CHitInfo::kMaterialTrigger, 0);
+            cHitInfo.m_bSkipObjects = 1;
+            if (m_pCamera->GetDist() < fOldDist)
+                bHit = pScene->HitCheck(vCamEnd, vLimit, &vHit1, &cHitInfo);
+            else
+                bHit = pScene->HitCheck(vLimit, vCamEnd, &vHit1, &cHitInfo);
+            if (bHit) {
                 vHit1 = vHit1 + vDir * 0.001f;
                 fHit = m_pCamera->GetDist() + (fOldDist - m_pCamera->GetDist()) * 3.5f * fDeltaTime;
-                bMoved = false;
                 Vector vD = vHit1 - vStart;
                 float fHitSq = vD.x * vD.x + vD.y * vD.y + vD.z * vD.z;
-                if (fHit * fHit >= fHitSq) fHit = __builtin_sqrtf(fHitSq);
+                if (fHit * fHit >= fHitSq)
+                    fHit = sqrt(fHitSq);
             } else {
                 fHit = m_pCamera->GetDist() + (fOldDist - m_pCamera->GetDist()) * 3.5f * fDeltaTime;
+                bReturning = 1;
                 if (fHit - fOldDist >= -0.0001f) {
-                    bMoved = true;
                     fHit = fOldDist;
                     fOldDist = 0.0f;
-                } else {
-                    bMoved = true;
                 }
             }
         }
-    }
+        if (!bCanReturn)
+            fOldDist = 0.0f;
+        if ((fHit == 0.0f && m_pCamera->GetDist() < g_fMinDist) ||
+            (fHit > 0.0f && g_fMinDist - fHit >= 0.0001f)) {
+            bClamp = 0;
+            if (fOldDist < g_fMinDist)
+                fOldDist = g_fMinDist;
+            fRet = 0.0f;
+        }
+    } while (0);
 
-    // Both paths end by gating the result against the clip window.
-    if (fDistDelta > 0.0f) fOldDist = 0.0f;
-    if ((fHit == 0.0f && m_pCamera->GetDist() < g_fMinDist) ||
-        (fHit > 0.0f && g_fMinDist - fHit >= 0.0001f)) {
-        fRet = 0.0f;
-        bIsPush = false;
-        if (fOldDist < g_fMinDist) fOldDist = g_fMinDist;
-    } else {
-        bIsPush = true;
-    }
-    }
-
-JOINOUT:
     // Report the clip distance to the follow behaviour while the camera is locked, then gate the
     // return value against the clip window.
     if (lockcamera(0) != 0) {
-        pFollow->m_fDistClipGate = bIsPush == 0 ? 0.0f : 1.0f;
+        if (bClamp)
+            pFollow->m_fDistClipGate = 1.0f;
+        else
+            pFollow->m_fDistClipGate = 0.0f;
         if (fHit > 0.0f) {
-            fRet = bMoved == 0 ? 0.0f : fRet;
             pFollow->m_fDist = fHit;
-            this->m_bCameraMoved = 1;
+            if (!bReturning)
+                fRet = 0.0f;
+            m_bCameraMoved = 1;
         }
-        fMask = (m_pCamera->GetDist() <= g_fMinDist && fRet > 0.0f) ? 0.0f : fRet;
-        fDistDelta = (m_pCamera->GetDist() >= g_fMaxDist && fMask < 0.0f) ? 0.0f : fMask;
+        if (m_pCamera->GetDist() <= g_fMinDist && fRet > 0.0f)
+            fRet = 0.0f;
+        if (m_pCamera->GetDist() >= g_fMaxDist && fRet < 0.0f)
+            fRet = 0.0f;
+        fDistDelta = fRet;
     }
     return fDistDelta;
 }
@@ -1121,7 +1093,7 @@ const char* viewfollowoffset(char* pszArgs) {
     if (g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera == 0) {
         return "Failure";
     }
-    g_pAppManager->m_pClientExoApp->GetModule()->m_vCameraOffset = vOffset;
+    g_pAppManager->m_pClientExoApp->GetModule()->SetCameraOffset(vOffset);
     g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->BehaviorMessage(szBuffer);
     return "Success";
 }
@@ -1150,140 +1122,120 @@ float CSWCModule::UpdatePushCameraCollision(float fDeltaTime, float fDistDelta) 
     CAurScene* pScene = 0;
     if (m_pArea != 0) pScene = m_pArea->m_pScene;
     CSWCCreature* pPlayer = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
-    if (m_pCamera == 0 || pScene == 0 || pPlayer == 0) return fDistDelta;
-    if (!pPlayer->ModelIsLoaded()) return fDistDelta;
+    if (m_pCamera == 0 || pScene == 0 || pPlayer == 0 || !pPlayer->ModelIsLoaded()) return fDistDelta;
 
     Vector vCamPos;
     vCamPos = m_pCamera->GetPosition();
-    Vector vStart = pPlayer->m_position + m_vCameraOffset;
-    Vector vDelta = vStart - vCamPos;
-    float fSq = vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z;
-    if (!(fSq > 0.0f)) return fDistDelta;
+    Vector vStart;
+    vStart = pPlayer->GetPosition();
+    vStart = vStart + m_vCameraOffset;
+    Vector vDelta;
+    vDelta = vStart - vCamPos;
+    if (!(vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z > 0.0f)) return fDistDelta;
 
     CHitInfo cHitInfo(0, ~CHitInfo::kMaterialTrigger, 0);
-    Vector vHit = Vector{0.0f, 0.0f, 0.0f};
+    float fRet = fDistDelta;
+    Vector vHit;
+    int bClamp = 1;
+    float fHit = 0.0f;
+    int bReturning = 0;
     Vector vDir;
     vDir = normalize(vStart - vCamPos);
-    static Vector vLastPos;         // Vector's default constructor is non-trivial: dynamic init
-    static float fOldDist;          // no initialiser, so zero at load time
-    Quaternion q;
+
+    static float fOldDist;
+    static Vector vLastPos;
+    Quaternion qDesired;
     Quaternion qBlend;
     float fYaw;
     float fPitch;
-    float fCamDist;
-    float fDecay;
-    float fPitchClamped;
     float fDist;
     float fBlend;
-    Vector vDir2;
-    Vector vPos;
-    Vector vLast;
     Vector vNew;
-    float fEndDist;
     Vector vCamEnd;
-    float fHit = 0.0f;          // the collision-limit distance
-    float fRet = fDistDelta;    // the return accumulator
-    bool bIsPush = false;
-    bool bMoved = false;
-    bool bR;
-    Vector vBack;
-    float fOld;
-    float fMask;
-
+    int bHit;
+    int bCanReturn;
+    Vector vLimit;
     if (vLastPos.x == 0.0f && vLastPos.y == 0.0f && vLastPos.z == 0.0f)
-        vLastPos = pPlayer->m_position;
+        vLastPos = pPlayer->GetPosition();
 
     fYaw = m_pCamera->GetYaw() + m_fYawVel * fDeltaTime;
     fPitch = m_pCamera->GetPitch() + m_fPitchVelCache * fDeltaTime;
-    fCamDist = m_pCamera->GetDist();
-    fDecay = exp2f(fDistDelta * fDeltaTime * -0.5f);
-    fPitchClamped = max(g_fMinPitch, min(fPitch, g_fMaxPitch));
-    fDist = fCamDist * fDecay;
-    fDist = min(fDist, g_fMaxDist);
-    fEndDist = max(g_fMinDist, fDist);
+    fDist = m_pCamera->GetDist() * exp2f(fDistDelta * fDeltaTime * -0.5f);
+    fPitch = max(g_fMinPitch, min(fPitch, g_fMaxPitch));
+    fDist = max(g_fMinDist, min(fDist, g_fMaxDist));
     fBlend = 1.0f - exp2f(fDeltaTime * -750.0f);
-    vPos = pPlayer->m_position;
-    vLast = vLastPos;
-
-    q = YawPitchRoll(fYaw, fPitchClamped, 0.0f);
-    qBlend = normalize(slerp(m_pCamera->GetOrientation(), q, fBlend));
-
-    vDir2 = qBlend.zdir();
-
-    vNew = (vPos + Vector(0.0f, 0.0f, 1.0f)) * fBlend + vLast * (1.0f - fBlend);
+    vNew = pPlayer->GetPosition() + Vector(0.0f, 0.0f, 1.0f);
+    vNew = vLastPos * (1.0f - fBlend) + vNew * fBlend;
+    qDesired = YawPitchRoll(fYaw, fPitch, 0.0f);
+    qBlend = normalize(slerp(m_pCamera->GetOrientation(), qDesired, fBlend));
+    vCamEnd = vNew + qBlend.zdir() * fDist;
     vLastPos = vNew;
 
-    vCamEnd = vNew + vDir2 * fEndDist;
-
-    // Casts from the destination outward; if the cast resolves, the clip distance is final.
+    bCanReturn = 0;
+    if (!(fDistDelta > 0.0f))
+        bCanReturn = 1;
+    // Casts from the target outward to where the camera wants to be.
     cHitInfo.Reset(0, ~CHitInfo::kMaterialTrigger, 0);
     cHitInfo.m_bSkipObjects = 1;
-    if (!(pScene->HitCheck(vStart, vCamEnd, &vHit, &cHitInfo) != 0)) {
-        // Unresolved, so clamp to the persisted distance window.
-        if (!(!(fOldDist > 0.0f))) {
-            cHitInfo.Reset(0, ~CHitInfo::kMaterialTrigger, 0);
-            cHitInfo.m_bSkipObjects = 1;
-            vBack = vStart - vDir * fOldDist;
-            if (!(m_pCamera->GetDist() < fOldDist)) {
-                bR = (pScene->HitCheck(vBack, vCamEnd, &vHit, &cHitInfo) != 0);
-            } else {
-                bR = (pScene->HitCheck(vCamEnd, vBack, &vHit, &cHitInfo) != 0);
-            }
-            if (!(bR != 0)) {
-                fHit = m_pCamera->GetDist() + (fOldDist - m_pCamera->GetDist()) * 3.5f * fDeltaTime;
-                if (!(fHit >= fOldDist)) {
-                    bMoved = true;
-                } else {
-                    bMoved = true;
-                    fHit = fOldDist;
-                    fOldDist = 0.0f;
-                }
-            } else {
-                vHit = vHit + vDir * 0.001f;
-                fHit = m_pCamera->GetDist() + (fOldDist - m_pCamera->GetDist()) * 3.5f * fDeltaTime;
-                bMoved = false;
-                Vector vD = vHit - vStart;
-                float fHitSq = vD.x * vD.x + vD.y * vD.y + vD.z * vD.z;
-                if (fHitSq <= fHit * fHit) fHit = __builtin_sqrtf(fHitSq);
-            }
-        } else {
-            bMoved = false;
-            fHit = 0.0f;
-        }
-    } else {
-        // The shot resolved, so the hit distance is final; persist the window distance.
+    bHit = pScene->HitCheck(vStart, vCamEnd, &vHit, &cHitInfo);
+    if (bHit) {
         vHit = vHit + vDir * 0.001f;
         fHit = magnitude(vHit - vStart);
-        if (!(!(fOldDist == 0.0f))) {
-            bMoved = false;
+        if (fOldDist == 0.0f)
             fOldDist = m_pCamera->GetDist();
+    } else if (fOldDist > 0.0f) {
+        // Nothing in the way any more: ease back towards the distance held before the push.
+        vLimit = vStart - vDir * fOldDist;
+        cHitInfo.Reset(0, ~CHitInfo::kMaterialTrigger, 0);
+        cHitInfo.m_bSkipObjects = 1;
+        if (m_pCamera->GetDist() < fOldDist)
+            bHit = pScene->HitCheck(vCamEnd, vLimit, &vHit, &cHitInfo);
+        else
+            bHit = pScene->HitCheck(vLimit, vCamEnd, &vHit, &cHitInfo);
+        if (bHit) {
+            vHit = vHit + vDir * 0.001f;
+            fHit = m_pCamera->GetDist() + (fOldDist - m_pCamera->GetDist()) * 3.5f * fDeltaTime;
+            Vector vD = vHit - vStart;
+            float fHitSq = vD.x * vD.x + vD.y * vD.y + vD.z * vD.z;
+            if (fHit * fHit >= fHitSq)
+                fHit = sqrt(fHitSq);
         } else {
-            bMoved = false;
+            fHit = m_pCamera->GetDist() + (fOldDist - m_pCamera->GetDist()) * 3.5f * fDeltaTime;
+            bReturning = 1;
+            if (fHit >= fOldDist) {
+                fHit = fOldDist;
+                fOldDist = 0.0f;
+            }
         }
     }
-
-    // shared ending - gate the result against the clip window
-    if (fDistDelta > 0.0f) fOldDist = 0.0f;
-    if (!((fHit == 0.0f && m_pCamera->GetDist() < g_fMinDist) ||
-        (fHit > 0.0f && g_fMinDist - fHit >= 0.0001f))) {
-        bIsPush = true;
-    } else {
+    if (!bCanReturn)
+        fOldDist = 0.0f;
+    if ((fHit == 0.0f && m_pCamera->GetDist() < g_fMinDist) ||
+        (fHit > 0.0f && g_fMinDist - fHit >= 0.0001f)) {
+        bClamp = 0;
+        if (fOldDist < g_fMinDist)
+            fOldDist = g_fMinDist;
         fRet = 0.0f;
-        bIsPush = false;
-        if (fOldDist < g_fMinDist) fOldDist = g_fMinDist;
     }
 
     // Report the clip distance to the follow behaviour while the camera is locked, then gate the
     // return value against the clip window.
     if (lockcamera(0) != 0) {
-        pFollow->m_fDistClipGate = bIsPush == 0 ? 0.0f : 1.0f;
+        if (bClamp)
+            pFollow->m_fDistClipGate = 1.0f;
+        else
+            pFollow->m_fDistClipGate = 0.0f;
         if (fHit > 0.0f) {
-            fRet = bMoved == 0 ? 0.0f : fRet;
             pFollow->m_fDist = fHit;
-            this->m_bCameraMoved = 1;
+            if (!bReturning)
+                fRet = 0.0f;
+            m_bCameraMoved = 1;
         }
-        fMask = (m_pCamera->GetDist() <= g_fMinDist && fRet > 0.0f) ? 0.0f : fRet;
-        fDistDelta = (m_pCamera->GetDist() >= g_fMaxDist && fMask < 0.0f) ? 0.0f : fMask;
+        if (m_pCamera->GetDist() <= g_fMinDist && fRet > 0.0f)
+            fRet = 0.0f;
+        if (m_pCamera->GetDist() >= g_fMaxDist && fRet < 0.0f)
+            fRet = 0.0f;
+        fDistDelta = fRet;
     }
     return fDistDelta;
 }
@@ -1496,77 +1448,93 @@ bool CSWCModule::SetNavigateCamera() {
 
 void CSWCModule::UpdateCameraModeChaseCam() {
     CAurBehavior* pBehavior = m_pCamera->GetBehavior(-1);
-    CAurBehaviorCameraFollow* pFollow = nullptr;
-    if (pBehavior)
+    CAurBehaviorCameraFollow* pFollow;
+    if (pBehavior != 0)
         pFollow = pBehavior->AsBehaviorCameraFollow();
+    else
+        pFollow = nullptr;
 
-    void* pScene = m_pArea ? m_pArea->m_pScene : nullptr;
+    void* pScene = nullptr;
+    if (m_pArea != 0)
+        pScene = m_pArea->m_pScene;
 
     CSWCCreature* pPlayer = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
 
-    if (!pScene || !pPlayer) return;
-
-    UpdateCameraModeNormal();
-
-    CSWCObject* pObj = static_cast<CSWCObject*>(pPlayer);
-    if (pObj->GetCurrentAnimation() == SERVER_ANIMATION_WALK ||
-        pObj->GetCurrentAnimation() == SERVER_ANIMATION_WALK_BACKWARD ||
-        pObj->GetCurrentAnimation() == SERVER_ANIMATION_RUN ||
-        pObj->GetCurrentAnimation() == SERVER_ANIMATION_STRAFE_LEFT ||
-        pObj->GetCurrentAnimation() == SERVER_ANIMATION_STRAFE_RIGHT ||
-        pObj->GetCurrentAnimation() == SERVER_ANIMATION_WALK_STRAFE_LEFT ||
-        pObj->GetCurrentAnimation() == SERVER_ANIMATION_WALK_STRAFE_RIGHT ||
-        pObj->GetCurrentAnimation() == SERVER_ANIMATION_RUN_STRAFE_LEFT ||
-        pObj->GetCurrentAnimation() == SERVER_ANIMATION_RUN_STRAFE_RIGHT) {
-        if (m_bPlayerStationary) {
-            m_bAutoTurnSuppressed = 0;
-            m_bPlayerStationary = 0;
+    if (pScene != 0 && pPlayer != 0) {
+        if (m_bCameraModeChanged != 0) {
+            pBehavior = m_pCamera->GetBehavior(-1);
+            if (pBehavior != 0) {
+                CAurBehaviorCameraFollow* pFollowMode = pBehavior->AsBehaviorCameraFollow();
+                if (pFollowMode != 0) {
+                    pFollowMode->m_fDistClipMin = 5.0f;
+                    pFollowMode->m_fDistClipMax = 20.0f;
+                    pFollowMode->m_fPitchClipMin = 1.0f;
+                    pFollowMode->m_fPitchClipMax = 50.0f;
+                    g_fMinDist = 5.0f;
+                    g_fMaxDist = 20.0f;
+                    g_fMinPitch = 1.0f;
+                    g_fMaxPitch = 50.0f;
+                    m_vCameraOffset = Vector{0.0f, 0.0f, 1.0f};
+                    pFollowMode->m_vOffset = m_vCameraOffset;
+                    float fClipMin, fClipMax;
+                    m_pCamera->GetClipDist(fClipMin, fClipMax);
+                    m_pCamera->SetClipDist(fClipMin, 45.0f);
+                    pFollowMode->m_fDist = 20.0f;
+                    pFollowMode->m_fPitch = 50.0f;
+                    m_bCameraModeChanged = 0;
+                }
+            }
         }
-    } else {
-        m_vSavedPlayerPos = pPlayer->m_position;
-        m_bPlayerStationary = 1;
-    }
-
-    if (m_bCameraMoved) {
-        m_bAutoTurnSuppressed = 1;
-        m_bCameraAutoTurning = 0;
-        return;
-    }
-
-    if ((m_bAutoTurnSuppressed | m_bCameraMoved)) return;
-
-    Quaternion qRot = m_pCamera->GetOrientation();
-    float fCamYaw = Yaw(qRot);
-    float fPlayerYaw = Yaw(pPlayer->m_orientation);
-    float fYawDiff = fPlayerYaw - fCamYaw;
-
-    // Normalize to [-180, 180]
-    while (fYawDiff < -180.0f) fYawDiff += 360.0f;
-    while (fYawDiff > 180.0f) fYawDiff -= 360.0f;
-
-    if (!pPlayer->m_bInCombat) {
-        // The camera sits on one side of the player, so hold the yaw clear of that half turn.
-        if (fYawDiff > 90.0f && m_nCameraSide == 2) {
-            fYawDiff = -90.0f;
-        } else if (fYawDiff < -90.0f && m_nCameraSide == 1) {
-            fYawDiff = 90.0f;
-        }
-    }
-
-    {
-        float fAbsYaw = __builtin_fabsf(fYawDiff);
-        if (fAbsYaw > 1.0f) {
-            if (fAbsYaw > 30.0f || m_bCameraAutoTurning != 0) {
-                float fClampedYaw = fYawDiff;
-                if (fYawDiff > 90.0f) fClampedYaw = 90.0f;
-                else if (fYawDiff < -90.0f) fClampedYaw = -90.0f;
-
-                if (pFollow) pFollow->m_fYawVel = fClampedYaw;
-                m_bCameraAutoTurning = 1;
-                m_bCameraMoved = 1;
+        CSWCObject* pObj = static_cast<CSWCObject*>(pPlayer);
+        if (pObj->GetCurrentAnimation() == SERVER_ANIMATION_WALK ||
+            pObj->GetCurrentAnimation() == SERVER_ANIMATION_WALK_BACKWARD ||
+            pObj->GetCurrentAnimation() == SERVER_ANIMATION_RUN ||
+            pObj->GetCurrentAnimation() == SERVER_ANIMATION_STRAFE_LEFT ||
+            pObj->GetCurrentAnimation() == SERVER_ANIMATION_STRAFE_RIGHT ||
+            pObj->GetCurrentAnimation() == SERVER_ANIMATION_WALK_STRAFE_LEFT ||
+            pObj->GetCurrentAnimation() == SERVER_ANIMATION_WALK_STRAFE_RIGHT ||
+            pObj->GetCurrentAnimation() == SERVER_ANIMATION_RUN_STRAFE_LEFT ||
+            pObj->GetCurrentAnimation() == SERVER_ANIMATION_RUN_STRAFE_RIGHT) {
+            if (m_bPlayerStationary != 0) {
+                m_bAutoTurnSuppressed = 0;
+                m_bPlayerStationary = 0;
             }
         } else {
+            m_vSavedPlayerPos = pPlayer->m_position;
+            m_bPlayerStationary = 1;
+        }
+
+        if (m_bCameraMoved != 0) {
+            m_bAutoTurnSuppressed = 1;
             m_bCameraAutoTurning = 0;
+        }
+
+        if (m_bAutoTurnSuppressed == 0 && m_bCameraMoved == 0) {
+            float fCamYaw = Yaw(m_pCamera->GetOrientation());
+            float fYawDiff = Yaw(pPlayer->m_orientation) - fCamYaw;
+            while (fYawDiff < -180.0f) fYawDiff += 360.0f;
+            while (fYawDiff > 180.0f) fYawDiff -= 360.0f;
+
+            if (pPlayer->m_bInCombat == 0) {
+                // The camera sits on one side of the player, so hold the yaw clear of that half turn.
+                if (fYawDiff > 90.0f && m_nCameraSide == 2) {
+                    fYawDiff = -90.0f;
+                } else if (fYawDiff < -90.0f && m_nCameraSide == 1) {
+                    fYawDiff = 90.0f;
+                }
+            }
+
+            if (__builtin_fabsf(fYawDiff) > 1.0f) {
+                if (__builtin_fabsf(fYawDiff) > 30.0f && m_bCameraAutoTurning == 0 || m_bCameraAutoTurning != 0) {
+                    if (fYawDiff > 90.0f) fYawDiff = 90.0f;
+                    else if (fYawDiff < -90.0f) fYawDiff = -90.0f;
+                    if (pFollow != 0) pFollow->m_fYawVel = fYawDiff;
+                    m_bCameraMoved = 1;
+                    m_bCameraAutoTurning = 1;
+                }
+            } else {
+                m_bCameraAutoTurning = 0;
+            }
         }
     }
 }
@@ -1586,27 +1554,29 @@ void CSWCModule::UpdateCameraModeEQ(float fDeltaTime) {
         pFollow = pBehavior->AsBehaviorCameraFollow();
 
     // A mode change re-seeds the clip range for this camera mode.
-    if (pFollow && m_bCameraModeChanged) {
-        pFollow->m_fDistClipMin = 6.0f;
-        pFollow->m_fDistClipMax = 6.0f;
-        pFollow->m_fPitchClipMin = 1.0f;
-        pFollow->m_fPitchClipMax = 62.0f;
-        g_fMinDist = 6.0f;
-        g_fMaxDist = 6.0f;
-        g_fMinPitch = 1.0f;
-        g_fMaxPitch = 62.0f;
-        m_vCameraOffset.x = 0.0f;
-        m_vCameraOffset.y = 0.0f;
-        m_vCameraOffset.z = 2.0f;
-        pFollow->m_vOffset = m_vCameraOffset;
-
+    if (m_bCameraModeChanged) {
         float fNearClip, fFarClip;
-        m_pCamera->GetClipDist(fNearClip, fFarClip);
-        m_pCamera->SetClipDist(fNearClip, 45.0f);
+        if (pFollow) {
+            pFollow->m_fDistClipMin = 6.0f;
+            pFollow->m_fDistClipMax = 6.0f;
+            pFollow->m_fPitchClipMin = 1.0f;
+            pFollow->m_fPitchClipMax = 62.0f;
+            g_fMinDist = 6.0f;
+            g_fMaxDist = 6.0f;
+            g_fMinPitch = 1.0f;
+            g_fMaxPitch = 62.0f;
+            m_vCameraOffset.x = 0.0f;
+            m_vCameraOffset.y = 0.0f;
+            m_vCameraOffset.z = 2.0f;
+            pFollow->m_vOffset = m_vCameraOffset;
 
-        pFollow->m_fDist = 6.0f;
-        pFollow->m_fPitch = 62.0f;
-        m_bCameraModeChanged = 0;
+            m_pCamera->GetClipDist(fNearClip, fFarClip);
+            m_pCamera->SetClipDist(fNearClip, 45.0f);
+
+            pFollow->m_fDist = 6.0f;
+            pFollow->m_fPitch = 62.0f;
+            m_bCameraModeChanged = 0;
+        }
     }
 
     CSWCObject* pObj = static_cast<CSWCObject*>(pPlayer);
@@ -1630,10 +1600,9 @@ void CSWCModule::UpdateCameraModeEQ(float fDeltaTime) {
     if (m_bCameraMoved) {
         m_bAutoTurnSuppressed = 1;
         m_bCameraAutoTurning = 0;
-        return;
     }
 
-    if ((m_bAutoTurnSuppressed | m_bCameraMoved)) return;
+    if (m_bAutoTurnSuppressed || m_bCameraMoved) return;
 
     // The raw difference stays live for the exact-rate divide below.
     float fCamYaw = m_pCamera->GetYaw();
@@ -1698,27 +1667,29 @@ void CSWCModule::UpdateCameraModeSW(float fDeltaTime) {
         pFollow = pBehavior->AsBehaviorCameraFollow();
 
     // A mode change re-seeds the clip range for this camera mode.
-    if (pFollow && m_bCameraModeChanged) {
-        pFollow->m_fDistClipMin = 6.5f;
-        pFollow->m_fDistClipMax = 6.5f;
-        pFollow->m_fPitchClipMin = 1.0f;
-        pFollow->m_fPitchClipMax = 62.0f;
-        g_fMinDist = 6.5f;
-        g_fMaxDist = 6.5f;
-        g_fMinPitch = 1.0f;
-        g_fMaxPitch = 62.0f;
-        m_vCameraOffset.x = 0.0f;
-        m_vCameraOffset.y = 0.0f;
-        m_vCameraOffset.z = 1.0f;
-        pFollow->m_vOffset = m_vCameraOffset;
-
+    if (m_bCameraModeChanged) {
         float fNearClip, fFarClip;
-        m_pCamera->GetClipDist(fNearClip, fFarClip);
-        m_pCamera->SetClipDist(fNearClip, 45.0f);
+        if (pFollow) {
+            pFollow->m_fDistClipMin = 6.5f;
+            pFollow->m_fDistClipMax = 6.5f;
+            pFollow->m_fPitchClipMin = 1.0f;
+            pFollow->m_fPitchClipMax = 62.0f;
+            g_fMinDist = 6.5f;
+            g_fMaxDist = 6.5f;
+            g_fMinPitch = 1.0f;
+            g_fMaxPitch = 62.0f;
+            m_vCameraOffset.x = 0.0f;
+            m_vCameraOffset.y = 0.0f;
+            m_vCameraOffset.z = 1.0f;
+            pFollow->m_vOffset = m_vCameraOffset;
 
-        pFollow->m_fDist = 6.5f;
-        pFollow->m_fPitch = 62.0f;
-        m_bCameraModeChanged = 0;
+            m_pCamera->GetClipDist(fNearClip, fFarClip);
+            m_pCamera->SetClipDist(fNearClip, 45.0f);
+
+            pFollow->m_fDist = 6.5f;
+            pFollow->m_fPitch = 62.0f;
+            m_bCameraModeChanged = 0;
+        }
     }
 
     CSWCObject* pObj = static_cast<CSWCObject*>(pPlayer);
@@ -1811,8 +1782,8 @@ int CSWCModule::FindClearView(float fDeltaTime, float* pfYaw, float* pfPitch) {
     float fYaw;
     CAurScene* pScene;
     Vector vTargetPos;
-    Vector vReflected;
-    Vector vRotated;
+    Vector vDirection;
+    float fTemp;
 
     pBehavior = m_pCamera->GetBehavior(-1);
     pFollow = nullptr;
@@ -1861,27 +1832,26 @@ int CSWCModule::FindClearView(float fDeltaTime, float* pfYaw, float* pfPitch) {
         return 0;
 
     // Try the reflected position, 180 degrees around the target.
+    vDirection = vCamPos - vTargetPos;
+    vDirection.x = -vDirection.x;
+    vDirection.y = -vDirection.y;
     pHitInfo->Reset(0, ~CHitInfo::kMaterialTrigger, 0);
     pHitInfo->m_bSkipObjects = 1;
 
-    vReflected = vTargetPos - (vCamPos - vTargetPos);
-    vReflected.z = vTargetPos.z + (vCamPos.z - vTargetPos.z);
-
-    if (!pScene->HitCheck(vReflected, vTargetPos, &vOutPos, pHitInfo)) {
+    if (!pScene->HitCheck(vTargetPos + vDirection, vTargetPos, &vOutPos, pHitInfo)) {
         *pfYaw = m_pCamera->GetYaw() + 180.0f;
         *pfPitch = m_pCamera->GetPitch();
         return 1;
     }
 
     // Try a position rotated 90 degrees from the target.
+    fTemp = vDirection.x;
+    vDirection.x = vDirection.y;
+    vDirection.y = -fTemp;
     pHitInfo->Reset(0, ~CHitInfo::kMaterialTrigger, 0);
     pHitInfo->m_bSkipObjects = 1;
 
-    vRotated.x = vTargetPos.x - (vCamPos.y - vTargetPos.y);
-    vRotated.y = vTargetPos.y + (vCamPos.x - vTargetPos.x);
-    vRotated.z = vTargetPos.z + (vCamPos.z - vTargetPos.z);
-
-    if (!pScene->HitCheck(vRotated, vTargetPos, &vOutPos, pHitInfo)) {
+    if (!pScene->HitCheck(vTargetPos + vDirection, vTargetPos, &vOutPos, pHitInfo)) {
         *pfYaw = m_pCamera->GetYaw() - 90.0f;
         *pfPitch = m_pCamera->GetPitch();
         return 1;
@@ -2024,104 +1994,85 @@ int CSWCModule::RestoreCamera() {
     // CAurObject interface rather than from the camera's scalar yaw and pitch.
     Vector vYaw;
     Quaternion qPitch;
-    CAurBehavior* pBehavior = m_pCamera->GetBehavior(-1);
-    if (pBehavior) {
-        CAurBehavior* pBehavior2 = m_pCamera->GetBehavior(-1);
-        vYaw = pBehavior2->m_pOwner->GetPosition();
-
-        CAurBehavior* pBehavior3 = m_pCamera->GetBehavior(-1);
-        qPitch = pBehavior3->m_pOwner->GetOrientation();
-    } else {
-        vYaw = Vector{0.0f, 0.0f, 0.0f};
-        qPitch = Quaternion(1.0f, 0.0f, 0.0f, 0.0f);
+    if (m_pCamera->GetBehavior(-1) != 0) {
+        vYaw = m_pCamera->GetBehavior(-1)->m_pOwner->GetPosition();
+        qPitch = m_pCamera->GetBehavior(-1)->m_pOwner->GetOrientation();
     }
-
-    // Detect the currently installed behavior types.
     int bIsDialogOrFreeLook = 0;
-    pBehavior = m_pCamera->GetBehavior(-1);
-    if (pBehavior) {
-        CAurBehavior* pBehavior2 = m_pCamera->GetBehavior(-1);
-        if (pBehavior2->GetType() == BEHAVIOR_CAMERA_DIALOG) {
-            bIsDialogOrFreeLook = 1;
-        }
+    int bIsCombat = 0;
+    if (m_pCamera->GetBehavior(-1) != 0 &&
+        m_pCamera->GetBehavior(-1)->GetType() == BEHAVIOR_CAMERA_DIALOG) {
+        bIsDialogOrFreeLook = 1;
+    }
+    if (m_pCamera->GetBehavior(-1) != 0 &&
+        m_pCamera->GetBehavior(-1)->GetType() == BEHAVIOR_CAMERA_FREE_LOOK) {
+        bIsDialogOrFreeLook = 1;
+    }
+    if (m_pCamera->GetBehavior(-1) != 0 &&
+        m_pCamera->GetBehavior(-1)->GetType() == BEHAVIOR_CAMERA_COMBAT) {
+        bIsCombat = 1;
     }
 
-    pBehavior = m_pCamera->GetBehavior(-1);
-    if (pBehavior) {
-        CAurBehavior* pBehavior2 = m_pCamera->GetBehavior(-1);
-        if (pBehavior2->GetType() == BEHAVIOR_CAMERA_FREE_LOOK) {
-            bIsDialogOrFreeLook = 1;
-        }
-    }
-
-    bool bIsCombat = 0;
-    pBehavior = m_pCamera->GetBehavior(-1);
-    if (pBehavior) {
-        CAurBehavior* pBehavior2 = m_pCamera->GetBehavior(-1);
-        if (pBehavior2->GetType() == BEHAVIOR_CAMERA_COMBAT) {
-            bIsCombat = 1;
-        }
-    }
-
-    // Only the on-a-stick, free-look and navigate modes restore.
-    if (static_cast<unsigned int>(m_nCameraMode) > CClientOptions::CAMERA_MODE_NAVIGATE) return 0;
-    if (!((1 << m_nCameraMode) & ((1 << CClientOptions::CAMERA_MODE_ON_A_STICK) |
-                                  (1 << CClientOptions::CAMERA_MODE_FREE_LOOK) |
-                                  (1 << CClientOptions::CAMERA_MODE_NAVIGATE)))) return 0;
-
-    if (!m_cSavedCameraSettings.m_bValid) return 0;
-
-    if (!m_cSavedCameraSettings.m_pTarget.m_pObject) {
-        // With nothing saved, build a fresh behavior for the party leader.
-        CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
-        if (pCreature) {
-            if (m_cSavedCameraSettings.m_nCameraType == 0) {
-                CSWCameraOnAStick* pOnAStick = new CSWCameraOnAStick(
-                    m_pCamera->AsCAurObject(), static_cast<CAurObject*>(pCreature->GetCameraFollowPart()));
-                pOnAStick->m_nFollowingBody = pCreature->GetFollowingBody();
-                pOnAStick->m_fCameraOffset =
-                    pCreature->GetHeadHeightOffset() + pCreature->GetCameraOffset();
+    if ((m_nCameraMode == CClientOptions::CAMERA_MODE_ON_A_STICK ||
+         m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK ||
+         m_nCameraMode == CClientOptions::CAMERA_MODE_NAVIGATE) && m_cSavedCameraSettings.m_bValid) {
+        if (!m_cSavedCameraSettings.m_pTarget.m_pObject) {
+            CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
+            if (pCreature) {
+                switch (m_cSavedCameraSettings.m_nCameraType) {
+                case 0: {
+                    CSWCameraOnAStick* pOnAStick = new CSWCameraOnAStick(
+                        m_pCamera->AsCAurObject(), static_cast<CAurObject*>(pCreature->GetCameraFollowPart()));
+                    pOnAStick->m_nFollowingBody = pCreature->GetFollowingBody();
+                    pOnAStick->m_fCameraOffset =
+                        pCreature->GetHeadHeightOffset() + pCreature->GetCameraOffset();
+                    if (bIsCombat) {
+                        pOnAStick->ResetLastPosition(vYaw, qPitch);
+                    }
+                    pOnAStick->m_bIsDialog = bIsDialogOrFreeLook;
+                    m_pCamera->SetBehavior(pOnAStick);
+                }
+                    break;
+                case 1:
+                {
+                    CSWCameraFreeLook* pFreeLook = new CSWCameraFreeLook(
+                        m_pCamera->AsCAurObject(), static_cast<CAurObject*>(pCreature->GetCameraFollowPart()),
+                        pCreature->GetFreeLookVideoEffect());
+                    m_pCamera->SetBehavior(pFreeLook);
+                }
+                    break;
+                }
+            }
+        } else {
+            switch (m_cSavedCameraSettings.m_nCameraType) {
+            case 0: {
+                CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
+                if (pCreature) {
+                    m_cSavedCameraSettings.m_pTarget = static_cast<CAurObject*>(pCreature->GetCameraFollowPart());
+                    m_cSavedCameraSettings.m_nFollowingBody = pCreature->GetFollowingBody();
+                    m_cSavedCameraSettings.m_fTargetHeight =
+                        pCreature->GetHeadHeightOffset() + pCreature->GetCameraOffset();
+                }
+                CSWCameraOnAStick* pOnAStick = new CSWCameraOnAStick(m_cSavedCameraSettings);
                 if (bIsCombat) {
                     pOnAStick->ResetLastPosition(vYaw, qPitch);
                 }
                 pOnAStick->m_bIsDialog = bIsDialogOrFreeLook;
                 m_pCamera->SetBehavior(pOnAStick);
-            } else if (m_cSavedCameraSettings.m_nCameraType == 1) {
-                CSWCameraFreeLook* pFreeLook = new CSWCameraFreeLook(
-                    m_pCamera->AsCAurObject(), static_cast<CAurObject*>(pCreature->GetCameraFollowPart()),
-                    pCreature->GetFreeLookVideoEffect());
-                m_pCamera->SetBehavior(pFreeLook);
+                m_nCameraMode = CClientOptions::CAMERA_MODE_ON_A_STICK;
+            }
+                break;
+            case 1:
+                m_pCamera->SetBehavior(new CSWCameraFreeLook(m_cSavedCameraSettings));
+                m_nCameraMode = CClientOptions::CAMERA_MODE_FREE_LOOK;
+                break;
             }
         }
-    } else {
-        if (m_cSavedCameraSettings.m_nCameraType == 0) {
-            // For an on-a-stick camera, refresh the saved target from the party leader.
-            CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
-            if (pCreature) {
-                m_cSavedCameraSettings.m_pTarget = static_cast<CAurObject*>(pCreature->GetCameraFollowPart());
-                m_cSavedCameraSettings.m_nFollowingBody = pCreature->GetFollowingBody();
-                m_cSavedCameraSettings.m_fTargetHeight =
-                    pCreature->GetHeadHeightOffset() + pCreature->GetCameraOffset();
-            }
-
-            CSWCameraOnAStick* pOnAStick = new CSWCameraOnAStick(m_cSavedCameraSettings);
-            if (bIsCombat) {
-                pOnAStick->ResetLastPosition(vYaw, qPitch);
-            }
-            pOnAStick->m_bIsDialog = bIsDialogOrFreeLook;
-            m_pCamera->SetBehavior(pOnAStick);
-            m_nCameraMode = CClientOptions::CAMERA_MODE_ON_A_STICK;
-        } else if (m_cSavedCameraSettings.m_nCameraType == 1) {
-            CSWCameraFreeLook* pFreeLook = new CSWCameraFreeLook(m_cSavedCameraSettings);
-            m_pCamera->SetBehavior(pFreeLook);
-            m_nCameraMode = CClientOptions::CAMERA_MODE_FREE_LOOK;
-        }
+        UnloadAnimatedCamera();
+        g_pAppManager->m_pClientExoApp->GetClientOptions()->SetCameraMode(static_cast<unsigned char>(m_nCameraMode));
+        return 1;
     }
-
-    UnloadAnimatedCamera();
-
-    g_pAppManager->m_pClientExoApp->GetClientOptions()->SetCameraMode(static_cast<unsigned char>(m_nCameraMode));
-    return 1;
+    return 0;
 }
 
 void DialogCameraCallBack(CAurObject* pObj, char* pszExpectedAnim, void* pGuiObj) {

@@ -154,25 +154,46 @@ int CSWGuiTutorialBox::SetTutorialReason(unsigned char reason)
     if (!SetNextMessage())
         return 0;
 
-    void (CSWGuiTutorialBox::*pfnDismiss)(CSWGuiControl*);
     switch (reason)
     {
-        case TUTORIAL_USE_COMBAT_FEAT: pfnDismiss = &CSWGuiTutorialBox::PerformCombatFeat; break;
-        case TUTORIAL_USE_GRENADE: pfnDismiss = &CSWGuiTutorialBox::PerformUseGrenade; break;
-        case TUTORIAL_SET_MINE: pfnDismiss = &CSWGuiTutorialBox::PerformSetMine; break;
+        case TUTORIAL_USE_COMBAT_FEAT:
+            SetCallback(this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiTutorialBox::PerformCombatFeat), 0);
+            return 1;
+        case TUTORIAL_USE_GRENADE:
+            SetCallback(this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiTutorialBox::PerformUseGrenade), 0);
+            return 1;
+        case TUTORIAL_SET_MINE:
+            SetCallback(this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiTutorialBox::PerformSetMine), 0);
+            return 1;
         case TUTORIAL_USE_FRIENDLY_FORCE_POWER:
-        case TUTORIAL_USE_HOSTILE_FORCE_POWER: pfnDismiss = &CSWGuiTutorialBox::PerformForcePower; break;
-        case TUTORIAL_OUT_OF_COMBAT_X_BUTTON: pfnDismiss = &CSWGuiTutorialBox::PerformNonCombatXButton; break;
-        case TUTORIAL_IN_COMBAT_X_BUTTON: pfnDismiss = &CSWGuiTutorialBox::PerformCombatXButton; break;
-        case TUTORIAL_OUT_OF_COMBAT_Y_BUTTON: pfnDismiss = &CSWGuiTutorialBox::PerformPlayerFlourishWeapons; break;
-        case TUTORIAL_IN_COMBAT_Y_BUTTON: pfnDismiss = &CSWGuiTutorialBox::PerformCombatYButton; break;
-        case TUTORIAL_BASH: pfnDismiss = &CSWGuiTutorialBox::PerformBash; break;
-        case TUTORIAL_ATTACK: pfnDismiss = &CSWGuiTutorialBox::PerformAttack; break;
-        case TUTORIAL_RETURN_TO_BASE_BUTTON: pfnDismiss = &CSWGuiTutorialBox::PerformReturnToBase; break;
-        default: pfnDismiss = &CSWGuiTutorialBox::MessageBoxUnpause; break;
+        case TUTORIAL_USE_HOSTILE_FORCE_POWER:
+            SetCallback(this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiTutorialBox::PerformForcePower), 0);
+            return 1;
+        case TUTORIAL_OUT_OF_COMBAT_Y_BUTTON:
+            SetCallback(this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiTutorialBox::PerformPlayerFlourishWeapons), 0);
+            return 1;
+        case TUTORIAL_BASH:
+            SetCallback(this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiTutorialBox::PerformBash), 0);
+            return 1;
+        case TUTORIAL_ATTACK:
+            SetCallback(this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiTutorialBox::PerformAttack), 0);
+            return 1;
+        case TUTORIAL_OUT_OF_COMBAT_X_BUTTON:
+            SetCallback(this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiTutorialBox::PerformNonCombatXButton), 0);
+            return 1;
+        case TUTORIAL_IN_COMBAT_X_BUTTON:
+            SetCallback(this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiTutorialBox::PerformCombatXButton), 0);
+            return 1;
+        case TUTORIAL_IN_COMBAT_Y_BUTTON:
+            SetCallback(this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiTutorialBox::PerformCombatYButton), 0);
+            return 1;
+        case TUTORIAL_RETURN_TO_BASE_BUTTON:
+            SetCallback(this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiTutorialBox::PerformReturnToBase), 0);
+            return 1;
+        default:
+            SetCallback(this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiTutorialBox::MessageBoxUnpause), 0);
+            return 1;
     }
-    SetCallback(this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(pfnDismiss), 0);
-    return 1;
 }
 
 void CSWGuiTutorialBox::PerformCombatFeat(CSWGuiControl* pControl)

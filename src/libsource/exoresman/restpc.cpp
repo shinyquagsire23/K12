@@ -133,56 +133,65 @@ int CResTPC::OnResourceServiced()
 #endif
 
     int nBytesPerPixel;
+    int nBlockBytes;
+    int nWidth;
+    int nHeight;
+    int nDataSize;
+    int nFaceCount = 1;
+
     if (pHeader->m_formatBits & 1)
         nBytesPerPixel = 1;
     else
         nBytesPerPixel = (pHeader->m_formatBits & 2) ? 3 : 4;
 
     if (pHeader->m_nDataSize == 0) {
-        int nWidth = pHeader->m_width;
-        int nHeight = pHeader->m_height;
-        m_nUncompressedSize = m_nCompressedSize = 0;
-        unsigned int nTotal = 0;
+        nWidth = pHeader->m_width;
+        nHeight = pHeader->m_height;
+        m_nUncompressedSize = 0;
+        m_nCompressedSize = 0;
         for (int i = 0; i < pHeader->m_nMipCount; i++) {
-            nTotal += nWidth * nBytesPerPixel * nHeight;
+            m_nUncompressedSize += nHeight * nWidth * nBytesPerPixel;
             nWidth >>= 1;
             nHeight >>= 1;
         }
-        m_nUncompressedSize = nTotal;
+        unsigned int nTotal = m_nUncompressedSize;
         m_pTPCTXI = static_cast<unsigned char*>(m_pTPCData) + nTotal;
         m_nTXISize = m_nSize - nTotal - TPC_HEADER_SIZE;
     } else {
+        m_bCompressed = 1;
         m_nUncompressedSize = 0;
         m_nCompressedSize = pHeader->m_nDataSize;
-        m_bCompressed = 1;
-        int nWidth = pHeader->m_width;
-        int nHeight = pHeader->m_height;
-        int nRatio = nHeight / nWidth;
-        int nFaceCount = (nRatio == 6) ? 6 : 1;
-        int nBlockBytes = (nBytesPerPixel == 4) ? 16 : 8;
-        int nMipWidth = nWidth;
-        int nMipHeight = (nRatio == 6) ? nHeight / 6 : nHeight;
-        int nTotal = pHeader->m_nDataSize * nFaceCount;
-        for (unsigned int i = 1; i < pHeader->m_nMipCount; i++) {
-            nMipWidth >>= 1;
-            nMipHeight >>= 1;
-            nTotal += (nMipWidth + 3) / 4 * ((nMipHeight + 3) / 4) * nBlockBytes * nFaceCount;
+        nBlockBytes = (nBytesPerPixel == 4) ? 16 : 8;
+        nWidth = pHeader->m_width;
+        nHeight = pHeader->m_height;
+        if (nHeight / nWidth == 6) {
+            nFaceCount = 6;
+            nHeight /= 6;
+        }
+        nDataSize = pHeader->m_nDataSize * nFaceCount;
+        for (int i = 0; i < pHeader->m_nMipCount - 1; i++) {
+            nHeight >>= 1;
+            nWidth >>= 1;
+            nDataSize += (nWidth + 3) / 4 * ((nHeight + 3) / 4) * nBlockBytes * nFaceCount;
         }
 #if KOTOR1  // K1: format bit 4 means the data size already covers the whole chain
         if (pHeader->m_formatBits & TPC_FORMAT_PACKED_CHAIN)
-            nTotal = pHeader->m_nDataSize;
+            nDataSize = pHeader->m_nDataSize;
 #endif
-        m_pTPCTXI = static_cast<unsigned char*>(m_pTPCData) + nTotal;
-        m_nTXISize = m_nSize - nTotal - TPC_HEADER_SIZE;
+        m_pTPCTXI = static_cast<unsigned char*>(m_pTPCData) + nDataSize;
+        m_nTXISize = m_nSize - nDataSize - TPC_HEADER_SIZE;
 #ifdef K2_FIX_ENGINE_BUGS
         // A 2x2 or 4x4 DXT1 header counts 16 bytes for its one 8-byte block, so the chain would end
         // past the file: take the block's real size.
-        int nBlocks = (nWidth + 3) / 4 * (((nRatio == 6 ? nHeight / 6 : nHeight) + 3) / 4);
+        int nTopHeight = pHeader->m_height;
+        if (nTopHeight / pHeader->m_width == 6)
+            nTopHeight /= 6;
+        int nBlocks = (pHeader->m_width + 3) / 4 * ((nTopHeight + 3) / 4);
         if (m_nTXISize < 0 && nBlocks * nBlockBytes < m_nCompressedSize) {
-            nTotal -= (m_nCompressedSize - nBlocks * nBlockBytes) * nFaceCount;
+            nDataSize -= (m_nCompressedSize - nBlocks * nBlockBytes) * nFaceCount;
             m_nCompressedSize = nBlocks * nBlockBytes;
-            m_pTPCTXI = static_cast<unsigned char*>(m_pTPCData) + nTotal;
-            m_nTXISize = m_nSize - nTotal - TPC_HEADER_SIZE;
+            m_pTPCTXI = static_cast<unsigned char*>(m_pTPCData) + nDataSize;
+            m_nTXISize = m_nSize - nDataSize - TPC_HEADER_SIZE;
         }
 #endif
     }

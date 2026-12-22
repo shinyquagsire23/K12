@@ -177,10 +177,11 @@ CScriptCompilerInternal::CScriptCompilerInternal()
 
 void CScriptCompilerInternal::Initialize()
 {
-    m_nSubroutineStackCapacity = 1024;
     m_nLine = 1;
     m_nColumn = 1;
+
     m_nSubroutineStackSize = -1;
+    m_nSubroutineStackCapacity = 1024;
 
     if (m_pSubroutineStack == 0)
         m_pSubroutineStack = new CScriptSRStackEntry[1024];
@@ -192,21 +193,25 @@ void CScriptCompilerInternal::Initialize()
     if (m_pStructureFieldList == 0)
         m_pStructureFieldList = new CScriptCompilerStructureFieldEntry[4096];
 
-    m_nSwitchIdentifier = 0;
-    m_nStructureDefinition = 0;
-    m_nSwitchLabelCapacity = SWITCH_LABEL_COUNT;
-    m_nGlobalVariableSize = 0;
-    m_nVarStackRecursionLevel = 0;
-    m_pSwitchLabels = 0;
-    m_bGlobalVariableDefinition = 0;
-    m_nGlobalVariableCount = 0;
-    m_nSwitchLabelCount = 0;
-    m_bSwitchHasDefault = 0;
-    m_nLoopIdentifier = 0;
-    m_nSwitchLevel = 0;
-    m_nSwitchStackDepth = 0;
     m_nStructureCount = 0;
     m_nFieldCount = 0;
+    m_nStructureDefinition = 0;
+    m_bGlobalVariableDefinition = 0;
+    m_nGlobalVariableCount = 0;
+    m_nGlobalVariableSize = 0;
+
+    m_nVarStackRecursionLevel = 0;
+
+    m_nSwitchLevel = 0;
+    m_nSwitchIdentifier = 0;
+    m_nSwitchStackDepth = 0;
+    m_bSwitchHasDefault = 0;
+    m_nSwitchLabelCount = 0;
+    m_nSwitchLabelCapacity = SWITCH_LABEL_COUNT;
+    m_pSwitchLabels = 0;
+
+    m_nLoopIdentifier = 0;
+
     InitializePreDefinedStructures();
 
     m_nCompileMode = COMPILE_MODE_PARSE_TREE;
@@ -215,12 +220,13 @@ void CScriptCompilerInternal::Initialize()
     if (m_pVarStackList == 0)
         m_pVarStackList = new CScriptCompilerVarStackEntry[1024];
 
-    m_nStackCurrentDepth = 0;
-    m_nBinaryCodeOffset = 0;
-    m_bAssignmentToVariable = 0;
-    m_bInStructurePart = 0;
     m_nVarStackTop = -1;
     m_nVarStackVariableType = DECLARATION_TYPE_NONE;
+
+    m_nStackCurrentDepth = 0;
+    m_bAssignmentToVariable = 0;
+    m_bInStructurePart = 0;
+    m_nBinaryCodeOffset = 0;
     m_bConditionalCompile = 0;
 
     ClearAllSymbolLists();
@@ -410,9 +416,9 @@ int CScriptCompilerInternal::CompileFile(const CExoString& sFile)
                 return -SCRIPT_ERROR_INCLUDE_RECURSIVE;
             }
         }
-    }
 
-    InitializeIncludeFile(m_nIncludeFileDepth);
+        InitializeIncludeFile(m_nIncludeFileDepth);
+    }
 
     m_includeFiles[m_nIncludeFileDepth].m_sFileName = sFile;
 

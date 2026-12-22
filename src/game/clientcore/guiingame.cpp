@@ -162,51 +162,44 @@ CGuiInGame::CGuiInGame()
     m_pCombatMessageBuffer = new CGuiInGameMessage[MESSAGE_BUFFER_SIZE];
 #endif
 
-    m_dialogParticipantIdB = OBJECT_INVALID;
-    m_dialogParticipantIdA = OBJECT_INVALID;
     m_nAbilitiesMode = 0;
     m_journalFlags.bShowDoneQuests = 0;
     m_nInventoryFilter = 0;
     m_nMessageDisplay = 0;
-
     m_dialogInputActive = 0;
-    m_pStatusFallbackCache = 0;
-    m_startConversationCount = 0;
-    m_nReserved1 = 0;
-    m_dialogAnimCount = 0;
-    m_lastDialogAnimCount = 0;
-
-    m_pInGameMenu = 0;
-    for (i = 0; i < 8; i++)
-        m_apScreenPanels[i] = 0;
-    m_lastGuiPanel = SCREEN_EQUIP;
-    m_bInGameMenuShown = 0;
-    m_swGuiToggleState = 0;
-
     m_pActiveDialogPanel = 0;
-    m_pDialogCinematicPanel = 0;
-    m_pDialogComputerPanel = 0;
-    m_pDialogComputerCameraPanel = 0;
-    m_pBarkBubble = 0;
-    m_pExamineBoxPanel = 0;
-    m_pContainerGuiPanel = 0;
-    m_pItemCreatePanel = 0;
-    m_pSubItemCreateMenuPanel = 0;
+    m_messageBufferSize = 0;
+    m_dialogMessageBufferSize = 0;
+#if !KOTOR1
+    m_combatMessageBufferSize = 0;
+#endif
+    m_bInitialized = 0;
+    m_toggledOff = 0;
+    m_levelUpMode = 0;
+    m_lastGuiPanel = SCREEN_EQUIP;
+    m_swGuiToggleState = 0;
+    m_bInGameMenuShown = 0;
     m_pTopLetterbox = 0;
     m_pBottomLetterbox = 0;
     m_pDialogLetterbox = 0;
     m_pGlobalFade = 0;
-    m_pLoadModuleDebugPanel = 0;
-    m_pPowersFeatsSkillsDebugPanel = 0;
-    m_pMessagesPanel = 0;
-#if !KOTOR1
-    m_pSwoopUpgradeScreenPanel = 0;
-#endif
     m_pGalaxyMapPanel = 0;
+    m_pBarkBubble = 0;
+    m_pExamineBoxPanel = 0;
+    m_pContainerGuiPanel = 0;
+    m_pLoadModuleDebugPanel = 0;
+    m_pItemCreatePanel = 0;
+    m_pPowersFeatsSkillsDebugPanel = 0;
+    m_pSubItemCreateMenuPanel = 0;
+    m_pDialogCinematicPanel = 0;
+    m_pDialogComputerPanel = 0;
+    m_pDialogComputerCameraPanel = 0;
+    m_pMessagesPanel = 0;
     m_pStorePanel = 0;
     m_pUpgradeScreenPanel = 0;
 #if !KOTOR1
     m_pChemicalUpgradeScreenPanel = 0;
+    m_pSwoopUpgradeScreenPanel = 0;
 #endif
     m_pMainInterface = 0;
     m_pAreaTransitionPanel = 0;
@@ -218,17 +211,10 @@ CGuiInGame::CGuiInGame()
     m_pSkillInfoBoxPanel = 0;
     m_pControllerPausePanel = 0;
     m_pStatusSummary = 0;
-
-    m_levelUpMode = 0;
-    m_toggledOff = 0;
-    m_repliesCount = 0;
-    m_messageBufferSize = 0;
-    m_dialogMessageBufferSize = 0;
-#if !KOTOR1
-    m_combatMessageBufferSize = 0;
-#endif
-    m_bInitialized = 0;
-
+    m_pStatusFallbackCache = 0;
+    m_pInGameMenu = 0;
+    for (i = 0; i < 8; i++)
+        m_apScreenPanels[i] = 0;
     m_paReplyText = 0;
     m_paReplyLinkIndices = 0;
     m_paReplyListenerIds = 0;
@@ -247,27 +233,31 @@ CGuiInGame::CGuiInGame()
     m_paReplyFlags = 0;
     m_paReplyAnimObjectIds = 0;
     m_paReplyAnimations = 0;
-
-    m_nWaitFlags = 0;
+    m_repliesCount = 0;
+    m_startConversationCount = 0;
     m_bDialogCameraSet = 0;
     m_bAnimatedCameraActive = 0;
-    m_bAnimatedCameraLoaded = 0;
     m_fAnimatedCameraLength = 0;
+    m_bAnimatedCameraLoaded = 0;
+    m_nReserved1 = 0;
+    m_nWaitFlags = 0;
+    m_dialogAnimCount = 0;
+    m_lastDialogAnimCount = 0;
     m_nCameraAnimation = CAMERA_ANIMATION_NONE;
     m_stuntModelCount = 0;
-    m_pGuiManager = 0;
     m_paStuntModelObjIds = 0;
     m_paStuntModelResRefs = 0;
     m_paDialogAnimData = 0;
     m_paDialogAnimFlags = 0;
     m_paLastDialogAnimData = 0;
     m_paLastDialogAnimFlags = 0;
-
-    m_oidPrevDialogParticipantA = OBJECT_INVALID;
-    m_oidPrevDialogParticipantB = OBJECT_INVALID;
+    m_pGuiManager = 0;
     m_oidDialogSoundSpeaker = 0xffffffff;
     m_oidDialogPlayer = OBJECT_INVALID;
-
+    m_dialogParticipantIdA = OBJECT_INVALID;
+    m_dialogParticipantIdB = OBJECT_INVALID;
+    m_oidPrevDialogParticipantA = OBJECT_INVALID;
+    m_oidPrevDialogParticipantB = OBJECT_INVALID;
     m_bShowBarkOnDialogEnd = 0;
     m_sBarkOnDialogEnd = "";
     m_nGlobalDialogState = 0;
@@ -282,17 +272,16 @@ CGuiInGame::CGuiInGame()
         m_compassEnabled = value.AsINT() != 0;
     }
 #endif
-
     m_placeableCameraCount = 0;
     m_lastShotValid = 0;
     m_lastShotD = 0;
     m_pDialogSound = 0;
     m_bDialogSoundPolled = 0;
-    m_bPaused = 0;
     m_dialogSelectionA = 0;
     m_dialogSelectionB = 0;
     m_dialogSelectionActive = 0;
     m_dialogSelectionC = 0;
+    m_bPaused = 0;
 #if !KOTOR1
     Ios_minigamePaused = 0;
 #endif
@@ -308,41 +297,36 @@ CGuiInGame::CGuiInGame()
     for (i = 0; i < 33; i++)
         m_tutorialWindowShown[i] = 0;
 #endif
+    m_unpauseableRefCount = 1;
+    m_bControllerPauseActive = 0;
     m_bPausedBeforeControllerPause = 0;
     m_bForceDialogText = 0;
     m_dialogScrollDoneFlag = 0;
     m_pAmbientSound = 0;
     m_fCloseUpPullBackRange = 0;
-    m_unpauseableRefCount = 1;
-    m_bControllerPauseActive = 0;
     m_nNoClickDay = 0;
     m_nNoClickTime = 0;
     m_nNoClickDuration = 0;
     m_bConversationUseLeader = 0;
     m_dialogLipSyncObjId = OBJECT_INVALID;
     m_dialogLipSyncResRef = const_cast<char*>("");
-#if !KOTOR1
-    m_bFadeUntilScript = 0;
-    m_bScriptVideoEffect = 0;
-#endif
-    m_paLastPartyCharacterIds[2] = OBJECT_INVALID;
+    for (i = 0; i < 3; i++)
+        m_paLastPartyCharacterIds[i] = OBJECT_INVALID;
     m_oidDialogOwner = OBJECT_INVALID;
-    m_areaTransitionObjId = OBJECT_INVALID;
     m_bDeferredFOVCall = 0;
     m_deferredFOV = 0.0f;
     m_bRunningGuiScript = 0;
     m_bInputActiveBeforeControllerPause = 0;
     m_areaTransitionPosition = Vector(0.0f, 0.0f, 0.0f);
-#if !KOTOR1
-    m_bKeepStealthInDialog = 0;
-#endif
+    m_areaTransitionObjId = OBJECT_INVALID;
     m_bAreaTransitionUseCameraFacing = 1;
 #if KOTOR1
     m_bDanceDanceMalak = 0;
 #endif
-    m_paLastPartyCharacterIds[0] = OBJECT_INVALID;
-    m_paLastPartyCharacterIds[1] = OBJECT_INVALID;
 #if !KOTOR1
+    m_bFadeUntilScript = 0;
+    m_bScriptVideoEffect = 0;
+    m_bKeepStealthInDialog = 0;
     m_pDemoScreenPanel = 0;
 #endif
 }
@@ -651,9 +635,9 @@ int CGuiInGame::Initialize()
     }
 
     pClientExoApp = g_pAppManager->m_pClientExoApp;
-    pClientExoApp->SetLoadBarProgress(pClientExoApp->GetLoadStep(3) +
-                                          g_pAppManager->m_pClientExoApp->GetLoadStep(1) +
-                                          g_pAppManager->m_pClientExoApp->GetLoadStep(0),
+    pClientExoApp->SetLoadBarProgress(static_cast<int>(static_cast<float>(pClientExoApp->GetLoadStep(3)) +
+                                            static_cast<float>(g_pAppManager->m_pClientExoApp->GetLoadStep(1)) +
+                                            static_cast<float>(g_pAppManager->m_pClientExoApp->GetLoadStep(0))),
                                       1);
     UpdateScreen(0.033333335f, 0, 0);
 
@@ -831,7 +815,7 @@ checkDialogGate:
 void CGuiInGame::ShowDialogReplies(unsigned int a, unsigned int b)
 {
     if ((m_repliesCount > 1) ||
-        ((m_repliesCount == 1) && (*m_paReplyText != ""))) {
+        ((m_repliesCount > 0) && (*m_paReplyText != ""))) {
         g_pAppManager->m_pClientExoApp->m_pInternal->ShowMouse(CClientExoAppInternal::MOUSEHIDE_ALL);
     }
     if (m_pActiveDialogPanel == 0) {
@@ -847,8 +831,8 @@ void CGuiInGame::ShowDialogReplies(unsigned int a, unsigned int b)
         unsigned int hasText = !m_paReplyText->IsEmpty();
         m_dialogSelectionA = 0;
         m_dialogSelectionB = hasText;
-        m_dialogSelectionActive = 1;
         m_dialogSelectionC = 0;
+        m_dialogSelectionActive = 1;
         UpdateDialog();
         static_cast<CSWGuiDialog*>(m_pActiveDialogPanel)->SetActiveControl(0, 0);
         return;
@@ -857,19 +841,24 @@ void CGuiInGame::ShowDialogReplies(unsigned int a, unsigned int b)
     static_cast<CSWGuiDialog*>(m_pActiveDialogPanel)->m_nCurrentEntry = b;
     UnlockDialogParticipantOrientations();
     CSWCCreature* pSpeakerCreature = g_pAppManager->m_pClientExoApp->GetCreatureByGameObjectID(speakerObjId);
-    bool bKeepSpeaker = (pSpeakerCreature != 0) && (pSpeakerCreature->m_bInParty != 0);
+    int bKeepSpeaker = 0;
+    if (pSpeakerCreature != 0 && pSpeakerCreature->m_bInParty)
+        bKeepSpeaker = 1;
     m_oidPrevDialogParticipantB = m_dialogParticipantIdB;
     m_dialogParticipantIdB = m_dialogParticipantIdA;
     CSWParty* pParty = g_pAppManager->m_pClientExoApp->GetSWParty();
     CSWCCreature* pPartyLeader = pParty->GetCharacter(0);
-    // EFFECTIVE: ours tests pPartyLeader before m_bConversationUseLeader on the bKeepSpeaker path. The leader test
-    // first is arm64 10 -> 3 but armv7 3 / 6 -> 33 / 35 (both games); nested ifs give the same bytes.
-    if ((!bKeepSpeaker || (m_bConversationUseLeader != 0)) && (pPartyLeader != 0)) {
-        speakerObjId = pPartyLeader->m_objectId;
+    if (bKeepSpeaker && !m_bConversationUseLeader) {
+        m_oidPrevDialogParticipantA = m_dialogParticipantIdA;
+        m_dialogParticipantIdA = speakerObjId;
+    } else if (pPartyLeader != 0) {
+        unsigned long long oidLeader = pPartyLeader->m_objectId;
+        m_oidPrevDialogParticipantA = m_dialogParticipantIdA;
+        m_dialogParticipantIdA = oidLeader;
+    } else {
+        m_oidPrevDialogParticipantA = m_dialogParticipantIdA;
+        m_dialogParticipantIdA = speakerObjId;
     }
-    unsigned long long prevParticipantA = m_dialogParticipantIdA;
-    m_dialogParticipantIdA = speakerObjId;
-    m_oidPrevDialogParticipantA = prevParticipantA;
     if ((m_pActiveDialogPanel != 0) && (m_pActiveDialogPanel == m_pDialogCinematicPanel)) {
         if (m_bDialogCameraSet == 0) InitializeShotCamera();
         UpdateShotCamera(m_paReplyCameraAngles[0], m_paReplyCameraIds[0], m_paReplyHeightOffsets[0],
@@ -911,7 +900,7 @@ void CGuiInGame::UpdateDialog()
             (pGameObjA->AsSWCObject() != 0)) {
             for (int i = 0; i < static_cast<int>(m_paReplyFlags[index]); i++) {
                 CGameObject* pGameObj = g_pAppManager->m_pClientExoApp->GetGameObject(
-                    static_cast<unsigned long long*>(m_paReplyAnimObjectIds[index])[i]);
+                    m_paReplyAnimObjectIds[index][i]);
                 if (pGameObj == 0) {
                     return;
                 }
@@ -942,8 +931,8 @@ void CGuiInGame::UpdateDialog()
                 unsigned int animCount = m_paReplyFlags[index];
                 InitializeDialogAnimationData(animCount);
                 for (int j = 0; j < static_cast<int>(animCount); j++)
-                    SetDialogAnimationData(j, static_cast<unsigned long long*>(m_paReplyAnimObjectIds[index])[j],
-                                           static_cast<unsigned short*>(m_paReplyAnimations[index])[j]);
+                    SetDialogAnimationData(j, m_paReplyAnimObjectIds[index][j],
+                                           m_paReplyAnimations[index][j]);
                 SetDialogAnimations();
             }
             if ((pServerObj != 0) && (pServerObj->AsSWSObject() != 0)) {
@@ -1082,20 +1071,15 @@ int CGuiInGame::HandleDialogSound(unsigned long long objId, const CResRef& resRe
 
 int CGuiInGame::CanPlayDialogAnimations(unsigned long long objId)
 {
-    if (objId == OBJECT_INVALID) return 1;
-
-    unsigned long long serverId = g_pAppManager->m_pServerExoApp->ClientToServerObjectId(objId);
-    CGameObject* pServerObj = g_pAppManager->m_pServerExoApp->GetGameObject(serverId);
-    if (pServerObj == 0) return 0;
-
-    if (pServerObj->AsSWSCreature() == 0) return 1;
-
-    CSWSCreature* pCreature = pServerObj->AsSWSCreature();
-    if (pCreature->IsDebilitated(0) != 0) return 0;
-
-    if (pCreature->GetDead() != 0) return 0;
-
-    if (pCreature->GetDeadTemp() != 0) return 0;
+    if (objId != OBJECT_INVALID) {
+        unsigned long long serverId = g_pAppManager->m_pServerExoApp->ClientToServerObjectId(objId);
+        CGameObject* pServerObj = g_pAppManager->m_pServerExoApp->GetGameObject(serverId);
+        if (pServerObj == 0) return 0;
+        if (pServerObj->AsSWSCreature() != 0) {
+            CSWSCreature* pCreature = pServerObj->AsSWSCreature();
+            if (pCreature->IsDebilitated(0) != 0 || pCreature->GetDead() != 0 || pCreature->GetDeadTemp() != 0) return 0;
+        }
+    }
     return 1;
 }
 
@@ -1220,86 +1204,54 @@ void CGuiInGame::UpdateDialogLipSync()
 // Splits dialog text on "##" markers, one segment per call.
 CExoString CGuiInGame::DialogNodeSpanningTextParse(const CExoString& text)
 {
-    if (m_dialogSpanRemaining >= 1) {
-        int remaining = m_dialogSpanRemaining;
-        int index = m_dialogSpanCount - remaining;
-        m_dialogSpanRemaining = remaining - 1;
-        return CExoString(m_dialogSpanNodes[index]);
+    char* pBuffer = 0;
+    if (m_dialogSpanRemaining > 0) {
+        return m_dialogSpanNodes[m_dialogSpanCount - m_dialogSpanRemaining--];
     }
 
-    int hashPos;
-    {
-        CExoString needle("##");
-        hashPos = text.Find(needle, 0);
-    }
-    if (hashPos == -1)
-        return CExoString(text);
-
-    m_dialogSpanCount = 0;
-
-    char* origBuf;
-    origBuf = new char[text.GetLength() + 1];
-    strcpy(origBuf, text.CStr());
-    origBuf[text.GetLength()] = '\0';
-
-    char* buf;
-    buf = origBuf;
-    int i;
-    i = 0;
-
-    // A segment ends at a "##" marker or at the character before the terminator; buf[i + 1]
-    // tells the two apart.
-    for (;;) {
-        char c = buf[i];
-        if (c != '#') {
-            if (c == '\0') {
-                goto finish;
-            } else if (buf[i + 1] != '\0') {
-                i = i + 1;
-                continue;
-            }
-        } else {
-            if (buf[i + 1] != '#' && buf[i + 1] != '\0') {
-                i = i + 1;
-                continue;
-            }
+    if (text.Find("##", 0) != -1) {
+        m_dialogSpanCount = 0;
+        int bError = 0;
+        char* pText = new char[text.GetLength() + 1];
+        strcpy(pText, text.CStr());
+        pText[text.GetLength()] = 0;
+        int nPosition = 0;
+        pBuffer = pText;
+        while (pText[nPosition] != 0) {
+            if ((pText[nPosition] == '#' && pText[nPosition + 1] == '#') || pText[nPosition + 1] == 0) {
+                if (nPosition == 0 && pText[1] != 0) {
+                    bError = 1;
+                    break;
+                }
+                int nLength = pText[nPosition + 1] == 0 ? nPosition + 1 : nPosition - 1;
+                char* pPart = new char[nLength + 1];
+                strncpy(pPart, pText, nLength);
+                pPart[nLength] = 0;
+                CExoString sPart(pPart);
+                if (pPart != 0)
+                    delete[] pPart;
+                if (m_dialogSpanCount == 8) {
+                    bError = 1;
+                    break;
+                }
+                m_dialogSpanNodes[m_dialogSpanCount++] = sPart;
+                if (pText[nPosition + 1] != 0) {
+                    if (pText[nPosition + 2] == 0)
+                        break;
+                    pText += nPosition + 3;
+                    nPosition = 0;
+                } else
+                    ++nPosition;
+            } else
+                ++nPosition;
         }
-
-        if (buf[1] != '\0' && i == 0) {
-            goto abandonParse;
-        }
-
-        {
-            int segLen = buf[i + 1] == '\0' ? (i + 1) : (i - 1);
-            char* tmp = new char[segLen + 1];
-            strncpy(tmp, buf, segLen);
-            tmp[segLen] = '\0';
-            CExoString token(tmp);
-            delete[] tmp;
-
-            if (m_dialogSpanCount == 8) {
-                goto abandonParse;
-            }
-            m_dialogSpanNodes[m_dialogSpanCount++] = token;
-
-            if (buf[i + 1] == '\0') {
-                i = i + 1;
-                continue;
-            }
-            if (buf[i + 2] == '\0') goto finish;
-            buf = buf + i + 3;
-            i = 0;
+        delete[] pBuffer;
+        if (!bError) {
+            m_dialogSpanRemaining = m_dialogSpanCount;
+            return m_dialogSpanNodes[m_dialogSpanCount - m_dialogSpanRemaining--];
         }
     }
-
-abandonParse:
-    delete[] origBuf;
-    return CExoString(text);
-
-finish:
-    delete[] origBuf;
-    m_dialogSpanRemaining = m_dialogSpanCount - 1;
-    return CExoString(m_dialogSpanNodes[0]);
+    return text;
 }
 
 void CGuiInGame::SetLockObjectOrientationInDialog(unsigned long long objId, int lock)
@@ -1495,7 +1447,6 @@ void CGuiInGame::UpdateStatus(unsigned char status, int value)
     case GUI_STATUS_ITEM_LOST:
         pSummary->m_flags |= CSWGuiStatusSummary::SUMMARY_DISPLAY_PENDING | CSWGuiStatusSummary::SUMMARY_ITEM_LOST;
         break;
-#if KOTOR1  // K1: no influence or max-FP statuses
     case GUI_STATUS_LEVEL_UP_SOUND:
         pSummary->m_flags |= CSWGuiStatusSummary::SUMMARY_SOUND_PENDING | CSWGuiStatusSummary::SUMMARY_LEVEL_UP_SOUND;
         break;
@@ -1505,7 +1456,7 @@ void CGuiInGame::UpdateStatus(unsigned char status, int value)
     case GUI_STATUS_COMPLETE_SOUND:
         pSummary->m_flags |= CSWGuiStatusSummary::SUMMARY_SOUND_PENDING | CSWGuiStatusSummary::SUMMARY_COMPLETE_SOUND;
         break;
-#else
+#if !KOTOR1  // K1: no influence or max-FP statuses
     case GUI_STATUS_INFLUENCE_GAINED:
         pSummary->AddInfluenceGained(static_cast<char>(value));
         break;
@@ -1517,15 +1468,6 @@ void CGuiInGame::UpdateStatus(unsigned char status, int value)
         break;
     case GUI_STATUS_MAX_FP_LOST:
         pSummary->AddMaxFPLost(value);
-        break;
-    case GUI_STATUS_LEVEL_UP_SOUND:
-        pSummary->m_flags |= CSWGuiStatusSummary::SUMMARY_SOUND_PENDING | CSWGuiStatusSummary::SUMMARY_LEVEL_UP_SOUND;
-        break;
-    case GUI_STATUS_NEW_QUEST_SOUND:
-        pSummary->m_flags |= CSWGuiStatusSummary::SUMMARY_SOUND_PENDING | CSWGuiStatusSummary::SUMMARY_NEW_QUEST_SOUND;
-        break;
-    case GUI_STATUS_COMPLETE_SOUND:
-        pSummary->m_flags |= CSWGuiStatusSummary::SUMMARY_SOUND_PENDING | CSWGuiStatusSummary::SUMMARY_COMPLETE_SOUND;
         break;
 #endif
     default:
@@ -1797,10 +1739,10 @@ void CGuiInGame::SetDialogAnimations()
         }
     }
 
+    unsigned short lastFlags;
     int bFoundDialogB = 0;
     int bFoundDialogA = 0;
-    unsigned short lastFlags = 0;
-    for (int i = 0; i < static_cast<int>(m_dialogAnimCount); i++) {
+    for (i = 0; i < static_cast<int>(m_dialogAnimCount); i++) {
         unsigned long long objId = m_paDialogAnimData[i];
         unsigned short flags = m_paDialogAnimFlags[i];
         CGameObject* pGameObj = g_pAppManager->m_pClientExoApp->GetGameObject(objId);
@@ -1841,7 +1783,7 @@ void CGuiInGame::SetDialogAnimations()
                         if (static_cast<CSWCObject*>(pCreature)->GetCurrentAnimation() != SERVER_ANIMATION_PAUSE) {
                             static_cast<CSWCObject*>(pCreature)->SetAnimation(SERVER_ANIMATION_PAUSE, 0, 1);
                         }
-                        if (static_cast<unsigned short>(flags - STUNT_ANIM_FIREFORGET_FIRST) < STUNT_ANIM_COUNT) {
+                        if (!(flags < STUNT_ANIM_FIREFORGET_FIRST || flags > STUNT_ANIM_FIREFORGET_FIRST + STUNT_ANIM_COUNT - 1)) {
                             static_cast<CSWCObject*>(pCreature)->AbortFireForgetAnimation(0);
                             static_cast<CSWCObject*>(pCreature)->RemoveAllFireForgetAnimations();
                             static_cast<CSWCObject*>(pCreature)->AddFireForgetAnimation(flags, 0);
@@ -1962,9 +1904,10 @@ void CGuiInGame::SetGuiInGameInventoryDirty(int flag)
 
 Vector CGuiInGame::GetAreaTranstionPosition()
 {
-    if (m_pAreaTransitionPanel != 0)
-        return static_cast<CSWGuiInGameAreaTransition*>(m_pAreaTransitionPanel)->m_position;
-    return Vector(0.0f, 0.0f, 0.0f);
+    CSWGuiInGameAreaTransition* p = static_cast<CSWGuiInGameAreaTransition*>(m_pAreaTransitionPanel);
+    if (p == 0)
+        return Vector();
+    return p->m_position;
 }
 
 Vector CGuiInGame::GetDialogCameraPosition(int bOffsetByOrientation)
@@ -2043,12 +1986,7 @@ void CGuiInGame::UpdateAreaTransitionGUI()
                 unsigned long long objId = m_areaTransitionObjId;
                 if (static_cast<CSWGuiInGameAreaTransition*>(m_pAreaTransitionPanel)->m_objId == objId) {
                     Vector pos1 = static_cast<CSWGuiInGameAreaTransition*>(m_pAreaTransitionPanel)->m_position;
-                    Vector pos2 = m_areaTransitionPosition;
-                    Vector delta;
-                    delta.x = pos1.x - pos2.x;
-                    delta.y = pos1.y - pos2.y;
-                    delta.z = pos1.z - pos2.z;
-                    if (magnitude(delta) < 0.0001f) return;
+                    if (magnitude(pos1 - m_areaTransitionPosition) < 0.0001f) return;
                     objId = m_areaTransitionObjId;
                 }
 
@@ -2310,26 +2248,31 @@ int CGuiInGame::IsGlobalFadeObscuring()
 
 bool CGuiInGame::InitializeStuntModelData(unsigned int count)
 {
-    if (count == 0) return false;
-    if (m_paStuntModelObjIds != 0) {
-        delete[] m_paStuntModelObjIds;
-        m_paStuntModelObjIds = 0;
+    int nResult = 0;
+    if (count != 0) {
+        if (m_paStuntModelObjIds != 0) {
+            delete[] m_paStuntModelObjIds;
+            m_paStuntModelObjIds = 0;
+        }
+        if (m_paStuntModelResRefs != 0) {
+            delete[] m_paStuntModelResRefs;
+            m_paStuntModelResRefs = 0;
+        }
+        m_stuntModelCount = count;
+        m_paStuntModelObjIds = new unsigned long long[count];
+        m_paStuntModelResRefs = new CResRef[m_stuntModelCount];
+        if (m_paStuntModelObjIds != 0 && m_paStuntModelResRefs != 0) {
+            nResult = 1;
+        } else {
+            delete[] m_paStuntModelObjIds;
+            m_paStuntModelObjIds = 0;
+            delete[] m_paStuntModelResRefs;
+            m_paStuntModelResRefs = 0;
+            m_stuntModelCount = 0;
+            nResult = 0;
+        }
     }
-    if (m_paStuntModelResRefs != 0) {
-        delete[] m_paStuntModelResRefs;
-        m_paStuntModelResRefs = 0;
-    }
-    m_stuntModelCount = count;
-    m_paStuntModelObjIds = new unsigned long long[count];
-    m_paStuntModelResRefs = new CResRef[count];
-    if (m_paStuntModelObjIds == 0) {
-        m_paStuntModelObjIds = 0;
-        delete[] m_paStuntModelResRefs;
-        m_paStuntModelResRefs = 0;
-        m_stuntModelCount = 0;
-        return false;
-    }
-    return true;
+    return nResult;
 }
 
 int CGuiInGame::LoadStuntModelsForDialog()
@@ -2560,8 +2503,8 @@ void CGuiInGame::HandleDialogSelection(int index, int hasText)
         InitializeDialogAnimationData(m_paReplyFlags[index]);
 
     for (int i = 0; i < static_cast<int>(m_paReplyFlags[index]); i++)
-        SetDialogAnimationData(i, static_cast<unsigned long long*>(m_paReplyAnimObjectIds[index])[i],
-                               static_cast<unsigned short*>(m_paReplyAnimations[index])[i]);
+        SetDialogAnimationData(i, m_paReplyAnimObjectIds[index][i],
+                               m_paReplyAnimations[index][i]);
 
     if (m_paReplyFadeTypes[index] != 0) {
         int fadeArg = 1;
@@ -3427,11 +3370,16 @@ void CGuiInGame::HidePowersFeatsSkillsDebugMenu()
 int CGuiInGame::TutorialReasonWillShowWindow(unsigned char reason)
 {
 #if KOTOR1  // K1: the shown test is GetTutorialWindowHasBeenShown
-    if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bTutorialWindows == 0 ||
-        GetTutorialWindowHasBeenShown(reason) != 0 || m_nGlobalDialogState != 0) {
-        return false;
+    int bResult = 0;
+    if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bTutorialWindows != 0) {
+        if (GetTutorialWindowHasBeenShown(reason) != 0) {
+            return 0;
+        }
+        if (m_nGlobalDialogState == 0 && m_pTutorialBox->TutorialReasonIsValid(reason) != 0) {
+            bResult = 1;
+        }
     }
-    return m_pTutorialBox->TutorialReasonIsValid(reason) != 0;
+    return bResult;
 #else
     unsigned char byteIndex = reason >> 3;
     unsigned char bitIndex = reason & 7;
@@ -3456,10 +3404,7 @@ bool CGuiInGame::ShowTutorialWindow(unsigned char reason, unsigned long long ins
 {
     CClientOptions* pOpts = g_pAppManager->m_pClientExoApp->GetClientOptions();
 #if KOTOR1  // K1: higher ids are refused
-    if (reason > 42) {
-        return false;
-    }
-    if (pOpts->m_bTutorialWindows == 0) {
+    if (!pOpts->m_bTutorialWindows || reason >= 43) {
         return false;
     }
     if (GetTutorialWindowHasBeenShown(reason) != 0) {
@@ -3881,8 +3826,8 @@ int CGuiInGame::InitializeRepliesData(unsigned int count)
     m_paReplyFadeDelays = new float[m_repliesCount];
     m_paReplyFadeLengths = new float[m_repliesCount];
     m_paReplyFlags = new unsigned int[m_repliesCount];
-    m_paReplyAnimObjectIds = reinterpret_cast<void**>(new unsigned long long*[m_repliesCount]);
-    m_paReplyAnimations = reinterpret_cast<void**>(new unsigned short*[m_repliesCount]);
+    m_paReplyAnimObjectIds = new unsigned long long*[m_repliesCount];
+    m_paReplyAnimations = new unsigned short*[m_repliesCount];
     return 0;
 }
 
@@ -3917,8 +3862,8 @@ void CGuiInGame::SetReplyData(unsigned int index, const CExoString& text, unsign
             m_paReplyAnimations[index] = 0;
         }
         for (idx2 = 0; idx2 < static_cast<int>(count); idx2++) {
-            static_cast<unsigned long long*>(m_paReplyAnimObjectIds[index])[idx2] = paU[idx2];
-            static_cast<unsigned short*>(m_paReplyAnimations[index])[idx2] = paT[idx2];
+            m_paReplyAnimObjectIds[index][idx2] = paU[idx2];
+            m_paReplyAnimations[index][idx2] = paT[idx2];
         }
     }
 }
@@ -3944,7 +3889,7 @@ bool CGuiInGame::HandleDialogReplies(unsigned int a1, unsigned long long a2, uns
                 CSWSPlayer* pPlayer = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(playerId);
                 unsigned long long clientId = g_pAppManager->m_pClientExoApp->ServerToClientObjectId(pPlayer->m_gameObjectId);
                 CGameObject* pGameObj = g_pAppManager->m_pClientExoApp->GetGameObject(clientId);
-                g_pSWTlkTable->ParseStr(text, pGameObj, 1, 0);
+                g_pSWTlkTable->ParseStr(text, pGameObj, i > a4, 0);
 #if !KOTOR1
                 while (text.GetLength() >= 1 && text[0] == ' ')
                     text = text.SubString(1, text.GetLength() - 1);
@@ -4095,28 +4040,28 @@ void CGuiInGame::AppendToMsgBuffer(const CExoString& text, unsigned int a, unsig
 }
 
 // Reads the list head twice: once to seed the cursor, once for the entry.
-bool CGuiInGame::GetCanOrientInDialog(unsigned long long objId)
+int CGuiInGame::GetCanOrientInDialog(unsigned long long objId)
 {
-    if (objId == OBJECT_INVALID) return false;
+    if (objId == OBJECT_INVALID) return 0;
     CExoLinkedListNode* pos = m_orientExclusionList.m_pInternal->m_pHead;
     void* pData = m_orientExclusionList.m_pInternal->m_pHead ? m_orientExclusionList.m_pInternal->m_pHead->m_pData : 0;
     while (pos != 0) {
-        if (*static_cast<unsigned long long*>(pData) == objId) return false;
+        if (*static_cast<unsigned long long*>(pData) == objId) return 0;
         pData = m_orientExclusionList.GetNext(pos);
     }
-    return true;
+    return 1;
 }
 
-bool CGuiInGame::GetCanHeadFollowInDialog(unsigned long long objId)
+int CGuiInGame::GetCanHeadFollowInDialog(unsigned long long objId)
 {
-    if (objId == OBJECT_INVALID) return false;
+    if (objId == OBJECT_INVALID) return 0;
     CExoLinkedListNode* pos = m_headFollowExclusionList.m_pInternal->m_pHead;
     void* pData = m_headFollowExclusionList.m_pInternal->m_pHead ? m_headFollowExclusionList.m_pInternal->m_pHead->m_pData : 0;
     while (pos != 0) {
-        if (*static_cast<unsigned long long*>(pData) == objId) return false;
+        if (*static_cast<unsigned long long*>(pData) == objId) return 0;
         pData = m_headFollowExclusionList.GetNext(pos);
     }
-    return true;
+    return 1;
 }
 
 void CGuiInGame::CleanUpEntryNode()
@@ -4185,9 +4130,9 @@ void CGuiInGame::ShowUpgradeScreen(unsigned long long itemObjId, unsigned long l
         }
         CSWGuiUpgradeSelection* pPanel = new CSWGuiUpgradeSelection(m_pGuiManager, creatureObjId);
         m_pUpgradeScreenPanel = pPanel;
-        pPanel->m_bParam3 = (a != 0);
         pPanel->m_itemObjId = itemObjId;
         pPanel->m_creatureObjId = creatureObjId;
+        pPanel->m_bParam3 = (a != 0);
         pPanel->m_bParam4 = (b != 0);
         if (desc.m_sString != 0 && desc.m_sString[0] != '\0')
             SetUpgradeDescription(pPanel, desc);
@@ -4553,6 +4498,65 @@ bool CGuiInGame::IsOverlayDialogAnimation(unsigned short anim)
 // Per-shot dialog camera update. The other modes re-orient the two participants toward each other
 // (honouring the orient and head-follow exclusion lists) and then pick the shot: nShotType 6 comes
 // from the placeable cameras, anything else from the 2D range table.
+static inline __attribute__((always_inline)) Vector operator*(const Quaternion& q, const Vector& v)
+{
+    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+        return v;
+    float fXX = q.x * q.x;
+    float fYY = q.y * q.y;
+    float fZZ = q.z * q.z;
+    float fXY = q.y * q.x;
+    float fXZ = q.z * q.x;
+    float fWX = q.x * q.w;
+    float fYZ = q.z * q.y;
+    float fWY = q.y * q.w;
+    float fWZ = q.z * q.w;
+    return Vector((1.0f - (fZZ + fYY) * 2.0f) * v.x + ((fXY - fWZ) * 2.0f) * v.y + ((fWY + fXZ) * 2.0f) * v.z,
+                  ((fWZ + fXY) * 2.0f) * v.x + (1.0f - (fZZ + fXX) * 2.0f) * v.y + ((fYZ - fWX) * 2.0f) * v.z,
+                  ((fXZ - fWY) * 2.0f) * v.x + ((fYZ + fWX) * 2.0f) * v.y + (1.0f - (fYY + fXX) * 2.0f) * v.z);
+}
+
+#if !KOTOR1
+static inline void SetCarthDialogCamera(unsigned int nShotType, unsigned short nAppearanceA, unsigned short nAppearanceB)
+{
+    switch (nAppearanceA) {
+    case APPEARANCE_REPUBLIC_OFFICER_MALE_OLD_WHITE:
+        if (nShotType == 3 && nAppearanceB == APPEARANCE_REPUBLIC_OFFICER_MALE_OLD_BLACK) {
+            AspyrHackCameraFocus = 0.0f;
+            AspyrHackCameraDistance = 1.0f;
+            AspyrHackCameraYaw = 70.0f;
+            return;
+        }
+        break;
+    case APPEARANCE_REPUBLIC_OFFICER_FEMALE_OLD_BLACK:
+        if (nShotType == 3 && nAppearanceB == APPEARANCE_REPUBLIC_OFFICER_MALE_OLD_BLACK) {
+            AspyrHackCameraFocus = 0.2f;
+            AspyrHackCameraDistance = 1.0f;
+            AspyrHackCameraYaw = 70.0f;
+            return;
+        }
+        break;
+    case APPEARANCE_REPUBLIC_OFFICER_MALE_OLD_BLACK:
+        if (nShotType == 2 && nAppearanceB == APPEARANCE_REPUBLIC_OFFICER_FEMALE_OLD_BLACK) {
+            AspyrHackCameraFocus = 0.2f;
+            AspyrHackCameraDistance = 1.0f;
+            AspyrHackCameraYaw = 70.0f;
+            return;
+        }
+        if (nShotType == 2 && nAppearanceB == APPEARANCE_REPUBLIC_OFFICER_MALE_OLD_WHITE) {
+            AspyrHackCameraFocus = 0.8f;
+            AspyrHackCameraDistance = 0.6f;
+            AspyrHackCameraYaw = 120.0f;
+            return;
+        }
+        break;
+    }
+    AspyrHackCameraFocus = 0.0f;
+    AspyrHackCameraDistance = 0.0f;
+    AspyrHackCameraYaw = 0.0f;
+}
+
+#endif
 void CGuiInGame::UpdateShotCamera(unsigned int nShotType, int nCharId, float fC, float fD, unsigned int nArg, int nVideoEffect)
 {
     CGameObject* pObj = g_pAppManager->m_pClientExoApp->GetGameObject(m_oidPrevDialogParticipantA);
@@ -4610,25 +4614,12 @@ void CGuiInGame::UpdateShotCamera(unsigned int nShotType, int nCharId, float fC,
                     if (_finite(static_cast<double>(fAngle)) != 0) fMaxTurn = fAngle;
 #endif
                     if (fMaxTurn > fHeadTurn) {
-                        Vector vAxis = { 0.0f, 0.0f, 1.0f };
                         float fTurn = fMaxTurn - (fHeadTurn + 1.0f);
-                        float fCross = vDir.x * (vHead.y * vAxis.z - vHead.z * vAxis.y) +
-                                       vDir.y * (vHead.z * vAxis.x - vHead.x * vAxis.z) +
-                                       vDir.z * (vHead.x * vAxis.y - vHead.y * vAxis.x);
-                        if (fCross > 0.0f) fTurn = -fTurn;
-                        Quaternion qTurn(vAxis, fTurn * 0.017453292f);
-                        Vector r = vHead;
-                        if (quaternionidentityoptimization == 0 || (qTurn.w != 1.0f && qTurn.w != -1.0f)) {
-                            float w = qTurn.w, x = qTurn.x, y = qTurn.y, z = qTurn.z;
-                            float xx = x * x, yy = y * y, zz = z * z;
-                            float xy = x * y, xz = x * z, wx = w * x;
-                            float yz = y * z, wy = w * y;
-                            float wz = w * z;
-                            r.x = vHead.x * (1.0f - ((yy + zz) + (yy + zz))) + vHead.y * ((xy - wz) + (xy - wz)) + vHead.z * ((xz + wy) + (xz + wy));
-                            r.y = vHead.x * ((xy + wz) + (xy + wz)) + vHead.y * (1.0f - ((xx + zz) + (xx + zz))) + vHead.z * ((yz - wx) + (yz - wx));
-                            r.z = vHead.x * ((xz - wy) + (xz - wy)) + vHead.y * ((yz + wx) + (yz + wx)) + vHead.z * (1.0f - ((xx + yy) + (xx + yy)));
-                        }
-                        vOrient = r;
+                        Vector vCross = cross(vHead, Vector(0.0f, 0.0f, 1.0f));
+                        fDot = dot(vCross, vDir);
+                        if (fDot > 0.0f) fTurn *= -1.0f;
+                        Quaternion qTurn(Vector(0.0f, 0.0f, 1.0f), fTurn * 0.017453292f);
+                        vOrient = qTurn * vHead;
                     }
                     bHeadFollow = true;
                 }
@@ -4680,25 +4671,12 @@ void CGuiInGame::UpdateShotCamera(unsigned int nShotType, int nCharId, float fC,
                     if (_finite(static_cast<double>(fAngle)) != 0) fMaxTurn = fAngle;
 #endif
                     if (fMaxTurn > fHeadTurn) {
-                        Vector vAxis = { 0.0f, 0.0f, 1.0f };
                         float fTurn = fMaxTurn - (fHeadTurn + 1.0f);
-                        float fCross = vDir.x * (vHead.y * vAxis.z - vHead.z * vAxis.y) +
-                                       vDir.y * (vHead.z * vAxis.x - vHead.x * vAxis.z) +
-                                       vDir.z * (vHead.x * vAxis.y - vHead.y * vAxis.x);
-                        if (fCross > 0.0f) fTurn = -fTurn;
-                        Quaternion qTurn(vAxis, fTurn * 0.017453292f);
-                        Vector r = vHead;
-                        if (quaternionidentityoptimization == 0 || (qTurn.w != 1.0f && qTurn.w != -1.0f)) {
-                            float w = qTurn.w, x = qTurn.x, y = qTurn.y, z = qTurn.z;
-                            float xx = x * x, yy = y * y, zz = z * z;
-                            float xy = x * y, xz = x * z, wx = w * x;
-                            float yz = y * z, wy = w * y;
-                            float wz = w * z;
-                            r.x = vHead.x * (1.0f - ((yy + zz) + (yy + zz))) + vHead.y * ((xy - wz) + (xy - wz)) + vHead.z * ((xz + wy) + (xz + wy));
-                            r.y = vHead.x * ((xy + wz) + (xy + wz)) + vHead.y * (1.0f - ((xx + zz) + (xx + zz))) + vHead.z * ((yz - wx) + (yz - wx));
-                            r.z = vHead.x * ((xz - wy) + (xz - wy)) + vHead.y * ((yz + wx) + (yz + wx)) + vHead.z * (1.0f - ((xx + yy) + (xx + yy)));
-                        }
-                        vOrient = r;
+                        Vector vCross = cross(vHead, Vector(0.0f, 0.0f, 1.0f));
+                        fDot = dot(vCross, vDir);
+                        if (fDot > 0.0f) fTurn *= -1.0f;
+                        Quaternion qTurn(Vector(0.0f, 0.0f, 1.0f), fTurn * 0.017453292f);
+                        vOrient = qTurn * vHead;
                     }
                     bHeadFollow = true;
                 }
@@ -4734,8 +4712,11 @@ void CGuiInGame::UpdateShotCamera(unsigned int nShotType, int nCharId, float fC,
                 if (nShotType == 1) {
                     unsigned short nAnim = SERVER_ANIMATION_TALK_NORMAL;
                     for (int i = 0; i < static_cast<int>(m_dialogAnimCount); i++) {
-                        if (m_paDialogAnimData[i] == m_dialogParticipantIdA) {
-                            nAnim = m_paDialogAnimFlags[i];
+                        unsigned long long oidAnim = m_paDialogAnimData[i];
+                        unsigned short nDialogAnim = m_paDialogAnimFlags[i];
+                        unsigned long long oidParticipant = GetDialogParticipantA();
+                        if (oidAnim == oidParticipant) {
+                            nAnim = nDialogAnim;
                             break;
                         }
                     }
@@ -4749,14 +4730,10 @@ void CGuiInGame::UpdateShotCamera(unsigned int nShotType, int nCharId, float fC,
 #endif
                         C2DA* p2DA = g_pRules->m_p2DArrays->m_pDialogAnimations;
                         int bGot = p2DA->GetFLOATEntry(nAnim - SERVER_ANIMATION_BASE, CExoString("CU_PB_Range"), &fRange);
-                        double dRange;
                         if (bGot == 0) {
-                            dRange = 0.0;
                             fRange = 0.0f;
-                        } else {
-                            dRange = fRange;
                         }
-                        if (dRange < 0.001 && dRange > -0.001) {
+                        if (fRange < 0.001 && fRange > -0.001) {
                             fRange = 0.0f;
                         }
 #if !KOTOR1  // K1 has no range bonus for the last appearance
@@ -4789,50 +4766,14 @@ void CGuiInGame::UpdateShotCamera(unsigned int nShotType, int nCharId, float fC,
                     if (pCreature != 0) {
                         nAppearanceB = pCreature->m_pCreatureAppearance->m_nAppearanceId;
                     }
-                    AspyrHackCameraDistance = 1.0f;
-                    if (nAppearanceA == APPEARANCE_REPUBLIC_OFFICER_MALE_OLD_WHITE) {
-                        if (nShotType == 3 && nAppearanceB == APPEARANCE_REPUBLIC_OFFICER_MALE_OLD_BLACK) {
-                            AspyrHackCameraFocus = 0.0f;
-                            AspyrHackCameraYaw = 70.0f;
-                        } else {
-                            AspyrHackCameraFocus = 0.0f;
-                            AspyrHackCameraDistance = 0.0f;
-                            AspyrHackCameraYaw = 0.0f;
-                        }
-                    } else if (nAppearanceA == APPEARANCE_REPUBLIC_OFFICER_MALE_OLD_BLACK) {
-                        if (nShotType == 2 && nAppearanceB == APPEARANCE_REPUBLIC_OFFICER_FEMALE_OLD_BLACK) {
-                            AspyrHackCameraFocus = 0.2f;
-                            AspyrHackCameraYaw = 70.0f;
-                        } else if (nShotType == 2 && nAppearanceB == APPEARANCE_REPUBLIC_OFFICER_MALE_OLD_WHITE) {
-                            AspyrHackCameraFocus = 0.8f;
-                            AspyrHackCameraDistance = 0.6f;
-                            AspyrHackCameraYaw = 120.0f;
-                        } else {
-                            AspyrHackCameraFocus = 0.0f;
-                            AspyrHackCameraDistance = 0.0f;
-                            AspyrHackCameraYaw = 0.0f;
-                        }
-                    } else if (nAppearanceA == APPEARANCE_REPUBLIC_OFFICER_FEMALE_OLD_BLACK) {
-                        if (nShotType == 3 && nAppearanceB == APPEARANCE_REPUBLIC_OFFICER_MALE_OLD_BLACK) {
-                            AspyrHackCameraFocus = 0.2f;
-                            AspyrHackCameraYaw = 70.0f;
-                        } else {
-                            AspyrHackCameraFocus = 0.0f;
-                            AspyrHackCameraDistance = 0.0f;
-                            AspyrHackCameraYaw = 0.0f;
-                        }
-                    } else {
-                        AspyrHackCameraFocus = 0.0f;
-                        AspyrHackCameraDistance = 0.0f;
-                        AspyrHackCameraYaw = 0.0f;
-                    }
+                    SetCarthDialogCamera(nShotType, nAppearanceA, nAppearanceB);
                 }
 #endif
                 pBehavior->SetShot(m_dialogParticipantIdA, m_dialogParticipantIdB, nShotType, fC, fD, fRange);
 #if KOTOR1  // K1: a dialog shot always turns the video effect off
                 g_pAppManager->m_pClientExoApp->DisableVideoEffect();
 #else
-                if (static_cast<unsigned int>(nVideoEffect) < static_cast<unsigned int>(VIDEO_EFFECT_NONE_NO_CAPTION)) {
+                if (!(nVideoEffect == VIDEO_EFFECT_NONE || nVideoEffect == VIDEO_EFFECT_NONE_NO_CAPTION)) {
                     g_pAppManager->m_pClientExoApp->EnableVideoEffect(nVideoEffect);
                 } else if (m_bScriptVideoEffect == 0) {
                     g_pAppManager->m_pClientExoApp->DisableVideoEffect();
@@ -4841,6 +4782,8 @@ void CGuiInGame::UpdateShotCamera(unsigned int nShotType, int nCharId, float fC,
             }
         } else {
             if (pBehavior != 0) {
+                float fLastD = 0.0f;
+                float fShotF = 55.0f;
                 int i;
                 bool bFound = false;
                 for (i = 0; i < m_placeableCameraCount; i++) {
@@ -4851,8 +4794,6 @@ void CGuiInGame::UpdateShotCamera(unsigned int nShotType, int nCharId, float fC,
                 }
                 Vector vPos;
                 Quaternion qRot;
-                float fShotF;
-                float fLastD;
                 if (bFound) {
                     CGuiPlaceableCamera* pCam = &m_placeableCameras[i];
                     vPos = pCam->m_position;
@@ -4865,8 +4806,6 @@ void CGuiInGame::UpdateShotCamera(unsigned int nShotType, int nCharId, float fC,
                     vPos.x = 0.0f;
                     vPos.y = 0.0f;
                     vPos.z = 0.0f;
-                    fShotF = 55.0f;
-                    fLastD = 0.0f;
                 }
 #if !KOTOR1  // K1 has no Aspyr camera hacks
                 if (!IsGameModded() && AspyrHackCarthDialog) {
@@ -4890,7 +4829,7 @@ void CGuiInGame::UpdateShotCamera(unsigned int nShotType, int nCharId, float fC,
                 }
 #endif
 #else
-                if (static_cast<unsigned int>(nVideoEffect) < static_cast<unsigned int>(VIDEO_EFFECT_NONE_NO_CAPTION)) {
+                if (!(nVideoEffect == VIDEO_EFFECT_NONE || nVideoEffect == VIDEO_EFFECT_NONE_NO_CAPTION)) {
                     g_pAppManager->m_pClientExoApp->EnableVideoEffect(nVideoEffect);
                 } else if (m_bScriptVideoEffect == 0) {
                     g_pAppManager->m_pClientExoApp->DisableVideoEffect();
@@ -5112,59 +5051,49 @@ void CGuiInGame::ResetInterfaceForSize()
 #if KOTOR1
 void CGuiInGame::ShowPartySelection(const CExoString& text, int a, int forceNpc1, int forceNpc2)
 {
-    if (m_bInitialized == 0) {
-        return;
-    }
-
     CServerExoApp* pServerExoApp = g_pAppManager->m_pServerExoApp;
-    if (pServerExoApp->GetPartyTable()->m_nControlledNPC != -1) {
-        return;
-    }
-    if (pServerExoApp->GetPlayerCreature() == 0) {
-        return;
-    }
-    if (pServerExoApp->GetPlayerCreature()->GetArea() == 0) {
-        return;
-    }
-    CSWArea* pArea = pServerExoApp->GetPlayerCreature()->GetArea();
-    if (__builtin_expect(a == 0, 1) && static_cast<CSWSArea*>(pArea)->m_nUnescapable != 0) {
-        return;
-    }
-    if (m_pGuiManager->PanelExists(m_pMessagesPanel)) {
-        return;
-    }
+    if (m_bInitialized != 0)
+    {
+        if (pServerExoApp->GetPartyTable()->m_nControlledNPC == -1
+            && pServerExoApp->GetPlayerCreature() != 0
+            && pServerExoApp->GetPlayerCreature()->GetArea() != 0
+            && (static_cast<CSWSArea*>(pServerExoApp->GetPlayerCreature()->GetArea())->m_nUnescapable == 0 || a != 0)
+            && m_pGuiManager->PanelExists(m_pMessagesPanel) == 0)
+        {
+            if (a != 0) {
+                if (m_bPaused == 0) {
+                    g_pAppManager->m_pClientExoApp->GetSWCMessage()->SendPlayerToServerInput_TogglePauseRequest();
+                }
+                m_pGuiManager->PlayGuiSound(GUISOUND_FULLSCREEN_PANEL_ADDED);
+                g_pExoSound->SetSoundMode(CExoSound::CEXOSOUND_MODE_PAUSE_ALL_BUT_MUSIC);
+            }
 
-    if (a != 0) {
-        if (m_bPaused == 0) {
-            g_pAppManager->m_pClientExoApp->GetSWCMessage()->SendPlayerToServerInput_TogglePauseRequest();
+            if (m_pMessagesPanel == 0) {
+                m_pMessagesPanel = new CSWGuiPartySelection(m_pGuiManager);
+            }
+            static_cast<CSWGuiPartySelection*>(m_pMessagesPanel)->m_sExitScript = text;
+            static_cast<CSWGuiPartySelection*>(m_pMessagesPanel)->m_bFromScript = a;
+            static_cast<CSWGuiPartySelection*>(m_pMessagesPanel)->SetForcedNPC(forceNpc1, forceNpc2);
+            static_cast<CSWGuiPartySelection*>(m_pMessagesPanel)->m_nReturnInputClass = (!a) << 1;
+            m_pGuiManager->AddPanel(m_pMessagesPanel, 3, 1);
+            g_pAppManager->m_pClientExoApp->SetInputClass(INPUTCLASS_GUI, 1);
         }
-        m_pGuiManager->PlayGuiSound(GUISOUND_FULLSCREEN_PANEL_ADDED);
-        g_pExoSound->SetSoundMode(CExoSound::CEXOSOUND_MODE_PAUSE_ALL_BUT_MUSIC);
     }
-
-    if (m_pMessagesPanel == 0) {
-        m_pMessagesPanel = new CSWGuiPartySelection(m_pGuiManager);
-    }
-    static_cast<CSWGuiPartySelection*>(m_pMessagesPanel)->m_sExitScript = text;
-    static_cast<CSWGuiPartySelection*>(m_pMessagesPanel)->m_bFromScript = a;
-    static_cast<CSWGuiPartySelection*>(m_pMessagesPanel)->SetForcedNPC(forceNpc1, forceNpc2);
-    static_cast<CSWGuiPartySelection*>(m_pMessagesPanel)->m_nReturnInputClass = (!a) << 1;
-    m_pGuiManager->AddPanel(m_pMessagesPanel, 3, 1);
-    g_pAppManager->m_pClientExoApp->SetInputClass(INPUTCLASS_GUI, 1);
 }
 
 int CGuiInGame::GetPartyAccessPanelUp(int bEquipOnly)
 {
-    if (m_pGuiManager == 0) return 0;
-    if (m_pGuiManager->PanelExists(m_apScreenPanels[SCREEN_EQUIP])) return 1;
-    if (bEquipOnly == 0 && m_pGuiManager->PanelExists(m_apScreenPanels[SCREEN_INVENTORY])) return 1;
+    if (m_pGuiManager != 0) {
+        if (m_pGuiManager->PanelExists(m_apScreenPanels[SCREEN_EQUIP])) return 1;
+        if (bEquipOnly == 0 && m_pGuiManager->PanelExists(m_apScreenPanels[SCREEN_INVENTORY])) return 1;
+    }
     return 0;
 }
 
 int CGuiInGame::GetCurrentEquipScreenNPC()
 {
     if (m_pGuiManager != 0 && m_pGuiManager->PanelExists(m_apScreenPanels[SCREEN_EQUIP])) {
-        return static_cast<CSWGuiInGameEquip*>(m_apScreenPanels[SCREEN_EQUIP])->m_slot.m_nShownNPC;
+        return static_cast<CSWGuiInGameEquip*>(m_apScreenPanels[SCREEN_EQUIP])->m_nShownNPC;
     }
     return -1;
 }
@@ -5782,7 +5711,7 @@ int CGuiInGame::IsFireForgetDialogAnimation(unsigned short a)
             return 1;
     }
 
-    return static_cast<unsigned short>(a - STUNT_ANIM_FIREFORGET_FIRST) < STUNT_ANIM_COUNT;
+    return IsFireForgetDialogStuntAnimation(a);
 }
 
 int CGuiInGame::IsLoopingDialogAnimation(unsigned short a)
@@ -5816,5 +5745,5 @@ int CGuiInGame::IsLoopingDialogAnimation(unsigned short a)
             return 1;
     }
 
-    return static_cast<unsigned short>(a - STUNT_ANIM_LOOPING_FIRST) < STUNT_ANIM_COUNT;
+    return IsLoopingDialogStuntAnimation(a);
 }

@@ -57,6 +57,7 @@ public:
     void AddPointSourceWind(Vector v, float fRadius, float fLife, float fStrength);
     // The same noise field as GetGlobalWind, without the point-source half.
     Vector GetGlobalWindNoPoint(const Vector& v, float f);
+    Vector GetBaseWind() { return m_vWind; }
 
     List<PointSourceWind> m_lPointSourceWinds;
     Vector m_vWind;

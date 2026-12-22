@@ -77,7 +77,7 @@ public:
     const SafePointer<CAurTexture>& Textures(int i) const { return (&m_spr0)[i]; }
 
     // Texture names read out of the .txi: bump map, bumpy shiny map, env map.
-    char* m_apszMapNames[3] = {};
+    char* m_apszMapNames[3];
 
     List<Aurora::AuroraBlendModes> m_lstSrcBlend;
     List<Aurora::AuroraBlendModes> m_lstDstBlend;

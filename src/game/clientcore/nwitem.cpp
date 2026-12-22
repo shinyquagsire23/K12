@@ -22,19 +22,19 @@ enum {
 // two nonzero defaults.
 CSWBaseItem::CSWBaseItem()
 {
+    m_nEquipableSlots = 0;
+    m_nNameStrRef = -1;
     m_nModelType = 0;
     memset(m_resRefStem, 0, sizeof(m_resRefStem));
     m_bHasEnvMap = 0;
-    m_nBodyVar = 1;
     m_nInvSoundType = 0;
     m_pRequiredFeats = 0;
     m_nRequiredFeats = 0;
     m_bRotateOnGround = 0;
+    m_nBodyVar = 1;
     m_nWeaponSpecializationFeat = 0;
     m_nWeaponFocusFeat = 0;
     m_nDenySubrace = 0;
-    m_nNameStrRef = -1;
-    m_nEquipableSlots = 0;
     m_nMaxDexBonus = MAX_DEX_BONUS_NONE;
 }
 
@@ -116,7 +116,6 @@ inline void CSWBaseItem::SetItemClassResRefChunk(char* pszClass)
 void CSWBaseItemArray::Load()
 {
     int i;
-    int nRow;
     C2DA* pTable = new C2DA(CResRef("BASEITEMS"), 0);
     pTable->Load2DArray();
 
@@ -126,30 +125,27 @@ void CSWBaseItemArray::Load()
     int nValue;
     float fValue;
     CExoString sValue;
-    for (nRow = 0; nRow < m_count; nRow++) {
-        int nFound;
-
+    for (int nRow = 0; nRow < m_count; nRow++) {
         pTable->GetINTEntry(nRow, CExoString("Name"), &nValue);
-        CSWBaseItem* pItem = &m_pItems[nRow];
-        pItem->m_nNameStrRef = nValue;
+        m_pItems[nRow].SetNameStrRef(nValue);
 
         pTable->GetINTEntry(nRow, CExoString("EquipableSlots"), &nValue);
-        m_pItems[nRow].m_nEquipableSlots = nValue;
+        m_pItems[nRow].SetEquipableSlots(nValue);
 
         pTable->GetINTEntry(nRow, CExoString("CanRotateIcon"), &nValue);
-        m_pItems[nRow].m_bCanRotateIcon = nValue;
+        m_pItems[nRow].SetCanRotateIcon(nValue);
 
         pTable->GetINTEntry(nRow, CExoString("ModelType"), &nValue);
-        m_pItems[nRow].m_nModelType = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetModelType(static_cast<unsigned char>(nValue));
 
         pTable->GetCExoStringEntry(nRow, CExoString("ItemClass"), &sValue);
         m_pItems[nRow].SetItemClassResRefChunk(sValue.CStr());
 
         pTable->GetINTEntry(nRow, CExoString("GenderSpecific"), &nValue);
-        m_pItems[nRow].m_bHasTextureVariation = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetGenderSpecific(static_cast<unsigned char>(nValue));
 
         pTable->GetINTEntry(nRow, CExoString("PartEnvMap"), &nValue);
-        m_pItems[nRow].m_bHasEnvMap = nValue;
+        m_pItems[nRow].SetPartEnvMap(nValue);
 
         pTable->GetCExoStringEntry(nRow, CExoString("DefaultModel"), &sValue);
         m_pItems[nRow].SetDefaultModelResRef(CResRef(sValue));
@@ -158,125 +154,129 @@ void CSWBaseItemArray::Load()
         m_pItems[nRow].SetDefaultIconResRef(CResRef(sValue));
 
         pTable->GetINTEntry(nRow, CExoString("Container"), &nValue);
-        m_pItems[nRow].m_bContainer = nValue;
+        m_pItems[nRow].SetIsContainer(nValue);
 
         pTable->GetINTEntry(nRow, CExoString("WeaponWield"), &nValue);
-        m_pItems[nRow].m_weaponWieldType = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetWeaponWield(static_cast<unsigned char>(nValue));
 
         pTable->GetINTEntry(nRow, CExoString("WeaponType"), &nValue);
-        m_pItems[nRow].m_nWeaponType = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetWeaponType(static_cast<unsigned char>(nValue));
 
         pTable->GetINTEntry(nRow, CExoString("DamageFlags"), &nValue);
-        m_pItems[nRow].m_nDamageFlags = nValue;
+        m_pItems[nRow].SetDamageFlags(nValue);
 
         pTable->GetINTEntry(nRow, CExoString("WeaponSize"), &nValue);
-        m_pItems[nRow].m_nWeaponSize = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetWeaponSize(static_cast<unsigned char>(nValue));
 
-        nFound = pTable->GetINTEntry(nRow, CExoString("RangedWeapon"), &nValue);
-        m_pItems[nRow].m_bRangedWeapon = nFound ? static_cast<unsigned char>(nValue) : static_cast<unsigned char>(0);
+        if (pTable->GetINTEntry(nRow, CExoString("RangedWeapon"), &nValue))
+            m_pItems[nRow].SetRangedWeapon(static_cast<unsigned char>(nValue));
+        else
+            m_pItems[nRow].SetRangedWeapon(0);
 
         pTable->GetFLOATEntry(nRow, CExoString("MaxAttackRange"), &fValue);
-        m_pItems[nRow].m_fMaxRange = fValue;
+        m_pItems[nRow].SetMaxAttackRange(fValue);
 
         pTable->GetFLOATEntry(nRow, CExoString("PrefAttackDist"), &fValue);
-        m_pItems[nRow].m_fPrefAttackDist = fValue;
+        m_pItems[nRow].SetPrefAttackDist(fValue);
 
         pTable->GetINTEntry(nRow, CExoString("MinRange"), &nValue);
-        m_pItems[nRow].m_nMinRange = nValue;
+        m_pItems[nRow].SetMinRange(nValue);
 
         pTable->GetINTEntry(nRow, CExoString("MaxRange"), &nValue);
-        m_pItems[nRow].m_nMaxRange = nValue;
+        m_pItems[nRow].SetMaxRange(nValue);
 
         pTable->GetINTEntry(nRow, CExoString("NumDice"), &nValue);
-        m_pItems[nRow].m_nNumDice = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetNumDice(static_cast<unsigned char>(nValue));
 
         pTable->GetINTEntry(nRow, CExoString("DieToRoll"), &nValue);
-        m_pItems[nRow].m_nDieToRoll = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetDieToRoll(static_cast<unsigned char>(nValue));
 
         pTable->GetINTEntry(nRow, CExoString("CritThreat"), &nValue);
-        m_pItems[nRow].m_nCritThreat = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetCritThreat(static_cast<unsigned char>(nValue));
 
         pTable->GetINTEntry(nRow, CExoString("CritHitMult"), &nValue);
-        m_pItems[nRow].m_nCritMultiplier = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetCritHitMult(static_cast<unsigned char>(nValue));
 
         pTable->GetFLOATEntry(nRow, CExoString("BaseCost"), &fValue);
-        m_pItems[nRow].m_fBaseCost = fValue;
+        m_pItems[nRow].SetBaseCost(fValue);
 
         pTable->GetINTEntry(nRow, CExoString("Stacking"), &nValue);
-        m_pItems[nRow].m_nStacking = static_cast<unsigned short>(nValue);
-        m_pItems[nRow].m_costMultiplier = 1.0f;
+        m_pItems[nRow].SetMaxStackSize(static_cast<unsigned short>(nValue));
+        m_pItems[nRow].SetCostMultiplier(1.0f);
 
         pTable->GetINTEntry(nRow, CExoString("Description"), &nValue);
-        m_pItems[nRow].m_nDescription = nValue;
+        m_pItems[nRow].SetDescription(nValue);
 
         if (pTable->GetINTEntry(nRow, CExoString("InvSoundType"), &nValue))
-            m_pItems[nRow].m_nInvSoundType = static_cast<unsigned char>(nValue);
+            m_pItems[nRow].SetInvSoundType(static_cast<unsigned char>(nValue));
 
         pTable->GetINTEntry(nRow, CExoString("MaxProps"), &nValue);
-        m_pItems[nRow].m_nMaxProps = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetMaxProps(static_cast<unsigned char>(nValue));
 
         pTable->GetINTEntry(nRow, CExoString("MinProps"), &nValue);
-        m_pItems[nRow].m_nMinProps = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetMinProps(static_cast<unsigned char>(nValue));
 
         pTable->GetINTEntry(nRow, CExoString("PropColumn"), &nValue);
-        m_pItems[nRow].m_nPropColumn = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetPropColumn(static_cast<unsigned char>(nValue));
 
         pTable->GetINTEntry(nRow, CExoString("ArmorCheckPen"), &nValue);
-        m_pItems[nRow].m_nArmorCheckPen = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetArmorCheckPen(static_cast<unsigned char>(nValue));
 
         pTable->GetINTEntry(nRow, CExoString("ChargesStarting"), &nValue);
-        m_pItems[nRow].m_nChargesStarting = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetChargesStarting(static_cast<unsigned char>(nValue));
 
         if (!pTable->GetINTEntry(nRow, CExoString("BaseItemStatRef"), &nValue))
             nValue = -1;
-        m_pItems[nRow].m_nBaseItemStatRef = nValue;
+        m_pItems[nRow].SetBaseItemStatRef(nValue);
 
         pTable->GetINTEntry(nRow, CExoString("StorePanel"), &nValue);
-        m_pItems[nRow].m_nStorePanel = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetStorePanel(static_cast<unsigned char>(nValue));
 
         pTable->GetINTEntry(nRow, CExoString("StorePanelSort"), &nValue);
-        m_pItems[nRow].m_nStorePanelSort = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetStorePanelSort(static_cast<unsigned char>(nValue));
 
         pTable->GetINTEntry(nRow, CExoString("RotateOnGround"), &nValue);
-        m_pItems[nRow].m_bRotateOnGround = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetRotateOnGround(static_cast<unsigned char>(nValue));
 
         pTable->GetINTEntry(nRow, CExoString("TenthLBS"), &nValue);
-        m_pItems[nRow].m_nTenthLbs = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetTenthLBS(static_cast<unsigned char>(nValue));
 
         pTable->GetINTEntry(nRow, CExoString("BaseAC"), &nValue);
-        m_pItems[nRow].m_nBaseAC = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetBaseAC(static_cast<unsigned char>(nValue));
 
         // The absent-column value here is -1, not 0.
-        nFound = pTable->GetINTEntry(nRow, CExoString("AC_Enchant"), &nValue);
-        m_pItems[nRow].m_nACEnchant = nFound ? static_cast<unsigned char>(nValue) : static_cast<unsigned char>(-1);
+        if (pTable->GetINTEntry(nRow, CExoString("AC_Enchant"), &nValue))
+            m_pItems[nRow].SetACEnchantType(static_cast<unsigned char>(nValue));
+        else
+            m_pItems[nRow].SetACEnchantType(static_cast<unsigned char>(-1));
 
         pTable->GetINTEntry(nRow, CExoString("WeaponMatType"), &nValue);
-        m_pItems[nRow].m_bIsPC = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetWeaponMatType(static_cast<unsigned char>(nValue));
 
         pTable->GetINTEntry(nRow, CExoString("AmmunitionType"), &nValue);
-        m_pItems[nRow].m_nAmmunitionType = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetAmmunitionType(static_cast<unsigned char>(nValue));
 
         pTable->GetINTEntry(nRow, CExoString("PoweredItem"), &nValue);
-        m_pItems[nRow].m_bPoweredItem = nValue;
+        m_pItems[nRow].SetPoweredItem(nValue);
 
         pTable->GetCExoStringEntry(nRow, CExoString("PoweredSnd"), &sValue);
-        m_pItems[nRow].m_sPoweredSnd = sValue;
+        m_pItems[nRow].SetPoweredSnd(sValue);
 
         pTable->GetCExoStringEntry(nRow, CExoString("PowerDownSnd"), &sValue);
-        m_pItems[nRow].m_sPowerDownSnd = sValue;
+        m_pItems[nRow].SetPowerDownSnd(sValue);
 
         pTable->GetCExoStringEntry(nRow, CExoString("PowerUpSnd"), &sValue);
-        m_pItems[nRow].m_sPowerUpSnd = sValue;
+        m_pItems[nRow].SetPowerUpSnd(sValue);
 
         pTable->GetINTEntry(nRow, CExoString("ItemType"), &nValue);
-        m_pItems[nRow].m_nItemType = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetItemType(static_cast<unsigned char>(nValue));
 
         if (!pTable->GetINTEntry(nRow, CExoString("DroidOrHuman"), &nValue))
             nValue = 0;
-        m_pItems[nRow].m_nRaceRestriction = static_cast<unsigned char>(nValue);
+        m_pItems[nRow].SetDroidOrHuman(static_cast<unsigned char>(nValue));
 
         pTable->GetCExoStringEntry(nRow, CExoString("BodyVar"), &sValue);
-        m_pItems[nRow].m_nBodyVar = 1;
+        m_pItems[nRow].SetBodyVar(1);
         // The returned copy is discarded.
         sValue.UpperCase();
 #if KOTOR1
@@ -286,7 +286,7 @@ void CSWBaseItemArray::Load()
         if (sValue.GetLength() == 1
             && sValue[0] >= 'A' && sValue[0] <= 'Z')
 #endif
-            m_pItems[nRow].m_nBodyVar = sValue[0] - '@';
+            m_pItems[nRow].SetBodyVar(sValue[0] - '@');
 
         unsigned char nReqFeatCount = 0;
         CExoString sReqFeat;
@@ -308,19 +308,19 @@ void CSWBaseItemArray::Load()
         }
 
         if (pTable->GetINTEntry(nRow, CExoString("SpecFeat"), &nValue))
-            m_pItems[nRow].m_nWeaponSpecializationFeat = static_cast<unsigned short>(nValue);
+            m_pItems[nRow].SetSpecFeat(static_cast<unsigned short>(nValue));
 
         if (pTable->GetINTEntry(nRow, CExoString("FocFeat"), &nValue))
-            m_pItems[nRow].m_nWeaponFocusFeat = static_cast<unsigned short>(nValue);
+            m_pItems[nRow].SetFocFeat(static_cast<unsigned short>(nValue));
 
         if (pTable->GetINTEntry(nRow, CExoString("DenySubrace"), &nValue))
-            m_pItems[nRow].m_nDenySubrace = nValue;
+            m_pItems[nRow].SetDenySubrace(nValue);
 
         if (pTable->GetCExoStringEntry(nRow, CExoString("ArmorType"), &sValue))
-            m_pItems[nRow].m_sArmorType = sValue;
+            m_pItems[nRow].SetArmorType(sValue);
 
         if (pTable->GetINTEntry(nRow, CExoString("DEXBONUS"), &nValue))
-            m_pItems[nRow].m_nMaxDexBonus = static_cast<unsigned char>(nValue);
+            m_pItems[nRow].SetDexBonus(static_cast<unsigned char>(nValue));
     }
     delete pTable;
 }

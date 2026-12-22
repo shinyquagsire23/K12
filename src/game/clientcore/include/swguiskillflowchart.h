@@ -50,6 +50,7 @@ public:
     };
 
     void SetSkillStatus(unsigned char bSlot, unsigned char bStatus);
+    unsigned char GetSkillStatus(unsigned char bSlot) { return m_aSlots[bSlot].m_bStatus; }
     void SetSkillSelected(unsigned char bSlot, int nSelected);
     // Gives a slot its feat or power id and icon.
     void SetSkillInfo(unsigned char bSlot, unsigned int nId, const CResRef& resIcon);

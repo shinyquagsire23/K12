@@ -175,8 +175,8 @@ void CSWGuiTitleMusic::PopulateSongList()
         pRow->Initialize(extent, pProto);
         pRow->m_text.m_params.SetStrRef(m_aSongs.m_pArray[i].m_nStrrefName);
         CMusicItemInfo* pInfo = &m_aSongs.m_pArray[i];
-        extent.h = 36;
         pRow->m_tail.m_nUserData = reinterpret_cast<unsigned long long>(pInfo);
+        extent.h = 36;
         extent.h = static_cast<int>(GetResolutionTextScalar() * static_cast<float>(extent.h));
         pRow->SetExtent(extent);
         pRow->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiTitleMusic::OnPlayPicked));

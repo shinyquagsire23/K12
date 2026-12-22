@@ -54,8 +54,8 @@ extern Camera* CurrentCamera;
 
 extern int usearbvertexprograms;
 class Scene;
-extern unsigned char g_ForceSight;
-unsigned char g_ForceSight;
+extern bool g_ForceSight;
+bool g_ForceSight;
 
 // Gates and per-light intensity knobs shared by the vertex-program render paths.
 extern int enablebumpyshiny;
@@ -85,17 +85,22 @@ extern bool gHasRevComps_Mac;
 extern int quaternionidentityoptimization;
 
 // Callers rotating world to local pass the conjugate, `-q`.
-static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v, const Quaternion& q)
+static inline __attribute__((always_inline)) Vector operator*(const Quaternion& q, const Vector& v)
 {
-    if (quaternionidentityoptimization == 0 || (q.w != 1.0f && q.w != -1.0f)) {
-        float x = q.x, y = q.y, z = q.z, w = q.w;
-        float xx = x * x, yy = y * y, zz = z * z;
-        float xy = x * y, xz = x * z, wx = x * w;
-        float yz = y * z, wy = y * w;
-        float wz = z * w;
-        return Vector((1.0f - ((yy + zz) + (yy + zz))) * v.x + ((xy - wz) + (xy - wz)) * v.y + ((xz + wy) + (xz + wy)) * v.z, ((xy + wz) + (xy + wz)) * v.x + (1.0f - ((xx + zz) + (xx + zz))) * v.y + ((yz - wx) + (yz - wx)) * v.z, ((xz - wy) + (xz - wy)) * v.x + ((yz + wx) + (yz + wx)) * v.y + (1.0f - ((xx + yy) + (xx + yy))) * v.z);
-    }
-    return v;
+    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+        return v;
+    float fXX = q.x * q.x;
+    float fYY = q.y * q.y;
+    float fZZ = q.z * q.z;
+    float fXY = q.y * q.x;
+    float fXZ = q.z * q.x;
+    float fWX = q.x * q.w;
+    float fYZ = q.z * q.y;
+    float fWY = q.y * q.w;
+    float fWZ = q.z * q.w;
+    return Vector((1.0f - (fZZ + fYY) * 2.0f) * v.x + ((fXY - fWZ) * 2.0f) * v.y + ((fWY + fXZ) * 2.0f) * v.z,
+                  ((fWZ + fXY) * 2.0f) * v.x + (1.0f - (fZZ + fXX) * 2.0f) * v.y + ((fYZ - fWX) * 2.0f) * v.z,
+                  ((fXZ - fWY) * 2.0f) * v.x + ((fYZ + fWX) * 2.0f) * v.y + (1.0f - (fYY + fXX) * 2.0f) * v.z);
 }
 
 // Recursive bone-frame accumulator; its two struct arguments are passed by value last.
@@ -135,7 +140,7 @@ extern char szSkinBumpyVPARB[];
 extern char szNewSkinBumpyVPARB[];
 extern char szSkinFogVPARB[];
 extern char cBumpyShinySkinVP[];
-char cSkinSphereMapVP[] = "!!VP1.0 # This is the vertex program for skinned animations.\nMUL   R0, v[COL1], c[16].zzzz;ARL   A0.x, R0.x;DP4   R1.x, v[OPOS], c[A0.x + 18];DP4   R1.y, v[OPOS], c[A0.x + 19];DP4   R1.z, v[OPOS], c[A0.x + 20];DP3   R5.x, v[NRML], c[A0.x + 18];DP3   R5.y, v[NRML], c[A0.x + 19];DP3   R5.z, v[NRML], c[A0.x + 20];ARL   A0.x, R0.y;DP4   R2.x, v[OPOS], c[A0.x + 18];DP4   R2.y, v[OPOS], c[A0.x + 19];DP4   R2.z, v[OPOS], c[A0.x + 20];DP3   R6.x, v[NRML], c[A0.x + 18];DP3   R6.y, v[NRML], c[A0.x + 19];DP3   R6.z, v[NRML], c[A0.x + 20];ARL   A0.x, R0.z;DP4   R3.x, v[OPOS], c[A0.x + 18];DP4   R3.y, v[OPOS], c[A0.x + 19];DP4   R3.z, v[OPOS], c[A0.x + 20];DP3   R7.x, v[NRML], c[A0.x + 18];DP3   R7.y, v[NRML], c[A0.x + 19];DP3   R7.z, v[NRML], c[A0.x + 20];ARL   A0.x, R0.w;DP4   R4.x, v[OPOS], c[A0.x + 18];DP4   R4.y, v[OPOS], c[A0.x + 19];DP4   R4.z, v[OPOS], c[A0.x + 20];DP3   R8.x, v[NRML], c[A0.x + 18];DP3   R8.y, v[NRML], c[A0.x + 19];DP3   R8.z, v[NRML], c[A0.x + 20];MUL   R9, v[WGHT].x, R1;MAD   R9, R2, v[WGHT].y, R9;MAD   R9, R3, v[WGHT].z, R9;MAD   R9, R4, v[WGHT].w, R9;MOV   R9.w, c[16].w;MUL   R10, v[WGHT].x, R5;MAD   R10, R6, v[WGHT].y, R10;MAD   R10, R7, v[WGHT].z, R10;MAD   R10, R8, v[WGHT].w, R10;DP4   o[HPOS].x, c[0], R9;DP4   o[HPOS].y, c[1], R9;DP4   o[HPOS].z, c[2], R9;DP4   o[HPOS].w, c[3], R9;DP3   R11.x, c[8], R10;DP3   R11.y, c[9], R10;DP3   R11.z, c[10], R10;MOV   R11.w, c[16].w;DP3   R11.w, R11, R11;RSQ   R11.w, R11.w;MUL   R11, R11, R11.w;DP4   R10.x, c[8], R9;DP4   R10.y, c[9], R9;DP4   R10.z, c[10], R9;MOV   R10.w, c[16].w;MOV   R9, c[16].xxxw;MOV   o[TEX0], v[TEX0];DP3   R1.w, R10, R10;RSQ   R1.w, R1.w;RCP   R1.w, R1.w;MOV o[FOGC].x, R1.w;DP3   R0.x, -R10, R11;MUL   R1, R0.x, R11;MUL   R2, R1, c[16].y;ADD   R4, R10, R2;ADD   R4.z, R4.z, c[16].w;DP3   R5.x, R4, R4;RSQ   R5.y, R5.x;RCP   R5.z, R5.y;MUL   R5.w, R5.z, c[16].y;RCP   R5.x, R5.w;MOV   R6.xyzw, c[16].xxxw;MAD   R6.x, R3.x, R5.x, c[17].w;MAD   R6.y, R3.y, R5.x, c[17].w;MOV\to[TEX1], R6;";
+extern char cSkinSphereMapVP[];
 extern unsigned int* cSkinVPDeclaration;
 class CAurTexture;
 
@@ -144,11 +149,9 @@ void ExecuteSkinTransforms(MdlNodeSkin* node, List<Vector>& inPositions, List<Ma
 
 // Skins every vertex of the node with up to four bone contributions across two bone phases, then
 // dispatches the bump, environment-mapped or flat render path.
-// EFFECTIVE (K1): ours SLP-vectorises the bone-weight accumulators the orig keeps scalar; same calls, same float ops.
 void ExecuteSkinTransforms(MdlNodeSkin* node, List<Vector>& inPositions, List<Matrix>& inMatrices,
                            VertexPrimitiveSkinned* vp, bool flag)
 {
-    int nBone;
     static unsigned int sVertexCount = static_cast<short>(node->m_nVertexCount);
     static uint32_l_t sPoolPositions =
         GLRender::RequestPool(static_cast<Aurora::AuroraBufferRequestType>(0), sVertexCount * 12, 0x42, 0,
@@ -168,79 +171,81 @@ void ExecuteSkinTransforms(MdlNodeSkin* node, List<Vector>& inPositions, List<Ma
     Vector* pNormals = static_cast<Vector*>(GLRender::LockPool(sPoolNormals, 0, 0, 1));
     unsigned char* pVertexBase = static_cast<unsigned char*>(GLRender::LockPool(node->m_pTree->AsModel()->m_nPool, 0, 0, 0x10));
 
-    Vector vPos = {0.0f, 0.0f, 0.0f};
-    Vector vNorm = {0.0f, 0.0f, 0.0f};
+    Vector vPos;
+    Vector vNorm;
+    Vector vAccumPos;
+    Vector vAccumNorm;
+    unsigned short* pIndices;
 
-    for (nBone = 0; nBone < static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_lIndexPools.m_count; nBone++) {
-        const unsigned int nBonePool = static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_lIndexPools.m_pData[nBone];
-        unsigned char* pBone = static_cast<unsigned char*>(GLRender::LockPool(nBonePool, 0, 0, 8));
-        for (int nVert = 0; nVert < static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_lVertexIndicesCount.m_pData[nBone]; nVert++) {
+    for (int nPool = 0; nPool < static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_lIndexPools.m_count; nPool++) {
+        pIndices = static_cast<unsigned short*>(GLRender::LockPool(static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_lIndexPools.m_pData[nPool], 0, 0, 8));
+        for (int nVert = 0; nVert < static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_lVertexIndicesCount.m_pData[nPool]; nVert++) {
 #if KOTOR1  // K1 has no reversed-component index flip
-            const unsigned short idx = reinterpret_cast<unsigned short*>(pBone)[nVert];
+            int nVertex = pIndices[nVert];
 #else
-            const unsigned short idx = reinterpret_cast<unsigned short*>(pBone)[nVert ^ static_cast<int>(gHasRevComps_Mac)];
+            int nVertex = pIndices[nVert ^ static_cast<int>(gHasRevComps_Mac)];
 #endif
-            unsigned char* pBase = pVertexBase + static_cast<int64_t>(node->m_nVertexStride) * idx;
-            const Vector& vPosSrc = *reinterpret_cast<Vector*>(pBase + node->m_nVertexOfs + node->m_nGeomBase);
-            vPos.x = vPosSrc.x;
-            vPos.y = vPosSrc.y;
-            vPos.z = vPosSrc.z;
-            const Vector& vNormSrc = *reinterpret_cast<Vector*>(pBase + node->m_nNormalOfs + node->m_nGeomBase);
-            vNorm.x = vNormSrc.x;
-            vNorm.y = vNormSrc.y;
-            vNorm.z = vNormSrc.z;
-            Vector vAccumPos = {0.0f, 0.0f, 0.0f};
-            Vector vAccumNorm = {0.0f, 0.0f, 0.0f};
-            int nComp;
-            for (nComp = 0; nComp < 4; nComp++) {
-                const float weight = *reinterpret_cast<float*>(pVertexBase + node->m_nGeomBase + static_cast<int64_t>(node->m_nVertexStride) * idx +
-                                              node->m_nBoneWeightsOfs + nComp * 4);
-                if (!(weight != 0.0f))
-                    continue;
-                const int nBoneIdx = node->m_aBoneNodeIndices[static_cast<unsigned int>(*reinterpret_cast<float*>(pVertexBase +
-                                    node->m_nGeomBase + static_cast<int64_t>(node->m_nVertexStride) * idx + node->m_nBoneIndicesOfs + nComp * 4))];
-                vAccumPos = vAccumPos + (inMatrices.m_pData[nBoneIdx] * vPos + inPositions.m_pData[nBoneIdx]) * weight;
-                vAccumNorm = vAccumNorm + (inMatrices.m_pData[nBoneIdx] * vNorm) * weight;
+            float* pPosition = reinterpret_cast<float*>(pVertexBase + nVertex * node->m_nVertexStride + node->m_nVertexOfs + node->m_nGeomBase);
+            float* pNormal = reinterpret_cast<float*>(pVertexBase + nVertex * node->m_nVertexStride + node->m_nNormalOfs + node->m_nGeomBase);
+            vPos.x = pPosition[0];
+            vPos.y = pPosition[1];
+            vPos.z = pPosition[2];
+            vNorm.x = pNormal[0];
+            vNorm.y = pNormal[1];
+            vNorm.z = pNormal[2];
+            vAccumPos.x = vAccumPos.y = vAccumPos.z = 0.0f;
+            vAccumNorm.x = vAccumNorm.y = vAccumNorm.z = 0.0f;
+            for (int nComp = 0; nComp < 4; nComp++) {
+                float fWeight = reinterpret_cast<float*>(pVertexBase + node->m_nGeomBase + node->m_nBoneWeightsOfs + nVertex * node->m_nVertexStride)[nComp];
+                if (fWeight != 0.0f) {
+                    int nBone = node->m_aBoneNodeIndices[static_cast<unsigned int>(reinterpret_cast<float*>(pVertexBase + node->m_nGeomBase + node->m_nBoneIndicesOfs + nVertex * node->m_nVertexStride)[nComp])];
+                    vAccumPos += fWeight * (inPositions[nBone] + inMatrices[nBone] * vPos);
+                    vAccumNorm += fWeight * (inMatrices[nBone] * vNorm);
+                }
             }
-            pPositions[idx] = vAccumPos;
-            pNormals[idx] = vAccumNorm;
+            pPositions[nVertex].x = vAccumPos.x;
+            pPositions[nVertex].y = vAccumPos.y;
+            pPositions[nVertex].z = vAccumPos.z;
+            pNormals[nVertex].x = vAccumNorm.x;
+            pNormals[nVertex].y = vAccumNorm.y;
+            pNormals[nVertex].z = vAccumNorm.z;
         }
-        GLRender::UnlockPool(static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_lIndexPools.m_pData[nBone]);
+        GLRender::UnlockPool(static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_lIndexPools.m_pData[nPool]);
     }
 
-    unsigned char* pBonePhase = static_cast<unsigned char*>(GLRender::LockPool(static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_nLeftOverPool, 0, 0, 8));
-    for (unsigned int nBone2 = 0; nBone2 < static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_nLeftOverIndexCount; nBone2++) {
-#if KOTOR1
-        const unsigned short idx = reinterpret_cast<unsigned short*>(pBonePhase)[nBone2];
+    pIndices = static_cast<unsigned short*>(GLRender::LockPool(static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_nLeftOverPool, 0, 0, 8));
+    for (unsigned int nIndex = 0; nIndex < static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_nLeftOverIndexCount; nIndex++) {
+#if KOTOR1  // K1 has no reversed-component index flip
+        int nVertex = pIndices[nIndex];
 #else
-        const unsigned short idx = reinterpret_cast<unsigned short*>(pBonePhase)[nBone2 ^ static_cast<int>(gHasRevComps_Mac)];
+        int nVertex = pIndices[nIndex ^ static_cast<int>(gHasRevComps_Mac)];
 #endif
-        unsigned char* pBase = pVertexBase + static_cast<int64_t>(node->m_nVertexStride) * idx;
-        const Vector& vPosSrc = *reinterpret_cast<Vector*>(pBase + node->m_nVertexOfs + node->m_nGeomBase);
-        vPos.x = vPosSrc.x;
-        vPos.y = vPosSrc.y;
-        vPos.z = vPosSrc.z;
-        const Vector& vNormSrc = *reinterpret_cast<Vector*>(pBase + node->m_nNormalOfs + node->m_nGeomBase);
-        vNorm.x = vNormSrc.x;
-        vNorm.y = vNormSrc.y;
-        vNorm.z = vNormSrc.z;
-        Vector vAccumPos = {0.0f, 0.0f, 0.0f};
-        Vector vAccumNorm = {0.0f, 0.0f, 0.0f};
+        float* pPosition = reinterpret_cast<float*>(pVertexBase + nVertex * node->m_nVertexStride + node->m_nVertexOfs + node->m_nGeomBase);
+        float* pNormal = reinterpret_cast<float*>(pVertexBase + nVertex * node->m_nVertexStride + node->m_nNormalOfs + node->m_nGeomBase);
+        vPos.x = pPosition[0];
+        vPos.y = pPosition[1];
+        vPos.z = pPosition[2];
+        vNorm.x = pNormal[0];
+        vNorm.y = pNormal[1];
+        vNorm.z = pNormal[2];
+        vAccumPos.x = vAccumPos.y = vAccumPos.z = 0.0f;
+        vAccumNorm.x = vAccumNorm.y = vAccumNorm.z = 0.0f;
         for (int nComp = 0; nComp < 4; nComp++) {
-            const float weight = *reinterpret_cast<float*>(pVertexBase + node->m_nGeomBase + static_cast<int64_t>(node->m_nVertexStride) * idx +
-                                          node->m_nBoneWeightsOfs + nComp * 4);
-            if (weight == 0.0f)
-                continue;
-            const int nBoneIdx = node->m_aBoneNodeIndices[*reinterpret_cast<unsigned short*>(pVertexBase +
-                                node->m_nGeomBase + static_cast<int64_t>(node->m_nVertexStride) * idx + node->m_nBoneIndicesOfs + nComp * 2)];
-            vAccumPos = vAccumPos + (inMatrices.m_pData[nBoneIdx] * vPos + inPositions.m_pData[nBoneIdx]) * weight;
-            vAccumNorm = vAccumNorm + (inMatrices.m_pData[nBoneIdx] * vNorm) * weight;
+            float fWeight = reinterpret_cast<float*>(pVertexBase + node->m_nGeomBase + node->m_nBoneWeightsOfs + nVertex * node->m_nVertexStride)[nComp];
+            if (fWeight != 0.0f) {
+                int nBone = node->m_aBoneNodeIndices[*reinterpret_cast<unsigned short*>(pVertexBase + node->m_nGeomBase + node->m_nBoneIndicesOfs + nVertex * node->m_nVertexStride + nComp * 2)];
+                vAccumPos += fWeight * (inPositions[nBone] + inMatrices[nBone] * vPos);
+                vAccumNorm += fWeight * (inMatrices[nBone] * vNorm);
+            }
         }
         if (flag)
-            pPositions[idx] = vAccumPos + vAccumNorm * vp->m_pPart->m_pGob->m_fBumpOutDistance;
-        else
-            pPositions[idx] = vAccumPos;
-        pNormals[idx] = vAccumNorm;
+            vAccumPos += vAccumNorm * vp->m_pPart->m_pGob->m_fBumpOutDistance;
+        pPositions[nVertex].x = vAccumPos.x;
+        pPositions[nVertex].y = vAccumPos.y;
+        pPositions[nVertex].z = vAccumPos.z;
+        pNormals[nVertex].x = vAccumNorm.x;
+        pNormals[nVertex].y = vAccumNorm.y;
+        pNormals[nVertex].z = vAccumNorm.z;
     }
     GLRender::UnlockPool(static_cast<MdlNodeTriMesh*>(vp->m_pNode)->m_nLeftOverPool);
     GLRender::UnlockPool(sPoolPositions);
@@ -386,50 +391,24 @@ void RenderSkinned(VertexPrimitiveSkinned* vertices, bool flag)
     rbones.m_count = 0;
     tbones.m_count = 0;
 
-    // Gather the world frame: the part's own frame, then up the parent chain.
     Part* pTop = part;
-    Quaternion qInv = -part->m_qLocalOrientation;
-    Vector vPos = RotateVector(-part->m_vLocalPosition, qInv);
-    Quaternion qAcc = -part->m_qLocalOrientation;
-    for (Part* pParent = static_cast<Part*>(part->m_pParent); pParent != 0; pParent = static_cast<Part*>(pParent->m_pParent)) {
-        pTop = pParent;
-        Vector p;
-        {
-            Quaternion qParentInv = -pParent->m_qLocalOrientation;
-            p = RotateVector(-pParent->m_vLocalPosition, qParentInv);
-        }
-        vPos = vPos + RotateVector(p, qAcc);
-        qAcc = qAcc * -pParent->m_qLocalOrientation;
+    Vector vPos = -pTop->m_qLocalOrientation * -pTop->m_vLocalPosition;
+    Quaternion qAcc = -pTop->m_qLocalOrientation;
+    while (pTop->m_pParent != 0)
+    {
+        pTop = static_cast<Part*>(pTop->m_pParent);
+        vPos = vPos + qAcc * (-pTop->m_qLocalOrientation * -pTop->m_vLocalPosition);
+        qAcc = qAcc * -pTop->m_qLocalOrientation;
     }
     GatherBones(pTop, tbones, qbones, vPos, qAcc);
 
     // For each bone, rotate the bone position by the gathered frame, merge it into the
     // frame list and append the resulting rotation matrix.
-    for (int64_t i = 0; i < tbones.m_count; i++) {
-        Quaternion q = qbones.m_pData[i];
-        Vector src;
-        Vector r;
-        src = node->m_lTBoneRefInv.m_pData[i];
-        if (quaternionidentityoptimization == 0 || (q.w != -1.0f && q.w != 1.0f)) {
-            float w = q.w, x = q.x, y = q.y, z = q.z;
-            float t1 = y * y + z * z;
-            float t2 = x * x + z * z;
-            float t3 = x * y - w * z;
-            float t4 = x * y + w * z;
-            float t5 = w * y + x * z;
-            float t6 = x * z - w * y;
-            float t7 = y * z - w * x;
-            float t8 = w * x + y * z;
-            float t9 = x * x + y * y;
-            r.x = (1.0f - (t1 + t1)) * src.x + (t3 + t3) * src.y + (t5 + t5) * src.z;
-            r.y = (t4 + t4) * src.x + (1.0f - (t2 + t2)) * src.y + (t7 + t7) * src.z;
-            r.z = (t6 + t6) * src.x + (t8 + t8) * src.y + (1.0f - (t9 + t9)) * src.z;
-        } else {
-            r = src;
-        }
-        tbones.m_pData[i] = tbones.m_pData[i] + r;
-        qbones.m_pData[i] = qbones.m_pData[i] * node->m_lQBoneRefInv.m_pData[i];
-        rbones.Add(qbones.m_pData[i].getmatrix());
+    for (int i = 0; i < tbones.m_count; i++)
+    {
+        tbones[i] = tbones[i] + qbones[i] * node->m_lTBoneRefInv[i];
+        qbones[i] = qbones[i] * node->m_lQBoneRefInv[i];
+        rbones.Add(qbones[i].getmatrix());
     }
 
     static Vector coord;
@@ -564,74 +543,64 @@ const char* usebumpspecularanddiffuse(char*)
 // sphere-map program by the env texture.
 void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
 {
-    Vector vZero(0.0f, 0.0f, 0.0f);
-    PartTriMesh* part = vertices->m_pPart->AsPartSkin();
-    MdlNodeSkin* node = static_cast<MdlNodeSkin*>(part->m_pNode);
-
-    if (node->m_nTexCoordSets == 0)
+    Vector vZero;
+    int i;
+    PartTriMesh* pSkin = vertices->m_pPart->AsPartSkin();
+    MdlNodeSkin* pNode = static_cast<MdlNodeSkin*>(pSkin->m_pNode);
+    if (pNode->m_nTexCoordSets == 0)
         return;
-    MdlNodeTriMesh* pNode12 = part->AsPartTriMesh() != 0 ? static_cast<MdlNodeTriMesh*>(part->m_pNode) : 0;
-
+    PartTriMesh* pMesh = pSkin->AsPartTriMesh();
+    MdlNodeTriMesh* pTriMesh = 0;
+    if (pMesh != 0)
+        pTriMesh = static_cast<MdlNodeTriMesh*>(pSkin->m_pNode);
     vertices->SetupVertexArraysStandard();
-
-    static List<Quaternion> qb;
-    static List<Vector> tb;
+    Matrix mRotation;
+    static List<Quaternion> qbones;
+    static List<Vector> tbones;
 
     GLRender::Enable(Aurora::kCapVertexProgram);
     GLRender::SetVertexShaderConstant(16, 0.0f, 2.0f, 3.0f, 1.0f);
     GLRender::SetVertexShaderConstant(17, currentscene->m_fFogStart, currentscene->m_fFogEnd,
-                                      currentscene->m_bFogEnabled != 0 ? 1.0f : 0.0f, 0.5f);
+                                      currentscene->m_bFogEnabled ? 1.0f : 0.0f, 0.5f);
 
-    if (vertices->m_pPart->m_pGob->m_bBonesDirty) {
-        Part* pRoot = part;
-        while (pRoot->m_pParent != 0)
-            pRoot = static_cast<Part*>(pRoot->m_pParent);
-        qb.m_count = 0;
-        tb.m_count = 0;
-        GatherBones(pRoot, tb, qb, Vector(0.0f, 0.0f, 0.0f),
-                    Quaternion(1.0f, 0.0f, 0.0f, 0.0f));
-        vertices->m_pPart->m_pGob->m_bBonesDirty = 0;
+    Part* pPart = pSkin;
+    char bRendered = vertices->m_pPart->m_pGob->m_bBonesDirty;
+    if (bRendered) {
+        while (pPart->m_pParent != 0)
+            pPart = static_cast<Part*>(pPart->m_pParent);
+        qbones.m_count = 0;
+        tbones.m_count = 0;
+        GatherBones(pPart, tbones, qbones, Vector(), Quaternion());
+        Gob* pGob = vertices->m_pPart->m_pGob;
+        pGob->m_bBonesDirty = 0;
     }
 
-    Quaternion qInv = -part->m_qLocalOrientation;
-    Vector vPos = RotateVector(-part->m_vLocalPosition, qInv);
-    Quaternion qAcc = -part->m_qLocalOrientation;
-    for (Part* pParent = static_cast<Part*>(part->m_pParent); pParent != 0; pParent = static_cast<Part*>(pParent->m_pParent)) {
-        Quaternion qParentInv = -pParent->m_qLocalOrientation;
-        Vector p = RotateVector(-pParent->m_vLocalPosition, qParentInv);
-        vPos = vPos + RotateVector(p, qAcc);
-        qAcc = qAcc * -pParent->m_qLocalOrientation;
+    pPart = pSkin;
+    Vector vTranslation = -pPart->m_qLocalOrientation * -pPart->m_vLocalPosition;
+    Quaternion qRotation = -pPart->m_qLocalOrientation;
+    while (pPart->m_pParent != 0) {
+        pPart = static_cast<Part*>(pPart->m_pParent);
+        vTranslation = vTranslation + qRotation * (-pPart->m_qLocalOrientation * -pPart->m_vLocalPosition);
+        qRotation = qRotation * -pPart->m_qLocalOrientation;
     }
-
-    for (int64_t i = 0; i < node->m_nBoneCount; i++) {
-        int nBone = static_cast<int>(node->m_paBoneMap[i]);
+    for (i = 0; i < pNode->m_nBoneCount; i++) {
+        int nBone = static_cast<int>(pNode->m_paBoneMap[i]);
         if (nBone == -1)
             continue;
-        Vector vCached = RotateVector(tb.m_pData[i], qAcc);
-        Vector vBone = RotateVector(RotateVector(node->m_lTBoneRefInv[i], qb.m_pData[i]), qAcc);
-        Quaternion q = qAcc * qb.m_pData[i] * node->m_lQBoneRefInv.m_pData[i];
-        if (usearbvertexprograms) {
-            // inlined Quaternion::getmatrix(): the bone constants are its three columns
-            float w = q.w, x = q.x, y = q.y, z = q.z;
-            int nIdx = nBone * 3;
-            ASLgl::glProgramEnvParameter4fARB(GL_VERTEX_PROGRAM_ARB, nIdx + 18,
-                1.0f - ((y * y + z * z) + (y * y + z * z)),
-                (y * x - z * w) + (y * x - z * w),
-                (z * x + y * w) + (z * x + y * w),
-                vPos.x + vCached.x + vBone.x);
-            GLRender::SetVertexShaderConstant(nIdx + 19, (y * x + z * w) + (y * x + z * w),
-                                              1.0f - ((z * z + x * x) + (z * z + x * x)),
-                                              (y * z - x * w) + (y * z - x * w),
-                                              vPos.y + vCached.y + vBone.y);
-            GLRender::SetVertexShaderConstant(nIdx + 20, (z * x - y * w) + (z * x - y * w),
-                                              (y * z + x * w) + (y * z + x * w),
-                                              1.0f - ((y * y + x * x) + (y * y + x * x)),
-                                              vPos.z + vCached.z + vBone.z);
-        }
+        Vector vBone = vTranslation + qRotation * tbones[i] + qRotation * (qbones[i] * pNode->m_lTBoneRefInv[i]);
+        Quaternion qBone = qRotation * qbones[i] * pNode->m_lQBoneRefInv[i];
+        mRotation = qBone.getmatrix();
+        int nRegister = 18 + 3 * nBone;
+        const Vector& vFirst = mRotation.Rows()[0];
+        const Vector& vSecond = mRotation.Rows()[1];
+        const Vector& vThird = mRotation.Rows()[2];
+        GLRender::SetVertexShaderConstant(nRegister, vFirst.x, vSecond.x, vThird.x, vBone.x);
+        GLRender::SetVertexShaderConstant(++nRegister, vFirst.y, vSecond.y, vThird.y, vBone.y);
+        GLRender::SetVertexShaderConstant(nRegister + 1, vFirst.z, vSecond.z, vThird.z, vBone.z);
     }
 
-    if (part->m_pMaterial->HasBumpMap() && part->m_pMaterial->HasBumpyShinyMap() &&
-        pNode12->HasTangentBases() && AurBumpyShinyAvailable() && enablebumpyshiny) {
+    if (pSkin->m_pMaterial->HasBumpMap() && pSkin->m_pMaterial->HasBumpyShinyMap() && pTriMesh->HasTangentBases() &&
+        AurBumpyShinyAvailable() && enablebumpyshiny) {
 #ifdef K2_QOL_BUMPMAPS
         // The Mac's two passes: the reflection off the bump map, then the lit diffuse over it,
         // the reflection showing through where the diffuse's alpha is below 1.
@@ -639,102 +608,90 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
         GLRender::Disable(Aurora::kCapAlphaTest);
         GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendZero);
         GLRender::SetVertexShaderConstant(15, 1.0f, 0.0f, 1.0f, 0.0f);
-        g_pBumpyShinySkinPass1->Enable(part, false);
-        GLRender::EnablePixelShaders(GLRender::kPSBumpyShinyTextures, part->m_pMaterial->Textures(4).m_pObject, 0, 0,
-                                          part->m_pMaterial->Textures(5).m_pObject);
+        g_pBumpyShinySkinPass1->Enable(pSkin, false);
+        GLRender::EnablePixelShaders(GLRender::kPSBumpyShinyTextures, pSkin->m_pMaterial->Textures(4).m_pObject, 0, 0,
+                                          pSkin->m_pMaterial->Textures(5).m_pObject);
         GLRender::EnablePixelShaders(GLRender::kPSBumpyShiny, 0, 0, 0, 0);
         RenderFlat(vertices);
         GLRender::SetVertexShaderConstant(15, 1.0f, 1.0f, 1.0f, 1.0f);
 
         VertexProgram* pPass2 = (use3boneskinning != 0 && g_pBumpyShinySkinPass2_3bone != 0)
                                     ? g_pBumpyShinySkinPass2_3bone : g_pBumpyShinySkinPass2;
-        pPass2->Enable(part, true);
+        pPass2->Enable(pSkin, true);
         if (enabledecal) {
-            GLRender::EnablePixelShaders(GLRender::kPSDefault, part->m_pMaterial->Textures(0).m_pObject, 0, 0, 0);
+            GLRender::EnablePixelShaders(GLRender::kPSDefault, pSkin->m_pMaterial->Textures(0).m_pObject, 0, 0, 0);
             GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendInvSrcAlpha);
             RenderFlat(vertices);
         }
         GLRender::Enable(Aurora::kCapAlphaTest);
 #else
-        g_pBumpyShinySkinPass1->Enable(part, true);
-        part->m_pMaterial->BindTexture0();
-        GLRender::EnablePixelShaders(GLRender::kPSBumpyShinyTextures, part->m_pMaterial->Textures(0).m_pObject, 0, 0,
-                                          part->m_pMaterial->Textures(5).m_pObject);
+        g_pBumpyShinySkinPass1->Enable(pSkin, true);
+        pSkin->m_pMaterial->BindTexture0();
+        GLRender::EnablePixelShaders(GLRender::kPSBumpyShinyTextures, pSkin->m_pMaterial->Textures(0).m_pObject, 0, 0,
+                                     pSkin->m_pMaterial->Textures(5).m_pObject);
         GLRender::EnablePixelShaders(GLRender::kPSBumpyShiny, 0, 0, 0, 0);
         GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendZero);
         RenderFlat(vertices);
 #endif
         GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendInvSrcAlpha);
-    } else if (part->m_pMaterial->HasBumpMap() && AurBumpMapCardValidate() && pNode12->HasTangentBases() &&
+    } else if (pSkin->m_pMaterial->HasBumpMap() && AurBumpMapCardValidate() && pTriMesh->HasTangentBases() &&
                AurNV2xLevelShadersAvailable() && enablebumpmap && usenewbumpyskin) {
         GLRender::Disable(Aurora::kCapAlphaTest);
-        static VertexProgram* newSkinBumpyVP =
-            new VertexProgram(usearbvertexprograms ? szNewSkinBumpyVPARB : cNewSkinBumpyVP,
-                              cSkinBumpyVPDeclaration);
-        float fAmbiX, fAmbiY, fAmbiZ;
-        Vector vSpecColor;
-        if (pNode12 != 0) {
-            vSpecColor = part->m_pMaterial->Textures(4).m_pObject->GetSpecularColor();
-            fAmbiX = pNode12->m_vDiffuse.x;
-            fAmbiY = pNode12->m_vDiffuse.y;
-            fAmbiZ = pNode12->m_vDiffuse.z;
-        } else {
-            fAmbiX = 0.0f; fAmbiY = 0.0f; fAmbiZ = 0.0f; vSpecColor = Vector(0.0f, 0.0f, 0.0f);
+        static VertexProgram* skinvp =
+            new VertexProgram(usearbvertexprograms ? szNewSkinBumpyVPARB : cNewSkinBumpyVP, cSkinBumpyVPDeclaration);
+        Vector vDiffuse;
+        Vector vSpecular;
+        if (pTriMesh != 0) {
+            vSpecular = pSkin->m_pMaterial->Textures(4).m_pObject->GetSpecularColor();
+            vDiffuse = pTriMesh->m_vDiffuse;
         }
-        List<PartLight*> bumpLights(currentscene->m_pLightManager->GetBumpMapLights());
-        GLRender::EnablePixelShaders(GLRender::kPSBumpmap, part->m_pMaterial->Textures(4).m_pObject,
-                                          currentscene->m_pNormalizationCubeMap.m_pObject,
-                                          currentscene->m_pNormalizationCubeMap.m_pObject,
-                                          part->m_pMaterial->Textures(0).m_pObject);
+        List<PartLight*> lstLights(currentscene->m_pLightManager->GetBumpMapLights());
+        GLRender::EnablePixelShaders(GLRender::kPSBumpmap, pSkin->m_pMaterial->Textures(4).m_pObject,
+                                     currentscene->m_pNormalizationCubeMap.m_pObject,
+                                     currentscene->m_pNormalizationCubeMap.m_pObject,
+                                     pSkin->m_pMaterial->Textures(0).m_pObject);
         GLRender::pfuncSetPixelShaderAmbientColor(currentscene->m_ambient, 1.0f);
-        Vector vWS(0.0f, 0.0f, 0.0f);
-        Quaternion lq(1.0f, 0.0f, 0.0f, 0.0f);
-        part->GetWorld(vWS, lq);
-        Quaternion qInv = -lq;
-        Vector vView = RotateVector(CurrentCamera->m_vPosition - vWS, qInv);
+        Quaternion qOrientation;
+        Vector vPosition;
+        pSkin->GetWorld(vPosition, qOrientation);
+        Vector vEye = -qOrientation * (CurrentCamera->m_vPosition - vPosition);
         GLRender::Enable(Aurora::kCapVertexProgram);
         GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendZero);
         currentscene->m_pLightManager->DisableBumpMapLights();
-        for (int64_t k = 0; k < bumpLights.m_count; k++) {
-            newSkinBumpyVP->Enable(part, true);
-            PartLight* pLight = bumpLights.m_pData[k];
-            Vector vLight = RotateVector(pLight->m_vWorldPosition - vWS, -lq);
-            Vector vDiff(pLight->m_vLightColour.x * (fAmbiX * diffuseintensity),
-                         pLight->m_vLightColour.y * (fAmbiY * diffuseintensity),
-                         fAmbiZ * diffuseintensity * pLight->m_vLightColour.z);
-            float fTheta = specularintensity;
-            Vector vSpec;
-            float fR;
-            if (usebumpdiffuse == 0)
+        for (i = 0; i < lstLights.m_count; i++) {
+            skinvp->Enable(pSkin, true);
+            Vector vLight = lstLights[i]->m_vWorldPosition;
+            Vector& vColor = lstLights[i]->m_vLightColour;
+            vLight = -qOrientation * (vLight - vPosition);
+            Vector vLightColor = Mul(vColor, vDiffuse * diffuseintensity);
+            if (usebumpdiffuse) {
+                GLRender::pfuncSetBumpLightColor(vLightColor, 1.0f);
+            } else {
                 GLRender::pfuncSetBumpLightColor(vZero, 1.0f);
-            else
-                GLRender::pfuncSetBumpLightColor(vDiff, 1.0f);
-            vSpec = vSpecColor * fTheta * part->m_pMaterial->Textures(4).m_pObject->GetBumpIntensity();
-            vSpec = Vector(vSpec.x * pLight->m_vLightColour.x, vSpec.y * pLight->m_vLightColour.y,
-                           vSpec.z * pLight->m_vLightColour.z);
-            if (usebumpspecular == 0)
-                GLRender::pfuncSetPixelShaderAmbientColor(vZero, 1.0f);
-            else
-                GLRender::pfuncSetPixelShaderAmbientColor(vSpec, 1.0f);
-            if (usearbvertexprograms &&
-                (ASLgl::glProgramEnvParameter4fARB(GL_VERTEX_PROGRAM_ARB, 12, vLight.x, vLight.y, vLight.z, 1.0f),
-                 usearbvertexprograms) &&
-                (ASLgl::glProgramEnvParameter4fARB(GL_VERTEX_PROGRAM_ARB, 13, vView.x, vView.y, vView.z, 1.0f),
-                 usearbvertexprograms)) {
-                fR = pLight->m_fLightRadius * pLight->m_fLightRadius;
-                ASLgl::glProgramEnvParameter4fARB(GL_VERTEX_PROGRAM_ARB, 14, 1.0f, 0.0f,
-                                                  9.0f / (fR + fR), 1.0f);
             }
+            vLightColor = Mul(lstLights[i]->m_vLightColour,
+                              (vSpecular * specularintensity) * pSkin->m_pMaterial->Textures(4).m_pObject->GetBumpIntensity());
+            if (usebumpspecular) {
+                GLRender::pfuncSetPixelShaderAmbientColor(vLightColor, 1.0f);
+            } else {
+                GLRender::pfuncSetPixelShaderAmbientColor(vZero, 1.0f);
+            }
+            GLRender::SetVertexShaderConstant(12, vLight.x, vLight.y, vLight.z, 1.0f);
+            GLRender::SetVertexShaderConstant(13, vEye.x, vEye.y, vEye.z, 1.0f);
+            GLRender::SetVertexShaderConstant(14, 1.0f, 0.0f,
+                                              9.0f / (lstLights[i]->m_fLightRadius *
+                                                      lstLights[i]->m_fLightRadius * 2.0f),
+                                              1.0f);
             RenderFlat(vertices);
         }
-        if (bumpLights.m_count == 0) {
+        if (lstLights.m_count == 0) {
 #ifdef K2_QOL_BUMPMAPS
             // The program's colour is undefined without the light block: light it, and put the
             // missing bump light out of reach.
-            newSkinBumpyVP->Enable(part, true);
+            skinvp->Enable(pSkin, true);
             GLRender::SetVertexShaderConstant(14, 1.0e20f, 0.0f, 0.0f, 1.0f);
 #else
-            newSkinBumpyVP->Enable(part, false);
+            skinvp->Enable(pSkin, false);
 #endif
             GLRender::pfuncSetBumpLightColor(vZero, 1.0f);
             GLRender::pfuncSetPixelShaderAmbientColor(vZero, 1.0f);
@@ -751,72 +708,60 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
         currentscene->m_pLightManager->EnableBumpMapLights();
         currentscene->DoFog();
         GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
-    } else if (part->m_pMaterial->HasNormalMap() && AurBumpMapCardValidate() && AurNV2xLevelShadersAvailable() &&
+    } else if (pSkin->m_pMaterial->HasNormalMap() && AurBumpMapCardValidate() && AurNV2xLevelShadersAvailable() &&
                enablebumpmap && usenewbumpyskin) {
         GLRender::Disable(Aurora::kCapAlphaTest);
-        static VertexProgram* wsNewSkinBumpyVP =
-            new VertexProgram(szSkinBumpyWSVPARB, szNormalmapVPARBDeclaration);
-        float fAmbiX, fAmbiY, fAmbiZ;
-        Vector vSpecColor;
-        if (pNode12 != 0) {
-            vSpecColor = part->m_pMaterial->Textures(4).m_pObject->GetSpecularColor();
-            fAmbiX = pNode12->m_vDiffuse.x;
-            fAmbiY = pNode12->m_vDiffuse.y;
-            fAmbiZ = pNode12->m_vDiffuse.z;
-        } else {
-            fAmbiX = 0.0f; fAmbiY = 0.0f; fAmbiZ = 0.0f; vSpecColor = Vector(0.0f, 0.0f, 0.0f);
+        static VertexProgram* skinvp = new VertexProgram(szSkinBumpyWSVPARB, szNormalmapVPARBDeclaration);
+        Vector vDiffuse;
+        Vector vSpecular;
+        if (pTriMesh != 0) {
+            vSpecular = pSkin->m_pMaterial->Textures(4).m_pObject->GetSpecularColor();
+            vDiffuse = pTriMesh->m_vDiffuse;
         }
-        List<PartLight*> bumpLights(currentscene->m_pLightManager->GetBumpMapLights());
-        GLRender::EnablePixelShaders(GLRender::kPSNormalmap, part->m_pMaterial->Textures(0).m_pObject,
-                                          part->m_pMaterial->Textures(4).m_pObject,
-                                          currentscene->m_pNormalizationCubeMap.m_pObject,
-                                          currentscene->m_pNormalizationCubeMap.m_pObject);
+        List<PartLight*> lstLights(currentscene->m_pLightManager->GetBumpMapLights());
+        GLRender::EnablePixelShaders(GLRender::kPSNormalmap, pSkin->m_pMaterial->Textures(0).m_pObject,
+                                     pSkin->m_pMaterial->Textures(4).m_pObject,
+                                     currentscene->m_pNormalizationCubeMap.m_pObject,
+                                     currentscene->m_pNormalizationCubeMap.m_pObject);
         GLRender::pfuncSetPixelShaderAmbientColor(currentscene->m_ambient, 1.0f);
         GLRender::ActivateTextureStage(1);
         GLRender::EnableClientState(Aurora::kClientStateTexCoord);
         GLRender::ActivateTextureStage(0);
-        Vector vWS(0.0f, 0.0f, 0.0f);
-        Quaternion lq(1.0f, 0.0f, 0.0f, 0.0f);
-        part->GetWorld(vWS, lq);
-        Quaternion qInv = -lq;
-        Vector vView = RotateVector(CurrentCamera->m_vPosition - vWS, qInv);
+        Quaternion qOrientation;
+        Vector vPosition;
+        pSkin->GetWorld(vPosition, qOrientation);
+        Vector vEye = -qOrientation * (CurrentCamera->m_vPosition - vPosition);
         GLRender::Enable(Aurora::kCapVertexProgram);
         GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendZero);
         currentscene->m_pLightManager->DisableBumpMapLights();
-        for (int k = 0; k < bumpLights.m_count; k++) {
-            wsNewSkinBumpyVP->Enable(part, false);
-            PartLight* pLight = bumpLights.m_pData[k];
-            Vector vLight = RotateVector(pLight->m_vWorldPosition - vWS, -lq);
-            Vector vDiff(pLight->m_vLightColour.x * (fAmbiX * diffuseintensity),
-                         pLight->m_vLightColour.y * (fAmbiY * diffuseintensity),
-                         fAmbiZ * diffuseintensity * pLight->m_vLightColour.z);
-            float fTheta = specularintensity;
-            Vector vSpec;
-            float fR;
-            if (usebumpdiffuse == 0)
+        for (i = 0; i < lstLights.m_count; i++) {
+            skinvp->Enable(pSkin, false);
+            Vector vLight = lstLights[i]->m_vWorldPosition;
+            Vector& vColor = lstLights[i]->m_vLightColour;
+            vLight = -qOrientation * (vLight - vPosition);
+            Vector vLightColor = Mul(vColor, vDiffuse * diffuseintensity);
+            if (usebumpdiffuse) {
+                GLRender::pfuncSetBumpLightColor(vLightColor, 1.0f);
+            } else {
                 GLRender::pfuncSetBumpLightColor(vZero, 1.0f);
-            else
-                GLRender::pfuncSetBumpLightColor(vDiff, 1.0f);
-            vSpec = vSpecColor * fTheta * part->m_pMaterial->Textures(4).m_pObject->GetBumpIntensity();
-            vSpec = Vector(vSpec.x * pLight->m_vLightColour.x, vSpec.y * pLight->m_vLightColour.y,
-                           vSpec.z * pLight->m_vLightColour.z);
-            if (usebumpspecular == 0)
-                GLRender::pfuncSetPixelShaderAmbientColor(vZero, 1.0f);
-            else
-                GLRender::pfuncSetPixelShaderAmbientColor(vSpec, 1.0f);
-            if (usearbvertexprograms &&
-                (ASLgl::glProgramEnvParameter4fARB(GL_VERTEX_PROGRAM_ARB, 12, vLight.x, vLight.y, vLight.z, 1.0f),
-                 usearbvertexprograms) &&
-                (ASLgl::glProgramEnvParameter4fARB(GL_VERTEX_PROGRAM_ARB, 13, vView.x, vView.y, vView.z, 1.0f),
-                 usearbvertexprograms)) {
-                fR = pLight->m_fLightRadius * pLight->m_fLightRadius;
-                ASLgl::glProgramEnvParameter4fARB(GL_VERTEX_PROGRAM_ARB, 14, 1.0f, 0.0f,
-                                                  9.0f / (fR + fR), 1.0f);
             }
+            vLightColor = Mul(lstLights[i]->m_vLightColour,
+                              (vSpecular * specularintensity) * pSkin->m_pMaterial->Textures(4).m_pObject->GetBumpIntensity());
+            if (usebumpspecular) {
+                GLRender::pfuncSetPixelShaderAmbientColor(vLightColor, 1.0f);
+            } else {
+                GLRender::pfuncSetPixelShaderAmbientColor(vZero, 1.0f);
+            }
+            GLRender::SetVertexShaderConstant(12, vLight.x, vLight.y, vLight.z, 1.0f);
+            GLRender::SetVertexShaderConstant(13, vEye.x, vEye.y, vEye.z, 1.0f);
+            GLRender::SetVertexShaderConstant(14, 1.0f, 0.0f,
+                                              9.0f / (lstLights[i]->m_fLightRadius *
+                                                      lstLights[i]->m_fLightRadius * 2.0f),
+                                              1.0f);
             RenderFlat(vertices);
         }
-        if (bumpLights.m_count == 0) {
-            wsNewSkinBumpyVP->Enable(part, false);
+        if (lstLights.m_count == 0) {
+            skinvp->Enable(pSkin, false);
             GLRender::pfuncSetBumpLightColor(vZero, 1.0f);
             GLRender::pfuncSetPixelShaderAmbientColor(vZero, 1.0f);
             RenderFlat(vertices);
@@ -829,82 +774,69 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
         GLRender::EnablePixelShaders(GLRender::kPSBumpmapOff, 0, 0, 0, 0);
         GLRender::EnablePixelShaders(GLRender::kPSNone, 0, 0, 0, 0);
         GLRender::SetVertexShaderConstant(15, 1.0f, 1.0f, 1.0f, 1.0f);
-        static VertexProgram* skinCleanVP =
-            new VertexProgram(usearbvertexprograms ? szSkinVPARB : cSkinVP,
-                              szNormalmapVPARBDeclaration);
-        skinCleanVP->Enable(part, true);
+        static VertexProgram* skinDecalPassvp =
+            new VertexProgram(usearbvertexprograms ? szSkinVPARB : cSkinVP, szNormalmapVPARBDeclaration);
+        skinDecalPassvp->Enable(pSkin, true);
         if (enabledecal) {
             GLRender::ActivateTextureStage(0);
-            part->m_pMaterial->BindTexture0();
+            pSkin->m_pMaterial->BindTexture0();
             RenderFlat(vertices);
         }
         GLRender::Enable(Aurora::kCapAlphaTest);
         currentscene->m_pLightManager->EnableBumpMapLights();
         GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
-    } else if (part->m_pMaterial->HasBumpMap() && AurBumpMapCardValidate() && pNode12->HasTangentBases() &&
+    } else if (pSkin->m_pMaterial->HasBumpMap() && AurBumpMapCardValidate() && pTriMesh->HasTangentBases() &&
                AurNV2xLevelShadersAvailable() && enablebumpmap) {
-        static VertexProgram* skinBumpyVP =
-            new VertexProgram(usearbvertexprograms ? szSkinBumpyVPARB : cSkinBumpyVP,
-                              cSkinBumpyVPDeclaration);
-        float fAmbiX, fAmbiY, fAmbiZ;
-        Vector vSpecColor;
-        if (pNode12 != 0) {
-            vSpecColor = part->m_pMaterial->Textures(4).m_pObject->GetSpecularColor();
-            fAmbiX = pNode12->m_vDiffuse.x;
-            fAmbiY = pNode12->m_vDiffuse.y;
-            fAmbiZ = pNode12->m_vDiffuse.z;
-        } else {
-            fAmbiX = 0.0f; fAmbiY = 0.0f; fAmbiZ = 0.0f; vSpecColor = Vector(0.0f, 0.0f, 0.0f);
+        static VertexProgram* skinvp =
+            new VertexProgram(usearbvertexprograms ? szSkinBumpyVPARB : cSkinBumpyVP, cSkinBumpyVPDeclaration);
+        Vector vDiffuse;
+        Vector vSpecular;
+        if (pTriMesh != 0) {
+            vSpecular = pSkin->m_pMaterial->Textures(4).m_pObject->GetSpecularColor();
+            vDiffuse = pTriMesh->m_vDiffuse;
         }
-        List<PartLight*> bumpLights(currentscene->m_pLightManager->GetBumpMapLights());
-        GLRender::EnablePixelShaders(GLRender::kPSBumpmap, part->m_pMaterial->Textures(4).m_pObject,
-                                          currentscene->m_pNormalizationCubeMap.m_pObject,
-                                          currentscene->m_pNormalizationCubeMap.m_pObject,
-                                          part->m_pMaterial->Textures(0).m_pObject);
+        List<PartLight*> lstLights(currentscene->m_pLightManager->GetBumpMapLights());
+        GLRender::EnablePixelShaders(GLRender::kPSBumpmap, pSkin->m_pMaterial->Textures(4).m_pObject,
+                                     currentscene->m_pNormalizationCubeMap.m_pObject,
+                                     currentscene->m_pNormalizationCubeMap.m_pObject,
+                                     pSkin->m_pMaterial->Textures(0).m_pObject);
         GLRender::pfuncSetPixelShaderAmbientColor(currentscene->m_ambient, 1.0f);
-        Vector vWS(0.0f, 0.0f, 0.0f);
-        Quaternion lq(1.0f, 0.0f, 0.0f, 0.0f);
-        part->GetWorld(vWS, lq);
-        Quaternion qInv = -lq;
-        Vector vView = RotateVector(CurrentCamera->m_vPosition - vWS, qInv);
+        Quaternion qOrientation;
+        Vector vPosition;
+        pSkin->GetWorld(vPosition, qOrientation);
+        Vector vEye = -qOrientation * (CurrentCamera->m_vPosition - vPosition);
         GLRender::Enable(Aurora::kCapVertexProgram);
         GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
-        for (int64_t k = 0; k < bumpLights.m_count; k++) {
+        for (i = 0; i < lstLights.m_count; i++) {
             currentscene->m_pLightManager->DisableBumpMapLights();
-            skinBumpyVP->Enable(part, true);
-            PartLight* pLight = bumpLights.m_pData[k];
-            Vector vLight = RotateVector(pLight->m_vWorldPosition - vWS, -lq);
-            Vector vDiff(pLight->m_vLightColour.x * (fAmbiX * diffuseintensity),
-                         pLight->m_vLightColour.y * (fAmbiY * diffuseintensity),
-                         fAmbiZ * diffuseintensity * pLight->m_vLightColour.z);
-            float fTheta = specularintensity;
-            Vector vSpec;
-            float fR;
-            if (usebumpdiffuse == 0)
+            skinvp->Enable(pSkin, true);
+            Vector vLight = lstLights[i]->m_vWorldPosition;
+            Vector& vColor = lstLights[i]->m_vLightColour;
+            vLight = -qOrientation * (vLight - vPosition);
+            Vector vLightColor = Mul(vColor, vDiffuse * diffuseintensity);
+            if (usebumpdiffuse) {
+                GLRender::pfuncSetBumpLightColor(vLightColor, 1.0f);
+            } else {
                 GLRender::pfuncSetBumpLightColor(vZero, 1.0f);
-            else
-                GLRender::pfuncSetBumpLightColor(vDiff, 1.0f);
-            vSpec = vSpecColor * fTheta * part->m_pMaterial->Textures(4).m_pObject->GetBumpIntensity();
-            vSpec = Vector(vSpec.x * pLight->m_vLightColour.x, vSpec.y * pLight->m_vLightColour.y,
-                           vSpec.z * pLight->m_vLightColour.z);
-            if (usebumpspecular == 0)
-                GLRender::pfuncSetPixelShaderAmbientColor(vZero, 1.0f);
-            else
-                GLRender::pfuncSetPixelShaderAmbientColor(vSpec, 1.0f);
-            if (usearbvertexprograms &&
-                (ASLgl::glProgramEnvParameter4fARB(GL_VERTEX_PROGRAM_ARB, 12, vLight.x, vLight.y, vLight.z, 1.0f),
-                 usearbvertexprograms) &&
-                (ASLgl::glProgramEnvParameter4fARB(GL_VERTEX_PROGRAM_ARB, 13, vView.x, vView.y, vView.z, 1.0f),
-                 usearbvertexprograms)) {
-                fR = pLight->m_fLightRadius * pLight->m_fLightRadius;
-                ASLgl::glProgramEnvParameter4fARB(GL_VERTEX_PROGRAM_ARB, 14, 1.0f, 0.0f,
-                                                  9.0f / (fR + fR), 1.0f);
             }
+            vLightColor = Mul(lstLights[i]->m_vLightColour,
+                              (vSpecular * specularintensity) * pSkin->m_pMaterial->Textures(4).m_pObject->GetBumpIntensity());
+            if (usebumpspecular) {
+                GLRender::pfuncSetPixelShaderAmbientColor(vLightColor, 1.0f);
+            } else {
+                GLRender::pfuncSetPixelShaderAmbientColor(vZero, 1.0f);
+            }
+            GLRender::SetVertexShaderConstant(12, vLight.x, vLight.y, vLight.z, 1.0f);
+            GLRender::SetVertexShaderConstant(13, vEye.x, vEye.y, vEye.z, 1.0f);
+            GLRender::SetVertexShaderConstant(14, 1.0f, 0.0f,
+                                              9.0f / (lstLights[i]->m_fLightRadius *
+                                                      lstLights[i]->m_fLightRadius * 2.0f),
+                                              1.0f);
             RenderFlat(vertices);
             currentscene->m_pLightManager->EnableBumpMapLights();
         }
-        if (bumpLights.m_count == 0) {
-            skinBumpyVP->Enable(part, true);
+        if (lstLights.m_count == 0) {
+            skinvp->Enable(pSkin, true);
             GLRender::pfuncSetBumpLightColor(vZero, 1.0f);
             GLRender::pfuncSetPixelShaderAmbientColor(vZero, 1.0f);
             RenderFlat(vertices);
@@ -916,68 +848,82 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
         GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
         GLRender::EnablePixelShaders(GLRender::kPSBumpmapOff, 0, 0, 0, 0);
         GLRender::EnablePixelShaders(GLRender::kPSNone, 0, 0, 0, 0);
-    } else if ((part->m_pGob != 0 && part->m_pGob->m_texWatch.m_pObject != 0) ||
-               part->m_pMaterial->HasEnvMap()) {
-        // the env texture is the gob's watched texture, else the material's env slot
-        CAurTexture* pEnv = (part->m_pGob != 0 && part->m_pGob->m_texWatch.m_pObject != 0)
-                                ? part->m_pGob->m_texWatch.m_pObject
-                                : part->m_pMaterial->Textures(5).m_pObject;
-        VertexProgram* pEnvVP = pEnv->IsCubeMap() ? GetSkinCubeMapVP() : GetSkinSphereMapVP();
-        pEnvVP->Enable(part, true);
-        bool bAti = AurATIValidate();
-        RenderEnvironmentMapped(vertices, true, bAti);
-        if (AurATIValidate()) {
-            GLRender::EnablePixelShaders(GLRender::kPSNone, part->m_pMaterial->Textures(0).m_pObject, 0, 0, 0);
-            currentscene->DoFog();
-        }
     } else {
-        GLRender::ActivateTextureStage(0);
-        part->m_pMaterial->BindTexture0();
-        VertexProgram* pSkinVP;
-        if (use3boneskinning == 0) {
-            pSkinVP = GetSkinVP();
+        if ((pSkin->m_pGob != 0 && pSkin->m_pGob->m_texWatch.m_pObject != 0) || pSkin->m_pMaterial->HasEnvMap()) {
+            CAurTexture* pEnvMap;
+            if (pSkin->m_pGob != 0 && pSkin->m_pGob->m_texWatch.m_pObject != 0)
+                pEnvMap = pSkin->m_pGob->m_texWatch.m_pObject;
+            else
+                pEnvMap = pSkin->m_pMaterial->Textures(5).m_pObject;
+            VertexProgram* pProgram;
+            if (pEnvMap->IsCubeMap())
+                pProgram = GetSkinCubeMapVP();
+            else
+                pProgram = GetSkinSphereMapVP();
+            pProgram->Enable(pSkin, true);
+            if (AurATIValidate())
+                RenderEnvironmentMapped(vertices, true, true);
+            else
+                RenderEnvironmentMapped(vertices, true, false);
+            if (AurATIValidate()) {
+                GLRender::EnablePixelShaders(GLRender::kPSNone, pSkin->m_pMaterial->Textures(0).m_pObject, 0, 0, 0);
+                currentscene->DoFog();
+            }
         } else {
-            static VertexProgram* skin3boneVP = new VertexProgram(cSkin3BoneVP, cSkin3BoneVPDeclaration);
-            pSkinVP = skin3boneVP;
+            GLRender::ActivateTextureStage(0);
+            pSkin->m_pMaterial->BindTexture0();
+            VertexProgram* pProgram;
+            if (use3boneskinning) {
+                static VertexProgram* skin3bonevp = new VertexProgram(cSkin3BoneVP, cSkin3BoneVPDeclaration);
+                pProgram = skin3bonevp;
+                pProgram->Enable(pSkin, true);
+            } else {
+                pProgram = GetSkinVP();
+                pProgram->Enable(pSkin, true);
+            }
+            GLRender::EnablePixelShaders(GLRender::kPSDefault, pSkin->m_pMaterial->Textures(0).m_pObject, 0, 0, 0);
+            if (pSkin->m_pMaterial->HasBumpMap() && pTriMesh->HasTangentBases() && !AurNV2xLevelShadersAvailable()) {
+                GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendZero);
+                RenderFlat(vertices);
+                GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
+            } else if (pSkin->m_pMaterial->HasBumpMap() && pTriMesh->HasTangentBases() && !AurBumpMapCardValidate()) {
+                GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendZero);
+                RenderFlat(vertices);
+                GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
+            } else
+                RenderFlat(vertices);
+            if (AurATIValidate()) {
+                GLRender::EnablePixelShaders(GLRender::kPSNone, pSkin->m_pMaterial->Textures(0).m_pObject, 0, 0, 0);
+                currentscene->DoFog();
+            }
+            GLRender::EnablePixelShaders(GLRender::kPSNone, 0, 0, 0, 0);
         }
-        pSkinVP->Enable(part, true);
-        GLRender::EnablePixelShaders(GLRender::kPSDefault, part->m_pMaterial->Textures(0).m_pObject, 0, 0, 0);
-        if ((part->m_pMaterial->HasBumpMap() && pNode12->HasTangentBases() && !AurNV2xLevelShadersAvailable()) ||
-            (part->m_pMaterial->HasBumpMap() && pNode12->HasTangentBases() && !AurBumpMapCardValidate())) {
-            GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendZero);
-            RenderFlat(vertices);
-            GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
-        } else {
-            RenderFlat(vertices);
-        }
-        if (AurATIValidate()) {
-            GLRender::EnablePixelShaders(GLRender::kPSNone, part->m_pMaterial->Textures(0).m_pObject, 0, 0, 0);
-            currentscene->DoFog();
-        }
-        GLRender::EnablePixelShaders(GLRender::kPSNone, 0, 0, 0, 0);
     }
     GLRender::Disable(Aurora::kCapVertexProgram);
 }
 #else
 void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
 {
-    // Zero colour handed to the light-colour setters and glFogfv.
-    Vector vZero(0.0f, 0.0f, 0.0f);
-    PartTriMesh* part = vertices->m_pPart->AsPartSkin();
-    MdlNodeSkin* node = static_cast<MdlNodeSkin*>(part->m_pNode);
-
-    if (node->m_nTexCoordSets == 0)
+    Vector vZero;
+    int i;
+    PartTriMesh* pSkin = vertices->m_pPart->AsPartSkin();
+    MdlNodeSkin* pNode = static_cast<MdlNodeSkin*>(pSkin->m_pNode);
+    if (pNode->m_nTexCoordSets == 0)
         return;
-    PartTriMesh* pTri12 = part->AsPartTriMesh();
-    MdlNodeTriMesh* pNode12 = pTri12 != 0 ? static_cast<MdlNodeTriMesh*>(part->m_pNode) : 0;
-    Gob* pGob = pTri12 != 0 ? pTri12->m_pGob : 0;
-    if (part->m_bHologramRendering && pNode12->m_bHologramDoNotDraw != 0)
+    Gob* pObject = 0;
+    PartTriMesh* pMesh = pSkin->AsPartTriMesh();
+    MdlNodeTriMesh* pTriMesh = 0;
+    if (pMesh != 0) {
+        pTriMesh = static_cast<MdlNodeTriMesh*>(pSkin->m_pNode);
+        pObject = pMesh->m_pGob;
+    }
+    bool bHologram = pSkin->m_bHologramRendering;
+    if (bHologram && pTriMesh->m_bHologramDoNotDraw)
         return;
-
     vertices->SetupVertexArraysStandard();
-
-    static List<Quaternion> qb;
-    static List<Vector> tb;
+    Matrix mRotation;
+    static List<Quaternion> qbones;
+    static List<Vector> tbones;
 
     if (usearbvertexprograms)
         ASLgl::glEnable(GL_VERTEX_PROGRAM_ARB);
@@ -985,61 +931,55 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
         GLRender::Enable(Aurora::kCapVertexProgram);
     GLRender::SetVertexShaderConstant(16, 0.0f, 2.0f, 3.0f, 1.0f);
     GLRender::SetVertexShaderConstant(17, currentscene->m_fFogStart, currentscene->m_fFogEnd,
-                                      currentscene->m_bFogEnabled != 0 ? 1.0f : 0.0f, 0.5f);
+                                      currentscene->m_bFogEnabled ? 1.0f : 0.0f, 0.5f);
 
-    // When the dirty latch is set, regather: rebuild the bone-frame cache from the root part.
-    if (vertices->m_pPart->m_pGob->m_bBonesDirty) {
-        Part* pRoot = part;
-        while (pRoot->m_pParent != 0)
-            pRoot = static_cast<Part*>(pRoot->m_pParent);
-        qb.m_count = 0;
-        tb.m_count = 0;
-        GatherBones(pRoot, tb, qb, Vector(0.0f, 0.0f, 0.0f),
-                    Quaternion(1.0f, 0.0f, 0.0f, 0.0f));
-        vertices->m_pPart->m_pGob->m_bBonesDirty = 0;
+    Part* pPart = pSkin;
+    char bRendered = vertices->m_pPart->m_pGob->m_bBonesDirty;
+    if (bRendered) {
+        while (pPart->m_pParent != 0)
+            pPart = static_cast<Part*>(pPart->m_pParent);
+        qbones.m_count = 0;
+        tbones.m_count = 0;
+        GatherBones(pPart, tbones, qbones, Vector(), Quaternion());
+        Gob* pGob = vertices->m_pPart->m_pGob;
+        pGob->m_bBonesDirty = 0;
     }
 
-    // Gather the world frame: the part's own frame plus the parent chain.
-    Quaternion qInv = -part->m_qLocalOrientation;
-    Vector vPos = RotateVector(-part->m_vLocalPosition, qInv);
-    Quaternion qAcc = -part->m_qLocalOrientation;
-    for (Part* pParent = static_cast<Part*>(part->m_pParent); pParent != 0; pParent = static_cast<Part*>(pParent->m_pParent)) {
-        Quaternion qParentInv = -pParent->m_qLocalOrientation;
-        Vector p = RotateVector(-pParent->m_vLocalPosition, qParentInv);
-        vPos = vPos + RotateVector(p, qAcc);
-        qAcc = qAcc * -pParent->m_qLocalOrientation;
+    pPart = pSkin;
+    Vector vTranslation = -pPart->m_qLocalOrientation * -pPart->m_vLocalPosition;
+    Quaternion qRotation = -pPart->m_qLocalOrientation;
+    while (pPart->m_pParent != 0) {
+        pPart = static_cast<Part*>(pPart->m_pParent);
+        vTranslation = vTranslation + qRotation * (-pPart->m_qLocalOrientation * -pPart->m_vLocalPosition);
+        qRotation = qRotation * -pPart->m_qLocalOrientation;
     }
-
-    // For each bone, rotate the cached frame and the bone position by the accumulated frame, then
-    // upload the resulting rotation-matrix rows as vertex-program constants.
-    for (int64_t i = 0; i < node->m_nBoneCount; i++) {
-        int nBone = static_cast<int>(node->m_paBoneMap[i]);   // the bone index is stored as a float
+    for (i = 0; i < pNode->m_nBoneCount; i++) {
+        int nBone = static_cast<int>(pNode->m_paBoneMap[i]);
         if (nBone == -1)
             continue;
-        Vector vCached = RotateVector(tb.m_pData[i], qAcc);
-        Vector vBone = RotateVector(RotateVector(node->m_lTBoneRefInv[i], qb.m_pData[i]), qAcc);
-        Matrix m = (qAcc * qb.m_pData[i] * node->m_lQBoneRefInv.m_pData[i]).getmatrix();
-        int nIdx = nBone * 3;
-        GLRender::SetVertexShaderConstant(nIdx + 18, m.m_f[0], m.m_f[3], m.m_f[6], vPos.x + vCached.x + vBone.x);
-        GLRender::SetVertexShaderConstant(nIdx + 19, m.m_f[1], m.m_f[4], m.m_f[7], vPos.y + vCached.y + vBone.y);
-        GLRender::SetVertexShaderConstant(nIdx + 20, m.m_f[2], m.m_f[5], m.m_f[8], vPos.z + vCached.z + vBone.z);
+        Vector vBone = vTranslation + qRotation * tbones[i] + qRotation * (qbones[i] * pNode->m_lTBoneRefInv[i]);
+        Quaternion qBone = qRotation * qbones[i] * pNode->m_lQBoneRefInv[i];
+        mRotation = qBone.getmatrix();
+        int nRegister = 18 + 3 * nBone;
+        const Vector& vFirst = mRotation.Rows()[0];
+        const Vector& vSecond = mRotation.Rows()[1];
+        const Vector& vThird = mRotation.Rows()[2];
+        GLRender::SetVertexShaderConstant(nRegister, vFirst.x, vSecond.x, vThird.x, vBone.x);
+        GLRender::SetVertexShaderConstant(++nRegister, vFirst.y, vSecond.y, vThird.y, vBone.y);
+        GLRender::SetVertexShaderConstant(nRegister + 1, vFirst.z, vSecond.z, vThird.z, vBone.z);
     }
 
-    // Vendor strategy ladder.
-
-    Material* pMat = part->m_pMaterial;
-    if (pMat->HasBumpMap() && pMat->HasBumpyShinyMap() && node->HasTangentBases() &&
+    if (pSkin->m_pMaterial->HasBumpMap() && pSkin->m_pMaterial->HasBumpyShinyMap() && pTriMesh->HasTangentBases() &&
         AurBumpyShinyAvailable() && enablebumpyshiny) {
-        // Bumpy-shiny pass.
         ASLgl::glPushAttrib(GL_LIGHTING_BIT | GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT);
         GLRender::Enable(Aurora::kCapBlend);
         GLRender::Disable(Aurora::kCapAlphaTest);
-        if (part->m_bHologramRendering) {
+        if (bHologram) {
             static VertexProgram* holoBumpyShinySkinVP =
                 new VertexProgram(cHoloSkinVPARB, cBumpyShinySkinVPDeclaration);
             GLRender::DisableClientState(Aurora::kClientStateNormal);
-            holoBumpyShinySkinVP->Enable(part, false);
-            if (g_ForceSight != 0) {
+            holoBumpyShinySkinVP->Enable(pSkin, false);
+            if (g_ForceSight) {
                 GLRender::EnablePixelShaders(GLRender::kPSHoloDesat, 0, 0, 0, 0);
                 GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendOne);
             } else {
@@ -1061,13 +1001,13 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
             // The PC's two passes: the reflection off the bump map (an opaque creature's, out of
             // force sight), then the lit diffuse over it, the reflection showing through where the
             // diffuse's alpha is below 1.
-            if (pGob != 0 && pGob->m_fFadeAlpha >= 1.0f && g_ForceSight == 0) {
+            if (pObject != 0 && pObject->m_fFadeAlpha >= 1.0f && g_ForceSight == 0) {
                 GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendZero);
                 GLRender::DisableClientState(Aurora::kClientStateNormal);
                 GLRender::SetVertexShaderConstant(15, 1.0f, 0.0f, 1.0f, 0.0f);
-                g_pBumpyShinySkinPass1->Enable(part, false);
-                GLRender::EnablePixelShaders(GLRender::kPSBumpyShinyTextures, pMat->Textures(4).m_pObject, 0, 0,
-                                                  pMat->Textures(5).m_pObject);
+                g_pBumpyShinySkinPass1->Enable(pSkin, false);
+                GLRender::EnablePixelShaders(GLRender::kPSBumpyShinyTextures, pSkin->m_pMaterial->Textures(4).m_pObject, 0, 0,
+                                                  pSkin->m_pMaterial->Textures(5).m_pObject);
                 GLRender::EnablePixelShaders(GLRender::kPSBumpyShiny, 0, 0, 0, 0);
                 RenderFlat(vertices);
                 GLRender::EnablePixelShaders(GLRender::kPSNone, 0, 0, 0, 0);
@@ -1079,17 +1019,17 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
             GLRender::SetVertexShaderConstant(15, 1.0f, 1.0f, 1.0f, 1.0f);
             VertexProgram* pPass2 = (use3boneskinning != 0 && g_pBumpyShinySkinPass2_3bone != 0)
                                         ? g_pBumpyShinySkinPass2_3bone : g_pBumpyShinySkinPass2;
-            pPass2->Enable(part, true);
+            pPass2->Enable(pSkin, true);
             if (enabledecal) {
                 GLRender::ActivateTextureStage(0);
                 GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendInvSrcAlpha);
                 if (g_ForceSight != 0) {
-                    SetupForceSightShader(pGob, GLRender::kPSFGlow, GLRender::kPSDesat, 0, 0, 0, 0, false);
+                    SetupForceSightShader(pObject, GLRender::kPSFGlow, GLRender::kPSDesat, 0, 0, 0, 0, false);
                 } else {
                     // The PC's fixed-function texture times light, which only a program draws here.
-                    GLRender::EnablePixelShaders(GLRender::kPSDefault, pMat->Textures(0).m_pObject, 0, 0, 0);
+                    GLRender::EnablePixelShaders(GLRender::kPSDefault, pSkin->m_pMaterial->Textures(0).m_pObject, 0, 0, 0);
                 }
-                pMat->BindTexture0();
+                pSkin->m_pMaterial->BindTexture0();
                 RenderFlat(vertices);
                 if (g_ForceSight != 0) {
                     GLRender::EnablePixelShaders(GLRender::kPSDesatOff, 0, 0, 0, 0);
@@ -1099,10 +1039,10 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
             }
             GLRender::Enable(Aurora::kCapAlphaTest);
 #else
-            g_pBumpyShinySkinPass1->Enable(part, true);
-            pMat->BindTexture0();
-            GLRender::EnablePixelShaders(GLRender::kPSBumpyShinyTextures, pMat->Textures(0).m_pObject, 0, 0,
-                                              pMat->Textures(5).m_pObject);
+            g_pBumpyShinySkinPass1->Enable(pSkin, true);
+            pSkin->m_pMaterial->BindTexture0();
+            GLRender::EnablePixelShaders(GLRender::kPSBumpyShinyTextures, pSkin->m_pMaterial->Textures(0).m_pObject, 0, 0,
+                                              pSkin->m_pMaterial->Textures(5).m_pObject);
             GLRender::EnablePixelShaders(GLRender::kPSBumpyShiny, 0, 0, 0, 0);
             GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendZero);
             RenderFlat(vertices);
@@ -1110,174 +1050,102 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
             GLRender::Enable(Aurora::kCapAlphaTest);
 #endif
         }
-        goto lbl_epilogue;
-    }
-    if (pMat->HasBumpMap() && AurBumpMapCardValidate() && node->HasTangentBases() &&
-        AurNV2xLevelShadersAvailable() && enablebumpmap && usenewbumpyskin) {
-        // New-bumpy-skin pass.
+    } else if (pSkin->m_pMaterial->HasBumpMap() && AurBumpMapCardValidate() && pTriMesh->HasTangentBases() &&
+               AurNV2xLevelShadersAvailable() && enablebumpmap && usenewbumpyskin) {
         GLRender::Disable(Aurora::kCapAlphaTest);
-        static VertexProgram* newSkinBumpyVP =
-            new VertexProgram(usearbvertexprograms ? szNewSkinBumpyVPARB : cNewSkinBumpyVP,
-                              cSkinBumpyVPDeclaration);
-        (void)newSkinBumpyVP;
-        if (part->m_bHologramRendering) {
-            static VertexProgram* holoNewSkinBumpyVP =
-                new VertexProgram(cHoloSkinVPARB, cSkinBumpyVPDeclaration);
-            holoNewSkinBumpyVP->Enable(part, false);
-            goto lbl_fsflat;
-        }
-        {
-            Vector vWS, vWQ;                     // GetWorld outputs (pos, orient)
-            float fAmbiX, fAmbiY, fAmbiZ;        // pNode12->m_vDiffuse
-            Vector vSpecColor;                   // Textures(4)->GetSpecularColor()
-            if (pNode12 != 0) {
-                vSpecColor = pMat->Textures(4).m_pObject->GetSpecularColor();
-                fAmbiX = pNode12->m_vDiffuse.x;
-                fAmbiY = pNode12->m_vDiffuse.y;
-                fAmbiZ = pNode12->m_vDiffuse.z;
+        static VertexProgram* skinvp =
+            new VertexProgram(usearbvertexprograms ? szNewSkinBumpyVPARB : cNewSkinBumpyVP, cSkinBumpyVPDeclaration);
+        if (bHologram) {
+            static VertexProgram* holoNewSkinBumpyVP = new VertexProgram(cHoloSkinVPARB, cSkinBumpyVPDeclaration);
+            holoNewSkinBumpyVP->Enable(pSkin, false);
+            if (g_ForceSight) {
+                GLRender::EnablePixelShaders(GLRender::kPSHoloDesat, 0, 0, 0, 0);
+                GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendOne);
             } else {
-                fAmbiX = 0.0f; fAmbiY = 0.0f; fAmbiZ = 0.0f; vSpecColor = Vector(0.0f, 0.0f, 0.0f);
+                GLRender::EnablePixelShaders(GLRender::kPSHolo, 0, 0, 0, 0);
+                GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendSrcAlpha);
             }
-            List<PartLight*> bumpLights(currentscene->m_pLightManager->GetBumpMapLights());
+            RenderFlat(vertices);
+            GLRender::EnablePixelShaders(GLRender::kPSHoloOff, 0, 0, 0, 0);
+            GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
+        } else {
+            Vector vDiffuse;
+            Vector vSpecular;
+            if (pTriMesh != 0) {
+                vSpecular = pSkin->m_pMaterial->Textures(4).m_pObject->GetSpecularColor();
+                vDiffuse = pTriMesh->m_vDiffuse;
+            }
+            List<PartLight*> lstLights(currentscene->m_pLightManager->GetBumpMapLights());
             if (g_ForceSight == 0) {
-                GLRender::EnablePixelShaders(GLRender::kPSBumpmap, pMat->Textures(4).m_pObject,
-                                                  currentscene->m_pNormalizationCubeMap.m_pObject,
-                                                  currentscene->m_pNormalizationCubeMap.m_pObject,
-                                                  pMat->Textures(0).m_pObject);
+                GLRender::EnablePixelShaders(GLRender::kPSBumpmap, pSkin->m_pMaterial->Textures(4).m_pObject,
+                                             currentscene->m_pNormalizationCubeMap.m_pObject,
+                                             currentscene->m_pNormalizationCubeMap.m_pObject,
+                                             pSkin->m_pMaterial->Textures(0).m_pObject);
                 GLRender::pfuncSetPixelShaderAmbientColor(currentscene->m_ambient, 1.0f);
-                // camera-relative view frame
-                Quaternion lq(1.0f, 0.0f, 0.0f, 0.0f);
-                part->GetWorld(vWS, lq);
-                float vx = CurrentCamera->m_vPosition.x - vWS.x;
-                float vy = CurrentCamera->m_vPosition.y - vWS.y;
-                float vz = CurrentCamera->m_vPosition.z - vWS.z;
-                {
-                    float qw = lq.w, qx = lq.x, qy = lq.y, qz = lq.z;
-                    float nw = -qw;
-                    if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-                        float t1;
-                        float t2;
-                        float t3;
-                        float t4;
-                        float t5;
-                        float t6;
-                        float t7;
-                        float t8;
-                        float t9;
-                        t9 = qx * qx + qy * qy;
-                        t1 = qy * qy + qz * qz;
-                        t2 = qx * qx + qz * qz;
-                        t3 = qx * qy - qz * nw;
-                        t4 = qx * qy + qz * nw;
-                        t5 = qy * nw + qx * qz;
-                        t6 = qx * qz - qy * nw;
-                        t7 = qy * qz - qx * nw;
-                        t8 = qx * nw + qy * qz;
-                        t4 = (t4 + t4) * vx;
-                        t6 = (t6 + t6) * vx;
-                        t8 = (t8 + t8) * vy;
-                        vx = (1.0f - (t1 + t1)) * vx + (t3 + t3) * vy + (t5 + t5) * vz;
-                        vy = t4 + (1.0f - (t2 + t2)) * vy + (t7 + t7) * vz;
-                        vz = t6 + t8 + (1.0f - (t9 + t9)) * vz;
-                    }
-                }
+                Quaternion qOrientation;
+                Vector vPosition;
+                pSkin->GetWorld(vPosition, qOrientation);
+                Vector vEye = -qOrientation * (CurrentCamera->m_vPosition - vPosition);
                 GLRender::Enable(Aurora::kCapVertexProgram);
                 GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendZero);
                 currentscene->m_pLightManager->DisableBumpMapLights();
                 GLRender::Disable(Aurora::kCapFog);
-                for (int64_t k = 0; k < bumpLights.m_count; k++) {
-                    newSkinBumpyVP->Enable(part, false);
-                    PartLight* pLight = bumpLights.m_pData[k];
-                    float lx = pLight->m_vWorldPosition.x - vWS.x;
-                    float ly = pLight->m_vWorldPosition.y - vWS.y;
-                    float lz = pLight->m_vWorldPosition.z - vWS.z;
-                    {
-                        float qw = lq.w, qx = lq.x, qy = lq.y, qz = lq.z;
-                        float nw = -qw;
-                        if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-                            float t1;
-                            float t2;
-                            float t3;
-                            float t4;
-                            float t5;
-                            float t6;
-                            float t7;
-                            float t8;
-                            float t9;
-                            t9 = qx * qx + qy * qy;
-                            t8 = qx * nw + qy * qz;
-                            t7 = qy * qz - qx * nw;
-                            t6 = qx * qz - qy * nw;
-                            t5 = qy * nw + qx * qz;
-                            t4 = qx * qy + qz * nw;
-                            t3 = qx * qy - qz * nw;
-                            t2 = qx * qx + qz * qz;
-                            t1 = qy * qy + qz * qz;
-                            t4 = (t4 + t4) * lx;
-                            t6 = (t6 + t6) * lx;
-                            t8 = (t8 + t8) * ly;
-                            lx = (1.0f - (t1 + t1)) * lx + (t3 + t3) * ly + (t5 + t5) * lz;
-                            ly = t4 + (1.0f - (t2 + t2)) * ly + (t7 + t7) * lz;
-                            lz = t6 + t8 + (1.0f - (t9 + t9)) * lz;
-                        }
-                    }
-                    Vector vSpec;
-                    float fR;
-                    Vector vDiff(pLight->m_vLightColour.x * (fAmbiX * diffuseintensity),
-                                 pLight->m_vLightColour.y * (fAmbiY * diffuseintensity),
-                                 fAmbiZ * diffuseintensity * pLight->m_vLightColour.z);
-                    if (usebumpdiffuse == 0)
+                for (i = 0; i < lstLights.m_count; i++) {
+                    skinvp->Enable(pSkin, false);
+                    Vector vLight = lstLights[i]->m_vWorldPosition;
+                    Vector& vColor = lstLights[i]->m_vLightColour;
+                    vLight = -qOrientation * (vLight - vPosition);
+                    Vector vLightColor = Mul(vColor, vDiffuse * diffuseintensity);
+                    if (usebumpdiffuse) {
+                        GLRender::pfuncSetBumpLightColor(vLightColor, 1.0f);
+                    } else {
                         GLRender::pfuncSetBumpLightColor(vZero, 1.0f);
-                    else
-                        GLRender::pfuncSetBumpLightColor(vDiff, 1.0f);
-                    {
-                        float fTheta = specularintensity;
-                        float fSpec = pMat->Textures(4).m_pObject->GetBumpIntensity();
-                        vSpec = Vector(vSpecColor.x * fTheta * fSpec * pLight->m_vLightColour.x,
-                                     vSpecColor.y * fTheta * fSpec * pLight->m_vLightColour.y,
-                                     vSpecColor.z * fTheta * fSpec * pLight->m_vLightColour.z);
                     }
-                    if (usebumpspecular == 0)
+                    vLightColor = Mul(lstLights[i]->m_vLightColour,
+                                      (vSpecular * specularintensity) * pSkin->m_pMaterial->Textures(4).m_pObject->GetBumpIntensity());
+                    if (usebumpspecular) {
+                        GLRender::pfuncSetPixelShaderAmbientColor(vLightColor, 1.0f);
+                    } else {
                         GLRender::pfuncSetPixelShaderAmbientColor(vZero, 1.0f);
-                    else
-                        GLRender::pfuncSetPixelShaderAmbientColor(vSpec, 1.0f);
-                    GLRender::SetVertexShaderConstant(12, lx, ly, lz, 1.0f);
-                    GLRender::SetVertexShaderConstant(13, vx, vy, vz, 1.0f);
-                    fR = pLight->m_fLightRadius * pLight->m_fLightRadius;
-                    GLRender::SetVertexShaderConstant(14, 1.0f, 0.0f, 9.0f / (fR + fR), 1.0f);
+                    }
+                    GLRender::SetVertexShaderConstant(12, vLight.x, vLight.y, vLight.z, 1.0f);
+                    GLRender::SetVertexShaderConstant(13, vEye.x, vEye.y, vEye.z, 1.0f);
+                    GLRender::SetVertexShaderConstant(14, 1.0f, 0.0f,
+                                                      9.0f / (lstLights[i]->m_fLightRadius *
+                                                              lstLights[i]->m_fLightRadius * 2.0f),
+                                                      1.0f);
                     RenderFlat(vertices);
                 }
-                if (bumpLights.m_count == 0) {
-                    newSkinBumpyVP->Enable(part, false);
+                if (lstLights.m_count == 0) {
+                    skinvp->Enable(pSkin, false);
                     GLRender::pfuncSetBumpLightColor(vZero, 1.0f);
                     GLRender::pfuncSetPixelShaderAmbientColor(vZero, 1.0f);
                     RenderFlat(vertices);
                 }
             }
-            if (!usearbvertexprograms) {
-                GLRender::DisableClientState(Aurora::kClientStateAttrib12);
-                GLRender::DisableClientState(Aurora::kClientStateAttrib13);
-                GLRender::DisableClientState(Aurora::kClientStateAttrib14);
-            } else {
+            if (usearbvertexprograms) {
                 ASLgl::glDisableVertexAttribArrayARB(12);
                 ASLgl::glDisableVertexAttribArrayARB(13);
                 ASLgl::glDisableVertexAttribArrayARB(14);
+            } else {
+                GLRender::DisableClientState(Aurora::kClientStateAttrib12);
+                GLRender::DisableClientState(Aurora::kClientStateAttrib13);
+                GLRender::DisableClientState(Aurora::kClientStateAttrib14);
             }
             GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendOne);
             GLRender::EnablePixelShaders(GLRender::kPSBumpmapOff, 0, 0, 0, 0);
             GLRender::EnablePixelShaders(GLRender::kPSNone, 0, 0, 0, 0);
             GLRender::SetVertexShaderConstant(15, 1.0f, 1.0f, 1.0f, 1.0f);
-            static VertexProgram* skinBumpyCleanVP =
-                new VertexProgram(usearbvertexprograms ? szSkinVPARB : cSkinVP,
-                                  cSkinBumpyVPDeclaration);
-            skinBumpyCleanVP->Enable(part, true);
+            static VertexProgram* skinDecalPassvp =
+                new VertexProgram(usearbvertexprograms ? szSkinVPARB : cSkinVP, cSkinBumpyVPDeclaration);
+            skinDecalPassvp->Enable(pSkin, true);
             if (enabledecal) {
                 GLRender::ActivateTextureStage(0);
-                pMat->BindTexture0();
-                if (g_ForceSight != 0)
-                    SetupForceSightShader(pGob, GLRender::kPSFGlow, GLRender::kPSDesat, 0, 0, 0, 0, false);
+                pSkin->m_pMaterial->BindTexture0();
+                if (g_ForceSight)
+                    SetupForceSightShader(pObject, GLRender::kPSFGlow, GLRender::kPSDesat, 0, 0, 0, 0, false);
                 RenderFlat(vertices);
-                if (g_ForceSight != 0) {
+                if (g_ForceSight) {
                     GLRender::EnablePixelShaders(GLRender::kPSBumpmapOff, 0, 0, 0, 0);
                     GLRender::EnablePixelShaders(GLRender::kPSNone, 0, 0, 0, 0);
                 }
@@ -1286,155 +1154,83 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
             currentscene->m_pLightManager->EnableBumpMapLights();
             GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
             currentscene->DoFog();
-            if (currentscene->m_bFogEnabled != 0) {
+            if (currentscene->m_bFogEnabled) {
                 static VertexProgram* skinFogVP =
-                    new VertexProgram(usearbvertexprograms ? szSkinFogVPARB : static_cast<char*>(0),
-                                      cSkinBumpyVPDeclaration);
-                skinFogVP->Enable(part, false);
+                    new VertexProgram(usearbvertexprograms ? szSkinFogVPARB : 0, cSkinBumpyVPDeclaration);
+                skinFogVP->Enable(pSkin, false);
                 GLRender::EnablePixelShaders(GLRender::kPSFog, 0, 0, 0, 0);
                 RenderFlat(vertices);
                 GLRender::EnablePixelShaders(GLRender::kPSNone, 0, 0, 0, 0);
             }
-            goto lbl_free;
         }
-    }
-    if (pMat->HasNormalMap() && AurBumpMapCardValidate() && AurNV2xLevelShadersAvailable() &&
-        enablebumpmap && usenewbumpyskin) {
-        // Normal-map pass.
+    } else if (pSkin->m_pMaterial->HasNormalMap() && AurBumpMapCardValidate() && AurNV2xLevelShadersAvailable() &&
+               enablebumpmap && usenewbumpyskin) {
         GLRender::Disable(Aurora::kCapAlphaTest);
-        static VertexProgram* wsNewSkinBumpyVP =
-            new VertexProgram(szSkinBumpyWSVPARB, szNormalmapVPARBDeclaration);
-        (void)wsNewSkinBumpyVP;
-        if (part->m_bHologramRendering) {
-            static VertexProgram* holoWSNewSkinBumpyVP =
-                new VertexProgram(cHoloSkinVPARB, szNormalmapVPARBDeclaration);
-            holoWSNewSkinBumpyVP->Enable(part, false);
-            goto lbl_fsflat;
-        }
-        {
-            Vector vWS, vWQ;
-            float fAmbiX, fAmbiY, fAmbiZ;
-            Vector vSpecColor;
-            if (pNode12 != 0) {
-                vSpecColor = pMat->Textures(4).m_pObject->GetSpecularColor();
-                fAmbiX = pNode12->m_vDiffuse.x;
-                fAmbiY = pNode12->m_vDiffuse.y;
-                fAmbiZ = pNode12->m_vDiffuse.z;
+        static VertexProgram* skinvp = new VertexProgram(szSkinBumpyWSVPARB, szNormalmapVPARBDeclaration);
+        if (bHologram) {
+            static VertexProgram* holoSkinBumpyWSVP = new VertexProgram(cHoloSkinVPARB, szNormalmapVPARBDeclaration);
+            holoSkinBumpyWSVP->Enable(pSkin, false);
+            if (g_ForceSight) {
+                GLRender::EnablePixelShaders(GLRender::kPSHoloDesat, 0, 0, 0, 0);
+                GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendOne);
             } else {
-                fAmbiX = 0.0f; fAmbiY = 0.0f; fAmbiZ = 0.0f; vSpecColor = Vector(0.0f, 0.0f, 0.0f);
+                GLRender::EnablePixelShaders(GLRender::kPSHolo, 0, 0, 0, 0);
+                GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendSrcAlpha);
             }
-            List<PartLight*> bumpLights(currentscene->m_pLightManager->GetBumpMapLights());
-            GLRender::EnablePixelShaders(GLRender::kPSNormalmap, pMat->Textures(0).m_pObject, pMat->Textures(4).m_pObject,
-                                              currentscene->m_pNormalizationCubeMap.m_pObject,
-                                              currentscene->m_pNormalizationCubeMap.m_pObject);
+            RenderFlat(vertices);
+            GLRender::EnablePixelShaders(GLRender::kPSHoloOff, 0, 0, 0, 0);
+            GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
+        } else {
+            Vector vDiffuse;
+            Vector vSpecular;
+            if (pTriMesh != 0) {
+                vSpecular = pSkin->m_pMaterial->Textures(4).m_pObject->GetSpecularColor();
+                vDiffuse = pTriMesh->m_vDiffuse;
+            }
+            List<PartLight*> lstLights(currentscene->m_pLightManager->GetBumpMapLights());
+            GLRender::EnablePixelShaders(GLRender::kPSNormalmap, pSkin->m_pMaterial->Textures(0).m_pObject,
+                                         pSkin->m_pMaterial->Textures(4).m_pObject,
+                                         currentscene->m_pNormalizationCubeMap.m_pObject,
+                                         currentscene->m_pNormalizationCubeMap.m_pObject);
             GLRender::pfuncSetPixelShaderAmbientColor(currentscene->m_ambient, 1.0f);
             GLRender::ActivateTextureStage(1);
             GLRender::EnableClientState(Aurora::kClientStateTexCoord);
             GLRender::ActivateTextureStage(0);
-            Quaternion lq(1.0f, 0.0f, 0.0f, 0.0f);
-            part->GetWorld(vWS, lq);
-            float vx = CurrentCamera->m_vPosition.x - vWS.x;
-            float vy = CurrentCamera->m_vPosition.y - vWS.y;
-            float vz = CurrentCamera->m_vPosition.z - vWS.z;
-            {
-                float qw = lq.w, qx = lq.x, qy = lq.y, qz = lq.z;
-                float nw = -qw;
-                if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-                    float t1;
-                    float t2;
-                    float t3;
-                    float t4;
-                    float t5;
-                    float t6;
-                    float t7;
-                    float t8;
-                    float t9;
-                    t1 = qy * qy + qz * qz;
-                    t2 = qx * qx + qz * qz;
-                    t3 = qx * qy - qz * nw;
-                    t4 = qx * qy + qz * nw;
-                    t6 = qx * qz - qy * nw;
-                    t5 = qy * nw + qx * qz;
-                    t7 = qy * qz - qx * nw;
-                    t8 = qx * nw + qy * qz;
-                    t9 = qx * qx + qy * qy;
-                    t4 = (t4 + t4) * vx;
-                    t6 = (t6 + t6) * vx;
-                    t8 = (t8 + t8) * vy;
-                    vx = (1.0f - (t1 + t1)) * vx + (t3 + t3) * vy + (t5 + t5) * vz;
-                    vy = t4 + (1.0f - (t2 + t2)) * vy + (t7 + t7) * vz;
-                    vz = t6 + t8 + (1.0f - (t9 + t9)) * vz;
-                }
-            }
+            Quaternion qOrientation;
+            Vector vPosition;
+            pSkin->GetWorld(vPosition, qOrientation);
+            Vector vEye = -qOrientation * (CurrentCamera->m_vPosition - vPosition);
             GLRender::Enable(Aurora::kCapVertexProgram);
             GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendZero);
             currentscene->m_pLightManager->DisableBumpMapLights();
-            if (bumpLights.m_count > 0) {
-                for (int64_t k = 0; k < bumpLights.m_count; k++) {
-                    wsNewSkinBumpyVP->Enable(part, false);
-                    PartLight* pLight = bumpLights.m_pData[k];
-                    float lx = pLight->m_vWorldPosition.x - vWS.x;
-                    float ly = pLight->m_vWorldPosition.y - vWS.y;
-                    float lz = pLight->m_vWorldPosition.z - vWS.z;
-                    {
-                        float qw = lq.w, qx = lq.x, qy = lq.y, qz = lq.z;
-                        float nw = -qw;
-                        if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-                            float t1;
-                            float t2;
-                            float t3;
-                            float t4;
-                            float t5;
-                            float t6;
-                            float t7;
-                            float t8;
-                            float t9;
-                            t9 = qx * qx + qy * qy;
-                            t8 = qx * nw + qy * qz;
-                            t7 = qy * qz - qx * nw;
-                            t6 = qx * qz - qy * nw;
-                            t5 = qy * nw + qx * qz;
-                            t4 = qx * qy + qz * nw;
-                            t3 = qx * qy - qz * nw;
-                            t2 = qx * qx + qz * qz;
-                            t1 = qy * qy + qz * qz;
-                            t4 = (t4 + t4) * lx;
-                            t6 = (t6 + t6) * lx;
-                            t8 = (t8 + t8) * ly;
-                            lx = (1.0f - (t1 + t1)) * lx + (t3 + t3) * ly + (t5 + t5) * lz;
-                            ly = t4 + (1.0f - (t2 + t2)) * ly + (t7 + t7) * lz;
-                            lz = t6 + t8 + (1.0f - (t9 + t9)) * lz;
-                        }
-                    }
-                    Vector vSpec;
-                    float fR;
-                    Vector vDiff(pLight->m_vLightColour.x * (fAmbiX * diffuseintensity),
-                                 pLight->m_vLightColour.y * (fAmbiY * diffuseintensity),
-                                 fAmbiZ * diffuseintensity * pLight->m_vLightColour.z);
-                    if (usebumpdiffuse == 0)
-                        GLRender::pfuncSetBumpLightColor(vZero, 1.0f);
-                    else
-                        GLRender::pfuncSetBumpLightColor(vDiff, 1.0f);
-                    {
-                        float fTheta = specularintensity;
-                        float fSpec = pMat->Textures(4).m_pObject->GetBumpIntensity();
-                        vSpec = Vector(vSpecColor.x * fTheta * fSpec * pLight->m_vLightColour.x,
-                                     vSpecColor.y * fTheta * fSpec * pLight->m_vLightColour.y,
-                                     vSpecColor.z * fTheta * fSpec * pLight->m_vLightColour.z);
-                    }
-                    if (usebumpspecular == 0)
-                        GLRender::pfuncSetPixelShaderAmbientColor(vZero, 1.0f);
-                    else
-                        GLRender::pfuncSetPixelShaderAmbientColor(vSpec, 1.0f);
-                    GLRender::SetVertexShaderConstant(12, lx, ly, lz, 1.0f);
-                    GLRender::SetVertexShaderConstant(13, vx, vy, vz, 1.0f);
-                    fR = pLight->m_fLightRadius * pLight->m_fLightRadius;
-                    GLRender::SetVertexShaderConstant(14, 1.0f, 0.0f, 9.0f / (fR + fR), 1.0f);
-                    RenderFlat(vertices);
+            for (i = 0; i < lstLights.m_count; i++) {
+                skinvp->Enable(pSkin, false);
+                Vector vLight = lstLights[i]->m_vWorldPosition;
+                Vector& vColor = lstLights[i]->m_vLightColour;
+                vLight = -qOrientation * (vLight - vPosition);
+                Vector vLightColor = Mul(vColor, vDiffuse * diffuseintensity);
+                if (usebumpdiffuse) {
+                    GLRender::pfuncSetBumpLightColor(vLightColor, 1.0f);
+                } else {
+                    GLRender::pfuncSetBumpLightColor(vZero, 1.0f);
                 }
+                vLightColor = Mul(lstLights[i]->m_vLightColour,
+                                  (vSpecular * specularintensity) * pSkin->m_pMaterial->Textures(4).m_pObject->GetBumpIntensity());
+                if (usebumpspecular) {
+                    GLRender::pfuncSetPixelShaderAmbientColor(vLightColor, 1.0f);
+                } else {
+                    GLRender::pfuncSetPixelShaderAmbientColor(vZero, 1.0f);
+                }
+                GLRender::SetVertexShaderConstant(12, vLight.x, vLight.y, vLight.z, 1.0f);
+                GLRender::SetVertexShaderConstant(13, vEye.x, vEye.y, vEye.z, 1.0f);
+                GLRender::SetVertexShaderConstant(14, 1.0f, 0.0f,
+                                                  9.0f / (lstLights[i]->m_fLightRadius *
+                                                          lstLights[i]->m_fLightRadius * 2.0f),
+                                                  1.0f);
+                RenderFlat(vertices);
             }
-            if (bumpLights.m_count == 0) {
-                wsNewSkinBumpyVP->Enable(part, false);
+            if (lstLights.m_count == 0) {
+                skinvp->Enable(pSkin, false);
                 GLRender::pfuncSetBumpLightColor(vZero, 1.0f);
                 GLRender::pfuncSetPixelShaderAmbientColor(vZero, 1.0f);
                 RenderFlat(vertices);
@@ -1447,309 +1243,229 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
             GLRender::EnablePixelShaders(GLRender::kPSBumpmapOff, 0, 0, 0, 0);
             GLRender::EnablePixelShaders(GLRender::kPSNone, 0, 0, 0, 0);
             GLRender::SetVertexShaderConstant(15, 1.0f, 1.0f, 1.0f, 1.0f);
-            // Clean vertex program plus decal pass.
-            static VertexProgram* skinCleanVP =
-                new VertexProgram(usearbvertexprograms ? szSkinVPARB : cSkinVP,
-                                  szNormalmapVPARBDeclaration);
-            skinCleanVP->Enable(part, true);
+            static VertexProgram* skinDecalPassvp =
+                new VertexProgram(usearbvertexprograms ? szSkinVPARB : cSkinVP, szNormalmapVPARBDeclaration);
+            skinDecalPassvp->Enable(pSkin, true);
             if (enabledecal) {
                 GLRender::ActivateTextureStage(0);
-                pMat->BindTexture0();
+                pSkin->m_pMaterial->BindTexture0();
                 RenderFlat(vertices);
             }
             GLRender::Enable(Aurora::kCapAlphaTest);
             currentscene->m_pLightManager->EnableBumpMapLights();
             GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
-            goto lbl_free;
         }
-    }
-    if (pMat->HasBumpMap() && AurBumpMapCardValidate() && node->HasTangentBases() &&
-        AurNV2xLevelShadersAvailable() && enablebumpmap) {
-        // Old-bumpy ATI / force-sight arm.
-        static VertexProgram* skinBumpyVP =
-            new VertexProgram(usearbvertexprograms ? szSkinBumpyVPARB : cSkinBumpyVP,
-                              cSkinBumpyVPDeclaration);
-        (void)skinBumpyVP;
-        if (part->m_bHologramRendering) {
-            static VertexProgram* holoSkinBumpyVP =
-                new VertexProgram(cHoloSkinVPARB, cSkinBumpyVPDeclaration);
-            holoSkinBumpyVP->Enable(part, false);
-            goto lbl_fsflat;
-        }
-        {
-            Vector vWS, vWQ;
-            float fAmbiX, fAmbiY, fAmbiZ;
-            Vector vSpecColor;
-            if (pNode12 != 0) {
-                vSpecColor = pMat->Textures(4).m_pObject->GetSpecularColor();
-                fAmbiX = pNode12->m_vDiffuse.x;
-                fAmbiY = pNode12->m_vDiffuse.y;
-                fAmbiZ = pNode12->m_vDiffuse.z;
+    } else if (pSkin->m_pMaterial->HasBumpMap() && AurBumpMapCardValidate() && pTriMesh->HasTangentBases() &&
+               AurNV2xLevelShadersAvailable() && enablebumpmap) {
+        static VertexProgram* skinvp =
+            new VertexProgram(usearbvertexprograms ? szSkinBumpyVPARB : cSkinBumpyVP, cSkinBumpyVPDeclaration);
+        if (bHologram) {
+            static VertexProgram* holoSkinBumpyVP = new VertexProgram(cHoloSkinVPARB, cSkinBumpyVPDeclaration);
+            holoSkinBumpyVP->Enable(pSkin, false);
+            if (g_ForceSight) {
+                GLRender::EnablePixelShaders(GLRender::kPSHoloDesat, 0, 0, 0, 0);
+                GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendOne);
             } else {
-                fAmbiX = 0.0f; fAmbiY = 0.0f; fAmbiZ = 0.0f; vSpecColor = Vector(0.0f, 0.0f, 0.0f);
+                GLRender::EnablePixelShaders(GLRender::kPSHolo, 0, 0, 0, 0);
+                GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendSrcAlpha);
             }
-            List<PartLight*> bumpLights(currentscene->m_pLightManager->GetBumpMapLights());
-            GLRender::EnablePixelShaders(GLRender::kPSBumpmap, pMat->Textures(4).m_pObject,
-                                              currentscene->m_pNormalizationCubeMap.m_pObject,
-                                              currentscene->m_pNormalizationCubeMap.m_pObject,
-                                              pMat->Textures(0).m_pObject);
+            RenderFlat(vertices);
+            GLRender::EnablePixelShaders(GLRender::kPSHoloOff, 0, 0, 0, 0);
+            GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
+        } else {
+            Vector vDiffuse;
+            Vector vSpecular;
+            if (pTriMesh != 0) {
+                vSpecular = pSkin->m_pMaterial->Textures(4).m_pObject->GetSpecularColor();
+                vDiffuse = pTriMesh->m_vDiffuse;
+            }
+            List<PartLight*> lstLights(currentscene->m_pLightManager->GetBumpMapLights());
+            GLRender::EnablePixelShaders(GLRender::kPSBumpmap, pSkin->m_pMaterial->Textures(4).m_pObject,
+                                         currentscene->m_pNormalizationCubeMap.m_pObject,
+                                         currentscene->m_pNormalizationCubeMap.m_pObject,
+                                         pSkin->m_pMaterial->Textures(0).m_pObject);
             GLRender::pfuncSetPixelShaderAmbientColor(currentscene->m_ambient, 1.0f);
-            Quaternion lq(1.0f, 0.0f, 0.0f, 0.0f);
-            part->GetWorld(vWS, lq);
-            float vx = CurrentCamera->m_vPosition.x - vWS.x;
-            float vy = CurrentCamera->m_vPosition.y - vWS.y;
-            float vz = CurrentCamera->m_vPosition.z - vWS.z;
-            {
-                float qw = lq.w, qx = lq.x, qy = lq.y, qz = lq.z;
-                float nw = -qw;
-                if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-                    float t1;
-                    float t2;
-                    float t3;
-                    float t4;
-                    float t5;
-                    float t6;
-                    float t7;
-                    float t8;
-                    float t9;
-                    t9 = qx * qx + qy * qy;
-                    t1 = qy * qy + qz * qz;
-                    t2 = qx * qx + qz * qz;
-                    t3 = qx * qy - qz * nw;
-                    t4 = qx * qy + qz * nw;
-                    t5 = qy * nw + qx * qz;
-                    t6 = qx * qz - qy * nw;
-                    t7 = qy * qz - qx * nw;
-                    t8 = qx * nw + qy * qz;
-                    t4 = (t4 + t4) * vx;
-                    t6 = (t6 + t6) * vx;
-                    t8 = (t8 + t8) * vy;
-                    vx = (1.0f - (t1 + t1)) * vx + (t3 + t3) * vy + (t5 + t5) * vz;
-                    vy = t4 + (1.0f - (t2 + t2)) * vy + (t7 + t7) * vz;
-                    vz = t6 + t8 + (1.0f - (t9 + t9)) * vz;
-                }
-            }
+            Quaternion qOrientation;
+            Vector vPosition;
+            pSkin->GetWorld(vPosition, qOrientation);
+            Vector vEye = -qOrientation * (CurrentCamera->m_vPosition - vPosition);
             GLRender::Enable(Aurora::kCapVertexProgram);
             GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
-            if (bumpLights.m_count > 0) {
-                for (int64_t k = 0; k < bumpLights.m_count; k++) {
-                    currentscene->m_pLightManager->DisableBumpMapLights();
-                    skinBumpyVP->Enable(part, true);
-                    PartLight* pLight = bumpLights.m_pData[k];
-                    float lx = pLight->m_vWorldPosition.x - vWS.x;
-                    float ly = pLight->m_vWorldPosition.y - vWS.y;
-                    float lz = pLight->m_vWorldPosition.z - vWS.z;
-                    {
-                        float qw = lq.w, qx = lq.x, qy = lq.y, qz = lq.z;
-                        float nw = -qw;
-                        if (quaternionidentityoptimization == 0 || (qw != -1.0f && qw != 1.0f)) {
-                            float t1;
-                            float t2;
-                            float t3;
-                            float t4;
-                            float t5;
-                            float t6;
-                            float t7;
-                            float t8;
-                            float t9;
-                            t9 = qx * qx + qy * qy;
-                            t8 = qx * nw + qy * qz;
-                            t7 = qy * qz - qx * nw;
-                            t6 = qx * qz - qy * nw;
-                            t5 = qy * nw + qx * qz;
-                            t4 = qx * qy + qz * nw;
-                            t3 = qx * qy - qz * nw;
-                            t2 = qx * qx + qz * qz;
-                            t1 = qy * qy + qz * qz;
-                            t4 = (t4 + t4) * lx;
-                            t6 = (t6 + t6) * lx;
-                            t8 = (t8 + t8) * ly;
-                            lx = (1.0f - (t1 + t1)) * lx + (t3 + t3) * ly + (t5 + t5) * lz;
-                            ly = t4 + (1.0f - (t2 + t2)) * ly + (t7 + t7) * lz;
-                            lz = t6 + t8 + (1.0f - (t9 + t9)) * lz;
-                        }
-                    }
-                    Vector vSpec;
-                    float fR;
-                    Vector vDiff(pLight->m_vLightColour.x * (fAmbiX * diffuseintensity),
-                                 bumpLights.m_pData[k]->m_vLightColour.y * (fAmbiY * diffuseintensity),
-                                 fAmbiZ * diffuseintensity * bumpLights.m_pData[k]->m_vLightColour.z);
-                    if (usebumpdiffuse == 0)
-                        GLRender::pfuncSetBumpLightColor(vZero, 1.0f);
-                    else
-                        GLRender::pfuncSetBumpLightColor(vDiff, 1.0f);
-                    {
-                        float fTheta = specularintensity;
-                        float fSpec = pMat->Textures(4).m_pObject->GetBumpIntensity();
-                        vSpec = Vector(vSpecColor.x * fTheta * fSpec * bumpLights.m_pData[k]->m_vLightColour.x,
-                                     vSpecColor.y * fTheta * fSpec * bumpLights.m_pData[k]->m_vLightColour.y,
-                                     vSpecColor.z * fTheta * fSpec * bumpLights.m_pData[k]->m_vLightColour.z);
-                    }
-                    if (usebumpspecular == 0)
-                        GLRender::pfuncSetPixelShaderAmbientColor(vZero, 1.0f);
-                    else
-                        GLRender::pfuncSetPixelShaderAmbientColor(vSpec, 1.0f);
-                    GLRender::SetVertexShaderConstant(12, lx, ly, lz, 1.0f);
-                    GLRender::SetVertexShaderConstant(13, vx, vy, vz, 1.0f);
-                    fR = bumpLights.m_pData[k]->m_fLightRadius * bumpLights.m_pData[k]->m_fLightRadius;
-                    GLRender::SetVertexShaderConstant(14, 1.0f, 0.0f, 9.0f / (fR + fR), 1.0f);
-                    RenderFlat(vertices);
-                    currentscene->m_pLightManager->EnableBumpMapLights();
+            for (i = 0; i < lstLights.m_count; i++) {
+                currentscene->m_pLightManager->DisableBumpMapLights();
+                skinvp->Enable(pSkin, true);
+                Vector vLight = lstLights[i]->m_vWorldPosition;
+                Vector& vColor = lstLights[i]->m_vLightColour;
+                vLight = -qOrientation * (vLight - vPosition);
+                Vector vLightColor = Mul(vColor, vDiffuse * diffuseintensity);
+                if (usebumpdiffuse) {
+                    GLRender::pfuncSetBumpLightColor(vLightColor, 1.0f);
+                } else {
+                    GLRender::pfuncSetBumpLightColor(vZero, 1.0f);
                 }
+                vLightColor = Mul(lstLights[i]->m_vLightColour,
+                                  (vSpecular * specularintensity) * pSkin->m_pMaterial->Textures(4).m_pObject->GetBumpIntensity());
+                if (usebumpspecular) {
+                    GLRender::pfuncSetPixelShaderAmbientColor(vLightColor, 1.0f);
+                } else {
+                    GLRender::pfuncSetPixelShaderAmbientColor(vZero, 1.0f);
+                }
+                GLRender::SetVertexShaderConstant(12, vLight.x, vLight.y, vLight.z, 1.0f);
+                GLRender::SetVertexShaderConstant(13, vEye.x, vEye.y, vEye.z, 1.0f);
+                GLRender::SetVertexShaderConstant(14, 1.0f, 0.0f,
+                                                  9.0f / (lstLights[i]->m_fLightRadius *
+                                                          lstLights[i]->m_fLightRadius * 2.0f),
+                                                  1.0f);
+                RenderFlat(vertices);
+                currentscene->m_pLightManager->EnableBumpMapLights();
             }
-            if (bumpLights.m_count == 0) {
-                skinBumpyVP->Enable(part, true);
+            if (lstLights.m_count == 0) {
+                skinvp->Enable(pSkin, true);
                 GLRender::pfuncSetBumpLightColor(vZero, 1.0f);
                 GLRender::pfuncSetPixelShaderAmbientColor(vZero, 1.0f);
                 RenderFlat(vertices);
             }
-            if (!usearbvertexprograms) {
-                GLRender::DisableClientState(Aurora::kClientStateAttrib12);
-                GLRender::DisableClientState(Aurora::kClientStateAttrib13);
-                GLRender::DisableClientState(Aurora::kClientStateAttrib14);
-            } else {
+            if (usearbvertexprograms) {
                 ASLgl::glDisableVertexAttribArrayARB(12);
                 ASLgl::glDisableVertexAttribArrayARB(13);
                 ASLgl::glDisableVertexAttribArrayARB(14);
+            } else {
+                GLRender::DisableClientState(Aurora::kClientStateAttrib12);
+                GLRender::DisableClientState(Aurora::kClientStateAttrib13);
+                GLRender::DisableClientState(Aurora::kClientStateAttrib14);
             }
             currentscene->DoFog();
             GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
             GLRender::EnablePixelShaders(GLRender::kPSBumpmapOff, 0, 0, 0, 0);
             GLRender::EnablePixelShaders(GLRender::kPSNone, 0, 0, 0, 0);
-            goto lbl_free;
         }
-    }
-    // Env-map / fog / decal arm.
-    {
-        // The watched env texture is read off the part's gob, and HasEnvMap() implies Textures(5),
-        // so the arm itself has no null test.
-        CAurTexture* pEnv = 0;
-        if (part->m_pGob != 0)
-            pEnv = part->m_pGob->m_texWatch.m_pObject;
-        if (pEnv != 0 || pMat->HasEnvMap()) {
-            if (pEnv == 0)
-                pEnv = pMat->Textures(5).m_pObject;
-            // A hologram takes the holo cube/sphere program; otherwise the shared singleton.
-            if (part->m_bHologramRendering) {
-                static VertexProgram* holoCubeVP =
-                    new VertexProgram(cHoloSkinVPARB, cSkinCubeMapVPDeclaration);
-                static VertexProgram* holosphereVP =
+    } else {
+        VertexProgram* pProgram;
+        if ((pSkin->m_pGob != 0 && pSkin->m_pGob->m_texWatch.m_pObject != 0) || pSkin->m_pMaterial->HasEnvMap()) {
+            CAurTexture* pEnvMap;
+            if (pSkin->m_pGob != 0 && pSkin->m_pGob->m_texWatch.m_pObject != 0)
+                pEnvMap = pSkin->m_pGob->m_texWatch.m_pObject;
+            else
+                pEnvMap = pSkin->m_pMaterial->Textures(5).m_pObject;
+            if (bHologram) {
+                static VertexProgram* holoCubeMapVP = new VertexProgram(cHoloSkinVPARB, cSkinCubeMapVPDeclaration);
+                static VertexProgram* holoSphereMapVP =
                     new VertexProgram(cHoloSkinVPARB, cSkinSphereMapVPDeclaration);
-                (pEnv->IsCubeMap() ? holoCubeVP : holosphereVP)->Enable(part, false);
-                goto lbl_fsflat;
-            }
-            VertexProgram* pEnvVP = GetSkinCubeMapVP();
-            if (AurATIValidate()) {
-                if (currentscene->m_bFogEnabled == 0) {
-                    GLRender::SetFogModev(Aurora::kCapFogColor, vZero);
-                    GLRender::SetFogModef(Aurora::kCapFogStart, 1000.0f);
-                    GLRender::SetFogModef(Aurora::kCapFogEnd, 2000.0f);
-                }
-#ifdef K2_QOL_IMPROVEMENTS
-                // The PC fragment program fogs in the shader; Android's shader dialect already fogs
-                // every draw, so turning fixed-function fog off here would leave the mesh unfogged.
-                if (currentscene->m_bFogEnabled == 0)
-#endif
-                GLRender::Disable(Aurora::kCapFog);
-                const Vector& vFogColor = part->m_pGob->m_pScene->m_vFogColor;
-                float afFogColor[4] = {vFogColor.x, vFogColor.y, vFogColor.z, 1.0f};
-                if (AuroraUseARBShaders())
-                    ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, afFogColor);
-            }
-            pEnvVP->Enable(part, true);
-            bool bAti = AurATIValidate();
-            RenderEnvironmentMapped(vertices, true, bAti);
-            if (AurATIValidate()) {
-                GLRender::EnablePixelShaders(GLRender::kPSNone, pMat->Textures(0).m_pObject, 0, 0, 0);
-                currentscene->DoFog();
-            }
-            goto lbl_epilogue;
-        }
-        // the fixed-function / skin path
-        GLRender::ActivateTextureStage(0);
-        pMat->BindTexture0();
-        if (AurATIValidate() && currentscene->m_bFogEnabled != 0) {
-#ifndef K2_QOL_IMPROVEMENTS   // see the environment-mapped arm above
-            GLRender::Disable(Aurora::kCapFog);
-#endif
-            GLRender::EnablePixelShaders(GLRender::kPSStandardFog, pMat->Textures(0).m_pObject, 0, 0, 0);
-            const Vector& vFogColor = part->m_pGob->m_pScene->m_vFogColor;
-            float afFogColor[4] = {vFogColor.x, vFogColor.y, vFogColor.z, 1.0f};
-            if (AuroraUseARBShaders())
-                ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, afFogColor);
-        }
-        VertexProgram* pSkinVP;
-        if (use3boneskinning == 0) {
-            pSkinVP = GetSkinVP(part->m_bHologramRendering);
-        } else {
-            static VertexProgram* skin3boneVP =
-                new VertexProgram(cSkin3BoneVP, cSkin3BoneVPDeclaration);
-            pSkinVP = skin3boneVP;
-        }
-        pSkinVP->Enable(part, true);
-        if (pMat->HasBumpMap() && pNode12->HasTangentBases() && !AurNV2xLevelShadersAvailable()) {
-            GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendZero);
-            RenderFlat(vertices);
-            GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
-        } else if (pMat->HasBumpMap() && pNode12->HasTangentBases() && !AurBumpMapCardValidate()) {
-            // ATI bump pass
-            GLRender::EnablePixelShaders(GLRender::kPSDefault, pMat->Textures(0).m_pObject, 0, 0, 0);
-            GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendZero);
-            if (g_ForceSight != 0)
-                SetupForceSightShader(pGob, GLRender::kPSFGlow, GLRender::kPSDesat, 0, 0, 0, 0, false);
-            RenderFlat(vertices);
-            if (g_ForceSight != 0) {
-                GLRender::EnablePixelShaders(GLRender::kPSDesatOff, 0, 0, 0, 0);
-                GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
-                RenderInterface::SetDepthMask(1);
-            }
-            GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
-        } else {
-            GLRender::EnablePixelShaders(GLRender::kPSDefault, pMat->Textures(0).m_pObject, 0, 0, 0);
-            if (part->m_bHologramRendering) {
-                if (g_ForceSight == 0) {
-                    GLRender::EnablePixelShaders(GLRender::kPSHolo, 0, 0, 0, 0);
-                    GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendSrcAlpha);
-                } else {
+                if (pEnvMap->IsCubeMap())
+                    holoCubeMapVP->Enable(pSkin, false);
+                else
+                    holoSphereMapVP->Enable(pSkin, false);
+                if (g_ForceSight) {
                     GLRender::EnablePixelShaders(GLRender::kPSHoloDesat, 0, 0, 0, 0);
                     GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendOne);
+                } else {
+                    GLRender::EnablePixelShaders(GLRender::kPSHolo, 0, 0, 0, 0);
+                    GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendSrcAlpha);
                 }
                 RenderFlat(vertices);
                 GLRender::EnablePixelShaders(GLRender::kPSHoloOff, 0, 0, 0, 0);
                 GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
             } else {
-                if (g_ForceSight != 0)
-                    SetupForceSightShader(pGob, GLRender::kPSFGlow, GLRender::kPSDesat, 0, 0, 0, 0, false);
+                pProgram = GetSkinCubeMapVP();
+                if (AurATIValidate()) {
+                    if (!currentscene->m_bFogEnabled) {
+                        GLRender::SetFogModev(Aurora::kCapFogColor, vZero);
+                        GLRender::SetFogModef(Aurora::kCapFogStart, 1000.0f);
+                        GLRender::SetFogModef(Aurora::kCapFogEnd, 2000.0f);
+                    }
+#ifdef K2_QOL_IMPROVEMENTS
+                    // The PC fragment program fogs in the shader; Android's shader dialect already fogs
+                    // every draw, so turning fixed-function fog off here would leave the mesh unfogged.
+                    if (currentscene->m_bFogEnabled == 0)
+#endif
+                    GLRender::Disable(Aurora::kCapFog);
+                    float afFogColor[4];
+                    afFogColor[0] = pSkin->m_pGob->m_pScene->m_vFogColor.x;
+                    afFogColor[1] = pSkin->m_pGob->m_pScene->m_vFogColor.y;
+                    afFogColor[2] = pSkin->m_pGob->m_pScene->m_vFogColor.z;
+                    afFogColor[3] = 1.0f;
+                    if (AuroraUseARBShaders())
+                        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, afFogColor);
+                }
+                pProgram->Enable(pSkin, true);
+                if (AurATIValidate())
+                    RenderEnvironmentMapped(vertices, true, true);
+                else
+                    RenderEnvironmentMapped(vertices, true, false);
+                if (AurATIValidate()) {
+                    GLRender::EnablePixelShaders(GLRender::kPSNone, pSkin->m_pMaterial->Textures(0).m_pObject, 0, 0, 0);
+                    currentscene->DoFog();
+                }
+            }
+        } else {
+            GLRender::ActivateTextureStage(0);
+            pSkin->m_pMaterial->BindTexture0();
+            if (AurATIValidate() && currentscene->m_bFogEnabled) {
+#ifndef K2_QOL_IMPROVEMENTS   // see the environment-mapped arm above
+                GLRender::Disable(Aurora::kCapFog);
+#endif
+                GLRender::EnablePixelShaders(GLRender::kPSStandardFog, pSkin->m_pMaterial->Textures(0).m_pObject, 0, 0, 0);
+                float afFogColor[4];
+                afFogColor[0] = pSkin->m_pGob->m_pScene->m_vFogColor.x;
+                afFogColor[1] = pSkin->m_pGob->m_pScene->m_vFogColor.y;
+                afFogColor[2] = pSkin->m_pGob->m_pScene->m_vFogColor.z;
+                afFogColor[3] = 1.0f;
+                if (AuroraUseARBShaders())
+                    ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, afFogColor);
+            }
+            if (use3boneskinning) {
+                static VertexProgram* skin3bonevp = new VertexProgram(cSkin3BoneVP, cSkin3BoneVPDeclaration);
+                pProgram = skin3bonevp;
+                pProgram->Enable(pSkin, true);
+            } else {
+                pProgram = GetSkinVP(bHologram);
+                pProgram->Enable(pSkin, true);
+            }
+            if (pSkin->m_pMaterial->HasBumpMap() && pTriMesh->HasTangentBases() && !AurNV2xLevelShadersAvailable()) {
+                GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendZero);
                 RenderFlat(vertices);
-                if (g_ForceSight != 0) {
+                GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
+            } else if (pSkin->m_pMaterial->HasBumpMap() && pTriMesh->HasTangentBases() && !AurBumpMapCardValidate()) {
+                GLRender::EnablePixelShaders(GLRender::kPSDefault, pSkin->m_pMaterial->Textures(0).m_pObject, 0, 0, 0);
+                GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendZero);
+                if (g_ForceSight)
+                    SetupForceSightShader(pObject, GLRender::kPSFGlow, GLRender::kPSDesat, 0, 0, 0, 0, false);
+                RenderFlat(vertices);
+                if (g_ForceSight) {
+                    GLRender::EnablePixelShaders(GLRender::kPSDesatOff, 0, 0, 0, 0);
+                    GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
+                    RenderInterface::SetDepthMask(1);
+                }
+                GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
+            } else {
+                GLRender::EnablePixelShaders(GLRender::kPSDefault, pSkin->m_pMaterial->Textures(0).m_pObject, 0, 0, 0);
+                if (bHologram) {
+                    if (g_ForceSight) {
+                        GLRender::EnablePixelShaders(GLRender::kPSHoloDesat, 0, 0, 0, 0);
+                        GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendOne);
+                    } else {
+                        GLRender::EnablePixelShaders(GLRender::kPSHolo, 0, 0, 0, 0);
+                        GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendSrcAlpha);
+                    }
+                } else if (g_ForceSight) {
+                    SetupForceSightShader(pObject, GLRender::kPSFGlow, GLRender::kPSDesat, 0, 0, 0, 0, false);
+                }
+                RenderFlat(vertices);
+                if (bHologram) {
+                    GLRender::EnablePixelShaders(GLRender::kPSHoloOff, 0, 0, 0, 0);
+                    GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
+                } else if (g_ForceSight) {
                     GLRender::EnablePixelShaders(GLRender::kPSDesatOff, 0, 0, 0, 0);
                     GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
                     RenderInterface::SetDepthMask(1);
                 }
             }
-        }
-        if (AurATIValidate()) {
-            GLRender::EnablePixelShaders(GLRender::kPSNone, pMat->Textures(0).m_pObject, 0, 0, 0);
-            currentscene->DoFog();
+            if (AurATIValidate()) {
+                GLRender::EnablePixelShaders(GLRender::kPSNone, pSkin->m_pMaterial->Textures(0).m_pObject, 0, 0, 0);
+                currentscene->DoFog();
+            }
         }
     }
-lbl_free:
-    goto lbl_epilogue;
-
-lbl_fsflat:
-    // Shared hologram force-sight flat pass; the vertex program is already enabled.
-    if (g_ForceSight != 0) {
-        GLRender::EnablePixelShaders(GLRender::kPSHoloDesat, 0, 0, 0, 0);
-        GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendOne);
-    } else {
-        GLRender::EnablePixelShaders(GLRender::kPSHolo, 0, 0, 0, 0);
-        GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendSrcAlpha);
-    }
-    RenderFlat(vertices);
-    GLRender::EnablePixelShaders(GLRender::kPSHoloOff, 0, 0, 0, 0);
-    GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
-
-lbl_epilogue:
     if (usearbvertexprograms) {
         ASLgl::glBindProgramARB(GL_VERTEX_PROGRAM_ARB, 0);
         ASLgl::glDisable(GL_VERTEX_PROGRAM_ARB);
@@ -1768,13 +1484,12 @@ void RenderSkinnedVPBlur(VertexPrimitiveSkinned* vertices)
     if (node->m_nTexCoordSets != 0) {                            // zero coordinate sets skip the body and the epilogue
     pTri->AsPartTriMesh();   // result discarded
 
-    Vector vBlur(pTri->m_pGob->m_vPosition.x - pTri->m_pGob->m_vPreviousPosition.x,
-                 pTri->m_pGob->m_vPosition.y - pTri->m_pGob->m_vPreviousPosition.y,
-                 pTri->m_pGob->m_vPosition.z - pTri->m_pGob->m_vPreviousPosition.z);
+    Vector vBlur = pTri->m_pGob->m_vPosition - pTri->m_pGob->m_vPreviousPosition;
     float fMag = magnitude(vBlur);
 
     if (fMag > 0.0f) {
         vertices->SetupVertexArraysStandard();
+        Matrix mRotation;
 
         static List<Quaternion> qbones;
         static List<Vector> tbones;
@@ -1784,52 +1499,31 @@ void RenderSkinnedVPBlur(VertexPrimitiveSkinned* vertices)
 RenderInterface::SetDepthMask(0);
         GLRender::Enable(Aurora::kCapVertexProgram);
 
-        // Gather the world frame: the part's own frame, then up the parent chain.
         Part* pTop = pTri;
-        Quaternion qInv = -pTri->m_qLocalOrientation;
-        Vector vPos = RotateVector(-pTri->m_vLocalPosition, qInv);
+        Vector vPos = -pTri->m_qLocalOrientation * -pTri->m_vLocalPosition;
         Quaternion qAcc = -pTri->m_qLocalOrientation;
-        for (Part* pParent = static_cast<Part*>(pTri->m_pParent); pParent != 0; pParent = static_cast<Part*>(pParent->m_pParent)) {
-            pTop = pParent;
-            Quaternion qParentInv = -pParent->m_qLocalOrientation;
-            Vector p = RotateVector(-pParent->m_vLocalPosition, qParentInv);
-            vPos = vPos + RotateVector(p, qAcc);
-            qAcc = qAcc * -pParent->m_qLocalOrientation;
+        while (pTop->m_pParent != 0)
+        {
+            pTop = static_cast<Part*>(pTop->m_pParent);
+            vPos = vPos + qAcc * (-pTop->m_qLocalOrientation * -pTop->m_vLocalPosition);
+            qAcc = qAcc * -pTop->m_qLocalOrientation;
         }
         GatherBones(pTop, tbones, qbones, vPos, qAcc);
 
         // For each bone, rotate the bone position and upload the rotation rows as constants.
-        for (int64_t i = 0; i < node->m_nBoneCount; i++) {
+        for (int i = 0; i < node->m_nBoneCount; i++)
+        {
             int nBone = static_cast<int>(node->m_paBoneMap[i]);   // the bone index is stored as a float
-            if (nBone != -1) {
-                Quaternion q = qbones.m_pData[i];
-                Vector src;
-                Vector r;
-                src = node->m_lTBoneRefInv.m_pData[i];
-                if (quaternionidentityoptimization == 0 || (q.w != -1.0f && q.w != 1.0f)) {
-                    float w = q.w, x = q.x, y = q.y, z = q.z;
-                    float t1 = y * y + z * z;
-                    float t2 = x * x + z * z;
-                    float t3 = x * y - w * z;
-                    float t4 = x * y + w * z;
-                    float t6 = x * z - w * y;
-                    float t5 = w * y + x * z;
-                    float t9 = x * x + y * y;
-                    float t7 = y * z - w * x;
-                    float t8 = w * x + y * z;
-                    r.x = (1.0f - (t1 + t1)) * src.x + (t3 + t3) * src.y + (t5 + t5) * src.z;
-                    r.y = (t4 + t4) * src.x + (1.0f - (t2 + t2)) * src.y + (t7 + t7) * src.z;
-                    r.z = (t6 + t6) * src.x + (t8 + t8) * src.y + (1.0f - (t9 + t9)) * src.z;
-                } else {
-                    r = src;
-                }
-                tbones.m_pData[i] = tbones.m_pData[i] + r;
-                qbones.m_pData[i] = qbones.m_pData[i] * node->m_lQBoneRefInv.m_pData[i];
-                int nIdx = nBone * 3;
-                Matrix m = qbones.m_pData[i].getmatrix();
-                GLRender::SetVertexShaderConstant(nIdx + 18, m.m_f[0], m.m_f[3], m.m_f[6], tbones.m_pData[i].x);
-                GLRender::SetVertexShaderConstant(nIdx + 19, m.m_f[1], m.m_f[4], m.m_f[7], tbones.m_pData[i].y);
-                GLRender::SetVertexShaderConstant(nIdx + 20, m.m_f[2], m.m_f[5], m.m_f[8], tbones.m_pData[i].z);
+            if (nBone != -1)
+            {
+                tbones[i] = tbones[i] + qbones[i] * node->m_lTBoneRefInv[i];
+                qbones[i] = qbones[i] * node->m_lQBoneRefInv[i];
+                mRotation = qbones[i].getmatrix();
+                Vector& vBoneTranslation = tbones[i];
+                nBone = 18 + 3 * nBone;
+                GLRender::SetVertexShaderConstant(nBone++, mRotation.m_f[0], mRotation.m_f[3], mRotation.m_f[6], vBoneTranslation.x);
+                GLRender::SetVertexShaderConstant(nBone++, mRotation.m_f[1], mRotation.m_f[4], mRotation.m_f[7], vBoneTranslation.y);
+                GLRender::SetVertexShaderConstant(nBone, mRotation.m_f[2], mRotation.m_f[5], mRotation.m_f[8], vBoneTranslation.z);
             }
         }
 
@@ -1837,55 +1531,34 @@ RenderInterface::SetDepthMask(0);
         static VertexProgram* skinmotionblurvp =
             new VertexProgram(cSkinMotionBlurVP, cSkinMotionBlurVPDeclaration);
 
-        Vector vWorldPos;
         Quaternion qWorld;
+        Vector vWorldPos;
         pTri->GetWorld(vWorldPos, qWorld);
-
-        Quaternion qWorldInv = -qWorld;
-        Vector vCam = RotateVector(CurrentCamera->m_vPosition - vWorldPos, qWorldInv);
-        float vx = vCam.x, vy = vCam.y, vz = vCam.z;
-
+        Vector vCam = -qWorld * (CurrentCamera->m_vPosition - vWorldPos);
         Vector vSide = cross(vBlur, pTri->m_pGob->m_qOrientation.zdir());
-        qWorldInv = -qWorld;
-        vBlur = RotateVector(vBlur, qWorldInv);
-        qWorldInv = -qWorld;
-        vSide = RotateVector(vSide, qWorldInv);
-
-        float fDT = DeltaT;
-        qWorldInv = -qWorld;
-        Vector vCam2 = RotateVector(pTri->m_pGob->m_vPosition - vWorldPos, qWorldInv);
+        vBlur = -qWorld * vBlur;
+        vSide = -qWorld * vSide;
+        fMag = fMag / (2.0f * DeltaT);
+        Vector vOrigin;
+        vOrigin = -qWorld * (pTri->m_pGob->m_vPosition - vWorldPos);
 
         GLRender::SetVertexShaderConstant(16, 0.0f, 2.0f, 3.0f, 1.0f);
-        GLRender::SetVertexShaderConstant(17, vCam2.x, vCam2.y, vCam2.z, 0.15f);
-
+        GLRender::SetVertexShaderConstant(17, vOrigin.x, vOrigin.y, vOrigin.z, 0.15f);
         vBlur = normalize(vBlur);
-        Vector vNorm = vBlur;
-        if (usearbvertexprograms &&
-            (ASLgl::glProgramEnvParameter4fARB(GL_VERTEX_PROGRAM_ARB, 12, vNorm.x, vNorm.y, vNorm.z, 1.0f),
-             usearbvertexprograms) &&
-            (ASLgl::glProgramEnvParameter4fARB(GL_VERTEX_PROGRAM_ARB, 14, fMag / (fDT + fDT), pTri->m_pGob->m_fMaxBlurLength,
-                                               0.01f, 0.85f),
-             usearbvertexprograms) &&
-            (ASLgl::glProgramEnvParameter4fARB(GL_VERTEX_PROGRAM_ARB, 69, vSide.x, vSide.y, vSide.z, 0.5f),
-             usearbvertexprograms)) {
-            ASLgl::glProgramEnvParameter4fARB(GL_VERTEX_PROGRAM_ARB, 13, 0.0f, 0.0f, 0.0f, 0.0f);
-        }
+        GLRender::SetVertexShaderConstant(12, vBlur.x, vBlur.y, vBlur.z, 1.0f);
+        float fMaxBlurLength = pTri->m_pGob->m_fMaxBlurLength;
+        GLRender::SetVertexShaderConstant(14, fMag, fMaxBlurLength, 0.01f, 0.85f);
+        GLRender::SetVertexShaderConstant(69, vSide.x, vSide.y, vSide.z, 0.5f);
+        GLRender::SetVertexShaderConstant(13, 0.0f, 0.0f, 0.0f, 0.0f);
 
-        // Squared-distance front-face flip test.
-        float dx = vCam2.x - vx;         // the gob's offset from the camera, both in the world frame
-        float dy = vCam2.y - vy;
-        float dz = vCam2.z - vz;
-        float fDot = dx * vNorm.x + dy * vNorm.y + dz * vNorm.z;
-        if ((vNorm.x * fDot) * (vNorm.x * fDot) + (vNorm.y * fDot) * (vNorm.y * fDot) +
-                (vNorm.z * fDot) * (vNorm.z * fDot) >
-            (dx * dx + dy * dy + dz * dz) * 0.75f * 0.75f) {
-            Vector vSum(dx + vNorm.x, dy + vNorm.y, dz + vNorm.z);
-            Vector vDif(dx - vNorm.x, dy - vNorm.y, dz - vNorm.z);
-            float fM1 = magnitude(vSum);
-            float fM2 = magnitude(vDif);
-            if (fM1 > fM2) {
+        Vector vCameraToOrigin = vOrigin - vCam;
+        Vector vProjection = vBlur * dot(vCameraToOrigin, vBlur);
+        if (vProjection.x * vProjection.x + vProjection.y * vProjection.y + vProjection.z * vProjection.z >
+            dot(vCameraToOrigin, vCameraToOrigin) * 0.75f * 0.75f)
+        {
+            if (magnitude(vCameraToOrigin + vBlur) > magnitude(vCameraToOrigin - vBlur))
+            {
                 GLRender::SetVertexShaderConstant(13, 1.0f, 0.0f, 0.0f, 0.0f);
-
                 GLRender::SetFrontFace(Aurora::kCullCW);               // GL_CW
             }
         }
@@ -1919,7 +1592,7 @@ extern int  useshadowmethod;
 extern float epsilon;
 extern int  usearbvertexprograms;
 class Scene;
-extern unsigned char g_ForceSight;
+extern bool g_ForceSight;
 extern unsigned char g_useDistortionOutput;
 extern int  quaternionidentityoptimization;
 VertexProgram* g_pSkinBumpedOutVP;
@@ -1958,26 +1631,7 @@ Part* MdlNodeSkin::InternalCreateInstance(Gob* pGob)
 void GatherBones(Part* part, List<Vector>& outVectors, List<Quaternion>& outQuats,
                  Vector pos, Quaternion orient)
 {
-    float w = orient.w, x = orient.x, y = orient.y, z = orient.z;
-    Vector rotated;
-    if (!(quaternionidentityoptimization == 0 || (w != 1.0f && w != -1.0f))) {
-        rotated = part->m_vLocalPosition;
-    } else {
-        float xx = x * x, yy = y * y, zz = z * z;
-        float xy = x * y, xz = x * z, wx = x * w;
-        float yz = y * z, wy = y * w;
-        float wz = z * w;
-        float tx = part->m_vLocalPosition.x * (1.0f - ((yy + zz) + (yy + zz))) +
-                   part->m_vLocalPosition.y * ((xy - wz) + (xy - wz));
-        rotated.x = part->m_vLocalPosition.z * ((xz + wy) + (xz + wy)) + tx;
-        float ty = part->m_vLocalPosition.x * ((xy + wz) + (xy + wz)) +
-                   part->m_vLocalPosition.y * (1.0f - ((xx + zz) + (xx + zz)));
-        rotated.y = part->m_vLocalPosition.z * ((yz - wx) + (yz - wx)) + ty;
-        float tz = part->m_vLocalPosition.x * ((xz - wy) + (xz - wy)) +
-                   part->m_vLocalPosition.y * ((yz + wx) + (yz + wx));
-        rotated.z = part->m_vLocalPosition.z * (1.0f - ((xx + yy) + (xx + yy))) + tz;
-    }
-    Vector posOut(pos.x + rotated.x, pos.y + rotated.y, pos.z + rotated.z);
+    Vector posOut = pos + orient * part->m_vLocalPosition;
     orient = orient * part->m_qLocalOrientation;
     outVectors.Add(posOut);
     outQuats.Add(orient);
@@ -2077,6 +1731,11 @@ void PartSkin::DrawBumpedOutShell()
 }
 
 // Bump-outlined shell render through the ARB vertex-program path.
+static inline void SetPixelShaderAmbientColor(Vector& vColor, float fAlpha)
+{
+    GLRender::pfuncSetPixelShaderAmbientColor(vColor, fAlpha);
+}
+
 void PartSkin::DrawBumpedOutShellVP()
 {
     GLRender::SetActiveTexture(0);
@@ -2097,6 +1756,8 @@ void PartSkin::DrawBumpedOutShellVP()
     static List<Vector> s_vectors;
     s_quats.m_count = 0;
     s_vectors.m_count = 0;
+    Matrix mRotation;
+    int i;
 
     GLRender::Enable(Aurora::kCapVertexProgram);
 
@@ -2104,76 +1765,44 @@ void PartSkin::DrawBumpedOutShellVP()
     GLRender::SetVertexShaderConstant(17, currentscene->m_fFogStart, currentscene->m_fFogEnd,
                                       currentscene->m_bFogEnabled != 0 ? 1.0f : 0.0f, 0.5f);
 
-    // Gather the world frame: the part's own frame, then up the parent chain.
     Part* pTop = part;
-    Quaternion qInv = -part->m_qLocalOrientation;
-    Vector vPos = RotateVector(-part->m_vLocalPosition, qInv);
-    Quaternion qAcc = -part->m_qLocalOrientation;
-    for (Part* pParent = static_cast<Part*>(part->m_pParent); pParent != 0; pParent = static_cast<Part*>(pParent->m_pParent)) {
-        pTop = pParent;
-        Quaternion qParentInv = -pParent->m_qLocalOrientation;
-        Vector p = RotateVector(-pParent->m_vLocalPosition, qParentInv);
-        vPos = vPos + RotateVector(p, qAcc);
-        qAcc = qAcc * -pParent->m_qLocalOrientation;
+    Vector vPos = -pTop->m_qLocalOrientation * -pTop->m_vLocalPosition;
+    Quaternion qAcc = -pTop->m_qLocalOrientation;
+    while (pTop->m_pParent != 0)
+    {
+        pTop = static_cast<Part*>(pTop->m_pParent);
+        vPos = vPos + qAcc * (-pTop->m_qLocalOrientation * -pTop->m_vLocalPosition);
+        qAcc = qAcc * -pTop->m_qLocalOrientation;
     }
     GatherBones(pTop, s_vectors, s_quats, vPos, qAcc);
 
     // For each bone, transform the bone frame and feed the vertex-program constants.
-    if (0 < node->m_nBoneCount) {
-        int64_t i = 0;
-        do {
-            int bone = static_cast<int>(node->m_paBoneMap[i]);
-            if (bone != -1) {
-                const Quaternion& qa = s_quats.m_pData[i];
-                float aw = qa.w;
-                float rx, ry, rz;
-                if (quaternionidentityoptimization == 0 || (aw != 1.0f && aw != -1.0f)) {
-                    float ax = qa.x, ay = qa.y, az = qa.z;
-                    const Vector& vb = node->m_lTBoneRefInv.m_pData[i];
-                    float bx = vb.x, by = vb.y, bz = vb.z;
-                    float t1 = ay * ay + az * az;
-                    float t2 = ax * ax + az * az;
-                    float t3 = ax * ay - aw * az;
-                    float t4 = ax * ay + aw * az;
-                    float t5 = aw * ay + ax * az;
-                    float t6 = ax * az - aw * ay;
-                    float t7 = ay * az - aw * ax;
-                    float t8 = aw * ax + ay * az;
-                    float t9 = ax * ax + ay * ay;
-                    rx = (1.0f - (t1 + t1)) * bx + (t3 + t3) * by + (t5 + t5) * bz;
-                    ry = (t4 + t4) * bx + (1.0f - (t2 + t2)) * by + (t7 + t7) * bz;
-                    rz = (t6 + t6) * bx + (t8 + t8) * by + (1.0f - (t9 + t9)) * bz;
-                } else {
-                    const Vector& vb = node->m_lTBoneRefInv.m_pData[i];
-                    rx = vb.x; ry = vb.y; rz = vb.z;
-                }
-                Vector& sv = s_vectors[i];
-                sv.x = rx + sv.x;
-                sv.y = ry + sv.y;
-                sv.z = rz + sv.z;
-                Quaternion* pAccQuat = &s_quats.m_pData[i];
-                *pAccQuat = *pAccQuat * node->m_lQBoneRefInv.m_pData[i];
-                Matrix m = pAccQuat->getmatrix();
-                const Vector& vr = s_vectors[i];
-                int ib = bone * 3;
-                GLRender::SetVertexShaderConstant(ib + 18, m.m_f[0], m.m_f[3], m.m_f[6], vr.x);
-                GLRender::SetVertexShaderConstant(ib + 19, m.m_f[1], m.m_f[4], m.m_f[7], vr.y);
-                GLRender::SetVertexShaderConstant(ib + 20, m.m_f[2], m.m_f[5], m.m_f[8], vr.z);
-            }
-            i++;
-        } while (i < node->m_nBoneCount);
+    for (i = 0; i < node->m_nBoneCount; i++)
+    {
+        int nBone = static_cast<int>(node->m_paBoneMap[i]);
+        if (nBone != -1)
+        {
+            s_vectors[i] = s_vectors[i] + s_quats[i] * node->m_lTBoneRefInv[i];
+            s_quats[i] = s_quats[i] * node->m_lQBoneRefInv[i];
+            mRotation = s_quats[i].getmatrix();
+            Vector& vBoneTranslation = s_vectors[i];
+            nBone = 18 + 3 * nBone;
+            GLRender::SetVertexShaderConstant(nBone++, mRotation.m_f[0], mRotation.m_f[3], mRotation.m_f[6], vBoneTranslation.x);
+            GLRender::SetVertexShaderConstant(nBone++, mRotation.m_f[1], mRotation.m_f[4], mRotation.m_f[7], vBoneTranslation.y);
+            GLRender::SetVertexShaderConstant(nBone, mRotation.m_f[2], mRotation.m_f[5], mRotation.m_f[8], vBoneTranslation.z);
+        }
     }
 
     GLRender::SetVertexShaderConstant(12, m_pGob->m_fBumpOutDistance, 0.0f, 0.0f, 1.0f);
 #if !KOTOR1  // K1 binds no pixel shader for the shell
-    (*GLRender::pfuncEnablePixelShaders)(GLRender::kPSDefault,
+    GLRender::EnablePixelShaders(GLRender::kPSDefault,
         m_pMaterial->Textures(3).m_pObject,
         0, 0, 0);
 #endif
     SetBumpedOutShellIos(m_pGob->m_fBumpOutDistance);
     {
         Vector vAmbient(1.0f, 1.0f, 1.0f);
-        (*GLRender::pfuncSetPixelShaderAmbientColor)(vAmbient, m_fOpacity);
+        SetPixelShaderAmbientColor(vAmbient, m_fOpacity);
     }
     VertexProgram* pVP;
     if (part->m_pMaterial->HasBumpMap() &&
@@ -2242,60 +1871,48 @@ enum : uint64_ll_t
 // Builds the vertex and skin data for a skinned tri-mesh: bone frames, geometry and skin weights.
 void PartSkin::PostProcess(Part* part)
 {
-    int s;
     K2_UNUSED(part);
     MdlNodeSkin* node = static_cast<MdlNodeSkin*>(m_pNode);
-    List<Part*>     listParts;       // MakeInlinePartList output (the root cone)
+    int bTangent = 0;
+    bool bDone = false;
+    List<Part*> listParts;
 
     if (node->m_nVertexCount == 0) {
-        int bTangent = 0;       // HasBumpMap probe: the tail calls CalculateTangentSpaceBasis
-        bool bDone = false;
-        int nBoneRemap;
 
         {
         List<Quaternion> quatFrames; // GatherBones output: world-frame orientations
         List<Vector> vecFrames; // GatherBones output: world-frame positions
         if (node->m_lTBoneRefInv.m_count == 0) {
-            // (1) The same world-to-local frame walk.
-            Vector vPos;
-            {
-                Quaternion qInv = -m_qLocalOrientation;
-                vPos = RotateVector(-m_vLocalPosition, qInv);
-            }
-            Quaternion qAcc = -m_qLocalOrientation;
             Part* pTop = this;
-            for (Part* pParent = static_cast<Part*>(m_pParent); pParent != 0; pParent = static_cast<Part*>(pParent->m_pParent)) {
-                pTop = pParent;
-                Quaternion qParentInv = -pParent->m_qLocalOrientation;
-                Vector p = RotateVector(-pParent->m_vLocalPosition, qParentInv);
-                vPos = vPos + RotateVector(p, qAcc);
-                qAcc = qAcc * -pParent->m_qLocalOrientation;
+            Vector vPos = -pTop->m_qLocalOrientation * -pTop->m_vLocalPosition;
+            Quaternion qAcc = -pTop->m_qLocalOrientation;
+            while (pTop->m_pParent != 0) {
+                pTop = static_cast<Part*>(pTop->m_pParent);
+                vPos = vPos + qAcc * (-pTop->m_qLocalOrientation * -pTop->m_vLocalPosition);
+                qAcc = qAcc * -pTop->m_qLocalOrientation;
             }
             GatherBones(pTop, vecFrames, quatFrames, vPos, qAcc);
 
-            for (int i = 0; i < vecFrames.m_count; i++) {
-                Quaternion qFrameInv = -quatFrames.m_pData[i];
-                node->m_lTBoneRefInv.Add(RotateVector(-vecFrames.m_pData[i], qFrameInv));
-                node->m_lQBoneRefInv.Add(-quatFrames.m_pData[i]);
+            for (int k = 0; k < vecFrames.m_count; k++) {
+                node->m_lTBoneRefInv.Add(-quatFrames[k] * -vecFrames[k]);
+                node->m_lQBoneRefInv.Add(-quatFrames[k]);
             }
 
-            // (2) The skin weights: resolve unset bone indices from the bone names, then free the names.
-            for (int i = 0; i < node->m_lWeights.m_count; i++) {
-                if (node->m_lWeights.m_pData[i].m_nBoneIdx0 == -1) {
-                    node->m_lWeights.m_pData[i].m_nBoneIdx0 = FindPartIndexDFS(pTop, node->m_lWeights.m_pData[i].m_paszName0);
-                    node->m_lWeights.m_pData[i].m_nBoneIdx1 = FindPartIndexDFS(pTop, node->m_lWeights.m_pData[i].m_paszName1);
-                    node->m_lWeights.m_pData[i].m_nBoneIdx2 = FindPartIndexDFS(pTop, node->m_lWeights.m_pData[i].m_paszName2);
-                    node->m_lWeights.m_pData[i].m_nBoneIdx3 = FindPartIndexDFS(pTop, node->m_lWeights.m_pData[i].m_paszName3);
+            for (int k = 0; k < node->m_lWeights.m_count; k++) {
+                if (node->m_lWeights[k].m_nBoneIdx0 == -1) {
+                    node->m_lWeights[k].m_nBoneIdx0 = FindPartIndexDFS(pTop, node->m_lWeights[k].m_paszName0);
+                    node->m_lWeights[k].m_nBoneIdx1 = FindPartIndexDFS(pTop, node->m_lWeights[k].m_paszName1);
+                    node->m_lWeights[k].m_nBoneIdx2 = FindPartIndexDFS(pTop, node->m_lWeights[k].m_paszName2);
+                    node->m_lWeights[k].m_nBoneIdx3 = FindPartIndexDFS(pTop, node->m_lWeights[k].m_paszName3);
                 }
-                delete[] node->m_lWeights.m_pData[i].m_paszName0;
-                delete[] node->m_lWeights.m_pData[i].m_paszName1;
-                delete[] node->m_lWeights.m_pData[i].m_paszName2;
-                if (node->m_lWeights.m_pData[i].m_paszName3 != NULL)
-                    operator delete[](node->m_lWeights.m_pData[i].m_paszName3);
-                node->m_lWeights.m_pData[i].m_paszName0 = 0;
-                node->m_lWeights.m_pData[i].m_paszName1 = 0;
-                node->m_lWeights.m_pData[i].m_paszName2 = 0;
-                node->m_lWeights.m_pData[i].m_paszName3 = 0;
+                delete[] node->m_lWeights[k].m_paszName0;
+                delete[] node->m_lWeights[k].m_paszName1;
+                delete[] node->m_lWeights[k].m_paszName2;
+                delete[] node->m_lWeights[k].m_paszName3;
+                node->m_lWeights[k].m_paszName0 = 0;
+                node->m_lWeights[k].m_paszName1 = 0;
+                node->m_lWeights[k].m_paszName2 = 0;
+                node->m_lWeights[k].m_paszName3 = 0;
             }
 
             // (3) Node geometry prep.
@@ -2307,10 +1924,10 @@ void PartSkin::PostProcess(Part* part)
             // (4) Build the piece-vertex element-offset table from the strategy vertex's flag
             // byte; with no vertices, every element offset stays off.
             unsigned char* pVert = (static_cast<short>(node->m_nVertexCount) >= 1) ? reinterpret_cast<unsigned char*>(node->m_pPostProcess->m_vertices.m_pData[0]) : 0;
-            unsigned int uFlags = node->m_uVertexFlags | MDX_VERTICES | MDX_VERTEX_NORMALS;
             int iStride = 24;
-            node->m_nNormalOfs = 12;   // normal offset
-            node->m_nVertexOfs = 0;     // position offset
+            node->m_nVertexOfs = 0;
+            unsigned int uFlags = node->m_uVertexFlags | MDX_VERTICES | MDX_VERTEX_NORMALS;
+            node->m_nNormalOfs = 12;
             node->m_uVertexFlags = uFlags;
             node->m_nVertexStride = 24;
 #ifdef K2_FIX_ENGINE_BUGS
@@ -2374,17 +1991,18 @@ void PartSkin::PostProcess(Part* part)
             int nBase = node->m_pTree->AsModel()->m_nPoolSize;
             nPoolA = node->m_pTree->AsModel()->m_nPool;
             nAlign = nBase & 0xf;
-            GLRender::ResizePool(nPoolA, node->m_pTree->AsModel()->m_nPoolSize + nAlign +
-                                             (static_cast<short>(node->m_nVertexCount) + 1) * node->m_nVertexStride);
+            GLRender::ResizePool(nPoolA, node->m_pTree->AsModel()->m_nPoolSize +
+                                             (static_cast<short>(node->m_nVertexCount) + 1) * node->m_nVertexStride + nAlign);
             pLock = static_cast<char*>(GLRender::LockPool(node->m_pTree->AsModel()->m_nPool, 0, 0, 1));
             unsigned int nGeom;
             nGeom = node->m_pTree->AsModel()->m_nPoolSize + nAlign;
             node->m_nGeomBase = nGeom;
-            node->m_pTree->AsModel()->m_nPoolSize += nAlign + (static_cast<short>(node->m_nVertexCount) + 1) * node->m_nVertexStride;
+            node->m_pTree->AsModel()->m_nPoolSize += (static_cast<short>(node->m_nVertexCount) + 1) * node->m_nVertexStride + nAlign;
             node->m_paVertices = reinterpret_cast<float*>(new Vector3[static_cast<short>(node->m_nVertexCount) + 1]);
 
+            int nLastVertex = 0;
+            int i;
             {
-                int i;
                 for (i = 0; i < static_cast<short>(node->m_nVertexCount); i++) {
                     NodeVertex* pVertex = node->m_pPostProcess->m_vertices.m_pData[i];
                     if (node->m_nTex0Ofs != -1) {
@@ -2429,70 +2047,69 @@ void PartSkin::PostProcess(Part* part)
             reinterpret_cast<unsigned int*>(pGuard)[1] = kGuardCoordBits;
             reinterpret_cast<unsigned int*>(pGuard)[2] = kGuardCoordBits;  // idiom-exempt: GL vertex pool bytes
 
-            // (6) Root walk and short-lived part list, then the bone/skin lists sized to it.
-            Part* pRoot = this;
-            while (pRoot->m_pParent)
-                pRoot = static_cast<Part*>(pRoot->m_pParent);
-            int nBones;
-            MakeInlinePartList(pRoot, listParts);
-            nBones = listParts.m_count;
-            node->m_lBoneConstantIndices.SetSize(nBones);
-            node->m_nBoneCount = nBones;
-            node->m_paBoneMap = new float[nBones];
-            for (int i = 0; i < nBones; i++)
+            pTop = this;
+            while (pTop->m_pParent)
+                pTop = static_cast<Part*>(pTop->m_pParent);
+            MakeInlinePartList(pTop, listParts);
+            node->m_lBoneConstantIndices.SetSize(listParts.m_count);
+            node->m_nBoneCount = listParts.m_count;
+            node->m_paBoneMap = new float[listParts.m_count];
+            for (i = 0; i < listParts.m_count; i++)
                 node->m_paBoneMap[i] = -1.0f;
 
-            // (7) Skin-segment fill: pair each weight with its remapped bone id in the locked
-            // rows, remapping through the bone-index table.
-            nBoneRemap = 0;
-            int64_t nRow;
-            if (static_cast<short>(node->m_nVertexCount) > 0) {
-                int i;
-                for (i = 0; i < static_cast<short>(node->m_nVertexCount); i++) {
-                    SkinVertexWeight& seg = node->m_lWeights.m_pData[i];
-                    char* pW = pLock + node->m_nGeomBase + i * node->m_nVertexStride + node->m_nBoneWeightsOfs;
-                    char* pB = pLock + node->m_nGeomBase + i * node->m_nVertexStride + node->m_nBoneIndicesOfs;
-                    for (s = 0; s < 4; s++) {
-                        *reinterpret_cast<float*>(pB + 4*s) = -1.0f;
-                        *reinterpret_cast<float*>(pW + 4*s) = -1.0f;
-                        float w = 0.0f;
-                        switch (s) {
-                        case 3: w = seg.m_fWeight3; break;
-                        case 0: w = seg.m_fWeight0; break;
-                        case 2: w = seg.m_fWeight2; break;
-                        case 1: w = seg.m_fWeight1; break;
-                        }
-                        *reinterpret_cast<float*>(pW + 4*s) = w;
-                        if (w != 0.0f) {
-                            int bone = 0;
-                            switch (s) {
-                            case 0: bone = seg.m_nBoneIdx0; break;
-                            case 1: bone = seg.m_nBoneIdx1; break;
-                            case 2: bone = seg.m_nBoneIdx2; break;
-                            case 3: bone = seg.m_nBoneIdx3; break;
-                            }
-                            float remap = node->m_paBoneMap[bone];
-                            if (remap < 0.0f) {
-                                remap = static_cast<float>(nBoneRemap++);
-                                node->m_paBoneMap[bone] = remap;
-                            }
-                            *reinterpret_cast<float*>(pB + 4*s) = remap;
-                            node->m_aBoneNodeIndices[static_cast<int>(remap)] = static_cast<short>(bone);
-                        }
+            int nBoneRemap = 0;
+#ifdef K2_FIX_ENGINE_BUGS
+            float fWeight = 0.0f;
+            int nBone = 0;
+#else
+            float fWeight;
+            int nBone;
+#endif
+            for (i = 0; i < static_cast<short>(node->m_nVertexCount); i++) {
+                SkinVertexWeight* pWeight = &node->m_lWeights[i];
+                nLastVertex = i;
+                unsigned short nSlot = 0;
+                for (int j = 0; j < 4; nSlot++, j++) {
+                    const int& nDataOffset = node->m_nGeomBase;
+                    reinterpret_cast<float*>(pLock + (nDataOffset + i * node->m_nVertexStride) + node->m_nBoneIndicesOfs)[nSlot] = -1.0f;
+                    *reinterpret_cast<float*>(pLock + (nDataOffset + i * node->m_nVertexStride) + node->m_nBoneWeightsOfs + 4 * nSlot) = -1.0f;
+                    if (j == 0)
+                        fWeight = pWeight->m_fWeight0;
+                    else if (j == 1)
+                        fWeight = pWeight->m_fWeight1;
+                    else if (j == 2)
+                        fWeight = pWeight->m_fWeight2;
+                    else if (j == 3)
+                        fWeight = pWeight->m_fWeight3;
+                    *reinterpret_cast<float*>(pLock + (nDataOffset + i * node->m_nVertexStride) + node->m_nBoneWeightsOfs + 4 * nSlot) = fWeight;
+                    if (fWeight != 0.0f) {
+                        if (j == 0)
+                            nBone = pWeight->m_nBoneIdx0;
+                        else if (j == 1)
+                            nBone = pWeight->m_nBoneIdx1;
+                        else if (j == 2)
+                            nBone = pWeight->m_nBoneIdx2;
+                        else if (j == 3)
+                            nBone = pWeight->m_nBoneIdx3;
+                        if (node->m_paBoneMap[nBone] < 0.0f)
+                            node->m_paBoneMap[nBone] = static_cast<float>(nBoneRemap++);
+                        reinterpret_cast<float*>(pLock + (nDataOffset + i * node->m_nVertexStride) + node->m_nBoneIndicesOfs)[nSlot] =
+                            node->m_paBoneMap[nBone];
+                        node->m_aBoneNodeIndices[static_cast<int>(reinterpret_cast<float*>(pLock +
+                            (nDataOffset + i * node->m_nVertexStride) + node->m_nBoneIndicesOfs)[nSlot])] = static_cast<short>(nBone);
                     }
                 }
-                nRow = i;
-            } else {
-                nRow = 1;
             }
-            // Guard row of zero weights plus a leading 1.0f sentinel weight.
-            {
-                char* pTail = pLock + node->m_nGeomBase + static_cast<short>(nRow) * node->m_nVertexStride;
-                *reinterpret_cast<uint64_ll_t*>(pTail + node->m_nBoneIndicesOfs) = 0;
-                *reinterpret_cast<uint64_ll_t*>(pTail + node->m_nBoneIndicesOfs + 8) = 0;
-                *reinterpret_cast<uint64_ll_t*>(pTail + node->m_nBoneWeightsOfs) = kWeightOneZeroBits;
-                *reinterpret_cast<uint64_ll_t*>(pTail + node->m_nBoneWeightsOfs + 8) = 0;
-            }
+
+            const int& nVertexDataOffset = node->m_nGeomBase;
+            *reinterpret_cast<float*>(pLock + nVertexDataOffset + node->m_nBoneIndicesOfs + (nLastVertex + 1) * node->m_nVertexStride) = 0.0f;
+            *reinterpret_cast<float*>(pLock + nVertexDataOffset + node->m_nBoneIndicesOfs + (nLastVertex + 1) * node->m_nVertexStride + 4) = 0.0f;
+            *reinterpret_cast<float*>(pLock + nVertexDataOffset + node->m_nBoneIndicesOfs + (nLastVertex + 1) * node->m_nVertexStride + 8) = 0.0f;
+            *reinterpret_cast<float*>(pLock + nVertexDataOffset + node->m_nBoneIndicesOfs + (nLastVertex + 1) * node->m_nVertexStride + 12) = 0.0f;
+            *reinterpret_cast<float*>(pLock + nVertexDataOffset + node->m_nBoneWeightsOfs + (nLastVertex + 1) * node->m_nVertexStride) = 1.0f;
+            *reinterpret_cast<float*>(pLock + nVertexDataOffset + node->m_nBoneWeightsOfs + (nLastVertex + 1) * node->m_nVertexStride + 4) = 0.0f;
+            *reinterpret_cast<float*>(pLock + nVertexDataOffset + node->m_nBoneWeightsOfs + (nLastVertex + 1) * node->m_nVertexStride + 8) = 0.0f;
+            *reinterpret_cast<float*>(pLock + nVertexDataOffset + node->m_nBoneWeightsOfs + (nLastVertex + 1) * node->m_nVertexStride + 12) = 0.0f;
 
             // (8) Tear down the transient segment buffer and unlock the pool.
             node->m_lWeights.SetSize(0);

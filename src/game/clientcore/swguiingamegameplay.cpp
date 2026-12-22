@@ -112,9 +112,9 @@ CSWGuiInGameGameplay::CSWGuiInGameGameplay(CSWGuiManager* pGuiManager)
     m_btnDefault.m_tail.bFocusOnHover = 0;
     m_btnDefault.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiInGameGameplay::OnDefault));
 
+    m_cbInvertCam.m_tail.m_nUserData   = STRREF_DESC_MOUSE_LOOK;
     m_cbLevelUp.m_tail.m_nUserData     = STRREF_DESC_AUTO_LEVEL_UP;
     m_cbAutoSave.m_tail.m_nUserData    = STRREF_DESC_AUTOSAVE;
-    m_cbInvertCam.m_tail.m_nUserData   = STRREF_DESC_MOUSE_LOOK;
     m_cbReverse.m_tail.m_nUserData     = STRREF_DESC_REVERSE_UP_KEY;
     m_cbDisableMove.m_tail.m_nUserData = STRREF_DESC_COMBAT_MOVEMENT;
     m_cbAutoRun.m_tail.m_nUserData     = STRREF_DESC_MOUSE_LOOK;

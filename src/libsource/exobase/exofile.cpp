@@ -11,7 +11,6 @@ CExoFile::CExoFile(const CExoString& path, unsigned short resType, const CExoStr
     m_pInternal = new CExoFileInternal(path, resType, mode);
 }
 
-// EFFECTIVE: scheduler tie-break on the destructor's frame-setup slot, not source-fixable.
 CExoFile::~CExoFile()
 {
     CExoFileInternal* p = m_pInternal;

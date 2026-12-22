@@ -170,9 +170,8 @@ CSWRoomSurfaceMesh::CSWRoomSurfaceMesh()
             CExoString colLOS("LineOfSight");
             pTable->GetINTEntry(row, colLOS, &value);
         }
-        unsigned int bit = 1 << row;
         if (value == 1)
-            m_losMaterialMask += bit;
+            m_losMaterialMask += 1 << row;
 
         pTable = g_pRules->m_p2DArrays->m_pSurfaceMaterial;
         {
@@ -180,7 +179,7 @@ CSWRoomSurfaceMesh::CSWRoomSurfaceMesh()
             pTable->GetINTEntry(row, colWalk, &value);
         }
         if (value == 1)
-            m_walkableMaterialMask += bit;
+            m_walkableMaterialMask += 1 << row;
 
         pTable = g_pRules->m_p2DArrays->m_pSurfaceMaterial;
         {
@@ -188,9 +187,9 @@ CSWRoomSurfaceMesh::CSWRoomSurfaceMesh()
             pTable->GetINTEntry(row, colWalkCheck, &value);
         }
         if (value == 1)
-            m_walkCheckMaterialMask += bit;
+            m_walkCheckMaterialMask += 1 << row;
 
-        m_allMaterialsMask += bit;
+        m_allMaterialsMask += 1 << row;
     }
 }
 
@@ -269,7 +268,7 @@ int CSWRoomSurfaceMesh::SetEdgeVertex(int edgeIdx, Vector& v)
         int vertIdx = m_paTriVertIndices[m_aEdgeAdjacency[edgeIdx].edge];
 #endif
 #if KOTOR1  // K1: written through the aligned-array accessor
-        m_paVertices.SetPlain(vertIdx, v);
+        m_paVertices.SetAtPlain(vertIdx, v);
 #else
         m_paVertices[vertIdx] = v;
 #endif
@@ -282,27 +281,19 @@ int CSWRoomSurfaceMesh::SetEdgeVertex(int edgeIdx, Vector& v)
 // to 0 past the last edge.
 int CSWRoomSurfaceMesh::GetEdgeVertices(int edgeIdx, Vector& out0, Vector& out1)
 {
-    if (edgeIdx < m_aEdgeAdjacency.m_count) {
-        int nextIdx = (edgeIdx + 1 == m_aEdgeAdjacency.m_count) ? 0 : edgeIdx + 1;
-#if KOTOR1  // K1: the indices and both vertices are read through the aligned-array accessors
-        int vertIdx0 = m_paTriVertIndices.Get(m_aEdgeAdjacency[edgeIdx].edge);
-        out0 = m_paVertices.Get(vertIdx0);
-        int vertIdx1 = m_paTriVertIndices.Get(m_aEdgeAdjacency[nextIdx].edge);
-        out1 = m_paVertices.Get(vertIdx1);
+    int nCount = m_aEdgeAdjacency.m_count;
+    if (edgeIdx < nCount) {
+#if KOTOR1
+        out0 = m_paVertices.Get(m_paTriVertIndices.Get(m_aEdgeAdjacency[edgeIdx].edge));
+        out1 = m_paVertices.Get(m_paTriVertIndices.Get(m_aEdgeAdjacency[edgeIdx + 1 == nCount ? 0 : edgeIdx + 1].edge));
 #else
-        int vertIdx0 = m_paTriVertIndices[m_aEdgeAdjacency[edgeIdx].edge];
-        out0 = m_paVertices[vertIdx0];
-        int vertIdx1 = m_paTriVertIndices[m_aEdgeAdjacency[nextIdx].edge];
-        out1 = m_paVertices[vertIdx1];
+        out0 = m_paVertices[m_paTriVertIndices[m_aEdgeAdjacency[edgeIdx].edge]];
+        out1 = m_paVertices[m_paTriVertIndices[m_aEdgeAdjacency[edgeIdx + 1 == nCount ? 0 : edgeIdx + 1].edge]];
 #endif
         return 1;
     }
-    out0.x = 0.0f;
-    out0.y = 0.0f;
-    out0.z = 0.0f;
-    out1.x = 0.0f;
-    out1.y = 0.0f;
-    out1.z = 0.0f;
+    out0 = Vector(0.0f, 0.0f, 0.0f);
+    out1 = Vector(0.0f, 0.0f, 0.0f);
     return 0;
 }
 
@@ -473,12 +464,9 @@ int CSWRoomSurfaceMesh::CheckAABBAll(Vector boxMin, Vector boxMax, CSWRoomSurfac
     int count = CheckAABBNode(m_rootAABBIndex, boxMin, boxMax, hitInfo);
     if (hitInfo.m_triangleIndex == -1) {
         Vector normDir = normalize(Vector(1.0f, 1.0f, 0.0f));
-        boxMin.x = normDir.x * 0.001f + boxMin.x;
-        boxMin.y = normDir.y * 0.001f + boxMin.y;
-        boxMin.z = normDir.z * 0.001f + boxMin.z;
-        boxMax.x = normDir.x * 0.001f + boxMax.x;
-        boxMax.y = normDir.y * 0.001f + boxMax.y;
-        boxMax.z = normDir.z * 0.001f + boxMax.z;
+        normDir *= 0.001f;
+        boxMin += normDir;
+        boxMax += normDir;
         count = CheckAABBNode(m_rootAABBIndex, boxMin, boxMax, hitInfo);
     }
     if (count > 0) {
@@ -486,8 +474,7 @@ int CSWRoomSurfaceMesh::CheckAABBAll(Vector boxMin, Vector boxMax, CSWRoomSurfac
         hitInfo.m_point = boxMax;
     }
 #if !KOTOR1
-    long long endTime = GetElapsedMicroseconds();
-    checkaabbtime = static_cast<float>(endTime - startTime);
+    checkaabbtime = static_cast<float>(GetElapsedMicroseconds() - startTime);
 #endif
     return hitInfo.m_bHit;
 }
@@ -502,12 +489,9 @@ int CSWRoomSurfaceMesh::CheckAABBWalkable(Vector boxMin, Vector boxMax, CSWRoomS
     int count = CheckAABBNode(m_rootAABBIndex, boxMin, boxMax, hitInfo);
     if (hitInfo.m_triangleIndex == -1) {
         Vector normDir = normalize(Vector(1.0f, 1.0f, 0.0f));
-        boxMin.x = normDir.x * 0.001f + boxMin.x;
-        boxMin.y = normDir.y * 0.001f + boxMin.y;
-        boxMin.z = normDir.z * 0.001f + boxMin.z;
-        boxMax.x = normDir.x * 0.001f + boxMax.x;
-        boxMax.y = normDir.y * 0.001f + boxMax.y;
-        boxMax.z = normDir.z * 0.001f + boxMax.z;
+        normDir *= 0.001f;
+        boxMin += normDir;
+        boxMax += normDir;
         count = CheckAABBNode(m_rootAABBIndex, boxMin, boxMax, hitInfo);
     }
     if (count > 0) {
@@ -726,69 +710,56 @@ int CSWRoomSurfaceMesh::ComputeClippedLineSegment(Vector segStart, Vector segEnd
 int CSWRoomSurfaceMesh::FindTriangle(const Vector& point, int flags, Vector dir)
 {
     Vector localPoint = WorldToLocal(point);
+    Vector boxMin(localPoint.x, localPoint.y, 1000.0f);
+    Vector boxMax(localPoint.x, localPoint.y, -1000.0f);
     CSWRoomSurfaceMeshHitInfo hitInfo(CSWRoomSurfaceMeshHitInfo::MATERIAL_MASK_ALL);
 
-    Vector boxMin = {localPoint.x, localPoint.y, 1000.0f};
-    Vector boxMax = {localPoint.x, localPoint.y, -1000.0f};
-    if (flags == 0)
-        CheckAABBAll(boxMin, boxMax, hitInfo);
-    else
+    if (flags != 0)
         CheckAABBWalkable(boxMin, boxMax, hitInfo);
+    else
+        CheckAABBAll(boxMin, boxMax, hitInfo);
 
     if (hitInfo.m_triangleIndex != -1)
         return hitInfo.m_triangleIndex;
-    Vector normDir = normalize(dir);
-    float x = localPoint.x + normDir.x * 0.001f;
-    float y = localPoint.y + normDir.y * 0.001f;
-    boxMin = {x, y, normDir.z * 0.001f + 1000.0f};
-    boxMax = {x, y, normDir.z * 0.001f - 1000.0f};
-    if (flags == 0)
-        CheckAABBAll(boxMin, boxMax, hitInfo);
-    else
+    Vector vOffset = normalize(dir);
+
+    vOffset *= 0.001f;
+    boxMin += vOffset;
+    boxMax += vOffset;
+    if (flags != 0)
         CheckAABBWalkable(boxMin, boxMax, hitInfo);
+    else
+        CheckAABBAll(boxMin, boxMax, hitInfo);
     return hitInfo.m_triangleIndex;
+}
+
+// Forgets a list's array without freeing it: the array lies inside a loaded resource buffer.
+template <class T> inline void DetachList(CExoStaticArrayList<T>& list)
+{
+    list.m_pArray = 0;
+    list.m_count = 0;
+    list.m_capacity = 0;
+    list.m_bStatic = 0;
 }
 
 // Binary-backed meshes only drop their views into the resource blob; text meshes own those
 // arrays and free them here.
 CSWRoomSurfaceMesh::~CSWRoomSurfaceMesh()
 {
-    if (m_bBinaryBacked) {
-#if KOTOR1  // K1: the same clears, with the AABB list first
-        m_aAABBNodes.m_pArray = 0;
-        m_aAABBNodes.m_count = 0;
-        m_aAABBNodes.m_capacity = 0;
-        m_aAABBNodes.m_bStatic = 0;
-        m_paTriAdjacency = 0;
-        m_aEdgeAdjacency.m_pArray = 0;
-        m_aEdgeAdjacency.m_count = 0;
-        m_aEdgeAdjacency.m_capacity = 0;
-        m_aEdgeAdjacency.m_bStatic = 0;
-        m_aBorderEnds.m_pArray = 0;
-        m_aBorderEnds.m_count = 0;
-        m_aBorderEnds.m_capacity = 0;
-        m_aBorderEnds.m_bStatic = 0;
-#else
-        m_aAABBNodes.m_pArray = 0;
-        m_aAABBNodes.m_count = 0;
-        m_aAABBNodes.m_capacity = 0;
-        m_aAABBNodes.m_bStatic = 0;
-        m_aBorderEnds.m_pArray = 0;
-        m_aBorderEnds.m_count = 0;
-        m_aBorderEnds.m_capacity = 0;
-        m_aBorderEnds.m_bStatic = 0;
-        m_aEdgeAdjacency.m_bStatic = 0;
-        m_paTriAdjacency = 0;
-        m_aEdgeAdjacency.m_pArray = 0;
-        m_aEdgeAdjacency.m_count = 0;
-        m_aEdgeAdjacency.m_capacity = 0;
+#if !KOTOR1
+    int*& pAdjacency = m_paTriAdjacency;
 #endif
+    if (m_bBinaryBacked) {
+        m_paTriAdjacency = 0;
+        DetachList(m_aAABBNodes);
+        DetachList(m_aEdgeAdjacency);
+        DetachList(m_aBorderEnds);
     } else {
 #if KOTOR1  // K1: scalar delete; the aligned flag is left as it was
         m_paTriAdjacency.Delete();
 #else
-        delete[] m_paTriAdjacency;
-        m_paTriAdjacency = 0;
+        delete[] pAdjacency;
+        pAdjacency = 0;
 #endif
 
         m_aEdgeAdjacency.SetSize(0);
@@ -892,6 +863,32 @@ void CSWRoomSurfaceMesh::ComputeTriangleAdjacency()
     delete[] edgeVerts;
 }
 
+#if KOTOR1
+// A walkmesh element's address stepped in bytes from the aligned-pointer array, whose misaligned case
+// goes through a byte copy.
+static inline Vector ReadMeshVertex(const CAlignedPtr<Vector>& arr, int n)
+{
+    const char* p = reinterpret_cast<const char*>(arr.m_p) + n * sizeof(Vector);  // raw-offset: element n
+    if (arr.m_bAligned)
+        return *reinterpret_cast<const Vector*>(p);
+    Vector t;
+    __builtin_memcpy(&t, p, sizeof(Vector));
+    return t;
+}
+
+// The array's memory carries every element type of the walkmesh blob, so the aligned store may alias.
+typedef int MeshIndex __attribute__((may_alias));
+
+static inline void WriteMeshIndex(CAlignedPtr<int>& arr, int n, const int& nValue)
+{
+    char* p = reinterpret_cast<char*>(arr.m_p) + n * sizeof(int);  // raw-offset: element n
+    if (arr.m_bAligned)
+        *reinterpret_cast<MeshIndex*>(p) = nValue;
+    else
+        K1BionicMemcpy(p, &nValue, sizeof(int));
+}
+#endif
+
 // The .wok text loader. A "node aabb" block carries position, orientation, verts and faces; on any
 // line failure the default mesh is loaded instead. `faces` classifies each triangle by the
 // surface-material 2DA's walk column, moving the walkable ones to the front of the triangle arrays
@@ -899,334 +896,287 @@ void CSWRoomSurfaceMesh::ComputeTriangleAdjacency()
 // node per line, whose parents are collapsed with a side mask as their leaves close.
 int CSWRoomSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int size)
 {
-    int out;
-    int i;
     if (m_paTriVertIndices != 0)
         return 1;
 
     unsigned char* lineBuf = new unsigned char[MESH_LINE_SIZE];
     unsigned char* cursor = pData;
     unsigned int remaining = size;
+    int gotAABBNode = 0;
+    int sawAABBNode = 0;
+    float posX = 0.0f;
+    float posY = 0.0f;
+    float posZ = 0.0f;
     int* faceVerts = 0;
     int* walkableMap = 0;
     int* exteriorMap = 0;
-    int gotAABBNode = 0;
-    int sawAABBNode = 0;
-    float posX = 0.0f, posY = 0.0f, posZ = 0.0f;
-    unsigned char* p = lineBuf;
-    while (remaining != 0 && LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) == 1) {
-            p = lineBuf - 1;
-            do {
-                p++;
-            } while (*p == ' ');
-            if (strncmp(reinterpret_cast<char*>(p), "node", 4) == 0) {
-                p += 4;
-                gotAABBNode = (strncmp(reinterpret_cast<char*>(p), " aabb", 5) == 0);
-                if (gotAABBNode)
-                    sawAABBNode = 1;
+    while (remaining > 0) {
+        if (LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) != 1)
+            break;
+        unsigned char* p = lineBuf;
+        while (*p == ' ')
+            p++;
+        if (strncmp(reinterpret_cast<char*>(p), "node", 4) == 0) {
+            p += 4;
+            gotAABBNode = 0;
+            if (strncmp(reinterpret_cast<char*>(p), " aabb", 5) == 0) {
+                gotAABBNode = 1;
+                sawAABBNode = 1;
             }
-            if (strncmp(reinterpret_cast<char*>(p), "endnode", 7) == 0) {
-                gotAABBNode = 0;
-                p += 7;
-            }
-            if (gotAABBNode == 1) {
-            if (strncmp(reinterpret_cast<char*>(p), "position", 8) == 0) {
-                p += 8;
-                static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%f %f %f", &posX, &posY, &posZ));
-                m_localOrigin = Vector(posX, posY, posZ);
-            }
-            if (strncmp(reinterpret_cast<char*>(p), "orientation", 11) == 0) {
-                p += 11;
-                Vector axis;
-                float angle;
-                static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%f %f %f %f", &axis.x, &axis.y, &axis.z, &angle));
-                if (axis.x != 0.0f || axis.y != 0.0f || axis.z != 0.0f) {
-                    m_rotation = Quaternion(axis, angle);
-                } else {
-                    m_rotation.w = 1.0f;
-                    m_rotation.x = 0.0f;
-                    m_rotation.y = 0.0f;
-                    m_rotation.z = 0.0f;
-                }
-            }
-            if (strncmp(reinterpret_cast<char*>(p), "verts", 5) == 0) {
-                p += 5;
-                static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%d", &m_nVertexCount));
-                SetVertexCount(m_nVertexCount);
-                for (i = 0; i < m_nVertexCount; i++) {
-                    if (LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) == 0) {
-                        LoadDefaultMesh();
-                        if (lineBuf != 0)
-                            delete[] lineBuf;
-                        return 1;
-                    }
-#if KOTOR1  // K1: the vertex is read, parsed and snapped in a local, then written back
-                    Vector v;
-                    v = m_paVertices.Get(i);
-                    static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%f %f %f", &v.x, &v.y, &v.z));
-                    int qx = static_cast<int>(v.x * 512.0f + 0.5f);
-                    if ((qx & VERTEX_SNAP_MASK) == 0)
-                        v.x = static_cast<float>(qx >> VERTEX_SNAP_SHIFT);
-                    int qy = static_cast<int>(v.y * 512.0f + 0.5f);
-                    if ((qy & VERTEX_SNAP_MASK) == 0)
-                        v.y = static_cast<float>(qy >> VERTEX_SNAP_SHIFT);
-                    m_paVertices.Set(i, v);
-#else
-                    static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%f %f %f",
-                           &m_paVertices[i].x, &m_paVertices[i].y, &m_paVertices[i].z));
-                    int qx = static_cast<int>(m_paVertices[i].x * 512.0f + 0.5f);
-                    if ((qx & VERTEX_SNAP_MASK) == 0)
-                        m_paVertices[i].x = static_cast<float>(qx >> VERTEX_SNAP_SHIFT);
-                    int qy = static_cast<int>(m_paVertices[i].y * 512.0f + 0.5f);
-                    if ((qy & VERTEX_SNAP_MASK) == 0)
-                        m_paVertices[i].y = static_cast<float>(qy >> VERTEX_SNAP_SHIFT);
-#endif
-                }
-            }
-            if (strncmp(reinterpret_cast<char*>(p), "faces", 5) == 0) {
-                p += 5;
-                static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%d", &m_nTriangleCount));
-                SetTriangleCount(m_nTriangleCount);
-                faceVerts = new int[m_nTriangleCount * 3];
-                int* faceMats = new int[m_nTriangleCount];
-                int unused0, unused1, unused2, unused3;
-                for (int f = 0; f < m_nTriangleCount; f++) {
-                    if (LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) == 0) {
-                        LoadDefaultMesh();
-                        if (lineBuf != 0) {
-                            delete[] lineBuf;
-                            lineBuf = 0;
-                        }
-                        return 1;
-                    }
-                    static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%d %d %d %d %d %d %d %d",
-                           &faceVerts[f * 3 + 0], &faceVerts[f * 3 + 1], &faceVerts[f * 3 + 2],
-                           &unused0, &unused1, &unused2, &unused3, &faceMats[f]));
-                }
-                int* walkableRemap = new int[m_nTriangleCount];
-                int* exteriorRemap = new int[m_nTriangleCount];
-                walkableMap = new int[m_nTriangleCount];
-                exteriorMap = new int[m_nTriangleCount];
-                int nWalk = 0;
-                int nExterior = 0;
-                int walk;
-                for (int f = 0; f < m_nTriangleCount; f++) {
-                    g_pRules->m_p2DArrays->m_pSurfaceMaterial->GetINTEntry(faceMats[f], CExoString("Walk"), &walk);
-                    if (walk != 0) {
-                        walkableMap[f] = nWalk;
-                        exteriorMap[f] = -1;
-                        walkableRemap[nWalk++] = f;
-                    } else {
-                        walkableMap[f] = -1;
-                        exteriorMap[f] = nExterior;
-                        exteriorRemap[nExterior++] = f;
-                    }
-                }
-#if KOTOR1  // K1: the compacted triangles are written through the aligned-array accessors
-                for (out = 0; out < nWalk; out++) {
-                    m_paTriVertIndices.SetPlain(out * 3 + 0, faceVerts[walkableRemap[out] * 3 + 0]);
-                    m_paTriVertIndices.SetPlain(out * 3 + 1, faceVerts[walkableRemap[out] * 3 + 1]);
-                    m_paTriVertIndices.SetPlain(out * 3 + 2, faceVerts[walkableRemap[out] * 3 + 2]);
-                    m_paTriMaterials.Set(out, faceMats[walkableRemap[out]]);
-                }
-                for (out = 0; out < nExterior; out++) {
-                    int f = exteriorRemap[out];
-                    m_paTriVertIndices.Set((nWalk + out) * 3 + 0, faceVerts[f * 3 + 0]);
-                    m_paTriVertIndices.Set((nWalk + out) * 3 + 1, faceVerts[f * 3 + 1]);
-                    m_paTriVertIndices.Set((nWalk + out) * 3 + 2, faceVerts[f * 3 + 2]);
-                    m_paTriMaterials.SetPlain(nWalk + out, faceMats[f]);
-                }
-#else
-                for (out = 0; out < nWalk; out++) {
-                    m_paTriVertIndices[out * 3 + 0] = faceVerts[walkableRemap[out] * 3 + 0];
-                    m_paTriVertIndices[out * 3 + 1] = faceVerts[walkableRemap[out] * 3 + 1];
-                    m_paTriVertIndices[out * 3 + 2] = faceVerts[walkableRemap[out] * 3 + 2];
-                    m_paTriMaterials[out] = faceMats[walkableRemap[out]];
-                }
-                for (out = 0; out < nExterior; out++) {
-                    m_paTriVertIndices[(nWalk + out) * 3 + 0] = faceVerts[exteriorRemap[out] * 3 + 0];
-                    m_paTriVertIndices[(nWalk + out) * 3 + 1] = faceVerts[exteriorRemap[out] * 3 + 1];
-                    m_paTriVertIndices[(nWalk + out) * 3 + 2] = faceVerts[exteriorRemap[out] * 3 + 2];
-                    m_paTriMaterials[nWalk + out] = faceMats[exteriorRemap[out]];
-                }
-#endif
-                m_nWalkableTriangleCount = nWalk;
-                delete[] exteriorRemap;
-                delete[] walkableRemap;
-                delete[] faceMats;
-            }
-            if (strncmp(reinterpret_cast<char*>(p), "aabb", 4) == 0) {
-                p += 4;
-
-        // The box-tree section is a depth-first-serialized binary tree of box nodes.
-        CExoArrayList<CSWRoomSurfaceMeshAABBNode*> stack;
-        CExoArrayList<int> stackIndices;
-        CExoStaticArrayList<CSWRoomSurfaceMeshAABBNode*> allNodes(0);
-        int nNodes = 0;
-        int idx = 0;
-        do {
-            Vector vMin;
-            Vector vMax;
-#ifdef K2_FIX_ENGINE_BUGS
-            int leafTri = -1;
-#else
-            int leafTri;
-#endif
-            static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%f %f %f %f %f %f %d",
-                   &vMin.x, &vMin.y, &vMin.z, &vMax.x, &vMax.y, &vMax.z, &leafTri));
-            int remapped = -1;
-#ifdef K2_FIX_ENGINE_BUGS
-            if (leafTri != -1 && walkableMap == 0)
-                leafTri = -1;
-#endif
-            if (leafTri != -1) {
-                remapped = walkableMap[leafTri];
-                if (remapped == -1)
-                    remapped = exteriorMap[leafTri] + m_nWalkableTriangleCount;
-                leafTri = remapped;
-            }
-            if (vMin.x > vMax.x) {
-                float t = vMin.x;
-                vMin.x = vMax.x;
-                vMax.x = t;
-            }
-            if (vMin.y > vMax.y) {
-                float t = vMin.y;
-                vMin.y = vMax.y;
-                vMax.y = t;
-            }
-            if (vMin.z > vMax.z) {
-                float t = vMin.z;
-                vMin.z = vMax.z;
-                vMax.z = t;
-            }
-            CSWRoomSurfaceMeshAABBNode* node = new CSWRoomSurfaceMeshAABBNode;
-            allNodes.Add(node);
-            nNodes = allNodes.m_count;
-            idx = nNodes - 1;
-            node->leafTriangleIndex = leafTri;
-            node->corner0.x = vMin.x - 0.01f;
-            node->corner0.y = vMin.y - 0.01f;
-            node->corner0.z = vMin.z - 0.01f;
-            node->corner1.x = vMax.x + 0.01f;
-            node->corner1.y = vMax.y + 0.01f;
-            node->corner1.z = vMax.z + 0.01f;
-            if (leafTri == -1) {
-                stack.Add(node);
-                stackIndices.Add(idx);
+        }
+        if (strncmp(reinterpret_cast<char*>(p), "endnode", 7) == 0) {
+            gotAABBNode = 0;
+            p += 7;
+        }
+        if (gotAABBNode != 1)
+            continue;
+        if (strncmp(reinterpret_cast<char*>(p), "position", 8) == 0) {
+            p += 8;
+            static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%f %f %f", &posX, &posY, &posZ));
+            m_localOrigin = Vector(posX, posY, posZ);
+        }
+        if (strncmp(reinterpret_cast<char*>(p), "orientation", 11) == 0) {
+            Vector axis;
+            float angle;
+            p += 11;
+            static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%f %f %f %f", &axis.x, &axis.y, &axis.z, &angle));
+            if (axis.x == 0.0f && axis.y == 0.0f && axis.z == 0.0f)
+                m_rotation = Quaternion();
+            else
+                m_rotation = Quaternion(axis, angle);
+        }
+        if (strncmp(reinterpret_cast<char*>(p), "verts", 5) == 0) {
+            p += 5;
+            static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%d", &m_nVertexCount));
+            SetVertexCount(m_nVertexCount);
+            for (int i = 0; i < m_nVertexCount; i++) {
                 if (LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) == 0) {
                     LoadDefaultMesh();
-                    if (lineBuf != 0) {
-                        delete[] lineBuf;
-                        lineBuf = 0;
-                    }
-                    if (walkableMap != 0) {
-                        delete[] walkableMap;
-                        walkableMap = 0;
-                    }
-                    if (exteriorMap != 0) {
-                        delete[] exteriorMap;
-                        exteriorMap = 0;
-                    }
-                    if (faceVerts != 0) {
-                        delete[] faceVerts;
-                        faceVerts = 0;
-                    }
+                    delete[] lineBuf;
+                    lineBuf = 0;
                     return 1;
                 }
-                p = lineBuf;
-            } else if (stack.m_count > 0) {
-                // At a leaf, collapse every finished parent above this subtree.
-                for (;;) {
-                    CSWRoomSurfaceMeshAABBNode* parent = stack.m_pArray[stack.m_count - 1];
-                    int parentIdx = stackIndices.m_pArray[stackIndices.m_count - 1];
-                    stack.m_pArray[stack.m_count - 1] = 0;
-#if KOTOR1  // the last element: nothing above it to shift down
-                    stack.m_count--;
+#if KOTOR1
+                Vector v = ReadMeshVertex(m_paVertices, i);
+                static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%f %f %f", &v.x, &v.y, &v.z));
+                int qx = static_cast<int>(v.x * 512.0f + 0.5f);
+                if ((qx & VERTEX_SNAP_MASK) == 0)
+                    v.x = static_cast<float>(qx >> VERTEX_SNAP_SHIFT);
+                int qy = static_cast<int>(v.y * 512.0f + 0.5f);
+                if ((qy & VERTEX_SNAP_MASK) == 0)
+                    v.y = static_cast<float>(qy >> VERTEX_SNAP_SHIFT);
+                m_paVertices.Set(i, v);
 #else
-                    stack.DelIndex(stack.m_count - 1);
+                static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%f %f %f",
+                       &m_paVertices[i].x, &m_paVertices[i].y, &m_paVertices[i].z));
+                int qx = static_cast<int>(m_paVertices[i].x * 512.0f + 0.5f);
+                if ((qx & VERTEX_SNAP_MASK) == 0)
+                    m_paVertices[i].x = static_cast<float>(qx >> VERTEX_SNAP_SHIFT);
+                int qy = static_cast<int>(m_paVertices[i].y * 512.0f + 0.5f);
+                if ((qy & VERTEX_SNAP_MASK) == 0)
+                    m_paVertices[i].y = static_cast<float>(qy >> VERTEX_SNAP_SHIFT);
 #endif
-#if KOTOR1  // the last element: nothing above it to shift down
-                    stackIndices.m_count--;
-#else
-                    stackIndices.DelIndex(stackIndices.m_count - 1);
-#endif
-                    if (parent->child1 == -1) {
-                        parent->child1 = idx;
-                        stack.Add(parent);
-                        stackIndices.Add(parentIdx);
-                        if (LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) == 0) {
-                            LoadDefaultMesh();
-                            if (lineBuf != 0) {
-                                delete[] lineBuf;
-                                lineBuf = 0;
-                            }
-                            if (walkableMap != 0) {
-                                delete[] walkableMap;
-                                walkableMap = 0;
-                            }
-                            if (exteriorMap != 0) {
-                                delete[] exteriorMap;
-                                exteriorMap = 0;
-                            }
-                            if (faceVerts != 0) {
-                                delete[] faceVerts;
-                                faceVerts = 0;
-                            }
-                            return 1;
-                        }
-                        p = lineBuf;
-                        break;
-                    }
-                    parent->child2 = idx;
-                    CSWRoomSurfaceMeshAABBNode* child1 = allNodes.m_pArray[parent->child1];
-                    CSWRoomSurfaceMeshAABBNode* child2 = allNodes.m_pArray[idx];
-                    float dx = (child2->corner0.x + child2->corner1.x) -
-                               (child1->corner0.x + child1->corner1.x);
-                    float dy = (child2->corner0.y + child2->corner1.y) -
-                               (child1->corner0.y + child1->corner1.y);
-                    float dz = (child2->corner0.z + child2->corner1.z) -
-                               (child1->corner0.z + child1->corner1.z);
-                    float adx = __builtin_fabsf(dx);
-                    float ady = __builtin_fabsf(dy);
-                    float adz = __builtin_fabsf(dz);
-                    if (adx > ady && adx > adz)
-                        parent->sideMask = (dx > 0.0f) ? CSWRoomSurfaceMeshAABBNode::SIDE_POSITIVE_X : CSWRoomSurfaceMeshAABBNode::SIDE_NEGATIVE_X;
-                    else if (ady > adz)
-                        parent->sideMask = (dy > 0.0f) ? CSWRoomSurfaceMeshAABBNode::SIDE_POSITIVE_Y : CSWRoomSurfaceMeshAABBNode::SIDE_NEGATIVE_Y;
-                    else
-                        parent->sideMask = (dz > 0.0f) ? CSWRoomSurfaceMeshAABBNode::SIDE_POSITIVE_Z : CSWRoomSurfaceMeshAABBNode::SIDE_NEGATIVE_Z;
-                    idx = parentIdx;
-                    if (stack.m_count < 1)
-                        break;
+            }
+        }
+        if (strncmp(reinterpret_cast<char*>(p), "faces", 5) == 0) {
+            p += 5;
+            static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%d", &m_nTriangleCount));
+            SetTriangleCount(m_nTriangleCount);
+            faceVerts = new int[m_nTriangleCount * 3];
+            int* faceMats = new int[m_nTriangleCount];
+            int unused0, unused1, unused2, unused3;
+            int f;
+            for (f = 0; f < m_nTriangleCount; f++) {
+                if (LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) == 0) {
+                    LoadDefaultMesh();
+                    delete[] lineBuf;
+                    lineBuf = 0;
+                    return 1;
+                }
+                static_cast<void>(sscanf(reinterpret_cast<char*>(lineBuf), "%d %d %d %d %d %d %d %d",
+                       &faceVerts[f * 3 + 0], &faceVerts[f * 3 + 1], &faceVerts[f * 3 + 2],
+                       &unused0, &unused1, &unused2, &unused3, &faceMats[f]));
+            }
+            int nWalk = 0;
+            int nExterior = 0;
+            int* walkableRemap = new int[m_nTriangleCount];
+            int* exteriorRemap = new int[m_nTriangleCount];
+            walkableMap = new int[m_nTriangleCount];
+            exteriorMap = new int[m_nTriangleCount];
+            int walk;
+            for (f = 0; f < m_nTriangleCount; f++) {
+                g_pRules->m_p2DArrays->m_pSurfaceMaterial->GetINTEntry(faceMats[f], CExoString("Walk"), &walk);
+                if (walk != 0) {
+                    walkableMap[f] = nWalk;
+                    exteriorMap[f] = -1;
+                    walkableRemap[nWalk++] = f;
+                } else {
+                    walkableMap[f] = -1;
+                    exteriorMap[f] = nExterior;
+                    exteriorRemap[nExterior++] = f;
                 }
             }
-        } while (stack.m_count > 0);
-        m_rootAABBIndex = idx;
-        for (i = 0; i < nNodes; i++) {
-            m_aAABBNodes.Add(*allNodes.m_pArray[i]);
-            if (allNodes.m_pArray[i] != 0)
-                delete allNodes.m_pArray[i];
-            allNodes.m_pArray[i] = 0;
+#if KOTOR1
+            for (f = 0; f < nWalk; f++) {
+                WriteMeshIndex(m_paTriVertIndices, f * 3 + 0, faceVerts[3 * walkableRemap[f] + 0]);
+                WriteMeshIndex(m_paTriVertIndices, f * 3 + 1, faceVerts[3 * walkableRemap[f] + 1]);
+                WriteMeshIndex(m_paTriVertIndices, f * 3 + 2, faceVerts[3 * walkableRemap[f] + 2]);
+                WriteMeshIndex(m_paTriMaterials, f, faceMats[walkableRemap[f]]);
+            }
+            for (f = 0; f < nExterior; f++) {
+                WriteMeshIndex(m_paTriVertIndices, 3 * (nWalk + f) + 0, faceVerts[3 * exteriorRemap[f] + 0]);
+                WriteMeshIndex(m_paTriVertIndices, 3 * (nWalk + f) + 1, faceVerts[3 * exteriorRemap[f] + 1]);
+                WriteMeshIndex(m_paTriVertIndices, 3 * (nWalk + f) + 2, faceVerts[3 * exteriorRemap[f] + 2]);
+                WriteMeshIndex(m_paTriMaterials, nWalk + f, faceMats[exteriorRemap[f]]);
+            }
+#else
+            for (f = 0; f < nWalk; f++) {
+                m_paTriVertIndices[f * 3 + 0] = faceVerts[3 * walkableRemap[f] + 0];
+                m_paTriVertIndices[f * 3 + 1] = faceVerts[3 * walkableRemap[f] + 1];
+                m_paTriVertIndices[f * 3 + 2] = faceVerts[3 * walkableRemap[f] + 2];
+                m_paTriMaterials[f] = faceMats[walkableRemap[f]];
+            }
+            for (f = 0; f < nExterior; f++) {
+                m_paTriVertIndices[3 * (nWalk + f) + 0] = faceVerts[3 * exteriorRemap[f] + 0];
+                m_paTriVertIndices[3 * (nWalk + f) + 1] = faceVerts[3 * exteriorRemap[f] + 1];
+                m_paTriVertIndices[3 * (nWalk + f) + 2] = faceVerts[3 * exteriorRemap[f] + 2];
+                m_paTriMaterials[nWalk + f] = faceMats[exteriorRemap[f]];
+            }
+#endif
+            m_nWalkableTriangleCount = nWalk;
+            delete[] exteriorRemap;
+            delete[] walkableRemap;
+            delete[] faceMats;
         }
+        if (strncmp(reinterpret_cast<char*>(p), "aabb", 4) == 0) {
+            p += 4;
+            // The box-tree section is a depth-first-serialized binary tree of box nodes.
+            CExoArrayList<CSWRoomSurfaceMeshAABBNode*> stack;
+            CExoArrayList<int> stackIndices;
+            CExoStaticArrayList<CSWRoomSurfaceMeshAABBNode*> allNodes(0);
+            int idx;
+            do {
+                Vector vMin;
+                Vector vMax;
+                int leafTri;
+                static_cast<void>(sscanf(reinterpret_cast<char*>(p), "%f %f %f %f %f %f %d",
+                       &vMin.x, &vMin.y, &vMin.z, &vMax.x, &vMax.y, &vMax.z, &leafTri));
+                if (leafTri != -1) {
+                    if (walkableMap[leafTri] != -1)
+                        leafTri = walkableMap[leafTri];
+                    else
+                        leafTri = exteriorMap[leafTri] + m_nWalkableTriangleCount;
+                }
+                float t;
+                if (vMin.x > vMax.x) {
+                    t = vMin.x;
+                    vMin.x = vMax.x;
+                    vMax.x = t;
+                }
+                if (vMin.y > vMax.y) {
+                    t = vMin.y;
+                    vMin.y = vMax.y;
+                    vMax.y = t;
+                }
+                if (vMin.z > vMax.z) {
+                    t = vMin.z;
+                    vMin.z = vMax.z;
+                    vMax.z = t;
+                }
+                CSWRoomSurfaceMeshAABBNode* node = new CSWRoomSurfaceMeshAABBNode;
+                allNodes.Add(node);
+                idx = allNodes.m_count - 1;
+                node->leafTriangleIndex = leafTri;
+                node->corner0 = vMin - Vector(0.01f, 0.01f, 0.01f);
+                node->corner1 = vMax + Vector(0.01f, 0.01f, 0.01f);
+                if (node->leafTriangleIndex == -1) {
+                    stack.Add(node);
+                    stackIndices.Add(idx);
+                    if (LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) == 0) {
+                        LoadDefaultMesh();
+                        delete[] lineBuf;
+                        lineBuf = 0;
+                        delete[] walkableMap;
+                        walkableMap = 0;
+                        delete[] exteriorMap;
+                        exteriorMap = 0;
+                        delete[] faceVerts;
+                        faceVerts = 0;
+                        return 1;
+                    }
+                    p = lineBuf;
+                } else {
+                    // At a leaf, collapse every finished parent above this subtree.
+                    int bClimbing;
+                    do {
+                        bClimbing = 0;
+                        if (stack.m_count > 0) {
+                            CSWRoomSurfaceMeshAABBNode* parent = stack[stack.m_count - 1];
+                            int parentIdx = stackIndices[stackIndices.m_count - 1];
+                            stack[stack.m_count - 1] = 0;
+                            stack.DelIndex(stack.m_count - 1);
+                            stackIndices.DelIndex(stackIndices.m_count - 1);
+                            if (parent->child1 == -1) {
+                                parent->child1 = idx;
+                                stack.Add(parent);
+                                stackIndices.Add(parentIdx);
+                                if (LoadMeshString(&cursor, &remaining, lineBuf, MESH_LINE_SIZE) == 0) {
+                                    LoadDefaultMesh();
+                                    delete[] lineBuf;
+                                    lineBuf = 0;
+                                    delete[] walkableMap;
+                                    walkableMap = 0;
+                                    delete[] exteriorMap;
+                                    exteriorMap = 0;
+                                    delete[] faceVerts;
+                                    faceVerts = 0;
+                                    return 1;
+                                }
+                                p = lineBuf;
+                            } else {
+                                bClimbing = 1;
+                                parent->child2 = idx;
+                                Vector vDelta = (allNodes[parent->child2]->corner0 + allNodes[parent->child2]->corner1) -
+                                                (allNodes[parent->child1]->corner0 + allNodes[parent->child1]->corner1);
+                                if (__builtin_fabsf(vDelta.x) > __builtin_fabsf(vDelta.y) &&
+                                    __builtin_fabsf(vDelta.x) > __builtin_fabsf(vDelta.z))
+                                    parent->sideMask = vDelta.x > 0.0f ? CSWRoomSurfaceMeshAABBNode::SIDE_POSITIVE_X
+                                                                       : CSWRoomSurfaceMeshAABBNode::SIDE_NEGATIVE_X;
+                                else if (__builtin_fabsf(vDelta.y) > __builtin_fabsf(vDelta.z))
+                                    parent->sideMask = vDelta.y > 0.0f ? CSWRoomSurfaceMeshAABBNode::SIDE_POSITIVE_Y
+                                                                       : CSWRoomSurfaceMeshAABBNode::SIDE_NEGATIVE_Y;
+                                else
+                                    parent->sideMask = vDelta.z > 0.0f ? CSWRoomSurfaceMeshAABBNode::SIDE_POSITIVE_Z
+                                                                       : CSWRoomSurfaceMeshAABBNode::SIDE_NEGATIVE_Z;
+                                idx = parentIdx;
+                            }
+                        }
+                    } while (bClimbing == 1);
+                }
+            } while (stack.m_count > 0);
+            m_rootAABBIndex = idx;
+            for (int n = 0; n < allNodes.m_count; n++) {
+                m_aAABBNodes.Add(*allNodes[n]);
+                delete allNodes[n];
+                allNodes[n] = 0;
             }
-            }
+        }
     }
-        if (lineBuf != 0)
-            delete[] lineBuf;
-        if (walkableMap != 0)
-            delete[] walkableMap;
-        if (exteriorMap != 0)
-            delete[] exteriorMap;
-        if (faceVerts != 0)
-            delete[] faceVerts;
-        if (sawAABBNode) {
-            ComputeTriangleAdjacency();
-            ComputeRoomBorder();
-            return 1;
-        }
+    delete[] lineBuf;
+    lineBuf = 0;
+    delete[] walkableMap;
+    walkableMap = 0;
+    delete[] exteriorMap;
+    exteriorMap = 0;
+    delete[] faceVerts;
+    faceVerts = 0;
+    if (sawAABBNode == 0) {
         LoadDefaultMesh();
-        return 1;
+    } else {
+        ComputeTriangleAdjacency();
+        ComputeRoomBorder();
+    }
+    return 1;
 }
 
 // Builds this room's border data from scratch; binary meshes take the same data from the BWM
@@ -1262,10 +1212,9 @@ void CSWRoomSurfaceMesh::ComputeRoomBorder()
             j++;
             K2_ASSUME(j < nExterior);
         }
-        CSWRoomSurfaceExternalEdge* record = edgePtrs.m_pArray[j];
-        border.Add(record);
+        border.Add(edgePtrs.m_pArray[j]);
         indices[j] = -1;
-        int curEdge = record->edge;
+        int curEdge = edgePtrs.m_pArray[j]->edge;
         consumed++;
         int ringStartVertex = m_paTriVertIndices[curEdge];
 
@@ -1275,14 +1224,10 @@ void CSWRoomSurfaceMesh::ComputeRoomBorder()
             int endVertex = m_paTriVertIndices[curEdge + delta];
             int delta2;
             for (j = 0; j < nExterior; j++) {
-                if (indices[j] == -1)
-                    continue;
-                CSWRoomSurfaceExternalEdge* cand = edgePtrs.m_pArray[j];
-                if (endVertex != m_paTriVertIndices[cand->edge])
-                    continue;
-                border.Add(cand);
+                if (indices[j] != -1 && endVertex == m_paTriVertIndices[edgePtrs.m_pArray[j]->edge]) {
+                border.Add(edgePtrs.m_pArray[j]);
+                curEdge = edgePtrs.m_pArray[j]->edge;
                 indices[j] = -1;
-                curEdge = cand->edge;
                 consumed++;
                 delta2 = (curEdge % 3 == 2) ? -2 : 1;
                 if (ringStartVertex == m_paTriVertIndices[curEdge + delta2]) {
@@ -1290,6 +1235,7 @@ void CSWRoomSurfaceMesh::ComputeRoomBorder()
                     m_aBorderEnds.Add(consumed);
                 }
                 break;
+                }
             }
 #ifdef K2_FIX_ENGINE_BUGS
             // A ring with no continuation (a malformed walkmesh) ends where its chain stops.
@@ -1453,66 +1399,66 @@ int CSWRoomSurfaceMesh::WeldEdgeVertices(CSWRoomSurfaceMesh* pOther, float toler
 int CSWRoomSurfaceMesh::SetRoomAdjacency(CSWRoomSurfaceMesh* pOther, int myRoomId,
                                          int otherRoomId, const Vector& min, const Vector& max)
 {
+    int i;
     K2_UNUSED(min); K2_UNUSED(max);
+    int nPerimeter = 0;
     if (m_bBinaryBacked)
         return 0;
 
-    Vector v1, v1next, v2, v2next;
-    Vector v1wrap, v2wrap;
-    int linkCount = 0;
-    int border = 0;
-    Vector firstA = {0.0f, 0.0f, 0.0f};
-    int i;
+    int nAdjacent = 0;
+    Vector vFirst;
+    Vector vSecond;
+    Vector vOtherFirst;
+    Vector vOtherSecond;
+    Vector vPerimeterStart;
+
     for (i = 0; i < m_aEdgeAdjacency.Num(); i++)
     {
-        GetEdgeVertices(i, v1, v1next);
+        GetEdgeVertices(i, vFirst, vSecond);
         if (i == 0)
-            firstA = v1;
-        v1wrap = v1next;
-        if (i == m_aBorderEnds[border] - 1)
+            vPerimeterStart = vFirst;
+        if (i == m_aBorderEnds[nPerimeter] - 1)
         {
-            v1wrap = firstA;
-            firstA = v1next;
-            border++;
+            nPerimeter++;
+            Vector vTemp = vSecond;
+            vSecond = vPerimeterStart;
+            vPerimeterStart = vTemp;
         }
-        if (pOther->m_aEdgeAdjacency.m_count < 1)
-            continue;
 
-        int otherBorder = 0;
-        Vector firstB = {0.0f, 0.0f, 0.0f};
-        for (int j = 0; j < pOther->m_aEdgeAdjacency.Num(); j++)
+        Vector vOtherPerimeterStart;
+        int nOtherPerimeter = 0;
+        int j;
+        for (j = 0; j < pOther->m_aEdgeAdjacency.Num(); j++)
         {
-            pOther->GetEdgeVertices(j, v2, v2next);
+            pOther->GetEdgeVertices(j, vOtherFirst, vOtherSecond);
             if (j == 0)
-                firstB = v2;
-            v2wrap = v2next;
-            if (j == pOther->m_aBorderEnds[otherBorder] - 1)
+                vOtherPerimeterStart = vOtherFirst;
+            if (j == pOther->m_aBorderEnds[nOtherPerimeter] - 1)
             {
-                v2wrap = firstB;
-                firstB = v2next;
-                otherBorder++;
+                nOtherPerimeter++;
+                Vector vTemp = vOtherSecond;
+                vOtherSecond = vOtherPerimeterStart;
+                vOtherPerimeterStart = vTemp;
             }
 
-            float dx = v1.x - v2wrap.x;
-            float dy = v1.y - v2wrap.y;
-            float dz = v1.z - v2wrap.z;
-            float dist1sq = dx * dx + dy * dy + dz * dz;
-            if (!(dist1sq < 0.01))
-                continue;
+            float fDeltaX = vFirst.x - vOtherSecond.x;
+            float fDeltaY = vFirst.y - vOtherSecond.y;
+            float fDeltaZ = vFirst.z - vOtherSecond.z;
+            float fOtherDeltaX = vSecond.x - vOtherFirst.x;
+            float fOtherDeltaY = vSecond.y - vOtherFirst.y;
+            float fOtherDeltaZ = vSecond.z - vOtherFirst.z;
 
-            float dy2 = v1wrap.y - v2.y;
-            float dx2 = v1wrap.x - v2.x;
-            float dz2 = v1wrap.z - v2.z;
-            float dist2sq = dx2 * dx2 + dy2 * dy2 + dz2 * dz2;
-            if (!(dist2sq < 0.01))
-                continue;
-
-            m_aEdgeAdjacency[i].room = otherRoomId;
-            pOther->m_aEdgeAdjacency[j].room = myRoomId;
-            linkCount++;
+            if (fDeltaX * fDeltaX + fDeltaY * fDeltaY + fDeltaZ * fDeltaZ < 0.01 &&
+                fOtherDeltaX * fOtherDeltaX + fOtherDeltaY * fOtherDeltaY + fOtherDeltaZ * fOtherDeltaZ < 0.01)
+            {
+                m_aEdgeAdjacency[i].room = otherRoomId;
+                pOther->m_aEdgeAdjacency[j].room = myRoomId;
+                nAdjacent++;
+            }
         }
     }
-    return linkCount;
+
+    return nAdjacent;
 }
 
 // Ray-casts from a toward b in 2D and counts the boundary-polygon crossings, which m_aBorderEnds
@@ -1522,103 +1468,140 @@ int CSWRoomSurfaceMesh::SetRoomAdjacency(CSWRoomSurfaceMesh* pOther, int myRoomI
 // carried prevC side state.
 int CSWRoomSurfaceMesh::IsPointInPolygon(const Vector& a, const Vector& b, int& outEdge)
 {
+#if KOTOR1
     int count = 0;
     m_aCrossingPoints.m_count = 0;
     m_aCrossingEdges.m_count = 0;
-
     Vector dir = normalize(Vector(b.x - a.x, b.y - a.y, 0.0f));
+    Vector normal(-dir.y, dir.x, 0.0f);
+    float dotA = dot(a, dir);
+    float ca = dot(normal, a);
+    int bSetOut = 0;
+    float prevC = ca;
+    int start = 0;
+    for (int k = 0; k < m_aBorderEnds.m_count; k++) {
+        int end = m_aBorderEnds[k];
+        for (int e = start; e < end; e++) {
+            Vector vp = m_paVertices.Get(m_paTriVertIndices.Get(m_aEdgeAdjacency[(e - 1 < start) ? end - 1 : e - 1].edge));
+            Vector v0 = m_paVertices.Get(m_paTriVertIndices.Get(m_aEdgeAdjacency[e].edge));
+            int next = (e + 1 == end) ? start : e + 1;
+            Vector v1 = m_paVertices.Get(m_paTriVertIndices.Get(m_aEdgeAdjacency[next].edge));
+            float proj0 = dot(v0, dir);
+            float c0 = dot(normal, v0);
+            float c1 = dot(normal, v1);
 
-    if (m_aBorderEnds.m_count > 0) {
-        float dotA;
-        float ca;
-        float negDirY;
-        negDirY = -dir.y;
-        dotA = dir.x * a.x + dir.y * a.y + dir.z * a.z;
-        ca = dir.x * a.y - dir.y * a.x + 0.0f * a.z;
+            if ((c0 < ca && ca < c1) || (c1 < ca && ca < c0)) {
+                float t = (ca - c1) / (c0 - c1);
+                Vector hit = t * v0 + (1.0f - t) * v1;
+                if (dotA <= dot(hit, dir)) {
+                    AddCrossing(a, dir, hit, count, e);
+                    if (!bSetOut) {
+                        outEdge = e;
+                        bSetOut = 1;
+                    }
+                }
+            }
 
-        int bSetOut = 0;
-        float prevC = ca;
-        int start = 0;
-        for (int k = 0; k < m_aBorderEnds.m_count; k++) {
-            int end = m_aBorderEnds[k];
-            for (int e = start; e < end; e++) {
-                int prev = (e > start) ? e : end;
-                int next = (e + 1 == end) ? start : e + 1;
-
-#if KOTOR1
-                Vector vp = m_paVertices.Get(m_paTriVertIndices[m_aEdgeAdjacency[prev - 1].edge]);
-                Vector v0 = m_paVertices.Get(m_paTriVertIndices[m_aEdgeAdjacency[e].edge]);
-                Vector v1 = m_paVertices.Get(m_paTriVertIndices[m_aEdgeAdjacency[next].edge]);
-#else
-                const Vector& v0 = m_paVertices[m_paTriVertIndices[m_aEdgeAdjacency[e].edge]];
-                const Vector& v1 = m_paVertices[m_paTriVertIndices[m_aEdgeAdjacency[next].edge]];
-                const Vector& vp = m_paVertices[m_paTriVertIndices[m_aEdgeAdjacency[prev - 1].edge]];
-#endif
-
-                float c0 = v0.x * negDirY + v0.y * dir.x + v0.z * 0.0f;
-                float c1 = v1.x * negDirY + v1.y * dir.x + v1.z * 0.0f;
-                float proj0 = dir.x * v0.x + dir.y * v0.y + dir.z * v0.z;
-
-                if ((ca < c1 && c0 < ca) || (ca < c0 && c1 < ca)) {
-                    float t = (ca - c1) / (c0 - c1);
-                    float hx = v0.x * t;
-                    float hy = v0.y * t;
-                    float hz = v0.z * t;
-                    Vector hit = {hx + v1.x * (1.0f - t),
-                                  hy + v1.y * (1.0f - t),
-                                  hz + v1.z * (1.0f - t)};
-                    float proj = dir.x * hit.x + dir.y * hit.y + dir.z * hit.z;
-                    if (dotA <= proj) {
-                        AddCrossing(a, dir, hit, count, e);
+            if (c0 == ca && proj0 >= dotA) {
+                float cp = dot(normal, vp);
+                if (cp != c0 || c0 != c1) {
+                    if (prevC == ca) {
+                        prevC = (cp != ca) ? cp : prevC;
+                    } else {
+                        int bSameSide = (prevC < ca && c1 < ca) || (prevC > ca && c1 > ca);
+                        prevC = ca;
+                        if (!bSameSide) {
+                            continue;
+                        }
+                    }
+                    AddCrossing(a, dir, v0, count, e);
+                    if (!bSetOut) {
+                        outEdge = e;
+                        bSetOut = 1;
+                    }
+                    if (proj0 != dotA &&
+                        ((cp < ca && c1 < ca) || (cp > ca && c1 > ca))) {
+                        AddCrossing(a, dir, v0, count, e);
                         if (!bSetOut) {
                             outEdge = e;
                             bSetOut = 1;
                         }
                     }
                 }
+            }
+        }
+        start = end;
+    }
+    if (count > 1)
+        outEdge = m_aCrossingEdges[0];
+    return count;
+#else
+    int count = 0;
+    m_aCrossingPoints.m_count = 0;
+    m_aCrossingEdges.m_count = 0;
+    Vector dir = normalize(Vector(b.x - a.x, b.y - a.y, 0.0f));
+    Vector normal(-dir.y, dir.x, 0.0f);
+    float dotA = dot(a, dir);
+    float ca = dot(normal, a);
+    int bSetOut = 0;
+    float prevC = ca;
+    int start = 0;
+    for (int k = 0; k < m_aBorderEnds.m_count; k++) {
+        int end = m_aBorderEnds[k];
+        for (int e = start; e < end; e++) {
+            const Vector& vp = m_paVertices[m_paTriVertIndices[m_aEdgeAdjacency[(e - 1 < start) ? end - 1 : e - 1].edge]];
+            const Vector& v0 = m_paVertices[m_paTriVertIndices[m_aEdgeAdjacency[e].edge]];
+            int next = (e + 1 == end) ? start : e + 1;
+            const Vector& v1 = m_paVertices[m_paTriVertIndices[m_aEdgeAdjacency[next].edge]];
+            float proj0 = dot(v0, dir);
+            float c0 = dot(normal, v0);
+            float c1 = dot(normal, v1);
 
-                if (c0 == ca) {
-                    if (proj0 >= dotA) {
-                        float cp = vp.x * negDirY + vp.y * dir.x + vp.z * 0.0f;
-                        if (c0 != c1 || c0 != cp) {
-                            if (prevC == ca) {
-                                c0 = (cp != ca) ? cp : prevC;
-                            } else if (prevC < ca) {
-                                c0 = ca;
-                                if (!(c1 < ca)) {
-                                    prevC = c0;
-                                    continue;
-                                }
-                            } else if (prevC > ca) {
-                                c0 = ca;
-                                if (!(ca < c1)) {
-                                    prevC = c0;
-                                    continue;
-                                }
-                            } else {
-                                prevC = ca;
-                                continue;
-                            }
-                            AddCrossing(a, dir, v0, count, e);
-                            if (!bSetOut) {
-                                outEdge = e;
-                                bSetOut = 1;
-                            }
-                            if (proj0 != dotA &&
-                                ((c1 < ca && cp < ca) || (ca < c1 && cp > ca))) {
-                                AddCrossing(a, dir, v0, count, e);
-                            }
-                            prevC = c0;
+            if ((c0 < ca && ca < c1) || (c1 < ca && ca < c0)) {
+                float t = (ca - c1) / (c0 - c1);
+                Vector hit = t * v0 + (1.0f - t) * v1;
+                if (dotA <= dot(hit, dir)) {
+                    AddCrossing(a, dir, hit, count, e);
+                    if (!bSetOut) {
+                        outEdge = e;
+                        bSetOut = 1;
+                    }
+                }
+            }
+
+            if (c0 == ca && proj0 >= dotA) {
+                float cp = dot(normal, vp);
+                if (cp != c0 || c0 != c1) {
+                    if (prevC == ca) {
+                        prevC = (cp != ca) ? cp : prevC;
+                    } else {
+                        int bSameSide = (prevC < ca && c1 < ca) || (prevC > ca && c1 > ca);
+                        prevC = ca;
+                        if (!bSameSide)
+                            continue;
+                    }
+                    AddCrossing(a, dir, v0, count, e);
+                    if (!bSetOut) {
+                        outEdge = e;
+                        bSetOut = 1;
+                    }
+                    if (proj0 != dotA &&
+                        ((cp < ca && c1 < ca) || (cp > ca && c1 > ca))) {
+                        AddCrossing(a, dir, v0, count, e);
+                        if (!bSetOut) {
+                            outEdge = e;
+                            bSetOut = 1;
                         }
                     }
                 }
             }
-            start = end;
         }
-        if (count > 1)
-            outEdge = m_aCrossingEdges[0];
+        start = end;
     }
+    if (count > 1)
+        outEdge = m_aCrossingEdges[0];
     return count;
+#endif
 }
 
 // Inserts the point into the direction-projection-sorted m_aCrossingPoints, with its edge at the

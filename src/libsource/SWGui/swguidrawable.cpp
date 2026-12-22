@@ -74,7 +74,7 @@ CSWGuiTextParams::CSWGuiTextParams(uint64_t nStrRef, const CResRef& resRefFont,
     SetStrRef(nStrRef);
     SetBaseFont(resRefFont);
     m_defaultColor = color;
-    m_color = color;
+    m_color = m_defaultColor;
     m_fAlpha = fAlpha;
     m_nAlignment = nAlignment;
     bHilight = false;
@@ -103,7 +103,7 @@ CSWGuiTextParams::CSWGuiTextParams(const CSWGuiTextParams& other)
     m_nStrRef = other.m_nStrRef;
     __strcpy_chk(m_szBaseFont, other.m_szBaseFont, sizeof(m_szBaseFont));
     m_defaultColor = other.m_color;
-    m_color = other.m_color;
+    m_color = m_defaultColor;
     m_nAlignment = other.m_nAlignment;
     m_fAlpha = other.m_fAlpha;
     bHilight = other.bHilight;
@@ -115,7 +115,7 @@ CSWGuiTextParams& CSWGuiTextParams::operator=(const CSWGuiTextParams& other)
     m_nStrRef = other.m_nStrRef;
     __strcpy_chk(m_szBaseFont, other.m_szBaseFont, sizeof(m_szBaseFont));
     m_defaultColor = other.m_color;
-    m_color = other.m_color;
+    m_color = m_defaultColor;
     m_nAlignment = other.m_nAlignment;
     m_fAlpha = other.m_fAlpha;
     bHilight = other.bHilight;
@@ -440,22 +440,19 @@ void CSWGuiEditText::RemoveLastChar()
 void CSWGuiEditText::AddNewChar(char* sChar)
 {
     CExoString sCaret;
-#if KOTOR1  // K1's GetLength is out of line, so the limit is read again after it
-    if (m_nMaxLength != -1 && m_sText.GetLength() >= m_nMaxLength)
-        return;
-#else
-    int nLimit = m_nMaxLength;
-    if ((nLimit & 0xffff) != 0xffff &&
-        m_sText.GetLength() >= static_cast<short>(nLimit))
-        return;
-#endif
-    m_sText = m_sText + CExoString(sChar);
-    if (!m_bCaretVisible)
-        m_params.SetText(m_sText);
-    else
+
+    if (m_nMaxLength == -1 || m_sText.GetLength() < m_nMaxLength)
     {
-        sCaret.Format(const_cast<char*>("%s_"), m_sText.CStr());
-        m_params.SetText(sCaret);
+        m_sText = m_sText + CExoString(sChar);
+        if (m_bCaretVisible)
+        {
+            sCaret.Format(const_cast<char*>("%s_"), m_sText.CStr());
+            m_params.SetText(sCaret);
+        }
+        else
+        {
+            m_params.SetText(m_sText);
+        }
     }
 }
 
@@ -494,16 +491,11 @@ CSWGuiBorderParams::CSWGuiBorderParams(const CResRef& resRefCorner, const CResRe
     m_edgeImage = resRefEdge;
     m_fillImage = resRefFill;
 
-    m_nBorderDim = nBorderDim;
     m_flags.nFillStyle = nFillStyle;
+    m_nBorderDim = nBorderDim;
     m_fAlpha = fAlpha;
     m_flags.bPulseA = 0;
-    float fR = color.x;
-    float fG = color.y;
-    float fB = color.z;
-    m_color.z = fB;
-    m_color.x = fR;
-    m_color.y = fG;
+    m_color = color;
     m_flags.bPulseB = 0;
 
     m_pBorder = 0;
@@ -521,17 +513,12 @@ CSWGuiBorderParams::CSWGuiBorderParams(const CResRef& resRefCorner, const CResRe
     m_edgeImage = resRefEdge;
     m_fillImage = resRefFill;
 
-    m_nBorderDim = nBorderDim;
     m_flags.nFillStyle = nFillStyle;
     m_flags.nFlipStyle = nFlipStyle;
+    m_nBorderDim = nBorderDim;
     m_fAlpha = fAlpha;
     m_flags.bPulseA = 0;
-    float fR = color.x;
-    float fG = color.y;
-    float fB = color.z;
-    m_color.x = fR;
-    m_color.z = fB;
-    m_color.y = fG;
+    m_color = color;
     m_flags.bPulseB = 0;
     m_flags.bPulseC = 0;
 
@@ -699,9 +686,15 @@ void CSWGuiBorderParams::SetPulsingAlpha(int a, int b, int c)
 
 CSWGuiExtent CSWGuiBorder::GetInnerExtent()
 {
+#if KOTOR1
+    int nTile;
+    int nInsetH;
+    int nInsetW;
+#else
     int nInsetW;
     int nInsetH;
     int nTile;
+#endif
     if (m_params.GetBorderDim() != 0) {
         nInsetW = nInsetH = nTile = m_params.GetBorderDim();
     } else if (m_pCornerImage != 0 && m_pEdgeImage != 0 && m_extent.h != 0 && m_extent.w != 0) {
@@ -716,21 +709,22 @@ CSWGuiExtent CSWGuiBorder::GetInnerExtent()
     CSWGuiExtent inner;
     int nInnerW = m_extent.w - nInsetW * 2;
     int nTilesW = nTile ? nInnerW / nTile : 0;
-    if (nInnerW < 1 || (nTilesW == 0 && nTile / 2 > nInnerW)) {
+    if (nInnerW > 0 && (nTilesW != 0 || nTile / 2 <= nInnerW)) {
+        inner.x = m_extent.x + nInsetW;
+        inner.w = m_extent.w - 2 * nInsetW < 0 ? 0 : m_extent.w - 2 * nInsetW;
+    } else {
         inner.x = m_extent.x + m_extent.w / 2;
         inner.w = 0;
-    } else {
-        inner.x = m_extent.x + nInsetW;
-        inner.w = nInnerW;
     }
 
     int nInnerH = m_extent.h - nInsetH * 2;
     int nTilesH = nTile ? nInnerH / nTile : 0;
-    if (nInnerH < 1 || (nTile / 2 > nInnerH && nTilesH == 0)) {
-        inner.y = m_extent.y + m_extent.h / 2;
-    } else {
+    if (nInnerH > 0 && (nTilesH != 0 || nTile / 2 <= nInnerH)) {
         inner.y = m_extent.y + nInsetH;
-        inner.h = nInnerH;
+        inner.h = m_extent.h - 2 * nInsetH < 0 ? 0 : m_extent.h - 2 * nInsetH;
+    } else {
+        inner.y = m_extent.y + m_extent.h / 2;
+        inner.h = 0;
     }
 
     int nPadX = m_params.m_nInnerOffset;
@@ -786,8 +780,7 @@ void CSWGuiBorder::Load(CResGFF* pGFF, CResStruct& rStruct, const CExoString& sF
     m_params.m_nInnerOffsetY = pGFF->ReadFieldINT(&subStruct, const_cast<char*>("INNEROFFSETY"), bSuccess, 0);
 #endif
 
-    Vector vColor = pGFF->ReadFieldVector(&subStruct, const_cast<char*>("COLOR"), bSuccess, Vector(1.0f, 1.0f, 1.0f));
-    m_params.m_color = vColor;
+    m_params.m_color = pGFF->ReadFieldVector(&subStruct, const_cast<char*>("COLOR"), bSuccess, Vector(1.0f, 1.0f, 1.0f));
 
     unsigned char nPulsing = pGFF->ReadFieldBYTE(&subStruct, const_cast<char*>("PULSING"), bSuccess, 0);
     m_params.SetPulsingAlpha(nPulsing != 0, nPulsing & 1, (nPulsing >> 1) & 1);
@@ -891,17 +884,18 @@ void CSWGuiBorder::FillCenter(int nHeight, int nWidth, int nX, int nY, float fAl
 
 void CSWGuiBorder::Draw(float fAlpha)
 {
-    int nFillX;
-    int nRightW;
     K2_UNUSED(fAlpha);
-    if (m_extent.w == 0)
-        return;
-    if (m_extent.h == 0)
+    if (m_extent.w == 0 || m_extent.h == 0)
         return;
 
     // bPulseA gates both overrides: bPulseB drives the image stamps, bPulseC the fill helpers.
+#if KOTOR1  // the two images set these up in opposite orders
     float fAlphaImg = m_params.m_fAlpha;
     float fAlphaFill = m_params.m_fAlpha;
+#else
+    float fAlphaFill = m_params.m_fAlpha;
+    float fAlphaImg = m_params.m_fAlpha;
+#endif
     if (m_params.m_flags.bPulseA) {
         if (m_params.m_flags.bPulseB)
             fAlphaImg = CSWGuiDrawable::m_fPulsingAlpha;
@@ -909,159 +903,128 @@ void CSWGuiBorder::Draw(float fAlpha)
             fAlphaFill = CSWGuiDrawable::m_fPulsingAlpha;
     }
 
-    int nInsetW = 0;
-    int nInsetH = 0;
-    int nTile = 0;
-    int nTileHeight = 0;
-    nRightW = 0;
-    int nBotH = 0;
-    int nRightX = 0;
-    int nBotY = 0;
     int nX = m_extent.x;
     int nY = m_extent.y;
+    int nRightWidth = 0;
+    int nCornerWidth = 0;
+    int nBottomHeight = 0;
+    int nCornerHeight = 0;
 
     if (m_pCornerImage != 0) {
-        if (m_params.m_nBorderDim != 0) {
-            nInsetW = nInsetH = nTile = nTileHeight = m_params.m_nBorderDim;
-        } else if (m_params.GetBorderDim() != 0) {
-            nInsetW = nInsetH = nTile = nTileHeight = m_params.GetBorderDim();
-        } else {
-            nInsetW = m_pCornerImage->GetImageWidth();
-            nInsetH = m_pCornerImage->GetImageHeight();
+        int nImageCornerWidth;
+        int nImageCornerHeight;
+        int nEdgeWidth;
+        int nEdgeHeight;
+        if (m_params.GetBorderDim() == 0) {
+            nImageCornerWidth = m_pCornerImage->GetImageWidth();
+            nImageCornerHeight = m_pCornerImage->GetImageHeight();
             if (m_pEdgeImage != 0) {
-                nTile = m_pEdgeImage->GetImageWidth();
-                nTileHeight = m_pEdgeImage->GetImageHeight();
+                nEdgeWidth = m_pEdgeImage->GetImageWidth();
+                nEdgeHeight = m_pEdgeImage->GetImageHeight();
             } else {
-                nTile = nInsetW;
-                nTileHeight = nInsetH;
+                nEdgeWidth = nImageCornerWidth;
+                nEdgeHeight = nImageCornerHeight;
             }
+        } else {
+            nImageCornerHeight = nImageCornerWidth = nEdgeHeight = nEdgeWidth = m_params.GetBorderDim();
         }
 
-        int nInnerW = m_extent.w - nInsetW * 2;
-        int nCols = 0;
-        int nUsedW = 0;
-        if (nInnerW >= 1) {
-            nCols = nTile != 0 ? nInnerW / nTile : 0;
-            if (nCols != 0)
-                nUsedW = nCols * nTile;
-            else if (nInnerW >= nTile / 2) {
-                nCols = 1;
-                nUsedW = nTile;
-            }
+        int nWidth = m_extent.w - 2 * nImageCornerWidth;
+        int nColumns = 0;
+        if (nWidth > 0) {
+            nColumns = nEdgeWidth != 0 ? nWidth / nEdgeWidth : 0;
+            if (nColumns == 0 && nEdgeWidth / 2 <= nWidth)
+                nColumns = 1;
+            nWidth -= nEdgeWidth * nColumns;
         }
-        int nSlackW = nInnerW;
-        int bHasW = 0;
-        int nColExtra = 0;
-        if (nCols != 0) {
-            nSlackW = nInnerW - nUsedW;
-            nColExtra = nSlackW / nCols;
-            bHasW = 1;
-        }
+        int nWidthExtra = nColumns != 0 ? nWidth / nColumns : 0;
+        nWidth -= nColumns * nWidthExtra;
 
-        int nInnerH = m_extent.h - nInsetH * 2;
+        int nHeight = m_extent.h - 2 * nImageCornerHeight;
         int nRows = 0;
-        int nUsedH = 0;
-        if (nInnerH >= 1) {
-            nRows = nTile != 0 ? nInnerH / nTile : 0;
-            if (nRows != 0)
-                nUsedH = nRows * nTileHeight;
-            else if (nInnerH >= nTile / 2) {
+        if (nHeight > 0) {
+            nRows = nEdgeWidth != 0 ? nHeight / nEdgeWidth : 0;
+            if (nRows == 0 && nEdgeWidth / 2 <= nHeight)
                 nRows = 1;
-                nUsedH = nTileHeight;
-            }
+            nHeight -= nEdgeHeight * nRows;
         }
-        int nSlackH = nInnerH;
-        int nRowExtra = 0;
-        int bHasH = 0;
-        if (nRows != 0) {
-            nSlackH = nInnerH - nUsedH;
-            nRowExtra = nSlackH / nRows;
-            bHasH = 1;
-        }
+        int nHeightExtra = nRows != 0 ? nHeight / nRows : 0;
+        nHeight -= nRows * nHeightExtra;
 
+        bool bColumns = nColumns != 0;
+        bool bRows = nRows != 0;
         // A centred axis gives its extent to the two corner stamps, so the second absorbs the
         // odd pixel.
-        if (nRows != 0) {
-            nSlackH = nInnerH - nUsedH;
-            nRowExtra = nSlackH / nRows;
-            // The two arms stay separate rather than sharing a trailing if.
-            if (bHasW != 0) {
-                nX = nInsetW + nX;
-                nY = nInsetH + nY;
-            } else {
-                nY = nInsetH + nY;
-                nInsetW = m_extent.w / 2;
-            }
-            bHasH = 1;
+        if (bColumns && bRows) {
+            nX += nImageCornerWidth;
+            nY += nImageCornerHeight;
+            nCornerHeight = nImageCornerHeight;
+            nCornerWidth = nImageCornerWidth;
+        } else if (bColumns) {
+            nX += nImageCornerWidth;
+            nCornerHeight = m_extent.h / 2;
+            nCornerWidth = nImageCornerWidth;
+        } else if (bRows) {
+            nY += nImageCornerHeight;
+            nCornerHeight = nImageCornerHeight;
+            nCornerWidth = m_extent.w / 2;
         } else {
-            if (bHasW != 0) {
-                nX = nInsetW + nX;
-                nInsetH = m_extent.h / 2;
-            } else {
-                nInsetH = m_extent.h / 2;
-                nInsetW = m_extent.w / 2;
-            }
+            nCornerHeight = m_extent.h / 2;
+            nCornerWidth = m_extent.w / 2;
         }
 
-        // The odd pixel is subtracted separately from the inset width.
-        int nExtraW = bHasW != 0 ? 0 : (m_extent.w & 1);
-        nRightW = nInsetW + nExtraW;
-        nRightX = m_extent.x + m_extent.w - nInsetW - nExtraW;
-        int nExtraH = m_extent.h & (bHasH ^ 1);
-        nBotH = nInsetH + nExtraH;
-        nBotY = m_extent.y + m_extent.h - nInsetH - nExtraH;
+        int nRight = m_extent.w + m_extent.x - nCornerWidth;
+        int nBottom = m_extent.y + m_extent.h - nCornerHeight;
+        if (!bRows && m_extent.h % 2 != 0)
+            --nBottom;
+        if (!bColumns && m_extent.w % 2 != 0)
+            --nRight;
+        nBottomHeight = m_extent.y + m_extent.h - nBottom;
+        nRightWidth = m_extent.w + m_extent.x - nRight;
 
-        // The fifth argument is the corner turn order, 0, 4, 0, 8 for the four stamps, so only the
-        // bottom-right one needs an explicit half turn.
-        m_pCornerImage->DrawBuffered(m_extent.x, m_extent.y, nInsetW, nInsetH, 0, 0.0f,
+        m_pCornerImage->DrawBuffered(m_extent.x, m_extent.y, nCornerWidth, nCornerHeight, 0, 0.0f,
                                      m_params.m_color, fAlphaImg);
-#if KOTOR1  // K1 turns the corner stamps (0, 90, 180, 270); K2 flips two of them (4, 8)
-        m_pCornerImage->DrawBuffered(m_extent.x, nBotY, nInsetW, nBotH, 0, 90.0f,
+#if KOTOR1  // K1 turns the corner stamp; K2 mirrors it
+        m_pCornerImage->DrawBuffered(m_extent.x, nBottom, nCornerWidth, nBottomHeight, 0, 90.0f,
                                      m_params.m_color, fAlphaImg);
 #else
-        m_pCornerImage->DrawBuffered(m_extent.x, nBotY, nInsetW, nBotH, 4, 0.0f,
+        m_pCornerImage->DrawBuffered(m_extent.x, nBottom, nCornerWidth, nBottomHeight, 4, 0.0f,
                                      m_params.m_color, fAlphaImg);
 #endif
-        m_pCornerImage->DrawBuffered(nRightX, nBotY, nRightW, nBotH, 0, 180.0f,
+        m_pCornerImage->DrawBuffered(nRight, nBottom, nRightWidth, nBottomHeight, 0, 180.0f,
                                      m_params.m_color, fAlphaImg);
 #if KOTOR1
-        m_pCornerImage->DrawBuffered(nRightX, m_extent.y, nRightW, nInsetH, 0, 270.0f,
+        m_pCornerImage->DrawBuffered(nRight, m_extent.y, nRightWidth, nCornerHeight, 0, 270.0f,
                                      m_params.m_color, fAlphaImg);
 #else
-        m_pCornerImage->DrawBuffered(nRightX, m_extent.y, nRightW, nInsetH, 8, 0.0f,
+        m_pCornerImage->DrawBuffered(nRight, m_extent.y, nRightWidth, nCornerHeight, 8, 0.0f,
                                      m_params.m_color, fAlphaImg);
 #endif
 
         if (m_pEdgeImage != 0) {
-            int nRemainderW = nSlackW - nColExtra * nCols;
-            int nTileWidth = nColExtra + nTile;
-            int i;
-            for (i = nCols; i > 0; i--) {
-                int nThisW = nTileWidth;
-                if (nRemainderW != 0) {
-                    nThisW++;
-                    nRemainderW--;
+            for (int nColumn = 0; nColumn < nColumns; ++nColumn) {
+                int nTileWidth = nEdgeWidth + nWidthExtra;
+                if (nWidth != 0) {
+                    ++nTileWidth;
+                    --nWidth;
                 }
-                m_pEdgeImage->DrawBuffered(nX, m_extent.y, nThisW, nInsetH, 0, 0.0f,
+                m_pEdgeImage->DrawBuffered(nX, m_extent.y, nTileWidth, nCornerHeight, 0, 0.0f,
                                            m_params.m_color, fAlphaImg);
-                m_pEdgeImage->DrawBuffered(nX, nBotY, nThisW, nBotH, 0, 180.0f,
+                m_pEdgeImage->DrawBuffered(nX, nBottom, nTileWidth, nBottomHeight, 0, 180.0f,
                                            m_params.m_color, fAlphaImg);
-                nX += nThisW;
+                nX += nTileWidth;
             }
-
-            int nRemainderH = nSlackH - nRowExtra * nRows;
-            int nRowHeight = nRowExtra + nTile;
-            for (int i = 0; i < nRows; i++) {
-                int nThisH = nRowHeight;
-                if (nRemainderH != 0) {
-                    nThisH++;
-                    nRemainderH--;
+            for (int nRow = 0; nRow < nRows; ++nRow) {
+                int nTileHeight = nEdgeWidth + nHeightExtra;
+                if (nHeight != 0) {
+                    ++nTileHeight;
+                    --nHeight;
                 }
-                m_pEdgeImage->DrawBuffered(m_extent.x, nY, nInsetW, nThisH, 0, 90.0f,
+                m_pEdgeImage->DrawBuffered(m_extent.x, nY, nCornerWidth, nTileHeight, 0, 90.0f,
                                            m_params.m_color, fAlphaImg);
-                m_pEdgeImage->DrawBuffered(nRightX, nY, nRightW, nThisH, 0, 270.0f,
+                m_pEdgeImage->DrawBuffered(nRight, nY, nRightWidth, nTileHeight, 0, 270.0f,
                                            m_params.m_color, fAlphaImg);
-                nY += nThisH;
+                nY += nTileHeight;
             }
         }
     }
@@ -1069,42 +1032,40 @@ void CSWGuiBorder::Draw(float fAlpha)
     CAurGUIImage::FlushBuffer(CAurGUIImage::cm_fAlpha);
 
     if (m_pFillImage != 0) {
-        // Case 2 overwrites these with the inner rect and falls through into case 3's single
-        // draw call, so there is one call site and not two.
-        nFillX = m_extent.x;
+#if !KOTOR1
         int nFillY = m_extent.y;
-        int nW = m_extent.w;
-        int nH = m_extent.h;
-        int nInsetX = nFillX + nInsetW;
-        int nInsetY = nFillY + nInsetH;
-        int nInsetWidth = nW - nInsetW - nRightW;
-        int nInsetHeight = nH - nInsetH - nBotH;
+        int nFillX = m_extent.x;
+        int nFillW = m_extent.w;
+        int nFillH = m_extent.h;
+#endif
+        int nHeight = m_extent.h - nCornerHeight - nBottomHeight;
+        int nWidth = m_extent.w - nCornerWidth - nRightWidth;
+        int nLeft = nCornerWidth + m_extent.x;
+        int nTop = m_extent.y + nCornerHeight;
 
         switch (m_params.m_flags.nFillStyle) {
         case 0:
-            FillTile(nInsetHeight, nInsetWidth, nInsetX, nInsetY, fAlphaFill,
-                     m_params.m_color);
+            FillTile(nHeight, nWidth, nLeft, nTop, fAlphaFill, m_params.m_color);
             break;
         case 1:
-            FillCenter(nInsetHeight, nInsetWidth, nInsetX, nInsetY, fAlphaFill,
-                       m_params.m_color);
+            FillCenter(nHeight, nWidth, nLeft, nTop, fAlphaFill, m_params.m_color);
             break;
 #if KOTOR1
         // K1: only the stretched copy over the inner rect; no raw-extent case.
         case 2:
-            m_pFillImage->Draw(nInsetX, nInsetY, nInsetWidth, nInsetHeight, 0,
+            m_pFillImage->Draw(nLeft, nTop, nWidth, nHeight, 0,
                                m_params.m_fRotate, m_params.m_color, fAlphaFill);
             break;
 #else
         case 2:
-            nFillX = nInsetX;
-            nFillY = nInsetY;
-            nW = nInsetWidth;
-            nH = nInsetHeight;
+            nFillX = nLeft;
+            nFillY = nTop;
+            nFillW = nWidth;
+            nFillH = nHeight;
             // falls through into case 3
         case 3:
-            // Over the raw extent, ignoring the insets.
-            m_pFillImage->Draw(nFillX, nFillY, nW, nH, m_params.m_flags.nFlipStyle,
+            // Case 3 covers the raw extent, ignoring the insets.
+            m_pFillImage->Draw(nFillX, nFillY, nFillW, nFillH, m_params.m_flags.nFlipStyle,
                                m_params.m_fRotate, m_params.m_color, fAlphaFill);
             break;
 #endif
@@ -1287,47 +1248,60 @@ CSWGuiExtent CSWGuiImage::GetImageExtent()
 void CSWGuiImage::SetExtent(const CSWGuiExtent& extent)
 {
     m_extent = extent;
-    if (!m_pImage)
-        return;
+    if (m_pImage != 0)
+    {
+        switch (m_params.bDrawStyle)
+        {
+        case 0:
+            m_imageExtent = m_extent;
+            break;
+        case 1:
+            m_imageExtent.h = m_pImage->GetImageHeight();
+            m_imageExtent.w = m_pImage->GetImageWidth();
 
-    if (!m_params.bDrawStyle) {
-        // To stretch to fill, the texture's rectangle IS the widget's.
-        m_imageExtent = m_extent;
-        return;
-    }
+            if (m_imageExtent.w >= m_extent.w)
+            {
+                m_imageExtent.w = m_extent.w;
+                m_imageExtent.x = m_extent.x;
+            }
+            else
+            {
+                switch (m_params.m_nAlignment & CAurGUIStringInternal::kAlignHorizontalMask)
+                {
+                case CAurGUIStringInternal::kAlignLeft:
+                    m_imageExtent.x = m_extent.x;
+                    break;
+                case CAurGUIStringInternal::kAlignCenter:
+                    m_imageExtent.x = m_extent.x + (m_extent.w - m_imageExtent.w) / 2;
+                    break;
+                case CAurGUIStringInternal::kAlignRight:
+                    m_imageExtent.x = m_extent.GetRight() - m_imageExtent.w;
+                    break;
+                }
+            }
 
-    // Natural size, aligned inside the widget's extent; height is queried first.
-    m_imageExtent.h = m_pImage->GetImageHeight();
-    m_imageExtent.w = m_pImage->GetImageWidth();
-
-    // Written 1, 2, 4, the chain is re-expanded back to front into 4, 2, 1.
-    if (m_extent.w > m_imageExtent.w) {
-        int nAlign = m_params.m_nAlignment & CAurGUIStringInternal::kAlignHorizontalMask;
-        if (nAlign == CAurGUIStringInternal::kAlignLeft)
-            m_imageExtent.x = m_extent.x;
-        else if (nAlign == CAurGUIStringInternal::kAlignCenter)
-            m_imageExtent.x = m_extent.x + (m_extent.w - m_imageExtent.w) / 2;
-        else if (nAlign == CAurGUIStringInternal::kAlignRight)
-            m_imageExtent.x = m_extent.x - m_imageExtent.w + m_extent.w;
-    } else {
-        // The texture is wider than the slot, so clamp to it.
-        m_imageExtent.w = m_extent.w;
-        m_imageExtent.x = m_extent.x;
-    }
-
-    if (m_extent.h > m_imageExtent.h) {
-        int nAlign = m_params.m_nAlignment & CAurGUIStringInternal::kAlignVerticalMask;
-        if (nAlign == 8)
-            m_imageExtent.y = m_extent.y;
-        else if (nAlign == CAurGUIStringInternal::kAlignMiddle)
-            m_imageExtent.y = m_extent.y + (m_extent.h - m_imageExtent.h) / 2;
-        else if (nAlign == CAurGUIStringInternal::kAlignBottom)
-            m_imageExtent.y = m_extent.y - m_imageExtent.h + m_extent.h;
-        else
-            return;
-    } else {
-        m_imageExtent.y = m_extent.y;
-        m_imageExtent.h = m_extent.h;
+            if (m_imageExtent.h >= m_extent.h)
+            {
+                m_imageExtent.y = m_extent.y;
+                m_imageExtent.h = m_extent.h;
+            }
+            else
+            {
+                switch (m_params.m_nAlignment & CAurGUIStringInternal::kAlignVerticalMask)
+                {
+                case 8:
+                    m_imageExtent.y = m_extent.y;
+                    break;
+                case CAurGUIStringInternal::kAlignMiddle:
+                    m_imageExtent.y = m_extent.y + (m_extent.h - m_imageExtent.h) / 2;
+                    break;
+                case CAurGUIStringInternal::kAlignBottom:
+                    m_imageExtent.y = m_extent.GetBottom() - m_imageExtent.h;
+                    break;
+                }
+            }
+            break;
+        }
     }
 }
 
@@ -1608,14 +1582,18 @@ void CSWGuiIndicator::DrawStraightHorzLine()
     }
 
     // Anchor bit 0 puts the run along the bottom edge instead of the top.
-    int nY = m_extent.y;
-    int nExtentH = m_extent.h;
+    int nY;
     if (nStartAnchor & 1) {
-        int nBottom = nY - nEdgeHeight + nExtentH;
-        if (nBottom > nY)
-            nY = nBottom;
+        int nBottom = m_extent.GetBottom() - nEdgeHeight;
+#if KOTOR1  // K1 clamps through std::max: a tie keeps the extent's own edge
+        nY = (nBottom < m_extent.y) ? m_extent.y : nBottom;
+#else
+        nY = (nBottom > m_extent.y) ? nBottom : m_extent.y;
+#endif
+    } else {
+        nY = m_extent.y;
     }
-    int nHeight = (nEdgeHeight > nExtentH) ? nExtentH : nEdgeHeight;
+    int nHeight = (nEdgeHeight > m_extent.h) ? m_extent.h : nEdgeHeight;
 
     // Whatever the terminators occupy is not available to the tiled run.
     int nLeftInset  = bLeftTerminator  ? nEdgeWidth : 0;
@@ -1639,22 +1617,18 @@ void CSWGuiIndicator::DrawStraightHorzLine()
     }
 
     if (nTiles) {
+        int nSlack = nSpan - nUsed;
+        int nExtra = nSlack / nTiles;
+        int nRemainder = nSlack % nTiles;
         if (bLeftTerminator)
             m_pTerminatorImage->Draw(m_extent.x, nY, nEdgeWidth, nHeight, 0, 270.0f,
                                      CSWGuiDrawable::NO_COLOURING, fAlpha);
         if (bRightTerminator)
             m_pTerminatorImage->Draw(m_extent.x - nEdgeWidth + m_extent.w, nY, nEdgeWidth, nHeight,
                                      0, 90.0f, CSWGuiDrawable::NO_COLOURING, fAlpha);
-
-        // Spread the leftover pixels evenly. Every tile grows by nExtra, and the first nRemainder
-        // of them take one more each so the run ends exactly on the inset.
-        int nSlack     = nSpan - nUsed;
-        int nExtra     = nSlack / nTiles;
-        int nRemainder = nSlack % nTiles;
-        int nTileWidth = nEdgeWidth + nExtra;
         int nX = m_extent.x + nLeftInset;
         for (i = 0; i < nTiles; i++) {
-            int nThisWidth = nTileWidth;
+            int nThisWidth = nEdgeWidth + nExtra;
             if (nRemainder) {
                 nThisWidth++;
                 nRemainder--;
@@ -1704,11 +1678,16 @@ void CSWGuiIndicator::DrawStraightVertLine()
     }
 
     // Anchor bit 1 puts the run along the right edge instead of the left.
-    int nX = m_extent.x;
+    int nX;
     if (nStartAnchor & 2) {
-        int nRight = m_extent.x - nEdgeWidth + m_extent.w;
-        if (nRight > nX)
-            nX = nRight;
+        int nRight = m_extent.GetRight() - nEdgeWidth;
+#if KOTOR1  // K1 clamps through std::max: a tie keeps the extent's own edge
+        nX = (nRight < m_extent.x) ? m_extent.x : nRight;
+#else
+        nX = (nRight > m_extent.x) ? nRight : m_extent.x;
+#endif
+    } else {
+        nX = m_extent.x;
     }
     int nWidth = (nEdgeWidth > m_extent.w) ? m_extent.w : nEdgeWidth;
 
@@ -1729,20 +1708,18 @@ void CSWGuiIndicator::DrawStraightVertLine()
     }
 
     if (nTiles) {
+        int nSlack      = nSpan - nUsed;
+        int nExtra      = nSlack / nTiles;
+        int nRemainder  = nSlack % nTiles;
         if (bTopTerminator)
             m_pTerminatorImage->Draw(nX, m_extent.y, nWidth, nEdgeHeight, 0, 180.0f,
                                      CSWGuiDrawable::NO_COLOURING, fAlpha);
         if (bBottomTerminator)
             m_pTerminatorImage->Draw(nX, m_extent.y - nEdgeHeight + m_extent.h, nWidth, nEdgeHeight,
                                      0, 0.0f, CSWGuiDrawable::NO_COLOURING, fAlpha);
-
-        int nSlack      = nSpan - nUsed;
-        int nExtra      = nSlack / nTiles;
-        int nRemainder  = nSlack % nTiles;
-        int nTileHeight = nEdgeHeight + nExtra;
         int nY = m_extent.y + nTopInset;
         for (i = 0; i < nTiles; i++) {
-            int nThisHeight = nTileHeight;
+            int nThisHeight = nEdgeHeight + nExtra;
             if (nRemainder) {
                 nThisHeight++;
                 nRemainder--;
@@ -1767,26 +1744,28 @@ void CSWGuiIndicator::DrawJointedLine()
 {
     int i;
     // The terminator flags are read raw, not anchor-relative; the switch below places each cap.
-    int nStartAnchor = m_params.m_nStartAnchor;
-    bool bStartTerminator = 0;
     bool bEndTerminator   = 0;
+    bool bStartTerminator = 0;
     if (m_pTerminatorImage) {
         bStartTerminator = m_params.bStartTerminator;
         bEndTerminator   = m_params.bEndTerminator;
     }
 
+    int nStartAnchor = m_params.m_nStartAnchor;
     float fAlpha = m_params.m_fAlpha;
     int nEdgeWidth  = m_pEdgeImage->GetImageWidth();
     int nEdgeHeight = m_pEdgeImage->GetImageHeight();
 
     // A jointed line always stamps the corner, so each run gives up one edge dimension for it
     // unconditionally; the conditional subtraction is that run's own terminator.
-    // The terminator select leads the addition; do not reorder the operands.
-    int nHorzSpan = (bStartTerminator ? -nEdgeWidth  : 0) + m_extent.w - nEdgeWidth;
-    int nVertSpan = (bEndTerminator   ? -nEdgeHeight : 0) + m_extent.h - nEdgeHeight;
+    int nHorzSpan = m_extent.w - nEdgeWidth;
+    int nVertSpan = m_extent.h - nEdgeHeight;
+    if (bStartTerminator)
+        nHorzSpan -= nEdgeWidth;
+    if (bEndTerminator)
+        nVertSpan -= nEdgeHeight;
 
-    // Same tile fit as the straight renderers, but the leftover is recomputed in the drawing
-    // tail.
+    // Same tile fit as the straight renderers.
     int nHorzTiles = 0;
     int nHorzUsed  = 0;
     if (nHorzSpan >= 1) {
@@ -1801,11 +1780,10 @@ void CSWGuiIndicator::DrawJointedLine()
     // Defaults to the span, not to zero.
     int nHorzSlack = nHorzSpan;
     int nHorzExtra = 0;
-    bool bHorzRun   = 0;
-    if (nHorzTiles) {
+    bool bHorzRun = nHorzTiles != 0;
+    if (bHorzRun) {
         nHorzSlack = nHorzSpan - nHorzUsed;
         nHorzExtra = nHorzSlack / nHorzTiles;
-        bHorzRun   = 1;
     }
 
     int nVertTiles = 0;
@@ -1820,198 +1798,187 @@ void CSWGuiIndicator::DrawJointedLine()
         }
     }
     int nVertSlack = nVertSpan;
-    bool bVertRun   = 0;
     int nVertExtra = 0;
-    if (nVertTiles) {
+    bool bVertRun = nVertTiles != 0;
+    if (bVertRun) {
         nVertSlack = nVertSpan - nVertUsed;
         nVertExtra = nVertSlack / nVertTiles;
-        bVertRun   = 1;
     }
 
-    // The corner shares one axis with each run, which is why four coordinates serve five stamps.
-    //
-    // Left uninitialized. The switch covers anchors 0-3 and the field is six bits wide, so any
-    // other anchor reads them unset (K2_FIX_ENGINE_BUGS draws nothing instead).
-    int nHorzX, nHorzY, nHorzH;
-    int nVertW, nVertY, nVertX;
-    int nStartX, nStartY, nStartW, nStartH;
-    int nEndX, nEndY, nEndW, nEndH;
-    float fHorzRotate, fCornerRotate, fVertRotate;
+    int nHorzRemainder = nHorzSlack - nHorzExtra * nHorzTiles;
+    int nVertRemainder = nVertSlack - nVertExtra * nVertTiles;
+
+    // The switch covers anchors 0-3 and the field is six bits wide, so any other anchor leaves the
+    // run origins and the rotations unset (K2_FIX_ENGINE_BUGS draws nothing instead).
+    CSWGuiExtent corner;
+    CSWGuiExtent start;
+    CSWGuiExtent end;
+    int nHorzX;
+    int nVertY;
+    float fCornerRotate, fHorzRotate, fVertRotate;
 
     switch (nStartAnchor) {
     case 3:
         // Start cap at the top-left and end cap at the bottom-right, which are anchor 0's
         // endpoints; the rest of the arm is consistent with that reading, including the vertical
         // run being inset by bStartTerminator.
-        nVertX  = m_extent.x;
-        nHorzY  = m_extent.y;
-        nVertW  = m_extent.w;
-        nHorzH  = m_extent.h;
-        nEndW   = 0;
-        nEndX   = 0;
-        nStartH = 0;
+        corner.x = m_extent.x;
+        corner.y = m_extent.y;
+        corner.w = m_extent.w;
+        corner.h = m_extent.h;
         if (bHorzRun) {
-            nEndX  = m_extent.x - nEdgeWidth + m_extent.w;
-            nEndW  = nEdgeWidth;
-            nVertW = nEdgeWidth;
+            end.x = m_extent.GetRight() - nEdgeWidth;
+            end.w = nEdgeWidth;
+            corner.w = nEdgeWidth;
         } else if (bEndTerminator) {
-            nEndW  = m_extent.w / 2;
-            nVertW = m_extent.w - nEndW;
-            nEndX  = m_extent.x + nVertW;
+            end.w = m_extent.w / 2;
+            corner.w = m_extent.w - end.w;
+            end.x = m_extent.x + corner.w;
         }
 
         if (bVertRun) {
-            nHorzY  = m_extent.y - nEdgeHeight + m_extent.h;
-            nHorzH  = nEdgeHeight;
-            nStartH = nEdgeHeight;
+            corner.y = m_extent.GetBottom() - nEdgeHeight;
+            corner.h = nEdgeHeight;
+            start.h = nEdgeHeight;
         } else if (bStartTerminator) {
-            nStartH = m_extent.h / 2;
-            nHorzH  = m_extent.h - nStartH;
-            nHorzY  = m_extent.y + nStartH;
+            start.h = m_extent.h / 2;
+            corner.h = m_extent.h - start.h;
+            corner.y = m_extent.y + start.h;
         }
 
-        nHorzX  = m_extent.x + nEdgeWidth;
-        nVertY  = m_extent.y + (bStartTerminator ? nEdgeHeight : 0);
-        nStartX = m_extent.x;
-        nStartY = m_extent.y;
-        nStartW = nVertW;
-        nEndY   = nHorzY;
-        nEndH   = nHorzH;
+        nHorzX = m_extent.x + nEdgeWidth;
+        nVertY = m_extent.y + (bStartTerminator ? nEdgeHeight : 0);
+        start.x = m_extent.x;
+        start.y = m_extent.y;
+        start.w = corner.w;
+        end.y = corner.y;
+        end.h = corner.h;
 
         fHorzRotate   = 180.0f;
         fCornerRotate = 90.0f;
         fVertRotate   = 90.0f;
-        break;
-    case 0:
-        // A top-left start runs along the top, elbows at the top-right and goes down the right
-        // edge.
-        nVertX  = m_extent.x;
-        nHorzY  = m_extent.y;
-        nVertW  = m_extent.w;
-        nHorzH  = m_extent.h;
-        nStartW = 0;
-        nEndY   = 0;
-        nEndH   = 0;
-        if (bHorzRun) {
-            nVertX  = m_extent.x - nEdgeWidth + m_extent.w;
-            nVertW  = nEdgeWidth;
-            nStartW = nEdgeWidth;
-        } else if (bStartTerminator) {
-            // With no room to tile, the cap and the corner split the extent between them, the same
-            // shape the straight renderers fall back to.
-            nStartW = m_extent.w / 2;
-            nVertW  = m_extent.w - nStartW;
-            nVertX  = m_extent.x + nStartW;
-        }
-
-        if (bVertRun) {
-            nEndY  = m_extent.y - nEdgeHeight + m_extent.h;
-            nHorzH = nEdgeHeight;
-            nEndH  = nEdgeHeight;
-        } else if (bEndTerminator) {
-            nEndH  = m_extent.h / 2;
-            nHorzH = m_extent.h - nEndH;
-            nEndY  = m_extent.y + nHorzH;
-        }
-
-        nHorzX  = m_extent.x + (bStartTerminator ? nEdgeWidth : 0);
-        nVertY  = m_extent.y + nEdgeHeight;
-        nStartX = m_extent.x;
-        nStartY = m_extent.y;
-        nStartH = nHorzH;
-        nEndX   = nVertX;
-        nEndW   = nVertW;
-
-        fHorzRotate   = 0.0f;
-        fCornerRotate = 270.0f;
-        fVertRotate   = 270.0f;
-        break;
-
-    case 1:
-        // A bottom-left start runs along the bottom, elbows at the bottom-right and goes up the
-        // right edge.
-        nVertX  = 0;
-        nHorzY  = m_extent.y;
-        nVertW  = m_extent.w;
-        nHorzH  = m_extent.h;
-        nStartW = 0;
-        nEndH   = 0;
-        if (bHorzRun) {
-            nVertX  = m_extent.x - nEdgeWidth + m_extent.w;
-            nVertW  = nEdgeWidth;
-            nStartW = nEdgeWidth;
-        } else if (bStartTerminator) {
-            nStartW = m_extent.w / 2;
-            nVertW  = m_extent.w - nStartW;
-            nVertX  = m_extent.x + nStartW;
-        }
-
-        if (bVertRun) {
-            nHorzY = m_extent.y - nEdgeHeight + m_extent.h;
-            nHorzH = nEdgeHeight;
-            nEndH  = nEdgeHeight;
-        } else if (bEndTerminator) {
-            nEndH  = m_extent.h / 2;
-            nHorzH = m_extent.h - nEndH;
-            nHorzY = m_extent.y + nEndH;
-        }
-
-        nStartX = m_extent.x;
-        nHorzX  = m_extent.x + (bStartTerminator ? nEdgeWidth : 0);
-        nStartY = nHorzY;
-        nEndY   = m_extent.y;
-        nVertY  = m_extent.y + (bEndTerminator ? nEdgeHeight : 0);
-        nStartH = nHorzH;
-        nEndW   = nVertW;
-        nEndX   = nVertX;
-
-        fHorzRotate   = 180.0f;
-        fCornerRotate = 180.0f;
-        fVertRotate   = 270.0f;
         break;
 
     case 2:
         // A top-right start runs leftwards along the top, elbows at the top-left and goes down the
         // left edge. The corner owns the left end of the extent, so the run origin is pinned to it
         // rather than inset by the cap.
-        nVertX  = m_extent.x;
-        nHorzY  = m_extent.y;
-        nVertW  = m_extent.w;
-        nHorzH  = m_extent.h;
-        nStartW = 0;
-        nStartX = 0;
-        nEndY   = 0;
-        nStartH = 0;
+        corner.x = m_extent.x;
+        corner.y = m_extent.y;
+        corner.w = m_extent.w;
+        corner.h = m_extent.h;
         if (bHorzRun) {
-            nStartX = m_extent.x - nEdgeWidth + m_extent.w;
-            nVertW  = nEdgeWidth;
-            nStartW = nEdgeWidth;
+            start.x = m_extent.GetRight() - nEdgeWidth;
+            corner.w = nEdgeWidth;
+            start.w = nEdgeWidth;
         } else if (bStartTerminator) {
-            nStartW = m_extent.w / 2;
-            nVertW  = m_extent.w - nStartW;
-            nStartX = m_extent.x + nVertW;
+            start.w = m_extent.w / 2;
+            corner.w = m_extent.w - start.w;
+            start.x = m_extent.x + corner.w;
         }
 
         if (bVertRun) {
-            nEndY   = m_extent.y - nEdgeHeight + m_extent.h;
-            nHorzH  = nEdgeHeight;
-            nStartH = nEdgeHeight;
+            end.y = m_extent.GetBottom() - nEdgeHeight;
+            corner.h = nEdgeHeight;
+            start.h = nEdgeHeight;
         } else if (bEndTerminator) {
-            // nStartH keeps its default here.
-            nHorzH = m_extent.h - m_extent.h / 2;
-            nEndY  = m_extent.y + nHorzH;
+            // start.h keeps its default here.
+            corner.h = m_extent.h - m_extent.h / 2;
+            end.y = m_extent.y + corner.h;
         }
 
-        nHorzX  = m_extent.x + nEdgeWidth;
-        nVertY  = m_extent.y + nEdgeHeight;
-        nStartY = m_extent.y;
-        nEndX   = m_extent.x;
-        nEndW   = nVertW;
-        nEndH   = nHorzH;
+        nHorzX = m_extent.x + nEdgeWidth;
+        nVertY = m_extent.y + nEdgeHeight;
+        start.y = m_extent.y;
+        end.x = m_extent.x;
+        end.w = corner.w;
+        end.h = corner.h;
 
         fHorzRotate   = 0.0f;
         fCornerRotate = 0.0f;
         fVertRotate   = 90.0f;
+        break;
+
+    case 1:
+        // A bottom-left start runs along the bottom, elbows at the bottom-right and goes up the
+        // right edge.
+        start.x = m_extent.x;
+        corner.y = m_extent.y;
+        corner.w = m_extent.w;
+        corner.h = m_extent.h;
+        if (bHorzRun) {
+            corner.x = m_extent.GetRight() - nEdgeWidth;
+            corner.w = nEdgeWidth;
+            start.w = nEdgeWidth;
+        } else if (bStartTerminator) {
+            start.w = m_extent.w / 2;
+            corner.w = m_extent.w - start.w;
+            corner.x = m_extent.x + start.w;
+        }
+
+        if (bVertRun) {
+            corner.y = m_extent.GetBottom() - nEdgeHeight;
+            corner.h = nEdgeHeight;
+            end.h = nEdgeHeight;
+        } else if (bEndTerminator) {
+            end.h = m_extent.h / 2;
+            corner.h = m_extent.h - end.h;
+            corner.y = m_extent.y + end.h;
+        }
+
+        nHorzX = m_extent.x + (bStartTerminator ? nEdgeWidth : 0);
+        start.y = corner.y;
+        end.y = m_extent.y;
+        nVertY = m_extent.y + (bEndTerminator ? nEdgeHeight : 0);
+        start.h = corner.h;
+        end.w = corner.w;
+        end.x = corner.x;
+
+        fHorzRotate   = 180.0f;
+        fCornerRotate = 180.0f;
+        fVertRotate   = 270.0f;
+        break;
+
+    case 0:
+        // A top-left start runs along the top, elbows at the top-right and goes down the right
+        // edge.
+        corner.x = m_extent.x;
+        corner.y = m_extent.y;
+        corner.w = m_extent.w;
+        corner.h = m_extent.h;
+        if (bHorzRun) {
+            corner.x = m_extent.GetRight() - nEdgeWidth;
+            corner.w = nEdgeWidth;
+            start.w = nEdgeWidth;
+        } else if (bStartTerminator) {
+            // With no room to tile, the cap and the corner split the extent between them, the same
+            // shape the straight renderers fall back to.
+            start.w = m_extent.w / 2;
+            corner.w = m_extent.w - start.w;
+            corner.x = m_extent.x + start.w;
+        }
+
+        if (bVertRun) {
+            end.y = m_extent.GetBottom() - nEdgeHeight;
+            corner.h = nEdgeHeight;
+            end.h = nEdgeHeight;
+        } else if (bEndTerminator) {
+            end.h = m_extent.h / 2;
+            corner.h = m_extent.h - end.h;
+            end.y = m_extent.y + corner.h;
+        }
+
+        nHorzX = m_extent.x + (bStartTerminator ? nEdgeWidth : 0);
+        nVertY = m_extent.y + nEdgeHeight;
+        start.x = m_extent.x;
+        start.y = m_extent.y;
+        start.h = corner.h;
+        end.x = corner.x;
+        end.w = corner.w;
+
+        fHorzRotate   = 0.0f;
+        fCornerRotate = 270.0f;
+        fVertRotate   = 270.0f;
         break;
 
 #ifdef K2_FIX_ENGINE_BUGS
@@ -2022,42 +1989,38 @@ void CSWGuiIndicator::DrawJointedLine()
 
     // Spread the leftover pixels the same way the straight renderers do: every tile grows by the
     // extra, and the first `remainder` of them take one more each.
-    int nRemainder = nHorzSlack - nHorzExtra * nHorzTiles;
-    int nTileWidth = nHorzExtra + nEdgeWidth;
     for (i = 0; i < nHorzTiles; i++) {
-        int nThisWidth = nTileWidth;
-        if (nRemainder) {
+        int nThisWidth = nHorzExtra + nEdgeWidth;
+        if (nHorzRemainder) {
             nThisWidth++;
-            nRemainder--;
+            nHorzRemainder--;
         }
-        m_pEdgeImage->DrawBuffered(nHorzX, nHorzY, nThisWidth, nHorzH, 0, fHorzRotate,
+        m_pEdgeImage->DrawBuffered(nHorzX, corner.y, nThisWidth, corner.h, 0, fHorzRotate,
                                    CSWGuiDrawable::NO_COLOURING, fAlpha);
         nHorzX += nThisWidth;
     }
 
-    nRemainder = nVertSlack - nVertExtra * nVertTiles;
     for (i = 0; i < nVertTiles; i++) {
-        int nTileHeight = nVertExtra + nEdgeHeight;
-        int nThisHeight = nTileHeight;
-        if (nRemainder) {
+        int nThisHeight = nVertExtra + nEdgeHeight;
+        if (nVertRemainder) {
             nThisHeight++;
-            nRemainder--;
+            nVertRemainder--;
         }
-        m_pEdgeImage->DrawBuffered(nVertX, nVertY, nVertW, nThisHeight, 0, fVertRotate,
+        m_pEdgeImage->DrawBuffered(corner.x, nVertY, corner.w, nThisHeight, 0, fVertRotate,
                                    CSWGuiDrawable::NO_COLOURING, fAlpha);
         nVertY += nThisHeight;
     }
 
-    m_pCornerImage->DrawBuffered(nVertX, nHorzY, nVertW, nHorzH, 0, fCornerRotate,
+    m_pCornerImage->DrawBuffered(corner.x, corner.y, corner.w, corner.h, 0, fCornerRotate,
                                  CSWGuiDrawable::NO_COLOURING, fAlpha);
 
     // The caps borrow the other run's rotation; the start cap points the way the vertical tiles do,
     // the end cap the way the horizontal ones do.
     if (bStartTerminator)
-        m_pTerminatorImage->DrawBuffered(nStartX, nStartY, nStartW, nStartH, 0, fVertRotate,
+        m_pTerminatorImage->DrawBuffered(start.x, start.y, start.w, start.h, 0, fVertRotate,
                                          CSWGuiDrawable::NO_COLOURING, fAlpha);
     if (bEndTerminator)
-        m_pTerminatorImage->DrawBuffered(nEndX, nEndY, nEndW, nEndH, 0, fHorzRotate,
+        m_pTerminatorImage->DrawBuffered(end.x, end.y, end.w, end.h, 0, fHorzRotate,
                                          CSWGuiDrawable::NO_COLOURING, fAlpha);
 }
 

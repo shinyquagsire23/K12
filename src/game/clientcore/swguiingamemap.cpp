@@ -426,13 +426,11 @@ void CSWGuiInGameMap::SetMapNote(const CExoString& sMapNote)
     if (sMapNote.GetLength() == 0)
     {
         m_lblMapNote.m_text.m_params.SetText(CExoString(""));
+        return;
     }
-    else
-    {
-        // The "Map Note" caption; the shipped text reads "Map Note: <name>".
-        sText = g_pTlkTable->GetSimpleString(STRREF_MAP_NOTE) + CExoString(": ") + sMapNote;
-        m_lblMapNote.m_text.m_params.SetText(sText);
-    }
+    // The "Map Note" caption; the shipped text reads "Map Note: <name>".
+    sText = g_pTlkTable->GetSimpleString(STRREF_MAP_NOTE) + CExoString(": ") + sMapNote;
+    m_lblMapNote.m_text.m_params.SetText(sText);
 }
 
 void CSWGuiInGameMap::OnPanelRemoved()
@@ -999,7 +997,6 @@ CExoString CSWGuiMapHider::InitializeMapNotes(int nArea)
 // whatever the fog-of-war switch says.
 void CSWGuiMapHider::Draw(float f)
 {
-    unsigned int i;
 #ifdef K2_FIX_ENGINE_BUGS
     const float s_fScale = static_cast<float>(g_SDL_mode.h) / 768.0f * s_fK1MapFit;
 #else
@@ -1023,37 +1020,37 @@ void CSWGuiMapHider::Draw(float f)
         unsigned int* pMask = static_cast<unsigned int*>(pAreaMap->GetMapData(nMaskWords, nResX, nResY));
         if (pMask != 0 && g_bShowFogOfWar != 0)
         {
-            int nCells = (nResY + 1) * (nResX + 1);
-            if (nCells >= 1)
+            float fStepX = (440.0f / static_cast<float>(nResX)) * s_fScale;
+            float fStepY = (256.0f / static_cast<float>(nResY)) * s_fScale;
+            float fQuadW = fStepX * 4.0f;
+            float fQuadH = fStepY * 4.0f;
+            float fX = 0.0f;
+            float fY = 0.0f;
+            int nCells = (nResX + 1) * (nResY + 1);
+            for (int n = 0; n < nCells;)
             {
-                float fStepX = s_fScale * (440.0f / static_cast<float>(nResX));
-                float fStepY = s_fScale * (256.0f / static_cast<float>(nResY));
-                float fQuadW = fStepX * 4.0f;
-                float fQuadH = fStepY * 4.0f;
-                unsigned int n = 0;
-                float fX = 0.0f;
-                float fY = 0.0f;
-                while (n != static_cast<unsigned int>(nCells)) {
-                    if (static_cast<int>(n >> 5) > static_cast<int>(nMaskWords))
-                        break;
-                    if ((pMask[n >> 5] & (1 << (n & 31))) == 0 && g_bEnableFogOfWar != 0)
-                    {
-                        m_pBlackDot->DrawBuffered((fX - fQuadW * 0.5f) / static_cast<float>(m_extent.w),
-                                                  (fY - fQuadH * 0.5f) / static_cast<float>(m_extent.h),
-                                                  fQuadW / static_cast<float>(m_extent.w),
-                                                  fQuadH / static_cast<float>(m_extent.h), 0, 0.0f,
-                                                  Vector(-1.0f, -1.0f, -1.0f), 1.0f);
-                    }
-                    n++;
-                    if (static_cast<int>(n) % (nResX + 1) == 0)
-                    {
-                        fX = 0.0f;
-                        fY = fY + fStepY;
-                    }
-                    else
-                    {
-                        fX = fX + fStepX;
-                    }
+                int nBit = n % 32;
+                int nWord = n / 32;
+                if (nWord > static_cast<int>(nMaskWords))
+                    break;
+                int bExplored = pMask[nWord] & (1 << nBit);
+                if (!bExplored && g_bEnableFogOfWar != 0)
+                {
+                    m_pBlackDot->DrawBuffered((fX - fQuadW * 0.5f) / static_cast<float>(m_extent.w),
+                                              (fY - fQuadH * 0.5f) / static_cast<float>(m_extent.h),
+                                              fQuadW / static_cast<float>(m_extent.w),
+                                              fQuadH / static_cast<float>(m_extent.h), 0, 0.0f,
+                                              Vector(-1.0f, -1.0f, -1.0f), 1.0f);
+                }
+                n++;
+                if (n % (nResX + 1) != 0)
+                {
+                    fX = fX + fStepX;
+                }
+                else
+                {
+                    fX = 0.0f;
+                    fY = fY + fStepY;
                 }
             }
         }
@@ -1085,10 +1082,14 @@ void CSWGuiMapHider::Draw(float f)
                     {
                         if (pNote == m_pCurrentMapNote)
                         {
-                            extent.x = static_cast<int>(static_cast<float>(nNoteX - 15) * s_fScale);
-                            extent.y = static_cast<int>(static_cast<float>(nNoteY - 15) * s_fScale);
-                            extent.w = static_cast<int>(s_fScale * 30.0f);
-                            extent.h = extent.w;
+                            extent.x = nNoteX - 15;
+                            extent.y = nNoteY - 15;
+                            extent.w = 30;
+                            extent.h = 30;
+                            extent.x = static_cast<int>(extent.x * s_fScale);
+                            extent.y = static_cast<int>(extent.y * s_fScale);
+                            extent.w = static_cast<int>(extent.w * s_fScale);
+                            extent.h = static_cast<int>(extent.h * s_fScale);
                             m_noteButton.m_tail.m_nUserData = nNoteId;
                             m_noteButton.SetExtent(extent);
                             m_noteButton.Draw(f);
@@ -1137,47 +1138,54 @@ void CSWGuiMapHider::Draw(float f)
             m_aButtons.m_count = nDrawn;
 
         CSWParty* pParty = g_pAppManager->m_pClientExoApp->GetSWParty();
-        nMapX = 0;
-        nMapY = 0;
-        unsigned int nMembers = 3;
-        if (pParty != 0)
-            nMembers = static_cast<unsigned char>(pParty->m_nCharacterCount);
-        for (i = 1; i < nMembers; i++)
+        unsigned char nMembers = pParty != 0 ? pParty->m_nCharacterCount : 3;
+        for (int nMember = 1; nMember < nMembers; nMember++)
         {
-            if (pAreaMap->GetPartyMemberMapLocation(i, nMapX, nMapY) != 0 &&
+            nMapX = 0;
+            nMapY = 0;
+            if (pAreaMap->GetPartyMemberMapLocation(nMember, nMapX, nMapY) != 0 &&
                 m_pImageCircle != 0)
             {
-                extent.x = static_cast<int>(static_cast<float>(nMapX - 8) * s_fScale);
-                extent.y = static_cast<int>(static_cast<float>(nMapY - 8) * s_fScale);
-                extent.w = static_cast<int>(s_fScale * 16.0f);
-                extent.h = extent.w;
+                extent.x = nMapX - 8;
+                extent.y = nMapY - 8;
+                extent.w = 16;
+                extent.h = 16;
+                extent.x = static_cast<int>(extent.x * s_fScale);
+                extent.y = static_cast<int>(extent.y * s_fScale);
+                extent.w = static_cast<int>(extent.w * s_fScale);
+                extent.h = static_cast<int>(extent.h * s_fScale);
                 m_pImageCircle->SetExtent(extent);
                 m_pImageCircle->Draw(f);
             }
-            nMapX = 0;
-            nMapY = 0;
         }
+        nMapX = 0;
+        nMapY = 0;
 
         if (m_pImageBar != 0)
         {
             if (pAreaMap->GetPartyMemberMapLocation(0, nMapX, nMapY) != 0)
             {
-                extent.x = static_cast<int>(s_fScale * static_cast<float>(nMapX - 20));
-                extent.y = static_cast<int>(s_fScale * static_cast<float>(nMapY - 20));
-                extent.w = static_cast<int>(s_fScale * 40.0f);
-                extent.h = extent.w;
+                extent.x = nMapX - 20;
+                extent.y = nMapY - 20;
+                extent.w = 40;
+                extent.h = 40;
+                extent.x = static_cast<int>(extent.x * s_fScale);
+                extent.y = static_cast<int>(extent.y * s_fScale);
+                extent.w = static_cast<int>(extent.w * s_fScale);
+                extent.h = static_cast<int>(extent.h * s_fScale);
                 if (AurGUISetupViewport(extent.x, extent.y, extent.w, extent.h,
                                         CSWGuiDrawable::NO_COLOURING, 0, 1.0f) != 0)
                 {
-                    CSWGuiImage* pBar = m_pImageBar;
 #ifdef K2_FIX_ENGINE_BUGS
                     // The image draws at its own extent, which the constructor sized without the map's
                     // fit, so it sits in the top-left of this viewport.
-                    if (pBar->m_extent.w != extent.w)
-                        pBar->SetExtent(CSWGuiExtent(0, 0, extent.w, extent.w));
+                    if (m_pImageBar->m_extent.w != extent.w)
+                        m_pImageBar->SetExtent(CSWGuiExtent(0, 0, extent.w, extent.w));
 #endif
-                    pBar->m_params.m_fRotate = pAreaMap->GetPartyMemberMapOrientation(0);
-                    pBar->Draw(f);
+                    CSWGuiImageParams* pParams = &m_pImageBar->m_params;
+                    float fRotate = pAreaMap->GetPartyMemberMapOrientation(0);
+                    pParams->m_fRotate = fRotate;
+                    m_pImageBar->Draw(f);
                     AurGUICloseViewport();
                 }
             }
@@ -1188,7 +1196,6 @@ void CSWGuiMapHider::Draw(float f)
 #else
 void CSWGuiMapHider::Draw(float f)
 {
-    unsigned int i;
     float fScale = GetResolutionTextScalar();
 #ifdef K2_QOL_IMPROVEMENTS
     // The party's markers follow the map's screen rectangle, not the integer text scalar.
@@ -1228,37 +1235,37 @@ void CSWGuiMapHider::Draw(float f)
         unsigned int* pMask = static_cast<unsigned int*>(pAreaMap->GetMapData(nMaskWords, nResX, nResY));
         if (pMask != 0 && g_bShowFogOfWar != 0)
         {
-            int nCells = (nResY + 1) * (nResX + 1);
-            if (nCells >= 1)
+            float fStepX = (fXMult * 708.0f) / static_cast<float>(nResX);
+            float fStepY = (fYMult * 354.0f) / static_cast<float>(nResY);
+            float fQuadW = fStepX * 4.0f;
+            float fQuadH = fStepY * 4.0f;
+            float fX = 0.0f;
+            float fY = 0.0f;
+            int nCells = (nResX + 1) * (nResY + 1);
+            for (int n = 0; n < nCells;)
             {
-                float fStepX = (fXMult * 708.0f) / static_cast<float>(nResX);
-                float fStepY = (fYMult * 354.0f) / static_cast<float>(nResY);
-                float fQuadW = fStepX * 4.0f;
-                float fQuadH = fStepY * 4.0f;
-                unsigned int n = 0;
-                float fX = 0.0f;
-                float fY = 0.0f;
-                while (n != static_cast<unsigned int>(nCells)) {
-                    if (static_cast<int>(n >> 5) > static_cast<int>(nMaskWords))
-                        break;
-                    if ((pMask[n >> 5] & (1 << (n & 31))) == 0 && g_bEnableFogOfWar != 0)
-                    {
-                        m_pBlackDot->DrawBuffered((fX - fQuadW * 0.5f) / static_cast<float>(m_extent.w),
-                                                  (fY - fQuadH * 0.5f) / static_cast<float>(m_extent.h),
-                                                  fQuadW / static_cast<float>(m_extent.w),
-                                                  fQuadH / static_cast<float>(m_extent.h), 0, 0.0f,
-                                                  Vector(-1.0f, -1.0f, -1.0f), 1.0f);
-                    }
-                    n++;
-                    if (static_cast<int>(n) % (nResX + 1) == 0)
-                    {
-                        fX = 0.0f;
-                        fY = fY + fStepY;
-                    }
-                    else
-                    {
-                        fX = fX + fStepX;
-                    }
+                int nBit = n % 32;
+                int nWord = n / 32;
+                if (nWord > static_cast<int>(nMaskWords))
+                    break;
+                int bExplored = pMask[nWord] & (1 << nBit);
+                if (!bExplored && g_bEnableFogOfWar != 0)
+                {
+                    m_pBlackDot->DrawBuffered((fX - fQuadW * 0.5f) / static_cast<float>(m_extent.w),
+                                              (fY - fQuadH * 0.5f) / static_cast<float>(m_extent.h),
+                                              fQuadW / static_cast<float>(m_extent.w),
+                                              fQuadH / static_cast<float>(m_extent.h), 0, 0.0f,
+                                              Vector(-1.0f, -1.0f, -1.0f), 1.0f);
+                }
+                n++;
+                if (n % (nResX + 1) != 0)
+                {
+                    fX = fX + fStepX;
+                }
+                else
+                {
+                    fX = 0.0f;
+                    fY = fY + fStepY;
                 }
             }
         }
@@ -1266,10 +1273,6 @@ void CSWGuiMapHider::Draw(float f)
         CAurGUIImage::FlushBuffer(CAurGUIImage::cm_fAlpha);
 
         int nDrawn = 0;
-        int nSize30 = static_cast<int>(fScale * 30.0f);
-        float fHalf30 = fScale * 30.0f * 0.5f;
-        int nSize24 = static_cast<int>(fScale * 24.0f);
-        float fHalf24 = fScale * 24.0f * 0.5f;
 
         // The extent is reused per note, and the coordinate pair is shared with the party section
         // below.
@@ -1302,20 +1305,20 @@ void CSWGuiMapHider::Draw(float f)
 
                             if (pNote == m_pCurrentMapNote)
                             {
-                                extent.x = static_cast<int>(static_cast<float>(nNoteX) - fHalf30);
-                                extent.y = static_cast<int>(static_cast<float>(nNoteY) - fHalf30);
-                                extent.w = nSize30;
-                                extent.h = nSize30;
+                                extent.x = static_cast<int>(static_cast<float>(nNoteX) - fScale * 30.0f * 0.5f);
+                                extent.y = static_cast<int>(static_cast<float>(nNoteY) - fScale * 30.0f * 0.5f);
+                                extent.w = static_cast<int>(fScale * 30.0f);
+                                extent.h = static_cast<int>(fScale * 30.0f);
                                 m_noteButton.m_tail.m_nUserData = nNoteId;
                                 m_noteButton.SetExtent(extent);
                                 m_noteButton.Draw(f);
                             }
                             else
                             {
-                                extent.x = static_cast<int>(static_cast<float>(nNoteX) - fHalf24);
-                                extent.y = static_cast<int>(static_cast<float>(nNoteY) - fHalf24);
-                                extent.w = nSize24;
-                                extent.h = nSize24;
+                                extent.x = static_cast<int>(static_cast<float>(nNoteX) - fScale * 24.0f * 0.5f);
+                                extent.y = static_cast<int>(static_cast<float>(nNoteY) - fScale * 24.0f * 0.5f);
+                                extent.w = static_cast<int>(fScale * 24.0f);
+                                extent.h = static_cast<int>(fScale * 24.0f);
                                 nNoteX = static_cast<int>(fXMult * static_cast<float>(nNoteX));
                                 nNoteY = static_cast<int>(fYMult * static_cast<float>(nNoteY));
 
@@ -1356,59 +1359,51 @@ void CSWGuiMapHider::Draw(float f)
             m_aButtons.m_count = nDrawn;
 
         CSWParty* pParty = g_pAppManager->m_pClientExoApp->GetSWParty();
-        nMapX = 0;
-        nMapY = 0;
-        unsigned int nMembers = 3;
-        if (pParty != 0)
-            nMembers = static_cast<unsigned char>(pParty->m_nCharacterCount);
-        if (pParty == 0 || nMembers >= 2)
+        unsigned char nMembers = pParty != 0 ? pParty->m_nCharacterCount : 3;
+        for (int nMember = 1; nMember < nMembers; nMember++)
         {
-            int nSize16 = static_cast<int>(fPartyScale * 16.0f);
-            float fHalf16 = fPartyScale * 16.0f * 0.5f;
-            for (i = 1; i != nMembers; i++)
+            nMapX = 0;
+            nMapY = 0;
+            if (pAreaMap->GetPartyMemberMapLocation(nMember, nMapX, nMapY) != 0)
             {
-                nMapX = 0;
-                nMapY = 0;
-                if (pAreaMap->GetPartyMemberMapLocation(i, nMapX, nMapY) != 0)
+                nMapX = static_cast<int>(fXMult * static_cast<float>(nMapX));
+                nMapY = static_cast<int>(fYMult * static_cast<float>(nMapY));
+                if (m_pImageCircle != 0)
                 {
-                    nMapX = static_cast<int>(fXMult * static_cast<float>(nMapX));
-                    nMapY = static_cast<int>(fYMult * static_cast<float>(nMapY));
-                    if (m_pImageCircle != 0)
-                    {
-                        extent.x = static_cast<int>(static_cast<float>(nMapX) - fHalf16);
-                        extent.y = static_cast<int>(static_cast<float>(nMapY) - fHalf16);
-                        extent.w = nSize16;
-                        extent.h = nSize16;
-                        m_pImageCircle->SetExtent(extent);
-                        m_pImageCircle->Draw(f);
-                    }
+                    extent.x = static_cast<int>(static_cast<float>(nMapX) - fPartyScale * 16.0f * 0.5f);
+                    extent.y = static_cast<int>(static_cast<float>(nMapY) - fPartyScale * 16.0f * 0.5f);
+                    extent.w = static_cast<int>(fPartyScale * 16.0f);
+                    extent.h = static_cast<int>(fPartyScale * 16.0f);
+                    m_pImageCircle->SetExtent(extent);
+                    m_pImageCircle->Draw(f);
                 }
             }
         }
+        nMapX = 0;
+        nMapY = 0;
 
         if (m_pImageBar != 0)
         {
             if (pAreaMap->GetPartyMemberMapLocation(0, nMapX, nMapY) != 0)
             {
-                int nSize40 = static_cast<int>(fPartyScale * 40.0f);
-                float fHalf40 = fPartyScale * 40.0f * 0.5f;
-                nMapX = static_cast<int>(fXMult * static_cast<float>(nMapX));
-                nMapY = static_cast<int>(fYMult * static_cast<float>(nMapY));
-                extent.x = static_cast<int>(static_cast<float>(nMapX) - fHalf40);
-                extent.y = static_cast<int>(static_cast<float>(nMapY) - fHalf40);
-                extent.w = nSize40;
-                extent.h = nSize40;
+                nMapX = static_cast<int>(static_cast<float>(nMapX) * fXMult);
+                nMapY = static_cast<int>(static_cast<float>(nMapY) * fYMult);
+                extent.x = static_cast<int>(static_cast<float>(nMapX) - fPartyScale * 40.0f * 0.5f);
+                extent.y = static_cast<int>(static_cast<float>(nMapY) - fPartyScale * 40.0f * 0.5f);
+                extent.w = static_cast<int>(fPartyScale * 40.0f);
+                extent.h = static_cast<int>(fPartyScale * 40.0f);
                 if (AurGUISetupViewport(extent.x, extent.y, extent.w, extent.h,
                                         CSWGuiDrawable::NO_COLOURING, 0, 1.0f) != 0)
                 {
-                    CSWGuiImage* pBar = m_pImageBar;
 #ifdef K2_QOL_IMPROVEMENTS
                     // The image draws at its own extent, 40 x the text scalar.
-                    if (pBar->m_extent.w != nSize40)
-                        pBar->SetExtent(CSWGuiExtent(0, 0, nSize40, nSize40));
+                    if (m_pImageBar->m_extent.w != static_cast<int>(fPartyScale * 40.0f))
+                        m_pImageBar->SetExtent(CSWGuiExtent(0, 0, static_cast<int>(fPartyScale * 40.0f), static_cast<int>(fPartyScale * 40.0f)));
 #endif
-                    pBar->m_params.m_fRotate = pAreaMap->GetPartyMemberMapOrientation(0);
-                    pBar->Draw(f);
+                    CSWGuiImageParams* pParams = &m_pImageBar->m_params;
+                    float fRotate = pAreaMap->GetPartyMemberMapOrientation(0);
+                    pParams->m_fRotate = fRotate;
+                    m_pImageBar->Draw(f);
                     AurGUICloseViewport();
                 }
             }
@@ -1448,7 +1443,6 @@ void CSWGuiMapHider::Draw(float f)
 extern int g_bDo3DGUIs;
 extern CTlkTable* g_pTlkTable;
 
-// EFFECTIVE (K1): one stack slot (the SpawnRoom Vector) and the landing-pad block order.
 // The planet picker's constructor; the layout lives in the header. The 16 planet buttons are bound
 // through the "GUITag" column of the same Planetary 2DA as the icons, and only when the row has
 // one, with m_tail.m_nUserData set to the row index. BTN_ACCEPT and BTN_BACK take the virtual
@@ -1482,7 +1476,8 @@ CSWGuiInGameGalaxyMap::CSWGuiInGameGalaxyMap(CSWGuiManager* pGuiManager)
     InitControl(m_btnAccept,        CExoString("BTN_ACCEPT"),       1, 1, 0, 0, 0);
     InitControl(m_btnBack,          CExoString("BTN_BACK"),         1, 1, 0, 0, 0);
 
-    for (int i = 0; i < 16; i++)
+    int i;
+    for (i = 0; i < 16; i++)
     {
         if (g_pRules->m_p2DArrays->m_pPlanetary->GetCExoStringEntry(
                 i, CExoString("GUITag"), &sTag) != 0)
@@ -1521,13 +1516,13 @@ CSWGuiInGameGalaxyMap::CSWGuiInGameGalaxyMap(CSWGuiManager* pGuiManager)
     m_btnAccept.AddEvent(
         INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPanel::OnAButtonPressed));
 
+    CAurCamera* pCamera = m_sceneViewDisplay.m_scene.m_pCamera;
+    CAurScene* pAurScene = m_sceneViewDisplay.m_scene.m_pScene;
     if (g_bDo3DGUIs != 0)
     {
-        CSWGuiScene* pScene = &m_sceneViewDisplay.m_scene;
-        CAurCamera* pCamera = pScene->m_pCamera;
-        pScene->m_pScene->SpawnRoom(const_cast<char*>("gui3D_room"), Vector(0, 0, 0),
+        pAurScene->SpawnRoom(const_cast<char*>("gui3D_room"), Vector(),
                                     Quaternion(0.0f, 0.0f, 0.0f, 1.0f));
-        CAurObject* pModel = pScene->AddModel(CExoString("galaxy"), -1);
+        CAurObject* pModel = m_sceneViewDisplay.m_scene.AddModel(CExoString("galaxy"), -1);
         if (pModel != 0)
         {
             pModel->PlayAnimation(const_cast<char*>("default"), 1.0f, 0, 0.0f);
@@ -1539,7 +1534,6 @@ CSWGuiInGameGalaxyMap::CSWGuiInGameGalaxyMap(CSWGuiManager* pGuiManager)
     m_sceneViewModel.m_scene.m_pScene->SpawnRoom(const_cast<char*>("gui3D_room"), Vector(0, 0, 0),
                                                  Quaternion(0.0f, 0.0f, 0.0f, 1.0f));
 
-    int i;
     for (i = 0; i < 16; i++)
     {
         g_pRules->m_p2DArrays->m_pPlanetary->GetCExoStringEntry(i, CExoString("Icon"), &sIcon);
@@ -1804,13 +1798,12 @@ void CSWGuiInGameGalaxyMap::DisplayPlanet(int nPlanet, int bFlag)
 {
     CExoString sName;
     CExoString sDesc;
-    if (nPlanet != -1 && m_nDisplayedPlanet != nPlanet)
+    if (nPlanet != -1 && nPlanet != m_nDisplayedPlanet)
     {
         if (m_aPlanetInfo[nPlanet].m_nNameStrRef != 0)
             sName = g_pTlkTable->GetSimpleString(m_aPlanetInfo[nPlanet].m_nNameStrRef);
         if (m_aPlanetInfo[nPlanet].m_nDescStrRef != 0)
             sDesc = g_pTlkTable->GetSimpleString(m_aPlanetInfo[nPlanet].m_nDescStrRef);
-        CSWGuiScene* pScene = &m_sceneViewModel.m_scene;
         m_lblDesc.m_text.m_params.SetText(sDesc);
         m_lblPlanetName.m_text.m_params.SetText(sName);
 #ifdef K2_QOL_IMPROVEMENTS
@@ -1821,17 +1814,17 @@ void CSWGuiInGameGalaxyMap::DisplayPlanet(int nPlanet, int bFlag)
 #endif
 
         // The guard is the model list's count, so no GetModel call is needed.
-        if (pScene->m_aModels.m_count != 0)
-            pScene->RemoveModel(0, 1);
+        if (m_sceneViewModel.m_scene.m_aModels.m_count != 0)
+            m_sceneViewModel.m_scene.RemoveModel(0, 1);
 
         if (m_aPlanetInfo[nPlanet].m_resRefModel.IsValid())
         {
             CExoString sModel;
             m_aPlanetInfo[nPlanet].m_resRefModel.CopyToString(sModel);
+            CAurCamera* pCamera = m_sceneViewModel.m_scene.m_pCamera;
             if (g_bDo3DGUIs != 0)
             {
-                CAurCamera* pCamera = pScene->m_pCamera;
-                CAurObject* pModel = pScene->AddModel(sModel, -1);
+                CAurObject* pModel = m_sceneViewModel.m_scene.AddModel(sModel, -1);
                 if (pModel != 0)
                 {
                     if (bFlag != 0)

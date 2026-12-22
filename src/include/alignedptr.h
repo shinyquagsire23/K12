@@ -115,11 +115,20 @@ struct CAlignedPtr {
     }
     void SetAtPlain(unsigned int n, const T& t)
     {
-        T* p = m_p;
+        char* p = reinterpret_cast<char*>(m_p) + n * sizeof(T);  // raw-offset: the aligned-pointer helper steps by sizeof(T)
         if (m_bAligned) {
-            p[n] = t;
+            *reinterpret_cast<T*>(p) = t;
         } else {
-            K1BionicMemcpy(reinterpret_cast<char*>(p) + n * sizeof(T), &t, sizeof(T));  // raw-offset: the aligned-pointer helper steps by sizeof(T)
+            K1BionicMemcpy(p, &t, sizeof(T));
+        }
+    }
+    void SetAtPlain(int n, const T& t)
+    {
+        char* p = reinterpret_cast<char*>(m_p) + n * sizeof(T);  // raw-offset: the aligned-pointer helper steps by sizeof(T)
+        if (m_bAligned) {
+            *reinterpret_cast<T*>(p) = t;
+        } else {
+            K1BionicMemcpy(p, &t, sizeof(T));
         }
     }
     // The indexed setters with the copy's destination typed `T*` where bionic's memcpy is the plain

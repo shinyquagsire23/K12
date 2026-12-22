@@ -181,42 +181,32 @@ int CExoRawInputInternal::InitializeDirectInputMouse()
 #if KOTOR1
     return 1;
 #else
+    DIPropDwordLocal prop;
 
-    int ok;
-    int64_t result = m_pDirectInput->CreateDevice(&GUID_SysMouse, &m_pMouseDevice, 0);
-    if (result != DI_OK) goto fail;
-
-    result = m_pMouseDevice->SetDataFormat(&c_dfDIMouse);
-    if (result != DI_OK) goto fail;
-
-    result = m_pMouseDevice->SetCooperativeLevel(g_hRenderWnd, DISCL_NONEXCLUSIVE | DISCL_BACKGROUND);
-    if (result != DI_OK) goto fail;
-
-    {
-        DIPropDwordLocal prop;
-        prop.dwSize = sizeof(prop);
-        prop.dwHeaderSize = offsetof(DIPropDwordLocal, dwData);
-        prop.dwObj = 0;
-        prop.dwHow = DIPH_DEVICE;
-        prop.dwData = kDeviceBufferEntries;
-        result = m_pMouseDevice->SetProperty(DIPROP_BUFFERSIZE, &prop);
-    }
-    if (result != DI_OK) goto fail;
-
-    result = m_pMouseDevice->Acquire();
-    // EFFECTIVE: both images keep this `ShutDownDirectInput` apart from the fail label's; ours sinks the
-    // two into one call with a 0/1 result (direct returns and a function-scope `prop` give the same bytes).
-    if (result != DI_OK) {
+    if (m_pDirectInput->CreateDevice(&GUID_SysMouse, &m_pMouseDevice, 0) != DI_OK) {
         ShutDownDirectInput();
+        return 0;
     }
-    ok = 1;
-    goto done;
-
-fail:
-    ShutDownDirectInput();
-    ok = 0;
-done:
-    return ok;
+    if (m_pMouseDevice->SetDataFormat(&c_dfDIMouse) != DI_OK) {
+        ShutDownDirectInput();
+        return 0;
+    }
+    if (m_pMouseDevice->SetCooperativeLevel(g_hRenderWnd, DISCL_NONEXCLUSIVE | DISCL_BACKGROUND) != DI_OK) {
+        ShutDownDirectInput();
+        return 0;
+    }
+    prop.dwObj = 0;
+    prop.dwHow = DIPH_DEVICE;
+    prop.dwSize = sizeof(prop);
+    prop.dwHeaderSize = offsetof(DIPropDwordLocal, dwData);
+    prop.dwData = kDeviceBufferEntries;
+    if (m_pMouseDevice->SetProperty(DIPROP_BUFFERSIZE, &prop) != DI_OK) {
+        ShutDownDirectInput();
+        return 0;
+    }
+    if (m_pMouseDevice->Acquire() != DI_OK)
+        ShutDownDirectInput();
+    return 1;
 #endif
 }
 
@@ -333,37 +323,40 @@ int CExoRawInputInternal::GetLastState(unsigned int deviceClass, unsigned int fi
     K2_UNUSED(deviceClass); K2_UNUSED(fieldOffset);
     return 0;
 #else
-    if (deviceClass > 5) {
-        return 0;
-    }
-    int result = 1;
-    if (deviceClass != static_cast<unsigned int>(CExoInput::INPUTDEVICE_KEYBOARD) && deviceClass != static_cast<unsigned int>(CExoInput::INPUTDEVICE_MOUSE)) {
-        if (CExoInput::INPUTDEVICE_JOYSTICKSTART <= static_cast<int>(deviceClass)) {
-            result = 0;
-            if (fieldOffset != DIJOFS_POV0 &&
-                fieldOffset - DIJOFS_BUTTON0 >= DIJOFS_BUTTON_END - DIJOFS_BUTTON0) {
-                unsigned int idx = (fieldOffset >> 2) | (fieldOffset << 30);
-                result = 0;
-                if (!(idx > DIJOFS_POV0 / 4) && ((1 << idx) & kLastStateWords) != 0) {
-                    result = 0;
-                    if (idx < 8) {
-                        CExoJoystickState* p = m_pLastJoystickState + (deviceClass - 2);
-                        switch (idx) {
-                        case 0: return p->m_lX;
-                        case 1: return p->m_lY;
-                        case 3: return p->m_lRx;
-                        case 4: result = p->m_lRy; break;
-                        case 6: return p->m_lSlider0;
-                        case 7: return p->m_lRz;
-                        }
-                    }
-                }
+    if (deviceClass < 6) {
+        if (deviceClass == static_cast<unsigned int>(CExoInput::INPUTDEVICE_KEYBOARD))
+            return 1;
+        if (deviceClass == static_cast<unsigned int>(CExoInput::INPUTDEVICE_MOUSE))
+            return 1;
+        if (static_cast<int>(deviceClass) >= CExoInput::INPUTDEVICE_JOYSTICKSTART) {
+            if (fieldOffset == DIJOFS_POV0 ||
+                (fieldOffset >= DIJOFS_BUTTON0 && fieldOffset < DIJOFS_BUTTON_END) ||
+                (fieldOffset != DIJOFS_X &&
+                 fieldOffset != DIJOFS_Y &&
+                 fieldOffset != DIJOFS_RX &&
+                 fieldOffset != DIJOFS_RY &&
+                 fieldOffset != DIJOFS_SLIDER0 &&
+                 fieldOffset != DIJOFS_SLIDER1 &&
+                 fieldOffset != DIJOFS_POV0))
+                return 0;
+            CExoJoystickState* p = m_pLastJoystickState + (deviceClass - 2);
+            switch (fieldOffset) {
+            case DIJOFS_X:
+                return p->m_lX;
+            case DIJOFS_Y:
+                return p->m_lY;
+            case DIJOFS_RX:
+                return p->m_lRx;
+            case DIJOFS_RY:
+                return p->m_lRy;
+            case DIJOFS_SLIDER0:
+                return p->m_lSlider0;
+            case DIJOFS_SLIDER1:
+                return p->m_lRz;
             }
-        } else {
-            return 0;
         }
     }
-    return result;
+    return 0;
 #endif
 }
 
@@ -750,27 +743,26 @@ void CExoRawInputInternal::ClearKeyboardBuffer()
 {
 #if KOTOR1
 #else
-
-    if (m_nKeyboardMode != 0) {
-        return;
-    }
-    if (m_pKeyboardDevice == 0) {
-        return;
-    }
-    if (m_bActive == 0) {
-        return;
-    }
-
-retry:
-    unsigned int count = static_cast<unsigned int>(-1);
-    int64_t result = m_pKeyboardDevice->GetDeviceData(DIDEVICEOBJECTDATA_SIZE, 0, &count, 0);
-    if (result == DIERR_NOTACQUIRED) {
-        int64_t acqResult = m_pKeyboardDevice->Acquire();
-        if (acqResult == DIERR_INPUTLOST) {
-            goto retry;
+    if (m_nKeyboardMode == 0 && m_pKeyboardDevice != 0 && m_bActive != 0)
+    {
+        int64_t result = DIERR_INPUTLOST;
+        while (result == DIERR_INPUTLOST)
+        {
+            unsigned int count = static_cast<unsigned int>(-1);
+            result = m_pKeyboardDevice->GetDeviceData(DIDEVICEOBJECTDATA_SIZE, 0, &count, 0);
+            if (result == DIERR_INPUTLOST)
+            {
+                result = m_pKeyboardDevice->Acquire();
+                if (result != DI_OK)
+                    return;
+            }
+            else if (result == DIERR_NOTACQUIRED)
+            {
+                result = m_pKeyboardDevice->Acquire();
+            }
+            else
+                return;
         }
-    } else if (result == DIERR_INPUTLOST) {
-        m_pKeyboardDevice->Acquire();
     }
 #endif
 }
@@ -1034,25 +1026,25 @@ CExoRawInputInternal::CExoRawInputInternal(HINSTANCE__* hInst, HWND__* hWnd)
     m_bInitialized = 0;
     m_bActive = 0;
     m_nKeyboardMode = 0;
-    m_pMouseDevice = 0;
     m_bRumbleEnabled = 1;
     m_bRumblePaused = 0;
+    m_pMouseDevice = 0;
     m_nReserved1 = 0;
 
     int64_t result = DirectInput8Create(hInst, DIRECTINPUT_VERSION_8, &IID_IDirectInput8A, reinterpret_cast<void**>(&m_pDirectInput), 0);
     if (result != DI_OK) {
         result = DirectInput8Create(hInst, DIRECTINPUT_VERSION_3, &IID_IDirectInput8A, reinterpret_cast<void**>(&m_pDirectInput), 0);
-        if (result != DI_OK) goto fail;
+        if (result != DI_OK) { ShutDownDirectInput(); return; }
     }
 
     result = m_pDirectInput->CreateDevice(&GUID_SysKeyboard, &m_pKeyboardDevice, 0);
-    if (result != DI_OK) goto fail;
+    if (result != DI_OK) { ShutDownDirectInput(); return; }
 
     result = m_pKeyboardDevice->SetDataFormat(&c_dfDIKeyboard);
-    if (result != DI_OK) goto fail;
+    if (result != DI_OK) { ShutDownDirectInput(); return; }
 
     result = m_pKeyboardDevice->SetCooperativeLevel(hWnd, DISCL_NONEXCLUSIVE | DISCL_FOREGROUND);
-    if (result != DI_OK) goto fail;
+    if (result != DI_OK) { ShutDownDirectInput(); return; }
 
     {
         DIPropDwordLocal prop;
@@ -1063,7 +1055,7 @@ CExoRawInputInternal::CExoRawInputInternal(HINSTANCE__* hInst, HWND__* hWnd)
         prop.dwData = kDeviceBufferEntries;
         result = m_pKeyboardDevice->SetProperty(DIPROP_BUFFERSIZE, &prop);
     }
-    if (result != DI_OK) goto fail;
+    if (result != DI_OK) { ShutDownDirectInput(); return; }
 
     m_nNumJoysticks = 0;
     m_pDirectInput->EnumDevices(DI8DEVCLASS_GAMECTRL, reinterpret_cast<void*>(CountJoysticksExt), this, DIEDFL_ATTACHEDONLY);
@@ -1072,18 +1064,15 @@ CExoRawInputInternal::CExoRawInputInternal(HINSTANCE__* hInst, HWND__* hWnd)
     m_pJoystickState = 0;
     m_pLastJoystickState = 0;
 
-    {
-        int n = m_nNumJoysticks;
-        if (n != 0) {
-            m_paJoystickDevices = new IDirectInputDeviceA*[n];
-            for (int i = 0; i < n; i++) {
-                m_paJoystickDevices[i] = 0;
-            }
-        }
-        if (n != 0) {
-            m_pJoystickState = new CExoJoystickState[n];
-            m_pLastJoystickState = new CExoJoystickState[n];
-        }
+    if (m_nNumJoysticks != 0) {
+        m_paJoystickDevices = new IDirectInputDeviceA*[m_nNumJoysticks];
+    }
+    for (int i = 0; i < m_nNumJoysticks; i++) {
+        m_paJoystickDevices[i] = 0;
+    }
+    if (m_nNumJoysticks != 0) {
+        m_pJoystickState = new CExoJoystickState[m_nNumJoysticks];
+        m_pLastJoystickState = new CExoJoystickState[m_nNumJoysticks];
     }
 
     g_nNumJoysticksFound = 0;
@@ -1129,10 +1118,7 @@ CExoRawInputInternal::CExoRawInputInternal(HINSTANCE__* hInst, HWND__* hWnd)
         m_pLastJoystickState[i].m_axisBound2Hi = 32767;
     }
     m_bInitialized = 1;
-    return;
 
-fail:
-    ShutDownDirectInput();
 }
 #endif
 

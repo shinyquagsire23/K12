@@ -20,6 +20,8 @@ public:
 
     void SetRoomInfo(const CResRef& resName, const Vector& vPosition);
     void SetRoomName(const CResRef& resName) { m_resRoom = resName; }
+    CResRef GetResRef() { return m_resRoom; }
+    Vector GetPosition() const { return m_vPosition; }
     void SetRoomEnvAudioProps(int nCount, CExoString* paNames, int* paTypes,
                               float* paValues);
 

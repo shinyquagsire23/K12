@@ -127,8 +127,8 @@ float GetObstructionFactor(Vector vFrom, Vector vTo)
             CSWSArea* pArea = pModule->GetArea();
             if (pArea != 0)
             {
-                Vector vHit = Vector(0.0f, 0.0f, 0.0f);
                 unsigned long long nHitId = OBJECT_INVALID;
+                Vector vHit = Vector(0.0f, 0.0f, 0.0f);
 
                 unsigned int nElapsed = 0;
                 unsigned long long nPrevHitId = OBJECT_INVALID;
@@ -328,32 +328,7 @@ void CSWSArea::EventHandler(unsigned int nEventType, unsigned long long nCallerI
     }
     else if (nEventType == static_cast<unsigned int>(CServerAIMaster::EVENT_AREA_TRANSITION))
     {
-        if (m_bTransitionPending == 0)
-        {
-            // Nothing armed yet: take the next pending id, copy the whole event forward, fade
-            // out and re-fire 500ms later to land in the arm above.
-            CScriptEvent* pTransition = new CScriptEvent();
-            // The same roll as GetNextTransitionPendingID, 1..255, never 0.
-            unsigned int nNext = static_cast<unsigned int>(m_transitionPendingID) + 1;
-            unsigned char nPendingID;
-            if (nNext & 256)
-                nPendingID = 1;
-            else
-                nPendingID = static_cast<unsigned char>(nNext);
-            m_transitionPendingID = nPendingID;
-            pTransition->SetInteger(0, nPendingID);
-            for (i = 0; i < 8; i++)
-            {
-                pTransition->SetString(i, pEvent->GetString(i));
-            }
-            g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                0, 500, m_objectId, m_objectId, nEventType, pTransition);
-            CGuiInGame* pInGameGui = g_pAppManager->m_pClientExoApp->GetInGameGui();
-            Vector vFade;  // black
-            pInGameGui->StartGlobalFade(0, 0.0f, 0.5f, vFade);
-            SetTransitionPending(1, nPendingID);
-        }
-        else
+        if (m_bTransitionPending != 0)
         {
             // A transition is already armed and this is its own re-fired event: only the one
             // carrying the in-flight id wins, so a stale queued transition is dropped.
@@ -369,6 +344,24 @@ void CSWSArea::EventHandler(unsigned int nEventType, unsigned long long nCallerI
                 }
                 SetTransitionPending(0, 0);
             }
+        }
+        else
+        {
+            // Nothing armed yet: take the next pending id, copy the whole event forward, fade
+            // out and re-fire 500ms later to land in the arm above.
+            CScriptEvent* pTransition = new CScriptEvent();
+            unsigned char nPendingID = GetNextTransitionPendingID();
+            pTransition->SetInteger(0, nPendingID);
+            for (i = 0; i < 8; i++)
+            {
+                pTransition->SetString(i, pEvent->GetString(i));
+            }
+            g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                0, 500, m_objectId, m_objectId, nEventType, pTransition);
+            CGuiInGame* pInGameGui = g_pAppManager->m_pClientExoApp->GetInGameGui();
+            Vector vFade;  // black
+            pInGameGui->StartGlobalFade(0, 0.0f, 0.5f, vFade);
+            SetTransitionPending(1, nPendingID);
         }
         delete pEvent;
     }
@@ -789,18 +782,18 @@ CSWSArea::CSWSArea(const CResRef& cResRef, int nFlags, unsigned long long nAreaI
     // The members this class adds on top of the CSWArea, CResHelper and CGameObject bases.
     m_pHeaderIds = new CSWSAreaHeaderIds;
     m_nAreaFlags = 0;
-    m_nWidth = 0;
+    m_chanceFog = 0;
     m_nHeight = 0;
-    m_nPlayersInArea = 0;
+    m_nWidth = 0;
+    m_nTileBitmapBytes = 0;
     m_nReserved1 = 0;
+    m_nPlayersInArea = 0;
+    m_modSpotCheck = 0;
+    m_nListenModifier = 0;
     m_lastUpdateDay = 0;
     m_lastUpdateTod = 0;
-    m_nListenModifier = 0;
-    m_chanceFog = 0;
-    m_modSpotCheck = 0;
     m_paGridDFSTransTable = 0;
     m_paPathPointDFSTransTable = 0;
-    m_nTileBitmapBytes = 0;
 
     // Bind the area resref into the CResHelper base.
     SetResRef(cResRef, nFlags);
@@ -818,19 +811,27 @@ CSWSArea::CSWSArea(const CResRef& cResRef, int nFlags, unsigned long long nAreaI
 
     unsigned int nHours, nMinutes;
     g_pAppManager->m_pServerExoApp->GetWorldTimer()->GetWorldTime(&nHours, &nMinutes);
-    m_bWeatherOn = 0;
-    m_nWeatherTimer = 0;
     m_nWeatherDay = nHours;
     m_nWeatherTod = nMinutes;
     m_nCurrentWeather = CSWCArea::WEATHER_CLEAR;
+    m_bWeatherOn = 0;
+    m_nWeatherTimer = 0;
     m_nWeatherOverride = WEATHER_NONE;
     m_nSentWeather = 0;
-    // The pathfinding, path-point and room tables are zeroed only here, after the object is registered.
-    m_pActivePathfindInfo = 0;
+    m_bAreaHeaderLoaded = 0;
+    m_nUnescapable = 0;
+#if !KOTOR1
+    m_disableTransit = 0;
+#endif
+    m_nPlayerRestrictMode = 0;
     m_nPathPointCount = 0;
     m_paPathPoints = 0;
     m_nPathPointLinkCount = 0;
     m_paPathPointLinks = 0;
+    m_pActivePathfindInfo = 0;
+    m_nLoadScreenID = 0;
+    m_nRoomCount = 0;
+    m_paRooms = 0;
     m_paRoomNames = 0;
     m_paRoomEnvAudio = 0;
     m_paRoomAmbientScale = 0;
@@ -841,23 +842,14 @@ CSWSArea::CSWSArea(const CResRef& cResRef, int nFlags, unsigned long long nAreaI
     m_paRoomDisableWeather = 0;
     m_paRoomTableIndex = 0;
 #endif
-    m_nRoomCount = 0;
-    m_paRooms = 0;
-    m_pClientArea = 0;
-    m_bAreaHeaderLoaded = 0;
-    m_nLoadScreenID = 0;
-    m_transitionPendingID = 0;
-    m_activeTransitionID = 0;
-    m_nUnescapable = 0;
-#if !KOTOR1
-    m_disableTransit = 0;
-#endif
-    m_nPlayerRestrictMode = 0;
     m_maxStealthXP = 0;
     m_currentStealthXP = 0;
     m_stealthXPDecrement = 0;
     m_bStealthXPEnabled = 0;
     m_bTransitionPending = 0;
+    m_transitionPendingID = 0;
+    m_activeTransitionID = 0;
+    m_pClientArea = 0;
 }
 
 CSWSArea::~CSWSArea()
@@ -1558,20 +1550,21 @@ int CSWSArea::LoadPlaceables(CResGFF* pGff, CResStruct* pStruct, int nFlags, int
         if (nUseTemplates)
         {
             CResRef refPlaceable = pGff->ReadFieldCResRef(&stElem, const_cast<char*>("TemplateResRef"), bSuccess, CResRef(""));
-            if (bSuccess && pPlaceable->LoadFromTemplate(refPlaceable, 1))
+            if (bSuccess == 0 || pPlaceable->LoadFromTemplate(refPlaceable, 1) == 0)
             {
-#if !KOTOR1  // K1: no tweak colour
-                pPlaceable->m_bUseTweakColor = pGff->ReadFieldBYTE(&stElem, const_cast<char*>("UseTweakColor"), bSuccess, 0);
-                pPlaceable->m_tweakColor = pGff->ReadFieldDWORD(&stElem, const_cast<char*>("TweakColor"), bSuccess, 0);
-#endif
-                goto DoLoad;
+                delete pPlaceable;
+                continue;
             }
+#if !KOTOR1  // K1: no tweak colour
+            pPlaceable->m_bUseTweakColor = pGff->ReadFieldBYTE(&stElem, const_cast<char*>("UseTweakColor"), bSuccess, 0);
+            pPlaceable->m_tweakColor = pGff->ReadFieldDWORD(&stElem, const_cast<char*>("TweakColor"), bSuccess, 0);
+#endif
         }
-        else if (pPlaceable->LoadPlaceable(pGff, &stElem, 0))
-            goto DoLoad;
-        delete pPlaceable;
-        continue;
-    DoLoad:
+        else if (pPlaceable->LoadPlaceable(pGff, &stElem, 0) == 0)
+        {
+            delete pPlaceable;
+            continue;
+        }
         float bearing = pGff->ReadFieldFLOAT(&stElem, const_cast<char*>("Bearing"), bSuccess, 0.0f);
         pPlaceable->m_bearing = bearing;
         Quaternion q(Vector(0.0f, 0.0f, 1.0f), bearing);
@@ -1753,7 +1746,7 @@ int CSWSArea::LoadArea(int nFlags)
     {
         for (j = 0; j < m_nRoomAudioCount; j++)
         {
-            if (m_paRoomNames[j].CompareNoCase(CResRef(m_paRooms[i].m_resRoom).GetResRefStr()))
+            if (m_paRoomNames[j].CompareNoCase(m_paRooms[i].GetResRef().GetResRefStr()))
             {
                 m_paRoomTableIndex[i] = static_cast<unsigned char>(j);
                 break;
@@ -1772,7 +1765,6 @@ int CSWSArea::LoadArea(int nFlags)
 
 // Reads the .are header: the reserved id block, the expansion list, the script slots, the area
 // fields, the room audio tables and the module map.
-// EFFECTIVE: the orig materializes the 708/354 map scales once per product (4 mov+fmov), ours once.
 int CSWSArea::LoadAreaHeader(CResStruct* pStruct)
 {
     int j;
@@ -1955,7 +1947,7 @@ int CSWSArea::LoadAreaHeader(CResStruct* pStruct)
                 int nMapPt1X, nMapPt1Y, nMapPt2X, nMapPt2Y;
                 if (m_pRes->GetFieldType(&stElem, const_cast<char*>("MapPt1X"), static_cast<unsigned int>(-1)) == 8)
                 {
-#if KOTOR1  // K1's map image is 440 x 256, K2's 708 x 354; K1 converts each read in place
+#if KOTOR1  // K1's map image is 440 x 256, K2's 708 x 354; K2 goes through a block local
                     nMapPt1X = static_cast<int>(__builtin_floorf(
                         m_pRes->ReadFieldFLOAT(&stElem, const_cast<char*>("MapPt1X"), bSuccess, 0.0f) * 440.0f + 0.5f));
                     nMapPt1Y = static_cast<int>(__builtin_floorf(
@@ -1965,18 +1957,15 @@ int CSWSArea::LoadAreaHeader(CResStruct* pStruct)
                     nMapPt2Y = static_cast<int>(__builtin_floorf(
                         m_pRes->ReadFieldFLOAT(&stElem, const_cast<char*>("MapPt2Y"), bSuccess, 0.0f) * 256.0f + 0.5f));
 #else
-                    float f1x;
-                    float f1y;
-                    float f2x;
-                    float f2y;
-                    f1x = m_pRes->ReadFieldFLOAT(&stElem, const_cast<char*>("MapPt1X"), bSuccess, 0.0f);
-                    f1y = m_pRes->ReadFieldFLOAT(&stElem, const_cast<char*>("MapPt1Y"), bSuccess, 0.0f);
-                    f2x = m_pRes->ReadFieldFLOAT(&stElem, const_cast<char*>("MapPt2X"), bSuccess, 0.0f);
-                    f2y = m_pRes->ReadFieldFLOAT(&stElem, const_cast<char*>("MapPt2Y"), bSuccess, 0.0f);
-                    nMapPt1X = static_cast<int>(__builtin_floorf(f1x * 708.0f + 0.5f));
-                    nMapPt1Y = static_cast<int>(__builtin_floorf(f1y * 354.0f + 0.5f));
-                    nMapPt2X = static_cast<int>(__builtin_floorf(f2x * 708.0f + 0.5f));
-                    nMapPt2Y = static_cast<int>(__builtin_floorf(f2y * 354.0f + 0.5f));
+                    float fPt;
+                    fPt = m_pRes->ReadFieldFLOAT(&stElem, const_cast<char*>("MapPt1X"), bSuccess, 0.0f);
+                    nMapPt1X = static_cast<int>(__builtin_floorf(fPt * 708.0f + 0.5f));
+                    fPt = m_pRes->ReadFieldFLOAT(&stElem, const_cast<char*>("MapPt1Y"), bSuccess, 0.0f);
+                    nMapPt1Y = static_cast<int>(__builtin_floorf(fPt * 354.0f + 0.5f));
+                    fPt = m_pRes->ReadFieldFLOAT(&stElem, const_cast<char*>("MapPt2X"), bSuccess, 0.0f);
+                    nMapPt2X = static_cast<int>(__builtin_floorf(fPt * 708.0f + 0.5f));
+                    fPt = m_pRes->ReadFieldFLOAT(&stElem, const_cast<char*>("MapPt2Y"), bSuccess, 0.0f);
+                    nMapPt2Y = static_cast<int>(__builtin_floorf(fPt * 354.0f + 0.5f));
 #endif
                 }
                 else
@@ -2810,42 +2799,52 @@ int CSWSArea::UpdatePositionInObjectsArray(CGameObject* pObject)
 
 // Broadcasts a weather change to every player in the area. A nWeather of 255 asks the area to
 // derive the change from its current weather.
-static inline unsigned char SentWeatherOf(CSWSArea* p) { return p->m_nSentWeather; }
 void CSWSArea::SetCurrentWeather(unsigned char nWeather, int bTurnOn)
 {
     if (nWeather == WEATHER_NONE)
     {
-        unsigned char nSent = m_nSentWeather;
-        unsigned char nCurrent = m_nCurrentWeather;
-
-        if (nSent == nCurrent)
+        if (m_nSentWeather == m_nCurrentWeather)
             return;
-
-        nWeather = nSent;
 
         if (m_nAreaFlags & 1)
         {
             m_nCurrentWeather = WEATHER_NONE;
-
-            if (SentWeatherOf(this) == CSWCArea::WEATHER_RAIN || SentWeatherOf(this) == CSWCArea::WEATHER_SNOW)
+            if (m_nSentWeather == CSWCArea::WEATHER_RAIN)
+            {
+                nWeather = CSWCArea::WEATHER_RAIN;
                 bTurnOn = 0;
+            }
+            else if (m_nSentWeather == CSWCArea::WEATHER_SNOW)
+            {
+                nWeather = CSWCArea::WEATHER_SNOW;
+                bTurnOn = 0;
+            }
+        }
+        else if (m_nSentWeather == CSWCArea::WEATHER_RAIN)
+        {
+            if (m_nCurrentWeather == CSWCArea::WEATHER_SNOW)
+            {
+                nWeather = CSWCArea::WEATHER_SNOW;
+                bTurnOn = 1;
+            }
             else
-                goto unknown;
+            {
+                nWeather = CSWCArea::WEATHER_RAIN;
+                bTurnOn = 0;
+            }
         }
-        else if (nSent == CSWCArea::WEATHER_RAIN)
+        else if (m_nSentWeather == CSWCArea::WEATHER_SNOW)
         {
-            bTurnOn = (nCurrent == CSWCArea::WEATHER_SNOW);
-            nWeather = (nCurrent == CSWCArea::WEATHER_SNOW) ? CSWCArea::WEATHER_SNOW : CSWCArea::WEATHER_RAIN;
-        }
-        else if (nSent == CSWCArea::WEATHER_SNOW)
-        {
-            bTurnOn = (nCurrent == CSWCArea::WEATHER_RAIN);
-            nWeather = (nCurrent == CSWCArea::WEATHER_RAIN) ? CSWCArea::WEATHER_RAIN : CSWCArea::WEATHER_SNOW;
-        }
-        else
-        {
-        unknown:
-            nWeather = WEATHER_NONE;
+            if (m_nCurrentWeather == CSWCArea::WEATHER_RAIN)
+            {
+                nWeather = CSWCArea::WEATHER_RAIN;
+                bTurnOn = 1;
+            }
+            else
+            {
+                nWeather = CSWCArea::WEATHER_SNOW;
+                bTurnOn = 0;
+            }
         }
     }
 
@@ -2853,10 +2852,8 @@ void CSWSArea::SetCurrentWeather(unsigned char nWeather, int bTurnOn)
 
     if (pList != 0)
     {
-        CExoLinkedListNode* pNode = pList->m_pInternal->m_pHead;
-        CSWSPlayer* pPlayer = (pList->m_pInternal->m_pHead != 0)
-                                  ? static_cast<CSWSPlayer*>(pList->m_pInternal->m_pHead->m_pData)
-                                  : 0;
+        CExoLinkedListNode* pNode = pList->GetHeadPos();
+        CSWSPlayer* pPlayer = static_cast<CSWSPlayer*>(pList->GetHead());
 
         while (pNode != 0)
         {
@@ -2865,8 +2862,7 @@ void CSWSArea::SetCurrentWeather(unsigned char nWeather, int bTurnOn)
                 CSWSObject* pObject = pPlayer->GetGameObject();
 
                 if (pObject != 0 && pObject->GetArea() != 0
-                    && static_cast<CSWSArea*>(pObject->GetArea())->m_objectId
-                           == m_objectId)
+                    && pObject->GetArea()->m_objectId == m_objectId)
                 {
                     g_pAppManager->m_pServerExoApp->GetSWSMessage()
                         ->SendServerToPlayerArea_Weather(pPlayer, nWeather, bTurnOn,
@@ -2874,7 +2870,7 @@ void CSWSArea::SetCurrentWeather(unsigned char nWeather, int bTurnOn)
                 }
             }
 
-            pPlayer = reinterpret_cast<CSWSPlayer*>(pList->GetNext(pNode));
+            pPlayer = static_cast<CSWSPlayer*>(pList->GetNext(pNode));
         }
     }
 
@@ -2885,7 +2881,6 @@ void CSWSArea::SetCurrentWeather(unsigned char nWeather, int bTurnOn)
 // little slack.
 void CSWSArea::PlayVisualEffect(unsigned short nEffectId, const Vector& vPosition)
 {
-    int i;
     float fRange;
     g_pRules->m_p2DArrays->m_pVisualEffect->GetFLOATEntry(nEffectId, CExoString("RADIUS"), &fRange);
 
@@ -2895,15 +2890,15 @@ void CSWSArea::PlayVisualEffect(unsigned short nEffectId, const Vector& vPositio
     float fXMax = fRange + vPosition.x;
 
     CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
+    int nIndex;
     CGameObject* pObject;
 
-    int nIndex;
     if (GetFirstObjectIndiceByX(&nIndex, fXMin) != 1)
         return;
 
-    for (i = nIndex; i < m_aObjectsByX.m_count; i++)
+    for (; nIndex < m_aObjectsByX.m_count; nIndex++)
     {
-        if (pObjectArray->GetGameObject(m_aObjectsByX.m_pArray[i], &pObject)
+        if (pObjectArray->GetGameObject(m_aObjectsByX.m_pArray[nIndex], &pObject)
                 != CGameObjectArray::SUCCESS)
             continue;
 
@@ -3207,11 +3202,10 @@ int CSWSArea::ClearLineOfSight(const Vector& vFrom, const Vector& vTo, Vector* p
                                unsigned long long idB, int f, int g)
 {
     int i;
-    float fZLow = (vFrom.z < vTo.z) ? vFrom.z : vTo.z;
-    float fZHigh = (vFrom.z < vTo.z) ? vTo.z : vFrom.z;
-
     Vector vRoomHit = {};
     unsigned long long oidRoomHit = OBJECT_INVALID;
+    float fZLow = (vFrom.z < vTo.z) ? vFrom.z : vTo.z;
+    float fZHigh = (vFrom.z < vTo.z) ? vTo.z : vFrom.z;
 
     CExoArrayList<CGameObject*> aObjects;
 
@@ -3224,9 +3218,6 @@ int CSWSArea::ClearLineOfSight(const Vector& vFrom, const Vector& vTo, Vector* p
         aObjects.Add(pObject);
 
     CWalkHitInfo hitInfo;
-    hitInfo.m_hitType = 0;
-    hitInfo.m_hitSubType = 0;
-    hitInfo.m_hitObjectId = OBJECT_INVALID;
 
     int bResult = 1;
     int nResult = NoNonWalkPolysDetailed(vFrom, vTo, fZLow, fZHigh, 0.001f, OBJECT_INVALID,
@@ -3234,9 +3225,7 @@ int CSWSArea::ClearLineOfSight(const Vector& vFrom, const Vector& vTo, Vector* p
 
     if (nResult == 0)
     {
-        pOut->x = hitInfo.m_hitPosition.x;
-        pOut->y = hitInfo.m_hitPosition.y;
-        pOut->z = hitInfo.m_hitPosition.z;
+        *pOut = hitInfo.m_hitPosition;
         bResult = 0;
     }
 
@@ -3445,11 +3434,11 @@ int CSWSArea::PackAreaIntoMessage(int nX, int nY, int nZ, CSWSPlayer* pPlayer)
     pMsg->WriteINT(m_nPartSoundCount, 32);
     for (j = 0; j < m_nPartSoundCount; j++)
     {
-        pMsg->WriteCExoString(m_lstPartSoundRoomNames.m_pArray[j], 32);
-        pMsg->WriteBOOL(m_lstPartSoundLooping.m_pArray[j]);
-        pMsg->WriteCExoString(m_lstPartSoundModelParts.m_pArray[j], 32);
-        pMsg->WriteCExoString(m_lstPartSoundOmenEvents.m_pArray[j], 32);
-        pMsg->WriteCResRef(m_lstPartSoundResRefs.m_pArray[j], 16);
+        pMsg->WriteCExoString(m_lstPartSoundRoomNames[j], 32);
+        pMsg->WriteBOOL(m_lstPartSoundLooping[j]);
+        pMsg->WriteCExoString(m_lstPartSoundModelParts[j], 32);
+        pMsg->WriteCExoString(m_lstPartSoundOmenEvents[j], 32);
+        pMsg->WriteCResRef(m_lstPartSoundResRefs[j], 16);
     }
 
     // Read after both room lists, because the client expects the north axis and the extents here.

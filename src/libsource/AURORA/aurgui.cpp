@@ -399,7 +399,7 @@ enum { kImageFlipMask = 0xc, kImageFlipV = 0x4, kImageFlipH = 0x8 };
 int noguirender;
 
 short CAurGUIDraw::cm_nCurrentViewport;
-CAurGUIDraw::Viewport CAurGUIDraw::cm_nViewportStack[10];
+short CAurGUIDraw::cm_nViewportStack[10][5];
 
 // Returns the running alpha of the current viewport. The stack holds nested scissor clips whose
 // alphas multiply, and -1 means nothing has been pushed. The accumulation includes the current
@@ -418,11 +418,11 @@ void AurGUIStartLayer() {
     int anViewport[4];
     GLRender::GetViewPort(anViewport);
 
-    CAurGUIDraw::cm_nViewportStack[0].nX = static_cast<short>(anViewport[0]);
-    CAurGUIDraw::cm_nViewportStack[0].nY = static_cast<short>(anViewport[1]);
-    CAurGUIDraw::cm_nViewportStack[0].nWidth = static_cast<short>(anViewport[2]);
-    CAurGUIDraw::cm_nViewportStack[0].nHeight = static_cast<short>(anViewport[3]);
-    CAurGUIDraw::cm_nViewportStack[0].bBlend = 0;
+    CAurGUIDraw::cm_nViewportStack[0][VIEWPORT_X] = static_cast<short>(anViewport[0]);
+    CAurGUIDraw::cm_nViewportStack[0][VIEWPORT_Y] = static_cast<short>(anViewport[1]);
+    CAurGUIDraw::cm_nViewportStack[0][VIEWPORT_WIDTH] = static_cast<short>(anViewport[2]);
+    CAurGUIDraw::cm_nViewportStack[0][VIEWPORT_HEIGHT] = static_cast<short>(anViewport[3]);
+    CAurGUIDraw::cm_nViewportStack[0][VIEWPORT_SCISSOR] = 0;
     CAurGUIDraw::cm_fViewportAlpha[0] = 1.0f;
     CAurGUIDraw::cm_nCurrentViewport = 0;
 
@@ -457,17 +457,19 @@ void AurGUIStopLayer() {
 // vColor is both a colour and a mode: (-1,-1,-1) pushes the viewport but paints nothing, (-2,-2,-2)
 // paints a fixed grey, and any other value is the RGB. The alpha comes from the float parameter,
 // not from the vector. bClear also clears depth and stencil and turns blending on.
+static inline void roundToInt(int& iResult, float fValue) { iResult = static_cast<int>(fValue); }
+
 int AurGUISetupViewport(int x, int y, int w, int h, const Vector& vColor, bool bClear, float fAlpha)
 {
-    if (x + w < 0 || noguirender || g_nScreenWidth <= x || h < 1 || w < 1 || y + h < 0 ||
-        g_nScreenHeight <= y)
+    if (noguirender)
+        return 0;
+    if (x + w < 0 || y + h < 0 || w <= 0 || h <= 0 || x >= g_nScreenWidth || y >= g_nScreenHeight)
         return 0;
 
-    short nParent = CAurGUIDraw::cm_nCurrentViewport;
 #ifdef K2_HOST_BUILD
     // The GUI draws on unit 0 only. The post-process passes can leave units 1-3 enabled under
     // gl4es's fixed-function emulation, which would multiply every GUI quad by those textures.
-    if (nParent == 0) {
+    if (CAurGUIDraw::cm_nCurrentViewport == 0) {
         for (unsigned int nUnit = 1; nUnit < 4; nUnit++) {
             ASLgl::glActiveTextureARB(GL_TEXTURE0 + nUnit);
             ASLgl::glDisable(GL_TEXTURE_2D);
@@ -476,33 +478,31 @@ int AurGUISetupViewport(int x, int y, int w, int h, const Vector& vColor, bool b
         ASLgl::glActiveTextureARB(GL_TEXTURE0);
     }
 #endif
-    const CAurGUIDraw::Viewport& parent = CAurGUIDraw::cm_nViewportStack[nParent];
-    short nViewport = ++CAurGUIDraw::cm_nCurrentViewport;
-    CAurGUIDraw::Viewport& viewport = CAurGUIDraw::cm_nViewportStack[nViewport];
-
-    viewport.nX = parent.nX + static_cast<short>(x);
-    viewport.nY = parent.nY + static_cast<short>(y);
-    viewport.nWidth = static_cast<short>(w);
-    viewport.nHeight = static_cast<short>(h);
-    viewport.bBlend = bClear;
-
-    CAurGUIDraw::cm_fViewportAlpha[nViewport] = fAlpha;
+    short nViewportX = x + CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_X];
+    short nViewportY = y + CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_Y];
+    CAurGUIDraw::cm_nCurrentViewport++;
+    CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_X] = nViewportX;
+    CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_Y] = nViewportY;
+    CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_WIDTH] = w;
+    CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_HEIGHT] = h;
+    CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_SCISSOR] = bClear;
+    CAurGUIDraw::cm_fViewportAlpha[CAurGUIDraw::cm_nCurrentViewport] = fAlpha;
 
     // The stack is in port screen coordinates (origin top left), so the GL row is the flipped one.
-    ASLgl::glViewport(viewport.nX,
-                      CAurGUIDraw::cm_nViewportStack[0].nHeight - (viewport.nY + h), w, h);
+    ASLgl::glViewport(nViewportX, CAurGUIDraw::cm_nViewportStack[0][VIEWPORT_HEIGHT] - nViewportY - h, w, h);
 
-    float fRed = vColor.x;
-    float fGreen = vColor.y;
-    float fBlue = vColor.z;
-    int nAlpha = static_cast<int>(fAlpha * 255.0f);
+    int nRed;
+    int nGreen;
+    int nBlue;
+    int nAlpha;
+    roundToInt(nRed, vColor.x * 255.0f);
+    roundToInt(nGreen, vColor.y * 255.0f);
+    roundToInt(nBlue, vColor.z * 255.0f);
+    roundToInt(nAlpha, fAlpha * 255.0f);
     int bNotSentinel = vColor != Vector(-1.0f, -1.0f, -1.0f);
     if (nAlpha >= 1 && bNotSentinel) {
         // glColor4ubv reads the bytes in memory order: R = x, G = y, B = z, A = alpha.
-        unsigned int nPacked = static_cast<unsigned int>(static_cast<int>(fRed * 255.0f)) |
-                               (static_cast<unsigned int>(nAlpha) << 24) |
-                               (static_cast<unsigned int>(static_cast<int>(fGreen * 255.0f)) << 8) |
-                               (static_cast<unsigned int>(static_cast<int>(fBlue * 255.0f)) << 16);
+        unsigned int nPacked = static_cast<unsigned int>(nRed) | (static_cast<unsigned int>(nGreen) << 8) | (static_cast<unsigned int>(nBlue) << 16) | (static_cast<unsigned int>(nAlpha) << 24);
         unsigned int nColor = equal(vColor, Vector(-2.0f, -2.0f, -2.0f)) ? kColourTranslucentBlack : nPacked;
         GLRender::Disable(Aurora::kCapTexture2D);
         GLRender::Disable(Aurora::kCapLighting);
@@ -525,8 +525,8 @@ int AurGUISetupViewport(int x, int y, int w, int h, const Vector& vColor, bool b
 // Entry 0 of the viewport stack is the whole screen: the one viewport whose size the GUI reads
 // directly.
 void AurGUIGetScreenSize(int& nWidth, int& nHeight) {
-    nWidth = CAurGUIDraw::cm_nViewportStack[0].nWidth;
-    nHeight = CAurGUIDraw::cm_nViewportStack[0].nHeight;
+    nWidth = CAurGUIDraw::cm_nViewportStack[0][VIEWPORT_WIDTH];
+    nHeight = CAurGUIDraw::cm_nViewportStack[0][VIEWPORT_HEIGHT];
 }
 
 // Pop one scissor sub-viewport and re-install the one below it as the GL viewport. The stack is
@@ -536,12 +536,12 @@ void AurGUICloseViewport() {
         return;
 
     short nViewport = --CAurGUIDraw::cm_nCurrentViewport;
-    const CAurGUIDraw::Viewport& viewport = CAurGUIDraw::cm_nViewportStack[nViewport];
+    const short* viewport = CAurGUIDraw::cm_nViewportStack[nViewport];
 
-    ASLgl::glViewport(viewport.nX, CAurGUIDraw::cm_nViewportStack[0].nHeight - viewport.nY - viewport.nHeight,
-                      viewport.nWidth, viewport.nHeight);
+    ASLgl::glViewport(viewport[VIEWPORT_X], CAurGUIDraw::cm_nViewportStack[0][VIEWPORT_HEIGHT] - viewport[VIEWPORT_Y] - viewport[VIEWPORT_HEIGHT],
+                      viewport[VIEWPORT_WIDTH], viewport[VIEWPORT_HEIGHT]);
 
-    if (CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].bBlend)
+    if (CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_SCISSOR])
         GLRender::Enable(Aurora::kCapDepthTest);
     else
         GLRender::Disable(Aurora::kCapDepthTest);
@@ -560,10 +560,10 @@ void CAurGUIStringInternal::DrawBoundingRect(Vector, float) {
     GLRender::Disable(Aurora::kCapBlend);
 
     int nPosY = m_positionY;
-    const CAurGUIDraw::Viewport& viewport =
+    const short* viewport =
         CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport];
-    float fWidth = static_cast<float>(viewport.nWidth);
-    float fHeight = static_cast<float>(viewport.nHeight);
+    float fWidth = static_cast<float>(viewport[VIEWPORT_WIDTH]);
+    float fHeight = static_cast<float>(viewport[VIEWPORT_HEIGHT]);
     float fLeft = static_cast<float>(m_positionX) / fWidth;
     float fTop = 1.0f - static_cast<float>(nPosY) / fHeight;
     float fBottom = 1.0f - static_cast<float>(nPosY + m_sizeY) / fHeight;
@@ -588,35 +588,35 @@ void CAurGUIStringInternal::DrawBoundingRect(Vector, float) {
 // layout members stay in pixels.
 
 void CAurGUIStringInternal::GetPositionBoundingRect(float& x, float& y) {
-    const CAurGUIDraw::Viewport& viewport =
+    const short* viewport =
         CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport];
-    x = static_cast<float>(m_positionX) / static_cast<float>(viewport.nWidth);
-    y = static_cast<float>(m_positionY) / static_cast<float>(viewport.nHeight);
+    x = static_cast<float>(m_positionX) / static_cast<float>(viewport[VIEWPORT_WIDTH]);
+    y = static_cast<float>(m_positionY) / static_cast<float>(viewport[VIEWPORT_HEIGHT]);
 }
 
 void CAurGUIStringInternal::SetPositionBoundingRect(float x, float y) {
-    const CAurGUIDraw::Viewport& viewport =
+    const short* viewport =
         CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport];
-    m_positionX = static_cast<int>(x * static_cast<float>(viewport.nWidth));
-    m_positionY = static_cast<int>(y * static_cast<float>(viewport.nHeight));
+    m_positionX = static_cast<int>(x * static_cast<float>(viewport[VIEWPORT_WIDTH]));
+    m_positionY = static_cast<int>(y * static_cast<float>(viewport[VIEWPORT_HEIGHT]));
 }
 
 void CAurGUIStringInternal::GetSizeBoundingRect(float& x, float& y) {
-    const CAurGUIDraw::Viewport& viewport =
+    const short* viewport =
         CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport];
-    x = static_cast<float>(m_sizeX) / static_cast<float>(viewport.nWidth);
-    y = static_cast<float>(m_sizeY) / static_cast<float>(viewport.nHeight);
+    x = static_cast<float>(m_sizeX) / static_cast<float>(viewport[VIEWPORT_WIDTH]);
+    y = static_cast<float>(m_sizeY) / static_cast<float>(viewport[VIEWPORT_HEIGHT]);
 }
 
 void CAurGUIStringInternal::SetSizeBoundingRect(float x, float y) {
-    const CAurGUIDraw::Viewport& viewport =
+    const short* viewport =
         CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport];
 #if KOTOR1  // K1: the pixel size is rounded up
-    m_sizeX = static_cast<int>(__builtin_ceilf(x * static_cast<float>(viewport.nWidth)));
-    m_sizeY = static_cast<int>(__builtin_ceilf(y * static_cast<float>(viewport.nHeight)));
+    m_sizeX = static_cast<int>(__builtin_ceilf(x * static_cast<float>(viewport[VIEWPORT_WIDTH])));
+    m_sizeY = static_cast<int>(__builtin_ceilf(y * static_cast<float>(viewport[VIEWPORT_HEIGHT])));
 #else
-    m_sizeX = static_cast<int>(x * static_cast<float>(viewport.nWidth));
-    m_sizeY = static_cast<int>(y * static_cast<float>(viewport.nHeight));
+    m_sizeX = static_cast<int>(x * static_cast<float>(viewport[VIEWPORT_WIDTH]));
+    m_sizeY = static_cast<int>(y * static_cast<float>(viewport[VIEWPORT_HEIGHT]));
 #endif
 }
 
@@ -737,10 +737,9 @@ static inline float K1GlyphAdvance(CAurFontInfo* pFontInfo, float fScale, unsign
                100.0f;
 }
 #endif
+#if KOTOR1
 void CAurGUIStringInternal::WrapStrings(int nWidth)
 {
-    int nCount;
-#if KOTOR1  // K1: an object under 30 px wide falls back to the plain screen scale
 #ifdef K2_QOL_FULLSCREEN   // desktop: the window can change size (swguioptions.cpp K1QolApplyDisplay)
     float s_fScale = static_cast<float>(g_SDL_mode.h) / 768.0f;
 #else
@@ -748,201 +747,245 @@ void CAurGUIStringInternal::WrapStrings(int nWidth)
 #endif
     if (m_sizeX < 30)
         m_fFontScale = s_fScale;
-#endif
     if (m_positionX == 0 && m_sizeX == 0)
         return;
-
-#if !KOTOR1
-    UpdateFontScale();
-#endif
 
     CAurFontInfo* pFontInfo = m_spFontTexture.m_pObject->GetFontInfo();
 
     m_lineOffsets.m_count = 0;
     m_lines.m_count = 0;
 
-    char* pszText = m_pText;
-#if KOTOR1  // K1: every glyph width below is rounded up
-    int nCharWidth = static_cast<int>(__builtin_ceilf((pFontInfo->m_aMax[static_cast<unsigned char>(*pszText)].x -
-                                           pFontInfo->m_aMin[static_cast<unsigned char>(*pszText)].x) *
+    unsigned char* pLineStart = reinterpret_cast<unsigned char*>(m_pText);
+    unsigned char* pChar = reinterpret_cast<unsigned char*>(m_pText);
+
+    const Vector* pMax = pFontInfo->m_aMax.m_pData;
+    const Vector* pMin = pFontInfo->m_aMin.m_pData;
+    int nCharWidth = static_cast<int>(__builtin_ceilf((pMax[*pChar].x -
+                                           pMin[*pChar].x) *
                                           pFontInfo->m_fWidthScale * m_fFontScale * 100.0f));
-#else
-    int nCharWidth = static_cast<int>((pFontInfo->m_aMax[static_cast<unsigned char>(*pszText)].x -
-                            pFontInfo->m_aMin[static_cast<unsigned char>(*pszText)].x) *
-                           pFontInfo->m_fWidthScale * m_fFontScale * 100.0f);
-#endif
 
     if (nWidth == -1)
         nWidth = m_sizeX;
-
     short nMaxWidth = static_cast<short>(nWidth);
 
-#if KOTOR1
     int nOSWidth = static_cast<int>(__builtin_ceilf(K1GlyphAdvance(pFontInfo, m_fFontScale, 111)));
-#else
-    int nOSWidth = static_cast<int>((pFontInfo->m_fSpacing + pFontInfo->m_aMax[111].x -
-                          pFontInfo->m_aMin[111].x) *
-                         pFontInfo->m_fWidthScale * m_fFontScale * 100.0f);
-#endif
 
     if (strlen(m_pText) == 1 && static_cast<short>(nWidth) < nOSWidth)
         return;
-    if (strlen(m_pText) <= 2 && static_cast<short>(nWidth) < 2 * nOSWidth)
+    if (strlen(m_pText) <= 2 && 2 * nOSWidth > static_cast<short>(nWidth))
         return;
-#if !KOTOR1
-    if (m_pText[0] == 0)
-        return;
-#endif
 
-    char* pszCur = pszText;
-    int nCurWidth = nCharWidth;
     int nAcc = nCharWidth;
+    int nCurWidth = nCharWidth;
 
-#if KOTOR1  // K1: no pass limit; it stops past 1000 lines instead
-    while (*pszCur != 0)
-#else
-    for (nCount = 0; nCount < 100; nCount++)
-#endif
+    int nChar;
+    unsigned char* pBreak;
+    while (*pChar != 0)
     {
-        char* pszNext = pszCur + 1;
-        while (*pszCur == '\n')
+        pBreak = 0;
+        while (*pChar == '\n')
         {
+            pLineStart = ++pChar;
             m_lineOffsets.Add(0);
             m_lines.Add(0);
-            pszCur++;
-            pszNext++;
         }
 
-        char* pszBreak = 0;
-        char* pszScan = pszCur;
-
-        if (*pszCur == 0)
+        if (*pChar == 0)
             nCurWidth = nMaxWidth;
 
-        if (nCurWidth < nMaxWidth)
+        while (nCurWidth < nMaxWidth)
         {
-            while (true)
+            if (*pChar == '-' && isalpha(pChar[-1]) && isalpha(pChar[1]))
             {
-                pszScan = pszNext;
-#if KOTOR1  // K1: only a hyphen between two letters is a break opportunity here
-                if (pszScan[-1] == '-' && isalpha(static_cast<unsigned char>(pszScan[-2])) &&
-                    isalpha(static_cast<unsigned char>(*pszScan)))
-#else
-                if (pszScan[-1] == ' ' ||
-                    (pszScan[-1] == '-' && isalpha(static_cast<unsigned char>(pszScan[-2])) &&
-                                           isalpha(static_cast<unsigned char>(*pszScan))))
-#endif
-                {
-                    pszBreak = pszScan - 1;
-                    nAcc = nCurWidth;
-                }
-                if (*pszScan == 0 || *pszScan == '\n')
-                    break;
-#if KOTOR1  // K1: rounded up past a quarter of the screen scale
-                nCurWidth += static_cast<int>(__builtin_ceilf(
-                    s_fScale * 0.25f + K1GlyphAdvance(pFontInfo, m_fFontScale, static_cast<unsigned char>(*pszScan))));
-#else
-                nCurWidth += static_cast<int>(m_fFontScale * (pFontInfo->m_fSpacing +
-                                     (pFontInfo->m_aMax[static_cast<unsigned char>(*pszScan)].x -
-                                      pFontInfo->m_aMin[static_cast<unsigned char>(*pszScan)].x) *
-                                      pFontInfo->m_fWidthScale) * 100.0f + kGlyphRoundBias);
-#endif
-                if (*pszScan == ' ')
-                {
-                    pszBreak = pszScan;
-                    nAcc = nCurWidth;
-                }
-                pszNext = pszScan + 1;
-                if (nCurWidth >= nMaxWidth)
-                    break;
+                pBreak = pChar;
+                nAcc = nCurWidth;
+            }
+            ++pChar;
+            if (*pChar == 0 || *pChar == '\n')
+                break;
+            nChar = *pChar;
+            nCurWidth += static_cast<int>(__builtin_ceilf(
+                s_fScale * 0.25f + (pFontInfo->m_fSpacing * m_fFontScale * 100.0f + m_fFontScale * ((pFontInfo->m_aMax[nChar].x - pFontInfo->m_aMin[nChar].x) * pFontInfo->m_fWidthScale) * 100.0f)));
+            if (*pChar == ' ')
+            {
+                pBreak = pChar;
+                nAcc = nCurWidth;
             }
         }
 
-        if (*pszScan != 0 && *pszScan != '\n')
+        if (*pChar == '\n' || *pChar == 0)
         {
-            if (pszBreak != 0)
+            m_lineOffsets.Add(nCurWidth);
+            m_lines.Add(static_cast<int>(pChar - pLineStart));
+            if (*pChar == '\n')
+                ++pChar;
+        }
+        else
+        {
+            if (pBreak == 0)
             {
-                int nLen = static_cast<int>(pszBreak - pszCur);
-                if (*pszBreak == ' ')
+                nAcc = nCurWidth - static_cast<int>(__builtin_ceilf((pFontInfo->m_fSpacing * m_fFontScale * 100.0f + m_fFontScale * ((pFontInfo->m_aMax[*pChar].x - pFontInfo->m_aMin[*pChar].x) * pFontInfo->m_fWidthScale) * 100.0f)));
+                --pChar;
+                if (pChar == reinterpret_cast<unsigned char*>(m_pText))
+                {
+                    m_lineOffsets.m_count = 0;
+                    m_lines.m_count = 0;
+                    return;
+                }
+                nAcc = static_cast<unsigned short>(nAcc -
+                           static_cast<int>(__builtin_ceilf((pFontInfo->m_fSpacing * m_fFontScale * 100.0f + m_fFontScale * ((pFontInfo->m_aMax[*pChar].x - pFontInfo->m_aMin[*pChar].x) * pFontInfo->m_fWidthScale) * 100.0f)))) +
+                       static_cast<int>(__builtin_ceilf((pFontInfo->m_fSpacing * m_fFontScale * 100.0f + m_fFontScale * ((pFontInfo->m_aMax[45].x - pFontInfo->m_aMin[45].x) * pFontInfo->m_fWidthScale) * 100.0f)));
+                m_lines.Add(static_cast<int>(pLineStart - pChar));
+                m_lineOffsets.Add(static_cast<short>(nAcc));
+            }
+            else
+            {
+                int nLen = static_cast<int>(pBreak - pLineStart);
+                if (*pBreak == ' ')
                 {
                     m_lines.Add(nLen);
-#if KOTOR1
-                    nAcc -= static_cast<int>(__builtin_ceilf(K1GlyphAdvance(pFontInfo, m_fFontScale, 32)));
-#else
-                    nAcc -= static_cast<int>(m_fFontScale * (pFontInfo->m_fSpacing +
-                                 (pFontInfo->m_aMax[32].x - pFontInfo->m_aMin[32].x) *
-                                  pFontInfo->m_fWidthScale) * 100.0f);
-#endif
+                    nAcc -= static_cast<int>(__builtin_ceilf((pFontInfo->m_fSpacing * m_fFontScale * 100.0f + m_fFontScale * ((pFontInfo->m_aMax[32].x - pFontInfo->m_aMin[32].x) * pFontInfo->m_fWidthScale) * 100.0f)));
                 }
                 else
                 {
                     m_lines.Add(nLen + 1);
                 }
                 m_lineOffsets.Add(static_cast<short>(nAcc));
-                pszCur = pszBreak + 1;
+                pChar = pBreak + 1;
             }
-            else
+        }
+
+        pLineStart = pChar;
+        int nNext = *pChar;
+        nCurWidth = static_cast<int>(__builtin_ceilf((pFontInfo->m_aMax[nNext].x -
+                                          pFontInfo->m_aMin[nNext].x) *
+                                         pFontInfo->m_fWidthScale * m_fFontScale * 100.0f));
+        if (m_lines.m_count > 1000)
+            return;
+    }
+}
+#else
+void CAurGUIStringInternal::WrapStrings(int nWidth)
+{
+    if (m_positionX == 0 && m_sizeX == 0)
+        return;
+
+    UpdateFontScale();
+
+    CAurFontInfo* pInfo = m_spFontTexture.m_pObject->GetFontInfo();
+    m_lineOffsets.m_count = 0;
+    m_lines.m_count = 0;
+
+    unsigned char* pLineStart = reinterpret_cast<unsigned char*>(m_pText);
+    unsigned char* pChar = pLineStart;
+
+    const Vector* pMax = pInfo->m_aMax.m_pData;
+    const Vector* pMin = pInfo->m_aMin.m_pData;
+    short nBreakWidth = static_cast<short>((pMax[*pChar].x - pMin[*pChar].x) * pInfo->m_fWidthScale * m_fFontScale * 100.0f);
+    int nLineWidth = nBreakWidth;
+
+    if (nWidth == -1)
+        nWidth = m_sizeX;
+    short nWrapWidth = static_cast<short>(nWidth);
+
+    short nMinWidth = static_cast<short>((pInfo->m_fSpacing +
+        pInfo->m_aMax['o'].x - pInfo->m_aMin['o'].x) *
+        pInfo->m_fWidthScale * m_fFontScale * 100.0f);
+
+    if (strlen(m_pText) == 1 && nWrapWidth < nMinWidth)
+        return;
+    if (strlen(m_pText) <= 2 && nWrapWidth < 2 * nMinWidth)
+        return;
+
+    int nChar;
+    unsigned char* pBreak;
+    int nLines = 0;
+    while (*pChar)
+    {
+        if (++nLines > 100)
+        {
+            CExoString sString(m_pText);
+            return;
+        }
+        pBreak = 0;
+        while (*pChar == '\n')
+        {
+            pLineStart = ++pChar;
+            m_lineOffsets.Add(0);
+            m_lines.Add(0);
+        }
+
+        if (*pChar == 0)
+            nLineWidth = nWrapWidth;
+
+        while (nLineWidth < nWrapWidth)
+        {
+            if (*pChar == ' ' ||
+                (*pChar == '-' && isalpha(pChar[-1]) && isalpha(pChar[1])))
             {
-                char* pszLast = pszScan - 1;
-                if (pszLast == m_pText)
+                pBreak = pChar;
+                nBreakWidth = nLineWidth;
+            }
+            ++pChar;
+            if (*pChar == 0 || *pChar == '\n')
+                break;
+            nChar = *pChar;
+            nLineWidth += static_cast<int>((pInfo->m_fSpacing +
+                (pInfo->m_aMax[nChar].x - pInfo->m_aMin[nChar].x) *
+                pInfo->m_fWidthScale) * m_fFontScale * 100.0f + kGlyphRoundBias);
+            if (*pChar == ' ')
+            {
+                pBreak = pChar;
+                nBreakWidth = nLineWidth;
+            }
+        }
+
+        if (*pChar == '\n' || *pChar == 0)
+        {
+            m_lineOffsets.Add(nLineWidth);
+            m_lines.Add(static_cast<int>(pChar - pLineStart));
+            if (*pChar == '\n')
+                ++pChar;
+        }
+        else
+        {
+            if (pBreak == 0)
+            {
+                nBreakWidth = static_cast<short>(nLineWidth - static_cast<int>((pInfo->m_fSpacing + (pInfo->m_aMax[*pChar].x - pInfo->m_aMin[*pChar].x) * pInfo->m_fWidthScale) * m_fFontScale * 100.0f));
+                --pChar;
+                if (pChar == reinterpret_cast<unsigned char*>(m_pText))
                 {
                     m_lineOffsets.m_count = 0;
                     m_lines.m_count = 0;
                     return;
                 }
-#if KOTOR1
-                nAcc = static_cast<unsigned short>(nCurWidth -
-                           static_cast<int>(__builtin_ceilf(
-                               K1GlyphAdvance(pFontInfo, m_fFontScale, static_cast<unsigned char>(*pszScan)))) -
-                           static_cast<int>(__builtin_ceilf(
-                               K1GlyphAdvance(pFontInfo, m_fFontScale, static_cast<unsigned char>(*pszLast))))) +
-                       static_cast<int>(__builtin_ceilf(K1GlyphAdvance(pFontInfo, m_fFontScale, 45)));
-#else
-                nAcc = static_cast<unsigned short>(nCurWidth -
-                           static_cast<int>(m_fFontScale * (pFontInfo->m_fSpacing +
-                                  (pFontInfo->m_aMax[static_cast<unsigned char>(*pszScan)].x -
-                                   pFontInfo->m_aMin[static_cast<unsigned char>(*pszScan)].x) *
-                                  pFontInfo->m_fWidthScale) * 100.0f) -
-                           static_cast<int>(m_fFontScale * (pFontInfo->m_fSpacing +
-                                  (pFontInfo->m_aMax[static_cast<unsigned char>(*pszLast)].x -
-                                   pFontInfo->m_aMin[static_cast<unsigned char>(*pszLast)].x) *
-                                  pFontInfo->m_fWidthScale) * 100.0f)) +
-                       static_cast<int>(m_fFontScale * (pFontInfo->m_fSpacing +
-                              (pFontInfo->m_aMax[45].x - pFontInfo->m_aMin[45].x) *
-                              pFontInfo->m_fWidthScale) * 100.0f);
-#endif
-                m_lines.Add(static_cast<int>(pszCur - pszLast));
-                m_lineOffsets.Add(static_cast<short>(nAcc));
-                pszCur = pszLast;
+                nBreakWidth -= static_cast<int>((pInfo->m_fSpacing + (pInfo->m_aMax[*pChar].x - pInfo->m_aMin[*pChar].x) * pInfo->m_fWidthScale) * m_fFontScale * 100.0f);
+                nBreakWidth += static_cast<int>((pInfo->m_fSpacing + (pInfo->m_aMax['-'].x - pInfo->m_aMin['-'].x) * pInfo->m_fWidthScale) * m_fFontScale * 100.0f);
+                m_lines.Add(static_cast<int>(pLineStart - pChar));
+                m_lineOffsets.Add(nBreakWidth);
+            }
+            else
+            {
+                if (*pBreak == ' ')
+                {
+                    m_lines.Add(static_cast<int>(pBreak - pLineStart));
+                    nBreakWidth -= static_cast<int>((pInfo->m_fSpacing + (pInfo->m_aMax[' '].x - pInfo->m_aMin[' '].x) * pInfo->m_fWidthScale) * m_fFontScale * 100.0f);
+                }
+                else
+                {
+                    m_lines.Add(static_cast<int>(pBreak - pLineStart + 1));
+                }
+                m_lineOffsets.Add(nBreakWidth);
+                pChar = pBreak + 1;
             }
         }
-        else
-        {
-            m_lineOffsets.Add(nCurWidth);
-            m_lines.Add(static_cast<int>(pszScan - pszCur));
-            pszCur = (*pszScan == '\n') ? pszScan + 1 : pszScan;
-        }
-
-#if KOTOR1
-        nCurWidth = static_cast<int>(__builtin_ceilf((pFontInfo->m_aMax[static_cast<unsigned char>(*pszCur)].x -
-                                          pFontInfo->m_aMin[static_cast<unsigned char>(*pszCur)].x) *
-                                         pFontInfo->m_fWidthScale * m_fFontScale * 100.0f));
-        if (m_lines.m_count > 1000)
-            return;
+        pLineStart = pChar;
+        nChar = *pChar;
+        nLineWidth = static_cast<int>((pInfo->m_aMax[nChar].x -
+            pInfo->m_aMin[nChar].x) * pInfo->m_fWidthScale * m_fFontScale * 100.0f);
     }
-#else
-        nCurWidth = static_cast<int>((pFontInfo->m_aMax[static_cast<unsigned char>(*pszCur)].x -
-                           pFontInfo->m_aMin[static_cast<unsigned char>(*pszCur)].x) *
-                          pFontInfo->m_fWidthScale * m_fFontScale * 100.0f);
-        if (*pszCur == 0)
-            return;
-    }
-#endif
-
-#if !KOTOR1
-    CExoString sDebug(m_pText);
-#endif
 }
+#endif
 
 bool IsJoystickConnected();
 #if KOTOR1
@@ -987,33 +1030,38 @@ void CAurGUIStringInternal::Draw(float fAlpha)
         return;
 
     CAurFontInfo* pFontInfo = m_spFontTexture.m_pObject->GetFontInfo();
-    float fGlyphScale = pFontInfo->m_fWidthScale * m_fFontScale * 100.0f;
-
-    char* pszText = m_pText;
+    float fTextureWidth = pFontInfo->m_fWidthScale;
+    float fUnitX = fTextureWidth * m_fFontScale * 100.0f /
+        CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_WIDTH];
+    float fUnitY = fTextureWidth * m_fFontScale * 100.0f /
+        CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_HEIGHT];
+    float fPenY = static_cast<float>(m_positionY) /
+        static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_HEIGHT]);
+    unsigned char* pszText = reinterpret_cast<unsigned char*>(m_pText);
     int nLine = 0;
-    short nViewWidth = CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nWidth;
-    float fViewHeight =
-        static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nHeight);
-    float fPenY = static_cast<float>(m_positionY) / fViewHeight;
 
-    if ((m_alignment & kAlignVerticalMask) == kAlignMiddle) {
+    unsigned char nAlignV = m_alignment & kAlignVerticalMask;
+    if (nAlignV == kAlignMiddle) {
+        float fSizeY = static_cast<float>(m_sizeY);
+        float fLineCount = static_cast<float>(m_lines.m_count);
         float fCellHeight = m_fFontScale * pFontInfo->m_fBottom * 100.0f;
-        float fHeight = fViewHeight;
+        float fHeight = static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_HEIGHT]);
         float fOffset =
-            (static_cast<float>(m_sizeY) - fCellHeight * static_cast<float>(m_lines.m_count)) / (fHeight + fHeight);
+            (fSizeY - fLineCount * fCellHeight) / (fHeight + fHeight);
         float fStep = fCellHeight / fHeight;
         while (fOffset < 0.0f) {
-            int nChars = m_lines.m_pData[nLine];
             fOffset += fStep;
+            int nChars = m_lines.m_pData[nLine];
             pszText += nChars < 0 ? -nChars : nChars;
             if (*pszText == ' ' || *pszText == '\n')
                 pszText++;
             nLine++;
         }
         fPenY += fOffset;
-    } else if ((m_alignment & kAlignVerticalMask) == kAlignBottom) {
+    } else if (nAlignV == kAlignBottom) {
+        float fLineCount = static_cast<float>(m_lines.m_count);
         float fCellHeight = m_fFontScale * pFontInfo->m_fBottom * 100.0f;
-        float fBlockHeight = fCellHeight * static_cast<float>(m_lines.m_count);
+        float fBlockHeight = fLineCount * fCellHeight;
         float fSizeY = static_cast<float>(m_sizeY);
         while (fBlockHeight > fSizeY) {
             fBlockHeight -= fCellHeight;
@@ -1024,7 +1072,7 @@ void CAurGUIStringInternal::Draw(float fAlpha)
             nLine++;
         }
         fPenY += (fSizeY - fBlockHeight) /
-                 static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nHeight);
+                 static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_HEIGHT]);
     }
 
 #ifdef K2_QOL_CONTROLLER
@@ -1049,246 +1097,219 @@ void CAurGUIStringInternal::Draw(float fAlpha)
             fHalfTexelV = 0.5f / static_cast<float>(nH);
     }
 #endif
-    float fUnitX = fGlyphScale / static_cast<float>(nViewWidth);
-    float fUnitY = fGlyphScale / fViewHeight;
+
 
     for (; nLine < m_lines.m_count; nLine++) {
-        while (nLine < m_lines.m_count && m_lines.m_pData[nLine] == 0) {
-            unsigned char c = static_cast<unsigned char>(*pszText++);
+        while (m_lines.m_pData[nLine] == 0) {
             fPenY += (pFontInfo->m_fSpacingB * m_fFontScale * 100.0f) /
                          static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport]
-                             .nHeight) +
-                     fUnitY * (pFontInfo->m_aMin[c].y - pFontInfo->m_aMax[c].y);
-            nLine++;
+                             [VIEWPORT_HEIGHT]) +
+                     fUnitY * (pFontInfo->m_aMin[*pszText].y - pFontInfo->m_aMax[*pszText].y);
+            pszText++;
+            if (++nLine == m_lines.m_count)
+                break;
         }
-        if (nLine >= m_lines.m_count)
+        if (nLine == m_lines.m_count)
             break;
 
-        unsigned char cFirst = static_cast<unsigned char>(*pszText);
-        int nChars = m_lines.m_pData[nLine];
-        int nAbsChars = nChars < 0 ? -nChars : nChars;
-
-        if (fPenY + ((pFontInfo->m_fSpacingB * m_fFontScale * 100.0f) /
-                         static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport]
-                             .nHeight) +
-                     fUnitY * (pFontInfo->m_aMin[cFirst].y - pFontInfo->m_aMax[cFirst].y)) <
-            0.0f) {
-            pszText += nChars;
-            unsigned char c = static_cast<unsigned char>(*pszText);
-            if (c == ' ' || c == '\n')
-                c = static_cast<unsigned char>(*++pszText);
-            fPenY += (pFontInfo->m_fSpacingB * m_fFontScale * 100.0f) /
-                         static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport]
-                             .nHeight) +
-                     fUnitY * (pFontInfo->m_aMin[c].y - pFontInfo->m_aMax[c].y);
+        unsigned char cFirst = *pszText;
+        float fSpacingY = (pFontInfo->m_fSpacingB * m_fFontScale * 100.0f) /
+            static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_HEIGHT]);
+        if (fPenY + (fSpacingY + fUnitY * (pFontInfo->m_aMin[cFirst].y - pFontInfo->m_aMax[cFirst].y)) < 0.0f) {
+            pszText += m_lines.m_pData[nLine];
+            if (*pszText == ' ' || *pszText == '\n')
+                ++pszText;
+            unsigned char c = *pszText;
+            fPenY += fSpacingY + fUnitY * (pFontInfo->m_aMin[c].y - pFontInfo->m_aMax[c].y);
             continue;
         }
 
-        if (m_lineOffsets.m_count == 0) {
-            short nWidth = 0;
-            unsigned char cWidth = static_cast<unsigned char>(*pszText);
-            for (char* p = m_pText; *p != 0; p++) {
-                nWidth = static_cast<short>(nWidth +
-                                 static_cast<int>(__builtin_ceilf(K1GlyphAdvance(pFontInfo, m_fFontScale, cWidth))) -
-                                 static_cast<int>(__builtin_ceilf(m_fFontScale * pFontInfo->m_fSpacing * 100.0f)));
-            }
-            m_lineOffsets.Add(nWidth);
-        }
-
+        int nChars = m_lines.m_pData[nLine];
+        int nAbsChars = nChars < 0 ? -nChars : nChars;
         float fPenX =
             static_cast<float>(m_positionX) /
-            static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nWidth);
+            static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_WIDTH]);
+
+        if (m_lineOffsets.m_count == 0) {
+            int nWidth = 0;
+            for (char* p = m_pText; *p != 0; p++) {
+                nWidth += static_cast<int>(__builtin_ceilf(K1GlyphAdvance(pFontInfo, m_fFontScale, cFirst))) -
+                          static_cast<int>(__builtin_ceilf(m_fFontScale * pFontInfo->m_fSpacing * 100.0f));
+            }
+            m_lineOffsets.Add(static_cast<short>(nWidth));
+        }
+
 #if !defined(K2_UI_TOUCH) || defined(K2_QOL_CONTROLLER)
-        // pc / xbox, and the port's touch: centre or right-align the line on the width the pen
-        // below really advances. m_lineOffsets holds WrapStrings' measure, which rounds every glyph
-        // up past a quarter of the screen scale, so a centred caption would sit slightly left of
-        // centre.
+        float fGlyphScaleHost = fTextureWidth * m_fFontScale * 100.0f;
         float fLineWidth = 0.0f;
         for (int i = 0; i < nAbsChars; i++) {
-            unsigned char c = static_cast<unsigned char>(pszText[i]);
+            unsigned char c = pszText[i];
 #ifdef K2_QOL_CONTROLLER
-            if (NoRoomForPadGlyph(pszText, i))
+            if (NoRoomForPadGlyph(reinterpret_cast<const char*>(pszText), i))
                 continue;
 #endif
             if (!(ASLPlat_IsControllerPlugged() && i < 8) && static_cast<unsigned char>(c - kPadGlyphFirst) < kPadGlyphCount)
                 fLineWidth += s_fScale * 0.01125f *
                               static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport]
-                                  .nWidth);
+                                  [VIEWPORT_WIDTH]);
             else {
                 fLineWidth += K1GlyphAdvance(pFontInfo, m_fFontScale, c);
-                if (static_cast<unsigned char>(c - kPadGlyphFirst) < kPadGlyphCount)   // a drawn pad glyph's gap (below)
-                    fLineWidth += fGlyphScale * (pFontInfo->m_aMax[c].x - pFontInfo->m_aMin[c].x) * 0.6f;
+                if (static_cast<unsigned char>(c - kPadGlyphFirst) < kPadGlyphCount)
+                    fLineWidth += fGlyphScaleHost * (pFontInfo->m_aMax[c].x - pFontInfo->m_aMin[c].x) * 0.6f;
             }
         }
         if (nChars < 0)
-            fLineWidth += fGlyphScale * (pFontInfo->m_aMax[45].x - pFontInfo->m_aMin[45].x);
+            fLineWidth += fGlyphScaleHost * (pFontInfo->m_aMax[45].x - pFontInfo->m_aMin[45].x);
         if ((m_alignment & kAlignHorizontalMask) == kAlignCenter) {
             fPenX += (static_cast<float>(m_sizeX) - fLineWidth) /
                      static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport]
-                                 .nWidth *
+                                 [VIEWPORT_WIDTH] *
                              2.0f);
         } else if ((m_alignment & kAlignHorizontalMask) == kAlignRight) {
             fPenX += (static_cast<float>(m_sizeX) - fLineWidth) /
-                     static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nWidth);
+                     static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_WIDTH]);
         }
 #else
-        if ((m_alignment & kAlignHorizontalMask) == kAlignCenter) {
+        unsigned char nAlignH = m_alignment & kAlignHorizontalMask;
+        if (nAlignH == kAlignCenter) {
             fPenX += static_cast<float>(m_sizeX - m_lineOffsets.m_pData[nLine]) /
-                     static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport]
-                                 .nWidth *
-                             2.0f);
-        } else if ((m_alignment & kAlignHorizontalMask) == kAlignRight) {
+                     (CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_WIDTH] * 2.0f);
+        } else if (nAlignH == kAlignRight) {
             fPenX += static_cast<float>(m_sizeX - m_lineOffsets.m_pData[nLine]) /
-                     static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nWidth);
+                     CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_WIDTH];
         }
-
 #endif
         if (fPenY > static_cast<float>(m_positionY + m_sizeY) /
-                        static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport]
-                            .nHeight)) {
+                        CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_HEIGHT]) {
             nLine = m_lines.m_count;
-        } else {
-            float fQuadTop = 1.0f - fPenY;
-
-            int nAlpha = static_cast<int>(GetViewportAlpha() * fAlpha * 255.0f);
-            unsigned int nColor = static_cast<unsigned int>(static_cast<int>(m_color.x * 255.0f)) |
-                                  static_cast<unsigned int>(static_cast<int>(m_color.y * 255.0f)) << 8 |
-                                  static_cast<unsigned int>(static_cast<int>(m_color.z * 255.0f)) << 16 |
-                                  static_cast<unsigned int>(nAlpha) << 24;
-            unsigned int nWhiteColor = kColourWhiteRgb | static_cast<unsigned int>(nAlpha) << 24;
-
-            if (nAbsChars > 0) {
-                int nCharIndex = 0;
-                for (;;) {
-                    unsigned char c = static_cast<unsigned char>(pszText[nCharIndex]);
-                    float fAdvance;
-#ifdef K2_QOL_CONTROLLER
-                    if (NoRoomForPadGlyph(pszText, nCharIndex))
-                        fAdvance = 0.0f;
-                    else
-#endif
-                    if (!(ASLPlat_IsControllerPlugged() && !(nCharIndex >= 8)) &&
-                        static_cast<unsigned char>(c - kPadGlyphFirst) < kPadGlyphCount) {
-                        static float s_skipXAmount = s_fScale * 0.01125f;   // the gap a pad glyph leaves
-                        fAdvance = s_skipXAmount;
-                    } else {
-                        float fRight =
-                            fPenX + fUnitX * (pFontInfo->m_aMax[c].x - pFontInfo->m_aMin[c].x);
-                        float fQuadBottom =
-                            1.0f - (fPenY + (m_fFontScale * pFontInfo->m_fBottom * 100.0f) /
-                                                static_cast<float>(CAurGUIDraw::cm_nViewportStack
-                                                    [CAurGUIDraw::cm_nCurrentViewport]
-                                                        .nHeight));
-
-                        float fLeft = fPenX;
-                        float fTop = fQuadTop;
-                        float fBottom = fQuadBottom;
-#if !defined(K2_UI_TOUCH) || defined(K2_QOL_CONTROLLER)
-                        // pc / xbox, and the port's touch: a pad glyph a size up from its cell,
-                        // centred on the capitals rather than top-aligned in the cell, and a gap
-                        // before the text.
-                        float fGap = 0.0f;
-                        if (static_cast<unsigned char>(c - kPadGlyphFirst) < kPadGlyphCount) {
-                            float fW = fRight - fPenX;
-                            float fH = fQuadTop - fQuadBottom;
-                            float fMid = (fQuadTop + fQuadBottom) * 0.5f - fH * 0.1f;
-                            fTop = fMid + fH * 0.65f;
-                            fBottom = fMid - fH * 0.65f;
-                            fLeft = fPenX - fW * 0.15f;
-                            fRight = fLeft + fW * 1.3f;
-                            fGap = fW * 0.6f;
-                        }
-#endif
-                        GLRender::SetVertexColor(c > 31 ? nColor : nWhiteColor);
-#ifdef K2_HOST_BUILD
-                        // Linear filtering at a cell's top or bottom edge blends in the row of
-                        // glyphs above or below (a sliver over A, a, 4 at high resolutions): the
-                        // corners sit half a texel inside the cell vertically. Horizontally the
-                        // cell is the glyph's own width, whose edge texels are its antialiasing.
-                        float fU0 = pFontInfo->m_aMin[c].x - 0.0001f;
-                        float fU1 = pFontInfo->m_aMax[c].x - 0.0001f;
-                        float fV0 = pFontInfo->m_aMin[c].y;
-                        float fV1 = pFontInfo->m_aMax[c].y;
-                        if (fV0 < fV1) { fV0 += fHalfTexelV; fV1 -= fHalfTexelV; }
-                        else { fV0 -= fHalfTexelV; fV1 += fHalfTexelV; }
-                        ASLgl::glTexCoord2f(fU0, fV0);
-                        ASLgl::glVertex4f(fLeft, fTop, 0.0f, 1.0f);
-                        ASLgl::glTexCoord2f(fU0, fV1);
-                        ASLgl::glVertex4f(fLeft, fBottom, 0.0f, 1.0f);
-                        ASLgl::glTexCoord2f(fU1, fV1);
-                        ASLgl::glVertex4f(fRight, fBottom, 0.0f, 1.0f);
-                        ASLgl::glTexCoord2f(fU1, fV0);
-                        ASLgl::glVertex4f(fRight, fTop, 0.0f, 1.0f);
-#else
-                        ASLgl::glTexCoord2f(pFontInfo->m_aMin[c].x - 0.0001f,
-                                            pFontInfo->m_aMin[c].y - 0.0001f);
-                        ASLgl::glVertex4f(fLeft, fTop, 0.0f, 1.0f);
-                        ASLgl::glTexCoord2f(pFontInfo->m_aMin[c].x - 0.0001f,
-                                            pFontInfo->m_aMax[c].y - 0.0001f);
-                        ASLgl::glVertex4f(fLeft, fBottom, 0.0f, 1.0f);
-                        ASLgl::glTexCoord2f(pFontInfo->m_aMax[c].x - 0.0001f,
-                                            pFontInfo->m_aMax[c].y - 0.0001f);
-                        ASLgl::glVertex4f(fRight, fBottom, 0.0f, 1.0f);
-                        ASLgl::glTexCoord2f(pFontInfo->m_aMax[c].x - 0.0001f,
-                                            pFontInfo->m_aMin[c].y - 0.0001f);
-                        ASLgl::glVertex4f(fRight, fTop, 0.0f, 1.0f);
-#endif
-
-                        fAdvance = (pFontInfo->m_fSpacing * m_fFontScale * 100.0f) /
-                                       static_cast<float>(CAurGUIDraw::cm_nViewportStack
-                                           [CAurGUIDraw::cm_nCurrentViewport]
-                                               .nWidth) +
-                                   fUnitX * (pFontInfo->m_aMax[c].x - pFontInfo->m_aMin[c].x);
-#if !defined(K2_UI_TOUCH) || defined(K2_QOL_CONTROLLER)
-                        fAdvance += fGap;
-#endif
-                    }
-                    nCharIndex++;
-                    fPenX += fAdvance;
-                    if (nCharIndex == nAbsChars)
-                        break;
-                }
-                pszText += nCharIndex;
-            }
-
-            switch (*pszText) {
-            case '\n':
-            case ' ':
-                pszText++;
-                break;
-            }
-
-            if (nChars < 0) {
-                float fRight =
-                    fPenX + fUnitX * (pFontInfo->m_aMax[45].x - pFontInfo->m_aMin[45].x);
-                float fQuadBottom =
-                    1.0f - (fPenY + (m_fFontScale * pFontInfo->m_fBottom * 100.0f) /
-                                        static_cast<float>(CAurGUIDraw::cm_nViewportStack
-                                            [CAurGUIDraw::cm_nCurrentViewport]
-                                                .nHeight));
-                GLRender::SetVertexColor(nColor);
-                ASLgl::glTexCoord2f(pFontInfo->m_aMin[45].x - 0.0001f,
-                                    pFontInfo->m_aMin[45].y - 0.0001f);
-                ASLgl::glVertex4f(fPenX, fQuadTop, 0.0f, 1.0f);
-                ASLgl::glTexCoord2f(pFontInfo->m_aMin[45].x - 0.0001f,
-                                    pFontInfo->m_aMax[45].y - 0.0001f);
-                ASLgl::glVertex4f(fPenX, fQuadBottom, 0.0f, 1.0f);
-                ASLgl::glTexCoord2f(pFontInfo->m_aMax[45].x - 0.0001f,
-                                    pFontInfo->m_aMax[45].y - 0.0001f);
-                ASLgl::glVertex4f(fRight, fQuadBottom, 0.0f, 1.0f);
-                ASLgl::glTexCoord2f(pFontInfo->m_aMax[45].x - 0.0001f,
-                                    pFontInfo->m_aMin[45].y - 0.0001f);
-                ASLgl::glVertex4f(fRight, fQuadTop, 0.0f, 1.0f);
-            }
-
-            unsigned char cLast = static_cast<unsigned char>(*pszText);
-            fPenY += (pFontInfo->m_fSpacingB * m_fFontScale * 100.0f) /
-                         static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport]
-                             .nHeight) +
-                     fUnitY * (pFontInfo->m_aMin[cLast].y - pFontInfo->m_aMax[cLast].y);
-            if (fPenY > 1.0f)
-                break;
+            continue;
         }
+
+        int nRed, nGreen, nBlue, nAlpha;
+        roundToInt(nRed, m_color.x * 255.0f);
+        roundToInt(nGreen, m_color.y * 255.0f);
+        roundToInt(nBlue, m_color.z * 255.0f);
+        roundToInt(nAlpha, GetViewportAlpha() * fAlpha * 255.0f);
+        unsigned int nColor = static_cast<unsigned int>(nRed) |
+                              static_cast<unsigned int>(nGreen) << 8 |
+                              static_cast<unsigned int>(nBlue) << 16 |
+                              static_cast<unsigned int>(nAlpha) << 24;
+        unsigned int nWhiteColor = kColourWhiteRgb | static_cast<unsigned int>(nAlpha) << 24;
+
+        {
+            for (int nCharIndex = 0; nCharIndex < nAbsChars; nCharIndex++) {
+                float fAdvance;
+#ifdef K2_QOL_CONTROLLER
+                if (NoRoomForPadGlyph(reinterpret_cast<const char*>(pszText) - nCharIndex, nCharIndex))
+                    fAdvance = 0.0f;
+                else
+#endif
+                if ((!ASLPlat_IsControllerPlugged() || nCharIndex >= 8) &&
+                    static_cast<unsigned char>(*pszText - kPadGlyphFirst) < kPadGlyphCount) {
+                    static float s_skipXAmount = s_fScale * 0.01125f;
+                    fAdvance = s_skipXAmount;
+                } else {
+                    float fRight =
+                        fPenX + fUnitX * (pFontInfo->m_aMax[*pszText].x - pFontInfo->m_aMin[*pszText].x);
+                    float fQuadBottom =
+                        1.0f - (fPenY + (pFontInfo->m_fBottom * m_fFontScale * 100.0f) /
+                                            CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport]
+                                                [VIEWPORT_HEIGHT]);
+
+                    float fQuadTop = 1.0f - fPenY;
+                    float fLeft = fPenX;
+                    float fTop = fQuadTop;
+                    float fBottom = fQuadBottom;
+#if !defined(K2_UI_TOUCH) || defined(K2_QOL_CONTROLLER)
+                    float fGap = 0.0f;
+                    if (static_cast<unsigned char>(*pszText - kPadGlyphFirst) < kPadGlyphCount) {
+                        float fW = fRight - fPenX;
+                        float fH = fQuadTop - fQuadBottom;
+                        float fMid = (fQuadTop + fQuadBottom) * 0.5f - fH * 0.1f;
+                        fTop = fMid + fH * 0.65f;
+                        fBottom = fMid - fH * 0.65f;
+                        fLeft = fPenX - fW * 0.15f;
+                        fRight = fLeft + fW * 1.3f;
+                        fGap = fW * 0.6f;
+                    }
+#endif
+                    if (*pszText < ' ')
+                        GLRender::SetVertexColor(nWhiteColor);
+                    else
+                        GLRender::SetVertexColor(nColor);
+#ifdef K2_HOST_BUILD
+                    float fU0 = pFontInfo->m_aMin[*pszText].x - 0.0001f;
+                    float fU1 = pFontInfo->m_aMax[*pszText].x - 0.0001f;
+                    float fV0 = pFontInfo->m_aMin[*pszText].y;
+                    float fV1 = pFontInfo->m_aMax[*pszText].y;
+                    if (fV0 < fV1) { fV0 += fHalfTexelV; fV1 -= fHalfTexelV; }
+                    else { fV0 -= fHalfTexelV; fV1 += fHalfTexelV; }
+                    ASLgl::glTexCoord2f(fU0, fV0);
+                    ASLgl::glVertex4f(fLeft, fTop, 0.0f, 1.0f);
+                    ASLgl::glTexCoord2f(fU0, fV1);
+                    ASLgl::glVertex4f(fLeft, fBottom, 0.0f, 1.0f);
+                    ASLgl::glTexCoord2f(fU1, fV1);
+                    ASLgl::glVertex4f(fRight, fBottom, 0.0f, 1.0f);
+                    ASLgl::glTexCoord2f(fU1, fV0);
+                    ASLgl::glVertex4f(fRight, fTop, 0.0f, 1.0f);
+#else
+                    ASLgl::glTexCoord2f(pFontInfo->m_aMin[*pszText].x - 0.0001f,
+                                        pFontInfo->m_aMin[*pszText].y - 0.0001f);
+                    ASLgl::glVertex4f(fLeft, fTop, 0.0f, 1.0f);
+                    ASLgl::glTexCoord2f(pFontInfo->m_aMin[*pszText].x - 0.0001f,
+                                        pFontInfo->m_aMax[*pszText].y - 0.0001f);
+                    ASLgl::glVertex4f(fLeft, fBottom, 0.0f, 1.0f);
+                    ASLgl::glTexCoord2f(pFontInfo->m_aMax[*pszText].x - 0.0001f,
+                                        pFontInfo->m_aMax[*pszText].y - 0.0001f);
+                    ASLgl::glVertex4f(fRight, fBottom, 0.0f, 1.0f);
+                    ASLgl::glTexCoord2f(pFontInfo->m_aMax[*pszText].x - 0.0001f,
+                                        pFontInfo->m_aMin[*pszText].y - 0.0001f);
+                    ASLgl::glVertex4f(fRight, fTop, 0.0f, 1.0f);
+#endif
+
+                    fAdvance = (pFontInfo->m_fSpacing * m_fFontScale * 100.0f) /
+                                   CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_WIDTH] +
+                               fUnitX * (pFontInfo->m_aMax[*pszText].x - pFontInfo->m_aMin[*pszText].x);
+#if !defined(K2_UI_TOUCH) || defined(K2_QOL_CONTROLLER)
+                    fAdvance += fGap;
+#endif
+                }
+                fPenX += fAdvance;
+                pszText++;
+            }
+        }
+
+        if (*pszText == '\n' || *pszText == ' ')
+            pszText++;
+
+        if (nChars < 0) {
+            float fRight =
+                fPenX + fUnitX * (pFontInfo->m_aMax[45].x - pFontInfo->m_aMin[45].x);
+            float fQuadBottom =
+                1.0f - (fPenY + (pFontInfo->m_fBottom * m_fFontScale * 100.0f) /
+                                    CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport]
+                                        [VIEWPORT_HEIGHT]);
+            float fQuadTop = 1.0f - fPenY;
+            GLRender::SetVertexColor(nColor);
+            ASLgl::glTexCoord2f(pFontInfo->m_aMin[45].x - 0.0001f,
+                                pFontInfo->m_aMin[45].y - 0.0001f);
+            ASLgl::glVertex4f(fPenX, fQuadTop, 0.0f, 1.0f);
+            ASLgl::glTexCoord2f(pFontInfo->m_aMin[45].x - 0.0001f,
+                                pFontInfo->m_aMax[45].y - 0.0001f);
+            ASLgl::glVertex4f(fPenX, fQuadBottom, 0.0f, 1.0f);
+            ASLgl::glTexCoord2f(pFontInfo->m_aMax[45].x - 0.0001f,
+                                pFontInfo->m_aMax[45].y - 0.0001f);
+            ASLgl::glVertex4f(fRight, fQuadBottom, 0.0f, 1.0f);
+            ASLgl::glTexCoord2f(pFontInfo->m_aMax[45].x - 0.0001f,
+                                pFontInfo->m_aMin[45].y - 0.0001f);
+            ASLgl::glVertex4f(fRight, fQuadTop, 0.0f, 1.0f);
+        }
+
+        fPenY += (pFontInfo->m_fSpacingB * m_fFontScale * 100.0f) /
+                     CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_HEIGHT] +
+                 fUnitY * (pFontInfo->m_aMin[*pszText].y - pFontInfo->m_aMax[*pszText].y);
+        if (fPenY > 1.0f)
+            break;
     }
 
     ASLgl::glEnd();
@@ -1308,49 +1329,53 @@ void CAurGUIStringInternal::Draw(float fAlpha)
         return;
 
     CAurFontInfo* pFontInfo = m_spFontTexture.m_pObject->GetFontInfo();
-    float fGlyphScale = pFontInfo->m_fWidthScale * m_fFontScale * 100.0f;
-
-    char* pszText = m_pText;
+    float fTextureWidth = pFontInfo->m_fWidthScale;
+    float fUnitX = fTextureWidth * m_fFontScale * 100.0f /
+        CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_WIDTH];
+    float fUnitY = fTextureWidth * m_fFontScale * 100.0f /
+        CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_HEIGHT];
     int nLine = 0;
     float fPenY = static_cast<float>(m_positionY) /
-                  static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nHeight);
+                  static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_HEIGHT]);
+    unsigned char* pszText = reinterpret_cast<unsigned char*>(m_pText);
 
-    if ((m_alignment & kAlignVerticalMask) == kAlignMiddle) {
+    unsigned char nAlignV = m_alignment & kAlignVerticalMask;
+    if (nAlignV == kAlignMiddle) {
+        float fSizeY = static_cast<float>(m_sizeY);
+        float fLineCount = static_cast<float>(m_lines.m_count);
         float fCellHeight = m_fFontScale * pFontInfo->m_fBottom * 100.0f;
         float fHeight =
-            static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nHeight);
+            static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_HEIGHT]);
         float fOffset =
-            (static_cast<float>(m_sizeY) - fCellHeight * static_cast<float>(m_lines.m_count)) / (fHeight + fHeight);
+            (fSizeY - fLineCount * fCellHeight) / (fHeight + fHeight);
         float fStep = fCellHeight / fHeight;
         while (fOffset < 0.0f) {
-            int nChars = m_lines.m_pData[nLine];
             fOffset += fStep;
+            int nChars = m_lines.m_pData[nLine];
             pszText += nChars < 0 ? -nChars : nChars;
             if (*pszText == ' ' || *pszText == '\n')
                 pszText++;
             nLine++;
         }
         fPenY += fOffset;
-    } else if ((m_alignment & kAlignVerticalMask) == kAlignBottom) {
+    } else if (nAlignV == kAlignBottom) {
+        float fLineCount = static_cast<float>(m_lines.m_count);
         float fCellHeight = m_fFontScale * pFontInfo->m_fBottom * 100.0f;
-        float fBlockHeight = fCellHeight * static_cast<float>(m_lines.m_count);
+        float fBlockHeight = fLineCount * fCellHeight;
         float fSizeY = static_cast<float>(m_sizeY);
-        if (fBlockHeight > fSizeY) {
-            while (fBlockHeight > fSizeY) {
-                fBlockHeight -= fCellHeight;
-                int nChars = m_lines.m_pData[nLine];
-                pszText += nChars < 0 ? -nChars : nChars;
-                if (*pszText == ' ' || *pszText == '\n')
-                    pszText++;
-                nLine++;
-            }
+        while (fBlockHeight > fSizeY) {
+            fBlockHeight -= fCellHeight;
+            int nChars = m_lines.m_pData[nLine];
+            pszText += nChars < 0 ? -nChars : nChars;
+            if (*pszText == ' ' || *pszText == '\n')
+                pszText++;
+            nLine++;
         }
         fPenY += (fSizeY - fBlockHeight) /
-                 static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nHeight);
+                 static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_HEIGHT]);
     }
 
-    CAurTexture* apTextures[3] = { m_spFontTexture.m_pObject, m_spFontTextureD2.m_pObject,
-                                   m_spFontTextureD3.m_pObject };
+    CAurTexture* apTextures[3] = { m_spFontTexture, m_spFontTextureD2, m_spFontTextureD3 };
     for (int i = 0; i < 3; i++) {
         if (m_spTexturesPS[i].m_pObject != 0)
             apTextures[i] = m_spTexturesPS[i].m_pObject;
@@ -1358,8 +1383,6 @@ void CAurGUIStringInternal::Draw(float fAlpha)
 
     float fScale = GetResolutionTextScalar();
 #ifdef K2_QOL_IMPROVEMENTS
-    // The atlas by the size the glyphs draw at (the scale times the Text Size), and the texel
-    // insets of the atlas bound: they were tuned for the 1x / 2x / 3x atlases, not for a scale.
     float fDrawScale = m_fFontScale;
     if (m_spFontTextureD3.m_pObject != 0 && fDrawScale > 2.0f) {
         apTextures[2]->Bind();
@@ -1371,14 +1394,12 @@ void CAurGUIStringInternal::Draw(float fAlpha)
         apTextures[0]->Bind();
         fScale = 1.0f;
     }
-    // Sampled linearly whatever the atlas's TXI says, since no atlas is drawn texel for pixel (a
-    // 32-texel cell is ~19 pixels at 1x).
-    ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);   // GL_TEXTURE_MAG_FILTER, GL_LINEAR
-    ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);   // GL_TEXTURE_MIN_FILTER, GL_LINEAR
+    ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    ASLgl::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 #else
-    if (fScale > 2.0f && m_spFontTextureD3.m_pObject != 0)
+    if (m_spFontTextureD3 != 0 && fScale > 2.0f)
         apTextures[2]->Bind();
-    else if (m_spFontTextureD2.m_pObject != 0 && fScale > 1.0f)
+    else if (m_spFontTextureD2 != 0 && fScale > 1.0f)
         apTextures[1]->Bind();
     else
         apTextures[0]->Bind();
@@ -1386,187 +1407,168 @@ void CAurGUIStringInternal::Draw(float fAlpha)
 
     GLRender::BeginImmediatePrimitive(Aurora::kPrimQuads);
 
-    float fUnitX =
-        fGlyphScale / static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nWidth);
-    float fUnitY = fGlyphScale /
-                   static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nHeight);
+
     float fTexelU = fScale * 0.0001f;
     float fTexelV = (fScale - 1.0f) * 0.0009f + 0.0001f;
 
     for (; nLine < m_lines.m_count; nLine++) {
-        while (nLine < m_lines.m_count && m_lines.m_pData[nLine] == 0) {
-            unsigned char c = static_cast<unsigned char>(*pszText++);
+        while (m_lines.m_pData[nLine] == 0) {
             fPenY += fUnitY *
                      ((pFontInfo->m_fSpacingB * m_fFontScale * 100.0f) /
-                          static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport]
-                              .nHeight) +
-                      pFontInfo->m_aMin[c].y - pFontInfo->m_aMax[c].y);
-            nLine++;
+                          CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_HEIGHT] +
+                      pFontInfo->m_aMin[*pszText].y - pFontInfo->m_aMax[*pszText].y);
+            pszText++;
+            if (++nLine == m_lines.m_count)
+                break;
         }
-        if (nLine >= m_lines.m_count)
+        if (nLine == m_lines.m_count)
             break;
 
-        unsigned char cFirst = static_cast<unsigned char>(*pszText);
-        int nChars = m_lines.m_pData[nLine];
-        int nAbsChars = nChars < 0 ? -nChars : nChars;
-
-        if (fPenY + fUnitY *
-                        ((pFontInfo->m_fSpacingB * m_fFontScale * 100.0f) /
-                             static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport]
-                                 .nHeight) +
-                         pFontInfo->m_aMin[cFirst].y - pFontInfo->m_aMax[cFirst].y) <
-            0.0f) {
-            pszText += nChars;
-            unsigned char c = static_cast<unsigned char>(*pszText);
-            if (c == ' ' || c == '\n')
-                c = static_cast<unsigned char>(*++pszText);
-            fPenY += fUnitY *
-                     ((pFontInfo->m_fSpacingB * m_fFontScale * 100.0f) /
-                          static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport]
-                              .nHeight) +
-                      pFontInfo->m_aMin[c].y - pFontInfo->m_aMax[c].y);
+        unsigned char cFirst = *pszText;
+        float fSpacingY = (pFontInfo->m_fSpacingB * m_fFontScale * 100.0f) /
+            CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_HEIGHT];
+        if (fPenY + fUnitY * (fSpacingY + pFontInfo->m_aMin[cFirst].y - pFontInfo->m_aMax[cFirst].y) < 0.0f) {
+            pszText += m_lines.m_pData[nLine];
+            if (*pszText == ' ' || *pszText == '\n')
+                ++pszText;
+            unsigned char c = *pszText;
+            fPenY += fUnitY * (fSpacingY + pFontInfo->m_aMin[c].y - pFontInfo->m_aMax[c].y);
             continue;
         }
 
-        if (m_lineOffsets.m_count == 0) {
-            short nWidth = 0;
-            unsigned char cWidth = static_cast<unsigned char>(*pszText);
-            for (char* p = m_pText; *p != 0; p++) {
-                nWidth =
-                    static_cast<short>(nWidth +
-                            static_cast<int>(((pFontInfo->m_aMax[cWidth].x - pFontInfo->m_aMin[cWidth].x) *
-                                       pFontInfo->m_fWidthScale +
-                                   pFontInfo->m_fSpacing) *
-                                  m_fFontScale * 100.0f));
-            }
-            nWidth = static_cast<short>(nWidth - static_cast<int>(m_fFontScale * pFontInfo->m_fSpacing * 100.0f));
-            m_lineOffsets.Add(nWidth);
-        }
-
+        int nChars = m_lines.m_pData[nLine];
+        int nAbsChars = nChars < 0 ? -nChars : nChars;
         float fPenX =
             static_cast<float>(m_positionX) /
-            static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nWidth);
-        if ((m_alignment & kAlignHorizontalMask) == kAlignCenter) {
+            CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_WIDTH];
+
+        if (m_lineOffsets.m_count == 0) {
+            int nWidth = 0;
+            for (char* p = m_pText; *p != 0; p++) {
+                nWidth += static_cast<int>((pFontInfo->m_fSpacing +
+                                   (pFontInfo->m_aMax[cFirst].x - pFontInfo->m_aMin[cFirst].x) *
+                                       pFontInfo->m_fWidthScale) *
+                                  m_fFontScale * 100.0f);
+            }
+            m_lineOffsets.Add(static_cast<short>(nWidth - static_cast<int>(pFontInfo->m_fSpacing * m_fFontScale * 100.0f)));
+        }
+
+        unsigned char nAlignH = m_alignment & kAlignHorizontalMask;
+        if (nAlignH == kAlignCenter) {
             fPenX += static_cast<float>(m_sizeX - m_lineOffsets.m_pData[nLine]) /
-                     static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport]
-                                 .nWidth *
-                             2.0f);
-        } else if ((m_alignment & kAlignHorizontalMask) == kAlignRight) {
+                     (CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_WIDTH] * 2.0f);
+        } else if (nAlignH == kAlignRight) {
             fPenX += static_cast<float>(m_sizeX - m_lineOffsets.m_pData[nLine]) /
-                     static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport].nWidth);
+                     CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_WIDTH];
         }
 
         if (fPenY > static_cast<float>(m_positionY + m_sizeY) /
-                        static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport]
-                            .nHeight)) {
+                        CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_HEIGHT]) {
             nLine = m_lines.m_count;
-        } else {
-            float fQuadTop = 1.0f - fPenY;
-            float fQuadTopInset = fQuadTop - 0.002f;
+            continue;
+        }
 
-            int nAlpha = static_cast<int>(GetViewportAlpha() * fAlpha * 255.0f);
-            unsigned int nColor = static_cast<unsigned int>(static_cast<int>(m_color.x * 255.0f)) |
-                                  static_cast<unsigned int>(static_cast<int>(m_color.y * 255.0f)) << 8 |
-                                  static_cast<unsigned int>(static_cast<int>(m_color.z * 255.0f)) << 16 |
-                                  static_cast<unsigned int>(nAlpha) << 24;
-            unsigned int nWhiteColor = kColourWhiteRgb | static_cast<unsigned int>(nAlpha) << 24;
+        int nRed, nGreen, nBlue, nAlpha;
+        roundToInt(nRed, m_color.x * 255.0f);
+        roundToInt(nGreen, m_color.y * 255.0f);
+        roundToInt(nBlue, m_color.z * 255.0f);
+        roundToInt(nAlpha, GetViewportAlpha() * fAlpha * 255.0f);
+        unsigned int nColor = static_cast<unsigned int>(nRed) |
+                              static_cast<unsigned int>(nGreen) << 8 |
+                              static_cast<unsigned int>(nBlue) << 16 |
+                              static_cast<unsigned int>(nAlpha) << 24;
+        unsigned int nWhiteColor = kColourWhiteRgb | static_cast<unsigned int>(nAlpha) << 24;
+        float fQuadTop = 1.0f - fPenY;
+        float fQuadTopInset = fQuadTop - 0.002f;
 
-            if (nAbsChars > 0) {
-                int nCharIndex = 0;
-                for (;;) {
-                    unsigned char c = static_cast<unsigned char>(*pszText);
-                    float fAdvance;
-                    if (!(!(IsJoystickConnected() && nCharIndex < 8) &&
-                        static_cast<unsigned char>(c - kPadGlyphFirst) < kPadGlyphCount)) {
-                        float fRight =
-                            fPenX + fUnitX * (pFontInfo->m_aMax[c].x - pFontInfo->m_aMin[c].x);
-                        float fQuadBottom =
-                            1.0f - (fPenY + (m_fFontScale * pFontInfo->m_fBottom * 100.0f) /
-                                                static_cast<float>(CAurGUIDraw::cm_nViewportStack
-                                                    [CAurGUIDraw::cm_nCurrentViewport]
-                                                        .nHeight));
-                        float fTop = static_cast<unsigned char>(c - kPadGlyphFirst) < kPadGlyphCount ? fQuadTopInset : fQuadTop;
-                        float fBottom =
-                            static_cast<unsigned char>(c - kPadGlyphFirst) < kPadGlyphCount ? fQuadBottom - 0.002f : fQuadBottom;
-
-                        GLRender::SetVertexColor(c > 31 ? nColor : nWhiteColor);
-                        ASLgl::glTexCoord2f(pFontInfo->m_aMin[c].x - fTexelU,
-                                            pFontInfo->m_aMin[c].y - fTexelV);
-                        ASLgl::glVertex4f(fPenX, fTop, 0.0f, 1.0f);
-                        ASLgl::glTexCoord2f(pFontInfo->m_aMin[c].x - fTexelU,
-                                            pFontInfo->m_aMax[c].y - fTexelU);
-                        ASLgl::glVertex4f(fPenX, fBottom, 0.0f, 1.0f);
-                        ASLgl::glTexCoord2f(pFontInfo->m_aMax[c].x - fTexelU,
-                                            pFontInfo->m_aMax[c].y - fTexelU);
-                        ASLgl::glVertex4f(fRight, fBottom, 0.0f, 1.0f);
-                        ASLgl::glTexCoord2f(pFontInfo->m_aMax[c].x - fTexelU,
-                                            pFontInfo->m_aMin[c].y - fTexelV);
-                        ASLgl::glVertex4f(fRight, fTop, 0.0f, 1.0f);
-
-                        fAdvance =
-                            fUnitX *
-                            ((pFontInfo->m_fSpacing * m_fFontScale * 100.0f) /
-                                 static_cast<float>(CAurGUIDraw::cm_nViewportStack
-                                     [CAurGUIDraw::cm_nCurrentViewport]
-                                         .nWidth) +
-                             pFontInfo->m_aMax[c].x - pFontInfo->m_aMin[c].x);
+        {
+            for (int nCharIndex = 0; nCharIndex < nAbsChars; nCharIndex++) {
+                if ((!IsJoystickConnected() || nCharIndex >= 8) &&
+                    static_cast<unsigned char>(*pszText - kPadGlyphFirst) < kPadGlyphCount) {
+                    float fAdvance = s_skipXAmount;
+                    pszText++;
+                    int nSkip = 0;
+                    if (*pszText == ' ') {
                         pszText++;
-                    } else {
-                        fAdvance = s_skipXAmount;
-                        if (*++pszText == ' ') {
-                            pszText++;
-                            nCharIndex++;
-                        }
+                        nSkip = 1;
                     }
-                    nCharIndex++;
+                    nCharIndex += nSkip;
                     fPenX += fAdvance;
-                    if (nCharIndex >= nAbsChars)
-                        break;
+                } else {
+                    float fRight =
+                        fPenX + fUnitX * (pFontInfo->m_aMax[*pszText].x - pFontInfo->m_aMin[*pszText].x);
+                    float fQuadBottom =
+                        1.0f - (fPenY + (pFontInfo->m_fBottom * m_fFontScale * 100.0f) /
+                                            CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport]
+                                                [VIEWPORT_HEIGHT]);
+                    float fBottom =
+                        static_cast<unsigned char>(*pszText - kPadGlyphFirst) < kPadGlyphCount ? fQuadBottom - 0.002f : fQuadBottom;
+                    float fTop = static_cast<unsigned char>(*pszText - kPadGlyphFirst) < kPadGlyphCount ? fQuadTopInset : fQuadTop;
+
+                    if (*pszText < ' ')
+                        GLRender::SetVertexColor(nWhiteColor);
+                    else
+                        GLRender::SetVertexColor(nColor);
+                    ASLgl::glTexCoord2f(pFontInfo->m_aMin[*pszText].x - fTexelU,
+                                        pFontInfo->m_aMin[*pszText].y - fTexelV);
+                    ASLgl::glVertex4f(fPenX, fTop, 0.0f, 1.0f);
+                    ASLgl::glTexCoord2f(pFontInfo->m_aMin[*pszText].x - fTexelU,
+                                        pFontInfo->m_aMax[*pszText].y - fTexelU);
+                    ASLgl::glVertex4f(fPenX, fBottom, 0.0f, 1.0f);
+                    ASLgl::glTexCoord2f(pFontInfo->m_aMax[*pszText].x - fTexelU,
+                                        pFontInfo->m_aMax[*pszText].y - fTexelU);
+                    ASLgl::glVertex4f(fRight, fBottom, 0.0f, 1.0f);
+                    ASLgl::glTexCoord2f(pFontInfo->m_aMax[*pszText].x - fTexelU,
+                                        pFontInfo->m_aMin[*pszText].y - fTexelV);
+                    ASLgl::glVertex4f(fRight, fTop, 0.0f, 1.0f);
+
+                    fPenX +=
+                        fUnitX *
+                        ((pFontInfo->m_fSpacing * m_fFontScale * 100.0f) /
+                             CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_WIDTH] +
+                         pFontInfo->m_aMax[*pszText].x - pFontInfo->m_aMin[*pszText].x);
+                    pszText++;
                 }
             }
-
-            if (*pszText == '\n' || *pszText == ' ')
-                pszText++;
-
-            if (nChars < 0) {
-                float fRight =
-                    fPenX + fUnitX * (pFontInfo->m_aMax[45].x - pFontInfo->m_aMin[45].x);
-                float fQuadBottom =
-                    1.0f - (fPenY + (m_fFontScale * pFontInfo->m_fBottom * 100.0f) /
-                                        static_cast<float>(CAurGUIDraw::cm_nViewportStack
-                                            [CAurGUIDraw::cm_nCurrentViewport]
-                                                .nHeight));
-                GLRender::SetVertexColor(nColor);
-                ASLgl::glTexCoord2f(pFontInfo->m_aMin[45].x - fTexelU,
-                                    pFontInfo->m_aMin[45].y - fTexelV);
-                ASLgl::glVertex4f(fPenX, fQuadTop, 0.0f, 1.0f);
-                ASLgl::glTexCoord2f(pFontInfo->m_aMin[45].x - fTexelU,
-                                    pFontInfo->m_aMax[45].y - fTexelU);
-                ASLgl::glVertex4f(fPenX, fQuadBottom, 0.0f, 1.0f);
-                ASLgl::glTexCoord2f(pFontInfo->m_aMax[45].x - fTexelU,
-                                    pFontInfo->m_aMax[45].y - fTexelU);
-                ASLgl::glVertex4f(fRight, fQuadBottom, 0.0f, 1.0f);
-                ASLgl::glTexCoord2f(pFontInfo->m_aMax[45].x - fTexelU,
-                                    pFontInfo->m_aMin[45].y - fTexelV);
-                ASLgl::glVertex4f(fRight, fQuadTop, 0.0f, 1.0f);
-            }
-
-            unsigned char cLast = static_cast<unsigned char>(*pszText);
-            fPenY += fUnitY *
-                     ((pFontInfo->m_fSpacingB * m_fFontScale * 100.0f) /
-                          static_cast<float>(CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport]
-                              .nHeight) +
-                      pFontInfo->m_aMin[cLast].y - pFontInfo->m_aMax[cLast].y);
-            if (fPenY > 1.0f)
-                break;
         }
+
+        if (*pszText == '\n' || *pszText == ' ')
+            pszText++;
+
+        if (nChars < 0) {
+            float fRight =
+                fPenX + fUnitX * (pFontInfo->m_aMax[45].x - pFontInfo->m_aMin[45].x);
+            float fQuadBottom =
+                1.0f - (fPenY + (pFontInfo->m_fBottom * m_fFontScale * 100.0f) /
+                                    CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport]
+                                        [VIEWPORT_HEIGHT]);
+            GLRender::SetVertexColor(nColor);
+            ASLgl::glTexCoord2f(pFontInfo->m_aMin[45].x - fTexelU,
+                                pFontInfo->m_aMin[45].y - fTexelV);
+            ASLgl::glVertex4f(fPenX, fQuadTop, 0.0f, 1.0f);
+            ASLgl::glTexCoord2f(pFontInfo->m_aMin[45].x - fTexelU,
+                                pFontInfo->m_aMax[45].y - fTexelU);
+            ASLgl::glVertex4f(fPenX, fQuadBottom, 0.0f, 1.0f);
+            ASLgl::glTexCoord2f(pFontInfo->m_aMax[45].x - fTexelU,
+                                pFontInfo->m_aMax[45].y - fTexelU);
+            ASLgl::glVertex4f(fRight, fQuadBottom, 0.0f, 1.0f);
+            ASLgl::glTexCoord2f(pFontInfo->m_aMax[45].x - fTexelU,
+                                pFontInfo->m_aMin[45].y - fTexelV);
+            ASLgl::glVertex4f(fRight, fQuadTop, 0.0f, 1.0f);
+        }
+
+        fPenY += fUnitY *
+                 ((pFontInfo->m_fSpacingB * m_fFontScale * 100.0f) /
+                      CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport][VIEWPORT_HEIGHT] +
+                  pFontInfo->m_aMin[*pszText].y - pFontInfo->m_aMax[*pszText].y);
+        if (fPenY > 1.0f)
+            break;
     }
 
     ASLgl::glEnd();
     GLRender::Enable(Aurora::kCapLighting);
 #endif
 }
-
 void CAurGUIStringInternal::SetCursorIndex(short index) {
     m_cursorIndex = index;
 }
@@ -1779,9 +1781,9 @@ void CAurGUIImageInternal::Draw(int nX, int nY, int nWidth, int nHeight, unsigne
     if (noguirender)
         return;
     short nViewport = CAurGUIDraw::cm_nCurrentViewport;
-    const CAurGUIDraw::Viewport& viewport = CAurGUIDraw::cm_nViewportStack[nViewport];
-    float fViewWidth = static_cast<float>(viewport.nWidth);
-    float fViewHeight = static_cast<float>(viewport.nHeight);
+    const short* viewport = CAurGUIDraw::cm_nViewportStack[nViewport];
+    float fViewWidth = static_cast<float>(viewport[VIEWPORT_WIDTH]);
+    float fViewHeight = static_cast<float>(viewport[VIEWPORT_HEIGHT]);
     GLRender::cm_bEnablePausePlane = 0;
     Draw(static_cast<float>(nX) / fViewWidth, static_cast<float>(nY) / fViewHeight,
          static_cast<float>(nWidth) / fViewWidth, static_cast<float>(nHeight) / fViewHeight, a, f1, v, f2);
@@ -1793,9 +1795,9 @@ void CAurGUIImageInternal::DrawBuffered(int nX, int nY, int nWidth, int nHeight,
     if (noguirender)
         return;
     short nViewport = CAurGUIDraw::cm_nCurrentViewport;
-    const CAurGUIDraw::Viewport& viewport = CAurGUIDraw::cm_nViewportStack[nViewport];
-    DrawBuffered(static_cast<float>(nX) / static_cast<float>(viewport.nWidth), static_cast<float>(nY) / static_cast<float>(viewport.nHeight),
-                 static_cast<float>(nWidth) / static_cast<float>(viewport.nWidth), static_cast<float>(nHeight) / static_cast<float>(viewport.nHeight),
+    const short* viewport = CAurGUIDraw::cm_nViewportStack[nViewport];
+    DrawBuffered(static_cast<float>(nX) / static_cast<float>(viewport[VIEWPORT_WIDTH]), static_cast<float>(nY) / static_cast<float>(viewport[VIEWPORT_HEIGHT]),
+                 static_cast<float>(nWidth) / static_cast<float>(viewport[VIEWPORT_WIDTH]), static_cast<float>(nHeight) / static_cast<float>(viewport[VIEWPORT_HEIGHT]),
                  a, f1, v, f2);
 }
 
@@ -1834,7 +1836,7 @@ void CAurGUIImageInternal::Draw(float x, float y, float w, float h, unsigned cha
     ClampBoundGUITexture();
 #endif
 
-    uint64_t nCorner3, nCorner2, nCorner1, nCorner0;
+    unsigned int nCorner3, nCorner2, nCorner1, nCorner0;
     if ((a & kImageFlipMask) != kImageFlipV) {
         if ((a & kImageFlipMask) == kImageFlipH) {
             nCorner0 = 3;
@@ -1880,22 +1882,22 @@ void CAurGUIImageInternal::Draw(float x, float y, float w, float h, unsigned cha
         anUV[nCorner2] = 1;
         anUV[nCorner3] = 2;
     } else {
-        float fCenterX = -x - w * 0.5f;
-        float fCenterY = w * 0.5f - (1.0f - y);
         anUV[0] = static_cast<unsigned char>(nCorner0);
         anUV[1] = static_cast<unsigned char>(nCorner1);
         anUV[2] = static_cast<unsigned char>(nCorner2);
         anUV[3] = static_cast<unsigned char>(nCorner3);
+        float fCenterX = -x - w * 0.5f;
+        float fCenterY = w * 0.5f - (1.0f - y);
         ASLgl::glLoadIdentity();
         ASLgl::glTranslatef(-fCenterX, -fCenterY, 0.0f);
         ASLgl::glRotatef(fAngle, 0.0f, 0.0f, 1.0f);
 #if KOTOR1  // K1: an off-axis rotation is stretched toward the viewport's aspect ratio
         float fTurn = static_cast<float>(static_cast<int>(fAngle) % 180) / 90.0f;
         fTurn += fTurn > 1.0f ? 1.0f - fTurn : 0.0f;
-        const CAurGUIDraw::Viewport& viewport =
+        const short* viewport =
             CAurGUIDraw::cm_nViewportStack[CAurGUIDraw::cm_nCurrentViewport];
-        int nWidth = viewport.nWidth;
-        int nHeight = viewport.nHeight;
+        int nWidth = viewport[VIEWPORT_WIDTH];
+        int nHeight = viewport[VIEWPORT_HEIGHT];
         float fAspectX, fAspectY;
         if (nWidth > nHeight) {
             fAspectY = static_cast<float>(nHeight) / static_cast<float>(nWidth);
@@ -1907,7 +1909,9 @@ void CAurGUIImageInternal::Draw(float x, float y, float w, float h, unsigned cha
             fAspectY = 1.0f;
             fAspectX = 1.0f;
         }
-        ASLgl::glScalef((1.0f - fTurn) + fTurn * fAspectX, (1.0f - fTurn) + fTurn * fAspectY, 1.0f);
+        float fScaleY = (1.0f - fTurn) + fTurn * fAspectY;
+        float fScaleX = (1.0f - fTurn) + fTurn * fAspectX;
+        ASLgl::glScalef(fScaleX, fScaleY, 1.0f);
 #else
         ASLgl::glScalef(1.0f, 1.0f, 1.0f);
 #endif
@@ -1950,21 +1954,29 @@ void CAurGUIImageInternal::Draw(float x, float y, float w, float h, unsigned cha
         ASLgl::glColor4f(1.0f, 1.0f, 1.0f, fViewportAlpha);
         GLRender::SetVertexColor(
             kColourWhiteRgb | (static_cast<unsigned int>(GetViewportAlpha() * fAlpha * 255.0f) << 24));
+        ASLgl::glTexCoord2f(fUV[0][0], fUV[0][1]);
+        ASLgl::glVertex4f(x, 1.0f - y, 0.0f, 1.0f);
+        ASLgl::glTexCoord2f(fUV[1][0], fUV[1][1]);
+        ASLgl::glVertex4f(x, 1.0f - (y + h), 0.0f, 1.0f);
+        ASLgl::glTexCoord2f(fUV[2][0], fUV[2][1]);
+        ASLgl::glVertex4f(x + w, 1.0f - (y + h), 0.0f, 1.0f);
+        ASLgl::glTexCoord2f(fUV[3][0], fUV[3][1]);
+        ASLgl::glVertex4f(x + w, 1.0f - y, 0.0f, 1.0f);
     } else {
         int nR = static_cast<int>(v.x * 255.0f);
         int nG = static_cast<int>(v.y * 255.0f);
         int nB = static_cast<int>(v.z * 255.0f);
         int nA = static_cast<int>(GetViewportAlpha() * fAlpha * 255.0f);
         GLRender::SetVertexColor(static_cast<unsigned int>(nR | (nG << 8) | (nB << 16) | (nA << 24)));
+        ASLgl::glTexCoord2f(fUV[0][0], fUV[0][1]);
+        ASLgl::glVertex4f(x, 1.0f - y, 0.0f, 1.0f);
+        ASLgl::glTexCoord2f(fUV[1][0], fUV[1][1]);
+        ASLgl::glVertex4f(x, 1.0f - (y + h), 0.0f, 1.0f);
+        ASLgl::glTexCoord2f(fUV[2][0], fUV[2][1]);
+        ASLgl::glVertex4f(x + w, 1.0f - (y + h), 0.0f, 1.0f);
+        ASLgl::glTexCoord2f(fUV[3][0], fUV[3][1]);
+        ASLgl::glVertex4f(x + w, 1.0f - y, 0.0f, 1.0f);
     }
-    ASLgl::glTexCoord2f(fUV[0][0], fUV[0][1]);
-    ASLgl::glVertex4f(x, 1.0f - y, 0.0f, 1.0f);
-    ASLgl::glTexCoord2f(fUV[1][0], fUV[1][1]);
-    ASLgl::glVertex4f(x, 1.0f - (y + h), 0.0f, 1.0f);
-    ASLgl::glTexCoord2f(fUV[2][0], fUV[2][1]);
-    ASLgl::glVertex4f(x + w, 1.0f - (y + h), 0.0f, 1.0f);
-    ASLgl::glTexCoord2f(fUV[3][0], fUV[3][1]);
-    ASLgl::glVertex4f(x + w, 1.0f - y, 0.0f, 1.0f);
 
     ASLgl::glEnd();
     ASLgl::glPopMatrix();

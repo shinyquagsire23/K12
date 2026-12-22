@@ -459,9 +459,6 @@ int CSWVirtualMachineCommands::ExecuteCommandSWMG_GetObjectName(int nCommand, in
 
 // The dynamic-type probes, behind one byte-indexed jump table. A trigger also counts as an
 // obstacle, which is why those two ids share a tail; an unknown id answers 0.
-// EFFECTIVE: same calls and jump table; the image sets the result's 0 before the range test and lays the trigger
-// case after the obstacle's, ours gives the trigger entry its own 0 (null-first, `default:` and an outer 0 spellings
-// give identical code).
 int CSWVirtualMachineCommands::ExecuteCommandSWMG_IsSomething(int nCommand, int nArgCount)
 {
     K2_UNUSED(nArgCount);

@@ -127,12 +127,14 @@ int CSWSFaction::InviteMember(unsigned long long partyId, unsigned long long cre
 int CSWSFaction::GetAverageLevel()
 {
     int nTotal = 0;
-    for (int64_t i = 0; i < m_members.m_count; i++) {
-        CSWSCreature* pCreature =
-            g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_members.m_pArray[i]);
-        if (pCreature == 0)
-            continue;
-        nTotal += pCreature->m_pStats->GetLevel(0);
+    int i;
+    for (i = 0; i < m_members.m_count; i++) {
+        CServerExoApp* pExoApp = g_pAppManager->m_pServerExoApp;
+        CSWSCreature* pCreature = pExoApp->GetCreatureByGameObjectID(m_members.m_pArray[i]);
+        if (pCreature != 0) {
+            CSWSCreatureStats* pStats = pCreature->m_pStats;
+            nTotal += pStats->GetLevel(0);
+        }
     }
     if (m_members.m_count < 1)
         return 0;
@@ -191,12 +193,12 @@ int CSWSFaction::GetAverageGoodEvilAlignment()
 int CSWSFaction::GetAverageXP()
 {
     int nTotal = 0;
-    for (int64_t i = 0; i < m_members.m_count; i++) {
-        CSWSCreature* pCreature =
-            g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_members.m_pArray[i]);
-        if (pCreature == 0)
-            continue;
-        nTotal += pCreature->m_pStats->m_nExperience;
+    int i;
+    for (i = 0; i < m_members.m_count; i++) {
+        CServerExoApp* pExoApp = g_pAppManager->m_pServerExoApp;
+        CSWSCreature* pCreature = pExoApp->GetCreatureByGameObjectID(m_members.m_pArray[i]);
+        if (pCreature != 0)
+            nTotal += pCreature->m_pStats->m_nExperience;
     }
     if (m_members.m_count < 1)
         return 0;
@@ -250,9 +252,10 @@ int CSWSFaction::GetMemberList(unsigned long long** ppMembers)
 
 int CSWSFaction::GetCreatureInParty(unsigned long long gameObjectId)
 {
-    int64_t i;
-    for (i = 0; i < m_members.m_count; i++) {
-        if (m_members.m_pArray[i] == gameObjectId)
+    unsigned long long* pElement = m_members.m_pArray;
+    int i;
+    for (i = 0; i < m_members.m_count; ++i) {
+        if (pElement[i] == gameObjectId)
             return 1;
     }
     return 0;
@@ -600,6 +603,8 @@ int CSWSFaction::GetMostFrequentClass()
     int j;
     int nBestClass = 0;
     int nBestCount = 0;
+    // sic: never reset per class, so each class is scored with every earlier class's matches added in
+    int nCount = 0;
     for (i = 0; i < m_members.m_count; i++) {
         CSWSCreature* pCreature =
             g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_members.m_pArray[i]);
@@ -607,7 +612,6 @@ int CSWSFaction::GetMostFrequentClass()
             continue;
         for (j = 0; j < pCreature->m_pStats->m_numClasses; j++) {
             int nClass = pCreature->m_pStats->GetClass(static_cast<unsigned char>(j));
-            int nCount = 0;
             for (k = 0; k < m_members.m_count; k++) {
                 CSWSCreature* pOther =
                     g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_members.m_pArray[k]);

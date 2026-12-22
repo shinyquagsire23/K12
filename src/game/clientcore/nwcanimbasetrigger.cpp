@@ -39,22 +39,21 @@ int CSWCAnimBaseTrigger::LoadModel(const CResRef& resRef, unsigned char which)
 // The warning message names CSWCAnimBasePlaceable, as the door and placeable siblings do.
 unsigned short CSWCAnimBaseTrigger::ServerToClientAnimation(unsigned short nAnimation)
 {
-    unsigned short nResult;
     switch (nAnimation)
     {
-    case SERVER_ANIMATION_MINE_HIDDEN: nResult = CLIENT_ANIMATION_TRIGGER_DEFAULT; break;
-    case SERVER_ANIMATION_MINE_VISIBLE: nResult = CLIENT_ANIMATION_TRIGGER_DETECT; break;
+    case SERVER_ANIMATION_MINE_HIDDEN: nAnimation = CLIENT_ANIMATION_TRIGGER_DEFAULT; break;
+    case SERVER_ANIMATION_MINE_VISIBLE: nAnimation = CLIENT_ANIMATION_TRIGGER_DETECT; break;
     default:
-        nResult = nAnimation;
-        if (nAnimation >= SERVER_ANIMATION_PAUSE)  // the first server id
-        {
-            char szMsg[256];
-            sprintf(szMsg, "CSWCAnimBasePlaceable::ServerToClientAnimation(): Failed to map "
-                           "server anim %i to client anim.", static_cast<int>(nAnimation));
-        }
         break;
     }
-    return nResult;
+
+    if (nAnimation >= SERVER_ANIMATION_PAUSE)  // the first server id
+    {
+        char szMsg[256];
+        sprintf(szMsg, "CSWCAnimBasePlaceable::ServerToClientAnimation(): Failed to map "
+                       "server anim %i to client anim.", static_cast<int>(nAnimation));
+    }
+    return nAnimation;
 }
 
 CExoString CSWCAnimBaseTrigger::GetAnimationName(unsigned short nAnimation)

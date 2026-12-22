@@ -83,7 +83,7 @@ public:
 
     virtual ~PartEmitter();
 #if !KOTOR1  // K1 has no printMemory slot
-    virtual int printMemory();
+    virtual void printMemory();
 #endif
     virtual PartEmitter* AsPartEmitter();
     virtual void Animate(float);

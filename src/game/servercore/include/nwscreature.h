@@ -5,8 +5,10 @@
 // the head and part ids, and the current appearance row.
 
 struct CSWSCreatureAppearanceInfo {
-    struct ItemIdPair { unsigned long long m_a, m_b; };
-    ItemIdPair         m_itemId[2];
+    unsigned long long m_oidAppearanceLeftHand;
+    unsigned long long m_oidAppearanceRightHand;
+    unsigned long long m_oidAppearanceArmour;
+    unsigned long long m_oidAppearanceHead;
 
     unsigned short     m_nAppearanceType;
     unsigned char      m_nPhenotype;
@@ -542,6 +544,9 @@ public:
     int                   m_bRestoreDialogPose;
     Vector                m_vDialogStartPosition;
     Vector                m_vDialogStartOrientation;
+
+    void SetDialogStartPosition(Vector vPosition) { m_vDialogStartPosition = vPosition; }
+    void SetDialogStartOrientation(Vector vOrientation) { m_vDialogStartOrientation = vOrientation; }
 #endif
 
     CSWSCreature(unsigned long long objectId, int a);
@@ -960,6 +965,9 @@ public:
 
     void SetActivity(int activity, int a, int b);
     int  GetActivity(int type);
+    CSWSCreatureStats* GetStats() { return m_pStats; }
+    int  GetCombatState() { return m_bCombatState; }
+    int  GetPoisoned() { return m_bPoisoned; }
     // Recomputes the cached AI state.
     void ComputeAIState();
 #if KOTOR1

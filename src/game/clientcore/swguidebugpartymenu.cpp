@@ -40,7 +40,7 @@ CSWGuiDebugPartyMenu::CSWGuiDebugPartyMenu(CSWGuiManager* pGuiManager)
     m_label.m_text.m_params.SetText(sBuildString);
 
     // Rows clone the listbox's load-time prototype widget.
-    CSWGuiButton* pTemplate = static_cast<CSWGuiButton*>(m_listBox.m_pProtoItem);
+    CSWGuiButton* pTemplate = static_cast<CSWGuiButton*>(m_listBox.GetProtoItem());
 
     m_aOptionButtons.Add(CreateOption(CExoString("Add all except Mututally Exclusives"),
         static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiDebugPartyMenu::OnAddAll), pTemplate, 0,

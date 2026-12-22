@@ -161,18 +161,16 @@ CSWSpellArray::~CSWSpellArray()
 // own Get*Entry call straight into the row.
 void CSWSpellArray::Load()
 {
-    int i;
-    int nRow;
     C2DA* pTable = new C2DA(CResRef("SPELLS"), 0);
     pTable->Load2DArray();
 
     m_nCount = pTable->m_nRows;
     m_paSpells = new CSWSpell[m_nCount];
 
+    int nValue;
     CExoString sValue;
-    for (nRow = 0; nRow < m_nCount; nRow++)
+    for (int nRow = 0; nRow < m_nCount; nRow++)
     {
-        int nValue;
 
 #if !KOTOR1
         m_paSpells[nRow].m_nSpellId = nRow;
@@ -361,7 +359,7 @@ void CSWSpellArray::Load()
         m_paSpells[nRow].SetSubRadialSpellCount(static_cast<unsigned char>(nCount));
         if (nCount > 0)
         {
-            for (i = 0; i < nCount; i++)
+            for (int i = 0; i < nCount; i++)
                 m_paSpells[nRow].SetSubRadialSpell(static_cast<unsigned char>(i), anTimes[i]);
         }
 
@@ -465,14 +463,15 @@ void CSWSpellArray::Load()
 int CSWSpell::GetAdjustedForcePoints(unsigned int nAlignment, int bInParty)
 {
     int nCost = m_nBaseForcePoints;
+    unsigned int nRow = nAlignment / 10;
     if (bInParty != 0) {
         float fCost = 1.0f;
         if (m_nAlignmentCode == ALIGNMENT_CODE_GOOD) {
             g_pRules->m_p2DArrays->m_pForceAdjust->GetFLOATEntry(
-                nAlignment / 10, CTwoDimArrays::COL2DA_FORCEADJUST_GOODCOST, &fCost);
+                nRow, CTwoDimArrays::COL2DA_FORCEADJUST_GOODCOST, &fCost);
         } else if (m_nAlignmentCode == ALIGNMENT_CODE_EVIL) {
             g_pRules->m_p2DArrays->m_pForceAdjust->GetFLOATEntry(
-                nAlignment / 10, CTwoDimArrays::COL2DA_FORCEADJUST_EVILCOST, &fCost);
+                nRow, CTwoDimArrays::COL2DA_FORCEADJUST_EVILCOST, &fCost);
         }
         nCost = static_cast<int>(fCost * static_cast<float>(nCost));
     }
@@ -486,14 +485,15 @@ int CSWSpell::GetAdjustedForcePoints(unsigned int nAlignment, int bInParty, int 
     int nCost = m_nBaseForcePoints;
     if (nCost == 0)
         return 0;
+    unsigned int nRow = nAlignment / 10;
     if (bInParty != 0) {
         float fCost = 1.0f;
         if (m_nAlignmentCode == ALIGNMENT_CODE_GOOD) {
             g_pRules->m_p2DArrays->m_pForceAdjust->GetFLOATEntry(
-                nAlignment / 10, CTwoDimArrays::COL2DA_FORCEADJUST_GOODCOST, &fCost);
+                nRow, CTwoDimArrays::COL2DA_FORCEADJUST_GOODCOST, &fCost);
         } else if (m_nAlignmentCode == ALIGNMENT_CODE_EVIL) {
             g_pRules->m_p2DArrays->m_pForceAdjust->GetFLOATEntry(
-                nAlignment / 10, CTwoDimArrays::COL2DA_FORCEADJUST_EVILCOST, &fCost);
+                nRow, CTwoDimArrays::COL2DA_FORCEADJUST_EVILCOST, &fCost);
         }
         if (cCHAMod > 0 && fCost > 1.0f) {
             fCost += static_cast<float>(cCHAMod) * -0.05f;

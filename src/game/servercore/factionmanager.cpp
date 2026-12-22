@@ -21,27 +21,17 @@ CFactionManager::CFactionManager()
 
 CFactionManager::~CFactionManager()
 {
-    CExoArrayList<CSWSFaction*>* p = m_paFactions;
-    if (p != 0)
+    if (m_paFactions != 0)
     {
-        if (p->m_count >= 1)
+        for (int i = 0; i < m_paFactions->m_count; i++)
         {
-            int i = 0;
-            while (i < p->m_count) {
-                CSWSFaction* pFaction = p->m_pArray[i];
-                if (pFaction != 0)
-                {
-                    pFaction->~CSWSFaction();
-                    operator delete(pFaction);
-                    p = m_paFactions;
-                }
-                i++;
+            CSWSFaction* pFaction = m_paFactions->m_pArray[i];
+            if (pFaction != 0)
+            {
+                delete pFaction;
             }
         }
-        if (p != 0)
-        {
-            delete p;
-        }
+        delete m_paFactions;
     }
     if (m_paReputations != 0)
     {
@@ -73,21 +63,23 @@ FAIL:
 
 void CFactionManager::SetNPCFactionReputation(int nFactionId1, int nFactionId2, int nRep)
 {
-    if (nFactionId2 < 1)
-        return;
-    if (m_nNPCFactionCount < nFactionId2)
-        return;
-    if (nFactionId1 < 0)
-        return;
-    if (m_nNPCFactionCount < nFactionId1)
-        return;
-    CExoArrayList<int>* p = m_paReputations;
-    int idx = m_nNPCFactionCount * nFactionId1 + nFactionId2 - 1u;
-    if (idx >= p->m_count)
-        return;
-    int c = nRep < 0 ? 0 : nRep;
-    c = c < 100 ? c : 100;
-    p->m_pArray[idx] = c;
+    if (nFactionId2 >= 1 && nFactionId2 <= m_nNPCFactionCount && nFactionId1 >= 0 &&
+        nFactionId1 <= m_nNPCFactionCount)
+    {
+        if (nRep > 100)
+        {
+            nRep = 100;
+        }
+        else if (nRep < 0)
+        {
+            nRep = 0;
+        }
+        int idx = nFactionId1 * m_nNPCFactionCount + nFactionId2 - 1u;
+        if (idx < m_paReputations->m_count)
+        {
+            m_paReputations->m_pArray[idx] = nRep;
+        }
+    }
 }
 
 int CFactionManager::GetNPCFactionReputation(int nFactionId1, int nFactionId2)
@@ -278,6 +270,12 @@ int CFactionManager::LoadFactions(int bLoadSpecial)
     return 1;
 }
 
+// Trims the list's storage to its live count.
+static inline __attribute__((always_inline)) void PackList(CExoArrayList<int>* pList)
+{
+    pList->SetSize(pList->m_count);
+}
+
 void CFactionManager::CreateDefaultFactions()
 {
     int i;
@@ -295,7 +293,7 @@ void CFactionManager::CreateDefaultFactions()
     m_paReputations->Add(0);
     for (i = 1; i < total; i++)
         m_paReputations->Add(100);
-    m_paReputations->SetSize(m_paReputations->m_count);
+    PackList(m_paReputations);
 }
 
 int CFactionManager::LoadReputations()
@@ -308,7 +306,7 @@ int CFactionManager::LoadReputations()
     m_paReputations = new CExoArrayList<int>();
     for (i = 0; i < total; i++)
         m_paReputations->Add(100);
-    m_paReputations->SetSize(m_paReputations->m_count);
+    PackList(m_paReputations);
 
     C2DA* pTable = g_pRules->m_p2DArrays->m_pRepute;
     int rowCount = pTable->m_nRows;

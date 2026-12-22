@@ -84,8 +84,9 @@ IosLocalizedStringsImpl::IosLocalizedStringsImpl(const char* pFileName, bool bDe
             std::string sBuffer(szBuffer);
 #endif
             int nEnd = static_cast<int>(sBuffer.find("\n"));
-            if (nEnd != -1)
+            if (static_cast<size_t>(nEnd) != std::string::npos)
             {
+                char szDecoded[512];
                 sLine = sBuffer.substr(0, nEnd);
                 const unsigned char* p = reinterpret_cast<const unsigned char*>(sLine.c_str());
                 if (*p == UTF8_BOM_0) p++;
@@ -93,7 +94,6 @@ IosLocalizedStringsImpl::IosLocalizedStringsImpl(const char* pFileName, bool bDe
                 if (*p == UTF8_BOM_2) p++;
                 if (bDecodeUtf8)
                 {
-                    char szDecoded[512];
                     ConvertUtfToAscii(p, reinterpret_cast<unsigned char*>(szDecoded));
                     m_aStrings.push_back(std::string(szDecoded));
                 }

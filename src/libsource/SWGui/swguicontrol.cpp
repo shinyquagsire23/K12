@@ -13,8 +13,6 @@
 template<> void CExoArrayList<CSWGuiExtent>::Add(CSWGuiExtent v);
 #endif
 
-CSWGuiManager* g_pGuiMan;
-
 extern "C" int s_nScrollPulsesShown = 0;
 
 #include "clientexoapp.h"
@@ -297,6 +295,7 @@ void CSWGuiControl::AddChildControl(CSWGuiControl* pChild)
 
 void CSWGuiNavigable::HandleInputEvent(int type, int val)
 {
+#if KOTOR1  // K1: the walk stops only on an enabled, visible control
     if (val) {
         CSWGuiControl* pCur = this;
         while (pCur) {
@@ -319,7 +318,7 @@ void CSWGuiNavigable::HandleInputEvent(int type, int val)
             }
             if (!pCur)
                 goto done;
-#if KOTOR1  // K1: the walk stops only on a control that is enabled and visible
+            // K1: the walk stops only on a control that is enabled and visible
             if (pCur->m_tail.bEnabled) {
                 if (pCur->m_tail.bVisible)
                     break;
@@ -327,21 +326,43 @@ void CSWGuiNavigable::HandleInputEvent(int type, int val)
                     break;
             } else if (pCur == this)
                 break;
-#else
-            if (pCur == this)
-                break;
-            if (pCur->m_tail.bEnabled)
-                break;
-#endif
         }
-#if KOTOR1  // K1: the landing control is re-tested before it is activated
+        // K1: the landing control is re-tested before it is activated
         if (pCur && pCur->m_tail.bEnabled && pCur != this && m_pContainer && pCur->m_tail.bVisible)
-#else
-        if (pCur && m_pContainer && pCur != this)
-#endif
             m_pContainer->SetActiveControl(pCur, 1);
     }
 done:
+#else
+    if (val) {
+        CSWGuiControl* pCur = this;
+        while (pCur) {
+            if (pCur->AsNavigable()) {
+                CSWGuiNavigable* pNav = pCur->AsNavigable();
+                switch (type) {
+                case INPUTEVENT_GUI_DPAD_DOWN: case INPUTEVENT_GUI_KEY_DOWN:
+                    pCur = pNav->m_moveToControls[2];
+                    break;
+                case INPUTEVENT_GUI_DPAD_LEFT: case INPUTEVENT_GUI_KEY_LEFT:
+                    pCur = pNav->m_moveToControls[1];
+                    break;
+                case INPUTEVENT_GUI_DPAD_RIGHT: case INPUTEVENT_GUI_KEY_RIGHT:
+                    pCur = pNav->m_moveToControls[3];
+                    break;
+                case INPUTEVENT_GUI_DPAD_UP: case INPUTEVENT_GUI_KEY_UP:
+                    pCur = pNav->m_moveToControls[0];
+                    break;
+                }
+                if (!pCur)
+                    break;
+                if (!pCur->m_tail.bEnabled && pCur != this)
+                    continue;
+            }
+            if (m_pContainer && pCur != this)
+                m_pContainer->SetActiveControl(pCur, 1);
+            break;
+        }
+    }
+#endif
     CSWGuiControl::HandleInputEvent(type, val);
 }
 
@@ -371,8 +392,8 @@ void CSWGuiControl::HandleInputEvent(int type, int val)
 
 int CSWGuiControl::GetEvent(int nEventType, CSWGuiObject** ppObj, void (CSWGuiObject::**ppFn)(CSWGuiControl*))
 {
-    int i;
-    for (i = 0; i < m_events.m_count; i++) {
+    int nCount = m_events.m_count;
+    for (int i = 0; i < nCount; i++) {
         CSWGuiControlEvent& e = m_events.m_pArray[i];
         if (e.nEventType == nEventType) {
             if (ppObj)
@@ -401,9 +422,10 @@ void CSWGuiControl::AddEvent(int nEventType, CSWGuiObject* pObj, void (CSWGuiObj
         }
     }
     if (nFoundIndex >= 0) {
+        CSWGuiControlEvent* pEvent = &m_events.m_pArray[nFoundIndex];
         if (pFn) {
-            m_events.m_pArray[nFoundIndex].pObj = pObj;
-            m_events.m_pArray[nFoundIndex].pFn = pFn;
+            pEvent->pObj = pObj;
+            pEvent->pFn = pFn;
         } else {
             m_events.DelIndex(nFoundIndex);
         }
@@ -585,15 +607,9 @@ void CSWGuiLabel::Load(CResGFF* pGFF, CResStruct& resStruct)
 
 void CSWGuiLabelHilight::SetExtent(const CSWGuiExtent& extent)
 {
-#if KOTOR1  // K1: CSWGuiObject::SetExtent is out of line, so the copies after it re-read the member
     CSWGuiObject::SetExtent(extent);
     m_border.m_extent = m_extent;
     m_hilightBorder.m_extent = m_extent;
-#else
-    m_extent = extent;
-    m_border.m_extent = extent;
-    m_hilightBorder.m_extent = m_extent;
-#endif
 
     CSWGuiExtent inner = CSWGuiExtent::Intersection(m_border.GetInnerExtent(),
                                                    m_hilightBorder.GetInnerExtent());
@@ -951,7 +967,7 @@ void CSWGuiSlider::SetExtent(const CSWGuiExtent& extent)
     m_borderHilight.m_extent = m_extent;
 #else
     m_extent = extent;
-    m_border.m_extent = extent;
+    m_border.m_extent = m_extent;
     m_borderHilight.m_extent = m_extent;
 #endif
 
@@ -979,8 +995,8 @@ void CSWGuiSlider::SetExtent(const CSWGuiExtent& extent)
                              + m_nCurValue * (m_extent.h - extThumb.h) / m_nMaxValue;
             else
             {
-                extThumb.h = m_extent.h;
                 extThumb.y = 0;
+                extThumb.h = m_extent.h;
             }
         }
         else
@@ -992,8 +1008,8 @@ void CSWGuiSlider::SetExtent(const CSWGuiExtent& extent)
                              + m_nCurValue * (m_extent.w - extThumb.w) / m_nMaxValue;
             else
             {
-                extThumb.w = m_extent.w;
                 extThumb.x = 0;
+                extThumb.w = m_extent.w;
             }
         }
     }
@@ -1003,13 +1019,13 @@ void CSWGuiSlider::SetExtent(const CSWGuiExtent& extent)
         // other.
         if (m_extent.h > m_extent.w)
         {
-            extThumb.h = (m_extent.h > extThumb.h) ? extThumb.h : m_extent.h;
             extThumb.w = m_extent.w;
+            extThumb.h = (extThumb.h >= m_extent.h) ? m_extent.h : extThumb.h;
         }
         else
         {
-            extThumb.w = (extThumb.w < m_extent.w) ? extThumb.w : m_extent.w;
             extThumb.h = m_extent.h;
+            extThumb.w = (extThumb.w >= m_extent.w) ? m_extent.w : extThumb.w;
         }
         extThumb.x = m_extent.x;
         extThumb.y = m_extent.y;
@@ -1043,49 +1059,62 @@ void CSWGuiSlider::Initialize(const CSWGuiExtent& extent, CSWGuiSlider* pTemplat
                pTemplate->m_imageThumb.m_params.m_resRefImage);
 }
 
-// EFFECTIVE: armv7 residual (K1 11 / K2 15 lines) is the stack-guard reload register: the image's vertical
-// select chain jumps into the shared return block past its reload (same register); ours gives that chain its own
-// `ret` after SimplifyCFG, so its reload is a separate split product (docs/prep/v3040_agents/a2_hitcheckslider.md).
 int CSWGuiSlider::HitCheckSlider(int x, int y)
 {
-    CSWGuiExtent extThumb = m_imageThumb.m_extent;
-    CSWGuiExtent extInner;
-    extInner = m_border.GetInnerExtent();
+    CSWGuiExtent extent;
+    CSWGuiExtent thumb;
+    CSWGuiExtent track;
+    thumb = m_imageThumb.m_extent;
+    track = m_border.GetInnerExtent();
 
     if (m_extent.h > m_extent.w)
     {
-        if (extThumb.y > y)
-        {
-            if (extInner.x < x && extInner.y < y && extInner.w + extInner.x > x)
-                return 2;
-        }
-        else if (extThumb.y + extThumb.h >= y && extThumb.x <= x
-                 && extThumb.x + extThumb.w >= x)
+        if (y >= thumb.y &&
+            y <= thumb.GetBottom() &&
+            x >= thumb.x &&
+            x <= thumb.GetRight())
         {
             return 1;
         }
-        if (extThumb.y + extThumb.h < y && extInner.h + extInner.y > y
-            && extInner.x < x && extInner.w + extInner.x > x)
+        if (y > track.y && y < thumb.y &&
+            x > track.x &&
+            x < track.GetRight())
+        {
+            return 2;
+        }
+        if (y > thumb.GetBottom() &&
+            y < track.GetBottom() &&
+            x > track.x &&
+            x < track.GetRight())
+        {
             return 3;
+        }
         return 0;
     }
     else
     {
-        if (extThumb.x > x)
-        {
-            if (extInner.x < x && extInner.y < y && extInner.h + extInner.y > y)
-                return 2;
-        }
-        else if (extThumb.y <= y && extThumb.x + extThumb.w >= x
-                 && extThumb.y + extThumb.h >= y)
+        if (x >= thumb.x &&
+            x <= thumb.GetRight() &&
+            y >= thumb.y &&
+            y <= thumb.GetBottom())
         {
             return 1;
         }
-        if (extThumb.x + extThumb.w < x && extInner.w + extInner.x > x
-            && extInner.y < y && extInner.h + extInner.y > y)
+        if (x > track.x && x < thumb.x &&
+            y > track.y &&
+            y < track.GetBottom())
+        {
+            return 2;
+        }
+        if (x > thumb.GetRight() &&
+            x < track.GetRight() &&
+            y > track.y &&
+            y < track.GetBottom())
+        {
             return 3;
+        }
+        return 0;
     }
-    return 0;
 }
 
 void CSWGuiSlider::HandleLMouseDown()
@@ -1483,6 +1512,16 @@ void CSWGuiScrollBar::Draw(float fAlpha)
     m_imageThumb.Draw(fAlpha);
 }
 
+inline int CSWGuiScrollBar::GetMaxValue()
+{
+    return m_nMaxValue;
+}
+
+inline int CSWGuiScrollBar::GetVisibleValue()
+{
+    return m_nVisibleValue;
+}
+
 void CSWGuiScrollBar::SetMaxValue(int nMaxValue, unsigned char bDisableSelection)
 {
     if (m_nMaxValue != nMaxValue && nMaxValue >= 0)
@@ -1528,9 +1567,9 @@ void CSWGuiScrollBar::SetExtent(const CSWGuiExtent& extent)
 
     // Only the arrow glyph's position is taken from the image; both dimensions become 8.
     CSWGuiExtent extDir = m_imageDir.GetImageExtent();
-    CSWGuiExtent extThumb;
     extDir.w = 8;
     extDir.h = 8;
+    CSWGuiExtent extThumb;
 
     // All four border fields are collected in locals first, so both axis arms share one set of
     // stores instead of writing the members separately inside each arm.
@@ -1555,8 +1594,8 @@ void CSWGuiScrollBar::SetExtent(const CSWGuiExtent& extent)
                 extDir.x = m_extent.x + (m_extent.w - 8) / 2;
             else
             {
-                extDir.w = m_extent.w;
                 extDir.x = m_extent.x;
+                extDir.w = m_extent.w;
             }
         }
         m_imageDir.SetExtent(extDir);
@@ -1585,8 +1624,8 @@ void CSWGuiScrollBar::SetExtent(const CSWGuiExtent& extent)
                 extDir.y = m_extent.y + (m_extent.h - 8) / 2;
             else
             {
-                extDir.h = m_extent.h;
                 extDir.y = m_extent.y;
+                extDir.h = m_extent.h;
             }
         }
         m_imageDir.SetExtent(extDir);
@@ -1608,8 +1647,8 @@ void CSWGuiScrollBar::SetExtent(const CSWGuiExtent& extent)
     // - 1, the horizontal one by m_nMaxValue.
     if (m_extent.h > m_extent.w)
     {
-        extThumb.x = extInner.x;
         extThumb.w = extInner.w;
+        extThumb.x = extInner.x;
         if (m_nMaxValue >= 2)
         {
             int nThumb = static_cast<int>(static_cast<float>(m_nVisibleValue) / static_cast<float>(m_nVisibleValue + m_nMaxValue) * static_cast<float>(extInner.h));
@@ -1626,8 +1665,8 @@ void CSWGuiScrollBar::SetExtent(const CSWGuiExtent& extent)
     }
     else
     {
-        extThumb.y = extInner.y;
         extThumb.h = extInner.h;
+        extThumb.y = extInner.y;
         if (m_nMaxValue != 0)
         {
             int nThumb = static_cast<int>(static_cast<float>(m_nVisibleValue) / static_cast<float>(m_nVisibleValue + m_nMaxValue) * static_cast<float>(extInner.w));
@@ -1690,7 +1729,6 @@ void CSWGuiScrollBar::Load(CResGFF* pGFF, CResStruct& rStruct)
     CSWGuiControl::Load(pGFF, rStruct);
 }
 
-// EFFECTIVE: as HitCheckSlider: the orig loads inner.x / inner.w after the call and if-converts the `return 5` chain.
 int CSWGuiScrollBar::HitCheckScrollbar(int x, int y)
 {
     // Work out which part of the bar the point (x, y) is over: 0 none, 1/2 the two end arrows (the
@@ -1700,86 +1738,95 @@ int CSWGuiScrollBar::HitCheckScrollbar(int x, int y)
     // extent rather than m_extent.
     //
     // The horizontal left-arrow test spans the whole bar plus a glyph
-    // (m_extent.x + m_extent.w + dir.w >= x), so a horizontal bar reports 1 for nearly its whole
+    // (x <= extent.GetRight() + arrow.w), so a horizontal bar reports 1 for nearly its whole
     // length. That is the source, not a slip; do not "fix" it.
-    int nDirWidth = m_imageDir.m_extent.w;
-    int nDirHeight = m_imageDir.m_extent.h;
-    int nX = m_extent.x;
-    int nY = m_extent.y;
-    int nWidth = m_extent.w;
-    int nHeight = m_extent.h;
-    int nThumbX = m_imageThumb.m_extent.x;
-    int nThumbY = m_imageThumb.m_extent.y;
-    int nThumbWidth = m_imageThumb.m_extent.w;
-    int nThumbHeight = m_imageThumb.m_extent.h;
-    CSWGuiExtent inner = m_border.GetInnerExtent();
+    CSWGuiExtent arrow;
+    CSWGuiExtent extent;
+    CSWGuiExtent thumb;
+    CSWGuiExtent track;
+    arrow = m_imageDir.m_extent;
+    extent = m_extent;
+    thumb = m_imageThumb.m_extent;
+    track = m_border.GetInnerExtent();
 
     if (m_extent.h > m_extent.w)
     {
-        if (nThumbY <= y &&
-            nThumbX <= x &&
-            nThumbY + nThumbHeight >= y &&
-            nThumbX + nThumbWidth >= x)
+        if (y >= thumb.y &&
+            y <= thumb.GetBottom() &&
+            x >= thumb.x &&
+            x <= thumb.GetRight())
+        {
             return 3;
-
-        if (nY + nDirHeight >= y &&
-            nX < x &&
-            nY < y &&
-            nX + nWidth > x)
+        }
+        if (y > extent.y &&
+            y <= extent.y + arrow.h &&
+            x > extent.x &&
+            x < extent.GetRight())
+        {
             return 1;
-
-        if (nY + nHeight > y &&
-            nY + nHeight - nDirHeight <= y &&
-            nX < x &&
-            nX + nWidth > x)
+        }
+        if (y >= extent.GetBottom() - arrow.h &&
+            y < extent.GetBottom() &&
+            x > extent.x &&
+            x < extent.GetRight())
+        {
             return 2;
-
-        if (nY + nDirHeight < y &&
-            nThumbY > y &&
-            inner.x < x &&
-            inner.x + inner.w > x)
+        }
+        if (y > extent.y + arrow.h &&
+            y < thumb.y &&
+            x > track.x &&
+            x < track.GetRight())
+        {
             return 4;
-
-        if (nY + nHeight - nDirHeight > y &&
-            nThumbY + nThumbHeight < y &&
-            inner.x < x &&
-            inner.x + inner.w > x)
+        }
+        if (y > thumb.GetBottom() &&
+            y < extent.GetBottom() - arrow.h &&
+            x > track.x &&
+            x < track.GetRight())
+        {
             return 5;
+        }
+        return 0;
     }
     else
     {
-        if (nX < x &&
-            nX + nWidth + nDirWidth >= x &&
-            nY < y &&
-            nY + nHeight > y)
+        if (x > extent.x &&
+            x <= extent.GetRight() + arrow.w &&
+            y > extent.y &&
+            y < extent.GetBottom())
+        {
             return 1;
-
-        if (nX + nWidth > x &&
-            nX + nWidth - nDirWidth <= x &&
-            nY < y &&
-            nY + nHeight > y)
+        }
+        if (x >= extent.GetRight() - arrow.w &&
+            x < extent.GetRight() &&
+            y > extent.y &&
+            y < extent.GetBottom())
+        {
             return 2;
-
-        if (nThumbX <= x &&
-            nThumbX + nThumbWidth >= x &&
-            nThumbY + nThumbHeight >= y &&
-            nThumbY <= y)
+        }
+        if (x >= thumb.x &&
+            x <= thumb.GetRight() &&
+            y >= thumb.y &&
+            y <= thumb.GetBottom())
+        {
             return 3;
-
-        if (nX + nDirWidth < x &&
-            nThumbX > x &&
-            inner.y < y &&
-            inner.y + inner.h > y)
+        }
+        if (x > extent.x + arrow.w &&
+            x < thumb.x &&
+            y > track.y &&
+            y < track.GetBottom())
+        {
             return 4;
-
-        if (nX + nWidth - nDirWidth > x &&
-            nThumbX + nThumbWidth < x &&
-            inner.y < y &&
-            inner.y + inner.h > y)
+        }
+        if (x > thumb.GetRight() &&
+            x < extent.GetRight() - arrow.w &&
+            y > track.y &&
+            y < track.GetBottom())
+        {
             return 5;
+        }
+        return 0;
     }
-
-    return 0;
 }
 
 
@@ -2099,8 +2146,8 @@ extern bool IosIsIphone(int& nScreenWidth, int& nScreenHeight);
 // referenced once, by HandleMouseCapturedMovement.
 // Both games keep the four touch tunables in this unit's data, in this order.
 __attribute__((visibility("hidden"))) int g_nTouchCursorSize = 238;
-__attribute__((visibility("hidden"))) int g_nKeyboardTop = 350;
-__attribute__((visibility("hidden"))) int g_nTouchDragThresholdIphone = 4;
+__attribute__((visibility("hidden"))) volatile int g_nKeyboardTop = 350;
+__attribute__((visibility("hidden"))) volatile int g_nTouchDragThresholdIphone = 4;
 __attribute__((visibility("hidden"))) int g_nTouchDragThreshold = 2;
 
 // The renderer's printf-style trace sink.
@@ -2192,15 +2239,13 @@ int CSWGuiListBox::HandleMouseCapturedMovement(int a, int b)
     }
     else
     {
-        // A drag scrolls freely, so whatever the selection was, stop chasing it.
-        bScrollToSelection = 0;
-
         int nTopRow = static_cast<int>(static_cast<float>(nDeltaY) / static_cast<float>(nTrackLength)
                             * (m_scrollBar.m_nMaxValue - 1) + m_nDragStartScroll + 0.5f);
         if (nTopRow < 0)
             nTopRow = 0;
-        nTopRow = (nTopRow < m_scrollBar.m_nMaxValue) ? nTopRow
-                                                      : m_scrollBar.m_nMaxValue - 1;
+        nTopRow = (m_scrollBar.m_nMaxValue - 1 < nTopRow) ? m_scrollBar.m_nMaxValue - 1 : nTopRow;
+        // A drag scrolls freely, so whatever the selection was, stop chasing it.
+        bScrollToSelection = 0;
         m_nTopRow = static_cast<short>(nTopRow);
         m_scrollBar.SetCurValue(nTopRow);
         OrganizeControls();
@@ -2377,6 +2422,184 @@ void CSWGuiListBox::AddControls(CSWGuiControl** ppControls, int nCount, int bOwn
     OrganizeControls();
 }
 
+#if KOTOR1
+static inline const int& SWGuiControlMax(const int& a, const int& b) { return a > b ? a : b; }
+static inline const int& SWGuiControlMin(const int& a, const int& b) { return a < b ? a : b; }
+#define SWGUICONTROL_MAX(a, b) SWGuiControlMax(a, b)
+#define SWGUICONTROL_MIN(a, b) SWGuiControlMin(a, b)
+void CSWGuiListBox::HandleInputEvent(int nType, int nVal)
+{
+    if (nVal)
+    {
+        int bMoved = 0;
+        switch (nType)
+        {
+        case INPUTEVENT_GUI_DPAD_UP:
+        case INPUTEVENT_GUI_KEY_UP:
+            if (m_nSelectedIndex == -1)
+            {
+                if (bNoSelection)
+                {
+                    bMoved = m_nTopRow != 0;
+                    m_nTopRow = static_cast<short>(SWGUICONTROL_MAX(m_nTopRow - 1, 0));
+                    OrganizeControls();
+                }
+                else if (m_aControls.m_count != 0)
+                {
+                    SetSelectedControl(0, 0);
+                    bMoved = 1;
+                }
+            }
+            else if (IsOversized())
+            {
+                bMoved = m_nOversizedStep != 1;
+                m_nOversizedStep = static_cast<short>(SWGUICONTROL_MAX(1, m_nOversizedStep - 1));
+                OrganizeOversized();
+            }
+            else if (m_nSelectedIndex > 0)
+            {
+                SetSelectedControl(m_nSelectedIndex - 1, 1);
+                bMoved = 1;
+            }
+            else if (bLooping)
+            {
+                SetSelectedControl(m_aControls.m_count - 1, 1);
+                if (m_pContainer && m_pContainer->AsSWGuiPanel())
+                    g_pExoInput->ClearEventRepeat(
+                        m_pContainer->AsSWGuiPanel()->m_pGuiManager->m_nCurrentInputEvent);
+                bMoved = 1;
+            }
+            break;
+
+        case INPUTEVENT_GUI_DPAD_DOWN:
+        case INPUTEVENT_GUI_KEY_DOWN:
+            if (m_nSelectedIndex == -1)
+            {
+                if (bNoSelection)
+                {
+                    bMoved = m_nTopRow != SWGUICONTROL_MAX(m_aControls.m_count - m_nVisibleRows, 0);
+                    m_nTopRow = static_cast<short>(SWGUICONTROL_MIN(m_nTopRow + 1, SWGUICONTROL_MAX(m_aControls.m_count - m_nVisibleRows, 0)));
+                    OrganizeControls();
+                }
+                else if (m_aControls.m_count != 0)
+                {
+                    SetSelectedControl(0, 1);
+                    bMoved = 1;
+                }
+            }
+            else if (IsOversized())
+            {
+                bMoved = m_nOversizedStep != GetNumSegments();
+                m_nOversizedStep = static_cast<short>(SWGUICONTROL_MIN(GetNumSegments(), m_nOversizedStep + 1));
+                OrganizeOversized();
+            }
+            else if (m_nSelectedIndex < m_aControls.m_count - 1)
+            {
+                SetSelectedControl(m_nSelectedIndex + 1, 1);
+                bMoved = 1;
+            }
+            else if (bLooping)
+            {
+                SetSelectedControl(0, 1);
+                if (m_pContainer && m_pContainer->AsSWGuiPanel())
+                    g_pExoInput->ClearEventRepeat(
+                        m_pContainer->AsSWGuiPanel()->m_pGuiManager->m_nCurrentInputEvent);
+                bMoved = 1;
+            }
+            break;
+
+        case SWGUIEVENT_WHEEL_DOWN:
+        case SWGUIEVENT_SCROLL_LINE_DOWN:
+            if (IsOversized())
+            {
+                m_nOversizedStep = static_cast<short>(SWGUICONTROL_MIN(GetNumSegments(), m_nOversizedStep + 1));
+                OrganizeOversized();
+            }
+            else if (m_nTopRow < m_scrollBar.GetMaxValue() - 1 &&
+                     m_nBottomRow < m_nVisibleRows + m_scrollBar.GetMaxValue() - 1)
+            {
+                ++m_nTopRow;
+                bScrollToSelection = 0;
+                m_scrollBar.SetCurValue(m_nTopRow);
+                OrganizeControls();
+            }
+            break;
+
+        case SWGUIEVENT_SCROLL_PAGE_DOWN:
+            if (IsOversized())
+            {
+                m_nOversizedStep += static_cast<short>(static_cast<int>(m_fVisibleLines));
+                m_nOversizedStep = static_cast<short>(SWGUICONTROL_MIN(GetNumSegments(), static_cast<int>(m_nOversizedStep)));
+                OrganizeOversized();
+            }
+            else if (m_nTopRow < m_scrollBar.GetMaxValue() - 1 &&
+                     m_nBottomRow < m_nVisibleRows + m_scrollBar.GetMaxValue() - 1)
+            {
+                if (m_scrollBar.GetMaxValue() - m_nBottomRow - 1 < m_scrollBar.GetVisibleValue())
+                {
+                    if (m_scrollBar.GetMaxValue() - m_nBottomRow - 1 > 0)
+                        m_nTopRow = static_cast<short>(m_nTopRow + (m_scrollBar.GetMaxValue() - m_nBottomRow - 1));
+                }
+                else
+                {
+                    m_nTopRow = static_cast<short>(m_nTopRow + m_scrollBar.GetVisibleValue());
+                }
+                m_nTopRow = static_cast<short>(SWGUICONTROL_MIN(m_scrollBar.GetMaxValue() - 1, static_cast<int>(m_nTopRow)));
+                bScrollToSelection = 0;
+                m_scrollBar.SetCurValue(m_nTopRow);
+                OrganizeControls();
+            }
+            break;
+
+        case SWGUIEVENT_WHEEL_UP:
+        case SWGUIEVENT_SCROLL_LINE_UP:
+            if (IsOversized())
+            {
+                m_nOversizedStep = static_cast<short>(SWGUICONTROL_MAX(1, m_nOversizedStep - 1));
+                OrganizeOversized();
+            }
+            else if (m_nTopRow > 0)
+            {
+                --m_nTopRow;
+                bScrollToSelection = 0;
+                m_scrollBar.SetCurValue(m_nTopRow);
+                OrganizeControls();
+            }
+            break;
+
+        case SWGUIEVENT_SCROLL_PAGE_UP:
+            if (IsOversized())
+            {
+                m_nOversizedStep -= static_cast<short>(static_cast<int>(m_fVisibleLines));
+                m_nOversizedStep = static_cast<short>(SWGUICONTROL_MAX(1, static_cast<int>(m_nOversizedStep)));
+                OrganizeOversized();
+            }
+            else if (m_nTopRow > 0)
+            {
+                m_nTopRow = static_cast<short>(m_nTopRow - m_scrollBar.GetVisibleValue());
+                m_nTopRow = static_cast<short>(SWGUICONTROL_MAX(0, static_cast<int>(m_nTopRow)));
+                bScrollToSelection = 0;
+                m_scrollBar.SetCurValue(m_nTopRow);
+                OrganizeControls();
+            }
+            break;
+        }
+
+        if (bMoved && m_nScrollSound != GUISOUND_NONE && m_pContainer &&
+            m_pContainer->AsSWGuiPanel())
+        {
+            CSWGuiPanel* pPanel = m_pContainer->AsSWGuiPanel();
+            pPanel->m_pGuiManager->PlayGuiSound(m_nScrollSound);
+        }
+    }
+
+    if (m_nSelectedIndex != -1)
+        m_aControls.m_pArray[m_nSelectedIndex]->HandleInputEvent(nType, nVal);
+    CSWGuiControl::HandleInputEvent(nType, nVal);
+}
+#undef SWGUICONTROL_MAX
+#undef SWGUICONTROL_MIN
+#else
 void CSWGuiListBox::HandleInputEvent(int nType, int nVal)
 {
     if (nVal)
@@ -2391,12 +2614,9 @@ void CSWGuiListBox::HandleInputEvent(int nType, int nVal)
             {
                 if (bNoSelection)
                 {
-                    int nMaxTopRow = m_aControls.m_count - m_nVisibleRows;
-                    if (nMaxTopRow < 0)
-                        nMaxTopRow = 0;
-                    int nOldTopRow = m_nTopRow;
-                    bMoved = (nOldTopRow != nMaxTopRow);
-                    m_nTopRow = static_cast<short>((nMaxTopRow <= nOldTopRow + 1) ? nMaxTopRow : nOldTopRow + 1);
+                    bMoved = m_nTopRow != ((GetNumControls() - m_nVisibleRows > 0) ? GetNumControls() - m_nVisibleRows : 0);
+                    m_nTopRow = static_cast<short>((m_nTopRow + 1 < ((GetNumControls() - m_nVisibleRows > 0) ? GetNumControls() - m_nVisibleRows : 0))
+                                                   ? m_nTopRow + 1 : ((GetNumControls() - m_nVisibleRows > 0) ? GetNumControls() - m_nVisibleRows : 0));
                     OrganizeControls();
                 }
                 else
@@ -2409,16 +2629,9 @@ void CSWGuiListBox::HandleInputEvent(int nType, int nVal)
             }
             else if (IsOversized())
             {
-#if KOTOR1  // K1 evaluates GetNumSegments() once per statement
-                int nSegments = GetNumSegments();
-                bMoved = (m_nOversizedStep != nSegments);
-                m_nOversizedStep = static_cast<short>((nSegments >= m_nOversizedStep + 1)
-                                 ? m_nOversizedStep + 1 : nSegments);
-#else
                 bMoved = (m_nOversizedStep != GetNumSegments());
                 m_nOversizedStep = static_cast<short>((GetNumSegments() >= m_nOversizedStep + 1)
                                  ? m_nOversizedStep + 1 : GetNumSegments());
-#endif
                 OrganizeOversized();
             }
             else if (m_nSelectedIndex < m_aControls.m_count - 1)
@@ -2443,14 +2656,8 @@ void CSWGuiListBox::HandleInputEvent(int nType, int nVal)
             {
                 if (bNoSelection)
                 {
-#if KOTOR1
-                    int nOldTopRow = m_nTopRow;
-                    bMoved = (nOldTopRow != 0);
-                    m_nTopRow = static_cast<short>(((nOldTopRow - 1 <= 0) == 0) ? nOldTopRow - 1 : 0);
-#else
                     bMoved = (m_nTopRow != 0);
                     m_nTopRow = (m_nTopRow - 1 > 0) ? m_nTopRow - 1 : 0;
-#endif
                     OrganizeControls();
                 }
                 else
@@ -2463,14 +2670,8 @@ void CSWGuiListBox::HandleInputEvent(int nType, int nVal)
             }
             else if (IsOversized())
             {
-#if KOTOR1
-                int nOldStep = m_nOversizedStep;
-                bMoved = (nOldStep != 1);
-                m_nOversizedStep = static_cast<short>((nOldStep - 1 < 1) ? 1 : nOldStep - 1);
-#else
                 bMoved = (m_nOversizedStep != 1);
                 m_nOversizedStep = static_cast<short>((m_nOversizedStep - 1 < 1) ? 1 : m_nOversizedStep - 1);
-#endif
                 OrganizeOversized();
             }
             else if (m_nSelectedIndex - 1 >= 0)
@@ -2494,12 +2695,7 @@ void CSWGuiListBox::HandleInputEvent(int nType, int nVal)
         case SWGUIEVENT_SCROLL_LINE_UP:
             if (IsOversized())
             {
-#if KOTOR1
-                int nStep = m_nOversizedStep;
-                m_nOversizedStep = static_cast<short>((nStep - 1 < 1) ? 1 : nStep - 1);
-#else
                 m_nOversizedStep = (m_nOversizedStep - 1 < 1) ? 1 : m_nOversizedStep - 1;
-#endif
                 OrganizeOversized();
             }
             else if (m_nTopRow > 0)
@@ -2516,18 +2712,12 @@ void CSWGuiListBox::HandleInputEvent(int nType, int nVal)
         case SWGUIEVENT_SCROLL_LINE_DOWN:
             if (IsOversized())
             {
-#if KOTOR1  // K1 evaluates GetNumSegments() once per statement
-                int nSegments = GetNumSegments();
-                m_nOversizedStep = static_cast<short>((nSegments >= m_nOversizedStep + 1)
-                                 ? m_nOversizedStep + 1 : nSegments);
-#else
                 m_nOversizedStep = static_cast<short>((GetNumSegments() >= m_nOversizedStep + 1)
                                  ? m_nOversizedStep + 1 : GetNumSegments());
-#endif
                 OrganizeOversized();
             }
-            else if (m_nTopRow < m_scrollBar.m_nMaxValue - 1
-                     && m_nBottomRow < m_scrollBar.m_nMaxValue - 1 + m_nVisibleRows)
+            else if (m_nTopRow < m_scrollBar.GetMaxValue() - 1
+                     && m_nBottomRow < m_scrollBar.GetMaxValue() - 1 + m_nVisibleRows)
             {
                 m_nTopRow++;
                 bScrollToSelection = 0;
@@ -2548,7 +2738,7 @@ void CSWGuiListBox::HandleInputEvent(int nType, int nVal)
             }
             else if (m_nTopRow > 0)
             {
-                m_nTopRow = static_cast<short>(m_nTopRow - m_scrollBar.m_nVisibleValue);
+                m_nTopRow = static_cast<short>(m_nTopRow - m_scrollBar.GetVisibleValue());
                 if (m_nTopRow < 0)
                     m_nTopRow = 0;
                 bScrollToSelection = 0;
@@ -2562,27 +2752,21 @@ void CSWGuiListBox::HandleInputEvent(int nType, int nVal)
             if (IsOversized())
             {
                 m_nOversizedStep = static_cast<short>(m_nOversizedStep + static_cast<int>(m_fVisibleLines));
-#if KOTOR1  // K1 evaluates GetNumSegments() once per statement
-                int nSegments = GetNumSegments();
-                m_nOversizedStep = static_cast<short>((m_nOversizedStep > nSegments)
-                                 ? nSegments : m_nOversizedStep);
-#else
-                m_nOversizedStep = static_cast<short>((m_nOversizedStep > GetNumSegments())
+                m_nOversizedStep = static_cast<short>((GetNumSegments() < m_nOversizedStep)
                                  ? GetNumSegments() : m_nOversizedStep);
-#endif
                 OrganizeOversized();
             }
-            else if (m_nTopRow < m_scrollBar.m_nMaxValue - 1
-                     && m_nBottomRow < m_scrollBar.m_nMaxValue - 1 + m_nVisibleRows)
+            else if (m_nTopRow < m_scrollBar.GetMaxValue() - 1
+                     && m_nBottomRow < m_scrollBar.GetMaxValue() - 1 + m_nVisibleRows)
             {
                 // On a short last page, never scroll past the last row.
-                if (m_scrollBar.m_nMaxValue - (m_nBottomRow + 1) >= m_scrollBar.m_nVisibleValue)
-                    m_nTopRow = static_cast<short>(m_nTopRow + m_scrollBar.m_nVisibleValue);
-                else if (m_scrollBar.m_nMaxValue - (m_nBottomRow + 1) > 0)
-                    m_nTopRow = static_cast<short>(m_nTopRow + (m_scrollBar.m_nMaxValue - (m_nBottomRow + 1)));
+                if (m_scrollBar.GetMaxValue() - (m_nBottomRow + 1) >= m_scrollBar.GetVisibleValue())
+                    m_nTopRow = static_cast<short>(m_nTopRow + m_scrollBar.GetVisibleValue());
+                else if (m_scrollBar.GetMaxValue() - (m_nBottomRow + 1) > 0)
+                    m_nTopRow = static_cast<short>(m_nTopRow + (m_scrollBar.GetMaxValue() - (m_nBottomRow + 1)));
 
-                m_nTopRow = static_cast<short>((m_scrollBar.m_nMaxValue > m_nTopRow) ? m_nTopRow
-                                                                  : m_scrollBar.m_nMaxValue - 1);
+                m_nTopRow = static_cast<short>((m_scrollBar.GetMaxValue() > m_nTopRow) ? m_nTopRow
+                                                                  : m_scrollBar.GetMaxValue() - 1);
                 bScrollToSelection = 0;
                 m_scrollBar.SetCurValue(m_nTopRow);
                 OrganizeControls();
@@ -2599,6 +2783,8 @@ void CSWGuiListBox::HandleInputEvent(int nType, int nVal)
 
     CSWGuiControl::HandleInputEvent(nType, nVal);
 }
+
+#endif
 
 void CSWGuiListBox::Initialize(const CSWGuiExtent& extent, const CSWGuiBorderParams& borderParams,
                                int nPadding)
@@ -2668,12 +2854,16 @@ void CSWGuiListBox::InitializeScrollBar(CSWGuiExtent& extent, const CSWGuiBorder
     extent.x = bScrollBarOnLeft ? m_extent.x : m_extent.x + m_extent.w - extent.w;
     m_scrollBar.Initialize(extent, borderParams, resRefDir, resRefThumb);
 
-    int nVisible = m_nVisibleRows > 1 ? m_nVisibleRows : 1;
-    int nCount = m_aControls.m_count;
 #if KOTOR1
+    int nVisible = m_nVisibleRows;
+    if (nVisible < 1)
+        nVisible = 1;
+    int nCount = m_aControls.m_count;
     int nOver = nCount - nVisible;
     m_scrollBar.SetMaxValue((nOver > 0 ? nOver : 0) + 1, bNoSelection);
 #else
+    int nVisible = m_nVisibleRows > 1 ? m_nVisibleRows : 1;
+    int nCount = m_aControls.m_count;
     m_scrollBar.SetMaxValue(nCount > nVisible ? nCount - nVisible + 1 : 1, bNoSelection);
 #endif
 
@@ -2886,7 +3076,7 @@ void CSWGuiListBox::OrganizeControls()
         return;
     }
 
-    int nRowPitch;
+    int nRowPitch = m_nRowHeight + m_nPadding;
     if (bLayoutDirty)
     {
         // Re-apply every row's stored extent and remeasure the tallest one.
@@ -2930,15 +3120,18 @@ void CSWGuiListBox::OrganizeControls()
             m_scrollBar.SetMaxValue(m_nRowHeight - m_innerExtent.h + 1, bNoSelection);
             m_scrollBar.SetVisibleValue(m_innerExtent.h);
         }
+        // max(nCount - m_nVisibleRows + 1, 1) and min(m_nVisibleRows, nCount), the macros expanded
+        else if (bNoSelection)
+        {
+            m_scrollBar.SetMaxValue((nCount - m_nVisibleRows + 1 > 1) ? nCount - m_nVisibleRows + 1 : 1,
+                                    bNoSelection);
+            m_scrollBar.SetVisibleValue(1);
+        }
         else
         {
-            int nHidden = nCount - m_nVisibleRows;
-            bool bStretch = bNoSelection;
-            m_scrollBar.SetMaxValue(nHidden > 0 ? nHidden + 1 : 1, static_cast<unsigned char>(bStretch));
-            if (bStretch)
-                m_scrollBar.SetVisibleValue(1);
-            else
-                m_scrollBar.SetVisibleValue(nCount > m_nVisibleRows ? m_nVisibleRows : nCount);
+            m_scrollBar.SetMaxValue((nCount - m_nVisibleRows + 1 > 1) ? nCount - m_nVisibleRows + 1 : 1,
+                                    bNoSelection);
+            m_scrollBar.SetVisibleValue((m_nVisibleRows < nCount) ? m_nVisibleRows : nCount);
         }
 
         // If a single row already overflows the box, re-derive how many text lines the box holds
@@ -2956,10 +3149,6 @@ void CSWGuiListBox::OrganizeControls()
 
         bLayoutDirty = 0;
     }
-    else
-    {
-        nRowPitch = m_nRowHeight + m_nPadding;
-    }
 
     if (IsOversized())
     {
@@ -2968,68 +3157,57 @@ void CSWGuiListBox::OrganizeControls()
     }
 
     // Scroll the selection back into view.
-    if (bScrollToSelection && m_nSelectedIndex != -1)
+    if (bScrollToSelection && m_nSelectedIndex != -1 &&
+        (m_nSelectedIndex < m_nTopRow || m_nSelectedIndex >= m_nTopRow + m_nVisibleRows))
     {
-        if (m_nSelectedIndex < m_nTopRow)
-            m_nTopRow = m_nSelectedIndex;
-        else if (m_nSelectedIndex >= m_nTopRow + m_nVisibleRows)
-        {
-            int nTop = m_nSelectedIndex - m_nVisibleRows + 1;
-            m_nTopRow = static_cast<short>(nTop > 0 ? nTop : 0);
-        }
+        int nTop = m_nSelectedIndex - m_nVisibleRows + 1;
+        m_nTopRow = m_nSelectedIndex < m_nTopRow ? m_nSelectedIndex
+                                                 : static_cast<short>(0 > nTop ? 0 : nTop);
     }
 
     m_scrollBar.SetCurValue(m_nTopRow);
 
+    int nSlack = m_innerExtent.h - m_nPadding - m_nVisibleRows * nRowPitch;
+    int nExtra = nSlack / m_nVisibleRows;
+    nSlack -= m_nVisibleRows * nExtra;
     CSWGuiExtent extent;
     extent.x = m_nPadding;
     extent.h = m_nRowHeight;
     extent.w = m_innerExtent.w - 2 * m_nPadding;
-
-    int nSlack = m_innerExtent.h - m_nPadding - m_nVisibleRows * nRowPitch;
-    int y = m_nPadding - m_nTopRow * nRowPitch;
-    int nExtra = nSlack / m_nVisibleRows;
+    int y = m_nPadding - nRowPitch * m_nTopRow;
 
     // Rows scrolled off the top are laid out at the plain pitch, above the inner rectangle.
-    for (i = 0; i < m_nTopRow; i++)
+    for (i = 0; i < m_nTopRow; i++, y += nRowPitch)
     {
         extent.y = y;
         m_aControls.m_pArray[i]->SetExtent(extent);
-        y += nRowPitch;
     }
 
-    int nEnd = m_nVisibleRows + m_nTopRow;
-    if (nEnd > nCount)
-        nEnd = nCount;
+    int nEnd = (m_nTopRow + m_nVisibleRows < nCount) ? m_nTopRow + m_nVisibleRows : nCount;
 
     // The visible rows share out the leftover height; each gets `nExtra` more, and the first
     // `nSlack % m_nVisibleRows` of them get one pixel more still.
-    if (m_nTopRow < nEnd)
+    int nHeight = nExtra + m_nRowHeight;
+    for (i = m_nTopRow; i < nEnd; i++)
     {
-        int nRemainder = nSlack - nExtra * m_nVisibleRows;
-        int nHeight = m_nRowHeight + nExtra;
-
-        for (i = m_nTopRow; i < nEnd; i++, y += nHeight + m_nPadding)
+        extent.h = nHeight;
+        extent.y = y;
+        if (nSlack)
         {
-            extent.h = nHeight;
-            extent.y = y;
-            if (nRemainder != 0)
-            {
-                extent.h = nHeight + 1;
-                y++;
-                nRemainder--;
-            }
-            m_aControls.m_pArray[i]->SetExtent(extent);
+            extent.h = nHeight + 1;
+            y++;
+            nSlack--;
         }
+        m_aControls.m_pArray[i]->SetExtent(extent);
+        y += nHeight + m_nPadding;
     }
 
     // Rows below the window go back to the plain pitch and the plain height.
     extent.h = m_nRowHeight;
-    for (i = m_nVisibleRows + m_nTopRow; i < nCount; i++)
+    for (i = m_nTopRow + m_nVisibleRows; i < nCount; i++, y += nRowPitch)
     {
         extent.y = y;
         m_aControls.m_pArray[i]->SetExtent(extent);
-        y += nRowPitch;
     }
 }
 
@@ -3037,23 +3215,26 @@ void CSWGuiListBox::OrganizeUnequal()
 {
     int nCount = m_aControls.m_count;
     CExoString sUnused;
+    int nAnchor;
+    int y;
+    int i;
 
     if (bLayoutDirty)
     {
         // The remeasure skips the last row, so the one-row case needs its own arm.
         if (nCount == 1)
         {
-            m_nRowHeight = m_aControls.m_pArray[0]->GetIdealHeight();
+            m_nRowHeight = m_aControls[0]->GetIdealHeight();
         }
         else
         {
             m_nRowHeight = 0;
-            for (int i = 0; i < nCount - 1; i++)
+            for (i = 0; i < nCount - 1; i++)
             {
-                int nIdeal = m_aControls.m_pArray[i]->GetIdealHeight();
-                if (!(nIdeal > m_nRowHeight))
+                int nHeight = m_aControls[i]->GetIdealHeight();
+                if (!(nHeight > m_nRowHeight))
                     continue;
-                m_nRowHeight = nIdeal;
+                m_nRowHeight = nHeight;
             }
         }
 
@@ -3067,28 +3248,26 @@ void CSWGuiListBox::OrganizeUnequal()
 
     // Re-anchor on the selection when it has fallen outside the window: above it pins the top,
     // below it pins the bottom.
-    if (bScrollToSelection && m_nSelectedIndex != -1)
+    if (bScrollToSelection)
     {
-        if (m_nTopRow != -1 && m_nSelectedIndex < m_nTopRow)
+        if (m_nSelectedIndex != -1)
         {
-            m_nTopRow = m_nSelectedIndex;
-            m_nBottomRow = -1;
-            bAnchorTop = 1;
-        }
-        else if (m_nBottomRow != -1 && m_nSelectedIndex > m_nBottomRow)
-        {
-            m_nTopRow = -1;
-            m_nBottomRow = m_nSelectedIndex;
-            bAnchorTop = 0;
+            if (m_nTopRow != -1 && m_nSelectedIndex < m_nTopRow)
+            {
+                m_nTopRow = m_nSelectedIndex;
+                m_nBottomRow = -1;
+                bAnchorTop = 1;
+            }
+            else if (m_nBottomRow != -1 && m_nSelectedIndex > m_nBottomRow)
+            {
+                m_nTopRow = -1;
+                m_nBottomRow = m_nSelectedIndex;
+                bAnchorTop = 0;
+            }
         }
     }
 
     CSWGuiExtent extent(m_nPadding, 0, m_innerExtent.w - 2 * m_nPadding, 0);
-
-    int nAnchor;
-    int y;
-    int nAbove;
-    int nHidden;
     if (bAnchorTop)
     {
         nAnchor = m_nTopRow;
@@ -3097,83 +3276,74 @@ void CSWGuiListBox::OrganizeUnequal()
     else
     {
         nAnchor = m_nBottomRow;
-        y = m_innerExtent.h - m_aControls.m_pArray[nAnchor]->m_extent.h - m_nPadding;
+        y = m_innerExtent.h - m_aControls[nAnchor]->m_extent.h - m_nPadding;
     }
 
-    extent.h = m_aControls.m_pArray[nAnchor]->m_extent.h;
     extent.y = y;
-    m_aControls.m_pArray[nAnchor]->SetExtent(extent);
+    extent.h = m_aControls[nAnchor]->m_extent.h;
+    m_aControls[nAnchor]->SetExtent(extent);
 
-    nAbove = nAnchor;
-    while (--nAbove >= 0)
+    for (i = nAnchor - 1; i >= 0; i--)
     {
-        extent.h = m_aControls.m_pArray[nAbove]->m_extent.h;
-        y = y - extent.h - m_nPadding;
+        int nHeight = m_aControls[i]->m_extent.h;
+        extent.h = nHeight;
+        y -= nHeight + m_nPadding;
         extent.y = y;
-        m_aControls.m_pArray[nAbove]->SetExtent(extent);
+        m_aControls[i]->SetExtent(extent);
     }
 
     // Downwards from the anchor, re-reading the anchor's extent after its own SetExtent ran.
-    if (nAnchor + 1 < nCount)
+    y = m_aControls[nAnchor]->m_extent.y + m_aControls[nAnchor]->m_extent.h + m_nPadding;
+    for (i = nAnchor + 1; i < nCount; i++)
     {
-        CSWGuiControl* pAnchor = m_aControls.m_pArray[nAnchor];
-        y = pAnchor->m_extent.h + pAnchor->m_extent.y + m_nPadding;
-        for (int i = nAnchor + 1; i < nCount; i++)
-        {
-            int nHeight = m_aControls.m_pArray[i]->m_extent.h;
-            int nPadding = m_nPadding;
-            extent.h = nHeight;
-            extent.y = y;
-            m_aControls.m_pArray[i]->SetExtent(extent);
-            y += nHeight + nPadding;
-        }
+        int nHeight = m_aControls[i]->m_extent.h;
+        extent.h = nHeight;
+        extent.y = y;
+        y += nHeight + m_nPadding;
+        m_aControls[i]->SetExtent(extent);
     }
 
     // Now that everything is placed, find the other end of the window by scanning away from the
     // anchor for the first row that no longer fits.
     if (bAnchorTop)
     {
-        int i;
+        int bAllFit = 1;
         for (i = m_nTopRow + 1; i < nCount; i++)
         {
-            CSWGuiControl* pControl = m_aControls.m_pArray[i];
-            if (pControl->m_extent.y + pControl->m_extent.h > m_innerExtent.h)
+            if (m_aControls[i]->m_extent.y + m_aControls[i]->m_extent.h > m_innerExtent.h)
+            {
+                m_nBottomRow = i - 1;
+                bAllFit = 0;
                 break;
+            }
         }
-        // The loop-exhausted edge stores nCount - 1 directly instead of i - 1.
-        if (i >= nCount)
+        if (m_nBottomRow == -1 || bAllFit)
         {
-            m_nBottomRow = static_cast<short>(nCount - 1);
-        }
-        else
-        {
-            m_nBottomRow = static_cast<short>(i - 1);
-            if (m_nBottomRow == -1)
-                m_nBottomRow = static_cast<short>(nCount - 1);
+            m_nBottomRow = nCount - 1;
         }
     }
     else
     {
-        int i;
-        for (i = m_nBottomRow; i > 0; i--)
+        for (i = m_nBottomRow - 1; i >= 0; i--)
         {
-            if (m_aControls.m_pArray[i - 1]->m_extent.y < 0)
+            if (m_aControls[i]->m_extent.y < 0)
+            {
+                m_nTopRow = i + 1;
                 break;
+            }
         }
-        if (i > 0)
-            m_nTopRow = static_cast<short>(i);
         if (m_nTopRow == -1)
+        {
             m_nTopRow = 0;
+        }
         bAnchorTop = 1;
     }
 
     m_nVisibleRows = m_nBottomRow - m_nTopRow + 1;
-
-    nHidden = nCount - m_nVisibleRows;
-#if KOTOR1  // K1 clamps through std::max: its by-reference 0 is a temporary of the call's statement
-    m_scrollBar.SetMaxValue(std::max(nHidden, 0) + 1, bNoSelection);
+#if KOTOR1
+    m_scrollBar.SetMaxValue(std::max(nCount - m_nVisibleRows + 1, 1), bNoSelection);
 #else
-    m_scrollBar.SetMaxValue((nHidden < 0 ? 0 : nHidden) + 1, bNoSelection);
+    m_scrollBar.SetMaxValue((nCount - m_nVisibleRows + 1 > 1) ? (nCount - m_nVisibleRows + 1) : 1, bNoSelection);
 #endif
     m_scrollBar.SetVisibleValue(m_nBottomRow - m_nTopRow + 1);
     m_scrollBar.SetCurValue(m_nTopRow);
@@ -3191,7 +3361,7 @@ bool ASLPlat_IsVirtualKeyboardVisible();  // read by Draw
 
 // The IosIsIphone shim and the port's keyboard-inset tunable, as declared in CSWGuiControl.cpp.
 extern bool IosIsIphone(int& nScreenWidth, int& nScreenHeight);
-extern __attribute__((visibility("hidden"))) int g_nKeyboardTop;
+extern __attribute__((visibility("hidden"))) volatile int g_nKeyboardTop;
 
 // libSDL2 entry points used by the soft-keyboard teardown in HandleFocusChange.
 

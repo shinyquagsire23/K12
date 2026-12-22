@@ -25,6 +25,7 @@
 #include "Quaternion.h"
 #include "Vector.h"
 #include "Matrix.h"
+#include <algorithm>
 #include <map>
 
 int enablegetnearestlights;
@@ -224,7 +225,7 @@ int hitcheckflare = 1;
 int reverseflarehit = 1;
 float flarespeed = 3.0f;
 float lensflaresize = 0.100000001f;
-extern unsigned char g_ForceSight;
+extern bool g_ForceSight;
 int newsorting = 1;
 int numgobs;
 #if KOTOR1  // K1 has no distortion output: every guarded depth-mask write is unconditional
@@ -328,9 +329,6 @@ Scene::Scene(char* pszName)
 
     m_bFogEnabled = 0;
     m_nFogMode = 0;
-    m_fFogStart = 5.0f;
-    m_fFogEnd = 40.0f;
-    m_fFogDensity = 0.1f;
     m_vFogColor.x = 1.0f;
     m_vFogColor.y = 1.0f;
     m_vFogColor.z = 1.0f;
@@ -339,6 +337,9 @@ Scene::Scene(char* pszName)
     m_vFogColorGrey.y = m_vFogColor.y * 0.59f * g_DesatureFactor;
     m_vFogColorGrey.z = m_vFogColor.z * 0.11f * g_DesatureFactor;
 #endif
+    m_fFogStart = 5.0f;
+    m_fFogEnd = 40.0f;
+    m_fFogDensity = 0.1f;
 
     m_nAnimateTick = 0;
 
@@ -485,7 +486,7 @@ void ProjectDynamicShadow(Gob* pGob, PartLight* pLight)
     Plane* pPlane;
     if (fRadius > 1000.0f)
     {
-        pPlane = new Plane(0.0f, 0.0f, -1.0f, -0.1f);
+        pPlane = new Plane(Vector(0.0f, 0.0f, -1.0f), -0.1f);
     }
     else
     {
@@ -520,7 +521,7 @@ void* Scene::HitCheckGob(Vector vStart, Vector vEnd, Vector* pvHit, CHitInfo* pI
                 continue;
             if (pGob->IsForcePushDistortion())
                 continue;
-            if (pGob->m_pModel->m_nFlags & Model::kModelHeatDistortion)
+            if (pGob->m_pModel && (pGob->m_pModel->m_nFlags & Model::kModelHeatDistortion))
                 continue;
         }
 
@@ -717,48 +718,35 @@ void Scene::DoGobShadows()
     if (shadowLights.m_count == 0)
         return;
 
-    for (i = gobbucket.m_count; i != 0; i--)
+    i = gobbucket.m_count;
+    while (i--)
     {
         if (interleaveanimations && g_bEnableInterleavedAnimations)
         {
-            if (i <= gobbucket.m_count)
+            if (i >= gobbucket.m_count)
+                continue;
+            if (gobbucket[i]->m_pBehavior)
+                gobbucket[i]->Animate(DeltaT);
+            if (i >= gobbucket.m_count)
+                continue;
+        }
+
+        if (!gobbucket[i]->m_nShadows || !gobbucket[i]->m_bHasGeometry)
+            continue;
+        if (enablefocusshadowing &&
+            magnitude(currentscene->m_vSceneFocus - gobbucket[i]->m_vPosition) > maxshadowdist)
+            continue;
+        if (!gobbucket[i]->m_pModel || (gobbucket[i]->m_pModel->m_nFlags & Model::kModelCharacter) ||
+            (gobbucket[i]->m_pBehavior && gobbucket[i]->m_pBehavior->AsBehaviorAttach()))
+        {
+            for (j = 0; j < shadowLights.m_count; j++)
             {
-                if (gobbucket.m_pData[i - 1]->m_pBehavior)
-                    gobbucket.m_pData[i - 1]->Animate(DeltaT);
+                float fRadius = shadowLights[j]->m_fLightRadius;
+                if (shadowLights[j]->m_fShadowRadius > 0.0f)
+                    fRadius = shadowLights[j]->m_fShadowRadius;
+                if (magnitude(shadowLights[j]->m_vWorldPosition - gobbucket[i]->m_vPosition) < fRadius)
+                    ProjectDynamicShadow(gobbucket[i], shadowLights[j]);
             }
-            if (i > gobbucket.m_count)
-                continue;
-        }
-
-        if (!gobbucket.m_pData[i - 1]->m_nShadows)
-            continue;
-        if (!gobbucket.m_pData[i - 1]->m_bHasGeometry)
-            continue;
-
-        if (enablefocusshadowing)
-        {
-            if (magnitude(currentscene->m_vSceneFocus - gobbucket.m_pData[i - 1]->m_vPosition)
-                > maxshadowdist)
-                continue;
-        }
-
-        if (gobbucket.m_pData[i - 1]->m_pModel
-            && !(gobbucket.m_pData[i - 1]->m_pModel->m_nFlags & Model::kModelCharacter))
-        {
-            if (!gobbucket.m_pData[i - 1]->m_pBehavior)
-                continue;
-            if (!gobbucket.m_pData[i - 1]->m_pBehavior->AsBehaviorAttach())
-                continue;
-        }
-
-        for (j = 0; j < shadowLights.m_count; j++)
-        {
-            PartLight* pLight = shadowLights.m_pData[j];
-            float fRadius = pLight->m_fLightRadius;
-            float fFalloff = pLight->m_fShadowRadius;
-            if (magnitude(pLight->m_vWorldPosition - gobbucket.m_pData[i - 1]->m_vPosition)
-                < (fFalloff > 0.0f ? fFalloff : fRadius))
-                ProjectDynamicShadow(gobbucket.m_pData[i - 1], shadowLights.m_pData[j]);
         }
     }
 }
@@ -767,8 +755,8 @@ void Scene::DoGobShadowsForThisLight(PartLight& light)
 {
     int i;
     float fRadius = light.m_fLightRadius;
-    float fFalloff = light.m_fShadowRadius;
-    float fRange = fFalloff > 0.0f ? fFalloff : fRadius;
+    if (light.m_fShadowRadius > 0.0f)
+        fRadius = light.m_fShadowRadius;
 #if !KOTOR1
     Vector vFocus = m_focusGob.m_vPosition;
 #endif
@@ -777,29 +765,23 @@ void Scene::DoGobShadowsForThisLight(PartLight& light)
     {
         if (interleaveanimations && g_bEnableInterleavedAnimations)
         {
-            if (i < gobbucket.m_count)
-            {
-                if (gobbucket.m_pData[i]->m_pBehavior)
-                    gobbucket.m_pData[i]->Animate(DeltaT);
-            }
+            if (i >= gobbucket.m_count)
+                continue;
+            if (gobbucket.m_pData[i]->m_pBehavior)
+                gobbucket.m_pData[i]->Animate(DeltaT);
             if (i >= gobbucket.m_count)
                 continue;
         }
 
         Gob* pGob = gobbucket.m_pData[i];
-        if (!pGob->m_nShadows)
-            continue;
-        if (!pGob->m_bHasGeometry)
-            continue;
-        if (!(pGob->m_pModel->m_nFlags & (Model::kModelCharacter | Model::kModelItem)))
+        if (!pGob->m_nShadows || !pGob->m_bHasGeometry ||
+            !(pGob->m_pModel->m_nFlags & (Model::kModelCharacter | Model::kModelItem)))
             continue;
 
         Vector vPos = pGob->m_vPosition;
 #if !KOTOR1  // K1 has no focus-distance cull on gob shadows
-        float dx = vPos.x - vFocus.x;
-        float dy = vPos.y - vFocus.y;
-        float dz = vPos.z - vFocus.z;
-        if (dx * dx + dy * dy + dz * dz > 1100.0f)
+        Vector vDelta = vPos - vFocus;
+        if (vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z > 1100.0f)
             continue;
 #endif
 
@@ -811,78 +793,13 @@ void Scene::DoGobShadowsForThisLight(PartLight& light)
                 pDummy->GetWorld(vPos, qOrient);
         }
 
-        if (enablefocusshadowing)
-        {
-            if (magnitude(currentscene->m_vSceneFocus - vPos) > maxshadowdist)
-                continue;
-        }
+        if (enablefocusshadowing &&
+            magnitude(currentscene->m_vSceneFocus - vPos) > maxshadowdist)
+            continue;
 
-        if (magnitude(light.m_vWorldPosition - vPos) < fRange)
+        if (magnitude(light.m_vWorldPosition - vPos) < fRadius)
             ProjectDynamicShadow(pGob, &light);
     }
-}
-
-void Scene::RenderStencilShadowsForThisLight(PartLight& light, float fWeight, int nStencilBits)
-{
-    int i;
-    float fFalloff = light.m_fShadowRadius;
-    float fLightRadius = light.m_fLightRadius;
-    float fRange = fFalloff > 0.0f ? fFalloff : fLightRadius;
-    if (fRange == 0.0f)
-        return;
-
-    static RenderVertexVC* pVertexArray = new RenderVertexVC[11];
-
-    float fRadius;
-    if (fRange > 50.0f)
-    {
-        pVertexArray[0].pos[0] = m_vSceneFocus.x;
-        pVertexArray[0].pos[1] = m_vSceneFocus.y;
-        pVertexArray[0].pos[2] = m_vSceneFocus.z;
-        fRadius = 50.0f;
-    }
-    else
-    {
-        float dz = __builtin_fabsf(light.m_vWorldPosition.z - m_vSceneFocus.z);
-        float d = fRange * fRange - dz * dz;
-        if (d < 0.0f)
-            d = 0.0f;
-        fRadius = __builtin_sqrtf(d);
-        pVertexArray[0].pos[0] = light.m_vWorldPosition.x;
-        pVertexArray[0].pos[1] = light.m_vWorldPosition.y;
-        pVertexArray[0].pos[2] = m_vSceneFocus.z;
-    }
-
-    GLRender::SetStencilFunc(Aurora::kCmpLEqual, 1 << (nStencilBits - 1), 0xffffffff);
-    GLRender::SetStencilOp(Aurora::kStencilKeep, Aurora::kStencilKeep, Aurora::kStencilKeep);
-    GLRender::Disable(Aurora::kCapDepthTest);
-    GLRender::Enable(Aurora::kCapBlend);
-
-#ifdef K2_QOL_SOFT_SHADOWS
-    // The mask only when SetUpSoftShadows set one up (aurglcore.cpp, QolSoftShadowsSetUp).
-    if (g_bQolSoftShadowPass)
-#else
-    if (enablesoftshadows && AurNV2xLevelShadersAvailable()
-        && (AurSoftShadowsAvailable() || AurATISoftShadowsAvailable())
-        && GLRender::cm_bSetUpImageSpaceShadows)
-#endif
-        GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendZero);
-    else
-        GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
-
-    pVertexArray[0].color = static_cast<unsigned int>(fWeight * 0.5f * 255.0f) << 24;
-
-    for (i = 0; i < 10; i++)
-    {
-        float fAngle = i * (40.0f * 3.14159265f / 180.0f);
-        pVertexArray[i + 1].pos[0] = pVertexArray[0].pos[0] + fRadius * cosf(fAngle);
-        pVertexArray[i + 1].pos[1] = pVertexArray[0].pos[1] + fRadius * sinf(fAngle);
-        pVertexArray[i + 1].pos[2] = m_vSceneFocus.z;
-        pVertexArray[i + 1].color = 0;
-    }
-
-    GLRender::RenderObjectsVCUP(static_cast<Aurora::AuroraPrimitiveTypes>(5), pVertexArray, 11);
-    GLRender::Enable(Aurora::kCapDepthTest);
 }
 
 void Scene::ListSpecialPartsR(Part* pPart)
@@ -1084,28 +1001,20 @@ void Scene::DoDynamicMeshProjections()
     int j;
     int i;
 // The far frustum plane, in world space, read once for the whole pass.
-    const Plane& qFar = CurrentCamera->m_viewState.m_aViewVolumes[1];
-    Plane planeFar(qFar.normal.x, qFar.normal.y, qFar.normal.z, qFar.d);
-
     List<PartLight*> shadowLights;
+    const Plane& qFar = CurrentCamera->m_viewState.m_aViewVolumes[1];
+    Plane planeFar(qFar.normal.x, qFar.normal.y, qFar.normal.z, qFar.d + 0.05f);
     shadowLights = m_pLightManager->GetShadowLights(0);
 
-    planeFar.d += 0.05f;
 
     for (i = 0; i < shadowLights.m_count; i++)
     {
         PartLight* pLight = shadowLights.m_pData[i];
 
-        float fOverride = pLight->m_fShadowRadius;
-        float fRadius = pLight->m_fLightRadius;
-        float fRange;
-        if (fOverride > 0.0f) {
-            fRange = fOverride;
-        } else {
-            fRange = fRadius;
-        }
-        if (fRange < shadowlength)
-            fRange = shadowlength;
+        float fRange = pLight->m_fLightRadius;
+        if (pLight->m_fShadowRadius > 0.0f)
+            fRange = pLight->m_fShadowRadius;
+        fRange = std::max(fRange, shadowlength);
 
         for (j = 0; j < meshshadowbucket.m_count; j++)
         {
@@ -1124,10 +1033,8 @@ void Scene::DoDynamicMeshProjections()
             planeLocal.Transform(meshshadowbucket.m_pData[j]->m_vLocalPosition,
                                  meshshadowbucket.m_pData[j]->m_qLocalOrientation);
 
-            const Quaternion& q = meshshadowbucket.m_pData[j]->m_qLocalOrientation;
-            Quaternion qInv = -q;
-            Vector vLight = RotateVector(pLight->m_vWorldPosition
-                                             - meshshadowbucket.m_pData[j]->m_vLocalPosition, qInv);
+            Vector vLight = RotatedVector(-meshshadowbucket.m_pData[j]->m_qLocalOrientation,
+                                          pLight->m_vWorldPosition - meshshadowbucket.m_pData[j]->m_vLocalPosition);
 
             meshshadowbucket.m_pData[j]->Project(vLight, fRange, planeLocal, 0);
             ASLgl::glPopMatrix();
@@ -1553,84 +1460,6 @@ void Scene::RenderMotionBlur()
     RenderInterface::SetDepthMask(1);
 }
 
-#if !KOTOR1  // K2 only
-void Scene::DoHologramGobBuckets()
-{
-    int i;
-    if (g_listHologramBucket.m_count == 0)
-        return;
-
-    countvisibilityculls = 0;
-    Vector vPos;
-
-    qsort(g_listHologramBucket.m_pData, g_listHologramBucket.m_count, sizeof(Gob*), GobOrderCmp);
-
-    numgobs = g_listHologramBucket.m_count;
-    m_pLightManager->m_lastUploadedLights.m_count = 0;
-    m_pLightManager->m_lastUploadedWeights.m_count = 0;
-
-    for (i = g_listHologramBucket.m_count; i--; )
-    {
-        AurRenderCallback();
-
-        Gob* pGob = g_listHologramBucket.m_pData[i];
-
-        if (interleaveanimations && g_bEnableInterleavedAnimations)
-        {
-            if (i >= g_listHologramBucket.m_count)
-                continue;
-            pGob->Animate(DeltaT);
-            if (i >= g_listHologramBucket.m_count)
-                continue;
-        }
-
-        if (!pGob->VisibilityCheck())
-            continue;
-
-        if (rendertransparentcharacters && pGob->m_pModel && (pGob->m_pModel->m_nFlags & Model::kModelCharacter))
-            GLRender::Disable(Aurora::kCapDepthTest);
-
-        vPos = pGob->m_vPosition;
-
-        Part* pDummy = 0;
-        if (pGob->IsInCutscene())
-            pDummy = FindPart(pGob->m_pPart, const_cast<char*>("cutscenedummy"));
-
-        if (pDummy)
-        {
-            static Vector worldPos;
-            static Quaternion worldOrient;
-            pDummy->GetWorld(worldPos, worldOrient);
-            m_pLightManager->SetupLightsForThisGob(worldPos, pGob->m_fMinSphereRadius);
-            vPos = worldPos;
-        }
-        else
-        {
-            m_pLightManager->SetupLightsForThisGob(pGob->m_vPosition, pGob->m_fMinSphereRadius);
-        }
-
-        m_pLightManager->PrioritizeLights(vPos, false);
-
-        if (pGob->m_pLightContainer)
-            m_pLightManager->EnableHighestPriorityLightsFade(3, pGob->m_pLightContainer);
-        else
-            m_pLightManager->EnableHighestPriorityLights(3);
-
-        if (showlightpriorityinfo && !_strnicmp(pGob->m_szName, "c_focusgob", 10))
-            m_pLightManager->DebugPrintLightInfo(3, pGob->m_vPosition);
-
-        GLRender::Enable(Aurora::kCapBlend);
-        GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
-
-        if (dogobrender)
-            pGob->Render(false);
-
-        if (rendertransparentcharacters && (pGob->m_pModel->m_nFlags & Model::kModelCharacter))
-            GLRender::Enable(Aurora::kCapDepthTest);
-    }
-}
-#endif  // !KOTOR1
-
 void Scene::DoBlurBuckets()
 {
     numgobs = blurbucket.m_count;
@@ -1706,6 +1535,102 @@ bool Gob::VisibilityCheck()
     return m_nVisible != 0;
 }
 
+#if KOTOR1
+__attribute__((visibility("hidden"))) int g_nMeshSkipTexMin;
+__attribute__((visibility("hidden"))) int g_nMeshSkipTexMax;
+__attribute__((visibility("hidden"))) int g_nMeshSkipTexMin2;
+__attribute__((visibility("hidden"))) int g_nMeshSkipTexMax2;
+__attribute__((visibility("hidden"))) int g_nMeshSkipPartMin = -1;
+__attribute__((visibility("hidden"))) int g_nMeshSkipPartMax = -1;
+#endif
+void Scene::DoMeshBuckets()
+{
+    List<TileData*> tileList;
+#if defined(K2_QOL_IMPROVEMENTS) && !KOTOR1
+    s_listLateAdditiveMeshes.m_count = 0;
+#endif
+
+    int i;
+    for (i = 0; i < g_listBackgroundBucket.m_parts.m_count; i++)
+    {
+        PartTriMesh* pPart = g_listBackgroundBucket.m_parts.m_pData[i];
+        Material* pMaterial = pPart->m_pMaterial;
+        pMaterial->BindTexture0();
+        pMaterial->SetBlendingMode(0);
+        pPart->Mat();
+        pPart->Draw(false);
+    }
+
+    List<int> caps(*AurTextureGetOrdering());
+
+    for (int i = 0; i < caps.m_count; i++)
+    {
+        int nTextureId = caps.m_pData[i];
+        if (meshbuckets[nTextureId].m_parts.m_count == 0)
+            continue;
+
+        Material* pMaterial = meshbuckets[nTextureId].m_parts.m_pData[0]->m_pMaterial;
+#if defined(K2_QOL_IMPROVEMENTS) && !KOTOR1
+        if (K2QolIsAdditiveMaterial(pMaterial))
+        {
+            for (int j = 0; j < meshbuckets[nTextureId].m_parts.m_count; j++)
+            {
+                PartTriMesh* pPart = meshbuckets[nTextureId].m_parts.m_pData[j];
+                s_listLateAdditiveMeshes.Add(pPart);
+                TileData* pTile = pPart->m_pTileData;
+                if (pTile && !tileList.Contains(pTile))
+                    tileList.Add(pTile);
+            }
+            continue;
+        }
+#endif
+#if !KOTOR1  // K1 binds the texture in Mat()
+        pMaterial->BindTexture0();
+#endif
+        pMaterial->SetBlendingMode(0);
+
+        for (int j = 0; j < meshbuckets[nTextureId].m_parts.m_count; j++)
+        {
+            PartTriMesh* pPart = meshbuckets[nTextureId].m_parts.m_pData[j];
+#if KOTOR1  // K1: debug skip ranges (two texture-id ranges, one part-index range)
+            if ((nTextureId >= g_nMeshSkipTexMin && nTextureId <= g_nMeshSkipTexMax)
+                || (nTextureId >= g_nMeshSkipTexMin2 && nTextureId <= g_nMeshSkipTexMax2)
+                || (j >= g_nMeshSkipPartMin && j <= g_nMeshSkipPartMax))
+                continue;
+#endif
+            pPart->Mat();
+            pPart->Draw(false);
+
+            if (pPart->m_pTileData && !tileList.Contains(pPart->m_pTileData))
+                tileList.Add(pPart->m_pTileData);
+        }
+    }
+
+    for (i = 0; i < meshbuckets[0].m_parts.m_count; i++)
+    {
+        PartTriMesh* pPart = meshbuckets[0].m_parts.m_pData[i];
+        if (i == 0)
+            pPart->m_pMaterial->BindTexture0();
+        pPart->Mat();
+        pPart->Draw(false);
+
+        if (!tileList.Contains(pPart->m_pTileData))
+            tileList.Add(pPart->m_pTileData);
+    }
+
+    GLRender::EnableClientState(Aurora::kClientStateTexCoord);
+
+    for (int i = 0; i < tileList.m_count; i++)
+    {
+        TileData* pTile = tileList.m_pData[i];
+        if (pTile)
+        {
+            pTile->m_nFadeState = TileData::FADE_NOT_CHECKED;
+            pTile->m_fOpacity = pTile->m_fBaseOpacity;
+        }
+    }
+}
+
 void Scene::DoGobBuckets()
 {
 #if KOTOR1  // K1: one pass, no force sight; g_RenderSkip gates the light reset and the draw
@@ -1721,19 +1646,19 @@ void Scene::DoGobBuckets()
         m_pLightManager->m_lastUploadedWeights.m_count = 0;
     }
 
-    int i;
-    for (i = gobbucket.m_count; i != 0; i--)
+    int i = gobbucket.m_count;
+    while (i--)
     {
         AurRenderCallback();
 
-        Gob* pGob = gobbucket[i - 1];
+        Gob* pGob = gobbucket.m_pData[i];
 
         if (interleaveanimations && g_bEnableInterleavedAnimations)
         {
-            if (i > gobbucket.m_count)
+            if (i >= gobbucket.m_count)
                 continue;
             pGob->Animate(DeltaT);
-            if (i > gobbucket.m_count)
+            if (i >= gobbucket.m_count)
                 continue;
         }
 
@@ -1748,23 +1673,22 @@ void Scene::DoGobBuckets()
 
         vPos = pGob->m_vPosition;
 
-        Part* pDummy = 0;
         if (pGob->IsInCutscene())
-            pDummy = FindPart(pGob->m_pPart, const_cast<char*>("cutscenedummy"));
-
-        if (pDummy)
         {
-            static Vector worldPos;
-            static Quaternion worldOrient;
-            pDummy->GetWorld(worldPos, worldOrient);
-            m_pLightManager->SetupLightsForThisGob(worldPos, pGob->m_fMinSphereRadius);
-            vPos = worldPos;
+            Part* pDummy = FindPart(pGob->m_pPart, const_cast<char*>("cutscenedummy"));
+            if (!pDummy)
+                m_pLightManager->SetupLightsForThisGob(pGob->m_vPosition, pGob->m_fMinSphereRadius);
+            else
+            {
+                static Vector worldPos;
+                static Quaternion worldOrient;
+                pDummy->GetWorld(worldPos, worldOrient);
+                m_pLightManager->SetupLightsForThisGob(worldPos, pGob->m_fMinSphereRadius);
+                vPos = worldPos;
+            }
         }
         else
-        {
-            m_pLightManager->SetupLightsForThisGob(pGob->m_vPosition,
-                                                   pGob->m_fMinSphereRadius);
-        }
+            m_pLightManager->SetupLightsForThisGob(pGob->m_vPosition, pGob->m_fMinSphereRadius);
 
         m_pLightManager->PrioritizeLights(vPos, false);
 
@@ -1788,11 +1712,11 @@ void Scene::DoGobBuckets()
 
     if (interleaveanimations && g_bEnableInterleavedAnimations)
     {
-        for (int i = Objects().m_count; i != 0; i--)
+        int i = Objects().m_count;
+        while (i--)
         {
-            if (i > Objects().m_count)
-                continue;
-            Objects()[i - 1]->Animate(DeltaT);
+            if (i < Objects().m_count)
+                Objects().m_pData[i]->Animate(DeltaT);
         }
     }
 #else
@@ -1819,11 +1743,12 @@ void Scene::DoGobBuckets()
             }
         }
 
-        for (int i = gobbucket.m_count; i != 0; i--)
+        int i = gobbucket.m_count;
+        while (i--)
         {
             AurRenderCallback();
 
-            Gob* pGob = gobbucket[i - 1];
+            Gob* pGob = gobbucket.m_pData[i];
 
             if (g_ForceSight)
             {
@@ -1847,23 +1772,22 @@ void Scene::DoGobBuckets()
 
             vPos = pGob->m_vPosition;
 
-            Part* pDummy = 0;
             if (pGob->IsInCutscene())
-                pDummy = FindPart(pGob->m_pPart, const_cast<char*>("cutscenedummy"));
-
-            if (pDummy)
             {
-                static Vector worldPos;
-                static Quaternion worldOrient;
-                pDummy->GetWorld(worldPos, worldOrient);
-                m_pLightManager->SetupLightsForThisGob(worldPos, pGob->m_fMinSphereRadius);
-                vPos = worldPos;
+                Part* pDummy = FindPart(pGob->m_pPart, const_cast<char*>("cutscenedummy"));
+                if (!pDummy)
+                    m_pLightManager->SetupLightsForThisGob(pGob->m_vPosition, pGob->m_fMinSphereRadius);
+                else
+                {
+                    static Vector worldPos;
+                    static Quaternion worldOrient;
+                    pDummy->GetWorld(worldPos, worldOrient);
+                    m_pLightManager->SetupLightsForThisGob(worldPos, pGob->m_fMinSphereRadius);
+                    vPos = worldPos;
+                }
             }
             else
-            {
-                m_pLightManager->SetupLightsForThisGob(pGob->m_vPosition,
-                                                       pGob->m_fMinSphereRadius);
-            }
+                m_pLightManager->SetupLightsForThisGob(pGob->m_vPosition, pGob->m_fMinSphereRadius);
 
             m_pLightManager->PrioritizeLights(vPos, false);
 
@@ -1881,21 +1805,163 @@ void Scene::DoGobBuckets()
             if (dogobrender && pGob->IsRenderingEnabled())
                 pGob->Render(false);
 
-            if (rendertransparentcharacters && (pGob->m_pModel->m_nFlags & Model::kModelCharacter))
-                GLRender::Enable(Aurora::kCapDepthTest);
+            if (!rendertransparentcharacters || !(pGob->m_pModel->m_nFlags & Model::kModelCharacter))
+                continue;
+            GLRender::Enable(Aurora::kCapDepthTest);
         }
     }
 
     if (interleaveanimations && g_bEnableInterleavedAnimations)
     {
-        for (int i = Objects().m_count; i != 0; i--)
+        int i = Objects().m_count;
+        while (i--)
         {
-            if (i > Objects().m_count)
-                continue;
-            Objects()[i - 1]->Animate(DeltaT);
+            if (i < Objects().m_count)
+                Objects().m_pData[i]->Animate(DeltaT);
         }
     }
 #endif
+}
+
+#if !KOTOR1  // K2 only
+void Scene::DoHologramGobBuckets()
+{
+    int i;
+    if (g_listHologramBucket.m_count == 0)
+        return;
+
+    countvisibilityculls = 0;
+    Vector vPos;
+
+    qsort(g_listHologramBucket.m_pData, g_listHologramBucket.m_count, sizeof(Gob*), GobOrderCmp);
+
+    numgobs = g_listHologramBucket.m_count;
+    m_pLightManager->m_lastUploadedLights.m_count = 0;
+    m_pLightManager->m_lastUploadedWeights.m_count = 0;
+
+    for (i = g_listHologramBucket.m_count; i--; )
+    {
+        AurRenderCallback();
+
+        Gob* pGob = g_listHologramBucket.m_pData[i];
+
+        if (interleaveanimations && g_bEnableInterleavedAnimations)
+        {
+            if (i >= g_listHologramBucket.m_count)
+                continue;
+            pGob->Animate(DeltaT);
+            if (i >= g_listHologramBucket.m_count)
+                continue;
+        }
+
+        if (!pGob->VisibilityCheck())
+            continue;
+
+        if (rendertransparentcharacters && pGob->m_pModel && (pGob->m_pModel->m_nFlags & Model::kModelCharacter))
+            GLRender::Disable(Aurora::kCapDepthTest);
+
+        vPos = pGob->m_vPosition;
+
+        if (pGob->IsInCutscene())
+        {
+            Part* pDummy = FindPart(pGob->m_pPart, const_cast<char*>("cutscenedummy"));
+            if (!pDummy)
+                m_pLightManager->SetupLightsForThisGob(pGob->m_vPosition, pGob->m_fMinSphereRadius);
+            else
+            {
+                static Vector worldPos;
+                static Quaternion worldOrient;
+                pDummy->GetWorld(worldPos, worldOrient);
+                m_pLightManager->SetupLightsForThisGob(worldPos, pGob->m_fMinSphereRadius);
+                vPos = worldPos;
+            }
+        }
+        else
+            m_pLightManager->SetupLightsForThisGob(pGob->m_vPosition, pGob->m_fMinSphereRadius);
+
+        m_pLightManager->PrioritizeLights(vPos, false);
+
+        if (pGob->m_pLightContainer)
+            m_pLightManager->EnableHighestPriorityLightsFade(3, pGob->m_pLightContainer);
+        else
+            m_pLightManager->EnableHighestPriorityLights(3);
+
+        if (showlightpriorityinfo && !_strnicmp(pGob->m_szName, "c_focusgob", 10))
+            m_pLightManager->DebugPrintLightInfo(3, pGob->m_vPosition);
+
+        GLRender::Enable(Aurora::kCapBlend);
+        GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
+
+        if (dogobrender)
+            pGob->Render(false);
+
+        if (rendertransparentcharacters && (pGob->m_pModel->m_nFlags & Model::kModelCharacter))
+            GLRender::Enable(Aurora::kCapDepthTest);
+    }
+}
+#endif  // !KOTOR1
+
+void Scene::RenderStencilShadowsForThisLight(PartLight& light, float fWeight, int nStencilBits)
+{
+    int i;
+    float fFalloff = light.m_fShadowRadius;
+    float fLightRadius = light.m_fLightRadius;
+    float fRange = fFalloff > 0.0f ? fFalloff : fLightRadius;
+    if (fRange == 0.0f)
+        return;
+
+    static RenderVertexVC* pVertexArray = new RenderVertexVC[11];
+
+    float fRadius;
+    if (fRange > 50.0f)
+    {
+        pVertexArray[0].pos[0] = m_vSceneFocus.x;
+        pVertexArray[0].pos[1] = m_vSceneFocus.y;
+        pVertexArray[0].pos[2] = m_vSceneFocus.z;
+        fRadius = 50.0f;
+    }
+    else
+    {
+        float dz = __builtin_fabsf(light.m_vWorldPosition.z - m_vSceneFocus.z);
+        float d = fRange * fRange - dz * dz;
+        if (d < 0.0f)
+            d = 0.0f;
+        fRadius = __builtin_sqrtf(d);
+        pVertexArray[0].pos[0] = light.m_vWorldPosition.x;
+        pVertexArray[0].pos[1] = light.m_vWorldPosition.y;
+        pVertexArray[0].pos[2] = m_vSceneFocus.z;
+    }
+
+    GLRender::SetStencilFunc(Aurora::kCmpLEqual, 1 << (nStencilBits - 1), 0xffffffff);
+    GLRender::SetStencilOp(Aurora::kStencilKeep, Aurora::kStencilKeep, Aurora::kStencilKeep);
+    GLRender::Disable(Aurora::kCapDepthTest);
+    GLRender::Enable(Aurora::kCapBlend);
+
+#ifdef K2_QOL_SOFT_SHADOWS
+    // The mask only when SetUpSoftShadows set one up (aurglcore.cpp, QolSoftShadowsSetUp).
+    if (g_bQolSoftShadowPass)
+#else
+    if (enablesoftshadows && AurNV2xLevelShadersAvailable()
+        && (AurSoftShadowsAvailable() || AurATISoftShadowsAvailable())
+        && GLRender::cm_bSetUpImageSpaceShadows)
+#endif
+        GLRender::SetBlendFunc(Aurora::kBlendOne, Aurora::kBlendZero);
+    else
+        GLRender::SetBlendFunc(Aurora::kBlendSrcAlpha, Aurora::kBlendInvSrcAlpha);
+
+    pVertexArray[0].color = static_cast<unsigned int>(fWeight * 0.5f * 255.0f) << 24;
+
+    for (i = 0; i < 10; i++)
+    {
+        float fAngle = i * (40.0f * 3.14159265f / 180.0f);
+        pVertexArray[i + 1].pos[0] = pVertexArray[0].pos[0] + fRadius * cosf(fAngle);
+        pVertexArray[i + 1].pos[1] = pVertexArray[0].pos[1] + fRadius * sinf(fAngle);
+        pVertexArray[i + 1].pos[2] = m_vSceneFocus.z;
+        pVertexArray[i + 1].color = 0;
+    }
+
+    GLRender::RenderObjectsVCUP(static_cast<Aurora::AuroraPrimitiveTypes>(5), pVertexArray, 11);
+    GLRender::Enable(Aurora::kCapDepthTest);
 }
 
 #if KOTOR1
@@ -1961,13 +2027,6 @@ void Scene::DoTriggerBucket()
     GLRender::Enable(Aurora::kCapLighting);
 }
 
-static Vector ViewVolumeNormal(int nIndex)
-{
-    const Plane& q = CurrentCamera->m_viewState.m_aViewVolumes[nIndex];
-    Vector v = { q.normal.x, q.normal.y, q.normal.z };
-    return v;
-}
-
 void Scene::DoHighlightTriggers(bool bHighlightGroup)
 {
     int i;
@@ -2019,10 +2078,10 @@ void Scene::DoHighlightTriggers(bool bHighlightGroup)
         ASLgl::glColorMask(1, 1, 1, 1);
 
         List<Vector> corners;
-        corners.Add(normalize(cross(ViewVolumeNormal(5), ViewVolumeNormal(2))));
-        corners.Add(normalize(cross(ViewVolumeNormal(3), ViewVolumeNormal(5))));
-        corners.Add(normalize(cross(ViewVolumeNormal(4), ViewVolumeNormal(3))));
-        corners.Add(normalize(cross(ViewVolumeNormal(2), ViewVolumeNormal(4))));
+        corners.Add(normalize(cross(CurrentCamera->m_viewState.m_aViewVolumes[5].normal, CurrentCamera->m_viewState.m_aViewVolumes[2].normal)));
+        corners.Add(normalize(cross(CurrentCamera->m_viewState.m_aViewVolumes[3].normal, CurrentCamera->m_viewState.m_aViewVolumes[5].normal)));
+        corners.Add(normalize(cross(CurrentCamera->m_viewState.m_aViewVolumes[4].normal, CurrentCamera->m_viewState.m_aViewVolumes[3].normal)));
+        corners.Add(normalize(cross(CurrentCamera->m_viewState.m_aViewVolumes[2].normal, CurrentCamera->m_viewState.m_aViewVolumes[4].normal)));
 
         ASLgl::glPushMatrix();
         ASLgl::glTranslatef(CurrentCamera->m_vPosition.x,
@@ -2266,7 +2325,10 @@ void Scene::RenderFogOfWarBoxes()
 
 #if KOTOR1
 bool IosAntiAliasOn();
-extern float IOS_FOG_CLIPDIST;
+extern volatile float IOS_FOG_CLIPDIST;
+#ifdef K2_MOBILE_OPT
+static volatile float s_fNoFogClipDist = 9500.0f;  // the far clip K1 publishes when the fog is off
+#endif
 #endif
 void Scene::DoFog()
 {
@@ -2333,17 +2395,20 @@ void Scene::DoFog()
                 if (FloatBits(m_vFogColor.y) == kFogByte50 && FloatBits(m_vFogColor.z) == kFogByte75 && m_fFogEnd < 60.0f)
                     m_fFogEnd = 60.0f;
                 break;
-            case kFogByte31: bNoFog = FloatBits(m_vFogColor.y) == kFogByte26 && FloatBits(m_vFogColor.z) == kFogByte5; break;
             case kFogByte73: bNoFog = FloatBits(m_vFogColor.y) == kFogByte52 && FloatBits(m_vFogColor.z) == kFogByte58; break;
             case kFogByte140: bNoFog = FloatBits(m_vFogColor.y) == kFogByte147 && FloatBits(m_vFogColor.z) == kFogByte143; break;
             case kFogByte150: bNoFog = FloatBits(m_vFogColor.y) == kFogByte160 && FloatBits(m_vFogColor.z) == kFogByte190; break;
             case kFogByte177: bNoFog = FloatBits(m_vFogColor.y) == kFogByte146 && FloatBits(m_vFogColor.z) == kFogByte103; break;
             case kFogByte191: bNoFog = FloatBits(m_vFogColor.y) == kFogByte197 && FloatBits(m_vFogColor.z) == kFogByte180; break;
             case kFogByte214: bNoFog = FloatBits(m_vFogColor.y) == kFogByte171 && FloatBits(m_vFogColor.z) == kFogByte169; break;
+            case kFogByte31: bNoFog = FloatBits(m_vFogColor.y) == kFogByte26 && FloatBits(m_vFogColor.z) == kFogByte5; break;
             }
             if (bNoFog)
                 m_bFogEnabled = 0;
-            IOS_FOG_CLIPDIST = m_bFogEnabled ? m_fFogEnd : 9500.0f;
+            if (m_bFogEnabled)
+                IOS_FOG_CLIPDIST = m_fFogEnd;
+            else
+                IOS_FOG_CLIPDIST = s_fNoFogClipDist;
         }
         if (bClipFar)
             IOS_FOG_CLIPDIST = 20000.0f;
@@ -2441,10 +2506,10 @@ void Scene::RenderGobFirst(CAurObject* pObject)
 
 void Scene::RenderGobAfter(CAurObject* pObject, CAurObject* pAnchor)
 {
-    int nIndex = Objects().IndexOf(static_cast<Gob*>(pAnchor)) + 1;
+    int nIndex = Objects().IndexOf(static_cast<Gob*>(pAnchor));
 
     Objects().Remove(static_cast<Gob*>(pObject));
-    Objects().Insert(static_cast<Gob*>(pObject), nIndex);
+    Objects().Insert(static_cast<Gob*>(pObject), nIndex + 1);
 }
 
 void Scene::RenderGobBefore(CAurObject* pObject, CAurObject* pAnchor)
@@ -2618,102 +2683,6 @@ int Scene::LoadVisibility(char* pszName)
 
     AurResFree(pRes, 0);
     return 1;
-}
-
-#if KOTOR1
-__attribute__((visibility("hidden"))) int g_nMeshSkipTexMin;
-__attribute__((visibility("hidden"))) int g_nMeshSkipTexMax;
-__attribute__((visibility("hidden"))) int g_nMeshSkipTexMin2;
-__attribute__((visibility("hidden"))) int g_nMeshSkipTexMax2;
-__attribute__((visibility("hidden"))) int g_nMeshSkipPartMin = -1;
-__attribute__((visibility("hidden"))) int g_nMeshSkipPartMax = -1;
-#endif
-void Scene::DoMeshBuckets()
-{
-    List<TileData*> tileList;
-#if defined(K2_QOL_IMPROVEMENTS) && !KOTOR1
-    s_listLateAdditiveMeshes.m_count = 0;
-#endif
-
-    int i;
-    for (i = 0; i < g_listBackgroundBucket.m_parts.m_count; i++)
-    {
-        PartTriMesh* pPart = g_listBackgroundBucket.m_parts.m_pData[i];
-        Material* pMaterial = pPart->m_pMaterial;
-        pMaterial->BindTexture0();
-        pMaterial->SetBlendingMode(0);
-        pPart->Mat();
-        pPart->Draw(false);
-    }
-
-    List<int> caps(*AurTextureGetOrdering());
-
-    for (int i = 0; i < caps.m_count; i++)
-    {
-        int nTextureId = caps.m_pData[i];
-        if (meshbuckets[nTextureId].m_parts.m_count == 0)
-            continue;
-
-        Material* pMaterial = meshbuckets[nTextureId].m_parts.m_pData[0]->m_pMaterial;
-#if defined(K2_QOL_IMPROVEMENTS) && !KOTOR1
-        if (K2QolIsAdditiveMaterial(pMaterial))
-        {
-            for (int j = 0; j < meshbuckets[nTextureId].m_parts.m_count; j++)
-            {
-                PartTriMesh* pPart = meshbuckets[nTextureId].m_parts.m_pData[j];
-                s_listLateAdditiveMeshes.Add(pPart);
-                TileData* pTile = pPart->m_pTileData;
-                if (pTile && !tileList.Contains(pTile))
-                    tileList.Add(pTile);
-            }
-            continue;
-        }
-#endif
-#if !KOTOR1  // K1 binds the texture in Mat()
-        pMaterial->BindTexture0();
-#endif
-        pMaterial->SetBlendingMode(0);
-
-        for (int j = 0; j < meshbuckets[nTextureId].m_parts.m_count; j++)
-        {
-            PartTriMesh* pPart = meshbuckets[nTextureId].m_parts.m_pData[j];
-#if KOTOR1  // K1: debug skip ranges (two texture-id ranges, one part-index range)
-            if ((nTextureId >= g_nMeshSkipTexMin && nTextureId <= g_nMeshSkipTexMax)
-                || (nTextureId >= g_nMeshSkipTexMin2 && nTextureId <= g_nMeshSkipTexMax2)
-                || (j >= g_nMeshSkipPartMin && j <= g_nMeshSkipPartMax))
-                continue;
-#endif
-            pPart->Mat();
-            pPart->Draw(false);
-
-            if (pPart->m_pTileData && !tileList.Contains(pPart->m_pTileData))
-                tileList.Add(pPart->m_pTileData);
-        }
-    }
-
-    for (i = 0; i < meshbuckets[0].m_parts.m_count; i++)
-    {
-        PartTriMesh* pPart = meshbuckets[0].m_parts.m_pData[i];
-        if (i == 0)
-            pPart->m_pMaterial->BindTexture0();
-        pPart->Mat();
-        pPart->Draw(false);
-
-        if (!tileList.Contains(pPart->m_pTileData))
-            tileList.Add(pPart->m_pTileData);
-    }
-
-    GLRender::EnableClientState(Aurora::kClientStateTexCoord);
-
-    for (int i = 0; i < tileList.m_count; i++)
-    {
-        TileData* pTile = tileList.m_pData[i];
-        if (pTile)
-        {
-            pTile->m_nFadeState = TileData::FADE_NOT_CHECKED;
-            pTile->m_fOpacity = pTile->m_fBaseOpacity;
-        }
-    }
 }
 
 void Scene::DoCapBucket()
@@ -3004,9 +2973,8 @@ void Scene::DoEmitterBucket()
     {
         for (i = 0; i < emitterbucket.m_count; i++)
         {
-            PartEmitter* pEmitter = emitterbucket.m_pData[i];
-
-            if (bAnimating || (pEmitter->m_pGob && pEmitter->m_pGob->IsForceAnimated()))
+            Gob* pGob = emitterbucket.m_pData[i]->m_pGob;
+            if (bAnimating || (pGob != 0 && pGob->IsForceAnimated()))
                 emitterbucket.m_pData[i]->AnimateParticles(DeltaT > 0.1f ? 0.1f : DeltaT);
 
             emitterbucket.m_pData[i]->RenderFunc();
@@ -3053,6 +3021,10 @@ void Scene::Animate(float fTime)
     currentscene = 0;
 }
 
+int g_nModelsRead;
+int g_nImagesDownSampled;
+int g_nImagesDecoded;
+int skippauseplaneforscreenshot;
 Scene* g_pLastScene;
 extern unsigned int g_SceneRender_CurrentTime_ms;
 int g_nDanglyMeshAnimationByMod3Counter = 2;
@@ -3076,8 +3048,6 @@ void ManageSceneBSP(Scene* pScene);
 void K1SceneViewportToScreen();
 #endif
 
-// EFFECTIVE: same program. The image reads g_bEnableInterleavedAnimations without its bool range (ldrb; clz) and
-// jump-threads the no-render path's final tick test onto the first test's orr (cmp r6, #0); ours reloads both globals.
 void Scene::Render()
 {
     AurATIValidate();
@@ -3089,12 +3059,19 @@ void Scene::Render()
     if (m_nAnimateTick == 0)
         UpdateEmitters();
 
-    if ((!g_bEnableInterleavedAnimations | !interleaveanimations) == 1)
+    bool bNotInterleaved = !interleaveanimations || !g_bEnableInterleavedAnimations;
+    if (bNotInterleaved)
         m_nAnimateTick++;
 
     g_nDanglyMeshAnimationByMod3Counter = (g_nDanglyMeshAnimationByMod3Counter + 1) % 3;
 
-    if (enablescenerender)
+    if (!enablescenerender)
+    {
+        if (!bNotInterleaved)
+            m_nAnimateTick++;
+        return;
+    }
+
     {
         count_render = 0;
         countvertices = 0;
@@ -3133,6 +3110,8 @@ void Scene::Render()
             RenderOnlyGobs();
             currentscene = 0;
             ASLgl::glPopAttrib();
+            if (interleaveanimations && g_bEnableInterleavedAnimations)
+                m_nAnimateTick++;
         }
         else
         {
@@ -3141,8 +3120,8 @@ void Scene::Render()
             ASLgl::glPopAttrib();
             currentscene = 0;
 
-            if (maxtotaltime < modelloadtime + currenttextime + appendtime)
-                maxtotaltime = modelloadtime + currenttextime + appendtime;
+            if (maxtotaltime < currenttextime + modelloadtime + appendtime)
+                maxtotaltime = currenttextime + modelloadtime + appendtime;
             if (maxmodelloadtime < modelloadtime)
                 maxmodelloadtime = modelloadtime;
             modelloadtime = 0;
@@ -3151,11 +3130,10 @@ void Scene::Render()
             appendtime = 0;
 
             IsAnimating();
+            if (interleaveanimations && g_bEnableInterleavedAnimations)
+                m_nAnimateTick++;
         }
     }
-
-    if (interleaveanimations && g_bEnableInterleavedAnimations)
-        m_nAnimateTick++;
 }
 
 void Scene::UpdateEmitters()
@@ -3195,8 +3173,11 @@ int Scene::SaveVisibility(char* pszDir, char* pszName)
     int i;
     char szPath[256];
 
-    ScenePrintf(szPath, sizeof(szPath), "%s/%s.VIS",
-                (pszDir && *pszDir) ? pszDir : ".", pszName);
+    const char* pszFolder = pszDir;
+    if (pszFolder == 0 || *pszFolder == 0)
+        pszFolder = ".";
+
+    ScenePrintf(szPath, sizeof(szPath), "%s/%s.VIS", pszFolder, pszName);
 
 #if KOTOR1  // K1's ported fopen traces
     FILE* pFile = _fopen("E:/Work/aspyr/KOTOR_Android/GooglePlay/app/src/main/cpp/src/libsource/AURORA/aurscene.cpp",
@@ -3360,23 +3341,22 @@ void Scene::AddFacesToBins(PartAABB* pPartAABB, Vector const& vOrigin,
 
         void* pool = GLRender::LockPool(pT->m_pTree->AsModel()->m_nPool, 0, 0, 8);
 
-        int stride;
-        short i0;
-        short i1;
-        short i2;
-        int nVertexOfs = pT->m_nVertexOfs;
         unsigned int nGeomBase = static_cast<unsigned int>(pT->m_nGeomBase);
-        i2 = static_cast<short>(pFace->m_anVertIndices[2]);
-        i1 = static_cast<short>(pFace->m_anVertIndices[1]);
-        i0 = static_cast<short>(pFace->m_anVertIndices[0]);
-        stride = pT->m_nVertexStride;
-        float* v0 = reinterpret_cast<float*>(static_cast<char*>(pool) + stride * i0 + nVertexOfs + nGeomBase);
-        float* v1 = reinterpret_cast<float*>(static_cast<char*>(pool) + stride * i1 + nVertexOfs + nGeomBase);
-        float* v2 = reinterpret_cast<float*>(static_cast<char*>(pool) + stride * i2 + nVertexOfs + nGeomBase);
-
-        Vector vWorld((v0[0] + v1[0] + v2[0]) * (1.0f / 3.0f),
-                      (v0[1] + v1[1] + v2[1]) * (1.0f / 3.0f),
-                      (v0[2] + v1[2] + v2[2]) * (1.0f / 3.0f));
+        Vector vWorld;
+        Vector* pVertex = reinterpret_cast<Vector*>(static_cast<char*>(pool) + pT->m_nVertexStride * static_cast<short>(pFace->m_anVertIndices[0]) + pT->m_nVertexOfs + nGeomBase);
+        vWorld.x = pVertex->x;
+        vWorld.y = pVertex->y;
+        vWorld.z = pVertex->z;
+        pVertex = reinterpret_cast<Vector*>(static_cast<char*>(pool) + pT->m_nVertexStride * static_cast<short>(pFace->m_anVertIndices[1]) + pT->m_nVertexOfs + nGeomBase);
+        vWorld.x += pVertex->x;
+        vWorld.y += pVertex->y;
+        vWorld.z += pVertex->z;
+        int nIndex = static_cast<short>(pFace->m_anVertIndices[2]);
+        pVertex = reinterpret_cast<Vector*>(static_cast<char*>(pool) + pT->m_nVertexStride * nIndex + pT->m_nVertexOfs + nGeomBase);
+        vWorld.x += pVertex->x;
+        vWorld.y += pVertex->y;
+        vWorld.z += pVertex->z;
+        vWorld = vWorld * (1.0f / 3.0f);
         vWorld = RotateVectorDirect(vWorld, qLocal);
         vWorld = vWorld + (vLocal);
         vWorld = Round(vWorld, 0.001f);
@@ -3627,9 +3607,9 @@ const char* setscale(char* pszArgs)
     if (pGob == 0)
         return NULL_NAME;
 
-    char* pszScale = GetToken(&pszArgs);
+    float fScale = static_cast<float>(atof(GetToken(&pszArgs)));
     if (pGob->m_pScene != 0 &&
-        !pGob->m_pScene->SetObjectScale(static_cast<CAurObject*>(pGob), static_cast<float>(atof(pszScale))))
+        !pGob->m_pScene->SetObjectScale(static_cast<CAurObject*>(pGob), fScale))
         return NULL_NAME;
 
     return "SUCCESS";
@@ -3911,9 +3891,9 @@ const char* addtrigger(char* pszArgs)
     if (sscanf(pszArgs, "%d", &nArg) > 1)
         return "Usage: addtrigger [geometry is 3d]";
 
+    List<Vector> list;
     float afColor[4] = {0.0f, 1.0f, 0.0f, 0.25f};
 
-    List<Vector> list;
     list.Add(Vector(9.5f, 11.0f, 1.0f));
     list.Add(Vector(5.0f, 11.0f, 1.0f));
     list.Add(Vector(8.0f, 14.0f, 1.0f));
@@ -4296,12 +4276,9 @@ CAurRoom::CAurRoom() : BSPNode(Vector(), 0.0f)
 
 CAurRoom::CAurRoom(char* pszName) : BSPNode(Vector(), 0.0f)
 {
-#if KOTOR1  // K1: the name is the trailing member, so the fortified copy is a plain strcpy
-    __builtin___strcpy_chk(m_szName, pszName, __builtin_object_size(m_szName, 1));
+    strcpy(m_szName, pszName);
     m_pObject = 0;
-#else
-    __builtin___strcpy_chk(m_szName, pszName, sizeof(m_szName));
-    m_pObject = 0;
+#if !KOTOR1
     m_bHasBackgroundGeometry = 0;
 #endif
 }
@@ -4495,8 +4472,8 @@ Gob* Scene::SpawnRoom(char* pszName, const Vector& vPos, const Quaternion& qOrie
     bool bHasAABB = false;
     CollapsePartTree(pGob, pPart, parts, vPos, qOrient, this, pRoom);
 
-    pRoom->m_bboxMin = Vector(100000.0f, 100000.0f, 100000.0f);
     pRoom->m_bboxMax = Vector(-100000.0f, -100000.0f, -100000.0f);
+    pRoom->m_bboxMin = Vector(100000.0f, 100000.0f, 100000.0f);
 
     for (i = 0; i < parts.m_count; i++)
     {
@@ -4578,8 +4555,8 @@ Gob* Scene::SpawnRoom(char* pszName, const Vector& vPos, const Quaternion& qOrie
 
     if (!bHasAABB)
     {
-        pRoom->m_bboxMin = Vector(100000.0f, 100000.0f, 100000.0f);
         pRoom->m_bboxMax = Vector(-100000.0f, -100000.0f, -100000.0f);
+        pRoom->m_bboxMin = Vector(100000.0f, 100000.0f, 100000.0f);
     }
 
     return pGob;
@@ -4595,26 +4572,20 @@ Gob* SpawnPartsForTile(char* pszName, const Vector& vPos, const Quaternion& qOri
     AurTextureSetModeStatic();
 
     Gob* pGob = 0;
-    Part* pPart = 0;
-    bool bHavePart = false;
+    Part* pPart;
+    char szNode[64];
     if (nMode == 0) {
-        char szNode[64];
         __strcpy_chk(szNode, pModel->m_szName, sizeof(szNode));
         __strcat_chk(szNode, "a", sizeof(szNode));
-        if (findnode(pModel->m_pMdlNode, szNode) != 0) {
-            pGob = static_cast<Gob*>(NewCAurObject(pszName, const_cast<char*>(""), 0, 0));
-            pPart = pGob->m_pPart;
-            bHavePart = true;
-        }
     }
-
-    if (!bHavePart) {
+    if (nMode == 0 && findnode(pModel->m_pMdlNode, szNode) != 0) {
+        pGob = static_cast<Gob*>(NewCAurObject(pszName, const_cast<char*>(""), 0, 0));
+        pPart = pGob->m_pPart;
+    } else {
         pPart = CreateInstanceTree(pModel->m_pMdlNode, 0);
-        char szTag[32];
-        ScenePrintf(szTag, sizeof(szTag), "(%d,%d)", static_cast<int>(__builtin_floorf(vPos.x)),
+        ScenePrintf(szNode, 32, "(%d,%d)", static_cast<int>(__builtin_floorf(vPos.x)),
                     static_cast<int>(__builtin_floorf(vPos.y)));
-        PartInitMaterial(0, pPart, szTag);
-        pGob = 0;
+        PartInitMaterial(0, pPart, szNode);
     }
 
     SetPartTextureRotate(pPart, nTextureAngle);
@@ -4775,12 +4746,11 @@ void ComputePartBBox(PartTriMesh* pPart)
     for (int i = 0; i < static_cast<short>(pT->m_nVertexCount); i++) {
         float* pVertex = reinterpret_cast<float*>(pVertices + pT->m_nVertexStride * i + pT->m_nVertexOfs);
 
-        Vector vWorld = RotateVectorDirect(*reinterpret_cast<Vector*>(pVertex), pPart->m_qLocalOrientation);
-        vWorld = vWorld + (pPart->m_vLocalPosition);
-        vWorld = Round(vWorld, 0.001f);
+        Vector vLocal(pVertex[0], pVertex[1], pVertex[2]);
+        Vector vRounded = Round(pPart->m_vLocalPosition + RotateVectorDirect(vLocal, pPart->m_qLocalOrientation), 0.001f);
 
-        vMin = VectorMin(vMin, vWorld);
-        vMax = VectorMax(vMax, vWorld);
+        vMin = VectorMin(vMin, vRounded);
+        vMax = VectorMax(vMax, vRounded);
     }
 
     GLRender::UnlockPool(pT->m_pTree->AsModel()->m_nPool);
@@ -4802,9 +4772,12 @@ int GobOrderCmp(void const* pA, void const* pB)
     unsigned short nFlagsA = pGobA->m_pModel->m_nFlags;
     unsigned short nFlagsB = pGobB->m_pModel->m_nFlags;
 
-    if ((nFlagsA & Model::kModelEffect) && !(nFlagsB & Model::kModelEffect))
+    bool bRenderFirstA = (nFlagsA & Model::kModelEffect) != 0;
+    bool bRenderFirstB = (nFlagsB & Model::kModelEffect) != 0;
+
+    if (bRenderFirstA && !bRenderFirstB)
         return -1;
-    if (!(nFlagsA & Model::kModelEffect) && (nFlagsB & Model::kModelEffect))
+    if (!bRenderFirstA && bRenderFirstB)
         return 1;
 
     if (newsorting != 0)
@@ -4822,39 +4795,55 @@ int GobOrderCmp(void const* pA, void const* pB)
     }
 
 #if KOTOR1  // K1: no force-sight order; bit 2 sorts last, bits 4 and 3 sort first
-    if ((nFlagsA & Model::kModelCharacter) && !(nFlagsB & Model::kModelCharacter))
+    bool bCharacterA = (nFlagsA & Model::kModelCharacter) != 0;
+    bool bCharacterB = (nFlagsB & Model::kModelCharacter) != 0;
+
+    if (bCharacterA && !bCharacterB)
         return 1;
-    if (!(nFlagsA & Model::kModelCharacter) && (nFlagsB & Model::kModelCharacter))
+    if (!bCharacterA && bCharacterB)
         return -1;
-    if ((nFlagsA & Model::kModelLightsaber) && !(nFlagsB & Model::kModelLightsaber))
+
+    bool bRenderEarlyA = (nFlagsA & Model::kModelLightsaber) != 0;
+    bool bRenderEarlyB = (nFlagsB & Model::kModelLightsaber) != 0;
+
+    if (bRenderEarlyA && !bRenderEarlyB)
         return -1;
-    if ((nFlagsB & Model::kModelLightsaber) && !(nFlagsA & Model::kModelLightsaber))
+    if (bRenderEarlyB && !bRenderEarlyA)
         return 1;
-    if ((nFlagsA & Model::kModelDoor) && !(nFlagsB & Model::kModelDoor))
+
+    bool bDoorA = (nFlagsA & Model::kModelDoor) != 0;
+    bool bDoorB = (nFlagsB & Model::kModelDoor) != 0;
+
+    if (bDoorA && !bDoorB)
         return -1;
-    if (!(nFlagsA & Model::kModelDoor) && (nFlagsB & Model::kModelDoor))
+    if (!bDoorA && bDoorB)
         return 1;
 #else
+    bool bCharacterA = (nFlagsA & Model::kModelCharacter) != 0;
+    bool bCharacterB = (nFlagsB & Model::kModelCharacter) != 0;
+    bool bDoorA = (nFlagsA & Model::kModelDoor) != 0;
+    bool bDoorB = (nFlagsB & Model::kModelDoor) != 0;
+
     if (g_ForceSight)
     {
-        if ((nFlagsA & Model::kModelDoor) && !(nFlagsB & Model::kModelDoor))
+        if (bDoorA && !bDoorB)
             return -1;
-        if ((nFlagsB & Model::kModelDoor) && !(nFlagsA & Model::kModelDoor))
+        if (bDoorB && !bDoorA)
             return 1;
-        if ((nFlagsA & Model::kModelCharacter) && !(nFlagsB & Model::kModelCharacter))
+        if (bCharacterA && !bCharacterB)
             return 1;
-        if (!(nFlagsA & Model::kModelCharacter) && (nFlagsB & Model::kModelCharacter))
+        if (!bCharacterA && bCharacterB)
             return -1;
     }
     else
     {
-        if ((nFlagsA & Model::kModelDoor) && !(nFlagsB & Model::kModelDoor))
+        if (bDoorA && !bDoorB)
             return 1;
-        if (!(nFlagsA & Model::kModelDoor) && (nFlagsB & Model::kModelDoor))
+        if (!bDoorA && bDoorB)
             return -1;
-        if ((nFlagsA & Model::kModelCharacter) && !(nFlagsB & Model::kModelCharacter))
+        if (bCharacterA && !bCharacterB)
             return -1;
-        if (!(nFlagsA & Model::kModelCharacter) && (nFlagsB & Model::kModelCharacter))
+        if (!bCharacterA && bCharacterB)
             return 1;
     }
 #endif
@@ -4875,38 +4864,25 @@ int EmitterOrderCmp(void const* pA, void const* pB)
         return static_cast<int>(pNodeA->m_nRenderOrder) - static_cast<int>(pNodeB->m_nRenderOrder);
     }
 
-    int nBlendA = pEmitterA->m_nBlendMode;
-    int nBlendB = pEmitterB->m_nBlendMode;
-
-    if (nBlendA == 2)
-    {
-        if (nBlendB != 2)
-            return 1;
-    }
-    else if (nBlendB == 2)
-    {
+    if (pEmitterA->m_nBlendMode == 2 && pEmitterB->m_nBlendMode != 2)
+        return 1;
+    if (pEmitterB->m_nBlendMode == 2 && pEmitterA->m_nBlendMode != 2)
         return -1;
-    }
 
     Vector vPosA;
-    if (pEmitterA->m_pGob != 0)
-        vPosA = pEmitterA->m_pGob->m_vPosition;
-    else
-        vPosA = pEmitterA->m_vLocalPosition;
-
     Vector vPosB;
-    if (pEmitterB->m_pGob != 0)
-        vPosB = pEmitterB->m_pGob->m_vPosition;
+    if (pEmitterA->m_pGob != 0)
+        vPosA = Vector(pEmitterA->m_pGob->m_vPosition.x, pEmitterA->m_pGob->m_vPosition.y, pEmitterA->m_pGob->m_vPosition.z);
     else
-        vPosB = pEmitterB->m_vLocalPosition;
-
+        vPosA = Vector(pEmitterA->m_vLocalPosition.x, pEmitterA->m_vLocalPosition.y, pEmitterA->m_vLocalPosition.z);
+    if (pEmitterB->m_pGob != 0)
+        vPosB = Vector(pEmitterB->m_pGob->m_vPosition.x, pEmitterB->m_pGob->m_vPosition.y, pEmitterB->m_pGob->m_vPosition.z);
+    else
+        vPosB = Vector(pEmitterB->m_vLocalPosition.x, pEmitterB->m_vLocalPosition.y, pEmitterB->m_vLocalPosition.z);
     float fDistA = magnitude(CurrentCamera->m_vPosition - vPosA);
     float fDistB = magnitude(CurrentCamera->m_vPosition - vPosB);
 
-    float fDeltaA = fDistA - fDistB;
-    float fDeltaB = fDistB - fDistA;
-
-    if ((fDeltaA < fDeltaB ? fDeltaB : fDeltaA) < 0.01f)
+    if (max(fDistA - fDistB, fDistB - fDistA) < 0.01f)
         return (pEmitterA <= pEmitterB) ? 1 : -1;
 
     return (fDistA > fDistB) ? -1 : 1;

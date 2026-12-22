@@ -24,6 +24,16 @@
 # nwccreature.cpp (v3045 a1): the same for CSWCCreature::RequestModel's discarded `s.GetLength();` (K2 arm64 kept the
 # inlined strlen; K2 armv7 -Oz keeps the out-of-line GetLength the image has). Whole-unit scan: only RequestModel moves.
 *	src/game/clientcore/nwccreature.cpp	-fbuiltin
+# nwscriptinternal_parser.cpp (v3054 w6), K2 only: CScriptCompilerInternal::AddUserDefinedIdentifier keeps
+# pNode->m_pLeft->m_pLeft in a callee-saved register across the inlined GetLength()'s strlen (a readonly builtin);
+# K2 arm64 166 -> 9. Whole-unit scan (28 census rows): only that row moves. K1 arm64 is at 9 without it.
+k2	src/libsource/nwscript/nwscriptinternal_parser.cpp	-fbuiltin
+# aurio.cpp (v3064 n3): the .mdl writer's two flare-name loops keep a value across strlen (a readonly builtin): the
+# running .mdl size and the re-read name count in MDLWriteCollect, *pnOffset in MDLWriteNode. Both arm64 images.
+*	src/libsource/AURORA/aurio.cpp	-fbuiltin
+# swguidrawable.cpp (v3061 x4), K2 only: CSWGuiEditText::AddNewChar keeps m_nMaxLength in a callee-saved register
+# across the inlined strlen (a readonly builtin), as the K2 arm64 image does.
+k2	src/libsource/SWGui/swguidrawable.cpp	-fbuiltin
 
 # --- Aspyr's port code: plain builtins. ------------------------------------------------------------
 # AspyrCloud, AndroidJNI, GraphicsSettings (swmain) and K1's std::string paths fold strlen of a
@@ -61,10 +71,9 @@ k1	src/libsource/exobase/exodebuginternal.cpp	-fbuiltin
 # this row for "runs of adjacent zero stores the image did not merge"; six of them turned out to be
 # source (bionic's fortified memset / memcpy, statement order, a default-constructed CSWGuiExtent,
 # constructor-body assignments: docs/CODEGEN.md v3025, v3026), and the flag was costing other functions
-# of those units. What is left: ObjectLookupTable_ring.cpp (GetUpdate returns memcpy's result through a
-# tail call, which only an opaque memcpy gives).
+# of those units. The seventh, ObjectLookupTable_ring.cpp, was source too (v3064: GetUpdate returns void, and the
+# unit is one with ObjectLookupTable.cpp). No row is left.
 # Probe a unit WITHOUT its row in a private tree before adding to this list.
-*	src/game/clientcore/ObjectLookupTable_ring.cpp	-fbuiltin -fno-builtin-strlen -fno-builtin-memcpy
 # --- Exceptions: inlining and tail-merge tuning. ---------------------------------------------------
 # FModAudioSystem::InitChannels @0x345728: the inlined libc++ tree walk's exit block is
 # tail-merged one way at the default and the original's way at 2 (436 B against 440 without it).

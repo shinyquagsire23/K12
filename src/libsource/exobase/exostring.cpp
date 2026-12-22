@@ -87,11 +87,11 @@ int CExoString::operator<(const CExoString& other) const
 
 int CExoString::operator>(const CExoString& other) const
 {
+    if (m_sString != NULL && other.m_sString != NULL)
+        return strcmp(m_sString, other.m_sString) > 0;
     if (m_sString == NULL)
         return 0;
-    if (other.m_sString == NULL)
-        return *m_sString != '\0';
-    return strcmp(m_sString, other.m_sString) > 0;
+    return *m_sString != '\0';
 }
 
 int CExoString::operator<=(const CExoString& other) const
@@ -353,18 +353,16 @@ void CExoString::Format(char* pszFormat, ...)
     static char* s_pszBuffer = NULL;
     static int   s_nBufferSize = 0;
 
-    bool bInit = (s_pszBuffer == NULL && s_nBufferSize == 0);
-
     __builtin_va_list ap;
     __builtin_va_start(ap, pszFormat);
 
-    if (bInit) {
+    if (s_pszBuffer == NULL && s_nBufferSize == 0) {
         s_nBufferSize = FORMAT_BUFFER_STEP;
         s_pszBuffer = new char[FORMAT_BUFFER_STEP];
     }
 
-#if KOTOR1  // K1 formats with the builtin, which binds libc
-    int nLength = __builtin_vsnprintf(s_pszBuffer, s_nBufferSize, pszFormat, ap);
+#if KOTOR1  // K1 formats with libc's vsnprintf (bionic's fortified inline on arm64)
+    int nLength = vsnprintf(s_pszBuffer, s_nBufferSize, pszFormat, ap);
 #else
     int nLength = _vsnprintf(s_pszBuffer, s_nBufferSize, pszFormat, ap);
 #endif
@@ -380,7 +378,7 @@ void CExoString::Format(char* pszFormat, ...)
         delete[] s_pszBuffer;
         s_pszBuffer = new char[s_nBufferSize];
 #if KOTOR1
-        nLength = __builtin_vsnprintf(s_pszBuffer, s_nBufferSize, pszFormat, ap);
+        nLength = vsnprintf(s_pszBuffer, s_nBufferSize, pszFormat, ap);
 #else
         nLength = _vsnprintf(s_pszBuffer, s_nBufferSize, pszFormat, ap);
 #endif
@@ -399,7 +397,7 @@ void CExoString::Format(char* pszFormat, ...)
         m_nBufferLength = nLength + 1;
         AllocString();
     }
-    K2_ASSUME(s_pszBuffer != NULL);   // allocated on the first call (bInit), only ever replaced since
+    K2_ASSUME(s_pszBuffer != NULL);   // allocated on the first call, only ever replaced since
     strncpy(m_sString, s_pszBuffer, nLength);
     m_sString[nLength] = 0;
 }
@@ -581,11 +579,11 @@ int CExoString::CompareNoCase(const CExoString& other) const
 {
     int i;
     const char* p1 = other.m_sString;
-    if (p1 == NULL)
-        return m_sString == NULL;
     int lenOther = other.GetLength();
     const char* p2 = m_sString;
-    if (p2 == NULL)
+    if (p1 == NULL && p2 == NULL)
+        return 1;
+    if (p1 == NULL || p2 == NULL)
         return 0;
     if (lenOther != GetLength())
         return 0;
@@ -593,10 +591,10 @@ int CExoString::CompareNoCase(const CExoString& other) const
         signed char c1 = p1[i];
         signed char c2 = p2[i];
         if (c1 != c2) {
-            if (static_cast<unsigned>(c1 - 'A') <= 25) {
+            if (c1 >= 'A' && c1 <= 'Z') {
                 if (c1 + ('a' - 'A') != c2)
                     return 0;
-            } else if (static_cast<unsigned>(c2 - 'A') <= 25) {
+            } else if (c2 >= 'A' && c2 <= 'Z') {
                 if (c2 + ('a' - 'A') != c1)
                     return 0;
             } else {

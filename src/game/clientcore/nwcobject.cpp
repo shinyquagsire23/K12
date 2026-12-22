@@ -255,20 +255,14 @@ void CSWCObject::RemoveTopFireForgetAnimation()
 
     if (m_nFireForgetCount != 0)
     {
-        unsigned char nCount = m_nFireForgetCount;
-#if KOTOR1
-        CSWCFireForgetAnim* pTop = m_paFireForgetAnims + nCount - 1;
-        pTop->m_bActive = 0;
-        pTop->m_nAnimation = CSWCFireForgetAnim::PAUSE_ANIMATION;
-        pTop->m_nStartDay = 0;
-        pTop->m_nStartTime = 0;
-        pTop->m_nDuration = CSWCFireForgetAnim::DEFAULT_DURATION_MS;
-        pTop->m_fSpeed = 1.0f;
-        pTop->m_pPayload = 0;
-#else
-        m_paFireForgetAnims[nCount - 1] = CSWCFireForgetAnim();
-#endif
-        m_nFireForgetCount = nCount - 1;
+        m_paFireForgetAnims[m_nFireForgetCount - 1].m_bActive = 0;
+        m_paFireForgetAnims[m_nFireForgetCount - 1].m_nAnimation = CSWCFireForgetAnim::PAUSE_ANIMATION;
+        m_paFireForgetAnims[m_nFireForgetCount - 1].m_nStartDay = 0;
+        m_paFireForgetAnims[m_nFireForgetCount - 1].m_nStartTime = 0;
+        m_paFireForgetAnims[m_nFireForgetCount - 1].m_nDuration = CSWCFireForgetAnim::DEFAULT_DURATION_MS;
+        m_paFireForgetAnims[m_nFireForgetCount - 1].m_fSpeed = 1.0f;
+        m_paFireForgetAnims[m_nFireForgetCount - 1].m_pPayload = 0;
+        m_nFireForgetCount--;
     }
 }
 
@@ -326,13 +320,13 @@ void CSWCObject::InsertFireForgetAnimation(unsigned short a, unsigned int nDurat
                                                                   &nEndDay, &nEndTime);
 
     K2_ASSUME(m_nFireForgetCount == nCount);   // unchanged since the top
-    int i = m_nFireForgetCount;
-    while (i > 0 &&
-           g_pAppManager->m_pClientExoApp->GetWorldTimer()->CompareWorldTimes(
-               nEndDay, nEndTime, m_paFireForgetAnims[i - 1].m_nStartDay,
-               m_paFireForgetAnims[i - 1].m_nStartTime) == -1)
+    int i;
+    for (i = m_nFireForgetCount - 1; i >= 0; i--)
     {
-        i--;
+        if (g_pAppManager->m_pClientExoApp->GetWorldTimer()->CompareWorldTimes(
+                nEndDay, nEndTime, m_paFireForgetAnims[i].m_nStartDay,
+                m_paFireForgetAnims[i].m_nStartTime) != -1)
+            break;
         m_paFireForgetAnims[i + 1].m_bActive      = m_paFireForgetAnims[i].m_bActive;
         m_paFireForgetAnims[i + 1].m_nAnimation = m_paFireForgetAnims[i].m_nAnimation;
         m_paFireForgetAnims[i + 1].m_nStartDay  = m_paFireForgetAnims[i].m_nStartDay;
@@ -341,6 +335,7 @@ void CSWCObject::InsertFireForgetAnimation(unsigned short a, unsigned int nDurat
         m_paFireForgetAnims[i + 1].m_fSpeed     = m_paFireForgetAnims[i].m_fSpeed;
         m_paFireForgetAnims[i + 1].m_pPayload     = m_paFireForgetAnims[i].m_pPayload;
     }
+    i++;
 
     m_paFireForgetAnims[i].m_bActive      = 1;
     m_paFireForgetAnims[i].m_nAnimation = a;
@@ -908,9 +903,8 @@ int CSWCObject::FadeObject()
             m_finalFadeAlpha = 1.0f;
         if (m_pModel)
             m_pModel->SetAlpha(m_finalFadeAlpha, ANIM_MODEL_BODY);
-        return 0;
     }
-    if (m_bTimedFade != 0)
+    else if (m_bTimedFade != 0)
     {
         unsigned int nDay, nTime;
         g_pAppManager->m_pClientExoApp->GetWorldTimer()->GetWorldTime(&nDay, &nTime);
@@ -1358,7 +1352,6 @@ int CSWCObject::AnimationLooping(unsigned short a)
 // The second parameter is unused.
 int CSWCObject::SetAnimation(unsigned short nAnimation, int b, int nForce)
 {
-    unsigned int i;
     K2_UNUSED(b);
     // 1. A dead or dying creature accepts only the death/dead-idle animations.
     if (g_pAppManager->m_pServerExoApp != 0 && AsSWCCreature() != 0)
@@ -1366,9 +1359,15 @@ int CSWCObject::SetAnimation(unsigned short nAnimation, int b, int nForce)
         CSWSCreature* pCreature = AsSWCCreature()->GetServerCreature();
         if (pCreature == 0 || pCreature->GetDead() != 0 || pCreature->GetDeadTemp() != 0)
         {
-            if (nAnimation != SERVER_ANIMATION_DEAD && nAnimation != SERVER_ANIMATION_DEAD_PRONE &&
-                nAnimation != SERVER_ANIMATION_DEAD_2)
+            switch (nAnimation)
+            {
+            case SERVER_ANIMATION_DEAD:
+            case SERVER_ANIMATION_DEAD_2:
+            case SERVER_ANIMATION_DEAD_PRONE:
+                break;
+            default:
                 return 0;
+            }
         }
     }
 
@@ -1396,10 +1395,10 @@ int CSWCObject::SetAnimation(unsigned short nAnimation, int b, int nForce)
 
     // 4. The two cutscene ranges animate in model space: park the model at the origin with the
     //    identity orientation and gate sync back off.
-    if (static_cast<unsigned short>(nAnimation - CUTSCENE_ANIMATION_FIRE_FORGET_OUT_OF_PLACE) <
-            CUTSCENE_ANIMATION_BANK_SIZE ||
-        static_cast<unsigned short>(nAnimation - CUTSCENE_ANIMATION_LOOPING_OUT_OF_PLACE) <
-            CUTSCENE_ANIMATION_BANK_SIZE)
+    if ((nAnimation >= CUTSCENE_ANIMATION_FIRE_FORGET_OUT_OF_PLACE &&
+         nAnimation < CUTSCENE_ANIMATION_FIRE_FORGET_OUT_OF_PLACE + CUTSCENE_ANIMATION_BANK_SIZE) ||
+        (nAnimation >= CUTSCENE_ANIMATION_LOOPING_OUT_OF_PLACE &&
+         nAnimation < CUTSCENE_ANIMATION_LOOPING_OUT_OF_PLACE + CUTSCENE_ANIMATION_BANK_SIZE))
     {
         m_bModelSyncDisabled = 1;
         Vector vOrigin = {0.0f, 0.0f, 0.0f};
@@ -1477,7 +1476,7 @@ int CSWCObject::SetAnimation(unsigned short nAnimation, int b, int nForce)
 
             // 8. Drop everything queued on the fire-forget stack, then map the animation pair onto
             //    the id the fire-forget and attack-data machinery below wants.
-            for (i = 0; i < m_nFireForgetCapacity; i++)
+            for (int i = 0; i < m_nFireForgetCapacity; i++)
                 RemoveTopFireForgetAnimation();
 
             int nId = nPauseReady;
@@ -1558,8 +1557,8 @@ int CSWCObject::SetAnimation(unsigned short nAnimation, int b, int nForce)
                             sNode = "impact";
                         if (pModel != 0)
                         {
-                            Vector vPosition = {0.0f, 0.0f, 0.0f};
                             Quaternion qPart(1.0f, 0.0f, 0.0f, 0.0f);
+                            Vector vPosition = {0.0f, 0.0f, 0.0f};
                             if (pModel->GetPartPosition(static_cast<char*>(sNode.CStr()), &vPosition, &qPart) == 0)
                             {
                                 vPosition = Vector(m_position.x + 0.0f, m_position.y + 0.0f, m_position.z + 1.0f);
@@ -1623,10 +1622,8 @@ int CSWCObject::SetAnimation(unsigned short nAnimation, int b, int nForce)
                     CSWCCombatAttackData* pData = new CSWCCombatAttackData();
                     pData->m_nDataType = CSWCCombatAttackData::ATTACK_DATA_REACTION;
                     pData->m_reaxnGroup.m_nReaxnAnimation = static_cast<unsigned short>(nAttackId);
-                    float fLength = 1.0f;
-                    if (m_pModel != 0)
-                        fLength = m_pModel->GetAnimationLength(static_cast<unsigned short>(nSoundId));
-                    pData->m_reaxnGroup.m_nReaxnDelay = static_cast<unsigned short>(fLength);
+                    pData->m_reaxnGroup.m_nReaxnDelay =
+                        static_cast<unsigned short>(GetAnimationLength(static_cast<unsigned short>(nSoundId)));
                     pData->m_fAnimationSpeed = m_animationSpeed;
                     AddFireForgetAnimation(static_cast<unsigned short>(nSoundId), pData);
                     SetLoopingAnimation(nAnimation);
@@ -1933,54 +1930,53 @@ void CSWCObject::ActivateHardCodedVisualWithHighestPriority(unsigned char a,
 // is captured before the removal frees the node.
 void CSWCObject::UpdateVisualEffectsList()
 {
-    CExoLinkedListNode* pos = m_visualEffects.m_pInternal->m_pHead;
-    void* pData = m_visualEffects.m_pInternal->m_pHead
-                      ? m_visualEffects.m_pInternal->m_pHead->m_pData : 0;
-    while (pData != 0)
+    CExoLinkedListNode* pos = m_visualEffects.GetHeadPos();
+    CSWCVisualEffectOnObject* p = m_visualEffects.GetHead();
+    while (p != 0)
     {
-        CSWCVisualEffectOnObject* p = static_cast<CSWCVisualEffectOnObject*>(pData);
         p->Update(m_nAIUpdateDeltaMs);
         ActivateHardCodedVisualWithHighestPriority(p->GetHardCodedEffectClass(), 0);
-        if (!p->IsDone())
+        if (p->IsDone())
         {
-            pData = m_visualEffects.GetNext(pos);
-            continue;
+            if (p->m_bHasDuration == 0)
+            {
+                DetachVisualEffectsMatchingHardCodedClass(p);
+                ActivateHardCodedVisualWithHighestPriority(p->GetHardCodedEffectClass(), 0);
+            }
+            CExoLinkedListNode* posNext = pos;
+            CSWCVisualEffectOnObject* pNext = m_visualEffects.GetNext(posNext);
+            m_visualEffects.Remove(pos);
+            p->UnloadVisualEffect();
+            delete p;
+            p = pNext;
+            pos = posNext;
         }
-        if (p->m_bHasDuration == 0)
+        else
         {
-            DetachVisualEffectsMatchingHardCodedClass(p);
-            ActivateHardCodedVisualWithHighestPriority(p->GetHardCodedEffectClass(), 0);
+            p = m_visualEffects.GetNext(pos);
         }
-        CExoLinkedListNode* posNext = pos;
-        pData = m_visualEffects.GetNext(posNext);
-        m_visualEffects.Remove(pos);
-        p->UnloadVisualEffect();
-        p->~CSWCVisualEffectOnObject();
-        operator delete(p);
-        pos = posNext;
     }
 }
 
-// EFFECTIVE (K1): the __stack_chk_fail call is placed after the found arm in K1 and at the end in ours
-// (one extra branch); same calls and returns, armv7 -O3 exact.
 int CSWCObject::DeleteVisualEffect(unsigned short a)
 {
     CExoLinkedListNode* pos = m_visualEffects.m_pInternal->m_pHead;
     void* pData = m_visualEffects.m_pInternal->m_pHead
                       ? m_visualEffects.m_pInternal->m_pHead->m_pData : 0;
+    CSWCVisualEffectOnObject* p = 0;
     while (pos != 0)
     {
-        CSWCVisualEffectOnObject* p = static_cast<CSWCVisualEffectOnObject*>(pData);
+        p = static_cast<CSWCVisualEffectOnObject*>(pData);
         if (p->m_effectId == a && p->m_bFinished == 0)
-        {
-            DetachVisualEffectsMatchingHardCodedClass(p);
-            p->StopVisualEffect(1);
-            ActivateHardCodedVisualWithHighestPriority(p->GetHardCodedEffectClass(), 0);
-            return 1;
-        }
+            break;
         pData = m_visualEffects.GetNext(pos);
     }
-    return 0;
+    if (pos == 0)
+        return 0;
+    DetachVisualEffectsMatchingHardCodedClass(p);
+    p->StopVisualEffect(1);
+    ActivateHardCodedVisualWithHighestPriority(p->GetHardCodedEffectClass(), 0);
+    return 1;
 }
 
 // Detaches the first active effect whose hard-coded class matches pParam's, skipping pParam

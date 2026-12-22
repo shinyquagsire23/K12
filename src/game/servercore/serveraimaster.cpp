@@ -7,10 +7,10 @@
 #include "CExoArrayListImpl.h"
 #include "nwsaiaction.h"
 
+float g_AIModuleTime;
 int g_bLogEventAdd;
 
 extern CAppManager* g_pAppManager;
-CVirtualMachine* g_pVirtualMachine;
 
 #if KOTOR1
 const long long CServerAIMaster::AI_UPDATE_TIME_HI_RES = 3000;
@@ -196,8 +196,14 @@ void CServerAIMaster::UpdateState()
 {
     int j;
     int i;
-    unsigned int nDay;
     unsigned int nTimeOfDay;
+    unsigned int nDay;
+    CSWSObject* pEventObject;
+#ifdef K2_FIX_ENGINE_BUGS
+    CGameObject* pLastObject = 0;
+#else
+    CGameObject* pLastObject;
+#endif
     m_pExoAppInternal->m_pWorldTimer->GetWorldTime(&nDay, &nTimeOfDay);
 
     uint64_ll_t nRemaining = AI_UPDATE_TIME_HI_RES;
@@ -211,7 +217,6 @@ void CServerAIMaster::UpdateState()
         uint64_ll_t nNow = nBegin;
         int bFirstPass = 1;
         int bExhausted = 0;
-        CSWSObject* pLastObject = 0;
         do {
             for (j = 0; j < pList->m_aObjectIds.m_count; j++) {
                 CSWSObject* pObject = static_cast<CSWSObject*>(pList->GetObjectAtPosition(j));
@@ -245,15 +250,14 @@ void CServerAIMaster::UpdateState()
                 }
             }
             while (EventPending(nDay, nTimeOfDay) == 1) {
-                unsigned int nEventDay;
-                unsigned int nEventTimeOfDay;
-                unsigned long long oidCaller;
                 unsigned long long oidObject;
+                unsigned long long oidCaller;
                 unsigned int nEventType;
                 void* pEventData;
+                unsigned int nEventDay;
+                unsigned int nEventTimeOfDay;
                 if (GetPendingEvent(&nEventDay, &nEventTimeOfDay, &oidCaller, &oidObject,
                                     &nEventType, &pEventData) == 1) {
-                    CSWSObject* pEventObject;
                     if (m_pExoAppInternal->m_pObjectArray->GetGameObject(
                             oidObject, reinterpret_cast<CGameObject**>(&pEventObject)) != CGameObjectArray::SUCCESS) {
                         DeleteEventData(nEventType, pEventData);
@@ -277,10 +281,11 @@ void CServerAIMaster::UpdateState()
                 }
             }
             if (nNow - nBegin <= nSlice && bExhausted == 0) {
-                CSWSObject* pObject = static_cast<CSWSObject*>(pList->GetNextObject());
+                CGameObject* pNext = pList->GetNextObject();
+                CSWSObject* pObject = static_cast<CSWSObject*>(pNext);
                 bool bFirst = (bFirstPass == 1);
                 if (bFirst) {
-                    pLastObject = pObject;
+                    pLastObject = pNext;
                 }
 #if !KOTOR1  // K1 has no per-object 75 ms watchdog
                 nNow = g_pExoBase->m_pTimers->GetHighResolutionTimer();
@@ -289,7 +294,7 @@ void CServerAIMaster::UpdateState()
                 __builtin_memset(&m_bRanInterAreaPath, 0, 5 * sizeof(int));
                 m_nLastActionId = -1;
                 bExhausted = 1;
-                bool bDoUpdate = (bFirst || pObject != pLastObject);
+                bool bDoUpdate = (bFirst || pNext != pLastObject);
                 if (pObject != 0 && bDoUpdate) {
                     pObject->AIUpdate();
                     bExhausted = 0;
@@ -312,9 +317,8 @@ void CServerAIMaster::UpdateState()
     // The client-sync pass walks the same five rosters again, this time pushing whichever dirty
     // flags a live object has set onto its client twin.
     for (i = 4; i >= 0; i--) {
-        CServerAIList* pList = &m_lists[i];
-        for (j = 0; j < pList->m_aObjectIds.m_count; j++) {
-            CSWSObject* pObject = static_cast<CSWSObject*>(pList->GetObjectAtPosition(j));
+        for (j = 0; j < m_lists[i].m_aObjectIds.m_count; j++) {
+            CSWSObject* pObject = static_cast<CSWSObject*>(m_lists[i].GetObjectAtPosition(j));
             if (pObject == 0) {
                 continue;
             }
@@ -486,19 +490,19 @@ void CServerAIMaster::LoadReputationAdjustments()
     if (pTable == 0)
         return;
 
-    for (i = 0; i < 4; i++) {
-        int nPersonalRep;
-        int nFactionRep;
-        int nWitFria;
-        int nWitFrib;
-        int nWitFric;
-        int nWitNeua;
-        int nWitNeub;
-        int nWitNeuc;
-        int nWitEnea;
-        int nWitEneb;
-        int nWitEnec;
+    int nPersonalRep;
+    int nFactionRep;
+    int nWitFria;
+    int nWitFrib;
+    int nWitFric;
+    int nWitNeua;
+    int nWitNeub;
+    int nWitNeuc;
+    int nWitEnea;
+    int nWitEneb;
+    int nWitEnec;
 
+    for (i = 0; i < 4; i++) {
         pTable->GetINTEntry(i, CExoString("PERSONALREP"), &nPersonalRep);
         pTable->GetINTEntry(i, CExoString("FACTIONREP"), &nFactionRep);
         pTable->GetINTEntry(i, CExoString("WITFRIA"), &nWitFria);
@@ -755,6 +759,9 @@ int CServerAIMaster::AddEventAbsoluteTime(unsigned int nDay, unsigned int nTimeO
         LogEventAddGetObject(oid2, sOid2Id, sOid2Name);
         LogEventAddGetObject(oid1, sOid1Id, sOid1Name);
         switch (nType) {
+        default:
+            sTypeName.Format(const_cast<char*>("Event(%d)"), nType);
+            break;
         case EVENT_TIMED_EVENT:
             sTypeName = "EVENT_TIMED_EVENT";
             break;
@@ -954,9 +961,6 @@ int CServerAIMaster::AddEventAbsoluteTime(unsigned int nDay, unsigned int nTimeO
         case EVENT_CONTROLLER_RUMBLE:
             sTypeName = "EVENT_CONTROLLER_RUMBLE";
             break;
-        default:
-            sTypeName.Format(const_cast<char*>("Event(%d)"), nType);
-            break;
         }
         sMsg.Format(const_cast<char*>("DRF Event Added: %s(%s) %s(%s) %s %s\n"),
                     sOid1Name.CStr(), sOid1Id.CStr(), sOid2Name.CStr(), sOid2Id.CStr(),
@@ -972,19 +976,22 @@ int CServerAIMaster::AddEventAbsoluteTime(unsigned int nDay, unsigned int nTimeO
     pEvent->m_nType = nType;
     pEvent->m_pData = pData;
 
+    int bInserted = 0;
     CExoLinkedListNode* pNode = m_eventQueue.m_pInternal->m_pHead;
-    // The insert branch returns early and the append path falls out of the loop to its own return.
-    while (pNode != 0) {
+    while (pNode != 0 && !bInserted) {
         CServerAIEventNode* pPending =
             static_cast<CServerAIEventNode*>(m_eventQueue.GetAtPos(pNode));
-        if (m_pExoAppInternal->m_pWorldTimer->CompareWorldTimes(
+        CWorldTimer* pWorldTimer = m_pExoAppInternal->m_pWorldTimer;
+        if (pWorldTimer->CompareWorldTimes(
                 pPending->m_nTimeDay, pPending->m_nTimeOfDay, nDay, nTimeOfDay) == 1) {
             m_eventQueue.AddBefore(pEvent, pNode);
-            return 1;
+            bInserted = 1;
+        } else {
+            m_eventQueue.GetNext(pNode);
         }
-        m_eventQueue.GetNext(pNode);
     }
-    m_eventQueue.AddTail(pEvent);
+    if (!bInserted)
+        m_eventQueue.AddTail(pEvent);
     return 1;
 }
 
@@ -1122,6 +1129,7 @@ int CServerAIBodyBagInfo::LoadBodyBag(CResGFF* pGFF, CResStruct* pStruct)
 // EFFECTIVE: the same calls, stores, constants and null tests; the switch arms are placed in another order.
 int CServerAIEventNode::LoadNode(CResGFF* pGFF, CResStruct* pStruct)
 {
+    CResStruct dataStruct;
     int bSuccess;
     m_nTimeDay = pGFF->ReadFieldDWORD(pStruct, const_cast<char*>("Day"), bSuccess, 0);
     m_nTimeOfDay = pGFF->ReadFieldDWORD(pStruct, const_cast<char*>("Time"), bSuccess, 0);
@@ -1129,44 +1137,25 @@ int CServerAIEventNode::LoadNode(CResGFF* pGFF, CResStruct* pStruct)
     m_oidCaller = pGFF->ReadFieldDWORD(pStruct, const_cast<char*>("CallerId"), bSuccess, 0);
     m_nType = pGFF->ReadFieldDWORD(pStruct, const_cast<char*>("EventId"), bSuccess, 0);
 
-    CResStruct dataStruct;
     switch (m_nType) {
-    case CServerAIMaster::EVENT_TIMED_EVENT:
-        pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData"));
-        g_pVirtualMachine->LoadScriptSituation(&m_pData, pGFF, &dataStruct);
-        return 1;
-    case CServerAIMaster::EVENT_REMOVE_FROM_AREA:
-        m_pData = 0;
-        if (pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData")) != 0) {
-            m_pData = reinterpret_cast<void*>(static_cast<unsigned long long>(pGFF->ReadFieldBYTE(
-                &dataStruct, const_cast<char*>("Value"), bSuccess, 0)));
-        }
-        return 1;
     case CServerAIMaster::EVENT_APPLY_EFFECT:
     case CServerAIMaster::EVENT_REMOVE_EFFECT:
         m_pData = new CGameEffect(1);
         pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData"));
         static_cast<CGameEffect*>(m_pData)->LoadGameEffect(pGFF, &dataStruct);
-        return 1;
-    case CServerAIMaster::EVENT_SPELL_IMPACT:
-        // The parentheses are load-bearing, because value-init zeroes the whole object before the
-        // string constructor runs.
-        m_pData = new CSWSSpellScriptData();
-        pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData"));
-        static_cast<CSWSSpellScriptData*>(m_pData)->LoadData(pGFF, &dataStruct);
-        return 1;
-    case CServerAIMaster::EVENT_PLAY_ANIMATION:
+        break;
+    case CServerAIMaster::EVENT_ENTERED_TRIGGER:
+    case CServerAIMaster::EVENT_LEFT_TRIGGER:
         m_pData = 0;
-        if (pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData")) != 0) {
-            m_pData = reinterpret_cast<void*>(static_cast<long long>(pGFF->ReadFieldINT(
-                &dataStruct, const_cast<char*>("Value"), bSuccess, 0)));
-        }
-        return 1;
-    case CServerAIMaster::EVENT_SIGNAL_EVENT:
-        m_pData = new CScriptEvent;
-        pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData"));
-        static_cast<CScriptEvent*>(m_pData)->LoadEvent(pGFF, &dataStruct);
-        return 1;
+        break;
+    case CServerAIMaster::EVENT_CLOSE_OBJECT:
+    case CServerAIMaster::EVENT_OPEN_OBJECT:
+    case CServerAIMaster::EVENT_DESTROY_OBJECT:
+    case CServerAIMaster::EVENT_UNLOCK_OBJECT:
+    case CServerAIMaster::EVENT_LOCK_OBJECT:
+    case CServerAIMaster::EVENT_DECREMENT_STACKSIZE:
+        m_pData = 0;
+        break;
     case CServerAIMaster::EVENT_ON_MELEE_ATTACKED:
     case CServerAIMaster::EVENT_BROADCAST_SAFE_PROJECTILE:
         m_pData = 0;
@@ -1175,27 +1164,21 @@ int CServerAIEventNode::LoadNode(CResGFF* pGFF, CResStruct* pStruct)
             m_pData = pData;
             pData->LoadData(pGFF, &dataStruct);
         }
-        return 1;
-    case CServerAIMaster::EVENT_SPAWN_BODY_BAG:
-        m_pData = new CServerAIBodyBagInfo();
-        pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData"));
-        static_cast<CServerAIBodyBagInfo*>(m_pData)->LoadBodyBag(pGFF, &dataStruct);
-        return 1;
-    case CServerAIMaster::EVENT_ITEM_ON_HIT_SPELL_IMPACT:
-    case CServerAIMaster::EVENT_ABILITY_EFFECT_APPLIED:
-    case CServerAIMaster::EVENT_ACQUIRE_ITEM:
-        // These three share the plain success return with no payload handling.
-        return 1;
-    case CServerAIMaster::EVENT_FORCED_ACTION:
-        // No payload load: this type loads as a failure, so the queue deletes the node.
-        return 0;
+        break;
+    case CServerAIMaster::EVENT_REMOVE_FROM_AREA:
+        m_pData = 0;
+        if (pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData")) != 0) {
+            m_pData = reinterpret_cast<void*>(static_cast<unsigned long long>(pGFF->ReadFieldBYTE(
+                &dataStruct, const_cast<char*>("Value"), bSuccess, 0)));
+        }
+        break;
     case CServerAIMaster::EVENT_BROADCAST_AOO:
         m_pData = 0;
         if (pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData")) != 0) {
             m_pData = reinterpret_cast<void*>(static_cast<unsigned long long>(pGFF->ReadFieldDWORD(
                 &dataStruct, const_cast<char*>("Value"), bSuccess, 0)));
         }
-        return 1;
+        break;
     case CServerAIMaster::EVENT_FEEDBACK_MESSAGE:
         m_pData = 0;
         if (pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData")) != 0) {
@@ -1203,36 +1186,56 @@ int CServerAIEventNode::LoadNode(CResGFF* pGFF, CResStruct* pStruct)
             m_pData = pData;
             pData->LoadData(pGFF, &dataStruct);
         }
-        return 1;
-    case CServerAIMaster::EVENT_AREA_TRANSITION:
+        break;
+    case CServerAIMaster::EVENT_PLAY_ANIMATION:
+        m_pData = 0;
+        if (pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData")) != 0) {
+            m_pData = reinterpret_cast<void*>(static_cast<long long>(pGFF->ReadFieldINT(
+                &dataStruct, const_cast<char*>("Value"), bSuccess, 0)));
+        }
+        break;
+    case CServerAIMaster::EVENT_SIGNAL_EVENT:
         m_pData = new CScriptEvent;
         pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData"));
         static_cast<CScriptEvent*>(m_pData)->LoadEvent(pGFF, &dataStruct);
-        return 1;
+        break;
+    case CServerAIMaster::EVENT_FORCED_ACTION:
+        // No payload load: this type loads as a failure, so the queue deletes the node.
+        return 0;
+    case CServerAIMaster::EVENT_SPAWN_BODY_BAG:
+        m_pData = new CServerAIBodyBagInfo();
+        pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData"));
+        static_cast<CServerAIBodyBagInfo*>(m_pData)->LoadBodyBag(pGFF, &dataStruct);
+        break;
+    case CServerAIMaster::EVENT_SPELL_IMPACT:
+        // The parentheses are load-bearing, because value-init zeroes the whole object before the
+        // string constructor runs.
+        m_pData = new CSWSSpellScriptData();
+        pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData"));
+        static_cast<CSWSSpellScriptData*>(m_pData)->LoadData(pGFF, &dataStruct);
+        break;
+    case CServerAIMaster::EVENT_TIMED_EVENT:
+        pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData"));
+        g_pVirtualMachine->LoadScriptSituation(&m_pData, pGFF, &dataStruct);
+        break;
     case CServerAIMaster::EVENT_SUMMON_CREATURE:
         m_pData = new CScriptEvent;
         pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData"));
         static_cast<CScriptEvent*>(m_pData)->LoadEvent(pGFF, &dataStruct);
-        return 1;
-    case CServerAIMaster::EVENT_ENTERED_TRIGGER:
-    case CServerAIMaster::EVENT_LEFT_TRIGGER:
-    case CServerAIMaster::EVENT_CLOSE_OBJECT:
-    case CServerAIMaster::EVENT_OPEN_OBJECT:
-    case CServerAIMaster::EVENT_DESTROY_OBJECT:
-    case CServerAIMaster::EVENT_UNLOCK_OBJECT:
-    case CServerAIMaster::EVENT_LOCK_OBJECT:
-    case CServerAIMaster::EVENT_DECREMENT_STACKSIZE:
-        m_pData = 0;
-        return 1;
+        break;
+    case CServerAIMaster::EVENT_AREA_TRANSITION:
+        m_pData = new CScriptEvent;
+        pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData"));
+        static_cast<CScriptEvent*>(m_pData)->LoadEvent(pGFF, &dataStruct);
+        break;
     case CServerAIMaster::EVENT_CONTROLLER_RUMBLE:
         m_pData = 0;
         if (pGFF->GetStructFromStruct(&dataStruct, pStruct, const_cast<char*>("EventData")) != 0) {
             m_pData = reinterpret_cast<void*>(static_cast<long long>(pGFF->ReadFieldINT(
                 &dataStruct, const_cast<char*>("Value"), bSuccess, 0)));
         }
-        return 1;
+        break;
     // Only these eight in-range ids zero the payload slot.
-    default:
-        return 1;
     }
+    return 1;
 }

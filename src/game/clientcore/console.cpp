@@ -600,8 +600,8 @@ char* MacroPlay(char* sArgs) {
     if (g_pAppManager->m_pClientExoApp->GetCaptureEvents()) {
         return const_cast<char*>("Ignoring that one...");
     }
-    g_pAppManager->m_pClientExoApp->SetCaptureEventPlayBack(
-        CExoString(sArgs[0] ? sArgs : "inputmacro.default"));
+    const char* sName = sArgs[0] ? sArgs : "inputmacro.default";
+    g_pAppManager->m_pClientExoApp->SetCaptureEventPlayBack(CExoString(sName));
     g_pAppManager->m_pClientExoApp->SetCaptureEventPlayBackRate(5);
     g_bEnableScreenCapture = 0;
     return const_cast<char*>("Playing Macro...");

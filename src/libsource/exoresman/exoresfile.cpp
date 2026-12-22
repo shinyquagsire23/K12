@@ -1326,44 +1326,52 @@ CKeyTableEntry* CExoKeyTable::AddKey(const CResRef& resRef, unsigned short resTy
 #endif
 {
     K2_UNUSED(a);
-    unsigned int index;
-    unsigned int startIndex;
-    unsigned int maskedResID = resID & ~(RESID_SLOT_MASK << RESID_SLOT_SHIFT);
+    unsigned int i;
+    unsigned int nHash;
+    int bFound = 0;
+    int bWrapped;
 
-recompute:
-    startIndex = Hash(resRef, resType);
-    if (resRef == const_cast<char*>(""))
-        return 0;
-    index = startIndex;
     do {
-        if (m_paEntries[index].m_resRef == const_cast<char*>(""))
-            goto insert_or_dup;
-        if (m_paEntries[index].m_resRef == resRef && m_paEntries[index].m_resType == resType)
-            goto insert_or_dup;
-        unsigned int nextIndex = (index + 1 < m_nTableSize) ? index + 1 : 0;
-        m_nAddKeyProbes++;
-        index = nextIndex;
-    } while (index != startIndex);
-    goto recompute;
-
-insert_or_dup:
-    if (m_paEntries[index].m_dwResID != RESID_INVALID && m_paEntries[index].m_resRef != const_cast<char*>("")) {
-        char msg[100] = "CExoKeyTable::AddKey: Duplicate Resource ";
-        char resRefStr[17];
-        m_paEntries[index].m_resRef.CopyToString(resRefStr);
-        __builtin___strcat_chk(msg, resRefStr, sizeof(msg));
-        __builtin___strcat_chk(msg, " - Ignoring Duplicate", sizeof(msg));
-        return 0;
-    }
-
-    m_paEntries[index].m_dwResID = maskedResID | (m_nRoutingTag << 14);
-    m_paEntries[index].m_resRef = resRef;
-    m_paEntries[index].m_resType = resType;
+        bWrapped = 0;
+        nHash = Hash(resRef, resType);
+        i = nHash;
+        if (resRef == const_cast<char*>(""))
+            return 0;
+        while (!bFound && !bWrapped) {
+            if (m_paEntries[i].m_resRef == const_cast<char*>("")
+                || (m_paEntries[i].m_resRef == resRef && m_paEntries[i].m_resType == resType)) {
+                if (m_paEntries[i].m_dwResID != RESID_INVALID && m_paEntries[i].m_resRef != const_cast<char*>("")) {
+                    char sMessage[100] = "CExoKeyTable::AddKey: Duplicate Resource ";
+                    char szResRef[17];
+                    m_paEntries[i].m_resRef.CopyToString(szResRef);
+                    strcat(sMessage, szResRef);
+                    strcat(sMessage, " - Ignoring Duplicate");
+                    return 0;
+                }
+                m_paEntries[i].m_dwResID = resID;
+                m_paEntries[i].m_dwResID = (m_paEntries[i].m_dwResID & ~(RESID_SLOT_MASK << RESID_SLOT_SHIFT))
+                                           | (m_nRoutingTag << RESID_SLOT_SHIFT);
+                m_paEntries[i].m_resRef = resRef;
+                m_paEntries[i].m_resType = resType;
 #if !KOTOR1
-    m_paEntries[index].m_sFileName = sourceFile;
+                m_paEntries[i].m_sFileName = sourceFile;
 #endif
-    m_nAddKeyProbes++;
-    return &m_paEntries[index];
+                m_nAddKeyProbes++;
+                bFound = 1;
+            } else {
+                m_nAddKeyProbes++;
+                i++;
+                if (i >= m_nTableSize)
+                    i = 0;
+                bWrapped = (i == nHash);
+            }
+        }
+    } while (bWrapped == 1);
+
+    if (bFound)
+        return &m_paEntries[i];
+
+    return 0;
 }
 
 int CExoKeyTable::LocateBifFile(const CExoString& path)

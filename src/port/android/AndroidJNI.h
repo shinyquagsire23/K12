@@ -36,7 +36,7 @@ enum CloudSynchStatus {
     CloudSynchStatus_NoData = 3,
     CloudSynchStatus_Reported = 4,
 };
-extern CloudSynchStatus g_CloudSynchStatus;
+extern volatile CloudSynchStatus g_CloudSynchStatus;
 
 void CheckFlavor();
 

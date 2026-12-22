@@ -77,6 +77,13 @@ struct CSWReentrantServerStats {
         m_bStallFinished = 0;
     }
 
+    void StartStallEvent(unsigned int nEvent) {
+        m_flag = 1;
+        m_nStallEvent = nEvent;
+        m_bStallFirstFrame = 1;
+        m_errorCode = 0;
+    }
+
     int          m_flag;
     int          m_nStallEvent;
     struct { int m_total; int m_progress; } m_loadBar;

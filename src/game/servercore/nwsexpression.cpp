@@ -152,9 +152,21 @@ void CSWSExpression::ClearAlternate(CSWSExpressionNode* pNode)
 // Returns 1 when the pattern is already compiled, 0 when it compiled, and five negative parse
 // errors: -1000 ')' with no open '(', -1001 unbalanced '(' at the end, -1002 '|' with nothing to its
 // left, -1003 trailing '*', -1004 unknown '*X' class.
+static inline CSWSExpressionNode* ExprGetHead(CSWSExpressionList* p) { return p->m_pHead; }
+static inline CSWSExpressionNode* ExprGetCurrent(CSWSExpressionList* p) { return p->m_pCursor; }
+static inline CSWSExpressionNode* ExprGetTail(CSWSExpressionList* p) { return p->m_pTail; }
+static inline void ExprSetHead(CSWSExpressionList* p, CSWSExpressionNode* n) { p->m_pHead = n; }
+static inline void ExprSetCurrent(CSWSExpressionList* p, CSWSExpressionNode* n) { p->m_pCursor = n; }
+static inline void ExprSetTail(CSWSExpressionList* p, CSWSExpressionNode* n) { p->m_pTail = n; }
+static inline CSWSExpressionNode* ExprGetNext(CSWSExpressionNode* p) { return p->m_pNext; }
+static inline void ExprSetNext(CSWSExpressionNode* p, CSWSExpressionNode* n) { p->m_pNext = n; }
+
 int CSWSExpression::ParseString(CExoString sString)
 {
     int i;
+    char ch;
+    char chNext;
+    char chClass;
     if (m_bCaseSensitive == 0)
         sString = sString.LowerCase();
 
@@ -176,9 +188,7 @@ int CSWSExpression::ParseString(CExoString sString)
     int nDepth = 0;
     int nLength = sString.GetLength();
     for (i = 0; i < nLength; i++) {
-        char chClass;
-        char chNext;
-        char ch = sString[i];
+        ch = sString[i];
         switch (ch) {
         case '(':
             aLists.Add(new CSWSExpressionList);
@@ -188,16 +198,17 @@ int CSWSExpression::ParseString(CExoString sString)
         case ')': {
             if (nDepth < 1)
                 return -1000;
-            if (aLists.m_pArray[nDepth - 1]->m_pHead == NULL) {
-                aLists.m_pArray[nDepth - 1]->m_pHead = aLists.m_pArray[nDepth]->m_pHead;
-                aLists.m_pArray[nDepth - 1]->m_pTail = aLists.m_pArray[nDepth]->m_pTail;
+            if (ExprGetHead(aLists[nDepth - 1]) == NULL) {
+                ExprSetHead(aLists[nDepth - 1], ExprGetHead(aLists[nDepth]));
+                ExprSetTail(aLists[nDepth - 1], ExprGetTail(aLists[nDepth]));
+                ExprSetCurrent(aLists[nDepth - 1], ExprGetTail(aLists[nDepth]));
             } else {
-                aLists.m_pArray[nDepth]->m_pTail->m_pNext = aLists.m_pArray[nDepth - 1]->m_pCursor->m_pNext;
-                if (aLists.m_pArray[nDepth - 1]->m_pCursor == aLists.m_pArray[nDepth - 1]->m_pTail)
-                    aLists.m_pArray[nDepth - 1]->m_pTail = aLists.m_pArray[nDepth]->m_pTail;
-                aLists.m_pArray[nDepth - 1]->m_pCursor->m_pNext = aLists.m_pArray[nDepth]->m_pHead;
+                ExprSetNext(ExprGetTail(aLists[nDepth]), ExprGetNext(ExprGetCurrent(aLists[nDepth - 1])));
+                if (ExprGetCurrent(aLists[nDepth - 1]) == ExprGetTail(aLists[nDepth - 1]))
+                    ExprSetTail(aLists[nDepth - 1], ExprGetTail(aLists[nDepth]));
+                ExprSetNext(ExprGetCurrent(aLists[nDepth - 1]), ExprGetHead(aLists[nDepth]));
+                ExprSetCurrent(aLists[nDepth - 1], ExprGetTail(aLists[nDepth]));
             }
-            aLists.m_pArray[nDepth - 1]->m_pCursor = aLists.m_pArray[nDepth]->m_pTail;
             delete aLists.m_pArray[nDepth];
             aLists.DelIndex(nDepth);
             nDepth--;
@@ -305,150 +316,167 @@ int CSWSExpression::TestString(const CExoString& sString, int bStoreMatches)
         return 0;
 
     CSWSExpressionNode* pNode = m_pList->m_pHead;
-
     CExoArrayList<CSWSExpressionNode*> aPath;
+
     aPath.Add(NewNode(CSWSExpressionNode::NODE_JOIN));
 
-    int nLen = sTest.GetLength();
     int nPos = 0;
-    int nIndex = 0;
+    int nLen = sTest.GetLength();
+    int nTop = 0;
+    int bBacktrack = 0;
 
     while (pNode != NULL) {
         pNode->m_nVisits++;
+
         switch (pNode->m_nType) {
-        case CSWSExpressionNode::NODE_ANY_RUN:
-            // A wildcard swallows one more character each time the walk returns here; at the end
-            // of the subject there is nothing left to give and the match fails.
+        case CSWSExpressionNode::NODE_ACCEPT:
+            bBacktrack = 1;
+            if (nPos == nLen) {
+                if (bStoreMatches != 0) {
+                    for (int j = 0; j < m_aMatchedStrings.m_count; j++) {
+                        if (m_aMatchedStrings[j] != NULL)
+                            delete m_aMatchedStrings[j];
+                    }
+                    m_aMatchedStrings.SetSize(0);
+
+                    int k;
+                    CSWSExpressionNode* pStacked;
+                    int nCount;
+                    int nStart = 0;
+
+                    m_aMatchedStrings.Add(new CExoString(sString));
+
+                    for (k = 1; k < aPath.m_count; k++) {
+                        pStacked = aPath[k];
+                        if (pStacked->m_nType != CSWSExpressionNode::NODE_ALTERNATION) {
+                            nCount = pStacked->m_nPos - nStart;
+                            m_aMatchedStrings.Add(new CExoString(sString.CStr() + nStart, nCount));
+                            nStart = aPath[k]->m_nPos;
+                        }
+                    }
+                }
+
+                delete aPath[0];
+                ClearGraph();
+                return 1;
+            }
+            break;
+
+        case CSWSExpressionNode::NODE_LITERAL: {
             aPath.Add(pNode);
-            if (nPos == nLen && pNode->m_nVisits >= 2) {
-                delete aPath.m_pArray[0];
+            nTop++;
+
+            int nTextLen = pNode->m_sText.GetLength();
+            for (int i = 0; i < nTextLen; i++) {
+                if (sTest[nPos + i] != pNode->m_sText[i]) {
+                    bBacktrack = 1;
+                    break;
+                }
+            }
+            if (bBacktrack)
+                break;
+
+            nPos += nTextLen;
+            pNode->m_nPos = nPos;
+            pNode = pNode->m_pNext;
+            break;
+        }
+
+        case CSWSExpressionNode::NODE_ANY_RUN:
+            aPath.Add(pNode);
+            nTop++;
+
+            if (nPos == nLen && pNode->m_nVisits > 1) {
+                delete aPath[0];
                 ClearGraph();
                 return 0;
             }
             if (pNode->m_nVisits > 1)
                 nPos++;
+            pNode->m_nPos = nPos;
+            pNode = pNode->m_pNext;
             break;
-
-        case CSWSExpressionNode::NODE_LITERAL: {
-            // For a literal run, the whole of m_sText has to be present at nPos.
-            aPath.Add(pNode);
-            int nTextLen =
-                pNode->m_sText.GetLength();
-            int i;
-            for (i = 0; i < nTextLen; i++) {
-                if (sTest[nPos + i] != pNode->m_sText[i]) {
-                    nIndex++;
-                    goto backtrack;
-                }
-            }
-            nPos += nTextLen;
-            break;
-        }
 
         case CSWSExpressionNode::NODE_ALTERNATION:
-            // For an alternation, m_pNext is the first branch, m_pAlternate the second.
             pNode->m_nPos = nPos;
             aPath.Add(pNode);
-            if (pNode->m_nVisits == 2) {
-                nIndex++;
-                pNode = pNode->m_pAlternate;
-                pNode->m_nVisits = 0;
-                continue;
-            }
+            nTop++;
+
             if (pNode->m_nVisits == 1) {
-                nIndex++;
                 pNode = pNode->m_pNext;
-                pNode->m_nVisits = 0;
-                continue;
+                break;
             }
-            aPath.DelIndex(nIndex + 1);
-            goto backtrack;
 
-        case CSWSExpressionNode::NODE_ACCEPT:
-            // The accept state, but only once the whole subject was consumed.
-            if (nPos != nLen)
-                goto backtrack;
-            if (bStoreMatches) {
-                for (int i = 0; i < m_aMatchedStrings.m_count; i++)
-                    delete m_aMatchedStrings.m_pArray[i];
-                m_aMatchedStrings.SetSize(0);
-                // Slot 0 is the whole subject; the rest are the pieces each path node consumed.
-                // Alternation nodes carry no text of their own and contribute no capture.
-                m_aMatchedStrings.Add(new CExoString(sString));
-                int nStart = 0;
-                for (int i = 1; i < aPath.m_count; i++) {
-                    if (aPath.m_pArray[i]->m_nType != CSWSExpressionNode::NODE_ALTERNATION) {
-                        m_aMatchedStrings.Add(new CExoString(sString.CStr() + nStart,
-                                                             aPath.m_pArray[i]->m_nPos - nStart));
-                        nStart = aPath.m_pArray[i]->m_nPos;
-                    }
-                }
+            if (pNode->m_nVisits == 2) {
+                pNode = pNode->m_pAlternate;
+                break;
             }
-            delete aPath.m_pArray[0];
-            ClearGraph();
-            return 1;
 
-        default:
-            // The alternation join sentinel matches nothing.
-            pNode = pNode->m_pNext;
-            pNode->m_nVisits = 0;
-            continue;
+            aPath.DelIndex(nTop);
+            nTop--;
+            bBacktrack = 1;
+            break;
+
         case CSWSExpressionNode::NODE_SPACE:
         case CSWSExpressionNode::NODE_PUNCTUATION:
         case CSWSExpressionNode::NODE_LETTER:
         case CSWSExpressionNode::NODE_DIGIT:
         case CSWSExpressionNode::NODE_ALPHANUMERIC: {
-            // All five character classes share one arm, re-reading m_nType to pick the test.
             if (nPos == nLen) {
-                delete aPath.m_pArray[0];
+                delete aPath[0];
                 ClearGraph();
                 return 0;
             }
+
             aPath.Add(pNode);
+            nTop++;
+
             char ch = sTest[nPos];
+
             if ((pNode->m_nType == CSWSExpressionNode::NODE_LETTER && ch >= 'a' && ch <= 'z') ||
                 (pNode->m_nType == CSWSExpressionNode::NODE_DIGIT && ch >= '0' && ch <= '9') ||
                 (pNode->m_nType == CSWSExpressionNode::NODE_ALPHANUMERIC &&
                  ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'))) ||
                 (pNode->m_nType == CSWSExpressionNode::NODE_SPACE && ch == ' ') ||
                 (pNode->m_nType == CSWSExpressionNode::NODE_PUNCTUATION &&
-                 (ch == '!' || ch == '.' || ch == '?'))) {
+                 (ch == '.' || ch == '?' || ch == '!'))) {
                 nPos++;
+                pNode->m_nPos = nPos;
+                pNode = pNode->m_pNext;
                 break;
             }
-            aPath.DelIndex(nIndex + 1);
-            goto backtrack;
+
+            aPath.DelIndex(nTop);
+            nTop--;
+            bBacktrack = 1;
+            break;
         }
 
+        default:
+            pNode = pNode->m_pNext;
+            break;
         }
 
-        pNode->m_nPos = nPos;
-        nIndex++;
-        pNode = pNode->m_pNext;
-        pNode->m_nVisits = 0;
-        continue;
+        if (bBacktrack == 1) {
+            bBacktrack = 0;
+            do {
+                pNode = aPath[nTop];
+                nPos = pNode->m_nPos;
+                aPath.DelIndex(nTop);
+                nTop--;
 
-    backtrack:
-        // Unwind the path until something can be retried. Literals are dropped outright; anything
-        // else is put back in play with the position it had reached, and its untouched m_nVisits
-        // picks the next alternative.
-        while (1) {
-            pNode = aPath.m_pArray[nIndex];
-            nPos = pNode->m_nPos;
-            aPath.DelIndex(nIndex);
-            if (nIndex <= 0) {
-                delete aPath.m_pArray[0];
-                ClearGraph();
-                return 0;
-            }
-            nIndex--;
-            if (pNode->m_nType != CSWSExpressionNode::NODE_LITERAL)
-                break;
+                if (nTop < 0) {
+                    delete pNode;
+                    ClearGraph();
+                    return 0;
+                }
+            } while (pNode->m_nType == CSWSExpressionNode::NODE_LITERAL);
+        } else {
+            pNode->m_nVisits = 0;
         }
     }
 
-    // Ran off the end of the graph without reaching the accept node.
-    delete aPath.m_pArray[0];
+    delete aPath[0];
     ClearGraph();
     return 1;
 }

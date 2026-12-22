@@ -80,6 +80,8 @@ public:
     virtual CSWSPlayer* AsSWSPlayer();
     // </VTABLE-GEN>
 
+    unsigned int GetPlayerId() { return m_nPlayerId; }
+
     unsigned int m_nPlayerId;
     int          m_nLanguage;
 };

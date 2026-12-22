@@ -49,13 +49,18 @@ void CExoAliasListInternal::Add(const CExoString& alias, const CExoString& path)
 #endif
         sPath = sPath + "\\";
 
-    CExoAlias* pPrev = 0;
+    int bFound = 0;
     CExoAlias* pCur = m_pList;
-    for (; pCur != 0; pCur = pCur->m_pNext)
+    CExoAlias* pPrev = 0;
+    while (!bFound && pCur != 0)
     {
         if (pCur->m_sAlias > sAlias)
-            break;
-        pPrev = pCur;
+            bFound = 1;
+        else
+        {
+            pPrev = pCur;
+            pCur = pCur->m_pNext;
+        }
     }
 
     CExoAlias* pNew = new CExoAlias;
@@ -90,16 +95,19 @@ void CExoAliasListInternal::ChangePath(const CExoString& alias, const CExoString
 #endif
         sPath = sPath + "\\";
 
-    CExoAlias* pCur;
-    for (pCur = m_pList; pCur != 0; pCur = pCur->m_pNext)
+    CExoAlias* pCur = m_pList;
+    int bFound = 0;
+    while ((pCur != 0) & !bFound)
     {
         if (pCur->m_sAlias == sAlias)
-        {
-            pCur->m_sPath = sPath;
-            return;
-        }
+            bFound = 1;
+        else
+            pCur = pCur->m_pNext;
     }
-    Add(sAlias, sPath);
+    if (bFound)
+        pCur->m_sPath = sPath;
+    else if (pCur == 0)
+        Add(sAlias, sPath);
 }
 
 void CExoAliasListInternal::Clear()
@@ -162,11 +170,18 @@ const CExoString& CExoAliasListInternal::GetAliasPath(const CExoString& alias, i
     if (flag == 0)
         flag = alias.GetLength();
 
-    for (pCur = m_pList; pCur != 0; pCur = pCur->m_pNext)
+    int bFound = 0;
+    pCur = m_pList;
+    while (!bFound && pCur != 0)
     {
         if (pCur->m_sAlias.ComparePrefixNoCase(alias, flag) == 1)
-            return pCur->m_sPath;
+            bFound = 1;
+        else
+            pCur = pCur->m_pNext;
     }
+
+    if (bFound)
+        return pCur->m_sPath;
     return m_sNotFound;
 }
 
@@ -345,42 +360,48 @@ int CExoFileInternal::GetSize()
 #endif
 }
 
+#if KOTOR1
+static inline size_t FileRead(void* pData, size_t nSize, size_t nCount, SDL_RWops* pFile)
+{
+    return SDL_RWread(pFile, pData, nSize, nCount);
+}
+#endif
 unsigned int CExoFileInternal::Read(void* pBuffer, unsigned int elemSize, unsigned int count)
 {
-    int nAttempt;
 #if KOTOR1  // K1 reopens and retries a short read, logging to g_sErrorString
-    if (!m_pFile)
-        return 0;
-    int nPos = static_cast<int>(SDL_RWtell(m_pFile));
-    unsigned int nRead = static_cast<unsigned int>(SDL_RWread(m_pFile, pBuffer, elemSize, count) * elemSize);
-    unsigned int nWant = count * elemSize;
-    if (nRead == nWant)
+    if (m_pFile) {
+        int nPos = static_cast<int>(SDL_RWtell(m_pFile));
+        int bRecovered = 0;
+        unsigned int nRead = static_cast<unsigned int>(FileRead(pBuffer, elemSize, count, m_pFile) * elemSize);
+        unsigned int nWant = count * elemSize;
+        int nAttempt = 0;
+        while (nRead != nWant && nAttempt < 10) {
+            bRecovered = 1;
+            g_sErrorString.Format(const_cast<char*>("%sFAILED READ (%s) - ATTEMPT %d - Asked for %d bytes got %d bytes\n"),
+                                  m_path.CStr(), g_sErrorString.CStr(), nAttempt, nWant, nRead);
+            Sleep(500);
+            if (m_pFile) {
+                SDL_RWclose(m_pFile);
+                m_pFile = NULL;
+            } else {
+                g_sErrorString.Format(const_cast<char*>("%sFile handle was null\n"), g_sErrorString.CStr(), nAttempt);
+            }
+            m_pFile = SDL_RWFromFile(m_path.CStr(), m_mode.CStr());
+            if (m_pFile) {
+                SDL_RWseek(m_pFile, nPos, RW_SEEK_SET);
+                nRead = static_cast<unsigned int>(FileRead(pBuffer, elemSize, count, m_pFile) * elemSize);
+            } else {
+                g_sErrorString.Format(const_cast<char*>("%sFile handle failed to reopen\n"), g_sErrorString.CStr(), nAttempt);
+            }
+            ++nAttempt;
+        }
+        if (nRead != nWant)
+            g_sErrorString.Format(const_cast<char*>("%sFile write failed.  Giving up\n"), g_sErrorString.CStr());
+        else if (bRecovered)
+            g_sErrorString.Format(const_cast<char*>("%sFile write recovered.\n"), g_sErrorString.CStr());
         return nRead;
-    for (nAttempt = 0; !(nAttempt >= 10); nAttempt++) {
-        g_sErrorString.Format(const_cast<char*>("%sFAILED READ (%s) - ATTEMPT %d - Asked for %d bytes got %d bytes\n"),
-                              m_path.CStr(), g_sErrorString.CStr(), nAttempt, nWant, nRead);
-        Sleep(500);
-        if (m_pFile) {
-            SDL_RWclose(m_pFile);
-            m_pFile = NULL;
-        } else {
-            g_sErrorString.Format(const_cast<char*>("%sFile handle was null\n"), g_sErrorString.CStr(), nAttempt);
-        }
-        m_pFile = SDL_RWFromFile(m_path.CStr(), m_mode.CStr());
-        if (m_pFile) {
-            SDL_RWseek(m_pFile, nPos, RW_SEEK_SET);
-            nRead = static_cast<unsigned int>(SDL_RWread(m_pFile, pBuffer, elemSize, count) * elemSize);
-        } else {
-            g_sErrorString.Format(const_cast<char*>("%sFile handle failed to reopen\n"), g_sErrorString.CStr(), nAttempt);
-        }
-        if (nRead == nWant)
-            break;
     }
-    if (!(nRead == nWant))
-        g_sErrorString.Format(const_cast<char*>("%sFile write failed.  Giving up\n"), g_sErrorString.CStr());
-    else
-        g_sErrorString.Format(const_cast<char*>("%sFile write recovered.\n"), g_sErrorString.CStr());
-    return nRead;
+    return 0;
 #else
     if (m_pFile) {
         uint64_t nRead = fread(pBuffer, elemSize, count, m_pFile);
@@ -408,19 +429,25 @@ unsigned int CExoFileInternal::Read(CExoString* out, unsigned int count)
     delete[] pBuffer;
     return nRead;
 #else
-    FILE* f = m_pFile;
-    if (f) {
+    if (m_pFile) {
         char* pBuffer = new char[count + 1];
-        unsigned int nRead = static_cast<unsigned int>(fread(pBuffer, 1, count, f));
-        if (nRead == count || (ASL_ferror(m_pFile) == 0 && ASL_feof(m_pFile) == 0)) {
-            pBuffer[nRead] = '\0';
-            *out = pBuffer;
-            operator delete[](pBuffer);
-            return nRead;
+        unsigned int nRead = static_cast<unsigned int>(fread(pBuffer, 1, count, m_pFile));
+        if (nRead != count) {
+            if (ASL_ferror(m_pFile)) {
+                m_path.CStr();
+                clearerr(m_pFile);
+                return 0;
+            }
+            if (ASL_feof(m_pFile)) {
+                m_path.CStr();
+                clearerr(m_pFile);
+                return 0;
+            }
         }
-        // See Read(void*, ...) above.
-        m_path.CStr();
-        clearerr(m_pFile);
+        pBuffer[nRead] = '\0';
+        *out = pBuffer;
+        operator delete[](pBuffer);
+        return nRead;
     }
     return 0;
 #endif
@@ -429,36 +456,40 @@ unsigned int CExoFileInternal::Read(CExoString* out, unsigned int count)
 #if KOTOR1
 unsigned int CExoFileInternal::Write(const void* pBuffer, unsigned int elemSize, unsigned int count)
 {
-    int nAttempt;
-    if (!m_pFile)
-        return 0;
-    int nPos = static_cast<int>(SDL_RWtell(m_pFile));
-    unsigned int nWritten = static_cast<unsigned int>(SDL_RWwrite(m_pFile, pBuffer, elemSize, count) * elemSize);
-    unsigned int nWant = count * elemSize;
-    if (nWritten == nWant)
+    if (m_pFile) {
+        int bRecovered = 0;
+        int nPos = static_cast<int>(SDL_RWtell(m_pFile));
+        unsigned int nWritten = static_cast<unsigned int>(SDL_RWwrite(m_pFile, pBuffer, elemSize, count) * elemSize);
+        unsigned int nWant = count * elemSize;
+        int nAttempt = 0;
+        while (nWritten != nWant && nAttempt < 10) {
+            bRecovered = 1;
+            g_sErrorString.Format(const_cast<char*>("%sFAILED WRITE (%s) - ATTEMPT %d - Tried to write %d bytes at position %d, "
+                                                    "actually wrote %d bytes\n"),
+                                  m_path.CStr(), g_sErrorString.CStr(), nAttempt, nWant, nPos, nWritten);
+            Sleep(500);
+            if (m_pFile) {
+                SDL_RWclose(m_pFile);
+                m_pFile = NULL;
+            } else {
+                g_sErrorString.Format(const_cast<char*>("%sFile handle was null\n"), g_sErrorString.CStr());
+            }
+            m_pFile = SDL_RWFromFile(m_path.CStr(), m_mode.CStr());
+            if (m_pFile) {
+                SDL_RWseek(m_pFile, nPos, RW_SEEK_SET);
+                nWritten = static_cast<unsigned int>(SDL_RWwrite(m_pFile, pBuffer, elemSize, count) * elemSize);
+            } else {
+                g_sErrorString.Format(const_cast<char*>("%sFile handle failed to reopen\n"), g_sErrorString.CStr());
+            }
+            ++nAttempt;
+        }
+        if (nWritten != nWant)
+            g_sErrorString.Format(const_cast<char*>("%sFile write failed.  Giving up\n"), g_sErrorString.CStr());
+        else if (bRecovered)
+            g_sErrorString.Format(const_cast<char*>("%sFile write recovered.\n"), g_sErrorString.CStr());
         return nWritten;
-    for (nAttempt = 0; nAttempt < 10 && nWritten != nWant; nAttempt++) {
-        g_sErrorString.Format(const_cast<char*>("%sFAILED WRITE (%s) - ATTEMPT %d - Tried to write %d bytes at position %d, "
-                                                "actually wrote %d bytes\n"),
-                              m_path.CStr(), g_sErrorString.CStr(), nAttempt, nWant, nPos, nWritten);
-        Sleep(500);
-        if (m_pFile) {
-            SDL_RWclose(m_pFile);
-            m_pFile = NULL;
-        } else {
-            g_sErrorString.Format(const_cast<char*>("%sFile handle was null\n"), g_sErrorString.CStr());
-        }
-        m_pFile = SDL_RWFromFile(m_path.CStr(), m_mode.CStr());
-        if (m_pFile) {
-            SDL_RWseek(m_pFile, nPos, RW_SEEK_SET);
-            nWritten = static_cast<unsigned int>(SDL_RWwrite(m_pFile, pBuffer, elemSize, count) * elemSize);
-        } else {
-            g_sErrorString.Format(const_cast<char*>("%sFile handle failed to reopen\n"), g_sErrorString.CStr());
-        }
     }
-    g_sErrorString.Format(const_cast<char*>(nWritten == nWant ? "%sFile write recovered.\n" : "%sFile write failed.  Giving up\n"),
-                          g_sErrorString.CStr());
-    return nWritten;
+    return 0;
 }
 #else
 unsigned int CExoFileInternal::Write(const char* str)

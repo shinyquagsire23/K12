@@ -84,17 +84,16 @@ namespace {
     void retrieveStoreModes(PixelStorageModes* psm)
     {
         psm->pack_alignment = 1;
-        psm->pack_row_length = 0;
-        psm->pack_skip_rows = 0;
-        psm->pack_skip_pixels = 0;
-        psm->pack_lsb_first = 0;
-        psm->pack_swap_bytes = 0;
-
         psm->unpack_alignment = 1;
+        psm->pack_row_length = 0;
         psm->unpack_row_length = 0;
+        psm->pack_skip_rows = 0;
         psm->unpack_skip_rows = 0;
+        psm->pack_skip_pixels = 0;
         psm->unpack_skip_pixels = 0;
+        psm->pack_lsb_first = 0;
         psm->unpack_lsb_first = 0;
+        psm->pack_swap_bytes = 0;
         psm->unpack_swap_bytes = 0;
     }
 

@@ -90,21 +90,23 @@ int CLYT::LoadLayout(const CExoString& sResRef)
     memcpy(pBuffer, pLYTData, nLYTSize);   // idiom-exempt: runtime byte count, not a sizeof
 
     char* p = pBuffer;
-    static_cast<void>(sscanf(p, "%[^\015\n]", szLine));
-    while (strcmp("beginlayout", szLine) != 0) {
-        p += strlen(szLine) + 2;
+    int bFoundLayout = 0;
+    for (;;) {
         static_cast<void>(sscanf(p, "%[^\015\n]", szLine));
+        if (bFoundLayout)
+            break;
+        if (strcmp("beginlayout", szLine) == 0)
+            bFoundLayout = 1;
+        p += strlen(szLine) + 2;
     }
-    p += strlen(szLine) + 2;
-    static_cast<void>(sscanf(p, "%[^\015\n]", szLine));
 
     static_cast<void>(sscanf(szLine, "%*s%d", &m_nRoomCount));
     p += strlen(szLine) + 2;
 
     if (m_nRoomCount > 0) {
-        char szName[32];
         m_paRoomNames = new CResRef[m_nRoomCount];
         m_paRoomPositions = new Vector[m_nRoomCount];
+        char szName[20];
         for (i = 0; i < m_nRoomCount; i++) {
             static_cast<void>(sscanf(p, "%[^\015\n]", szLine));
             static_cast<void>(sscanf(szLine, "%s%f%f%f", szName, &m_paRoomPositions[i].x,
@@ -115,15 +117,15 @@ int CLYT::LoadLayout(const CExoString& sResRef)
     }
 
     static_cast<void>(sscanf(p, "%[^\015\n]", szLine));
-    if (strcmp("donelayout", szLine) != 0) {
+    if (strcmp(szLine, "donelayout") != 0) {
         static_cast<void>(sscanf(szLine, "%*s%d", &m_nTrackCount));
         p += strlen(szLine) + 2;
 
         if (m_nTrackCount > 0) {
-            char szName[32];
             m_paTrackNames = new CResRef[m_nTrackCount];
             m_paTrackPositions = new Vector[m_nTrackCount];
-            for (int i = 0; i < m_nTrackCount; i++) {
+            char szName[20];
+            for (i = 0; i < m_nTrackCount; i++) {
                 static_cast<void>(sscanf(p, "%[^\015\n]", szLine));
                 static_cast<void>(sscanf(szLine, "%s%f%f%f", szName, &m_paTrackPositions[i].x,
                        &m_paTrackPositions[i].y, &m_paTrackPositions[i].z));
@@ -133,14 +135,14 @@ int CLYT::LoadLayout(const CExoString& sResRef)
         }
 
         static_cast<void>(sscanf(p, "%[^\015\n]", szLine));
-        if (strcmp("donelayout", szLine) != 0) {
+        if (strcmp(szLine, "donelayout") != 0) {
             static_cast<void>(sscanf(szLine, "%*s%d", &m_nObstacleCount));
             p += strlen(szLine) + 2;
 
             if (m_nObstacleCount > 0) {
-                char szName[32];
                 m_paObstacleNames = new CResRef[m_nObstacleCount];
                 m_paObstaclePositions = new Vector[m_nObstacleCount];
+                char szName[20];
                 for (i = 0; i < m_nObstacleCount; i++) {
                     static_cast<void>(sscanf(p, "%[^\015\n]", szLine));
                     static_cast<void>(sscanf(szLine, "%s%f%f%f", szName, &m_paObstaclePositions[i].x,
@@ -151,18 +153,18 @@ int CLYT::LoadLayout(const CExoString& sResRef)
             }
 
             static_cast<void>(sscanf(p, "%[^\015\n]", szLine));
-            if (strcmp("donelayout", szLine) != 0) {
+            if (strcmp(szLine, "donelayout") != 0) {
                 static_cast<void>(sscanf(szLine, "%*s%d", &m_nDoorHookCount));
                 p += strlen(szLine) + 2;
 
                 if (m_nDoorHookCount > 0) {
-                    char szRoomName[32];
-                    char szName[32];
                     m_pasDoorHookRoomNames = new CExoString[m_nDoorHookCount];
                     m_pasDoorHookNames = new CExoString[m_nDoorHookCount];
                     m_paDoorHookPositions = new Vector[m_nDoorHookCount];
                     m_paDoorHookOrientations = new Quaternion[m_nDoorHookCount];
                     m_panDoorHookUniqueTypes = new int[m_nDoorHookCount];
+                    char szRoomName[20];
+                    char szName[20];
                     for (i = 0; i < m_nDoorHookCount; i++) {
                         static_cast<void>(sscanf(p, "%[^\015\n]", szLine));
                         static_cast<void>(sscanf(szLine, "%s%s%d%f%f%f%f%f%f%f", szRoomName, szName,

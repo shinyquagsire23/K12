@@ -26,7 +26,6 @@ CResLTR::~CResLTR()
 }
 
 // Frees the parsed tables innermost-first.
-// EFFECTIVE: the hoisted bigram null tests use the opposite cset/tbz polarity.
 int CResLTR::OnResourceFreed()
 {
     uint64_t j;

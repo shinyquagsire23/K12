@@ -1,6 +1,7 @@
 // CSWSObject's AI slice, holding the action-queue dispatcher and the AIAction* executors it
 // dispatches to, with the action-id classification and queue-building helpers that serve them.
 
+#include <string.h>
 #include "nwsobject.h"
 #include "nwscreature.h"
 #include "appmanager.h"
@@ -87,16 +88,20 @@ extern int quaternionidentityoptimization;
 // Rotate v by q, skipping the matrix build when the rotation is a pure sign flip.
 static inline __attribute__((always_inline)) Vector RotateByQuaternion(const Vector& v, const Quaternion& q)
 {
-    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+    if (quaternionidentityoptimization && (q.w == 1.0f || q.w == -1.0f))
         return v;
-    float x = q.x, y = q.y, z = q.z, w = q.w;
-
-    float xx = x * x, yy = y * y, zz = z * z;
-    float xy = x * y, xz = x * z, yz = y * z;
-    float wx = x * w, wy = y * w, wz = z * w;
-    return Vector(v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy)),
-                  v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx)),
-                  v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy))));
+    float fXX = q.x * q.x;
+    float fYY = q.y * q.y;
+    float fZZ = q.z * q.z;
+    float fXY = q.y * q.x;
+    float fXZ = q.z * q.x;
+    float fWX = q.x * q.w;
+    float fYZ = q.z * q.y;
+    float fWY = q.y * q.w;
+    float fWZ = q.z * q.w;
+    return Vector((1.0f - (fZZ + fYY) * 2.0f) * v.x + ((fXY - fWZ) * 2.0f) * v.y + ((fWY + fXZ) * 2.0f) * v.z,
+                  ((fWZ + fXY) * 2.0f) * v.x + (1.0f - (fZZ + fXX) * 2.0f) * v.y + ((fYZ - fWX) * 2.0f) * v.z,
+                  ((fXZ - fWY) * 2.0f) * v.x + ((fYZ + fWX) * 2.0f) * v.y + (1.0f - (fYY + fXX) * 2.0f) * v.z);
 }
 
 extern int RenderCombat;
@@ -108,6 +113,8 @@ extern int g_bShowIndicator;
 
 void CSWSObject::RunActions(unsigned int nDay, unsigned int nTod, uint64_ll_t nSliceStart) {
     int nResult = ACTION_FAILED;
+    int bDone = 0;
+    int nActionId = 0;
     unsigned char nObjectType = m_objectType;
 
     if (RenderCombat != 0) {
@@ -126,8 +133,8 @@ void CSWSObject::RunActions(unsigned int nDay, unsigned int nTod, uint64_ll_t nS
                 AsSWSCreature();
             AsSWSCreature();
         }
-        CExoLinkedListNode* pPos = m_actionList.m_pInternal->m_pHead;
-        if (pPos != 0) {
+        if (m_actionList.m_pInternal->m_pHead != 0) {
+            CExoLinkedListNode* pPos = m_actionList.m_pInternal->m_pHead;
             sQueue = " ";
             while (pPos != 0) {
                 CExoString sEntry;
@@ -151,30 +158,8 @@ void CSWSObject::RunActions(unsigned int nDay, unsigned int nTod, uint64_ll_t nS
         }
     }
 
-    unsigned int nNowDay;
-    unsigned int nNowTod;
-    int nActionId = 0;
-    do {
-        if (m_actionList.m_pInternal->m_pHead == 0) {
-            // Nothing left to do, so drop every combat/targeting latch back to none.
-            if (AsSWSCreature() != 0) {
-                CSWSCreature* pCreature = AsSWSCreature();
-                if (pCreature->m_attemptedAttackTargetId != OBJECT_INVALID)
-                    pCreature->SetAttemptedAttackTarget(OBJECT_INVALID);
-                if (pCreature->m_oidAttackTarget != OBJECT_INVALID)
-                    pCreature->m_oidAttackTarget = OBJECT_INVALID;
-                if (pCreature->m_oidAttemptedSpellTarget != OBJECT_INVALID)
-                    pCreature->m_oidAttemptedSpellTarget = OBJECT_INVALID;
-                if (pCreature->m_oidSpellTarget != OBJECT_INVALID)
-                    pCreature->m_oidSpellTarget = OBJECT_INVALID;
-                AsSWSCreature()->m_oidAttemptedMovementTarget = OBJECT_INVALID;
-                CPathfindInformation* pPath = AsSWSCreature()->m_pPathfindInfo;
-                pPath->m_oidPathTarget = OBJECT_INVALID;
-                pPath->m_vPathTarget.x = 0.0f;
-                pPath->m_vPathTarget.y = 0.0f;
-                pPath->m_vPathTarget.z = 0.0f;
-            }
-        } else {
+    while (!bDone) {
+        if (m_actionList.m_pInternal->m_pHead != 0) {
             CSWSObjectActionNode* pNode =
                 static_cast<CSWSObjectActionNode*>(m_actionList.RemoveHead());
             if (m_nActionStartDay == 0 && m_nActionStartTod == 0) {
@@ -190,58 +175,43 @@ void CSWSObject::RunActions(unsigned int nDay, unsigned int nTod, uint64_ll_t nS
                 if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
                     nResult = AsSWSCreature()->AIActionMoveToPoint(pNode);
                 break;
-            case AIACTION_CHECK_MOVE_TO_OBJECT:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
-                    nResult = AsSWSCreature()->AIActionCheckMoveToObject(pNode);
-                break;
-            case AIACTION_CHECK_MOVE_AWAY_FROM_OBJECT:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
-                    nResult = AsSWSCreature()->AIActionCheckMoveAwayFromObject(pNode);
-                break;
-            case AIACTION_CHECK_INTER_AREA_PATHFINDING:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
-                    nResult = AsSWSCreature()->AIActionCheckInterAreaPathfinding(pNode);
-                break;
-            case AIACTION_JUMP_TO_POINT:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
-                    nResult = AsSWSCreature()->AIActionJumpToPoint(pNode);
-                break;
-            case AIACTION_PLAY_ANIMATION:
-                nResult = AIActionPlayAnimation(pNode);
-                break;
-            case AIACTION_PICK_UP_ITEM:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
-                    nResult = AsSWSCreature()->AIActionPickUpItem(pNode);
-                break;
-            case AIACTION_EQUIP_ITEM:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
-                    nResult = AsSWSCreature()->AIActionEquipItem(pNode);
-                break;
-            case AIACTION_DROP_ITEM:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
-                    nResult = AsSWSCreature()->AIActionDropItem(pNode);
-                break;
-            case AIACTION_CHECK_MOVE_TO_POINT:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
-                    nResult = AsSWSCreature()->AIActionCheckMoveToPoint(pNode);
-                break;
-            case AIACTION_UNEQUIP_ITEM:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
-                    nResult = AsSWSCreature()->AIActionUnequipItem(pNode);
-                break;
-            // The attack action publishes its victim on the object for the duration of the swing.
-            case AIACTION_PHYSICAL_ATTACKS:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE) {
-                    m_attackTargetId = pNode->m_args.m_attackTargetId;
-                    nResult = AsSWSCreature()->AIActionPhysicalAttacks(pNode);
-                    m_attackTargetId = OBJECT_INVALID;
-                    if (nResult != ACTION_IN_PROGRESS)
-                        g_pAppManager->m_pServerExoApp->GetWorldTimer()->GetWorldTime(&nNowDay,
-                                                                                      &nNowTod);
+            // Party-follow only means anything once there is a player creature; before that the action
+            // reports "still working" so the queue keeps it.
+            case AIACTION_PARTY_FOLLOW_LEADER:
+                if (g_pAppManager->m_pClientExoApp->GetPlayerCreatureId() == OBJECT_INVALID) {
+                    nResult = ACTION_IN_PROGRESS;
+                    break;
                 }
+#if !KOTOR1  // K1 has no probe ahead of the creature test
+                if (AsSWSCreature() != 0)
+                    AsSWSCreature();
+#endif
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE && AsSWSCreature() != 0 &&
+                    AsSWSCreature()->m_bInParty != 0)
+                    nResult = AsSWSCreature()->AIActionPartyFollowLeader(pNode);
                 break;
-            case AIACTION_SPEAK:
-                nResult = AIActionSpeak(pNode);
+#if !KOTOR1
+            // Only a puppet follows an owner.
+            case AIACTION_FOLLOW_OWNER:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE && AsSWSCreature() != 0 &&
+                    AsSWSCreature()->m_isPuppet != 0)
+                    nResult = AsSWSCreature()->AIActionFollowOwner(pNode);
+                break;
+#endif
+            case AIACTION_RANDOM_WALK:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
+                    nResult = AsSWSCreature()->AIActionRandomWalk(pNode);
+                break;
+            case AIACTION_FORCE_FOLLOW_OBJECT:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
+                    nResult = AsSWSCreature()->AIActionForceFollowObject(pNode);
+                break;
+            case AIACTION_CHECK_FORCE_FOLLOW_OBJECT:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
+                    nResult = AsSWSCreature()->AIActionCheckForceFollowObject(pNode);
+                break;
+            case AIACTION_PLAY_SOUND:
+                nResult = AIActionPlaySound(pNode);
                 break;
             // Placeables cast spells too (mines, emitters), through their own executor.
             case AIACTION_CAST_SPELL:
@@ -253,37 +223,144 @@ void CSWSObject::RunActions(unsigned int nDay, unsigned int nTod, uint64_ll_t nS
                     nResult = AsSWSPlaceable()->AIActionCastSpell(pNode);
                 }
                 break;
-            case AIACTION_WAIT_FOR_END_OF_ROUND:
+            case AIACTION_JUMP_TO_POINT:
                 if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
-                    nResult = AsSWSCreature()->AIActionWaitForEndOfRound(pNode);
+                    nResult = AsSWSCreature()->AIActionJumpToPoint(pNode);
+                break;
+            case AIACTION_JUMP_TO_OBJECT:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
+                    nResult = AsSWSCreature()->AIActionJumpToObject(pNode);
+                break;
+            case AIACTION_CHECK_MOVE_TO_OBJECT:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
+                    nResult = AsSWSCreature()->AIActionCheckMoveToObject(pNode);
                 break;
             case AIACTION_CHECK_MOVE_TO_OBJECT_RADIUS:
                 if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
                     nResult = AsSWSCreature()->AIActionCheckMoveToObjectRadius(pNode);
                 break;
-            case AIACTION_CHECK_MOVE_TO_POINT_RADIUS:
+            case AIACTION_ITEM_CAST_SPELL:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE) {
+                    nResult = AsSWSCreature()->AIActionItemCastSpell(pNode);
+                    if (nResult != ACTION_IN_PROGRESS) {
+                        AsSWSCreature()->m_oidAttemptedSpellTarget = OBJECT_INVALID;
+                        AsSWSCreature()->m_oidSpellTarget = OBJECT_INVALID;
+                    }
+                }
+                break;
+            case AIACTION_SET_COMMANDABLE:
+                nResult = AIActionSetCommandable(pNode);
+                break;
+            case AIACTION_CHECK_MOVE_AWAY_FROM_OBJECT:
                 if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
-                    nResult = AsSWSCreature()->AIActionCheckMoveToPointRadius(pNode);
+                    nResult = AsSWSCreature()->AIActionCheckMoveAwayFromObject(pNode);
+                break;
+            case AIACTION_CHECK_MOVE_AWAY_FROM_LOCATION:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
+                    nResult = AsSWSCreature()->AIActionCheckMoveAwayFromLocation(pNode);
+                break;
+            case AIACTION_CHECK_INTER_AREA_PATHFINDING:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
+                    nResult = AsSWSCreature()->AIActionCheckInterAreaPathfinding(pNode);
+                break;
+            case AIACTION_CHANGE_FACING_POINT:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
+                    nResult = AsSWSCreature()->AIActionChangeFacingPoint(pNode);
                 break;
             case AIACTION_CHANGE_FACING_OBJECT:
                 if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
                     nResult = AsSWSCreature()->AIActionChangeFacingObject(pNode);
                 break;
-            case AIACTION_OPEN_DOOR:
-                nResult = AIActionOpenDoor(pNode);
-                break;
-            case AIACTION_CLOSE_DOOR:
-                nResult = AIActionCloseDoor(pNode);
-                break;
             case AIACTION_ORIENT_CAMERA:
                 if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
                     nResult = AsSWSCreature()->AIActionOrientCamera(pNode);
                 break;
-            case AIACTION_PLAY_SOUND:
-                nResult = AIActionPlaySound(pNode);
+            case AIACTION_PLAY_ANIMATION:
+                nResult = AIActionPlayAnimation(pNode);
+                break;
+            case AIACTION_PICK_UP_ITEM:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
+                    nResult = AsSWSCreature()->AIActionPickUpItem(pNode);
+                break;
+            case AIACTION_GIVE_ITEM:
+                nResult = AIActionGiveItem(pNode);
+                break;
+            case AIACTION_TAKE_ITEM:
+                if (nObjectType == GAME_OBJECT_TYPE_PLACEABLE || nObjectType == GAME_OBJECT_TYPE_CREATURE)
+                    nResult = AIActionTakeItem(pNode);
+                break;
+            case AIACTION_EQUIP_ITEM:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
+                    nResult = AsSWSCreature()->AIActionEquipItem(pNode);
+                break;
+            case AIACTION_DROP_ITEM:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
+                    nResult = AsSWSCreature()->AIActionDropItem(pNode);
+                break;
+            case AIACTION_UNEQUIP_ITEM:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
+                    nResult = AsSWSCreature()->AIActionUnequipItem(pNode);
+                break;
+            case AIACTION_CHECK_MOVE_TO_POINT:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
+                    nResult = AsSWSCreature()->AIActionCheckMoveToPoint(pNode);
+                break;
+            case AIACTION_CHECK_MOVE_TO_POINT_RADIUS:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
+                    nResult = AsSWSCreature()->AIActionCheckMoveToPointRadius(pNode);
+                break;
+            case AIACTION_CHECK_MOVE_TO_FOLLOW_RADIUS:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE && AsSWSCreature() != 0 &&
+                    AsSWSCreature()->m_bInParty != 0)
+                    nResult = AsSWSCreature()->AIActionCheckMoveToFollowRadius(pNode);
+                break;
+            // The attack action publishes its victim on the object for the duration of the swing.
+            case AIACTION_PHYSICAL_ATTACKS:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE) {
+                    m_attackTargetId = pNode->m_args.m_attackTargetId;
+                    nResult = AsSWSCreature()->AIActionPhysicalAttacks(pNode);
+                    m_attackTargetId = OBJECT_INVALID;
+                    if (nResult != ACTION_IN_PROGRESS) {
+                        unsigned int nNowDay, nNowTod;
+                        g_pAppManager->m_pServerExoApp->GetWorldTimer()->GetWorldTime(&nNowDay, &nNowTod);
+                    }
+                }
+                break;
+            case AIACTION_COMBAT:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
+                    nResult = AsSWSCreature()->AIActionCombat(pNode);
+                break;
+            case AIACTION_SPEAK_STRREF:
+                nResult = AIActionSpeakStrRef(pNode);
+                break;
+            case AIACTION_SPEAK:
+                nResult = AIActionSpeak(pNode);
+                break;
+            case AIACTION_WAIT_FOR_END_OF_ROUND:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
+                    nResult = AsSWSCreature()->AIActionWaitForEndOfRound(pNode);
+                break;
+            case AIACTION_CLOSE_DOOR:
+                nResult = AIActionCloseDoor(pNode);
+                break;
+            case AIACTION_OPEN_DOOR:
+                nResult = AIActionOpenDoor(pNode);
                 break;
             case AIACTION_DIALOG_OBJECT:
                 nResult = AIActionDialogObject(pNode);
+                break;
+            case AIACTION_PAUSE_DIALOG:
+                nResult = AIActionPauseDialog(pNode);
+                break;
+            case AIACTION_RESUME_DIALOG:
+                nResult = AIActionResumeDialog(pNode);
+                break;
+            case AIACTION_BARK_STRING:
+                nResult = AIActionBarkString(pNode);
+                break;
+            case AIACTION_FLAG_MINE:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
+                    nResult = AsSWSCreature()->AIActionFlagMine(pNode);
                 break;
             case AIACTION_DISARM_MINE:
                 if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
@@ -293,36 +370,16 @@ void CSWSObject::RunActions(unsigned int nDay, unsigned int nTod, uint64_ll_t nS
                 if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
                     nResult = AsSWSCreature()->AIActionRecoverMine(pNode);
                 break;
-            case AIACTION_FLAG_MINE:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
-                    nResult = AsSWSCreature()->AIActionFlagMine(pNode);
-                break;
             case AIACTION_EXAMINE_MINE:
                 if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
                     nResult = AsSWSCreature()->AIActionExamineMine(pNode);
                 break;
-            case AIACTION_SET_MINE:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
-                    nResult = AsSWSCreature()->AIActionSetMine(pNode);
-                break;
             case AIACTION_WAIT:
                 nResult = AIActionWait(pNode);
                 break;
-            case AIACTION_PAUSE_DIALOG:
-                nResult = AIActionPauseDialog(pNode);
-                break;
-            case AIACTION_RESUME_DIALOG:
-                nResult = AIActionResumeDialog(pNode);
-                break;
-            case AIACTION_SPEAK_STRREF:
-                nResult = AIActionSpeakStrRef(pNode);
-                break;
-            case AIACTION_GIVE_ITEM:
-                nResult = AIActionGiveItem(pNode);
-                break;
-            case AIACTION_TAKE_ITEM:
-                if (nObjectType == GAME_OBJECT_TYPE_PLACEABLE || nObjectType == GAME_OBJECT_TYPE_CREATURE)
-                    nResult = AIActionTakeItem(pNode);
+            case AIACTION_SET_MINE:
+                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
+                    nResult = AsSWSCreature()->AIActionSetMine(pNode);
                 break;
             case AIACTION_ENCOUNTER_CREATURE_DESTROY_SELF:
                 if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
@@ -352,34 +409,6 @@ void CSWSObject::RunActions(unsigned int nDay, unsigned int nTod, uint64_ll_t nS
                 if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
                     nResult = AsSWSCreature()->AIActionTaunt(pNode);
                 break;
-            case AIACTION_CHECK_MOVE_AWAY_FROM_LOCATION:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
-                    nResult = AsSWSCreature()->AIActionCheckMoveAwayFromLocation(pNode);
-                break;
-            case AIACTION_RANDOM_WALK:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
-                    nResult = AsSWSCreature()->AIActionRandomWalk(pNode);
-                break;
-            case AIACTION_ITEM_CAST_SPELL:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE) {
-                    nResult = AsSWSCreature()->AIActionItemCastSpell(pNode);
-                    if (nResult != ACTION_IN_PROGRESS) {
-                        AsSWSCreature()->m_oidAttemptedSpellTarget = OBJECT_INVALID;
-                        AsSWSCreature()->m_oidSpellTarget = OBJECT_INVALID;
-                    }
-                }
-                break;
-            case AIACTION_SET_COMMANDABLE:
-                nResult = AIActionSetCommandable(pNode);
-                break;
-            case AIACTION_JUMP_TO_OBJECT:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
-                    nResult = AsSWSCreature()->AIActionJumpToObject(pNode);
-                break;
-            case AIACTION_CHANGE_FACING_POINT:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
-                    nResult = AsSWSCreature()->AIActionChangeFacingPoint(pNode);
-                break;
             case AIACTION_COUNTER_SPELL:
                 if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
                     nResult = AsSWSCreature()->AIActionCounterSpell(pNode);
@@ -400,56 +429,24 @@ void CSWSObject::RunActions(unsigned int nDay, unsigned int nTod, uint64_ll_t nS
                 if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
                     nResult = AsSWSCreature()->AIActionPickPocket(pNode);
                 break;
-            case AIACTION_FORCE_FOLLOW_OBJECT:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
-                    nResult = AsSWSCreature()->AIActionForceFollowObject(pNode);
-                break;
             case AIACTION_HEAL:
                 if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
                     nResult = AsSWSCreature()->AIActionHeal(pNode);
-                break;
-            case AIACTION_CHECK_FORCE_FOLLOW_OBJECT:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
-                    nResult = AsSWSCreature()->AIActionCheckForceFollowObject(pNode);
                 break;
             case AIACTION_AREA_WAIT:
                 if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
                     nResult = AsSWSCreature()->AIActionAreaWait(pNode);
                 break;
-            // Party-follow only means anything once there is a player creature; before that the action
-            // reports "still working" so the queue keeps it.
-            case AIACTION_PARTY_FOLLOW_LEADER:
-                if (g_pAppManager->m_pClientExoApp->GetPlayerCreatureId() == OBJECT_INVALID) {
-                    nResult = ACTION_IN_PROGRESS;
-                    break;
-                }
-#if !KOTOR1  // K1 has no probe ahead of the creature test
-                if (AsSWSCreature() != 0)
-                    AsSWSCreature();
-#endif
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE && AsSWSCreature() != 0 &&
-                    AsSWSCreature()->m_bInParty != 0)
-                    nResult = AsSWSCreature()->AIActionPartyFollowLeader(pNode);
-                break;
-            case AIACTION_BARK_STRING:
-                nResult = AIActionBarkString(pNode);
-                break;
-            case AIACTION_COMBAT:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
-                    nResult = AsSWSCreature()->AIActionCombat(pNode);
-                break;
-            case AIACTION_CHECK_MOVE_TO_FOLLOW_RADIUS:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE && AsSWSCreature() != 0 &&
-                    AsSWSCreature()->m_bInParty != 0)
-                    nResult = AsSWSCreature()->AIActionCheckMoveToFollowRadius(pNode);
-                break;
             case AIACTION_SURRENDER_TO_ENEMIES:
                 if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
                     nResult = AsSWSCreature()->AIActionSurrenderToEnemies(pNode);
                 break;
-#if !KOTOR1  // K1's action ids end at 65
+#if !KOTOR1
             case AIACTION_DOOR_SABER:
                 nResult = AIActionDoorSaber(pNode);
+                break;
+            case AIACTION_SWITCH_WEAPONS:
+                nResult = AIActionSwitchWeapons(pNode);
                 break;
             case AIACTION_STANCE_TOTAL_DEFENSE:
                 if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
@@ -458,15 +455,6 @@ void CSWSObject::RunActions(unsigned int nDay, unsigned int nTod, uint64_ll_t nS
             case AIACTION_STANCE_MEDITATIVE:
                 if (nObjectType == GAME_OBJECT_TYPE_CREATURE)
                     nResult = AsSWSCreature()->AIActionStanceMeditative(pNode);
-                break;
-            // Only a puppet follows an owner.
-            case AIACTION_FOLLOW_OWNER:
-                if (nObjectType == GAME_OBJECT_TYPE_CREATURE && AsSWSCreature() != 0 &&
-                    AsSWSCreature()->m_isPuppet != 0)
-                    nResult = AsSWSCreature()->AIActionFollowOwner(pNode);
-                break;
-            case AIACTION_SWITCH_WEAPONS:
-                nResult = AIActionSwitchWeapons(pNode);
                 break;
 #endif
             }
@@ -492,10 +480,10 @@ void CSWSObject::RunActions(unsigned int nDay, unsigned int nTod, uint64_ll_t nS
             m_nCurrentActionId = AIACTION_NONE;
             m_nLastAIUpdateDay = nDay;
             m_nLastAIUpdateTod = nTod;
-            if (nResult == ACTION_IN_PROGRESS) {
-                m_actionList.AddHead(pNode);
-            } else if (nResult == ACTION_IN_DELAY) {
+            if (nResult == ACTION_IN_DELAY) {
                 m_actionList.AddTail(pNode);
+            } else if (nResult == ACTION_IN_PROGRESS) {
+                m_actionList.AddHead(pNode);
             } else {
                 if (GetLockOrientationToObject() != OBJECT_INVALID && nActionId != AIACTION_PHYSICAL_ATTACKS) {
                     GetLockOrientationToObject();
@@ -505,15 +493,29 @@ void CSWSObject::RunActions(unsigned int nDay, unsigned int nTod, uint64_ll_t nS
                 m_nActionStartDay = 0;
                 m_nActionStartTod = 0;
             }
+        } else if (AsSWSCreature() != 0) {
+            // Nothing left to do, so drop every combat/targeting latch back to none.
+            CSWSCreature* pCreature = AsSWSCreature();
+            if (pCreature->m_attemptedAttackTargetId != OBJECT_INVALID)
+                pCreature->SetAttemptedAttackTarget(OBJECT_INVALID);
+            if (pCreature->m_oidAttackTarget != OBJECT_INVALID)
+                pCreature->m_oidAttackTarget = OBJECT_INVALID;
+            if (pCreature->m_oidAttemptedSpellTarget != OBJECT_INVALID)
+                pCreature->m_oidAttemptedSpellTarget = OBJECT_INVALID;
+            if (pCreature->m_oidSpellTarget != OBJECT_INVALID)
+                pCreature->m_oidSpellTarget = OBJECT_INVALID;
+            AsSWSCreature()->m_oidAttemptedMovementTarget = OBJECT_INVALID;
+            CPathfindInformation* pPath = AsSWSCreature()->m_pPathfindInfo;
+            pPath->m_oidPathTarget = OBJECT_INVALID;
+            pPath->m_vPathTarget = Vector(0.0f, 0.0f, 0.0f);
         }
-        if (nResult == ACTION_IN_PROGRESS)
-            break;
-        if (g_pExoBase->m_pTimers->GetHighResolutionTimer() - nSliceStart >
-                static_cast<unsigned int>(AI_TIME_SLICE))
-            break;
-        if (TerminateAISliceAfterAction(nActionId) != 0)
-            break;
-    } while (m_actionList.m_pInternal->m_pHead != 0);
+        if (nResult == ACTION_IN_PROGRESS ||
+            g_pExoBase->m_pTimers->GetHighResolutionTimer() - nSliceStart > static_cast<unsigned int>(AI_TIME_SLICE) ||
+            TerminateAISliceAfterAction(nActionId) == 1)
+            bDone = 1;
+        if (m_actionList.m_pInternal->m_pHead == 0)
+            bDone = 1;
+    }
 
     // Runaway-queue and runaway-effect-list watchdogs.
     if (m_actionList.m_pInternal->m_nCount > ACTION_LIST_REPORT_LIMIT) {
@@ -521,14 +523,16 @@ void CSWSObject::RunActions(unsigned int nDay, unsigned int nTod, uint64_ll_t nS
         if (m_actionList.m_pInternal->m_nCount > ACTION_LIST_ERASE_LIMIT) {
             ReportOverflow(FEEDBACK_ACTION_LIST_ERASED, m_actionList.m_pInternal->m_nCount, ACTION_LIST_ERASE_LIMIT, 1);
             // Drop everything the object is willing to abandon...
-            while (m_actionList.m_pInternal->m_pHead != 0) {
+            int bClear = 1;
+            while (m_actionList.m_pInternal->m_pHead != 0 && bClear == 1) {
                 CSWSObjectActionNode* pDrop =
                     static_cast<CSWSObjectActionNode*>(m_actionList.RemoveHead());
-                if (ClearAction(pDrop, 1) != 1) {
+                if (ClearAction(pDrop, 1) == 1) {
+                    delete pDrop;
+                } else {
+                    bClear = 0;
                     m_actionList.AddHead(pDrop);
-                    break;
                 }
-                delete pDrop;
             }
             // ...and if that is not enough, drop the rest regardless.
             if (m_actionList.m_pInternal->m_nCount > ACTION_LIST_HARD_LIMIT) {
@@ -1006,8 +1010,9 @@ partyReady:
         // In range (or told not to care), so work out whether the player should be holding this
         // conversation, and if not, hand it over.
         pTarget->AsSWSCreature();
-        CSWSPlayer* pPlayerClientObj = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(
-            g_pAppManager->m_pServerExoApp->GetPlayerCreatureId());
+        CSWSPlayer* pPlayerClientObj;
+        unsigned long long oidPlayerCreature = g_pAppManager->m_pServerExoApp->GetPlayerCreatureId();
+        pPlayerClientObj = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(oidPlayerCreature);
         if (pTarget != 0 && pPlayerClientObj != 0 && GetClientObject() != 0
             && GetClientObject()->AsSWCCreature() != 0
             && static_cast<CSWCCreature*>(GetClientObject()->AsSWCCreature())->m_bInParty != 0
@@ -1074,8 +1079,8 @@ partyReady:
                     if (pOwner->GetDeadTemp() != 0) {
                         CGameEffect* pEffect = new CGameEffect(1);
                         pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_RESURRECTION);
-                        pEffect->m_durationTypeBits = (pEffect->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK)
-                                                      | CGameEffect::DURATION_TYPE_INSTANTANEOUS;
+                        pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_INSTANTANEOUS |
+                                                      (pEffect->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
                         pOwner->ApplyEffect(pEffect, 0, 0);
                         pOwner->m_bRaiseable = 1;
                     }
@@ -1101,8 +1106,8 @@ partyReady:
         CSWSCreature* pTargetCreature = pTarget->AsSWSCreature();
         if (pTargetCreature != 0 && pTargetCreature->m_bInParty != 0) {
             pTargetCreature->m_bRestoreDialogPose = 1;
-            pTargetCreature->m_vDialogStartPosition = pTargetCreature->m_position;
-            pTargetCreature->m_vDialogStartOrientation = pTargetCreature->m_orientation;
+            pTargetCreature->SetDialogStartPosition(pTargetCreature->m_position);
+            pTargetCreature->SetDialogStartOrientation(pTargetCreature->m_orientation);
         }
         }
 #endif
@@ -1133,8 +1138,8 @@ partyReady:
         Vector vSpeakerFacing = pSpeaker->m_orientation;
         if (pSpeaker->m_bInParty != 0) {
             pSpeaker->m_bRestoreDialogPose = 1;
-            pSpeaker->m_vDialogStartPosition = vSpeakerPos;
-            pSpeaker->m_vDialogStartOrientation = vSpeakerFacing;
+            pSpeaker->SetDialogStartPosition(vSpeakerPos);
+            pSpeaker->SetDialogStartOrientation(vSpeakerFacing);
         }
 #endif
         CGameObject* pTargetGO = g_pAppManager->m_pServerExoApp->GetGameObject(oidTarget);
@@ -1155,10 +1160,12 @@ partyReady:
         if (pSpeakerGO->AsSWSCreature() != 0
             && pSpeakerGO->AsSWSCreature()->GetClientCreature() != 0)
             pSpeakerGO->AsSWSCreature()->GetClientCreature()->SetPosition(vMyPos);
+        CGuiInGame* pInGameGui;
         unsigned long long oidPlayerId = g_pAppManager->m_pServerExoApp->GetPlayerCreatureId();
         g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(oidPlayerId);
         g_pAppManager->m_pClientExoApp->ChangeCharacter(-3, 0);
-        g_pAppManager->m_pClientExoApp->GetInGameGui()->m_oidPostDialogCharacterSwitch = oidSpeaker;
+        pInGameGui = g_pAppManager->m_pClientExoApp->GetInGameGui();
+        pInGameGui->m_oidPostDialogCharacterSwitch = oidSpeaker;
         g_pExoInput->SetActive(1);
     }
     }
@@ -1178,8 +1185,9 @@ signalEvent:
     return ACTION_COMPLETE;
 }
 
-// EFFECTIVE (K2 armv7 40): block placement; the out-of-range feedback block sits before the epilogue in the image.
 int CSWSObject::AIActionLockObject(CSWSObjectActionNode* pNode) {
+    int bDidLock = 0;
+    unsigned long long oidTarget;
     CSWSCreature* pCreature;
 #if KOTOR1  // K1: the dying tests are GetDeadTemp() / GetIsPCDying()
     int bDying = 0;
@@ -1212,676 +1220,623 @@ int CSWSObject::AIActionLockObject(CSWSObjectActionNode* pNode) {
 #endif
     if (pCreature != 0)
         AsSWSCreature()->ActivityManager(2);
-    {
-        unsigned long long oidTarget = pNode->m_args.m_aqTargetId;
-        CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(oidTarget);
-        CSWSObject* pTarget = pObject->AsSWSObject();
-        pCreature = AsSWSCreature();
-        if (pTarget == 0) {
-            if (pCreature != 0) {
-                AsSWSCreature()->StopGuiTimingBar();
-                AsSWSCreature()->m_bLockStarted = 0;
-            }
-            return ACTION_FAILED;
-        }
+    oidTarget = pNode->m_args.m_aqTargetId;
+    CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(oidTarget);
+    CSWSObject* pTarget = pObject->AsSWSObject();
+    pCreature = AsSWSCreature();
+    if (pTarget == 0) {
         if (pCreature != 0) {
-            Vector vPos;
-            float fRange;
-            if (AsSWSCreature()->GetIsInUseRange(oidTarget, 0.0f, 0, 0) == 0) {
-                // Out of range, so re-queue ourselves behind a walk. The re-entry goes on first so
-                // it runs last.
-                AsSWSCreature()->GetUseRange(oidTarget, vPos, fRange, 0, 0);
-                AddActionToFront(AIACTION_LOCK_OBJECT, pNode->m_nGroupId,
-                                 ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-                if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR ||
-                    pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-                    AddActionToFront(AIACTION_CHANGE_FACING_OBJECT, pNode->m_nGroupId,
-                                     ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-                } else {
-                    AddActionToFront(AIACTION_CHANGE_FACING_POINT, pNode->m_nGroupId,
-                                     ACTION_PARAM_FLOAT, &vPos.x, ACTION_PARAM_FLOAT, &vPos.y,
-                                     ACTION_PARAM_FLOAT, &vPos.z, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                     0, 0, 0, 0, 0, 0, 0, 0, 0);
-                }
-                AsSWSCreature()->AddMoveToPointActionToFront(
-                    pNode->m_nGroupId, vPos, pTarget->m_cachedAreaId, oidTarget, 1, fRange, 0.0f, 0,
-                    0, 0, 0, 0, 0, Vector{}, 0, 0, 0);
-                return ACTION_COMPLETE;
-            }
-        }
-        if (AsSWSCreature() != 0 && AsSWSCreature()->m_bLockStarted == 0) {
-            // Tick 1: latch, play the animation, run the timing bar.
-            AsSWSCreature()->m_bLockStarted = 1;
-            int nAnim;
-            int nOne = 1;
-            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
-                nAnim = SERVER_ANIMATION_UNLOCK_DOOR;
-            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
-                nAnim = SERVER_ANIMATION_UNLOCK_CONTAINER;
-            float fIn = 1.0f;
-            float fOut = 1.5f;
-            AddActionToFront(AIACTION_LOCK_OBJECT, pNode->m_nGroupId,
-                             ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-            AddActionToFront(AIACTION_PLAY_ANIMATION, pNode->m_nGroupId, ACTION_PARAM_INT, &nAnim,
-                             ACTION_PARAM_FLOAT, &fIn, ACTION_PARAM_FLOAT, &fOut,
-                             ACTION_PARAM_INT, &nOne, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                             0, 0, 0);
-            AsSWSCreature()->StartGuiTimingBar(1500, 8);
-            return ACTION_COMPLETE;
-        }
-        if (AsSWSCreature() != 0 && AsSWSCreature()->EvaluateLock(pTarget, 1) == 1) {
-            // The bar is still running, so come back next tick.
             AsSWSCreature()->StopGuiTimingBar();
             AsSWSCreature()->m_bLockStarted = 0;
+        }
+        return ACTION_FAILED;
+    }
+    if (pCreature != 0) {
+        Vector vPos;
+        float fRange;
+        if (AsSWSCreature()->GetIsInUseRange(oidTarget, 0.0f, 0, 0) == 0) {
+            // Out of range, so re-queue ourselves behind a walk. The re-entry goes on first so
+            // it runs last.
+            AsSWSCreature()->GetUseRange(oidTarget, vPos, fRange, 0, 0);
+            AddActionToFront(AIACTION_LOCK_OBJECT, pNode->m_nGroupId,
+                             ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR ||
+                pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
+                AddActionToFront(AIACTION_CHANGE_FACING_OBJECT, pNode->m_nGroupId,
+                                 ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            } else {
+                AddActionToFront(AIACTION_CHANGE_FACING_POINT, pNode->m_nGroupId,
+                                 ACTION_PARAM_FLOAT, &vPos.x, ACTION_PARAM_FLOAT, &vPos.y,
+                                 ACTION_PARAM_FLOAT, &vPos.z, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            }
+            AsSWSCreature()->AddMoveToPointActionToFront(
+                pNode->m_nGroupId, vPos, pTarget->m_cachedAreaId, oidTarget, 1, fRange, 0.0f, 0,
+                0, 0, 0, 0, 0, Vector{}, 0, 0, 0);
             return ACTION_COMPLETE;
         }
-        if (AsSWSCreature() != 0 && AsSWSCreature()->GetIsInUseRange(oidTarget, 0.0f, 0, 0) == 0)
-            goto complete;
-        {
-            int bDidLock;
-            CScriptEvent* pEvent;
-            if (pTarget->AsSWSDoor() != 0) {
-                if (pTarget->AsSWSDoor()->m_bLocked != 0) {
-                    if (AsSWSCreature() == 0)
-                        goto returnFailed;
+    }
+    if (AsSWSCreature() != 0 && AsSWSCreature()->m_bLockStarted == 0) {
+        // Tick 1: latch, play the animation, run the timing bar.
+        AsSWSCreature()->m_bLockStarted = 1;
+        int nAnim;
+        int nOne = 1;
+        float fIn;
+        float fOut;
+        if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
+            nAnim = SERVER_ANIMATION_UNLOCK_DOOR;
+        else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
+            nAnim = SERVER_ANIMATION_UNLOCK_CONTAINER;
+        fIn = 1.0f;
+        fOut = 1.5f;
+        AddActionToFront(AIACTION_LOCK_OBJECT, pNode->m_nGroupId,
+                         ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        AddActionToFront(AIACTION_PLAY_ANIMATION, pNode->m_nGroupId, ACTION_PARAM_INT, &nAnim,
+                         ACTION_PARAM_FLOAT, &fIn, ACTION_PARAM_FLOAT, &fOut,
+                         ACTION_PARAM_INT, &nOne, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                         0, 0, 0);
+        AsSWSCreature()->StartGuiTimingBar(1500, 8);
+        return ACTION_COMPLETE;
+    }
+    if (AsSWSCreature() != 0 && AsSWSCreature()->EvaluateLock(pTarget, 1) == 1) {
+        // The bar is still running, so come back next tick.
+        AsSWSCreature()->StopGuiTimingBar();
+        AsSWSCreature()->m_bLockStarted = 0;
+        return ACTION_COMPLETE;
+    }
+    if (AsSWSCreature() == 0 || AsSWSCreature()->GetIsInUseRange(oidTarget, 0.0f, 0, 0) != 0) {
+        if (pTarget->AsSWSDoor() != 0) {
+            if (pTarget->AsSWSDoor()->m_bLocked != 0) {
+                if (AsSWSCreature() != 0) {
                     CSWCCMessageData* pData = new CSWCCMessageData();
                     pData->SetObjectID(0, pTarget->m_objectId);
                     AsSWSCreature()->SendFeedbackMessage(FEEDBACK_OBJECT_LOCKED, pData);
-                    goto failedInner;
+                    AsSWSCreature()->StopGuiTimingBar();
+                    AsSWSCreature()->m_bLockStarted = 0;
                 }
-                if (pTarget->AsSWSDoor()->m_bKeyRequired != 0) {
-                    pEvent = new CScriptEvent();
-                    goto keyRequired;
+                return ACTION_FAILED;
+            }
+            if (pTarget->AsSWSDoor()->m_bKeyRequired != 0) {
+                CScriptEvent* pEvent = new CScriptEvent();
+                pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_FAIL_TO_OPEN;
+                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                    0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+                if (AsSWSCreature() != 0) {
+                    AsSWSCreature()->SendFeedbackMessage(FEEDBACK_CANNOT_OPEN_CONVENTIONALLY, 0);
+                    AsSWSCreature()->StopGuiTimingBar();
+                    AsSWSCreature()->m_bLockStarted = 0;
                 }
-                bDidLock = 0;
-                if (pTarget->m_objectId == m_objectId) {
+                return ACTION_FAILED;
+            }
+            if (pTarget->m_objectId == m_objectId) {
+                pTarget->AsSWSDoor()->m_bLocked = 1;
+                bDidLock = 1;
+            }
+        } else if (pTarget->AsSWSPlaceable() != 0) {
+            if (pTarget->AsSWSPlaceable()->m_bLocked != 0) {
+                if (AsSWSCreature() != 0) {
+                    CSWCCMessageData* pData = new CSWCCMessageData();
+                    pData->SetObjectID(0, pTarget->m_objectId);
+                    AsSWSCreature()->SendFeedbackMessage(FEEDBACK_OBJECT_LOCKED, pData);
+                    AsSWSCreature()->StopGuiTimingBar();
+                    AsSWSCreature()->m_bLockStarted = 0;
+                }
+                return ACTION_FAILED;
+            }
+            if (pTarget->AsSWSPlaceable()->m_bKeyRequired != 0) {
+                CScriptEvent* pEvent = new CScriptEvent();
+                pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_FAIL_TO_OPEN;
+                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                    0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+                if (AsSWSCreature() != 0) {
+                    AsSWSCreature()->SendFeedbackMessage(FEEDBACK_CANNOT_OPEN_CONVENTIONALLY, 0);
+                    AsSWSCreature()->StopGuiTimingBar();
+                    AsSWSCreature()->m_bLockStarted = 0;
+                }
+                return ACTION_FAILED;
+            }
+            if (pTarget->m_objectId == m_objectId) {
+                pTarget->AsSWSPlaceable()->m_bLocked = 1;
+                bDidLock = 1;
+            }
+        }
+
+#ifdef K2_FIX_ENGINE_BUGS
+        int nDC = 0;
+        int nSkillRank = 0;
+        int nRoll = 0;
+        int bTake20 = 0;
+#else
+        int nDC;
+        int nSkillRank;
+        int nRoll;
+        int bTake20 = 0;
+#endif
+        if (AsSWSCreature() != 0) {
+            if (AsSWSCreature()->m_bCombatState != 0) {
+                nRoll = rand_wincompatible() % 20 + 1;
+            } else {
+                nRoll = 20;
+                bTake20 = 1;
+            }
+            nSkillRank = AsSWSCreature()->m_pStats->GetSkillRank(SKILL_SECURITY, 0, 0);
+            if (pTarget->AsSWSDoor() != 0) {
+#if KOTOR1
+                nDC = pTarget->AsSWSDoor()->m_closeLockDC;
+                if (nDC == 0)
+                    nDC = 1;
+#else
+                nDC = 1;
+                if (pTarget->AsSWSDoor()->m_closeLockDC != 0)
+                    nDC = pTarget->AsSWSDoor()->m_closeLockDC;
+#endif
+                if (nRoll + nSkillRank >= nDC) {
                     pTarget->AsSWSDoor()->m_bLocked = 1;
                     bDidLock = 1;
                 }
             } else if (pTarget->AsSWSPlaceable() != 0) {
-                if (pTarget->AsSWSPlaceable()->m_bLocked != 0) {
-                    if (AsSWSCreature() == 0)
-                        goto returnFailed;
-                    CSWCCMessageData* pData = new CSWCCMessageData();
-                    pData->SetObjectID(0, pTarget->m_objectId);
-                    AsSWSCreature()->SendFeedbackMessage(FEEDBACK_OBJECT_LOCKED, pData);
-                    goto failedInner;
-                }
-                if (pTarget->AsSWSPlaceable()->m_bKeyRequired != 0) {
-                    pEvent = new CScriptEvent();
-                    goto keyRequired;
-                }
-                bDidLock = 0;
-                if (pTarget->m_objectId == m_objectId) {
+#if KOTOR1
+                nDC = pTarget->AsSWSPlaceable()->m_closeLockDC;
+                if (nDC == 0)
+                    nDC = 1;
+#else
+                nDC = 1;
+                if (pTarget->AsSWSPlaceable()->m_closeLockDC != 0)
+                    nDC = pTarget->AsSWSPlaceable()->m_closeLockDC;
+#endif
+                if (nRoll + nSkillRank >= nDC) {
                     pTarget->AsSWSPlaceable()->m_bLocked = 1;
                     bDidLock = 1;
                 }
-            } else {
-                bDidLock = 0;
             }
-
-            {
-#ifdef K2_FIX_ENGINE_BUGS
-            int nRoll = 0;
-            int nSkillRank = 0;
-            int bTake20 = 0;
-            int nDC = 0;
-#else
-            int nRoll;
-            int nSkillRank;
-            int bTake20 = 0;
-            int nDC;  // deliberately uninitialized
-#endif
-            if (AsSWSCreature() != 0) {
-                if (AsSWSCreature()->m_bCombatState != 0) {
-                    nRoll = rand_wincompatible() % 20 + 1;
-                } else {
-                    nRoll = 20;
-                    bTake20 = 1;
-                }
-                nSkillRank = AsSWSCreature()->m_pStats->GetSkillRank(SKILL_SECURITY, 0, 0);
-                if (pTarget->AsSWSDoor() != 0) {
-#if KOTOR1
-                    // K1: the DC byte is read once
-                    nDC = pTarget->AsSWSDoor()->m_closeLockDC;
-                    if (nDC == 0)
-                        nDC = 1;
-#else
-                    nDC = 1;
-                    if (pTarget->AsSWSDoor()->m_closeLockDC != 0)
-                        nDC = pTarget->AsSWSDoor()->m_closeLockDC;
-#endif
-                    if (nRoll + nSkillRank >= nDC) {
-                        pTarget->AsSWSDoor()->m_bLocked = 1;
-                        bDidLock = 1;
-                    }
-                } else if (pTarget->AsSWSPlaceable() != 0) {
-#if KOTOR1
-                    // K1: the DC byte is read once
-                    nDC = pTarget->AsSWSPlaceable()->m_closeLockDC;
-                    if (nDC == 0)
-                        nDC = 1;
-#else
-                    nDC = 1;
-                    if (pTarget->AsSWSPlaceable()->m_closeLockDC != 0)
-                        nDC = pTarget->AsSWSPlaceable()->m_closeLockDC;
-#endif
-                    if (nRoll + nSkillRank >= nDC) {
-                        pTarget->AsSWSPlaceable()->m_bLocked = 1;
-                        bDidLock = 1;
-                    }
-                }
-            }
-            if (bDidLock) {
-                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                    0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_LOCK_OBJECT, 0);
-                CScriptEvent* pLockEvent = new CScriptEvent();
-                pLockEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_LOCKED;
-                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                    0, 0, m_objectId, pTarget->m_objectId, CServerAIMaster::EVENT_SIGNAL_EVENT,
-                    pLockEvent);
-            }
-            if (AsSWSCreature() != 0) {
-                CSWCCMessageData* pData = new CSWCCMessageData();
-                pData->SetObjectID(0, m_objectId);
-                pData->SetInteger(0, STRREF_SECURITY);
-                pData->SetInteger(1, nRoll);
-                pData->SetInteger(2, nSkillRank);
-                pData->SetInteger(3, nDC);
-                pData->SetInteger(4, bTake20);
-                pData->SetInteger(5, nRoll + nSkillRank >= nDC ? 1 : (bTake20 != 0 ? 3 : 0));
-                pData->SetInteger(6, STRREF_SECURITY);
-                AsSWSCreature()->BroadcastSkillData(pData);
-            }
-            }
-            goto complete;
-
-        keyRequired:
-            // A key-only lock cannot be worked with the Security skill at all: signal the script hook
-            // and refuse.
-            pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_FAIL_TO_OPEN;
+        }
+        if (bDidLock) {
             g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
-            if (AsSWSCreature() == 0)
-                goto returnFailed;
-            AsSWSCreature()->SendFeedbackMessage(FEEDBACK_CANNOT_OPEN_CONVENTIONALLY, 0);
-            AsSWSCreature()->StopGuiTimingBar();
-            AsSWSCreature()->m_bLockStarted = 0;
-            return ACTION_FAILED;
+                0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_LOCK_OBJECT, 0);
+            CScriptEvent* pLockEvent = new CScriptEvent();
+            pLockEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_LOCKED;
+            g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                0, 0, m_objectId, pTarget->m_objectId, CServerAIMaster::EVENT_SIGNAL_EVENT,
+                pLockEvent);
+        }
+        if (AsSWSCreature() != 0) {
+            CSWCCMessageData* pData = new CSWCCMessageData();
+            pData->SetObjectID(0, m_objectId);
+            pData->SetInteger(0, STRREF_SECURITY);
+            pData->SetInteger(1, nRoll);
+            pData->SetInteger(2, nSkillRank);
+            pData->SetInteger(3, nDC);
+            pData->SetInteger(4, bTake20);
+            if (nRoll + nSkillRank >= nDC)
+                pData->SetInteger(5, 1);
+            else if (bTake20)
+                pData->SetInteger(5, 3);
+            else
+                pData->SetInteger(5, 0);
+            pData->SetInteger(6, STRREF_SECURITY);
+            AsSWSCreature()->BroadcastSkillData(pData);
         }
     }
-complete:
     if (AsSWSCreature() != 0) {
         AsSWSCreature()->StopGuiTimingBar();
         AsSWSCreature()->m_bLockStarted = 0;
     }
     return ACTION_COMPLETE;
-failedInner:
-    AsSWSCreature()->StopGuiTimingBar();
-    AsSWSCreature()->m_bLockStarted = 0;
-returnFailed:
-    return ACTION_FAILED;
 }
 
 int CSWSObject::AIActionUnlockObject(CSWSObjectActionNode* pNode) {
-    CSWSCreature* pCreature;
-#if KOTOR1  // K1: the dying tests are GetDeadTemp() / GetIsPCDying()
+    unsigned long long oidTarget;
+    unsigned long long oidItem;
+    int bDidUnlock = 0;
+    int bTake20 = 0;
     int bDying = 0;
     if (AsSWSCreature() != 0)
         bDying = AsSWSCreature()->GetDeadTemp();
     if (GetDead() == 1 || GetIsPCDying() == 1 || bDying == 1) {
-        pCreature = AsSWSCreature();
-        if (pCreature != 0) {
+        if (AsSWSCreature() != 0) {
             AsSWSCreature()->StopGuiTimingBar();
             AsSWSCreature()->m_bUnlockStarted = 0;
             AsSWSCreature()->m_bActionApproachDone = 0;
         }
         return ACTION_FAILED;
     }
-    pCreature = AsSWSCreature();
-#else
-    int bDying = 0;
-    if (AsSWSCreature() != 0) {
-        pCreature = AsSWSCreature();
-        bDying = pCreature->GetDeadTemp();
-    }
-    int bDead = GetDead();
-    pCreature = AsSWSCreature();
-    if (bDying == 1 || bDead == 1) {
-        if (pCreature != 0) {
-            AsSWSCreature()->StopGuiTimingBar();
-            AsSWSCreature()->m_bUnlockStarted = 0;
-            AsSWSCreature()->m_bActionApproachDone = 0;
-        }
-        return ACTION_FAILED;
-    }
-#endif
-    if (pCreature != 0)
+    if (AsSWSCreature() != 0)
         AsSWSCreature()->ActivityManager(2);
-    {
-        unsigned long long oidTarget = pNode->m_args.m_aqTargetId;
-        unsigned long long oidItem = pNode->m_args.m_unlockItemId;
-        int nProperty = pNode->m_args.m_unlockItemPropertyIndex;
-        CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(oidTarget);
-        if (pObject == 0) {
-            pCreature = AsSWSCreature();
-            if (pCreature != 0) {
-                AsSWSCreature()->StopGuiTimingBar();
-                AsSWSCreature()->m_bUnlockStarted = 0;
-                AsSWSCreature()->m_bActionApproachDone = 0;
-            }
-            return ACTION_FAILED;
+    oidTarget = pNode->m_args.m_aqTargetId;
+    oidItem = pNode->m_args.m_unlockItemId;
+    int nProperty = pNode->m_args.m_unlockItemPropertyIndex;
+    CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(oidTarget);
+    if (pObject == 0) {
+        if (AsSWSCreature() != 0) {
+            AsSWSCreature()->StopGuiTimingBar();
+            AsSWSCreature()->m_bUnlockStarted = 0;
+            AsSWSCreature()->m_bActionApproachDone = 0;
         }
-        CSWSObject* pTarget = pObject->AsSWSObject();
-        pCreature = AsSWSCreature();
-        if (pTarget == 0) {
-            if (pCreature != 0) {
-                AsSWSCreature()->StopGuiTimingBar();
-                AsSWSCreature()->m_bUnlockStarted = 0;
-                AsSWSCreature()->m_bActionApproachDone = 0;
-            }
-            return ACTION_FAILED;
+        return ACTION_FAILED;
+    }
+    CSWSObject* pTarget = pObject->AsSWSObject();
+    if (pTarget == 0) {
+        if (AsSWSCreature() != 0) {
+            AsSWSCreature()->StopGuiTimingBar();
+            AsSWSCreature()->m_bUnlockStarted = 0;
+            AsSWSCreature()->m_bActionApproachDone = 0;
         }
-        if (pCreature != 0) {
-            Vector vPos;
-            float fRange;
-            int bInRange = AsSWSCreature()->GetIsInUseRange(oidTarget, 0.0f, 0, 0);
-            pCreature = AsSWSCreature();
-            if (bInRange == 0) {
-                // Out of range, so re-queue behind a walk, as the twin does.
-                pCreature->GetUseRange(oidTarget, vPos, fRange, 0, 0);
-                AddActionToFront(AIACTION_UNLOCK_OBJECT, pNode->m_nGroupId,
-                                 ACTION_PARAM_OBJECT, &oidTarget, ACTION_PARAM_OBJECT, &oidItem, 0,
-                                 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-                if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR ||
-                    pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-                    AddActionToFront(AIACTION_CHANGE_FACING_OBJECT, pNode->m_nGroupId,
-                                     ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-                } else {
-                    AddActionToFront(AIACTION_CHANGE_FACING_POINT, pNode->m_nGroupId,
-                                     ACTION_PARAM_FLOAT, &vPos.x, ACTION_PARAM_FLOAT, &vPos.y,
-                                     ACTION_PARAM_FLOAT, &vPos.z, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                     0, 0, 0, 0, 0, 0, 0, 0, 0);
-                }
-                AsSWSCreature()->AddMoveToPointActionToFront(
-                    pNode->m_nGroupId, vPos, pTarget->m_cachedAreaId, oidTarget, 1, fRange, 0.0f, 0,
-                    0, 0, 0, 0, 0, Vector{}, 0, 0, 0);
-                return ACTION_COMPLETE;
-            }
-            // In range on the first tick, re-queue the same pair of actions without a walk, and
-            // roll a one-in-five chance of a voice line.
-            if (pCreature->m_bActionApproachDone == 0) {
-                AsSWSCreature()->m_bActionApproachDone = 1;
-                AsSWSCreature()->GetUseRange(oidTarget, vPos, fRange, 0, 0);
-                AddActionToFront(AIACTION_UNLOCK_OBJECT, pNode->m_nGroupId,
-                                 ACTION_PARAM_OBJECT, &oidTarget, ACTION_PARAM_OBJECT, &oidItem, 0,
-                                 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-                if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR ||
-                    pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
-                    AddActionToFront(AIACTION_CHANGE_FACING_OBJECT, pNode->m_nGroupId,
-                                     ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-                } else {
-                    AddActionToFront(AIACTION_CHANGE_FACING_POINT, pNode->m_nGroupId,
-                                     ACTION_PARAM_FLOAT, &vPos.x, ACTION_PARAM_FLOAT, &vPos.y,
-                                     ACTION_PARAM_FLOAT, &vPos.z, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                     0, 0, 0, 0, 0, 0, 0, 0, 0);
-                }
-#if KOTOR1  // K1: the announcement always plays
-                AsSWSCreature()->BroadcastVoiceChat(CSWSCreature::VOICE_CHAT_UNLOCK_START);
-#else
-                if (rand_wincompatible() % 100 <= 19)
-                    AsSWSCreature()->BroadcastVoiceChat(CSWSCreature::VOICE_CHAT_UNLOCK_START);
-#endif
-                return ACTION_COMPLETE;
-            }
-        }
-        if (AsSWSCreature() != 0 && AsSWSCreature()->m_bUnlockStarted == 0) {
-            // Tick 2: latch, face the lock, play the animation, run the timing bar.
-            AsSWSCreature()->m_bUnlockStarted = 1;
-            SetLockOrientationToObject(oidTarget);
-            // The placeable arm below redundantly repeats this same value.
-            int nAnim = SERVER_ANIMATION_UNLOCK_CONTAINER;
-            int nOne = 1;
-            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
-                nAnim = SERVER_ANIMATION_UNLOCK_DOOR;
-            else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
-                nAnim = SERVER_ANIMATION_UNLOCK_CONTAINER;
-            float fIn = 1.0f;
-            float fOut = 1.5f;
+        return ACTION_FAILED;
+    }
+    if (AsSWSCreature() != 0) {
+        Vector vPos;
+        float fRange;
+        if (AsSWSCreature()->GetIsInUseRange(oidTarget, 0.0f, 0, 0) == 0) {
+            // Out of range, so re-queue behind a walk, as the twin does.
+            AsSWSCreature()->GetUseRange(oidTarget, vPos, fRange, 0, 0);
             AddActionToFront(AIACTION_UNLOCK_OBJECT, pNode->m_nGroupId,
-                             ACTION_PARAM_OBJECT, &oidTarget, ACTION_PARAM_OBJECT, &oidItem, 0, 0,
-                             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-            AddActionToFront(AIACTION_PLAY_ANIMATION, pNode->m_nGroupId, ACTION_PARAM_INT, &nAnim,
-                             ACTION_PARAM_FLOAT, &fIn, ACTION_PARAM_FLOAT, &fOut,
-                             ACTION_PARAM_INT, &nOne, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                             0, 0, 0);
-            AsSWSCreature()->StartGuiTimingBar(1500, 7);
+                             ACTION_PARAM_OBJECT, &oidTarget, ACTION_PARAM_OBJECT, &oidItem, 0,
+                             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR ||
+                pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
+                AddActionToFront(AIACTION_CHANGE_FACING_OBJECT, pNode->m_nGroupId,
+                                 ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            } else {
+                AddActionToFront(AIACTION_CHANGE_FACING_POINT, pNode->m_nGroupId,
+                                 ACTION_PARAM_FLOAT, &vPos.x, ACTION_PARAM_FLOAT, &vPos.y,
+                                 ACTION_PARAM_FLOAT, &vPos.z, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            }
+            AsSWSCreature()->AddMoveToPointActionToFront(
+                pNode->m_nGroupId, vPos, pTarget->m_cachedAreaId, oidTarget, 1, fRange, 0.0f, 0,
+                0, 0, 0, 0, 0, Vector{}, 0, 0, 0);
             return ACTION_COMPLETE;
         }
-        {
-            CSWSDoor* pDoor = pTarget->AsSWSDoor();
-            CSWSPlaceable* pPlaceable = pTarget->AsSWSPlaceable();
-            CScriptEvent* pEvent;
-            CSWCCMessageData* pKeyData;
-            int bDidUnlock;
-            if (pDoor != 0 && pDoor->m_bTrapFlag != 0 && AsSWSCreature() != 0) {
-                if (pDoor->GetReputation(m_objectId, 0) <= CFactionManager::REPUTATION_FRIENDLY_ABOVE &&
-                    pDoor->m_nFaction != static_cast<unsigned int>(AsSWSCreature()->m_pStats->m_factionId)) {
-                    pEvent = new CScriptEvent();
-                    goto trapRefused;
-                }
-            } else if (pPlaceable != 0 && pPlaceable->m_bTrapFlag != 0 && AsSWSCreature() != 0) {
-                if (pPlaceable->GetReputation(m_objectId, 0) <= CFactionManager::REPUTATION_FRIENDLY_ABOVE &&
-                    pPlaceable->m_nFaction != static_cast<unsigned int>(AsSWSCreature()->m_pStats->m_factionId)) {
-                    pEvent = new CScriptEvent();
-                    goto trapRefused;
-                }
-            }
-            // Nothing is left to pick (EvaluateLock reports the lock is already open), so just use
-            // it.
-            if (AsSWSCreature() != 0 && AsSWSCreature()->EvaluateLock(pTarget, 0) == 1) {
-                if (pDoor != 0) {
-                    pDoor->OpenDoor(m_objectId);
-                } else if (pPlaceable != 0) {
-                    unsigned long long oidOpen = pPlaceable->m_objectId;
-                    AddActionToFront(AIACTION_USE_OBJECT, pNode->m_nGroupId,
-                                     ACTION_PARAM_OBJECT, &oidOpen, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-                }
-                goto completeInner;
-            }
-            if (AsSWSCreature() != 0 &&
-                AsSWSCreature()->GetIsInUseRange(oidTarget, 0.0f, 0, 0) == 0)
-                goto complete;
-            if (pDoor != 0) {
-                if (pDoor->m_bLocked == 0) {
-                    if (AsSWSCreature() == 0)
-                        goto returnFailed;
-                    AsSWSCreature()->SendFeedbackMessage(FEEDBACK_OBJECT_NOT_LOCKED, 0);
-                    goto failedInner;
-                }
-                if (pDoor->m_bKeyRequired != 0) {
-                    pEvent = new CScriptEvent();
-                    goto keyRequiredDoor;
-                }
-                bDidUnlock = 0;
-                if (pTarget->m_objectId == m_objectId) {
-                    pDoor->m_bLocked = 0;
-                    pDoor->OpenDoor(m_objectId);
-                    bDidUnlock = 1;
-                }
-            } else if (pPlaceable != 0) {
-                if (pPlaceable->m_bLocked == 0) {
-                    if (AsSWSCreature() == 0)
-                        goto returnFailed;
-                    AsSWSCreature()->SendFeedbackMessage(FEEDBACK_OBJECT_NOT_LOCKED, 0);
-                    goto failedInner;
-                }
-                if (pPlaceable->m_bKeyRequired != 0) {
-                    pEvent = new CScriptEvent();
-                    goto keyRequiredPlaceable;
-                }
-                bDidUnlock = 0;
-                if (pTarget->m_objectId == m_objectId) {
-                    pPlaceable->m_bLocked = 0;
-                    bDidUnlock = 1;
-                }
+        // In range on the first tick, re-queue the same pair of actions without a walk, and
+        // roll a one-in-five chance of a voice line.
+        if (AsSWSCreature()->m_bActionApproachDone == 0) {
+            AsSWSCreature()->m_bActionApproachDone = 1;
+            AsSWSCreature()->GetUseRange(oidTarget, vPos, fRange, 0, 0);
+            AddActionToFront(AIACTION_UNLOCK_OBJECT, pNode->m_nGroupId,
+                             ACTION_PARAM_OBJECT, &oidTarget, ACTION_PARAM_OBJECT, &oidItem, 0,
+                             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR ||
+                pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE) {
+                AddActionToFront(AIACTION_CHANGE_FACING_OBJECT, pNode->m_nGroupId,
+                                 ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
             } else {
-                bDidUnlock = 0;
+                AddActionToFront(AIACTION_CHANGE_FACING_POINT, pNode->m_nGroupId,
+                                 ACTION_PARAM_FLOAT, &vPos.x, ACTION_PARAM_FLOAT, &vPos.y,
+                                 ACTION_PARAM_FLOAT, &vPos.z, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                 0, 0, 0, 0, 0, 0, 0, 0, 0);
             }
+#if !KOTOR1  // K1: the announcement always plays
+            if (rand_wincompatible() % 100 < 20)
+#endif
+                AsSWSCreature()->BroadcastVoiceChat(CSWSCreature::VOICE_CHAT_UNLOCK_START);
+            return ACTION_COMPLETE;
+        }
+    }
+    if (AsSWSCreature() != 0 && AsSWSCreature()->m_bUnlockStarted == 0) {
+        // Tick 2: latch, face the lock, play the animation, run the timing bar.
+        AsSWSCreature()->m_bUnlockStarted = 1;
+        SetLockOrientationToObject(oidTarget);
+        // The placeable arm below redundantly repeats this same value.
+        int nAnim = SERVER_ANIMATION_UNLOCK_CONTAINER;
+        int nOne = 1;
+        float fIn;
+        float fOut;
+        if (pObject->m_objectType == CGameObject::OBJECT_TYPE_DOOR)
+            nAnim = SERVER_ANIMATION_UNLOCK_DOOR;
+        else if (pObject->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
+            nAnim = SERVER_ANIMATION_UNLOCK_CONTAINER;
+        fIn = 1.0f;
+        fOut = 1.5f;
+        AddActionToFront(AIACTION_UNLOCK_OBJECT, pNode->m_nGroupId,
+                         ACTION_PARAM_OBJECT, &oidTarget, ACTION_PARAM_OBJECT, &oidItem, 0, 0,
+                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        AddActionToFront(AIACTION_PLAY_ANIMATION, pNode->m_nGroupId, ACTION_PARAM_INT, &nAnim,
+                         ACTION_PARAM_FLOAT, &fIn, ACTION_PARAM_FLOAT, &fOut,
+                         ACTION_PARAM_INT, &nOne, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                         0, 0, 0);
+        AsSWSCreature()->StartGuiTimingBar(1500, 7);
+        return ACTION_COMPLETE;
+    }
+    CSWSDoor* pDoor = pTarget->AsSWSDoor();
+    CSWSPlaceable* pPlaceable = pTarget->AsSWSPlaceable();
+    // A trapped lock on a target that is not friendly springs the trap; the timing bar was
+    // never started, so only the latches are cleared.
+    if (pDoor != 0 && pDoor->m_bTrapFlag != 0 && AsSWSCreature() != 0) {
+        if (pDoor->GetReputation(m_objectId, 0) <= CFactionManager::REPUTATION_FRIENDLY_ABOVE &&
+            pDoor->m_nFaction != static_cast<unsigned int>(AsSWSCreature()->m_pStats->m_factionId)) {
+            CScriptEvent* pEvent = new CScriptEvent();
+            pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_MINE_TRIGGERED;
+            g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+            AsSWSCreature()->m_bUnlockStarted = 0;
+            AsSWSCreature()->m_bActionApproachDone = 0;
+            return ACTION_FAILED;
+        }
+    } else if (pPlaceable != 0 && pPlaceable->m_bTrapFlag != 0 && AsSWSCreature() != 0 &&
+               pPlaceable->GetReputation(m_objectId, 0) <= CFactionManager::REPUTATION_FRIENDLY_ABOVE) {
+        if (pPlaceable->m_nFaction != static_cast<unsigned int>(AsSWSCreature()->m_pStats->m_factionId)) {
+            CScriptEvent* pEvent = new CScriptEvent();
+            pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_MINE_TRIGGERED;
+            g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+            AsSWSCreature()->m_bUnlockStarted = 0;
+            AsSWSCreature()->m_bActionApproachDone = 0;
+            return ACTION_FAILED;
+        }
+    }
+    // Nothing is left to pick (EvaluateLock reports the lock is already open), so just use
+    // it.
+    if (AsSWSCreature() != 0 && AsSWSCreature()->EvaluateLock(pTarget, 0) == 1) {
+        if (pDoor != 0) {
+            pDoor->OpenDoor(m_objectId);
+        } else if (pPlaceable != 0) {
+            unsigned long long oidOpen = pPlaceable->m_objectId;
+            AddActionToFront(AIACTION_USE_OBJECT, pNode->m_nGroupId,
+                             ACTION_PARAM_OBJECT, &oidOpen, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        }
+        AsSWSCreature()->StopGuiTimingBar();
+        AsSWSCreature()->m_bUnlockStarted = 0;
+        AsSWSCreature()->m_bActionApproachDone = 0;
+        return ACTION_COMPLETE;
+    }
+    if (AsSWSCreature() == 0 || AsSWSCreature()->GetIsInUseRange(oidTarget, 0.0f, 0, 0) != 0) {
+        if (pDoor != 0) {
+            if (pDoor->m_bLocked == 0) {
+                if (AsSWSCreature() != 0) {
+                    AsSWSCreature()->SendFeedbackMessage(FEEDBACK_OBJECT_NOT_LOCKED, 0);
+                    AsSWSCreature()->StopGuiTimingBar();
+                    AsSWSCreature()->m_bUnlockStarted = 0;
+                    AsSWSCreature()->m_bActionApproachDone = 0;
+                }
+                return ACTION_FAILED;
+            }
+            if (pDoor->m_bKeyRequired != 0) {
+                CScriptEvent* pEvent = new CScriptEvent();
+                pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_FAIL_TO_OPEN;
+                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                    0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+                if (AsSWSCreature() != 0) {
+                    AsSWSCreature()->SendFeedbackMessage(FEEDBACK_CANNOT_OPEN_CONVENTIONALLY, 0);
+                    AsSWSCreature()->StopGuiTimingBar();
+                    AsSWSCreature()->m_bUnlockStarted = 0;
+                    AsSWSCreature()->m_bActionApproachDone = 0;
+                }
+                if (AsSWSCreature() != 0) {
+                    CSWCCMessageData* pData = new CSWCCMessageData();
+                    pData->SetObjectID(0, m_objectId);
+                    pData->SetObjectID(1, oidTarget);
+                    pData->SetInteger(0, STRREF_SECURITY);
+                    pData->SetInteger(1, 0);
+                    pData->SetInteger(2, 0);
+                    pData->SetInteger(3, 0);
+                    pData->SetInteger(4, 0);
+                    pData->SetInteger(5, 5);
+                    pData->SetInteger(6, STRREF_SECURITY);
+                    AsSWSCreature()->BroadcastSkillData(pData);
+                    AsSWSCreature()->BroadcastVoiceChat(CSWSCreature::VOICE_CHAT_UNLOCK_FAILED);
+                }
+                return ACTION_FAILED;
+            }
+            if (pTarget->m_objectId == m_objectId) {
+                pDoor->m_bLocked = 0;
+                pDoor->OpenDoor(m_objectId);
+                bDidUnlock = 1;
+            }
+        } else if (pPlaceable != 0) {
+            if (pPlaceable->m_bLocked == 0) {
+                if (AsSWSCreature() != 0) {
+                    AsSWSCreature()->SendFeedbackMessage(FEEDBACK_OBJECT_NOT_LOCKED, 0);
+                    AsSWSCreature()->StopGuiTimingBar();
+                    AsSWSCreature()->m_bUnlockStarted = 0;
+                    AsSWSCreature()->m_bActionApproachDone = 0;
+                }
+                return ACTION_FAILED;
+            }
+            if (pPlaceable->m_bKeyRequired != 0) {
+                CScriptEvent* pEvent = new CScriptEvent();
+                pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_FAIL_TO_OPEN;
+                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                    0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+                if (AsSWSCreature() != 0) {
+                    AsSWSCreature()->SendFeedbackMessage(FEEDBACK_CANNOT_OPEN_CONVENTIONALLY, 0);
+                    AsSWSCreature()->StopGuiTimingBar();
+                    AsSWSCreature()->m_bUnlockStarted = 0;
+                    AsSWSCreature()->m_bActionApproachDone = 0;
+                }
+                if (AsSWSCreature() != 0) {
+                    CSWCCMessageData* pData = new CSWCCMessageData();
+                    pData->SetObjectID(0, m_objectId);
+                    pData->SetObjectID(1, oidTarget);
+                    pData->SetInteger(0, STRREF_SECURITY);
+                    pData->SetInteger(1, 0);
+                    pData->SetInteger(2, 0);
+                    pData->SetInteger(3, 0);
+                    pData->SetInteger(4, 0);
+                    pData->SetInteger(5, 5);
+                    pData->SetInteger(6, STRREF_SECURITY);
+                    AsSWSCreature()->BroadcastSkillData(pData);
+                    AsSWSCreature()->BroadcastVoiceChat(CSWSCreature::VOICE_CHAT_UNLOCK_FAILED);
+                }
+                return ACTION_FAILED;
+            }
+            if (pTarget->m_objectId == m_objectId) {
+                pPlaceable->m_bLocked = 0;
+                bDidUnlock = 1;
+            }
+        }
 
-            {
 #ifdef K2_FIX_ENGINE_BUGS
-            int nRoll = 0;
-            int nSkill = 0;
-            int nDC = 0;
-            int bTake20 = 0;
-            CSWSItem* pItem = 0;
+        int nRoll = 0;
+        int nSkill = 0;
+        int nDC = 0;
+        CSWSItem* pItem = 0;
 #else
-            int nRoll;
-            int nSkill;
-            int nDC;
-            int bTake20 = 0;
-            CSWSItem* pItem;
+#if KOTOR1  // the two images add nSkill and nRoll in opposite orders
+        int nSkill;
+        int nRoll;
+#else
+        int nRoll;
+        int nSkill;
 #endif
-            if (AsSWSCreature() != 0) {
-                if (AsSWSCreature()->m_bCombatState != 0) {
-                    nRoll = rand_wincompatible() % 20 + 1;
-                } else {
-                    nRoll = 20;
-                    bTake20 = 1;
-                }
-                int nSkillRank = AsSWSCreature()->m_pStats->GetSkillRank(SKILL_SECURITY, 0, 0);
-                int nBonus = 0;
-                pItem = g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(oidItem);
-                if (pItem != 0) {
-                    CSWItemProperty* pProp = pItem->GetActiveProperty(nProperty);
-                    if (pProp != 0 &&
-                        (pProp->m_nUpgradeType == CSWItemProperty::UPGRADE_TYPE_NONE ||
-                         (pItem->m_nUpgrades & (1 << pProp->m_nUpgradeType)) != 0))
-                        nBonus = pProp->m_costTableValue;
-                }
-                nSkill = nBonus + nSkillRank;
-                if (pTarget->AsSWSDoor() != 0) {
+        int nDC;
+        CSWSItem* pItem;
+#endif
+        if (AsSWSCreature() != 0) {
+            if (AsSWSCreature()->m_bCombatState != 0) {
+                nRoll = rand_wincompatible() % 20 + 1;
+            } else {
+                nRoll = 20;
+                bTake20 = 1;
+            }
+            nSkill = AsSWSCreature()->m_pStats->GetSkillRank(SKILL_SECURITY, 0, 0);
+            int nBonus = 0;
+            pItem = g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(oidItem);
+            if (pItem != 0) {
+                CSWItemProperty* pProp = pItem->GetActiveProperty(nProperty);
+                if (pProp != 0 &&
+                    (pProp->m_nUpgradeType == CSWItemProperty::UPGRADE_TYPE_NONE ||
+                     (pItem->m_nUpgrades & (1 << pProp->m_nUpgradeType)) != 0))
+                    nBonus = pProp->m_costTableValue;
+            }
+            nSkill += nBonus;
+            if (pTarget->AsSWSDoor() != 0) {
 #if KOTOR1  // K1: the raw OpenLockDC byte, read once
-                    nDC = static_cast<unsigned char>(pTarget->AsSWSDoor()->GetOpenLockDC());
-                    if (nDC == 0)
-                        nDC = 1;
-#else
+                nDC = pTarget->AsSWSDoor()->GetOpenLockDC();
+                if (nDC == 0)
                     nDC = 1;
-                    if (static_cast<unsigned char>(pTarget->AsSWSDoor()->GetOpenLockDC()) != 0)
-                        nDC = static_cast<unsigned char>(pTarget->AsSWSDoor()->GetOpenLockDC());
-#endif
-                    if (nSkill + nRoll >= nDC) {
-                        pTarget->AsSWSDoor()->m_bLocked = 0;
-                        pTarget->AsSWSDoor()->OpenDoor(m_objectId);
-                        goto unlocked;
-                    }
-                } else if (pTarget->AsSWSPlaceable() != 0) {
-#if KOTOR1
-                    nDC = static_cast<unsigned char>(pTarget->AsSWSPlaceable()->GetOpenLockDC());
-                    if (nDC == 0)
-                        nDC = 1;
 #else
-                    nDC = 1;
-                    if (static_cast<unsigned char>(pTarget->AsSWSPlaceable()->GetOpenLockDC()) != 0)
-                        nDC = static_cast<unsigned char>(pTarget->AsSWSPlaceable()->GetOpenLockDC());
+                nDC = pTarget->AsSWSDoor()->GetOpenLockDC() < 1 ? 1 : pTarget->AsSWSDoor()->GetOpenLockDC();
 #endif
-                    if (nSkill + nRoll >= nDC) {
-                        pTarget->AsSWSPlaceable()->m_bLocked = 0;
-                        // A picked container only auto-opens for the party leader.
-                        if (AsSWSCreature()->m_pStats->m_bIsPC != 0 ||
-                            g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsLeader(
-                                m_objectId) != 0) {
-                            unsigned long long oidOpen = pTarget->m_objectId;
-                            AddActionToFront(AIACTION_USE_OBJECT, pNode->m_nGroupId,
-                                             ACTION_PARAM_OBJECT, &oidOpen, 0, 0, 0, 0, 0, 0, 0, 0,
-                                             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-                        }
-                        goto unlocked;
+                if (nRoll + nSkill >= nDC) {
+                    pTarget->AsSWSDoor()->m_bLocked = 0;
+                    pTarget->AsSWSDoor()->OpenDoor(m_objectId);
+                    bDidUnlock = 1;
+                }
+            } else if (pTarget->AsSWSPlaceable() != 0) {
+#if KOTOR1  // K1: the raw OpenLockDC byte, read once
+                nDC = pTarget->AsSWSPlaceable()->GetOpenLockDC();
+                if (nDC == 0)
+                    nDC = 1;
+#else
+                nDC = pTarget->AsSWSPlaceable()->GetOpenLockDC() < 1 ? 1 : pTarget->AsSWSPlaceable()->GetOpenLockDC();
+#endif
+                if (nRoll + nSkill >= nDC) {
+                    pTarget->AsSWSPlaceable()->m_bLocked = 0;
+                    // A picked container only auto-opens for the party leader.
+                    if (AsSWSCreature()->m_pStats->m_bIsPC != 0 ||
+                        g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsLeader(m_objectId) != 0) {
+                        unsigned long long oidOpen = pTarget->m_objectId;
+                        AddActionToFront(AIACTION_USE_OBJECT, pNode->m_nGroupId,
+                                         ACTION_PARAM_OBJECT, &oidOpen, 0, 0, 0, 0, 0, 0, 0, 0,
+                                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
                     }
+                    bDidUnlock = 1;
                 }
             }
-            if (bDidUnlock == 0)
-                goto rollFailed;
-        unlocked:
+        }
+        if (bDidUnlock != 0) {
             g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
                 0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_UNLOCK_OBJECT, 0);
 #if KOTOR1  // K1: no "opened" script event, the success line always plays, no party XP
             if (AsSWSCreature() != 0)
                 AsSWSCreature()->BroadcastVoiceChat(CSWSCreature::VOICE_CHAT_UNLOCK_SUCCESS);
 #else
-            {
-                CScriptEvent* pOpened = new CScriptEvent();
-                pOpened->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_UNLOCKED;
-                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                    0, 0, m_objectId, pTarget->m_objectId, CServerAIMaster::EVENT_SIGNAL_EVENT,
-                    pOpened);
-            }
-            if (AsSWSCreature() != 0 && rand_wincompatible() % 100 <= 19)
+            CScriptEvent* pOpened = new CScriptEvent();
+            pOpened->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_UNLOCKED;
+            g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                0, 0, m_objectId, pTarget->m_objectId, CServerAIMaster::EVENT_SIGNAL_EVENT,
+                pOpened);
+            if (AsSWSCreature() != 0 && rand_wincompatible() % 100 < 20)
                 AsSWSCreature()->BroadcastVoiceChat(CSWSCreature::VOICE_CHAT_UNLOCK_SUCCESS);
             if (AsSWSCreature() != 0 && AsSWSCreature()->m_bInParty != 0) {
                 CSWSCreature* pPlayer = g_pAppManager->m_pServerExoApp->GetPlayerCreature();
-                int nThreshold = pPlayer->m_pStats->GetLevel(0) + 20;
-                int nLevel = pPlayer->m_pStats->GetLevel(0);
-                int nXP = (nDC < nThreshold ? 5 : 10) * nLevel;
+                int nXP;
+                if (nDC < pPlayer->m_pStats->GetLevel(0) + 20)
+                    nXP = 5 * pPlayer->m_pStats->GetLevel(0);
+                else
+                    nXP = 10 * pPlayer->m_pStats->GetLevel(0);
                 g_pAppManager->m_pServerExoApp->GetPartyTable()->DistributeExperience(nXP, 1);
             }
 #endif
-            goto broadcast;
-        rollFailed:
+        } else {
             if (AsSWSCreature() != 0)
                 AsSWSCreature()->BroadcastVoiceChat(CSWSCreature::VOICE_CHAT_UNLOCK_FAILED);
 #if !KOTOR1  // K1 signals no failure script event
-            {
-                // AddEventAbsoluteTime here, AddEventDeltaTime everywhere else in this action.
-                CScriptEvent* pFailed = new CScriptEvent();
-                pFailed->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_FAIL_TO_OPEN;
-                pFailed->SetInteger(0, 1);
-                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventAbsoluteTime(
-                    0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pFailed);
-            }
+            // AddEventAbsoluteTime here, AddEventDeltaTime everywhere else in this action.
+            CScriptEvent* pFailed = new CScriptEvent();
+            pFailed->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_FAIL_TO_OPEN;
+            pFailed->SetInteger(0, 1);
+            g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventAbsoluteTime(
+                0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pFailed);
 #endif
-        broadcast:
-            if (AsSWSCreature() != 0) {
-                CSWCCMessageData* pData = new CSWCCMessageData();
-                pData->SetObjectID(0, m_objectId);
-                pData->SetObjectID(1, oidTarget);
-                pData->SetInteger(0, STRREF_SECURITY);
-                pData->SetInteger(1, nRoll);
-                pData->SetInteger(2, nSkill);
-                pData->SetInteger(3, nDC);
-                pData->SetInteger(4, bTake20);
-                // A lock DC of 60 or more is the "impossible" band: a take-20 failure reports 5 instead
-                // of 3, and a success reports no result code at all.
+        }
+        if (AsSWSCreature() != 0) {
+            CSWCCMessageData* pData = new CSWCCMessageData();
+            pData->SetObjectID(0, m_objectId);
+            pData->SetObjectID(1, oidTarget);
+            pData->SetInteger(0, STRREF_SECURITY);
+            pData->SetInteger(1, nRoll);
+            pData->SetInteger(2, nSkill);
+            pData->SetInteger(3, nDC);
+            pData->SetInteger(4, bTake20);
+            // A lock DC of 60 or more is the "impossible" band: a take-20 failure reports 5 instead
+            // of 3, and in K2 a success reports no result code at all.
 #if KOTOR1  // K1: a success always reports 1 (no impossible-lock band on success)
-                int nResult = 1;
-                if (nSkill + nRoll < nDC) {
-                    if (bTake20 == 0)
-                        nResult = 0;
-                    else
-                        nResult = nDC > LOCK_DC_POSSIBLE_MAX ? 5 : 3;
-                }
-                pData->SetInteger(5, nResult);
+            if (nRoll + nSkill >= nDC)
+                pData->SetInteger(5, 1);
+            else if (bTake20 != 0) {
+                if (nDC > LOCK_DC_POSSIBLE_MAX)
+                    pData->SetInteger(5, 5);
+                else
+                    pData->SetInteger(5, 3);
+            } else
+                pData->SetInteger(5, 0);
 #else
-                if (nRoll + nSkill >= nDC && nDC <= LOCK_DC_POSSIBLE_MAX)
-                    pData->SetInteger(5, 1);
-                else if (bTake20 != 0 && nRoll + nSkill < nDC)
-                    pData->SetInteger(5, nDC > LOCK_DC_POSSIBLE_MAX ? 5 : 3);
-                else if (nRoll + nSkill < nDC)
-                    pData->SetInteger(5, 0);
+            if (nRoll + nSkill >= nDC && nDC <= LOCK_DC_POSSIBLE_MAX)
+                pData->SetInteger(5, 1);
+            else if (bTake20 != 0 && nRoll + nSkill < nDC) {
+                if (nDC > LOCK_DC_POSSIBLE_MAX)
+                    pData->SetInteger(5, 5);
+                else
+                    pData->SetInteger(5, 3);
+            } else if (nRoll + nSkill < nDC)
+                pData->SetInteger(5, 0);
 #endif
-                pData->SetInteger(6, STRREF_SECURITY);
-                AsSWSCreature()->BroadcastSkillData(pData);
-                // Spend the spike, taking one unit off the stack or destroying it if that was the
-                // last.
-                if (pItem != 0 &&
-                    AsSWSCreature()->GetItemRepository(1)->GetItemInRepository(pItem, 1) != 0) {
-                    if (pItem->m_stackCount >= 2) {
-                        pItem->m_stackCount = pItem->m_stackCount - 1;
-                    } else if (AsSWSCreature()->RemoveItem(pItem, 1, 1, 0) != 0) {
-                        CSWSPlayer* pOwner =
-                            g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(m_objectId);
-                        if (pOwner != 0)
-                            g_pAppManager->m_pServerExoApp->GetSWSMessage()
-                                ->SendServerPlayerItemUpdate_DestroyItem(pOwner, pItem->m_objectId);
-                        g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                            0, 0, m_objectId, pItem->m_objectId,
-                            CServerAIMaster::EVENT_DESTROY_OBJECT, 0);
-                    }
+            pData->SetInteger(6, STRREF_SECURITY);
+            AsSWSCreature()->BroadcastSkillData(pData);
+            // Spend the spike, taking one unit off the stack or destroying it if that was the
+            // last.
+            if (pItem != 0 &&
+                AsSWSCreature()->GetItemRepository(1)->GetItemInRepository(pItem, 1) != 0) {
+                if (pItem->m_stackCount > 1) {
+                    pItem->m_stackCount = pItem->m_stackCount - 1;
+                } else if (AsSWSCreature()->RemoveItem(pItem, 1, 1, 0) != 0) {
+                    CSWSPlayer* pOwner =
+                        g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(m_objectId);
+                    if (pOwner != 0)
+                        g_pAppManager->m_pServerExoApp->GetSWSMessage()
+                            ->SendServerPlayerItemUpdate_DestroyItem(pOwner, pItem->m_objectId);
+                    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                        0, 0, m_objectId, pItem->m_objectId,
+                        CServerAIMaster::EVENT_DESTROY_OBJECT, 0);
                 }
             }
-            goto complete;
-            }
-
-            if (AsSWSCreature() == 0)
-                goto returnFailed;
-            AsSWSCreature()->SendFeedbackMessage(FEEDBACK_OBJECT_NOT_LOCKED, 0);
-            goto failedInner;
-
-        keyRequiredDoor:
-            pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_FAIL_TO_OPEN;
-            g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
-            if (AsSWSCreature() != 0) {
-                AsSWSCreature()->SendFeedbackMessage(FEEDBACK_CANNOT_OPEN_CONVENTIONALLY, 0);
-                AsSWSCreature()->StopGuiTimingBar();
-                AsSWSCreature()->m_bUnlockStarted = 0;
-                AsSWSCreature()->m_bActionApproachDone = 0;
-            }
-            if (AsSWSCreature() == 0)
-                goto returnFailed;
-            pKeyData = new CSWCCMessageData();
-            pKeyData->SetObjectID(0, m_objectId);
-            pKeyData->SetObjectID(1, oidTarget);
-            pKeyData->SetInteger(0, STRREF_SECURITY);
-            pKeyData->SetInteger(1, 0);
-            pKeyData->SetInteger(2, 0);
-            pKeyData->SetInteger(3, 0);
-            pKeyData->SetInteger(4, 0);
-            pKeyData->SetInteger(5, 5);
-            pKeyData->SetInteger(6, STRREF_SECURITY);
-            AsSWSCreature()->BroadcastSkillData(pKeyData);
-            AsSWSCreature()->BroadcastVoiceChat(CSWSCreature::VOICE_CHAT_UNLOCK_FAILED);
-            goto returnFailed;
-        keyRequiredPlaceable:
-            pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_FAIL_TO_OPEN;
-            g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
-            if (AsSWSCreature() != 0) {
-                AsSWSCreature()->SendFeedbackMessage(FEEDBACK_CANNOT_OPEN_CONVENTIONALLY, 0);
-                AsSWSCreature()->StopGuiTimingBar();
-                AsSWSCreature()->m_bUnlockStarted = 0;
-                AsSWSCreature()->m_bActionApproachDone = 0;
-            }
-            if (AsSWSCreature() == 0)
-                goto returnFailed;
-            pKeyData = new CSWCCMessageData();
-            pKeyData->SetObjectID(0, m_objectId);
-            pKeyData->SetObjectID(1, oidTarget);
-            pKeyData->SetInteger(0, STRREF_SECURITY);
-            pKeyData->SetInteger(1, 0);
-            pKeyData->SetInteger(2, 0);
-            pKeyData->SetInteger(3, 0);
-            pKeyData->SetInteger(4, 0);
-            pKeyData->SetInteger(5, 5);
-            pKeyData->SetInteger(6, STRREF_SECURITY);
-            AsSWSCreature()->BroadcastSkillData(pKeyData);
-            AsSWSCreature()->BroadcastVoiceChat(CSWSCreature::VOICE_CHAT_UNLOCK_FAILED);
-            goto returnFailed;
-
-        trapRefused:
-            pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_MINE_TRIGGERED;
-            g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
-            goto clearLatches;
         }
     }
-complete:
-    if (AsSWSCreature() == 0)
-        goto returnComplete;
-completeInner:
-    AsSWSCreature()->StopGuiTimingBar();
-    AsSWSCreature()->m_bUnlockStarted = 0;
-    AsSWSCreature()->m_bActionApproachDone = 0;
-returnComplete:
+    if (AsSWSCreature() != 0) {
+        AsSWSCreature()->StopGuiTimingBar();
+        AsSWSCreature()->m_bUnlockStarted = 0;
+        AsSWSCreature()->m_bActionApproachDone = 0;
+    }
     return ACTION_COMPLETE;
-failedInner:
-    AsSWSCreature()->StopGuiTimingBar();
-    // The trap-refusal path enters below StopGuiTimingBar; it refuses before the bar was started.
-clearLatches:
-    AsSWSCreature()->m_bUnlockStarted = 0;
-    AsSWSCreature()->m_bActionApproachDone = 0;
-returnFailed:
-    return ACTION_FAILED;
 }
 
-// EFFECTIVE (K2 armv7): the orig loads and stores the four action arguments one by one; ours clusters them into ldm / strd.
 int CSWSObject::AIActionGiveItem(CSWSObjectActionNode* pNode) {
     unsigned long long oidItem;
     unsigned long long oidTarget;
@@ -2062,9 +2017,12 @@ int CSWSObject::AIActionPlayAnimation(CSWSObjectActionNode* pNode) {
     int nAnimation = pNode->m_args.m_animationId;
     float fSpeed = pNode->m_args.m_fAnimSpeed;
     float fDuration = pNode->m_args.m_fAnimDuration;
-    int nMode = pNode->m_args.m_nAnimMode;
-    int bSoundPlayed = pNode->m_args.m_bAnimSoundPlayed;
-    unsigned int nSoundDelay = pNode->m_args.m_nAnimSoundDelayMS;
+    unsigned int nSoundDelay;
+    int nMode;
+    int bSoundPlayed;
+    memcpy(&nMode, &pNode->m_args.m_nAnimMode, sizeof(nMode));
+    memcpy(&bSoundPlayed, &pNode->m_args.m_bAnimSoundPlayed, sizeof(bSoundPlayed));
+    memcpy(&nSoundDelay, &pNode->m_args.m_nAnimSoundDelayMS, sizeof(nSoundDelay));
 
     unsigned int nDay, nTod;
     g_pAppManager->m_pServerExoApp->GetWorldTimer()->GetWorldTime(&nDay, &nTod);
@@ -2072,7 +2030,7 @@ int CSWSObject::AIActionPlayAnimation(CSWSObjectActionNode* pNode) {
         m_nAnimationStartDay = nDay;
         m_nAnimationStartTod = nTod;
         nMode = 0;
-        pNode->m_args.m_nAnimMode = nMode;
+        memcpy(&pNode->m_args.m_nAnimMode, &nMode, sizeof(nMode));
         if (m_objectId == g_pAppManager->m_pServerExoApp->GetPlayerCreatureId()) {
             switch (nAnimation) {
             case SERVER_ANIMATION_UNLOCK_DOOR:
@@ -2095,10 +2053,10 @@ int CSWSObject::AIActionPlayAnimation(CSWSObjectActionNode* pNode) {
 #endif
             default:
                 bSoundPlayed = 1;
-                pNode->m_args.m_bAnimSoundPlayed = bSoundPlayed;
+                memcpy(&pNode->m_args.m_bAnimSoundPlayed, &bSoundPlayed, sizeof(bSoundPlayed));
                 break;
             }
-            pNode->m_args.m_nAnimSoundDelayMS = nSoundDelay;
+            memcpy(&pNode->m_args.m_nAnimSoundDelayMS, &nSoundDelay, sizeof(nSoundDelay));
         }
     }
     unsigned int nElapsedDay, nElapsedTod;
@@ -2139,7 +2097,7 @@ int CSWSObject::AIActionPlayAnimation(CSWSObjectActionNode* pNode) {
 
     if (bSoundPlayed == 0 && nSoundDelay <= nElapsedTod) {
         bSoundPlayed = 1;
-        pNode->m_args.m_bAnimSoundPlayed = bSoundPlayed;
+        memcpy(&pNode->m_args.m_bAnimSoundPlayed, &bSoundPlayed, sizeof(bSoundPlayed));
         CExoString sSound;
         int bHasSound = 1;
         switch (nAnimation) {
@@ -2202,29 +2160,26 @@ int CSWSObject::AIActionUseObject(CSWSObjectActionNode* pNode) {
     if (AsSWSCreature() != 0 && AsSWSCreature()->m_bInParty != 0 &&
         g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nGlobalDialogState != 0)
         return ACTION_FAILED;
-    {
-        oidTarget = pNode->m_args.m_aqTargetId;
-        CGameObject* pObject;
-        if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(oidTarget, &pObject) !=
-            CGameObjectArray::SUCCESS)
-            return ACTION_FAILED;
-        CSWSObject* pTarget = pObject->AsSWSObject();
-        // The target's own "can it still be used" preamble, the same three steps as ours above.
+    oidTarget = pNode->m_args.m_aqTargetId;
+    CGameObject* pObject;
+    if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(oidTarget, &pObject) !=
+        CGameObjectArray::SUCCESS)
+        return ACTION_FAILED;
+    CSWSObject* pTarget = pObject->AsSWSObject();
+    // The target's own "can it still be used" preamble, the same three steps as ours above.
 #if KOTOR1
-        int bTargetDying = 0;
-        if (pTarget->AsSWSCreature() != 0)
-            bTargetDying = pTarget->AsSWSCreature()->GetDeadTemp();
-        if (pTarget->GetDead() == 1 || pTarget->GetIsPCDying() == 1 || bTargetDying == 1)
-            return ACTION_FAILED;
+    int bTargetDying = 0;
+    if (pTarget->AsSWSCreature() != 0)
+        bTargetDying = pTarget->AsSWSCreature()->GetDeadTemp();
+    if (!(pTarget->GetDead() == 1 || pTarget->GetIsPCDying() == 1 || bTargetDying == 1)) {
 #else
-        int bTargetDying = 0;
-        if (pTarget->AsSWSCreature() != 0) {
-            CSWSCreature* pTargetCreature = pTarget->AsSWSCreature();
-            bTargetDying = pTargetCreature->GetDeadTemp();
-        }
-        int bTargetDead = pTarget->GetDead();
-        if (bTargetDying == 1 || bTargetDead == 1)
-            return ACTION_FAILED;
+    int bTargetDying = 0;
+    if (pTarget->AsSWSCreature() != 0) {
+        CSWSCreature* pTargetCreature = pTarget->AsSWSCreature();
+        bTargetDying = pTargetCreature->GetDeadTemp();
+    }
+    int bTargetDead = pTarget->GetDead();
+    if (!(bTargetDying == 1 || bTargetDead == 1)) {
 #endif
         if (pTarget->GetArea() != 0 && AsSWSCreature() != 0) {
             CSWSCreature* pCreature = AsSWSCreature();
@@ -2421,164 +2376,144 @@ int CSWSObject::AIActionUseObject(CSWSObjectActionNode* pNode) {
                 }
             }
         }
+        return ACTION_COMPLETE;
     }
-    return ACTION_COMPLETE;
+    return ACTION_FAILED;
 }
 
 #if !KOTOR1  // K2-only (no K1 counterpart)
 int CSWSObject::AIActionDoorSaber(CSWSObjectActionNode* pNode) {
-    unsigned long long oidTarget;
-    CSWSCreature* pCreature;
     int bDying = 0;
-    if (AsSWSCreature() != 0) {
-        CSWSCreature* pSelf = AsSWSCreature();
-        bDying = pSelf->GetDeadTemp();
+    if (AsSWSCreature() != 0)
+        bDying = AsSWSCreature()->GetDeadTemp();
+    if (GetDead() || GetIsPCDying() || bDying) {
+        if (AsSWSCreature() != 0) {
+            AsSWSCreature()->StopGuiTimingBar();
+            AsSWSCreature()->m_bDoorSaberStarted = 0;
+            AsSWSCreature()->m_bActionApproachDone = 0;
+        }
+        return ACTION_FAILED;
     }
-    // Plain truthiness here, not the unlock twin's `bDead == 1`.
-    int bDead = GetDead();
-    if (bDying || bDead) {
-        pCreature = AsSWSCreature();
-        goto failed;
-    }
-    pCreature = AsSWSCreature();
-    if (pCreature != 0)
+    if (AsSWSCreature() != 0)
         AsSWSCreature()->ActivityManager(2);
-    {
-        oidTarget = pNode->m_args.m_aqTargetId;
-        CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(oidTarget);
-        CSWSObject* pTarget = 0;
-        if (pObject != 0)
-            pTarget = pObject->AsSWSObject();
-        pCreature = AsSWSCreature();
-        if (pObject == 0)
-            goto failed;
-        if (pTarget == 0)
-            goto failed;
-        {
-            CSWItem* pRightHand = pCreature->m_pInventory->GetItemInSlot(CSWInventory::SLOT_RIGHTWEAPON);
-            if (pRightHand != 0 && pRightHand->GetBaseItem() != 0 &&
-                pRightHand->GetBaseItem()->m_bPoweredItem != 0)
-                static_cast<CSWSItem*>(pRightHand)->GetClientItem()->PowerItem(1, 0, 1, 0);
+    unsigned long long oidTarget = pNode->m_args.m_aqTargetId;
+    CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(oidTarget);
+    CSWSObject* pTarget = 0;
+    if (pObject != 0)
+        pTarget = pObject->AsSWSObject();
+    if (pObject == 0 || pTarget == 0) {
+        if (AsSWSCreature() != 0) {
+            AsSWSCreature()->StopGuiTimingBar();
+            AsSWSCreature()->m_bDoorSaberStarted = 0;
+            AsSWSCreature()->m_bActionApproachDone = 0;
         }
-        {
-            CSWItem* pLeftHand = AsSWSCreature()->m_pInventory->GetItemInSlot(CSWInventory::SLOT_LEFTWEAPON);
-            if (pLeftHand != 0 && pLeftHand->GetBaseItem() != 0 &&
-                pLeftHand->GetBaseItem()->m_bPoweredItem != 0)
-                static_cast<CSWSItem*>(pLeftHand)->GetClientItem()->PowerItem(1, 0, 1, 0);
-        }
+        return ACTION_FAILED;
+    }
+    CSWSItem* pItem = static_cast<CSWSItem*>(
+        AsSWSCreature()->m_pInventory->GetItemInSlot(CSWInventory::SLOT_RIGHTWEAPON));
+    if (pItem != 0 && pItem->GetBaseItem() != 0 && pItem->GetBaseItem()->m_bPoweredItem != 0)
+        pItem->GetClientItem()->PowerItem(1, 0, 1, 0);
+    pItem = static_cast<CSWSItem*>(
+        AsSWSCreature()->m_pInventory->GetItemInSlot(CSWInventory::SLOT_LEFTWEAPON));
+    if (pItem != 0 && pItem->GetBaseItem() != 0 && pItem->GetBaseItem()->m_bPoweredItem != 0)
+        pItem->GetClientItem()->PowerItem(1, 0, 1, 0);
 #if KOTOR1
-        AsSWSCreature()->SetCombatState(1, 2);
+    AsSWSCreature()->SetCombatState(1, 2);
 #else
-        AsSWSCreature()->SetCombatState(1, 2, 0);
+    AsSWSCreature()->SetCombatState(1, 2, 0);
 #endif
-        pCreature = AsSWSCreature();
-        if (pCreature != 0) {
-            Vector vPos;
-            float fRange = 0.0f;
-            int bInRange = AsSWSCreature()->GetIsInUseRange(oidTarget, 0.0f, 0, 1);
-            pCreature = AsSWSCreature();
-            if (bInRange == 0) {
-                // GetUseRange's last argument is 1 here and 0 on the in-range path below.
-                pCreature->GetUseRange(oidTarget, vPos, fRange, 0, 1);
-                AddActionToFront(AIACTION_DOOR_SABER, pNode->m_nGroupId,
-                                 ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-                AddActionToFront(AIACTION_CHANGE_FACING_OBJECT, pNode->m_nGroupId,
-                                 ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-                AsSWSCreature()->AddMoveToPointActionToFront(pNode->m_nGroupId, vPos,
-                                                             pTarget->m_cachedAreaId, oidTarget, 1,
-                                                             fRange, 0.0f, 0, 0, 0, 0, 0, 0,
-                                                             Vector{}, 0, 0, 0);
-                return ACTION_COMPLETE;
-            }
-            // In range on the first tick, re-queue the pair so the use-object check turns us to
-            // face the door, and latch.
-            // No walk is queued on this path.
-            if (pCreature->m_bActionApproachDone == 0) {
-                AsSWSCreature()->m_bActionApproachDone = 1;
-                AsSWSCreature()->GetUseRange(oidTarget, vPos, fRange, 0, 0);
-                AddActionToFront(AIACTION_DOOR_SABER, pNode->m_nGroupId,
-                                 ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-                AddActionToFront(AIACTION_CHANGE_FACING_OBJECT, pNode->m_nGroupId,
-                                 ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-                return ACTION_COMPLETE;
-            }
-        }
-        // Tick 2: latch, face the door, play the cut animation and run the timing bar.
-        if (AsSWSCreature() != 0 && AsSWSCreature()->m_bDoorSaberStarted == 0) {
-            AsSWSCreature()->m_bDoorSaberStarted = 1;
-            SetLockOrientationToObject(oidTarget);
-            int nAnim = SERVER_ANIMATION_DOOR_SABER;
-            int nOne = 1;
-            float fIn = 1.0f;
-            float fOut = 2.0f;
+    if (AsSWSCreature() != 0) {
+        Vector vPos;
+        float fRange = 0.0f;
+        if (AsSWSCreature()->GetIsInUseRange(oidTarget, 0.0f, 0, 1) == 0) {
+            // GetUseRange's last argument is 1 here and 0 on the in-range path below.
+            AsSWSCreature()->GetUseRange(oidTarget, vPos, fRange, 0, 1);
             AddActionToFront(AIACTION_DOOR_SABER, pNode->m_nGroupId,
-                             ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-            AddActionToFront(AIACTION_PLAY_ANIMATION, pNode->m_nGroupId, ACTION_PARAM_INT, &nAnim,
-                             ACTION_PARAM_FLOAT, &fIn, ACTION_PARAM_FLOAT, &fOut,
-                             ACTION_PARAM_INT, &nOne, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                             0, 0, 0);
-            AsSWSCreature()->StartGuiTimingBar(2000, 9);
+                             ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            AddActionToFront(AIACTION_CHANGE_FACING_OBJECT, pNode->m_nGroupId,
+                             ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            AsSWSCreature()->AddMoveToPointActionToFront(
+                pNode->m_nGroupId, vPos, pTarget->m_cachedAreaId, oidTarget, 1, fRange, 0.0f, 0,
+                0, 0, 0, 0, 0, Vector{}, 0, 0, 0);
             return ACTION_COMPLETE;
         }
-        {
-            CSWSDoor* pDoor = pTarget->AsSWSDoor();
-            // A trapped door of a faction we are not friendly to refuses the whole action.
-            if (pDoor != 0 && pDoor->m_bTrapFlag != 0) {
-                pCreature = AsSWSCreature();
-                if (pCreature != 0 && pDoor->GetReputation(m_objectId, 0) <= CFactionManager::REPUTATION_FRIENDLY_ABOVE &&
-                    pDoor->m_nFaction != static_cast<unsigned int>(AsSWSCreature()->m_pStats->m_factionId))
-                    goto trapRefused;
-            }
-            if (AsSWSCreature() != 0 &&
-                AsSWSCreature()->GetIsInUseRange(oidTarget, 0.0f, 0, 1) == 0)
-                goto complete;
-            if (pDoor != 0 && pDoor->m_bLocked == 0) {
-                if (AsSWSCreature() != 0) {
-                    AsSWSCreature()->SendFeedbackMessage(FEEDBACK_OBJECT_NOT_LOCKED, 0);
-                    AsSWSCreature()->StopGuiTimingBar();
-                    AsSWSCreature()->m_bDoorSaberStarted = 0;
-                    AsSWSCreature()->m_bActionApproachDone = 0;
-                }
-                return ACTION_FAILED;
-            }
-            // This else arm is only reached with AsSWSCreature() == 0, so the repeated test is dead.
-            if (AsSWSCreature() != 0) {
-                pTarget->AsSWSDoor()->m_bLocked = 0;
-                pTarget->AsSWSDoor()->OpenDoor(m_objectId);
-                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                    0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_UNLOCK_OBJECT, 0);
-                if (AsSWSCreature() != 0 && rand_wincompatible() % 100 <= 19)
-                    AsSWSCreature()->BroadcastVoiceChat(CSWSCreature::VOICE_CHAT_UNLOCK_SUCCESS);
-            } else if (AsSWSCreature() != 0) {
-                AsSWSCreature()->BroadcastVoiceChat(CSWSCreature::VOICE_CHAT_UNLOCK_FAILED);
-            }
+        // In range on the first tick, re-queue the pair so the use-object check turns us to
+        // face the door, and latch.
+        // No walk is queued on this path.
+        if (AsSWSCreature()->m_bActionApproachDone == 0) {
+            AsSWSCreature()->m_bActionApproachDone = 1;
+            AsSWSCreature()->GetUseRange(oidTarget, vPos, fRange, 0, 0);
+            AddActionToFront(AIACTION_DOOR_SABER, pNode->m_nGroupId,
+                             ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            AddActionToFront(AIACTION_CHANGE_FACING_OBJECT, pNode->m_nGroupId,
+                             ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            return ACTION_COMPLETE;
         }
     }
-complete:
+    // Tick 2: latch, face the door, play the cut animation and run the timing bar.
+    if (AsSWSCreature() != 0 && AsSWSCreature()->m_bDoorSaberStarted == 0) {
+        AsSWSCreature()->m_bDoorSaberStarted = 1;
+        SetLockOrientationToObject(oidTarget);
+        int nAnim = SERVER_ANIMATION_DOOR_SABER;
+        int nOne = 1;
+        float fIn = 1.0f;
+        float fOut = 2.0f;
+        AddActionToFront(AIACTION_DOOR_SABER, pNode->m_nGroupId,
+                         ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        AddActionToFront(AIACTION_PLAY_ANIMATION, pNode->m_nGroupId, ACTION_PARAM_INT, &nAnim,
+                         ACTION_PARAM_FLOAT, &fIn, ACTION_PARAM_FLOAT, &fOut,
+                         ACTION_PARAM_INT, &nOne, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                         0, 0, 0, 0);
+        AsSWSCreature()->StartGuiTimingBar(2000, 9);
+        return ACTION_COMPLETE;
+    }
+    CSWSDoor* pDoor = pTarget->AsSWSDoor();
+    // A trapped door of a faction we are not friendly to refuses the whole action.
+    if (pDoor != 0 && pDoor->m_bTrapFlag != 0 && AsSWSCreature() != 0 &&
+        pDoor->GetReputation(m_objectId, 0) <= CFactionManager::REPUTATION_FRIENDLY_ABOVE &&
+        pDoor->m_nFaction != static_cast<unsigned int>(AsSWSCreature()->m_pStats->m_factionId)) {
+        CScriptEvent* pEvent = new CScriptEvent();
+        pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_MINE_TRIGGERED;
+        g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+            0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+        AsSWSCreature()->StopGuiTimingBar();
+        AsSWSCreature()->m_bDoorSaberStarted = 0;
+        AsSWSCreature()->m_bActionApproachDone = 0;
+        return ACTION_FAILED;
+    }
+    if (AsSWSCreature() == 0 || AsSWSCreature()->GetIsInUseRange(oidTarget, 0.0f, 0, 1) != 0) {
+        if (pDoor != 0 && pDoor->m_bLocked == 0) {
+            if (AsSWSCreature() != 0) {
+                AsSWSCreature()->SendFeedbackMessage(FEEDBACK_OBJECT_NOT_LOCKED, 0);
+                AsSWSCreature()->StopGuiTimingBar();
+                AsSWSCreature()->m_bDoorSaberStarted = 0;
+                AsSWSCreature()->m_bActionApproachDone = 0;
+            }
+            return ACTION_FAILED;
+        }
+        // This else arm is only reached with AsSWSCreature() == 0, so the repeated test is dead.
+        if (AsSWSCreature() != 0) {
+            pTarget->AsSWSDoor()->m_bLocked = 0;
+            pTarget->AsSWSDoor()->OpenDoor(m_objectId);
+            g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_UNLOCK_OBJECT, 0);
+            if (AsSWSCreature() != 0 && rand_wincompatible() % 100 < 20)
+                AsSWSCreature()->BroadcastVoiceChat(CSWSCreature::VOICE_CHAT_UNLOCK_SUCCESS);
+        } else if (AsSWSCreature() != 0) {
+            AsSWSCreature()->BroadcastVoiceChat(CSWSCreature::VOICE_CHAT_UNLOCK_FAILED);
+        }
+    }
     if (AsSWSCreature() != 0) {
         AsSWSCreature()->StopGuiTimingBar();
         AsSWSCreature()->m_bDoorSaberStarted = 0;
         AsSWSCreature()->m_bActionApproachDone = 0;
     }
     return ACTION_COMPLETE;
-trapRefused : {
-    CScriptEvent* pEvent = new CScriptEvent();
-    pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_MINE_TRIGGERED;
-    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-        0, 0, m_objectId, oidTarget, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
-}
-failed:
-    if (pCreature != 0) {
-        AsSWSCreature()->StopGuiTimingBar();
-        AsSWSCreature()->m_bDoorSaberStarted = 0;
-        AsSWSCreature()->m_bActionApproachDone = 0;
-    }
-    return ACTION_FAILED;
 }
 #endif // !KOTOR1
 

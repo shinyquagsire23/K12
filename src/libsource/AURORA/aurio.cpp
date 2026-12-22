@@ -19,7 +19,7 @@ extern float materialalpha;
 
 char* FuncInterp(char* pszCommand);
 char* dofile(char* pszName);
-int   g_nModelsRead;
+extern int g_nModelsRead;
 extern Model* currentmodel;
 
 Model* FindModel(char* pszName);
@@ -515,7 +515,9 @@ void InputBinary::ResetMdlNode(MdlNode*& pNode, unsigned char* pBase)
         pAnim->m_pfnGenVertices = MdlNodeAnimMeshGenVertices;
         pAnim->m_pfnRemoveTemporaryArrays = MdlNodeAnimMeshRemoveTemporaryArrays;
         ResetTriMeshParts(pAnim, pBase);
-    } else if (nType == MdlNode::MDLNODE_BASE_ID || nType == MdlNode::MDLNODE_CAMERA_ID) {
+    } else if (nType == MdlNode::MDLNODE_BASE_ID) {
+        ResetMdlNodeParts(pNode, pBase);
+    } else if (nType == MdlNode::MDLNODE_CAMERA_ID) {
         ResetMdlNodeParts(pNode, pBase);
     } else if (nType == MdlNode::MDLNODE_DANGLY_ID) {
         MdlNodeDanglyMesh* pDangly = static_cast<MdlNodeDanglyMesh*>(pNode);
@@ -554,7 +556,7 @@ void InputBinary::ResetMdlNode(MdlNode*& pNode, unsigned char* pBase)
         ByteSwap(&pEmitter->m_nRenderOrder);
         ByteSwap(reinterpret_cast<int*>(&pEmitter->m_nEmitterFlags));
     } else if (nType == MdlNode::MDLNODE_LIGHT_ID) {
-        MdlNodeLight* pLight = static_cast<MdlNodeLight*>(pNode);
+        MdlNodeLight* pLight = reinterpret_cast<MdlNodeLight*&>(pNode);
         ResetMdlNodeParts(pLight, pBase);
         ByteSwap(&pLight->m_fFlareRange);
         ByteSwap(reinterpret_cast<uint64_t*>(&pLight->m_lFlareTextures.m_pData));
@@ -600,7 +602,8 @@ void InputBinary::ResetMdlNode(MdlNode*& pNode, unsigned char* pBase)
         RelocateList(pLight->m_lFlareColourShifts, pBase);
         // The texture list is rebuilt from the names; the image's texture slots are meaningless.
         pLight->m_lFlareTextures.SetSize(pLight->m_lFlareNames.m_count);
-        for (int i = pLight->m_lFlareNames.m_count; i-- != 0;)
+        int i = pLight->m_lFlareNames.m_count;
+        while (i--)
             pLight->m_lFlareTextures.m_pData[i] =
                 AurTextureGetReference(pLight->m_lFlareNames.m_pData[i], 0);
         pLight->AddToFreeList(pLight);
@@ -653,8 +656,8 @@ void InputBinary::ResetMdlNode(MdlNode*& pNode, unsigned char* pBase)
                               MdlNodeLightsaber::NUM_PIECE_VERTS * 32, 2, 0x1012,
                               &pSaber->m_anBladePools[0]);
         GLRender::RequestPool(static_cast<Aurora::AuroraBufferRequestType>(0),
-                              5 * sizeof(float) * static_cast<short>(MdlNodeLightsaber::NUM_SEGMENT_VERTS)
-                                  * MdlNodeLightsaber::NUM_BACK_SEGMENTS,
+                              static_cast<short>(MdlNodeLightsaber::NUM_SEGMENT_VERTS)
+                                  * MdlNodeLightsaber::NUM_BACK_SEGMENTS * 5 * sizeof(float),
                               2, 0x1010, &pSaber->m_anBladePools[1]);
         void* pSource = ImageAddress(reinterpret_cast<uintptr_t>(pSaber->m_paPositions), pBase);
         uint64_t nSize = static_cast<short>(pSaber->m_nVertexCount) * sizeof(Vector3);
@@ -923,8 +926,8 @@ void InputBinary::ResetMdlNodeParts(MdlNode* pNode, unsigned char* pBase)
     pNode->m_pTree = PointerMap::s_pointerMap.CreateMaxTreeNode(
         static_cast<MaxTree32*>(ImageAddress(static_cast<int>(reinterpret_cast<intptr_t>(pNode->m_pTree)), pBase)));
     pNode->m_pParent = pNode->m_pParent
-        ? reinterpret_cast<unsigned long long>(PointerMap::s_pointerMap.CreateMdlNode(
-              static_cast<MdlNode32*>(ImageAddress(static_cast<unsigned int>(pNode->m_pParent), pBase))))
+        ? PointerMap::s_pointerMap.CreateMdlNode(
+              static_cast<MdlNode32*>(ImageAddress(static_cast<unsigned int>(reinterpret_cast<uintptr_t>(pNode->m_pParent)), pBase)))
         : 0;
 
     int nChildren = pNode->m_listChildren.m_count;
@@ -1065,7 +1068,6 @@ static void MDLWriteCollectTriMesh(MDLWriteContext* pCtx, MdlNodeTriMesh* pMesh)
 }
 
 // Walks a node tree accumulating the .mdl size of every node and of everything it points at.
-// EFFECTIVE: the box-tree count keeps one fewer pointer live, so x19/x22 swap from there on.
 static void MDLWriteCollect(MDLWriteContext* pCtx, MdlNode* pNode)
 {
     if (pNode->m_nFlags == MdlNode::MDLNODE_AABB_ID) {
@@ -1075,11 +1077,11 @@ static void MDLWriteCollect(MDLWriteContext* pCtx, MdlNode* pNode)
         // Count the box tree breadth first, one level per pass.
         List<AABB*> level;
         List<AABB*> next;
-        List<AABB*>* pLevel = &level;
         List<AABB*>* pNext = &next;
+        List<AABB*>* pLevel = &level;
         pLevel->Add(pAABB->m_pAABB);
         int nBoxes = 0;
-        do {
+        while (pLevel->m_count > 0) {
             for (int i = 0; i < pLevel->m_count; i++) {
                 if (pLevel->m_pData[i]->pChild0)
                     pNext->Add(pLevel->m_pData[i]->pChild0);
@@ -1091,7 +1093,7 @@ static void MDLWriteCollect(MDLWriteContext* pCtx, MdlNode* pNode)
             List<AABB*>* pSwap = pLevel;
             pLevel = pNext;
             pNext = pSwap;
-        } while (pLevel->m_count > 0);
+        }
         pCtx->m_nMdlSize += nBoxes * sizeof(AABB);
 
         MDLWriteCollectTriMesh(pCtx, pAABB);
@@ -1110,33 +1112,33 @@ static void MDLWriteCollect(MDLWriteContext* pCtx, MdlNode* pNode)
         MDLWriteCollectParts(pCtx, pNode);
     } else if (pNode->m_nFlags == MdlNode::MDLNODE_DANGLY_ID) {
         MdlNodeDanglyMesh* pDangly = static_cast<MdlNodeDanglyMesh*>(pNode);
-        pCtx->m_nMdlSize += sizeof(MdlNodeDanglyMesh)
-                          + pDangly->m_lConstraints.m_count * sizeof(float)
-                          + static_cast<short>(pDangly->m_nVertexCount) * sizeof(Vector3);
+        pCtx->m_nMdlSize += sizeof(MdlNodeDanglyMesh);
+        pCtx->m_nMdlSize += pDangly->m_lConstraints.m_count * sizeof(float);
+        pCtx->m_nMdlSize += static_cast<short>(pDangly->m_nVertexCount) * sizeof(Vector3);
         MDLWriteCollectTriMesh(pCtx, pDangly);
     } else if (pNode->m_nFlags == MdlNode::MDLNODE_EMITTER_ID) {
         pCtx->m_nMdlSize += sizeof(MdlNodeEmitter);
         MDLWriteCollectParts(pCtx, pNode);
     } else if (pNode->m_nFlags == MdlNode::MDLNODE_LIGHT_ID) {
         MdlNodeLight* pLight = static_cast<MdlNodeLight*>(pNode);
-        int nNames = pLight->m_lFlareNames.m_count;
-        pCtx->m_nMdlSize += sizeof(MdlNodeLight) + nNames * sizeof(char*);
-        for (int i = 0; i < nNames; i++)
+        pCtx->m_nMdlSize += sizeof(MdlNodeLight);
+        pCtx->m_nMdlSize += pLight->m_lFlareNames.m_count * sizeof(char*);
+        for (int i = 0; i < pLight->m_lFlareNames.m_count; i++)
             pCtx->m_nMdlSize += static_cast<unsigned int>(strlen(pLight->m_lFlareNames.m_pData[i]) + 1);
-        pCtx->m_nMdlSize += pLight->m_lFlareSizes.m_count * sizeof(float)
-                          + pLight->m_lFlarePositions.m_count * sizeof(float)
-                          + pLight->m_lFlareColourShifts.m_count * sizeof(Vector);
+        pCtx->m_nMdlSize += pLight->m_lFlareSizes.m_count * sizeof(float);
+        pCtx->m_nMdlSize += pLight->m_lFlarePositions.m_count * sizeof(float);
+        pCtx->m_nMdlSize += pLight->m_lFlareColourShifts.m_count * sizeof(Vector);
         MDLWriteCollectParts(pCtx, pNode);
     } else if (pNode->m_nFlags == MdlNode::MDLNODE_REFERENCE_ID) {
         pCtx->m_nMdlSize += sizeof(MdlNodeReference);
         MDLWriteCollectParts(pCtx, pNode);
     } else if (pNode->m_nFlags == MdlNode::MDLNODE_SKIN_ID) {
         MdlNodeSkin* pSkin = static_cast<MdlNodeSkin*>(pNode);
-        pCtx->m_nMdlSize += sizeof(MdlNodeSkin)
-                          + pSkin->m_nBoneCount * sizeof(float)
-                          + pSkin->m_lQBoneRefInv.m_count * sizeof(Quaternion)
-                          + pSkin->m_lTBoneRefInv.m_count * sizeof(Vector)
-                          + pSkin->m_lBoneConstantIndices.m_count * sizeof(int);
+        pCtx->m_nMdlSize += sizeof(MdlNodeSkin);
+        pCtx->m_nMdlSize += pSkin->m_nBoneCount * sizeof(float);
+        pCtx->m_nMdlSize += pSkin->m_lQBoneRefInv.m_count * sizeof(Quaternion);
+        pCtx->m_nMdlSize += pSkin->m_lTBoneRefInv.m_count * sizeof(Vector);
+        pCtx->m_nMdlSize += pSkin->m_lBoneConstantIndices.m_count * sizeof(int);
         MDLWriteCollectTriMesh(pCtx, pSkin);
     } else if (pNode->m_nFlags == MdlNode::MDLNODE_TRIGGER_ID) {
         // A trigger is written as a bare base node.
@@ -1144,8 +1146,8 @@ static void MDLWriteCollect(MDLWriteContext* pCtx, MdlNode* pNode)
         MDLWriteCollectParts(pCtx, pNode);
     } else if (pNode->m_nFlags == MdlNode::MDLNODE_LIGHTSABER_ID) {
         MdlNodeLightsaber* pSaber = static_cast<MdlNodeLightsaber*>(pNode);
-        pCtx->m_nMdlSize += sizeof(MdlNodeLightsaber)
-                          + static_cast<short>(pSaber->m_nVertexCount) * (2 * sizeof(Vector3) + sizeof(Vector2));
+        pCtx->m_nMdlSize += sizeof(MdlNodeLightsaber);
+        pCtx->m_nMdlSize += static_cast<short>(pSaber->m_nVertexCount) * (2 * sizeof(Vector3) + sizeof(Vector2));
         MDLWriteCollectTriMesh(pCtx, pSaber);
     } else if (pNode->m_nFlags == MdlNode::MDLNODE_TRIMESH_ID) {
         pCtx->m_nMdlSize += sizeof(MdlNodeTriMesh);
@@ -1179,7 +1181,7 @@ static void MDLWriteNodeParts(MDLWriteContext* pCtx, MdlNode* pNode, unsigned ch
     MdlNode* pImage = reinterpret_cast<MdlNode*>(pOut + nBase);
     pImage->m_pTree = MDLImageOffset{nTree};
     if (pNode->m_pParent)
-        pImage->m_pParent = MDLFindOffset(pCtx, reinterpret_cast<void*>(pNode->m_pParent));
+        pImage->m_pParent = MDLImageOffset{MDLFindOffset(pCtx, pNode->m_pParent)};
 
     pImage->m_listChildren.m_pData = MDLImageOffset{*pnOffset};
     MDLWriteList(pNode->m_listChildren, pOut, pnOffset, pImage->m_listChildren);
@@ -1261,7 +1263,6 @@ static void MDLWriteTriMeshParts(MDLWriteContext* pCtx, MdlNodeTriMesh* pMesh, u
 
 // Serializes a node recursively. Records the node's offset, blits it at *pnOffset, appends the
 // kind's own arrays and then the shared tri-mesh and base-node tables.
-// EFFECTIVE: the guarded list writes order an independent zero-extend and add the other way round.
 static void MDLWriteNode(MDLWriteContext* pCtx, MdlNode* pNode, unsigned char* pOut,
                          uint32_l_t* pnOffset)
 {
@@ -1479,9 +1480,9 @@ bool IODispatcher::Write(MaxTree* pTree, FILE* pFile, FILE* pOut) {
 
     nStrings = pModel->m_listStrings.m_count;
     ctx.m_nMdlSize = ctx.m_nMdlSize + nStrings * sizeof(char*);
-    for (i = 0; i < nStrings; i++)
+    for (int k = 0; k < nStrings; k++)
         ctx.m_nMdlSize = ctx.m_nMdlSize
-                       + static_cast<unsigned int>(strlen(pModel->m_listStrings.m_pData[i])) + 1;
+                       + static_cast<unsigned int>(strlen(pModel->m_listStrings.m_pData[k])) + 1;
 
     MDLWriteCollect(&ctx, pModel->m_pMdlNode);
 

@@ -379,7 +379,7 @@ void CSWGuiDialogTop::Draw(float f) {
 #ifdef K2_QOL_FULLSCREEN   // desktop: the window can change size
     int s_nScreenHeight = g_SDL_mode.h;
 #else
-    static int s_nScreenHeight = g_SDL_mode.h;
+    static volatile int s_nScreenHeight = g_SDL_mode.h;
 #endif
     CSWGuiExtent extent = m_extent;
     extent.h = s_nScreenHeight;
@@ -413,8 +413,9 @@ void CSWGuiDialogCinematic::ShowDialogMessage()
     }
 #endif
 #if KOTOR1
-    // K1: the height is measured but the label keeps its extent and the panel does not grow.
-    pMsgText->GetIdealHeight();
+    // K1: Odyssey's nGrow computation with the grow branch disabled on touch.
+    int nGrow = pMsgText->GetIdealHeight() - extent.h;
+    K2_UNUSED(nGrow);
     m_msgLabel.SetExtent(extent);
 
     extent = m_extent;
@@ -453,16 +454,8 @@ void CSWGuiDialogCinematic::ShowDialogMessage()
 
     m_msgLabel.m_tail.bVisible = 0;
 
-    if (IsAllWhitespace(m_sDialogMessage.CStr()))
+    if (!IsAllWhitespace(m_sDialogMessage.CStr()))
     {
-        m_iosLabel.m_tail.bVisible = 0;
-        if (m_pGuiManager->PanelExists(&m_panel2))
-            m_pGuiManager->RemovePanel(&m_panel2);
-        if (m_pGuiManager->PanelExists(&m_panel1))
-            m_pGuiManager->RemovePanel(&m_panel1);
-        return;
-    }
-
 #if KOTOR1
     // K1: the plate is 0.71 of a 4:3-normalised screen width, 0.14 of its height, at y 580 in
     // 768-line units, centred on the SDL screen.
@@ -474,11 +467,14 @@ void CSWGuiDialogCinematic::ShowDialogMessage()
     m_iosLabel.m_tail.bVisible = 1;
     m_iosLabel.SetString(m_sDialogMessage);
 
+    double dCenter = g_SDL_mode.w * 0.5;
     float fAspect = static_cast<float>(g_SDL_mode.w) / static_cast<float>(g_SDL_mode.h);
     double dWidth = g_SDL_mode.h * 0.71 * fAspect;
-    m_iosLabel.SetExtent(CSWGuiExtent(static_cast<int>(g_SDL_mode.w * 0.5 - dWidth * 0.5),
-                                      static_cast<int>(s_fScale * 580.0f), static_cast<int>(dWidth),
-                                      static_cast<int>(g_SDL_mode.h * 0.14)));
+    int nWidth = static_cast<int>(dWidth);
+    int nTop = static_cast<int>(s_fScale * 580.0f);
+    int nHeight = static_cast<int>(g_SDL_mode.h * 0.14);
+    int nLeft = static_cast<int>(dCenter - dWidth * 0.5);
+    m_iosLabel.SetExtent(CSWGuiExtent(nLeft, nTop, nWidth, nHeight));
 #else
     m_iosLabel.m_tail.bVisible = 1;
     m_iosLabel.SetString(m_sDialogMessage);
@@ -501,6 +497,15 @@ void CSWGuiDialogCinematic::ShowDialogMessage()
         m_pGuiManager->AddPanel(&m_panel2, 0, 1);
     if (!m_pGuiManager->PanelExists(&m_panel1))
         m_pGuiManager->AddPanel(&m_panel1, 0, 1);
+    }
+    else
+    {
+        m_iosLabel.m_tail.bVisible = 0;
+        if (m_pGuiManager->PanelExists(&m_panel2))
+            m_pGuiManager->RemovePanel(&m_panel2);
+        if (m_pGuiManager->PanelExists(&m_panel1))
+            m_pGuiManager->RemovePanel(&m_panel1);
+    }
 #endif
 }
 
@@ -510,23 +515,23 @@ void CSWGuiDialogCinematic::ShowDialogMessage()
 // K1's band is 160 of 768 lines high and sits on the letterbox line, with no text-scalar clamp.
 void CSWGuiDialogCinematic::Reset()
 {
+    CSWGuiExtent extent;
 #ifdef K2_QOL_FULLSCREEN   // desktop: the window can change size
     float s_fScale = static_cast<float>(g_SDL_mode.h) / 768.0f;
 #else
     static float s_fScale = static_cast<float>(g_SDL_mode.h) / 768.0f;
 #endif
-    CSWGuiExtent extent;
     int nMarginX;
     int nMarginY;
     m_pGuiManager->GetSafeMargin(nMarginX, nMarginY);
     IosGetSafeWidth(nMarginX, nMarginY);
 
     extent.x = nMarginX;
-    extent.w = m_pGuiManager->m_nScreenWidth - nMarginX * 2;
-    int nBandHeight = static_cast<int>(s_fScale * 160.0f);
     extent.y = m_pGuiManager->m_nScreenHeight
              - (m_pGuiManager->m_nScreenHeight
                 - static_cast<int>(static_cast<float>(m_pGuiManager->m_nScreenWidth) / 2.333333f)) / 2;
+    extent.w = m_pGuiManager->m_nScreenWidth - nMarginX * 2;
+    int nBandHeight = static_cast<int>(s_fScale * 160.0f);
     extent.h = nBandHeight;
 #ifndef K2_UI_TOUCH
     // Keep the whole band on screen; the bottom letterbox grows up to its top.
@@ -557,13 +562,9 @@ void CSWGuiDialogCinematic::Reset()
 }
 #endif
 
-// The reply buttons' size and the reply list's rectangle in the 1024x768 iPad design grid.
+// The reply buttons' size in the 1024x768 iPad design grid.
 static volatile int g_nReplyButtonWidth = 60;
 static volatile int g_nReplyButtonHeight = 60;
-static volatile int g_nReplyListX = 91;
-static volatile int g_nReplyListY = 291;
-static volatile int g_nReplyListW = 800;
-static volatile int g_nReplyListH = 301;
 
 extern int s_iosJoystickReplySelection;
 
@@ -911,6 +912,11 @@ void CSWGuiDialogComputer::SetReplies(int n, CExoString* pa)
 
     m_replies.SetFontSize(static_cast<int>(fYMult * 24.0f), fXMult, fYMult);
     m_replies.m_nReplyHeight = static_cast<int>(fYMult * 72.0f);
+    // The reply list's rectangle in the same design grid.
+    static volatile int g_nReplyListX = 91;
+    static volatile int g_nReplyListW = 800;
+    static volatile int g_nReplyListY = 291;
+    static volatile int g_nReplyListH = 301;
     m_replies.m_extent = CSWGuiExtent(static_cast<int>(fXMult * g_nReplyListX),
                                       static_cast<int>(fYMult * g_nReplyListY),
                                       static_cast<int>(fXMult * g_nReplyListW),
@@ -1373,7 +1379,10 @@ void CSWGuiDialogLetterbox::SetBottom()
     int nBarHeight = static_cast<int>(static_cast<float>(nScreenHeight - static_cast<int>(static_cast<float>(nScreenWidth) / 2.333333f)) * 0.5f);
 
     m_baseExtent.y = nScreenHeight;
-    m_targetExtent = CSWGuiExtent(0, nScreenHeight - nBarHeight, nScreenWidth, nBarHeight);
+    m_targetExtent.y = nScreenHeight - nBarHeight;
+    m_targetExtent.x = 0;
+    m_targetExtent.w = nScreenWidth;
+    m_targetExtent.h = nBarHeight;
     CSWGuiObject::SetExtent(CSWGuiExtent(0, nScreenHeight, nScreenWidth, nBarHeight));
     m_state = 2;
 }
@@ -1390,7 +1399,7 @@ void CSWGuiDialogLetterbox::SetMiddle()
     m_fadeAmount = 0.0f;
     m_nFadeType = 0;
     m_state = 3;
-    CSWGuiExtent extent;
+    CSWGuiExtent extent(m_extent);
     extent.x = 0;
     extent.y = 0;
     extent.w = m_pGuiManager->m_nScreenWidth;
@@ -2292,6 +2301,7 @@ void CSWGuiDialogTop::SetReplies(int nReplies, CExoString* pReplies)
 
         float fW = static_cast<float>(m_pGuiManager->m_nScreenWidth) / 1024.0f;
         float fH = static_cast<float>(m_pGuiManager->m_nScreenHeight) / 768.0f;
+        float fListW = fW * 860.0f;
         m_replies.m_tail.bVisible = 1;
         m_replies.SetReplies(aReplies,
                              static_cast<float>(m_pGuiManager->m_nScreenWidth)
@@ -2301,7 +2311,6 @@ void CSWGuiDialogTop::SetReplies(int nReplies, CExoString* pReplies)
         m_replies.SetFontSize(static_cast<int>(fH * 24.0f), fW, fH);
 
         {
-            float fListW = fW * 860.0f;
             m_replies.m_nReplyHeight = static_cast<int>(fH * 72.0f);
             float fListH = static_cast<float>(m_pGuiManager->m_nScreenHeight * 300) / 768.0f;
             m_replies.m_extent = CSWGuiExtent(static_cast<int>((extent.w - fListW) * 0.5f),
@@ -2382,11 +2391,13 @@ void CSWGuiDialogTop::SetReply(const CExoString& sText)
 #if KOTOR1  // K1 sets the panel height through CSWGuiObject::SetExtent
     if (nHeight > m_extent.h)
     {
-        CSWGuiObject::SetExtent(CSWGuiExtent(m_extent.x, m_extent.y, m_extent.w, nHeight));
+        CSWGuiExtent panelExtent = m_extent;
+        panelExtent.h = nHeight;
+        CSWGuiObject::SetExtent(panelExtent);
     }
     else
     {
-        CSWGuiExtent panelExtent(m_extent.x, m_extent.y, m_extent.w, 0);
+        CSWGuiExtent panelExtent = m_extent;
         panelExtent.h = (m_pGuiManager->m_nScreenHeight
                          - static_cast<int>(static_cast<float>(m_pGuiManager->m_nScreenWidth) / 2.333333f)) / 2
                         - nMarginY - 5;
@@ -2406,10 +2417,10 @@ void CSWGuiDialogTop::SetReply(const CExoString& sText)
     // The letterbox covers the full panel width plus the safe margin. The height is adjusted
     // before x and y are zeroed.
     extent = m_extent;
-    extent.h += nMarginY;
     extent.x = 0;
     extent.y = 0;
     extent.w = m_pGuiManager->m_nScreenWidth;
+    extent.h += nMarginY;
 #if !KOTOR1  // K1: the letterbox strip is computed but never handed to the top letterbox
     g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pTopLetterbox->SetExtentSpecial(extent);
 #endif
@@ -2427,10 +2438,8 @@ void CSWGuiDialogTop::SetReply(const CExoString& sText)
         m_iosLabel.m_tail.bVisible = 1;
         m_iosLabel.SetString(sText);
 
-        float fAspect = static_cast<float>(g_SDL_mode.w) / static_cast<float>(g_SDL_mode.h);
-        double dWidth = g_SDL_mode.h * 0.71 * fAspect;
-        m_iosLabel.SetExtent(CSWGuiExtent(static_cast<int>(g_SDL_mode.w * 0.5 - dWidth * 0.5),
-                                          static_cast<int>(g_SDL_mode.h * 0.06), static_cast<int>(dWidth),
+        m_iosLabel.SetExtent(CSWGuiExtent(static_cast<int>(g_SDL_mode.w * 0.5 - g_SDL_mode.h * 0.71 * (static_cast<float>(g_SDL_mode.w) / static_cast<float>(g_SDL_mode.h)) * 0.5),
+                                          static_cast<int>(g_SDL_mode.h * 0.06), static_cast<int>(g_SDL_mode.h * 0.71 * (static_cast<float>(g_SDL_mode.w) / static_cast<float>(g_SDL_mode.h))),
                                           static_cast<int>(g_SDL_mode.h * 0.14)));
         AddControl(&m_iosLabel);
     }
@@ -2451,12 +2460,11 @@ void CSWGuiDialogTop::SetReply(const CExoString& sText)
         CSWGuiDialogLetterbox* pLetterbox =
             g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pTopLetterbox;
 
-        m_iosLabel.m_extent.x = static_cast<int>((m_extent.w
-            - static_cast<float>(m_pGuiManager->m_nScreenWidth * 934) / 1024.0f) * 0.5f);
-        m_iosLabel.m_extent.y = static_cast<int>(static_cast<float>(pLetterbox->m_extent.y + pLetterbox->m_extent.h)
-            - static_cast<float>(m_pGuiManager->m_nScreenHeight * 92) / 768.0f * 0.5f);
-        m_iosLabel.m_extent.w = static_cast<int>(static_cast<float>(m_pGuiManager->m_nScreenWidth * 934) / 1024.0f);
-        m_iosLabel.m_extent.h = static_cast<int>(static_cast<float>(m_pGuiManager->m_nScreenHeight * 92) / 768.0f);
+        float fWidth = static_cast<float>(m_pGuiManager->m_nScreenWidth * 934) / 1024.0f;
+        float fHeight = static_cast<float>(m_pGuiManager->m_nScreenHeight * 92) / 768.0f;
+        m_iosLabel.m_extent = CSWGuiExtent(static_cast<int>((m_extent.w - fWidth) * 0.5f),
+            static_cast<int>(static_cast<float>(pLetterbox->m_extent.y + pLetterbox->m_extent.h) - fHeight * 0.5f),
+            static_cast<int>(fWidth), static_cast<int>(fHeight));
         AddControl(&m_iosLabel);
     }
     else

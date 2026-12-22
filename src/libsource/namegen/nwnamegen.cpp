@@ -35,9 +35,9 @@ static int NameIndex(char c)
 {
     if (c == '\'')
         return NAMECHAR_APOSTROPHE;
-    if (c == '-')
-        return NAMECHAR_HYPHEN;
-    return c - 'a';
+    if (c != '-')
+        return c - 'a';
+    return NAMECHAR_HYPHEN;
 }
 
 CSWNameGen::CSWNameGen()
@@ -64,8 +64,7 @@ void CSWNameGen::UnloadNameTable()
 // selects and that pair's trigram leaf, every later letter from the leaf's continue or end entry.
 // Each draw scans the entry's cumulative distribution; a draw that runs past the entry backs the
 // name up a letter or restarts it, and after five restarts the empty string comes back.
-// EFFECTIVE: the leaf scans' `i3 < nCodes` exits compare signed in the image, unsigned in ours (i3 is in
-// [0, nCodes]); the rest is block placement.
+// EFFECTIVE (arm64 and K1 armv7): only the retry test's block placement differs.
 CExoString CSWNameGen::GetRandomName(unsigned char nLength)
 {
     char szName[64];
@@ -76,15 +75,13 @@ CExoString CSWNameGen::GetRandomName(unsigned char nLength)
         return sName;
 #endif
     int nCodes = m_pRes->m_pHeader->m_nCodeCount;
-    int nLen = 0;
+    int nLen K2_UNSET;
     int i1 K2_UNSET, i2 K2_UNSET, i3 K2_UNSET;
     unsigned char nTries = 0;
     int bFirst = 1;
     int bEnd = 0;
 
-    do {
-        if (bEnd)
-            break;
+    while (!bEnd) {
         if (bFirst) {
             int bFail;
             do {
@@ -113,6 +110,7 @@ CExoString CSWNameGen::GetRandomName(unsigned char nLength)
             szName[1] = NameChar(i2);
             szName[2] = NameChar(i3);
             nLen = 3;
+            bFirst = 0;
         }
 
         if (i3 < nCodes) {
@@ -122,37 +120,35 @@ CExoString CSWNameGen::GetRandomName(unsigned char nLength)
         float f = static_cast<float>(rand_wincompatible()) / kRandMax;
         if (rand_wincompatible() % 12 <= nLen || (nLength != 0 && nLen == nLength - 1)) {
             for (i3 = 0; i3 < nCodes; i3++)
-                if (f < m_pRes->m_pTrigram[2][i1][i2][i3])
+                if (f < m_pRes->m_pTrigram[2][i1][i2][i3]) {
+                    bEnd = 1;
                     break;
-            if (i3 >= nCodes) {
+                }
+            if (!bEnd) {
                 nTries++;
                 bFirst = 1;
-                bEnd = 0;
-                continue;
             }
-            bEnd = 1;
-        } else {
-            for (i3 = 0; i3 < nCodes; i3++)
-                if (f < m_pRes->m_pTrigram[1][i1][i2][i3])
-                    break;
-            bEnd = 0;
         }
-        if (i3 >= nCodes) {
-            if (nLen >= 4)
-            {
+        if (!bFirst) {
+            if (!bEnd) {
+                for (i3 = 0; i3 < nCodes; i3++)
+                    if (f < m_pRes->m_pTrigram[1][i1][i2][i3])
+                        break;
+            }
+            if (i3 < nCodes) {
+                szName[nLen++] = NameChar(i3);
+            } else if (nLen > 3) {
                 i2 = NameIndex(szName[nLen - 2]);
                 i1 = NameIndex(szName[nLen - 3]);
-                bFirst = 0;
                 nLen--;
-                continue;
+            } else {
+                nTries++;
+                bFirst = 1;
             }
-            nTries++;
-            bFirst = 1;
-            continue;
         }
-        szName[nLen++] = NameChar(i3);
-        bFirst = 0;
-    } while (nTries < 5);
+        if (nTries >= 5)
+            break;
+    }
     if (nTries >= 5)
         return CExoString("");
 

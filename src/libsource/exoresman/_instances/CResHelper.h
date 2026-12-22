@@ -102,7 +102,7 @@ CResHelper<T, nResType>::~CResHelper() {
             m_bRequested = 0;
         }
         if (!g_pExoResMan->ReleaseResObject(m_pRes)) {
-            delete m_pRes;
+            delete static_cast<CRes*>(m_pRes);
             m_pRes = 0;
         }
     }

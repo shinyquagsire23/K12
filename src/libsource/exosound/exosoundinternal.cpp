@@ -49,56 +49,54 @@ int g_generalStreamingHandlesAvailable;
 
 CExoSoundInternal::CExoSoundInternal()
 {
-    int nRenderTime;
+#if !KOTOR1
+    m_fDuckVolume = 1.0f;
+#endif
+    m_pa3DVoices = 0;
+    m_pa2DVoices = 0;
     m_pReserved1 = 0;
     m_bInitialized = 0;
     m_paGroups = 0;
     m_maxGroup = 0;
     m_nNextStreamingVoiceId = 0;
-#if !KOTOR1
-    m_fDuckVolume = 1.0f;
-#endif
-    m_pa2DVoices = 0;
-    m_pa3DVoices = 0;
 
     LoadPriorityGroups();
 
-    m_fSoundEffectVolumeRaw = 1.0f;
-    m_fDialogVolumeRaw = 1.0f;
-    m_fMusicVolume = 1.0f;
-    m_fSoundEffectVolume = 1.0f;
-    m_bStreamingEnvironmentEffects = 1;
-    m_bNonStreamingEnvironmentEffects = 1;
-    m_fAmbientScale = 1.0f;
-    m_fAmbientScaleRampStart = 1.0f;
-    m_f2D3DBias = 1.0f;
     m_fDialogVolume = 1.0f;
-    m_fEnvironmentEffectLevel = 0.6f;
+    m_fSoundEffectVolume = 1.0f;
+    m_fMusicVolume = 1.0f;
+    m_fDialogVolumeRaw = 1.0f;
+    m_fSoundEffectVolumeRaw = 1.0f;
     m_fMusicVolumeRaw = 1.0f;
     m_nUnMuteDuration = 0;
-    m_nMuteTimerStart = 0;
     m_nMuteDuration = 0;
+    m_nMuteTimerStart = 0;
     m_bMuted = 0;
-    m_nNumber2DVoices = 0;
+    m_f2D3DBias = 1.0f;
     m_nNumber3DVoices = 0;
+    m_nNumber2DVoices = 0;
+    m_fEnvironmentEffectLevel = 0.6f;
+    m_bStreamingEnvironmentEffects = 1;
+    m_bNonStreamingEnvironmentEffects = 1;
     m_nBestEAXAvailable = 0;
+    m_fAmbientScale = 1.0f;
+    m_fAmbientScaleRampStart = 1.0f;
     m_fLastDesiredAmbientScale = 1.0f;
     m_nDesiredEnvironment = 0;
     m_fDesiredAmbientScale = 1.0f;
 
-    nRenderTime = static_cast<int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000);
-    m_nOcclusionCursorList = 1;
+    m_nLastRenderTime = static_cast<int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000);
     m_pOcclusionCursor = 0;
-    m_nLastRenderTime = nRenderTime;
-    m_nOcclusionTimeUsedMax = 0;
-    m_nObstructionTestsMax = 0;
-    m_nOcclusionIdleFrames = 0;
-    m_nOcclusionIdleFramesMax = 0;
-    m_nOcclusionMaxTimeHigh = 0;
+    m_nOcclusionCursorList = 1;
     m_nOcclusionTimeBudget = 3;
     m_nOcclusionTimeUsed = 0;
     m_nObstructionTests = 0;
     m_bDisplayOcclusionInfo = 0;
+    m_nOcclusionIdleFrames = 0;
+    m_nOcclusionIdleFramesMax = 0;
+    m_nOcclusionTimeUsedMax = 0;
+    m_nObstructionTestsMax = 0;
+    m_nOcclusionMaxTimeHigh = 0;
     g_bSoundPaused = 0;
     m_aSoundModes[0] = CExoSound::CEXOSOUND_MODE_GENERIC;
     m_nSoundModeIndex = 0;
@@ -110,7 +108,7 @@ CExoSoundInternal::CExoSoundInternal()
 // their volume scaled, and the playback variance is clamped to 0..1.
 void CExoSoundInternal::LoadPriorityGroups()
 {
-    unsigned int i;
+    unsigned char i;
     C2DA* p2DA = new C2DA(CResRef("PriorityGroups"), 0);
 
     if (p2DA->Load2DArray() == 0)
@@ -119,12 +117,10 @@ void CExoSoundInternal::LoadPriorityGroups()
         return;
     }
 
-    unsigned char nRows = static_cast<unsigned char>(p2DA->m_nRows);
-    m_maxGroup = nRows;
+    m_maxGroup = static_cast<unsigned char>(p2DA->m_nRows);
+    m_paGroups = new CPriorityGroup[GetNumPriorityGroups()];
 
-    m_paGroups = new CPriorityGroup[nRows];
-
-    for (i = 0; i < m_maxGroup; i++)
+    for (i = 0; i < GetNumPriorityGroups(); i++)
     {
         int nValue;
         float fMaxVolumeDistance;
@@ -150,7 +146,10 @@ void CExoSoundInternal::LoadPriorityGroups()
             m_paGroups[i].m_nMaxPlaying = static_cast<unsigned char>(nValue);
 
         if (p2DA->GetINTEntry(i, CExoString("Interrupt"), &nValue))
-            m_paGroups[i].m_nInterrupt = nValue;
+        {
+            CPriorityGroup* pGroup = &m_paGroups[i];
+            pGroup->m_nInterrupt = nValue;
+        }
 
         if (p2DA->GetINTEntry(i, CExoString("FadeTime"), &nValue))
             m_paGroups[i].m_nFadeTime = static_cast<unsigned short>(nValue);
@@ -165,16 +164,13 @@ void CExoSoundInternal::LoadPriorityGroups()
         if (p2DA->GetFLOATEntry(i, CExoString(PRIORITYGROUP_DIST_COLUMN("MaxVolumeDist")), &fMaxVolumeDistance) &&
             p2DA->GetFLOATEntry(i, CExoString(PRIORITYGROUP_DIST_COLUMN("MinVolumeDist")), &fMinVolumeDistance))
         {
-            m_paGroups[i].m_fMaxDistance = fMinVolumeDistance;
-            m_paGroups[i].m_fMinDistance = fMaxVolumeDistance;
+            m_paGroups[i].SetVolumeDistances(fMinVolumeDistance, fMaxVolumeDistance);
         }
 #undef PRIORITYGROUP_DIST_COLUMN
 
         if (p2DA->GetFLOATEntry(i, CExoString("PlaybackVariance"), &fPlaybackVariance))
         {
-            fPlaybackVariance = fPlaybackVariance < 0.0f ? 0.0f : fPlaybackVariance;
-            fPlaybackVariance = fPlaybackVariance > 1.0f ? 1.0f : fPlaybackVariance;
-            m_paGroups[i].m_fPlaybackVariance = fPlaybackVariance;
+            m_paGroups[i].m_fPlaybackVariance = (1.0f < ((0.0f > fPlaybackVariance) ? 0.0f : fPlaybackVariance)) ? 1.0f : ((0.0f > fPlaybackVariance) ? 0.0f : fPlaybackVariance);
         }
     }
 
@@ -424,17 +420,17 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
     {
         if (i < m_nNumber3DVoices)
         {
-            m_pa3DVoices[i].m_pSource = 0;
+            m_pa3DVoices[i].m_bInUse = 0;
             m_pa3DVoices[i].m_nReserved1 = 0;
             m_pa3DVoices[i].m_nChannel = static_cast<uint64_t>(-1);
-            m_pa3DVoices[i].m_bInUse = 0;
+            m_pa3DVoices[i].m_pSource = 0;
         }
         if (i < m_nNumber2DVoices)
         {
-            m_pa2DVoices[i].m_pSource = 0;
+            m_pa2DVoices[i].m_bInUse = 0;
             m_pa2DVoices[i].m_nReserved1 = 0;
             m_pa2DVoices[i].m_nChannel = static_cast<uint64_t>(-1);
-            m_pa2DVoices[i].m_bInUse = 0;
+            m_pa2DVoices[i].m_pSource = 0;
         }
     }
 
@@ -772,6 +768,8 @@ void CExoSoundInternal::Render()
     int nNow = static_cast<int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000);
     unsigned int nElapsed = static_cast<unsigned int>(nNow - m_nLastRenderTime);
     m_nLastRenderTime = nNow;
+    float fStep = static_cast<float>(nElapsed) / 1000.0f;
+    fStep = fStep < 0.1f ? fStep : 0.1f;
 
     float fDesired = m_fDesiredAmbientScale;
     if (m_nDesiredEnvironment != m_environment)
@@ -779,9 +777,6 @@ void CExoSoundInternal::Render()
 
     if (fDesired != m_fAmbientScale)
     {
-        float fStep = static_cast<float>(nElapsed) / 1000.0f;
-        fStep = fStep < 0.1f ? fStep : 0.1f;
-
         m_fAmbientScale += fStep * (fDesired - m_fAmbientScaleRampStart);
 
         if (fDesired < m_fAmbientScale && fDesired > m_fAmbientScaleRampStart)
@@ -829,28 +824,18 @@ void CExoSoundInternal::Render()
 
         while (pNode != 0)
         {
-            if (pStream->m_b3D != 0)
+            if (pStream->m_b3D != 0 && pStream->m_bLooping != 0 && !pStream->GetWithinRangeOfListener())
             {
-                if (pStream->m_bLooping == 0)
-                {
-                    pStream->Update3DStream();
-                }
-                else if (!pStream->GetWithinRangeOfListener())
-                {
-                    m_lStreaming.GetNext(pNode);
-                    pStream->Stop(1);
-                    AddToNonPlayingStreamingLoopingList(pStream);
-                    if (pNode == 0)
-                        break;
+                m_lStreaming.GetNext(pNode);
+                pStream->Stop(1);
+                AddToNonPlayingStreamingLoopingList(pStream);
+                if (pNode != 0)
                     pStream = static_cast<CExoStreamingSoundSourceInternal*>(
                         m_lStreaming.GetAtPos(pNode));
-                    continue;
-                }
-                else if (pStream->m_b3D != 0)
-                {
-                    pStream->Update3DStream();
-                }
+                continue;
             }
+            if (pStream->m_b3D != 0)
+                pStream->Update3DStream();
             pStream = m_lStreaming.GetNext(pNode);
         }
     }
@@ -861,26 +846,31 @@ void CExoSoundInternal::Render()
         CExoStreamingSoundSourceInternal* pStream = 0;
         if (m_lNonPlayingStreamingLooping.m_pInternal->m_pHead != 0)
             pStream = static_cast<CExoStreamingSoundSourceInternal*>(m_lNonPlayingStreamingLooping.m_pInternal->m_pHead->m_pData);
+        CPriorityGroup* pGroup = 0;
 
         while (pNode != 0)
         {
-            CPriorityGroup* pGroup = GetPriorityGroup(pStream->m_nPriorityGroup);
+            pGroup = GetPriorityGroup(pStream->m_nPriorityGroup);
 
-            if (m_lStreaming.m_pInternal->m_nCount <
-                    static_cast<unsigned int>(m_nNumber2DVoices - m_nNumber2DVoices / 2) &&
-                (pGroup == 0 || pGroup->m_nPlayingCount < pGroup->m_nMaxPlaying) &&
-                pStream->m_bLooping != 0 &&
-                pStream->GetWithinRangeOfListener())
+            if (m_lStreaming.m_pInternal->m_nCount >=
+                    static_cast<unsigned int>(m_nNumber2DVoices - m_nNumber2DVoices / 2) ||
+                (pGroup != 0 && pGroup->m_nPlayingCount >= pGroup->m_nMaxPlaying))
+            {
+                pStream = static_cast<CExoStreamingSoundSourceInternal*>(
+                    m_lNonPlayingStreamingLooping.GetNext(pNode));
+                continue;
+            }
+
+            if (pStream->m_bLooping != 0 && pStream->GetWithinRangeOfListener())
             {
                 pStream->Update3DStream();
                 pStream->Play(pStream->m_resRef, pStream->m_nResType, 0, 0, 0);
 
                 // Unlink the entry just started; the walk resumes at its successor.
                 pNode = RemoveFromNonPlayingStreamingLoopingList(pStream);
-                if (pNode == 0)
-                    break;
-                pStream = static_cast<CExoStreamingSoundSourceInternal*>(
-                    m_lNonPlayingStreamingLooping.GetAtPos(pNode));
+                if (pNode != 0)
+                    pStream = static_cast<CExoStreamingSoundSourceInternal*>(
+                        m_lNonPlayingStreamingLooping.GetAtPos(pNode));
                 continue;
             }
 
@@ -921,10 +911,9 @@ void CExoSoundInternal::Render()
                     {
                         pNode = RemoveFromStreamingList(pStream);
                         pStream->Stop(0);
-                        if (pNode == 0)
-                            break;
-                        pStream = static_cast<CExoStreamingSoundSourceInternal*>(
-                            m_lStreaming.GetAtPos(pNode));
+                        if (pNode != 0)
+                            pStream = static_cast<CExoStreamingSoundSourceInternal*>(
+                                m_lStreaming.GetAtPos(pNode));
                         continue;
                     }
                     pStream = static_cast<CExoStreamingSoundSourceInternal*>(
@@ -945,8 +934,8 @@ void CExoSoundInternal::Render()
                 f = 1.0f;
 
             m_fDialogVolumeRaw = f * m_fDialogVolume;
-            m_fMusicVolumeRaw = m_fMusicVolume * f;
-            m_fSoundEffectVolumeRaw = m_fSoundEffectVolume * f;
+            m_fSoundEffectVolumeRaw = f * m_fSoundEffectVolume;
+            m_fMusicVolumeRaw = f * m_fMusicVolume;
             ApplyNewVolume(1);
 
             if (f == 1.0f)
@@ -979,11 +968,13 @@ void CExoSoundInternal::Render()
             pNode = RemoveFromDelayedOneShotList(pSource);
             pSource->Play(0, 0);
             if (pSource->m_bOneShotFailed != 0)
+            {
                 delete pSource;
-            if (pNode == 0)
-                break;
+                pSource = 0;
+            }
             // The walk advances through m_lPlaying rather than the list just removed from.
-            pSource = m_lPlaying.GetAtPos(pNode);
+            if (pNode != 0)
+                pSource = m_lPlaying.GetAtPos(pNode);
         }
     }
 
@@ -1019,10 +1010,9 @@ void CExoSoundInternal::Render()
                     {
                         pNode = RemoveFromStreamingList(pStream);
                         pStream->Stop(0);
-                        if (pNode == 0)
-                            break;
-                        pStream = static_cast<CExoStreamingSoundSourceInternal*>(
-                            m_lStreaming.GetAtPos(pNode));
+                        if (pNode != 0)
+                            pStream = static_cast<CExoStreamingSoundSourceInternal*>(
+                                m_lStreaming.GetAtPos(pNode));
                         continue;
                     }
                 }
@@ -1040,16 +1030,24 @@ void CExoSoundInternal::Render()
 
         while (pNode != 0)
         {
-            if (pSource->IsPlaying())
+            if (!pSource->IsPlaying())
             {
-                if (pSource->GetWithinRangeOfListener())
+                pNode = RemoveFromPlayingList(pSource);
+                if (pSource->m_bOneShot)
                 {
-                    if (m_fAmbientScale != m_fAmbientScaleRampStart)
-                        pSource->SetVolume(pSource->m_nVolume, 0, m_fAmbientScale);
-                    pSource = m_lPlaying.GetNext(pNode);
-                    continue;
+                    if (!m_lStoppingOneShots.Contains(pSource))
+                        delete pSource;
+                    pSource = 0;
                 }
-
+                else if (!pSource->IsPaused())
+                {
+                    pSource->ShutDownSource(false);
+                }
+                if (pNode != 0)
+                    pSource = m_lPlaying.GetAtPos(pNode);
+            }
+            else if (!pSource->GetWithinRangeOfListener())
+            {
                 // Still playing but out of range, so it leaves the playing list.
                 pNode = RemoveFromPlayingList(pSource);
                 if (pSource->m_bOneShot)
@@ -1065,6 +1063,7 @@ void CExoSoundInternal::Render()
                     {
                         delete pSource;
                     }
+                    pSource = 0;
                 }
                 else
                 {
@@ -1072,24 +1071,15 @@ void CExoSoundInternal::Render()
                     if (pSource->m_bLooping != 0)
                         AddToNonPlayingLoopingList(pSource);
                 }
+                if (pNode != 0)
+                    pSource = m_lPlaying.GetAtPos(pNode);
             }
             else
             {
-                pNode = RemoveFromPlayingList(pSource);
-                if (pSource->m_bOneShot)
-                {
-                    if (!m_lStoppingOneShots.Contains(pSource))
-                        delete pSource;
-                }
-                else if (!pSource->IsPaused())
-                {
-                    pSource->ShutDownSource(false);
-                }
+                if (m_fAmbientScale != m_fAmbientScaleRampStart)
+                    pSource->SetVolume(pSource->m_nVolume, 0, m_fAmbientScale);
+                pSource = m_lPlaying.GetNext(pNode);
             }
-
-            if (pNode == 0)
-                break;
-            pSource = m_lPlaying.GetAtPos(pNode);
         }
     }
 
@@ -1104,9 +1094,8 @@ void CExoSoundInternal::Render()
         {
             m_lNonPlayingLooping.GetNext(pNode);
             pSource->Play(1, 0);
-            if (pNode == 0)
-                break;
-            pSource = m_lNonPlayingLooping.GetAtPos(pNode);
+            if (pNode != 0)
+                pSource = m_lNonPlayingLooping.GetAtPos(pNode);
         }
     }
 
@@ -1252,6 +1241,7 @@ int CExoSoundInternal::AddToStreamingList(CExoStreamingSoundSourceInternal* pSou
         if (pGroup == 0)
             return 0;
 
+        const unsigned char& nGroupPriority = pGroup->m_nPriority;
         CExoStreamingSoundSourceInternal* pBest = 0;
         unsigned char nBestScore = 0;
 
@@ -1260,22 +1250,27 @@ int CExoSoundInternal::AddToStreamingList(CExoStreamingSoundSourceInternal* pSou
         if (m_lStreaming.m_pInternal->m_pHead != 0)
             pObj = static_cast<CExoStreamingSoundSourceInternal*>(m_lStreaming.m_pInternal->m_pHead->m_pData);
 
-        for (; pNode != 0;
-             pObj = m_lStreaming.GetNext(pNode))
+        while (pNode != 0)
         {
-            if (pObj->m_bLooping)
+            if (pObj->m_bLooping == 0)
+            {
+                pObj = m_lStreaming.GetNext(pNode);
+                continue;
+            }
+            else
             {
                 CPriorityGroup* pSourceGroup = GetPriorityGroup(pObj->m_nPriorityGroup);
                 if (pSourceGroup != 0)
                 {
                     unsigned char nScore = pSourceGroup->m_nPriority;
-                    if (nScore > pGroup->m_nPriority && nScore > nBestScore)
+                    if (nScore > nGroupPriority && nScore > nBestScore)
                     {
                         nBestScore = nScore;
                         pBest = pObj;
                     }
                 }
             }
+            pObj = m_lStreaming.GetNext(pNode);
         }
 
         if (pBest == 0)
@@ -1355,8 +1350,29 @@ void CExoSoundInternal::SetListenerOrientation(const Vector& vDir, const Vector&
     m_audioSystem.Set3DListenerOrientation(vDir.x, vDir.y, -vDir.z, vUp.x, vUp.y, -vUp.z);
 }
 
+static inline void SetSourceOcclusion(CExoSoundSourceInternal* pSource, const Vector& vPos, unsigned int nTime, float fFactor)
+{
+    pSource->m_vOcclusionPosition = vPos;
+    pSource->m_nOcclusionTime = nTime;
+    pSource->m_fOcclusionFactor = fFactor;
+}
+
+// The streaming twin takes the position by value, and its position is read through a by-value getter.
+static inline void SetStreamOcclusion(CExoStreamingSoundSourceInternal* pStream, Vector vPos, unsigned int nTime, float fFactor)
+{
+    pStream->m_vOcclusionPosition = vPos;
+    pStream->m_nOcclusionTime = nTime;
+    pStream->m_fOcclusionFactor = fFactor;
+}
+
+static inline Vector GetStreamPosition(CExoStreamingSoundSourceInternal* pStream)
+{
+    return pStream->m_vPosition;
+}
+
 void CExoSoundInternal::OcclusionRender(unsigned int nMaxTime)
 {
+    CExoLinkedListNode* pNode;
     CExoLinkedListNode* pStartNode = m_pOcclusionCursor;
     unsigned int nLastTime = static_cast<unsigned int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000);
     unsigned int nNow;
@@ -1380,7 +1396,7 @@ void CExoSoundInternal::OcclusionRender(unsigned int nMaxTime)
     {
         if (m_nOcclusionCursorList == 1)
         {
-            CExoLinkedListNode* pNode = m_pOcclusionCursor;
+            pNode = m_pOcclusionCursor;
 
             while (pNode != 0)
             {
@@ -1397,7 +1413,7 @@ void CExoSoundInternal::OcclusionRender(unsigned int nMaxTime)
                 {
                     Vector vSourcePos = pSource->m_vPosition;
                     Vector vClosest = m_vListenerPosition;
-                    unsigned int nTime = static_cast<unsigned int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000);
+                    uint32_l_t nTime = static_cast<unsigned int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000);
                     float fFactor = 0.0f;
 
                     if (GetClosestRecentSound(vSourcePos, vClosest, nTime, fFactor))
@@ -1405,16 +1421,12 @@ void CExoSoundInternal::OcclusionRender(unsigned int nMaxTime)
                         if (m_nOcclusionMaxTimeHigh < nMaxTime)
                             m_nOcclusionMaxTimeHigh = nMaxTime;
 
-                        pSource->m_vOcclusionPosition = vClosest;
-                        pSource->m_fOcclusionFactor = fFactor;
-                        pSource->m_nOcclusionTime = nTime;
+                        SetSourceOcclusion(pSource, vClosest, nTime, fFactor);
                     }
                     else
                     {
                         fFactor = GetObstructionFactor(vSourcePos, vClosest);
-                        pSource->m_vOcclusionPosition = vClosest;
-                        pSource->m_fOcclusionFactor = fFactor;
-                        pSource->m_nOcclusionTime = nTime;
+                        SetSourceOcclusion(pSource, vClosest, nTime, fFactor);
 
                         if (++m_nObstructionTests > m_nObstructionTestsMax)
                             m_nObstructionTestsMax = m_nObstructionTests;
@@ -1437,28 +1449,30 @@ void CExoSoundInternal::OcclusionRender(unsigned int nMaxTime)
                 goto done;
             }
 
-            if (pNode == 0)
+            if (pNode != 0)
+            {
+                m_pOcclusionCursor = pNode;
+            }
+            else
             {
                 m_nOcclusionCursorList = 2;
-                pNode = m_lStreaming.m_pInternal->m_pHead;
+                m_pOcclusionCursor = m_lStreaming.GetHeadPos();
             }
-
-            m_pOcclusionCursor = pNode;
 
             nNow = static_cast<unsigned int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000);
             m_nOcclusionTimeUsed += static_cast<int>(nNow - nLastTime);
             nLastTime = nNow;
         }
 
-        if (!bFirstPass && m_pOcclusionCursor == pStartNode)
+        if (!bFirstPass && pStartNode == m_pOcclusionCursor)
         {
             m_nObstructionTests = 0;
-            goto done;
+            break;
         }
 
         if (m_nOcclusionCursorList == 2)
         {
-            CExoLinkedListNode* pNode = m_pOcclusionCursor;
+            pNode = m_pOcclusionCursor;
 
             while (pNode != 0)
             {
@@ -1472,29 +1486,25 @@ void CExoSoundInternal::OcclusionRender(unsigned int nMaxTime)
 
                 if (pStream != 0 && pStream->IsPlaying() && pStream->m_b3D)
                 {
-                    Vector vSourcePos(pStream->m_vPosition.x, pStream->m_vPosition.y, pStream->m_vPosition.z);
+                    Vector vSourcePos = GetStreamPosition(pStream);
                     Vector vClosest = m_vListenerPosition;
-                    unsigned int nTime = static_cast<unsigned int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000);
+                    uint32_l_t nTime = static_cast<unsigned int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000);
                     float fFactor = 0.0f;
 
-                    if (!GetClosestRecentSound(vSourcePos, vClosest, nTime, fFactor))
-                    {
-                        fFactor = GetObstructionFactor(vSourcePos, vClosest);
-                        pStream->m_vOcclusionPosition = vClosest;
-                        pStream->m_fOcclusionFactor = fFactor;
-                        pStream->m_nOcclusionTime = nTime;
-
-                        if (++m_nObstructionTests > m_nObstructionTestsMax)
-                            m_nObstructionTestsMax = m_nObstructionTests;
-                    }
-                    else
+                    if (GetClosestRecentSound(vSourcePos, vClosest, nTime, fFactor))
                     {
                         if (m_nOcclusionMaxTimeHigh < nMaxTime)
                             m_nOcclusionMaxTimeHigh = nMaxTime;
 
-                        pStream->m_vOcclusionPosition = vClosest;
-                        pStream->m_fOcclusionFactor = fFactor;
-                        pStream->m_nOcclusionTime = nTime;
+                        SetStreamOcclusion(pStream, vClosest, nTime, fFactor);
+                    }
+                    else
+                    {
+                        fFactor = GetObstructionFactor(vSourcePos, vClosest);
+                        SetStreamOcclusion(pStream, vClosest, nTime, fFactor);
+
+                        if (++m_nObstructionTests > m_nObstructionTestsMax)
+                            m_nObstructionTestsMax = m_nObstructionTests;
                     }
 
                     g_pExoBase->m_pTimers->GetHighResolutionTimer();
@@ -1518,10 +1528,12 @@ void CExoSoundInternal::OcclusionRender(unsigned int nMaxTime)
             if (pNode == 0)
             {
                 m_nOcclusionCursorList = 1;
-                pNode = m_lPlaying.m_pInternal->m_pHead;
+                m_pOcclusionCursor = m_lPlaying.GetHeadPos();
             }
-
-            m_pOcclusionCursor = pNode;
+            else
+            {
+                m_pOcclusionCursor = pNode;
+            }
 
             nNow = static_cast<unsigned int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000);
             m_nOcclusionTimeUsed += static_cast<int>(nNow - nLastTime);
@@ -1536,10 +1548,9 @@ void CExoSoundInternal::OcclusionRender(unsigned int nMaxTime)
     }
 
 done:
+    m_nOcclusionTimeUsed = 0;
     if (m_nOcclusionIdleFrames > m_nOcclusionIdleFramesMax)
         m_nOcclusionIdleFramesMax = m_nOcclusionIdleFrames;
-
-    m_nOcclusionTimeUsed = 0;
 }
 
 void CExoSoundInternal::PlaySourceOn2DVoice(CExoSoundSourceInternal* pSource, C2DVoice* pVoice)
@@ -1569,14 +1580,14 @@ void CExoSoundInternal::PlaySourceOn2DVoice(CExoSoundSourceInternal* pSource, C2
 
 
 int CExoSoundInternal::GetClosestRecentSound(const Vector& vSourcePos, Vector& vClosestPos,
-                                            unsigned int& nTime, float& fFactor)
+                                            uint32_l_t& nTime, float& fFactor)
 {
     Vector vSource = vSourcePos;
     Vector vClosest = vClosestPos;
     unsigned int nStart = nTime;
 
-    CExoLinkedListNode* pNode = m_lPlaying.m_pInternal->m_pHead;
-    while (pNode)
+    CExoLinkedListNode* pNode;
+    for (pNode = m_lPlaying.m_pInternal->m_pHead; pNode != 0; m_lPlaying.GetNext(pNode))
     {
         CExoSoundSourceInternal* pSource =
             m_lPlaying.GetAtPos(pNode);
@@ -1586,22 +1597,19 @@ int CExoSoundInternal::GetClosestRecentSound(const Vector& vSourcePos, Vector& v
             Vector vPosition = pSource->m_vPosition;
             Vector vOcclusion = pSource->m_vOcclusionPosition;
             unsigned int nOcclusionTime = pSource->m_nOcclusionTime;
-            if (magnitude(vSource - vPosition) < 0.5f
-                && magnitude(vClosest - vOcclusion) < 0.5f
-                && nOcclusionTime - nStart <= 174)
-            {
-                vClosestPos = vOcclusion;
-                nTime = nOcclusionTime;
-                fFactor = pSource->m_fOcclusionFactor;
-                return 1;
-            }
-        }
+            if (!(magnitude(vSource - vPosition) < 0.5f)
+                || !(magnitude(vClosest - vOcclusion) < 0.5f)
+                || nOcclusionTime - nStart > 174)
+                continue;
 
-        m_lPlaying.GetNext(pNode);
+            vClosestPos = vOcclusion;
+            nTime = nOcclusionTime;
+            fFactor = pSource->m_fOcclusionFactor;
+            return 1;
+        }
     }
 
-    pNode = m_lStreaming.m_pInternal->m_pHead;
-    while (pNode)
+    for (pNode = m_lStreaming.m_pInternal->m_pHead; pNode != 0; m_lStreaming.GetNext(pNode))
     {
         CExoStreamingSoundSourceInternal* pSource =
             m_lStreaming.GetAtPos(pNode);
@@ -1611,18 +1619,16 @@ int CExoSoundInternal::GetClosestRecentSound(const Vector& vSourcePos, Vector& v
             Vector vPosition = pSource->m_vPosition;
             Vector vOcclusion = pSource->m_vOcclusionPosition;
             unsigned int nOcclusionTime = pSource->m_nOcclusionTime;
-            if (magnitude(vSource - vPosition) < 0.5f
-                && magnitude(vClosest - vOcclusion) < 0.5f
-                && nOcclusionTime - nStart <= 174)
-            {
-                vClosestPos = vOcclusion;
-                nTime = nOcclusionTime;
-                fFactor = pSource->m_fOcclusionFactor;
-                return 1;
-            }
-        }
+            if (!(magnitude(vSource - vPosition) < 0.5f)
+                || !(magnitude(vClosest - vOcclusion) < 0.5f)
+                || nOcclusionTime - nStart > 174)
+                continue;
 
-        m_lStreaming.GetNext(pNode);
+            vClosestPos = vOcclusion;
+            nTime = nOcclusionTime;
+            fFactor = pSource->m_fOcclusionFactor;
+            return 1;
+        }
     }
 
     return 0;
@@ -1662,21 +1668,17 @@ void CExoSoundInternal::PlaySourceOn3DVoice(CExoSoundSourceInternal* pSource, C3
 
     Vector vSourcePos = pSource->m_vPosition;
     Vector vClosest = m_vListenerPosition;
-    unsigned int nTime = static_cast<unsigned int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000);
+    uint32_l_t nTime = static_cast<unsigned int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000);
     float fFactor = 0.0f;
 
     if (GetClosestRecentSound(vSourcePos, vClosest, nTime, fFactor))
     {
-        pSource->m_vOcclusionPosition = vClosest;
-        pSource->m_fOcclusionFactor = fFactor;
-        pSource->m_nOcclusionTime = nTime;
+        SetSourceOcclusion(pSource, vClosest, nTime, fFactor);
     }
     else
     {
         fFactor = GetObstructionFactor(vSourcePos, vClosest);
-        pSource->m_vOcclusionPosition = vClosest;
-        pSource->m_fOcclusionFactor = fFactor;
-        pSource->m_nOcclusionTime = nTime;
+        SetSourceOcclusion(pSource, vClosest, nTime, fFactor);
 
         if (++m_nObstructionTests > m_nObstructionTestsMax)
             m_nObstructionTestsMax = m_nObstructionTests;
@@ -1684,7 +1686,8 @@ void CExoSoundInternal::PlaySourceOn3DVoice(CExoSoundSourceInternal* pSource, C3
 
     pSource->DoObstructionWork();
 
-    m_nOcclusionTimeUsed += static_cast<int>(static_cast<unsigned int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000) - nTime);
+    nTime = static_cast<unsigned int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000) - nTime;
+    m_nOcclusionTimeUsed += nTime;
     m_audioSystem.ResumeChannel(pVoice->m_nChannel);
 }
 
@@ -1767,10 +1770,10 @@ int CExoSoundInternal::GetPauseable(CExoSoundSourceInternal* pSource)
     return 1;
 }
 
-int CExoSoundInternal::Test2D3DBias()
+void CExoSoundInternal::Test2D3DBias()
 {
     PlayOneShotSound(CResRef("soundbias_test"), 11, 250, 0, 0.0f, 0.0f);
-    return Play3DOneShotSound(CResRef("soundbias_test"), m_vListenerPosition, 11, 1000, 0,
+    Play3DOneShotSound(CResRef("soundbias_test"), m_vListenerPosition, 11, 1000, 0,
                              0.0f, 0.0f);
 }
 
@@ -1959,8 +1962,10 @@ int CExoSoundInternal::Play3DOneShotSound(const CResRef& resRef, Vector vPositio
             pSource->SetPitchVariance(fPitchVariance);
 
         CPriorityGroup* pGroup = GetPriorityGroup(nPriorityGroup);
-        pSource->m_fMaxDistance = pGroup->m_fMaxDistance;
-        pSource->m_fMinDistance = pGroup->m_fMinDistance;
+        float fMinDistance = pGroup->m_fMinDistance;
+        float fMaxDistance = pGroup->m_fMaxDistance;
+        pSource->m_fMaxDistance = fMaxDistance;
+        pSource->m_fMinDistance = fMinDistance;
 
         if (nDelay != 0)
         {
@@ -2299,10 +2304,8 @@ int CExoSoundInternal::RemoveAllSounds()
 
 void CExoSoundInternal::StopAllOneShots()
 {
-    CExoLinkedListNode* pNode = m_lPlaying.m_pInternal->m_pHead;
-    CExoSoundSourceInternal* pObj = 0;
-    if (m_lPlaying.m_pInternal->m_pHead != 0)
-        pObj = static_cast<CExoSoundSourceInternal*>(m_lPlaying.m_pInternal->m_pHead->m_pData);
+    CExoLinkedListNode* pNode = m_lPlaying.GetHeadPos();
+    CExoSoundSourceInternal* pObj = m_lPlaying.GetHead();
 
     while (pNode != 0)
     {
@@ -2332,6 +2335,8 @@ void CExoSoundInternal::StopAllOneShots()
 
             if (pNode != 0)
                 pObj = m_lPlaying.GetAtPos(pNode);
+            else
+                pObj = 0;
         }
     }
 }
@@ -2378,19 +2383,17 @@ void CExoSoundInternal::SetSoundMode(int mode, int flag)
         return;
     }
 
-    nCurrent = m_aSoundModes[m_nSoundModeIndex];
-
-    if (nCurrent == mode && mode != CExoSound::CEXOSOUND_MODE_GENERIC)
+    if (mode != CExoSound::CEXOSOUND_MODE_GENERIC && mode == m_aSoundModes[m_nSoundModeIndex])
         return;
 
-    if (nCurrent == CExoSound::CEXOSOUND_MODE_MUTE)
+    if (m_aSoundModes[m_nSoundModeIndex] == CExoSound::CEXOSOUND_MODE_MUTE)
         UnMuteSound();
 
     nCurrent = m_aSoundModes[m_nSoundModeIndex];
 
-    if (nCurrent == CExoSound::CEXOSOUND_MODE_PAUSE_ALL_BUT_MUSIC ||
+    if (nCurrent == CExoSound::CEXOSOUND_MODE_PAUSE ||
         nCurrent == CExoSound::CEXOSOUND_MODE_PAUSE_ALL ||
-        nCurrent == CExoSound::CEXOSOUND_MODE_PAUSE)
+        nCurrent == CExoSound::CEXOSOUND_MODE_PAUSE_ALL_BUT_MUSIC)
         ResumeAllSounds();
 
     if (mode == CExoSound::CEXOSOUND_MODE_GENERIC)
@@ -2410,9 +2413,9 @@ void CExoSoundInternal::SetSoundMode(int mode, int flag)
     if (nCurrent == CExoSound::CEXOSOUND_MODE_MUTE)
         MuteSound();
 
-    if (nCurrent == CExoSound::CEXOSOUND_MODE_PAUSE_ALL_BUT_MUSIC ||
+    if (nCurrent == CExoSound::CEXOSOUND_MODE_PAUSE ||
         nCurrent == CExoSound::CEXOSOUND_MODE_PAUSE_ALL ||
-        nCurrent == CExoSound::CEXOSOUND_MODE_PAUSE)
+        nCurrent == CExoSound::CEXOSOUND_MODE_PAUSE_ALL_BUT_MUSIC)
     {
 #if KOTOR1
         PauseAllSounds(0);

@@ -44,14 +44,12 @@ char* skipspace(char* pszLine)
 char* firstword(char* pszLine)
 {
     static char buf[64];
-    int nLen = 0;
-    if (pszLine) {
-        while (pszLine[nLen] && pszLine[nLen] != ' ' && pszLine[nLen] != '\t' && pszLine[nLen] != '\n' && pszLine[nLen] != '\r') {
-            nLen++;
-            buf[nLen - 1] = pszLine[nLen - 1];
-        }
-    }
-    buf[nLen] = 0;
+    int nLength;
+
+    nLength = 0;
+    while (pszLine != 0 && *pszLine != 0 && *pszLine != ' ' && *pszLine != '\t' && *pszLine != '\n' && *pszLine != '\r')
+        buf[nLength++] = *pszLine++;
+    buf[nLength] = 0;
     return buf;
 }
 
@@ -382,40 +380,37 @@ void Parse(char* pszLine, List<T>& list)
     int nCount = 0;
     char cType;
     int nScan = sscanf(pszLine, "%d %c", &nCount, &cType);
-    if (nScan <= 0) {
+    if (nScan > 0) {
+        list.SetSize(nCount);
+        if (nScan == 1) {
+            // The count-only form reads one element per following line.
+            for (int i = 0; i < list.m_count; i++) {
+                char* pszNext = AurResGetNextLine();
+                if (!pszNext)
+                    break;
+                Parse(pszNext, list.m_pData[i]);
+            }
+        } else {
+            // In the packed-blob form the elements are the resource's raw bytes.
+            int nBytes = nCount * sizeof(T);
+            memcpy(static_cast<void*>(list.m_pData), AurResGetData(nBytes), nBytes);  // idiom-exempt: runtime length -- nCount * sizeof(T), hoisted into an int because the .so sign-extends that 32-bit value into memcpy's size_t (sxtw x2)
+            pszLine[0] = 0;
+        }
+    } else {
         // One element per line until the terminator.
         while ((pszLine = AurResGetNextLine()) != 0) {
             if (!strncmp(skipspace(pszLine), "endlist", strlen("endlist")))
                 break;
-            if (list.m_count != 0) {
-                if (list.m_count == nCount)
-                    list.Add(list.m_pData[list.m_count - 1]);
-            } else {
+            if (list.m_count == 0)
                 list.SetSize(1);
-            }
+            else if (list.m_count == nCount)
+                list.Add(list.m_pData[list.m_count - 1]);
             // The local copy is required; it keeps the boundary read ahead of the data load.
             int n = nCount;
             Parse(pszLine, list.m_pData[n]);
             nCount++;
         }
         skipspace(skipspace(pszLine) + strlen("endlist"));
-        return;
-    }
-
-    list.SetSize(nCount);
-    if (nScan == 1) {
-        // The count-only form reads one element per following line.
-        for (int64_t i = 0; i < list.m_count; i++) {
-            char* pszNext = AurResGetNextLine();
-            if (!pszNext)
-                break;
-            Parse(pszNext, list.m_pData[i]);
-        }
-    } else {
-        // In the packed-blob form the elements are the resource's raw bytes.
-        int nBytes = nCount * sizeof(T);
-        memcpy(static_cast<void*>(list.m_pData), AurResGetData(nBytes), nBytes);  // idiom-exempt: runtime length -- nCount * sizeof(T), hoisted into an int because the .so sign-extends that 32-bit value into memcpy's size_t (sxtw x2)
-        pszLine[0] = 0;
     }
 }
 
@@ -424,7 +419,7 @@ template void Parse<int>(char*, List<int>&);
 template void Parse<MaxFace_PostProcess>(char*, List<MaxFace_PostProcess>&);
 template void Parse<unsigned int>(char*, List<unsigned int>&);
 template void Parse<SkinVertexWeight>(char*, List<SkinVertexWeight>&);
-template void Parse<Quaternion>(char*, List<Quaternion>&);  // EFFECTIVE (K1 armv7): one spill reload scheduled after the element store, same length
+template void Parse<Quaternion>(char*, List<Quaternion>&);
 #if KOTOR1  // K1 emits the float and Vector readers here; in K2 they live in other translation units
 template void Parse<float>(char*, List<float>&);
 template void Parse<Vector>(char*, List<Vector>&);
@@ -482,27 +477,26 @@ void Parse<char*>(char* pszLine, List<char*>& list)
 
 // ---- the AurGenericKey controller family --------------------------------------------------------
 #include "auranim.h"
-extern float cullvalueforkeys;
+// The ASCII model loader's key-list switches (AddGenericController).
+int compressquaternions = 1;
+float cullvalueforkeys = 0.0001f;
+int cullunnecessary = 1;
 
 // Walks the key list backwards and drops a key that sits within the threshold of both its
 // neighbours (every one of the four axis/angle values), i.e. one that adds nothing to the straight
-// line between them. The threshold is re-read for every test: DelIndex may write it.
-// EFFECTIVE (armv7): the loop guard is `cmp #2; blt` in the orig, `cmp #1; ble` in ours.
+// line between them.
 void CullUnnecessaryKeys(List<AurGenericKey>& list)
 {
-    int i;
-    for (i = list.m_count - 2; i > 1; i--) {
-        AurGenericKey* pPrev = &list.m_pData[i - 2];
-        AurGenericKey* pKey = &list.m_pData[i - 1];
-        AurGenericKey* pNext = &list.m_pData[i];
-        if (fabsf(pNext->m_afValues[1] - pKey->m_afValues[1]) < cullvalueforkeys
-            && fabsf(pNext->m_afValues[2] - pKey->m_afValues[2]) < cullvalueforkeys
-            && fabsf(pNext->m_afValues[3] - pKey->m_afValues[3]) < cullvalueforkeys
-            && fabsf(pNext->m_afValues[4] - pKey->m_afValues[4]) < cullvalueforkeys
-            && fabsf(pPrev->m_afValues[1] - pKey->m_afValues[1]) < cullvalueforkeys
-            && fabsf(pPrev->m_afValues[2] - pKey->m_afValues[2]) < cullvalueforkeys
-            && fabsf(pPrev->m_afValues[3] - pKey->m_afValues[3]) < cullvalueforkeys
-            && fabsf(pPrev->m_afValues[4] - pKey->m_afValues[4]) < cullvalueforkeys)
+    int i = list.m_count - 1;
+    while (--i > 1) {
+        if (fabsf(list[i].m_afValues[1] - list[i - 1].m_afValues[1]) < cullvalueforkeys
+            && fabsf(list[i].m_afValues[2] - list[i - 1].m_afValues[2]) < cullvalueforkeys
+            && fabsf(list[i].m_afValues[3] - list[i - 1].m_afValues[3]) < cullvalueforkeys
+            && fabsf(list[i].m_afValues[4] - list[i - 1].m_afValues[4]) < cullvalueforkeys
+            && fabsf(list[i - 2].m_afValues[1] - list[i - 1].m_afValues[1]) < cullvalueforkeys
+            && fabsf(list[i - 2].m_afValues[2] - list[i - 1].m_afValues[2]) < cullvalueforkeys
+            && fabsf(list[i - 2].m_afValues[3] - list[i - 1].m_afValues[3]) < cullvalueforkeys
+            && fabsf(list[i - 2].m_afValues[4] - list[i - 1].m_afValues[4]) < cullvalueforkeys)
             list.DelIndex(i - 1);
     }
 }
@@ -514,6 +508,12 @@ void CullUnnecessaryKeys(List<AurGenericKey>& list)
 
 // The node-kind post-process gate, defined in aurora.cpp.
 extern bool disablepostprocessing;
+
+// Odyssey math3d.h's float-to-int conversion (an x87 round on the PC; a truncating convert here).
+static inline void roundToInt(int& iResult, float fValue)
+{
+    iResult = static_cast<int>(fValue);
+}
 
 // Packs the key list in place. Each key's quaternion collapses from four floats into one word (11
 // bits x, 11 bits y, 10 bits z, each mapped from [-1,1] onto a fixed-point range) and the run is
@@ -556,7 +556,11 @@ void CompressQuaternionKey(List<AurGenericKey>& list)
 #else
         fZ = fZ > 0.0f ? fZ : 0.0f;
 #endif
-        *reinterpret_cast<int*>(&key.m_afValues[1]) = static_cast<int>(fX) | (static_cast<int>(fY) << 11) | (static_cast<int>(fZ) << 22);  // raw-offset: model file key values: int bits in a float array
+        int nX, nY, nZ;
+        roundToInt(nX, fX);
+        roundToInt(nY, fY);
+        roundToInt(nZ, fZ);
+        *reinterpret_cast<int*>(&key.m_afValues[1]) = nX | (nY << 11) | (nZ << 22);  // raw-offset: model file key values: int bits in a float array
         key.m_nCount = 2;
         compressed.Add(key);
     }
@@ -566,8 +570,6 @@ void CompressQuaternionKey(List<AurGenericKey>& list)
 int countnewcontrollers;
 
 #if defined(__arm__) || defined(K2_FIX_ENGINE_BUGS)
-extern int cullunnecessary;
-extern int compressquaternions;
 extern Model* currentmodel;
 
 // Packs a keyed controller: a `<name>key` list, one key per line (a time, then the values). Each key's
@@ -823,13 +825,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
             Parse(pszLine + strlen("numBranches"), m_nNumBranches);
         if (_stricmp("controlptsmoothing", firstword(pszLine)) == 0)
             Parse(pszLine + strlen("controlptsmoothing"), m_bControlPtSmoothing);
-        if (_stricmp("blurlength", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("blurlength"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("blurlength", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("blurlength"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fBlurLength)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("blurlengthkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("blurlengthkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("blurlengthkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fBlurLength)), reinterpret_cast<void*>(-1));
         else if (_stricmp("blurlengthbezierkey", firstword(pszLine)) == 0)
@@ -837,13 +837,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("blurlengthbezierkey",
                                                        sizeof("blurlengthbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fBlurLength)), reinterpret_cast<void*>(-1));
-        if (_stricmp("detonate", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("detonate"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("detonate", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("detonate"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_bDetonate)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("detonatekey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("detonatekey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("detonatekey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_bDetonate)), reinterpret_cast<void*>(-1));
         else if (_stricmp("detonatebezierkey", firstword(pszLine)) == 0)
@@ -851,13 +849,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("detonatebezierkey",
                                                        sizeof("detonatebezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_bDetonate)), reinterpret_cast<void*>(-1));
-        if (_stricmp("velocity", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("velocity"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("velocity", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("velocity"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fVelocity)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("velocitykey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("velocitykey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("velocitykey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fVelocity)), reinterpret_cast<void*>(-1));
         else if (_stricmp("velocitybezierkey", firstword(pszLine)) == 0)
@@ -865,13 +861,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("velocitybezierkey",
                                                        sizeof("velocitybezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fVelocity)), reinterpret_cast<void*>(-1));
-        if (_stricmp("randvel", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("randvel"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("randvel", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("randvel"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fRandVel)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("randvelkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("randvelkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("randvelkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fRandVel)), reinterpret_cast<void*>(-1));
         else if (_stricmp("randvelbezierkey", firstword(pszLine)) == 0)
@@ -879,13 +873,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("randvelbezierkey",
                                                        sizeof("randvelbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fRandVel)), reinterpret_cast<void*>(-1));
-        if (_stricmp("birthrate", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("birthrate"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("birthrate", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("birthrate"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fBirthRate)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("birthratekey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("birthratekey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("birthratekey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fBirthRate)), reinterpret_cast<void*>(-1));
         else if (_stricmp("birthratebezierkey", firstword(pszLine)) == 0)
@@ -893,13 +885,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("birthratebezierkey",
                                                        sizeof("birthratebezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fBirthRate)), reinterpret_cast<void*>(-1));
-        if (_stricmp("m_fRandomBirthRate", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("m_fRandomBirthRate"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("m_fRandomBirthRate", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("m_fRandomBirthRate"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fRandomBirthRate)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("m_fRandomBirthRatekey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("m_fRandomBirthRatekey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("m_fRandomBirthRatekey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fRandomBirthRate)), reinterpret_cast<void*>(-1));
         else if (_stricmp("m_fRandomBirthRatebezierkey", firstword(pszLine)) == 0)
@@ -907,13 +897,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("m_fRandomBirthRatebezierkey",
                                                        sizeof("m_fRandomBirthRatebezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fRandomBirthRate)), reinterpret_cast<void*>(-1));
-        if (_stricmp("colorStart", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("colorStart"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("colorStart", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("colorStart"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_vColorStart)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("colorStartkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("colorStartkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("colorStartkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_vColorStart)), reinterpret_cast<void*>(-1));
         else if (_stricmp("colorStartbezierkey", firstword(pszLine)) == 0)
@@ -921,13 +909,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("colorStartbezierkey",
                                                        sizeof("colorStartbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_vColorStart)), reinterpret_cast<void*>(-1));
-        if (_stricmp("colorMid", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("colorMid"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("colorMid", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("colorMid"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_vColorMid)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("colorMidkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("colorMidkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("colorMidkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_vColorMid)), reinterpret_cast<void*>(-1));
         else if (_stricmp("colorMidbezierkey", firstword(pszLine)) == 0)
@@ -935,13 +921,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("colorMidbezierkey",
                                                        sizeof("colorMidbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_vColorMid)), reinterpret_cast<void*>(-1));
-        if (_stricmp("colorEnd", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("colorEnd"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("colorEnd", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("colorEnd"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_vColorEnd)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("colorEndkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("colorEndkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("colorEndkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_vColorEnd)), reinterpret_cast<void*>(-1));
         else if (_stricmp("colorEndbezierkey", firstword(pszLine)) == 0)
@@ -949,13 +933,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("colorEndbezierkey",
                                                        sizeof("colorEndbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_vColorEnd)), reinterpret_cast<void*>(-1));
-        if (_stricmp("percentStart", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("percentStart"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("percentStart", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("percentStart"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fPercentStart)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("percentStartkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("percentStartkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("percentStartkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fPercentStart)), reinterpret_cast<void*>(-1));
         else if (_stricmp("percentStartbezierkey", firstword(pszLine)) == 0)
@@ -963,13 +945,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("percentStartbezierkey",
                                                        sizeof("percentStartbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fPercentStart)), reinterpret_cast<void*>(-1));
-        if (_stricmp("percentMid", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("percentMid"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("percentMid", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("percentMid"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fPercentMid)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("percentMidkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("percentMidkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("percentMidkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fPercentMid)), reinterpret_cast<void*>(-1));
         else if (_stricmp("percentMidbezierkey", firstword(pszLine)) == 0)
@@ -977,13 +957,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("percentMidbezierkey",
                                                        sizeof("percentMidbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fPercentMid)), reinterpret_cast<void*>(-1));
-        if (_stricmp("percentEnd", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("percentEnd"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("percentEnd", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("percentEnd"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fPercentEnd)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("percentEndkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("percentEndkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("percentEndkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fPercentEnd)), reinterpret_cast<void*>(-1));
         else if (_stricmp("percentEndbezierkey", firstword(pszLine)) == 0)
@@ -991,13 +969,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("percentEndbezierkey",
                                                        sizeof("percentEndbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fPercentEnd)), reinterpret_cast<void*>(-1));
-        if (_stricmp("alphaStart", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("alphaStart"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("alphaStart", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("alphaStart"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fAlphaStart)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("alphaStartkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("alphaStartkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("alphaStartkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fAlphaStart)), reinterpret_cast<void*>(-1));
         else if (_stricmp("alphaStartbezierkey", firstword(pszLine)) == 0)
@@ -1005,13 +981,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("alphaStartbezierkey",
                                                        sizeof("alphaStartbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fAlphaStart)), reinterpret_cast<void*>(-1));
-        if (_stricmp("alphaMid", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("alphaMid"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("alphaMid", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("alphaMid"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fAlphaMid)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("alphaMidkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("alphaMidkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("alphaMidkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fAlphaMid)), reinterpret_cast<void*>(-1));
         else if (_stricmp("alphaMidbezierkey", firstword(pszLine)) == 0)
@@ -1019,13 +993,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("alphaMidbezierkey",
                                                        sizeof("alphaMidbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fAlphaMid)), reinterpret_cast<void*>(-1));
-        if (_stricmp("alphaEnd", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("alphaEnd"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("alphaEnd", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("alphaEnd"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fAlphaEnd)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("alphaEndkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("alphaEndkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("alphaEndkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fAlphaEnd)), reinterpret_cast<void*>(-1));
         else if (_stricmp("alphaEndbezierkey", firstword(pszLine)) == 0)
@@ -1033,13 +1005,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("alphaEndbezierkey",
                                                        sizeof("alphaEndbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fAlphaEnd)), reinterpret_cast<void*>(-1));
-        if (_stricmp("sizeStart", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("sizeStart"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("sizeStart", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("sizeStart"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fSizeStart)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("sizeStartkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("sizeStartkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("sizeStartkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fSizeStart)), reinterpret_cast<void*>(-1));
         else if (_stricmp("sizeStartbezierkey", firstword(pszLine)) == 0)
@@ -1047,13 +1017,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("sizeStartbezierkey",
                                                        sizeof("sizeStartbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fSizeStart)), reinterpret_cast<void*>(-1));
-        if (_stricmp("sizeMid", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("sizeMid"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("sizeMid", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("sizeMid"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fSizeMid)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("sizeMidkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("sizeMidkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("sizeMidkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fSizeMid)), reinterpret_cast<void*>(-1));
         else if (_stricmp("sizeMidbezierkey", firstword(pszLine)) == 0)
@@ -1061,13 +1029,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("sizeMidbezierkey",
                                                        sizeof("sizeMidbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fSizeMid)), reinterpret_cast<void*>(-1));
-        if (_stricmp("sizeEnd", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("sizeEnd"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("sizeEnd", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("sizeEnd"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fSizeEnd)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("sizeEndkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("sizeEndkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("sizeEndkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fSizeEnd)), reinterpret_cast<void*>(-1));
         else if (_stricmp("sizeEndbezierkey", firstword(pszLine)) == 0)
@@ -1075,13 +1041,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("sizeEndbezierkey",
                                                        sizeof("sizeEndbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fSizeEnd)), reinterpret_cast<void*>(-1));
-        if (_stricmp("sizeStart_y", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("sizeStart_y"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("sizeStart_y", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("sizeStart_y"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fSizeStartY)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("sizeStart_ykey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("sizeStart_ykey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("sizeStart_ykey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fSizeStartY)), reinterpret_cast<void*>(-1));
         else if (_stricmp("sizeStart_ybezierkey", firstword(pszLine)) == 0)
@@ -1089,13 +1053,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("sizeStart_ybezierkey",
                                                        sizeof("sizeStart_ybezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fSizeStartY)), reinterpret_cast<void*>(-1));
-        if (_stricmp("sizeMid_y", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("sizeMid_y"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("sizeMid_y", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("sizeMid_y"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fSizeMidY)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("sizeMid_ykey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("sizeMid_ykey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("sizeMid_ykey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fSizeMidY)), reinterpret_cast<void*>(-1));
         else if (_stricmp("sizeMid_ybezierkey", firstword(pszLine)) == 0)
@@ -1103,13 +1065,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("sizeMid_ybezierkey",
                                                        sizeof("sizeMid_ybezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fSizeMidY)), reinterpret_cast<void*>(-1));
-        if (_stricmp("sizeEnd_y", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("sizeEnd_y"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("sizeEnd_y", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("sizeEnd_y"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fSizeEndY)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("sizeEnd_ykey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("sizeEnd_ykey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("sizeEnd_ykey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fSizeEndY)), reinterpret_cast<void*>(-1));
         else if (_stricmp("sizeEnd_ybezierkey", firstword(pszLine)) == 0)
@@ -1117,13 +1077,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("sizeEnd_ybezierkey",
                                                        sizeof("sizeEnd_ybezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fSizeEndY)), reinterpret_cast<void*>(-1));
-        if (_stricmp("frameStart", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("frameStart"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("frameStart", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("frameStart"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fFrameStart)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("frameStartkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("frameStartkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("frameStartkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fFrameStart)), reinterpret_cast<void*>(-1));
         else if (_stricmp("frameStartbezierkey", firstword(pszLine)) == 0)
@@ -1131,13 +1089,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("frameStartbezierkey",
                                                        sizeof("frameStartbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fFrameStart)), reinterpret_cast<void*>(-1));
-        if (_stricmp("frameEnd", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("frameEnd"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("frameEnd", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("frameEnd"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fFrameEnd)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("frameEndkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("frameEndkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("frameEndkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fFrameEnd)), reinterpret_cast<void*>(-1));
         else if (_stricmp("frameEndbezierkey", firstword(pszLine)) == 0)
@@ -1145,13 +1101,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("frameEndbezierkey",
                                                        sizeof("frameEndbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fFrameEnd)), reinterpret_cast<void*>(-1));
-        if (_stricmp("lifeExp", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("lifeExp"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("lifeExp", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("lifeExp"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fLifeExp)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("lifeExpkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("lifeExpkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("lifeExpkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fLifeExp)), reinterpret_cast<void*>(-1));
         else if (_stricmp("lifeExpbezierkey", firstword(pszLine)) == 0)
@@ -1159,13 +1113,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("lifeExpbezierkey",
                                                        sizeof("lifeExpbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fLifeExp)), reinterpret_cast<void*>(-1));
-        if (_stricmp("mass", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("mass"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("mass", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("mass"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fMass)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("masskey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("masskey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("masskey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fMass)), reinterpret_cast<void*>(-1));
         else if (_stricmp("massbezierkey", firstword(pszLine)) == 0)
@@ -1173,13 +1125,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("massbezierkey",
                                                        sizeof("massbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fMass)), reinterpret_cast<void*>(-1));
-        if (_stricmp("spread", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("spread"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("spread", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("spread"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fSpread)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("spreadkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("spreadkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("spreadkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fSpread)), reinterpret_cast<void*>(-1));
         else if (_stricmp("spreadbezierkey", firstword(pszLine)) == 0)
@@ -1187,13 +1137,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("spreadbezierkey",
                                                        sizeof("spreadbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fSpread)), reinterpret_cast<void*>(-1));
-        if (_stricmp("particleRot", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("particleRot"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("particleRot", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("particleRot"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fParticleRot)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("particleRotkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("particleRotkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("particleRotkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fParticleRot)), reinterpret_cast<void*>(-1));
         else if (_stricmp("particleRotbezierkey", firstword(pszLine)) == 0)
@@ -1201,13 +1149,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("particleRotbezierkey",
                                                        sizeof("particleRotbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fParticleRot)), reinterpret_cast<void*>(-1));
-        if (_stricmp("fps", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("fps"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("fps", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("fps"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fFPS)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("fpskey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("fpskey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("fpskey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fFPS)), reinterpret_cast<void*>(-1));
         else if (_stricmp("fpsbezierkey", firstword(pszLine)) == 0)
@@ -1215,13 +1161,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("fpsbezierkey",
                                                        sizeof("fpsbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fFPS)), reinterpret_cast<void*>(-1));
-        if (_stricmp("xsize", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("xsize"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("xsize", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("xsize"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fXSize)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("xsizekey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("xsizekey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("xsizekey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fXSize)), reinterpret_cast<void*>(-1));
         else if (_stricmp("xsizebezierkey", firstword(pszLine)) == 0)
@@ -1229,13 +1173,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("xsizebezierkey",
                                                        sizeof("xsizebezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fXSize)), reinterpret_cast<void*>(-1));
-        if (_stricmp("ysize", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("ysize"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("ysize", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("ysize"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fYSize)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("ysizekey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("ysizekey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("ysizekey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fYSize)), reinterpret_cast<void*>(-1));
         else if (_stricmp("ysizebezierkey", firstword(pszLine)) == 0)
@@ -1243,13 +1185,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("ysizebezierkey",
                                                        sizeof("ysizebezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fYSize)), reinterpret_cast<void*>(-1));
-        if (_stricmp("bounce_co", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("bounce_co"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("bounce_co", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("bounce_co"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fBounceCoeff)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("bounce_cokey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("bounce_cokey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("bounce_cokey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fBounceCoeff)), reinterpret_cast<void*>(-1));
         else if (_stricmp("bounce_cobezierkey", firstword(pszLine)) == 0)
@@ -1257,13 +1197,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("bounce_cobezierkey",
                                                        sizeof("bounce_cobezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fBounceCoeff)), reinterpret_cast<void*>(-1));
-        if (_stricmp("lightningDelay", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("lightningDelay"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("lightningDelay", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("lightningDelay"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fLightningDelay)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("lightningDelaykey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("lightningDelaykey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("lightningDelaykey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fLightningDelay)), reinterpret_cast<void*>(-1));
         else if (_stricmp("lightningDelaybezierkey", firstword(pszLine)) == 0)
@@ -1271,13 +1209,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("lightningDelaybezierkey",
                                                        sizeof("lightningDelaybezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fLightningDelay)), reinterpret_cast<void*>(-1));
-        if (_stricmp("lightningRadius", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("lightningRadius"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("lightningRadius", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("lightningRadius"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fLightningRadius)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("lightningRadiuskey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("lightningRadiuskey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("lightningRadiuskey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fLightningRadius)), reinterpret_cast<void*>(-1));
         else if (_stricmp("lightningRadiusbezierkey", firstword(pszLine)) == 0)
@@ -1285,13 +1221,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("lightningRadiusbezierkey",
                                                        sizeof("lightningRadiusbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fLightningRadius)), reinterpret_cast<void*>(-1));
-        if (_stricmp("lightningScale", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("lightningScale"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("lightningScale", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("lightningScale"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fLightningScale)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("lightningScalekey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("lightningScalekey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("lightningScalekey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fLightningScale)), reinterpret_cast<void*>(-1));
         else if (_stricmp("lightningScalebezierkey", firstword(pszLine)) == 0)
@@ -1299,13 +1233,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("lightningScalebezierkey",
                                                        sizeof("lightningScalebezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fLightningScale)), reinterpret_cast<void*>(-1));
-        if (_stricmp("lightningSubDiv", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("lightningSubDiv"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("lightningSubDiv", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("lightningSubDiv"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fLightningSubDiv)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("lightningSubDivkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("lightningSubDivkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("lightningSubDivkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fLightningSubDiv)), reinterpret_cast<void*>(-1));
         else if (_stricmp("lightningSubDivbezierkey", firstword(pszLine)) == 0)
@@ -1313,13 +1245,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("lightningSubDivbezierkey",
                                                        sizeof("lightningSubDivbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fLightningSubDiv)), reinterpret_cast<void*>(-1));
-        if (_stricmp("lightningZigzag", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("lightningZigzag"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("lightningZigzag", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("lightningZigzag"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fLightningZigzag)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("lightningZigzagkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("lightningZigzagkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("lightningZigzagkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fLightningZigzag)), reinterpret_cast<void*>(-1));
         else if (_stricmp("lightningZigzagbezierkey", firstword(pszLine)) == 0)
@@ -1327,13 +1257,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("lightningZigzagbezierkey",
                                                        sizeof("lightningZigzagbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fLightningZigzag)), reinterpret_cast<void*>(-1));
-        if (_stricmp("p2p_bezier2", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("p2p_bezier2"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("p2p_bezier2", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("p2p_bezier2"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fP2PBezier2)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("p2p_bezier2key", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("p2p_bezier2key"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("p2p_bezier2key"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fP2PBezier2)), reinterpret_cast<void*>(-1));
         else if (_stricmp("p2p_bezier2bezierkey", firstword(pszLine)) == 0)
@@ -1341,13 +1269,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("p2p_bezier2bezierkey",
                                                        sizeof("p2p_bezier2bezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fP2PBezier2)), reinterpret_cast<void*>(-1));
-        if (_stricmp("p2p_bezier3", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("p2p_bezier3"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("p2p_bezier3", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("p2p_bezier3"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fP2PBezier3)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("p2p_bezier3key", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("p2p_bezier3key"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("p2p_bezier3key"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fP2PBezier3)), reinterpret_cast<void*>(-1));
         else if (_stricmp("p2p_bezier3bezierkey", firstword(pszLine)) == 0)
@@ -1355,13 +1281,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("p2p_bezier3bezierkey",
                                                        sizeof("p2p_bezier3bezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fP2PBezier3)), reinterpret_cast<void*>(-1));
-        if (_stricmp("combinetime", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("combinetime"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("combinetime", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("combinetime"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fCombineTime)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("combinetimekey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("combinetimekey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("combinetimekey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fCombineTime)), reinterpret_cast<void*>(-1));
         else if (_stricmp("combinetimebezierkey", firstword(pszLine)) == 0)
@@ -1369,13 +1293,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("combinetimebezierkey",
                                                        sizeof("combinetimebezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fCombineTime)), reinterpret_cast<void*>(-1));
-        if (_stricmp("drag", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("drag"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("drag", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("drag"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fDrag)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("dragkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("dragkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("dragkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fDrag)), reinterpret_cast<void*>(-1));
         else if (_stricmp("dragbezierkey", firstword(pszLine)) == 0)
@@ -1383,13 +1305,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("dragbezierkey",
                                                        sizeof("dragbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fDrag)), reinterpret_cast<void*>(-1));
-        if (_stricmp("grav", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("grav"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("grav", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("grav"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fGrav)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("gravkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("gravkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("gravkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fGrav)), reinterpret_cast<void*>(-1));
         else if (_stricmp("gravbezierkey", firstword(pszLine)) == 0)
@@ -1397,13 +1317,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("gravbezierkey",
                                                        sizeof("gravbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fGrav)), reinterpret_cast<void*>(-1));
-        if (_stricmp("threshold", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("threshold"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("threshold", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("threshold"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fThreshold)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("thresholdkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("thresholdkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("thresholdkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fThreshold)), reinterpret_cast<void*>(-1));
         else if (_stricmp("thresholdbezierkey", firstword(pszLine)) == 0)
@@ -1411,13 +1329,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("thresholdbezierkey",
                                                        sizeof("thresholdbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fThreshold)), reinterpret_cast<void*>(-1));
-        if (_stricmp("targetsize", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("targetsize"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("targetsize", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("targetsize"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fTargetSize)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("targetsizekey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("targetsizekey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("targetsizekey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fTargetSize)), reinterpret_cast<void*>(-1));
         else if (_stricmp("targetsizebezierkey", firstword(pszLine)) == 0)
@@ -1425,13 +1341,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("targetsizebezierkey",
                                                        sizeof("targetsizebezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fTargetSize)), reinterpret_cast<void*>(-1));
-        if (_stricmp("numcontrolpts", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("numcontrolpts"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("numcontrolpts", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("numcontrolpts"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fNumControlPts)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("numcontrolptskey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("numcontrolptskey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("numcontrolptskey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fNumControlPts)), reinterpret_cast<void*>(-1));
         else if (_stricmp("numcontrolptsbezierkey", firstword(pszLine)) == 0)
@@ -1439,13 +1353,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("numcontrolptsbezierkey",
                                                        sizeof("numcontrolptsbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fNumControlPts)), reinterpret_cast<void*>(-1));
-        if (_stricmp("controlptradius", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("controlptradius"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("controlptradius", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("controlptradius"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fControlPtRadius)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("controlptradiuskey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("controlptradiuskey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("controlptradiuskey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fControlPtRadius)), reinterpret_cast<void*>(-1));
         else if (_stricmp("controlptradiusbezierkey", firstword(pszLine)) == 0)
@@ -1453,13 +1365,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("controlptradiusbezierkey",
                                                        sizeof("controlptradiusbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fControlPtRadius)), reinterpret_cast<void*>(-1));
-        if (_stricmp("controlptdelay", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("controlptdelay"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("controlptdelay", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("controlptdelay"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fControlPtDelay)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("controlptdelaykey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("controlptdelaykey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("controlptdelaykey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fControlPtDelay)), reinterpret_cast<void*>(-1));
         else if (_stricmp("controlptdelaybezierkey", firstword(pszLine)) == 0)
@@ -1467,13 +1377,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("controlptdelaybezierkey",
                                                        sizeof("controlptdelaybezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fControlPtDelay)), reinterpret_cast<void*>(-1));
-        if (_stricmp("tangentspread", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("tangentspread"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("tangentspread", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("tangentspread"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fTangentSpread)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("tangentspreadkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("tangentspreadkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("tangentspreadkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fTangentSpread)), reinterpret_cast<void*>(-1));
         else if (_stricmp("tangentspreadbezierkey", firstword(pszLine)) == 0)
@@ -1481,13 +1389,11 @@ void MdlNodeEmitter::InternalParseField(char* pszLine)
                                 pszLine + __strlen_chk("tangentspreadbezierkey",
                                                        sizeof("tangentspreadbezierkey")),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fTangentSpread)), reinterpret_cast<void*>(-1));
-        if (_stricmp("tangentlength", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(strlen("tangentlength"));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("tangentlength", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("tangentlength"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fTangentLength)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("tangentlengthkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("tangentlengthkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + strlen("tangentlengthkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartEmitter, m_fTangentLength)), reinterpret_cast<void*>(-1));
         else if (_stricmp("tangentlengthbezierkey", firstword(pszLine)) == 0)
@@ -1538,13 +1444,15 @@ MdlNode* ParseNode(char* pszLine, MaxTree* pTree)
     pNode->m_pTree = pTree;
 
     // Everything up to the `endnode` terminator belongs to the node.
-    char* pszWork = AurResGetNextLine();
-    while (pszWork) {
-        pszWork = skipspace(pszWork);
-        if (!strncmp(pszWork, "endnode", strlen("endnode")))
-            break;
-        pNode->ParseFieldDispatch(pszWork);
-        pszWork = AurResGetNextLine();
+    bool bEndNode = false;
+    while (!bEndNode) {
+        char* pszWork = skipspace(AurResGetNextLine());
+        if (pszWork == 0)
+            bEndNode = true;
+        else if (!strncmp(pszWork, "endnode", strlen("endnode")))
+            bEndNode = true;
+        else
+            pNode->ParseFieldDispatch(pszWork);
     }
 
     // An animation replaces the parsed node with a bare MdlNode carrying its three
@@ -1560,8 +1468,8 @@ MdlNode* ParseNode(char* pszLine, MaxTree* pTree)
         // A node that was already attached hands its place in the parent's child list on.
         if (pNode->m_pParent) {
             pNewNode->m_pParent = pNode->m_pParent;
-            reinterpret_cast<MdlNode*>(pNode->m_pParent)->m_listChildren.Remove(pNode);
-            reinterpret_cast<MdlNode*>(pNewNode->m_pParent)->m_listChildren.Add(pNewNode);
+            pNewNode->m_pParent->m_listChildren.Remove(pNode);
+            pNewNode->m_pParent->m_listChildren.Add(pNewNode);
         } else if (pTree->m_pMdlNode == pNode) {
             pTree->m_pMdlNode = pNewNode;
         }
@@ -1602,13 +1510,12 @@ MdlNode* ParseNode(char* pszLine, MaxTree* pTree)
         pNode->m_pTree->AsModel()->m_listStrings.Add(pszCopy);
         nIndex = pNode->m_pTree->AsModel()->m_listStrings.m_count - 1;
     } else {
-        nIndex = pNode->m_pTree->AsAnimation()->m_pModel->m_listStrings.m_count - 1;
-        while (nIndex >= 0
-               && _stricmp(
-                      pNode->m_pTree->AsAnimation()->m_pModel->m_listStrings.m_pData[nIndex],
-                      szName) != 0)
-            nIndex--;
-        if (nIndex < 0) {
+        nIndex = pNode->m_pTree->AsAnimation()->m_pModel->m_listStrings.m_count;
+        while (nIndex--) {
+            if (_stricmp(pNode->m_pTree->AsAnimation()->m_pModel->m_listStrings.m_pData[nIndex], szName) == 0)
+                break;
+        }
+        if (nIndex == -1) {
             char* pszCopy = new char[strlen(szName) + 1];
             strcpy(pszCopy, szName);
             pNode->m_pTree->AsAnimation()->m_pModel->m_listStrings.Add(pszCopy);
@@ -1827,49 +1734,44 @@ void MdlNode::InternalParseField(char* pszLine)
         if (_stricmp("orientation", firstword(pszLine)) == 0)
             Parse(pszLine + __strlen_chk("orientation", sizeof("orientation")), m_qOrientation);
 
-        // The callee never reads its first argument, so the callers pass the already-computed key
-        // length through it.
-        if (_stricmp("position", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(__strlen_chk("position", sizeof("position")));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("position", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + __strlen_chk("position", sizeof("position")), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(Part, m_vLocalPosition)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("positionkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("positionkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + __strlen_chk("positionkey", sizeof("positionkey")),
-                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(Part, m_vLocalPosition)), reinterpret_cast<void*>(-1));
+                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(Part, m_vLocalPosition)),
+                                 reinterpret_cast<void*>(K2_OFFSETOF(MdlNode, m_vPosition)));
         else if (_stricmp("positionbezierkey", firstword(pszLine)) == 0)
             AddBezierController(
                 firstword(pszLine),
                 pszLine + __strlen_chk("positionbezierkey", sizeof("positionbezierkey")),
-                m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(Part, m_vLocalPosition)), reinterpret_cast<void*>(-1));
+                m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(Part, m_vLocalPosition)),
+                reinterpret_cast<void*>(K2_OFFSETOF(MdlNode, m_vPosition)));
 
-        if (_stricmp("orientation", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(__strlen_chk("orientation", sizeof("orientation")));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("orientation", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + __strlen_chk("orientation", sizeof("orientation")), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(Part, m_qLocalOrientation)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("orientationkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("orientationkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + __strlen_chk("orientationkey", sizeof("orientationkey")),
-                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(Part, m_qLocalOrientation)), reinterpret_cast<void*>(-1));
+                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(Part, m_qLocalOrientation)),
+                                 reinterpret_cast<void*>(K2_OFFSETOF(MdlNode, m_qOrientation)));
         else if (_stricmp("orientationbezierkey", firstword(pszLine)) == 0)
             AddBezierController(
                 firstword(pszLine),
                 pszLine + __strlen_chk("orientationbezierkey", sizeof("orientationbezierkey")),
-                m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(Part, m_qLocalOrientation)), reinterpret_cast<void*>(-1));
+                m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(Part, m_qLocalOrientation)),
+                reinterpret_cast<void*>(K2_OFFSETOF(MdlNode, m_qOrientation)));
 
-        if (_stricmp("wirecolor", firstword(pszLine)) == 0) {
-            Vector vColor;
+        Vector vColor;
+        if (_stricmp("wirecolor", firstword(pszLine)) == 0)
             Parse(pszLine + __strlen_chk("wirecolor", sizeof("wirecolor")), vColor);
-        }
-        if (_stricmp("scale", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(__strlen_chk("scale", sizeof("scale")));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+        if (_stricmp("scale", firstword(pszLine)) == 0)
+            AddGenericControllerSingle(firstword(pszLine), pszLine + __strlen_chk("scale", sizeof("scale")), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(Part, m_scale)), reinterpret_cast<void*>(-1));
-        }
         else if (_stricmp("scalekey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("scalekey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + __strlen_chk("scalekey", sizeof("scalekey")),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(Part, m_scale)), reinterpret_cast<void*>(-1));
         else if (_stricmp("scalebezierkey", firstword(pszLine)) == 0)
@@ -1892,7 +1794,7 @@ void MdlNode::InternalParseField(char* pszLine)
         }
         else {
             MdlNode* pParent = FindMdlNode(m_pTree, szName);
-            m_pParent = reinterpret_cast<unsigned long long>(pParent);
+            m_pParent = pParent;
             if (pParent)
                 pParent->m_listChildren.Add(this);
         }
@@ -1904,18 +1806,14 @@ void MdlNode::InternalParseField(char* pszLine)
 //
 // Each group's *key and *bezierkey arms call AddGenericController / AddBezierController, which are
 // empty in the shipped engine, so only the key-length call remains of them.
-//
-// AddGenericControllerSingle never reads its first argument; the already-computed key length is
-// still passed through it.
 void MdlNodeLight::InternalParseField(char* pszLine)
 {
     if (!disablepostprocessing) {
         if (_stricmp("color", firstword(pszLine)) == 0)
-            { int64_t nName = static_cast<int64_t>(__strlen_chk("color", sizeof("color")));
-              AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
-                                         m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartLight, m_vLightColour)), reinterpret_cast<void*>(-1)); }
+            AddGenericControllerSingle(firstword(pszLine), pszLine + __strlen_chk("color", sizeof("color")), m_listControllers,
+                                       m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartLight, m_vLightColour)), reinterpret_cast<void*>(-1));
         else if (_stricmp("colorkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("colorkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + __strlen_chk("colorkey", sizeof("colorkey")),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartLight, m_vLightColour)), reinterpret_cast<void*>(-1));
         else if (_stricmp("colorbezierkey", firstword(pszLine)) == 0)
@@ -1924,11 +1822,10 @@ void MdlNodeLight::InternalParseField(char* pszLine)
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartLight, m_vLightColour)), reinterpret_cast<void*>(-1));
 
         if (_stricmp("radius", firstword(pszLine)) == 0)
-            { int64_t nName = static_cast<int64_t>(__strlen_chk("radius", sizeof("radius")));
-              AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
-                                         m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartLight, m_fLightRadius)), reinterpret_cast<void*>(-1)); }
+            AddGenericControllerSingle(firstword(pszLine), pszLine + __strlen_chk("radius", sizeof("radius")), m_listControllers,
+                                       m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartLight, m_fLightRadius)), reinterpret_cast<void*>(-1));
         else if (_stricmp("radiuskey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("radiuskey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + __strlen_chk("radiuskey", sizeof("radiuskey")),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartLight, m_fLightRadius)), reinterpret_cast<void*>(-1));
         else if (_stricmp("radiusbezierkey", firstword(pszLine)) == 0)
@@ -1937,11 +1834,10 @@ void MdlNodeLight::InternalParseField(char* pszLine)
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartLight, m_fLightRadius)), reinterpret_cast<void*>(-1));
 
         if (_stricmp("shadowradius", firstword(pszLine)) == 0)
-            { int64_t nName = static_cast<int64_t>(__strlen_chk("shadowradius", sizeof("shadowradius")));
-              AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
-                                         m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartLight, m_fShadowRadius)), reinterpret_cast<void*>(-1)); }
+            AddGenericControllerSingle(firstword(pszLine), pszLine + __strlen_chk("shadowradius", sizeof("shadowradius")), m_listControllers,
+                                       m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartLight, m_fShadowRadius)), reinterpret_cast<void*>(-1));
         else if (_stricmp("shadowradiuskey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("shadowradiuskey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + __strlen_chk("shadowradiuskey", sizeof("shadowradiuskey")),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartLight, m_fShadowRadius)), reinterpret_cast<void*>(-1));
         else if (_stricmp("shadowradiusbezierkey", firstword(pszLine)) == 0)
@@ -1951,13 +1847,10 @@ void MdlNodeLight::InternalParseField(char* pszLine)
                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartLight, m_fShadowRadius)), reinterpret_cast<void*>(-1));
 
         if (_stricmp("verticaldisplacement", firstword(pszLine)) == 0)
-            { int64_t nName = static_cast<int64_t>(__strlen_chk("verticaldisplacement",
-                                               sizeof("verticaldisplacement")));
-              AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
-                                         m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartLight, m_fVerticalDisplacement)), reinterpret_cast<void*>(-1)); }
+            AddGenericControllerSingle(firstword(pszLine), pszLine + __strlen_chk("verticaldisplacement", sizeof("verticaldisplacement")), m_listControllers,
+                                       m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartLight, m_fVerticalDisplacement)), reinterpret_cast<void*>(-1));
         else if (_stricmp("verticaldisplacementkey", firstword(pszLine)) == 0)
-            AddGenericController(
-                const_cast<char*>("verticaldisplacementkey"),
+            AddGenericController(firstword(pszLine),
                 pszLine + __strlen_chk("verticaldisplacementkey", sizeof("verticaldisplacementkey")),
                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartLight, m_fVerticalDisplacement)), reinterpret_cast<void*>(-1));
         else if (_stricmp("verticaldisplacementbezierkey", firstword(pszLine)) == 0)
@@ -1968,11 +1861,10 @@ void MdlNodeLight::InternalParseField(char* pszLine)
                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartLight, m_fVerticalDisplacement)), reinterpret_cast<void*>(-1));
 
         if (_stricmp("multiplier", firstword(pszLine)) == 0)
-            { int64_t nName = static_cast<int64_t>(__strlen_chk("multiplier", sizeof("multiplier")));
-              AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
-                                         m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartLight, m_fLightScale)), reinterpret_cast<void*>(-1)); }
+            AddGenericControllerSingle(firstword(pszLine), pszLine + __strlen_chk("multiplier", sizeof("multiplier")), m_listControllers,
+                                       m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartLight, m_fLightScale)), reinterpret_cast<void*>(-1));
         else if (_stricmp("multiplierkey", firstword(pszLine)) == 0)
-            AddGenericController(const_cast<char*>("multiplierkey"),
+            AddGenericController(firstword(pszLine),
                                  pszLine + __strlen_chk("multiplierkey", sizeof("multiplierkey")),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartLight, m_fLightScale)), reinterpret_cast<void*>(-1));
         else if (_stricmp("multiplierbezierkey", firstword(pszLine)) == 0)
@@ -1985,12 +1877,13 @@ void MdlNodeLight::InternalParseField(char* pszLine)
             Parse(pszLine + __strlen_chk("ambientonly", sizeof("ambientonly")), m_bAmbientOnly);
         if (_stricmp("shadow", firstword(pszLine)) == 0)
             Parse(pszLine + __strlen_chk("shadow", sizeof("shadow")), m_bShadow);
+        // `isdynamic` and `nDynamicType` are two spellings of one key, both parsed into the field
+        // through this one reference.
+        int& nDynamicType = m_bIsDynamic;
         if (_stricmp("isdynamic", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("isdynamic", sizeof("isdynamic")), m_bIsDynamic);
-        // `nDynamicType` is a second spelling of the same key (`isdynamic`): it targets the same
-        // field.
+            Parse(pszLine + __strlen_chk("isdynamic", sizeof("isdynamic")), nDynamicType);
         if (_stricmp("nDynamicType", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("nDynamicType", sizeof("nDynamicType")), m_bIsDynamic);
+            Parse(pszLine + __strlen_chk("nDynamicType", sizeof("nDynamicType")), nDynamicType);
         if (_stricmp("affectdynamic", firstword(pszLine)) == 0)
             Parse(pszLine + __strlen_chk("affectdynamic", sizeof("affectdynamic")), m_bAffectDynamic);
         if (_stricmp("lightpriority", firstword(pszLine)) == 0)
@@ -2017,6 +1910,18 @@ void MdlNodeLight::InternalParseField(char* pszLine)
     MdlNode::InternalParseField(pszLine);
 }
 
+// Divides by f through its reciprocal; a zero divisor leaves the vector unchanged.
+inline __attribute__((always_inline)) Vector& operator/=(Vector& a, float f)
+{
+    if (f != 0.0f) {
+        float fInv = 1.0f / f;
+        a.x *= fInv;
+        a.y *= fInv;
+        a.z *= fInv;
+    }
+    return a;
+}
+
 // The trimesh node's field chain. Three arms run outside the post-processing gate (texture0,
 // texture1 and bitmap, whose texture is needed even in that mode); inside it, the parse scratchpad is
 // allocated lazily and the embedded .lmt lightmap reader runs alongside the ordinary keys.
@@ -2025,73 +1930,71 @@ void MdlNodeLight::InternalParseField(char* pszLine)
 // node uses.
 void MdlNodeTriMesh::InternalParseField(char* pszLine)
 {
-    int64_t i;
     if (_stricmp("texture0", firstword(pszLine)) == 0)
-        Parse(pszLine + __strlen_chk("texture0", sizeof("texture0")), m_szTexture);
+        Parse(pszLine + strlen("texture0"), m_szTexture);
     if (_stricmp("texture1", firstword(pszLine)) == 0)
-        Parse(pszLine + __strlen_chk("texture1", sizeof("texture1")), m_szLightmap);
+        Parse(pszLine + strlen("texture1"), m_szLightmap);
     char szValue[64];
     szValue[0] = 0;
     if (_stricmp("bitmap", firstword(pszLine)) == 0)
-        Parse(pszLine + __strlen_chk("bitmap", sizeof("bitmap")), szValue);
+        Parse(pszLine + strlen("bitmap"), szValue);
     if (szValue[0] != 0)
-        __strcpy_chk(m_szTexture, szValue, sizeof(m_szTexture));
+        strcpy(m_szTexture, szValue);
     if (!disablepostprocessing) {
-        // The parse scratchpad, built lazily and kept for the node's lifetime. The pointer is held in
-        // a local so the arms below do not each reload the member.
-        MdlNodeTriMesh_PostProcess* pPost = PostProcess();
-        if (pPost == 0) {
-            pPost = new MdlNodeTriMesh_PostProcess();
-            m_pPostProcess = pPost;
-        }
+        // The parse scratchpad, built lazily and kept for the node's lifetime.
+        void* pRes = 0;
+        if (m_pPostProcess == 0)
+            m_pPostProcess = new MdlNodeTriMesh_PostProcess();
+        MdlNodeTriMesh_PostProcess* pPost = m_pPostProcess;
+        int i = 0;
+        List<Vector>& lVerts = pPost->m_verts;
+        List<Vector>& lTVerts = pPost->m_tverts;
+        List<Vector>& lTVerts1 = pPost->m_tverts1;
+        List<Vector>& lTVerts2 = pPost->m_tverts2;
+        List<Vector>& lTVerts3 = pPost->m_tverts3;
+        List<Vector>& lColors = pPost->m_colors;
+        List<MaxFace_PostProcess>& lFaces = pPost->m_faces;
+        float& fUVJitter = m_fUVJitter;
+        float& fUVJitterSpeed = m_fUVJitterSpeed;
 
         if (_stricmp("verts", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("verts", sizeof("verts")),
-                  pPost->m_verts);
-        if (_stricmp("tverts", firstword(pszLine)) == 0) {
-            List<Vector>& l = pPost->m_tverts;
-            Parse(pszLine + __strlen_chk("tverts", sizeof("tverts")), l);
-        }
+            Parse(pszLine + strlen("verts"), lVerts);
+        if (_stricmp("tverts", firstword(pszLine)) == 0)
+            Parse(pszLine + strlen("tverts"), lTVerts);
         int nValue = 0;
         if (_stricmp("animateuv", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("animateuv", sizeof("animateuv")), nValue);
+            Parse(pszLine + strlen("animateuv"), nValue);
         if (nValue != 0)
             m_nAnimateUV = 1;
         if (m_nAnimateUV != 0) {
+            float& fUVDirectionX = m_fUVDirectionX;
+            float& fUVDirectionY = m_fUVDirectionY;
             if (_stricmp("uvdirectionx", firstword(pszLine)) == 0)
-                Parse(pszLine + __strlen_chk("uvdirectionx", sizeof("uvdirectionx")), m_fUVDirectionX);
+                Parse(pszLine + strlen("uvdirectionx"), fUVDirectionX);
             if (_stricmp("uvdirectiony", firstword(pszLine)) == 0)
-                Parse(pszLine + __strlen_chk("uvdirectiony", sizeof("uvdirectiony")), m_fUVDirectionY);
+                Parse(pszLine + strlen("uvdirectiony"), fUVDirectionY);
             if (_stricmp("uvjitter", firstword(pszLine)) == 0)
-                Parse(pszLine + __strlen_chk("uvjitter", sizeof("uvjitter")), m_fUVJitter);
+                Parse(pszLine + strlen("uvjitter"), fUVJitter);
             if (_stricmp("uvjitterspeed", firstword(pszLine)) == 0)
-                Parse(pszLine + __strlen_chk("uvjitterspeed", sizeof("uvjitterspeed")), m_fUVJitterSpeed);
+                Parse(pszLine + strlen("uvjitterspeed"), fUVJitterSpeed);
         }
-        if (_stricmp("tverts1", firstword(pszLine)) == 0) {
-            List<Vector>& l = pPost->m_tverts1;
-            Parse(pszLine + __strlen_chk("tverts1", sizeof("tverts1")), l);
-        }
-        if (_stricmp("tverts2", firstword(pszLine)) == 0) {
-            List<Vector>& l = pPost->m_tverts2;
-            Parse(pszLine + __strlen_chk("tverts2", sizeof("tverts2")), l);
-        }
-        if (_stricmp("tverts3", firstword(pszLine)) == 0) {
-            List<Vector>& l = pPost->m_tverts3;
-            Parse(pszLine + __strlen_chk("tverts3", sizeof("tverts3")), l);
-        }
-        if (_stricmp("colors", firstword(pszLine)) == 0) {
-            List<Vector>& l = pPost->m_colors;
-            Parse(pszLine + __strlen_chk("colors", sizeof("colors")), l);
-        }
+        if (_stricmp("tverts1", firstword(pszLine)) == 0)
+            Parse(pszLine + strlen("tverts1"), lTVerts1);
+        if (_stricmp("tverts2", firstword(pszLine)) == 0)
+            Parse(pszLine + strlen("tverts2"), lTVerts2);
+        if (_stricmp("tverts3", firstword(pszLine)) == 0)
+            Parse(pszLine + strlen("tverts3"), lTVerts3);
+        if (_stricmp("colors", firstword(pszLine)) == 0)
+            Parse(pszLine + strlen("colors"), lColors);
         // Three file-scope lists, shared with the rest of the engine.
         if (_stricmp("texindices1", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("texindices1", sizeof("texindices1")),
+            Parse(pszLine + strlen("texindices1"),
                   MaxFace_PostProcess::texindices1);
         if (_stricmp("texindices2", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("texindices2", sizeof("texindices2")),
+            Parse(pszLine + strlen("texindices2"),
                   MaxFace_PostProcess::texindices2);
         if (_stricmp("texindices3", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("texindices3", sizeof("texindices3")),
+            Parse(pszLine + strlen("texindices3"),
                   MaxFace_PostProcess::texindices3);
 
         // ---- the embedded .lmt lightmap reader ---------------------------------------------------
@@ -2100,129 +2003,113 @@ void MdlNodeTriMesh::InternalParseField(char* pszLine)
         // element: an affine remap plus a normalising divisor) and `texture1` replaces the lightmap
         // name. When the offset count is four per element the table is applied to the vertex pairs in
         // place.
-        if (m_szLightmap[0] != 0 && pPost->m_tverts1.m_count >= 1) {
+        if (m_szLightmap[0] != 0 && lTVerts1.m_count > 0) {
+            char* pszPrevLine = pszLine;
             char szLightmap[64];
-            __strcpy_chk(szLightmap, m_szLightmap, sizeof(szLightmap));
-            void* pRes = AurResGet(m_szLightmap, const_cast<char*>(".lmt"), 0, true);
+            strcpy(szLightmap, m_szLightmap);
+            pRes = AurResGet(m_szLightmap, const_cast<char*>(".lmt"), 0, true);
             if (pRes != 0) {
-                List<int> lIndices;
-                // The line fetch drives the loop, so there is a single scan site.
-                char* pszResLine;
-                while ((pszResLine = AurResGetNextLine()) != 0) {
-                    while (*pszResLine == ' ' || *pszResLine == '\t')
-                        pszResLine++;
-                    if (_stricmp("tverts1offset", firstword(pszResLine)) == 0)
-                        Parse(pszResLine + __strlen_chk("tverts1offset", sizeof("tverts1offset")),
-                              lIndices);
-                    if (_stricmp("texture1", firstword(pszResLine)) == 0)
-                        Parse(pszResLine + __strlen_chk("texture1", sizeof("texture1")), m_szLightmap);
+                List<int> lOffsets;
+                while ((pszLine = AurResGetNextLine()) != 0) {
+                    while (*pszLine == ' ' || *pszLine == '\t')
+                        ++pszLine;
+                    if (_stricmp("tverts1offset", firstword(pszLine)) == 0)
+                        Parse(pszLine + strlen("tverts1offset"), lOffsets);
+                    if (_stricmp("texture1", firstword(pszLine)) == 0)
+                        Parse(pszLine + strlen("texture1"), m_szLightmap);
                 }
                 AurResFree(pRes, 0);
-                if (lIndices.m_count == pPost->m_tverts1.m_count * 4
-                    && !(pPost->m_tverts1.m_count < 1)) {
-                    float fScale = 1.0f;
-                    for (i = 0; i < pPost->m_tverts1.m_count; i++) {
-                        Vector& v = pPost->m_tverts1.m_pData[i];
-                        float f = static_cast<float>(lIndices.m_pData[i * 4]);
-                        v.z = v.z * f;
-                        v.x = v.x * f + static_cast<float>(lIndices.m_pData[i * 4 + 1]);
-                        v.y = v.y * f + static_cast<float>(lIndices.m_pData[i * 4 + 2]);
-                        int nDivisor = lIndices.m_pData[i * 4 + 3];
-                        if (nDivisor != 0) {
-                            float fInv = fScale / static_cast<float>(nDivisor);
-                            v.x = v.x * fInv;
-                            v.y = v.y * fInv;
-                            v.z = v.z * fInv;
-                        }
+                if (lTVerts1.m_count * 4 == lOffsets.m_count) {
+                    for (i = 0; i < lTVerts1.m_count; ++i) {
+                        lTVerts1[i] = static_cast<float>(lOffsets[i * 4]) * lTVerts1[i];
+                        lTVerts1[i].x += static_cast<float>(lOffsets[i * 4 + 1]);
+                        lTVerts1[i].y += static_cast<float>(lOffsets[i * 4 + 2]);
+                        lTVerts1[i] /= static_cast<float>(lOffsets[i * 4 + 3]);
                     }
                 }
             }
+            pszLine = pszPrevLine;
         }
 
         // The face list is built once, from the scratchpad's own records.
-        if (pPost->m_faces.m_count == 0) {
+        if (lFaces.m_count == 0) {
             if (_stricmp("faces", firstword(pszLine)) == 0)
-                Parse(pszLine + __strlen_chk("faces", sizeof("faces")),
-                      pPost->m_faces);
+                Parse(pszLine + strlen("faces"), lFaces);
         }
-        if (pPost->m_faces.m_count >= 1) {
-            m_faces.SetSize(pPost->m_faces.m_count);
-            for (i = 0; i < pPost->m_faces.m_count; i++)
-                m_faces.m_pData[i].m_nMaterial = pPost->m_faces.m_pData[i].m_nMaterial;
+        if (lFaces.m_count > 0) {
+            m_faces.SetSize(lFaces.m_count);
+            for (i = 0; i < lFaces.m_count; ++i)
+                m_faces[i].m_nMaterial = lFaces[i].m_nMaterial;
         }
 
         if (_stricmp("diffuse", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("diffuse", sizeof("diffuse")), m_vDiffuse);
+            Parse(pszLine + strlen("diffuse"), m_vDiffuse);
         if (_stricmp("ambient", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("ambient", sizeof("ambient")), m_vAmbient);
+            Parse(pszLine + strlen("ambient"), m_vAmbient);
         if (_stricmp("shadow", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("shadow", sizeof("shadow")), m_bShadow);
+            Parse(pszLine + strlen("shadow"), m_bShadow);
         // This one field is an int, not a bool, so it uses the shared integer reader.
         if (_stricmp("transparencyhint", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("transparencyhint", sizeof("transparencyhint")), m_nTransparencyHint);
+            Parse(pszLine + strlen("transparencyhint"), m_nTransparencyHint);
         if (_stricmp("beaming", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("beaming", sizeof("beaming")), m_bBeaming);
+            Parse(pszLine + strlen("beaming"), m_bBeaming);
         if (_stricmp("render", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("render", sizeof("render")), m_bRender);
+            Parse(pszLine + strlen("render"), m_bRender);
         if (_stricmp("rotatetexture", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("rotatetexture", sizeof("rotatetexture")), m_bRotateTexture);
+            Parse(pszLine + strlen("rotatetexture"), m_bRotateTexture);
         if (_stricmp("bmin", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("bmin", sizeof("bmin")), m_vMin);
+            Parse(pszLine + strlen("bmin"), m_vMin);
         if (_stricmp("bmax", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("bmax", sizeof("bmax")), m_vMax);
+            Parse(pszLine + strlen("bmax"), m_vMax);
         if (_stricmp("vertexindicescount", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("vertexindicescount", sizeof("vertexindicescount")),
+            Parse(pszLine + strlen("vertexindicescount"),
                   m_lVertexIndicesCount);
         if (_stricmp("leftoverfaces", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("leftoverfaces", sizeof("leftoverfaces")), m_lLeftOverFaces);
+            Parse(pszLine + strlen("leftoverfaces"), m_lLeftOverFaces);
         if (_stricmp("vertexindices", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("vertexindices", sizeof("vertexindices")), m_lVertexIndices);
+            Parse(pszLine + strlen("vertexindices"), m_lVertexIndices);
         if (_stricmp("lightmapped", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("lightmapped", sizeof("lightmapped")), m_bHasLightmap);
+            Parse(pszLine + strlen("lightmapped"), m_bHasLightmap);
         if (_stricmp("m_bIsBackgroundGeometry", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("m_bIsBackgroundGeometry", sizeof("m_bIsBackgroundGeometry")),
+            Parse(pszLine + strlen("m_bIsBackgroundGeometry"),
                   m_bIsBackgroundGeometry);
 #if !KOTOR1  // K1 parses no dirt or hologram fields
         if (_stricmp("dirt_enabled", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("dirt_enabled", sizeof("dirt_enabled")), m_bDirtEnabled);
+            Parse(pszLine + strlen("dirt_enabled"), m_bDirtEnabled);
         if (_stricmp("dirt_texture", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("dirt_texture", sizeof("dirt_texture")), m_nDirtTexture);
+            Parse(pszLine + strlen("dirt_texture"), m_nDirtTexture);
         if (_stricmp("dirt_worldspace", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("dirt_worldspace", sizeof("dirt_worldspace")), m_nDirtWorldspace);
+            Parse(pszLine + strlen("dirt_worldspace"), m_nDirtWorldspace);
         if (_stricmp("hologram_donotdraw", firstword(pszLine)) == 0)
-            Parse(pszLine + __strlen_chk("hologram_donotdraw", sizeof("hologram_donotdraw")),
+            Parse(pszLine + strlen("hologram_donotdraw"),
                   m_bHologramDoNotDraw);
 #endif
 
         // The two animatable-colour groups.
         if (_stricmp("selfillumcolor", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(__strlen_chk("selfillumcolor", sizeof("selfillumcolor")));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("selfillumcolor"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartTriMesh, m_vSelfIllumColor)), reinterpret_cast<void*>(-1));
         } else if (_stricmp("selfillumcolorkey", firstword(pszLine)) == 0) {
-            AddGenericController(const_cast<char*>("selfillumcolorkey"),
-                                 pszLine + __strlen_chk("selfillumcolorkey",
-                                                        sizeof("selfillumcolorkey")),
+            AddGenericController(firstword(pszLine),
+                                 pszLine + strlen("selfillumcolorkey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartTriMesh, m_vSelfIllumColor)), reinterpret_cast<void*>(-1));
         } else if (_stricmp("selfillumcolorbezierkey", firstword(pszLine)) == 0) {
             AddBezierController(
                 firstword(pszLine),
-                pszLine + __strlen_chk("selfillumcolorbezierkey",
-                                       sizeof("selfillumcolorbezierkey")),
+                pszLine + strlen("selfillumcolorbezierkey"),
                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartTriMesh, m_vSelfIllumColor)), reinterpret_cast<void*>(-1));
         }
 
         if (_stricmp("alpha", firstword(pszLine)) == 0) {
-            int64_t nName = static_cast<int64_t>(__strlen_chk("alpha", sizeof("alpha")));
-            AddGenericControllerSingle(reinterpret_cast<char*>(nName), pszLine + nName, m_listControllers,
+            AddGenericControllerSingle(firstword(pszLine), pszLine + strlen("alpha"), m_listControllers,
                                        m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartTriMesh, m_fOpacity)), reinterpret_cast<void*>(-1));
         } else if (_stricmp("alphakey", firstword(pszLine)) == 0) {
-            AddGenericController(const_cast<char*>("alphakey"),
-                                 pszLine + __strlen_chk("alphakey", sizeof("alphakey")),
+            AddGenericController(firstword(pszLine),
+                                 pszLine + strlen("alphakey"),
                                  m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartTriMesh, m_fOpacity)), reinterpret_cast<void*>(-1));
         } else if (_stricmp("alphabezierkey", firstword(pszLine)) == 0) {
             AddBezierController(firstword(pszLine),
-                                pszLine + __strlen_chk("alphabezierkey", sizeof("alphabezierkey")),
+                                pszLine + strlen("alphabezierkey"),
                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(PartTriMesh, m_fOpacity)), reinterpret_cast<void*>(-1));
         }
     }

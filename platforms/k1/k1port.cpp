@@ -74,7 +74,7 @@ SDL_Window* g_SDL_Window;
 SDL_DisplayMode g_SDL_mode;
 bool g_bIsInBackground;
 bool g_bRenderWindowActive;
-bool g_cloudSaveChanged;
+volatile bool g_cloudSaveChanged;
 volatile bool g_GooglePlay;
 int g_RenderSkip;
 bool gamepadConnected;

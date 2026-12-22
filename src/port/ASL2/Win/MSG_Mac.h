@@ -29,8 +29,8 @@ public:
     ~CWin32MSGQueue();
 
     void Add(tagMSG const& msg, bool bPosted);
-    unsigned int Send(HWND__* hwnd, unsigned int nMsg, unsigned long long wParam, int64_t lParam,
-                      bool bUnicode, bool bNoWait);
+    int64_t Send(HWND__* hwnd, unsigned int nMsg, unsigned long long wParam, int64_t lParam,
+                 bool bUnicode, bool bNoWait);
     void ProcessSendQ();
     bool GetNext(tagMSG* pMsg, HWND__* hwnd, unsigned int nMin, unsigned int nMax,
                  bool bRemove);

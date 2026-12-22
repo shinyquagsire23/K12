@@ -44,6 +44,24 @@ Quaternion operator-(const Quaternion& q);
 #include "port/libcstring.h"
 #include "exostringinline.h"
 
+static inline __attribute__((always_inline)) Vector operator*(const Quaternion& q, const Vector& v)
+{
+    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+        return v;
+    float fXX = q.x * q.x;
+    float fYY = q.y * q.y;
+    float fZZ = q.z * q.z;
+    float fXY = q.y * q.x;
+    float fXZ = q.z * q.x;
+    float fWX = q.x * q.w;
+    float fYZ = q.z * q.y;
+    float fWY = q.y * q.w;
+    float fWZ = q.z * q.w;
+    return Vector((1.0f - (fZZ + fYY) * 2.0f) * v.x + ((fXY - fWZ) * 2.0f) * v.y + ((fWY + fXZ) * 2.0f) * v.z,
+                  ((fWZ + fXY) * 2.0f) * v.x + (1.0f - (fZZ + fXX) * 2.0f) * v.y + ((fYZ - fWX) * 2.0f) * v.z,
+                  ((fXZ - fWY) * 2.0f) * v.x + ((fYZ + fWX) * 2.0f) * v.y + (1.0f - (fYY + fXX) * 2.0f) * v.z);
+}
+
 CSWSTrigger* CSWSTrigger::AsSWSTrigger() {
     return this;
 }
@@ -234,34 +252,32 @@ int CSWSTrigger::GetClosestPointWithinTrigger(const Vector& v, Vector* pOut) {
     float fMinX, fMinY, fMaxX, fMaxY;
     ComputeBoundingBox(&fMinX, &fMinY, &fMaxX, &fMaxY);
     Vector vTest;
-    if (fMaxX >= fMinX) {
-        float fStepX = (fMaxX - fMinX) * 0.2f;
-        float fStepY = (fMaxY - fMinY) * 0.2f;
-        float fBestDistSq = 1.0e11f;
-        float fBestY = 0.0f;
-        float fBestX = 0.0f;
-        for (x = fMinX; x <= fMaxX; x += fStepX) {
-            for (float y = fMinY; y <= fMaxY; y += fStepY) {
-                vTest.x = x;
-                vTest.y = y;
-                vTest.z = 0.0f;
-                float dx = v.x - vTest.x;
-                float dy = v.y - vTest.y;
-                float dz = v.z - vTest.z;
-                float fDistSq = dx * dx + dy * dy + dz * dz;
-                if (fDistSq < fBestDistSq && InTrigger(vTest) == 1) {
-                    fBestX = x;
-                    fBestY = y;
-                    fBestDistSq = fDistSq;
-                }
+    float fStepX = (fMaxX - fMinX) * 0.2f;
+    float fStepY = (fMaxY - fMinY) * 0.2f;
+    float fBestDistSq = 1.0e11f;
+    float fBestY = 0.0f;
+    float fBestX = 0.0f;
+    for (x = fMinX; x <= fMaxX; x += fStepX) {
+        for (float y = fMinY; y <= fMaxY; y += fStepY) {
+            vTest.x = x;
+            vTest.y = y;
+            vTest.z = 0.0f;
+            float dx = v.x - vTest.x;
+            float dy = v.y - vTest.y;
+            float dz = v.z - vTest.z;
+            float fDistSq = dx * dx + dy * dy + dz * dz;
+            if (fDistSq < fBestDistSq && InTrigger(vTest) == 1) {
+                fBestX = x;
+                fBestY = y;
+                fBestDistSq = fDistSq;
             }
         }
-        if (fBestDistSq < 1.0e10f) {
-            pOut->x = fBestX;
-            pOut->y = fBestY;
-            pOut->z = 0.0f;
-            return 1;
-        }
+    }
+    if (fBestDistSq < 1.0e10f) {
+        pOut->x = fBestX;
+        pOut->y = fBestY;
+        pOut->z = 0.0f;
+        return 1;
     }
     return 0;
 }
@@ -347,27 +363,25 @@ int CSWSTrigger::CalculateNearestPoint(const Vector& v, Vector* pOut) {
             vNear = m_position + vDir * fRange;
         }
     } else {
-        int* pIndices = m_pGeomIndices;
-        Vector* pVerts = m_pGeomVerts;
-        Vector vP = v;
         float fBestDistSq = 1.0e8f;
         for (i = 0; i < m_nGeomIndexCount; i++) {
-            int idxCur = pIndices[i];
-            int idxNext = pIndices[(i == m_nGeomIndexCount - 1) ? 0 : i + 1];
-            Vector vCur = pVerts[idxCur];
-            Vector vEdge = pVerts[idxNext] - vCur;
-            float fDot = dot(vP - vCur, vEdge);
-            float fLenSq = dot(vEdge, vEdge);
-            float t = fDot / fLenSq;
+            int idxCur = m_pGeomIndices[i];
+            int idxNext = m_pGeomIndices[(i == m_nGeomIndexCount - 1) ? 0 : i + 1];
+            Vector* pStart = &m_pGeomVerts[idxCur];
+            Vector* pEnd = &m_pGeomVerts[idxNext];
+            Vector vOffset = v - *pStart;
+            Vector vEdge;
+            vEdge = *pEnd - *pStart;
+            float t = dot(vOffset, vEdge) / dot(vEdge, vEdge);
             Vector vPt;
             if (t > 1.0f) {
-                vPt = vCur + vEdge;
+                vPt = *pStart + vEdge;
             } else if (t < 0.0f) {
-                vPt = vCur;
+                vPt = *pStart;
             } else {
-                vPt = vCur + vEdge * t;
+                vPt = *pStart + vEdge * t;
             }
-            Vector vD = vP - vPt;
+            Vector vD = v - vPt;
             float fDistSq = dot(vD, vD);
             if (fDistSq < fBestDistSq) {
                 vNear = vPt;
@@ -491,43 +505,43 @@ int CSWSTrigger::GetCanFireMineOnObject(unsigned long long oid, int nParam) {
     CSWSCreature* pCreator =
         g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_creatorId);
     CSWSCreature* pTarget = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oid);
-    if (pTarget == 0) return 1;
-
     int bCanFire = 1;
-    if (nParam == 0) {
-        if (pCreator != 0) {
-            if (pCreator->GetFaction() != 0) {
-                if (pTarget->GetReputation(pCreator->m_objectId, 0) > 10 ||
-                    m_nFaction == static_cast<unsigned int>(pTarget->m_pStats->m_factionId)) {
+    if (pTarget != 0) {
+        if (nParam == 0) {
+            if (pCreator != 0) {
+                if (pCreator->GetFaction() != 0) {
+                    if (pTarget->GetReputation(pCreator->m_objectId, 0) > 10 ||
+                        m_nFaction == static_cast<unsigned int>(pTarget->m_pStats->m_factionId)) {
+                        bCanFire = 0;
+                    }
+                }
+            } else {
+                if (pTarget->GetReputation(m_objectId, 0) > 10 ||
+                    static_cast<unsigned int>(pTarget->m_pStats->m_factionId) == m_nFaction) {
                     bCanFire = 0;
                 }
             }
-        } else {
-            if (pTarget->GetReputation(m_objectId, 0) > 10 ||
-                static_cast<unsigned int>(pTarget->m_pStats->m_factionId) == m_nFaction) {
-                bCanFire = 0;
-            }
         }
-    }
 
-    if (pTarget->m_pStats->GetEffectImmunity(static_cast<unsigned char>(CSWSEffectListHandler::IMMUNITY_TYPE_MINE), 0) != 0) {
-        bCanFire = 0;
-    }
+        if (pTarget->m_pStats->GetEffectImmunity(static_cast<unsigned char>(CSWSEffectListHandler::IMMUNITY_TYPE_MINE), 0) != 0) {
+            bCanFire = 0;
+        }
 #if !KOTOR1  // K1 has no mine-immunity feats
-    if (pTarget->m_pStats->HasFeat(CSWSCreatureStats::FEAT_MINE_IMMUNITY) != 0) {
-        bCanFire = 0;
-    }
+        if (pTarget->m_pStats->HasFeat(CSWSCreatureStats::FEAT_MINE_IMMUNITY) != 0) {
+            bCanFire = 0;
+        }
 
-    if (pTarget->m_bInParty != 0) {
-        CSWCCreature* pLeader = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
-        if (pLeader != 0) {
-            CSWSCreature* pLeaderServer = pLeader->GetServerCreature();
-            if (pLeaderServer != 0) {
-                if (pLeaderServer->m_pStats->HasFeat(FEAT_POINT_GUARD) != 0) bCanFire = 0;
+        if (pTarget->m_bInParty != 0) {
+            CSWCCreature* pLeader = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
+            if (pLeader != 0) {
+                CSWSCreature* pLeaderServer = pLeader->GetServerCreature();
+                if (pLeaderServer != 0) {
+                    if (pLeaderServer->m_pStats->HasFeat(FEAT_POINT_GUARD) != 0) bCanFire = 0;
+                }
             }
         }
-    }
 #endif
+    }
     return bCanFire;
 }
 
@@ -584,6 +598,7 @@ void CSWSTrigger::OnEnterMine(int nParam)
 int CSWSTrigger::LoadTrigger(CResGFF* pGFF, CResStruct* pStruct)
 {
     int bSuccess;
+    CResList geometryList;
 
     // A real portrait row id wins; any value above the stored row range means "unset" and the
     // resref fallback is read instead.
@@ -700,14 +715,13 @@ int CSWSTrigger::LoadTrigger(CResGFF* pGFF, CResStruct* pStruct)
     if (fHighlightHeight > 0.0f)
         m_fHighlightHeight = fHighlightHeight;
 
-    Vector vPos = {};
+    Vector vPos;
     int bPosLoaded = 0;
     vPos.x = pGFF->ReadFieldFLOAT(pStruct, const_cast<char*>("XPosition"), bPosLoaded, 0.0f);
     vPos.y = pGFF->ReadFieldFLOAT(pStruct, const_cast<char*>("YPosition"), bPosLoaded, 0.0f);
     vPos.z = pGFF->ReadFieldFLOAT(pStruct, const_cast<char*>("ZPosition"), bPosLoaded, 0.0f);
 
-    CResList geometryList;
-    Vector vOri = {};
+    Vector vOri;
     int bOriLoaded = 0;
     vOri.x = pGFF->ReadFieldFLOAT(pStruct, const_cast<char*>("XOrientation"), bOriLoaded, 0.0f);
     vOri.y = pGFF->ReadFieldFLOAT(pStruct, const_cast<char*>("YOrientation"), bOriLoaded, 0.0f);
@@ -719,42 +733,11 @@ int CSWSTrigger::LoadTrigger(CResGFF* pGFF, CResStruct* pStruct)
         Quaternion qOld = YawPitchRoll(Yaw(m_orientation), 0.0f, 0.0f);
         Quaternion qNew = YawPitchRoll(Yaw(vOri), 0.0f, 0.0f);
         if (m_nGeomVertCount > 0) {
-            for (int64_t i = 0; i < m_nGeomVertCount; i++) {
+            for (int i = 0; i < m_nGeomVertCount; i++) {
                 Quaternion qInv = -qOld;
-                Vector v;
-                v = m_pGeomVerts[i] - m_position;
-                // Un-rotate by the old facing; the conjugate negates w.
-                if (quaternionidentityoptimization == 0 || (qInv.w != 1.0f && !(qInv.w == -1.0f))) {
-                    float w = qInv.w, x = qInv.x, y = qInv.y, z = qInv.z;
-                    float xx = x * x, yy = y * y, zz = z * z;
-                    float xy = x * y, xz = x * z, yz = y * z;
-                    float wx = x * w, wy = y * w, wz = z * w;
-                    Vector r;
-                    r.x = v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy));
-                    r.y = v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx));
-                    r.z = v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy)));
-                    v = r;
-                }
-                // Re-rotate by the new facing.
-                if (quaternionidentityoptimization == 0 || !(qNew.w == 1.0f || qNew.w == -1.0f)) {
-                    float w = qNew.w, x = qNew.x, y = qNew.y, z = qNew.z;
-                    float xx = x * x, yy = y * y, zz = z * z;
-                    float xy = x * y, xz = x * z, yz = y * z;
-                    float wx = x * w, wy = y * w, wz = z * w;
-                    Vector r;
-                    r.x = v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + v.z * ((xz + wy) + (xz + wy));
-                    r.y = v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + v.z * ((yz - wx) + (yz - wx));
-                    r.z = v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy)));
-                    v = r;
-                }
-                Vector vOut;
-                vOut.x = v.x + vPos.x;
-                vOut.y = v.y + vPos.y;
-                vOut.z = v.z + vPos.z;
-                m_pGeomVerts[i] = vOut;
+                m_pGeomVerts[i] = vPos + qNew * (qInv * (m_pGeomVerts[i] - m_position));
             }
-        }
-    }
+        }    }
     if (bPosLoaded != 0)
         SetPosition(vPos, 1, 1, 0);
     if (bOriLoaded != 0)

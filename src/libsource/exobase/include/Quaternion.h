@@ -47,7 +47,12 @@ __attribute__((always_inline)) inline Quaternion operator*(const Quaternion& a, 
     return r;
 }
 inline Quaternion operator*(const Quaternion& q, float f) {
-    return Quaternion(q.w * f, q.x * f, q.y * f, q.z * f);
+    Quaternion r;
+    r.w = q.w * f;
+    r.x = q.x * f;
+    r.y = q.y * f;
+    r.z = q.z * f;
+    return r;
 }
 inline Quaternion operator-(const Quaternion& q) {
     return Quaternion(-q.w, q.x, q.y, q.z);

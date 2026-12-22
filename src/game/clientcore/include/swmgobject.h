@@ -48,10 +48,10 @@ public:
     virtual void LoadScripts(CResGFF*, CResStruct*, CResStruct&);
     virtual CResRef GetScriptName(int) = 0;
     virtual void SetScriptName(int, const CResRef&) = 0;
-    virtual CSWMiniGameObject* AsFollower() { return 0; }
-    virtual CSWMiniGameObject* AsPlayer() { return 0; }
-    virtual CSWMiniGameObject* AsEnemy() { return 0; }
-    virtual CSWMiniGameObject* AsObstacle() { return 0; }
+    virtual CSWTrackFollower* AsFollower() { return 0; }
+    virtual CSWMiniPlayer* AsPlayer() { return 0; }
+    virtual CSWMiniEnemy* AsEnemy() { return 0; }
+    virtual CSWMGObstacle* AsObstacle() { return 0; }
     virtual void Update(float);
 
     CSWMiniGameObject(unsigned int);

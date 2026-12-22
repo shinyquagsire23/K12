@@ -1,6 +1,7 @@
 // The DXT/S3TC software decompressor and the 16-bit format swappers.
 #include "k2stdint.h"
 #include "aurdxt.h"
+#include <string.h>
 
 // A1R5G5B5 keeps its one alpha bit at 15; GL's packed 16-bit format (GL_UNSIGNED_SHORT_5_5_5_1)
 // wants it at bit 0, so the whole 16-bit word rotates left by one.
@@ -211,16 +212,16 @@ void DecodeAlphaExplicit(unsigned int* pDst, DXTAlphaBlockExplicit* pBlock, int 
 void DecodeAlphaExplicit16(unsigned short* pDst, DXTAlphaBlockExplicit* pBlock, int nX, int nY,
                            unsigned short nMask)
 {
+    int x;
+    int y;
+    unsigned int nAlpha = 0;
     DXTAlphaBlockExplicit aBlock = *pBlock;
-
     int nW = (nX < 4) ? nX : 4;
     int nH = (nY < 4) ? nY : 4;
-
-    unsigned int nAlpha = 0;
-    for (int y = 0; y < nH; y++)
+    for (y = 0; y < nH; y++)
     {
         unsigned short nBits = aBlock.m_row[y];
-        for (int x = 0; x < nW; x++)
+        for (x = 0; x < nW; x++)
         {
             nAlpha = (nAlpha & ~0xF) | (nBits & 0xF);
             *pDst = static_cast<unsigned short>((*pDst & nMask) | nAlpha);
@@ -239,9 +240,12 @@ void DecodeAlpha3BitLinear(unsigned int* pDst, DXTAlphaBlock3BitLinear* pBlock, 
 {
     int x;
     int y;
-    unsigned char aIndex[4][4] = {{0}};
-    unsigned short aPalette[8] = {0};
-    Color8888 aValues[4][4] = {};
+    unsigned char aIndex[4][4];
+    unsigned short aPalette[8];
+    Color8888 aValues[4][4];
+    memset(aIndex, 0, sizeof(aIndex));
+    memset(aPalette, 0, sizeof(aPalette));
+    memset(aValues, 0, sizeof(aValues));
 
     aPalette[0] = pBlock->m_data[0];
     aPalette[1] = pBlock->m_data[1];

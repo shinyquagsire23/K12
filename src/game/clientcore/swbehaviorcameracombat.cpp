@@ -191,7 +191,8 @@ int CSWBehaviorCameraCombat::Control(float fParam)
 float CSWBehaviorCameraCombat::GetNextYaw(const Vector& v, float fA, float fB, float& fOut)
 {
     K2_UNUSED(v);
-    float fYaw = Yaw(m_pOwner->GetOrientation());
+    Quaternion qOrientation = m_pOwner->GetOrientation();
+    float fYaw = Yaw(qOrientation);
     if (fYaw != fA)
         // The sensitivity-scaled blend toward fA is overwritten below; its read of fB is why the
         // caller still passes fParam.
@@ -256,8 +257,6 @@ void CSWBehaviorCameraCombat::PutAtDesiredLocation()
 // distance as the clearance in hand. It then shortens the desired location toward the creature by
 // that clearance and slides it out along the creature's own local +Z by a fraction of the same.
 // Returns the offered location unchanged when none of the four probes hits anything.
-//
-// EFFECTIVE (armv7, 5 lines per game): operand commutation in the matrix row; bit-exact.
 Vector CSWBehaviorCameraCombat::DetermineSafePosition(CSWCCreature* pCreature,
                                                      const Vector& vDesired,
                                                      const Vector& vCreaturePos)
@@ -266,13 +265,10 @@ Vector CSWBehaviorCameraCombat::DetermineSafePosition(CSWCCreature* pCreature,
     CHitInfo hit(0, ~CHitInfo::kMaterialTrigger, 0);
     hit.m_bSkipCharactersAndItems = 1;
     Vector vPos = vDesired;
-    Vector vSide, vSideOff, vUpOff, vProbe1, vProbe2, vProbe3, vProbe4;
+    Vector vSideOff, vUpOff, vProbe1, vProbe2, vProbe3, vProbe4;
     float fBest;
     int bFound;
     hit.ClearOutput();
-
-    // Side axis, world up crossed with the creature-to-desired direction.
-    vSide = normalize(cross(zaxis, vCreaturePos - vPos));
 
     fBest = 0.0f;
     bFound = 0;
@@ -280,7 +276,7 @@ Vector CSWBehaviorCameraCombat::DetermineSafePosition(CSWCCreature* pCreature,
     // Probe 1 pushes the desired point along the side axis. magnitude() is out of line, so the
     // accumulate is a ternary over two calls rather than a maximum, and the second call runs when the
     // first distance does not win. Each pair of probes shares one offset.
-    vSideOff = vSide * CameraPersonalSpace;
+    vSideOff = normalize(cross(zaxis, vCreaturePos - vPos)) * CameraPersonalSpace;
     vProbe1 = vPos + vSideOff;
     hit.ClearOutput();
     hit.m_bHonorIgnoreHitCheck = 1;

@@ -178,11 +178,14 @@ int AurOnePassEnvMapAvailable()
     if (returnval == -1) {
         if (!AurNV1xLevelShadersAvailable())
             returnval = 0;
-        else if (AurATIFragmentShaderAvailable())
-            returnval = AurNonRadeon8500Validate();
-        else {
+        else if (!AurATIFragmentShaderAvailable()) {
             GLRender::QueryIntegerv(Aurora::kQueryUnmapped, &returnval);
             returnval = returnval > 1;
+        } else {
+            if (!AurNonRadeon8500Validate())
+                returnval = 0;
+            else
+                returnval = 1;
         }
     }
     return returnval;

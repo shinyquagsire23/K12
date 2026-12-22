@@ -92,6 +92,10 @@ extern int removedelref;
 // A second definition of MaxTree's tree-delete hook, kept here so the callers in this file can see
 // its body.
 
+#if defined(__arm__) && !defined(K2_HOST_BUILD)
+void CleanAlignedMemory(void* pBlock);
+#endif
+
 #if KOTOR1  // K1 defines the port's operator delete; K2 defines foobar
 void MaxTree::operator delete(void* pTree)
 #else
@@ -102,8 +106,8 @@ void MaxTree::foobar(void* pTree)
         return;
     MaxTree* p = static_cast<MaxTree*>(pTree);
     if (p->m_cType < 0) {
-        p->FreeTheFreeList();
         Model* pModel = static_cast<Model*>(p);
+        p->FreeTheFreeList();
         Model* pAsModel;
         if (pModel->m_pSuperModel != 0) {
             pModel->m_pSuperModel->DelRef(pModel);
@@ -117,7 +121,13 @@ void MaxTree::foobar(void* pTree)
         if (pAsModel->m_pMdxResource != 0)
 #endif
             AurResFree(pAsModel->m_pMdxResource, 0);
+#if defined(__arm__) && !defined(K2_HOST_BUILD)  // ARCH SPLIT (audit later): the word below the model holds its array list
+        char* pBlock = reinterpret_cast<char*>(p) - 4;
+        CleanAlignedMemory(pBlock);
+        delete[] pBlock;
+#else
         PointerMap::s_pointerMap.DestroyMemoryBlock(p);
+#endif
         return;
     }
     if (p->m_cType == 0)
@@ -244,29 +254,29 @@ static int GobFindInsertIdx(char* pszName)
 
 Gob::Gob(char* pszName)
 {
-    m_cForcePose = 1;
-    m_szName[0] = 0;
-    m_nVisible = 1;
-    m_fVisibilityCheckTimer = 0.0f;
-#if !KOTOR1  // the force-glow / hologram / illumination / rendering block
+#if !KOTOR1
     m_nForcePoints = 0;
     m_nAlignmentValue = 50;
     m_bNonForceBlending = false;
     m_bForceGlowEnabled = false;
-    m_fForceGlowR = 0.0f;
-    m_fForceGlowG = 0.0f;
     m_fForceGlowB = 0.0f;
+    m_fForceGlowG = 0.0f;
+    m_fForceGlowR = 0.0f;
     m_bHologramEnabled = false;
     m_bIlluminationEnabled = false;
-    m_fIlluminationR = 0.5f;
     m_fIlluminationB = 0.5f;
     m_fIlluminationG = 0.5f;
+    m_fIlluminationR = 0.5f;
     m_bRenderingEnabled = true;
 #endif
+    m_cForcePose = 1;
     m_bAnimateUV = false;
-    m_bRenderPersonalSpace = false;
     g_nSpawnedGobs++;
+    m_bRenderPersonalSpace = false;
+    m_nVisible = 1;
+    m_fVisibilityCheckTimer = 0.0f;
     g_nCountOfGobs++;
+    m_szName[0] = 0;
     if (pszName != 0)
     {
         char szName[64];
@@ -281,73 +291,66 @@ Gob::Gob(char* pszName)
         } while (1);
         __strcpy_chk(m_szName, szName, 32);
     }
-
-    m_bForceAnimated = false;
-    m_bInCutscene = false;
-    m_bAlwaysRendering = false;
-    m_bInViewVolume = true;
-    m_cRenderBumpedOut = 0;
-    m_bAnimatedOnce = false;
-    m_pScene = 0;
+    m_fCheckEventTime = 0.0f;
     m_pPart = 0;
     m_pLodPartX = 0;
     m_pLodPartZ = 0;
-    m_fCheckEventTime = 0.0f;
+    m_pScene = 0;
     m_pBehavior = 0;
     m_texWatch = 0;
-
-
     m_nDynamicLights = 0;
     m_cCanDownSample = 1;
-    m_nShadows = 1;
+    m_nLastAnimateTick = -1;
+    m_pModel = 0;
+    m_pLodModelX = 0;
+    m_pLodModelZ = 0;
+    m_pAddInModel = 0;
     m_nColorShifting = 0;
     m_nIllumination = 0;
-    m_nRenderGobBBox = 0;
     m_vColorShift = Vector(1.0f, 1.0f, 1.0f);
     m_fColorShiftAmount = 1.0f;
+    m_fFadeAlpha = 1.0f;
+    m_nShadows = 1;
+    m_nRenderGobBBox = 0;
+    m_fViewDistance = 0.0f;
+    m_bMotionBlurred = false;
+    m_fMaxBlurLength = 1.5f;
+    m_fBumpOutDistance = 0.0f;
     m_fPersonalRadius = 0.0f;
     m_fCreatureRadius = 0.0f;
-
+    m_bHasSingleTexture = false;
+    m_bReserved1 = 0;
+    m_bHasGeometry = false;
+    m_bDistortion = false;
+    m_pSingleMaterial = 0;
+    m_pSingleLightPart = 0;
+    m_cRenderBumpedOut = 0;
+    m_bHasTransparency = false;
+    m_bIgnoreHitCheck = false;
+    m_bWind = false;
+    m_fWindRadius = 0.0f;
+    m_fWindStrength = 0.0f;
+    m_fWindLife = 0.0f;
     m_vBoundingBoxMin = Vector(0.0f, 0.0f, 0.0f);
     m_vBoundingBoxMax = Vector(1.0f, 1.0f, 1.0f);
     m_fMinSphereRadius = 1.0f;
     m_vMinSphereCenter = Vector(0.0f, 0.0f, 0.0f);
     m_vGobBBox = Vector(0.0f, 0.0f, 1.0f);
-    m_bMotionBlurred = false;
-    m_bWind = false;
-    m_fWindRadius = 0.0f;
-    m_fWindStrength = 0.0f;
-    m_fWindLife = 0.0f;
-    m_bHasSingleTexture = false;
-    m_bReserved1 = 0;
-    m_bHasGeometry = false;
-    m_bProcessFlag = false;
-    m_pSingleMaterial = 0;
-    m_pSingleLightPart = 0;
+    m_pExternalData = 0;
     m_pTileData = 0;
-    m_pLookAt = 0;
-    m_fMaxBlurLength = 1.5f;
-    m_bDistortion = false;
-    m_bIgnoreHitCheck = false;
+    m_nExternalDataType = 0;
+    m_bProcessFlag = false;
+    m_bForceAnimated = false;
+    m_bInViewVolume = true;
     m_bAnimating = false;
-    m_bHasTransparency = false;
+    m_pLookAt = 0;
+    m_nImposterHandle = 0;
     m_fObjectScale = 1.0f;
     m_fObjectScaleBase = 1.0f;
-
-    m_pModel = 0;
-    m_pLodModelX = 0;
-    m_pLodModelZ = 0;
-    m_pAddInModel = 0;
-
-    m_nImposterHandle = 0;
     m_nImposters = 0;
-    m_fFadeAlpha = 1.0f;
-    m_fViewDistance = 0.0f;
-    m_fBumpOutDistance = 0.0f;
-    m_nLastAnimateTick = -1;
-    m_pExternalData = 0;
-    m_nExternalDataType = 0;
-
+    m_bAlwaysRendering = false;
+    m_bInCutscene = false;
+    m_bAnimatedOnce = false;
     m_pLightContainer = new CAurObjectLightContainer();
     m_nReserved1 = 1;
 #if !KOTOR1  // K2-only fields
@@ -775,17 +778,12 @@ static inline __attribute__((always_inline)) Vector RotatePoint(const Quaternion
 // HitCheckPart and HitCheck share this body. It takes both endpoints into the gob's local frame,
 // reject a ray that misses the bounding sphere, let the root part decide, then carry the
 // part's local hit point and side vector back out to world.
-Gob* Gob::HitCheckPart(CAurPart* a, Vector b, Vector c, Vector* d, CHitInfo* e)
+CAurObject* Gob::HitCheckPart(CAurPart* a, Vector b, Vector c, Vector* d, CHitInfo* e)
 {
-    if (m_pModel == 0)
-        return 0;
-    if (m_pModel->m_nFlags & Model::kModelRoom)
-        return 0;
-
     if (e == 0)
         e = &DefaultHitInfo;
-
-    if (e->m_bHonorIgnoreHitCheck && m_bIgnoreHitCheck)
+    if (m_pModel == 0 || (m_pModel->m_nFlags & Model::kModelRoom) ||
+        (e->m_bHonorIgnoreHitCheck && m_bIgnoreHitCheck))
         return 0;
     if (e->m_bSkipFaded) {
         if (m_pModel->m_nFlags & 8) {
@@ -797,45 +795,37 @@ Gob* Gob::HitCheckPart(CAurPart* a, Vector b, Vector c, Vector* d, CHitInfo* e)
         }
     }
 
+    int bHit = 0;
 #if KOTOR1  // K1 shrinks the ray about the bounding sphere centre by the tunable
     if (IosCollisionRadiusMultiplier != 1.0f) {
         float fInv = 1.0f / IosCollisionRadiusMultiplier;
         b = m_vMinSphereCenter + fInv * (b - m_vMinSphereCenter);
-        c.x = m_vMinSphereCenter.x + fInv * (c.x - m_vMinSphereCenter.x);
-        c.y = m_vMinSphereCenter.y + fInv * (c.y - m_vMinSphereCenter.y);
-        c.z = m_vMinSphereCenter.z + fInv * (c.z - m_vMinSphereCenter.z);
+        c = m_vMinSphereCenter + fInv * (c - m_vMinSphereCenter);
     }
 #endif
-    Part* pPart = static_cast<Part*>(a);
     b = RotatePoint(-m_qOrientation, b - m_vPosition);
     c = RotatePoint(-m_qOrientation, c - m_vPosition);
 
     if (!SphereIntersect(b, c, m_vMinSphereCenter, m_fMinSphereRadius))
         return 0;
-    if (pPart == 0)
-        return 0;
-    if (pPart->HitCheck(b, c, &c, e, 1.0f) == 0)
-        return 0;
-
-    c = RotatePoint(m_qOrientation, c) + m_vPosition;
-    e->m_hitPosition = c;
-    e->m_vHitNormal = RotatePoint(m_qOrientation, e->m_vHitNormal);
-    if (d != 0)
-        *d = c;
-    return this;
+    if (a != 0 && static_cast<Part*>(a)->HitCheck(b, c, &c, e, 1.0f))
+    {
+        bHit = 1;
+        c = RotatePoint(m_qOrientation, c) + m_vPosition;
+        e->m_hitPosition = c;
+        e->m_vHitNormal = RotatePoint(m_qOrientation, e->m_vHitNormal);
+        if (d != 0)
+            *d = c;
+    }
+    return bHit ? this : 0;
 }
 
 void* Gob::HitCheck(Vector a, Vector b, Vector* c, CHitInfo* d)
 {
-    if (m_pModel == 0)
-        return 0;
-    if (m_pModel->m_nFlags & Model::kModelRoom)
-        return 0;
-
     if (d == 0)
         d = &DefaultHitInfo;
-
-    if (d->m_bHonorIgnoreHitCheck && m_bIgnoreHitCheck)
+    if (m_pModel == 0 || (m_pModel->m_nFlags & Model::kModelRoom) ||
+        (d->m_bHonorIgnoreHitCheck && m_bIgnoreHitCheck))
         return 0;
     if (d->m_bSkipFaded) {
         if (m_pModel->m_nFlags & 8) {
@@ -847,22 +837,22 @@ void* Gob::HitCheck(Vector a, Vector b, Vector* c, CHitInfo* d)
         }
     }
 
+    int bHit = 0;
     a = RotatePoint(-m_qOrientation, a - m_vPosition);
     b = RotatePoint(-m_qOrientation, b - m_vPosition);
 
     if (!SphereIntersect(a, b, m_vMinSphereCenter, m_fMinSphereRadius))
         return 0;
-    if (m_pPart == 0)
-        return 0;
-    if (m_pPart->HitCheck(a, b, &b, d, m_fObjectScale) == 0)
-        return 0;
-
-    b = RotatePoint(m_qOrientation, b) + m_vPosition;
-    d->m_hitPosition = b;
-    d->m_vHitNormal = RotatePoint(m_qOrientation, d->m_vHitNormal);
-    if (c != 0)
-        *c = b;
-    return this;
+    if (m_pPart != 0 && m_pPart->HitCheck(a, b, &b, d, m_fObjectScale))
+    {
+        bHit = 1;
+        b = RotatePoint(m_qOrientation, b) + m_vPosition;
+        d->m_hitPosition = b;
+        d->m_vHitNormal = RotatePoint(m_qOrientation, d->m_vHitNormal);
+        if (c != 0)
+            *c = b;
+    }
+    return bHit ? this : 0;
 }
 
 Part* Gob::GetPart(char* name)
@@ -1037,7 +1027,8 @@ bool Gob::Amputate(char* pszName)
     toProcess.Add(pRoot);
     while (toProcess.m_count != 0)
     {
-        Part* pNode = toProcess.m_pData[--toProcess.m_count];
+        Part* pNode = toProcess.m_pData[toProcess.m_count - 1];
+        toProcess.m_count--;
         for (i = 0; i < pNode->m_aChildren.m_count; i++)
             toProcess.Add(pNode->m_aChildren.m_pData[i]);
 
@@ -1221,14 +1212,16 @@ bool Gob::SetObjectScale(float a, bool b)
     int i;
     if (m_pModel == 0)
         return 0;
-    float fFactor = m_fObjectScaleBase;
     if (b)
     {
-        float fCurrent = m_fObjectScale;
+        m_fObjectScale /= m_fObjectScaleBase;
         m_fObjectScaleBase = a;
-        fFactor = fCurrent / fFactor;
+        m_fObjectScale = a * m_fObjectScale;
     }
-    m_fObjectScale = fFactor * a;
+    else
+    {
+        m_fObjectScale = a * m_fObjectScaleBase;
+    }
     for (i = 0; i < m_attachments.m_count; i++)
         m_attachments.m_pData[i]->SetObjectScale(m_fObjectScale, false);
     return 1;
@@ -1488,13 +1481,13 @@ void Gob::ReattachReference(CAurObject* a, char* b)
     List<Part*> parts;
     parts.Add(m_pPart);
 
-    while (parts.m_count > 0)
+    while (parts.m_count)
     {
         Part* part = parts.m_pData[0];
 
         PartReference* ref;
         ref = part->AsPartReference();
-        if (ref != 0 && ref->m_pNode != 0 && (ref->m_pNode->m_nFlags & NODE_REFERENCE) == NODE_REFERENCE &&
+        if (ref != 0 && ref->m_pNode->AsMdlNodeReference() != 0 &&
             static_cast<MdlNodeReference*>(ref->m_pNode)->m_bReattachable && ref->m_pObject != 0)
         {
             if (a != 0)
@@ -1582,7 +1575,7 @@ const char* loadaddin(char* pszArgs)
     if (sscanf(pszArgs, "%s %s", szGobName, szAddIn) != 2)
         return "Incorrect number of params";
 
-    Gob* pGob = FindGob(szGobName);
+    CAurObject* pGob = FindGob(szGobName);
     if (pGob == 0)
         return "Couldn't find Gob";
 
@@ -1598,7 +1591,7 @@ const char* removeaddin(char* pszArgs)
     if (sscanf(pszArgs, "%s", szGobName) != 1)
         return "Incorrect number of params";
 
-    Gob* pGob = FindGob(szGobName);
+    CAurObject* pGob = FindGob(szGobName);
     if (pGob == 0)
         return "Couldn't find Gob";
 
@@ -1684,9 +1677,9 @@ static void findalltrimeshparts(Part* pPart, List<PartTriMesh*>& out)
 
 static void findallmaterials(Part* pPart, List<Material*>& out);
 
-// MdlNode::TranslateNodeName() for exportparts and Gob::ReplaceTexture. K1 writes MaxTree::AsModel()
-// and AsAnimation() out here: both K1 images test the tag in these two, where every other caller in the
-// library calls the out-of-line AsModel().
+// MdlNode::TranslateNodeName() for exportparts, Gob::ReplaceTexture and MdlNodeTrigger::InternalConJoin.
+// K1 writes MaxTree::AsModel() and AsAnimation() out here: both K1 images test the tag in these three,
+// where every other caller in the library calls the out-of-line AsModel().
 static inline char* PartNodeName(MdlNode* pNode)
 {
 #if KOTOR1
@@ -1902,9 +1895,8 @@ char* purgemodels(char* pszArgs)
     static char szBuf[256];
 
     int nDeleted = 0;
-    for (int i = Models.m_count; i != 0; )
+    for (int i = Models.m_count; i--; )
     {
-        i--;
         if (i >= Models.m_count)
             continue;
 
@@ -2052,9 +2044,10 @@ CAurObject* NewCAurObject(char* pszResRef, char* pszParam2, FILE* pFile, FILE* p
 char* doganmodels(char* pszArgs)
 {
     K2_UNUSED(pszArgs);
+    int i;
     unsigned short paSizes[10] = {2, 260, 512, 512, 1024, 1280, 1280, 1572, 1577, 1577};
 
-    for (int i = 0; i < 500; i++)
+    for (i = 0; i < 500; i++)
     {
         CAurObject* pGob = NewCAurObject(const_cast<char*>("pmh0"), const_cast<char*>(""), 0, 0);
 
@@ -2173,15 +2166,17 @@ MdlNodeTriMesh_PostProcess::MdlNodeTriMesh_PostProcess()
 
 void Gob::CollectLights(List<PartLight*>& lights)
 {
-    int j;
-    int i;
     List<Part*> stackParts;
+    Part* pPart;
+    PartLight* pLight;
+    int i;
+    int j;
     lights.m_count = 0;
     stackParts.Add(m_pPart);
     for (i = 0; i < stackParts.m_count; i++)
     {
-        Part* pPart = stackParts[i];
-        PartLight* pLight = pPart->AsPartLight();
+        pPart = stackParts[i];
+        pLight = pPart->AsPartLight();
         if (pLight != 0)
             lights.Add(pLight);
         for (j = 0; j < pPart->m_aChildren.m_count; j++)
@@ -2749,48 +2744,46 @@ MdlNode::~MdlNode()
 
     int n = m_listChildren.m_count;
     m_nFlags = 0;
-    if (n) {
-        for (int64_t i = n - 1; i != -1; i--) {
-            MdlNode* pChild = m_listChildren.m_pData[i];
-            int nFlags = pChild->m_nFlags;
+    for (int64_t i = n - 1; i != -1; i--) {
+        MdlNode* pChild = m_listChildren.m_pData[i];
+        int nFlags = pChild->m_nFlags;
 
-            if ((nFlags & NODE_LIGHT) == NODE_LIGHT && pChild) {
-                static_cast<MdlNodeLight*>(pChild)->~MdlNodeLight();
-                operator delete(pChild);
-            } else if ((nFlags & NODE_CAMERA) == NODE_CAMERA && pChild) {
-                pChild->~MdlNode();
-                operator delete(pChild);
-            } else if ((nFlags & NODE_DANGLYMESH) == NODE_DANGLYMESH && pChild) {
-                static_cast<MdlNodeDanglyMesh*>(pChild)->~MdlNodeDanglyMesh();
-                operator delete(pChild);
-            } else if ((nFlags & NODE_ANIMMESH) == NODE_ANIMMESH && pChild) {
-                static_cast<MdlNodeAnimMesh*>(pChild)->~MdlNodeAnimMesh();
-                operator delete(pChild);
-            } else if ((nFlags & NODE_EMITTER) == NODE_EMITTER && pChild) {
-                pChild->~MdlNode();
-                operator delete(pChild);
-            } else if ((nFlags & NODE_REFERENCE) == NODE_REFERENCE && pChild) {
-                pChild->~MdlNode();
-                operator delete(pChild);
-            } else if ((nFlags & NODE_AABB) == NODE_AABB && pChild) {
-                static_cast<MdlNodeAABB*>(pChild)->~MdlNodeAABB();
-                operator delete(pChild);
-            } else if ((nFlags & NODE_SKIN) == NODE_SKIN && pChild) {
-                static_cast<MdlNodeSkin*>(pChild)->~MdlNodeSkin();
-                operator delete(pChild);
-            } else if ((nFlags & NODE_TRIGGER) == NODE_TRIGGER && pChild) {
-                pChild->~MdlNode();
-                operator delete(pChild);
-            } else if ((nFlags & NODE_SABER) == NODE_SABER && pChild) {
-                static_cast<MdlNodeLightsaber*>(pChild)->~MdlNodeLightsaber();
-                operator delete(pChild);
-            } else if ((nFlags & NODE_TRIMESH) == NODE_TRIMESH && pChild) {
-                static_cast<MdlNodeTriMesh*>(pChild)->~MdlNodeTriMesh();
-                operator delete(pChild);
-            } else if (pChild) {
-                pChild->~MdlNode();
-                operator delete(pChild);
-            }
+        if ((nFlags & NODE_LIGHT) == NODE_LIGHT && pChild) {
+            static_cast<MdlNodeLight*>(pChild)->~MdlNodeLight();
+            operator delete(pChild);
+        } else if ((nFlags & NODE_CAMERA) == NODE_CAMERA && pChild) {
+            pChild->~MdlNode();
+            operator delete(pChild);
+        } else if ((nFlags & NODE_DANGLYMESH) == NODE_DANGLYMESH && pChild) {
+            static_cast<MdlNodeDanglyMesh*>(pChild)->~MdlNodeDanglyMesh();
+            operator delete(pChild);
+        } else if ((nFlags & NODE_ANIMMESH) == NODE_ANIMMESH && pChild) {
+            static_cast<MdlNodeAnimMesh*>(pChild)->~MdlNodeAnimMesh();
+            operator delete(pChild);
+        } else if ((nFlags & NODE_EMITTER) == NODE_EMITTER && pChild) {
+            pChild->~MdlNode();
+            operator delete(pChild);
+        } else if ((nFlags & NODE_REFERENCE) == NODE_REFERENCE && pChild) {
+            pChild->~MdlNode();
+            operator delete(pChild);
+        } else if ((nFlags & NODE_AABB) == NODE_AABB && pChild) {
+            static_cast<MdlNodeAABB*>(pChild)->~MdlNodeAABB();
+            operator delete(pChild);
+        } else if ((nFlags & NODE_SKIN) == NODE_SKIN && pChild) {
+            static_cast<MdlNodeSkin*>(pChild)->~MdlNodeSkin();
+            operator delete(pChild);
+        } else if ((nFlags & NODE_TRIGGER) == NODE_TRIGGER && pChild) {
+            pChild->~MdlNode();
+            operator delete(pChild);
+        } else if ((nFlags & NODE_SABER) == NODE_SABER && pChild) {
+            static_cast<MdlNodeLightsaber*>(pChild)->~MdlNodeLightsaber();
+            operator delete(pChild);
+        } else if ((nFlags & NODE_TRIMESH) == NODE_TRIMESH && pChild) {
+            static_cast<MdlNodeTriMesh*>(pChild)->~MdlNodeTriMesh();
+            operator delete(pChild);
+        } else if (pChild) {
+            pChild->~MdlNode();
+            operator delete(pChild);
         }
     }
 
@@ -3194,8 +3187,6 @@ void MdlNode::PostProcessDispatch()
 Part* MdlNode::CreateInstanceDispatch(Gob* pGob)
 {
     switch (static_cast<short>(m_nFlags)) {
-    case NODE_SABER:
-        return AsMdlNodeLightsaber()->InternalCreateInstance(pGob);
     case NODE_DUMMY:
         return InternalCreateInstance(pGob);
     case NODE_LIGHT:
@@ -3218,8 +3209,16 @@ Part* MdlNode::CreateInstanceDispatch(Gob* pGob)
         return AsMdlNodeAABB()->InternalCreateInstance(pGob);
     case NODE_TRIGGER:
         return AsMdlNodeTrigger()->InternalCreateInstance(pGob);
+    case NODE_SABER:
+        return AsMdlNodeLightsaber()->InternalCreateInstance(pGob);
+    default:
+        return 0;
     }
-    return 0;
+}
+
+inline MdlNode* MdlNodeTrigger::InternalConJoin()
+{
+    return new MdlNodeTrigger(PartNodeName(this));
 }
 
 MdlNode* MdlNode::ConJoinDispatch()
@@ -3339,6 +3338,20 @@ void MdlNodeTriMeshRemoveTemporaryArrays(void* pv)
     static_cast<MdlNodeTriMesh*>(pv)->InternalRemoveTemporaryArrays();
 }
 
+MdlNodeAnimMesh::MdlNodeAnimMesh(char* pszName) : MdlNodeTriMesh(pszName)
+{
+    m_pfnGenVertices = MdlNodeAnimMeshGenVertices;
+    m_pfnRemoveTemporaryArrays = MdlNodeAnimMeshRemoveTemporaryArrays;
+    m_nFlags = MDLNODE_ANIM_ID;
+    m_fSamplePeriod = 0.0f;
+    m_paVertexFrames = 0;
+    m_paTexCoordFrames = 0;
+    m_nVertexFrameCount = 0;
+    m_nTexCoordFrameCount = 0;
+    m_szTexture[0] = 0;
+    m_szLightmap[0] = 0;
+}
+
 MdlNodeTriMesh::MdlNodeTriMesh(char* pszName) : MdlNode(pszName)
 {
     m_pfnGenVertices = MdlNodeTriMeshGenVertices;
@@ -3415,20 +3428,6 @@ MdlNodeSkin* MdlNodeSkin::InternalConJoin()
 #else
     return new MdlNodeSkin(TranslateNodeName());
 #endif
-}
-
-MdlNodeAnimMesh::MdlNodeAnimMesh(char* pszName) : MdlNodeTriMesh(pszName)
-{
-    m_pfnGenVertices = MdlNodeAnimMeshGenVertices;
-    m_pfnRemoveTemporaryArrays = MdlNodeAnimMeshRemoveTemporaryArrays;
-    m_nFlags = MDLNODE_ANIM_ID;
-    m_fSamplePeriod = 0.0f;
-    m_paVertexFrames = 0;
-    m_paTexCoordFrames = 0;
-    m_nVertexFrameCount = 0;
-    m_nTexCoordFrameCount = 0;
-    m_szTexture[0] = 0;
-    m_szLightmap[0] = 0;
 }
 
 MdlNodeAnimMesh* MdlNodeAnimMesh::InternalConJoin()
@@ -3711,14 +3710,28 @@ static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v
     return Vector(v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + ((xz + wy) + (xz + wy)) * v.z, v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + ((yz - wx) + (yz - wx)) * v.z, v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy))));
 }
 
-// The inverse rotation (transpose), for bringing a world-frame point back into local space.
-static inline __attribute__((always_inline)) Vector RotateByTranspose(const Vector& v, const Quaternion& q)
+// Rotates a vector by a quaternion.
+static inline __attribute__((always_inline)) Vector operator*(const Quaternion& q, const Vector& v)
 {
-    return RotateVector(v, -q);
+    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+        return v;
+    float fXX = q.x * q.x;
+    float fYY = q.y * q.y;
+    float fZZ = q.z * q.z;
+    float fXY = q.y * q.x;
+    float fXZ = q.z * q.x;
+    float fWX = q.x * q.w;
+    float fYZ = q.z * q.y;
+    float fWY = q.y * q.w;
+    float fWZ = q.z * q.w;
+    return Vector((1.0f - (fZZ + fYY) * 2.0f) * v.x + ((fXY - fWZ) * 2.0f) * v.y + ((fWY + fXZ) * 2.0f) * v.z,
+                  ((fWZ + fXY) * 2.0f) * v.x + (1.0f - (fZZ + fXX) * 2.0f) * v.y + ((fYZ - fWX) * 2.0f) * v.z,
+                  ((fXZ - fWY) * 2.0f) * v.x + ((fYZ + fWX) * 2.0f) * v.y + (1.0f - (fYY + fXX) * 2.0f) * v.z);
 }
 
 Part::Part(MdlNode* p)
 {
+    m_scale.m_fScale = 1.0f;
     m_pNode = p;
     m_pParent = 0;
     m_pGob = 0;
@@ -3894,56 +3907,48 @@ static inline Model* K1AsModelInline(MaxTree* pTree)
 
 void Part::GetMinimumBoundingBox(Vector& outMin, Vector& outMax, float scale)
 {
-    int i;
-    int j;
-    int frameId;
-    PartTriMesh* trimesh = AsPartTriMesh();
-    MdlNode* node;
-    MdlNodeTriMesh* mesh;
-    if (trimesh != 0
-        && ((node = trimesh->m_pNode) == 0 || (node->m_nFlags & NODE_SABER) != NODE_SABER)
-        && (mesh = node->AsMdlNodeTriMesh())->m_nVertexCount) {
-        Vector worldPos;
-        Quaternion worldOrient(1.0f, 0.0f, 0.0f, 0.0f);
-        scale *= m_scale.m_fScale;
-        trimesh->GetWorld(worldPos, worldOrient);
+    PartTriMesh* pPart = AsPartTriMesh();
+    if (pPart && (pPart->m_pNode->AsMdlNodeLightsaber() ||
+                  pPart->m_pNode->AsMdlNodeTriMesh()->m_nVertexCount == 0))
+        pPart = 0;
 
-        mesh = trimesh->m_pNode->AsMdlNodeTriMesh();
-#if KOTOR1  // K1 inlines the downcast here
-        Model* model = K1AsModelInline(mesh->m_pTree);
-#else
-        Model* model = mesh->m_pTree->AsModel();
-#endif
-        void* pool = GLRender::LockPool(model->m_nPool, 0, 0, 8);
-
-        for (frameId = 0; frameId < mesh->m_faces.m_count; frameId++) {
-            for (j = 0; j < 3; j++) {
-                short sindex = reinterpret_cast<short*>(mesh->m_faces.m_pData)[frameId * 16 + 13 + j];  // raw-offset: the original's byte-offset induction over the faces' vertex indices
-                float* vp = reinterpret_cast<float*>(static_cast<char*>(pool) + mesh->m_nVertexStride * sindex
-                                     + mesh->m_nGeomBase);
-                Vector v(vp[0] * scale, vp[1] * scale, vp[2] * scale);
-                Vector r = RotateVector(v, worldOrient);
+    float fLocalScale = scale * m_scale.m_fScale;
+    if (pPart) {
+        Vector vPosition;
+        Quaternion qOrientation;
+        pPart->GetWorld(vPosition, qOrientation);
+        MdlNodeTriMesh* pNode = pPart->m_pNode->AsMdlNodeTriMesh();
 #if KOTOR1
-                Vector a = r + worldPos;
-                {
-                    Quaternion qi = -trimesh->m_pGob->m_qOrientation;
-                    a = RotateVector(a - trimesh->m_pGob->m_vPosition, qi);
-                }
+        int nVertexPool = K1AsModelInline(pNode->m_pTree)->m_nPool;
 #else
-                Vector a = (r + worldPos) - trimesh->m_pGob->m_vPosition;
-                a = RotateByTranspose(a, trimesh->m_pGob->m_qOrientation);
+        int nVertexPool = pNode->m_pTree->AsModel()->m_nPool;
 #endif
-                outMin = VectorMin(outMin, a);
-                outMax = VectorMax(outMax, a);
+        void* pBuffer = GLRender::LockPool(nVertexPool, 0, 0, 8);
+        for (int i = 0; i < pNode->m_faces.m_count; i++) {
+            for (int j = 0; j < 3; j++) {
+                int nVertex = static_cast<short>(pNode->m_faces[i].m_anVertIndices[j]);
+                Vector vVertex;
+                float* pVertex = reinterpret_cast<float*>(static_cast<char*>(pBuffer) +
+                    pNode->m_nVertexStride * nVertex + pNode->m_nGeomBase);
+                vVertex.x = pVertex[0];
+                vVertex.y = pVertex[1];
+                vVertex.z = pVertex[2];
+                vVertex = vVertex * fLocalScale;
+                vVertex = vPosition + qOrientation * vVertex;
+                vVertex = -pPart->m_pGob->m_qOrientation *
+                    (vVertex - pPart->m_pGob->m_vPosition);
+                outMin = VectorMin(outMin, vVertex);
+                outMax = VectorMax(outMax, vVertex);
             }
         }
-        GLRender::UnlockPool(model->m_nPool);
-    } else {
-        scale *= m_scale.m_fScale;
+#if KOTOR1
+        GLRender::UnlockPool(K1AsModelInline(pNode->m_pTree)->m_nPool);
+#else
+        GLRender::UnlockPool(pNode->m_pTree->AsModel()->m_nPool);
+#endif
     }
-
-    for (i = 0; i < m_aChildren.m_count; i++)
-        m_aChildren.m_pData[i]->GetMinimumBoundingBox(outMin, outMax, scale);
+    for (int i = 0; i < m_aChildren.m_count; i++)
+        m_aChildren[i]->GetMinimumBoundingBox(outMin, outMax, fLocalScale);
 }
 
 int Part::HitCheckGeom(Vector const&, Vector&, Vector*, CHitInfo*, float)
@@ -4002,37 +4007,37 @@ const char* setillumination(char* pszParams)
 unsigned int AnimMeshHitCheck(PartAnimMesh* part, MdlNodeAnimMesh* node, Vector a, Vector b,
                               Vector* out, float scale)
 {
-    unsigned int result = 0;
     int i;
-    if (part == 0 || node == 0)
-        return result;
+    if (node == 0 || part == 0)
+        return 0;
+    unsigned int result = 0;
 
     int poolId = part->m_pVertexPrimitive->AsVertexPrimitiveAnim()->m_nVertexPool;
     Vector* pool = static_cast<Vector*>(GLRender::LockPool(poolId, 0, 0, 8));
 
     if (scale == 1.0f) {
         for (i = 0; i < node->m_faces.m_count; i++) {
-            MdlNodeAnimMesh::Face* face = &node->Faces()[i];
             Vector verts[3];
-            verts[0] = pool[static_cast<int64_t>(face->m_Index0)];
-            verts[1] = pool[static_cast<int64_t>(face->m_Index1)];
-            verts[2] = pool[static_cast<int64_t>(face->m_Index2)];
+            MdlNodeAnimMesh::Face* face = &node->Faces()[i];
+            verts[0] = Vector(pool[face->m_Index0].x, pool[face->m_Index0].y, pool[face->m_Index0].z);
+            verts[1] = Vector(pool[face->m_Index1].x, pool[face->m_Index1].y, pool[face->m_Index1].z);
+            verts[2] = Vector(pool[face->m_Index2].x, pool[face->m_Index2].y, pool[face->m_Index2].z);
             result |= polyhit(verts, 3, a, b, &b, 0);
         }
     } else {
         for (i = 0; i < node->m_faces.m_count; i++) {
-            MdlNodeAnimMesh::Face* face = &node->Faces()[i];
             Vector verts[3];
-            verts[0] = pool[static_cast<int64_t>(face->m_Index0)] * scale;
-            verts[1] = pool[static_cast<int64_t>(face->m_Index1)] * scale;
-            verts[2] = pool[static_cast<int64_t>(face->m_Index2)] * scale;
+            MdlNodeAnimMesh::Face* face = &node->Faces()[i];
+            verts[0] = Vector(scale * pool[face->m_Index0].x, scale * pool[face->m_Index0].y, scale * pool[face->m_Index0].z);
+            verts[1] = Vector(scale * pool[face->m_Index1].x, scale * pool[face->m_Index1].y, scale * pool[face->m_Index1].z);
+            verts[2] = Vector(scale * pool[face->m_Index2].x, scale * pool[face->m_Index2].y, scale * pool[face->m_Index2].z);
             result |= polyhit(verts, 3, a, b, &b, 0);
         }
     }
 
     poolId = part->m_pVertexPrimitive->AsVertexPrimitiveAnim()->m_nVertexPool;
     GLRender::UnlockPool(poolId);
-    if (out != 0 && result)
+    if (result && out != 0)
         *out = b;
     return result;
 }
@@ -4175,14 +4180,14 @@ void Part::GetWorld(Vector& outPos, Quaternion& outOrient)
     }
 
     for (p = this; p != 0; p = p->m_pParent) {
-        outPos = outPos * p->m_scale.m_fScale;
+        outPos *= p->m_scale.m_fScale;
         outPos = RotateVector(outPos, p->m_qLocalOrientation);
         outPos = outPos + p->m_vLocalPosition;
         outOrient = p->m_qLocalOrientation * outOrient;
     }
 
     if (pGob->m_fObjectScale != 1.0f)
-        outPos = outPos * pGob->m_fObjectScale;
+        outPos *= pGob->m_fObjectScale;
     outPos = RotateVector(outPos, pGob->m_qOrientation);
     outPos = outPos + pGob->m_vPosition;
     outOrient = pGob->m_qOrientation * outOrient;
@@ -4197,17 +4202,13 @@ void Part::GetLocal(Vector& outPos, Quaternion& outOrient)
         fScale = m_pParent->m_scale.m_fScale;
     } else if (m_pGob != 0) {
         outOrient = -m_pGob->m_qOrientation * outOrient;
-        {
-            Quaternion qGobInverse = -m_pGob->m_qOrientation;
-            outPos = RotateVector(outPos - m_pGob->m_vPosition, qGobInverse);
-        }
+        outPos = -m_pGob->m_qOrientation * (outPos - m_pGob->m_vPosition);
         fScale = m_pGob->m_fObjectScale;
     }
 
     outOrient = -m_qLocalOrientation * outOrient;
-    Quaternion qLocalInverse = -m_qLocalOrientation;
-    outPos = RotateVector(outPos - m_vLocalPosition, qLocalInverse);
-    outPos = outPos * (1.0f / fScale);
+    outPos = -m_qLocalOrientation * (outPos - m_vLocalPosition);
+    outPos *= 1.0f / fScale;
 }
 
 
@@ -4329,7 +4330,7 @@ void InsertModel(Model* pModel);
 void UpdateAnimFootprint(MdlNode* pNode, int nDelta);
 
 List<Model*> Models;
-int animationfootprint;
+extern int animationfootprint;
 int removedelref;
 
 
@@ -4362,8 +4363,8 @@ Model::Model(char* pszName) : MaxTree(pszName)
     m_bReserved1 = 0;
     m_cAffectedByFog = 1;
     m_fRadius = 7.0f;
-    m_fAnimScale = 1.0f;
     m_nRefCount = 0;
+    m_fAnimScale = 1.0f;
     m_vBoundsMin.x = -5.0f;
     m_vBoundsMin.y = -5.0f;
     m_vBoundsMin.z = -1.0f;
@@ -4453,15 +4454,169 @@ struct TriMeshPoolPair {
     unsigned int b;
 };
 
+#if !defined(__arm__)  // the armv7 build reads the 32-bit offsets as they are
+// A controller's 32-bit (PC) target offset to the offset of the same member in this build's Part
+// classes. Under the MSVC ABI a derived part's first member does not sit in Part's tail padding, so
+// the offsets are spelled by member.
+#define K2_PART_OFFSET(C, m) static_cast<int>(K2_OFFSETOF(C, m))
+#if KOTOR1
+#define K2_PART_PICK(k1, k2) (k1)
+#else
+#define K2_PART_PICK(k1, k2) (k2)
+#endif
+int GetOffset64(int nOffset, int nType) {
+    static std::map<int, int> offsetMapPart = {
+#if KOTOR1  // K1 has no 45/46, adds 72
+        {4, K2_PART_OFFSET(Part, m_pNode)},
+        {8, K2_PART_OFFSET(Part, m_vLocalPosition)}, {20, K2_PART_OFFSET(Part, m_qLocalOrientation)},
+        {36, K2_PART_OFFSET(Part, m_scale)}, {40, K2_PART_OFFSET(Part, m_nNodeID)},
+        {44, K2_PART_OFFSET(Part, m_bDrawEnabled)}, {48, K2_PART_OFFSET(Part, m_aChildren)},
+        {60, K2_PART_OFFSET(Part, m_pParent)}, {64, K2_PART_OFFSET(Part, m_pGob)},
+        {68, K2_PART_OFFSET(Part, m_pMaterial)}, {72, K2_PART_OFFSET(Part, m_nLocalPositionSet)}
+#else
+        {4, K2_PART_OFFSET(Part, m_pNode)}, {8, K2_PART_OFFSET(Part, m_vLocalPosition)},
+        {20, K2_PART_OFFSET(Part, m_qLocalOrientation)}, {36, K2_PART_OFFSET(Part, m_scale)},
+        {40, K2_PART_OFFSET(Part, m_nNodeID)}, {44, K2_PART_OFFSET(Part, m_bDrawEnabled)},
+        {45, K2_PART_OFFSET(Part, m_bHologramRendering)},
+        {46, K2_PART_OFFSET(Part, m_bPerObjectIllumination)}, {48, K2_PART_OFFSET(Part, m_aChildren)},
+        {60, K2_PART_OFFSET(Part, m_pParent)}, {64, K2_PART_OFFSET(Part, m_pGob)},
+        {68, K2_PART_OFFSET(Part, m_pMaterial)}
+#endif
+    };
+    static std::map<int, int> offsetMapTriMesh = {
+        {76, K2_PART_OFFSET(PartTriMesh, m_vBBoxMin)}, {88, K2_PART_OFFSET(PartTriMesh, m_vBBoxMax)},
+        {100, K2_PART_OFFSET(PartTriMesh, m_vSelfIllumColor)},
+        {112, K2_PART_OFFSET(PartTriMesh, m_pVertexPrimitive)},
+        {116, K2_PART_OFFSET(PartTriMesh, m_nColorPool)}, {120, K2_PART_OFFSET(PartTriMesh, m_nUVPool)},
+        {124, K2_PART_OFFSET(PartTriMesh, m_bHasColorPool)}, {125, K2_PART_OFFSET(PartTriMesh, m_bFog)},
+        {128, K2_PART_OFFSET(PartTriMesh, m_pTileData)}, {132, K2_PART_OFFSET(PartTriMesh, m_fOpacity)},
+        {136, K2_PART_OFFSET(PartTriMesh, _padac)}, {140, K2_PART_OFFSET(PartTriMesh, m_nPartID)},
+        {144, K2_PART_OFFSET(PartTriMesh, m_pafBaseUVs)}
+    };
+    static std::map<int, int> offsetMapEmitter = {
+        {76, K2_PART_OFFSET(PartEmitter, m_nBlendMode)}, {80, K2_PART_OFFSET(PartEmitter, m_fAlphaEnd)},
+        {84, K2_PART_OFFSET(PartEmitter, m_fAlphaStart)}, {88, K2_PART_OFFSET(PartEmitter, m_fBirthRate)},
+        {92, K2_PART_OFFSET(PartEmitter, m_fBounceCoeff)}, {96, K2_PART_OFFSET(PartEmitter, m_fCombineTime)},
+        {100, K2_PART_OFFSET(PartEmitter, m_fDrag)}, {104, K2_PART_OFFSET(PartEmitter, m_fFPS)},
+        {108, K2_PART_OFFSET(PartEmitter, m_fFrameEnd)}, {112, K2_PART_OFFSET(PartEmitter, m_fFrameStart)},
+        {116, K2_PART_OFFSET(PartEmitter, m_fGrav)}, {120, K2_PART_OFFSET(PartEmitter, m_fLifeExp)},
+        {124, K2_PART_OFFSET(PartEmitter, m_fMass)}, {128, K2_PART_OFFSET(PartEmitter, m_fP2PBezier2)},
+        {132, K2_PART_OFFSET(PartEmitter, m_fP2PBezier3)}, {136, K2_PART_OFFSET(PartEmitter, m_fParticleRot)},
+        {140, K2_PART_OFFSET(PartEmitter, m_fRandVel)}, {144, K2_PART_OFFSET(PartEmitter, m_fSizeStart)},
+        {148, K2_PART_OFFSET(PartEmitter, m_fSizeEnd)}, {152, K2_PART_OFFSET(PartEmitter, m_fSizeStartY)},
+        {156, K2_PART_OFFSET(PartEmitter, m_fSizeEndY)}, {160, K2_PART_OFFSET(PartEmitter, m_fSpread)},
+        {164, K2_PART_OFFSET(PartEmitter, m_fThreshold)}, {168, K2_PART_OFFSET(PartEmitter, m_fVelocity)},
+        {172, K2_PART_OFFSET(PartEmitter, m_fXSize)}, {176, K2_PART_OFFSET(PartEmitter, m_fYSize)},
+        {180, K2_PART_OFFSET(PartEmitter, m_fBlurLength)}, {184, K2_PART_OFFSET(PartEmitter, m_fLightningDelay)},
+        {188, K2_PART_OFFSET(PartEmitter, m_fLightningRadius)}, {192, K2_PART_OFFSET(PartEmitter, m_fLightningScale)},
+        {196, K2_PART_OFFSET(PartEmitter, m_fLightningSubDiv)}, {200, K2_PART_OFFSET(PartEmitter, m_fLightningZigzag)},
+        {204, K2_PART_OFFSET(PartEmitter, m_fBirthTimer)}, {208, K2_PART_OFFSET(PartEmitter, m_fRadius)},
+        {212, K2_PART_OFFSET(PartEmitter, m_fGravityAccel)}, {216, K2_PART_OFFSET(PartEmitter, m_fAlphaMid)},
+        {220, K2_PART_OFFSET(PartEmitter, m_fPercentStart)}, {224, K2_PART_OFFSET(PartEmitter, m_fPercentMid)},
+        {228, K2_PART_OFFSET(PartEmitter, m_fPercentEnd)}, {232, K2_PART_OFFSET(PartEmitter, m_fSizeMid)},
+        {236, K2_PART_OFFSET(PartEmitter, m_fSizeMidY)}, {240, K2_PART_OFFSET(PartEmitter, m_fRandomBirthRate)},
+        {244, K2_PART_OFFSET(PartEmitter, m_fDelayTimer)}, {248, K2_PART_OFFSET(PartEmitter, m_fControlPtTimer)},
+        {252, K2_PART_OFFSET(PartEmitter, m_fTargetSize)}, {256, K2_PART_OFFSET(PartEmitter, m_fNumControlPts)},
+        {260, K2_PART_OFFSET(PartEmitter, m_fControlPtRadius)}, {264, K2_PART_OFFSET(PartEmitter, m_fControlPtDelay)},
+        {268, K2_PART_OFFSET(PartEmitter, m_fTangentSpread)}, {272, K2_PART_OFFSET(PartEmitter, m_fTangentLength)},
+        {276, K2_PART_OFFSET(PartEmitter, m_nRenderMode)}, {280, K2_PART_OFFSET(PartEmitter, _pad130)},
+        {284, K2_PART_OFFSET(PartEmitter, m_vColorMid)},
+        {296, K2_PART_OFFSET(PartEmitter, m_vWorldXDir)},
+        {308, K2_PART_OFFSET(PartEmitter, m_vWorldYDir)},
+        {320, K2_PART_OFFSET(PartEmitter, m_vWorldZDir)},
+        {332, K2_PART_OFFSET(PartEmitter, m_vSpawnRemainder)},
+        {344, K2_PART_OFFSET(PartEmitter, m_vInheritPosition)},
+        {356, K2_PART_OFFSET(PartEmitter, m_vWorldPosition)},
+        {368, K2_PART_OFFSET(PartEmitter, m_vPrevWorldPosition)},
+        {380, K2_PART_OFFSET(PartEmitter, m_vColorEnd)},
+        {392, K2_PART_OFFSET(PartEmitter, m_vColorStart)},
+        {404, K2_PART_OFFSET(PartEmitter, m_qInheritOrientation)}, {420, K2_PART_OFFSET(PartEmitter, m_qWorldOrientation)},
+        {436, K2_PART_OFFSET(PartEmitter, m_qPrevWorldOrientation)}, {452, K2_PART_OFFSET(PartEmitter, m_spWindManager)},
+        {456, K2_PART_OFFSET(PartEmitter, m_lParticles)},
+        {468, K2_PART_OFFSET(PartEmitter, m_lFreeParticles)},
+        {480, K2_PART_OFFSET(PartEmitter, m_pParticleMaterial)},
+        {484, K2_PART_OFFSET(PartEmitter, m_spTarget)},
+        {488, K2_PART_OFFSET(PartEmitter, m_pHitInfo)},
+        {492, K2_PART_OFFSET(PartEmitter, m_pTileData)},
+        {496, K2_PART_OFFSET(PartEmitter, m_pTargetCallBack)}, {500, K2_PART_OFFSET(PartEmitter, m_nGradientMode)},
+        {502, K2_PART_OFFSET(PartEmitter, m_bDetonate)}, {503, K2_PART_OFFSET(PartEmitter, m_bStarted)},
+        {504, K2_PART_PICK(K2_PART_OFFSET(PartEmitter, m_bStarted) + 1, K2_PART_OFFSET(PartEmitter, m_bWeather))}
+    };
+    static std::map<int, int> offsetMapLight = {
+        {76, K2_PART_OFFSET(PartLight, m_vLightColour)}, {88, K2_PART_OFFSET(PartLight, m_fLightRadius)},
+        {92, K2_PART_OFFSET(PartLight, m_nCastsShadows)}, {96, K2_PART_OFFSET(PartLight, m_fShadowRadius)},
+        {100, K2_PART_OFFSET(PartLight, m_fVerticalDisplacement)}, {104, K2_PART_OFFSET(PartLight, m_nAmbientOnly)},
+        {108, K2_PART_OFFSET(PartLight, m_nAffectDynamic)}, {112, K2_PART_OFFSET(PartLight, m_nIsDynamic)},
+        {116, K2_PART_OFFSET(PartLight, m_nLightPriority)},
+        {120, K2_PART_OFFSET(PartLight, m_fEmitterScale)},
+        {124, K2_PART_OFFSET(PartLight, m_fFadeWeightAlt)}, {128, K2_PART_OFFSET(PartLight, m_fDistanceRatio)},
+        {132, K2_PART_OFFSET(PartLight, m_fCullDistance)}, {136, K2_PART_OFFSET(PartLight, m_fFlareFade)},
+        {140, K2_PART_OFFSET(PartLight, m_fLightScale)}, {144, K2_PART_OFFSET(PartLight, m_fShadowFade)}
+    };
+
+    std::map<int, int>* pOffsetMap = &offsetMapPart;
+    if (nOffset >= 76 && nType != NODE_DUMMY) {
+        switch (nType) {
+        case NODE_LIGHT:
+            pOffsetMap = &offsetMapLight;
+            break;
+        case NODE_EMITTER:
+            pOffsetMap = &offsetMapEmitter;
+            break;
+        case NODE_CAMERA:
+            pOffsetMap = &offsetMapPart;
+            break;
+        case NODE_REFERENCE:
+            pOffsetMap = &offsetMapPart;
+            break;
+        case NODE_TRIMESH:
+            pOffsetMap = &offsetMapTriMesh;
+            break;
+        case NODE_DANGLYMESH:
+            pOffsetMap = &offsetMapTriMesh;
+            break;
+        case NODE_AABB:
+            pOffsetMap = &offsetMapTriMesh;
+            break;
+        case NODE_SABER:
+            pOffsetMap = &offsetMapTriMesh;
+            break;
+        case NODE_ANIMMESH:
+            pOffsetMap = &offsetMapPart;
+            break;
+        case NODE_TRIGGER:
+            pOffsetMap = &offsetMapPart;
+            break;
+        case NODE_SKIN:
+            pOffsetMap = &offsetMapTriMesh;
+            break;
+        default:
+            pOffsetMap = &offsetMapPart;
+            break;
+        }
+    }
+    if (pOffsetMap->find(nOffset) == pOffsetMap->end())
+        return 0;
+    return (*pOffsetMap)[nOffset];
+}
+#endif
+
 PartTriMesh::PartTriMesh(MdlNode* node)
     : Part(node)
 {
     int64_t i;
+    m_pTileData = 0;
+    m_fOpacity = 1.0f;
+    m_fTextureAngle = 0.0f;
+    m_pVertexPrimitive = 0;
+    m_nColorPool = -1;
+    m_nUVPool = -1;
     m_pMaterial = new Material();
     m_bHasColorPool = 0;
     m_bFog = 1;
 
-    m_nPartID = m_nNextPartID++;
+    m_nPartID = m_nNextPartID;
+    m_nNextPartID++;
 
     if (node->m_pTree != 0 && (node->m_pTree->m_cType & MaxTree::kTreeTypeMask) == MaxTree::kTreeModel)
         m_bFog = static_cast<Model*>(node->m_pTree)->m_cAffectedByFog;
@@ -4471,8 +4626,6 @@ PartTriMesh::PartTriMesh(MdlNode* node)
     MdlNodeTriMesh* pMesh = node->AsMdlNodeTriMesh();
     if (pMesh->m_nAnimateUV != 0)
     {
-        TriMeshPoolPair* pDst;
-        const int* pSrc;
         m_pafBaseUVs = reinterpret_cast<float*>(new TriMeshPoolPair[static_cast<short>(pMesh->m_nVertexCount)]);
 
 #if KOTOR1  // K1 inlines the downcast here
@@ -4481,13 +4634,10 @@ PartTriMesh::PartTriMesh(MdlNode* node)
         char* pPool = static_cast<char*>(GLRender::LockPool(pMesh->m_pTree->AsModel()->m_nPool, 0, 0, 8));
 #endif
 
-        pDst = reinterpret_cast<TriMeshPoolPair*>(m_pafBaseUVs);
-        pSrc = reinterpret_cast<const int*>(pPool + pMesh->m_nTex0Ofs + pMesh->m_nGeomBase);
         for (i = 0; i < static_cast<short>(pMesh->m_nVertexCount); i++)
         {
-            pDst[i].a = static_cast<unsigned int>(pSrc[0]);
-            pDst[i].b = static_cast<unsigned int>(pSrc[1]);
-            pSrc = reinterpret_cast<const int*>(reinterpret_cast<const char*>(pSrc) + pMesh->m_nVertexStride);
+            m_pafBaseUVs[2 * i] = *reinterpret_cast<float*>(pPool + i * pMesh->m_nVertexStride + pMesh->m_nTex0Ofs + pMesh->m_nGeomBase);
+            m_pafBaseUVs[2 * i + 1] = *reinterpret_cast<float*>(pPool + i * pMesh->m_nVertexStride + pMesh->m_nTex0Ofs + pMesh->m_nGeomBase + 4);
         }
 
 #if KOTOR1
@@ -4535,15 +4685,13 @@ void PartTriMesh::GetMinimumSphere(Vector& outCentre, float& outRadius)
 
     float fLarge = outRadius;
     float fSmall = fRadius;
-    Vector vLarge = outCentre;
     if (!(fRadius < outRadius)) {
         fLarge = fRadius;
         fSmall = outRadius;
-        vLarge = vMesh;
-        outCentre = vLarge;
+        outCentre = vMesh;
     }
 
-    Vector dir = vMesh - vLarge;
+    Vector dir = vMesh - outCentre;
     float mag = magnitude(dir);
     if (mag == 0.0f || fLarge >= fSmall + mag) {
         outRadius = fLarge;
@@ -4556,10 +4704,10 @@ void PartTriMesh::GetMinimumSphere(Vector& outCentre, float& outRadius)
 }
 
 #if !KOTOR1  // K2-only (no K1 counterpart)
-int PartTriMesh::printMemory()
+void PartTriMesh::printMemory()
 {
     Part::printMemory();
-    return printf(" -> PartTriMesh: %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d\n",
+    printf(" -> PartTriMesh: %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d\n",
                   static_cast<int>(K2_OFFSETOF(PartTriMesh, m_vBBoxMin)),
                   static_cast<int>(K2_OFFSETOF(PartTriMesh, m_vBBoxMax)),
                   static_cast<int>(K2_OFFSETOF(PartTriMesh, m_vSelfIllumColor)),
@@ -4583,13 +4731,11 @@ int PartTriMesh::HitCheckGeom(Vector const& a, Vector& b, Vector* c, CHitInfo* h
         return 0;
 
     MdlNodeTriMesh* node = static_cast<MdlNodeTriMesh*>(m_pVertexPrimitive->m_pNode);
-    if (node != 0 && (node->m_nFlags & NODE_SABER) == NODE_SABER)
-        return 0;
 #ifdef K2_FIX_ENGINE_BUGS
     if (node == 0)
         return 0;
 #endif
-    if (node->m_nVertexCount == 0)
+    if (node->AsMdlNodeLightsaber() || node->m_nVertexCount == 0)
         return 0;
 
     if (h->m_bHitBoundingBoxes != 0) {
@@ -4603,55 +4749,64 @@ int PartTriMesh::HitCheckGeom(Vector const& a, Vector& b, Vector* c, CHitInfo* h
         else
             r = static_cast<int>(BoxIntersect(a, b, node->m_vMin * f - g_HitCheckBoxExpansion,
                                   node->m_vMax * f + g_HitCheckBoxExpansion, c));
-        if (r == -1) {
-            if (h->m_bIgnoreStartInside != 0)
-                b = sb;
-            else
+        if (r) {
+            if (r != -1) {
                 h->ClearOutput();
-        } else if (r == 0) {
-            return 0;
-        } else {
-            h->ClearOutput();
-            float sign = ((r - 1) & 1) ? 1.0f : -1.0f;
-            (&h->m_vHitNormal.x)[(r - 1) / 2] = sign;
+                (&h->m_vHitNormal.x)[(r - 1) / 2] = (r - 1) % 2 ? 1.0f : -1.0f;
+            } else if (h->m_bIgnoreStartInside != 0) {
+                b = sb;
+            } else {
+                h->ClearOutput();
+            }
+            h->m_hitPosition = *c;
         }
-        h->m_hitPosition = *c;
         return r;
     }
 
+    int i;
     int result = 0;
     if (f == 1.0f) {
         if (!BoxIntersect(a, b, node->m_vMin, node->m_vMax))
             return 0;
         float* pVertices = node->m_paVertices;
-        for (int i = 0; i < node->m_faces.m_count; i++) {
-            TriFace& face = reinterpret_cast<TriFace*>(node->m_faces.m_pData)[i];
+        for (i = 0; i < node->m_faces.m_count; i++) {
             Vector verts[3];
-            for (int k = 0; k < 3; k++) {
-                float* pV = &pVertices[face.m_nVIndex[k] * 3];
-                verts[k].x = pV[0];
-                verts[k].y = pV[1];
-                verts[k].z = pV[2];
-            }
-            result |= polyhit(verts, 3, face.vNode, face.fScale, a, b, &b);
+            float* pV0 = &pVertices[reinterpret_cast<TriFace*>(node->m_faces.m_pData)[i].m_nVIndex[0] * 3];
+            verts[0].x = pV0[0];
+            verts[0].y = pV0[1];
+            verts[0].z = pV0[2];
+            float* pV1 = &pVertices[reinterpret_cast<TriFace*>(node->m_faces.m_pData)[i].m_nVIndex[1] * 3];
+            verts[1].x = pV1[0];
+            verts[1].y = pV1[1];
+            verts[1].z = pV1[2];
+            float* pV2 = &pVertices[reinterpret_cast<TriFace*>(node->m_faces.m_pData)[i].m_nVIndex[2] * 3];
+            verts[2].x = pV2[0];
+            verts[2].y = pV2[1];
+            verts[2].z = pV2[2];
+            result |= polyhit(verts, 3, reinterpret_cast<TriFace*>(node->m_faces.m_pData)[i].vNode, reinterpret_cast<TriFace*>(node->m_faces.m_pData)[i].fScale, a, b, &b);
         }
     } else {
         if (!BoxIntersect(a, b, node->m_vMin * f, node->m_vMax * f))
             return 0;
         float* pVertices = node->m_paVertices;
-        for (int i = 0; i < node->m_faces.m_count; i++) {
-            TriFace& face = reinterpret_cast<TriFace*>(node->m_faces.m_pData)[i];
+        for (i = 0; i < node->m_faces.m_count; i++) {
             Vector verts[3];
-            for (int k = 0; k < 3; k++) {
-                float* pV = &pVertices[face.m_nVIndex[k] * 3];
-                verts[k].x = pV[0] * f;
-                verts[k].y = pV[1] * f;
-                verts[k].z = pV[2] * f;
-            }
-            result |= polyhit(verts, 3, face.vNode, face.fScale, a, b, &b);
+            float* pV0 = &pVertices[reinterpret_cast<TriFace*>(node->m_faces.m_pData)[i].m_nVIndex[0] * 3];
+            verts[0].x = f * pV0[0];
+            verts[0].y = f * pV0[1];
+            verts[0].z = f * pV0[2];
+            float* pV1 = &pVertices[reinterpret_cast<TriFace*>(node->m_faces.m_pData)[i].m_nVIndex[1] * 3];
+            verts[1].x = f * pV1[0];
+            verts[1].y = f * pV1[1];
+            verts[1].z = f * pV1[2];
+            float* pV2 = &pVertices[reinterpret_cast<TriFace*>(node->m_faces.m_pData)[i].m_nVIndex[2] * 3];
+            verts[2].x = f * pV2[0];
+            verts[2].y = f * pV2[1];
+            verts[2].z = f * pV2[2];
+            result |= polyhit(verts, 3, reinterpret_cast<TriFace*>(node->m_faces.m_pData)[i].vNode, reinterpret_cast<TriFace*>(node->m_faces.m_pData)[i].fScale, a, b, &b);
         }
     }
-    if (c != 0 && result != 0) {
+    if (result != 0 && c != 0) {
         h->ClearOutput();
         h->m_vHitNormal = Vector(0.0f, 0.0f, 0.0f);
         h->m_hitPosition = b;
@@ -4695,10 +4850,10 @@ PartDanglyMesh::~PartDanglyMesh()
 
 
 #if !KOTOR1  // K2-only (no K1 counterpart)
-int PartDanglyMesh::printMemory()  // returns the second printf result
+void PartDanglyMesh::printMemory()
 {
     Part::printMemory();
-    return printf(" -> PartDanglyMesh: %d, %d, %d, %d\n",
+    printf(" -> PartDanglyMesh: %d, %d, %d, %d\n",
                   static_cast<int>(K2_OFFSETOF(PartDanglyMesh, m_vLastPosition)),
                   static_cast<int>(K2_OFFSETOF(PartDanglyMesh, m_qLastOrientation)),
                   static_cast<int>(K2_OFFSETOF(PartDanglyMesh, m_paVertices)),
@@ -4721,6 +4876,21 @@ extern List<Gob*> gobs;
 PartLight::PartLight(MdlNode* p)
     : Part(p)
 {
+    m_nCastsShadows = 0;
+    m_nAmbientOnly = 0;
+    m_nAffectDynamic = 0;
+    m_nIsDynamic = 0;
+    m_fLightRadius = 0.0f;
+    m_fEmitterScale = 1.0f;
+    m_fFadeWeightAlt = 0.0f;
+    m_fDistanceRatio = 0.0f;
+    m_fCullDistance = 0.0f;
+    m_fFlareFade = 0.0f;
+    m_nLightPriority = 0;
+    m_fLightScale = 1.0f;
+    m_fShadowFade = 0.0f;
+    m_fShadowRadius = -1.0f;
+    m_fVerticalDisplacement = 0.0f;
 }
 
 PartLight* MdlNodeLight::InternalCreateInstance(Gob* pGob)
@@ -4762,10 +4932,10 @@ PartLight::~PartLight()
 }
 
 #if !KOTOR1  // K2-only (no K1 counterpart)
-int PartLight::printMemory()  // returns the second printf result
+void PartLight::printMemory()
 {
     Part::printMemory();
-    return printf(" -> PartLight: %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d\n",
+    printf(" -> PartLight: %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d\n",
                   static_cast<int>(K2_OFFSETOF(PartLight, m_vLightColour)),
                   static_cast<int>(K2_OFFSETOF(PartLight, m_fLightRadius)),
                   static_cast<int>(K2_OFFSETOF(PartLight, m_nCastsShadows)),
@@ -4923,17 +5093,12 @@ CAurTexture* AurTextureGetReference(char* sName, char* sExtension);
 
 void MdlNodeLight::BinaryInternalDestructor()
 {
-    int n = FlareCount();
-    if (n) {
-        int i = n;
-        int64_t l = i;
-        do {
-            l--;
-            CAurTexture* pTexture = m_lFlareTextures.m_pData[l];
-            m_lFlareTextures.m_pData[l] = 0;
-            AurTextureRelease(pTexture);
-            m_lFlareTextures.m_count--;
-        } while (l);
+    int i = m_lFlareTextures.m_count;
+    while (i-- != 0) {
+        CAurTexture* pTexture = m_lFlareTextures.m_pData[i];
+        m_lFlareTextures.m_pData[i] = 0;
+        AurTextureRelease(pTexture);
+        m_lFlareTextures.m_count--;
     }
     m_lFlareTextures.SetSize(0);
 }
@@ -5012,27 +5177,34 @@ int HitCheckAABBnode(AABB* aabb, const Vector& a, Vector& b, float f)
 
     int index = aabb->m_nIndex;
     if (index != -1) {
+        int nHit = 0;
         MaxFace* face = &aabb_mesh->m_faces.m_pData[index];
-        if (aabb_hitinfo->m_nMaterialMask & (1 << face->m_nMaterial)) {
-            Vector verts[3];
-            float* pVerts = aabb_mesh->m_paVertices;
-            float* p0 = &pVerts[static_cast<short>(face->m_anVertIndices[0]) * 3];
-            verts[0] = Vector(p0[0], p0[1], p0[2]);
-            float* p1 = &pVerts[static_cast<short>(face->m_anVertIndices[1]) * 3];
-            verts[1] = Vector(p1[0], p1[1], p1[2]);
-            float* p2 = &pVerts[static_cast<short>(face->m_anVertIndices[2]) * 3];
-            verts[2] = Vector(p2[0], p2[1], p2[2]);
-            if (polyhit(verts, 3, face->Normal(), face->m_fPlaneDist, a, b, &b)) {
-                aabb_hitinfo->ClearOutput();
-                aabb_hitinfo->m_vHitNormal = face->Normal();
-                aabb_hitinfo->m_nHitFaceIndex = index;
-                aabb_hitinfo->m_nHitMaterialBit = 1 << face->m_nMaterial;
-                aabb_hitinfo->m_vLocalHitPosition = b;
-                aabb_hitinfo->m_hitPosition = b;
-                return 1;
-            }
+        if (!((1 << face->m_nMaterial) & aabb_hitinfo->m_nMaterialMask))
+            return 0;
+        Vector verts[3];
+        float* pVerts = aabb_mesh->m_paVertices;
+        float* p0 = &pVerts[static_cast<short>(face->m_anVertIndices[0]) * 3];
+        verts[0].x = p0[0];
+        verts[0].y = p0[1];
+        verts[0].z = p0[2];
+        float* p1 = &pVerts[static_cast<short>(face->m_anVertIndices[1]) * 3];
+        verts[1].x = p1[0];
+        verts[1].y = p1[1];
+        verts[1].z = p1[2];
+        float* p2 = &pVerts[static_cast<short>(face->m_anVertIndices[2]) * 3];
+        verts[2].x = p2[0];
+        verts[2].y = p2[1];
+        verts[2].z = p2[2];
+        if (polyhit(verts, 3, face->Normal(), face->m_fPlaneDist, a, b, &b)) {
+            nHit = 1;
+            aabb_hitinfo->ClearOutput();
+            aabb_hitinfo->m_vHitNormal = face->Normal();
+            aabb_hitinfo->m_nHitMaterialBit = 1 << face->m_nMaterial;
+            aabb_hitinfo->m_nHitFaceIndex = index;
+            aabb_hitinfo->m_vLocalHitPosition = b;
+            aabb_hitinfo->m_hitPosition = b;
         }
-        return 0;
+        return nHit;
     }
 
     int r;
@@ -5071,46 +5243,63 @@ int PartAABB::HitCheckGeom(const Vector& p1, Vector& p2, Vector* pOut, CHitInfo*
 
 void* Part::HitCheck(Vector a, Vector b, Vector* c, CHitInfo* d, float scale)
 {
-    int i;
-    float s = m_scale.m_fScale * scale;
+    void* hit = 0;
+    scale *= m_scale.m_fScale;
     static Vector vTemp;
-// The transformed endpoints are written back into the by-value parameters; b shares the
-// block after the scale split.
-    if (s == 1.0f) {
-        vTemp = a - m_vLocalPosition;
-        a = RotateByTranspose(vTemp, m_qLocalOrientation);
-        vTemp = b - m_vLocalPosition;
+    if (scale == 1.0f) {
+        vTemp.x = a.x - m_vLocalPosition.x;
+        vTemp.y = a.y - m_vLocalPosition.y;
+        vTemp.z = a.z - m_vLocalPosition.z;
+        a = RotateVector(vTemp, -m_qLocalOrientation);
+        vTemp.x = b.x - m_vLocalPosition.x;
+        vTemp.y = b.y - m_vLocalPosition.y;
+        vTemp.z = b.z - m_vLocalPosition.z;
+        b = RotateVector(vTemp, -m_qLocalOrientation);
     } else {
-        Vector p = m_vLocalPosition * s;
-        vTemp = a - p;
-        a = RotateByTranspose(vTemp, m_qLocalOrientation);
-        vTemp = b - p;
+        vTemp.x = a.x - scale * m_vLocalPosition.x;
+        vTemp.y = a.y - scale * m_vLocalPosition.y;
+        vTemp.z = a.z - scale * m_vLocalPosition.z;
+        a = RotateVector(vTemp, -m_qLocalOrientation);
+        vTemp.x = b.x - scale * m_vLocalPosition.x;
+        vTemp.y = b.y - scale * m_vLocalPosition.y;
+        vTemp.z = b.z - scale * m_vLocalPosition.z;
+        b = RotateVector(vTemp, -m_qLocalOrientation);
     }
-    b = RotateByTranspose(vTemp, m_qLocalOrientation);
 
-    int r = HitCheckGeom(a, b, &b, d, s);
-    void* hit;
-    if (r == 0) {
-        hit = 0;
-    } else if (r == -1 && d->m_bIgnoreStartInside != 0) {
-        hit = 0;
-    } else {
+    int r = HitCheckGeom(a, b, &b, d, scale);
+    if (r && (!d->m_bIgnoreStartInside || r != -1)) {
+        hit = this;
         hitpartname = Name();
         d->m_pszHitPartName = Name();
-        hit = this;
     }
-    for (i = 0; i < m_aChildren.m_count; i++) {
-        void* cr = m_aChildren.m_pData[i]->HitCheck(a, b, &b, d, s);
+    for (int i = 0; i < m_aChildren.m_count; i++) {
+        void* cr = m_aChildren.m_pData[i]->HitCheck(a, b, &b, d, scale);
         if (cr) hit = cr;
     }
     if (hit) {
-        vTemp = RotateVector(b, m_qLocalOrientation)
-                + ((s == 1.0f) ? m_vLocalPosition : (m_vLocalPosition * s));
-        if (d) {
-            d->m_vHitNormal = RotateVector(d->m_vHitNormal, m_qLocalOrientation);
-            d->m_hitPosition = vTemp;
+        if (scale == 1.0f) {
+            vTemp = RotateVector(b, m_qLocalOrientation);
+            vTemp.x += m_vLocalPosition.x;
+            vTemp.y += m_vLocalPosition.y;
+            vTemp.z += m_vLocalPosition.z;
+            if (d) {
+                d->m_vHitNormal = RotateVector(d->m_vHitNormal, m_qLocalOrientation);
+                d->m_hitPosition = vTemp;
+            }
+            if (c)
+                *c = vTemp;
+        } else {
+            vTemp = RotateVector(b, m_qLocalOrientation);
+            vTemp.x += scale * m_vLocalPosition.x;
+            vTemp.y += scale * m_vLocalPosition.y;
+            vTemp.z += scale * m_vLocalPosition.z;
+            if (d) {
+                d->m_vHitNormal = RotateVector(d->m_vHitNormal, m_qLocalOrientation);
+                d->m_hitPosition = vTemp;
+            }
+            if (c)
+                *c = vTemp;
         }
-        if (c) *c = vTemp;
     }
     return hit;
 }
@@ -5174,131 +5363,6 @@ void CAurObject::AnimateExternal(float fSpeed)
     }
 }
 
-// A controller's 32-bit (PC) target offset to the offset of the same member in this build's Part
-// classes. Under the MSVC ABI a derived part's first member does not sit in Part's tail padding, so
-// the offsets are spelled by member.
-#define K2_PART_OFFSET(C, m) static_cast<int>(K2_OFFSETOF(C, m))
-#if KOTOR1
-#define K2_PART_PICK(k1, k2) (k1)
-#else
-#define K2_PART_PICK(k1, k2) (k2)
-#endif
-int GetOffset64(int nOffset, int nType) {
-    static std::map<int, int> offsetMapPart = {
-#if KOTOR1  // K1 has no 45/46, adds 72
-        {4, K2_PART_OFFSET(Part, m_pNode)},
-        {8, K2_PART_OFFSET(Part, m_vLocalPosition)}, {20, K2_PART_OFFSET(Part, m_qLocalOrientation)},
-        {36, K2_PART_OFFSET(Part, m_scale)}, {40, K2_PART_OFFSET(Part, m_nNodeID)},
-        {44, K2_PART_OFFSET(Part, m_bDrawEnabled)}, {48, K2_PART_OFFSET(Part, m_aChildren)},
-        {60, K2_PART_OFFSET(Part, m_pParent)}, {64, K2_PART_OFFSET(Part, m_pGob)},
-        {68, K2_PART_OFFSET(Part, m_pMaterial)}, {72, K2_PART_OFFSET(Part, m_nLocalPositionSet)}
-#else
-        {4, K2_PART_OFFSET(Part, m_pNode)}, {8, K2_PART_OFFSET(Part, m_vLocalPosition)},
-        {20, K2_PART_OFFSET(Part, m_qLocalOrientation)}, {36, K2_PART_OFFSET(Part, m_scale)},
-        {40, K2_PART_OFFSET(Part, m_nNodeID)}, {44, K2_PART_OFFSET(Part, m_bDrawEnabled)},
-        {45, K2_PART_OFFSET(Part, m_bHologramRendering)},
-        {46, K2_PART_OFFSET(Part, m_bPerObjectIllumination)}, {48, K2_PART_OFFSET(Part, m_aChildren)},
-        {60, K2_PART_OFFSET(Part, m_pParent)}, {64, K2_PART_OFFSET(Part, m_pGob)},
-        {68, K2_PART_OFFSET(Part, m_pMaterial)}
-#endif
-    };
-    static std::map<int, int> offsetMapTriMesh = {
-        {76, K2_PART_OFFSET(PartTriMesh, m_vBBoxMin)}, {88, K2_PART_OFFSET(PartTriMesh, m_vBBoxMax)},
-        {100, K2_PART_OFFSET(PartTriMesh, m_vSelfIllumColor)},
-        {112, K2_PART_OFFSET(PartTriMesh, m_pVertexPrimitive)},
-        {116, K2_PART_OFFSET(PartTriMesh, m_nColorPool)}, {120, K2_PART_OFFSET(PartTriMesh, m_nUVPool)},
-        {124, K2_PART_OFFSET(PartTriMesh, m_bHasColorPool)}, {125, K2_PART_OFFSET(PartTriMesh, m_bFog)},
-        {128, K2_PART_OFFSET(PartTriMesh, m_pTileData)}, {132, K2_PART_OFFSET(PartTriMesh, m_fOpacity)},
-        {136, K2_PART_OFFSET(PartTriMesh, _padac)}, {140, K2_PART_OFFSET(PartTriMesh, m_nPartID)},
-        {144, K2_PART_OFFSET(PartTriMesh, m_pafBaseUVs)}
-    };
-    static std::map<int, int> offsetMapEmitter = {
-        {76, K2_PART_OFFSET(PartEmitter, m_nBlendMode)}, {80, K2_PART_OFFSET(PartEmitter, m_fAlphaEnd)},
-        {84, K2_PART_OFFSET(PartEmitter, m_fAlphaStart)}, {88, K2_PART_OFFSET(PartEmitter, m_fBirthRate)},
-        {92, K2_PART_OFFSET(PartEmitter, m_fBounceCoeff)}, {96, K2_PART_OFFSET(PartEmitter, m_fCombineTime)},
-        {100, K2_PART_OFFSET(PartEmitter, m_fDrag)}, {104, K2_PART_OFFSET(PartEmitter, m_fFPS)},
-        {108, K2_PART_OFFSET(PartEmitter, m_fFrameEnd)}, {112, K2_PART_OFFSET(PartEmitter, m_fFrameStart)},
-        {116, K2_PART_OFFSET(PartEmitter, m_fGrav)}, {120, K2_PART_OFFSET(PartEmitter, m_fLifeExp)},
-        {124, K2_PART_OFFSET(PartEmitter, m_fMass)}, {128, K2_PART_OFFSET(PartEmitter, m_fP2PBezier2)},
-        {132, K2_PART_OFFSET(PartEmitter, m_fP2PBezier3)}, {136, K2_PART_OFFSET(PartEmitter, m_fParticleRot)},
-        {140, K2_PART_OFFSET(PartEmitter, m_fRandVel)}, {144, K2_PART_OFFSET(PartEmitter, m_fSizeStart)},
-        {148, K2_PART_OFFSET(PartEmitter, m_fSizeEnd)}, {152, K2_PART_OFFSET(PartEmitter, m_fSizeStartY)},
-        {156, K2_PART_OFFSET(PartEmitter, m_fSizeEndY)}, {160, K2_PART_OFFSET(PartEmitter, m_fSpread)},
-        {164, K2_PART_OFFSET(PartEmitter, m_fThreshold)}, {168, K2_PART_OFFSET(PartEmitter, m_fVelocity)},
-        {172, K2_PART_OFFSET(PartEmitter, m_fXSize)}, {176, K2_PART_OFFSET(PartEmitter, m_fYSize)},
-        {180, K2_PART_OFFSET(PartEmitter, m_fBlurLength)}, {184, K2_PART_OFFSET(PartEmitter, m_fLightningDelay)},
-        {188, K2_PART_OFFSET(PartEmitter, m_fLightningRadius)}, {192, K2_PART_OFFSET(PartEmitter, m_fLightningScale)},
-        {196, K2_PART_OFFSET(PartEmitter, m_fLightningSubDiv)}, {200, K2_PART_OFFSET(PartEmitter, m_fLightningZigzag)},
-        {204, K2_PART_OFFSET(PartEmitter, m_fBirthTimer)}, {208, K2_PART_OFFSET(PartEmitter, m_fRadius)},
-        {212, K2_PART_OFFSET(PartEmitter, m_fGravityAccel)}, {216, K2_PART_OFFSET(PartEmitter, m_fAlphaMid)},
-        {220, K2_PART_OFFSET(PartEmitter, m_fPercentStart)}, {224, K2_PART_OFFSET(PartEmitter, m_fPercentMid)},
-        {228, K2_PART_OFFSET(PartEmitter, m_fPercentEnd)}, {232, K2_PART_OFFSET(PartEmitter, m_fSizeMid)},
-        {236, K2_PART_OFFSET(PartEmitter, m_fSizeMidY)}, {240, K2_PART_OFFSET(PartEmitter, m_fRandomBirthRate)},
-        {244, K2_PART_OFFSET(PartEmitter, m_fDelayTimer)}, {248, K2_PART_OFFSET(PartEmitter, m_fControlPtTimer)},
-        {252, K2_PART_OFFSET(PartEmitter, m_fTargetSize)}, {256, K2_PART_OFFSET(PartEmitter, m_fNumControlPts)},
-        {260, K2_PART_OFFSET(PartEmitter, m_fControlPtRadius)}, {264, K2_PART_OFFSET(PartEmitter, m_fControlPtDelay)},
-        {268, K2_PART_OFFSET(PartEmitter, m_fTangentSpread)}, {272, K2_PART_OFFSET(PartEmitter, m_fTangentLength)},
-        {276, K2_PART_OFFSET(PartEmitter, m_nRenderMode)}, {280, K2_PART_OFFSET(PartEmitter, _pad130)},
-        {284, K2_PART_OFFSET(PartEmitter, m_vColorMid)},
-        {296, K2_PART_OFFSET(PartEmitter, m_vWorldXDir)},
-        {308, K2_PART_OFFSET(PartEmitter, m_vWorldYDir)},
-        {320, K2_PART_OFFSET(PartEmitter, m_vWorldZDir)},
-        {332, K2_PART_OFFSET(PartEmitter, m_vSpawnRemainder)},
-        {344, K2_PART_OFFSET(PartEmitter, m_vInheritPosition)},
-        {356, K2_PART_OFFSET(PartEmitter, m_vWorldPosition)},
-        {368, K2_PART_OFFSET(PartEmitter, m_vPrevWorldPosition)},
-        {380, K2_PART_OFFSET(PartEmitter, m_vColorEnd)},
-        {392, K2_PART_OFFSET(PartEmitter, m_vColorStart)},
-        {404, K2_PART_OFFSET(PartEmitter, m_qInheritOrientation)}, {420, K2_PART_OFFSET(PartEmitter, m_qWorldOrientation)},
-        {436, K2_PART_OFFSET(PartEmitter, m_qPrevWorldOrientation)}, {452, K2_PART_OFFSET(PartEmitter, m_spWindManager)},
-        {456, K2_PART_OFFSET(PartEmitter, m_lParticles)},
-        {468, K2_PART_OFFSET(PartEmitter, m_lFreeParticles)},
-        {480, K2_PART_OFFSET(PartEmitter, m_pParticleMaterial)},
-        {484, K2_PART_OFFSET(PartEmitter, m_spTarget)},
-        {488, K2_PART_OFFSET(PartEmitter, m_pHitInfo)},
-        {492, K2_PART_OFFSET(PartEmitter, m_pTileData)},
-        {496, K2_PART_OFFSET(PartEmitter, m_pTargetCallBack)}, {500, K2_PART_OFFSET(PartEmitter, m_nGradientMode)},
-        {502, K2_PART_OFFSET(PartEmitter, m_bDetonate)}, {503, K2_PART_OFFSET(PartEmitter, m_bStarted)},
-        {504, K2_PART_PICK(K2_PART_OFFSET(PartEmitter, m_bStarted) + 1, K2_PART_OFFSET(PartEmitter, m_bWeather))}
-    };
-    static std::map<int, int> offsetMapLight = {
-        {76, K2_PART_OFFSET(PartLight, m_vLightColour)}, {88, K2_PART_OFFSET(PartLight, m_fLightRadius)},
-        {92, K2_PART_OFFSET(PartLight, m_nCastsShadows)}, {96, K2_PART_OFFSET(PartLight, m_fShadowRadius)},
-        {100, K2_PART_OFFSET(PartLight, m_fVerticalDisplacement)}, {104, K2_PART_OFFSET(PartLight, m_nAmbientOnly)},
-        {108, K2_PART_OFFSET(PartLight, m_nAffectDynamic)}, {112, K2_PART_OFFSET(PartLight, m_nIsDynamic)},
-        {116, K2_PART_OFFSET(PartLight, m_nLightPriority)},
-        {120, K2_PART_OFFSET(PartLight, m_fEmitterScale)},
-        {124, K2_PART_OFFSET(PartLight, m_fFadeWeightAlt)}, {128, K2_PART_OFFSET(PartLight, m_fDistanceRatio)},
-        {132, K2_PART_OFFSET(PartLight, m_fCullDistance)}, {136, K2_PART_OFFSET(PartLight, m_fFlareFade)},
-        {140, K2_PART_OFFSET(PartLight, m_fLightScale)}, {144, K2_PART_OFFSET(PartLight, m_fShadowFade)}
-    };
-
-    std::map<int, int>* pOffsetMap = &offsetMapPart;
-    if (nOffset >= 76 && nType != NODE_DUMMY) {
-        switch (nType) {
-        case NODE_LIGHT:   pOffsetMap = &offsetMapLight;   break;
-        case NODE_EMITTER: pOffsetMap = &offsetMapEmitter; break;
-        case NODE_TRIMESH:
-        case NODE_SKIN:
-        case NODE_DANGLYMESH:
-        case NODE_AABB:
-        case NODE_SABER:
-            pOffsetMap = &offsetMapTriMesh;
-            break;
-        case 4:  case 6:
-        case NODE_ANIMMESH:
-        case NODE_TRIGGER:
-            pOffsetMap = &offsetMapPart;
-            break;
-        default:
-            pOffsetMap = &offsetMapPart;
-            break;
-        }
-    }
-    if (pOffsetMap->find(nOffset) == pOffsetMap->end())
-        return 0;
-    return (*pOffsetMap)[nOffset];
-}
 
 
 extern int countmaxfaces;
@@ -5355,9 +5419,16 @@ int PartProjection::m_nNextProjectionID = 1;
 extern int countpart;
 
 PartProjection::PartProjection(PartTriMesh* pTriMesh, PartLight* pLight)
-    : Part(0), m_pTriMesh(pTriMesh), m_pLight(pLight)
+    : Part(0)
 {
-    m_nProjectionId = m_nNextProjectionID++;
+    m_pTriMesh = pTriMesh;
+    m_pLight = pLight;
+    m_nVertexPool = -1;
+    m_nIndexPool = -1;
+    m_nVertexCount = 0;
+    m_nQuadCount = 0;
+    m_nProjectionId = m_nNextProjectionID;
+    m_nNextProjectionID++;
 }
 
 PartProjection::~PartProjection()

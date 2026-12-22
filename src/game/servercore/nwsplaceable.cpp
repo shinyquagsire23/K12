@@ -401,7 +401,9 @@ int CSWSPlaceable::GetLightIsOn() {
         CExoString col("LightColor");
         success = pTable->GetINTEntry(appearance, col, &outVal);
     }
-    return success ? m_lightIsOn : 0;
+    if (!success)
+        return 0;
+    return m_lightIsOn;
 }
 
 void CSWSPlaceable::SetLightIsOn(int val) {
@@ -499,8 +501,9 @@ void CSWSPlaceable::CloseInventory(unsigned long long playerId, int flag) {
         CSWSPlayer* pPlayer = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(playerId);
         if (pPlayer != 0) {
             CSWSCreature* pCreature = pPlayer->GetGameObject()->AsSWSCreature();
+            CSWSItem* pItem;
             while (m_pItemRepository->ItemListGetCount() != 0) {
-                CSWSItem* pItem =
+                pItem =
                     m_pItemRepository->ItemListGetItem(m_pItemRepository->ItemListGetCount() - 1);
                 m_pItemRepository->RemoveItem(pItem);
 #if !KOTOR1  // K1: no datapad-item (locker) handling
@@ -734,7 +737,7 @@ int CSWSPlaceable::LoadBodyBag(int nAppearance) {
 }
 
 void CSWSPlaceable::ApplyComputerSpikeBonus(unsigned long long objectId) {
-    // Every bail path (no item, wrong base type, no such property) leaves `bonus` unassigned, so the
+    // Every bail path (no item, wrong base type, no such property, no record) leaves `bonus` unassigned, so the
     // shared store writes back whatever the last call left behind: the base-item type, or the
     // passive-property count.
     int bonus;
@@ -746,7 +749,6 @@ void CSWSPlaceable::ApplyComputerSpikeBonus(unsigned long long objectId) {
         && pItem->GetPropertyByTypeExists(ITEM_PROPERTY_COMPUTER_SPIKE, 0)) {
         CSWItemProperty* pProp;
         pItem->GetPropertyByType(&pProp, ITEM_PROPERTY_COMPUTER_SPIKE, 0);
-        bonus = 0;
         if (pProp != 0) {
             bonus = pProp->m_costTableValue;
         }
@@ -820,9 +822,6 @@ void CSWSPlaceable::SetOrientation(const Quaternion& q) {
 
 int CSWSPlaceable::AddCastSpellActions(unsigned int spellId, int casterLevel, const Vector& targetLoc,
                                          unsigned long long targetId, int metaFlag, unsigned char pathType) {
-    unsigned int spell = spellId;
-    int level = casterLevel;
-    unsigned long long id = targetId;
     Vector loc = targetLoc;
     if (targetId != OBJECT_INVALID) {
         CGameObject* pObj = static_cast<CGameObject*>(g_pAppManager->m_pServerExoApp->GetGameObject(targetId));
@@ -835,8 +834,8 @@ int CSWSPlaceable::AddCastSpellActions(unsigned int spellId, int casterLevel, co
     }
     unsigned int flags = pathType;
     if (metaFlag != 0) flags |= CAST_FLAG_METAMAGIC;
-    AddAction(AIACTION_CAST_SPELL, ACTION_GROUP_NEW, ACTION_PARAM_INT, &spell,
-        ACTION_PARAM_INT, &level, ACTION_PARAM_OBJECT, &id, ACTION_PARAM_FLOAT, &loc,
+    AddAction(AIACTION_CAST_SPELL, ACTION_GROUP_NEW, ACTION_PARAM_INT, &spellId,
+        ACTION_PARAM_INT, &casterLevel, ACTION_PARAM_OBJECT, &targetId, ACTION_PARAM_FLOAT, &loc,
         ACTION_PARAM_FLOAT, reinterpret_cast<void*>(reinterpret_cast<unsigned long long>(&loc) | 4),
         ACTION_PARAM_FLOAT, &loc.z, ACTION_PARAM_INT, &flags, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     return 1;
@@ -945,27 +944,25 @@ void CSWSPlaceable::EventHandler(unsigned int nEventType, unsigned long long nCa
             if (pCreature != 0) {
                 pCreature->BroadcastSavingThrowData(pMsg);
             }
+            delete pMsg;
         } else if (pMsg->m_nType == CSWCCMessageData::MESSAGE_TYPE_FEEDBACK_TO_CALLER) {
             if (pCreature != 0) {
-                // The message is handed to the creature and not destroyed on this path.
                 pCreature->SendFeedbackMessage(static_cast<unsigned short>(pMsg->GetInteger(0)), pMsg);
-                return;
+            } else {
+                delete pMsg;
             }
+        } else if (pCreature != 0) {
+            pCreature->SendFeedbackMessage(static_cast<unsigned short>(pMsg->GetInteger(0)), pMsg);
         } else {
-            if (pCreature != 0) {
-                pCreature->SendFeedbackMessage(static_cast<unsigned short>(pMsg->GetInteger(0)), pMsg);
-                return;
-            }
+            delete pMsg;
         }
-        pMsg->~CSWCCMessageData();
-        operator delete(pMsg);
     } else if (nEventType == static_cast<unsigned int>(CServerAIMaster::EVENT_ON_MELEE_ATTACKED)) {
-        CSWSItem* pWeapon = 0;
         CSWSCombatAttackData* pAttack = static_cast<CSWSCombatAttackData*>(pData);
-        // Not initialized, and that is the engine's own behaviour: on the pAttack == 0 path
-        // execution falls straight through to the pAttacker test with a stale value, so a
-        // bogus pointer reaches BroadcastCombatStateToParty. The door's twin writes `= 0` here.
         CSWSCreature* pAttacker;
+#ifdef K2_FIX_ENGINE_BUGS
+        pAttacker = 0;
+#endif
+        CSWSItem* pWeapon = 0;
 #ifdef K2_FIX_ENGINE_BUGS
         pAttacker = 0;
 #endif
@@ -981,40 +978,27 @@ void CSWSPlaceable::EventHandler(unsigned int nEventType, unsigned long long nCa
                 pAttacker->BroadcastAttackDataToParty(pMsg, pAttack);
                 pAttacker->RemoveCombatInvisibilityEffects();
             }
-            pMsg->~CSWCCMessageData();
-            operator delete(pMsg);
+            delete pMsg;
             m_nLastAttackFeatId = pAttack->m_nFeatId;
             m_nLastAttackMode = pAttack->m_nAttackMode;
             // pAttacker is not re-checked here.
 #ifdef K2_FIX_ENGINE_BUGS
             if (pAttacker != 0)
 #endif
-            switch (pAttack->m_nWeaponAttackType) {
-            case CSWSCombatRound::WEAPON_ATTACK_TYPE_ONHAND:
+            if (pAttack->m_nWeaponAttackType == CSWSCombatRound::WEAPON_ATTACK_TYPE_ONHAND ||
+                pAttack->m_nWeaponAttackType == CSWSCombatRound::WEAPON_ATTACK_TYPE_EXTRA) {
                 pWeapon = static_cast<CSWSItem*>(pAttacker->m_pInventory->GetItemInSlot(CSWInventory::SLOT_RIGHTWEAPON));
-                break;
-            case CSWSCombatRound::WEAPON_ATTACK_TYPE_OFFHAND:
+            } else if (pAttack->m_nWeaponAttackType == CSWSCombatRound::WEAPON_ATTACK_TYPE_OFFHAND) {
                 pWeapon = static_cast<CSWSItem*>(pAttacker->m_pInventory->GetItemInSlot(CSWInventory::SLOT_LEFTWEAPON));
-                break;
-            case CSWSCombatRound::WEAPON_ATTACK_TYPE_CWEAPON1:
+            } else if (pAttack->m_nWeaponAttackType == CSWSCombatRound::WEAPON_ATTACK_TYPE_UNARMED ||
+                       pAttack->m_nWeaponAttackType == CSWSCombatRound::WEAPON_ATTACK_TYPE_UNARMED_EXTRA) {
+                pWeapon = static_cast<CSWSItem*>(pAttacker->m_pInventory->GetItemInSlot(CSWInventory::SLOT_HANDS));
+            } else if (pAttack->m_nWeaponAttackType == CSWSCombatRound::WEAPON_ATTACK_TYPE_CWEAPON1) {
                 pWeapon = static_cast<CSWSItem*>(pAttacker->m_pInventory->GetItemInSlot(CSWInventory::SLOT_CWEAPON_L));
-                break;
-            case CSWSCombatRound::WEAPON_ATTACK_TYPE_CWEAPON2:
+            } else if (pAttack->m_nWeaponAttackType == CSWSCombatRound::WEAPON_ATTACK_TYPE_CWEAPON2) {
                 pWeapon = static_cast<CSWSItem*>(pAttacker->m_pInventory->GetItemInSlot(CSWInventory::SLOT_CWEAPON_R));
-                break;
-            case CSWSCombatRound::WEAPON_ATTACK_TYPE_CWEAPON3:
+            } else if (pAttack->m_nWeaponAttackType == CSWSCombatRound::WEAPON_ATTACK_TYPE_CWEAPON3) {
                 pWeapon = static_cast<CSWSItem*>(pAttacker->m_pInventory->GetItemInSlot(CSWInventory::SLOT_CWEAPON_B));
-                break;
-            case CSWSCombatRound::WEAPON_ATTACK_TYPE_EXTRA:
-                pWeapon = static_cast<CSWSItem*>(pAttacker->m_pInventory->GetItemInSlot(CSWInventory::SLOT_RIGHTWEAPON));
-                break;
-            case CSWSCombatRound::WEAPON_ATTACK_TYPE_UNARMED:
-                pWeapon = static_cast<CSWSItem*>(pAttacker->m_pInventory->GetItemInSlot(CSWInventory::SLOT_HANDS));
-                break;
-            case CSWSCombatRound::WEAPON_ATTACK_TYPE_UNARMED_EXTRA:
-                pWeapon = static_cast<CSWSItem*>(pAttacker->m_pInventory->GetItemInSlot(CSWInventory::SLOT_HANDS));
-                break;
-            default: break;
             }
         }
         m_oidLastAttacker = nCallerId;
@@ -1049,61 +1033,12 @@ void CSWSPlaceable::EventHandler(unsigned int nEventType, unsigned long long nCa
     } else if (nEventType == static_cast<unsigned int>(CServerAIMaster::EVENT_SIGNAL_EVENT)) {
         CScriptEvent* pEvent = static_cast<CScriptEvent*>(pData);
         switch (pEvent->m_eventType) {
-        case CSWSSCRIPTEVENT_EVENTTYPE_ON_HEARTBEAT:
-            m_lastUpdateDay = a4;
-            m_lastUpdateTod = a5;
-            g_pVirtualMachine->RunScript(&m_scriptsOn[ON_SCRIPT_HEARTBEAT], m_objectId, 1);
+#if !KOTOR1  // K1: no OnFailToOpen
+        case CSWSSCRIPTEVENT_EVENTTYPE_ON_FAIL_TO_OPEN:
+            m_oidEnteringObject = nCallerId;
+            g_pVirtualMachine->RunScript(&m_scriptsOn[ON_SCRIPT_FAIL_TO_OPEN], m_objectId, 1);
             break;
-        case CSWSSCRIPTEVENT_EVENTTYPE_ON_SPELLCASTAT:
-            m_oidLastSpellCaster = pEvent->GetObjectID(0);
-            m_nLastSpellId = pEvent->GetInteger(0);
-            m_bLastSpellHarmful = pEvent->GetInteger(1);
-            if (m_bLastSpellHarmful != 0) {
-                SetLastHostileActor(m_oidLastSpellCaster, 0);
-                CSWSCreature* pCaster =
-                    g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_oidLastSpellCaster);
-                if (pCaster != 0) {
-                    pCaster->BroadcastCombatStateToParty(OBJECT_INVALID);
-                    pCaster->SetExcitedState(2);
-                    pCaster->RemoveCombatInvisibilityEffects();
-                }
-            }
-            g_pVirtualMachine->RunScript(&m_scriptsOn[ON_SCRIPT_SPELL_CAST_AT], m_objectId, 1);
-            break;
-        case CSWSSCRIPTEVENT_EVENTTYPE_ON_DAMAGED:
-            m_lastDamagerId = nCallerId;
-            SetLastHostileActor(nCallerId, 0);
-            g_pVirtualMachine->RunScript(&m_scriptsOn[ON_SCRIPT_DAMAGED], m_objectId, 1);
-            break;
-        case CSWSSCRIPTEVENT_EVENTTYPE_ON_DIALOGUE: {
-            m_oidLastSpeaker = nCallerId;
-            m_nListenPatternNumber = pEvent->GetInteger(1);
-            m_sLastConversation = pEvent->GetString(0);
-            g_pAppManager->m_pServerExoApp->SetLastConversation(pEvent->GetString(0));
-            m_bPrivateConversation = pEvent->GetInteger(2);
-            g_pAppManager->m_pServerExoApp->SetActionConversation(1);
-            g_pAppManager->m_pServerExoApp->SetIgnoreConversationStartRange(pEvent->GetInteger(3));
-            ClearMatchedExpressionStrings();
-            for (i = 1; i < pEvent->GetInteger(0); i++) {
-                AddMatchedExpressionString(pEvent->GetString(i));
-            }
-            // Unlike the door's twin, the placeable also treats an absent or empty script name
-            // as unset: three short-circuited disjuncts, in this order.
-            if (m_scriptsOn[ON_SCRIPT_DIALOG].IsEmpty() || m_scriptsOn[ON_SCRIPT_DIALOG] == "default") {
-                m_scriptsOn[ON_SCRIPT_DIALOG] = "k_hen_dialogue01";
-            }
-            g_pVirtualMachine->RunScript(&m_scriptsOn[ON_SCRIPT_DIALOG], m_objectId, 1);
-            break;
-        }
-        case CSWSSCRIPTEVENT_EVENTTYPE_ON_DEATH:
-            SetAnimation(SERVER_ANIMATION_DESTROYED);
-            m_killerId = nCallerId;
-            g_pVirtualMachine->RunScript(&m_scriptsOn[ON_SCRIPT_DEATH], m_objectId, 1);
-            break;
-        case CSWSSCRIPTEVENT_EVENTTYPE_ON_USER_DEFINED_EVENT:
-            m_nUserDefinedEventNumber = pEvent->GetInteger(0);
-            g_pVirtualMachine->RunScript(&m_scriptsOn[ON_SCRIPT_USER_DEFINED], m_objectId, 1);
-            break;
+#endif
         case CSWSSCRIPTEVENT_EVENTTYPE_ON_OPEN:
             m_oidLastOpenedBy = nCallerId;
             g_pVirtualMachine->RunScript(&m_scriptsOn[ON_SCRIPT_OPEN], m_objectId, 1);
@@ -1111,6 +1046,16 @@ void CSWSPlaceable::EventHandler(unsigned int nEventType, unsigned long long nCa
         case CSWSSCRIPTEVENT_EVENTTYPE_ON_CLOSE:
             m_oidLastClosedBy = nCallerId;
             g_pVirtualMachine->RunScript(&m_scriptsOn[ON_SCRIPT_CLOSED], m_objectId, 1);
+            break;
+        case CSWSSCRIPTEVENT_EVENTTYPE_ON_DAMAGED:
+            m_lastDamagerId = nCallerId;
+            SetLastHostileActor(nCallerId, 0);
+            g_pVirtualMachine->RunScript(&m_scriptsOn[ON_SCRIPT_DAMAGED], m_objectId, 1);
+            break;
+        case CSWSSCRIPTEVENT_EVENTTYPE_ON_DEATH:
+            SetAnimation(SERVER_ANIMATION_DESTROYED);
+            m_killerId = nCallerId;
+            g_pVirtualMachine->RunScript(&m_scriptsOn[ON_SCRIPT_DEATH], m_objectId, 1);
             break;
         case CSWSSCRIPTEVENT_EVENTTYPE_ON_DISARM:
             if (m_bTrapFlag != 0) {
@@ -1122,7 +1067,12 @@ void CSWSPlaceable::EventHandler(unsigned int nEventType, unsigned long long nCa
                 m_objectsOnPlaceable.SetSize(0);
             }
             break;
-        case CSWSSCRIPTEVENT_EVENTTYPE_ON_USED:  // Only fires while the placeable is interactable
+        case CSWSSCRIPTEVENT_EVENTTYPE_ON_HEARTBEAT:
+            m_lastUpdateDay = a4;
+            m_lastUpdateTod = a5;
+            g_pVirtualMachine->RunScript(&m_scriptsOn[ON_SCRIPT_HEARTBEAT], m_objectId, 1);
+            break;
+        case CSWSSCRIPTEVENT_EVENTTYPE_ON_USED:
             if (m_bUseable != 0) {
                 m_oidLastUsedBy = nCallerId;
                 g_pVirtualMachine->RunScript(&m_scriptsOn[ON_SCRIPT_USED], m_objectId, 1);
@@ -1240,6 +1190,24 @@ void CSWSPlaceable::EventHandler(unsigned int nEventType, unsigned long long nCa
             }
             break;
         }
+        case CSWSSCRIPTEVENT_EVENTTYPE_ON_DIALOGUE: {
+            m_oidLastSpeaker = nCallerId;
+            m_nListenPatternNumber = pEvent->GetInteger(1);
+            m_sLastConversation = pEvent->GetString(0);
+            g_pAppManager->m_pServerExoApp->SetLastConversation(pEvent->GetString(0));
+            m_bPrivateConversation = pEvent->GetInteger(2);
+            g_pAppManager->m_pServerExoApp->SetActionConversation(1);
+            g_pAppManager->m_pServerExoApp->SetIgnoreConversationStartRange(pEvent->GetInteger(3));
+            ClearMatchedExpressionStrings();
+            for (i = 1; i < pEvent->GetInteger(0); i++) {
+                AddMatchedExpressionString(pEvent->GetString(i));
+            }
+            if (m_scriptsOn[ON_SCRIPT_DIALOG].IsEmpty() || m_scriptsOn[ON_SCRIPT_DIALOG] == "default") {
+                m_scriptsOn[ON_SCRIPT_DIALOG] = "k_hen_dialogue01";
+            }
+            g_pVirtualMachine->RunScript(&m_scriptsOn[ON_SCRIPT_DIALOG], m_objectId, 1);
+            break;
+        }
         case CSWSSCRIPTEVENT_EVENTTYPE_ON_INVENTORY_DISTURBED:
             m_oidLastDisturbedBy = nCallerId;
             m_nLastDisturbType = pEvent->GetInteger(0);
@@ -1254,12 +1222,26 @@ void CSWSPlaceable::EventHandler(unsigned int nEventType, unsigned long long nCa
             m_oidLastUnlockedBy = nCallerId;
             g_pVirtualMachine->RunScript(&m_scriptsOn[ON_SCRIPT_UNLOCK], m_objectId, 1);
             break;
-#if !KOTOR1  // K1: no OnFailToOpen
-        case CSWSSCRIPTEVENT_EVENTTYPE_ON_FAIL_TO_OPEN:
-            m_oidEnteringObject = nCallerId;
-            g_pVirtualMachine->RunScript(&m_scriptsOn[ON_SCRIPT_FAIL_TO_OPEN], m_objectId, 1);
+        case CSWSSCRIPTEVENT_EVENTTYPE_ON_SPELLCASTAT:
+            m_oidLastSpellCaster = pEvent->GetObjectID(0);
+            m_nLastSpellId = pEvent->GetInteger(0);
+            m_bLastSpellHarmful = pEvent->GetInteger(1);
+            if (m_bLastSpellHarmful != 0) {
+                SetLastHostileActor(m_oidLastSpellCaster, 0);
+                CSWSCreature* pCaster =
+                    g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_oidLastSpellCaster);
+                if (pCaster != 0) {
+                    pCaster->BroadcastCombatStateToParty(OBJECT_INVALID);
+                    pCaster->SetExcitedState(2);
+                    pCaster->RemoveCombatInvisibilityEffects();
+                }
+            }
+            g_pVirtualMachine->RunScript(&m_scriptsOn[ON_SCRIPT_SPELL_CAST_AT], m_objectId, 1);
             break;
-#endif
+        case CSWSSCRIPTEVENT_EVENTTYPE_ON_USER_DEFINED_EVENT:
+            m_nUserDefinedEventNumber = pEvent->GetInteger(0);
+            g_pVirtualMachine->RunScript(&m_scriptsOn[ON_SCRIPT_USER_DEFINED], m_objectId, 1);
+            break;
         default:
             break;
         }
@@ -1289,9 +1271,8 @@ void CSWSPlaceable::EventHandler(unsigned int nEventType, unsigned long long nCa
         }
     } else if (nEventType == static_cast<unsigned int>(CServerAIMaster::EVENT_SPELL_IMPACT)) {
         CSWSSpellScriptData* pImpact = static_cast<CSWSSpellScriptData*>(pData);
-        if (pImpact == 0) return;
         // Late-arriving impacts whose caster is no longer the event's caller are dropped.
-        if (pImpact->m_casterId == nCallerId) {
+        if (pImpact != 0 && pImpact->m_casterId == nCallerId) {
             m_castSpellId = pImpact->m_nSpellId;
             m_castTargetId = pImpact->m_targetId;
             m_castPosition = pImpact->m_targetPosition;
@@ -1315,10 +1296,12 @@ void CSWSPlaceable::EventHandler(unsigned int nEventType, unsigned long long nCa
             SetEffectSpellId(SPELL_ID_NONE);
         }
         // No destructor, so the payload's string leaks.
-        operator delete(pImpact);
-    } else if (pData != 0 && nEventType == static_cast<unsigned int>(CServerAIMaster::EVENT_OPEN_OBJECT)) {
-        OpenInventory(*static_cast<unsigned long long*>(pData), 0);
-        operator delete(pData);
+        delete static_cast<char*>(pData);
+    } else if (nEventType == static_cast<unsigned int>(CServerAIMaster::EVENT_OPEN_OBJECT)) {
+        if (pData != 0) {
+            OpenInventory(*static_cast<unsigned long long*>(pData), 0);
+            operator delete(pData);
+        }
     }
 }
 
@@ -1328,6 +1311,8 @@ void CSWSPlaceable::EventHandler(unsigned int nEventType, unsigned long long nCa
 // bearing, which is recomputed on save.
 int CSWSPlaceable::SavePlaceable(CResGFF* pGFF, CResStruct* pStruct)
 {
+    CResList list;
+    CResStruct elem;
     unsigned int i;
     pGFF->WriteFieldCExoString(pStruct, m_sTag, const_cast<char*>("Tag"));
     pGFF->WriteFieldCExoLocString(pStruct, GetFirstName(), const_cast<char*>("LocName"));
@@ -1387,11 +1372,10 @@ int CSWSPlaceable::SavePlaceable(CResGFF* pGFF, CResStruct* pStruct)
     // The portrait is the 16-bit row id if the object has one, else its fallback resref. Both go
     // through the base's virtuals, GetPortraitId and GetPortrait, rather than reading the fields
     // directly.
-    unsigned short portraitId = GetPortraitId();
-    if (portraitId != PORTRAIT_ID_NONE) {
-        pGFF->WriteFieldWORD(pStruct, GetPortraitId(), const_cast<char*>("PortraitId"));
-    } else {
+    if (GetPortraitId() == PORTRAIT_ID_NONE) {
         pGFF->WriteFieldCResRef(pStruct, GetPortrait(), const_cast<char*>("Portrait"));
+    } else {
+        pGFF->WriteFieldWORD(pStruct, GetPortraitId(), const_cast<char*>("PortraitId"));
     }
 
     pGFF->WriteFieldCResRef(pStruct, GetDialogResref(), const_cast<char*>("Conversation"));
@@ -1425,10 +1409,8 @@ int CSWSPlaceable::SavePlaceable(CResGFF* pGFF, CResStruct* pStruct)
     // The inventory is only emitted when the repository actually holds something. An empty
     // placeable gets no "ItemList" field at all, not an empty list.
     if (m_pItemRepository->ItemListGetCount() != 0) {
-        CResList list;
         pGFF->AddList(&list, pStruct, const_cast<char*>("ItemList"));
         for (i = 0; i < m_pItemRepository->ItemListGetCount(); i++) {
-            CResStruct elem;
             pGFF->AddListElement(&elem, &list, 0);
             CSWSItem* pItem = m_pItemRepository->ItemListGetItem(i);
             pGFF->WriteFieldDWORD(&elem, static_cast<unsigned int>(pItem->m_objectId), const_cast<char*>("ObjectId"));
@@ -1480,7 +1462,7 @@ int CSWSPlaceable::LoadPlaceable(CResGFF* pGFF, CResStruct* pStruct, int bFromTe
     // 2 spells it "Plot", which is the only label SavePlaceable ever writes. A blueprint that
     // carries neither leaves the live value alone, since both reads default to it. The final store
     // is deferred: the "Static" block below can still force it to 1.
-    unsigned char bPlot = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("Invulnerable"), bSuccess, static_cast<unsigned char>(m_bPlot));
+    int bPlot = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("Invulnerable"), bSuccess, static_cast<unsigned char>(m_bPlot));
     if (!bSuccess)
         bPlot = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("Plot"), bSuccess, static_cast<unsigned char>(m_bPlot));
 
@@ -1520,17 +1502,13 @@ int CSWSPlaceable::LoadPlaceable(CResGFF* pGFF, CResStruct* pStruct, int bFromTe
 #if KOTOR1
     unsigned char bOpen;
 #endif
-    unsigned char bStaticField = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("Static"), bSuccess, 0);
+    bStatic = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("Static"), bSuccess, 0);
     if (!bSuccess)
         bStatic = (m_bUseable != 1);
-    else
-        bStatic = bStaticField;
     if (m_bPlaceholder == 1)
         bStatic = 0;
     m_bStatic = bStatic;
-    if (bStatic == 1)
-        bPlot = 1;
-    m_bPlot = bPlot;
+    m_bPlot = bStatic == 1 ? 1 : bPlot;
 
     m_appearanceType = static_cast<decltype(m_appearanceType)>(
         pGFF->ReadFieldDWORD(pStruct, const_cast<char*>("Appearance"), bSuccess, 0));

@@ -1,3 +1,4 @@
+#include <string.h>
 #include "nwscreature.h"
 #include "nwscriptconst.h"
 #include "Log_Base2.h"
@@ -50,10 +51,10 @@ extern int g_bEnableCombatDebugging;
 extern int RenderHP;
 extern int RenderQA;
 extern int RenderDEV;
-int ShowPath;
+extern int ShowPath;
 extern int HurtPlayers;
-int RenderCombat;
-int ZeroForce;
+extern int RenderCombat;
+extern int ZeroForce;
 
 extern int g_nJournalSortType;
 #include "nwsitem.h"
@@ -241,13 +242,9 @@ void CSWSCreature::ResolveMeleeSpecialAttack(int nAttackIndex, int b, CSWSObject
     CSWSCombatAttackData* pAttack = m_pCombatRound->GetAttack(m_pCombatRound->m_currentAttack);
     g_pAppManager->m_pServerExoApp->GetServerAIMaster();
 
-    if (m_pStats->GetFeatRemainingUses(pAttack->m_nFeatId) == 0) {
+    if (m_pStats->GetFeatRemainingUses(pAttack->m_nFeatId) == 0)
         pAttack->m_nFeatId = 0;
-        return;
-    }
-    unsigned short nFeat = pAttack->m_nFeatId;
-    int nDodgePenalty;
-    switch (nFeat) {
+    switch (pAttack->m_nFeatId) {
     case FEAT_CRITICAL_STRIKE:
     case FEAT_IMPROVED_CRITICAL_STRIKE:
     case FEAT_MASTER_CRITICAL_STRIKE: {
@@ -274,10 +271,13 @@ void CSWSCreature::ResolveMeleeSpecialAttack(int nAttackIndex, int b, CSWSObject
             CSWSCreature* pStunned = pTarget->AsSWSCreature();
             unsigned char nLevel = m_pStats->GetLevel(0);
             int nStrMod = static_cast<signed char>(m_pStats->m_nSTRMod);
-            if (pStunned->m_pStats->GetEffectLinkImmunity(pStun) == 0
-                && pStunned->SavingThrowRoll(SAVING_THROW_FORT, static_cast<unsigned short>(nStrMod + nLevel), SAVING_THROW_TYPE_NONE, m_objectId, 0, 0, 1) == 0) {
-                pAttack->m_effects.Add(pStun);
-                pAttack->m_effect.m_nFeedbackEffectType = EFFECT_STATE_STUNNED;
+            if (pStunned->m_pStats->GetEffectLinkImmunity(pStun) == 0) {
+                if (pStunned->SavingThrowRoll(SAVING_THROW_FORT, static_cast<unsigned short>(nStrMod + nLevel), SAVING_THROW_TYPE_NONE, m_objectId, 0, 0, 1) == 0) {
+                    pAttack->m_effects.Add(pStun);
+                    pAttack->m_effect.m_nFeedbackEffectType = EFFECT_STATE_STUNNED;
+                } else {
+                    delete pStun;
+                }
             } else {
                 delete pStun;
             }
@@ -286,14 +286,20 @@ void CSWSCreature::ResolveMeleeSpecialAttack(int nAttackIndex, int b, CSWSObject
         break;
     }
     case FEAT_FLURRY:
-        nDodgePenalty = 4;
-        goto flurry;
     case FEAT_WHIRLWIND_ATTACK:
-        nDodgePenalty = 1;
-        goto flurry;
-    case FEAT_IMPROVED_FLURRY:
-        nDodgePenalty = 2;
-    flurry: {
+    case FEAT_IMPROVED_FLURRY: {
+        int nDodgePenalty = 0;
+        switch (pAttack->m_nFeatId) {
+        case FEAT_FLURRY:
+            nDodgePenalty = 4;
+            break;
+        case FEAT_WHIRLWIND_ATTACK:
+            nDodgePenalty = 1;
+            break;
+        case FEAT_IMPROVED_FLURRY:
+            nDodgePenalty = 2;
+            break;
+        }
         CGameEffect* pDodge = new CGameEffect(1);
         pDodge->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_AC_DECREASE);
         pDodge->m_durationTypeBits =
@@ -314,7 +320,6 @@ void CSWSCreature::ResolveMeleeSpecialAttack(int nAttackIndex, int b, CSWSObject
 // feat, d6 per rank, a percentage roll and a failed save for a movement-speed debuff), then the
 // payload named by the attack's own feat id, which is spent here - a dodge penalty, a stun, a Force
 // push or a shield strip. nResult reports that a special attack landed on the target.
-// EFFECTIVE: the Force jab's SavingThrowRoll argument stores are scheduled differently (armv7), one `and` (arm64).
 void CSWSCreature::ResolveMeleeSpecialAttack(int nAttackIndex, int b, CSWSObject* pTarget, int d,
                                              int& nResult)
 {
@@ -340,7 +345,7 @@ void CSWSCreature::ResolveMeleeSpecialAttack(int nAttackIndex, int b, CSWSObject
             goto noJab;
         }
         if (IsAttackSuccessful(pAttack->m_nAttackResult) && pTarget->AsSWSCreature() != 0) {
-            unsigned short nDamage = g_pRules->RollDice(static_cast<unsigned char>(nRank), 6);
+            int nDamage = g_pRules->RollDice(static_cast<unsigned char>(nRank), 6);
 
             CGameEffect* pDamage = new CGameEffect(1);
             pDamage->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_DAMAGE);
@@ -371,7 +376,7 @@ void CSWSCreature::ResolveMeleeSpecialAttack(int nAttackIndex, int b, CSWSObject
                     (pSlow->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK) | DURATION_TYPE_TEMPORARY;
 
             CSWSCreature* pJabbed = pTarget->AsSWSCreature();
-            unsigned char nLevel = m_pStats->GetLevel(0);
+            int nDC = m_pStats->GetLevel(0) + 15;
             if (pJabbed->m_pStats->GetEffectLinkImmunity(pSlow) == 0) {
                 // The chance that the debuff lands, checked before the save.
                 int nRoll = rand_wincompatible() % 100;
@@ -390,7 +395,7 @@ void CSWSCreature::ResolveMeleeSpecialAttack(int nAttackIndex, int b, CSWSObject
                     goto dropSlow;
                 }
             rollSave:
-                if (pJabbed->SavingThrowRoll(SAVING_THROW_FORT, nLevel + 15, SAVING_THROW_TYPE_NONE, m_objectId, 0, 0, 1) == 0) {
+                if (pJabbed->SavingThrowRoll(SAVING_THROW_FORT, static_cast<unsigned short>(nDC), SAVING_THROW_TYPE_NONE, m_objectId, 0, 0, 1) == 0) {
                     pAttack->m_effects.Add(pSlow);
                     goto slowDone;
                 }
@@ -449,6 +454,25 @@ noJab:
         }
         break;
     }
+    // The flurry line gives the same dodge-AC penalty, with the amount taken from the feat's own rank.
+    case FEAT_FLURRY:
+    case FEAT_IMPROVED_FLURRY: {
+        int nDodgePenalty = (nFeat == FEAT_IMPROVED_FLURRY);
+        if (nFeat == FEAT_FLURRY)
+            nDodgePenalty = 2;
+        CGameEffect* pDodge = new CGameEffect(1);
+        pDodge->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_AC_DECREASE);
+        pDodge->m_durationTypeBits =
+            CGameEffect::DURATION_TYPE_TEMPORARY | (pDodge->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
+        pDodge->m_fDuration = 3.0f;
+        pDodge->SetCreator(m_objectId);
+        pDodge->SetInteger(0, CSWSEffectListHandler::AC_DODGE);
+        pDodge->SetInteger(1, nDodgePenalty);
+        pDodge->SetInteger(2, g_pRules->m_nNumRaces);
+        pDodge->SetInteger(5, CSWSEffectListHandler::DAMAGE_FLAG_PHYSICAL);
+        ApplyEffect(pDodge, 0, 0);
+        break;
+    }
     // The power-attack line is a Force push, and only on a critical hit (m_nAttackResult == 2).
     case FEAT_IMPROVED_POWER_ATTACK:
     case FEAT_POWER_ATTACK:
@@ -475,25 +499,6 @@ noJab:
             pAttack->m_effect.m_bHasApplicationData = 1;
         }
         break;
-    // The flurry line gives the same dodge-AC penalty, with the amount taken from the feat's own rank.
-    case FEAT_FLURRY:
-    case FEAT_IMPROVED_FLURRY: {
-        int nDodgePenalty = (nFeat == FEAT_IMPROVED_FLURRY);
-        if (nFeat == FEAT_FLURRY)
-            nDodgePenalty = 2;
-        CGameEffect* pDodge = new CGameEffect(1);
-        pDodge->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_AC_DECREASE);
-        pDodge->m_durationTypeBits =
-            CGameEffect::DURATION_TYPE_TEMPORARY | (pDodge->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
-        pDodge->m_fDuration = 3.0f;
-        pDodge->SetCreator(m_objectId);
-        pDodge->SetInteger(0, CSWSEffectListHandler::AC_DODGE);
-        pDodge->SetInteger(1, nDodgePenalty);
-        pDodge->SetInteger(2, g_pRules->m_nNumRaces);
-        pDodge->SetInteger(5, CSWSEffectListHandler::DAMAGE_FLAG_PHYSICAL);
-        ApplyEffect(pDodge, 0, 0);
-        break;
-    }
     // The shield-breaker is a visual effect plus the shield strip, both hung on the attack.
     case CSWSCreatureStats::FEAT_SHIELD_BREAKER:
         if (IsAttackSuccessful(pAttack->m_nAttackResult) && pTarget->AsSWSCreature() != 0) {
@@ -571,7 +576,6 @@ noSnipe:
         return;
     }
     unsigned short nFeat = pAttack->m_nFeatId;
-    int nDodgePenalty;
     switch (nFeat) {
 #if !KOTOR1
     // The power-blast line is a Force push on a critical hit only. The DC leans on Dex where the
@@ -601,16 +605,15 @@ noSnipe:
         }
         break;
 #endif
-#if KOTOR1  // K1: the rapid-shot cases come first.
     case FEAT_RAPID_SHOT:
-        nDodgePenalty = 4;
-        goto rapidShot;
     case FEAT_MULTI_SHOT:
-        nDodgePenalty = 1;
-        goto rapidShot;
-    case FEAT_IMPROVED_RAPID_SHOT:
-        nDodgePenalty = 2;
-    rapidShot: {
+    case FEAT_IMPROVED_RAPID_SHOT: {
+        int nDodgePenalty = 0;
+        switch (nFeat) {
+        case FEAT_RAPID_SHOT: nDodgePenalty = 4; break;
+        case FEAT_MULTI_SHOT: nDodgePenalty = 1; break;
+        case FEAT_IMPROVED_RAPID_SHOT: nDodgePenalty = 2; break;
+        }
         CGameEffect* pDodge = new CGameEffect(1);
         pDodge->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_AC_DECREASE);
         pDodge->m_durationTypeBits =
@@ -624,7 +627,6 @@ noSnipe:
         ApplyEffect(pDodge, 0, 0);
         break;
     }
-#endif
     // The critical-strike line puts a dodge-AC penalty on self (5), then a stun on the target.
     // The stun's DC is the Int modifier, read as a signed byte.
     case FEAT_IMPROVED_SNIPER_SHOT:
@@ -664,38 +666,17 @@ noSnipe:
         }
         break;
     }
-#if !KOTOR1
-    // The rapid-shot line gives the same dodge-AC penalty on self, with the amount taken from the feat.
-    // One body is shared by the three arms.
-    case FEAT_RAPID_SHOT:
-        nDodgePenalty = 4;
-        goto rapidShot;
-    case FEAT_MULTI_SHOT:
-        nDodgePenalty = 1;
-        goto rapidShot;
-    case FEAT_IMPROVED_RAPID_SHOT:
-        nDodgePenalty = 2;
-    rapidShot: {
-        CGameEffect* pDodge = new CGameEffect(1);
-        pDodge->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_AC_DECREASE);
-        pDodge->m_durationTypeBits =
-            CGameEffect::DURATION_TYPE_TEMPORARY | (pDodge->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
-        pDodge->m_fDuration = 3.0f;
-        pDodge->SetCreator(m_objectId);
-        pDodge->SetInteger(0, CSWSEffectListHandler::AC_DODGE);
-        pDodge->SetInteger(1, nDodgePenalty);
-        pDodge->SetInteger(2, g_pRules->m_nNumRaces);
-        pDodge->SetInteger(5, CSWSEffectListHandler::DAMAGE_FLAG_PHYSICAL);
-        ApplyEffect(pDodge, 0, 0);
-        break;
-    }
-#endif
     }
 }
-
 void CSWSCreature::ResolveElementalDamage(CSWSObject* pObject)
 {
     K2_UNUSED(pObject);
+}
+
+// Writes the duration type into an effect's low three bits.
+static inline void SetDurationType(CGameEffect* pEffect, unsigned short nDurationType) {
+    pEffect->m_durationTypeBits =
+        (pEffect->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK) | nDurationType;
 }
 
 void CSWSCreature::ApplyOnHitKnockdown(CSWSObject* pObject, CSWItemProperty* pProperty)
@@ -703,11 +684,10 @@ void CSWSCreature::ApplyOnHitKnockdown(CSWSObject* pObject, CSWItemProperty* pPr
     K2_UNUSED(pObject); K2_UNUSED(pProperty);
     // Both parameters are unused; the creator and the round come from this.
     CGameEffect* pEffect = new CGameEffect(1);
-    pEffect->m_fDuration = 0.1f;
     pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_FORCEPUSHED);
-    pEffect->m_durationTypeBits =
-        ((pEffect->m_durationTypeBits | CGameEffect::DURATION_TYPE_TEMPORARY) & CGameEffect::DURATION_TYPE_CLEAR_MASK)
-        | CGameEffect::DURATION_TYPE_TEMPORARY;
+    SetDurationType(pEffect, CGameEffect::DURATION_TYPE_TEMPORARY);
+    SetDurationType(pEffect, CGameEffect::DURATION_TYPE_TEMPORARY);
+    pEffect->m_fDuration = 0.1f;
     pEffect->SetCreator(m_objectId);
     m_pCombatRound->GetAttack(m_pCombatRound->m_currentAttack)->m_effects.Add(pEffect);
 }
@@ -715,9 +695,9 @@ void CSWSCreature::ApplyOnHitKnockdown(CSWSObject* pObject, CSWItemProperty* pPr
 #if !KOTOR1  // K2 only
 int CSWSCreature::IsInTotalDefense()
 {
-    if (m_nStancePosture == STANCE_POSTURE_TOTAL_DEFENSE)
-        return 1;
-    if (m_pCombatRound != 0 && m_pCombatRound->m_nExecutingActionType == CSWSCombatRoundAction::TYPE_STANCE)
+    CSWSCombatRound* pCombatRound = m_pCombatRound;
+    if (m_nStancePosture == STANCE_POSTURE_TOTAL_DEFENSE ||
+        (pCombatRound != 0 && pCombatRound->m_nExecutingActionType == CSWSCombatRoundAction::TYPE_STANCE))
         return 1;
     return 0;
 }
@@ -825,12 +805,10 @@ void CSWSCreature::ResolvePostRangedDamage(CSWSObject* pObject)
     int bOffhand = (pAttack->m_nWeaponAttackType == CSWSCombatRound::WEAPON_ATTACK_TYPE_OFFHAND);
     if (pObject->AsSWSCreature() != 0) {
         pObject->AsSWSCreature();
-        if (nTotalDamage >= pObject->AsSWSCreature()->GetCurrentHitPoints(0))
+        if (nTotalDamage >= pObject->AsSWSCreature()->GetCurrentHitPoints(0) || pAttack->m_bCoupDeGrace == 1)
             pAttack->m_bKillingBlow = 1;
-        if (pAttack->m_bCoupDeGrace == 1) {
-            pAttack->m_bKillingBlow = 1;
-            Vector vDelta = m_position - pObject->m_position;
-            if (vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z <= 100.0f) {
+        Vector vDelta = m_position - pObject->m_position;
+        if (pAttack->m_bCoupDeGrace == 1 && vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z <= 100.0f) {
                 CGameEffect* pEffect = new CGameEffect(1);
                 pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_DEATH);
                 pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_INSTANTANEOUS |
@@ -839,7 +817,6 @@ void CSWSCreature::ResolvePostRangedDamage(CSWSObject* pObject)
                 pEffect->SetInteger(0, 0);
                 pEffect->SetInteger(1, 1);
                 pAttack->m_effects.Add(pEffect);
-            }
         }
     } else if (nTotalDamage >= pObject->GetCurrentHitPoints(0)) {
         pAttack->m_bKillingBlow = 1;
@@ -970,7 +947,7 @@ void CSWSCreature::InitializeNewAttackTarget(unsigned long long objectId,
                                              CSWSObjectActionNode* pNode)
 {
     if (pNode != 0)
-        pNode->m_args.m_attackTargetId = objectId;
+        memcpy(&pNode->m_args.m_attackTargetId, &objectId, sizeof(objectId));
     SetLockOrientationToObject(objectId, 0);
     m_attackTargetId = objectId;
     SetAttemptedAttackTarget(objectId);
@@ -1157,9 +1134,6 @@ int CSWSCreature::AIActionPhysicalAttacks(CSWSObjectActionNode* pNode)
                     }
 #endif
                     CWalkHitInfo hitInfo;
-                    hitInfo.m_hitType = 0;
-                    hitInfo.m_hitSubType = 0;
-                    hitInfo.m_hitObjectId = OBJECT_INVALID;
                     if (g_pAppManager->m_pServerExoApp->TestDirectLine(
                             m_objectId, static_cast<CSWSArea*>(GetArea())->m_resRef, m_position, vApproach,
                             static_cast<float>(m_pPathfindInfo->m_fPersonalSpace), m_pPathfindInfo->m_fHeight, 1,
@@ -1170,14 +1144,10 @@ int CSWSCreature::AIActionPhysicalAttacks(CSWSObjectActionNode* pNode)
                 }
 
 #if KOTOR1
-                int bInRange = 0;
-                if (pTargetArea == static_cast<CSWSArea*>(GetArea())
-                        && (fDistSq > fMaxRange * fMaxRange) == 0
-                        && (!(fDistSq < fDesired * fDesired + -0.2f) || m_bInParty != 0)
-                        && nLosBlocked != 0) {
-                    bInRange = 1;
-                    goto combatRound;
-                }
+                if (pTargetArea != static_cast<CSWSArea*>(GetArea())
+                        || fDistSq > fMaxRange * fMaxRange
+                        || (fDistSq < fDesired * fDesired + -0.2f && m_bInParty == 0)
+                        || nLosBlocked == 0)
 #else
                 float fDoorDistSq;
                 if (pObject->AsSWSDoor() != 0) {
@@ -1189,34 +1159,31 @@ int CSWSCreature::AIActionPhysicalAttacks(CSWSObjectActionNode* pNode)
                     fDoorDistSq = 0.0f;
                 }
 
-                int bInRange = 0;
+                int bCanMove = 1;
                 if (pObject->AsSWSCreature() != 0) {
                     float fRunDist = 0.0f;
                     g_pRules->m_p2DArrays->m_pAppearance->GetFLOATEntry(
                         m_appearance.m_nAppearanceType, CTwoDimArrays::COL2DA_APPEARANCETABLE_RUNDIST, &fRunDist);
                     if (fRunDist < 0.0001f)
-                        goto combatRound;
+                        bCanMove = 0;
                 }
 
-                if (pTargetArea == static_cast<CSWSArea*>(GetArea())
-                        && (fDistSq > (fMaxRange + 0.1f) * (fMaxRange + 0.1f)) == 0
-                        && (!(fDistSq < fDesired * fDesired + -0.2f) || m_bInParty != 0)
-                        && nLosBlocked != 0) {
-                    bInRange = 1;
-                    if (pObject == 0 || pObject->AsSWSDoor() == 0 || !(fDoorDistSq > fDesired * fDesired))
-                        goto combatRound;
-                }
+                if (bCanMove
+                        && (pTargetArea != static_cast<CSWSArea*>(GetArea())
+                            || fDistSq > (fMaxRange + 0.1f) * (fMaxRange + 0.1f)
+                            || (fDistSq < fDesired * fDesired + -0.2f && m_bInParty == 0)
+                            || nLosBlocked == 0
+                            || (pObject->AsSWSDoor() != 0 && fDoorDistSq > fDesired * fDesired)))
 #endif
-
                 {
                     int bRangeWeapon = RangeWeaponEquipped();
+                    int bInRange = 0;
 #if KOTOR1
                     if (fDistSq < fDesired * fDesired + -0.2f)
                         bInRange = 1;
 #else
                     if (fDistSq < fDesired * fDesired + -0.2f
-                            || (pObject != 0 && pObject->AsSWSDoor() != 0
-                                && fDoorDistSq > fDesired * fDesired))
+                            || (pObject->AsSWSDoor() != 0 && fDoorDistSq > fDesired * fDesired))
                         bInRange = 1;
 #endif
                     if (m_bPassiveAttackBehaviour != 0) {
@@ -1237,10 +1204,8 @@ int CSWSCreature::AIActionPhysicalAttacks(CSWSObjectActionNode* pNode)
                     }
                     if (nLosBlocked != 0) {
                         nForceJump = ResolveMoveToForceJump(pObject, nFeatId);
-                        if (nForceJump != 0) {
-                            bInRange = 1;
+                        if (nForceJump != 0)
                             goto combatRound;
-                        }
                     }
 
 #if !KOTOR1  // K1: no party-leader or AI-state gate on the approach actions.
@@ -1281,6 +1246,25 @@ int CSWSCreature::AIActionPhysicalAttacks(CSWSObjectActionNode* pNode)
                                      ACTION_PARAM_INT, &nCutsceneAttackResult,
                                      ACTION_PARAM_INT, &nCutsceneDamage, 0, 0, 0, 0, 0, 0);
                     int nOneAgain = 1;
+                    if (bInRange == 0) {
+                        int nZero = 0;
+                        float fRange = fDesired;
+                        if (bRangeWeapon != 0)
+                            fRange = fMaxRange;
+#if !KOTOR1
+                        if (static_cast<unsigned int>(nAiState - NPC_AISTYLE_PARTY_RANGED) > 1 || oidLeader == m_objectId)
+#endif
+                        {
+                            AddActionToFront(AIACTION_CHECK_MOVE_TO_OBJECT_RADIUS, pNode->m_nGroupId,
+                                             ACTION_PARAM_OBJECT, &oidTarget, ACTION_PARAM_INT, &nOneAgain,
+                                             ACTION_PARAM_FLOAT, &fRange, ACTION_PARAM_FLOAT, &fMaxRange,
+                                             ACTION_PARAM_INT, &nOne, ACTION_PARAM_INT, &nZero,
+                                             ACTION_PARAM_INT, &bRangeWeapon, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+                        }
+                        AddActionToFront(AIACTION_CHANGE_FACING_OBJECT, pNode->m_nGroupId,
+                                         ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+                    }
                     if (bInRange != 0) {
                         int bJump = 0;
 #if !KOTOR1
@@ -1296,52 +1280,31 @@ int CSWSCreature::AIActionPhysicalAttacks(CSWSObjectActionNode* pNode)
                             if (nIndex >= 0)
                                 pClient->GetSWParty()->m_members[nIndex].SetCombatMessage(STRREF_CLOSING_TO_ATTACK_RANGE);
                         }
-                        return ACTION_COMPLETE;
-                    }
-
-                    {
-                        int nZero = 0;
-                        float fRange = fDesired;
+                    } else {
+                        float fMoveRange = fDesired;
                         if (bRangeWeapon != 0)
-                            fRange = fMaxRange;
+                            fMoveRange = fMaxRange;
+                        if (pObject->AsSWSCreature() != 0) {
+                            CPathfindInformation* pPathInfo = m_pPathfindInfo;
+                            pPathInfo->m_fDesiredOffset =
+                                fDesired - pObject->AsSWSCreature()->m_pPathfindInfo->m_fCrePersonalSpace;
+                            pPathInfo = m_pPathfindInfo;
+                            pPathInfo->m_oidTarget = oidTarget;
+                        }
 #if !KOTOR1
-                        if (oidLeader == m_objectId || static_cast<unsigned int>(nAiState - NPC_AISTYLE_PARTY_RANGED) > 1)
+                        if (static_cast<unsigned int>(nAiState - NPC_AISTYLE_PARTY_RANGED) > 1 || oidLeader == m_objectId)
 #endif
                         {
-                            AddActionToFront(AIACTION_CHECK_MOVE_TO_OBJECT_RADIUS, pNode->m_nGroupId,
-                                             ACTION_PARAM_OBJECT, &oidTarget, ACTION_PARAM_INT, &nOneAgain,
-                                             ACTION_PARAM_FLOAT, &fRange, ACTION_PARAM_FLOAT, &fMaxRange,
-                                             ACTION_PARAM_INT, &nOne, ACTION_PARAM_INT, &nZero,
-                                             ACTION_PARAM_INT, &bRangeWeapon, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-                        }
-                    }
-                    AddActionToFront(AIACTION_CHANGE_FACING_OBJECT, pNode->m_nGroupId,
-                                     ACTION_PARAM_OBJECT, &oidTarget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                     0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-
-                    float fMoveRange = fDesired;
-                    if (bRangeWeapon != 0)
-                        fMoveRange = fMaxRange;
-                    if (pObject->AsSWSCreature() != 0) {
-                        CPathfindInformation* pPathInfo = m_pPathfindInfo;
-                        pPathInfo->m_fDesiredOffset =
-                            fDesired - pObject->AsSWSCreature()->m_pPathfindInfo->m_fCrePersonalSpace;
-                        pPathInfo = m_pPathfindInfo;
-                        pPathInfo->m_oidTarget = oidTarget;
-                    }
-#if !KOTOR1
-                    if (static_cast<unsigned int>(nAiState - NPC_AISTYLE_PARTY_RANGED) > 1 || oidLeader == m_objectId)
-#endif
-                    {
-                        AddMoveToPointActionToFront(pNode->m_nGroupId, vDest, oidArea, oidTarget, nOneAgain,
-                                                    fMoveRange, 0.0f, 0, 0, 0, 0, 0, 0, Vector(), 0, 0,
-                                                    bRangeWeapon);
-                        if (m_bInParty != 0 && fDistSq > 0.25f) {
-                            CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
-                            int nIndex = pClient->GetSWParty()->GetIndex(
-                                pClient->ServerToClientObjectId(m_objectId));
-                            if (nIndex >= 0)
-                                pClient->GetSWParty()->m_members[nIndex].SetCombatMessage(STRREF_CLOSING_TO_ATTACK_RANGE);
+                            AddMoveToPointActionToFront(pNode->m_nGroupId, vDest, oidArea, oidTarget, nOneAgain,
+                                                        fMoveRange, 0.0f, 0, 0, 0, 0, 0, 0, Vector(), 0, 0,
+                                                        bRangeWeapon);
+                            if (m_bInParty != 0 && fDistSq > 0.25f) {
+                                CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
+                                int nIndex = pClient->GetSWParty()->GetIndex(
+                                    pClient->ServerToClientObjectId(m_objectId));
+                                if (nIndex >= 0)
+                                    pClient->GetSWParty()->m_members[nIndex].SetCombatMessage(STRREF_CLOSING_TO_ATTACK_RANGE);
+                            }
                         }
                     }
                     return ACTION_COMPLETE;
@@ -1434,7 +1397,7 @@ combatRound:
                     ResolveAttack(oidTarget, nNumAttacks, nPauseTime, bCutsceneAttack, nCutsceneAnimation,
                                   nCutsceneAttackResult, nCutsceneDamage);
 #else
-                    if (bInRange != 0
+                    if (bCanMove
                             || (m_sTag.CompareNoCase("g_turretbl002") == 0
                                 && fDistSq < (fMaxRange + 0.1f) * (fMaxRange + 0.1f)))
                         ResolveAttack(oidTarget, nNumAttacks, nPauseTime, bCutsceneAttack, nCutsceneAnimation,
@@ -1722,27 +1685,21 @@ int CSWSCreature::GetFlanked(CSWSCreature* pCreature)
 {
     if (pCreature == 0)
         return 0;
-    if (pCreature->m_oidAttackTarget == m_objectId)
+    if (pCreature->m_oidAttackTarget == m_objectId ||
+        pCreature->m_attemptedAttackTargetId == m_objectId ||
+        pCreature->m_oidAttemptedSpellTarget == m_objectId ||
+        pCreature->m_oidAttemptedSpellTarget == m_cachedAreaId ||
+        pCreature->m_oidAttemptedSpellTarget == pCreature->m_objectId ||
+        pCreature->m_oidSpellTarget == m_objectId ||
+        pCreature->m_oidSpellTarget == m_cachedAreaId ||
+        pCreature->m_oidSpellTarget == pCreature->m_objectId)
         return 0;
-    if (pCreature->m_attemptedAttackTargetId == m_objectId)
+    if (pCreature->m_oidAttackTarget == OBJECT_INVALID &&
+        pCreature->m_attemptedAttackTargetId == OBJECT_INVALID &&
+        pCreature->m_oidAttemptedSpellTarget == OBJECT_INVALID &&
+        pCreature->m_oidSpellTarget == OBJECT_INVALID)
         return 0;
-    if (pCreature->m_oidAttemptedSpellTarget == m_objectId)
-        return 0;
-    if (pCreature->m_oidAttemptedSpellTarget == m_cachedAreaId)
-        return 0;
-    if (pCreature->m_oidAttemptedSpellTarget == pCreature->m_objectId)
-        return 0;
-    if (pCreature->m_oidSpellTarget == pCreature->m_objectId)
-        return 0;
-    if (pCreature->m_oidSpellTarget == m_objectId)
-        return 0;
-    if (pCreature->m_oidSpellTarget == m_cachedAreaId)
-        return 0;
-    int bFlanked = (pCreature->m_oidAttackTarget != OBJECT_INVALID) |
-                   (pCreature->m_attemptedAttackTargetId != OBJECT_INVALID) |
-                   (pCreature->m_oidAttemptedSpellTarget != OBJECT_INVALID) |
-                   (pCreature->m_oidSpellTarget != OBJECT_INVALID);
-    return bFlanked;
+    return 1;
 }
 
 // Spawns an instant visual effect at the miss location and queues it through the AI master after
@@ -1773,8 +1730,9 @@ int CSWSCreature::HasTargetBeenDetected(unsigned long long targetId, int bOnlyUn
     CSWVisibilityNode* pNode = GetVisibleListElement(targetId);
     if (pNode == 0)
         return 0;
-    return ((bOnlyUndetected == 0) | ((pNode->m_flags & VISIBILITY_PACIFY_STATE_MASK) != VISIBILITY_PACIFIED))
-           & ((pNode->m_flags & (VISIBILITY_INVISIBLE | VISIBILITY_SEEN)) == VISIBILITY_SEEN);
+    int bSanctuaryOk = (bOnlyUndetected == 0) | ((pNode->m_flags & VISIBILITY_PACIFY_STATE_MASK) != VISIBILITY_PACIFIED);
+    unsigned char nSight = pNode->m_flags & (VISIBILITY_INVISIBLE | VISIBILITY_SEEN);
+    return bSanctuaryOk & (nSight == VISIBILITY_SEEN);
 }
 
 int CSWSCreature::GetWeaponDischargeShots(int nWeaponType)
@@ -1943,15 +1901,14 @@ void CSWSCreature::ApplyOnHitSlow(CSWSObject* pObject, int nRounds)
                                             CSWSEffectListHandler::EFFECT_VISUALEFFECT, VFX_ONHIT_DISABLED_LINK);
     CGameEffect* pEffect = CreateLinkedEffect(pLink, CSWSEffectListHandler::EFFECT_EFFECT_ICON,
                                               EFFECT_ICON_FORCE_POWER_SLOW);
+    pEffect->m_durationTypeBits =
+        CGameEffect::DURATION_TYPE_TEMPORARY | (pEffect->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK);
 #if KOTOR1  // K1: the duration is 6 s per round.
     pEffect->m_fDuration = static_cast<float>(nRounds) * 6.0f;
 #else
     pEffect->m_fDuration = static_cast<float>(nRounds) * 3.0f;
 #endif
-    unsigned short nBits = pEffect->m_durationTypeBits;
-    pEffect->m_durationTypeBits =
-        (CGameEffect::DURATION_TYPE_TEMPORARY & (0xffff & ~SUBTYPE_SUPERNATURAL)) | (nBits & CGameEffect::DURATION_SUBTYPE_CLEAR_MASK)
-        | SUBTYPE_MAGICAL;
+    pEffect->m_durationTypeBits = (pEffect->m_durationTypeBits & ~SUBTYPE_SUPERNATURAL) | SUBTYPE_MAGICAL;
     pEffect->UpdateLinked();
     m_pCombatRound->GetAttack(m_pCombatRound->m_currentAttack)->m_effects.Add(pEffect);
 }
@@ -2714,9 +2671,10 @@ void CSWSCreature::ResolveDamageShields(CSWSCreature* pAttacker)
 {
     int j;
     int i;
+    i = m_pStats->m_iFirstDamageShield;
     if (pAttacker == 0)
         return;
-    for (i = m_pStats->m_iFirstDamageShield; i < m_effects.m_count; i++)
+    for (; i < m_effects.m_count; i++)
     {
         CGameEffect* pEffect = m_effects.m_pArray[i];
         if (pEffect->m_subType > CSWSEffectListHandler::EFFECT_DAMAGE_SHIELD)
@@ -3181,8 +3139,8 @@ void CSWSCreature::ResolveAttackRoll(CSWSObject* pTarget, int bForceResult, int 
     }
 
     if (m_bAssuredHit != 0) {
-        pAttack->m_attack.m_nAttackRoll = static_cast<unsigned char>(nRoll);
         pAttack->m_nAttackResult = 1;
+        pAttack->m_attack.m_nAttackRoll = static_cast<unsigned char>(nRoll);
         pAttack->m_attack.m_nAttackModifier = static_cast<signed char>(nAttackMod);
         return;
     }
@@ -3262,9 +3220,10 @@ void CSWSCreature::ResolveAttackRoll(CSWSObject* pTarget, int bForceResult, int 
 // parry the incoming projectile, replaces the outcome. It builds the whole deflect breakdown record
 // and returns non-zero so the attack is treated as already decided. Result 8 is a harmless deflect;
 // 9 sends the bolt back at the attacker.
-__attribute__((no_stack_protector)) int CSWSCreature::ResolveDefensiveEffects(CSWSObject* pTarget, int bWouldHit)
+int CSWSCreature::ResolveDefensiveEffects(CSWSObject* pTarget, int bWouldHit)
 {
     unsigned char i;
+    int bResult = 0;
 #if KOTOR1  // K1: no redirect out-param; the bolt goes back on a margin of 6 or more.
     CSWSCombatAttackData* pAttack =
         m_pCombatRound->GetAttack(m_pCombatRound->m_currentAttack);
@@ -3283,158 +3242,160 @@ __attribute__((no_stack_protector)) int CSWSCreature::ResolveDefensiveEffects(CS
         return 0;
 
     CSWSCreature* pDefender = pTarget->AsSWSCreature();
-    int bDeflectBack;
+    int bDeflectBack = 0;
     if (pDefender->m_bAssuredDeflection != 0) {
+        bResult = 1;
         bDeflectBack = pDefender->m_bAssuredDeflectionRedirect != 0;
     } else {
-#if !KOTOR1
-        int bCanRedirect = nRedirect;
-#endif
-        int nDeflect = g_pRules->RollDice(1, 20);
-        pAttack->m_deflect.m_nDeflectRoll = static_cast<unsigned char>(nDeflect);
+        // Only one roll is ever made.
+        for (bool bRoll = true; bRoll && bDeflectBack == 0; bRoll = false) {
+            int nDeflect = g_pRules->RollDice(1, 20);
+            pAttack->m_deflect.m_nDeflectRoll = static_cast<unsigned char>(nDeflect);
 
-        if (pDefender->m_pStats->HasFeat(FEAT_MASTER_JEDI_DEFENSE) != 0) {
-            nDeflect += 6;
-            pAttack->m_deflect.m_nDeflectFeat = FEAT_MASTER_JEDI_DEFENSE;
-            pAttack->m_deflect.m_nDeflectFeatBonus = 6;
-        } else if (pDefender->m_pStats->HasFeat(FEAT_ADVANCED_JEDI_DEFENSE) != 0) {
-            nDeflect += 3;
-            pAttack->m_deflect.m_nDeflectFeat = FEAT_ADVANCED_JEDI_DEFENSE;
-            pAttack->m_deflect.m_nDeflectFeatBonus = 3;
-        }
+            if (pDefender->m_pStats->HasFeat(FEAT_MASTER_JEDI_DEFENSE) != 0) {
+                nDeflect += 6;
+                pAttack->m_deflect.m_nDeflectFeat = FEAT_MASTER_JEDI_DEFENSE;
+                pAttack->m_deflect.m_nDeflectFeatBonus = 6;
+            } else if (pDefender->m_pStats->HasFeat(FEAT_ADVANCED_JEDI_DEFENSE) != 0) {
+                nDeflect += 3;
+                pAttack->m_deflect.m_nDeflectFeat = FEAT_ADVANCED_JEDI_DEFENSE;
+                pAttack->m_deflect.m_nDeflectFeatBonus = 3;
+            }
 
 #if !KOTOR1  // K1: no deflection power, Jedi class feat or attacker rapid-shot terms
-        if (pDefender->m_pStats->HasSpell(0, FORCE_POWER_FORCE_REDIRECTION, 0) != 0) {
-            nDeflect += 3;
-            pAttack->m_deflect.m_nPowerBonus = 3;
-            pAttack->m_deflect.m_nPowerId = FORCE_POWER_FORCE_REDIRECTION;
-        }
+            if (pDefender->m_pStats->HasSpell(0, FORCE_POWER_FORCE_REDIRECTION, 0) != 0) {
+                nDeflect += 3;
+                pAttack->m_deflect.m_nPowerBonus = 3;
+                pAttack->m_deflect.m_nPowerId = FORCE_POWER_FORCE_REDIRECTION;
+            }
 
-        if (pDefender->m_pStats->HasFeat(FEAT_DEFLECT) != 0 && pDefender->IsWieldingLightsaber() != 0) {
-            CSWSCreatureStats* pStats = pDefender->m_pStats;
-            for (i = 0; i < 2; i++) {
-                if (i < pStats->m_numClasses
-                    && pStats->m_classInfo[i].m_class == CLASS_TYPE_JEDIWEAPONMASTER) {
-                    int nBonus = (pStats->GetClassLevel(i, 0) + 1) / 2;
-                    nDeflect += nBonus;
-                    pAttack->m_deflect.m_nClassFeat = FEAT_DEFLECT;
-                    pAttack->m_deflect.m_nClassFeatBonus = static_cast<signed char>(nBonus);
-                    break;
+            if (pDefender->m_pStats->HasFeat(FEAT_DEFLECT) != 0 && pDefender->IsWieldingLightsaber() != 0) {
+                CSWSCreatureStats* pStats = pDefender->m_pStats;
+                for (i = 0; i < 2; i++) {
+                    if (i < pStats->m_numClasses
+                        && pStats->m_classInfo[i].m_class == CLASS_TYPE_JEDIWEAPONMASTER) {
+                        int nBonus = (pStats->GetClassLevel(i, 0) + 1) / 2;
+                        nDeflect += nBonus;
+                        pAttack->m_deflect.m_nClassFeat = FEAT_DEFLECT;
+                        pAttack->m_deflect.m_nClassFeatBonus = static_cast<signed char>(nBonus);
+                        break;
+                    }
                 }
             }
-        }
 #endif
 
 #if !KOTOR1  // K1: no lightsaber forms
-        if (pDefender->IsWieldingLightsaber() != 0) {
-            switch (pDefender->m_stanceId) {
-            case FORM_SABER_II_MAKASHI:
-                nDeflect -= 5;
-                pAttack->m_deflect.m_nStanceBonus = -5;
-                pAttack->m_deflect.m_nStanceId = FORM_SABER_II_MAKASHI;
-                break;
-            case FORM_SABER_III_SORESU:
-                nDeflect += 4;
-                pAttack->m_deflect.m_nStanceBonus = 4;
-                pAttack->m_deflect.m_nStanceId = FORM_SABER_III_SORESU;
-                break;
-            case FORM_SABER_IV_ATARU:
-                nDeflect -= 4;
-                pAttack->m_deflect.m_nStanceBonus = -4;
-                pAttack->m_deflect.m_nStanceId = FORM_SABER_IV_ATARU;
-                break;
-            case FORM_SABER_V_SHIEN:
-                nDeflect += 2;
-                pAttack->m_deflect.m_nStanceBonus = 2;
-                pAttack->m_deflect.m_nStanceId = FORM_SABER_V_SHIEN;
-                break;
-            case FORM_SABER_VI_NIMAN:
-                nDeflect += 1;
-                pAttack->m_deflect.m_nStanceBonus = 1;
-                pAttack->m_deflect.m_nStanceId = FORM_SABER_VI_NIMAN;
-                break;
+            if (pDefender->IsWieldingLightsaber() != 0) {
+                switch (pDefender->m_stanceId) {
+                case FORM_SABER_II_MAKASHI:
+                    nDeflect -= 5;
+                    pAttack->m_deflect.m_nStanceBonus = -5;
+                    pAttack->m_deflect.m_nStanceId = FORM_SABER_II_MAKASHI;
+                    break;
+                case FORM_SABER_III_SORESU:
+                    nDeflect += 4;
+                    pAttack->m_deflect.m_nStanceBonus = 4;
+                    pAttack->m_deflect.m_nStanceId = FORM_SABER_III_SORESU;
+                    break;
+                case FORM_SABER_IV_ATARU:
+                    nDeflect -= 4;
+                    pAttack->m_deflect.m_nStanceBonus = -4;
+                    pAttack->m_deflect.m_nStanceId = FORM_SABER_IV_ATARU;
+                    break;
+                case FORM_SABER_V_SHIEN:
+                    nDeflect += 2;
+                    pAttack->m_deflect.m_nStanceBonus = 2;
+                    pAttack->m_deflect.m_nStanceId = FORM_SABER_V_SHIEN;
+                    break;
+                case FORM_SABER_VI_NIMAN:
+                    nDeflect += 1;
+                    pAttack->m_deflect.m_nStanceBonus = 1;
+                    pAttack->m_deflect.m_nStanceId = FORM_SABER_VI_NIMAN;
+                    break;
+                }
             }
-        }
 #endif
 
 #if !KOTOR1
-        // The attacker's feats, not the defender's, because the rapid-shot family makes a shot
-        // harder to deflect.
-        if (m_pStats->HasFeat(FEAT_PRECISE_SHOT_V) != 0) {
-            pAttack->m_deflect.m_nAttackerFeat = FEAT_PRECISE_SHOT_V;
-            pAttack->m_deflect.m_nAttackerFeatPenalty = -10;
-            nDeflect -= 10;
-        } else if (m_pStats->HasFeat(FEAT_PRECISE_SHOT_IV) != 0) {
-            pAttack->m_deflect.m_nAttackerFeat = FEAT_PRECISE_SHOT_IV;
-            pAttack->m_deflect.m_nAttackerFeatPenalty = -8;
-            nDeflect -= 8;
-        } else if (m_pStats->HasFeat(FEAT_MASTER_PRECISE_SHOT) != 0) {
-            pAttack->m_deflect.m_nAttackerFeat = FEAT_MASTER_PRECISE_SHOT;
-            pAttack->m_deflect.m_nAttackerFeatPenalty = -6;
-            nDeflect -= 6;
-        } else if (m_pStats->HasFeat(FEAT_IMPROVED_PRECISE_SHOT) != 0) {
-            pAttack->m_deflect.m_nAttackerFeat = FEAT_IMPROVED_PRECISE_SHOT;
-            pAttack->m_deflect.m_nAttackerFeatPenalty = -4;
-            nDeflect -= 4;
-        } else if (m_pStats->HasFeat(FEAT_PRECISE_SHOT) != 0) {
-            pAttack->m_deflect.m_nAttackerFeat = FEAT_PRECISE_SHOT;
-            pAttack->m_deflect.m_nAttackerFeatPenalty = -2;
-            nDeflect -= 2;
-        }
+            // The attacker's feats, not the defender's, because the rapid-shot family makes a shot
+            // harder to deflect.
+            if (m_pStats->HasFeat(FEAT_PRECISE_SHOT_V) != 0) {
+                pAttack->m_deflect.m_nAttackerFeat = FEAT_PRECISE_SHOT_V;
+                pAttack->m_deflect.m_nAttackerFeatPenalty = -10;
+                nDeflect -= 10;
+            } else if (m_pStats->HasFeat(FEAT_PRECISE_SHOT_IV) != 0) {
+                pAttack->m_deflect.m_nAttackerFeat = FEAT_PRECISE_SHOT_IV;
+                pAttack->m_deflect.m_nAttackerFeatPenalty = -8;
+                nDeflect -= 8;
+            } else if (m_pStats->HasFeat(FEAT_MASTER_PRECISE_SHOT) != 0) {
+                pAttack->m_deflect.m_nAttackerFeat = FEAT_MASTER_PRECISE_SHOT;
+                pAttack->m_deflect.m_nAttackerFeatPenalty = -6;
+                nDeflect -= 6;
+            } else if (m_pStats->HasFeat(FEAT_IMPROVED_PRECISE_SHOT) != 0) {
+                pAttack->m_deflect.m_nAttackerFeat = FEAT_IMPROVED_PRECISE_SHOT;
+                pAttack->m_deflect.m_nAttackerFeatPenalty = -4;
+                nDeflect -= 4;
+            } else if (m_pStats->HasFeat(FEAT_PRECISE_SHOT) != 0) {
+                pAttack->m_deflect.m_nAttackerFeat = FEAT_PRECISE_SHOT;
+                pAttack->m_deflect.m_nAttackerFeatPenalty = -2;
+                nDeflect -= 2;
+            }
 #endif
 
-        int nTotal = pDefender->m_pStats->GetBaseAttackBonus() + nDeflect;
-        pAttack->m_deflect.m_nBaseAttackBonus = static_cast<unsigned char>(pDefender->m_pStats->GetBaseAttackBonus());
-        char nArmourPenalty = reinterpret_cast<unsigned char*>(&pDefender->m_pStats->m_nArmorCheckPenalty)[1]
-                            + reinterpret_cast<unsigned char*>(&pDefender->m_pStats->m_nArmorCheckPenalty)[0];
-        pAttack->m_deflect.m_nArmourPenalty = nArmourPenalty;
-        nTotal += nArmourPenalty;
+            int nTotal = pDefender->m_pStats->GetBaseAttackBonus() + nDeflect;
+            pAttack->m_deflect.m_nBaseAttackBonus = static_cast<unsigned char>(pDefender->m_pStats->GetBaseAttackBonus());
+            char nArmourPenalty = reinterpret_cast<unsigned char*>(&pDefender->m_pStats->m_nArmorCheckPenalty)[1]
+                                + reinterpret_cast<unsigned char*>(&pDefender->m_pStats->m_nArmorCheckPenalty)[0];
+            pAttack->m_deflect.m_nArmourPenalty = nArmourPenalty;
+            nTotal += nArmourPenalty;
 
-        int nEffectBonus = 0;
-        for (int i = 0; i < pDefender->m_effects.m_count; i++) {
-            CGameEffect* pEffect = pDefender->m_effects.m_pArray[i];
+            int nEffectBonus = 0;
+            for (int i = 0; i < pDefender->m_effects.m_count; i++) {
+                CGameEffect* pEffect = pDefender->m_effects.m_pArray[i];
+                if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_BLASTERDEFLECTIONINCREASE)
+                    nEffectBonus += pEffect->GetInteger(1);
+                else if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_BLASTERDEFLECTIONDECREASE)
 #if KOTOR1 && !defined(K2_FIX_ENGINE_BUGS)  // K1: the decrease effect's amount is added too.
-            if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_BLASTERDEFLECTIONINCREASE
-                || pEffect->m_subType == CSWSEffectListHandler::EFFECT_BLASTERDEFLECTIONDECREASE)
-                nEffectBonus += pEffect->GetInteger(1);
+                    nEffectBonus += pEffect->GetInteger(1);
 #else
-            if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_BLASTERDEFLECTIONINCREASE)
-                nEffectBonus += pEffect->GetInteger(1);
-            else if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_BLASTERDEFLECTIONDECREASE)
-                nEffectBonus -= pEffect->GetInteger(1);
+                    nEffectBonus -= pEffect->GetInteger(1);
 #endif
+            }
+
+            int nDeflectTotal = nTotal + nEffectBonus;
+            pAttack->m_deflect.m_nEffectBonus = static_cast<signed char>(nEffectBonus);
+#if KOTOR1
+            pAttack->m_deflect.m_nDeflectTotal = static_cast<unsigned char>(nDeflectTotal);
+#else
+            pAttack->m_deflect.m_nDeflectTotal = nDeflectTotal;
+#endif
+            int nAttackTotal =
+                pAttack->m_attack.m_nAttackRoll + pAttack->m_attack.m_nAttackModifier;
+#if KOTOR1
+            pAttack->m_deflect.m_nAttackTotal = static_cast<unsigned char>(nAttackTotal);
+#else
+            pAttack->m_deflect.m_nAttackTotal = nAttackTotal;
+#endif
+
+            if (nDeflectTotal >= nAttackTotal) {
+                bResult = 1;
+#if KOTOR1
+                if (nDeflectTotal >= nAttackTotal + 6)
+#else
+                if (nRedirect != 0 && nDeflectTotal >= nAttackTotal + 6)
+#endif
+                    bDeflectBack = 1;
+            }
         }
-
-        int nDeflectTotal = nTotal + nEffectBonus;
-        pAttack->m_deflect.m_nEffectBonus = static_cast<signed char>(nEffectBonus);
-#if KOTOR1
-        pAttack->m_deflect.m_nDeflectTotal = static_cast<unsigned char>(nDeflectTotal);
-#else
-        pAttack->m_deflect.m_nDeflectTotal = nDeflectTotal;
-#endif
-        int nAttackTotal =
-            pAttack->m_attack.m_nAttackRoll + pAttack->m_attack.m_nAttackModifier;
-#if KOTOR1
-        pAttack->m_deflect.m_nAttackTotal = static_cast<unsigned char>(nAttackTotal);
-#else
-        pAttack->m_deflect.m_nAttackTotal = nAttackTotal;
-#endif
-
-        if (nDeflectTotal < nAttackTotal)
-            return 0;
-
-#if KOTOR1
-        bDeflectBack = nDeflectTotal >= nAttackTotal + 6;
-#else
-        bDeflectBack = (bCanRedirect != 0) & (nDeflectTotal >= nAttackTotal + 6);
-#endif
     }
 
-    // 8 = the bolt is swatted aside, 9 = it is sent back at the shooter.
-    int nResult = 8 + (bDeflectBack != 0);
-    pAttack->m_nAttackResult = static_cast<unsigned char>(nResult);
-    pAttack->m_deflect.m_nDeflectResult = static_cast<unsigned char>(nResult);
-    return 1;
+    if (bResult != 0) {
+        // 8 = the bolt is swatted aside, 9 = it is sent back at the shooter.
+        int nResult = 8 + (bDeflectBack != 0);
+        pAttack->m_nAttackResult = static_cast<unsigned char>(nResult);
+        pAttack->m_deflect.m_nDeflectResult = static_cast<unsigned char>(nResult);
+    }
+    return bResult;
 }
 
 // Picks (or re-picks) the creature's attack target for the coming round and queues the round
@@ -3445,68 +3406,84 @@ void CSWSCreature::CreateNewAttackActions(int bForce, int bHaveTarget,
 {
     unsigned long long oidTarget = bHaveTarget ? m_oidAttemptedSpellTarget : m_pCombatRound->m_oidAttackTarget;
     CExoLinkedListNode* pPending = m_pCombatRound->m_pRoundActionList->m_pInternal->m_pHead;
-    int bSelfTarget = 0;
-
-    if (oidTarget == OBJECT_INVALID) {
-        if (pPending == 0)
-            bForce = 1;
-        bHaveTarget = 0;
-    } else if (pPending != 0) {
-        bHaveTarget = 0;
-    } else {
-        CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(oidTarget);
-        if (pObject == 0) {
-            m_pCombatRound->m_oidAttackTarget = OBJECT_INVALID;
-            bHaveTarget = 0;
-        } else if (pObject->AsSWSCreature() == 0) {
-            bHaveTarget = 1;
-        } else {
-            CSWSCreature* pTarget = pObject->AsSWSCreature();
-#if KOTOR1  // K1: GetDeadTemp() dying tests; a non-hostile target is dropped.
-            if (pTarget->GetDead() != 0 || pTarget->GetDeadTemp() != 0
-                    || GetDead() != 0 || GetDeadTemp() != 0)
-                bHaveTarget = 0;
-            else if (GetReputation(oidTarget, 0) >= 11)
-                bHaveTarget = 0;
-            else if (bHaveTarget != 0) {
-                Vector vDelta = pTarget->m_position - m_position;
-                float fRange = MaxCleaveRange(pTarget->m_objectId, 0, 1);
-                if (vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z
-                        > fRange * fRange)
-                    bHaveTarget = 0;
-                else
-                    bHaveTarget = 1;
-            } else {
-                bHaveTarget = 1;
-            }
+#if KOTOR1
+    int bFind = bForce;
 #else
-            if (pTarget->GetDead() != 0)
-                bHaveTarget = 0;
-            else if (pTarget->GetDeadTemp() != 0)
-                bHaveTarget = 0;
-            else if (GetDead() != 0)
-                bHaveTarget = 0;
-            else if (GetDeadTemp() != 0)
-                bHaveTarget = 0;
-            else if (GetReputation(oidTarget, 0) >= 11) {
-                bHaveTarget = 1;
-                bSelfTarget = (oidTarget == m_objectId);
-            } else if (bHaveTarget == 0) {
-                bHaveTarget = 1;
-            } else {
-                Vector vDelta = pTarget->m_position - m_position;
-                float fRange = MaxCleaveRange(pTarget->m_objectId, 0, 1);
-                if (vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z
-                        > fRange * fRange)
-                    bHaveTarget = 0;
-                else
-                    bHaveTarget = 1;
-            }
+    int bSelfTarget = 0;
 #endif
+
+    if (oidTarget != OBJECT_INVALID) {
+        if (pPending == 0) {
+            CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(oidTarget);
+            if (pObject != 0) {
+                if (pObject->AsSWSCreature() != 0) {
+                    CSWSCreature* pTarget = pObject->AsSWSCreature();
+#if KOTOR1  // K1: GetDeadTemp() dying tests; a non-hostile target is dropped.
+                    if (pTarget->GetDead() != 0 || pTarget->GetDeadTemp() != 0
+                            || GetDead() != 0 || GetDeadTemp() != 0)
+                        bHaveTarget = 0;
+                    else if (GetReputation(oidTarget, 0) >= 11)
+                        bHaveTarget = 0;
+                    else if (bHaveTarget != 0) {
+                        Vector vDelta = pTarget->m_position - m_position;
+                        float fRange = MaxCleaveRange(pTarget->m_objectId, 0, 1);
+                        if (vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z
+                                > fRange * fRange)
+                            bHaveTarget = 0;
+                        else
+                            bHaveTarget = 1;
+                    } else {
+                        bHaveTarget = 1;
+                    }
+#else
+                    if (pTarget->GetDead() != 0)
+                        bHaveTarget = 0;
+                    else if (pTarget->GetDeadTemp() != 0)
+                        bHaveTarget = 0;
+                    else if (GetDead() != 0)
+                        bHaveTarget = 0;
+                    else if (GetDeadTemp() != 0)
+                        bHaveTarget = 0;
+                    else if (GetReputation(oidTarget, 0) >= 11) {
+                        bHaveTarget = 1;
+                        bSelfTarget = (oidTarget == m_objectId);
+                    } else if (bHaveTarget == 0) {
+                        bHaveTarget = 1;
+                    } else {
+                        Vector vDelta = pTarget->m_position - m_position;
+                        float fRange = MaxCleaveRange(pTarget->m_objectId, 0, 1);
+                        if (vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z
+                                > fRange * fRange)
+                            bHaveTarget = 0;
+                        else
+                            bHaveTarget = 1;
+                    }
+#endif
+                } else {
+                    bHaveTarget = 1;
+                }
+            } else {
+                m_pCombatRound->m_oidAttackTarget = OBJECT_INVALID;
+                bHaveTarget = 0;
+            }
+        } else {
+            bHaveTarget = 0;
         }
+    } else {
+        if (pPending == 0)
+#if KOTOR1
+            bFind = 1;
+#else
+            bForce = 1;
+#endif
+        bHaveTarget = 0;
     }
 
+#if KOTOR1
+    if (bFind != 0) {
+#else
     if (bForce != 0 || bSelfTarget != 0) {
+#endif
         CSWSCreature* pAttacker =
             g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidAttacker);
         oidTarget = OBJECT_INVALID;
@@ -3526,7 +3503,11 @@ void CSWSCreature::CreateNewAttackActions(int bForce, int bHaveTarget,
         pClient->SetLastTarget(pClient->ServerToClientObjectId(oidTarget), 1);
     }
 
+#if KOTOR1
+    if (bFind != 0 || bHaveTarget != 0) {
+#else
     if (bForce != 0 || bHaveTarget != 0) {
+#endif
 #if !KOTOR1
         if (m_pCombatRound->m_nExecutingActionType == CSWSCombatRoundAction::TYPE_STANCE) {
             m_pCombatRound->AddStanceAction(STANCE_POSTURE_TOTAL_DEFENSE, oidTarget, 0);
@@ -3649,7 +3630,6 @@ void CSWSCreature::ResolveMeleeAttack(CSWSObject* pTarget, int a, int nTime, int
                                       int nForcedAnimation, int nForcedResult, int nDamageFlags)
 {
     int i;
-    K2_UNUSED(a);
     if (pTarget == 0)
         return;
 
@@ -3679,25 +3659,22 @@ void CSWSCreature::ResolveMeleeAttack(CSWSObject* pTarget, int a, int nTime, int
         int nSpecialResult = 0;
         ResolveMeleeSpecialAttack(i, 0, pTarget, 0, nSpecialResult);
 
-        if (IsAttackSuccessful(pAttack->m_nAttackResult)) {
-            CSWSCreature* pVictim = pTarget->AsSWSCreature();
-            if (pVictim != 0 && nSpecialResult == 0
-                && (pAttack->m_nWeaponAttackType == CSWSCombatRound::WEAPON_ATTACK_TYPE_UNARMED
-                    || pAttack->m_nWeaponAttackType == CSWSCombatRound::WEAPON_ATTACK_TYPE_UNARMED_EXTRA)
+        if (IsAttackSuccessful(pAttack->m_nAttackResult) &&
+            pTarget->AsSWSCreature() != 0 && nSpecialResult == 0) {
+            if ((pAttack->m_nWeaponAttackType == CSWSCombatRound::WEAPON_ATTACK_TYPE_UNARMED
+                 || pAttack->m_nWeaponAttackType == CSWSCombatRound::WEAPON_ATTACK_TYPE_UNARMED_EXTRA)
                 && i == 0) {
-                // The three Force-power ranks that grant the unarmed push, best first; the value
-                // each one selects is the percentage chance the push actually lands.
                 int nPushChance;
-                if (m_pStats->HasFeat(CSWSCreatureStats::FEAT_ECHANI_STRIKE_III) != 0) {
+                int bHasFeat = 1;
+                if (m_pStats->HasFeat(CSWSCreatureStats::FEAT_ECHANI_STRIKE_III) != 0)
                     nPushChance = 20;
-                } else if (m_pStats->HasFeat(CSWSCreatureStats::FEAT_ECHANI_STRIKE_II) != 0) {
+                else if (m_pStats->HasFeat(CSWSCreatureStats::FEAT_ECHANI_STRIKE_II) != 0)
                     nPushChance = 15;
-                } else if (m_pStats->HasFeat(CSWSCreatureStats::FEAT_ECHANI_STRIKE_I) != 0) {
+                else if (m_pStats->HasFeat(CSWSCreatureStats::FEAT_ECHANI_STRIKE_I) != 0)
                     nPushChance = 10;
-                } else {
-                    goto noPush;
-                }
-                {
+                else
+                    bHasFeat = 0;
+                if (bHasFeat) {
                     CGameEffect* pEffect = new CGameEffect(1);
                     pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_FORCEPUSHED);
                     pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_TEMPORARY
@@ -3706,9 +3683,11 @@ void CSWSCreature::ResolveMeleeAttack(CSWSObject* pTarget, int a, int nTime, int
                     pEffect->SetCreator(m_objectId);
                     CSWSCreature* pPushed = pTarget->AsSWSCreature();
                     unsigned char nLevel = m_pStats->GetLevel(0);
-                    if (pPushed->m_pStats->GetEffectLinkImmunity(pEffect) == 0
-                        && pPushed->SavingThrowRoll(SAVING_THROW_FORT, nLevel + 15, SAVING_THROW_TYPE_NONE, m_objectId, 0, 0, 1) == 0
-                        && rand_wincompatible() % 100 < nPushChance) {
+                    if (pPushed->m_pStats->GetEffectLinkImmunity(pEffect) != 0) {
+                        delete pEffect;
+                    } else if (pPushed->SavingThrowRoll(SAVING_THROW_FORT, nLevel + 15, SAVING_THROW_TYPE_NONE, m_objectId, 0, 0, 1) != 0) {
+                        delete pEffect;
+                    } else if (rand_wincompatible() % 100 < nPushChance) {
                         pAttack->m_effects.Add(pEffect);
                         pAttack->m_effect.m_nFeedbackEffectType = EFFECT_STATE_KNOCKDOWN;
                     } else {
@@ -3718,7 +3697,6 @@ void CSWSCreature::ResolveMeleeAttack(CSWSObject* pTarget, int a, int nTime, int
                 }
             }
         }
-    noPush:
 #endif
 
         if (IsAttackSuccessful(pAttack->m_nAttackResult)) {
@@ -3748,7 +3726,7 @@ void CSWSCreature::ResolveMeleeAttack(CSWSObject* pTarget, int a, int nTime, int
 #endif
 
     m_nCurrentCombatFeat = pAttack->m_nFeatId;
-    ResolveMeleeAnimations(0, 0, pTarget, nTime, bForceResult);
+    ResolveMeleeAnimations(i, a, pTarget, nTime, bForceResult);
 
     if (bForceResult != 0) {
         pAttack->m_bForcedAnimation = 1;
@@ -3821,7 +3799,8 @@ unsigned char CSWSCreature::SavingThrowRoll(unsigned char nSave, unsigned short 
         nBonus = 60;
 #endif
 
-    unsigned short nRoll = g_pRules->RollDice(1, 20);
+    int nTotal;
+    int nRoll = nTotal = g_pRules->RollDice(1, 20);
 
     CSWCCMessageData* pData = new CSWCCMessageData;
     pData->m_nType = CSWCCMessageData::MESSAGE_TYPE_SAVING_THROW;
@@ -3847,18 +3826,18 @@ unsigned char CSWSCreature::SavingThrowRoll(unsigned char nSave, unsigned short 
         delete pData;
     }
 
-    int nTotal = nBonus + cSaveBase + nRoll;
+    nTotal += nBonus + cSaveBase;
 
     CSWSCombatAttackData* pAttack = 0;
     if (pSource != 0) {
         pAttack = pSource->m_pCombatRound->GetAttack(pSource->m_pCombatRound->m_currentAttack);
+        pAttack->m_effect.m_nSaveType = nSave;
+        pAttack->m_effect.m_nSaveVsType = nSaveVs;
         pAttack->m_effect.m_nSaveRoll = static_cast<unsigned char>(nRoll);
         pAttack->m_effect.m_nSaveEffectBonus = static_cast<unsigned char>(nBonus);
         pAttack->m_effect.m_nSaveBase = cSaveBase;
         pAttack->m_effect.m_nSaveTotal = static_cast<unsigned char>(nTotal);
         pAttack->m_effect.m_nSaveDC = static_cast<unsigned char>(nDC);
-        pAttack->m_effect.m_nSaveType = nSave;
-        pAttack->m_effect.m_nSaveVsType = nSaveVs;
     }
 
     if (nTotal >= nDC) {
@@ -3868,38 +3847,6 @@ unsigned char CSWSCreature::SavingThrowRoll(unsigned char nSave, unsigned short 
     }
 
     switch (nSaveVs) {
-    case SAVING_THROW_TYPE_DEATH: {
-        if (m_nImpactSpellId == -1)
-            break;
-        CSWSpell* pSpell = g_pRules->GetSpell(m_nImpactSpellId);
-        if (pSpell == 0)
-            break;
-        if (static_cast<unsigned char>(pSpell->m_nUserType - 1) > 1)
-            break;
-        if (m_pStats->GetEffectImmunity(
-                static_cast<unsigned char>(CSWSEffectListHandler::IMMUNITY_TYPE_DEATH_MAGIC), pSource) != 0) {
-            if (pAttack != 0)
-                pAttack->m_effect.m_nSaveResult = 2;
-            return 2;
-        }
-        break;
-    }
-    case SAVING_THROW_TYPE_DISEASE:
-        if (m_pStats->GetEffectImmunity(
-                static_cast<unsigned char>(CSWSEffectListHandler::IMMUNITY_TYPE_DISEASE), pSource) != 0) {
-            if (pAttack != 0)
-                pAttack->m_effect.m_nSaveResult = 2;
-            return 2;
-        }
-        break;
-    case SAVING_THROW_TYPE_FEAR:
-        if (m_pStats->GetEffectImmunity(
-                static_cast<unsigned char>(CSWSEffectListHandler::IMMUNITY_TYPE_FEAR), pSource) != 0) {
-            if (pAttack != 0)
-                pAttack->m_effect.m_nSaveResult = 2;
-            return 2;
-        }
-        break;
     case SAVING_THROW_TYPE_MIND_AFFECTING:
         if (m_pStats->GetEffectImmunity(
                 static_cast<unsigned char>(CSWSEffectListHandler::IMMUNITY_TYPE_MIND_AFFECTING), pSource) != 0) {
@@ -3916,6 +3863,38 @@ unsigned char CSWSCreature::SavingThrowRoll(unsigned char nSave, unsigned short 
             return 2;
         }
         break;
+    case SAVING_THROW_TYPE_DISEASE:
+        if (m_pStats->GetEffectImmunity(
+                static_cast<unsigned char>(CSWSEffectListHandler::IMMUNITY_TYPE_DISEASE), pSource) != 0) {
+            if (pAttack != 0)
+                pAttack->m_effect.m_nSaveResult = 2;
+            return 2;
+        }
+        break;
+    case SAVING_THROW_TYPE_FEAR:
+        if (m_pStats->GetEffectImmunity(
+                static_cast<unsigned char>(CSWSEffectListHandler::IMMUNITY_TYPE_FEAR), pSource) != 0) {
+            if (pAttack != 0)
+                pAttack->m_effect.m_nSaveResult = 2;
+            return 2;
+        }
+        break;
+    case SAVING_THROW_TYPE_DEATH: {
+        if (m_nImpactSpellId == -1)
+            break;
+        CSWSpell* pSpell = g_pRules->GetSpell(m_nImpactSpellId);
+        if (pSpell == 0)
+            break;
+        if (static_cast<unsigned char>(pSpell->m_nUserType - 1) > 1)
+            break;
+        if (m_pStats->GetEffectImmunity(
+                static_cast<unsigned char>(CSWSEffectListHandler::IMMUNITY_TYPE_DEATH_MAGIC), pSource) != 0) {
+            if (pAttack != 0)
+                pAttack->m_effect.m_nSaveResult = 2;
+            return 2;
+        }
+        break;
+    }
     case SAVING_THROW_TYPE_TRAP:
         if (m_pStats->GetEffectImmunity(
                 static_cast<unsigned char>(CSWSEffectListHandler::IMMUNITY_TYPE_MINE), pSource) != 0) {
@@ -3947,7 +3926,8 @@ int CSWSCreature::AIActionCombat(CSWSObjectActionNode* pNode)
     }
 
     if (m_pCombatRound->GetActionPending() != 0 && m_pCombatRound->m_nCastsThisRound <= 0) {
-        pNode->m_args.m_bCombatPending = 0;
+        int bPending = 0;
+        memcpy(&pNode->m_args.m_bCombatPending, &bPending, sizeof(bPending));
 
         CSWSCombatRoundAction* pAction = m_pCombatRound->GetAction();
         if (pAction == 0)
@@ -4027,7 +4007,10 @@ int CSWSCreature::AIActionCombat(CSWSObjectActionNode* pNode)
                                 pAction->m_oidSpellTarget, pAction->m_bIsPC, pAction->m_bNoTarget, 1,
                                 pAction->m_bProjectile, pAction->m_nPathType, pAction->m_nActionParam,
                                 pAction->m_nFeatId, pAction->m_nReadyKind, 1);
-            break;
+            if (m_pCombatRound->m_pCurrentAction != 0)
+                delete m_pCombatRound->m_pCurrentAction;
+            m_pCombatRound->m_pCurrentAction = 0;
+            return ACTION_IN_DELAY;
 #if !KOTOR1
         case CSWSCombatRoundAction::TYPE_STANCE:
             AddStanceActions(nNumAttacks, oidTarget, 0, 0, 1, 1);
@@ -4085,10 +4068,10 @@ int CSWSCreature::AIActionCombat(CSWSObjectActionNode* pNode)
             if (pTarget != 0 && pTarget->AsSWSObject() != 0
                 && pAction->m_oidTarget != OBJECT_INVALID) {
                 // A live target object: chase it, and let the move stop at the object's own extents.
+                int nZeroB = 0;
                 float fSpeed = 0.2f;
                 int nOne = 1;
                 int nZeroA = 0;
-                int nZeroB = 0;
                 AddActionToFront(AIACTION_CHECK_MOVE_TO_OBJECT_RADIUS, pNode->m_nGroupId,
                                  ACTION_PARAM_OBJECT, &pAction->m_oidTarget,
                                  ACTION_PARAM_INT, &pAction->m_nActionParam,
@@ -4159,12 +4142,32 @@ void CSWSCreature::DoCombatStep(unsigned char nStep, int nUnused, unsigned long 
     Vector vStep;
 
     CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(oidTarget);
-    if (pObject == 0) goto pauseRound;
-    if (pObject->AsSWSObject() == 0) goto pauseRound;
-    if (GetArea() == 0) goto pauseRound;
+    if (pObject == 0) {
+        m_pCombatRound->SetRoundPaused(0, OBJECT_INVALID);
+        m_pCombatRound->SetPauseTimer(0, 0);
+        SetAnimation(SERVER_ANIMATION_READY);
+        return;
+    }
+    if (pObject->AsSWSObject() == 0) {
+        m_pCombatRound->SetRoundPaused(0, OBJECT_INVALID);
+        m_pCombatRound->SetPauseTimer(0, 0);
+        SetAnimation(SERVER_ANIMATION_READY);
+        return;
+    }
+    if (GetArea() == 0) {
+        m_pCombatRound->SetRoundPaused(0, OBJECT_INVALID);
+        m_pCombatRound->SetPauseTimer(0, 0);
+        SetAnimation(SERVER_ANIMATION_READY);
+        return;
+    }
     {
         CSWSObject* pTarget = pObject->AsSWSObject();
-        if ((m_nAIState & AI_STATE_MOBILE) == 0) goto pauseRound;
+        if ((m_nAIState & AI_STATE_MOBILE) == 0) {
+            m_pCombatRound->SetRoundPaused(0, OBJECT_INVALID);
+            m_pCombatRound->SetPauseTimer(0, 0);
+            SetAnimation(SERVER_ANIMATION_READY);
+            return;
+        }
 
         float fDist = magnitude(m_position - pTarget->m_position);
         Vector vDir;
@@ -4194,13 +4197,23 @@ void CSWSCreature::DoCombatStep(unsigned char nStep, int nUnused, unsigned long 
                 if (fDist > fRange + 0.25f) {
                     nAnim = SERVER_ANIMATION_COMBAT_STEP_FORWARD;
                 } else {
-                    if (nStep == 0) goto pauseRound;
+                    if (nStep == 0) {
+                        m_pCombatRound->SetRoundPaused(0, OBJECT_INVALID);
+                        m_pCombatRound->SetPauseTimer(0, 0);
+                        SetAnimation(SERVER_ANIMATION_READY);
+                        return;
+                    }
                     if (rand_wincompatible() & 1)
                         nAnim = SERVER_ANIMATION_COMBAT_STEP_LEFT;
                     else
                         nAnim = SERVER_ANIMATION_COMBAT_STEP_RIGHT;
                 }
-                if (bRanged == 1 && nAnim != SERVER_ANIMATION_COMBAT_STEP_BACKWARD) goto pauseRound;
+                if (bRanged == 1 && nAnim != SERVER_ANIMATION_COMBAT_STEP_BACKWARD) {
+                    m_pCombatRound->SetRoundPaused(0, OBJECT_INVALID);
+                    m_pCombatRound->SetPauseTimer(0, 0);
+                    SetAnimation(SERVER_ANIMATION_READY);
+                    return;
+                }
             }
             break;
         }
@@ -4208,7 +4221,11 @@ void CSWSCreature::DoCombatStep(unsigned char nStep, int nUnused, unsigned long 
         case 3: nAnim = SERVER_ANIMATION_COMBAT_STEP_BACKWARD; break;
         case 4: nAnim = SERVER_ANIMATION_COMBAT_STEP_LEFT; break;
         case 5: nAnim = SERVER_ANIMATION_COMBAT_STEP_RIGHT; break;
-        default: goto pauseRound;
+        default:
+            m_pCombatRound->SetRoundPaused(0, OBJECT_INVALID);
+            m_pCombatRound->SetPauseTimer(0, 0);
+            SetAnimation(SERVER_ANIMATION_READY);
+            return;
         }
 
         switch (nAnim) {
@@ -4251,18 +4268,23 @@ void CSWSCreature::DoCombatStep(unsigned char nStep, int nUnused, unsigned long 
         m_pPathfindInfo->m_oidGoalObject = oidSavedTarget;
 
         // Keep the step inside the area's tile grid (10 metres per tile).
-        if (vStep.x < 0.0f) goto pauseRound;
-        if (vStep.x > static_cast<float>(static_cast<CSWSArea*>(GetArea())->m_nWidth) * 10.0f) goto pauseRound;
-        if (vStep.y < 0.0f) goto pauseRound;
-        if (vStep.y > static_cast<float>(static_cast<CSWSArea*>(GetArea())->m_nHeight) * 10.0f) goto pauseRound;
-        if (nClear != 1) goto pauseRound;
-
-        UpdateSubareasOnMoveTo(m_position, vStep, 0, 0, 0);
-        SetPosition(vStep, 1, 1, 0);
-        return;
+        if (!(vStep.x < 0.0f
+              || vStep.x > static_cast<float>(static_cast<CSWSArea*>(GetArea())->m_nWidth) * 10.0f
+              || vStep.y < 0.0f
+              || vStep.y > static_cast<float>(static_cast<CSWSArea*>(GetArea())->m_nHeight) * 10.0f)) {
+            if (nClear == 1) {
+                UpdateSubareasOnMoveTo(m_position, vStep, 0, 0, 0);
+                SetPosition(vStep, 1, 1, 0);
+                return;
+            } else {
+                m_pCombatRound->SetRoundPaused(0, OBJECT_INVALID);
+                m_pCombatRound->SetPauseTimer(0, 0);
+                SetAnimation(SERVER_ANIMATION_READY);
+                return;
+            }
+        }
     }
 
-pauseRound:
     m_pCombatRound->SetRoundPaused(0, OBJECT_INVALID);
     m_pCombatRound->SetPauseTimer(0, 0);
     SetAnimation(SERVER_ANIMATION_READY);

@@ -161,7 +161,7 @@ public:
     // Both spell-memorization hooks return 0: KOTOR has no memorized-spell system, so these
     // NWN-inherited entry points are stubs. The middle test of GuiSkills calls GetCanUseSkill
     // twice with the same argument and ORs the results, which is a bug kept as-is.
-    int ComputeLastUpdate_GuiSkills(CSWSCreature* pCreature);
+    unsigned short ComputeLastUpdate_GuiSkills(CSWSCreature* pCreature);
     // The player-state word the client GUI mirrors.
     unsigned short ComputeLastUpdate_PlayerState(CSWSCreature* pCreature);
     int ComputeLastUpdate_GuiMemorizedSpells(CSWSCreature* pCreature,
@@ -299,7 +299,7 @@ public:
     // writes the new values back under that mask.
     void TestPartyObjectUpdateDifferences(CSWSPlayer* pPlayer, CSWSCreature* pCreature,
                                           CLastUpdatePartyObject** ppLast,
-                                          unsigned int* pnMask);
+                                          uint32_l_t* pnMask);
     void StoreValuesInLastUpdatePartyObject(CSWSCreature* pViewerCreature,
                                             CLastUpdatePartyObject* pLast,
                                             CSWSCreature* pCreature,

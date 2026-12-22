@@ -83,16 +83,16 @@ StringGob::StringGob(int a)
     m_colors.SetSize(1);
     m_displayInfo.nFirstLine = 0;
     m_displayInfo.nNumLines = 0;
+    m_nMaxLines = a;
     m_fAlignment = 0.0f;
     m_fAlignmentVertical = 0.0f;
-    m_nMaxLines = a;
-    m_displayInfo.m_fHitMargin = 0.0f;
     m_displayInfo.m_fMaxWidth = 0.0f;
     m_displayInfo.m_fMaxHeight = -0.00001f;
-    m_bCaretVisible = false;
+    m_displayInfo.m_bScrollMode = false;
     m_displayInfo.m_fVisibleHeight = 0.0f;
     m_displayInfo.m_fScrollOffset = 0.0f;
-    m_displayInfo.m_bScrollMode = false;
+    m_displayInfo.m_fHitMargin = 0.0f;
+    m_bCaretVisible = false;
     if (a > 0)
         m_lines.allocate(a);
     if (m_nMaxLines < 0)
@@ -158,13 +158,14 @@ void StringGob::Render(bool a)
     int i = m_displayInfo.nFirstLine;
     if (m_displayInfo.nNumLines >= 1) {
         int nColor = 0;
-        for (int n = 0; n < m_displayInfo.nNumLines && i < m_lines.m_count; n++, i++) {
+        for (int n = 0; n < m_displayInfo.nNumLines && i < m_lines.m_count; i++, n++) {
             CStringItem* pItem = m_lines[i];
             // snap the line's horizontal alignment offset to whole pixels
             float fDX = (static_cast<float>(static_cast<int>(((m_displayInfo.m_fMaxWidth - pItem->m_fVisibleWidth) * m_fAlignment - fX)
                                       / 0.01f + 1000000.0f + 0.5f + 0.01f))
                          - 1000000.0f) * 0.01f;
             android_port_glTranslatef(fDX, -pItem->m_fTop, 0.0f);
+            fX += fDX;
             if (pItem->m_pAttached) {
                 if (bLighting)
                     android_port_glEnable(GL_LIGHTING);
@@ -189,7 +190,6 @@ void StringGob::Render(bool a)
                 android_port_glTranslatef(-m_caret.m_fOffset, 0.0f, -(0.01f / 10.0f));
                 android_port_glPopAttrib();
             }
-            fX += fDX;
             android_port_glTranslatef(0.0f, -(pItem->m_fBottom - pItem->m_fTop), 0.0f);
             fY += pItem->m_fBottom;
         }
@@ -394,10 +394,10 @@ void StringGob::InsertLine(char* pszText, int nLine) { K2_UNUSED(pszText); K2_UN
 #if KOTOR1
 void StringGob::SetLine(int nLine, char* pszText)
 {
-    int bAdded = 0;
+    bool bAdded = false;
     while (m_lines.m_count <= nLine) {
         m_lines.Add(new CStringItem);
-        bAdded = 1;
+        bAdded = true;
     }
     CStringItem* pItem = m_lines[nLine];
     pItem->SetString(pszText, static_cast<int>(strlen(pszText)));
@@ -544,10 +544,10 @@ int StringGob::SetText(char* pszText) { K2_UNUSED(pszText); return 1; }
 #if KOTOR1
 int StringGob::AddText(char* pszText)
 {
+    int nLine = m_lines.m_count - 1;
     if (m_lines.m_count <= 0) {
         AddLine(pszText);
     } else {
-        int nLine = m_lines.m_count - 1;
         CStringItem* pItem = m_lines[nLine];
         pItem->AppendString(pszText, static_cast<int>(strlen(pszText)));
         m_pFont->CalculateVisibleStringLengthAndWidth(pItem, m_displayInfo.m_fMaxWidth, false);
@@ -613,8 +613,8 @@ void* StringGob::HitCheck(Vector a, Vector b, Vector* c, CHitInfo* d)
     if (c)
         *c = RotateVector(m_qOrientation, b) + m_vPosition;
     float fTop = m_displayInfo.m_fScrollOffset - (m_displayInfo.m_fMaxHeight - m_displayInfo.m_fVisibleHeight) * m_fAlignmentVertical;
-    a = RotateVector(-m_qOrientation, Vector(a.x, a.y - fTop, a.z));
-    b = RotateVector(-m_qOrientation, Vector(b.x, b.y - fTop, b.z));
+    a = RotateVector(-m_qOrientation, a - Vector(0.0f, fTop, 0.0f));
+    b = RotateVector(-m_qOrientation, b - Vector(0.0f, fTop, 0.0f));
     void* pResult = this;
     float fX = 0.0f;
     int i = m_displayInfo.nFirstLine;
@@ -622,15 +622,15 @@ void* StringGob::HitCheck(Vector a, Vector b, Vector* c, CHitInfo* d)
         CStringItem* pItem = m_lines[i];
         float fLineX = (m_displayInfo.m_fMaxWidth - pItem->m_fVisibleWidth) * m_fAlignment;
         float fDX = static_cast<float>(static_cast<int>((fLineX - fX) / 0.01f)) * 0.01f;
-        a = RotateVector(-m_qOrientation, Vector(a.x - fDX, pItem->m_fTop + a.y, a.z));
-        b = RotateVector(-m_qOrientation, Vector(b.x - fDX, pItem->m_fTop + b.y, b.z));
+        a = RotateVector(-m_qOrientation, a - Vector(fDX, -pItem->m_fTop, 0.0f));
+        b = RotateVector(-m_qOrientation, b - Vector(fDX, -pItem->m_fTop, 0.0f));
         if (pItem->m_pAttached) {
             void* pHit = pItem->m_pAttached->HitCheck(a, b, c, d);
             if (pHit)
                 pResult = pHit;
         }
-        a = RotateVector(-m_qOrientation, Vector(a.x, (pItem->m_fBottom - pItem->m_fTop) + a.y, a.z));
-        b = RotateVector(-m_qOrientation, Vector(b.x, (pItem->m_fBottom - pItem->m_fTop) + b.y, b.z));
+        a = RotateVector(-m_qOrientation, a - Vector(0.0f, -(pItem->m_fBottom - pItem->m_fTop), 0.0f));
+        b = RotateVector(-m_qOrientation, b - Vector(0.0f, -(pItem->m_fBottom - pItem->m_fTop), 0.0f));
         fX = fLineX;
         i++;
     }
@@ -644,32 +644,29 @@ void* StringGob::HitCheck(Vector a, Vector b, Vector* c, CHitInfo* d) { K2_UNUSE
 int StringGob::MoveCaretTo(Vector v)
 {
     Vector vLocal = RotateVector(-m_qOrientation, v - m_vPosition);
-    float fY;
-    float fTop;
-    int i;
-    i = m_displayInfo.nFirstLine - 1;
-    fTop = (m_displayInfo.m_fMaxHeight - m_displayInfo.m_fVisibleHeight) * m_fAlignmentVertical;
-    fY = -(vLocal.y - m_displayInfo.m_fScrollOffset);
-    if (fTop <= fY) {
-        for (i = m_displayInfo.nFirstLine; i < m_displayInfo.nFirstLine + m_displayInfo.nNumLines && i < m_lines.m_count; i++) {
-            fTop += m_lines[i]->m_fBottom;
-            if (!(fTop <= fY))   // a NaN height ends the search too
-                break;
-        }
+    float fY = vLocal.y - m_displayInfo.m_fScrollOffset;
+    float fTop = (m_displayInfo.m_fMaxHeight - m_displayInfo.m_fVisibleHeight) * m_fAlignmentVertical;
+    int i = m_displayInfo.nFirstLine - 1;
+    while (fTop <= -fY && i + 1 < m_displayInfo.nFirstLine + m_displayInfo.nNumLines && i + 1 < m_lines.m_count) {
+        i++;
+        fTop += m_lines[i]->m_fBottom;
     }
+    if (fTop <= -fY)
+        i++;
     if (i < m_displayInfo.nFirstLine)
         i = m_displayInfo.nFirstLine;
     if (i < m_lines.m_count) {
+        float fX = (m_displayInfo.m_fMaxWidth - m_lines[i]->m_fVisibleWidth) * m_fAlignment;
         m_caret.nLine = i;
         m_caret.nColumn = -1;
-        m_pFont->UpdateCaret(&m_caret, m_lines[i]->m_pszText,
-                             vLocal.x - (m_displayInfo.m_fMaxWidth - m_lines[i]->m_fVisibleWidth) * m_fAlignment, false);
+        m_pFont->UpdateCaret(&m_caret, m_lines[i]->m_pszText, vLocal.x - fX, false);
         return 1;
     }
-    if (m_lines.m_count - 1 >= 0) {
-        m_caret.nLine = m_lines.m_count - 1;
+    i = m_lines.m_count - 1;
+    if (i >= 0) {
+        m_caret.nLine = i;
         m_caret.nColumn = -1;
-        m_pFont->UpdateCaret(&m_caret, m_lines[m_lines.m_count - 1]->m_pszText, 1000000.0f, false);
+        m_pFont->UpdateCaret(&m_caret, m_lines[i]->m_pszText, 1000000.0f, false);
         return 0;
     }
     m_caret.nLine = 0;
@@ -804,25 +801,31 @@ bool StringGob::SetCaretLinePos(int nLine)
     if (nLine < 0 || nLine > m_lines.m_count)
         return false;
     if (nLine == m_lines.m_count) {
-        if (nLine > 0) {
-            char* pszText = m_lines[nLine - 1]->m_pszText;
-            int nLength = static_cast<int>(strlen(pszText));
-            if (nLength < 1 || pszText[nLength - 1] != '\n' || m_nMaxLines <= nLine)
-                return false;
+        if (nLine <= 0) {
+            m_caret.nLine = nLine;
+            m_caret.nColumn = 0;
+            m_caret.m_fOffset = 0.0f;
+            return true;
         }
-        m_caret.nLine = nLine;
-        m_caret.nColumn = 0;
-        m_caret.m_fOffset = 0.0f;
-        return true;
+        char* pszText = m_lines[nLine - 1]->m_pszText;
+        int nLength = static_cast<int>(strlen(pszText));
+        if (nLength > 0 && pszText[nLength - 1] == '\n' && m_nMaxLines > nLine) {
+            m_caret.nLine = nLine;
+            m_caret.nColumn = 0;
+            m_caret.m_fOffset = 0.0f;
+            return true;
+        }
+        return false;
     }
-    float fX = 0.0f;
+    float fX;
     if (m_caret.nLine >= 0 && m_caret.nLine < m_lines.m_count)
         fX = (m_displayInfo.m_fMaxWidth - m_lines[m_caret.nLine]->m_fVisibleWidth) * m_fAlignment;
+    else
+        fX = 0.0f;
+    float fNew = (m_displayInfo.m_fMaxWidth - m_lines[nLine]->m_fVisibleWidth) * m_fAlignment;
     m_caret.nLine = nLine;
     m_caret.nColumn = -1;
-    m_pFont->UpdateCaret(&m_caret, m_lines[nLine]->m_pszText,
-                         (fX + m_caret.m_fOffset) - (m_displayInfo.m_fMaxWidth - m_lines[nLine]->m_fVisibleWidth) * m_fAlignment,
-                         false);
+    m_pFont->UpdateCaret(&m_caret, m_lines[nLine]->m_pszText, fX + m_caret.m_fOffset - fNew, false);
     if (m_displayInfo.nFirstLine > nLine) {
         m_displayInfo.nFirstLine = nLine;
     } else {
@@ -856,9 +859,10 @@ bool StringGob::SetCaretColumnPos(int nColumn)
         int nLength = static_cast<int>(strlen(m_lines[m_caret.nLine]->m_pszText));
         if (SetCaretLinePos(GetCaretLinePos() + 1))
             return SetCaretColumnPos(nColumn - nLength);
-        nColumn = nLength;
+        m_caret.nColumn = nLength;
+    } else {
+        m_caret.nColumn = nColumn;
     }
-    m_caret.nColumn = nColumn;
     m_pFont->UpdateCaret(&m_caret, m_lines[m_caret.nLine]->m_pszText, 1000000.0f, true);
     return 1;
 }

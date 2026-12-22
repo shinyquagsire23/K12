@@ -90,13 +90,13 @@ public:
     static const SlotInfo SLOT_INFO[11];
 #endif
 
-    // SlotState::m_bFlags: a slot was picked and LB_ITEMS is up to choose its item.
+    // m_bFlags: a slot was picked and LB_ITEMS is up to choose its item.
     enum {
         SLOTSTATE_SELECTING_ITEM = 0x01,
     };
 
     // The GUI slot index: the SLOT_INFO row (its INV_* control stem), and the index into
-    // m_abtnSlot, m_apSlotLabels, m_abSlotLocked and SlotState::m_aoidEquipped.
+    // m_abtnSlot, m_apSlotLabels, m_abSlotLocked and m_aoidEquipped.
     enum {
         GUI_SLOT_WEAP_L = 0,
         GUI_SLOT_WEAP_R = 1,
@@ -200,22 +200,18 @@ public:
     CSWGuiButton  m_btnCharRight;        // BTN_CHARRIGHT
     CSWGuiLabel   m_lblCantEquip;           // LBL_CANTEQUIP
     // The current-slot state record.
-    struct SlotState {
-        unsigned char m_bFlags;
-        signed char   m_nShownNPC;   // the NPC the panel shows (-1 = the party leader)
-        char          _pad02[2];
-        int           m_nSlotFlag;
-        unsigned long long m_aoidEquipped[9];  // one per GUI slot
-        CSWGuiControl* m_pActiveSlotButton;
-        int           m_nPendingSlot;
-        unsigned int  m_oidPendingItem;
-        unsigned int  m_oidSavedItem;
-        CSWSItem*     m_pSavedItemCopy;
-        unsigned int  m_oidSavedOffHandItem;
-        CSWSItem*     m_pSavedOffHandCopy;
-    };
-    K2_LAYOUT_ASSERT(sizeof(SlotState) == 0x80, "K1 SlotState size drift");
-    SlotState     m_slot;
+    unsigned char m_bFlags;
+    signed char   m_nShownNPC;   // the NPC the panel shows (-1 = the party leader)
+    char          _pad02[2];
+    int           m_nSlotFlag;
+    unsigned long long m_aoidEquipped[9];  // one per GUI slot
+    CSWGuiControl* m_pActiveSlotButton;
+    int           m_nPendingSlot;
+    unsigned int  m_oidPendingItem;
+    unsigned int  m_oidSavedItem;
+    CSWSItem*     m_pSavedItemCopy;
+    unsigned int  m_oidSavedOffHandItem;
+    CSWSItem*     m_pSavedOffHandCopy;
     IosFloatingButtonIcon m_iconChange;  // the 'y' glyph on BTN_CHANGE1
 #else
     // The creature whose equipment the panel shows.
@@ -255,25 +251,21 @@ public:
     CSWGuiButton  m_btnSwapWeapons;           // BTN_SWAPWEAPONS
 
     // The current-slot state record.
-    struct SlotState {
-        unsigned char m_bFlags;
-        char          _pad01[3];
-        int           m_nSlotFlag;   // one INVENTORY_SLOT_* bit (see SLOT_INFO)
-        unsigned long long m_aoidEquipped[11];  // one per GUI slot; OBJECT_INVALID means empty
-        CSWGuiControl* m_pActiveSlotButton;     // the slot button whose description is shown; only handed on
-                                     //        by OnOKPressed/CloseDescription
-        int           m_nPendingSlot;
-        unsigned int  m_oidPendingItem;
-        unsigned int  m_oidSavedItem;      // the object id whose description the panel is showing
-        CSWSItem*     m_pSavedItemCopy;
-        unsigned int  m_oidSavedOffHandItem;
-        CSWSItem*     m_pSavedOffHandCopy;
-        float         m_fSwapWeaponsCooldown;      // the droid-override timer Draw counts down
-        int           m_bNPCOverride;
-        int           m_nOverrideNPC;
-    };
-    K2_LAYOUT_ASSERT(sizeof(SlotState) == 0xa0, "SlotState size drift");
-    SlotState     m_slot;
+    unsigned char m_bFlags;
+    char          _pad01[3];
+    int           m_nSlotFlag;   // one INVENTORY_SLOT_* bit (see SLOT_INFO)
+    unsigned long long m_aoidEquipped[11];  // one per GUI slot; OBJECT_INVALID means empty
+    CSWGuiControl* m_pActiveSlotButton;     // the slot button whose description is shown; only handed on
+                                 //        by OnOKPressed/CloseDescription
+    int           m_nPendingSlot;
+    unsigned int  m_oidPendingItem;
+    unsigned int  m_oidSavedItem;      // the object id whose description the panel is showing
+    CSWSItem*     m_pSavedItemCopy;
+    unsigned int  m_oidSavedOffHandItem;
+    CSWSItem*     m_pSavedOffHandCopy;
+    float         m_fSwapWeaponsCooldown;      // the droid-override timer Draw counts down
+    int           m_bNPCOverride;
+    int           m_nOverrideNPC;
 
     CSWGuiButton  m_btnPrevNPC;       // BTN_PREVNPC
     CSWGuiButton  m_btnNextNPC;       // BTN_NEXTNPC

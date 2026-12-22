@@ -15,11 +15,11 @@ CSWArea::CSWArea()
     m_nAreaFlags = 0;
     m_nWidth = 0;
 
+    m_sunShadows = 0;
+
     m_fogColor.x = 0.0f;
     m_fogColor.y = 0.0f;
     m_fogColor.z = 0.0f;
-
-    m_sunShadows = 0;
 
     m_moonAmbientColor = 0;
     m_moonDiffuseColor = 0;
@@ -58,103 +58,85 @@ CSWArea::CSWArea()
     m_cameraStyle = 0;
 }
 
-// Bounding-box guards for the segment intersection. InRange rejects a NaN coordinate or bound;
-// OutOf / OutOfS (the same test, comparisons in the other order) reject a NaN coordinate and
-// pass a NaN bound.
-#define InRange(v, lo, hi) ((hi) >= (lo) && (v) >= (lo) && (v) <= (hi))
-#define OutOf(v, lo, hi) ((hi) >= (lo) && !((v) >= (lo) && (v) <= (hi)))
-#define OutOfS(v, lo, hi) ((hi) >= (lo) && !((v) <= (hi) && (v) >= (lo)))
-
 // Intersects two 2D segments, handling the axis-aligned degeneracies separately, and reports
 // whether the intersection lies inside both segments. The outputs receive its x and y.
-int CSWArea::IntersectLineSegments(float ax, float ay, float bx, float by,
-                                   float cx, float cy, float dx, float dy,
-                                   float* pOutT1, float* pOutT2)
+int CSWArea::IntersectLineSegments(float fX1, float fY1, float fX2, float fY2,
+                                   float fX3, float fY3, float fX4, float fY4,
+                                   float* pfX, float* pfY)
 {
-    float d1x;
-    float d1y;
-    float d2x;
-    float d2y;
-    d1x = bx - ax;
-    d2x = dx - cx;
-    d1y = by - ay;
-    d2y = dy - cy;
-
+    float d1x = fX2 - fX1;
+    float d2x = fX4 - fX3;
+    float d1y = fY2 - fY1;
+    float d2y = fY4 - fY3;
     if ((d1x * d2x + d1y * d2y) / sqrtf(d1x * d1x + d1y * d1y) /
             sqrtf(d2x * d2x + d2y * d2y) == 1.0f)
         return 0;
 
-    if (ax == bx) {
-        float m2 = d2y / d2x;
-        float b2 = cy - m2 * cx;
-        *pOutT1 = ax;
-        *pOutT2 = m2 * ax + b2;
-
-        bool bOut = !InRange(*pOutT2, cy, dy);
-        if (!InRange(*pOutT2, dy, cy) && bOut)
+    int bHit = 0;
+    if (fX1 == fX2) {
+        float fSlope2 = d2y / d2x;
+        float fIntercept2 = fY3 - fSlope2 * fX3;
+        *pfX = fX1;
+        *pfY = fSlope2 * fX1 + fIntercept2;
+        if (fY4 >= fY3 && *pfY >= fY3 && *pfY <= fY4)
+            bHit = 1;
+        if (fY3 >= fY4 && *pfY >= fY4 && *pfY <= fY3)
+            bHit = 1;
+        if (bHit == 1) {
+            if (fX4 >= fX3 && !(*pfX >= fX3 && *pfX <= fX4))
+                bHit = 0;
+            if (fX3 >= fX4 && !(*pfX <= fX3 && *pfX >= fX4))
+                bHit = 0;
+            if (bHit <= 0)
+                return 0;
+            if (fY2 >= fY1 && !(*pfY >= fY1 && *pfY <= fY2))
+                bHit = 0;
+            if (fY1 >= fY2 && !(*pfY >= fY2 && *pfY <= fY1))
+                bHit = 0;
+        }
+    } else if (fX3 == fX4) {
+        float fSlope1 = d1y / d1x;
+        *pfX = fX3;
+        *pfY = fSlope1 * fX3 + (fY1 - fSlope1 * fX1);
+        if (fY2 >= fY1 && *pfY >= fY1 && *pfY <= fY2)
+            bHit = 1;
+        if (fY1 >= fY2 && *pfY >= fY2 && *pfY <= fY1)
+            bHit = 1;
+        if (bHit == 1) {
+            if (fX2 >= fX1 && !(*pfX >= fX1 && *pfX <= fX2))
+                bHit = 0;
+            if (fX1 >= fX2 && !(*pfX <= fX1 && *pfX >= fX2))
+                bHit = 0;
+            if (bHit <= 0)
+                return 0;
+            if (fY4 >= fY3 && !(*pfY >= fY3 && *pfY <= fY4))
+                bHit = 0;
+            if (fY3 >= fY4 && !(*pfY >= fY4 && *pfY <= fY3))
+                bHit = 0;
+        }
+    } else {
+        float fSlope1 = d1y / d1x;
+        float fSlope2 = d2y / d2x;
+        if (fSlope2 - fSlope1 == 0.0f)
             return 0;
-        int bResult = 1;
-        if (OutOf(*pOutT1, cx, dx))
-            bResult = 0;
-        if (OutOfS(*pOutT1, dx, cx))
-            bResult = 0;
-        if (!bResult)
-            return 0;
-        if (OutOf(*pOutT2, ay, by))
-            bResult = 0;
-        if (OutOf(*pOutT2, by, ay))
-            bResult = 0;
-        return bResult;
+        float fInv = 1.0f / (fSlope1 - fSlope2);
+        float fIntercept2 = fY3 - fSlope2 * fX3;
+        float fIntercept1 = fY1 - fSlope1 * fX1;
+        *pfX = fInv * (fIntercept2 - fIntercept1);
+        *pfY = fIntercept2 + fSlope2 * *pfX;
+        if (fX4 >= fX3 && *pfX >= fX3 && *pfX <= fX4)
+            bHit = 1;
+        if (fX3 >= fX4 && *pfX >= fX4 && *pfX <= fX3)
+            bHit = 1;
+        if (bHit == 1) {
+            if (fX2 >= fX1 && !(*pfX >= fX1 && *pfX <= fX2))
+                bHit = 0;
+            if (fX1 >= fX2 && !(*pfX >= fX2 && *pfX <= fX1))
+                bHit = 0;
+        }
     }
-
-    float m1 = d1y / d1x;
-    if (cx == dx) {
-        *pOutT1 = cx;
-        *pOutT2 = m1 * cx + (ay - m1 * ax);
-
-        bool bOut = !InRange(*pOutT2, ay, by);
-        if (!InRange(*pOutT2, by, ay) && bOut)
-            return 0;
-        int bResult = 1;
-        if (OutOf(*pOutT1, ax, bx))
-            bResult = 0;
-        if (OutOfS(*pOutT1, bx, ax))
-            bResult = 0;
-        if (!bResult)
-            return 0;
-        if (OutOf(*pOutT2, cy, dy))
-            bResult = 0;
-        if (OutOf(*pOutT2, dy, cy))
-            bResult = 0;
-        return bResult;
-    }
-
-    float m2 = d2y / d2x;
-    if (!(m2 - m1 != 0.0f))
-        return 0;
-
-    float fInv = 1.0f / (m1 - m2);
-    float b1 = ay - m1 * ax;
-    float b2 = cy - m2 * cx;
-    *pOutT1 = fInv * (b2 - b1);
-    *pOutT2 = b2 + m2 * *pOutT1;
-
-    bool bIn = false;
-    if (InRange(*pOutT1, cx, dx))
-        bIn = true;
-    if (!InRange(*pOutT1, dx, cx) && !bIn)
-        return 0;
-    int bResult = 1;
-    if (OutOf(*pOutT1, ax, bx))
-        bResult = 0;
-    if (OutOf(*pOutT1, bx, ax))
-        bResult = 0;
-    return bResult;
+    return bHit;
 }
-
-#undef InRange
-#undef OutOf
-#undef OutOfS
 
 int CSWArea::GetIsNight()
 {
@@ -222,9 +204,7 @@ int CSWArea::AddStaticObject(unsigned long long objectId, const Vector& vMin, co
         v.x = pVertices[i].x * vMin.y + pVertices[i].y * vMin.x;
         v.y = vMin.y * pVertices[i].y - pVertices[i].x * vMin.x;
         v.z = pVertices[i].z;
-        v.x = v.x + vMax.x;
-        v.y = v.y + vMax.y;
-        v.z = v.z + vMax.z;
+        m_pStaticVertices[nFirstVertex + i] += vMax;
     }
 
     for (i = 0; i < 3 * nTriangleCount; i++)
@@ -273,20 +253,23 @@ int CSWArea::AddStaticBoundingBox(unsigned long long objectId, const Vector& vMi
 // Removes the box with this id; returns 1 when it was found, 0 otherwise.
 int CSWArea::RemoveStaticBoundingBox(unsigned long long objectId)
 {
-    int j;
-    int i = 0;
-    while (i < m_nStaticBBoxCount && m_pStaticBBoxIds[i] != objectId)
-        i++;
-
-    if (i >= m_nStaticBBoxCount)
+    int i;
+    int nIndex = -1;
+    for (i = 0; i < m_nStaticBBoxCount; i++) {
+        if (m_pStaticBBoxIds[i] == objectId) {
+            nIndex = i;
+            break;
+        }
+    }
+    if (nIndex < 0 || nIndex >= m_nStaticBBoxCount)
         return 0;
 
-    m_nStaticBBoxCount = m_nStaticBBoxCount - 1;
+    m_nStaticBBoxCount--;
 
-    for (j = i; j < m_nStaticBBoxCount; j++) {
-        m_pStaticBBoxIds[j] = m_pStaticBBoxIds[j + 1];
-        m_pStaticBBoxes[j * 2] = m_pStaticBBoxes[(j + 1) * 2];
-        m_pStaticBBoxes[j * 2 + 1] = m_pStaticBBoxes[(j + 1) * 2 + 1];
+    for (i = nIndex; i < m_nStaticBBoxCount; i++) {
+        m_pStaticBBoxIds[i] = m_pStaticBBoxIds[i + 1];
+        m_pStaticBBoxes[i * 2] = m_pStaticBBoxes[i * 2 + 2];
+        m_pStaticBBoxes[i * 2 + 1] = m_pStaticBBoxes[i * 2 + 3];
     }
 
     return 1;

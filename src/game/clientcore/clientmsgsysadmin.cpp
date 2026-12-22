@@ -60,9 +60,14 @@ int CClientMsgSysAdmin::GetTokenPair(unsigned char* pMessage, unsigned int nSize
     }
 
     if (nDelim != '.') {
+        if (nEnd1 > 0) {
+            sToken2 = "";
+            sToken3 = "";
+            return 1;
+        }
         sToken2 = "";
         sToken3 = "";
-        return nEnd1 != 0;
+        return 0;
     }
 
     unsigned int nStart2 = nEnd1 + 1;
@@ -85,21 +90,22 @@ int CClientMsgSysAdmin::GetTokenPair(unsigned char* pMessage, unsigned int nSize
         sToken2 = sTemp;
     }
 
-    if (nDelim != ' ') {
-        sToken3 = "";
-        return nEnd2 > nStart2 ? 2 : 0;
-    }
-
-    unsigned int nStart3 = nEnd2 + 1;
-    if (nStart3 >= nSize) {
+    if (nDelim == ' ') {
+        unsigned int nStart3 = nEnd2 + 1;
+        if (nStart3 < nSize) {
+            sToken3 = CExoString(reinterpret_cast<char*>(pMessage + nStart3), nSize - nStart3);
+            return 3;
+        }
+    } else {
+        if (nEnd2 > nStart2) {
+            sToken3 = "";
+            return 2;
+        }
         sToken3 = "";
         return 0;
     }
-    {
-        CExoString sTemp(reinterpret_cast<char*>(pMessage + nStart3), nSize - nStart3);
-        sToken3 = sTemp;
-    }
-    return 3;
+    sToken3 = "";
+    return 0;
 }
 
 // Prefixes the message with an 's' byte and ships it to the server. The buffer holds the payload

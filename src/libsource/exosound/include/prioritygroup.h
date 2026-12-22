@@ -6,6 +6,12 @@ class CPriorityGroup {
 public:
     CPriorityGroup();
     ~CPriorityGroup();
+    // The volume falls off from fMax out to fMin (the 2DA names the columns for the volume).
+    void SetVolumeDistances(float fMin, float fMax)
+    {
+        m_fMinDistance = fMax;
+        m_fMaxDistance = fMin;
+    }
 
     int           m_nInterrupt;
     unsigned char m_nMaxPlaying;

@@ -59,6 +59,7 @@ public:
     CExoSoundInternal();
     ~CExoSoundInternal();
 
+    unsigned char GetNumPriorityGroups() { return m_maxGroup; }
     void SetEnvironment(unsigned char env);
 #if KOTOR1  // K1 has no out-of-line GetPriorityGroup and no range fallback
     CPriorityGroup* GetPriorityGroup(unsigned char group) { return &m_paGroups[group]; }
@@ -85,7 +86,9 @@ public:
     int  GetPauseable(CExoSoundSourceInternal* pSource);
 
     int  GetClosestRecentSound(const Vector& vSourcePos, Vector& vClosestPos,
-                               unsigned int& nTime, float& fFactor);
+                               uint32_l_t& nTime, float& fFactor);
+
+    Vector GetListenerOrientation() { return m_vListenerOrientation; }
 
     void LoadPriorityGroups();
     void ShutDown();
@@ -111,7 +114,7 @@ public:
     void SetSoundEffectVolume(float fVolume, int a);
     void SetDialogVolume(float fVolume, int a);
     void ApplyNewVolume(int a);
-    int  Test2D3DBias();
+    void Test2D3DBias();
     void SetRollOffFactor(float f);
     void Render();
     void OcclusionRender(unsigned int nMaxTime);

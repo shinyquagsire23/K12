@@ -100,12 +100,12 @@ CSWGuiMainMenu::CSWGuiMainMenu(CSWGuiManager* pGuiManager)
 
     m_btnWarp.m_tail.bVisible = 0;
     m_lblNewContent.m_tail.bVisible = 0;
+    m_lbModules.m_tail.bVisible = 0;
 #ifdef K2_UI_TOUCH
     m_bShowExit = 0;
 #else
     m_bShowExit = 1;   // pc / xbox: BTN_EXIT is Quit, always shown
 #endif
-    m_lbModules.m_tail.bVisible = 0;
 
     m_btnContinue.AddEvent(INPUTEVENT_GUI_A, this, static_cast<CSWGuiEventHandler>(&CSWGuiMainMenu::OnContinueButton));
     m_btnContinue.AddEvent(INPUTEVENT_GUI_START, this, static_cast<CSWGuiEventHandler>(&CSWGuiMainMenu::OnContinueButton));
@@ -172,14 +172,11 @@ CSWGuiMainMenu::CSWGuiMainMenu(CSWGuiManager* pGuiManager)
     m_btnWarp.AddEvent(SWGUIEVENT_UNFOCUS, this, static_cast<CSWGuiEventHandler>(&CSWGuiMainMenu::OnExitButton));
     m_btnExit.AddEvent(SWGUIEVENT_UNFOCUS, this, static_cast<CSWGuiEventHandler>(&CSWGuiMainMenu::OnExitButton));
 
-    CAurScene* pScene;
-    CAurCamera* pCamera;
+    CAurCamera* pCamera = m_3DView.m_scene.m_pCamera;
+    CAurScene* pScene = m_3DView.m_scene.m_pScene;
     if (g_bDo3DGUIs)
     {
-        pScene = m_3DView.m_scene.m_pScene;
-        pCamera = m_3DView.m_scene.m_pCamera;
-
-        pScene->SpawnRoom(const_cast<char*>("gui3D_room"), Vector(0, 0, 0), Quaternion(0.0f, 0.0f, 0.0f, 1.0f));
+        pScene->SpawnRoom(const_cast<char*>("gui3D_room"), Vector(), Quaternion(0.0f, 0.0f, 0.0f, 1.0f));
 
         CAurObject* pModel = m_3DView.m_scene.AddModel(CExoString("mainmenu"), -1);
         if (pModel)
@@ -517,7 +514,7 @@ void CSWGuiMainMenu::OnBackPressed(CSWGuiControl* pControl)
 }
 
 #if KOTOR1
-extern bool g_bIsInBackground;
+extern volatile bool g_bIsInBackground;
 void UpdateScreen(float fDelta, int a, int b);
 // K1: no Google Play gate; the game is flagged as backgrounded and one frame is drawn
 // before the UI thread waits on the Java side.
@@ -1484,10 +1481,10 @@ void CSWGuiMainMenu::LoadFromLayout(CSWGuiManager* pGuiManager)
     InitControl(m_lblLogos[0], CExoString("LBL_GAMELOGO"), 1, 1, 0, 0, 0);
     InitControl(m_lblLogos[1], CExoString("LBL_MENUBG"), 1, 1, 0, 0, 0);
 
+    float fScale = g_SDL_mode.h / 768.0f;
     CSWGuiExtent extent;
     extent.w = g_SDL_mode.w;
     extent.h = g_SDL_mode.h;
-    float fScale = extent.h / 768.0f;
     SetExtent(extent);
 
     m_btnBlack.SetExtent(extent);
@@ -1784,12 +1781,13 @@ void CSWGuiMainMenu::OnPanelAdded()
 
     if (nRequired > nFreeKB)
     {
+        float fNeeded = static_cast<float>(static_cast<int>(nRequired - nFreeKB) << 14) * 1e-6f;
         CClientExoApp* pApp = g_pAppManager->m_pClientExoApp;
         CSWGuiMessageBox* pBox = pApp->GetInGameGui()->m_pSoloModeQueryBox;
 
         CExoString sMessage;
         CExoString sText;
-        sText.Format(const_cast<char*>("%2.3f"), static_cast<double>(static_cast<float>(static_cast<int>(nRequired - nFreeKB) << 14) * 1e-6f));
+        sText.Format(const_cast<char*>("%2.3f"), static_cast<double>(fNeeded));
         g_pTlkTable->SetCustomToken(0, sText);
         sMessage = g_pTlkTable->GetSimpleString(STRREF_NOT_ENOUGH_SPACE_TO_SAVE);
         g_pTlkTable->ParseStr(sMessage);
@@ -2052,8 +2050,14 @@ void CSWGuiMainMenu::PopulateModules()
     int nIdxB = 0;
     int nIdxA = 0;
     CSWGuiButton* pTemplate = static_cast<CSWGuiButton*>(m_lbModules.m_pProtoItem);
-    while (nIdxA < nCountA || nIdxB < nCountB)
+    for (;;)
     {
+        if (nIdxB >= nCountB && nIdxA >= nCountA)
+        {
+            m_lbModules.AddControls(aControls, 1, 0, 0);
+            break;
+        }
+
         if (nIdxB < nCountB)
         {
             sA = aModsB.m_pArray[nIdxB];
@@ -2068,8 +2072,11 @@ void CSWGuiMainMenu::PopulateModules()
             sA = CExoString("zzzzzzzz.zzz");
         }
 
-        bool bAdvance;
-        if (!(nIdxA >= nCountA))
+        if (nIdxA >= nCountA)
+        {
+            sB = CExoString("zzzzzzzz.zzz");
+        }
+        else
         {
             sB = aModsA.m_pArray[nIdxA];
             if (sB.Find(CExoString("_s.rim"), 0) != -1)
@@ -2078,24 +2085,21 @@ void CSWGuiMainMenu::PopulateModules()
                 continue;
             }
         }
-        else
-        {
-            sB = CExoString("zzzzzzzz.zzz");
-        }
 
         sA = sA.SubString(0, sA.GetLength() - 4);
         sB = sB.SubString(0, sB.GetLength() - 4);
 
-        bAdvance = true;
         if (sA.LowerCase() <= sB.LowerCase())
         {
             sName = sA;
             nIdxB++;
-            bAdvance = (sA == sB);
+            if (sA == sB)
+                nIdxA++;
         }
         else
         {
             sName = sB;
+            nIdxA++;
         }
 
         CSWGuiText* pText;
@@ -2112,11 +2116,7 @@ void CSWGuiMainMenu::PopulateModules()
 
         aControls.Add(pButton);
         m_aModuleNames.Add(sName);
-
-        nIdxA += bAdvance;
     }
-
-    m_lbModules.AddControls(aControls, 1, 0, 0);
 }
 
 void CSWGuiMainMenu::OnModulePicked(CSWGuiControl* pControl)

@@ -55,5 +55,7 @@ public:
     float ComputeHeight(Vector point, int flags);
 
     CSWRoomSurfaceMesh* m_pSurfaceMesh;
-    char                _pad48[0x54 - 0x48];
+    int                 m_nUnk0x48;
+    int                 m_nUnk0x4C;
+    int                 m_nUnk0x50;
 };

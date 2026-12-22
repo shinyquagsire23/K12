@@ -84,31 +84,30 @@ CSWCCreatureStats::CSWCCreatureStats(CSWCCreature* pCreature)
 {
     m_name = "";
     m_sLastName = "";
+    m_nRace = CSWRace::CRACE_HUMAN;
     m_nStartingPackage = 0;
     m_nAge = 0;
-    m_nRace = CSWRace::CRACE_HUMAN;
     m_raceString = "";
     m_nSubraceIndex = 0;
     m_conversation = const_cast<char*>("");
-
     m_nGender = 0;
     m_nNumClasses = 1;
+    m_classes[0].m_nClass = CSWClass::CCLASS_SOLDIER;
     m_classes[0].m_nLevel = 1;
     m_classes[1].m_nClass = CLASS_TYPE_INVALID;
     m_classes[1].m_nLevel = 0;
-
     m_nSTR = 8;
     m_nDEX = 8;
-    m_nCON = 8;
     m_nINT = 8;
     m_nWIS = 8;
     m_nCHA = 8;
+    m_nCON = 8;
     m_nSTRBase = 0;
     m_nDEXBase = 0;
-    m_nCONBase = 0;
     m_nINTBase = 0;
     m_nWISBase = 0;
     m_nCHABase = 0;
+    m_nCONBase = 0;
     m_nDEXArmorAdjust = 0;
     m_abScoreBonuses[0] = 0;
     m_abScoreBonuses[1] = 0;
@@ -116,50 +115,44 @@ CSWCCreatureStats::CSWCCreatureStats(CSWCCreature* pCreature)
     m_abScoreBonuses[3] = 0;
     m_abScoreBonuses[4] = 0;
     m_abScoreBonuses[5] = 0;
+    m_nArmorClass = 0;
     m_nHitPointsBase = 0;
     m_nHitPointBonus = 0;
-    m_nCurrentHitPoints = 0;
     m_nMaxHitPoints = 0;
-    m_nArmorClass = 0;
+    m_nCurrentHitPoints = 0;
     m_nArmorClassSent = 0;
-
     m_fChallengeRatingOverride = 6.0f;
     m_nExperience = 0;
     m_nFortSavingThrow = 0;
     m_nWillSavingThrow = 0;
     m_nReflexSavingThrow = 0;
-    m_bUseMonkAttackTables = 0;
     m_alignmentGoodEvil = 50;
 #if !KOTOR1
     m_baseCNPCAlignment = -1;
 #endif
+    m_bUseMonkAttackTables = 0;
     m_nBaseAttackBonus = 0;
-
     m_nAppearanceType = m_nRace;
-    m_classes[0].m_nClass = CSWClass::CCLASS_SOLDIER;
-
     CSWRules* pRules = g_pRules;
     m_pSkillRanks = new unsigned char[pRules->m_nNumSkills];
     m_pSkillRanksBase = new unsigned char[pRules->m_nNumSkills];
     memset(m_pSkillRanks, 0, pRules->m_nNumSkills);  // idiom-exempt: dynamic byte count == the new[] alloc above, not a struct copy
     memset(m_pSkillRanksBase, 0, pRules->m_nNumSkills);  // idiom-exempt: dynamic byte count == the new[] alloc above, not a struct copy
-
     m_pCombatInformation = new CCombatInformation();
     m_bCombatInformationSet = 0;
-
-    m_bTail = 0;
-    m_bWings = 0;
+    m_portraitId = CSWPortrait::PORTRAIT_ID_NONE;
+    m_nMaxForcePoints = 0;
+    m_nForcePoints = 0;
+    m_nCurrentForcePoints = 0;
+    m_nTemporaryForcePoints = 0;
     m_nColorSkin = 0;
     m_nColorHair = 0;
     m_nColorTattoo1 = 0;
     m_nColorTattoo2 = 0;
     m_nPhenotype = 0;
     m_nAppearanceHead = 0;
-    m_portraitId = CSWPortrait::PORTRAIT_ID_NONE;
-    m_nMaxForcePoints = 0;
-    m_nForcePoints = 0;
-    m_nCurrentForcePoints = 0;
-    m_nTemporaryForcePoints = 0;
+    m_bTail = 0;
+    m_bWings = 0;
     m_bDuplicatingHead = 0xff;
     m_nUseBackupHead = 0;
 #if !KOTOR1
@@ -230,18 +223,26 @@ short CSWCCreatureStats::GetArmorClass(int nType)
 #else
 short CSWCCreatureStats::GetArmorClass(int nType)
 {
-    signed char nBonus = 0;
+    short nBonus = 0;
     if (nType == 1 && HasSpell(0, FORCE_POWER_BATTLE_PRECOGNITION)) {
         CSWSCreature* pServer = m_pCreature->GetServerCreature();
         if (pServer != 0) {
             CSWItem* pItem = pServer->m_pInventory->GetItemInSlot(CSWInventory::SLOT_BODY);
-            CSWBaseItem* pBase = (pItem != 0) ? pItem->GetBaseItem() : 0;
-            if (pItem == 0 || (pBase != 0 && pBase->m_nBaseAC == 0)) {
-                nBonus = (GetWISMod() < 1) ? 0 : GetWISMod();
+            if (pItem == 0) {
+                if (GetWISMod() > 0) {
+                    nBonus = GetWISMod();
+                }
+            } else {
+                CSWBaseItem* pBase = pItem->GetBaseItem();
+                if (pBase != 0 && pBase->m_nBaseAC == 0) {
+                    if (GetWISMod() > 0) {
+                        nBonus = GetWISMod();
+                    }
+                }
             }
         }
     }
-    return m_nArmorClass + static_cast<unsigned char>(nBonus);
+    return m_nArmorClass + nBonus;
 }
 #endif
 
@@ -479,8 +480,10 @@ void CSWCCreatureStats::PayoutPowerAchievements()
     for (nList = 0; nList < 2; nList++) {
         int bAllKnown = 1;
         const int* pPowers = apPowers[nList];
-        for (i = 0; pPowers[i] != -1; i++) {
-            unsigned int nPower = static_cast<unsigned int>(pPowers[i]);
+        i = 0;
+        int nRaw;
+        while ((nRaw = pPowers[i++]) != -1) {
+            unsigned int nPower = static_cast<unsigned int>(nRaw);
             if (!m_classes[0].m_spellLevels[0].ContainsFast(nPower) &&
                 !m_classes[1].m_spellLevels[0].ContainsFast(nPower)) {
                 bAllKnown = 0;
@@ -685,11 +688,10 @@ CResRef CSWCCreatureStats::GetPortrait(int nType)
 
 unsigned char CSWCCreatureStats::GetBaseAttackBonus()
 {
-    unsigned char i;
     if (m_bCombatInformationSet == 1)
         return m_nBaseAttackBonus;
     int nBonus = 0;
-    for (i = 0; i < m_nNumClasses; i++) {
+    for (int i = 0; i < m_nNumClasses; i++) {
         unsigned char nLevel = GetClassLevel(i);
         CSWClass* pClass = g_pRules->GetClass(GetClass(i));
         if (pClass)
@@ -755,9 +757,17 @@ CExoString CSWCCreatureStats::GetCriticalHitInfo(int bOffHand)
     CExoString s("");
     STR_RES strRes;
     if (m_pCombatInformation) {
-        unsigned char nRange = m_pCombatInformation->m_nCritRangeOffHand;
-        unsigned char nMultiplier = m_pCombatInformation->m_nCritMultiplierOffHand;
-        if (bOffHand == 0) {
+#if KOTOR1
+        unsigned char nRange;
+        unsigned char nMultiplier;
+#else
+        int nRange;
+        int nMultiplier;
+#endif
+        if (bOffHand) {
+            nRange = m_pCombatInformation->m_nCritRangeOffHand;
+            nMultiplier = m_pCombatInformation->m_nCritMultiplierOffHand;
+        } else {
             nRange = m_pCombatInformation->m_nCritRangeOnHand;
             nMultiplier = m_pCombatInformation->m_nCritMultiplierOnHand;
         }
@@ -829,9 +839,10 @@ CSWCCreatureStats_ClassInfo::CSWCCreatureStats_ClassInfo()
     __builtin_memset(m_memorizedSpells, 0, sizeof(m_memorizedSpells));
     m_nClass = 0;
     m_nLevel = 0;
-    m_nReserved2 = 0xFFFF;
-    m_nSpellsPerDayLeft = 0;
     m_nReserved1 = 0;
+    m_nDomain1 = 0xFF;
+    m_nDomain2 = 0xFF;
+    m_nSpellsPerDayLeft = 0;
 }
 
 unsigned char CSWCCreatureStats_ClassInfo::GetSpellsPerDayLeft(unsigned char nSpellLevel)
@@ -997,61 +1008,58 @@ CExoString CSWCCreatureStats::GetGeneralDamageBonusString(CSWCCreature* pCreatur
     CSWBaseItem* pBase;
     int nModifier;
 
-    if (pCreature == 0)
-        return strReturn;
     pInfo = m_pCombatInformation;
-    if (pInfo == 0)
-        return strReturn;
+    if (pCreature != 0 && pInfo != 0) {
 
-    nNumDice = pInfo->m_nDefaultDamageDiceCount;
-    nDie = pInfo->m_nDefaultDamageDie;
-    nOverrideNumDice = pInfo->m_nOverrideNumDice;
+        nNumDice = pInfo->m_nDefaultDamageDiceCount;
+        nDie = pInfo->m_nDefaultDamageDie;
+        nOverrideNumDice = pInfo->m_nOverrideNumDice;
 
-    if (nHand == 0) {
-        if (!nOverrideNumDice) {
-            pApp = g_pAppManager->m_pClientExoApp;
-            id = pCreature->GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON);
-            pItem = pApp->GetItemByGameObjectID(id);
-            if (pItem) {
-                pBase = g_pRules->GetBaseItem(pItem->m_baseItem);
-                if (pBase) {
-                    nNumDice = pBase->m_nDieToRoll;
-                    nDie = pBase->m_nNumDice;
+        if (nHand == 0) {
+            if (!nOverrideNumDice) {
+                pApp = g_pAppManager->m_pClientExoApp;
+                id = pCreature->GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON);
+                pItem = pApp->GetItemByGameObjectID(id);
+                if (pItem) {
+                    pBase = g_pRules->GetBaseItem(pItem->m_baseItem);
+                    if (pBase) {
+                        nNumDice = pBase->m_nDieToRoll;
+                        nDie = pBase->m_nNumDice;
+                    }
                 }
+            } else {
+                nDie = pInfo->m_nOverrideDie;
+                nNumDice = nOverrideNumDice;
             }
+            cBonus = m_pCombatInformation->m_nStrDamageModOnHand;
         } else {
-            nDie = pInfo->m_nOverrideDie;
-            nNumDice = nOverrideNumDice;
-        }
-        cBonus = m_pCombatInformation->m_nStrDamageModOnHand;
-    } else {
-        if (nOverrideNumDice == 0) {
-            pApp = g_pAppManager->m_pClientExoApp;
-            id = pCreature->GetEquippedItemID(MSG_SLOT_LEFT_WEAPON);
-            pItem = pApp->GetItemByGameObjectID(id);
-            if (pItem) {
-                pBase = g_pRules->GetBaseItem(pItem->m_baseItem);
-                if (pBase) {
-                    nNumDice = pBase->m_nDieToRoll;
-                    nDie = pBase->m_nNumDice;
+            if (nOverrideNumDice == 0) {
+                pApp = g_pAppManager->m_pClientExoApp;
+                id = pCreature->GetEquippedItemID(MSG_SLOT_LEFT_WEAPON);
+                pItem = pApp->GetItemByGameObjectID(id);
+                if (pItem) {
+                    pBase = g_pRules->GetBaseItem(pItem->m_baseItem);
+                    if (pBase) {
+                        nNumDice = pBase->m_nDieToRoll;
+                        nDie = pBase->m_nNumDice;
+                    }
                 }
+            } else {
+                nDie = pInfo->m_nOverrideDie;
+                nNumDice = nOverrideNumDice;
             }
-        } else {
-            nDie = pInfo->m_nOverrideDie;
-            nNumDice = nOverrideNumDice;
+            cBonus = m_pCombatInformation->m_nStrDamageModOffHand;
         }
-        cBonus = m_pCombatInformation->m_nStrDamageModOffHand;
+
+        nModifier = GetCombatModeDamageModifier(pCreature) + cBonus;
+
+        strReturn = CExoString(nDie) + "-" + CExoString(nDie * nNumDice);
+
+        if (nModifier > 0)
+            strReturn = strReturn + " + " + CExoString(nModifier);
+        else if (nModifier < 0)
+            strReturn = strReturn + " - " + CExoString(-nModifier);
     }
-
-    nModifier = GetCombatModeDamageModifier(pCreature) + cBonus;
-
-    strReturn = CExoString(nDie) + "-" + CExoString(nDie * nNumDice);
-
-    if (nModifier > 0)
-        strReturn = strReturn + " + " + CExoString(nModifier);
-    else if (nModifier < 0)
-        strReturn = strReturn + " - " + CExoString(-nModifier);
-
     return strReturn;
 }
 
@@ -1628,7 +1636,7 @@ void CSWCLevelUpStats::AddSkillPointsPerLevel()
                 nPoints = 1;
             m_nSkillPointsRemaining = static_cast<unsigned short>(nPoints * 4);
         } else {
-            int nPoints = (pClass->m_nSkillPointsBase + GetBaseINTMod()) / 2;
+            int nPoints = (GetBaseINTMod() + pClass->m_nSkillPointsBase) / 2;
             if (nPoints < 1)
                 nPoints = 1;
             m_nSkillPointsRemaining = static_cast<unsigned short>(m_nSkillPointsRemaining + nPoints);
@@ -1802,6 +1810,10 @@ unsigned char CSWCLevelUpStats::ComputeNumberKnownSpellsLeft()
     return nResult;
 }
 
+static inline unsigned char GetUserType(CSWSpell* pSpell)
+{
+    return pSpell->m_nUserType;
+}
 int CSWCLevelUpStats::CanChooseSpell(unsigned int nSpell, unsigned char nLeft, CExoArrayList<uint32_l_t>* pChosen)
 {
     unsigned short i;
@@ -1812,19 +1824,13 @@ int CSWCLevelUpStats::CanChooseSpell(unsigned int nSpell, unsigned char nLeft, C
     CSWSpell* pSpell = g_pRules->GetSpell(nSpell);
     if (pSpell == 0)
         return false;
-    if (pSpell->m_nUserType != 1 && pSpell->m_nUserType != 5)
+    if (GetUserType(pSpell) != 1 && GetUserType(pSpell) != 5)
         return false;
     if (!nLeft)
         return false;
-    if (nLastPos < 2) {
-        CExoArrayList<uint32_l_t>& known = m_classes[nLastPos].m_spellLevels[0];
-        for (i = 0; i < static_cast<unsigned short>(known.m_count); i++) {
-            unsigned char j = static_cast<unsigned char>(i);
-            int nKnown = j < known.m_count ? known.m_pArray[j] : -1;
-            if (static_cast<unsigned int>(nKnown) == nSpell)
-                return false;
-        }
-    }
+    for (i = 0; i < GetNumberKnownSpells(nLastPos, 0); i++)
+        if (nSpell == static_cast<unsigned int>(GetKnownSpell(nLastPos, 0, static_cast<unsigned char>(i))))
+            return false;
     for (i = 0; i < pChosen->m_count; i++)
         if (static_cast<unsigned int>(pChosen->m_pArray[i]) == nSpell)
             return false;
@@ -1836,7 +1842,7 @@ int CSWCLevelUpStats::CanChooseSpell(unsigned int nSpell, unsigned char nLeft, C
     CSWSpell* pSpell = g_pRules->GetSpell(nSpell);
     if (pSpell == 0)
         return false;
-    if ((pSpell->m_nUserType != 5 && pSpell->m_nUserType != 1))
+    if ((GetUserType(pSpell) != 5 && GetUserType(pSpell) != 1))
         return false;
 
     unsigned char nSpellLevel = pSpell->GetSpellLevel(GetClass(static_cast<unsigned char>(nClassPos)));
@@ -2160,36 +2166,24 @@ unsigned char CSWCLevelUpStats::AddDefaultPackageSpells(CExoArrayList<uint32_l_t
     return nLeft;
 }
 
-// EFFECTIVE: the image bounds the level with `cmp #51; bhs`, ours `cmp #50; bhi`; `< 51` gives the same bytes,
-// the early-return arm order and an early class pointer trade lanes.
 void CSWCLevelUpStats::CalcNumberFeats(unsigned char& nNormal, unsigned char& nBonus)
 {
-    CSWRules* pRules = g_pRules;
-    unsigned char nClassPos = static_cast<unsigned char>(m_nNumClasses - 1);
-    unsigned char nLevel;
-    CSWClass* pClass;
-    if (nClassPos > 1) {
 #ifdef K2_FIX_ENGINE_BUGS
+    if (static_cast<unsigned char>(m_nNumClasses - 1) > 1) {
         nNormal = 0;
         nBonus = 0;
         return;
-#else
-        nLevel = 0;
-        pClass = &pRules->m_paClasses[CLASS_TYPE_INVALID];
-#endif
-    } else {
-        CSWCCreatureStats_ClassInfo* pInfo = &m_classes[nClassPos];
-        nLevel = pInfo->m_nLevel;
-        if (nLevel <= static_cast<int>(sizeof(CSWClass::m_aNormalFeatGain))) {
-            pClass = &pRules->m_paClasses[pInfo->m_nClass];
-        } else {
-            nNormal = 0;
-            nBonus = 0;
-            return;
-        }
     }
-    nNormal = *(pClass->m_aNormalFeatGain + nLevel - 1);
-    nBonus = *(pClass->m_aBonusFeatGain + nLevel - 1);
+#endif
+    CSWClass* pClass = g_pRules->GetClass(GetClass(m_nNumClasses - 1));
+    unsigned char nLevel = GetClassLevel(m_nNumClasses - 1);
+    if (!(nLevel <= sizeof(CSWClass::m_aNormalFeatGain))) {
+        nNormal = 0;
+        nBonus = 0;
+        return;
+    }
+    nNormal = pClass->m_aNormalFeatGain[nLevel - 1];
+    nBonus = pClass->m_aBonusFeatGain[nLevel - 1];
 }
 
 // Walks every feat.2da row and grants the feats this creature qualifies for at its current level:
@@ -3178,7 +3172,8 @@ int CSWCCreatureStats_ClassInfo::GetMenuInfoCount(unsigned int nType)
 
 CSWCStats_Spell::CSWCStats_Spell()
 {
+    m_nSpellId = 0;
+    m_nMetaMagicType = 0;
     m_nCasterLevel = 0;
-    m_pReserved1 = NULL;
     m_nReady = 1;
 }

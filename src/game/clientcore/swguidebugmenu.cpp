@@ -1275,8 +1275,6 @@ CSWGuiButton* CSWGuiDebugMenu::CreateOption(const CExoString& sText,
 // Builds an option as the family's builder does, plus this menu's release gate. With the hide-QA
 // flag set, an option that is not always-visible is skipped and null returned, which is how the
 // shipping build hides the QA-only entries.
-// EFFECTIVE (K2, both lanes): ours places the m_bHideQaOptions test out of line; single-exit, nested-if and
-// `== 0` spellings give the same bytes.
 CSWGuiButton* CSWGuiDebugMenu::CreateOption(const CExoString& sText,
                                             void (CSWGuiObject::*pMethod)(CSWGuiControl*),
                                             CSWGuiButton* pTemplate, int bAlways)

@@ -321,6 +321,7 @@ void PartTrigger::Draw(bool)
 // success flag is used here.
 void PartTrigger::Decompose(List<int> listIndices)
 {
+    int k;
     int i;
     while (listIndices.m_count >= 3)
     {
@@ -355,80 +356,73 @@ void PartTrigger::Decompose(List<int> listIndices)
             local[i].z = 0.0f;
 
         // Any other ring vertex inside the ear?
+        float fInside = 1000000.0f;
         int nInside = -1;
-        Vector vMin(1000000.0f, 1000000.0f, 1000000.0f);
-        for (int k = 0; k < listIndices.m_count; k++)
+        for (k = 0; k < listIndices.m_count; k++)
         {
             int v = listIndices[k];
-            if (v == iPrev || v == iCur || v == iNext)
-                continue;
-
-            Vector vRay = m_listOutline[v];
-            vRay.z = 1000.0f;
-            Vector vEnd = vRay;
-            vEnd.z = -1000.0f;
-            Vector vNormal;
-            if (polyhit(local.m_pData, 3, vRay, vEnd, &vEnd, &vNormal) != 0)
+            if (v != iPrev && v != iCur && v != iNext)
             {
-                if (vRay.x < vMin.x)
+                Vector vRay = m_listOutline[v];
+                Vector vEnd = m_listOutline[v];
+                vRay.z = 1000.0f;
+                vEnd.z = -1000.0f;
+                Vector vNormal(0.0f, 0.0f, 0.0f);
+                int nHit = polyhit(local.m_pData, 3, vRay, vEnd, &vEnd, &vNormal);
+                if (nHit && vRay.x < fInside)
                 {
-                    vMin = vRay;
                     nInside = k;
+                    fInside = vRay.x;
                 }
             }
         }
 
         // Accept the ear by removing its vertex, or split the ring at the inside vertex.
-        int iFirst = iPrev;
         int nRecurse = -1;
-        int vSplit;
-        if (nInside < 0)
+        if (nInside >= 0)
         {
-            listIndices.DelIndex(nBest);
-        }
-        else
-        {
-            vSplit = listIndices[nInside];
-            iFirst = vSplit;
-            if (listIndices.m_count <= nBest + 1)
+            iPrev = listIndices[nInside];
+            if (nBest == listIndices.m_count - 1)
             {
-                listIndices.Add(vSplit);
+                listIndices.Add(iPrev);
             }
             else
             {
-                listIndices.Insert(vSplit, nBest + 1);
-                nRecurse = vSplit;
+                listIndices.Insert(iPrev, nBest + 1);
+                nRecurse = iPrev;
             }
+        }
+        else
+        {
+            listIndices.DelIndex(nBest);
         }
 
         // The triangle joins the fill list.
-        m_listFillTriangles.Add(m_listOutline[iFirst]);
+        m_listFillTriangles.Add(m_listOutline[iPrev]);
         m_listFillTriangles.Add(m_listOutline[iCur]);
         m_listFillTriangles.Add(m_listOutline[iNext]);
 
         // The split path recurses on the drained tail.
         if (nRecurse >= 0)
         {
-            int k = 0;
-            while (k < listIndices.m_count)
+            for (int nSplit = 0; nSplit < listIndices.m_count; nSplit++)
             {
-                int v = listIndices[k];
-                k++;
-                if (nRecurse == v)
+                if (listIndices[nSplit] == nRecurse)
+                {
+                    List<int> sub;
+                    int nRemove = nSplit + 1;
+                    int bMore = 1;
+                    while (bMore)
+                    {
+                        int v = listIndices[nRemove];
+                        sub.Add(v);
+                        listIndices.DelIndex(nRemove);
+                        bMore = v != nRecurse;
+                    }
+                    Decompose(sub);
                     break;
+                }
             }
-
-            List<int> sub;
-            for (;;)
-            {
-                int v = listIndices[k];
-                sub.Add(v);
-                listIndices.DelIndex(k);
-                if (v == nRecurse)
-                    break;
-            }
-
-            Decompose(sub);
         }
     }
 }
@@ -468,7 +462,7 @@ Part* MdlNodeTriggerCreateInstance(void* pv, Gob* pGob)
 
 // Builds a copy of this node under the same name (TranslateNodeName reads it from the owning
 // model's string table).
-__attribute__((noinline)) MdlNode* MdlNodeTrigger::InternalConJoin()
+__attribute__((noinline)) inline MdlNode* MdlNodeTrigger::InternalConJoin()
 {
     return new MdlNodeTrigger(TranslateNodeName());
 }

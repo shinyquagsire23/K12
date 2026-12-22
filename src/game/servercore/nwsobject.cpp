@@ -1,4 +1,5 @@
 #include "k2stdint.h"
+#include <algorithm>
 #include "nwsobject.h"
 #include "resgff.h"
 #include "nwmessagetypes.h"
@@ -191,25 +192,25 @@ CSWSObject::CSWSObject(unsigned char objectType, unsigned long long objectId, in
     m_bApplyingResistanceEffect = 0;
     m_bApplyingLinkEffect = 0;
     m_portraitId = PORTRAIT_ID_NONE;
+    m_bOpenDoorPending = 0;
+    m_bSkipDialogRequested = 0;
+    m_bVisibleToPlayer = 0;
+    memset(&m_updateFlags, 0, sizeof(m_updateFlags));
+#if !KOTOR1
+    m_bNotBlastable = 0;
+#endif
+    m_bMin1HP = 0;
+    m_bDeleteNoFade = 0;
+    m_bKeepCorpse = 0;
+    m_nFadeOutTime = 0;
     m_bDialogStarted = 0;
     m_bDialogFinished = 0;
     m_nDialogDelayStartDay = 0;
     m_nDialogDelayStartTod = 0;
     m_nReserved3 = 0;
     m_nReserved1 = 0;
-    m_nReserved2 = 0;
+    m_fReserved2 = 0.0f;
     m_bPartyInteract = 0;
-    m_nFadeOutTime = 0;
-    m_bKeepCorpse = 0;
-    m_bDeleteNoFade = 0;
-    m_bMin1HP = 0;
-#if !KOTOR1
-    m_bNotBlastable = 0;
-#endif
-    m_updateFlags[0] = 0;
-    m_bVisibleToPlayer = 0;
-    m_bSkipDialogRequested = 0;
-    m_bOpenDoorPending = 0;
     m_bOrientOnClick = 1;
 #if !KOTOR1
     m_bHologram = 0;
@@ -220,7 +221,6 @@ CSWSObject::CSWSObject(unsigned char objectType, unsigned long long objectId, in
 #endif
     m_pClientObject = 0;
     m_bDialogSoundStopped = 0;
-
     g_pAppManager->m_pServerExoApp->GetWorldTimer()->GetWorldTime(&m_nAnimationStartDay, &m_nAnimationStartTod);
 #if !KOTOR1
     m_bForceAlwaysUpdate = 0;
@@ -556,11 +556,6 @@ void CSWSObject::LoadActionQueue(CResGFF* pGff, CResStruct* pStruct)
             }
         }
     }
-}
-
-short CSWSObject::GetMaxHitPoints(int a) {
-    K2_UNUSED(a);
-    return static_cast<short>(m_hitPoints);
 }
 
 unsigned char CSWSObject::GetDamageLevel() {
@@ -1102,18 +1097,25 @@ int CSWSObject::DoSpellImmunity(CSWSObject* pAttacker) {
 int CSWSObject::DoDamageResistance(CSWSCreature* pAttacker, int nDamage, unsigned short nFlags,
                                    int bNoFeedback, int bQueueOnAttack, int bRecordFeedback)
 {
-    int nResisted = 0;
+    int nBit;
     int nResistIndex K2_UNSET;
+#if KOTOR1
     int bTypeMatch = 0;
     int nDamageTypeBits = 0;
+    int nResisted = 0;
+#else
+    int nResisted = 0;
+    int bTypeMatch = 0;
+    int nDamageTypeBits = 0;
+#endif
     if (m_effects.m_count > 0) {
-        for (int nBit = 0; nBit < 15; nBit++) {
+        for (nBit = 0; nBit < 15; nBit++) {
             if ((nFlags >> nBit) & 1) {
                 int i = 0;
                 if (AsSWSCreature() != 0)
                     i = AsSWSCreature()->m_pStats->m_iFirstDamageResistance;
-                int nBestAmount = 0;
                 int nBestIndex = 0;
+                int nBestAmount = 0;
                 for (; i < m_effects.m_count; i++) {
                     CGameEffect* pEffect = m_effects.m_pArray[i];
                     if (pEffect->m_subType > CSWSEffectListHandler::EFFECT_DAMAGE_RESISTANCE)
@@ -1137,90 +1139,90 @@ int CSWSObject::DoDamageResistance(CSWSCreature* pAttacker, int nDamage, unsigne
                     nDamageTypeBits = nFlags >> nBit;
             }
         }
-        if (nResisted != 0) {
-            int nUses = m_effects.m_pArray[nResistIndex]->GetInteger(2);
+    }
+    if (nResisted != 0) {
+        int nUses = m_effects.m_pArray[nResistIndex]->GetInteger(2);
 #if KOTOR1
-            int nMultiplier = bTypeMatch + 1;
+        int nMultiplier = bTypeMatch + 1;
 #else
-            int nMultiplier = bTypeMatch != 0 ? 2 : 1;
+        int nMultiplier = bTypeMatch != 0 ? 2 : 1;
 #endif
 #if !KOTOR1  // K1 has no feat-attack surcharge on the resistance's uses
-            if (pAttacker != 0) {
-                if (m_effects.m_pArray[nResistIndex]->GetInteger(4) == 1) {
-                    int nAttack = pAttacker->m_pCombatRound->m_currentAttack;
-                    if (pAttacker->m_pCombatRound->GetAttack(nAttack)->m_nFeatId == FEAT_POWER_ATTACK ||
-                        pAttacker->m_pCombatRound->GetAttack(nAttack)->m_nFeatId == FEAT_IMPROVED_POWER_ATTACK ||
-                        pAttacker->m_pCombatRound->GetAttack(nAttack)->m_nFeatId == FEAT_MASTER_POWER_ATTACK)
-                        nMultiplier++;
-                }
+        if (pAttacker != 0) {
+            if (m_effects.m_pArray[nResistIndex]->GetInteger(4) == 1) {
+                int nAttack = pAttacker->m_pCombatRound->m_currentAttack;
+                if (pAttacker->m_pCombatRound->GetAttack(nAttack)->m_nFeatId == FEAT_POWER_ATTACK ||
+                    pAttacker->m_pCombatRound->GetAttack(nAttack)->m_nFeatId == FEAT_IMPROVED_POWER_ATTACK ||
+                    pAttacker->m_pCombatRound->GetAttack(nAttack)->m_nFeatId == FEAT_MASTER_POWER_ATTACK)
+                    nMultiplier++;
             }
+        }
 #endif
-            int nCharged = nMultiplier * nDamage;
-            if (nUses != 0) {
-                if (nUses - nCharged > 0) {
-                    if (bNoFeedback == 0)
-                        m_effects.m_pArray[nResistIndex]->SetInteger(2, nUses - nCharged);
-                } else {
-                    if (bNoFeedback == 0)
-                        RemoveEffectById(m_effects.m_pArray[nResistIndex]->m_effectId);
-                    nResisted = nUses;
-                }
+        int nCharged = nMultiplier * nDamage;
+        if (nUses != 0) {
+            if (nUses - nCharged > 0) {
+                if (bNoFeedback == 0)
+                    m_effects.m_pArray[nResistIndex]->SetInteger(2, nUses - nCharged);
+            } else {
+                if (bNoFeedback == 0)
+                    RemoveEffectById(m_effects.m_pArray[nResistIndex]->m_effectId);
+                nResisted = nUses;
             }
-            if (bNoFeedback == 0) {
-                if (pAttacker != 0 && bQueueOnAttack == 1) {
-                    CSWCCMessageData* pData = new CSWCCMessageData;
-                    pData->SetObjectID(0, m_objectId);
-                    int nAttack = pAttacker->m_pCombatRound->m_currentAttack;
-                    if (nUses != 0) {
-                        pData->SetInteger(0, FEEDBACK_DAMAGE_RESISTED_REMAINING);
-                        if (nUses - nCharged > 0) {
-                            int nSoaked = nCharged < nResisted ? nCharged : nResisted;
-                            pData->SetInteger(1, nSoaked);
-                            pData->SetInteger(2, nUses - nSoaked);
-                        } else {
-                            pData->SetInteger(1, nUses);
-                            pData->SetInteger(2, 0);
-                        }
-                        pAttacker->m_pCombatRound->GetAttack(nAttack)->m_messages.Add(pData);
+        }
+        if (bNoFeedback == 0) {
+            if (pAttacker != 0 && bQueueOnAttack == 1) {
+                CSWCCMessageData* pData = new CSWCCMessageData;
+                pData->SetObjectID(0, m_objectId);
+                int nAttack = pAttacker->m_pCombatRound->m_currentAttack;
+                if (nUses != 0) {
+                    pData->SetInteger(0, FEEDBACK_DAMAGE_RESISTED_REMAINING);
+                    if (nUses - nCharged > 0) {
+                        int nSoaked = nCharged < nResisted ? nCharged : nResisted;
+                        pData->SetInteger(1, nSoaked);
+                        pData->SetInteger(2, nUses - nSoaked);
                     } else {
-                        pData->SetInteger(0, FEEDBACK_DAMAGE_RESISTED);
-                        pData->SetInteger(1, nCharged < nResisted ? nCharged : nResisted);
-                        pAttacker->m_pCombatRound->GetAttack(nAttack)->m_messages.Add(pData);
+                        pData->SetInteger(1, nUses);
+                        pData->SetInteger(2, 0);
                     }
+                    pAttacker->m_pCombatRound->GetAttack(nAttack)->m_messages.Add(pData);
                 } else {
-                    CSWCCMessageData* pMine = new CSWCCMessageData;
-                    CSWCCMessageData* pTheirs = new CSWCCMessageData;
-                    pMine->SetObjectID(0, m_objectId);
-                    if (nUses != 0) {
-                        if (nUses - nCharged > 0) {
-                            int nSoaked = nCharged < nResisted ? nCharged : nResisted;
-                            pMine->SetInteger(1, nSoaked);
-                            pMine->SetInteger(2, nUses - nSoaked);
-                        } else {
-                            pMine->SetInteger(1, nUses);
-                            pMine->SetInteger(2, 0);
-                        }
-                        pMine->CopyTo(pTheirs);
-                        if (AsSWSCreature() != 0)
-                            AsSWSCreature()->SendFeedbackMessage(FEEDBACK_DAMAGE_RESISTED_REMAINING, pMine);
-                        else
-                            delete pMine;
-                        if (pAttacker != 0)
-                            pAttacker->SendFeedbackMessage(FEEDBACK_DAMAGE_RESISTED_REMAINING, pTheirs);
-                        else
-                            delete pTheirs;
+                    pData->SetInteger(0, FEEDBACK_DAMAGE_RESISTED);
+                    pData->SetInteger(1, nCharged < nResisted ? nCharged : nResisted);
+                    pAttacker->m_pCombatRound->GetAttack(nAttack)->m_messages.Add(pData);
+                }
+            } else {
+                CSWCCMessageData* pMine = new CSWCCMessageData;
+                CSWCCMessageData* pTheirs = new CSWCCMessageData;
+                pMine->SetObjectID(0, m_objectId);
+                if (nUses != 0) {
+                    if (nUses - nCharged > 0) {
+                        int nSoaked = nCharged < nResisted ? nCharged : nResisted;
+                        pMine->SetInteger(1, nSoaked);
+                        pMine->SetInteger(2, nUses - nSoaked);
                     } else {
-                        pMine->SetInteger(1, nCharged < nResisted ? nCharged : nResisted);
-                        pMine->CopyTo(pTheirs);
-                        if (AsSWSCreature() != 0)
-                            AsSWSCreature()->SendFeedbackMessage(FEEDBACK_DAMAGE_RESISTED, pMine);
-                        else
-                            delete pMine;
-                        if (pAttacker != 0)
-                            pAttacker->SendFeedbackMessage(FEEDBACK_DAMAGE_RESISTED, pTheirs);
-                        else
-                            delete pTheirs;
+                        pMine->SetInteger(1, nUses);
+                        pMine->SetInteger(2, 0);
                     }
+                    pMine->CopyTo(pTheirs);
+                    if (AsSWSCreature() != 0)
+                        AsSWSCreature()->SendFeedbackMessage(FEEDBACK_DAMAGE_RESISTED_REMAINING, pMine);
+                    else
+                        delete pMine;
+                    if (pAttacker != 0)
+                        pAttacker->SendFeedbackMessage(FEEDBACK_DAMAGE_RESISTED_REMAINING, pTheirs);
+                    else
+                        delete pTheirs;
+                } else {
+                    pMine->SetInteger(1, nCharged < nResisted ? nCharged : nResisted);
+                    pMine->CopyTo(pTheirs);
+                    if (AsSWSCreature() != 0)
+                        AsSWSCreature()->SendFeedbackMessage(FEEDBACK_DAMAGE_RESISTED, pMine);
+                    else
+                        delete pMine;
+                    if (pAttacker != 0)
+                        pAttacker->SendFeedbackMessage(FEEDBACK_DAMAGE_RESISTED, pTheirs);
+                    else
+                        delete pTheirs;
                 }
             }
         }
@@ -1304,15 +1306,15 @@ int CSWSObject::DoDamageResistance(CSWSCreature* pAttacker, int nDamage, unsigne
 int CSWSObject::DoDamageReduction(CSWSCreature* pAttacker, int nDamage, unsigned char nPower,
                                   int bNoFeedback, int bQueueOnAttack)
 {
-    int i = 0;
+    int nStart = 0;
     if (AsSWSCreature() != 0)
-        i = AsSWSCreature()->m_pStats->m_iFirstDamageReduction;
+        nStart = AsSWSCreature()->m_pStats->m_iFirstDamageReduction;
     if (m_effects.m_count > 0) {
         int nReduction = 0;
         int nMinPower = 0;
         int nBest = 0;
         int bFound = 0;
-        for (; i < m_effects.m_count; i++) {
+        for (int i = nStart; i < m_effects.m_count; i++) {
             CGameEffect* pEffect = m_effects.m_pArray[i];
             if (pEffect->m_subType > CSWSEffectListHandler::EFFECT_DAMAGE_REDUCTION)
                 break;
@@ -1414,9 +1416,12 @@ int CSWSObject::DoDamageImmunity(CSWSCreature* pAttacker, int nDamage, unsigned 
 {
     int nImmunity = GetDamageImmunityByFlags(nFlags);
 #if KOTOR1
-    int nAbsorbed = nImmunity * nDamage / 100;
-    if (!(nImmunity <= 0))
-        nAbsorbed = nAbsorbed > 1 ? nAbsorbed : 1;
+    int nRemaining;
+    if (nImmunity > 0)
+        nRemaining = nDamage - std::max(1, nDamage * nImmunity / 100);
+    else
+        nRemaining = nDamage - nDamage * nImmunity / 100;
+    int nAbsorbed = nDamage - nRemaining;
 #else
     int nAbsorbed;
     if (nImmunity * nDamage < 100 && nImmunity > 0)
@@ -2518,12 +2523,12 @@ CGameObject* CSWSObject::GetClientObject() {
     return static_cast<CGameObject*>(m_pClientObject);
 }
 
-CSWArea* CSWSObject::GetArea() {
+CSWSArea* CSWSObject::GetArea() {
     CGameObject* pObject = 0;
     g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(m_cachedAreaId, &pObject);
     if (pObject == 0)
         return 0;
-    return static_cast<CSWArea*>(pObject->AsSWSArea());
+    return pObject->AsSWSArea();
 }
 
 void CSWSObject::SetDamageImmunity(unsigned short nFlags, char nValue) {
@@ -2620,10 +2625,8 @@ void CSWSObject::BroadcastSpellData(CSWSpell* pSpell, CSWCCMessageData* pData)
     if (pPC == 0)
         return;
     CSWSPlayer* pPlayer = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(oidPC);
-    if (pPlayer == 0)
-        return;
     Vector vDelta = pPC->m_position - m_position;
-    if (vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z <= 900.0f) {
+    if (pPlayer != 0 && vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z <= 900.0f) {
         if (AsSWSCreature() != 0 && pData->GetObjectID(1) != OBJECT_INVALID) {
             CSWSItem* pItem =
                 g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(pData->GetObjectID(1));
@@ -2875,7 +2878,7 @@ int CSWSObject::StartDialog(unsigned long long targetId, const CExoString& sResR
     m_bDialogSendPending = 0;
     m_bDialogStarted = 1;
     m_nReserved1 = 0;
-    m_nReserved2 = 0;
+    m_fReserved2 = 0.0f;
     m_nReserved3 = 0;
     m_nCameraAnimStartMs = 0;
 
@@ -3006,12 +3009,8 @@ void CSWSObject::BroadcastDialog(const CExoString& sString, float fRange, int bS
                 if (bShout != 0 && fDistSq >= 100.0f && (pNode->m_flags & 1) == 0)
                     continue;
             } else if (pObject->AsSWSCreature() != 0 && AsSWSCreature() == 0) {
-                float fHearDx = m_position.x - vTargetPos.x;
-                float fHearDy = m_position.y - vTargetPos.y;
-                float fHearDz = m_position.z - vTargetPos.z;
-                float fHearSq = fHearDx * fHearDx + fHearDy * fHearDy + fHearDz * fHearDz;
-                float fHearRange = pObject->AsSWSCreature()->GetListenCheckDistance();
-                if (fHearSq > fHearRange * fHearRange)
+                Vector vDistance = m_position - vTargetPos;
+                if (dot(vDistance, vDistance) > powf(pObject->AsSWSCreature()->GetListenCheckDistance(), 2.0f))
                     continue;
             }
             int nExpressionId = pObject->TestListenExpression(sString);
@@ -3135,8 +3134,9 @@ unsigned long long CSWSObject::SpawnBodyBag()
 
 unsigned long long CSWSObject::GetNearestObjectByName(const CExoString& sName, float fRange)
 {
-    int bFound = fRange != 0.0f;
     unsigned long long oidNearest = OBJECT_INVALID;
+    int bFound = fRange != 0.0f;
+    float fNearest = fRange * fRange;
     CSWArea* pArea = GetArea();
     if (pArea == 0)
         return oidNearest;
@@ -3145,11 +3145,14 @@ unsigned long long CSWSObject::GetNearestObjectByName(const CExoString& sName, f
     Vector vSelf = m_position;
     CGameObject* pGameObject;
     unsigned long long oid;
-    float fNearest = fRange * fRange;
-    for (int nMore = static_cast<CSWSArea*>(pArea)->GetFirstObjectInArea(oid); nMore == 1;
-         nMore = static_cast<CSWSArea*>(pArea)->GetNextObjectInArea(oid)) {
+    int nMore = static_cast<CSWSArea*>(pArea)->GetFirstObjectInArea(oid);
+    while (nMore == 1) {
         if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(oid, &pGameObject)
-            == CGameObjectArray::SUCCESS) {
+            != CGameObjectArray::SUCCESS) {
+            nMore = static_cast<CSWSArea*>(pArea)->GetNextObjectInArea(oid);
+            continue;
+        }
+        {
             CSWSObject* pObject = static_cast<CSWSObject*>(pGameObject);
             Vector vPos = pObject->m_position;
             if (pObject->GetArea() == pArea && pObject->m_sTag.CompareNoCase(sName) != 0) {
@@ -3171,6 +3174,7 @@ unsigned long long CSWSObject::GetNearestObjectByName(const CExoString& sName, f
                 }
             }
         }
+        nMore = static_cast<CSWSArea*>(pArea)->GetNextObjectInArea(oid);
     }
     return oidNearest;
 }
@@ -3240,13 +3244,14 @@ void CSWSObject::ReportOverflow(int nStrRef, int nAmount, int nLimit, int nUnuse
     K2_UNUSED(nUnused);
     if (g_pAppManager->m_pServerExoApp->GetDebugMode() != 1)
         return;
+    CExoLinkedListNode* pNodePos;
     CSWSMessage* pMessage = g_pAppManager->m_pServerExoApp->GetSWSMessage();
     CExoLinkedList<CSWSClient>* ppPlayers = g_pAppManager->m_pServerExoApp->GetPlayerList();
     if (pMessage == 0)
         return;
     if (ppPlayers == 0)
         return;
-    CExoLinkedListNode* pNodePos = ppPlayers->GetHeadPos();
+    pNodePos = ppPlayers->GetHeadPos();
     while (pNodePos != 0) {
         CSWSPlayer* pPlayer = reinterpret_cast<CSWSPlayer*>(ppPlayers->GetAtPos(pNodePos));
         if (pPlayer != 0 && pPlayer->GetGameObject() != 0) {
@@ -3328,9 +3333,9 @@ void CSWSObject::CalculateLastSpellProjectileTime(unsigned char nProjectileType)
 Vector CSWSObject::CalculateSpellRangedMissTarget(unsigned long long casterId,
                                                   unsigned long long targetId)
 {
-    Vector vResult;
     float fMissDistance = 0.5f;
     Vector vMissTarget;
+    Vector vResult;
 
     CGameObject* pCasterObject = g_pAppManager->m_pServerExoApp->GetGameObject(casterId);
     if (pCasterObject == 0)
@@ -3356,6 +3361,7 @@ Vector CSWSObject::CalculateSpellRangedMissTarget(unsigned long long casterId,
 
     float fScale = (rand_wincompatible() % 2000 + 1) / 1000.0f;
 
+    float fHeight;
     float fDx = pCaster->m_position.x - pTarget->m_position.x;
     float fDy = pCaster->m_position.y - pTarget->m_position.y;
     float fDz = pCaster->m_position.z - pTarget->m_position.z;
@@ -3385,13 +3391,10 @@ Vector CSWSObject::CalculateSpellRangedMissTarget(unsigned long long casterId,
             vMissTarget = -vMissTarget;
         }
 
-        vMissTarget.x *= fScale;
-        vMissTarget.y *= fScale;
-        vMissTarget.z *= fScale;
-        vMissTarget.z += pTarget->m_position.z;
+        vMissTarget *= fScale;
         vMissTarget.x += pTarget->m_position.x;
         vMissTarget.y += pTarget->m_position.y;
-        vMissTarget.z = pTarget->m_position.z + 1.0f;
+        fHeight = pTarget->m_position.z + 1.0f;
     }
     else
     {
@@ -3427,20 +3430,14 @@ Vector CSWSObject::CalculateSpellRangedMissTarget(unsigned long long casterId,
             vOffset.z += vOffset.z * fGrow;
         }
 
-        vMissTarget.x += vOffset.x;
-        vMissTarget.y += vOffset.y;
-        vMissTarget.z += vOffset.z;
-
-        Vector vDirection = normalize(vMissTarget);
-        float fRange = (rand_wincompatible() % 10) + 10.0f;
-        vMissTarget.x = vDirection.x * fRange;
-        vMissTarget.y = vDirection.y * fRange;
-        vMissTarget.z = vDirection.z * fRange;
+        vMissTarget += vOffset;
+        vMissTarget = normalize(vMissTarget) * ((rand_wincompatible() % 10) + 10.0f);
         vMissTarget.z = pTarget->m_position.z + 1.0f;
         vMissTarget.x += pTarget->m_position.x;
         vMissTarget.y += pTarget->m_position.y;
-        vMissTarget.z += pTarget->m_position.z;
+        fHeight = vMissTarget.z + pTarget->m_position.z;
     }
+    vMissTarget.z = fHeight;
 
     return vResult;
 }
@@ -3452,128 +3449,131 @@ void CSWSObject::UpdateEffectList(unsigned int nCalendarDay, unsigned int nTimeO
     unsigned int nOutTime = 0;
     CWorldTimer* pTimer = g_pAppManager->m_pServerExoApp->GetActiveTimer(m_objectId);
 
-    int i = 0;
-    while (static_cast<unsigned int>(i) < static_cast<unsigned int>(m_effects.m_count))
+    if (m_effects.m_count != 0)
     {
-        CGameEffect* pEffect = m_effects.m_pArray[i];
-        int bRestart = 0;
-
-        if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_REGENERATE)
+        int i = 0;
+        while (static_cast<unsigned int>(i) < static_cast<unsigned int>(m_effects.m_count))
         {
-            int nLastDay = pEffect->GetInteger(2);
-            int nLastTime = pEffect->GetInteger(3);
-            pTimer->SubtractWorldTimes(nCalendarDay, nTimeOfDay, nLastDay, nLastTime,
-                                       &nOutDay, &nOutTime);
+            CGameEffect* pEffect = m_effects.m_pArray[i];
+            int bRestart = 0;
 
-            int bBelowCap;
-            if (AsSWSCreature() != 0)
+            if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_REGENERATE)
             {
-                bBelowCap = 0;
-                if (AsSWSCreature()->GetDead() == 0)
+                int nLastDay = pEffect->GetInteger(2);
+                int nLastTime = pEffect->GetInteger(3);
+                pTimer->SubtractWorldTimes(nCalendarDay, nTimeOfDay, nLastDay, nLastTime,
+                                           &nOutDay, &nOutTime);
+
+                int bBelowCap;
+                if (AsSWSCreature() != 0)
                 {
-                    CSWSCreature* pCreature = AsSWSCreature();
-                    if (pCreature->GetDeadTemp() == 0)
+                    bBelowCap = 0;
+                    if (AsSWSCreature()->GetDead() == 0)
                     {
-                        if (pEffect->GetInteger(4) == ITEM_PROPERTY_REGENERATION_FORCE_POINTS)
-                            bBelowCap = (static_cast<short>(AsSWSCreature()->m_pStats->m_nCurrentForcePoints) <
-                                         AsSWSCreature()->GetMaxForcePoints());
+                        CSWSCreature* pCreature = AsSWSCreature();
+                        if (pCreature->GetDeadTemp() == 0)
+                        {
+                            if (pEffect->GetInteger(4) == ITEM_PROPERTY_REGENERATION_FORCE_POINTS)
+                                bBelowCap = (static_cast<short>(AsSWSCreature()->m_pStats->m_nCurrentForcePoints) <
+                                             AsSWSCreature()->GetMaxForcePoints());
+                            else
+                                bBelowCap = (AsSWSCreature()->GetCurrentHitPoints(1) <
+                                             AsSWSCreature()->GetMaxHitPoints(1));
+                        }
+                    }
+                }
+                else
+                {
+                    bBelowCap = (GetCurrentHitPoints(1) < GetMaxHitPoints(1) && GetDead() == 0);
+                }
+
+                if (bBelowCap && nOutTime > static_cast<unsigned int>(pEffect->GetInteger(1)))
+                {
+                    CGameEffect* pHeal = new CGameEffect(1);
+                    pHeal->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_HEAL);
+                    pHeal->SetInteger(0, pEffect->GetInteger(0));
+                    pHeal->SetInteger(1, pEffect->GetInteger(4));
+    #if !KOTOR1  // K1's regeneration heal sets no integer 2
+                    pHeal->SetInteger(2, 1);
+    #endif
+                    pHeal->m_durationTypeBits = (pHeal->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK) |
+                                                CGameEffect::DURATION_TYPE_INSTANTANEOUS;
+                    pHeal->SetCreator(pEffect->m_creatorId);
+                    ApplyEffect(pHeal, 0, 0);
+                    pEffect->SetInteger(2, nCalendarDay);
+                    pEffect->SetInteger(3, nTimeOfDay);
+                    bRestart = 1;
+                }
+            }
+            else if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_POISON)
+            {
+                int nStartDay = pEffect->GetInteger(1);
+                int nStartTime = pEffect->GetInteger(2);
+                int nDurationSeconds = pEffect->GetInteger(5);
+                unsigned int nLifeDay;
+                unsigned int nLifeTime;
+                pTimer->SubtractWorldTimes(nCalendarDay, nTimeOfDay, nStartDay, nStartTime,
+                                           &nLifeDay, &nLifeTime);
+                if (nLifeTime > static_cast<unsigned int>(nDurationSeconds * 1000))
+                {
+                    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                        0, 0, m_objectId, m_objectId, CServerAIMaster::EVENT_REMOVE_EFFECT, pEffect);
+                }
+                else
+                {
+                    int nTickDay = pEffect->GetInteger(3);
+                    int nTickTime = pEffect->GetInteger(4);
+                    int nTickSeconds = pEffect->GetInteger(6);
+                    unsigned int nSinceDay;
+                    unsigned int nSinceTime;
+                    pTimer->SubtractWorldTimes(nCalendarDay, nTimeOfDay, nTickDay, nTickTime,
+                                               &nSinceDay, &nSinceTime);
+                    if (nSinceTime > static_cast<unsigned int>(nTickSeconds * 1000))
+                    {
+                        // While the in-game GUI reports it is busy the tick is banked: the elapsed
+                        // seconds are added to parameter 5 instead of being applied.
+                        if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nGlobalDialogState != 0)
+                        {
+                            pEffect->SetInteger(5, nDurationSeconds + nTickSeconds);
+                        }
                         else
-                            bBelowCap = (AsSWSCreature()->GetCurrentHitPoints(1) <
-                                         AsSWSCreature()->GetMaxHitPoints(1));
+                        {
+                            AsSWSCreature()->ApplyPoisonDamage(pEffect->GetInteger(0), pEffect,
+                                                               pEffect->GetInteger(7),
+                                                               pEffect->GetFloat(0));
+                            pEffect->SetFloat(0, pEffect->GetFloat(0) + 1.0f);
+                        }
+                        pEffect->SetInteger(3, nCalendarDay);
+                        pEffect->SetInteger(4, nTimeOfDay);
                     }
                 }
             }
-            else
+            else if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_DISEASE)
             {
-                bBelowCap = (GetCurrentHitPoints(1) < GetMaxHitPoints(1) && GetDead() == 0);
-            }
-
-            if (bBelowCap && nOutTime > static_cast<unsigned int>(pEffect->GetInteger(1)))
-            {
-                CGameEffect* pHeal = new CGameEffect(1);
-                pHeal->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_HEAL);
-                pHeal->SetInteger(0, pEffect->GetInteger(0));
-                pHeal->SetInteger(1, pEffect->GetInteger(4));
-#if !KOTOR1  // K1's regeneration heal sets no integer 2
-                pHeal->SetInteger(2, 1);
-#endif
-                pHeal->m_durationTypeBits = (pHeal->m_durationTypeBits & CGameEffect::DURATION_TYPE_CLEAR_MASK) |
-                                            CGameEffect::DURATION_TYPE_INSTANTANEOUS;
-                pHeal->SetCreator(pEffect->m_creatorId);
-                ApplyEffect(pHeal, 0, 0);
-                pEffect->SetInteger(2, nCalendarDay);
-                pEffect->SetInteger(3, nTimeOfDay);
-                bRestart = 1;
-            }
-        }
-        else if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_POISON)
-        {
-            int nStartDay = pEffect->GetInteger(1);
-            int nStartTime = pEffect->GetInteger(2);
-            int nDurationSeconds = pEffect->GetInteger(5);
-            unsigned int nLifeDay;
-            unsigned int nLifeTime;
-            pTimer->SubtractWorldTimes(nCalendarDay, nTimeOfDay, nStartDay, nStartTime,
-                                       &nLifeDay, &nLifeTime);
-            if (nLifeTime > static_cast<unsigned int>(nDurationSeconds * 1000))
-            {
-                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                    0, 0, m_objectId, m_objectId, CServerAIMaster::EVENT_REMOVE_EFFECT, pEffect);
-            }
-            else
-            {
-                int nTickDay = pEffect->GetInteger(3);
-                int nTickTime = pEffect->GetInteger(4);
-                int nTickSeconds = pEffect->GetInteger(6);
-                unsigned int nSinceDay;
-                unsigned int nSinceTime;
-                pTimer->SubtractWorldTimes(nCalendarDay, nTimeOfDay, nTickDay, nTickTime,
-                                           &nSinceDay, &nSinceTime);
-                if (nSinceTime > static_cast<unsigned int>(nTickSeconds * 1000))
+                int nNextDay = pEffect->GetInteger(3);
+                int nNextTime = pEffect->GetInteger(4);
+                if (pTimer->CompareWorldTimes(nCalendarDay, nTimeOfDay, nNextDay, nNextTime) >= 0 &&
+                    AsSWSCreature() != 0)
                 {
-                    // While the in-game GUI reports it is busy the tick is banked: the elapsed
-                    // seconds are added to parameter 5 instead of being applied.
-                    if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nGlobalDialogState != 0)
-                    {
-                        pEffect->SetInteger(5, nDurationSeconds + nTickSeconds);
-                    }
-                    else
-                    {
-                        AsSWSCreature()->ApplyPoisonDamage(pEffect->GetInteger(0), pEffect,
-                                                           pEffect->GetInteger(7),
-                                                           pEffect->GetFloat(0));
-                        pEffect->SetFloat(0, pEffect->GetFloat(0) + 1.0f);
-                    }
-                    pEffect->SetInteger(3, nCalendarDay);
-                    pEffect->SetInteger(4, nTimeOfDay);
+                    AsSWSCreature()->ApplyDiseasePayload(pEffect, nCalendarDay, nTimeOfDay);
+                    bRestart = 1;
                 }
             }
-        }
-        else if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_DISEASE)
-        {
-            int nNextDay = pEffect->GetInteger(3);
-            int nNextTime = pEffect->GetInteger(4);
-            if (pTimer->CompareWorldTimes(nCalendarDay, nTimeOfDay, nNextDay, nNextTime) >= 0 &&
-                AsSWSCreature() != 0)
-            {
-                AsSWSCreature()->ApplyDiseasePayload(pEffect, nCalendarDay, nTimeOfDay);
-                bRestart = 1;
-            }
-        }
 
-        if ((pEffect->m_durationTypeBits & 7) == CGameEffect::DURATION_TYPE_TEMPORARY)
-        {
-            pEffect->GetExpiryTime(&nOutDay, &nOutTime);
-            if (pTimer->CompareWorldTimes(nCalendarDay, nTimeOfDay, nOutDay, nOutTime) == 1)
+            if ((pEffect->m_durationTypeBits & 7) == CGameEffect::DURATION_TYPE_TEMPORARY)
             {
-                RemoveEffectById(pEffect->m_effectId);
-                bRestart = 1;
+                pEffect->GetExpiryTime(&nOutDay, &nOutTime);
+                if (pTimer->CompareWorldTimes(nCalendarDay, nTimeOfDay, nOutDay, nOutTime) == 1)
+                {
+                    RemoveEffectById(pEffect->m_effectId);
+                    bRestart = 1;
+                }
             }
-        }
 
-        if (bRestart)
-            i = 0;
-        else
-            i++;
+            if (bRestart)
+                i = 0;
+            else
+                i++;
+        }
     }
 }

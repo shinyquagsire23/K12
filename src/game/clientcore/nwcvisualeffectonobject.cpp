@@ -46,41 +46,43 @@ CSWCVisualEffectOnObject::CSWCVisualEffectOnObject()
     , m_vSelfIllumTarget()
     , m_vSelfIllumBlend()
 {
+    int i;
+
     m_sSourceNode = "";
     m_gameObjectId = OBJECT_INVALID;
     m_sourceObjectId = OBJECT_INVALID;
     m_ownerObjectId = OBJECT_INVALID;
-    for (int i = 0; i < 3; i++)
+    for (i = 0; i < 3; i++)
     {
+        m_apSlotEffect[i] = 0;
+        m_apReserved1[i] = 0;
         m_anSlotTimer[i] = 0;
         m_aSlotId[i] = STAGE_NONE;
         m_aReserved1[i] = 0;
         m_aReserved2[i] = 0;
-        m_apSlotEffect[i] = 0;
-        m_apReserved1[i] = 0;
     }
-    m_vSelfIllum = Vector();
-    m_vSelfIllumTarget = Vector();
-    m_vSelfIllumBlend = Vector();
-    m_fAlpha = 1.0f;
-    m_pLight = 0;
-    m_nEffectDuration0 = 0;
-    m_nEffectDuration1 = 0;
-    m_nEffectDuration2 = 0;
-    m_nEffectTimer = 0;
     m_nEffectId0 = 0;
     m_nEffectId1 = 0;
     m_nEffectId2 = 0;
     m_bShown = 0;
+    m_effectId = 0;
     m_bEffect0Expired = 0;
     m_bEffect1Expired = 0;
     m_bEffect2Expired = 0;
     m_bExpiring = 0;
-    m_bStopped = 0;
-    m_bFinished = 0;
-    m_effectId = 0;
+    m_nEffectDuration0 = 0;
+    m_nEffectDuration1 = 0;
+    m_nEffectDuration2 = 0;
+    m_nEffectTimer = 0;
     m_nState = STAGE_NONE;
     m_nPhase = 0;
+    m_pLight = 0;
+    m_bStopped = 0;
+    m_bFinished = 0;
+    m_vSelfIllum = Vector();
+    m_vSelfIllumTarget = Vector();
+    m_vSelfIllumBlend = Vector();
+    m_fAlpha = 1.0f;
     m_fFixedAlpha = 0.0f;
     m_bCastShadows = 0;
     m_nPriority = 0;
@@ -105,9 +107,15 @@ unsigned char CSWCVisualEffectOnObject::GetHardCodedEffectClass()
 int CSWCVisualEffectOnObject::LoadAlpha(unsigned short animId)
 {
     // Anim ids 400, 402 and 403 force half alpha.
-    unsigned int rel = static_cast<unsigned int>(animId) - PROGFX_ALPHA;
-    if (rel <= 3 && rel != 1)
+    unsigned short nAlpha = animId - PROGFX_ALPHA;
+    switch (nAlpha)
+    {
+    case 0:
+    case 2:
+    case 3:
         m_fFixedAlpha = 0.5f;
+        break;
+    }
     return 1;
 }
 
@@ -502,8 +510,12 @@ void CSWCVisualEffectOnObject::UpdateSelfIlluminationPulse(unsigned int nDelta)
         m_nEffectTimer -= 1000;
         m_nPhase = !m_nPhase;
     }
-    float fFade = static_cast<float>(m_nEffectTimer) / 1000.0f;
-    m_vSelfIllumBlend = !m_nPhase ? m_vSelfIllum * (1.0f - fFade) + m_vSelfIllumTarget * fFade : m_vSelfIllum * fFade + m_vSelfIllumTarget * (1.0f - fFade);
+    if (m_nPhase == 0)
+        m_vSelfIllumBlend = m_vSelfIllum * (1.0f - static_cast<float>(m_nEffectTimer) / 1000.0f) +
+                            m_vSelfIllumTarget * (static_cast<float>(m_nEffectTimer) / 1000.0f);
+    else
+        m_vSelfIllumBlend = m_vSelfIllum * (static_cast<float>(m_nEffectTimer) / 1000.0f) +
+                            m_vSelfIllumTarget * (1.0f - static_cast<float>(m_nEffectTimer) / 1000.0f);
     pClient->Hilite(m_vSelfIllumBlend, 3, 0.0f, 1);
     m_nEffectTimer += nDelta;
 }
@@ -2141,7 +2153,6 @@ void CSWCVisualEffectOnObject::Update(unsigned int nDelta)
 // strings (the head-conjure hook, the impact hook and a size-category-dependent root hook, each
 // with a LowQuality/LowViolence override), picks the two model-hook names from the source and
 // target objects, seeds the slot state and instantiates up to three CAurObjects.
-// EFFECTIVE (armv7, both games): nSizeCategory sits in sp+0x18 under the two inner-string slots, ours in sp+0x28 above them; no declaration point gives both lanes.
 int CSWCVisualEffectOnObject::LoadVisualEffect(unsigned short a, int b, unsigned long long objId,
                                                unsigned long long c, unsigned long long d,
                                                unsigned char e, unsigned char f, Vector v)
@@ -2158,8 +2169,6 @@ int CSWCVisualEffectOnObject::LoadVisualEffect(unsigned short a, int b, unsigned
     int bHasDuration;
     int bHasCessation;
     CSWCObject* pSource;
-    CSWCPlaceable* pPlaceable;
-    CSWCDoor* pDoor;
     CSWCPlaceable* pTargetPlaceable;
     CSWCDoor* pTargetDoor;
 
@@ -2179,118 +2188,116 @@ int CSWCVisualEffectOnObject::LoadVisualEffect(unsigned short a, int b, unsigned
     g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
         sId, CExoString("Imp_HeadCon_Node"), &sHeadCon);
 
+    if (sHeadCon != "")
     {
-        int nSizeCategory;
-        if (sHeadCon != "")
+        CExoString sTmp;
+        if ((g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bFlags0Hi & 1) == 0)
         {
-            CExoString sTmp;
-            if ((g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bFlags0Hi & 1) == 0)
-            {
-                if (g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
-                        sId, CExoString("LowQuality"), &sTmp))
-                    sHeadCon = sTmp;
-            }
-            if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nViolenceLevel <= 1)
-            {
-                if (g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
-                        sId, CExoString("LowViolence"), &sTmp))
-                    sHeadCon = sTmp;
-            }
+            if (g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
+                    sId, CExoString("LowQuality"), &sTmp))
+                sHeadCon = sTmp;
         }
-
-        g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
-            sId, CExoString("Imp_Impact_Node"), &sImpactNode);
-        if (sImpactNode != "")
+        if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nViolenceLevel <= 1)
         {
-            CExoString sTmp;
-            if ((g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bFlags0Hi & 1) == 0)
-            {
-                if (g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
-                        sId, CExoString("LowQuality"), &sTmp))
-                    sImpactNode = sTmp;
-            }
-            if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nViolenceLevel <= 1)
-            {
-                CExoString sLowViolence;
-                if (g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
-                        sId, CExoString("LowViolence"), &sLowViolence))
-                    g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
-                        sLowViolence, CExoString("Imp_Impact_Node"), &sImpactNode);
-            }
-        }
-
-        CSWCCreature* pCreature = pTarget->AsSWCCreature();
-        if (pCreature == 0
-            || g_pRules->m_p2DArrays->m_pAppearance->GetINTEntry(
-                   pCreature->m_pCreatureAppearance->m_nAppearanceId,
-                   CTwoDimArrays::COL2DA_APPEARANCETABLE_SIZECATEGORY, &nSizeCategory) == 0)
-        {
-            nSizeCategory = CREATURE_SIZE_MEDIUM;
-        }
-        else
-        {
-            if (nSizeCategory > CREATURE_SIZE_LARGE)
-                g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
-                    sId, CExoString("Imp_Root_H_Node"), &sRootNode);
-            if (nSizeCategory >= CREATURE_SIZE_LARGE
-                && sRootNode.GetLength() == 0)
-                g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
-                    sId, CExoString("Imp_Root_L_Node"), &sRootNode);
-        }
-        if (nSizeCategory > CREATURE_SIZE_INVALID
-            && sRootNode.GetLength() == 0)
-            g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
-                sId, CExoString("Imp_Root_M_Node"), &sRootNode);
-
-        if (sRootNode != "")
-        {
-            CExoString sTmp;
-            if ((g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bFlags0Hi & 1) == 0)
-            {
-                if (g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
-                        sId, CExoString("LowQuality"), &sTmp))
-                    sRootNode = sTmp;
-            }
-            if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nViolenceLevel <= 1)
-            {
-                CExoString sLowViolence;
-                if (g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
-                        sId, CExoString("LowViolence"), &sLowViolence))
-                {
-                    if (nSizeCategory > CREATURE_SIZE_LARGE)
-                        g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
-                            sLowViolence, CExoString("Imp_Root_H_Node"), &sRootNode);
-                    if (nSizeCategory >= CREATURE_SIZE_LARGE
-                        && sRootNode.GetLength() == 0)
-                        g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
-                            sLowViolence, CExoString("Imp_Root_L_Node"), &sRootNode);
-                    if (nSizeCategory > CREATURE_SIZE_INVALID
-                        && sRootNode.GetLength() == 0)
-                        g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
-                            sLowViolence, CExoString("Imp_Root_M_Node"), &sRootNode);
-                }
-            }
-        }
-
-        if (sRootNode.GetLength() == 0)
-        {
-            bHasImpact = g_pRules->m_p2DArrays->m_pVisualEffect->GetINTEntry(
-                sId, CExoString("ProgFX_Impact"), &nProgFXImpact);
-            bHasDuration = g_pRules->m_p2DArrays->m_pVisualEffect->GetINTEntry(
-                sId, CExoString("ProgFX_Duration"), &nProgFXDuration);
-            bHasCessation = g_pRules->m_p2DArrays->m_pVisualEffect->GetINTEntry(
-                sId, CExoString("ProgFX_Cessation"), &nProgFXCessation);
-        }
-        else
-        {
-            bHasImpact = 0;
-            bHasDuration = 0;
-            bHasCessation = 0;
+            if (g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
+                    sId, CExoString("LowViolence"), &sTmp))
+                sHeadCon = sTmp;
         }
     }
 
-    pPlaceable = 0;
-    pDoor = 0;
+    g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
+        sId, CExoString("Imp_Impact_Node"), &sImpactNode);
+    if (sImpactNode != "")
+    {
+        CExoString sTmp;
+        if ((g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bFlags0Hi & 1) == 0)
+        {
+            if (g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
+                    sId, CExoString("LowQuality"), &sTmp))
+                sImpactNode = sTmp;
+        }
+        if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nViolenceLevel <= 1)
+        {
+            CExoString sLowViolence;
+            if (g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
+                    sId, CExoString("LowViolence"), &sLowViolence))
+                g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
+                    sLowViolence, CExoString("Imp_Impact_Node"), &sImpactNode);
+        }
+    }
+
+    int nSizeCategory;
+    CSWCCreature* pCreature = pTarget->AsSWCCreature();
+    if (pCreature == 0
+        || g_pRules->m_p2DArrays->m_pAppearance->GetINTEntry(
+               pCreature->m_pCreatureAppearance->m_nAppearanceId,
+               CTwoDimArrays::COL2DA_APPEARANCETABLE_SIZECATEGORY, &nSizeCategory) == 0)
+    {
+        nSizeCategory = CREATURE_SIZE_MEDIUM;
+    }
+    else
+    {
+        if (nSizeCategory > CREATURE_SIZE_LARGE)
+            g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
+                sId, CExoString("Imp_Root_H_Node"), &sRootNode);
+        if (nSizeCategory >= CREATURE_SIZE_LARGE
+            && sRootNode.GetLength() == 0)
+            g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
+                sId, CExoString("Imp_Root_L_Node"), &sRootNode);
+    }
+    if (nSizeCategory > CREATURE_SIZE_INVALID
+        && sRootNode.GetLength() == 0)
+        g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
+            sId, CExoString("Imp_Root_M_Node"), &sRootNode);
+
+    if (sRootNode != "")
+    {
+        CExoString sTmp;
+        if ((g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bFlags0Hi & 1) == 0)
+        {
+            if (g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
+                    sId, CExoString("LowQuality"), &sTmp))
+                sRootNode = sTmp;
+        }
+        if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nViolenceLevel <= 1)
+        {
+            CExoString sLowViolence;
+            if (g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
+                    sId, CExoString("LowViolence"), &sLowViolence))
+            {
+                if (nSizeCategory > CREATURE_SIZE_LARGE)
+                    g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
+                        sLowViolence, CExoString("Imp_Root_H_Node"), &sRootNode);
+                if (nSizeCategory >= CREATURE_SIZE_LARGE
+                    && sRootNode.GetLength() == 0)
+                    g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
+                        sLowViolence, CExoString("Imp_Root_L_Node"), &sRootNode);
+                if (nSizeCategory > CREATURE_SIZE_INVALID
+                    && sRootNode.GetLength() == 0)
+                    g_pRules->m_p2DArrays->m_pVisualEffect->GetCExoStringEntry(
+                        sLowViolence, CExoString("Imp_Root_M_Node"), &sRootNode);
+            }
+        }
+    }
+
+    if (sRootNode.GetLength() == 0)
+    {
+        bHasImpact = g_pRules->m_p2DArrays->m_pVisualEffect->GetINTEntry(
+            sId, CExoString("ProgFX_Impact"), &nProgFXImpact);
+        bHasDuration = g_pRules->m_p2DArrays->m_pVisualEffect->GetINTEntry(
+            sId, CExoString("ProgFX_Duration"), &nProgFXDuration);
+        bHasCessation = g_pRules->m_p2DArrays->m_pVisualEffect->GetINTEntry(
+            sId, CExoString("ProgFX_Cessation"), &nProgFXCessation);
+    }
+    else
+    {
+        bHasImpact = 0;
+        bHasDuration = 0;
+        bHasCessation = 0;
+    }
+
+    CSWCPlaceable* pPlaceable = 0;
+    CSWCDoor* pDoor = 0;
     if (pSource != 0)
     {
         pPlaceable = pSource->AsSWCPlaceable();

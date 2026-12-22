@@ -179,11 +179,9 @@ void CSWSCombatRound::StartCombatRoundCast(int a1, int a2, unsigned long long oi
             m_oidSlave = oidTarget;
             CSWSCreature* pCreature =
                 g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidTarget);
-            unsigned long long oidAlly = m_oidMaster;
-            unsigned long long oidTarget2 = m_oidSlave;
+            pCreature->m_pCombatRound->m_oidMaster = m_oidMaster;
+            pCreature->m_pCombatRound->m_oidSlave = m_oidSlave;
             pCreature->m_pCombatRound->m_nTimer = 0;
-            pCreature->m_pCombatRound->m_oidMaster = oidAlly;
-            pCreature->m_pCombatRound->m_oidSlave = oidTarget2;
         }
     } else {
         m_oidMaster = oidTarget;
@@ -240,6 +238,8 @@ void CSWSCombatRound::StartCombatRound(unsigned long long oidTarget, int bAttack
 
 void CSWSCombatRound::EndCombatRound(int bEndRound)
 {
+    CSWSCreature* pCreature = m_pCreature;
+
     m_bRoundStarted = 0;
     m_nTimer = 0;
     m_nRoundLength = 0;
@@ -250,9 +250,9 @@ void CSWSCombatRound::EndCombatRound(int bEndRound)
     m_nAdditAttacks = 0;
     m_nCastsThisRound = 0;
 
-    if (m_pCreature != 0 && m_pCreature->m_bBodyFuel != 0) {
-        CSWSCreatureStats* pStats = m_pCreature->m_pStats;
-        pStats->m_nCurrentForcePoints = m_pCreature->GetMaxForcePoints();
+    if (pCreature != 0 && pCreature->m_bBodyFuel != 0) {
+        CSWSCreatureStats* pStats = pCreature->m_pStats;
+        pStats->m_nCurrentForcePoints = pCreature->GetMaxForcePoints();
     }
     K2_ASSUME(m_pCreature != 0);
 
@@ -290,10 +290,9 @@ void CSWSCombatRound::EndCombatRound(int bEndRound)
                     bSetAttemptedAttackTarget = 1;
                 }
             }
-        } else if (pObject->AsSWSDoor() != 0 && pObject->AsSWSDoor()->m_curOpenState != 0) {
-            m_oidAttackTarget = OBJECT_INVALID;
-        } else if (pObject->AsSWSPlaceable() != 0
-                   && pObject->AsSWSPlaceable()->m_bInventoryOpen != 0) {
+        } else if ((pObject->AsSWSDoor() != 0 && pObject->AsSWSDoor()->m_curOpenState != 0)
+                   || (pObject->AsSWSPlaceable() != 0
+                       && pObject->AsSWSPlaceable()->m_bInventoryOpen != 0)) {
             m_oidAttackTarget = OBJECT_INVALID;
         }
     }
@@ -331,15 +330,15 @@ void CSWSCombatRound::EndCombatRound(int bEndRound)
 
     m_pCreature->ClearAttackerList();
 
-    CSWCCreature* pLeader = g_pAppManager->m_pClientExoApp->GetSWParty()->GetPlayerCharacter();
     int bIsPlayerCharacter = 0;
-    if (pLeader != 0
-        && g_pAppManager->m_pServerExoApp->ClientToServerObjectId(pLeader->m_objectId)
-               == m_pCreature->m_objectId) {
-        bIsPlayerCharacter = 1;
-    } else {
-        m_pCreature->SetCombatMode(CSWSCreature::CREATURE_COMBAT_MODE_NONE, 1);
+    CSWCCreature* pLeader = g_pAppManager->m_pClientExoApp->GetSWParty()->GetPlayerCharacter();
+    if (pLeader != 0) {
+        unsigned long long oidLeader = g_pAppManager->m_pServerExoApp->ClientToServerObjectId(pLeader->m_objectId);
+        if (m_pCreature->m_objectId == oidLeader)
+            bIsPlayerCharacter = 1;
     }
+    if (!bIsPlayerCharacter)
+        m_pCreature->SetCombatMode(CSWSCreature::CREATURE_COMBAT_MODE_NONE, 1);
 
     int bNoAttackPending = 1;
     CExoLinkedListNode* pNode = m_pCreature->m_actionList.m_pInternal->m_pHead;
@@ -648,12 +647,12 @@ void CSWSCombatRound::AddEquipAction(unsigned long long oidItem, unsigned int nS
     DecrementRoundLength(1500, 1);
 
     CSWSCombatRoundAction* pAction = new CSWSCombatRoundAction;
+    pAction->m_nActionType = CSWSCombatRoundAction::TYPE_EQUIP;
+    pAction->m_nActionTimer = 0;
     pAction->m_bIsPC = b;
     pAction->m_nAnimationTime = 1500;
     pAction->m_oidTarget = oidItem;
-    pAction->m_nActionTimer = 0;
     pAction->m_nInventorySlot = nSlot;
-    pAction->m_nActionType = CSWSCombatRoundAction::TYPE_EQUIP;
     pAction->m_nActionParam = a;
 
     CExoLinkedListNode* pNode = m_pRoundActionList->m_pInternal->m_pHead;
@@ -708,23 +707,22 @@ void CSWSCombatRound::AddSWSpellAction(unsigned int nSpellId, int nClassIndex, i
                                        unsigned char a10, int a11, int a12, unsigned char a13,
                                        int a14) {
     CSWSCombatRoundAction* pAction = new CSWSCombatRoundAction;
+    pAction->m_nActionType = CSWSCombatRoundAction::TYPE_CAST_SPELL;
+    pAction->m_nAnimation = SERVER_ANIMATION_CAST_1;
     pAction->m_nAnimationTime = 500;
-    pAction->m_nActionParam = a11;
-    pAction->m_nReserved1 = 0;
+    pAction->m_bIsPC = a14;
     pAction->m_nSpellId = nSpellId;
     pAction->m_nClassIndex = nClassIndex;
     pAction->m_nDomainLevel = nDomainLevel;
     pAction->m_nMetaMagic = nMetaMagic;
-    pAction->m_vTargetPosition = vTarget;
     pAction->m_bSkipReadyCount = bSkipReadyCount;
+    pAction->m_vTargetPosition = vTarget;
+    pAction->m_oidSpellTarget = oidTarget;
     pAction->m_bNoTarget = a8;
-    pAction->m_bIsPC = a14;
     pAction->m_bProjectile = a9;
     pAction->m_nPathType = a10;
-    pAction->m_oidSpellTarget = oidTarget;
+    pAction->m_nActionParam = a11;
     pAction->m_nFeatId = a12;
-    pAction->m_nActionType = CSWSCombatRoundAction::TYPE_CAST_SPELL;
-    pAction->m_nAnimation = SERVER_ANIMATION_CAST_1;
     pAction->m_nReadyKind = a13;
 
     if (m_pCreature->m_oidAttemptedSpellTarget == OBJECT_INVALID)
@@ -891,7 +889,7 @@ unsigned short CSWSCombatRound::GetSpecialAttackID(int nIndex) {
 void CSWSCombatRound::SetRoundPaused(int bPaused, unsigned long long objectId) {
     m_bRoundPaused = bPaused;
     m_oidPauseSource = objectId;
-    if (bPaused == 0 && m_bInfinitePause != 0) {
+    if (m_bInfinitePause != 0 && bPaused == 0) {
         m_bInfinitePause = 0;
     }
 }
@@ -1101,17 +1099,16 @@ int CSWSCombatRound::GetAttackActionPending() {
 int CSWSCombatRound::GetSpellActionPending() {
     if (m_pRoundActionList != 0) {
         CExoLinkedListNode* pNode = m_pRoundActionList->m_pInternal->m_pHead;
-        if (pNode != 0) {
-            CSWSCombatRoundAction* pAction =
-                m_pRoundActionList->GetAtPos(pNode);
-            while (pNode != 0) {
-                if (pAction != 0 && m_nTimer >= pAction->m_nActionTimer
-                        && pAction->m_nActionType == CSWSCombatRoundAction::TYPE_SPELL) {
-                    return 1;
-                }
-                pAction =
-                    m_pRoundActionList->GetNext(pNode);
+        CSWSCombatRoundAction* pAction;
+        if (pNode != 0)
+            pAction = m_pRoundActionList->GetAtPos(pNode);
+        while (pNode != 0) {
+            if (pAction != 0 && m_nTimer >= pAction->m_nActionTimer
+                    && pAction->m_nActionType == CSWSCombatRoundAction::TYPE_SPELL) {
+                return 1;
             }
+            pAction =
+                m_pRoundActionList->GetNext(pNode);
         }
     }
     return 0;
@@ -1274,40 +1271,61 @@ int CSWSCombatRound::ResolveEngagedState(unsigned long long objectId)
     CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(objectId);
     if (pObject == 0 || pObject->AsSWSCreature() == 0)
         return 0;
+    int bEngaged = 0;
 
     CSWSCreature* pCreature = pObject->AsSWSCreature();
-    int bInCombat = pCreature->m_pCombatRound->m_bRoundStarted;
-    unsigned long long idAttack = pCreature->m_attemptedAttackTargetId;
+    if (pCreature->m_pCombatRound->m_bRoundStarted == 0 &&
+        pCreature->m_attemptedAttackTargetId == OBJECT_INVALID)
+    {
+        bEngaged = 1;
+    }
 
-    int bEngaged = 0;
-    if (bInCombat == 0 && idAttack == OBJECT_INVALID)
+    unsigned long long idBase = m_pCreature->m_objectId;
+    if (pCreature->m_attemptedAttackTargetId == idBase ||
+        pCreature->m_oidAttemptedSpellTarget == idBase)
+    {
         bEngaged = 1;
-    if (idAttack == m_pCreature->m_objectId || pCreature->m_oidAttemptedSpellTarget == m_pCreature->m_objectId)
+    }
+
+    if (pCreature->m_pCombatRound->m_bRoundStarted != 0 &&
+        pCreature->m_attemptedAttackTargetId == OBJECT_INVALID)
+    {
         bEngaged = 1;
-    if (bInCombat == 0) {
-    } else if (pCreature->m_attemptedAttackTargetId == OBJECT_INVALID)
-        bEngaged = 1;
+    }
 
     CSWCCreature* pLeader = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
-    if (pLeader != 0 && pLeader->GetServerCreature()->m_objectId == objectId) {
+    if (pLeader != 0 && objectId == pLeader->GetServerCreature()->m_objectId)
+    {
+        if (pCreature->m_attemptedAttackTargetId == OBJECT_INVALID)
+        {
+            if (pCreature->m_oidAttemptedSpellTarget == pCreature->m_attemptedAttackTargetId)
+            {
+                bEngaged = 0;
+            }
+        }
+
         if (pCreature->m_attemptedAttackTargetId != OBJECT_INVALID &&
-            pCreature->m_attemptedAttackTargetId != m_pCreature->m_objectId) {
+            pCreature->m_attemptedAttackTargetId != m_pCreature->m_objectId)
+        {
             bEngaged = 0;
-        } else {
-            if (pCreature->m_attemptedAttackTargetId == OBJECT_INVALID &&
-                pCreature->m_oidAttemptedSpellTarget == OBJECT_INVALID)
-                bEngaged = 0;
-            if (pCreature->m_oidAttemptedSpellTarget != OBJECT_INVALID &&
-                pCreature->m_oidAttemptedSpellTarget != m_pCreature->m_objectId)
-                bEngaged = 0;
-            else if (pCreature->m_oidPendingAttackTarget != OBJECT_INVALID &&
-                     pCreature->m_oidPendingAttackTarget != m_pCreature->m_objectId)
-                bEngaged = 0;
+        }
+        else if (pCreature->m_oidAttemptedSpellTarget != OBJECT_INVALID &&
+                 pCreature->m_oidAttemptedSpellTarget != m_pCreature->m_objectId)
+        {
+            bEngaged = 0;
+        }
+        else if (pCreature->m_oidPendingAttackTarget != OBJECT_INVALID &&
+                 pCreature->m_oidPendingAttackTarget != m_pCreature->m_objectId)
+        {
+            bEngaged = 0;
         }
     }
 
     if (pCreature->IsDebilitated(1) != 0)
+    {
         return 0;
+    }
+
     return bEngaged;
 }
 
@@ -1370,24 +1388,19 @@ void CSWSCombatRound::DEBUGDumpCombatRoundToScreen(int nMode, const CExoString& 
     K2_UNUSED(nMode);
     (void)pszLabel;
 
-    CExoLinkedListNode* pNode = m_pRoundActionList->m_pInternal->m_pHead;
-    CSWSCombatRoundAction* pAction = 0;
-    if (pNode != 0)
-        pAction = m_pRoundActionList->GetAtPos(pNode);
-    while (pAction != 0)
-        pAction = m_pRoundActionList->GetNext(pNode);
+    CExoLinkedListNode* pNode = m_pRoundActionList->GetHeadPos();
+    if (pNode != 0) {
+        for (CSWSCombatRoundAction* pAction = m_pRoundActionList->GetAtPos(pNode); pAction != 0;
+             pAction = m_pRoundActionList->GetNext(pNode)) {
+        }
+    }
 }
 
 int CSWSCombatRound::GetCombatStepRequired(unsigned long long objectId)
 {
     CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(objectId);
     if (pObject != 0 && pObject->AsSWSObject() != 0 && pObject->AsSWSObject()->GetDead() == 0) {
-#if KOTOR1  // K1 also tests GetIsPCDying
         if (pObject->AsSWSObject()->GetIsPCDying() == 0 && (m_pCreature->m_nAIState & CSWSCreature::AI_STATE_MOBILE) != 0) {
-#else
-        pObject->AsSWSObject();
-        if ((m_pCreature->m_nAIState & CSWSCreature::AI_STATE_MOBILE) != 0) {
-#endif
             CSWSObject* pTarget = pObject->AsSWSObject();
             CSWSItem* pWeapon =
                     static_cast<CSWSItem*>(m_pCreature->m_pInventory->GetItemInSlot(CSWInventory::SLOT_RIGHTWEAPON));

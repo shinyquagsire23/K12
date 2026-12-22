@@ -223,7 +223,7 @@ public:
 
     unsigned int m_nInternalSubtype;
 
-    unsigned int m_nTableSize;
+    uint32_l_t m_nTableSize;
     CKeyTableEntry* m_paEntries;
     unsigned int m_nAddKeyProbes;
 

@@ -574,24 +574,27 @@ void KotorProgram::SetSkinMatrices(float* pfMatrices)
 
 void KotorProgram::SetLightData(float* pfData)
 {
-    if (m_nLightDataUniform < 0)
+    const int nUniform = m_nLightDataUniform;
+    if (nUniform < 0)
         return;
 
     // The upload sends the incoming array, not the cached copy.
     if (m_lightDataCache.IsDifferentAndCache(pfData))
-        ASLgl::glUniform4fv(m_nLightDataUniform, LIGHT_DATA_VEC4S, pfData);
+        ASLgl::glUniform4fv(nUniform, LIGHT_DATA_VEC4S, pfData);
 }
 
 void KotorProgram::SetFogData(float* pfData, float* pfColour)
 {
-    if (m_nFogColourUniform >= 0) {
+    const int nColour = m_nFogColourUniform;
+    if (nColour >= 0) {
         if (m_fogColourCache.IsDifferentAndCache(pfColour))
-            ASLgl::glUniform3fv(m_nFogColourUniform, 1, pfColour);
+            ASLgl::glUniform3fv(nColour, 1, pfColour);
     }
 
-    if (m_nFogDataUniform >= 0) {
+    const int nData = m_nFogDataUniform;
+    if (nData >= 0) {
         if (m_fogDataCache.IsDifferentAndCache(pfData))
-            ASLgl::glUniform4fv(m_nFogDataUniform, 1, pfData);
+            ASLgl::glUniform4fv(nData, 1, pfData);
     }
 }
 
@@ -621,11 +624,12 @@ template bool KotorProgramCachedValue<12>::IsDifferentAndCache(float* pfValues);
 
 void KotorProgram::SetVertexShaderParams(float* pfParams)
 {
-    if (m_nVertexShaderUniform < 0)
+    const int nUniform = m_nVertexShaderUniform;
+    if (nUniform < 0)
         return;
 
     if (m_vertexShaderCache.IsDifferentAndCache(pfParams))
-        ASLgl::glUniform4fv(m_nVertexShaderUniform, 1, pfParams);
+        ASLgl::glUniform4fv(nUniform, 1, pfParams);
 }
 
 #ifdef K2_QOL_BUMPMAPS

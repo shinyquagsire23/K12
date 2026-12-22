@@ -25,10 +25,9 @@ BSPNode::~BSPNode()
 int RFaceSplitTest(List<Vector>& verts, const Plane& plane)
 {
     int nMask = 0;
-    for (int64_t i = 1; i <= verts.m_count; i++)
+    for (int i = 0; i < verts.m_count; i++)
     {
-        float fDist = dot(plane.normal, verts.m_pData[i - 1]) + plane.d;
-        nMask |= fDist < 0.0f ? 1 : 2;
+        nMask |= dot(plane.normal, verts.m_pData[i]) + plane.d < 0.0f ? 1 : 2;
         if (nMask == 3)
             break;
     }

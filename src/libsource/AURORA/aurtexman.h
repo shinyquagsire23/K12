@@ -126,9 +126,12 @@ class TextureController;
 namespace Aurora { enum AuroraTextureFormats : int; }
 
 // Per-texture memory accounting, by category.
-enum { TMS_TOTAL, TMS_LIGHTMAP, TMS_COMPRESSED, TMS_CUBEMAP, TMS_BUMPMAP, TMS_COUNT };
 struct TEXTUREMEMORYSTATS {
-    int m_anMemory[TMS_COUNT];
+    int m_nTotal;
+    int m_nLightmap;
+    int m_nCompressed;
+    int m_nCubeMap;
+    int m_nBumpMap;
 };
 
 class CAurTextureBasic : public CAurTexture {
@@ -239,7 +242,7 @@ public:
     unsigned char          m_bFullyLoaded;
     unsigned char          m_bInvalid;
     unsigned char          m_bNormalizationCubeMap;
-    unsigned char          m_bReleaseRaster;
+    bool                   m_bReleaseRaster;
     unsigned char          m_bMemoryDirty;
     bool                   m_bProcessed;
     unsigned char          m_bTxiLoaded;

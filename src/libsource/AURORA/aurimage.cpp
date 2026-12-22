@@ -17,7 +17,7 @@
 #include "port/libcstring.h"
 #include "port/libcmath.h"
 
-int g_nImagesDownSampled;
+extern int g_nImagesDownSampled;
 
 
 struct TiffHeader {
@@ -210,17 +210,21 @@ unsigned char* ImageDownSampleToRequiredSize(int nWidth, int nHeight, unsigned c
             {
                 for (int j = 0; j < nBox; j++)
                 {
-                    unsigned char* pPixel = pData + ((y * nBox + i) * nWidth + x * nBox + j) * 4;
-                    nSum0 += pPixel[0];
-                    nSum1 += pPixel[1];
-                    nSum2 += pPixel[2];
-                    nSum3 += pPixel[3];
+                    int nIdx = ((y * nBox + i) * static_cast<unsigned int>(nWidth) + x * nBox + j) * 4;
+                    nSum0 += pData[nIdx];
+                    nSum1 += pData[nIdx + 1];
+                    nSum2 += pData[nIdx + 2];
+                    nSum3 += pData[nIdx + 3];
                 }
             }
-            pNew[(y * nOutWidth + x) * 4] = static_cast<unsigned char>(nSum0 / (nBox * nBox));
-            pNew[(y * nOutWidth + x) * 4 + 1] = static_cast<unsigned char>(nSum1 / (nBox * nBox));
-            pNew[(y * nOutWidth + x) * 4 + 2] = static_cast<unsigned char>(nSum2 / (nBox * nBox));
-            pNew[(y * nOutWidth + x) * 4 + 3] = static_cast<unsigned char>(nSum3 / (nBox * nBox));
+            nSum0 /= nBox * nBox;
+            nSum1 /= nBox * nBox;
+            nSum2 /= nBox * nBox;
+            nSum3 /= nBox * nBox;
+            pNew[(y * nOutWidth + x) * 4] = static_cast<unsigned char>(nSum0);
+            pNew[(y * nOutWidth + x) * 4 + 1] = static_cast<unsigned char>(nSum1);
+            pNew[(y * nOutWidth + x) * 4 + 2] = static_cast<unsigned char>(nSum2);
+            pNew[(y * nOutWidth + x) * 4 + 3] = static_cast<unsigned char>(nSum3);
         }
     }
     return pNew;
@@ -228,59 +232,50 @@ unsigned char* ImageDownSampleToRequiredSize(int nWidth, int nHeight, unsigned c
 
 unsigned char* ImageDownSample(int nWidth, int nHeight, int nBpp, unsigned char* pData)
 {
-    int i;
     g_nImagesDownSampled++;
     int nHalfWidth = nWidth / 2;
     int nHalfHeight = nHeight / 2;
-
     unsigned char* pNew = new unsigned char[nHalfHeight * nHalfWidth * nBpp];
 
-    if (nBpp == 2)
-    {
-        if (nHeight < 2)
-            return pNew;
-        for (int y = 0; y < nHalfHeight; y++)
-        {
-            for (int x = 0; x < nHalfWidth; x++)
-            {
-                for (int k = 0; k < nBpp; k++)
-                {
-                    int nSumHi = 0;
-                    int nSumLo = 0;
-                    for (i = 0; i < 2; i++)
-                        for (int j = 0; j < 2; j++)
-                        {
-                            unsigned char nByte =
-                                pData[(y * 2 + i) * nWidth * nBpp + (x * 2 + j) * nBpp + k];
-                            nSumHi += nByte & 0xF0;
-                            nSumLo += nByte & 0x0F;
-                        }
-                    pNew[(y * nHalfWidth + x) * nBpp + k] =
-                        static_cast<unsigned char>((nSumHi / 4 & 0xF0) | (nSumLo / 4 & 0x0F));
-                }
-            }
-        }
-        return pNew;
-    }
     if (nBpp == 3 || nBpp == 4 || nBpp == 1)
     {
-        if (nHeight < 2)
-            return pNew;
         for (int y = 0; y < nHalfHeight; y++)
         {
             for (int x = 0; x < nHalfWidth; x++)
             {
-                for (int k = 0; k < nBpp; k++)
+                for (int i = 0; i < nBpp; i++)
                 {
-                    int nSum = 0;
-                    for (i = 0; i < 2; i++)
-                        for (int j = 0; j < 2; j++)
-                            nSum += pData[((y * 2 + i) * nWidth + x * 2 + j) * nBpp + k];
-                    pNew[(y * nHalfWidth + x) * nBpp + k] = static_cast<unsigned char>(nSum / 4);
+                    pNew[(y * nHalfWidth + x) * nBpp + i] =
+                        (pData[(y * 2 * nWidth + x * 2) * nBpp + i] +
+                         pData[(y * 2 * nWidth + (x * 2 + 1)) * nBpp + i] +
+                         pData[((y * 2 + 1) * nWidth + x * 2) * nBpp + i] +
+                         pData[((y * 2 + 1) * nWidth + (x * 2 + 1)) * nBpp + i]) / 4;
                 }
             }
         }
-        return pNew;
+    }
+    else if (nBpp == 2)
+    {
+        for (int y = 0; y < nHalfHeight; y++)
+        {
+            for (int x = 0; x < nHalfWidth; x++)
+            {
+                for (int i = 0; i < nBpp; i++)
+                {
+                    pNew[(y * nHalfWidth + x) * nBpp + i] = 0;
+                    pNew[(y * nHalfWidth + x) * nBpp + i] =
+                        (((pData[(y * 2 * nWidth + x * 2) * nBpp + i] & 0xF0) +
+                          (pData[(y * 2 * nWidth + (x * 2 + 1)) * nBpp + i] & 0xF0) +
+                          (pData[((y * 2 + 1) * nWidth + x * 2) * nBpp + i] & 0xF0) +
+                          (pData[((y * 2 + 1) * nWidth + (x * 2 + 1)) * nBpp + i] & 0xF0)) / 4) & 0xF0;
+                    pNew[(y * nHalfWidth + x) * nBpp + i] |=
+                        (((pData[(y * 2 * nWidth + x * 2) * nBpp + i] & 0x0F) +
+                          (pData[(y * 2 * nWidth + (x * 2 + 1)) * nBpp + i] & 0x0F) +
+                          (pData[((y * 2 + 1) * nWidth + x * 2) * nBpp + i] & 0x0F) +
+                          (pData[((y * 2 + 1) * nWidth + (x * 2 + 1)) * nBpp + i] & 0x0F)) / 4) & 0x0F;
+                }
+            }
+        }
     }
     return pNew;
 }
@@ -323,8 +318,19 @@ void ImageGammaCorrect(int nWidth, int nHeight, int nBpp, unsigned char* pData, 
         pData[i] = static_cast<unsigned char>(powf(pData[i] / 255.0f, fInv) * 255.0f);
 }
 
-int g_nImagesDecoded;
+extern int g_nImagesDecoded;
 int shortcircuitdecode;
+
+#if KOTOR1 && !defined(K2_FIX_ENGINE_BUGS)
+// One table entry into the output; the output's own alignment test is made once by the caller.
+static inline void PutDecodedLong(unsigned long long* pDst, bool bDstAligned, const unsigned long long* pEntry)
+{
+    if ((reinterpret_cast<uint64_t>(pEntry) & 3) == 0 && bDstAligned)
+        *pDst = *pEntry;
+    else
+        __builtin_memcpy(reinterpret_cast<char*>(pDst), reinterpret_cast<const char*>(pEntry), sizeof(*pDst));
+}
+#endif
 
 unsigned char* ImageDecode(unsigned char* pSrc, int nWidth, int nHeight, unsigned char* pPalette,
                            int nUnused, int* pnPalettePage, int nPageCount)
@@ -337,8 +343,13 @@ unsigned char* ImageDecode(unsigned char* pSrc, int nWidth, int nHeight, unsigne
     int nSize = nHeight * nWidth;
     unsigned char* pBuffer = new unsigned char[nSize * 4];
 
+#if KOTOR1 && !defined(K2_FIX_ENGINE_BUGS)
+    unsigned char aTable[15360];
+    unsigned char* pTableBytes = aTable;
+#else
     unsigned int aTable[15360 / 4];
     unsigned char* pTableBytes = reinterpret_cast<unsigned char*>(aTable);
+#endif
 #ifdef K2_FIX_ENGINE_BUGS
     if (nPageCount > static_cast<int>(sizeof(aTable) / 1024))
         nPageCount = static_cast<int>(sizeof(aTable) / 1024);
@@ -346,16 +357,17 @@ unsigned char* ImageDecode(unsigned char* pSrc, int nWidth, int nHeight, unsigne
 #endif
     for (int i = 0; i < nPageCount; i++)
         memcpy(pTableBytes + i * 1024, pPalette + static_cast<uint64_t>(pnPalettePage[i]) * 1024,
-               sizeof(aTable[0]) * 256);
+               sizeof(unsigned int) * 256);
 
 #ifdef K2_FIX_ENGINE_BUGS
     unsigned int* pOut = reinterpret_cast<unsigned int*>(pBuffer);
 #else
     unsigned long long* pOut = reinterpret_cast<unsigned long long*>(pBuffer);
+#if KOTOR1
+    bool bOutAligned = (reinterpret_cast<uint64_t>(pBuffer) & 3) == 0;
 #endif
-    if (nHeight < 1)
-        return pBuffer;
-    for (unsigned int y = 0; y < static_cast<unsigned int>(nHeight); y++)
+#endif
+    for (int y = 0; y < nHeight; y++)
     {
         int nRow = y * nWidth;
         for (int x = 0; x < nWidth; x++)
@@ -363,6 +375,9 @@ unsigned char* ImageDecode(unsigned char* pSrc, int nWidth, int nHeight, unsigne
             unsigned int nIndex = pSrc[(nRow + x) * 2] | (pSrc[(nRow + x) * 2 + 1] << 8);
 #ifdef K2_FIX_ENGINE_BUGS
             *pOut++ = nIndex < sizeof(aTable) / sizeof(aTable[0]) ? aTable[nIndex] : 0;
+#elif KOTOR1
+            PutDecodedLong(pOut, bOutAligned, reinterpret_cast<unsigned long long*>(&aTable[nIndex * 4]));
+            pOut++;
 #else
             *pOut++ = *reinterpret_cast<unsigned long long*>(&aTable[nIndex]);
 #endif
@@ -394,12 +409,12 @@ void ImageLowpassLowQualityBlur2(unsigned char* pData, int nWidth, int nHeight)
         {
             for (int i = 0; i < 3; i++)
             {
-                int nRow = ((nHeight - 1 + y + i) % nHeight) * nWidth;
+                int nRow = (nHeight + y + i - 1) % nHeight;
                 for (int j = 0; j < 3; j++)
                 {
-                    if (!((i == 0 || i == 2) && (j == 0 || j == 2)))
+                    if ((j != 0 && j != 2) || (i != 0 && i != 2))
                         newimage[y * nWidth + x] +=
-                            pData[nRow + (nWidth + x + j - 1) % nWidth] >> anShift[i][j];
+                            pData[nRow * nWidth + (nWidth + x + j - 1) % nWidth] >> anShift[i][j];
                 }
             }
         }
@@ -414,18 +429,23 @@ void ImageLowpassLowQualityBlur(unsigned char* pDst, unsigned char* pSrc, int nW
     static const float afKernel[3][3] = {
         { 0.0f, 0.1f, 0.0f }, { 0.1f, 0.5f, 0.1f }, { 0.0f, 0.1f, 0.0f }
     };
-    for (int y = (nPart * nHeight) / 3; y < ((nPart + 1) * nHeight) / 3; y++)
+    int y;
+    int x;
+    int i;
+    int j;
+
+    for (y = (nPart * nHeight) / 3; y < ((nPart + 1) * nHeight) / 3; y++)
     {
-        for (int x = 0; x < nWidth; x++)
+        for (x = 0; x < nWidth; x++)
         {
-            for (int i = 0; i < 3; i++)
+            for (i = 0; i < 3; i++)
             {
-                int nRow = ((nHeight - 1 + y + i) % nHeight) * nWidth;
-                for (int j = 0; j < 3; j++)
+                int nRow = (nHeight + y + i - 1) % nHeight;
+                for (j = 0; j < 3; j++)
                 {
-                    if (!((i == 0 || i == 2) && (j == 0 || j == 2)))
+                    if ((j != 0 && j != 2) || (i != 0 && i != 2))
                         pDst[y * nWidth + x] += static_cast<unsigned char>(
-                            afKernel[i][j] * static_cast<float>(pSrc[nRow + (nWidth + x + j - 1) % nWidth]));
+                            static_cast<float>(pSrc[nRow * nWidth + (nWidth + x + j - 1) % nWidth]) * afKernel[i][j]);
                 }
             }
         }
@@ -537,34 +557,19 @@ unsigned char* ImageAddColorModulateAlpha(unsigned char* pData, int nWidth, int 
     if (nBpp < 4)
         return pData;
 
-    float fR = nR;
-    float fG = nG;
-    float fB = nB;
-
     for (y = 0; y < nHeight; y++)
     {
         for (x = 0; x < nWidth; x++)
         {
-            if (nBpp == 1)
-            {
-                unsigned char* pPixel = pData + static_cast<int64_t>(y * nWidth + x) * nBpp;
-                unsigned char nA = pPixel[3];
-                float fA = nA / 255.0f;
-                pPixel[0] = static_cast<unsigned char>(fA * pPixel[0] + (1.0f - fA) * fR);
-                pPixel[1] = static_cast<unsigned char>(fA * pPixel[1] + (1.0f - fA) * fG);
-                pPixel[2] = static_cast<unsigned char>(fA * pData[y * nWidth + x + 2] + (1.0f - fA) * fB);
-                pPixel[3] = 255;
-            }
-            else
-            {
-                unsigned char* pPixel = pData + static_cast<int64_t>(y * nWidth + x) * nBpp;
-                unsigned char nA = pPixel[3];
-                float fA = nA / 255.0f;
-                pPixel[0] = static_cast<unsigned char>(fA * pPixel[0] + (1.0f - fA) * fR);
-                pPixel[1] = static_cast<unsigned char>(fA * pPixel[1] + (1.0f - fA) * fG);
-                pPixel[2] = static_cast<unsigned char>(fA * pPixel[2] + (1.0f - fA) * fB);
-                pPixel[3] = 255;
-            }
+            unsigned char nA = pData[(y * nWidth + x) * nBpp + 3];
+            float fA = nA / 255.0f;
+            pData[(y * nWidth + x) * nBpp] =
+                static_cast<unsigned char>(fA * pData[(y * nWidth + x) * nBpp] + (1.0f - fA) * nR);
+            pData[(y * nWidth + x) * nBpp + 1] =
+                static_cast<unsigned char>(fA * pData[(y * nWidth + x) * nBpp + 1] + (1.0f - fA) * nG);
+            pData[(y * nWidth + x) * nBpp + 2] =
+                static_cast<unsigned char>(fA * pData[(y * nWidth + x) * nBpp + 2] + (1.0f - fA) * nB);
+            pData[(y * nWidth + x) * nBpp + 3] = 255;
         }
     }
     return pData;
@@ -591,25 +596,29 @@ unsigned char* ImageGetSubImage(unsigned char* pData, int nWidth, int nHeight, i
 
 void ImageFillAlpha(unsigned char* pData, int nWidth, int nHeight, int nBpp, const Vector& vColor)
 {
-    int x;
-    int y;
-    if (nBpp != 4)
-        return;
-
-    for (y = 0; y < nHeight; y++)
+    int i;
+    int j;
+    if (nBpp == 4)
     {
-        for (x = 0; x < nWidth; x++)
+        for (i = 0; i < nHeight; i++)
         {
-            unsigned char* pPixel = pData + (y * nWidth + x) * nBpp;
-            unsigned char nA = pPixel[3];
-            float fA = nA / 255.0f;
-            float fR = (static_cast<float>(pPixel[0]) / 255.0f * fA + vColor.x * (1.0f - fA)) * 255.0f;
-            float fG = (static_cast<float>(pPixel[1]) / 255.0f * fA + vColor.y * (1.0f - fA)) * 255.0f;
-            float fB = (static_cast<float>(pPixel[2]) / 255.0f * fA + vColor.z * (1.0f - fA)) * 255.0f;
-            pPixel[0] = static_cast<unsigned char>(static_cast<int>(fR));
-            pPixel[1] = static_cast<unsigned char>(static_cast<int>(fG));
-            pPixel[2] = static_cast<unsigned char>(static_cast<int>(fB));
-            pPixel[3] = 255;
+            for (j = 0; j < nWidth; j++)
+            {
+                int nOffset = 4 * (j + nWidth * i);
+                Vector vPixel;
+                vPixel.x = pData[nOffset] / 255.0f;
+                vPixel.y = pData[nOffset + 1] / 255.0f;
+                vPixel.z = pData[nOffset + 2] / 255.0f;
+                float fAlpha = pData[nOffset + 3] / 255.0f;
+                Vector vResult = fAlpha * vPixel + (1.0f - fAlpha) * vColor;
+                int nRed = static_cast<int>(vResult.x * 255.0f);
+                int nGreen = static_cast<int>(vResult.y * 255.0f);
+                int nBlue = static_cast<int>(vResult.z * 255.0f);
+                pData[nOffset] = static_cast<unsigned char>(nRed);
+                pData[nOffset + 1] = static_cast<unsigned char>(nGreen);
+                pData[nOffset + 2] = static_cast<unsigned char>(nBlue);
+                pData[nOffset + 3] = 255;
+            }
         }
     }
 }
@@ -623,10 +632,8 @@ unsigned char* ImageCrop(unsigned char* pData, int nWidth, int nHeight, int nBpp
     {
         for (int x = 0; x < nCropWidth; x++)
         {
-            unsigned char* pSrc = pData + ((y + nY) * nWidth + x + nX) * nBpp;
-            unsigned char* pDst = pNew + (y * nCropWidth + x) * nBpp;
             for (int b = 0; b < nBpp; b++)
-                pDst[b] = pSrc[b];
+                pNew[(y * nCropWidth + x) * nBpp + b] = pData[((y + nY) * nWidth + x + nX) * nBpp + b];
         }
     }
     return pNew;
@@ -635,117 +642,88 @@ unsigned char* ImageCrop(unsigned char* pData, int nWidth, int nHeight, int nBpp
 unsigned char* ImageScale(unsigned char* pData, int nSrcWidth, int nSrcHeight, int nBpp,
                           int nDestWidth, int nDestHeight)
 {
-    int nDestRowBytes = nDestWidth * nBpp;
-    if (nDestRowBytes * nDestHeight == 0)
+    int nSize = nDestHeight * nDestWidth * nBpp;
+    if (nSize == 0)
         return 0;
+    unsigned char* pScaled = new unsigned char[nSize];
+    unsigned int* pRow = new unsigned int[nDestWidth * nBpp];
+    size_t nRowBytes = nDestWidth * nBpp * sizeof(unsigned int);
+    memset(pRow, 0, nRowBytes);
 
-    unsigned char* pOut = new unsigned char[nDestRowBytes * nDestHeight];
-    unsigned int* pAccum = new unsigned int[nDestRowBytes];
-    memset(pAccum, 0, nDestRowBytes * sizeof(unsigned int));
-
-    int nSrcRow = 0;
-    int nRowWeight = nDestHeight;
-    int nSrcWeight = nSrcHeight;
-    int y = 0;
-    while (y < nDestHeight)
+    int nDestRemainingY = nDestHeight;
+    int nSrcY = 0;
+    int nDestY = 0;
+    int nSrcRemainingY = nSrcHeight;
+    while (nDestY < nDestHeight)
     {
-        int nYWeight = (nRowWeight >= nSrcWeight) ? nSrcWeight : nRowWeight;
-        int nDestLeft = nDestWidth;
-        int nSrcLeft = nSrcWidth;
-        int nCol = 0;
-        for (int x = 0; x < nDestWidth;)
+        int nHeight = nDestRemainingY;
+        if (nDestRemainingY >= nSrcRemainingY)
+            nHeight = nSrcRemainingY;
+        int nDestX = 0;
+        int nSrcX = 0;
+        int nDestRemainingX = nDestWidth;
+        int nSrcRemainingX = nSrcWidth;
+        while (nDestX < nDestWidth)
         {
-            int bAdvanceCol;
-            if (nDestLeft >= nSrcLeft)
+            if (nDestRemainingX >= nSrcRemainingX)
             {
-                int nWeight = nSrcLeft * nYWeight;
-                for (int c = 0; c < nBpp; c++) {
-                    K2_ASSUME(x * nBpp + c < nDestRowBytes);   // x < nDestWidth
-                    pAccum[x * nBpp + c] +=
-                        pData[nBpp * (nSrcRow * nSrcWidth + nCol) + c] * nWeight;
+                for (int i = 0; i < nBpp; ++i) {
+                    K2_ASSUME(nDestX * nBpp + i < nDestWidth * nBpp);   // nDestX < nDestWidth
+                    pRow[nDestX * nBpp + i] += nHeight * nSrcRemainingX *
+                        pData[(nSrcY * nSrcWidth + nSrcX) * nBpp + i];
                 }
-                nDestLeft -= nSrcLeft;
-                if (nDestLeft == 0)
+                nDestRemainingX -= nSrcRemainingX;
+                if (nDestRemainingX == 0)
                 {
-                    nDestLeft = nDestWidth;
-                    bAdvanceCol = 1;
+                    nDestRemainingX = nDestWidth;
+                    ++nSrcX;
                 }
-                else
-                {
-                    bAdvanceCol = 0;
-                }
-                x++;
-                nSrcLeft = nSrcWidth;
+                nSrcRemainingX = nSrcWidth;
+                ++nDestX;
             }
             else
             {
-                int nWeight = nDestLeft * nYWeight;
-                for (int c = 0; c < nBpp; c++) {
-                    K2_ASSUME(x * nBpp + c < nDestRowBytes);   // x < nDestWidth
-                    pAccum[x * nBpp + c] +=
-                        pData[nBpp * (nSrcRow * nSrcWidth + nCol) + c] * nWeight;
+                for (int i = 0; i < nBpp; ++i) {
+                    K2_ASSUME(nDestX * nBpp + i < nDestWidth * nBpp);   // nDestX < nDestWidth
+                    pRow[nDestX * nBpp + i] += nDestRemainingX * nHeight *
+                        pData[(nSrcY * nSrcWidth + nSrcX) * nBpp + i];
                 }
-                nSrcLeft -= nDestLeft;
-                nDestLeft = nDestWidth;
-                bAdvanceCol = 1;
+                nSrcRemainingX -= nDestRemainingX;
+                nDestRemainingX = nDestWidth;
+                ++nSrcX;
             }
-            nCol += bAdvanceCol;
         }
-
-        int nRemain = nRowWeight - nSrcWeight;
-#if !KOTOR1
-        if (!(nRowWeight >= nSrcWeight))
+        if (nDestRemainingY >= nSrcRemainingY)
         {
-            nSrcWeight -= nRowWeight;
-            nRowWeight = nDestHeight;
-            nSrcRow++;
-            continue;
-        }
-#else
-        // K1 tests the finished row first and carries the source row in the else.
-        if (nRowWeight >= nSrcWeight)
-#endif
-        {
-            int nDenom = nSrcWidth * nSrcHeight;
-            int nRound = nDenom / 2;
-            unsigned char* pOutRow = pOut + static_cast<int64_t>(y * nDestWidth) * nBpp;
-            for (int x = 0; x < nDestWidth; x++)
+            int nArea = nSrcHeight * nSrcWidth;
+            for (nDestX = 0; nDestX < nDestWidth; ++nDestX)
             {
-                for (int c = 0; c < nBpp; c++)
-                {
-                    K2_ASSUME((y * nDestWidth + x) * nBpp + c < nDestRowBytes * nDestHeight);   // y < nDestHeight
-                    pOutRow[x * nBpp + c] = static_cast<unsigned char>((pAccum[x * nBpp + c] + nRound) / nDenom);
+                for (int i = 0; i < nBpp; ++i) {
+                    K2_ASSUME((nDestY * nDestWidth + nDestX) * nBpp + i < nSize);   // nDestY < nDestHeight
+                    pScaled[(nDestY * nDestWidth + nDestX) * nBpp + i] =
+                        (nArea / 2 + pRow[nDestX * nBpp + i]) / nArea;
                 }
             }
-            if (nRemain == 0)
+            nDestRemainingY -= nSrcRemainingY;
+            if (nDestRemainingY == 0)
             {
-                nRowWeight = nDestHeight;
-                nSrcRow++;
+                nDestRemainingY = nDestHeight;
+                ++nSrcY;
             }
-            else
-            {
-                nRowWeight = nRemain;
-            }
-            y++;
-            memset(pAccum, 0, nDestRowBytes * sizeof(unsigned int));
-            // The destination budget carries its remainder into the next row; the source budget
-            // restarts every row.
-            nSrcWeight = nSrcHeight;
+            ++nDestY;
+            nSrcRemainingY = nSrcHeight;
+            memset(pRow, 0, nRowBytes);
         }
-#if KOTOR1
         else
         {
-            nSrcWeight -= nRowWeight;
-            nRowWeight = nDestHeight;
-            nSrcRow++;
+            nSrcRemainingY -= nDestRemainingY;
+            nDestRemainingY = nDestHeight;
+            ++nSrcY;
         }
-#endif
     }
-
-    delete[] pAccum;
-    return pOut;
+    delete[] pRow;
+    return pScaled;
 }
-
 unsigned char* ImageConvert32to16bit(unsigned char* pData, int nWidth, int nHeight, int nBpp,
                                      int* pFormatOut)
 {
@@ -823,9 +801,9 @@ int ImageReadS3TCHeader(char* pszName, int* pWidth, int* pHeight, int* pFormat, 
     {
         FormatName(szPath, 256, "%s.dds", pszName);
         pFile = fopen(szPath, "rb");
-        if (!pFile)
-            return 0;
     }
+    if (!pFile)
+        return 0;
 
     ImageReadS3TCHeader(pFile, pWidth, pHeight, pFormat, pUnknown, pF);
     fclose(pFile);
@@ -984,9 +962,8 @@ unsigned char* ImageRead16bit(char* pszName, int* pWidth, int* pHeight, float* p
     fread(pF, 4, 1, pFile);
     fread(pUnknown, 4, 1, pFile);
 
-    int nSize = *pWidth * *pHeight;
-    unsigned char* pNew = new unsigned char[nSize * 2];
-    fread(pNew, 1, nSize * 2, pFile);
+    unsigned char* pNew = new unsigned char[*pWidth * *pHeight * 2];
+    fread(pNew, 1, *pWidth * *pHeight * 2, pFile);
     fclose(pFile);
     return pNew;
 }
@@ -1019,6 +996,7 @@ unsigned char* ImageRead(char* pszName, int* pWidth, int* pHeight, int* pBpp)
     return ImageReadTGA(pszName, pWidth, pHeight, pBpp);
 }
 
+__attribute__((no_stack_protector))
 unsigned char* ImageRead(FILE* pFile, int* pWidth, int* pHeight, int* pBpp)
 {
     return ImageReadTGA(pFile, pWidth, pHeight, pBpp);
@@ -1185,6 +1163,22 @@ void ImageWriteTGA(char* pszName, int nWidth, int nHeight, int nBpp, unsigned ch
 void ImageWriteTGA(char* pszName, int nWidth, int nHeight, int nBpp, unsigned char* pData,
                    bool bFlipY)
 {
+    TGAHeader header;
+    header.m_idLength = 0;
+    header.m_colorMapType = 0;
+    header.m_imageType = 2;
+    header.m_abColorMapSpec[0] = 0;
+    header.m_abColorMapSpec[1] = 0;
+    header.m_abColorMapSpec[2] = 0;
+    header.m_abColorMapSpec[3] = 0;
+    header.m_abColorMapSpec[4] = 0;
+    header.m_xOrigin = 0;
+    header.m_yOrigin = 0;
+    header.m_width = static_cast<unsigned short>(nWidth);
+    header.m_height = static_cast<unsigned short>(nHeight);
+    header.m_bitsPerPixel = static_cast<unsigned char>(8 * nBpp);
+    header.m_descriptor = 0;
+
     char szPath[1024];
     __strcpy_chk(szPath, pszName, sizeof(szPath));
 
@@ -1192,25 +1186,19 @@ void ImageWriteTGA(char* pszName, int nWidth, int nHeight, int nBpp, unsigned ch
     if (!pFile)
         return;
 
-    TGAHeader header;
-    memset(&header, 0, sizeof(header));
-    header.m_imageType = 2;
-    header.m_width = static_cast<unsigned short>(nWidth);
-    header.m_height = static_cast<unsigned short>(nHeight);
-    header.m_bitsPerPixel = static_cast<unsigned char>(nBpp << 3);
     fwrite(&header, sizeof(header), 1, pFile);
 
-    int nSize = nWidth * nHeight * nBpp;
     unsigned char* pNew = ImageDup(pData, nWidth, nHeight, nBpp, 0);
     if (bFlipY)
         ImageFlipY(pNew, nWidth, nHeight, nBpp);
     ImageFlipRB(pNew, nWidth, nHeight, nBpp);
 
+    int nSize = nWidth * nHeight * nBpp;
     fwrite(pNew, 1, nSize, pFile);
 #ifdef K2_FIX_ENGINE_BUGS
     delete[] pNew;
 #else
-    delete pNew;
+    operator delete(pNew);
 #endif
     fclose(pFile);
 }
@@ -1224,7 +1212,9 @@ Complex operator*(const Complex& a, const Complex& b)
 
 Complex operator*(const Complex& a, float f)
 {
-    return Complex{a.m_fRe * f, a.m_fIm * f};
+    float fRe = a.m_fRe * f;
+    float fIm = a.m_fIm * f;
+    return Complex{fRe, fIm};
 }
 
 Complex operator+(const Complex& a, const Complex& b)

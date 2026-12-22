@@ -41,7 +41,8 @@ struct CSWPartyFollowData {
     // The leader's world yaw in degrees (not radians) when this sample was recorded.
     float         m_fLeaderYaw;
     // The companions' world formation positions for this sample; ProcessPoint fills both.
-    CSWPartyFollowPos m_aFormationPos[2];
+    CSWPartyFollowPos m_vFirstMemberPosition;
+    CSWPartyFollowPos m_vSecondMemberPosition;
 };
 
 // Per-member follow-point solver, embedded in the party rather than held by pointer: its methods
@@ -211,7 +212,7 @@ struct CSWParty {
     Quaternion         m_followAnchorOrientation;
     CSWPartyFollowDataArray m_followData;         // embedded, not a pointer
     // Unmodelled tail slot that no shipped build reads or writes.
-    uint64_ll_t m_nReserved2;
+    uint64_ll_a4_t m_nReserved2;
 
     CSWParty();
     ~CSWParty();

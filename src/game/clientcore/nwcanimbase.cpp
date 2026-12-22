@@ -260,7 +260,8 @@ void CSWCAnimBase::SetGroundTilt(Vector const& vTilt, Vector const& vFacing)
     if (!m_pModel)
         return;
     float fComplement = 90.0f - Pitch(vTilt);
-    Quaternion qTilt(cross(zaxis, vTilt), fComplement * 0.017453292f);
+    Vector vAxis = cross(zaxis, vTilt);
+    Quaternion qTilt(vAxis, fComplement * 0.017453292f);
     Quaternion qBlended = slerp(qTilt, m_quatFc, 0.5f);
     m_quatFc = qTilt;
     Quaternion qOrientation = qBlended * YawPitchRoll(Yaw(vFacing), 0.0f, 0.0f);
@@ -402,24 +403,22 @@ int CSWCAnimBase::ReplaceTexture(unsigned char which, CResRef const& sOld, CResR
 {
     char szOld[17];
     char szNew[17];
-    int nResult = 0;
     if (!m_pModel || which != ANIM_MODEL_BODY)
-        return nResult;
+        return 0;
     sOld.CopyToString(szOld);
     sNew.CopyToString(szNew);
     _strlwr(szOld);
     _strlwr(szNew);
     m_pModel->ReplaceTexture(szOld, szNew, nCount, paData, nOffset);
-    nResult = 1;
     if (bCache)
     {
-        m_bModelTextureDataCached = nResult;
         m_resModelTexture = sNew;
+        m_bModelTextureDataCached = 1;
         m_nModelTextureCount = static_cast<unsigned char>(nCount);
         m_nModelTextureOffset = static_cast<unsigned char>(nOffset);
         memcpy(m_anModelTextureData, paData + nOffset, nCount * sizeof(unsigned short));
     }
-    return nResult;
+    return 1;
 }
 
 int CSWCAnimBase::ReplaceTexture(CResRef const& sOld, CResRef const& sNew, unsigned int nCount,
@@ -979,17 +978,15 @@ char CSWCAnimBase::GetCenterPoint(Vector& v)
         }
 
         Vector vCenter = (vHi - vLo) * 0.5f + vLo;
-        float fPoint = dot(vDir, vCenter);
-        float fCam = dot(vDir, vCamPos);
-        if (!(fPoint > fCam))
-            nRet = 2;
-        else
+        if (dot(vDir, vCenter) > dot(vDir, vCamPos))
             nRet = 1;
+        else
+            nRet = 2;
 
-        Vector vScreen = pCamera->MapToScreen(vCenter, true);
+        vCenter = pCamera->MapToScreen(vCenter, true);
         CSWGuiManager* pGui = g_pAppManager->m_pClientExoApp->GetSWGuiManager();
-        v.x = vScreen.x * pGui->m_nScreenWidth;
-        v.y = vScreen.y * pGui->m_nScreenHeight;
+        v.x = vCenter.x * pGui->m_nScreenWidth;
+        v.y = vCenter.y * pGui->m_nScreenHeight;
     }
     return nRet;
 }
@@ -1001,51 +998,52 @@ int CSWCAnimBase::GetBoundingRect(CAurObject* pObject, CSWGuiExtent& rExtent)
 {
     int i;
     CAurCamera* pCamera = g_pAppManager->m_pClientExoApp->GetModuleCamera();
-    if (pObject == 0 || pCamera == 0)
+    if (pObject == 0 || pCamera == 0) {
         return 0;
+    } else {
+        Vector vMin;
+        Vector vMax;
+        Vector vPos = pObject->GetPosition();
+        Quaternion qOrientation = pObject->GetOrientation();
+        float fClipNear, fClipFar;
+        Vector vCamPos = pCamera->GetPosition();
+        Vector vDir = -pCamera->GetOrientation().zdir();
+        pCamera->GetClipDist(fClipNear, fClipFar);
+        pObject->GetBoundingBox(vMin, vMax);
 
-    Vector vMin;
-    Vector vMax;
-    Vector vPos = pObject->GetPosition();
-    Quaternion qOrientation = pObject->GetOrientation();
-    Vector vCamPos = pCamera->GetPosition();
-    Vector vDir = -pCamera->GetOrientation().zdir();
-    float fClipNear, fClipFar;
-    pCamera->GetClipDist(fClipNear, fClipFar);
-    pObject->GetBoundingBox(vMin, vMax);
+        Vector vCorners[8];
+        vCorners[0] = vMin;
+        vCorners[1] = vMax;
+        vCorners[2] = Vector(vMin.x, vMin.y, vMax.z);
+        vCorners[3] = Vector(vMin.x, vMax.y, vMin.z);
+        vCorners[4] = Vector(vMax.x, vMin.y, vMin.z);
+        vCorners[5] = Vector(vMin.x, vMax.y, vMax.z);
+        vCorners[6] = Vector(vMax.x, vMin.y, vMax.z);
+        vCorners[7] = Vector(vMax.x, vMax.y, vMin.z);
 
-    Vector vCorners[8];
-    vCorners[0] = vMin;
-    vCorners[1] = vMax;
-    vCorners[2] = Vector(vMin.x, vMin.y, vMax.z);
-    vCorners[3] = Vector(vMin.x, vMax.y, vMin.z);
-    vCorners[4] = Vector(vMax.x, vMin.y, vMin.z);
-    vCorners[5] = Vector(vMin.x, vMax.y, vMax.z);
-    vCorners[6] = Vector(vMax.x, vMin.y, vMax.z);
-    vCorners[7] = Vector(vMax.x, vMax.y, vMin.z);
+        float fMinX = 3.402823466e+38f;
+        float fMinY = 3.402823466e+38f;
+        float fMaxX = -3.402823466e+38f;
+        float fMaxY = -3.402823466e+38f;
+        for (i = 0; i < 8; i++) {
+            vCorners[i] = RotateVector(vCorners[i], qOrientation);
+            vCorners[i] = vCorners[i] + vPos;
+            float fDepth = dot(vDir, vCorners[i] - vCamPos);
+            if (fDepth <= fClipNear)
+                return 0;
+            vCorners[i] = pCamera->MapToScreen(vCorners[i], true);
+            fMinX = (fMinX < vCorners[i].x) ? fMinX : vCorners[i].x;
+            fMinY = (fMinY < vCorners[i].y) ? fMinY : vCorners[i].y;
+            fMaxX = (fMaxX > vCorners[i].x) ? fMaxX : vCorners[i].x;
+            fMaxY = (fMaxY > vCorners[i].y) ? fMaxY : vCorners[i].y;
+        }
 
-    float fMinX = 3.402823466e+38f;
-    float fMinY = 3.402823466e+38f;
-    float fMaxX = -3.402823466e+38f;
-    float fMaxY = -3.402823466e+38f;
-    for (i = 0; i < 8; i++) {
-        vCorners[i] = RotateVector(vCorners[i], qOrientation);
-        vCorners[i] = vCorners[i] + vPos;
-        float fDepth = dot(vDir, vCorners[i] - vCamPos);
-        if (fDepth <= fClipNear)
-            return 0;
-        vCorners[i] = pCamera->MapToScreen(vCorners[i], true);
-        fMinX = (fMinX < vCorners[i].x) ? fMinX : vCorners[i].x;
-        fMinY = (fMinY < vCorners[i].y) ? fMinY : vCorners[i].y;
-        fMaxX = (fMaxX > vCorners[i].x) ? fMaxX : vCorners[i].x;
-        fMaxY = (fMaxY > vCorners[i].y) ? fMaxY : vCorners[i].y;
+        CSWGuiManager* pGui = g_pAppManager->m_pClientExoApp->GetSWGuiManager();
+        rExtent.x = static_cast<int>(fMinX * pGui->m_nScreenWidth);
+        rExtent.y = static_cast<int>(fMinY * pGui->m_nScreenHeight);
+        rExtent.w = static_cast<int>((fMaxX - fMinX) * pGui->m_nScreenWidth);
+        rExtent.h = static_cast<int>((fMaxY - fMinY) * pGui->m_nScreenHeight);
     }
-
-    CSWGuiManager* pGui = g_pAppManager->m_pClientExoApp->GetSWGuiManager();
-    rExtent.x = static_cast<int>(fMinX * pGui->m_nScreenWidth);
-    rExtent.y = static_cast<int>(fMinY * pGui->m_nScreenHeight);
-    rExtent.w = static_cast<int>((fMaxX - fMinX) * pGui->m_nScreenWidth);
-    rExtent.h = static_cast<int>((fMaxY - fMinY) * pGui->m_nScreenHeight);
     return 1;
 }
 
@@ -1058,11 +1056,264 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
 #if !KOTOR1
     int bHasUnarmedFeat = m_bHasUnarmedFeat;
 #endif
+
     if (m_creatureType == CREATURE_TYPE_FULL) {
         switch (nAnimation) {
+        case SERVER_ANIMATION_WALK:
+        case SERVER_ANIMATION_WALK_BACKWARD:
+            if (nWeaponClass == WEAPON_CLASS_SINGLE_SABER) {
+                if (static_cast<unsigned char>(m_nPoweredHandMask) > 0) {
+                    nResult = CLIENT_ANIMATION_WALK_SINGLE_SABER;
+                    break;
+                }
+            } else if (nWeaponClass == WEAPON_CLASS_DUAL_SABER) {
+                if (static_cast<unsigned char>(m_nPoweredHandMask) > 0) {
+                    nResult = CLIENT_ANIMATION_WALK_DUAL_SABER;
+                    break;
+                }
+            } else if (nWeaponClass == WEAPON_CLASS_TWO_HANDED_SABER) {
+                if (static_cast<unsigned char>(m_nPoweredHandMask) > 0) {
+                    nResult = CLIENT_ANIMATION_WALK_STUN_BATON;
+                    break;
+                }
+            } else if (nWeaponClass == WEAPON_CLASS_RIFLE) {
+                nResult = CLIENT_ANIMATION_WALK_RIFLE;
+                break;
+            } else if (nWeaponClass == WEAPON_CLASS_HEAVY_CARBINE) {
+                nResult = CLIENT_ANIMATION_WALK_RIFLE;
+                break;
+            }
+            nResult = CLIENT_ANIMATION_WALK;
+            break;
+        case SERVER_ANIMATION_RUN:
+            if (m_runLooksAwful) {
+                nResult = CLIENT_ANIMATION_WALK;
+                break;
+            }
+            if (nWeaponClass == WEAPON_CLASS_SINGLE_SABER) {
+                if (static_cast<unsigned char>(m_nPoweredHandMask) > 0) {
+                    nResult = CLIENT_ANIMATION_RUN_SINGLE_SABER;
+                    break;
+                }
+            } else if (nWeaponClass == WEAPON_CLASS_DUAL_SABER) {
+                if (static_cast<unsigned char>(m_nPoweredHandMask) > 0) {
+                    nResult = CLIENT_ANIMATION_RUN_DUAL_SABER;
+                    break;
+                }
+            } else if (nWeaponClass == WEAPON_CLASS_TWO_HANDED_SABER) {
+                if (static_cast<unsigned char>(m_nPoweredHandMask) > 0) {
+                    nResult = CLIENT_ANIMATION_RUN_STUN_BATON;
+                    break;
+                }
+            } else if (nWeaponClass == WEAPON_CLASS_RIFLE) {
+                nResult = CLIENT_ANIMATION_RUN_RIFLE;
+                break;
+            } else if (nWeaponClass == WEAPON_CLASS_HEAVY_CARBINE) {
+                nResult = CLIENT_ANIMATION_RUN_RIFLE;
+                break;
+            }
+            nResult = CLIENT_ANIMATION_RUN;
+            break;
+        case SERVER_ANIMATION_PAUSE2:
+            nResult = CLIENT_ANIMATION_PAUSE_2;
+            break;
+        case SERVER_ANIMATION_PAUSE_SCRATCH_HEAD:
+            nResult = CLIENT_ANIMATION_PAUSE_SCRATCH_HEAD;
+            break;
+        case SERVER_ANIMATION_PAUSE_BORED:
+            nResult = CLIENT_ANIMATION_PAUSE_BORED;
+            break;
+        case SERVER_ANIMATION_PAUSE_TIRED:
+            nResult = CLIENT_ANIMATION_PAUSE_TIRED;
+            break;
+        case SERVER_ANIMATION_PAUSE_DRUNK:
+            nResult = CLIENT_ANIMATION_PAUSE_POISONED;
+            break;
+        case SERVER_ANIMATION_HEAD_TURN_RIGHT:
+            nResult = CLIENT_ANIMATION_HEAD_TURN_RIGHT;
+            break;
+        case SERVER_ANIMATION_HEAD_TURN_LEFT:
+            nResult = CLIENT_ANIMATION_HEAD_TURN_LEFT;
+            break;
+#if !KOTOR1
+        case SERVER_ANIMATION_OPEN:
+            nResult = CLIENT_ANIMATION_PLACEABLE_OPEN;
+            break;
+        case SERVER_ANIMATION_CLOSED:
+            nResult = CLIENT_ANIMATION_DOOR_CLOSED;
+            break;
+#endif
+        case SERVER_ANIMATION_CONJURE_1:
+            nResult = CLIENT_ANIMATION_CAST_OUT_1;
+            break;
+        case SERVER_ANIMATION_CONJURE_2:
+            nResult = CLIENT_ANIMATION_CAST_OUT_2;
+            break;
+        case SERVER_ANIMATION_TAUNT:
+            nResult = CLIENT_ANIMATION_TAUNT;
+            break;
+        case SERVER_ANIMATION_VICTORY:
+            nResult = CLIENT_ANIMATION_VICTORY;
+            break;
+        case SERVER_ANIMATION_MEDITATE:
+        case SERVER_ANIMATION_WORSHIP:
+            nResult = CLIENT_ANIMATION_MEDITATE;
+            break;
+        case SERVER_ANIMATION_BOW:
+            nResult = CLIENT_ANIMATION_BOW;
+            break;
+        case SERVER_ANIMATION_SPASM:
+            nResult = CLIENT_ANIMATION_SPASM;
+            break;
+        case SERVER_ANIMATION_GET_LOW:
+            nResult = CLIENT_ANIMATION_GET_FROM_GROUND;
+            break;
+        case SERVER_ANIMATION_GET_MID:
+            nResult = CLIENT_ANIMATION_GET_FROM_TABLE;
+            break;
+        case SERVER_ANIMATION_DEAD:
+            nResult = CLIENT_ANIMATION_DEAD_1;
+            break;
+        case SERVER_ANIMATION_DEAD_2:
+            nResult = CLIENT_ANIMATION_DEAD_2;
+            break;
+        case SERVER_ANIMATION_CAST_1:
+            nResult = CLIENT_ANIMATION_CAST_OUT_LOOP_1;
+            break;
+        case SERVER_ANIMATION_CAST_2:
+            nResult = CLIENT_ANIMATION_CAST_OUT_LOOP_2;
+            break;
+        case SERVER_ANIMATION_CAST_3:
+            nResult = CLIENT_ANIMATION_CAST_OUT_LOOP_3;
+            break;
+        case SERVER_ANIMATION_THROW_SABER_LOOP:
+            nResult = CLIENT_ANIMATION_THROW_SABER_LOOP;
+            break;
+        case SERVER_ANIMATION_TALK_PLEADING:
+            nResult = CLIENT_ANIMATION_TALK_PLEADING;
+            break;
+        case SERVER_ANIMATION_TALK_FORCEFUL:
+            nResult = CLIENT_ANIMATION_TALK_FORCEFUL;
+            break;
+        case SERVER_ANIMATION_TALK_LAUGHING:
+            nResult = CLIENT_ANIMATION_TALK_LAUGHING;
+            break;
+        case SERVER_ANIMATION_TALK_SAD:
+            nResult = CLIENT_ANIMATION_TALK_SAD;
+            break;
+        case SERVER_ANIMATION_TALK_NORMAL:
+            nResult = CLIENT_ANIMATION_TALK_NORMAL;
+            break;
+        case SERVER_ANIMATION_INJECT:
+            nResult = CLIENT_ANIMATION_INJECT;
+            break;
+        case SERVER_ANIMATION_GREETING:
+            nResult = CLIENT_ANIMATION_GREETING;
+            break;
+        case SERVER_ANIMATION_SALUTE:
+            nResult = CLIENT_ANIMATION_SALUTE;
+            break;
+        case SERVER_ANIMATION_DAMAGE:
+        case SERVER_ANIMATION_DAMAGE_2:
+            nResult = CLIENT_ANIMATION_GENERIC_DAMAGE;
+            break;
+        case SERVER_ANIMATION_USE_COMPUTER:
+            nResult = CLIENT_ANIMATION_USE_COMPUTER;
+            break;
+        case SERVER_ANIMATION_ACTIVATE:
+            nResult = CLIENT_ANIMATION_ACTIVATE;
+            break;
+        case SERVER_ANIMATION_DEACTIVATE:
+            nResult = CLIENT_ANIMATION_DROID_DISABLED;
+            break;
+        case SERVER_ANIMATION_HORROR:
+            nResult = CLIENT_ANIMATION_HORROR;
+            break;
+        case SERVER_ANIMATION_WALK_INJURED:
+            nResult = CLIENT_ANIMATION_WALK_INJURED;
+            break;
+        case SERVER_ANIMATION_RUN_INJURED:
+            if (m_runLooksAwful)
+                nResult = CLIENT_ANIMATION_WALK_INJURED;
+            else
+                nResult = CLIENT_ANIMATION_RUN_INJURED;
+            break;
+        case SERVER_ANIMATION_STEALTH:
+            nResult = CLIENT_ANIMATION_WALK_STEALTH;
+            break;
         case SERVER_ANIMATION_PAUSE:
         case SERVER_ANIMATION_PAUSE_ALT:
             nResult = CLIENT_ANIMATION_PAUSE_1;
+            break;
+        case SERVER_ANIMATION_PAUSE_INJURED:
+            nResult = CLIENT_ANIMATION_PAUSE_INJURED;
+            break;
+        case SERVER_ANIMATION_CHOKE:
+            nResult = CLIENT_ANIMATION_CHOKE;
+            break;
+        case SERVER_ANIMATION_THROW_HIGH:
+            nResult = CLIENT_ANIMATION_THROW_GRENADE_1;
+            break;
+        case SERVER_ANIMATION_THROW_LOW:
+            nResult = CLIENT_ANIMATION_THROW_GRENADE_2;
+            break;
+        case SERVER_ANIMATION_THROW_SABER:
+            nResult = CLIENT_ANIMATION_THROW_SABER;
+            break;
+        case SERVER_ANIMATION_WHIRLWIND:
+            nResult = CLIENT_ANIMATION_WHIRLWIND;
+            break;
+        case SERVER_ANIMATION_FLIRT:
+            nResult = CLIENT_ANIMATION_FLIRT;
+            break;
+        case SERVER_ANIMATION_USE_COMPUTER_LOOP:
+            nResult = CLIENT_ANIMATION_USE_COMPUTER_LOOP;
+            break;
+        case SERVER_ANIMATION_DANCE:
+            nResult = CLIENT_ANIMATION_DANCE_1;
+            break;
+        case SERVER_ANIMATION_DANCE1:
+            nResult = CLIENT_ANIMATION_DANCE_2;
+            break;
+        case SERVER_ANIMATION_PERSUADE:
+            nResult = CLIENT_ANIMATION_PERSUADE;
+            break;
+        case SERVER_ANIMATION_UNLOCK_DOOR:
+            nResult = CLIENT_ANIMATION_UNLOCK_DOOR;
+            break;
+        case SERVER_ANIMATION_DISARM_DOOR_MINE:
+            nResult = CLIENT_ANIMATION_UNLOCK_DOOR;
+            break;
+        case SERVER_ANIMATION_UNLOCK_CONTAINER:
+            nResult = CLIENT_ANIMATION_UNLOCK_CONTAINER;
+            break;
+        case SERVER_ANIMATION_DISARM_CONTAINER_MINE:
+            nResult = CLIENT_ANIMATION_UNLOCK_CONTAINER;
+            break;
+        case SERVER_ANIMATION_DISARM_MINE:
+        case SERVER_ANIMATION_RECOVER_MINE:
+#if !KOTOR1
+        case SERVER_ANIMATION_CHECK_BODY:
+#endif
+            nResult = CLIENT_ANIMATION_DISABLE_MINE;
+            break;
+        case SERVER_ANIMATION_SET_MINE:
+            nResult = CLIENT_ANIMATION_SET_MINE;
+            break;
+        case SERVER_ANIMATION_SLEEP:
+            nResult = CLIENT_ANIMATION_SLEEP;
+            break;
+        case SERVER_ANIMATION_PARALYZED:
+            nResult = CLIENT_ANIMATION_PARALYZED;
+            break;
+        case SERVER_ANIMATION_PRONE:
+            nResult = CLIENT_ANIMATION_PRONE;
+            break;
+        case SERVER_ANIMATION_PAUSE3:
+            nResult = CLIENT_ANIMATION_PAUSE_3;
+            break;
+        case SERVER_ANIMATION_WELD:
+            nResult = CLIENT_ANIMATION_WELD;
             break;
         case SERVER_ANIMATION_READY:
         case SERVER_ANIMATION_READY_ALT:
@@ -1085,288 +1336,51 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
             case WEAPON_CLASS_DUAL_BLASTER:
                 nResult = CLIENT_ANIMATION_DUAL_BLASTER_READY;
                 break;
-            case WEAPON_CLASS_RIFLE:
-            case WEAPON_CLASS_HEAVY_CARBINE:
-                nResult = CLIENT_ANIMATION_RIFLE_READY;
-                break;
             case WEAPON_CLASS_NATURAL:
 #if KOTOR1
                 nResult = CLIENT_ANIMATION_NATURAL_READY;
 #else
-                nResult = (bHasUnarmedFeat == 0) ? CLIENT_ANIMATION_NATURAL_READY : CLIENT_ANIMATION_UNARMED_READY;
+                nResult = bHasUnarmedFeat ? CLIENT_ANIMATION_UNARMED_READY : CLIENT_ANIMATION_NATURAL_READY;
 #endif
-                break;
-            }
-            break;
-        case SERVER_ANIMATION_WALK:
-        case SERVER_ANIMATION_WALK_BACKWARD:
-            nResult = CLIENT_ANIMATION_WALK_RIFLE;
-            switch (nWeaponClass) {
-            case WEAPON_CLASS_SINGLE_SABER:
-                nResult = CLIENT_ANIMATION_WALK_SINGLE_SABER;
-                if (static_cast<unsigned char>(m_nPoweredHandMask) == 0)
-                    nResult = CLIENT_ANIMATION_WALK;
-                break;
-            case WEAPON_CLASS_TWO_HANDED_SABER:
-                nResult = CLIENT_ANIMATION_WALK_STUN_BATON;
-                if (static_cast<unsigned char>(m_nPoweredHandMask) == 0)
-                    nResult = CLIENT_ANIMATION_WALK;
-                break;
-            case WEAPON_CLASS_DUAL_SABER:
-                nResult = CLIENT_ANIMATION_WALK_DUAL_SABER;
-                if (static_cast<unsigned char>(m_nPoweredHandMask) == 0)
-                    nResult = CLIENT_ANIMATION_WALK;
-                break;
-            case WEAPON_CLASS_SINGLE_BLASTER:
-            case WEAPON_CLASS_DUAL_BLASTER:
-            case WEAPON_CLASS_NATURAL:
-                nResult = CLIENT_ANIMATION_WALK;
                 break;
             case WEAPON_CLASS_RIFLE:
             case WEAPON_CLASS_HEAVY_CARBINE:
-                break;
-            default:
-                nResult = CLIENT_ANIMATION_WALK;
+                nResult = CLIENT_ANIMATION_RIFLE_READY;
                 break;
             }
             break;
-        case SERVER_ANIMATION_RUN:
-            if (m_runLooksAwful == 0) {
-                nResult = CLIENT_ANIMATION_RUN_RIFLE;
-                switch (nWeaponClass) {
-                case WEAPON_CLASS_SINGLE_SABER:
-                    nResult = CLIENT_ANIMATION_RUN_SINGLE_SABER;
-                    if (static_cast<unsigned char>(m_nPoweredHandMask) == 0)
-                        nResult = CLIENT_ANIMATION_RUN;
-                    break;
-                case WEAPON_CLASS_TWO_HANDED_SABER:
-                    nResult = CLIENT_ANIMATION_RUN_STUN_BATON;
-                    if (static_cast<unsigned char>(m_nPoweredHandMask) == 0)
-                        nResult = CLIENT_ANIMATION_RUN;
-                    break;
-                case WEAPON_CLASS_DUAL_SABER:
-                    nResult = CLIENT_ANIMATION_RUN_DUAL_SABER;
-                    if (static_cast<unsigned char>(m_nPoweredHandMask) == 0)
-                        nResult = CLIENT_ANIMATION_RUN;
-                    break;
-                case WEAPON_CLASS_SINGLE_BLASTER:
-                case WEAPON_CLASS_DUAL_BLASTER:
-                case WEAPON_CLASS_NATURAL:
-                    nResult = CLIENT_ANIMATION_RUN;
-                    break;
-                case WEAPON_CLASS_RIFLE:
-                case WEAPON_CLASS_HEAVY_CARBINE:
-                    break;
-                default:
-                    nResult = CLIENT_ANIMATION_RUN;
-                    break;
-                }
-            } else
-                nResult = CLIENT_ANIMATION_WALK;
+        case SERVER_ANIMATION_DEAD_PRONE:
+            nResult = CLIENT_ANIMATION_DEAD_PRONE;
+            break;
+        case SERVER_ANIMATION_DIE:
+            nResult = CLIENT_ANIMATION_DIE_1;
+            break;
+        case SERVER_ANIMATION_ATTACK:
+        case SERVER_ANIMATION_ATTACK_2:
+            nResult = CLIENT_ANIMATION_GENERIC_ATTACK;
             break;
 #if !KOTOR1
         case SERVER_ANIMATION_KNOCKDOWN_FROM_BEHIND:
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_KNOCKDOWN_FROM_FRONT:
 #endif
         case SERVER_ANIMATION_FALL_FROM_BEHIND:
         case SERVER_ANIMATION_FALL_FROM_FRONT:
             nResult = CLIENT_ANIMATION_KNOCKED_DOWN;
             break;
-        case SERVER_ANIMATION_DEAD:
-            nResult = CLIENT_ANIMATION_DEAD_1;
+        case SERVER_ANIMATION_TALK_INJURED:
+            nResult = CLIENT_ANIMATION_TALK_INJURED;
             break;
-        case SERVER_ANIMATION_DEAD_2:
-            nResult = CLIENT_ANIMATION_DEAD_2;
-            break;
-        case SERVER_ANIMATION_ATTACK:
-        case SERVER_ANIMATION_ATTACK_2:
-            nResult = CLIENT_ANIMATION_GENERIC_ATTACK;
-            break;
-        case SERVER_ANIMATION_DODGE:
-            nResult = CLIENT_ANIMATION_GENERIC_DODGE;
+        case SERVER_ANIMATION_LISTEN_INJURED:
+            nResult = CLIENT_ANIMATION_LISTEN_INJURED;
             break;
         case SERVER_ANIMATION_PARRY:
             nResult = CLIENT_ANIMATION_GENERIC_PARRY;
             break;
-        case SERVER_ANIMATION_DAMAGE:
-        case SERVER_ANIMATION_DAMAGE_2:
-            nResult = CLIENT_ANIMATION_GENERIC_DAMAGE;
-            break;
-        case SERVER_ANIMATION_CONJURE_1:
-            nResult = CLIENT_ANIMATION_CAST_OUT_1;
-            break;
-        case SERVER_ANIMATION_CONJURE_2:
-            nResult = CLIENT_ANIMATION_CAST_OUT_2;
-            break;
-        case SERVER_ANIMATION_CAST_1:
-            nResult = CLIENT_ANIMATION_CAST_OUT_LOOP_1;
-            break;
-        case SERVER_ANIMATION_CAST_2:
-            nResult = CLIENT_ANIMATION_CAST_OUT_LOOP_2;
-            break;
-        case SERVER_ANIMATION_CAST_3:
-            nResult = CLIENT_ANIMATION_CAST_OUT_LOOP_3;
-            break;
-#if !KOTOR1
-        case SERVER_ANIMATION_OPEN:
-            nResult = CLIENT_ANIMATION_PLACEABLE_OPEN;
-            break;
-#endif
-#if !KOTOR1
-        case SERVER_ANIMATION_CLOSED:
-            nResult = CLIENT_ANIMATION_DOOR_CLOSED;
-            break;
-#endif
-        case SERVER_ANIMATION_SPASM:
-            nResult = CLIENT_ANIMATION_SPASM;
-            break;
-        case SERVER_ANIMATION_TAUNT:
-            nResult = CLIENT_ANIMATION_TAUNT;
-            break;
-        case SERVER_ANIMATION_GREETING:
-            nResult = CLIENT_ANIMATION_GREETING;
+        case SERVER_ANIMATION_DODGE:
+            nResult = CLIENT_ANIMATION_GENERIC_DODGE;
             break;
         case SERVER_ANIMATION_LISTEN:
             nResult = CLIENT_ANIMATION_LISTEN;
-            break;
-        case SERVER_ANIMATION_MEDITATE:
-        case SERVER_ANIMATION_WORSHIP:
-            nResult = CLIENT_ANIMATION_MEDITATE;
-            break;
-        case SERVER_ANIMATION_SALUTE:
-            nResult = CLIENT_ANIMATION_SALUTE;
-            break;
-        case SERVER_ANIMATION_BOW:
-            nResult = CLIENT_ANIMATION_BOW;
-            break;
-        case SERVER_ANIMATION_TALK_NORMAL:
-            nResult = CLIENT_ANIMATION_TALK_NORMAL;
-            break;
-        case SERVER_ANIMATION_TALK_PLEADING:
-            nResult = CLIENT_ANIMATION_TALK_PLEADING;
-            break;
-        case SERVER_ANIMATION_TALK_FORCEFUL:
-            nResult = CLIENT_ANIMATION_TALK_FORCEFUL;
-            break;
-        case SERVER_ANIMATION_TALK_LAUGHING:
-            nResult = CLIENT_ANIMATION_TALK_LAUGHING;
-            break;
-        case SERVER_ANIMATION_TALK_SAD:
-            nResult = CLIENT_ANIMATION_TALK_SAD;
-            break;
-        case SERVER_ANIMATION_VICTORY:
-            nResult = CLIENT_ANIMATION_VICTORY;
-            break;
-        case SERVER_ANIMATION_PAUSE2:
-            nResult = CLIENT_ANIMATION_PAUSE_2;
-            break;
-        case SERVER_ANIMATION_HEAD_TURN_LEFT:
-            nResult = CLIENT_ANIMATION_HEAD_TURN_LEFT;
-            break;
-        case SERVER_ANIMATION_HEAD_TURN_RIGHT:
-            nResult = CLIENT_ANIMATION_HEAD_TURN_RIGHT;
-            break;
-        case SERVER_ANIMATION_PAUSE_SCRATCH_HEAD:
-            nResult = CLIENT_ANIMATION_PAUSE_SCRATCH_HEAD;
-            break;
-        case SERVER_ANIMATION_PAUSE_BORED:
-            nResult = CLIENT_ANIMATION_PAUSE_BORED;
-            break;
-        case SERVER_ANIMATION_PAUSE_TIRED:
-            nResult = CLIENT_ANIMATION_PAUSE_TIRED;
-            break;
-        case SERVER_ANIMATION_PAUSE_DRUNK:
-            nResult = CLIENT_ANIMATION_PAUSE_POISONED;
-            break;
-        case SERVER_ANIMATION_GET_LOW:
-            nResult = CLIENT_ANIMATION_GET_FROM_GROUND;
-            break;
-        case SERVER_ANIMATION_GET_MID:
-            nResult = CLIENT_ANIMATION_GET_FROM_TABLE;
-            break;
-        case SERVER_ANIMATION_THROW_SABER_LOOP:
-            nResult = CLIENT_ANIMATION_THROW_SABER_LOOP;
-            break;
-        case SERVER_ANIMATION_INJECT:
-            nResult = CLIENT_ANIMATION_INJECT;
-            break;
-        case SERVER_ANIMATION_PAUSE_INJURED:
-            nResult = CLIENT_ANIMATION_PAUSE_INJURED;
-            break;
-        case SERVER_ANIMATION_WALK_INJURED:
-            nResult = CLIENT_ANIMATION_WALK_INJURED;
-            break;
-        case SERVER_ANIMATION_RUN_INJURED:
-            nResult = (m_runLooksAwful == 0) ? CLIENT_ANIMATION_RUN_INJURED : CLIENT_ANIMATION_WALK_INJURED;
-            break;
-        case SERVER_ANIMATION_WHIRLWIND:
-            nResult = CLIENT_ANIMATION_WHIRLWIND;
-            break;
-        case SERVER_ANIMATION_DEACTIVATE:
-            nResult = CLIENT_ANIMATION_DROID_DISABLED;
-            break;
-        case SERVER_ANIMATION_FLIRT:
-            nResult = CLIENT_ANIMATION_FLIRT;
-            break;
-        case SERVER_ANIMATION_USE_COMPUTER_LOOP:
-            nResult = CLIENT_ANIMATION_USE_COMPUTER_LOOP;
-            break;
-        case SERVER_ANIMATION_DANCE:
-            nResult = CLIENT_ANIMATION_DANCE_1;
-            break;
-        case SERVER_ANIMATION_DANCE1:
-            nResult = CLIENT_ANIMATION_DANCE_2;
-            break;
-        case SERVER_ANIMATION_HORROR:
-            nResult = CLIENT_ANIMATION_HORROR;
-            break;
-        case SERVER_ANIMATION_USE_COMPUTER:
-            nResult = CLIENT_ANIMATION_USE_COMPUTER;
-            break;
-        case SERVER_ANIMATION_PERSUADE:
-            nResult = CLIENT_ANIMATION_PERSUADE;
-            break;
-        case SERVER_ANIMATION_ACTIVATE:
-        case SERVER_ANIMATION_ACTIVATE_ITEM:
-            nResult = CLIENT_ANIMATION_ACTIVATE;
-            break;
-        case SERVER_ANIMATION_UNLOCK_DOOR:
-        case SERVER_ANIMATION_DISARM_DOOR_MINE:
-            nResult = CLIENT_ANIMATION_UNLOCK_DOOR;
-            break;
-        case SERVER_ANIMATION_THROW_HIGH:
-            nResult = CLIENT_ANIMATION_THROW_GRENADE_1;
-            break;
-        case SERVER_ANIMATION_THROW_LOW:
-            nResult = CLIENT_ANIMATION_THROW_GRENADE_2;
-            break;
-        case SERVER_ANIMATION_UNLOCK_CONTAINER:
-        case SERVER_ANIMATION_DISARM_CONTAINER_MINE:
-            nResult = CLIENT_ANIMATION_UNLOCK_CONTAINER;
-            break;
-        case SERVER_ANIMATION_DISARM_MINE:
-        case SERVER_ANIMATION_RECOVER_MINE:
-#if !KOTOR1
-        case SERVER_ANIMATION_CHECK_BODY:
-#endif
-            nResult = CLIENT_ANIMATION_DISABLE_MINE;
-            break;
-        case SERVER_ANIMATION_STEALTH:
-            nResult = CLIENT_ANIMATION_WALK_STEALTH;
-            break;
-        case SERVER_ANIMATION_SLEEP:
-            nResult = CLIENT_ANIMATION_SLEEP;
-            break;
-        case SERVER_ANIMATION_PARALYZED:
-            nResult = CLIENT_ANIMATION_PARALYZED;
-            break;
-        case SERVER_ANIMATION_PRONE:
-            nResult = CLIENT_ANIMATION_PRONE;
-            break;
-        case SERVER_ANIMATION_SET_MINE:
-            nResult = CLIENT_ANIMATION_SET_MINE;
             break;
         case SERVER_ANIMATION_CUSTOM01:
             nResult = CLIENT_ANIMATION_CUSTOM01;
@@ -1377,26 +1391,7 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
         case SERVER_ANIMATION_PAUSE_FIDGET:
             nResult = CLIENT_ANIMATION_PAUSE_FIDGET;
             break;
-        case SERVER_ANIMATION_CHOKE:
-            nResult = CLIENT_ANIMATION_CHOKE;
-            break;
-        case SERVER_ANIMATION_PAUSE3:
-            nResult = CLIENT_ANIMATION_PAUSE_3;
-            break;
-        case SERVER_ANIMATION_WELD:
-            nResult = CLIENT_ANIMATION_WELD;
-            break;
-        case SERVER_ANIMATION_TALK_INJURED:
-            nResult = CLIENT_ANIMATION_TALK_INJURED;
-            break;
-        case SERVER_ANIMATION_LISTEN_INJURED:
-            nResult = CLIENT_ANIMATION_LISTEN_INJURED;
-            break;
-        case SERVER_ANIMATION_DEAD_PRONE:
-            nResult = CLIENT_ANIMATION_DEAD_PRONE;
-            break;
         case SERVER_ANIMATION_WIELD_SWAP:
-            nResult = SERVER_ANIMATION_WIELD_SWAP;
             switch (nWeaponClass) {
             case WEAPON_CLASS_SINGLE_SABER:
                 nResult = CLIENT_ANIMATION_SINGLE_SABER_WIELD_SWAP;
@@ -1407,7 +1402,7 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
             case WEAPON_CLASS_DUAL_SABER:
                 nResult = CLIENT_ANIMATION_DUAL_SABER_WIELD_SWAP;
                 break;
-#if !KOTOR1  // K1: no ranged arms
+#if !KOTOR1
             case WEAPON_CLASS_SINGLE_BLASTER:
                 nResult = CLIENT_ANIMATION_SINGLE_BLASTER_WIELD_SWAP;
                 break;
@@ -1424,7 +1419,6 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
             }
             break;
         case SERVER_ANIMATION_WIELD_DRAW:
-            nResult = SERVER_ANIMATION_WIELD_DRAW;
             switch (nWeaponClass) {
             case WEAPON_CLASS_SINGLE_SABER:
                 nResult = CLIENT_ANIMATION_SINGLE_SABER_WIELD_DRAW;
@@ -1458,20 +1452,53 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
         case SERVER_ANIMATION_CATCH_SABER:
             nResult = CLIENT_ANIMATION_CATCH_SABER;
             break;
-        case SERVER_ANIMATION_THROW_SABER:
-            nResult = CLIENT_ANIMATION_THROW_SABER;
-            break;
         case SERVER_ANIMATION_KNEEL_TALK_ANGRY:
             nResult = CLIENT_ANIMATION_KNEEL_TALK_ANGRY;
             break;
         case SERVER_ANIMATION_KNEEL_TALK_SAD:
             nResult = CLIENT_ANIMATION_KNEEL_TALK_SAD;
             break;
-        case SERVER_ANIMATION_DIE:
-            nResult = CLIENT_ANIMATION_DIE_1;
-            break;
         case SERVER_ANIMATION_DIE_2:
             nResult = CLIENT_ANIMATION_DIE_2;
+            break;
+        case SERVER_ANIMATION_DAMAGE_GENERIC:
+            switch (nWeaponClass) {
+            case WEAPON_CLASS_SINGLE_SABER:
+                nResult = CLIENT_ANIMATION_SINGLE_SABER_DAMAGE;
+                break;
+#ifdef K2_FIX_ENGINE_BUGS
+            case WEAPON_CLASS_TWO_HANDED_SABER:
+                nResult = CLIENT_ANIMATION_TWO_HANDED_SABER_DAMAGE;
+                break;
+            case WEAPON_CLASS_DUAL_SABER:
+                nResult = CLIENT_ANIMATION_DUAL_SABER_DAMAGE;
+                break;
+#else
+            case WEAPON_CLASS_DUAL_SABER:
+                nResult = CLIENT_ANIMATION_TWO_HANDED_SABER_DAMAGE;
+                break;
+            case WEAPON_CLASS_TWO_HANDED_SABER:
+                nResult = CLIENT_ANIMATION_DUAL_SABER_DAMAGE;
+                break;
+#endif
+            case WEAPON_CLASS_SINGLE_BLASTER:
+                nResult = CLIENT_ANIMATION_SINGLE_BLASTER_DAMAGE;
+                break;
+            case WEAPON_CLASS_DUAL_BLASTER:
+                nResult = CLIENT_ANIMATION_DUAL_BLASTER_DAMAGE;
+                break;
+            case WEAPON_CLASS_NATURAL:
+#if KOTOR1
+                nResult = CLIENT_ANIMATION_MONSTER_DAMAGE;
+#else
+                nResult = bHasUnarmedFeat ? CLIENT_ANIMATION_UNARMED_DAMAGE : CLIENT_ANIMATION_MONSTER_DAMAGE;
+#endif
+                break;
+            case WEAPON_CLASS_RIFLE:
+            case WEAPON_CLASS_HEAVY_CARBINE:
+                nResult = CLIENT_ANIMATION_RIFLE_DAMAGE;
+                break;
+            }
             break;
         case SERVER_ANIMATION_GET_UP_FROM_DEAD:
             nResult = CLIENT_ANIMATION_GET_UP_FROM_DEAD_1;
@@ -1479,9 +1506,11 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
         case SERVER_ANIMATION_GET_UP_FROM_DEAD_2:
             nResult = CLIENT_ANIMATION_GET_UP_FROM_DEAD_2;
             break;
-        case SERVER_ANIMATION_KNEEL:
-        case SERVER_ANIMATION_STAND_FROM_KNEEL:
-            nResult = CLIENT_ANIMATION_KNEEL;
+        case SERVER_ANIMATION_KNOCKED_DOWN_LOOP:
+            nResult = CLIENT_ANIMATION_KNOCKED_DOWN_LOOP;
+            break;
+        case SERVER_ANIMATION_POWER_ATTACK:
+            nResult = CLIENT_ANIMATION_SINGLE_SABER_POWER_ATTACK_1;
             break;
         case SERVER_ANIMATION_DRAW_WEAPON:
             switch (nWeaponClass) {
@@ -1503,26 +1532,20 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
             case WEAPON_CLASS_DUAL_BLASTER:
                 nResult = CLIENT_ANIMATION_DUAL_BLASTER_WIELD_DRAW;
                 break;
-            case WEAPON_CLASS_RIFLE:
-            case WEAPON_CLASS_HEAVY_CARBINE:
-                nResult = CLIENT_ANIMATION_RIFLE_WIELD_DRAW;
-                break;
             case WEAPON_CLASS_NATURAL:
 #if KOTOR1
                 nResult = CLIENT_ANIMATION_NATURAL_WIELD_DRAW;
 #else
-                nResult = (bHasUnarmedFeat == 0) ? CLIENT_ANIMATION_NATURAL_WIELD_DRAW : CLIENT_ANIMATION_UNARMED_WIELD_DRAW;
+                nResult = bHasUnarmedFeat ? CLIENT_ANIMATION_UNARMED_WIELD_DRAW : CLIENT_ANIMATION_NATURAL_WIELD_DRAW;
 #endif
                 break;
-            default:
-                nResult = SERVER_ANIMATION_DRAW_WEAPON;
+            case WEAPON_CLASS_RIFLE:
+            case WEAPON_CLASS_HEAVY_CARBINE:
+                nResult = CLIENT_ANIMATION_RIFLE_WIELD_DRAW;
                 break;
             }
             break;
-        case SERVER_ANIMATION_STAND_FROM_KNEEL_DOWN:
-            nResult = CLIENT_ANIMATION_KNEEL_DOWN;
-            break;
-#if KOTOR1  // K1: lightsaber arms are unconditional and there is no feat arm
+#if KOTOR1
         case SERVER_ANIMATION_DEFLECT_1:
             switch (nWeaponClass) {
             case WEAPON_CLASS_SINGLE_SABER:
@@ -1545,6 +1568,28 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
 #endif
             }
             break;
+#else
+        case SERVER_ANIMATION_DEFLECT_1:
+            switch (nWeaponClass) {
+            case WEAPON_CLASS_SINGLE_SABER:
+                nResult = m_bLightsaber ? CLIENT_ANIMATION_SINGLE_SABER_DEFLECT_1 : CLIENT_ANIMATION_HAND_DEFLECT;
+                break;
+            case WEAPON_CLASS_TWO_HANDED_SABER:
+                nResult = m_bLightsaber ? CLIENT_ANIMATION_TWO_HANDED_SABER_DEFLECT_1 : CLIENT_ANIMATION_HAND_DEFLECT;
+                break;
+            case WEAPON_CLASS_DUAL_SABER:
+                nResult = m_bLightsaber ? CLIENT_ANIMATION_DUAL_SABER_DEFLECT_1 : CLIENT_ANIMATION_HAND_DEFLECT;
+                break;
+            case WEAPON_CLASS_NATURAL:
+                nResult = bHasUnarmedFeat ? CLIENT_ANIMATION_UNARMED_DEFLECT_1 : CLIENT_ANIMATION_HAND_DEFLECT;
+                break;
+            default:
+                nResult = CLIENT_ANIMATION_HAND_DEFLECT;
+                break;
+            }
+            break;
+#endif
+#if KOTOR1
         case SERVER_ANIMATION_DEFLECT_2:
             switch (nWeaponClass) {
             case WEAPON_CLASS_SINGLE_SABER:
@@ -1559,265 +1604,152 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
             }
             break;
 #else
-        case SERVER_ANIMATION_DEFLECT_1:
-            nResult = CLIENT_ANIMATION_HAND_DEFLECT;
-            switch (nWeaponClass) {
-            case WEAPON_CLASS_SINGLE_SABER:
-                nResult = (m_bLightsaber == 0) ? CLIENT_ANIMATION_HAND_DEFLECT : CLIENT_ANIMATION_SINGLE_SABER_DEFLECT_1;
-                break;
-            case WEAPON_CLASS_TWO_HANDED_SABER:
-                nResult = (m_bLightsaber == 0) ? CLIENT_ANIMATION_HAND_DEFLECT : CLIENT_ANIMATION_TWO_HANDED_SABER_DEFLECT_1;
-                break;
-            case WEAPON_CLASS_DUAL_SABER:
-                nResult = (m_bLightsaber == 0) ? CLIENT_ANIMATION_HAND_DEFLECT : CLIENT_ANIMATION_DUAL_SABER_DEFLECT_1;
-                break;
-            case WEAPON_CLASS_NATURAL:
-                nResult = (bHasUnarmedFeat == 0) ? CLIENT_ANIMATION_HAND_DEFLECT : CLIENT_ANIMATION_UNARMED_DEFLECT_1;
-                break;
-            }
-            break;
         case SERVER_ANIMATION_DEFLECT_2:
-            nResult = CLIENT_ANIMATION_HAND_DEFLECT;
             switch (nWeaponClass) {
             case WEAPON_CLASS_SINGLE_SABER:
-                nResult = (m_bLightsaber == 0) ? CLIENT_ANIMATION_HAND_DEFLECT : CLIENT_ANIMATION_SINGLE_SABER_DEFLECT_2;
+                nResult = m_bLightsaber ? CLIENT_ANIMATION_SINGLE_SABER_DEFLECT_2 : CLIENT_ANIMATION_HAND_DEFLECT;
                 break;
             case WEAPON_CLASS_TWO_HANDED_SABER:
-                nResult = (m_bLightsaber == 0) ? CLIENT_ANIMATION_HAND_DEFLECT : CLIENT_ANIMATION_TWO_HANDED_SABER_DEFLECT_2;
+                nResult = m_bLightsaber ? CLIENT_ANIMATION_TWO_HANDED_SABER_DEFLECT_2 : CLIENT_ANIMATION_HAND_DEFLECT;
                 break;
             case WEAPON_CLASS_DUAL_SABER:
-                nResult = (m_bLightsaber == 0) ? CLIENT_ANIMATION_HAND_DEFLECT : CLIENT_ANIMATION_DUAL_SABER_DEFLECT_2;
+                nResult = m_bLightsaber ? CLIENT_ANIMATION_DUAL_SABER_DEFLECT_2 : CLIENT_ANIMATION_HAND_DEFLECT;
                 break;
             case WEAPON_CLASS_NATURAL:
-                nResult = (bHasUnarmedFeat == 0) ? CLIENT_ANIMATION_HAND_DEFLECT : CLIENT_ANIMATION_UNARMED_DEFLECT_2;
-                break;
-            }
-            break;
-#endif
-        case SERVER_ANIMATION_DAMAGE_GENERIC:
-            switch (nWeaponClass) {
-            case WEAPON_CLASS_SINGLE_SABER:
-                nResult = CLIENT_ANIMATION_SINGLE_SABER_DAMAGE;
-                break;
-#ifdef K2_FIX_ENGINE_BUGS
-            case WEAPON_CLASS_TWO_HANDED_SABER:
-                nResult = CLIENT_ANIMATION_TWO_HANDED_SABER_DAMAGE;
-                break;
-            case WEAPON_CLASS_DUAL_SABER:
-                nResult = CLIENT_ANIMATION_DUAL_SABER_DAMAGE;
-                break;
-#else
-            case WEAPON_CLASS_TWO_HANDED_SABER:
-                nResult = CLIENT_ANIMATION_DUAL_SABER_DAMAGE;
-                break;
-            case WEAPON_CLASS_DUAL_SABER:
-                nResult = CLIENT_ANIMATION_TWO_HANDED_SABER_DAMAGE;
-                break;
-#endif
-            case WEAPON_CLASS_SINGLE_BLASTER:
-                nResult = CLIENT_ANIMATION_SINGLE_BLASTER_DAMAGE;
-                break;
-            case WEAPON_CLASS_DUAL_BLASTER:
-                nResult = CLIENT_ANIMATION_DUAL_BLASTER_DAMAGE;
-                break;
-            case WEAPON_CLASS_RIFLE:
-            case WEAPON_CLASS_HEAVY_CARBINE:
-                nResult = CLIENT_ANIMATION_RIFLE_DAMAGE;
-                break;
-            case WEAPON_CLASS_NATURAL:
-#if KOTOR1
-                nResult = CLIENT_ANIMATION_MONSTER_DAMAGE;
-#else
-                nResult = (bHasUnarmedFeat == 0) ? CLIENT_ANIMATION_MONSTER_DAMAGE : CLIENT_ANIMATION_UNARMED_DAMAGE;
-#endif
+                nResult = bHasUnarmedFeat ? CLIENT_ANIMATION_UNARMED_DEFLECT_2 : CLIENT_ANIMATION_HAND_DEFLECT;
                 break;
             default:
-                nResult = SERVER_ANIMATION_DAMAGE_GENERIC;
+                nResult = CLIENT_ANIMATION_HAND_DEFLECT;
                 break;
             }
             break;
-        case SERVER_ANIMATION_KNOCKED_DOWN_LOOP:
+#endif
+        case SERVER_ANIMATION_KNEEL:
+        case SERVER_ANIMATION_STAND_FROM_KNEEL:
+            nResult = CLIENT_ANIMATION_KNEEL;
+            break;
+        case SERVER_ANIMATION_STAND_FROM_KNEEL_DOWN:
+            nResult = CLIENT_ANIMATION_KNEEL_DOWN;
+            break;
+        case SERVER_ANIMATION_ACTIVATE_ITEM:
+            nResult = CLIENT_ANIMATION_ACTIVATE;
+            break;
         case SERVER_ANIMATION_KNOCKED_DOWN_LOOP_2:
             nResult = CLIENT_ANIMATION_KNOCKED_DOWN_LOOP;
-            break;
-        case SERVER_ANIMATION_POWER_ATTACK:
-            nResult = CLIENT_ANIMATION_SINGLE_SABER_POWER_ATTACK_1;
             break;
 #if !KOTOR1
         case SERVER_ANIMATION_TOUCH_HEART:
             nResult = CLIENT_ANIMATION_TOUCH_HEART;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_ROLL_EYES:
             nResult = CLIENT_ANIMATION_ROLL_EYES;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_USE_ITEM_ON_OTHER:
             nResult = CLIENT_ANIMATION_USE_ITEM_ON_OTHER;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_STAND_AT_ATTENTION:
             nResult = CLIENT_ANIMATION_STAND_AT_ATTENTION;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_NOD_YES:
             nResult = CLIENT_ANIMATION_NOD_YES;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_NOD_NO:
             nResult = CLIENT_ANIMATION_NOD_NO;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_POINT:
             nResult = CLIENT_ANIMATION_POINT;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_POINT_LOOP:
             nResult = CLIENT_ANIMATION_POINT_LOOP;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_POINT_DOWN:
             nResult = CLIENT_ANIMATION_POINT_DOWN;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_SCANNING:
             nResult = CLIENT_ANIMATION_SCANNING;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_SHRUG:
             nResult = CLIENT_ANIMATION_SHRUG;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_FORCE_RAGE:
             nResult = CLIENT_ANIMATION_FORCE_RAGE;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_FORCE_CRUSH:
             nResult = CLIENT_ANIMATION_FORCE_CRUSH;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_FORCE_CRUSH_DAMAGE:
             nResult = CLIENT_ANIMATION_FORCE_CRUSH_DAMAGE;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_WRIST_LAUNCH:
             nResult = CLIENT_ANIMATION_WRIST_LAUNCH;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_SIT_AND_MEDITATE:
             nResult = CLIENT_ANIMATION_MEDITATE_SITTING;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_MEDITATE_STAND:
             nResult = CLIENT_ANIMATION_MEDITATE_STANDING;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_SIT_CHAIR:
             nResult = CLIENT_ANIMATION_PLACEABLE_ANIMLOOP01;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_SIT_CHAIR_DRINK:
             nResult = CLIENT_ANIMATION_PLACEABLE_ANIMLOOP02;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_SIT_CHAIR_PAZAK:
             nResult = CLIENT_ANIMATION_PLACEABLE_ANIMLOOP03;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_SIT_CHAIR_COMP1:
             nResult = CLIENT_ANIMATION_PLACEABLE_ANIMLOOP04;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_SIT_CHAIR_COMP2:
             nResult = CLIENT_ANIMATION_PLACEABLE_ANIMLOOP05;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_DOOR_SABER:
-            if (static_cast<unsigned>(nWeaponClass - WEAPON_CLASS_SINGLE_SABER) < 3)  // the three sabers
-                nResult = static_cast<unsigned char>(nWeaponClass - WEAPON_CLASS_SINGLE_SABER) +
-                          CLIENT_ANIMATION_SINGLE_SABER_BURN_DOOR;
-            else
-                nResult = SERVER_ANIMATION_DOOR_SABER;
+            switch (nWeaponClass) {
+            case WEAPON_CLASS_SINGLE_SABER:
+                nResult = CLIENT_ANIMATION_SINGLE_SABER_BURN_DOOR;
+                break;
+            case WEAPON_CLASS_TWO_HANDED_SABER:
+                nResult = CLIENT_ANIMATION_SINGLE_SABER_BURN_DOOR + 1;
+                break;
+            case WEAPON_CLASS_DUAL_SABER:
+                nResult = CLIENT_ANIMATION_SINGLE_SABER_BURN_DOOR + 2;
+                break;
+            }
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_CUT_HAND:
             nResult = CLIENT_ANIMATION_CUT_HAND;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_REACT_HAND_CUT_OFF:
             nResult = CLIENT_ANIMATION_REACT_HAND_CUT_OFF;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_COLLAPSE_LOOP:
             nResult = CLIENT_ANIMATION_COLLAPSE_LOOP;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_COLLAPSE_STAND:
             nResult = CLIENT_ANIMATION_COLLAPSE_STAND;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_POWER_PUNCH:
             nResult = CLIENT_ANIMATION_POWER_PUNCH;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_RAISE_ARM_TO_POINT:
             nResult = CLIENT_ANIMATION_RAISE_ARM_TO_POINT;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_LOWER_ARM_FROM_POINT:
             nResult = CLIENT_ANIMATION_LOWER_ARM_FROM_POINT;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_LOWER_HOOD:
             nResult = CLIENT_ANIMATION_LOWER_HOOD;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_RAISE_HOOD:
             nResult = CLIENT_ANIMATION_RAISE_HOOD;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_DIVE_ROLL:
             nResult = CLIENT_ANIMATION_DIVE_ROLL;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_TALK_PRONE:
             nResult = CLIENT_ANIMATION_TALK_PRONE;
             break;
-#endif
-#if !KOTOR1
         case SERVER_ANIMATION_TALK_DIE_PRONE:
             nResult = CLIENT_ANIMATION_TALK_DIE_PRONE;
             break;
@@ -1834,6 +1766,73 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
         }
     } else {
         switch (nAnimation) {
+        case SERVER_ANIMATION_TAUNT:
+            nResult = CLIENT_ANIMATION_MONSTER_TAUNT;
+            break;
+        case SERVER_ANIMATION_SPASM:
+            nResult = CLIENT_ANIMATION_MONSTER_SPASM;
+            break;
+        case SERVER_ANIMATION_TALK_NORMAL:
+        case SERVER_ANIMATION_TALK_PLEADING:
+        case SERVER_ANIMATION_TALK_FORCEFUL:
+        case SERVER_ANIMATION_TALK_LAUGHING:
+        case SERVER_ANIMATION_TALK_SAD:
+            nResult = CLIENT_ANIMATION_MONSTER_TALK;
+            break;
+        case SERVER_ANIMATION_CONJURE_1:
+            nResult = CLIENT_ANIMATION_MONSTER_CONJURE;
+            break;
+        case SERVER_ANIMATION_VICTORY:
+            nResult = CLIENT_ANIMATION_MONSTER_VICTORY;
+            break;
+        case SERVER_ANIMATION_RUN:
+            if (m_runLooksAwful)
+                nResult = CLIENT_ANIMATION_MONSTER_WALK;
+            else
+                nResult = CLIENT_ANIMATION_MONSTER_RUN;
+            break;
+        case SERVER_ANIMATION_RUN_INJURED:
+            if (m_runLooksAwful)
+                nResult = CLIENT_ANIMATION_MONSTER_WALK;
+            else
+                nResult = CLIENT_ANIMATION_MONSTER_RUN;
+            break;
+        case SERVER_ANIMATION_WALK_INJURED:
+            nResult = CLIENT_ANIMATION_MONSTER_WALK_INJURED;
+            break;
+        case SERVER_ANIMATION_PAUSE2:
+            nResult = CLIENT_ANIMATION_MONSTER_PAUSE_2;
+            break;
+        case SERVER_ANIMATION_HEAD_TURN_RIGHT:
+            nResult = CLIENT_ANIMATION_MONSTER_HEAD_TURN_RIGHT;
+            break;
+        case SERVER_ANIMATION_HEAD_TURN_LEFT:
+            nResult = CLIENT_ANIMATION_MONSTER_HEAD_TURN_LEFT;
+            break;
+        case SERVER_ANIMATION_WHIRLWIND:
+            nResult = CLIENT_ANIMATION_MONSTER_WHIRLWIND;
+            break;
+        case SERVER_ANIMATION_WALK:
+        case SERVER_ANIMATION_WALK_BACKWARD:
+        case SERVER_ANIMATION_WALK_STRAFE_LEFT:
+        case SERVER_ANIMATION_STEALTH:
+            nResult = CLIENT_ANIMATION_MONSTER_WALK;
+            break;
+        case SERVER_ANIMATION_SLEEP:
+            nResult = CLIENT_ANIMATION_MONSTER_SLEEP;
+            break;
+        case SERVER_ANIMATION_CONJURE_2:
+            nResult = CLIENT_ANIMATION_MONSTER_CONJURE;
+            break;
+        case SERVER_ANIMATION_PARALYZED:
+            nResult = CLIENT_ANIMATION_MONSTER_PARALYZED;
+            break;
+        case SERVER_ANIMATION_PLACEABLE_DEACTIVATE:
+            nResult = CLIENT_ANIMATION_DEACTIVATED;
+            break;
+        case SERVER_ANIMATION_PAUSE_FIDGET:
+            nResult = CLIENT_ANIMATION_MONSTER_PAUSE_FIDGET;
+            break;
         case SERVER_ANIMATION_PAUSE:
         case SERVER_ANIMATION_PAUSE_SCRATCH_HEAD:
         case SERVER_ANIMATION_PAUSE_BORED:
@@ -1843,136 +1842,69 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
         case SERVER_ANIMATION_PAUSE_ALT:
             nResult = CLIENT_ANIMATION_MONSTER_PAUSE_1;
             break;
+        case SERVER_ANIMATION_CHOKE:
+            nResult = CLIENT_ANIMATION_MONSTER_CHOKE;
+            break;
         case SERVER_ANIMATION_READY:
         case SERVER_ANIMATION_READY_ALT:
             nResult = CLIENT_ANIMATION_MONSTER_READY;
-            break;
-        case SERVER_ANIMATION_WALK:
-        case SERVER_ANIMATION_WALK_BACKWARD:
-        case SERVER_ANIMATION_WALK_STRAFE_LEFT:
-        case SERVER_ANIMATION_STEALTH:
-            nResult = CLIENT_ANIMATION_MONSTER_WALK;
-            break;
-        case SERVER_ANIMATION_RUN:
-        case SERVER_ANIMATION_RUN_INJURED:
-            nResult = (m_runLooksAwful == 0) ? CLIENT_ANIMATION_MONSTER_RUN : CLIENT_ANIMATION_MONSTER_WALK;
             break;
         case SERVER_ANIMATION_DEAD:
         case SERVER_ANIMATION_DEAD_2:
         case SERVER_ANIMATION_DEAD_PRONE:
             nResult = CLIENT_ANIMATION_MONSTER_DEAD;
             break;
-        case SERVER_ANIMATION_ATTACK:
-        case SERVER_ANIMATION_ATTACK_2:
-            nResult = CLIENT_ANIMATION_GENERIC_ATTACK;
-            break;
-        case SERVER_ANIMATION_DODGE:
-            nResult = CLIENT_ANIMATION_GENERIC_DODGE;
-            break;
-        case SERVER_ANIMATION_PARRY:
-            nResult = CLIENT_ANIMATION_GENERIC_PARRY;
-            break;
-        case SERVER_ANIMATION_DAMAGE:
-        case SERVER_ANIMATION_DAMAGE_2:
-        case SERVER_ANIMATION_DAMAGE_GENERIC:
-            nResult = CLIENT_ANIMATION_MONSTER_DAMAGE;
-            break;
-        case SERVER_ANIMATION_CONJURE_1:
-        case SERVER_ANIMATION_CONJURE_2:
-            nResult = CLIENT_ANIMATION_MONSTER_CONJURE;
-            break;
-#if !KOTOR1
-        case SERVER_ANIMATION_OPEN:
-            nResult = CLIENT_ANIMATION_PLACEABLE_OPEN;
-            break;
-#endif
-#if !KOTOR1
-        case SERVER_ANIMATION_CLOSED:
-            nResult = CLIENT_ANIMATION_DOOR_CLOSED;
-            break;
-#endif
-        case SERVER_ANIMATION_SPASM:
-            nResult = CLIENT_ANIMATION_MONSTER_SPASM;
-            break;
-        case SERVER_ANIMATION_TAUNT:
-            nResult = CLIENT_ANIMATION_MONSTER_TAUNT;
-            break;
-        case SERVER_ANIMATION_LISTEN:
-        case SERVER_ANIMATION_LISTEN_INJURED:
-            nResult = CLIENT_ANIMATION_LISTEN;
-            break;
-        case SERVER_ANIMATION_TALK_NORMAL:
-        case SERVER_ANIMATION_TALK_PLEADING:
-        case SERVER_ANIMATION_TALK_FORCEFUL:
-        case SERVER_ANIMATION_TALK_LAUGHING:
-        case SERVER_ANIMATION_TALK_SAD:
-            nResult = CLIENT_ANIMATION_MONSTER_TALK;
-            break;
-        case SERVER_ANIMATION_VICTORY:
-            nResult = CLIENT_ANIMATION_MONSTER_VICTORY;
-            break;
-        case SERVER_ANIMATION_PAUSE2:
-            nResult = CLIENT_ANIMATION_MONSTER_PAUSE_2;
-            break;
-        case SERVER_ANIMATION_HEAD_TURN_LEFT:
-            nResult = CLIENT_ANIMATION_MONSTER_HEAD_TURN_LEFT;
-            break;
-        case SERVER_ANIMATION_HEAD_TURN_RIGHT:
-            nResult = CLIENT_ANIMATION_MONSTER_HEAD_TURN_RIGHT;
-            break;
-        case SERVER_ANIMATION_PLACEABLE_DEACTIVATE:
-            nResult = CLIENT_ANIMATION_DEACTIVATED;
-            break;
-        case SERVER_ANIMATION_WALK_INJURED:
-            nResult = CLIENT_ANIMATION_MONSTER_WALK_INJURED;
-            break;
-        case SERVER_ANIMATION_WHIRLWIND:
-            nResult = CLIENT_ANIMATION_MONSTER_WHIRLWIND;
-            break;
-        case SERVER_ANIMATION_DEACTIVATE:
-            nResult = CLIENT_ANIMATION_DROID_DISABLED;
-            break;
-        case SERVER_ANIMATION_HORROR:
-            nResult = CLIENT_ANIMATION_HORROR;
-            break;
-        case SERVER_ANIMATION_USE_COMPUTER:
-            nResult = CLIENT_ANIMATION_USE_COMPUTER;
-            break;
-        case SERVER_ANIMATION_SLEEP:
-            nResult = CLIENT_ANIMATION_MONSTER_SLEEP;
-            break;
-        case SERVER_ANIMATION_PARALYZED:
-            nResult = CLIENT_ANIMATION_MONSTER_PARALYZED;
-            break;
-        case SERVER_ANIMATION_CUSTOM01:
-            nResult = CLIENT_ANIMATION_CUSTOM01;
-            break;
-        case SERVER_ANIMATION_PAUSE_FIDGET:
-            nResult = CLIENT_ANIMATION_MONSTER_PAUSE_FIDGET;
-            break;
-        case SERVER_ANIMATION_CHOKE:
-            nResult = CLIENT_ANIMATION_MONSTER_CHOKE;
+        case SERVER_ANIMATION_TALK_INJURED:
+            nResult = CLIENT_ANIMATION_MONSTER_TALK_INJURED;
             break;
         case SERVER_ANIMATION_WELD:
             nResult = CLIENT_ANIMATION_MONSTER_WELD;
-            break;
-        case SERVER_ANIMATION_TALK_INJURED:
-            nResult = CLIENT_ANIMATION_MONSTER_TALK_INJURED;
             break;
         case SERVER_ANIMATION_FALL_FROM_BEHIND:
         case SERVER_ANIMATION_FALL_FROM_FRONT:
             nResult = CLIENT_ANIMATION_MONSTER_KNOCKED_BACK;
             break;
-        case SERVER_ANIMATION_DIE:
-        case SERVER_ANIMATION_DIE_2:
-            nResult = CLIENT_ANIMATION_MONSTER_DIE;
+        case SERVER_ANIMATION_LISTEN_INJURED:
+        case SERVER_ANIMATION_LISTEN:
+            nResult = CLIENT_ANIMATION_LISTEN;
             break;
-        case SERVER_ANIMATION_GET_UP_FROM_DEAD:
-        case SERVER_ANIMATION_GET_UP_FROM_DEAD_2:
-            nResult = CLIENT_ANIMATION_MONSTER_STAND_FROM_PRONE;
+        case SERVER_ANIMATION_ATTACK:
+        case SERVER_ANIMATION_ATTACK_2:
+            nResult = CLIENT_ANIMATION_GENERIC_ATTACK;
             break;
+        case SERVER_ANIMATION_CUSTOM01:
+            nResult = CLIENT_ANIMATION_CUSTOM01;
+            break;
+        case SERVER_ANIMATION_DEACTIVATE:
+            nResult = CLIENT_ANIMATION_DROID_DISABLED;
+            break;
+        case SERVER_ANIMATION_USE_COMPUTER:
+            nResult = CLIENT_ANIMATION_USE_COMPUTER;
+            break;
+        case SERVER_ANIMATION_DAMAGE_GENERIC:
+            nResult = CLIENT_ANIMATION_MONSTER_DAMAGE;
+            break;
+        case SERVER_ANIMATION_DAMAGE:
+            nResult = CLIENT_ANIMATION_MONSTER_DAMAGE;
+            break;
+        case SERVER_ANIMATION_DAMAGE_2:
+            nResult = CLIENT_ANIMATION_MONSTER_DAMAGE;
+            break;
+        case SERVER_ANIMATION_PARRY:
+            nResult = CLIENT_ANIMATION_GENERIC_PARRY;
+            break;
+        case SERVER_ANIMATION_DODGE:
+            nResult = CLIENT_ANIMATION_GENERIC_DODGE;
+            break;
+#if !KOTOR1
+        case SERVER_ANIMATION_OPEN:
+            nResult = CLIENT_ANIMATION_PLACEABLE_OPEN;
+            break;
+        case SERVER_ANIMATION_CLOSED:
+            nResult = CLIENT_ANIMATION_DOOR_CLOSED;
+            break;
+#endif
         case SERVER_ANIMATION_DRAW_WEAPON:
-            nResult = SERVER_ANIMATION_DRAW_WEAPON;
             switch (nWeaponClass) {
             case WEAPON_CLASS_STUN_BATON:
                 nResult = CLIENT_ANIMATION_STUN_BATON_WIELD_DRAW;
@@ -1993,14 +1925,20 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
                 nResult = CLIENT_ANIMATION_DUAL_BLASTER_WIELD_DRAW;
                 break;
             case WEAPON_CLASS_RIFLE:
+                nResult = CLIENT_ANIMATION_RIFLE_WIELD_DRAW;
+                break;
             case WEAPON_CLASS_HEAVY_CARBINE:
                 nResult = CLIENT_ANIMATION_RIFLE_WIELD_DRAW;
                 break;
             }
             break;
-        case SERVER_ANIMATION_KNOCKED_DOWN_LOOP:
-        case SERVER_ANIMATION_KNOCKED_DOWN_LOOP_2:
-            nResult = CLIENT_ANIMATION_MONSTER_KNOCKED_BACK_LOOP;
+        case SERVER_ANIMATION_DIE:
+        case SERVER_ANIMATION_DIE_2:
+            nResult = CLIENT_ANIMATION_MONSTER_DIE;
+            break;
+        case SERVER_ANIMATION_GET_UP_FROM_DEAD:
+        case SERVER_ANIMATION_GET_UP_FROM_DEAD_2:
+            nResult = CLIENT_ANIMATION_MONSTER_STAND_FROM_PRONE;
             break;
         case SERVER_ANIMATION_POWER_ATTACK:
             nResult = CLIENT_ANIMATION_SINGLE_SABER_POWER_ATTACK_1;
@@ -2010,14 +1948,21 @@ unsigned short CSWCAnimBase::ServerToClientAnimation(unsigned short nAnimation)
             nResult = CLIENT_ANIMATION_FORCE_CRUSH_DAMAGE;
             break;
 #endif
-        case SERVER_ANIMATION_CONJURE_3:
-            nResult = CLIENT_ANIMATION_MONSTER_CONJURE_3;
-            break;
         case SERVER_ANIMATION_DROID_UTILITY_CONJURE:
             nResult = CLIENT_ANIMATION_DROID_UTILITY_CONJURE;
             break;
+        case SERVER_ANIMATION_CONJURE_3:
+            nResult = CLIENT_ANIMATION_MONSTER_CONJURE_3;
+            break;
+        case SERVER_ANIMATION_KNOCKED_DOWN_LOOP:
+        case SERVER_ANIMATION_KNOCKED_DOWN_LOOP_2:
+            nResult = CLIENT_ANIMATION_MONSTER_KNOCKED_BACK_LOOP;
+            break;
         case SERVER_ANIMATION_DROID_UTILITY_CAST:
             nResult = CLIENT_ANIMATION_DROID_UTILITY_CAST;
+            break;
+        case SERVER_ANIMATION_HORROR:
+            nResult = CLIENT_ANIMATION_HORROR;
             break;
         }
     }

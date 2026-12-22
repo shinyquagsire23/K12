@@ -94,37 +94,30 @@ void CPazaakPlayer::ChooseSidedeck(CPazaakCard* sidedeck)
 void CPazaakPlayer::AddGameCard(CPazaakCard card)
 {
 #if KOTOR1  // K1 has no flip or copy-previous cards; the card goes in as dealt
-    for (int i = 0; i < 9; i++) {
+    int i;
+    for (i = 0; i < 9; i++) {
         if (m_cardsPlayed[i].m_nCardType == PAZAAK_CARD_NONE) {
             m_cardsPlayed[i] = card;
-            if (i > 7)
-                m_bStanding = 1;
-            else if (GetTotal() == 20)
-                m_bStanding = 1;
-            return;
+            break;
         }
     }
-    m_bStanding = 1;
+    if (i >= 8 || GetTotal() == 20)
+        m_bStanding = 1;
 #else
     if (card.m_nCardType == PAZAAK_CARD_FLIP_2_4 || card.m_nCardType == PAZAAK_CARD_FLIP_3_6)
         card.m_nValue = 1;
     CPazaakCard prevCard;
     int i;
     for (i = 0; i < 9; i++) {
-        if (m_cardsPlayed[i].m_nCardType == PAZAAK_CARD_NONE)
+        if (m_cardsPlayed[i].m_nCardType == PAZAAK_CARD_NONE) {
+            if (card.m_nCardType == PAZAAK_CARD_DOUBLE)
+                card.m_nValue = prevCard.GetCardValue();
+            m_cardsPlayed[i] = card;
             break;
+        }
         prevCard = m_cardsPlayed[i];
     }
-    if (i == 9) {
-        m_bStanding = 1;
-        return;
-    }
-    if (card.m_nCardType == PAZAAK_CARD_DOUBLE)
-        card.m_nValue = prevCard.GetCardValue();
-    m_cardsPlayed[i] = card;
-    if (i > 7)
-        m_bStanding = 1;
-    else if (GetTotal() == 20)
+    if (i >= 8 || GetTotal() == 20)
         m_bStanding = 1;
 #endif
 }
@@ -191,17 +184,13 @@ void CSWPazaak::ShuffleDeck()
         nLeft--;
     }
 #else
-    CPazaakCard* pTail = &localDeck[39];
-    CPazaakCard* pOut = m_deck;
     for (remaining = 40; remaining != 0; remaining--) {
         int idx = PazaakRand() % static_cast<int>(remaining);
-        *pOut = localDeck[idx];
-        pOut++;
-        localDeck[idx] = *pTail;
-        pTail->m_nCardType = PAZAAK_CARD_NONE;
-        pTail->m_bIsNegative = 0;
-        pTail->m_nValue = 0;
-        pTail--;
+        m_deck[40 - remaining] = localDeck[idx];
+        localDeck[idx] = localDeck[remaining - 1];
+        localDeck[remaining - 1].m_nCardType = PAZAAK_CARD_NONE;
+        localDeck[remaining - 1].m_bIsNegative = 0;
+        localDeck[remaining - 1].m_nValue = 0;
     }
 #endif
     m_nDeckIndex = 39;
@@ -358,24 +347,25 @@ int CSWPazaak::PlayAITurn(CPazaakPlayer& aiPlayer, CPazaakPlayer& humanPlayer, E
         int idx0 = -1;
         int sideTotal0 = FindPotentialSidecardTotal(aiPlayer, &idx0, 0);
 #if KOTOR1
-        bool useCard = false;
         if (sideTotal0 >= 18 && sideTotal0 >= humanTotal &&
             (sideTotal0 > 19 || (sideTotal0 == 19 && sideTotal1 > 11) || sideTotal1 > 13) &&
-            idx0 >= 0)
-            useCard = true;
+            idx0 >= 0) {
+            aiPlayer.AddGameCard(aiPlayer.m_hand[idx0]);
+            CPazaakCard emptyCard;
+            emptyCard.m_nCardType = PAZAAK_CARD_NONE;
+            aiPlayer.m_hand[idx0] = emptyCard;
+            return EAISTATE_PLAYED_SIDE_CARD;
+        }
         else if (aiTotal >= 21) {
             if (humanTotal >= 18 && humanRoundsWon <= 1 && sideTotal0 < humanTotal)
                 return EAISTATE_ENDED_TURN;
-            if (idx0 >= 0)
-                useCard = true;
-        }
-        if (useCard) {
-            CPazaakCard& card = aiPlayer.m_hand[idx0];
-            aiPlayer.AddGameCard(card);
-            CPazaakCard emptyCard;
-            emptyCard.m_nCardType = PAZAAK_CARD_NONE;
-            card = emptyCard;
-            return EAISTATE_PLAYED_SIDE_CARD;
+            if (idx0 >= 0) {
+                aiPlayer.AddGameCard(aiPlayer.m_hand[idx0]);
+                CPazaakCard emptyCard;
+                emptyCard.m_nCardType = PAZAAK_CARD_NONE;
+                aiPlayer.m_hand[idx0] = emptyCard;
+                return EAISTATE_PLAYED_SIDE_CARD;
+            }
         }
 #else
         if (sideTotal0 >= 18 && sideTotal0 >= humanTotal &&
@@ -428,7 +418,7 @@ int CSWPazaak::PlayAITurn(CPazaakPlayer& aiPlayer, CPazaakPlayer& humanPlayer, E
             aiPlayer.m_bStanding = 1;
             return EAISTATE_STOOD;
         }
-        return EAISTATE_ENDED_TURN;
+        break;
     }
     // EAISTATE_STOOD and EAISTATE_ENDED_TURN go straight back to EAISTATE_START_TURN; only an
     // out-of-range state returns EAISTATE_ENDED_TURN, which is why the switch keeps its default.
@@ -436,8 +426,9 @@ int CSWPazaak::PlayAITurn(CPazaakPlayer& aiPlayer, CPazaakPlayer& humanPlayer, E
     case EAISTATE_ENDED_TURN:
         return EAISTATE_START_TURN;
     default:
-        return EAISTATE_ENDED_TURN;
+        break;
     }
+    return EAISTATE_ENDED_TURN;
 }
 
 static inline int PzType(CPazaakCard& c) { return c.m_nCardType; }
@@ -446,9 +437,9 @@ int CSWPazaak::FindPotentialSidecardTotal(CPazaakPlayer& player, int* pOutTotal,
     int j;
     int total = player.GetTotal();
     int bestTotal = (total > 20) ? -1000000 : total;
+    int bestIdx = -1;
     int bestFlag = 0;
     int found = 0;
-    int bestIdx = -1;
     for (int i = 0; i < 4; i++) {
         CPazaakCard& card = player.m_hand[i];
         for (j = 2; j != 0; j--) {
@@ -573,13 +564,9 @@ int CSWPazaak::FindPotentialChangeTotal(CPazaakPlayer& player, int nTarget, int&
 {
     CPazaakCard& card = player.m_hand[nTarget];
     int total = player.GetTotal();
-    card.m_nValue = 2;
     int newTotal;
-    if (nBest != 0) {
-        card.m_bIsNegative = 1;
-        rnBest = 1;
-        newTotal = total + card.GetCardValue();
-    } else {
+    if (nBest == 0) {
+        card.m_nValue = 2;
         card.m_bIsNegative = 0;
         newTotal = total + card.GetCardValue();
         if (newTotal >= 21) {
@@ -595,6 +582,11 @@ int CSWPazaak::FindPotentialChangeTotal(CPazaakPlayer& player, int nTarget, int&
                 }
             }
         }
+    } else {
+        card.m_nValue = 2;
+        card.m_bIsNegative = 1;
+        rnBest = 1;
+        newTotal = total + card.GetCardValue();
     }
     return newTotal;
 }

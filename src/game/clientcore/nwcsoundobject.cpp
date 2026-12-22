@@ -172,16 +172,14 @@ void CSWCSoundObject::SetIsActive(int bActive)
 void CSWCSoundObject::UpdateIntervalVariation()
 {
     if (m_nInterval != 0) {
+        int nInterval = m_nInterval;
         if (m_nIntervalVariation != 0) {
             int nBase = m_nInterval - m_nIntervalVariation;
             unsigned int nRoll = g_pExoBase->m_pRand->Rand();
-            int nInterval = nBase + nRoll % static_cast<unsigned int>(m_nIntervalVariation * 2);
-            if (nInterval < 0)
-                nInterval = 0;
-            m_nNextSoundInterval = nInterval;
-        } else {
-            m_nNextSoundInterval = m_nInterval;
+            nInterval = nBase + nRoll % static_cast<unsigned int>(m_nIntervalVariation * 2);
+            nInterval = (nInterval < 0) ? 0 : nInterval;
         }
+        m_nNextSoundInterval = nInterval;
     }
 }
 

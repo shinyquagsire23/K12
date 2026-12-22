@@ -809,7 +809,7 @@ CSWCRoom* CSWCArea::GetRoom(const CExoString& sRoom)
 {
     CSWCRoom* pFound = 0;
     for (int i = 0; i < m_nRooms; i++) {
-        CResRef resRoom = m_paRooms[i].m_resRoom;
+        CResRef resRoom = m_paRooms[i].GetResRef();
         CExoString sName;
         resRoom.CopyToString(sName);
         if (sRoom.CompareNoCase(sName.CStr()) != 0) {
@@ -906,10 +906,12 @@ void CSWCArea::UpdateDayNightCycle(float deltaTime)
             // dawn in progress: night -> day
             float fRatio = fTime / fMax;
             projectionalpha = fRatio * 0.05f + 0.0f;
-            vSunAmb = m_vMoonAmbient;
-            vSunAmb = vSunAmb + fRatio * (m_vSunAmbient - m_vMoonAmbient);
-            vSunDiff = m_vMoonDiffuse + fRatio * (m_vSunDiffuse - m_vMoonDiffuse);
-            vFogColor = m_vNightFogColor + fRatio * (m_vDayFogColor - m_vNightFogColor);
+            Vector vAmbDelta = m_vSunAmbient - m_vMoonAmbient;
+            Vector vDiffDelta = m_vSunDiffuse - m_vMoonDiffuse;
+            Vector vFogDelta = m_vDayFogColor - m_vNightFogColor;
+            vSunAmb = vAmbDelta * fRatio + m_vMoonAmbient;
+            vSunDiff = vDiffDelta * fRatio + m_vMoonDiffuse;
+            vFogColor = vFogDelta * fRatio + m_vNightFogColor;
             vFog.x = m_moonFogNear + fRatio * (m_sunFogNear - m_moonFogNear);
             vFog.y = m_moonFogFar + fRatio * (m_sunFogFar - m_moonFogFar);
         }
@@ -931,10 +933,12 @@ void CSWCArea::UpdateDayNightCycle(float deltaTime)
             // dusk in progress: day -> night
             float fRatio = fTime / fMax;
             projectionalpha = 0.05f - fRatio * 0.05f;
-            vSunAmb = m_vSunAmbient;
-            vSunAmb = vSunAmb + fRatio * (m_vMoonAmbient - m_vSunAmbient);
-            vSunDiff = m_vSunDiffuse + fRatio * (m_vMoonDiffuse - m_vSunDiffuse);
-            vFogColor = m_vDayFogColor + fRatio * (m_vNightFogColor - m_vDayFogColor);
+            Vector vAmbDelta = m_vMoonAmbient - m_vSunAmbient;
+            Vector vDiffDelta = m_vMoonDiffuse - m_vSunDiffuse;
+            Vector vFogDelta = m_vNightFogColor - m_vDayFogColor;
+            vSunAmb = vAmbDelta * fRatio + m_vSunAmbient;
+            vSunDiff = vDiffDelta * fRatio + m_vSunDiffuse;
+            vFogColor = vFogDelta * fRatio + m_vDayFogColor;
             vFog.x = m_sunFogNear + fRatio * (m_moonFogNear - m_sunFogNear);
             vFog.y = m_sunFogFar + fRatio * (m_moonFogFar - m_sunFogFar);
         }
@@ -993,9 +997,9 @@ void CSWCArea::Update(float deltaTime)
     pTimer->SubtractWorldTimes(nDay, nTime, m_nLastUpdateDay, m_nLastUpdateTime, &dDay, &dTime);
     m_nLastUpdateDay = nDay;
     m_nLastUpdateTime = nTime;
+    float fDelta = static_cast<float>(dTime) / 1000.0f;
     if (m_pScene == 0)
         return;
-    float fDelta = static_cast<float>(dTime) / 1000.0f;
     CSWCCreature* pPlayer = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
     pCamera = g_pAppManager->m_pClientExoApp->GetModuleCamera();
 #if !KOTOR1
@@ -1007,39 +1011,32 @@ void CSWCArea::Update(float deltaTime)
     // the player's own (index 4). There is no per-room weather disable, and a strike plays "flash0N"
     // with no thunder.
     if (pPlayer != 0 && pCamera != 0) {
-        Vector vFwd;
+        Vector vPosition;
+        Vector vDir;
         Vector vRight;
-        float fPX = pPlayer->m_position.x;
-        float fPY = pPlayer->m_position.y;
-        float fPZ = pPlayer->m_position.z + 15.0f;
-        vFwd = pCamera->GetOrientation().zdir();
-        vFwd.z = 0.0f;
-        vFwd = normalize(vFwd);
-        vRight = cross(vFwd, Vector(0.0f, 0.0f, 1.0f));
-        Vector vUnit = normalize(vRight);
-        vRight.x = vUnit.x * 10.0f;
-        vRight.y = vUnit.y * 10.0f;
+        vPosition = pPlayer->m_position;
+        vPosition.z += 15.0f;
+        vDir = pCamera->GetOrientation().zdir();
+        vDir.z = 0.0f;
+        vDir = normalize(vDir);
+        vRight = cross(vDir, Vector(0.0f, 0.0f, 1.0f));
+        vRight = normalize(vRight) * 10.0f;
+        Vector vForward = vDir * 10.0f;
         vRight.z = 0.0f;
-        float fBX = fPX - vRight.x;
-        float fBY = fPY - vRight.y;
-        float fAX = vFwd.x * 10.0f;
-        float fAY = vFwd.y * 10.0f;
-        float fAZ = 0.0f;
-        // Slot (i, j) sits at base + right*i + ahead*j, lowered 5 except the player's own slot.
-#define K1_WEATHER_GOB(n, ri, aj, dz)                                                         \
-        if (m_apWeatherGobs[n] != 0) {                                                       \
-            m_apWeatherGobs[n]->SetOrientation(YawPitchRoll(Yaw(vFwd), 0.0f, 0.0f));         \
-            Vector v(fBX + vRight.x * (ri) + fAX * (aj), fBY + vRight.y * (ri) + fAY * (aj), \
-                     fPZ + vRight.z * (ri) + fAZ * (aj) dz);                                 \
-            m_apWeatherGobs[n]->SetPosition(v);                                              \
+        vForward.z = 0.0f;
+        vPosition -= vRight;
+        for (short j = 0, nEffect = 0; j < 2; j++) {
+            for (short k = 0; k < 3; k++, nEffect++) {
+                if (m_apWeatherGobs[nEffect] != 0) {
+                    m_apWeatherGobs[nEffect]->SetOrientation(YawPitchRoll(Yaw(vDir), 0.0f, 0.0f));
+                    if (k == 1 && j == 0) {
+                        m_apWeatherGobs[nEffect]->SetPosition(vPosition + vRight * k + vForward * j);
+                    } else {
+                        m_apWeatherGobs[nEffect]->SetPosition(vPosition + vRight * k + vForward * j - Vector(0.0f, 0.0f, 5.0f));
+                    }
+                }
+            }
         }
-        K1_WEATHER_GOB(0, 0.0f, 0.0f, - 5.0f)
-        K1_WEATHER_GOB(1, 1.0f, 0.0f, )
-        K1_WEATHER_GOB(2, 2.0f, 0.0f, - 5.0f)
-        K1_WEATHER_GOB(3, 0.0f, 1.0f, - 5.0f)
-        K1_WEATHER_GOB(4, 1.0f, 1.0f, - 5.0f)
-        K1_WEATHER_GOB(5, 2.0f, 1.0f, - 5.0f)
-#undef K1_WEATHER_GOB
         if (m_pLightningGob != 0) {
             int bDo;
             if (!(m_fLightningFlashTime != 0.0f)) {
@@ -1102,15 +1099,23 @@ void CSWCArea::Update(float deltaTime)
     }
 #else
     if (pPlayer != 0 && pCamera != 0) {
+        Vector vPosition;
         Vector vDir;
+        Vector vRight;
+        Vector vForward;
         Vector vPos = pPlayer->m_position;
         char cDisable = 0;
 #if !KOTOR1
-        if (GetServerArea() != 0) {
-            int bHasWeather = m_apWeatherGobs[0] != 0 || m_apWeatherGobs[1] != 0 ||
-                               m_apWeatherGobs[2] != 0 || m_apWeatherGobs[3] != 0 ||
-                               m_apWeatherGobs[4] != 0 || m_apWeatherGobs[5] != 0;
-            cDisable = m_pServerArea->GetRoomDisableWeather(vPos);
+        CSWSArea* pServerArea = GetServerArea();
+        if (pServerArea != 0) {
+            unsigned char bHasWeather = 0;
+            for (short j = 0; j < 6; j++) {
+                if (m_apWeatherGobs[j] != 0) {
+                    bHasWeather = 1;
+                    break;
+                }
+            }
+            cDisable = pServerArea->GetRoomDisableWeather(vPos);
             if (cDisable != 0) {
                 if (bHasWeather)
                     SetWeather(0, 0.0f);
@@ -1119,15 +1124,15 @@ void CSWCArea::Update(float deltaTime)
             }
         }
 #endif
-        Vector vCamPos;
-        vCamPos = pCamera->GetPosition();
-        // The camera's forward axis (rotated +Z), projected onto the ground plane and normalized:
-        // the emitters' placement frame.
+        vPosition = pCamera->GetPosition();
+        vPosition.z = vPos.z + 8.0f;
         vDir = pCamera->GetOrientation().zdir();
         vDir.z = 0.0f;
         vDir = normalize(vDir);
-        // A hexagon of radius 4.5 around the camera (rows at 90/150/210/270/330/30 degrees, in
-        // the (right, forward) frame) with the four diagonal emitters raised 5.0.
+        vRight = cross(vDir, Vector(0.0f, 0.0f, 1.0f));
+        vForward = vDir;
+        vRight.z = 0.0f;
+        vForward.z = 0.0f;
         static const CSWCAreaVec3 s_weatherOffsets[6] = {
             CSWCAreaVec3(0.0f, 4.5f, 0.0f),
             CSWCAreaVec3(-3.8971145f, 2.2499998f, 5.0f),
@@ -1136,27 +1141,14 @@ void CSWCArea::Update(float deltaTime)
             CSWCAreaVec3(3.8971145f, -2.2499998f, 5.0f),
             CSWCAreaVec3(3.8971145f, 2.2499998f, 5.0f),
         };
-        // Right vector = vDir x +Z in the ground plane.
-        float fZero = vDir.z * 0.0f;
-        float fRightX = vDir.y - fZero;
-        float fRightY = fZero - vDir.x;
-        float fBaseZ = vPos.z + 8.0f;
-        for (i = 0; i < 6; i++) {
-            if (m_apWeatherGobs[i] != 0) {
-                m_apWeatherGobs[i]->SetOrientation(YawPitchRoll(Yaw(vDir), 0.0f, 0.0f));
-                const CSWCAreaVec3& off = s_weatherOffsets[i];
-                Vector vEmitterPos;
-                vEmitterPos.x = vCamPos.x + fRightX * off.x + vDir.x * off.y + 0.0f;
-                vEmitterPos.y = vCamPos.y + fRightY * off.x + vDir.y * off.y + 0.0f;
-                vEmitterPos.z = off.z + (fBaseZ + off.x * 0.0f + off.y * 0.0f);
-                m_apWeatherGobs[i]->SetPosition(vEmitterPos);
+        for (short j = 0; j < 6; j++) {
+            if (m_apWeatherGobs[j] != 0) {
+                m_apWeatherGobs[j]->SetOrientation(YawPitchRoll(Yaw(vDir), 0.0f, 0.0f));
+                m_apWeatherGobs[j]->SetPosition(vPosition + vRight * s_weatherOffsets[j].x + vForward * s_weatherOffsets[j].y +
+                                                Vector(0.0f, 0.0f, s_weatherOffsets[j].z));
             }
         }
-        if (cDisable != 0)
-            goto weatherDone;
-        if (m_pLightningGob == 0)
-            goto weatherDone;
-        {
+        if (m_pLightningGob != 0 && cDisable == 0) {
             int bDo;
             if (!(m_fLightningFlashTime != 0.0f)) {
                 bDo = 1;
@@ -1219,22 +1211,21 @@ void CSWCArea::Update(float deltaTime)
             }
         }
     }
-weatherDone:;
 #endif
     if (m_windPower == 1 || m_windPower == 2) {
-        float fWind;
         if (m_vWeatherPercentWindTimer.y <= fDelta) {
-            // Deliberately re-tests the condition the enclosing branch just established.
             switch (m_windPower) {
             case 1:
+                rand_wincompatible();
+                break;
             case 2:
                 rand_wincompatible();
+                break;
             }
-            fWind = static_cast<float>(rand_wincompatible() % 5000) / 1000.0f + 5.0f;
+            m_vWeatherPercentWindTimer.y = static_cast<float>(rand_wincompatible() % 5000) / 1000.0f + 5.0f;
         } else {
-            fWind = m_vWeatherPercentWindTimer.y - fDelta;
+            m_vWeatherPercentWindTimer.y -= fDelta;
         }
-        m_vWeatherPercentWindTimer.y = fWind;
     }
     if (m_dayNightCycle != 0)
         UpdateDayNightCycle(fDelta);
@@ -1255,7 +1246,7 @@ weatherDone:;
                 SetWeather(m_nCurrentWeather, m_vWeatherPercentWindTimer.x);
                 break;
             }
-            m_weatherTransitionTime = m_weatherTransitionTime - dTime;
+            m_weatherTransitionTime -= dTime;
         } else {
             m_weatherTransitionTime = 0;
             SetWeather(m_weatherType, 100.0f);
@@ -1271,20 +1262,22 @@ weatherDone:;
     if (m_pMiniGame != 0)
         m_pMiniGame->Update(deltaTime);
 #if !KOTOR1
-    for (i = m_toBeDeletedEmitters.m_count; i > 0; i--) {
-        Gob* pEmitter = static_cast<Gob*>(m_toBeDeletedEmitters.m_pData[i - 1]);
+    for (i = m_toBeDeletedEmitters.m_count - 1; i >= 0; i--) {
+        Gob* pEmitter = static_cast<Gob*>(m_toBeDeletedEmitters[i]);
         if (pEmitter != 0) {
             // The live-particle count belongs to PartEmitter, not to Part, so the part is
             // downcast.
             PartEmitter* pOmen = static_cast<PartEmitter*>(pEmitter->GetPart(const_cast<char*>("OmenEmitter01")));
-            if (pOmen == 0) {
+            if (pOmen != 0) {
+                if (pOmen->m_lParticles.m_count == 0) {
+                    pEmitter->AttachToScene(0);
+                    delete pEmitter;
+                    m_toBeDeletedEmitters.DelIndex(i);
+                }
+            } else {
                 pEmitter->AttachToScene(0);
                 delete pEmitter;
-                m_toBeDeletedEmitters.DelIndex(i - 1);
-            } else if (pOmen->m_lParticles.m_count == 0) {
-                pEmitter->AttachToScene(0);
-                delete pEmitter;
-                m_toBeDeletedEmitters.DelIndex(i - 1);
+                m_toBeDeletedEmitters.DelIndex(i);
             }
         }
     }
@@ -1554,12 +1547,11 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
     m_cameraStyle = pMsg->ReadINT(32);
     m_defaultEnvMap = pMsg->ReadCResRef(16);
 
-    unsigned char bHasMiniGame = pMsg->ReadBYTE(8);
-    if (bHasMiniGame == 0) {
-        AurEnableInterleavedAnimations();
-    } else {
+    if (pMsg->ReadBYTE(8)) {
         m_pMiniGame = new CSWMiniGame(this);
         AurDisableInterleavedAnimations();
+    } else {
+        AurEnableInterleavedAnimations();
     }
 
     m_moonAmbientColor = pMsg->ReadDWORD(32);
@@ -1607,12 +1599,12 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
     m_grassTexName.CopyToString(grassInfo.m_sName);
     grassInfo.m_fDensity = m_grassDensity;
     grassInfo.m_fQuadSize = m_grassQuadSize;
-    grassInfo.m_vDiffuse.x = static_cast<float>(m_grassDiffuse & 0xff) / 255.0f;
-    grassInfo.m_vDiffuse.y = static_cast<float>((m_grassDiffuse >> 8) & 0xff) / 255.0f;
-    grassInfo.m_vDiffuse.z = static_cast<float>((m_grassDiffuse >> 16) & 0xff) / 255.0f;
     grassInfo.m_vAmbient.x = static_cast<float>(m_grassAmbient & 0xff) / 255.0f;
     grassInfo.m_vAmbient.y = static_cast<float>((m_grassAmbient >> 8) & 0xff) / 255.0f;
     grassInfo.m_vAmbient.z = static_cast<float>((m_grassAmbient >> 16) & 0xff) / 255.0f;
+    grassInfo.m_vDiffuse.x = static_cast<float>(m_grassDiffuse & 0xff) / 255.0f;
+    grassInfo.m_vDiffuse.y = static_cast<float>((m_grassDiffuse >> 8) & 0xff) / 255.0f;
+    grassInfo.m_vDiffuse.z = static_cast<float>((m_grassDiffuse >> 16) & 0xff) / 255.0f;
 #if !KOTOR1
     grassInfo.m_vEmissive.x = static_cast<float>(m_grassEmissive & 0xff) / 255.0f;
     grassInfo.m_vEmissive.y = static_cast<float>((m_grassEmissive >> 8) & 0xff) / 255.0f;
@@ -1638,19 +1630,19 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
 
     // The per-area environmental audio effects are name/type/value triples, shared and applied
     // identically to every room via SetRoomEnvAudioProps below.
-    int nEnvAudio = pMsg->ReadINT(32);
     CExoString* aEnvNames = 0;
     int* aEnvTypes = 0;
     float* aEnvValues = 0;
+    int nEnvAudio = pMsg->ReadINT(32);
     if (nEnvAudio != 0) {
         aEnvNames = new CExoString[nEnvAudio];
         aEnvTypes = new int[nEnvAudio];
         aEnvValues = new float[nEnvAudio];
-        for (int i = 0; i < nEnvAudio; i++) {
-            aEnvNames[i] = pMsg->ReadCExoString(32);
-            aEnvTypes[i] = pMsg->ReadINT(32);
-            aEnvValues[i] = pMsg->ReadFLOAT(1.0f, 32);
-        }
+    }
+    for (int i = 0; i < nEnvAudio; i++) {
+        aEnvNames[i] = pMsg->ReadCExoString(32);
+        aEnvTypes[i] = pMsg->ReadINT(32);
+        aEnvValues[i] = pMsg->ReadFLOAT(1.0f, 32);
     }
 
     // The per-room ambient sound attaches are room name / part name / event name / sound resref
@@ -1660,7 +1652,8 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
     CExoString* aPartNames = new CExoString[nRoomSounds];
     CExoString* aEventNames = new CExoString[nRoomSounds];
     CResRef* aSoundResRefs = new CResRef[nRoomSounds];
-    for (int i = 0; i < nRoomSounds; i++) {
+    int i;
+    for (i = 0; i < nRoomSounds; i++) {
         aRoomNames[i] = pMsg->ReadCExoString(32);
         pMsg->ReadBOOL();  // discarded
         aPartNames[i] = pMsg->ReadCExoString(32);
@@ -1674,53 +1667,54 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
     if (pMsg->MessageReadOverflow(1) != 0) {
         return 0;
     }
-    m_weatherTransitionTime = 6000;
-    m_weatherType = bHasWeather ? nWeatherTypeByte : WEATHER_CLEAR;
+    if (bHasWeather)
+        StartWeather(nWeatherTypeByte);
+    else
+        StartWeather(WEATHER_CLEAR);
 #if !KOTOR1
     m_chanceRain = nRainByte;
 #endif
 
-    CAurScene* pScene = NewCAurScene(const_cast<char*>("mainscene"));
-    m_pScene = pScene;
-    if (pScene == 0)
+    m_pScene = NewCAurScene(const_cast<char*>("mainscene"));
+    if (m_pScene == 0)
         return 0;
-    pScene->InitBSP(m_nWidth, m_nHeight, 5, true, 10.0f);
+    m_pScene->InitBSP(m_nWidth, m_nHeight, 5, true, 10.0f);
 
     CLYT* pLayout = new CLYT();
     pLayout->LoadLayout(m_areaResRef);
-    int nRooms = pLayout->GetRoomCount();
-    m_nRooms = nRooms;
-    if (nRooms != 0)
-        m_paRooms = new CSWCRoom[nRooms];
+    m_nRooms = pLayout->GetRoomCount();
+    if (m_nRooms != 0)
+        m_paRooms = new CSWCRoom[m_nRooms];
 
     AurTextureMakeCurrent();
+    RyanStartTextureSize = usedtexturememory;
     RyanTotalLevelVertices = 0;
     RyanTotalLevelVertSize = 0;
-    RyanStartTextureSize = usedtexturememory;
     RyanStartParts = countpart;
 
     int nWalkableIdx = 0;
-    for (int i = 0; i < m_nRooms; i++) {
+    for (i = 0; i < m_nRooms; i++) {
         if ((i % 5) == 0 || i == m_nRooms - 1) {
-            CClientExoApp* pApp = g_pAppManager->m_pClientExoApp;
-            unsigned char w1 = pApp->GetLoadStep(2);
-            float fFrac = static_cast<float>(i + 1) / static_cast<float>(m_nRooms);
-            unsigned char w2 = g_pAppManager->m_pClientExoApp->GetLoadStep(3);
-            unsigned char w3 = g_pAppManager->m_pClientExoApp->GetLoadStep(1);
-            unsigned char w4 = g_pAppManager->m_pClientExoApp->GetLoadStep(0);
-            pApp->SetLoadBarProgress(
-                static_cast<int>(fFrac * static_cast<float>(w1) + static_cast<float>(w2) + static_cast<float>(w3) + static_cast<float>(w4)), 1);
+            g_pAppManager->m_pClientExoApp->SetLoadBarProgress(
+                static_cast<int>(static_cast<float>(g_pAppManager->m_pClientExoApp->GetLoadStep(2)) *
+                        (static_cast<float>(i + 1) / static_cast<float>(m_nRooms)) +
+                    static_cast<float>(g_pAppManager->m_pClientExoApp->GetLoadStep(3)) +
+                    static_cast<float>(g_pAppManager->m_pClientExoApp->GetLoadStep(1)) +
+                    static_cast<float>(g_pAppManager->m_pClientExoApp->GetLoadStep(0))), 1);
             UpdateScreen(0.033333335f, 0, 0);
         }
 
         m_paRooms[i].SetRoomInfo(pLayout->GetRoomName(i), pLayout->GetRoomPosition(i));
         m_paRooms[i].SetRoomEnvAudioProps(nEnvAudio, aEnvNames, aEnvTypes, aEnvValues);
-        if (m_paRooms[i].m_bRoomNameIsWildcard == 0)
-            m_paRooms[i].m_nSceneRoomIndex = nWalkableIdx++;
-        else
-            m_paRooms[i].m_nSceneRoomIndex = -1;
+        CSWCRoom* pRoom = &m_paRooms[i];
+        if (pRoom->m_bRoomNameIsWildcard) {
+            pRoom->m_nSceneRoomIndex = -1;
+        } else {
+            pRoom->m_nSceneRoomIndex = nWalkableIdx;
+            nWalkableIdx++;
+        }
 
-        Gob* pRoomModel = m_paRooms[i].SpawnRoom(m_pScene);
+        Gob* pRoomModel = pRoom->SpawnRoom(m_pScene);
         if (pRoomModel != 0) {
             pRoomModel->PlayAnimation(const_cast<char*>("animloop1"), 1.0f, 8, 0.0f);
             pRoomModel->PlayAnimation(const_cast<char*>("animloop2"), 1.0f, 8, 0.0f);
@@ -1741,20 +1735,16 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
                     pDummy->AttachToScene(m_pScene);
                     pDummy->EnableAlwaysRender();
 #if KOTOR1  // K1: the out-of-line IsEmpty
-                    if (aEventNames[k].IsEmpty()) {
-                        pBehavior->PlaySound();
-                    } else {
-                        pRoomModel->RegisterCallBack(PlayRoomSoundEvent,
-                            static_cast<char*>(aEventNames[k].CStr()), pBehavior, 9999.0f, false);
-                    }
+                    if (!aEventNames[k].IsEmpty()) {
 #else
-                    if (aEventNames[k].m_sString == 0 || *aEventNames[k].m_sString == 0) {
-                        pBehavior->PlaySoundA();
-                    } else {
+                    if (aEventNames[k].m_sString != 0 && *aEventNames[k].m_sString != 0) {
+#endif
                         pRoomModel->RegisterCallBack(PlayRoomSoundEvent,
                             static_cast<char*>(aEventNames[k].CStr()), pBehavior, 9999.0f, false);
+                    } else {
+                        pBehavior->PlaySoundA();
                     }
-#endif
+
                     m_behaviorAttachSounds.AddHead(pBehavior);
                 }
             }
@@ -1767,11 +1757,11 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
     delete[] aSoundResRefs;
 
     AurTextureMakeCurrent();
-    RyanLevelVertices = RyanTotalLevelVertices;
     RyanEndParts = countpart;
     RyanEndTextureSize = usedtexturememory;
-    RyanLevelTextureSize = usedtexturememory - RyanStartTextureSize;
-    RyanLevelTotalParts = countpart - RyanStartParts;
+    RyanLevelTextureSize = RyanEndTextureSize - RyanStartTextureSize;
+    RyanLevelTotalParts = RyanEndParts - RyanStartParts;
+    RyanLevelVertices = RyanTotalLevelVertices;
     RyanLevelVertSize = RyanTotalLevelVertSize;
 
     delete[] aEnvNames;
@@ -1779,18 +1769,19 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
     delete[] aEnvValues;
 
     if (m_pMiniGame != 0) {
+        char sName[17];  // CopyToString writes 17 bytes (NUL at [16])
         int nTracks = pLayout->GetTrackCount();
-        for (int i = 0; i < nTracks; i++) {
-            char sTrackName[17];  // CopyToString writes 17 bytes (NUL at [16])
-            pLayout->GetTrackName(i).CopyToString(sTrackName);
-            m_pMiniGame->AddTrack(CResRef(sTrackName), pLayout->GetTrackPosition(i));
+        if (nTracks > 0) {
+            for (i = 0; i < nTracks; i++) {
+                pLayout->GetTrackName(i).CopyToString(sName);
+                m_pMiniGame->AddTrack(CResRef(sName), pLayout->GetTrackPosition(i));
+            }
         }
         int nObstacles = pLayout->GetObstacleCount();
         if (nObstacles > 0) {
-            for (int i = 0; i < nObstacles; i++) {
-                char sObsName[17];
-                pLayout->GetObstacleName(i).CopyToString(sObsName);
-                m_pMiniGame->AddObstacle(CResRef(sObsName), pLayout->GetObstaclePosition(i));
+            for (i = 0; i < nObstacles; i++) {
+                pLayout->GetObstacleName(i).CopyToString(sName);
+                m_pMiniGame->AddObstacle(CResRef(sName), pLayout->GetObstaclePosition(i));
             }
         }
         if (m_pMiniGame->Load() == 0) {
@@ -1804,45 +1795,42 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
     pLayout->UnloadLayout();
     delete pLayout;
 
-    if (m_pScene->LoadVisibility(m_areaResRef.GetResRefStr()) == 0) {
-        m_pScene->DisableVisibilityGraph();
-    } else {
+    if (m_pScene->LoadVisibility(m_areaResRef.GetResRefStr())) {
         m_pScene->SetCurrentRoom(0);
         m_pScene->EnableVisibilityGraph();
+    } else {
+        m_pScene->DisableVisibilityGraph();
     }
 
     AurTextureSuspendUpdates();
     g_pAppManager->m_pClientExoApp->GetInGameGui();
 
-    int nMapPins1 = pMsg->ReadINT(32);
-    if (nMapPins1 > 0) {
-        for (int i = 0; i < nMapPins1; i++) {
-            CSWCMapPin* pPin = new CSWCMapPin();
-            pPin->m_nPinId = pMsg->ReadOBJECTIDClient();
-            Vector pos;
-            pos.x = pMsg->ReadFLOAT(1.0f, 32);
-            pos.y = pMsg->ReadFLOAT(1.0f, 32);
-            pos.z = pMsg->ReadFLOAT(1.0f, 32);
-            pPin->SetPosition(pos);
-            pPin->m_bActive = pMsg->ReadBOOL();
-            pPin->m_sName = pMsg->ReadCExoLocStringClient();
-            pPin->m_nPinType = 0;
-            m_mapPins.Add(pPin);
-        }
-    }
-    int nMapPins2 = pMsg->ReadINT(32);
-    for (int i = 0; i < nMapPins2; i++) {
+    Vector vPosition;
+    int nMapPins = pMsg->ReadINT(32);
+    for (int nPin = 0; nPin < nMapPins; nPin++) {
         CSWCMapPin* pPin = new CSWCMapPin();
-        pPin->m_nPinId = static_cast<unsigned long long>(static_cast<long long>(pMsg->ReadINT(32)));
+        pPin->m_nPinId = pMsg->ReadOBJECTIDClient();
+        vPosition.x = pMsg->ReadFLOAT(1.0f, 32);
+        vPosition.y = pMsg->ReadFLOAT(1.0f, 32);
+        vPosition.z = pMsg->ReadFLOAT(1.0f, 32);
+        pPin->SetPosition(vPosition);
+        pPin->m_bActive = pMsg->ReadBOOL();
+        pPin->m_sName = pMsg->ReadCExoLocStringClient();
+        pPin->m_nPinType = 0;
+        AddMapPin(pPin);
+    }
+    int nReferencePins = pMsg->ReadINT(32);
+    for (int nReferencePin = 0; nReferencePin < nReferencePins; nReferencePin++) {
+        CSWCMapPin* pPin = new CSWCMapPin();
+        pPin->m_nPinId = pMsg->ReadINT(32);
         pPin->m_sName = pMsg->ReadCExoString(32);
-        Vector pos;
-        pos.x = pMsg->ReadFLOAT(1.0f, 32);
-        pos.y = pMsg->ReadFLOAT(1.0f, 32);
-        pos.z = pMsg->ReadFLOAT(1.0f, 32);
-        pPin->SetPosition(pos);
+        vPosition.x = pMsg->ReadFLOAT(1.0f, 32);
+        vPosition.y = pMsg->ReadFLOAT(1.0f, 32);
+        vPosition.z = pMsg->ReadFLOAT(1.0f, 32);
+        pPin->SetPosition(vPosition);
         pPin->m_bActive = 1;
         pPin->m_nPinType = 1;
-        m_mapPins.Add(pPin);
+        AddMapPin(pPin);
     }
 
     CGameObjectArray* pGameObjArray = g_pAppManager->m_pClientExoApp->GetGameObjectArray();
@@ -1853,128 +1841,130 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
         pSound->AddToArea(this, pGameObjArray);
     }
 
-    unsigned short nLights = pMsg->ReadWORD(16);
-    for (int i = 0; i < nLights; i++) {
-        unsigned long long objId = pMsg->ReadOBJECTIDClient();
+    unsigned long long oidPlaceable;
 #if KOTOR1  // K1: the placeable appearance id is a BYTE on the wire
-        unsigned char nPlaceableId = pMsg->ReadBYTE(8);
+    unsigned char nPlaceableId;
 #else
-        int nPlaceableId = pMsg->ReadINT(32);
+    int nPlaceableId;
 #endif
-        float x = pMsg->ReadFLOAT(1.0f, 32);
-        float y = pMsg->ReadFLOAT(1.0f, 32);
-        float z = pMsg->ReadFLOAT(1.0f, 32);
+    Vector vPlaceablePosition;
+    Vector vPlaceableOrientation;
+    unsigned short nLights = pMsg->ReadWORD(16);
+    for (i = 0; i < nLights; i++) {
+        oidPlaceable = pMsg->ReadOBJECTIDClient();
+#if KOTOR1
+        nPlaceableId = pMsg->ReadBYTE(8);
+#else
+        nPlaceableId = pMsg->ReadINT(32);
+#endif
+        vPlaceablePosition.x = pMsg->ReadFLOAT(1.0f, 32);
+        vPlaceablePosition.y = pMsg->ReadFLOAT(1.0f, 32);
+        vPlaceablePosition.z = pMsg->ReadFLOAT(1.0f, 32);
         if (pMsg->MessageReadOverflow(1) != 0)
             break;
-        Vector pos;
-        pos.x = x; pos.y = y; pos.z = z;
-        AddPlaceableObjectLight(objId, nPlaceableId, pos);
+        AddPlaceableObjectLight(oidPlaceable, nPlaceableId, vPlaceablePosition);
     }
 
     unsigned short nStatics = pMsg->ReadWORD(16);
-    for (int i = 0; i < nStatics; i++) {
-        unsigned long long objId = pMsg->ReadOBJECTIDClient();
+    for (i = 0; i < nStatics; i++) {
+        oidPlaceable = pMsg->ReadOBJECTIDClient();
 #if KOTOR1
-        unsigned char nPlaceableId = pMsg->ReadBYTE(8);
+        nPlaceableId = pMsg->ReadBYTE(8);
 #else
-        int nPlaceableId = pMsg->ReadINT(32);
+        nPlaceableId = pMsg->ReadINT(32);
 #endif
-        float px = pMsg->ReadFLOAT(1.0f, 32);
-        float py = pMsg->ReadFLOAT(1.0f, 32);
-        float pz = pMsg->ReadFLOAT(1.0f, 32);
-        float fx = pMsg->ReadFLOAT(1.0f, 32);
-        float fy = pMsg->ReadFLOAT(1.0f, 32);
-        float fz = pMsg->ReadFLOAT(1.0f, 32);
+        vPlaceablePosition.x = pMsg->ReadFLOAT(1.0f, 32);
+        vPlaceablePosition.y = pMsg->ReadFLOAT(1.0f, 32);
+        vPlaceablePosition.z = pMsg->ReadFLOAT(1.0f, 32);
+        vPlaceableOrientation.x = pMsg->ReadFLOAT(1.0f, 32);
+        vPlaceableOrientation.y = pMsg->ReadFLOAT(1.0f, 32);
+        vPlaceableOrientation.z = pMsg->ReadFLOAT(1.0f, 32);
         if (pMsg->MessageReadOverflow(1) != 0)
             break;
-        Vector vPos, vFacing;
-        vPos.x = px; vPos.y = py; vPos.z = pz;
-        vFacing.x = fx; vFacing.y = fy; vFacing.z = fz;
-        AddPlaceableObjectStatic(objId, nPlaceableId, vPos, vFacing);
+        AddPlaceableObjectStatic(oidPlaceable, nPlaceableId, vPlaceablePosition, vPlaceableOrientation);
     }
 
     AurTextureResumeUpdates();
 
-    if (pMsg->MessageReadOverflow(1) == 0 && pMsg->MessageReadUnderflow(1) == 0) {
-        Gob* pSun = static_cast<Gob*>(NewCAurObject(const_cast<char*>("gidy_sun"), const_cast<char*>("sun"), 0, 0));
-        m_pSunGob = pSun;
-        if (pSun != 0) {
-            Vector sunPos;
-            sunPos.x = 4000.0f; sunPos.y = 4500.0f; sunPos.z = 7000.0f;
-            pSun->SetPosition(sunPos);
-            m_pSunGob->AttachToScene(m_pScene);
-            m_pScene->SetFog(m_sunFogOn);
-            projectionalpha = 0.05f;
-
-            // Night fog and ambient colors.
-            m_vMoonAmbient.x = static_cast<float>(m_moonAmbientColor & 0xff) / 255.0f;
-            m_vMoonAmbient.y = static_cast<float>((m_moonAmbientColor >> 8) & 0xff) / 255.0f;
-            m_vMoonAmbient.z = static_cast<float>((m_moonAmbientColor >> 16) & 0xff) / 255.0f;
-            m_vMoonDiffuse.x = static_cast<float>(m_moonDiffuseColor & 0xff) / 255.0f;
-            m_vMoonDiffuse.y = static_cast<float>((m_moonDiffuseColor >> 8) & 0xff) / 255.0f;
-            m_vMoonDiffuse.z = static_cast<float>((m_moonDiffuseColor >> 16) & 0xff) / 255.0f;
-            m_vNightFogColor.x = static_cast<float>(m_moonFogColor & 0xff) / 255.0f;
-            m_vNightFogColor.y = static_cast<float>((m_moonFogColor >> 8) & 0xff) / 255.0f;
-            m_vNightFogColor.z = static_cast<float>((m_moonFogColor >> 16) & 0xff) / 255.0f;
-
-            // Day fog and ambient colors.
-            m_vDayFogColor.x = static_cast<float>(m_nFogColor & 0xff) / 255.0f;
-            m_vDayFogColor.y = static_cast<float>((m_nFogColor >> 8) & 0xff) / 255.0f;
-            m_vDayFogColor.z = static_cast<float>((m_nFogColor >> 16) & 0xff) / 255.0f;
-            m_vSunAmbient.x = static_cast<float>(m_sunAmbientColor & 0xff) / 255.0f;
-            m_vSunAmbient.y = static_cast<float>((m_sunAmbientColor >> 8) & 0xff) / 255.0f;
-            m_vSunAmbient.z = static_cast<float>((m_sunAmbientColor >> 16) & 0xff) / 255.0f;
-            m_vSunDiffuse.x = static_cast<float>(m_sunDiffuseColor & 0xff) / 255.0f;
-            m_vSunDiffuse.y = static_cast<float>((m_sunDiffuseColor >> 8) & 0xff) / 255.0f;
-            m_vSunDiffuse.z = static_cast<float>((m_sunDiffuseColor >> 16) & 0xff) / 255.0f;
-
-            if (m_isNight == 0)
-                SetAsDay();
-            else
-                SetAsNight();
-
-            // Ambient color.
-            m_vAmbientColor.x = static_cast<float>(m_dynAmbientColor & 0xff) / 255.0f;
-            m_vAmbientColor.y = static_cast<float>((m_dynAmbientColor >> 8) & 0xff) / 255.0f;
-            m_vAmbientColor.z = static_cast<float>((m_dynAmbientColor >> 16) & 0xff) / 255.0f;
-            m_pScene->SetAmbient(m_vAmbientColor);
-
-            m_pScene->FinishSceneGeometry();
-            m_pScene->ComputeStaticLighting();
-            pCamera->AttachToScene(m_pScene);
-            SetWind(m_windPower);
-
-            pModule->SetTimeOfDayState(nModState, 0);
-            pModule->m_nCalendarYear = nModCalendarYear;
-            pModule->m_nCalendarMonth = nModCalendarMonth;
-            pModule->m_fTimeOfDay = static_cast<float>(nModTimeMs) / 1000.0f;
-            pModule->m_nCalendarDay = nModCalendarDay;
-            pModule->m_nDuskHour = bModEd;
-            pModule->m_nCalendarHour = nModCalendarHour;
-            pModule->m_nDawnHour = bModEc;
-
-            UpdateSoundObjectsTimeOfDay();
-            m_pAmbientSound->UpdateTimeOfDay();
-
-            SetHideFadeGeometryMode(
-                g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nHideFadeGeometryMode);
-
-            if (g_pAppManager->m_pClientExoApp->GetPlayerCreature() != 0)
-                g_pAppManager->m_pClientExoApp->GetPlayerCreature()->RefreshVisualEffects(0);
-
-            for (int i = 0; i < m_objectIdList.m_count; i++) {
-                CSWCCreature* pCre = g_pAppManager->m_pClientExoApp->GetCreatureByGameObjectID(
-                    m_objectIdList.m_pArray[i]);
-                if (pCre != 0)
-                    pCre->UpdateAreaId();
-            }
-            return 1;
-        }
+    if (pMsg->MessageReadOverflow(1) || pMsg->MessageReadUnderflow(1))
+    {
+        delete m_pScene;
+        m_pScene = 0;
+        return 0;
     }
+    m_pSunGob = static_cast<Gob*>(NewCAurObject(const_cast<char*>("gidy_sun"), const_cast<char*>("sun"), 0, 0));
+    if (m_pSunGob == 0)
+    {
+        delete m_pScene;
+        m_pScene = 0;
+        return 0;
+    }
+    m_pSunGob->SetPosition(Vector(4000.0f, 4500.0f, 7000.0f));
+    m_pSunGob->AttachToScene(m_pScene);
+    m_pScene->SetFog(m_sunFogOn);
+    projectionalpha = 0.05f;
 
-    delete m_pScene;
-    m_pScene = 0;
-    return 0;
+    // Night fog and ambient colors.
+    m_vNightFogColor.x = static_cast<float>(m_moonFogColor & 0xff) / 255.0f;
+    m_vNightFogColor.y = static_cast<float>((m_moonFogColor >> 8) & 0xff) / 255.0f;
+    m_vNightFogColor.z = static_cast<float>((m_moonFogColor >> 16) & 0xff) / 255.0f;
+    m_vMoonAmbient.x = static_cast<float>(m_moonAmbientColor & 0xff) / 255.0f;
+    m_vMoonAmbient.y = static_cast<float>((m_moonAmbientColor >> 8) & 0xff) / 255.0f;
+    m_vMoonAmbient.z = static_cast<float>((m_moonAmbientColor >> 16) & 0xff) / 255.0f;
+    m_vMoonDiffuse.x = static_cast<float>(m_moonDiffuseColor & 0xff) / 255.0f;
+    m_vMoonDiffuse.y = static_cast<float>((m_moonDiffuseColor >> 8) & 0xff) / 255.0f;
+    m_vMoonDiffuse.z = static_cast<float>((m_moonDiffuseColor >> 16) & 0xff) / 255.0f;
+
+    // Day fog and ambient colors.
+    m_vDayFogColor.x = static_cast<float>(m_nFogColor & 0xff) / 255.0f;
+    m_vDayFogColor.y = static_cast<float>((m_nFogColor >> 8) & 0xff) / 255.0f;
+    m_vDayFogColor.z = static_cast<float>((m_nFogColor >> 16) & 0xff) / 255.0f;
+    m_vSunAmbient.x = static_cast<float>(m_sunAmbientColor & 0xff) / 255.0f;
+    m_vSunAmbient.y = static_cast<float>((m_sunAmbientColor >> 8) & 0xff) / 255.0f;
+    m_vSunAmbient.z = static_cast<float>((m_sunAmbientColor >> 16) & 0xff) / 255.0f;
+    m_vSunDiffuse.x = static_cast<float>(m_sunDiffuseColor & 0xff) / 255.0f;
+    m_vSunDiffuse.y = static_cast<float>((m_sunDiffuseColor >> 8) & 0xff) / 255.0f;
+    m_vSunDiffuse.z = static_cast<float>((m_sunDiffuseColor >> 16) & 0xff) / 255.0f;
+
+    if (m_isNight)
+        SetAsNight();
+    else
+        SetAsDay();
+
+    m_vAmbientColor.x = static_cast<float>(m_dynAmbientColor & 0xff) / 255.0f;
+    m_vAmbientColor.y = static_cast<float>((m_dynAmbientColor >> 8) & 0xff) / 255.0f;
+    m_vAmbientColor.z = static_cast<float>((m_dynAmbientColor >> 16) & 0xff) / 255.0f;
+    m_pScene->SetAmbient(m_vAmbientColor);
+    m_pScene->FinishSceneGeometry();
+    m_pScene->ComputeStaticLighting();
+    pCamera->AttachToScene(m_pScene);
+    SetWind(m_windPower);
+
+    pModule->SetTimeOfDayState(nModState, 0);
+    pModule->m_fTimeOfDay = static_cast<float>(nModTimeMs) / 1000.0f;
+    pModule->m_nCalendarYear = nModCalendarYear;
+    pModule->m_nCalendarMonth = nModCalendarMonth;
+    pModule->m_nCalendarDay = nModCalendarDay;
+    pModule->m_nCalendarHour = nModCalendarHour;
+    pModule->m_nDawnHour = bModEc;
+    pModule->m_nDuskHour = bModEd;
+
+    UpdateSoundObjectsTimeOfDay();
+    m_pAmbientSound->UpdateTimeOfDay();
+
+    SetHideFadeGeometryMode(
+        g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nHideFadeGeometryMode);
+
+    if (g_pAppManager->m_pClientExoApp->GetPlayerCreature() != 0)
+        g_pAppManager->m_pClientExoApp->GetPlayerCreature()->RefreshVisualEffects(0);
+
+    for (int nObject = 0; nObject < m_objectIdList.m_count; nObject++) {
+        CSWCCreature* pCre = g_pAppManager->m_pClientExoApp->GetCreatureByGameObjectID(
+            m_objectIdList.m_pArray[nObject]);
+        if (pCre != 0)
+            pCre->UpdateAreaId();
+    }
+    return 1;
 }
 
 CSWCArea::CSWCArea()
@@ -1989,65 +1979,49 @@ CSWCArea::CSWCArea()
     , m_vAmbientColor(0.0f, 0.0f, 0.0f)
 {
     m_areaName = "";
-    m_apWeatherGobs[5] = 0;
-    m_apWeatherGobs[4] = 0;
-    m_apWeatherGobs[3] = 0;
-    m_apWeatherGobs[2] = 0;
-    m_apWeatherGobs[1] = 0;
-    m_apWeatherGobs[0] = 0;
-    m_pSunGob = 0;
     m_pScene = 0;
+    m_pSunGob = 0;
+    for (unsigned char i = 0; i < 6; i++) {
+        m_apWeatherGobs[i] = 0;
+    }
     CSWArea::InitializeStaticObjects();
     m_pLightningGob = 0;
-    m_v2iDawnDusk = CSWCAreaInt2(0, 0);
+    m_vMoonAmbient = Vector();
+    m_vMoonDiffuse = Vector();
+    m_vNightFogColor = Vector();
+    m_vSunAmbient = Vector();
+    m_vSunDiffuse = Vector();
+    m_vDayFogColor = Vector();
+    m_v2iDawnDusk.x = 0;
+    m_v2iDawnDusk.y = 0;
     m_isNight = 0;
+    m_vAmbientColor = Vector();
     m_bDayNightTransitioning = 0;
-    m_vMoonAmbient.x = 0.0f;
-    m_vMoonAmbient.y = 0.0f;
-    m_vMoonAmbient.z = 0.0f;
-    m_vMoonDiffuse.x = 0.0f;
-    m_vMoonDiffuse.y = 0.0f;
-    m_vMoonDiffuse.z = 0.0f;
-    m_vNightFogColor.x = 0.0f;
-    m_vNightFogColor.y = 0.0f;
-    m_vNightFogColor.z = 0.0f;
-    m_vSunAmbient.x = 0.0f;
-    m_vSunAmbient.y = 0.0f;
-    m_vSunAmbient.z = 0.0f;
-    m_vSunDiffuse.x = 0.0f;
-    m_vSunDiffuse.y = 0.0f;
-    m_vSunDiffuse.z = 0.0f;
-    m_vDayFogColor.x = 0.0f;
-    m_vDayFogColor.y = 0.0f;
-    m_vDayFogColor.z = 0.0f;
-    m_vAmbientColor.x = 0.0f;
-    m_vAmbientColor.y = 0.0f;
-    m_vAmbientColor.z = 0.0f;
     m_bDayNightSwitchPending = 1;
     m_pAmbientSound = new CSWCAmbientSound(this);
-    m_vWeatherPercentWindTimer = CSWCAreaVector2(0.0f, 0.0f);
-    m_nCurrentWeather = WEATHER_CLEAR;
-    m_weatherType = WEATHER_CLEAR;
     m_fLightningDelay = 0.0f;
     m_fLightningFlashTime = 0.0f;
     m_fReserved1 = 0.0f;
     m_weatherTransitionTime = 0;
+    m_nCurrentWeather = WEATHER_CLEAR;
+    m_weatherType = WEATHER_CLEAR;
+    m_vWeatherPercentWindTimer = CSWCAreaVector2(0.0f, 0.0f);
     unsigned int nDay, nTime;
     CWorldTimer* pTimer = g_pAppManager->m_pClientExoApp->GetWorldTimer();
     pTimer->GetWorldTime(&nDay, &nTime);
     m_nLastUpdateDay = nDay;
     m_nLastUpdateTime = nTime;
-    m_nReserved2 = 0xffff;
-    m_nReserved3 = 0xff;
     m_nReserved1 = 0;
     m_bShadowLightsChanged = 0;
     m_bIsDark = 0;
     m_pReserved1 = 0;
+    m_nReserved2 = 0xffff;
+    m_nReserved3 = 0xff;
     m_nReserved4 = 0;
     m_nRooms = 0;
     m_paRooms = 0;
-    m_nOldestCorpse = 0;
     m_pMiniGame = 0;
+    m_nOldestCorpse = 0;
     m_nNextCorpse = 1;
     m_pServerArea = 0;
 }

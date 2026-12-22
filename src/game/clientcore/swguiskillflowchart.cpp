@@ -112,7 +112,7 @@ unsigned char CSWGuiSkillFlowChart::GetSkillStatus(unsigned int nId) {
         CSWGuiSkillFlow* pFlow = static_cast<CSWGuiSkillFlow*>(m_aFlows.m_pArray[i]);
         int nSlot = pFlow->GetSkillIDIndex(nId);
         if (nSlot != -1)
-            return pFlow->m_aSlots[nSlot].m_bStatus;
+            return static_cast<CSWGuiSkillFlow*>(m_aFlows.m_pArray[i])->GetSkillStatus(nSlot);
     }
     return 0xff;
 }
@@ -120,10 +120,9 @@ unsigned char CSWGuiSkillFlowChart::GetSkillStatus(unsigned int nId) {
 void CSWGuiSkillFlowChart::SetSkillStatus(unsigned int nId, unsigned char bStatus) {
     int64_t i;
     for (i = 0; i < m_aFlows.m_count; i++) {
-        CSWGuiSkillFlow* pFlow = static_cast<CSWGuiSkillFlow*>(m_aFlows.m_pArray[i]);
-        int nSlot = pFlow->GetSkillIDIndex(nId);
+        int nSlot = static_cast<CSWGuiSkillFlow*>(m_aFlows.m_pArray[i])->GetSkillIDIndex(nId);
         if (nSlot != -1) {
-            pFlow->SetSkillStatus(static_cast<unsigned char>(nSlot), bStatus);
+            static_cast<CSWGuiSkillFlow*>(m_aFlows.m_pArray[i])->SetSkillStatus(static_cast<unsigned char>(nSlot), bStatus);
             return;
         }
     }
@@ -362,44 +361,42 @@ void CSWGuiSkillFlowChart::CreateFeatChart(CSWCCreatureStats* pStats, int nBonus
     unsigned char nGrantedLevel;
     int nC;
     int nB;
+    int nIdx;
+    int nChain;
     CSWRules* pRules = g_pRules;
     unsigned char nClass = pStats->GetClass(pStats->m_nNumClasses - 1);
     CSWClass* pClass = &pRules->m_paClasses[nClass];
-
     ClearChart();
-
     BuildSortedFeatList(feats);
-
-    for (int nIdx = 0; nIdx < feats.m_count; nIdx++) {
-        pFeat = g_pRules->GetFeat(feats.m_pArray[nIdx]);
-        if (!pFeat)
+    int bScan = 1;
+    for (nIdx = 0; bScan && nIdx < feats.Num(); nIdx++) {
+        pFeat = g_pRules->GetFeat(feats[nIdx]);
+        if (pFeat == 0)
             continue;
-        if (static_cast<short>(pFeat->m_nPrereqFeat1) != -1)
-            break;
-        if (!pStats->HasFeat(feats.m_pArray[nIdx]) && !pClass->IsFeatUseable(feats.m_pArray[nIdx]))
+        if (pFeat->m_nPrereqFeat1 != 0xffff) {
+            bScan = 0;
             continue;
-        if (!((pClass->IsGrantedFeat(feats.m_pArray[nIdx], nGrantedLevel) &&
-               pStats->HasFeat(feats.m_pArray[nIdx])) ||
-              (nBonus ? pClass->IsBonusFeat(feats.m_pArray[nIdx])
-                      : pClass->IsNormalFeat(feats.m_pArray[nIdx]))))
+        }
+        if (!pStats->HasFeat(feats[nIdx]) && !pClass->IsFeatUseable(feats[nIdx]))
             continue;
-
+        if (!(pClass->IsGrantedFeat(feats[nIdx], nGrantedLevel) && pStats->HasFeat(feats[nIdx]))) {
+            if (!((nBonus && pClass->IsBonusFeat(feats[nIdx])) || (!nBonus && pClass->IsNormalFeat(feats[nIdx]))))
+                continue;
+        }
         nB = -1;
         nC = -1;
-        for (int nChain = static_cast<int>(nIdx + 1); nChain < feats.m_count; nChain++) {
-            if (nB != -1 && nC != -1)
-                break;
-            pChain = g_pRules->GetFeat(feats.m_pArray[nChain]);
-            if (!pChain || pChain->m_nPrereqFeat1 != feats.m_pArray[nIdx])
+        for (nChain = nIdx + 1; nChain < feats.Num() && (nB == -1 || nC == -1); nChain++) {
+            pChain = g_pRules->GetFeat(feats[nChain]);
+            if (!pChain || pChain->m_nPrereqFeat1 != feats[nIdx])
                 continue;
-            if (!pStats->HasFeat(feats.m_pArray[nChain]) && !pClass->IsFeatUseable(feats.m_pArray[nChain]))
+            if (!pStats->HasFeat(feats[nChain]) && !pClass->IsFeatUseable(feats[nChain]))
                 continue;
             if (pChain->m_nPrereqFeat2 == 0xffff)
-                nB = feats.m_pArray[nChain];
+                nB = feats[nChain];
             else
-                nC = feats.m_pArray[nChain];
+                nC = feats[nChain];
         }
-        AddFeatSet(feats.m_pArray[nIdx], nB, nC);
+        AddFeatSet(feats[nIdx], nB, nC);
     }
 }
 #else
@@ -410,11 +407,11 @@ void CSWGuiSkillFlowChart::CreateFeatChart(CSWCCreatureStats* pStats, int nBonus
     int nChain;
     int nIdx;
     int bSkip;
-    unsigned char nGrantedLevel;
     int bGrantable;
     int nB;
     int nC;
     CSWClass* pClass = g_pRules->GetClass(pStats->GetClass(pStats->m_nNumClasses - 1));
+    unsigned char nGrantedLevel;
 
     ClearChart();
 
@@ -439,8 +436,8 @@ void CSWGuiSkillFlowChart::CreateFeatChart(CSWCCreatureStats* pStats, int nBonus
         bGrantable = 0;
         if ((pClass->IsGrantedFeat(feats.m_pArray[nIdx], nGrantedLevel) &&
              pStats->HasFeat(feats.m_pArray[nIdx])) ||
-            (nBonus ? pClass->IsBonusFeat(feats.m_pArray[nIdx])
-                    : pClass->IsNormalFeat(feats.m_pArray[nIdx])))
+            (nBonus && pClass->IsBonusFeat(feats.m_pArray[nIdx])) ||
+            (!nBonus && pClass->IsNormalFeat(feats.m_pArray[nIdx])))
             bGrantable = 1;
 
         if (CExoString(pStats->m_sTag).CompareNoCase("handmaiden") != 0) {
@@ -521,12 +518,11 @@ void CSWGuiSkillFlowChart::CreateFeatChart(CSWCCreatureStats* pStats, int nBonus
 // chaining, and the %10 == 1 / %10 == 2 tail fills B/C. A not-known row still charts as a bare
 // secret icon when the creature is a player-made character and the power is a bonus-radial id.
 void CSWGuiSkillFlowChart::CreatePowerChart(CSWSCreatureStats* pStats, int bShowAvailable) {
+    int nIdx;
+    int nChain;
     CSWSpell* pSpell;
     CExoArrayList<uint32_l_t> powers;
     CSWSpell* pChain;
-#if !KOTOR1
-    unsigned nPower;
-#endif
     int nB;
     int nC;
 #if KOTOR1
@@ -537,7 +533,7 @@ void CSWGuiSkillFlowChart::CreatePowerChart(CSWSCreatureStats* pStats, int bShow
     ClearChart();
     BuildSortedPowerList(powers);
 
-    for (int nIdx = 0, nNext = 1; bContinue && nIdx < powers.m_count; nIdx++, nNext++) {
+    for (nIdx = 0; bContinue && nIdx < powers.m_count; nIdx++) {
         pSpell = g_pRules->GetSpell(powers.m_pArray[nIdx]);
         if (!pSpell)
             continue;
@@ -546,6 +542,7 @@ void CSWGuiSkillFlowChart::CreatePowerChart(CSWSCreatureStats* pStats, int bShow
             continue;
         }
 
+#if KOTOR1
 #if KOTOR1  // K1: lists every power, with no class spell-level test
         bKnown = bShowAvailable != 0 || pStats->HasSpell(0, powers.m_pArray[nIdx], 0) != 0;
 #else
@@ -571,7 +568,7 @@ void CSWGuiSkillFlowChart::CreatePowerChart(CSWSCreatureStats* pStats, int bShow
         } else {
             nB = -1;
             nC = -1;
-            for (int nChain = nIdx + 1; nChain < powers.m_count; nChain++) {
+            for (nChain = nIdx + 1; nChain < powers.m_count; nChain++) {
                 if (nB != -1 && !(nC == -1))
                     break;
 #if KOTOR1  // K1: the chain members are looked up with HasSpell's third argument 1
@@ -602,6 +599,45 @@ void CSWGuiSkillFlowChart::CreatePowerChart(CSWSCreatureStats* pStats, int bShow
             AddPowerSet(powers.m_pArray[nIdx], nB, nC, 0);
 #endif
         }
+#else
+        int bAvailable = 1;
+        if (bShowAvailable) {
+            if (pSpell->GetSpellLevel(pStats->GetClass(pStats->m_numClasses - 1)) == 0xff)
+                bAvailable = 0;
+        }
+        if ((bShowAvailable && bAvailable) ||
+            (!bShowAvailable && pStats->HasSpell(0, powers.m_pArray[nIdx], 0))) {
+            nB = -1;
+            nC = -1;
+            for (nChain = nIdx + 1; nChain < powers.m_count && (nB == -1 || nC == -1); nChain++) {
+                if (!bShowAvailable && !pStats->HasSpell(0, powers.m_pArray[nChain], 0))
+                    continue;
+                pChain = g_pRules->GetSpell(powers.m_pArray[nChain]);
+                if (pChain != 0) {
+                    if (pChain->GetMenu(0) != pSpell->GetMenu(0))
+                        continue;
+                    if (pChain->GetSlot(0) != pSpell->GetSlot(0))
+                        continue;
+                    if (pChain->GetPriority(0) == 1)
+                        nB = powers.m_pArray[nChain];
+                    else if (pChain->GetPriority(0) == 2)
+                        nC = powers.m_pArray[nChain];
+                }
+            }
+            AddPowerSet(powers.m_pArray[nIdx], nB, nC, 0);
+        } else {
+            if (pStats->m_pOwner->m_bPlayerMadeCharacter && !bShowAvailable && bAvailable &&
+                !pStats->HasSpell(0, powers.m_pArray[nIdx], 0) &&
+                (powers.m_pArray[nIdx] == FORCE_POWER_FORCE_CRUSH ||
+                 powers.m_pArray[nIdx] == FORCE_POWER_PRECOGNITION ||
+                 powers.m_pArray[nIdx] == FORCE_POWER_BATTLE_PRECOGNITION ||
+                 powers.m_pArray[nIdx] == FORCE_POWER_FORCE_ENLIGHTENMENT ||
+                 powers.m_pArray[nIdx] == FORCE_POWER_BEAST_TRICK ||
+                 powers.m_pArray[nIdx] == FORCE_POWER_BREATH_CONTROL ||
+                 powers.m_pArray[nIdx] == FORCE_POWER_FORCE_SIGHT))
+                AddPowerSet(powers.m_pArray[nIdx], 0xffffffff, 0xffffffff, 1);
+        }
+#endif
     }
 }
 
@@ -747,18 +783,14 @@ void K2QolSizeSkillInfoRow(CSWGuiInGameSkillEntry& row, const CSWGuiListBox& lis
 
 void CSWGuiSkillInfoBox::SetSkillList(const CExoArrayList<uint32_l_t>& skills, unsigned char nType)
 {
-    int i;
     CExoArrayList<CSWGuiControl*> aControls;
-    if (static_cast<int>(skills.m_count) > 0)
+    for (int i = 0; i < skills.m_count; i++)
     {
-        for (i = 0; i < skills.m_count; i++)
-        {
-            m_aEntries[i].SetSkill(skills.m_pArray[i], nType);
+        m_aEntries[i].SetSkill(skills.m_pArray[i], nType);
 #ifdef K2_QOL_IMPROVEMENTS
-            K2QolSizeSkillInfoRow(m_aEntries[i], m_listBox);
+        K2QolSizeSkillInfoRow(m_aEntries[i], m_listBox);
 #endif
-            aControls.Add(&m_aEntries[i]);
-        }
+        aControls.Add(&m_aEntries[i]);
     }
 #if KOTOR1
     m_listBox.AddControls(aControls, 0, 0, 0);
@@ -829,7 +861,9 @@ float GetResolutionTextScalar();
 CSWGuiSkillFlow::CSWGuiSkillFlow() {
 #if KOTOR1
     // K1: bordered slots, icon drawstyle 1, "lbl_indent" backgrounds, "lbl_skarr" arrows.
-    for (int i = 0; i < 3; i++) {
+    int i;
+
+    for (i = 0; i < 3; i++) {
         m_aSlots[i].m_border.m_params.SetCornerImage("border2d", 0);
         m_aSlots[i].m_border.m_params.SetEdgeImage("border1d", 0);
 #ifdef K2_UI_TOUCH
@@ -842,7 +876,7 @@ CSWGuiSkillFlow::CSWGuiSkillFlow() {
         m_aSlots[i].m_imageIcon.m_params.SetAlignment(18);
         m_aSlots[i].m_imageBg.m_params.SetImage("lbl_indent");
     }
-    for (int i = 0; i < 2; i++) {
+    for (i = 0; i < 2; i++) {
 #ifdef K2_UI_TOUCH
         m_aArrow[i].m_params.SetDrawStyle(1);
 #else
@@ -880,20 +914,15 @@ void CSWGuiSkillFlow::Clear() {
 // the base SetExtent last.
 void CSWGuiSkillFlow::SetExtent(const CSWGuiExtent& extent) {
     int i;
-    CSWGuiExtent slotExtent;
-    CSWGuiExtent arrowExtent;
 #if KOTOR1 && !defined(K2_UI_TOUCH)
     const int nArrow = extent.h * 4 / 5;   // pc / xbox: 32 of the 40-unit row
 #else
     const int nArrow = 32;
 #endif
+    CSWGuiExtent slotExtent(extent.x, extent.y, extent.h, extent.h);
+    CSWGuiExtent arrowExtent;
     arrowExtent.w = nArrow;
     arrowExtent.h = nArrow;
-
-    slotExtent.x = extent.x;
-    slotExtent.y = extent.y;
-    slotExtent.w = extent.h;
-    slotExtent.h = extent.h;
     m_aSlots[0].m_border.m_extent = slotExtent;
     m_aSlots[0].m_imageBg.SetExtent(slotExtent);
     slotExtent.x = extent.x + (extent.w - extent.h) / 2;
@@ -920,8 +949,8 @@ void CSWGuiSkillFlow::SetExtent(const CSWGuiExtent& extent) {
     int nX = extent.x;
     int nY = extent.y;
 
-    float fXMult = 1.0f;
     float fYMult = 1.0f;
+    float fXMult = 1.0f;
     int nXOffset = 0;
     int nYOffset = 0;
     int nAspectWidth = 262;
@@ -952,10 +981,10 @@ void CSWGuiSkillFlow::SetExtent(const CSWGuiExtent& extent) {
     m_aSlots[2].m_imageBg.SetExtent(slotExtent);
 
     CSWGuiExtent arrowExtent;
-    arrowExtent.y = static_cast<int>((static_cast<float>(nScaleH) - fScalar * 32.0f) * 0.5f + static_cast<float>(nY));
+    arrowExtent.y = static_cast<int>(static_cast<float>(nY) + (static_cast<float>(nScaleH) - fScalar * 32.0f) * 0.5f);
     arrowExtent.x = static_cast<int>(static_cast<float>(nX + (nAspectWidth + nScaleH) / 4) + fScalar * -16.0f);
+    arrowExtent.h = static_cast<int>(fScalar * 32.0f);
     arrowExtent.w = static_cast<int>(fScalar * 32.0f);
-    arrowExtent.h = arrowExtent.w;
     m_aArrow[0].SetExtent(arrowExtent);
     arrowExtent.x = nX + (nAspectWidth * 3 - nScaleH) / 4 - 16;
     m_aArrow[1].SetExtent(arrowExtent);
@@ -974,6 +1003,8 @@ void CSWGuiSkillFlow::SetExtent(const CSWGuiExtent& extent) {
 #endif
 
     for (i = 0; i < 3; i++) {
+        int nBgW = m_aSlots[i].m_imageBg.m_extent.w;
+        int nBgH = m_aSlots[i].m_imageBg.m_extent.h;
         CSWGuiExtent iconExtent = m_aSlots[i].m_imageBg.m_extent;
         int nW;
         int nH;
@@ -981,8 +1012,8 @@ void CSWGuiSkillFlow::SetExtent(const CSWGuiExtent& extent) {
         nW = static_cast<int>(static_cast<float>(iconExtent.w) * 0.8f);
         iconExtent.w = nW;
         iconExtent.h = nH;
-        iconExtent.y += (m_aSlots[i].m_imageBg.m_extent.h - nH) / 2;
-        iconExtent.x += (m_aSlots[i].m_imageBg.m_extent.w - nW) / 2;
+        iconExtent.y += (nBgH - nH) / 2;
+        iconExtent.x += (nBgW - nW) / 2;
         m_aSlots[i].m_imageIcon.SetExtent(iconExtent);
     }
 
@@ -1073,19 +1104,18 @@ void CSWGuiSkillFlow::SetSkillStatus(unsigned char bSlot, unsigned char bStatus)
     else
         s.m_border.m_params.SetPulsingAlpha(1, 1, 0);
 #else
-    s.m_imageIcon.m_params.m_fAlpha = 1.0f;
     s.m_bStatus = bStatus;
+    s.m_imageIcon.m_params.m_fAlpha = 1.0f;
     s.m_imageBg.m_params.m_fAlpha = 1.0f;
     if (bSlot != 0)
         m_aArrow[bSlot - 1].m_params.m_fAlpha = 1.0f;
     switch (bStatus) {
-        case SKILL_STATUS_AVAILABLE:
-            s.m_imageIcon.m_params.m_fAlpha = 0.25f;
-            s.m_imageBg.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
-            break;
         case SKILL_STATUS_OWNED:
         case SKILL_STATUS_GRANTED:
             s.m_imageBg.m_params.m_color = CGuiInGame::COLOR_NEW_TEXT;
+            break;
+        case SKILL_STATUS_CHOSEN:
+            s.m_imageBg.m_params.m_color = CGuiInGame::COLOR_NEW_HIGHLIGHT;
             break;
         case SKILL_STATUS_UNAVAILABLE:
             s.m_imageIcon.m_params.m_fAlpha = 0.25f;
@@ -1093,13 +1123,14 @@ void CSWGuiSkillFlow::SetSkillStatus(unsigned char bSlot, unsigned char bStatus)
             if (bSlot != 0)
                 m_aArrow[bSlot - 1].m_params.m_fAlpha = 0.0f;
             break;
-        case SKILL_STATUS_CHOSEN:
-            s.m_imageBg.m_params.m_color = CGuiInGame::COLOR_NEW_HIGHLIGHT;
-            break;
         case SKILL_STATUS_BONUS:
             s.m_imageBg.m_params.m_color = CGuiInGame::COLOR_NEW_BONUS;
             if (bSlot != 0)
                 m_aArrow[bSlot - 1].m_params.m_fAlpha = 0.25f;
+            break;
+        case SKILL_STATUS_AVAILABLE:
+            s.m_imageIcon.m_params.m_fAlpha = 0.25f;
+            s.m_imageBg.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
             break;
         case SKILL_STATUS_VIEW:
             if (s.m_bSelected & 1)

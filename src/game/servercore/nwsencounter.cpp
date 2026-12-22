@@ -28,18 +28,18 @@ int CSWSEncounter::GetInActivateAreaList(unsigned long long objectId) {
 }
 
 void CSWSEncounter::RemoveFromActivateAreaList(unsigned long long objectId) {
-    unsigned long long* pa = m_pActivateAreaList;
-    int64_t i = 0;
-    int removed = 0;
-    for (; i < m_nActivateAreaCount; i++) {
-        unsigned long long v = pa[i];
-        if (v == objectId) {
-            removed++;
-        } else if (removed != 0) {
-            pa[i - removed] = v;
+    int nRemoved;
+    int nIndex;
+
+    nRemoved = 0;
+    for (nIndex = 0; nIndex < m_nActivateAreaCount; nIndex++) {
+        if (m_pActivateAreaList[nIndex] == objectId) {
+            nRemoved++;
+        } else if (nRemoved != 0) {
+            m_pActivateAreaList[nIndex - nRemoved] = m_pActivateAreaList[nIndex];
         }
     }
-    m_nActivateAreaCount -= removed;
+    m_nActivateAreaCount -= nRemoved;
 }
 
 // Adds the id if absent, growing the backing array by 16 slots when it is full.
@@ -102,11 +102,14 @@ void CSWSEncounter::BuildSpawnList() {
 #if KOTOR1
     // K1 splits picks into cheaper creatures when short of the recruit count, then pads the list out.
     if (nSpawnCount < m_nRecCreatures - m_nActiveCreatureCount && m_fSpawnPool > m_fMinSpawnPoints) {
-        for (int i = nSpawnCount - 1; i >= 0; i--) {
-            if (nSpawnCount >= m_nRecCreatures - m_nActiveCreatureCount)
-                break;
-            AddCreaturesToSpawnList(pTemp, nSpawnCount, i, pTemp[i]);
-        }
+        int nIndex;
+        do {
+            nIndex = nSpawnCount - 1;
+            while (nIndex >= 0 && nSpawnCount < m_nRecCreatures - m_nActiveCreatureCount) {
+                AddCreaturesToSpawnList(pTemp, nSpawnCount, nIndex, pTemp[nIndex]);
+                nIndex--;
+            }
+        } while (nIndex >= 0 && nSpawnCount < m_nRecCreatures - m_nActiveCreatureCount);
     }
     if (nSpawnCount < m_nRecCreatures - m_nActiveCreatureCount)
         PadOutCreatureCount(pTemp, nSpawnCount);
@@ -187,19 +190,21 @@ void CSWSEncounter::BuildInitialSpawnList(CEncounterListEntry* pList, int& nCoun
 #else
         if (entry.m_fCR == m_paSpawnPoints[j + 1].m_fCR) {
 #endif
-            entry.m_bAlreadyChecked = 0;
             int nGroup = 1;
             int nSingles = 1;
-            int nLast = j;
-            while (nLast + 1 < m_nSpawnPointCount
-                   && m_paSpawnPoints[nLast + 1].m_fCR == m_paSpawnPoints[j].m_fCR) {
-                nLast++;
-                if (m_paSpawnPoints[nLast].m_bSingleSpawn != 0)
-                    nSingles++;
+            int nLast = j + 1;
+            int nPicked = 0;
+            entry.m_bAlreadyChecked = 0;
+            for (; nLast < m_nSpawnPointCount; nLast++) {
+                if (m_paSpawnPoints[nLast].m_fCR != m_paSpawnPoints[j].m_fCR) {
+                    nLast--;
+                    break;
+                }
                 m_paSpawnPoints[nLast].m_bAlreadyChecked = 0;
+                if (m_paSpawnPoints[nLast].m_bSingleSpawn)
+                    nSingles++;
                 nGroup++;
             }
-            int nPicked = 0;
 #ifdef K2_FIX_ENGINE_BUGS
             int nPick = j;   // the group's first slot
 #else
@@ -222,7 +227,7 @@ void CSWSEncounter::BuildInitialSpawnList(CEncounterListEntry* pList, int& nCoun
                     pPoint->m_bAlreadyChecked = 1;
                     nPicked++;
                 }
-                if (nSingles == nGroup && nPicked == nGroup)
+                if (nGroup == nSingles && nPicked == nGroup)
                     break;
             }
             i = nLast + 1;
@@ -324,29 +329,29 @@ CSWSEncounter::CSWSEncounter(unsigned long long objectId)
     m_nLastAIUpdateDay = nWorldDay;
     m_nLastAIUpdateTod = nWorldTime;
 
-    m_nSpawnPointCount = 0;
-    m_paSpawnPoints = 0;
-    m_lastUpdateDay = 0;
-    m_lastUpdateTod = 0;
     m_lastSpawnDay = 0;
     m_lastSpawnTime = 0;
+    m_lastUpdateTod = 0;
+    m_lastUpdateDay = 0;
+    m_nSpawnPointCount = 0;
+    m_paSpawnPoints = 0;
     m_nActivateAreaCapacity = 16;
     m_pActivateAreaList = new unsigned long long[16];
-    m_pGeomIndices = 0;
-    m_nGeomIndexCount = 0;
-    m_nGeomVertCount = 0;
     m_nActivateAreaCount = 0;
     m_bShouldSpawn = 0;
     m_pGeomVerts = 0;
-    m_nSpawnPointPositionCount = 0;
+    m_pGeomIndices = 0;
+    m_nGeomVertCount = 0;
+    m_nGeomIndexCount = 0;
+    m_enteredObjectId = OBJECT_INVALID;
     m_nEncounterLevel = 0;
+    m_nSpawnPointPositionCount = 0;
     m_nCurrentRespawns = 0;
     m_nActiveCreatureCount = 0;
-    m_fReserved1 = 0.0f;
-    m_fMinSpawnPoints = 0.0f;
     m_fSpawnPool = 0.0f;
     m_fSpawnPoolActive = 0.0f;
-    m_enteredObjectId = OBJECT_INVALID;
+    m_fReserved1 = 0.0f;
+    m_fMinSpawnPoints = 0.0f;
     m_exitObjectId = OBJECT_INVALID;
     m_paSpawnPointPositions = 0;
     m_bStarted = 0;
@@ -528,8 +533,8 @@ void CSWSEncounter::RemoveFromActiveCreatureCount(float f, int a2) {
     }
 
     for (i = 0; i < m_nSpawnPointCount; i++) {
-        m_paSpawnPoints[i].m_bAlreadyUsed = 0;
         m_paSpawnPoints[i].m_bAlreadyChecked = 0;
+        m_paSpawnPoints[i].m_bAlreadyUsed = 0;
     }
 
     m_bActive = 0;
@@ -621,7 +626,9 @@ void CSWSEncounter::UpdateActivateAreaList(unsigned long long objectId) {
                 if (objId == objectId ||
                     (pos.y >= m_fBBoxMinY && pos.y <= m_fBBoxMaxY && GetInActivateArea(pos))) {
                     if (GetInActivateAreaList(objId) == 0) AddToActivateAreaList(objId);
-                    if (m_bPlayerOnly == 0 || pCr->m_pStats->m_bIsPC != 0) {
+                    if (m_bPlayerOnly == 0) {
+                        m_bShouldSpawn = 1;
+                    } else if (pCr->m_pStats->m_bIsPC != 0) {
                         m_bShouldSpawn = 1;
                     } else {
                         CSWPartyTable* pt = g_pAppManager->m_pServerExoApp->GetPartyTable();
@@ -666,8 +673,9 @@ void CSWSEncounter::SpawnCreatureFromSpawnList() {
         if (pTrigger != 0) {
             int nFarthest = 0;
             float fFarthest = 0.0f;
+            Vector vEntered = pTrigger->m_position;
             for (int i = 0; i < m_nSpawnPointPositionCount; i++) {
-                Vector d = m_paSpawnPointPositions[i].m_vPos - pTrigger->m_position;
+                Vector d = m_paSpawnPointPositions[i].m_vPos - vEntered;
                 float fDist2 = d.x * d.x + d.y * d.y + d.z * d.z;
                 if (fDist2 > fFarthest * fFarthest) {
                     nFarthest = i;
@@ -943,26 +951,30 @@ int CSWSEncounter::ReadEncounterFromGff(CResGFF* pGFF, CResStruct* pStruct, int 
         if (m_pGeomIndices != 0)
             delete[] m_pGeomIndices;
         m_pGeomIndices = new int[m_nGeomIndexCount];
-        m_fBBoxMinX = m_position.x - 7.5f;
-        m_fBBoxMaxX = m_position.x + 7.5f;
-        m_fBBoxMinY = m_position.y - 7.5f;
-        m_fBBoxMaxY = m_position.y + 7.5f;
-        float fZ = m_position.z;
-        m_pGeomVerts[0].x = m_fBBoxMinX;
-        m_pGeomVerts[0].y = m_fBBoxMinY;
-        m_pGeomVerts[0].z = fZ;
+        Vector vCenter = m_position;
+        float fMinX = vCenter.x - 7.5f;
+        m_fBBoxMinX = fMinX;
+        float fMinY = vCenter.y - 7.5f;
+        m_fBBoxMinY = fMinY;
+        float fMaxX = vCenter.x + 7.5f;
+        m_fBBoxMaxX = fMaxX;
+        float fMaxY = vCenter.y + 7.5f;
+        m_fBBoxMaxY = fMaxY;
+        m_pGeomVerts[0].x = fMinX;
+        m_pGeomVerts[0].y = fMinY;
+        m_pGeomVerts[0].z = vCenter.z;
         m_pGeomIndices[0] = 0;
-        m_pGeomVerts[1].x = m_fBBoxMaxX;
-        m_pGeomVerts[1].y = m_fBBoxMinY;
-        m_pGeomVerts[1].z = fZ;
+        m_pGeomVerts[1].x = fMaxX;
+        m_pGeomVerts[1].y = fMinY;
+        m_pGeomVerts[1].z = vCenter.z;
         m_pGeomIndices[1] = 1;
-        m_pGeomVerts[2].x = m_fBBoxMaxX;
-        m_pGeomVerts[2].y = m_fBBoxMaxY;
-        m_pGeomVerts[2].z = fZ;
+        m_pGeomVerts[2].x = fMaxX;
+        m_pGeomVerts[2].y = fMaxY;
+        m_pGeomVerts[2].z = vCenter.z;
         m_pGeomIndices[2] = 2;
-        m_pGeomVerts[3].x = m_fBBoxMinX;
-        m_pGeomVerts[3].y = m_fBBoxMaxY;
-        m_pGeomVerts[3].z = fZ;
+        m_pGeomVerts[3].x = fMinX;
+        m_pGeomVerts[3].y = fMaxY;
+        m_pGeomVerts[3].z = vCenter.z;
         m_pGeomIndices[3] = 3;
     }
 
@@ -1011,18 +1023,18 @@ int CSWSEncounter::ReadEncounterFromGff(CResGFF* pGFF, CResStruct* pStruct, int 
                 m_paSpawnPoints[j].m_fCR = m_paSpawnPoints[j + 1].m_fCR;
                 m_paSpawnPoints[j].resRef = m_paSpawnPoints[j + 1].resRef;
                 m_paSpawnPoints[j].m_fPoints = m_paSpawnPoints[j + 1].m_fPoints;
-                m_paSpawnPoints[j].m_bAlreadyUsed = 0;
-                m_paSpawnPoints[j].m_bAlreadyChecked = 0;
                 m_paSpawnPoints[j].m_bSingleSpawn = m_paSpawnPoints[j + 1].m_bSingleSpawn;
+                m_paSpawnPoints[j].m_bAlreadyChecked = 0;
+                m_paSpawnPoints[j].m_bAlreadyUsed = 0;
 #if !KOTOR1
                 m_paSpawnPoints[j].m_nGuaranteedCount = m_paSpawnPoints[j + 1].m_nGuaranteedCount;
 #endif
                 m_paSpawnPoints[j + 1].m_fCR = swapTemp.m_fCR;
                 m_paSpawnPoints[j + 1].resRef = swapTemp.resRef;
                 m_paSpawnPoints[j + 1].m_fPoints = swapTemp.m_fPoints;
-                m_paSpawnPoints[j + 1].m_bAlreadyUsed = 0;
-                m_paSpawnPoints[j + 1].m_bAlreadyChecked = 0;
                 m_paSpawnPoints[j + 1].m_bSingleSpawn = swapTemp.m_bSingleSpawn;
+                m_paSpawnPoints[j + 1].m_bAlreadyChecked = 0;
+                m_paSpawnPoints[j + 1].m_bAlreadyUsed = 0;
 #if !KOTOR1
                 m_paSpawnPoints[j + 1].m_nGuaranteedCount = swapTemp.m_nGuaranteedCount;
 #endif
@@ -1198,6 +1210,8 @@ void CSWSEncounter::LoadFractionalCRData() {
 void CSWSEncounter::TallyEnemyRadiusPoints() {
 #if KOTOR1
     // K1 counts the points of live hostiles within 30 units, non-PCs at half level.
+    Vector vOrigin;
+    Vector vPosition;
     CSWSArea* pArea = static_cast<CSWSArea*>(GetArea());
     if (pArea == 0)
         return;
@@ -1206,21 +1220,20 @@ void CSWSEncounter::TallyEnemyRadiusPoints() {
         g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_enteredObjectId);
     if (pEntered == 0)
         return;
-    float fX = pEntered->m_position.x;
-    float fY = pEntered->m_position.y;
+    vOrigin = pEntered->m_position;
     int idx;
-    if (pArea->GetFirstObjectIndiceByX(&idx, fX - 30.0f) == 0)
+    if (pArea->GetFirstObjectIndiceByX(&idx, vOrigin.x - 30.0f) == 0)
         return;
     for (; idx < pArea->m_aObjectsByX.m_count; idx++) {
         unsigned long long id = pArea->m_aObjectsByX[idx];
         CSWSCreature* pCr = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(id);
         if (pCr == 0)
             continue;
-        if (pCr->m_position.x > fX + 30.0f)
+        vPosition = pCr->m_position;
+        if (vPosition.x > vOrigin.x + 30.0f)
             return;
-        float y = pCr->m_position.y;
         if (pCr->GetAIStateReputation(m_objectId) == 2 && pCr->GetDead() != 1
-            && pCr->GetIsPCDying() != 1 && y >= fY - 30.0f && y <= fY + 30.0f) {
+            && pCr->GetIsPCDying() != 1 && vPosition.y >= vOrigin.y - 30.0f && vPosition.y <= vOrigin.y + 30.0f) {
             int nLevel = pCr->m_pStats->GetLevel(0);
             if (pCr->m_bPlayerCharacter == 0)
                 nLevel = nLevel / 2;
@@ -1484,13 +1497,13 @@ void CSWSEncounter::ReadEncounterScriptsFromGff(CResGFF* pGFF, CResStruct* pStru
 // template returns 0.
 int CSWSEncounter::LoadEncounter(CResGFF* pGFF, CResStruct* pStruct)
 {
-    int j;
-    int i;
     if (!ReadEncounterFromGff(pGFF, pStruct, 0, 0))
         return 0;
     ReadEncounterScriptsFromGff(pGFF, pStruct);
 
     CEncounterListEntry temp;
+    int i;
+    int j;
 
     for (i = 0; i < m_nSpawnPointCount; i++) {
         for (j = 0; j < m_nSpawnPointCount - 1; j++) {
@@ -1506,18 +1519,18 @@ int CSWSEncounter::LoadEncounter(CResGFF* pGFF, CResStruct* pStruct)
                 m_paSpawnPoints[j].m_fCR = m_paSpawnPoints[j + 1].m_fCR;
                 m_paSpawnPoints[j].resRef = m_paSpawnPoints[j + 1].resRef;
                 m_paSpawnPoints[j].m_fPoints = m_paSpawnPoints[j + 1].m_fPoints;
-                m_paSpawnPoints[j].m_bAlreadyUsed = 0;
-                m_paSpawnPoints[j].m_bAlreadyChecked = 0;
                 m_paSpawnPoints[j].m_bSingleSpawn = m_paSpawnPoints[j + 1].m_bSingleSpawn;
+                m_paSpawnPoints[j].m_bAlreadyChecked = 0;
+                m_paSpawnPoints[j].m_bAlreadyUsed = 0;
 #if !KOTOR1
                 m_paSpawnPoints[j].m_nGuaranteedCount = m_paSpawnPoints[j + 1].m_nGuaranteedCount;
 #endif
                 m_paSpawnPoints[j + 1].m_fCR = temp.m_fCR;
                 m_paSpawnPoints[j + 1].resRef = temp.resRef;
                 m_paSpawnPoints[j + 1].m_fPoints = temp.m_fPoints;
-                m_paSpawnPoints[j + 1].m_bAlreadyUsed = 0;
-                m_paSpawnPoints[j + 1].m_bAlreadyChecked = 0;
                 m_paSpawnPoints[j + 1].m_bSingleSpawn = temp.m_bSingleSpawn;
+                m_paSpawnPoints[j + 1].m_bAlreadyChecked = 0;
+                m_paSpawnPoints[j + 1].m_bAlreadyUsed = 0;
 #if !KOTOR1
                 m_paSpawnPoints[j + 1].m_nGuaranteedCount = temp.m_nGuaranteedCount;
 #endif
@@ -1526,13 +1539,12 @@ int CSWSEncounter::LoadEncounter(CResGFF* pGFF, CResStruct* pStruct)
     }
 
     CExoString sTmp;
-    for (int64_t i = 0; i < m_nSpawnPointCount; i++) {
-        m_paSpawnPoints[i].resRef.CopyToString(sTmp);
+    for (j = 0; j < m_nSpawnPointCount; j++) {
+        m_paSpawnPoints[j].resRef.CopyToString(sTmp);
         sTmp.CStr();
     }
-    int last = m_nSpawnPointCount - 1;
-    if (!(last < 0))
-        m_fMinSpawnPoints = m_paSpawnPoints[last].m_fPoints;
+    if (m_nSpawnPointCount > 0)
+        m_fMinSpawnPoints = m_paSpawnPoints[m_nSpawnPointCount - 1].m_fPoints;
     return 1;
 }
 
@@ -1541,6 +1553,7 @@ int CSWSEncounter::LoadEncounter(CResGFF* pGFF, CResStruct* pStruct)
 // Always returns 1.
 int CSWSEncounter::SaveEncounter(CResGFF* pGFF, CResStruct* pStruct)
 {
+    CResList list;
     int64_t i;
     pGFF->WriteFieldBYTE(pStruct, static_cast<unsigned char>(m_bActive), const_cast<char*>("Active"));
     pGFF->WriteFieldBYTE(pStruct, static_cast<unsigned char>(m_bReset), const_cast<char*>("Reset"));
@@ -1565,7 +1578,6 @@ int CSWSEncounter::SaveEncounter(CResGFF* pGFF, CResStruct* pStruct)
     pGFF->WriteFieldCResRef(pStruct, CResRef(m_scripts[ENCOUNTER_SCRIPT_ON_USER_DEFINED]), const_cast<char*>("OnUserDefined"));
 
     if (m_nGeomVertCount >= 1) {
-        CResList list;
         pGFF->AddList(&list, pStruct, const_cast<char*>("Geometry"));
         for (i = 0; i < m_nGeomVertCount; i++) {
             float dx = m_pGeomVerts[i].x - m_position.x;
@@ -1580,7 +1592,6 @@ int CSWSEncounter::SaveEncounter(CResGFF* pGFF, CResStruct* pStruct)
     }
 
     if (m_nSpawnPointCount >= 1) {
-        CResList list;
         pGFF->AddList(&list, pStruct, const_cast<char*>("CreatureList"));
         for (i = 0; i < m_nSpawnPointCount; i++) {
             CResStruct elem;
@@ -1595,7 +1606,6 @@ int CSWSEncounter::SaveEncounter(CResGFF* pGFF, CResStruct* pStruct)
     }
 
     if (m_nSpawnPointPositionCount >= 1) {
-        CResList list;
         pGFF->AddList(&list, pStruct, const_cast<char*>("SpawnPointList"));
         for (i = 0; i < m_nSpawnPointPositionCount; i++) {
             CResStruct elem;
@@ -1624,7 +1634,6 @@ int CSWSEncounter::SaveEncounter(CResGFF* pGFF, CResStruct* pStruct)
 
     if (m_nActivateAreaCount >= 1) {
         pGFF->WriteFieldINT(pStruct, m_nActivateAreaCount, const_cast<char*>("AreaListSize"));
-        CResList list;
         pGFF->AddList(&list, pStruct, const_cast<char*>("AreaList"));
         for (i = 0; i < m_nActivateAreaCount; i++) {
             CResStruct elem;
@@ -1634,7 +1643,6 @@ int CSWSEncounter::SaveEncounter(CResGFF* pGFF, CResStruct* pStruct)
     }
 
     if (m_spawnList.m_count >= 1) {
-        CResList list;
         pGFF->AddList(&list, pStruct, const_cast<char*>("SpawnList"));
         for (i = 0; i < m_spawnList.m_count; i++) {
             CResStruct elem;

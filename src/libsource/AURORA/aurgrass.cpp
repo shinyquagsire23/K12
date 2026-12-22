@@ -9,6 +9,7 @@
 #define K1_AURORA_LIST
 #endif
 #include "aurgrass.h"
+#include "alignedptr.h"
 #include "List.h"
 #include "Vector.h"
 #include "Quaternion.h"
@@ -16,11 +17,7 @@
 float CAurTriangleBin::m_fNearRadiusSquared = 225.0f;
 float CAurTriangleBin::m_fFarRadiusSquared = 900.0f;
 
-#if KOTOR1
-List<CAurGrassInfo> g_GrassInfo;  // K1: strong definition
-#else
-__attribute__((weak)) List<CAurGrassInfo> g_GrassInfo;
-#endif
+List<CAurGrassInfo> g_GrassInfo;
 
 #include "port/libcbase.h"
 
@@ -58,8 +55,8 @@ void AurGrassAddInfo(int nMaterial, const CAurGrassInfo& info)
 
     float fSum = 0.0f;
     for (int i = 0; i < 4; i++) {
+        fSum += info.m_fProb[i];
         pInfo->m_fProb[i] = info.m_fProb[i];
-        fSum += pInfo->m_fProb[i];
     }
     if (fSum != 1.0f) {
         for (int i = 0; i < 4; i++)
@@ -97,13 +94,8 @@ void AurGrassReadData(char* pszName)
         char sName[32];
         float fDensity = 0.0f;
         float fQuadSize = 0.0f;
-#if KOTOR1
         Vector vDiffuse;
         Vector vAmbient;
-#else
-        Vector vAmbient;
-        Vector vDiffuse;
-#endif
 
         char* pszLine;
         while ((pszLine = AurResGetNextLine()) != 0) {
@@ -117,7 +109,6 @@ void AurGrassReadData(char* pszName)
             while (nMaterial >= g_GrassInfo.m_count)
                 g_GrassInfo.Add(CAurGrassInfo());
 
-#if KOTOR1
             g_GrassInfo.m_pData[nMaterial].m_fDensity = fDensity;
             g_GrassInfo.m_pData[nMaterial].m_fQuadSize = fQuadSize;
             g_GrassInfo.m_pData[nMaterial].m_vAmbient = vAmbient;
@@ -125,14 +116,6 @@ void AurGrassReadData(char* pszName)
             g_GrassInfo.m_pData[nMaterial].m_bInUse = 1;
             __strcpy_chk(g_GrassInfo.m_pData[nMaterial].m_sName, sName,
                          sizeof(g_GrassInfo.m_pData[nMaterial].m_sName));
-#else
-            g_GrassInfo.m_pData[nMaterial].m_fDensity = fDensity;
-            g_GrassInfo.m_pData[nMaterial].m_fQuadSize = fQuadSize;
-            __builtin_memcpy(&g_GrassInfo.m_pData[nMaterial].m_vDiffuse, &vDiffuse, sizeof(vDiffuse));
-            __builtin_memcpy(&g_GrassInfo.m_pData[nMaterial].m_vAmbient, &vAmbient, sizeof(vAmbient));
-            g_GrassInfo.m_pData[nMaterial].m_bInUse = 1;
-            __strcpy_chk(g_GrassInfo.m_pData[nMaterial].m_sName, sName, sizeof(g_GrassInfo.m_pData[nMaterial].m_sName));
-#endif
         }
     }
 
@@ -242,23 +225,26 @@ void CAurTriangleBin::SortTriangles()
     List<CAurTriangleListElem> sortedElems(m_elements);
     qsort(sortedElems.m_pData, sortedElems.m_count, sizeof(CAurTriangleListElem), GrassSortTris);
 
-    int64_t i = 0;
     int nCount = 0;
-    while (i + 1 < sortedElems.m_count) {
-        if (sortedElems[i].m_pPartMesh == sortedElems[i + 1].m_pPartMesh) {
-            nCount += sortedElems[i].m_nGrassCount;
+    int i;
+    for (i = 1; i < sortedElems.m_count; i++) {
+        if (sortedElems[i - 1].m_pPartMesh == sortedElems[i].m_pPartMesh) {
+            nCount += sortedElems[i - 1].m_nGrassCount;
         } else {
-            m_textureRefs.Add(SafePointer<CAurTexture>(m_elements[i].m_pPartMesh->m_pMaterial->m_spr1));
-            m_texCounts.Add(nCount + sortedElems[i].m_nGrassCount);
+            List<int>& counts = m_texCounts;
+            m_textureRefs.Add(SafePointer<CAurTexture>(m_elements[i - 1].m_pPartMesh->m_pMaterial->m_spr1));
+            counts.Add(nCount + sortedElems[i - 1].m_nGrassCount);
             nCount = 0;
         }
-        i++;
     }
 
-    if (sortedElems[i].m_pPartMesh != sortedElems[static_cast<int>(i) - 1].m_pPartMesh)
-        nCount = 0;
-    m_textureRefs.Add(SafePointer<CAurTexture>(m_elements[i].m_pPartMesh->m_pMaterial->m_spr1));
-    m_texCounts.Add(nCount + sortedElems[i].m_nGrassCount);
+    if (sortedElems[i - 1].m_pPartMesh == sortedElems[i - 2].m_pPartMesh)
+        nCount += sortedElems[i - 1].m_nGrassCount;
+    else
+        nCount = sortedElems[i - 1].m_nGrassCount;
+    List<int>& counts = m_texCounts;
+    m_textureRefs.Add(SafePointer<CAurTexture>(m_elements[i - 1].m_pPartMesh->m_pMaterial->m_spr1));
+    counts.Add(nCount);
 }
 
 int GrassSortTris(const void* pA, const void* pB)
@@ -302,6 +288,8 @@ extern void AurTextureSetModeDynamic();
 extern CAurTexture* AurTextureGetReference(char* sName, char* sExtension);
 extern Vector VectorMin(Vector a, Vector b);
 extern Vector VectorMax(Vector a, Vector b);
+
+static inline void roundToInt(int& iResult, float fValue) { iResult = static_cast<int>(fValue); }
 
 // Rotate v into world space by q, with the identity-quaternion fast path.
 static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v, const Quaternion& q)
@@ -524,8 +512,7 @@ void CAurTriangleBin::RenderGrassPolys(int nMaterial, const Vector& vCamera, Win
             ASLgl::glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
 
             int nStart = 0;
-            int i = 0;
-            while (i < m_texCounts.m_count)
+            for (int i = 0; i < m_texCounts.m_count; i++)
             {
                 GLRender::SetActiveTexture(1);
                 GLRender::Enable(Aurora::kCapTexture2D);
@@ -535,7 +522,6 @@ void CAurTriangleBin::RenderGrassPolys(int nMaterial, const Vector& vCamera, Win
                 GLRender::DrawLightmappedGrass(&m_nX48, 12, &m_nVertexBytes, nNormalStride,
                                                nStart, m_texCounts.m_pData[i]);
                 nStart += m_texCounts.m_pData[i] * 4;
-                i++;
             }
 
             GLRender::SetActiveTexture(0);
@@ -569,7 +555,6 @@ void CAurTriangleBin::RenderGrassPolys(int nMaterial, const Vector& vCamera, Win
     }
 }
 #else
-// EFFECTIVE: length-exact; the same 87 calls and 58 branch targets, only register choice and in-block load/store order differ.
 void CAurTriangleBin::RenderGrassPolys(int nMaterial, const Vector& vCamera, WindManager* pWind)
 {
     K2_UNUSED(vCamera);
@@ -686,8 +671,7 @@ void CAurTriangleBin::RenderGrassPolys(int nMaterial, const Vector& vCamera, Win
             ASLgl::glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
 
             int nStart = 0;
-            int i = 0;
-            while (i < m_texCounts.m_count)
+            for (int i = 0; i < m_texCounts.m_count; i++)
             {
                 GLRender::SetActiveTexture(1);
                 GLRender::Enable(Aurora::kCapTexture2D);
@@ -697,7 +681,6 @@ void CAurTriangleBin::RenderGrassPolys(int nMaterial, const Vector& vCamera, Win
                 GLRender::DrawLightmappedGrass(&m_nX48, 12, &m_nVertexBytes, nNormalStride,
                                                nStart, m_texCounts.m_pData[i]);
                 nStart += m_texCounts.m_pData[i] * 4;
-                i++;
             }
 
             GLRender::SetActiveTexture(0);
@@ -756,30 +739,44 @@ void CAurTriangleBin::RenderGrassPolys(int nMaterial, const Vector& vCamera, Win
 
 #include "port/crtapi.h"
 
+// One float of the attribute record. K1 stores it through the alignment-tested pointer.
+#if KOTOR1
+#define PUT_GRASS_ATTRIBUTE(value) pVertices.SetAtPlain(static_cast<int>(++nAttribute), value)
+#else
+#define PUT_GRASS_ATTRIBUTE(value) pVertices[++nAttribute] = (value)
+#endif
+
 // Grass vertex-array builder. The buffer is two blocks: one displaced quad (four Vectors) per
 // grass sample in blade order, then one attribute record per vertex holding the normal, the uv pair
 // and a tail selected by m_nVertexStride (nothing, one colour float, or a lightmap uv pair).
 void CAurTriangleBin::CreateArrays()
 {
-    int nVerts = m_nTotalTriangles * 4;
-    int nBytes = nVerts * m_nVertexStride;
-    m_pGrassVerts = new char[nBytes];
-    m_nVertexBytes = nVerts * sizeof(Vector);
+    int nVertices = m_nTotalTriangles * 4;
+    m_pGrassVerts = new char[nVertices * m_nVertexStride];
+    unsigned long nIndexOffset = 3 * sizeof(float) * nVertices;
+    m_nVertexBytes = static_cast<int>(nIndexOffset);
+#if KOTOR1
+    CAlignedPtr<float> pVertices(reinterpret_cast<float*>(m_pGrassVerts));
+#else
+    float* pVertices = reinterpret_cast<float*>(m_pGrassVerts);
+#endif
     m_pGrassCursor = m_pGrassVerts;
 
     if (m_nFlags & kGrassLightmapped)
         SortTriangles();
+
+    int nTriangles = m_elements.m_count;
     m_nFlags |= kGrassArrays;
+#if KOTOR1
+    unsigned int nAttribute = nIndexOffset / sizeof(float) - 1;
+#else
+    int nAttribute = nIndexOffset / sizeof(float) - 1;
+#endif
+    int nVertex = -1;
 
-    int nElements = m_elements.m_count;
-    float* pF = reinterpret_cast<float*>(m_pGrassVerts);
-    int iAttr = nVerts * 3 - 1;   // the last float written by the previous attribute record
-    int nPos = 0;                  // in Vector units; 4 per blade
-
-    for (int i = 0; i < nElements; i++) {
+    for (int i = 0; i < nTriangles; ++i) {
         static Vector v0, v1, v2;
-        CAurTriangleListElem& elem = m_elements[i];
-        Vector* pTri = reinterpret_cast<Vector*>(elem.m_vertexList.m_pData);
+        Vector* pTri = reinterpret_cast<Vector*>(m_elements[i].m_vertexList.m_pData);
         v0.x = pTri[0].x;
         v0.y = pTri[0].y;
         v0.z = pTri[0].z;
@@ -790,31 +787,29 @@ void CAurTriangleBin::CreateArrays()
         v2.y = pTri[2].y;
         v2.z = pTri[2].z;
 
-        int nCount = elem.m_nGrassCount;
+        int nCount = m_elements[i].m_nGrassCount;
         if (nCount == 0)
             continue;
 
-        srand_wincompatible(static_cast<int>(v0.x + v1.y + v2.z));
+        int nSeed;
+        roundToInt(nSeed, v0.x + v1.y + v2.z);
+        srand_wincompatible(nSeed);
         float fWidth = g_GrassInfo[m_nMaterial].m_fQuadSize;
-        MaxFace* pFace = elem.m_pMaxFace;
-        MdlNodeTriMesh* pTriMesh = elem.m_pPartMesh->m_pNode->AsMdlNodeTriMesh();
-        if (nCount <= 0)
-            continue;
-
-        float fNegHalf = fWidth * -0.5f;
-        float fLmU = 0.0f;
-        float fLmV = 0.0f;
+        Vector vBottomLeft(-0.5f * fWidth, 0.0f, 0.0f);
+        Vector vBottomRight(0.5f * fWidth, 0.0f, 0.0f);
+        Vector vTopRight(0.5f * fWidth, 0.0f, fWidth);
+        Vector vTopLeft(-0.5f * fWidth, 0.0f, fWidth);
+        MaxFace* pFace = m_elements[i].m_pMaxFace;
+        PartTriMesh* pPartMesh = m_elements[i].m_pPartMesh;
+        MdlNodeTriMesh* pTriMesh = pPartMesh->m_pNode->AsMdlNodeTriMesh();
+        Vector vLight;
+        int j;
         unsigned char nC0 = 0;
         unsigned char nC1 = 0;
         unsigned char nC2 = 0;
         unsigned char nC3 = 127;
 
-        for (int j = 0; j < nCount; j++) {
-            float fHalf = fWidth * 0.5f;
-            // m_nTotalTriangles is the sum of the elements' grass counts; the stride is the
-            // record written below
-            K2_ASSUME((nPos + 4) * static_cast<int>(sizeof(Vector)) <= nBytes);
-            K2_ASSUME((iAttr + 1) * 4 + 4 * (m_nVertexStride - 12) <= nBytes);
+        for (j = 0; j < nCount; ++j) {
             float fR0 = static_cast<float>(rand_wincompatible() % 10000) / 10000.0f;
             float fR1 = static_cast<float>(rand_wincompatible() % 10000) / 10000.0f;
             float fR2 = static_cast<float>(rand_wincompatible() % 10000) / 10000.0f;
@@ -827,59 +822,64 @@ void CAurTriangleBin::CreateArrays()
             }
 
             if (m_nFlags & kGrassLightmapped) {
-                // Per-vertex lightmap uv pair, blended with the barycentric weights.
-                Model* pModel = pTriMesh->m_pTree->AsModel();
-                char* pPool = static_cast<char*>(GLRender::LockPool(pModel->m_nPool, 0, 0, 8))
-                              + pTriMesh->m_nTex1Ofs + pTriMesh->m_nGeomBase;
-                int nStride = pTriMesh->m_nVertexStride;
-                float* pU0 = reinterpret_cast<float*>(pPool + nStride * static_cast<short>(pFace->m_anVertIndices[0]));
-                float* pU1 = reinterpret_cast<float*>(pPool + nStride * static_cast<short>(pFace->m_anVertIndices[1]));
-                float* pU2 = reinterpret_cast<float*>(pPool + nStride * static_cast<short>(pFace->m_anVertIndices[2]));
-                fLmU = pU0[0] * fR0 + pU1[0] * fR1 + pU2[0] * fR2;
-                fLmV = pU0[1] * fR0 + pU1[1] * fR1 + pU2[1] * fR2;
-                pModel = pTriMesh->m_pTree->AsModel();
-                GLRender::UnlockPool(pModel->m_nPool);
+                int nVertexPool = pTriMesh->m_pTree->AsModel()->m_nPool;
+                unsigned char* pVertexData = static_cast<unsigned char*>(GLRender::LockPool(nVertexPool, 0, 0, 8));
+                float* pU0 = reinterpret_cast<float*>(pVertexData +
+                                                      pTriMesh->m_nVertexStride * static_cast<short>(pFace->m_anVertIndices[0]) +
+                                                      pTriMesh->m_nTex1Ofs + pTriMesh->m_nGeomBase);
+                vLight.x = pU0[0];
+                vLight.y = pU0[1];
+                vLight.z = 0.0f;
+                float* pU1 = reinterpret_cast<float*>(pVertexData +
+                                                      pTriMesh->m_nVertexStride * static_cast<short>(pFace->m_anVertIndices[1]) +
+                                                      pTriMesh->m_nTex1Ofs + pTriMesh->m_nGeomBase);
+                Vector vUV1;
+                vUV1.x = pU1[0];
+                vUV1.y = pU1[1];
+                float* pU2 = reinterpret_cast<float*>(pVertexData +
+                                                      pTriMesh->m_nVertexStride * static_cast<short>(pFace->m_anVertIndices[2]) +
+                                                      pTriMesh->m_nTex1Ofs + pTriMesh->m_nGeomBase);
+                Vector vUV2;
+                vUV2.x = pU2[0];
+                vUV2.y = pU2[1];
+                vLight = vLight * fR0 + vUV1 * fR1 + vUV2 * fR2;
+                nVertexPool = pTriMesh->m_pTree->AsModel()->m_nPool;
+                GLRender::UnlockPool(nVertexPool);
             } else if (m_nFlags & kGrassVertexColors) {
-                // One packed colour dword per vertex, blended and clamped per channel.
-                unsigned int* pPool = static_cast<unsigned int*>(GLRender::LockPool(elem.m_pPartMesh->m_nColorPool, 0, 0, 8));
-                unsigned int c0 = pPool[static_cast<short>(pFace->m_anVertIndices[0])];
-                unsigned int c1 = pPool[static_cast<short>(pFace->m_anVertIndices[1])];
-                unsigned int c2 = pPool[static_cast<short>(pFace->m_anVertIndices[2])];
-                float fC0 = static_cast<float>(c0 & 0xff) * fR0 +
-                            static_cast<float>(c1 & 0xff) * fR1 +
-                            static_cast<float>(c2 & 0xff) * fR2;
+                int nColorPool = pPartMesh->m_nColorPool;
+                unsigned int* pPool = static_cast<unsigned int*>(GLRender::LockPool(nColorPool, 0, 0, 8));
+                float fC0 = fR0 * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[0])] & 0xff) +
+                            fR1 * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[1])] & 0xff) +
+                            fR2 * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[2])] & 0xff);
+                float fC1 = fR0 * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[0])] >> 8) & 0xff) +
+                            fR1 * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[1])] >> 8) & 0xff) +
+                            fR2 * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[2])] >> 8) & 0xff);
+                float fC2 = fR0 * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[0])] >> 16) & 0xff) +
+                            fR1 * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[1])] >> 16) & 0xff) +
+                            fR2 * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[2])] >> 16) & 0xff);
+                float fC3 = fR0 * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[0])] >> 24) +
+                            fR1 * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[1])] >> 24) +
+                            fR2 * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[2])] >> 24);
                 fC0 = fC0 < 255.0f ? fC0 : 255.0f;
                 fC0 = fC0 > 0.0f ? fC0 : 0.0f;
-                float fC1 = static_cast<float>((c0 >> 8) & 0xff) * fR0 +
-                            static_cast<float>((c1 >> 8) & 0xff) * fR1 +
-                            static_cast<float>((c2 >> 8) & 0xff) * fR2;
                 fC1 = fC1 < 255.0f ? fC1 : 255.0f;
                 fC1 = fC1 > 0.0f ? fC1 : 0.0f;
-                float fC2 = static_cast<float>((c0 >> 16) & 0xff) * fR0 +
-                            static_cast<float>((c1 >> 16) & 0xff) * fR1 +
-                            static_cast<float>((c2 >> 16) & 0xff) * fR2;
                 fC2 = fC2 < 255.0f ? fC2 : 255.0f;
                 fC2 = fC2 > 0.0f ? fC2 : 0.0f;
-                float fC3 = static_cast<float>(c0 >> 24) * fR0 +
-                            static_cast<float>(c1 >> 24) * fR1 +
-                            static_cast<float>(c2 >> 24) * fR2;
-                if (!(fC3 < 255.0f))
-                    fC3 = 255.0f;
+                fC3 = fC3 < 255.0f ? fC3 : 255.0f;
                 fC3 = fC3 > 0.0f ? fC3 : 0.0f;
                 nC0 = static_cast<unsigned char>(fC0);
                 nC1 = static_cast<unsigned char>(fC1);
                 nC2 = static_cast<unsigned char>(fC2);
                 nC3 = static_cast<unsigned char>(fC3);
-                GLRender::UnlockPool(elem.m_pPartMesh->m_nColorPool);
+                GLRender::UnlockPool(pPartMesh->m_nColorPool);
             }
 
-            Vector vBase = v0 * fR0;
-            vBase = vBase + v1 * fR1 + v2 * fR2;
-            Quaternion q;   // assigned from the axis-angle temporary, not constructed in place
-            q = Quaternion(Vector(0.0f, 0.0f, 1.0f),
-                           static_cast<float>(rand_wincompatible() % 10000) / 10000.0f * 2.0f * 3.1415927f);
+            Vector vBase = v0 * fR0 + v1 * fR1 + v2 * fR2;
+            Quaternion qRotation;
+            qRotation = Quaternion(Vector(0.0f, 0.0f, 1.0f),
+                                   static_cast<float>(rand_wincompatible() % 10000) / 10000.0f * 2.0f * 3.1415927f);
 
-            // Four cumulative style thresholds pick one 0.5-step uv octant.
             float fStyle = static_cast<float>(rand_wincompatible() % 10000) / 10000.0f;
             int nStyle;
             for (nStyle = 0; nStyle < 4; nStyle++) {
@@ -889,115 +889,116 @@ void CAurTriangleBin::CreateArrays()
             }
             if (nStyle == 4)
                 nStyle = 0;
-            fR0 = (nStyle & 1) ? 0.5f : 0.0f;
-            fR1 = (nStyle & 2) ? 0.5f : 0.0f;
+            float fU = (nStyle & 1) ? 0.5f : 0.0f;
+            float fV = (nStyle & 2) ? 0.5f : 0.0f;
             float fScale = (static_cast<float>(rand_wincompatible() % 10000) / 10000.0f - 0.5f) * 0.4f + 1.0f;
 
-            // The cursor is written per component (typed float stores; K1 copies the Vector whole, an
-            // untyped store that re-reads quaternionidentityoptimization at every corner).
-            // Corner 0: bottom-left.
-            Vector vC0 = vBase + RotateVector(Vector(fNegHalf, 0.0f, 0.0f), q);
+            Vector vC0 = RotateVector(vBottomLeft, qRotation);
+            vC0.x = vBase.x + vC0.x;
+            vC0.y = vBase.y + vC0.y;
+            vC0.z = vBase.z + vC0.z;
+            ++nVertex;
 #if KOTOR1
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 0] = vC0;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex] = vC0;
 #else
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 0].x = vC0.x;
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 0].y = vC0.y;
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 0].z = vC0.z;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].x = vC0.x;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].y = vC0.y;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].z = vC0.z;
 #endif
-            pF[iAttr + 1] = pFace->Normal().x;
-            pF[iAttr + 2] = pFace->Normal().y;
-            pF[iAttr + 3] = pFace->Normal().z;
-            pF[iAttr + 4] = fR0;
-            pF[iAttr + 5] = fR1;
-            iAttr += 5;
+            PUT_GRASS_ATTRIBUTE(pFace->Normal().x);
+            PUT_GRASS_ATTRIBUTE(pFace->Normal().y);
+            PUT_GRASS_ATTRIBUTE(pFace->Normal().z);
+            PUT_GRASS_ATTRIBUTE(fU + 0.0f);
+            PUT_GRASS_ATTRIBUTE(fV + 0.0f);
             if (m_nFlags & kGrassLightmapped) {
-                pF[iAttr + 1] = fLmU;
-                pF[iAttr + 2] = fLmV;
-                iAttr += 2;
+                PUT_GRASS_ATTRIBUTE(vLight.x);
+                PUT_GRASS_ATTRIBUTE(vLight.y);
             } else if (m_nFlags & kGrassVertexColors) {
-                pF[iAttr + 1] = static_cast<float>(nC0 | (nC1 << 8) | (nC2 << 16) | (static_cast<unsigned int>(nC3) << 24));
-                iAttr += 1;
+                unsigned int nColor = nC0 | (nC1 << 8) | (nC2 << 16) | (static_cast<unsigned int>(nC3) << 24);
+                PUT_GRASS_ATTRIBUTE(static_cast<float>(nColor));
             }
 
-            // Corner 1: bottom-right.
-            Vector vC1 = vBase + RotateVector(Vector(fHalf, 0.0f, 0.0f), q);
+            Vector vC1 = RotateVector(vBottomRight, qRotation);
+            vC1.x = vBase.x + vC1.x;
+            vC1.y = vBase.y + vC1.y;
+            vC1.z = vBase.z + vC1.z;
+            ++nVertex;
 #if KOTOR1
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 1] = vC1;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex] = vC1;
 #else
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 1].x = vC1.x;
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 1].y = vC1.y;
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 1].z = vC1.z;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].x = vC1.x;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].y = vC1.y;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].z = vC1.z;
 #endif
-            pF[iAttr + 1] = pFace->Normal().x;
-            pF[iAttr + 2] = pFace->Normal().y;
-            pF[iAttr + 3] = pFace->Normal().z;
-            pF[iAttr + 4] = fR0 + 0.5f;
-            pF[iAttr + 5] = fR1;
-            iAttr += 5;
+            PUT_GRASS_ATTRIBUTE(pFace->Normal().x);
+            PUT_GRASS_ATTRIBUTE(pFace->Normal().y);
+            PUT_GRASS_ATTRIBUTE(pFace->Normal().z);
+            PUT_GRASS_ATTRIBUTE(fU + 0.5f);
+            PUT_GRASS_ATTRIBUTE(fV + 0.0f);
             if (m_nFlags & kGrassLightmapped) {
-                pF[iAttr + 1] = fLmU;
-                pF[iAttr + 2] = fLmV;
-                iAttr += 2;
+                PUT_GRASS_ATTRIBUTE(vLight.x);
+                PUT_GRASS_ATTRIBUTE(vLight.y);
             } else if (m_nFlags & kGrassVertexColors) {
-                pF[iAttr + 1] = static_cast<float>(nC0 | (nC1 << 8) | (nC2 << 16) | (static_cast<unsigned int>(nC3) << 24));
-                iAttr += 1;
+                unsigned int nColor = nC0 | (nC1 << 8) | (nC2 << 16) | (static_cast<unsigned int>(nC3) << 24);
+                PUT_GRASS_ATTRIBUTE(static_cast<float>(nColor));
             }
 
-            // Corner 2: top-right, scaled by the random blade height.
-            Vector vC2 = vBase + RotateVector(Vector(fHalf, 0.0f, fWidth), q) * fScale;
+            Vector vC2 = RotateVector(vTopRight, qRotation);
+            vC2.x = vBase.x + vC2.x * fScale;
+            vC2.y = vBase.y + vC2.y * fScale;
+            vC2.z = vBase.z + vC2.z * fScale;
+            ++nVertex;
 #if KOTOR1
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 2] = vC2;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex] = vC2;
 #else
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 2].x = vC2.x;
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 2].y = vC2.y;
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 2].z = vC2.z;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].x = vC2.x;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].y = vC2.y;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].z = vC2.z;
 #endif
-            pF[iAttr + 1] = pFace->Normal().x;
-            pF[iAttr + 2] = pFace->Normal().y;
-            pF[iAttr + 3] = pFace->Normal().z;
-            pF[iAttr + 4] = fR0 + 0.5f;
-            pF[iAttr + 5] = fR1 + 0.5f;
-            iAttr += 5;
+            PUT_GRASS_ATTRIBUTE(pFace->Normal().x);
+            PUT_GRASS_ATTRIBUTE(pFace->Normal().y);
+            PUT_GRASS_ATTRIBUTE(pFace->Normal().z);
+            PUT_GRASS_ATTRIBUTE(fU + 0.5f);
+            PUT_GRASS_ATTRIBUTE(fV + 0.5f);
             if (m_nFlags & kGrassLightmapped) {
-                pF[iAttr + 1] = fLmU;
-                pF[iAttr + 2] = fLmV;
-                iAttr += 2;
+                PUT_GRASS_ATTRIBUTE(vLight.x);
+                PUT_GRASS_ATTRIBUTE(vLight.y);
             } else if (m_nFlags & kGrassVertexColors) {
-                pF[iAttr + 1] = static_cast<float>(nC0 | (nC1 << 8) | (nC2 << 16) | (static_cast<unsigned int>(nC3) << 24));
-                iAttr += 1;
+                unsigned int nColor = nC0 | (nC1 << 8) | (nC2 << 16) | (static_cast<unsigned int>(nC3) << 24);
+                PUT_GRASS_ATTRIBUTE(static_cast<float>(nColor));
             }
 
-            // Corner 3: top-left, scaled by the random blade height.
-            Vector vC3 = vBase + RotateVector(Vector(fNegHalf, 0.0f, fWidth), q) * fScale;
+            Vector vC3 = RotateVector(vTopLeft, qRotation);
+            vC3.x = vBase.x + vC3.x * fScale;
+            vC3.y = vBase.y + vC3.y * fScale;
+            vC3.z = vBase.z + vC3.z * fScale;
+            ++nVertex;
 #if KOTOR1
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 3] = vC3;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex] = vC3;
 #else
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 3].x = vC3.x;
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 3].y = vC3.y;
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nPos + 3].z = vC3.z;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].x = vC3.x;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].y = vC3.y;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].z = vC3.z;
 #endif
-            pF[iAttr + 1] = pFace->Normal().x;
-            pF[iAttr + 2] = pFace->Normal().y;
-            pF[iAttr + 3] = pFace->Normal().z;
-            pF[iAttr + 4] = fR0;
-            pF[iAttr + 5] = fR1 + 0.5f;
-            iAttr += 5;
+            PUT_GRASS_ATTRIBUTE(pFace->Normal().x);
+            PUT_GRASS_ATTRIBUTE(pFace->Normal().y);
+            PUT_GRASS_ATTRIBUTE(pFace->Normal().z);
+            PUT_GRASS_ATTRIBUTE(fU + 0.0f);
+            PUT_GRASS_ATTRIBUTE(fV + 0.5f);
             if (m_nFlags & kGrassLightmapped) {
-                pF[iAttr + 1] = fLmU;
-                pF[iAttr + 2] = fLmV;
-                iAttr += 2;
+                PUT_GRASS_ATTRIBUTE(vLight.x);
+                PUT_GRASS_ATTRIBUTE(vLight.y);
             } else if (m_nFlags & kGrassVertexColors) {
-                pF[iAttr + 1] = static_cast<float>(nC0 | (nC1 << 8) | (nC2 << 16) | (static_cast<unsigned int>(nC3) << 24));
-                iAttr += 1;
+                unsigned int nColor = nC0 | (nC1 << 8) | (nC2 << 16) | (static_cast<unsigned int>(nC3) << 24);
+                PUT_GRASS_ATTRIBUTE(static_cast<float>(nColor));
             }
-
-            nPos += 4;
         }
     }
 
     m_pGrassCursor = 0;
     m_nFlags |= kGrassPolysBuilt;
 }
+#undef PUT_GRASS_ATTRIBUTE
 
 void CAurTriangleBin::UpdateGrassForWind(WindManager* pWind)
 {
@@ -1092,75 +1093,88 @@ void CAurTriangleBin::CreateTriangleGrass(const Vector& v0, const Vector& v1, co
                                           int nCount, int nElem, RenderVertexV* pVerts,
                                           float* pAttr)
 {
-    int j;
-    srand_wincompatible(static_cast<int>(v0.x + v1.y + v2.z));
+    int nSeed;
+    roundToInt(nSeed, v0.x + v1.y + v2.z);
+    srand_wincompatible(nSeed);
     float fWidth = g_GrassInfo[m_nMaterial].m_fQuadSize;
+    Vector vBottomLeft(-0.5f * fWidth, 0.0f, 0.0f);
+    Vector vBottomRight(0.5f * fWidth, 0.0f, 0.0f);
+    Vector vTopRight(0.5f * fWidth, 0.0f, fWidth);
+    Vector vTopLeft(-0.5f * fWidth, 0.0f, fWidth);
     m_pGrassCursor = reinterpret_cast<char*>(pVerts);
-
-    CAurTriangleListElem& elem = m_elements.m_pData[nElem];
-    MaxFace* pFace = elem.m_pMaxFace;
-    PartTriMesh* pPartMesh = elem.m_pPartMesh;
+    MaxFace* pFace = m_elements[nElem].m_pMaxFace;
+    PartTriMesh* pPartMesh = m_elements[nElem].m_pPartMesh;
     MdlNodeTriMesh* pTriMesh = pPartMesh->m_pNode->AsMdlNodeTriMesh();
-    float fN0 = pFace->Normal().x;
-    float fN1 = pFace->Normal().y;
-    float fN2 = pFace->Normal().z;
+    Vector vNormal = pFace->Normal();
+    Vector vLight;
+    unsigned char nC0 = 0;
+    unsigned char nC1 = 0;
+    unsigned char nC2 = 0;
+    unsigned char nC3 = 127;
+    float fR0 = 0.0f;
+    float fR1 = 0.0f;
+    float fR2 = 0.0f;
 
-    float fLmU = 0.0f, fLmV = 0.0f;
-    unsigned int nC0 = 0, nC1 = 0, nC2 = 0, nC3 = 127;
     if (m_nFlags & kGrassLightmapped) {
-        Model* pModel = pTriMesh->m_pTree->AsModel();
-        char* pPool = static_cast<char*>(GLRender::LockPool(pModel->m_nPool, 0, 0, 8))
-                      + pTriMesh->m_nTex1Ofs + pTriMesh->m_nGeomBase;
-        int nStride = pTriMesh->m_nVertexStride;
-        float* pU0 = reinterpret_cast<float*>(pPool + nStride * static_cast<short>(pFace->m_anVertIndices[0]));
-        float* pU1 = reinterpret_cast<float*>(pPool + nStride * static_cast<short>(pFace->m_anVertIndices[1]));
-        float* pU2 = reinterpret_cast<float*>(pPool + nStride * static_cast<short>(pFace->m_anVertIndices[2]));
-        fLmU = pU0[0] * 0.0f + pU1[0] * 0.0f + pU2[0] * 0.0f;
-        fLmV = pU0[1] * 0.0f + pU1[1] * 0.0f + pU2[1] * 0.0f;
-        pModel = pTriMesh->m_pTree->AsModel();
-        GLRender::UnlockPool(pModel->m_nPool);
+        int nVertexPool = pTriMesh->m_pTree->AsModel()->m_nPool;
+        unsigned char* pVertexData = static_cast<unsigned char*>(GLRender::LockPool(nVertexPool, 0, 0, 8));
+        float* pU0 = reinterpret_cast<float*>(pVertexData +
+                                              pTriMesh->m_nVertexStride * static_cast<short>(pFace->m_anVertIndices[0]) +
+                                              pTriMesh->m_nTex1Ofs + pTriMesh->m_nGeomBase);
+        vLight.x = pU0[0];
+        vLight.y = pU0[1];
+        vLight.z = 0.0f;
+        float* pU1 = reinterpret_cast<float*>(pVertexData +
+                                              pTriMesh->m_nVertexStride * static_cast<short>(pFace->m_anVertIndices[1]) +
+                                              pTriMesh->m_nTex1Ofs + pTriMesh->m_nGeomBase);
+        Vector vUV1;
+        vUV1.x = pU1[0];
+        vUV1.y = pU1[1];
+        float* pU2 = reinterpret_cast<float*>(pVertexData +
+                                              pTriMesh->m_nVertexStride * static_cast<short>(pFace->m_anVertIndices[2]) +
+                                              pTriMesh->m_nTex1Ofs + pTriMesh->m_nGeomBase);
+        Vector vUV2;
+        vUV2.x = pU2[0];
+        vUV2.y = pU2[1];
+        vLight = vLight * fR0 + vUV1 * fR1 + vUV2 * fR2;
+        nVertexPool = pTriMesh->m_pTree->AsModel()->m_nPool;
+        GLRender::UnlockPool(nVertexPool);
     } else if (m_nFlags & kGrassVertexColors) {
-        unsigned int* pPool = static_cast<unsigned int*>(GLRender::LockPool(pPartMesh->m_nColorPool, 0, 0, 8));
-        unsigned int c0 = pPool[static_cast<short>(pFace->m_anVertIndices[0])];
-        unsigned int c1 = pPool[static_cast<short>(pFace->m_anVertIndices[1])];
-        unsigned int c2 = pPool[static_cast<short>(pFace->m_anVertIndices[2])];
-        float fC0 = static_cast<float>(c0 & 0xff) * 0.0f +
-                    static_cast<float>(c1 & 0xff) * 0.0f +
-                    static_cast<float>(c2 & 0xff) * 0.0f;
+        int nColorPool = pPartMesh->m_nColorPool;
+        unsigned int* pPool = static_cast<unsigned int*>(GLRender::LockPool(nColorPool, 0, 0, 8));
+        float fC0 = fR0 * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[0])] & 0xff) +
+                    fR1 * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[1])] & 0xff) +
+                    fR2 * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[2])] & 0xff);
+        float fC1 = fR0 * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[0])] >> 8) & 0xff) +
+                    fR1 * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[1])] >> 8) & 0xff) +
+                    fR2 * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[2])] >> 8) & 0xff);
+        float fC2 = fR0 * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[0])] >> 16) & 0xff) +
+                    fR1 * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[1])] >> 16) & 0xff) +
+                    fR2 * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[2])] >> 16) & 0xff);
+        float fC3 = fR0 * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[0])] >> 24) +
+                    fR1 * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[1])] >> 24) +
+                    fR2 * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[2])] >> 24);
         fC0 = fC0 < 255.0f ? fC0 : 255.0f;
         fC0 = fC0 > 0.0f ? fC0 : 0.0f;
-        float fC1 = static_cast<float>((c0 >> 8) & 0xff) * 0.0f +
-                    static_cast<float>((c1 >> 8) & 0xff) * 0.0f +
-                    static_cast<float>((c2 >> 8) & 0xff) * 0.0f;
         fC1 = fC1 < 255.0f ? fC1 : 255.0f;
         fC1 = fC1 > 0.0f ? fC1 : 0.0f;
-        float fC2 = static_cast<float>((c0 >> 16) & 0xff) * 0.0f +
-                    static_cast<float>((c1 >> 16) & 0xff) * 0.0f +
-                    static_cast<float>((c2 >> 16) & 0xff) * 0.0f;
         fC2 = fC2 < 255.0f ? fC2 : 255.0f;
         fC2 = fC2 > 0.0f ? fC2 : 0.0f;
-        float fC3 = static_cast<float>(c0 >> 24) * 0.0f +
-                    static_cast<float>(c1 >> 24) * 0.0f +
-                    static_cast<float>(c2 >> 24) * 0.0f;
         fC3 = fC3 < 255.0f ? fC3 : 255.0f;
         fC3 = fC3 > 0.0f ? fC3 : 0.0f;
-        nC0 = static_cast<unsigned int>(fC0);
-        nC1 = static_cast<unsigned int>(fC1);
-        nC2 = static_cast<unsigned int>(fC2);
-        nC3 = static_cast<unsigned int>(fC3);
+        nC0 = static_cast<unsigned char>(fC0);
+        nC1 = static_cast<unsigned char>(fC1);
+        nC2 = static_cast<unsigned char>(fC2);
+        nC3 = static_cast<unsigned char>(fC3);
         GLRender::UnlockPool(pPartMesh->m_nColorPool);
     }
-    float fColor = static_cast<float>(static_cast<unsigned int>(nC0 | (nC1 << 8) | (nC2 << 16) | (nC3 << 24)));
 
-    float fHalf = fWidth * 0.5f;
-    float fNegHalf = fWidth * -0.5f;
-    int iAttr = 0;   // float index of the last attribute written (corner 0 writes AT it)
-    unsigned int nPos = 0;    // Vector index, 4 per blade
+    int nAttribute = 0;
 
-    for (j = 0; j < nCount; j++) {
-        float fR0 = static_cast<float>(rand_wincompatible() % 10000) / 10000.0f;
-        float fR1 = static_cast<float>(rand_wincompatible() % 10000) / 10000.0f;
-        float fR2 = static_cast<float>(rand_wincompatible() % 10000) / 10000.0f;
+    for (int j = 0; j < nCount; ++j) {
+        fR0 = static_cast<float>(rand_wincompatible() % 10000) / 10000.0f;
+        fR1 = static_cast<float>(rand_wincompatible() % 10000) / 10000.0f;
+        fR2 = static_cast<float>(rand_wincompatible() % 10000) / 10000.0f;
         float fSum = fR0 + fR1 + fR2;
         if (fSum != 0.0f) {
             fSum = 1.0f / fSum;
@@ -1170,9 +1184,9 @@ void CAurTriangleBin::CreateTriangleGrass(const Vector& v0, const Vector& v1, co
         }
 
         Vector vBase = v0 * fR0 + v1 * fR1 + v2 * fR2;
-        Quaternion q;   // assigned from the axis-angle temporary, not constructed in place
-        q = Quaternion(Vector(0.0f, 0.0f, 1.0f),
-                       static_cast<float>(rand_wincompatible() % 10000) / 10000.0f * 2.0f * 3.1415927f);
+        Quaternion qRotation;
+        qRotation = Quaternion(Vector(0.0f, 0.0f, 1.0f),
+                               static_cast<float>(rand_wincompatible() % 10000) / 10000.0f * 2.0f * 3.1415927f);
 
         float fStyle = static_cast<float>(rand_wincompatible() % 10000) / 10000.0f;
         int nStyle;
@@ -1183,109 +1197,101 @@ void CAurTriangleBin::CreateTriangleGrass(const Vector& v0, const Vector& v1, co
         }
         if (nStyle == 4)
             nStyle = 0;
-        fR0 = (nStyle & 1) ? 0.5f : 0.0f;
-        fR1 = (nStyle & 2) ? 0.5f : 0.0f;
+        float fU = (nStyle & 1) ? 0.5f : 0.0f;
+        float fV = (nStyle & 2) ? 0.5f : 0.0f;
         float fScale = (static_cast<float>(rand_wincompatible() % 10000) / 10000.0f - 0.5f) * 0.4f + 1.0f;
 
-        // Corner 0: bottom-left.
-        Vector vC = vBase + RotateVector(Vector(fNegHalf, 0.0f, 0.0f), q);
-        Vector* pCursor = reinterpret_cast<Vector*>(m_pGrassCursor);   // written per component (typed stores)
-        pCursor[nPos + 0].x = vC.x;
-        pCursor[nPos + 0].y = vC.y;
-        pCursor[nPos + 0].z = vC.z;
-        RenderVertexVTN* pV = reinterpret_cast<RenderVertexVTN*>(&pAttr[iAttr]);
-        pV->pos[0] = vC.x;
-        pV->pos[1] = vC.y;
-        pV->pos[2] = vC.z;
-        pV->normal[0] = fN0;
-        pV->normal[1] = fN1;
-        pV->normal[2] = fN2;
-        pV->u = fR0 + 0.0f;
-        pV->v = fR1 + 0.0f;
-        iAttr += 7;
-        unsigned char nFlags = m_nFlags;
-        if (nFlags & kGrassLightmapped) {
-            pAttr[iAttr + 1] = fLmU;
-            pAttr[iAttr + 2] = fLmV;
-            iAttr += 2;
-        } else if (nFlags & kGrassVertexColors) {
-            pAttr[iAttr + 1] = fColor;
-            iAttr += 1;
+        Vector vC0 = RotateVector(vBottomLeft, qRotation);
+        vC0.x = vBase.x + vC0.x;
+        vC0.y = vBase.y + vC0.y;
+        vC0.z = vBase.z + vC0.z;
+        reinterpret_cast<Vector*>(m_pGrassCursor)[j * 4u + 0].x = vC0.x;
+        reinterpret_cast<Vector*>(m_pGrassCursor)[j * 4u + 0].y = vC0.y;
+        reinterpret_cast<Vector*>(m_pGrassCursor)[j * 4u + 0].z = vC0.z;
+        pAttr[nAttribute] = vC0.x;
+        pAttr[++nAttribute] = vC0.y;
+        pAttr[++nAttribute] = vC0.z;
+        pAttr[++nAttribute] = vNormal.x;
+        pAttr[++nAttribute] = vNormal.y;
+        pAttr[++nAttribute] = vNormal.z;
+        pAttr[++nAttribute] = fU + 0.0f;
+        pAttr[++nAttribute] = fV + 0.0f;
+        if (m_nFlags & kGrassLightmapped) {
+            pAttr[++nAttribute] = vLight.x;
+            pAttr[++nAttribute] = vLight.y;
+        } else if (m_nFlags & kGrassVertexColors) {
+            unsigned int nColor = nC0 | (nC1 << 8) | (nC2 << 16) | (static_cast<unsigned int>(nC3) << 24);
+            pAttr[++nAttribute] = static_cast<float>(nColor);
         }
 
-        // Corner 1: bottom-right.
-        vC = vBase + RotateVector(Vector(fHalf, 0.0f, 0.0f), q);
-        pCursor[nPos + 1].x = vC.x;
-        pCursor[nPos + 1].y = vC.y;
-        pCursor[nPos + 1].z = vC.z;
-        pV = reinterpret_cast<RenderVertexVTN*>(&pAttr[iAttr + 1]);
-        pV->pos[0] = vC.x;
-        pV->pos[1] = vC.y;
-        pV->pos[2] = vC.z;
-        pV->normal[0] = fN0;
-        pV->normal[1] = fN1;
-        pV->normal[2] = fN2;
-        pV->u = fR0 + 0.5f;
-        pV->v = fR1 + 0.0f;
-        iAttr += 8;
-        if (nFlags & kGrassLightmapped) {
-            pAttr[iAttr + 1] = fLmU;
-            pAttr[iAttr + 2] = fLmV;
-            iAttr += 2;
-        } else if (nFlags & kGrassVertexColors) {
-            pAttr[iAttr + 1] = fColor;
-            iAttr += 1;
+        Vector vC1 = RotateVector(vBottomRight, qRotation);
+        vC1.x = vBase.x + vC1.x;
+        vC1.y = vBase.y + vC1.y;
+        vC1.z = vBase.z + vC1.z;
+        reinterpret_cast<Vector*>(m_pGrassCursor)[j * 4u + 1].x = vC1.x;
+        reinterpret_cast<Vector*>(m_pGrassCursor)[j * 4u + 1].y = vC1.y;
+        reinterpret_cast<Vector*>(m_pGrassCursor)[j * 4u + 1].z = vC1.z;
+        pAttr[++nAttribute] = vC1.x;
+        pAttr[++nAttribute] = vC1.y;
+        pAttr[++nAttribute] = vC1.z;
+        pAttr[++nAttribute] = vNormal.x;
+        pAttr[++nAttribute] = vNormal.y;
+        pAttr[++nAttribute] = vNormal.z;
+        pAttr[++nAttribute] = fU + 0.5f;
+        pAttr[++nAttribute] = fV + 0.0f;
+        if (m_nFlags & kGrassLightmapped) {
+            pAttr[++nAttribute] = vLight.x;
+            pAttr[++nAttribute] = vLight.y;
+        } else if (m_nFlags & kGrassVertexColors) {
+            unsigned int nColor = nC0 | (nC1 << 8) | (nC2 << 16) | (static_cast<unsigned int>(nC3) << 24);
+            pAttr[++nAttribute] = static_cast<float>(nColor);
         }
 
-        // Corner 2: top-right, scaled by the random blade height.
-        vC = vBase + RotateVector(Vector(fHalf, 0.0f, fWidth), q) * fScale;
-        pCursor[nPos + 2].x = vC.x;
-        pCursor[nPos + 2].y = vC.y;
-        pCursor[nPos + 2].z = vC.z;
-        pV = reinterpret_cast<RenderVertexVTN*>(&pAttr[iAttr + 1]);
-        pV->pos[0] = vC.x;
-        pV->pos[1] = vC.y;
-        pV->pos[2] = vC.z;
-        pV->normal[0] = fN0;
-        pV->normal[1] = fN1;
-        pV->normal[2] = fN2;
-        pV->u = fR0 + 0.5f;
-        pV->v = fR1 + 0.5f;
-        iAttr += 8;
-        if (nFlags & kGrassLightmapped) {
-            pAttr[iAttr + 1] = fLmU;
-            pAttr[iAttr + 2] = fLmV;
-            iAttr += 2;
-        } else if (nFlags & kGrassVertexColors) {
-            pAttr[iAttr + 1] = fColor;
-            iAttr += 1;
+        Vector vC2 = RotateVector(vTopRight, qRotation);
+        vC2.x = vBase.x + vC2.x * fScale;
+        vC2.y = vBase.y + vC2.y * fScale;
+        vC2.z = vBase.z + vC2.z * fScale;
+        reinterpret_cast<Vector*>(m_pGrassCursor)[j * 4u + 2].x = vC2.x;
+        reinterpret_cast<Vector*>(m_pGrassCursor)[j * 4u + 2].y = vC2.y;
+        reinterpret_cast<Vector*>(m_pGrassCursor)[j * 4u + 2].z = vC2.z;
+        pAttr[++nAttribute] = vC2.x;
+        pAttr[++nAttribute] = vC2.y;
+        pAttr[++nAttribute] = vC2.z;
+        pAttr[++nAttribute] = vNormal.x;
+        pAttr[++nAttribute] = vNormal.y;
+        pAttr[++nAttribute] = vNormal.z;
+        pAttr[++nAttribute] = fU + 0.5f;
+        pAttr[++nAttribute] = fV + 0.5f;
+        if (m_nFlags & kGrassLightmapped) {
+            pAttr[++nAttribute] = vLight.x;
+            pAttr[++nAttribute] = vLight.y;
+        } else if (m_nFlags & kGrassVertexColors) {
+            unsigned int nColor = nC0 | (nC1 << 8) | (nC2 << 16) | (static_cast<unsigned int>(nC3) << 24);
+            pAttr[++nAttribute] = static_cast<float>(nColor);
         }
 
-        // Corner 3: top-left, scaled by the random blade height.
-        vC = vBase + RotateVector(Vector(fNegHalf, 0.0f, fWidth), q) * fScale;
-        pCursor[nPos + 3].x = vC.x;
-        pCursor[nPos + 3].y = vC.y;
-        pCursor[nPos + 3].z = vC.z;
-        pV = reinterpret_cast<RenderVertexVTN*>(&pAttr[iAttr + 1]);
-        pV->pos[0] = vC.x;
-        pV->pos[1] = vC.y;
-        pV->pos[2] = vC.z;
-        pV->normal[0] = fN0;
-        pV->normal[1] = fN1;
-        pV->normal[2] = fN2;
-        pV->u = fR0 + 0.0f;
-        pV->v = fR1 + 0.5f;
-        iAttr += 8;
-        if (nFlags & kGrassLightmapped) {
-            pAttr[iAttr + 1] = fLmU;
-            pAttr[iAttr + 2] = fLmV;
-            iAttr += 2;
-        } else if (nFlags & kGrassVertexColors) {
-            pAttr[iAttr + 1] = fColor;
-            iAttr += 1;
+        Vector vC3 = RotateVector(vTopLeft, qRotation);
+        vC3.x = vBase.x + vC3.x * fScale;
+        vC3.y = vBase.y + vC3.y * fScale;
+        vC3.z = vBase.z + vC3.z * fScale;
+        reinterpret_cast<Vector*>(m_pGrassCursor)[j * 4u + 3].x = vC3.x;
+        reinterpret_cast<Vector*>(m_pGrassCursor)[j * 4u + 3].y = vC3.y;
+        reinterpret_cast<Vector*>(m_pGrassCursor)[j * 4u + 3].z = vC3.z;
+        pAttr[++nAttribute] = vC3.x;
+        pAttr[++nAttribute] = vC3.y;
+        pAttr[++nAttribute] = vC3.z;
+        pAttr[++nAttribute] = vNormal.x;
+        pAttr[++nAttribute] = vNormal.y;
+        pAttr[++nAttribute] = vNormal.z;
+        pAttr[++nAttribute] = fU + 0.0f;
+        pAttr[++nAttribute] = fV + 0.5f;
+        if (m_nFlags & kGrassLightmapped) {
+            pAttr[++nAttribute] = vLight.x;
+            pAttr[++nAttribute] = vLight.y;
+        } else if (m_nFlags & kGrassVertexColors) {
+            unsigned int nColor = nC0 | (nC1 << 8) | (nC2 << 16) | (static_cast<unsigned int>(nC3) << 24);
+            pAttr[++nAttribute] = static_cast<float>(nColor);
         }
-
-        nPos += 4;
     }
 }
 

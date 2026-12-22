@@ -2,6 +2,7 @@
 #define KOTOR_POINTERMAP_H
 #include "k2stdint.h"
 
+#include <cstddef>
 #include <map>
 #include <list>
 #include <unordered_map>
@@ -267,8 +268,10 @@ static_assert(sizeof(Animation32) == 0x88, "pinned by the Animation converter's 
 
 #if KOTOR1  // K1 has no pool stride: new[n] bytes, end = base + n
 struct PointerMapNode64 { unsigned char m_abStorage[1]; };
-#else
+#elif defined(K2_HOST_BUILD)  // a host's max_align_t may be smaller than the arm64 one's 32 bytes
 struct PointerMapNode64 { unsigned char m_abStorage[32]; };
+#else
+typedef std::max_align_t PointerMapNode64;
 #endif
 
 class MemoryBlock64 {

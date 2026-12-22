@@ -104,6 +104,11 @@ enum { kMbIconExclamation = 0x30, kMbSystemModal = 0x1000 };
 
 // Loads the seven texture stages: the four name parameters fill the first four watchers and the
 // three .txi name buffers ParseField filled fill the last three, each buffer freed as it is used.
+static inline CAurTexture* AsTexture(SafePointer<CAurTexture>& sp)
+{
+    return sp.m_pObject;
+}
+
 void Material::InitializeTextures(char* pszTexture, char* p2, char* p3, char* p4)
 {
     m_spr0 = LoadTexture(pszTexture);
@@ -123,7 +128,7 @@ void Material::InitializeTextures(char* pszTexture, char* p2, char* p3, char* p4
     if (m_apszMapNames[1] != 0) {
         if (m_apszMapNames[1][0] != 0 && strcmp(NULL_NAME, m_apszMapNames[1]) != 0) {
             m_spr5 = AurTextureGetReference(m_apszMapNames[1], 0);
-            m_spr5.m_pObject->GetReferencedTexture()->m_bUsedAsEnvMap = 1;
+            AsTexture(m_spr5)->GetReferencedTexture()->m_bUsedAsEnvMap = 1;
         }
         delete[] m_apszMapNames[1];
         m_apszMapNames[1] = 0;
@@ -131,9 +136,9 @@ void Material::InitializeTextures(char* pszTexture, char* p2, char* p3, char* p4
     if (m_apszMapNames[2] != 0) {
         if (m_apszMapNames[2][0] != 0 && strcmp(NULL_NAME, m_apszMapNames[2]) != 0) {
             m_spr5 = AurTextureGetReference(m_apszMapNames[2], 0);
-            m_spr5.m_pObject->GetReferencedTexture()->m_bUsedAsEnvMap = 1;
+            AsTexture(m_spr5)->GetReferencedTexture()->m_bUsedAsEnvMap = 1;
         }
-        m_spr0.m_pObject->SetIsEnvironmentMapped(true);
+        AsTexture(m_spr0)->SetIsEnvironmentMapped(true);
         delete[] m_apszMapNames[2];
         m_apszMapNames[2] = 0;
     }
@@ -251,11 +256,12 @@ void Material::ReplaceTexture(char* pszPublicName, char* pszTextureName, char* p
         AurTextureRelease(pOld);
     }
     if (pszTextureName != 0 && strlen(pszTextureName) != 0) {
-        if (!AurTextureReplaceSingleReference(m_spr0.m_pObject, pszPublicName, pszTextureName,
-                                              pszTextureName, paSizes, nSizes))
-            return;
+        if (AurTextureReplaceSingleReference(m_spr0.m_pObject, pszPublicName, pszTextureName,
+                                             pszTextureName, paSizes, nSizes) != 0)
+            AurTextureSetLayered(m_spr0.m_pObject, pszTextureName, paSizes, nSizes);
+    } else {
+        AurTextureSetLayered(m_spr0.m_pObject, pszTextureName, paSizes, nSizes);
     }
-    AurTextureSetLayered(m_spr0.m_pObject, pszTextureName, paSizes, nSizes);
 }
 
 // The two-name variant. A bound texture named "P_BaoDur_Arm" is never replaced.
@@ -363,8 +369,10 @@ void Material::SetMaterialColor(Vector vColor, float fAlpha) {
 
 // The blend lists are sized and seeded before the registry entry goes in.
 Material::Material()
-    : m_apszMapNames {}, m_lstSrcBlend {}, m_lstDstBlend {}
 {
+    m_apszMapNames[0] = 0;
+    m_apszMapNames[2] = 0;
+    m_apszMapNames[1] = 0;
     m_spr0 = 0;
     m_spr1 = 0;
     m_spr2 = 0;

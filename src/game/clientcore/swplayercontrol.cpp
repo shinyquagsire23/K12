@@ -127,21 +127,20 @@ extern int quaternionidentityoptimization;
 // Rotates a vector by a quaternion, skipping the work when the rotation is the identity.
 static inline __attribute__((always_inline)) Vector RotateByQuaternion(const Vector& v, const Quaternion& q)
 {
-    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+    if (quaternionidentityoptimization && (q.w == 1.0f || q.w == -1.0f))
         return v;
-    float x = q.x, y = q.y, z = q.z, w = q.w;
-
-    float xx = x * x, yy = y * y, zz = z * z;
-    float xy = x * y, xz = x * z, wx = x * w;
-    float yz = y * z, wy = y * w, wz = z * w;
-    Vector r;
-    r.x = v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) +
-          v.z * ((xz + wy) + (xz + wy));
-    r.y = v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) +
-          v.z * ((yz - wx) + (yz - wx));
-    r.z = v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) +
-          v.z * (1.0f - ((xx + yy) + (xx + yy)));
-    return r;
+    float fXX = q.x * q.x;
+    float fYY = q.y * q.y;
+    float fZZ = q.z * q.z;
+    float fXY = q.y * q.x;
+    float fXZ = q.z * q.x;
+    float fWX = q.x * q.w;
+    float fYZ = q.z * q.y;
+    float fWY = q.y * q.w;
+    float fWZ = q.z * q.w;
+    return Vector((1.0f - (fZZ + fYY) * 2.0f) * v.x + ((fXY - fWZ) * 2.0f) * v.y + ((fWY + fXZ) * 2.0f) * v.z,
+                  ((fWZ + fXY) * 2.0f) * v.x + (1.0f - (fZZ + fXX) * 2.0f) * v.y + ((fYZ - fWX) * 2.0f) * v.z,
+                  ((fXZ - fWY) * 2.0f) * v.x + ((fYZ + fWX) * 2.0f) * v.y + (1.0f - (fYY + fXX) * 2.0f) * v.z);
 }
 
 // Applies mouse-look yaw. Rotates the creature's own orientation about Z by the given angle,
@@ -186,39 +185,42 @@ void CSWPlayerControlDriving::Drive(float f)
         return;
 
     int nMask = m_nMoveMask;
+    m_prev.m_fPrevForwardSpeed = m_axis.m_fForwardSpeed;
+    m_prev.m_fPrevStrafeSpeed = m_axis.m_fStrafeSpeed;
+
     float fScale;
     if ((nMask & (MOVE_STRAFE_LEFT | MOVE_STRAFE_RIGHT)) && (nMask & (MOVE_FORWARD | MOVE_BACK)))
         fScale = 0.70710677f;
     else
         fScale = 1.0f;
 
-    m_prev.m_fPrevForwardSpeed = m_axis.m_fForwardSpeed;
-    m_prev.m_fPrevStrafeSpeed = m_axis.m_fStrafeSpeed;
+    if (nMask != 0)
+    {
+        if (nMask & MOVE_FORWARD)
+        {
+            m_axis.m_fForwardSpeed += m_fAcceleration * f;
+            if (m_axis.m_fForwardSpeed > m_fMaxSpeed)
+                m_axis.m_fForwardSpeed = m_fMaxSpeed;
+        }
+        else if (nMask & MOVE_BACK)
+        {
+            m_axis.m_fForwardSpeed -= m_fAcceleration * f;
+            if (m_axis.m_fForwardSpeed < -m_fMaxSpeed)
+                m_axis.m_fForwardSpeed = -m_fMaxSpeed;
+        }
 
-    if (nMask & MOVE_FORWARD)
-    {
-        m_axis.m_fForwardSpeed += m_fAcceleration * f;
-        if (m_axis.m_fForwardSpeed > m_fMaxSpeed)
-            m_axis.m_fForwardSpeed = m_fMaxSpeed;
-    }
-    else if (nMask & MOVE_BACK)
-    {
-        m_axis.m_fForwardSpeed -= m_fAcceleration * f;
-        if (m_axis.m_fForwardSpeed < -m_fMaxSpeed)
-            m_axis.m_fForwardSpeed = -m_fMaxSpeed;
-    }
-
-    if (nMask & MOVE_STRAFE_LEFT)
-    {
-        m_axis.m_fStrafeSpeed += m_fAcceleration * f;
-        if (m_fMaxSpeed < m_axis.m_fStrafeSpeed)
-            m_axis.m_fStrafeSpeed = m_fMaxSpeed;
-    }
-    else if (nMask & MOVE_STRAFE_RIGHT)
-    {
-        m_axis.m_fStrafeSpeed -= m_fAcceleration * f;
-        if (m_axis.m_fStrafeSpeed < -m_fMaxSpeed)
-            m_axis.m_fStrafeSpeed = -m_fMaxSpeed;
+        if (nMask & MOVE_STRAFE_LEFT)
+        {
+            m_axis.m_fStrafeSpeed += m_fAcceleration * f;
+            if (m_axis.m_fStrafeSpeed > m_fMaxSpeed)
+                m_axis.m_fStrafeSpeed = m_fMaxSpeed;
+        }
+        else if (nMask & MOVE_STRAFE_RIGHT)
+        {
+            m_axis.m_fStrafeSpeed -= m_fAcceleration * f;
+            if (m_axis.m_fStrafeSpeed < -m_fMaxSpeed)
+                m_axis.m_fStrafeSpeed = -m_fMaxSpeed;
+        }
     }
 
     if (m_axis.m_fForwardSpeed == m_prev.m_fPrevForwardSpeed)
@@ -253,8 +255,8 @@ void CSWPlayerControlDriving::Drive(float f)
     }
 
     Vector vForward = normalize(pCreature->m_orientation) * m_axis.m_fForwardSpeed * f * fScale;
-    vMove = vForward + normalize(cross(Vector(0.0f, 0.0f, 1.0f), pCreature->m_orientation)) * m_axis.m_fStrafeSpeed * f * fScale +
-            pCreature->m_position;
+    Vector vStrafe = normalize(cross(Vector(0.0f, 0.0f, 1.0f), pCreature->m_orientation)) * m_axis.m_fStrafeSpeed * f * fScale;
+    vMove = pCreature->m_position + (vForward + vStrafe);
 
     pCreature->SetSWAnimationSpeed(m_axis.m_fForwardSpeed, m_axis.m_fStrafeSpeed);
     if (pCreature->SetPrecalculatedPosition(vMove) == 0)
@@ -435,16 +437,15 @@ int CSWPlayerControlCamRelative::Control(float fDelta)
     // The camera-relative look (third-person camera mode).
     if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK)
     {
-        CSWPhysicsState state = m_acceleration.Update(
-            Vector(0.0f, pCreature->m_fFreeLookTurnVel, 0.0f), fStep, 1, 0, 0, 0);
-        float fLookYaw = state.m_vDisplacement.y;
+        float fLookYaw = m_acceleration.Update(
+            Vector(0.0f, pCreature->m_fFreeLookTurnVel, 0.0f), fStep, 1, 0, 0, 0).m_vDisplacement.y;
         pCreature->m_fFreeLookTurnVel = 0.0f;
 
-        Quaternion qCam = pointto(pCreature->m_orientation);
-        Quaternion qLook = YawPitchRoll(fLookYaw + Yaw(qCam), Pitch(qCam), Roll(qCam));
+        Quaternion qOrientation = pointto(pCreature->m_orientation);
+        qOrientation = YawPitchRoll(Yaw(qOrientation) + fLookYaw, Pitch(qOrientation), Roll(qOrientation));
 
-        pCreature->SetOrientation(qLook.zdir());
-        pServer->SetOrientation(qLook.zdir());
+        pCreature->SetOrientation(qOrientation.zdir());
+        pServer->SetOrientation(qOrientation.zdir());
     }
 
     // The input axis, expressed in the camera's heading.
@@ -471,7 +472,7 @@ int CSWPlayerControlCamRelative::Control(float fDelta)
     // The turn direction and its magnitude.
     float fResult = 0.0f;
     bool bAxisZero = (vAxis.x == 0.0f) & (vAxis.y == 0.0f) & (vAxis.z == 0.0f);
-    if (!bAxisZero && m_bEnabled != 0)
+    if (m_bEnabled != 0 && !bAxisZero)
     {
         Vector vTurn = RotateByQuaternion(vAxis, qHeading);
         pointto(vTurn);
@@ -515,23 +516,20 @@ int CSWPlayerControlCamRelative::Control(float fDelta)
                 fTurn = -fAngle;
 
             Quaternion qAim = YawPitchRoll(fTurn, 0.0f, 0.0f);
-            Vector vAim = RotateByQuaternion(pCreature->m_orientation, qAim);
-            Vector vNorm = normalize(vAim);
+            vTurn = normalize(RotateByQuaternion(pCreature->m_orientation, qAim));
             if ((pServer->m_nAIState & 2) != 0)
             {
-                pCreature->SetOrientation(vNorm);
-                pCreature->SetDesiredWalkOrientation(vNorm);
+                pCreature->SetOrientation(vTurn);
+                pCreature->SetDesiredWalkOrientation(vTurn);
             }
-            TurnVector() = vNorm;
+            TurnVector() = vTurn;
         }
     }
 
     // The four-stage drive integrator.
-    bool bStopped = bAxisZero &
-                    (!(m_prevDriveState.m_vVelocity.x == 0.0f && !(m_prevDriveState.m_vVelocity.y != 0.0f)) &&
-                     __builtin_fabsf(m_prevDriveState.m_vVelocity.x) < 0.25f && __builtin_fabsf(m_prevDriveState.m_vVelocity.y) < 0.25f);
-
-    if (bStopped)
+    CSWMGPhysicsState sStage, k1, k2, k3, k4;
+    if (bAxisZero && (m_prevDriveState.m_vVelocity.x != 0.0f || m_prevDriveState.m_vVelocity.y != 0.0f) &&
+        __builtin_fabsf(m_prevDriveState.m_vVelocity.x) < 0.25f && __builtin_fabsf(m_prevDriveState.m_vVelocity.y) < 0.25f)
     {
         m_prevDriveState.m_vVelocity = Vector(0.0f, 0.0f, 0.0f);
         m_curDriveState = m_prevDriveState;
@@ -545,7 +543,6 @@ int CSWPlayerControlCamRelative::Control(float fDelta)
 
 // The four stages step m_prevDriveState with the derivative GetAcceleration takes from each stage's
 // velocity: this frame's axis at the end, the midpoint axis in between. Simpson weights combine them.
-        CSWMGPhysicsState sStage, k1, k2, k3, k4;
         Vector vMid = (vAxis + m_vDriveTarget) * 0.5f;
 
         k1 = CSWMGPhysicsState(fStep * GetAcceleration(m_prevDriveState, m_vDriveTarget),
@@ -571,9 +568,9 @@ int CSWPlayerControlCamRelative::Control(float fDelta)
             // Once arrived, only the combat camera mode turns to face the current target.
             if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nCameraMode == CClientOptions::CAMERA_MODE_COMBAT)
             {
-                CSWSCreature* pTarget = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(
-                    g_pAppManager->m_pServerExoApp->ClientToServerObjectId(
-                        g_pAppManager->m_pClientExoApp->GetLastTarget()));
+                unsigned long long oidTarget = g_pAppManager->m_pServerExoApp->ClientToServerObjectId(
+                    g_pAppManager->m_pClientExoApp->GetLastTarget());
+                CSWSCreature* pTarget = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidTarget);
 
                 if (pTarget != 0 &&
                     pServer->GetReputation(pTarget->m_objectId, 0) <= 10 &&
@@ -611,8 +608,8 @@ int CSWPlayerControlCamRelative::Control(float fDelta)
                 Vector(pCreature->m_orientation.x, pCreature->m_orientation.y, 0.0f));
             pCreature->SetOrientation(vFlat);
 
-            float fDistance = magnitude(vMove);
-            Vector vNext = pCreature->m_position + pCreature->m_orientation * fDistance;
+            vMove = pCreature->m_orientation * magnitude(vMove);
+            Vector vNext = pCreature->m_position + vMove;
 // The magnitude is computed and discarded; the call is kept.
             magnitude(pCreature->m_position - vNext);
 
@@ -705,7 +702,7 @@ void CSWPlayerControlCamRelative::SetTurnVelocity(float f)
 // 6.0f stands in when there is no creature.
 #if KOTOR1
 // K1 scales the chosen speed by its own drive-speed constant.
-float g_fDriveSpeedScale __attribute__((visibility("hidden"))) = 1.3f;
+volatile float g_fDriveSpeedScale __attribute__((visibility("hidden"))) = 1.3f;
 #endif
 float CSWPlayerControlCamRelative::GetMaxSpeed()
 {

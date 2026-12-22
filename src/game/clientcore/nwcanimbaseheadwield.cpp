@@ -226,7 +226,6 @@ int CSWCAnimBaseHeadWield::RemoveAnimationFlag(int nFlag)
 }
 
 // The union of the two models' rects.
-// EFFECTIVE: frame layout only; the calls, the union and the canary are byte-exact.
 int CSWCAnimBaseHeadWield::GetBoundingRect(CSWGuiExtent& extent)
 {
     if (CSWCAnimBaseHead::m_pHeadModel != 0) {

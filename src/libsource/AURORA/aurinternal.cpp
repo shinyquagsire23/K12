@@ -197,6 +197,11 @@ int CAurInternal::InitEditor(HWND__*, HWND__*, unsigned int, unsigned int, unsig
 }
 #endif
 
+static inline void ShutdownRenderer(int bReleaseResources)
+{
+    GLRender::Shutdown(bReleaseResources);
+}
+
 // Releases the renderer: textures, GL state, the vertex-program slots, the GL context and the window.
 // bReleaseResources gates the whole teardown, bRestoreDisplayMode only the display-mode restore.
 void CAurInternalGL::ShutDown(int bReleaseResources, int bRestoreDisplayMode)
@@ -250,7 +255,7 @@ void CAurInternalGL::ShutDown(int bReleaseResources, int bRestoreDisplayMode)
 
     if (bReleaseResources != 0)
         AurTextureClearAll();
-    GLRender::Shutdown(bReleaseResources);
+    ShutdownRenderer(bReleaseResources);
 
     if (szBumpyShinyVPARB != 0) {
         delete szBumpyShinyVPARB;
@@ -450,36 +455,30 @@ int CAurInternalGL::Initialize(HWND__*, HWND__* hWnd, unsigned int nWidth, unsig
     CAurInternal::m_nHeadLightEnabled = static_cast<short>(0xffff);
     PortDevMode devMode;
 
-    bool          bFullScreen;
     HWND__*       hWndInsertAfter;
     unsigned int  nStyle;
+    bool          bFullScreen;
 
     if (bSetMode != 0)
     {
         __builtin_memset(&devMode, 0, sizeof(devMode));
+        int i = 0;
         devMode.m_size = sizeof(devMode);
-
-        if (EnumDisplaySettingsA(0, 0, &devMode))
+        unsigned char nBits = nBitsPerPel;
+        while (EnumDisplaySettingsA(0, i, &devMode))
         {
-            unsigned char nBits = nBitsPerPel;
-            int i = 1;
-            for (;;)
+            if (devMode.m_pelsWidth == nWidth && devMode.m_pelsHeight == nHeight
+                && devMode.m_bitsPerPel == nBits && devMode.m_displayFrequency == nFrequency)
             {
-                if (devMode.m_pelsWidth == nWidth && devMode.m_pelsHeight == nHeight
-                    && devMode.m_bitsPerPel == nBits && devMode.m_displayFrequency == nFrequency)
-                {
-                    memcpy(&m_devMode, &devMode, sizeof(devMode));
-                    ChangeDisplaySettingsA(&devMode, 4);
-                    m_bDisplayModeSet = 1;
-                    break;
-                }
-
-                __builtin_memset(&devMode, 0, sizeof(devMode));
-                devMode.m_size = sizeof(devMode);
-                if (!EnumDisplaySettingsA(0, i, &devMode))
-                    break;
-                i++;
+                memcpy(&m_devMode, &devMode, sizeof(devMode));
+                ChangeDisplaySettingsA(&devMode, 4);
+                m_bDisplayModeSet = 1;
+                break;
             }
+
+            __builtin_memset(&devMode, 0, sizeof(devMode));
+            devMode.m_size = sizeof(devMode);
+            i++;
         }
 
         if (m_bDisplayModeSet != 0)
@@ -501,8 +500,8 @@ haveWindowStyle:
 
     RECT rect;
     rect.left   = 0;
-    rect.top    = 0;
     rect.right  = static_cast<int>(nWidth);
+    rect.top    = 0;
     rect.bottom = static_cast<int>(nHeight);
     AdjustWindowRect(&rect, nStyle, 0);
 
@@ -533,7 +532,11 @@ haveWindowStyle:
 
         if (g_nAliasingMode != 0)
         {
-            int aAttribs[32];
+            PIXELFORMATDESCRIPTOR pfdArb;
+            int aAttribs[30];
+            struct { float fAttrib; float fValue; } fAttribs;
+            int          iPixelFormat;
+            unsigned int nNumFormats;
             aAttribs[0] = WGL_DRAW_TO_WINDOW_ARB;  aAttribs[1] = 1;
             aAttribs[2] = WGL_ACCELERATION_ARB;  aAttribs[3] = WGL_FULL_ACCELERATION_ARB;
             aAttribs[4] = WGL_COLOR_BITS_ARB;  aAttribs[5] = static_cast<int>(nColorBits);
@@ -544,13 +547,11 @@ haveWindowStyle:
             aAttribs[14] = WGL_SAMPLES_ARB; aAttribs[15] = g_nAliasingMode;
             aAttribs[16] = WGL_STENCIL_BITS_ARB; aAttribs[17] = 8;
             aAttribs[18] = 0;      aAttribs[19] = 0;
-            PIXELFORMATDESCRIPTOR pfdArb;
-            float aFAttribs[2] = { 0.0f, 0.0f };
-            int          iPixelFormat;
-            unsigned int nNumFormats;
+            fAttribs.fAttrib = 0;
+            fAttribs.fValue = 0;
 
             int bArbFailed = 1;
-            if (wglChoosePixelFormatARB(hDC, aAttribs, aFAttribs, 1, &iPixelFormat, &nNumFormats) != 0
+            if (wglChoosePixelFormatARB(hDC, aAttribs, &fAttribs.fAttrib, 1, &iPixelFormat, &nNumFormats) != 0
                 && nNumFormats != 0)
             {
                 bArbFailed = (SetPixelFormat(hDC, iPixelFormat, &pfdArb) == 0);
@@ -722,42 +723,34 @@ static bool s_bVertexProgramsInitialized = false;
 int CAurInternalGL::InitEditor(HWND__*, HWND__* hWnd, unsigned int nWidth, unsigned int nHeight,
                                unsigned char nBitsPerPel, unsigned int nFrequency, int bSetMode)
 {
-    ShowWindow_Win32(hWnd, 0);
-
     PortDevMode devMode;
-
-    unsigned int nStyle;
     HWND__*      hWndInsertAfter;
-    bool         bFullScreen;
+    unsigned int nStyle;
+    RECT rect;
+
+    ShowWindow_Win32(hWnd, 0);
 
     if (bSetMode != 0)
     {
         __builtin_memset(&devMode, 0, sizeof(devMode));
         devMode.m_size = sizeof(devMode);
-
-        if (EnumDisplaySettingsA(0, 0, &devMode))
+        unsigned int nMode = 0;
+        while (EnumDisplaySettingsA(0, nMode, &devMode))
         {
-            unsigned char nBits = nBitsPerPel;
-            int i = 1;
-            for (;;)
+            if (devMode.m_pelsWidth == nWidth && devMode.m_pelsHeight == nHeight
+                && devMode.m_bitsPerPel == nBitsPerPel && devMode.m_displayFrequency == nFrequency)
             {
-                if (devMode.m_pelsWidth == nWidth && devMode.m_pelsHeight == nHeight
-                    && devMode.m_bitsPerPel == nBits && devMode.m_displayFrequency == nFrequency)
-                {
-                    if (ChangeDisplaySettingsA(&devMode, 2) != 0)
-                        return 0;
-                    memcpy(&m_devMode, &devMode, sizeof(devMode));
-                    ChangeDisplaySettingsA(&devMode, 4);
-                    m_bDisplayModeSet = 1;
-                    break;
-                }
-
-                __builtin_memset(&devMode, 0, sizeof(devMode));
-                devMode.m_size = sizeof(devMode);
-                if (!EnumDisplaySettingsA(0, i, &devMode))
-                    break;
-                i++;
+                if (ChangeDisplaySettingsA(&devMode, 2) != 0)
+                    return 0;
+                memcpy(&m_devMode, &devMode, sizeof(devMode));
+                ChangeDisplaySettingsA(&devMode, 4);
+                m_bDisplayModeSet = 1;
+                break;
             }
+
+            __builtin_memset(&devMode, 0, sizeof(devMode));
+            devMode.m_size = sizeof(devMode);
+            ++nMode;
         }
 
         if (m_bDisplayModeSet == 0)
@@ -768,23 +761,20 @@ int CAurInternalGL::InitEditor(HWND__*, HWND__* hWnd, unsigned int nWidth, unsig
 
         nStyle          = static_cast<unsigned int>(kEditorFullScreenStyle);
         hWndInsertAfter = reinterpret_cast<HWND__*>(-1);
-        bFullScreen     = true;
-        goto haveWindowStyle;
+        m_bFullScreen   = true;
     }
-
-    bFullScreen     = false;
-    nStyle          = kEditorWindowedStyle;
-    hWndInsertAfter = reinterpret_cast<HWND__*>(-2);
-
-haveWindowStyle:
-    m_bFullScreen = bFullScreen;
+    else
+    {
+        nStyle          = kEditorWindowedStyle;
+        hWndInsertAfter = reinterpret_cast<HWND__*>(-2);
+        m_bFullScreen   = false;
+    }
 
     void* hDC = GetDC(hWnd);
     if (hDC == 0)
         return 0;
     ReleaseDC(hWnd, hDC);
 
-    RECT rect;
     rect.right  = static_cast<int>(nWidth);
     rect.bottom = static_cast<int>(nHeight);
     rect.left   = 0;
@@ -862,16 +852,15 @@ haveWindowStyle:
 bool CAurInternal::GetValidMode(unsigned int* pWidth, unsigned int* pHeight,
                                 unsigned char* pBitsPerPel, unsigned int* pFrequency, bool bSet)
 {
-    unsigned int i;
-    unsigned int bestFrequency;
-#if KOTOR1
     PortDevMode devMode;
+    PortDevMode best;
+    unsigned int i;
     __builtin_memset(&devMode, 0, sizeof(devMode));
     devMode.m_size = sizeof(devMode);
-    PortDevMode best;
     __builtin_memset(&best, 0, sizeof(best));
     best.m_size = sizeof(best);
 
+#if KOTOR1
     if (!EnumDisplaySettingsA(0, 0, &devMode))
         return false;
 
@@ -879,12 +868,12 @@ bool CAurInternal::GetValidMode(unsigned int* pWidth, unsigned int* pHeight,
     for (i = 1; ; i++)
     {
         if (devMode.m_pelsWidth <= *pWidth && devMode.m_pelsHeight <= *pHeight
-            && *pBitsPerPel >= devMode.m_bitsPerPel && devMode.m_displayFrequency <= *pFrequency
+            && devMode.m_bitsPerPel <= *pBitsPerPel && devMode.m_displayFrequency <= *pFrequency
             && devMode.m_pelsWidth >= best.m_pelsWidth && devMode.m_pelsHeight >= best.m_pelsHeight
             && devMode.m_bitsPerPel >= best.m_bitsPerPel
-            && (devMode.m_bitsPerPel != best.m_bitsPerPel || devMode.m_pelsHeight != best.m_pelsHeight
-                || best.m_pelsWidth != devMode.m_pelsWidth
-                || devMode.m_displayFrequency >= best.m_displayFrequency))
+            && (devMode.m_displayFrequency >= best.m_displayFrequency || devMode.m_pelsWidth != best.m_pelsWidth
+                || devMode.m_pelsHeight != best.m_pelsHeight
+                || devMode.m_bitsPerPel != best.m_bitsPerPel))
         {
             best = devMode;
             bFound = true;
@@ -900,6 +889,32 @@ bool CAurInternal::GetValidMode(unsigned int* pWidth, unsigned int* pHeight,
         return false;
     if (ChangeDisplaySettingsA(&best, 2) != 0)
         return false;
+#else
+    bool bFound = false;
+    for (i = 0; EnumDisplaySettingsA(0, i, &devMode); i++)
+    {
+        if (devMode.m_pelsWidth <= *pWidth && devMode.m_pelsHeight <= *pHeight
+            && devMode.m_bitsPerPel <= *pBitsPerPel
+            && (*pFrequency == 0 || devMode.m_displayFrequency <= *pFrequency)
+            && devMode.m_pelsWidth >= best.m_pelsWidth
+            && devMode.m_pelsHeight >= best.m_pelsHeight
+            && devMode.m_bitsPerPel >= best.m_bitsPerPel
+            && (devMode.m_displayFrequency >= best.m_displayFrequency
+                || devMode.m_pelsWidth != best.m_pelsWidth
+                || devMode.m_pelsHeight != best.m_pelsHeight
+                || devMode.m_bitsPerPel != best.m_bitsPerPel))
+        {
+            best = devMode;
+            bFound = true;
+        }
+
+        __builtin_memset(&devMode, 0, sizeof(devMode));
+        devMode.m_size = sizeof(devMode);
+    }
+
+    if (!bFound)
+        return false;
+#endif
 
     if (bSet)
     {
@@ -912,72 +927,4 @@ bool CAurInternal::GetValidMode(unsigned int* pWidth, unsigned int* pHeight,
 
     return best.m_pelsWidth == *pWidth && best.m_pelsHeight == *pHeight
         && best.m_bitsPerPel == *pBitsPerPel && best.m_displayFrequency == *pFrequency;
-#else
-    PortDevMode devMode;
-    __builtin_memset(&devMode, 0, sizeof(devMode));
-    devMode.m_size = sizeof(devMode);
-
-    if (!EnumDisplaySettingsA(0, 0, &devMode))
-        return false;
-
-    unsigned int bestWidth = 0;
-    unsigned int bestHeight = 0;
-    unsigned int bestBitsPerPel = 0;
-    bestFrequency = 0;
-    bool bFound = false;
-
-    for (i = 1; ; i++)
-    {
-        if (devMode.m_pelsWidth <= *pWidth && devMode.m_pelsHeight <= *pHeight
-            && devMode.m_bitsPerPel <= *pBitsPerPel)
-        {
-            bool bTake = false;
-            if (*pFrequency == 0)
-            {
-                bTake = devMode.m_pelsWidth >= bestWidth && devMode.m_pelsHeight >= bestHeight
-                     && devMode.m_bitsPerPel >= bestBitsPerPel;
-            }
-            else
-            {
-                bTake = devMode.m_bitsPerPel >= bestBitsPerPel
-                     && devMode.m_pelsHeight >= bestHeight
-                     && devMode.m_pelsWidth >= bestWidth
-                     && devMode.m_displayFrequency <= *pFrequency;
-            }
-
-            if (bTake
-                && (devMode.m_displayFrequency >= bestFrequency
-                    || devMode.m_pelsWidth != bestWidth
-                    || devMode.m_pelsHeight != bestHeight
-                    || devMode.m_bitsPerPel != bestBitsPerPel))
-            {
-                bestWidth = devMode.m_pelsWidth;
-                bestHeight = devMode.m_pelsHeight;
-                bestBitsPerPel = devMode.m_bitsPerPel;
-                bestFrequency = devMode.m_displayFrequency;
-                bFound = true;
-            }
-        }
-
-        __builtin_memset(&devMode, 0, sizeof(devMode));
-        devMode.m_size = sizeof(devMode);
-        if (!EnumDisplaySettingsA(0, i, &devMode))
-            break;
-    }
-
-    if (!bFound)
-        return false;
-
-    if (bSet)
-    {
-        *pWidth = bestWidth;
-        *pHeight = bestHeight;
-        *pBitsPerPel = static_cast<unsigned char>(bestBitsPerPel);
-        *pFrequency = bestFrequency;
-        return true;
-    }
-
-    return bestWidth == *pWidth && bestHeight == *pHeight && bestBitsPerPel == *pBitsPerPel
-        && bestFrequency == *pFrequency;
-#endif
 }

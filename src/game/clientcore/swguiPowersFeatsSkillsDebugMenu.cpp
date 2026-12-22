@@ -125,7 +125,7 @@ void CSWGuiPowersFeatsSkillsDebugMenu::CreateSkillsSubMenu()
     int i;
     for (i = 0; i < nCount; i++) {
         CExoString s("Add ");
-        s = s + g_pRules->m_paSkills[i].GetNameText();
+        s = s + g_pRules->m_paSkills[static_cast<unsigned short>(i)].GetNameText();
         CSWGuiButton* pButton = CreateOption(s,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPowersFeatsSkillsDebugMenu::OnSkillPicked),
             pTemplate);
@@ -208,12 +208,16 @@ void CSWGuiPowersFeatsSkillsDebugMenu::OnPowerPicked(CSWGuiControl* pControl)
 void CSWGuiPowersFeatsSkillsDebugMenu::AddPrerequisiteSpells(unsigned int nSpell,
                                                              CSWSCreature* pCreature)
 {
-    int* pnPrereq;
+    int i;
     CSWSpell* pSpell = g_pRules->GetSpell(nSpell);
+#ifdef K2_FIX_ENGINE_BUGS
+    if (!pCreature)
+        return;
+#endif
+    int nClass = pCreature->m_pStats->m_numClasses - 1;
     if (pCreature && pSpell) {
-        unsigned char nClass = pCreature->m_pStats->m_numClasses - 1;
-        for (pnPrereq = pSpell->m_anPrereq1; *pnPrereq != -1; pnPrereq++) {
-            int nPrereq = *pnPrereq;
+        for (i = 0; pSpell->m_anPrereq1[i] != -1; i++) {
+            int nPrereq = pSpell->m_anPrereq1[i];
             if (!pCreature->m_pStats->HasSpell(0, nPrereq, 1))
                 AddPrerequisiteSpells(nPrereq, pCreature);
         }

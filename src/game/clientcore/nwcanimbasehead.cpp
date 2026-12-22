@@ -74,7 +74,6 @@ Gob* CSWCAnimBaseHead::GetModel(unsigned char which)
     return 0;
 }
 
-// EFFECTIVE: the head-less exit gets its own copy of the `return 1` block (tail duplication, 8 B).
 int CSWCAnimBaseHead::LoadModel(CResRef const& cResRef, unsigned char which)
 {
     char szName[17];

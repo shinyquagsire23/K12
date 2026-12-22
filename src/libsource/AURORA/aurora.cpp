@@ -43,7 +43,7 @@ int g_rgbaPauseOverlayColor = 2130706432;
 float g_fGlobalAlpha = 1.0f;
 extern bool g_gameWantsSpeedBlur;
 extern bool g_allowForceSpeedEffect;
-extern unsigned char g_ForceSight;
+extern bool g_ForceSight;
 bool g_bDisableVertexBufferObjects;
 bool g_bVertexBufferObjectsWriteOnly = true;
 extern bool gHasRevComps_Mac;
@@ -151,10 +151,12 @@ uint64_t AurAddDrawableSquare(float* paFloats, uint64_t nHandle, const char* psz
     unsigned int* pDst = static_cast<unsigned int*>(GLRender::LockPool(nPoolId, 0, 0, 1));
     unsigned int* pSrc = reinterpret_cast<unsigned int*>(paFloats);
     for (int i = 0; i < 4; i++) {
-        pDst[i * 4 + 0] = pSrc[i * 3 + 0];
-        pDst[i * 4 + 1] = pSrc[i * 3 + 1];
-        pDst[i * 4 + 2] = pSrc[i * 3 + 2];
-        pDst[i * 4 + 3] = static_cast<unsigned int>(nHandle);
+        unsigned int* d = pDst + i * 4;
+        unsigned int* s = pSrc + i * 3;
+        d[0] = s[0];
+        d[1] = s[1];
+        d[2] = s[2];
+        d[3] = static_cast<unsigned int>(nHandle);
     }
     pDst[16] = pSrc[0];
     pDst[17] = pSrc[1];

@@ -122,7 +122,6 @@ public:
     void PadOutCreatureCount(CEncounterListEntry* pEntry, int& n);
 
     unsigned short m_nScanIndex;           // persistent-object scan cursor
-    unsigned char _pad332[0x334 - 0x332];
     unsigned int  m_nFaction;
     CExoLocString m_localizedName;
     int           m_bActive;

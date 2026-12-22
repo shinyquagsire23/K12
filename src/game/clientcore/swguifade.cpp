@@ -80,15 +80,20 @@ void CSWGuiFade::SetMsg(uint64_t nMsg)
 void CSWGuiFade::SetFade(int nType, float fLength, float fDelay, const Vector& vColor)
 {
     m_vColor = vColor;
+#if KOTOR1  // K1 sizes the fade through SetExtent; K2 writes the extent directly
     CSWGuiExtent extent = m_extent;
     extent.w = m_pGuiManager->m_nScreenWidth;
     extent.h = m_pGuiManager->m_nScreenHeight;
     CSWGuiObject::SetExtent(extent);
+#else
+    m_extent.w = m_pGuiManager->m_nScreenWidth;
+    m_extent.h = m_pGuiManager->m_nScreenHeight;
+#endif
     m_fAlpha = (nType == 0) ? 0.0f : 1.0f;
     m_fadeElapsed = fLength;
-    m_fadeAmount = 0.1f;
     m_fadeDuration = fDelay;
     m_nFadeType = nType;
+    m_fadeAmount = 0.1f;
 
     m_nLastDrawTime = static_cast<int>(g_pAppManager->m_pClientExoApp->m_pInternal->m_pPauseTimer
                            ->GetSnapshotTime() / 1000);
@@ -98,8 +103,10 @@ void CSWGuiFade::Draw(float f)
 {
     unsigned int nNow = static_cast<unsigned int>(g_pAppManager->m_pClientExoApp->m_pInternal->m_pPauseTimer
                                            ->GetSnapshotTime() / 1000);
-    unsigned int nPrev = m_nLastDrawTime;
+    unsigned int nDelta = nNow - m_nLastDrawTime;
     m_nLastDrawTime = nNow;
+    float fDelta = static_cast<float>(nDelta);
+    fDelta /= 1000.0f;
 
     // While the in-game GUI shows its fade override panel, that panel owns the fade and nothing is
     // drawn here, base panel included.
@@ -109,7 +116,6 @@ void CSWGuiFade::Draw(float f)
 
     if (m_fadeAmount > 0.0f)
     {
-        float fDelta = static_cast<float>(nNow - nPrev) / 1000.0f;
         if (fDelta < 5.0f)
             m_fadeAmount += fDelta;
 
@@ -146,9 +152,9 @@ int CSWGuiFade::IsFadeDone() {
 
 CSWGuiControl* CSWGuiFade::HitCheckMouse(int x, int y)
 {
-    if (__builtin_expect(m_fAlpha > 0.001f, 0))
-        return CSWGuiPanel::HitCheckMouse(x, y);
-    return 0;
+    if ((m_fAlpha > 0.001f) == 0)
+        return 0;
+    return CSWGuiPanel::HitCheckMouse(x, y);
 }
 
 #if !KOTOR1  // K2-only slot

@@ -44,12 +44,14 @@ public:
 #endif
 
     int GetCardValue();
-#if !KOTOR1
     int operator!=(CPazaakCard other) {
+#if KOTOR1
+        return m_nCardType != other.m_nCardType || m_bIsNegative != other.m_bIsNegative;
+#else
         return m_nCardType != other.m_nCardType || m_bIsNegative != other.m_bIsNegative ||
                m_nValue != other.m_nValue;
-    }
 #endif
+    }
 
 #if KOTOR1  // K1 has 28 types: +1..+6, -1..-6, +/-1..6 and the main deck 1..10
     static int s_pnPazaakCardValues[28];
@@ -67,10 +69,11 @@ inline int CPazaakCard::GetCardValue()
         return -s_pnPazaakCardValues[m_nCardType];
     return s_pnPazaakCardValues[m_nCardType];
 #else
-    if (static_cast<unsigned>(m_nCardType - PAZAAK_CARD_PLUS_MINUS_1) <= 6 && m_bIsNegative != 0)
+    if (((m_nCardType >= PAZAAK_CARD_PLUS_MINUS_1 && m_nCardType < PAZAAK_CARD_TIEBREAKER) ||
+         m_nCardType == PAZAAK_CARD_TIEBREAKER) && m_bIsNegative != 0)
         return -s_pnPazaakCardValues[m_nCardType];
-    if (m_nCardType == PAZAAK_CARD_FLIP_2_4 || m_nCardType == PAZAAK_CARD_FLIP_3_6)
-        return s_pnPazaakCardValues[m_nCardType];
+    if (m_nCardType == PAZAAK_CARD_DOUBLE)
+        return m_nValue;
     if (m_nCardType == PAZAAK_CARD_PLUS_MINUS_1_2) {
         if (m_nValue == 0)
             m_nValue = 1;
@@ -78,9 +81,9 @@ inline int CPazaakCard::GetCardValue()
             return -m_nValue;
         return m_nValue;
     }
-    if (m_nCardType != PAZAAK_CARD_DOUBLE && m_nValue == 0)
-        return s_pnPazaakCardValues[m_nCardType];
-    return m_nValue;
+    if (m_nCardType != PAZAAK_CARD_FLIP_2_4 && m_nCardType != PAZAAK_CARD_FLIP_3_6 && m_nValue != 0)
+        return m_nValue;
+    return s_pnPazaakCardValues[m_nCardType];
 #endif
 }
 

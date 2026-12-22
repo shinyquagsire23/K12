@@ -46,53 +46,51 @@ CExoSoundSourceInternal::CExoSoundSourceInternal(CExoSoundInternal* pSound)
     : m_vPosition(), m_vOcclusionPosition()
 {
 #if KOTOR1
-    m_b3D = 0;
-    m_bOneShot = 0;
-    m_bLooping = 0;
-    m_p3DVoice = 0;
-    m_p2DVoice = 0;
     m_pListNode = 0;
+    m_b3D = 0;
+    m_bLooping = 0;
     m_pSound = pSound;
     m_pAudioSystem = &pSound->m_audioSystem;
-    m_nSoundLength = 0;
-    m_nOneShotDelay = 0;
-    m_nOneShotDelayTimer = 0;
-    m_nVoiceId = pSound->m_nNextStreamingVoiceId++;
-    m_fFixedVariance = 0.0f;  // K1: the four floats are one 16-byte constant store
-    m_fMaxDistance = 20.0f;
+    m_nVolume = CExoSound::CMAX_VOLUME;
+    m_bOneShot = 0;
+    m_p3DVoice = 0;
+    m_p2DVoice = 0;
     m_fMinDistance = 10.0f;
-    m_bLoaded = 0;
-    m_fPitchVariance = 0.0f;
+    m_fMaxDistance = 20.0f;
     m_nPlaybackPosition = 0;
     m_nListState = 0;
     m_nPriorityGroup = PRIORITY_GROUP_DEFAULT;
+    m_nGroupVolume = pSound->m_paGroups[PRIORITY_GROUP_DEFAULT].m_nVolume;
+    m_fPitchVariance = 0.0f;
+    m_fFixedVariance = 0.0f;
+    m_bLoaded = 0;
+    m_nOneShotDelay = 0;
+    m_nOneShotDelayTimer = 0;
+    m_nSoundLength = 0;
+    m_nVoiceId = pSound->m_nNextStreamingVoiceId++;
 #else
     m_pAudioSystem = &pSound->m_audioSystem;
-    m_nVolume = CExoSound::CMAX_VOLUME;
+    m_pListNode = 0;
     m_b3D = 0;
-    m_bOneShot = 0;
     m_bLooping = 0;
+    m_pSound = pSound;
+    m_nVolume = CExoSound::CMAX_VOLUME;
+    m_bOneShot = 0;
     m_p3DVoice = 0;
     m_p2DVoice = 0;
     m_pReserved1 = 0;
     m_pReserved2 = 0;
-    m_pListNode = 0;
-    m_pSound = pSound;
-    m_fMaxDistance = 20.0f;
     m_fMinDistance = 10.0f;
+    m_fMaxDistance = 20.0f;
     m_nPlaybackPosition = 0;
     m_nListState = 0;
     m_nPriorityGroup = PRIORITY_GROUP_DEFAULT;
-#endif
 
     CPriorityGroup* pGroup = pSound->GetPriorityGroup(PRIORITY_GROUP_DEFAULT);
     if (pGroup)
         m_nGroupVolume = pGroup->m_nVolume;
     else
         m_nGroupVolume = 127;
-#if KOTOR1
-    m_nVolume = CExoSound::CMAX_VOLUME;
-#else
     m_fPitchVariance = 0.0f;
     m_bLoaded = 0;
     m_nOneShotDelayTimer = 0;
@@ -598,8 +596,8 @@ int CExoSoundSourceInternal::GetWithinRangeOfListener()
     if (m_b3D == 0)
         return 1;
 
-    Vector vDelta = m_pSound->m_vListenerPosition - m_vPosition;
-    return magnitude(vDelta) <= m_fMaxDistance;
+    float fDistance = magnitude(m_pSound->m_vListenerPosition - m_vPosition);
+    return fDistance <= m_fMaxDistance;
 }
 
 void CExoSoundSourceInternal::StoreRestartSoundPosition()

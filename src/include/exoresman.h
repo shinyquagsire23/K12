@@ -308,10 +308,13 @@ inline void SetResHelperInfo(CResHelperInfo* pInfo, unsigned short nResType, voi
     char* pBlock = reinterpret_cast<char*>(pInfo);
     // raw-offset: the packed block's first field
     unsigned short* pType = reinterpret_cast<unsigned short*>(pBlock + __builtin_offsetof(CResHelperInfo, m_nResType));
-    if ((reinterpret_cast<uint64_t>(pType) & 1) == 0)
-        *pType = nResType;
-    else
-        K1BionicMemcpy(pType, &nResType, sizeof(unsigned short));
+    {
+        unsigned short n = nResType;
+        if ((reinterpret_cast<uint64_t>(pType) & 1) == 0)
+            *pType = n;
+        else
+            K1BionicMemcpy(pType, &n, sizeof(unsigned short));
+    }
     // raw-offset: the packed block's unaligned pointer field
     CAlignedPtr<void*>(reinterpret_cast<void**>(pBlock + __builtin_offsetof(CResHelperInfo, m_pResHelper)))
         .SetPlain(static_cast<void*>(pResHelper));

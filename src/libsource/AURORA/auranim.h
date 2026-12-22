@@ -60,8 +60,8 @@ public:
     float m_fArcV;                   // vertical arc limit
     float m_fTransTime;
     float m_fMaxDistance;
-    Quaternion* m_pGoalKey;         // the identity, or the composed look-at angle
-    Quaternion* m_pSourceKey;       // the source part's local orientation
+    float* m_pGoalKey;              // the identity, or the composed look-at angle (x, y, z, w)
+    float* m_pSourceKey;            // the source part's local orientation (x, y, z, w)
     char m_bReleaseStarted;
 };
 

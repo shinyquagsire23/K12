@@ -404,6 +404,12 @@ CSWGuiLevelUpPanel::~CSWGuiLevelUpPanel()
 // Page 4 is the accept/summary page and is always live. Abilities open on every fourth level,
 // skills on the pool the level grant seeded, feats on CalcNumberFeats, powers on
 // ComputeNumberKnownSpellsLeft.
+// Pulses the hover border of a level-up step label.
+static inline void PulseHilightBorder(CSWGuiLabelHilight& label)
+{
+    label.m_hilightBorder.m_params.SetPulsingAlpha(1, 0, 1);
+}
+
 CSWGuiLevelUpPanel::CSWGuiLevelUpPanel(CSWGuiManager* pGuiManager, unsigned long long oid)
     : CSWGuiPanel(pGuiManager)
 {
@@ -430,7 +436,7 @@ CSWGuiLevelUpPanel::CSWGuiLevelUpPanel(CSWGuiManager* pGuiManager, unsigned long
     {
         sTmp.Format(const_cast<char*>("LBL_%d"), i + 1);
         InitControl(m_aPages[i], sTmp, 1, 1, 0, 0, 0);
-        m_aPages[i].m_hilightBorder.m_params.SetPulsingAlpha(1, 0, 1);
+        PulseHilightBorder(m_aPages[i]);
 
         sTmp.Format(const_cast<char*>("BTN_STEPNAME%d"), i + 1);
         InitControl(m_aButtons[i], sTmp, 1, 1, 0, 0, 0);
@@ -470,8 +476,8 @@ CSWGuiLevelUpPanel::CSWGuiLevelUpPanel(CSWGuiManager* pGuiManager, unsigned long
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiLevelUpPanel::OnSelectAbilitiesButton));
         m_aButtons[LEVELUP_STEP_ABILITIES].AddEvent(INPUTEVENT_GUI_START, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiLevelUpPanel::OnSelectAbilitiesButton));
-        nCount++;
         m_anState[LEVELUP_STEP_ABILITIES] = 1;
+        nCount++;
         m_aLabels[LEVELUP_STEP_ABILITIES].m_text.m_params.SetText(CExoString(nCount));
     }
 
@@ -485,8 +491,8 @@ CSWGuiLevelUpPanel::CSWGuiLevelUpPanel(CSWGuiManager* pGuiManager, unsigned long
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiLevelUpPanel::OnSelectSkillsButton));
         m_aButtons[LEVELUP_STEP_SKILLS].AddEvent(INPUTEVENT_GUI_START, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiLevelUpPanel::OnSelectSkillsButton));
-        nCount++;
         m_anState[LEVELUP_STEP_SKILLS] = 1;
+        nCount++;
         m_aLabels[LEVELUP_STEP_SKILLS].m_text.m_params.SetText(CExoString(nCount));
     }
     else
@@ -532,8 +538,8 @@ CSWGuiLevelUpPanel::CSWGuiLevelUpPanel(CSWGuiManager* pGuiManager, unsigned long
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiLevelUpPanel::OnSelectFeatsButton));
         m_aButtons[LEVELUP_STEP_FEATS].AddEvent(INPUTEVENT_GUI_START, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiLevelUpPanel::OnSelectFeatsButton));
-        nCount++;
         m_anState[LEVELUP_STEP_FEATS] = 1;
+        nCount++;
         m_aLabels[LEVELUP_STEP_FEATS].m_text.m_params.SetText(CExoString(nCount));
     }
 
@@ -546,8 +552,8 @@ CSWGuiLevelUpPanel::CSWGuiLevelUpPanel(CSWGuiManager* pGuiManager, unsigned long
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiLevelUpPanel::OnSelectPowersButton));
         m_aButtons[LEVELUP_STEP_POWERS].AddEvent(INPUTEVENT_GUI_START, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiLevelUpPanel::OnSelectPowersButton));
-        nCount++;
         m_anState[LEVELUP_STEP_POWERS] = 1;
+        nCount++;
         m_aLabels[LEVELUP_STEP_POWERS].m_text.m_params.SetText(CExoString(nCount));
     }
     else
@@ -570,8 +576,8 @@ CSWGuiLevelUpPanel::CSWGuiLevelUpPanel(CSWGuiManager* pGuiManager, unsigned long
         static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiLevelUpPanel::OnSelectAcceptButton));
     m_aButtons[LEVELUP_STEP_ACCEPT].AddEvent(INPUTEVENT_GUI_START, this,
         static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiLevelUpPanel::OnSelectAcceptButton));
-    nCount++;
     m_anState[LEVELUP_STEP_ACCEPT] = 1;
+    nCount++;
     m_aLabels[LEVELUP_STEP_ACCEPT].m_text.m_params.SetText(CExoString(nCount));
 
     m_btnBack.m_tail.bFocusOnHover = 0;

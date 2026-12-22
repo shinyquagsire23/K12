@@ -66,22 +66,22 @@ CSWRules::~CSWRules()
 }
 
 CSWRules::CSWRules()
-    : m_pBaseItemArray(0)
 {
-    memset(m_aExpTable, 0, sizeof(m_aExpTable));
-    m_paSkills = 0;
-    m_paRaces = 0;
-    m_paClasses = 0;
-    m_nNumSkills = 0;
-    m_nNumRaces = 0;
-    m_nNumClasses = 0;
-    m_nFeats = 0;
-    m_paFeatIndices = 0;
-    m_paMasterFeatIcons = 0;
-    m_paMasterFeatDescriptionStrRefs = 0;
-    m_paMasterFeatNameStrRefs = 0;
-    m_paFeats = 0;
     m_pSpellArray = 0;
+    m_nFeats = 0;
+    m_paFeats = 0;
+    m_paFeatIndices = 0;
+    m_pBaseItemArray = 0;
+    memset(m_aExpTable, 0, sizeof(m_aExpTable));
+    m_nNumClasses = 0;
+    m_paClasses = 0;
+    m_nNumRaces = 0;
+    m_paRaces = 0;
+    m_nNumSkills = 0;
+    m_paSkills = 0;
+    m_paMasterFeatNameStrRefs = 0;
+    m_paMasterFeatDescriptionStrRefs = 0;
+    m_paMasterFeatIcons = 0;
 
     // For the spell ranges, rows 0..4 of ranges.2da fill the first five, row 19 the sixth (the
     // wizard range).
@@ -90,24 +90,26 @@ CSWRules::CSWRules()
 
     int i;
     float fRange;
-    m_fSpellRange[0] = 0.0f;
-    for (i = 0; i != 5; i++, m_fSpellRange[i] = 0.0f)
+    for (i = 0; i < 6; i++)
     {
-        if (pRanges->GetFLOATEntry(i, CExoString("PrimaryRange"), &fRange))
-            m_fSpellRange[i] = fRange;
-
-        m_fMinSpellRange[i] = 0.0f;
-        if (pRanges->GetFLOATEntry(i, CExoString("SecondaryRange"), &fRange))
-            m_fMinSpellRange[i] = fRange;
-    }
-
-    {
-        if (pRanges->GetFLOATEntry(19, CExoString("PrimaryRange"), &fRange))
-            m_fSpellRange[i] = fRange;
-
-        m_fMinSpellRange[i] = 0.0f;
-        if (pRanges->GetFLOATEntry(19, CExoString("SecondaryRange"), &fRange))
-            m_fMinSpellRange[i] = fRange;
+        if (i != 5)
+        {
+            m_fSpellRange[i] = 0.0f;
+            if (pRanges->GetFLOATEntry(i, CExoString("PrimaryRange"), &fRange))
+                m_fSpellRange[i] = fRange;
+            m_fMinSpellRange[i] = 0.0f;
+            if (pRanges->GetFLOATEntry(i, CExoString("SecondaryRange"), &fRange))
+                m_fMinSpellRange[i] = fRange;
+        }
+        else
+        {
+            m_fSpellRange[i] = 0.0f;
+            if (pRanges->GetFLOATEntry(19, CExoString("PrimaryRange"), &fRange))
+                m_fSpellRange[i] = fRange;
+            m_fMinSpellRange[i] = 0.0f;
+            if (pRanges->GetFLOATEntry(19, CExoString("SecondaryRange"), &fRange))
+                m_fMinSpellRange[i] = fRange;
+        }
     }
 
     delete pRanges;
@@ -263,25 +265,16 @@ void CSWRules::LoadDifficultyInfo()
 {
     int nOption;
     int nDifficulty;
+    int nResult;
     C2DA* p2DA = new C2DA(CResRef("DiffSettings"), 0);
     p2DA->Load2DArray();
 
-    // The 2DA is transposed. Columns 1..5 are the difficulty levels and rows 0..5 the options,
-    // hence the [difficulty][option] indexing.
-    for (nDifficulty = 0; nDifficulty < 5; nDifficulty++) {
+    // The 2DA is transposed. Columns 1..5 are the difficulty levels and rows 0..5 the options.
+    // Only the low byte of each value is kept, read straight out of the int.
+    for (nDifficulty = 1; nDifficulty <= 5; nDifficulty++) {
         for (nOption = 0; nOption < 6; nOption++) {
-            // sic: a one-byte local handed to an int out-parameter, so GetINTEntry writes three
-            // bytes past its end.
-#ifdef K2_FIX_ENGINE_BUGS
-            // Engine bug (stack overwrite): give the `int*` write its four bytes. On a host -O0
-            // build the three stray bytes land on the loop counters and the loop never ends.
-            unsigned int nValueSlot;
-            unsigned char& nValue = *reinterpret_cast<unsigned char*>(&nValueSlot);
-#else
-            unsigned char nValue;
-#endif
-            m_difficultyOptions[nDifficulty][nOption] =
-                p2DA->GetINTEntry(nOption, nDifficulty + 1, reinterpret_cast<int*>(&nValue)) ? nValue : 0;
+            m_difficultyOptions[nDifficulty - 1][nOption] =
+                p2DA->GetINTEntry(nOption, nDifficulty, &nResult) ? *reinterpret_cast<unsigned char*>(&nResult) : 0;
         }
     }
 
@@ -353,6 +346,24 @@ void CSWRules::LoadSkillInfo()
 
 // Loads racialtypes.2da into m_paRaces. The "FeatsTable" column names a second 2DA, read by the
 // row's own CSWRace::LoadFeatsTable.
+static inline void RaceSetNameStrRef(CSWRace* r, int v) { r->m_nNameStrRef = v; }
+static inline void RaceSetConverNameStrRef(CSWRace* r, int v) { r->m_nConverNameStrRef = v; }
+static inline void RaceSetConverNameLowerStrRef(CSWRace* r, int v) { r->m_nConverNameLowerStrRef = v; }
+static inline void RaceSetNamePluralStrRef(CSWRace* r, int v) { r->m_nNamePluralStrRef = v; }
+static inline void RaceSetDescriptionStrRef(CSWRace* r, int v) { r->m_nDescriptionStrRef = v; }
+static inline void RaceSetBiographyStrRef(CSWRace* r, int v) { r->m_nDefaultBiographyStrRef = v; }
+static inline void RaceSetFavoredClass(CSWRace* r, unsigned char v) { r->m_nFavoredClass = v; }
+static inline void RaceSetPlayerRace(CSWRace* r, int v) { r->m_bPlayerRace = v; }
+static inline void RaceSetStrengthAdjust(CSWRace* r, signed char v) { r->m_anAbilityAdjust[0] = v; }
+static inline void RaceSetDexterityAdjust(CSWRace* r, signed char v) { r->m_anAbilityAdjust[1] = v; }
+static inline void RaceSetIntelligenceAdjust(CSWRace* r, signed char v) { r->m_anAbilityAdjust[2] = v; }
+static inline void RaceSetCharismaAdjust(CSWRace* r, signed char v) { r->m_anAbilityAdjust[3] = v; }
+static inline void RaceSetWisdomAdjust(CSWRace* r, signed char v) { r->m_anAbilityAdjust[4] = v; }
+static inline void RaceSetConstitutionAdjust(CSWRace* r, signed char v) { r->m_anAbilityAdjust[5] = v; }
+static inline void RaceSetEnduranceAdjust(CSWRace* r, unsigned char v) { r->m_nEndurance = v; }
+static inline void RaceSetAge(CSWRace* r, int v) { r->m_nAge = v; }
+static inline void RaceSetAppearance(CSWRace* r, unsigned short v) { r->m_nAppearance = v; }
+
 void CSWRules::LoadRaceInfo()
 {
     int i;
@@ -368,43 +379,42 @@ void CSWRules::LoadRaceInfo()
         CExoString sValue;
 
         p2DA->GetINTEntry(i, CExoString("Name"), &nValue);
-        CSWRace* pRace = &m_paRaces[i];
-        pRace->m_nNameStrRef = nValue;
+        RaceSetNameStrRef(&m_paRaces[i], nValue);
         p2DA->GetINTEntry(i, CExoString("ConverName"), &nValue);
-        m_paRaces[i].m_nConverNameStrRef = nValue;
+        RaceSetConverNameStrRef(&m_paRaces[i], nValue);
         p2DA->GetINTEntry(i, CExoString("ConverNameLower"), &nValue);
-        m_paRaces[i].m_nConverNameLowerStrRef = nValue;
+        RaceSetConverNameLowerStrRef(&m_paRaces[i], nValue);
         p2DA->GetINTEntry(i, CExoString("NamePlural"), &nValue);
-        m_paRaces[i].m_nNamePluralStrRef = nValue;
+        RaceSetNamePluralStrRef(&m_paRaces[i], nValue);
         p2DA->GetINTEntry(i, CExoString("Description"), &nValue);
-        m_paRaces[i].m_nDescriptionStrRef = nValue;
+        RaceSetDescriptionStrRef(&m_paRaces[i], nValue);
         if (p2DA->GetINTEntry(i, CExoString("Biography"), &nValue))
-            m_paRaces[i].m_nDefaultBiographyStrRef = nValue;
+            RaceSetBiographyStrRef(&m_paRaces[i], nValue);
 
         if (p2DA->GetINTEntry(i, CExoString("Favored"), &nByte))
-            m_paRaces[i].m_nFavoredClass = static_cast<unsigned char>(nByte);
+            RaceSetFavoredClass(&m_paRaces[i], static_cast<unsigned char>(nByte));
         if (p2DA->GetINTEntry(i, CExoString("PlayerRace"), &nByte))
-            m_paRaces[i].m_bPlayerRace = (nByte != 0);
+            RaceSetPlayerRace(&m_paRaces[i], nByte != 0);
 
         p2DA->GetINTEntry(i, CExoString("STRAdjust"), &nByte);
-        m_paRaces[i].m_anAbilityAdjust[0] = static_cast<signed char>(nByte);
+        RaceSetStrengthAdjust(&m_paRaces[i], static_cast<signed char>(nByte));
         p2DA->GetINTEntry(i, CExoString("DEXAdjust"), &nByte);
-        m_paRaces[i].m_anAbilityAdjust[1] = static_cast<signed char>(nByte);
+        RaceSetDexterityAdjust(&m_paRaces[i], static_cast<signed char>(nByte));
         p2DA->GetINTEntry(i, CExoString("INTAdjust"), &nByte);
-        m_paRaces[i].m_anAbilityAdjust[2] = static_cast<signed char>(nByte);
+        RaceSetIntelligenceAdjust(&m_paRaces[i], static_cast<signed char>(nByte));
         p2DA->GetINTEntry(i, CExoString("CHAAdjust"), &nByte);
-        m_paRaces[i].m_anAbilityAdjust[3] = static_cast<signed char>(nByte);
+        RaceSetCharismaAdjust(&m_paRaces[i], static_cast<signed char>(nByte));
         p2DA->GetINTEntry(i, CExoString("WISAdjust"), &nByte);
-        m_paRaces[i].m_anAbilityAdjust[4] = static_cast<signed char>(nByte);
+        RaceSetWisdomAdjust(&m_paRaces[i], static_cast<signed char>(nByte));
         p2DA->GetINTEntry(i, CExoString("CONAdjust"), &nByte);
-        m_paRaces[i].m_anAbilityAdjust[5] = static_cast<signed char>(nByte);
+        RaceSetConstitutionAdjust(&m_paRaces[i], static_cast<signed char>(nByte));
         p2DA->GetINTEntry(i, CExoString("Endurance"), &nByte);
-        m_paRaces[i].m_nEndurance = static_cast<unsigned char>(nByte);
+        RaceSetEnduranceAdjust(&m_paRaces[i], static_cast<unsigned char>(nByte));
 
         p2DA->GetINTEntry(i, CExoString("Age"), &nByte);
-        m_paRaces[i].m_nAge = nByte;
+        RaceSetAge(&m_paRaces[i], nByte);
         p2DA->GetINTEntry(i, CExoString("Appearance"), &nByte);
-        m_paRaces[i].m_nAppearance = static_cast<unsigned short>(nByte);
+        RaceSetAppearance(&m_paRaces[i], static_cast<unsigned short>(nByte));
 
         if (p2DA->GetCExoStringEntry(i, CExoString("FeatsTable"), &sValue))
             m_paRaces[i].LoadFeatsTable(sValue);
@@ -536,9 +546,6 @@ void CSWRules::LoadClassInfo()
 //
 // A row is accepted when its first column reads back; a rejected row keeps whatever
 // CSWFeat::CSWFeat seeded, with only its present bit cleared.
-// EFFECTIVE: length-exact, landing pads exact; register tie-breaks in the prereq-flag bitfield stores.
-// EFFECTIVE (K1): armv7's row IV sits 0x1a further into CSWFeat (every store's displacement shifts) and the
-// stores interleave the column reads in another order; arm64 swaps the flag bits' registers.
 void CSWRules::LoadFeatInfo()
 {
     int j;
@@ -659,11 +666,10 @@ void CSWRules::LoadFeatInfo()
     C2DA* pMasterFeats = new C2DA(CResRef("MasterFeats"), 0);
     pMasterFeats->Load2DArray();
 
-    char nMasterFeatCount = static_cast<char>(pMasterFeats->m_nRows);
-    m_nNumMasterFeats = nMasterFeatCount;
-    m_paMasterFeatNameStrRefs = new int[nMasterFeatCount];
-    m_paMasterFeatDescriptionStrRefs = new int[nMasterFeatCount];
-    m_paMasterFeatIcons = new CResRef[nMasterFeatCount];
+    m_nNumMasterFeats = static_cast<char>(pMasterFeats->m_nRows);
+    m_paMasterFeatNameStrRefs = new int[m_nNumMasterFeats];
+    m_paMasterFeatDescriptionStrRefs = new int[m_nNumMasterFeats];
+    m_paMasterFeatIcons = new CResRef[m_nNumMasterFeats];
 
     CExoString sIcon;
     for (i = 0; i < m_nNumMasterFeats; i++) {
@@ -866,6 +872,12 @@ int CCombatInformation::SaveData(CResGFF* pGFF, CResStruct* pStruct)
     return 1;
 }
 
+// The node lists grow through this call, one inline level above CExoArrayList::Add.
+static inline void AddCombatInformationNode(CExoArrayList<CCombatInformationNode*>& list, CCombatInformationNode* pNode)
+{
+    list.Add(pNode);
+}
+
 // Reads the CombatInfo struct written by SaveData: the same labels in the same order, then the two
 // node lists. Returns 0 when the sub-struct is absent.
 //
@@ -916,7 +928,7 @@ int CCombatInformation::LoadData(CResGFF* pGFF, CResStruct* pStruct)
             pNode->m_nFlag = pGFF->ReadFieldBYTE(&st, const_cast<char*>("VersusGoodEvil"), bSuccess, 0);
             pNode->m_nClassReq = pGFF->ReadFieldBYTE(&st, const_cast<char*>("VersusRace"), bSuccess,
                                                      g_pRules->m_nNumRaces);
-            m_attackBonusMods.Add(pNode);
+            AddCombatInformationNode(m_attackBonusMods, pNode);
         }
     }
 
@@ -932,7 +944,7 @@ int CCombatInformation::LoadData(CResGFF* pGFF, CResStruct* pStruct)
             pNode->m_nFlag = pGFF->ReadFieldBYTE(&st, const_cast<char*>("VersusGoodEvil"), bSuccess, 0);
             pNode->m_nClassReq = pGFF->ReadFieldBYTE(&st, const_cast<char*>("VersusRace"), bSuccess,
                                                      g_pRules->m_nNumRaces);
-            m_damageBonusMods.Add(pNode);
+            AddCombatInformationNode(m_damageBonusMods, pNode);
         }
     }
     return 1;

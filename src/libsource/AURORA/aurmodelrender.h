@@ -28,10 +28,10 @@ public:
     PartLight*   m_pLight;
     Vector m_vBBoxMin;
     Vector m_vBBoxMax;
-    int  m_nVertexPool = -1;
-    int  m_nVertexCount = 0;
-    int  m_nIndexPool = -1;
-    int  m_nQuadCount = 0;
+    int  m_nVertexPool;
+    int  m_nVertexCount;
+    int  m_nIndexPool;
+    int  m_nQuadCount;
     int   m_nProjectionId;
 };
 

@@ -64,7 +64,7 @@ void CSWSAreaMap::Initialize(int nMode, int nResX, unsigned int nNorthAxis, floa
         return;
 
     m_nSize = ((m_nResX + 1) * (m_nResY + 1)) / 32 + 1;
-    m_pData = new unsigned int[m_nSize];
+    m_pData = new uint32_l_t[m_nSize];
     memset(m_pData, 0, m_nSize * sizeof(unsigned int));
 
     float fX1 = fW1X;
@@ -176,19 +176,20 @@ int CSWSAreaMap::GetMapPixelFromWorldCoord(Vector vWorld, int& nMapX, int& nMapY
     float fY  = (m_nNorthAxis == 2) ? -fX2 : fY2;
     float fX  = (m_nNorthAxis == 2) ? fY2 : fX2;
 
+
     nMapX = static_cast<int>((fX - m_fOffsetX) / m_fScaleX + 0.5f);
     nMapY = static_cast<int>((fY - m_fOffsetY) / m_fScaleY + 0.5f);
 #if KOTOR1
-    if (static_cast<unsigned int>(nMapX) > 440 || static_cast<unsigned int>(nMapY) >= 257)
+    if (nMapX >= 0 && nMapX <= 440 && nMapY >= 0 && nMapY <= 256)
 #else
-    if (static_cast<unsigned int>(nMapX) > 708 || static_cast<unsigned int>(nMapY) >= 355)
+    if (nMapX >= 0 && nMapX <= 708 && nMapY >= 0 && nMapY <= 354)
 #endif
     {
-        nMapX = -1;
-        nMapY = -1;
-        return false;
+        return 1;
     }
-    return true;
+    nMapX = -1;
+    nMapY = -1;
+    return 0;
 }
 
 // One bit per map cell inside a dword, the dword index being
@@ -282,12 +283,8 @@ void CSWSAreaMap::SetPartyMemberWorldLocation(int index, Vector vPos)
 
 void CSWSAreaMap::SetPartyMemberWorldOrientation(int index, Vector vDir)
 {
-    if (index > 2)
-        return;
-    if (!m_nSize)
-        return;
-
-    m_afPartyOrientation[index] = GetMapRotateCCWFromWorldOrientation(vDir);
+    if (m_nSize > 0 && index < 3)
+        m_afPartyOrientation[index] = GetMapRotateCCWFromWorldOrientation(vDir);
 }
 
 int CSWSAreaMap::GetPartyMemberMapLocation(int nSlot, int& nMapX, int& nMapY)

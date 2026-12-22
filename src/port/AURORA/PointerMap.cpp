@@ -21,6 +21,15 @@ static int s_nAABBCount;
 
 PointerMap PointerMap::s_pointerMap;
 
+// Widens one List<> of the 32-bit image: the element pointer, the count and the capacity.
+template <class T>
+inline void ConvertList(List<T>& list, int pData, const int& nCount, const int& nCapacity)
+{
+    list.m_pData = reinterpret_cast<T*>(static_cast<int64_t>(pData));
+    list.m_count = nCount;
+    list.m_capacity = nCapacity;
+}
+
 // The 32-bit image's base-tree converter, which the Model and Animation converters start from.
 inline MaxTree::MaxTree(const MaxTree32& p)
 {
@@ -29,12 +38,8 @@ inline MaxTree::MaxTree(const MaxTree32& p)
     __strcpy_chk(m_szName, p.m_szName, 32);
     m_pMdlNode = reinterpret_cast<MdlNode*>(static_cast<int64_t>(p.m_pMdlNode));
     m_nNodeCount = p.m_nNodeCount;
-    m_freeList.m_pData = reinterpret_cast<MdlNode**>(static_cast<int64_t>(p.m_pFreeList));
-    __builtin_memcpy(&m_freeList.m_count, &p.m_nFreeListCount, sizeof(int));
-    __builtin_memcpy(&m_freeList.m_capacity, &p.m_nFreeListCap, sizeof(int));
-    m_freeTokens.m_pData = reinterpret_cast<uint32_l_t*>(static_cast<int64_t>(p.m_pFreeTokens));
-    __builtin_memcpy(&m_freeTokens.m_count, &p.m_nFreeTokenCount, sizeof(int));
-    __builtin_memcpy(&m_freeTokens.m_capacity, &p.m_nFreeTokenCap, sizeof(int));
+    ConvertList(m_freeList, p.m_pFreeList, p.m_nFreeListCount, p.m_nFreeListCap);
+    ConvertList(m_freeTokens, p.m_pFreeTokens, p.m_nFreeTokenCount, p.m_nFreeTokenCap);
     m_pMdlResource = reinterpret_cast<void*>(static_cast<int64_t>(p.m_pMdlResource));
     m_cType = p.m_cType;
 }
@@ -162,9 +167,7 @@ Model::Model(Model32& p) : MaxTree(p)
     m_bReserved1 = p.m_bReserved1;
     m_cAffectedByFog = p.m_cAffectedByFog;
     m_nRefCount = p.m_nRefCount;
-    m_animations.m_pData = reinterpret_cast<Animation**>(static_cast<int64_t>(p.m_pAnimations));
-    __builtin_memcpy(&m_animations.m_count, &p.m_nAnimationCount, sizeof(int));
-    __builtin_memcpy(&m_animations.m_capacity, &p.m_nAnimationCap, sizeof(int));
+    ConvertList(m_animations, p.m_pAnimations, p.m_nAnimationCount, p.m_nAnimationCap);
     m_pSuperModel = 0;
     m_vBoundsMin = p.m_vBoundsMin;
     m_vBoundsMax = p.m_vBoundsMax;
@@ -175,9 +178,7 @@ Model::Model(Model32& p) : MaxTree(p)
     m_nPool = p.m_nPool;
     m_nPoolSize = p.m_nPoolSize;
     m_pMdxResource = 0;
-    m_listStrings.m_pData = reinterpret_cast<char**>(static_cast<int64_t>(p.m_pStrings));
-    __builtin_memcpy(&m_listStrings.m_count, &p.m_nStringCount, sizeof(int));
-    __builtin_memcpy(&m_listStrings.m_capacity, &p.m_nStringCap, sizeof(int));
+    ConvertList(m_listStrings, p.m_pStrings, p.m_nStringCount, p.m_nStringCap);
 }
 
 // The 32-bit image's Animation converter. The animation's root name is a fixed 32-byte array in the
@@ -187,10 +188,8 @@ Animation::Animation(Animation32& p) : MaxTree(p)
 {
     m_fLength = p.m_fLength;
     m_fTransTime = p.m_fTransTime;
-    __builtin_memcpy(m_szAnimRoot, p.m_szAnimRoot, sizeof(p.m_szAnimRoot));
-    m_events.m_pData = reinterpret_cast<AurKey<char[32]>*>(static_cast<int64_t>(p.m_pEvents));
-    __builtin_memcpy(&m_events.m_count, &p.m_nEventCount, sizeof(int));
-    __builtin_memcpy(&m_events.m_capacity, &p.m_nEventCap, sizeof(int));
+    memcpy(m_szAnimRoot, p.m_szAnimRoot, sizeof(p.m_szAnimRoot));
+    ConvertList(m_events, p.m_pEvents, p.m_nEventCount, p.m_nEventCap);
     m_pModel = reinterpret_cast<Model*>(static_cast<int64_t>(p.m_pModel));
 }
 
@@ -198,7 +197,7 @@ Animation::Animation(Animation32& p) : MaxTree(p)
 // MdlNode.cpp); only the reference's own fields are copied here.
 MdlNodeReference::MdlNodeReference(MdlNodeReference32& p) : MdlNode(p)
 {
-    __builtin_memcpy(m_szRefModel, p.m_szRefModel, sizeof(p.m_szRefModel));
+    memcpy(m_szRefModel, p.m_szRefModel, sizeof(p.m_szRefModel));
     m_bReattachable = p.m_bReattachable;
 }
 
@@ -206,21 +205,11 @@ MdlNodeReference::MdlNodeReference(MdlNodeReference32& p) : MdlNode(p)
 MdlNodeLight::MdlNodeLight(MdlNodeLight32& p) : MdlNode(p)
 {
     m_fFlareRange = p.m_fFlareRange;
-    m_lFlareTextures.m_pData = reinterpret_cast<SafePointer<CAurTexture>*>(static_cast<int64_t>(p.m_pFlareTextures));
-    __builtin_memcpy(&m_lFlareTextures.m_count, &p.m_nFlareTextureCount, sizeof(int));
-    __builtin_memcpy(&m_lFlareTextures.m_capacity, &p.m_nFlareTextureCap, sizeof(int));
-    m_lFlareSizes.m_pData = reinterpret_cast<float*>(static_cast<int64_t>(p.m_pFlareSizes));
-    __builtin_memcpy(&m_lFlareSizes.m_count, &p.m_nFlareSizeCount, sizeof(int));
-    __builtin_memcpy(&m_lFlareSizes.m_capacity, &p.m_nFlareSizeCap, sizeof(int));
-    m_lFlarePositions.m_pData = reinterpret_cast<float*>(static_cast<int64_t>(p.m_pFlarePositions));
-    __builtin_memcpy(&m_lFlarePositions.m_count, &p.m_nFlarePositionCount, sizeof(int));
-    __builtin_memcpy(&m_lFlarePositions.m_capacity, &p.m_nFlarePositionCap, sizeof(int));
-    m_lFlareColourShifts.m_pData = reinterpret_cast<Vector*>(static_cast<int64_t>(p.m_pFlareColourShifts));
-    __builtin_memcpy(&m_lFlareColourShifts.m_count, &p.m_nColourShiftCount, sizeof(int));
-    __builtin_memcpy(&m_lFlareColourShifts.m_capacity, &p.m_nColourShiftCap, sizeof(int));
-    m_lFlareNames.m_pData = reinterpret_cast<char**>(static_cast<int64_t>(p.m_pFlareNames));
-    __builtin_memcpy(&m_lFlareNames.m_count, &p.m_nFlareNameCount, sizeof(int));
-    m_lFlareNames.m_capacity = p.m_nFlareNameCap;
+    ConvertList(m_lFlareTextures, p.m_pFlareTextures, p.m_nFlareTextureCount, p.m_nFlareTextureCap);
+    ConvertList(m_lFlareSizes, p.m_pFlareSizes, p.m_nFlareSizeCount, p.m_nFlareSizeCap);
+    ConvertList(m_lFlarePositions, p.m_pFlarePositions, p.m_nFlarePositionCount, p.m_nFlarePositionCap);
+    ConvertList(m_lFlareColourShifts, p.m_pFlareColourShifts, p.m_nColourShiftCount, p.m_nColourShiftCap);
+    ConvertList(m_lFlareNames, p.m_pFlareNames, p.m_nFlareNameCount, p.m_nFlareNameCap);
     m_nPriority = p.m_nPriority;
     m_bAmbientOnly = p.m_bAmbientOnly;
     m_bIsDynamic = p.m_bIsDynamic;
@@ -235,9 +224,7 @@ MdlNodeTriMesh::MdlNodeTriMesh(MdlNodeTriMesh32& p) : MdlNode(p)
 {
     m_pfnGenVertices = reinterpret_cast<void (*)(void*)>(static_cast<int64_t>(p.m_pfnGenVertices));
     m_pfnRemoveTemporaryArrays = reinterpret_cast<void (*)(void*)>(static_cast<int64_t>(p.m_pfnRemoveTemporaryArrays));
-    m_faces.m_pData = reinterpret_cast<MaxFace*>(static_cast<int64_t>(p.m_pFaces));
-    __builtin_memcpy(&m_faces.m_count, &p.m_nFaceCount, sizeof(int));
-    __builtin_memcpy(&m_faces.m_capacity, &p.m_nFaceCap, sizeof(int));
+    ConvertList(m_faces, p.m_pFaces, p.m_nFaceCount, p.m_nFaceCap);
     m_vMin = p.m_vMin;
     m_vMax = p.m_vMax;
     m_fRadius = p.m_fRadius;
@@ -251,31 +238,18 @@ MdlNodeTriMesh::MdlNodeTriMesh(MdlNodeTriMesh32& p) : MdlNode(p)
     if (_stricmp(m_szTexture, "MAL_Rk01AA") == 0)
         strcpy(m_szTexture, "MAL_Rk01");
 #endif
-    m_lVertexIndices.m_pData = reinterpret_cast<unsigned int**>(static_cast<int64_t>(p.m_pVertexIndices));
-    __builtin_memcpy(&m_lVertexIndices.m_count, &p.m_nVertexIndexCount, sizeof(int));
-    __builtin_memcpy(&m_lVertexIndices.m_capacity, &p.m_nVertexIndexCap, sizeof(int));
-    m_lLeftOverFaces.m_pData = reinterpret_cast<unsigned int*>(static_cast<int64_t>(p.m_pLeftOverFaces));
-    __builtin_memcpy(&m_lLeftOverFaces.m_count, &p.m_nLeftOverFaceCount, sizeof(int));
-    __builtin_memcpy(&m_lLeftOverFaces.m_capacity, &p.m_nLeftOverFaceCap, sizeof(int));
-    m_lVertexIndicesCount.m_pData = reinterpret_cast<int*>(static_cast<int64_t>(p.m_pBoneVertexCounts));
-    __builtin_memcpy(&m_lVertexIndicesCount.m_count, &p.m_nBoneVertexCount, sizeof(int));
-    __builtin_memcpy(&m_lVertexIndicesCount.m_capacity, &p.m_nBoneVertexCap, sizeof(int));
-    m_lIndexPoolOffsets.m_pData = reinterpret_cast<uint32_l_t*>(static_cast<int64_t>(p.m_pIndexPoolOffsets));
-    __builtin_memcpy(&m_lIndexPoolOffsets.m_count, &p.m_nIndexPoolOffsetCount, sizeof(int));
-    __builtin_memcpy(&m_lIndexPoolOffsets.m_capacity, &p.m_nIndexPoolOffsetCap, sizeof(int));
-    m_lIndexPools.m_pData = reinterpret_cast<uint32_l_t*>(static_cast<int64_t>(p.m_pBonePools));
-    __builtin_memcpy(&m_lIndexPools.m_count, &p.m_nBonePoolCount, sizeof(int));
-    m_lIndexPools.m_capacity = p.m_nBonePoolCap;
+    ConvertList(m_lVertexIndices, p.m_pVertexIndices, p.m_nVertexIndexCount, p.m_nVertexIndexCap);
+    ConvertList(m_lLeftOverFaces, p.m_pLeftOverFaces, p.m_nLeftOverFaceCount, p.m_nLeftOverFaceCap);
+    ConvertList(m_lVertexIndicesCount, p.m_pBoneVertexCounts, p.m_nBoneVertexCount, p.m_nBoneVertexCap);
+    ConvertList(m_lIndexPoolOffsets, p.m_pIndexPoolOffsets, p.m_nIndexPoolOffsetCount, p.m_nIndexPoolOffsetCap);
+    ConvertList(m_lIndexPools, p.m_pBonePools, p.m_nBonePoolCount, p.m_nBonePoolCap);
     m_nLeftOverPoolOffset = p.m_nLeftOverPoolOffset;
     m_nLeftOverPool = static_cast<unsigned int>(p.m_nLeftOverPool);
     m_nLeftOverIndexCount = p.m_nLeftOverIndexCount;
     m_nPrimitiveType = p.m_nPrimitiveType;
     m_pPostProcess = reinterpret_cast<MdlNodeTriMesh_PostProcess*>(static_cast<int64_t>(p.m_pPostProcess));
-    __builtin_memcpy(&m_nAnimateUV, &p.m_nAnimateUV, sizeof(int));
-    m_fUVDirectionX = p.m_fUVDirectionX;
-    m_fUVDirectionY = p.m_fUVDirectionY;
-    m_fUVJitter = p.m_fUVJitter;
-    m_fUVJitterSpeed = p.m_fUVJitterSpeed;
+    m_nAnimateUV = p.m_nAnimateUV;
+    __builtin_memcpy(&m_fUVDirectionX, &p.m_fUVDirectionX, 4 * sizeof(float));
     m_nVertexStride = p.m_nVertexStride;
     m_uVertexFlags = p.m_uVertexFlags;
     m_nVertexOfs = p.m_nVertexOfs;
@@ -313,23 +287,15 @@ MdlNodeTriMesh::MdlNodeTriMesh(MdlNodeTriMesh32& p) : MdlNode(p)
 // skin's own fields are copied here.
 MdlNodeSkin::MdlNodeSkin(MdlNodeSkin32& p) : MdlNodeTriMesh(p)
 {
-    m_lWeights.m_pData = reinterpret_cast<SkinVertexWeight*>(static_cast<int64_t>(p.m_pWeights));
-    __builtin_memcpy(&m_lWeights.m_count, &p.m_nSkinCount, sizeof(int));
-    m_lWeights.m_capacity = p.m_nSkinCap;
+    ConvertList(m_lWeights, p.m_pWeights, p.m_nSkinCount, p.m_nSkinCap);
     m_nBoneWeightsOfs = p.m_nBoneWeightsOfs;
     m_nBoneIndicesOfs = p.m_nBoneIndicesOfs;
     m_paBoneMap = reinterpret_cast<float*>(static_cast<int64_t>(p.m_paBoneMap));
     m_nBoneCount = p.m_nBoneCount;
-    m_lQBoneRefInv.m_pData = reinterpret_cast<Quaternion*>(static_cast<int64_t>(p.m_pQBoneRefInv));
-    __builtin_memcpy(&m_lQBoneRefInv.m_count, &p.m_nBoneQuatCount, sizeof(int));
-    __builtin_memcpy(&m_lQBoneRefInv.m_capacity, &p.m_nBoneQuatCap, sizeof(int));
-    m_lTBoneRefInv.m_pData = reinterpret_cast<Vector*>(static_cast<int64_t>(p.m_pTBoneRefInv));
-    __builtin_memcpy(&m_lTBoneRefInv.m_count, &p.m_nBonePosCount, sizeof(int));
-    __builtin_memcpy(&m_lTBoneRefInv.m_capacity, &p.m_nBonePosCap, sizeof(int));
-    m_lBoneConstantIndices.m_pData = reinterpret_cast<int*>(static_cast<int64_t>(p.m_pBoneConstantIndices));
-    __builtin_memcpy(&m_lBoneConstantIndices.m_count, &p.m_nBoneSegCount, sizeof(int));
-    __builtin_memcpy(&m_lBoneConstantIndices.m_capacity, &p.m_nBoneSegCap, sizeof(int));
-    __builtin_memcpy(&m_aBoneNodeIndices, p.m_aBoneNodeIndices, sizeof(p.m_aBoneNodeIndices));
+    ConvertList(m_lQBoneRefInv, p.m_pQBoneRefInv, p.m_nBoneQuatCount, p.m_nBoneQuatCap);
+    ConvertList(m_lTBoneRefInv, p.m_pTBoneRefInv, p.m_nBonePosCount, p.m_nBonePosCap);
+    ConvertList(m_lBoneConstantIndices, p.m_pBoneConstantIndices, p.m_nBoneSegCount, p.m_nBoneSegCap);
+    memcpy(&m_aBoneNodeIndices, p.m_aBoneNodeIndices, sizeof(p.m_aBoneNodeIndices));
 }
 
 // Converts the 32-bit model format's dangly mesh into this build's. Only CreateMdlNode's 32-bit arm
@@ -337,7 +303,6 @@ MdlNodeSkin::MdlNodeSkin(MdlNodeSkin32& p) : MdlNodeTriMesh(p)
 MdlNodeDanglyMesh::MdlNodeDanglyMesh(MdlNodeDanglyMesh32& p) : MdlNodeTriMesh(p)
 {
     m_lConstraints.m_pData = reinterpret_cast<float*>(static_cast<int64_t>(p.m_pConstraints));
-    // Copied rather than assigned, so the count is a store of its own.
     __builtin_memcpy(&m_lConstraints.m_count, &p.m_nConstraintCount, sizeof(int));
     m_lConstraints.m_capacity = p.m_nConstraintCap;
     m_fDisplacement = p.m_fDisplacement;
@@ -365,7 +330,7 @@ MdlNodeLightsaber::MdlNodeLightsaber(MdlNodeLightsaber32& p) : MdlNodeTriMesh(p)
 // window as one contiguous block.
 MdlNodeEmitter::MdlNodeEmitter(MdlNodeEmitter32& p) : MdlNode(p)
 {
-    __builtin_memcpy(&m_fDeadSpace, p.m_abEmitterParams, sizeof(p.m_abEmitterParams));
+    memcpy(&m_fDeadSpace, p.m_abEmitterParams, sizeof(p.m_abEmitterParams));
 }
 
 AABB* PointerMap::CreateAABB(AABB32* p)

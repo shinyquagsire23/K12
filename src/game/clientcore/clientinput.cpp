@@ -65,12 +65,6 @@ enum { HITMATERIAL_TRIGGER = 0x40000000 };
 // A model's sub-object id for the whole body.
 enum { MODEL_PART_BODY = 0xff };
 
-// The input-capture record tags PlayBackInputEvents reads a line for, as bits from 'C'.
-enum : unsigned int {
-    kPlaybackRecordTags = (1u << ('C' - 'C')) | (1u << ('I' - 'C')) | (1u << ('K' - 'C')) |
-                          (1u << ('Z' - 'C')),
-};
-
 // DriveControl's move bits. The low two are the move: walk forward, walk back, or both to run.
 enum {
     DRIVE_WALK = 0x1,
@@ -99,7 +93,8 @@ enum {
 
 extern int   g_bShowIndicator;
 
-extern int           g_bMouseCameraRotateToggle;
+int g_bMouseCameraRotateToggle;
+int g_bMouseCameraRotateToggleIos;
 
 namespace MSG_Mac { void CaptureMouse(bool bCapture); }
 #ifdef K2_UI_XBOX
@@ -124,24 +119,21 @@ extern float g_inputDisabledTime;
 #if !KOTOR1
 float g_inputDisabledTime;
 #endif
-extern int g_bMouseCameraRotateToggleIos;
 float g_fMouseSensitivity = 20.0f;
 extern float CameraLookUp;
 extern float CameraLookDown;
-#if KOTOR1
-__attribute__((visibility("hidden"))) float s_iosCtrlAxisScale = 115.0f;
-__attribute__((visibility("hidden"))) float s_fSwoopIosScale = 20.0f;
-#else
-extern float s_iosCtrlAxisScale;
+#if KOTOR1 || defined(K2_UI_TOUCH)
+static volatile float s_iosCtrlAxisScale = 115.0f;
 #endif
-#if !KOTOR1
-extern float s_iosType1Scaler;
-extern float s_iosType2Scaler;
+#if KOTOR1
+static volatile float s_fSwoopIosScale = 20.0f;
+#endif
+static volatile float s_iosType1Scaler;
+#if KOTOR1 || defined(K2_UI_TOUCH)
+static volatile float s_iosType2Scaler;
 #endif
 #if KOTOR1
 static bool s_bMouseDragged;
-static volatile float s_iosType1Scaler;
-static volatile float s_iosType2Scaler;
 static int s_nLButtonDownX;
 __attribute__((visibility("hidden"))) int g_nMouseDragThreshold = 25;
 #endif
@@ -173,17 +165,20 @@ extern Quaternion YawPitchRoll(float, float, float);
 // Rotates a vector by a quaternion, with an early-out for the identity rotations.
 static inline __attribute__((always_inline)) Vector RotateByQuaternion(const Vector& v, const Quaternion& q)
 {
-    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+    if (quaternionidentityoptimization && (q.w == 1.0f || q.w == -1.0f))
         return v;
-    float x = q.x, y = q.y, z = q.z, w = q.w;
-    float xx = x * x, yy = y * y, zz = z * z;
-    float xy = x * y, xz = x * z, wx = x * w;
-    float yz = y * z, wy = y * w, wz = z * w;
-    Vector r;
-    r.x = v.x * (1.0f - ((yy + zz) + (yy + zz))) + v.y * ((xy - wz) + (xy - wz)) + ((xz + wy) + (xz + wy)) * v.z;
-    r.y = v.x * ((xy + wz) + (xy + wz)) + v.y * (1.0f - ((xx + zz) + (xx + zz))) + ((yz - wx) + (yz - wx)) * v.z;
-    r.z = v.x * ((xz - wy) + (xz - wy)) + v.y * ((yz + wx) + (yz + wx)) + v.z * (1.0f - ((xx + yy) + (xx + yy)));
-    return r;
+    float fXX = q.x * q.x;
+    float fYY = q.y * q.y;
+    float fZZ = q.z * q.z;
+    float fXY = q.y * q.x;
+    float fXZ = q.z * q.x;
+    float fWX = q.x * q.w;
+    float fYZ = q.z * q.y;
+    float fWY = q.y * q.w;
+    float fWZ = q.z * q.w;
+    return Vector((1.0f - (fZZ + fYY) * 2.0f) * v.x + ((fXY - fWZ) * 2.0f) * v.y + ((fWY + fXZ) * 2.0f) * v.z,
+                  ((fWZ + fXY) * 2.0f) * v.x + (1.0f - (fZZ + fXX) * 2.0f) * v.y + ((fYZ - fWX) * 2.0f) * v.z,
+                  ((fXZ - fWY) * 2.0f) * v.x + ((fYZ + fWX) * 2.0f) * v.y + (1.0f - (fYY + fXX) * 2.0f) * v.z);
 }
 
 // True when the in-game GUI is up, has a main interface panel and no modal panel is stacked.
@@ -201,11 +196,10 @@ void EnableMouseCameraRotateToggle(bool bEnable, int nMode)
 {
     g_bMouseCameraRotateToggle = bEnable;
 
-    MSG_Mac::CaptureMouse(nMode < 0
-                              ? static_cast<int>(bEnable ^ g_pAppManager->m_pClientExoApp
-                                                            ->GetClientOptions()
-                                                            ->m_bGameplay1)
-                              : static_cast<int>(nMode != 0));
+    if (nMode < 0)
+        MSG_Mac::CaptureMouse(g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay1 ? !bEnable : bEnable);
+    else
+        MSG_Mac::CaptureMouse(nMode != 0);
 }
 
 void EnableMouseCameraRotateToggle(bool bEnable)
@@ -237,1543 +231,948 @@ int GetGameobjectHit(CHitInfo& hit, CSWCObject** ppObject)
     return nResult;
 }
 
+#if KOTOR1
+template <class T> static inline const T& min(const T& a, const T& b) { return a < b ? a : b; }
+template <class T> static inline const T& max(const T& a, const T& b) { return a > b ? a : b; }
+#endif
+
 // Runs the per-frame input dispatch: input-capture playback, per-event GUI dispatch, the mouse-over
 // hit check, and the player and driving camera control.
 void CClientExoAppInternal::ProcessInput(float fDelta)
 {
-    unsigned long long nMouseTarget = OBJECT_INVALID;
-
-    // Consume the free-look latch before the pause gates.
 #if !KOTOR1  // K1 has no free-look latch or input lock-out timer
+    // Consume the free-look latch before the pause gates.
     if (g_bFreeLook) {
         g_bFreeLook = 0;
         HandleInputEvent(INPUTEVENT_PAD_FREELOOK, INPUTKEY_DOWN);
     }
 #endif
-    CExoString sModuleProbe;
-    int nMouseCamRaw = g_bMouseCameraRotateToggle;
+#if KOTOR1
+    int i;
+#endif
+    int bInputHandled = 0;
+#if KOTOR1
+    int nEvents;
+#endif
+    CExoString sInput;
 #if !KOTOR1
     if (g_inputDisabledTime > 0.0f) {
         g_inputDisabledTime -= fDelta;
-        goto process_input_end;
+        return;
     }
 #endif
     if (m_bInputDisabled)
-        goto process_input_end;
+        return;
 
-    {
-    int bMouseCamToggle = g_bMouseCameraRotateToggle;
-    CClientOptions* pOptions = g_pAppManager->m_pClientExoApp->GetClientOptions();
-    if ((pOptions->m_bGameplay1 != 0) && ((m_inputClass & ~1u) != INPUTCLASS_GUI))
-        bMouseCamToggle = (nMouseCamRaw == 0);
+    int bMouseCameraRotate = g_bMouseCameraRotateToggle;
+    if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay1 && m_inputClass != INPUTCLASS_GUI &&
+        m_inputClass != INPUTCLASS_DIALOG)
+        bMouseCameraRotate = !bMouseCameraRotate;
 
     // A recorded event stream replaces live input.
-    if (g_pAppManager->m_pClientExoApp->GetCaptureEventPlayBack() != 0) {
+    if (g_pAppManager->m_pClientExoApp->GetCaptureEventPlayBack()) {
         PlayBackInputEvents();
-        goto process_input_end;
+        return;
     }
 
     // Per-frame mouse delta comes from the pause timer, not the world timer.
-    float fMouseDelta = static_cast<float>(static_cast<int>(m_pPauseTimer->GetSnapshotTimeDifference())) / 1000000.0f;
-    g_pExoInput->UpdateMouseDelta(fMouseDelta);
+    float fMouseTime = static_cast<float>(static_cast<int>(m_pPauseTimer->GetSnapshotTimeDifference())) / 1000000.0f;
+    g_pExoInput->UpdateMouseDelta(fMouseTime);
 
 #if !KOTOR1  // K1 has no 107PER gate
-    // The "107PER" long-perk module forces the event walk and skips the hit check.
-    int b107per = 0;
-    if (g_pAppManager->m_pClientExoApp->GetModule() != 0) {
-        CExoString sProbeName(g_pAppManager->m_pClientExoApp->GetModule()->m_sModuleDisplayName);
-        if (sProbeName.CompareNoCase("107PER") == 0)
-            b107per = 0;
-        else
-            b107per = (m_inputClass == INPUTCLASS_DIALOG);
-    }
+    // A dialog outside the "107PER" module walks the events even while the input is inactive, and
+    // holds the mini-game's controls.
+    int bPeragusDialog = 0;
+    if (g_pAppManager->m_pClientExoApp->GetModule() != 0 &&
+        CExoString(g_pAppManager->m_pClientExoApp->GetModule()->m_sModuleDisplayName).CompareNoCase("107PER") &&
+        m_inputClass == INPUTCLASS_DIALOG)
+        bPeragusDialog = 1;
 #endif
 
 #if KOTOR1
-    if (g_pExoInput->GetActive() != 0) {
+    if (g_pExoInput->GetActive()) {
 #else
-    if (g_pExoInput->GetActive() != 0 || b107per) {
+    if (g_pExoInput->GetActive() || bPeragusDialog) {
 #endif
-        int nEvents = 0;
-        CExoArrayList<CExoInputEvent> events = g_pExoInput->GetEvents(nEvents, m_inputClass);
+#if !KOTOR1
+        int i;
+        int nEvents;
+#endif
+        CExoArrayList<CExoInputEvent> aEvents = g_pExoInput->GetEvents(nEvents, m_inputClass);
 
         // Rolling ring of the last ten action ids. A frame keeps only its first sticky action,
         // and a stick-release action moves just after the last stick-push that follows it.
-        if ((m_pInGameGui->m_swGuiToggleState == CGuiInGame::SWGUI_STATE_SHOWN) || ((m_inputClass & ~1u) == INPUTCLASS_GUI)) {
+        if (m_pInGameGui->m_swGuiToggleState == CGuiInGame::SWGUI_STATE_SHOWN ||
+            m_inputClass == INPUTCLASS_GUI || m_inputClass == INPUTCLASS_DIALOG) {
             int bWasDown = 0;
-            for (int i = 0; i < nEvents; i++) {
-                if (events[i].m_nValue == 0)
-                    continue;
-                int nId;
-                if (m_actionKeyCount < 10) {
-                    nId = events[i].m_pEvent->m_nId;
-                    m_actionKeyQueue[m_actionKeyCount++] = nId;
-                } else {
-                    for (unsigned k = 0; k < 9; k++)
-                        m_actionKeyQueue[k] = m_actionKeyQueue[k + 1];
-                    nId = events[i].m_pEvent->m_nId;
-                    m_actionKeyQueue[9] = nId;
-                }
-                // Ids a frame acts on only once: keep the first of them in a frame and drop the rest.
-                switch (nId) {
-                case INPUTEVENT_PAD_FREELOOK:
-                case INPUTEVENT_PAD_PAUSE:
-                case INPUTEVENT_PAD_PARTY_ACTIVE:
-                case INPUTEVENT_PAD_MENU:
-                case INPUTEVENT_GUI_A:
-                case INPUTEVENT_GUI_B:
-                case INPUTEVENT_GUI_X:
-                case INPUTEVENT_GUI_Y:
-                case INPUTEVENT_GUI_BLACK:
-                case INPUTEVENT_GUI_WHITE:
-                case INPUTEVENT_GUI_START:
-                case INPUTEVENT_GUI_BACK:
-                case INPUTEVENT_GUI_LEFT_SHOULDER:
-                case INPUTEVENT_GUI_RIGHT_SHOULDER:
-                    if (bWasDown) {
-                        events.DelIndex(i);
-                        nEvents--;
-                        i--;
-                        continue;
+            for (i = 0; i < nEvents; i++) {
+                if (aEvents[i].m_nValue) {
+                    if (m_actionKeyCount < 10) {
+                        m_actionKeyQueue[m_actionKeyCount++] = aEvents[i].m_pEvent->m_nId;
+                    } else {
+                        for (int j = 0; j < 9; j++)
+                            m_actionKeyQueue[j] = m_actionKeyQueue[j + 1];
+                        m_actionKeyQueue[9] = aEvents[i].m_pEvent->m_nId;
                     }
-                    bWasDown = 1;
-                    break;
-                default:
-                    break;
-                }
+                    // Ids a frame acts on only once: keep the first of them in a frame and drop
+                    // the rest.
+                    switch (aEvents[i].m_pEvent->m_nId) {
+                    case INPUTEVENT_PAD_FREELOOK:
+                    case INPUTEVENT_PAD_PAUSE:
+                    case INPUTEVENT_PAD_PARTY_ACTIVE:
+                    case INPUTEVENT_PAD_MENU:
+                    case INPUTEVENT_GUI_A:
+                    case INPUTEVENT_GUI_B:
+                    case INPUTEVENT_GUI_X:
+                    case INPUTEVENT_GUI_Y:
+                    case INPUTEVENT_GUI_BLACK:
+                    case INPUTEVENT_GUI_WHITE:
+                    case INPUTEVENT_GUI_START:
+                    case INPUTEVENT_GUI_BACK:
+                    case INPUTEVENT_GUI_LEFT_SHOULDER:
+                    case INPUTEVENT_GUI_RIGHT_SHOULDER:
+                        if (bWasDown) {
+                            aEvents.DelIndex(i);
+                            i--;
+                            nEvents--;
+                            break;
+                        }
+                        bWasDown = 1;
+                        // Fall through.
+                    default:
 #if KOTOR1  // K1 also reorders the arrow keys' up and down
-                if ((nId == INPUTEVENT_GUI_DPAD_UP || nId == INPUTEVENT_GUI_DPAD_DOWN ||
-                     nId == INPUTEVENT_GUI_KEY_UP || nId == INPUTEVENT_GUI_KEY_DOWN) &&
-                    i + 1 < nEvents) {
+                        if (aEvents[i].m_pEvent->m_nId == INPUTEVENT_GUI_DPAD_UP ||
+                            aEvents[i].m_pEvent->m_nId == INPUTEVENT_GUI_DPAD_DOWN ||
+                            aEvents[i].m_pEvent->m_nId == INPUTEVENT_GUI_KEY_UP ||
+                            aEvents[i].m_pEvent->m_nId == INPUTEVENT_GUI_KEY_DOWN) {
 #else
-                if (static_cast<unsigned>(nId - INPUTEVENT_GUI_DPAD_UP) < 2 && i + 1 < nEvents) {
+                        if (aEvents[i].m_pEvent->m_nId == INPUTEVENT_GUI_DPAD_UP ||
+                            aEvents[i].m_pEvent->m_nId == INPUTEVENT_GUI_DPAD_DOWN) {
 #endif
-                    int nInsertAt = -1;
-                    for (int j = i + 1; j < nEvents; j++) {
-                        if (events[j].m_nValue != 0 &&
-                            static_cast<unsigned>(events[j].m_pEvent->m_nId - INPUTEVENT_GUI_DPAD_LEFT) < 2)
-                            nInsertAt = j + 1;
-                    }
-                    if (nInsertAt != -1) {
-                        if (nInsertAt < nEvents)
-                            events.Insert(events[i], nInsertAt);
-                        else
-                            events.Add(events[i]);
-                        events.DelIndex(i);
+                            int nInsert = -1;
+                            for (int j = i + 1; j < nEvents; j++) {
+                                if (aEvents[j].m_nValue) {
+                                    if (aEvents[j].m_pEvent->m_nId == INPUTEVENT_GUI_DPAD_LEFT ||
+                                        aEvents[j].m_pEvent->m_nId == INPUTEVENT_GUI_DPAD_RIGHT)
+                                        nInsert = j + 1;
+                                }
+                            }
+                            if (nInsert != -1) {
+                                if (nInsert >= aEvents.m_count)
+                                    aEvents.Add(aEvents[i]);
+                                else
+                                    aEvents.Insert(aEvents[i], nInsert);
+                                aEvents.DelIndex(i);
+                            }
+                        }
+                        break;
                     }
                 }
             }
         }
 
         // Per-event playback and GUI dispatch.
-        unsigned int uEventIdx = 0;
-        int nHandled = 0;
-        for (int i = 0; i < nEvents; i++, uEventIdx++) {
-            CWorldTimer* pCapTimer;
-            unsigned int nCapTime;
-            CExoFile* pCapFile;
-            CGuiInGame* pGuiOpt;
-            if (g_pAppManager->m_pClientExoApp->GetCaptureEvents() != 0 &&
-                g_pAppManager->m_pClientExoApp->GetCaptureEventFile() != 0) {
-                pCapTimer = g_pAppManager->m_pClientExoApp->GetWorldTimer();
-                nCapTime = static_cast<unsigned int>(static_cast<uint64_ll_t>(pCapTimer->GetSnapshotTime()) / 1000);
-                pCapFile = static_cast<CExoFile*>(g_pAppManager->m_pClientExoApp->GetCaptureEventFile());
-                g_pExoInput->WriteEventToFile(nCapTime, static_cast<int>(uEventIdx & 0xffffffff), pCapFile);
-            }
+        for (i = 0; i < nEvents; i++) {
+            int nEvent, nValue;
+            int bGuiEvent, bGameEvent;
+            if (g_pAppManager->m_pClientExoApp->GetCaptureEvents() &&
+                g_pAppManager->m_pClientExoApp->GetCaptureEventFile() != 0)
+                g_pExoInput->WriteEventToFile(
+                    static_cast<unsigned long>(static_cast<uint64_ll_t>(g_pAppManager->m_pClientExoApp->GetWorldTimer()->GetSnapshotTime()) / 1000), i,
+                    static_cast<CExoFile*>(g_pAppManager->m_pClientExoApp->GetCaptureEventFile()));
 
-            CExoInputEvent& ev = events[i];
-            int nObj;
-            int nId;
-            nId = ev.m_pEvent->m_nId;
-            nObj = ev.m_nValue;
+            nEvent = aEvents[i].m_pEvent->m_nId;
+            nValue = aEvents[i].m_nValue;
 #if !KOTOR1
-            g_pAppManager->m_pClientExoApp->GetInGameGui();
+            CGuiInGame* pGuiInGame = g_pAppManager->m_pClientExoApp->GetInGameGui();
+            K2_UNUSED(pGuiInGame);
 #endif
-
-            if (static_cast<unsigned>(nId - INPUTEVENT_GUI_A) >= INPUTEVENT_MOUSE_X - INPUTEVENT_GUI_A) {
-                pGuiOpt = g_pAppManager->m_pClientExoApp->GetInGameGui();
-                if (pGuiOpt->m_swGuiToggleState != CGuiInGame::SWGUI_STATE_SHOWN) {
-                    switch (nId) {
-                        case INPUTEVENT_KEY_ESCAPE: case INPUTEVENT_KEY_RETURN:
-                        case INPUTEVENT_KEY_UP: case INPUTEVENT_KEY_DOWN:
-                        case INPUTEVENT_KEY_LEFT: case INPUTEVENT_KEY_RIGHT:
-                        case INPUTEVENT_KEY_SPACE: case INPUTEVENT_KEY_NUMPAD_ENTER:
+            // The action-bar, menu, panel and quick-key ids go to the GUI, and on an open panel the
+            // keyboard's dialog keys too.
+            bGuiEvent = 0;
+            bGameEvent = 0;
+            if (nEvent >= INPUTEVENT_GUI_A && nEvent < INPUTEVENT_MOUSE_X)
+                bGuiEvent = 1;
+            else {
+                if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_swGuiToggleState != CGuiInGame::SWGUI_STATE_SHOWN &&
 #if KOTOR1
-                        case INPUTEVENT_GUI: case INPUTEVENT_KEY_CAPSLOCK:
+                    ((nEvent >= INPUTEVENT_KEY_ESCAPE && nEvent <= INPUTEVENT_KEY_CAPSLOCK) ||
 #else
-                        case INPUTEVENT_CHANGE_CHARACTER: case INPUTEVENT_GUI:
+                    ((nEvent >= INPUTEVENT_KEY_ESCAPE && nEvent <= INPUTEVENT_KEY_NUMPAD_ENTER) ||
 #endif
-                        case INPUTEVENT_PREV_MENU: case INPUTEVENT_NEXT_MENU:
-                            break;               // these always go to the GUI
-                        default:
-#if KOTOR1  // K1 tests the character change with the dialog keys
-                            if (static_cast<unsigned>(nId - INPUTEVENT_DIALOG_1) > INPUTEVENT_DIALOG_9 - INPUTEVENT_DIALOG_1 &&
-                                nId != INPUTEVENT_CHANGE_CHARACTER)
-#else
-                            if (static_cast<unsigned>(nId - INPUTEVENT_DIALOG_1) > INPUTEVENT_DIALOG_9 - INPUTEVENT_DIALOG_1)
-#endif
-                                goto handle_input_event;
-                    }
-                    goto gui_rule;
-                }
-handle_input_event:
-                nHandled = HandleInputEvent(nId, nObj);
-                goto cursor_reset;
+                     nEvent == INPUTEVENT_CHANGE_CHARACTER || nEvent == INPUTEVENT_GUI ||
+                     nEvent == INPUTEVENT_PREV_MENU || nEvent == INPUTEVENT_NEXT_MENU ||
+                     (nEvent >= INPUTEVENT_DIALOG_1 && nEvent <= INPUTEVENT_DIALOG_9)))
+                    bGuiEvent = 1;
             }
-            // Ids outside the console action-bar range fall through to gui_rule, not past it.
-gui_rule:
-            // The GUI rule handles the action-bar, menu, panel and quick-key ids.
-            if ((nObj == 0) || (m_pClientOptions->m_nCameraMode != CClientOptions::CAMERA_MODE_FREE_LOOK) ||
-                (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bControllerPauseActive != 0)) {
-                if ((m_pInGameGui->m_swGuiToggleState == CGuiInGame::SWGUI_STATE_SHOWN) || ((m_inputClass & ~1u) == INPUTCLASS_GUI))
-                    m_pSWGuiManager->HandleInputEvent(nId, nObj);
-            } else {
+            if (bGuiEvent && nValue)
+                bGameEvent = 1;
+            if (bGameEvent && m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK &&
+                !g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bControllerPauseActive) {
                 g_bShowIndicator = 1;
                 GetModule()->RestoreCamera();
                 SetInputClass(INPUTCLASS_GAME, 1);
-            }
-cursor_reset:
-#if !KOTOR1  // K1 moves the GUI cursor even when it is hidden
-            if (IsCursorCurrentlyVisible() == 0)
-                goto cursor_hidden;
+            } else if (bGuiEvent) {
+                if (m_pInGameGui->m_swGuiToggleState == CGuiInGame::SWGUI_STATE_SHOWN ||
+                    m_inputClass == INPUTCLASS_GUI || m_inputClass == INPUTCLASS_DIALOG)
+                    m_pSWGuiManager->HandleInputEvent(nEvent, nValue);
+            } else
+                bInputHandled = HandleInputEvent(nEvent, nValue);
+
+#if KOTOR1  // K1 moves the GUI cursor even when it is hidden
+            if ((!bMouseCameraRotate || m_inputClass == INPUTCLASS_GUI) &&
+                m_inputClass != INPUTCLASS_FREELOOK) {
+#else
+            if (IsCursorCurrentlyVisible() && (!bMouseCameraRotate || m_inputClass == INPUTCLASS_GUI) &&
+                m_inputClass != INPUTCLASS_FREELOOK) {
 #endif
-            if (bMouseCamToggle == 0) {
-                if (m_inputClass == INPUTCLASS_FREELOOK) goto cursor_hidden;
-            } else if (m_inputClass != INPUTCLASS_GUI) goto cursor_hidden;
-            m_pSWGuiManager->HandleMouseMove(m_restoreMouseX, m_restoreMouseY);
-            nHandled = 0;
-            continue;
-cursor_hidden:
-            if (nHandled != 0 && g_pGuiMan != 0)
+                bInputHandled = 0;
+                m_pSWGuiManager->HandleMouseMove(m_restoreMouseX, m_restoreMouseY);
+            } else if (bInputHandled && g_pGuiMan != 0)
                 g_pGuiMan->ResetToolTipTimer();
         }
 
         // Mouse-over and hit-check resolution. A missing module, the mouse-cam toggle or a missing
-        // camera resets the target and jumps straight to the joint below.
-        if (GetModule() == 0 || bMouseCamToggle != 0 ||
-            GetModule()->m_pCamera == 0) {
-            if (m_pInGameGui != 0 && m_pInGameGui->m_pMainInterface != 0) {
-                Vector zeroPos1 = { 0.0f, 0.0f, 0.0f };
-                HandleMouseOver(OBJECT_INVALID, zeroPos1, 0);
-                m_pInGameGui->m_pMainInterface->m_mouseOverTargetId = OBJECT_INVALID;
-                goto mouse_over_joint;
-            }
-        } else {
+        // camera resets the target.
+        if (GetModule() != 0 && GetModule()->m_pCamera != 0 && !bMouseCameraRotate) {
+            char nTargetControl = 0;
+            if (m_pSWGuiManager->m_pMouseOverControl != 0)
+                nTargetControl = m_pInGameGui->m_pMainInterface->m_targetActionMenu.IsTargetActionMenuControl(
+                    m_pSWGuiManager->m_pMouseOverControl);
+
             // An active target-action menu pre-empts the ray-cast.
-            CSWGuiControl* pMenuCtrl = m_pSWGuiManager->m_pMouseOverControl;
-            if (pMenuCtrl != 0) {
-                int nMenuState = static_cast<int>(m_pInGameGui->m_pMainInterface->m_targetActionMenu
-                    .IsTargetActionMenuControl(pMenuCtrl));
-                if ((nMenuState & 0xff) != 0) {
-                    if (nMenuState == 1) {
-                        // The cursor is on the target's action menu, so keep the mouse-over on the
-                        // last target.
-                        Vector zeroPos2 = { 0.0f, 0.0f, 0.0f };
-                        HandleMouseOver(m_lastTarget, zeroPos2, 1);
-                    } else {
-                        // Any other menu state clears the mouse-over object.
-                        Vector zeroPos3 = { 0.0f, 0.0f, 0.0f };
-                        HandleMouseOver(OBJECT_INVALID, zeroPos3, 0);
-                    }
-                    // Both arms keep the last target as the HUD's mouse-over id.
-                    m_pInGameGui->m_pMainInterface->m_mouseOverTargetId = m_lastTarget;
-                    goto mouse_over_joint;
+            if (nTargetControl) {
+                if (nTargetControl == 1) {
+                    // The cursor is on the target's action menu, so keep the mouse-over on the
+                    // last target.
+                    HandleMouseOver(m_lastTarget, Vector(0.0f, 0.0f, 0.0f), 1);
+                } else {
+                    // Any other menu state clears the mouse-over object.
+                    HandleMouseOver(OBJECT_INVALID, Vector(0.0f, 0.0f, 0.0f), 0);
                 }
-            }
-            // The full hit check covers the ignore list, the ray-cast, the per-type gates and the
-            // mouse-over target.
-            CHitInfo chit(0, ~HITMATERIAL_TRIGGER, 0);
-            Vector hitPos = { 0.0f, 0.0f, 0.0f };
-            int nGuiMX;
-            int nGuiMY;
-            short nGuiW;
-            nGuiW = g_pGuiMan->m_nScreenHeight;
-            nGuiMY = g_pGuiMan->m_currentMousePos.y;
-            nGuiMX = g_pGuiMan->m_currentMousePos.x;
-            EmptyHitcheckIgnoreList();
-            AddObjectToHitcheckIgnoreList(m_playerCreatureId);
-            CSWCObject* pLeash = 0;
-            CAurCamera* pCam;
-            CAurObject* pHitHead;
-hitcheck_retry:
-            SetHitcheckIgnoreList(&chit.m_ignoreList);
-            pCam = GetModule()->m_pCamera;
-            pCam->HitCheck(nGuiMX, static_cast<int>(nGuiW) - nGuiMY, &hitPos, &chit);
-            {
-                pHitHead = chit.m_hitObject.m_pObject;
-                if (pHitHead == 0 || static_cast<Gob*>(pHitHead)->GetExternalData() == 0)
-                    goto mouseover_scan;
-                // The type comes from the hit object, not from its external data.
-                int nType = pHitHead->GetExternalDataType();
-                switch (nType) {
-                    case GAME_OBJECT_TYPE_PLACEABLE:
-                        pLeash = static_cast<CGameObject*>(static_cast<Gob*>(pHitHead)->GetExternalData())->AsSWCObject();
-                        if (pLeash == 0)
-                            goto mouseover_scan;
-                        if (pLeash->AsSWCPlaceable() != 0) {
-                            CSWCPlaceable* pPlaceable = pLeash->AsSWCPlaceable();
-                            CSWSPlaceable* pSrv = pPlaceable->GetServerPlaceable();
-                            if (pSrv == 0)
-                                goto mouseover_scan;
-                            if (pPlaceable->m_bIgnoreHitcheck == 0 || pSrv->m_bStatic != 0) {
-                                int nIgnore = 0;
-                                g_pRules->m_p2DArrays->m_pPlaceables->GetINTEntry(
-                                    pPlaceable->m_nAppearanceType,
-                                    CTwoDimArrays::COL2DA_PLACEABLES_IGNORESTATICHITCHECK, &nIgnore);
-                                if (nIgnore == 0)
-                                    goto mouseover_scan;
-                                AddObjectToHitcheckIgnoreList(pPlaceable->m_objectId);
-                                goto hitcheck_retry;
+                // Both arms keep the last target as the HUD's mouse-over id.
+                m_pInGameGui->m_pMainInterface->m_mouseOverTargetId = m_lastTarget;
+            } else {
+                // The full hit check covers the ignore list, the ray-cast, the per-type gates and
+                // the mouse-over target.
+                CHitInfo hitInfo(0, ~HITMATERIAL_TRIGGER, 0);
+                hitInfo.m_bIncludeEffects = 1;
+                Vector vHitPosition;
+                int nScreenY = g_pGuiMan->m_nScreenHeight - g_pGuiMan->m_currentMousePos.y;
+                int nMouseX = g_pGuiMan->m_currentMousePos.x;
+                EmptyHitcheckIgnoreList();
+                AddObjectToHitcheckIgnoreList(m_playerCreatureId);
+                CSWCObject* pHitObject = 0;
+                int bRetry = 1;
+                while (bRetry) {
+                    bRetry = 0;
+                    SetHitcheckIgnoreList(&hitInfo.m_ignoreList);
+                    GetModule()->m_pCamera->HitCheck(nMouseX, nScreenY, &vHitPosition, &hitInfo);
+                    if (hitInfo.m_hitObject.m_pObject != 0 &&
+                        hitInfo.m_hitObject.m_pObject->GetExternalData() != 0) {
+                        // The type comes from the hit object, not from its external data.
+                        int nType = hitInfo.m_hitObject.m_pObject->GetExternalDataType();
+                        switch (nType) {
+                        case GAME_OBJECT_TYPE_CREATURE:
+                            pHitObject = static_cast<CGameObject*>(hitInfo.m_hitObject.m_pObject->GetExternalData())->AsSWCObject();
+                            break;
+                        case GAME_OBJECT_TYPE_PLACEABLE:
+                            pHitObject = static_cast<CGameObject*>(hitInfo.m_hitObject.m_pObject->GetExternalData())->AsSWCObject();
+                            if (pHitObject != 0 && pHitObject->AsSWCPlaceable() != 0) {
+                                CSWCPlaceable* pPlaceable = pHitObject->AsSWCPlaceable();
+                                CSWSPlaceable* pServerPlaceable = pPlaceable->GetServerPlaceable();
+                                if (pServerPlaceable == 0)
+                                    pHitObject = 0;
+                                else if (!pPlaceable->m_bIgnoreHitcheck || pServerPlaceable->m_bStatic) {
+                                    int bIgnore = 0;
+                                    g_pRules->m_p2DArrays->m_pPlaceables->GetINTEntry(
+                                        pPlaceable->m_nAppearanceType,
+                                        CTwoDimArrays::COL2DA_PLACEABLES_IGNORESTATICHITCHECK, &bIgnore);
+                                    if (bIgnore) {
+                                        bRetry = 1;
+                                        AddObjectToHitcheckIgnoreList(pPlaceable->m_objectId);
+                                    }
+                                    pHitObject = 0;
+                                }
+                            }
+                            break;
+                        case GAME_OBJECT_TYPE_DOOR:
+                            pHitObject = static_cast<CGameObject*>(hitInfo.m_hitObject.m_pObject->GetExternalData())->AsSWCObject();
+                            if (pHitObject != 0 && pHitObject->AsSWCDoor() != 0 &&
+                                (pHitObject->AsSWCDoor()->m_bStatic || pHitObject->AsSWCDoor()->GetIsOpen()))
+                                pHitObject = 0;
+                            break;
+                        case GAME_OBJECT_TYPE_ITEM:  // the item's CSWCObject base
+                            pHitObject = static_cast<CSWCItem*>(hitInfo.m_hitObject.m_pObject->GetExternalData())->AsSWCObject();
+                            break;
+                        case GAME_OBJECT_TYPE_TRIGGER:
+                            pHitObject = static_cast<CGameObject*>(hitInfo.m_hitObject.m_pObject->GetExternalData())->AsSWCObject();
+                            if (pHitObject != 0 && pHitObject->AsSWCTrigger() != 0 &&
+                                pHitObject->AsSWCTrigger()->m_bIsTrap &&
+                                pHitObject->AsSWCTrigger()->GetCurrentAnimation() != SERVER_ANIMATION_MINE_VISIBLE)
+                                pHitObject = 0;
+                            break;
+                        }
+                        // A creature leashes to the object it points at. With no leash it is rejected only
+                        // as a corpse, which is also where a dead or 0-HP party member lands.
+                        if (pHitObject != 0 && pHitObject->AsSWCCreature() != 0) {
+                            if (pHitObject->AsSWCCreature()->m_oidBodyBag != OBJECT_INVALID) {
+                                // An id that is not an object keeps the leash.
+                                CGameObject* pParent =
+                                    g_pAppManager->m_pClientExoApp->GetGameObject(pHitObject->AsSWCCreature()->m_oidBodyBag);
+                                if (pParent != 0 && pParent->AsSWCObject() != 0)
+                                    pHitObject = pParent->AsSWCObject();
+                            } else if (pHitObject->AsSWCCreature() != 0 &&
+                                       (pHitObject->AsSWCCreature()->GetServerCreature() == 0 ||
+                                        pHitObject->AsSWCCreature()->GetServerCreature()->GetDead() ||
+                                        pHitObject->AsSWCCreature()->GetServerCreature()->GetDeadTemp())) {
+                                if (GetModule()->m_pArea->GetIsObjectCorpse(pHitObject->AsSWCCreature()->m_objectId))
+                                    pHitObject = 0;
                             }
                         }
-                        break;
-                    case GAME_OBJECT_TYPE_CREATURE:
-                        pLeash = static_cast<CGameObject*>(static_cast<Gob*>(pHitHead)->GetExternalData())->AsSWCObject();
-                        if (pLeash == 0)
-                            goto mouseover_scan;
-                        break;
-                    case GAME_OBJECT_TYPE_ITEM:                 // the item's CSWCObject base
-                        pLeash = static_cast<CSWCItem*>(static_cast<Gob*>(pHitHead)->GetExternalData())->AsSWCObject();
-                        if (pLeash == 0)
-                            goto mouseover_scan;
-                        break;
-                    case GAME_OBJECT_TYPE_TRIGGER:
-                        pLeash = static_cast<CGameObject*>(static_cast<Gob*>(pHitHead)->GetExternalData())->AsSWCObject();
-                        if (pLeash == 0)
-                            goto mouseover_scan;
-                        if (pLeash->AsSWCTrigger() != 0 && pLeash->AsSWCTrigger()->m_bIsTrap != 0 &&
-                            pLeash->AsSWCTrigger()->GetCurrentAnimation() != SERVER_ANIMATION_MINE_VISIBLE)
-                            goto mouseover_scan;
-                        break;
-                    case GAME_OBJECT_TYPE_DOOR:
-                        pLeash = static_cast<CGameObject*>(static_cast<Gob*>(pHitHead)->GetExternalData())->AsSWCObject();
-                        if (pLeash == 0)
-                            goto mouseover_scan;
-                        if (pLeash->AsSWCDoor() != 0) {
-                            if (pLeash->AsSWCDoor()->m_bStatic != 0)
-                                goto mouseover_scan;
-                            if (pLeash->AsSWCDoor()->GetIsOpen())
-                                goto mouseover_scan;
-                        }
-                        break;
-                    default:
-                        goto mouseover_scan;
-                }
-                // A creature leashes to the object it points at. With no leash it is rejected only
-                // as a corpse, which is also where a dead or 0-HP party member lands.
-                if (pLeash->AsSWCCreature() != 0) {
-                    if (pLeash->AsSWCCreature()->m_oidBodyBag == OBJECT_INVALID) {
-                        if (pLeash->AsSWCCreature() != 0) {
-                            if (pLeash->AsSWCCreature()->GetServerCreature() != 0 &&
-                                pLeash->AsSWCCreature()->GetServerCreature()->GetDead() == 0 &&
-                                pLeash->AsSWCCreature()->GetServerCreature()->GetDeadTemp() == 0)
-                                goto leash_resolve;
-                            if (GetModule()->m_pArea->GetIsObjectCorpse(
-                                    pLeash->AsSWCCreature()->m_objectId) != 0)
-                                goto mouseover_scan;
-                        }
-                    } else {
-                        // An id that is not an object keeps the leash.
-                        CGameObject* pAtt = g_pAppManager->m_pClientExoApp->GetGameObject(
-                            pLeash->AsSWCCreature()->m_oidBodyBag);
-                        if (pAtt != 0 && pAtt->AsSWCObject() != 0) {
-                            pLeash = pAtt->AsSWCObject();
-                            if (pLeash == 0)
-                                goto mouseover_scan;
+                        // An equipped item leashes to its holder.
+                        if (pHitObject != 0 && pHitObject->AsSWCItem() != 0) {
+                            CSWCCreature* pEquippedBy = pHitObject->AsSWCItem()->GetEquippedBy();
+                            if (pEquippedBy != 0)
+                                pHitObject = pEquippedBy->AsSWCObject();
                         }
                     }
                 }
-leash_resolve:
-                // An equipped item leashes to its holder.
-                if (pLeash->AsSWCItem() != 0) {
-                    CSWCCreature* pHolder = pLeash->AsSWCItem()->GetEquippedBy();
-                    if (pHolder != 0) {
-                        pLeash = pHolder->AsSWCObject();
-                        if (pLeash == 0)
-                            goto mouseover_scan;
-                    }
-                }
-            }
-            if (GetPlayerCreature() != 0) {
-                Vector vCam = GetModule()->m_pCamera->GetPosition();
-                CSWCCreature* pPC = 0;
-                if (GetPlayerCreature() != 0)
-                    pPC = GetPlayerCreature();
-                else if (m_pParty != 0 && m_pParty->GetCharacter(0) != 0)
-                    pPC = m_pParty->GetCharacter(0);
-                float fPCx = 0.0f, fPCy = 0.0f;
-                if (pPC != 0) {
-                    fPCx = pPC->m_position.x;
-                    fPCy = pPC->m_position.y;
-                }
-                Vector vLeash = pLeash->AsSWCObject()->m_position;
+                if (pHitObject != 0 && GetPlayerCreature() != 0) {
+                    Vector vCamera = GetModule()->m_pCamera->GetPosition();
+                    Vector vPlayer;
+                    if (GetPlayerCreature() != 0)
+                        vPlayer = GetPlayerCreature()->m_position;
+                    else if (m_pParty != 0 && m_pParty->GetCharacter(0) != 0)
+                        vPlayer = m_pParty->GetCharacter(0)->m_position;
+                    Vector vObject = pHitObject->AsSWCObject()->m_position;
+                    Vector vToPlayer = vPlayer - vCamera;
+                    Vector vToObject = vObject - vCamera;
+                    Vector vDelta = vObject - vPlayer;
+                    vToPlayer.z = 0.0f;
+                    vToObject.z = 0.0f;
+                    vDelta.z = 0.0f;
 #if KOTOR1  // K1 asks and ignores the answer: 30 m for everything
-                pLeash->IsHostile();
-                float fRange = 900.0f;
+                    pHitObject->IsHostile();
+                    float fRange = 30.0f;
 #else
-                float fRange = pLeash->IsHostile() ? 900.0f : 100.0f;
+                    float fRange = pHitObject->IsHostile() ? 30.0f : 10.0f;
 #endif
-                // A NaN facing rejects and a NaN distance accepts.
-                float fFacing = (fPCx - vCam.x) * (vLeash.x - vCam.x) +
-                                (fPCy - vCam.y) * (vLeash.y - vCam.y) + 0.0f;
-                float fDist2 = (vLeash.x - fPCx) * (vLeash.x - fPCx) +
-                               (vLeash.y - fPCy) * (vLeash.y - fPCy) + 0.0f;
-                // Out of range or under a GUI control, the HUD target is cleared but the leash
-                // still gets the mouse-over.
-                m_pInGameGui->m_pMainInterface->m_mouseOverTargetId =
-                    (!(fFacing >= 0.0f) || fDist2 > fRange || m_pSWGuiManager->m_pMouseOverControl != 0)
-                        ? OBJECT_INVALID : pLeash->m_objectId;
-                HandleMouseOver(pLeash->m_objectId, hitPos, 0);
-                goto mouse_over_cleanup;
-            }
-mouseover_scan:
-            // With no accepted leash, or no player, fall to the visible-object table scan below, or
-            // reset if a mini-game is running.
-            {
-                {
-                if (GetModule()->GetMiniGame() == 0 && GetPlayerCreature() != 0) {
+                    int bTooFar = dot(vDelta, vDelta) > fRange * fRange;
+                    // Out of range or under a GUI control, the HUD target is cleared but the leash
+                    // still gets the mouse-over.
+                    if (dot(vToPlayer, vToObject) >= 0.0f && !bTooFar) {
+                        if (m_pSWGuiManager->m_pMouseOverControl != 0) {
+                            CSWGuiMainInterface* pMainInterface = m_pInGameGui->m_pMainInterface;
+                            pMainInterface->m_mouseOverTargetId = OBJECT_INVALID;
+                        } else {
+                            CSWGuiMainInterface* pMainInterface = m_pInGameGui->m_pMainInterface;
+                            pMainInterface->m_mouseOverTargetId = pHitObject->m_objectId;
+                        }
+                    } else {
+                        CSWGuiMainInterface* pMainInterface = m_pInGameGui->m_pMainInterface;
+                        pMainInterface->m_mouseOverTargetId = OBJECT_INVALID;
+                    }
+                    HandleMouseOver(pHitObject->m_objectId, vHitPosition, 0);
+                } else if (GetModule()->GetMiniGame() || GetPlayerCreature() == 0) {
+                    // A mini-game is live, or there is no player, so reset the mouse-over.
+                    HandleMouseOver(OBJECT_INVALID, vHitPosition, 0);
+                    m_pInGameGui->m_pMainInterface->m_mouseOverTargetId = OBJECT_INVALID;
+                } else {
                     // Scan the per-frame visible-object table for the best candidate.
-                    float fMouseX = static_cast<float>(g_pGuiMan->m_currentMousePos.x);
-                    float fMouseY = static_cast<float>(g_pGuiMan->m_currentMousePos.y);
-                    CSWCObject* pBest = 0;
-                    float fBest = 3.402823466e+38f;
-                    CSWCCreature* pPC3 = GetPlayerCreature();
-                    Vector vO = { 0,0,0 };
-                    char cSee;
-                    for (int k = 0; k < m_visibleTable.m_count; k++) {
-                        CGameObject* pObj = GetGameObject(m_visibleTable.m_pArray[k].m_objectId);
-                        if (pObj != 0 && pObj->AsSWCObject() != 0) {
-                            cSee = m_visibleTable.m_pArray[k].m_canSee;
-                            if (cSee == static_cast<char>(-1)) {
-                                cSee = static_cast<char>(pPC3->CanSee(pObj->AsSWCObject()));
-                                m_visibleTable.m_pArray[k].m_canSee = cSee;
-                            }
-                            if (cSee != 0) {
-                                pObj->AsSWCObject()->GetReticlePoint(vO);
-                                Vector vCam = GetModule()->m_pCamera->GetPosition();
-                                float fPCx = pPC3->m_position.x;
-                                float fPCy = pPC3->m_position.y;
-                                CSWCObject* pO = pObj->AsSWCObject();
-                                float fObjX = pO->m_position.x;
-                                float fObjY = pO->m_position.y;
+                    Vector vScreen;
+                    int nY = g_pGuiMan->m_currentMousePos.y;
+                    int nX = g_pGuiMan->m_currentMousePos.x;
+                    Vector vMouse(static_cast<float>(nX), static_cast<float>(nY), 0.0f);
+                    float fNearest = 3.402823466e+38f;
+                    CSWCObject* pNearest = 0;
+                    CSWCCreature* pPlayer = GetPlayerCreature();
+                    for (i = 0; i < m_visibleTable.m_count; i++) {
+                        CGameObject* pObject = GetGameObject(m_visibleTable[i].m_objectId);
+                        if (pObject != 0 && pObject->AsSWCObject() != 0) {
+                            if (m_visibleTable[i].m_canSee == CNearestStruct::CANSEE_UNKNOWN)
+                                m_visibleTable[i].m_canSee = pPlayer->CanSee(pObject->AsSWCObject());
+                            if (m_visibleTable[i].m_canSee) {
+                                pObject->AsSWCObject()->GetReticlePoint(vScreen);
+                                Vector vOffset = vScreen - vMouse;
+                                float fDistance = dot(vOffset, vOffset);
+                                Vector vCamera = GetModule()->m_pCamera->GetPosition();
+                                Vector vPlayer = pPlayer->m_position;
+                                Vector vObject = pObject->AsSWCObject()->m_position;
+                                Vector vToPlayer = vPlayer - vCamera;
+                                Vector vToObject = vObject - vCamera;
+                                Vector vDelta = vObject - vPlayer;
+                                vToPlayer.z = 0.0f;
+                                vToObject.z = 0.0f;
+                                vDelta.z = 0.0f;
 #if KOTOR1
-                                pObj->AsSWCObject()->IsHostile();
-                                float fR2 = 900.0f;
+                                pObject->AsSWCObject()->IsHostile();
+                                float fRange = 30.0f;
 #else
-                                float fR2 = pObj->AsSWCObject()->IsHostile() ? 900.0f : 100.0f;
+                                float fRange = pObject->AsSWCObject()->IsHostile() ? 30.0f : 10.0f;
 #endif
-                                float fRad, fD2, fFacing, fDist2;
-                                fRad = pObj->AsSWCObject()->GetStickyMouseThreshhold();
-                                fD2 = (vO.x - fMouseX) * (vO.x - fMouseX) + (vO.y - fMouseY) * (vO.y - fMouseY) +
-                                      vO.z * vO.z;
-                                fFacing = (fPCx - vCam.x) * (fObjX - vCam.x)
-                                          + (fPCy - vCam.y) * (fObjY - vCam.y) + 0.0f;
-                                fDist2 = (fObjX - fPCx) * (fObjX - fPCx)
-                                         + (fObjY - fPCy) * (fObjY - fPCy) + 0.0f;
-                                if (fD2 <= fRad && fD2 < fBest && fFacing >= 0.0f &&
-                                    !(fDist2 > fR2)) {
-                                    fBest = fD2;
-                                    pBest = pObj->AsSWCObject();
+                                int bTooFar = dot(vDelta, vDelta) > fRange * fRange;
+                                int bInFront = dot(vToPlayer, vToObject) >= 0.0f;
+                                if (fDistance <= pObject->AsSWCObject()->GetStickyMouseThreshhold() &&
+                                    fDistance < fNearest && bInFront && !bTooFar) {
+                                    pNearest = pObject->AsSWCObject();
+                                    fNearest = fDistance;
                                 }
                             }
                         }
                     }
-                    // The best candidate always gets the mouse-over. The HUD target takes its id
-                    // only off a GUI control, and on a re-hover of the current target only while
-                    // its personal-action menu has entries.
-                    if (pBest != 0 &&
-                        (pBest->m_objectId != m_lastTarget ||
-                         (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface
-                              ->m_personalActions[0].m_count >= 1 &&
-                          g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface
-                              ->m_personalActions[0].m_pArray != 0)) &&
-                        m_pSWGuiManager->m_pMouseOverControl == 0)
-                        m_pInGameGui->m_pMainInterface->m_mouseOverTargetId = pBest->m_objectId;
-                    else
-                        m_pInGameGui->m_pMainInterface->m_mouseOverTargetId = OBJECT_INVALID;
-                    HandleMouseOver(pBest != 0 ? pBest->m_objectId : OBJECT_INVALID, hitPos, 0);
-                    goto mouse_over_cleanup;
-                } else {
-                    // A mini-game is live, or there is no player, so reset the mouse-over.
-                    HandleMouseOver(OBJECT_INVALID, hitPos, 0);
-                    m_pInGameGui->m_pMainInterface->m_mouseOverTargetId = OBJECT_INVALID;
+                    unsigned long oidSticky;
+                    K2_UNUSED(oidSticky);
+                    if (pNearest != 0 && pNearest->m_objectId == m_lastTarget) {
+                        if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->m_personalActions[0].m_count <= 0 ||
+                            g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->m_personalActions[0].m_pArray == 0)
+                            m_pInGameGui->m_pMainInterface->m_mouseOverTargetId = OBJECT_INVALID;
+                        else
+                            m_pInGameGui->m_pMainInterface->m_mouseOverTargetId = m_pSWGuiManager->m_pMouseOverControl != 0 ? OBJECT_INVALID : pNearest->m_objectId;
+                    } else if (m_pSWGuiManager->m_pMouseOverControl != 0) {
+                        CSWGuiMainInterface* pMainInterface = m_pInGameGui->m_pMainInterface;
+                        pMainInterface->m_mouseOverTargetId = OBJECT_INVALID;
+                    } else {
+                        CSWGuiMainInterface* pMainInterface = m_pInGameGui->m_pMainInterface;
+                        pMainInterface->m_mouseOverTargetId = pNearest != 0 ? pNearest->m_objectId : OBJECT_INVALID;
+                    }
+                    unsigned long oidNearest = pNearest != 0 ? pNearest->m_objectId : OBJECT_INVALID;
+                    HandleMouseOver(oidNearest, vHitPosition, 0);
                 }
-                }
-mouse_over_cleanup:
-                ;
             }
+        } else if (m_pInGameGui != 0 && m_pInGameGui->m_pMainInterface != 0) {
+            HandleMouseOver(OBJECT_INVALID, Vector(0.0f, 0.0f, 0.0f), 0);
+            m_pInGameGui->m_pMainInterface->m_mouseOverTargetId = OBJECT_INVALID;
         }
     }
 
     // Clear the hover and focus state of the control that was under the cursor, and of its
     // selectable parent.
-mouse_over_joint:
-    if (m_pSWGuiManager->m_pMouseOverControl != 0 && bMouseCamToggle != 0) {
-        CSWGuiControl* pCtrl = m_pSWGuiManager->m_pMouseOverControl;
-        CSWGuiControl* pParent = pCtrl->GetSelectableParent();
-        pCtrl->HandleMouseOver(0);
-        pCtrl->HandleFocusChange(0);
-        if (pParent != 0) {
-            pParent->HandleMouseOver(0);
-            pParent->HandleFocusChange(0);
+    if (bMouseCameraRotate) {
+        CSWGuiControl* pControl = m_pSWGuiManager->m_pMouseOverControl;
+        if (pControl != 0) {
+            CSWGuiControl* pParent = pControl->GetSelectableParent();
+            pControl->HandleMouseOver(0);
+            pControl->HandleFocusChange(0);
+            if (pParent != 0) {
+                pParent->HandleMouseOver(0);
+                pParent->HandleFocusChange(0);
+            }
+            m_pSWGuiManager->m_pMouseOverControl = 0;
         }
-        m_pSWGuiManager->m_pMouseOverControl = 0;
     }
 
     // Log the player position to the capture log with a control-frame marker.
-    CExoString sLog;
+    CExoString sCapture;
     g_pAppManager->m_pClientExoApp->GetPlayerCreature();
     if (g_pAppManager->m_pClientExoApp->GetCaptureEventFile() != 0) {
-        float fPX, fPY, fPZ;
-        CSWCCreature* pPC = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
-        if (pPC != 0) {
-            fPX = pPC->m_position.x;
-            fPY = pPC->m_position.y;
-            fPZ = pPC->m_position.z;
-            sLog.Format(const_cast<char*>("%d %c %f %f %f\n"),
-                        static_cast<unsigned int>(static_cast<uint64_ll_t>(
-                            g_pAppManager->m_pClientExoApp->GetWorldTimer()->GetSnapshotTime()) / 1000),
-                        'X', fPX, fPY, fPZ);
-            static_cast<CExoFile*>(g_pAppManager->m_pClientExoApp->GetCaptureEventFile())->Write(sLog);
+        Vector vPosition;
+        CSWCCreature* pPlayer = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
+        if (pPlayer != 0) {
+            vPosition = pPlayer->m_position;
+            sCapture.Format(const_cast<char*>("%d %c %f %f %f\n"),
+                            static_cast<unsigned int>(static_cast<uint64_ll_t>(g_pAppManager->m_pClientExoApp->GetWorldTimer()->GetSnapshotTime()) / 1000),
+                            'X', vPosition.x, vPosition.y, vPosition.z);
+            static_cast<CExoFile*>(g_pAppManager->m_pClientExoApp->GetCaptureEventFile())->Write(sCapture);
         }
     }
 
-    // Player control and camera look, in the non-driving and driving variants.
-    {
-        CSWCCreature* pChar = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
-        float fA, fB, fC, fD, fE, fF;
-        float fCamAxisX, fCamAxisY;
-        CAurBehavior* pBeh;
-        float fMoveX, fMoveY;
-        CSWSCreature* pCS;
-        int nDead;
-        CSWCameraOnAStick* pCamStick;
-#if KOTOR1
-        float fSide;
-        float fWalk;
-        float fTimer;
-#else
-        float fPark;
-        float fSpeed;
-#endif
-        int bCharDead = GetControlledCharacterDead();
+    // Player control and camera look, in the driving and non-driving variants.
+    CSWCCreature* pCharacter = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
 #ifdef K2_HOST_BUILD
-        if (k2host_move_keys_held()) {
-            static char s_szLast[160];
-            char szWhy[160];
-            snprintf(szWhy, sizeof szWhy, "dead %d, control %s, enabled %d, input class %d, area not ready %d, camera %d",
-                     bCharDead, m_pPlayerControl ? "yes" : "none",
-                     m_pPlayerControl ? m_pPlayerControl->m_bEnabled : -1, m_inputClass, m_bAreaNotReadyToDisplay,
-                     static_cast<int>(g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nCameraMode));
-            if (strcmp(szWhy, s_szLast) != 0) {
-                fprintf(stderr, "k2: move keys: %s\n", szWhy);
-                strcpy(s_szLast, szWhy);
-            }
+    if (k2host_move_keys_held()) {
+        static char s_szLast[160];
+        char szWhy[160];
+        snprintf(szWhy, sizeof szWhy, "dead %d, control %s, enabled %d, input class %d, area not ready %d, camera %d",
+                 GetControlledCharacterDead(), m_pPlayerControl ? "yes" : "none",
+                 m_pPlayerControl ? m_pPlayerControl->m_bEnabled : -1, m_inputClass, m_bAreaNotReadyToDisplay,
+                 static_cast<int>(g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nCameraMode));
+        if (strcmp(szWhy, s_szLast) != 0) {
+            fprintf(stderr, "k2: move keys: %s\n", szWhy);
+            strcpy(s_szLast, szWhy);
         }
+    }
 #endif
-        if (bCharDead == 0 && m_pPlayerControl != 0) {
-            if (m_pPlayerControl->m_bEnabled == 0 ||
-                ((m_inputClass != INPUTCLASS_GAME || m_bAreaNotReadyToDisplay != 0) ||
-                 g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nCameraMode == CClientOptions::CAMERA_MODE_NAVIGATE)) {
-                // When not driving, the navigate camera's pivot writes and the free-look AcclTilt
-                // run, with no player move.
-                if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nCameraMode == CClientOptions::CAMERA_MODE_NAVIGATE) {
-                    fA = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_PAD_MOVE_Y, INPUTCLASS_GAME));
-                    fB = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_PAD_MOVE_X, INPUTCLASS_GAME));
-                    if (fA == 0.0f && fB == 0.0f) {
-                        fB = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_ACTION_LEFT_RIGHT, 0));
-                        fA = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_ACTION_UP_DOWN, 0));
-                    }
-#if !KOTOR1  // K1's pivot camera ignores the fade
-                    int bFade;
-                    bFade = g_pAppManager->m_pClientExoApp->GetInGameGui()->GetGlobalFadeActive();
-                    if (bFade != 0)
-                        fA = 0.0f;
-#endif
-                    fC = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_PAD_CAMERA_TILT, INPUTCLASS_GAME));
-                    fD = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_PAD_CAMERA_TURN, INPUTCLASS_GAME));
-                    pBeh = g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->GetBehavior(BEHAVIOR_CURRENT);
-                    if (pBeh != 0 && pBeh->GetType() == BEHAVIOR_CAMERA_NAVIGATE) {
+    float fUpDown, fLeftRight;
+    float fTilt, fTurn;
+    CSWCameraNavigate* pNavigate;
+    CSWCameraOnAStick* pCamera;
+    CSWSCreature* pServer;
+    int bCommandable;
+    if (!GetControlledCharacterDead() && m_pPlayerControl != 0) {
+        if (m_pPlayerControl->m_bEnabled && m_inputClass == INPUTCLASS_GAME && !m_bAreaNotReadyToDisplay &&
+            g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nCameraMode != CClientOptions::CAMERA_MODE_NAVIGATE) {
+            fUpDown = g_pExoInput->PollInput(INPUTEVENT_PAD_MOVE_Y, INPUTCLASS_GAME);
+            fLeftRight = g_pExoInput->PollInput(INPUTEVENT_PAD_MOVE_X, INPUTCLASS_GAME);
 #if KOTOR1
-                        CSWCameraNavigate* pNav = static_cast<CSWCameraNavigate*>(pBeh);
-                        pNav->m_fTilt = fC * -30.0f;
-                        pNav->m_fSpeed = fA * 10.0f;
-                        pNav->m_fTurn = fD * -60.0f;
-                        pNav->m_fStrafe = fB * 10.0f;
-                        pNav->m_fRoll = fA * fD * -90.0f;
-#else
-                        fB = fB * 10.0f;
-                        CSWCameraNavigate* pNav = static_cast<CSWCameraNavigate*>(pBeh);
-                        pNav->m_fTilt = fC * -30.0f;
-                        pNav->m_fSpeed = fA * 10.0f;
-                        if (bFade != 0)
-                            fB = 0.0f;
-                        pNav->m_fTurn = fD * -60.0f;
-                        pNav->m_fStrafe = fB;
-                        pNav->m_fRoll = fA * fD * -90.0f;
-#endif
-                    }
-                }
-                if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK) {
-                    fE = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_PAD_MOVE_Y, INPUTCLASS_GAME));
-                    fF = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_PAD_MOVE_X, INPUTCLASS_GAME));
-                    if (fE == 0.0f && fF == 0.0f) {
-                        fF = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_ACTION_LEFT_RIGHT, 4));
-                        fE = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_ACTION_UP_DOWN, 4));
-                    }
-                    if (fE != 0.0f || fF != 0.0f)
-                        g_pAppManager->m_pClientExoApp->GetModule()->AcclTiltCamera(fE);
-                }
-#if KOTOR1
-                auto_run_active = 0;
-#endif
-                m_pPlayerControl->UpDown(0);
-                m_pPlayerControl->LeftRight(0);
-            } else {
-                // Driving uses the tilt and the iOS camera look.
-#if KOTOR1
-                // K1: stick or keys, the touch stick, and the walk key; no mouse-look tilt.
-                fCamAxisX = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_PAD_MOVE_Y, INPUTCLASS_GAME));
-                fCamAxisY = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_PAD_MOVE_X, INPUTCLASS_GAME));
-                if (fCamAxisX == 0.0f && fCamAxisY == 0.0f) {
-                    float fLR = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_ACTION_LEFT_RIGHT, 0));
-                    float fUD = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_ACTION_UP_DOWN, 0));
-                    fCamAxisY = fLR <= -1.0f ? -1.0f : fLR;
-                    fCamAxisX = fUD <= -1.0f ? -1.0f : fUD;
-                    fCamAxisY = fCamAxisY > 1.0f ? 1.0f : fCamAxisY;
-                    fCamAxisX = fCamAxisX > 1.0f ? 1.0f : fCamAxisX;
-                }
-                int nRotate = g_bMouseCameraRotateToggle;
-                if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay1 != 0)
-                    nRotate = (nRotate == 0);
-                // With both buttons held, walk forward unless the stick already pushes forward.
-                float fInit = (nRotate != 0 && g_bLeftMouseDown != 0 && fCamAxisX <= 0.0f) ? -1.0f
-                                                                                         : fCamAxisX;
-                float fSens = static_cast<float>(g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nMouseSensitivity);
-                float fIos = GetIosControl(true, (fSens / 100.0f) * -110.0f + 150.0f, 0.3f - (fSens / 100.0f) * 0.3f);
-                IosTemporaryDisableInteraction(0);
-                if (m_pModule != 0 && m_pModule->m_pArea != 0) {
-                    void* pArea = static_cast<void*>(m_pModule->m_pArea);
-                    if (s_minigameAreaId != pArea) {
-                        s_minigameAreaId = pArea;
-                        ClearIosControl(true);
-                    }
-                }
-#ifndef K2_UI_TOUCH
-                // pc and xbox UIs: the keyboard's forward/back axis (or both mouse buttons) drives
-                // both ways, forward negative; the stick only when they are idle.
-                if (fInit == 0.0f)
-#else
-                if (fInit <= 0.0f)
-#endif
-                    fInit = fIos;
-                fSide = fCamAxisY + ios_gamepad_analog0X;
-                if (ios_gamepad_analog0X == 0.0f)
-                    fSide = fCamAxisY;
-                fCamAxisY = fSide;
-#ifdef K2_FIX_ENGINE_BUGS
-                // A global fade holds the player still, as K2 does.
-                if (g_pAppManager->m_pClientExoApp->GetInGameGui()->GetGlobalFadeActive() != 0) {
-                    fCamAxisY = 0.0f;
-                    fInit = 0.0f;
-                }
-#endif
-                fWalk = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_WALK_MODIFY, INPUTCLASS_GAME));
-                if (!(fWalk != 0.0f))
-                    m_pPlayerControl->SetPlayerWalking(0);
-                else
-                    m_pPlayerControl->SetPlayerWalking(1);
-
-#else
-                fCamAxisX = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_PAD_MOVE_Y, INPUTCLASS_GAME));
-                fCamAxisY = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_PAD_MOVE_X, INPUTCLASS_GAME));
-                float fTurn = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_PAD_CAMERA_TURN, INPUTCLASS_GAME));
-                (void)fTurn;
-                if (fCamAxisX == 0.0f && fCamAxisY == 0.0f) {
-                    float fLR = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_ACTION_LEFT_RIGHT, 0));
-                    float fUD = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_ACTION_UP_DOWN, 0));
-#ifdef K2_UI_TOUCH
-                    (void)fUD;
-#else
-                    // The PC build keeps the keyboard/stick forward/back axis, clamped like the
-                    // strafe one; the touch build polls it and discards it for the virtual stick
-                    // below.
-                    fCamAxisX = fUD;
-                    if (fCamAxisX < -1.0f) fCamAxisX = -1.0f;
-                    if (fCamAxisX > 1.0f) fCamAxisX = 1.0f;
-#endif
-                    fCamAxisY = __builtin_fminf(__builtin_fmaxf(fLR, -1.0f), 1.0f);
-                }
-#ifdef K2_UI_TOUCH
-                float fSens = static_cast<float>(g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nMouseSensitivity);
-                float fInit = GetIosControl(true, (fSens / 100.0f) * -110.0f + 150.0f, 0.3f - (fSens / 100.0f) * 0.3f);
-#else
-                // The forward value is the keyboard/stick axis itself on the PC build.
-                float fInit = fCamAxisX;
-#endif
-                IosTemporaryDisableInteraction(0);
-                if (m_pModule != 0 && m_pModule->m_pArea != 0) {
-                    void* pArea = static_cast<void*>(m_pModule->m_pArea);
-                    if (s_minigameAreaId != pArea) {
-                        s_minigameAreaId = pArea;
-                        ClearIosControl(true);
-                    }
-                }
-                int bFade2 = g_pAppManager->m_pClientExoApp->GetInGameGui()->GetGlobalFadeActive();
-#ifndef K2_UI_TOUCH
-                // pc and xbox UIs: the PC's camera-rotate latch (the right button), not the
-                // port's left-press touch-drag one.
-                int nIosRotate = g_bMouseCameraRotateToggle;
-#else
-                int nIosRotate = g_bMouseCameraRotateToggleIos;
-#endif
-                // The fade zeroes the touch value and the Y axis; those two reach UpDown and
-                // LeftRight below.
-                if (bFade2 != 0) {
-                    fCamAxisY = 0.0f;
-                    fInit = 0.0f;
-                }
-                if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay1 != 0)
-                    nIosRotate = (nIosRotate == 0);
-#ifdef K2_FIX_ENGINE_BUGS
-                // The look limits ease back 3 degrees a frame at 60 fps, at any frame rate.
-                const float fLookLimitStep =
-                    3.0f * 60.0f * (static_cast<float>(static_cast<int>(m_pPauseTimer->GetSnapshotTimeDifference())) / 1000000.0f);
-#else
-                const float fLookLimitStep = 3.0f;
-#endif
-                float fMouseDX = 0.0f, fMouseDY = 0.0f;
-                g_pExoInput->GetMouseDelta(&fMouseDX, &fMouseDY);
-                if ((IsJoystickConnected() != 0) ||
-                    (((nIosRotate != 0 && g_bLeftMouseDown == 0) &&
-                      (0.05f < fMouseDY || (fMouseDY < -0.05f || 0.0f < CameraLookUp))) &&
-                     (fMouseDX < 0.05f || -0.05f < fMouseDX))) {  // (sic) always true; the intent was probably && here (a mostly-vertical drag)
-                    // Camera look takes its pitch and yaw directly from the FL_LOOKUP/FL_LOOKDOWN
-                    // 2DA.
-                    CSWCameraOnAStick* pStick =
-                        static_cast<CSWCameraOnAStick*>(g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->GetBehavior(BEHAVIOR_CAMERA_ON_A_STICK));
-                    if (pStick != 0) {
-                        C2DA* pCam2da = g_pRules->m_p2DArrays->m_pCameraStyle;
-                        {
-                            CExoString sCol("FL_LOOKUP");
-                            pCam2da->GetFLOATEntry(0, sCol, &CameraLookUp);
-                        }
-                        {
-                            CExoString sCol("FL_LOOKDOWN");
-                            pCam2da->GetFLOATEntry(0, sCol, &CameraLookDown);
-                        }
-                        float fOld = pStick->m_fTiltSpeed;
-                        pStick->m_fTiltSpeed = 300.0f;
-                        pStick->m_fSavedTiltSpeed = fOld;
-                    }
-                } else {
-                    // Tilt decays CameraLookUp/CameraLookDown toward the camera 2DA's tilt bounds.
-                    C2DA* pCam2da = g_pRules->m_p2DArrays->m_pCameraStyle;
-                    float fTiltUp = 0.0f, fTiltSpeed = 0.0f;
-                    float fTiltDown = 0.0f;
-                    {
-                        CExoString sCol("TILTUP");
-                        pCam2da->GetFLOATEntry(0, sCol, &fTiltUp);
-                    }
-                    {
-                        CExoString sCol("TILTDOWN");
-                        pCam2da->GetFLOATEntry(0, sCol, &fTiltDown);
-                    }
-                    {
-                        CExoString sCol("TILTSPEED");
-                        pCam2da->GetFLOATEntry(0, sCol, &fTiltSpeed);
-                    }
-                    CSWCameraOnAStick* pStick =
-                        static_cast<CSWCameraOnAStick*>(g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->GetBehavior(BEHAVIOR_CAMERA_ON_A_STICK));
-                    if (CameraLookUp > fTiltUp) {
-                        CameraLookUp -= fLookLimitStep;
-                        if (CameraLookUp < fTiltUp)
-                            CameraLookUp = fTiltUp;
-                    } else {
-                        if (pStick != 0)
-                            pStick->m_fTiltSpeed = pStick->m_fSavedTiltSpeed;
-                    }
-                    if (CameraLookDown > fTiltDown) {
-                        CameraLookDown -= fLookLimitStep;
-                        if (CameraLookDown < fTiltDown)
-                            CameraLookDown = fTiltDown;
-                    } else {
-                        if (pStick != 0)
-                            pStick->m_fTiltSpeed = fTiltSpeed;
-                    }
-                }
-#ifndef K2_UI_TOUCH
-                // pc and xbox UIs: both buttons held walk forward unless the keys already push
-                // back, and the look tilt eases back to level.
-                if (nIosRotate != 0 && g_bLeftMouseDown != 0 && fInit <= 0.0f) {
-                    CSWCameraOnAStick* pStick =
-                        static_cast<CSWCameraOnAStick*>(g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->GetBehavior(BEHAVIOR_CAMERA_ON_A_STICK));
-                    if (CameraLookUp > 0.0f) {
-                        CameraLookUp -= fLookLimitStep;
-                        if (CameraLookUp < 0.0f)
-                            CameraLookUp = 0.0f;
-                    } else if (pStick != 0) {
-                        pStick->m_fTiltSpeed = pStick->m_fSavedTiltSpeed;
-                    }
-                    if (CameraLookDown > 0.0f) {
-                        CameraLookDown -= fLookLimitStep;
-                        if (CameraLookDown < 0.0f)
-                            CameraLookDown = 0.0f;
-                    } else if (pStick != 0) {
-                        pStick->m_fTiltSpeed = pStick->m_fSavedTiltSpeed;
-                    }
-                    fInit = -1.0f;
-                }
-#endif
-                fPark = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_WALK_MODIFY, INPUTCLASS_GAME));
-                if (!(fPark != 0.0f))
-                    m_pPlayerControl->SetPlayerWalking(0);
-                else
-                    m_pPlayerControl->SetPlayerWalking(1);
-
-                // Park or release the walk lock through the server dead and hit-point gates.
-#endif
-                fMoveX = fInit;
-                fMoveY = fCamAxisY;
-                if (pChar != 0 && pChar->IsDriveAnimationBlocked() == 1) {
-                    if ((pChar->m_nStateFlags & 1) != 0) {
-                        bool bGameplay5 = m_pClientOptions->m_bGameplay5 != 0;
-                        fMoveX = 0.0f;
-                        if (bGameplay5) fMoveX = fInit;
-                        fMoveY = 0.0f;
-                        if (bGameplay5) fMoveY = fCamAxisY;
-                    }
-                    if (fMoveX == 0.0f && fMoveY == 0.0f) {
-                        m_fDriveInterruptDelay = -1.0f;
-                        fCamAxisY = fMoveX;
-                        fCamAxisX = fMoveY;
-                    } else {
-#if KOTOR1
-                        // K1: a zero or stale timer restarts at 0.3 s; when it runs out the move
-                        // goes through, and a slow walk re-arms it for 0.1 s.
-                        fTimer = m_fDriveInterruptDelay;
-#ifdef K2_FIX_ENGINE_BUGS
-                        // The 0.3 s delay starts on a fresh press only; once it has run out the keys
-                        // drive every frame, as K2 does.
-                        if (fTimer == -1.0f || fTimer == 0.0f)
-                            fTimer = 0.3f;
-                        m_fDriveInterruptDelay = fTimer - fDelta;
-                        if (m_fDriveInterruptDelay < -0.5f)
-                            m_fDriveInterruptDelay = -0.5f;
-                        {
-#else
-                        if (fTimer <= 0.0f) {
-                            fTimer = 0.3f;
-                            m_fDriveInterruptDelay = 0.3f;
-                        }
-                        if (!(fTimer > 0.0f)) {
-                            fCamAxisY = fMoveX;
-                            fCamAxisX = fMoveY;
-                        } else {
-                        m_fDriveInterruptDelay = fTimer - fDelta;
-#endif
-                        pCS = pChar->GetServerCreature();
-                        nDead = pCS != 0 ? pCS->m_bCommandable : 1;
-                        fCamAxisY = 0.0f;
-                        fCamAxisX = 0.0f;
-                        if (m_fDriveInterruptDelay <= 0.0f) {
-                            fCamAxisY = fMoveX;
-                            fCamAxisX = fMoveY;
-                            if (nDead != 0) {
-                                if (!(m_pPlayerControl->GetCurSpeed() > 0.25f)) {
-#ifndef K2_FIX_ENGINE_BUGS
-                                    m_fDriveInterruptDelay = 0.1f;
-#endif
-                                } else {
-                                    static_cast<CSWCObject*>(pChar)->ClearAllActions();
-                                    static_cast<CSWCObject*>(pChar)->AbortFireForgetAnimation(0);
-                                    pChar->SetLockOrientationToObject(OBJECT_INVALID, 0);
-                                    pChar->SetEngagedState(0);
-                                    pCamStick = static_cast<CSWCameraOnAStick*>(
-                                        g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->GetBehavior(BEHAVIOR_CAMERA_ON_A_STICK));
-                                    if (pCamStick != 0)
-                                        pCamStick->ClearCombatCamera();
-                                    pChar->SetWayPoints(0, 0);
-                                }
-                            }
-                        }
-                        }
-#else
-                        if (m_fDriveInterruptDelay < 0.0f)
-                            m_fDriveInterruptDelay = 0.3f;
-                        if (m_fDriveInterruptDelay >= 0.0f) {
-                            m_fDriveInterruptDelay = m_fDriveInterruptDelay - fDelta;
-                            pCS = pChar->GetServerCreature();
-                            if (pCS != 0)
-                                nDead = pCS->m_bCommandable;
-                            else
-                                nDead = 1;
-                            fCamAxisY = 0.0f;
-                            fCamAxisX = 0.0f;
-                            if (m_fDriveInterruptDelay <= 0.0f) {
-                                m_fDriveInterruptDelay = 0.0f;
-                                if (nDead == 0) {
-                                    m_fDriveInterruptDelay = -1.0f;
-                                    fCamAxisY = fMoveX;
-                                    fCamAxisX = fMoveY;
-                                } else {
-                                    fSpeed = m_pPlayerControl->GetCurSpeed();
-                                    fCamAxisY = fMoveX;
-                                    fCamAxisX = fMoveY;
-                                    if (0.25f < fSpeed) {
-                                        m_fDriveInterruptDelay = -1.0f;
-                                        static_cast<CSWCObject*>(pChar)->ClearAllActions();
-                                        static_cast<CSWCObject*>(pChar)->AbortFireForgetAnimation(0);
-                                        pChar->SetLockOrientationToObject(OBJECT_INVALID, 0);
-                                        pChar->SetEngagedState(0);
-                                        pCamStick = static_cast<CSWCameraOnAStick*>(
-                                            g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->GetBehavior(BEHAVIOR_CAMERA_ON_A_STICK));
-                                        if (pCamStick != 0)
-                                            pCamStick->ClearCombatCamera();
-                                        pChar->SetWayPoints(0, 0);
-                                    }
-                                }
-                            }
-                        } else {
-                            fCamAxisY = fMoveX;
-                            fCamAxisX = fMoveY;
-                        }
-#endif
-                    }
-                } else {
-                    // When not drive-blocked, UpDown takes the forward value and LeftRight the Y
-                    // axis.
-                    fCamAxisY = fMoveX;
-                    fCamAxisX = fMoveY;
-                }
-                // Party-member running-shoe combat message, the strref picked by move speed.
-                // Guarded by pChar rather than m_pParty, so a cutscene skips it.
-                if (pChar != 0) {
-                    int nIdx = m_pParty->GetIndex(pChar->m_objectId);
-                    if (nIdx > -1 && (pChar->m_nStateFlags & 1) != 0) {
-                        CSWPartyMemberData* pMem = &m_pParty->m_members[nIdx];
-                        float fSpd = m_pPlayerControl->GetCurSpeed();
-                        if (!(fSpd < 0.25f))
-                            pMem->SetCombatMessage(STRREF_PLAYER_MOVING_CANCEL_COMBAT);
-                        else if (pMem->m_nCombatMessageStrRef == STRREF_PLAYER_MOVING_CANCEL_COMBAT)
-                            pMem->SetCombatMessage(STRREF_COMBAT_MODE_ENGAGED);
-                    }
-                }
-                // Enemy-auto-pause streak.
-                if (m_combatMode == 0) {
-                    if (!(m_fEnemyAutoPauseTimer <= 0.0f) || m_lastTarget == OBJECT_INVALID ||
-                        !(m_pPlayerControl->GetCurSpeed() >= 0.25f)) {
-                        m_fCombatStreak = 0.0f;
-                    } else {
-                        m_fCombatStreak += fDelta;
-                        if (m_fCombatStreak >= 0.5f) {
-                            m_fCombatStreak = 0.0f;
-                            m_lastTarget = OBJECT_INVALID;
-                        }
-                    }
-                } else {
-                    m_fCombatStreak = 0.0f;
-                }
-                m_pPlayerControl->UpDown(fCamAxisY);
-                m_pPlayerControl->LeftRight(fCamAxisX);
+            // K1: stick or keys, the touch stick, and the walk key; no mouse-look tilt.
+            if (fUpDown == 0.0f && fLeftRight == 0.0f) {
+                fLeftRight = min(1.0f, max(-1.0f, g_pExoInput->PollInput(INPUTEVENT_AXIS_ACTION_LEFT_RIGHT, INPUTCLASS_GAME)));
+                fUpDown = min(1.0f, max(-1.0f, g_pExoInput->PollInput(INPUTEVENT_AXIS_ACTION_UP_DOWN, INPUTCLASS_GAME)));
             }
+            // With both buttons held, walk forward unless the stick already pushes forward.
+            int bRotate = g_bMouseCameraRotateToggle;
+            if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay1)
+                bRotate = !bRotate;
+            if (bRotate && g_bLeftMouseDown && fUpDown <= 0.0f)
+                fUpDown = -1.0f;
+            float fSensitivity = static_cast<float>(g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nMouseSensitivity);
+            float fIos = GetIosControl(true, (fSensitivity / 100.0f) * -110.0f + 150.0f, 0.3f - (fSensitivity / 100.0f) * 0.3f);
+            IosTemporaryDisableInteraction(0);
+            if (m_pModule != 0 && m_pModule->m_pArea != 0) {
+                void* pArea = static_cast<void*>(m_pModule->m_pArea);
+                if (s_minigameAreaId != pArea) {
+                    s_minigameAreaId = pArea;
+                    ClearIosControl(true);
+                }
+            }
+#ifndef K2_UI_TOUCH
+            // pc and xbox UIs: the keyboard's forward/back axis (or both mouse buttons) drives
+            // both ways, forward negative; the stick only when they are idle.
+            if (fUpDown == 0.0f)
+#else
+            if (fUpDown <= 0.0f)
+#endif
+                fUpDown = fIos;
+            if (ios_gamepad_analog0X != 0.0f)
+                fLeftRight += ios_gamepad_analog0X;
+#ifdef K2_FIX_ENGINE_BUGS
+            // A global fade holds the player still, as K2 does.
+            if (g_pAppManager->m_pClientExoApp->GetInGameGui()->GetGlobalFadeActive()) {
+                fUpDown = 0.0f;
+                fLeftRight = 0.0f;
+            }
+#endif
+#else
+            float fPadTurn = g_pExoInput->PollInput(INPUTEVENT_PAD_CAMERA_TURN, INPUTCLASS_GAME);
+            K2_UNUSED(fPadTurn);
+            if (fUpDown == 0.0f && fLeftRight == 0.0f) {
+                fLeftRight = std::min(1.0f, std::max(-1.0f, g_pExoInput->PollInput(INPUTEVENT_AXIS_ACTION_LEFT_RIGHT, INPUTCLASS_GAME)));
+                fUpDown = std::min(1.0f, std::max(-1.0f, g_pExoInput->PollInput(INPUTEVENT_AXIS_ACTION_UP_DOWN, INPUTCLASS_GAME)));
+            }
+#ifdef K2_UI_TOUCH
+            // The virtual stick replaces the forward axis on the touch port.
+            float fSensitivity = static_cast<float>(g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nMouseSensitivity);
+            float fIos = GetIosControl(true, (fSensitivity / 100.0f) * -110.0f + 150.0f, 0.3f - (fSensitivity / 100.0f) * 0.3f);
+            fUpDown = fIos;
+#endif
+            IosTemporaryDisableInteraction(0);
+            if (m_pModule != 0 && m_pModule->m_pArea != 0) {
+                void* pArea = static_cast<void*>(m_pModule->m_pArea);
+                if (s_minigameAreaId != pArea) {
+                    s_minigameAreaId = pArea;
+                    ClearIosControl(true);
+                }
+            }
+            int bFade = g_pAppManager->m_pClientExoApp->GetInGameGui()->GetGlobalFadeActive();
+            if (bFade) {
+                fUpDown = 0.0f;
+                fLeftRight = 0.0f;
+            }
+#ifndef K2_UI_TOUCH
+            // pc and xbox UIs: the PC's camera-rotate latch (the right button), not the port's
+            // left-press touch-drag one.
+            int bRotate = g_bMouseCameraRotateToggle;
+#else
+            int bRotate = g_bMouseCameraRotateToggleIos;
+#endif
+            if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay1)
+                bRotate = !bRotate;
+#ifdef K2_FIX_ENGINE_BUGS
+            // The look limits ease back 3 degrees a frame at 60 fps, at any frame rate.
+            const float fLookLimitStep =
+                3.0f * 60.0f * (static_cast<float>(static_cast<int>(m_pPauseTimer->GetSnapshotTimeDifference())) / 1000000.0f);
+#else
+            const float fLookLimitStep = 3.0f;
+#endif
+            float fMouseX, fMouseY;
+            g_pExoInput->GetMouseDelta(&fMouseX, &fMouseY);
+            if (IsJoystickConnected() ||
+                (bRotate && !g_bLeftMouseDown &&
+                 (fMouseY > 0.05f || fMouseY < -0.05f || CameraLookUp > 0.0f) &&
+                 (fMouseX < 0.05f || -0.05f < fMouseX))) {  // (sic) always true; the intent was probably && here (a mostly-vertical drag)
+                // Camera look takes its pitch and yaw directly from the FL_LOOKUP/FL_LOOKDOWN 2DA.
+                pCamera = static_cast<CSWCameraOnAStick*>(
+                    g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->GetBehavior(BEHAVIOR_CAMERA_ON_A_STICK));
+                if (pCamera != 0) {
+                    C2DA* pCameraStyle = g_pRules->m_p2DArrays->m_pCameraStyle;
+                    pCameraStyle->GetFLOATEntry(0, "FL_LOOKUP", &CameraLookUp);
+                    pCameraStyle->GetFLOATEntry(0, "FL_LOOKDOWN", &CameraLookDown);
+                    pCamera->m_fSavedTiltSpeed = pCamera->m_fTiltSpeed;
+                    pCamera->m_fTiltSpeed = 300.0f;
+                }
+            } else {
+                // Tilt decays CameraLookUp/CameraLookDown toward the camera 2DA's tilt bounds.
+                float fTiltUp, fTiltDown, fTiltSpeed;
+                C2DA* pCameraStyle = g_pRules->m_p2DArrays->m_pCameraStyle;
+                pCameraStyle->GetFLOATEntry(0, "TILTUP", &fTiltUp);
+                pCameraStyle->GetFLOATEntry(0, "TILTDOWN", &fTiltDown);
+                pCameraStyle->GetFLOATEntry(0, "TILTSPEED", &fTiltSpeed);
+                CSWCameraOnAStick* pCamera = static_cast<CSWCameraOnAStick*>(
+                    g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->GetBehavior(BEHAVIOR_CAMERA_ON_A_STICK));
+                if (CameraLookUp > fTiltUp) {
+                    CameraLookUp -= fLookLimitStep;
+                    if (CameraLookUp < fTiltUp)
+                        CameraLookUp = fTiltUp;
+                } else if (pCamera != 0)
+                    pCamera->m_fTiltSpeed = pCamera->m_fSavedTiltSpeed;
+                if (CameraLookDown > fTiltDown) {
+                    CameraLookDown -= fLookLimitStep;
+                    if (CameraLookDown < fTiltDown)
+                        CameraLookDown = fTiltDown;
+                } else if (pCamera != 0)
+                    pCamera->m_fTiltSpeed = fTiltSpeed;
+            }
+#ifndef K2_UI_TOUCH
+            // pc and xbox UIs: both buttons held walk forward unless the keys already push back,
+            // and the look tilt eases back to level.
+            if (bRotate && g_bLeftMouseDown && fUpDown <= 0.0f) {
+                CSWCameraOnAStick* pCamera = static_cast<CSWCameraOnAStick*>(
+                    g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->GetBehavior(BEHAVIOR_CAMERA_ON_A_STICK));
+                if (CameraLookUp > 0.0f) {
+                    CameraLookUp -= fLookLimitStep;
+                    if (CameraLookUp < 0.0f)
+                        CameraLookUp = 0.0f;
+                } else if (pCamera != 0)
+                    pCamera->m_fTiltSpeed = pCamera->m_fSavedTiltSpeed;
+                if (CameraLookDown > 0.0f) {
+                    CameraLookDown -= fLookLimitStep;
+                    if (CameraLookDown < 0.0f)
+                        CameraLookDown = 0.0f;
+                } else if (pCamera != 0)
+                    pCamera->m_fTiltSpeed = pCamera->m_fSavedTiltSpeed;
+                fUpDown = -1.0f;
+            }
+#endif
+#endif
+            if (g_pExoInput->PollInput(INPUTEVENT_WALK_MODIFY, INPUTCLASS_GAME) != 0.0f)
+                m_pPlayerControl->SetPlayerWalking(1);
+            else
+                m_pPlayerControl->SetPlayerWalking(0);
+
+            if (pCharacter != 0 && pCharacter->IsDriveAnimationBlocked() == 1) {
+                if ((pCharacter->m_nStateFlags & 1) && !m_pClientOptions->m_bGameplay5) {
+                    fUpDown = 0.0f;
+                    fLeftRight = 0.0f;
+                }
+                if (fUpDown == 0.0f && fLeftRight == 0.0f)
+                    m_fDriveInterruptDelay = -1.0f;
+#if KOTOR1
+                // K1: a zero or stale timer restarts at 0.3 s; when it runs out the move goes
+                // through, and a slow walk re-arms it for 0.1 s.
+#ifdef K2_FIX_ENGINE_BUGS
+                // The 0.3 s delay starts on a fresh press only; once it has run out the keys
+                // drive every frame, as K2 does.
+                else if (m_fDriveInterruptDelay == -1.0f || m_fDriveInterruptDelay == 0.0f)
+                    m_fDriveInterruptDelay = 0.3f;
+                if (m_fDriveInterruptDelay != -1.0f) {
+#else
+                else if (m_fDriveInterruptDelay <= 0.0f)
+                    m_fDriveInterruptDelay = 0.3f;
+                if (m_fDriveInterruptDelay > 0.0f) {
+#endif
+                    m_fDriveInterruptDelay -= fDelta;
+#ifdef K2_FIX_ENGINE_BUGS
+                    if (m_fDriveInterruptDelay < -0.5f)
+                        m_fDriveInterruptDelay = -0.5f;
+#endif
+                    pServer = pCharacter->GetServerCreature();
+                    bCommandable = 1;
+                    if (pServer != 0)
+                        bCommandable = pServer->m_bCommandable;
+                    if (m_fDriveInterruptDelay <= 0.0f) {
+                        if (bCommandable) {
+                            if (m_pPlayerControl->GetCurSpeed() > 0.25f) {
+                                pCharacter->ClearAllActions();
+                                pCharacter->AbortFireForgetAnimation(0);
+                                pCharacter->SetLockOrientationToObject(OBJECT_INVALID, 0);
+                                pCharacter->SetEngagedState(0);
+                                pCamera = static_cast<CSWCameraOnAStick*>(
+                                    g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->GetBehavior(BEHAVIOR_CAMERA_ON_A_STICK));
+                                if (pCamera != 0)
+                                    pCamera->ClearCombatCamera();
+                                pCharacter->SetWayPoints(0, 0);
+                            }
+#ifndef K2_FIX_ENGINE_BUGS
+                            else
+                                m_fDriveInterruptDelay = 0.1f;
+#endif
+                        }
+                    } else {
+                        fUpDown = 0.0f;
+                        fLeftRight = 0.0f;
+                    }
+                }
+#else
+                else {
+                    if (m_fDriveInterruptDelay < 0.0f)
+                        m_fDriveInterruptDelay = 0.3f;
+                    if (m_fDriveInterruptDelay >= 0.0f) {
+                        m_fDriveInterruptDelay -= fDelta;
+                        pServer = pCharacter->GetServerCreature();
+                        bCommandable = 1;
+                        if (pServer != 0)
+                            bCommandable = pServer->m_bCommandable;
+                        if (m_fDriveInterruptDelay <= 0.0f) {
+                            m_fDriveInterruptDelay = 0.0f;
+                            if (bCommandable) {
+                                if (m_pPlayerControl->GetCurSpeed() > 0.25f) {
+                                    m_fDriveInterruptDelay = -1.0f;
+                                    pCharacter->ClearAllActions();
+                                    pCharacter->AbortFireForgetAnimation(0);
+                                    pCharacter->SetLockOrientationToObject(OBJECT_INVALID, 0);
+                                    pCharacter->SetEngagedState(0);
+                                    pCamera = static_cast<CSWCameraOnAStick*>(
+                                        g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->GetBehavior(BEHAVIOR_CAMERA_ON_A_STICK));
+                                    if (pCamera != 0)
+                                        pCamera->ClearCombatCamera();
+                                    pCharacter->SetWayPoints(0, 0);
+                                }
+                            } else
+                                m_fDriveInterruptDelay = -1.0f;
+                        } else {
+                            fUpDown = 0.0f;
+                            fLeftRight = 0.0f;
+                        }
+                    }
+                }
+#endif
+            }
+            if (pCharacter != 0) {
+                // Party-member running-shoe combat message, the strref picked by move speed.
+                int nIndex = m_pParty->GetIndex(pCharacter->m_objectId);
+                if (nIndex >= 0) {
+                    CSWPartyMemberData* pMember = &m_pParty->m_members[nIndex];
+                    if (pCharacter->m_nStateFlags & 1) {
+                        if (m_pPlayerControl->GetCurSpeed() < 0.25f) {
+                            if (pMember->m_nCombatMessageStrRef == STRREF_PLAYER_MOVING_CANCEL_COMBAT)
+                                pMember->SetCombatMessage(STRREF_COMBAT_MODE_ENGAGED);
+                        } else
+                            pMember->SetCombatMessage(STRREF_PLAYER_MOVING_CANCEL_COMBAT);
+                    }
+                }
+            }
+            // Moving for half a second drops the last target.
+            if (!m_combatMode && m_fEnemyAutoPauseTimer <= 0.0f && m_lastTarget != OBJECT_INVALID &&
+                m_pPlayerControl->GetCurSpeed() >= 0.25f) {
+                m_fCombatStreak += fDelta;
+                if (m_fCombatStreak >= 0.5f) {
+                    m_fCombatStreak = 0.0f;
+                    m_lastTarget = OBJECT_INVALID;
+                }
+            } else
+                m_fCombatStreak = 0.0f;
+            m_pPlayerControl->UpDown(fUpDown);
+            m_pPlayerControl->LeftRight(fLeftRight);
+        } else {
+            // When not driving, the navigate camera's pivot writes and the free-look tilt run, with
+            // no player move.
+            if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nCameraMode == CClientOptions::CAMERA_MODE_NAVIGATE) {
+                fUpDown = g_pExoInput->PollInput(INPUTEVENT_PAD_MOVE_Y, INPUTCLASS_GAME);
+                fLeftRight = g_pExoInput->PollInput(INPUTEVENT_PAD_MOVE_X, INPUTCLASS_GAME);
+                if (fUpDown == 0.0f && fLeftRight == 0.0f) {
+                    fLeftRight = g_pExoInput->PollInput(INPUTEVENT_AXIS_ACTION_LEFT_RIGHT, INPUTCLASS_GAME);
+                    fUpDown = g_pExoInput->PollInput(INPUTEVENT_AXIS_ACTION_UP_DOWN, INPUTCLASS_GAME);
+                }
+#if !KOTOR1  // K1's pivot camera ignores the fade
+                int bFade = g_pAppManager->m_pClientExoApp->GetInGameGui()->GetGlobalFadeActive();
+                if (bFade) {
+                    fUpDown = 0.0f;
+                    fLeftRight = 0.0f;
+                }
+#endif
+                fTilt = g_pExoInput->PollInput(INPUTEVENT_PAD_CAMERA_TILT, INPUTCLASS_GAME);
+                fTurn = g_pExoInput->PollInput(INPUTEVENT_PAD_CAMERA_TURN, INPUTCLASS_GAME);
+                pNavigate = static_cast<CSWCameraNavigate*>(
+                    g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->GetBehavior(BEHAVIOR_CURRENT));
+                if (pNavigate != 0 && pNavigate->GetType() == BEHAVIOR_CAMERA_NAVIGATE) {
+                    pNavigate->m_fSpeed = fUpDown * 10.0f;
+                    pNavigate->m_fStrafe = fLeftRight * 10.0f;
+                    pNavigate->m_fTilt = fTilt * -30.0f;
+                    pNavigate->m_fTurn = fTurn * -60.0f;
+                    pNavigate->m_fRoll = fUpDown * fTurn * -90.0f;
+                }
+            }
+            if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK) {
+                fUpDown = g_pExoInput->PollInput(INPUTEVENT_PAD_MOVE_Y, INPUTCLASS_GAME);
+                fLeftRight = g_pExoInput->PollInput(INPUTEVENT_PAD_MOVE_X, INPUTCLASS_GAME);
+                if (fUpDown == 0.0f && fLeftRight == 0.0f) {
+                    fLeftRight = g_pExoInput->PollInput(INPUTEVENT_AXIS_ACTION_LEFT_RIGHT, INPUTCLASS_FREELOOK);
+                    fUpDown = g_pExoInput->PollInput(INPUTEVENT_AXIS_ACTION_UP_DOWN, INPUTCLASS_FREELOOK);
+                }
+                if (fUpDown != 0.0f || fLeftRight != 0.0f)
+                    g_pAppManager->m_pClientExoApp->GetModule()->AcclTiltCamera(fUpDown);
+            }
+#if KOTOR1
+            auto_run_active = 0;
+#endif
+            m_pPlayerControl->UpDown(0.0f);
+            m_pPlayerControl->LeftRight(0.0f);
         }
     }
 
     // Per-frame mini-game tick while not in normal player control.
-    {
-        CSWMiniGame* pMG;
-        if (GetPlayerCreature() == 0) {
-            if (m_pModule != 0 && m_pModule->m_pArea != 0 &&
+    CSWMiniGame* pMiniGame;
+    if (GetPlayerCreature() != 0) {
+        m_pPlayerControl->Control(fDelta);
+        if (m_pModule != 0 && m_pModule->m_pArea != 0 && m_pModule->m_pArea->m_pMiniGame != 0)
+            m_pModule->m_pArea->m_pMiniGame->Control(fDelta);
 #if KOTOR1
-                m_pModule->m_pArea->m_pMiniGame != 0) {
+    } else if (m_pModule != 0 && m_pModule->m_pArea != 0 && m_pModule->m_pArea->m_pMiniGame != 0) {
 #else
-                m_pModule->m_pArea->m_pMiniGame != 0 && !b107per) {
+    } else if (m_pModule != 0 && m_pModule->m_pArea != 0 && m_pModule->m_pArea->m_pMiniGame != 0 &&
+               !bPeragusDialog) {
 #endif
-                pMG = m_pModule->m_pArea->m_pMiniGame;
+        pMiniGame = m_pModule->m_pArea->m_pMiniGame;
+        float fY, fX;
+        switch (pMiniGame->m_type) {
 #if KOTOR1
-                if (pMG->m_type == 2) {
-                    float fAmp = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_ARROW_LEFT_RIGHT, INPUTCLASS_MINIGAME)) +
-                                 static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_MG_LEFT_RIGHT, INPUTCLASS_MINIGAME));
-                    float fAmp2 = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_ARROW_UP_DOWN, INPUTCLASS_MINIGAME)) +
-                                  static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_MG_UP_DOWN, INPUTCLASS_MINIGAME));
-                    CClientOptions* pOptsMG = g_pAppManager->m_pClientExoApp->GetClientOptions();
-                    fAmp2 = fAmp2 <= -1.0f ? -1.0f : fAmp2;
-                    fAmp2 = fAmp2 > 1.0f ? 1.0f : fAmp2;
-                    if (pOptsMG != 0 &&
-                        g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay3 != 0)
-                        fAmp2 = -fAmp2;
-                    fAmp = fAmp <= -1.0f ? -1.0f : fAmp;
-                    fAmp = fAmp > 1.0f ? 1.0f : fAmp;
-                    {
-                        Vector vAxis = { fAmp, 0.0f, fAmp2 };
-                        pMG->UpdateAxis(vAxis, fDelta);
-                    }
-                    g_pExoInput->PollInput(INPUTEVENT_MINIGAME_MOUSE_X, INPUTCLASS_MINIGAME);
-                    g_pExoInput->PollInput(INPUTEVENT_MINIGAME_MOUSE_Y, INPUTCLASS_MINIGAME);
-                    {
-                        float fMX = GetIosControl(false, s_iosCtrlAxisScale, s_iosType2Scaler);
-                        float fMY = GetIosControl(true, s_iosCtrlAxisScale, s_iosType2Scaler);
-                        if (g_pAppManager->m_pClientExoApp->GetClientOptions() != 0 &&
-                            g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay3 != 0)
-                            fMY = -fMY;
-                        pMG->UpdateMouse(fMX, fMY, fDelta);
-                        if (GetPausedByCombat() == 0)
-                            g_pExoInput->SetMousePos(static_cast<short>(m_pSWGuiManager->m_nScreenWidth / 2),
-                                                     static_cast<short>(m_pSWGuiManager->m_nScreenHeight / 2));
-                    }
-                } else if (pMG->m_type == 1) {
-                    // K1 polls the turn keys and drops them: the swoop steers by the touch stick only.
-                    float fTurn = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_ARROW_LEFT_RIGHT, INPUTCLASS_MINIGAME)) +
-                                  static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_MG_LEFT_RIGHT, INPUTCLASS_MINIGAME));
-                    (void)fTurn;
-                    float fSteer = GetIosControl(false, s_fSwoopIosScale, s_iosType1Scaler);
-                    Vector vAxis = { fSteer, 0.0f, 0.0f };
-                    pMG->UpdateAxis(vAxis, fDelta);
-                }
-#else
-                if (pMG->m_type == 2) {
-                    float fJsX = 0.0f, fJsY = 0.0f;
-                    g_pExoInput->GetJoystickNStick(0, &fJsX, &fJsY);
-                    if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay3 != 0)
-                        fJsY = -fJsY;
-                    pMG->UpdateJoystick(fJsX, fJsY, fDelta);
-                    float fAmp = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_ARROW_LEFT_RIGHT, INPUTCLASS_MINIGAME)) +
-                                 static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_MG_LEFT_RIGHT, INPUTCLASS_MINIGAME));
-                    fAmp = std::min(1.0f, std::max(-1.0f, fAmp));
-                    float fAmp2 = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_ARROW_UP_DOWN, INPUTCLASS_MINIGAME)) +
-                                  static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_MG_UP_DOWN, INPUTCLASS_MINIGAME));
-                    fAmp2 = std::min(1.0f, std::max(-1.0f, fAmp2));
-                    float fMX, fMY;
-                    CClientOptions* pOptsMG = g_pAppManager->m_pClientExoApp->GetClientOptions();
-                    if (pOptsMG != 0 && g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay3 != 0)
-                        fAmp2 = -fAmp2;
-                    {
-                        Vector vAxis = { fAmp, 0.0f, fAmp2 };
-                        pMG->UpdateAxis(vAxis, fDelta);
-                    }
-#ifdef K2_FIX_ENGINE_BUGS
-                    {
-                        // The mouse pair is the frame's travel; taken as its rate at 60 fps, the
-                        // turret turns as far for the same travel at any frame rate.
-                        const float fMouseRate = fDelta > 0.0f ? (1.0f / 60.0f) / fDelta : 1.0f;
-                        fMX = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_MINIGAME_MOUSE_X, INPUTCLASS_MINIGAME)) / g_fMouseSensitivity * fMouseRate;
-                        fMY = -static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_MINIGAME_MOUSE_Y, INPUTCLASS_MINIGAME)) / g_fMouseSensitivity * fMouseRate;
-                    }
-#else
-                    fMX = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_MINIGAME_MOUSE_X, INPUTCLASS_MINIGAME)) / g_fMouseSensitivity;
-                    fMY = -static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_MINIGAME_MOUSE_Y, INPUTCLASS_MINIGAME)) / g_fMouseSensitivity;
-#endif
-                    fMX = std::min(1.0f, std::max(-1.0f, fMX));
-                    fMY = std::min(1.0f, std::max(-1.0f, fMY));
-                    {
-#ifdef K2_UI_TOUCH
-                        // The virtual stick replaces the mouse pair on the touch port.
-                        float fIosX = GetIosControl(false, s_iosCtrlAxisScale, s_iosType2Scaler, false);
-                        float fIosY = GetIosControl(true, s_iosCtrlAxisScale, s_iosType2Scaler, false);
-                        fMX = fIosX;
-                        fMY = fIosY;
-#endif
-                        if (g_pAppManager->m_pClientExoApp->GetClientOptions() != 0 &&
-                            g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay3 != 0)
-                            fMY = -fMY;
-                        pMG->UpdateMouse(fMX, fMY, fDelta);
-                        if (GetPausedByCombat() == 0 &&
-                            g_pAppManager->m_pClientExoApp->GetInputClass() != INPUTCLASS_GAME)
-                            g_pExoInput->SetMousePos(static_cast<short>(m_pSWGuiManager->m_nScreenWidth / 2),
-                                                     static_cast<short>(m_pSWGuiManager->m_nScreenHeight / 2), true);
-                    }
-                } else if (pMG->m_type == 1) {
-                    float fJsX = 0.0f, fJsY = 0.0f;
-                    g_pExoInput->GetJoystickNStick(0, &fJsX, &fJsY);
-                    // The clamps are min(1, max(-1, x)), so a NaN reading is -1.
-                    fJsX = std::min(1.0f, std::max(-1.0f, fJsX));
-                    if (fJsX == 0.0f) {
-                        float fS = static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_ARROW_LEFT_RIGHT, INPUTCLASS_MINIGAME)) +
-                                   static_cast<float>(g_pExoInput->PollInput(INPUTEVENT_AXIS_MG_LEFT_RIGHT, INPUTCLASS_MINIGAME));
-                        fJsX = std::min(1.0f, std::max(-1.0f, fS));
-                    }
-                    short nAreaW = m_pSWGuiManager->m_nScreenWidth;
-                    static float s_minigameScale = static_cast<float>(nAreaW) * 0.0009765625f * 120.0f;
-                    Vector vAxis = { GetIosControl(false, s_minigameScale, s_iosType1Scaler, false) + fJsX, 0.0f, 0.0f };
-                    pMG->UpdateAxis(vAxis, fDelta);
-                    if (GetPausedByCombat() == 0 &&
-                        g_pAppManager->m_pClientExoApp->GetInputClass() != INPUTCLASS_GAME)
-                        g_pExoInput->SetMousePos(static_cast<short>(m_pSWGuiManager->m_nScreenWidth / 2),
-                                                 static_cast<short>(m_pSWGuiManager->m_nScreenHeight / 2), true);
-                }
-#endif
-                pMG->Control(fDelta);
+        case 2:
+            fX = min(1.0f, max(-1.0f, g_pExoInput->PollInput(INPUTEVENT_AXIS_ARROW_LEFT_RIGHT, INPUTCLASS_MINIGAME) +
+                 g_pExoInput->PollInput(INPUTEVENT_AXIS_MG_LEFT_RIGHT, INPUTCLASS_MINIGAME)));
+            fY = min(1.0f, max(-1.0f, g_pExoInput->PollInput(INPUTEVENT_AXIS_ARROW_UP_DOWN, INPUTCLASS_MINIGAME) +
+                 g_pExoInput->PollInput(INPUTEVENT_AXIS_MG_UP_DOWN, INPUTCLASS_MINIGAME)));
+            if (g_pAppManager->m_pClientExoApp->GetClientOptions() != 0 &&
+                g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay3)
+                fY = -fY;
+            {
+                Vector vAxis(fX, 0.0f, fY);
+                pMiniGame->UpdateAxis(vAxis, fDelta);
             }
-        } else {
-            m_pPlayerControl->Control(fDelta);
-            if (m_pModule != 0 && m_pModule->m_pArea != 0 && m_pModule->m_pArea->m_pMiniGame != 0)
-                m_pModule->m_pArea->m_pMiniGame->Control(fDelta);
+            // The touch stick replaces the mouse pair.
+            g_pExoInput->PollInput(INPUTEVENT_MINIGAME_MOUSE_X, INPUTCLASS_MINIGAME);
+            g_pExoInput->PollInput(INPUTEVENT_MINIGAME_MOUSE_Y, INPUTCLASS_MINIGAME);
+            {
+                float fIosX = GetIosControl(false, s_iosCtrlAxisScale, s_iosType2Scaler);
+                fX = fIosX;
+                float fIosY = GetIosControl(true, s_iosCtrlAxisScale, s_iosType2Scaler);
+                fY = fIosY;
+                if (g_pAppManager->m_pClientExoApp->GetClientOptions() != 0 &&
+                    g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay3)
+                    fY = -fY;
+                pMiniGame->UpdateMouse(fX, fY, fDelta);
+                if (!GetPausedByCombat())
+                    g_pExoInput->SetMousePos(m_pSWGuiManager->m_nScreenWidth / 2, m_pSWGuiManager->m_nScreenHeight / 2);
+            }
+            break;
+        case 1:
+            // K1 polls the turn keys and drops them: the swoop steers by the touch stick only.
+            fX = min(1.0f, max(-1.0f, g_pExoInput->PollInput(INPUTEVENT_AXIS_ARROW_LEFT_RIGHT, INPUTCLASS_MINIGAME) +
+                 g_pExoInput->PollInput(INPUTEVENT_AXIS_MG_LEFT_RIGHT, INPUTCLASS_MINIGAME)));
+            {
+                float fIosX = GetIosControl(false, s_fSwoopIosScale, s_iosType1Scaler);
+                fX = fIosX;
+                Vector vAxis(fX, 0.0f, 0.0f);
+                pMiniGame->UpdateAxis(vAxis, fDelta);
+            }
+            break;
+#else
+        case 2:
+            {
+                float fStickY, fStickX;
+                g_pExoInput->GetJoystickNStick(0, &fStickX, &fStickY);
+                if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay3)
+                    fStickY = -fStickY;
+                pMiniGame->UpdateJoystick(fStickX, fStickY, fDelta);
+            }
+            fX = std::min(1.0f, std::max(-1.0f, g_pExoInput->PollInput(INPUTEVENT_AXIS_ARROW_LEFT_RIGHT, INPUTCLASS_MINIGAME) +
+                 g_pExoInput->PollInput(INPUTEVENT_AXIS_MG_LEFT_RIGHT, INPUTCLASS_MINIGAME)));
+            fY = std::min(1.0f, std::max(-1.0f, g_pExoInput->PollInput(INPUTEVENT_AXIS_ARROW_UP_DOWN, INPUTCLASS_MINIGAME) +
+                 g_pExoInput->PollInput(INPUTEVENT_AXIS_MG_UP_DOWN, INPUTCLASS_MINIGAME)));
+            if (g_pAppManager->m_pClientExoApp->GetClientOptions() != 0 &&
+                g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay3)
+                fY = -fY;
+            {
+                Vector vAxis(fX, 0.0f, fY);
+                pMiniGame->UpdateAxis(vAxis, fDelta);
+            }
+            fX = g_pExoInput->PollInput(INPUTEVENT_MINIGAME_MOUSE_X, INPUTCLASS_MINIGAME) / g_fMouseSensitivity;
+            fY = -g_pExoInput->PollInput(INPUTEVENT_MINIGAME_MOUSE_Y, INPUTCLASS_MINIGAME) / g_fMouseSensitivity;
+#ifdef K2_FIX_ENGINE_BUGS
+            {
+                // The mouse pair is the frame's travel; taken as its rate at 60 fps, the turret
+                // turns as far for the same travel at any frame rate.
+                const float fMouseRate = fDelta > 0.0f ? (1.0f / 60.0f) / fDelta : 1.0f;
+                fX *= fMouseRate;
+                fY *= fMouseRate;
+            }
+#endif
+            fX = std::min(1.0f, std::max(-1.0f, fX));
+            fY = std::min(1.0f, std::max(-1.0f, fY));
+            {
+#ifdef K2_UI_TOUCH
+                // The virtual stick replaces the mouse pair on the touch port.
+                float fIosX = GetIosControl(false, s_iosCtrlAxisScale, s_iosType2Scaler, false);
+                fX = fIosX;
+                float fIosY = GetIosControl(true, s_iosCtrlAxisScale, s_iosType2Scaler, false);
+                fY = fIosY;
+#endif
+                if (g_pAppManager->m_pClientExoApp->GetClientOptions() != 0 &&
+                    g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay3)
+                    fY = -fY;
+                pMiniGame->UpdateMouse(fX, fY, fDelta);
+                if (!GetPausedByCombat() && g_pAppManager->m_pClientExoApp->GetInputClass())
+                    g_pExoInput->SetMousePos(m_pSWGuiManager->m_nScreenWidth / 2, m_pSWGuiManager->m_nScreenHeight / 2, true);
+            }
+            break;
+        case 1:
+            fX = 0.0f;
+            fY = 0.0f;
+            g_pExoInput->GetJoystickNStick(0, &fX, &fY);
+            // The clamps are min(1, max(-1, x)), so a NaN reading is -1.
+            fX = std::min(1.0f, std::max(-1.0f, fX));
+            if (fX == 0.0f)
+                fX = std::min(1.0f, std::max(-1.0f, g_pExoInput->PollInput(INPUTEVENT_AXIS_ARROW_LEFT_RIGHT, INPUTCLASS_MINIGAME) +
+                 g_pExoInput->PollInput(INPUTEVENT_AXIS_MG_LEFT_RIGHT, INPUTCLASS_MINIGAME)));
+            {
+                float fWidth = static_cast<float>(m_pSWGuiManager->m_nScreenWidth);
+                static float s_minigameScale = fWidth * 0.0009765625f * 120.0f;
+                fX = GetIosControl(false, s_minigameScale, s_iosType1Scaler, false) + fX;
+                Vector vAxis(fX, 0.0f, 0.0f);
+                pMiniGame->UpdateAxis(vAxis, fDelta);
+            }
+            if (!GetPausedByCombat() && g_pAppManager->m_pClientExoApp->GetInputClass())
+                g_pExoInput->SetMousePos(m_pSWGuiManager->m_nScreenWidth / 2, m_pSWGuiManager->m_nScreenHeight / 2, true);
+            break;
+#endif
         }
+        pMiniGame->Control(fDelta);
     }
-    }
-
-process_input_end:
-    (void)nMouseTarget;
-    (void)&sModuleProbe;
-    return;
 }
 
 // Dispatches a bound action id to its handler.
 int CClientExoAppInternal::HandleInputEvent(int nAction, int nParam)
 {
-    int handled = 0;
-    int nAbility = 0;
-
-    switch (nAction) {
-
-    // In-game panel keys.
-    case INPUTEVENT_PANEL_EQUIP: case INPUTEVENT_PANEL_INVENTORY:
-    case INPUTEVENT_PANEL_CHARACTER: case INPUTEVENT_PANEL_ABILITIES:
-    case INPUTEVENT_PANEL_MESSAGES: case INPUTEVENT_PANEL_JOURNAL:
-    case INPUTEVENT_PANEL_MAP: case INPUTEVENT_PANEL_OPTIONS:
-        if (nParam != 0) {
-            if (m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK) {
-                g_bShowIndicator = 1;
-                GetModule()->RestoreCamera();
-                SetInputClass(INPUTCLASS_GAME, 1);
-            }
-            // A dead character is a hazard; otherwise show, hide or switch the panel.
-            if (GetControlledCharacterDead() != 0) {
-                if (m_nGameOverReason != 0)
-                    HurryDeathSequence();
-                return 0;
-            }
-            // The m_nGlobalDialogState and modal-panel gate decides show, hide or switch.
-            if (m_pInGameGui->m_nGlobalDialogState == 0 &&
-                m_pSWGuiManager->m_modalPanels.m_count == 0) {
-                int nPanel = nAction - INPUTEVENT_PANEL_EQUIP;
-                if (m_pInGameGui->m_swGuiToggleState == CGuiInGame::SWGUI_STATE_COVERED) {
-                    if (m_pInGameGui->m_lastGuiPanel == nPanel) {
-                        if (m_pInGameGui->HideSWInGameGui(0) != 0) {
-                            SetInputClass(INPUTCLASS_GAME, 1);
-                            return 0;
-                        }
-                        return handled;
-                    }
-                    m_pInGameGui->SwitchToSWInGameGui(nPanel);
-                    return 0;
-                }
-                if (m_pInGameGui->ShowSWInGameGui(nPanel) == 0)
-                    return handled;
-                SetInputClass(INPUTCLASS_GUI, 1);
-                return 0;
-            }
-            return 0;
-        }
-        return 0;
-
-    // Live-party hotkeys.
-    case INPUTEVENT_FREELOOK_STICK_X: case INPUTEVENT_FREELOOK_STICK_Y:
-    case INPUTEVENT_FREELOOK_EXIT_KEY1: case INPUTEVENT_FREELOOK_EXIT_KEY2:
-    case INPUTEVENT_FREELOOK_EXIT_KEY3: case INPUTEVENT_FREELOOK_EXIT_KEY4:
-        if (nParam != 0 && m_nGameOverReason == 0)
-            goto retrieve;
-        return 0;
-
-    // Pause toggle and its escape variants.
-    case INPUTEVENT_PAD_PAUSE: case INPUTEVENT_PAUSE: case INPUTEVENT_PAUSE_MINIGAME:
-#if KOTOR1
-        if (nParam != 0 && !IosAnyMainPanelUp()) {
-#else
-        if (nParam != 0) {
-#endif
-            if (m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK) {
-                g_bShowIndicator = 1;
-                GetModule()->RestoreCamera();
-                SetInputClass(INPUTCLASS_GAME, 1);
-            }
-            int bPaused = GetPausedByCombat();
-            __asm__ __volatile__("" ::: "memory");  // idiom-exempt: the pause chain really is duplicated here
-            SetPausedByCombat(bPaused == 0, 4, 0);
-            __asm__ __volatile__("" ::: "memory");  // idiom-exempt: the pause chain really is duplicated here
-            if (g_pAppManager->m_pClientExoApp->GetAutoPaused() != 0)
-                g_pAppManager->m_pClientExoApp->SetAutoPaused(0, 0);
-#if KOTOR1
-            if (GetMiniGamePlayingType() != 0)
-                Ios_minigamePaused = (bPaused == 0);
-#endif
-            if (bPaused != 0) {
-                g_pAppManager->m_pClientExoApp->GetSWGuiManager()->PlayGuiSound(GUISOUND_ACTION_MENU_USE);
-                return 0;
-            }
-            if (g_pAppManager->m_pClientExoApp->ShowTutorialWindow(
-                    6, OBJECT_INVALID, OBJECT_INVALID, 0) != 0)
-                return handled;
-            goto playSound;
-        }
-        return 0;
-
-    // Clear one queued action.
-    case INPUTEVENT_CLEAR_ONE_ACTION: case INPUTEVENT_ACTION_MENU_REMOVE_QUEUED:
-        if (nParam != 0) {
-            if (m_pInGameGui != 0) {
-                CSWGuiMainInterface* pMain = m_pInGameGui->m_pMainInterface;
-                if (pMain != 0) {
-                    pMain->ClearOneAction();
-                    return 0;
-                }
-                return handled;
-            }
-        }
-        return 0;
-
-    // Rotate-camera press and release, with the mouse-grab follow-through.
-    case INPUTEVENT_LEFT_LOOKABOUT: case INPUTEVENT_RIGHT_LOOKABOUT:
-#if KOTOR1
-        if (m_pInGameGui == 0 || m_pInGameGui->m_bInGameMenuShown == 0)
-            g_bMouseCameraRotateToggle = nParam;
-        return 0;
-#else
-        if (!AllowMouseLookToggle())
-            return handled;
-        EnableMouseCameraRotateToggle(nParam != 0);
-        return 0;
-#endif
-
-    // Shift-action state latch.
-    case INPUTEVENT_ALTERNATE_ACTIONS: case INPUTEVENT_ALTERNATE_ACTIONS2:
-        g_bShiftActionState = nParam;
-        return handled;
-
-    // High-speed camera-mode toggle.
-#if KOTOR1
-    case INPUTEVENT_PAD_FREELOOK: case INPUTEVENT_KEY_CAPSLOCK:
-#else
-    case INPUTEVENT_PAD_FREELOOK: case INPUTEVENT_FREELOOK:
-#endif
-        if (GetPlayerCreature() != 0) {
-            CSWCCreature* pPC = GetPlayerCreature();
-            if (nParam != 0 && pPC->m_bInCombat == 0) {
-                if (m_nGameOverReason != 0)
-                    return 0;
-                if (m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK)
-                    goto retrieve;
-                if (GetPlayerCreature()->GetServerCreature() != 0 &&
-                    GetPlayerCreature()->GetServerCreature()
-                            ->m_actionList.m_pInternal->m_pHead == 0 &&
-                    g_pAppManager->m_pClientExoApp->GetPausedByCombat() == 0) {
-                    int nHSMode = g_nHSMode;
-                    g_bShowIndicator = 0;
-                    CSWCModule* pHSModule = GetModule();
-                    if (nHSMode == 1) {
-                        pHSModule->SetNavigateCamera();
-                        g_nHSMode++;
-                        return handled;
-                    }
-                    pHSModule->SetFreeLookCamera(m_pParty->GetPlayerCharacter()->m_objectId);
-                    SetInputClass(INPUTCLASS_FREELOOK, 1);
-                    return 0;
-                }
-                goto retrieve;
-            }
-        }
-        return handled;
-
-    // Change character, to the next living party member.
-    case INPUTEVENT_PAD_CHANGE_CHARACTER: case INPUTEVENT_CHANGE_CHARACTER:
-        if (nParam != 0) {
-            if (m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK) {
-                g_bShowIndicator = 1;
-                GetModule()->RestoreCamera();
-                SetInputClass(INPUTCLASS_GAME, 1);
-            } else {
-                ChangeCharacterToNextLivingPartyMember(0, 1, 1);
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->ChangeCharacter();
-            }
-            goto playSound;
-        }
-        return 0;
-
-    // In-game menu toggle.
-    case INPUTEVENT_PAD_MENU: case INPUTEVENT_GUI:
-        if (nParam != 0) {
-#if !KOTOR1
-            m_pSWGuiManager->HandleInputEvent(nAction, nParam);
-            if (g_gameMenuCancelledActivateInGameGuiButton != 0) {
-                g_gameMenuCancelledActivateInGameGuiButton = 0;
-                return handled;
-            }
-#endif
-            // Remember the free-look camera for the solo fallback below.
-            int bWasFreeLook = 0;
-            if (m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK) {
-                bWasFreeLook = 1;
-                g_bShowIndicator = 1;
-                GetModule()->RestoreCamera();
-                SetInputClass(INPUTCLASS_GAME, 1);
-            }
-            if (GetControlledCharacterDead() != 0) {
-                if (m_nGameOverReason != 0) {
-                    HurryDeathSequence();
-                    return 0;
-                }
-                CSWGuiMessageBox* pBox = m_pInGameGui->m_pSoloModeQueryBox;
-                pBox->SetAllowCancel(0);
-                pBox->SetCallback(0, 0, 0);
-                pBox->SetMessage(STRREF_START_MENU_UNCONSCIOUS);
-                m_pSWGuiManager->AddPanel(pBox, 1, 1);
-                return 0;
-            }
-            if (m_pInGameGui->m_nGlobalDialogState != 0)
-                goto soloFallback;
-            // Solo panel toggle through the SW party's player character.
-            if (g_pAppManager->m_pClientExoApp->GetSWParty() == 0)
-                goto soloFallback;
-            if (g_pAppManager->m_pClientExoApp->GetSWParty()
-                    ->GetPlayerCharacter() == 0)
-                goto soloFallback;
-            if (m_pInGameGui->m_swGuiToggleState == CGuiInGame::SWGUI_STATE_COVERED) {
-                if (m_pInGameGui->HideSWInGameGui(0) != 0)
-                    goto setInput01;
-                goto soloFallback;
-            }
-            if (m_inputClass != INPUTCLASS_GAME)
-                goto soloFallback;
-            // A failed ShowSWInGameGui of the options screen forwards the menu toggle.
-            if (m_pInGameGui->ShowSWInGameGui(CGuiInGame::SCREEN_OPTIONS) == 0)
-                goto soloFallback;
-            SetInputClass(INPUTCLASS_GUI, 1);
-            g_pAppManager->m_pClientExoApp->ShowTutorialWindow(
-                7, OBJECT_INVALID, OBJECT_INVALID, 0);
-            return 0;
-        soloFallback:
-            // The free-look camera returns early, otherwise the menu toggle is forwarded.
-            if (bWasFreeLook)
-                return 0;
-            m_pSWGuiManager->HandleInputEvent(INPUTEVENT_KEY_ESCAPE, 1);
-            return 0;
-        }
-        return 0;
-
-    // Retrieve mode.
-    case INPUTEVENT_FREELOOK_EXIT: case INPUTEVENT_FREELOOK_EXIT_ALT:
-        if (nParam != 0)
-            goto retrieve;
-        return 0;
-
-#if KOTOR1
-    case INPUTEVENT_MINIGAME_MOUSE_LEFT: case INPUTEVENT_MG_SHOOT:
-        if (nParam != 0 && m_pModule != 0 && m_pModule->m_pArea != 0 &&
-            GetPausedByCombat() == 0) {
-            CSWMiniGame* pGame = m_pModule->m_pArea->m_pMiniGame;
-            if (pGame == 0)
-                return 0;
-            if (pGame->m_pPlayer == 0)
-                return handled;
-            static_cast<CSWMiniPlayer*>(pGame->m_pPlayer)->Fire();
-            return 0;
-        }
-        return 0;
-
-#else
-    // Driving accelerate.
-    case INPUTEVENT_MINIGAME_ACCELERATE: case INPUTEVENT_MINIGAME_MOUSE_LEFT:
-        if (nParam != 0 && m_pModule != 0 && m_pModule->m_pArea != 0 &&
-            GetPausedByCombat() == 0) {
-            CSWMiniGame* pGame = m_pModule->m_pArea->m_pMiniGame;
-            if (pGame == 0)
-                return 0;
-            if (pGame->m_pPlayer == 0)
-                return handled;
-            if (pGame->m_type == 2)
-                static_cast<CSWMiniPlayer*>(pGame->m_pPlayer)->Fire();
-            else
-                pGame->m_pPlayer->OnAccelerate(0);
-            return 0;
-        }
-        return 0;
-
-    // Driving brake.
-    case INPUTEVENT_MINIGAME_MOUSE_RIGHT: case INPUTEVENT_MG_SHOOT:
-        if (nParam != 0 && m_pModule != 0 && m_pModule->m_pArea != 0 &&
-            GetPausedByCombat() == 0) {
-            CSWMiniGame* pGame = m_pModule->m_pArea->m_pMiniGame;
-            if (pGame == 0)
-                return 0;
-            if (pGame->m_pPlayer == 0)
-                return handled;
-            if (pGame->m_type == 2)
-                static_cast<CSWMiniPlayer*>(pGame->m_pPlayer)->Fire();
-            else
-                pGame->m_pPlayer->OnBrake(0);
-            return 0;
-        }
-        return 0;
-#endif
-
-    // Select the nearest object, inverted.
-    case INPUTEVENT_PAD_SELECT_NEXT: case INPUTEVENT_SELECT_NEXT:
-        if (nParam != 0) {
-#if !KOTOR1  // K1's main interface has no party item-use selection
-            if (g_pAppManager->m_pClientExoApp->GetInGameGui() != 0) {
-                CSWGuiMainInterface* pMain = g_pAppManager->m_pClientExoApp
-                                                 ->GetInGameGui()
-                                                 ->m_pMainInterface;
-                if (pMain != 0)
-                    pMain->m_bPartyItemUsePending = 0;
-            }
-#endif
-            if (m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK)
-                goto camRestore;
-            SelectNearestObject(1, (m_combatMode != 0) << 1);
-            if (m_combatMode != 0 && m_pClientOptions->m_bAutoPauseNewTarget)
-                SetAutoPaused(1, 8);
-            return 0;
-        }
-        return 0;
-
-    // Select the nearest object.
-    case INPUTEVENT_PAD_SELECT_PREV: case INPUTEVENT_SELECT_PREV:
-        if (nParam != 0) {
-#if !KOTOR1  // K1's main interface has no party item-use selection
-            if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface != 0)
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface
-                    ->m_bPartyItemUsePending = 0;
-#endif
-            if (m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK)
-                goto camRestore;
-            SelectNearestObject(0, (m_combatMode != 0) << 1);
-            if (m_combatMode != 0 && m_pClientOptions->m_bAutoPauseNewTarget)
-                SetAutoPaused(1, 8);
-            return 0;
-        }
-        return 0;
-
-    // Solo-mode query.
-    case INPUTEVENT_PAD_PARTY_ACTIVE: case INPUTEVENT_PARTY_ACTIVE:
-        if (nParam != 0) {
-            if (m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK)
-                goto camRestore;
-            if (m_pInGameGui != 0) {
-                if (m_pInGameGui->m_bInGameMenuShown == 0)
-                    m_pInGameGui->ShowSoloModeQuery(0);
-                return 0;
-            }
-            return handled;
-        }
-        return 0;
-
-    // Leave combat, or quit swoop.
-    case INPUTEVENT_CANCEL_COMBAT:
-        if (nParam != 0) {
-#if !KOTOR1
-            CSWMiniGame* pGame =
-                static_cast<CSWMiniGame*>(g_pAppManager->m_pClientExoApp->GetMiniGame());
-            if (pGame != 0 && g_pAppManager->m_pClientExoApp->GetPausedByCombat() != 0) {
-                if (pGame->m_type == 1) {
-                    CSWGlobalVariableTable* pGlobals =
-                        g_pAppManager->m_pServerExoApp->GetGlobalVariableTable();
-                    pGlobals->SetValueBoolean(CExoString("GBL_QUIT_SWOOP"), 1);
-                    g_pAppManager->m_pClientExoApp->SetPausedByCombat(0, 4, 0);
-                    g_pAppManager->m_pClientExoApp->SetAutoPaused(0, 0);
-                }
-                return 0;
-            }
-#endif
-            // Nothing in combat, so drop combat mode on the party leader.
-            if (g_pAppManager->m_pClientExoApp->GetCombatMode() != 0) {
-                CSWCCreature* pPC = g_pAppManager->m_pClientExoApp->GetSWParty()
-                                        ->GetPlayerCharacter();
-                if (pPC != 0) {
-                    pPC->SetCombatMode(0);
-                    static_cast<CSWCObject*>(pPC)->ClearAllActions();
-                    return 0;
-                }
-                return handled;
-            }
-            return handled;
-        }
-        return 0;
-
-    // Execute the queued default action.
-    case INPUTEVENT_DEFAULT_ACTION:
-#if KOTOR1
-        if (nParam != 0 && !IosActionMenuUp && m_lastTarget != OBJECT_INVALID) {
-#else
-        if (m_lastTarget != OBJECT_INVALID && nParam != 0) {
-#endif
-            GetDefaultActions();
-            if (m_actions.m_count > 0 && m_actions.m_pArray != 0) {
-                CSWGuiInterfaceAction& act = m_actions.m_pArray[0];
-                CSWCCreature* pPC = g_pAppManager->m_pClientExoApp->GetSWParty()
-                                        ->GetPlayerCharacter();
-                CGameObject* pObj =
-                    g_pAppManager->m_pClientExoApp->GetGameObject(act.m_nObjectId);
-                if (pObj == 0)
-                    return handled;
-                CSWCObject* pSWC = pObj->AsSWCObject();
-                if (pSWC == 0)
-                    return handled;
-                CSWCCreature* pTarget = static_cast<CSWCCreature*>(pSWC);
-                (pTarget->*act.m_pfnAction)(act.m_nActionId, pPC);
-                return 0;
-            }
-            return 0;
-        }
-        return 0;
-
-    // Flourish weapons.
-    case INPUTEVENT_FLOURISH:
-        if (nParam != 0)
-            g_pAppManager->m_pClientExoApp->PlayerFlourishWeapons();
-        return 0;
-
-    // Restore mouse X, clamped to the screen width (K1 inlines the move actions).
-#if !KOTOR1
-    case INPUTEVENT_MOUSE_X:
-        return PerformXMouseMoveAction(nParam);
-
-    // Restore mouse Y, clamped to the screen height and inverted.
-    case INPUTEVENT_MOUSE_Y:
-        return PerformYMouseMoveAction(nParam);
-#else
-    case INPUTEVENT_MOUSE_X:
-        if (abs(s_nLButtonDownX - m_restoreMouseX) > g_nMouseDragThreshold)
-            s_bMouseDragged = true;
-        if (m_restoreMouseX != nParam) {
-            int nCandidate = nParam & ((static_cast<int>(nParam) >> 31) ^ 0xffffffff);
-            m_restoreMouseX =
-                (nCandidate < g_nScreenWidth - 1) ? nCandidate : g_nScreenWidth - 1;
-            return 1;
-        }
-        return 0;
-
-    // Restore mouse Y, clamped to the screen height and inverted.
-    case INPUTEVENT_MOUSE_Y:
+    int nResult = 0;
+    switch (nAction)
     {
-        if (abs(s_nLButtonDownX - m_restoreMouseX) > g_nMouseDragThreshold)
-            s_bMouseDragged = true;
-        int nY = g_nScreenHeight + ~nParam;
-        if (m_restoreMouseY != nY) {
-            nY = nY & ((static_cast<int>(nY) >> 31) ^ 0xffffffff);
-            m_restoreMouseY = (nY < g_nScreenHeight - 1) ? nY : g_nScreenHeight - 1;
-            return 1;
-        }
-        return 0;
-    }
-#endif
+    // Mouse move, clamped to the screen.
+    case INPUTEVENT_MOUSE_X:
+        nResult = PerformXMouseMoveAction(nParam);
+        break;
+    case INPUTEVENT_MOUSE_Y:
+        nResult = PerformYMouseMoveAction(nParam);
+        break;
 
     // L button up/down, with the double-click camera restore.
     case INPUTEVENT_MOUSE_LEFT:
-    {
 #if KOTOR1
-        if (nParam == 0)
-            PerformLButtonUpAction();
-        else
+        if (nParam != 0)
             PerformLButtonDownAction(nParam == -1);
-        return 0;
+        else
+            PerformLButtonUpAction();
+        break;
 #else
-        long long snapshot = g_pAppManager->m_pClientExoApp->m_pInternal->m_pPauseTimer
-                                 ->GetSnapshotTime();
-        if (nParam == 0) {
-            // A double click leaves free look as a stick press would.
-            if ((static_cast<uint64_ll_t>(snapshot - g_lLastLButtonSnapshot) >> 6) <= 3124)
+    {
+        long long nSnapshot = g_pAppManager->m_pClientExoApp->m_pInternal->m_pPauseTimer->GetSnapshotTime();
+        if (nParam != 0)
+        {
+            g_lLastLButtonSnapshot = nSnapshot;
+            PerformLButtonDownAction(nParam == -1);
+        }
+        else
+        {
+            if ((static_cast<uint64_ll_t>(nSnapshot - g_lLastLButtonSnapshot) >> 6) <= 3124)
                 HandleInputEvent(INPUTEVENT_FREELOOK_STICK_X, 0x80);
             PerformLButtonUpAction();
 #ifdef K2_UI_TOUCH
@@ -1795,31 +1194,127 @@ int CClientExoAppInternal::HandleInputEvent(int nAction, int nParam)
                 m_restoreMouseY = -1;
             }
 #endif
-            return handled;
         }
-        g_lLastLButtonSnapshot = snapshot;
-        PerformLButtonDownAction(nParam == -1);
-        return 0;
-#endif
+        break;
     }
+#endif
 
     // R button up/down, the rotate toggle and mouse grab.
     case INPUTEVENT_MOUSE_RIGHT:
 #if !KOTOR1
         if (!AllowMouseLookToggle())
-            return handled;
+            break;
 #endif
-        if (nParam == 0) {
-            PerformRButtonUpAction();
-        } else {
+        if (nParam != 0)
             PerformRButtonDownAction();
-        }
-        return 0;
+        else
+            PerformRButtonUpAction();
+        break;
 
     // Mouse wheel.
     case INPUTEVENT_MOUSE_WHEEL:
         PerformZMouseMoveAction(nParam);
-        return 0;
+        break;
+
+    // Change character, to the next living party member.
+    case INPUTEVENT_PAD_CHANGE_CHARACTER:
+    case INPUTEVENT_CHANGE_CHARACTER:
+        if (nParam != 0)
+        {
+            if (m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK)
+            {
+                g_bShowIndicator = 1;
+                GetModule()->RestoreCamera();
+                SetInputClass(INPUTCLASS_GAME, 1);
+            }
+            else
+            {
+                ChangeCharacterToNextLivingPartyMember(0, 1, 1);
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->ChangeCharacter();
+            }
+            g_pAppManager->m_pClientExoApp->GetSWGuiManager()->PlayGuiSound(GUISOUND_ACTION_MENU_USE);
+        }
+        break;
+
+    // Solo-mode query.
+    case INPUTEVENT_PAD_PARTY_ACTIVE:
+    case INPUTEVENT_PARTY_ACTIVE:
+        if (nParam != 0)
+        {
+            if (m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK)
+            {
+                g_bShowIndicator = 1;
+                GetModule()->RestoreCamera();
+                SetInputClass(INPUTCLASS_GAME, 1);
+            }
+            else if (m_pInGameGui != 0 && m_pInGameGui->m_bInGameMenuShown == 0)
+                m_pInGameGui->ShowSoloModeQuery(0);
+        }
+        break;
+
+    // In-game menu toggle.
+    case INPUTEVENT_PAD_MENU:
+    case INPUTEVENT_GUI:
+        if (nParam != 0)
+        {
+#if !KOTOR1
+            m_pSWGuiManager->HandleInputEvent(nAction, nParam);
+            if (g_gameMenuCancelledActivateInGameGuiButton != 0)
+            {
+                g_gameMenuCancelledActivateInGameGuiButton = 0;
+                break;
+            }
+#endif
+            int bRestoredCamera = 0;
+            int bHandled = 0;
+            if (m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK)
+            {
+                g_bShowIndicator = 1;
+                GetModule()->RestoreCamera();
+                SetInputClass(INPUTCLASS_GAME, 1);
+                bRestoredCamera = 1;
+            }
+            if (!GetControlledCharacterDead())
+            {
+                if (m_pInGameGui->m_nGlobalDialogState == 0 &&
+                    g_pAppManager->m_pClientExoApp->GetSWParty() != 0 &&
+                    g_pAppManager->m_pClientExoApp->GetSWParty()->GetPlayerCharacter() != 0)
+                {
+                    if (m_pInGameGui->m_swGuiToggleState == CGuiInGame::SWGUI_STATE_COVERED)
+                    {
+                        if (m_pInGameGui->HideSWInGameGui(0))
+                        {
+                            SetInputClass(INPUTCLASS_GAME, 1);
+                            bHandled = 1;
+                        }
+                    }
+                    else if (m_inputClass == INPUTCLASS_GAME &&
+                             m_pInGameGui->ShowSWInGameGui(CGuiInGame::SCREEN_OPTIONS))
+                    {
+                        SetInputClass(INPUTCLASS_GUI, 1);
+                        g_pAppManager->m_pClientExoApp->ShowTutorialWindow(7, OBJECT_INVALID, OBJECT_INVALID, 0);
+                        bHandled = 1;
+                    }
+                }
+            }
+            else
+            {
+                bHandled = 1;
+                if (m_nGameOverReason)
+                    HurryDeathSequence();
+                else
+                {
+                    CSWGuiMessageBox* pMessageBox = m_pInGameGui->m_pSoloModeQueryBox;
+                    pMessageBox->SetAllowCancel(0);
+                    pMessageBox->SetCallback(0, 0, 0);
+                    pMessageBox->SetMessage(STRREF_START_MENU_UNCONSCIOUS);
+                    m_pSWGuiManager->AddPanel(pMessageBox, 1, 1);
+                }
+            }
+            if (!bHandled && !bRestoredCamera)
+                m_pSWGuiManager->HandleInputEvent(INPUTEVENT_KEY_ESCAPE, 1);
+        }
+        break;
 
     // Screenshot.
     case INPUTEVENT_SCREENSHOT:
@@ -1832,130 +1327,238 @@ int CClientExoAppInternal::HandleInputEvent(int nAction, int nParam)
             sprintf_s(szPath, sizeof(szPath), "{kApplicationSupportFolderType}\\%s", m_sScreenShotFile);
             FILE* pFile = _fopen("E:/Work/aspyr/KOTOR_Android/GooglePlay/app/src/main/cpp/src/game/clientcore/clientinput.cpp",
                                  "HandleInputEvent", 2275, szPath, "rb");
-            if (pFile != 0) {
-                unsigned char c = 'a';
-                do {
-                    fclose(pFile);
-                    sprintf_s(m_sScreenShotFile, sizeof(m_sScreenShotFile), "KotOR%04i%c.tga", m_nScreenShotIndex, c);
-                    sprintf_s(szPath, sizeof(szPath), "{kApplicationSupportFolderType}\\%s", m_sScreenShotFile);
-                    pFile = _fopen("E:/Work/aspyr/KOTOR_Android/GooglePlay/app/src/main/cpp/src/game/clientcore/clientinput.cpp",
-                                   "HandleInputEvent", 2283, szPath, "rb");
-                    c++;
-                } while (c <= 'z' && pFile != 0);
-                // Every lettered name is taken, so there is no shot, and the last handle is not
-                // closed.
-                if (c > 'z')
-                    m_bScreenShotPending = 0;
+            char cSuffix = 'a';
+            while (pFile != 0 && cSuffix <= 'z') {
+                fclose(pFile);
+                sprintf_s(m_sScreenShotFile, sizeof(m_sScreenShotFile), "KotOR%04i%c.tga", m_nScreenShotIndex, cSuffix++);
+                sprintf_s(szPath, sizeof(szPath), "{kApplicationSupportFolderType}\\%s", m_sScreenShotFile);
+                pFile = _fopen("E:/Work/aspyr/KOTOR_Android/GooglePlay/app/src/main/cpp/src/game/clientcore/clientinput.cpp",
+                               "HandleInputEvent", 2283, szPath, "rb");
             }
+            // Every lettered name is taken, so there is no shot, and the last handle is not closed.
+            if (cSuffix > 'z')
+                m_bScreenShotPending = 0;
             m_nScreenShotIndex++;
         }
-        return 0;
 #else
         if (nParam != 0)
             DoScreenShot();
-        return 0;
 #endif
+        break;
 
-    // Target action while the action menu is open.
-    case INPUTEVENT_KEY_RETURN:
-        if (nParam != 0 && m_inputClass == INPUTCLASS_GUI)
-            m_pSWGuiManager->HandleInputEvent(INPUTEVENT_KEY_RETURN, nParam);
-        return 0;
+    // Pause toggle and its escape variants.
+    case INPUTEVENT_PAD_PAUSE:
+    case INPUTEVENT_PAUSE:
+    case INPUTEVENT_PAUSE_MINIGAME:
+#if KOTOR1
+        if (nParam != 0 && !IosAnyMainPanelUp())
+#else
+        if (nParam != 0)
+#endif
+        {
+            if (m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK)
+            {
+                g_bShowIndicator = 1;
+                GetModule()->RestoreCamera();
+                SetInputClass(INPUTCLASS_GAME, 1);
+            }
+            int bPaused = GetPausedByCombat();
+            SetPausedByCombat(!bPaused, 4, 0);
+            if (g_pAppManager->m_pClientExoApp->GetAutoPaused())
+                g_pAppManager->m_pClientExoApp->SetAutoPaused(0, 0);
+#if KOTOR1
+            if (GetMiniGamePlayingType() != 0)
+                Ios_minigamePaused = !bPaused;
+#endif
+            if (!bPaused && g_pAppManager->m_pClientExoApp->ShowTutorialWindow(6, OBJECT_INVALID, OBJECT_INVALID, 0))
+                break;
+            g_pAppManager->m_pClientExoApp->GetSWGuiManager()->PlayGuiSound(GUISOUND_ACTION_MENU_USE);
+        }
+        break;
 
-    // In-game primary and secondary ability keys.
+    // Leave free look.
+    case INPUTEVENT_FREELOOK_EXIT:
+    case INPUTEVENT_FREELOOK_EXIT_ALT:
+        if (nParam != 0 && m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK)
+        {
+            g_bShowIndicator = 1;
+            GetModule()->RestoreCamera();
+            SetInputClass(INPUTCLASS_GAME, 1);
+        }
+        break;
+
+    // Free-look camera toggle.
+    case INPUTEVENT_PAD_FREELOOK:
+#if KOTOR1
+    case INPUTEVENT_KEY_CAPSLOCK:
+#else
+    case INPUTEVENT_FREELOOK:
+#endif
+        if (GetPlayerCreature() != 0 && GetPlayerCreature()->m_bInCombat == 0 &&
+            nParam != 0 && m_nGameOverReason == 0)
+        {
+            if (m_pClientOptions->m_nCameraMode != CClientOptions::CAMERA_MODE_FREE_LOOK &&
+                GetPlayerCreature()->GetServerCreature() != 0 &&
+                GetPlayerCreature()->GetServerCreature()->m_actionList.m_pInternal->m_pHead == 0 &&
+                g_pAppManager->m_pClientExoApp->GetPausedByCombat() == 0)
+            {
+                g_bShowIndicator = 0;
+                if (g_nHSMode != 1)
+                {
+                    GetModule()->SetFreeLookCamera(m_pParty->GetPlayerCharacter()->m_objectId);
+                    SetInputClass(INPUTCLASS_FREELOOK, 1);
+                }
+                else
+                {
+                    GetModule()->SetNavigateCamera();
+                    ++g_nHSMode;
+                }
+            }
+            else if (m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK)
+            {
+                g_bShowIndicator = 1;
+                GetModule()->RestoreCamera();
+                SetInputClass(INPUTCLASS_GAME, 1);
+            }
+        }
+        break;
+
+    // A move or camera key leaves free look.
+    case INPUTEVENT_FREELOOK_STICK_X:
+    case INPUTEVENT_FREELOOK_STICK_Y:
+    case INPUTEVENT_FREELOOK_EXIT_KEY1:
+    case INPUTEVENT_FREELOOK_EXIT_KEY2:
+    case INPUTEVENT_FREELOOK_EXIT_KEY3:
+    case INPUTEVENT_FREELOOK_EXIT_KEY4:
+        if (nParam != 0 && m_nGameOverReason == 0 &&
+            m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK)
+        {
+            g_bShowIndicator = 1;
+            GetModule()->RestoreCamera();
+            SetInputClass(INPUTCLASS_GAME, 1);
+        }
+        break;
+
+    // Select the nearest object, inverted.
+    case INPUTEVENT_PAD_SELECT_NEXT:
+    case INPUTEVENT_SELECT_NEXT:
+        if (nParam != 0)
+        {
+#if !KOTOR1
+            if (g_pAppManager->m_pClientExoApp->GetInGameGui() != 0)
+            {
+                CSWGuiMainInterface* pMainInterface = g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface;
+                if (pMainInterface != 0)
+                    pMainInterface->m_bPartyItemUsePending = 0;
+            }
+#endif
+            if (m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK)
+            {
+                g_bShowIndicator = 1;
+                GetModule()->RestoreCamera();
+                SetInputClass(INPUTCLASS_GAME, 1);
+            }
+            else
+            {
+                SelectNearestObject(1, m_combatMode == 0 ? 0 : 2);
+                if (m_combatMode != 0 && m_pClientOptions->m_bAutoPauseNewTarget)
+                    SetAutoPaused(1, 8);
+            }
+        }
+        break;
+
+    // Select the nearest object.
+    case INPUTEVENT_PAD_SELECT_PREV:
+    case INPUTEVENT_SELECT_PREV:
+        if (nParam != 0)
+        {
+#if !KOTOR1
+            if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface != 0)
+            {
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->m_bPartyItemUsePending = 0;
+            }
+#endif
+            if (m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK)
+            {
+                g_bShowIndicator = 1;
+                GetModule()->RestoreCamera();
+                SetInputClass(INPUTCLASS_GAME, 1);
+            }
+            else
+            {
+                SelectNearestObject(0, m_combatMode == 0 ? 0 : 2);
+                if (m_combatMode != 0 && m_pClientOptions->m_bAutoPauseNewTarget)
+                    SetAutoPaused(1, 8);
+            }
+        }
+        break;
+
+    // In-game panel keys.
+    case INPUTEVENT_PANEL_EQUIP:
+    case INPUTEVENT_PANEL_INVENTORY:
+    case INPUTEVENT_PANEL_CHARACTER:
+    case INPUTEVENT_PANEL_ABILITIES:
+    case INPUTEVENT_PANEL_MESSAGES:
+    case INPUTEVENT_PANEL_JOURNAL:
+    case INPUTEVENT_PANEL_MAP:
+    case INPUTEVENT_PANEL_OPTIONS:
+        if (nParam != 0)
+        {
+            if (m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK)
+            {
+                g_bShowIndicator = 1;
+                GetModule()->RestoreCamera();
+                SetInputClass(INPUTCLASS_GAME, 1);
+            }
+            if (!GetControlledCharacterDead())
+            {
+                if (m_pInGameGui->m_nGlobalDialogState == 0 && m_pSWGuiManager->m_modalPanels.m_count == 0)
+                {
+                    int nScreen = nAction - INPUTEVENT_PANEL_EQUIP;
+                    if (m_pInGameGui->m_swGuiToggleState == CGuiInGame::SWGUI_STATE_COVERED)
+                    {
+                        if (m_pInGameGui->m_lastGuiPanel == nScreen)
+                        {
+                            if (m_pInGameGui->HideSWInGameGui(0))
+                                SetInputClass(INPUTCLASS_GAME, 1);
+                        }
+                        else
+                            m_pInGameGui->SwitchToSWInGameGui(nScreen);
+                    }
+                    else if (m_pInGameGui->ShowSWInGameGui(nScreen))
+                        SetInputClass(INPUTCLASS_GUI, 1);
+                }
+            }
+            else if (m_nGameOverReason)
+                HurryDeathSequence();
+        }
+        break;
+
+    // Up and down in the main interface.
     case INPUTEVENT_MOVE_FORWARD:
-        if (m_pInGameGui != 0 && m_pInGameGui->m_swGuiToggleState == CGuiInGame::SWGUI_STATE_SHOWN) {
-            CSWGuiMainInterface* pMain = m_pInGameGui->m_pMainInterface;
-            if (pMain != 0) {
-                nAbility = INPUTEVENT_GUI_KEY_UP;
-                goto abilityCall;
-            }
-            return handled;
-        }
-        return 0;
+        if (m_pInGameGui != 0 && m_pInGameGui->m_swGuiToggleState == CGuiInGame::SWGUI_STATE_SHOWN && m_pInGameGui->m_pMainInterface != 0)
+            m_pInGameGui->m_pMainInterface->HandleInputEvent(INPUTEVENT_GUI_KEY_UP, nParam);
+        break;
     case INPUTEVENT_MOVE_BACK:
-        if (m_pInGameGui != 0 && m_pInGameGui->m_swGuiToggleState == CGuiInGame::SWGUI_STATE_SHOWN) {
-            CSWGuiMainInterface* pMain = m_pInGameGui->m_pMainInterface;
-            if (pMain != 0) {
-                nAbility = INPUTEVENT_GUI_KEY_DOWN;
-                goto abilityCall;
-            }
-            return handled;
-        }
-        return 0;
+        if (m_pInGameGui != 0 && m_pInGameGui->m_swGuiToggleState == CGuiInGame::SWGUI_STATE_SHOWN && m_pInGameGui->m_pMainInterface != 0)
+            m_pInGameGui->m_pMainInterface->HandleInputEvent(INPUTEVENT_GUI_KEY_DOWN, nParam);
+        break;
 
-    // Tooltip instant mode.
-    case INPUTEVENT_TOOLTIPS:
-        if (nParam != 0) {
-            SetToolTipInstantMode(1);
-            return 0;
+    // Quick save.
+    case INPUTEVENT_QUICKSAVE:
+        if (nParam != 0)
+        {
+            g_pExoInput->ClearEvents();
+            g_pAppManager->m_pClientExoApp->ResetDriveAcceleration();
+            DoQuickSave();
+            g_pExoInput->CoolDownEvent(INPUTEVENT_QUICKLOAD, 1000);
         }
-        SetToolTipInstantMode(0);
-        return 0;
-
-    // Target-action menu left, right and down.
-    case INPUTEVENT_TARGET_LEFT_ACTION:
-        if (nParam != 0) {
-            if (g_bShiftActionState == 0)
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->DoTargetAction(0, 1);
-            else
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->m_targetActionMenu.SelectNextAction(0);
-        }
-        return 0;
-    case INPUTEVENT_TARGET_MIDDLE_ACTION:
-        if (nParam != 0) {
-            if (g_bShiftActionState == 0)
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->DoTargetAction(1, 1);
-            else
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->m_targetActionMenu.SelectNextAction(1);
-        }
-        return 0;
-    case INPUTEVENT_TARGET_RIGHT_ACTION:
-        if (nParam != 0) {
-            if (g_bShiftActionState == 0)
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->DoTargetAction(2, 1);
-            else
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->m_targetActionMenu.SelectNextAction(2);
-        }
-        return 0;
-
-    // Personal-action menu left, right, down and up.
-    case INPUTEVENT_PERSONAL_POWER_ACTION:
-        if (nParam != 0) {
-            if (g_bShiftActionState == 0)
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->DoPersonalAction(0, 1);
-            else
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->SelectNextPersonalAction(0);
-        }
-        return 0;
-    case INPUTEVENT_PERSONAL_MEDICAL_ACTION:
-        if (nParam != 0) {
-            if (g_bShiftActionState == 0)
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->DoPersonalAction(1, 1);
-            else
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->SelectNextPersonalAction(1);
-        }
-        return 0;
-    case INPUTEVENT_PERSONAL_MINES_ACTION:
-        if (nParam != 0) {
-            if (g_bShiftActionState == 0)
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->DoPersonalAction(3, 1);
-            else
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->SelectNextPersonalAction(3);
-        }
-        return 0;
-    case INPUTEVENT_PERSONAL_OTHER_ACTION:
-        if (nParam != 0) {
-            if (g_bShiftActionState == 0)
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->DoPersonalAction(2, 1);
-            else
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->SelectNextPersonalAction(2);
-        }
-        return 0;
+        break;
 
     // Quick load.
     case INPUTEVENT_QUICKLOAD:
-        if (nParam != 0 && g_pAppManager->m_pLoadGameErrorInfo->m_flag == 0) {
+        if (nParam != 0 && g_pAppManager->m_pLoadGameErrorInfo->m_flag == 0)
+        {
             g_pExoInput->ClearEvents();
             g_bLeftMouseDown = 0;
 #if KOTOR1
@@ -1966,99 +1569,266 @@ int CClientExoAppInternal::HandleInputEvent(int nAction, int nParam)
             g_pAppManager->m_pClientExoApp->ResetDriveAcceleration();
             g_pAppManager->m_pClientExoApp->GetInGameGui()->DoQuickLoad();
         }
-        return 0;
-
-    // Quick save.
-    case INPUTEVENT_QUICKSAVE:
-        if (nParam != 0) {
-            g_pExoInput->ClearEvents();
-            g_pAppManager->m_pClientExoApp->ResetDriveAcceleration();
-            DoQuickSave();
-            g_pExoInput->CoolDownEvent(INPUTEVENT_QUICKLOAD, 1000);
-        }
-        return 0;
-
-    // Queue the active action.
-    case INPUTEVENT_ACTION_MENU_QUEUE:
-        if (nParam != 0 && m_pInGameGui != 0) {
-            CSWGuiMainInterface* pMain = m_pInGameGui->m_pMainInterface;
-            if (pMain != 0) {
-                pMain->QueueActiveAction();
-                return 0;
-            }
-            return handled;
-        }
-        return 0;
+        break;
 
     // Party stealth toggle.
     case INPUTEVENT_STEALTH:
-        if (nParam != 0) {
-            if (g_pAppManager->m_pClientExoApp->GetPlayerCreature()
-                    ->IsStealthCapable() != 0) {
-                m_pParty->GetPlayerCharacter()->PartyMenuStealth(0, 0);
-                return 0;
-            }
-            return handled;
-        }
-        return 0;
-
-    // Swap weapons.
-#if !KOTOR1
-    case INPUTEVENT_SWITCH_WEAPONS:
-        if (nParam != 0) {
-            g_pAppManager->m_pClientExoApp->GetInGameGui()
-                ->m_pMainInterface->OnSwapWeaponsPressed(0);
-        }
-        return 0;
-#endif
+        if (nParam != 0 && g_pAppManager->m_pClientExoApp->GetPlayerCreature()->IsStealthCapable())
+            m_pParty->GetPlayerCharacter()->PartyMenuStealth(0, 0);
+        break;
 
     // Pause toggle, the mirror of the pause case above.
     case INPUTEVENT_PAUSE_ALT:
-        if (nParam != 0) {
-            __asm__ __volatile__("" ::: "memory");  // idiom-exempt: the pause chain really is duplicated here
-            if (m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK) {
+        if (nParam != 0)
+        {
+            if (m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK)
+            {
                 g_bShowIndicator = 1;
                 GetModule()->RestoreCamera();
                 SetInputClass(INPUTCLASS_GAME, 1);
             }
             int bPaused = GetPausedByCombat();
-            __asm__ __volatile__("" ::: "memory");  // idiom-exempt: the pause chain really is duplicated here
-            SetPausedByCombat(bPaused == 0, 4, 0);
-            __asm__ __volatile__("" ::: "memory");  // idiom-exempt: the pause chain really is duplicated here
-            if (g_pAppManager->m_pClientExoApp->GetAutoPaused() != 0)
+            SetPausedByCombat(!bPaused, 4, 0);
+            if (g_pAppManager->m_pClientExoApp->GetAutoPaused())
                 g_pAppManager->m_pClientExoApp->SetAutoPaused(0, 0);
-            if (bPaused != 0)
-                goto playSound;
-            if (g_pAppManager->m_pClientExoApp->ShowTutorialWindow(
-                    6, OBJECT_INVALID, OBJECT_INVALID, 0) != 0)
-                return handled;
-            goto playSound;
+            if (!bPaused && g_pAppManager->m_pClientExoApp->ShowTutorialWindow(6, OBJECT_INVALID, OBJECT_INVALID, 0))
+                break;
+            g_pAppManager->m_pClientExoApp->GetSWGuiManager()->PlayGuiSound(GUISOUND_ACTION_MENU_USE);
         }
-        return 0;
+        break;
+
+    // Flourish weapons.
+    case INPUTEVENT_FLOURISH:
+        if (nParam != 0)
+            g_pAppManager->m_pClientExoApp->PlayerFlourishWeapons();
+        break;
+
+#if !KOTOR1
+    // Swap weapons.
+    case INPUTEVENT_SWITCH_WEAPONS:
+        if (nParam != 0)
+            g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->OnSwapWeaponsPressed(0);
+        break;
+#endif
+
+    // Fire, or the brake in a swoop race.
+#if !KOTOR1
+    case INPUTEVENT_MINIGAME_MOUSE_RIGHT:
+#endif
+    case INPUTEVENT_MG_SHOOT:
+        if (nParam != 0 && m_pModule != 0 && m_pModule->m_pArea != 0 && !GetPausedByCombat())
+        {
+            CSWMiniGame* pMiniGame = m_pModule->m_pArea->m_pMiniGame;
+            if (pMiniGame != 0 && pMiniGame->m_pPlayer != 0)
+#if KOTOR1
+                static_cast<CSWMiniPlayer*>(pMiniGame->m_pPlayer)->Fire();
+#else
+            {
+                if (pMiniGame->m_type == 2)
+                    static_cast<CSWMiniPlayer*>(pMiniGame->m_pPlayer)->Fire();
+                else
+                    pMiniGame->m_pPlayer->OnBrake(0);
+            }
+#endif
+        }
+        break;
+
+    // Fire, or accelerate in a swoop race.
+#if !KOTOR1
+    case INPUTEVENT_MINIGAME_ACCELERATE:
+#endif
+    case INPUTEVENT_MINIGAME_MOUSE_LEFT:
+        if (nParam != 0 && m_pModule != 0 && m_pModule->m_pArea != 0 && !GetPausedByCombat())
+        {
+            CSWMiniGame* pMiniGame = m_pModule->m_pArea->m_pMiniGame;
+            if (pMiniGame != 0 && pMiniGame->m_pPlayer != 0)
+#if KOTOR1
+                static_cast<CSWMiniPlayer*>(pMiniGame->m_pPlayer)->Fire();
+#else
+            {
+                if (pMiniGame->m_type == 2)
+                    static_cast<CSWMiniPlayer*>(pMiniGame->m_pPlayer)->Fire();
+                else
+                    pMiniGame->m_pPlayer->OnAccelerate(0);
+            }
+#endif
+        }
+        break;
+
+    // Rotate-camera press and release, with the mouse-grab follow-through.
+    case INPUTEVENT_LEFT_LOOKABOUT:
+    case INPUTEVENT_RIGHT_LOOKABOUT:
+#if KOTOR1
+        if (m_pInGameGui == 0 || m_pInGameGui->m_bInGameMenuShown == 0)
+            g_bMouseCameraRotateToggle = nParam;
+#else
+        if (AllowMouseLookToggle())
+            EnableMouseCameraRotateToggle(nParam != 0);
+#endif
+        break;
+
+    // Shift-action state latch.
+    case INPUTEVENT_ALTERNATE_ACTIONS:
+    case INPUTEVENT_ALTERNATE_ACTIONS2:
+        g_bShiftActionState = nParam;
+        break;
+
+    // Tooltip instant mode.
+    case INPUTEVENT_TOOLTIPS:
+        if (nParam != 0)
+            SetToolTipInstantMode(1);
+        else
+            SetToolTipInstantMode(0);
+        break;
+
+    // Personal-action menu.
+    case INPUTEVENT_PERSONAL_POWER_ACTION:
+        if (nParam != 0)
+        {
+            if (g_bShiftActionState)
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->SelectNextPersonalAction(0);
+            else
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->DoPersonalAction(0, 1);
+        }
+        break;
+    case INPUTEVENT_PERSONAL_MEDICAL_ACTION:
+        if (nParam != 0)
+        {
+            if (g_bShiftActionState)
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->SelectNextPersonalAction(1);
+            else
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->DoPersonalAction(1, 1);
+        }
+        break;
+    case INPUTEVENT_PERSONAL_MINES_ACTION:
+        if (nParam != 0)
+        {
+            if (g_bShiftActionState)
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->SelectNextPersonalAction(3);
+            else
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->DoPersonalAction(3, 1);
+        }
+        break;
+    case INPUTEVENT_PERSONAL_OTHER_ACTION:
+        if (nParam != 0)
+        {
+            if (g_bShiftActionState)
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->SelectNextPersonalAction(2);
+            else
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->DoPersonalAction(2, 1);
+        }
+        break;
+
+    // Target-action menu.
+    case INPUTEVENT_TARGET_LEFT_ACTION:
+        if (nParam != 0)
+        {
+            if (g_bShiftActionState)
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->m_targetActionMenu.SelectNextAction(0);
+            else
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->DoTargetAction(0, 1);
+        }
+        break;
+    case INPUTEVENT_TARGET_MIDDLE_ACTION:
+        if (nParam != 0)
+        {
+            if (g_bShiftActionState)
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->m_targetActionMenu.SelectNextAction(1);
+            else
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->DoTargetAction(1, 1);
+        }
+        break;
+    case INPUTEVENT_TARGET_RIGHT_ACTION:
+        if (nParam != 0)
+        {
+            if (g_bShiftActionState)
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->m_targetActionMenu.SelectNextAction(2);
+            else
+                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->DoTargetAction(2, 1);
+        }
+        break;
+
+    // Execute the queued default action.
+    case INPUTEVENT_DEFAULT_ACTION:
+#if KOTOR1
+        if (nParam != 0 && !IosActionMenuUp && m_lastTarget != OBJECT_INVALID)
+#else
+        if (nParam != 0 && m_lastTarget != OBJECT_INVALID)
+#endif
+        {
+            GetDefaultActions();
+            if (m_actions.m_count > 0)
+            {
+                CSWGuiInterfaceAction* pAction = m_actions.m_pArray;
+                if (pAction != 0)
+                {
+                    CSWCCreature* pPlayer = g_pAppManager->m_pClientExoApp->GetSWParty()->GetPlayerCharacter();
+                    CGameObject* pGameObject = g_pAppManager->m_pClientExoApp->GetGameObject(pAction->m_nObjectId);
+                    if (pGameObject != 0)
+                    {
+                        CSWCObject* pObject = pGameObject->AsSWCObject();
+                        if (pObject != 0)
+                            (static_cast<CSWCCreature*>(pObject)->*pAction->m_pfnAction)(pAction->m_nActionId, pPlayer);
+                    }
+                }
+            }
+        }
+        break;
+
+    // Leave combat, or quit swoop.
+    case INPUTEVENT_CANCEL_COMBAT:
+        if (nParam != 0)
+        {
+#if !KOTOR1
+            CSWMiniGame* pMiniGame = static_cast<CSWMiniGame*>(g_pAppManager->m_pClientExoApp->GetMiniGame());
+            if (pMiniGame != 0 && g_pAppManager->m_pClientExoApp->GetPausedByCombat())
+            {
+                if (pMiniGame->m_type == 1)
+                {
+                    g_pAppManager->m_pServerExoApp->GetGlobalVariableTable()->SetValueBoolean(CExoString("GBL_QUIT_SWOOP"), 1);
+                    g_pAppManager->m_pClientExoApp->SetPausedByCombat(0, 4, 0);
+                    g_pAppManager->m_pClientExoApp->SetAutoPaused(0, 0);
+                }
+            }
+            else
+#endif
+            if (g_pAppManager->m_pClientExoApp->GetCombatMode())
+            {
+                CSWCCreature* pPlayer = g_pAppManager->m_pClientExoApp->GetSWParty()->GetPlayerCharacter();
+                if (pPlayer != 0)
+                {
+                    pPlayer->SetCombatMode(0);
+                    static_cast<CSWCObject*>(pPlayer)->ClearAllActions();
+                }
+            }
+        }
+        break;
+
+    // Clear one queued action.
+    case INPUTEVENT_ACTION_MENU_REMOVE_QUEUED:
+        if (nParam != 0 && m_pInGameGui != 0 && m_pInGameGui->m_pMainInterface != 0)
+            m_pInGameGui->m_pMainInterface->ClearOneAction();
+        break;
+
+    // Accept, forwarded to the open GUI.
+    case INPUTEVENT_KEY_RETURN:
+        if (nParam != 0 && m_inputClass == INPUTCLASS_GUI)
+            m_pSWGuiManager->HandleInputEvent(nAction, nParam);
+        break;
+
+    // Queue the active action.
+    case INPUTEVENT_ACTION_MENU_QUEUE:
+        if (nParam != 0 && m_pInGameGui != 0 && m_pInGameGui->m_pMainInterface != 0)
+            m_pInGameGui->m_pMainInterface->QueueActiveAction();
+        break;
+
+    // Clear one queued action.
+    case INPUTEVENT_CLEAR_ONE_ACTION:
+        if (nParam != 0 && m_pInGameGui != 0 && m_pInGameGui->m_pMainInterface != 0)
+            m_pInGameGui->m_pMainInterface->ClearOneAction();
+        break;
     }
-    return handled;
-
-abilityCall:
-    m_pInGameGui->m_pMainInterface->HandleInputEvent(nAbility, nParam);
-    return 0;
-
-camRestore:
-    // Show the indicator, restore the camera, then set input class 0.
-    g_bShowIndicator = 1;
-    GetModule()->RestoreCamera();
-setInput01:
-    SetInputClass(INPUTCLASS_GAME, 1);
-    return 0;
-
-retrieve:
-    // The free-look camera goes through the camera restore above.
-    if (m_pClientOptions->m_nCameraMode == CClientOptions::CAMERA_MODE_FREE_LOOK)
-        goto camRestore;
-    return 0;
-
-playSound:
-    g_pAppManager->m_pClientExoApp->GetSWGuiManager()->PlayGuiSound(GUISOUND_ACTION_MENU_USE);
-    return 0;
+    return nResult;
 }
 
 // Replays a recorded input capture, one record at a time.
@@ -2138,89 +1908,73 @@ void CClientExoAppInternal::PlayBackInputEvents()
 // a live mini-game.
 void CClientExoAppInternal::SetInputClass(int nClass, int nFlag)
 {
-    int cur = nClass;
-    int curb = m_inputClass;
-    int flag = nFlag;
-    if (curb == nClass)
-        return;
-    goto store_class;
+    if (m_inputClass != nClass) {
+        int nOldClass = m_inputClass;
+        m_inputClass = nClass;
+        g_pExoInput->ClearEvents();
 
-retry:
-    curb = m_inputClass;
-    flag = 1;
-    if (curb == cur)
-        return;
-store_class:
-    m_inputClass = cur;
-    g_pExoInput->ClearEvents();
-    int d = cur;
-    cur = curb;
-
-    switch (d) {
-    case INPUTCLASS_GAME: {
-        if (m_sceneCreatureId != OBJECT_INVALID) {
-            CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
-            if (CSWSCreature* pCreature = pServer->GetPlayerCreature()) {
-                SetPlayerCreature(g_pAppManager->m_pClientExoApp
-                                      ->ServerToClientObjectId(pCreature->m_objectId));
-                m_sceneCreatureId = OBJECT_INVALID;
-                AttachPlayerGameObjectToArea();
+        switch (nClass) {
+        case INPUTCLASS_GAME: {
+            if (m_sceneCreatureId != OBJECT_INVALID) {
+                CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
+                if (CSWSCreature* pCreature = pServer->GetPlayerCreature()) {
+                    SetPlayerCreature(g_pAppManager->m_pClientExoApp
+                                          ->ServerToClientObjectId(pCreature->m_objectId));
+                    m_sceneCreatureId = OBJECT_INVALID;
+                    AttachPlayerGameObjectToArea();
+                }
             }
-        }
-        if (m_pModule != 0 && m_pModule->m_pCamera != 0) {
-            Vector vLook(0.0f, 0.0f, 0.0f);
+            if (m_pModule != 0 && m_pModule->m_pCamera != 0) {
+                Vector vLook(0.0f, 0.0f, 0.0f);
+                if (CSWCCreature* pPlayer = GetPlayerCreature()) {
+                    pPlayer = GetPlayerCreature();
+                    vLook = pPlayer->m_orientation;
+                }
+                CSWCameraOnAStick* pStick =
+                    static_cast<CSWCameraOnAStick*>(m_pModule->m_pCamera->GetBehavior(BEHAVIOR_CAMERA_ON_A_STICK));
+                if (pStick != 0) {
+                    pStick->m_nReserved5 = 0;
+                    pStick->m_vPlayerFacing = vLook;
+                }
+            }
             if (CSWCCreature* pPlayer = GetPlayerCreature()) {
                 pPlayer = GetPlayerCreature();
-                vLook = pPlayer->m_orientation;
+                pPlayer->SwitchMode(CSWCCreature::MODE_SWDRIVE);
             }
-            CSWCameraOnAStick* pStick =
-                static_cast<CSWCameraOnAStick*>(m_pModule->m_pCamera->GetBehavior(BEHAVIOR_CAMERA_ON_A_STICK));
-            if (pStick != 0) {
-                pStick->m_nReserved5 = 0;
-                pStick->m_vPlayerFacing = vLook;
-            }
-        }
-        if (CSWCCreature* pPlayer = GetPlayerCreature()) {
-            pPlayer = GetPlayerCreature();
-            pPlayer->SwitchMode(CSWCCreature::MODE_SWDRIVE);
-        }
-        if (m_pPlayerControl != 0)
-            m_pPlayerControl->SetEnabled(1);
-        ShowMouse(MOUSEHIDE_MINIGAME);
-        m_pInGameGui->SetSWGuiStatus(CGuiInGame::SWGUI_UNCOVER, 1);
-        m_pInGameGui->m_bInGameMenuShown = 0;
-        return;
-    }
-    case INPUTCLASS_MINIGAME: {
-        CSWMiniGame* pMini = 0;
-        if (m_pModule != 0) {
-            if (CSWCArea* pArea = m_pModule->m_pArea)
-                pMini = pArea->m_pMiniGame;
-        }
-        if (pMini != 0) {
-            IndicateObject(0, 0);
-            HideMouse(MOUSEHIDE_MINIGAME);
-            if (m_pInGameGui) m_pInGameGui->SetSWGuiStatus(CGuiInGame::SWGUI_TOGGLE_OFF, 0);
-            pMini->SetCamera(m_pModule->m_pCamera);
-            pMini->Go();
-            return;
-        }
-        // With no live mini-game for class 1, revert and re-run the previous class.
-        goto retry;
-    }
-    case INPUTCLASS_GUI:
-        if (m_pInGameGui != 0 && m_pInGameGui->m_swGuiToggleState == CGuiInGame::SWGUI_STATE_SHOWN) {
-            if (flag != 0)
-                m_pInGameGui->SetSWGuiStatus(CGuiInGame::SWGUI_COVER, 1);
+            if (m_pPlayerControl != 0)
+                m_pPlayerControl->SetEnabled(1);
             ShowMouse(MOUSEHIDE_MINIGAME);
+            m_pInGameGui->SetSWGuiStatus(CGuiInGame::SWGUI_UNCOVER, 1);
+            m_pInGameGui->m_bInGameMenuShown = 0;
+            break;
         }
-        m_pInGameGui->m_bInGameMenuShown = 1;
-        return;
-    case INPUTCLASS_DIALOG:
-        IndicateObject(0, 0);
-        return;
-    default:
-        return;
+        case INPUTCLASS_DIALOG:
+            IndicateObject(0, 0);
+            break;
+        case INPUTCLASS_GUI:
+            if (m_pInGameGui != 0 && m_pInGameGui->m_swGuiToggleState == CGuiInGame::SWGUI_STATE_SHOWN) {
+                if (nFlag != 0)
+                    m_pInGameGui->SetSWGuiStatus(CGuiInGame::SWGUI_COVER, 1);
+                ShowMouse(MOUSEHIDE_MINIGAME);
+            }
+            m_pInGameGui->m_bInGameMenuShown = 1;
+            break;
+        case INPUTCLASS_MINIGAME: {
+            CSWMiniGame* pMini = 0;
+            if (m_pModule != 0 && m_pModule->m_pArea != 0)
+                pMini = m_pModule->m_pArea->m_pMiniGame;
+            if (pMini == 0) {
+                SetInputClass(nOldClass, 1);
+                break;
+            }
+                IndicateObject(0, 0);
+                HideMouse(MOUSEHIDE_MINIGAME);
+                if (m_pInGameGui) m_pInGameGui->SetSWGuiStatus(CGuiInGame::SWGUI_TOGGLE_OFF, 0);
+                pMini->SetCamera(m_pModule->m_pCamera);
+                pMini->Go();
+            break;
+        }
+        }
     }
 }
 
@@ -2242,61 +1996,46 @@ void CClientExoAppInternal::HandleMouseOver(unsigned long long nObjectID, const 
         return;
     }
 
-    int nCursor = MOUSECURSOR_DEFAULT;
-    int nDown = 0;
-    if (bPick != 0) {
-    build_actions:
+    CSWGuiControl* pMouseOverControl = g_pGuiMan->m_pMouseOverControl;
+
+    if (bPick != 0 ||
+        (nObjectID != OBJECT_INVALID && m_lastTarget != OBJECT_INVALID &&
+         nObjectID != g_pAppManager->m_pClientExoApp->GetPlayerCreatureId() &&
+         pMouseOverControl == 0 && m_lastTarget == m_objectMouseOver))
+    {
+        int nCursor = MOUSECURSOR_DEFAULT;
+        CSWGuiInterfaceAction* pAction = 0;
         GetDefaultActions();
-        CSWGuiInterfaceAction* pFirst =
-            (m_actions.m_count >= 1) ? &m_actions.m_pArray[0] : 0;
-        nDown = g_bLeftMouseDown;
-        // Follow the first action's icon only while the mouse-over is still the in-game target
-        // (or the no-target sentinel); otherwise show the walk cursor.
+        int bMultipleActions = 0;
+        if (m_actions.m_count > 0)
+        {
+            pAction = m_actions.m_pArray;
+            bMultipleActions = m_actions.m_count > 1;
+        }
+        int bMouseDown = g_bLeftMouseDown;
         if (m_objectMouseOver != OBJECT_INVALID &&
             m_objectMouseOver != m_pInGameGui->m_pMainInterface->m_targetId)
-            goto show_walk;
-        if (pFirst == 0)
-            nCursor = MOUSECURSOR_DEFAULT;
-        else
-            nCursor = ActionIconToMouseCursor(pFirst->m_nActionId, 0);
-        goto show_cursor;
-    }
-
-    // For the normal per-frame hit results, a valid id runs the pick heuristics that decide which
-    // object drives the cursor.
-    if (nObjectID != OBJECT_INVALID) {
-        CSWGuiControl* pMouseOverControl = g_pGuiMan->m_pMouseOverControl;
-        if (m_lastTarget != OBJECT_INVALID) {
-            unsigned long long nPlayerId =
-                g_pAppManager->m_pClientExoApp->GetPlayerCreatureId();
-            if (pMouseOverControl == 0 && nPlayerId != nObjectID) {
-                nObjectID = m_objectMouseOver;
-                if (m_lastTarget == nObjectID)
-                    goto build_actions;          // the mouse-over is the target
-                goto check_sentinel;
-            } else {
-                nObjectID = m_objectMouseOver;
-            }
-check_sentinel:
-            if (nObjectID == OBJECT_INVALID)
-                goto show_default;
+        {
+            SetMouseCursor(MOUSECURSOR_SELECT, 0, 0);
+            return;
         }
-        int nVisible = m_visibleTable.IndexOf(reinterpret_cast<void*>(nObjectID), NearestObjectCompare);
-        if (pMouseOverControl == 0 && nVisible != -1)
-            goto show_walk;
+        if (pAction != 0)
+        {
+            nCursor = ActionIconToMouseCursor(pAction->m_nActionId, bMultipleActions);
+        }
+        SetMouseCursor(nCursor, 0, bMouseDown);
     }
-
-show_default:
-    nDown = g_pExoInput->GetLastSetMouseDownState();
-    nCursor = MOUSECURSOR_DEFAULT;
-    goto show_cursor;
-
-show_cursor:
-    SetMouseCursor(nCursor, 0, nDown);
-    return;
-
-show_walk:
-    SetMouseCursor(MOUSECURSOR_SELECT, 0, 0);
+    else
+    {
+        if (m_objectMouseOver != OBJECT_INVALID &&
+            m_visibleTable.IndexOf(reinterpret_cast<void*>(m_objectMouseOver), NearestObjectCompare) != -1 &&
+            pMouseOverControl == 0)
+        {
+            SetMouseCursor(MOUSECURSOR_SELECT, 0, 0);
+            return;
+        }
+        SetMouseCursor(MOUSECURSOR_DEFAULT, 0, g_pExoInput->GetLastSetMouseDownState());
+    }
 }
 
 // Handles the per-frame drive (vehicle and swoop) input, turning the held movement keys and the
@@ -2343,7 +2082,7 @@ void CClientExoAppInternal::UpdateDriveMode()
     unsigned char nOrigMode = m_moveTypeMode;
     m_moveTypeMode = 2;
 
-    int nMoveBits;
+    unsigned char nMoveBits;
     unsigned char nTag;
     if (m_keyboardModalFlags[0] == 0 && m_keyboardModalFlags[1] == 0 && m_keyboardModalFlags[2] == 0 &&
         m_keyboardModalFlags[5] == 0 && m_keyboardModalFlags[6] == 0)
@@ -2506,11 +2245,11 @@ bool CClientExoAppInternal::DrivePlayer(unsigned char nMoveBits)
 
     if ((nMoveBits & DRIVE_STRAFE_LEFT) != 0) {
         nAnimation = SERVER_ANIMATION_STRAFE_LEFT;
-        vMove = Vector(0.0f - pPlayer->m_orientation.y, pPlayer->m_orientation.x + 0.0f, 0.0f);
+        vMove += Vector(-pPlayer->m_orientation.y, pPlayer->m_orientation.x, 0.0f);
         fSpeed = 0.8f;
     } else if ((nMoveBits & DRIVE_STRAFE_RIGHT) != 0) {
         nAnimation = SERVER_ANIMATION_STRAFE_RIGHT;
-        vMove = Vector(pPlayer->m_orientation.y + 0.0f, 0.0f - pPlayer->m_orientation.x, 0.0f);
+        vMove += Vector(pPlayer->m_orientation.y, -pPlayer->m_orientation.x, 0.0f);
         fSpeed = 0.8f;
     } else {
         nAnimation = SERVER_ANIMATION_WALK;
@@ -2518,9 +2257,7 @@ bool CClientExoAppInternal::DrivePlayer(unsigned char nMoveBits)
     }
 
     if ((nMoveBits & DRIVE_RUN) == DRIVE_RUN) {
-        vMove.x = pPlayer->m_orientation.x + vMove.x;
-        vMove.y = pPlayer->m_orientation.y + vMove.y;
-        vMove.z = pPlayer->m_orientation.z + 0.0f;
+        vMove += pPlayer->m_orientation;
         if ((nMoveBits & DRIVE_STRAFE_LEFT) != 0)
             nAnimation = SERVER_ANIMATION_RUN_STRAFE_LEFT;
         else if ((nMoveBits & DRIVE_STRAFE_RIGHT) != 0)
@@ -2530,9 +2267,7 @@ bool CClientExoAppInternal::DrivePlayer(unsigned char nMoveBits)
         fSpeed = (pPlayer->m_fRunRate * 400.0f) / 1000000.0f;
         bWalkToPoint = 1;
     } else if ((nMoveBits & DRIVE_WALK) != 0) {
-        vMove.x = pPlayer->m_orientation.x + vMove.x;
-        vMove.y = pPlayer->m_orientation.y + vMove.y;
-        vMove.z = pPlayer->m_orientation.z + 0.0f;
+        vMove += pPlayer->m_orientation;
         if ((nMoveBits & DRIVE_STRAFE_LEFT) != 0)
             nAnimation = SERVER_ANIMATION_WALK_STRAFE_LEFT;
         else if ((nMoveBits & DRIVE_STRAFE_RIGHT) != 0)
@@ -2544,9 +2279,7 @@ bool CClientExoAppInternal::DrivePlayer(unsigned char nMoveBits)
     } else {
         bWalkToPoint = 0;
         if ((nMoveBits & DRIVE_BACK) != 0) {
-            vMove.x = vMove.x - pPlayer->m_orientation.x;
-            vMove.y = vMove.y - pPlayer->m_orientation.y;
-            vMove.z = 0.0f - pPlayer->m_orientation.z;
+            vMove -= pPlayer->m_orientation;
             nAnimation = SERVER_ANIMATION_WALK_BACKWARD;
             fSpeed = (pPlayer->m_fWalkRate * 400.0f) / 1000000.0f;
         }
@@ -2565,7 +2298,7 @@ bool CClientExoAppInternal::DrivePlayer(unsigned char nMoveBits)
     }
 
     vMove.Normalize();
-    vMove = vMove * fSpeed;
+    vMove *= fSpeed;
     Vector vFinal = vMove + pPlayer->m_desiredPosition;
     pPlayer->ClientSideWalkCommand(vFinal, bWalkToPoint, m_moveTypeMode);
     pPlayer->SetAnimation(nAnimation, 0, 0);
@@ -2643,9 +2376,8 @@ void CClientExoAppInternal::ReadPlayBackInputEvents()
         }
         static_cast<void>(sscanf(szLine, "%d %c", &nTime, &cType));
 
-        // Generic records are tags C, I, K and Z only.
-        if (static_cast<unsigned int>(cType - 'C') <= 'Z' - 'C' &&
-            ((1u << (cType - 'C')) & kPlaybackRecordTags) != 0) {
+        // Generic records are tags K, C, I and Z only.
+        if (cType == 'K' || cType == 'C' || cType == 'I' || cType == 'Z') {
             pch = szLine;
             bEol = 0;
             while (!bEol) {
@@ -2658,7 +2390,7 @@ void CClientExoAppInternal::ReadPlayBackInputEvents()
             CPlayBackEventNode* pEvt = new CPlayBackEventNode;
             pEvt->m_nTime = nTime - nStart;
             pEvt->m_type = cType;
-            if ((cType | 8) == 'K') {   // 'C' or 'K': a WM code follows
+            if (cType == 'K' || cType == 'C') {   // a WM code follows
 #if KOTOR1 || defined(K2_FIX_ENGINE_BUGS)
                 static_cast<void>(sscanf(szLine, "%d", &nWm));
 #else
@@ -2991,39 +2723,6 @@ void CClientExoAppInternal::GetDefaultActions()
         m_actions[0].m_resRef = const_cast<char*>("i_noaction");
         break;
     }
-    case CSWCCreature::INTERFACE_TARGET_TRIGGER: {
-        // For a trigger, disable the armed mine when the player can use the recover skill, then
-        // always offer to recover it.
-        if (pObj->AsSWCTrigger() == 0)
-            break;
-        int nCount = 0;
-        if (pPlayerChar->m_pStats->GetCanUseSkill(SKILL_DEMOLITIONS)) {
-            if (pObj->AsSWCTrigger()->IsHostile()) {
-                m_actions.SetSize(1);
-                K2_ASSUME(m_actions.m_pArray != 0);   // SetSize allocated it
-                m_actions[0].m_sName =
-                    g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_ACTION_DISABLE_MINE);
-                m_actions[0].m_pfnAction =
-                    reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCTrigger::ActionMenuDisableMine);
-                m_actions[0].m_nObjectId = pObj->m_objectId;
-                m_actions[0].m_nActionId = INTERFACE_ACTION_DISABLE_MINE;
-                m_actions[0].m_resRef = const_cast<char*>("i_disablemine");
-                nCount = 1;
-            }
-        }
-        if (pPlayerChar->m_pStats->GetCanUseSkill(SKILL_DEMOLITIONS)) {
-            m_actions.SetSize(nCount + 1);
-            K2_ASSUME(m_actions.m_pArray != 0);   // SetSize allocated it
-            m_actions[nCount].m_sName =
-                g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_RECOVER_MINE);
-            m_actions[nCount].m_pfnAction =
-                reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCTrigger::ActionMenuRecoverMine);
-            m_actions[nCount].m_nObjectId = pObj->m_objectId;
-            m_actions[nCount].m_nActionId = INTERFACE_ACTION_RECOVER_MINE;
-            m_actions[nCount].m_resRef = const_cast<char*>("i_recovermine");
-        }
-        break;
-    }
     case CSWCCreature::INTERFACE_TARGET_OPENABLE:
     case CSWCCreature::INTERFACE_TARGET_NONHOSTILE: {
         // A non-hostile creature, door or placeable gets the target-action menu.
@@ -3063,17 +2762,23 @@ void CClientExoAppInternal::GetDefaultActions()
                     m_actions[0].m_sName =
                         g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OPEN);
 #else
+                    unsigned int nStrRef = STRREF_OPEN;
                     int nUseSearchRow;
                     int nOK;
                     C2DA* pTable = g_pRules->m_p2DArrays->m_pPlaceables;
                     nOK = pTable->GetINTEntry(pObj->AsSWCPlaceable()->m_nAppearanceType,
                                               CExoString("UseSearch"), &nUseSearchRow);
-                    m_actions[0].m_sName = g_pAppManager->m_pClientExoApp->GetGUIString(
-                        (nOK ? nUseSearchRow : pServerPlaceable->m_bIsBodyBag) ? STRREF_SEARCH : STRREF_OPEN);
+                    if (nOK) {
+                        if (nUseSearchRow)
+                            nStrRef = STRREF_SEARCH;
+                    } else if (pServerPlaceable->m_bIsBodyBag) {
+                        nStrRef = STRREF_SEARCH;
+                    }
+                    m_actions[0].m_sName = g_pAppManager->m_pClientExoApp->GetGUIString(nStrRef);
 #endif
+                    m_actions[0].m_nActionId = INTERFACE_ACTION_USE_PLACEABLE;
                     m_actions[0].m_pfnAction =
                         reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCPlaceable::UsePlaceable);
-                    m_actions[0].m_nActionId = INTERFACE_ACTION_USE_PLACEABLE;
                     m_actions[0].m_nObjectId = pObj->m_objectId;
                     m_actions[0].m_resRef = const_cast<char*>("i_openplace");
 
@@ -3115,10 +2820,10 @@ void CClientExoAppInternal::GetDefaultActions()
                     K2_ASSUME(m_actions.m_pArray != 0);   // SetSize allocated it
                     m_actions[nEntry].m_sName =
                         g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_BASH);
+                    m_actions[nEntry].m_nActionId = INTERFACE_ACTION_BASH;
                     m_actions[nEntry].m_pfnAction =
                         reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCPlaceable::BashPlaceable);
                     m_actions[nEntry].m_nObjectId = pObj->m_objectId;
-                    m_actions[nEntry].m_nActionId = INTERFACE_ACTION_BASH;
                     m_actions[nEntry].m_resRef = const_cast<char*>("i_attack");
 
                     unsigned long long nPlayerId =
@@ -3156,15 +2861,15 @@ void CClientExoAppInternal::GetDefaultActions()
                 // An inventoryless placeable gets UsePlaceable when the server placeable is not
                 // locked or ignored, then a bash entry at the resulting index.
                 pPlaceable = pObj->AsSWCPlaceable();
-                if (pServerPlaceable != 0 && pPlaceable->m_bIgnoreHitcheck != 0 &&
+                if (pPlaceable->m_bIgnoreHitcheck != 0 && pServerPlaceable != 0 &&
                     pServerPlaceable->m_corpse.m_bIsCorpse == 0) {
                     m_actions.SetSize(1);
                     K2_ASSUME(m_actions.m_pArray != 0);   // SetSize allocated it
                     m_actions[0].m_sName =
                         g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_USE);
+                    m_actions[0].m_nActionId = INTERFACE_ACTION_USE_PLACEABLE;
                     m_actions[0].m_pfnAction =
                         reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCPlaceable::UsePlaceable);
-                    m_actions[0].m_nActionId = INTERFACE_ACTION_USE_PLACEABLE;
                     m_actions[0].m_nObjectId = pObj->m_objectId;
                     m_actions[0].m_resRef = const_cast<char*>("i_useplace");
                     nEntry = 1;
@@ -3174,10 +2879,10 @@ void CClientExoAppInternal::GetDefaultActions()
                     K2_ASSUME(m_actions.m_pArray != 0);   // SetSize allocated it
                     m_actions[nEntry].m_sName =
                         g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_BASH);
+                    m_actions[nEntry].m_nActionId = INTERFACE_ACTION_BASH;
                     m_actions[nEntry].m_pfnAction =
                         reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCPlaceable::BashPlaceable);
                     m_actions[nEntry].m_nObjectId = pObj->m_objectId;
-                    m_actions[nEntry].m_nActionId = INTERFACE_ACTION_BASH;
                     m_actions[nEntry].m_resRef = const_cast<char*>("i_attack");
                 }
             }
@@ -3195,9 +2900,9 @@ void CClientExoAppInternal::GetDefaultActions()
             K2_ASSUME(m_actions.m_pArray != 0);   // SetSize allocated it
             m_actions[0].m_sName =
                 g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OPEN);
+            m_actions[0].m_nActionId = INTERFACE_ACTION_OPEN_DOOR;
             m_actions[0].m_pfnAction =
                 reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCDoor::ToggleDoorState);
-            m_actions[0].m_nActionId = INTERFACE_ACTION_OPEN_DOOR;
             m_actions[0].m_nObjectId = pObj->m_objectId;
             m_actions[0].m_resRef = const_cast<char*>("i_opendoor");
 
@@ -3207,12 +2912,45 @@ void CClientExoAppInternal::GetDefaultActions()
                 K2_ASSUME(m_actions.m_pArray != 0);   // SetSize allocated it
                 m_actions[1].m_sName =
                     g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_BASH);
+                m_actions[1].m_nActionId = INTERFACE_ACTION_BASH;
                 m_actions[1].m_pfnAction =
                     reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCDoor::MenuActionBash);
-                m_actions[1].m_nActionId = INTERFACE_ACTION_BASH;
                 m_actions[1].m_nObjectId = pObj->m_objectId;
                 m_actions[1].m_resRef = const_cast<char*>("i_attack");
             }
+        }
+        break;
+    }
+    case CSWCCreature::INTERFACE_TARGET_TRIGGER: {
+        // For a trigger, disable the armed mine when the player can use the recover skill, then
+        // always offer to recover it.
+        if (pObj->AsSWCTrigger() == 0)
+            break;
+        int nCount = 0;
+        if (pPlayerChar->m_pStats->GetCanUseSkill(SKILL_DEMOLITIONS)) {
+            if (pObj->AsSWCTrigger()->IsHostile()) {
+                m_actions.SetSize(1);
+                K2_ASSUME(m_actions.m_pArray != 0);   // SetSize allocated it
+                m_actions[0].m_sName =
+                    g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_ACTION_DISABLE_MINE);
+                m_actions[0].m_pfnAction =
+                    reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCTrigger::ActionMenuDisableMine);
+                m_actions[0].m_nObjectId = pObj->m_objectId;
+                m_actions[0].m_nActionId = INTERFACE_ACTION_DISABLE_MINE;
+                m_actions[0].m_resRef = const_cast<char*>("i_disablemine");
+                nCount = 1;
+            }
+        }
+        if (pPlayerChar->m_pStats->GetCanUseSkill(SKILL_DEMOLITIONS)) {
+            m_actions.SetSize(nCount + 1);
+            K2_ASSUME(m_actions.m_pArray != 0);   // SetSize allocated it
+            m_actions[nCount].m_sName =
+                g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_RECOVER_MINE);
+            m_actions[nCount].m_pfnAction =
+                reinterpret_cast<void (CSWCCreature::*)(unsigned int, CSWCCreature*)>(&CSWCTrigger::ActionMenuRecoverMine);
+            m_actions[nCount].m_nObjectId = pObj->m_objectId;
+            m_actions[nCount].m_nActionId = INTERFACE_ACTION_RECOVER_MINE;
+            m_actions[nCount].m_resRef = const_cast<char*>("i_recovermine");
         }
         break;
     }
@@ -3512,15 +3250,16 @@ int NearestObjectCompare(void* pObjectId, CNearestStruct nearest)
 int CClientExoAppInternal::ActionIconToMouseCursor(int nAction, int b)
 {
     K2_UNUSED(b);
-    int r = MOUSECURSOR_ATTACK;
+    int r;
     switch (nAction & INTERFACE_ACTION_ID_MASK) {
-    case INTERFACE_ACTION_ATTACK: break;
-    case INTERFACE_ACTION_USE_OBJECT: case INTERFACE_ACTION_USE_PLACEABLE: r = MOUSECURSOR_USE; break;
+    case INTERFACE_ACTION_ATTACK: r = MOUSECURSOR_ATTACK; break;
     case INTERFACE_ACTION_DIALOG: r = MOUSECURSOR_TALK; break;
     case INTERFACE_ACTION_OPEN_DOOR: r = MOUSECURSOR_DOOR; break;
     case INTERFACE_ACTION_DISABLE_MINE: r = MOUSECURSOR_DISABLE_MINE; break;
     case INTERFACE_ACTION_BASH: r = MOUSECURSOR_BASH; break;
+    case INTERFACE_ACTION_USE_PLACEABLE: r = MOUSECURSOR_USE; break;
     case INTERFACE_ACTION_RECOVER_MINE: r = MOUSECURSOR_RECOVER_MINE; break;
+    case INTERFACE_ACTION_USE_OBJECT: r = MOUSECURSOR_USE; break;
     default: r = MOUSECURSOR_INVALID; break;
     }
     return r;

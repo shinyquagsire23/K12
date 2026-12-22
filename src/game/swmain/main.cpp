@@ -55,7 +55,16 @@ enum { MOUSEMODE_UNSET = 0xff };
 // The cinematic black-screen backdrop's size.
 enum { BACKDROP_WIDTH = 1600, BACKDROP_HEIGHT = 1200 };
 
+int g_nScreenWidth = 800;
+int g_nScreenHeight = 600;
+int g_nOriginalScreenWidth = 800;
+int g_nOriginalScreenHeight = 600;
+int g_nScaledNativeWidth = 800;
+int g_nScaledNativeHeight = 600;
 int g_nDesiredFullScreenRefreshRate = 60;
+#if !KOTOR1
+float limitFPS = 60.0f;
+#endif
 unsigned char g_nBitsPerPixel = 32;
 int g_bDo3DGUIs = 1;
 class CAuroraInterface;
@@ -200,7 +209,13 @@ extern float g_GuiUpdateTime;
 extern float g_ServerUpdateTime;
 extern float g_AIModuleTime;
 extern float g_AIObjectTime;
+class CSWGuiManager;
+class CVirtualMachine;
+class CSWRules;
+CSWGuiManager* g_pGuiMan;
 CAppManager* g_pAppManager;
+CVirtualMachine* g_pVirtualMachine;
+CSWRules* g_pRules;
 CExoResMan* g_pExoResMan;
 extern int g_nReInitializing;      // 1 = windowed, 2 = fullscreen re-init in flight
 CAurInternal* g_pAurora;
@@ -316,21 +331,25 @@ char* GfxMemOld(char* pTag)
 char* XbxMem(char* pTag)
 {
     static char s_szXbxMem[128];
-    int nTotal;
+    int nTotalMem = XBOX_MEMORY_BUDGET;
     int nLevelMem;
     K2_UNUSED(pTag);
-    if (usedcomptexmemory != 0) {
-        nTotal = animationfootprint + totalvertexpool + usedtexturememory;
+    if (usedcomptexmemory == 0) {
+        nTotalMem -= static_cast<int>(0.23f * static_cast<float>(usedtexturememory - usedlightmapmemory - usedcubemapmemory - usedbumpmapmemory));
+        nTotalMem -= usedlightmapmemory;
+        nTotalMem -= usedcubemapmemory;
+        nTotalMem -= usedbumpmapmemory;
+        nTotalMem -= totalvertexpool;
+        nTotalMem -= animationfootprint;
     } else {
-        nTotal = usedlightmapmemory + usedcubemapmemory + usedbumpmapmemory + totalvertexpool
-               + animationfootprint
-               + static_cast<int>(0.23f * static_cast<float>(usedtexturememory - usedlightmapmemory
-                                        - usedcubemapmemory - usedbumpmapmemory));
+        nTotalMem -= totalvertexpool;
+        nTotalMem -= animationfootprint;
+        nTotalMem -= usedtexturememory;
     }
     nLevelMem = XBOX_LEVEL_BUDGET - (totalvertexpool + usedtexturememory);
-    nLevelMem = (nLevelMem < XBOX_LEVEL_BUDGET_CAP) ? nLevelMem : XBOX_LEVEL_BUDGET_CAP;
+    nLevelMem = ((nLevelMem < XBOX_LEVEL_BUDGET_CAP) ? nLevelMem : XBOX_LEVEL_BUDGET_CAP) + XBOX_LEVEL_BUDGET_BONUS;
     sprintf_s(s_szXbxMem, sizeof(s_szXbxMem), "Parts %d Total Mem %d Level Mem %d", countpart,
-              (XBOX_MEMORY_BUDGET - nTotal) / 1024, (nLevelMem + XBOX_LEVEL_BUDGET_BONUS) / 1024);
+              nTotalMem / 1024, nLevelMem / 1024);
     return s_szXbxMem;
 }
 
@@ -505,10 +524,10 @@ char* tc(char* pTag)
     int nParts = countpart;
     spawn(pTag);
     AurTextureMakeCurrent();
-    parts = countpart - nParts;
     verts = (totalvertexpool - nVerts) / 1024;
     anims = (animationfootprint - nAnims) / 1024;
     texts = (usedtexturememory - nTextures) / 1024;
+    parts = countpart - nParts;
     verts2 = RyanTotalLevelVertices - nLevelVerts;
     sprintf_s(s_szStats, sizeof(s_szStats), "Verts %d-%d Anims %d Text %d Parts %d", verts2, verts,
               anims, texts, parts);
@@ -537,7 +556,11 @@ extern int g_bRenderWindowActive;
 #endif
 struct HWND__;
 extern int g_bAllowWindowedMode;
+#if KOTOR1
+void* g_hRenderWnd;
+#else
 HWND__* g_hRenderWnd;
+#endif
 extern char g_GamePauseNeeded;
 extern int  Ios_escPress;
 extern int  g_bExitProgram;
@@ -767,21 +790,17 @@ void GameMouseWheel(int x, int y, int nDelta)
 // A press restarts the drag; during a minigame a press in the bottom-right corner button is Escape.
 void GameMouseDown(int x, int y)
 {
-    MSG msg;
-    msg.message = WM_LBUTTONDOWN;
-    msg.wParam = 0;
-    msg.lParam = (x & 0xffff) | (y << 16);
-    g_pExoInput->BufferEvent(&msg);
+    GameMouseDo(x, y, 1, true);
     oldMouseX = x;
     oldMouseY = y;
     mouseDeltaX = 0;
     mouseDeltaY = 0;
-    int nHalfWidth = g_SDL_mode.w / 2;
+    int nWidth = g_SDL_mode.w;
     int nHeight = g_SDL_mode.h;
+    int nSize = static_cast<int>(__builtin_ceilf(static_cast<float>(nHeight) / 640.0f * 64.0f));
     if (GetMiniGamePlayingType() != 0) {
-        int nSize = static_cast<int>(__builtin_ceilf(static_cast<float>(nHeight) / 640.0f * 64.0f));
         if (nHeight - nSize - 5 < y) {
-            int nRight = (nHeight * 2) / 3 + nHalfWidth + 5;
+            int nRight = (nHeight * 2) / 3 + nWidth / 2 + 5;
             if (x <= nRight && nRight - nSize - 10 < x)
                 Ios_escPress = 1;
         }
@@ -824,15 +843,8 @@ void GameMouseUp(int x, int y)
     Ios_lastfDeltaX = 0;
     Ios_accumulatedDeltaY = 0;
     Ios_accumulatedDeltaX = 0;
-    MSG msg;
-    msg.message = WM_LBUTTONUP;
-    msg.wParam = 0;
-    msg.lParam = (x & 0xffff) | (y << 16);
-    g_pExoInput->BufferEvent(&msg);
-    msg.message = WM_MOUSEMOVE;
-    msg.wParam = 0;
-    msg.lParam = 0;
-    g_pExoInput->BufferEvent(&msg);
+    GameMouseDo(x, y, 2, true);
+    GameMouseDo(0, 0, 0, true);
     mouseDeltaX = 0;
     mouseDeltaY = 0;
 }
@@ -948,11 +960,22 @@ template <class T> static inline const T& K1Min(const T& a, const T& b) { return
 void DoConsole(char c)
 {
     List<char*> matches;
+#if KOTOR1
+    size_t nLen;
+#else
     int nLen;
-    int nCursor;
+#endif
     float fSize;
     int i;
     switch (static_cast<unsigned char>(c)) {
+    case EDITKEY_ESCAPE: {
+        if (g_bGoToKeyboardModeOff != 0)
+            g_pExoInput->KeyboardModeOff();
+        g_console.m_szLine[0] = 0;
+        g_console.m_nCursor = 0;
+        g_console.m_nActive = 0;
+        break;
+    }
     case '\n':
     case '\r': {
         if (g_bGoToKeyboardModeOff != 0)
@@ -971,24 +994,19 @@ void DoConsole(char c)
 #if KOTOR1  // K1 measures the line once per clamp
         g_console.m_nCursor = static_cast<int>(K1Min(static_cast<size_t>(static_cast<unsigned int>(g_console.m_nCursor)),
                                          __strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine))));
-        nLen = static_cast<int>(K1Min(__strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine)), static_cast<size_t>(500)));
+        nLen = K1Min(__strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine)), static_cast<size_t>(500));
 #else
-        g_console.m_nCursor = static_cast<unsigned int>(g_console.m_nCursor) >=
+        g_console.m_nCursor = static_cast<int>(static_cast<unsigned int>(g_console.m_nCursor) >=
                                       __strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine))
-                                  ? static_cast<int>(__strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine)))
-                                  : g_console.m_nCursor;
-        nLen = __strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine)) <= 500
-                       ? static_cast<int>(__strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine)))
-                       : 500;
+                                  ? __strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine))
+                                  : static_cast<unsigned int>(g_console.m_nCursor));
+        nLen = static_cast<int>(__strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine)) > 500
+                       ? 500
+                       : __strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine)));
 #endif
-        nCursor = g_console.m_nCursor;
-        g_console.m_nCursor = nCursor - 1;
-        if (!(nCursor > nLen))
-        {
-            for (i = nCursor - 1; i < nLen; i++)
-                g_console.m_szLine[i] = g_console.m_szLine[i + 1];
-            break;
-        }
+        g_console.m_nCursor--;
+        for (i = g_console.m_nCursor; i < static_cast<int>(nLen); i++)
+            g_console.m_szLine[i] = g_console.m_szLine[i + 1];
         break;
     }
     case '\t': {
@@ -997,47 +1015,36 @@ void DoConsole(char c)
         char* pCom = FuncPreInterp(g_console.m_szLine);
         AurPostString(pCom, 0, 1, 1.0f);
         if (matches.m_count > 1) {
-            fSize = 1.0f;
-            if (matches.m_count > 15)
-                fSize = 4.0f;
+            fSize = matches.m_count > 15 ? 4.0f : 1.0f;
             if (matches.m_count < 15)
                 s_nConsoleScroll = 0;
-#if KOTOR1
-            for (i = 0; i < matches.m_count && !(i >= 15); i++)
-                AurPostString(matches.m_pData[(s_nConsoleScroll + i) % matches.m_count], 4, i + 6, fSize);
-#else
-            for (i = 0; i < 15 && i < matches.m_count; i++)
-                AurPostString(matches.m_pData[(s_nConsoleScroll + i) % matches.m_count], 4, i + 6,
-                              fSize);
-#endif
+            for (i = 0; i < matches.m_count; i++) {
+                if (i < 15) {
+                    AurPostString(matches[(s_nConsoleScroll + i) % matches.m_count], 4, i + 6, fSize);
+                } else {
+                    break;
+                }
+            }
             s_nConsoleScroll += 5;
         }
         g_console.m_nCursor = static_cast<int>(__strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine)));
         break;
     }
-    case EDITKEY_ESCAPE: {
-        if (g_bGoToKeyboardModeOff != 0)
-            g_pExoInput->KeyboardModeOff();
-        g_console.m_szLine[0] = 0;
-        g_console.m_nCursor = 0;
-        g_console.m_nActive = 0;
-        break;
-    }
     default: {
 #if KOTOR1
-        nLen = static_cast<int>(K1Min(__strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine)), static_cast<size_t>(500)));
+        nLen = K1Min(__strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine)), static_cast<size_t>(500));
         g_console.m_nCursor = static_cast<int>(K1Min(static_cast<size_t>(static_cast<unsigned int>(g_console.m_nCursor)),
                                          __strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine))));
 #else
-        nLen = __strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine)) <= 500
-                       ? static_cast<int>(__strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine)))
-                       : 500;
-        g_console.m_nCursor = static_cast<unsigned int>(g_console.m_nCursor) >=
+        nLen = static_cast<int>(__strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine)) > 500
+                       ? 500
+                       : __strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine)));
+        g_console.m_nCursor = static_cast<int>(static_cast<unsigned int>(g_console.m_nCursor) >=
                                       __strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine))
-                                  ? static_cast<int>(__strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine)))
-                                  : g_console.m_nCursor;
+                                  ? __strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine))
+                                  : static_cast<unsigned int>(g_console.m_nCursor));
 #endif
-        for (i = nLen; i > g_console.m_nCursor; i--)
+        for (i = static_cast<int>(nLen); i > g_console.m_nCursor; i--)
             g_console.m_szLine[i] = g_console.m_szLine[i - 1];
         g_console.m_szLine[g_console.m_nCursor] = c;
         g_console.m_nCursor = g_console.m_nCursor + 1;
@@ -1067,8 +1074,8 @@ void DoConsoleHist(unsigned short nKey)
             g_console.m_nCursor = static_cast<int>(K1Min(static_cast<size_t>(static_cast<unsigned int>(nCursor)),
                                              __strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine))));
 #else
-            g_console.m_nCursor = __strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine))
-                                      <= static_cast<uint64_t>(static_cast<unsigned int>(nCursor))
+            g_console.m_nCursor = static_cast<uint64_t>(static_cast<unsigned int>(nCursor))
+                                      >= __strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine))
                                       ? static_cast<int>(__strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine)))
                                       : g_console.m_nCursor;
 #endif
@@ -1081,8 +1088,12 @@ void DoConsoleHist(unsigned short nKey)
 
     // m_nActive is re-read here: the calls above may have changed it.
     if (nKey == VK_UP && g_console.m_nActive != 0) {   // one entry back
+#if KOTOR1
+        g_nHistoryPosition = g_nHistoryPosition - 1 < 0 ? 0 : g_nHistoryPosition - 1;
+#else
         int nPos = g_nHistoryPosition > 1 ? g_nHistoryPosition : 1;
         g_nHistoryPosition = nPos - 1;
+#endif
 #if KOTOR1
         g_console.m_nCursor =
             static_cast<int>(__strlen_chk(strncpy(g_console.m_szLine, g_listHistory.m_pData[g_nHistoryPosition], 80), sizeof(g_console.m_szLine)));
@@ -1111,18 +1122,18 @@ void DoConsoleHist(unsigned short nKey)
     if (nKey == VK_DOWN && g_console.m_nActive != 0) {   // one entry forward, or clear
         int nNext = g_nHistoryPosition + 1;
         g_nHistoryPosition = g_listHistory.m_count < nNext ? g_listHistory.m_count : nNext;
-        if (g_listHistory.m_count > nNext) {
-#if KOTOR1
-            g_console.m_nCursor =
-                static_cast<int>(__strlen_chk(strncpy(g_console.m_szLine, g_listHistory.m_pData[g_nHistoryPosition], 80), sizeof(g_console.m_szLine)));
-#else
-            strncpy(g_console.m_szLine, g_listHistory.m_pData[g_nHistoryPosition], 80);
-            g_console.m_nCursor = static_cast<int>(__strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine)));
-#endif
-        } else {
-            g_console.m_nCursor = 0;
+        if (g_nHistoryPosition == g_listHistory.m_count) {
             g_console.m_szLine[0] = 0;
+            g_console.m_nCursor = 0;
+            return;
         }
+#if KOTOR1
+        g_console.m_nCursor =
+            static_cast<int>(__strlen_chk(strncpy(g_console.m_szLine, g_listHistory.m_pData[g_nHistoryPosition], 80), sizeof(g_console.m_szLine)));
+#else
+        strncpy(g_console.m_szLine, g_listHistory.m_pData[g_nHistoryPosition], 80);
+        g_console.m_nCursor = static_cast<int>(__strlen_chk(g_console.m_szLine, sizeof(g_console.m_szLine)));
+#endif
     }
 }
 
@@ -1334,16 +1345,17 @@ void* InitGameApp(HINSTANCE__* hInstance, int nShowCmd)
 }
 
 #else
+void InitOpenGLWindow(void* hInstance, int nUnused);
 char* AurGetVersionString();               // the renderer tag appended to the build number
 // K1 registers no window class: the build number gains " Graphics <renderer>" and the two title
 // strings are built and dropped.
 void* InitGameApp(void* hInstance, int nShowCmd)
 {
-    K2_UNUSED(nShowCmd);
     GetGameVersionInfo();
     g_sBuildNumber = g_sBuildNumber + CExoString(" Graphics ") + CExoString(AurGetVersionString());
     CExoString sVersion = g_sCopyrightInfo + CExoString(" ") + g_sGameName;
     CExoString sName = g_sGameName;
+    InitOpenGLWindow(hInstance, nShowCmd);
     g_hWnd = 0;
     g_hInst = static_cast<HINSTANCE__*>(hInstance);
     return 0;
@@ -1380,8 +1392,10 @@ void ReInitAurora(unsigned int nWidth, unsigned int nHeight, unsigned char nBits
 #else
     bool bFlag = (g_pAurora->FullScreen() != 1) || (bFullscreen != 1);
 
-    bool bNested = (g_bInReInitAurora == 1);
-    if (!bNested)
+    int bNested = 0;
+    if (g_bInReInitAurora == 1)
+        bNested = 1;
+    else
         g_bInReInitAurora = 1;
 
     g_pAurora->ShutDown(0, bFlag);
@@ -1505,7 +1519,7 @@ int g_bKillFocusWorked = 1;
 int g_bActivationDueToFullScreenMovie;
 int g_bActivationDueToAnyMovie;
 int g_nWindowDeactivationTickCount;
-int g_bMouseCameraRotateToggle;
+extern int g_bMouseCameraRotateToggle;
 
 #if !KOTOR1  // K1's library has no Win32 window: SDL owns it (MacMain.cpp's SDL_main)
 // The port's window procedure is one switch on `msg`, with every arm that does not handle its
@@ -1516,17 +1530,173 @@ int g_bMouseCameraRotateToggle;
 int64_t WinMessageHandler(HWND__* hWnd, unsigned int msg, unsigned long long wParam, int64_t lParam)
 {
     unsigned int nMessage = msg;
-    MSG event;
     switch (msg) {
-    case WM_KEYDOWN: {
-        if (wParam == VK_ESCAPE && g_pAppManager != 0 && g_pAppManager->m_pClientExoApp != 0 &&
-            g_pAppManager->m_pClientExoApp->IsMoviePlaying() == 1)
-            g_pAppManager->m_pClientExoApp->CancelMovie();
-        K2_ASSUME(g_pAppManager != 0);   // created before the first window message, freed after the last
-        if (g_pAppManager->m_pClientExoApp->GetCaptureEventPlayBack() == 0 &&
-            HandleWMKeyDownMessage(hWnd, wParam, lParam) == 1)
+    case WM_SYSCOMMAND: {
+        if ((wParam & SC_COMMAND_MASK) == SC_SIZE)
+            return 0;
+        if ((wParam & 0xffff) == SC_SCREENSAVE || (wParam & 0xffff) == SC_MONITORPOWER)
             return 0;
         break;
+    }
+
+    case WM_SYSKEYDOWN: {
+        switch (wParam) {
+        case VK_MENU:
+            return 0;
+        case VK_F4:
+            if (static_cast<int>(lParam) & KEYDATA_ALTDOWN)
+                g_pAppManager->m_pClientExoApp->SetInputActive(1, 0);
+            SendMessageA(hWnd, WM_CLOSE, wParam, lParam);
+            break;
+        case VK_RETURN:
+            if (static_cast<int>(lParam) & KEYDATA_ALTDOWN)
+                return 0;
+            break;
+        case VK_F10:
+            return 0;
+        }
+        break;
+    }
+
+    case WM_SYSCHAR: {
+        if (wParam == VK_RETURN && (static_cast<int>(lParam) & KEYDATA_ALTDOWN))
+            return 0;
+        break;
+    }
+
+    case WM_LBUTTONDOWN: {
+        if (g_pExoInput == 0 || g_pExoInput->GetActive() == 0)
+            return 0;
+        MSG event;
+        event.message = nMessage;
+        if (g_pAppManager->m_pClientExoApp->GetClientOptions() != 0 &&
+            g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bReverseMouseButtons != 0) {
+            nMessage = WM_RBUTTONDOWN;
+            event.message = nMessage;
+        }
+        event.wParam = wParam;
+        event.lParam = static_cast<unsigned int>(static_cast<unsigned short>(lParam) |
+                           ((g_nScreenHeight + ~static_cast<int>(lParam >> 16)) << 16));
+        g_pExoInput->BufferEvent(&event);
+        SetCapture(hWnd);
+        break;
+    }
+
+    case WM_LBUTTONUP: {
+        if (g_pExoInput == 0 || g_pExoInput->GetActive() == 0)
+            return 0;
+        MSG event;
+        event.message = nMessage;
+        if (g_pAppManager->m_pClientExoApp->GetClientOptions() != 0 &&
+            g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bReverseMouseButtons != 0) {
+            nMessage = WM_RBUTTONUP;
+            event.message = nMessage;
+        }
+        event.wParam = wParam;
+        event.lParam = static_cast<unsigned int>(static_cast<unsigned short>(lParam) |
+                           ((g_nScreenHeight + ~static_cast<int>(lParam >> 16)) << 16));
+        g_pExoInput->BufferEvent(&event);
+        break;
+    }
+
+    case WM_LBUTTONDBLCLK: {
+        if (g_pExoInput == 0 || g_pExoInput->GetActive() == 0)
+            return 0;
+        MSG event;
+        event.message = nMessage;
+        if (g_pAppManager->m_pClientExoApp->GetClientOptions() != 0 &&
+            g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bReverseMouseButtons != 0) {
+            nMessage = WM_RBUTTONDBLCLK;
+            event.message = nMessage;
+        }
+        event.wParam = wParam;
+        event.lParam = static_cast<unsigned int>(static_cast<unsigned short>(lParam) |
+                           ((g_nScreenHeight + ~static_cast<int>(lParam >> 16)) << 16));
+        g_pExoInput->BufferEvent(&event);
+        break;
+    }
+
+    case WM_RBUTTONDOWN: {
+        if (g_pExoInput == 0 || g_pExoInput->GetActive() == 0)
+            break;
+        MSG event;
+        event.message = nMessage;
+        if (g_pAppManager->m_pClientExoApp->GetClientOptions() != 0 &&
+            g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bReverseMouseButtons != 0) {
+            nMessage = WM_LBUTTONDOWN;
+            event.message = nMessage;
+        }
+        event.wParam = wParam;
+        event.lParam = static_cast<unsigned int>(static_cast<unsigned short>(lParam) |
+                           ((g_nScreenHeight + ~static_cast<int>(lParam >> 16)) << 16));
+        g_pExoInput->BufferEvent(&event);
+        SetCapture(hWnd);
+        break;
+    }
+
+    case WM_RBUTTONUP: {
+        if (g_pExoInput == 0 || g_pExoInput->GetActive() == 0)
+            break;
+        MSG event;
+        event.message = nMessage;
+        if (g_pAppManager->m_pClientExoApp->GetClientOptions() != 0 &&
+            g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bReverseMouseButtons != 0) {
+            nMessage = WM_LBUTTONUP;
+            event.message = nMessage;
+        }
+        event.wParam = wParam;
+        event.lParam = static_cast<unsigned int>(static_cast<unsigned short>(lParam) |
+                           ((g_nScreenHeight + ~static_cast<int>(lParam >> 16)) << 16));
+        g_pExoInput->BufferEvent(&event);
+        break;
+    }
+
+    case WM_RBUTTONDBLCLK: {
+        if (g_pExoInput == 0 || g_pExoInput->GetActive() == 0)
+            return 0;
+        MSG event;
+        event.message = nMessage;
+        if (g_pAppManager->m_pClientExoApp->GetClientOptions() != 0 &&
+            g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bReverseMouseButtons != 0) {
+            nMessage = WM_LBUTTONDBLCLK;
+            event.message = nMessage;
+        }
+        event.wParam = wParam;
+        event.lParam = static_cast<unsigned int>(static_cast<unsigned short>(lParam) |
+                           ((g_nScreenHeight + ~static_cast<int>(lParam >> 16)) << 16));
+        g_pExoInput->BufferEvent(&event);
+        SetCapture(hWnd);
+        break;
+    }
+
+    case WM_MBUTTONDOWN: {
+        if (g_pExoInput != 0 && g_pExoInput->GetActive() != 0) {
+            MSG event;
+            event.message = nMessage;
+            event.wParam = wParam;
+            event.lParam = static_cast<unsigned int>(static_cast<unsigned short>(lParam) |
+                               ((g_nScreenHeight + ~static_cast<int>(lParam >> 16)) << 16));
+            g_pExoInput->BufferEvent(&event);
+            SetCapture(hWnd);
+        }
+        break;
+    }
+
+    case WM_MBUTTONUP: {
+        if (g_pExoInput != 0 && g_pExoInput->GetActive() != 0) {
+            MSG event;
+            event.message = nMessage;
+            event.wParam = wParam;
+            event.lParam = static_cast<unsigned int>(static_cast<unsigned short>(lParam) |
+                               ((g_nScreenHeight + ~static_cast<int>(lParam >> 16)) << 16));
+            g_pExoInput->BufferEvent(&event);
+        }
+        break;
+    }
+
+    case WM_CLOSE: {
+        g_pAppManager->m_pClientExoApp->QueryExitProgram();
+        return 0;
     }
 
     case WM_SIZE: {
@@ -1555,9 +1725,36 @@ int64_t WinMessageHandler(HWND__* hWnd, unsigned int msg, unsigned long long wPa
         break;
     }
 
-    case WM_CLOSE: {
-        g_pAppManager->m_pClientExoApp->QueryExitProgram();
-        return 0;
+    case WM_WINDOWPOSCHANGING: {
+        if (g_pAppManager->m_pClientExoApp->IsMoviePlaying() == 1) {
+            MovieWinPos* pPos = static_cast<MovieWinPos*>(operator new(sizeof(MovieWinPos)));
+            WINDOWPOS* pSrc = reinterpret_cast<WINDOWPOS*>(lParam);
+            pPos->hwnd = g_hMovieWnd;
+            pPos->hwndInsertAfter = 0;
+            pPos->rc.right = pSrc->rc.right;
+            pPos->rc.bottom = pSrc->rc.bottom;
+            pPos->rc.left = pSrc->rc.left;
+            pPos->rc.top = pSrc->rc.top;
+            pPos->flags = 0;
+            PostMessageA(g_hMovieWnd, MOVIEMSG_WINDOWPOSCHANGING, wParam, reinterpret_cast<int64_t>(pPos));
+        }
+        break;
+    }
+
+    case WM_WINDOWPOSCHANGED: {
+        if (g_pAppManager->m_pClientExoApp->IsMoviePlaying() == 1) {
+            MovieWinPos* pPos = static_cast<MovieWinPos*>(operator new(sizeof(MovieWinPos)));
+            WINDOWPOS* pSrc = reinterpret_cast<WINDOWPOS*>(lParam);
+            pPos->hwnd = g_hMovieWnd;
+            pPos->hwndInsertAfter = 0;
+            pPos->rc.right = pSrc->rc.right;
+            pPos->rc.bottom = pSrc->rc.bottom;
+            pPos->rc.left = pSrc->rc.left;
+            pPos->rc.top = pSrc->rc.top;
+            pPos->flags = 0;
+            PostMessageA(g_hMovieWnd, MOVIEMSG_WINDOWPOSCHANGED, wParam, reinterpret_cast<int64_t>(pPos));
+        }
+        break;
     }
 
     case WM_ACTIVATEAPP: {
@@ -1590,15 +1787,17 @@ int64_t WinMessageHandler(HWND__* hWnd, unsigned int msg, unsigned long long wPa
             }
         } else {
             if (g_bActivationDueToFullScreenMovie == 0 && g_pAurora != 0) {
-                if (g_pAurora->FullScreen() == 0) {
+                if (g_pAurora->FullScreen() != 0) {
+                    if (g_nReInitializing == 0) {
+                        if (g_hRenderWnd == hWnd)
+                            g_pAurora->RestoreAuroraDisplayMode();
+                        g_nReInitializing = 2;
+                    }
+                } else {
                     if (g_bActivationDueToAnyMovie == 0 &&
                         g_pAppManager->m_pClientExoApp->IsMoviePlaying() == 0 &&
                         static_cast<unsigned int>(GetTickCount() - g_nWindowDeactivationTickCount) > 100)
                         g_pAppManager->m_pClientExoApp->RestartMoviesIfNecessary();
-                } else if (g_nReInitializing == 0) {
-                    if (g_hRenderWnd == hWnd)
-                        g_pAurora->RestoreAuroraDisplayMode();
-                    g_nReInitializing = 2;
                 }
             }
             if (g_hRenderWnd == hWnd &&
@@ -1613,210 +1812,23 @@ int64_t WinMessageHandler(HWND__* hWnd, unsigned int msg, unsigned long long wPa
         break;
     }
 
-    case WM_CANCELMODE: {
-        if (g_bMouseCameraRotateToggle != 0)
-            EnableMouseCameraRotateToggle(false);
-        break;
-    }
-
     case WM_SETCURSOR: {
-        if ((lParam & 0xffff) == HTCLIENT && g_hRenderWnd == reinterpret_cast<HWND__*>(wParam) && g_pExoInput != 0) {
+        if (g_hRenderWnd == reinterpret_cast<HWND__*>(wParam) && g_pExoInput != 0 && (lParam & 0xffff) == HTCLIENT) {
             g_pExoInput->RefreshMouseCursor(0);
             return 1;
         }
         break;
     }
 
-    case WM_WINDOWPOSCHANGING: {
-        if (g_pAppManager->m_pClientExoApp->IsMoviePlaying() == 1) {
-            MovieWinPos* pPos = static_cast<MovieWinPos*>(operator new(sizeof(MovieWinPos)));
-            pPos->hwnd = g_hMovieWnd;
-            pPos->hwndInsertAfter = 0;
-            pPos->rc = reinterpret_cast<WINDOWPOS*>(lParam)->rc;
-            pPos->flags = 0;
-            PostMessageA(g_hMovieWnd, MOVIEMSG_WINDOWPOSCHANGING, wParam, reinterpret_cast<int64_t>(pPos));
-        }
-        break;
-    }
-
-    case WM_WINDOWPOSCHANGED: {
-        if (g_pAppManager->m_pClientExoApp->IsMoviePlaying() == 1) {
-            MovieWinPos* pPos = static_cast<MovieWinPos*>(operator new(sizeof(MovieWinPos)));
-            pPos->hwnd = g_hMovieWnd;
-            pPos->hwndInsertAfter = 0;
-            pPos->rc = reinterpret_cast<WINDOWPOS*>(lParam)->rc;
-            pPos->flags = 0;
-            PostMessageA(g_hMovieWnd, MOVIEMSG_WINDOWPOSCHANGED, wParam, reinterpret_cast<int64_t>(pPos));
-        }
-        break;
-    }
-
-    case WM_CHAR: {
-        if (g_pAppManager->m_pClientExoApp->GetCaptureEventPlayBack() == 0 &&
-            HandleWMCharMessage(static_cast<unsigned short>(wParam)) == 1)
-            return 0;
-        break;
-    }
-
-    case WM_SYSKEYDOWN: {
-        int64_t nKey = static_cast<int64_t>(wParam);
-        if (nKey < VK_F4) {
-            if (nKey == VK_RETURN) {
-                if (static_cast<int>(lParam) & KEYDATA_ALTDOWN)
-                    return 0;
-            } else if (nKey == VK_MENU) {
-                return 0;
-            }
-        } else {
-            if (nKey == VK_F10)
-                return 0;
-            if (nKey == VK_F4) {
-                if (static_cast<int>(lParam) & KEYDATA_ALTDOWN)
-                    g_pAppManager->m_pClientExoApp->SetInputActive(1, 0);
-                SendMessageA(hWnd, WM_CLOSE, VK_F4, lParam);
-            }
-        }
-        break;
-    }
-
-    case WM_SYSCHAR: {
-        if (wParam == VK_RETURN && (static_cast<int>(lParam) & KEYDATA_ALTDOWN))
-            return 0;
-        break;
-    }
-
-    case WM_SYSCOMMAND: {
-        if ((wParam & SC_COMMAND_MASK) == SC_SIZE)
-            return 0;
-        if ((wParam & 0xffff) == SC_SCREENSAVE || (wParam & 0xffff) == SC_MONITORPOWER)
-            return 0;
+    case WM_CANCELMODE: {
+        if (g_bMouseCameraRotateToggle != 0)
+            EnableMouseCameraRotateToggle(false);
         break;
     }
 
     case WM_MOUSEMOVE: {
         if (g_pExoInput != 0 && g_pExoInput->GetActive() != 0) {
-            event.message = nMessage;
-            event.wParam = wParam;
-            event.lParam = static_cast<unsigned int>(static_cast<unsigned short>(lParam) |
-                               ((g_nScreenHeight + ~static_cast<int>(lParam >> 16)) << 16));
-            g_pExoInput->BufferEvent(&event);
-        }
-        break;
-    }
-
-    case WM_LBUTTONDOWN: {
-        if (g_pExoInput == 0 || g_pExoInput->GetActive() == 0)
-            return 0;
-        event.message = nMessage;
-        if (g_pAppManager->m_pClientExoApp->GetClientOptions() != 0 &&
-            g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bReverseMouseButtons != 0) {
-            nMessage = WM_RBUTTONDOWN;
-            event.message = nMessage;
-        }
-        event.wParam = wParam;
-        event.lParam = static_cast<unsigned int>(static_cast<unsigned short>(lParam) |
-                           ((g_nScreenHeight + ~static_cast<int>(lParam >> 16)) << 16));
-        g_pExoInput->BufferEvent(&event);
-        SetCapture(hWnd);
-        break;
-    }
-
-    case WM_LBUTTONUP: {
-        if (g_pExoInput == 0 || g_pExoInput->GetActive() == 0)
-            return 0;
-        event.message = nMessage;
-        if (g_pAppManager->m_pClientExoApp->GetClientOptions() != 0 &&
-            g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bReverseMouseButtons != 0) {
-            nMessage = WM_RBUTTONUP;
-            event.message = nMessage;
-        }
-        event.wParam = wParam;
-        event.lParam = static_cast<unsigned int>(static_cast<unsigned short>(lParam) |
-                           ((g_nScreenHeight + ~static_cast<int>(lParam >> 16)) << 16));
-        g_pExoInput->BufferEvent(&event);
-        break;
-    }
-
-    case WM_LBUTTONDBLCLK: {
-        if (g_pExoInput == 0 || g_pExoInput->GetActive() == 0)
-            return 0;
-        event.message = nMessage;
-        if (g_pAppManager->m_pClientExoApp->GetClientOptions() != 0 &&
-            g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bReverseMouseButtons != 0) {
-            nMessage = WM_RBUTTONDBLCLK;
-            event.message = nMessage;
-        }
-        event.wParam = wParam;
-        event.lParam = static_cast<unsigned int>(static_cast<unsigned short>(lParam) |
-                           ((g_nScreenHeight + ~static_cast<int>(lParam >> 16)) << 16));
-        g_pExoInput->BufferEvent(&event);
-        break;
-    }
-
-    case WM_RBUTTONDOWN: {
-        if (g_pExoInput == 0 || g_pExoInput->GetActive() == 0)
-            break;
-        event.message = nMessage;
-        if (g_pAppManager->m_pClientExoApp->GetClientOptions() != 0 &&
-            g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bReverseMouseButtons != 0) {
-            nMessage = WM_LBUTTONDOWN;
-            event.message = nMessage;
-        }
-        event.wParam = wParam;
-        event.lParam = static_cast<unsigned int>(static_cast<unsigned short>(lParam) |
-                           ((g_nScreenHeight + ~static_cast<int>(lParam >> 16)) << 16));
-        g_pExoInput->BufferEvent(&event);
-        SetCapture(hWnd);
-        break;
-    }
-
-    case WM_RBUTTONUP: {
-        if (g_pExoInput == 0 || g_pExoInput->GetActive() == 0)
-            break;
-        event.message = nMessage;
-        if (g_pAppManager->m_pClientExoApp->GetClientOptions() != 0 &&
-            g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bReverseMouseButtons != 0) {
-            nMessage = WM_LBUTTONUP;
-            event.message = nMessage;
-        }
-        event.wParam = wParam;
-        event.lParam = static_cast<unsigned int>(static_cast<unsigned short>(lParam) |
-                           ((g_nScreenHeight + ~static_cast<int>(lParam >> 16)) << 16));
-        g_pExoInput->BufferEvent(&event);
-        break;
-    }
-
-    case WM_RBUTTONDBLCLK: {
-        if (g_pExoInput == 0 || g_pExoInput->GetActive() == 0)
-            return 0;
-        event.message = nMessage;
-        if (g_pAppManager->m_pClientExoApp->GetClientOptions() != 0 &&
-            g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bReverseMouseButtons != 0) {
-            nMessage = WM_LBUTTONDBLCLK;
-            event.message = nMessage;
-        }
-        event.wParam = wParam;
-        event.lParam = static_cast<unsigned int>(static_cast<unsigned short>(lParam) |
-                           ((g_nScreenHeight + ~static_cast<int>(lParam >> 16)) << 16));
-        g_pExoInput->BufferEvent(&event);
-        SetCapture(hWnd);
-        break;
-    }
-
-    case WM_MBUTTONDOWN: {
-        if (g_pExoInput != 0 && g_pExoInput->GetActive() != 0) {
-            event.message = nMessage;
-            event.wParam = wParam;
-            event.lParam = static_cast<unsigned int>(static_cast<unsigned short>(lParam) |
-                               ((g_nScreenHeight + ~static_cast<int>(lParam >> 16)) << 16));
-            g_pExoInput->BufferEvent(&event);
-            SetCapture(hWnd);
-        }
-        break;
-    }
-
-    case WM_MBUTTONUP: {
-        if (g_pExoInput != 0 && g_pExoInput->GetActive() != 0) {
+            MSG event;
             event.message = nMessage;
             event.wParam = wParam;
             event.lParam = static_cast<unsigned int>(static_cast<unsigned short>(lParam) |
@@ -1829,14 +1841,33 @@ int64_t WinMessageHandler(HWND__* hWnd, unsigned int msg, unsigned long long wPa
     case WM_MOUSEWHEEL: {
         if (g_pExoInput != 0 && g_pExoInput->GetActive() != 0) {
             POINT pt;
+            MSG event;
+            event.message = nMessage;
+            event.wParam = wParam;
             pt.x = static_cast<int>(lParam & 0xffff);
             pt.y = static_cast<int>((lParam >> 16) & 0xffff);
             ScreenToClient(hWnd, &pt);
-            event.message = nMessage;
-            event.wParam = wParam;
             event.lParam = static_cast<unsigned int>(static_cast<unsigned short>(pt.x) | ((g_nScreenHeight + ~pt.y) << 16));
             g_pExoInput->BufferEvent(&event);
         }
+        break;
+    }
+
+    case WM_KEYDOWN: {
+        if (wParam == VK_ESCAPE && g_pAppManager != 0 && g_pAppManager->m_pClientExoApp != 0 &&
+            g_pAppManager->m_pClientExoApp->IsMoviePlaying() == 1)
+            g_pAppManager->m_pClientExoApp->CancelMovie();
+        K2_ASSUME(g_pAppManager != 0);   // created before the first window message, freed after the last
+        if (g_pAppManager->m_pClientExoApp->GetCaptureEventPlayBack() == 0 &&
+            HandleWMKeyDownMessage(hWnd, wParam, lParam) == 1)
+            return 0;
+        break;
+    }
+
+    case WM_CHAR: {
+        if (g_pAppManager->m_pClientExoApp->GetCaptureEventPlayBack() == 0 &&
+            HandleWMCharMessage(static_cast<unsigned short>(wParam)) == 1)
+            return 0;
         break;
     }
     }
@@ -1945,7 +1976,7 @@ void UpdateScreen(float fDeltaTime, int nMode, int bNoBackdrop)
             AurRenderStrings();
             HDC__* hDC = GetDC(g_hRenderWnd);
             SDL_GL_SwapWindow(g_SDL_Window);
-            ReleaseDC(g_hRenderWnd, hDC);
+            ReleaseDC(static_cast<HWND__*>(g_hRenderWnd), hDC);
         }
     }
 
@@ -2072,15 +2103,15 @@ void GameEnteredBackground()
                     pEvents[i] = pEvents[i + 4];
                 nEvents = SDL_PeepEvents(pEvents + 4, 4, SDL_GETEVENT, SDL_APP_WILLENTERBACKGROUND, SDL_APP_DIDENTERFOREGROUND) + 4;
             }
-            SDL_Event* pEvent = pEvents + nEvents;
-            if (nEvents > 0 && pEvent[-1].type != SDL_APP_WILLENTERBACKGROUND) {
-                for (int i = nEvents; i > 0; i--, pEvent--) {
-                    if (pEvent[-1].type == SDL_APP_DIDENTERBACKGROUND) {
-                        SDL_PushEvent(pEvent - 1);
-                        if (i < nEvents)
-                            SDL_PushEvent(pEvent);
+            if (nEvents > 0 && pEvents[nEvents - 1].type != SDL_APP_WILLENTERBACKGROUND) {
+                for (int i = nEvents - 1; i >= 0; i--) {
+                    SDL_Event* pEvent = &pEvents[i];
+                    if (pEvent->type == SDL_APP_DIDENTERBACKGROUND) {
+                        SDL_PushEvent(pEvent);
                         if (i + 1 < nEvents)
                             SDL_PushEvent(pEvent + 1);
+                        if (i + 2 < nEvents)
+                            SDL_PushEvent(pEvent + 2);
                         break;
                     }
                 }
@@ -2160,7 +2191,7 @@ extern float displayFPS;              // reported by the client
 extern float limitFPS;                // the frame-rate cap
 extern bool  g_bFrameRateLocked;      // non-zero when the cap is active
 extern char  mac_showFPS;             // non-zero when the FPS readout is on
-extern bool  g_bIsInBackground;       // set while the app is suspended
+extern volatile bool  g_bIsInBackground;       // set while the app is suspended
 char s_playIntoMovies;
 extern int   g_bDisableSound;
 extern int   g_bInScreenshotMode;
@@ -2186,12 +2217,6 @@ extern "C" int WinMain(HINSTANCE__* hInstance, HINSTANCE__* hPrevInstance, char*
     K2_UNUSED(hPrevInstance);
     K2_UNUSED(pszCmdLine);
 
-    static int    s_framesSinceUpdate;
-    static double s_displayFps;
-    static uint64_ll_t s_fpsWaitStamp;
-#ifndef K2_QOL_FRAME_PACING
-    static uint64_ll_t s_fpsLimitStamp;
-#endif
 
     ASLPlat_SetWorkingDirectoryToResources();
 
@@ -2360,6 +2385,8 @@ extern "C" int WinMain(HINSTANCE__* hInstance, HINSTANCE__* hPrevInstance, char*
         }
 
         if (mac_showFPS != 0 && !g_bInScreenshotMode) {
+            static int s_framesSinceUpdate;
+            static double s_displayFps;
             ++s_framesSinceUpdate;
             nNow = timeGetTime();
             mac_endtime = nNow;
@@ -2390,10 +2417,11 @@ extern "C" int WinMain(HINSTANCE__* hInstance, HINSTANCE__* hPrevInstance, char*
         g_pAppManager->m_pClientExoApp->EnableMouseAtEndOfLoadModuleMovie();
 
         if (displayFPS > 0.0f) {
+            static uint64_ll_t s_fpsWaitStamp;
             float fFrameTime = 1000.0f / displayFPS;
-            uint64_ll_t nNow = g_pExoBase->m_pTimers->GetHighResolutionTimer();
-            while (static_cast<float>(nNow - s_fpsWaitStamp) * 0.001f < fFrameTime)
-                nNow = g_pExoBase->m_pTimers->GetHighResolutionTimer();
+            float fElapsed = static_cast<float>(g_pExoBase->m_pTimers->GetHighResolutionTimer() - s_fpsWaitStamp) * 0.001f;
+            while (fElapsed < fFrameTime)
+                fElapsed = static_cast<float>(g_pExoBase->m_pTimers->GetHighResolutionTimer() - s_fpsWaitStamp) * 0.001f;
             s_fpsWaitStamp = g_pExoBase->m_pTimers->GetHighResolutionTimer();
         }
 
@@ -2403,6 +2431,7 @@ extern "C" int WinMain(HINSTANCE__* hInstance, HINSTANCE__* hPrevInstance, char*
         k2host_pace_frame(limitFPS > 0.0f && g_bFrameRateLocked != 0 ? limitFPS : 0.0f);
 #else
         if (limitFPS > 0.0f && g_bFrameRateLocked != 0) {
+            static uint64_ll_t s_fpsLimitStamp;
             float fFrameTime = 1000.0f / limitFPS;
             float fElapsed = static_cast<float>(g_pExoBase->m_pTimers->GetHighResolutionTimer()
                                      - s_fpsLimitStamp) * 0.001f;

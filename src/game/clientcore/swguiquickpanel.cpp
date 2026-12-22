@@ -46,7 +46,7 @@ CSWGuiQuickPanel::CSWGuiQuickPanel(CSWGuiManager* pGuiManager, CSWCCreature* pCr
     {
         s.Format(const_cast<char*>("LBL_%d"), i + 1);
         InitControl(m_aHilights[i], s, 1);
-        m_aHilights[i].m_hilightBorder.m_params.SetPulsingAlpha(1, 0, 1);
+        m_aHilights[i].GetHilightParams().SetPulsingAlpha(1, 0, 1);
 
         s.Format(const_cast<char*>("BTN_STEPNAME%d"), i + 1);
         InitControl(m_aButtons[i], s, 1);
@@ -108,7 +108,7 @@ CSWGuiQuickPanel::CSWGuiQuickPanel(CSWGuiManager* pGuiManager, CSWCCreature* pCr
     {
         s.Format(const_cast<char*>("LBL_%d"), i + 1);
         InitControl(m_aHilights[i], s, 1, 1, 0, 0, 0);
-        m_aHilights[i].m_hilightBorder.m_params.SetPulsingAlpha(1, 0, 1);
+        m_aHilights[i].GetHilightParams().SetPulsingAlpha(1, 0, 1);
 
         s.Format(const_cast<char*>("BTN_STEPNAME%d"), i + 1);
         InitControl(m_aButtons[i], s, 1, 1, 0, 0, 0);
@@ -327,39 +327,35 @@ void CSWGuiQuickPanel::OnPanelAdded()
 // derived skill ranks.
 void CSWGuiQuickPanel::DoQuickStats()
 {
-    int i;
-    uint64_t nClass = m_pCreature->m_pStats->GetClass(m_pCreature->m_pStats->m_nNumClasses - 1);
+    unsigned char nIndex = m_pCreature->GetLevelUpStats()->m_nNumClasses - 1;
+    int nClass = m_pCreature->GetLevelUpStats()->GetClass(nIndex);
+    CSWClass* pClass = &g_pRules->m_paClasses[nClass];
 
-    CSWClass* pClass = &g_pRules->m_paClasses[nClass & 0xff];
-
-    static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->SetSTRBase(pClass->m_abRecommendedScores[0]);
-    static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->SetDEXBase(pClass->m_abRecommendedScores[1], 1);
-    static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->SetCONBase(pClass->m_abRecommendedScores[2]);
-    static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->SetWISBase(pClass->m_abRecommendedScores[4]);
-    static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->SetINTBase(pClass->m_abRecommendedScores[3]);
-    static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->SetCHABase(pClass->m_abRecommendedScores[5]);
+    m_pCreature->GetLevelUpStats()->SetSTRBase(pClass->m_abRecommendedScores[0]);
+    m_pCreature->GetLevelUpStats()->SetDEXBase(pClass->m_abRecommendedScores[1], 1);
+    m_pCreature->GetLevelUpStats()->SetCONBase(pClass->m_abRecommendedScores[2]);
+    m_pCreature->GetLevelUpStats()->SetWISBase(pClass->m_abRecommendedScores[4]);
+    m_pCreature->GetLevelUpStats()->SetINTBase(pClass->m_abRecommendedScores[3]);
+    m_pCreature->GetLevelUpStats()->SetCHABase(pClass->m_abRecommendedScores[5]);
 
     CExoArrayList<unsigned short> aFeats;
 #if KOTOR1
-    static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->AddGrantedFeats(0);
+    m_pCreature->GetLevelUpStats()->AddGrantedFeats(0);
 #else
-    static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->AddGrantedFeats(0, true);
-    static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->AddGrantedPowers(0);
+    m_pCreature->GetLevelUpStats()->AddGrantedFeats(0, true);
+    m_pCreature->GetLevelUpStats()->AddGrantedPowers(0);
 #endif
-    static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->AddDefaultPackageFeats(static_cast<int>(nClass), &aFeats, 1, 1);
+    m_pCreature->GetLevelUpStats()->AddDefaultPackageFeats(nClass, &aFeats, 1, 1);
 
-    for (i = 0; i < aFeats.m_count; i++)
+    for (int i = 0; i < aFeats.m_count; i++)
     {
-        CSWCCreatureStats* pStats = m_pCreature->m_pStats;
-        unsigned short nFeat = aFeats.m_pArray[i];
-
-        pStats->m_lstFeats.AddUnique(nFeat);
+        m_pCreature->GetLevelUpStats()->m_lstFeats.AddUnique(aFeats[i]);
     }
 
-    static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->m_nSkillPointsRemaining = 0;
-    static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->AddSkillPointsPerLevel();
-    static_cast<CSWCLevelUpStats*>(m_pCreature->m_pStats)->AddDefaultPackageSkills(static_cast<int>(nClass), 1);
-    m_pCreature->m_pStats->UpdateAbilityModifiedSkillRanks();
+    m_pCreature->GetLevelUpStats()->m_nSkillPointsRemaining = 0;
+    m_pCreature->GetLevelUpStats()->AddSkillPointsPerLevel();
+    m_pCreature->GetLevelUpStats()->AddDefaultPackageSkills(nClass, 1);
+    m_pCreature->GetLevelUpStats()->UpdateAbilityModifiedSkillRanks();
 }
 
 // Handles keys. The arrow keys step the row back one and re-apply the state, cancelling from the

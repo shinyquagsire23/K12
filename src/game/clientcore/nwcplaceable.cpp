@@ -655,15 +655,14 @@ void CSWCPlaceable::AnimationUpdate()
                 int bFound = g_pRules->m_p2DArrays->m_pPlaceables->GetINTEntry(
                     nAppearance, "SoundAppType", &nSoundRow);
                 CSWSPlaceable* pServerPlaceable = GetServerPlaceable();
-                if (pServerPlaceable != 0 && pServerPlaceable->m_bIsBodyBag != 0 && m_pArea != 0 &&
-                    pServerPlaceable->m_bIsBodyBagVisible == 0) {
-                    int bCorpse = m_pArea->ParentCorpseExists(m_objectId);
-                    if (bCorpse != 0) {
-                        nSoundRow = PLACEABLE_SOUND_CORPSE;
-                        bFound = 1;
-                    }
+                CSWCArea* pArea = m_pArea;
+                if (pServerPlaceable != 0 && pServerPlaceable->m_bIsBodyBag && !pServerPlaceable->m_bIsBodyBagVisible && pArea != 0 &&
+                    pArea->ParentCorpseExists(m_objectId)) {
+                    nSoundRow = PLACEABLE_SOUND_CORPSE;
+                } else if (bFound == 0) {
+                    break;
                 }
-                if (bFound != 0) {
+                {
 #else
                 if (g_pRules->m_p2DArrays->m_pPlaceables->GetINTEntry(
                         nAppearance, "SoundAppType", &nSoundRow) != 0) {
@@ -717,8 +716,8 @@ int CSWCPlaceable::LoadLight()
     if (pGob == 0)
         return 0;
     if (m_pLight == 0) {
-        Vector vNodePosition(0.0f, 0.0f, 0.0f);
         Quaternion qNodeOrientation;
+        Vector vNodePosition(0.0f, 0.0f, 0.0f);
         Vector vOffset(0.0f, 0.0f, 0.0f);
         m_pLight = NewCAurObject(const_cast<char*>("fx_placeable01"), const_cast<char*>("placeablelight"), 0, 0);
         if (m_pLight == 0)

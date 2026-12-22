@@ -178,72 +178,73 @@ void CSWGuiTitleMovies::PopulateMovies()
     aRows.Add(pCredits);
     m_aMovieNames.Add(CExoString("credits"));
 
-    for (int i = 0; i < nNumDirs; i++)
+    for (nDir = 0; nDir < nNumDirs; nDir++)
     {
-        sName = aDirs.m_pArray[i];
-        if (sName.GetLength() == 0)
-            continue;
-        sName = sName.SubString(0, sName.GetLength() - 4);
-
-        int nAlwaysShow;
-        CSWGuiButton* pRow;
-        g_pRules->m_p2DArrays->m_pMovies->GetINTEntry(
-            sName, CExoString("AlwaysShow"), &nAlwaysShow);
-        if (nAlwaysShow != 1)
+        sName = aDirs.m_pArray[nDir];
+        if (sName.GetLength() != 0)
         {
-            if (g_pAppManager->m_pClientExoApp->GetClientOptions()->GetMovieShown(
-                    CResRef(sName)) == 0)
+            sName = sName.SubString(0, sName.GetLength() - 4);
+
+            int nAlwaysShow;
+            CSWGuiButton* pRow;
+            g_pRules->m_p2DArrays->m_pMovies->GetINTEntry(
+                sName, CExoString("AlwaysShow"), &nAlwaysShow);
+            if (nAlwaysShow != 1)
             {
-                continue;
+                if (g_pAppManager->m_pClientExoApp->GetClientOptions()->GetMovieShown(
+                        CResRef(sName)) == 0)
+                {
+                    continue;
+                }
             }
-        }
 
-        pRow = new CSWGuiButton();
-        pRow->Initialize(extent, pProto);
+            pRow = new CSWGuiButton();
+            pRow->Initialize(extent, pProto);
 
-        int nStrrefName = 0;
-        g_pRules->m_p2DArrays->m_pMovies->GetINTEntry(
-            sName, CExoString("StrrefName"), &nStrrefName);
-        if (nStrrefName != 0)
-        {
-            sCaption = g_pTlkTable->GetSimpleString(nStrrefName);
-        }
-        else
-        {
-            sCaption = sName;
-        }
-        pRow->m_text.m_params.SetText(sCaption);
+            int nStrrefName = 0;
+            g_pRules->m_p2DArrays->m_pMovies->GetINTEntry(
+                sName, CExoString("StrrefName"), &nStrrefName);
+            if (nStrrefName != 0)
+            {
+                sCaption = g_pTlkTable->GetSimpleString(nStrrefName);
+            }
+            else
+            {
+                sCaption = sName;
+            }
+            pRow->m_text.m_params.SetText(sCaption);
 
-        CExoString* pMovieName = new CExoString(sName);
-        pRow->m_tail.m_nUserData = reinterpret_cast<unsigned long long>(pMovieName);
+            CExoString* pMovieName = new CExoString(sName);
+            pRow->m_tail.m_nUserData = reinterpret_cast<unsigned long long>(pMovieName);
 
 #ifndef K2_UI_TOUCH
-        extent.h = K1MovieRowHeight();
+            extent.h = K1MovieRowHeight();
 #else
-        extent.h = 56;
+            extent.h = 56;
 #endif
-        pRow->SetExtent(extent);
+            pRow->SetExtent(extent);
 
-        pRow->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiTitleMovies::OnMoviePicked));
-        pRow->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiTitleMovies::OnMoviePicked));
+            pRow->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiTitleMovies::OnMoviePicked));
+            pRow->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiTitleMovies::OnMoviePicked));
 
-        g_pRules->m_p2DArrays->m_pMovies->GetINTEntry(
-            sName, CExoString("Order"), &nThisOrder);
-
-        int nIndex = 1;
-        for (; nIndex < aRows.m_count; nIndex++)
-        {
-            int nOrder = 0;
             g_pRules->m_p2DArrays->m_pMovies->GetINTEntry(
-                m_aMovieNames.m_pArray[nIndex], CExoString("Order"), &nOrder);
-            if (nOrder > nThisOrder)
-            {
-                break;
-            }
-        }
+                sName, CExoString("Order"), &nThisOrder);
 
-        aRows.Insert(pRow, nIndex);
-        m_aMovieNames.Insert(sName, nIndex);
+            int nIndex = 1;
+            for (; nIndex < aRows.m_count; nIndex++)
+            {
+                int nOrder = 0;
+                g_pRules->m_p2DArrays->m_pMovies->GetINTEntry(
+                    m_aMovieNames.m_pArray[nIndex], CExoString("Order"), &nOrder);
+                if (nOrder > nThisOrder)
+                {
+                    break;
+                }
+            }
+
+            aRows.Insert(pRow, nIndex);
+            m_aMovieNames.Insert(sName, nIndex);
+        }
     }
 
     m_listBox.AddControls(aRows, 1, 0, 0);
@@ -280,9 +281,10 @@ void CSWGuiTitleMovies::PopulateMovies()
         g_pExoBase->GetDirectoryList(&aDirs, sLive, RESTYPE_BIK, 0, 0);
     }
 
+    CSWGuiButton* pProto = static_cast<CSWGuiButton*>(m_listBox.m_pProtoItem);
+    int nNumDirs = aDirs.m_count;
     CExoString sCaption;
     int nCount = 0;
-    int nNumDirs = aDirs.m_count;
     for (nDir = 0; nDir < nNumDirs; nDir++)
     {
         CSWGuiButton* pRow;
@@ -301,8 +303,9 @@ void CSWGuiTitleMovies::PopulateMovies()
             }
         }
 
+        nCount++;
         pRow = new CSWGuiButton();
-        pRow->Initialize(extent, static_cast<CSWGuiButton*>(m_listBox.m_pProtoItem));
+        pRow->Initialize(extent, pProto);
 
         int nStrrefName = 0;
         g_pRules->m_p2DArrays->m_pMovies->GetINTEntry(
@@ -346,7 +349,6 @@ void CSWGuiTitleMovies::PopulateMovies()
 
         aRows.Insert(pRow, nIndex);
         m_aMovieNames.Insert(sName, nIndex);
-        nCount++;
     }
 
     CExoString sLabel;

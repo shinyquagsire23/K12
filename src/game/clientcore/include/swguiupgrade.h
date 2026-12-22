@@ -502,16 +502,11 @@ public:
 
     // 0 means "no item"; BuildItemList and BuildUpgradeList keep only rows whose type equals it.
     unsigned char m_nUpgradableType;
-    // m_nUnequipFlags bits.
-    enum {
-        UNEQUIP_FLAG_UNEQUIPPED = 0x1,
-        UNEQUIP_FLAG_SECOND_SLOT = 0x2,
-        UNEQUIP_FLAG_HIGH_PAIR = 0x4,
-    };
-    // How the item was pulled out of the equipment slots: bit 0 "the item was unequipped", bit 1
-    // "it came from the second slot of the pair", bit 2 "the pair is the high one". FinishUpgrading
-    // dispatches on bits 1-2.
-    unsigned char m_nUnequipFlags;
+    // How the item was pulled out of the equipment slots: unequipped from a weapon pair, from the
+    // pair's second (left-hand) slot, from the second weapon set.
+    unsigned long m_bDualWield : 1;
+    unsigned long m_bLeftHandItem : 1;
+    unsigned long m_bSecondWeaponSet : 1;
     // The item unequipped from the other slot of the pair, or the invalid id.
     unsigned long long m_otherItemObjId;
 #if !KOTOR1  // K1's m_pItem follows m_otherItemObjId directly

@@ -416,7 +416,7 @@ struct CExoInput {
     void SetEventNonRepeatable(unsigned int a);
     void ClearEventRepeat(unsigned int a);
     void CoolDownEvent(unsigned int a, unsigned int b);
-    void* GetEvent(unsigned int a, int b);
+    CExoInputEventDesc* GetEvent(unsigned int a, int b);
     // Returns a float; callers compare the result directly without converting.
     float PollInput(unsigned int a, int b);
     void ClearEvents();

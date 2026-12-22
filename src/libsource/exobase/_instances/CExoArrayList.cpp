@@ -31,6 +31,8 @@ template class CExoArrayList<unsigned long long>;
 
 #if K2_ULL_DISTINCT
 template class CExoArrayList<uint32_l_t>;
+#else  // `unsigned long long` is the 32-bit id here; the 64-bit effect-id list is its own type
+template void CExoArrayList<uint64_ll_t>::AddUnique(uint64_ll_t);
 #endif
 
 template class CExoArrayList<int>;

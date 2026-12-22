@@ -88,21 +88,21 @@ inline Vector operator+(const Vector& a, const Vector& b) {
     return r;
 }
 
-inline Vector& operator+=(Vector& a, const Vector& b) {
+inline __attribute__((always_inline)) Vector& operator+=(Vector& a, const Vector& b) {
     a.x += b.x;
     a.y += b.y;
     a.z += b.z;
     return a;
 }
 
-inline Vector& operator-=(Vector& a, const Vector& b) {
+inline __attribute__((always_inline)) Vector& operator-=(Vector& a, const Vector& b) {
     a.x -= b.x;
     a.y -= b.y;
     a.z -= b.z;
     return a;
 }
 
-inline Vector& operator*=(Vector& a, float f) {
+inline __attribute__((always_inline)) Vector& operator*=(Vector& a, float f) {
     a.x *= f;
     a.y *= f;
     a.z *= f;

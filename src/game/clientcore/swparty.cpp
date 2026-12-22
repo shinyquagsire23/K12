@@ -81,21 +81,19 @@ enum {
 };
 
 CSWPartyMemberData::CSWPartyMemberData()
-    : id(OBJECT_INVALID), m_nFollowState(FOLLOW_STATE_NEW), m_followPathDistance(1.0f),
-      m_nReserved1(), m_nReserved2(), m_nReserved3(), m_vPathPoint(), m_nPathIndex(),
-      m_followPoint(), m_bFollowPointValid(), m_formationOffset(),
-      m_nStateSteps(), m_followDistance(),
-      m_followOrientation(Vector(0.0f, 1.0f, 0.0f)), m_fPathSpanRatio(1.0f),
-      m_safePosition(), m_bReseatSafePosition(), m_bWaitForLeaderDistance(), m_vLeaderPathOrigin(),
-      m_oidLastTarget(OBJECT_INVALID), m_nCombatMessageStrRef(STRREF_COMBAT_MODE_ENGAGED)
 {
+    Reset();
+    m_nPathIndex = 0;
+    id = OBJECT_INVALID;
+    m_followPathDistance = 1.0f;
+    m_bWaitForLeaderDistance = 0;
 }
 
 CSWParty::CSWParty()
 {
+    m_afFollowSpacing[0] = 1.5f;
     m_formationTable[0].vCompanion1Offset = Vector(1.5f, -0.7f, 0.0f);
     m_formationTable[0].vCompanion2Offset = Vector(-1.5f, 0.8f, 0.0f);
-    m_afFollowSpacing[0] = 1.5f;
     m_afFollowSpacing[1] = 1.5f;
     m_formationTable[1].vCompanion1Offset = Vector();
     m_formationTable[1].vCompanion2Offset = Vector();
@@ -114,10 +112,10 @@ CSWParty::CSWParty()
     m_nCharacterCount = 0;
     m_nReserved1 = 0;
     m_bRosterDirty = 0;
-    m_fReserved1 = 0.0f;
-    m_fReserved2 = 0.5f;
     m_bEnabled = 1;
     m_vReserved1 = Vector();
+    m_fReserved1 = 0.0f;
+    m_fReserved2 = 0.5f;
     m_vLastAnchorLeaderPos = Vector();
     m_fRetreatScriptTimer = 0.0f;
     m_followData.m_pParty = this;
@@ -495,7 +493,7 @@ void CSWPartyFollowDataArray::Reset(const Vector& pos, float value)
 
 CSWPartyFollowData* CSWPartyFollowDataArray::GetPathData(int index)
 {
-    if (index < 0 || index >= 100) {
+    if (!(index >= 0 && index < 100)) {
         CExoString sError;
         sError.Format(const_cast<char*>("PathFollowData requesting bad data position %d"), index);
     }
@@ -835,45 +833,36 @@ int CSWParty::AddCharacter(unsigned long long id)
 // roster is rotated rather than having the two slots swapped.
 void CSWParty::SetLeader(int nIndex)
 {
+    float fLeaderPrimaryRange;
+    float fLeaderSecondaryRange;
+    float fPartyPrimaryRange;
+    float fPartySecondaryRange;
     unsigned long long oidOldLeader = m_members[0].id;
-    if (nIndex == 0) {
-        return;
-    }
-    if (m_nCharacterCount < 2) {
-        return;
-    }
-
     CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
     CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
-
-    CSWPartyMemberData* pMember;
-    if (nIndex == -2) {
-        pMember = &m_members[1];
-    } else if (nIndex == -3) {
-        pMember = m_members;
-        int i;
-        for (i = 0; i < 3; i++) {
-            CSWSCreature* pCreature =
-                pServer->GetCreatureByGameObjectID(pServer->ClientToServerObjectId(pMember->id));
-            if (pCreature != 0 && pCreature->m_pStats->m_bIsPC != 0) {
-                break;
-            }
-            pMember++;
-        }
-        if (i == 3) {
-            return;
-        }
-    } else {
-        if (nIndex < 1) {
-            return;
-        }
-        if (nIndex >= m_nCharacterCount) {
-            return;
-        }
-        pMember = &m_members[nIndex];
+    if (m_nCharacterCount <= 1 || nIndex == 0) {
+        return;
     }
 
-    unsigned long long oidNewLeader = pMember->id;
+    unsigned long long oidNewLeader = OBJECT_INVALID;
+    if (nIndex == -2) {
+        oidNewLeader = m_members[1].id;
+    } else if (nIndex == -3) {
+        for (int i = 0; i < 3; i++) {
+            CSWSCreature* pCreature =
+                pServer->GetCreatureByGameObjectID(pServer->ClientToServerObjectId(m_members[i].id));
+            if (pCreature != 0 && pCreature->m_pStats->m_bIsPC != 0) {
+                oidNewLeader = m_members[i].id;
+                break;
+            }
+        }
+    } else {
+        if (nIndex < 1 || nIndex >= m_nCharacterCount) {
+            return;
+        }
+        oidNewLeader = m_members[nIndex].id;
+    }
+
     if (oidNewLeader == OBJECT_INVALID) {
         return;
     }
@@ -909,10 +898,6 @@ void CSWParty::SetLeader(int nIndex)
         return;
     }
 
-    float fLeaderPrimaryRange;
-    float fLeaderSecondaryRange;
-    float fPartyPrimaryRange;
-    float fPartySecondaryRange;
     g_pRules->m_p2DArrays->m_pRanges->GetFLOATEntry(RANGES_PERCEPTION_PLAYER, CExoString("PrimaryRange"),
                                                     &fLeaderPrimaryRange);
     g_pRules->m_p2DArrays->m_pRanges->GetFLOATEntry(RANGES_PERCEPTION_PLAYER, CExoString("SecondaryRange"),
@@ -942,14 +927,15 @@ void CSWParty::SetLeader(int nIndex)
     if (oidOldLeader != oidNewLeader && pOldLeaderClient != 0) {
         CSWSCreature* pOldLeaderServer = pOldLeaderClient->GetServerCreature();
         if (pOldLeaderServer != 0) {
+            CExoArrayList<CSWVisibilityNode*>* pNewList = &pNewLeaderServer->m_visibilityList;
             CExoArrayList<CSWVisibilityNode*>* pOldList = &pOldLeaderServer->m_visibilityList;
-            int i;
-            if (pNewLeaderServer->m_visibilityList.m_count > 0) {
-                for (i = pNewLeaderServer->m_visibilityList.m_count - 1; i >= 0; i--) {
-                    CSWVisibilityNode* pVisNode = pNewLeaderServer->m_visibilityList.m_pArray[i];
-                    pNewLeaderServer->m_visibilityList.DelIndex(i);
-                    if (pVisNode != NULL)
-                        operator delete(pVisNode);
+            if (pNewList->m_count > 0) {
+                for (int i = pNewList->m_count - 1; i >= 0; i--) {
+                    CSWVisibilityNode* pVisNode = pNewList->m_pArray[i];
+                    pNewList->DelIndex(i);
+                    if (pVisNode != NULL) {
+                        delete pVisNode;
+                    }
                 }
             }
             pNewLeaderServer->SetVisibilityList(pOldList);
@@ -986,9 +972,6 @@ int CSWPartyFollowDataArray::GetPointBackFromStart(float fDistance, Vector& vOut
                                                    int nMember)
 {
     CWalkHitInfo hitInfo;
-    hitInfo.m_hitType = 0;
-    hitInfo.m_hitSubType = 0;
-    hitInfo.m_hitObjectId = OBJECT_INVALID;
 
     int nIndex = m_nWriteIndex + ((m_nWriteIndex < 1) ? 99 : -1);
 
@@ -1068,54 +1051,46 @@ float CSWPartyFollowDataArray::AdvancePointOnPath(float fDistance, int nDirectio
                                                   Vector& vOut, int& nOutIndex)
 {
     K2_UNUSED(nDirection);
+    float fLeft = fDistance;
+    int nCurrent = nIndex;
     Vector vFrom = vPos;
+    int bAtNewest = 0;
     vOut = vPos;
 
-    float fDistanceSq = fDistance * fDistance;
-    int bAtNewest = 0;
-    while (fDistance > 0.0f && !bAtNewest) {
-        CSWPartyFollowData* pEntry = GetPathData(nIndex);
-        Vector vStep = pEntry->m_pos - vFrom;
+    while (fLeft > 0.0f && !bAtNewest) {
+        Vector vStep = GetPathData(nCurrent)->m_pos - vFrom;
         float fStepLen = magnitude(vStep);
         vStep = normalize(vStep);
-        float fMove = (fStepLen < fDistance) ? fStepLen : fDistance;
-        vOut = vOut + vStep * fMove;
+        float fMove = (fStepLen < fLeft) ? fStepLen : fLeft;
+        vOut += fMove * vStep;
 
-        float fDx = vFollowPos.x - vPos.x;
-        float fDy = vFollowPos.y - vPos.y;
-        float fDz = vFollowPos.z - vPos.z;
-        if (fDx * fDx + fDy * fDy + fDz * fDz <= fDistanceSq) {
+        Vector vEnd = vFollowPos - vPos;
+        if (dot(vEnd, vEnd) <= fDistance * fDistance) {
             vOut = vFollowPos;
             nOutIndex = nFollowIndex;
-            nIndex = nFollowIndex;
-            // Result unused.
             magnitude(vFollowPos - vPos);
+            nCurrent = nFollowIndex;
             break;
         }
 
-        bAtNewest = 0;
-        if (fDistance >= fStepLen) {
-            CSWPartyFollowData* pNext = GetPathData(nIndex);
-            vFrom = pNext->m_pos;
-            nIndex = (nIndex > 98) ? 0 : nIndex + 1;
-            if (nIndex == m_nWriteIndex - 1) {
+        if (fLeft >= fStepLen) {
+            vFrom = GetPathData(nCurrent)->m_pos;
+            ++nCurrent;
+            if (nCurrent >= 100)
+                nCurrent = 0;
+            if (nCurrent == m_nWriteIndex - 1)
                 bAtNewest = 1;
-            }
-            if (nIndex == 99 && m_nWriteIndex == 0) {
+            if (nCurrent == 99 && m_nWriteIndex == 0)
                 bAtNewest = 1;
-            }
         }
-        fDistance -= fMove;
+        fLeft -= fMove;
     }
-
-    nOutIndex = nIndex;
-    return fDistance;
+    nOutIndex = nCurrent;
+    return fLeft;
 }
-
 // Runs the party's per-frame tick. It picks the full-screen video effect the leader's force powers
 // ask for, slides the follow anchor toward the point behind the leader, then runs the companion
 // proximity scripts.
-// EFFECTIVE (K2 armv7): keeps the leader in a register where the image spills it.
 void CSWParty::Update(float fDelta)
 {
     Vector vAnchor = m_followAnchorPosition;
@@ -1234,10 +1209,8 @@ void CSWParty::Update(float fDelta)
         int bWasWithin5m = pServerMember->m_pFollowInfo->m_bWithin5m;
 
         CSWCCreature* pMember = GetCharacter(i);
-        float fDx = pLeader->m_position.x - pMember->m_position.x;
-        float fDy = pLeader->m_position.y - pMember->m_position.y;
-        float fDz = pLeader->m_position.z - pMember->m_position.z;
-        float fDistanceSq = fDx * fDx + fDy * fDy + fDz * fDz;
+        Vector vSeparation = pLeader->m_position - pMember->m_position;
+        float fDistanceSq = dot(vSeparation, vSeparation);
 
         if (m_fRetreatScriptTimer >= fSecondaryRange && fDistanceSq >= fPrimaryRange) {
             g_pVirtualMachine->RunScript(&sRetreat, oid, oid != OBJECT_INVALID);
@@ -1264,7 +1237,6 @@ void CSWParty::Update(float fDelta)
 // instead.
 void CSWPartyFollowDataArray::ProcessPoint(const Vector& vPos, float fYaw, float fUnused)
 {
-    int i;
     K2_UNUSED(fUnused);
 
     int nIndex = m_nWriteIndex + ((m_nWriteIndex < 1) ? 99 : -1);
@@ -1291,9 +1263,6 @@ void CSWPartyFollowDataArray::ProcessPoint(const Vector& vPos, float fYaw, float
         return;
     }
     CWalkHitInfo hitInfo;
-    hitInfo.m_hitType = 0;
-    hitInfo.m_hitSubType = 0;
-    hitInfo.m_hitObjectId = OBJECT_INVALID;
 
     CServerExoApp* pServer;
     pServer = g_pAppManager->m_pServerExoApp;
@@ -1301,9 +1270,11 @@ void CSWPartyFollowDataArray::ProcessPoint(const Vector& vPos, float fYaw, float
                                             static_cast<float>(pLeader->m_pPathfindInfo->m_fPersonalSpace),
                                             pLeader->m_pPathfindInfo->m_fHeight, 1, &hitInfo);
 
-    if (nBlocked != 1 &&
-        !(nBlocked == -3 && hitInfo.m_hitObjectId != OBJECT_INVALID &&
-          m_pParty->IsPartyMember(hitInfo.m_hitObjectId))) {
+    if (nBlocked == 1 ||
+        (nBlocked == -3 && hitInfo.m_hitObjectId != OBJECT_INVALID &&
+         m_pParty->IsPartyMember(hitInfo.m_hitObjectId))) {
+        m_vLastGoodProcessedPoint = vPos;
+    } else {
         m_entries[m_nWriteIndex].m_pos = m_vLastGoodProcessedPoint;
         int nNextBlocked;
         if (m_nWriteIndex > 98) {
@@ -1313,11 +1284,10 @@ void CSWPartyFollowDataArray::ProcessPoint(const Vector& vPos, float fYaw, float
             nNextBlocked = m_nWriteIndex;
         }
         m_nWriteIndex = nNextBlocked;
+        m_vLastGoodProcessedPoint = vPos;
     }
 
-    m_vLastGoodProcessedPoint = vPos;
-
-    if (!(fStepSq >= 0.25f) && nBlocked == 1) {
+    if (!(fStepSq >= 0.25f || nBlocked != 1)) {
         return;
     }
 
@@ -1342,13 +1312,11 @@ void CSWPartyFollowDataArray::ProcessPoint(const Vector& vPos, float fYaw, float
     int nNewest = m_nWriteIndex + ((m_nWriteIndex < 1) ? 99 : -1);
     float fNewestYaw = m_entries[nNewest].m_fLeaderYaw;
     int nBase = nNewest + ((nNewest < 1) ? 99 : -1);
-    float fBaseX = m_entries[nBase].m_pos.x;
-    float fBaseY = m_entries[nBase].m_pos.y;
-    float fBaseZ = m_entries[nBase].m_pos.z;
     float fBaseYaw = m_entries[nBase].m_fLeaderYaw;
+    Vector vBase = m_entries[nBase].m_pos;
 
-    for (i = 0; i < 2; i++) {
-        Vector vOffset = m_pParty->m_members[i + 1].m_formationOffset;
+    for (int nMember = 1; nMember < 3; ++nMember) {
+        Vector vOffset = m_pParty->m_members[nMember].m_formationOffset;
         {
             Quaternion qUnused(Vector{0.0f, 0.0f, 1.0f}, DegToRad(fBaseYaw));
         }
@@ -1372,29 +1340,28 @@ void CSWPartyFollowDataArray::ProcessPoint(const Vector& vPos, float fYaw, float
             vRotated = vOffset;
         }
 
-        if (i == 0) {
-            m_entries[nBase].m_aFormationPos[0].x = fBaseX + vRotated.x;
-            m_entries[nBase].m_aFormationPos[0].y = fBaseY + vRotated.y;
-            m_entries[nBase].m_aFormationPos[0].z = fBaseZ + vRotated.z;
+        float fPosX = vBase.x + vRotated.x;
+        float fPosY = vBase.y + vRotated.y;
+        float fPosZ = vBase.z + vRotated.z;
+        if (nMember == 1) {
+            m_entries[nBase].m_vFirstMemberPosition.x = fPosX;
+            m_entries[nBase].m_vFirstMemberPosition.y = fPosY;
+            m_entries[nBase].m_vFirstMemberPosition.z = fPosZ;
         } else {
-            m_entries[nBase].m_aFormationPos[1].x = fBaseX + vRotated.x;
-            m_entries[nBase].m_aFormationPos[1].y = fBaseY + vRotated.y;
-            m_entries[nBase].m_aFormationPos[1].z = fBaseZ + vRotated.z;
+            m_entries[nBase].m_vSecondMemberPosition.x = fPosX;
+            m_entries[nBase].m_vSecondMemberPosition.y = fPosY;
+            m_entries[nBase].m_vSecondMemberPosition.z = fPosZ;
         }
     }
 
-    if (g_bEnablePartySmoothing && m_pParty->m_nCharacterCount >= 2) {
-        if (PointOnLineDistanceFromLeader(FindFurthestPartyMemeber_Current(), 1) >= 49.0f) {
+    if (g_bEnablePartySmoothing && m_pParty->m_nCharacterCount > 1) {
+        if (PointOnLineDistanceFromLeader(FindFurthestPartyMemeber_Current(), 1) >= 49.0f ||
+            (m_pParty->m_nCharacterCount == 2 &&
+             m_pParty->m_members[1].m_followDistance >= 100.0f) ||
+            (m_pParty->m_nCharacterCount == 3 &&
+             m_pParty->m_members[1].m_followDistance >= 100.0f &&
+             m_pParty->m_members[2].m_followDistance >= 100.0f)) {
             SmoothFollowPath();
-        } else if (m_pParty->m_nCharacterCount == 2) {
-            if (m_pParty->m_members[1].m_followDistance >= 100.0f) {
-                SmoothFollowPath();
-            }
-        } else if (m_pParty->m_nCharacterCount == 3) {
-            if (m_pParty->m_members[1].m_followDistance >= 100.0f &&
-                m_pParty->m_members[2].m_followDistance >= 100.0f) {
-                SmoothFollowPath();
-            }
         }
     }
 
@@ -1425,203 +1392,159 @@ void CSWPartyFollowDataArray::ProcessPoint(const Vector& vPos, float fYaw, float
 // indices, drops the samples a straight walk can skip, and writes the result back.
 void CSWPartyFollowDataArray::SmoothFollowPath()
 {
-    int i;
-    CSWPartyFollowData* pEntry;
-    int nCur;
+    static int OFF = 0;
+    int nLastIndex;
     int nCount;
-    static int OFF;
 
-    // Plain data twin of CSWPartyFollowPos, so the whole array can be zeroed.
-    CSWPartyFollowPos aPath[201];
-    __builtin_memset(aPath, 0, sizeof(aPath));
-
-    int nLast = m_nWriteIndex + ((m_nWriteIndex < 1) ? 99 : -1);
+    Vector aSmoothPath[201];
+    int nEndIndex = m_nWriteIndex - 1;
+    if (nEndIndex < 0)
+        nEndIndex += 100;
 
     unsigned long long oidLeader = m_pParty->m_members[0].id;
     unsigned long long oidServerLeader =
         g_pAppManager->m_pServerExoApp->ClientToServerObjectId(oidLeader);
     CSWSCreature* pLeader =
         g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidServerLeader);
-    if (pLeader == 0) {
+    if (pLeader == 0)
         return;
-    }
 
 #if !KOTOR1  // K1 has no per-companion line-of-walk test (and so no follow-point refresh here)
-    CSWPartyFollowData* pLastEntry = &m_entries[nLast];
+    CSWPartyFollowData* pLastEntry = &m_entries[nEndIndex];
 
-    CResRef resRef;
-    CWalkHitInfo hitInfo;
-    hitInfo.m_hitType = 0;
-    hitInfo.m_hitSubType = 0;
-    hitInfo.m_hitObjectId = OBJECT_INVALID;
+    CResRef resRefMember;
+    CWalkHitInfo hitInfoMember;
 
     // sic: both lookups resolve the party leader, not companions 1 and 2, though the results are
     // stored as the companions' follow samples.
     g_pAppManager->m_pServerExoApp->ClientToServerObjectId(oidLeader);
-    CSWSCreature* pCompanion1 =
+    CSWSCreature* pMember1 =
         g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidServerLeader);
     g_pAppManager->m_pServerExoApp->ClientToServerObjectId(oidLeader);
-    CSWSCreature* pCompanion2 =
+    CSWSCreature* pMember2 =
         g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidServerLeader);
 
-    if (pCompanion1 != 0) {
-        float fSpace = pLeader->m_pPathfindInfo->m_fPersonalSpace;
+    if (pMember1 != 0) {
         int nResult = g_pAppManager->m_pServerExoApp->TestDirectLine(
-            oidLeader, resRef, pCompanion1->m_position, pLastEntry->m_pos, fSpace,
-            pLeader->m_pPathfindInfo->m_fHeight, 1, &hitInfo);
-        unsigned long long oidHit =
-            g_pAppManager->m_pClientExoApp->ServerToClientObjectId(hitInfo.m_hitObjectId);
-        if (nResult == 1) {
-            m_pParty->m_members[1].m_bFollowPointValid = nLast;
-        } else if (nResult == -3) {
-            if (m_pParty->IsPartyMember(oidHit)) {
-                m_pParty->m_members[1].m_bFollowPointValid = nLast;
-            }
-        }
+            oidLeader, resRefMember, pMember1->m_position, pLastEntry->m_pos,
+            static_cast<float>(pLeader->m_pPathfindInfo->m_fPersonalSpace),
+            pLeader->m_pPathfindInfo->m_fHeight, 1, &hitInfoMember);
+        unsigned long long oidBlocker =
+            g_pAppManager->m_pClientExoApp->ServerToClientObjectId(hitInfoMember.m_hitObjectId);
+        if (nResult == -3 && m_pParty->IsPartyMember(oidBlocker))
+            nResult = 1;
+        if (nResult == 1)
+            m_pParty->m_members[1].m_bFollowPointValid = nEndIndex;
     }
 
-    if (pCompanion2 != 0) {
-        float fSpace = pLeader->m_pPathfindInfo->m_fPersonalSpace;
+    if (pMember2 != 0) {
         int nResult = g_pAppManager->m_pServerExoApp->TestDirectLine(
-            oidLeader, resRef, pCompanion2->m_position, pLastEntry->m_pos, fSpace,
-            pLeader->m_pPathfindInfo->m_fHeight, 1, &hitInfo);
-        unsigned long long oidHit =
-            g_pAppManager->m_pClientExoApp->ServerToClientObjectId(hitInfo.m_hitObjectId);
-        if (nResult == 1) {
-            m_pParty->m_members[2].m_bFollowPointValid = nLast;
-        } else if (nResult == -3) {
-            if (m_pParty->IsPartyMember(oidHit)) {
-                m_pParty->m_members[2].m_bFollowPointValid = nLast;
-            }
-        }
+            oidLeader, resRefMember, pMember2->m_position, pLastEntry->m_pos,
+            static_cast<float>(pLeader->m_pPathfindInfo->m_fPersonalSpace),
+            pLeader->m_pPathfindInfo->m_fHeight, 1, &hitInfoMember);
+        unsigned long long oidBlocker =
+            g_pAppManager->m_pClientExoApp->ServerToClientObjectId(hitInfoMember.m_hitObjectId);
+        if (nResult == -3 && m_pParty->IsPartyMember(oidBlocker))
+            nResult = 1;
+        if (nResult == 1)
+            m_pParty->m_members[2].m_bFollowPointValid = nEndIndex;
     }
 #endif
 
     int nClosest = FindClosestPartyMemeber_Current();
-    int nStart = m_pParty->m_members[nClosest].m_nPathIndex;
-    if (static_cast<unsigned int>(nStart) > 99) {
-        nStart = 0;
-    }
+    int nStartIndex = m_pParty->m_members[nClosest].m_nPathIndex;
+    if (nStartIndex >= 100 || nStartIndex < 0)
+        nStartIndex = 0;
 
-    CSWPartyFollowData* pStartEntry = GetPathData(nStart);
-    aPath[0] = pStartEntry->m_pos;
-
-    int nPrev = (nStart > 98) ? 0 : nStart + 1;
-    CResRef resRefWalk;
+    aSmoothPath[0] = GetPathData(nStartIndex)->m_pos;
     nCount = 1;
-    nCur = nPrev;
-    int nResult = 1;
+    int nIndex = nStartIndex + 1;
+    if (nIndex >= 100)
+        nIndex = 0;
 
-    while (nCur != nLast && nLast != nStart && nCount <= 199 && nResult != 0) {
+    CResRef resRefArea;
+    nLastIndex = nIndex;
+    int nLineResult = 1;
+
+    while (nLineResult != 0 && nIndex != nEndIndex && nEndIndex != nStartIndex && nCount < 200) {
         CWalkHitInfo hitInfoWalk;
-        hitInfoWalk.m_hitType = 0;
-        hitInfoWalk.m_hitSubType = 0;
-        hitInfoWalk.m_hitObjectId = OBJECT_INVALID;
 
-        Vector vA = aPath[nCount - 1] - GetPathData(nCur)->m_pos;
-        Vector vB = aPath[nCount - 1] - GetPathData(nCur)->m_pos;
-        float fDot = vA.x * vB.x + vA.y * vB.y + vA.z * vB.z;
-
-        nResult = 1;
-        if (fDot > 1e-05) {
-            CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
-            float fSpace = pLeader->m_pPathfindInfo->m_fPersonalSpace;
-            nResult = pServer->TestDirectLine(oidLeader, resRefWalk, aPath[nCount - 1],
-                                               GetPathData(nCur)->m_pos, fSpace,
-                                               pLeader->m_pPathfindInfo->m_fHeight, 1,
-                                               &hitInfoWalk);
+        Vector vDelta = aSmoothPath[nCount - 1] - GetPathData(nIndex)->m_pos;
+        if (dot(vDelta, aSmoothPath[nCount - 1] - GetPathData(nIndex)->m_pos) > 0.00001) {
+            nLineResult = g_pAppManager->m_pServerExoApp->TestDirectLine(
+                oidLeader, resRefArea, aSmoothPath[nCount - 1], GetPathData(nIndex)->m_pos,
+                static_cast<float>(pLeader->m_pPathfindInfo->m_fPersonalSpace),
+                pLeader->m_pPathfindInfo->m_fHeight, 1, &hitInfoWalk);
+        } else {
+            nLineResult = 1;
         }
-        unsigned long long oidHit =
+
+        unsigned long long oidBlocker =
             g_pAppManager->m_pClientExoApp->ServerToClientObjectId(hitInfoWalk.m_hitObjectId);
+        if (nLineResult == -3 && m_pParty->IsPartyMember(oidBlocker))
+            nLineResult = 1;
 
-        if (nResult == 1) {
-            nPrev = nCur;
-            nCur = (nCur > 98) ? 0 : nCur + 1;
-            continue;
-        }
-        if (nResult == -3 && m_pParty->IsPartyMember(oidHit)) {
-            nPrev = nCur;
-            nCur = (nCur > 98) ? 0 : nCur + 1;
-            continue;
-        }
-
-        if (equal(aPath[nCount - 1], GetPathData(nPrev)->m_pos)) {
-            aPath[nCount] = GetPathData(nCur)->m_pos;
-            nCur = (nCur > 98) ? 0 : nCur + 1;
+        if (nLineResult == 1) {
+            nLastIndex = nIndex;
+            if (++nIndex >= 100)
+                nIndex = 0;
         } else {
-            aPath[nCount] = GetPathData(nPrev)->m_pos;
-        }
-        nCount++;
-    }
-
-    if (nCount <= 199) {
-        CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
-        float fSpace = pLeader->m_pPathfindInfo->m_fPersonalSpace;
-        int nTail = pServer->TestDirectLine(oidLeader, resRefWalk, aPath[nCount - 1],
-                                             GetPathData(nCur)->m_pos, fSpace,
-                                             pLeader->m_pPathfindInfo->m_fHeight, 1, 0);
-        if (nTail == 1) {
-            aPath[nCount] = GetPathData(nCur)->m_pos;
-            nCount = nCount + 1;
-        } else {
-            aPath[nCount] = GetPathData(nPrev)->m_pos;
-            aPath[nCount + 1] = GetPathData(nCur)->m_pos;
-            nCount = nCount + 2;
+            if (equal(aSmoothPath[nCount - 1], GetPathData(nLastIndex)->m_pos)) {
+                aSmoothPath[nCount] = GetPathData(nIndex)->m_pos;
+                if (++nIndex >= 100)
+                    nIndex = 0;
+            } else {
+                aSmoothPath[nCount] = GetPathData(nLastIndex)->m_pos;
+            }
+            if (++nCount >= 200)
+                break;
         }
     }
 
-    CSWPartyFollowData* pRewind = GetPathData(nStart);
-    float fPrevX = pRewind->m_pos.x;
-    float fPrevY = pRewind->m_pos.y;
-    float fPrevZ = pRewind->m_pos.z;
-    m_nWriteIndex = nStart;
-
-    for (i = 0; i < nCount;) {
-        float fNewX = aPath[i].x;
-        float fNewY = aPath[i].y;
-        float fNewZ = aPath[i].z;
-
-        Vector vDelta = {fNewX - fPrevX, fNewY - fPrevY, fNewZ - fPrevZ};
-        if (vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z > 1.0f) {
-            Vector vDir = normalize(vDelta);
-            fNewX = fPrevX + vDir.x;
-            fNewY = fPrevY + vDir.y;
-            fNewZ = fPrevZ + vDir.z;
+    if (nCount < 200) {
+        if (g_pAppManager->m_pServerExoApp->TestDirectLine(
+                oidLeader, resRefArea, aSmoothPath[nCount - 1], GetPathData(nIndex)->m_pos,
+                static_cast<float>(pLeader->m_pPathfindInfo->m_fPersonalSpace),
+                pLeader->m_pPathfindInfo->m_fHeight, 1, 0) == 1) {
+            aSmoothPath[nCount] = GetPathData(nIndex)->m_pos;
+            ++nCount;
         } else {
-            i++;
+            aSmoothPath[nCount] = GetPathData(nLastIndex)->m_pos;
+            ++nCount;
+            aSmoothPath[nCount] = GetPathData(nIndex)->m_pos;
+            ++nCount;
+        }
+    }
+
+    int nPoint = 0;
+    Vector vLast = GetPathData(nStartIndex)->m_pos;
+    m_nWriteIndex = nStartIndex;
+    while (nPoint < nCount) {
+        Vector vDelta = aSmoothPath[nPoint] - vLast;
+        Vector vNew;
+        if (dot(vDelta, vDelta) > 1.0f) {
+            Vector vDirection = normalize(vDelta);
+            vNew = vLast + vDirection;
+        } else {
+            vNew = aSmoothPath[nPoint];
+            ++nPoint;
         }
 
-        pEntry = &m_entries[m_nWriteIndex];
-        pEntry->m_pos.x = fNewX;
-        pEntry->m_pos.y = fNewY;
-        pEntry->m_pos.z = fNewZ;
-
+        m_entries[m_nWriteIndex].m_pos = vNew;
         float fYaw;
-        if (vDelta.x == 0.0f && vDelta.y == 0.0f && vDelta.z == 0.0f) {
-            fYaw = pEntry->m_fLeaderYaw;
-        } else {
-            fYaw = Yaw(normalize(Vector(fNewX - fPrevX, fNewY - fPrevY, fNewZ - fPrevZ)));
-        }
-        pEntry->m_fLeaderYaw = fYaw;
-
-        int nNext;
-        if (m_nWriteIndex > 98) {
-            nNext = 0;
-        } else {
-            m_nWriteIndex = m_nWriteIndex + 1;
-            nNext = m_nWriteIndex;
-        }
-        m_nWriteIndex = nNext;
-
-        fPrevX = fNewX;
-        fPrevY = fNewY;
-        fPrevZ = fNewZ;
+        if (vDelta.IsZero())
+            fYaw = m_entries[m_nWriteIndex].m_fLeaderYaw;
+        else
+            fYaw = Yaw(normalize(vNew - vLast));
+        m_entries[m_nWriteIndex].m_fLeaderYaw = fYaw;
+        m_nWriteIndex = (m_nWriteIndex >= 99) ? 0 : ++m_nWriteIndex;
+        vLast = vNew;
     }
 
-    OFF = OFF + 6;
-    if (OFF > 40) {
+    OFF += 6;
+    if (OFF > 40)
         OFF = 0;
-    }
+
     m_pParty->RecaulateFollowPoint();
 }
 

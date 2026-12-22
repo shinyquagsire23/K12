@@ -871,8 +871,8 @@ void CSWGuiOptionsFeedback::PopulateOptionsListbox()
 #if KOTOR1
     // K1: rows are not rescaled; nine row kinds (row 6 hide-GUI and row 7 small fonts carry K1
     // strrefs, row 8 is tooltips); every row also gets the restore-defaults arm.
-    CExoArrayList<CSWGuiControl*> list;
     CSWGuiButtonToggle* pProto = static_cast<CSWGuiButtonToggle*>(m_listBox.m_pProtoItem);
+    CExoArrayList<CSWGuiControl*> list;
 
     CClientOptions* pOptions = g_pAppManager->m_pClientExoApp->GetClientOptions();
     if (pOptions == 0)
@@ -887,7 +887,7 @@ void CSWGuiOptionsFeedback::PopulateOptionsListbox()
         extentRow.h = static_cast<int>(static_cast<float>(g_SDL_mode.h) / 480.0f * extentRow.h);
         pCheckbox->CSWGuiButtonToggle::Initialize(extentRow, pProto);
 #else
-        pCheckbox->CSWGuiButtonToggle::Initialize(pProto->m_extent, pProto);
+        pCheckbox->Initialize(pProto->m_extent, pProto);
 #endif
 
         pCheckbox->AddEvent(SWGUIEVENT_FOCUS, this,
@@ -901,11 +901,11 @@ void CSWGuiOptionsFeedback::PopulateOptionsListbox()
             pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnHide));
             pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnHide));
             break;
-        case 4:
-            pCheckbox->m_text.m_params.SetStrRef(STRREF_FLOATING_NUMBERS);
-            pCheckbox->m_tail.m_nUserData = STRREF_DESC_FLOATING_NUMBERS;
-            pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnFloaty));
-            pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnFloaty));
+        case 1:
+            pCheckbox->m_text.m_params.SetStrRef(STRREF_TUTORIAL_POPUPS);
+            pCheckbox->m_tail.m_nUserData = STRREF_DESC_TUTORIAL_POPUPS;
+            pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnTutorial));
+            pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnTutorial));
             break;
         case 2:
             pCheckbox->m_text.m_params.SetStrRef(STRREF_SUBTITLES);
@@ -919,17 +919,11 @@ void CSWGuiOptionsFeedback::PopulateOptionsListbox()
             pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnMiniMap));
             pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnMiniMap));
             break;
-        case 7:
-            pCheckbox->m_text.m_params.SetStrRef(STRREF_SMALL_FONT);
-            pCheckbox->m_tail.m_nUserData = STRREF_DESC_SMALL_FONT;
-            pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnUseSmallFont));
-            pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnUseSmallFont));
-            break;
-        case 1:
-            pCheckbox->m_text.m_params.SetStrRef(STRREF_TUTORIAL_POPUPS);
-            pCheckbox->m_tail.m_nUserData = STRREF_DESC_TUTORIAL_POPUPS;
-            pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnTutorial));
-            pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnTutorial));
+        case 4:
+            pCheckbox->m_text.m_params.SetStrRef(STRREF_FLOATING_NUMBERS);
+            pCheckbox->m_tail.m_nUserData = STRREF_DESC_FLOATING_NUMBERS;
+            pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnFloaty));
+            pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnFloaty));
             break;
         case 5:
             pCheckbox->m_text.m_params.SetStrRef(STRREF_STATUS_SUMMARY);
@@ -942,6 +936,12 @@ void CSWGuiOptionsFeedback::PopulateOptionsListbox()
             pCheckbox->m_tail.m_nUserData = STRREF_DESC_HIDE_QUICK_MENU;
             pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnHideInGameGUI));
             pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnHideInGameGUI));
+            break;
+        case 7:
+            pCheckbox->m_text.m_params.SetStrRef(STRREF_SMALL_FONT);
+            pCheckbox->m_tail.m_nUserData = STRREF_DESC_SMALL_FONT;
+            pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnUseSmallFont));
+            pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnUseSmallFont));
             break;
         case 8:
             pCheckbox->m_text.m_params.SetStrRef(STRREF_ENABLE_TOOLTIPS);
@@ -1553,16 +1553,14 @@ CSWGuiOptionsGraphics::CSWGuiOptionsGraphics(CSWGuiManager* pGuiManager, int bIn
 
 #ifndef K2_QOL_ADVANCED_ROWS
     // The Android-only framerate-lock row, cloned from CB_FORCESPEED.
-    int nRowX = m_cbForceSpeed.m_originalExtent.x;
-    int nRowY = m_cbForceSpeed.m_originalExtent.y;
-    int nRowW = m_cbForceSpeed.m_originalExtent.w;
-    int nRowH = m_cbForceSpeed.m_originalExtent.h;
+    CSWGuiExtent extent = m_cbForceSpeed.m_originalExtent;
 
     m_cbFramerateLock = m_cbForceSpeed;
     m_cbFramerateLock.m_pParent = m_cbForceSpeed.m_pParent;
     m_cbFramerateLock.m_pContainer = this;
 
-    CSWGuiExtent extent(nRowX, nRowY + 50, nRowW, nRowH);
+    int nStep = 50;
+    extent.y += nStep;
     m_cbFramerateLock.SetExtent(extent);
 
     InitControl(m_cbFramerateLock, 1, 1, CExoString(static_cast<char*>(0)), 0);
@@ -2196,12 +2194,14 @@ void CSWGuiOptionsGraphics::SetDescription(uint64_t nStrRef)
     } else
 #endif
     if (nStrRef == SWGUI_STRREF_CUSTOM_FORCESPEED) {
+        const char* pszCustom = GetLocalizedCustomString(6);
         CSWGuiTextParams* pParams = &m_labelDesc.m_text.m_params;
-        CExoString sCustom(GetLocalizedCustomString(6));
+        CExoString sCustom(pszCustom);
         pParams->SetText(sCustom);
     } else if (nStrRef == SWGUI_STRREF_CUSTOM_FRAMERATELOCK) {
+        const char* pszCustom = GetLocalizedCustomString(8);
         CSWGuiTextParams* pParams = &m_labelDesc.m_text.m_params;
-        CExoString sCustom(GetLocalizedCustomString(8));
+        CExoString sCustom(pszCustom);
         pParams->SetText(sCustom);
     } else {
         m_labelDesc.m_text.m_params.SetStrRef(nStrRef);
@@ -2844,11 +2844,11 @@ CSWGuiOptionsMain::CSWGuiOptionsMain(CSWGuiManager* pGuiManager)
 
     InitControl(m_btnBack,     CExoString("BTN_BACK"),   1, 1, 0, 0, 0);
 #if KOTOR1
+    CSWGuiExtent extent;
     for (int i = 0; i < 6; i++) {
-        CSWGuiExtent extent = m_aButtons[i].m_extent;
+        extent = m_aButtons[i].m_extent;
         extent.y += 20;
-        CSWGuiControl* pButton = &m_aButtons[i];
-        pButton->SetExtent(extent);
+        m_aButtons[i].SetExtent(extent);
     }
 #endif
 #if !KOTOR1
@@ -2892,7 +2892,7 @@ CSWGuiOptionsMain::CSWGuiOptionsMain(CSWGuiManager* pGuiManager)
         m_aButtons[i].m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
     }
 
-    SetActiveControl(&m_aButtons[0], 0);
+    SetActiveButton(0);
 #if KOTOR1
     IosAddButtonIcon(&m_btnBack, 'b');
 #else
@@ -3408,7 +3408,7 @@ CSWGuiOptionsResolution::CSWGuiOptionsResolution(CSWGuiManager* pGuiManager)
                         pSelected = pButton;
                 }
             } else {
-                if (devMode.m_displayFrequency >= 60 && devMode.m_bitsPerPel == 32 &&
+                if (devMode.m_bitsPerPel == 32 && devMode.m_displayFrequency >= 60 &&
                     g_pAppManager->m_pClientExoApp->IsValidResolution(devMode.m_pelsWidth, devMode.m_pelsHeight) &&
                     (g_pAppManager->m_pClientExoApp->GetAllowHighMonitorFrequency() ||
                      devMode.m_displayFrequency <= 85)) {

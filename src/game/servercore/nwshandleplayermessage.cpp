@@ -128,7 +128,6 @@ int CSWSMessage::HandlePlayerToServerChatMessage(CSWSPlayer* pPlayer, unsigned c
 // handlers that run before the gate.
 int CSWSMessage::HandlePlayerToServerCheatMessage(CSWSPlayer* pPlayer, unsigned char nType)
 {
-    int i;
     if (MessageReadOverflow(1))
         return 0;
 
@@ -136,28 +135,61 @@ int CSWSMessage::HandlePlayerToServerCheatMessage(CSWSPlayer* pPlayer, unsigned 
     CNetLayer* pNetLayer = g_pAppManager->m_pServerExoApp->GetNetLayer();
 
     // The debug-mode toggle is gated on the admin flag, and it falls through to the debug-mode gate
-    // below (it is not a switch case).
+    // below.
     if (nType == MSG_CHEAT_DEBUG_MODE)
     {
         int bDebug = ReadBOOL();
-        if (MessageReadOverflow(1))
-            return 0;
-        if (MessageReadUnderflow(1))
+        if (MessageReadOverflow(1) || MessageReadUnderflow(1))
             return 0;
 
-        if (pNetLayer->GetPlayerInfo(pPlayer->m_nPlayerId)->m_isAdminPermitted != 0)
-        {
-            g_pAppManager->m_pServerExoApp->SetDebugMode(bDebug);
-            SendServerToPlayerCheatDebugMode(bDebug);
-        }
-        else
-        {
+        CNetLayerPlayerInfo* pPlayerInfo = pNetLayer->GetPlayerInfo(pPlayer->m_nPlayerId);
+        if (pPlayerInfo->m_isAdminPermitted == 0)
             return 1;
+
+        g_pAppManager->m_pServerExoApp->SetDebugMode(bDebug);
+        SendServerToPlayerCheatDebugMode(bDebug);
+    }
+
+    // Copy the PC's plot flag to the whole party (K1 sets the min-1-HP flag instead).
+    if (nType == MSG_CHEAT_INVULNERABILITY)
+    {
+        int bResult = 0;
+        if (g_pAppManager->m_pServerExoApp != 0 && g_pAppManager->m_pClientExoApp != 0 &&
+            g_pAppManager->m_pClientExoApp->GetSWParty() != 0)
+        {
+            int nCount = g_pAppManager->m_pClientExoApp->GetSWParty()->m_nCharacterCount;
+            CSWCCreature* pHero = g_pAppManager->m_pClientExoApp->GetSWParty()->GetPlayerCharacter();
+            if (pHero != 0)
+            {
+                CSWSCreature* pServer = pHero->GetServerCreature();
+                if (pServer != 0)
+                {
+#if !KOTOR1
+                    int bPlot = (pServer->m_bPlot == 0);
+#endif
+                    for (int i = 0; i < nCount; ++i)
+                    {
+                        pHero = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(i);
+                        if (pHero != 0)
+                        {
+                            pServer = pHero->GetServerCreature();
+                            if (pServer != 0)
+#if KOTOR1
+                                pServer->m_bMin1HP = 1;
+#else
+                                pServer->m_bPlot = bPlot;
+#endif
+                        }
+                    }
+                    bResult = 1;
+                }
+            }
         }
+        return bResult;
     }
 
     // The heal/resurrect cheat, before the debug-mode gate (always allowed).
-    else if (nType == MSG_CHEAT_RESURRECT)
+    if (nType == MSG_CHEAT_RESURRECT)
     {
         CSWSObject* pObject = pPlayer->GetGameObject();
         if (pObject == 0)
@@ -165,17 +197,15 @@ int CSWSMessage::HandlePlayerToServerCheatMessage(CSWSPlayer* pPlayer, unsigned 
 
         CGameEffect* pEffect = new CGameEffect(1);
         pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_RESURRECTION);
-        pEffect->m_durationTypeBits = (pEffect->m_durationTypeBits & ~kEffectDurationTypeMask) |
-                                      CGameEffect::DURATION_TYPE_INSTANTANEOUS;
+        pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_INSTANTANEOUS |
+                                      (pEffect->m_durationTypeBits & ~kEffectDurationTypeMask);
         pObject->ApplyEffect(pEffect, 0, 0);
-
         pEffect = new CGameEffect(1);
         pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_HEAL);
         pEffect->SetInteger(0, pObject->GetMaxHitPoints(1));
-        pEffect->m_durationTypeBits = (pEffect->m_durationTypeBits & ~kEffectDurationTypeMask) |
-                                      CGameEffect::DURATION_TYPE_INSTANTANEOUS;
+        pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_INSTANTANEOUS |
+                                      (pEffect->m_durationTypeBits & ~kEffectDurationTypeMask);
         pObject->ApplyEffect(pEffect, 0, 0);
-
         if (pObject->AsSWSCreature() != 0)
         {
             CSWSCreatureStats* pStats = pObject->AsSWSCreature()->m_pStats;
@@ -184,632 +214,548 @@ int CSWSMessage::HandlePlayerToServerCheatMessage(CSWSPlayer* pPlayer, unsigned 
         return 1;
     }
 
-    // Copy the PC's dead state to the whole party (the "party sync" cheat).
-    else if (nType == MSG_CHEAT_INVULNERABILITY)
-    {
-        if (g_pAppManager->m_pServerExoApp != 0 && g_pAppManager->m_pClientExoApp != 0)
-        {
-            if (g_pAppManager->m_pClientExoApp->GetSWParty() == 0)
-                return 0;
-
-            int nCount = g_pAppManager->m_pClientExoApp->GetSWParty()->m_nCharacterCount;
-
-            CSWCCreature* pPC = g_pAppManager->m_pClientExoApp->GetSWParty()->GetPlayerCharacter();
-            if (pPC == 0)
-                return 0;
-
-            CSWSCreature* pServer = pPC->GetServerCreature();
-            if (pServer == 0)
-                return 0;
-
-#if !KOTOR1  // K1 sets the min-1-HP flag instead of copying the plot flag
-            int bDead = (pServer->m_bPlot == 0);
-#endif
-            for (i = 0; i < nCount; i++)
-            {
-                CSWCCreature* pHero = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(i);
-                if (pHero == 0)
-                    continue;
-
-                CSWSCreature* pHeroServer = pHero->GetServerCreature();
-                if (pHeroServer == 0)
-                    continue;
-
-#if KOTOR1
-                pHeroServer->m_bMin1HP = 1;
-#else
-                pHeroServer->m_bPlot = bDead;
-#endif
-            }
-            return 1;
-        }
-        return 0;
-    }
-
-    // Every switch case below only runs while cheat/debug mode is on (the debug-mode gate).
+    // Everything below only runs while cheat/debug mode is on.
     if (g_pAppManager->m_pServerExoApp->GetDebugMode() == 0)
     {
         ClearReadMessage();
         return 1;
     }
 
-    switch (nType)
+    // Level up to the next level.
+    if (nType == MSG_CHEAT_LEVEL_UP)
     {
-        case MSG_CHEAT_MOVE_TO_AREA:
+        if (pPlayer->GetGameObject() != 0)
         {
-            CExoString sAreaName;
-            CSWSObject* pObject;
-            CSWSModule* pModule = g_pAppManager->m_pServerExoApp->GetModule();
-            pObject = pPlayer->GetGameObject();
-            if (pObject == 0)
-                return 0;
+            CSWSCreatureStats* pStats = pPlayer->GetGameObject()->AsSWSCreature()->m_pStats;
+#if KOTOR1  // K1's level cap is 20
+            if (pStats->GetLevel(0) < 20)
+#else
+            if (pStats->GetLevel(0) < 50)
+#endif
+            {
+                pPlayer->GetGameObject()->AsSWSCreature()->m_pStats->SetExperience(
+                    pPlayer->GetGameObject()->AsSWSCreature()->m_pStats->GetExpNeededForLevelUp(), 1);
+            }
+        }
+        return 0;
+    }
 
-            CSWSCreature* pCreature;
-            float fX;
-            float fY;
-            float fZ;
-            pCreature = pObject->AsSWSCreature();
-            if (pCreature == 0)
-                return 0;
+    // Set a module byte.
+    if (nType == MSG_CHEAT_PLAYER_PATHFIND_RULE)
+    {
+        CSWSModule* pModule = g_pAppManager->m_pServerExoApp->GetModule();
+        unsigned char nByte = ReadBYTE(8);
+        if (!MessageReadOverflow(1) && pModule != 0)
+            pModule->m_nCheatValue = nByte;
+        return 0;
+    }
 
-            sAreaName = ReadCExoString(32);
+    // Walk to the nearest safe location.
+    if (nType == MSG_CHEAT_COMPUTE_SAFE_LOCATION)
+    {
+        CSWSObject* pObject = pPlayer->GetGameObject();
+        if (pObject == 0)
+            return 0;
+        CSWSCreature* pCreature = pObject->AsSWSCreature();
+        if (pCreature == 0)
+            return 0;
+        CSWSArea* pArea = static_cast<CSWSArea*>(pCreature->GetArea());
+        if (pArea == 0)
+            return 0;
 
-            fX = ReadFLOAT(1.0f, 32);
-            fY = ReadFLOAT(1.0f, 32);
-            fZ = ReadFLOAT(1.0f, 32);
+        Vector vSafe;
+        unsigned long long nAreaId = pArea->m_objectId;
+        int bRun = 1;
+        float fPersonalSpace = pCreature->m_pPathfindInfo->m_fPersonalSpace;
+        pCreature->m_pPathfindInfo->m_fPersonalSpace = 0.1f;
+        pCreature->m_pPathfindInfo->ComputeStepTolerance();
+        if (pArea->ComputeSafeLocation(pCreature->m_position, 10.0f, pCreature->m_pPathfindInfo, 1,
+                                       &vSafe))
+        {
+            Vector vDelta = vSafe - pCreature->m_position;
+            if (vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z > 0.01f)
+            {
+                pCreature->ClearAllActions(1);
+                pCreature->AddAction(AIACTION_JUMP_TO_POINT, ACTION_GROUP_NEW,
+                                     ACTION_PARAM_FLOAT, &vSafe.x, ACTION_PARAM_FLOAT, &vSafe.y,
+                                     ACTION_PARAM_FLOAT, &vSafe.z,
+                                     ACTION_PARAM_OBJECT, &nAreaId, ACTION_PARAM_INT, &bRun);
+            }
+        }
+        pCreature->m_pPathfindInfo->m_fPersonalSpace = fPersonalSpace;
+        pCreature->m_pPathfindInfo->ComputeStepTolerance();
+        return 0;
+    }
 
+    // Apply a death effect from the given creator.
+    if (nType == MSG_CHEAT_KILL)
+    {
+        CGameObject* pObject = 0;
+        unsigned long long nCreator = ReadOBJECTIDServer();
+        unsigned long long nTarget = ReadOBJECTIDServer();
+        if (MessageReadOverflow(1))
+            return 0;
+        if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(nTarget, &pObject) !=
+                CGameObjectArray::SUCCESS ||
+            pObject == 0 || pObject->AsSWSObject() == 0)
+            return 0;
+
+        CGameEffect* pEffect = new CGameEffect(1);
+        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_DEATH);
+        pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_INSTANTANEOUS |
+                                      (pEffect->m_durationTypeBits & ~kEffectDurationTypeMask);
+        pEffect->SetCreator(nCreator);
+        pEffect->SetInteger(0, 1);
+        pEffect->SetInteger(1, 1);
+        pObject->AsSWSObject()->ApplyEffect(pEffect, 0, 0);
+        return 1;
+    }
+
+    // Combat and saving-throw debug flags.
+    if (nType == MSG_CHEAT_TOGGLE_COMBAT_DEBUGGING)
+    {
+        int bEnabled = ReadBOOL();
+        if (MessageReadOverflow(1))
+            return 0;
+        g_bEnableCombatDebugging = bEnabled;
+        g_bEnableSavingThrowDebugging = bEnabled;
+        return 1;
+    }
+
+    // Movement-speed debug flag.
+    if (nType == MSG_CHEAT_TOGGLE_MOVEMENT_SPEED_DEBUGGING)
+    {
+        int bEnabled = ReadBOOL();
+        if (MessageReadOverflow(1))
+            return 0;
+        g_bEnableMovementSpeedDebugging = bEnabled;
+        return 1;
+    }
+
+    // Cast a spell or force power.
+    if (nType == MSG_CHEAT_CAST_SPELL)
+    {
+        CSWSObject* pObject = pPlayer->GetGameObject();
+        if (pObject == 0)
+            return 0;
+        CSWSCreature* pCreature = pObject->AsSWSCreature();
+        if (pCreature == 0)
+            return 0;
+
+        unsigned int nSpellId = ReadDWORD(32);
+        unsigned char nFlags = ReadBYTE(8);
+        unsigned long long nTarget = OBJECT_INVALID;
+        Vector vTarget;
+        if (MessageReadOverflow(1))
+            return 0;
+        int bHasPosition = 0;
+        if (nFlags & 1)
+        {
+            nTarget = ReadOBJECTIDServer();
             if (MessageReadOverflow(1))
                 return 0;
-
-            CSWSArea* pObjArea;
-            CSWSArea* pArea = pModule->GetArea();
-            if (pArea == 0)
-            {
-                pObjArea = static_cast<CSWSArea*>(pCreature->GetArea());
-                if (pObjArea == 0)
-                {
-                    CExoString sError;
-                    sError.Format(const_cast<char*>("Area %s not valid."), sAreaName.CStr());
-                    SendServerToPlayerChatMessage(5, OBJECT_INVALID, sError, pPlayer->m_nPlayerId,
-                                                  CExoString(""));
-                    return 0;
-                }
-
-                if (sAreaName.GetLength() < 1)
-                    pArea = pObjArea;
-                else
-                {
-                    CExoString sError;
-                    sError.Format(const_cast<char*>("Area %s is not a valid area."), sAreaName.CStr());
-                    SendServerToPlayerChatMessage(5, OBJECT_INVALID, sError, pPlayer->m_nPlayerId,
-                                                  CExoString(""));
-                    return 0;
-                }
-            }
-
-            if (fX < 0.0f || fX > pArea->m_nWidth * 10.0f)
-            {
-                CExoString sError;
-                sError.Format(const_cast<char*>("X co-ordinate outside of area, should be in [%f, %f]"), 0.0,
-                              static_cast<double>(pArea->m_nWidth * 10.0f));
-                SendServerToPlayerChatMessage(5, OBJECT_INVALID, sError, pPlayer->m_nPlayerId,
-                                              CExoString(""));
-                return 0;
-            }
-
-            if (fY < 0.0f || fY > pArea->m_nHeight * 10.0f)
-            {
-                CExoString sError;
-                sError.Format(const_cast<char*>("Y co-ordinate outside of area, should be in [%f, %f]"), 0.0,
-                              static_cast<double>(pArea->m_nHeight * 10.0f));
-                SendServerToPlayerChatMessage(5, OBJECT_INVALID, sError, pPlayer->m_nPlayerId,
-                                              CExoString(""));
-                return 0;
-            }
-
-            Vector vPos(fX, fY, fZ);
-            Vector vSafe;
-            unsigned long long nAreaId = pArea->m_objectId;
-            if (pArea->ComputeSafeLocation(vPos, 20.0f, pCreature->m_pPathfindInfo, 1, &vSafe) == 0)
-                vSafe = vPos;
-
-            int nZero = 0;
-            fX = vSafe.x;
-            fY = vSafe.y;
-            fZ = vSafe.z;
-            pCreature->AddAction(AIACTION_JUMP_TO_POINT, ACTION_GROUP_NEW,
-                                 ACTION_PARAM_FLOAT, &fX, ACTION_PARAM_FLOAT, &fY,
-                                 ACTION_PARAM_FLOAT, &fZ, ACTION_PARAM_OBJECT, &nAreaId,
-                                 ACTION_PARAM_INT, &nZero);
-            return 1;
         }
-
-        // Cast a spell or force power.
-        case MSG_CHEAT_CAST_SPELL:
+        if (nFlags & 2)
         {
-            CSWSObject* pObject = pPlayer->GetGameObject();
-            if (pObject == 0)
-                return 0;
-
-            CSWSCreature* pCreature = pObject->AsSWSCreature();
-            if (pCreature == 0)
-                return 0;
-
-            unsigned int nSpellId = ReadDWORD(32);
-            unsigned char nFlags = ReadBYTE(8);
-
+            float fX = ReadFLOAT(1.0f, 32);
+            float fY = ReadFLOAT(1.0f, 32);
+            float fZ = ReadFLOAT(1.0f, 32);
             if (MessageReadOverflow(1))
                 return 0;
-
-            unsigned long long nTarget = OBJECT_INVALID;
-            if (nFlags & 1)
-            {
-                nTarget = ReadOBJECTIDServer();
-                if (MessageReadOverflow(1))
-                    return 0;
-            }
-
-            float vX = 0.0f;
-            float vY = 0.0f;
-            float vZ = 0.0f;
-            int bHasPosition = 0;
-            if (nFlags & 2)
-            {
-                vX = ReadFLOAT(1.0f, 32);
-                vY = ReadFLOAT(1.0f, 32);
-                vZ = ReadFLOAT(1.0f, 32);
-                if (MessageReadOverflow(1))
-                    return 0;
-                bHasPosition = 1;
-            }
-
-            pCreature->ActionManager(1);
-            pCreature->AddCastSpellActions(nSpellId, 0xff, 0, 0, 0, Vector(vX, vY, vZ),
-                                           nTarget, 0, bHasPosition, 0, 0, 0, 0, -1, 0xff, 0);
-            return 1;
+            vTarget = Vector(fX, fY, fZ);
+            bHasPosition = 1;
         }
+        pCreature->ActionManager(1);
+        pCreature->AddCastSpellActions(nSpellId, 0xff, 0, 0, 0, vTarget, nTarget, 0, bHasPosition, 0, 0,
+                                       0, 0, -1, 0xff, 0);
+        return 1;
+    }
 
-        // Apply a death effect from the given creator.
-        case MSG_CHEAT_KILL:
+    // Toggle the player's own flag.
+    if (nType == MSG_CHEAT_TOGGLE_FLOATY_EFFECTS)
+    {
+        pPlayer->m_bCheatToggle = (pPlayer->m_bCheatToggle == 0);
+        return 1;
+    }
+
+    // Run a script.
+    if (nType == MSG_CHEAT_RUN_SCRIPT)
+    {
+        CSWSObject* pObject = pPlayer->GetGameObject();
+        if (pObject == 0)
+            return 0;
+        CSWSCreature* pCreature = pObject->AsSWSCreature();
+        if (pCreature != 0)
         {
-            unsigned long long nCreator = ReadOBJECTIDServer();
-            unsigned long long nTarget = ReadOBJECTIDServer();
-
-            if (MessageReadOverflow(1))
-                return 0;
-
-            CGameObject* pObject = 0;
-            if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(nTarget,
-                                                                                &pObject) !=
-                CGameObjectArray::SUCCESS)
-            {
-                return 0;
-            }
-
-            if (pObject == 0)
-                return 0;
-
-            if (pObject->AsSWSObject() == 0)
-                return 0;
-
-            CGameEffect* pEffect = new CGameEffect(1);
-            pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_DEATH);
-            pEffect->m_durationTypeBits = (pEffect->m_durationTypeBits & ~kEffectDurationTypeMask) |
-                                          CGameEffect::DURATION_TYPE_INSTANTANEOUS;
-            pEffect->SetCreator(nCreator);
-            pEffect->SetInteger(0, 1);
-            pEffect->SetInteger(1, 1);
-            pObject->AsSWSObject()->ApplyEffect(pEffect, 0, 0);
-            return 1;
-        }
-
-        // Run a script.
-        case MSG_CHEAT_RUN_SCRIPT:
-        {
-            CSWSObject* pObject = pPlayer->GetGameObject();
-            if (pObject == 0)
-                return 0;
-
-            CSWSCreature* pCreature = pObject->AsSWSCreature();
-            if (pCreature == 0)
-                return 0;
-
             CExoString sScript = ReadCExoString(32);
-            if (MessageReadOverflow(1))
-                return 0;
-            if (MessageReadUnderflow(1))
+            if (MessageReadOverflow(1) || MessageReadUnderflow(1))
                 return 0;
 
             g_pVirtualMachine->RunScript(&sScript, pCreature->m_objectId, 1);
             return 1;
         }
+        return 0;
+    }
 
-        // Combat and saving-throw debug flags.
-        case MSG_CHEAT_TOGGLE_COMBAT_DEBUGGING:
+    if (nType == MSG_CHEAT_MOVE_TO_AREA)
+    {
+        CExoString sAreaName;
+        CSWSObject* pObject;
+        CSWSModule* pModule = g_pAppManager->m_pServerExoApp->GetModule();
+        pObject = pPlayer->GetGameObject();
+        if (pObject == 0)
+            return 0;
+
+        CSWSCreature* pCreature;
+        float fX;
+        float fY;
+        float fZ;
+        pCreature = pObject->AsSWSCreature();
+        if (pCreature == 0)
+            return 0;
+
+        sAreaName = ReadCExoString(32);
+        fX = ReadFLOAT(1.0f, 32);
+        fY = ReadFLOAT(1.0f, 32);
+        fZ = ReadFLOAT(1.0f, 32);
+        if (MessageReadOverflow(1))
+            return 0;
+
+        CSWSArea* pArea = pModule->GetArea();
+        if (pArea == 0)
         {
-            int bCombat = ReadBOOL();
-            if (MessageReadOverflow(1))
-                return 0;
-            g_bEnableCombatDebugging = g_bEnableSavingThrowDebugging = bCombat;
-            return 1;
-        }
-
-        // Apply a visual effect.
-        case MSG_CHEAT_PLAY_VISUAL_EFFECT:
-        {
-            unsigned long long nCreator = ReadOBJECTIDServer();
-            unsigned short nSpellId = ReadWORD(16);
-            float fDuration = ReadFLOAT(1.0f, 32);
-            unsigned long long nTarget = ReadOBJECTIDServer();
-            unsigned char nByte = ReadBYTE(8);
-
-            if (MessageReadOverflow(1))
-                return 0;
-
-            CGameObject* pObject = 0;
-            if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(nCreator,
-                                                                                &pObject) !=
-                CGameObjectArray::SUCCESS)
+            pArea = static_cast<CSWSArea*>(pCreature->GetArea());
+            if (pArea == 0)
             {
+                CExoString sError;
+                sError.Format(const_cast<char*>("Area %s not valid."), sAreaName.CStr());
+                SendServerToPlayerChatMessage(5, OBJECT_INVALID, sError, pPlayer->m_nPlayerId, "");
                 return 0;
             }
-
-            CGameEffect* pEffect = new CGameEffect(1);
-            pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_VISUALEFFECT);
-            pEffect->SetObjectID(0, nTarget);
-            pEffect->SetInteger(0, nSpellId & 0xffff);
-            pEffect->SetInteger(1, nByte & 0xff);
-
-            if (fDuration == 0.0f)
+            if (sAreaName.GetLength() > 0)
             {
-                pEffect->m_durationTypeBits = (pEffect->m_durationTypeBits & ~kEffectDurationTypeMask) |
-                                              CGameEffect::DURATION_TYPE_INSTANTANEOUS;
+                CExoString sError;
+                sError.Format(const_cast<char*>("Area %s is not a valid area."), sAreaName.CStr());
+                SendServerToPlayerChatMessage(5, OBJECT_INVALID, sError, pPlayer->m_nPlayerId, "");
+                return 0;
+            }
+        }
+
+        if (fX < 0.0f || fX > pArea->m_nWidth * 10.0f)
+        {
+            CExoString sError;
+            sError.Format(const_cast<char*>("X co-ordinate outside of area, should be in [%f, %f]"), 0.0,
+                          static_cast<double>(pArea->m_nWidth * 10.0f));
+            SendServerToPlayerChatMessage(5, OBJECT_INVALID, sError, pPlayer->m_nPlayerId, "");
+            return 0;
+        }
+        else if (fY < 0.0f || fY > pArea->m_nHeight * 10.0f)
+        {
+            CExoString sError;
+            sError.Format(const_cast<char*>("Y co-ordinate outside of area, should be in [%f, %f]"), 0.0,
+                          static_cast<double>(pArea->m_nHeight * 10.0f));
+            SendServerToPlayerChatMessage(5, OBJECT_INVALID, sError, pPlayer->m_nPlayerId, "");
+            return 0;
+        }
+        else
+        {
+            unsigned long long nAreaId = pArea->m_objectId;
+            int bRun = 0;
+            {
+                Vector vPos;
+                Vector vSafe;
+                vPos.x = fX;
+                vPos.y = fY;
+                vPos.z = fZ;
+                if (!pArea->ComputeSafeLocation(vPos, 20.0f, pCreature->m_pPathfindInfo, 1, &vSafe))
+                    vSafe = vPos;
+                fX = vSafe.x;
+                fY = vSafe.y;
+                fZ = vSafe.z;
+            }
+            pCreature->AddAction(AIACTION_JUMP_TO_POINT, ACTION_GROUP_NEW,
+                                 ACTION_PARAM_FLOAT, &fX, ACTION_PARAM_FLOAT, &fY,
+                                 ACTION_PARAM_FLOAT, &fZ, ACTION_PARAM_OBJECT, &nAreaId,
+                                 ACTION_PARAM_INT, &bRun);
+            return 1;
+        }
+    }
+
+    // Apply a visual effect.
+    if (nType == MSG_CHEAT_PLAY_VISUAL_EFFECT)
+    {
+        unsigned long long nTarget = ReadOBJECTIDServer();
+        unsigned short nVisualEffect = ReadWORD(16);
+        float fDuration = ReadFLOAT(1.0f, 32);
+        unsigned long long nSource = ReadOBJECTIDServer();
+        unsigned char nOption = ReadBYTE(8);
+        CGameObject* pObject = 0;
+        if (MessageReadOverflow(1))
+            return 0;
+        unsigned char nResult =
+            g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(nTarget, &pObject);
+        if (nResult != CGameObjectArray::SUCCESS)
+            return 0;
+
+        CGameEffect* pEffect = new CGameEffect(1);
+        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_VISUALEFFECT);
+        pEffect->SetObjectID(0, nSource);
+        pEffect->SetInteger(0, nVisualEffect);
+        pEffect->SetInteger(1, nOption);
+        if (fDuration == 0.0f)
+        {
+            pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_INSTANTANEOUS |
+                                          (pEffect->m_durationTypeBits & ~kEffectDurationTypeMask);
+        }
+        else
+        {
+            pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_TEMPORARY |
+                                          (pEffect->m_durationTypeBits & ~kEffectDurationTypeMask);
+            pEffect->m_fDuration = fDuration;
+        }
+        static_cast<CSWSObject*>(pObject)->ApplyEffect(pEffect, 0, 0);
+        return 1;
+    }
+
+    // Spawn the "goon" debug creature.
+    if (nType == MSG_CHEAT_SUMMON_NASTY)
+    {
+        CResRef cItem;
+        Vector vSpawn;
+        ReadOBJECTIDServer();  // discarded
+        unsigned char nAppearance = ReadBYTE(8);
+        cItem = ReadCResRef(16);
+        if (MessageReadOverflow(1) || MessageReadUnderflow(1))
+            return 0;
+
+        CSWSCreature* pGoon = new CSWSCreature(OBJECT_INVALID, 0);
+        pGoon->m_appearance.m_nAppearanceType = nAppearance;
+        pGoon->m_appearance.m_nPhenotype = 0;
+        pGoon->m_appearance.m_nGender = 0;
+        CExoLocString sName;
+        CSWSArea* pArea;
+        sName.AddString(0, "Hostile", 0);
+        pGoon->m_pStats->m_firstName = sName;
+        sName.AddString(0, "Nudist", 0);
+        pGoon->m_pStats->m_lastName = sName;
+
+        pArea = g_pAppManager->m_pServerExoApp->GetModule()->GetArea();
+        if (pArea != 0)
+        {
+            CSWSObject* pPlayerObject;
+            CSWSEncounter* pEncounter = new CSWSEncounter(OBJECT_INVALID);
+            pEncounter->AddToArea(pArea, pEncounter->m_position.x, pEncounter->m_position.y,
+                                  pEncounter->m_position.z, 1);
+            pPlayerObject = pPlayer->GetGameObject();
+            Vector vSearch;
+            vSearch.x = pPlayerObject->m_position.x;
+            vSearch.y = pPlayerObject->m_position.y + 15.0f;
+            vSearch.z = pPlayerObject->m_position.z;
+            CExoString sMsg;
+            float fX;
+            float fY;
+            float fZ;
+            CSWSItem* pItem;
+            if (pArea->ComputeNonVisibleLocation(vSearch, pGoon->m_pPathfindInfo, 1, &vSpawn, 30.0f) == 1)
+            {
+                fX = vSpawn.x;
+                fY = vSpawn.y;
+                fZ = pArea->ComputeHeight(vSpawn, 1, 0, 0);
+                sMsg.Format(const_cast<char*>("My spider sense tells me the goon is hiding at (%d, %d, %d)."),
+                            static_cast<int>(fX), static_cast<int>(fY), static_cast<int>(fZ));
+                pPlayer->GetGameObject()->AsSWSCreature()->AddAction(AIACTION_SPEAK,
+                    ACTION_GROUP_NEW, ACTION_PARAM_STRING, &sMsg,
+                    ACTION_PARAM_INT, const_cast<unsigned char*>(&CMessagePlayer_Chat_Talk));
+            }
+            else if (vSpawn.x == -1.0f && vSpawn.y == -1.0f && vSpawn.z == -1.0f)
+            {
+                sMsg.Format(const_cast<char*>("There was no place to spawn the goon."));
+                pPlayer->GetGameObject()->AsSWSCreature()->AddAction(AIACTION_SPEAK,
+                    ACTION_GROUP_NEW, ACTION_PARAM_STRING, &sMsg,
+                    ACTION_PARAM_INT, const_cast<unsigned char*>(&CMessagePlayer_Chat_Talk));
+                return 0;
             }
             else
             {
-                pEffect->m_durationTypeBits = (pEffect->m_durationTypeBits & ~kEffectDurationTypeMask) |
-                                              CGameEffect::DURATION_TYPE_TEMPORARY;
-                pEffect->m_fDuration = fDuration;
+                fX = vSpawn.x;
+                fY = vSpawn.y;
+                fZ = pArea->ComputeHeight(vSpawn, 1, 0, 0);
+                sMsg.Format(const_cast<char*>("The goon couldn't find a place to hide, he's at (%d, %d, %d)"),
+                            static_cast<int>(fX), static_cast<int>(fY), static_cast<int>(fZ));
+                pPlayer->GetGameObject()->AsSWSCreature()->AddAction(AIACTION_SPEAK,
+                    ACTION_GROUP_NEW, ACTION_PARAM_STRING, &sMsg,
+                    ACTION_PARAM_INT, const_cast<unsigned char*>(&CMessagePlayer_Chat_Talk));
             }
-            static_cast<CSWSObject*>(pObject)->ApplyEffect(pEffect, 0, 0);
+            pGoon->m_scripts[0] = CExoString("b_heart");
+            pGoon->m_scripts[3] = CExoString("b_attacked");
+            pGoon->m_scripts[4] = CExoString("b_damage");
+            pGoon->m_scripts[10] = CExoString("b_death");
+            pGoon->AddToArea(pArea, fX, fY, fZ, 0, 0);
+
+            // The item spawns only when the template resource exists.
+            if (g_pExoResMan->Exists(cItem, RESTYPE_UTI, static_cast<unsigned int*>(0)))
+            {
+                pItem = new CSWSItem(OBJECT_INVALID);
+                pItem->LoadFromTemplate(cItem);
+                static_cast<CSWSObject*>(pItem)->SetPosition(Vector(fX, fY, fZ), 1, 1, 0);
+                pItem->AddToArea(pArea, fX, fY, fZ, 1);
+            }
             return 1;
         }
+    }
 
-        // The "nasty" force-kill, a trigger blast that kills everything inside.
-        case MSG_CHEAT_NASTY:
+    // The "nasty" force-kill, a trigger blast that kills everything inside.
+    if (nType == MSG_CHEAT_NASTY)
+    {
+        ReadBOOL();
+        if (MessageReadOverflow(1) || MessageReadUnderflow(1))
+            return 0;
+        CSWSCreature* pCreature = pPlayer->GetGameObject()->AsSWSCreature();
+        CSWSArea* pArea = static_cast<CSWSArea*>(pCreature->GetArea());
+        CSWSTrigger* pTrigger = new CSWSTrigger(OBJECT_INVALID);
+        Vector vCenter = pCreature->m_position + (-pCreature->m_orientation) * 2.5f;
+        pTrigger->CreateNewGeometry(2.5f, vCenter,
+                                    static_cast<CSWSArea*>(pCreature->GetArea()));
+        CSWSPlayer* pClient = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(
+            pCreature->m_objectId);
+        if (pClient != 0)
         {
-            ReadBOOL();
-            if (MessageReadOverflow(1))
-                return 0;
-            if (MessageReadUnderflow(1))
-                return 0;
+            CSWSMessage* pMessage = g_pAppManager->m_pServerExoApp->GetSWSMessage();
+            pMessage->SendServerToPlayerCheatNasty(pClient->m_nPlayerId, pCreature->m_objectId);
+        }
 
-            CSWSCreature* pCreature = pPlayer->GetGameObject()->AsSWSCreature();
-            CSWSArea* pArea = static_cast<CSWSArea*>(pCreature->GetArea());
-            CSWSTrigger* pTrigger = new CSWSTrigger(OBJECT_INVALID);
-            Vector vTriggerPos = pCreature->m_position - pCreature->m_orientation * 2.5f;
-            pTrigger->CreateNewGeometry(2.5f, vTriggerPos, static_cast<CSWSArea*>(pCreature->GetArea()));
-
-            CSWSPlayer* pClient = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(
-                pCreature->m_objectId);
-            if (pClient != 0)
+        unsigned long long nObjId;
+        if (pArea->GetFirstObjectInArea(nObjId))
+        {
+            int bMore = 1;
+            while (bMore)
             {
-                g_pAppManager->m_pServerExoApp->GetSWSMessage()->SendServerToPlayerCheatNasty(
-                    pClient->m_nPlayerId, pCreature->m_objectId);
-            }
-
-            unsigned long long nObjId;
-            if (pArea->GetFirstObjectInArea(nObjId) != 0)
-            {
-                do
+                CGameObject* pObject;
+                if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(nObjId, &pObject) ==
+                        CGameObjectArray::SUCCESS &&
+                    pObject->AsSWSCreature() != 0 && pObject->m_objectId != pCreature->m_objectId)
                 {
-                    CGameObject* pScan = 0;
-                    if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(
-                            nObjId, &pScan) == CGameObjectArray::SUCCESS)
+                    CSWSCreature* pTarget = pObject->AsSWSCreature();
+                    if (pTrigger->InTrigger(pTarget->m_position))
                     {
-                        CSWSCreature* pScanCreature = pScan->AsSWSCreature();
-                        if (pScanCreature != 0 && pScan->m_objectId != pCreature->m_objectId &&
-                            pTrigger->InTrigger(pScan->AsSWSCreature()->m_position) != 0)
+                        CGameEffect* pEffect = new CGameEffect(1);
+                        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_DAMAGE);
+                        pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_INSTANTANEOUS |
+                                                      (pEffect->m_durationTypeBits & ~kEffectDurationTypeMask);
+                        pEffect->SetNumIntegers(21);
+                        pEffect->SetInteger(0, 10);
+                        pEffect->SetInteger(16, 1000);
+                        pEffect->SetObjectID(0, pCreature->m_objectId);
+                        pTarget->ApplyEffect(pEffect, 0, 0);
+                        pClient = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(
+                            pTarget->m_objectId);
+                        if (pClient != 0)
                         {
-                            CGameEffect* pKill = new CGameEffect(1);
-                            pKill->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_DAMAGE);
-                            pKill->m_durationTypeBits = (pKill->m_durationTypeBits & ~kEffectDurationTypeMask) |
-                                                        CGameEffect::DURATION_TYPE_INSTANTANEOUS;
-                            pKill->SetNumIntegers(21);
-                            pKill->SetInteger(0, 10);
-                            pKill->SetInteger(16, 1000);
-                            pKill->SetObjectID(0, pCreature->m_objectId);
-                            pScanCreature->ApplyEffect(pKill, 0, 0);
-
-                            pClient = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(
-                                pScanCreature->m_objectId);
-                            if (pClient != 0)
-                            {
-                                g_pAppManager->m_pServerExoApp->GetSWSMessage()->
-                                    SendServerToPlayerCheatNasty(pClient->m_nPlayerId,
-                                                                 pCreature->m_objectId);
-                            }
+                            CSWSMessage* pMessage = g_pAppManager->m_pServerExoApp->GetSWSMessage();
+                            pMessage->SendServerToPlayerCheatNasty(pClient->m_nPlayerId,
+                                                                   pCreature->m_objectId);
                         }
                     }
-                } while (pArea->GetNextObjectInArea(nObjId) != 0);
+                }
+                bMore = pArea->GetNextObjectInArea(nObjId);
             }
-
-            pCreature->SetAnimation(SERVER_ANIMATION_KNOCKDOWN_FROM_BEHIND);
-            delete pTrigger;
-            return 0;
         }
-
-        // The "force-blast" around the player.
-        case MSG_CHEAT_RAIN_OF_COWS:
-        {
-            ReadBOOL();
-            if (MessageReadOverflow(1))
-                return 0;
-            if (MessageReadUnderflow(1))
-                return 0;
-
-            CSWSCreature* pCreature = pPlayer->GetGameObject()->AsSWSCreature();
-            CSWSArea* pArea = static_cast<CSWSArea*>(pCreature->GetArea());
-            unsigned long long nObjId;
-            if (pArea->GetFirstObjectInArea(nObjId) == 0)
-                return 0;
-
-            Vector vBlastPos = pCreature->m_position + pCreature->m_orientation * 4.0f;
-            CGameEffect* pBlast = new CGameEffect(1);
-            pBlast->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_VISUALEFFECT);
-            pBlast->m_durationTypeBits = (pBlast->m_durationTypeBits & ~kEffectDurationTypeMask) |
-                                         CGameEffect::DURATION_TYPE_INSTANTANEOUS;
-            pBlast->SetCreator(pCreature->m_objectId);
-            pBlast->SetInteger(0, 32);
-            pArea->ApplyEffect(pBlast, vBlastPos, pCreature->m_orientation);
-
-            pCreature->SetAnimation(SERVER_ANIMATION_CAST_1);
-
-            do
-            {
-                CSWSCreature* pOther = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(
-                    nObjId);
-                if (pOther == 0)
-                    continue;
-                if (pOther->m_objectId == pCreature->m_objectId)
-                    continue;
-                for (i = 0; i < rand_wincompatible() % 3; i++)
-                {
-                    CGameEffect* pKill = new CGameEffect(1);
-                    pKill->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_VISUALEFFECT);
-                    pKill->m_durationTypeBits = (pKill->m_durationTypeBits & ~kEffectDurationTypeMask) |
-                                                CGameEffect::DURATION_TYPE_INSTANTANEOUS;
-                    pKill->SetCreator(pCreature->m_objectId);
-
-                    unsigned int nDelay = rand_wincompatible() % 2300 + 3000;
-                    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                        0, nDelay, pCreature->m_objectId, pOther->m_objectId,
-                        CServerAIMaster::EVENT_APPLY_EFFECT, pKill);
-
-                    Vector vDelta = pOther->m_position - pCreature->m_position;
-                    float fDist = magnitude(vDelta);
-                    nDelay += static_cast<unsigned int>((fDist / (logf(fDist) * 3.0f + 2.0f)) * 1000.0f);
-
-                    pKill = new CGameEffect(1);
-                    pKill->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_VISUALEFFECT);
-                    pKill->m_durationTypeBits = (pKill->m_durationTypeBits & ~kEffectDurationTypeMask) |
-                                                CGameEffect::DURATION_TYPE_INSTANTANEOUS;
-                    pKill->SetCreator(pCreature->m_objectId);
-                    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                        0, nDelay, pCreature->m_objectId, pOther->m_objectId,
-                        CServerAIMaster::EVENT_APPLY_EFFECT, pKill);
-
-                    pKill = new CGameEffect(1);
-                    pKill->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_VISUALEFFECT);
-                    pKill->m_durationTypeBits = (pKill->m_durationTypeBits & ~kEffectDurationTypeMask) |
-                                                CGameEffect::DURATION_TYPE_INSTANTANEOUS;
-                    pKill->SetCreator(pCreature->m_objectId);
-                    pKill->SetInteger(0, 61);
-                    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                        0, nDelay, pCreature->m_objectId, pOther->m_objectId,
-                        CServerAIMaster::EVENT_APPLY_EFFECT, pKill);
-
-                    pKill = new CGameEffect(1);
-                    pKill->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_DAMAGE);
-                    pKill->m_durationTypeBits = (pKill->m_durationTypeBits & ~kEffectDurationTypeMask) |
-                                                CGameEffect::DURATION_TYPE_INSTANTANEOUS;
-                    pKill->SetCreator(pCreature->m_objectId);
-                    pKill->SetNumIntegers(21);
-                    pKill->SetInteger(0, 50);
-                    pKill->SetInteger(1, -1);
-                    pKill->SetInteger(2, -1);
-                    pKill->SetInteger(3, -1);
-                    pKill->SetInteger(4, -1);
-                    pKill->SetInteger(5, -1);
-                    pKill->SetInteger(6, -1);
-                    pKill->SetInteger(7, -1);
-                    pKill->SetInteger(8, -1);
-                    pKill->SetInteger(9, -1);
-                    pKill->SetInteger(10, -1);
-                    pKill->SetInteger(11, -1);
-                    pKill->SetInteger(12, -1);
-                    pKill->SetInteger(16, 1000);
-                    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                        0, nDelay, pCreature->m_objectId, pOther->m_objectId,
-                        CServerAIMaster::EVENT_APPLY_EFFECT, pKill);
-                }
-            } while (pArea->GetNextObjectInArea(nObjId) != 0);
-            return 0;
-        }
-
-        // Spawn the "goon" debug creature.
-        case MSG_CHEAT_SUMMON_NASTY:
-        {
-            CResRef cTemplate;
-            ReadOBJECTIDServer();                  // discarded
-            unsigned char nHead = ReadBYTE(8);
-            cTemplate = ReadCResRef(16);
-
-            if (MessageReadOverflow(1))
-                return 0;
-            if (MessageReadUnderflow(1))
-                return 0;
-
-            CSWSCreature* pGoon = new CSWSCreature(OBJECT_INVALID, 0);
-            pGoon->m_appearance.m_nAppearanceType = nHead;
-            pGoon->m_appearance.m_nPhenotype = 0;
-            pGoon->m_appearance.m_nGender = 0;
-
-            CExoLocString sName;
-            CSWSArea* pArea;
-            sName.AddString(0, CExoString("Hostile"), 0);
-            pGoon->m_pStats->m_firstName = sName;
-            sName.AddString(0, CExoString("Nudist"), 0);
-            pGoon->m_pStats->m_lastName = sName;
-
-            pArea = g_pAppManager->m_pServerExoApp->GetModule()->GetArea();
-            if (pArea != 0)
-            {
-                CSWSObject* pG;
-                CSWSEncounter* pEncounter = new CSWSEncounter(OBJECT_INVALID);
-                pEncounter->AddToArea(pArea, pEncounter->m_position.x, pEncounter->m_position.y,
-                                      pEncounter->m_position.z, 1);
-
-                pG = pPlayer->GetGameObject();
-                Vector vPos(pG->m_position.x, pG->m_position.y + 15.0f, pG->m_position.z);
-
-                CExoString sMsg;
-                Vector vSpawn(0.0f, 0.0f, 0.0f);
-                float fHeight = 0.0f;
-                CSWSItem* pItem;
-                if (pArea->ComputeNonVisibleLocation(vPos, pGoon->m_pPathfindInfo, 1, &vSpawn,
-                                                     30.0f) == 1)
-                {
-                    sMsg.Format(const_cast<char*>("My spider sense tells me the goon is hiding at (%d, %d, %d)."),
-                                static_cast<int>(vSpawn.x), static_cast<int>(vSpawn.y),
-                                static_cast<int>(fHeight = pArea->ComputeHeight(vSpawn, 1, 0, 0)));
-                    pPlayer->GetGameObject()->AsSWSCreature()->AddAction(AIACTION_SPEAK,
-                        ACTION_GROUP_NEW, ACTION_PARAM_STRING, &sMsg,
-                        ACTION_PARAM_INT, const_cast<unsigned char*>(&CMessagePlayer_Chat_Talk));
-                }
-                else if (vSpawn.x == -1.0f && vSpawn.y == -1.0f && vSpawn.z == -1.0f)
-                {
-                    sMsg.Format(const_cast<char*>("There was no place to spawn the goon."));
-                    pPlayer->GetGameObject()->AsSWSCreature()->AddAction(AIACTION_SPEAK,
-                        ACTION_GROUP_NEW, ACTION_PARAM_STRING, &sMsg,
-                        ACTION_PARAM_INT, const_cast<unsigned char*>(&CMessagePlayer_Chat_Talk));
-                    return 0;
-                }
-                else
-                {
-                    sMsg.Format(const_cast<char*>("The goon couldn't find a place to hide, he's at (%d, %d, %d)"),
-                                static_cast<int>(vSpawn.x), static_cast<int>(vSpawn.y),
-                                static_cast<int>(fHeight = pArea->ComputeHeight(vSpawn, 1, 0, 0)));
-                    pPlayer->GetGameObject()->AsSWSCreature()->AddAction(AIACTION_SPEAK,
-                        ACTION_GROUP_NEW, ACTION_PARAM_STRING, &sMsg,
-                        ACTION_PARAM_INT, const_cast<unsigned char*>(&CMessagePlayer_Chat_Talk));
-                }
-
-                pGoon->m_scripts[0] = CExoString("b_heart");
-                pGoon->m_scripts[3] = CExoString("b_attacked");
-                pGoon->m_scripts[4] = CExoString("b_damage");
-                pGoon->m_scripts[10] = CExoString("b_death");
-                pGoon->AddToArea(pArea, vSpawn.x, vSpawn.y, fHeight, 0, 0);
-
-                // The item spawns only when the template resource exists.
-                if (g_pExoResMan->Exists(cTemplate, RESTYPE_UTI, static_cast<unsigned int*>(0)) != 0)
-                {
-                    pItem = new CSWSItem(OBJECT_INVALID);
-                    pItem->LoadFromTemplate(cTemplate);
-                    static_cast<CSWSObject*>(pItem)->SetPosition(
-                        Vector(vSpawn.x, vSpawn.y, fHeight), 1, 1, 0);
-                    pItem->AddToArea(pArea, vSpawn.x, vSpawn.y, fHeight, 1);
-                }
-                return 1;
-            }
-            return 0;
-        }
-
-        // Toggle the player's own flag.
-        case MSG_CHEAT_TOGGLE_FLOATY_EFFECTS:
-            pPlayer->m_bCheatToggle = (pPlayer->m_bCheatToggle == 0);
-            return 1;
-
-        // Level up to the next level.
-        case MSG_CHEAT_LEVEL_UP:
-            if (pPlayer->GetGameObject() == 0)
-                return 0;
-#if KOTOR1  // K1's level cap is 20
-            if (pPlayer->GetGameObject()->AsSWSCreature()->m_pStats->GetLevel(0) > 19)
-#else
-            if (pPlayer->GetGameObject()->AsSWSCreature()->m_pStats->GetLevel(0) > 49)
-#endif
-                return 0;
-
-            pPlayer->GetGameObject()->AsSWSCreature()->m_pStats->SetExperience(
-                pPlayer->GetGameObject()->AsSWSCreature()->m_pStats->GetExpNeededForLevelUp(), 1);
-            return 0;
-
-        // Movement-speed debug flag.
-        case MSG_CHEAT_TOGGLE_MOVEMENT_SPEED_DEBUGGING:
-        {
-            int bMove = ReadBOOL();
-            if (MessageReadOverflow(1))
-                return 0;
-            g_bEnableMovementSpeedDebugging = bMove;
-            return 1;
-        }
-
-        // Set a module byte.
-        case MSG_CHEAT_PLAYER_PATHFIND_RULE:
-        {
-            CSWSModule* pModule = g_pAppManager->m_pServerExoApp->GetModule();
-            unsigned char nByte = ReadBYTE(8);
-            if (MessageReadOverflow(1) == 0 && pModule != 0)
-                pModule->m_nCheatValue = nByte;
-            return 0;
-        }
-
-        // Walk to the nearest safe location.
-        case MSG_CHEAT_COMPUTE_SAFE_LOCATION:
-        {
-            CSWSObject* pObject = pPlayer->GetGameObject();
-            if (pObject == 0)
-                return 0;
-
-            CSWSCreature* pCreature = pObject->AsSWSCreature();
-            if (pCreature == 0)
-                return 0;
-
-            CSWSArea* pArea = static_cast<CSWSArea*>(pCreature->GetArea());
-            if (pArea == 0)
-                return 0;
-
-            Vector vSafe;
-            unsigned long long nAreaId;
-            float fPersonalSpace;
-            int bFlag;
-            nAreaId = pArea->m_objectId;
-            bFlag = 1;
-            fPersonalSpace = pCreature->m_pPathfindInfo->m_fPersonalSpace;
-            pCreature->m_pPathfindInfo->m_fPersonalSpace = 0.1f;
-            pCreature->m_pPathfindInfo->ComputeStepTolerance();
-            if (pArea->ComputeSafeLocation(pCreature->m_position, 10.0f,
-                                           pCreature->m_pPathfindInfo, 1, &vSafe) != 0)
-            {
-                Vector vDelta = vSafe - pCreature->m_position;
-                if (vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z > 0.01f)
-                {
-                    pCreature->ClearAllActions(1);
-                    pCreature->AddAction(AIACTION_JUMP_TO_POINT, ACTION_GROUP_NEW,
-                                         ACTION_PARAM_FLOAT, &vSafe, ACTION_PARAM_FLOAT, &vSafe.y,
-                                         ACTION_PARAM_FLOAT, &vSafe.z,
-                                         ACTION_PARAM_OBJECT, &nAreaId, ACTION_PARAM_INT, &bFlag);
-                }
-            }
-            pCreature->m_pPathfindInfo->m_fPersonalSpace = fPersonalSpace;
-            pCreature->m_pPathfindInfo->ComputeStepTolerance();
-            return 0;
-        }
-
-        default:
-            return 0;
+        pCreature->SetAnimation(SERVER_ANIMATION_KNOCKDOWN_FROM_BEHIND);
+        delete pTrigger;
+        return 0;
     }
+
+    // The "force-blast" around the player.
+    if (nType == MSG_CHEAT_RAIN_OF_COWS)
+    {
+        ReadBOOL();
+        if (MessageReadOverflow(1) || MessageReadUnderflow(1))
+            return 0;
+        CSWSCreature* pCreature = pPlayer->GetGameObject()->AsSWSCreature();
+        CSWSArea* pArea = static_cast<CSWSArea*>(pCreature->GetArea());
+        unsigned long long nObjId;
+        int i;
+        if (pArea->GetFirstObjectInArea(nObjId))
+        {
+            Vector vPosition = pCreature->m_position + pCreature->m_orientation * 4.0f;
+            CGameEffect* pEffect = new CGameEffect(1);
+            pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_VISUALEFFECT);
+            pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_INSTANTANEOUS |
+                                          (pEffect->m_durationTypeBits & ~kEffectDurationTypeMask);
+            pEffect->SetCreator(pCreature->m_objectId);
+            pEffect->SetInteger(0, 32);
+            pArea->ApplyEffect(pEffect, vPosition, pCreature->m_orientation);
+            pCreature->SetAnimation(SERVER_ANIMATION_CAST_1);
+            int bMore = 1;
+            while (bMore)
+            {
+                CSWSCreature* pTarget = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(nObjId);
+                if (pTarget != 0 && pTarget->m_objectId != pCreature->m_objectId)
+                {
+                    for (i = 0; i < rand_wincompatible() % 3; ++i)
+                    {
+                        pEffect = new CGameEffect(1);
+                        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_VISUALEFFECT);
+                        pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_INSTANTANEOUS |
+                                                      (pEffect->m_durationTypeBits & ~kEffectDurationTypeMask);
+                        pEffect->SetCreator(pCreature->m_objectId);
+                        unsigned int nDelay = rand_wincompatible() % 2300 + 3000;
+                        g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                            0, nDelay, pCreature->m_objectId, pTarget->m_objectId,
+                            CServerAIMaster::EVENT_APPLY_EFFECT, pEffect);
+
+                        float fDistance = magnitude(pTarget->m_position - pCreature->m_position);
+                        nDelay += static_cast<unsigned int>(fDistance / (logf(fDistance) * 3.0f + 2.0f) * 1000.0f);
+                        pEffect = new CGameEffect(1);
+                        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_VISUALEFFECT);
+                        pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_INSTANTANEOUS |
+                                                      (pEffect->m_durationTypeBits & ~kEffectDurationTypeMask);
+                        pEffect->SetCreator(pCreature->m_objectId);
+                        g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                            0, nDelay, pCreature->m_objectId, pTarget->m_objectId,
+                            CServerAIMaster::EVENT_APPLY_EFFECT, pEffect);
+
+                        pEffect = new CGameEffect(1);
+                        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_VISUALEFFECT);
+                        pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_INSTANTANEOUS |
+                                                      (pEffect->m_durationTypeBits & ~kEffectDurationTypeMask);
+                        pEffect->SetCreator(pCreature->m_objectId);
+                        pEffect->SetInteger(0, 61);
+                        g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                            0, nDelay, pCreature->m_objectId, pTarget->m_objectId,
+                            CServerAIMaster::EVENT_APPLY_EFFECT, pEffect);
+
+                        pEffect = new CGameEffect(1);
+                        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_DAMAGE);
+                        pEffect->m_durationTypeBits = CGameEffect::DURATION_TYPE_INSTANTANEOUS |
+                                                      (pEffect->m_durationTypeBits & ~kEffectDurationTypeMask);
+                        pEffect->SetCreator(pCreature->m_objectId);
+                        pEffect->SetNumIntegers(21);
+                        pEffect->SetInteger(0, 50);
+                        pEffect->SetInteger(1, -1);
+                        pEffect->SetInteger(2, -1);
+                        pEffect->SetInteger(3, -1);
+                        pEffect->SetInteger(4, -1);
+                        pEffect->SetInteger(5, -1);
+                        pEffect->SetInteger(6, -1);
+                        pEffect->SetInteger(7, -1);
+                        pEffect->SetInteger(8, -1);
+                        pEffect->SetInteger(9, -1);
+                        pEffect->SetInteger(10, -1);
+                        pEffect->SetInteger(11, -1);
+                        pEffect->SetInteger(12, -1);
+                        pEffect->SetInteger(16, 1000);
+                        g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                            0, nDelay, pCreature->m_objectId, pTarget->m_objectId,
+                            CServerAIMaster::EVENT_APPLY_EFFECT, pEffect);
+                    }
+                }
+                bMore = pArea->GetNextObjectInArea(nObjId);
+            }
+        }
+        return 0;
+    }
+    return 0;
 }
 
 // Handles the client's answer to a dialog node by forwarding the packet to the object's
@@ -844,7 +790,7 @@ int CSWSMessage::HandlePlayerToServerDialogMessage(CSWSPlayer* pPlayer, unsigned
 // ('A'..'T'); unknown letters fall through to the shared exit.
 int CSWSMessage::HandlePlayerToServerGameObjectUpdate(CSWSPlayer* pPlayer, unsigned char nSub)
 {
-    float fValue;
+    CGameObject* pObject;
     int nResult = 0;
     int bOverflow = MessageReadOverflow(1);
     if (nSub != MSG_GAME_OBJECT_UPDATE_UPDATE || bOverflow)
@@ -889,36 +835,8 @@ int CSWSMessage::HandlePlayerToServerGameObjectUpdate(CSWSPlayer* pPlayer, unsig
         }
         return 1;
     }
-    case 'C':
-    {
-        unsigned long long nObjectId = ReadOBJECTIDServer();
-        float fX = ReadFLOAT(1.0f, 32);
-        float fY = ReadFLOAT(1.0f, 32);
-        float fZ = ReadFLOAT(1.0f, 32);
-        CExoString sParam = ReadCExoString(32);
-        if (MessageReadOverflow(1) || MessageReadUnderflow(1))
-        {
-            nResult = 0;
-            break;
-        }
-        if (CSWSObject* pPlayerObject = pPlayer->GetGameObject())
-            pPlayerObject = pPlayer->GetGameObject();
-        CGameEffect* pEffect = new CGameEffect(1);
-        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_SUMMON_CREATURE);
-        pEffect->m_durationTypeBits =
-            (pEffect->m_durationTypeBits & ~kEffectDurationTypeMask) | CGameEffect::DURATION_TYPE_INSTANTANEOUS;
-        pEffect->SetObjectID(0, nObjectId);
-        pEffect->SetFloat(0, fX);
-        pEffect->SetFloat(1, fY);
-        pEffect->SetFloat(2, fZ);
-        pEffect->SetString(0, sParam);
-        pPlayer->GetGameObject()->ApplyEffect(pEffect, 0, 0);
-        nResult = 1;
-        break;
-    }
     case 'D':
     {
-        CGameObject* pObject;
         unsigned long long nObjectId = ReadOBJECTIDServer();
         if (MessageReadOverflow(1) || MessageReadUnderflow(1))
             return 0;
@@ -932,37 +850,8 @@ int CSWSMessage::HandlePlayerToServerGameObjectUpdate(CSWSPlayer* pPlayer, unsig
         }
         return 0;
     }
-    case 'G':
-    {
-        CGameObject* pObject;
-        unsigned long long nObjectId = ReadOBJECTIDServer();
-        unsigned char nByte = ReadBYTE(8);
-        if (MessageReadOverflow(1) || MessageReadUnderflow(1))
-            return 0;
-        pObjectArray->GetGameObject(nObjectId, &pObject);
-        CSWSCreature* pCreature = pObject->AsSWSCreature();
-        if (pCreature == 0)
-            return 0;
-        pCreature->m_appearance.m_nGender = nByte;
-        return 1;
-    }
-    case 'H':
-    {
-        CGameObject* pObject;
-        unsigned long long nObjectId = ReadOBJECTIDServer();
-        unsigned char nByte = ReadBYTE(8);
-        if (MessageReadOverflow(1) || MessageReadUnderflow(1))
-            return 0;
-        pObjectArray->GetGameObject(nObjectId, &pObject);
-        CSWSCreature* pCreature = pObject->AsSWSCreature();
-        if (pCreature == 0)
-            return 0;
-        pCreature->m_appearance.m_nAppearanceHead = nByte;
-        return 1;
-    }
     case 'L':
     {
-        CGameObject* pObject;
         unsigned long long nObjectId = ReadOBJECTIDServer();
         unsigned char nIndex = ReadBYTE(8);
         unsigned char nByte = ReadBYTE(8);
@@ -990,36 +879,57 @@ int CSWSMessage::HandlePlayerToServerGameObjectUpdate(CSWSPlayer* pPlayer, unsig
         }
         break;
     }
-    case 'M':
+    case 'G':
     {
         unsigned long long nObjectId = ReadOBJECTIDServer();
-        float fX = ReadFLOAT(1.0f, 32);
-        float fY = ReadFLOAT(1.0f, 32);
-        float fZ = ReadFLOAT(1.0f, 32);
-        CExoString sParam = ReadCExoString(32);
+        unsigned char nByte = ReadBYTE(8);
         if (MessageReadOverflow(1) || MessageReadUnderflow(1))
+            return 0;
+        pObjectArray->GetGameObject(nObjectId, &pObject);
+        CSWSCreature* pCreature = pObject->AsSWSCreature();
+        if (pCreature == 0)
+            return 0;
+        pCreature->m_appearance.m_nGender = nByte;
+        return 1;
+    }
+    case 'R':
+    {
+        float fValue;
+        unsigned long long nObjectId = ReadOBJECTIDServer();
+        unsigned short nAppearance = ReadWORD(16);
+        if (MessageReadOverflow(1) || MessageReadUnderflow(1))
+            return 0;
+        pObjectArray->GetGameObject(nObjectId, &pObject);
+        CSWSCreature* pCreature = pObject->AsSWSCreature();
+        if (pCreature == 0)
+            return 0;
+        pCreature->m_appearance.m_nAppearanceType = nAppearance;
+        pCreature->m_pStats->m_nAppearanceType = nAppearance;
+        pCreature->m_pStats->SetMovementRate(7);
+        if (g_pRules->m_p2DArrays->m_pAppearance->GetFLOATEntry(
+                nAppearance, CTwoDimArrays::COL2DA_APPEARANCETABLE_PERSPACE, &fValue) != 0)
         {
-            nResult = 0;
-            break;
+            CPathfindInformation* pInfo = pCreature->m_pPathfindInfo;
+            pInfo->m_fPersonalSpace = fValue;
+            pInfo->ComputeStepTolerance();
         }
-        if (CSWSObject* pPlayerObject = pPlayer->GetGameObject())
-            pPlayerObject = pPlayer->GetGameObject();
-        CGameEffect* pEffect = new CGameEffect(1);
-        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_SUMMON_PARTY);
-        pEffect->m_durationTypeBits =
-            (pEffect->m_durationTypeBits & ~kEffectDurationTypeMask) | CGameEffect::DURATION_TYPE_INSTANTANEOUS;
-        pEffect->SetObjectID(0, nObjectId);
-        pEffect->SetFloat(0, fX);
-        pEffect->SetFloat(1, fY);
-        pEffect->SetFloat(2, fZ);
-        pEffect->SetString(0, sParam);
-        pPlayer->GetGameObject()->ApplyEffect(pEffect, 0, 0);
-        nResult = 1;
-        break;
+        return 1;
+    }
+    case 'T':
+    {
+        unsigned long long nObjectId = ReadOBJECTIDServer();
+        unsigned char nByte = ReadBYTE(8);
+        if (MessageReadOverflow(1) || MessageReadUnderflow(1))
+            return 0;
+        pObjectArray->GetGameObject(nObjectId, &pObject);
+        CSWSCreature* pCreature = pObject->AsSWSCreature();
+        if (pCreature == 0)
+            return 0;
+        pCreature->m_appearance.m_nPhenotype = nByte;
+        return 1;
     }
     case 'P':
     {
-        CGameObject* pObject;
         unsigned long long nObjectId = ReadOBJECTIDServer();
         if (MessageReadOverflow(1))
             return 0;
@@ -1045,31 +955,8 @@ int CSWSMessage::HandlePlayerToServerGameObjectUpdate(CSWSPlayer* pPlayer, unsig
         pCreature->UpdatePersonalSpace();
         return 1;
     }
-    case 'R':
+    case 'H':
     {
-        CGameObject* pObject;
-        unsigned long long nObjectId = ReadOBJECTIDServer();
-        unsigned int nAppearance = ReadWORD(16);
-        if (MessageReadOverflow(1) || MessageReadUnderflow(1))
-            return 0;
-        pObjectArray->GetGameObject(nObjectId, &pObject);
-        CSWSCreature* pCreature = pObject->AsSWSCreature();
-        if (pCreature == 0)
-            return 0;
-        pCreature->m_appearance.m_nAppearanceType = static_cast<unsigned short>(nAppearance);
-        pCreature->m_pStats->m_nAppearanceType = static_cast<unsigned short>(nAppearance);
-        pCreature->m_pStats->SetMovementRate(7);
-        if (g_pRules->m_p2DArrays->m_pAppearance->GetFLOATEntry(
-                static_cast<int>(nAppearance), CTwoDimArrays::COL2DA_APPEARANCETABLE_PERSPACE, &fValue) != 0)
-        {
-            pCreature->m_pPathfindInfo->m_fPersonalSpace = fValue;
-            pCreature->m_pPathfindInfo->ComputeStepTolerance();
-        }
-        return 1;
-    }
-    case 'T':
-    {
-        CGameObject* pObject;
         unsigned long long nObjectId = ReadOBJECTIDServer();
         unsigned char nByte = ReadBYTE(8);
         if (MessageReadOverflow(1) || MessageReadUnderflow(1))
@@ -1078,8 +965,62 @@ int CSWSMessage::HandlePlayerToServerGameObjectUpdate(CSWSPlayer* pPlayer, unsig
         CSWSCreature* pCreature = pObject->AsSWSCreature();
         if (pCreature == 0)
             return 0;
-        pCreature->m_appearance.m_nPhenotype = nByte;
+        pCreature->m_appearance.m_nAppearanceHead = nByte;
         return 1;
+    }
+    case 'C':
+    {
+        unsigned long long nObjectId = ReadOBJECTIDServer();
+        float fX = ReadFLOAT(1.0f, 32);
+        float fY = ReadFLOAT(1.0f, 32);
+        float fZ = ReadFLOAT(1.0f, 32);
+        CExoString sParam = ReadCExoString(32);
+        if (MessageReadOverflow(1) || MessageReadUnderflow(1))
+        {
+            nResult = 0;
+            break;
+        }
+        if (CSWSObject* pPlayerObject = pPlayer->GetGameObject())
+            pPlayerObject = pPlayer->GetGameObject();
+        CGameEffect* pEffect = new CGameEffect(1);
+        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_SUMMON_CREATURE);
+        pEffect->m_durationTypeBits =
+            CGameEffect::DURATION_TYPE_INSTANTANEOUS | (pEffect->m_durationTypeBits & ~kEffectDurationTypeMask);
+        pEffect->SetObjectID(0, nObjectId);
+        pEffect->SetFloat(0, fX);
+        pEffect->SetFloat(1, fY);
+        pEffect->SetFloat(2, fZ);
+        pEffect->SetString(0, sParam);
+        pPlayer->GetGameObject()->ApplyEffect(pEffect, 0, 0);
+        nResult = 1;
+        break;
+    }
+    case 'M':
+    {
+        unsigned long long nObjectId = ReadOBJECTIDServer();
+        float fX = ReadFLOAT(1.0f, 32);
+        float fY = ReadFLOAT(1.0f, 32);
+        float fZ = ReadFLOAT(1.0f, 32);
+        CExoString sParam = ReadCExoString(32);
+        if (MessageReadOverflow(1) || MessageReadUnderflow(1))
+        {
+            nResult = 0;
+            break;
+        }
+        if (CSWSObject* pPlayerObject = pPlayer->GetGameObject())
+            pPlayerObject = pPlayer->GetGameObject();
+        CGameEffect* pEffect = new CGameEffect(1);
+        pEffect->m_subType = static_cast<unsigned short>(CSWSEffectListHandler::EFFECT_SUMMON_PARTY);
+        pEffect->m_durationTypeBits =
+            CGameEffect::DURATION_TYPE_INSTANTANEOUS | (pEffect->m_durationTypeBits & ~kEffectDurationTypeMask);
+        pEffect->SetObjectID(0, nObjectId);
+        pEffect->SetFloat(0, fX);
+        pEffect->SetFloat(1, fY);
+        pEffect->SetFloat(2, fZ);
+        pEffect->SetString(0, sParam);
+        pPlayer->GetGameObject()->ApplyEffect(pEffect, 0, 0);
+        nResult = 1;
+        break;
     }
     default:
         return nResult;
@@ -1264,8 +1205,6 @@ int CSWSMessage::HandlePlayerToServerInputCancelGuiTimingEvent(CSWSPlayer* pPlay
 
 // Handles a walk-to-waypoint drive command. It reads a waypoint id, a point, a client path id and
 // flags, then walks the creature along its pathfind info.
-// EFFECTIVE (armv7): register allocation and the squared-distance terms' commuted order; vTargetDir is
-// assigned from the normalize temporary (the orig shares one slot between both results).
 int CSWSMessage::HandlePlayerToServerInputWalkToWaypoint(CSWSPlayer* pPlayer)
 {
     int nResult = 0;
@@ -1299,37 +1238,24 @@ int CSWSMessage::HandlePlayerToServerInputWalkToWaypoint(CSWSPlayer* pPlayer)
             return nResult;
 
         CPathfindInformation* pPathfind = pPlayer->GetGameObject()->AsSWSCreature()->m_pPathfindInfo;
-        // The active path segment's endpoints.
-        float* pX;
-        float* pY;
-        float* pZ;
-        unsigned long long* pAreaId;
+        Vector vDest;
+        unsigned long long oidDestArea;
         if (pPathfind->m_bPointsReversed != 0)
         {
-            pX = &pPathfind->m_vStartPoint.x;
-            pY = &pPathfind->m_vStartPoint.y;
-            pZ = &pPathfind->m_vStartPoint.z;
-            pAreaId = &pPathfind->m_oidStartArea;
+            vDest = Vector(pPathfind->m_vStartPoint.x, pPathfind->m_vStartPoint.y, pPathfind->m_vStartPoint.z);
+            oidDestArea = pPathfind->m_oidStartArea;
         }
         else
         {
-            pX = &pPathfind->m_goal.m_vPoint.x;
-            pY = &pPathfind->m_goal.m_vPoint.y;
-            pZ = &pPathfind->m_goal.m_vPoint.z;
-            pAreaId = &pPathfind->m_oidGoalArea;
+            vDest = Vector(pPathfind->m_goal.m_vPoint.x, pPathfind->m_goal.m_vPoint.y, pPathfind->m_goal.m_vPoint.z);
+            oidDestArea = pPathfind->m_oidGoalArea;
         }
 
-        if (*pAreaId == nWaypointId)
+        Vector vDelta = Vector(fX, fY, fZ) - vDest;
+        if (oidDestArea == nWaypointId && dot(vDelta, vDelta) < 0.01f)
         {
-            Vector vDelta = Vector(fX, fY, fZ);
-            vDelta.x -= *pX;
-            vDelta.y -= *pY;
-            vDelta.z -= *pZ;
-            if (vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z < 0.01f)
-            {
-                pPathfind->m_nClientPathId = nClientPathId;
-                return 1;
-            }
+            pPathfind->m_nClientPathId = nClientPathId;
+            return 1;
         }
 
         pPathfind->ResetAtEndOfPath();
@@ -1346,6 +1272,9 @@ int CSWSMessage::HandlePlayerToServerInputWalkToWaypoint(CSWSPlayer* pPlayer)
             && pNear->m_nAIStateAction == 2)
         {
             unsigned long long nCombatTargetId = pNear->m_oidAIStateTarget;
+            Vector vCross;
+            Vector vPointDir;
+            Vector vTargetDir;
             CGameObject* pTargetObject = g_pAppManager->m_pServerExoApp->GetGameObject(nCombatTargetId);
             if (pTargetObject == 0)
                 return 1;
@@ -1358,21 +1287,22 @@ int CSWSMessage::HandlePlayerToServerInputWalkToWaypoint(CSWSPlayer* pPlayer)
             pNear->m_pCombatRound->SetRoundPaused(1, pNear->m_objectId);
             pNear->m_pCombatRound->SetPauseTimer(500, 0);
 
-            // Engine bug: the z term is vTargetDir.z * vTargetDir.z, not vPointDir.z.
-            Vector vTargetDir;
             vTargetDir = normalize(pTarget->m_position - pNear->m_position);
-            Vector vPointDir = normalize(Vector(fX, fY, fZ) - pNear->m_position);
-            float fDot = vTargetDir.x * vPointDir.x + vTargetDir.y * vPointDir.y + vTargetDir.z * vTargetDir.z;
-
-            unsigned char nStep = 5;
+            vPointDir = normalize(Vector(fX, fY, fZ) - pNear->m_position);
+            vPointDir.z = vTargetDir.z;
+            float fDot = vTargetDir.x * vPointDir.x + vTargetDir.y * vPointDir.y + vTargetDir.z * vPointDir.z;
             if (fDot >= 0.707f)
-                nStep = 2;
+                pNear->DoCombatStep(2, 500, nCombatTargetId);
             else if (fDot <= -0.707f)
-                nStep = 3;
-            else if (vTargetDir.x * vPointDir.y - vTargetDir.y * vPointDir.x >= 0.0f)
-                nStep = 4;
-
-            pNear->DoCombatStep(nStep, 500, nCombatTargetId);
+                pNear->DoCombatStep(3, 500, nCombatTargetId);
+            else
+            {
+                vCross = cross(vTargetDir, vPointDir);
+                if (vCross.z >= 0.0f)
+                    pNear->DoCombatStep(4, 500, nCombatTargetId);
+                else
+                    pNear->DoCombatStep(5, 500, nCombatTargetId);
+            }
             return 1;
         }
     }
@@ -1414,42 +1344,33 @@ int CSWSMessage::HandlePlayerToServerGroupInputWalkToWaypoint(CSWSPlayer* pPlaye
     unsigned char bFlag, int a, int b, unsigned long long c)
 {
     K2_UNUSED(pPlayer);
-    float fPending;
     if (pCreature != 0)
     {
-        Vector vPoint(fX, fY, fZ);
         CPathfindInformation* pPathfind = pCreature->m_pPathfindInfo;
-        // The active path segment's endpoints.
-        float* pX;
-        float* pY;
-        float* pZ;
-        unsigned long long* pAreaId;
+        Vector vDest;
+        unsigned long long oidDestArea;
         if (pPathfind->m_bPointsReversed != 0)
         {
-            pX = &pPathfind->m_vStartPoint.x;
-            pY = &pPathfind->m_vStartPoint.y;
-            pZ = &pPathfind->m_vStartPoint.z;
-            pAreaId = &pPathfind->m_oidStartArea;
+            vDest = Vector(pPathfind->m_vStartPoint.x, pPathfind->m_vStartPoint.y, pPathfind->m_vStartPoint.z);
+            oidDestArea = pPathfind->m_oidStartArea;
         }
         else
         {
-            pX = &pPathfind->m_goal.m_vPoint.x;
-            pY = &pPathfind->m_goal.m_vPoint.y;
-            pZ = &pPathfind->m_goal.m_vPoint.z;
-            pAreaId = &pPathfind->m_oidGoalArea;
+            vDest = Vector(pPathfind->m_goal.m_vPoint.x, pPathfind->m_goal.m_vPoint.y, pPathfind->m_goal.m_vPoint.z);
+            oidDestArea = pPathfind->m_oidGoalArea;
         }
 
-        if (*pAreaId == nId)
-        {
-            Vector vDelta = vPoint;
-            vDelta.x -= *pX;
-            vDelta.y -= *pY;
-            vDelta.z -= *pZ;
-            if (vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z < 0.01f)
-                pPathfind->m_nClientPathId = bFlag;
-        }
+        Vector vDelta = Vector(fX, fY, fZ) - vDest;
+        if (oidDestArea == nId && dot(vDelta, vDelta) < 0.01f)
+            pPathfind->m_nClientPathId = bFlag;
 
-        fPending = 2.0f;
+    }
+
+    float fPending = 2.0f;
+
+    if (pCreature != 0)
+    {
+        Vector vPoint(fX, fY, fZ);
 
         Vector vDeltaNear = pCreature->m_position - vPoint;
         if (vDeltaNear.x * vDeltaNear.x + vDeltaNear.y * vDeltaNear.y + vDeltaNear.z * vDeltaNear.z
@@ -1457,6 +1378,9 @@ int CSWSMessage::HandlePlayerToServerGroupInputWalkToWaypoint(CSWSPlayer* pPlaye
             && pCreature->m_nAIStateAction == 2)
         {
             unsigned long long nCombatTargetId = pCreature->m_oidAIStateTarget;
+            Vector vCross;
+            Vector vPointDir;
+            Vector vTargetDir;
             CGameObject* pTargetObject = g_pAppManager->m_pServerExoApp->GetGameObject(nCombatTargetId);
             if (pTargetObject == 0)
                 return 1;
@@ -1469,22 +1393,22 @@ int CSWSMessage::HandlePlayerToServerGroupInputWalkToWaypoint(CSWSPlayer* pPlaye
             pCreature->m_pCombatRound->SetRoundPaused(1, pCreature->m_objectId);
             pCreature->m_pCombatRound->SetPauseTimer(500, 0);
 
-            // Engine bug: the z term is vTargetDir.z * vTargetDir.z, not vPointDir.z.
-            Vector vTargetDir;
             vTargetDir = normalize(pTarget->m_position - pCreature->m_position);
-            Vector vPointDir = normalize(vPoint - pCreature->m_position);
-            float fDot = vTargetDir.x * vPointDir.x + vTargetDir.y * vPointDir.y
-                       + vTargetDir.z * vTargetDir.z;
-
-            unsigned char nStep = 5;
+            vPointDir = normalize(vPoint - pCreature->m_position);
+            vPointDir.z = vTargetDir.z;
+            float fDot = vTargetDir.x * vPointDir.x + vTargetDir.y * vPointDir.y + vTargetDir.z * vPointDir.z;
             if (fDot >= 0.707f)
-                nStep = 2;
+                pCreature->DoCombatStep(2, 500, nCombatTargetId);
             else if (fDot <= -0.707f)
-                nStep = 3;
-            else if (vTargetDir.x * vPointDir.y - vTargetDir.y * vPointDir.x >= 0.0f)
-                nStep = 4;
-
-            pCreature->DoCombatStep(nStep, 500, nCombatTargetId);
+                pCreature->DoCombatStep(3, 500, nCombatTargetId);
+            else
+            {
+                vCross = cross(vTargetDir, vPointDir);
+                if (vCross.z >= 0.0f)
+                    pCreature->DoCombatStep(4, 500, nCombatTargetId);
+                else
+                    pCreature->DoCombatStep(5, 500, nCombatTargetId);
+            }
         }
         else if (pCreature->m_bCommandable == 1)
         {
@@ -1500,10 +1424,6 @@ int CSWSMessage::HandlePlayerToServerGroupInputWalkToWaypoint(CSWSPlayer* pPlaye
                                  ACTION_PARAM_OBJECT, &c, ACTION_PARAM_INT, &a,
                                  ACTION_PARAM_FLOAT, &fPending);
         }
-    }
-    else
-    {
-        fPending = 2.0f;
     }
     return 1;
 }
@@ -1556,112 +1476,42 @@ int CSWSMessage::HandlePlayerToServerGoldMessage(CSWSPlayer* pPlayer, unsigned c
 
 int CSWSMessage::HandlePlayerToServerInputMessage(CSWSPlayer* pPlayer, unsigned char nType)
 {
-    int i;
-    int nResult = 0;
-
-    CSWSObject* pObject = pPlayer->GetGameObject();
     CSWSCreature* pCreature = 0;
     CSWSCreatureStats* pStats = 0;
+    CSWSObject* pObject = pPlayer->GetGameObject();
     if (pObject != 0)
     {
-        CSWSCreature* pc = pObject->AsSWSCreature();
-        if (pc != 0)
+        pCreature = pObject->AsSWSCreature();
+        if (pCreature != 0)
         {
-            pStats = pc->m_pStats;
-            if (pc->m_inTransit == 0)
-                pCreature = pc;
+            pStats = pCreature->m_pStats;
+            if (pCreature->m_inTransit)
+                pCreature = 0;
         }
     }
 
     if (MessageReadOverflow(1))
-        return nResult;
+        return 0;
 
     switch (nType)
     {
-        // Examine.
-        case MSG_INPUT_EXAMINE:
-        {
-            unsigned long long oidTarget = ReadOBJECTIDServer();
-
-            if (MessageReadOverflow(1))
-                return nResult;
-
-            nResult = 0;
-            if (MessageReadUnderflow(1))
-                return nResult;
-            if (pCreature == 0)
-                return nResult;
-
-            CGameObject* pObj;
-            if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(oidTarget,
-                                                                                &pObj) !=
-                CGameObjectArray::SUCCESS)
-            {
-                return 1;
-            }
-
-            switch (pObj->m_objectType)
-            {
-                case GAME_OBJECT_TYPE_CREATURE:
-                    nResult = SendServerToPlayerExamineGui_CreatureData(pPlayer, oidTarget);
-                    break;
-                case GAME_OBJECT_TYPE_ITEM:
-                    pCreature->UseLoreOnItem(oidTarget);
-                    nResult = SendServerToPlayerExamineGui_ItemData(pPlayer, oidTarget);
-                    break;
-                default:
-                {
-                    CExoString sMsg(
-                        "Feature not implemented: Examine unhandled for this object type.");
-                    SendServerToPlayerChatMessage(5, OBJECT_INVALID, sMsg,
-                                                  pPlayer->m_nPlayerId, CExoString(""));
-                    nResult = 1;
-                    break;
-                }
-                case GAME_OBJECT_TYPE_TRIGGER:
-                {
-                    Vector vPos(0.0f, 0.0f, 0.0f);
-                    CSWSArea* pArea = static_cast<CSWSArea*>(pCreature->GetArea());
-                    pCreature->UseSkill(SKILL_DEMOLITIONS, SUBSKILL_EXAMINETRAP, oidTarget, vPos,
-                                        pArea->m_objectId,
-                                        OBJECT_INVALID, 0);
-                    nResult = 1;
-                    break;
-                }
-                case GAME_OBJECT_TYPE_PLACEABLE:
-                    nResult = SendServerToPlayerExamineGui_PlaceableData(pPlayer, oidTarget);
-                    break;
-                case GAME_OBJECT_TYPE_DOOR:
-                    nResult = SendServerToPlayerExamineGui_DoorData(pPlayer, oidTarget);
-                    break;
-            }
-            break;
-        }
-
-        // Move to a waypoint.
         case MSG_INPUT_WALK_TO_WAYPOINT:
             return HandlePlayerToServerInputWalkToWaypoint(pPlayer);
 
-        // Attack.
+        case MSG_INPUT_DRIVE_CONTROL:
+            return HandlePlayerToServerInputDriveControl(pPlayer);
+
+        case MSG_INPUT_ABORT_DRIVE_CONTROL:
+            return HandlePlayerToServerInputAbortDriveControl(pPlayer);
+
         case MSG_INPUT_ATTACK:
         {
             unsigned long long oidTarget = ReadOBJECTIDServer();
             unsigned short nFeatId = ReadWORD(16);
+            if (MessageReadOverflow(1) || MessageReadUnderflow(1) || pCreature == 0)
+                return 0;
 
-            if (MessageReadOverflow(1))
-                return nResult;
-
-            nResult = 0;
-            if (MessageReadUnderflow(1))
-                return nResult;
-            if (pCreature == 0)
-                return nResult;
-
-#if KOTOR1
-            // K1: no tagged-object choke point and no party-wide aggro relay
-            pCreature->AddAttackActions(oidTarget, nFeatId, 1, 0, 0, 0, 0, 1, SERVER_ANIMATION_ATTACK, 1500,
-                                        1, 0, 0, 4, 0);
-#else
+#if !KOTOR1  // K1: no tagged-object choke point and no party-wide aggro relay
             // At the "darthnihilus" choke point, while that tagged object's local boolean is set,
             // the player refuses to attack anyone else. The target object is re-fetched through
             // GetGameObject before its variable table is consulted.
@@ -1672,857 +1522,694 @@ int CSWSMessage::HandlePlayerToServerInputMessage(CSWSPlayer* pPlayer, unsigned 
             {
                 CGameObject* pTarget = g_pAppManager->m_pServerExoApp->GetGameObject(oidTarget);
                 if (pTarget != 0 && static_cast<CSWSObject*>(pTarget)->m_varTable.GetLocalBoolean(52) != 0)
-                {
-                    return nResult;
-                }
+                    return 0;
             }
+#endif
 
             pCreature->AddAttackActions(oidTarget, nFeatId, 1, 0, 0, 0, 0, 1, SERVER_ANIMATION_ATTACK, 1500,
                                         1, 0, 0, 4, 0);
 
+#if !KOTOR1
             // Relay aggro party-wide. When not in solo mode with 2+ members and the target is
             // itself a creature, every other member with no current attack target
             // (m_attemptedAttackTargetId is the invalid-object sentinel) is told to jump in.
-            if (pCreature->m_bInParty != 0)
+            if (pCreature->m_bInParty)
             {
                 CGameObject* pTarget = g_pAppManager->m_pServerExoApp->GetGameObject(oidTarget);
-                int bIsCreature = 0;
+                int bTargetCreature = 0;
                 if (pTarget != 0 && pTarget->AsSWSCreature() != 0)
-                    bIsCreature = 1;
-
+                    bTargetCreature = 1;
                 int nMembers = g_pAppManager->m_pClientExoApp->GetSWParty()->m_nCharacterCount;
-                CSWPartyTable* pPartyTable = g_pAppManager->m_pServerExoApp->GetPartyTable();
-                if (bIsCreature != 0 && pPartyTable->m_soloMode == 0)
+                if (!g_pAppManager->m_pServerExoApp->GetPartyTable()->m_soloMode && bTargetCreature)
                 {
-                    for (i = 1; i < nMembers; ++i)
+                    for (int i = 1; i < nMembers; ++i)
                     {
-                        CSWCCreature* pClient =
-                            g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(i);
-                        CSWSCreature* pPartyC = pClient->GetServerCreature();
-                        if (pPartyC->m_attemptedAttackTargetId == OBJECT_INVALID)
+                        CSWSCreature* pMember = g_pAppManager->m_pClientExoApp->GetSWParty()
+                                                    ->GetCharacter(i)->GetServerCreature();
+                        if (pMember->m_attemptedAttackTargetId == OBJECT_INVALID)
                         {
-                            pPartyC->AddAttackActions(oidTarget, 0, 0, 0, 1, 1, 1, 1, SERVER_ANIMATION_ATTACK,
+                            pMember->AddAttackActions(oidTarget, 0, 0, 0, 1, 1, 1, 1, SERVER_ANIMATION_ATTACK,
                                                       1500, 1, 0, 0, 4, 0);
-                            pPartyC->m_oidPendingAttackTarget = oidTarget;
+                            pMember->m_oidPendingAttackTarget = oidTarget;
                         }
                     }
                 }
             }
-
 #endif
             if (pCreature->m_attemptedAttackTargetId != oidTarget)
                 pCreature->m_oidPendingAttackTarget = oidTarget;
             return 1;
         }
 
-        // Open or close a door.
-        case MSG_INPUT_CHANGE_DOOR_STATE:
-        {
-            unsigned long long oidDoor = ReadOBJECTIDServer();
-            unsigned short nActionId = ReadWORD(16);
-
-            if (MessageReadOverflow(1))
-                return nResult;
-
-            nResult = 0;
-            if (MessageReadUnderflow(1))
-                return nResult;
-            if (pCreature == 0)
-                return nResult;
-
-            pCreature->ActionManager(2);
-            if (nActionId == SERVER_ANIMATION_OPEN)
-                pCreature->AddOpenDoorAction(oidDoor, 0);
-            else
-                pCreature->AddCloseDoorAction(oidDoor, 0);
-            return 1;
-        }
-
-        // Move.
-        case MSG_INPUT_PLAY_ANIMATION:
-        {
-            int nSpeed = ReadWORD(16);
-            unsigned long long oidTarget = ReadOBJECTIDServer();
-            float fOne = 1.0f;
-            Vector vPos(ReadFLOAT(1.0f, 32), ReadFLOAT(1.0f, 32),
-                        ReadFLOAT(1.0f, 32));
-            int nZero = 0;
-            int nOne = 1;
-
-            if (MessageReadOverflow(1))
-                return nResult;
-
-            nResult = 0;
-            if (MessageReadUnderflow(1))
-                return nResult;
-            if (pCreature == 0)
-                return nResult;
-
-            if (pCreature->m_bCommandable == 0)
-                return 0;
-
-            // While the "window closed / HUD suppressed" flag (activity bit 3, the idle-action bit)
-            // is set, the current action chain is dropped before queuing the move.
-            if ((pCreature->m_activityFlags & 8) != 0)
-                pCreature->ClearAllActions(1);
-
-            if (pCreature->m_objectId == oidTarget)
-            {
-                nResult = 1;
-                pCreature->AddActionToFront(AIACTION_PLAY_ANIMATION, ACTION_GROUP_NEW,
-                                            ACTION_PARAM_INT, &nSpeed, ACTION_PARAM_FLOAT, &fOne,
-                                            ACTION_PARAM_FLOAT, &nZero, ACTION_PARAM_INT, &nOne, 0,
-                                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-                return nResult;
-            }
-
-            if (!(oidTarget == OBJECT_INVALID))
-            {
-                pCreature->AddAction(AIACTION_CHANGE_FACING_OBJECT, ACTION_GROUP_NEW,
-                                     ACTION_PARAM_OBJECT, &oidTarget);
-            }
-            else
-            {
-                pCreature->AddAction(AIACTION_CHANGE_FACING_POINT, ACTION_GROUP_NEW,
-                                     ACTION_PARAM_FLOAT, &vPos.x, ACTION_PARAM_FLOAT, &vPos.y,
-                                     ACTION_PARAM_FLOAT, &vPos.z, 0);
-            }
-
-            // Re-stamp the movement rate onto the just-queued move for every group.
-            pCreature->AddAction(AIACTION_PLAY_ANIMATION, ACTION_GROUP_PREVIOUS,
-                                 ACTION_PARAM_INT, &nSpeed, ACTION_PARAM_FLOAT, &fOne,
-                                 ACTION_PARAM_FLOAT, &nZero, ACTION_PARAM_INT, &nOne, 0);
-            return 1;
-        }
-
-        // Use a feat.
         case MSG_INPUT_USE_FEAT:
         {
             unsigned short nFeat = ReadWORD(16);
             unsigned short nSubFeat = ReadWORD(16);
             unsigned long long oidTarget = ReadOBJECTIDServer();
-
-            if (MessageReadOverflow(1))
-                return nResult;
-
-            nResult = 0;
-            if (MessageReadUnderflow(1))
-                return nResult;
-            if (pCreature == 0)
-                return nResult;
-
-            if (pCreature->GetArea() == 0)
+            if (MessageReadOverflow(1) || MessageReadUnderflow(1) || pCreature == 0 ||
+                pCreature->GetArea() == 0)
                 return 0;
-            unsigned long long nScript =
-                static_cast<CSWSArea*>(pCreature->GetArea())->m_objectId;
-            pCreature->UseFeat(nFeat, nSubFeat, oidTarget, nScript);
+            pCreature->UseFeat(nFeat, nSubFeat, oidTarget,
+                               static_cast<CSWSArea*>(pCreature->GetArea())->m_objectId);
             return 1;
         }
 
-        // Use a skill.
         case MSG_INPUT_USE_SKILL:
         {
             unsigned char nSkill = ReadBYTE(8);
             unsigned char nSubSkill = ReadBYTE(8);
             unsigned long long oidTarget = ReadOBJECTIDServer();
-            Vector vPos(ReadFLOAT(1.0f, 32), ReadFLOAT(1.0f, 32),
-                        ReadFLOAT(1.0f, 32));
-
-            if (MessageReadOverflow(1))
+            Vector vTarget;
+            vTarget.x = ReadFLOAT(1.0f, 32);
+            vTarget.y = ReadFLOAT(1.0f, 32);
+            vTarget.z = ReadFLOAT(1.0f, 32);
+            if (MessageReadOverflow(1) || MessageReadUnderflow(1) || pCreature == 0)
                 return 0;
-            if (MessageReadUnderflow(1))
-                return 0;
-            if (pCreature == 0)
-                return 0;
-
-            CSWSArea* pArea = static_cast<CSWSArea*>(pCreature->GetArea());
-            pCreature->UseSkill(nSkill, nSubSkill, oidTarget, vPos,
-                                pArea->m_objectId, OBJECT_INVALID,
-                                0);
+            pCreature->UseSkill(nSkill, nSubSkill, oidTarget, vTarget,
+                                static_cast<CSWSArea*>(pCreature->GetArea())->m_objectId,
+                                OBJECT_INVALID, 0);
+        }
             return 0;
-        }
 
-        // Set the AI level and queue a guard action.
-        case MSG_INPUT_DIALOG:
-        {
-            if (pCreature == 0)
-                return 0;
-
-            unsigned long long oidGuard = ReadOBJECTIDServer();
-            unsigned long long oidInvalid = OBJECT_INVALID;
-
-            pCreature->ActionManager(8);
-            CExoString sStep("");
-            int nZero = 0;
-            int nOne = 1;
-            int nZero2 = 0;
-
-            if (pCreature->m_aiLevel == 0)
-                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->SetAILevel(pCreature, 1);
-
-            pCreature->AddAction(AIACTION_DIALOG_OBJECT, ACTION_GROUP_NEW,
-                                 ACTION_PARAM_OBJECT, &oidGuard, ACTION_PARAM_STRING, &sStep,
-                                 ACTION_PARAM_INT, &nZero, ACTION_PARAM_INT, &nOne,
-                                 ACTION_PARAM_INT, &nZero2, ACTION_PARAM_OBJECT, &oidInvalid);
-            nResult = 1;
-            break;
-        }
-
-        // Use an item.
         case MSG_INPUT_USE_ITEM:
         {
-            Vector vTarget(0.0f, 0.0f, 0.0f);
+            Vector vTarget;
             unsigned long long oidItem = ReadOBJECTIDServer();
             unsigned char nProp = ReadBYTE(8);
-            unsigned char nInvSlot = 0;
-            if (ReadBOOL())
-                nInvSlot = ReadBYTE(8);
-            unsigned long long oidTarget = CGameObjectArray::INVALIDOBJID;
-            if (ReadBOOL() == 1)
-                oidTarget = ReadOBJECTIDServer();
+            unsigned char nInvSlot = ReadBOOL() ? ReadBYTE(8) : 0;
+            unsigned long long oidTarget = ReadBOOL() == 1 ? ReadOBJECTIDServer()
+                                                           : CGameObjectArray::INVALIDOBJID;
             if (ReadBOOL() == 1)
             {
                 vTarget.x = ReadFLOAT(1.0f, 32);
                 vTarget.y = ReadFLOAT(1.0f, 32);
                 vTarget.z = ReadFLOAT(1.0f, 32);
             }
-
-            if (MessageReadOverflow(1))
-                return nResult;
-            if (MessageReadUnderflow(1))
-                return nResult;
-            if (pCreature == 0)
-                return nResult;
-
-            uint64_t oidArea = static_cast<CSWSArea*>(pCreature->GetArea())->m_objectId;
-            if (pCreature->m_bCombatState == 0)
-                pCreature->ActionManager(1);
-            if (pCreature->UseItem(oidItem, nProp, nInvSlot, oidTarget, vTarget,
-                                   oidArea, 1) == 0)
-            {
-                pCreature->SendFeedbackMessage(FEEDBACK_CANNOT_USE_ITEM, 0);
-            }
-            return nResult;
-        }
-
-        // Toggle a creature mode.
-        case MSG_INPUT_TOGGLE_MODE:
-        {
-            unsigned char nMode = ReadBYTE(8);
-
-            if (MessageReadOverflow(1))
-                return nResult;
-
-            unsigned long long oidTarget = 0;
-            if (nMode == CSWSCreature::TOGGLE_MODE_COUNTERSPELL)
-                oidTarget = ReadOBJECTIDServer();
-
-            if (MessageReadOverflow(1))
-                return nResult;
-            if (MessageReadUnderflow(1))
-                return nResult;
-            if (pCreature == 0)
-                return nResult;
-
-            if (pCreature->m_bCommandable == 0)
+            if (MessageReadOverflow(1) || MessageReadUnderflow(1))
                 return 0;
-
-            if (nMode == CSWSCreature::TOGGLE_MODE_COUNTERSPELL)
-                pCreature->AddCounterSpellActions(oidTarget);
-            pCreature->ToggleMode(nMode);
-            return 0;
-        }
-
-        // Use an object.
-        case MSG_INPUT_USE_OBJECT:
-        {
-            unsigned long long oidTarget = ReadOBJECTIDServer();
-
-            if (MessageReadOverflow(1))
-                return nResult;
-            if (MessageReadUnderflow(1))
-                return nResult;
-            if (pCreature == 0)
-                return nResult;
-
-            pCreature->ActionManager(2);
-            pCreature->AddUseObjectAction(oidTarget);
-            return 1;
-        }
-
-        // Unlock.
-        case MSG_INPUT_UNLOCK_OBJECT:
-        {
-            unsigned long long oidTarget = ReadOBJECTIDServer();
-            unsigned long long oidLocker = ReadOBJECTIDServer();
-
-            if (MessageReadOverflow(1))
-                return nResult;
-            if (MessageReadUnderflow(1))
-                return nResult;
-            if (pCreature == 0)
-                return nResult;
-            if (pCreature->m_bCommandable == 0)
-                return 0;
-
-            pCreature->ActionManager(2);
-
-            CGameObject* pObj;
-            if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(oidTarget,
-                                                                                &pObj) ==
-                CGameObjectArray::SUCCESS)
+            if (pCreature != 0)
             {
-                if (pObj->AsSWSDoor() != 0 && pObj->AsSWSDoor()->m_bLocked != 0)
-                    pCreature->AddUnlockObjectAction(oidTarget, oidLocker, 0);
-                if (pObj->AsSWSPlaceable() != 0 && pObj->AsSWSPlaceable()->m_bLocked != 0)
-#if KOTOR1  // K1 unlocks a placeable with no item
-                    pCreature->AddUnlockObjectAction(oidTarget, OBJECT_INVALID, 0);
-#else
-                    pCreature->AddUnlockObjectAction(oidTarget, oidLocker, 0);
-#endif
-            }
-            return 1;
-        }
-
-        // Rest.
-        case MSG_INPUT_REST:
-        {
-            if (pCreature == 0 || pCreature->m_bCommandable == 0)
-            {
-                pCreature->SendFeedbackMessage(FEEDBACK_REST_NOT_COMMANDABLE, 0);
-            }
-            else if (pCreature->GetActivity(CSWSCreature::ACTIVITY_RESTING) == 0)
-            {
-                pCreature->Rest(0);
-            }
-            return nResult;
-        }
-
-        // Lock.
-        case MSG_INPUT_LOCK_OBJECT:
-        {
-            unsigned long long oidTarget = ReadOBJECTIDServer();
-
-            if (MessageReadOverflow(1))
-                return nResult;
-
-            nResult = 0;
-            if (MessageReadUnderflow(1))
-                return nResult;
-            if (pCreature == 0)
-                return nResult;
-
-            pCreature->ActionManager(2);
-
-            CGameObject* pObj;
-            if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(oidTarget,
-                                                                                &pObj) ==
-                CGameObjectArray::SUCCESS)
-            {
-                if (pObj->AsSWSDoor() != 0 && pObj->AsSWSDoor()->m_bLocked == 0)
-                    pCreature->AddLockObjectAction(oidTarget);
-                if (pObj->AsSWSPlaceable() != 0 && pObj->AsSWSPlaceable()->m_bLocked == 0)
-                    pCreature->AddLockObjectAction(oidTarget);
-            }
-            return 1;
-        }
-
-        // Drain a legacy 4-byte acknowledge block.
-        case MSG_INPUT_SPELL_MEMORIZE:
-        {
-            ReadBYTE(8);
-            ReadDWORD(32);
-            ReadBYTE(8);
-            ReadBYTE(8);
-            ReadBYTE(8);
-            if (MessageReadOverflow(1))
-                return nResult;
-            MessageReadUnderflow(1);
-            return 0;
-        }
-
-        // Drain a legacy 3-byte acknowledge block.
-        case MSG_INPUT_SPELL_UNMEMORIZE:
-        {
-            ReadBYTE(8);
-            ReadBYTE(8);
-            ReadBYTE(8);
-            if (MessageReadOverflow(1))
-                return nResult;
-            MessageReadUnderflow(1);
-            return nResult;
-        }
-
-        // Cast a spell or force power.
-        case MSG_INPUT_CAST_SPELL:
-        {
-            unsigned int nSpellId = ReadDWORD(32);
-            unsigned char nClassIndex = ReadBYTE(8);
-            unsigned char nDomainLevel = ReadBYTE(8);
-            unsigned char nMetaMagic = ReadBYTE(8);
-            unsigned char nFlags = ReadBYTE(8);
-
-            unsigned long long oidTarget = OBJECT_INVALID;
-            Vector vTarget(0.0f, 0.0f, 0.0f);
-            int bHasLocation = 0;
-            if ((nFlags & 1) != 0)
-                oidTarget = ReadOBJECTIDServer();
-            if ((nFlags & 2) != 0)
-            {
-                vTarget.x = ReadFLOAT(1.0f, 32);
-                vTarget.y = ReadFLOAT(1.0f, 32);
-                vTarget.z = ReadFLOAT(1.0f, 32);
-                bHasLocation = 1;
-            }
-
-            if (MessageReadOverflow(1))
-                return nResult;
-            if (MessageReadUnderflow(1))
-                return nResult;
-            if (pStats == 0 || pCreature == 0)
-                return nResult;
-
-            g_pRules->GetSpell(nSpellId);
-            if ((nFlags & 4) == 0 &&
-                pStats->GetSpellUsesLeft(nSpellId, nClassIndex, nDomainLevel, nMetaMagic) != 0)
-            {
-                if (pCreature->m_bCombatState != 1)
+                unsigned long long oidArea = static_cast<CSWSArea*>(pCreature->GetArea())->m_objectId;
+                if (!pCreature->m_bCombatState)
                     pCreature->ActionManager(1);
-                pCreature->AddCastSpellActions(nSpellId, nClassIndex, nDomainLevel, nMetaMagic,
-                                               (nFlags >> 2) & 1, vTarget, oidTarget, 1,
-                                               bHasLocation, 1, 0, 0, 0, -1, 0xff, 0);
-
-#if !KOTOR1
-                if (pCreature->m_bInParty != 0)
-                {
-                    CSWPartyTable* pPartyTable =
-                        g_pAppManager->m_pServerExoApp->GetPartyTable();
-                    if (pPartyTable != 0 && (pPartyTable->m_forfeitConditions & FORFEIT_NO_FORCE_POWERS) != 0)
-                    {
-                        pPartyTable->m_forfeitViolations = FORFEIT_NO_FORCE_POWERS;
-                        CSWSArea* pArea = static_cast<CSWSArea*>(pCreature->GetArea());
-                        if (pArea != 0)
-                        {
-                            CScriptEvent* pEvent = new CScriptEvent;
-                            pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_USER_DEFINED_EVENT;
-                            pEvent->SetInteger(0, USER_EVENT_FORFEIT_VIOLATED);
-                            g_pAppManager->m_pServerExoApp->GetServerAIMaster()
-                                ->AddEventDeltaTime(0, 0, pArea->m_objectId,
-                                                    pArea->m_objectId,
-                                                    CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
-                        }
-                    }
-                }
-#endif
-            }
-            return nResult;
-        }
-
-        // Cancel an action.
-        case MSG_INPUT_CANCEL_ACTION:
-        {
-            unsigned short nActionId = ReadWORD(16);
-            unsigned short nGroupId = ReadWORD(16);
-
-            nResult = 0;
-            if (MessageReadOverflow(1) == 0 && pCreature != 0)
-            {
-                pCreature->CancelAction(nActionId, nGroupId);
-                return 0;
+                if (!pCreature->UseItem(oidItem, nProp, nInvSlot, oidTarget, vTarget, oidArea, 1))
+                    pCreature->SendFeedbackMessage(FEEDBACK_CANNOT_USE_ITEM, 0);
             }
             break;
         }
 
-        // Debug info.
-        case MSG_INPUT_GET_OBJECT_DEBUG_INFO:
-        {
-            unsigned long long oidTarget = ReadOBJECTIDServer();
-
-            if (MessageReadOverflow(1))
-                return nResult;
-
-            nResult = 0;
-            CGameObject* pObj = g_pAppManager->m_pServerExoApp->GetGameObject(oidTarget);
-            if (pObj != 0)
-            {
-                switch (pObj->m_objectType)
-                {
-                    case GAME_OBJECT_TYPE_AREA:
-                        SendServerToPlayerDebugInfo_Area(pPlayer, oidTarget);
-                        break;
-                    case GAME_OBJECT_TYPE_CREATURE:
-                        SendServerToPlayerDebugInfo_Creature(pPlayer, oidTarget);
-                        break;
-                    case GAME_OBJECT_TYPE_ITEM:
-                        SendServerToPlayerDebugInfo_Item(pPlayer, oidTarget);
-                        break;
-                    case GAME_OBJECT_TYPE_PLACEABLE:
-                        SendServerToPlayerDebugInfo_Placeable(pPlayer, oidTarget);
-                        break;
-                }
-            }
-            break;
-        }
-
-        // Give or merge an item.
-        case MSG_INPUT_MERGE_ITEM:
-        {
-            unsigned long long oidItem1 = ReadOBJECTIDServer();
-            unsigned long long oidItem2 = ReadOBJECTIDServer();
-
-            if (MessageReadOverflow(1))
-                return nResult;
-            if (pCreature == 0)
-                return nResult;
-            if (pCreature->m_bCommandable == 0)
-                return nResult;
-
-            CSWSItem* pItem1 = g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(oidItem1);
-            CSWSItem* pItem2 =
-                g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(oidItem2);
-            if (pItem1 == 0 || pItem2 == 0)
-                return nResult;
-
-            // This is the "picking an item out of a container" flow. oidItem2 is the stack
-            // already in our inventory that oidItem1 is trying to merge into / split from, and
-            // the possessor-id plumbing below decides where the merged stack should live.
-            int bCanMerge = 0;
-            CSWSItem* pPossessorItem = 0;
-            if (pItem2->m_possessorId == pCreature->m_objectId)
-            {
-                bCanMerge = 1;
-            }
-            else
-            {
-                bCanMerge = (pItem1->m_possessorId == pItem2->m_possessorId) &&
-                            (pCreature->m_objectId == pItem1->m_possessorId);
-                pPossessorItem = g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(
-                    pItem2->m_possessorId);
-                if (pPossessorItem != 0 &&
-                    pPossessorItem->m_possessorId == pCreature->m_objectId)
-                {
-                    bCanMerge = 1;
-                }
-            }
-
-            unsigned long long uPlayerObj = pPlayer->m_pContainerGUI->m_objectId;
-            if (uPlayerObj == pItem2->m_possessorId &&
-                pItem1->m_possessorId == pCreature->m_objectId)
-            {
-                if (pPossessorItem == 0)
-                {
-                    CSWSPlaceable* pPlaceable =
-                        g_pAppManager->m_pServerExoApp->GetPlaceableByGameObjectID(uPlayerObj);
-                    if (pPlaceable != 0)
-                    {
-                        pPlaceable->RemoveItem(pItem2);
-                        CItemRepository* pRepo = pCreature->GetItemRepository(1);
-                        if (pRepo->AddItem(&pItem2, 0, 0, 1) != 0)
-                        {
-                            pItem2->SetPossessor(pCreature->m_objectId, 1, 0,
-                                                 OBJECT_INVALID);
-                            pCreature->MergeItem(pItem1, pItem2);
-                            pItem1->SetPossessor(pCreature->m_objectId, 1, 0,
-                                                 OBJECT_INVALID);
-                            return nResult;
-                        }
-                        pPlaceable->m_pItemRepository->AddItem(&pItem2, 0, 0, 1);
-                    }
-                    if (bCanMerge == 0)
-                        return nResult;
-                }
-                else if (pPossessorItem->m_objectId == uPlayerObj && bCanMerge == 0)
-                {
-                    return nResult;
-                }
-            }
-            else if (bCanMerge == 0)
-            {
-                return nResult;
-            }
-
-            pCreature->MergeItem(pItem1, pItem2);
-            pItem1->SetPossessor(pCreature->m_objectId, 1, 0, OBJECT_INVALID);
-            return nResult;
-        }
-
-        // Split an item.
-        case MSG_INPUT_SPLIT_ITEM:
-        {
-            unsigned long long oidItem = ReadOBJECTIDServer();
-            unsigned short nCount = ReadWORD(16);
-
-            nResult = 0;
-            if (MessageReadOverflow(1) == 0 && pCreature != 0)
-            {
-                if (pCreature->m_bCommandable != 0)
-                {
-                    CSWSItem* pItem = g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(
-                        oidItem);
-                    if (pItem != 0)
-                        pCreature->SplitItem(pItem, nCount);
-                }
-                return 0;
-            }
-            break;
-        }
-
-        // Toggle pause.
-        case MSG_INPUT_TOGGLE_PAUSE:
-        {
-            if (pCreature != 0 && pCreature->m_inTransit == 0 && pCreature->GetArea() != 0 &&
-                g_pAppManager->m_pServerExoApp->GetServerInfo()->m_bPauseAndPlay != 0)
-            {
-                g_pAppManager->m_pServerExoApp->TogglePauseState(2);
-            }
-            return nResult;
-        }
-
-        // Set the pause state.
-        case MSG_INPUT_SET_PAUSE_REQUEST:
-        {
-            int bPause = ReadBOOL();
-
-            if (MessageReadOverflow(1))
-                return nResult;
-            if (MessageReadUnderflow(1))
-                return nResult;
-            if (pCreature == 0 || pCreature->m_inTransit == 0)
-                g_pAppManager->m_pServerExoApp->SetPauseState(2, bPause);
-            return nResult;
-        }
-
-        // Input mode marker.
-        case MSG_INPUT_ALWAYS_RUN:
-        {
-            ReadBOOL();
-            if (MessageReadOverflow(1))
-                return nResult;
-            pPlayer->m_bInputModeReceived = 1;
-            return 0;
-        }
-
-        // Orient.
-        case MSG_INPUT_TURN_ON_SPOT:
-        {
-            Vector vDir(ReadFLOAT(1.0f, 32), ReadFLOAT(1.0f, 32), 0.0f);
-            vDir.Normalize();
-
-            if (MessageReadOverflow(1))
-                return nResult;
-
-            CSWSObject* pObj = pPlayer->GetGameObject();
-            if (pObj == 0)
-                return nResult;
-
-#if KOTOR1  // K1: the dying tests are GetDeadTemp() / GetIsPCDying()
-            int bDying = 0;
-            if (pObj->AsSWSCreature() != 0)
-                bDying = pObj->AsSWSCreature()->GetDeadTemp();
-            if (pObj->m_bCommandable != 0 && pObj->GetIsPCDying() != 1 && pObj->GetDead() != 1 &&
-                bDying != 1 && (pCreature == 0 || pCreature->m_inTransit == 0))
-#else
-            if (pObj->AsSWSCreature() != 0)
-            {
-                CSWSCreature* pC = pObj->AsSWSCreature();
-                nResult = pC->GetDeadTemp();
-            }
-
-            if (pObj->m_bCommandable != 0 && pObj->GetDead() != 1 && nResult == 0 &&
-                (pCreature == 0 || pCreature->m_inTransit == 0))
-#endif
-            {
-                pObj->SetOrientation(vDir);
-            }
-            return 0;
-        }
-
-        // Drive control.
-        case MSG_INPUT_DRIVE_CONTROL:
-            return HandlePlayerToServerInputDriveControl(pPlayer);
-
-        // Remove a disguise effect.
-        case MSG_INPUT_CANCEL_DISGUISE:
-        {
-            unsigned long long oidTarget = ReadOBJECTIDServer();
-
-            if (MessageReadOverflow(1))
-                return nResult;
-
-            nResult = 0;
-            CSWSCreature* pTarget =
-                g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidTarget);
-            if (pTarget == 0)
-                return nResult;
-            if (pTarget->m_inTransit != 0)
-                return nResult;
-
-
-            for (i = 0; i < pTarget->m_effects.m_count; ++i)
-            {
-                CGameEffect* pEffect = pTarget->m_effects.m_pArray[i];
-                if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_DISGUISE)
-                {
-                    pTarget->RemoveEffectById(pEffect->m_effectId);
-                    return 0;
-                }
-            }
-            return nResult;
-        }
-
-        // Export the reply.
-        case MSG_INPUT_EXPORT_REQUEST:
-        {
-            g_pAppManager->m_pServerExoApp->GetSWSMessage()
-                ->SendServerToPlayerModule_ExportReply(pPlayer);
-            return nResult;
-        }
-
-        // Abort drive control.
-        case MSG_INPUT_ABORT_DRIVE_CONTROL:
-        {
-            return HandlePlayerToServerInputAbortDriveControl(pPlayer);
-        }
-
-        // Clear all actions.
-        case MSG_INPUT_CANCEL_GUI_TIMING_EVENT:
-            return HandlePlayerToServerInputCancelGuiTimingEvent(pPlayer);
-
-        // Use a talent.
-        case MSG_INPUT_CAST_SPELL_LIKE_ABILITY:
-        {
-            Vector vTarget(0.0f, 0.0f, 0.0f);
-            unsigned int nSpellId = ReadDWORD(32);
-            unsigned char nByte = ReadBYTE(8);
-            unsigned char nFlags = ReadBYTE(8);
-
-            unsigned long long oidTarget = OBJECT_INVALID;
-            if ((nFlags & 1) != 0)
-                oidTarget = ReadOBJECTIDServer();
-            if ((nFlags & 2) != 0)
-            {
-                vTarget.x = ReadFLOAT(1.0f, 32);
-                vTarget.y = ReadFLOAT(1.0f, 32);
-                vTarget.z = ReadFLOAT(1.0f, 32);
-            }
-
-            if (MessageReadOverflow(1))
-                return nResult;
-            if (MessageReadUnderflow(1))
-                return nResult;
-            if (pStats == 0 || pCreature == 0)
-                return nResult;
-
-            g_pRules->GetSpell(nSpellId);
-            pCreature->ActionManager(1);
-            if (oidTarget == CGameObjectArray::INVALIDOBJID)
-            {
-                pCreature->AddUseTalentAtLocationActions(0, nSpellId, vTarget, 0xfe,
-                                                         CGameObjectArray::INVALIDOBJID, -1,
-                                                         nByte, 0);
-            }
-            else
-            {
-                pCreature->AddUseTalentOnObjectActions(0, nSpellId, oidTarget, 0xfe,
-                                                       CGameObjectArray::INVALIDOBJID, -1,
-                                                       nByte, 0);
-            }
-            return nResult;
-        }
-
-        // Give items.
         case MSG_INPUT_GIVE_ITEM:
         {
             unsigned long long oidCreature = ReadOBJECTIDServer();
             unsigned long long oidItem = ReadOBJECTIDServer();
             unsigned long long oidPlaceable = ReadOBJECTIDServer();
             int nAmount = ReadINT(32);
-
-            if (MessageReadOverflow(1))
-                return nResult;
-            if (MessageReadUnderflow(1))
-                return nResult;
-
-            nResult = 0;
-            CSWSCreature* pTarget =
-                g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidCreature);
-            CSWSItem* pItem = g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(oidItem);
-            CSWSPlaceable* pPlaceable =
-                g_pAppManager->m_pServerExoApp->GetPlaceableByGameObjectID(oidPlaceable);
-            if (pTarget == 0 || pItem == 0 || pPlaceable == 0)
-                return nResult;
-
-            pTarget->AddGiveItemActions(oidItem, oidPlaceable, nAmount, 0);
-            return nResult;
+            if (!MessageReadOverflow(1) && !MessageReadUnderflow(1))
+            {
+                CSWSCreature* pGiver =
+                    g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidCreature);
+                CSWSItem* pItem = g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(oidItem);
+                CSWSPlaceable* pPlaceable =
+                    g_pAppManager->m_pServerExoApp->GetPlaceableByGameObjectID(oidPlaceable);
+                if (pGiver != 0 && pItem != 0 && pPlaceable != 0)
+                    pGiver->AddGiveItemActions(oidItem, oidPlaceable, nAmount, 0);
+            }
+            return 0;
         }
 
-#if !KOTOR1  // K1 has no door-saber / switch-weapons / stance input messages
-        // Door saber.
-        case MSG_INPUT_DOOR_SABER:
+        case MSG_INPUT_TOGGLE_MODE:
+        {
+            unsigned char nMode = ReadBYTE(8);
+            if (!MessageReadOverflow(1))
+            {
+                unsigned long long oidTarget K2_UNSET;
+                if (nMode == CSWSCreature::TOGGLE_MODE_COUNTERSPELL)
+                    oidTarget = ReadOBJECTIDServer();
+                if (!MessageReadOverflow(1) && !MessageReadUnderflow(1) && pCreature != 0 &&
+                    pCreature->m_bCommandable)
+                {
+                    if (nMode == CSWSCreature::TOGGLE_MODE_COUNTERSPELL)
+                        pCreature->AddCounterSpellActions(oidTarget);
+                    pCreature->ToggleMode(nMode);
+                }
+            }
+            return 0;
+        }
+
+        case MSG_INPUT_EXAMINE:
         {
             unsigned long long oidTarget = ReadOBJECTIDServer();
-
-            if (MessageReadOverflow(1))
-                return nResult;
-            if (MessageReadUnderflow(1))
-                return nResult;
-            if (pCreature == 0)
-                return nResult;
-            if (pCreature->m_bCommandable == 0)
+            if (MessageReadOverflow(1) || MessageReadUnderflow(1) || pCreature == 0)
                 return 0;
-
-            pCreature->ActionManager(2);
-
-            CGameObject* pObj = 0;
-            if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(oidTarget,
-                                                                                &pObj) ==
+            CGameObject* pTarget;
+            if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(oidTarget, &pTarget) ==
                 CGameObjectArray::SUCCESS)
             {
-                CSWSDoor* pDoor = pObj->AsSWSDoor();
-                if (pDoor == 0)
-                    return 0;
-                if (pDoor->m_bLocked != 0)
-                    pCreature->AddDoorSaberAction(oidTarget);
+                switch (pTarget->m_objectType)
+                {
+                    case GAME_OBJECT_TYPE_CREATURE:
+                        return SendServerToPlayerExamineGui_CreatureData(pPlayer, oidTarget);
+                    case GAME_OBJECT_TYPE_ITEM:
+                        pCreature->UseLoreOnItem(oidTarget);
+                        return SendServerToPlayerExamineGui_ItemData(pPlayer, oidTarget);
+                    case GAME_OBJECT_TYPE_PLACEABLE:
+                        return SendServerToPlayerExamineGui_PlaceableData(pPlayer, oidTarget);
+                    case GAME_OBJECT_TYPE_TRIGGER:
+                    {
+                        unsigned long long oidArea =
+                            static_cast<CSWSArea*>(pCreature->GetArea())->m_objectId;
+                        pCreature->UseSkill(SKILL_DEMOLITIONS, SUBSKILL_EXAMINETRAP, oidTarget, Vector(),
+                                            oidArea,
+                                            OBJECT_INVALID, 0);
+                        return 1;
+                    }
+                    case GAME_OBJECT_TYPE_DOOR:
+                        return SendServerToPlayerExamineGui_DoorData(pPlayer, oidTarget);
+                    default:
+                    {
+                        CExoString sMsg("Feature not implemented: Examine unhandled for this object type.");
+                        SendServerToPlayerChatMessage(5, OBJECT_INVALID, sMsg, pPlayer->m_nPlayerId, "");
+                        break;
+                    }
+                }
             }
             return 1;
         }
 
-        // Switch weapons.
+        case MSG_INPUT_USE_OBJECT:
+        {
+            unsigned long long oidTarget = ReadOBJECTIDServer();
+            if (MessageReadOverflow(1) || MessageReadUnderflow(1) || pCreature == 0)
+                return 0;
+            if (pCreature != 0)
+            {
+                pCreature->ActionManager(2);
+                pCreature->AddUseObjectAction(oidTarget);
+                return 1;
+            }
+            return 0;
+        }
+
+        case MSG_INPUT_CHANGE_DOOR_STATE:
+        {
+            unsigned long long oidDoor = ReadOBJECTIDServer();
+            unsigned short nActionId = ReadWORD(16);
+            if (MessageReadOverflow(1) || MessageReadUnderflow(1) || pCreature == 0)
+                return 0;
+            if (pCreature != 0)
+            {
+                pCreature->ActionManager(2);
+                if (nActionId == SERVER_ANIMATION_OPEN)
+                    pCreature->AddOpenDoorAction(oidDoor, 0);
+                else
+                    pCreature->AddCloseDoorAction(oidDoor, 0);
+                return 1;
+            }
+            return 0;
+        }
+
+        case MSG_INPUT_UNLOCK_OBJECT:
+        {
+            unsigned long long oidTarget = ReadOBJECTIDServer();
+            unsigned long long oidKey = ReadOBJECTIDServer();
+            if (MessageReadOverflow(1) || MessageReadUnderflow(1) || pCreature == 0 ||
+                !pCreature->m_bCommandable)
+                return 0;
+            pCreature->ActionManager(2);
+            CGameObject* pTarget;
+            if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(oidTarget, &pTarget) ==
+                CGameObjectArray::SUCCESS)
+            {
+                if (pTarget->AsSWSDoor() != 0 && pTarget->AsSWSDoor()->m_bLocked)
+                    pCreature->AddUnlockObjectAction(oidTarget, oidKey, 0);
+                if (pTarget->AsSWSPlaceable() != 0 && pTarget->AsSWSPlaceable()->m_bLocked)
+#if KOTOR1  // K1 unlocks a placeable with no item
+                    pCreature->AddUnlockObjectAction(oidTarget, OBJECT_INVALID, 0);
+#else
+                    pCreature->AddUnlockObjectAction(oidTarget, oidKey, 0);
+#endif
+            }
+            return 1;
+        }
+
+        case MSG_INPUT_LOCK_OBJECT:
+        {
+            unsigned long long oidTarget = ReadOBJECTIDServer();
+            if (MessageReadOverflow(1) || MessageReadUnderflow(1) || pCreature == 0)
+                return 0;
+            pCreature->ActionManager(2);
+            CGameObject* pTarget;
+            if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(oidTarget, &pTarget) ==
+                CGameObjectArray::SUCCESS)
+            {
+                if (pTarget->AsSWSDoor() != 0 && !pTarget->AsSWSDoor()->m_bLocked)
+                    pCreature->AddLockObjectAction(oidTarget);
+                if (pTarget->AsSWSPlaceable() != 0 && !pTarget->AsSWSPlaceable()->m_bLocked)
+                    pCreature->AddLockObjectAction(oidTarget);
+            }
+            return 1;
+        }
+
+        case MSG_INPUT_PLAY_ANIMATION:
+        {
+            unsigned short nAnimationId = ReadWORD(16);
+            unsigned long long oidTarget = ReadOBJECTIDServer();
+            float fX = ReadFLOAT(1.0f, 32);
+            float fY = ReadFLOAT(1.0f, 32);
+            float fZ = ReadFLOAT(1.0f, 32);
+            int nAnimation;
+            int bLooping;
+            float fSpeed = 1.0f;
+            float fDuration = 0.0f;
+            nAnimation = nAnimationId;
+            bLooping = 1;
+            if (MessageReadOverflow(1) || MessageReadUnderflow(1) || pCreature == 0 ||
+                !pCreature->m_bCommandable)
+                return 0;
+
+            // While the "window closed / HUD suppressed" flag (activity bit 3, the idle-action bit)
+            // is set, the current action chain is dropped before queuing the move.
+            if (pCreature->m_activityFlags & 8)
+                pCreature->ClearAllActions(1);
+            if (pCreature->m_objectId == oidTarget)
+            {
+                pCreature->AddActionToFront(AIACTION_PLAY_ANIMATION, ACTION_GROUP_NEW,
+                                            ACTION_PARAM_INT, &nAnimation, ACTION_PARAM_FLOAT, &fSpeed,
+                                            ACTION_PARAM_FLOAT, &fDuration, ACTION_PARAM_INT, &bLooping, 0,
+                                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            }
+            else
+            {
+                if (oidTarget != OBJECT_INVALID)
+                    pCreature->AddAction(AIACTION_CHANGE_FACING_OBJECT, ACTION_GROUP_NEW,
+                                         ACTION_PARAM_OBJECT, &oidTarget);
+                else
+                    pCreature->AddAction(AIACTION_CHANGE_FACING_POINT, ACTION_GROUP_NEW,
+                                         ACTION_PARAM_FLOAT, &fX, ACTION_PARAM_FLOAT, &fY,
+                                         ACTION_PARAM_FLOAT, &fZ);
+                pCreature->AddAction(AIACTION_PLAY_ANIMATION, ACTION_GROUP_PREVIOUS,
+                                     ACTION_PARAM_INT, &nAnimation, ACTION_PARAM_FLOAT, &fSpeed,
+                                     ACTION_PARAM_FLOAT, &fDuration, ACTION_PARAM_INT, &bLooping);
+            }
+            return 1;
+        }
+
+        case MSG_INPUT_DIALOG:
+        {
+            if (pCreature == 0)
+                return 0;
+            int bPrivateConversation;
+            int bPrivate;
+            int bPlayHello;
+            unsigned long long oidTarget = ReadOBJECTIDServer();
+            unsigned long long oidOther = OBJECT_INVALID;
+            pCreature->ActionManager(8);
+            CExoString sDialog("");
+            bPrivateConversation = 0;
+            bPrivate = 1;
+            bPlayHello = 0;
+            if (!pCreature->m_aiLevel)
+                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->SetAILevel(pObject, 1);
+            pObject->AddAction(AIACTION_DIALOG_OBJECT, ACTION_GROUP_NEW,
+                               ACTION_PARAM_OBJECT, &oidTarget, ACTION_PARAM_STRING, &sDialog,
+                               ACTION_PARAM_INT, &bPrivateConversation, ACTION_PARAM_INT, &bPrivate,
+                               ACTION_PARAM_INT, &bPlayHello, ACTION_PARAM_OBJECT, &oidOther);
+            return 1;
+        }
+
+        case MSG_INPUT_REST:
+            if (pCreature != 0 && pCreature->m_bCommandable)
+            {
+                if (!pCreature->GetActivity(CSWSCreature::ACTIVITY_RESTING))
+                    pCreature->Rest(0);
+            }
+            else
+                pCreature->SendFeedbackMessage(FEEDBACK_REST_NOT_COMMANDABLE, 0);
+            return 0;
+
+        // Drain the legacy spell-memorize blocks.
+        case MSG_INPUT_SPELL_MEMORIZE:
+        {
+            unsigned char nMulticlass = ReadBYTE(8);
+            unsigned int nSpell = ReadDWORD(32);
+            unsigned char nDomain = ReadBYTE(8);
+            unsigned char nMetaMagic = ReadBYTE(8);
+            unsigned char nReady = ReadBYTE(8);
+            static_cast<void>(nMulticlass);
+            static_cast<void>(nSpell);
+            static_cast<void>(nDomain);
+            static_cast<void>(nMetaMagic);
+            static_cast<void>(nReady);
+            if (MessageReadOverflow(1) || MessageReadUnderflow(1))
+                return 0;
+        }
+            return 0;
+
+        case MSG_INPUT_SPELL_UNMEMORIZE:
+        {
+            unsigned char nMulticlass = ReadBYTE(8);
+            unsigned char nLevel = ReadBYTE(8);
+            unsigned char nSlot = ReadBYTE(8);
+            static_cast<void>(nMulticlass);
+            static_cast<void>(nLevel);
+            static_cast<void>(nSlot);
+            if (MessageReadOverflow(1) || MessageReadUnderflow(1))
+                return 0;
+        }
+            return 0;
+
+        case MSG_INPUT_CAST_SPELL:
+        {
+            int bTargetLocation = 0;
+            Vector vTarget;
+            unsigned long long oidTarget = OBJECT_INVALID;
+            unsigned int nSpellId = ReadDWORD(32);
+            unsigned char nClassIndex = ReadBYTE(8);
+            unsigned char nDomainLevel = ReadBYTE(8);
+            unsigned char nMetaMagic = ReadBYTE(8);
+            unsigned char nFlags = ReadBYTE(8);
+            if (nFlags & 1)
+                oidTarget = ReadOBJECTIDServer();
+            if (nFlags & 2)
+            {
+                vTarget.x = ReadFLOAT(1.0f, 32);
+                vTarget.y = ReadFLOAT(1.0f, 32);
+                vTarget.z = ReadFLOAT(1.0f, 32);
+                bTargetLocation = 1;
+            }
+            int bItemSpell = (nFlags & 4) != 0;
+            if (MessageReadOverflow(1) || MessageReadUnderflow(1))
+                return 0;
+            if (pCreature != 0 && pStats != 0)
+            {
+                g_pRules->GetSpell(nSpellId);
+                if (!bItemSpell &&
+                    pStats->GetSpellUsesLeft(nSpellId, nClassIndex, nDomainLevel, nMetaMagic) > 0)
+                {
+                    if (pCreature->m_bCombatState != 1)
+                        pCreature->ActionManager(1);
+                    pCreature->AddCastSpellActions(nSpellId, nClassIndex, nDomainLevel, nMetaMagic,
+                                                   bItemSpell, vTarget, oidTarget, 1, bTargetLocation, 1,
+                                                   0, 0, 0, -1, 0xff, 0);
+#if !KOTOR1
+                    if (pCreature->m_bInParty)
+                    {
+                        CSWPartyTable* pPartyTable = g_pAppManager->m_pServerExoApp->GetPartyTable();
+                        if (pPartyTable != 0 &&
+                            (pPartyTable->m_forfeitConditions & FORFEIT_NO_FORCE_POWERS))
+                        {
+                            pPartyTable->m_forfeitViolations = FORFEIT_NO_FORCE_POWERS;
+                            CSWSArea* pArea = static_cast<CSWSArea*>(pCreature->GetArea());
+                            if (pArea != 0)
+                            {
+                                CScriptEvent* pEvent = new CScriptEvent;
+                                pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_USER_DEFINED_EVENT;
+                                pEvent->SetInteger(0, USER_EVENT_FORFEIT_VIOLATED);
+                                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                                    0, 0, pArea->m_objectId, pArea->m_objectId,
+                                    CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+                            }
+                        }
+                    }
+#endif
+                }
+            }
+            return 0;
+        }
+
+        case MSG_INPUT_CANCEL_GUI_TIMING_EVENT:
+            return HandlePlayerToServerInputCancelGuiTimingEvent(pPlayer);
+
+        case MSG_INPUT_CAST_SPELL_LIKE_ABILITY:
+        {
+            Vector vTarget;
+            unsigned long long oidTarget = OBJECT_INVALID;
+            unsigned int nSpellId = ReadDWORD(32);
+            unsigned char nLevel = ReadBYTE(8);
+            unsigned char nFlags = ReadBYTE(8);
+            if (nFlags & 1)
+                oidTarget = ReadOBJECTIDServer();
+            if (nFlags & 2)
+            {
+                vTarget.x = ReadFLOAT(1.0f, 32);
+                vTarget.y = ReadFLOAT(1.0f, 32);
+                vTarget.z = ReadFLOAT(1.0f, 32);
+            }
+            if (MessageReadOverflow(1) || MessageReadUnderflow(1))
+                return 0;
+            if (pCreature != 0 && pStats != 0)
+            {
+                g_pRules->GetSpell(nSpellId);
+                pCreature->ActionManager(1);
+                if (oidTarget != CGameObjectArray::INVALIDOBJID)
+                    pCreature->AddUseTalentOnObjectActions(0, nSpellId, oidTarget, 0xfe,
+                                                           CGameObjectArray::INVALIDOBJID, -1, nLevel, 0);
+                else
+                    pCreature->AddUseTalentAtLocationActions(0, nSpellId, vTarget, 0xfe,
+                                                             CGameObjectArray::INVALIDOBJID, -1, nLevel, 0);
+            }
+            return 0;
+        }
+
+        case MSG_INPUT_CANCEL_ACTION:
+        {
+            unsigned short nGroupId = ReadWORD(16);
+            unsigned short nActionId = ReadWORD(16);
+            if (!MessageReadOverflow(1))
+            {
+                if (pCreature != 0)
+                    pCreature->CancelAction(nGroupId, nActionId);
+            }
+            return 0;
+        }
+
+        case MSG_INPUT_GET_OBJECT_DEBUG_INFO:
+        {
+            unsigned long long oidTarget = ReadOBJECTIDServer();
+            if (!MessageReadOverflow(1))
+            {
+                CGameObject* pTarget = g_pAppManager->m_pServerExoApp->GetGameObject(oidTarget);
+                if (pTarget != 0)
+                {
+                    switch (pTarget->m_objectType)
+                    {
+                        case GAME_OBJECT_TYPE_CREATURE:
+                            SendServerToPlayerDebugInfo_Creature(pPlayer, oidTarget);
+                            break;
+                        case GAME_OBJECT_TYPE_ITEM:
+                            SendServerToPlayerDebugInfo_Item(pPlayer, oidTarget);
+                            break;
+                        case GAME_OBJECT_TYPE_PLACEABLE:
+                            SendServerToPlayerDebugInfo_Placeable(pPlayer, oidTarget);
+                            break;
+                        case GAME_OBJECT_TYPE_AREA:
+                            SendServerToPlayerDebugInfo_Area(pPlayer, oidTarget);
+                            break;
+                        default:
+                            return 0;
+                    }
+                }
+            }
+            return 0;
+        }
+
+        // Merge one stack into another, possibly out of an open container.
+        case MSG_INPUT_MERGE_ITEM:
+        {
+            int bCanMerge = 0;
+            CSWSItem* pContainerItem = 0;
+            CSWSItem* pMergeItem;
+            unsigned long long oidItem = ReadOBJECTIDServer();
+            unsigned long long oidMergeItem = ReadOBJECTIDServer();
+            if (MessageReadOverflow(1))
+                return 0;
+            if (pCreature == 0 || !pCreature->m_bCommandable)
+                break;
+            CSWSItem* pItem = g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(oidItem);
+            pMergeItem = g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(oidMergeItem);
+            if (pItem == 0 || pMergeItem == 0)
+                return 0;
+            if (pItem->m_possessorId == pMergeItem->m_possessorId &&
+                pCreature->m_objectId == pMergeItem->m_possessorId)
+                bCanMerge = 1;
+            if (pMergeItem->m_possessorId == pCreature->m_objectId)
+            {
+                bCanMerge = 1;
+            }
+            else
+            {
+                pContainerItem =
+                    g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(pMergeItem->m_possessorId);
+                if (pContainerItem != 0 && pContainerItem->m_possessorId == pCreature->m_objectId)
+                    bCanMerge = 1;
+            }
+            if (pPlayer->m_pContainerGUI->m_objectId == pMergeItem->m_possessorId &&
+                pItem->m_possessorId == pCreature->m_objectId)
+            {
+                if (pContainerItem != 0)
+                {
+                    if (pContainerItem->m_objectId != pMergeItem->m_possessorId)
+                        bCanMerge = 1;
+                }
+                else
+                {
+                    CSWSPlaceable* pPlaceable = g_pAppManager->m_pServerExoApp->GetPlaceableByGameObjectID(
+                        pMergeItem->m_possessorId);
+                    if (pPlaceable != 0)
+                    {
+                        pPlaceable->RemoveItem(pMergeItem);
+                        if (!pCreature->GetItemRepository(1)->AddItem(&pMergeItem, 0, 0, 1))
+                            pPlaceable->m_pItemRepository->AddItem(&pMergeItem, 0, 0, 1);
+                        else
+                        {
+                            pMergeItem->SetPossessor(pCreature->m_objectId, 1, 0, OBJECT_INVALID);
+                            bCanMerge = 1;
+                        }
+                    }
+                }
+            }
+            if (bCanMerge != 1)
+                return 0;
+            pCreature->MergeItem(pItem, pMergeItem);
+            pItem->SetPossessor(pCreature->m_objectId, 1, 0, OBJECT_INVALID);
+            return 0;
+        }
+
+        case MSG_INPUT_SPLIT_ITEM:
+        {
+            unsigned long long oidItem = ReadOBJECTIDServer();
+            unsigned short nCount = ReadWORD(16);
+            if (!MessageReadOverflow(1) && pCreature != 0 && pCreature->m_bCommandable)
+            {
+                CSWSItem* pItem = g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(oidItem);
+                if (pItem != 0)
+                    pCreature->SplitItem(pItem, nCount);
+            }
+            return 0;
+        }
+
+        case MSG_INPUT_TOGGLE_PAUSE:
+            if (pCreature != 0 && !pCreature->m_inTransit && pCreature->GetArea() != 0 &&
+                g_pAppManager->m_pServerExoApp->GetServerInfo()->m_bPauseAndPlay)
+                g_pAppManager->m_pServerExoApp->TogglePauseState(2);
+            return 0;
+
+        case MSG_INPUT_SET_PAUSE_REQUEST:
+        {
+            int bPause = ReadBOOL();
+            if (!MessageReadOverflow(1) && !MessageReadUnderflow(1) &&
+                (pCreature == 0 || !pCreature->m_inTransit))
+                g_pAppManager->m_pServerExoApp->SetPauseState(2, bPause);
+            return 0;
+        }
+
+        case MSG_INPUT_EXPORT_REQUEST:
+            g_pAppManager->m_pServerExoApp->GetSWSMessage()->SendServerToPlayerModule_ExportReply(pPlayer);
+            return 0;
+
+        case MSG_INPUT_ALWAYS_RUN:
+            ReadBOOL();
+            if (!MessageReadOverflow(1))
+                pPlayer->m_bInputModeReceived = 1;
+            return 0;
+
+        case MSG_INPUT_TURN_ON_SPOT:
+        {
+            Vector vOrientation;
+            vOrientation.x = ReadFLOAT(1.0f, 32);
+            vOrientation.y = ReadFLOAT(1.0f, 32);
+            vOrientation.Normalize();
+            if (!MessageReadOverflow(1))
+            {
+                CSWSObject* pControlled = pPlayer->GetGameObject();
+                if (pControlled == 0)
+                    return 0;
+                {
+                    int bDeadTemp = 0;
+                    if (pControlled->AsSWSCreature() != 0)
+                        bDeadTemp = pControlled->AsSWSCreature()->GetDeadTemp();
+                    if (pControlled->m_bCommandable && pControlled->GetIsPCDying() != 1 &&
+                        pControlled->GetDead() != 1 && bDeadTemp != 1 &&
+                        (pCreature == 0 || !pCreature->m_inTransit))
+                        pControlled->SetOrientation(vOrientation);
+                }
+            }
+        }
+            return 0;
+
+        case MSG_INPUT_CANCEL_DISGUISE:
+        {
+            unsigned long long oidCreature = ReadOBJECTIDServer();
+            if (MessageReadOverflow(1))
+                return 0;
+            CExoArrayList<CGameEffect*>* pEffects = 0;
+            CSWSCreature* pTarget = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidCreature);
+            if (pTarget != 0 && !pTarget->m_inTransit)
+                pEffects = &pTarget->m_effects;
+            if (pEffects != 0)
+            {
+                for (int i = 0; i < pEffects->m_count; ++i)
+                {
+                    if ((*pEffects)[i]->m_subType == CSWSEffectListHandler::EFFECT_DISGUISE)
+                    {
+                        pTarget->RemoveEffectById((*pEffects)[i]->m_effectId);
+                        break;
+                    }
+                }
+            }
+            return 0;
+        }
+
+#if !KOTOR1  // K1 has no door-saber / switch-weapons / stance input messages
+        case MSG_INPUT_DOOR_SABER:
+        {
+            CGameObject* pTarget = 0;
+            unsigned long long oidDoor = ReadOBJECTIDServer();
+            if (MessageReadOverflow(1) || MessageReadUnderflow(1) || pCreature == 0 ||
+                !pCreature->m_bCommandable)
+                return 0;
+            pCreature->ActionManager(2);
+            if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(oidDoor, &pTarget) ==
+                CGameObjectArray::SUCCESS)
+            {
+                CSWSDoor* pDoor = pTarget->AsSWSDoor();
+                if (pDoor == 0)
+                    return 0;
+                if (pDoor->m_bLocked)
+                    pCreature->AddDoorSaberAction(oidDoor);
+            }
+            return 1;
+        }
+
         case MSG_INPUT_SWITCH_WEAPONS:
         {
             ReadOBJECTIDServer();
-            int bImmediate = ReadBOOL();
-
+            int bInstant = ReadBOOL();
             if (MessageReadOverflow(1))
-                return nResult;
+                return 0;
             if (MessageReadUnderflow(1))
-                return nResult;
-
-            CSWSCreature* pC = pPlayer->GetGameObject()->AsSWSCreature();
-            if (pC != 0)
-                return pC->AddSwitchWeaponsAction(bImmediate);
-            return nResult;
+                return 0;
+            CSWSCreature* pSwitcher = pPlayer->GetGameObject()->AsSWSCreature();
+            if (pSwitcher == 0)
+                return 0;
+            return pSwitcher->AddSwitchWeaponsAction(bInstant);
         }
 
-        // Stance.
         case MSG_INPUT_STANCE:
         {
-            char cStance = ReadCHAR(8);
+            char nStance = ReadCHAR(8);
             unsigned long long oidTarget = ReadOBJECTIDServer();
-
-            if (MessageReadOverflow(1))
-                return nResult;
-            if (MessageReadUnderflow(1))
-                return nResult;
-
-            nResult = 1;
-            pCreature->AddStanceActions(static_cast<int>(cStance), oidTarget, 1, 0, 0, 0);
-            return nResult;
+            if (MessageReadOverflow(1) || MessageReadUnderflow(1))
+                return 0;
+            pCreature->AddStanceActions(nStance, oidTarget, 1, 0, 0, 0);
+            return 1;
         }
 #endif
-    }
 
-    return nResult;
+        default:
+            break;
+    }
+    return 0;
 }
 
 int CSWSMessage::HandlePlayerToServerInventoryMessage(CSWSPlayer* pPlayer, unsigned char nType)
@@ -2733,6 +2420,7 @@ int CSWSMessage::HandlePlayerToServerInventoryMessage(CSWSPlayer* pPlayer, unsig
 
         case MSG_INVENTORY_EQUIP_TOGGLE:
         {
+            int i;
             unsigned long long nObjectId = ReadOBJECTIDServer();
             int bReadExtra = ReadBOOL();
             if (MessageReadOverflow(1))
@@ -2768,9 +2456,9 @@ int CSWSMessage::HandlePlayerToServerInventoryMessage(CSWSPlayer* pPlayer, unsig
                 if (pSrcBase != 0)
                 {
 #if KOTOR1  // K1 has 14 equipment slots
-                    for (int i = 0; i < 14; i++)
+                    for (i = 0; i < 14; i++)
 #else
-                    for (int i = 0; i < 16; i++)
+                    for (i = 0; i < 16; i++)
 #endif
                     {
                         unsigned int nSlotBit = 1 << i;
@@ -2792,8 +2480,11 @@ int CSWSMessage::HandlePlayerToServerInventoryMessage(CSWSPlayer* pPlayer, unsig
                 CSWBaseItem* pDstBase = g_pRules->GetBaseItem(pDstItem->m_baseItem);
                 if (pDstBase != 0)
                 {
-#if KOTOR1  // K1: the target counts when it sits in one of its own slots
-                    for (int i = 0; i < 14; i++)
+#if KOTOR1
+                    for (i = 0; i < 14; i++)
+#else
+                    for (i = 0; i < 16; i++)
+#endif
                     {
                         unsigned int nSlotBit = 1 << i;
                         if ((pDstBase->m_nEquipableSlots & nSlotBit) != 0
@@ -2802,17 +2493,6 @@ int CSWSMessage::HandlePlayerToServerInventoryMessage(CSWSPlayer* pPlayer, unsig
                             bDstInInventory = 1;
                         }
                     }
-#else
-                    for (int i = 0; i < 16; i++)
-                    {
-                        unsigned int nSlotBit = 1 << i;
-                        if ((pDstBase->m_nEquipableSlots & nSlotBit) != 0
-                            && pInventory->GetSlotFromItem(pDstItem) != nSlotBit)
-                        {
-                            bDstInInventory = 1;
-                        }
-                    }
-#endif
                 }
             }
 
@@ -2847,32 +2527,18 @@ int CSWSMessage::HandlePlayerToServerInventoryMessage(CSWSPlayer* pPlayer, unsig
                     CSWBaseItem* pDstBase2 = g_pRules->GetBaseItem(pDstItem->m_baseItem);
                     if (pDstBase2 == 0)
                         return 0;
-                    unsigned int nEquip = pDstBase2->m_nEquipableSlots;
-                    unsigned int nEquipSlot = 0;
-                    if ((nEquip & 1) != 0) nEquipSlot = 1;
-                    else if ((nEquip & 2) != 0) nEquipSlot = 2;
-                    else if ((nEquip & 4) != 0) nEquipSlot = 4;
-                    else if ((nEquip & 8) != 0) nEquipSlot = 8;
-                    else if ((nEquip & MSG_SLOT_RIGHT_WEAPON) != 0) nEquipSlot = MSG_SLOT_RIGHT_WEAPON;
-                    else if ((nEquip & MSG_SLOT_LEFT_WEAPON) != 0) nEquipSlot = MSG_SLOT_LEFT_WEAPON;
-                    else if ((nEquip & MSG_SLOT_CLOAK) != 0) nEquipSlot = MSG_SLOT_CLOAK;
-                    else if ((nEquip & MSG_SLOT_LEFT_ARM) != 0) nEquipSlot = MSG_SLOT_LEFT_ARM;
-                    else if ((nEquip & MSG_SLOT_RIGHT_ARM) != 0) nEquipSlot = MSG_SLOT_RIGHT_ARM;
-                    else if ((nEquip & MSG_SLOT_IMPLANT) != 0) nEquipSlot = MSG_SLOT_IMPLANT;
-                    else if ((nEquip & MSG_SLOT_BELT) != 0) nEquipSlot = MSG_SLOT_BELT;
-                    else if ((nEquip & MSG_SLOT_ARROWS) != 0) nEquipSlot = MSG_SLOT_ARROWS;
-                    else if ((nEquip & MSG_SLOT_BULLETS) != 0) nEquipSlot = MSG_SLOT_BULLETS;
-                    else if ((nEquip & MSG_SLOT_BOLTS) != 0) nEquipSlot = MSG_SLOT_BOLTS;
-                    else if ((nEquip & MSG_SLOT_CREATURE_WEAPON_L) != 0) nEquipSlot = MSG_SLOT_CREATURE_WEAPON_L;
-                    else if ((nEquip & MSG_SLOT_CREATURE_WEAPON_R) != 0) nEquipSlot = MSG_SLOT_CREATURE_WEAPON_R;
-                    else if ((nEquip & MSG_SLOT_CREATURE_WEAPON_B) != 0) nEquipSlot = MSG_SLOT_CREATURE_WEAPON_B;
-                    else if ((nEquip & MSG_SLOT_CREATURE_ARMOR) != 0) nEquipSlot = MSG_SLOT_CREATURE_ARMOR;
-#if !KOTOR1  // K1 has no second weapon set
-                    else if ((nEquip & MSG_SLOT_RIGHT_WEAPON_2) != 0) nEquipSlot = MSG_SLOT_RIGHT_WEAPON_2;
-                    else if ((nEquip & MSG_SLOT_LEFT_WEAPON_2) != 0) nEquipSlot = MSG_SLOT_LEFT_WEAPON_2;
+#if KOTOR1
+                    for (i = 0; i < 18; i++)
+#else
+                    for (i = 0; i < 20; i++)
 #endif
-                    if (nEquipSlot != 0)
-                        pCreature->AddEquipItemActions(pDstItem, nEquipSlot, 1, 0, 0, 1, 0, 0);
+                    {
+                        if ((1 << i) & pDstBase2->m_nEquipableSlots)
+                        {
+                            pCreature->AddEquipItemActions(pDstItem, 1 << i, 1, 0, 0, 1, 0, 0);
+                            break;
+                        }
+                    }
                 }
             }
 
@@ -2884,34 +2550,25 @@ int CSWSMessage::HandlePlayerToServerInventoryMessage(CSWSPlayer* pPlayer, unsig
                 CSWBaseItem* pSrcBase1 = g_pRules->GetBaseItem(pSrcItem->m_baseItem);
                 if (pSrcBase1 == 0)
                     return 0;
-                int bWeapon2 = g_pRules->GetBaseItem(pSrcItem->m_baseItem)->m_nWeaponType;
-                unsigned int nEquip2 = pSrcBase1->m_nEquipableSlots;
                 unsigned int nEquipSlot = 0;
-                if (bWeapon2
-                    && (nEquip2 & MSG_SLOT_RIGHT_WEAPON) != 0)
+                if (g_pRules->GetBaseItem(pSrcItem->m_baseItem)->m_nWeaponType
+                    && (pSrcBase1->m_nEquipableSlots & MSG_SLOT_RIGHT_WEAPON) != 0)
                     nEquipSlot = MSG_SLOT_RIGHT_WEAPON;
-                else if ((nEquip2 & 1) != 0) nEquipSlot = 1;
-                else if ((nEquip2 & 2) != 0) nEquipSlot = 2;
-                else if ((nEquip2 & 4) != 0) nEquipSlot = 4;
-                else if ((nEquip2 & 8) != 0) nEquipSlot = 8;
-                else if ((nEquip2 & MSG_SLOT_RIGHT_WEAPON) != 0) nEquipSlot = MSG_SLOT_RIGHT_WEAPON;
-                else if ((nEquip2 & MSG_SLOT_LEFT_WEAPON) != 0) nEquipSlot = MSG_SLOT_LEFT_WEAPON;
-                else if ((nEquip2 & MSG_SLOT_CLOAK) != 0) nEquipSlot = MSG_SLOT_CLOAK;
-                else if ((nEquip2 & MSG_SLOT_LEFT_ARM) != 0) nEquipSlot = MSG_SLOT_LEFT_ARM;
-                else if ((nEquip2 & MSG_SLOT_RIGHT_ARM) != 0) nEquipSlot = MSG_SLOT_RIGHT_ARM;
-                else if ((nEquip2 & MSG_SLOT_IMPLANT) != 0) nEquipSlot = MSG_SLOT_IMPLANT;
-                else if ((nEquip2 & MSG_SLOT_BELT) != 0) nEquipSlot = MSG_SLOT_BELT;
-                else if ((nEquip2 & MSG_SLOT_ARROWS) != 0) nEquipSlot = MSG_SLOT_ARROWS;
-                else if ((nEquip2 & MSG_SLOT_BULLETS) != 0) nEquipSlot = MSG_SLOT_BULLETS;
-                else if ((nEquip2 & MSG_SLOT_BOLTS) != 0) nEquipSlot = MSG_SLOT_BOLTS;
-                else if ((nEquip2 & MSG_SLOT_CREATURE_WEAPON_L) != 0) nEquipSlot = MSG_SLOT_CREATURE_WEAPON_L;
-                else if ((nEquip2 & MSG_SLOT_CREATURE_WEAPON_R) != 0) nEquipSlot = MSG_SLOT_CREATURE_WEAPON_R;
-                else if ((nEquip2 & MSG_SLOT_CREATURE_WEAPON_B) != 0) nEquipSlot = MSG_SLOT_CREATURE_WEAPON_B;
-                else if ((nEquip2 & MSG_SLOT_CREATURE_ARMOR) != 0) nEquipSlot = MSG_SLOT_CREATURE_ARMOR;
-#if !KOTOR1  // K1 has no second weapon set
-                else if ((nEquip2 & MSG_SLOT_RIGHT_WEAPON_2) != 0) nEquipSlot = MSG_SLOT_RIGHT_WEAPON_2;
-                else if ((nEquip2 & MSG_SLOT_LEFT_WEAPON_2) != 0) nEquipSlot = MSG_SLOT_LEFT_WEAPON_2;
+                else
+                {
+#if KOTOR1
+                    for (i = 0; i < 18; i++)
+#else
+                    for (i = 0; i < 20; i++)
 #endif
+                    {
+                        if ((1 << i) & pSrcBase1->m_nEquipableSlots)
+                        {
+                            nEquipSlot = 1 << i;
+                            break;
+                        }
+                    }
+                }
                 if (nEquipSlot != 0)
                     pCreature->AddEquipItemActions(pSrcItem, nEquipSlot, 1, 0, 0, 1, 0, 0);
             }
@@ -2971,63 +2628,49 @@ int CSWSMessage::HandlePlayerToServerInventoryMessage(CSWSPlayer* pPlayer, unsig
 // Character load/create handshake; every arm forwards to LoadCharacterStart or LoadCharacterFinish.
 int CSWSMessage::HandlePlayerToServerLoginMessage(CSWSPlayer* pPlayer, unsigned char nType)
 {
-    int nResult = 0;
     g_pAppManager->m_pServerExoApp->GetModule();
     if (MessageReadOverflow(1))
-        return nResult;
-
-    switch (nType)
-    {
-    case MSG_LOGIN_SERVER_CHARACTER:
-    case MSG_LOGIN_SERVER_CHARACTER_JOIN:
-    case MSG_LOGIN_SERVER_CHARACTER_CREATE:
+        return 0;
+    if (nType == MSG_LOGIN_SERVER_CHARACTER || nType == MSG_LOGIN_SERVER_CHARACTER_JOIN || nType == MSG_LOGIN_SERVER_CHARACTER_CREATE)
     {
         CResRef sResRef = ReadCResRef(16);
-        if (MessageReadOverflow(1))
-            return nResult;
-        if (MessageReadUnderflow(1))
-            return nResult;
+        if (MessageReadOverflow(1) || MessageReadUnderflow(1) != 0)
+            return 0;
         g_pAppManager->m_pServerExoApp->LoadCharacterStart(nType, pPlayer, sResRef, 0, 0);
-        nResult = 1;
-        break;
+        return 1;
     }
-    case MSG_LOGIN_IFO_CHARACTER:
-        if (MessageReadUnderflow(1))
-            return nResult;
-        if (MessageReadOverflow(1))
-            return nResult;
+    else if (nType == MSG_LOGIN_IFO_CHARACTER)
+    {
+        if (MessageReadUnderflow(1) != 0 || MessageReadOverflow(1))
+            return 0;
         if (pPlayer->m_saveListIndex != -1)
-            g_pAppManager->m_pServerExoApp->LoadCharacterStart(nType, pPlayer, CResRef(""), 0, 0);
+        {
+            CServerExoApp* pServerExoApp = g_pAppManager->m_pServerExoApp;
+            pServerExoApp->LoadCharacterStart(MSG_LOGIN_IFO_CHARACTER, pPlayer, CResRef(""), 0, 0);
+        }
         else
             SendServerToPlayerLogin_NeedCharacter(pPlayer->m_nPlayerId);
-        nResult = 1;
-        break;
-    case MSG_LOGIN_LOCAL_CHARACTER:
-    case MSG_LOGIN_LOCAL_CHARACTER_JOIN:
+        return 1;
+    }
+    else if (nType == MSG_LOGIN_LOCAL_CHARACTER || nType == MSG_LOGIN_LOCAL_CHARACTER_JOIN)
     {
         unsigned int nSize = ReadDWORD(32);
         void* pData = ReadVOIDPtr(nSize);
-        if (MessageReadOverflow(1))
-            return nResult;
-        if (MessageReadUnderflow(1))
-            return nResult;
-        g_pAppManager->m_pServerExoApp->LoadCharacterStart(nType, pPlayer, CResRef(""), pData, nSize);
-        nResult = 1;
-        break;
+        if (MessageReadOverflow(1) || MessageReadUnderflow(1) != 0)
+            return 0;
+        CServerExoApp* pServerExoApp = g_pAppManager->m_pServerExoApp;
+        pServerExoApp->LoadCharacterStart(nType, pPlayer, CResRef(""), pData, nSize);
+        return 1;
     }
-    case MSG_LOGIN_CHARACTER_RESPONSE:
+    else if (nType == MSG_LOGIN_CHARACTER_RESPONSE)
     {
         int bSuccess = ReadBOOL();
-        if (MessageReadOverflow(1))
-            return nResult;
-        if (MessageReadUnderflow(1))
-            return nResult;
+        if (MessageReadOverflow(1) || MessageReadUnderflow(1) != 0)
+            return 0;
         g_pAppManager->m_pServerExoApp->LoadCharacterFinish(pPlayer, bSuccess);
-        nResult = 1;
-        break;
+        return 1;
     }
-    }
-    return nResult;
+    return 0;
 }
 
 // Packet dispatcher over the header's major, minor and sub bytes.
@@ -3062,18 +2705,6 @@ int CSWSMessage::HandlePlayerToServerMessage(unsigned int nPlayerId, unsigned ch
                 sMessageType = "ServerStatus";
                 nRet = HandlePlayerToServerServerStatusMessage(pPlayer, nSub);
                 break;
-            case MSG_MAJOR_CHAR_LIST - 1:
-                sMessageType = "CharList";
-                nRet = HandlePlayerToServerCharListMessage(pPlayer, nSub);
-                break;
-            case MSG_MAJOR_JOURNAL - 1:
-                sMessageType = "Journal";
-                nRet = HandlePlayerToServerJournalMessage(pPlayer, nSub);
-                break;
-            case MSG_MAJOR_MAP_PIN - 1:
-                sMessageType = "MapPin";
-                nRet = HandlePlayerToServerMapPinMessage(pPlayer, nSub);
-                break;
             case MSG_MAJOR_LOGIN - 1:
                 sMessageType = "Login";
                 nRet = HandlePlayerToServerLoginMessage(pPlayer, nSub);
@@ -3081,14 +2712,6 @@ int CSWSMessage::HandlePlayerToServerMessage(unsigned int nPlayerId, unsigned ch
             case MSG_MAJOR_MODULE - 1:
                 sMessageType = "Module";
                 nRet = HandlePlayerToServerModuleMessage(pPlayer, nSub);
-                break;
-            case MSG_MAJOR_AREA - 1:
-                sMessageType = "Area";
-                nRet = HandlePlayerToServerAreaMessage(pPlayer, nSub);
-                break;
-            case MSG_MAJOR_GAME_OBJECT_UPDATE - 1:
-                sMessageType = "GameObjUpdate";
-                nRet = HandlePlayerToServerGameObjectUpdate(pPlayer, nSub);
                 break;
             case MSG_MAJOR_INPUT - 1:
                 sMessageType = "Input";
@@ -3115,6 +2738,10 @@ int CSWSMessage::HandlePlayerToServerMessage(unsigned int nPlayerId, unsigned ch
                 sMessageType = "GuiInventory";
                 nRet = HandlePlayerToServerGuiInventoryMessage(pPlayer, nSub);
                 break;
+            case MSG_MAJOR_GUI_CONTAINER - 1:
+                sMessageType = "GuiContainer";
+                nRet = HandlePlayerToServerGuiContainerMessage(pPlayer, nSub);
+                break;
             case MSG_MAJOR_PARTY - 1:
                 sMessageType = "Party";
                 nRet = HandlePlayerToServerParty(pPlayer, nSub);
@@ -3122,6 +2749,10 @@ int CSWSMessage::HandlePlayerToServerMessage(unsigned int nPlayerId, unsigned ch
             case MSG_MAJOR_CHEAT - 1:
                 sMessageType = "Cheat";
                 nRet = HandlePlayerToServerCheatMessage(pPlayer, nSub);
+                break;
+            case MSG_MAJOR_CHAR_LIST - 1:
+                sMessageType = "CharList";
+                nRet = HandlePlayerToServerCharListMessage(pPlayer, nSub);
                 break;
             case MSG_MAJOR_DIALOG - 1:
                 sMessageType = "Dialog";
@@ -3131,13 +2762,33 @@ int CSWSMessage::HandlePlayerToServerMessage(unsigned int nPlayerId, unsigned ch
                 sMessageType = "GuiCharacterSheet";
                 nRet = HandlePlayerToServerCharacterSheetMessage(pPlayer, nSub);
                 break;
-            case MSG_MAJOR_GUI_CONTAINER - 1:
-                sMessageType = "GuiContainer";
-                nRet = HandlePlayerToServerGuiContainerMessage(pPlayer, nSub);
+            case MSG_MAJOR_AREA - 1:
+                sMessageType = "Area";
+                nRet = HandlePlayerToServerAreaMessage(pPlayer, nSub);
+                break;
+            case MSG_MAJOR_QUICK_CHAT - 1:
+                sMessageType = "QuickChat";
+                nRet = HandlePlayerToServerQuickChatMessage(pPlayer, nSub);
                 break;
             case MSG_MAJOR_LEVEL_UP - 1:
                 sMessageType = "LevelUp";
                 nRet = HandlePlayerToServerLevelUpMessage(pPlayer, nSub);
+                break;
+            case MSG_MAJOR_JOURNAL - 1:
+                sMessageType = "Journal";
+                nRet = HandlePlayerToServerJournalMessage(pPlayer, nSub);
+                break;
+            case MSG_MAJOR_GUI_QUICKBAR - 1:
+                sMessageType = "GuiQuickbar";
+                nRet = 1;
+                break;
+            case MSG_MAJOR_MAP_PIN - 1:
+                sMessageType = "MapPin";
+                nRet = HandlePlayerToServerMapPinMessage(pPlayer, nSub);
+                break;
+            case MSG_MAJOR_GAME_OBJECT_UPDATE - 1:
+                sMessageType = "GameObjUpdate";
+                nRet = HandlePlayerToServerGameObjectUpdate(pPlayer, nSub);
                 break;
             case MSG_MAJOR_DEATH - 1:
                 sMessageType = "Death";
@@ -3155,14 +2806,6 @@ int CSWSMessage::HandlePlayerToServerMessage(unsigned int nPlayerId, unsigned ch
             case MSG_MAJOR_PLAY_MODULE_CHARACTER_LIST - 1:
                 sMessageType = "PlayModuleCharacterList";
                 nRet = HandlePlayerToServerPlayModuleCharacterList(pPlayer, nSub);
-                break;
-            case MSG_MAJOR_QUICK_CHAT - 1:
-                sMessageType = "QuickChat";
-                nRet = HandlePlayerToServerQuickChatMessage(pPlayer, nSub);
-                break;
-            case MSG_MAJOR_GUI_QUICKBAR - 1:
-                sMessageType = "GuiQuickbar";
-                nRet = 1;
                 break;
         }
 
@@ -3863,12 +3506,10 @@ int CSWSMessage::HandlePlayerToServerPlayModuleCharacterList(CSWSPlayer* pPlayer
 
 int CSWSMessage::HandlePlayerToServerMapPinSetMapPinAt(CSWSPlayer* pPlayer)
 {
+    Vector vPosition;
     CExoString sLabel;
     CExoString sVarName;
     int bOverflow;
-    float fX;
-    float fY;
-    float fZ;
     CSWSObject* pObject;
     CSWSCreature* pCreature;
     CSWSScriptVarTable* pScriptVars;
@@ -3877,9 +3518,9 @@ int CSWSMessage::HandlePlayerToServerMapPinSetMapPinAt(CSWSPlayer* pPlayer)
     if (bOverflow)
         return 0;
 
-    fX = ReadFLOAT(1.0f, 32);
-    fY = ReadFLOAT(1.0f, 32);
-    fZ = ReadFLOAT(1.0f, 32);
+    vPosition.x = ReadFLOAT(1.0f, 32);
+    vPosition.y = ReadFLOAT(1.0f, 32);
+    vPosition.z = ReadFLOAT(1.0f, 32);
     sLabel = ReadCExoString(32);
 
     if (MessageReadUnderflow(1))
@@ -3901,15 +3542,15 @@ int CSWSMessage::HandlePlayerToServerMapPinSetMapPinAt(CSWSPlayer* pPlayer)
     sVarName.Format(const_cast<char*>("NW_MAP_PIN_NTRY_%i"), nCount);
     pScriptVars->SetString(sVarName, sLabel);
     sVarName.Format(const_cast<char*>("NW_MAP_PIN_XPOS_%i"), nCount);
-    pScriptVars->SetFloat(sVarName, fX);
+    pScriptVars->SetFloat(sVarName, vPosition.x);
     sVarName.Format(const_cast<char*>("NW_MAP_PIN_YPOS_%i"), nCount);
-    pScriptVars->SetFloat(sVarName, fY);
+    pScriptVars->SetFloat(sVarName, vPosition.y);
     sVarName.Format(const_cast<char*>("NW_MAP_PIN_ZPOS_%i"), nCount);
-    pScriptVars->SetFloat(sVarName, fZ);
+    pScriptVars->SetFloat(sVarName, vPosition.z);
     sVarName.Format(const_cast<char*>("NW_MAP_PIN_AREA_%i"), nCount);
     pScriptVars->SetObject(sVarName, static_cast<CSWSArea*>(pCreature->GetArea())->m_objectId);
 
-    SendServerToPlayerMapPinAdded(pPlayer, Vector(fX, fY, fZ), sLabel, nCount);
+    SendServerToPlayerMapPinAdded(pPlayer, vPosition, sLabel, nCount);
     return 1;
 }
 

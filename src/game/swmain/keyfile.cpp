@@ -2,7 +2,7 @@
 #include "keyfile.h"
 
 #include "port/libcbase.h"
-#include "port/libcstring.h"
+#include <string.h>
 #include "port/libcmath.h"
 #include "port/libctime.h"
 #include "port/crtapi.h"
@@ -21,10 +21,19 @@ static const uint64_t kKeyFileSeed = 0x6b47;
 static const int kKeyFileImageSize = sizeof(KeyFileData);
 static const int kKeyFileRecordSize = kKeyFileImageSize + sizeof(uint64_t);
 
+static uint64_t KeyFileChecksum(const char* p, unsigned int nSize)
+{
+    uint64_t nSum = 0;
+    for (unsigned int i = 0; i < nSize; i++) {
+        nSum += static_cast<unsigned char>(p[i]);
+    }
+    return nSum;
+}
+
 int KeyFileRead(FILE* pFile, KeyFileData* pData)
 {
     char szBuf[kKeyFileRecordSize];
-    KeyFileData kfTemp;               // the record image
+    char szTemp[kKeyFileImageSize];   // the record image
 
     int nRead = static_cast<int>(fread(szBuf, 1, kKeyFileRecordSize, pFile));
     int nSize = nRead - static_cast<int>(sizeof(uint64_t));
@@ -41,30 +50,25 @@ int KeyFileRead(FILE* pFile, KeyFileData* pData)
     }
 
     // The header is the byte-sum of the payload that follows it.
-    uint64_t nStored = *reinterpret_cast<uint64_t*>(szBuf);
-    uint64_t nSum = 0;
-    for (int i = 0; i < nSize; i++) {
-        nSum += static_cast<unsigned char>(szBuf[sizeof(uint64_t) + i]);
-    }
-    if (nStored != nSum) {
+    uint64_t nStored;
+    memcpy(&nStored, szBuf, sizeof(nStored));
+    if (nStored != KeyFileChecksum(szBuf + sizeof(uint64_t), nSize)) {
         return 0;
     }
 
-    __memcpy_chk(&kfTemp, szBuf + sizeof(uint64_t), nSize, sizeof(kfTemp));
+    memcpy(szTemp, szBuf + sizeof(uint64_t), nSize);
     if (nSize != kKeyFileImageSize) {
         return 0;
     }
 
-    pData->m_date.m_nMonth = kfTemp.m_date.m_nMonth;
-    pData->m_date.m_nDay = kfTemp.m_date.m_nDay;
-    pData->m_date.m_nYear = kfTemp.m_date.m_nYear;
-    pData->m_date.m_nVersion = kfTemp.m_date.m_nVersion;
+    memcpy(&pData->m_date.m_nMonth, szTemp, sizeof(int));
+    memcpy(&pData->m_date.m_nDay, szTemp + 4, sizeof(int));
+    memcpy(&pData->m_date.m_nYear, szTemp + 8, sizeof(int));
+    memcpy(&pData->m_date.m_nVersion, szTemp + 12, sizeof(int));
 
-    __strncpy_chk2(pData->m_szName, kfTemp.m_szName, sizeof(pData->m_szName), sizeof(pData->m_szName),
-                   sizeof(kfTemp.m_szName) + sizeof(kfTemp.m_szKey));
+    strncpy(pData->m_szName, szTemp + 16, sizeof(pData->m_szName));
     pData->m_szName[15] = 0;
-    __strncpy_chk2(pData->m_szKey, kfTemp.m_szKey, sizeof(pData->m_szKey), static_cast<uint64_t>(-1),
-                   sizeof(kfTemp.m_szKey));
+    strncpy(pData->m_szKey, szTemp + 32, sizeof(pData->m_szKey));
     // The engine terminates the key here, sixteen bytes short of the field's end; the write path
     // uses the last byte instead.
     pData->m_szKey[sizeof(pData->m_szKey) - 17] = 0;
@@ -84,24 +88,27 @@ static void KeyFileFillRandom(char* pBuf, int nSize)
 void KeyFileWrite(FILE* pFile, KeyFileData* pData)
 {
     char szFile[kKeyFileRecordSize];  // the on-disk record
-    KeyFileData kfTemp;               // the record image
+    char szTemp[kKeyFileImageSize];   // the record image
 
-    __builtin_memcpy(static_cast<void*>(&kfTemp.m_date), static_cast<const void*>(&pData->m_date), sizeof(KeyFileDate));
-    KeyFileFillRandom(kfTemp.m_szName, kKeyFileImageSize - sizeof(KeyFileDate));
+    memcpy(szTemp, &pData->m_date.m_nMonth, sizeof(int));
+    memcpy(szTemp + 4, &pData->m_date.m_nDay, sizeof(int));
+    memcpy(szTemp + 8, &pData->m_date.m_nYear, sizeof(int));
+    memcpy(szTemp + 12, &pData->m_date.m_nVersion, sizeof(int));
+    KeyFileFillRandom(szTemp + 16, kKeyFileImageSize - sizeof(KeyFileDate));
 
     pData->m_szName[15] = 0;
-    __strcpy_chk(kfTemp.m_szName, pData->m_szName, sizeof(kfTemp.m_szName) + sizeof(kfTemp.m_szKey));
+    strcpy(szTemp + 16, pData->m_szName);
     pData->m_szKey[sizeof(pData->m_szKey) - 1] = 0;
-    __strcpy_chk(kfTemp.m_szKey, pData->m_szKey, sizeof(kfTemp.m_szKey));
-
-    *reinterpret_cast<uint64_t*>(szFile) = 0;
-    memcpy(szFile + sizeof(uint64_t), &kfTemp, sizeof(kfTemp));
+    strcpy(szTemp + 32, pData->m_szKey);
 
     uint64_t nSum = 0;
+    memcpy(szFile, &nSum, sizeof(nSum));
+    memcpy(szFile + sizeof(uint64_t), szTemp, sizeof(szTemp));
+
     for (int i = 0; i < kKeyFileImageSize; i++) {
         nSum += static_cast<unsigned char>(szFile[sizeof(uint64_t) + i]);
     }
-    *reinterpret_cast<uint64_t*>(szFile) = nSum;
+    memcpy(szFile, &nSum, sizeof(nSum));
 
     uint64_t nSeed = kKeyFileSeed;
     for (int i = 0; i < kKeyFileRecordSize; i++) {

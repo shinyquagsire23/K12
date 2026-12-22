@@ -8,7 +8,11 @@
 // The thread object's message queue, defined here so this file need not pull in WinThreadsMP.h.
 namespace ASL {
     struct ASLThread {
+#if defined(__arm__)  // ARCH SPLIT (audit later): the pointer-width thread fields ahead of the queue
+        unsigned char _opaque[0x30];
+#else
         unsigned char _opaque[0xa0];
+#endif
         CWin32MSGQueue m_msgQueue;
     };
     ASLThread* GetCurrentThreadHANDLE();
@@ -247,21 +251,20 @@ void CWin32MSGQueue::AdjustStatus(MSG_Mac_t const& sMsg, bool bRemove)
 
 // Posts one message with a completion channel and, unless the request is fire-and-forget, pumps
 // the queue until the promise is satisfied.
-unsigned int CWin32MSGQueue::Send(HWND__* hwnd, unsigned int nMsg, unsigned long long wParam,
+int64_t CWin32MSGQueue::Send(HWND__* hwnd, unsigned int nMsg, unsigned long long wParam,
                                   int64_t lParam, bool bUnicode, bool bNoWait)
 {
     SendMsg sMsg;
-    std::future<int64_t> future = sMsg.m_promise.get_future();
     sMsg.hwnd = hwnd;
     sMsg.message = nMsg;
     sMsg.wParam = wParam;
     sMsg.lParam = lParam;
     sMsg.m_bUnicode = bUnicode;
+    std::future<int64_t> future = sMsg.m_promise.get_future();
 
-    {
-        std::lock_guard<std::mutex> lock(m_sendLock);
-        m_sendQueue.push_back(std::move(sMsg));
-    }
+    m_sendLock.lock();
+    m_sendQueue.push_back(std::move(sMsg));
+    m_sendLock.unlock();
 
     if (bNoWait)
         return 1;
@@ -274,26 +277,24 @@ unsigned int CWin32MSGQueue::Send(HWND__* hwnd, unsigned int nMsg, unsigned long
             pThread->m_msgQueue.ProcessSendQ();
         if ((ASL::Internal::mWinMainRunning & 1) == 0)
             break;
-        std::chrono::steady_clock::time_point tTimeout =
-            std::chrono::steady_clock::now() + std::chrono::milliseconds(8);
-        if (future.wait_until(tTimeout) != std::future_status::timeout)
+        if (future.wait_for(std::chrono::milliseconds(8)) != std::future_status::timeout)
             break;
     }
     if (ASL::Internal::mWinMainRunning & 1)
         nResult = future.get();
-    return static_cast<unsigned int>(nResult);
+    return nResult;
 }
 
 // Runs the window procedure each queued message names under m_sendLock, then satisfies its promise.
-// EFFECTIVE (K2 armv7): the two hoisted member addresses (queue, lock) issue in the other order.
 void CWin32MSGQueue::ProcessSendQ()
 {
+    std::mutex& lock = m_sendLock;
     while (m_sendQueue.size() != 0)
     {
-        m_sendLock.lock();
+        lock.lock();
         SendMsg sMsg = std::move(m_sendQueue.front());
         m_sendQueue.pop_front();
-        m_sendLock.unlock();
+        lock.unlock();
 
         if (sMsg.m_bUnicode)
         {

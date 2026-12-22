@@ -19,18 +19,18 @@ CSWSSoundObject::CSWSSoundObject(unsigned long long objectId)
     m_volumeVrtn = 0;
     m_times = 3;
     m_pitchVariation = 0.0f;
-    m_hours = 0;
     m_fixedVariance = 1.0f;
+    m_hours = 0;
     m_generatedType = 0;
-    m_randomPosition = 0;
-    m_randomRangeX = 0.0f;
-    m_randomRangeY = 0.0f;
     m_interval = 0;
     m_intervalVrtn = 0;
     m_minDistance = 10.0f;
     m_maxDistance = 20.0f;
     m_continuous = 0;
     m_random = 0;
+    m_randomPosition = 0;
+    m_randomRangeX = 0.0f;
+    m_randomRangeY = 0.0f;
 }
 
 CSWSSoundObject::~CSWSSoundObject() {

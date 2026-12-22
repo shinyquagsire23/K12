@@ -6,7 +6,11 @@
 
 // The binary walkmesh file header, read in place over the raw file buffer. A door keeps its two
 // action points in vecC/vecD; every other type writes zeros there.
+#if KOTOR1
+struct __attribute__((may_alias)) CResBWMHeader {
+#else
 struct CResBWMHeader {
+#endif
     char          magic[8];
     int           meshType;
     Vector        vecA;

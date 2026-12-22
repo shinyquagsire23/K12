@@ -82,8 +82,8 @@ CAurFont::CAurFont(int nFont, char chChar)
     // remapped too. Only u and v are copied, not the whole Vector.
     for (int i = 32; i < 128; i++) {
         m_pFontInfo->m_aMin[i].x = pFont->m_pFontInfo->m_aMin[chChar].x;
-        m_pFontInfo->m_aMin[i].y = pFont->m_pFontInfo->m_aMin[chChar].y;
         m_pFontInfo->m_aMax[i].x = pFont->m_pFontInfo->m_aMax[chChar].x;
+        m_pFontInfo->m_aMin[i].y = pFont->m_pFontInfo->m_aMin[chChar].y;
         m_pFontInfo->m_aMax[i].y = pFont->m_pFontInfo->m_aMax[chChar].y;
     }
 
@@ -99,7 +99,8 @@ CAurFont::~CAurFont()
     m_pTexture = 0;
 
     if (m_nIndex >= 0) {
-        for (int i = m_nIndex + 1; i < s_LoadedFontList.m_count; i++)
+        int i;
+        for (i = m_nIndex + 1; i < s_LoadedFontList.m_count; i++)
             s_LoadedFontList.m_pData[i]->m_nIndex--;
 
         s_LoadedFontList.DelIndex(m_nIndex);
@@ -111,32 +112,42 @@ CAurFont::~CAurFont()
 // the width of the tag in characters, or 0 if this is not a tag.
 int CAurFont::ProcessTextMarkup(char* pszText, CAurFont** ppFont, CStringColor& cColor)
 {
+    int nLength;
+
     cColor = g_cSavedCol;
     *ppFont = this;
+    nLength = 0;
+
     switch (pszText[1]) {
     case '/':
         switch (pszText[2]) {
         case 'c':
             cColor = g_cSavedCol;
-            return 4;
+            nLength = 4;
+            break;
         case 'f':
             *ppFont = 0;
-            return 4;
+            nLength = 4;
+            break;
         }
-        return 0;
-    case '<':
-        return 1;
+        break;
     case 'c':
         cColor.r = static_cast<unsigned char>(pszText[2]) / 255.0f;
         cColor.g = static_cast<unsigned char>(pszText[3]) / 255.0f;
         cColor.b = static_cast<unsigned char>(pszText[4]) / 255.0f;
         cColor.a = 1.0f;
-        return 6;
+        nLength = 6;
+        break;
     case 'f':
         *ppFont = s_LoadedFontList[static_cast<unsigned char>(pszText[2]) - '0'];
-        return 4;
+        nLength = 4;
+        break;
+    case '<':
+        nLength = 1;
+        break;
     }
-    return 0;
+
+    return nLength;
 }
 
 // Draws `nLength` characters at the current pen, six vertices per glyph into one shared GL pool.
@@ -271,27 +282,24 @@ void CAurFont::CalculateVisibleStringLengthAndWidth(CStringItem* pItem, float fM
     for (; g_nParseIndex < nLength; g_nParseIndex++) {
         char* p = &pszText[g_nParseIndex];
         unsigned char c = *p;
-        if (c != ' ')
-        {
-            if (c == '<') {
-                CAurFont* pFont;
-                CStringColor cColor;
-                int nSkip = ProcessTextMarkup(p, &pFont, cColor);
-                if (nSkip > 1) {
-                    g_nParseIndex += nSkip;
-                    if (!(pFont == this)) {
-                        if (pFont == 0)
-                            return;
-                        // The nested font is handed the already-adjusted limit, not the outer fMaxWidth, so
-                        // every `<f>` level adds another epsilon of slack.
-                        pFont->CalculateVisibleStringLengthAndWidth(pItem, fLimit, bWrap);
-                    }
-                    g_nParseIndex--;
-                    continue;
+        if (c == '<') {
+            CAurFont* pFont;
+            CStringColor cColor;
+            int nSkip = ProcessTextMarkup(p, &pFont, cColor);
+            if (nSkip > 1) {
+                g_nParseIndex += nSkip;
+                if (!(pFont == this)) {
+                    if (pFont == 0)
+                        return;
+                    // The nested font is handed the already-adjusted limit, not the outer fMaxWidth, so
+                    // every `<f>` level adds another epsilon of slack.
+                    pFont->CalculateVisibleStringLengthAndWidth(pItem, fLimit, bWrap);
                 }
+                g_nParseIndex--;
+                continue;
             }
         }
-        else
+        if (c == ' ')
             nLastSpace = g_nParseIndex;
 
         float fAdvance = fWidth + (m_pFontInfo->m_aMax[c].x - m_pFontInfo->m_aMin[c].x) * m_pFontInfo->m_fWidthScale;

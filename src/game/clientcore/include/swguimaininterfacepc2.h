@@ -135,6 +135,19 @@ public:
     // Refreshes the force bar and the tooltip's force-point numbers; a creature without force
     // points shows an empty bar.
     void SetForce(int nCur, int nMax);
+#if KOTOR1
+    void SetPortrait(const CResRef& cPortrait) { m_aLabels[5].m_border.m_params.SetFillImage(cPortrait); }
+#else
+    void SetPortrait(const CResRef& cPortrait) { m_aLabels[4].m_border.m_params.SetFillImage(cPortrait); }
+#endif
+    void SetLevel(int nLevel) {
+        m_nLevel = nLevel;
+        m_bToolTipDirty = 1;
+    }
+    void SetXPNeeded(int nXPNeeded) {
+        m_nXPToLevel = nXPNeeded;
+        m_bToolTipDirty = 1;
+    }
 };
 
 #if KOTOR1  // K1 spaces the four slots further apart
@@ -298,7 +311,8 @@ public:
     int           m_actionIds[4][3];
     CSWGuiMainInterfaceAction m_widgets[3];
     CSWGuiMainInterface* m_pInterface;
-    int           m_aViewport[8];
+    CSWGuiExtent  m_extent;
+    CSWGuiExtent  m_bounds;
     CSWGuiLabel   m_lblName;
     CSWGuiLabel   m_lblNameBg;
     CSWGuiLabel   m_lblHealthBg;
@@ -315,7 +329,8 @@ public:
 #endif
     char          m_actionRow;
     unsigned char m_nFocusedAction;
-    unsigned char m_nMenuFlags;
+    unsigned int  m_bVisible : 1;
+    unsigned int  m_bMouseOver : 1;
 #if KOTOR1
     char          _pad24ab[3];
 #else

@@ -100,7 +100,11 @@ int CAuroraProcessedTexture::Load() {
         nTextureSize = nSize40;
     }
 
+#if defined(__arm__)  // ARCH SPLIT (audit later): the armv7 image adds the data pointer as an int
+    CResHelperInfo* pInfo = reinterpret_cast<CResHelperInfo*>(m_pRes->GetTPCTXISize() + reinterpret_cast<intptr_t>(pData) + nTextureSize + RESHELPERINFO_TRAILING_GAP);
+#else
     CResHelperInfo* pInfo = reinterpret_cast<CResHelperInfo*>(pData + m_pRes->GetTPCTXISize() + nTextureSize + RESHELPERINFO_TRAILING_GAP);
+#endif
     pInfo->m_nResType = RESTYPE_TPC;
     pInfo->m_pResHelper = this;
     return 1;
@@ -159,8 +163,7 @@ void* CAuroraProcessedTexture::GetPtrToResHelperInfo() {
     if (m_pRes != 0 && m_pRes->GetDemands() > 0) {
         char* pData = static_cast<char*>(GetProcessedTextureDataPtr());
         unsigned int nSize = GetTextureSize() + GetProcessedTextureTXISize();
-        pData += nSize;
-        return pData + RESHELPERINFO_TRAILING_GAP;
+        return pData + (nSize + sizeof(int));
     }
     return 0;
 }

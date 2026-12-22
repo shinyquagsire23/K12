@@ -9,11 +9,6 @@
 int g_bUseJoystick = 1;
 int g_nConnectType = CNetLayer::CONNECTTYPE_PLAYER;
 int g_bLoggedIn;
-#if !KOTOR1
-__attribute__((visibility("hidden"))) float s_iosCtrlAxisScale = 115.0f;
-__attribute__((visibility("hidden"))) float s_iosType1Scaler;
-__attribute__((visibility("hidden"))) float s_iosType2Scaler;
-#endif
 
 extern int g_bLeftMouseDown;
 extern int g_bShiftActionState;
@@ -188,7 +183,7 @@ extern void* g_pGroundRing;
 extern bool g_bKeepHistory;
 int CameraHorzAxisFlip;
 extern int           g_bMouseCameraRotateToggle;
-int g_bMouseCameraRotateToggleIos;
+extern int g_bMouseCameraRotateToggleIos;
 extern Vector        g_HitCheckBoxExpansion;
 extern float         ios_controller_left_right;
 extern float         ios_gamepad_analog1X;
@@ -466,7 +461,11 @@ CSWCObject* CClientExoAppInternal::SelectNearestObject(int nForward, unsigned ch
 
     // A hostile-only pick first drops every row that no longer resolves or cannot be seen, from the
     // end, and keeps the filter only when a visible hostile creature is left.
+#ifdef K2_FIX_ENGINE_BUGS
     CSWCObject* pObject = 0;
+#else
+    CSWCObject* pObject;
+#endif
     unsigned char nFilter = 0;
     if (nMode != 0) {
         for (i = m_visibleTable.m_count - 1; i >= 0; i--) {
@@ -491,85 +490,82 @@ CSWCObject* CClientExoAppInternal::SelectNearestObject(int nForward, unsigned ch
     }
 
     // Start one step past the current target, or at the first (last, walking forward) row.
-    int nCount = m_visibleTable.m_count;
-    int nIndex;
-    if (m_lastTarget == OBJECT_INVALID) {
-        nIndex = nForward != 0 ? nCount - 1 : 0;
-    } else {
-        nIndex = nCount - 1;
+    int nIndex = 0;
+    if (m_lastTarget != OBJECT_INVALID) {
         int nCurrent = m_visibleTable.IndexOf(reinterpret_cast<void*>(m_lastTarget), TestNearestStruct);
-        if (nCurrent >= 0 && nCurrent < nCount) {
-            if (nForward == 0)
-                nIndex = nCurrent < nIndex ? nCurrent + 1 : 0;
-            else if (nCurrent != 0)
-                nIndex = nCurrent - 1;
-        } else if (nForward == 0) {
-            nIndex = 0;
-        }
-    }
-
-    // Walk at most one lap, dropping stale rows, until a row passes the filter and is visible.
-    if (nCount != 0) {
-        int nTries = nCount;
-        do {
-            CGameObject* pGameObject = GetGameObject(m_visibleTable.m_pArray[nIndex].m_objectId);
-            pObject = pGameObject != 0 ? pGameObject->AsSWCObject() : 0;
-            int bFound = 0;
-            int bRemove = 0;
-            if (pObject == 0) {
-                bRemove = 1;
+        if (nCurrent >= 0 && nCurrent < m_visibleTable.m_count) {
+            if (nForward) {
+                if (nCurrent != 0)
+                    nIndex = nCurrent - 1;
+                else
+                    nIndex = m_visibleTable.m_count - 1;
             } else {
-                int bTest = 0;
-                switch (nFilter) {
-                case 0:
-                    bTest = 1;
-                    break;
-                case 1:
-                    bTest = pObject->IsHostile() == 0;
-                    break;
-                case 2:
-                    bTest = pObject->AsSWCCreature() != 0 && pObject->IsHostile() != 0;
-                    break;
-                }
-                if (bTest) {
-                    unsigned char cCanSee = m_visibleTable.m_pArray[nIndex].m_canSee;
-                    if (cCanSee == CNearestStruct::CANSEE_UNKNOWN) {
-                        cCanSee = static_cast<unsigned char>(m_pParty->GetPlayerCharacter()->CanSee(pObject));
-                        m_visibleTable.m_pArray[nIndex].m_canSee = cCanSee;
-                    }
-                    if (cCanSee == 0)
-                        bRemove = 1;
-                    else
-                        bFound = 1;
-                }
-                if (!bRemove)
-                    nIndex += (nForward == 0);
-            }
-            if (bRemove)
-                m_visibleTable.DelIndex(nIndex);
-            if (nForward == 0) {
-                if (nIndex >= m_visibleTable.m_count)
+                if (nCurrent < m_visibleTable.m_count - 1)
+                    nIndex = nCurrent + 1;
+                else
                     nIndex = 0;
-            } else if (nIndex <= 0 || nIndex > m_visibleTable.m_count) {
-                nIndex = m_visibleTable.m_count - 1;
-            } else {
-                nIndex--;
             }
-            if (bFound) {
-                m_lastTarget = pObject->m_objectId;
-                ShowObject(pObject, 1, 1, 1);
-                return pObject;
-            }
-        } while (--nTries != 0 && m_visibleTable.m_count != 0);
+        } else if (nForward) {
+            nIndex = m_visibleTable.m_count - 1;
+        }
+    } else if (nForward) {
+        nIndex = m_visibleTable.m_count - 1;
     }
 
-    if (m_visibleTable.m_count == 0) {
-        // With no selection made in a non-combat pick, clear the target and look away.
+    int nTries = m_visibleTable.m_count;
+    int bFound = 0;
+    while (!bFound && m_visibleTable.m_count != 0 && nTries != 0) {
+        CGameObject* pGameObject = GetGameObject(m_visibleTable.m_pArray[nIndex].m_objectId);
+        pObject = pGameObject != 0 ? pGameObject->AsSWCObject() : 0;
+        int bRemove = 0;
+        if (pObject == 0) {
+            bRemove = 1;
+        } else {
+            int bTest = 0;
+            switch (nFilter) {
+            case 0:
+                bTest = 1;
+                break;
+            case 1:
+                bTest = pObject->IsHostile() == 0;
+                break;
+            case 2:
+                bTest = pObject->AsSWCCreature() != 0 && pObject->IsHostile() != 0;
+                break;
+            }
+            if (bTest) {
+                unsigned char cCanSee = m_visibleTable.m_pArray[nIndex].m_canSee;
+                if (cCanSee == CNearestStruct::CANSEE_UNKNOWN) {
+                    cCanSee = static_cast<unsigned char>(m_pParty->GetPlayerCharacter()->CanSee(pObject));
+                    m_visibleTable.m_pArray[nIndex].m_canSee = cCanSee;
+                }
+                if (cCanSee == 0)
+                    bRemove = 1;
+                else
+                    bFound = 1;
+            }
+        }
+        if (bRemove)
+            m_visibleTable.DelIndex(nIndex);
+        else if (!nForward)
+            nIndex++;
+        if (nForward) {
+            nIndex--;
+            if (nIndex < 0 || nIndex >= m_visibleTable.m_count)
+                nIndex = m_visibleTable.m_count - 1;
+        } else {
+            if (nIndex >= m_visibleTable.m_count)
+                nIndex = 0;
+        }
+        nTries--;
+    }
+
+    if (bFound) {
+        m_lastTarget = pObject->m_objectId;
+        ShowObject(pObject, 1, 1, 1);
+    } else if (m_visibleTable.m_count == 0) {
         m_lastTarget = OBJECT_INVALID;
-        m_pInGameGui->SetMainInterfaceTarget(OBJECT_INVALID, 0);
-        CSWCCreature* pLeader = m_pParty->GetCharacter(0);
-        if (pLeader != 0)
-            pLeader->LookAt(OBJECT_INVALID, 10.0f);
+        ShowObject(0, 1, 0, 1);
     }
     return pObject;
 }
@@ -601,7 +597,62 @@ void CClientExoAppInternal::UpdateCombatMode()
         CSWCCreature* pPlayer = m_pParty->GetCharacter(iChar);
         if (pPlayer == 0)
             continue;
-        if ((pPlayer->m_nStateFlags & 1) == 0) {
+        if ((pPlayer->m_nStateFlags & 1) != 0) {
+            {
+                CSWCCreature* pLocalC =
+                    GetCreatureByGameObjectID(m_pParty->m_members[iChar].m_oidLastTarget);
+                int bLocal = pLocalC != 0;
+                if (!bLocal) {
+                    CGameObject* pObject = GetGameObject(m_pParty->m_members[iChar].m_oidLastTarget);
+                    if (pObject != 0)
+                        pplayer = pObject->AsSWCObject();
+                }
+                // On iteration 0, back off while the target is changing, then skip hostiles.
+                if (iChar == 0 && m_fTargetChanging > 0.0f)
+                    continue;
+                if (bLocal && pLocalC->IsHostile())
+                    continue;
+            }
+            if (pplayer != 0) {
+                if (pplayer->AsSWCDoor() != 0 && pplayer->AsSWCDoor()->GetServerDoor() != 0 &&
+                    pplayer->AsSWCDoor()->GetServerDoor()->m_bLocked != 0)
+                    continue;
+                if (pplayer->AsSWCPlaceable() != 0 && pplayer->AsSWCPlaceable()->GetServerPlaceable() != 0 &&
+                    pplayer->AsSWCPlaceable()->GetServerPlaceable()->m_bLocked != 0)
+                    continue;
+            }
+
+            {
+                CSWSCreature* pServerC = pPlayer->GetServerCreature();
+                if (pServerC != 0) {
+                    unsigned long long uA1 = pServerC->m_attemptedAttackTargetId;
+                    unsigned long long uA2 = pServerC->m_oidAttemptedSpellTarget;
+                    unsigned long long uA3 = pServerC->m_oidGoingToBeAttackedBy;
+                    if (uA1 != OBJECT_INVALID) {
+                        CGameObject* pTarget1 = pServer->GetGameObject(uA1);
+                        if (pTarget1 != 0 && pTarget1->AsSWSObject() != 0 && !pTarget1->AsSWSObject()->GetDead())
+                            continue;
+                    }
+                    if (uA2 != OBJECT_INVALID && uA2 != uA1) {
+                        CGameObject* pTarget2 = pServer->GetGameObject(uA2);
+                        if (pTarget2 != 0 && pTarget2->AsSWSObject() != 0 && !pTarget2->AsSWSObject()->GetDead())
+                            continue;
+                    }
+                    if (uA3 != OBJECT_INVALID && uA3 != uA1 && uA3 != uA2) {
+                        CGameObject* pObj = pServer->GetGameObject(uA3);
+                        if (pObj != 0 && pObj->AsSWSObject() != 0 && !pObj->AsSWSObject()->GetDead()) {
+                            if (pObj->AsSWSCreature() == 0)
+                                continue;
+                            CSWCCreature* pCli = pObj->AsSWSCreature()->GetClientCreature();
+                            if (pCli == 0 || pCli->IsHostile())
+                                continue;
+                        }
+                    }
+                }
+            }
+            m_fEnemySightedTimer = -1.0f;
+            pPlayer->SetCombatMode(0);
+        } else {
             CSWSCreature* pServerC = pPlayer->GetServerCreature();
             if (pServerC == 0)
                 continue;
@@ -629,89 +680,6 @@ void CClientExoAppInternal::UpdateCombatMode()
                 continue;
             }
         }
-
-        {
-            CSWCCreature* pLocalC =
-                GetCreatureByGameObjectID(m_pParty->m_members[iChar].m_oidLastTarget);
-            int bLocal = pLocalC != 0;
-            if (!bLocal) {
-                CGameObject* pObject = GetGameObject(m_pParty->m_members[iChar].m_oidLastTarget);
-                if (pObject != 0)
-                    pplayer = pObject->AsSWCObject();
-            }
-            // On iteration 0, back off while the target is changing, then skip hostiles.
-            if (iChar == 0 && m_fTargetChanging > 0.0f)
-                continue;
-            if (bLocal && pLocalC->IsHostile())
-                continue;
-        }
-        if (pplayer != 0) {
-            CSWCDoor* pDoor = pplayer->AsSWCDoor();
-            if (pDoor != 0 && pplayer->AsSWCDoor()->GetServerDoor() != 0 &&
-                pplayer->AsSWCDoor()->GetServerDoor()->m_bLocked != 0)
-                continue;
-            CSWCPlaceable* pPlace = pplayer->AsSWCPlaceable();
-            if (pPlace != 0 && pplayer->AsSWCPlaceable()->GetServerPlaceable() != 0 &&
-                pplayer->AsSWCPlaceable()->GetServerPlaceable()->m_bLocked != 0)
-                continue;
-        }
-
-        {
-            CSWSCreature* pServerC = pPlayer->GetServerCreature();
-            if (pServerC == 0)
-                goto set_mode0;
-            CGameObject* pObj = 0;
-            unsigned long long uA1 = pServerC->m_attemptedAttackTargetId;
-            unsigned long long uA2 = pServerC->m_oidAttemptedSpellTarget;
-            unsigned long long uA3 = pServerC->m_oidGoingToBeAttackedBy;
-            if (uA1 != OBJECT_INVALID) {
-                CGameObject* pTarget1 = pServer->GetGameObject(uA1);
-                if (pTarget1 != 0 && pTarget1->AsSWSObject() != 0) {
-                    if (pTarget1->AsSWSObject()->GetDead() == 0)
-                        continue;
-                }
-            }
-            if (uA2 != OBJECT_INVALID && uA2 != uA1) {
-                CGameObject* pTarget2 = pServer->GetGameObject(uA2);
-                if (pTarget2 != 0 && pTarget2->AsSWSObject() != 0) {
-                    if (pTarget2->AsSWSObject()->GetDead() == 0)
-                        continue;
-                }
-            }
-            if (!(uA3 != uA1 && uA3 != OBJECT_INVALID && uA3 != uA2))
-                goto set_mode0;
-            pObj = pServer->GetGameObject(uA3);
-            if (pObj == 0 || pObj->AsSWSObject() == 0)
-                goto set_mode0;
-            if (pObj->AsSWSObject()->GetDead() != 0)
-                goto set_mode0;
-#ifdef K2_FIX_ENGINE_BUGS
-            // Only the attacker's death clears m_oidGoingToBeAttackedBy (EndCombatRound), so a
-            // hostile that announced an attack and then went idle held the party in combat mode.
-            {
-                CSWSCreature* pAttacker = pObj->AsSWSCreature();
-                if (pAttacker != 0 && pAttacker->m_oidAttackTarget == OBJECT_INVALID
-                    && pAttacker->m_attemptedAttackTargetId == OBJECT_INVALID
-                    && pAttacker->m_actionList.m_pInternal->m_nCount == 0) {
-                    pServerC->m_oidGoingToBeAttackedBy = OBJECT_INVALID;
-                    goto set_mode0;
-                }
-            }
-#endif
-            {
-                CSWSCreature* pC2 = pObj->AsSWSCreature();
-                if (pC2 == 0)
-                    continue;
-                CSWCCreature* pCli = pObj->AsSWSCreature()->GetClientCreature();
-                if (pCli == 0)
-                    continue;
-                if (pCli->IsHostile() != 0)
-                    continue;
-            }
-        }
-set_mode0:
-        m_fEnemySightedTimer = -1.0f;
-        pPlayer->SetCombatMode(0);
     }
 
     if (GetPlayerCreature() != 0 && (GetPlayerCreature()->m_nStateFlags & 1) != 0) {
@@ -1170,15 +1138,15 @@ void CClientExoAppInternal::UnloadModule()
     m_pGameObjectArray = new CGameObjectArray(1);
     g_pAppManager->m_pClientExoApp->SetAreaNotReadyToDisplay(1);
 
-    m_nPendingAutoPauseReason = PAUSE_MODE_NO_PENDING;
-    m_fEnemySightedTimer = 0;
-    m_fTrapSightedTimer = 0;
-    m_bTrapSighted = 0;
     m_fEnemyAutoPauseDelay = 0;
     m_fEnemyAutoPauseTimer = 0;
+    m_fEnemySightedTimer = 0;
+    m_fTrapSightedTimer = 0;
+    m_nPendingAutoPauseReason = PAUSE_MODE_NO_PENDING;
     m_bAutoPaused = 0;
-    m_combatMode = 0;
     m_bEnemySighted = 0;
+    m_bTrapSighted = 0;
+    m_combatMode = 0;
 }
 
 void CClientExoAppInternal::JournalUpdated(int nType, int nId, const CExoString& sEntry)
@@ -1240,13 +1208,11 @@ void CClientExoAppInternal::UpdateDeathSequence()
     if (nReason != 0) {
         m_fDeathSeqAccum = static_cast<float>(static_cast<unsigned int>(nNow - nOld)) / 1000.0f + m_fDeathSeqAccum;
 #if KOTOR1
-        float fFade;
+        float fFade = m_fDeathSeqFade;
         if (m_bGameOver) {
             m_bGameOver = 0;
             fFade = logf(m_fDeathSeqAccum * 0.25f) / -0.8f;
             m_fDeathSeqFade = fFade;
-        } else {
-            fFade = m_fDeathSeqFade;
         }
         if (m_fDeathSeqAccum <= 4.0f)
             SetGameSpeed(0.2f - logf(m_fDeathSeqAccum * 0.25f) / fFade);
@@ -1646,8 +1612,8 @@ void CClientExoAppInternal::SetPauseState(unsigned char nPauseMask, int bPause,
 
 void CClientExoAppInternal::SetPausedByCombat(int bPause, unsigned char nMode, int bForce)
 {
-    int nGuiState = m_pInGameGui->m_nGlobalDialogState;
-#if KOTOR1  // no mode-13 override, and the sound/rumble switch runs for every mode
+#if KOTOR1
+    int nGuiState = m_pInGameGui->m_nGlobalDialogState;  // no mode-13 override, and the sound/rumble switch runs for every mode
     if (bPause != 0 || nGuiState != 1) {
         if (bForce != 1 && nGuiState != 0)
             return;
@@ -1670,22 +1636,22 @@ void CClientExoAppInternal::SetPausedByCombat(int bPause, unsigned char nMode, i
         }
     }
 #else
-    if ((nGuiState == 1 && bPause == 0) || nGuiState == 0 || bForce == 1 || nMode == PAUSE_MODE_HELP) {
+    if ((m_pInGameGui->m_nGlobalDialogState == 1 && bPause == 0) || nMode == PAUSE_MODE_HELP || m_pInGameGui->m_nGlobalDialogState == 0 || bForce == 1) {
         int pauseState = GetPausedByCombat();
         if (!m_bTogglePauseAtEndOfFrame && pauseState != bPause) {
             m_bTogglePauseAtEndOfFrame = 1;
             m_combatPauseMode = nMode;
             m_combatPauseRequest = bPause;
-            if (nMode != 3) {
-                if (bPause == 1) {
-                    g_pExoInput->PauseRumble();
-                    g_pExoSound->SetSoundMode(CExoSound::CEXOSOUND_MODE_PAUSE, 0);
-                    m_bSoundPausedByCombat = 1;
-                } else {
-                    g_pExoInput->UnpauseRumble();
-                    g_pExoSound->SetSoundMode(CExoSound::CEXOSOUND_MODE_GENERIC, 0);
-                    m_bSoundPausedByCombat = 0;
-                }
+            if (nMode == 3)
+                return;
+            if (bPause == 1) {
+                g_pExoInput->PauseRumble();
+                g_pExoSound->SetSoundMode(CExoSound::CEXOSOUND_MODE_PAUSE, 0);
+                m_bSoundPausedByCombat = 1;
+            } else {
+                g_pExoInput->UnpauseRumble();
+                g_pExoSound->SetSoundMode(CExoSound::CEXOSOUND_MODE_GENERIC, 0);
+                m_bSoundPausedByCombat = 0;
             }
         }
     }
@@ -2237,8 +2203,8 @@ void CClientExoAppInternal::UpdateCamera(float fFrameTime)
     }
 
     m_fCameraCollision = 0.0f;
-    m_nReserved6 = 0;
-    m_nReserved7 = 0;
+    m_fCameraTilt = 0.0f;
+    m_fCameraTurn = 0.0f;
     m_pModule->m_bCameraMoved = 0;
 #else
     CSWCModule* pModule = m_pModule;
@@ -2403,8 +2369,8 @@ done_zoom:
     }
 
     m_fCameraCollision = 0.0f;
-    m_nReserved6 = 0;
-    m_nReserved7 = 0;
+    m_fCameraTilt = 0.0f;
+    m_fCameraTurn = 0.0f;
     m_pModule->m_bCameraMoved = 0;
 #endif
 }
@@ -2681,26 +2647,19 @@ int CClientExoAppInternal::WaitForMovie(int a)
         m_pEvilEndingMusic->Play(CResRef("evil_ending"), 8, 0, 1, 0);
     }
 
-    if (m_pMoviePlayer) {
-        int bStop = 0;
-        int nCount = 0;
-        while (IsMoviePlaying() == 1) {
-            if (bStop || !(nCount == 500)) {
-                // Skip the pump on this frame.
-            } else {
-                messagepump();
-                if (m_bWMCLOSEQuery == 1) {
-                    if (!m_pMoviePlayer)
-                        break;
+    int bCancelled = 0;
+    int nPumpCount = 0;
+    while (IsMoviePlaying() == 1) {
+        if (nPumpCount == 500 && !bCancelled) {
+            messagepump();
+            if (m_bWMCLOSEQuery == 1) {
+                if (m_pMoviePlayer)
                     m_pMoviePlayer->CancelMovie(1, 0);
-                    bStop = 1;
-                } else {
-                    bStop = 0;
-                }
-                nCount = 0;
-                continue;
+                bCancelled = 1;
             }
-            nCount++;
+            nPumpCount = 0;
+        } else {
+            nPumpCount++;
         }
     }
 #endif
@@ -3090,7 +3049,8 @@ int CClientExoAppInternal::ChangeCharacterToNextLivingPartyMember(int bOverride,
             int bHp = pSrv2->GetDeadTemp() != 0;
             if (bDead || bHp) {
                 nTries--;
-            } else if (bForce || pCreature->m_objectId == pPlayer->m_gameObjectId) {
+            }
+            if (bDead == 0 && bHp == 0 && (bForce || pCreature->m_objectId == pPlayer->m_gameObjectId)) {
                 nFound++;
             }
         }
@@ -3200,9 +3160,8 @@ void CClientExoAppInternal::InitializeClientOptions()
     if (ini.ReadIniEntry(sValue, CExoString(".\\swkotor2.ini"), CExoString("Game Options"),
                          CExoString("PrivacyConsent"))) {
         nConsent = sValue.AsINT();
-        g_PrivacyChecked = 1;
+        *static_cast<volatile bool*>(&g_PrivacyChecked) = 1;
         g_PrivacyConsentGiven = nConsent != 0;
-        // The SDKs get the flag re-read from memory.
         AspyrSetupSDKs(*static_cast<volatile bool*>(&g_PrivacyConsentGiven));
     } else {
         g_PrivacyChecked = 0;
@@ -3363,7 +3322,6 @@ void CClientExoAppInternal::StartPazaakGame(int nPlayerIndex, CExoString const& 
 #if KOTOR1
 void CClientExoAppInternal::SetEventDescriptions()
 {
-    int i;
     g_pExoInput->ClearAllInputEventDescriptions();
 
     // Keyboard action keys.
@@ -3544,268 +3502,177 @@ void CClientExoAppInternal::SetEventDescriptions()
     g_pExoInput->AddEvent(INPUTEVENT_MOUSE_WHEEL, INPUTCLASS_DIALOG);
     g_pExoInput->AddEvent(INPUTEVENT_MOUSE_WHEEL, INPUTCLASS_FREELOOK);
 
-    CExoIni   ini;
-    CExoString row;  // the "Action<i>[A|B]" row key
-    CExoString value;  // ReadIniEntry / Format result
-    CExoString langCol;  // "Language<clientLanguage>" column name
-    int used[256];
-    memset(used, 0, sizeof(used));
+    CExoIni ini;
+    CExoString sAction;    // the "Action<i>[A|B]" row key
+    CExoString sKey;       // ReadIniEntry / Format result
+    CExoString sLanguage;  // "Language<clientLanguage>" column name
+    int anKeysUsed[256];
+    memset(anKeysUsed, 0, sizeof(anKeysUsed));
+    int nKey;
 
-    C2DA* pKeymap = g_pRules->m_p2DArrays->m_pKeymap;
-    if (pKeymap) {
-        langCol = CExoString("Language") + CExoString(m_clientLanguage);
+    if (g_pRules->m_p2DArrays->m_pKeymap) {
+        sLanguage = CExoString("Language") + m_clientLanguage;
 
-        // Scan the keyboard range for the first binding that is not the disabled marker and has a
-        // valid-language entry.
-        int iScan;
-        for (iScan = INPUTEVENT_KEYMAP_FIRST; iScan < INPUTEVENT_KEYMAP_END; iScan++) {
-            row = CExoString("Action") + CExoString(iScan);
-            int nDisabled;
-            int bDisabled;
-            {
-                CExoString colDisabled("Disabled");
-                bDisabled = g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, colDisabled, &nDisabled) && nDisabled == 1;
-            }
-            if (iScan == INPUTEVENT_FREELOOK || bDisabled)
-                continue;
-            int nLang;
-            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, langCol, &nLang) && nLang >= 0)
+        // Use the client language's column when it has a binding for any enabled action, else column 0.
+        int nAction;
+        for (nAction = INPUTEVENT_KEYMAP_FIRST; nAction < INPUTEVENT_KEYMAP_END; ++nAction) {
+            sAction = CExoString("Action") + nAction;
+            bool bDisabled = g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "Disabled", &nKey) && nKey == 1;
+            if (nAction == INPUTEVENT_FREELOOK)
+                bDisabled = true;
+            if (!bDisabled && g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, sLanguage, &nKey) && nKey >= 0)
                 break;
         }
-        if (iScan == INPUTEVENT_KEYMAP_END)
-            langCol = CExoString("Language") + CExoString(0);
+        if (nAction == INPUTEVENT_KEYMAP_END)
+            sLanguage = CExoString("Language") + CExoString(0);
     }
 
-    for (i = INPUTEVENT_KEYMAP_FIRST; i < INPUTEVENT_KEYMAP_END; i++) {
-        row = CExoString("Action") + CExoString(i);
-
-        C2DA* pkm = g_pRules->m_p2DArrays->m_pKeymap;
-        int bDisabled;
-        int nDisabled;
-        {
-            CExoString colDisabled("Disabled");
-            bDisabled = pkm->GetINTEntry(row, colDisabled, &nDisabled) && nDisabled == 1;
-        }
-        if (i == INPUTEVENT_FREELOOK || bDisabled)
-            continue;
-
-        // The .ini override wins first.
-        int key = 0;
-        if (ini.ReadIniEntry(value, CExoString("swkotor.ini"), CExoString("Keymapping"), row)) {
-            key = value.AsINT() & 0xff;
-            if (used[key] && key != 0)
-                continue;
-
-            int nEventType = 0;
-            C2DA* pk2 = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pk2) {
-                int r2;
-                {
-                    CExoString colET("EventType");
-                    r2 = pk2->GetINTEntry(row, colET, &nEventType);
+    for (int nAction = INPUTEVENT_KEYMAP_FIRST; nAction < INPUTEVENT_KEYMAP_END; ++nAction) {
+        sAction = CExoString("Action") + nAction;
+        bool bDisabled = g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "Disabled", &nKey) && nKey == 1;
+        if (nAction == INPUTEVENT_FREELOOK)
+            bDisabled = true;
+        if (!bDisabled) {
+            if (ini.ReadIniEntry(sKey, "swkotor.ini", "Keymapping", sAction)) {
+                nKey = sKey.AsINT() & 0xff;
+                if (anKeysUsed[nKey] == 0 || nKey == 0) {
+                    int nEventType = 0;
+                    if (g_pRules->m_p2DArrays->m_pKeymap) {
+                        if (!g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "EventType", &nEventType))
+                            nEventType = 0;
+                    }
+                    if (nEventType == 1)
+                        g_pExoInput->CreateNewEvent(nAction, INPUTKIND_STATE, CExoInput::INPUTDEVICE_KEYBOARD,
+                                                    nKey, INPUTCONTROL_NONE);
+                    else
+                        g_pExoInput->CreateNewEvent(nAction, INPUTKIND_BUTTON, CExoInput::INPUTDEVICE_KEYBOARD,
+                                                    nKey, INPUTCONTROL_NONE);
                 }
-                if (r2 && nEventType == 1) {
-                    g_pExoInput->CreateNewEvent(i, INPUTKIND_STATE, CExoInput::INPUTDEVICE_KEYBOARD,
-                                                key, INPUTCONTROL_NONE);
-                    continue;
+            } else if (g_pRules->m_p2DArrays->m_pKeymap && g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, sLanguage, &nKey) && nKey >= 0) {
+                if (nAction == INPUTEVENT_LEFT_LOOKABOUT)  // always Left Alt
+                    nKey = CExoInput::KEYBOARD_LEFTALT;
+                if (anKeysUsed[nKey] == 0 || nKey == 0) {
+                    int nEventType = 0;
+                    if (g_pRules->m_p2DArrays->m_pKeymap) {
+                        if (!g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "EventType", &nEventType))
+                            nEventType = 0;
+                    }
+                    if (nEventType == 1)
+                        g_pExoInput->CreateNewEvent(nAction, INPUTKIND_STATE, CExoInput::INPUTDEVICE_KEYBOARD,
+                                                    nKey, INPUTCONTROL_NONE);
+                    else
+                        g_pExoInput->CreateNewEvent(nAction, INPUTKIND_BUTTON, CExoInput::INPUTDEVICE_KEYBOARD,
+                                                    nKey, INPUTCONTROL_NONE);
+                    if (nKey == 0)
+                        continue;
                 }
-            }
-            g_pExoInput->CreateNewEvent(i, INPUTKIND_BUTTON, CExoInput::INPUTDEVICE_KEYBOARD,
-                                        key, INPUTCONTROL_NONE);
-            continue;
-        }
 
-        // No .ini row, so the 2DA default binding stands.
-        pkm = g_pRules->m_p2DArrays->m_pKeymap;
-        if (pkm == 0)
-            continue;
-        if (!pkm->GetINTEntry(row, langCol, &key))
-            continue;
-        if (key < 0)
-            continue;
-        if (i == INPUTEVENT_LEFT_LOOKABOUT)  // always Left Alt
-            key = CExoInput::KEYBOARD_LEFTALT;
-
-        if (!used[key] || key == 0) {
-            int nEventType = 0;
-            C2DA* pk3 = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pk3) {
-                int r2;
-                {
-                    CExoString colET("EventType");
-                    r2 = pk3->GetINTEntry(row, colET, &nEventType);
-                }
-                if (r2 && nEventType == 1)
-                    g_pExoInput->CreateNewEvent(i, INPUTKIND_STATE, CExoInput::INPUTDEVICE_KEYBOARD,
-                                                key, INPUTCONTROL_NONE);
-                else
-                    g_pExoInput->CreateNewEvent(i, INPUTKIND_BUTTON,
-                                                CExoInput::INPUTDEVICE_KEYBOARD, key, INPUTCONTROL_NONE);
-            } else {
-                g_pExoInput->CreateNewEvent(i, INPUTKIND_BUTTON, CExoInput::INPUTDEVICE_KEYBOARD,
-                                            key, INPUTCONTROL_NONE);
-            }
-            if (key == 0)
-                continue;
-        }
-
-        // A non-empty binding derived from the 2DA default is saved back to the .ini.
-        value.Format(const_cast<char*>("%d"), key);
-        ini.WriteIniEntry(value, CExoString("swkotor.ini"), CExoString("Keymapping"), row);
-    }
-
-    for (i = INPUTEVENT_KEYMAP_AXIS_FIRST; i < INPUTEVENT_KEYMAP_AXIS_END; i++) {
-        row = (CExoString("Action") + CExoString(i)) + CExoString("A");
-
-        C2DA* pkm = g_pRules->m_p2DArrays->m_pKeymap;
-        int nDisabled;
-        {
-            CExoString colDisabled("Disabled");
-            if (pkm->GetINTEntry(row, colDisabled, &nDisabled) && nDisabled == 1)
-                continue;
-        }
-
-        int keyA = -1;
-        int keyB = -1;
-
-        if (ini.ReadIniEntry(value, CExoString("swkotor.ini"), CExoString("Keymapping"), row)) {
-            keyA = value.AsINT() & 0xff;
-        } else {
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm) {
-                pkm->GetINTEntry(row, langCol, &keyA);
-                if (keyA != 0) {
-                    value.Format(const_cast<char*>("%d"), keyA);
-                    ini.WriteIniEntry(value, CExoString("swkotor.ini"), CExoString("Keymapping"), row);
-                }
-            }
-        }
-
-        row = (CExoString("Action") + CExoString(i)) + CExoString("B");
-        if (ini.ReadIniEntry(value, CExoString("swkotor.ini"), CExoString("Keymapping"), row)) {
-            keyB = value.AsINT() & 0xff;
-        } else {
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm) {
-                pkm->GetINTEntry(row, langCol, &keyB);
-                if (keyB != 0) {
-                    value.Format(const_cast<char*>("%d"), keyB);
-                    ini.WriteIniEntry(value, CExoString("swkotor.ini"), CExoString("Keymapping"), row);
-                }
-            }
-        }
-
-        // Only a non-colliding pair is bound: used[keyA] wins unless it is empty, in which case an
-        // empty pair is bound or keyB when it is a different, unused key.
-        if (((keyA | keyB) & 0x80000000) != 0)
-            continue;
-        if (used[keyA]) {
-            if ((keyA | keyB) != 0)
-                continue;
-        } else {
-            if ((keyA | keyB) != 0 && (keyA == keyB || used[keyB]))
-                continue;
-        }
-        g_pExoInput->CreateNewEvent(i, INPUTKIND_BUTTON_AXIS, CExoInput::INPUTDEVICE_KEYBOARD,
-                                    keyB, keyA);
-    }
-
-    for (i = INPUTEVENT_KEYMAP_FIRST; i < INPUTEVENT_KEYMAP_END; i++) {
-        row = CExoString("Action") + CExoString(i);
-
-        C2DA* pkm = g_pRules->m_p2DArrays->m_pKeymap;
-        int bDisabled;
-        int nDisabled;
-        {
-            CExoString colDisabled("Disabled");
-            bDisabled = pkm->GetINTEntry(row, colDisabled, &nDisabled) && nDisabled == 1;
-        }
-        if (i == INPUTEVENT_FREELOOK || bDisabled)
-            continue;
-
-        int nKey;
-        int nRep, nWait, nRate K2_UNSET;
-        int nScale;
-        float fMag, fExp K2_UNSET;
-        if (g_pExoInput->EventExists(i)) {
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICPC"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_GAME);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICMiniGame"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_MINIGAME);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICPCGUI"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_GUI);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICDialog"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_DIALOG);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICFreeLook"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_FREELOOK);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICMovie"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_MOVIE);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("Repeatable"), &nRep) && nRep) {
-                if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, CExoString("RepeatWait"), &nWait)
-                    && g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, CExoString("RepeatRate"), &nRate))
-                    g_pExoInput->SetEventRepeatable(i, nWait, nRate);
-            }
-
-            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, CExoString("Scale"), &nScale) && nScale) {
-                if (g_pRules->m_p2DArrays->m_pKeymap->GetFLOATEntry(row, CExoString("ScaleMag"), &fMag)
-                    && g_pRules->m_p2DArrays->m_pKeymap->GetFLOATEntry(row, CExoString("ScaleExp"), &fExp))
-                    g_pExoInput->ScaleEvent(i, fMag, fExp);
+                // A non-empty binding derived from the 2DA default is saved back to the .ini.
+                sKey.Format(const_cast<char*>("%d"), nKey);
+                ini.WriteIniEntry(sKey, "swkotor.ini", "Keymapping", sAction);
             }
         }
     }
 
-    for (i = INPUTEVENT_KEYMAP_AXIS_FIRST; i < INPUTEVENT_KEYMAP_AXIS_END; i++) {
-        row = (CExoString("Action") + CExoString(i)) + CExoString("A");
-
-        C2DA* pkm = g_pRules->m_p2DArrays->m_pKeymap;
-        int nDisabled;
-        {
-            CExoString colDisabled("Disabled");
-            if (pkm->GetINTEntry(row, colDisabled, &nDisabled) && nDisabled == 1)
-                continue;
-        }
-
-        int nKey;
-        int nRep, nWait, nRate K2_UNSET;
-        int nScale;
-        float fMag, fExp K2_UNSET;
-        if (g_pExoInput->EventExists(i)) {
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICPC"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_GAME);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICMiniGame"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_MINIGAME);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICPCGUI"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_GUI);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICDialog"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_DIALOG);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICFreeLook"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_FREELOOK);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICMovie"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_MOVIE);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("Repeatable"), &nRep) && nRep) {
-                if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, CExoString("RepeatWait"), &nWait)
-                    && g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, CExoString("RepeatRate"), &nRate))
-                    g_pExoInput->SetEventRepeatable(i, nWait, nRate);
+    int nKey2;
+    for (int nAction = INPUTEVENT_KEYMAP_AXIS_FIRST; nAction < INPUTEVENT_KEYMAP_AXIS_END; ++nAction) {
+        sAction = CExoString("Action") + nAction + CExoString("A");
+        bool bDisabled = g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "Disabled", &nKey) && nKey == 1;
+        if (!bDisabled) {
+            int bReadKey = ini.ReadIniEntry(sKey, "swkotor.ini", "Keymapping", sAction);
+            nKey = -1;
+            if (bReadKey) {
+                nKey = sKey.AsINT() & 0xff;
+            } else if (g_pRules->m_p2DArrays->m_pKeymap) {
+                g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, sLanguage, &nKey);
+                if (nKey != 0) {
+                    sKey.Format(const_cast<char*>("%d"), nKey);
+                    ini.WriteIniEntry(sKey, "swkotor.ini", "Keymapping", sAction);
+                }
             }
 
-            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, CExoString("Scale"), &nScale) && nScale) {
-                if (g_pRules->m_p2DArrays->m_pKeymap->GetFLOATEntry(row, CExoString("ScaleMag"), &fMag)
-                    && g_pRules->m_p2DArrays->m_pKeymap->GetFLOATEntry(row, CExoString("ScaleExp"), &fExp))
-                    g_pExoInput->ScaleEvent(i, fMag, fExp);
+            nKey2 = -1;
+            sAction = CExoString("Action") + nAction + CExoString("B");
+            if (ini.ReadIniEntry(sKey, "swkotor.ini", "Keymapping", sAction)) {
+                nKey2 = sKey.AsINT() & 0xff;
+            } else if (g_pRules->m_p2DArrays->m_pKeymap) {
+                g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, sLanguage, &nKey2);
+                if (nKey2 != 0) {
+                    sKey.Format(const_cast<char*>("%d"), nKey2);
+                    ini.WriteIniEntry(sKey, "swkotor.ini", "Keymapping", sAction);
+                }
+            }
+
+            // Only a pair of two different unused keys, or an empty pair, is bound.
+            if (nKey >= 0 && nKey2 >= 0 &&
+                ((anKeysUsed[nKey] == 0 && anKeysUsed[nKey2] == 0 && nKey != nKey2) ||
+                 (nKey == 0 && nKey2 == 0)))
+                g_pExoInput->CreateNewEvent(nAction, INPUTKIND_BUTTON_AXIS, CExoInput::INPUTDEVICE_KEYBOARD,
+                                            nKey2, nKey);
+        }
+    }
+
+    int nValue;
+    int nRepeatRate;
+    int nRepeatWait;
+    float fScaleMag;
+    float fScaleExp;
+    for (int nAction = INPUTEVENT_KEYMAP_FIRST; nAction < INPUTEVENT_KEYMAP_END; ++nAction) {
+        sAction = CExoString("Action") + nAction;
+        bool bDisabled = g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "Disabled", &nKey) && nKey == 1;
+        if (nAction == INPUTEVENT_FREELOOK)
+            bDisabled = true;
+        if (!bDisabled && g_pExoInput->EventExists(nAction)) {
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICPC", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_GAME);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICMiniGame", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_MINIGAME);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICPCGUI", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_GUI);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICDialog", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_DIALOG);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICFreeLook", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_FREELOOK);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICMovie", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_MOVIE);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "Repeatable", &nValue) && nValue) {
+                if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "RepeatWait", &nRepeatWait) &&
+                    g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "RepeatRate", &nRepeatRate))
+                    g_pExoInput->SetEventRepeatable(nAction, nRepeatWait, nRepeatRate);
+            }
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "Scale", &nValue) && nValue) {
+                if (g_pRules->m_p2DArrays->m_pKeymap->GetFLOATEntry(sAction, "ScaleMag", &fScaleMag) &&
+                    g_pRules->m_p2DArrays->m_pKeymap->GetFLOATEntry(sAction, "ScaleExp", &fScaleExp))
+                    g_pExoInput->ScaleEvent(nAction, fScaleMag, fScaleExp);
+            }
+        }
+    }
+
+    for (int nAction = INPUTEVENT_KEYMAP_AXIS_FIRST; nAction < INPUTEVENT_KEYMAP_AXIS_END; ++nAction) {
+        sAction = CExoString("Action") + nAction + CExoString("A");
+        bool bDisabled = g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "Disabled", &nKey) && nKey == 1;
+        if (!bDisabled && g_pExoInput->EventExists(nAction)) {
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICPC", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_GAME);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICMiniGame", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_MINIGAME);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICPCGUI", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_GUI);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICDialog", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_DIALOG);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICFreeLook", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_FREELOOK);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICMovie", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_MOVIE);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "Repeatable", &nValue) && nValue) {
+                if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "RepeatWait", &nRepeatWait) &&
+                    g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "RepeatRate", &nRepeatRate))
+                    g_pExoInput->SetEventRepeatable(nAction, nRepeatWait, nRepeatRate);
+            }
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "Scale", &nValue) && nValue) {
+                if (g_pRules->m_p2DArrays->m_pKeymap->GetFLOATEntry(sAction, "ScaleMag", &fScaleMag) &&
+                    g_pRules->m_p2DArrays->m_pKeymap->GetFLOATEntry(sAction, "ScaleExp", &fScaleExp))
+                    g_pExoInput->ScaleEvent(nAction, fScaleMag, fScaleExp);
             }
         }
     }
@@ -3813,7 +3680,6 @@ void CClientExoAppInternal::SetEventDescriptions()
 #else
 void CClientExoAppInternal::SetEventDescriptions()
 {
-    int i;
     g_pExoInput->ClearAllInputEventDescriptions();
 
     // Keyboard action keys.
@@ -3979,261 +3845,169 @@ void CClientExoAppInternal::SetEventDescriptions()
     g_pExoInput->AddEvent(INPUTEVENT_MOUSE_WHEEL, INPUTCLASS_DIALOG);
     g_pExoInput->AddEvent(INPUTEVENT_MOUSE_WHEEL, INPUTCLASS_FREELOOK);
 
-    CExoIni   ini;
-    CExoString row;  // the "Action<i>[A|B]" row key
-    CExoString value;  // ReadIniEntry / Format result
-    CExoString langCol;  // "Language<clientLanguage>" column name
-    int used[256];
-    memset(used, 0, sizeof(used));
+    CExoIni ini;
+    CExoString sAction;    // the "Action<i>[A|B]" row key
+    CExoString sKey;       // ReadIniEntry / Format result
+    CExoString sLanguage;  // "Language<clientLanguage>" column name
+    int anKeysUsed[256];
+    memset(anKeysUsed, 0, sizeof(anKeysUsed));
+    int nKey;
 
     if (g_pRules->m_p2DArrays->m_pKeymap) {
-        langCol = CExoString("Language") + CExoString(m_clientLanguage);
+        sLanguage = CExoString("Language") + m_clientLanguage;
 
-        // Scan the keyboard range for the first binding that is not the disabled marker and has a
-        // valid-language entry.
-        int iScan;
-        for (iScan = INPUTEVENT_KEYMAP_FIRST; iScan < INPUTEVENT_KEYMAP_END; iScan++) {
-            row = CExoString("Action") + CExoString(iScan);
-            int nDisabled;
-            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, CExoString("Disabled"), &nDisabled) &&
-                !(nDisabled != 1))
-                continue;
-            int nLang;
-            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, langCol, &nLang) && nLang >= 0)
+        // Use the client language's column when it has a binding for any enabled action, else column 0.
+        int nAction;
+        for (nAction = INPUTEVENT_KEYMAP_FIRST; nAction < INPUTEVENT_KEYMAP_END; ++nAction) {
+            sAction = CExoString("Action") + nAction;
+            bool bDisabled = g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "Disabled", &nKey) && nKey == 1;
+            if (!bDisabled && g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, sLanguage, &nKey) && nKey >= 0)
                 break;
         }
-        if (iScan == INPUTEVENT_KEYMAP_END)
-            langCol = CExoString("Language") + CExoString(0);
+        if (nAction == INPUTEVENT_KEYMAP_END)
+            sLanguage = CExoString("Language") + CExoString(0);
     }
 
-    for (i = INPUTEVENT_KEYMAP_FIRST; i < INPUTEVENT_KEYMAP_END; i++) {
-        row = CExoString("Action") + CExoString(i);
-
-        C2DA* pkm = g_pRules->m_p2DArrays->m_pKeymap;
-        int nDisabled;
-        {
-            CExoString colDisabled("Disabled");
-            if (pkm->GetINTEntry(row, colDisabled, &nDisabled) && nDisabled == 1)
-                continue;
-        }
-
-        // The .ini override wins first.
-        int key = 0;
-        if (ini.ReadIniEntry(value, CExoString(".\\swkotor2.ini"), CExoString("Keymapping"), row)) {
-            key = value.AsINT() & 0xff;
-            if (key != 0 && used[key])
-                continue;
-
-            int nEventType = 0;
-            C2DA* pk2 = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pk2) {
-                int r2;
-                {
-                    CExoString colET("EventType");
-                    r2 = pk2->GetINTEntry(row, colET, &nEventType);
+    for (int nAction = INPUTEVENT_KEYMAP_FIRST; nAction < INPUTEVENT_KEYMAP_END; ++nAction) {
+        sAction = CExoString("Action") + nAction;
+        bool bDisabled = g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "Disabled", &nKey) && nKey == 1;
+        if (!bDisabled) {
+            if (ini.ReadIniEntry(sKey, ".\\swkotor2.ini", "Keymapping", sAction)) {
+                nKey = sKey.AsINT() & 0xff;
+                if (anKeysUsed[nKey] == 0 || nKey == 0) {
+                    int nEventType = 0;
+                    if (g_pRules->m_p2DArrays->m_pKeymap) {
+                        if (!g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "EventType", &nEventType))
+                            nEventType = 0;
+                    }
+                    if (nEventType == 1)
+                        g_pExoInput->CreateNewEvent(nAction, INPUTKIND_STATE, CExoInput::INPUTDEVICE_KEYBOARD,
+                                                    nKey, INPUTCONTROL_NONE);
+                    else
+                        g_pExoInput->CreateNewEvent(nAction, INPUTKIND_BUTTON, CExoInput::INPUTDEVICE_KEYBOARD,
+                                                    nKey, INPUTCONTROL_NONE);
                 }
-                if (r2 && nEventType == 1) {
-                    g_pExoInput->CreateNewEvent(i, INPUTKIND_STATE, CExoInput::INPUTDEVICE_KEYBOARD,
-                                                key, INPUTCONTROL_NONE);
-                    continue;
+            } else if (g_pRules->m_p2DArrays->m_pKeymap && g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, sLanguage, &nKey) && nKey >= 0) {
+                if (anKeysUsed[nKey] == 0 || nKey == 0) {
+                    int nEventType = 0;
+                    if (g_pRules->m_p2DArrays->m_pKeymap) {
+                        if (!g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "EventType", &nEventType))
+                            nEventType = 0;
+                    }
+                    if (nEventType == 1)
+                        g_pExoInput->CreateNewEvent(nAction, INPUTKIND_STATE, CExoInput::INPUTDEVICE_KEYBOARD,
+                                                    nKey, INPUTCONTROL_NONE);
+                    else
+                        g_pExoInput->CreateNewEvent(nAction, INPUTKIND_BUTTON, CExoInput::INPUTDEVICE_KEYBOARD,
+                                                    nKey, INPUTCONTROL_NONE);
+                    if (nKey == 0)
+                        continue;
                 }
-            }
-            g_pExoInput->CreateNewEvent(i, INPUTKIND_BUTTON, CExoInput::INPUTDEVICE_KEYBOARD,
-                                        key, INPUTCONTROL_NONE);
-            continue;
-        }
 
-        // No .ini row, so the 2DA default binding stands.
-        pkm = g_pRules->m_p2DArrays->m_pKeymap;
-        if (pkm == 0)
-            continue;
-        if (!pkm->GetINTEntry(row, langCol, &key))
-            continue;
-        if (key < 0)
-            continue;
-
-        if (!used[key] || key == 0) {
-            int nEventType = 0;
-            C2DA* pk3 = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pk3) {
-                int r2;
-                {
-                    CExoString colET("EventType");
-                    r2 = pk3->GetINTEntry(row, colET, &nEventType);
-                }
-                if (r2 && nEventType == 1)
-                    g_pExoInput->CreateNewEvent(i, INPUTKIND_STATE, CExoInput::INPUTDEVICE_KEYBOARD,
-                                                key, INPUTCONTROL_NONE);
-                else
-                    g_pExoInput->CreateNewEvent(i, INPUTKIND_BUTTON,
-                                                CExoInput::INPUTDEVICE_KEYBOARD, key, INPUTCONTROL_NONE);
-            } else {
-                g_pExoInput->CreateNewEvent(i, INPUTKIND_BUTTON, CExoInput::INPUTDEVICE_KEYBOARD,
-                                            key, INPUTCONTROL_NONE);
-            }
-            if (key == 0)
-                continue;
-        }
-
-        // A non-empty binding derived from the 2DA default is saved back to the .ini.
-        value.Format(const_cast<char*>("%d"), key);
-        ini.WriteIniEntry(value, CExoString(".\\swkotor2.ini"), CExoString("Keymapping"), row);
-    }
-
-    for (i = INPUTEVENT_KEYMAP_AXIS_FIRST; i < INPUTEVENT_KEYMAP_AXIS_END; i++) {
-        row = (CExoString("Action") + CExoString(i)) + CExoString("A");
-
-        C2DA* pkm = g_pRules->m_p2DArrays->m_pKeymap;
-        int nDisabled;
-        {
-            CExoString colDisabled("Disabled");
-            if (pkm->GetINTEntry(row, colDisabled, &nDisabled) && nDisabled == 1)
-                continue;
-        }
-
-        int keyA = -1;
-        int keyB = -1;
-
-        if (ini.ReadIniEntry(value, CExoString(".\\swkotor2.ini"), CExoString("Keymapping"), row)) {
-            keyA = value.AsINT() & 0xff;
-        } else {
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm) {
-                pkm->GetINTEntry(row, langCol, &keyA);
-                if (keyA != 0) {
-                    value.Format(const_cast<char*>("%d"), keyA);
-                    ini.WriteIniEntry(value, CExoString(".\\swkotor2.ini"), CExoString("Keymapping"), row);
-                }
-            }
-        }
-
-        row = (CExoString("Action") + CExoString(i)) + CExoString("B");
-        if (ini.ReadIniEntry(value, CExoString(".\\swkotor2.ini"), CExoString("Keymapping"), row)) {
-            keyB = value.AsINT() & 0xff;
-        } else {
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm) {
-                pkm->GetINTEntry(row, langCol, &keyB);
-                if (keyB != 0) {
-                    value.Format(const_cast<char*>("%d"), keyB);
-                    ini.WriteIniEntry(value, CExoString(".\\swkotor2.ini"), CExoString("Keymapping"), row);
-                }
-            }
-        }
-
-        // Only a non-colliding pair is bound: used[keyA] wins unless it is empty, in which case an
-        // empty pair is bound or keyB when it is a different, unused key.
-        if (((keyA | keyB) & 0x80000000) != 0)
-            continue;
-        if (used[keyA]) {
-            if ((keyA | keyB) != 0)
-                continue;
-        } else {
-            if ((keyA | keyB) != 0 && (keyA == keyB || used[keyB]))
-                continue;
-        }
-        g_pExoInput->CreateNewEvent(i, INPUTKIND_BUTTON_AXIS, CExoInput::INPUTDEVICE_KEYBOARD,
-                                    keyB, keyA);
-    }
-
-    for (i = INPUTEVENT_KEYMAP_FIRST; i < INPUTEVENT_KEYMAP_END; i++) {
-        row = CExoString("Action") + CExoString(i);
-
-        C2DA* pkm = g_pRules->m_p2DArrays->m_pKeymap;
-        int nKey;
-        int nRep, nWait, nRate K2_UNSET;
-        int nScale;
-        float fMag, fExp K2_UNSET;
-        int nDisabled;
-        {
-            CExoString colDisabled("Disabled");
-            if (pkm->GetINTEntry(row, colDisabled, &nDisabled) && nDisabled == 1)
-                continue;
-        }
-
-        if (g_pExoInput->EventExists(i)) {
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICPC"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_GAME);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICMiniGame"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_MINIGAME);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICPCGUI"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_GUI);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICDialog"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_DIALOG);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICFreeLook"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_FREELOOK);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICMovie"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_MOVIE);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            {
-                if (pkm->GetINTEntry(row, CExoString("Repeatable"), &nRep) && nRep) {
-                    if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, CExoString("RepeatWait"), &nWait)
-                        && g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, CExoString("RepeatRate"), &nRate))
-                        g_pExoInput->SetEventRepeatable(i, nWait, nRate);
-                }
-            }
-
-            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, CExoString("Scale"), &nScale) && nScale) {
-                if (g_pRules->m_p2DArrays->m_pKeymap->GetFLOATEntry(row, CExoString("ScaleMag"), &fMag)
-                    && g_pRules->m_p2DArrays->m_pKeymap->GetFLOATEntry(row, CExoString("ScaleExp"), &fExp))
-                    g_pExoInput->ScaleEvent(i, fMag, fExp);
+                // A non-empty binding derived from the 2DA default is saved back to the .ini.
+                sKey.Format(const_cast<char*>("%d"), nKey);
+                ini.WriteIniEntry(sKey, ".\\swkotor2.ini", "Keymapping", sAction);
             }
         }
     }
 
-    for (i = INPUTEVENT_KEYMAP_AXIS_FIRST; i < INPUTEVENT_KEYMAP_AXIS_END; i++) {
-        row = (CExoString("Action") + CExoString(i)) + CExoString("A");
-
-        C2DA* pkm = g_pRules->m_p2DArrays->m_pKeymap;
-        int nKey;
-        int nRep, nWait, nRate K2_UNSET;
-        int nScale;
-        float fMag, fExp K2_UNSET;
-        int nDisabled;
-        {
-            CExoString colDisabled("Disabled");
-            if (pkm->GetINTEntry(row, colDisabled, &nDisabled) && nDisabled == 1)
-                continue;
-        }
-
-        if (g_pExoInput->EventExists(i)) {
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICPC"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_GAME);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICMiniGame"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_MINIGAME);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICPCGUI"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_GUI);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICDialog"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_DIALOG);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICFreeLook"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_FREELOOK);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            if (pkm->GetINTEntry(row, CExoString("ICMovie"), &nKey) && nKey)
-                g_pExoInput->AddEvent(i, INPUTCLASS_MOVIE);
-            pkm = g_pRules->m_p2DArrays->m_pKeymap;
-            {
-                if (pkm->GetINTEntry(row, CExoString("Repeatable"), &nRep) && nRep) {
-                    if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, CExoString("RepeatWait"), &nWait)
-                        && g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, CExoString("RepeatRate"), &nRate))
-                        g_pExoInput->SetEventRepeatable(i, nWait, nRate);
+    int nKey2;
+    for (int nAction = INPUTEVENT_KEYMAP_AXIS_FIRST; nAction < INPUTEVENT_KEYMAP_AXIS_END; ++nAction) {
+        sAction = CExoString("Action") + nAction + CExoString("A");
+        bool bDisabled = g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "Disabled", &nKey) && nKey == 1;
+        if (!bDisabled) {
+            int bReadKey = ini.ReadIniEntry(sKey, ".\\swkotor2.ini", "Keymapping", sAction);
+            nKey = -1;
+            if (bReadKey) {
+                nKey = sKey.AsINT() & 0xff;
+            } else if (g_pRules->m_p2DArrays->m_pKeymap) {
+                g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, sLanguage, &nKey);
+                if (nKey != 0) {
+                    sKey.Format(const_cast<char*>("%d"), nKey);
+                    ini.WriteIniEntry(sKey, ".\\swkotor2.ini", "Keymapping", sAction);
                 }
             }
 
-            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(row, CExoString("Scale"), &nScale) && nScale) {
-                if (g_pRules->m_p2DArrays->m_pKeymap->GetFLOATEntry(row, CExoString("ScaleMag"), &fMag)
-                    && g_pRules->m_p2DArrays->m_pKeymap->GetFLOATEntry(row, CExoString("ScaleExp"), &fExp))
-                    g_pExoInput->ScaleEvent(i, fMag, fExp);
+            nKey2 = -1;
+            sAction = CExoString("Action") + nAction + CExoString("B");
+            if (ini.ReadIniEntry(sKey, ".\\swkotor2.ini", "Keymapping", sAction)) {
+                nKey2 = sKey.AsINT() & 0xff;
+            } else if (g_pRules->m_p2DArrays->m_pKeymap) {
+                g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, sLanguage, &nKey2);
+                if (nKey2 != 0) {
+                    sKey.Format(const_cast<char*>("%d"), nKey2);
+                    ini.WriteIniEntry(sKey, ".\\swkotor2.ini", "Keymapping", sAction);
+                }
+            }
+
+            // Only a pair of two different unused keys, or an empty pair, is bound.
+            if (nKey >= 0 && nKey2 >= 0 &&
+                ((anKeysUsed[nKey] == 0 && anKeysUsed[nKey2] == 0 && nKey != nKey2) ||
+                 (nKey == 0 && nKey2 == 0)))
+                g_pExoInput->CreateNewEvent(nAction, INPUTKIND_BUTTON_AXIS, CExoInput::INPUTDEVICE_KEYBOARD,
+                                            nKey2, nKey);
+        }
+    }
+
+    int nValue;
+    int nRepeatRate;
+    int nRepeatWait;
+    float fScaleMag;
+    float fScaleExp;
+    for (int nAction = INPUTEVENT_KEYMAP_FIRST; nAction < INPUTEVENT_KEYMAP_END; ++nAction) {
+        sAction = CExoString("Action") + nAction;
+        bool bDisabled = g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "Disabled", &nKey) && nKey == 1;
+        if (!bDisabled && g_pExoInput->EventExists(nAction)) {
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICPC", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_GAME);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICMiniGame", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_MINIGAME);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICPCGUI", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_GUI);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICDialog", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_DIALOG);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICFreeLook", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_FREELOOK);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICMovie", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_MOVIE);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "Repeatable", &nValue) && nValue) {
+                if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "RepeatWait", &nRepeatWait) &&
+                    g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "RepeatRate", &nRepeatRate))
+                    g_pExoInput->SetEventRepeatable(nAction, nRepeatWait, nRepeatRate);
+            }
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "Scale", &nValue) && nValue) {
+                if (g_pRules->m_p2DArrays->m_pKeymap->GetFLOATEntry(sAction, "ScaleMag", &fScaleMag) &&
+                    g_pRules->m_p2DArrays->m_pKeymap->GetFLOATEntry(sAction, "ScaleExp", &fScaleExp))
+                    g_pExoInput->ScaleEvent(nAction, fScaleMag, fScaleExp);
+            }
+        }
+    }
+
+    for (int nAction = INPUTEVENT_KEYMAP_AXIS_FIRST; nAction < INPUTEVENT_KEYMAP_AXIS_END; ++nAction) {
+        sAction = CExoString("Action") + nAction + CExoString("A");
+        bool bDisabled = g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "Disabled", &nKey) && nKey == 1;
+        if (!bDisabled && g_pExoInput->EventExists(nAction)) {
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICPC", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_GAME);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICMiniGame", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_MINIGAME);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICPCGUI", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_GUI);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICDialog", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_DIALOG);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICFreeLook", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_FREELOOK);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "ICMovie", &nValue) && nValue)
+                g_pExoInput->AddEvent(nAction, INPUTCLASS_MOVIE);
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "Repeatable", &nValue) && nValue) {
+                if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "RepeatWait", &nRepeatWait) &&
+                    g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "RepeatRate", &nRepeatRate))
+                    g_pExoInput->SetEventRepeatable(nAction, nRepeatWait, nRepeatRate);
+            }
+            if (g_pRules->m_p2DArrays->m_pKeymap->GetINTEntry(sAction, "Scale", &nValue) && nValue) {
+                if (g_pRules->m_p2DArrays->m_pKeymap->GetFLOATEntry(sAction, "ScaleMag", &fScaleMag) &&
+                    g_pRules->m_p2DArrays->m_pKeymap->GetFLOATEntry(sAction, "ScaleExp", &fScaleExp))
+                    g_pExoInput->ScaleEvent(nAction, fScaleMag, fScaleExp);
             }
         }
     }
@@ -4287,7 +4061,7 @@ void CClientExoAppInternal::ShowLoadScreen(int bFade, int bMusic, int bPauseMusi
 
 #if KOTOR1
 void IosTemporaryDisableInteraction(int b);
-extern bool g_bIsInBackground;
+extern volatile bool g_bIsInBackground;
 
 void CClientExoAppInternal::ShowLoadScreen(int bFade, int bMusic, int bPauseMusic)
 {
@@ -4739,9 +4513,9 @@ void CClientExoAppInternal::ReadAndSetVideoMode(int a, int b)
 }
 #endif
 
-// EFFECTIVE (K1 armv7): the devMode memset's vector stores issue in another order.
 int CClientExoAppInternal::GetNearestVideoMode(unsigned int a, unsigned int b, unsigned char c, unsigned int d)
 {
+    PortDevMode devMode;
     if (a == 0)
         a = g_nScreenWidth;
     if (b == 0)
@@ -4752,14 +4526,13 @@ int CClientExoAppInternal::GetNearestVideoMode(unsigned int a, unsigned int b, u
         d = g_nDesiredFullScreenRefreshRate;
     int nMode = CAuroraInterface::GetNearestVideoMode(a, b, c, d);
 #if KOTOR1  // the enumerated mode must also have the requested depth
-    _devicemodeA devMode;
     memset(&devMode, 0, sizeof(devMode));
     devMode.m_size = sizeof(devMode);
     if (EnumDisplaySettingsA(0, nMode, &devMode) == 0)
         return -1;
     return devMode.m_bitsPerPel == c ? nMode : -1;
 #else
-    PortDevMode devMode = PortDevMode();
+    memset(&devMode, 0, sizeof(devMode));
     devMode.m_size = sizeof(devMode);
     if (EnumDisplaySettingsA(0, nMode, &devMode))
         return nMode;
@@ -4821,8 +4594,10 @@ int CClientExoAppInternal::ReadVideoModeSettings(unsigned int* pWidth, unsigned 
     if (ini.ReadIniEntry(sValue, CExoString(".\\swkotor2.ini"),
                          CExoString("Graphics Options"), CExoString("RefreshRate"))) {
         g_nDesiredFullScreenRefreshRate = sValue.AsINT();
+        *pRefresh = g_nDesiredFullScreenRefreshRate;
+    } else {
+        *pRefresh = g_nDesiredFullScreenRefreshRate;
     }
-    *pRefresh = g_nDesiredFullScreenRefreshRate;
 
     if (*pWidth == 0 || *pHeight == 0
         || !CAuroraInterface::IsSupportedResolution(*pWidth, *pHeight)) {
@@ -5317,7 +5092,6 @@ void CSWCPlayer::SetPrimaryPCPortraitId(unsigned short nPortraitId) {
 }
 
 CClientExoAppInternal::CClientExoAppInternal()
-    : m_aReserved1()
 {
     m_bStartMenuMusicOnMovieEnd = 1;
     m_viewTriggers = 1;
@@ -5328,42 +5102,41 @@ CClientExoAppInternal::CClientExoAppInternal()
     m_bClientInitialized = 0;
     m_debugMode = 0;
     m_nReserved12 = 0;
+    m_playerCreatureId = OBJECT_INVALID;
+    m_sceneCreatureId = OBJECT_INVALID;
+    m_nReserved1 = 0;
+    m_pMainMenuPanel = 0;
+    m_pStartScreen = 0;
+    m_nReserved2 = 0;
+    m_nReserved3 = 0;
+    m_pPlayModulePanel = 0;
     m_pModule = 0;
+    m_pLoadModulePanel = 0;
+    m_nReserved5 = 0;
     m_pSWCMessage = 0;
+    m_pQuestJournal = 0;
+    m_pWorldJournal = 0;
+    m_pCharGenPanel = 0;
     m_pLoadGameLoadBar = 0;
     m_loadBarState = 0;
+    m_pSWGuiManager = 0;
+    m_pLoadScreenObj = 0;
+    m_pLegalScreen = 0;
     m_pServerInfo = 0;
     m_inputClass = INPUTCLASS_GAME;
     m_moveTypeMode = 0;
     m_bInputDisabled = 0;
+    m_combatMode = 0;
+    m_bEnemySighted = 0;
     m_bTrapSighted = 0;
     m_actionKeyCount = 0;
     m_hitCheckMaterialMask = 0;
-    m_playerCreatureId = OBJECT_INVALID;
-    m_sceneCreatureId = OBJECT_INVALID;
-    m_pLoadModulePanel = 0;
-    m_combatMode = 0;
-    m_bEnemySighted = 0;
-    m_pWorldJournal = 0;
-    m_pQuestJournal = 0;
-    m_nReserved2 = 0;
-    m_nReserved1 = 0;
-    m_pPlayModulePanel = 0;
-    m_nReserved3 = 0;
-    m_pCharGenPanel = 0;
-    m_nReserved5 = 0;
-    m_pLoadScreenObj = 0;
-    m_pSWGuiManager = 0;
-    m_pMainMenuPanel = 0;
-    m_pLegalScreen = 0;
-    m_pStartScreen = 0;
-    m_keyboardModalFlags[0] = 0;
-    m_keyboardModalFlags[1] = 0;
-    m_keyboardModalFlags[2] = 0;
-    m_keyboardModalFlags[3] = 0;
-    m_keyboardModalFlags[4] = 0;
-    m_keyboardModalFlags[5] = 0;
-    m_keyboardModalFlags[6] = 0;
+    memset(m_keyboardModalFlags, 0, sizeof(m_keyboardModalFlags));
+    m_drivingTimerReset = 0;
+    m_nLastDriveTime = 0;
+    m_nDriveKeyPressTime = 0;
+    m_nReserved8 = 0;
+    m_nReserved9 = 0;
     m_nScrollSpeedX = 0;
     m_nScrollSpeedY = 0;
     m_bClientImeUI = 0;
@@ -5376,26 +5149,26 @@ CClientExoAppInternal::CClientExoAppInternal()
     m_captureEvents = 0;
     m_captureEventPlayBack = 0;
     m_captureEventPlayBackRate = 30;
-    m_currentTexturePack = 0xff;
-    m_currentVideoMode = -1;
-    m_nLastDriveTime = 0;
-    m_drivingTimerReset = 0;
-    m_nDriveKeyPressTime = 0;
-    m_nReserved8 = 0;
-    m_nReserved9 = 0;
     m_pInGameGui = 0;
-    m_fQueuedAnimDelay = 0.0f;
-    m_nReserved10 = 0;
-    m_nReserved11 = 0;
-    m_characterFileSize = 0;
-    m_characterFileSubDir = 0;
-    m_pCharacterFileBuffer = 0;
-    m_pauseFlags = 0;
     m_containerOpened = CGameObjectArray::INVALIDOBJID;
     m_oidReserved1 = CGameObjectArray::INVALIDOBJID;
+    m_nPlayerAnimation = 0;
+    m_nPlayerAnimationFlags = 0;
+    m_nPlayerAnimationState = 0;
+    m_fQueuedAnimDelay = 0.0f;
+    m_currentVideoMode = -1;
+    m_currentTexturePack = 0xff;
+    m_pCharacterFileBuffer = 0;
+    m_characterFileSize = 0;
+    m_characterFileSubDir = 0;
     m_pSoundSetList = 0;
     m_pItemDropSounds = 0;
+    m_pauseFlags = 0;
     m_pauseExclusionList = new CExoLinkedList<unsigned long long>;
+    m_pWorldTimer = 0;
+    m_pExclusionTimer = 0;
+    m_pPauseTimer = 0;
+    m_pAnimationTimer = 0;
     m_pMoviePlayer = 0;
     m_bShowMouseAtMovieEnd = 0;
     m_nReserved4 = 0;
@@ -5403,33 +5176,29 @@ CClientExoAppInternal::CClientExoAppInternal()
     m_inStartNewModule = 0;
     m_bSendAreaLoadedAfterMovie = 0;
     m_fCameraCollision = 0;
-    m_nReserved6 = 0;
-    m_nReserved7 = 0;
+    m_fCameraTilt = 0.0f;
+    m_fCameraTurn = 0.0f;
     m_lastDialogSpeaker = CGameObjectArray::INVALIDOBJID;
-    m_pExclusionTimer = 0;
-    m_pWorldTimer = 0;
-    m_pAnimationTimer = 0;
-    m_pPauseTimer = 0;
-    m_bEndGamePending = 0;
-    m_bDisplayEndGameGui = 1;
     m_pMenuMusic = 0;
     m_pLoadMusic = 0;
-    m_bLoadGameLoadBarActive = 0;
     m_bRenderTilePathNodes = 0;
+    m_bLoadGameLoadBarActive = 0;
     m_pWalkToRingVFX = 0;
     m_nReserved13 = 0;
     m_bQuitClicked = 0;
     m_bWMCLOSEQuery = 0;
     m_bReachedMainMenu = 0;
     m_bShowWalkToRingVFX = 0;
+    m_bEndGamePending = 0;
+    m_bDisplayEndGameGui = 1;
     m_nExportRequestState = 0;
     m_nLoadGameError = 0;
     m_bOptionsPanelOpen = 0;
     m_pMGOArray = new CSWMiniGameObjectArray;
     m_pParty = new CSWParty;
-    m_pPlayerControl = 0;
     m_bAreaNotReadyToDisplay = 1;
     m_fDriveInterruptDelay = -1.0f;
+    m_pPlayerControl = 0;
     m_controlType = 1;
     m_nGameOverReason = 0;
     m_bGameOver = 1;
@@ -5437,53 +5206,53 @@ CClientExoAppInternal::CClientExoAppInternal()
     m_fDeathSeqAccum = 0;
     m_fDeathSeqFade = 0;
     m_lastPartyMemberTempKilled = OBJECT_INVALID;
-    m_lastClickedOnTarget = OBJECT_INVALID;
     m_lastTarget = OBJECT_INVALID;
-    m_bDialogSent = 0;
-    m_bDialogModelsSent = 0;
+    m_lastClickedOnTarget = OBJECT_INVALID;
     m_bCanSendDialog = 0;
     m_nCanSendDialogTime = 0;
+    m_bDialogSent = 0;
+    m_bDialogModelsSent = 0;
     m_loadScreenName = "";
-    m_tutorialObjB = OBJECT_INVALID;
-    m_tutorialObjA = OBJECT_INVALID;
-    m_nPendingAutoPauseReason = PAUSE_MODE_NO_PENDING;
-    m_tutorialReason = TUTORIAL_NONE;
-    m_futureLeader = OBJECT_INVALID;
-    m_oidReserved2 = OBJECT_INVALID;
-    m_oidCreatureCache = OBJECT_INVALID;
-    m_bTogglePauseAtEndOfFrame = 0;
+    m_bLoadScreenNameSet = 0;
+    m_bLoadFromIFO = 0;
     m_bRunScriptSet = 0;
     m_bGuiGameSlow = 0;
     m_bLoadingSaveGame = 0;
-    m_combatPauseRequest = 0;
-    m_fEnemyAutoPauseDelay = 0;
-    m_fEnemyAutoPauseTimer = 0;
-    m_fPartyDownPauseCooldown = 0.0f;
-    m_fTrapSightedTimer = 0;
-    m_fEnemySightedTimer = 0;
-    m_tutorialTimerSpan = 0;
-    m_pCreatureCache = 0;
-    m_mouseHideMask = 0;
-    m_bLoadScreenNameSet = 0;
-    m_bLoadFromIFO = 0;
+    m_futureLeader = OBJECT_INVALID;
+    m_oidReserved2 = OBJECT_INVALID;
     m_fTargetHiddenTime = 0.0f;
-    m_bAutoPaused = 0;
     m_fCombatStreak = 0.0f;
     m_fStatusSummaryDelay = 0.0f;
     m_fEndGameDelay = 0;
-    m_restoreMouseX = 0;
-    m_restoreMouseY = 0;
-    m_nReserved15[0] = 0;
-    m_nReserved15[1] = 0;
+    m_bTogglePauseAtEndOfFrame = 0;
+    m_combatPauseRequest = 0;
+    m_bAutoPaused = 0;
+    m_fEnemyAutoPauseDelay = 0;
+    m_fEnemyAutoPauseTimer = 0;
+    m_fEnemySightedTimer = 0;
+    m_fTrapSightedTimer = 0;
+    m_nPendingAutoPauseReason = PAUSE_MODE_NO_PENDING;
+    m_fPartyDownPauseCooldown = 0.0f;
     m_nReserved14 = 0;
     m_videoEffectType = VIDEO_EFFECT_NONE;
+    m_tutorialObjA = OBJECT_INVALID;
+    m_tutorialObjB = OBJECT_INVALID;
+    m_tutorialTimerSpan = 0;
+    m_tutorialReason = TUTORIAL_NONE;
+    m_oidCreatureCache = OBJECT_INVALID;
+    m_pCreatureCache = 0;
+    m_nReserved15[1] = 0;
+    m_nReserved15[0] = 0;
+    m_restoreMouseY = 0;
+    m_restoreMouseX = 0;
+    m_mouseHideMask = 0;
     m_fMouseShowTimer = -1.0f;
     m_attackMashTutorialTimer = 0;
     memset(m_loadStep, 0, sizeof(unsigned int) + 1);
     memset(m_liveContent, 0, sizeof(m_liveContent));
-    m_gamePlayHint = 0;
     m_loadScreenHintUpdateTimer = 0;
     m_nLoadScreenHintLastTime = 0;
+    m_gamePlayHint = 0;
 #if KOTOR1
     m_storyHint[0] = 0;
 #else
@@ -5491,8 +5260,8 @@ CClientExoAppInternal::CClientExoAppInternal()
 #endif
     m_bMainMenuReset = 0;
     m_bLastTargetChanged = 0;
-    m_fTargetChanging = 0;
     m_flags524_bit1 = 0;
+    m_fTargetChanging = 0;
     m_pClientOptions = new CClientOptions;
     m_moduleResourceFlags = 0;
     m_nReserved16 = 0;
@@ -5525,16 +5294,14 @@ CClientExoAppInternal::~CClientExoAppInternal()
     }
 }
 
-// EFFECTIVE (K1 armv7): the two inlined GetCreatureByGameObjectID out-slots sit at 0xc / 0x8 in the orig, 0x8 / 0xc
-// in ours (arm64 merges them into one slot in both).
 int CClientExoAppInternal::GetClientMeleeAnimation(unsigned long long nObjId1, unsigned long long nObjId2,
                                                   unsigned short nAttackIndex, int nArg4, int nArg5,
                                                   int nArg6)
 {
     CSWCCreature* pCreature1 = GetCreatureByGameObjectID(
-        (nObjId1 == OBJECT_INVALID) ? nObjId1 : (nObjId1 | CLIENT_OBJECT_ID_FLAG));
+        ServerToClientObjectId(nObjId1));
     CSWCCreature* pCreature2 = GetCreatureByGameObjectID(
-        (nObjId2 == OBJECT_INVALID) ? nObjId2 : (nObjId2 | CLIENT_OBJECT_ID_FLAG));
+        ServerToClientObjectId(nObjId2));
 
     if (pCreature1 == 0)
         return 0;
@@ -5764,53 +5531,40 @@ uint64_t CClientExoAppInternal::GetNextLoadScreenHintSTRREF(const CExoString& sM
         else
             bStory = 1;
     }
+    nRet = 0;
     if (bStory)
     {
-        int nIndex = m_storyHint[0];
-        int nLookup;
-        {
-            CExoString sColumn("StoryHint");
-            nLookup = pTable->GetINTEntry(nIndex, sColumn, &nResult);
-        }
-        if (nLookup == 0)
-        {
-            m_storyHint[0] = 0;
-            {
-                CExoString sColumn("StoryHint");
-                nLookup = pTable->GetINTEntry(0, sColumn, &nResult);
-            }
-        }
-        if (nLookup)
+        if (pTable->GetINTEntry(m_storyHint[0], CExoString("StoryHint"), &nResult))
         {
             nRet = nResult;
             ++m_storyHint[0];
         }
         else
-            nRet = 0;
+        {
+            m_storyHint[0] = 0;
+            if (pTable->GetINTEntry(m_storyHint[0], CExoString("StoryHint"), &nResult))
+            {
+                nRet = nResult;
+                ++m_storyHint[0];
+            }
+        }
     }
     else
     {
-        int nIndex = m_gamePlayHint;
-        int nLookup;
-        {
-            CExoString sColumn("GamePlayHint");
-            nLookup = pTable->GetINTEntry(nIndex, sColumn, &nResult);
-        }
-        if (nLookup == 0)
-        {
-            m_gamePlayHint = 0;
-            {
-                CExoString sColumn("GamePlayHint");
-                nLookup = pTable->GetINTEntry(0, sColumn, &nResult);
-            }
-        }
-        if (nLookup)
+        if (pTable->GetINTEntry(m_gamePlayHint, CExoString("GamePlayHint"), &nResult))
         {
             nRet = nResult;
             ++m_gamePlayHint;
         }
         else
-            nRet = 0;
+        {
+            m_gamePlayHint = 0;
+            if (pTable->GetINTEntry(m_gamePlayHint, CExoString("GamePlayHint"), &nResult))
+            {
+                nRet = nResult;
+                ++m_gamePlayHint;
+            }
+        }
     }
     pTable->Unload2DArray();
     delete pTable;
@@ -5844,110 +5598,96 @@ uint64_t CClientExoAppInternal::GetNextLoadScreenHintSTRREF(const CExoString& sM
         }
     }
 
+    int nRet = 0;
     int nResult = 0;
-    int nRet;
-    C2DA* pTable;
-    if (nModuleType == 1)
-        goto l_t1;
-    if (nModuleType == 2)
-        goto l_story;
-    else
+    int bStory;
+    switch (nModuleType)
     {
-        CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
-        if (pServer && pServer->m_pInternal && pServer->GetModulePreviouslyVisited(sModuleName))
-            goto l_story;
+    case 1:
+        bStory = 0;
+        break;
+    case 2:
+        bStory = 1;
+        break;
+    default:
+        if (g_pAppManager->m_pServerExoApp == 0 || g_pAppManager->m_pServerExoApp->m_pInternal == 0)
+            bStory = 0;
+        else
+            bStory = g_pAppManager->m_pServerExoApp->GetModulePreviouslyVisited(sModuleName);
+        break;
     }
-l_t1:
-    pTable = new C2DA(CResRef("loadscreenhints"), 0);
-    if (pTable->Load2DArray() == 0)
-        goto l_fail;
+    if (!bStory)
     {
-        int nIndex = m_gamePlayHint;
-        int nIlookup;
+        C2DA* pHints = new C2DA(CResRef("loadscreenhints"), 0);
+        if (!pHints->Load2DArray())
         {
-            CExoString sColumn("GamePlayHint");
-            nIlookup = pTable->GetINTEntry(nIndex, sColumn, &nResult);
+            delete pHints;
+            return 0;
         }
-        if (nIlookup == 0)
+        if (pHints->GetINTEntry(m_gamePlayHint, CExoString("GamePlayHint"), &nResult))
         {
-            m_gamePlayHint = 0;
-            {
-                CExoString sColumn("GamePlayHint");
-                nIlookup = pTable->GetINTEntry(0, sColumn, &nResult);
-            }
-            if (nIlookup == 0)
-                goto l_gpFail;
-        }
-        goto l_gpFound;
-    }
-l_gpFound:
-    nRet = nResult;
-    ++m_gamePlayHint;
-    goto l_gpDestroy;
-l_gpFail:
-    nRet = 0;
-    goto l_gpDestroy;
-l_gpDestroy:
-    pTable->Unload2DArray();
-    delete pTable;
-    return static_cast<uint64_t>(nRet);
-
-l_story:
-    pTable = new C2DA(CResRef("loadstoryhints"), 0);
-    if (pTable->Load2DArray() == 0)
-        goto l_fail;
-    {
-        unsigned char nDigit = static_cast<unsigned char>(sModuleName[0] - '0');
-        if (nDigit >= 11)
-        {
-            pTable->Unload2DArray();
-            goto l_fail;
+            nRet = nResult;
+            ++m_gamePlayHint;
         }
         else
         {
-            int nAreaCount = pTable->m_nRows;
-            int nIter = 0;
-            CExoString sAreaColumn("AreaNumber");
-            unsigned char nLookup = m_storyHint[nDigit];
-            nRet = 0;
-            for (;;)
+            m_gamePlayHint = 0;
+            if (pHints->GetINTEntry(m_gamePlayHint, CExoString("GamePlayHint"), &nResult))
             {
-                if (!(pTable->GetINTEntry(static_cast<unsigned char>(nLookup), sAreaColumn, &nResult) != 0))
-                {
-                    nLookup = 0;
-                    m_storyHint[nDigit] = 0;
-                    if (nIter > nAreaCount)
-                        break;
-                    nIter++;
-                    continue;
-                }
-                unsigned char nCounter = m_storyHint[nDigit];
-                if (nResult == static_cast<int>(nDigit))
-                {
-                    int nStoryRet;
-                    {
-                        CExoString sStoryColumn("StoryHint");
-                        nStoryRet = pTable->GetINTEntry(nCounter, sStoryColumn, &nResult);
-                    }
-                    nRet = nStoryRet != 0 ? nResult : 0;
-                    ++m_storyHint[nDigit];
-                    break;
-                }
-                nLookup = nCounter + 1;
-                m_storyHint[nDigit] = nLookup;
-                if (nIter > nAreaCount)
-                    break;
-                nIter++;
+                nRet = nResult;
+                ++m_gamePlayHint;
             }
-            pTable->Unload2DArray();
-            delete pTable;
-            return static_cast<uint64_t>(nRet);
+        }
+        pHints->Unload2DArray();
+        delete pHints;
+    }
+    else
+    {
+        C2DA* pStoryHints = new C2DA(CResRef("loadstoryhints"), 0);
+        if (!pStoryHints->Load2DArray())
+        {
+            delete pStoryHints;
+            return 0;
+        }
+        unsigned char nArea = sModuleName[0] - '0';
+        if (nArea > 10)
+        {
+            pStoryHints->Unload2DArray();
+            delete pStoryHints;
+            return 0;
+        }
+        else
+        {
+            int nRows = pStoryHints->m_nRows + 1;
+            int nTry = 0;
+            CExoString sAreaNumber("AreaNumber");
+            while (1)
+            {
+                if (!pStoryHints->GetINTEntry(m_storyHint[nArea], sAreaNumber, &nResult))
+                {
+                    m_storyHint[nArea] = 0;
+                    if (++nTry > nRows)
+                        break;
+                }
+                else if (nResult != nArea)
+                {
+                    ++m_storyHint[nArea];
+                    if (++nTry > nRows)
+                        break;
+                }
+                else
+                {
+                    unsigned char bNoHint = pStoryHints->GetINTEntry(m_storyHint[nArea], CExoString("StoryHint"), &nResult) == 0;
+                    nRet = bNoHint ? 0 : nResult;
+                    ++m_storyHint[nArea];
+                    break;
+                }
+            }
+            pStoryHints->Unload2DArray();
+            delete pStoryHints;
         }
     }
-
-l_fail:
-    delete pTable;
-    return 0;
+    return nRet;
 }
 #endif
 
@@ -6008,70 +5748,54 @@ int CClientExoAppInternal::SetTexturePack(unsigned char nPack, int nUnused)
 {
     K2_UNUSED(nUnused);
     CExoString sTexture, sUnused1, sUnused2, sGui;
+    int bLoaded = 0;
     float fDynMemRatio = 0.0f;
     int nMem = 0;
-    C2DA* pC2DA;
-    int bLoaded;
-    int nResult;
+
     if (m_currentTexturePack == nPack)
-        goto lblResultOne;
+        return 1;
 #ifdef K2_FIX_ENGINE_BUGS
     // Every request loads row 2 and records 2, so any other row asked for is already loaded.
     if (m_currentTexturePack == 2 && nPack != 0xff)
-        goto lblResultOne;
+        return 1;
 #endif
     m_currentTexturePack = nPack;
+    C2DA* pC2DA;
+    if (g_pRules && g_pRules->m_p2DArrays) {
+        pC2DA = g_pRules->m_p2DArrays->m_pTexPacks;
+    } else {
+        bLoaded = 1;
+        pC2DA = new C2DA(CResRef("texpacks"), 1);
+        if (!pC2DA->Load2DArray()) {
+            delete pC2DA;
+            return 0;
+        }
+    }
 
-    if (!(g_pRules && g_pRules->m_p2DArrays))
-        goto lblLoad;
-    pC2DA = g_pRules->m_p2DArrays->m_pTexPacks;
-    bLoaded = false;
-    nResult = 0;
-    if (pC2DA == 0)
-        return nResult;
-    if (pC2DA->m_nRows == 0)
-        goto lblUnload;
+    if (pC2DA) {
+        if (pC2DA->m_nRows != 0 && nPack < pC2DA->m_nRows) {
+            pC2DA->GetCExoStringEntry(2, CExoString("Texture"), &sTexture);
+            pC2DA->GetCExoStringEntry(2, CExoString("Gui"), &sGui);
+            pC2DA->GetFLOATEntry(2, CExoString("DynMemRatio"), &fDynMemRatio);
+            pC2DA->GetINTEntry(2, CExoString("Mem"), &nMem);
 
-lblRowGate:
-    if (pC2DA->m_nRows <= nPack)
-        goto lblUnload;
+            AurTextureResetAll();
+            CAuroraInterface::SetTexturePack(1, CExoString("TEXTUREPACKS:") + sTexture);
+            CAuroraInterface::SetTexturePack(2, CExoString("TEXTUREPACKS:") + sGui);
+            AurTextureSetDynamicMemoryRatio(fDynMemRatio);
+            AurTextureSetMem(nMem);
 
-    pC2DA->GetCExoStringEntry(2, CExoString("Texture"), &sTexture);
-    pC2DA->GetCExoStringEntry(2, CExoString("Gui"), &sGui);
-    pC2DA->GetFLOATEntry(2, CExoString("DynMemRatio"), &fDynMemRatio);
-    pC2DA->GetINTEntry(2, CExoString("Mem"), &nMem);
-
-    AurTextureResetAll();
-    CAuroraInterface::SetTexturePack(1, CExoString("TEXTUREPACKS:") + sTexture);
-    CAuroraInterface::SetTexturePack(2, CExoString("TEXTUREPACKS:") + sGui);
-    AurTextureSetDynamicMemoryRatio(fDynMemRatio);
-    AurTextureSetMem(nMem);
-
-    if (!bLoaded)
-        goto lblStoreTwo;
-    pC2DA->Unload2DArray();
-    delete pC2DA;
-lblStoreTwo:
-    m_currentTexturePack = 2;
-lblResultOne:
-    nResult = 1;
-    return nResult;
-
-lblUnload:
-    pC2DA->Unload2DArray();
-lblDelete:
-    delete pC2DA;
-    nResult = 0;
-    return nResult;
-
-lblLoad:
-    pC2DA = new C2DA(CResRef("texpacks"), 1);
-    if (pC2DA->Load2DArray() == 0)
-        goto lblDelete;
-    bLoaded = true;
-    if (pC2DA->m_nRows != 0)
-        goto lblRowGate;
-    goto lblUnload;
+            if (bLoaded) {
+                pC2DA->Unload2DArray();
+                delete pC2DA;
+            }
+            m_currentTexturePack = 2;
+            return 1;
+        }
+        pC2DA->Unload2DArray();
+        delete pC2DA;
+    }
+    return 0;
 }
 
 int CClientExoAppInternal::GetVideoMode(unsigned int a, unsigned int b, unsigned char c,
@@ -6561,8 +6285,6 @@ void CClientExoAppInternal::TurnOffKeyboardModal()
         m_pModule->m_pArea->HiliteAreaObjects(0);
 }
 
-// EFFECTIVE (K2): calls the GetGameObject helper as the orig does; the residual is the register holding
-// m_pInGameGui (armv7) and one block placed 4 bytes later (arm64).
 int CClientExoAppInternal::IsSoundPlayingInDialog()
 {
 #if KOTOR1  // no VO-debug block; the speaker lookup must return SUCCESS
@@ -6592,13 +6314,15 @@ int CClientExoAppInternal::IsSoundPlayingInDialog()
         return 0;
     }
 
+    char buf[17];
     if (g_bVODebugEnabled) {
-        char buf[17];
         if (m_pInGameGui->m_pDialogSound != 0) {
             CResRef r = m_pInGameGui->m_pDialogSound->GetFilePlaying();
             r.CopyToString(buf);
+            g_pExoSound->GetSoundMode();
+        } else {
+            g_pExoSound->GetSoundMode();
         }
-        g_pExoSound->GetSoundMode();
     }
     m_pInGameGui->m_bDialogSoundPolled = 1;
     return 1;
@@ -7382,7 +7106,7 @@ void CClientExoAppInternal::StopServices()
 
 extern float DeltaT;
 int SlowGame;
-extern unsigned char g_ForceSight;
+extern bool g_ForceSight;
 int g_bEnableScreenCapture = 1;
 float g_AIUpdateTime;
 float g_GuiUpdateTime;
@@ -7401,22 +7125,22 @@ const char* ClearLogCounters(char* a1);
 
 #if !KOTOR1
 static int g_nAnimMsgPos;
+static int printanimqueue = 1;
 #endif
 static uint64_ll_t g_starttime;
 
 int CClientExoAppInternal::MainLoop()
 {
+    int bDone = 0;
     if (m_pInGameGui) {
         Vector vZero;
         m_pInGameGui->SetAreaTransition(OBJECT_INVALID, vZero);
     }
-    bool bDone = false;
     if (m_bAreaNotReadyToDisplay != 0 && m_pModule) {
         if (GetPlayerCreature() != 0) {
             if (m_pModule->GetMiniGame() == 0
                 && m_futureLeader != OBJECT_INVALID) {
                 CrownFutureLeader();
-                bDone = false;
             } else {
                 if (m_pModule->GetMiniGame()) {
                     SetInputClass(INPUTCLASS_MINIGAME, 1);
@@ -7434,7 +7158,7 @@ int CClientExoAppInternal::MainLoop()
                     sName.CStr();
                 }
 #if KOTOR1  // no wait before the test, no mouse/resolution restore, no minigame gate
-                if (IsMoviePlaying() | static_cast<int>(g_bRenderWindowActive))
+                if (IsMoviePlaying() || g_bRenderWindowActive)
                     HideLoadScreen(1, 1);
                 if (m_pMoviePlayer && m_pMoviePlayer->IsMoviePlaying() == 1) {
                     WaitForMovie(1);
@@ -7447,7 +7171,7 @@ int CClientExoAppInternal::MainLoop()
                 HideLoadScreen(1, 1);
 #else
                 WaitForMovie(1);
-                if (IsMoviePlaying() | g_bRenderWindowActive)
+                if (IsMoviePlaying() != 0 || g_bRenderWindowActive)
                     HideLoadScreen(1, 1, 1);
                 if (IsMoviePlaying() == 1) {
                     WaitForMovie(1);
@@ -7504,22 +7228,17 @@ int CClientExoAppInternal::MainLoop()
                     }
                 }
                 ::ClearLogCounters(static_cast<char*>(0));
-                bDone = true;
+                bDone = 1;
             }
         }
     }
 
 update_phase:
-    if (!(m_pauseFlags & 3)) {
+    if (GetActivePauseState() == 0)
         m_pWorldTimer->SetSnapshotTime();
-        if (!(m_pauseFlags & 2))
-            m_pExclusionTimer->SetSnapshotTime();
-        m_pPauseTimer->SetSnapshotTime();
-    } else {
-        if (!(m_pauseFlags & 2))
-            m_pExclusionTimer->SetSnapshotTime();
-        m_pPauseTimer->SetSnapshotTime();
-    }
+    if (GetActivePauseState() != 2)
+        m_pExclusionTimer->SetSnapshotTime();
+    m_pPauseTimer->SetSnapshotTime();
     if (g_pAppManager->m_pLoadGameErrorInfo->m_flag == 1) {
         if (!g_pAppManager->m_pClientExoApp->GetCaptureEventPlayBack()) {
             m_pNetLayer->ProcessReceivedFrames(1);
@@ -7657,7 +7376,7 @@ update_phase:
                             sName.CStr();
                         if (pAnim->m_sName.GetLength() >= 1) {
 #else
-                        {
+                        if (printanimqueue) {
                             CExoString sMsg;
                             if (pAnim->m_sName.GetLength() >= 1)
                                 sMsg.Format(const_cast<char*>("Playing next anim in queue: %s"),
@@ -7724,10 +7443,10 @@ update_phase:
         }
         int bPanelExists = m_pSWGuiManager->PanelExists(
                                static_cast<CSWGuiPanel*>(m_pInGameGui->m_pTutorialBox));
-        if (!g_pAppManager->m_pClientExoApp->GetCaptureEventPlayBack() && !bPanelExists
-            && m_inputClass != INPUTCLASS_MINIGAME)
+        if (!g_pAppManager->m_pClientExoApp->GetCaptureEventPlayBack()
+            && m_inputClass != INPUTCLASS_MINIGAME && !bPanelExists)
             UpdateCamera(DeltaT);
-        else if (bPanelExists) {
+        if (bPanelExists) {
             ClearCameraInput();
         }
         g_starttime = g_pExoBase->m_pTimers->GetHighResolutionTimer();
@@ -7740,10 +7459,10 @@ update_phase:
                 && g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera) {
                 UpdateRoom(g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->GetPosition());
             } else if (pChar) {
-                if (m_pInGameGui->m_nGlobalDialogState)
-                    UpdateRoom(m_pInGameGui->GetDialogCameraPosition(0));
-                else
+                if (!m_pInGameGui->m_nGlobalDialogState)
                     UpdateRoom(pChar->m_desiredPosition);
+                else
+                    UpdateRoom(m_pInGameGui->GetDialogCameraPosition(0));
             }
         }
 #endif
@@ -7755,10 +7474,10 @@ update_phase:
             && g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera) {
             UpdateRoom(g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->GetPosition());
         } else if (pChar) {
-            if (m_pInGameGui->m_nGlobalDialogState)
-                UpdateRoom(m_pInGameGui->GetDialogCameraPosition(0));
-            else
+            if (!m_pInGameGui->m_nGlobalDialogState)
                 UpdateRoom(pChar->m_desiredPosition);
+            else
+                UpdateRoom(m_pInGameGui->GetDialogCameraPosition(0));
         }
     }
     if (m_pInGameGui) {
@@ -7830,7 +7549,7 @@ update_phase:
         unsigned char bForce = g_ForceSight;
         g_ForceSight = 0;
 #endif
-        m_pSWGuiManager->m_fDeltaTStore = DeltaT;
+        m_pSWGuiManager->SetGuiScale(DeltaT);
         DeltaT = static_cast<float>(g_pAppManager->m_pClientExoApp->m_pInternal->m_pPauseTimer
                      ->GetSnapshotTimeDifference()) / 1000000.0f;
         if (m_fMouseShowTimer > 0.0f) {
@@ -7869,8 +7588,8 @@ update_phase:
                                        - g_starttime)) * 0.001f;
         if (m_bScreenShotPending != 0 && g_bEnableScreenCapture) {
 #if KOTOR1  // the GUI is captured when the option or the manager asks for it
-            AurSnapshot(m_sScreenShotFile,
-                        m_pClientOptions->m_bGUIsInScreenShot || m_pSWGuiManager->m_nCapturedPanelCount);
+            bool bShowGui = m_pClientOptions->m_bGUIsInScreenShot || m_pSWGuiManager->m_nCapturedPanelCount != 0;
+            AurSnapshot(m_sScreenShotFile, bShowGui);
 #else
             AurSnapshot(m_sScreenShotFile);
 #endif
@@ -7929,7 +7648,7 @@ update_phase:
                 file.Write("This file has been generated to help provide information on read/write "
                            "irregularities\n");
             }
-            char szDate[16];
+            char szDate[9];
             _strdate(szDate);
             g_sErrorString.Format(const_cast<char*>("\n%s\n%s"), szDate, g_sErrorString.CStr());
             file.Write(g_sErrorString);
@@ -8005,34 +7724,30 @@ int CClientExoAppInternal::GetCanSendDialog(unsigned long long nSenderId,
             return 0;
     }
 
-    if (m_bDialogModelsSent) {
-        m_bDialogSent = 1;
-        return 1;
-    }
+    if (!m_bDialogModelsSent) {
+        // Wait until every dialog model resolves before shipping the entries.
+        for (i = 0; i < static_cast<int>(pDialog->m_nModelCount); ++i) {
+            int nFlag;
+            unsigned long long nModelId = pDialog->GetDialogModel(i, nFlag);
+            if (nFlag != 0)
+                continue;
+            CGameObject* pModel = g_pAppManager->m_pClientExoApp->GetGameObject(nModelId);
+            if (pModel == 0 || pModel->AsSWCObject() == 0)
+                return 0;
+        }
 
-    // Wait until every dialog model resolves before shipping the entries.
-    for (i = 0; i < static_cast<int>(pDialog->m_nModelCount); ++i) {
-        int nFlag;
-        unsigned long long nModelId = pDialog->GetDialogModel(i, nFlag);
-        if (nFlag != 0)
-            continue;
-        CGameObject* pModel = g_pAppManager->m_pClientExoApp->GetGameObject(nModelId);
-        if (pModel == 0 || pModel->AsSWCObject() == 0)
+        // Ship the models to the speaking player's client object.
+        unsigned long long nPlayerId = g_pAppManager->m_pServerExoApp->GetPlayerCreatureId();
+        CSWSPlayer* pPlayer = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(nPlayerId);
+        CGameObject* pOwner = g_pAppManager->m_pServerExoApp->GetGameObject(pDialog->m_ownerId);
+        if (pOwner == 0 || pOwner->AsSWSObject() == 0)
+            return 0;
+        pDialog->SendDialogModels(pOwner->AsSWSObject(), pPlayer->m_nPlayerId);
+        if (!m_bDialogModelsSent)
             return 0;
     }
-
-    // Ship the models to the speaking player's client object.
-    unsigned long long nPlayerId = g_pAppManager->m_pServerExoApp->GetPlayerCreatureId();
-    CSWSPlayer* pPlayer = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(nPlayerId);
-    CGameObject* pOwner = g_pAppManager->m_pServerExoApp->GetGameObject(pDialog->m_ownerId);
-    if (pOwner == 0 || pOwner->AsSWSObject() == 0)
-        return 0;
-    pDialog->SendDialogModels(pOwner->AsSWSObject(), pPlayer->m_nPlayerId);
-    if (m_bDialogModelsSent) {
-        m_bDialogSent = 1;
-        return 1;
-    }
-    return 0;
+    m_bDialogSent = 1;
+    return 1;
 }
 
 
@@ -8062,7 +7777,27 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
     case 3:
         sMessage = GetGUIString(0);
         break;
+    case 223:
+        sMessage = GetGUIString(0);
+        bCombat = 1;
+        break;
     case 4: {
+        oid = pData->GetObjectID(0);
+        if (GetObjectName(oid, sObjectName) != 0) {
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        } else {
+#if KOTOR1
+            sObjectName = GetGUIString(0);
+#else
+            sObjectName = GetGUIString(STRREF_OTHER);
+#endif
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        }
+        g_pTlkTable->SetCustomToken(1, pData->GetString(0));
+        sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
+        break;
+    }
+    case 47: {
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -8096,11 +7831,62 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
         sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
         break;
     }
+    case 46: {
+        oid = pData->GetObjectID(0);
+        if (GetObjectName(oid, sObjectName) != 0) {
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        } else {
+#if KOTOR1
+            sObjectName = GetGUIString(0);
+#else
+            sObjectName = GetGUIString(STRREF_OTHER);
+#endif
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        }
+        sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
+        break;
+    }
+    case 150:
+        sMessage = GetGUIString(0);
+        break;
+    case 48: {
+        oid = pData->GetObjectID(0);
+        if (GetObjectName(oid, sObjectName) != 0) {
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        } else {
+#if KOTOR1
+            sObjectName = GetGUIString(0);
+#else
+            sObjectName = GetGUIString(STRREF_OTHER);
+#endif
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        }
+        sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
+        break;
+    }
+    case 57:
+        sMessage = GetGUIString(0);
+        break;
+    case FEEDBACK_HEAL_NO_AILMENT:
+        sMessage = GetGUIString(0);
+        break;
+    case FEEDBACK_HEAL_TARGET_UNHURT:
+        sMessage = GetGUIString(0);
+        break;
+    case FEEDBACK_STEALTH_IN_COMBAT:
+        sMessage = GetGUIString(STRREF_NO_STEALTH_IN_COMBAT);
+        break;
     case FEEDBACK_TARGET_MUST_BE_AWARE:
         sMessage = GetGUIString(STRREF_TARGET_MUST_BE_AWARE);
         break;
     case FEEDBACK_ACTION_NOT_ALLOWED_IN_STATE:
         sMessage = GetGUIString(STRREF_ACTION_NOT_ALLOWED_IN_STATE);
+        break;
+    case FEEDBACK_SKILL_TARGET_HOSTILE:
+        sMessage = GetGUIString(0);
+        break;
+    case FEEDBACK_TARGET_UNREACHABLE:
+        sMessage = GetGUIString(STRREF_UNABLE_TO_REACH_TARGET);
         break;
     case 8:
         sMessage = GetGUIString(0);
@@ -8114,6 +7900,68 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
     case 12:
         sMessage = GetGUIString(0);
         break;
+    case FEEDBACK_CONTAINER_FULL:
+        sMessage = GetGUIString(STRREF_CONTAINER_FULL);
+        break;
+    case FEEDBACK_TRIGGERED_MINE:
+        sMessage = GetGUIString(STRREF_TRIGGERED_MINE);
+        break;
+    case FEEDBACK_HEALED: {
+        oid = pData->GetObjectID(0);
+        if (GetObjectName(oid, sObjectName) != 0) {
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        } else {
+#if KOTOR1
+            sObjectName = GetGUIString(0);
+#else
+            sObjectName = GetGUIString(STRREF_OTHER);
+#endif
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        }
+        g_pTlkTable->SetCustomToken(1, CExoString(pData->GetInteger(0)));
+        sMessage = g_pSWTlkTable->Fetch(STRREF_HEALED_HIT_POINTS, 0, 0, 0);
+        break;
+    }
+    case FEEDBACK_FORCE_POINTS_REGAINED: {
+        bCombat = 1;
+        oid = pData->GetObjectID(0);
+        if (GetObjectName(oid, sObjectName) != 0) {
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        } else {
+#if KOTOR1
+            sObjectName = GetGUIString(0);
+#else
+            sObjectName = GetGUIString(STRREF_OTHER);
+#endif
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        }
+        g_pTlkTable->SetCustomToken(1, CExoString(pData->GetInteger(0)));
+        sMessage = g_pSWTlkTable->Fetch(STRREF_REGAINS_FORCE_POINTS, 0, 0, 0);
+        break;
+    }
+    case FEEDBACK_XP_GAINED:
+    {
+        int nValue = pData->GetInteger(0);
+        sMessage.Format(const_cast<char*>("%s %i"), GetGUIString(STRREF_XP_GAINED).CStr(), nValue);
+        break;
+    }
+    case FEEDBACK_XP_LOST:
+    {
+        int nValue = pData->GetInteger(0);
+        sMessage.Format(const_cast<char*>("%s %i"), GetGUIString(STRREF_XP_LOST).CStr(), nValue);
+        break;
+    }
+    case FEEDBACK_QUEST_ENTRY_ADDED:
+    {
+        // "quest entry added: <text>" -- the one arm whose strref is a named class constant
+        CExoString sText = pData->GetString(0);
+        sMessage.Format(const_cast<char*>("%s %s"),
+                        GetGUIString(CSWCJournal::STRREF_CSWCJOURNAL_QUESTENTRYADDED).CStr(), sText.CStr());
+        break;
+    }
+    case FEEDBACK_COMBAT_MODE_WRONG_WEAPON:
+        sMessage = GetGUIString(0);
+        break;
     case FEEDBACK_OBJECT_LOCKED:
     {
         // locked door / placeable: play its "Locked" sound at the object, stamp the object's
@@ -8123,15 +7971,20 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
         CSWCDoor* pDoor;
         CSWCPlaceable* pPlaceable;
         int nSoundAppType;
+        int nAppearance;
+        int nGenericType;
         pDoor = g_pAppManager->m_pClientExoApp->GetDoorByGameObjectID(oid);
         pPlaceable = g_pAppManager->m_pClientExoApp->GetPlaceableByGameObjectID(oid);
         if (pDoor != 0) {
-            if (pDoor->m_nAppearance != 0)
-                g_pRules->m_p2DArrays->m_pDoorTypes->GetINTEntry(
-                    pDoor->m_nAppearance, CTwoDimArrays::COL2DA_DOORTYPES_SOUNDAPPTYPE, &nSoundAppType);
-            else
+            nAppearance = pDoor->m_nAppearance;
+            if (nAppearance == 0) {
+                nGenericType = pDoor->m_nGenericType;
                 g_pRules->m_p2DArrays->m_pGenericDoors->GetINTEntry(
-                    pDoor->m_nGenericType, CTwoDimArrays::COL2DA_GENERICDOORS_SOUNDAPPTYPE, &nSoundAppType);
+                    nGenericType, CTwoDimArrays::COL2DA_GENERICDOORS_SOUNDAPPTYPE, &nSoundAppType);
+            } else {
+                g_pRules->m_p2DArrays->m_pDoorTypes->GetINTEntry(
+                    nAppearance, CTwoDimArrays::COL2DA_DOORTYPES_SOUNDAPPTYPE, &nSoundAppType);
+            }
             g_pRules->m_p2DArrays->m_pPlaceableSounds->GetCExoStringEntry(
                 nSoundAppType, CTwoDimArrays::COL2DA_PLACEABLESOUNDS_LOCKED, &sSound);
             if (sSound.GetLength() > 0)
@@ -8139,8 +7992,9 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
                                                 PRIORITY_GROUP_SINGLE_SHOT_POSITIONAL, 0, 0, 0.0f, 0.0f);
             pDoor->SetFeedbackInfo(GetGUIString(STRREF_LOCKED));
         } else if (pPlaceable != 0) {
+            nAppearance = pPlaceable->m_nAppearanceType;
             g_pRules->m_p2DArrays->m_pPlaceables->GetINTEntry(
-                pPlaceable->m_nAppearanceType, CTwoDimArrays::COL2DA_PLACEABLES_SOUNDAPPTYPE, &nSoundAppType);
+                nAppearance, CTwoDimArrays::COL2DA_PLACEABLES_SOUNDAPPTYPE, &nSoundAppType);
             g_pRules->m_p2DArrays->m_pPlaceableSounds->GetCExoStringEntry(
                 nSoundAppType, CTwoDimArrays::COL2DA_PLACEABLESOUNDS_LOCKED, &sSound);
             if (sSound.GetLength() > 0)
@@ -8173,14 +8027,406 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
     case 20:
         sMessage = GetGUIString(0);
         break;
+    case FEEDBACK_REST_NOT_ALLOWED_IN_AREA:
+        sMessage = GetGUIString(0);
+        break;
+    case FEEDBACK_REST_ENEMIES_NEARBY:
+        sMessage = GetGUIString(0);
+        break;
+    case FEEDBACK_REST_NOT_COMMANDABLE:
+        sMessage = GetGUIString(0);
+        break;
     case FEEDBACK_CANNOT_TARGET_UNSEEN:
         sMessage = GetGUIString(STRREF_CANNOT_TARGET_UNSEEN);
+        break;
+    case 52:
+        sMessage = GetGUIString(0);
+        break;
+    case 118:
+        sMessage = GetGUIString(0);
         break;
     case 22:
         sMessage = GetGUIString(0);
         break;
+    case 61:
+        sMessage = GetGUIString(0);
+        break;
+    case FEEDBACK_ENTANGLED_CANNOT_CAST:
+        sMessage = GetGUIString(0);
+        break;
+    case 147:
+        sMessage = GetGUIString(0);
+        break;
+    case 72:
+        if (pPlayer != 0) {
+            if (GetObjectName(pPlayer->m_objectId, sObjectName) != 0)
+                g_pTlkTable->SetCustomToken(0, sObjectName);
+        } else {
+#if KOTOR1
+            sObjectName = sMessage = GetGUIString(0);
+#else
+            sObjectName = sMessage = GetGUIString(STRREF_OTHER);
+#endif
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        }
+        sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
+        break;
+    case 210:
+        sMessage = GetGUIString(0);
+        break;
+    case 211:
+        sMessage = GetGUIString(0);
+        break;
     case FEEDBACK_CANNOT_USE_ITEM:
         sMessage = GetGUIString(STRREF_CANNOT_USE_ITEM);
+        break;
+    case FEEDBACK_OBJECT_TOO_FAR_TO_TALK:
+        sMessage = GetGUIString(STRREF_OBJECT_TOO_FAR_TO_TALK);
+        break;
+    case FEEDBACK_OBJECT_BUSY_CANNOT_TALK:
+        sMessage = GetGUIString(STRREF_OBJECT_BUSY_CANNOT_TALK);
+        break;
+    case 152:
+        sMessage = GetGUIString(0);
+        break;
+    case FEEDBACK_TRANSIT_STARTED:
+        sMessage = GetGUIString(0);
+        break;
+    case FEEDBACK_TRANSIT_ENDED:
+        sMessage = GetGUIString(0);
+        break;
+    case 71: {
+        int nInt0;
+        int nInt1;
+        nInt0 = pData->GetInteger(0);
+        nInt1 = pData->GetInteger(1);
+        g_pTlkTable->SetCustomToken(0, CExoString(nInt1));
+        g_pTlkTable->SetCustomToken(1, CExoString(nInt0));
+        sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
+        break;
+    }
+    case 76:
+        sMessage = GetGUIString(0);
+        break;
+    case 77:
+        sMessage = GetGUIString(0);
+        break;
+    case FEEDBACK_EQUIP_LEVEL_TOO_LOW:
+        sMessage = GetGUIString(STRREF_LEVEL_TOO_LOW_TO_EQUIP);
+        break;
+    case FEEDBACK_EQUIP_NOT_PROFICIENT:
+        sMessage = GetGUIString(STRREF_LACK_PROFICIENCY_TO_EQUIP);
+        break;
+    case 120:
+        sMessage = GetGUIString(0);
+        break;
+    case FEEDBACK_EQUIP_ALIGNMENT_RESTRICTED:
+        sMessage = GetGUIString(STRREF_WRONG_ALIGNMENT_TO_EQUIP);
+        break;
+    case FEEDBACK_EQUIP_CLASS_RESTRICTED:
+        sMessage = GetGUIString(STRREF_WRONG_CLASS_TO_EQUIP);
+        break;
+    case FEEDBACK_EQUIP_RACE_RESTRICTED:
+        sMessage = GetGUIString(STRREF_WRONG_SPECIES_TO_EQUIP);
+        break;
+    case FEEDBACK_EQUIP_FEAT_REQUIRED:
+        sMessage = GetGUIString(0);
+        break;
+#if !KOTOR1  // K1's message ids stop at 228
+    case FEEDBACK_EQUIP_GENDER_RESTRICTED:
+        sMessage = GetGUIString(STRREF_WRONG_GENDER_TO_EQUIP);
+        break;
+    case FEEDBACK_EQUIP_ATTRIBUTE_TOO_LOW:
+        sMessage = GetGUIString(STRREF_ATTRIBUTE_TOO_LOW_TO_USE);
+        break;
+    case FEEDBACK_EQUIP_CHARACTER_RESTRICTED:
+        sMessage = GetGUIString(STRREF_CHARACTER_CANNOT_USE_EQUIPMENT);
+        break;
+#endif
+    case FEEDBACK_WEAPON_EQUIPPED_ONE_HANDED:
+        sMessage = GetGUIString(STRREF_EQUIPPED_ONE_HANDED);
+        break;
+    case FEEDBACK_WEAPON_EQUIPPED_TWO_HANDED:
+        sMessage = GetGUIString(STRREF_EQUIPPED_TWO_HANDED);
+        break;
+    case FEEDBACK_EQUIPPED_ITEM_SWAPPED:
+        sMessage = GetGUIString(STRREF_EQUIPPED_ITEM_SWAPPED);
+        break;
+    case 124:
+        sMessage = GetGUIString(0);
+        break;
+    case FEEDBACK_NATURAL_DEFENSE_NO_STACK:
+        sMessage = GetGUIString(STRREF_STACKED_NATURAL_DEFENSE);
+        break;
+    case FEEDBACK_ARMOR_DEFENSE_NO_STACK:
+        sMessage = GetGUIString(STRREF_STACKED_ARMOR_DEFENSE);
+        break;
+    case FEEDBACK_SHIELD_DEFENSE_NO_STACK:
+        sMessage = GetGUIString(STRREF_STACKED_SHIELD_DEFENSE);
+        break;
+    case FEEDBACK_DEFLECTION_DEFENSE_NO_STACK:
+        sMessage = GetGUIString(STRREF_STACKED_DEFLECTION_DEFENSE);
+        break;
+    case FEEDBACK_ARMOR_EQUIP_IN_COMBAT:
+        sMessage = GetGUIString(STRREF_NO_ARMOR_CHANGE_IN_COMBAT);
+        break;
+    case 200:
+        sMessage = GetGUIString(0);
+        break;
+    case FEEDBACK_ARMOR_UNEQUIP_IN_COMBAT:
+        sMessage = GetGUIString(STRREF_NO_ARMOR_UNEQUIP_IN_COMBAT);
+        break;
+    case FEEDBACK_STORE_CONTAINER_NOT_EMPTY:
+        sMessage = GetGUIString(0);
+        break;
+    case FEEDBACK_STORE_PLOT_ITEM:
+        sMessage = GetGUIString(0);
+        break;
+    case 101:
+        sMessage = GetGUIString(0);
+        break;
+    case FEEDBACK_STORE_NOT_ENOUGH_GOLD:
+        sMessage = GetGUIString(0);
+        break;
+    case 103:
+        sMessage = GetGUIString(0);
+        break;
+    case FEEDBACK_DAMAGE_IMMUNITY:
+    {
+        // damage-immunity feedback: the flag word's lowest set damage-type bit picks the type
+        // name (token 1); the creature's name is token 0. Combat log.
+        CExoString sDamageType;
+        bCombat = 1;
+        int nFlags;
+        oid = pData->GetObjectID(0);
+        pData->GetInteger(0);  // result discarded
+        nFlags = pData->GetInteger(1);
+        if (nFlags & (DAMAGE_TYPE_BLUDGEONING | DAMAGE_TYPE_PIERCING | DAMAGE_TYPE_SLASHING)) {
+            g_pTlkTable->SetCustomToken(0, CExoString(""));
+            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_PHYSICAL, 0, 0, 0);
+        } else if (nFlags & DAMAGE_TYPE_UNIVERSAL) {
+            g_pTlkTable->SetCustomToken(0, CExoString(""));
+            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_UNIVERSAL, 0, 0, 0);
+        } else if (nFlags & DAMAGE_TYPE_ACID) {
+            g_pTlkTable->SetCustomToken(0, CExoString(""));
+            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_ACID, 0, 0, 0);
+        } else if (nFlags & DAMAGE_TYPE_COLD) {
+            g_pTlkTable->SetCustomToken(0, CExoString(""));
+            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_COLD, 0, 0, 0);
+        } else if (nFlags & DAMAGE_TYPE_LIGHT_SIDE) {
+            g_pTlkTable->SetCustomToken(0, CExoString(""));
+            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_LIGHT_SIDE, 0, 0, 0);
+        } else if (nFlags & DAMAGE_TYPE_ELECTRICAL) {
+            g_pTlkTable->SetCustomToken(0, CExoString(""));
+            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_ELECTRICAL, 0, 0, 0);
+        } else if (nFlags & DAMAGE_TYPE_FIRE) {
+            g_pTlkTable->SetCustomToken(0, CExoString(""));
+            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_FIRE, 0, 0, 0);
+        } else if (nFlags & DAMAGE_TYPE_DARK_SIDE) {
+            g_pTlkTable->SetCustomToken(0, CExoString(""));
+            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_DARK_SIDE, 0, 0, 0);
+        } else if (nFlags & DAMAGE_TYPE_SONIC) {
+            g_pTlkTable->SetCustomToken(0, CExoString(""));
+            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_SONIC, 0, 0, 0);
+        } else if (nFlags & DAMAGE_TYPE_ION) {
+            g_pTlkTable->SetCustomToken(0, CExoString(""));
+            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_ION, 0, 0, 0);
+        } else if (nFlags & DAMAGE_TYPE_BLASTER) {
+            g_pTlkTable->SetCustomToken(0, CExoString(""));
+            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_ENERGY, 0, 0, 0);
+        } else if (nFlags & DAMAGE_FLAG_POISON) {
+            g_pTlkTable->SetCustomToken(0, CExoString(""));
+            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_POISON, 0, 0, 0);
+        }
+        if (GetObjectName(oid, sObjectName) != 0) {
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        } else {
+#if KOTOR1
+            sObjectName = GetGUIString(0);
+#else
+            sObjectName = GetGUIString(STRREF_OTHER);
+#endif
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        }
+        g_pTlkTable->SetCustomToken(1, sDamageType);
+        sMessage = g_pSWTlkTable->Fetch(STRREF_IMMUNE_TO, 0, 0, 0);
+        break;
+    }
+    case FEEDBACK_DAMAGE_RESISTED: {
+        int nInt0;
+        oid = pData->GetObjectID(0);
+        nInt0 = pData->GetInteger(0);
+        if (GetObjectName(oid, sObjectName) != 0) {
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        } else {
+#if KOTOR1
+            sObjectName = GetGUIString(0);
+#else
+            sObjectName = GetGUIString(STRREF_OTHER);
+#endif
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        }
+        g_pTlkTable->SetCustomToken(1, CExoString(nInt0));
+        sMessage = g_pSWTlkTable->Fetch(STRREF_RESISTS_DAMAGE, 0, 0, 0);
+        break;
+    }
+    case FEEDBACK_DAMAGE_RESISTED_REMAINING: {
+        int nInt0;
+        int nInt1;
+        oid = pData->GetObjectID(0);
+        nInt0 = pData->GetInteger(0);
+        nInt1 = pData->GetInteger(1);
+        if (GetObjectName(oid, sObjectName) != 0) {
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        } else {
+#if KOTOR1
+            sObjectName = GetGUIString(0);
+#else
+            sObjectName = GetGUIString(STRREF_OTHER);
+#endif
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        }
+        g_pTlkTable->SetCustomToken(1, CExoString(nInt0));
+        g_pTlkTable->SetCustomToken(2, CExoString(nInt1));
+        sMessage = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_RESISTANCE_ABSORBS_REMAINING, 0, 0, 0);
+        break;
+    }
+    case FEEDBACK_DAMAGE_REDUCED: {
+        int nInt0;
+        oid = pData->GetObjectID(0);
+        nInt0 = pData->GetInteger(0);
+        if (GetObjectName(oid, sObjectName) != 0) {
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        } else {
+#if KOTOR1
+            sObjectName = GetGUIString(0);
+#else
+            sObjectName = GetGUIString(STRREF_OTHER);
+#endif
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        }
+        g_pTlkTable->SetCustomToken(1, CExoString(nInt0));
+        sMessage = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_REDUCTION_ABSORBS, 0, 0, 0);
+        break;
+    }
+    case FEEDBACK_DAMAGE_REDUCED_REMAINING: {
+        int nInt0;
+        int nInt1;
+        oid = pData->GetObjectID(0);
+        nInt0 = pData->GetInteger(0);
+        nInt1 = pData->GetInteger(1);
+        if (GetObjectName(oid, sObjectName) != 0) {
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        } else {
+#if KOTOR1
+            sObjectName = GetGUIString(0);
+#else
+            sObjectName = GetGUIString(STRREF_OTHER);
+#endif
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        }
+        g_pTlkTable->SetCustomToken(1, CExoString(nInt0));
+        g_pTlkTable->SetCustomToken(2, CExoString(nInt1));
+        sMessage = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_REDUCTION_ABSORBS_REMAINING, 0, 0, 0);
+        break;
+    }
+    case FEEDBACK_ATTRIBUTE_REDUCED:
+    {
+        oid = pData->GetObjectID(0);
+        int nType = pData->GetInteger(0);
+        int nAmount = pData->GetInteger(1);
+        float fValue = pData->GetFloat(0);
+        if (GetObjectName(oid, sObjectName) != 0) {
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        } else {
+#if KOTOR1
+            sObjectName = GetGUIString(0);
+#else
+            sObjectName = GetGUIString(STRREF_OTHER);
+#endif
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        }
+        uint64_t nTypeStrRef = 0;
+        switch (nType) {
+            case ABILITY_STRENGTH: nTypeStrRef = STRREF_STRENGTH; break;
+            case ABILITY_DEXTERITY: nTypeStrRef = STRREF_DEXTERITY; break;
+            case ABILITY_CONSTITUTION: nTypeStrRef = STRREF_CONSTITUTION; break;
+            case ABILITY_WISDOM: nTypeStrRef = STRREF_WISDOM; break;
+            case ABILITY_INTELLIGENCE: nTypeStrRef = STRREF_INTELLIGENCE; break;
+            case ABILITY_CHARISMA: nTypeStrRef = STRREF_CHARISMA; break;
+        }
+        CExoString sType = g_pSWTlkTable->Fetch(nTypeStrRef, 0, 0, 0);
+        g_pTlkTable->SetCustomToken(1, sType);
+        g_pTlkTable->SetCustomToken(2, CExoString(nAmount));
+        g_pTlkTable->SetCustomToken(3, CExoString(static_cast<int>(fValue)));
+        sMessage = g_pSWTlkTable->Fetch(STRREF_ATTRIBUTE_REDUCED, 0, 0, 0);
+        break;
+    }
+    case FEEDBACK_SPELL_IMMUNITY:
+    {
+        bCombat = 1;
+        int nSpell;
+        oid = pData->GetObjectID(0);
+        nSpell = pData->GetInteger(0);
+        CSWSpell* pSpell = g_pRules->GetSpell(nSpell);
+        if (GetObjectName(oid, sObjectName) != 0) {
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        } else {
+#if KOTOR1
+            sObjectName = GetGUIString(0);
+#else
+            sObjectName = GetGUIString(STRREF_OTHER);
+#endif
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        }
+        g_pTlkTable->SetCustomToken(1, pSpell->GetSpellNameText());
+        sMessage = g_pSWTlkTable->Fetch(STRREF_IMMUNE_TO, 0, 0, 0);
+        break;
+    }
+    case 69: {
+        int nInt0;
+        oid = pData->GetObjectID(0);
+        nInt0 = pData->GetInteger(0);
+        if (GetObjectName(oid, sObjectName) != 0) {
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        } else {
+#if KOTOR1
+            sObjectName = GetGUIString(0);
+#else
+            sObjectName = GetGUIString(STRREF_OTHER);
+#endif
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        }
+        g_pSWTlkTable->SetCustomToken(1, CExoString(nInt0));
+        sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
+        break;
+    }
+    case 70: {
+        int nInt0;
+        int nInt1;
+        oid = pData->GetObjectID(0);
+        nInt0 = pData->GetInteger(0);
+        nInt1 = pData->GetInteger(1);
+        if (GetObjectName(oid, sObjectName) != 0) {
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        } else {
+#if KOTOR1
+            sObjectName = GetGUIString(0);
+#else
+            sObjectName = GetGUIString(STRREF_OTHER);
+#endif
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        }
+        g_pSWTlkTable->SetCustomToken(1, CExoString(nInt0));
+        g_pSWTlkTable->SetCustomToken(2, CExoString(nInt1));
+        sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
+        break;
+    }
+    case FEEDBACK_CANNOT_DAMAGE_TARGET:
+        sMessage = GetGUIString(STRREF_WEAPON_CANNOT_DAMAGE_TARGET);
+        break;
+    case FEEDBACK_NO_FEAT_USES_LEFT:
+        sMessage = GetGUIString(STRREF_NO_FEAT_USES_LEFT);
         break;
     case FEEDBACK_PARTY_NEW_LEADER: {
         oid = pData->GetObjectID(0);
@@ -8381,7 +8627,13 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
     case FEEDBACK_PARTY_YOU_LEFT:
         sMessage = GetGUIString(0);
         break;
-    case 46: {
+    case FEEDBACK_PARTY_LEAVE_BLOCKED:
+        sMessage = GetGUIString(0);
+        break;
+    case FEEDBACK_PARTY_KICK_BLOCKED:
+        sMessage = GetGUIString(0);
+        break;
+    case FEEDBACK_PARTY_INVITEE_IN_OTHER_PARTY: {
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -8396,313 +8648,13 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
         sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
         break;
     }
-    case 47: {
-        oid = pData->GetObjectID(0);
-        if (GetObjectName(oid, sObjectName) != 0) {
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        } else {
-#if KOTOR1
-            sObjectName = GetGUIString(0);
-#else
-            sObjectName = GetGUIString(STRREF_OTHER);
-#endif
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        }
-        g_pTlkTable->SetCustomToken(1, pData->GetString(0));
-        sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
-        break;
-    }
-    case 48: {
-        oid = pData->GetObjectID(0);
-        if (GetObjectName(oid, sObjectName) != 0) {
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        } else {
-#if KOTOR1
-            sObjectName = GetGUIString(0);
-#else
-            sObjectName = GetGUIString(STRREF_OTHER);
-#endif
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        }
-        sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
-        break;
-    }
-    case FEEDBACK_ITEM_ACQUIRED:
-        g_pTlkTable->SetCustomToken(0, pData->GetString(0));
-        sMessage = g_pSWTlkTable->Fetch(STRREF_ACQUIRED_ITEM, 0, 0, 0);
-        break;
-    case FEEDBACK_ITEM_LOST:
-        g_pTlkTable->SetCustomToken(0, pData->GetString(0));
-        sMessage = g_pSWTlkTable->Fetch(STRREF_LOST_ITEM, 0, 0, 0);
-        break;
-    case 52:
-        sMessage = GetGUIString(0);
-        break;
-    case FEEDBACK_REST_NOT_ALLOWED_IN_AREA:
-        sMessage = GetGUIString(0);
-        break;
-    case FEEDBACK_HEAL_NO_AILMENT:
-        sMessage = GetGUIString(0);
-        break;
-    case FEEDBACK_HEAL_TARGET_UNHURT:
-        sMessage = GetGUIString(0);
-        break;
-    case 57:
-        sMessage = GetGUIString(0);
-        break;
-    case FEEDBACK_OBJECT_TOO_FAR_TO_TALK:
-        sMessage = GetGUIString(STRREF_OBJECT_TOO_FAR_TO_TALK);
-        break;
-    case FEEDBACK_OBJECT_BUSY_CANNOT_TALK:
-        sMessage = GetGUIString(STRREF_OBJECT_BUSY_CANNOT_TALK);
-        break;
-    case FEEDBACK_STEALTH_IN_COMBAT:
-        sMessage = GetGUIString(STRREF_NO_STEALTH_IN_COMBAT);
-        break;
-    case 61:
-        sMessage = GetGUIString(0);
-        break;
-    case FEEDBACK_DAMAGE_IMMUNITY:
-    {
-        // damage-immunity feedback: the flag word's lowest set damage-type bit picks the type
-        // name (token 1); the creature's name is token 0. Combat log.
-        CExoString sDamageType;
-        int nFlags;
-        oid = pData->GetObjectID(0);
-        pData->GetInteger(0);  // result discarded
-        nFlags = pData->GetInteger(1);
-        if (nFlags & (DAMAGE_TYPE_BLUDGEONING | DAMAGE_TYPE_PIERCING | DAMAGE_TYPE_SLASHING)) {
-            g_pTlkTable->SetCustomToken(0, CExoString(""));
-            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_PHYSICAL, 0, 0, 0);
-        } else if (nFlags & DAMAGE_TYPE_UNIVERSAL) {
-            g_pTlkTable->SetCustomToken(0, CExoString(""));
-            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_UNIVERSAL, 0, 0, 0);
-        } else if (nFlags & DAMAGE_TYPE_ACID) {
-            g_pTlkTable->SetCustomToken(0, CExoString(""));
-            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_ACID, 0, 0, 0);
-        } else if (nFlags & DAMAGE_TYPE_COLD) {
-            g_pTlkTable->SetCustomToken(0, CExoString(""));
-            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_COLD, 0, 0, 0);
-        } else if (nFlags & DAMAGE_TYPE_LIGHT_SIDE) {
-            g_pTlkTable->SetCustomToken(0, CExoString(""));
-            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_LIGHT_SIDE, 0, 0, 0);
-        } else if (nFlags & DAMAGE_TYPE_ELECTRICAL) {
-            g_pTlkTable->SetCustomToken(0, CExoString(""));
-            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_ELECTRICAL, 0, 0, 0);
-        } else if (nFlags & DAMAGE_TYPE_FIRE) {
-            g_pTlkTable->SetCustomToken(0, CExoString(""));
-            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_FIRE, 0, 0, 0);
-        } else if (nFlags & DAMAGE_TYPE_DARK_SIDE) {
-            g_pTlkTable->SetCustomToken(0, CExoString(""));
-            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_DARK_SIDE, 0, 0, 0);
-        } else if (nFlags & DAMAGE_TYPE_SONIC) {
-            g_pTlkTable->SetCustomToken(0, CExoString(""));
-            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_SONIC, 0, 0, 0);
-        } else if (nFlags & DAMAGE_TYPE_ION) {
-            g_pTlkTable->SetCustomToken(0, CExoString(""));
-            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_ION, 0, 0, 0);
-        } else if (nFlags & DAMAGE_TYPE_BLASTER) {
-            g_pTlkTable->SetCustomToken(0, CExoString(""));
-            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_ENERGY, 0, 0, 0);
-        } else if (nFlags & DAMAGE_FLAG_POISON) {
-            g_pTlkTable->SetCustomToken(0, CExoString(""));
-            sDamageType = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_POISON, 0, 0, 0);
-        }
-        if (GetObjectName(oid, sObjectName) != 0) {
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        } else {
-#if KOTOR1
-            sObjectName = GetGUIString(0);
-#else
-            sObjectName = GetGUIString(STRREF_OTHER);
-#endif
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        }
-        g_pTlkTable->SetCustomToken(1, sDamageType);
-        sMessage = g_pSWTlkTable->Fetch(STRREF_IMMUNE_TO, 0, 0, 0);
-        bCombat = 1;
-        break;
-    }
-    case FEEDBACK_DAMAGE_RESISTED: {
-        int nInt0;
-        oid = pData->GetObjectID(0);
-        nInt0 = pData->GetInteger(0);
-        if (GetObjectName(oid, sObjectName) != 0) {
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        } else {
-#if KOTOR1
-            sObjectName = GetGUIString(0);
-#else
-            sObjectName = GetGUIString(STRREF_OTHER);
-#endif
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        }
-        g_pTlkTable->SetCustomToken(1, CExoString(nInt0));
-        sMessage = g_pSWTlkTable->Fetch(STRREF_RESISTS_DAMAGE, 0, 0, 0);
-        break;
-    }
-    case FEEDBACK_DAMAGE_REDUCED: {
-        int nInt0;
-        oid = pData->GetObjectID(0);
-        nInt0 = pData->GetInteger(0);
-        if (GetObjectName(oid, sObjectName) != 0) {
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        } else {
-#if KOTOR1
-            sObjectName = GetGUIString(0);
-#else
-            sObjectName = GetGUIString(STRREF_OTHER);
-#endif
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        }
-        g_pTlkTable->SetCustomToken(1, CExoString(nInt0));
-        sMessage = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_REDUCTION_ABSORBS, 0, 0, 0);
-        break;
-    }
-    case FEEDBACK_ENTANGLED_CANNOT_CAST:
-        sMessage = GetGUIString(0);
-        break;
-    case FEEDBACK_DAMAGE_RESISTED_REMAINING: {
-        int nInt0;
-        int nInt1;
-        oid = pData->GetObjectID(0);
-        nInt0 = pData->GetInteger(0);
-        nInt1 = pData->GetInteger(1);
-        if (GetObjectName(oid, sObjectName) != 0) {
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        } else {
-#if KOTOR1
-            sObjectName = GetGUIString(0);
-#else
-            sObjectName = GetGUIString(STRREF_OTHER);
-#endif
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        }
-        g_pTlkTable->SetCustomToken(1, CExoString(nInt0));
-        g_pTlkTable->SetCustomToken(2, CExoString(nInt1));
-        sMessage = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_RESISTANCE_ABSORBS_REMAINING, 0, 0, 0);
-        break;
-    }
-    case FEEDBACK_DAMAGE_REDUCED_REMAINING: {
-        int nInt0;
-        int nInt1;
-        oid = pData->GetObjectID(0);
-        nInt0 = pData->GetInteger(0);
-        nInt1 = pData->GetInteger(1);
-        if (GetObjectName(oid, sObjectName) != 0) {
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        } else {
-#if KOTOR1
-            sObjectName = GetGUIString(0);
-#else
-            sObjectName = GetGUIString(STRREF_OTHER);
-#endif
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        }
-        g_pTlkTable->SetCustomToken(1, CExoString(nInt0));
-        g_pTlkTable->SetCustomToken(2, CExoString(nInt1));
-        sMessage = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_REDUCTION_ABSORBS_REMAINING, 0, 0, 0);
-        break;
-    }
-    case FEEDBACK_SPELL_IMMUNITY:
-    {
-        int nSpell;
-        oid = pData->GetObjectID(0);
-        nSpell = pData->GetInteger(0);
-        CSWSpell* pSpell = g_pRules->GetSpell(nSpell);
-        if (GetObjectName(oid, sObjectName) != 0) {
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        } else {
-#if KOTOR1
-            sObjectName = GetGUIString(0);
-#else
-            sObjectName = GetGUIString(STRREF_OTHER);
-#endif
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        }
-        g_pTlkTable->SetCustomToken(1, pSpell->GetSpellNameText());
-        sMessage = g_pSWTlkTable->Fetch(STRREF_IMMUNE_TO, 0, 0, 0);
-        bCombat = 1;
-        break;
-    }
-    case 69: {
-        int nInt0;
-        oid = pData->GetObjectID(0);
-        nInt0 = pData->GetInteger(0);
-        if (GetObjectName(oid, sObjectName) != 0) {
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        } else {
-#if KOTOR1
-            sObjectName = GetGUIString(0);
-#else
-            sObjectName = GetGUIString(STRREF_OTHER);
-#endif
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        }
-        g_pSWTlkTable->SetCustomToken(1, CExoString(nInt0));
-        sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
-        break;
-    }
-    case 70: {
-        int nInt0;
-        int nInt1;
-        oid = pData->GetObjectID(0);
-        nInt0 = pData->GetInteger(0);
-        nInt1 = pData->GetInteger(1);
-        if (GetObjectName(oid, sObjectName) != 0) {
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        } else {
-#if KOTOR1
-            sObjectName = GetGUIString(0);
-#else
-            sObjectName = GetGUIString(STRREF_OTHER);
-#endif
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        }
-        g_pSWTlkTable->SetCustomToken(1, CExoString(nInt0));
-        g_pSWTlkTable->SetCustomToken(2, CExoString(nInt1));
-        sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
-        break;
-    }
-    case 71: {
-        int nInt0;
-        int nInt1;
-        nInt0 = pData->GetInteger(0);
-        nInt1 = pData->GetInteger(1);
-        g_pTlkTable->SetCustomToken(0, CExoString(nInt1));
-        g_pTlkTable->SetCustomToken(1, CExoString(nInt0));
-        sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
-        break;
-    }
-    case 72:
-        if (pPlayer == 0) {
-#if KOTOR1
-            sObjectName = sMessage = GetGUIString(0);
-#else
-            sObjectName = sMessage = GetGUIString(STRREF_OTHER);
-#endif
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        } else if (GetObjectName(pPlayer->m_objectId, sObjectName) != 0) {
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        }
-        sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
-        break;
-    case FEEDBACK_TRANSIT_STARTED:
-        sMessage = GetGUIString(0);
-        break;
-    case FEEDBACK_TRANSIT_ENDED:
-        sMessage = GetGUIString(0);
-        break;
-    case 76:
-        sMessage = GetGUIString(0);
-        break;
-    case 77:
-        sMessage = GetGUIString(0);
-        break;
     case 78:
         sMessage = GetGUIString(0);
         break;
     case 79:
+        sMessage = GetGUIString(0);
+        break;
+    case 224:
         sMessage = GetGUIString(0);
         break;
     case 80:
@@ -8711,9 +8663,25 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
     case 81:
         sMessage = GetGUIString(0);
         break;
-    case FEEDBACK_TRIGGERED_MINE:
-        sMessage = GetGUIString(STRREF_TRIGGERED_MINE);
+    case 219:
+        sMessage = GetGUIString(0);
         break;
+    case 220:
+        sMessage = GetGUIString(0);
+        break;
+    case 221:
+        sMessage = GetGUIString(0);
+        break;
+    case 222:
+    {
+        CExoString sSpellName;
+        CSWSpell* pSpell = g_pRules->GetSpell(pData->GetInteger(0));
+        if (pSpell != 0)
+            sSpellName = pSpell->GetSpellNameText();
+        g_pTlkTable->SetCustomToken(0, sSpellName);
+        sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
+        break;
+    }
     case FEEDBACK_FLOATING_TEXT_STRREF: {
         unsigned int nStrRef = pData->GetInteger(0);
         sMessage = g_pSWTlkTable->Fetch(nStrRef, 0, 0, 0);
@@ -8722,41 +8690,62 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
     case FEEDBACK_FLOATING_TEXT_STRING:
         sMessage = pData->GetString(0);
         break;
+    case FEEDBACK_SCRIPT_MESSAGE:
+        sMessage = pData->GetString(0);
+        break;
+    case FEEDBACK_EXPERIENCE_RECEIVED: {
+        g_pTlkTable->SetCustomToken(0, CExoString(pData->GetInteger(0)));
+        sMessage = g_pSWTlkTable->Fetch(STRREF_XP_RECEIVED, 0, 0, 0);
+        break;
+    }
+    case 106:
+        sMessage = GetGUIString(0);
+        break;
+    case FEEDBACK_ITEM_ACQUIRED:
+        g_pTlkTable->SetCustomToken(0, pData->GetString(0));
+        sMessage = g_pSWTlkTable->Fetch(STRREF_ACQUIRED_ITEM, 0, 0, 0);
+        break;
+    case FEEDBACK_ITEM_LOST:
+        g_pTlkTable->SetCustomToken(0, pData->GetString(0));
+        sMessage = g_pSWTlkTable->Fetch(STRREF_LOST_ITEM, 0, 0, 0);
+        break;
     case FEEDBACK_ITEM_DROPPED_INVENTORY_FULL:
         sMessage = GetGUIString(STRREF_ITEM_DROPPED_INVENTORY_FULL);
         break;
     case 97:
         sMessage = GetGUIString(0);
         break;
-    case FEEDBACK_EQUIP_LEVEL_TOO_LOW:
-        sMessage = GetGUIString(STRREF_LEVEL_TOO_LOW_TO_EQUIP);
+    case FEEDBACK_CREDITS_ACQUIRED: {
+        int nInt0 = pData->GetInteger(0);
+        g_pTlkTable->SetCustomToken(0, CExoString(nInt0));
+        sMessage = g_pSWTlkTable->Fetch(STRREF_ACQUIRED_CREDITS, 0, 0, 0);
         break;
-    case FEEDBACK_STORE_PLOT_ITEM:
-        sMessage = GetGUIString(0);
+    }
+#if !KOTOR1  // K1's message ids stop at 228
+    case FEEDBACK_COMPONENTS_ACQUIRED: {
+        int nInt0 = pData->GetInteger(0);
+        g_pTlkTable->SetCustomToken(0, CExoString(nInt0));
+        sMessage = g_pSWTlkTable->Fetch(STRREF_ACQUIRED_COMPONENTS, 0, 0, 0);
         break;
-    case FEEDBACK_STORE_CONTAINER_NOT_EMPTY:
-        sMessage = GetGUIString(0);
+    }
+    case FEEDBACK_CHEMICALS_ACQUIRED: {
+        int nInt0 = pData->GetInteger(0);
+        g_pTlkTable->SetCustomToken(0, CExoString(nInt0));
+        sMessage = g_pSWTlkTable->Fetch(STRREF_ACQUIRED_CHEMICALS, 0, 0, 0);
         break;
-    case 101:
-        sMessage = GetGUIString(0);
+    }
+#endif
+    case FEEDBACK_CREDITS_LOST: {
+        int nInt0 = pData->GetInteger(0);
+        g_pTlkTable->SetCustomToken(0, CExoString(nInt0));
+        sMessage = g_pSWTlkTable->Fetch(STRREF_LOST_CREDITS, 0, 0, 0);
         break;
-    case FEEDBACK_STORE_NOT_ENOUGH_GOLD:
-        sMessage = GetGUIString(0);
-        break;
-    case 103:
-        sMessage = GetGUIString(0);
-        break;
-    case 106:
-        sMessage = GetGUIString(0);
-        break;
-    case FEEDBACK_EQUIP_FEAT_REQUIRED:
-        sMessage = GetGUIString(0);
-        break;
+    }
     case FEEDBACK_ALIGNMENT_SHIFT:
     {
         int nLevel = pData->GetInteger(1);
         uint64_t nTierStrRef;
-        if (nLevel > 9)
+        if (nLevel >= 10)
             nTierStrRef = STRREF_ALIGNMENT_A_GREAT_DEAL_CLOSER;
         else if (nLevel >= 5)
             nTierStrRef = STRREF_ALIGNMENT_MUCH_CLOSER;
@@ -8765,41 +8754,20 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
         CExoString sTier = GetGUIString(nTierStrRef);
         g_pTlkTable->SetCustomToken(0, sTier);
         CExoString sKind;
-        if (pData->GetInteger(0) == 2)
-            sKind = GetGUIString(STRREF_LIGHT_SIDE_OF_THE_FORCE);
-        else
-            sKind = GetGUIString(STRREF_DARK_SIDE_OF_THE_FORCE);
+        switch (pData->GetInteger(0)) {
+            case 2:
+                sKind = GetGUIString(STRREF_LIGHT_SIDE_OF_THE_FORCE);
+                break;
+            default:
+                sKind = GetGUIString(STRREF_DARK_SIDE_OF_THE_FORCE);
+                break;
+        }
         g_pTlkTable->SetCustomToken(1, sKind);
-        // EFFECTIVE (K1): both images fold this temporary's landing pad into the effect-list arm's identical
-        // three-string chain; ours tail-merges it into sKind's pad instead (one more `~CExoString`).
         sMessage = g_pSWTlkTable->Fetch(STRREF_ALIGNMENT_MOVED, 0, 0, 0);
         break;
     }
-    case FEEDBACK_CANNOT_DAMAGE_TARGET:
-        sMessage = GetGUIString(STRREF_WEAPON_CANNOT_DAMAGE_TARGET);
-        break;
-    case 118:
-        sMessage = GetGUIString(0);
-        break;
-    case FEEDBACK_EQUIP_NOT_PROFICIENT:
-        sMessage = GetGUIString(STRREF_LACK_PROFICIENCY_TO_EQUIP);
-        break;
-    case 120:
-        sMessage = GetGUIString(0);
-        break;
-    case FEEDBACK_WEAPON_EQUIPPED_ONE_HANDED:
-        sMessage = GetGUIString(STRREF_EQUIPPED_ONE_HANDED);
-        break;
-    case FEEDBACK_WEAPON_EQUIPPED_TWO_HANDED:
-        sMessage = GetGUIString(STRREF_EQUIPPED_TWO_HANDED);
-        break;
-    case FEEDBACK_EQUIPPED_ITEM_SWAPPED:
-        sMessage = GetGUIString(STRREF_EQUIPPED_ITEM_SWAPPED);
-        break;
-    case 124:
-        sMessage = GetGUIString(0);
-        break;
     case FEEDBACK_IMMUNE_DISEASE: {
+        bCombat = 1;
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -8812,10 +8780,10 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
             g_pTlkTable->SetCustomToken(0, sObjectName);
         }
         sMessage = g_pSWTlkTable->Fetch(STRREF_IMMUNE_TO_DISEASE, 0, 0, 0);
-        bCombat = 1;
         break;
     }
     case FEEDBACK_IMMUNE_CRITICAL_HITS: {
+        bCombat = 1;
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -8828,10 +8796,10 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
             g_pTlkTable->SetCustomToken(0, sObjectName);
         }
         sMessage = g_pSWTlkTable->Fetch(STRREF_IMMUNE_TO_CRITICAL_HITS, 0, 0, 0);
-        bCombat = 1;
         break;
     }
     case FEEDBACK_IMMUNE_DEATH: {
+        bCombat = 1;
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -8844,10 +8812,10 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
             g_pTlkTable->SetCustomToken(0, sObjectName);
         }
         sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
-        bCombat = 1;
         break;
     }
     case FEEDBACK_IMMUNE_FEAR: {
+        bCombat = 1;
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -8860,10 +8828,26 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
             g_pTlkTable->SetCustomToken(0, sObjectName);
         }
         sMessage = g_pSWTlkTable->Fetch(STRREF_IMMUNE_TO_FEAR, 0, 0, 0);
+        break;
+    }
+    case FEEDBACK_IMMUNE_FEAR_FEAT: {
         bCombat = 1;
+        oid = pData->GetObjectID(0);
+        if (GetObjectName(oid, sObjectName) != 0) {
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        } else {
+#if KOTOR1
+            sObjectName = GetGUIString(0);
+#else
+            sObjectName = GetGUIString(STRREF_OTHER);
+#endif
+            g_pTlkTable->SetCustomToken(0, sObjectName);
+        }
+        sMessage = g_pSWTlkTable->Fetch(STRREF_IMMUNE_TO_FEAR_EFFECT, 0, 0, 0);
         break;
     }
     case FEEDBACK_IMMUNE_KNOCKDOWN: {
+        bCombat = 1;
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -8876,10 +8860,10 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
             g_pTlkTable->SetCustomToken(0, sObjectName);
         }
         sMessage = g_pSWTlkTable->Fetch(STRREF_IMMUNE_TO_KNOCKDOWN, 0, 0, 0);
-        bCombat = 1;
         break;
     }
     case FEEDBACK_IMMUNE_PARALYSIS: {
+        bCombat = 1;
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -8892,10 +8876,10 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
             g_pTlkTable->SetCustomToken(0, sObjectName);
         }
         sMessage = g_pSWTlkTable->Fetch(STRREF_IMMUNE_TO_PARALYSIS, 0, 0, 0);
-        bCombat = 1;
         break;
     }
     case FEEDBACK_IMMUNE_NEGATIVE_LEVELS: {
+        bCombat = 1;
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -8908,10 +8892,10 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
             g_pTlkTable->SetCustomToken(0, sObjectName);
         }
         sMessage = g_pSWTlkTable->Fetch(STRREF_IMMUNE_TO_NEGATIVE_LEVELS, 0, 0, 0);
-        bCombat = 1;
         break;
     }
     case FEEDBACK_IMMUNE_MIND_EFFECTS: {
+        bCombat = 1;
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -8924,10 +8908,10 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
             g_pTlkTable->SetCustomToken(0, sObjectName);
         }
         sMessage = g_pSWTlkTable->Fetch(STRREF_IMMUNE_TO_MIND_EFFECTS, 0, 0, 0);
-        bCombat = 1;
         break;
     }
     case FEEDBACK_IMMUNE_POISON: {
+        bCombat = 1;
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -8940,10 +8924,10 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
             g_pTlkTable->SetCustomToken(0, sObjectName);
         }
         sMessage = g_pSWTlkTable->Fetch(STRREF_IMMUNE_TO_POISON, 0, 0, 0);
-        bCombat = 1;
         break;
     }
     case FEEDBACK_IMMUNE_SNEAK_ATTACKS: {
+        bCombat = 1;
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -8956,10 +8940,10 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
             g_pTlkTable->SetCustomToken(0, sObjectName);
         }
         sMessage = g_pSWTlkTable->Fetch(STRREF_IMMUNE_TO_SNEAK_ATTACKS, 0, 0, 0);
-        bCombat = 1;
         break;
     }
     case FEEDBACK_IMMUNE_SLEEP: {
+        bCombat = 1;
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -8972,10 +8956,10 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
             g_pTlkTable->SetCustomToken(0, sObjectName);
         }
         sMessage = g_pSWTlkTable->Fetch(STRREF_IMMUNE_TO_SLEEP, 0, 0, 0);
-        bCombat = 1;
         break;
     }
     case FEEDBACK_IMMUNE_DAZE: {
+        bCombat = 1;
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -8988,10 +8972,10 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
             g_pTlkTable->SetCustomToken(0, sObjectName);
         }
         sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
-        bCombat = 1;
         break;
     }
     case FEEDBACK_IMMUNE_CONFUSION: {
+        bCombat = 1;
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -9004,10 +8988,10 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
             g_pTlkTable->SetCustomToken(0, sObjectName);
         }
         sMessage = g_pSWTlkTable->Fetch(STRREF_IMMUNE_TO_CONFUSION, 0, 0, 0);
-        bCombat = 1;
         break;
     }
     case FEEDBACK_IMMUNE_STUN: {
+        bCombat = 1;
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -9020,10 +9004,10 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
             g_pTlkTable->SetCustomToken(0, sObjectName);
         }
         sMessage = g_pSWTlkTable->Fetch(STRREF_IMMUNE_TO_STUN, 0, 0, 0);
-        bCombat = 1;
         break;
     }
     case FEEDBACK_IMMUNE_BLINDNESS: {
+        bCombat = 1;
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -9036,10 +9020,10 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
             g_pTlkTable->SetCustomToken(0, sObjectName);
         }
         sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
-        bCombat = 1;
         break;
     }
     case FEEDBACK_IMMUNE_DEAFNESS: {
+        bCombat = 1;
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -9052,10 +9036,10 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
             g_pTlkTable->SetCustomToken(0, sObjectName);
         }
         sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
-        bCombat = 1;
         break;
     }
     case FEEDBACK_IMMUNE_CURSE: {
+        bCombat = 1;
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -9068,47 +9052,10 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
             g_pTlkTable->SetCustomToken(0, sObjectName);
         }
         sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
-        bCombat = 1;
-        break;
-    }
-    case FEEDBACK_ATTRIBUTE_REDUCED:
-    {
-        oid = pData->GetObjectID(0);
-        int nType = pData->GetInteger(0);
-        int nAmount = pData->GetInteger(1);
-        float fValue = pData->GetFloat(0);
-        if (GetObjectName(oid, sObjectName) != 0) {
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        } else {
-#if KOTOR1
-            sObjectName = GetGUIString(0);
-#else
-            sObjectName = GetGUIString(STRREF_OTHER);
-#endif
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        }
-        uint64_t nTypeStrRef = 0;
-        switch (nType) {
-            case ABILITY_STRENGTH: nTypeStrRef = STRREF_STRENGTH; break;
-            case ABILITY_DEXTERITY: nTypeStrRef = STRREF_DEXTERITY; break;
-            case ABILITY_CONSTITUTION: nTypeStrRef = STRREF_CONSTITUTION; break;
-            case ABILITY_INTELLIGENCE: nTypeStrRef = STRREF_INTELLIGENCE; break;
-            case ABILITY_WISDOM: nTypeStrRef = STRREF_WISDOM; break;
-            case ABILITY_CHARISMA: nTypeStrRef = STRREF_CHARISMA; break;
-        }
-        CExoString sType = g_pSWTlkTable->Fetch(nTypeStrRef, 0, 0, 0);
-        g_pTlkTable->SetCustomToken(1, sType);
-        g_pTlkTable->SetCustomToken(2, CExoString(nAmount));
-        g_pTlkTable->SetCustomToken(3, CExoString(static_cast<int>(fValue)));
-        sMessage = g_pSWTlkTable->Fetch(STRREF_ATTRIBUTE_REDUCED, 0, 0, 0);
-        break;
-    }
-    case FEEDBACK_EXPERIENCE_RECEIVED: {
-        g_pTlkTable->SetCustomToken(0, CExoString(pData->GetInteger(0)));
-        sMessage = g_pSWTlkTable->Fetch(STRREF_XP_RECEIVED, 0, 0, 0);
         break;
     }
     case FEEDBACK_IMMUNE_ENTANGLE: {
+        bCombat = 1;
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -9121,10 +9068,10 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
             g_pTlkTable->SetCustomToken(0, sObjectName);
         }
         sMessage = g_pSWTlkTable->Fetch(STRREF_IMMUNE_TO_ENTANGLE, 0, 0, 0);
-        bCombat = 1;
         break;
     }
     case FEEDBACK_IMMUNE_SILENCE: {
+        bCombat = 1;
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -9137,10 +9084,10 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
             g_pTlkTable->SetCustomToken(0, sObjectName);
         }
         sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
-        bCombat = 1;
         break;
     }
     case FEEDBACK_IMMUNE_SLOW: {
+        bCombat = 1;
         oid = pData->GetObjectID(0);
         if (GetObjectName(oid, sObjectName) != 0) {
             g_pTlkTable->SetCustomToken(0, sObjectName);
@@ -9153,46 +9100,8 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
             g_pTlkTable->SetCustomToken(0, sObjectName);
         }
         sMessage = g_pSWTlkTable->Fetch(STRREF_IMMUNE_TO_SLOW, 0, 0, 0);
-        bCombat = 1;
         break;
     }
-    case 147:
-        sMessage = GetGUIString(0);
-        break;
-    case FEEDBACK_CREDITS_ACQUIRED: {
-        int nInt0 = pData->GetInteger(0);
-        g_pTlkTable->SetCustomToken(0, CExoString(nInt0));
-        sMessage = g_pSWTlkTable->Fetch(STRREF_ACQUIRED_CREDITS, 0, 0, 0);
-        break;
-    }
-    case FEEDBACK_CREDITS_LOST: {
-        int nInt0 = pData->GetInteger(0);
-        g_pTlkTable->SetCustomToken(0, CExoString(nInt0));
-        sMessage = g_pSWTlkTable->Fetch(STRREF_LOST_CREDITS, 0, 0, 0);
-        break;
-    }
-    case 150:
-        sMessage = GetGUIString(0);
-        break;
-    case FEEDBACK_HEALED: {
-        oid = pData->GetObjectID(0);
-        if (GetObjectName(oid, sObjectName) != 0) {
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        } else {
-#if KOTOR1
-            sObjectName = GetGUIString(0);
-#else
-            sObjectName = GetGUIString(STRREF_OTHER);
-#endif
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        }
-        g_pTlkTable->SetCustomToken(1, CExoString(pData->GetInteger(0)));
-        sMessage = g_pSWTlkTable->Fetch(STRREF_HEALED_HIT_POINTS, 0, 0, 0);
-        break;
-    }
-    case 152:
-        sMessage = GetGUIString(0);
-        break;
     case FEEDBACK_SCRIPT_DEBUG_MESSAGE:
     {
         CExoString sToken1;
@@ -9279,87 +9188,8 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
         sMessage.CStr();  // argument to the removed log call
         goto done;
     }
-    case FEEDBACK_XP_GAINED:
-    {
-        int nValue = pData->GetInteger(0);
-        CExoString sLabel = GetGUIString(STRREF_XP_GAINED);
-        sMessage.Format(const_cast<char*>("%s %i"), sLabel.CStr(), nValue);
-        break;
-    }
-    case FEEDBACK_XP_LOST:
-    {
-        int nValue = pData->GetInteger(0);
-        CExoString sLabel = GetGUIString(STRREF_XP_LOST);
-        sMessage.Format(const_cast<char*>("%s %i"), sLabel.CStr(), nValue);
-        break;
-    }
-    case FEEDBACK_QUEST_ENTRY_ADDED:
-    {
-        // "quest entry added: <text>" -- the one arm whose strref is a named class constant
-        CExoString sText = pData->GetString(0);
-        CExoString sLabel = GetGUIString(CSWCJournal::STRREF_CSWCJOURNAL_QUESTENTRYADDED);
-        sMessage.Format(const_cast<char*>("%s %s"), sLabel.CStr(), sText.CStr());
-        break;
-    }
-    case FEEDBACK_REST_ENEMIES_NEARBY:
-        sMessage = GetGUIString(0);
-        break;
-    case FEEDBACK_SKILL_TARGET_HOSTILE:
-        sMessage = GetGUIString(0);
-        break;
-    case FEEDBACK_COMBAT_MODE_WRONG_WEAPON:
-        sMessage = GetGUIString(0);
-        break;
-    case FEEDBACK_NATURAL_DEFENSE_NO_STACK:
-        sMessage = GetGUIString(STRREF_STACKED_NATURAL_DEFENSE);
-        break;
-    case FEEDBACK_ARMOR_DEFENSE_NO_STACK:
-        sMessage = GetGUIString(STRREF_STACKED_ARMOR_DEFENSE);
-        break;
-    case FEEDBACK_SHIELD_DEFENSE_NO_STACK:
-        sMessage = GetGUIString(STRREF_STACKED_SHIELD_DEFENSE);
-        break;
-    case FEEDBACK_DEFLECTION_DEFENSE_NO_STACK:
-        sMessage = GetGUIString(STRREF_STACKED_DEFLECTION_DEFENSE);
-        break;
-    case FEEDBACK_ARMOR_EQUIP_IN_COMBAT:
-        sMessage = GetGUIString(STRREF_NO_ARMOR_CHANGE_IN_COMBAT);
-        break;
-    case FEEDBACK_ARMOR_UNEQUIP_IN_COMBAT:
-        sMessage = GetGUIString(STRREF_NO_ARMOR_UNEQUIP_IN_COMBAT);
-        break;
-    case FEEDBACK_PARTY_LEAVE_BLOCKED:
-        sMessage = GetGUIString(0);
-        break;
-    case FEEDBACK_PARTY_KICK_BLOCKED:
-        sMessage = GetGUIString(0);
-        break;
-    case FEEDBACK_NO_FEAT_USES_LEFT:
-        sMessage = GetGUIString(STRREF_NO_FEAT_USES_LEFT);
-        break;
-    case 200:
-        sMessage = GetGUIString(0);
-        break;
     case 201:
         sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
-        break;
-    case FEEDBACK_PARTY_INVITEE_IN_OTHER_PARTY: {
-        oid = pData->GetObjectID(0);
-        if (GetObjectName(oid, sObjectName) != 0) {
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        } else {
-#if KOTOR1
-            sObjectName = GetGUIString(0);
-#else
-            sObjectName = GetGUIString(STRREF_OTHER);
-#endif
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        }
-        sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
-        break;
-    }
-    case FEEDBACK_SCRIPT_MESSAGE:
-        sMessage = pData->GetString(0);
         break;
     case FEEDBACK_PAUSED:
         sMessage = g_pSWTlkTable->Fetch(STRREF_PAUSED, 0, 0, 0);
@@ -9367,26 +9197,11 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
     case FEEDBACK_UNPAUSED:
         sMessage = g_pSWTlkTable->Fetch(STRREF_UNPAUSED, 0, 0, 0);
         break;
-    case FEEDBACK_EQUIP_ALIGNMENT_RESTRICTED:
-        sMessage = GetGUIString(STRREF_WRONG_ALIGNMENT_TO_EQUIP);
+    case FEEDBACK_STALL_EVENT_STARTED:
+        sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
         break;
-    case FEEDBACK_EQUIP_CLASS_RESTRICTED:
-        sMessage = GetGUIString(STRREF_WRONG_CLASS_TO_EQUIP);
-        break;
-    case FEEDBACK_EQUIP_RACE_RESTRICTED:
-        sMessage = GetGUIString(STRREF_WRONG_SPECIES_TO_EQUIP);
-        break;
-    case 210:
-        sMessage = GetGUIString(0);
-        break;
-    case 211:
-        sMessage = GetGUIString(0);
-        break;
-    case FEEDBACK_CONTAINER_FULL:
-        sMessage = GetGUIString(STRREF_CONTAINER_FULL);
-        break;
-    case FEEDBACK_REST_NOT_COMMANDABLE:
-        sMessage = GetGUIString(0);
+    case FEEDBACK_STALL_EVENT_FINISHED:
+        sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
         break;
     case 214:
         sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
@@ -9400,99 +9215,6 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
     case FEEDBACK_CHARACTER_EXPORT_FAILED:
         sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
         break;
-    case FEEDBACK_TARGET_UNREACHABLE:
-        sMessage = GetGUIString(STRREF_UNABLE_TO_REACH_TARGET);
-        break;
-    case 219:
-        sMessage = GetGUIString(0);
-        break;
-    case 220:
-        sMessage = GetGUIString(0);
-        break;
-    case 221:
-        sMessage = GetGUIString(0);
-        break;
-    case 222:
-    {
-        CExoString sSpellName;
-        CSWSpell* pSpell = g_pRules->GetSpell(pData->GetInteger(0));
-        if (pSpell != 0)
-            sSpellName = pSpell->GetSpellNameText();
-        g_pTlkTable->SetCustomToken(0, sSpellName);
-        sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
-        break;
-    }
-    case 223:
-        sMessage = GetGUIString(0);
-        bCombat = 1;
-        break;
-    case 224:
-        sMessage = GetGUIString(0);
-        break;
-    case FEEDBACK_STALL_EVENT_STARTED:
-        sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
-        break;
-    case FEEDBACK_STALL_EVENT_FINISHED:
-        sMessage = g_pSWTlkTable->Fetch(0, 0, 0, 0);
-        break;
-    case FEEDBACK_IMMUNE_FEAR_FEAT: {
-        oid = pData->GetObjectID(0);
-        if (GetObjectName(oid, sObjectName) != 0) {
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        } else {
-#if KOTOR1
-            sObjectName = GetGUIString(0);
-#else
-            sObjectName = GetGUIString(STRREF_OTHER);
-#endif
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        }
-        sMessage = g_pSWTlkTable->Fetch(STRREF_IMMUNE_TO_FEAR_EFFECT, 0, 0, 0);
-        bCombat = 1;
-        break;
-    }
-    case FEEDBACK_FORCE_POINTS_REGAINED: {
-        oid = pData->GetObjectID(0);
-        if (GetObjectName(oid, sObjectName) != 0) {
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        } else {
-#if KOTOR1
-            sObjectName = GetGUIString(0);
-#else
-            sObjectName = GetGUIString(STRREF_OTHER);
-#endif
-            g_pTlkTable->SetCustomToken(0, sObjectName);
-        }
-        g_pTlkTable->SetCustomToken(1, CExoString(pData->GetInteger(0)));
-        sMessage = g_pSWTlkTable->Fetch(STRREF_REGAINS_FORCE_POINTS, 0, 0, 0);
-        bCombat = 1;
-        break;
-    }
-#if !KOTOR1  // K1's message ids stop at 228
-    case FEEDBACK_EQUIP_GENDER_RESTRICTED:
-        sMessage = GetGUIString(STRREF_WRONG_GENDER_TO_EQUIP);
-        break;
-    case FEEDBACK_EQUIP_ATTRIBUTE_TOO_LOW:
-        sMessage = GetGUIString(STRREF_ATTRIBUTE_TOO_LOW_TO_USE);
-        break;
-    case FEEDBACK_COMPONENTS_ACQUIRED: {
-        int nInt0 = pData->GetInteger(0);
-        g_pTlkTable->SetCustomToken(0, CExoString(nInt0));
-        sMessage = g_pSWTlkTable->Fetch(STRREF_ACQUIRED_COMPONENTS, 0, 0, 0);
-        break;
-    }
-    case FEEDBACK_CHEMICALS_ACQUIRED: {
-        int nInt0 = pData->GetInteger(0);
-        g_pTlkTable->SetCustomToken(0, CExoString(nInt0));
-        sMessage = g_pSWTlkTable->Fetch(STRREF_ACQUIRED_CHEMICALS, 0, 0, 0);
-        break;
-    }
-    case FEEDBACK_EQUIP_CHARACTER_RESTRICTED:
-        sMessage = GetGUIString(STRREF_CHARACTER_CANNOT_USE_EQUIPMENT);
-        break;
-#endif
-    default:
-        break;
     }
 
 #if KOTOR1  // every line goes to the message buffer; K1 has no combat buffer to route bCombat to
@@ -9502,7 +9224,7 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
         pInGameGui->AppendToMsgBuffer(sMessage, kMessageTypeFeedback, 0);
     }
 #else
-    if (sMessage.m_sString != 0 && sMessage.m_sString[0] != 0) {
+    if (!sMessage.IsEmpty()) {
         sMessage = sMsg + sMessage;
         if (bCombat)
             pInGameGui->AppendToCombatBuffer(sMessage, kMessageTypeFeedback, 0);
@@ -9511,8 +9233,7 @@ void CClientExoAppInternal::AddFeedbackMessage(unsigned short nMsg, CSWCCMessage
     }
 #endif
 done:
-    if (pData != 0)
-        delete pData;
+    delete pData;
 }
 
 void CClientExoAppInternal::ShowObject(CSWCObject* pObject, int nPartyIndex, int nMode, int nUnused)
@@ -9537,22 +9258,20 @@ void CClientExoAppInternal::ShowObject(CSWCObject* pObject, int nPartyIndex, int
                 static_cast<CSWCameraOnAStick*>(pBeh)->SetLookAtTarget(pObject);
             if (m_combatMode != 0) {
                 if (pObject->AsSWCCreature() && pObject->AsSWCCreature()->IsHostile()) {
+                    int bFound = 0;
                     pObject->Hilite(CGuiInGame::COLOR_RED, 0, 0.0f, 1);
-                    // Records the hostile-target highlight, restamping the row if present, else
-                    // appending one.
-                    int nCount = m_hiliteList.m_count;
-                    if (nCount > 0) {
-                        for (int i = 0; i < nCount; i++) {
-                            if (m_hiliteList.m_pArray[i].m_dwObjectId == pObject->m_objectId) {
-                                m_hiliteList.m_pArray[i].m_fHiliteSize = 0.25f;
-                                goto hilited;
-                            }
+                    for (int i = 0; i < m_hiliteList.m_count && !bFound; i++) {
+                        if (m_hiliteList.m_pArray[i].m_dwObjectId == pObject->m_objectId) {
+                            m_hiliteList.m_pArray[i].m_fHiliteSize = 0.25f;
+                            bFound = 1;
                         }
                     }
-                    m_hiliteList.SetSize(nCount + 1);
-                    m_hiliteList.m_pArray[nCount].m_dwObjectId = pObject->m_objectId;
-                    m_hiliteList.m_pArray[nCount].m_fHiliteSize = 0.25f;
-hilited:;
+                    if (!bFound) {
+                        int nIndex = m_hiliteList.m_count;
+                        m_hiliteList.SetSize(nIndex + 1);
+                        m_hiliteList.m_pArray[nIndex].m_dwObjectId = pObject->m_objectId;
+                        m_hiliteList.m_pArray[nIndex].m_fHiliteSize = 0.25f;
+                    }
                 }
             }
         }
@@ -9569,7 +9288,6 @@ hilited:;
                 pServer = pLocked->AsSWSObject();
         }
         if (pServer) {
-            CExoLinkedListNode* pNode;
             pServer->m_sTag.CStr();
             if (CSWSCreature* pCreature = pServer->AsSWSCreature()) {
                 CPathfindInformation* pPathInfo = pCreature->m_pPathfindInfo;
@@ -9595,33 +9313,29 @@ hilited:;
                     Vector vPrev(pPathArray[0], pPathArray[1], 0.0f);
                     vPrev.z = g_pAppManager->m_pServerExoApp->ComputeHeight(
                         g_pAppManager->m_pServerExoApp->GetModule()->GetArea()->m_resRef, vPrev, 0);
-                    if (nFloats >= 4) {
-                        for (int64_t i = 0;; i++) {
-                            Vector vNew(pPathArray[2 * (i + 1)], pPathArray[2 * (i + 1) + 1], 0.0f);
-                            vNew.z = g_pAppManager->m_pServerExoApp->ComputeHeight(
-                                g_pAppManager->m_pServerExoApp->GetModule()->GetArea()->m_resRef,
-                                vNew, 0);
-                            Vector vDraw[4];
-                            vDraw[0] = vPrev;
-                            vDraw[1] = vPrev;
-                            vDraw[2] = vNew;
-                            vDraw[3] = vNew;
+                    for (int i = 1; i < nHalf; i++) {
+                        Vector vNew(pPathArray[i * 2], pPathArray[i * 2 + 1], 0.0f);
+                        vNew.z = g_pAppManager->m_pServerExoApp->ComputeHeight(
+                            g_pAppManager->m_pServerExoApp->GetModule()->GetArea()->m_resRef,
+                            vNew, 0);
+                        Vector vDraw[4];
+                        vDraw[0] = vPrev;
+                        vDraw[1] = vPrev;
+                        vDraw[2] = vNew;
+                        vDraw[3] = vNew;
 #if KOTOR1
-                            nPathNumbers[i] = static_cast<unsigned int>(AurAddDrawableSquare(reinterpret_cast<float*>(vDraw), 0xffffffff));
+                        nPathNumbers[i - 1] = static_cast<unsigned int>(AurAddDrawableSquare(reinterpret_cast<float*>(vDraw), 0xffffffff));
 #else
-                            nPathNumbers[i] = static_cast<unsigned int>(AurAddDrawableSquare(
-                                reinterpret_cast<float*>(vDraw), 0xffffffff,
-                                "C:/Users/Vu/Documents/AndroidStudioProjects/KOTOR1-2/KOTOR2_Android/"
-                                "app/src/main/cpp/kotor2/CODE/game/clientcore/"
-                                "clientexoappinternal.cpp", 13776));
+                        nPathNumbers[i - 1] = static_cast<unsigned int>(AurAddDrawableSquare(
+                            reinterpret_cast<float*>(vDraw), 0xffffffff,
+                            "C:/Users/Vu/Documents/AndroidStudioProjects/KOTOR1-2/KOTOR2_Android/"
+                            "app/src/main/cpp/kotor2/CODE/game/clientcore/"
+                            "clientexoappinternal.cpp", 13776));
 #endif
-                            if (i + 2 >= nHalf)
-                                break;
-                        }
                     }
                 }
-                pNode = pCreature->m_actionList.m_pInternal->m_pHead;
-                if (pNode != 0) {
+                if (pCreature->m_actionList.m_pInternal->m_pHead != 0) {
+                    CExoLinkedListNode* pNode = pCreature->m_actionList.m_pInternal->m_pHead;
                     unsigned int i = 0;
                     do {
                         if (pNode == 0)
@@ -9651,38 +9365,61 @@ hilited:;
             CSWSPlaceable* pPlaceable = pServer->AsSWSPlaceable();
             if (pPlaceable) {
                 CSWPlaceableSurfaceMesh* pWm = &pPlaceable->m_walkMesh;
-                pWm->LocalToWorld(pWm->m_headerVec[0]);
-                pWm->LocalToWorld(pWm->m_headerVec[0]);
-                pWm->LocalToWorld(pWm->m_headerVec[1]);
-                pWm->LocalToWorld(pWm->m_headerVec[1]);
-                pWm->m_rotation.ydir();
-                pWm->m_rotation.ydir();
-                pWm->m_rotation.ydir();
+                {
+                    Vector vPoint1 = pWm->LocalToWorld(pWm->m_headerVec[0]);
+                    Vector vPoint2 = pWm->LocalToWorld(pWm->m_headerVec[0]);
+                    (void)vPoint1; (void)vPoint2;
+                }
+                {
+                    Vector vPoint1 = pWm->LocalToWorld(pWm->m_headerVec[1]);
+                    Vector vPoint2 = pWm->LocalToWorld(pWm->m_headerVec[1]);
+                    (void)vPoint1; (void)vPoint2;
+                }
+                {
+                    Vector vDir1 = pWm->m_rotation.ydir();
+                    Vector vDir2 = pWm->m_rotation.ydir();
+                    Vector vDir3 = pWm->m_rotation.ydir();
+                    (void)vDir1; (void)vDir2; (void)vDir3;
+                }
             }
             CSWSDoor* pDoor = pServer->AsSWSDoor();
             if (pDoor) {
-                CSWCollisionMesh* pMesh;
-                pMesh = pDoor->m_meshVariants[0];
-                pMesh->LocalToWorld(pMesh->m_headerVec[0]);
-                pMesh->LocalToWorld(pMesh->m_headerVec[0]);
-                pMesh->LocalToWorld(pMesh->m_headerVec[0]);
-                pMesh->LocalToWorld(pMesh->m_headerVec[1]);
-                pMesh->LocalToWorld(pMesh->m_headerVec[1]);
-                pMesh->LocalToWorld(pMesh->m_headerVec[1]);
-                pMesh = pDoor->m_meshVariants[1];
-                pMesh->LocalToWorld(pMesh->m_headerVec[0]);
-                pMesh->LocalToWorld(pMesh->m_headerVec[0]);
-                pMesh->LocalToWorld(pMesh->m_headerVec[0]);
-                pMesh->LocalToWorld(pMesh->m_headerVec[1]);
-                pMesh->LocalToWorld(pMesh->m_headerVec[1]);
-                pMesh->LocalToWorld(pMesh->m_headerVec[1]);
-                pMesh = pDoor->m_meshVariants[2];
-                pMesh->LocalToWorld(pMesh->m_headerVec[0]);
-                pMesh->LocalToWorld(pMesh->m_headerVec[0]);
-                pMesh->LocalToWorld(pMesh->m_headerVec[0]);
-                pMesh->LocalToWorld(pMesh->m_headerVec[1]);
-                pMesh->LocalToWorld(pMesh->m_headerVec[1]);
-                pMesh->LocalToWorld(pMesh->m_headerVec[1]);
+                {
+                    Vector vPoint1 = pDoor->m_meshVariants[0]->LocalToWorld(pDoor->m_meshVariants[0]->m_headerVec[0]);
+                    Vector vPoint2 = pDoor->m_meshVariants[0]->LocalToWorld(pDoor->m_meshVariants[0]->m_headerVec[0]);
+                    Vector vPoint3 = pDoor->m_meshVariants[0]->LocalToWorld(pDoor->m_meshVariants[0]->m_headerVec[0]);
+                    (void)vPoint1; (void)vPoint2; (void)vPoint3;
+                }
+                {
+                    Vector vPoint1 = pDoor->m_meshVariants[0]->LocalToWorld(pDoor->m_meshVariants[0]->m_headerVec[1]);
+                    Vector vPoint2 = pDoor->m_meshVariants[0]->LocalToWorld(pDoor->m_meshVariants[0]->m_headerVec[1]);
+                    Vector vPoint3 = pDoor->m_meshVariants[0]->LocalToWorld(pDoor->m_meshVariants[0]->m_headerVec[1]);
+                    (void)vPoint1; (void)vPoint2; (void)vPoint3;
+                }
+                {
+                    Vector vPoint1 = pDoor->m_meshVariants[1]->LocalToWorld(pDoor->m_meshVariants[1]->m_headerVec[0]);
+                    Vector vPoint2 = pDoor->m_meshVariants[1]->LocalToWorld(pDoor->m_meshVariants[1]->m_headerVec[0]);
+                    Vector vPoint3 = pDoor->m_meshVariants[1]->LocalToWorld(pDoor->m_meshVariants[1]->m_headerVec[0]);
+                    (void)vPoint1; (void)vPoint2; (void)vPoint3;
+                }
+                {
+                    Vector vPoint1 = pDoor->m_meshVariants[1]->LocalToWorld(pDoor->m_meshVariants[1]->m_headerVec[1]);
+                    Vector vPoint2 = pDoor->m_meshVariants[1]->LocalToWorld(pDoor->m_meshVariants[1]->m_headerVec[1]);
+                    Vector vPoint3 = pDoor->m_meshVariants[1]->LocalToWorld(pDoor->m_meshVariants[1]->m_headerVec[1]);
+                    (void)vPoint1; (void)vPoint2; (void)vPoint3;
+                }
+                {
+                    Vector vPoint1 = pDoor->m_meshVariants[2]->LocalToWorld(pDoor->m_meshVariants[2]->m_headerVec[0]);
+                    Vector vPoint2 = pDoor->m_meshVariants[2]->LocalToWorld(pDoor->m_meshVariants[2]->m_headerVec[0]);
+                    Vector vPoint3 = pDoor->m_meshVariants[2]->LocalToWorld(pDoor->m_meshVariants[2]->m_headerVec[0]);
+                    (void)vPoint1; (void)vPoint2; (void)vPoint3;
+                }
+                {
+                    Vector vPoint1 = pDoor->m_meshVariants[2]->LocalToWorld(pDoor->m_meshVariants[2]->m_headerVec[1]);
+                    Vector vPoint2 = pDoor->m_meshVariants[2]->LocalToWorld(pDoor->m_meshVariants[2]->m_headerVec[1]);
+                    Vector vPoint3 = pDoor->m_meshVariants[2]->LocalToWorld(pDoor->m_meshVariants[2]->m_headerVec[1]);
+                    (void)vPoint1; (void)vPoint2; (void)vPoint3;
+                }
             }
         }
     }

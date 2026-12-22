@@ -106,18 +106,17 @@ int CResTGA::OnResourceFreed()
 // Image type 3 is greyscale, which has no colour to swap.
 static void SwapRGB(TGAHeader* h, unsigned char* pData)
 {
-    if (h->m_imageType == 3)
-        return;
-    unsigned int nPixels = h->m_width * h->m_height;
-    if (nPixels == 0)
-        return;
-    unsigned int nStride = h->m_bitsPerPixel >> 3;
-    unsigned char* p = pData + 2;
-    while (nPixels--) {
-        unsigned char nTmp = p[-2];
-        p[-2] = p[0];
-        p[0] = nTmp;
-        p += nStride;
+    if (h->m_imageType != 3) {
+        unsigned int nBytes = h->m_bitsPerPixel >> 3;
+        unsigned int nPixels = h->m_width * h->m_height;
+        unsigned char* pPixel = pData;
+        while (nPixels > 0) {
+            unsigned char nTemp = pPixel[0];
+            pPixel[0] = pPixel[2];
+            pPixel[2] = nTemp;
+            pPixel += nBytes;
+            nPixels--;
+        }
     }
 }
 
@@ -251,43 +250,10 @@ int CResTGA::ReadUnmappedRLETGA()
     unsigned char* src = static_cast<unsigned char*>(m_pTGAData);
     m_pTGAData = new unsigned char[size + RLE_DECODE_SLACK];
     TGAHeader* h = static_cast<TGAHeader*>(m_pTGAHeader);
+    unsigned int srcPos = 0;
+    unsigned int dstPos = 0;
 
-    if (h->m_bitsPerPixel != 24) {
-        if (h->m_bitsPerPixel == 32) {
-            unsigned int dstPos = 0;
-            unsigned int srcPos = 0;
-            while (dstPos < m_nTGASize) {
-                // srcPos stays on the control byte here; the pixel bytes are srcPos+1..+4.
-                unsigned char ctrl = src[srcPos];
-                unsigned int newPos = dstPos + 4 * ((ctrl & RLE_COUNT_MASK) + 1);
-                if (ctrl & RLE_RUN_FLAG) {
-                    while (dstPos < newPos) {
-                        static_cast<unsigned char*>(m_pTGAData)[dstPos] = src[srcPos + 1];
-                        static_cast<unsigned char*>(m_pTGAData)[dstPos + 1] = src[srcPos + 2];
-                        static_cast<unsigned char*>(m_pTGAData)[dstPos + 2] = src[srcPos + 3];
-                        static_cast<unsigned char*>(m_pTGAData)[dstPos + 3] = src[srcPos + 4];
-                        dstPos += 4;
-                    }
-                    srcPos += 5;
-                } else {
-                    unsigned int nIdx = 0;
-                    while (dstPos + nIdx < newPos) {
-                        static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx] = src[srcPos + nIdx + 1];
-                        static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx + 1] = src[srcPos + nIdx + 2];
-                        static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx + 2] = src[srcPos + nIdx + 3];
-                        static_cast<unsigned char*>(m_pTGAData)[dstPos + nIdx + 3] = src[srcPos + nIdx + 4];
-                        nIdx += 4;
-                    }
-                    dstPos += nIdx;
-                    srcPos += nIdx + 1;
-                }
-            }
-        } else {
-            return 0;
-        }
-    } else {
-        unsigned int dstPos = 0;
-        unsigned int srcPos = 0;
+    if (h->m_bitsPerPixel == 24) {
         while (dstPos < m_nTGASize) {
             unsigned char ctrl = src[srcPos++];
             unsigned int newPos = dstPos + 3 * ((ctrl & RLE_COUNT_MASK) + 1);
@@ -301,14 +267,36 @@ int CResTGA::ReadUnmappedRLETGA()
                 srcPos += 3;
             } else {
                 while (dstPos < newPos) {
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos] = src[srcPos];
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos + 1] = src[srcPos + 1];
-                    static_cast<unsigned char*>(m_pTGAData)[dstPos + 2] = src[srcPos + 2];
-                    dstPos += 3;
-                    srcPos += 3;
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos++] = src[srcPos++];
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos++] = src[srcPos++];
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos++] = src[srcPos++];
                 }
             }
         }
+    } else if (h->m_bitsPerPixel == 32) {
+        while (dstPos < m_nTGASize) {
+            unsigned char ctrl = src[srcPos++];
+            unsigned int newPos = dstPos + 4 * ((ctrl & RLE_COUNT_MASK) + 1);
+            if (ctrl & RLE_RUN_FLAG) {
+                while (dstPos < newPos) {
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos] = src[srcPos];
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos + 1] = src[srcPos + 1];
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos + 2] = src[srcPos + 2];
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos + 3] = src[srcPos + 3];
+                    dstPos += 4;
+                }
+                srcPos += 4;
+            } else {
+                while (dstPos < newPos) {
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos++] = src[srcPos++];
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos++] = src[srcPos++];
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos++] = src[srcPos++];
+                    static_cast<unsigned char*>(m_pTGAData)[dstPos++] = src[srcPos++];
+                }
+            }
+        }
+    } else {
+        return 0;
     }
 
     m_bDataAllocated = 1;

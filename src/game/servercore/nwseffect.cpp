@@ -91,14 +91,16 @@ CGameEffect::CGameEffect(CGameEffect* pOther)
     for (int i = 0; i < 4; i++)
         m_objectIds[i] = OBJECT_INVALID;
 
-    m_effectId = pOther->m_effectId;
-    m_durationTypeBits = pOther->m_durationTypeBits;
-    m_fDuration = pOther->m_fDuration;
-    m_expireDay = pOther->m_expireDay;
-    m_expireTime = pOther->m_expireTime;
-    m_creatorId = pOther->m_creatorId;
-    m_spellId = pOther->m_spellId;
-    m_bSkipOnLoad = 0;
+    if (pOther != 0) {
+        m_effectId = pOther->m_effectId;
+        m_durationTypeBits = pOther->m_durationTypeBits;
+        m_fDuration = pOther->m_fDuration;
+        m_expireDay = pOther->m_expireDay;
+        m_expireTime = pOther->m_expireTime;
+        m_creatorId = pOther->m_creatorId;
+        m_spellId = pOther->m_spellId;
+        m_bSkipOnLoad = 0;
+    }
 }
 
 // Tears down the two linked children, through a plain recursive call rather than a virtual delete,
@@ -540,7 +542,7 @@ void CGameEffect::SaveGameEffect(CResGFF* pGff, CResStruct* pStruct)
     }
 
     pGff->AddList(&sList, pStruct, const_cast<char*>("StringList"));
-    for (int i = 0; i < 6; i++)
+    for (i = 0; i < 6; i++)
     {
         pGff->AddListElement(&sElement, &sList, 5);
         // GetString() returns by value, so this materialises a temporary that is destroyed after the
@@ -549,7 +551,7 @@ void CGameEffect::SaveGameEffect(CResGFF* pGff, CResStruct* pStruct)
     }
 
     pGff->AddList(&sList, pStruct, const_cast<char*>("ObjectList"));
-    for (int i = 0; i < 4; i++)
+    for (i = 0; i < 4; i++)
     {
         pGff->AddListElement(&sElement, &sList, 6);
         pGff->WriteFieldDWORD(&sElement, static_cast<unsigned int>(m_objectIds[i]), const_cast<char*>("Value"));

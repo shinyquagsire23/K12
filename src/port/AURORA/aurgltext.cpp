@@ -83,6 +83,8 @@ void ResetFace()
 // with a U+FB02 ligature FL, which is what the string data holds.
 void checkGlError(unsigned int nError, const char* pszFile, unsigned int nLine)
 {
+    if (nError == 0)
+        return;
     const char* pszMessage;
     switch (nError)
     {
@@ -92,11 +94,7 @@ void checkGlError(unsigned int nError, const char* pszFile, unsigned int nLine)
     case GL_STACK_OVERFLOW: pszMessage = "GL_STACK_OVERFLOW, command would cause a stack over\xEF\xAC\x82" "ow"; break;
     case GL_STACK_UNDERFLOW: pszMessage = "GL_STACK_UNDERFLOW, command would cause a stack under\xEF\xAC\x82" "ow"; break;
     case GL_OUT_OF_MEMORY: pszMessage = "GL_OUT_OF_MEMORY, not enough memory left to execute command"; break;
-    default:
-        if (nError == 0)
-            return;
-        printf("%s:%d: %d (%s)\n", pszFile, static_cast<int>(nLine), static_cast<int>(nError), "Unknown GL error");
-        return;
+    default: pszMessage = "Unknown GL error"; break;
     }
     printf("%s:%d: %d (%s)\n", pszFile, static_cast<int>(nLine), static_cast<int>(nError), pszMessage);
 }
@@ -185,19 +183,15 @@ char* ConvertUtf8(bool bIsUtf8, const char* pszText, int nLen)
         return const_cast<char*>(pszText);
 
     char* pDst = s_szUtf8Buffer;
-    if (nLen < 1)
-        return pDst;
-
+    int i = 0;
     int nOut = 0;
-    int nRest = nLen;
-    do
+    for (; i < nLen; i++, pszText++)
     {
         char c = *pszText;
 
         if (c >= 0)
         {
-            pDst[nOut] = c;
-            nOut += 1;
+            pDst[nOut++] = c;
         }
         else
         {
@@ -205,7 +199,6 @@ char* ConvertUtf8(bool bIsUtf8, const char* pszText, int nLen)
             char b0 = static_cast<char>(kUtf8Lead2 | ((u >> 6) & 3));
             char b1 = static_cast<char>(kUtf8Continuation | (u & kUtf8PayloadMask));
             char b2 = 0;
-            bool bSingle = false;
             int nIndex = static_cast<int>(u) - kCp1252HighHalf;
 
             switch (nIndex)
@@ -221,7 +214,7 @@ char* ConvertUtf8(bool bIsUtf8, const char* pszText, int nLen)
             case kCp1252RightDoubleQuote: b0 = Utf8Lead3(kUnicodeRightDoubleQuote); b1 = Utf8Trail(kUnicodeRightDoubleQuote, 6); b2 = Utf8Trail(kUnicodeRightDoubleQuote, 0); break;
             case kCp1252Bullet: b0 = Utf8Lead3(kUnicodeBullet); b1 = Utf8Trail(kUnicodeBullet, 6); b2 = Utf8Trail(kUnicodeBullet, 0); break;
             case kCp1252EnDash:
-            case kCp1252EmDash: b0 = static_cast<char>('-'); bSingle = true; break;
+            case kCp1252EmDash: pDst[nOut++] = '-'; continue;
             case kCp1252TradeMark: b0 = Utf8Lead3(kUnicodeTradeMark); b1 = Utf8Trail(kUnicodeTradeMark, 6); b2 = Utf8Trail(kUnicodeTradeMark, 0); break;
             case kCp1252SCaronSmall: b0 = Utf8Lead2(kUnicodeSCaronSmall); b1 = Utf8Trail(kUnicodeSCaronSmall, 0); break;
             case kCp1252OELigatureSmall: b0 = Utf8Lead2(kUnicodeOELigatureSmall); b1 = Utf8Trail(kUnicodeOELigatureSmall, 0); break;
@@ -230,35 +223,42 @@ char* ConvertUtf8(bool bIsUtf8, const char* pszText, int nLen)
             default: break;
             }
 
-            if (bSingle)
-            {
-                pDst[nOut] = b0;
-                nOut += 1;
-            }
-            else
-            {
-                pDst[nOut] = b0;
-                pDst[nOut + 1] = b1;
-                if (b2 != 0)
-                {
-                    pDst[nOut + 2] = b2;
-                    nOut += 3;
-                }
-                else
-                {
-                    nOut += 2;
-                }
-            }
+            pDst[nOut++] = b0;
+            pDst[nOut++] = b1;
+            if (b2 != 0)
+                pDst[nOut++] = b2;
         }
-
-        pszText++;
-    } while (--nRest != 0);
+    }
     return pDst;
 }
 
 // Draws multi-line text: a greedy word wrap into a 256-entry break table, then either a recursion
 // at a smaller font size or the GL draw. The per-line length handed to Advance/Render
 // is a character count when the text is already UTF-8 and a byte count otherwise.
+static inline int Utf8CharCount(const char* pszLine, int nLen)
+{
+    int k = 0;
+    int nChars = 0;
+    for (; k < nLen; k++)
+    {
+        unsigned char c2 = pszLine[k];
+        nChars++;
+        int nExtra;
+        if (c2 >= kUtf8Lead6)
+            nExtra = 5;
+        else if (c2 >= kUtf8Lead5)
+            nExtra = 4;
+        else if (c2 >= kUtf8Lead4)
+            nExtra = 3;
+        else if (c2 >= kUtf8Lead3)
+            nExtra = 2;
+        else
+            nExtra = (c2 >= kUtf8Lead2) ? 1 : 0;
+        k += nExtra;
+    }
+    return nChars;
+}
+
 void DrawTextWrapped(const char* pszText, bool bUtf8, int nSize, int nW, int nH,
                      int nX, int nY, int nMaxWidth, int nMaxHeight, int nMaxLines, bool bClamp)
 {
@@ -267,16 +267,15 @@ void DrawTextWrapped(const char* pszText, bool bUtf8, int nSize, int nW, int nH,
 
     SetupTruetypeFont(nSize);
 
+    float fMaxWidth = static_cast<float>(nMaxWidth);
     int aBreaks[256];
     memset(aBreaks, 0, sizeof(aBreaks));
-
-    float fMaxWidth = static_cast<float>(nMaxWidth);
-    int64_t nIndex = 0;
-    int nLineStart = 0;
     int nNextStart = 0;
     int nBreaks = 1;
+    int nLineStart = 0;
+    int nIndex = 0;
 
-    for (;;)
+    for (;; nIndex++)
     {
         char c = pszText[nIndex];
         if (c == '\n' || c == ' ')
@@ -290,23 +289,18 @@ void DrawTextWrapped(const char* pszText, bool bUtf8, int nSize, int nW, int nH,
 
         if (fMaxWidth < fAdvance || pszText[nIndex] == '\n')
         {
-            aBreaks[nBreaks] = nNextStart;
-            nBreaks++;
+            aBreaks[nBreaks++] = nNextStart;
             if (static_cast<unsigned int>(nBreaks) >= 255)
                 break;
-            nIndex++;
             nLineStart = nNextStart;
-        }
-        else
-        {
-            nIndex++;
         }
     }
 
     aBreaks[nBreaks] = static_cast<int>(nIndex);
 
     int nLineHeight = static_cast<int>(textureFont->FaceSize());
-    if (nBreaks > nMaxLines || static_cast<float>(nLineHeight * nBreaks) > static_cast<float>(nMaxHeight))
+    float fHeight = static_cast<float>(nLineHeight * nBreaks);
+    if (nBreaks > nMaxLines || fHeight > static_cast<float>(nMaxHeight))
     {
         DrawTextWrapped(pszText, bUtf8, nSize - 2, nW, nH, nX, nY, nMaxWidth, nMaxHeight, nMaxLines,
                         bClamp);
@@ -322,58 +316,27 @@ void DrawTextWrapped(const char* pszText, bool bUtf8, int nSize, int nW, int nH,
     ASLgl::glLoadIdentity();
     ASLgl::glColor4f(0.0f, 0.7f, 1.0f, 1.0f);
 
-    if (nBreaks >= 1)
+    float fBaseline = fHeight * 0.5f
+                    + static_cast<float>((nH - nY) - nMaxHeight / 2)
+                    - static_cast<float>(nLineHeight) + 4.0f;
+
+    for (int i = 0; i < nBreaks; i++)
     {
-        float fBaseline = static_cast<float>(nLineHeight * nBreaks) * 0.5f
-                        + static_cast<float>((nH - nY) - nMaxHeight / 2)
-                        - static_cast<float>(nLineHeight) + 4.0f;
-        float fLineStep = static_cast<float>(-nLineHeight);
-        int nStart = aBreaks[0];
+        int nStart = aBreaks[i];
+        int nLen = aBreaks[i + 1] - nStart;
 
-        uint64_t i = 0;
-        do
-        {
-            i++;
-            int nEnd = aBreaks[i];
-            int nLen = nEnd - nStart;
+            int nChars = bUtf8 ? Utf8CharCount(pszText + nStart, nLen) : nLen;
 
-            int nChars = nLen;
-            if (bUtf8)
-            {
-                const char* pszLine = pszText + nStart;
-                nChars = 0;
-                int k = 0;
-                while (k < nLen)
-                {
-                    unsigned char c2 = pszLine[k];
-                    nChars++;
-                    int nExtra;
-                    if (c2 >= kUtf8Lead6)
-                        nExtra = 5;
-                    else if (c2 >= kUtf8Lead5)
-                        nExtra = 4;
-                    else if (c2 >= kUtf8Lead4)
-                        nExtra = 3;
-                    else if (c2 >= kUtf8Lead3)
-                        nExtra = 2;
-                    else
-                        nExtra = (c2 >= kUtf8Lead2) ? 1 : 0;
-                    k += nExtra + 1;
-                }
-            }
+        float fLineWidth = textureFont->Advance(
+            ConvertUtf8(bUtf8, pszText + nStart, nChars), nChars, FTPoint());
+        float fX = 0.0f;
+        if (bClamp)
+            fX = (static_cast<float>(nMaxWidth) - fLineWidth) * 0.5f;
 
-            float fLineWidth = textureFont->Advance(
-                ConvertUtf8(bUtf8, pszText + nStart, nChars), nChars, FTPoint());
-            float fX = 0.0f;
-            if (bClamp)
-                fX = (static_cast<float>(nMaxWidth) - fLineWidth) * 0.5f;
+        textureFont->Render(ConvertUtf8(bUtf8, pszText + nStart, nChars), nChars,
+                            FTPoint{fX + static_cast<float>(nX), fBaseline, 0.0}, FTPoint(), kFTRenderAll);
 
-            textureFont->Render(ConvertUtf8(bUtf8, pszText + nStart, nChars), nChars,
-                                FTPoint{fX + static_cast<float>(nX), fBaseline, 0.0}, FTPoint(), kFTRenderAll);
-
-            fBaseline += fLineStep;
-            nStart = nEnd;
-        } while (i != static_cast<uint64_t>(nBreaks));
+        fBaseline += static_cast<float>(-nLineHeight);
     }
 
     ASLgl::glEnable(GL_TEXTURE_2D);

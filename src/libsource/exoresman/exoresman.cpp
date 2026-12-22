@@ -888,109 +888,90 @@ int CExoResMan::RemoveFile(const CExoString& path, unsigned short resType)
 #endif
 }
 
-int CExoResMan::WipeDirectory(const CExoString& path, int a, int b, int c, int d)
+#if KOTOR1  // K1 (Android port): "/" separators
+#define DIRECTORY_SEPARATOR "/"
+#else
+#define DIRECTORY_SEPARATOR "\\"
+#endif
+int CExoResMan::WipeDirectory(const CExoString& sPath, int bDeleteFiles, int bRemoveDirectory, int bRecurseClean, int bRecurse)
 {
     int i;
-    CExoString resolved;
-
-    if (a != 0) {
-        CExoArrayList<CExoString> fileList;
-        CExoString name;
-#if KOTOR1
-        g_pExoBase->GetDirectoryList(&fileList, path, RESTYPE_INVALID, 0, 0, 0);
-#else
-        g_pExoBase->GetDirectoryList(&fileList, path, RESTYPE_INVALID, 0, 0);
-#endif
-        for (i = 0; i < static_cast<int>(fileList.m_count); i++) {
-            unsigned short resType;
+    unsigned short nType;
 #if !KOTOR1
-            char c0;
+    char cFirst;
 #endif
-            int len;
-            name = fileList.m_pArray[i];
-            resType = GetResTypeFromFile(name);
+    int nDot;
+    CExoString sFullPath;
+    int bResult = 1;
+
+    if (bDeleteFiles) {
+        CExoArrayList<CExoString> lstFiles;
+        CExoString sFile;
+#if KOTOR1
+        g_pExoBase->GetDirectoryList(&lstFiles, sPath, RESTYPE_INVALID, 0, 0, 0);
+#else
+        g_pExoBase->GetDirectoryList(&lstFiles, sPath, RESTYPE_INVALID, 0, 0);
+#endif
+        for (i = 0; i < lstFiles.m_count; i++) {
+            sFile = lstFiles[i];
+            nType = GetResTypeFromFile(sFile);
 #if KOTOR1  // K1 removes only files whose resource type is known; no dot-file case
-            if (resType != RESTYPE_INVALID) {
-                len = name.Find('.', 0);
+            if (nType != RESTYPE_INVALID) {
+                nDot = sFile.Find('.', 0);
 #else
-            c0 = name[0];
-            if (resType != RESTYPE_INVALID || c0 == '.') {
-                len = name.Find('.', 0);
-                if (len == 0) {
-                    len = name.GetLength();
-                }
+            cFirst = sFile[0];
+            if (nType != RESTYPE_INVALID || cFirst == '.') {
+                nDot = sFile.Find('.', 0);
+                if (nDot == 0)
+                    nDot = sFile.GetLength();
 #endif
-                if (len < 0)
+                if (nDot < 0)
                     return false;
-#if KOTOR1  // K1 (Android port): "/" separators
-                CExoString sep("/");
-#else
-                CExoString sep("\\");
-#endif
-                CExoString dirWithSep = path + sep;
-                CExoString baseNoExt = name.SubString(0, len);
-                CExoString fullPath = dirWithSep + baseNoExt;
-                if (!RemoveFile(fullPath, resType))
+                if (!RemoveFile(sPath + DIRECTORY_SEPARATOR + sFile.SubString(0, nDot), nType))
                     return false;
             }
         }
     }
 
-    if (d == 0) {
-        if (c != 0) {
-            CExoArrayList<CExoString> dirList;
-            CExoString name;
+    if (bRecurse) {
+        CExoArrayList<CExoString> lstDirectories;
+        CExoString sDirectory;
 #if KOTOR1
-            g_pExoBase->GetDirectoryList(&dirList, path, RESTYPE_INVALID, 1, 0, 0);
+        g_pExoBase->GetDirectoryList(&lstDirectories, sPath, RESTYPE_INVALID, 1, 0, 0);
 #else
-            g_pExoBase->GetDirectoryList(&dirList, path, RESTYPE_INVALID, 1, 0);
+        g_pExoBase->GetDirectoryList(&lstDirectories, sPath, RESTYPE_INVALID, 1, 0);
 #endif
-            for (i = 0; i < static_cast<int>(dirList.m_count); i++) {
-                name = dirList.m_pArray[i];
-#if KOTOR1  // K1 (Android port): "/" separators
-                CExoString sep("/");
-#else
-                CExoString sep("\\");
-#endif
-                CExoString dirWithSep = path + sep;
-                CExoString subPath = dirWithSep + name;
-                if (!WipeDirectory(subPath, a, 0, 1, 0))
-                    return false;
-            }
+        for (i = 0; i < lstDirectories.m_count; i++) {
+            sDirectory = lstDirectories[i];
+            if (!WipeDirectory(sPath + DIRECTORY_SEPARATOR + sDirectory, bDeleteFiles, 1, 1, 1))
+                return false;
         }
-    } else {
-        CExoArrayList<CExoString> dirList;
-        CExoString name;
+    } else if (bRecurseClean) {
+        CExoArrayList<CExoString> lstDirectories;
+        CExoString sDirectory;
 #if KOTOR1
-        g_pExoBase->GetDirectoryList(&dirList, path, RESTYPE_INVALID, 1, 0, 0);
+        g_pExoBase->GetDirectoryList(&lstDirectories, sPath, RESTYPE_INVALID, 1, 0, 0);
 #else
-        g_pExoBase->GetDirectoryList(&dirList, path, RESTYPE_INVALID, 1, 0);
+        g_pExoBase->GetDirectoryList(&lstDirectories, sPath, RESTYPE_INVALID, 1, 0);
 #endif
-        for (i = 0; i < static_cast<int>(dirList.m_count); i++) {
-            name = dirList.m_pArray[i];
-#if KOTOR1  // K1 (Android port): "/" separators
-            CExoString sep("/");
-#else
-            CExoString sep("\\");
-#endif
-            CExoString dirWithSep = path + sep;
-            CExoString subPath = dirWithSep + name;
-            if (!WipeDirectory(subPath, a, 1, 1, 1))
+        for (i = 0; i < lstDirectories.m_count; i++) {
+            sDirectory = lstDirectories[i];
+            if (!WipeDirectory(sPath + DIRECTORY_SEPARATOR + sDirectory, bDeleteFiles, 0, 1, 0))
                 return false;
         }
     }
 
-    if (b == 0)
-        return true;
-
-    resolved = g_pExoBase->m_pAliasList->ResolveFileName(path, RESTYPE_INVALID);
-    if (resolved.GetLength() == 0)
-        return false;
+    if (bRemoveDirectory) {
+        sFullPath = g_pExoBase->m_pAliasList->ResolveFileName(sPath, RESTYPE_INVALID);
+        if (sFullPath.GetLength() == 0)
+            return false;
 #if KOTOR1
-    return RemoveDirectory(resolved.CStr());
+        bResult = RemoveDirectory(sFullPath.CStr());
 #else
-    return RemoveDirectoryA(resolved.CStr());
+        bResult = RemoveDirectoryA(sFullPath.CStr());
 #endif
+    }
+    return bResult;
 }
 
 int CExoResMan::NukeDirectory(const CExoString& path, int a, int b)
@@ -1749,15 +1730,17 @@ int CExoResMan::GetResourcesInMemory(int* pnResourceCount, int* pnKeyEntryCount,
     CExoLinkedListNode* pNode;
     CExoKeyTable* pTable;
     CResRef resRef;
+    CKeyTableEntry* pImageEntry;
+    CExoKeyTable* pImageTable;
 
     *pnResourceCount = 0;
     *pnKeyEntryCount = 0;
     *pnResourceBytes = 0;
     *pnPackFileBytes = 0;
-    *pnModelBytes = 0;
-    *pnModelExtBytes = 0;
-    *pnTextureBytes = 0;
     *pnSoundBytes = 0;
+    *pnTextureBytes = 0;
+    *pnModelExtBytes = 0;
+    *pnModelBytes = 0;
 
     int nTotalBytes = 0;
 
@@ -1765,7 +1748,7 @@ int CExoResMan::GetResourcesInMemory(int* pnResourceCount, int* pnKeyEntryCount,
     pNode = m_resourceImageFiles.m_pInternal->m_pHead;
     if (pNode != 0) {
         pTable = static_cast<CExoKeyTable*>(m_resourceImageFiles.GetAtPos(pNode));
-        while (1) {
+        while (pNode != 0) {
             if (pTable != 0 && pTable->m_bLookupDisabled == 0) {
                 *pnPackFileBytes += static_cast<CExoPackedFile*>(pTable->m_paDependentFiles[0])->m_nFileSize;
                 for (j = 0; j < pTable->m_nTableSize; j++) {
@@ -1783,19 +1766,16 @@ int CExoResMan::GetResourcesInMemory(int* pnResourceCount, int* pnKeyEntryCount,
                     (*pnResourceCount)++;
                     switch (pEntry->m_resType) {
                     case RESTYPE_MDL: *pnModelBytes += nSize; break;
+                    case RESTYPE_MDX: *pnModelExtBytes += nSize; break;
 #if !KOTOR1  // K1 has no TXB bucket
                     case RESTYPE_TXB: *pnTextureBytes += nSize; break;
 #endif
                     case RESTYPE_TPC: *pnTextureBytes += nSize; break;
-                    case RESTYPE_MDX: *pnModelExtBytes += nSize; break;
                     case RESTYPE_WAV: *pnSoundBytes += nSize; break;
                     }
                 }
             }
             pTable = static_cast<CExoKeyTable*>(m_resourceImageFiles.GetNext(pNode));
-            if (pNode == 0) {
-                break;
-            }
         }
     }
 
@@ -1814,23 +1794,21 @@ int CExoResMan::GetResourcesInMemory(int* pnResourceCount, int* pnKeyEntryCount,
                     if (pEntry->m_pRes == 0 || (pEntry->m_pRes->m_dwFlags & CRes::RESFLAG_RESIDENT) == 0) {
                         continue;
                     }
+                    pImageEntry = 0;
                     resRef = pEntry->m_resRef;
-                    unsigned short resType = pEntry->m_resType;
-
-                    CKeyTableEntry* pImageEntry = 0;
-                    CExoKeyTable* pImageTable;
-                    if (GetKeyEntryFromTable(m_resourceImageFiles, resRef, resType, &pImageTable, &pImageEntry, 0)) {
+                    GetKeyEntryFromTable(m_resourceImageFiles, resRef, pEntry->m_resType, &pImageTable, &pImageEntry, 0);
+                    if (pImageEntry != 0) {
                         int nPacked = static_cast<CExoPackedFile*>(pImageTable->m_paDependentFiles[0])
                                           ->GetResourceSize(pImageEntry->m_dwResID);
                         nTotalBytes -= nPacked;
                         (*pnResourceCount)--;
                         switch (pImageEntry->m_resType) {
                         case RESTYPE_MDL: *pnModelBytes -= nPacked; break;
+                        case RESTYPE_MDX: *pnModelExtBytes -= nPacked; break;
 #if !KOTOR1  // K1 has no TXB bucket
                         case RESTYPE_TXB: *pnTextureBytes -= nPacked; break;
 #endif
                         case RESTYPE_TPC: *pnTextureBytes -= nPacked; break;
-                        case RESTYPE_MDX: *pnModelExtBytes -= nPacked; break;
                         case RESTYPE_WAV: *pnSoundBytes -= nPacked; break;
                         }
                     }
@@ -1840,13 +1818,13 @@ int CExoResMan::GetResourcesInMemory(int* pnResourceCount, int* pnKeyEntryCount,
                     nTotalBytes += nSize;
                     (*pnResourceCount)++;
                     switch (pEntry->m_resType) {
+                    case RESTYPE_MDL: *pnModelBytes += nSize; break;
                     case RESTYPE_MDX: *pnModelExtBytes += nSize; break;
 #if !KOTOR1  // K1 has no TXB bucket
                     case RESTYPE_TXB: *pnTextureBytes += nSize; break;
 #endif
                     case RESTYPE_TPC: *pnTextureBytes += nSize; break;
                     case RESTYPE_WAV: *pnSoundBytes += nSize; break;
-                    case RESTYPE_MDL: *pnModelBytes += nSize; break;
                     }
                 }
             }
@@ -1870,25 +1848,23 @@ int CExoResMan::GetResourcesInMemory(int* pnResourceCount, int* pnKeyEntryCount,
                         continue;
                     }
                     if (pTable->m_nInternalSubtype == 1) {
+                        pImageEntry = 0;
                         resRef = pEntry->m_resRef;
-                        unsigned short resType = pEntry->m_resType;
-
-                        CExoKeyTable* pImageTable;
-                        CKeyTableEntry* pImageEntry = 0;
-                        if (GetKeyEntryFromTable(m_resourceImageFiles, resRef, resType, &pImageTable, &pImageEntry, 0)) {
+                        GetKeyEntryFromTable(m_resourceImageFiles, resRef, pEntry->m_resType, &pImageTable, &pImageEntry, 0);
+                        if (pImageEntry != 0) {
                             int nPacked =
                                 static_cast<CExoPackedFile*>(pImageTable->m_paDependentFiles[0])
                                     ->GetResourceSize(pImageEntry->m_dwResID);
-                            nTotalBytes -= nPacked;
                             (*pnResourceCount)--;
+                            nTotalBytes -= nPacked;
                             switch (pImageEntry->m_resType) {
+                            case RESTYPE_MDL: *pnModelBytes -= nPacked; break;
+                            case RESTYPE_MDX: *pnModelExtBytes -= nPacked; break;
 #if !KOTOR1  // K1 has no TXB bucket
                             case RESTYPE_TXB: *pnTextureBytes -= nPacked; break;
 #endif
                             case RESTYPE_TPC: *pnTextureBytes -= nPacked; break;
-                            case RESTYPE_MDX: *pnModelExtBytes -= nPacked; break;
                             case RESTYPE_WAV: *pnSoundBytes -= nPacked; break;
-                            case RESTYPE_MDL: *pnModelBytes -= nPacked; break;
                             }
                         }
                     }
@@ -1899,11 +1875,11 @@ int CExoResMan::GetResourcesInMemory(int* pnResourceCount, int* pnKeyEntryCount,
                     (*pnResourceCount)++;
                     switch (pEntry->m_resType) {
                     case RESTYPE_MDL: *pnModelBytes += nSize; break;
+                    case RESTYPE_MDX: *pnModelExtBytes += nSize; break;
 #if !KOTOR1  // K1 has no TXB bucket
                     case RESTYPE_TXB: *pnTextureBytes += nSize; break;
 #endif
                     case RESTYPE_TPC: *pnTextureBytes += nSize; break;
-                    case RESTYPE_MDX: *pnModelExtBytes += nSize; break;
                     case RESTYPE_WAV: *pnSoundBytes += nSize; break;
                     }
                 }
@@ -1928,16 +1904,16 @@ int CExoResMan::GetResourcesInMemory(int* pnResourceCount, int* pnKeyEntryCount,
                         continue;
                     }
                     int nSize = pEntry->m_pRes->m_nSize;
-                    *pnResourceBytes += nSize;
                     nTotalBytes += nSize;
+                    *pnResourceBytes += nSize;
                     (*pnResourceCount)++;
                     switch (pEntry->m_resType) {
                     case RESTYPE_MDL: *pnModelBytes += nSize; break;
+                    case RESTYPE_MDX: *pnModelExtBytes += nSize; break;
 #if !KOTOR1  // K1 has no TXB bucket
                     case RESTYPE_TXB: *pnTextureBytes += nSize; break;
 #endif
                     case RESTYPE_TPC: *pnTextureBytes += nSize; break;
-                    case RESTYPE_MDX: *pnModelExtBytes += nSize; break;
                     case RESTYPE_WAV: *pnSoundBytes += nSize; break;
                     }
                 }
@@ -1955,11 +1931,8 @@ int CExoResMan::GetResourcesInMemory(int* pnResourceCount, int* pnKeyEntryCount,
 // and records what mounted in m_nModuleResourceFlags's bits. m_nAsyncLoadState is the completion status the polling caller
 // reads: 4 failed, 3 mounted, 2 mounted with the `_s` layer from an override.
 //
-// The `%s\modules\%s` sprintf loops walk GetOverridePath(i) until it returns null. AddKeyTable takes
-// a const CExoString& yet two call sites below build a temporary copy of an already-named string;
-// the copies are intended, not accidental.
-// EFFECTIVE (both games): calls equal; the orig places the currentGameOnly tail elsewhere and
-// threads the `_s` loop's last AddKeyTable straight to the shared bResult test (block placement).
+// The `%s\modules\%s` sprintf loops walk GetOverridePath(i) until it returns null. The `_dlg`
+// archives go through CacheResource, which hands back a copy of the path.
 #if KOTOR1
 // K1 has no override-directory probes (no `%s\modules\%s` loops, no module override
 // add/remove), the `_s` layer mounts straight from the module alias, and there is no `_dlg` RIM.
@@ -1967,92 +1940,74 @@ void CExoResMan::AsyncLoad()
 {
     m_critSection.EnterCriticalSection();
 
+    int bResult = 1;
+    int bOverrideLayer = 0;
     CExoString sPath;
     CExoString sUnused;
-
-    int bResult;
-    int bOverrideLayer;
 
     if (m_bAsyncLoadModule == 0) {
         sPath = CExoString("RIMS:") + m_sAsyncModuleName;
         bResult = AddKeyTable(sPath, KEYTABLE_SOURCE_IMAGE, 0);
-        bOverrideLayer = 0;
-        goto finish;
-    }
-
-    sPath = m_sAsyncModuleName + CExoString("_a");
-    if (Exists(CResRef(sPath), RESTYPE_RIM) != 0) {
-        sPath = CExoString("RIMS:") + sPath;
-        bResult = AddKeyTable(sPath, KEYTABLE_SOURCE_IMAGE, 0);
-        if (bResult == 0) {
-            bOverrideLayer = 0;
-            goto currentGameOnly;
-        }
-        m_nModuleResourceFlags |= MODULERES_A_RIM;
     } else {
-        bResult = 1;
-    }
-
-    sPath = m_sAsyncModuleName + CExoString("_adx");
-    if (Exists(CResRef(sPath), RESTYPE_RIM) != 0) {
-        sPath = CExoString("RIMS:") + sPath;
-        bResult = AddKeyTable(sPath, KEYTABLE_SOURCE_IMAGE, 0);
-        if (bResult == 0) {
-            bOverrideLayer = 0;
-            goto currentGameOnly;
-        }
-        m_nModuleResourceFlags |= MODULERES_ADX_RIM;
-    }
-
-    AddKeyTable(CExoString("MODULES:"), KEYTABLE_SOURCE_DIRECTORY, 0);
-
-    if (Exists(CResRef(m_sAsyncModuleName), RESTYPE_MOD) != 0) {
-        sPath = CExoString("MODULES:") + m_sAsyncModuleName;
-        bResult = AddKeyTable(sPath, KEYTABLE_SOURCE_ENCAPSULATED, 2);
-        bOverrideLayer = 0;
-        if (bResult != 0) {
-            m_nModuleResourceFlags |= MODULERES_MODULE_ARCHIVE;
-        }
-    } else {
-        sPath = m_sAsyncModuleName + CExoString("_s");
-        bOverrideLayer = 0;
+        sPath = m_sAsyncModuleName + CExoString("_a");
         if (Exists(CResRef(sPath), RESTYPE_RIM) != 0) {
-            sPath = CExoString("MODULES:") + sPath;
+            sPath = CExoString("RIMS:") + sPath;
             bResult = AddKeyTable(sPath, KEYTABLE_SOURCE_IMAGE, 0);
             if (bResult != 0) {
-                m_nModuleResourceFlags |= MODULERES_S_RIM;
-                bOverrideLayer = 1;
+                m_nModuleResourceFlags |= MODULERES_A_RIM;
+            }
+        }
+        if (bResult != 0) {
+            sPath = m_sAsyncModuleName + CExoString("_adx");
+            if (Exists(CResRef(sPath), RESTYPE_RIM) != 0) {
+                sPath = CExoString("RIMS:") + sPath;
+                bResult = AddKeyTable(sPath, KEYTABLE_SOURCE_IMAGE, 0);
+                if (bResult != 0) {
+                    m_nModuleResourceFlags |= MODULERES_ADX_RIM;
+                }
+            }
+            if (bResult != 0) {
+                AddKeyTable(CExoString("MODULES:"), KEYTABLE_SOURCE_DIRECTORY, 0);
+                if (Exists(CResRef(m_sAsyncModuleName), RESTYPE_MOD) != 0) {
+                    sPath = CExoString("MODULES:") + m_sAsyncModuleName;
+                    bResult = AddKeyTable(sPath, KEYTABLE_SOURCE_ENCAPSULATED, 2);
+                    if (bResult != 0) {
+                        m_nModuleResourceFlags |= MODULERES_MODULE_ARCHIVE;
+                    }
+                } else {
+                    sPath = m_sAsyncModuleName + CExoString("_s");
+                    if (Exists(CResRef(sPath), RESTYPE_RIM) != 0) {
+                        sPath = CExoString("MODULES:") + sPath;
+                        bResult = AddKeyTable(sPath, KEYTABLE_SOURCE_IMAGE, 0);
+                        if (bResult != 0) {
+                            bOverrideLayer = 1;
+                            m_nModuleResourceFlags |= MODULERES_S_RIM;
+                        }
+                    }
+                }
+                RemoveKeyTable(CExoString("MODULES:"), KEYTABLE_SOURCE_DIRECTORY);
+            }
+        }
+        if (m_bAsyncIsSaveGame == 0 && bResult != 0) {
+            sPath = CExoString("CURRENTGAME:") + m_sAsyncModuleName;
+            AddKeyTable(CExoString("CURRENTGAME:"), KEYTABLE_SOURCE_DIRECTORY, 0);
+            if (Exists(CResRef(m_sAsyncModuleName), RESTYPE_RSV) != 0 ||
+                Exists(CResRef(m_sAsyncModuleName), RESTYPE_RIM) != 0) {
+                bResult = AddKeyTable(sPath, KEYTABLE_SOURCE_IMAGE, 0);
+                if (bResult != 0) {
+                    m_nModuleResourceFlags |= MODULERES_SAVED_RIM;
+                }
+            }
+            RemoveKeyTable(CExoString("CURRENTGAME:"), KEYTABLE_SOURCE_DIRECTORY);
+        } else {
+            sPath = CExoString("CURRENTGAME:") + m_sAsyncModuleName;
+            bResult = AddKeyTable(sPath, KEYTABLE_SOURCE_ENCAPSULATED, 2);
+            if (bResult != 0) {
+                m_nModuleResourceFlags |= MODULERES_SAVED_ARCHIVE;
             }
         }
     }
 
-    RemoveKeyTable(CExoString("MODULES:"), KEYTABLE_SOURCE_DIRECTORY);
-    if (m_bAsyncIsSaveGame != 0 || bResult == 0) {
-        goto currentGameOnly;
-    }
-
-    sPath = CExoString("CURRENTGAME:") + m_sAsyncModuleName;
-    AddKeyTable(CExoString("CURRENTGAME:"), KEYTABLE_SOURCE_DIRECTORY, 0);
-
-    if (Exists(CResRef(m_sAsyncModuleName), RESTYPE_RSV) != 0 ||
-        Exists(CResRef(m_sAsyncModuleName), RESTYPE_RIM) != 0) {
-        bResult = AddKeyTable(sPath, KEYTABLE_SOURCE_IMAGE, 0);
-        if (bResult != 0) {
-            m_nModuleResourceFlags |= MODULERES_SAVED_RIM;
-        }
-    }
-
-    RemoveKeyTable(CExoString("CURRENTGAME:"), KEYTABLE_SOURCE_DIRECTORY);
-    goto finish;
-
-currentGameOnly:
-    sPath = CExoString("CURRENTGAME:") + m_sAsyncModuleName;
-    bResult = AddKeyTable(sPath, KEYTABLE_SOURCE_ENCAPSULATED, 2);
-    if (bResult != 0) {
-        m_nModuleResourceFlags |= MODULERES_SAVED_ARCHIVE;
-    }
-
-finish:
     if (bResult == 0) {
         m_nAsyncLoadState = 4;
     } else if (bOverrideLayer != 0) {
@@ -2067,135 +2022,108 @@ void CExoResMan::AsyncLoad()
 {
     m_critSection.EnterCriticalSection();
 
+    int bResult = 1;
+    int bOverrideLayer = 0;
     CExoString sPath;
     CExoString sUnused;  // sic: constructed and destroyed, never read (a dead debug local)
-
-    int bResult;
-    int bOverrideLayer;
-    int i;
-    const char* pOverridePath;
 
     if (m_bAsyncLoadModule == 0) {
         sPath = CExoString("RIMS:") + m_sAsyncModuleName;
         bResult = AddKeyTable(sPath, KEYTABLE_SOURCE_IMAGE, 0);
-        bOverrideLayer = 0;
-        goto finish;
-    }
-
-    sPath = m_sAsyncModuleName + CExoString("_a");
-    if (Exists(CResRef(sPath), RESTYPE_RIM) != 0) {
-        sPath = CExoString("RIMS:") + sPath;
-        bResult = AddKeyTable(sPath, KEYTABLE_SOURCE_IMAGE, 0);
-        if (bResult == 0) {
-            bOverrideLayer = 0;
-            goto currentGameOnly;
-        }
-        m_nModuleResourceFlags |= MODULERES_A_RIM;
     } else {
-        bResult = 1;
-    }
-
-    sPath = m_sAsyncModuleName + CExoString("_adx");
-    if (Exists(CResRef(sPath), RESTYPE_RIM) != 0) {
-        sPath = CExoString("RIMS:") + sPath;
-        bResult = AddKeyTable(sPath, KEYTABLE_SOURCE_IMAGE, 0);
-        if (bResult == 0) {
-            bOverrideLayer = 0;
-            goto currentGameOnly;
-        }
-        m_nModuleResourceFlags |= MODULERES_ADX_RIM;
-    }
-
-    AddResourceDirectory(CExoString("MODULES:"));
-    AddModuleOverrideResourceDirectories();
-
-    if (Exists(CResRef(m_sAsyncModuleName), RESTYPE_MOD) != 0) {
-        sPath = CExoString("MODULES:") + m_sAsyncModuleName;
-        bResult = AddEncapsulatedResourceFile(sPath, 2);
-        for (i = 0;; i++) {
-            char szBuf[200];
-            pOverridePath = GetOverridePath(i, false);
-            if (pOverridePath == NULL) {
-                break;
-            }
-            sprintf(szBuf, "%s\\modules\\%s", pOverridePath, m_sAsyncModuleName.CStr());
-            bResult |= AddEncapsulatedResourceFile(CExoString(szBuf), 2);
-        }
-        bOverrideLayer = 0;
-        if (bResult != 0) {
-            m_nModuleResourceFlags |= MODULERES_MODULE_ARCHIVE;
-        }
-        goto unmountModules;
-    }
-
-    sPath = m_sAsyncModuleName + CExoString("_s");
-    if (Exists(CResRef(sPath), RESTYPE_RIM) != 0) {
-        for (i = 0;; i++) {
-            char szBuf[200];
-            pOverridePath = GetOverridePath(i, false);
-            if (pOverridePath == NULL) {
-                sPath = CExoString("MODULES:") + sPath;
-                bResult = AddKeyTable(sPath, KEYTABLE_SOURCE_IMAGE, 0);
-                break;
-            }
-            sprintf(szBuf, "%s\\modules\\%s", pOverridePath, sPath.CStr());
-            bResult = AddKeyTable(CExoString(szBuf), KEYTABLE_SOURCE_IMAGE, 0);
+        sPath = m_sAsyncModuleName + CExoString("_a");
+        if (Exists(CResRef(sPath), RESTYPE_RIM) != 0) {
+            sPath = CExoString("RIMS:") + sPath;
+            bResult = AddKeyTable(sPath, KEYTABLE_SOURCE_IMAGE, 0);
             if (bResult != 0) {
-                break;
+                m_nModuleResourceFlags |= MODULERES_A_RIM;
             }
         }
         if (bResult != 0) {
-            m_nModuleResourceFlags |= MODULERES_S_RIM;
-            bOverrideLayer = 1;
+            sPath = m_sAsyncModuleName + CExoString("_adx");
+            if (Exists(CResRef(sPath), RESTYPE_RIM) != 0) {
+                sPath = CExoString("RIMS:") + sPath;
+                bResult = AddKeyTable(sPath, KEYTABLE_SOURCE_IMAGE, 0);
+                if (bResult != 0) {
+                    m_nModuleResourceFlags |= MODULERES_ADX_RIM;
+                }
+            }
+            if (bResult != 0) {
+                AddResourceDirectory(CExoString("MODULES:"));
+                AddModuleOverrideResourceDirectories();
+                if (Exists(CResRef(m_sAsyncModuleName), RESTYPE_MOD) == 0) {
+                    sPath = m_sAsyncModuleName + CExoString("_s");
+                    if (Exists(CResRef(sPath), RESTYPE_RIM) != 0) {
+                        char szBuf[200];
+                        for (int i = 0;; i++) {
+                            const char* pOverridePath = GetOverridePath(i, false);
+                            if (pOverridePath == NULL) {
+                                sPath = CExoString("MODULES:") + sPath;
+                                bResult = AddKeyTable(sPath, KEYTABLE_SOURCE_IMAGE, 0);
+                                break;
+                            }
+                            sprintf(szBuf, "%s\\modules\\%s", pOverridePath, sPath.CStr());
+                            bResult = AddKeyTable(CExoString(szBuf), KEYTABLE_SOURCE_IMAGE, 0);
+                            if (bResult != 0) {
+                                break;
+                            }
+                        }
+                        if (bResult != 0) {
+                            bOverrideLayer = 1;
+                            m_nModuleResourceFlags |= MODULERES_S_RIM;
+                        }
+                    }
+                    sPath = CExoString("MODULES:") + m_sAsyncModuleName + CExoString("_dlg");
+                    AddEncapsulatedResourceFile(CacheResource(sPath, RESTYPE_ERF), 2);
+                    char szBuf[200];
+                    for (int i = 0;; i++) {
+                        const char* pOverridePath = GetOverridePath(i, false);
+                        if (pOverridePath == NULL) {
+                            break;
+                        }
+                        sprintf(szBuf, "%s\\modules\\%s_dlg", pOverridePath, m_sAsyncModuleName.CStr());
+                        AddEncapsulatedResourceFile(CacheResource(CExoString(szBuf), RESTYPE_ERF), 2);
+                    }
+                } else {
+                    sPath = CExoString("MODULES:") + m_sAsyncModuleName;
+                    bResult = AddEncapsulatedResourceFile(sPath, 2);
+                    char szBuf[200];
+                    for (int i = 0;; i++) {
+                        const char* pOverridePath = GetOverridePath(i, false);
+                        if (pOverridePath == NULL) {
+                            break;
+                        }
+                        sprintf(szBuf, "%s\\modules\\%s", pOverridePath, m_sAsyncModuleName.CStr());
+                        bResult |= AddEncapsulatedResourceFile(CExoString(szBuf), 2);
+                    }
+                    if (bResult != 0) {
+                        m_nModuleResourceFlags |= MODULERES_MODULE_ARCHIVE;
+                    }
+                }
+                RemoveModuleOverrideResourceDirectories();
+                RemoveResourceDirectory(CExoString("MODULES:"));
+            }
+        }
+        if (m_bAsyncIsSaveGame == 0 && bResult != 0) {
+            sPath = CExoString("CURRENTGAME:") + m_sAsyncModuleName;
+            AddResourceDirectory(CExoString("CURRENTGAME:"));
+            if (Exists(CResRef(m_sAsyncModuleName), RESTYPE_RSV) != 0 ||
+                Exists(CResRef(m_sAsyncModuleName), RESTYPE_RIM) != 0) {
+                bResult = AddKeyTable(sPath, KEYTABLE_SOURCE_IMAGE, 0);
+                if (bResult != 0) {
+                    m_nModuleResourceFlags |= MODULERES_SAVED_RIM;
+                }
+            }
+            RemoveResourceDirectory(CExoString("CURRENTGAME:"));
         } else {
-            bOverrideLayer = 0;
-        }
-    } else {
-        bOverrideLayer = 0;
-    }
-
-    sPath = CExoString("MODULES:") + m_sAsyncModuleName + CExoString("_dlg");
-    AddEncapsulatedResourceFile(CExoString(sPath), 2);
-    for (i = 0;; i++) {
-        char szBuf[200];
-        pOverridePath = GetOverridePath(i, false);
-        if (pOverridePath == NULL) {
-            break;
-        }
-        sprintf(szBuf, "%s\\modules\\%s_dlg", pOverridePath, m_sAsyncModuleName.CStr());
-        CExoString sDialogPath(szBuf);
-        AddEncapsulatedResourceFile(CExoString(sDialogPath), 2);
-    }
-
-unmountModules:
-    RemoveModuleOverrideResourceDirectories();
-    RemoveResourceDirectory(CExoString("MODULES:"));
-    if (m_bAsyncIsSaveGame != 0 || bResult == 0) {
-        goto currentGameOnly;
-    }
-
-    sPath = CExoString("CURRENTGAME:") + m_sAsyncModuleName;
-    AddResourceDirectory(CExoString("CURRENTGAME:"));
-
-    if (Exists(CResRef(m_sAsyncModuleName), RESTYPE_RSV) != 0 ||
-        Exists(CResRef(m_sAsyncModuleName), RESTYPE_RIM) != 0) {
-        bResult = AddKeyTable(sPath, KEYTABLE_SOURCE_IMAGE, 0);
-        if (bResult != 0) {
-            m_nModuleResourceFlags |= MODULERES_SAVED_RIM;
+            sPath = CExoString("CURRENTGAME:") + m_sAsyncModuleName;
+            bResult = AddEncapsulatedResourceFile(sPath, 2);
+            if (bResult != 0) {
+                m_nModuleResourceFlags |= MODULERES_SAVED_ARCHIVE;
+            }
         }
     }
 
-    RemoveResourceDirectory(CExoString("CURRENTGAME:"));
-    goto finish;
-
-currentGameOnly:
-    sPath = CExoString("CURRENTGAME:") + m_sAsyncModuleName;
-    bResult = AddEncapsulatedResourceFile(sPath, 2);
-    if (bResult != 0) {
-        m_nModuleResourceFlags |= MODULERES_SAVED_ARCHIVE;
-    }
-
-finish:
     if (bResult == 0) {
         m_nAsyncLoadState = 4;
     } else if (bOverrideLayer != 0) {
@@ -2390,6 +2318,8 @@ void ByteSwap(float* p) { K2_UNUSED(p); }
 void ByteSwap(double* p) { K2_UNUSED(p); }
 #if K2_INT64_IS_LONG
 void ByteSwap(uint64_t* p) { K2_UNUSED(p); }
+#elif defined(__arm__)
+void ByteSwap(uint32_l_t* p) { K2_UNUSED(p); }
 #endif
 
 // CResRef leaf accessors, declared in CResRef.h.
@@ -2470,8 +2400,8 @@ CResRef CResRef::operator=(const CExoString& s)
     if (nLength != 0)
     {
         char* pStr = s.CStr();
-        memcpy(m_sResRef, pStr, nLength > 16 ? 16 : nLength);  // idiom-exempt: runtime length (clamped source length)
-        for (i = 0; i < (nLength > 16 ? 16 : nLength); i++)
+        memcpy(m_sResRef, pStr, nLength > sizeof(m_sResRef) ? sizeof(m_sResRef) : nLength);  // idiom-exempt: runtime length (clamped source length)
+        for (i = 0; i < (nLength > sizeof(m_sResRef) ? sizeof(m_sResRef) : nLength); i++)
             m_sResRef[i] = static_cast<char>(tolower(static_cast<unsigned char>(m_sResRef[i])));
     }
     return *this;
@@ -2548,19 +2478,7 @@ int CResRef::operator!=(const CResRef& other) const
 // bytes are signed, so the cast is needed on the stored side only.
 int CResRef::operator==(char* s) const
 {
-#if KOTOR1
-    int i = 0;
-    for (;;) {
-        int c = tolower(s[i]);
-        if (c != tolower(static_cast<unsigned char>(m_sResRef[i])))
-            return 0;
-        if (c == 0)
-            return 1;
-        if (++i == 16)
-            return 1;
-    }
-#else
-    for (int i = 0; i != 16; i++) {
+    for (unsigned int i = 0; i < sizeof(m_sResRef); i++) {
         int c = tolower(s[i]);
         if (c != tolower(static_cast<unsigned char>(m_sResRef[i])))
             return 0;
@@ -2568,24 +2486,11 @@ int CResRef::operator==(char* s) const
             return 1;
     }
     return 1;
-#endif
 }
 
 int CResRef::operator!=(char* s) const
 {
-#if KOTOR1
-    int i = 0;
-    for (;;) {
-        int c = tolower(s[i]);
-        if (c != tolower(static_cast<unsigned char>(m_sResRef[i])))
-            return 1;
-        if (c == 0)
-            return 0;
-        if (++i == 16)
-            return 0;
-    }
-#else
-    for (int i = 0; i != 16; i++) {
+    for (unsigned int i = 0; i < sizeof(m_sResRef); i++) {
         int c = tolower(s[i]);
         if (c != tolower(static_cast<unsigned char>(m_sResRef[i])))
             return 1;
@@ -2593,7 +2498,6 @@ int CResRef::operator!=(char* s) const
             return 0;
     }
     return 0;
-#endif
 }
 
 // Compares the string's bytes, including its NUL, against the key, clamped to the buffer; a null

@@ -117,6 +117,57 @@ public:
     void           SetRequiredFeat(unsigned char nIndex, unsigned short value);
     void           SetRequiredFeatCount(unsigned char count);
     unsigned char  GetWeaponWieldType() { return m_weaponWieldType; }
+    void           SetNameStrRef(int value) { m_nNameStrRef = value; }
+    void           SetEquipableSlots(int value) { m_nEquipableSlots = value; }
+    void           SetCanRotateIcon(int value) { m_bCanRotateIcon = value; }
+    void           SetModelType(unsigned char value) { m_nModelType = value; }
+    void           SetGenderSpecific(unsigned char value) { m_bHasTextureVariation = value; }
+    void           SetPartEnvMap(int value) { m_bHasEnvMap = value; }
+    void           SetIsContainer(int value) { m_bContainer = value; }
+    void           SetWeaponWield(char value) { m_weaponWieldType = value; }
+    void           SetWeaponType(unsigned char value) { m_nWeaponType = value; }
+    void           SetDamageFlags(int value) { m_nDamageFlags = value; }
+    void           SetWeaponSize(unsigned char value) { m_nWeaponSize = value; }
+    void           SetRangedWeapon(unsigned char value) { m_bRangedWeapon = value; }
+    void           SetMaxAttackRange(float value) { m_fMaxRange = value; }
+    void           SetPrefAttackDist(float value) { m_fPrefAttackDist = value; }
+    void           SetMinRange(int value) { m_nMinRange = value; }
+    void           SetMaxRange(int value) { m_nMaxRange = value; }
+    void           SetNumDice(unsigned char value) { m_nNumDice = value; }
+    void           SetDieToRoll(unsigned char value) { m_nDieToRoll = value; }
+    void           SetCritThreat(unsigned char value) { m_nCritThreat = value; }
+    void           SetCritHitMult(unsigned char value) { m_nCritMultiplier = value; }
+    void           SetBaseCost(float value) { m_fBaseCost = value; }
+    void           SetMaxStackSize(unsigned short value) { m_nStacking = value; }
+    void           SetCostMultiplier(float value) { m_costMultiplier = value; }
+    void           SetDescription(int value) { m_nDescription = value; }
+    void           SetInvSoundType(unsigned char value) { m_nInvSoundType = value; }
+    void           SetMaxProps(unsigned char value) { m_nMaxProps = value; }
+    void           SetMinProps(unsigned char value) { m_nMinProps = value; }
+    void           SetPropColumn(unsigned char value) { m_nPropColumn = value; }
+    void           SetArmorCheckPen(unsigned char value) { m_nArmorCheckPen = value; }
+    void           SetChargesStarting(unsigned char value) { m_nChargesStarting = value; }
+    void           SetBaseItemStatRef(int value) { m_nBaseItemStatRef = value; }
+    void           SetStorePanel(unsigned char value) { m_nStorePanel = value; }
+    void           SetStorePanelSort(unsigned char value) { m_nStorePanelSort = value; }
+    void           SetRotateOnGround(unsigned char value) { m_bRotateOnGround = value; }
+    void           SetTenthLBS(unsigned char value) { m_nTenthLbs = value; }
+    void           SetBaseAC(unsigned char value) { m_nBaseAC = value; }
+    void           SetACEnchantType(unsigned char value) { m_nACEnchant = value; }
+    void           SetWeaponMatType(unsigned char value) { m_bIsPC = value; }
+    void           SetAmmunitionType(unsigned char value) { m_nAmmunitionType = value; }
+    void           SetPoweredItem(int value) { m_bPoweredItem = value; }
+    void           SetPoweredSnd(const CExoString& value) { m_sPoweredSnd = value; }
+    void           SetPowerDownSnd(const CExoString& value) { m_sPowerDownSnd = value; }
+    void           SetPowerUpSnd(const CExoString& value) { m_sPowerUpSnd = value; }
+    void           SetItemType(unsigned char value) { m_nItemType = value; }
+    void           SetDroidOrHuman(unsigned char value) { m_nRaceRestriction = value; }
+    void           SetBodyVar(unsigned char value) { m_nBodyVar = value; }
+    void           SetSpecFeat(unsigned short value) { m_nWeaponSpecializationFeat = value; }
+    void           SetFocFeat(unsigned short value) { m_nWeaponFocusFeat = value; }
+    void           SetDenySubrace(int value) { m_nDenySubrace = value; }
+    void           SetArmorType(const CExoString& value) { m_sArmorType = value; }
+    void           SetDexBonus(char value) { m_nMaxDexBonus = value; }
     int            GetIsOneHanded();
     int            GetIsTwoHanded();
     void           SetDefaultIconResRef(const CResRef& r) { m_defaultIconResRef = r; }

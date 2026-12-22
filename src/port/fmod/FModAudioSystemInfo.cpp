@@ -59,8 +59,7 @@ FModAudioSystemChannelInfo::FModAudioSystemChannelInfo()
 // The channel owns its 3D position vector.
 FModAudioSystemChannelInfo::~FModAudioSystemChannelInfo()
 {
-    if (m_pVec3DPosition != 0)
-        operator delete(m_pVec3DPosition);
+    delete m_pVec3DPosition;
 }
 
 // The uid survives a recycle. Every other field goes back to its initial value and the

@@ -510,19 +510,9 @@ void CExoMoviePlayerInternal::PauseMovie()
 
 void CExoMoviePlayerInternal::CancelMovie(int nMovie, int bImmediate)
 {
-#if KOTOR1  // no early return: the movie index is stored once, on both paths
     if (bImmediate || (m_bMoviePlaying == 1 && m_bSkippable))
         m_bSkipped = 1;
     m_bCancelAll = nMovie;
-#else
-    if (bImmediate || (m_bMoviePlaying == 1 && m_bSkippable))
-    {
-        m_bSkipped = 1;
-        m_bCancelAll = nMovie;
-        return;
-    }
-    m_bCancelAll = nMovie;
-#endif
 }
 
 void CExoMoviePlayerInternal::OnDeactivation(int a)
@@ -650,29 +640,6 @@ int64_t MovieMessageHandler(HWND__* hWnd, unsigned int msg, unsigned long long w
             PostMessageA(g_hWnd, WM_CLOSE, 0, 0);
         break;
 
-    case WM_ACTIVATEAPP:
-        if (wParam != 0)
-        {
-            g_pAppManager->m_pClientExoApp->ResumeStreamMusicForMovie();
-            break;
-        }
-        // The lost-focus sound pause sits inside the player guard; a null player falls through to
-        // DefWindowProcA.
-        if (g_pAsyncMoviePlayer != 0 && g_pAsyncMoviePlayer->m_bShuttingDown == 0)
-        {
-            g_pAsyncMoviePlayer->OnDeactivation(0);
-            g_pAsyncMoviePlayer->PauseMovie();
-            g_pAppManager->m_pClientExoApp->PauseAllSoundsForMovieLostFocus();
-        }
-        break;
-
-    case WM_KEYDOWN:
-        if (wParam != VK_ESCAPE)
-            break;
-        if (g_pAsyncMoviePlayer != 0)
-            g_pAsyncMoviePlayer->CancelMovie(0, 0);
-        break;
-
     case WM_SYSKEYUP:
         if (wParam != VK_RETURN || (lParam & KEYDATA_ALTDOWN) == 0)
             break;
@@ -681,6 +648,13 @@ int64_t MovieMessageHandler(HWND__* hWnd, unsigned int msg, unsigned long long w
         g_pAsyncMoviePlayer->OnDeactivation(0);
         g_pAsyncMoviePlayer->PauseMovie();
         return 0;
+
+    case WM_KEYDOWN:
+        if (wParam != VK_ESCAPE)
+            break;
+        if (g_pAsyncMoviePlayer != 0)
+            g_pAsyncMoviePlayer->CancelMovie(0, 0);
+        break;
 
     case WM_LBUTTONUP:
         if (g_pAsyncMoviePlayer == 0)
@@ -697,6 +671,22 @@ int64_t MovieMessageHandler(HWND__* hWnd, unsigned int msg, unsigned long long w
             return 0;
         g_pAsyncMoviePlayer->CancelMovie(0, 0);
         return 0;
+
+    case WM_ACTIVATEAPP:
+        if (wParam == 0)
+        {
+            if (g_pAsyncMoviePlayer != 0 && g_pAsyncMoviePlayer->m_bShuttingDown == 0)
+            {
+                g_pAsyncMoviePlayer->OnDeactivation(0);
+                g_pAsyncMoviePlayer->PauseMovie();
+                g_pAppManager->m_pClientExoApp->PauseAllSoundsForMovieLostFocus();
+            }
+        }
+        else
+        {
+            g_pAppManager->m_pClientExoApp->ResumeStreamMusicForMovie();
+        }
+        break;
 
     case WM_LBUTTONDOWN:
         return 0;

@@ -107,7 +107,7 @@ int CSWSRoom::WeldRoom(CSWSRoom& room, float fTolerance)
     if (m_bRoomNameIsWildcard || room.m_bRoomNameIsWildcard)
         return 0;
     return m_pSurfaceMesh->WeldEdgeVertices(room.m_pSurfaceMesh, fTolerance, m_vPosition,
-                                            Vector(room.m_vPosition.x, room.m_vPosition.y, room.m_vPosition.z));
+                                            room.GetPosition());
 }
 
 // Cross-links the two meshes' border edges, recording each room's index in the other's edge table.
@@ -117,7 +117,7 @@ int CSWSRoom::SetRoomAdjacency(CSWSRoom& room, int nThisRoom, int nOtherRoom)
     if (m_bRoomNameIsWildcard || room.m_bRoomNameIsWildcard)
         return 0;
     return m_pSurfaceMesh->SetRoomAdjacency(room.m_pSurfaceMesh, nThisRoom, nOtherRoom,
-                                            m_vPosition, Vector(room.m_vPosition.x, room.m_vPosition.y, room.m_vPosition.z));
+                                            m_vPosition, room.GetPosition());
 }
 
 // Probes a segment against this room's walkmesh, forwarding the three floats, dereferenced because

@@ -280,7 +280,6 @@ CResRef CSWTrackFollower::GetSoundName(int index) {
 // Points a sound channel at a new resref and returns that channel's live source. Channel 1 only
 // carries a name (the one-shot death sound); channel 0 owns the streaming source, built on first
 // use and torn down when the name goes invalid.
-// EFFECTIVE: one null test is a branch in the orig and a cinc select here.
 CExoSoundSource* CSWTrackFollower::SetSoundName(int index, CResRef const& resSound) {
     if (index >= 0) {
         if (index == 0) {
@@ -697,8 +696,9 @@ void OnAnimKeyEvent(CAurObject* pObject, char* pszEvent, void* pData) {
     CSWMiniGameObject* pMGO = static_cast<CSWMiniGameObject*>(pData);
     int nPrefix = __strlen_chk("custom_", sizeof("custom_"));
     if (_strnicmp(pszEvent, "custom_", static_cast<StrnicmpCount>(nPrefix)) == 0) {
+        pszEvent += nPrefix;
         CResRef resScript = pMGO->GetScriptName(CSWMiniGameObject::SCRIPT_ON_ANIM_EVENT);
-        CExoString sTag(pszEvent + nPrefix);
+        CExoString sTag(pszEvent);
         pMGO->m_spObject = pObject;
         pMGO->m_sName = sTag;
         if (resScript.IsValid()) {
@@ -985,12 +985,6 @@ float ClosestDistanceBetweenSegments(const Vector& a1, const Vector& a2, const V
 CSWMiniPlayer::CSWMiniPlayer(CSWMiniGame* pMiniGame)
     : CSWTrackFollower(pMiniGame, 1)
 {
-#if !KOTOR1
-    m_nStartHookOrientationZ = 0;
-    m_nStartHookOrientationY = 0;
-    m_nStartHookOrientationX = 0;
-    m_fStartHookOrientationW = 1.0f;
-#endif
     m_nBank = 0;
     m_minSpeed = 100.0f;
     m_maxSpeed = 100.0f;
@@ -1201,10 +1195,10 @@ void CSWMiniPlayer::Control(float fDelta, CSWMGPhysicsState& cur, CSWMGPhysicsSt
     if (m_pMiniGame->m_bUseInertia != 0)
     {
         Vector vPrevHook = m_vStartHookPosition;
+        int nKeys1 = m_keyInfo.m_count;
+        int nKeys2 = m_keyInfo2.m_count;
         if ((m_flags & FLAG_TRACK_PLAYING) != 0)
         {
-            int nKeys1 = m_keyInfo.m_count;
-            int nKeys2 = m_keyInfo2.m_count;
             int nLast1;
             int nLast2;
             float fBase1;
@@ -1545,6 +1539,7 @@ int CSWMiniPlayer::DoFollowerHitCheck(CExoArrayList<uint32_l_t>& list, int bAppl
     if (nModels == 0)
         return 0;
 
+    int nEnemies = list.m_count;
     CAurObject* pFollowModel = m_models.m_pArray[0].pModel;
     CSWMiniGameObjectArray* pMgoArray = g_pAppManager->m_pClientExoApp->GetMGOArray();
 
@@ -1553,20 +1548,17 @@ int CSWMiniPlayer::DoFollowerHitCheck(CExoArrayList<uint32_l_t>& list, int bAppl
     Vector vBumpNormal = m_pMiniGame->BumpPlane(pFollowModel->GetOrientation());
 
     int nHits = 0;
+    float fPlaneDist = -dot(vBumpNormal, vFollowPos);
     Vector vSum;
     Vector vCandPos;
     Vector vRelPos;
+    Vector vCandPrevPos;
     Vector vRelPrevPos;
     Vector vCenter;
     Vector vTunnel;
 
-    if (list.m_count < 1)
-        return 0;
-
     int nMaxBump = 0;
-    float fPlaneDist =
-        -(vFollowPos.x * vBumpNormal.x + vFollowPos.y * vBumpNormal.y + vFollowPos.z * vBumpNormal.z);
-    for (i = list.m_count - 1; i >= 0; i--)
+    for (i = nEnemies - 1; i >= 0; i--)
     {
         CSWMiniEnemy* pEnemy = static_cast<CSWMiniEnemy*>(pMgoArray->GetMiniGameObject(list.m_pArray[i], CSWMiniGameObjectArray::PROBE_ENEMY));
         if (pEnemy != 0)
@@ -1581,11 +1573,10 @@ int CSWMiniPlayer::DoFollowerHitCheck(CExoArrayList<uint32_l_t>& list, int bAppl
                 break;
 
             vCandPos = pCandFollowModel->GetPosition();
-            Vector vCandPrevPos = pEnemy->m_models.m_pArray[0].pModel->GetPreviousPosition();
+            vCandPrevPos = pEnemy->m_models.m_pArray[0].pModel->GetPreviousPosition();
             float fEnemyRadius = pEnemy->m_sphereRadius;
+            vRelPos = vFollowPos - vCandPos;
             vRelPrevPos = vFollowPrevPos - vCandPrevPos;
-            vRelPos = vFollowPos;
-            vRelPos = vRelPos - vCandPos;
             if (!SphereIntersect(vRelPrevPos, vRelPos, vCenter, fEnemyRadius + m_sphereRadius))
                 continue;
 
@@ -1601,8 +1592,7 @@ int CSWMiniPlayer::DoFollowerHitCheck(CExoArrayList<uint32_l_t>& list, int bAppl
             }
 
             vCandPos = planeproject(vBumpNormal, fPlaneDist, vCandPos);
-            Vector vDir = normalize(vFollowPos - vCandPos);
-            Vector vPush = vCandPos + vDir * (fEnemyRadius + m_sphereRadius + 0.1f) - vFollowPos;
+            vSum += vCandPos + normalize(vFollowPos - vCandPos) * (fEnemyRadius + m_sphereRadius + 0.1f) - vFollowPos;
 
             if (bApply != 0)
             {
@@ -1620,7 +1610,6 @@ int CSWMiniPlayer::DoFollowerHitCheck(CExoArrayList<uint32_l_t>& list, int bAppl
                 pEnemy->OnHitFollower(0);
             }
 
-            vSum = vSum + vPush;
             nHits++;
             continue;
         }
@@ -1666,16 +1655,15 @@ int CSWMiniPlayer::DoFollowerHitCheck(CExoArrayList<uint32_l_t>& list, int bAppl
     Vector vFollowPos = pFollowModel->GetPosition();
     Vector vFollowPrevPos = pFollowModel->GetPreviousPosition();
 
-    m_pMiniGame->BumpPlane(pFollowModel->GetOrientation());
-    CHitInfo hitInfo(0, ~CHitInfo::kMaterialTrigger, 0);
-
+    Vector vPlane = m_pMiniGame->BumpPlane(pFollowModel->GetOrientation());
     int nHits = 0;
     int nMaxBump = 0;
     Vector vSum;
-    Vector vCandPrevPos;
     Vector vCandPos;
+    Vector vCandPrevPos;
     Vector vDir;
     Vector vTunnel;
+    CHitInfo hitInfo(0, ~CHitInfo::kMaterialTrigger, 0);
 
     for (i = nCount - 1; i >= 0; i--)
     {
@@ -1685,65 +1673,61 @@ int CSWMiniPlayer::DoFollowerHitCheck(CExoArrayList<uint32_l_t>& list, int bAppl
         float fMyRadius;
         int nBumpDamage;
         CSWMiniEnemy* pEnemy = static_cast<CSWMiniEnemy*>(pMgoArray->GetMiniGameObject(list.m_pArray[i], CSWMiniGameObjectArray::PROBE_ENEMY));
-        if (pEnemy == 0)
+        if (pEnemy != 0)
         {
-            list.DelIndex(i);
-            continue;
-        }
-
-        if (pEnemy->m_bTrigger == 0 && m_pMiniGame->m_bDoBumping == 0)
-            continue;
-
-        if (pEnemy->m_models.m_count < 1)
-            break;
-        pCandFollowModel = pEnemy->m_models.m_pArray[0].pModel;
-        if (pCandFollowModel == 0)
-            break;
-
-        vCandPos = pCandFollowModel->GetPosition();
-        vCandPrevPos = pEnemy->m_models.m_pArray[0].pModel->GetPreviousPosition();
-
-        fEnemyRadius = pEnemy->m_sphereRadius;
-        fDistance =
-            ClosestDistanceBetweenSegments(vFollowPrevPos, vFollowPos, vCandPrevPos, vCandPos);
-        if (!(fDistance < fEnemyRadius + m_sphereRadius))
-            continue;
-
-        if (pEnemy->m_bTrigger != 0)
-        {
-            if (bApply == 0)
+            if (pEnemy->m_bTrigger == 0 && m_pMiniGame->m_bDoBumping == 0)
                 continue;
-            m_nLastFollowerHit = pEnemy->m_nObjectId;
-            OnHitFollower(0);
-            pEnemy->m_nLastFollowerHit = m_nObjectId;
-            pEnemy->OnHitFollower(0);
+
+            if (pEnemy->m_models.m_count < 1)
+                break;
+            pCandFollowModel = pEnemy->m_models.m_pArray[0].pModel;
+            if (pCandFollowModel == 0)
+                break;
+
+            vCandPos = pCandFollowModel->GetPosition();
+            vCandPrevPos = pEnemy->m_models.m_pArray[0].pModel->GetPreviousPosition();
+
+            fEnemyRadius = pEnemy->m_sphereRadius;
+            fDistance =
+                ClosestDistanceBetweenSegments(vFollowPrevPos, vFollowPos, vCandPrevPos, vCandPos);
+            if (!(fDistance < fEnemyRadius + m_sphereRadius))
+                continue;
+
+            if (pEnemy->m_bTrigger != 0)
+            {
+                if (bApply == 0)
+                    continue;
+                m_nLastFollowerHit = pEnemy->m_nObjectId;
+                OnHitFollower(0);
+                pEnemy->m_nLastFollowerHit = m_nObjectId;
+                pEnemy->OnHitFollower(0);
+                continue;
+            }
+
+            vSum += vCandPos + normalize(vFollowPos - vCandPos) * (fEnemyRadius + m_sphereRadius + 1.1f) - vFollowPos;
+
+            if (bApply != 0)
+            {
+                if (!(pEnemy->m_invincibilityTimer > 0.0f))
+                {
+                    pEnemy->Hit();
+                    pEnemy->AdjustHitPoints(-m_nBumpDamage);
+                    pEnemy->m_invincibilityTimer = pEnemy->m_invincibility;
+                }
+                nBumpDamage = pEnemy->m_nBumpDamage;
+                if (nMaxBump > nBumpDamage)
+                    nBumpDamage = nMaxBump;
+                nMaxBump = nBumpDamage;
+                m_nLastFollowerHit = pEnemy->m_nObjectId;
+                OnHitFollower(0);
+                pEnemy->m_nLastFollowerHit = m_nObjectId;
+                pEnemy->OnHitFollower(0);
+            }
+
+            nHits++;
             continue;
         }
-
-        vDir = normalize(vFollowPos - vCandPos);
-        // Both radii are captured before the hit scripts run (OnDamage / OnHitFollower can call
-        // SWMG_SetSphereRadius); the push uses these, not the post-script values.
-        fMyRadius = m_sphereRadius;
-
-        if (bApply != 0)
-        {
-            if (!(pEnemy->m_invincibilityTimer > 0.0f))
-            {
-                pEnemy->Hit();
-                pEnemy->AdjustHitPoints(-m_nBumpDamage);
-                pEnemy->m_invincibilityTimer = pEnemy->m_invincibility;
-            }
-            m_nLastFollowerHit = pEnemy->m_nObjectId;
-            nBumpDamage = pEnemy->m_nBumpDamage;
-            OnHitFollower(0);
-            if (nMaxBump < nBumpDamage)
-                nMaxBump = nBumpDamage;
-            pEnemy->m_nLastFollowerHit = m_nObjectId;
-            pEnemy->OnHitFollower(0);
-        }
-
-        vSum = vSum + (vCandPos + vDir * (fEnemyRadius + fMyRadius + 1.1f) - vFollowPos);
-        nHits++;
+        list.DelIndex(i);
     }
 
     if (nHits != 0)

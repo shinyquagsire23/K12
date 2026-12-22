@@ -109,6 +109,8 @@ public:
     // Minimum ranges, filled in the same loop. The readers map P onto the T entry, leaving element 0
     // unused.
     float          m_fMinSpellRange[6]; // [0]="P"(unused) [1]="T"/"P" [2]="S" [3]="M" [4]="L" [5]="W"
+    float GetSpellRange(int nRange) const { return m_fSpellRange[nRange]; }
+    float GetMinSpellRange(int nRange) const { return m_fMinSpellRange[nRange]; }
     // baseitems.2da, read for the "PT_COST_MULT_LIST" per-item cost multipliers.
     CSWBaseItemArray* m_pBaseItemArray;
 #if KOTOR1
@@ -239,6 +241,8 @@ public:
     void SetCritRangeOnHand(unsigned char n) { m_nCritRangeOnHand = n; }
     void SetCritMultiplierOffHand(unsigned char n) { m_nCritMultiplierOffHand = n; }
     void SetCritRangeOffHand(unsigned char n) { m_nCritRangeOffHand = n; }
+    void SetLeftEquipment(unsigned long long oid) { m_offHandWeaponId = oid; }
+    void SetRightEquipment(unsigned long long oid) { m_onHandWeaponId = oid; }
     CCombatInformation();
     ~CCombatInformation();
     // Field-by-field equality. The inequality form decides whether the client's cached combat

@@ -76,119 +76,133 @@ int CResSET::OnResourceServiced()
 // pre-count rejects the whole table.
 int CResSET::CreateSectionTable()
 {
-    char buf[256];
+    char szLine[256];
+    char* pLine;
+    char* pEnd;
+    char* pEOL;
+    char* pCR;
+    char* pEquals;
+    char* pTrim;
+    unsigned int nOffset;
+    unsigned int nEntryOffset;
+    unsigned int nNumSections;
+    unsigned int nSection;
+    unsigned int nNumEntries;
+    unsigned int nEntry;
+    int bNewLine;
 
-    unsigned int sectionCount = 0;
-    {
-        unsigned int idx = 0;
-        char* p = static_cast<char*>(m_pFileData);
-        while (idx < m_nSETSize) {
-            p = SkipWhiteSpace(p);
-            if (*p == '[' && strchr(p, ']') != 0)
-                sectionCount++;
-            p = GetNextLine(idx, &idx);
-        }
+    nOffset = 0;
+    nNumSections = 0;
+    pLine = static_cast<char*>(m_pFileData);
+    while (nOffset < m_nSETSize) {
+        pLine = SkipWhiteSpace(pLine);
+        if (*pLine == '[' && strchr(pLine, ']') != 0)
+            nNumSections++;
+        pLine = GetNextLine(nOffset, &nOffset);
     }
 
-    m_pSectionTable = new SETSection[sectionCount];
+    m_pSectionTable = new SETSection[nNumSections];
+    if (m_pSectionTable == 0)
+        return 0;
 
-    unsigned int sectionIndex = 0;
-    unsigned int idx = 0;
-    char* p = static_cast<char*>(m_pFileData);
-    while (idx < m_nSETSize) {
-        p = SkipWhiteSpace(p);
-        if (*p == '[') {
-            char* pClose = strchr(p, ']');
-            if (pClose != 0) {
-                K2_ASSUME(sectionIndex < sectionCount);   // pass 1 counted these same header lines
-                *pClose = 0;
-                m_pSectionTable[sectionIndex].m_name = p + 1;
-                *pClose = ']';
+    nOffset = 0;
+    nSection = 0;
+    pLine = static_cast<char*>(m_pFileData);
+    while (nOffset < m_nSETSize) {
+        pLine = SkipWhiteSpace(pLine);
+        if (*pLine == '[') {
+            pEnd = strchr(pLine, ']');
+            if (pEnd != 0) {
+                *pEnd = '\0';
+                m_pSectionTable[nSection].m_name = pLine + 1;
+                *pEnd = ']';
 
-                // The count runs on its own index `j`, leaving `idx` on the header line for the
-                // parse below.
-                unsigned int nEntries = 0;
-                unsigned int j = 0;
-                char* q = GetNextLine(idx, &j);
-                while (j < m_nSETSize) {
-                    q = SkipWhiteSpace(q);
-                    if (*q == '[')
+                nEntryOffset = nOffset;
+                nNumEntries = 0;
+                pLine = GetNextLine(nOffset, &nOffset);
+                while (nOffset < m_nSETSize) {
+                    pLine = SkipWhiteSpace(pLine);
+                    if (*pLine == '[')
                         break;
-                    nEntries++;
-                    q = GetNextLine(j, &j);
-                }
-                m_pSectionTable[sectionIndex].m_pEntries = new SETEntry[nEntries];
-
-                p = GetNextLine(idx, &idx);
-                unsigned int n = 0;
-                while (idx < m_nSETSize) {
-                    p = SkipWhiteSpace(p);
-                    if (*p == '[')
-                        break;
-
-                    char* pNL = strchr(p, '\n');
-                    char* pCR = strchr(p, '\r');
-#ifdef K2_FIX_ENGINE_BUGS
-                    bool bNL = (pNL != 0 && (pCR == 0 || pCR >= pNL));   // the nearer terminator
-#else
-                    bool bNL = (pCR >= pNL && pNL != 0);
-#endif
-                    char* pEol = bNL ? pNL : pCR;
-                    if (pEol != 0) {
-                        *pEol = 0;
-                        __strcpy_chk(buf, p, sizeof(buf));
-                    } else {
-                        __strncpy_chk(buf, p, m_nSETSize - idx, sizeof(buf));
-                        buf[m_nSETSize - idx] = 0;
-                    }
-
-                    char* pEq = __strchr_chk(buf, '=', sizeof(buf));
-                    if (pEq != 0) {
-                        *pEq = 0;
-                        char* pKeyEnd = pEq;
-                        while (pKeyEnd[-1] == ' ' || pKeyEnd[-1] == '\t')
-                            pKeyEnd--;
-                        char* pKey = buf;
-                        while (*pKey == ' ' || *pKey == '\t')
-                            pKey++;
-                        K2_ASSUME(n < nEntries);   // n counts a subset of the lines nEntries counted
-                        m_pSectionTable[sectionIndex].m_pEntries[n].m_key = pKey;
-
-                        if (pEol != 0)
-                            __strcpy_chk(buf, p, sizeof(buf));
-                        else
-                            __strncpy_chk(buf, p, m_nSETSize - idx, sizeof(buf));
-
-                        char* pTrail = buf;
-                        pTrail += __strlen_chk(buf, sizeof(buf));
-                        while (pTrail[-1] == ' ' || pTrail[-1] == '\t')
-                            pTrail--;
-                        char* pVal = __strchr_chk(buf, '=', sizeof(buf)) + 1;
-                        while (*pVal == ' ' || *pVal == '\t')
-                            pVal++;
-                        m_pSectionTable[sectionIndex].m_pEntries[n].m_value = pVal;
-                        n++;
-
-                        if (pEol != 0)
-                            *pEol = bNL ? '\n' : '\r';
-                    }
-
-                    p = GetNextLine(idx, &idx);
+                    nNumEntries++;
+                    pLine = GetNextLine(nOffset, &nOffset);
                 }
 
-                if (n != nEntries)
+                m_pSectionTable[nSection].m_pEntries = new SETEntry[nNumEntries];
+                if (m_pSectionTable[nSection].m_pEntries == 0)
                     return 0;
-                m_pSectionTable[sectionIndex].m_nEntries = nEntries;
-                sectionIndex++;
+
+                nEntry = 0;
+                pLine = GetNextLine(nEntryOffset, &nEntryOffset);
+                while (nEntryOffset < m_nSETSize) {
+                    pLine = SkipWhiteSpace(pLine);
+                    if (*pLine == '[')
+                        break;
+
+                    pEOL = strchr(pLine, '\n');
+                    pCR = strchr(pLine, '\r');
+#ifdef K2_FIX_ENGINE_BUGS
+                    bNewLine = (pEOL != 0 && (pCR == 0 || pCR >= pEOL));
+#else
+                    bNewLine = (pCR >= pEOL && pEOL != 0);
+#endif
+                    pEOL = bNewLine ? pEOL : pCR;
+                    if (pEOL != 0)
+                        *pEOL = '\0';
+                    if (pEOL == 0) {
+                        strncpy(szLine, pLine, m_nSETSize - nEntryOffset);
+                        szLine[m_nSETSize - nEntryOffset] = '\0';
+                    } else {
+                        strcpy(szLine, pLine);
+                    }
+
+                    pEquals = strchr(szLine, '=');
+                    if (pEquals == 0) {
+                        pLine = GetNextLine(nEntryOffset, &nEntryOffset);
+                        continue;
+                    }
+
+                    *pEquals = '\0';
+                    pTrim = pEquals - 1;
+                    while (*pTrim == ' ' || *pTrim == '\t')
+                        pTrim--;
+                    pTrim = szLine;
+                    while (*pTrim == ' ' || *pTrim == '\t')
+                        pTrim++;
+                    m_pSectionTable[nSection].m_pEntries[nEntry].m_key = pTrim;
+
+                    if (pEOL != 0)
+                        strcpy(szLine, pLine);
+                    else
+                        strncpy(szLine, pLine, m_nSETSize - nEntryOffset);
+                    pTrim = szLine + strlen(szLine) - 1;
+                    while (*pTrim == ' ' || *pTrim == '\t')
+                        pTrim--;
+                    pTrim = strchr(szLine, '=') + 1;
+                    while (*pTrim == ' ' || *pTrim == '\t')
+                        pTrim++;
+                    m_pSectionTable[nSection].m_pEntries[nEntry].m_value = pTrim;
+                    nEntry++;
+
+                    if (pEOL != 0)
+                        *pEOL = bNewLine ? '\n' : '\r';
+                    pLine = GetNextLine(nEntryOffset, &nEntryOffset);
+                }
+                nOffset = nEntryOffset;
+
+                if (nEntry != nNumEntries)
+                    return 0;
+                m_pSectionTable[nSection].m_nEntries = nNumEntries;
+                nSection++;
                 continue;
             }
         }
-        p = GetNextLine(idx, &idx);
+        pLine = GetNextLine(nOffset, &nOffset);
     }
 
-    if (sectionIndex != sectionCount)
+    if (nSection != nNumSections)
         return 0;
-    m_nSectionCount = sectionCount;
+    m_nSectionCount = nNumSections;
     return 1;
 }
 
@@ -209,10 +223,6 @@ int CResSET::OnResourceFreed()
 // Copies the value of `key` in `sectionName` into `out`, or an empty string on a miss.
 void CResSET::GetSectionEntryValue(char* sectionName, char* key, char* out)
 {
-    if (m_nSectionCount == 0) {
-        *out = 0;
-        return;
-    }
     unsigned int i = 0;
     while (i < m_nSectionCount) {
         if (m_pSectionTable[i].m_name == sectionName)
@@ -236,8 +246,6 @@ void CResSET::GetSectionEntryValue(char* sectionName, char* key, char* out)
         *out = 0;
 }
 
-// EFFECTIVE (K1): ours folds the latch's `add` into a pre-indexed `ldrb [x0, #1]!` (the loop test is
-// tail-duplicated into the latch); K1 keeps `add` + `ldrb`. Same loads and tests, armv7 -O3 exact.
 char* CResSET::SkipWhiteSpace(char* p)
 {
     while (*p == ' ' || *p == '\t')

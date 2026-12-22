@@ -9,6 +9,8 @@
 
 class CSWSpell {
 public:
+    unsigned char GetUserType() { return m_nUserType; }
+
     // GetSpellLevel and the m_nSpellLevel* columns for a class that cannot cast the power.
     enum {
         SPELL_LEVEL_NONE = 0xff,
@@ -161,6 +163,9 @@ char          _pad169[0x16c - 0x169];
     void SetSpellCastHandVisual(const CResRef& r)      { m_castHandVisual = r; }
     void SetSpellCastGroundVisual(const CResRef& r)    { m_castGrndVisual = r; }
     void SetSpellCastSound(const CResRef& r)           { m_castSound = r; }
+    const CResRef& GetSpellCastHeadVisual() const      { return m_castHeadVisual; }
+    const CResRef& GetSpellCastHandVisual() const      { return m_castHandVisual; }
+    const CResRef& GetSpellCastGroundVisual() const    { return m_castGrndVisual; }
     void SetSpellProjectileModel(const CResRef& r)     { m_projectileResRef = r; }
     void SetSpellProjectileSound(const CResRef& r)     { m_projSoundResRef = r; }
     void SetSpellAlignment(char cAlignment)            { m_nAlignmentCode = cAlignment; }

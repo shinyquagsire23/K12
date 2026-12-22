@@ -169,7 +169,6 @@ int CClientAIMaster::NoCreaturesOnLine(float fX1, float fY1, float fX2, float fY
             && pObject->m_objectType == GAME_OBJECT_TYPE_CREATURE) {
             CSWCCreature* pCreature = pObject->AsSWCCreature();
             float fRadius = pCreature->m_pCreatureAppearance->m_fPersonalSpace + fExtraRadius;
-            float fRadius2 = fRadius * fRadius;
             float fX = pObject->m_position.x;
             float fY = pObject->m_position.y;
 
@@ -177,12 +176,12 @@ int CClientAIMaster::NoCreaturesOnLine(float fX1, float fY1, float fX2, float fY
                 if (fY <= fMinY) {
                     fX -= fMinX;
                     fY -= fMinY;
-                    if (fX * fX + fY * fY + 0.0f <= fRadius2)
+                    if (fX * fX + fY * fY + 0.0f <= fRadius * fRadius)
                         return 0;
                 } else if (fY >= fMaxY) {
                     fX -= fMaxX;
                     fY -= fMaxY;
-                    if (fX * fX + fY * fY + 0.0f <= fRadius2)
+                    if (fX * fX + fY * fY + 0.0f <= fRadius * fRadius)
                         return 0;
                 } else if (fX >= fMaxX - fRadius && fX <= fMaxX + fRadius) {
                     return 0;
@@ -199,7 +198,7 @@ int CClientAIMaster::NoCreaturesOnLine(float fX1, float fY1, float fX2, float fY
                 }
                 fX -= fX2;
                 fY -= fY2;
-                if (fX * fX + fY * fY + 0.0f <= fRadius2)
+                if (fX * fX + fY * fY + 0.0f <= fRadius * fRadius)
                     return 0;
             }
         }

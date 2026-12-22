@@ -82,60 +82,54 @@ int CSWSStore::GetItemInInventory(unsigned long long objectId) {
 #if KOTOR1
 // K1 always files by price (K2's flag == 0 path); a placed copy of the same object refuses the add.
 int CSWSStore::AddItemToInventory(CSWSItem** ppItem) {
-    unsigned int newCost = (*ppItem)->GetCost();
-    CSWSItem* pCandidate = m_pItemRepository->ItemListGetItem(0);
-    if (pCandidate != 0) {
-        unsigned int cost = pCandidate->GetCost();
-        if (cost > newCost) {
-            int index = m_pItemRepository->ItemListGetCount();
-            do {
-                index--;
-                pCandidate = m_pItemRepository->ItemListGetItem(index);
-                if (pCandidate != 0) {
-                    if (pCandidate->m_objectId == (*ppItem)->m_objectId) {
-                        return 0;
-                    }
-                    cost = pCandidate->GetCost();
-                    if (cost > newCost) {
-                        m_pItemRepository->InsertItem(*ppItem, index);
-                        return 1;
-                    }
+    unsigned int nCost = (*ppItem)->GetCost();
+    CSWSItem* pItem = m_pItemRepository->ItemListGetItem(0);
+    int bAddToEnd = (pItem == 0 || pItem->GetCost() <= nCost);
+    if (bAddToEnd) {
+        m_pItemRepository->AddItem(ppItem, 1, 0, 1);
+        return 1;
+    } else {
+        int nIndex = m_pItemRepository->m_aItems.m_count;
+        while (1) {
+            pItem = m_pItemRepository->ItemListGetItem(--nIndex);
+            if (pItem != 0) {
+                if (pItem->m_objectId == (*ppItem)->m_objectId)
+                    return 0;
+                if (pItem->GetCost() > nCost) {
+                    m_pItemRepository->InsertItem(*ppItem, nIndex);
+                    return 1;
                 }
-            } while (true);
+            }
         }
     }
-    m_pItemRepository->AddItem(ppItem, 1, 0, 1);
-    return 1;
 }
 #endif
 
 int CSWSStore::AddItemToInventory(CSWSItem** ppItem, int flag) {
-    if (flag == 0) {
-        unsigned int newCost = (*ppItem)->GetCost();
-        CSWSItem* pCandidate = m_pItemRepository->ItemListGetItem(0);
-        if (pCandidate != 0) {
-            unsigned int cost = pCandidate->GetCost();
-            if (newCost < cost) {
-                int index = m_pItemRepository->ItemListGetCount();
-                do {
-                    index--;
-                    pCandidate = m_pItemRepository->ItemListGetItem(index);
-                    if (pCandidate != 0) {
-                        if (pCandidate->m_objectId == (*ppItem)->m_objectId) {
-                            return 0;
-                        }
-                        cost = pCandidate->GetCost();
-                        if (cost > newCost) {
-                            m_pItemRepository->InsertItem(*ppItem, index);
-                            return 1;
-                        }
-                    }
-                } while (true);
+    if (flag) {
+        m_pItemRepository->AddItem(ppItem, 1, 0, 1);
+        return 1;
+    }
+    unsigned int nCost = (*ppItem)->GetCost();
+    CSWSItem* pItem = m_pItemRepository->ItemListGetItem(0);
+    int bAddToEnd = (pItem == 0 || pItem->GetCost() <= nCost);
+    if (bAddToEnd) {
+        m_pItemRepository->AddItem(ppItem, 1, 0, 1);
+        return 1;
+    } else {
+        for (int nIndex = m_pItemRepository->m_aItems.m_count - 1; ; nIndex--) {
+            pItem = m_pItemRepository->ItemListGetItem(nIndex);
+            if (pItem != 0) {
+                if (pItem->m_objectId == (*ppItem)->m_objectId)
+                    break;
+                if (pItem->GetCost() > nCost) {
+                    m_pItemRepository->InsertItem(*ppItem, nIndex);
+                    return 1;
+                }
             }
         }
     }
-    m_pItemRepository->AddItem(ppItem, 1, 0, 1);
-    return 1;
+    return 0;
 }
 
 void CSWSStore::AddToArea(CSWSArea* pArea, float x, float y, float z, int a5) {
@@ -199,7 +193,7 @@ int CSWSStore::LoadStore(CResGFF* pGFF, CResStruct* pStruct, int flag) {
     m_nMarkUp = pGFF->ReadFieldINT(pStruct, const_cast<char*>("MarkUp"), valid, 0);
     CExoString onOpenStoreStr;
     pGFF->ReadFieldCResRef(pStruct, const_cast<char*>("OnOpenStore"), valid, CResRef("")).CopyToString(onOpenStoreStr);
-    m_sOnOpenStore = onOpenStoreStr;
+    m_sOnOpenStore[0] = onOpenStoreStr;
     m_buySellFlag = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("BuySellFlag"), valid, m_buySellFlag);
 
     CResList itemList;
@@ -208,62 +202,55 @@ int CSWSStore::LoadStore(CResGFF* pGFF, CResStruct* pStruct, int flag) {
     CResStruct itemStruct;
 #endif
     CExoArrayList<CSWSItem*> items;
+    CSWSItem* pItem K2_UNSET;
     if (pGFF->GetList(&itemList, pStruct, const_cast<char*>("ItemList"))) {
-        CSWSItem* pLastItem K2_UNSET;
 #if KOTOR1
         CResStruct itemStruct;
 #endif
         unsigned int objId;
-        CSWSItem* pItem;
         unsigned char infinite;
         unsigned int newCost;
         int insertIndex;
         for (i = 0; i < pGFF->GetListCount(&itemList); i++) {
+            pItem = 0;
             pGFF->GetListElement(&itemStruct, &itemList, i);
             objId = pGFF->ReadFieldDWORD(&itemStruct, const_cast<char*>("ObjectId"), valid, OBJECT_INVALID);
-            if (g_pAppManager->m_pServerExoApp->GetGameObject(objId) != 0) {
-                pLastItem = 0;
-                continue;
+            if (g_pAppManager->m_pServerExoApp->GetGameObject(objId) == 0) {
+                pItem = new CSWSItem(objId);
+                if (flag != 0) {
+                    CResRef templateRef = pGFF->ReadFieldCResRef(&itemStruct, const_cast<char*>("InventoryRes"), valid, CResRef(""));
+                    if (valid == 0 || pItem->LoadFromTemplate(templateRef) == 0) {
+                        delete pItem;
+                        pItem = 0;
+                    }
+                } else if (pItem->LoadItem(pGFF, &itemStruct) == 0) {
+                    delete pItem;
+                    pItem = 0;
+                }
+                if (pItem != 0) {
+                    infinite = pGFF->ReadFieldBYTE(&itemStruct, const_cast<char*>("Infinite"), valid, 0);
+                    pItem->m_flags = static_cast<unsigned short>((pItem->m_flags & ~CSWSItem::FLAG_INFINITE) | ((infinite & 1) << 2));
+                    newCost = pItem->GetCost();
+                    insertIndex = -1;
+                    for (j = 0; j < items.m_count && insertIndex == -1; j++) {
+                        if (items.m_pArray[j]->GetCost() < newCost)
+                            insertIndex = j;
+                    }
+                    if (insertIndex != -1)
+                        items.Insert(pItem, insertIndex);
+                    else
+                        items.Add(pItem);
+                }
             }
-            pItem = new CSWSItem(objId);
-            if (flag != 0) {
-                CResRef templateRef = pGFF->ReadFieldCResRef(&itemStruct, const_cast<char*>("InventoryRes"), valid, CResRef(""));
-                if (valid == 0) goto skipItem;
-                if (pItem->LoadFromTemplate(templateRef) == 0) goto skipItem;
-                goto loaded;
-            }
-            if (pItem->LoadItem(pGFF, &itemStruct) != 0) goto loaded;
-            goto skipItem;
-        loaded:;
-            infinite = pGFF->ReadFieldBYTE(&itemStruct, const_cast<char*>("Infinite"), valid, 0);
-            pItem->m_flags = static_cast<unsigned short>((pItem->m_flags & ~CSWSItem::FLAG_INFINITE) | ((infinite & 1) << 2));
-            newCost = pItem->GetCost();
-            insertIndex = -1;
-            for (j = 0; j < items.m_count && insertIndex == -1; j++) {
-                if (items.m_pArray[j]->GetCost() < newCost)
-                    insertIndex = j;
-            }
-            if (insertIndex != -1)
-                items.Insert(pItem, insertIndex);
-            else
-                items.Add(pItem);
-            pLastItem = pItem;
-            continue;
-        skipItem:
-            delete pItem;
-            pLastItem = 0;
-            continue;
         }
-        // EFFECTIVE (K1): -O3 unswitches this loop on pLastItem (size 17); the image keeps the test inside it.
-        for (idx = items.m_count - 1; idx >= 0; idx--) {
+    }
+    for (idx = items.m_count - 1; idx >= 0; idx--) {
 #if KOTOR1
-            int added = AddItemToInventory(&items.m_pArray[idx]);
+        if (AddItemToInventory(&items[idx]) != 0 && pItem != 0) {
 #else
-            int added = AddItemToInventory(&items.m_pArray[idx], 0);
+        if (AddItemToInventory(&items[idx], 0) != 0 && pItem != 0) {
 #endif
-            if (pLastItem != 0 && added != 0) {
-                items.m_pArray[idx]->SetPossessor(m_objectId, 1, 1, OBJECT_INVALID);
-            }
+            items.m_pArray[idx]->SetPossessor(m_objectId, 1, 1, OBJECT_INVALID);
         }
     }
     g_pAppManager->m_pServerExoApp->GetModule()->AddObjectToLookupTable(m_sTag, m_objectId);
@@ -353,7 +340,7 @@ int CSWSStore::SaveStore(CResGFF* pGFF, CResStruct* pStruct) {
     pGFF->WriteFieldINT(pStruct, m_nMarkUp, const_cast<char*>("MarkUp"));
     {
         // Stored as a CExoString, written as a ResRef.
-        CResRef onOpenStore(m_sOnOpenStore);
+        CResRef onOpenStore(m_sOnOpenStore[0]);
         pGFF->WriteFieldCResRef(pStruct, onOpenStore, const_cast<char*>("OnOpenStore"));
     }
     pGFF->WriteFieldBYTE(pStruct, m_buySellFlag, const_cast<char*>("BuySellFlag"));
@@ -384,7 +371,7 @@ void CSWSStore::EventHandler(unsigned int eventType, unsigned long long a2, void
     if (eventType == static_cast<unsigned int>(CServerAIMaster::EVENT_SIGNAL_EVENT)) {
         if (pEvent->m_eventType == CSWSSCRIPTEVENT_EVENTTYPE_ON_OPEN) {
             m_oidLastOpenedBy = a2;
-            g_pVirtualMachine->RunScript(&m_sOnOpenStore, m_objectId, 1);
+            g_pVirtualMachine->RunScript(&m_sOnOpenStore[0], m_objectId, 1);
         }
         pEvent->~CScriptEvent();
         operator delete(pEvent);

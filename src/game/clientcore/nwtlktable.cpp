@@ -31,17 +31,12 @@ extern CTlkTable* g_pTlkTable;
 #include "strref.h"
 #include "exostringinline.h"
 
-// The good-evil bands of the good/evil token: below the first is the third string, above the
-// second the first.
+// The mouse-button token's values.
 enum {
-    ALIGNMENT_NEUTRAL_LOWEST  = 41,
-    ALIGNMENT_NEUTRAL_HIGHEST = 59,
-};
-
-// Mouse-button strrefs in mouse-button order.
-static const uint64_t arACStrRefs[4] = {
-    STRREF_MOUSE_BUTTON_RIGHT, STRREF_MOUSE_BUTTON_LEFT,
-    STRREF_MOUSE_BUTTON_RIGHT_LOWER, STRREF_MOUSE_BUTTON_LEFT_LOWER,
+    MOUSE_RIGHT       = 0,
+    MOUSE_LEFT        = 1,
+    MOUSE_RIGHT_LOWER = 2,
+    MOUSE_LEFT_LOWER  = 3,
 };
 
 // Resolves one talk-table token. The token's language code says what its strrefs mean; the higher
@@ -49,8 +44,8 @@ static const uint64_t arACStrRefs[4] = {
 void CSWTlkTable::GetTokenValue(const CTlkTableToken& pToken, CExoString& sValue)
 {
     STR_RES    strRes;   // never read
-    unsigned int nStartDay;
-    unsigned int nEndDay;
+    unsigned char nStartDay;
+    unsigned char nEndDay;
     unsigned int nCurrDay;
 
     switch (pToken.m_nLanguage)
@@ -103,8 +98,7 @@ void CSWTlkTable::GetTokenValue(const CTlkTableToken& pToken, CExoString& sValue
         {
             unsigned char nGender = m_gender;
 #if KOTOR1
-            short nAlign;
-            unsigned int nIdx;
+            unsigned char nIdx;
 #endif
 
             switch (pToken.m_nLanguage)
@@ -163,17 +157,15 @@ void CSWTlkTable::GetTokenValue(const CTlkTableToken& pToken, CExoString& sValue
             case TOKEN_ACTION_GOOD_EVIL:
                 // Picks one of three alignment strings, 0 above the band, 1 inside it, 2 below.
                 {
-#if KOTOR1
-                    nAlign = m_pSpeakerObj->AsSWCCreature()->m_pStats->m_alignmentGoodEvil;
-                    nIdx = 1;
-#else
-                    short nAlign = m_pSpeakerObj->AsSWCCreature()->m_pStats->m_alignmentGoodEvil;
-                    unsigned int nIdx = 1;
+#if !KOTOR1
+                    unsigned char nIdx;
 #endif
-                    if (nAlign < ALIGNMENT_NEUTRAL_LOWEST)
-                        nIdx = 2;
-                    else if (nAlign > ALIGNMENT_NEUTRAL_HIGHEST)
-                        nIdx = 0;
+                    switch (m_pSpeakerObj->AsSWCCreature()->m_pStats->GetSimpleAlignmentGoodEvil())
+                    {
+                    case ALIGNMENT_LIGHT_SIDE: nIdx = 0; break;
+                    case ALIGNMENT_DARK_SIDE: nIdx = 2; break;
+                    default: nIdx = 1; break;
+                    }
                     sValue = g_pAppManager->m_pClientExoApp->GetGUIString(pToken.m_StrRefs[nIdx]);
                 }
                 break;
@@ -211,9 +203,11 @@ void CSWTlkTable::GetTokenValue(const CTlkTableToken& pToken, CExoString& sValue
             nStartDay = g_pAppManager->m_pClientExoApp->GetModule()->m_nDawnHour;
             nEndDay = g_pAppManager->m_pClientExoApp->GetModule()->m_nDuskHour;
             nCurrDay = g_pAppManager->m_pClientExoApp->GetModule()->m_nCalendarHour;
-            unsigned char nIdx = 0;
-            if (__builtin_expect(nCurrDay >= nStartDay && nCurrDay <= nEndDay, 0))
-                nIdx = static_cast<unsigned char>(((nCurrDay - nStartDay) * 3) / (nEndDay - nStartDay + 1) + 1);
+            unsigned char nIdx;
+            if (nCurrDay < nStartDay || nCurrDay > nEndDay)
+                nIdx = 0;
+            else
+                nIdx = static_cast<unsigned char>(3 * (nCurrDay - nStartDay) / (nEndDay - nStartDay + 1) + 1);
             sValue = g_pAppManager->m_pClientExoApp->GetGUIString(pToken.m_StrRefs[nIdx]);
         }
         break;
@@ -256,7 +250,7 @@ void CSWTlkTable::GetTokenValue(const CTlkTableToken& pToken, CExoString& sValue
             unsigned int nEventId = static_cast<unsigned int>(pToken.m_nStringRef);
             int nNumSubstrings = static_cast<int>(pToken.m_StrRefs[0]);
             sValue = g_pTlkTable->GetSimpleString(0);
-            CExoInputEventDesc* pEvent = static_cast<CExoInputEventDesc*>(g_pExoInput->GetEvent(nEventId, -1));
+            CExoInputEventDesc* pEvent = g_pExoInput->GetEvent(nEventId, -1);
             if (pEvent)
             {
                 if (pEvent->Is2Button() && nNumSubstrings >= 2)
@@ -277,25 +271,29 @@ void CSWTlkTable::GetTokenValue(const CTlkTableToken& pToken, CExoString& sValue
         // Mouse-button name. With reversed buttons the swapped name is a contiguous offset from the
         // first strref; otherwise the permuted table above applies.
         {
-            int64_t nACType = pToken.m_nStringRef;
-            uint64_t uStrRef;
-            uint64_t uIdx;
-            if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bReverseMouseButtons)
+            int nButton = pToken.m_nStringRef;
+            uint64_t nStrRef = 0;
+            if (!g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bReverseMouseButtons)
             {
-                uIdx = static_cast<uint64_t>(static_cast<unsigned int>(nACType));
-                if (uIdx < 4UL)
-                    uStrRef = uIdx + STRREF_MOUSE_BUTTON_LEFT;
-                else
-                    uStrRef = 0;
+                switch (nButton)
+                {
+                case MOUSE_RIGHT: nStrRef = STRREF_MOUSE_BUTTON_RIGHT; break;
+                case MOUSE_LEFT: nStrRef = STRREF_MOUSE_BUTTON_LEFT; break;
+                case MOUSE_RIGHT_LOWER: nStrRef = STRREF_MOUSE_BUTTON_RIGHT_LOWER; break;
+                case MOUSE_LEFT_LOWER: nStrRef = STRREF_MOUSE_BUTTON_LEFT_LOWER; break;
+                }
             }
             else
             {
-                if (static_cast<unsigned int>(nACType) < 4U)
-                    uStrRef = static_cast<uint64_t>(arACStrRefs[nACType]);
-                else
-                    uStrRef = 0;
+                switch (nButton)
+                {
+                case MOUSE_LEFT: nStrRef = STRREF_MOUSE_BUTTON_RIGHT; break;
+                case MOUSE_RIGHT: nStrRef = STRREF_MOUSE_BUTTON_LEFT; break;
+                case MOUSE_LEFT_LOWER: nStrRef = STRREF_MOUSE_BUTTON_RIGHT_LOWER; break;
+                case MOUSE_RIGHT_LOWER: nStrRef = STRREF_MOUSE_BUTTON_LEFT_LOWER; break;
+                }
             }
-            sValue = g_pTlkTable->GetSimpleString(uStrRef);
+            sValue = g_pTlkTable->GetSimpleString(nStrRef);
         }
         break;
 #if !KOTOR1

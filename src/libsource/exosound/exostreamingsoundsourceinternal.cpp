@@ -59,36 +59,29 @@ extern int g_generalStreamingHandlesAvailable;
 CExoStreamingSoundSourceInternal::CExoStreamingSoundSourceInternal(CExoSoundInternal* pSound)
     : m_nStreamHandle(0), m_vPosition(), m_vOcclusionPosition()
 {
-    m_nChannel = static_cast<uint64_t>(-1);
     m_bLooping = 0;
-    m_nStreamHandle = 0;
-    m_nPriorityGroup = PRIORITY_GROUP_STREAMS_MUSIC;
-    m_pListNode = 0;
     m_pSound = pSound;
     m_pAudioSystem = &pSound->m_audioSystem;
-    m_nFadeDuration = 0;
-    m_nStreamingVoiceId = pSound->m_nNextStreamingVoiceId++;
-    m_nFadeStartTime = 0;
-    m_pFile = 0;
     m_nStreamOffset = 0;
     m_nStreamLength = 0;
+    m_nStreamHandle = 0;
+    m_nChannel = static_cast<uint64_t>(-1);
     m_nPlaybackPosition = 0;
+    m_nFadeDuration = 0;
+    m_nFadeStartTime = 0;
+    m_pListNode = 0;
+    m_pFile = 0;
     m_nVolume = CExoSound::CMAX_VOLUME;
-    m_fMaxDistance = 0.0f;
-    m_fVolume = -1.0f;
+    m_nStreamingVoiceId = pSound->m_nNextStreamingVoiceId++;
     m_b3D = 0;
-    m_vPosition.x = 0.0f;
-    m_vPosition.y = 0.0f;
-    m_vPosition.z = 0.0f;
+    m_fMinDistance = 0.0f;
+    m_fMaxDistance = 0.0f;
     m_bReverbEnabled = 1;
     m_bDirty = 1;
-    m_fMinDistance = 0.0f;
-
-    m_nGroupVolume = pSound->GetPriorityGroup(PRIORITY_GROUP_STREAMS_MUSIC)->m_nVolume;
-
-    m_vOcclusionPosition.x = 0.0f;
-    m_vOcclusionPosition.y = 0.0f;
-    m_vOcclusionPosition.z = 0.0f;
+    m_fVolume = -1.0f;
+    m_nPriorityGroup = PRIORITY_GROUP_STREAMS_MUSIC;
+    m_nGroupVolume = m_pSound->GetPriorityGroup(m_nPriorityGroup)->m_nVolume;
+    m_vOcclusionPosition = Vector();
     m_nOcclusionTime = 0;
     m_fOcclusionFactor = 0.0f;
 }
@@ -102,39 +95,38 @@ CExoStreamingSoundSourceInternal::CExoStreamingSoundSourceInternal(CExoSoundInte
                                                                    int nType)
     : m_nStreamHandle(0), m_vPosition(), m_vOcclusionPosition()
 {
-    m_nChannel = -1;
-    m_nStreamHandle = 0;
     m_nType = nType;
     m_bLooping = 0;
-    m_nPriorityGroup = PRIORITY_GROUP_STREAMS_MUSIC;
-    m_pListNode = 0;
     m_pSound = pSound;
     m_pAudioSystem = &pSound->m_audioSystem;
-    m_nFadeDuration = 0;
-    m_nStreamingVoiceId = pSound->m_nNextStreamingVoiceId++;
-    m_nFadeStartTime = 0;
-    m_pFile = 0;
     m_nStreamOffset = 0;
     m_nStreamLength = 0;
+    m_nChannel = -1;
+    m_nStreamHandle = 0;
     m_nPlaybackPosition = 0;
+    m_nFadeDuration = 0;
+    m_nFadeStartTime = 0;
+    m_pListNode = 0;
+    m_pFile = 0;
     m_nVolume = CExoSound::CMAX_VOLUME;
+    m_nStreamingVoiceId = pSound->m_nNextStreamingVoiceId++;
+    m_b3D = 0;
     m_fMinDistance = 0.0f;
     m_fMaxDistance = 0.0f;
-    m_fVolume = -1.0f;
-    m_b3D = 0;
-    m_vPosition.x = 0.0f;
-    m_vPosition.y = 0.0f;
-    m_vPosition.z = 0.0f;
     m_bReverbEnabled = 1;
     m_bDirty = 1;
-
-    CPriorityGroup* pGroup = pSound->GetPriorityGroup(PRIORITY_GROUP_STREAMS_MUSIC);
-    m_nGroupVolume = pGroup ? pGroup->m_nVolume : 127;
-
-    // Zeroed again on purpose, though the member initializer above already did it.
-    m_vOcclusionPosition.x = 0.0f;
-    m_vOcclusionPosition.y = 0.0f;
-    m_vOcclusionPosition.z = 0.0f;
+    m_fVolume = -1.0f;
+    m_nPriorityGroup = PRIORITY_GROUP_STREAMS_MUSIC;
+    CPriorityGroup* pGroup = m_pSound->GetPriorityGroup(m_nPriorityGroup);
+    if (pGroup != 0)
+    {
+        m_nGroupVolume = pGroup->m_nVolume;
+    }
+    else
+    {
+        m_nGroupVolume = 127;
+    }
+    m_vOcclusionPosition = Vector();
     m_nOcclusionTime = 0;
     m_fOcclusionFactor = 0.0f;
     m_bStreamingMusicForMovie = 0;
@@ -204,8 +196,8 @@ int CExoStreamingSoundSourceInternal::GetWithinRangeOfListener()
     if (!m_b3D)
         return 1;
 
-    Vector vDiff = m_pSound->m_vListenerPosition - m_vPosition;
-    return magnitude(vDiff) <= m_fMaxDistance;
+    float fDistance = magnitude(m_pSound->m_vListenerPosition - m_vPosition);
+    return fDistance <= m_fMaxDistance;
 }
 
 // Only a live 3D channel fades. The fade is recorded as a timestamp and a duration: the current
@@ -451,12 +443,8 @@ int CExoStreamingSoundSourceInternal::Play(const CResRef& resRef, unsigned short
             }
         }
 
-        if (m_bLooping != 0 && m_b3D != 0)
-        {
-            Vector vDiff = m_pSound->m_vListenerPosition - m_vPosition;
-            if (!(magnitude(vDiff) <= m_fMaxDistance))
-                goto AddToNonPlayingLooping;
-        }
+        if (m_bLooping != 0 && !GetWithinRangeOfListener())
+            goto AddToNonPlayingLooping;
 
         if (m_pSound->AddToStreamingList(this))
         {
@@ -500,64 +488,7 @@ int CExoStreamingSoundSourceInternal::Play(const CResRef& resRef, unsigned short
         for (i = 0; i < 16; i++)
             m_asOverridePaths[i] = "";
 
-        if (c == 0)
-        {
-            if (b == 0)
-            {
-                for (i = 0; (pszOverride = GetOverridePath(i, true)) != 0; i++)
-                {
-                    char szPath[PATH_BUFFER_SIZE];
-                    FormatName(szPath, sizeof(szPath), "%s\\streamsounds\\%s", pszOverride,
-                               m_sStreamPath.CStr());
-                    m_asOverridePaths[i] = szPath;
-                }
-                m_sStreamPath.Format(const_cast<char*>("HD0:STREAMSOUNDS\\%s"), m_sStreamPath.CStr());
-            }
-            else
-            {
-                int nLen = m_sStreamPath.GetLength();
-                if (nLen != 0)
-                {
-                    char szFirst[4];
-                    for (i = 0; i < 3; i++)
-                        szFirst[i] = m_sStreamPath[i];
-                    szFirst[3] = 0;
-
-                    int nNum = atoi(szFirst);
-                    if (_stricmp(szFirst, "gbl") == 0
-                        || _stricmp(szFirst, "avo") == 0
-                        || _stricmp(szFirst, "000") == 0
-                        || nNum > 0)
-                    {
-                        char szMid[32];
-                        uint64_t nMid = static_cast<uint64_t>(nLen) - 3;
-                        // Copies the run after the three-character prefix, at least three bytes.
-                        uint64_t j;
-                        for (j = 3; j < nMid; j++)
-                            szMid[j - 3] = m_sStreamPath[static_cast<int>(j)];
-                        szMid[j - 3] = 0;
-
-                        m_sStreamPath.Format(const_cast<char*>("HD0:STREAMVOICE\\%s\\%s\\%s"), szFirst, szMid,
-                                        m_sStreamPath.CStr());
-                        for (i = 0; (pszOverride = GetOverridePath(i, true)) != 0; i++)
-                        {
-                            char szPath[PATH_BUFFER_SIZE];
-                            FormatName(szPath, sizeof(szPath), "%s\\streamvoice\\%s\\%s\\%s",
-                                       pszOverride, szFirst, szMid, sResRefName.CStr());
-                            m_asOverridePaths[i] = szPath;
-                        }
-                    }
-                    else
-                    {
-                        m_sStreamPath.Format(const_cast<char*>("HD0:STREAMVOICE\\%s"), m_sStreamPath.CStr());
-                    }
-
-                    goto ResolvePaths;
-                }
-                m_sStreamPath = "HD0:STREAMVOICE\\";
-            }
-        }
-        else
+        if (c != 0)
         {
             m_sStreamPath.Format(const_cast<char*>("HD0:STREAMMUSIC\\%s"), m_sStreamPath.CStr());
             for (i = 0; (pszOverride = GetOverridePath(i, true)) != 0; i++)
@@ -568,8 +499,63 @@ int CExoStreamingSoundSourceInternal::Play(const CResRef& resRef, unsigned short
                 m_asOverridePaths[i] = szPath;
             }
         }
+        else if (b != 0)
+        {
+            int nLen = m_sStreamPath.GetLength();
+            if (nLen != 0)
+            {
+                char szFirst[4];
+                for (i = 0; i < 3; i++)
+                    szFirst[i] = m_sStreamPath[i];
+                szFirst[3] = 0;
 
-    ResolvePaths:
+                int nNum = atoi(szFirst);
+                if (_stricmp(szFirst, "gbl") == 0
+                    || _stricmp(szFirst, "avo") == 0
+                    || _stricmp(szFirst, "000") == 0
+                    || nNum > 0)
+                {
+                    char szMid[32];
+                    uint64_t nMid = static_cast<uint64_t>(nLen) - 3;
+                    // Copies the run after the three-character prefix, at least three bytes.
+                    uint64_t j;
+                    for (j = 3; j < nMid; j++)
+                        szMid[j - 3] = m_sStreamPath[static_cast<int>(j)];
+                    szMid[j - 3] = 0;
+
+                    m_sStreamPath.Format(const_cast<char*>("HD0:STREAMVOICE\\%s\\%s\\%s"), szFirst, szMid,
+                                    m_sStreamPath.CStr());
+                    for (i = 0; (pszOverride = GetOverridePath(i, true)) != 0; i++)
+                    {
+                        char szPath[PATH_BUFFER_SIZE];
+                        FormatName(szPath, sizeof(szPath), "%s\\streamvoice\\%s\\%s\\%s",
+                                   pszOverride, szFirst, szMid, sResRefName.CStr());
+                        m_asOverridePaths[i] = szPath;
+                    }
+                }
+                else
+                {
+                    m_sStreamPath.Format(const_cast<char*>("HD0:STREAMVOICE\\%s"), m_sStreamPath.CStr());
+                }
+
+            }
+            else
+            {
+                m_sStreamPath = "HD0:STREAMVOICE\\";
+            }
+        }
+        else
+        {
+            for (i = 0; (pszOverride = GetOverridePath(i, true)) != 0; i++)
+            {
+                char szPath[PATH_BUFFER_SIZE];
+                FormatName(szPath, sizeof(szPath), "%s\\streamsounds\\%s", pszOverride,
+                           m_sStreamPath.CStr());
+                m_asOverridePaths[i] = szPath;
+            }
+            m_sStreamPath.Format(const_cast<char*>("HD0:STREAMSOUNDS\\%s"), m_sStreamPath.CStr());
+        }
+
         m_sStreamPath = g_pExoBase->m_pAliasList->ResolveFileName(m_sStreamPath, a);
         for (i = 0; i < 16; i++)
         {
@@ -742,13 +728,12 @@ void CExoStreamingSoundSourceInternal::Update3DStream()
         return;
     }
 
-    float fVolume;
+    float fVolume = m_fVolume;
     float fPanScale = 0.5f;
     Vector vOrientation;
     Vector vDirection;
-    vOrientation = m_pSound->m_vListenerOrientation;
     Vector vListenerPosition = m_pSound->m_vListenerPosition;
-    fVolume = m_fVolume;
+    vOrientation = m_pSound->GetListenerOrientation();
     float fDistance = magnitude(m_vPosition - vListenerPosition);
 
     if (fDistance > m_fMinDistance)
@@ -760,36 +745,17 @@ void CExoStreamingSoundSourceInternal::Update3DStream()
 
     float fDot = vOrientation.x * vDirection.x + vOrientation.y * vDirection.y;
 
-    if (vOrientation.y > 0.0f) {
-        if (vDirection.y > 0.0f) {
-            if (vOrientation.x < vDirection.x)
-                fPanScale = 1.0f - __builtin_fabsf(fDot) * 0.5f;
-            else
-                fPanScale = __builtin_fabsf(fDot) * 0.5f;
-        } else {
-            if (vOrientation.x > -vDirection.x)
-                fPanScale = 1.0f - __builtin_fabsf(fDot) * 0.5f;
-            else
-                fPanScale = __builtin_fabsf(fDot) * 0.5f;
-        }
-    } else {
-        if (vDirection.y < 0.0f) {
-            if (vOrientation.x > vDirection.x)
-                fPanScale = 1.0f - __builtin_fabsf(fDot) * 0.5f;
-            else
-                fPanScale = __builtin_fabsf(fDot) * 0.5f;
-        } else {
-            if (vOrientation.x < -vDirection.x)
-                fPanScale = 1.0f - __builtin_fabsf(fDot) * 0.5f;
-            else
-                fPanScale = __builtin_fabsf(fDot) * 0.5f;
-        }
-    }
+    if (vOrientation.y > 0.0f ?
+            (vDirection.y > 0.0f ? !(vOrientation.x < vDirection.x) : !(vOrientation.x > -vDirection.x)) :
+            (vDirection.y < 0.0f ? !(vOrientation.x > vDirection.x) : !(vOrientation.x < -vDirection.x)))
+        fPanScale = __builtin_fabsf(fDot) * 0.5f;
+    else
+        fPanScale = 1.0f - __builtin_fabsf(fDot) * 0.5f;
 
     fPanScale = std::min(0.95f, std::max(0.05f, fPanScale));
 
     if (fDot < 0.0f)
-        fVolume = fVolume * (fDot * 0.125f + 1.0f);
+        fVolume = (fDot * 0.125f + 1.0f) * fVolume;
 
     fVolume = powf(fVolume * (1.0f - m_fOcclusionFactor), 0.6f);
     fVolume = std::min(1.0f, std::max(0.0f, fVolume));
@@ -823,8 +789,8 @@ void CExoStreamingSoundSourceInternal::Update3DStream()
     float fVolume = m_fVolume;
     Vector vOrientation;
     Vector vDirection;
-    vOrientation = m_pSound->m_vListenerOrientation;
     Vector vListenerPosition = m_pSound->m_vListenerPosition;
+    vOrientation = m_pSound->GetListenerOrientation();
     float fDistance = magnitude(m_vPosition - vListenerPosition);
 
     if (fDistance > m_fMinDistance && !(m_fMinDistance == m_fMaxDistance)) {
@@ -842,31 +808,12 @@ void CExoStreamingSoundSourceInternal::Update3DStream()
     float fDot = vOrientation.x * vDirection.x + vOrientation.y * vDirection.y;
 
     float fPanScale;
-    if (vOrientation.y > 0.0f) {
-        if (vDirection.y > 0.0f) {
-            if (vOrientation.x < vDirection.x)
-                fPanScale = 1.0f - __builtin_fabsf(fDot) * 0.5f;
-            else
-                fPanScale = __builtin_fabsf(fDot) * 0.5f;
-        } else {
-            if (vOrientation.x > -vDirection.x)
-                fPanScale = 1.0f - __builtin_fabsf(fDot) * 0.5f;
-            else
-                fPanScale = __builtin_fabsf(fDot) * 0.5f;
-        }
-    } else {
-        if (vDirection.y < 0.0f) {
-            if (vOrientation.x > vDirection.x)
-                fPanScale = 1.0f - __builtin_fabsf(fDot) * 0.5f;
-            else
-                fPanScale = __builtin_fabsf(fDot) * 0.5f;
-        } else {
-            if (vOrientation.x < -vDirection.x)
-                fPanScale = 1.0f - __builtin_fabsf(fDot) * 0.5f;
-            else
-                fPanScale = __builtin_fabsf(fDot) * 0.5f;
-        }
-    }
+    if (vOrientation.y > 0.0f ?
+            (vDirection.y > 0.0f ? !(vOrientation.x < vDirection.x) : !(vOrientation.x > -vDirection.x)) :
+            (vDirection.y < 0.0f ? !(vOrientation.x > vDirection.x) : !(vOrientation.x < -vDirection.x)))
+        fPanScale = __builtin_fabsf(fDot) * 0.5f;
+    else
+        fPanScale = 1.0f - __builtin_fabsf(fDot) * 0.5f;
 
     fPanScale = fPanScale <= 0.05f ? 0.05f : fPanScale;
     float fPan = fPanScale > 0.95f ? 0.9f : fPanScale * 2.0f - 1.0f;
@@ -1062,7 +1009,180 @@ void CExoStreamingSoundSourceInternal::InitializeSource()
             return;
     }
 
-    if (g_bModifiedSound == 0)
+    if (g_bModifiedSound != 0)
+    {
+        if (m_pSound->m_bInitialized == 0)
+            return;
+
+        if (m_pFile)
+        {
+            m_pAudioSystem->CloseStream(m_nStreamHandle);
+            fclose(m_pFile);
+            m_nStreamHandle = 0;
+            m_pFile = 0;
+            m_nStreamOffset = 0;
+            m_nStreamLength = 0;
+        }
+        m_pFile = 0;
+
+        if (m_nResType == RESTYPE_MP3)
+        {
+            CExoString sBase = m_sStreamPath.Left(m_sStreamPath.GetLength() - 3) + CExoString("wav");
+
+            CExoString asNames[16];
+            for (int i = 0; i < 16; i++)
+            {
+                if (m_asOverridePaths[i][0] == '\0')
+                    break;
+                asNames[i] = m_asOverridePaths[i].Left(m_asOverridePaths[i].GetLength() - 3) + CExoString("wav");
+            }
+
+            // Normalised but never read, since the conversion below takes sBase. Kept because the
+            // string's allocation and release are side effects.
+            std::string sWav(sBase.CStr());
+            std::replace(sWav.begin(), sWav.end(), '\\', '/');
+
+            int nSkip;
+            char szPath[1024];   // the DOS2MacPath destination
+            DOS2MacPath(sBase.CStr(), szPath);
+
+            for (int i = 0; i < 16; i++)
+            {
+                m_pFile = fopen(asNames[i].CStr(), "rb");
+                if (m_pFile)
+                    break;
+            }
+            if (!m_pFile) m_pFile = fopen(szPath, "rb");
+
+            // 1 when the candidate list fails and 1 again for the chunked stream; 0 once a candidate
+            // opened cleanly.
+            nSkip = 1;
+            if (m_pFile)
+            {
+                char szMagic[4];
+                fread(szMagic, 1, 4, m_pFile);
+                if (memcmp(szMagic, "RIFF", 4) == 0)
+                {
+                    unsigned int nChunk;
+                    fread(&nChunk, 4, 1, m_pFile);
+                    int nStart = nChunk + 8;
+                    fseek(m_pFile, 0, 2 /*SEEK_END*/);
+                    int nFileSize = static_cast<int>(ftell(m_pFile));
+                    if (nStart != nFileSize)
+                    {
+                        fseek(m_pFile, nStart, 0 /*SEEK_SET*/);
+                        m_nStreamOffset = nStart;
+                        m_nStreamLength = nFileSize - nStart;
+                        goto DoCreate;
+                    }
+                    m_pAudioSystem->CloseStream(m_nStreamHandle);
+                    fclose(m_pFile);
+                    m_pFile = 0;
+                    m_nStreamHandle = 0;
+                    m_pFile = 0;
+                    m_nStreamOffset = 0;
+                    m_nStreamLength = 0;
+                }
+                else
+                {
+                    m_pAudioSystem->CloseStream(m_nStreamHandle);
+                    fclose(m_pFile);
+                    m_pFile = 0;
+                    m_nStreamHandle = 0;
+                    m_pFile = 0;
+                    m_nStreamOffset = 0;
+                    m_nStreamLength = 0;
+                }
+            }
+
+            {
+                std::string sWavPath(sBase.CStr());
+                std::replace(sWavPath.begin(), sWavPath.end(), '\\', '/');
+                m_pFile = fopen(sWavPath.c_str(), "rb");
+                if (m_pFile == 0)
+                {
+                    for (int i = 0; i < 16; i++)
+                    {
+                        if (m_asOverridePaths[i][0] == '\0')
+                            break;
+                        m_pFile = fopen(m_asOverridePaths[i].CStr(), "rb");
+                        if (m_pFile)
+                            break;
+                    }
+                }
+                if (m_pFile)
+                {
+                    fseek(m_pFile, 0, 2 /*SEEK_END*/);
+                    m_nStreamLength = static_cast<int>(ftell(m_pFile));
+                    fseek(m_pFile, 0, 0 /*SEEK_SET*/);
+                    nSkip = 0;
+                }
+            }
+
+            if (nSkip == 0)
+            {
+DoCreate:
+                m_nStreamHandle = m_pAudioSystem->CreateStream(m_sStreamPath.CStr(), m_pFile, m_nStreamOffset,
+                                                        m_nStreamLength, nSkip, m_b3D, m_bLooping);
+                m_nChannel = m_pAudioSystem->PlayStream(m_nStreamHandle, 1);
+            }
+            return;
+        }
+
+        std::string sPath(m_sStreamPath.CStr());
+        std::replace(sPath.begin(), sPath.end(), '\\', '/');
+
+#if defined(K2_UI_XBOX) || defined(K2_FIX_ENGINE_BUGS)
+        // The console builds (and every UI here) open the override candidates before the resref's own
+        // path, as the type-8 arm above does, so a mod's copy of a streamed sound is the one played.
+        for (int i = 0; i < 16 && m_pFile == 0; i++)
+        {
+            if (m_asOverridePaths[i][0] == '\0')
+                break;
+            m_pFile = fopen(m_asOverridePaths[i].CStr(), "rb");
+        }
+        if (m_pFile == 0)
+#endif
+        m_pFile = fopen(sPath.c_str(), "rb");
+        if (m_pFile == 0)
+            return;
+
+        char szMagic[4];
+        int nOffset = 0;
+        int nSize;
+        fread(szMagic, 1, 4, m_pFile);
+        if (memcmp(szMagic, "RIFF", 4) != 0)
+        {
+            nOffset = WAV_CUSTOM_HEADER_SIZE;
+            fseek(m_pFile, nOffset, 0 /*SEEK_SET*/);
+            fread(szMagic, 1, 4, m_pFile);
+            if (memcmp(szMagic, "RIFF", 4) != 0)
+            {
+                m_pAudioSystem->CloseStream(m_nStreamHandle);
+                fclose(m_pFile);
+                m_pFile = 0;
+                m_nStreamHandle = 0;
+                m_pFile = 0;
+                m_nStreamOffset = 0;
+                m_nStreamLength = 0;
+                return;
+            }
+            fseek(m_pFile, 0, 2 /*SEEK_END*/);
+            nSize = static_cast<int>(ftell(m_pFile)) - nOffset;
+            m_nStreamOffset = nOffset;
+        }
+        else
+        {
+            fseek(m_pFile, 0, 2 /*SEEK_END*/);
+            nSize = static_cast<int>(ftell(m_pFile));
+        }
+        m_nStreamLength = nSize;
+        fseek(m_pFile, nOffset, 0 /*SEEK_SET*/);
+        m_nStreamHandle = m_pAudioSystem->CreateStream(m_sStreamPath.CStr(), m_pFile, m_nStreamOffset,
+                                                m_nStreamLength, 0, m_b3D, m_bLooping);
+        m_nChannel = m_pAudioSystem->PlayStream(m_nStreamHandle, 1);
+    }
+    else
     {
         if (m_pSound->m_bInitialized == 0)
             return;
@@ -1078,171 +1198,6 @@ void CExoStreamingSoundSourceInternal::InitializeSource()
         m_nStreamHandle = m_pAudioSystem->CreateStream(m_sStreamPath.CStr(), m_pFile, m_nStreamOffset,
                                                 m_nStreamLength, 0, m_b3D, m_bLooping);
         m_nChannel = m_pAudioSystem->PlayStream(m_nStreamHandle, 1);
-        return;
     }
-
-    if (m_pSound->m_bInitialized == 0)
-        return;
-
-    if (m_pFile)
-    {
-        m_pAudioSystem->CloseStream(m_nStreamHandle);
-        fclose(m_pFile);
-        m_nStreamHandle = 0;
-        m_pFile = 0;
-        m_nStreamOffset = 0;
-        m_nStreamLength = 0;
-    }
-    m_pFile = 0;
-
-    if (m_nResType == RESTYPE_MP3)
-    {
-        CExoString sBase = m_sStreamPath.Left(m_sStreamPath.GetLength() - 3) + CExoString("wav");
-
-        CExoString asNames[16];
-        for (int i = 0; i < 16; i++)
-        {
-            if (m_asOverridePaths[i][0] == '\0')
-                break;
-            asNames[i] = m_asOverridePaths[i].Left(m_asOverridePaths[i].GetLength() - 3) + CExoString("wav");
-        }
-
-        // Normalised but never read, since the conversion below takes sBase. Kept because the
-        // string's allocation and release are side effects.
-        std::string sWav(sBase.CStr());
-        std::replace(sWav.begin(), sWav.end(), '\\', '/');
-
-        int nSkip;
-        char szPath[1024];   // the DOS2MacPath destination
-        DOS2MacPath(sBase.CStr(), szPath);
-
-        for (int i = 0; i < 16; i++)
-        {
-            m_pFile = fopen(asNames[i].CStr(), "rb");
-            if (m_pFile)
-                break;
-        }
-        if (!m_pFile) m_pFile = fopen(szPath, "rb");
-
-        // 1 when the candidate list fails and 1 again for the chunked stream; 0 once a candidate
-        // opened cleanly.
-        nSkip = 1;
-        if (m_pFile)
-        {
-            char szMagic[4];
-            fread(szMagic, 1, 4, m_pFile);
-            if (memcmp(szMagic, "RIFF", 4) == 0)
-            {
-                unsigned int nChunk;
-                fread(&nChunk, 4, 1, m_pFile);
-                int nStart = nChunk + 8;
-                fseek(m_pFile, 0, 2 /*SEEK_END*/);
-                int nFileSize = static_cast<int>(ftell(m_pFile));
-                if (nStart != nFileSize)
-                {
-                    fseek(m_pFile, nStart, 0 /*SEEK_SET*/);
-                    m_nStreamOffset = nStart;
-                    m_nStreamLength = nFileSize - nStart;
-                    goto DoCreate;
-                }
-                m_pAudioSystem->CloseStream(m_nStreamHandle);
-            }
-            else
-            {
-                m_pAudioSystem->CloseStream(m_nStreamHandle);
-            }
-            fclose(m_pFile);
-            m_nStreamHandle = 0;
-            m_nStreamOffset = 0;
-            m_pFile = 0;
-            m_nStreamLength = 0;
-        }
-
-        {
-            std::string sWavPath(sBase.CStr());
-            std::replace(sWavPath.begin(), sWavPath.end(), '\\', '/');
-            m_pFile = fopen(sWavPath.c_str(), "rb");
-            if (m_pFile == 0)
-            {
-                for (int i = 0; i < 16; i++)
-                {
-                    if (m_asOverridePaths[i][0] == '\0')
-                        break;
-                    m_pFile = fopen(m_asOverridePaths[i].CStr(), "rb");
-                    if (m_pFile)
-                        break;
-                }
-            }
-            if (m_pFile)
-            {
-                fseek(m_pFile, 0, 2 /*SEEK_END*/);
-                m_nStreamLength = static_cast<int>(ftell(m_pFile));
-                fseek(m_pFile, 0, 0 /*SEEK_SET*/);
-                nSkip = 0;
-            }
-        }
-
-        if (nSkip == 0)
-        {
-DoCreate:
-            m_nStreamHandle = m_pAudioSystem->CreateStream(m_sStreamPath.CStr(), m_pFile, m_nStreamOffset,
-                                                    m_nStreamLength, nSkip, m_b3D, m_bLooping);
-            m_nChannel = m_pAudioSystem->PlayStream(m_nStreamHandle, 1);
-        }
-        return;
-    }
-
-    std::string sPath(m_sStreamPath.CStr());
-    std::replace(sPath.begin(), sPath.end(), '\\', '/');
-
-#if defined(K2_UI_XBOX) || defined(K2_FIX_ENGINE_BUGS)
-    // The console builds (and every UI here) open the override candidates before the resref's own
-    // path, as the type-8 arm above does, so a mod's copy of a streamed sound is the one played.
-    for (int i = 0; i < 16 && m_pFile == 0; i++)
-    {
-        if (m_asOverridePaths[i][0] == '\0')
-            break;
-        m_pFile = fopen(m_asOverridePaths[i].CStr(), "rb");
-    }
-    if (m_pFile == 0)
-#endif
-    m_pFile = fopen(sPath.c_str(), "rb");
-    if (m_pFile == 0)
-        return;
-
-    char szMagic[4];
-    int nOffset = 0;
-    int nSize;
-    fread(szMagic, 1, 4, m_pFile);
-    if (memcmp(szMagic, "RIFF", 4) != 0)
-    {
-        nOffset = WAV_CUSTOM_HEADER_SIZE;
-        fseek(m_pFile, nOffset, 0 /*SEEK_SET*/);
-        fread(szMagic, 1, 4, m_pFile);
-        if (memcmp(szMagic, "RIFF", 4) != 0)
-        {
-            m_pAudioSystem->CloseStream(m_nStreamHandle);
-            fclose(m_pFile);
-            m_pFile = 0;
-            m_nStreamHandle = 0;
-            m_pFile = 0;
-            m_nStreamOffset = 0;
-            m_nStreamLength = 0;
-            return;
-        }
-        fseek(m_pFile, 0, 2 /*SEEK_END*/);
-        nSize = static_cast<int>(ftell(m_pFile)) - nOffset;
-        m_nStreamOffset = nOffset;
-    }
-    else
-    {
-        fseek(m_pFile, 0, 2 /*SEEK_END*/);
-        nSize = static_cast<int>(ftell(m_pFile));
-    }
-    m_nStreamLength = nSize;
-    fseek(m_pFile, nOffset, 0 /*SEEK_SET*/);
-    m_nStreamHandle = m_pAudioSystem->CreateStream(m_sStreamPath.CStr(), m_pFile, m_nStreamOffset,
-                                            m_nStreamLength, 0, m_b3D, m_bLooping);
-    m_nChannel = m_pAudioSystem->PlayStream(m_nStreamHandle, 1);
 }
 #endif

@@ -1,6 +1,7 @@
 // The ASL2 Mac file API, with the Win32 file wrappers (CreateFile, MapViewOfFile, the attribute
 // cores) and the small HANDLE_Mac bridge classes. Nothing calls any of them in this build.
 //
+#include <string.h>
 #include "k2stdint.h"
 #include "MacFiles.h"
 
@@ -68,7 +69,7 @@ FileHANDLE::FileHANDLE(int nFD, const uint64_t* pFile, unsigned int nAccess, uns
     m_nFD = nFD;
     m_pFile = 0;
     if (pFile != 0)
-        m_pFile = reinterpret_cast<FILE*>(pFile[0]);
+        memcpy(&m_pFile, pFile, sizeof(m_pFile));
     m_nAccess = nAccess;
     m_nFlags = nFlags;
     m_nFileCursor = 0;
@@ -138,15 +139,15 @@ HANDLE_Mac* CreateFile_core(const char* pszFileName, unsigned int dwDesiredAcces
     case static_cast<int>(GENERIC_READ):
     case FILE_READ_DATA:
     case FILE_READ_ATTRIBUTES:
-        sMode.append("r", 1);
-        break;
-    case static_cast<int>(GENERIC_READ | GENERIC_WRITE):
-        sMode.append("w+", 2);
+        sMode += "r";
         break;
     case FILE_WRITE_DATA:
     case FILE_WRITE_ATTRIBUTES:
     case GENERIC_WRITE:
-        sMode.append("w", 1);
+        sMode += "w";
+        break;
+    case static_cast<int>(GENERIC_READ | GENERIC_WRITE):
+        sMode += "w+";
         break;
     default:
         return pHandle;
@@ -156,8 +157,9 @@ HANDLE_Mac* CreateFile_core(const char* pszFileName, unsigned int dwDesiredAcces
         pHandle = reinterpret_cast<HANDLE_Mac*>(-1);
         return pHandle;
     }
+    uint64_t nStream = reinterpret_cast<uint64_t>(pStream);
     int nFD = fileno(pStream);
-    pHandle = new FileHANDLE(nFD, reinterpret_cast<const uint64_t*>(&pStream), dwDesiredAccess, dwFlagsAndAttributes);
+    pHandle = new FileHANDLE(nFD, &nStream, dwDesiredAccess, dwFlagsAndAttributes);
     return pHandle;
 }
 
@@ -221,7 +223,7 @@ void* MapViewOfFile(void* pMappingVoid, unsigned int dwDesiredAccess, unsigned i
 }
 
 // Save and restore around a seek to the end; both failure sinks share one exit.
-int64_t GetFileSize_Linux(FileHANDLE* pFile)
+int64_ll_t GetFileSize_Linux(FileHANDLE* pFile)
 {
     FILE* pStream = pFile->m_pFile;
     int64_t nSize;
@@ -243,9 +245,9 @@ int FileSize(FILE* pFile)
     if (nPos == -1 || fseek(pFile, 0, 2) != 0)
         return -1;
     int nSize = ftell(pFile);
-    if (nSize == -1)
+    if (nSize == -1 || fseek(pFile, nPos, 0) != 0)
         return -1;
-    return fseek(pFile, nPos, 0) == 0 ? nSize : -1;
+    return nSize;
 }
 
 // Reports a directory, or a normal file, and a failure when the path cannot be stat'ed.
@@ -262,8 +264,8 @@ unsigned int GetFileAttributes_core(const FSRef* pFSRef)
 }
 
 // Fills a WIN32_FILE_ATTRIBUTE_DATA. All four failure exits share one epilogue. The attribute word
-// is a ternary on the owner-write bit with the mode's type test in each arm, and the creation time comes from
-// the change time rather than the modification time.
+// starts as normal or as a read-only directory, and the owner-write bit then drops the read-only
+// attribute. The creation time comes from the change time rather than the modification time.
 int GetFileAttributesEx_core(const FSRef* pFSRef, _GET_FILEEX_INFO_LEVELS eInfoLevel, void* pInfo)
 {
     if (eInfoLevel != 0) {
@@ -281,11 +283,10 @@ int GetFileAttributesEx_core(const FSRef* pFSRef, _GET_FILEEX_INFO_LEVELS eInfoL
     }
     WIN32_FILE_ATTRIBUTE_DATA data;
     // S_IFDIR shifted right ten bits lands on FILE_ATTRIBUTE_DIRECTORY.
-    // EFFECTIVE: the image's select order differs (armv7 11 / arm64 3 lines, scheduling only).
     unsigned int nDirectory = (st.st_mode >> 10) & FILE_ATTRIBUTE_DIRECTORY;
-    data.dwFileAttributes = (st.st_mode & S_IWUSR) == 0
-                          ? ((st.st_mode & (S_IFREG | S_IRWXU)) != 0 ? FILE_ATTRIBUTE_NORMAL : nDirectory | FILE_ATTRIBUTE_READONLY)
-                          : ((st.st_mode & (S_IFREG | S_IRWXU)) != 0 ? FILE_ATTRIBUTE_NORMAL : nDirectory);
+    data.dwFileAttributes = (st.st_mode & (S_IFREG | S_IRWXU)) ? FILE_ATTRIBUTE_NORMAL : nDirectory | FILE_ATTRIBUTE_READONLY;
+    if (data.dwFileAttributes != FILE_ATTRIBUTE_NORMAL && (st.st_mode & S_IWUSR))
+        data.dwFileAttributes = nDirectory;
     MacSecondsToFileTime(st.st_ctime, &data.ftCreationTime);
     MacSecondsToFileTime(st.st_atime, &data.ftLastAccessTime);
     MacSecondsToFileTime(st.st_mtime, &data.ftLastWriteTime);
@@ -315,52 +316,13 @@ int PathIsDirectoryEmpty_core(const FSRef* pFSRef, bool bPathIsRooted)
     return 0;
 }
 
-// XInput's DirectSound device-id probe.
-
-// The null device id is 24 bytes wide here, not the 16 of a Win32 id, because every use copies that
-// much, so modelling it at 16 would truncate. The extra 8 bytes are zeros like the rest of the
-// object.
+// The Win32 device id. Its first field is the `unsigned long` of the original, so it is 24 bytes wide
+// on arm64 and 16 on armv7.
 struct _GUID {
-    unsigned int Data1;
+    uint64_t Data1;
     unsigned short Data2;
     unsigned short Data3;
     unsigned char Data4[8];
-    unsigned int m_anReserved1[2];
 };
 
 _GUID GUID_NULL;
-
-// The two file-scope statics the probe below reaches, the mutex and the four-entry slot table. The
-// hidden visibility is required, since with default visibility both would be reached through the
-// GOT instead of directly.
-namespace ASL {
-    namespace XInput {
-        struct ControllerSlot {
-            void* m_pDevice;
-            unsigned char m_abReserved1[0x10];
-        };
-        __attribute__((visibility("hidden"))) std::mutex m_Lock;
-        __attribute__((visibility("hidden"))) ControllerSlot m_aSlots[4];
-    }
-}
-
-// Probes the slot under the lock. With no device in the slot it reports ERROR_DEVICE_NOT_CONNECTED
-// and writes nothing; otherwise it stamps both out-GUIDs with `GUID_NULL`, each behind its own null
-// test, and reports 0. The zero assignment between the two writes is load-bearing.
-unsigned int XInputGetDSoundAudioDeviceGuids(unsigned int uIndex, _GUID* pRenderGuid,
-                                             _GUID* pCaptureGuid)
-{
-    ASL::XInput::m_Lock.lock();
-    unsigned int nResult;
-    if (ASL::XInput::m_aSlots[uIndex].m_pDevice == 0) {
-        nResult = ERROR_DEVICE_NOT_CONNECTED;
-    } else {
-        if (pRenderGuid != 0)
-            *pRenderGuid = GUID_NULL;
-        nResult = 0;
-        if (pCaptureGuid != 0)
-            *pCaptureGuid = GUID_NULL;
-    }
-    ASL::XInput::m_Lock.unlock();
-    return nResult;
-}

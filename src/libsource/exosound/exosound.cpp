@@ -97,11 +97,10 @@ float CExoSound::Get2D3DBias()
     return 0.5f;
 }
 
-int CExoSound::Test2D3DBias()
+void CExoSound::Test2D3DBias()
 {
     if (m_pInternal)
-        return m_pInternal->Test2D3DBias();
-    return 0;
+        m_pInternal->Test2D3DBias();
 }
 
 float CExoSound::GetMusicVolume()
@@ -659,9 +658,9 @@ void CExoSoundSource::SetVolume(unsigned char nVolume)
 
 void CExoSoundSource::SetPitchVariance(float fVariance)
 {
+    fVariance = fVariance >= 1.0f ? 1.0f : fVariance;
+    if (fVariance < 0.0f) fVariance = 0.0f;
     if (m_pInternal) {
-        fVariance = fVariance >= 1.0f ? 1.0f : fVariance;
-        if (fVariance < 0.0f) fVariance = 0.0f;
         m_pInternal->SetPitchVariance(fVariance);
     }
 }

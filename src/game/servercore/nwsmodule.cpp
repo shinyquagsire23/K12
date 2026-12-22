@@ -120,24 +120,24 @@ CSWSModule::CSWSModule(const CExoString& sName, int bRequest, int nUnused)
     m_lastUpdateTod = 0;
     sTag = CExoString("CURRENTGAME:") + sName;
     m_sModuleResourceName = sTag;
-    m_oidEquippedItem = OBJECT_INVALID;
     m_bModuleUpdateTurn = 1;
     m_nUserDefinedEventNumber = 0;
-    m_nRestEventType = 0;
-    m_oidRestingPlayer = OBJECT_INVALID;
-    m_oidLevelUpPlayer = OBJECT_INVALID;
-    m_oidActivatedItem = OBJECT_INVALID;
-    m_oidItemActivator = OBJECT_INVALID;
-    m_oidItemActivateTarget = OBJECT_INVALID;
-    m_oidItemActivateTargetObject = OBJECT_INVALID;
-    m_oidReserved1 = OBJECT_INVALID;
     m_oidEnteringClient = CGameObjectArray::INVALIDOBJID;
     m_oidLeavingClient = CGameObjectArray::INVALIDOBJID;
     m_oidAcquiredItem = CGameObjectArray::INVALIDOBJID;
     m_oidItemAcquirer = CGameObjectArray::INVALIDOBJID;
+    m_oidDeadPlayer = CGameObjectArray::INVALIDOBJID;
     m_oidUnAcquiredItem = CGameObjectArray::INVALIDOBJID;
     m_oidItemUnAcquirer = CGameObjectArray::INVALIDOBJID;
-    m_oidDeadPlayer = CGameObjectArray::INVALIDOBJID;
+    m_oidRestingPlayer = OBJECT_INVALID;
+    m_nRestEventType = 0;
+    m_oidActivatedItem = OBJECT_INVALID;
+    m_oidItemActivator = OBJECT_INVALID;
+    m_oidItemActivateTarget = OBJECT_INVALID;
+    m_oidItemActivateTargetObject = OBJECT_INVALID;
+    m_oidLevelUpPlayer = OBJECT_INVALID;
+    m_oidReserved1 = OBJECT_INVALID;
+    m_oidEquippedItem = OBJECT_INVALID;
     m_oidDyingPlayer = CGameObjectArray::INVALIDOBJID;
     m_oidSpawningPlayer = CGameObjectArray::INVALIDOBJID;
     m_nReserved1 = 0;
@@ -145,14 +145,14 @@ CSWSModule::CSWSModule(const CExoString& sName, int bRequest, int nUnused)
     m_sNWMResName = "";
     m_bIsSaveGame = 0;
     AddModuleResources(m_sModuleResourceName);
-    m_nStartHour = 0;
-    m_nStartDay = 1;
-    m_nXPScale = 10;
-    m_nStartMonth = 1;
-    m_nDuskHour = 0;
-    m_nDawnHour = 0;
     m_nCheatValue = 2;
     m_nMinutesPerHour = 5;
+    m_nDawnHour = 0;
+    m_nDuskHour = 0;
+    m_nStartMonth = 1;
+    m_nStartDay = 1;
+    m_nStartHour = 0;
+    m_nXPScale = 10;
     m_nLastCalendarYear = CWorldTimer::DEFAULT_YEAR;
     m_nLastCalendarMonth = 1;
     m_nLastCalendarDay = 1;
@@ -310,20 +310,16 @@ int CSWSModule::ComputeInterAreaPath(CPathfindInformation* pPathInfo)
     pPathInfo->m_paInterAreaIds = new unsigned long long[10];
     pPathInfo->m_paInterAreaTransitionIds = new unsigned long long[9];
     pPathInfo->m_bInterAreaPathFound = 0;
-    bool bOk = true;
-    int i = 1;
-    while (bOk) {
+    for (int i = 1; i < 10; i++) {
+        if (pPathInfo->m_bInterAreaPathFound != 0)
+            break;
         unsigned long long* pIds = pPathInfo->m_paInterAreaIds;
         pIds[0] = pPathInfo->m_oidStartArea;
         ClearAreaVisitedFlags();
         if (InterAreaDFS(0, i, pPathInfo) == 1)
             pPathInfo->m_bInterAreaPathFound = 1;
-        i++;
-        bOk = pPathInfo->m_bInterAreaPathFound == 0;
-        if (i == 10)
-            break;
     }
-    if (bOk)
+    if (pPathInfo->m_bInterAreaPathFound == 0)
         return 0;
     SetIntraAreaGoal(pPathInfo);
     return 1;
@@ -336,8 +332,9 @@ void CSWSModule::SetIntraAreaGoal(CPathfindInformation* pPathInfo)
     if (pPathInfo->m_nInterAreaCount < 2)
         return;
 
+    pPathInfo->m_savedGoal.m_vPoint = Vector(pPathInfo->m_goal.m_vPoint.x, pPathInfo->m_goal.m_vPoint.y, pPathInfo->m_goal.m_vPoint.z);
     pPathInfo->m_oidSavedGoalArea = pPathInfo->m_oidGoalArea;
-    pPathInfo->m_savedGoal = pPathInfo->m_goal;
+    pPathInfo->m_savedGoal.m_fRange = pPathInfo->m_goal.m_fRange;
 
     CGameObject* pGameObject;
     if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(
@@ -485,13 +482,17 @@ unsigned int CSWSModule::PlotInterAreaPath(CPathfindInformation* pPathInfo, unsi
             pPathInfo->m_paInterAreaTransitionIds = 0;
         }
     }
-    else if (pPathInfo->m_paInterAreaIds != 0)
+    else
     {
-        pPathInfo->FlipTempEndPoints();
-    }
-    else if (ComputeInterAreaPath(pPathInfo) == 0)
-    {
-        return CSWSObject::ACTION_FAILED;
+        if (pPathInfo->m_paInterAreaIds == 0)
+        {
+            if (ComputeInterAreaPath(pPathInfo) == 0)
+                return CSWSObject::ACTION_FAILED;
+        }
+        else
+        {
+            pPathInfo->FlipTempEndPoints();
+        }
     }
 
     nResult = PlotPathInArea(pPathInfo, nResult);
@@ -519,15 +520,16 @@ unsigned int CSWSModule::PlotInterAreaPath(CPathfindInformation* pPathInfo, unsi
         pPathInfo->ResetInterAreaPathSearchData();
         pPathInfo->FlipTempEndPoints();
         if (ComputeInterAreaPath(pPathInfo) == 0)
-            return nResult;
+            return CSWSObject::ACTION_FAILED;
         nResult = CSWSObject::ACTION_IN_PROGRESS;
-    }
-    else if (pPathInfo->m_nInterAreaCount < 2)
-    {
+        pPathInfo->FlipTempEndPoints();
         return nResult;
     }
-
-    pPathInfo->FlipTempEndPoints();
+    else
+    {
+        if (pPathInfo->m_nInterAreaCount > 1)
+            pPathInfo->FlipTempEndPoints();
+    }
     return nResult;
 }
 
@@ -591,111 +593,104 @@ int CSWSModule::PlotPath(CPathfindInformation* pPathInfo, unsigned int nPathId)
 // arg-different probe.
 unsigned int CSWSModule::PlotPathInArea(CPathfindInformation* pPathInfo, unsigned int nTimeOut)
 {
-    float fRadius = pPathInfo->m_fHeight;
-    float fHitFraction = pPathInfo->m_fPersonalSpace;
     float fFromX = pPathInfo->m_vStartPoint.x;
     float fFromY = pPathInfo->m_vStartPoint.y;
     float fToX = pPathInfo->m_goal.m_vPoint.x;
     float fToY = pPathInfo->m_goal.m_vPoint.y;
-
+    float fHitFraction = pPathInfo->m_fPersonalSpace;
+    float fRadius = pPathInfo->m_fHeight;
     CSWSArea* pArea = GetArea();
-    if (pArea == 0)
-    {
-        m_pCachedArea = 0;
-        m_cachedAreaId = OBJECT_INVALID;
-        return CSWSObject::ACTION_FAILED;
-    }
-
-    m_cachedAreaId = m_oidArea;
-
-    if (pArea->m_objectId != pPathInfo->m_oidStartArea)
-        return CSWSObject::ACTION_FAILED;
-
-    ++pPathInfo->m_nPlotInAreaPasses;
-    pArea->m_pActivePathfindInfo = pPathInfo;
-
-    if (pPathInfo->m_goal.m_fRange > 0.001f && pPathInfo->m_bCheckSightToTarget == 0)
-    {
-        float fDx = fToX - fFromX;
-        float fDy = fToY - fFromY;
-        float fDist2 = fDx * fDx + fDy * fDy + 0.0f;
-
-        if (fDist2 >= 0.0001f * 0.0001f)
-        {
-            if (fDist2 > pPathInfo->m_goal.m_fRange * pPathInfo->m_goal.m_fRange)
-            {
-                Vector vDir = normalize(Vector(fFromX - fToX, fFromY - fToY, 0.0f));
-                float fStandOff = pPathInfo->m_goal.m_fRange - 0.001f;
-                fToX += fStandOff * vDir.x;
-                fToY += fStandOff * vDir.y;
-            }
-            else
-            {
-                Vector vDir = normalize(Vector(fFromX - fToX, fFromY - fToY, 0.0f));
-                float fStandOff = __builtin_sqrtf(fDist2);
-                fToX += fStandOff * vDir.x;
-                fToY += fStandOff * vDir.y;
-            }
-        }
-    }
-
+    int nDirectLine;
     int nResult;
-    if (pPathInfo->m_nPlotInAreaPasses == 1)
+#if KOTOR1
+    if (pArea == 0 || pArea->m_objectId != pPathInfo->m_oidStartArea)
+        return CSWSObject::ACTION_FAILED;
+#else
+    if (pArea == 0 || pArea->m_objectId != pPathInfo->m_oidStartArea)
     {
-        nResult = pArea->TestDirectLine(Vector(fFromX, fFromY, 0.0f),
-                                        Vector(fToX, fToY, 0.0f), fHitFraction, fRadius, 1, 0);
-        pPathInfo->m_nDirectLineCode = nResult;
+        nResult = CSWSObject::ACTION_FAILED;
     }
     else
     {
-        nResult = pPathInfo->m_nDirectLineCode;
-    }
-
-    if (pPathInfo->m_bStraightLineOnly == 1)
+#endif
+    ++pPathInfo->m_nPlotInAreaPasses;
+    pArea->m_pActivePathfindInfo = pPathInfo;
+    if (pPathInfo->m_goal.m_fRange > 0.001f && pPathInfo->m_bCheckSightToTarget == 0)
     {
-        if (nResult != 1 && pPathInfo->m_bPointsReversed == 0)
+        Vector vGoal(fToX, fToY, 0.0f);
+        Vector vNewGoal = vGoal;
+        Vector vDistance = vGoal - Vector(fFromX, fFromY, 0.0f);
+        float fLengthSquared = dot(vDistance, vDistance);
+        float fGoalDistance = pPathInfo->m_goal.m_fRange;
+        float fGoalDistanceSquared = fGoalDistance * fGoalDistance;
+        if (fLengthSquared >= 0.0001f * 0.0001f)
         {
-            float fDx = fToX - fFromX;
-            float fDy = fToY - fFromY;
-            float fT = 0.5f;
-            float fStep = 0.25f;
-            Vector vFound(0.0f, 0.0f, 0.0f);
-
-            nResult = 0;
-            while (fStep > 0.005f) {
-                Vector vTest(fFromX + fDx * fT, fFromY + fDy * fT, 0.0f);
-
-                if (pArea->TestDirectLine(Vector(fFromX, fFromY, 0.0f), vTest, fHitFraction,
-                                          fRadius, 1, 0) == 1)
-                {
-                    fT += fStep;
-                    nResult = 1;
-                    vFound = vTest;
-                }
-                else
-                {
-                    fT -= fStep;
-                }
-                fStep *= 0.5f;
-            }
-
-            if (nResult == 1)
+            if (fLengthSquared > fGoalDistanceSquared)
             {
-                fToX = vFound.x;
-                fToY = vFound.y;
+                vNewGoal = vGoal + (fGoalDistance - 0.001f) *
+                    normalize(Vector(fFromX - fToX, fFromY - fToY, 0.0f));
             }
             else
             {
-                nResult = -4;
+                vNewGoal = vGoal + __builtin_sqrtf(fLengthSquared) *
+                    normalize(Vector(fFromX - fToX, fFromY - fToY, 0.0f));
             }
         }
-
+        fToX = vNewGoal.x;
+        fToY = vNewGoal.y;
+    }
+    if (pPathInfo->m_nPlotInAreaPasses == 1)
+    {
+        nDirectLine = pArea->TestDirectLine(Vector(fFromX, fFromY, 0.0f),
+            Vector(fToX, fToY, 0.0f), fHitFraction, fRadius, 1, 0);
+        pPathInfo->m_nDirectLineCode = nDirectLine;
+    }
+    else
+    {
+        nDirectLine = pPathInfo->m_nDirectLineCode;
+    }
+    if (pPathInfo->m_bStraightLineOnly == 1)
+    {
+        if (nDirectLine != 1 && pPathInfo->m_bPointsReversed == 0)
+        {
+            int bFound = 0;
+            float fBestY;
+            float fStep = 0.25f;
+            float fFraction = 0.5f;
+            float fBestX;
+            while (fStep > 0.005f)
+            {
+                float fTestX = (fToX - fFromX) * fFraction + fFromX;
+                float fTestY = (fToY - fFromY) * fFraction + fFromY;
+                if (pArea->TestDirectLine(Vector(fFromX, fFromY, 0.0f),
+                    Vector(fTestX, fTestY, 0.0f), fHitFraction, fRadius, 1, 0) == 1)
+                {
+                    fFraction += fStep;
+                    fBestX = fTestX;
+                    fBestY = fTestY;
+                    bFound = 1;
+                }
+                else
+                {
+                    fFraction -= fStep;
+                }
+                fStep *= 0.5f;
+            }
+            if (bFound == 1)
+            {
+                fToX = fBestX;
+                fToY = fBestY;
+                nDirectLine = 1;
+            }
+            else
+            {
+                nDirectLine = -4;
+            }
+        }
         pPathInfo->m_bGoalWithinReach = 0;
         pPathInfo->m_bStraightLineOnly = 0;
     }
-
-    const int nLineCode = nResult;
-    if (nResult == 1)
+    if (nDirectLine == 1)
     {
         pPathInfo->m_nWayPointFloats = 4;
         float* paPath = new float[4];
@@ -710,134 +705,119 @@ unsigned int CSWSModule::PlotPathInArea(CPathfindInformation* pPathInfo, unsigne
     {
         CSWSCreature* pCreature =
             g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(pPathInfo->m_oidCreature);
-
-        if (pCreature == 0 || pCreature->m_aiLevel != 0)
+        if (pCreature != 0 && pCreature->m_aiLevel == 0)
         {
-            if (pPathInfo->m_bGoalWithinReach == 0)
-            {
-                if (static_cast<unsigned int>(nResult - 1) >= static_cast<unsigned int>(-4))
-                {
-                    if (pArea->m_nPathPointCount == 0)
-                    {
-                        if (RenderAi)
-                            g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(
-                                pPathInfo->m_oidCreature);
-                        nResult = pArea->PlotGridPath(pPathInfo, nTimeOut);
-                    }
-                    else
-                    {
-                        if (RenderAi)
-                            g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(
-                                pPathInfo->m_oidCreature);
-                        nResult = pArea->PlotPathPointPath(pPathInfo, nTimeOut);
-                    }
-                }
-                else
-                {
-                    nResult = CSWSObject::ACTION_FAILED;
-                }
-            }
-            else
+            nResult = CSWSObject::ACTION_FAILED;
+        }
+        else
+        {
+            if (pPathInfo->m_bGoalWithinReach != 0)
             {
                 nResult = pArea->PlotGridPath(pPathInfo, nTimeOut);
-
                 if (RenderAi)
                     g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(
                         pPathInfo->m_oidCreature);
             }
-
+            else if (nDirectLine == -2 || nDirectLine == -1 || nDirectLine == -3 || nDirectLine == 0)
+            {
+                if (static_cast<unsigned int>(pArea->m_nPathPointCount) > 0)
+                {
+                    if (RenderAi)
+                        g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(
+                            pPathInfo->m_oidCreature);
+                    nResult = pArea->PlotPathPointPath(pPathInfo, nTimeOut);
+                }
+                else
+                {
+                    if (RenderAi)
+                        g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(
+                            pPathInfo->m_oidCreature);
+                    nResult = pArea->PlotGridPath(pPathInfo, nTimeOut);
+                }
+            }
+            else
+            {
+                nResult = CSWSObject::ACTION_FAILED;
+            }
             if (RenderAi)
                 g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(pPathInfo->m_oidCreature);
-
             if (pPathInfo->m_nPlotInAreaPasses > 100 && nResult == CSWSObject::ACTION_IN_PROGRESS)
                 nResult = CSWSObject::ACTION_FAILED;
         }
-        else
-        {
-            nResult = CSWSObject::ACTION_FAILED;
-        }
     }
-
     if (nResult == CSWSObject::ACTION_FAILED)
     {
         if (pPathInfo->m_bClientSidePath == 0)
         {
-            float fFromX2 = pPathInfo->m_vStartPoint.x;
-            float fFromY2 = pPathInfo->m_vStartPoint.y;
-            float fT = 0.5f;
-            float fStep = 0.25f;
-            Vector vFound2(0.0f, 0.0f, 0.0f);
-            int bFound = 0;
-
+            fToX = pPathInfo->m_goal.m_vPoint.x;
+            fToY = pPathInfo->m_goal.m_vPoint.y;
+            fFromX = pPathInfo->m_vStartPoint.x;
+            fFromY = pPathInfo->m_vStartPoint.y;
             pPathInfo->m_bPointsReversed = 0;
-            Vector vTest(pPathInfo->m_goal.m_vPoint.x, pPathInfo->m_goal.m_vPoint.y, 0.0f);
-
-            if (nLineCode != -1)
+            Vector vEnd(fToX, fToY, 0.0f);
+            Vector vStart(fFromX, fFromY, 0.0f);
+            int bFound = 0;
+            Vector vBest;
+            Vector vDelta = vEnd - vStart;
+            float fFraction = 0.5f;
+            float fStep = 0.25f;
+            if (nDirectLine != -1)
             {
-                Vector vDelta = vTest;
-                vDelta = vDelta - Vector(fFromX2, fFromY2, 0.0f);
-                do
+                while (fStep > 0.005f)
                 {
-                    vTest = Vector(fFromX2, fFromY2, 0.0f) + vDelta * fT;
-
-                    if (pArea->TestDirectLine(Vector(fFromX2, fFromY2, 0.0f), vTest, fHitFraction, fRadius, 0, 0) == 1)
+                    vEnd = vStart + fFraction * vDelta;
+                    if (pArea->TestDirectLine(Vector(fFromX, fFromY, 0.0f), vEnd,
+                        fHitFraction, fRadius, 0, 0) == 1)
                     {
-                        fT += fStep;
+                        vBest = vEnd;
+                        fFraction += fStep;
                         bFound = 1;
-                        vFound2 = vTest;
                     }
                     else
                     {
-                        fT -= fStep;
+                        fFraction -= fStep;
                     }
                     fStep *= 0.5f;
                 }
-                while (fStep > 0.005f);
-            }
-
-            if (bFound)
-            {
-                pPathInfo->m_nWayPointFloats = 4;
-                float* paPath = new float[4];
-                paPath[0] = fFromX2;
-                paPath[1] = fFromY2;
-                paPath[2] = vFound2.x;
-                paPath[3] = vFound2.y;
-                pPathInfo->m_paWayPoints = paPath;
-                nResult = CSWSObject::ACTION_COMPLETE;
+                if (bFound)
+                {
+                    pPathInfo->m_nWayPointFloats = 4;
+                    float* paPath = new float[4];
+                    paPath[0] = fFromX;
+                    paPath[1] = fFromY;
+                    paPath[2] = vBest.x;
+                    paPath[3] = vBest.y;
+                    pPathInfo->m_paWayPoints = paPath;
+                    nResult = CSWSObject::ACTION_COMPLETE;
+                }
             }
         }
-
 #if !KOTOR1  // K1: a failed plot leaves the path-point state where it was
         pPathInfo->m_nPathState = CPathfindInformation::PATH_POINT_STARTPOINTS;
 #endif
     }
-
-    if (nResult == CSWSObject::ACTION_COMPLETE)
+    if (nResult == CSWSObject::ACTION_COMPLETE && pPathInfo->m_bPointsReversed == 1)
     {
-        if (pPathInfo->m_bPointsReversed == 1)
+        int nCount = pPathInfo->m_nWayPointFloats;
+        float* paOld = pPathInfo->m_paWayPoints;
+        float* paNew = new float[nCount];
+        int i, j;
+        for (i = 0, j = nCount - 2; i < nCount; i += 2, j -= 2)
         {
-            int nCount = pPathInfo->m_nWayPointFloats;
-            float* paOld = pPathInfo->m_paWayPoints;
-            float* paNew = new float[nCount];
-
-            for (int i = 0, j = nCount - 2; i < nCount; i += 2, j -= 2)
-            {
-                K2_ASSUME(i + 1 < nCount && j >= 0);
-                paNew[i] = paOld[j];
-                paNew[i + 1] = paOld[j + 1];
-            }
-
-            pPathInfo->m_paWayPoints = paNew;
-            delete[] paOld;
-            pPathInfo->m_bPointsReversed = 0;
-            pPathInfo->FlipStartEndPoints();
+            paNew[i] = paOld[j];
+            paNew[i + 1] = paOld[j + 1];
         }
+        pPathInfo->m_paWayPoints = paNew;
+        if (paOld != 0)
+            delete[] paOld;
+        pPathInfo->m_bPointsReversed = 0;
+        pPathInfo->FlipStartEndPoints();
     }
-
     if (nResult == CSWSObject::ACTION_FAILED || nResult == CSWSObject::ACTION_COMPLETE)
         pPathInfo->m_bPlotFinished = 1;
-
+#if !KOTOR1
+    }
+#endif
     return nResult;
 }
 
@@ -929,10 +909,6 @@ void CSWSModule::EventHandler(unsigned int nEventType, unsigned long long nCalle
         m_lastUpdateTod = nTod;
         g_pVirtualMachine->RunScript(&m_aScript[SCRIPT_HEARTBEAT], m_objectId, 1);
         break;
-    case CSWSSCRIPTEVENT_EVENTTYPE_ON_DEATH:
-        m_oidDeadPlayer = nCallerId;
-        g_pVirtualMachine->RunScript(&m_aScript[SCRIPT_PLAYER_DEATH], m_objectId, 1);
-        break;
     case CSWSSCRIPTEVENT_EVENTTYPE_ON_USER_DEFINED_EVENT:
         m_nUserDefinedEventNumber = pEvent->GetInteger(0);
         g_pVirtualMachine->RunScript(&m_aScript[SCRIPT_USER_DEFINED], m_objectId, 1);
@@ -951,6 +927,16 @@ void CSWSModule::EventHandler(unsigned int nEventType, unsigned long long nCalle
     case CSWSSCRIPTEVENT_EVENTTYPE_ON_MODULE_LOAD:
         g_pVirtualMachine->RunScript(&m_aScript[SCRIPT_MODULE_LOAD], m_objectId, 1);
         break;
+    case CSWSSCRIPTEVENT_EVENTTYPE_ON_ACQUIRE_ITEM:  // The acquirer is read before the item
+        m_oidItemAcquirer = pEvent->GetObjectID(1);
+        m_oidAcquiredItem = pEvent->GetObjectID(0);
+        g_pVirtualMachine->RunScript(&m_aScript[SCRIPT_ACQUIRE_ITEM], m_objectId, 1);
+        break;
+    case CSWSSCRIPTEVENT_EVENTTYPE_ON_LOSE_ITEM:  // The loser is the event's caller, not a parameter
+        m_oidUnAcquiredItem = pEvent->GetObjectID(0);
+        m_oidItemUnAcquirer = nCallerId;
+        g_pVirtualMachine->RunScript(&m_aScript[SCRIPT_UNACQUIRE_ITEM], m_objectId, 1);
+        break;
     case CSWSSCRIPTEVENT_EVENTTYPE_ON_ACTIVATE_ITEM: {
         m_oidActivatedItem = pEvent->GetObjectID(0);
         m_oidItemActivator = pEvent->GetObjectID(1);
@@ -965,15 +951,9 @@ void CSWSModule::EventHandler(unsigned int nEventType, unsigned long long nCalle
         g_pVirtualMachine->RunScript(&m_aScript[SCRIPT_ACTIVATE_ITEM], m_objectId, 1);
         break;
     }
-    case CSWSSCRIPTEVENT_EVENTTYPE_ON_ACQUIRE_ITEM:  // The acquirer is read before the item
-        m_oidItemAcquirer = pEvent->GetObjectID(1);
-        m_oidAcquiredItem = pEvent->GetObjectID(0);
-        g_pVirtualMachine->RunScript(&m_aScript[SCRIPT_ACQUIRE_ITEM], m_objectId, 1);
-        break;
-    case CSWSSCRIPTEVENT_EVENTTYPE_ON_LOSE_ITEM:  // The loser is the event's caller, not a parameter
-        m_oidUnAcquiredItem = pEvent->GetObjectID(0);
-        m_oidItemUnAcquirer = nCallerId;
-        g_pVirtualMachine->RunScript(&m_aScript[SCRIPT_UNACQUIRE_ITEM], m_objectId, 1);
+    case CSWSSCRIPTEVENT_EVENTTYPE_ON_DEATH:
+        m_oidDeadPlayer = nCallerId;
+        g_pVirtualMachine->RunScript(&m_aScript[SCRIPT_PLAYER_DEATH], m_objectId, 1);
         break;
     case CSWSSCRIPTEVENT_EVENTTYPE_ON_PLAYER_DYING:
         m_oidDyingPlayer = nCallerId;
@@ -988,6 +968,10 @@ void CSWSModule::EventHandler(unsigned int nEventType, unsigned long long nCalle
         m_nRestEventType = static_cast<unsigned char>(pEvent->GetInteger(0));
         g_pVirtualMachine->RunScript(&m_aScript[SCRIPT_PLAYER_REST], m_objectId, 1);
         break;
+    case CSWSSCRIPTEVENT_EVENTTYPE_ON_PLAYER_LEVEL_UP:
+        m_oidLevelUpPlayer = nCallerId;
+        g_pVirtualMachine->RunScript(&m_aScript[SCRIPT_PLAYER_LEVEL_UP], m_objectId, 1);
+        break;
     case CSWSSCRIPTEVENT_EVENTTYPE_ON_DESTROYPLAYERCREATURE: {  // Destroys the caller; the one sub-type with no module script
         CGameObject* pObject = 0;
         g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(nCallerId, &pObject);
@@ -998,10 +982,6 @@ void CSWSModule::EventHandler(unsigned int nEventType, unsigned long long nCalle
         }
         break;
     }
-    case CSWSSCRIPTEVENT_EVENTTYPE_ON_PLAYER_LEVEL_UP:
-        m_oidLevelUpPlayer = nCallerId;
-        g_pVirtualMachine->RunScript(&m_aScript[SCRIPT_PLAYER_LEVEL_UP], m_objectId, 1);
-        break;
     case CSWSSCRIPTEVENT_EVENTTYPE_ON_EQUIP_ITEM:
         m_oidEquippedItem = pEvent->GetObjectID(0);
         g_pVirtualMachine->RunScript(&m_aScript[SCRIPT_EQUIP_ITEM], m_objectId, 1);
@@ -1817,16 +1797,12 @@ void CSWSModule::AddModuleResources(const CExoString& sModule)
         Sleep(10);
         if (nProgress < nTotal)
         {
-            if (nTicks >= 100)
+            if (nTicks++ >= 100)
             {
                 nProgress = (nProgress + nIncrement < nTotal) ? nProgress + nIncrement : nTotal;
                 g_pAppManager->m_pClientExoApp->SetLoadBarProgress(nProgress, 1);
                 UpdateScreen(1.0f / 30.0f, 0, 0);
                 nTicks = 0;
-            }
-            else
-            {
-                nTicks++;
             }
         }
     }
@@ -2443,20 +2419,29 @@ void CSWSModule::SaveLimboCreatures(CResGFF* pGFF, CResStruct* pStruct)
 int CSWSModule::SavePlayers(CResGFF* pGFF, CResStruct* pStruct, const CExoString& sUnused,
                             CExoArrayList<unsigned long long>& aSavedObjectIds)
 {
-    int64_t i;
     K2_UNUSED(sUnused);
-    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
-    CExoArrayList<uint32_l_t> aPlayerIndices;
-    CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
+#if KOTOR1
     CResList list;
-    pGFF->AddList(&list, pStruct, const_cast<char*>("Mod_PlayerList"));
     CResStruct sElement;
     CGameObject* pObject;
     CResStruct sTop;
+    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
+    CExoArrayList<uint32_l_t> aPlayerIndices;
+    CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
+#else
+    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
+    CResList list;
+    CResStruct sElement;
+    CGameObject* pObject;
+    CExoArrayList<uint32_l_t> aPlayerIndices;
+    CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
+    CResStruct sTop;
+#endif
+    pGFF->AddList(&list, pStruct, const_cast<char*>("Mod_PlayerList"));
     CSWSCreature* pCreature;
     CSWSPlayer* pPlayer;
     int nIndex;
-    for (i = 0; i < static_cast<int64_t>(aSavedObjectIds.m_count); i++)
+    for (int i = 0; i < aSavedObjectIds.m_count; i++)
     {
         if (pObjectArray->GetGameObject(aSavedObjectIds.m_pArray[i], &pObject)
             != CGameObjectArray::SUCCESS)
@@ -2494,6 +2479,7 @@ int CSWSModule::SavePlayers(CResGFF* pGFF, CResStruct* pStruct, const CExoString
 #if KOTOR1
     // K1 also walks the module IFO's own player list, saving every player that was not written
     // above and whose object id is not among the saved ids. Returns 1 once that list was walked.
+    CResStruct sIfoPlayer;
     CExoString sCommunityName;
     if (pModuleRes != 0)
     {
@@ -2504,10 +2490,8 @@ int CSWSModule::SavePlayers(CResGFF* pGFF, CResStruct* pStruct, const CExoString
         {
             for (unsigned int i = 0; i < m_ifoPlayerList.m_pInternal->m_nCount; i++)
             {
-                CResStruct sIfoPlayer;
                 int valid;
                 unsigned int nObjectId;
-                int nFound;
                 CSWSPlayer* pIfoPlayer;
                 CSWSCreature* pIfoCreature;
                 int j;
@@ -2527,13 +2511,9 @@ int CSWSModule::SavePlayers(CResGFF* pGFF, CResStruct* pStruct, const CExoString
                     &sIfoPlayer, const_cast<char*>("ObjectId"), valid, OBJECT_INVALID);
                 sCommunityName = static_cast<CResGFF*>(pModuleRes)->ReadFieldCExoString(
                     &sIfoPlayer, const_cast<char*>("Mod_CommntyName"), valid, CExoString(-1));
-                nFound = 0;
-                for (int k = 0; k < aSavedObjectIds.m_count; k++)
-                {
-                    if (aSavedObjectIds.m_pArray[k] == nObjectId)
-                        nFound++;
-                }
-                if (nObjectId != OBJECT_INVALID && nFound == 0)
+                if (aSavedObjectIds.Contains(nObjectId))
+                    continue;
+                if (nObjectId != OBJECT_INVALID)
                 {
                     pIfoPlayer = new CSWSPlayer(nObjectId);
                     pIfoPlayer->LoadCharacterFromIFO(i, 1, 0);
@@ -2582,6 +2562,7 @@ int CSWSModule::SaveModuleIFOStart(CResGFF* pGFF, CResStruct* pStruct)
     CResStruct sElement;
     CExoLocString sUnused;
     CResList list;
+    uint64_t i;
     CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
 
     pGFF->WriteFieldVOID(pStruct, m_pModuleID->m_id, sizeof(m_pModuleID->m_id), const_cast<char*>("Mod_ID"));
@@ -2703,20 +2684,13 @@ int CSWSModule::SaveModuleIFOStart(CResGFF* pGFF, CResStruct* pStruct)
     // -- the module's own view of the load bar, then the custom-token table --
     g_pAppManager->m_pLoadGameErrorInfo->m_loadBar.m_progress = 1;
     pGFF->AddList(&list, pStruct, const_cast<char*>("Mod_Tokens"));
-    if (g_pTlkTable->m_nCustomTokenCount != 0)
+    for (i = 0; i < static_cast<uint64_t>(g_pTlkTable->m_nCustomTokenCount); i++)
     {
-    }
-    {
-        for (uint64_t i = 0; i < static_cast<uint64_t>(g_pTlkTable->m_nCustomTokenCount); i++)
+        if (static_cast<unsigned int>(g_pTlkTable->m_pCustomTokens[i].m_nId) > static_cast<unsigned int>(CTlkTable::CUSTOMTOKEN_RESERVED_END))
         {
-            if (static_cast<unsigned int>(g_pTlkTable->m_pCustomTokens[i].m_nId)
-                > static_cast<unsigned int>(CTlkTable::CUSTOMTOKEN_RESERVED_END)) {
-                pGFF->AddListElement(&sElement, &list, 7);
-                pGFF->WriteFieldDWORD(&sElement, g_pTlkTable->m_pCustomTokens[i].m_nId,
-                                      const_cast<char*>("Mod_TokensNumber"));
-                pGFF->WriteFieldCExoString(&sElement, g_pTlkTable->m_pCustomTokens[i].m_sValue,
-                                           const_cast<char*>("Mod_TokensValue"));
-            }
+            pGFF->AddListElement(&sElement, &list, 7);
+            pGFF->WriteFieldDWORD(&sElement, g_pTlkTable->m_pCustomTokens[i].m_nId, const_cast<char*>("Mod_TokensNumber"));
+            pGFF->WriteFieldCExoString(&sElement, g_pTlkTable->m_pCustomTokens[i].m_sValue, const_cast<char*>("Mod_TokensValue"));
         }
     }
 

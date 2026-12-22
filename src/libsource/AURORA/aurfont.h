@@ -36,8 +36,14 @@ public:
     int m_nLength;
     float m_fTimeLeft;
     float m_fTotalTime;
-    SStringColorQuad m_cColorStart;  // the fade endpoints: unset until the constructor copies the defaults
-    SStringColorQuad m_cColorEnd;
+    float m_fStartRed;  // the fade endpoints: unset until the constructor copies the defaults
+    float m_fStartGreen;
+    float m_fStartBlue;
+    float m_fStartAlpha;
+    float m_fEndRed;
+    float m_fEndGreen;
+    float m_fEndBlue;
+    float m_fEndAlpha;
     int m_nX;
     int m_nY;
 };

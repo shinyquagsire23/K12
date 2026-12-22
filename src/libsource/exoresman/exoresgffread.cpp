@@ -13,7 +13,7 @@ void CResGFFFieldIDHash::Initialize()
     {
         unsigned int nValue = static_cast<unsigned int>(i);
 
-        for (j = 0; j < 8; j++)
+        for (j = 8; j != 0; j--)
         {
             if (nValue & 1)
                 nValue = (nValue >> 1) ^ CRC32_POLYNOMIAL;
