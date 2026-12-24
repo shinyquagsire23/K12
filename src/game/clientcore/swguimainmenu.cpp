@@ -317,6 +317,7 @@ CSWGuiMainMenu::CSWGuiMainMenu(CSWGuiManager* pGuiManager)
 
     CAurScene* pScene;
     CAurCamera* pCamera;
+    CSWCCreatureStats* pStats;
     if (g_bDo3DGUIs)
     {
         pScene = m_3DView.m_scene.m_pScene;
@@ -364,7 +365,8 @@ CSWGuiMainMenu::CSWGuiMainMenu(CSWGuiManager* pGuiManager)
                 g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nBodyVariation;
             appearance.core.m_bTypeNumber =
                 g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nTextureVariation;
-            m_pPCCreature->m_pStats->m_nAppearanceType = appearance.core.m_nAppearanceId;
+            pStats = m_pPCCreature->m_pStats;
+            pStats->m_nAppearanceType = appearance.core.m_nAppearanceId;
             m_pPCCreature->SetAppearance(&appearance, 3, 1, 0);
 
             m_pPCCreature->AttachToScene(pScene);

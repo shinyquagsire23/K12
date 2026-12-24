@@ -68,12 +68,25 @@ int CSWCollisionMesh::LoadMeshBinary(CResBWM* pRes)
 {
     m_bBinaryBacked = 1;
 
+#if KOTOR1  // K1 reads each vector through one local
+    Vector vValue;
     m_bTransformBaked = pRes->m_pParsed == 0 ? 0 : static_cast<CResBWMHeader*>(pRes->m_pParsed)->meshType;
-    m_headerVec[0] = pRes->m_pParsed == 0 ? Vector{0.0f, 0.0f, 0.0f} : static_cast<CResBWMHeader*>(pRes->m_pParsed)->vecA;
-    m_headerVec[1] = pRes->m_pParsed ? static_cast<CResBWMHeader*>(pRes->m_pParsed)->vecB : Vector{0.0f, 0.0f, 0.0f};
+    if (pRes->m_pParsed == 0)
+        vValue = Vector(0.0f, 0.0f, 0.0f);
+    else
+        vValue = pRes->m_pParsed->vecA;
+    m_headerVec[0] = vValue;
+    if (pRes->m_pParsed == 0)
+        vValue = Vector(0.0f, 0.0f, 0.0f);
+    else
+        vValue = pRes->m_pParsed->vecB;
+    m_headerVec[1] = vValue;
     m_nVertexCount = pRes->m_pParsed == 0 ? 0 : static_cast<CResBWMHeader*>(pRes->m_pParsed)->nVertexCount;
-    m_localOrigin = pRes->m_pParsed == 0 ? Vector{0.0f, 0.0f, 0.0f} : static_cast<CResBWMHeader*>(pRes->m_pParsed)->localOrigin;
-#if KOTOR1
+    if (pRes->m_pParsed == 0)
+        vValue = Vector(0.0f, 0.0f, 0.0f);
+    else
+        vValue = pRes->m_pParsed->localOrigin;
+    m_localOrigin = vValue;
     m_paVertices.m_p = pRes->m_pParsed ? reinterpret_cast<Vector*>(static_cast<char*>(pRes->m_pBWMData) + pRes->m_pParsed->offVertices) : 0;
     m_nTriangleCount = pRes->m_pParsed ? pRes->m_pParsed->nTriangleCount : 0;
     m_nWalkableTriangleCount = pRes->m_pParsed ? pRes->m_pParsed->nAdjacencyCount : 0;
@@ -82,6 +95,11 @@ int CSWCollisionMesh::LoadMeshBinary(CResBWM* pRes)
     m_paTriNormals.m_p = pRes->m_pParsed ? reinterpret_cast<Vector*>(static_cast<char*>(pRes->m_pBWMData) + pRes->m_pParsed->offTriNormals) : 0;
     m_paTriPlaneD.m_p = pRes->m_pParsed ? reinterpret_cast<float*>(static_cast<char*>(pRes->m_pBWMData) + pRes->m_pParsed->offTriPlaneD) : 0;
 #else
+    m_bTransformBaked = pRes->m_pParsed == 0 ? 0 : static_cast<CResBWMHeader*>(pRes->m_pParsed)->meshType;
+    m_headerVec[0] = pRes->m_pParsed == 0 ? Vector{0.0f, 0.0f, 0.0f} : static_cast<CResBWMHeader*>(pRes->m_pParsed)->vecA;
+    m_headerVec[1] = pRes->m_pParsed ? static_cast<CResBWMHeader*>(pRes->m_pParsed)->vecB : Vector{0.0f, 0.0f, 0.0f};
+    m_nVertexCount = pRes->m_pParsed == 0 ? 0 : static_cast<CResBWMHeader*>(pRes->m_pParsed)->nVertexCount;
+    m_localOrigin = pRes->m_pParsed == 0 ? Vector{0.0f, 0.0f, 0.0f} : static_cast<CResBWMHeader*>(pRes->m_pParsed)->localOrigin;
     m_paVertices = pRes->m_pParsed ? reinterpret_cast<Vector*>(static_cast<char*>(pRes->m_pBWMData) + static_cast<CResBWMHeader*>(pRes->m_pParsed)->offVertices) : 0;
     m_nTriangleCount = pRes->m_pParsed ? static_cast<CResBWMHeader*>(pRes->m_pParsed)->nTriangleCount : 0;
     m_nWalkableTriangleCount = pRes->m_pParsed ? static_cast<CResBWMHeader*>(pRes->m_pParsed)->nAdjacencyCount : 0;
@@ -371,12 +389,11 @@ static inline Vector ReadMeshVertex(const CAlignedPtr<Vector>& arr, int n)
 // outputs are untouched; an empty mesh still writes and transforms the zeroed corners and returns 0.
 int CSWCollisionMesh::GetMeshOutline(Vector& a, Vector& b, Vector& c, Vector& d)
 {
-    int bSet;
     if (m_paVertices == 0)
         return 0;
-    bSet = 0;
-    Vector vMax, vMin;
-    float maxX = 0.0f, minX = 0.0f;
+    int bSet = 0;
+    Vector vMin;
+    Vector vMax;
     for (int i = 0; i < m_nVertexCount; i++) {
         Vector v;
 #if KOTOR1
@@ -385,24 +402,30 @@ int CSWCollisionMesh::GetMeshOutline(Vector& a, Vector& b, Vector& c, Vector& d)
         v = m_paVertices[i];
 #endif
         if (bSet == 0) {
-            maxX = v.x;
-            minX = v.x;
-            vMax.y = v.y;
+            vMin.x = v.x;
             vMin.y = v.y;
             vMin.z = v.z;
+            vMax = v;
             bSet = 1;
         } else {
-            if (v.x > maxX) maxX = v.x;
-            if (v.x < minX) minX = v.x;
+            if (v.x > vMax.x) vMax.x = v.x;
+            if (v.x < vMin.x) vMin.x = v.x;
             if (v.y > vMax.y) vMax.y = v.y;
             if (v.y < vMin.y) vMin.y = v.y;
+            if (v.z > vMax.z) vMax.z = v.z;
             if (v.z < vMin.z) vMin.z = v.z;
         }
     }
-    a.x = minX; a.y = vMax.y; a.z = vMin.z;
-    b.x = minX; b.y = vMin.y; b.z = vMin.z;
-    c.x = maxX; c.y = vMin.y; c.z = vMin.z;
-    d.x = maxX; d.y = vMax.y; d.z = vMin.z;
+    a = vMin;
+    a.y = vMax.y;
+    a.z = vMin.z;
+    b = vMin;
+    b.z = vMin.z;
+    c = vMax;
+    c.y = vMin.y;
+    c.z = vMin.z;
+    d = vMax;
+    d.z = vMin.z;
     a = LocalToWorld(a);
     b = LocalToWorld(b);
     c = LocalToWorld(c);
@@ -502,20 +525,16 @@ int CSWCollisionMesh::NoNonWalkPolys(const Vector& a, const Vector& b, float c, 
     for (int nFace = m_nWalkableTriangleCount; nFace < m_nTriangleCount; ++nFace)
     {
         int i;
-#if KOTOR1  // K1 indexes the face table by triangle
-        int (*pIndices)[3] = reinterpret_cast<int (*)[3]>(static_cast<int*>(m_paTriVertIndices));
-#else
         int nIndex = nFace * 3;
-#endif
         for (i = 0; i < 3; ++i)
         {
-#if KOTOR1
-            int nVertex = pIndices[nFace][i];
+#if KOTOR1  // K1 reads the mesh through the aligned-array accessors
+            int nVertex = m_paTriVertIndices.Get(nIndex + i);
 #else
             int nVertex = m_paTriVertIndices[nIndex + i];
 #endif
             if (nVertex >= 0)
-#if KOTOR1  // K1 reads the vertices through the aligned-array accessor
+#if KOTOR1
                 avTriangle[i] = m_paVertices.Get(nVertex);
 #else
                 avTriangle[i] = m_paVertices[nVertex];
@@ -706,17 +725,17 @@ int CSWCollisionMesh::NoNonWalkPolys(const Vector& a, const Vector& b, float c, 
     }
     if (pInfo == 0 || bHit != 1)
         return 1;
-#if KOTOR1
-    int nIndex = static_cast<unsigned int>(nHitFace) * 3;
-#else
     int nIndex = nHitFace * 3;
-#endif
     int k = 0;
     while (k < 3)
     {
+#if KOTOR1  // K1 reads the mesh through the aligned-array accessors
+        int nVertex = m_paTriVertIndices.Get(nIndex + k);
+#else
         int nVertex = m_paTriVertIndices[nIndex + k];
+#endif
         if (nVertex >= 0)
-#if KOTOR1  // K1 reads the vertices through the aligned-array accessor
+#if KOTOR1
             avTriangle[k] = m_paVertices.Get(nVertex);
 #else
             avTriangle[k] = m_paVertices[nVertex];
@@ -732,7 +751,11 @@ int CSWCollisionMesh::NoNonWalkPolys(const Vector& a, const Vector& b, float c, 
         float fDistance = dot(vToHit, vDirection) + 0.001f;
         Vector vNormal = normalize(normalize(cross(zaxis, vFirst - vSecond)) + normalize(cross(zaxis, vThird - vFirst)));
         Vector vCorrection = vDirection * (fDistance - e);
+#if KOTOR1  // K1 reads the mesh through the aligned-array accessors
+        Vector vFaceNormal = m_paTriNormals.Get(nHitFace);
+#else
         Vector vFaceNormal = m_paTriNormals[nHitFace];
+#endif
         if (dot(zaxis, vFaceNormal) <= 0.0f && dot(vNormal, vFaceNormal) < 0.0f)
             vNormal = -vNormal;
         Vector vPosition = LocalToWorld(vCorrection + vLocalStart);
@@ -1074,6 +1097,14 @@ Vector CSWCollisionMesh::NormalWorldToLocal(const Vector& v)
     return r;
 }
 
+#if KOTOR1
+// One vertex stored through the aligned-pointer array, which is taken by value.
+static inline void WriteMeshVertex(CAlignedPtr<Vector> paVertices, int nVertex, const Vector& v)
+{
+    paVertices.SetPlain(nVertex, v);
+}
+#endif
+
 // Bakes the transform into the vertices: records the offset, then adds the local origin and the
 // translation to every vertex. The loop pragma keeps the body from being vectorised with runtime
 // alias checks.
@@ -1086,7 +1117,7 @@ void CSWCollisionMesh::TransformToWorld(const Vector& offset)
 #pragma clang loop vectorize(disable) interleave(disable)
         for (i = 0; i < m_nVertexCount; i++)
 #if KOTOR1
-            m_paVertices.SetPlain(i, m_paVertices.Get(i) + m_localOrigin + m_translation);
+            WriteMeshVertex(m_paVertices, i, m_paVertices.Get(i) + m_localOrigin + m_translation);
 #else
             m_paVertices[i] = m_paVertices[i] + m_localOrigin + m_translation;
 #endif

@@ -981,10 +981,10 @@ extern "C" int SDL_main(int argc, char** argv)
     g_done = false;
 
     unsigned int nLastTicks = SDL_GetTicks();
+    int64_ll_t nFingerId = -1;
 #if !defined(K2_UI_PC) && !defined(K1_UI_XBOX)
     int nMouseButton = -1;
 #endif
-    int64_ll_t nFingerId = -1;
     int nDownX K2_UNSET;
     int nDownY K2_UNSET;
     while (!g_done) {
@@ -1010,7 +1010,7 @@ extern "C" int SDL_main(int argc, char** argv)
             bProcessEvents = false;
             if (IosGetTemporaryDisableInteraction() == 0)
                 GameMouseDown(static_cast<int>(last_touch_x * static_cast<float>(g_SDL_mode.w)),
-                              static_cast<int>((1.0f - last_touch_y) * static_cast<float>(g_SDL_mode.h)));
+                              static_cast<int>(static_cast<float>(g_SDL_mode.h) * (1.0f - last_touch_y)));
         }
 
         int nWindowW;
@@ -1023,12 +1023,61 @@ extern "C" int SDL_main(int argc, char** argv)
                 GameMouseMove(true, XBOX_POINTER_PARKED, XBOX_POINTER_PARKED);
 #endif
             switch (ev.type) {
+            case SDL_FINGERDOWN:
+                if (nFingerId == -1) {
+                    auto_run_active = 0;
+                    nFingerId = ev.tfinger.fingerId;
+                    nDownX = static_cast<int>(static_cast<float>(g_SDL_mode.w) * ev.tfinger.x);
+                    nDownY = static_cast<int>(static_cast<float>(g_SDL_mode.h) * (1.0f - ev.tfinger.y));
+                    last_touch_x = ev.tfinger.x;
+                    last_touch_y = ev.tfinger.y;
+                    current_touch_x = ev.tfinger.x;
+                    current_touch_y = ev.tfinger.y;
+                    s_bMouseDownPending = 1;
+                    GameMouseMove(true, nDownX, nDownY);
+                    bProcessEvents = false;
+                }
+                break;
+
+            case SDL_FINGERUP:
+                if (nFingerId == ev.tfinger.fingerId) {
+                    if (SWGuiGetAutoRun())
+                        auto_run_active = 1;
+                    last_touch_x = 0.0f;
+                    last_touch_y = 0.0f;
+                    current_touch_x = 0.0f;
+                    current_touch_y = 0.0f;
+                    int nUpX = static_cast<int>(ev.tfinger.x * static_cast<float>(g_SDL_mode.w));
+                    int nUpY = static_cast<int>(static_cast<float>(g_SDL_mode.h) * (1.0f - ev.tfinger.y));
+                    GameMouseUp(nUpX, nUpY);
+                    nFingerId = -1;
+                    int nDX = static_cast<int>(__builtin_fabsf(static_cast<float>((nUpX - nDownX) * 160) / fXdpi));
+                    int nDY = static_cast<int>(__builtin_fabsf(static_cast<float>((nUpY - nDownY) * 160) / fYdpi));
+                    if (nDX < 14 && nDY < 14) {
+                        GameClick(nUpX, nUpY);
+                        nFingerId = -1;
+                    }
+                    bProcessEvents = false;
+                }
+                break;
+
+            case SDL_FINGERMOTION:
+                if (nFingerId == ev.tfinger.fingerId) {
+                    current_touch_x = ev.tfinger.x;
+                    current_touch_y = ev.tfinger.y;
+                    GameMouseMove(false, static_cast<int>(ev.tfinger.x * static_cast<float>(g_SDL_mode.w)),
+                                  static_cast<int>(static_cast<float>(g_SDL_mode.h) * (1.0f - ev.tfinger.y)));
+                }
+                break;
+
 #ifdef K2_UI_PC
             case SDL_QUIT:
                 K1PcQueryExit();
                 break;
 #else
             case SDL_QUIT:
+                g_done = true;
+                break;
 #endif
             case SDL_APP_TERMINATING:
                 g_done = true;
@@ -1047,101 +1096,91 @@ extern "C" int SDL_main(int argc, char** argv)
                     SDL_GL_SetSwapInterval(0);
                 break;
             }
-            case SDL_WINDOWEVENT:
-                if (ev.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
-                    GameGainedFocus();
-                } else if (ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
-                    GameLostFocus();
-                    bLostFocus = true;
+
+            case SDL_JOYBUTTONDOWN:
+                if (gamepadButtonById.count(ev.jbutton.button))
+                    pressedGamepadButtonsThisFrame |= gamepadButtonById[ev.jbutton.button];
+                break;
+
+            case SDL_JOYBUTTONUP:
+                if (gamepadButtonById.count(ev.jbutton.button)) {
+                    if ((pressedGamepadButtons & gamepadButtonById[ev.jbutton.button]) == 0) {
+                        pressedGamepadButtonsThisFrame |= gamepadButtonById[ev.jbutton.button];
+                    } else {
+                        pressedGamepadButtonsThisFrame &= ~gamepadButtonById[ev.jbutton.button];
+                        pressedGamepadButtons &= ~gamepadButtonById[ev.jbutton.button];
+                    }
                 }
                 break;
 
-            case SDL_KEYDOWN: {
-                int nScancode = ev.key.keysym.scancode;
-                if (!SDL_IsChromebook()) {
-                    switch (nScancode) {
-                    case SDL_SCANCODE_RETURN:
-                    case SDL_SCANCODE_RETURN2:
-                        SDL_StopTextInput();
-                        break;
-                    case SDL_SCANCODE_BACKSPACE:
-                    case SDL_SCANCODE_KP_BACKSPACE:
-                        HandleWMCharMessage(8);
-                        break;
-                    case SDL_SCANCODE_AUDIOSTOP:
-                    case SDL_SCANCODE_AUDIOPLAY:
-                        pressedGamepadButtonsThisFrame |= GAMEPAD_PAUSE;
-                        break;
-                    }
-                } else {
-                    bool bMenu = (!IsGUIInGameOn() || IosAnyMainPanelUp()) &&
-                                 GetMiniGamePlayingType() == 0;
-                    switch (nScancode) {
-                    case SDL_SCANCODE_BACKSPACE:
-                    case SDL_SCANCODE_KP_BACKSPACE:
-                        HandleWMCharMessage(8);
-                        break;
-                    case SDL_SCANCODE_RIGHT:
-                        if (bMenu)
-                            pressedKey |= nScancode;
-                        else
-                            ios_gamepad_analog0X = 1.0f;
-                        break;
-                    case SDL_SCANCODE_LEFT:
-                        if (bMenu)
-                            pressedKey |= nScancode;
-                        else
-                            ios_gamepad_analog0X = -1.0f;
-                        break;
-                    case SDL_SCANCODE_DOWN:
-                        if (bMenu)
-                            pressedKey |= nScancode;
-                        else
-                            ios_gamepad_analog0Y = 1.0f;
-                        break;
-                    case SDL_SCANCODE_UP:
-                        if (bMenu)
-                            pressedKey |= nScancode;
-                        else
-                            ios_gamepad_analog0Y = -1.0f;
-                        break;
-                    default:
-                        pressedKey |= nScancode;
-                        break;
-                    }
-                }
-                if (ev.key.keysym.sym == K1_SDLK_AC_BACK)
-                    pressedGamepadButtonsThisFrame |=
-                        gamepadButtonById[BACKBUTTON_AS_GAMEPAD_PAUSE_ID];
+            case SDL_JOYDEVICEADDED:
+                OpenFirstJoystick(ev.jdevice.which);
                 break;
-            }
+            case SDL_JOYDEVICEREMOVED:
+                CloseFirstJoystick(ev.jdevice.which);
+                break;
 
-            case SDL_KEYUP: {
-                int nScancode = ev.key.keysym.scancode;
-                ios_gamepad_analog0X = 0.0f;
-                ios_gamepad_analog0Y = 0.0f;
-                switch (nScancode) {
-                case SDL_SCANCODE_AUDIOSTOP:
-                case SDL_SCANCODE_AUDIOPLAY:
-                    pressedGamepadButtonsThisFrame &= ~GAMEPAD_PAUSE;
-                    pressedGamepadButtons &= ~GAMEPAD_PAUSE;
+            case SDL_JOYAXISMOTION:
+                switch (ev.jaxis.axis) {
+                case 0:
+                    if ((!IsGUIInGameOn() || IosAnyMainPanelUp()) && GetMiniGamePlayingType() == 0) {
+                        AxisAsButtons(ev.jaxis.value, GAMEPAD_RIGHT, GAMEPAD_LEFT);
+                        ios_gamepad_analog0X = 0.0f;
+                    } else {
+                        ios_gamepad_analog0X = AxisValue(ev.jaxis.value);
+                    }
+                    break;
+                case 1:
+                    if ((!IsGUIInGameOn() || IosAnyMainPanelUp()) && GetMiniGamePlayingType() == 0) {
+                        AxisAsButtons(ev.jaxis.value, GAMEPAD_DOWN, GAMEPAD_UP);
+                        ios_gamepad_analog0Y = 0.0f;
+                    } else {
+                        ios_gamepad_analog0Y = AxisValue(ev.jaxis.value);
+                    }
+                    break;
+                case 2:
+                    ios_gamepad_analog1X = AxisValue(ev.jaxis.value);
+                    break;
+                case 3:
+#ifdef K2_HOST_BUILD
+                    // A message box over the HUD (the combat tutorials) scrolls with the right stick.
+                    if ((!IsGUIInGameOn() || IosAnyMainPanelUp() || K2HostModalPanelUp()) &&
+                        GetMiniGamePlayingType() == 0) {
+#else
+                    if ((!IsGUIInGameOn() || IosAnyMainPanelUp()) && GetMiniGamePlayingType() == 0) {
+#endif
+                        AxisAsButtons(ev.jaxis.value, GAMEPAD_RSTICK_DOWN, GAMEPAD_RSTICK_UP);
+                        ios_gamepad_analog1Y = 0.0f;
+                    } else {
+                        ios_gamepad_analog1Y = AxisValue(ev.jaxis.value);
+                    }
+                    break;
+                case 4:
+                    if (ev.jaxis.value > 0) {
+                        if (!(pressedGamepadButtons & GAMEPAD_LT))
+                            pressedGamepadButtonsThisFrame |= GAMEPAD_LT;
+                    } else {
+                        pressedGamepadButtons &= ~GAMEPAD_LT;
+                    }
+                    break;
+                case 5:
+                    if (ev.jaxis.value > 0) {
+                        if (!(pressedGamepadButtons & GAMEPAD_RT))
+                            pressedGamepadButtonsThisFrame |= GAMEPAD_RT;
+                    } else {
+                        pressedGamepadButtons &= ~GAMEPAD_RT;
+                    }
                     break;
                 }
-                if (ev.key.keysym.sym == K1_SDLK_AC_BACK) {
-                    if (SDL_IsScreenKeyboardShown(g_SDL_Window) && !SDL_IsChromebook()) {
-                        SDL_StopTextInput();
-                    } else {
-                        g_BackButtonEvent = true;
-                        pressedGamepadButtonsThisFrame &=
-                            ~gamepadButtonById[BACKBUTTON_AS_GAMEPAD_PAUSE_ID];
-                        pressedGamepadButtons &= ~gamepadButtonById[BACKBUTTON_AS_GAMEPAD_PAUSE_ID];
-                    }
-                }
                 break;
-            }
 
-            case SDL_TEXTINPUT:
-                HandleWMCharMessage(ev.text.text[0]);
+            case SDL_JOYHATMOTION:
+                if (gamepadButtonByHatId.count(ev.jhat.value)) {
+                    pressedGamepadButtonsThisFrame &=
+                        ~(GAMEPAD_UP | GAMEPAD_DOWN | GAMEPAD_LEFT | GAMEPAD_RIGHT);
+                    pressedGamepadButtons &= ~(GAMEPAD_UP | GAMEPAD_DOWN | GAMEPAD_LEFT | GAMEPAD_RIGHT);
+                    pressedGamepadButtonsThisFrame |= gamepadButtonByHatId[ev.jhat.value];
+                }
                 break;
 
 #ifdef K2_UI_PC
@@ -1209,14 +1248,14 @@ extern "C" int SDL_main(int argc, char** argv)
                 if (SDL_IsChromebook() &&
                     strcmp(SDL_GetHint("SDL_ANDROID_SEPARATE_MOUSE_AND_TOUCH"), "1") == 0) {
                     float fX = static_cast<float>(ev.motion.x) / static_cast<float>(nWindowW);
-                    float fY = 1.0f - static_cast<float>(ev.motion.y) / static_cast<float>(nWindowH);
+                    float fY = static_cast<float>(ev.motion.y) / static_cast<float>(nWindowH);
                     mouseCameraMovement = 0.0f;
                     if ((!IsGUIInGameOn() || IosAnyMainPanelUp()) && GetMiniGamePlayingType() == 0) {
                         GameMouseMove(false, static_cast<int>(fX * static_cast<float>(g_SDL_mode.w)),
-                                      static_cast<int>(fY * static_cast<float>(g_SDL_mode.h)));
+                                      static_cast<int>(static_cast<float>(g_SDL_mode.h) * (1.0f - fY)));
                     } else if (IsGamePaused()) {
                         GameMouseMove(false, static_cast<int>(fX * static_cast<float>(g_SDL_mode.w)),
-                                      static_cast<int>(fY * static_cast<float>(g_SDL_mode.h)));
+                                      static_cast<int>(static_cast<float>(g_SDL_mode.h) * (1.0f - fY)));
                     } else {
                         auto_run_active = 0;
                         float fMove = static_cast<float>(ev.motion.xrel) / 80.0f;
@@ -1237,14 +1276,16 @@ extern "C" int SDL_main(int argc, char** argv)
             case SDL_MOUSEBUTTONDOWN:
                 if (SDL_IsChromebook() && nMouseButton == -1 &&
                     strcmp(SDL_GetHint("SDL_ANDROID_SEPARATE_MOUSE_AND_TOUCH"), "1") == 0) {
-                    last_touch_x = static_cast<float>(ev.button.x) / static_cast<float>(nWindowW);
-                    current_touch_y = static_cast<float>(ev.button.y) / static_cast<float>(nWindowH);
-                    current_touch_x = last_touch_x;
-                    last_touch_y = current_touch_y;
-                    nMouseButton = ev.button.button;
+                    float fX = static_cast<float>(ev.button.x) / static_cast<float>(nWindowW);
+                    float fY = static_cast<float>(ev.button.y) / static_cast<float>(nWindowH);
+                    nDownX = static_cast<int>(static_cast<float>(g_SDL_mode.w) * fX);
+                    nDownY = static_cast<int>(static_cast<float>(g_SDL_mode.h) * (1.0f - fY));
                     auto_run_active = 0;
-                    nDownX = static_cast<int>(last_touch_x * static_cast<float>(g_SDL_mode.w));
-                    nDownY = static_cast<int>((1.0f - current_touch_y) * static_cast<float>(g_SDL_mode.h));
+                    nMouseButton = ev.button.button;
+                    last_touch_x = fX;
+                    last_touch_y = fY;
+                    current_touch_x = last_touch_x;
+                    current_touch_y = last_touch_y;
                     s_bMouseDownPending = 1;
                     GameMouseMove(true, nDownX, nDownY);
                     bProcessEvents = false;
@@ -1254,18 +1295,19 @@ extern "C" int SDL_main(int argc, char** argv)
             case SDL_MOUSEBUTTONUP:
                 if (SDL_IsChromebook() && ev.button.button == nMouseButton &&
                     strcmp(SDL_GetHint("SDL_ANDROID_SEPARATE_MOUSE_AND_TOUCH"), "1") == 0) {
-                    float fX = static_cast<float>(ev.button.x) / static_cast<float>(nWindowW);
-                    float fY = 1.0f - static_cast<float>(ev.button.y) / static_cast<float>(nWindowH);
                     last_touch_x = 0.0f;
                     last_touch_y = 0.0f;
-                    int nUpX = static_cast<int>(fX * static_cast<float>(g_SDL_mode.w));
-                    int nUpY = static_cast<int>(fY * static_cast<float>(g_SDL_mode.h));
                     current_touch_x = 0.0f;
                     current_touch_y = 0.0f;
+                    float fX = static_cast<float>(ev.button.x) / static_cast<float>(nWindowW);
+                    float fY = static_cast<float>(ev.button.y) / static_cast<float>(nWindowH);
+                    int nUpX = static_cast<int>(fX * static_cast<float>(g_SDL_mode.w));
+                    int nUpY = static_cast<int>(static_cast<float>(g_SDL_mode.h) * (1.0f - fY));
                     GameMouseUp(nUpX, nUpY);
                     nMouseButton = -1;
-                    if (static_cast<int>(__builtin_fabsf(static_cast<float>((nUpX - nDownX) * 160) / fXdpi)) < 14 &&
-                        static_cast<int>(__builtin_fabsf(static_cast<float>((nUpY - nDownY) * 160) / fYdpi)) < 14) {
+                    int nDX = static_cast<int>(__builtin_fabsf(static_cast<float>((nUpX - nDownX) * 160) / fXdpi));
+                    int nDY = static_cast<int>(__builtin_fabsf(static_cast<float>((nUpY - nDownY) * 160) / fYdpi));
+                    if (nDX < 14 && nDY < 14) {
                         GameClick(nUpX, nUpY);
                         nMouseButton = -1;
                     }
@@ -1279,143 +1321,104 @@ extern "C" int SDL_main(int argc, char** argv)
                     float fX = static_cast<float>(ev.wheel.mouseX) / static_cast<float>(nWindowW);
                     float fY = static_cast<float>(ev.wheel.mouseY) / static_cast<float>(nWindowH);
                     nDownX = static_cast<int>(fX * static_cast<float>(g_SDL_mode.w));
-                    nDownY = static_cast<int>((1.0f - fY) * static_cast<float>(g_SDL_mode.h));
-                    GameMouseWheel(nDownX, nDownY, ev.wheel.direction ? ev.wheel.x : ev.wheel.y);
+                    nDownY = static_cast<int>(static_cast<float>(g_SDL_mode.h) * (1.0f - fY));
+                    GameMouseWheel(nDownX, nDownY, ev.wheel.direction == 0 ? ev.wheel.y : ev.wheel.x);
                 }
                 break;
 #endif
 
-            case SDL_JOYAXISMOTION:
-                switch (ev.jaxis.axis) {
-                case 0:
-                    if ((!IsGUIInGameOn() || IosAnyMainPanelUp()) && GetMiniGamePlayingType() == 0) {
-                        AxisAsButtons(ev.jaxis.value, GAMEPAD_RIGHT, GAMEPAD_LEFT);
-                        ios_gamepad_analog0X = 0.0f;
-                    } else {
-                        ios_gamepad_analog0X = AxisValue(ev.jaxis.value);
+            case SDL_KEYDOWN: {
+                if (SDL_IsChromebook()) {
+                    bool bMenu = (!IsGUIInGameOn() || IosAnyMainPanelUp()) &&
+                                 GetMiniGamePlayingType() == 0;
+                    switch (ev.key.keysym.scancode) {
+                    case SDL_SCANCODE_BACKSPACE:
+                    case SDL_SCANCODE_KP_BACKSPACE:
+                        HandleWMCharMessage(8);
+                        break;
+                    case SDL_SCANCODE_RIGHT:
+                        if (!bMenu)
+                            ios_gamepad_analog0X = 1.0f;
+                        else
+                            pressedKey |= ev.key.keysym.scancode;
+                        break;
+                    case SDL_SCANCODE_LEFT:
+                        if (!bMenu)
+                            ios_gamepad_analog0X = -1.0f;
+                        else
+                            pressedKey |= ev.key.keysym.scancode;
+                        break;
+                    case SDL_SCANCODE_DOWN:
+                        if (!bMenu)
+                            ios_gamepad_analog0Y = 1.0f;
+                        else
+                            pressedKey |= ev.key.keysym.scancode;
+                        break;
+                    case SDL_SCANCODE_UP:
+                        if (!bMenu)
+                            ios_gamepad_analog0Y = -1.0f;
+                        else
+                            pressedKey |= ev.key.keysym.scancode;
+                        break;
+                    default:
+                        pressedKey |= ev.key.keysym.scancode;
+                        break;
                     }
-                    break;
-                case 1:
-                    if ((!IsGUIInGameOn() || IosAnyMainPanelUp()) && GetMiniGamePlayingType() == 0) {
-                        AxisAsButtons(ev.jaxis.value, GAMEPAD_DOWN, GAMEPAD_UP);
-                        ios_gamepad_analog0Y = 0.0f;
-                    } else {
-                        ios_gamepad_analog0Y = AxisValue(ev.jaxis.value);
-                    }
-                    break;
-                case 2:
-                    ios_gamepad_analog1X = AxisValue(ev.jaxis.value);
-                    break;
-                case 3:
-#ifdef K2_HOST_BUILD
-                    // A message box over the HUD (the combat tutorials) scrolls with the right stick.
-                    if ((!IsGUIInGameOn() || IosAnyMainPanelUp() || K2HostModalPanelUp()) &&
-                        GetMiniGamePlayingType() == 0) {
-#else
-                    if ((!IsGUIInGameOn() || IosAnyMainPanelUp()) && GetMiniGamePlayingType() == 0) {
-#endif
-                        AxisAsButtons(ev.jaxis.value, GAMEPAD_RSTICK_DOWN, GAMEPAD_RSTICK_UP);
-                        ios_gamepad_analog1Y = 0.0f;
-                    } else {
-                        ios_gamepad_analog1Y = AxisValue(ev.jaxis.value);
-                    }
-                    break;
-                case 4:
-                    if (ev.jaxis.value > 0) {
-                        if (!(pressedGamepadButtons & GAMEPAD_LT))
-                            pressedGamepadButtonsThisFrame |= GAMEPAD_LT;
-                    } else {
-                        pressedGamepadButtons &= ~GAMEPAD_LT;
-                    }
-                    break;
-                case 5:
-                    if (ev.jaxis.value > 0) {
-                        if (!(pressedGamepadButtons & GAMEPAD_RT))
-                            pressedGamepadButtonsThisFrame |= GAMEPAD_RT;
-                    } else {
-                        pressedGamepadButtons &= ~GAMEPAD_RT;
-                    }
-                    break;
-                }
-                break;
-
-            case SDL_JOYHATMOTION:
-                if (gamepadButtonByHatId.count(ev.jhat.value)) {
-                    pressedGamepadButtons &= ~(GAMEPAD_UP | GAMEPAD_DOWN | GAMEPAD_LEFT | GAMEPAD_RIGHT);
-                    pressedGamepadButtonsThisFrame &=
-                        ~(GAMEPAD_UP | GAMEPAD_DOWN | GAMEPAD_LEFT | GAMEPAD_RIGHT);
-                    pressedGamepadButtonsThisFrame |= gamepadButtonByHatId[ev.jhat.value];
-                }
-                break;
-
-            case SDL_JOYBUTTONDOWN:
-                if (gamepadButtonById.count(ev.jbutton.button))
-                    pressedGamepadButtonsThisFrame |= gamepadButtonById[ev.jbutton.button];
-                break;
-
-            case SDL_JOYBUTTONUP:
-                if (gamepadButtonById.count(ev.jbutton.button)) {
-                    if ((pressedGamepadButtons & gamepadButtonById[ev.jbutton.button]) == 0) {
-                        pressedGamepadButtonsThisFrame |= gamepadButtonById[ev.jbutton.button];
-                    } else {
-                        pressedGamepadButtonsThisFrame &= ~gamepadButtonById[ev.jbutton.button];
-                        pressedGamepadButtons &= ~gamepadButtonById[ev.jbutton.button];
+                } else {
+                    switch (ev.key.keysym.scancode) {
+                    case SDL_SCANCODE_RETURN:
+                    case SDL_SCANCODE_RETURN2:
+                        SDL_StopTextInput();
+                        break;
+                    case SDL_SCANCODE_BACKSPACE:
+                    case SDL_SCANCODE_KP_BACKSPACE:
+                        HandleWMCharMessage(8);
+                        break;
+                    case SDL_SCANCODE_AUDIOSTOP:
+                    case SDL_SCANCODE_AUDIOPLAY:
+                        pressedGamepadButtonsThisFrame |= GAMEPAD_PAUSE;
+                        break;
                     }
                 }
+                if (ev.key.keysym.sym == K1_SDLK_AC_BACK)
+                    pressedGamepadButtonsThisFrame |=
+                        gamepadButtonById[BACKBUTTON_AS_GAMEPAD_PAUSE_ID];
                 break;
+            }
 
-            case SDL_JOYDEVICEADDED:
-                OpenFirstJoystick(ev.jdevice.which);
-                break;
-            case SDL_JOYDEVICEREMOVED:
-                CloseFirstJoystick(ev.jdevice.which);
-                break;
-
-            case SDL_FINGERDOWN:
-                if (nFingerId == -1) {
-                    nFingerId = ev.tfinger.fingerId;
-                    auto_run_active = 0;
-                    last_touch_x = ev.tfinger.x;
-                    current_touch_x = ev.tfinger.x;
-                    last_touch_y = ev.tfinger.y;
-                    current_touch_y = ev.tfinger.y;
-                    nDownX = static_cast<int>(ev.tfinger.x * static_cast<float>(g_SDL_mode.w));
-                    nDownY = static_cast<int>((1.0f - ev.tfinger.y) * static_cast<float>(g_SDL_mode.h));
-                    s_bMouseDownPending = 1;
-                    GameMouseMove(true, nDownX, nDownY);
-                    bProcessEvents = false;
+            case SDL_KEYUP: {
+                ios_gamepad_analog0X = 0.0f;
+                ios_gamepad_analog0Y = 0.0f;
+                switch (ev.key.keysym.scancode) {
+                case SDL_SCANCODE_AUDIOSTOP:
+                case SDL_SCANCODE_AUDIOPLAY:
+                    pressedGamepadButtonsThisFrame &= ~GAMEPAD_PAUSE;
+                    pressedGamepadButtons &= ~GAMEPAD_PAUSE;
+                    break;
                 }
-                break;
-
-            case SDL_FINGERUP:
-                if (ev.tfinger.fingerId == nFingerId) {
-                    if (SWGuiGetAutoRun())
-                        auto_run_active = 1;
-                    float fX = ev.tfinger.x * static_cast<float>(g_SDL_mode.w);
-                    last_touch_x = 0.0f;
-                    float fY = (1.0f - ev.tfinger.y) * static_cast<float>(g_SDL_mode.h);
-                    last_touch_y = 0.0f;
-                    int nUpX = static_cast<int>(fX);
-                    int nUpY = static_cast<int>(fY);
-                    current_touch_x = 0.0f;
-                    current_touch_y = 0.0f;
-                    GameMouseUp(nUpX, nUpY);
-                    nFingerId = -1;
-                    if (static_cast<int>(__builtin_fabsf(static_cast<float>((nUpX - nDownX) * 160) / fXdpi)) < 14 &&
-                        static_cast<int>(__builtin_fabsf(static_cast<float>((nUpY - nDownY) * 160) / fYdpi)) < 14) {
-                        GameClick(nUpX, nUpY);
-                        nFingerId = -1;
+                if (ev.key.keysym.sym == K1_SDLK_AC_BACK) {
+                    if (SDL_IsScreenKeyboardShown(g_SDL_Window) && !SDL_IsChromebook()) {
+                        SDL_StopTextInput();
+                    } else {
+                        g_BackButtonEvent = true;
+                        pressedGamepadButtonsThisFrame &=
+                            ~gamepadButtonById[BACKBUTTON_AS_GAMEPAD_PAUSE_ID];
+                        pressedGamepadButtons &= ~gamepadButtonById[BACKBUTTON_AS_GAMEPAD_PAUSE_ID];
                     }
-                    bProcessEvents = false;
                 }
                 break;
+            }
 
-            case SDL_FINGERMOTION:
-                if (ev.tfinger.fingerId == nFingerId) {
-                    current_touch_x = ev.tfinger.x;
-                    current_touch_y = ev.tfinger.y;
-                    GameMouseMove(false, static_cast<int>(ev.tfinger.x * static_cast<float>(g_SDL_mode.w)),
-                                  static_cast<int>((1.0f - ev.tfinger.y) * static_cast<float>(g_SDL_mode.h)));
+            case SDL_TEXTINPUT:
+                HandleWMCharMessage(ev.text.text[0]);
+                break;
+
+            case SDL_WINDOWEVENT:
+                if (ev.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
+                    GameGainedFocus();
+                } else if (ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+                    GameLostFocus();
+                    bLostFocus = true;
                 }
                 break;
             }

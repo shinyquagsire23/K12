@@ -1099,6 +1099,7 @@ int CSWSObject::DoDamageResistance(CSWSCreature* pAttacker, int nDamage, unsigne
 {
     int nBit;
     int nResistIndex K2_UNSET;
+    int nBestIndex;
 #if KOTOR1
     int bTypeMatch = 0;
     int nDamageTypeBits = 0;
@@ -1111,11 +1112,11 @@ int CSWSObject::DoDamageResistance(CSWSCreature* pAttacker, int nDamage, unsigne
     if (m_effects.m_count > 0) {
         for (nBit = 0; nBit < 15; nBit++) {
             if ((nFlags >> nBit) & 1) {
+                nBestIndex = 0;
+                int nBestAmount = 0;
                 int i = 0;
                 if (AsSWSCreature() != 0)
                     i = AsSWSCreature()->m_pStats->m_iFirstDamageResistance;
-                int nBestIndex = 0;
-                int nBestAmount = 0;
                 for (; i < m_effects.m_count; i++) {
                     CGameEffect* pEffect = m_effects.m_pArray[i];
                     if (pEffect->m_subType > CSWSEffectListHandler::EFFECT_DAMAGE_RESISTANCE)
@@ -1303,112 +1304,128 @@ int CSWSObject::DoDamageResistance(CSWSCreature* pAttacker, int nDamage, unsigne
     return nDamage;
 }
 
+// K1 clamps the soaked damage with std::min, K2 with a macro.
+#if KOTOR1
+#define DAMAGE_MIN(a, b) std::min(a, b)
+#else
+#define DAMAGE_MIN(a, b) ((a) > (b) ? (b) : (a))
+#endif
+
 int CSWSObject::DoDamageReduction(CSWSCreature* pAttacker, int nDamage, unsigned char nPower,
                                   int bNoFeedback, int bQueueOnAttack)
 {
     int nStart = 0;
     if (AsSWSCreature() != 0)
         nStart = AsSWSCreature()->m_pStats->m_iFirstDamageReduction;
+    int nReduction = 0;
+    int nMinPower = 0;
+    int nBest = 0;
+    int bFound = 0;
     if (m_effects.m_count > 0) {
-        int nReduction = 0;
-        int nMinPower = 0;
-        int nBest = 0;
-        int bFound = 0;
-        for (int i = nStart; i < m_effects.m_count; i++) {
-            CGameEffect* pEffect = m_effects.m_pArray[i];
-            if (pEffect->m_subType > CSWSEffectListHandler::EFFECT_DAMAGE_REDUCTION)
+        for (int i = nStart; i < m_effects.m_count; ++i) {
+            CGameEffect* pEffect = m_effects[i];
+            if (m_effects[i]->m_subType > CSWSEffectListHandler::EFFECT_DAMAGE_REDUCTION)
                 break;
             if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_DAMAGE_REDUCTION) {
                 int nAmount = pEffect->GetInteger(0);
                 int nPowerRequired = pEffect->GetInteger(1);
                 if (nAmount > nReduction) {
-                    bFound = 1;
                     nBest = i;
-                    nMinPower = nPowerRequired;
                     nReduction = nAmount;
+                    nMinPower = nPowerRequired;
+                    bFound = 1;
                 }
             }
-        }
-        if (bFound != 0) {
-            int nUses = m_effects.m_pArray[nBest]->GetInteger(2);
-            if (nUses != 0) {
-                if (nUses - nDamage > 0) {
-                    if (bNoFeedback == 0)
-                        m_effects.m_pArray[nBest]->SetInteger(2, nUses - nDamage);
-                } else {
-                    if (bNoFeedback == 0)
-                        RemoveEffectById(m_effects.m_pArray[nBest]->m_effectId);
-                    nReduction = nUses;
-                }
-            }
-            if (bNoFeedback == 0 && nMinPower > nPower) {
-                if (pAttacker != 0 && bQueueOnAttack == 1) {
-                    CSWCCMessageData* pData = new CSWCCMessageData;
-                    pData->SetObjectID(0, m_objectId);
-                    int nAttack = pAttacker->m_pCombatRound->m_currentAttack;
-                    if (nUses != 0) {
-                        pData->SetInteger(0, FEEDBACK_DAMAGE_REDUCED_REMAINING);
-                        if (nUses - nDamage > 0) {
-                            int nSoaked = nReduction > nDamage ? nDamage : nReduction;
-                            pData->SetInteger(1, nSoaked);
-                            pData->SetInteger(2, nUses - nSoaked);
-                        } else {
-                            pData->SetInteger(1, nUses);
-                            pData->SetInteger(2, 0);
-                        }
-                        pAttacker->m_pCombatRound->GetAttack(nAttack)->m_messages.Add(pData);
-                    } else {
-                        pData->SetInteger(0, FEEDBACK_DAMAGE_REDUCED);
-                        pData->SetInteger(1, nReduction > nDamage ? nDamage : nReduction);
-                        pAttacker->m_pCombatRound->GetAttack(nAttack)->m_messages.Add(pData);
-                    }
-                } else {
-                    CSWCCMessageData* pMine = new CSWCCMessageData;
-                    CSWCCMessageData* pTheirs = new CSWCCMessageData;
-                    pMine->SetObjectID(0, m_objectId);
-                    if (nUses != 0) {
-                        if (nUses - nDamage > 0) {
-                            int nSoaked = nReduction > nDamage ? nDamage : nReduction;
-                            pMine->SetInteger(1, nSoaked);
-                            pMine->SetInteger(2, nUses - nSoaked);
-                        } else {
-                            pMine->SetInteger(1, nUses);
-                            pMine->SetInteger(2, 0);
-                        }
-                        pMine->CopyTo(pTheirs);
-                        if (AsSWSCreature() != 0)
-                            AsSWSCreature()->SendFeedbackMessage(FEEDBACK_DAMAGE_REDUCED_REMAINING, pMine);
-                        else
-                            delete pMine;
-                        if (pAttacker != 0)
-                            pAttacker->SendFeedbackMessage(FEEDBACK_DAMAGE_REDUCED_REMAINING, pTheirs);
-                        else
-                            delete pTheirs;
-                    } else {
-                        pMine->SetInteger(1, nReduction > nDamage ? nDamage : nReduction);
-                        pMine->CopyTo(pTheirs);
-                        if (AsSWSCreature() != 0)
-                            AsSWSCreature()->SendFeedbackMessage(FEEDBACK_DAMAGE_REDUCED, pMine);
-                        else
-                            delete pMine;
-                        if (pAttacker != 0)
-                            pAttacker->SendFeedbackMessage(FEEDBACK_DAMAGE_REDUCED, pTheirs);
-                        else
-                            delete pTheirs;
-                    }
-                }
-            }
-            if (nMinPower > nPower) {
-                nDamage -= nReduction;
-                if (nDamage < 0)
-                    nDamage = 0;
-            }
-            return nDamage;
         }
     }
-    if (AsSWSCreature() == 0 || nDamage > 0)
+
+    if (bFound == 0) {
+#if KOTOR1
+        if (AsSWSCreature() != 0 && nDamage < 0)
+            nDamage = 0;
         return nDamage;
-    return 0;
+#else
+        if (AsSWSCreature() == 0 || nDamage > 0)
+            return nDamage;
+        return 0;
+#endif
+    }
+
+    int nUses = m_effects[nBest]->GetInteger(2);
+    if (nUses != 0) {
+        if (nUses - nDamage > 0) {
+            if (bNoFeedback == 0)
+                m_effects[nBest]->SetInteger(2, nUses - nDamage);
+        } else {
+            nReduction = nUses;
+            if (bNoFeedback == 0)
+                RemoveEffectById(m_effects[nBest]->m_effectId);
+        }
+    }
+
+    if (bNoFeedback == 0 && nPower < nMinPower) {
+        if (bQueueOnAttack == 1 && pAttacker != 0) {
+            CSWCCMessageData* pData = new CSWCCMessageData;
+            pData->SetObjectID(0, m_objectId);
+            int nAttack = pAttacker->m_pCombatRound->m_currentAttack;
+            if (nUses != 0) {
+                pData->SetInteger(0, FEEDBACK_DAMAGE_REDUCED_REMAINING);
+                if (nUses - nDamage > 0) {
+                    int nSoaked = DAMAGE_MIN(nReduction, nDamage);
+                    pData->SetInteger(1, nSoaked);
+                    pData->SetInteger(2, nUses - nSoaked);
+                } else {
+                    pData->SetInteger(1, nUses);
+                    pData->SetInteger(2, 0);
+                }
+                pAttacker->m_pCombatRound->GetAttack(nAttack)->m_messages.Add(pData);
+            } else {
+                pData->SetInteger(0, FEEDBACK_DAMAGE_REDUCED);
+                pData->SetInteger(1, DAMAGE_MIN(nReduction, nDamage));
+                pAttacker->m_pCombatRound->GetAttack(nAttack)->m_messages.Add(pData);
+            }
+        } else {
+            CSWCCMessageData* pData = new CSWCCMessageData;
+            CSWCCMessageData* pAttackerData = new CSWCCMessageData;
+            pData->SetObjectID(0, m_objectId);
+            if (nUses != 0) {
+                if (nUses - nDamage > 0) {
+                    int nSoaked = DAMAGE_MIN(nReduction, nDamage);
+                    pData->SetInteger(1, nSoaked);
+                    pData->SetInteger(2, nUses - nSoaked);
+                } else {
+                    pData->SetInteger(1, nUses);
+                    pData->SetInteger(2, 0);
+                }
+                pData->CopyTo(pAttackerData);
+                if (AsSWSCreature() != 0)
+                    AsSWSCreature()->SendFeedbackMessage(FEEDBACK_DAMAGE_REDUCED_REMAINING, pData);
+                else
+                    delete pData;
+                if (pAttacker != 0)
+                    pAttacker->SendFeedbackMessage(FEEDBACK_DAMAGE_REDUCED_REMAINING, pAttackerData);
+                else
+                    delete pAttackerData;
+            } else {
+                pData->SetInteger(1, DAMAGE_MIN(nReduction, nDamage));
+                pData->CopyTo(pAttackerData);
+                if (AsSWSCreature() != 0)
+                    AsSWSCreature()->SendFeedbackMessage(FEEDBACK_DAMAGE_REDUCED, pData);
+                else
+                    delete pData;
+                if (pAttacker != 0)
+                    pAttacker->SendFeedbackMessage(FEEDBACK_DAMAGE_REDUCED, pAttackerData);
+                else
+                    delete pAttackerData;
+            }
+        }
+    }
+    if (nPower < nMinPower) {
+        nDamage -= nReduction;
+        if (nDamage < 0)
+            nDamage = 0;
+    }
+    return nDamage;
 }
 
 int CSWSObject::DoDamageImmunity(CSWSCreature* pAttacker, int nDamage, unsigned short nFlags,
@@ -1651,20 +1668,21 @@ void CSWSObject::RemoveEffectBySpellId(unsigned int nSpellId) {
 
 int CSWSObject::RemoveEffectById(uint64_ll_t effectId)
 {
+    CExoArrayList<CGameEffect*>& lstEffects = m_effects;
     CServerAIMaster* pAIMaster = g_pAppManager->m_pServerExoApp->GetServerAIMaster();
     int i = 0;
     int bRemoved = 0;
-    while (i < m_effects.m_count) {
-        CGameEffect* pEffect = m_effects.m_pArray[i];
+    while (i < lstEffects.m_count) {
+        CGameEffect* pEffect = lstEffects.m_pArray[i];
         if (pEffect->m_effectId == effectId) {
             CGameObject* pCreator =
                 g_pAppManager->m_pServerExoApp->GetGameObject(pEffect->m_creatorId);
             if (pAIMaster->OnEffectRemoved(this, pEffect)
                 == CSWSEffectListHandler::DELETE_EFFECT) {
                 int nIndex = 0;
-                while (nIndex < m_effects.m_count && m_effects.m_pArray[nIndex] != pEffect)
+                while (nIndex < lstEffects.m_count && lstEffects.m_pArray[nIndex] != pEffect)
                     nIndex++;
-                m_effects.DelIndex(nIndex);
+                lstEffects.DelIndex(nIndex);
                 if (m_objectType == CGameObject::OBJECT_TYPE_CREATURE)
                     UpdateEffectPtrs();
                 if (m_objectType == CGameObject::OBJECT_TYPE_CREATURE)

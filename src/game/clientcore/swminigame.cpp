@@ -1211,7 +1211,8 @@ void CSWMiniGame::DoHitCheck()
             }
         }
 
-        // Module 107PER does not use explode bullets at all.
+        // Only module 107PER sweeps its bullets against the scene and the area's objects
+        // (CompareNoCase is nonzero on a match).
         int nModuleName =
             g_pAppManager->m_pClientExoApp->GetModule()->GetModuleDisplayName().CompareNoCase("107PER");
         if (bHit != 0)
@@ -1252,54 +1253,54 @@ void CSWMiniGame::DoHitCheck()
 
         CSWSArea* pServerArea = g_pAppManager->m_pServerExoApp->GetModule()->GetArea();
         unsigned long long oid;
-        for (int fObject = pServerArea->GetFirstObjectInArea(oid);
-             fObject != 0;
-             fObject = pServerArea->GetNextObjectInArea(oid))
+        if (pServerArea->GetFirstObjectInArea(oid))
         {
-            CSWMGBehaviorBullet* pBehavior = static_cast<CSWMGBehaviorBullet*>(pBullet->GetBehavior(BEHAVIOR_TYPE_MGBULLET));
-            if (pBehavior == 0)
-                break;
-
-            unsigned int nClientId =
-                static_cast<unsigned int>(g_pAppManager->m_pClientExoApp->ServerToClientObjectId(oid));
-            CGameObject* pObject = g_pAppManager->m_pClientExoApp->GetGameObject(nClientId);
-            if (pObject == 0)
-                continue;
-            // Only creatures and placeables have a model to hit; a party member is spared.
-            if (pObject->AsSWCCreature() == 0 && pObject->AsSWCPlaceable() == 0)
-                continue;
-            Gob* pModel;
-            if (pObject->AsSWCCreature() == 0)
+            do
             {
-                pModel = pObject->AsSWCPlaceable()->GetModel(CSWCObject::ANIM_MODEL_BODY, 1);
-            }
-            else
-            {
-                CSWSCreature* pServerCreature = pObject->AsSWCCreature()->GetServerCreature();
-                if (pServerCreature != 0 && pServerCreature->m_bInParty != 0)
-                    continue;
-                pModel = pObject->AsSWCCreature()->GetModel(CSWCObject::ANIM_MODEL_BODY, 1);
-            }
-            if (pModel == 0)
-                continue;
+                CSWMGBehaviorBullet* pBehavior = static_cast<CSWMGBehaviorBullet*>(pBullet->GetBehavior(BEHAVIOR_TYPE_MGBULLET));
+                if (pBehavior == 0)
+                    break;
 
-            CHitInfo aiHit(0, ~CHitInfo::kMaterialTrigger, 0);
-            aiHit.m_bHitBoundingBoxes = 1;
-            if (pModel->HitCheck(pBullet->GetPreviousPosition(), pBullet->GetPosition(),
-                                 0, &aiHit) != 0)
-            {
-                CScriptEvent* pEvent = new CScriptEvent();
-                pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_USER_DEFINED_EVENT;
-                pEvent->SetInteger(0, pBehavior->m_bullet.m_nDamage);
-                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                    0, 0, oid, oid, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+                unsigned int nClientId =
+                    static_cast<unsigned int>(g_pAppManager->m_pClientExoApp->ServerToClientObjectId(oid));
+                CGameObject* pObject = g_pAppManager->m_pClientExoApp->GetGameObject(nClientId);
+                // Only creatures and placeables have a model to hit; a party member is spared.
+                if (pObject != 0 && (pObject->AsSWCCreature() != 0 || pObject->AsSWCPlaceable() != 0))
+                {
+                    Gob* pModel = 0;
+                    if (pObject->AsSWCCreature() != 0)
+                    {
+                        CSWSCreature* pServerCreature = pObject->AsSWCCreature()->GetServerCreature();
+                        if (pServerCreature == 0 || pServerCreature->m_bInParty == 0)
+                            pModel = pObject->AsSWCCreature()->GetModel(CSWCObject::ANIM_MODEL_BODY, 1);
+                    }
+                    else
+                    {
+                        pModel = pObject->AsSWCPlaceable()->GetModel(CSWCObject::ANIM_MODEL_BODY, 1);
+                    }
 
-                delete pBullet;
-                delete m_bullets.m_pArray[i];
-                m_bullets.DelIndex(i);
-                bHit = 1;
-                break;
-            }
+                    if (pModel != 0)
+                    {
+                        CHitInfo aiHit(0, ~CHitInfo::kMaterialTrigger, 0);
+                        aiHit.m_bHitBoundingBoxes = 1;
+                        if (pModel->HitCheck(pBullet->GetPreviousPosition(), pBullet->GetPosition(),
+                                             0, &aiHit) != 0)
+                        {
+                            CScriptEvent* pEvent = new CScriptEvent();
+                            pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_USER_DEFINED_EVENT;
+                            pEvent->SetInteger(0, pBehavior->m_bullet.m_nDamage);
+                            g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                                0, 0, oid, oid, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+
+                            delete pBullet;
+                            delete m_bullets.m_pArray[i];
+                            m_bullets.DelIndex(i);
+                            bHit = 1;
+                            break;
+                        }
+                    }
+                }
+            } while (pServerArea->GetNextObjectInArea(oid));
         }
     }
 

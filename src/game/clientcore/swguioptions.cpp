@@ -115,18 +115,18 @@ CSWGuiOptionsGraphicsAdvanced::CSWGuiOptionsGraphicsAdvanced(CSWGuiManager* pGui
 
     // The help strrefs the layout resource does not carry; every button of a cycler group
     // shares one.
-    m_btnAntiAlias.m_tail.m_nUserData = STRREF_DESC_ANTIALIAS;
-    m_btnAntiAliasLeft.m_tail.m_nUserData = STRREF_DESC_ANTIALIAS;
-    m_btnAntiAliasRight.m_tail.m_nUserData = STRREF_DESC_ANTIALIAS;
-    m_btnTexQual.m_tail.m_nUserData = STRREF_DESC_TEXTURE_QUALITY;
-    m_btnTexQualLeft.m_tail.m_nUserData = STRREF_DESC_TEXTURE_QUALITY;
-    m_btnTexQualRight.m_tail.m_nUserData = STRREF_DESC_TEXTURE_QUALITY;
-    m_cbFrameBuffer.m_tail.m_nUserData = STRREF_DESC_FRAME_BUFFER_EFFECTS;
-    m_btnAnisotropy.m_tail.m_nUserData = STRREF_DESC_ANISOTROPY;
-    m_btnAnisotropyLeft.m_tail.m_nUserData = STRREF_DESC_ANISOTROPY;
-    m_btnAnisotropyRight.m_tail.m_nUserData = STRREF_DESC_ANISOTROPY;
-    m_cbSoftShadows.m_tail.m_nUserData = STRREF_DESC_SOFT_SHADOWS;
-    m_cbVSync.m_tail.m_nUserData = STRREF_DESC_VSYNC;
+    m_btnAntiAlias.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_ANTIALIAS));
+    m_btnAntiAliasLeft.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_ANTIALIAS));
+    m_btnAntiAliasRight.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_ANTIALIAS));
+    m_btnTexQual.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_TEXTURE_QUALITY));
+    m_btnTexQualLeft.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_TEXTURE_QUALITY));
+    m_btnTexQualRight.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_TEXTURE_QUALITY));
+    m_cbFrameBuffer.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_FRAME_BUFFER_EFFECTS));
+    m_btnAnisotropy.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_ANISOTROPY));
+    m_btnAnisotropyLeft.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_ANISOTROPY));
+    m_btnAnisotropyRight.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_ANISOTROPY));
+    m_cbSoftShadows.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_SOFT_SHADOWS));
+    m_cbVSync.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_VSYNC));
     m_listBoxDesc.m_nScrollSound = GUISOUND_ENTERED_DEFAULT;
 
     InitControl(m_btnBack, CExoString("BTN_BACK"), 1, 1, 0, 0, 0);
@@ -276,7 +276,7 @@ void CSWGuiOptionsGraphicsAdvanced::OnVSync(CSWGuiControl* pControl) {
 
 void CSWGuiOptionsGraphicsAdvanced::OnEnterSlot(CSWGuiControl* pControl)
 {
-    SetDescription(pControl->m_tail.m_nUserData);
+    SetDescription(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
 }
 
 void CSWGuiOptionsGraphicsAdvanced::OnEnterDefault(CSWGuiControl* pControl)
@@ -788,7 +788,7 @@ void CSWGuiOptionsGraphicsAdvanced::K2QolAddRows()
     CSWGuiExtent extent = m_cbVSync.m_extent;
     extent.y += nPitch;
     m_cbFramerateLock.SetExtent(extent);
-    m_cbFramerateLock.m_tail.m_nUserData = kQolDescFramerate;
+    m_cbFramerateLock.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(kQolDescFramerate));
     AddControl(&m_cbFramerateLock);
     m_cbFramerateLock.m_text.m_params.SetText(CExoString(kK1FramerateCaption));
 #else
@@ -808,7 +808,7 @@ void CSWGuiOptionsGraphicsAdvanced::K2QolAddRows()
         K2QolMarkFitText(&row.m_text);   // built by hand, so CSWGuiButton::Load never marked it
 #endif
         row.m_text.m_params.SetText(CExoString(apszCaptions[i]));
-        row.m_tail.m_nUserData = anDescriptions[i];
+        row.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(anDescriptions[i]));
     }
     m_cbForceSpeed.AddEvent(SWGUIEVENT_FOCUS, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsGraphicsAdvanced::OnEnterSlot));
     m_cbForceSpeed.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsGraphicsAdvanced::OnForceSpeed));
@@ -897,55 +897,55 @@ void CSWGuiOptionsFeedback::PopulateOptionsListbox()
         {
         case 0:
             pCheckbox->m_text.m_params.SetStrRef(STRREF_HIDE_UNEQUIPPABLE);
-            pCheckbox->m_tail.m_nUserData = STRREF_DESC_HIDE_UNEQUIPPABLE;
+            pCheckbox->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_HIDE_UNEQUIPPABLE));
             pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnHide));
             pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnHide));
             break;
         case 1:
             pCheckbox->m_text.m_params.SetStrRef(STRREF_TUTORIAL_POPUPS);
-            pCheckbox->m_tail.m_nUserData = STRREF_DESC_TUTORIAL_POPUPS;
+            pCheckbox->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_TUTORIAL_POPUPS));
             pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnTutorial));
             pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnTutorial));
             break;
         case 2:
             pCheckbox->m_text.m_params.SetStrRef(STRREF_SUBTITLES);
-            pCheckbox->m_tail.m_nUserData = STRREF_DESC_SUBTITLES;
+            pCheckbox->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_SUBTITLES));
             pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnSubtitles));
             pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnSubtitles));
             break;
         case 3:
             pCheckbox->m_text.m_params.SetStrRef(STRREF_MINI_MAP);
-            pCheckbox->m_tail.m_nUserData = STRREF_DESC_MINI_MAP;
+            pCheckbox->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_MINI_MAP));
             pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnMiniMap));
             pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnMiniMap));
             break;
         case 4:
             pCheckbox->m_text.m_params.SetStrRef(STRREF_FLOATING_NUMBERS);
-            pCheckbox->m_tail.m_nUserData = STRREF_DESC_FLOATING_NUMBERS;
+            pCheckbox->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_FLOATING_NUMBERS));
             pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnFloaty));
             pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnFloaty));
             break;
         case 5:
             pCheckbox->m_text.m_params.SetStrRef(STRREF_STATUS_SUMMARY);
-            pCheckbox->m_tail.m_nUserData = STRREF_DESC_STATUS_SUMMARY;
+            pCheckbox->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_STATUS_SUMMARY));
             pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnSummary));
             pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnSummary));
             break;
         case 6:
             pCheckbox->m_text.m_params.SetStrRef(STRREF_HIDE_QUICK_MENU);
-            pCheckbox->m_tail.m_nUserData = STRREF_DESC_HIDE_QUICK_MENU;
+            pCheckbox->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_HIDE_QUICK_MENU));
             pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnHideInGameGUI));
             pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnHideInGameGUI));
             break;
         case 7:
             pCheckbox->m_text.m_params.SetStrRef(STRREF_SMALL_FONT);
-            pCheckbox->m_tail.m_nUserData = STRREF_DESC_SMALL_FONT;
+            pCheckbox->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_SMALL_FONT));
             pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnUseSmallFont));
             pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnUseSmallFont));
             break;
         case 8:
             pCheckbox->m_text.m_params.SetStrRef(STRREF_ENABLE_TOOLTIPS);
-            pCheckbox->m_tail.m_nUserData = STRREF_DESC_TOOLTIPS;
+            pCheckbox->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_TOOLTIPS));
             pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnEnableToolTips));
             pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnEnableToolTips));
             break;
@@ -984,49 +984,49 @@ void CSWGuiOptionsFeedback::PopulateOptionsListbox()
             {
             case 0:
                 pCheckbox->m_text.m_params.SetStrRef(STRREF_HIDE_UNEQUIPPABLE);
-                pCheckbox->m_tail.m_nUserData = STRREF_DESC_HIDE_UNEQUIPPABLE;
+                pCheckbox->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_HIDE_UNEQUIPPABLE));
                 pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnHide));
                 pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnHide));
                 break;
             case 1:
                 pCheckbox->m_text.m_params.SetStrRef(STRREF_TUTORIAL_POPUPS);
-                pCheckbox->m_tail.m_nUserData = STRREF_DESC_TUTORIAL_POPUPS;
+                pCheckbox->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_TUTORIAL_POPUPS));
                 pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnTutorial));
                 pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnTutorial));
                 break;
             case 2:
                 pCheckbox->m_text.m_params.SetStrRef(STRREF_SUBTITLES);
-                pCheckbox->m_tail.m_nUserData = STRREF_DESC_SUBTITLES;
+                pCheckbox->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_SUBTITLES));
                 pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnSubtitles));
                 pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnSubtitles));
                 break;
             case 3:
                 pCheckbox->m_text.m_params.SetStrRef(STRREF_MINI_MAP);
-                pCheckbox->m_tail.m_nUserData = STRREF_DESC_MINI_MAP;
+                pCheckbox->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_MINI_MAP));
                 pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnMiniMap));
                 pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnMiniMap));
                 break;
             case 4:
                 pCheckbox->m_text.m_params.SetStrRef(STRREF_FLOATING_NUMBERS);
-                pCheckbox->m_tail.m_nUserData = STRREF_DESC_FLOATING_NUMBERS;
+                pCheckbox->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_FLOATING_NUMBERS));
                 pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnFloaty));
                 pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnFloaty));
                 break;
             case 5:
                 pCheckbox->m_text.m_params.SetStrRef(STRREF_STATUS_SUMMARY);
-                pCheckbox->m_tail.m_nUserData = STRREF_DESC_STATUS_SUMMARY;
+                pCheckbox->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_STATUS_SUMMARY));
                 pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnSummary));
                 pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnSummary));
                 break;
             case 6:
                 pCheckbox->m_text.m_params.SetStrRef(STRREF_HIDE_QUICK_MENU);
-                pCheckbox->m_tail.m_nUserData = STRREF_DESC_HIDE_QUICK_MENU;
+                pCheckbox->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_HIDE_QUICK_MENU));
                 pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnHideInGameGUI));
                 pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnHideInGameGUI));
                 break;
             case 7:
                 pCheckbox->m_text.m_params.SetStrRef(STRREF_ENABLE_TOOLTIPS);
-                pCheckbox->m_tail.m_nUserData = STRREF_DESC_TOOLTIPS;
+                pCheckbox->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_TOOLTIPS));
                 pCheckbox->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnEnableToolTips));
                 pCheckbox->AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsFeedback::OnEnableToolTips));
                 break;
@@ -1102,7 +1102,7 @@ CSWGuiOptionsFeedback::CSWGuiOptionsFeedback(CSWGuiManager* pGuiManager)
 
 void CSWGuiOptionsFeedback::OnEnterSlot(CSWGuiControl* pControl)
 {
-    SetDescription(pControl->m_tail.m_nUserData);
+    SetDescription(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
 }
 
 void CSWGuiOptionsFeedback::HandleInputEvent(int type, int val)
@@ -1368,13 +1368,13 @@ CSWGuiOptionsGraphics::CSWGuiOptionsGraphics(CSWGuiManager* pGuiManager)
     InitControl(m_cbGrass, CExoString("CB_GRASS"), 1, 1, 0, 0, 0);
     InitControl(m_btnAdvanced, CExoString("BTN_ADVANCED"), 1, 1, 0, 0, 0);
 
-    m_sliderGamma.m_tail.m_nUserData = STRREF_DESC_BRIGHTNESS;
-    m_labelGamma.m_tail.m_nUserData = STRREF_DESC_BRIGHTNESS;
-    m_btnResolution.m_tail.m_nUserData = STRREF_DESC_RESOLUTION;
-    m_btnResolutionLeft.m_tail.m_nUserData = STRREF_DESC_RESOLUTION;
-    m_btnResolutionRight.m_tail.m_nUserData = STRREF_DESC_RESOLUTION;
-    m_cbShadows.m_tail.m_nUserData = STRREF_DESC_SHADOWS;
-    m_cbGrass.m_tail.m_nUserData = STRREF_DESC_GRASS;
+    m_sliderGamma.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_BRIGHTNESS));
+    m_labelGamma.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_BRIGHTNESS));
+    m_btnResolution.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_RESOLUTION));
+    m_btnResolutionLeft.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_RESOLUTION));
+    m_btnResolutionRight.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_RESOLUTION));
+    m_cbShadows.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_SHADOWS));
+    m_cbGrass.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_GRASS));
 
     m_cbForceSpeed = m_cbGrass;
     CSWGuiExtent extent = m_cbGrass.m_extent;
@@ -1382,11 +1382,11 @@ CSWGuiOptionsGraphics::CSWGuiOptionsGraphics(CSWGuiManager* pGuiManager)
     extent.y += nStep;
     m_cbForceSpeed = m_cbGrass;
     m_cbForceSpeed.SetExtent(extent);
-    m_cbForceSpeed.m_tail.m_nUserData = STRREF_DESC_RESOLUTION;
+    m_cbForceSpeed.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_RESOLUTION));
     AddControl(&m_cbForceSpeed);
 
     m_cbFramerateLock = m_cbForceSpeed;
-    m_cbFramerateLock.m_tail.m_nUserData = STRREF_DESC_FRAME_BUFFER_EFFECTS;
+    m_cbFramerateLock.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_FRAME_BUFFER_EFFECTS));
     extent = m_cbFramerateLock.m_extent;
     extent.y += nStep;
     m_cbFramerateLock.SetExtent(extent);
@@ -1418,7 +1418,7 @@ CSWGuiOptionsGraphics::CSWGuiOptionsGraphics(CSWGuiManager* pGuiManager)
     K2QolAddFullscreenRow();
 #endif
 
-    m_btnAdvanced.m_tail.m_nUserData = STRREF_DESC_ADVANCED_GRAPHICS;
+    m_btnAdvanced.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_ADVANCED_GRAPHICS));
     m_listBoxDesc.m_nScrollSound = GUISOUND_ENTERED_DEFAULT;
 
     InitControl(m_btnBack, CExoString("BTN_BACK"), 1, 1, 0, 0, 0);
@@ -1477,7 +1477,7 @@ CSWGuiOptionsGraphics::CSWGuiOptionsGraphics(CSWGuiManager* pGuiManager)
     // The PC layout shows Screen Resolution under the slider and Advanced Options at the bottom:
     // both join the pad's up / down ring.
     m_btnAdvanced.AddEvent(SWGUIEVENT_FOCUS, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsGraphics::OnEnterSlot));
-    m_cbForceSpeed.m_tail.m_nUserData = SWGUI_STRREF_CUSTOM_FORCESPEED;
+    m_cbForceSpeed.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(SWGUI_STRREF_CUSTOM_FORCESPEED));
     m_sliderGamma.SetMoveToControl(2, &m_btnResolution);
     m_btnResolution.SetMoveToControl(0, &m_sliderGamma);
     m_btnResolution.SetMoveToControl(2, &m_cbShadows);
@@ -1518,17 +1518,17 @@ CSWGuiOptionsGraphics::CSWGuiOptionsGraphics(CSWGuiManager* pGuiManager, int bIn
 
     const char* szText = GetLocalizedCustomString(5);
     m_cbForceSpeed.m_text.m_params.SetText(CExoString(szText));
-    m_cbForceSpeed.m_tail.m_nUserData = SWGUI_STRREF_CUSTOM_FORCESPEED;
+    m_cbForceSpeed.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(SWGUI_STRREF_CUSTOM_FORCESPEED));
 #endif
 
-    m_sliderGamma.m_tail.m_nUserData = STRREF_DESC_BRIGHTNESS;
-    m_labelGamma.m_tail.m_nUserData = STRREF_DESC_BRIGHTNESS;
-    m_btnResolution.m_tail.m_nUserData = STRREF_DESC_RESOLUTION;
-    m_btnResolutionLeft.m_tail.m_nUserData = STRREF_DESC_RESOLUTION;
-    m_btnResolutionRight.m_tail.m_nUserData = STRREF_DESC_RESOLUTION;
-    m_cbShadows.m_tail.m_nUserData = STRREF_DESC_SHADOWS;
-    m_cbGrass.m_tail.m_nUserData = STRREF_DESC_GRASS;
-    m_btnAdvanced.m_tail.m_nUserData = STRREF_DESC_ADVANCED_GRAPHICS;
+    m_sliderGamma.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_BRIGHTNESS));
+    m_labelGamma.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_BRIGHTNESS));
+    m_btnResolution.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_RESOLUTION));
+    m_btnResolutionLeft.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_RESOLUTION));
+    m_btnResolutionRight.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_RESOLUTION));
+    m_cbShadows.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_SHADOWS));
+    m_cbGrass.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_GRASS));
+    m_btnAdvanced.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_ADVANCED_GRAPHICS));
     m_listBoxDesc.m_nScrollSound = GUISOUND_ENTERED_DEFAULT;
 
 #ifndef K2_UI_TOUCH
@@ -1569,7 +1569,7 @@ CSWGuiOptionsGraphics::CSWGuiOptionsGraphics(CSWGuiManager* pGuiManager, int bIn
 #endif
     szText = GetLocalizedCustomString(7);
     m_cbFramerateLock.m_text.m_params.SetText(CExoString(szText));
-    m_cbFramerateLock.m_tail.m_nUserData = SWGUI_STRREF_CUSTOM_FRAMERATELOCK;
+    m_cbFramerateLock.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(SWGUI_STRREF_CUSTOM_FRAMERATELOCK));
 #endif
 
     ExpandButtonToFitText(m_btnDefault);
@@ -1835,10 +1835,10 @@ void CSWGuiOptionsGraphics::OnEnterSlot(CSWGuiControl* pControl)
 {
 #if KOTOR1
     // K1: no first-hover latch.
-    SetDescription(pControl->m_tail.m_nUserData);
+    SetDescription(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
 #else
     if (m_bSlotDescriptionArmed)
-        SetDescription(pControl->m_tail.m_nUserData);
+        SetDescription(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
     m_bSlotDescriptionArmed = 1;
 #endif
 }
@@ -2267,8 +2267,8 @@ CSWGuiOptionsSoundAdvanced::CSWGuiOptionsSoundAdvanced(CSWGuiManager* pGuiManage
 
     // The two hover-description payloads, for the checkbox and for BTN_EAX, then the scroll-sound
     // byte.
-    m_checkForceSoftware.m_tail.m_nUserData = STRREF_DESC_FORCE_SOFTWARE_SOUND;
-    m_btnEAX.m_tail.m_nUserData = STRREF_DESC_EAX;
+    m_checkForceSoftware.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_FORCE_SOFTWARE_SOUND));
+    m_btnEAX.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_EAX));
     m_listBoxDesc.m_nScrollSound = GUISOUND_ENTERED_DEFAULT;
 
     StopLoadFromLayout();
@@ -2645,9 +2645,9 @@ CSWGuiOptionsMouse::CSWGuiOptionsMouse(CSWGuiManager* pGuiManager)
 
     // Three hover-description payloads, one for the slider and its caption label, one for the
     // checkbox, which OnEnterRevMouseButtons also uses.
-    m_sliderSensitivity.m_tail.m_nUserData = STRREF_DESC_MOUSE_SENSITIVITY;
-    m_labelSensitivity.m_tail.m_nUserData = STRREF_DESC_MOUSE_SENSITIVITY;
-    m_checkRevButtons.m_tail.m_nUserData = STRREF_DESC_REVERSE_MOUSE_BUTTONS;
+    m_sliderSensitivity.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_MOUSE_SENSITIVITY));
+    m_labelSensitivity.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_MOUSE_SENSITIVITY));
+    m_checkRevButtons.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_REVERSE_MOUSE_BUTTONS));
 
     m_btnBack.m_tail.bFocusOnHover = 0;
     m_btnBack.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPanel::OnBButtonPressed));
@@ -2795,7 +2795,7 @@ void CSWGuiOptionsMouse::SetDescription(uint64_t nDescription)
 }
 
 void CSWGuiOptionsMouse::OnEnterSlot(CSWGuiControl* pControl) {
-    SetDescription(pControl->m_tail.m_nUserData);
+    SetDescription(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
 }
 
 
@@ -2836,11 +2836,11 @@ CSWGuiOptionsMain::CSWGuiOptionsMain(CSWGuiManager* pGuiManager)
     InitControl(m_aButtons[3], CExoString("BTN_GRAPHICS"), 1, 1, 0, 0, 0);
     InitControl(m_aButtons[4], CExoString("BTN_SOUND"),    1, 1, 0, 0, 0);
 
-    m_aButtons[0].m_tail.m_nUserData = STRREF_DESC_OPTIONS_GAMEPLAY;
-    m_aButtons[1].m_tail.m_nUserData = STRREF_DESC_OPTIONS_FEEDBACK;
-    m_aButtons[2].m_tail.m_nUserData = STRREF_DESC_OPTIONS_AUTOPAUSE;
-    m_aButtons[3].m_tail.m_nUserData = STRREF_DESC_OPTIONS_GRAPHICS;
-    m_aButtons[4].m_tail.m_nUserData = STRREF_DESC_OPTIONS_SOUND;
+    m_aButtons[0].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_OPTIONS_GAMEPLAY));
+    m_aButtons[1].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_OPTIONS_FEEDBACK));
+    m_aButtons[2].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_OPTIONS_AUTOPAUSE));
+    m_aButtons[3].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_OPTIONS_GRAPHICS));
+    m_aButtons[4].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_OPTIONS_SOUND));
 
     InitControl(m_btnBack,     CExoString("BTN_BACK"),   1, 1, 0, 0, 0);
 #if KOTOR1
@@ -2943,7 +2943,7 @@ void CSWGuiOptionsMain::ClosePanel() {
 }
 
 void CSWGuiOptionsMain::OnEnterSlot(CSWGuiControl* pControl) {
-    SetDescription(pControl->m_tail.m_nUserData);
+    SetDescription(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
 }
 
 void CSWGuiOptionsMain::SetDescription(uint64_t nDescription)
@@ -3097,12 +3097,12 @@ CSWGuiOptionsSound::CSWGuiOptionsSound(CSWGuiManager* pGuiManager)
     InitControl(m_aLabelBar[3], CExoString("LBL_BAR4"), 1, 1, 0, 0, 0);
 #endif
 
-    m_sliderMusic.m_tail.m_nUserData = STRREF_DESC_MUSIC_VOLUME;
-    m_sliderVO.m_tail.m_nUserData = STRREF_DESC_VOICE_OVER_VOLUME;
-    m_sliderFX.m_tail.m_nUserData = STRREF_DESC_SOUND_EFFECTS_VOLUME;
-    m_sliderMovie.m_tail.m_nUserData = STRREF_DESC_MOVIE_VOLUME;
+    m_sliderMusic.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_MUSIC_VOLUME));
+    m_sliderVO.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_VOICE_OVER_VOLUME));
+    m_sliderFX.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_SOUND_EFFECTS_VOLUME));
+    m_sliderMovie.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_MOVIE_VOLUME));
 #if KOTOR1
-    m_btnAdvanced.m_tail.m_nUserData = STRREF_DESC_ADVANCED_SOUND;
+    m_btnAdvanced.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_ADVANCED_SOUND));
 #endif
     m_listBoxDesc.m_nScrollSound = GUISOUND_ENTERED_DEFAULT;
 
@@ -3193,7 +3193,7 @@ CSWGuiOptionsSound::CSWGuiOptionsSound(CSWGuiManager* pGuiManager)
 
 void CSWGuiOptionsSound::OnEnterSlider(CSWGuiControl* pControl)
 {
-    SetDescription(pControl->m_tail.m_nUserData);
+    SetDescription(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
     pControl->AsSlider()->m_imageThumb.m_params.bHilight = 1;
 }
 
@@ -3400,7 +3400,7 @@ CSWGuiOptionsResolution::CSWGuiOptionsResolution(CSWGuiManager* pGuiManager)
 #endif
                     sCaption.Format(const_cast<char*>("%d x %d"), devMode.m_pelsWidth, devMode.m_pelsHeight);
                     pButton->m_text.m_params.SetText(sCaption);
-                    pButton->m_tail.m_nUserData = nMode;
+                    pButton->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nMode));
                     pButton->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsResolution::OnResolutionChosen));
                     buttons.Add(pButton);
                     if (devMode.m_pelsWidth == static_cast<unsigned int>(g_nScreenWidth) &&
@@ -3421,7 +3421,7 @@ CSWGuiOptionsResolution::CSWGuiOptionsResolution(CSWGuiManager* pGuiManager)
                     sCaption.Format(const_cast<char*>("%d x %d @ %d Hz"), devMode.m_pelsWidth,
                                     devMode.m_pelsHeight, devMode.m_displayFrequency);
                     pButton->m_text.m_params.SetText(sCaption);
-                    pButton->m_tail.m_nUserData = nMode;
+                    pButton->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nMode));
                     pButton->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsResolution::OnResolutionChosen));
                     buttons.Add(pButton);
                     if (devMode.m_displayFrequency == static_cast<unsigned int>(g_nDesiredFullScreenRefreshRate) &&
@@ -3456,13 +3456,13 @@ CSWGuiOptionsResolution::CSWGuiOptionsResolution(CSWGuiManager* pGuiManager)
 
     CExoArrayList<CSWGuiControl*> buttons;
     CExoString sCaption;
-    int nDesktopWidth = 0;
-    int nDesktopHeight = 0;
     PortDevMode devMode = PortDevMode();
     devMode.m_size = sizeof(PortDevMode);
+    int nDesktopWidth = 0;
+    int nDesktopHeight = 0;
     CSWGuiButton* pTemplate;
-    unsigned int nMode = 0;
     CSWGuiButton* pSelected = 0;
+    unsigned int nMode = 0;
     CSWGuiButton* pButton = 0;
     CAuroraInterface::GetDesktopResolution(nDesktopWidth, nDesktopHeight);
 
@@ -3482,14 +3482,20 @@ CSWGuiOptionsResolution::CSWGuiOptionsResolution(CSWGuiManager* pGuiManager)
                     pButton->Initialize(extent, pTemplate);
                     sCaption.Format(const_cast<char*>("%d x %d"), devMode.m_pelsWidth, devMode.m_pelsHeight);
                     pButton->m_text.m_params.SetText(sCaption);
-                    pButton->m_tail.m_nUserData = nMode;
+                    pButton->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nMode));
                     pButton->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsResolution::OnResolutionChosen));
 
+                    bool bFound = false;
                     for (int i = 0; i < buttons.m_count; i++) {
                         if (strcmp(static_cast<CSWGuiButton*>(buttons.m_pArray[i])->m_text.m_params.m_sText.CStr(), sCaption.CStr()) == 0) {
-                            delete pButton;
-                            goto nextMode;
+                            bFound = true;
+                            break;
                         }
+                    }
+                    if (bFound) {
+                        delete pButton;
+                        nMode++;
+                        continue;
                     }
 
                     buttons.Add(pButton);
@@ -3512,14 +3518,20 @@ CSWGuiOptionsResolution::CSWGuiOptionsResolution(CSWGuiManager* pGuiManager)
                         sCaption.Format(const_cast<char*>("%d x %d @ %d Hz"), devMode.m_pelsWidth,
                                         devMode.m_pelsHeight, devMode.m_displayFrequency);
                         pButton->m_text.m_params.SetText(sCaption);
-                        pButton->m_tail.m_nUserData = nMode;
+                        pButton->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nMode));
                         pButton->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsResolution::OnResolutionChosen));
 
+                        bool bFound = false;
                         for (int i = 0; i < buttons.m_count; i++) {
                             if (strcmp(static_cast<CSWGuiButton*>(buttons.m_pArray[i])->m_text.m_params.m_sText.CStr(), sCaption.CStr()) == 0) {
-                                delete pButton;
-                                goto nextMode;
+                                bFound = true;
+                                break;
                             }
+                        }
+                        if (bFound) {
+                            delete pButton;
+                            nMode++;
+                            continue;
                         }
 
                         buttons.Add(pButton);
@@ -3530,7 +3542,6 @@ CSWGuiOptionsResolution::CSWGuiOptionsResolution(CSWGuiManager* pGuiManager)
                     }
                 }
             }
-        nextMode:
             nMode++;
         }
 
@@ -3621,7 +3632,7 @@ void CSWGuiOptionsResolution::OnResolutionChosen(CSWGuiControl* pControl)
         if (m_listBox.GetSelectedControl() == 0)
             return;
 #endif
-        unsigned int nMode = static_cast<unsigned int>(m_listBox.GetSelectedControl()->m_tail.m_nUserData);
+        unsigned int nMode = static_cast<unsigned int>(reinterpret_cast<uintptr_t>(m_listBox.GetSelectedControl()->m_tail.m_nUserData));
 
         PortDevMode devMode = PortDevMode();
         devMode.m_size = sizeof(PortDevMode);
@@ -3790,7 +3801,7 @@ void CSWGuiOptionsGraphics::K2QolAddFullscreenRow()
 #endif
     m_cbFullscreen.SetEnabled(1);
     m_cbFullscreen.m_text.m_params.SetText(CExoString("Fullscreen"));
-    m_cbFullscreen.m_tail.m_nUserData = kQolDescFullscreen;
+    m_cbFullscreen.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(kQolDescFullscreen));
     m_cbFullscreen.m_tail.bFocusOnHover = 0;
     m_cbFullscreen.AddEvent(SWGUIEVENT_FOCUS, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsGraphics::OnEnterSlot));
     m_cbFullscreen.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiOptionsGraphics::OnFullscreen));

@@ -32,7 +32,7 @@ CSWGuiInGameAutoPause::~CSWGuiInGameAutoPause()
 }
 
 void CSWGuiInGameAutoPause::OnEnterSlot(CSWGuiControl* pControl) {
-    SetDescription(pControl->m_tail.m_nUserData);
+    SetDescription(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
 }
 
 // Resets the auto-pause options to their shipped defaults, then re-syncs every row.
@@ -161,12 +161,12 @@ CSWGuiInGameAutoPause::CSWGuiInGameAutoPause(CSWGuiManager* pGuiManager)
     for (int i = 0; i < 6; i++)
         m_aCheckbox[i].AddEvent(SWGUIEVENT_FOCUS, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiInGameAutoPause::OnEnterSlot));
 
-    m_aCheckbox[kCbEndRound].m_tail.m_nUserData = STRREF_DESC_PAUSE_END_OF_ROUND;
-    m_aCheckbox[kCbEnemySighted].m_tail.m_nUserData = STRREF_DESC_PAUSE_ENEMY_SIGHTED;
-    m_aCheckbox[kCbMineSighted].m_tail.m_nUserData = STRREF_DESC_PAUSE_MINE_SIGHTED;
-    m_aCheckbox[kCbPartyKilled].m_tail.m_nUserData = STRREF_DESC_PAUSE_PARTY_KILLED;
-    m_aCheckbox[kCbActionMenu].m_tail.m_nUserData = STRREF_DESC_PAUSE_ACTION_MENU;
-    m_aCheckbox[kCbTriggers].m_tail.m_nUserData = STRREF_DESC_PAUSE_TARGET_CHANGED;
+    m_aCheckbox[kCbEndRound].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_PAUSE_END_OF_ROUND));
+    m_aCheckbox[kCbEnemySighted].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_PAUSE_ENEMY_SIGHTED));
+    m_aCheckbox[kCbMineSighted].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_PAUSE_MINE_SIGHTED));
+    m_aCheckbox[kCbPartyKilled].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_PAUSE_PARTY_KILLED));
+    m_aCheckbox[kCbActionMenu].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_PAUSE_ACTION_MENU));
+    m_aCheckbox[kCbTriggers].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_PAUSE_TARGET_CHANGED));
     StopLoadFromLayout();
     ScaleExtentForResolution();
 
@@ -215,12 +215,12 @@ CSWGuiInGameAutoPause::CSWGuiInGameAutoPause(CSWGuiManager* pGuiManager)
     for (int i = 0; i < 6; i++)
         m_aCheckbox[i].AddEvent(SWGUIEVENT_FOCUS, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiInGameAutoPause::OnEnterSlot));
 
-    m_aCheckbox[kCbEndRound].m_tail.m_nUserData = STRREF_DESC_PAUSE_END_OF_ROUND;
-    m_aCheckbox[kCbEnemySighted].m_tail.m_nUserData = STRREF_DESC_PAUSE_ENEMY_SIGHTED;
-    m_aCheckbox[kCbMineSighted].m_tail.m_nUserData = STRREF_DESC_PAUSE_MINE_SIGHTED;
-    m_aCheckbox[kCbPartyKilled].m_tail.m_nUserData = STRREF_DESC_PAUSE_PARTY_KILLED;
-    m_aCheckbox[kCbActionMenu].m_tail.m_nUserData = STRREF_DESC_PAUSE_ACTION_MENU;
-    m_aCheckbox[kCbTriggers].m_tail.m_nUserData = STRREF_DESC_PAUSE_TARGET_CHANGED;
+    m_aCheckbox[kCbEndRound].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_PAUSE_END_OF_ROUND));
+    m_aCheckbox[kCbEnemySighted].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_PAUSE_ENEMY_SIGHTED));
+    m_aCheckbox[kCbMineSighted].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_PAUSE_MINE_SIGHTED));
+    m_aCheckbox[kCbPartyKilled].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_PAUSE_PARTY_KILLED));
+    m_aCheckbox[kCbActionMenu].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_PAUSE_ACTION_MENU));
+    m_aCheckbox[kCbTriggers].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_PAUSE_TARGET_CHANGED));
     StopLoadFromLayout();
 
     ExpandButtonToFitText(m_btnDefault);

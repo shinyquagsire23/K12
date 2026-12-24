@@ -490,7 +490,7 @@ void ProjectDynamicShadow(Gob* pGob, PartLight* pLight)
     }
     else
     {
-        const Plane* paVolumes = CurrentCamera->m_viewState.m_aViewVolumes.m_pData;
+        const Plane* paVolumes = CurrentCamera->m_aViewVolumes.m_pData;
         pPlane = new Plane(paVolumes[1].normal.x, paVolumes[1].normal.y, paVolumes[1].normal.z, paVolumes[1].d + 0.05f);
     }
 
@@ -624,10 +624,10 @@ int Scene::HitCheck(Vector vStart, Vector vEnd, Vector* pvHit, CHitInfo* pInfo)
 
     CurrentHitInfo = 0;
 
-    CAurObject* pHit = 0;
+    void* pHit = 0;
     if (!pInfo->m_bSkipObjects)
     {
-        pHit = static_cast<CAurObject*>(HitCheckGob(vStart, vEnd, &vEnd, pInfo));
+        pHit = HitCheckGob(vStart, vEnd, &vEnd, pInfo);
         if (pHit)
         {
             pInfo->m_nHitType = 2;
@@ -637,7 +637,7 @@ int Scene::HitCheck(Vector vStart, Vector vEnd, Vector* pvHit, CHitInfo* pInfo)
         }
     }
 
-    pInfo->m_hitObject = pHit;
+    pInfo->m_hitObject = static_cast<CAurObject*>(pHit);
     return pInfo->m_nHitType;
 }
 
@@ -940,30 +940,18 @@ bool Scene::SetGeomFadeProperties(int nMode)
 
 
 #if KOTOR1
-// K1 stops the scan at the match and reads the slot again for the result.
 Gob* Scene::GetObject(char* pszName)
-{
-    int i;
-    for (i = 0; i < Objects().m_count; i++)
-    {
-        if (_stricmp(pszName, Objects().m_pData[i]->m_szName) == 0)
-            break;
-    }
-    if (i < Objects().m_count)
-        return Objects().m_pData[i];
-    return 0;
-}
 #else
 Gob* Scene::GetObjectA(char* pszName)
+#endif
 {
     for (int i = 0; i < Objects().m_count; i++)
     {
-        if (_stricmp(pszName, Objects().m_pData[i]->m_szName) == 0)
+        if (_stricmp(pszName, Objects()[i]->m_szName) == 0)
             return Objects().m_pData[i];
     }
     return 0;
 }
-#endif
 
 CAurRoom* Scene::FindRoom(char* pszName)
 {
@@ -1002,7 +990,7 @@ void Scene::DoDynamicMeshProjections()
     int i;
 // The far frustum plane, in world space, read once for the whole pass.
     List<PartLight*> shadowLights;
-    const Plane& qFar = CurrentCamera->m_viewState.m_aViewVolumes[1];
+    const Plane& qFar = CurrentCamera->m_aViewVolumes[1];
     Plane planeFar(qFar.normal.x, qFar.normal.y, qFar.normal.z, qFar.d + 0.05f);
     shadowLights = m_pLightManager->GetShadowLights(0);
 
@@ -1536,12 +1524,12 @@ bool Gob::VisibilityCheck()
 }
 
 #if KOTOR1
-__attribute__((visibility("hidden"))) int g_nMeshSkipTexMin;
-__attribute__((visibility("hidden"))) int g_nMeshSkipTexMax;
-__attribute__((visibility("hidden"))) int g_nMeshSkipTexMin2;
-__attribute__((visibility("hidden"))) int g_nMeshSkipTexMax2;
-__attribute__((visibility("hidden"))) int g_nMeshSkipPartMin = -1;
-__attribute__((visibility("hidden"))) int g_nMeshSkipPartMax = -1;
+__attribute__((visibility("hidden"))) volatile int g_nMeshSkipTexMin;
+__attribute__((visibility("hidden"))) volatile int g_nMeshSkipTexMax;
+__attribute__((visibility("hidden"))) volatile int g_nMeshSkipTexMin2;
+__attribute__((visibility("hidden"))) volatile int g_nMeshSkipTexMax2;
+__attribute__((visibility("hidden"))) volatile int g_nMeshSkipPartMin = -1;
+__attribute__((visibility("hidden"))) volatile int g_nMeshSkipPartMax = -1;
 #endif
 void Scene::DoMeshBuckets()
 {
@@ -1733,17 +1721,19 @@ void Scene::DoGobBuckets()
 
     for (int nPass = 0; nPass < nPasses; nPass++)
     {
-        for (int i = gobbucket.m_count; i != 0; i--)
+        int i = gobbucket.m_count;
+        while (i--)
         {
+            Gob* pGob = gobbucket.m_pData[i];
             if (interleaveanimations && g_bEnableInterleavedAnimations)
             {
-                if (i > gobbucket.m_count)
+                if (i >= gobbucket.m_count)
                     continue;
-                gobbucket[i - 1]->Animate(DeltaT);
+                pGob->Animate(DeltaT);
             }
         }
 
-        int i = gobbucket.m_count;
+        i = gobbucket.m_count;
         while (i--)
         {
             AurRenderCallback();
@@ -1895,8 +1885,9 @@ void Scene::DoHologramGobBuckets()
         if (dogobrender)
             pGob->Render(false);
 
-        if (rendertransparentcharacters && (pGob->m_pModel->m_nFlags & Model::kModelCharacter))
-            GLRender::Enable(Aurora::kCapDepthTest);
+        if (!rendertransparentcharacters || !(pGob->m_pModel->m_nFlags & Model::kModelCharacter))
+            continue;
+        GLRender::Enable(Aurora::kCapDepthTest);
     }
 }
 #endif  // !KOTOR1
@@ -2078,10 +2069,10 @@ void Scene::DoHighlightTriggers(bool bHighlightGroup)
         ASLgl::glColorMask(1, 1, 1, 1);
 
         List<Vector> corners;
-        corners.Add(normalize(cross(CurrentCamera->m_viewState.m_aViewVolumes[5].normal, CurrentCamera->m_viewState.m_aViewVolumes[2].normal)));
-        corners.Add(normalize(cross(CurrentCamera->m_viewState.m_aViewVolumes[3].normal, CurrentCamera->m_viewState.m_aViewVolumes[5].normal)));
-        corners.Add(normalize(cross(CurrentCamera->m_viewState.m_aViewVolumes[4].normal, CurrentCamera->m_viewState.m_aViewVolumes[3].normal)));
-        corners.Add(normalize(cross(CurrentCamera->m_viewState.m_aViewVolumes[2].normal, CurrentCamera->m_viewState.m_aViewVolumes[4].normal)));
+        corners.Add(normalize(cross(CurrentCamera->m_aViewVolumes[5].normal, CurrentCamera->m_aViewVolumes[2].normal)));
+        corners.Add(normalize(cross(CurrentCamera->m_aViewVolumes[3].normal, CurrentCamera->m_aViewVolumes[5].normal)));
+        corners.Add(normalize(cross(CurrentCamera->m_aViewVolumes[4].normal, CurrentCamera->m_aViewVolumes[3].normal)));
+        corners.Add(normalize(cross(CurrentCamera->m_aViewVolumes[2].normal, CurrentCamera->m_aViewVolumes[4].normal)));
 
         ASLgl::glPushMatrix();
         ASLgl::glTranslatef(CurrentCamera->m_vPosition.x,
@@ -2762,8 +2753,10 @@ void Scene::DoBinBucket()
 
 void Scene::DoFadeBuckets()
 {
+    float fSaved;
     int j;
     int i;
+    PartTriMesh* pPart;
     List<TileData*> tileList;
     List<int> caps(*AurTextureGetOrdering());
 
@@ -2806,9 +2799,9 @@ void Scene::DoFadeBuckets()
 
         for (j = 0; j < fadebuckets[nTextureId].m_parts.m_count; j++)
         {
-            PartTriMesh* pPart = fadebuckets[nTextureId].m_parts.m_pData[j];
+            pPart = fadebuckets[nTextureId].m_parts.m_pData[j];
 
-            float fSaved = pPart->m_fOpacity;
+            fSaved = pPart->m_fOpacity;
             pPart->m_fOpacity = fSaved * pPart->m_pTileData->m_fOpacity;
             if (pPart->m_fOpacity > 0.0f)
             {
@@ -2852,8 +2845,7 @@ void Scene::DoFadeBuckets()
 
     for (i = 0; i < fadebuckets[0].m_parts.m_count; i++)
     {
-        PartTriMesh* pPart = fadebuckets[0].m_parts.m_pData[i];
-        float fSaved;
+        pPart = fadebuckets[0].m_parts.m_pData[i];
         if (i == 0)
             pPart->m_pMaterial->BindTexture0();
 

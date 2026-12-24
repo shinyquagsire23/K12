@@ -149,6 +149,7 @@ int CResTGA::OnResourceServiced()
 #endif
     unsigned int nColorMapLength = *reinterpret_cast<const unsigned short*>(&h->m_abColorMapSpec[2]);  // raw-offset: TGA file header
 
+    int bResult;
     switch (h->m_imageType) {
     default:
         m_pTGAColorMap = 0;
@@ -161,6 +162,7 @@ int CResTGA::OnResourceServiced()
             m_pTGAData = static_cast<unsigned char*>(m_pTGAColorMap) + nColorMapSize;
             m_bColorMapped = 1;
         }
+        bResult = 1;
         break;
     case 2:
     case 3:
@@ -169,6 +171,7 @@ int CResTGA::OnResourceServiced()
             m_nTGASize = m_nSize - TGA_HEADER_SIZE - nIDLength - nColorMapSize;
             m_pTGAData = static_cast<unsigned char*>(m_pTGAColorMap) + nColorMapSize;
         }
+        bResult = 1;
         break;
     case 9:
         {
@@ -185,7 +188,7 @@ int CResTGA::OnResourceServiced()
         }
         m_bColorMapped = 1;
         m_bCompressed = 1;
-        ReadColorMappedRLETGA();
+        bResult = ReadColorMappedRLETGA();
         break;
     case 10:
         {
@@ -201,11 +204,13 @@ int CResTGA::OnResourceServiced()
             m_pTGAData = static_cast<unsigned char*>(m_pTGAColorMap) + nColorMapSize;
         }
         m_bCompressed = 1;
-        if (!ReadUnmappedRLETGA()) {
-            OnResourceFreed();
-            return 0;
-        }
+        bResult = ReadUnmappedRLETGA();
         break;
+    }
+
+    if (bResult == 0) {
+        OnResourceFreed();
+        return 0;
     }
 
     SwapRGB(static_cast<TGAHeader*>(m_pTGAHeader), static_cast<unsigned char*>(m_pTGAData));
@@ -222,6 +227,8 @@ int CResTGA::ReadColorMappedRLETGA()
     uint64_t size = m_nTGASize;
     unsigned char* src = static_cast<unsigned char*>(m_pTGAData);
     m_pTGAData = new unsigned char[size + RLE_DECODE_SLACK];
+    if (m_pTGAData == 0)
+        return 0;
     unsigned int dstPos = 0;
     unsigned int srcPos = 0;
     while (dstPos < m_nTGASize) {
@@ -249,6 +256,8 @@ int CResTGA::ReadUnmappedRLETGA()
     uint64_t size = m_nTGASize;
     unsigned char* src = static_cast<unsigned char*>(m_pTGAData);
     m_pTGAData = new unsigned char[size + RLE_DECODE_SLACK];
+    if (m_pTGAData == 0)
+        return 0;
     TGAHeader* h = static_cast<TGAHeader*>(m_pTGAHeader);
     unsigned int srcPos = 0;
     unsigned int dstPos = 0;
@@ -305,7 +314,6 @@ int CResTGA::ReadUnmappedRLETGA()
 
 int CResTGA::Write(const CExoString& path)
 {
-    uint64_t n;
     CExoFile file(path, 3, CExoString("wb"));
     unsigned char* pBuffer;
     TGAHeader* h;
@@ -318,16 +326,13 @@ int CResTGA::Write(const CExoString& path)
     h = static_cast<TGAHeader*>(m_pTGAHeader);
     if (h->m_imageType != 3) {
         unsigned int nPixels = h->m_width * h->m_height;
-        if (nPixels != 0) {
-            unsigned int nStride = h->m_bitsPerPixel >> 3;
-            unsigned char* pPixel = pBuffer + h->m_idLength + GetTGAColorMapSize(h) + TGA_HEADER_SIZE;
-            unsigned int nOffset = 0;
-            for (n = nPixels; n != 0; n--) {
-                unsigned char nTmp = pPixel[nOffset];
-                pPixel[nOffset] = pPixel[nOffset + 2];
-                pPixel[nOffset + 2] = nTmp;
-                nOffset += nStride;
-            }
+        unsigned int nStride = h->m_bitsPerPixel >> 3;
+        unsigned char* pPixel = pBuffer + h->m_idLength + GetTGAColorMapSize(h) + TGA_HEADER_SIZE;
+        for (unsigned int n = 0; n < nPixels; n++) {
+            unsigned int nOffset = n * nStride;
+            unsigned char nTmp = pPixel[nOffset];
+            pPixel[nOffset] = pPixel[nOffset + 2];
+            pPixel[nOffset + 2] = nTmp;
         }
     }
 

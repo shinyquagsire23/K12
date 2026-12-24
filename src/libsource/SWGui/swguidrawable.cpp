@@ -1777,14 +1777,11 @@ void CSWGuiIndicator::DrawJointedLine()
             nHorzUsed  = nEdgeWidth;
         }
     }
-    // Defaults to the span, not to zero.
-    int nHorzSlack = nHorzSpan;
+    int nHorzSlack = nHorzSpan - nHorzUsed;
     int nHorzExtra = 0;
     bool bHorzRun = nHorzTiles != 0;
-    if (bHorzRun) {
-        nHorzSlack = nHorzSpan - nHorzUsed;
+    if (bHorzRun)
         nHorzExtra = nHorzSlack / nHorzTiles;
-    }
 
     int nVertTiles = 0;
     int nVertUsed  = 0;
@@ -1797,13 +1794,11 @@ void CSWGuiIndicator::DrawJointedLine()
             nVertUsed  = nEdgeHeight;
         }
     }
-    int nVertSlack = nVertSpan;
+    int nVertSlack = nVertSpan - nVertUsed;
     int nVertExtra = 0;
     bool bVertRun = nVertTiles != 0;
-    if (bVertRun) {
-        nVertSlack = nVertSpan - nVertUsed;
+    if (bVertRun)
         nVertExtra = nVertSlack / nVertTiles;
-    }
 
     int nHorzRemainder = nHorzSlack - nHorzExtra * nHorzTiles;
     int nVertRemainder = nVertSlack - nVertExtra * nVertTiles;
@@ -1813,9 +1808,9 @@ void CSWGuiIndicator::DrawJointedLine()
     CSWGuiExtent corner;
     CSWGuiExtent start;
     CSWGuiExtent end;
+    float fCornerRotate, fHorzRotate, fVertRotate;
     int nHorzX;
     int nVertY;
-    float fCornerRotate, fHorzRotate, fVertRotate;
 
     switch (nStartAnchor) {
     case 3:

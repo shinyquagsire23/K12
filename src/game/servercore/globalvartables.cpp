@@ -820,14 +820,17 @@ void CSWGlobalVariableTable::RegressionTest()
     CExoString      sValue;
     int             nBooleanValue;
     char            nNumberValue;
+    int             nBoolean;
+    char            nNumber;
 
     ClearIdentifiers();
 
     for (i = 0; i < 900; i++)
     {
+        nBoolean = i & 1;
         sName.Format(const_cast<char*>("b%04d"), i);
         AddIdentifierBoolean(sName);
-        SetValueBoolean(sName, i & 1);
+        SetValueBoolean(sName, nBoolean);
     }
 
 #if KOTOR1  // K1 holds 500 number globals
@@ -836,9 +839,10 @@ void CSWGlobalVariableTable::RegressionTest()
     for (i = 0; i < 1000; i++)
 #endif
     {
+        nNumber = static_cast<char>(-i);
         sName.Format(const_cast<char*>("n%04d"), i);
         AddIdentifierNumber(sName);
-        SetValueNumber(sName, static_cast<char>(-i));
+        SetValueNumber(sName, nNumber);
     }
 
     for (i = 0; i < 100; i++)

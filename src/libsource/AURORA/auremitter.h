@@ -342,7 +342,7 @@ public:
     bool m_bFrameBlending;
     char m_szDepthTextureName[32];
     char _pad143;
-    // m_nEmitterFlags' bits, the m_flags fields seen as one word.
+    // m_nEmitterFlags' bits.
     enum {
         kEmitterPointToPoint = 0x1,
         kEmitterPointToPointSel = 0x2,
@@ -359,24 +359,5 @@ public:
         kEmitterRandomOrder = 0x1000,
     };
 
-    // Whole-word view of the flag bits, for the call sites that need one word load.
-    union {
-        struct {
-            unsigned int m_bPointToPoint : 1;
-            unsigned int m_bPointToPointSel : 1;
-            unsigned int m_bAffectedByWind : 1;
-            unsigned int m_bTinted : 1;
-            unsigned int m_bBouncing : 1;
-            unsigned int m_bRandom : 1;
-            unsigned int m_bInheriting : 1;
-            unsigned int m_bInheritingVelocity : 1;
-            unsigned int m_bInheritingLocal : 1;
-            unsigned int m_bSplat : 1;
-            unsigned int m_bInheritingPart : 1;
-            unsigned int m_bDepthTexture : 1;
-            unsigned int m_bRandomOrder : 1;
-            unsigned int _unused : 19;
-        } m_flags;
-        unsigned int m_nEmitterFlags;
-    };
+    unsigned int m_nEmitterFlags;
 };

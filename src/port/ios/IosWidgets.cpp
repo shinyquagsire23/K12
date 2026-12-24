@@ -35,29 +35,13 @@ void FilterString(bool bFilterNewline, CExoString& sText, char* pszBuffer, int n
 {
     const char* pSrc = sText.CStr();
     int nOut = 0;
-#if KOTOR1
-    // K1: without the flag the text is copied verbatim, with no run collapse.
-    while (*pSrc != 0)
-    {
-        if (bFilterNewline && *pSrc == '\n')
-        {
-            pszBuffer[nOut] = ' ';
-            pszBuffer[nOut + 1] = ' ';
-            nOut += 2;
-        }
-        else
-        {
-            pszBuffer[nOut++] = *pSrc;
-        }
-        if (nOut > nBufferSize - 2)
-            break;
-        pSrc++;
-    }
-#else
+#if !KOTOR1
     int nRun = 0;
+#endif
     for (; *pSrc != 0; pSrc++)
     {
         bool bCopy = true;
+#if !KOTOR1  // K1: without the flag the text is copied verbatim, with no run collapse.
         if (!bFilterNewline)
         {
             const int nPrev = nRun;
@@ -68,19 +52,18 @@ void FilterString(bool bFilterNewline, CExoString& sText, char* pszBuffer, int n
             if (nPrev >= 2 && *pSrc == '\n')
                 bCopy = false;
         }
+#endif
         if (bFilterNewline && *pSrc == '\n')
         {
             pszBuffer[nOut++] = ' ';
             pszBuffer[nOut++] = ' ';
+            bCopy = false;
         }
-        else if (bCopy)
-        {
+        if (bCopy)
             pszBuffer[nOut++] = *pSrc;
-        }
         if (nOut > nBufferSize - 2)
             break;
     }
-#endif
     while (nOut > 0 && pszBuffer[nOut - 1] == '\n')
         nOut--;
     pszBuffer[nOut] = 0;
@@ -578,8 +561,9 @@ void IosDialogReplies::Draw(float fAlpha)
     }
 
     ASLgl::glEnable(GL_SCISSOR_TEST);
-    ASLgl::glScissor(0, CAurGUIDraw::cm_nViewportStack[0][VIEWPORT_HEIGHT] - frame.h - frame.y,
-                     CAurGUIDraw::cm_nViewportStack[0][VIEWPORT_WIDTH], frame.h);
+    const int nViewH = CAurGUIDraw::cm_nViewportStack[0][VIEWPORT_HEIGHT];
+    const int nViewW = CAurGUIDraw::cm_nViewportStack[0][VIEWPORT_WIDTH];
+    ASLgl::glScissor(0, nViewH - frame.y - frame.h, nViewW, frame.h);
 
     for (i = 0; i < m_aReplies.m_count; i++)
     {
@@ -945,7 +929,7 @@ void IosDialogReplies::HandleLMouseUp()
     m_nConfirmedReply = m_nSelectedReply;
     if (m_nConfirmedReply >= 0)
     {
-        m_tail.m_nUserData = m_nSelectedReply;
+        m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(m_nSelectedReply));
         CSWGuiControl::HandleInputEvent(INPUTEVENT_GUI_A, 1);
         if (m_nSelectedReply >= 0)
             PlayClickSound();

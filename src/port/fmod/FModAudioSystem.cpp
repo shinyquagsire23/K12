@@ -802,17 +802,18 @@ int FModAudioSystem::CreateStream(char* pszName, __sFILE* pFile, int nOffset, in
 
         m_pSystem->setStreamBufferSize(STREAM_BUFFER_SIZE, FMOD_TIMEUNIT_RAWBYTES);
         m_nLastResult = m_pSystem->createSound(szName,
-                                               (FMOD_CREATESTREAM | (bLoop != 0 ? FMOD_LOOP_NORMAL : FMOD_LOOP_OFF))
+                                               FMOD_CREATESTREAM | (bLoop != 0 ? FMOD_LOOP_NORMAL : FMOD_LOOP_OFF)
 #if KOTOR1 && defined(K2_FIX_ENGINE_BUGS)
                                                // K1 places its streams itself and never positions one.
-                                               | (FMOD_LOWMEM | FMOD_2D),
+                                               | FMOD_2D | FMOD_LOWMEM,
 #else
-                                               | (FMOD_LOWMEM | (b3D == 0 ? FMOD_2D : FMOD_3D)),
+                                               | (b3D == 0 ? FMOD_2D : FMOD_3D) | FMOD_LOWMEM,
 #endif
                                                &exinfo, &pSound);
         if (m_nLastResult == FMOD_OK)
         {
-            pInfo->m_pSound = pSound;
+            FModAudioSystemStreamInfo* pNewStream = pInfo;
+            pNewStream->m_pSound = pSound;
             pSound->setUserData(&pInfo);  // sic: the local's address, not the record; nothing reads it back
             FModAudioSystemStreamInfo* pStream = GetStreamInfoFromMap(static_cast<unsigned int>(m_nNextStreamId));
             pStream->m_pSound = pSound;

@@ -140,6 +140,7 @@ public:
     // DiffSettings.2da, indexed [difficulty level][option].
     unsigned char  m_difficultyOptions[5][6];
 
+    CTwoDimArrays* Get2DArrays() { return m_p2DArrays; }
     void    LoadFeatInfo();
     void    LoadSkillInfo();
     void    LoadClassInfo();

@@ -452,9 +452,6 @@ static ImposterTable manRefImposter;
 #else
 __attribute__((visibility("hidden"))) ImposterTable manRefImposter;
 #endif
-#if KOTOR1
-static volatile float g_afIosPostParams[4] = { 0.6f, 1.9f, 1.0f, 3.0f };
-#endif
 
 static int  s_nSavedFramebuffer;
 #if !KOTOR1
@@ -909,12 +906,12 @@ extern unsigned char (*glUnmapBufferOES)(unsigned int eTarget);
 #endif
 void RequestPoolManagerVBO::BackUpPoolManager()
 {
+    int nSize;
     for (int i = 0; i < m_anBufferID.m_count; i++)
     {
         if (m_anBufferID[i])
         {
             ASLgl::glBindBufferARB(m_anBufferTarget[i], m_anBufferID[i]);
-            int nSize;
             ASLgl::glGetBufferParameterivARB(m_anBufferTarget[i], GL_BUFFER_SIZE, &nSize);
             m_anBackupSize.Add(static_cast<unsigned int>(nSize));
 #if KOTOR1 // K1: a heap copy of the mapped buffer, not a marker
@@ -1492,6 +1489,25 @@ void GLRender::FrameBufferModificationPixelShadersARB(unsigned int nMode, unsign
         ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 2, afBlue);
         break;
     }
+    case kFBShaderAccumulationBlur:
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nAccumulationBlurShaderARB);
+        break;
+    case kFBShaderForceDistortion:
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nForceDistortionShaderARB);
+        break;
+    case kFBShaderFilmNoise:
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nFilmNoiseShaderARB);
+        break;
+    case kFBShaderSaturation:
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 3, s_afSaturationBasisR);
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 4, s_afSaturationBasisG);
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 5, s_afSaturationBasisB);
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nSaturationShaderARB);
+        break;
     case kFBShaderFlare:
         android_port_glActiveTextureARB(GL_TEXTURE0);
         ASLgl::glEnable(GL_TEXTURE_2D);
@@ -1525,6 +1541,22 @@ void GLRender::FrameBufferModificationPixelShadersARB(unsigned int nMode, unsign
         ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, s_afOverbrightenBasisG);
         ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 2, s_afOverbrightenBasisB);
         break;
+    case kFBShaderDecal:
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nDecalShaderARB);
+        break;
+    case kFBShaderDecalRect:
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nDecalShaderRectARB);
+        break;
+    case kFBShaderSoftShadow:
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nSoftShadowShaderARB);
+        break;
+    case kFBShaderDecal4:
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_n4DecalShaderARB);
+        break;
     case kFBShaderOff:
         ASLgl::glDisable(GL_FRAGMENT_PROGRAM_ARB);
         android_port_glActiveTextureARB(GL_TEXTURE0);
@@ -1557,41 +1589,6 @@ void GLRender::FrameBufferModificationPixelShadersARB(unsigned int nMode, unsign
         ASLgl::glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
         ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
         android_port_glActiveTextureARB(GL_TEXTURE0);
-        break;
-    case kFBShaderDecal:
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nDecalShaderARB);
-        break;
-    case kFBShaderDecal4:
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_n4DecalShaderARB);
-        break;
-    case kFBShaderSaturation:
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 3, s_afSaturationBasisR);
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 4, s_afSaturationBasisG);
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 5, s_afSaturationBasisB);
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nSaturationShaderARB);
-        break;
-    case kFBShaderFilmNoise:
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nFilmNoiseShaderARB);
-        break;
-    case kFBShaderForceDistortion:
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nForceDistortionShaderARB);
-        break;
-    case kFBShaderAccumulationBlur:
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nAccumulationBlurShaderARB);
-        break;
-    case kFBShaderSoftShadow:
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nSoftShadowShaderARB);
-        break;
-    case kFBShaderDecalRect:
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, cm_nDecalShaderRectARB);
         break;
     }
 #else
@@ -7377,7 +7374,6 @@ void GLRender::BloomFilterARB(void* hDC, void* hGLRC, float fWidth, float fHeigh
     K2_UNUSED(hDC); K2_UNUSED(hGLRC); K2_UNUSED(fWidth); K2_UNUSED(fHeight); K2_UNUSED(pPBuffer); K2_UNUSED(nTexture); K2_UNUSED(fSize); K2_UNUSED(bSoftShadow);
 }
 #else
-// EFFECTIVE: same calls and arguments; the tap loop's float temporaries and corner branches are allocated differently.
 // Runs the ARB bloom accumulation pass, the same tap walk with the kernel pushed as env parameters.
 void GLRender::BloomFilterARB(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fHeight,
                               HPBUFFERARB__* pPBuffer, unsigned int nTexture, float fSize,
@@ -7434,10 +7430,9 @@ void GLRender::BloomFilterARB(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fH
 
     int nRow = 0;
     int nColumn = 0;
-    int nIndex;
-    for (nIndex = 0; nIndex < 25; nIndex += 4)
+    float afParam[4];
+    for (int nIndex = 0; nIndex < 25; nIndex += 4)
     {
-        float afParam[4];
         for (int k = 0; k < 4; ++k)
         {
             if (bSoftShadow)
@@ -9736,6 +9731,10 @@ volatile float g_fIosBloomAmount __attribute__((visibility("hidden")));
 void FrameBufferModificationsEndIos(bool bEnable)
 {
 #if KOTOR1 // K1: the StartIos gate, bloom passes only with the frame-buffer switch, no dream/fury/speed-blur; the viewport is restored
+    static volatile float s_fBloomBase = 0.6f;
+    static volatile float s_fBlurScale = 1.9f;
+    static volatile float s_fBlurWeight = 1.0f;
+    static volatile float s_fBlurAlpha = 3.0f;
     int   anViewport[4];
     float afParam0[4];
     float afParam1[4];
@@ -9786,13 +9785,13 @@ void FrameBufferModificationsEndIos(bool bEnable)
             _aglSetCurrentPBuffer(s_apHalfPBuffer[0]);
             android_port_glViewportRaw(0, 0, s_apHalfPBuffer[0]->m_nWidth, s_apHalfPBuffer[0]->m_nHeight);
             ASLgl::glBindTexture(GL_TEXTURE_2D, s_pPBuffer->m_nTexture);
-            afParam1[1] = g_afIosPostParams[0];
+            afParam1[1] = s_fBloomBase;
             ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, afParam1);
             RenderModificationQuad();
             afParam1[1] = 0.0f;
             ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, afParam1);
 
-            float fScale = 1.0f / static_cast<float>(nHalfWidth) * g_afIosPostParams[1];
+            float fScale = 1.0f / static_cast<float>(nHalfWidth) * s_fBlurScale;
             _aglRestoreContext();
             _aglSetCurrentPBuffer(s_apHalfPBuffer[1]);
             ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, GLRender::kPSPostBlur);
@@ -9808,17 +9807,17 @@ void FrameBufferModificationsEndIos(bool bEnable)
             RenderModificationQuad();
             ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, GLRender::kPSPostPresent);
 
-            fScale = 1.0f / static_cast<float>(nHalfWidth) * g_afIosPostParams[1];
+            fScale = 1.0f / static_cast<float>(nHalfWidth) * s_fBlurScale;
             _aglRestoreContext();
             _aglSetCurrentPBuffer(s_apHalfPBuffer[0]);
             ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, GLRender::kPSPostBlur);
             afParam2[0] = afParam2[1] = afParam2[2] = g_fIosBloomAmount;
-            afParam2[3] = g_afIosPostParams[3];
+            afParam2[3] = s_fBlurAlpha;
             ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 0, afParam2);
             afParam3[0] = 0.0f;
             afParam3[1] = fScale;
-            afParam3[2] = g_afIosPostParams[2];
-            afParam3[3] = g_afIosPostParams[3];
+            afParam3[2] = s_fBlurWeight;
+            afParam3[3] = s_fBlurAlpha;
             ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, afParam3);
             ASLgl::glBindTexture(GL_TEXTURE_2D, s_apHalfPBuffer[1]->m_nTexture);
             RenderModificationQuad();
@@ -11077,34 +11076,33 @@ void GLRender::ConvertHeightFieldAndLoadNormalMapTexture(unsigned char* pData, i
 
 
 // Finds a free slot in the imposter table, doubling the table when there is none.
-int GLRender::SetUpImposters(int nCount, float* pOffsets)
+static int AllocateImposterRecord(int nCount, float* pOffsets)
 {
-    int nSlots = manRefImposter.m_nCount;
-    Imposter* pOld = manRefImposter.m_pImposters;
     int nSlot;
 
-    for (nSlot = 0; nSlot < nSlots; nSlot++)
+    for (nSlot = 0; nSlot < manRefImposter.m_nCount; nSlot++)
     {
-        if (!pOld[nSlot].m_bUsed)
+        if (!manRefImposter.m_pImposters[nSlot].m_bUsed)
         {
             ImposterManager::AllocateImposter(nSlot, nCount, pOffsets);
             return nSlot;
         }
     }
 
-    Imposter* pNew = new Imposter[nSlots * 2];
-
-    manRefImposter.m_pImposters = pNew;
-    // Not bionic's memset: both K1 images keep the builtin's shape (the clear trimmed past the copy).
-    __builtin_memset(pNew, 0, nSlots * 2);  // idiom-exempt: the ORIG's size argument is a BYTE count of `nSlots * 2` (`mov x2,x23`), not a sizeof-shaped one -- see the PARKED note above
-    memcpy(pNew, pOld, nSlots * sizeof(Imposter));
-    if (pOld)
-        delete[] pOld;
+    Imposter* pOld = manRefImposter.m_pImposters;
+    manRefImposter.m_pImposters = new Imposter[manRefImposter.m_nCount * 2];
+    memset(manRefImposter.m_pImposters, 0, manRefImposter.m_nCount * 2);  // idiom-exempt: sic, a BYTE count; the constructor clears m_bUsed
+    memcpy(manRefImposter.m_pImposters, pOld, manRefImposter.m_nCount * sizeof(Imposter));
+    delete[] pOld;
 
     ImposterManager::AllocateImposter(nSlot, nCount, pOffsets);
-    nSlot = manRefImposter.m_nCount;
-    manRefImposter.m_nCount = nSlot * 2;
-    return nSlot;
+    manRefImposter.m_nCount *= 2;
+    return manRefImposter.m_nCount >> 1;
+}
+
+int GLRender::SetUpImposters(int nCount, float* pOffsets)
+{
+    return AllocateImposterRecord(nCount, pOffsets);
 }
 
 // Fills one imposter slot: three floats per imposter, uploaded as a unit-0 texture.
@@ -11147,10 +11145,10 @@ void GLRender::RenderGammaCorrection()
 {
     int i;
 #if KOTOR1 // K1: a blended full-screen quad (DST_COLOR add above 1, SRC_COLOR scale below), no fragment program
+    float fGamma = 1.0f / g_fGammaExponent;
     if (g_fGammaExponent == 1.0f)
         return;
 
-    float fGamma = 1.0f / g_fGammaExponent;
     ASLgl::glMatrixMode(GL_PROJECTION);
     ASLgl::glLoadIdentity();
     ASLgl::glDisable(GL_DEPTH_TEST);

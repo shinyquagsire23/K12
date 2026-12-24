@@ -573,7 +573,7 @@ extern int s_iosJoystickReplySelection;
 void CSWGuiDialogComputer::HandleButtonChoice(CSWGuiControl* pControl)
 {
     SetReplies(0, 0);
-    SelectReply(static_cast<int>(pControl->m_tail.m_nUserData));
+    SelectReply(static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData)));
 }
 
 // The terminal conversation screen, with four readout label pairs, ten bar labels, a scrolling
@@ -688,7 +688,7 @@ CSWGuiDialogComputer::CSWGuiDialogComputer(CSWGuiManager* pGuiManager)
                               g_nReplyButtonWidth, g_nReplyButtonHeight);
         m_aButtons[i].SetExtent(extent);
         m_aButtons[i].m_text.m_params.SetText(CExoString(""));
-        m_aButtons[i].m_tail.m_nUserData = i;
+        m_aButtons[i].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
         m_aButtons[i].m_border.m_params.SetFillImage(CResRef(szName));
         m_aButtons[i].m_borderHilight.m_params.SetFillImage(CResRef(szName));
         m_aButtons[i].m_tail.bVisible = 0;
@@ -812,7 +812,7 @@ CSWGuiDialogComputer::CSWGuiDialogComputer(CSWGuiManager* pGuiManager)
                               g_nReplyButtonWidth, g_nReplyButtonHeight);
         m_aButtons[i].SetExtent(extent);
         m_aButtons[i].m_text.m_params.SetText(CExoString(""));
-        m_aButtons[i].m_tail.m_nUserData = i;
+        m_aButtons[i].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
         m_aButtons[i].m_border.m_params.SetFillImage(CResRef(szName));
         m_aButtons[i].m_borderHilight.m_params.SetFillImage(CResRef(szName));
         m_aButtons[i].m_tail.bVisible = 0;
@@ -2215,7 +2215,7 @@ CSWGuiDialogTop::CSWGuiDialogTop(CSWGuiManager* pGuiManager, const CResRef& resR
         labelExtent = CSWGuiExtent(940, 160 + i * 63, g_nReplyButtonWidth, g_nReplyButtonHeight);
         m_replyButtons[i].SetExtent(labelExtent);
         m_replyButtons[i].m_text.m_params.SetText(CExoString(""));
-        m_replyButtons[i].m_tail.m_nUserData = i;
+        m_replyButtons[i].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
         m_replyButtons[i].m_border.m_params.SetFillImage(CResRef(sImage));
         m_replyButtons[i].m_borderHilight.m_params.SetFillImage(CResRef(sImage));
         m_replyButtons[i].m_border.m_params.SetPulsingAlpha(1, 1, 1);
@@ -2235,7 +2235,7 @@ CSWGuiDialogTop::CSWGuiDialogTop(CSWGuiManager* pGuiManager, const CResRef& resR
 // Handles a reply button click; the control's payload is the reply number.
 void CSWGuiDialogTop::HandleButtonChoice(CSWGuiControl* pControl)
 {
-    m_pDialog->SelectReply(static_cast<int>(pControl->m_tail.m_nUserData));
+    m_pDialog->SelectReply(static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData)));
 }
 
 // Rebuilds the reply list after a dialog page changes: the strings are deep-copied into a local
@@ -2448,28 +2448,29 @@ void CSWGuiDialogTop::SetReply(const CExoString& sText)
         m_iosLabel.m_tail.bVisible = 0;
     }
 #else
+    IosLabel* pIosLabel = &m_iosLabel;
     if (sText.m_sString != 0 && sText.m_sString[0] != 0)
     {
-        m_iosLabel.m_tail.bVisible = 1;
-        m_iosLabel.SetString(sText);
+        pIosLabel->m_tail.bVisible = 1;
+        pIosLabel->SetString(sText);
 
         float fW = static_cast<float>(m_pGuiManager->m_nScreenWidth) / 1024.0f;
         float fH = static_cast<float>(m_pGuiManager->m_nScreenHeight) / 768.0f;
-        m_iosLabel.SetFontSize(static_cast<int>(fH * 24.0f), fW, fH);
+        pIosLabel->SetFontSize(static_cast<int>(fH * 24.0f), fW, fH);
 
         CSWGuiDialogLetterbox* pLetterbox =
             g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pTopLetterbox;
 
         float fWidth = static_cast<float>(m_pGuiManager->m_nScreenWidth * 934) / 1024.0f;
         float fHeight = static_cast<float>(m_pGuiManager->m_nScreenHeight * 92) / 768.0f;
-        m_iosLabel.m_extent = CSWGuiExtent(static_cast<int>((m_extent.w - fWidth) * 0.5f),
+        pIosLabel->m_extent = CSWGuiExtent(static_cast<int>((m_extent.w - fWidth) * 0.5f),
             static_cast<int>(static_cast<float>(pLetterbox->m_extent.y + pLetterbox->m_extent.h) - fHeight * 0.5f),
             static_cast<int>(fWidth), static_cast<int>(fHeight));
-        AddControl(&m_iosLabel);
+        AddControl(pIosLabel);
     }
     else
     {
-        m_iosLabel.m_tail.bVisible = 0;
+        pIosLabel->m_tail.bVisible = 0;
     }
 #endif
 #endif

@@ -103,19 +103,8 @@ struct MDLWriteContext {
 // The override path is a separate global from the IODispatcher singleton and its guard byte.
 static char s_szOverridePath[64];
 
-// The fortified sprintf wrapper, file-local. Its signature is (dst, length, fmt, ...) rather than
-// the builtin's (dst, fmt, ...) because the size passed here is not a literal.
 #include "port/libcbase.h"
 #include "port/crtapi.h"
-#if !defined(K2_NO_FORTIFY)
-static int sprintf_s(char* buf, uint64_t n, const char* fmt, ...) {
-    __builtin_va_list ap;
-    __builtin_va_start(ap, fmt);
-    int nResult = __vsprintf_chk(buf, 0, n, fmt, ap);
-    __builtin_va_end(ap);
-    return nResult;
-}
-#endif
 
 IODispatcher::IODispatcher() {
 }
@@ -133,9 +122,9 @@ IODispatcher* IODispatcher::GetRef() {
 bool IODispatcher::Write(MaxTree* pTree, char* pszName) {
     MDLWriteContext ctx;
     if (pszName)
-        sprintf_s(s_szOverridePath, sizeof(s_szOverridePath), "d:\\override\\%s", pszName);
+        sprintf(s_szOverridePath, "d:\\override\\%s", pszName);
     else
-        sprintf_s(s_szOverridePath, sizeof(s_szOverridePath), "d:\\override\\%s.mdl", pTree->m_szName);
+        sprintf(s_szOverridePath, "d:\\override\\%s.mdl", pTree->m_szName);
 #if KOTOR1  // K1: the port's logging `_fopen`
     fclose(_fopen("E:/Work/aspyr/KOTOR_Android/GooglePlay/app/src/main/cpp/src/libsource/AURORA/aurio.cpp",
                   "Write", 498, s_szOverridePath, "wb"));
@@ -169,7 +158,7 @@ MaxTree* IODispatcher::ReadSync(char* pszName) {
         AurResFreeDataBytes(pMdl, pData);
         AurResFree(pMdl, 0);
 
-        sprintf_s(szPath, sizeof(szPath), "%s%s", pszName, ".mdl");
+        sprintf(szPath, "%s%s", pszName, ".mdl");
         Model* pSaved = currentmodel;
         dofile(szPath);
         Model* pResult = currentmodel;
@@ -433,7 +422,16 @@ MaxTree* InputBinary::Read(void* pRes, void* pMdx)
             // whole argument; the PointerMap already holds it.
             pAnimation->m_pModel =
                 static_cast<Model*>(PointerMap::s_pointerMap.CreateMaxTreeNode(reinterpret_cast<MaxTree32*>(pMdl)));
-            RelocateList(pAnimation->m_events, pMdl);
+            List<AurKey<char[32]> >& listEvents = pAnimation->m_events;
+            if (listEvents.m_count != 0) {
+                void* pEvents = ImageAddress(reinterpret_cast<uintptr_t>(listEvents.m_pData), pMdl);
+                listEvents.m_pData = static_cast<AurKey<char[32]>*>(
+                    PointerMap::s_pointerMap.TakeBlockMemory(listEvents.m_count * sizeof(AurKey<char[32]>)));
+                memcpy(static_cast<void*>(listEvents.m_pData), pEvents,
+                       listEvents.m_count * sizeof(AurKey<char[32]>));  // idiom-exempt: a bulk image copy
+            } else {
+                listEvents.m_pData = 0;
+            }
             pAnimation->m_pMdlNode = PointerMap::s_pointerMap.CreateMdlNode(
                 static_cast<MdlNode32*>(ImageAddress(static_cast<int>(reinterpret_cast<intptr_t>(pAnimation->m_pMdlNode)), pMdl)));
             ResetMdlNode(pAnimation->m_pMdlNode, pMdl);
@@ -448,7 +446,7 @@ MaxTree* InputBinary::Read(void* pRes, void* pMdx)
 
     if (pModel->m_pAnimationRoot)
         pModel->m_pAnimationRoot = PointerMap::s_pointerMap.CreateMdlNode(
-            static_cast<MdlNode32*>(ImageAddress(static_cast<int>(reinterpret_cast<intptr_t>(pModel->m_pAnimationRoot)), pMdl)));
+            reinterpret_cast<MdlNode32*>(pMdl + static_cast<int>(reinterpret_cast<intptr_t>(pModel->m_pAnimationRoot))));
     pModel->m_pMdlNode = PointerMap::s_pointerMap.CreateMdlNode(
         static_cast<MdlNode32*>(ImageAddress(static_cast<int>(reinterpret_cast<intptr_t>(pModel->m_pMdlNode)), pMdl)));
     ResetMdlNode(pModel->m_pMdlNode, pMdl);
@@ -1454,7 +1452,6 @@ bool IODispatcher::Write(MaxTree* pTree, FILE* pFile, FILE* pOut) {
     unsigned char* pPool;
     Model* pModel;
     int nAnimations;
-    int nStrings;
     Animation** pAnimTable;
     Animation* pAnimImage0;
 #if KOTOR1
@@ -1478,9 +1475,8 @@ bool IODispatcher::Write(MaxTree* pTree, FILE* pFile, FILE* pOut) {
         MDLWriteCollect(&ctx, pAnim->m_pMdlNode);
     }
 
-    nStrings = pModel->m_listStrings.m_count;
-    ctx.m_nMdlSize = ctx.m_nMdlSize + nStrings * sizeof(char*);
-    for (int k = 0; k < nStrings; k++)
+    ctx.m_nMdlSize = ctx.m_nMdlSize + pModel->m_listStrings.m_count * sizeof(char*);
+    for (int k = 0; k < pModel->m_listStrings.m_count; k++)
         ctx.m_nMdlSize = ctx.m_nMdlSize
                        + static_cast<unsigned int>(strlen(pModel->m_listStrings.m_pData[k])) + 1;
 

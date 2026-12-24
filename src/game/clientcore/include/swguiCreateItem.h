@@ -117,7 +117,7 @@ public:
     CSWGuiListBox m_lbDescription;
 
     unsigned long long m_nReserved2;
-    float m_fReserved1;
+    int m_nPreviousComponents;
     int m_nComponent;
     int m_nReserved3;
     unsigned long long m_oidStore;

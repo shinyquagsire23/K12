@@ -248,6 +248,7 @@ public:
     void AcquireAnimationBase(CSWCObject* pSource);
     Vector GetCutsceneDummyPosition();
     const Vector& GetPosition() const { return m_position; }
+    const Vector& GetOrientation() const { return m_orientation; }
     unsigned int CalculateProjectileTimeToTarget(const Vector& target, int a);
     void SetFeedbackInfo(const CExoString& s);
     void GetFeedbackInfo(CExoString& out, unsigned int& outTimer);
@@ -272,6 +273,7 @@ public:
     void MenuActionUseSecuritySpike(unsigned int a, CSWCCreature* pCreature);
     unsigned short GetCurrentAnimation();
     CSWCAnimBase*  GetAnimationBase();
+    CSWCArea*      GetArea() { return m_pArea; }
     unsigned short GetLoopingAnimation();
 
     int   ReplaceTexture(unsigned char a, const CResRef& r1,

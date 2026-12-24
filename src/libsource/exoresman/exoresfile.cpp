@@ -773,11 +773,12 @@ int CExoEncapsulatedFile::LoadHeader(unsigned char nFormatTag)
 {
     CExoString sText;
     char* pDescription;
-    unsigned int nLength;
-    int nLanguage;
 
     if (m_bHeaderLoaded)
         return 1;
+
+    unsigned int nLength;
+    int nLanguage;
 
     m_pFile = NULL;
     switch (nFormatTag)
@@ -1161,28 +1162,29 @@ bool CExoKeyTable::GetTableEntry(unsigned int index, CResRef& outResRef, unsigne
     return true;
 }
 
-bool CExoKeyTable::GetTableIndex(unsigned int& outIndex, const CResRef& resRef, unsigned short resType)
+int CExoKeyTable::GetTableIndex(unsigned int& outIndex, const CResRef& resRef, unsigned short resType)
 {
     if (m_paEntries == NULL)
-        return false;
+        return 0;
     for (unsigned int i = 0; i < m_nTableSize; i++) {
         CKeyTableEntry* pEntry = &m_paEntries[i];
         if (pEntry->m_resType == resType) {
             if (pEntry->m_resRef == resRef) {
                 outIndex = i;
-                return true;
+                return 1;
             }
         }
     }
-    return false;
+    return 0;
 }
 
-// EFFECTIVE (K1): the orig shares the bIncludeStatic loop's latch; ours tail-duplicates it (block placement).
 int CExoKeyTable::GetEntryCount(int bIncludeStatic)
 {
     unsigned int i;
     int count = 0;
-    for (i = 0; i < m_nTableSize; i++) {
+    for (i = 0;; i++) {
+        if (i >= m_nTableSize)
+            return count;
         CKeyTableEntry* pEntry = &m_paEntries[i];
         if (pEntry == NULL)
             continue;
@@ -1192,7 +1194,6 @@ int CExoKeyTable::GetEntryCount(int bIncludeStatic)
                 count++;
         }
     }
-    return count;
 }
 
 CExoStringList* CExoKeyTable::GetKeysOfType(unsigned short resType)
@@ -1385,17 +1386,13 @@ int CExoKeyTable::LocateBifFile(const CExoString& path)
 
 CKeyTableEntry* CExoKeyTable::AllocateTable(unsigned int n)
 {
-    uint64_t i;
     CKeyTableEntry* entries = new CKeyTableEntry[n];
-    CKeyTableEntry* p = entries;
-    for (i = 0; i < n; i++, p++) {
+    for (unsigned int i = 0; i < n; i++) {
+        CKeyTableEntry* p = &entries[i];
         p->m_resRef = const_cast<char*>("");
         p->m_pRes = NULL;
         p->m_dwResID = RESID_INVALID;
-        // The reset writes the padding between m_dwResID and m_resType too, so the three stores
-        // coalesce into one. Nothing reads those bytes.
-        p->_pad1c[0] = 0;  // idiom-exempt: the original writes this byte too
-        p->_pad1c[1] = 0;  // idiom-exempt: the original writes this byte too
+        p->m_nReserved = 0;
         p->m_resType = RESTYPE_INVALID;
 #if !KOTOR1
         p->m_sFileName = "";

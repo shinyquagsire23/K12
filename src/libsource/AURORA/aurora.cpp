@@ -2,6 +2,7 @@
 // debug-draw square family, the model dependency walker, and the console handlers those bring. The
 // switches read and write engine globals, which are declared here and defined elsewhere.
 
+#include <stdio.h>
 #include "k2stdint.h"
 #include "port/aslglapi.h"
 #if KOTOR1
@@ -52,10 +53,10 @@ char versionstring[32];
 
 float CAurGUIDraw::cm_fViewportAlpha[10];
 
-#if KOTOR1
-static char gszDrawableSquareHandle[10];
-#else
+#ifdef K2_FIX_ENGINE_BUGS   // room for any 32-bit handle
 static char gszDrawableSquareHandle[12];
+#else
+static char gszDrawableSquareHandle[10];
 #endif
 bool disablepostprocessing;
 #if KOTOR1
@@ -93,18 +94,6 @@ uint64_t AurAddDrawableSquare(float* paFloats, uint64_t nHandle);
 #else
 uint64_t AurAddDrawableSquare(float* paFloats, uint64_t nHandle, const char* pszName, int nFlags);
 #endif
-#if !KOTOR1
-// The fortified sprintf wrapper, file-local, taking (dst, length, fmt, ...).
-#if !defined(K2_NO_FORTIFY)
-static int sprintf_s(char* buf, uint64_t n, const char* fmt, ...) {
-    __builtin_va_list ap;
-    __builtin_va_start(ap, fmt);
-    int nResult = __vsprintf_chk(buf, 0, n, fmt, ap);
-    __builtin_va_end(ap);
-    return nResult;
-}
-#endif
-#endif
 bool AurSwapControlAvailable();
 // A tri-state, -1 until the driver has been probed, so callers normalise the result themselves.
 int AurIsAAliasingAvailable();
@@ -141,7 +130,7 @@ uint64_t AurAddDrawableSquare(float* paFloats, uint64_t nHandle)
 uint64_t AurAddDrawableSquare(float* paFloats, uint64_t nHandle, const char* pszName, int nFlags)
 {
     char szBuffer[256];
-    sprintf_s(szBuffer, 256, "BOWTIE [%s line %d] (%.2f, %.2f, %.2f)\n",
+    sprintf(szBuffer, "BOWTIE [%s line %d] (%.2f, %.2f, %.2f)\n",
               pszName, nFlags, static_cast<double>(paFloats[3]), static_cast<double>(paFloats[4]), static_cast<double>(paFloats[5]));
 #endif
 
@@ -198,7 +187,7 @@ const char* addsquaretorender(char* pszArgs)
 #if KOTOR1
     sprintf(gszDrawableSquareHandle, "%u", static_cast<unsigned int>(nHandle));
 #else
-    sprintf_s(gszDrawableSquareHandle, 10, "%u", static_cast<unsigned int>(nHandle));
+    sprintf(gszDrawableSquareHandle, "%u", static_cast<unsigned int>(nHandle));
 #endif
     return gszDrawableSquareHandle;
 }
@@ -404,10 +393,10 @@ bool QueryPointInFrustrum(Vector& vPoint, float fRadius)
 {
     Camera* pCamera = static_cast<Camera*>(FindGob(const_cast<char*>("camera")));
 
-    for (int i = 0; i < pCamera->m_viewState.m_aViewVolumes.m_count; i++)
+    for (int i = 0; i < pCamera->m_aViewVolumes.m_count; i++)
     {
         if (SphereAbovePlane(vPoint, fRadius,
-                             pCamera->m_viewState.m_aViewVolumes[i]) > 0.0f)
+                             pCamera->m_aViewVolumes[i]) > 0.0f)
             return false;
     }
     return true;

@@ -69,9 +69,9 @@ IosLocalizedStringsImpl::IosLocalizedStringsImpl(const char* pFileName, bool bDe
     {
         int nOffset = 0;
         bool bDone;
+        char szBuffer[512];
         do
         {
-            char szBuffer[512];
             int nRead;
             if (SDL_RWseek(pFile, nOffset, RW_SEEK_SET) == -1)
                 break;

@@ -146,7 +146,7 @@ CSWGuiStore::CSWGuiStore(CSWGuiManager* pGuiManager)
     for (int i = 0; i < 4; i++)
     {
         m_aFilterButtons[i].m_tail.bFocusOnHover = 0;
-        m_aFilterButtons[i].m_tail.m_nUserData = i;
+        m_aFilterButtons[i].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
         m_aFilterButtons[i].AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiStore::OnFilterPressed));
     }
     m_nFullScreenBGIndex = 1;
@@ -178,7 +178,7 @@ void CSWGuiStore::OnControlXButton(CSWGuiControl* pControl)
 #if !KOTOR1  // K2-only: K1's store has no item filter
 void CSWGuiStore::OnFilterPressed(CSWGuiControl* pControl)
 {
-    m_nFilter = static_cast<unsigned char>(pControl->m_tail.m_nUserData);
+    m_nFilter = static_cast<unsigned char>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
     UpdateFilters();
 }
 #endif

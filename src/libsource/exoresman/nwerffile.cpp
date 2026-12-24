@@ -453,10 +453,8 @@ int CERFFile::Finish()
 
 // Writes a whole ERF through a stack CExoFile: header, string table, key table, res canaries and
 // res payloads. This path never calls Create.
-// EFFECTIVE (K1): the second walk keeps pNode / the offset in other stack slots (0x10 / 0xc); no declaration order gives them.
 int CERFFile::Write(CExoString& filePath)
 {
-    unsigned int i;
     time_t tNow;
     CExoFile file(filePath, RESTYPE_SAV, CExoString("wb"));
     struct tm* pTime;
@@ -499,7 +497,7 @@ int CERFFile::Write(CExoString& filePath)
     }
 
     unsigned int nPad = ERF_RES_ENTRY_PLACEHOLDER;
-    for (i = 0; i < m_lstRes.m_pInternal->m_nCount; i++) {
+    for (unsigned int i = 0; i < m_lstRes.Count(); i++) {
         file.Write(&nPad, 4, 1);
         file.Write(&nPad, 4, 1);
     }

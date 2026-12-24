@@ -2221,6 +2221,9 @@ unsigned long long CSWPartyTable::GetNPCObject(int index, int create, int notify
     if (loaded == 0)
     {
         delete pCreature;
+#ifdef K2_FIX_ENGINE_BUGS
+        RemoveGameInProgress();
+#endif
         return OBJECT_INVALID;
     }
 
@@ -2271,6 +2274,9 @@ unsigned long long CSWPartyTable::GetPUPObject(int index, int create, int notify
     if (loaded == 0)
     {
         delete pCreature;
+#ifdef K2_FIX_ENGINE_BUGS
+        RemoveGameInProgress();
+#endif
         return OBJECT_INVALID;
     }
 

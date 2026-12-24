@@ -832,21 +832,16 @@ void CSWTrackFollower::Go() {
 CSWTrackFollower::CSWTrackFollower(CSWMiniGame* pMiniGame, unsigned int nObjectId)
     : CSWMiniGameObject(nObjectId)
 {
-#if !KOTOR1
-    m_flags &= ~(FLAG_TRACK_PLAYING | FLAG_DEAD);
-#endif
-    m_sphereRadius = 0.0f;
     m_pMiniGame = pMiniGame;
     m_pTrack = 0;
-    m_numLoops = 1;
-#if KOTOR1
     m_flags &= ~(FLAG_TRACK_PLAYING | FLAG_DEAD);
-#endif
-    m_hitPoints = 100;
-    m_fSpeed = 100.0f;
+    m_sphereRadius = 0.0f;
+    m_numLoops = 1;
     m_nBumpDamage = 0;
-    m_invincibilityTimer = 0.0f;
+    m_fSpeed = 100.0f;
+    m_hitPoints = 100;
     m_invincibility = 0.0f;
+    m_invincibilityTimer = 0.0f;
     m_nLastObstacleHitId = CSWMiniGameObjectArray::OBJECT_ID_NONE;
     m_hitPointAdjust = 0;
     m_pSounds[0] = 0;
@@ -1203,6 +1198,9 @@ void CSWMiniPlayer::Control(float fDelta, CSWMGPhysicsState& cur, CSWMGPhysicsSt
             int nLast2;
             float fBase1;
             float fBase2;
+            float fLast;
+            float fTime1;
+            float fTime2;
             if (nKeys1 != 0 || nKeys2 != 0)
             {
                 Vector vTrackPos = m_pTrack->GetPosition();
@@ -1212,41 +1210,41 @@ void CSWMiniPlayer::Control(float fDelta, CSWMGPhysicsState& cur, CSWMGPhysicsSt
                 int i = 0;
                 int j = 0;
                 int nOut = 0;
-                float fLast = 0.0f;
+                fLast = 0.0f;
                 fBase1 = 0.0f;
                 fBase2 = 0.0f;
                 while (j < nLast2 && i < nLast1)
                 {
-                    float a1 = fBase1 + m_keyInfo[i].m_fAlpha;
-                    float a2 = fBase2 + m_keyInfo2[j].m_fAlpha;
-                    if (a1 <= a2)
+                    fTime1 = fBase1 + m_keyInfo[i].m_fAlpha;
+                    fTime2 = fBase2 + m_keyInfo2[j].m_fAlpha;
+                    if (fTime1 <= fTime2)
                     {
-                        if (nOut != 0 && a1 == fLast)
+                        if (nOut != 0 && fTime1 == fLast)
                         {
-                            fBase1 = a1;
+                            fBase1 = fTime1;
                             m_paKeyInfo[nOut - 1] = &m_keyInfo[i];
                         }
                         else
                         {
-                            m_keyInfo[i].m_fAlpha = a1 - fLast;
+                            m_keyInfo[i].m_fAlpha = fTime1 - fLast;
                             m_paKeyInfo[nOut] = &m_keyInfo[i];
-                            fLast = a1;
+                            fLast = fTime1;
                             nOut++;
                         }
                         i++;
                     }
                     else
                     {
-                        if (nOut != 0 && a2 == fLast)
+                        if (nOut != 0 && fTime2 == fLast)
                         {
-                            fBase2 = a2;
+                            fBase2 = fTime2;
                             m_paKeyInfo[nOut - 1] = &m_keyInfo2[j];
                         }
                         else
                         {
-                            m_keyInfo2[j].m_fAlpha = a2 - fLast;
+                            m_keyInfo2[j].m_fAlpha = fTime2 - fLast;
                             m_paKeyInfo[nOut] = &m_keyInfo2[j];
-                            fLast = a2;
+                            fLast = fTime2;
                             nOut++;
                         }
                         j++;
@@ -1254,33 +1252,33 @@ void CSWMiniPlayer::Control(float fDelta, CSWMGPhysicsState& cur, CSWMGPhysicsSt
                 }
                 for (; i < nLast1; i++)
                 {
-                    float a1 = fBase1 + m_keyInfo[i].m_fAlpha;
-                    if (nOut != 0 && a1 == fLast)
+                    fTime1 = fBase1 + m_keyInfo[i].m_fAlpha;
+                    if (nOut != 0 && fTime1 == fLast)
                     {
-                        fBase1 = a1;
+                        fBase1 = fTime1;
                         m_paKeyInfo[nOut - 1] = &m_keyInfo[i];
                     }
                     else
                     {
-                        m_keyInfo[i].m_fAlpha = a1 - fLast;
+                        m_keyInfo[i].m_fAlpha = fTime1 - fLast;
                         m_paKeyInfo[nOut] = &m_keyInfo[i];
-                        fLast = a1;
+                        fLast = fTime1;
                         nOut++;
                     }
                 }
                 for (; j < nLast2; j++)
                 {
-                    float a2 = fBase2 + m_keyInfo2[j].m_fAlpha;
-                    if (nOut != 0 && a2 == fLast)
+                    fTime2 = fBase2 + m_keyInfo2[j].m_fAlpha;
+                    if (nOut != 0 && fTime2 == fLast)
                     {
-                        fBase2 = a2;
+                        fBase2 = fTime2;
                         m_paKeyInfo[nOut - 1] = &m_keyInfo2[j];
                     }
                     else
                     {
-                        m_keyInfo2[j].m_fAlpha = a2 - fLast;
+                        m_keyInfo2[j].m_fAlpha = fTime2 - fLast;
                         m_paKeyInfo[nOut] = &m_keyInfo2[j];
-                        fLast = a2;
+                        fLast = fTime2;
                         nOut++;
                     }
                 }
@@ -1363,21 +1361,24 @@ void CSWMiniPlayer::Control(float fDelta, CSWMGPhysicsState& cur, CSWMGPhysicsSt
         CAurBehavior* pBehavior = model.pModel->GetBehavior(-1);
         if (pBehavior == 0)
             continue;
-        int nType = pBehavior->GetType();
-        if (nType == kBehaviorAttachTranslate)
+        switch (pBehavior->GetType())
+        {
+        case kBehaviorAttachTranslate:
             static_cast<CAurBehaviorAttachTranslate*>(pBehavior)->m_vTranslation = m_vOffset;
-        else if (nType == kBehaviorAttachRotate)
+            break;
+        case kBehaviorAttachRotate:
             static_cast<CAurBehaviorAttachRotate*>(pBehavior)->m_vRotation = m_vOffset;
+            break;
+        }
     }
 
     // The spare camerahook model gets the same treatment, but only the rotate variant is accepted.
-    CAurObject* pCameraHook = m_pCameraHook;
-    if (pCameraHook != 0)
+    if (m_pCameraHook != 0)
     {
-        CAurBehavior* pBehavior = pCameraHook->GetBehavior(-1);
+        CAurBehavior* pBehavior = m_pCameraHook->GetBehavior(-1);
         if (pBehavior != 0 && pBehavior->GetType() == kBehaviorAttachRotate)
             static_cast<CAurBehaviorAttachRotate*>(pBehavior)->m_vRotation = m_vOffset;
-    }
+}
 }
 
 // Stamps the origin, which also becomes the offset while the model is not yet attached to a track.

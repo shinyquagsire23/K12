@@ -414,9 +414,9 @@ int CSWCAnimBase::ReplaceTexture(unsigned char which, CResRef const& sOld, CResR
     {
         m_resModelTexture = sNew;
         m_bModelTextureDataCached = 1;
-        m_nModelTextureCount = static_cast<unsigned char>(nCount);
-        m_nModelTextureOffset = static_cast<unsigned char>(nOffset);
-        memcpy(m_anModelTextureData, paData + nOffset, nCount * sizeof(unsigned short));
+        m_modelTextureCache.m_nCount = static_cast<unsigned char>(nCount);
+        m_modelTextureCache.m_nOffset = static_cast<unsigned char>(nOffset);
+        memcpy(m_modelTextureCache.m_anData, paData + nOffset, nCount * sizeof(unsigned short));
     }
     return 1;
 }
@@ -439,9 +439,9 @@ int CSWCAnimBase::ReplaceTexture(CResRef const& sOld, CResRef const& sNew, unsig
         {
             m_resModelTexture = sNew;
             m_bModelTextureDataCached = nResult;
-            m_nModelTextureCount = static_cast<unsigned char>(nCount);
-            m_nModelTextureOffset = static_cast<unsigned char>(nOffset);
-            memcpy(m_anModelTextureData, paData + nOffset, nCount * sizeof(unsigned short));
+            m_modelTextureCache.m_nCount = static_cast<unsigned char>(nCount);
+            m_modelTextureCache.m_nOffset = static_cast<unsigned char>(nOffset);
+            memcpy(m_modelTextureCache.m_anData, paData + nOffset, nCount * sizeof(unsigned short));
         }
     }
     return nResult;
@@ -456,7 +456,7 @@ int CSWCAnimBase::RestoreTexture()
     if (m_bModelTextureDataCached)
     {
         CResRef cEmpty = "";
-        ReplaceTexture(ANIM_MODEL_BODY, cEmpty, m_resModelTexture, m_nModelTextureCount, m_anModelTextureData, 0, m_nModelTextureOffset);
+        ReplaceTexture(ANIM_MODEL_BODY, cEmpty, m_resModelTexture, m_modelTextureCache.m_nCount, m_modelTextureCache.m_anData, 0, m_modelTextureCache.m_nOffset);
     }
     return 1;
 }
@@ -468,8 +468,8 @@ int CSWCAnimBase::RestoreTexture(unsigned char which)
     if (m_bModelTextureDataCached)
     {
         CResRef cEmpty = "";
-        ReplaceTexture(which, cEmpty, m_resModelTexture, m_nModelTextureCount, m_anModelTextureData, 0,
-                       m_nModelTextureOffset);
+        ReplaceTexture(which, cEmpty, m_resModelTexture, m_modelTextureCache.m_nCount, m_modelTextureCache.m_anData, 0,
+                       m_modelTextureCache.m_nOffset);
     }
     else
         m_pModel->RestoreTexture();
@@ -583,7 +583,8 @@ CExoString CSWCAnimBase::GetAnimationName(unsigned short nAnimation)
         if (!g_pRules->m_p2DArrays->m_pAnimations->GetCExoStringEntry(
                 nDefaultId, CTwoDimArrays::COL2DA_ANIMATIONS_NAME, &sResult))
             sResult = "";
-        sResult.GetLength();
+        if (sResult.GetLength() > 0)
+            return sResult;
     }
     return sResult;
 }
@@ -868,9 +869,9 @@ CSWCAnimBase::CSWCAnimBase()
     m_nWeaponType = 0;
     m_resModelTexture = const_cast<char*>("");
     m_bModelTextureDataCached = 0;
-    m_nModelTextureCount = 0;
-    memset(m_anModelTextureData, 0, sizeof(m_anModelTextureData));
-    m_nModelTextureOffset = 0;
+    m_modelTextureCache.m_nCount = 0;
+    m_modelTextureCache.m_nOffset = 0;
+    memset(static_cast<void*>(m_modelTextureCache.m_anData), 0, sizeof(m_modelTextureCache.m_anData));
 #if defined(__arm__)  // the 32-bit body clears each slot with its [+5] partner; the arm64 image's is one 10-slot loop
     for (i = 0; i < 5; i++)
     {
@@ -991,6 +992,14 @@ char CSWCAnimBase::GetCenterPoint(Vector& v)
     return nRet;
 }
 
+#if KOTOR1
+template <class T> static inline T AnimMin(const T& a, const T& b) { return a < b ? a : b; }
+template <class T> static inline T AnimMax(const T& a, const T& b) { return a > b ? a : b; }
+#else
+#define AnimMin(a, b) ((a) < (b) ? (a) : (b))
+#define AnimMax(a, b) ((a) > (b) ? (a) : (b))
+#endif
+
 // The screen-space bounding rectangle of the model's rotated bounding box. Only X and Y are
 // tracked, in screen space; a corner behind the camera's near plane aborts the call (the box is
 // off-screen). Returns 1 when every corner cleared the near plane.
@@ -1032,10 +1041,10 @@ int CSWCAnimBase::GetBoundingRect(CAurObject* pObject, CSWGuiExtent& rExtent)
             if (fDepth <= fClipNear)
                 return 0;
             vCorners[i] = pCamera->MapToScreen(vCorners[i], true);
-            fMinX = (fMinX < vCorners[i].x) ? fMinX : vCorners[i].x;
-            fMinY = (fMinY < vCorners[i].y) ? fMinY : vCorners[i].y;
-            fMaxX = (fMaxX > vCorners[i].x) ? fMaxX : vCorners[i].x;
-            fMaxY = (fMaxY > vCorners[i].y) ? fMaxY : vCorners[i].y;
+            fMinX = AnimMin(fMinX, vCorners[i].x);
+            fMinY = AnimMin(fMinY, vCorners[i].y);
+            fMaxX = AnimMax(fMaxX, vCorners[i].x);
+            fMaxY = AnimMax(fMaxY, vCorners[i].y);
         }
 
         CSWGuiManager* pGui = g_pAppManager->m_pClientExoApp->GetSWGuiManager();

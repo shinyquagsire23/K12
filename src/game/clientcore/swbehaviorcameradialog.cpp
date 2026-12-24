@@ -131,8 +131,12 @@ int CSWBehaviorCameraDialog::Control(float fParam)
         Quaternion qOut;
         Vector vHook = m_pShotHook.m_pObject->GetPosition();
         Vector vTarget = m_pShotTarget.m_pObject->GetPosition();
-        vHook.z = vHook.z + 0.1f + m_fHookHeadHeight;
-        vTarget.z = vTarget.z + 0.1f + m_fTargetHeadHeight;
+        vHook.z += 0.1f;
+        vTarget.z += 0.1f;
+        float fHookAdj = m_fHookHeadHeight;
+        float fTargetAdj = m_fTargetHeadHeight;
+        vHook.z += fHookAdj;
+        vTarget.z += fTargetAdj;
         if (m_pShotHook.m_pObject->GetPartPosition(const_cast<char*>("CAMERAHOOK"), &vOut, &qOut) != 0)
             vHook = vOut;
         if (m_pShotTarget.m_pObject->GetPartPosition(const_cast<char*>("CAMERAHOOK"), &vOut, &qOut) != 0)

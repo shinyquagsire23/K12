@@ -215,7 +215,7 @@ void CSWGuiTitleMovies::PopulateMovies()
             pRow->m_text.m_params.SetText(sCaption);
 
             CExoString* pMovieName = new CExoString(sName);
-            pRow->m_tail.m_nUserData = reinterpret_cast<unsigned long long>(pMovieName);
+            pRow->m_tail.m_nUserData = pMovieName;
 
 #ifndef K2_UI_TOUCH
             extent.h = K1MovieRowHeight();
@@ -321,7 +321,7 @@ void CSWGuiTitleMovies::PopulateMovies()
         pRow->m_text.m_params.SetText(sCaption);
 
         CExoString* pMovieName = new CExoString(sName);
-        pRow->m_tail.m_nUserData = reinterpret_cast<unsigned long long>(pMovieName);
+        pRow->m_tail.m_nUserData = pMovieName;
 
         extent.h = 56;
         float fScale = GetResolutionTextScalar();
@@ -365,7 +365,7 @@ void CSWGuiTitleMovies::OnMoviePicked(CSWGuiControl* pControl)
     if (pControl->m_tail.nCurrentEventArg != 0)
     {
         CSWGuiButton* pRow = pControl->AsButton();
-        CExoString* pMovieName = reinterpret_cast<CExoString*>(pRow->m_tail.m_nUserData);
+        CExoString* pMovieName = static_cast<CExoString*>(pRow->m_tail.m_nUserData);
 
         if (pMovieName != 0)
         {
@@ -415,7 +415,7 @@ CSWGuiTitleMovies::~CSWGuiTitleMovies()
     for (int i = 0; i < m_listBox.m_aControls.m_count; i++)
     {
         CExoString* pMovieName =
-            reinterpret_cast<CExoString*>(m_listBox.GetControl(i)->AsButton()->m_tail.m_nUserData);
+            static_cast<CExoString*>(m_listBox.GetControl(i)->AsButton()->m_tail.m_nUserData);
         if (pMovieName != 0)
             delete pMovieName;
     }

@@ -48,8 +48,8 @@ rescaled to its size at 60 fps, so nothing changes at the default 60 fps lock.
   test, then `con:warp+003EBO`): the load screen stayed up for 2+ minutes while frames advanced, with no
   ASan report (ledger `docs/prep/ledger_v2918.md`). Both images have the same order and the same ignored
   result.
-- **Not fixed.** A fix would have to route this into the load-error path (`DealWithLoadGameError` ->
-  `StallServerCode` -> `ShutDownToMainMenu`) and needs a design decision.
+- **Fixed under `K2_FIX_ENGINE_BUGS`** (USER decision 2026-12-24): `LoadModule` starts the client's stall loop with `LOAD_ERROR_DISK_FULL`; the client returns to the main menu and shows "You need
+  to free N MB". Checked in both games by zeroing `freeSpace` in lldb: OK closes the box and Load Game opens.
 
 ## `ExecuteCommandHasLineOfSight` — the "no area" arm pushes its answer and then calls through a NULL `this`
 
@@ -5127,7 +5127,8 @@ code-identical) unless it says otherwise.
 - **Confirmation:** ours is K2 armv7 MATCH (arm64 DIFF at equal length, same control flow); the K2 and K1 arm64
   images both branch `cmp w28, #0; b.gt; cbz w26` to the return ahead of the `HandleSubAreaStateChanges` call.
   Ledger `docs/prep/ledger_v2919.md`.
-- **Not fixed.** A fix would pass a non-empty crossed list through the early-out (both games).
+- **Fixed under `K2_FIX_ENGINE_BUGS`** (USER decision 2026-12-24): a non-empty crossed list passes the early-out (both games). Checked by direct calls on four `101PER` triggers
+  (outside → through → outside): each got its OnEnter. The code keeps a TODO: speedrunners may rely on a hitch skipping a trigger.
 
 ## A dialog camera cut draws its first frame with the previous room's visibility list (both games)
 
@@ -5136,14 +5137,17 @@ code-identical) unless it says otherwise.
 - **Effect:** the first frame after a cut to a room the old one's `.vis` list does not hold shows no rooms and no creatures: the fog colour and emitters
   only, for exactly one frame. K2 calls `UpdateRoom` a second time, but only in `Harbinger - Command Deck` and before the AI tick.
 - **Reached:** `851NIH` `851exp.dlg` (Mandalore's corridor ↔ Zuka's dock), each cut both ways (24 consecutive-frame shots). Ledger `docs/prep/ledger_v2928.md`.
-- **Not fixed.** A fix would call `UpdateRoom(GetDialogCameraPosition(0))` again after `UpdateDialog` while a dialog is up.
+- **Fixed under `K2_FIX_ENGINE_BUGS`** (USER decision 2026-12-24): `UpdateRoom(GetDialogCameraPosition(0))` runs again after `UpdateDialog` while a dialog is up. Traced on `851exp`:
+  the cut from room 27 to 47 is taken by the new call, in the same frame.
 
 ## Defeating Nihilus by Visas's sacrifice never unlocks Hunger Strike (K2)
 
 - **Where:** `Achievements::EvaluateAchievement` unlocks achievement 6 only when strref 100773 ("Visas... what are you doing?") resolves.
 - **Effect:** that string is `852end.dlg` R3 only. With `852NIH_VisasSacrifice` set (`852nih.dlg` R25) the ending is `852sacri.dlg`, so the achievement
   is missed. Both endings played in v2928 (`852end`: unlocked when the menu showed; `852sacri`: not). arm64 MATCH. Ledger `docs/prep/ledger_v2928.md`.
-- **Not fixed.** A fix would add a case for an `852sacri` string (E3, strref 100917).
+- **Fixed under `K2_FIX_ENGINE_BUGS`** (USER decision 2026-12-24): strref 100917 (`852sacri` E3) unlocks it too. The sacrifice does not feed Nihilus: R25 is "You are his weakness - and you
+  must be sacrificed if I am to live.", E24 takes 20 HP and all his Force buffs, and he dies in `852sacri` E9. The line where he does feed (R52) leads to
+  `852end`, which always unlocked it.
 
 ## `CSWPartyTable::GetNPCObject` — a failed template load keeps its `GAMEINPROGRESS:` reference (both games)
 
@@ -5152,7 +5156,8 @@ code-identical) unless it says otherwise.
 - **Effect:** the directory stays registered with the listing it had then, and is not listed again: a companion added later (`AVAILNPC<n>.utc` written after) is not found (`Exists` 0) and cannot be spawned, in that or
   any later module of the session.
 - **Reached:** only by a play-kit order (`m_npcAvailable[5]` set before `AddNPC`; count 5 after three failed spawns). `AddNPC` sets the flag before it writes the file, so the shipped path needs a failed file write. Ledger `docs/prep/ledger_v2936.md`.
-- **Not fixed.** A fix would call `RemoveGameInProgress()` before the early return.
+- **Fixed under `K2_FIX_ENGINE_BUGS`** (USER decision 2026-12-24): `RemoveGameInProgress()` before the early return, in `GetNPCObject` and in K2 `GetPUPObject` (same defect).
+  Checked in K2 with a flagged companion that has no template: count 0 before and after.
 
 ## Script commands called with an object of the wrong kind, an invalid object or an out-of-range number (both games, v2940)
 
@@ -5214,7 +5219,20 @@ code-identical) unless it says otherwise.
 - **Effect:** with the in-game Load panel's "current game will not be saved" box (`m_pSoloModeQueryBox`, callback `CSWGuiSaveLoad::LoadGame`) up when a module change completes, the box drops off the modal stack and is drawn under the Load panel. Cancel on the Load panel deletes it, and the box shows again in the new module, still holding the freed panel. OK or Cancel on it calls `LoadGame` on freed memory (heap-use-after-free at `m_nModeFlags`). This is the v2945 K1 tour's `asan.92599` / `asan.641`.
 - **Repro (v2947, `/tmp/v2947/qb.sh`, both games):** Options -> Load Game -> pick a row -> Load (box up) -> a script `StartNewModule` -> wait for the load -> Load panel Cancel -> box Cancel. K1: `asan.80122` (traced: `HideLoadScreen` popped the box with 2 modals up, `[Load panel, box]`). K2 (v2944 `k2p` ASan build): `asan.84857`, same stack. A path with no cheat or script is not shown. The menu pauses the game, so the module change has to be in flight already when the box goes up. The v2945 monkey reached it in `ebo_m41aa` (an Ebon Hawk module with the galaxy map).
 - **K1 extra:** K1 `OnPanelRemoved` (MATCH, 64 B) also never clears the callback, so a box removed with its callback unanswered keeps it. This cannot fire on its own, because every K1 show of the box sets or clears the callback (v2946) except `WriteGame`'s unreachable max-saves box.
-- **Not fixed (USER decision):** the v2945 candidate (the K2 clear in K1 `OnPanelRemoved`) does NOT cover this: K2 has that clear and crashes the same way. Candidates under `K2_FIX_ENGINE_BUGS`: in `HideLoadScreen`, pop only when the load screen is the top modal (`RemovePanel` already pops it); or in `~CSWGuiSaveLoad`, clear the shared box's callback when it names `this`.
+- **Fixed under `K2_FIX_ENGINE_BUGS`** (USER decision 2026-12-24): `HideLoadScreen` no longer calls `PopModalPanel()`; its `RemovePanel` already takes the load screen off the modal stack. Repro in both games: box and Load panel are
+  still the two modals after the module change, box on top; its buttons then work. (The K2 clear in K1 `OnPanelRemoved` would not have covered this.)
+
+## `CSWGuiInGameMenu::Draw` — no leader during a module change crashes the menu bar (K2, v3070)
+
+- **Where:** `Draw` takes `GetSWParty()->GetCharacter(0)` and uses it and its server creature without a check. `CSWSModule::AddModuleResources` redraws the screen while the module
+  loads, when the party has no client creatures.
+- **Reached:** an in-game menu open (here with the Load panel's warning box) when a scripted module change starts. Same stack in a build from before the 2026-12-24 fixes. K1 has no `Draw` override.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** return when either is null.
+
+## `HitEvent` — an animation hit event without callback data uses a null attacker (both games)
+
+- **Where:** `HitEvent` (`nwccreature.cpp`) sets target and attacker to null when the event has no callback data, then uses the attacker without a check.
+- **Fixed under `K2_FIX_ENGINE_BUGS`** (USER decision 2026-12-24): no data returns at once. Checked in K2 by a direct call.
 
 ## `CAurTriangleBin::CreateTriangleGrass` — each blade's first vertex overwrites the previous blade's last float
 

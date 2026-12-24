@@ -920,9 +920,10 @@ void CSWSCreature::AddToArea(CSWSArea* pArea, float x, float y, float z, int a, 
         }
 #endif
 
+        CSWSMessage* pMsg;
         if (GetArea() != pArea && pArea->m_objectId != m_currentAreaId && pPlayer != 0)
         {
-            CSWSMessage* pMsg = g_pAppManager->m_pServerExoApp->GetSWSMessage();
+            pMsg = g_pAppManager->m_pServerExoApp->GetSWSMessage();
             if (pMsg != 0)
             {
                 m_currentAreaId = pArea->m_objectId;
@@ -1631,11 +1632,12 @@ int CSWSCreature::TransferGold(unsigned long long oidTarget, const Vector& vPosi
 int CSWSCreature::EquipMostDamagingMeleeWeapon(unsigned long long oidTarget, int bStrict,
                                                int bNoRetry)
 {
-    if (GetItemRepository(1) == 0)
-        return 0;
-    unsigned int nTrySlot;
     CSWSObject* pTargetObject = 0;
     CSWSCreature* pTarget = 0;
+    unsigned int nTrySlot;
+    CSWSItem* pWeapon;
+    if (GetItemRepository(1) == 0)
+        return 0;
     CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(oidTarget);
     if (pObject != 0 && pObject->AsSWSObject() != 0) {
         pTargetObject = pObject->AsSWSObject();
@@ -1651,7 +1653,7 @@ int CSWSCreature::EquipMostDamagingMeleeWeapon(unsigned long long oidTarget, int
         default:                                           nSlot = CSWInventory::SLOT_RIGHTWEAPON; break;
         }
     }
-    CSWSItem* pWeapon = static_cast<CSWSItem*>(m_pInventory->GetItemInSlot(nSlot));
+    pWeapon = static_cast<CSWSItem*>(m_pInventory->GetItemInSlot(nSlot));
     if (pWeapon != 0
         && g_pRules->GetBaseItem(pWeapon->m_baseItem)->m_bRangedWeapon != 0) {
         UnequipItem(pWeapon);
@@ -1685,8 +1687,8 @@ int CSWSCreature::EquipMostDamagingMeleeWeapon(unsigned long long oidTarget, int
     }
     m_pStats->GetDamageRoll(pTargetObject, 0, 0, 0, 1, 1);
     CalculateMaxElementalDamage(pTarget, 0);
-    CSWSItem* pBest = 0;
     int nBestDamage = 0;
+    CSWSItem* pBest = 0;
     unsigned char bCanEquip;
     for (unsigned int i = 0; i < GetItemRepository(1)->ItemListGetCount(); i++) {
         CSWSItem* pItem = GetItemRepository(1)->ItemListGetItem(i);
@@ -1727,13 +1729,15 @@ int CSWSCreature::EquipMostDamagingMeleeWeapon(unsigned long long oidTarget, int
         GetItemRepository(1)->RemoveItem(pWeapon);
         EquipItem(nSlot, pWeapon, 1, 0, 0);
     }
-    if (pBest != 0) {
-        if (pWeapon == 0 || pWeapon->m_objectId != pBest->m_objectId)
-            AddEquipItemActions(pBest, nSlot, 0, 0, 0, 0, 0, 0);
-        return 1;
+    if (pBest == 0) {
+        if (pWeapon != 0) {
+            if (oidTarget != OBJECT_INVALID && bNoRetry == 0)
+                EquipMostDamagingMeleeWeapon(OBJECT_INVALID, bStrict, 1);
+            return 1;
+        }
+    } else if (pWeapon == 0 || pWeapon->m_objectId != pBest->m_objectId) {
+        AddEquipItemActions(pBest, nSlot, 0, 0, 0, 0, 0, 0);
     }
-    if (pWeapon != 0 && oidTarget != OBJECT_INVALID && bNoRetry == 0)
-        EquipMostDamagingMeleeWeapon(OBJECT_INVALID, bStrict, 1);
     return 1;
 }
 
@@ -1761,6 +1765,8 @@ int CSWSCreature::EquipMostDamagingRangedWeapon(unsigned long long oidTarget)
             nBestModifier = m_pStats->GetAttackModifierVersus(pTarget);
             pBest = pWeapon;
         }
+    }
+    if (pWeapon != 0) {
         UnequipItem(pWeapon);
         GetItemRepository(1)->AddItem(&pWeapon, 0, 0, 1);
         CSWSItem* pOffhand =
@@ -5703,8 +5709,8 @@ int CSWSCreature::RunEquip(unsigned long long objectId, unsigned int nSlot, int 
                     if (GetItemRepository(1)->AddItem(&pSwap, 1, 0, 0) == 0)
                     {
                         RemoveItem(pSwap, 0, 1, 0);
-                        pSwap->AddToArea(static_cast<CSWSArea*>(GetArea()), m_position.x, m_position.y,
-                                         m_position.z + 0.2f, 1);
+                        pSwap->AddToArea(static_cast<CSWSArea*>(GetArea()), GetPosition()->x, GetPosition()->y,
+                                         GetPosition()->z + 0.2f, 1);
                     }
                     bUnequipped = 1;
                 }
@@ -5715,8 +5721,8 @@ int CSWSCreature::RunEquip(unsigned long long objectId, unsigned int nSlot, int 
                 if (GetItemRepository(1)->AddItem(&pSwap, 1, 0, 0) == 0)
                 {
                     RemoveItem(pSwap, 0, 1, 0);
-                    pSwap->AddToArea(static_cast<CSWSArea*>(GetArea()), m_position.x, m_position.y,
-                                     m_position.z + 0.2f, 1);
+                    pSwap->AddToArea(static_cast<CSWSArea*>(GetArea()), GetPosition()->x, GetPosition()->y,
+                                     GetPosition()->z + 0.2f, 1);
                 }
                 bUnequipped = 1;
             }
@@ -5732,8 +5738,8 @@ int CSWSCreature::RunEquip(unsigned long long objectId, unsigned int nSlot, int 
             if (GetItemRepository(1)->AddItem(&pSwap, 1, 0, 0) == 0)
             {
                 RemoveItem(pSwap, 0, 1, 0);
-                pSwap->AddToArea(static_cast<CSWSArea*>(GetArea()), m_position.x, m_position.y,
-                                 m_position.z + 0.2f, 1);
+                pSwap->AddToArea(static_cast<CSWSArea*>(GetArea()), GetPosition()->x, GetPosition()->y,
+                                 GetPosition()->z + 0.2f, 1);
             }
             bUnequipped = 1;
         }
@@ -5744,8 +5750,8 @@ int CSWSCreature::RunEquip(unsigned long long objectId, unsigned int nSlot, int 
             if (GetItemRepository(1)->AddItem(&pSwap, 1, 0, 0) == 0)
             {
                 RemoveItem(pSwap, 0, 1, 0);
-                pSwap->AddToArea(static_cast<CSWSArea*>(GetArea()), m_position.x, m_position.y,
-                                 m_position.z + 0.2f, 1);
+                pSwap->AddToArea(static_cast<CSWSArea*>(GetArea()), GetPosition()->x, GetPosition()->y,
+                                 GetPosition()->z + 0.2f, 1);
             }
             bUnequipped = 1;
         }
@@ -5761,8 +5767,8 @@ int CSWSCreature::RunEquip(unsigned long long objectId, unsigned int nSlot, int 
             if (GetItemRepository(1)->AddItem(&pSwap, 1, 0, 0) == 0)
             {
                 RemoveItem(pSwap, 0, 1, 0);
-                pSwap->AddToArea(static_cast<CSWSArea*>(GetArea()), m_position.x, m_position.y,
-                                 m_position.z + 0.2f, 1);
+                pSwap->AddToArea(static_cast<CSWSArea*>(GetArea()), GetPosition()->x, GetPosition()->y,
+                                 GetPosition()->z + 0.2f, 1);
             }
             bUnequipped = 1;
         }
@@ -5773,8 +5779,8 @@ int CSWSCreature::RunEquip(unsigned long long objectId, unsigned int nSlot, int 
             if (GetItemRepository(1)->AddItem(&pSwap, 1, 0, 0) == 0)
             {
                 RemoveItem(pSwap, 0, 1, 0);
-                pSwap->AddToArea(static_cast<CSWSArea*>(GetArea()), m_position.x, m_position.y,
-                                 m_position.z + 0.2f, 1);
+                pSwap->AddToArea(static_cast<CSWSArea*>(GetArea()), GetPosition()->x, GetPosition()->y,
+                                 GetPosition()->z + 0.2f, 1);
             }
             bUnequipped = 1;
         }
@@ -6306,12 +6312,12 @@ void CSWSCreature::AddSpellWithPrerequisites(unsigned int nSpell)
 void CSWSCreature::DoPerceptionUpdateOnCreature(CSWSCreature* pTarget)
 {
     int i;
-#if !KOTOR1
     unsigned long long oidHit;
-#endif
     Vector vMe;
     Vector vTarget;
     Vector vHit;
+    int nSpot;
+    int nListen;
     int bAdded = 0;
     int bRemoved = 0;
     int bInvisible = 0;
@@ -6359,27 +6365,23 @@ void CSWSCreature::DoPerceptionUpdateOnCreature(CSWSCreature* pTarget)
     vTarget = pTarget->m_position;
     vTarget.z += 1.5f;
 
-    int bPotentiallySeen = 0;
-    if (static_cast<CSWSArea*>(pTarget->GetArea()) == pArea) {
-        bPotentiallySeen = 1;
-        if (m_objectId != pServerApp->GetPlayerCreatureId()) {
+    int bPotentiallySeen;
+    if (static_cast<CSWSArea*>(pTarget->GetArea()) != pArea) {
+        bPotentiallySeen = 0;
+    } else {
+        if (m_objectId == pServerApp->GetPlayerCreatureId()) {
+            bPotentiallySeen = 1;
+        } else {
+            Vector vDelta = vMe - vTarget;
 #if KOTOR1
-            unsigned long long oidHit;
-#endif
-            float dx = vMe.x - vTarget.x;
-            float dy = vMe.y - vTarget.y;
-            float dz = vMe.z - vTarget.z;
-#if KOTOR1
-            if (!(dx * dx + dy * dy + dz * dz >= fRange * fRange)) {
+            if (dot(vDelta, vDelta) >= fRange * fRange)
 #else
-            if (!(dx * dx + dy * dy + dz * dz >= fRange * fRange) ||
-                pTarget->m_bForceAlwaysUpdate != 0) {
+            if (dot(vDelta, vDelta) >= fRange * fRange && pTarget->m_bForceAlwaysUpdate == 0)
 #endif
+                bPotentiallySeen = 0;
+            else
                 bPotentiallySeen = pArea->ClearLineOfSight(vMe, vTarget, &vHit, &oidHit,
                                                            m_objectId, oidTarget, 1, 0) == 1;
-            } else {
-                bPotentiallySeen = 0;
-            }
         }
 
         // Is any of the module's player creatures standing in this area? A creature nobody can
@@ -6406,20 +6408,25 @@ void CSWSCreature::DoPerceptionUpdateOnCreature(CSWSCreature* pTarget)
 #endif
         }
 
-        if (GetBlind() == 1)
-            bInvisible = 1;
-        if (bInvisible == 1 && !GetBlind())
-            bInvisible = pTarget->GetInvisible(AsSWSObject()) & 1;
+        if (GetBlind() == 1 || bInvisible == 1)
+            bInvisible = GetBlind() || pTarget->GetInvisible(AsSWSObject()) & 1;
     }
 
-    int nSpot;
-    int nListen;
     CSWVisibilityNode* pNode = GetVisibleListElement(oidTarget);
     if (pNode != 0) {
         if (bInvisible != pNode->m_bits.m_bInactive) {
+#if KOTOR1
+            if (bInvisible == 1) {
+                ClearHostileActionsVersus(pTarget);
+                pNode->m_bits.m_bInactive = 1;
+            } else {
+                pNode->m_bits.m_bInactive = bInvisible;
+            }
+#else
             if (bInvisible == 1)
                 ClearHostileActionsVersus(pTarget);
             pNode->m_bits.m_bInactive = bInvisible;
+#endif
         }
         nListen = pNode->m_bits.m_bHeard;
         nSpot = pNode->m_bits.m_bSeen;
@@ -6439,7 +6446,7 @@ void CSWSCreature::DoPerceptionUpdateOnCreature(CSWSCreature* pTarget)
                 nListen = 0;
                 bRemoved = 1;
             }
-            if (bInvisible && (pNode->m_bits.m_bSeen || pNode->m_bits.m_bHeard))
+            if ((bInvisible && pNode->m_bits.m_bSeen) || (bInvisible && pNode->m_bits.m_bHeard))
                 bRemoved = 1;
         } else {
             if (pNode->m_bits.m_bSeen) {
@@ -6478,20 +6485,20 @@ void CSWSCreature::DoPerceptionUpdateOnCreature(CSWSCreature* pTarget)
         bRemoved = 0;
     }
 #if !KOTOR1
-    if ((nSpot | nListen) != 0 && (m_nState & 0xfe) == EFFECT_STATE_MIND_TRICK &&
-        GetReputation(pTarget->m_objectId, 0) <= 10 && pTarget->m_stealthMode != 1) {
-        float dx = vMe.x - vTarget.x;
-        float dy = vMe.y - vTarget.y;
-        float dz = vMe.z - vTarget.z;
-        if (dx * dx + dy * dy + dz * dz <= 10.0f)
-            RemoveMindTrickEffects();
+    if (m_nState == EFFECT_STATE_MIND_TRICK || m_nState == EFFECT_STATE_DROID_SCRAMBLE) {
+        if (nSpot || nListen) {
+            if (GetReputation(pTarget->m_objectId, 0) <= 10 && pTarget->m_stealthMode != 1) {
+                Vector vDelta = vMe - vTarget;
+                if (dot(vDelta, vDelta) <= 10.0f)
+                    RemoveMindTrickEffects();
+            }
+        }
     }
-
 #endif
     if (bRemoved) {
-        CSWVisibilityNode* pLost = GetVisibleListElement(oidTarget);
-        if (pLost != 0) {
-            if (nListen == 0 && (pLost->m_flags & VISIBILITY_HEARD) != 0 && m_bSuppressPerceptionEvents == 0) {
+        pNode = GetVisibleListElement(oidTarget);
+        if (pNode != 0) {
+            if (pNode->m_bits.m_bHeard && !nListen && !m_bSuppressPerceptionEvents) {
                 CScriptEvent* pEvent = new CScriptEvent();
                 pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_PERCEPTION;
                 pEvent->SetInteger(0, PERCEPTION_EVENT_INAUDIBLE);
@@ -6499,7 +6506,7 @@ void CSWSCreature::DoPerceptionUpdateOnCreature(CSWSCreature* pTarget)
                 pAIMaster->AddEventDeltaTime(0, 0, oidTarget, m_objectId,
                                              CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
             }
-            if (nSpot == 0 && (pLost->m_flags & VISIBILITY_SEEN) != 0 && m_bSuppressPerceptionEvents == 0) {
+            if (pNode->m_bits.m_bSeen && !nSpot && !m_bSuppressPerceptionEvents) {
                 CScriptEvent* pEvent = new CScriptEvent();
                 pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_PERCEPTION;
                 pEvent->SetInteger(0, PERCEPTION_EVENT_VANISHED);
@@ -6507,17 +6514,17 @@ void CSWSCreature::DoPerceptionUpdateOnCreature(CSWSCreature* pTarget)
                 pAIMaster->AddEventDeltaTime(0, 0, oidTarget, m_objectId,
                                              CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
             }
-            pLost->m_bits.m_bSeen = nSpot & 1;
-            pLost->m_bits.m_bHeard = nListen & 1;
-            if (!pLost->m_bits.m_bSeen && !pLost->m_bits.m_bHeard && !bInvisible)
+            pNode->m_bits.m_bHeard = nListen & 1;
+            pNode->m_bits.m_bSeen = nSpot & 1;
+            if (!pNode->m_bits.m_bHeard && !(bInvisible | pNode->m_bits.m_bSeen))
                 RemoveFromVisibleList(oidTarget);
         }
     }
 
     int bNewlySpotted = 0;
     if (bAdded) {
-        CSWVisibilityNode* pGained = GetVisibleListElement(oidTarget);
-        if (pGained == 0) {
+        pNode = GetVisibleListElement(oidTarget);
+        if (pNode == 0) {
             AddToVisibleList(oidTarget, nSpot, nListen, 0, bInvisible);
             if (nListen && !m_bSuppressPerceptionEvents) {
                 CScriptEvent* pEvent = new CScriptEvent();
@@ -6545,8 +6552,8 @@ void CSWSCreature::DoPerceptionUpdateOnCreature(CSWSCreature* pTarget)
                     m_nStealthXPTimer = 6000;
             }
         } else {
-            if (!pGained->m_bits.m_bSeen && nSpot) {
-                pGained->m_bits.m_bSeen = 1;
+            if (!pNode->m_bits.m_bSeen && nSpot) {
+                pNode->m_bits.m_bSeen = 1;
                 bNewlySpotted = 1;
                 if (!m_bSuppressPerceptionEvents) {
                     CScriptEvent* pEvent = new CScriptEvent();
@@ -6557,8 +6564,8 @@ void CSWSCreature::DoPerceptionUpdateOnCreature(CSWSCreature* pTarget)
                                                  CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
                 }
             }
-            if (!pGained->m_bits.m_bHeard && nListen) {
-                pGained->m_bits.m_bHeard = 1;
+            if (!pNode->m_bits.m_bHeard && nListen) {
+                pNode->m_bits.m_bHeard = 1;
                 if (!m_bSuppressPerceptionEvents) {
                     CScriptEvent* pEvent = new CScriptEvent();
                     pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_PERCEPTION;
@@ -6757,26 +6764,30 @@ int CSWSCreature::GetInvisible(CSWSObject* pObject)
                    && (pEffect->GetInteger(3) == nAlignment
                        || pEffect->GetInteger(3) == 0)) {
             CSWVisibilityNode* pNode = pObserver->GetVisibleListElement(m_objectId);
-            if (pNode == 0) {
+            if (pNode != 0) {
+                if (((pNode->m_flags >> 2) & 3) == 1) {
+                    return ((pObserver->m_nVisionFlags >> 2) & 1) == 0;
+                } else if (((pNode->m_flags >> 2) & 3) == 2) {
+                    return 0;
+                } else if (((pNode->m_flags >> 2) & 3) == 0) {
+                    if (pObserver->SavingThrowRoll(SAVING_THROW_WILL, static_cast<unsigned short>(pEffect->GetInteger(4)), SAVING_THROW_TYPE_NONE,
+                                                   OBJECT_INVALID, 1, 0, 0) != 0) {
+                        pObserver->AddToVisibleList(m_objectId, 0, 0, 2, 0);
+                    } else {
+                        PacifyCreature(pObserver->m_objectId);
+                        pObserver->AddToVisibleList(m_objectId, 0, 0, 1, 0);
+                        return 1;
+                    }
+                }
+            } else {
                 if (pObserver->SavingThrowRoll(SAVING_THROW_WILL, static_cast<unsigned short>(pEffect->GetInteger(4)), SAVING_THROW_TYPE_NONE, OBJECT_INVALID,
-                                               1, 0, 0) == 0) {
+                                               1, 0, 0) != 0) {
+                    pObserver->AddToVisibleList(m_objectId, 0, 0, 2, 0);
+                } else {
                     PacifyCreature(pObserver->m_objectId);
                     pObserver->AddToVisibleList(m_objectId, 0, 0, 1, 0);
                     return 1;
                 }
-                pObserver->AddToVisibleList(m_objectId, 0, 0, 2, 0);
-            } else if (((pNode->m_flags >> 2) & 3) == 2) {
-                return 0;
-            } else if (((pNode->m_flags >> 2) & 3) == 1) {
-                return ((pObserver->m_nVisionFlags >> 2) & 1) == 0;
-            } else if (((pNode->m_flags >> 2) & 3) == 0) {
-                if (pObserver->SavingThrowRoll(SAVING_THROW_WILL, static_cast<unsigned short>(pEffect->GetInteger(4)), SAVING_THROW_TYPE_NONE, OBJECT_INVALID,
-                                               1, 0, 0) == 0) {
-                    PacifyCreature(pObserver->m_objectId);
-                    pObserver->AddToVisibleList(m_objectId, 0, 0, 1, 0);
-                    return 1;
-                }
-                pObserver->AddToVisibleList(m_objectId, 0, 0, 2, 0);
             }
         }
         i++;
@@ -8574,13 +8585,14 @@ int CSWSCreature::ReplaceEquipItemActions(CSWSItem* pItem, unsigned int nSlot,
     while (pNode != 0) {
         CSWSObjectActionNode* pAction = static_cast<CSWSObjectActionNode*>(m_actionList.GetAtPos(pNode));
         if (pAction == 0 || pAction->m_nActionId != AIACTION_EQUIP_ITEM ||
-            ((pAction->m_args.m_equipSlot != nSlot) & (pAction->m_args.m_itemId != oidItem))) {
+            ((*reinterpret_cast<unsigned int*>(&pAction->m_params[1]) != nSlot) &
+             (pAction->m_params[0].m_n != oidItem))) {
             m_actionList.GetNext(pNode);
             continue;
         }
-        memcpy(&pAction->m_args.m_itemId, &oidItem, sizeof(oidItem));
-        memcpy(&pAction->m_args.m_equipSlot, &nSlot, sizeof(nSlot));
-        memcpy(&pAction->m_args.m_equipFlag, &nEquipFlag, sizeof(nEquipFlag));
+        memcpy(&pAction->m_params[0], &oidItem, sizeof(oidItem));
+        memcpy(&pAction->m_params[1], &nSlot, sizeof(nSlot));
+        memcpy(&pAction->m_params[2], &nEquipFlag, sizeof(nEquipFlag));
         return 1;
     }
     return 0;
@@ -10040,12 +10052,11 @@ CExoArrayList<CGameEffect*> CSWSCreature::GetFilteredEffectList(unsigned char nT
         CGameEffect* pOther K2_UNSET;
         int j;
         {
-            for (i = m_pStats->m_iFirstDamageIncrease; i < m_effects.m_count; i++)
+            for (i = m_pStats->m_iFirstDamageIncrease; i < m_effects.m_count
+                     && m_effects[i]->m_subType <= CSWSEffectListHandler::EFFECT_DAMAGE_DECREASE; i++)
             {
                 bFound = 0;
                 CGameEffect* pEffect = m_effects[i];
-                if (pEffect->m_subType > CSWSEffectListHandler::EFFECT_DAMAGE_DECREASE)
-                    break;
                 if (pEffect->m_subType != CSWSEffectListHandler::EFFECT_DAMAGE_INCREASE
                     && pEffect->m_subType != CSWSEffectListHandler::EFFECT_DAMAGE_DECREASE)
                     continue;
@@ -10094,11 +10105,10 @@ CExoArrayList<CGameEffect*> CSWSCreature::GetFilteredEffectList(unsigned char nT
         int j;
         if (m_effects.m_count > 0)
         {
-            for (i = m_pStats->m_iFirstAttackIncrease; i < m_effects.m_count; i++)
+            for (i = m_pStats->m_iFirstAttackIncrease; i < m_effects.m_count
+                     && m_effects[i]->m_subType <= CSWSEffectListHandler::EFFECT_ATTACK_DECREASE; i++)
             {
                 CGameEffect* pEffect = m_effects[i];
-                if (pEffect->m_subType > CSWSEffectListHandler::EFFECT_ATTACK_DECREASE)
-                    break;
                 if (pEffect->m_subType != CSWSEffectListHandler::EFFECT_ATTACK_INCREASE
                     && pEffect->m_subType != CSWSEffectListHandler::EFFECT_ATTACK_DECREASE)
                     continue;

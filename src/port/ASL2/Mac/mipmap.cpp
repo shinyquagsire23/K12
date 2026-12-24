@@ -3320,41 +3320,49 @@ namespace {
     int bitmapBuild2DMipmaps(GLenum target, GLint internalFormat, GLint width, GLint height,
                              GLenum format, GLenum type, const void* data)
     {
+        GLint newwidth, newheight;
+        GLint level, levels;
+        GLushort* otherImage;
+        GLushort* newImage;
+        GLint memreq;
+        GLint cmpts;
+        GLint newImage_width;
+        GLint newImage_height;
+        GLushort* imageTemp;
         PixelStorageModes psm;
+
         retrieveStoreModes(&psm);
 
-        GLint newwidth, newheight;
         closestFit(target, width, height, internalFormat, format, type, &newwidth, &newheight);
-        GLint levels = computeLog(newwidth);
-        GLint level = computeLog(newheight);
+        levels = computeLog(newwidth);
+        level = computeLog(newheight);
         if (level > levels)
             levels = level;
 
-        GLushort* otherImage = 0;
-        GLushort* newImage =
-            static_cast<GLushort*>(malloc(image_size(width, height, format, GL_UNSIGNED_SHORT)));
-        GLint newImage_width = width;
-        GLint newImage_height = height;
+        otherImage = 0;
+        newImage = static_cast<GLushort*>(malloc(image_size(width, height, format, GL_UNSIGNED_SHORT)));
+        newImage_width = width;
+        newImage_height = height;
         if (newImage == 0)
             return GLU_OUT_OF_MEMORY;
 
         fill_image(&psm, width, height, format, type, static_cast<GLboolean>(is_index(format)), data, newImage);
 
-        GLint cmpts = elements_per_group(format);
+        cmpts = elements_per_group(format);
         for (level = 0; level <= levels; level++) {
             if (newImage_width == newwidth && newImage_height == newheight) {
                 ASLgl::glTexImage2D(target, level, internalFormat, newImage_width, newImage_height,
                                     0, format, GL_UNSIGNED_SHORT, newImage);
             } else {
                 if (otherImage == 0) {
-                    GLint memreq = image_size(newwidth, newheight, format, GL_UNSIGNED_SHORT);
+                    memreq = image_size(newwidth, newheight, format, GL_UNSIGNED_SHORT);
                     otherImage = static_cast<GLushort*>(malloc(memreq));
                     if (otherImage == 0)
                         return GLU_OUT_OF_MEMORY;
                 }
                 scale_internal(cmpts, newImage_width, newImage_height, newImage, newwidth,
                                newheight, otherImage);
-                GLushort* imageTemp = otherImage;
+                imageTemp = otherImage;
                 otherImage = newImage;
                 newImage = imageTemp;
 
@@ -3574,20 +3582,20 @@ namespace {
                 return GLU_OUT_OF_MEMORY;
 
             switch (type) {
-            case GL_UNSIGNED_SHORT:
-                scale_internal_ushort(cmpts, width, height, static_cast<const GLushort*>(usersImage), newwidth,
-                                      newheight, static_cast<GLushort*>(dstImage), element_size, rowsize,
-                                      group_size, myswap_bytes);
+            case GL_BYTE:
+                scale_internal_byte(cmpts, width, height, static_cast<const GLbyte*>(usersImage), newwidth,
+                                    newheight, static_cast<GLbyte*>(dstImage), element_size, rowsize,
+                                    group_size);
                 break;
             case GL_UNSIGNED_BYTE:
                 scale_internal_ubyte(cmpts, width, height, static_cast<const GLubyte*>(usersImage), newwidth,
                                      newheight, static_cast<GLubyte*>(dstImage), element_size, rowsize,
                                      group_size);
                 break;
-            case GL_BYTE:
-                scale_internal_byte(cmpts, width, height, static_cast<const GLbyte*>(usersImage), newwidth,
-                                    newheight, static_cast<GLbyte*>(dstImage), element_size, rowsize,
-                                    group_size);
+            case GL_UNSIGNED_SHORT:
+                scale_internal_ushort(cmpts, width, height, static_cast<const GLushort*>(usersImage), newwidth,
+                                      newheight, static_cast<GLushort*>(dstImage), element_size, rowsize,
+                                      group_size, myswap_bytes);
                 break;
             case GL_SHORT:
                 scale_internal_short(cmpts, width, height, static_cast<const GLshort*>(usersImage), newwidth,

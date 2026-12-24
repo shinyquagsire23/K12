@@ -1041,7 +1041,7 @@ void CSWGuiUpgrade::OnEnterSlot(CSWGuiControl* pControl)
 {
     if (pControl->m_tail.nCurrentEventArg != 0)
     {
-        int n = static_cast<int>(pControl->m_tail.m_nUserData);
+        int n = static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
         uint64_t nIconStrRef = SLOT_INFO[m_nMenuType - 1][n].m_nStrRef;
 
         if (m_nMenuType == CSWSItem::UPGRADABLE_TYPE_LIGHTSABER)
@@ -1076,7 +1076,7 @@ void CSWGuiUpgrade::OnEnterSlot(CSWGuiControl* pControl)
 {
     if (pControl->m_tail.nCurrentEventArg != 0)
     {
-        int n = static_cast<int>(pControl->m_tail.m_nUserData);
+        int n = static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
         uint64_t nIconStrRef = SLOT_INFO[m_nMenuType - 1][n].m_nStrRef;
 
         if (m_nMenuType == CSWSItem::UPGRADABLE_TYPE_LIGHTSABER)
@@ -1672,7 +1672,7 @@ void CSWGuiUpgrade::OnPanelAdded()
 
 void CSWGuiUpgrade::VerifyUpgrade(CSWGuiControl* pControl)
 {
-    int n = static_cast<int>(m_pActiveControl->m_tail.m_nUserData);
+    int n = static_cast<int>(reinterpret_cast<uintptr_t>(m_pActiveControl->m_tail.m_nUserData));
     CSWGuiMessageBox* pBox =
         g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
     if (pBox->m_bAccepted)
@@ -1747,7 +1747,7 @@ void CSWGuiUpgrade::OnControlEntered(CSWGuiControl* pControl)
                                                  &s, 0);
         if (s == "")
             s = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_NO_DESCRIPTION_SET);
-        int nMenu = static_cast<int>(m_pActive->m_tail.m_nUserData);
+        int nMenu = static_cast<int>(reinterpret_cast<uintptr_t>(m_pActive->m_tail.m_nUserData));
         if (m_nMenuType == CSWSItem::UPGRADABLE_TYPE_LIGHTSABER && nMenu != 1)
             s = m_pItem->GetKeyedPropertyString(pEntry->m_nUpgradeRow) + s;
         SetDescription(s);
@@ -2077,7 +2077,7 @@ CSWGuiUpgrade::CSWGuiUpgrade(CSWGuiManager* pGuiManager)
             m_abtnSlot[i].AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgrade::OnSlotSelected));
             m_abtnSlot[i].AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgrade::OnSlotSelected));
             m_abtnSlot[i].AddEvent(SWGUIEVENT_FOCUS, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgrade::OnEnterSlot));
-            m_abtnSlot[i].m_tail.m_nUserData = i;
+            m_abtnSlot[i].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
             m_abtnSlot[i].m_borderHilight.m_params.SetPulsingAlpha(1, 0, 1);
         }
         sName.Format(const_cast<char*>("LBL_UPGRADE4%d"), i + 1);
@@ -2087,7 +2087,7 @@ CSWGuiUpgrade::CSWGuiUpgrade(CSWGuiManager* pGuiManager)
         m_abtnRow[i].AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgrade::OnSlotSelected));
         m_abtnRow[i].AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgrade::OnSlotSelected));
         m_abtnRow[i].AddEvent(SWGUIEVENT_FOCUS, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgrade::OnEnterSlot));
-        m_abtnRow[i].m_tail.m_nUserData = i;
+        m_abtnRow[i].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
         m_abtnRow[i].m_borderHilight.m_params.SetPulsingAlpha(1, 0, 1);
         if (i != 3)
             m_abtnSlot[i].AddEvent(INPUTEVENT_GUI_X, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgrade::OnAssemble));
@@ -2174,7 +2174,7 @@ CSWGuiUpgrade::CSWGuiUpgrade(CSWGuiManager* pGuiManager)
         m_abtnSlot[i].AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgrade::OnSlotSelected));
         m_abtnSlot[i].AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgrade::OnSlotSelected));
         m_abtnSlot[i].AddEvent(SWGUIEVENT_FOCUS, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgrade::OnEnterSlot));
-        m_abtnSlot[i].m_tail.m_nUserData = i;
+        m_abtnSlot[i].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
         m_abtnSlot[i].m_borderHilight.m_params.SetPulsingAlpha(1, 0, 1);
     }
     for (i = 0; i < 6; i++) {  // the six _LS rows
@@ -2185,7 +2185,7 @@ CSWGuiUpgrade::CSWGuiUpgrade(CSWGuiManager* pGuiManager)
         m_abtnRow[i].AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgrade::OnSlotSelected));
         m_abtnRow[i].AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgrade::OnSlotSelected));
         m_abtnRow[i].AddEvent(SWGUIEVENT_FOCUS, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgrade::OnEnterSlot));
-        m_abtnRow[i].m_tail.m_nUserData = i;
+        m_abtnRow[i].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
         m_abtnRow[i].m_borderHilight.m_params.SetPulsingAlpha(1, 0, 1);
     }
     StopLoadFromLayout();
@@ -2689,7 +2689,7 @@ CSWGuiCreateItem::CSWGuiCreateItem(CSWGuiManager* pGuiManager, unsigned long lon
     m_lbInvItems.m_tail.bVisible = 0;
     m_nReserved1 = 0;
     m_nReserved3 = 0;
-    m_fReserved1 = 0.0f;
+    m_nPreviousComponents = 0;
     m_nComponent = 0;
     m_pStore = new CSWSStore(OBJECT_INVALID);
     m_nCreateFilter = CREATE_FILTER_ARMOR;
@@ -2719,7 +2719,7 @@ CSWGuiCreateItem::CSWGuiCreateItem(CSWGuiManager* pGuiManager, unsigned long lon
         m_aCreateButtons[i].AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiCreateItem::OnCreateFilterPicked));
         m_aCreateButtons[i].AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiCreateItem::OnCreateFilterPicked));
         m_aCreateButtons[i].m_tail.bFocusOnHover = 0;
-        m_aCreateButtons[i].m_tail.m_nUserData = i;
+        m_aCreateButtons[i].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
     }
     UpdateCreateFilters();
     for (i = 0; i < 5; i++)
@@ -2727,7 +2727,7 @@ CSWGuiCreateItem::CSWGuiCreateItem(CSWGuiManager* pGuiManager, unsigned long lon
         m_aBreakButtons[i].AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiCreateItem::OnBreakdownFilterPicked));
         m_aBreakButtons[i].AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiCreateItem::OnBreakdownFilterPicked));
         m_aBreakButtons[i].m_tail.bFocusOnHover = 0;
-        m_aBreakButtons[i].m_tail.m_nUserData = i;
+        m_aBreakButtons[i].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
     }
 
     m_btnAccept.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiCreateItem::OnAcceptPicked));
@@ -2810,7 +2810,7 @@ void CSWGuiCreateItem::OnCreateFilterPicked(CSWGuiControl* pControl)
 {
     if ((pControl != NULL) & (m_bCreateMode != 0))
     {
-        m_nCreateFilter = static_cast<int>(pControl->m_tail.m_nUserData);
+        m_nCreateFilter = static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
         UpdateCreateFilters();
         SetItemList();
     }
@@ -2823,7 +2823,7 @@ void CSWGuiCreateItem::OnBreakdownFilterPicked(CSWGuiControl* pControl)
 {
     if ((pControl != NULL) & (m_bCreateMode == 0))
     {
-        m_nBreakdownFilter = static_cast<int>(pControl->m_tail.m_nUserData);
+        m_nBreakdownFilter = static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
         UpdateBreakdownFilters();
         PopulateInventoryItemListBox();
     }
@@ -2856,7 +2856,7 @@ void CSWGuiCreateItem::UpdateCreateFilters()
     int i;
     for (i = 0; i < 5; i++)
     {
-        uint64_t nUserData = m_aCreateButtons[i].m_tail.m_nUserData;
+        uint64_t nUserData = reinterpret_cast<uintptr_t>(m_aCreateButtons[i].m_tail.m_nUserData);
         if (static_cast<uint64_t>(m_nCreateFilter) == nUserData)
             m_aCreateButtons[i].m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_HIGHLIGHT);
         else
@@ -2869,7 +2869,7 @@ void CSWGuiCreateItem::UpdateBreakdownFilters()
     int i;
     for (i = 0; i < 5; i++)
     {
-        uint64_t nUserData = m_aBreakButtons[i].m_tail.m_nUserData;
+        uint64_t nUserData = reinterpret_cast<uintptr_t>(m_aBreakButtons[i].m_tail.m_nUserData);
         if (static_cast<uint64_t>(m_nBreakdownFilter) == nUserData)
             m_aBreakButtons[i].m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_HIGHLIGHT);
         else
@@ -3920,15 +3920,15 @@ CSWGuiCreateMedicalItem::CSWGuiCreateMedicalItem(CSWGuiManager* pGuiManager, uns
     CSWGuiLabel* pProto = static_cast<CSWGuiLabel*>(m_lbDescription.m_pProtoItem);
     m_lblDescriptionText.Initialize(pProto->m_extent, pProto, 1.0f);
 
-    m_lbShopItems.bSelectOnLeftClick = 1;
     m_lbShopItems.bShowScrollBar = 1;
-    m_lbInvItems.bSelectOnLeftClick = 1;
     m_lbInvItems.bShowScrollBar = 1;
+    m_lbShopItems.SetSelectOnLeftClick(1);
+    m_lbInvItems.SetSelectOnLeftClick(1);
     SetActiveControl(&m_lbShopItems, 0);
     m_lbInvItems.m_tail.bVisible = 0;
     m_nReserved1 = 0;
     m_nReserved4 = 0;
-    m_fReserved1 = 0.0f;
+    m_nPreviousChemicals = 0;
     m_nComponent = 0;
     m_pStore = new CSWSStore(OBJECT_INVALID);
     m_nCreateFilter = 0;
@@ -3959,7 +3959,7 @@ CSWGuiCreateMedicalItem::CSWGuiCreateMedicalItem(CSWGuiManager* pGuiManager, uns
         m_aCreateButtons[i].AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiCreateMedicalItem::OnCreateFilterPicked));
         m_aCreateButtons[i].AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiCreateMedicalItem::OnCreateFilterPicked));
         m_aCreateButtons[i].m_tail.bFocusOnHover = 0;
-        m_aCreateButtons[i].m_tail.m_nUserData = i;
+        m_aCreateButtons[i].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
     }
     m_nCreateFilter = 0;
     UpdateCreateFilters();
@@ -4041,7 +4041,7 @@ void CSWGuiCreateMedicalItem::OnCreateFilterPicked(CSWGuiControl* pControl)
 
     if ((pControl != NULL) & (m_bCreateMode != 0))
     {
-        m_nCreateFilter = static_cast<int>(pControl->m_tail.m_nUserData);
+        m_nCreateFilter = static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
         UpdateCreateFilters();
         SetItemList();
     }
@@ -4054,7 +4054,7 @@ void CSWGuiCreateMedicalItem::UpdateCreateFilters()
     int i;
     for (i = 0; i < 4; i++)
     {
-        uint64_t nUserData = m_aCreateButtons[i].m_tail.m_nUserData;
+        uint64_t nUserData = reinterpret_cast<uintptr_t>(m_aCreateButtons[i].m_tail.m_nUserData);
         if (static_cast<uint64_t>(m_nCreateFilter) == nUserData)
             m_aCreateButtons[i].m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_HIGHLIGHT);
         else
@@ -5023,7 +5023,7 @@ CSWGuiSwoopUpgrade::CSWGuiSwoopUpgrade(CSWGuiManager* pGuiManager)
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSwoopUpgrade::OnSlotSelected));
         m_abtnSlot[i].AddEvent(SWGUIEVENT_FOCUS, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSwoopUpgrade::OnEnterSlot));
-        m_abtnSlot[i].m_tail.m_nUserData = i;
+        m_abtnSlot[i].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
         m_abtnSlot[i].m_borderHilight.m_params.SetPulsingAlpha(1, 0, 1);
     }
     StopLoadFromLayout();
@@ -5257,7 +5257,7 @@ void CSWGuiSwoopUpgrade::OnEnterSlot(CSWGuiControl* pControl)
     if (pControl->m_tail.nCurrentEventArg == 0)
         return;
 
-    int nSlot = static_cast<int>(pControl->m_tail.m_nUserData);
+    int nSlot = static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
     unsigned long nStrRef = SWOOP_SLOT_INFO[nSlot].m_nStrRef;
 
     CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
@@ -5670,7 +5670,7 @@ void CSWGuiSwoopUpgrade::OnUpgradeSelected(CSWGuiControl* pControl)
     CSWUpgradeItemEntry* pRow = static_cast<CSWUpgradeItemEntry*>(pControl);
     CServerExoApp* pApp = g_pAppManager->m_pServerExoApp;
     CItemRepository* pRepo = pApp->GetPartyTable()->GetPartyItems();
-    int nMenu = static_cast<int>(m_pActiveSlotButton->m_tail.m_nUserData);
+    int nMenu = static_cast<int>(reinterpret_cast<uintptr_t>(m_pActiveSlotButton->m_tail.m_nUserData));
 
     if (pRow->m_nUpgradeRow == -1 && pRow->m_oidItem != OBJECT_INVALID)
         goto FINALIZE;
@@ -5762,7 +5762,7 @@ CSWUpgradeItemEntry* CSWGuiSwoopUpgrade::CreateItemEntry(unsigned long long oid,
 
 void CSWGuiSwoopUpgrade::VerifyUpgrade(CSWGuiControl* pControl)
 {
-    int nSlot = static_cast<int>(m_pActiveControl->m_tail.m_nUserData);
+    int nSlot = static_cast<int>(reinterpret_cast<uintptr_t>(m_pActiveControl->m_tail.m_nUserData));
     CSWGuiMessageBox* pBox =
         g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
     if (pBox->m_bAccepted) {
@@ -5939,7 +5939,7 @@ CSWGuiUpgradeSelection::CSWGuiUpgradeSelection(CSWGuiManager* pGuiManager)
         m_abtnType[i].AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgradeSelection::OnTypeSelected));
         m_abtnType[i].AddEvent(INPUTEVENT_GUI_START, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgradeSelection::OnTypeSelected));
         m_abtnType[i].AddEvent(SWGUIEVENT_FOCUS, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgradeSelection::OnEnter));
-        m_abtnType[i].m_tail.m_nUserData = i;
+        m_abtnType[i].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
         m_abtnType[i].m_border.m_params.m_color = CGuiInGame::COLOR_BLUE;
         m_abtnType[i].m_borderHilight.m_params.m_color = CGuiInGame::COLOR_YELLOW;
         m_abtnType[i].m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
@@ -5967,7 +5967,7 @@ void CSWGuiUpgradeSelection::OnTypeSelected(CSWGuiControl* pControl)
         if (pControl == NULL)
             return;
     }
-    int n = static_cast<int>(pControl->m_tail.m_nUserData);
+    int n = static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
     if (m_abAvailable[n])
     {
         m_pUpgradeItemSelect->m_nUpgradableType = static_cast<unsigned char>(n + 1);
@@ -5979,7 +5979,7 @@ void CSWGuiUpgradeSelection::OnEnter(CSWGuiControl* pControl)
 {
     if (pControl->m_tail.nCurrentEventArg == 0)
         return;
-    int n = static_cast<int>(pControl->m_tail.m_nUserData);
+    int n = static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
     CSWGuiControl* pType = pControl->AsRadioButton();
     if (pType == NULL)
         return;
@@ -6146,7 +6146,7 @@ CSWGuiUpgradeSelection::CSWGuiUpgradeSelection(CSWGuiManager* pGuiManager,
 
     for (int i = 0; i < 5; i++)
     {
-        m_abtnFilter[i].m_tail.m_nUserData = i;
+        m_abtnFilter[i].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
         m_abtnFilter[i].AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgradeSelection::OnFilterPicked));
         m_abtnFilter[i].m_tail.bFocusOnHover = 0;
     }
@@ -6341,7 +6341,7 @@ void CSWGuiUpgradeSelection::OnCreateItem(CSWGuiControl* pControl)
 
 void CSWGuiUpgradeSelection::OnFilterPicked(CSWGuiControl* pControl)
 {
-    m_nFilter = static_cast<int>(pControl->AsButton()->m_tail.m_nUserData);
+    m_nFilter = static_cast<int>(reinterpret_cast<uintptr_t>(pControl->AsButton()->m_tail.m_nUserData));
     UpdateFilterButtons();
     PopulateItemList();
 }
@@ -6353,21 +6353,24 @@ void CSWGuiUpgradeSelection::OnItemSelected(CSWGuiControl* pControl)
     if (pControl == static_cast<CSWGuiControl*>(&m_btnUpgradeItems))
         pControl = m_lbUpgradeList.GetSelectedControl();
 
-    if (pControl != NULL)
-    {
-        C2DA* pUpgradeC2DA = new C2DA(CResRef("upgrade"), 0);
-        pUpgradeC2DA->Load2DArray();
+    if (pControl == NULL)
+        return;
 
-        CSWSItem* pItem;
-        if (static_cast<CSWUpgradeItemEntry*>(pControl)->m_oidItem != OBJECT_INVALID &&
-            (pItem = g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(static_cast<CSWUpgradeItemEntry*>(pControl)->m_oidItem)) != NULL)
-        {
-            m_pUpgradeItemSelect->m_nUpgradableType = static_cast<unsigned char>(pItem->GetUpgradableType(pUpgradeC2DA));
-            m_pUpgradeItemSelect->m_pItem = pItem;
-            m_pUpgradeItemSelect->m_bOpenedForItem = 0;
-            m_pGuiManager->AddPanel(m_pUpgradeItemSelect, 3, 1);
-        }
-    }
+    C2DA* pUpgradeC2DA = new C2DA(CResRef("upgrade"), 0);
+    pUpgradeC2DA->Load2DArray();
+
+    CSWUpgradeItemEntry* pEntry = static_cast<CSWUpgradeItemEntry*>(pControl);
+    if (pEntry->m_oidItem == OBJECT_INVALID)
+        return;
+
+    CSWSItem* pItem = g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(pEntry->m_oidItem);
+    if (pItem == NULL)
+        return;
+
+    m_pUpgradeItemSelect->m_nUpgradableType = static_cast<unsigned char>(pItem->GetUpgradableType(pUpgradeC2DA));
+    m_pUpgradeItemSelect->m_pItem = pItem;
+    m_pUpgradeItemSelect->m_bOpenedForItem = 0;
+    m_pGuiManager->AddPanel(m_pUpgradeItemSelect, 3, 1);
 }
 
 // Called when the screen becomes visible. Seeds the item-creation sheet's caption and lists the
@@ -6927,13 +6930,11 @@ void CSWGuiUpgradeItemSelect::BuildUpgradeList()
     CItemRepository* pRepo = pPartyTable->GetPartyItems();
 
     CSWGuiButton* pProto = static_cast<CSWGuiButton*>(m_lbItems.m_pProtoItem);
-    int nInnerW = m_lbItems.m_innerExtent.w;
-    int nPad = m_lbItems.m_nPadding;
+    int nWide = m_lbItems.m_innerExtent.w - 2 * m_lbItems.m_nPadding;
 
     C2DA* pUpgradeC2DA = new C2DA(CResRef("upgrade"), 0);
     pUpgradeC2DA->Load2DArray();
-
-    int nWide = nInnerW - 2 * nPad;
+    CSWGuiListBox* pListBox = &m_lbItems;
 
     BuildItemList(pServer->GetCreatureByGameObjectID(
                       static_cast<CSWSClient*>(pServer->GetPlayerList()->m_pInternal->m_pHead->m_pData)
@@ -6982,7 +6983,7 @@ void CSWGuiUpgradeItemSelect::BuildUpgradeList()
 
     delete pUpgradeC2DA;
 
-    m_lbItems.AddControls(aControls, 1, 0, 0);
+    pListBox->AddControls(aControls, 1, 0, 0);
 }
 
 // One creature's contribution to the upgrade list.

@@ -567,8 +567,8 @@ void CSWGuiAbilitiesCharGen::OnEnterPointsButton(CSWGuiControl* pControl)
 // control's user data, which the constructor seeded.
 void CSWGuiAbilitiesCharGen::OnExitPointsButton(CSWGuiControl* pControl)
 {
-    m_aStatLabels[pControl->m_tail.m_nUserData].m_text.m_params.bHilight = 0;
-    m_aPointsButtons[pControl->m_tail.m_nUserData].m_text.m_params.bHilight = 0;
+    m_aStatLabels[reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData)].m_text.m_params.bHilight = 0;
+    m_aPointsButtons[reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData)].m_text.m_params.bHilight = 0;
 }
 
 // A row's minus button was pressed: re-enter as the generic "decrease" event so the trigger and the

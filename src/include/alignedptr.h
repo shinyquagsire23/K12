@@ -57,12 +57,9 @@ struct CAlignedPtr {
     }
     T Get(int n) const
     {
-        if (m_bAligned) {
-            return m_p[n];
-        }
-        T t;
-        __builtin_memcpy(&t, reinterpret_cast<const char*>(m_p + n), sizeof(T));
-        return t;
+        CAlignedPtr p(*this);
+        p.m_p = reinterpret_cast<T*>(reinterpret_cast<char*>(m_p) + n * sizeof(T));  // raw-offset: the aligned-pointer helper steps by sizeof(T)
+        return p.Get();
     }
     void Set(const T& t)
     {

@@ -1,5 +1,6 @@
 // The AURORA per-mesh material. This TU also owns the `materials` registry every Material
 // constructor registers itself into.
+#include <stdio.h>
 #include "k2stdint.h"
 #include "port/aslglapi.h"
 #include "aurres.h"
@@ -48,16 +49,6 @@ void Parse(char* pszLine, float& fValue);
 
 List<Material*> materials;
 
-// Size-checked sprintf.
-#if !defined(K2_NO_FORTIFY)
-static int sprintf_s(char* buf, uint64_t n, const char* fmt, ...) {
-    __builtin_va_list ap;
-    __builtin_va_start(ap, fmt);
-    int nResult = __vsprintf_chk(buf, 0, n, fmt, ap);
-    __builtin_va_end(ap);
-    return nResult;
-}
-#endif
 
 int Material::GetTextureTID() {
     return AurTextureGetTID(m_spr0.m_pObject);
@@ -217,7 +208,7 @@ bool Material::HasEnvMap() {
 // Reports the setting to the texture's field-parse log.
 void Material::SetDownSampling(int nDownSample) {
     char szBuffer[20];
-    sprintf_s(szBuffer, sizeof(szBuffer), "downsamplemax %d", nDownSample);
+    sprintf(szBuffer, "downsamplemax %d", nDownSample);
     AurTextureMessage(m_spr0.m_pObject, szBuffer);
 }
 
@@ -300,7 +291,7 @@ bool Material::HasBumpMap() {
     if (!m_spr4.m_pObject->IsFullyLoaded() || m_spr4.m_pObject->IsBumpMap())
         return true;
     char szBuffer[256];
-    sprintf_s(szBuffer, sizeof(szBuffer), "Invalid bumpmap: %s.tga",
+    sprintf(szBuffer, "Invalid bumpmap: %s.tga",
               m_spr4.m_pObject->GetName());
     MessageBoxA(0, szBuffer, "Invalid Bumpmap!", kMbSystemModal | kMbIconExclamation);
     CAurTexture* pOld = m_spr4.m_pObject;

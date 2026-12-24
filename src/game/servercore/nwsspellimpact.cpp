@@ -106,99 +106,99 @@ void CSWSAreaOfEffectObject::AddToArea(CSWSArea* pArea, float x, float y, float 
 //
 // The range bracket re-calls GetPosition() per comparison instead of caching a local, and the same
 // creature can get OnEnter followed immediately by OnExit, since the two paths both run.
+#if KOTOR1
+static inline float AoeMin(float a, float b) { return a < b ? a : b; }
+static inline float AoeMax(float a, float b) { return a > b ? a : b; }
+#else
+#define AoeMin(a, b) ((a) < (b) ? (a) : (b))
+#define AoeMax(a, b) ((a) > (b) ? (a) : (b))
+#endif
+
 void CSWSAreaOfEffectObject::UpdateSubAreas(Vector* pVector)
 {
-    int i;
+    CSWSCreature* pCreature;
+    int bContains;
+    int bInRange;
+
     if (GetArea() == 0)
         return;
+
+    CGameObject* pObject;
     CSWSArea* pArea = static_cast<CSWSArea*>(GetArea());
     CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
-    CGameObject* pObject;
     int nIndex = 0;
     float fMinX = GetPosition().x;
     float fMaxX = fMinX;
     if (pVector != 0) {
-#if KOTOR1
-        float fX = GetPosition().x;
-        fMinX = fX < pVector->x ? fX : pVector->x;
-        fX = GetPosition().x;
-        fMaxX = fX > pVector->x ? fX : pVector->x;
-#else
-        fMinX = GetPosition().x < pVector->x ? GetPosition().x : pVector->x;
-        fMaxX = GetPosition().x > pVector->x ? GetPosition().x : pVector->x;
-#endif
+        fMinX = AoeMin(GetPosition().x, pVector->x);
+        fMaxX = AoeMax(GetPosition().x, pVector->x);
     }
+
     static_cast<CSWSArea*>(GetArea())->GetFirstObjectIndiceByX(&nIndex, fMinX - m_fRadius);
-    for (i = nIndex; i < pArea->m_aObjectsByX.m_count; i++) {
-        if (pObjectArray->GetGameObject(pArea->m_aObjectsByX.m_pArray[i], &pObject)
-                != CGameObjectArray::SUCCESS)
-            continue;
-        if (pObject->AsSWSObject() == 0)
-            continue;
-        int bContains = 0;
-        int bInRange = 0;
-        if (pObject->m_objectType == GAME_OBJECT_TYPE_CREATURE) {
-            CSWSCreature* pCreature = pObject->AsSWSCreature();
-            bContains = pCreature->m_currentSubareaIds.Contains(m_objectId);
-            if (m_nShape != 0) {
-                bInRange = InAreaOfEffect(pCreature->m_position);
-            } else {
-                if (pVector == 0) {
-                    Vector vSelf = GetPosition();
-                    float fDx = pCreature->m_position.x - vSelf.x;
-                    float fDy = pCreature->m_position.y - vSelf.y;
-                    float fDz = pCreature->m_position.z - vSelf.z;
-                    bInRange = fDx * fDx + fDy * fDy + fDz * fDz <= m_fRadius * m_fRadius;
-                } else {
-                    Vector vProj = segmentproject(GetPosition(), *pVector,
+    for (int i = nIndex; i < pArea->m_aObjectsByX.m_count; i++) {
+        if (pObjectArray->GetGameObject(pArea->m_aObjectsByX[i], &pObject) == CGameObjectArray::SUCCESS
+            && pObject->AsSWSObject() != 0) {
+            bInRange = 0;
+            if (pObject->m_objectType == GAME_OBJECT_TYPE_CREATURE) {
+                pCreature = pObject->AsSWSCreature();
+                bContains = pCreature->m_currentSubareaIds.Contains(m_objectId);
+                if (m_nShape == 0) {
+                    if (pVector != 0) {
+                        Vector vClosest;
+                        vClosest = segmentproject(GetPosition(), *pVector,
                                                   pCreature->m_position + GetPosition());
-                    float fDx = pCreature->m_position.x - vProj.x;
-                    float fDy = pCreature->m_position.y - vProj.y;
-                    float fDz = pCreature->m_position.z - vProj.z;
-                    if (fDx * fDx + fDy * fDy + fDz * fDz <= m_fRadius * m_fRadius) {
-                        if (bContains != 0)
-                            bInRange = 1;
-                        else {
-                            float gDx = pCreature->m_position.x - pVector->x;
-                            float gDy = pCreature->m_position.y - pVector->y;
-                            float gDz = pCreature->m_position.z - pVector->z;
-                            if (gDx * gDx + gDy * gDy + gDz * gDz > m_fRadius * m_fRadius) {
+                        Vector vOffset = pCreature->m_position - vClosest;
+                        if (dot(vOffset, vOffset) <= m_fRadius * m_fRadius) {
+                            Vector vLast = pCreature->m_position - *pVector;
+                            if (dot(vLast, vLast) > m_fRadius * m_fRadius && bContains == 0) {
                                 pCreature->m_currentSubareaIds.AddUnique(m_objectId);
-                                CScriptEvent* pEvent = new CScriptEvent();
+                                CScriptEvent* pEvent = new CScriptEvent;
                                 pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_OBJECT_ENTER;
                                 pEvent->SetObjectID(0, pCreature->m_objectId);
                                 g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                                    0, 0, pCreature->m_objectId, m_objectId,
-                                    CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+                                    0, 0, pCreature->m_objectId, m_objectId, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
                                 bContains = 1;
+                                bInRange = 0;
                             } else
                                 bInRange = 1;
                         }
+                    } else {
+                        Vector vOffset = pCreature->m_position - GetPosition();
+                        if (!(dot(vOffset, vOffset) <= m_fRadius * m_fRadius))
+                            bInRange = 0;
+                        else
+                            bInRange = 1;
                     }
+                } else if (InAreaOfEffect(pCreature->m_position) == 1)
+                    bInRange = 1;
+                else
+                    bInRange = 0;
+
+                if (bInRange && !bContains) {
+                    pCreature->m_currentSubareaIds.AddUnique(m_objectId);
+                    CScriptEvent* pEvent = new CScriptEvent;
+                    pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_OBJECT_ENTER;
+                    pEvent->SetObjectID(0, pCreature->m_objectId);
+                    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                        0, 0, pCreature->m_objectId, m_objectId, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
                 }
-            }
-            if (bContains != 0 && bInRange == 0) {
-                pCreature->m_currentSubareaIds.Remove(m_objectId);
-                CScriptEvent* pEvent = new CScriptEvent();
-                pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_OBJECT_EXIT;
-                pEvent->SetObjectID(0, pCreature->m_objectId);
-                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                    0, 0, pCreature->m_objectId, m_objectId,
-                    CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+
+                if (!bInRange && bContains) {
+                    pCreature->m_currentSubareaIds.Remove(m_objectId);
+                    CScriptEvent* pEvent = new CScriptEvent;
+                    pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_OBJECT_EXIT;
+                    pEvent->SetObjectID(0, pCreature->m_objectId);
+                    g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
+                        0, 0, pCreature->m_objectId, m_objectId, CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
+                    bInRange = 0;
+                }
+
+
             }
 
-            if (bContains == 0 && bInRange != 0) {
-                pCreature->m_currentSubareaIds.AddUnique(m_objectId);
-                CScriptEvent* pEvent = new CScriptEvent();
-                pEvent->m_eventType = CSWSSCRIPTEVENT_EVENTTYPE_ON_OBJECT_ENTER;
-                pEvent->SetObjectID(0, pCreature->m_objectId);
-                g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddEventDeltaTime(
-                    0, 0, pCreature->m_objectId, m_objectId,
-                    CServerAIMaster::EVENT_SIGNAL_EVENT, pEvent);
-                bContains = 1;
-            }
-        }
-        if (bInRange == 0) {
+            if (bInRange)
+                continue;
+
             if (pObject->AsSWSObject()->m_position.x - fMaxX > m_fRadius)
                 break;
         }

@@ -611,7 +611,7 @@ void CSWGuiInGameMap::OnMapNoteClicked(CSWGuiControl* pControl)
     if (pControl->m_tail.nCurrentEventArg != 0)
     {
         CExoString sText;
-        unsigned long long nNoteId = pControl->m_tail.m_nUserData;
+        unsigned long long nNoteId = reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData);
 
         CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(nNoteId);
         if (pObject != 0 && pObject->AsSWSWaypoint() != 0)
@@ -1090,7 +1090,7 @@ void CSWGuiMapHider::Draw(float f)
                             extent.y = static_cast<int>(extent.y * s_fScale);
                             extent.w = static_cast<int>(extent.w * s_fScale);
                             extent.h = static_cast<int>(extent.h * s_fScale);
-                            m_noteButton.m_tail.m_nUserData = nNoteId;
+                            m_noteButton.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nNoteId));
                             m_noteButton.SetExtent(extent);
                             m_noteButton.Draw(f);
                         }
@@ -1119,11 +1119,9 @@ void CSWGuiMapHider::Draw(float f)
                                     static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
                                         &CSWGuiInGameMap::OnMapNoteClicked));
                             }
-                            m_aButtons.m_pArray[nDrawn]->m_tail.m_nUserData = nNoteId;
-                            extent.x = static_cast<int>(extent.x * s_fScale);
-                            extent.y = static_cast<int>(extent.y * s_fScale);
-                            extent.w = static_cast<int>(extent.w * s_fScale);
-                            extent.h = static_cast<int>(extent.h * s_fScale);
+                            m_aButtons.m_pArray[nDrawn]->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nNoteId));
+                            extent = CSWGuiExtent(static_cast<int>(extent.x * s_fScale), static_cast<int>(extent.y * s_fScale),
+                                                  static_cast<int>(extent.w * s_fScale), static_cast<int>(extent.h * s_fScale));
                             m_aButtons.m_pArray[nDrawn]->SetExtent(extent);
                             m_aButtons.m_pArray[nDrawn]->Draw(f);
                             nDrawn++;
@@ -1309,7 +1307,7 @@ void CSWGuiMapHider::Draw(float f)
                                 extent.y = static_cast<int>(static_cast<float>(nNoteY) - fScale * 30.0f * 0.5f);
                                 extent.w = static_cast<int>(fScale * 30.0f);
                                 extent.h = static_cast<int>(fScale * 30.0f);
-                                m_noteButton.m_tail.m_nUserData = nNoteId;
+                                m_noteButton.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nNoteId));
                                 m_noteButton.SetExtent(extent);
                                 m_noteButton.Draw(f);
                             }
@@ -1342,7 +1340,7 @@ void CSWGuiMapHider::Draw(float f)
                                         static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
                                             &CSWGuiInGameMap::OnMapNoteClicked));
                                 }
-                                m_aButtons.m_pArray[nDrawn]->m_tail.m_nUserData = nNoteId;
+                                m_aButtons.m_pArray[nDrawn]->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nNoteId));
                                 m_aButtons.m_pArray[nDrawn]->SetExtent(extent);
                                 m_aButtons.m_pArray[nDrawn]->Draw(f);
                                 nDrawn++;
@@ -1487,7 +1485,7 @@ CSWGuiInGameGalaxyMap::CSWGuiInGameGalaxyMap(CSWGuiManager* pGuiManager)
             m_aPlanetButtons[i].AddEvent(
                 INPUTEVENT_GUI_A, this,
                 static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiInGameGalaxyMap::OnPlanetClicked));
-            m_aPlanetButtons[i].m_tail.m_nUserData = i;
+            m_aPlanetButtons[i].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
         }
     }
     StopLoadFromLayout();
@@ -1683,13 +1681,13 @@ void CSWGuiInGameGalaxyMap::OnPlanetClicked(CSWGuiControl* pControl)
     int nSelected = pPartyTable->m_selectedPlanet;
     if (nSelected != -1)
     {
-        if (static_cast<unsigned long long>(nSelected) == pControl->m_tail.m_nUserData)
+        if (static_cast<unsigned long long>(nSelected) == reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData))
             return;
         // Through a pointer: SetActive must go through the vtable here.
         CSWGuiButton* pButton = &m_aPlanetButtons[nSelected];
         pButton->SetActive(0);
     }
-    pPartyTable->SetSelectedPlanet(static_cast<int>(pControl->m_tail.m_nUserData));
+    pPartyTable->SetSelectedPlanet(static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData)));
     DisplayPlanet(pPartyTable->m_selectedPlanet, 1);
 }
 

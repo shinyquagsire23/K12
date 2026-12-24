@@ -165,7 +165,7 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSkillsCharGen::OnEnterPointsButton));
         m_aPointsButtons[i].AddEvent(SWGUIEVENT_UNFOCUS, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSkillsCharGen::OnExitPointsButton));
-        m_aPointsButtons[i].m_tail.m_nUserData = i;
+        m_aPointsButtons[i].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
 
         if (m_bLevelUp == 0)
         {
@@ -363,7 +363,7 @@ CSWGuiSkillsCharGen::CSWGuiSkillsCharGen(CSWGuiManager* pGuiManager, CSWCCreatur
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSkillsCharGen::OnEnterPointsButton));
         m_aPointsButtons[i].AddEvent(SWGUIEVENT_UNFOCUS, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSkillsCharGen::OnExitPointsButton));
-        m_aPointsButtons[i].m_tail.m_nUserData = i;
+        m_aPointsButtons[i].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
 
         // Single-point-buy rows are the class skills; their caption and points button get the bonus
         // tint, the rest plain text.
@@ -489,8 +489,8 @@ int CSWGuiSkillsCharGen::IsClassSkill(unsigned short nSkill)
 
 void CSWGuiSkillsCharGen::OnExitPointsButton(CSWGuiControl* pControl)
 {
-    m_aSkillLabels[pControl->m_tail.m_nUserData].m_text.m_params.bHilight = 0;
-    m_aPointsButtons[pControl->m_tail.m_nUserData].m_text.m_params.bHilight = 0;
+    m_aSkillLabels[reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData)].m_text.m_params.bHilight = 0;
+    m_aPointsButtons[reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData)].m_text.m_params.bHilight = 0;
 }
 
 // Routes the button through the same "decrease" event the trigger sends.

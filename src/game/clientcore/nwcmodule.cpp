@@ -989,17 +989,6 @@ float CSWCModule::UpdateNormalCameraCollision(float fDeltaTime, float fDistDelta
 // viewfollowoffset and setcameramode. The four clip commands share one shape: report the current
 // value when the argument is empty, otherwise format "<name> <value>" for the camera's
 // BehaviorMessage and store the parsed float into the matching clip tunable.
-// Wraps __vsprintf_chk with an explicit size, since the call sites disagree on both the buffer and
-// the size.
-#if !defined(K2_NO_FORTIFY)
-static int sprintf_s(char* buf, uint64_t n, const char* fmt, ...) {
-    __builtin_va_list ap;
-    __builtin_va_start(ap, fmt);
-    int nResult = __vsprintf_chk(buf, 0, n, fmt, ap);
-    __builtin_va_end(ap);
-    return nResult;
-}
-#endif
 
 // Shared result buffer for the view* commands' empty-argument case.
 static char g_szViewResult[256];
@@ -1007,10 +996,10 @@ static char g_szViewResult[256];
 const char* viewmindist(char* pszArgs) {
     char szBuffer[256];
     if (strlen(pszArgs) == 0) {
-        sprintf_s(g_szViewResult, sizeof(g_szViewResult), "%f", static_cast<double>(g_fMinDist));
+        sprintf(g_szViewResult, "%f", static_cast<double>(g_fMinDist));
         return g_szViewResult;
     }
-    sprintf_s(szBuffer, sizeof(szBuffer), "mindist %s", pszArgs);
+    sprintf(szBuffer, "mindist %s", pszArgs);
     if (g_pAppManager == 0 || g_pAppManager->m_pClientExoApp == 0
         || g_pAppManager->m_pClientExoApp->GetModule() == 0) {
         return "Failure";
@@ -1026,10 +1015,10 @@ const char* viewmindist(char* pszArgs) {
 const char* viewmaxdist(char* pszArgs) {
     char szBuffer[256];
     if (strlen(pszArgs) == 0) {
-        sprintf_s(g_szViewResult, sizeof(g_szViewResult), "%f", static_cast<double>(g_fMaxDist));
+        sprintf(g_szViewResult, "%f", static_cast<double>(g_fMaxDist));
         return g_szViewResult;
     }
-    sprintf_s(szBuffer, sizeof(szBuffer), "maxdist %s", pszArgs);
+    sprintf(szBuffer, "maxdist %s", pszArgs);
     if (g_pAppManager == 0 || g_pAppManager->m_pClientExoApp == 0
         || g_pAppManager->m_pClientExoApp->GetModule() == 0) {
         return "Failure";
@@ -1045,10 +1034,10 @@ const char* viewmaxdist(char* pszArgs) {
 const char* viewminpitch(char* pszArgs) {
     char szBuffer[256];
     if (strlen(pszArgs) == 0) {
-        sprintf_s(g_szViewResult, sizeof(g_szViewResult), "%f", static_cast<double>(g_fMinPitch));
+        sprintf(g_szViewResult, "%f", static_cast<double>(g_fMinPitch));
         return g_szViewResult;
     }
-    sprintf_s(szBuffer, sizeof(szBuffer), "minpitch %s", pszArgs);
+    sprintf(szBuffer, "minpitch %s", pszArgs);
     if (g_pAppManager == 0 || g_pAppManager->m_pClientExoApp == 0
         || g_pAppManager->m_pClientExoApp->GetModule() == 0) {
         return "Failure";
@@ -1064,10 +1053,10 @@ const char* viewminpitch(char* pszArgs) {
 const char* viewmaxpitch(char* pszArgs) {
     char szBuffer[256];
     if (strlen(pszArgs) == 0) {
-        sprintf_s(g_szViewResult, sizeof(g_szViewResult), "%f", static_cast<double>(g_fMaxPitch));
+        sprintf(g_szViewResult, "%f", static_cast<double>(g_fMaxPitch));
         return g_szViewResult;
     }
-    sprintf_s(szBuffer, sizeof(szBuffer), "maxpitch %s", pszArgs);
+    sprintf(szBuffer, "maxpitch %s", pszArgs);
     if (g_pAppManager == 0 || g_pAppManager->m_pClientExoApp == 0
         || g_pAppManager->m_pClientExoApp->GetModule() == 0) {
         return "Failure";
@@ -1084,7 +1073,7 @@ const char* viewfollowoffset(char* pszArgs) {
     Vector vOffset = Vector{0.0f, 0.0f, 0.0f};
     char szBuffer[64];
     static_cast<void>(sscanf(pszArgs, "%f %f %f", &vOffset.x, &vOffset.y, &vOffset.z));
-    sprintf_s(szBuffer, sizeof(szBuffer), "offset %f %f %f", static_cast<double>(vOffset.x), static_cast<double>(vOffset.y),
+    sprintf(szBuffer, "offset %f %f %f", static_cast<double>(vOffset.x), static_cast<double>(vOffset.y),
               static_cast<double>(vOffset.z));
     if (g_pAppManager == 0 || g_pAppManager->m_pClientExoApp == 0
         || g_pAppManager->m_pClientExoApp->GetModule() == 0) {

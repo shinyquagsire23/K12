@@ -1652,10 +1652,9 @@ void CSWSItem::GetPropertyStrings(unsigned short nType, unsigned short nSubType,
 
 CExoString CSWSItem::GetPropertiesOnlyDescription()
 {
-    int i;
-    CExoString sResult;
     int nCount = 0;
-    for (i = 0; i < m_nPassiveProperties && nCount < 5; i++)
+    CExoString sResult;
+    for (int i = 0; i < m_nPassiveProperties && nCount < 5; i++)
     {
         CSWItemProperty* pProp = GetPassiveProperty(i);
         if (pProp == 0)
@@ -1663,38 +1662,26 @@ CExoString CSWSItem::GetPropertiesOnlyDescription()
         CExoString sName, sDescriptor, sValue, sUnused1, sUnused2;
         GetPropertyStrings(pProp->m_type, pProp->m_subType, pProp->m_costTableValue, PROPERTY_PARAM_NONE, sName,
                            sDescriptor, sValue, sUnused1, 1);
-        if (sName.m_sString != 0 && sName.m_sString[0] != 0)
+        if (!sName.IsEmpty())
             sResult = sResult + sName;
-        if (sValue.m_sString != 0 && sValue.m_sString[0] != 0 &&
-            sName.m_sString != 0 && sName.m_sString[0] != 0)
+        if (!sValue.IsEmpty() && !sName.IsEmpty())
         {
             if (sName[sName.GetLength() - 1] == '+')
                 sResult = sResult + sValue;
             else
                 sResult = sResult + ": " + sValue;
         }
-        if (sValue.m_sString != 0 && sValue.m_sString[0] != 0 &&
-            (sName.m_sString == 0 || sName.m_sString[0] == 0))
+        if (!sValue.IsEmpty() && sName.IsEmpty())
             sResult = sResult + sValue;
-        if (sName.m_sString != 0 && sName.m_sString[0] != 0 &&
-            sValue.m_sString != 0 && sValue.m_sString[0] != 0 &&
-            sDescriptor.m_sString != 0 && sDescriptor.m_sString[0] != 0)
+        if (!sName.IsEmpty() && !sValue.IsEmpty() && !sDescriptor.IsEmpty())
             sResult = sResult + ", " + sDescriptor;
-        if (sName.m_sString != 0 && sName.m_sString[0] != 0 &&
-            (sValue.m_sString == 0 || sValue.m_sString[0] == 0) &&
-            sDescriptor.m_sString != 0 && sDescriptor.m_sString[0] != 0)
+        if (!sName.IsEmpty() && sValue.IsEmpty() && !sDescriptor.IsEmpty())
             sResult = sResult + ": " + sDescriptor;
-        if ((sName.m_sString == 0 || sName.m_sString[0] == 0) &&
-            sValue.m_sString != 0 && sValue.m_sString[0] != 0 &&
-            sDescriptor.m_sString != 0 && sDescriptor.m_sString[0] != 0)
+        if (sName.IsEmpty() && !sValue.IsEmpty() && !sDescriptor.IsEmpty())
             sResult = sResult + " " + sDescriptor;
-        if ((sName.m_sString == 0 || sName.m_sString[0] == 0) &&
-            (sValue.m_sString == 0 || sValue.m_sString[0] == 0) &&
-            sDescriptor.m_sString != 0 && sDescriptor.m_sString[0] != 0)
+        if (sName.IsEmpty() && sValue.IsEmpty() && !sDescriptor.IsEmpty())
             sResult = sResult + sDescriptor;
-        if ((sName.m_sString != 0 && sName.m_sString[0] != 0) ||
-            (sValue.m_sString != 0 && sValue.m_sString[0] != 0) ||
-            (sDescriptor.m_sString != 0 && sDescriptor.m_sString[0] != 0))
+        if (!sName.IsEmpty() || !sValue.IsEmpty() || !sDescriptor.IsEmpty())
         {
             sResult = sResult + "\n";
             nCount++;
@@ -1951,7 +1938,8 @@ void CSWSItem::AddFeatRequirements(CExoString& sOut)
             nFeat = FEAT_ARMOUR_PROF_HEAVY;
     }
     unsigned short nFeatId;
-    for (int i = 0; i < GetBaseItem()->m_nRequiredFeats; i++)
+    int i;
+    for (i = 0; i < GetBaseItem()->m_nRequiredFeats; i++)
     {
         nFeatId = GetBaseItem()->GetRequiredFeat(static_cast<unsigned char>(i));
         switch (nFeatId)
@@ -1982,7 +1970,7 @@ void CSWSItem::AddFeatRequirements(CExoString& sOut)
     }
     if (GetPropertyByTypeExists(ITEM_PROPERTY_USE_LIMITATION_FEAT, 0))
     {
-        for (int i = 0; i < m_nPassiveProperties; i++)
+        for (i = 0; i < m_nPassiveProperties; i++)
         {
             CSWItemProperty* pProp = &m_pPassiveProperties[i];
             if (pProp->m_nUpgradeType != CSWItemProperty::UPGRADE_TYPE_NONE && (m_nUpgrades & (1 << pProp->m_nUpgradeType)) == 0)
@@ -2546,15 +2534,9 @@ void CSWSItem::AddCriticalThreatProperties(CExoString& sOut)
     // The Keen property doubles the threat range.
     if (GetPropertyByTypeExists(ITEM_PROPERTY_KEEN, 0))
         nCritThreat *= 2;
-#if KOTOR1
-    int nDamageMax = 0;
-    int i;
-    int nDamageMin = 0;
-#else
     int i;
     int nDamageMin = 0;
     int nDamageMax = 0;
-#endif
     if (GetPropertyByTypeExists(ITEM_PROPERTY_MASSIVE_CRITICALS, 0))
     {
         for (i = 0; i < m_nPassiveProperties; i++)
@@ -2567,29 +2549,13 @@ void CSWSItem::AddCriticalThreatProperties(CExoString& sOut)
             if (pProp->m_type != ITEM_PROPERTY_MASSIVE_CRITICALS)
                 continue;
 #if KOTOR1  // K1 counts only the strongest 0x31 property per subtype
-            unsigned short nValue = pProp->m_costTableValue;
-            unsigned short nSubType = pProp->m_subType;
-            bool bBest = true;
-            for (int64_t j = 0; j < m_nPassiveProperties; j++)
-            {
-                CSWItemProperty* pOther = &m_pPassiveProperties[j];
-                if (pOther != 0 &&
-                    (pOther->m_nUpgradeType == CSWItemProperty::UPGRADE_TYPE_NONE || (m_nUpgrades & (1 << pOther->m_nUpgradeType)) != 0) &&
-                    pOther->m_type == ITEM_PROPERTY_MASSIVE_CRITICALS && pOther->m_subType == nSubType &&
-                    pOther->m_costTableValue > nValue)
-                {
-                    bBest = false;
-                    break;
-                }
-            }
-            if (!bBest)
-                continue;
-            GetPropertyDamageRange(nValue, nMin, nMax);
-#else
-            GetPropertyDamageRange(pProp->m_costTableValue, nMin, nMax);
+            if (!GetExistsHigherValuedProperty(pProp->m_type, pProp->m_subType, pProp->m_costTableValue))
 #endif
-            nDamageMin += nMin;
-            nDamageMax += nMax;
+            {
+                GetPropertyDamageRange(pProp->m_costTableValue, nMin, nMax);
+                nDamageMin += nMin;
+                nDamageMax += nMax;
+            }
         }
     }
     if (nDamageMin == 0 && nDamageMax == 0)
@@ -2669,6 +2635,17 @@ void CSWSItem::AddAttackModifierProperties(CExoString& sOut)
     sOut = sOut + "\n";
 }
 
+// The property accessors. They are inline calls, so a property pointer whose address is taken is read again after each.
+static inline unsigned short GetPropertyType(const CSWItemProperty* pProp) { return pProp->m_type; }
+static inline unsigned short GetPropertySubtype(const CSWItemProperty* pProp) { return pProp->m_subType; }
+static inline unsigned short GetPropertyCostValue(const CSWItemProperty* pProp) { return pProp->m_costTableValue; }
+
+// Whether a property counts: always, or only while its upgrade is installed.
+static inline int GetIsUpgradeActive(const CSWSItem* pItem, unsigned char nUpgradeType)
+{
+    return nUpgradeType == CSWItemProperty::UPGRADE_TYPE_NONE || (pItem->m_nUpgrades & (1 << nUpgradeType)) != 0;
+}
+
 void CSWSItem::AddDefenceProperties(CExoString& sOut)
 {
     CExoString sLine;
@@ -2681,25 +2658,24 @@ void CSWSItem::AddDefenceProperties(CExoString& sOut)
             pProp = &m_pPassiveProperties[i];
             if (pProp == 0)
                 continue;
-            if (pProp->m_nUpgradeType != CSWItemProperty::UPGRADE_TYPE_NONE && (m_nUpgrades & (1 << pProp->m_nUpgradeType)) == 0)
+            if (!GetIsUpgradeActive(this, pProp->m_nUpgradeType))
                 continue;
-            if (pProp->m_type == ITEM_PROPERTY_AC_BONUS)
+            if (GetPropertyType(pProp) == ITEM_PROPERTY_AC_BONUS)
             {
                 if (GetBaseItem()->m_nACEnchant == 0 ||
-                    GetExistsHigherValuedProperty(pProp->m_type, pProp->m_subType,
-                                                  pProp->m_costTableValue) == 0)
-                    nValue += pProp->m_costTableValue;
+                    GetExistsHigherValuedProperty(GetPropertyType(pProp), GetPropertySubtype(pProp),
+                                                  GetPropertyCostValue(pProp)) == 0)
+                    nValue += GetPropertyCostValue(pProp);
             }
         }
     }
     if (GetPropertyByTypeExists(ITEM_PROPERTY_DECREASED_AC, 0))
     {
         GetPropertyByType(&pProp, ITEM_PROPERTY_DECREASED_AC, 0);
-        if (pProp != 0 &&
-            (pProp->m_nUpgradeType == CSWItemProperty::UPGRADE_TYPE_NONE || (m_nUpgrades & (1 << pProp->m_nUpgradeType)) != 0) &&
-            GetExistsHigherValuedProperty(pProp->m_type, pProp->m_subType,
-                                          pProp->m_costTableValue) == 0)
-            nValue -= pProp->m_costTableValue;
+        if (pProp != 0 && GetIsUpgradeActive(this, pProp->m_nUpgradeType) &&
+            GetExistsHigherValuedProperty(GetPropertyType(pProp), GetPropertySubtype(pProp),
+                                          GetPropertyCostValue(pProp)) == 0)
+            nValue -= GetPropertyCostValue(pProp);
     }
     if (nValue != 0)
     {
@@ -2722,11 +2698,10 @@ void CSWSItem::AddDefenceProperties(CExoString& sOut)
             for (int i = 0; i < m_nPassiveProperties; i++)
             {
                 pProp = &m_pPassiveProperties[i];
-                if (pProp != 0 &&
-                    (pProp->m_nUpgradeType == CSWItemProperty::UPGRADE_TYPE_NONE || (m_nUpgrades & (1 << pProp->m_nUpgradeType)) != 0))
+                if (pProp != 0 && GetIsUpgradeActive(this, pProp->m_nUpgradeType))
                 {
-                    if (pProp->m_type == ITEM_PROPERTY_MAX_DEX_BONUS)
-                        nSum += pProp->m_costTableValue;
+                    if (GetPropertyType(pProp) == ITEM_PROPERTY_MAX_DEX_BONUS)
+                        nSum += GetPropertyCostValue(pProp);
                 }
             }
         }
@@ -2749,24 +2724,24 @@ void CSWSItem::AddDefenceProperties(CExoString& sOut)
         {
             pProp = &m_pPassiveProperties[i];
             if (pProp != 0 &&
-                (pProp->m_nUpgradeType == CSWItemProperty::UPGRADE_TYPE_NONE || ((1 << pProp->m_nUpgradeType) & m_nUpgrades) != 0))
+                GetIsUpgradeActive(this, pProp->m_nUpgradeType))
             {
-            if ((pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_ALIGNMENT_GROUP || pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_DAMAGE_TYPE ||
-                 pProp->m_type == ITEM_PROPERTY_AC_BONUS_VS_RACIAL_GROUP) &&
-                !GetExistsHigherValuedProperty(pProp->m_type, pProp->m_subType, pProp->m_costTableValue))
+            if ((GetPropertyType(pProp) == ITEM_PROPERTY_AC_BONUS_VS_ALIGNMENT_GROUP || GetPropertyType(pProp) == ITEM_PROPERTY_AC_BONUS_VS_DAMAGE_TYPE ||
+                 GetPropertyType(pProp) == ITEM_PROPERTY_AC_BONUS_VS_RACIAL_GROUP) &&
+                !GetExistsHigherValuedProperty(GetPropertyType(pProp), GetPropertySubtype(pProp), GetPropertyCostValue(pProp)))
             {
                 {
-                    GetPropertyStrings(pProp->m_type, pProp->m_subType, pProp->m_costTableValue,
+                    GetPropertyStrings(GetPropertyType(pProp), GetPropertySubtype(pProp), GetPropertyCostValue(pProp),
                                        PROPERTY_PARAM_NONE, s1, s2, s3, s4, 0);
                     sOut = sOut + "+" + s3 + " " +
                            g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_VS) + " " + s2 + "\n\n";
                 }
             }
-            if ((pProp->m_type == ITEM_PROPERTY_IMMUNITY_DAMAGE_TYPE || pProp->m_type == ITEM_PROPERTY_DAMAGE_RESISTANCE) &&
-                !GetExistsHigherValuedProperty(pProp->m_type, pProp->m_subType, pProp->m_costTableValue))
+            if ((GetPropertyType(pProp) == ITEM_PROPERTY_IMMUNITY_DAMAGE_TYPE || GetPropertyType(pProp) == ITEM_PROPERTY_DAMAGE_RESISTANCE) &&
+                !GetExistsHigherValuedProperty(GetPropertyType(pProp), GetPropertySubtype(pProp), GetPropertyCostValue(pProp)))
             {
                 {
-                    GetPropertyStrings(pProp->m_type, pProp->m_subType, pProp->m_costTableValue,
+                    GetPropertyStrings(GetPropertyType(pProp), GetPropertySubtype(pProp), GetPropertyCostValue(pProp),
                                        PROPERTY_PARAM_NONE, s1, s2, s3, s4, 0);
                     sOut = sOut + s1 + ": " + s3 + " " +
                            g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_VS) + " " + s2 + "\n\n";
@@ -2783,8 +2758,6 @@ void CSWSItem::AddMiscellaneousProperties(CExoString& sOut)
     CExoString s1, s2, s3, s4;
     CExoString sUnused;
     CExoString sLine;
-    char szName[32];
-    int nAmount;
     int nChance;
     int nDuration;
     int nValue;
@@ -2813,18 +2786,18 @@ void CSWSItem::AddMiscellaneousProperties(CExoString& sOut)
                 case IPRP_CHARGECOST_3_CHARGES_PER_USE: nCount = m_nMaxCharges / 3; break;
                 case IPRP_CHARGECOST_2_CHARGES_PER_USE:
                 case IPRP_CHARGECOST_1_CHARGE_PER_USE: nCount = m_nMaxCharges; break;
+                case IPRP_CHARGECOST_UNLIMITED_USE: nCount = 0; break;
                 case IPRP_CHARGECOST_0_CHARGES_PER_USE: nCount = 0; break;
-                case IPRP_CHARGECOST_1_USE_PER_DAY: nCount = 1; break;
                 case IPRP_CHARGECOST_2_USES_PER_DAY: nCount = 2; break;
                 case IPRP_CHARGECOST_3_USES_PER_DAY: nCount = 3; break;
                 case IPRP_CHARGECOST_4_USES_PER_DAY: nCount = 4; break;
                 case IPRP_CHARGECOST_5_USES_PER_DAY: nCount = 5; break;
-                case IPRP_CHARGECOST_UNLIMITED_USE: nCount = 0; break;
                 case IPRP_CHARGECOST_1_PER_MINUTE:
                 case IPRP_CHARGECOST_1_PER_2_MINUTES:
                 case IPRP_CHARGECOST_1_PER_3_MINUTES:
                 case IPRP_CHARGECOST_1_PER_4_MINUTES:
                 case IPRP_CHARGECOST_1_PER_5_MINUTES: nCount = 1; break;
+                case IPRP_CHARGECOST_1_USE_PER_DAY: nCount = 1; break;
                 }
                 sOut = sOut + g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_USES) + ": ";
                 if (nCount != 0)
@@ -2861,6 +2834,8 @@ void CSWSItem::AddMiscellaneousProperties(CExoString& sOut)
         }
         sOut = sOut + "\n\n";
     }
+    char szName[32];
+    int nAmount;
     if (GetPropertyByTypeExists(ITEM_PROPERTY_IMPROVED_SAVING_THROW, 0) || GetPropertyByTypeExists(ITEM_PROPERTY_DECREASED_SAVING_THROWS, 0) ||
         GetPropertyByTypeExists(ITEM_PROPERTY_IMPROVED_SAVING_THROW_SPECIFIC, 0) || GetPropertyByTypeExists(ITEM_PROPERTY_DECREASED_SAVING_THROWS_SPECIFIC, 0))
     {
@@ -2902,88 +2877,81 @@ void CSWSItem::AddMiscellaneousProperties(CExoString& sOut)
     if (GetPropertyByTypeExists(ITEM_PROPERTY_SKILL_BONUS, 0) || GetPropertyByTypeExists(ITEM_PROPERTY_DECREASED_SKILL_MODIFIER, 0))
     {
         sOut = sOut + g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_SKILLS) + ": ";
-        int nLatch = 0;
+        int nCount = 0;
         for (i = 0; i < m_nPassiveProperties; i++)
         {
             CSWItemProperty* pProp = &m_pPassiveProperties[i];
-            if (pProp == 0)
-                continue;
-            if (pProp->m_nUpgradeType != CSWItemProperty::UPGRADE_TYPE_NONE && (m_nUpgrades & (1 << pProp->m_nUpgradeType)) == 0)
-                continue;
-            if (GetExistsHigherValuedProperty(pProp->m_type, pProp->m_subType,
-                                             pProp->m_costTableValue) != 0)
-                continue;
-            GetPropertyStrings(pProp->m_type, pProp->m_subType, pProp->m_costTableValue, PROPERTY_PARAM_NONE, s1,
-                               s2, s3, s4, 0);
-            if (pProp->m_type == ITEM_PROPERTY_SKILL_BONUS)
+            if (pProp != 0 && (pProp->m_nUpgradeType == CSWItemProperty::UPGRADE_TYPE_NONE || ((1 << pProp->m_nUpgradeType) & m_nUpgrades) != 0) && GetExistsHigherValuedProperty(pProp->m_type, pProp->m_subType, pProp->m_costTableValue) == 0)
             {
-                if (GetExistsHigherValuedProperty(ITEM_PROPERTY_SKILL_BONUS, pProp->m_subType,
-                                                  pProp->m_costTableValue) != 0)
-                    continue;
-                if (nLatch > 0)
-                    sOut = sOut + ", ";
-                GetPropertyStrings(pProp->m_type, pProp->m_subType, pProp->m_costTableValue, PROPERTY_PARAM_NONE,
-                                   s1, s2, s3, s4, 0);
-                sOut = sOut + s2 + " " + s3;
-                nLatch++;
-            }
-            else if (pProp->m_type == ITEM_PROPERTY_DECREASED_SKILL_MODIFIER)
-            {
-                if (GetExistsHigherValuedProperty(ITEM_PROPERTY_DECREASED_SKILL_MODIFIER, pProp->m_subType,
-                                                  pProp->m_costTableValue) != 0)
-                    continue;
-                if (nLatch > 0)
-                    sOut = sOut + ", ";
-                GetPropertyStrings(pProp->m_type, pProp->m_subType, pProp->m_costTableValue, PROPERTY_PARAM_NONE,
-                                   s1, s2, s3, s4, 0);
+                GetPropertyStrings(pProp->m_type, pProp->m_subType, pProp->m_costTableValue, PROPERTY_PARAM_NONE, s1, s2, s3, s4, 0);
+                switch (pProp->m_type)
+                {
+                case ITEM_PROPERTY_SKILL_BONUS:
+                    if (GetExistsHigherValuedProperty(pProp->m_type, pProp->m_subType, pProp->m_costTableValue) == 0)
+                    {
+                        if (nCount > 0)
+                            sOut = sOut + ", ";
+                        GetPropertyStrings(pProp->m_type, pProp->m_subType, pProp->m_costTableValue, PROPERTY_PARAM_NONE, s1, s2, s3, s4, 0);
+                        sOut = sOut + s2 + " " + s3;
+                        nCount++;
+                    }
+                    break;
+                case ITEM_PROPERTY_DECREASED_SKILL_MODIFIER:
+                    if (GetExistsHigherValuedProperty(pProp->m_type, pProp->m_subType, pProp->m_costTableValue) == 0)
+                    {
+                        if (nCount > 0)
+                            sOut = sOut + ", ";
+                        GetPropertyStrings(pProp->m_type, pProp->m_subType, pProp->m_costTableValue, PROPERTY_PARAM_NONE, s1, s2, s3, s4, 0);
 #if KOTOR1  // K1 re-renders the value as "-N"
-                static_cast<void>(sscanf(s3.CStr(), "%s -%d", szName, &nAmount));
-                sLine.Format(const_cast<char*>("-%d"), nAmount);
-                sOut = sOut + s2 + " " + sLine;
+                        static_cast<void>(sscanf(s3.CStr(), "%s -%d", szName, &nAmount));
+                        sLine.Format(const_cast<char*>("-%d"), nAmount);
+                        sOut = sOut + s2 + " " + sLine;
 #else
-                sOut = sOut + s2 + " " + s3;
+                        sOut = sOut + s2 + " " + s3;
 #endif
-                nLatch++;
+                        nCount++;
+                    }
+                    break;
+                }
             }
         }
         sOut = sOut + "\n\n";
     }
+
 #if !KOTOR1  // K1 renders 0x37 / 0x38 one property at a time in the switch below
     if (GetPropertyByTypeExists(ITEM_PROPERTY_BLASTER_BOLT_DEFLECT_INCREASE, 0) || GetPropertyByTypeExists(ITEM_PROPERTY_BLASTER_BOLT_DEFLECT_DECREASE, 0))
     {
-        int bFirst = 0;
-        int nSum = 0;
+        int bHeadingAdded = 0;
+        int nDeflection = 0;
         for (i = 0; i < m_nPassiveProperties; i++)
         {
             CSWItemProperty* pProp = &m_pPassiveProperties[i];
-            if (pProp->m_nUpgradeType != CSWItemProperty::UPGRADE_TYPE_NONE && (m_nUpgrades & (1 << pProp->m_nUpgradeType)) == 0)
-                continue;
-            if (static_cast<unsigned short>(pProp->m_type - ITEM_PROPERTY_BLASTER_BOLT_DEFLECT_INCREASE) > 1)
-                continue;
-            GetPropertyStrings(pProp->m_type, pProp->m_subType, pProp->m_costTableValue, PROPERTY_PARAM_NONE, s1,
-                               s2, s3, s4, 0);
-            if (bFirst == 0)
+            if ((pProp->m_nUpgradeType == CSWItemProperty::UPGRADE_TYPE_NONE || ((1 << pProp->m_nUpgradeType) & m_nUpgrades) != 0) &&
+                (pProp->m_type == ITEM_PROPERTY_BLASTER_BOLT_DEFLECT_INCREASE || pProp->m_type == ITEM_PROPERTY_BLASTER_BOLT_DEFLECT_DECREASE))
             {
-                CExoString sKey;
-                CExoString sKeep;
-                int nPos = s1.Find(':', 0);
-                if (nPos != -1)
+                GetPropertyStrings(pProp->m_type, pProp->m_subType, pProp->m_costTableValue, PROPERTY_PARAM_NONE, s1, s2, s3, s4, 0);
+                if (!bHeadingAdded)
                 {
-                    sKey = s1.Left(nPos);
-                    s1 = CExoString(sKey) + ": ";
-                    sOut = sOut + s1 + " ";
+                    bHeadingAdded = 1;
+                    CExoString sLeft;
+                    CExoString sRight;
+                    int nColon = s1.Find(':', 0);
+                    if (nColon != -1)
+                    {
+                        sLeft = s1.Left(nColon);
+                        s1 = CExoString(sLeft) + ": ";
+                        sOut = sOut + s1 + " ";
+                    }
                 }
-                bFirst = 1;
-            }
-            switch (pProp->m_type)
-            {
-            case ITEM_PROPERTY_BLASTER_BOLT_DEFLECT_INCREASE: nSum += pProp->m_costTableValue; break;
-            case ITEM_PROPERTY_BLASTER_BOLT_DEFLECT_DECREASE: nSum -= pProp->m_costTableValue; break;
+                if (pProp->m_type == ITEM_PROPERTY_BLASTER_BOLT_DEFLECT_INCREASE)
+                    nDeflection += pProp->m_costTableValue;
+                else
+                    nDeflection -= pProp->m_costTableValue;
             }
         }
-        if (nSum > 0)
+        if (nDeflection > 0)
             sOut = sOut + "+";
-        sOut = sOut + CExoString(nSum) + "\n\n";
+        sOut = sOut + CExoString(nDeflection) + "\n\n";
     }
 #endif
     for (i = 0; i < m_nPassiveProperties; i++)
@@ -3008,20 +2976,26 @@ void CSWSItem::AddMiscellaneousProperties(CExoString& sOut)
                 sOut = sOut + s2 + ": " + s3 + "\n\n";
             }
             break;
-        case ITEM_PROPERTY_DAMAGE_VULNERABILITY:
+        case ITEM_PROPERTY_REGENERATION:
+        case ITEM_PROPERTY_REGENERATION_FORCE_POINTS:
             if (GetExistsHigherValuedProperty(pProp->m_type, pProp->m_subType,
                                              pProp->m_costTableValue) == 0)
             {
-                GetPropertyStrings(pProp->m_type, pProp->m_subType, PROPERTY_VALUE_NONE, PROPERTY_PARAM_NONE, s1, s2, s3, s4,
-                                   0);
-                GetPropertyChanceDurationDC(pProp->m_costTableValue, pProp->m_nParam1Value, nChance,
-                                            nDuration, nValue);
-                nDuration *= 3;
-                sLine.Format(const_cast<char*>("%d%% %s, %d%s "), nChance,
-                             g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_CHANCE).CStr(), nDuration,
-                             g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_SECONDS).CStr());
-                sOut = sOut + g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_VULNERABILITY) + ": " + sLine +
-                       g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_VS) + " " + s2 + "\n\n";
+                GetPropertyStrings(pProp->m_type, pProp->m_subType, pProp->m_costTableValue, PROPERTY_PARAM_NONE,
+                                   s1, s2, s3, s4, 0);
+                sOut = sOut + s1 + ": " + s3 + "\n\n";
+            }
+            break;
+        case ITEM_PROPERTY_IMPROVED_FORCE_RESISTANCE:
+            if (GetExistsHigherValuedProperty(pProp->m_type, pProp->m_subType,
+                                             pProp->m_costTableValue) == 0)
+            {
+                GetPropertyStrings(pProp->m_type, pProp->m_subType, pProp->m_costTableValue, PROPERTY_PARAM_NONE,
+                                   s1, s2, s3, s4, 0);
+                static_cast<void>(sscanf(s3.CStr(), "%s %d", szName, &nAmount));
+                sLine.Format(const_cast<char*>("%d"), nAmount);
+                sOut = sOut + g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_FORCE_RESIST) + ": +" + sLine +
+                       "\n\n";
             }
             break;
         case ITEM_PROPERTY_DECREASED_ABILITY_SCORE:
@@ -3038,39 +3012,6 @@ void CSWSItem::AddMiscellaneousProperties(CExoString& sOut)
                 sOut = sOut + s2 + ": " + s3 + "\n\n";
 #endif
             }
-            break;
-        case ITEM_PROPERTY_IMPROVED_FORCE_RESISTANCE:
-            if (GetExistsHigherValuedProperty(pProp->m_type, pProp->m_subType,
-                                             pProp->m_costTableValue) == 0)
-            {
-                GetPropertyStrings(pProp->m_type, pProp->m_subType, pProp->m_costTableValue, PROPERTY_PARAM_NONE,
-                                   s1, s2, s3, s4, 0);
-                static_cast<void>(sscanf(s3.CStr(), "%s %d", szName, &nAmount));
-                sLine.Format(const_cast<char*>("%d"), nAmount);
-                sOut = sOut + g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_FORCE_RESIST) + ": +" + sLine +
-                       "\n\n";
-            }
-            break;
-        case ITEM_PROPERTY_LIGHT:
-        case ITEM_PROPERTY_TRUE_SEEING:
-        case ITEM_PROPERTY_FREEDOM_OF_MOVEMENT:
-            GetPropertyStrings(pProp->m_type, PROPERTY_SUBTYPE_NONE, PROPERTY_VALUE_NONE, PROPERTY_PARAM_NONE, s1, s2, s3, s4, 0);
-            sOut = sOut + s1 + "\n\n";
-            break;
-        case ITEM_PROPERTY_REGENERATION:
-        case ITEM_PROPERTY_REGENERATION_FORCE_POINTS:
-            if (GetExistsHigherValuedProperty(pProp->m_type, pProp->m_subType,
-                                             pProp->m_costTableValue) == 0)
-            {
-                GetPropertyStrings(pProp->m_type, pProp->m_subType, pProp->m_costTableValue, PROPERTY_PARAM_NONE,
-                                   s1, s2, s3, s4, 0);
-                sOut = sOut + s1 + ": " + s3 + "\n\n";
-            }
-            break;
-        case ITEM_PROPERTY_USE_LIMITATION_ALIGNMENT_GROUP:
-        case ITEM_PROPERTY_USE_LIMITATION_CLASS:
-            GetPropertyStrings(pProp->m_type, pProp->m_subType, PROPERTY_VALUE_NONE, PROPERTY_PARAM_NONE, s1, s2, s3, s4, 0);
-            sOut = sOut + g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_RESTRICTED_TO) + ": " + s2 + "\n\n";
             break;
 #if KOTOR1
         case ITEM_PROPERTY_BLASTER_BOLT_DEFLECT_INCREASE:
@@ -3111,6 +3052,33 @@ void CSWSItem::AddMiscellaneousProperties(CExoString& sOut)
             }
             break;
 #endif
+        case ITEM_PROPERTY_LIGHT:
+        case ITEM_PROPERTY_TRUE_SEEING:
+        case ITEM_PROPERTY_FREEDOM_OF_MOVEMENT:
+            GetPropertyStrings(pProp->m_type, PROPERTY_SUBTYPE_NONE, PROPERTY_VALUE_NONE, PROPERTY_PARAM_NONE, s1, s2, s3, s4, 0);
+            sOut = sOut + s1 + "\n\n";
+            break;
+        case ITEM_PROPERTY_DAMAGE_VULNERABILITY:
+            if (GetExistsHigherValuedProperty(pProp->m_type, pProp->m_subType,
+                                             pProp->m_costTableValue) == 0)
+            {
+                GetPropertyStrings(pProp->m_type, pProp->m_subType, PROPERTY_VALUE_NONE, PROPERTY_PARAM_NONE, s1, s2, s3, s4,
+                                   0);
+                GetPropertyChanceDurationDC(pProp->m_costTableValue, pProp->m_nParam1Value, nChance,
+                                            nDuration, nValue);
+                nDuration *= 3;
+                sLine.Format(const_cast<char*>("%d%% %s, %d%s "), nChance,
+                             g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_CHANCE).CStr(), nDuration,
+                             g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_SECONDS).CStr());
+                sOut = sOut + g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_VULNERABILITY) + ": " + sLine +
+                       g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_VS) + " " + s2 + "\n\n";
+            }
+            break;
+        case ITEM_PROPERTY_USE_LIMITATION_ALIGNMENT_GROUP:
+        case ITEM_PROPERTY_USE_LIMITATION_CLASS:
+            GetPropertyStrings(pProp->m_type, pProp->m_subType, PROPERTY_VALUE_NONE, PROPERTY_PARAM_NONE, s1, s2, s3, s4, 0);
+            sOut = sOut + g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_RESTRICTED_TO) + ": " + s2 + "\n\n";
+            break;
         }
     }
 }

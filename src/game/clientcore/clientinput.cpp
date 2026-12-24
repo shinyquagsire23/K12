@@ -238,6 +238,18 @@ template <class T> static inline const T& max(const T& a, const T& b) { return a
 
 // Runs the per-frame input dispatch: input-capture playback, per-event GUI dispatch, the mouse-over
 // hit check, and the player and driving camera control.
+#if KOTOR1 || defined(K2_UI_TOUCH)
+// One axis of the touch stick at the turret's scale.
+static inline __attribute__((always_inline)) float GetTurretIosControl(bool bVertical)
+{
+#if KOTOR1
+    return GetIosControl(bVertical, s_iosCtrlAxisScale, s_iosType2Scaler);
+#else
+    return GetIosControl(bVertical, s_iosCtrlAxisScale, s_iosType2Scaler, false);
+#endif
+}
+#endif
+
 void CClientExoAppInternal::ProcessInput(float fDelta)
 {
 #if !KOTOR1  // K1 has no free-look latch or input lock-out timer
@@ -552,13 +564,14 @@ void CClientExoAppInternal::ProcessInput(float fDelta)
                     vToPlayer.z = 0.0f;
                     vToObject.z = 0.0f;
                     vDelta.z = 0.0f;
+                    float fDeltaSquared = dot(vDelta, vDelta);
 #if KOTOR1  // K1 asks and ignores the answer: 30 m for everything
                     pHitObject->IsHostile();
                     float fRange = 30.0f;
 #else
                     float fRange = pHitObject->IsHostile() ? 30.0f : 10.0f;
 #endif
-                    int bTooFar = dot(vDelta, vDelta) > fRange * fRange;
+                    int bTooFar = fDeltaSquared > fRange * fRange;
                     // Out of range or under a GUI control, the HUD target is cleared but the leash
                     // still gets the mouse-over.
                     if (dot(vToPlayer, vToObject) >= 0.0f && !bTooFar) {
@@ -605,13 +618,14 @@ void CClientExoAppInternal::ProcessInput(float fDelta)
                                 vToPlayer.z = 0.0f;
                                 vToObject.z = 0.0f;
                                 vDelta.z = 0.0f;
+                                float fDeltaSquared = dot(vDelta, vDelta);
 #if KOTOR1
                                 pObject->AsSWCObject()->IsHostile();
                                 float fRange = 30.0f;
 #else
                                 float fRange = pObject->AsSWCObject()->IsHostile() ? 30.0f : 10.0f;
 #endif
-                                int bTooFar = dot(vDelta, vDelta) > fRange * fRange;
+                                int bTooFar = fDeltaSquared > fRange * fRange;
                                 int bInFront = dot(vToPlayer, vToObject) >= 0.0f;
                                 if (fDistance <= pObject->AsSWCObject()->GetStickyMouseThreshhold() &&
                                     fDistance < fNearest && bInFront && !bTooFar) {
@@ -855,9 +869,9 @@ void CClientExoAppInternal::ProcessInput(float fDelta)
                     fUpDown = 0.0f;
                     fLeftRight = 0.0f;
                 }
+#if KOTOR1
                 if (fUpDown == 0.0f && fLeftRight == 0.0f)
                     m_fDriveInterruptDelay = -1.0f;
-#if KOTOR1
                 // K1: a zero or stale timer restarts at 0.3 s; when it runs out the move goes
                 // through, and a slow walk re-arms it for 0.1 s.
 #ifdef K2_FIX_ENGINE_BUGS
@@ -904,36 +918,37 @@ void CClientExoAppInternal::ProcessInput(float fDelta)
                     }
                 }
 #else
-                else {
+                if (fUpDown != 0.0f || fLeftRight != 0.0f) {
                     if (m_fDriveInterruptDelay < 0.0f)
                         m_fDriveInterruptDelay = 0.3f;
-                    if (m_fDriveInterruptDelay >= 0.0f) {
-                        m_fDriveInterruptDelay -= fDelta;
-                        pServer = pCharacter->GetServerCreature();
-                        bCommandable = 1;
-                        if (pServer != 0)
-                            bCommandable = pServer->m_bCommandable;
-                        if (m_fDriveInterruptDelay <= 0.0f) {
-                            m_fDriveInterruptDelay = 0.0f;
-                            if (bCommandable) {
-                                if (m_pPlayerControl->GetCurSpeed() > 0.25f) {
-                                    m_fDriveInterruptDelay = -1.0f;
-                                    pCharacter->ClearAllActions();
-                                    pCharacter->AbortFireForgetAnimation(0);
-                                    pCharacter->SetLockOrientationToObject(OBJECT_INVALID, 0);
-                                    pCharacter->SetEngagedState(0);
-                                    pCamera = static_cast<CSWCameraOnAStick*>(
-                                        g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->GetBehavior(BEHAVIOR_CAMERA_ON_A_STICK));
-                                    if (pCamera != 0)
-                                        pCamera->ClearCombatCamera();
-                                    pCharacter->SetWayPoints(0, 0);
-                                }
-                            } else
+                } else
+                    m_fDriveInterruptDelay = -1.0f;
+                if (m_fDriveInterruptDelay >= 0.0f) {
+                    m_fDriveInterruptDelay -= fDelta;
+                    pServer = pCharacter->GetServerCreature();
+                    bCommandable = 1;
+                    if (pServer != 0)
+                        bCommandable = pServer->m_bCommandable;
+                    if (m_fDriveInterruptDelay <= 0.0f) {
+                        m_fDriveInterruptDelay = 0.0f;
+                        if (bCommandable) {
+                            if (m_pPlayerControl->GetCurSpeed() > 0.25f) {
                                 m_fDriveInterruptDelay = -1.0f;
-                        } else {
-                            fUpDown = 0.0f;
-                            fLeftRight = 0.0f;
-                        }
+                                pCharacter->ClearAllActions();
+                                pCharacter->AbortFireForgetAnimation(0);
+                                pCharacter->SetLockOrientationToObject(OBJECT_INVALID, 0);
+                                pCharacter->SetEngagedState(0);
+                                pCamera = static_cast<CSWCameraOnAStick*>(
+                                    g_pAppManager->m_pClientExoApp->GetModule()->m_pCamera->GetBehavior(BEHAVIOR_CAMERA_ON_A_STICK));
+                                if (pCamera != 0)
+                                    pCamera->ClearCombatCamera();
+                                pCharacter->SetWayPoints(0, 0);
+                            }
+                        } else
+                            m_fDriveInterruptDelay = -1.0f;
+                    } else {
+                        fUpDown = 0.0f;
+                        fLeftRight = 0.0f;
                     }
                 }
 #endif
@@ -1043,9 +1058,9 @@ void CClientExoAppInternal::ProcessInput(float fDelta)
             g_pExoInput->PollInput(INPUTEVENT_MINIGAME_MOUSE_X, INPUTCLASS_MINIGAME);
             g_pExoInput->PollInput(INPUTEVENT_MINIGAME_MOUSE_Y, INPUTCLASS_MINIGAME);
             {
-                float fIosX = GetIosControl(false, s_iosCtrlAxisScale, s_iosType2Scaler);
+                float fIosX = GetTurretIosControl(false);
                 fX = fIosX;
-                float fIosY = GetIosControl(true, s_iosCtrlAxisScale, s_iosType2Scaler);
+                float fIosY = GetTurretIosControl(true);
                 fY = fIosY;
                 if (g_pAppManager->m_pClientExoApp->GetClientOptions() != 0 &&
                     g_pAppManager->m_pClientExoApp->GetClientOptions()->m_bGameplay3)
@@ -1102,9 +1117,9 @@ void CClientExoAppInternal::ProcessInput(float fDelta)
             {
 #ifdef K2_UI_TOUCH
                 // The virtual stick replaces the mouse pair on the touch port.
-                float fIosX = GetIosControl(false, s_iosCtrlAxisScale, s_iosType2Scaler, false);
+                float fIosX = GetTurretIosControl(false);
                 fX = fIosX;
-                float fIosY = GetIosControl(true, s_iosCtrlAxisScale, s_iosType2Scaler, false);
+                float fIosY = GetTurretIosControl(true);
                 fY = fIosY;
 #endif
                 if (g_pAppManager->m_pClientExoApp->GetClientOptions() != 0 &&
@@ -1125,8 +1140,8 @@ void CClientExoAppInternal::ProcessInput(float fDelta)
                 fX = std::min(1.0f, std::max(-1.0f, g_pExoInput->PollInput(INPUTEVENT_AXIS_ARROW_LEFT_RIGHT, INPUTCLASS_MINIGAME) +
                  g_pExoInput->PollInput(INPUTEVENT_AXIS_MG_LEFT_RIGHT, INPUTCLASS_MINIGAME)));
             {
-                float fWidth = static_cast<float>(m_pSWGuiManager->m_nScreenWidth);
-                static float s_minigameScale = fWidth * 0.0009765625f * 120.0f;
+                float fWidthRatio = static_cast<float>(m_pSWGuiManager->m_nScreenWidth) / 1024.0f;
+                static float s_minigameScale = fWidthRatio * 120.0f;
                 fX = GetIosControl(false, s_minigameScale, s_iosType1Scaler, false) + fX;
                 Vector vAxis(fX, 0.0f, 0.0f);
                 pMiniGame->UpdateAxis(vAxis, fDelta);
@@ -2140,8 +2155,7 @@ void CClientExoAppInternal::UpdateDriveMode()
                 m_pSWCMessage->SendPlayerToServerInput_WalkToWayPoint(
                     pPlayer->m_pArea->m_objectId, vTarget.x, vTarget.y, vTarget.z,
                     nTag, 0, 0, 0, OBJECT_INVALID);
-                pPlayer->m_appliedCommandTag = nTag;
-                goto exit_restore;
+                goto apply_tag;
             }
         } else if (m_keyboardModalFlags[2] != 0) {
             CSWCCreature* pTarget =
@@ -2159,8 +2173,7 @@ void CClientExoAppInternal::UpdateDriveMode()
                     m_pSWCMessage->SendPlayerToServerInput_WalkToWayPoint(
                         pPlayer->m_pArea->m_objectId, vTarget.x, vTarget.y, vTarget.z,
                         nTag, 0, 0, 0, OBJECT_INVALID);
-                    pPlayer->m_appliedCommandTag = nTag;
-                    goto exit_restore;
+                    goto apply_tag;
                 }
             }
         } else if (m_keyboardModalFlags[5] != m_keyboardModalFlags[6]) {
@@ -2176,8 +2189,7 @@ void CClientExoAppInternal::UpdateDriveMode()
             m_pSWCMessage->SendPlayerToServerInput_WalkToWayPoint(
                 pPlayer->m_pArea->m_objectId, vTarget.x, vTarget.y, vTarget.z,
                 nTag, 0, 0, 0, OBJECT_INVALID);
-            pPlayer->m_appliedCommandTag = nTag;
-            goto exit_restore;
+            goto apply_tag;
         }
     }
 
@@ -2200,6 +2212,7 @@ void CClientExoAppInternal::UpdateDriveMode()
         pPlayer->SetDesiredStationaryOrientation(vFacing);
     }
     DrivePlayer(static_cast<unsigned char>(nMoveBits));
+apply_tag:
     pPlayer->m_appliedCommandTag = nTag;
     goto exit_restore;
 
@@ -2245,11 +2258,11 @@ bool CClientExoAppInternal::DrivePlayer(unsigned char nMoveBits)
 
     if ((nMoveBits & DRIVE_STRAFE_LEFT) != 0) {
         nAnimation = SERVER_ANIMATION_STRAFE_LEFT;
-        vMove += Vector(-pPlayer->m_orientation.y, pPlayer->m_orientation.x, 0.0f);
+        vMove += Vector(-pPlayer->GetOrientation().y, pPlayer->GetOrientation().x, 0.0f);
         fSpeed = 0.8f;
     } else if ((nMoveBits & DRIVE_STRAFE_RIGHT) != 0) {
         nAnimation = SERVER_ANIMATION_STRAFE_RIGHT;
-        vMove += Vector(pPlayer->m_orientation.y, -pPlayer->m_orientation.x, 0.0f);
+        vMove += Vector(pPlayer->GetOrientation().y, -pPlayer->GetOrientation().x, 0.0f);
         fSpeed = 0.8f;
     } else {
         nAnimation = SERVER_ANIMATION_WALK;
@@ -2257,7 +2270,7 @@ bool CClientExoAppInternal::DrivePlayer(unsigned char nMoveBits)
     }
 
     if ((nMoveBits & DRIVE_RUN) == DRIVE_RUN) {
-        vMove += pPlayer->m_orientation;
+        vMove += pPlayer->GetOrientation();
         if ((nMoveBits & DRIVE_STRAFE_LEFT) != 0)
             nAnimation = SERVER_ANIMATION_RUN_STRAFE_LEFT;
         else if ((nMoveBits & DRIVE_STRAFE_RIGHT) != 0)
@@ -2267,7 +2280,7 @@ bool CClientExoAppInternal::DrivePlayer(unsigned char nMoveBits)
         fSpeed = (pPlayer->m_fRunRate * 400.0f) / 1000000.0f;
         bWalkToPoint = 1;
     } else if ((nMoveBits & DRIVE_WALK) != 0) {
-        vMove += pPlayer->m_orientation;
+        vMove += pPlayer->GetOrientation();
         if ((nMoveBits & DRIVE_STRAFE_LEFT) != 0)
             nAnimation = SERVER_ANIMATION_WALK_STRAFE_LEFT;
         else if ((nMoveBits & DRIVE_STRAFE_RIGHT) != 0)
@@ -2279,7 +2292,7 @@ bool CClientExoAppInternal::DrivePlayer(unsigned char nMoveBits)
     } else {
         bWalkToPoint = 0;
         if ((nMoveBits & DRIVE_BACK) != 0) {
-            vMove -= pPlayer->m_orientation;
+            vMove -= pPlayer->GetOrientation();
             nAnimation = SERVER_ANIMATION_WALK_BACKWARD;
             fSpeed = (pPlayer->m_fWalkRate * 400.0f) / 1000000.0f;
         }
@@ -2288,12 +2301,12 @@ bool CClientExoAppInternal::DrivePlayer(unsigned char nMoveBits)
     if ((nMoveBits & DRIVE_TURN_LEFT) != 0) {
         Quaternion q = YawPitchRoll(30.0f, 0.0f, 0.0f);
         vMove = RotateByQuaternion(vMove, q);
-        Vector vOriented = RotateByQuaternion(pPlayer->m_orientation, q);
+        Vector vOriented = RotateByQuaternion(pPlayer->GetOrientation(), q);
         pPlayer->SetDesiredWalkOrientation(vOriented);
     } else if ((nMoveBits & DRIVE_TURN_RIGHT) != 0) {
         Quaternion q = YawPitchRoll(-30.0f, 0.0f, 0.0f);
         vMove = RotateByQuaternion(vMove, q);
-        Vector vOriented = RotateByQuaternion(pPlayer->m_orientation, q);
+        Vector vOriented = RotateByQuaternion(pPlayer->GetOrientation(), q);
         pPlayer->SetDesiredWalkOrientation(vOriented);
     }
 
@@ -2523,10 +2536,23 @@ static void CameraPosMessage(char* buf, int, const char* fmt, ...) {
 }
 #endif
 
+#if KOTOR1
+// The X of the last press: past the threshold the press is a drag, not a click.
+static inline int GetMouseDownX()
+{
+    return s_nLButtonDownX;
+}
+
+static inline void SetMouseDownX(int nX)
+{
+    s_nLButtonDownX = nX;
+}
+#endif
+
 int CClientExoAppInternal::PerformXMouseMoveAction(int nX)
 {
 #if KOTOR1
-    if (abs(s_nLButtonDownX - m_restoreMouseX) > g_nMouseDragThreshold)
+    if (abs(GetMouseDownX() - m_restoreMouseX) > g_nMouseDragThreshold)
         s_bMouseDragged = true;
 #endif
     if (m_restoreMouseX == nX)
@@ -2545,7 +2571,7 @@ int CClientExoAppInternal::PerformYMouseMoveAction(int nY)
 {
 #if KOTOR1
     // K1 tests the X distance here too.
-    if (abs(s_nLButtonDownX - m_restoreMouseX) > g_nMouseDragThreshold)
+    if (abs(GetMouseDownX() - m_restoreMouseX) > g_nMouseDragThreshold)
         s_bMouseDragged = true;
 #endif
     int nHeight = g_nScreenHeight;
@@ -2565,7 +2591,7 @@ int CClientExoAppInternal::PerformYMouseMoveAction(int nY)
 void CClientExoAppInternal::PerformLButtonDownAction(int a)
 {
 #if KOTOR1
-    s_nLButtonDownX = m_restoreMouseX;
+    SetMouseDownX(m_restoreMouseX);
     s_bMouseDragged = false;
 #endif
     g_bMouseCameraRotateToggleIos = (m_pSWGuiManager->m_modalPanels.m_count == 0);
@@ -2984,6 +3010,19 @@ void CClientExoAppInternal::ResetDrivingTimers(float speed)
     m_drivingTimerReset = snapshot - static_cast<long long>(500000 - nScaled);
 }
 
+// False only while the current combat target is a creature within 1.5 m of the destination.
+static inline int IsOutOfCombatRange(CSWCCreature* pPlayer, Vector& vTarget)
+{
+    CGameObject* pObj;
+    CGameObjectArray* pArr = g_pAppManager->m_pClientExoApp->GetGameObjectArray();
+    if (pArr->GetGameObject(pPlayer->m_oidCombatTarget, &pObj) == CGameObjectArray::SUCCESS && pObj->AsSWCCreature())
+    {
+        Vector vDiff = vTarget - pPlayer->m_position;
+        return !(vDiff.x * vDiff.x + vDiff.y * vDiff.y + vDiff.z * vDiff.z < 2.25f);
+    }
+    return 1;
+}
+
 // Walks the player to a point after a line-of-sight test.
 bool CClientExoAppInternal::WalkPlayerToPoint(float x, float y, float z, int a, unsigned long long id, int b)
 {
@@ -3038,13 +3077,13 @@ lblWalk:
     }
 
     float fHitFraction;
-    CGameObject* pObj;
     if (m_moveTypeMode != 1)
     {
         CSWCCreatureAppearance* pAppearance = pPlayer->m_pCreatureAppearance;
-        Vector from(x - pAppearance->m_fPersonalSpace, y - pAppearance->m_fPersonalSpace, z);
+        float fSpace = pAppearance->m_fPersonalSpace;
+        fHitFraction = fSpace;
+        Vector from(x - fSpace, y - fSpace, z);
         Vector to = Vector(x, y, z) + Vector(0.01f, 0.01f, 0.0f);
-        fHitFraction = pAppearance->m_fPersonalSpace;
         // The test uses the raw int; the bool is only what gets returned.
         int nLineOfSight = pPlayer->m_pArea->TestDirectLine(
             pPlayer->m_objectId, from, to, fHitFraction, pAppearance->GetHeight(), 1, NULL);
@@ -3058,24 +3097,16 @@ lblWalk:
     unsigned char uTag = ++pPlayer->m_commandTag;
     int nRingDist = 1;
     if (pPlayer->m_nAIStateAction == 2)
-    {
-        CGameObjectArray* pArr = g_pAppManager->m_pClientExoApp->GetGameObjectArray();
-        if (pArr->GetGameObject(pPlayer->m_oidCombatTarget, &pObj) == CGameObjectArray::SUCCESS
-            && pObj->AsSWCCreature())
-        {
-            Vector vDiff = vTarget - pPlayer->m_position;
-            nRingDist = !(vDiff.x * vDiff.x + vDiff.y * vDiff.y + vDiff.z * vDiff.z < 2.25f);
-        }
-    }
+        nRingDist = IsOutOfCombatRange(pPlayer, vTarget);
 
-    int nWalkBusy;
     unsigned short nFlags404 = pPlayer->m_nAIStateFlags;
-    if (g_pAppManager->m_pClientExoApp->GetCaptureEventPlayBack() == 1
-        || g_pAppManager->m_pClientExoApp->GetCaptureEvents() == 1)
-        nWalkBusy = 0;
-    else
-        nWalkBusy = nRingDist & (nFlags404 >> 1);
-
+#if KOTOR1
+    int bLocal = (nFlags404 & 2) ? nRingDist : 0;
+#else
+    int bLocal = nRingDist & (nFlags404 >> 1);
+#endif
+    if (g_pAppManager->m_pClientExoApp->GetCaptureEventPlayBack() == 1 || g_pAppManager->m_pClientExoApp->GetCaptureEvents() == 1)
+        bLocal = 0;
 #if KOTOR1
     if ((pPlayer->m_nActivityFlags & 1) == 0)  // K1: no stealth-run exemption
 #else
@@ -3083,9 +3114,9 @@ lblWalk:
 #endif
         a = 1;
 
-    if (nWalkBusy != 0)
+    int nWalkBusy = 0;
+    if (bLocal)
         nWalkBusy = (pPlayer->ClientSideWalkCommand(vTarget, static_cast<unsigned char>(a), static_cast<unsigned char>(m_moveTypeMode)) == 1);
-
     if ((m_pClientOptions->m_nCameraMode == 2 || m_pClientOptions->m_nCameraMode == 0))
     {
         if (GetModule())
@@ -3102,7 +3133,8 @@ lblWalk:
     m_pSWCMessage->SendPlayerToServerInput_WalkToWayPoint(uObjId, vTarget.x, vTarget.y, vTarget.z,
                                                           uTag, a, nWalkBusy, static_cast<unsigned char>(m_moveTypeMode), id);
     m_nLastMoveTimer = static_cast<int>(g_pExoBase->m_pTimers->GetLowResolutionTimer());
-    if (nWalkBusy == 0 && m_nLastMoveBusy == 1)
+    int nLastBusy = m_nLastMoveBusy;
+    if (nWalkBusy == 0 && nLastBusy == 1)
     {
         Vector vDelta2 = m_vLastMovePoint - vTarget;
         if (vDelta2.x * vDelta2.x + vDelta2.y * vDelta2.y < 25.0f)
@@ -3115,8 +3147,8 @@ lblWalk:
             nWalkBusy = (pPlayer->AnimationStationary(nAnim) == 0);
         }
     }
-    m_vLastMovePoint = vTarget;
     m_nLastMoveBusy = nWalkBusy;
+    m_vLastMovePoint = Vector(vTarget.x, vTarget.y, vTarget.z);
     pPlayer->m_appliedCommandTag = uTag;
     return true;
 }

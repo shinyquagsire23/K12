@@ -611,6 +611,8 @@ int CAvoidCreature::PlotPathAroundCreature(CSWSCreature* pSelf, CSWSCreature* pB
     int bBlocked1;
     int bBlocked2;
 
+    Vector vToEntry = m_transitEntry.m_vPoint - pSelf->m_position;  // sic: computed and never used
+    K2_UNUSED(vToEntry);
     pTrial1 = FindPath(nPoints1);
     bBlocked1 = IsPathClear(pSelf->m_objectId, pTrial1, nPoints1, oidAvoid1) == 0;
     m_nSide = (m_nSide == 0);

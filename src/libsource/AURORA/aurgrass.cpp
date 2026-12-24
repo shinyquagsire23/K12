@@ -739,9 +739,30 @@ void CAurTriangleBin::RenderGrassPolys(int nMaterial, const Vector& vCamera, Win
 
 #include "port/crtapi.h"
 
-// One float of the attribute record. K1 stores it through the alignment-tested pointer.
 #if KOTOR1
-#define PUT_GRASS_ATTRIBUTE(value) pVertices.SetAtPlain(static_cast<int>(++nAttribute), value)
+// One float of the attribute record as an assignable value: the stepped pointer with the buffer's
+// alignment flag. K1 stores the record through the alignment-tested pointer.
+struct GrassAttribute {
+    float* m_p;
+    bool   m_bAligned;
+
+    GrassAttribute(float* p, bool bAligned) : m_p(p), m_bAligned(bAligned) {}
+    GrassAttribute& operator=(const float& f)
+    {
+        if (m_bAligned)
+            *m_p = f;
+        else
+            K1BionicMemcpy(reinterpret_cast<char*>(m_p), &f, sizeof(float));
+        return *this;
+    }
+};
+
+static inline GrassAttribute AttributeAt(const CAlignedPtr<float>& arr, int n)
+{
+    return GrassAttribute(reinterpret_cast<float*>(reinterpret_cast<char*>(arr.m_p) + n * sizeof(float)),  // raw-offset: element n
+                          arr.m_bAligned);
+}
+#define PUT_GRASS_ATTRIBUTE(value) AttributeAt(pVertices, ++nAttribute) = (value)
 #else
 #define PUT_GRASS_ATTRIBUTE(value) pVertices[++nAttribute] = (value)
 #endif
@@ -752,26 +773,23 @@ void CAurTriangleBin::RenderGrassPolys(int nMaterial, const Vector& vCamera, Win
 void CAurTriangleBin::CreateArrays()
 {
     int nVertices = m_nTotalTriangles * 4;
-    m_pGrassVerts = new char[nVertices * m_nVertexStride];
+    char* pVerts = new char[nVertices * m_nVertexStride];
+    m_pGrassVerts = pVerts;
     unsigned long nIndexOffset = 3 * sizeof(float) * nVertices;
     m_nVertexBytes = static_cast<int>(nIndexOffset);
 #if KOTOR1
-    CAlignedPtr<float> pVertices(reinterpret_cast<float*>(m_pGrassVerts));
+    CAlignedPtr<float> pVertices(reinterpret_cast<float*>(pVerts));
 #else
-    float* pVertices = reinterpret_cast<float*>(m_pGrassVerts);
+    float* pVertices = reinterpret_cast<float*>(pVerts);
 #endif
-    m_pGrassCursor = m_pGrassVerts;
+    m_pGrassCursor = pVerts;
 
     if (m_nFlags & kGrassLightmapped)
         SortTriangles();
 
     int nTriangles = m_elements.m_count;
     m_nFlags |= kGrassArrays;
-#if KOTOR1
-    unsigned int nAttribute = nIndexOffset / sizeof(float) - 1;
-#else
     int nAttribute = nIndexOffset / sizeof(float) - 1;
-#endif
     int nVertex = -1;
 
     for (int i = 0; i < nTriangles; ++i) {
@@ -810,15 +828,16 @@ void CAurTriangleBin::CreateArrays()
         unsigned char nC3 = 127;
 
         for (j = 0; j < nCount; ++j) {
-            float fR0 = static_cast<float>(rand_wincompatible() % 10000) / 10000.0f;
-            float fR1 = static_cast<float>(rand_wincompatible() % 10000) / 10000.0f;
-            float fR2 = static_cast<float>(rand_wincompatible() % 10000) / 10000.0f;
-            float fSum = fR0 + fR1 + fR2;
+            Vector vWeight;
+            vWeight.x = static_cast<float>(rand_wincompatible() % 10000) / 10000.0f;
+            vWeight.y = static_cast<float>(rand_wincompatible() % 10000) / 10000.0f;
+            vWeight.z = static_cast<float>(rand_wincompatible() % 10000) / 10000.0f;
+            float fSum = vWeight.x + vWeight.y + vWeight.z;
             if (fSum != 0.0f) {
                 fSum = 1.0f / fSum;
-                fR0 *= fSum;
-                fR1 *= fSum;
-                fR2 *= fSum;
+                vWeight.x *= fSum;
+                vWeight.y *= fSum;
+                vWeight.z *= fSum;
             }
 
             if (m_nFlags & kGrassLightmapped) {
@@ -842,24 +861,24 @@ void CAurTriangleBin::CreateArrays()
                 Vector vUV2;
                 vUV2.x = pU2[0];
                 vUV2.y = pU2[1];
-                vLight = vLight * fR0 + vUV1 * fR1 + vUV2 * fR2;
+                vLight = vLight * vWeight.x + vUV1 * vWeight.y + vUV2 * vWeight.z;
                 nVertexPool = pTriMesh->m_pTree->AsModel()->m_nPool;
                 GLRender::UnlockPool(nVertexPool);
             } else if (m_nFlags & kGrassVertexColors) {
                 int nColorPool = pPartMesh->m_nColorPool;
                 unsigned int* pPool = static_cast<unsigned int*>(GLRender::LockPool(nColorPool, 0, 0, 8));
-                float fC0 = fR0 * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[0])] & 0xff) +
-                            fR1 * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[1])] & 0xff) +
-                            fR2 * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[2])] & 0xff);
-                float fC1 = fR0 * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[0])] >> 8) & 0xff) +
-                            fR1 * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[1])] >> 8) & 0xff) +
-                            fR2 * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[2])] >> 8) & 0xff);
-                float fC2 = fR0 * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[0])] >> 16) & 0xff) +
-                            fR1 * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[1])] >> 16) & 0xff) +
-                            fR2 * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[2])] >> 16) & 0xff);
-                float fC3 = fR0 * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[0])] >> 24) +
-                            fR1 * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[1])] >> 24) +
-                            fR2 * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[2])] >> 24);
+                float fC0 = vWeight.x * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[0])] & 0xff) +
+                            vWeight.y * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[1])] & 0xff) +
+                            vWeight.z * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[2])] & 0xff);
+                float fC1 = vWeight.x * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[0])] >> 8) & 0xff) +
+                            vWeight.y * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[1])] >> 8) & 0xff) +
+                            vWeight.z * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[2])] >> 8) & 0xff);
+                float fC2 = vWeight.x * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[0])] >> 16) & 0xff) +
+                            vWeight.y * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[1])] >> 16) & 0xff) +
+                            vWeight.z * static_cast<float>((pPool[static_cast<short>(pFace->m_anVertIndices[2])] >> 16) & 0xff);
+                float fC3 = vWeight.x * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[0])] >> 24) +
+                            vWeight.y * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[1])] >> 24) +
+                            vWeight.z * static_cast<float>(pPool[static_cast<short>(pFace->m_anVertIndices[2])] >> 24);
                 fC0 = fC0 < 255.0f ? fC0 : 255.0f;
                 fC0 = fC0 > 0.0f ? fC0 : 0.0f;
                 fC1 = fC1 < 255.0f ? fC1 : 255.0f;
@@ -875,36 +894,33 @@ void CAurTriangleBin::CreateArrays()
                 GLRender::UnlockPool(pPartMesh->m_nColorPool);
             }
 
-            Vector vBase = v0 * fR0 + v1 * fR1 + v2 * fR2;
+            Vector vBase = v0 * vWeight.x + v1 * vWeight.y + v2 * vWeight.z;
             Quaternion qRotation;
             qRotation = Quaternion(Vector(0.0f, 0.0f, 1.0f),
                                    static_cast<float>(rand_wincompatible() % 10000) / 10000.0f * 2.0f * 3.1415927f);
 
             float fStyle = static_cast<float>(rand_wincompatible() % 10000) / 10000.0f;
-            int nStyle;
-            for (nStyle = 0; nStyle < 4; nStyle++) {
-                if (fStyle < g_GrassInfo[m_nMaterial].m_fProb[nStyle])
+            int nStyle = 0;
+            for (int k = 0; k < 4; k++) {
+                if (fStyle < g_GrassInfo[m_nMaterial].m_fProb[k]) {
+                    nStyle = k;
                     break;
-                fStyle -= g_GrassInfo[m_nMaterial].m_fProb[nStyle];
+                }
+                fStyle -= g_GrassInfo[m_nMaterial].m_fProb[k];
             }
-            if (nStyle == 4)
-                nStyle = 0;
             float fU = (nStyle & 1) ? 0.5f : 0.0f;
             float fV = (nStyle & 2) ? 0.5f : 0.0f;
             float fScale = (static_cast<float>(rand_wincompatible() % 10000) / 10000.0f - 0.5f) * 0.4f + 1.0f;
 
-            Vector vC0 = RotateVector(vBottomLeft, qRotation);
-            vC0.x = vBase.x + vC0.x;
-            vC0.y = vBase.y + vC0.y;
-            vC0.z = vBase.z + vC0.z;
+            Vector vR0;
+            vR0 = RotateVector(vBottomLeft, qRotation);
+            vR0.x = vBase.x + vR0.x;
+            vR0.y = vBase.y + vR0.y;
+            vR0.z = vBase.z + vR0.z;
             ++nVertex;
-#if KOTOR1
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex] = vC0;
-#else
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].x = vC0.x;
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].y = vC0.y;
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].z = vC0.z;
-#endif
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].x = vR0.x;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].y = vR0.y;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].z = vR0.z;
             PUT_GRASS_ATTRIBUTE(pFace->Normal().x);
             PUT_GRASS_ATTRIBUTE(pFace->Normal().y);
             PUT_GRASS_ATTRIBUTE(pFace->Normal().z);
@@ -918,18 +934,15 @@ void CAurTriangleBin::CreateArrays()
                 PUT_GRASS_ATTRIBUTE(static_cast<float>(nColor));
             }
 
-            Vector vC1 = RotateVector(vBottomRight, qRotation);
-            vC1.x = vBase.x + vC1.x;
-            vC1.y = vBase.y + vC1.y;
-            vC1.z = vBase.z + vC1.z;
+            Vector vR1;
+            vR1 = RotateVector(vBottomRight, qRotation);
+            vR1.x = vBase.x + vR1.x;
+            vR1.y = vBase.y + vR1.y;
+            vR1.z = vBase.z + vR1.z;
             ++nVertex;
-#if KOTOR1
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex] = vC1;
-#else
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].x = vC1.x;
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].y = vC1.y;
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].z = vC1.z;
-#endif
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].x = vR1.x;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].y = vR1.y;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].z = vR1.z;
             PUT_GRASS_ATTRIBUTE(pFace->Normal().x);
             PUT_GRASS_ATTRIBUTE(pFace->Normal().y);
             PUT_GRASS_ATTRIBUTE(pFace->Normal().z);
@@ -943,18 +956,15 @@ void CAurTriangleBin::CreateArrays()
                 PUT_GRASS_ATTRIBUTE(static_cast<float>(nColor));
             }
 
-            Vector vC2 = RotateVector(vTopRight, qRotation);
-            vC2.x = vBase.x + vC2.x * fScale;
-            vC2.y = vBase.y + vC2.y * fScale;
-            vC2.z = vBase.z + vC2.z * fScale;
+            Vector vR2;
+            vR2 = RotateVector(vTopRight, qRotation);
+            vR2.x = vBase.x + vR2.x * fScale;
+            vR2.y = vBase.y + vR2.y * fScale;
+            vR2.z = vBase.z + vR2.z * fScale;
             ++nVertex;
-#if KOTOR1
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex] = vC2;
-#else
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].x = vC2.x;
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].y = vC2.y;
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].z = vC2.z;
-#endif
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].x = vR2.x;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].y = vR2.y;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].z = vR2.z;
             PUT_GRASS_ATTRIBUTE(pFace->Normal().x);
             PUT_GRASS_ATTRIBUTE(pFace->Normal().y);
             PUT_GRASS_ATTRIBUTE(pFace->Normal().z);
@@ -968,18 +978,15 @@ void CAurTriangleBin::CreateArrays()
                 PUT_GRASS_ATTRIBUTE(static_cast<float>(nColor));
             }
 
-            Vector vC3 = RotateVector(vTopLeft, qRotation);
-            vC3.x = vBase.x + vC3.x * fScale;
-            vC3.y = vBase.y + vC3.y * fScale;
-            vC3.z = vBase.z + vC3.z * fScale;
+            Vector vR3;
+            vR3 = RotateVector(vTopLeft, qRotation);
+            vR3.x = vBase.x + vR3.x * fScale;
+            vR3.y = vBase.y + vR3.y * fScale;
+            vR3.z = vBase.z + vR3.z * fScale;
             ++nVertex;
-#if KOTOR1
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex] = vC3;
-#else
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].x = vC3.x;
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].y = vC3.y;
-            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].z = vC3.z;
-#endif
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].x = vR3.x;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].y = vR3.y;
+            reinterpret_cast<Vector*>(m_pGrassCursor)[nVertex].z = vR3.z;
             PUT_GRASS_ATTRIBUTE(pFace->Normal().x);
             PUT_GRASS_ATTRIBUTE(pFace->Normal().y);
             PUT_GRASS_ATTRIBUTE(pFace->Normal().z);
@@ -1189,14 +1196,14 @@ void CAurTriangleBin::CreateTriangleGrass(const Vector& v0, const Vector& v1, co
                                static_cast<float>(rand_wincompatible() % 10000) / 10000.0f * 2.0f * 3.1415927f);
 
         float fStyle = static_cast<float>(rand_wincompatible() % 10000) / 10000.0f;
-        int nStyle;
-        for (nStyle = 0; nStyle < 4; nStyle++) {
-            if (fStyle < g_GrassInfo[m_nMaterial].m_fProb[nStyle])
+        int nStyle = 0;
+        for (int k = 0; k < 4; k++) {
+            if (fStyle < g_GrassInfo[m_nMaterial].m_fProb[k]) {
+                nStyle = k;
                 break;
-            fStyle -= g_GrassInfo[m_nMaterial].m_fProb[nStyle];
+            }
+            fStyle -= g_GrassInfo[m_nMaterial].m_fProb[k];
         }
-        if (nStyle == 4)
-            nStyle = 0;
         float fU = (nStyle & 1) ? 0.5f : 0.0f;
         float fV = (nStyle & 2) ? 0.5f : 0.0f;
         float fScale = (static_cast<float>(rand_wincompatible() % 10000) / 10000.0f - 0.5f) * 0.4f + 1.0f;

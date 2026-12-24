@@ -1311,38 +1311,35 @@ void CGuiInGame::SetLockHeadFollowInDialog(unsigned long long objId, int lock)
 
 void CGuiInGame::ShowSoloModeQuery(int text)
 {
-    if (m_bInitialized == 0 || m_pGuiManager == 0 || m_pSoloModePanel == 0) return;
+    if (m_bInitialized && m_pGuiManager && m_pSoloModePanel) {
+        CSWParty* pParty = g_pAppManager->m_pClientExoApp->GetSWParty();
+        int bMultiPartyMember = 0;
+        if (pParty)
+            bMultiPartyMember = pParty->m_nCharacterCount > 1;
 
-    CSWParty* pParty = g_pAppManager->m_pClientExoApp->GetSWParty();
-    int bMultiPartyMember = 0;
-    if (pParty != 0 && pParty->m_nCharacterCount > 1)
-        bMultiPartyMember = 1;
+        CSWCCreature* pPlayerCreature = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
+        CSWSCreature* pServerCreature = 0;
+        if (pPlayerCreature)
+            pServerCreature = pPlayerCreature->GetServerCreature();
 
-    CSWCCreature* pPlayerCreature = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
-    CSWSCreature* pServerCreature = pPlayerCreature != 0 ? pPlayerCreature->GetServerCreature() : 0;
-
-    CSWSArea* pServerArea = 0;
-    CSWCModule* pModule = g_pAppManager->m_pClientExoApp->GetModule();
-    if (pModule != 0) {
-        pModule = g_pAppManager->m_pClientExoApp->GetModule();
-        if (pModule->m_pArea != 0) {
-            pServerArea = pModule->m_pArea->GetServerArea();
+        CSWSArea* pServerArea = 0;
+        CSWCModule* pModule = g_pAppManager->m_pClientExoApp->GetModule();
+        if (pModule != 0) {
+            pModule = g_pAppManager->m_pClientExoApp->GetModule();
+            if (pModule->m_pArea != 0) {
+                pServerArea = pModule->m_pArea->GetServerArea();
+            }
         }
-    }
 
-    CGuiInGame* pInGameGui = g_pAppManager->m_pClientExoApp->GetInGameGui();
-    if (pInGameGui->m_nGlobalDialogState == 0 &&
-        (pServerArea == 0 || pServerArea->m_bTransitionPending == 0) &&
-        g_pAppManager->m_pClientExoApp->GetAreaNotReadyToDisplay() == 0) {
-        if (pServerCreature != 0) {
-            if (pServerCreature->GetDead() != 0) goto playSound;
-            int bDeadTemp = pServerCreature->GetDeadTemp();
-            if (!bMultiPartyMember) goto playSound;
-            if (bDeadTemp != 0) goto playSound;
-            goto doQuery;
-        }
-        if (bMultiPartyMember) {
-doQuery:
+        int bReject = 0;
+        if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nGlobalDialogState ||
+            (pServerArea && pServerArea->m_bTransitionPending) ||
+            g_pAppManager->m_pClientExoApp->GetAreaNotReadyToDisplay() ||
+            (pServerCreature && (pServerCreature->GetDead() || pServerCreature->GetDeadTemp())))
+            bReject = 1;
+        if (bReject || !bMultiPartyMember) {
+            m_pGuiManager->PlayGuiSound(GUISOUND_ERROR_DEFAULT);
+        } else {
             if (m_bPaused == 0) {
                 g_pAppManager->m_pClientExoApp->GetSWCMessage()->SendPlayerToServerInput_TogglePauseRequest();
             }
@@ -1351,11 +1348,8 @@ doQuery:
                 m_pGuiManager->AddPanel(m_pSoloModePanel, 1, 1);
             }
             g_pAppManager->m_pClientExoApp->SetInputClass(INPUTCLASS_GUI, 1);
-            return;
         }
     }
-playSound:
-    m_pGuiManager->PlayGuiSound(GUISOUND_ERROR_DEFAULT);
 }
 
 void CGuiInGame::StopBarkBubble(int a)
@@ -2720,25 +2714,25 @@ void CGuiInGame::SetShotFromScript(int charId, int effectFlag)
                 }
             }
             Quaternion rot;
-            if (bFound) {
-                CGuiPlaceableCamera& cam = m_placeableCameras[idx];
-                Vector pos = { cam.m_position.x, cam.m_position.y, cam.m_position.z + cam.m_b };
-                rot = cam.m_rotation;
-                float fYaw = Yaw(rot);
-                float fPitch = Pitch(rot) + cam.m_a;
-                float fRoll = Roll(rot);
-                rot = YawPitchRoll(fYaw, fPitch, fRoll);
-                float fC = cam.m_c;
-                float fD = cam.m_d;
-                pDialog->SetShot(6, pos, rot, fC);
+            if (!bFound)
+                return;
+            CGuiPlaceableCamera& cam = m_placeableCameras[idx];
+            Vector pos = { cam.m_position.x, cam.m_position.y, cam.m_position.z + cam.m_b };
+            rot = cam.m_rotation;
+            float fYaw = Yaw(rot);
+            float fPitch = Pitch(rot) + cam.m_a;
+            float fRoll = Roll(rot);
+            rot = YawPitchRoll(fYaw, fPitch, fRoll);
+            float fC = cam.m_c;
+            float fD = cam.m_d;
+            pDialog->SetShot(6, pos, rot, fC);
 
-                m_lastShotValid = 1;
-                m_lastShotPos = pos;
-                m_lastShotD = fD;
+            m_lastShotValid = 1;
+            m_lastShotPos = pos;
+            m_lastShotD = fD;
 
-                if (static_cast<unsigned int>(effectFlag) < static_cast<unsigned int>(VIDEO_EFFECT_NONE_NO_CAPTION)) {
-                    g_pAppManager->m_pClientExoApp->EnableVideoEffect(effectFlag);
-                }
+            if (static_cast<unsigned int>(effectFlag) < static_cast<unsigned int>(VIDEO_EFFECT_NONE_NO_CAPTION)) {
+                g_pAppManager->m_pClientExoApp->EnableVideoEffect(effectFlag);
             }
         }
     } else {

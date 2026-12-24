@@ -225,7 +225,7 @@ public:
     void DumpAll();
 
     void FreeResourceData(CRes* pRes);
-    bool Malloc(CRes* pRes);
+    int  Malloc(CRes* pRes);
     int  Request(CRes* pRes);
 
     // Returns 0 for a null or unowned resource, otherwise the decremented holder count.

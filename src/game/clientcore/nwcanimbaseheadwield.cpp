@@ -231,14 +231,14 @@ int CSWCAnimBaseHeadWield::GetBoundingRect(CSWGuiExtent& extent)
     if (CSWCAnimBaseHead::m_pHeadModel != 0) {
         CSWGuiExtent extentHead;
         CSWGuiExtent extentBody;
-        if (!CSWCAnimBase::GetBoundingRect(CSWCAnimBaseHead::m_pHeadModel, extentHead))
-            return 0;
-        if (!CSWCAnimBase::GetBoundingRect(extentBody))
-            return 0;
-        extent = CSWGuiExtent::Union(extentHead, extentBody);
-        return 1;
+        if (CSWCAnimBase::GetBoundingRect(CSWCAnimBaseHead::m_pHeadModel, extentHead) && CSWCAnimBase::GetBoundingRect(extentBody)) {
+            extent = CSWGuiExtent::Union(extentHead, extentBody);
+            return 1;
+        }
+    } else {
+        return CSWCAnimBase::GetBoundingRect(extent);
     }
-    return CSWCAnimBase::GetBoundingRect(extent);
+    return 0;
 }
 
 // The head-only texture and icon overrides, forwarded to the CSWCAnimBaseHead slice.

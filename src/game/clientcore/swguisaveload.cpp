@@ -1,4 +1,5 @@
 #include "k2stdint.h"
+#include <algorithm>
 #include <string.h>
 #include "port/sdlapi.h"
 #define ASPYR_FLOATINGICON_CTOR_OUT_OF_LINE
@@ -473,6 +474,7 @@ void CSWGuiSaveLoad::PopulateGameList()
     extent.h = 36;
     CSWGuiSaveLoadEntry* pTemplate = static_cast<CSWGuiSaveLoadEntry*>(m_saveList.m_pProtoItem);
     CExoString unused;
+    CSWGuiSaveLoadEntry* pEntry;
 
     g_pExoBase->GetDirectoryList(&fileList, CExoString("SAVES:"), RESTYPE_INVALID, 1, 1);
     if (g_pExoResMan->CreateDirectory2(CExoString("TEMP:")) == 0)
@@ -514,7 +516,7 @@ void CSWGuiSaveLoad::PopulateGameList()
 
     for (i = 0; i < fileList.m_count; i++)
     {
-        CSWGuiSaveLoadEntry* pEntry = new CSWGuiSaveLoadEntry();
+        pEntry = new CSWGuiSaveLoadEntry();
         pEntry->Initialize(extent, pTemplate);
         pEntry->LoadData(fileList.m_pArray[i]);
         pEntry->SetXboxTitle(fileList.m_pArray[i]);
@@ -598,21 +600,21 @@ void CSWGuiSaveLoad::PopulateGameList()
             unsigned int nSlot = static_cast<CSWGuiSaveLoadEntry*>(aEntries.m_pArray[i])->m_nSaveSlot;
             if (nSlot == nNextSlot)
                 nNextSlot++;
-            if (nMaxSlot < nSlot)
-                nMaxSlot = nSlot;
+            nSlot = std::max(nMaxSlot, nSlot);
+            nMaxSlot = nSlot;
         }
 
-        CSWGuiSaveLoadEntry* pEntry = new CSWGuiSaveLoadEntry();
-        pEntry->Initialize(extent, pTemplate);
-        pEntry->m_text.m_params.SetStrRef(STRREF_NEW_SLOT);
-        pEntry->m_nSaveSlot = nMaxSlot + 1 < 2 ? 2 : nMaxSlot + 1;
-        pEntry->m_bNewSlot = 1;
-        pEntry->m_bEmptySlot = 1;
-        pEntry->AddEvent(INPUTEVENT_GUI_A, this,
+        CSWGuiSaveLoadEntry* pNewEntry = new CSWGuiSaveLoadEntry();
+        pNewEntry->Initialize(extent, pTemplate);
+        pNewEntry->m_text.m_params.SetStrRef(STRREF_NEW_SLOT);
+        pNewEntry->m_nSaveSlot = std::max(2u, nMaxSlot + 1);
+        pNewEntry->m_bNewSlot = 1;
+        pNewEntry->m_bEmptySlot = 1;
+        pNewEntry->AddEvent(INPUTEVENT_GUI_A, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSaveLoad::HandleSaveButton));
-        pEntry->AddEvent(SWGUIEVENT_FOCUS, this,
+        pNewEntry->AddEvent(SWGUIEVENT_FOCUS, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiSaveLoad::ShowGame));
-        aEntries.Insert(pEntry, 0);
+        aEntries.Insert(pNewEntry, 0);
     }
 
     SortGamesByTimeStamp(aEntries);

@@ -125,10 +125,11 @@ CSWSDialog::CSWSDialog()
     m_paStartList = 0;
     m_nStartCount = 0;
 
-    m_bRepliesPending = 0;
     m_bBark = 0;
+    m_bRepliesPending = 0;
     m_nCurrentEntry = 0;
     m_nHandledReply = NODE_INDEX_NONE;
+    m_nPlayerGender = CTlkTable::GENDER_MALE;
 
     m_ownerId = OBJECT_INVALID;
     m_oidCurrentPlayer = OBJECT_INVALID;
@@ -138,17 +139,16 @@ CSWSDialog::CSWSDialog()
     m_bFirstPlayerOnly = 0;
     m_bPrivate = 0;
 
-    m_nPlayerGender = CTlkTable::GENDER_MALE;
-    m_bUnequipItems = 0;
-    m_bSkippable = 0;
+    m_oidLastEntrySpeaker = OBJECT_INVALID;
+    m_oidLastReplySpeaker = OBJECT_INVALID;
+
     m_bEnded = 0;
+    m_bSkippable = 0;
     m_bUnequipHItem = 0;
+    m_bUnequipItems = 0;
 #if !KOTOR1  // K1 has no alien VO table and no music ducking
     m_bNodeUnskippable = 0;
 #endif
-
-    m_oidLastEntrySpeaker = OBJECT_INVALID;
-    m_oidLastReplySpeaker = OBJECT_INVALID;
 
     m_nCameraAngle = 0;
     m_nCameraAngleDelta = 1;
@@ -201,8 +201,8 @@ CSWSDialog::CSWSDialog()
 
     m_rAmbientTrack = const_cast<char*>("");
 
-    m_bRanEndScript = 0;
     m_bNeverBark = 0;
+    m_bRanEndScript = 0;
 #if !KOTOR1
     m_bComputerConversation = 0;
     m_nAlienRaceOwner = 0;
@@ -1312,17 +1312,15 @@ void CSWSDialog::LoadDialogBase(CSWSDialogBase& base, CResGFF* pGff, CResStruct&
     {
         base.m_paAnimList = new CSWSDialogAnim[base.m_nAnimCount];
     }
+    CResStruct animStruct;
+    for (i = 0; i < base.m_nAnimCount; i++)
     {
-        for (i = 0; i < base.m_nAnimCount; i++)
-        {
-            CResStruct animStruct;
-            pGff->GetListElement(&animStruct, &animList, i);
-            base.m_paAnimList[i].m_sParticipant
-                = pGff->ReadFieldCExoString(&animStruct, const_cast<char*>("Participant"), nReadOk,
-                                            CExoString(""));
-            base.m_paAnimList[i].m_nAnimation
-                = pGff->ReadFieldWORD(&animStruct, const_cast<char*>("Animation"), nReadOk, 0);
-        }
+        pGff->GetListElement(&animStruct, &animList, i);
+        base.m_paAnimList[i].m_sParticipant
+            = pGff->ReadFieldCExoString(&animStruct, const_cast<char*>("Participant"), nReadOk,
+                                        CExoString(""));
+        base.m_paAnimList[i].m_nAnimation
+            = pGff->ReadFieldWORD(&animStruct, const_cast<char*>("Animation"), nReadOk, 0);
     }
 }
 
@@ -1792,6 +1790,8 @@ void CSWSDialog::BarkOneLine(int nEntry)
 #else
 void CSWSDialog::BarkOneLine(int nEntry)
 {
+    unsigned int nStrRef;
+    CSWCCreature* pLoggedCreature;
     CExoString sText;
     CResRef rSound;
 
@@ -1834,21 +1834,18 @@ void CSWSDialog::BarkOneLine(int nEntry)
         g_pAppManager->m_pClientExoApp->GetInGameGui()->StartGlobalFade(1, 0.0f, 1.0f, Vector());
     }
 
-    if (rSound.IsValid())
-    {
-        if (m_paEntries[nEntry].m_nSoundExists & 2)
-        {
-            CExoString sNum;
-            sNum.Format(const_cast<char*>("%d"), rand_wincompatible() % 3 + 1);
-            rSound += sNum;
-        }
-    }
-    else
+    if (!rSound.IsValid())
     {
         STR_RES sRes;
-        unsigned int nStrRef = static_cast<unsigned int>(m_paEntries[nEntry].m_sText.m_nStrRef);
+        nStrRef = static_cast<unsigned int>(m_paEntries[nEntry].m_sText.m_nStrRef);
         g_pTlkTable->Fetch(nStrRef, sRes, CTlkTable::GENDER_MALE);
         rSound = sRes.soundResRef;
+    }
+    else if (m_paEntries[nEntry].m_nSoundExists & 2)
+    {
+        CExoString sNum;
+        sNum.Format(const_cast<char*>("%d"), rand_wincompatible() % 3 + 1);
+        rSound += sNum;
     }
 
     if (sText.CompareNoCase(""))
@@ -1873,7 +1870,6 @@ void CSWSDialog::BarkOneLine(int nEntry)
     {
         CGameObject* pLogged = g_pAppManager->m_pClientExoApp->GetGameObject(nClientId);
         CExoString sMsg;
-        CSWCCreature* pLoggedCreature;
         if (pLogged != 0 && pLogged->AsSWCCreature() != 0
             && (pLoggedCreature = pLogged->AsSWCCreature()) != 0)
         {
@@ -2649,8 +2645,12 @@ int CSWSDialog::SendDialogReplyNode(unsigned int nPlayerId, unsigned long long o
     return 1;
 }
 
-// EFFECTIVE (arm64, K1 armv7): the image does not PRE the first loop's post-loop head reload (diagnostic
-// `-enable-load-pre=false` reproduces its block); the source lever is not found.
+// The list's own BOOL IsEmpty().
+static inline int IsListEmpty(const CExoLinkedList<CSWSDialogPlayer>& list)
+{
+    return list.GetHeadPos() == 0;
+}
+
 int CSWSDialog::HandleReply(unsigned int listenerId, CSWSObject* pObj, unsigned int replyIndex,
                             int isEndDialog, unsigned int nEntry, int flag)
 {
@@ -2685,13 +2685,12 @@ int CSWSDialog::HandleReply(unsigned int listenerId, CSWSObject* pObj, unsigned 
             }
             m_oidCurrentPlayer = pPlayer->m_objectId;
             m_nPlayerGender = pPlayer->m_nGender;
-            goto located;
+            break;
         }
         pPlayer = static_cast<CSWSDialogPlayer*>(m_lstParticipants.GetNext(pNode));
     }
-    if (m_lstParticipants.m_pInternal->m_pHead != 0)
+    if (!IsListEmpty(m_lstParticipants) && pPlayer == 0)
         return 1;
-located:
 
     // The reply index is per-entry, so an out-of-range index is a no-op, and so is a listener that is not
     // in the server object array.

@@ -156,7 +156,7 @@ public:
     CSWGuiListBox m_lbDescription;
 
     void* m_pReserved1;
-    float m_fReserved1;
+    int m_nPreviousChemicals;
     int m_nComponent;
     int m_nReserved4;
     unsigned long long m_oidStore;

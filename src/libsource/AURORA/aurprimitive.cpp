@@ -324,11 +324,17 @@ unsigned char* VertexPrimitiveAnim::SetupArraysVAR(unsigned char*)
 //  VertexPrimitiveDangly
 // =============================================================================================
 
-// A heap Vector array, one per vertex, value-initialised.
+// A heap array of nCount zeroed Vectors.
+static inline Vector* NewVectors(int nCount)
+{
+    return new Vector[nCount];
+}
+
+// One heap Vector per vertex.
 VertexPrimitiveDangly::VertexPrimitiveDangly(PartTriMesh* part)
     : VertexPrimitiveFlat(part)
 {
-    m_paVertices = new Vector[static_cast<short>(static_cast<MdlNodeTriMesh*>(m_pNode)->m_nVertexCount)]();
+    m_paVertices = NewVectors(static_cast<short>(static_cast<MdlNodeTriMesh*>(m_pNode)->m_nVertexCount));
     m_bStaticArrays = 0;
 }
 

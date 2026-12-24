@@ -3778,8 +3778,7 @@ int CSWVirtualMachineCommands::ExecuteCommandGetObjectInShape(int nCommand, int 
             case 3: {
                 Vector vDir;
                 vDir = lineproject(vOrigin, vTarget, vPos) - vOrigin;
-                if (dot(normalize(vTarget - vOrigin), normalize(vPos - vOrigin)) >= 0.866f && dot(vDir, vDir) <= fSizeSq)
-                    bInShape = 1;
+                bInShape = dot(normalize(vTarget - vOrigin), normalize(vPos - vOrigin)) >= 0.866f && dot(vDir, vDir) <= fSizeSq;
                 break;
             }
             default: {
@@ -4301,13 +4300,11 @@ int CSWVirtualMachineCommands::ExecuteCommandGetNearestObject(int nCommand, int 
             pTarget->m_objectType > CGameObject::OBJECT_TYPE_AREA) {
             vSource = pTarget->m_position;
             pArea = static_cast<CSWSArea*>(pTarget->GetArea());
+            pAreaObjects = &pArea->m_aObjectsByX;
             if (pArea != 0 && pArea->GetFirstObjectIndiceByX(&nIndex, vSource.x) != 0) {
-                pAreaObjects = &pArea->m_aObjectsByX;
-                for (; nIndex < pAreaObjects->m_count; nIndex++) {
-                    if (pAreaObjects->m_pArray[nIndex] == oidTarget)
-                        break;
-                }
-                if (nIndex < pAreaObjects->m_count && pAreaObjects->m_pArray[nIndex] == oidTarget)
+                while (nIndex < pAreaObjects->Num() && (*pAreaObjects)[nIndex] != oidTarget)
+                    nIndex++;
+                if (nIndex < pAreaObjects->Num() && (*pAreaObjects)[nIndex] == oidTarget)
                     bSearchReady = 1;
             }
         }
@@ -4341,12 +4338,12 @@ int CSWVirtualMachineCommands::ExecuteCommandGetNearestObject(int nCommand, int 
                 nOffset = abs(nOffset);
                 continue;
             }
-            if (nIndex + nOffset >= pAreaObjects->m_count) {
+            if (nIndex + nOffset >= pAreaObjects->Num()) {
                 bDonePositive = 1;
                 nOffset = -abs(nOffset);
                 continue;
             }
-            unsigned long long oidCandidate = pAreaObjects->m_pArray[nIndex + nOffset];
+            unsigned long long oidCandidate = (*pAreaObjects)[nIndex + nOffset];
             // Skip already-collected ids, since the two directions can meet, and the index can
             // duplicate an id while it is re-sorted.
             if (!alObjects.Contains(oidCandidate)) {
@@ -4363,11 +4360,11 @@ int CSWVirtualMachineCommands::ExecuteCommandGetNearestObject(int nCommand, int 
                                 int nCriteriaValue = nFirstCriteriaValue;
                                 for (nCriteria = 0; nCriteria < 3; nCriteria++) {
                                     if (nCriteria == 1) {
-                                        nCriteriaType = nSecondCriteriaType;
                                         nCriteriaValue = nSecondCriteriaValue;
+                                        nCriteriaType = nSecondCriteriaType;
                                     } else if (nCriteria == 2) {
-                                        nCriteriaType = nThirdCriteriaType;
                                         nCriteriaValue = nThirdCriteriaValue;
+                                        nCriteriaType = nThirdCriteriaType;
                                     }
                                     if (nCriteriaType == -1 || nCriteriaValue == -1)
                                         continue;
@@ -4513,7 +4510,7 @@ int CSWVirtualMachineCommands::ExecuteCommandGetNearestObject(int nCommand, int 
                         float fX = pCandidate->m_position.x - vSource.x;
                         // The index is X-sorted, so once dx**2 alone beats the worst kept distance,
                         // this side of the seed is finished.
-                        if (alDistances.m_count >= nNth && fX * fX > alDistances.m_pArray[nNth - 1]) {
+                        if (alDistances.Num() >= nNth && fX * fX > alDistances[nNth - 1]) {
                             if (nOffset > 0) {
                                 bDonePositive = 1;
                                 nOffset = -abs(nOffset);
@@ -4523,7 +4520,7 @@ int CSWVirtualMachineCommands::ExecuteCommandGetNearestObject(int nCommand, int 
                             }
                         }
                         int nInsert;
-                        for (nInsert = 0; nInsert < alDistances.m_count && fDistance >= alDistances.m_pArray[nInsert]; nInsert++) {
+                        for (nInsert = 0; nInsert < alDistances.Num() && fDistance >= alDistances[nInsert]; nInsert++) {
                         }
                         alDistances.Insert(fDistance, nInsert);
                         alObjects.Insert(oidCandidate, nInsert);
@@ -4536,8 +4533,8 @@ int CSWVirtualMachineCommands::ExecuteCommandGetNearestObject(int nCommand, int 
             else
                 nOffset += nOffset / abs(nOffset);
         }
-        if (nNth <= alObjects.m_count)
-            oidResult = alObjects.m_pArray[nNth - 1];
+        if (nNth <= alObjects.Num())
+            oidResult = alObjects[nNth - 1];
         else
             oidResult = OBJECT_INVALID;
     }
@@ -12731,24 +12728,21 @@ int CSWVirtualMachineCommands::ExecuteCommandDoTouchAttack(int nCommand, int nAr
 {
     unsigned long long oidTarget;
     int bDisplayFeedback = 1;
-    int nResult = 0;
-    unsigned char nAttackResult = 0;
-    unsigned char nConcealment = 0;
     CGameObject* pTarget;
     CGameObject* pSelf;
-    int nArmorClass;
-    int nCriticalRoll;
-    CSWSCombatRound* pCurrentRound;
-    int nAttack;
-    CSWSCombatRound* pCombatRound;
-    CSWSCombatAttackData* pAttack;
+    int nResult = 0;
 #ifdef K2_FIX_ENGINE_BUGS
-    int nAttackBonus = 0;
     int nRoll = 0;
 #else
-    int nAttackBonus;
     int nRoll;
 #endif
+#ifdef K2_FIX_ENGINE_BUGS
+    int nAttackBonus = 0;
+#else
+    int nAttackBonus;
+#endif
+    unsigned char nAttackResult = 0;
+    unsigned char nConcealment = 0;
     if (!g_pVirtualMachine->StackPopObject(&oidTarget))
         return VM_ERROR_POP_FAILED;
     else {
@@ -12765,30 +12759,28 @@ int CSWVirtualMachineCommands::ExecuteCommandDoTouchAttack(int nCommand, int nAr
                         nAttackBonus = pSelf->AsSWSCreature()->m_pStats->GetMeleeAttackBonus(0, 1, 1, 0);
                     else
                         nAttackBonus = pSelf->AsSWSCreature()->m_pStats->GetRangedAttackBonus(0, 1, 1);
-                    nArmorClass = pTarget->AsSWSCreature()->m_pStats
+                    int nArmorClass = pTarget->AsSWSCreature()->m_pStats
                             ->GetArmorClassVersus(pSelf->AsSWSCreature(), 1);
                     nRoll = g_pRules->RollDice(1, 20);
-                    if (!pSelf->AsSWSCreature()->ResolveDefensiveEffects(pTarget->AsSWSObject(), 1)) {
-                        if (nRoll != 1 && (nAttackBonus + nRoll >= nArmorClass || nRoll == 20)) {
-                            if (nRoll == 20) {
-                                nCriticalRoll = g_pRules->RollDice(1, 20);
-                                if (nAttackBonus + nCriticalRoll >= nArmorClass)
-                                    nResult = 2;
-                                else
-                                    nResult = 1;
-                            } else
-                                nResult = 1;
-                        } else
-                            nResult = 0;
-                    } else {
+                    if (pSelf->AsSWSCreature()->ResolveDefensiveEffects(pTarget->AsSWSObject(), 1)) {
                         nResult = 0;
-                        pCurrentRound = pSelf->AsSWSCreature()->m_pCombatRound;
-                        nAttack = pCurrentRound->m_currentAttack;
-                        pCombatRound = pSelf->AsSWSCreature()->m_pCombatRound;
-                        pAttack = pCombatRound->GetAttack(nAttack);
+                        CSWSCombatRound* pCurrentRound = pSelf->AsSWSCreature()->m_pCombatRound;
+                        int nAttack = pCurrentRound->m_currentAttack;
+                        CSWSCombatRound* pCombatRound = pSelf->AsSWSCreature()->m_pCombatRound;
+                        CSWSCombatAttackData* pAttack = pCombatRound->GetAttack(nAttack);
                         nAttackResult = pAttack->m_nAttackResult;
                         nConcealment = pAttack->m_nConcealment;
-                    }
+                    } else if (nRoll != 1 && (nAttackBonus + nRoll >= nArmorClass || nRoll == 20)) {
+                        if (nRoll == 20) {
+                            int nCriticalRoll = g_pRules->RollDice(1, 20);
+                            if (nAttackBonus + nCriticalRoll >= nArmorClass)
+                                nResult = 2;
+                            else
+                                nResult = 1;
+                        } else
+                            nResult = 1;
+                    } else
+                        nResult = 0;
                 } else if (pTarget->m_objectType == CGameObject::OBJECT_TYPE_DOOR
                         || pTarget->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
                     nResult = 1;
@@ -15827,8 +15819,9 @@ int CSWVirtualMachineCommands::ExecuteCommandPlayRoomAnimation(int nCommand, int
     CSWCModule* pModule = g_pAppManager->m_pClientExoApp->GetModule();
     if (pModule != 0 && pModule->m_pArea != 0) {
         pRoom = pModule->m_pArea->GetRoom(sRoom.CStr());
-        if (pRoom != 0)
-            pRoom->PlayAnimation(static_cast<unsigned short>(nAnimation));
+        if (pRoom == 0)
+            return 0;
+        pRoom->PlayAnimation(static_cast<unsigned short>(nAnimation));
     }
     return 0;
 }
@@ -18911,7 +18904,7 @@ int CSWVirtualMachineCommands::ExecuteCommandGetItemInInventory(int nCommand, in
     if (pObject != 0) {
         CItemRepository* pRepo = 0;
         CItemRepository* pCursor = 0;
-        unsigned int nIndex = 0;
+        unsigned short nIndex = 0;
         if (pObject->AsSWSCreature() != 0) {
             CSWSCreature* pCreature = pObject->AsSWSCreature();
             pRepo = pCreature->GetItemRepository(1);

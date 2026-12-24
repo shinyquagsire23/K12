@@ -89,7 +89,7 @@ Camera::Camera(char* pszName)
     m_nViewW = 0;
     m_nViewY = 0;
     m_nViewX = 0;
-    m_viewState.m_aViewVolumes.SetSize(6);
+    m_aViewVolumes.SetSize(6);
 }
 
 Camera::~Camera()
@@ -201,8 +201,8 @@ void Camera::RenderScene()
                 m_fClipFar = 10000.0f;
         }
 #endif
-        m_viewState.m_aViewVolumes[0] = Plane(Vector(0.0f, 0.0f, 1.0f), m_fClipNear);
-        m_viewState.m_aViewVolumes[1] = Plane(Vector(0.0f, 0.0f, -1.0f), -m_fClipFar);
+        m_aViewVolumes[0] = Plane(Vector(0.0f, 0.0f, 1.0f), m_fClipNear);
+        m_aViewVolumes[1] = Plane(Vector(0.0f, 0.0f, -1.0f), -m_fClipFar);
 
         if (m_fViewAngle > 0.0f) {
             gluPerspective(static_cast<double>(m_fViewAngle), static_cast<double>(fAspect), static_cast<double>(m_fClipNear),
@@ -213,21 +213,21 @@ void Camera::RenderScene()
             float fBottom = -tanf(DegToRad(m_fViewAngle * 0.5f));
             float fTop    =  tanf(DegToRad(m_fViewAngle * 0.5f));
 
-            m_viewState.m_aViewVolumes[2] = Plane(
+            m_aViewVolumes[2] = Plane(
                 NormalOf(Vector(0.0f, 0.0f, 0.0f), Vector(fLeft, fTop, -1.0f), Vector(fLeft, fBottom, -1.0f)), 0.0f);
-            m_viewState.m_aViewVolumes[3] = Plane(
+            m_aViewVolumes[3] = Plane(
                 NormalOf(Vector(0.0f, 0.0f, 0.0f), Vector(fRight, fBottom, -1.0f), Vector(fRight, fTop, -1.0f)), 0.0f);
-            m_viewState.m_aViewVolumes[4] = Plane(
+            m_aViewVolumes[4] = Plane(
                 NormalOf(Vector(0.0f, 0.0f, 0.0f), Vector(fRight, fTop, -1.0f), Vector(fLeft, fTop, -1.0f)), 0.0f);
-            m_viewState.m_aViewVolumes[5] = Plane(
+            m_aViewVolumes[5] = Plane(
                 NormalOf(Vector(0.0f, 0.0f, 0.0f), Vector(fLeft, fBottom, -1.0f), Vector(fRight, fBottom, -1.0f)), 0.0f);
         } else {
             ASLgl::glOrtho(0.0, static_cast<double>(fAspect * m_fViewAnimDefault), 0.0, static_cast<double>(m_fViewAnimDefault),
                            static_cast<double>(m_fClipNear), static_cast<double>(m_fClipFar));
-            m_viewState.m_aViewVolumes[2] = Plane(Vector(-1.0f, 0.0f, 0.0f), 0.0f);
-            m_viewState.m_aViewVolumes[3] = Plane(Vector(1.0f, 0.0f, 0.0f), -(fAspect * m_fViewAnimDefault));
-            m_viewState.m_aViewVolumes[4] = Plane(Vector(0.0f, -1.0f, 0.0f), 0.0f);
-            m_viewState.m_aViewVolumes[5] = Plane(Vector(0.0f, 1.0f, 0.0f), -m_fViewAnimDefault);
+            m_aViewVolumes[2] = Plane(Vector(-1.0f, 0.0f, 0.0f), 0.0f);
+            m_aViewVolumes[3] = Plane(Vector(1.0f, 0.0f, 0.0f), -(fAspect * m_fViewAnimDefault));
+            m_aViewVolumes[4] = Plane(Vector(0.0f, -1.0f, 0.0f), 0.0f);
+            m_aViewVolumes[5] = Plane(Vector(0.0f, 1.0f, 0.0f), -m_fViewAnimDefault);
         }
 
         if (overridecamera)
@@ -239,11 +239,11 @@ void Camera::RenderScene()
 #pragma clang loop unroll(disable)
 #endif
         for (iVolume = 0; iVolume < 6; iVolume++) {
-            m_viewState.m_aViewVolumes[iVolume].normal = RotateVector(m_viewState.m_aViewVolumes[iVolume].normal, m_qOrientation);
-            m_viewState.m_aViewVolumes[iVolume].d -= dot(m_viewState.m_aViewVolumes[iVolume].normal, m_vPosition);
+            m_aViewVolumes[iVolume].normal = RotateVector(m_aViewVolumes[iVolume].normal, m_qOrientation);
+            m_aViewVolumes[iVolume].d -= dot(m_aViewVolumes[iVolume].normal, m_vPosition);
         }
 
-        Plane& qPick = m_viewState.m_aViewVolumes[frustumpick];
+        Plane& qPick = m_aViewVolumes[frustumpick];
         frustumn = qPick.normal;
         frustumd = qPick.d;
 
@@ -358,7 +358,7 @@ void Camera::SetBehavior(CAurBehavior* pBehavior)
 
 Plane Camera::GetViewVolume(int nIndex)
 {
-    return m_viewState.m_aViewVolumes[nIndex];
+    return m_aViewVolumes[nIndex];
 }
 
 void Camera::HitCheck(Vector a, Vector b, Vector* c)
@@ -414,15 +414,15 @@ float Camera::HitCheckViewVolumeNearest(const Vector& vStart, const Vector& vEnd
     if (pIndex)
         *pIndex = 0;
     for (int i = 2; i < 6; i++) {
-        res = planelineintersection(m_viewState.m_aViewVolumes[i].normal,
-                                    m_viewState.m_aViewVolumes[i].d, vStart, vEnd);
+        res = planelineintersection(m_aViewVolumes[i].normal,
+                                    m_aViewVolumes[i].d, vStart, vEnd);
         if (equal(res, vZero))
             continue;
         bool bInside = true;
         for (int j = 0; j < 6; j++) {
             if (j != i &&
-                res.x * m_viewState.m_aViewVolumes[j].normal.x + res.y * m_viewState.m_aViewVolumes[j].normal.y +
-                    res.z * m_viewState.m_aViewVolumes[j].normal.z + m_viewState.m_aViewVolumes[j].d > 0.0f) {
+                res.x * m_aViewVolumes[j].normal.x + res.y * m_aViewVolumes[j].normal.y +
+                    res.z * m_aViewVolumes[j].normal.z + m_aViewVolumes[j].d > 0.0f) {
                 bInside = false;
                 break;
             }
@@ -432,8 +432,8 @@ float Camera::HitCheckViewVolumeNearest(const Vector& vStart, const Vector& vEnd
         res.x -= m_vPosition.x;
         res.y -= m_vPosition.y;
         res.z -= m_vPosition.z;
-        float fDist = res.x * m_viewState.m_aViewVolumes[1].normal.x + res.y * m_viewState.m_aViewVolumes[1].normal.y +
-                      res.z * m_viewState.m_aViewVolumes[1].normal.z;
+        float fDist = res.x * m_aViewVolumes[1].normal.x + res.y * m_aViewVolumes[1].normal.y +
+                      res.z * m_aViewVolumes[1].normal.z;
         if (fDist < fBest && fDist > 0.0f) {
             if (pResult)
                 *pResult = res;
@@ -456,8 +456,8 @@ bool Camera::SceneBoundaryCheck(const Vector& vStart, const Vector& vEnd, const 
     int nBest = 0;
     float fBest = 0.0f;
     for (i = 0; i < 4; i++) {
-        const Plane& qA = m_viewState.m_aViewVolumes[i + 2];
-        const Plane& qB = m_viewState.m_aViewVolumes[knBoundaryPartner[i]];
+        const Plane& qA = m_aViewVolumes[i + 2];
+        const Plane& qB = m_aViewVolumes[knBoundaryPartner[i]];
         Vector vCross = cross(qA.normal, qB.normal);
         aResults[i] = planelineintersection(cGround.normal, cGround.d,
                                             m_vPosition, m_vPosition + vCross);
@@ -476,7 +476,7 @@ bool Camera::SceneBoundaryCheck(const Vector& vStart, const Vector& vEnd, const 
     Plane cPlane2(vNorm, -dot(vNorm, vStart));
     Vector vOut = planelineintersection(cPlane2.normal, cPlane2.d,
                                         m_vPosition,
-                                        m_vPosition + m_viewState.m_aViewVolumes[1].normal);
+                                        m_vPosition + m_aViewVolumes[1].normal);
     *pResult = vOut;
     return true;
 }

@@ -356,7 +356,7 @@ float Determinant(Matrix m)
          - m.m_f[0]*m.m_f[7]*m.m_f[5] - m.m_f[3]*m.m_f[1]*m.m_f[8] - m.m_f[6]*m.m_f[4]*m.m_f[2];
 }
 
-// EFFECTIVE: K2 armv7 87 lines: ours narrows the outer `(i + 1) % 3` to a byte (`uxtb`) and loads `pB[e]` before
+// EFFECTIVE: K1 armv7: ours narrows the outer `(i + 1) % 3` to a byte (`uxtb`) and loads `pB[e]` before
 // `pA[c]`; the loop and its cofactor order are the image's.
 Matrix Inverse(Matrix m)
 {
@@ -566,7 +566,7 @@ Quaternion operator*(const Quaternion& a, const Quaternion& b)
     r.x = a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y;
     r.y = a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x;
     r.z = a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w;
-    return r;
+    return Quaternion(r);
 }
 
 Quaternion operator*(const Quaternion& q, float f)
@@ -1300,8 +1300,6 @@ int FloorLogBase2(uint64_t x)
     return r;
 }
 
-// EFFECTIVE (K2 armv7): register assignment and the entry block's load order differ from the image (v3034: not
-// attributed; four declaration orders did not move it).
 int IntersectLineSegments2d(const Vector& a, const Vector& b, const Vector& c, const Vector& d,
                             Vector& out)
 {
@@ -1317,18 +1315,19 @@ int IntersectLineSegments2d(const Vector& a, const Vector& b, const Vector& c, c
     if (fDot / fLen1 / fLen2 == 1.0f)
         return 0;
 
+    int bHit = 0;
     if (a.x == b.x)
     {
         out.x = a.x;
         float fCx = c.x;
         float fM2 = fVy / fVx;
         out.y = fCy - fM2 * fCx + fM2 * a.x;
-        if (!fInRange(out.y, c.y, d.y))
-            return 0;
-        if (fOutOfRange(out.y, a.y, b.y))
-            return 0;
-        if (fOutOfRange(out.x, fCx, d.x))
-            return 0;
+        if (fInRange(out.y, c.y, d.y))
+        {
+            bHit = 1;
+            if (fOutOfRange(out.y, a.y, b.y) || fOutOfRange(out.x, fCx, d.x))
+                bHit = 0;
+        }
     }
     else
     {
@@ -1338,12 +1337,12 @@ int IntersectLineSegments2d(const Vector& a, const Vector& b, const Vector& c, c
             out.x = c.x;
             float fAx = a.x;
             out.y = fAy - fM1 * fAx + fM1 * c.x;
-            if (!fInRange(out.y, a.y, b.y))
-                return 0;
-            if (fOutOfRange(out.y, c.y, d.y))
-                return 0;
-            if (fOutOfRange(out.x, fAx, b.x))
-                return 0;
+            if (fInRange(out.y, a.y, b.y))
+            {
+                bHit = 1;
+                if (fOutOfRange(out.y, c.y, d.y) || fOutOfRange(out.x, fAx, b.x))
+                    bHit = 0;
+            }
         }
         else
         {
@@ -1351,53 +1350,64 @@ int IntersectLineSegments2d(const Vector& a, const Vector& b, const Vector& c, c
             if (fM2 - fM1 == 0.0f)
                 return 0;
 
-            Vector vNormal(fUy, a.x - b.x, 0.0f);
-            float fULen = sqrtf(fUy * fUy + fUx * fUx);
-            if (fULen != 0.0f)
             {
-                float fInv = 1.0f / fULen;
-                vNormal.x *= fInv;
-                vNormal.y *= fInv;
-                vNormal.z *= fInv;
+                Vector vA = a;
+                Vector vC = c;
+                Vector vD = d;
+                vA.z = 0.0f;
+                vC.z = 0.0f;
+                vD.z = 0.0f;
+                float fULen = sqrtf(fUy * fUy + fUx * fUx);
+                float fX = fUy;
+                float fY = a.x - b.x;
+                float fZ = 0.0f;
+                if (fULen != 0.0f)
+                {
+                    float fInv = 1.0f / fULen;
+                    fX *= fInv;
+                    fY *= fInv;
+                    fZ *= fInv;
+                }
+                Vector vNormal(fX, fY, fZ);
+                out = planelineintersection(vNormal, -(vNormal.x * vA.x + vNormal.y * vA.y + vNormal.z * vA.z), vC, vD);
             }
-            // The plane hit is computed in 2D, with a and c/d lifted with z = 0.
-            Vector vA(a.x, a.y, 0.0f);
-            Vector vC(c.x, c.y, 0.0f);
-            Vector vD(d.x, d.y, 0.0f);
-            out = planelineintersection(vNormal, -(vNormal.x * vA.x + vNormal.y * vA.y + vNormal.z * vA.z),
-                                        vC, vD);
-
             if (fAbs(fM2) > 1.0f)
             {
-                if (!fInRange(out.y, c.y, d.y))
-                    return 0;
+                if (fInRange(out.y, c.y, d.y))
+                    bHit = 1;
             }
             else
             {
-                if (!fInRange(out.x, c.x, d.x))
-                    return 0;
+                if (fInRange(out.x, c.x, d.x))
+                    bHit = 1;
             }
-            if (fAbs(fM1) > 1.0f)
+            if (bHit)
             {
-                if (fOutOfRange(out.y, a.y, b.y))
-                    return 0;
-            }
-            else
-            {
-                if (fOutOfRange(out.x, a.x, b.x))
-                    return 0;
+                if (fAbs(fM1) > 1.0f)
+                {
+                    if (fOutOfRange(out.y, a.y, b.y))
+                        bHit = 0;
+                }
+                else
+                {
+                    if (fOutOfRange(out.x, a.x, b.x))
+                        bHit = 0;
+                }
             }
         }
     }
 
-    // Interpolate z along c->d on the longer axis.
-    float fT;
-    if (fAbs(c.x - d.x) >= fAbs(c.y - d.y))
-        fT = (out.x - c.x) / (d.x - c.x);
-    else
-        fT = (out.y - c.y) / (d.y - c.y);
-    out.z = c.z + (d.z - c.z) * fT;
-    return 1;
+    if (bHit)
+    {
+        // Interpolate z along c->d on the longer axis.
+        float fT;
+        if (fAbs(c.x - d.x) >= fAbs(c.y - d.y))
+            fT = (out.x - c.x) / (d.x - c.x);
+        else
+            fT = (out.y - c.y) / (d.y - c.y);
+        out.z = c.z + (d.z - c.z) * fT;
+    }
+    return bHit;
 }
 
 #undef fInRange

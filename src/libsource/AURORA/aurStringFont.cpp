@@ -261,7 +261,6 @@ int CAurFont::TextOutA(char* pszText, int nLength)
 // cutting mid-word.
 void CAurFont::CalculateVisibleStringLengthAndWidth(CStringItem* pItem, float fMaxWidth, bool bWrap)
 {
-    int64_t j;
     CAurFontInfo* pInfo = m_pFontInfo;
 
     if (pItem->m_fTop < pInfo->m_fTop)
@@ -288,12 +287,14 @@ void CAurFont::CalculateVisibleStringLengthAndWidth(CStringItem* pItem, float fM
             int nSkip = ProcessTextMarkup(p, &pFont, cColor);
             if (nSkip > 1) {
                 g_nParseIndex += nSkip;
-                if (!(pFont == this)) {
+                if (pFont != this) {
                     if (pFont == 0)
                         return;
                     // The nested font is handed the already-adjusted limit, not the outer fMaxWidth, so
                     // every `<f>` level adds another epsilon of slack.
                     pFont->CalculateVisibleStringLengthAndWidth(pItem, fLimit, bWrap);
+                    g_nParseIndex--;
+                    continue;
                 }
                 g_nParseIndex--;
                 continue;
@@ -307,9 +308,8 @@ void CAurFont::CalculateVisibleStringLengthAndWidth(CStringItem* pItem, float fM
             pItem->m_nVisibleLength = g_nParseIndex;
             if (nLastSpace != 0 && bWrap && fAdvance > fLimit) {
                 // Un-count everything since the last space so the line breaks on a word.
-                char* pBack = &pszText[nLastSpace];
-                for (j = nLastSpace; j < g_nParseIndex; j++) {
-                    unsigned char g = *pBack++;
+                for (int j = nLastSpace; j < g_nParseIndex; j++) {
+                    unsigned char g = pszText[j];
                     if (g >= m_pFontInfo->m_aMax.m_count)
                         g = static_cast<unsigned char>(m_pFontInfo->m_aMax.m_count - 1);
                     if (g >= m_pFontInfo->m_aMin.m_count)

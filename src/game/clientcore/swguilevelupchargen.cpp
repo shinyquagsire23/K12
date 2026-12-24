@@ -130,6 +130,11 @@ CSWGuiLevelUpCharGen::CSWGuiLevelUpCharGen(CSWGuiManager* pGuiManager, unsigned 
     m_nInputClass = g_pAppManager->m_pClientExoApp->GetInputClass();
 }
 
+static inline void SetNumClasses(CSWCLevelUpStats* pStats, int nNumClasses)
+{
+    pStats->m_nNumClasses = static_cast<unsigned char>(nNumClasses);
+}
+
 // Seeds the level-up copy from the real creature: the six base scores go through the setter wall,
 // and the class, feat and skill lists are re-created. The result is discarded by the caller. The
 // two alignment clamps appear once at the top and again after the class loop, and the armor class
@@ -190,7 +195,7 @@ bool CSWGuiLevelUpCharGen::CopyCreatureStats(CSWCCreature* pSrc, CSWCCreature* p
     pDstStats->m_nMaxForcePoints = pSrcStats->m_nMaxForcePoints;
 
     for (unsigned char i = 0; i < pSrcStats->m_nNumClasses; i++) {
-        pDstStats->m_nNumClasses = static_cast<unsigned char>(i + 1);
+        SetNumClasses(pDstStats, i + 1);
         pDstStats->SetClass(i, pSrcStats->GetClass(i));
         pDstStats->SetClassLevel(i, pSrcStats->GetClassLevel(i));
         pDstStats->ClearKnownSpells(i);

@@ -60,11 +60,11 @@ int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int siz
 
         if (strncmp(reinterpret_cast<char*>(p), "node", 4) == 0) {
             p += 4;
+            gotNode = 0;
             if (strncmp(reinterpret_cast<char*>(p), " trimesh ", 9) == 0) {
                 gotNode = 1;
                 sawTrimesh = 1;
             } else if (strncmp(reinterpret_cast<char*>(p), " dummy ", 7) == 0) {
-                gotNode = 0;
                 // The mesh-tag suffix selects which door state this .wok's action points
                 // belong to; an unrecognised suffix leaves `state` alone.
                 unsigned char* pTag = p + 11;
@@ -79,8 +79,6 @@ int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int siz
                     else if (strncmp(reinterpret_cast<char*>(pSuffix), "02", 2) == 0)
                         state = 2;
                 }
-            } else {
-                gotNode = 0;
             }
             continue;
         }
@@ -120,6 +118,7 @@ int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int siz
                 Quaternion rotation(axis, angle);
                 (void)rotation;
             }
+            continue;
         } else {
 
             int nVertsKw = strncmp(reinterpret_cast<char*>(p), "verts", 5);
@@ -176,8 +175,6 @@ int CSWPlaceableSurfaceMesh::LoadMeshText(unsigned char* pData, unsigned int siz
                 continue;
             }
         }
-
-        gotNode = 1;
     }
 
     delete[] lineBuf;

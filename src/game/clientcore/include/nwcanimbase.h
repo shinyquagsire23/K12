@@ -446,9 +446,14 @@ public:
     int UnHilite(unsigned char which);
     Vector GetCutsceneDummyPosition();
 
-    unsigned short m_anModelTextureData[10];
-    unsigned char m_nModelTextureCount;
-    unsigned char m_nModelTextureOffset;
+    // The last ReplaceTexture applied to a (sub-)model, which RestoreTexture replays: up to ten
+    // shorts of its data and the count / offset it was called with.
+    struct TextureCache {
+        unsigned short m_anData[10];
+        unsigned char  m_nCount;
+        unsigned char  m_nOffset;
+    };
+    TextureCache  m_modelTextureCache;
     char          _pad2e[0x30 - 0x2e];
     CResRef       m_resModelTexture;
     int           m_bModelTextureDataCached;

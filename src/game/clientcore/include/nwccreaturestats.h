@@ -162,6 +162,7 @@ public:
     signed char GetWISMod() { return CalcStatModifier(m_nWIS); }
     signed char GetCHAMod() { return CalcStatModifier(m_nCHA); }
     signed char GetBaseINTMod() { return CalcStatModifier(m_nINTBase); }
+    unsigned char GetNumClasses() { return m_nNumClasses; }
     unsigned char GetClassLeveledUpIn() { return GetClass(m_nNumClasses - 1); }
     int  CalculateCriticalHitRange();
     int  CalculateUnarmedDamageDice();
@@ -178,6 +179,7 @@ public:
     unsigned short GetFeat(unsigned short nFeat);
     unsigned short GetNumFeats() { return static_cast<unsigned short>(m_lstFeats.m_count); }
     int  HasFeat(unsigned short nFeat);
+    void AddFeat(unsigned short nFeat);
     int  HasClassSkillFeat(unsigned short nSkill);
     // Whether the feat is in the feat list or the bonus-feat list.
     int  FeatAcquired(unsigned short nFeat)

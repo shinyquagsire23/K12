@@ -578,6 +578,7 @@ void CExoString::Insert(const CExoString& other, int nPos)
 int CExoString::CompareNoCase(const CExoString& other) const
 {
     int i;
+    int j;
     const char* p1 = other.m_sString;
     int lenOther = other.GetLength();
     const char* p2 = m_sString;
@@ -587,9 +588,9 @@ int CExoString::CompareNoCase(const CExoString& other) const
         return 0;
     if (lenOther != GetLength())
         return 0;
-    for (i = 0; i < lenOther; i++) {
+    for (i = 0, j = 0; !(i >= lenOther); i++, j++) {
         signed char c1 = p1[i];
-        signed char c2 = p2[i];
+        signed char c2 = p2[j];
         if (c1 != c2) {
             if (c1 >= 'A' && c1 <= 'Z') {
                 if (c1 + ('a' - 'A') != c2)

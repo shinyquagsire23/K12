@@ -79,7 +79,7 @@ void CSWGuiInGameJournal::UpdateFilterLabelHighlights()
 // One handler for all three filter buttons; each carries its sort key in the control's user data.
 void CSWGuiInGameJournal::OnFilterPressed(CSWGuiControl* pControl)
 {
-    g_nJournalSortType = static_cast<int>(pControl->m_tail.m_nUserData);
+    g_nJournalSortType = static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
 
     CSWCJournal* pJournal = g_pAppManager->m_pClientExoApp->GetQuestJournal();
     void (CSWCJournal::*pfnSetSortBy)(int) =
@@ -773,13 +773,13 @@ CSWGuiInGameJournal::CSWGuiInGameJournal(CSWGuiManager* pGuiManager)
     void (CSWGuiObject::*pfnFilter)(CSWGuiControl*) =
         static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiInGameJournal::OnFilterPressed);
     m_btnFilterTime.m_tail.bFocusOnHover = 0;
-    m_btnFilterTime.m_tail.m_nUserData = JOURNAL_SORT_BY_DATE;
+    m_btnFilterTime.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(JOURNAL_SORT_BY_DATE));
     m_btnFilterTime.AddEvent(INPUTEVENT_GUI_A, this, pfnFilter);
     m_btnFilterName.m_tail.bFocusOnHover = 0;
-    m_btnFilterName.m_tail.m_nUserData = JOURNAL_SORT_BY_NAME;
+    m_btnFilterName.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(JOURNAL_SORT_BY_NAME));
     m_btnFilterName.AddEvent(INPUTEVENT_GUI_A, this, pfnFilter);
     m_btnFilterPlanet.m_tail.bFocusOnHover = 0;
-    m_btnFilterPlanet.m_tail.m_nUserData = JOURNAL_SORT_BY_PLANET;
+    m_btnFilterPlanet.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(JOURNAL_SORT_BY_PLANET));
     m_btnFilterPlanet.AddEvent(INPUTEVENT_GUI_A, this, pfnFilter);
 #endif
     m_btnMessages.m_tail.bFocusOnHover = 0;

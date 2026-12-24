@@ -307,13 +307,8 @@ template <class T> static inline void WriteAligned(T* p, uint64_t nByteOffset, c
 {
     WriteAligned(reinterpret_cast<T*>(reinterpret_cast<unsigned char*>(p) + nByteOffset), t);
 }
-// The length prefix of a string or void field is always copied.
-template <class T> static inline void WriteUnaligned(T* p, T t)
-{
-    K1FortifiedMemcpy(reinterpret_cast<char*>(p), &t, sizeof(T));
-}
-// The same copy through bionic's memcpy as the build's API level declares it (K1BionicMemcpy): the
-// void field's length prefix and the 64-bit integer fields.
+// The length prefix of a string or void field and the 64-bit integer fields are always copied, through
+// bionic's memcpy as the build's API level declares it (K1BionicMemcpy).
 template <class T> static inline void WriteUnalignedPlain(T* p, T t)
 {
     K1BionicMemcpy(reinterpret_cast<char*>(p), &t, sizeof(T));
@@ -2679,8 +2674,8 @@ int CResGFF::WriteFieldCExoString(CResStruct* pStruct, const CExoString& value, 
         }
 #if KOTOR1
         CResGFFAlignedPtr<CResGFFField> pFieldRef = AddField(pStruct, sLabel, 10);
+        CResGFFField field;
         if (pFieldRef.m_p != 0) {
-            CResGFFField field;
             field = GffGet(pFieldRef);
             CResGFFField* pField = &field;
 #else
@@ -2699,7 +2694,7 @@ int CResGFF::WriteFieldCExoString(CResStruct* pStruct, const CExoString& value, 
                 pField->nDataOrDataOffset = ByteSwap(static_cast<unsigned int>(reinterpret_cast<unsigned char*>(pData) - m_pFieldData));
                 pFieldRef.Set(field);
                 // K1: the length prefix is written for an empty string too.
-                WriteUnaligned(pData, ByteSwap(nLen));
+                WriteUnalignedPlain(pData, ByteSwap(nLen));
 #else
                 unsigned int tmp = ByteSwap(static_cast<unsigned int>(reinterpret_cast<unsigned char*>(pData) - m_pFieldData));
                 pField->nDataOrDataOffset = tmp;

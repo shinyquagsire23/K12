@@ -99,36 +99,35 @@ CSWGuiPartySelection::CSWGuiPartySelection(CSWGuiManager* pGuiManager)
     : CSWGuiPanel(pGuiManager)
 {
     CExoString sTag;
+    int i;
     m_bHasForcedNPC = 0;
     StartLoadFromLayout(CResRef("partyselection"));
 
-    for (int i = 0; i < 9; i++)
+    for (i = 0; i < 9; i++)
     {
-        CSWGuiPartySelectionData* pData = &m_aPartyData[i];
-
         sTag.Format(const_cast<char*>("LBL_NA%d"), i);  // idiom-exempt: char* literal, Format's parameter type
-        InitControl(pData->m_lblChar, sTag, 1);
+        InitControl(m_aPartyData[i].m_lblChar, sTag, 1);
         sTag.Format(const_cast<char*>("LBL_CHAR%d"), i);  // idiom-exempt: char* literal, Format's parameter type
-        InitControl(pData->m_lblNA, sTag, 1);
+        InitControl(m_aPartyData[i].m_lblNA, sTag, 1);
         sTag.Format(const_cast<char*>("BTN_NPC%d"), i);  // idiom-exempt: char* literal, Format's parameter type
-        InitControl(pData->m_button, sTag, 1);
+        InitControl(m_aPartyData[i].m_button, sTag, 1);
 
-        pData->m_button.AddEvent(INPUTEVENT_GUI_X, this,
+        m_aPartyData[i].m_button.AddEvent(INPUTEVENT_GUI_X, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPartySelection::OnToggled));
-        pData->m_button.AddEvent(INPUTEVENT_GUI_START, this,
+        m_aPartyData[i].m_button.AddEvent(INPUTEVENT_GUI_START, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPartySelection::OnToggled));
-        pData->m_button.AddEvent(SWGUIEVENT_FOCUS, this,
+        m_aPartyData[i].m_button.AddEvent(SWGUIEVENT_FOCUS, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPartySelection::OnEnter));
-        pData->m_button.AddEvent(SWGUIEVENT_UNFOCUS, this,
+        m_aPartyData[i].m_button.AddEvent(SWGUIEVENT_UNFOCUS, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPartySelection::OnExit));
 
-        pData->m_button.m_tail.m_nUserData = reinterpret_cast<unsigned long long>(pData);
-        pData->m_button.m_borderHilight.m_params.m_color =
+        m_aPartyData[i].m_button.m_tail.m_nUserData = &m_aPartyData[i];
+        m_aPartyData[i].m_button.m_borderHilight.m_params.m_color =
             CGuiInGame::COLOR_YELLOW;
-        pData->m_button.m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
+        m_aPartyData[i].m_button.m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
 
-        pData->m_bForced = 0;
-        pData->m_nIndex = i;
+        m_aPartyData[i].m_bForced = 0;
+        m_aPartyData[i].m_nIndex = i;
     }
 
     InitControl(m_lblCount,    CExoString("LBL_COUNT"),     1);
@@ -165,7 +164,7 @@ CSWGuiPartySelection::CSWGuiPartySelection(CSWGuiManager* pGuiManager)
     IosAddButtonIcon(&m_btnDone, 'a');
     IosAddButtonIcon(&m_btnBack, 'b');
 
-    for (int i = 0; i < 9; i++)
+    for (i = 0; i < 9; i++)
         m_aPartyData[i].m_button.AddEvent(INPUTEVENT_GUI_A, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPartySelection::OnDone));
 }
@@ -195,7 +194,7 @@ CSWGuiPartySelection::CSWGuiPartySelection(CSWGuiManager* pGuiManager)
         pData->m_button.AddEvent(SWGUIEVENT_UNFOCUS, this,
             static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPartySelection::OnExit));
 
-        pData->m_button.m_tail.m_nUserData = reinterpret_cast<unsigned long long>(pData);
+        pData->m_button.m_tail.m_nUserData = pData;
         pData->m_button.m_borderHilight.m_params.m_color =
             CGuiInGame::COLOR_NEW_HIGHLIGHT;
         pData->m_button.m_borderHilight.m_params.SetPulsingAlpha(1, 1, 0);
@@ -342,7 +341,7 @@ void CSWGuiPartySelection::OnToggled(CSWGuiControl* pControl)
     }
     else
     {
-        pData = reinterpret_cast<CSWGuiPartySelectionData*>(pControl->m_tail.m_nUserData);
+        pData = static_cast<CSWGuiPartySelectionData*>(pControl->m_tail.m_nUserData);
     }
 
     if (pData->m_bSelectable)
@@ -394,7 +393,7 @@ void CSWGuiPartySelection::OnEnter(CSWGuiControl* pControl)
 {
     CServerExoApp* pServerApp = g_pAppManager->m_pServerExoApp;
     CSWPartyTable* pTable = pServerApp->GetPartyTable();
-    CSWGuiPartySelectionData* pData = reinterpret_cast<CSWGuiPartySelectionData*>(pControl->m_tail.m_nUserData);
+    CSWGuiPartySelectionData* pData = static_cast<CSWGuiPartySelectionData*>(pControl->m_tail.m_nUserData);
 
     if (pTable->GetIsNPCAvailable(pData->m_nIndex))
     {
@@ -472,7 +471,7 @@ void CSWGuiPartySelection::OnEnter(CSWGuiControl* pControl)
     uint64_t i;
     CServerExoApp* pServerApp = g_pAppManager->m_pServerExoApp;
     CSWPartyTable* pTable = pServerApp->GetPartyTable();
-    CSWGuiPartySelectionData* pData = reinterpret_cast<CSWGuiPartySelectionData*>(pControl->m_tail.m_nUserData);
+    CSWGuiPartySelectionData* pData = static_cast<CSWGuiPartySelectionData*>(pControl->m_tail.m_nUserData);
 
     if (pTable->GetIsNPCAvailable(pData->m_nIndex))
     {
@@ -1539,7 +1538,7 @@ void CSWGuiPartySelection::OnExit(CSWGuiControl* pControl)
     // The roster record the constructor parked in the button's control payload; it owns the
     // lazily built 3D-preview creature.
 #if !KOTOR1
-    CSWGuiPartySelectionData* pData = reinterpret_cast<CSWGuiPartySelectionData*>(pControl->m_tail.m_nUserData);
+    CSWGuiPartySelectionData* pData = static_cast<CSWGuiPartySelectionData*>(pControl->m_tail.m_nUserData);
     if (pData->m_pCreature)
     {
         delete pData->m_pCreature;

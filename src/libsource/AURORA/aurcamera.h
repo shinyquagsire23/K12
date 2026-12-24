@@ -144,13 +144,11 @@ public:
     int    m_nViewW;
     int    m_nViewH;
     int    m_nViewVolumeSet;
-    struct ViewState {
-        // Six view-frustum planes, near, far, then the four sides.
-        List<Plane> m_aViewVolumes;
-        Plane  m_fadePlane;
-        Plane  m_fadeNear;
-        Plane  m_fadeFar;
-    } m_viewState;
+    // Six view-frustum planes, near, far, then the four sides.
+    List<Plane> m_aViewVolumes;
+    Plane  m_fadePlane;
+    Plane  m_fadeNear;
+    Plane  m_fadeFar;
 };
 
 // AsCAurObject returns this because the CAurObject subobject is the Gob subobject (Gob derives
@@ -180,8 +178,8 @@ inline Vector Camera::GetPreviousPosition() { return m_vPreviousPosition; }
 
 inline void Camera::SetFadePlanes(Plane& pFadeNear, Plane& pFadeFar)
 {
-    m_viewState.m_fadeNear = pFadeNear;
-    m_viewState.m_fadeFar = pFadeFar;
+    m_fadeNear = pFadeNear;
+    m_fadeFar = pFadeFar;
 }
 
 inline void* Camera::AsCamera() { return this; }

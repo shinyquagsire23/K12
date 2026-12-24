@@ -1762,9 +1762,24 @@ int CServerExoAppInternal::CopyModuleToCurrentGame(const CExoString& src, const 
     return result;
 }
 #else
+#if defined(__arm__) && !defined(K2_HOST_BUILD)
+extern "C" int CopyFileA(const char* pSource, const char* pDest, int bFailIfExists);
+extern "C" unsigned int GetFileAttributesA(const char* pPath);
+extern "C" int SetFileAttributesA(const char* pPath, unsigned int dwAttributes);
+#endif
+
 int CServerExoAppInternal::CopyModuleToCurrentGame(const CExoString& src, const CExoString& dst, unsigned short unused)
 {
     K2_UNUSED(unused);
+#if defined(__arm__) && !defined(K2_HOST_BUILD)  // ARCH SPLIT (audit later): the K2 armv7 image copies through the Win32 layer
+    if (!CopyFileA(src.CStr(), dst.CStr(), 0)) {
+        GetLastError();
+        return 0;
+    }
+    if ((GetFileAttributesA(dst.CStr()) & 0x01) != 0)  // FILE_ATTRIBUTE_READONLY
+        SetFileAttributesA(dst.CStr(), 0x80);  // FILE_ATTRIBUTE_NORMAL
+    return 1;
+#else
     FILE* fin = fopen(src.CStr(), "rb");
     FILE* fout = fopen(dst.CStr(), "wb");
     int result;
@@ -1792,6 +1807,7 @@ int CServerExoAppInternal::CopyModuleToCurrentGame(const CExoString& src, const 
     }
     fclose(fout);
     return result;
+#endif
 }
 #endif
 
@@ -4493,6 +4509,19 @@ LAB_HaveResult:
             if (freeSpace < static_cast<uint64_ll_t>(size))
             {
                 m_pSWSMessage->SendServerToPlayerSaveLoad_Status(pPlayer, 1, 1);
+#ifdef K2_FIX_ENGINE_BUGS
+                if (pPlayer == 0)
+                {
+                    CSWReentrantServerStats* pInfo = g_pAppManager->m_pLoadGameErrorInfo;
+                    CExoString sMegabytes;
+                    sMegabytes.Format(const_cast<char*>("%d"), static_cast<int>((size - freeSpace + 0xfffff) >> 20));
+                    pInfo->m_flag = 1;
+                    pInfo->m_nStallEvent = CSWReentrantServerStats::STALL_EVENT_LOAD_MODULE;
+                    pInfo->m_bStallFirstFrame = 1;
+                    DealWithLoadGameError(CSWReentrantServerStats::LOAD_ERROR_DISK_FULL);
+                    g_pTlkTable->SetCustomToken(0, sMegabytes);
+                }
+#endif
                 return 0;
             }
         }

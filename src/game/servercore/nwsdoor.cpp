@@ -608,30 +608,31 @@ Vector CSWSDoor::GetActionPoint(int state, unsigned char pointIndex) {
 // The lock DC by formula. Formula 4 shifts the base DC by -5/0/+5 for difficulty 0/1/2 and floors it
 // at zero; any other formula starts from m_openLockDiffMod plus 21 (16 + 5 x difficulty below 3), and
 // formula 3 also adds the PC's level at spawn plus 7.
-// EFFECTIVE (arm64): one commutative add takes its operands in the other order (m_openLockDiffMod + adj
-// in the orig, adj + m_openLockDiffMod here): InstCombine puts the zero-extended byte load on the right
-// and Reassociate ranks the adj select above it.
 unsigned char CSWSDoor::GetOpenLockDC() {
     unsigned char formula = m_openLockDiff;
-    int bLevelScaled;
-    int adj;
-    unsigned char result;
+    int nScale;
+    int nModifier;
+    unsigned char nDC = 0;
     if (formula == 4) {
-        unsigned char diff = g_pAppManager->m_pClientExoApp->GetClientOptions()->m_difficultyLevel;
-        int val = (diff < 3) ? diff * 5 - 5 : 0;
-        val += m_openLockDC;
-        result = val < 0 ? 0 : val;
-    } else {
-        bLevelScaled = formula == 3;
-        {
-            unsigned char diff = g_pAppManager->m_pClientExoApp->GetClientOptions()->m_difficultyLevel;
-            adj = (diff < 3) ? diff * 5 + 16 : 21;
+        switch (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_difficultyLevel) {
+            case 0: nModifier = -5; break;
+            case 1: nModifier = 0; break;
+            case 2: nModifier = 5; break;
+            default: nModifier = 0; break;
         }
-        // Read unsigned even though the declared field is a signed char.
-        result = static_cast<unsigned char>(m_openLockDiffMod) + adj + m_nPCLevelAtSpawn + 7;
-        if (!bLevelScaled) result = static_cast<unsigned char>(m_openLockDiffMod) + adj;
+        if (m_openLockDC + nModifier > 0)
+            nDC = m_openLockDC + nModifier;
+    } else {
+        nScale = formula == 3;
+        switch (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_difficultyLevel) {
+            case 0: nModifier = -5; break;
+            case 1: nModifier = 0; break;
+            case 2: nModifier = 5; break;
+            default: nModifier = 0; break;
+        }
+        nDC = (m_nPCLevelAtSpawn + 7) * nScale + m_openLockDiffMod + (nModifier + 21);
     }
-    return result;
+    return nDC;
 }
 #endif
 
@@ -888,21 +889,19 @@ Vector CSWSDoor::GetNearestActionPoint(const Vector& pos, int stateOverride) {
     return result;
 }
 
-// EFFECTIVE: K1 MATCH; K2 has the orig's pads and frame, and the orig tail-merges the Tag default's
-// destructor call into the next cleanup block (+4 B).
 int CSWSDoor::LoadDoorExternal(CResGFF* pGFF, CResStruct* pStruct, int external) {
     int success;
+    int result = 1;
     if (external == 0) {
         LoadDoor(pGFF, pStruct, external);
     } else {
         CResRef templateResRef = pGFF->ReadFieldCResRef(pStruct, const_cast<char*>("TemplateResRef"), success, CResRef(""));
         if (success == 0 || LoadFromTemplate(templateResRef) == 0) {
-            return 0;
-        }
-        m_transitionDestination = pGFF->ReadFieldCExoLocString(pStruct, const_cast<char*>("TransitionDestination"), success, m_transitionDestination);
-        m_linkedTo = pGFF->ReadFieldCExoString(pStruct, const_cast<char*>("LinkedTo"), success, CExoString(""));
-        m_linkedToFlags = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("LinkedToFlags"), success, 0);
-        {
+            result = 0;
+        } else {
+            m_transitionDestination = pGFF->ReadFieldCExoLocString(pStruct, const_cast<char*>("TransitionDestination"), success, m_transitionDestination);
+            m_linkedTo = pGFF->ReadFieldCExoString(pStruct, const_cast<char*>("LinkedTo"), success, CExoString(""));
+            m_linkedToFlags = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("LinkedToFlags"), success, 0);
             CExoString str;
             CResRef linkedToModuleResRef = pGFF->ReadFieldCResRef(pStruct, const_cast<char*>("LinkedToModule"), success, CResRef(""));
             linkedToModuleResRef.CopyToString(str);
@@ -916,9 +915,11 @@ int CSWSDoor::LoadDoorExternal(CResGFF* pGFF, CResStruct* pStruct, int external)
 #endif
         }
     }
-    CSWSModule* pModule = g_pAppManager->m_pServerExoApp->GetModule();
-    pModule->AddObjectToLookupTable(m_sTag, m_objectId);
-    return 1;
+    if (result) {
+        CSWSModule* pModule = g_pAppManager->m_pServerExoApp->GetModule();
+        pModule->AddObjectToLookupTable(m_sTag, m_objectId);
+    }
+    return result;
 }
 
 // Reads the door's whole persistent state out of a UTD GFF struct, the exact mirror of SaveDoor below

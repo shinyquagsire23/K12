@@ -64,7 +64,6 @@ void CSWNameGen::UnloadNameTable()
 // selects and that pair's trigram leaf, every later letter from the leaf's continue or end entry.
 // Each draw scans the entry's cumulative distribution; a draw that runs past the entry backs the
 // name up a letter or restarts it, and after five restarts the empty string comes back.
-// EFFECTIVE (arm64 and K1 armv7): only the retry test's block placement differs.
 CExoString CSWNameGen::GetRandomName(unsigned char nLength)
 {
     char szName[64];
@@ -162,10 +161,11 @@ CExoString CSWNameGen::GetRandomName(unsigned char nLength)
         if (p2da->Load2DArray()) {
             bOK = 1;
             for (i = 0; i < p2da->m_nRows; i++) {
-                int bFound = p2da->GetCExoStringEntry(i, CExoString("Name"), &sEntry);
-                if (bFound && sEntry.CompareNoCase(sName) != 0) {
-                    bOK = 0;
-                    break;
+                if (p2da->GetCExoStringEntry(i, CExoString("Name"), &sEntry)) {
+                    if (sEntry.CompareNoCase(sName) != 0) {
+                        bOK = 0;
+                        break;
+                    }
                 }
             }
             p2da->Unload2DArray();
@@ -182,7 +182,6 @@ CExoString CSWNameGen::GetRandomName(unsigned char nLength)
 // nGender is a part bitmask: 1 and 2 request a first name ("m" or "f" table suffix), 4 a last
 // name ("l"); asking for both first-name bits is rejected. nLength is the length budget, split
 // between the two parts when both are requested (0: no budget).
-// EFFECTIVE (arm64): register choice and the re-materialised `/ 3` multiplier; block placement.
 CExoString CSWNameGen::GetRandomName(unsigned short nSpecies, unsigned char nGender,
                                     unsigned char nLength)
 {

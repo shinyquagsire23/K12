@@ -514,6 +514,11 @@ void CSWGuiFeatsCharGen::OnAcceptButton()
     }
 }
 
+static inline void SetBoxMessage(CSWGuiMessageBox* pBox, const uint64_t& nStrRef)
+{
+    pBox->SetMessage(nStrRef);
+}
+
 // X (or a double click): toggle the focused feat. A row in the available list becomes chosen
 // (refused outright when nothing is left to spend), a row in the chosen list goes back; the other two
 // lists explain themselves through the query box.
@@ -538,11 +543,11 @@ void CSWGuiFeatsCharGen::OnFeatPicked(unsigned short nFeat)
         RemoveChosenFeat(nFeat);
         BuildButtons();
         return;
-    case DRAW_STATE_OWNED:
-        nStrRef = STRREF_CANNOT_DESELECT_OWNED_FEAT;
-        break;
     case DRAW_STATE_GRANTED:
         nStrRef = STRREF_FEAT_GRANTED_AT_LEVEL;
+        break;
+    case DRAW_STATE_OWNED:
+        nStrRef = STRREF_CANNOT_DESELECT_OWNED_FEAT;
         break;
     case DRAW_STATE_UNAVAILABLE:
         nStrRef = STRREF_FEAT_PREREQUISITES_NOT_MET;
@@ -555,7 +560,7 @@ void CSWGuiFeatsCharGen::OnFeatPicked(unsigned short nFeat)
         g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pSoloModeQueryBox;
     pBox->SetAllowCancel(0);
     pBox->SetCallback(0, 0, 0);
-    pBox->SetMessage(nStrRef);
+    SetBoxMessage(pBox, nStrRef);
     m_pGuiManager->AddPanel(pBox, 1, 1);
 }
 

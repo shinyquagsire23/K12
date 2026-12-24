@@ -32,9 +32,7 @@ public:
     virtual void  EnableDistortion();
     virtual void  DisableDistortion();
 
-    unsigned short     m_anTextureData[10];    // the head record's data block; ReplaceTexture writes here
-    unsigned char      m_nTextureCount;        // the head record's count/offset byte pair
-    unsigned char      m_nTextureOffset;
+    TextureCache       m_textureCache;         // the head record; ReplaceTexture writes here
     char               _pad1e[2];
     CResRef            m_resTexture;
     int                m_bTextureDataCached;

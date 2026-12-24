@@ -641,10 +641,11 @@ int CSWCCreature::IsLeaderUsableItem(CSWSItem* pItem, int unused, unsigned char 
         int bUsable;
         if (pItem->m_bPlot) {
             if ((nType & 2) && pItem->GetBaseItem()->m_nItemType == ITEM_TYPE_TRAP_KIT) {
-                bUsable = pItem->GetPropertyByType(&pProperty, ITEM_PROPERTY_TRAP, 0)
-                              ? (static_cast<unsigned char>(pProperty->m_bUseable)
-                                     ? pLeader->m_pStats->GetCanUseSkill(SKILL_DEMOLITIONS) : 0)
-                              : 1;
+                if (pItem->GetPropertyByType(&pProperty, ITEM_PROPERTY_TRAP, 0) &&
+                    (!static_cast<unsigned char>(pProperty->m_bUseable) ||
+                     !pLeader->m_pStats->GetCanUseSkill(SKILL_DEMOLITIONS)))
+                    return 0;
+                bUsable = 1;
             } else {
                 if (!pItem->GetPropertyByType(&pProperty, ITEM_PROPERTY_ACTIVATE_ITEM, 0))
                     return 0;
@@ -686,10 +687,11 @@ int CSWCCreature::IsLeaderUsableItem(CSWSItem* pItem, int unused, unsigned char 
                         return 0;
                     bUsable = 1;
                 } else if ((nType & 2) && pItem->GetBaseItem()->m_nItemType == ITEM_TYPE_TRAP_KIT) {
-                    bUsable = pItem->GetPropertyByType(&pProperty, ITEM_PROPERTY_TRAP, 0)
-                                  ? (static_cast<unsigned char>(pProperty->m_bUseable)
-                                         ? pLeader->m_pStats->GetCanUseSkill(SKILL_DEMOLITIONS) : 0)
-                                  : 1;
+                    if (pItem->GetPropertyByType(&pProperty, ITEM_PROPERTY_TRAP, 0) &&
+                        (!static_cast<unsigned char>(pProperty->m_bUseable) ||
+                         !pLeader->m_pStats->GetCanUseSkill(SKILL_DEMOLITIONS)))
+                        return 0;
+                    bUsable = 1;
                 } else {
                     if (!pItem->GetPropertyByType(&pProperty, ITEM_PROPERTY_ACTIVATE_ITEM, 0) ||
                         !static_cast<unsigned char>(pProperty->m_bUseable))
@@ -2034,7 +2036,6 @@ void CSWCCreature::EvaluateNewWayPoints(int nCount, Vector* pPoints, int nId, co
 // server. The direct line wins; otherwise a bisection search along it, and with b == 2 a
 // side-step fan search runs before the commit.
 int CSWCCreature::ClientSideWalkCommand(Vector& pos, unsigned char a, unsigned char b) {
-    int bFound;
     CSWCModule* pModule = g_pAppManager->m_pClientExoApp->GetModule();
     CSWCArea* pArea = pModule->m_pArea;
     if (GetCurrentAnimation() == SERVER_ANIMATION_DEAD || GetCurrentAnimation() == SERVER_ANIMATION_DEAD_2 ||
@@ -2056,146 +2057,130 @@ int CSWCCreature::ClientSideWalkCommand(Vector& pos, unsigned char a, unsigned c
         GetCurrentAnimation() == SERVER_ANIMATION_ACTIVATE_ITEM || GetCurrentAnimation() == 10071)
         return 0;
     int bCommandable = m_bCommandable;
-    if (pModule == 0 || bCommandable == 0 || pModule->m_pArea == 0)
+    if (pModule == 0 || bCommandable == 0 || pModule->m_pArea == 0) {
         return 0;
-
-    float fHit = m_pCreatureAppearance->m_fPersonalSpace;
-    float fHeight = m_pCreatureAppearance->GetHeight();
-    Vector vResult = {0.0f, 0.0f, 0.0f};
-    float fSpeed = 1.0f;
-
-    if (pArea->TestDirectLine(m_objectId, m_desiredPosition, pos, fHit, fHeight, 1, 0) == 1) {
-        vResult = pos;
-    } else if (b == 1 || b == 2) {
-        Vector vDelta;
-        vDelta = Vector(pos.x - m_position.x, pos.y - m_position.y, 0.0f);
-        if (vDelta.x * vDelta.x + vDelta.y * vDelta.y + vDelta.z * vDelta.z == 0.0f)
-            vDelta = Vector(1.0f, 0.0f, 0.0f);
-        if (b == 1) {
-            if (AnimationStationary(GetCurrentAnimation()) == 0) {
-                Vector vN = normalize(vDelta);
-                if (m_vMovingOrientation.x * vN.x + m_vMovingOrientation.y * vN.y + m_vMovingOrientation.z * vN.z < 0.5f)
-                    return 0;
-            }
-        }
-        float fStep = 0.5f;
-        float fDec = 0.25f;
-        bFound = 0;
-        while (fDec > 0.005f) {
-            Vector vTest;
-            vTest = m_desiredPosition + fStep * (pos - m_desiredPosition);
-            if (pArea->TestDirectLine(m_objectId, m_desiredPosition, vTest, fHit, fHeight, 1, 0) ==
-                1) {
-                vResult = vTest;
-                bFound = 1;
-                fStep += fDec;
-            } else {
-                fStep -= fDec;
-            }
-            fDec *= 0.5f;
-        }
-        if (bFound == 1) {
-            g_pAppManager->m_pClientExoApp->m_pInternal->ResetDrivingTimers(fStep);
-        } else if (b == 2 && bFound == 0) {
-            Vector vFrom = m_desiredPosition;
-            Vector vDir = normalize(pos - vFrom);
-            Vector vTest = {0.0f, 0.0f, 0.0f};
-            float fMag = magnitude(pos - vFrom);
-            Vector vPerpB = normalize(Vector(vDir.y, -vDir.x, 0.0f));
-            Vector vPerpA = normalize(-vPerpB);
-            Vector vDirA = vDir;
-            Vector vDirB = vDir;
-            int bA = 1;
-            int bB = 1;
-            int nStatusA;
-            int nStatusB;
-            for (int i = 0; i < 15 && (bA != 0 || bB != 0); i++) {
-                Vector vA;
-                Vector vB;
-                vA = normalize(vDirA + vPerpA);
-                vB = normalize(vDirB + vPerpB);
-                if (bA) {
-                    vTest = m_position + fMag * vA;
-                    nStatusA = pArea->TestDirectLine(m_objectId, vFrom, vTest, fHit, fHeight, 1, 0);
-                }
-                if (bB) {
-                    vTest = m_position + fMag * vB;
-                    nStatusB = pArea->TestDirectLine(m_objectId, vFrom, vTest, fHit, fHeight, 1, 0);
-                }
-                if (bA) {
-                    if (nStatusA != 0) {
-                        vPerpA = vA;
-                    } else {
-                        vDirA = vA;
-                        bA = (nStatusB == 0);
-                    }
-                }
-                if (bB) {
-                    if (nStatusB != 0) {
-                        vPerpB = vB;
-                    } else {
-                        vDirB = vB;
-                        bB = (nStatusA == 0);
-                    }
-                }
-            }
-            Vector vBest = {0.0f, 0.0f, 0.0f};
-            if (bA == bB) {
-                if (dot(vDir, vPerpA) > dot(vDir, vPerpB))
-                    vBest = vPerpA;
-                else
-                    vBest = vPerpB;
-            } else if (bA) {
-                vBest = vPerpA;
-            } else if (bB) {
-                vBest = vPerpB;
-            }
-            float fProj = dot(vDir, vBest);
-            fProj = (fProj > 0.25f) ? fProj : 0.25f;
-            vResult = m_position + fMag * fProj * vBest;
-            if (pArea->TestDirectLine(m_objectId, vFrom, vResult, fHit, fHeight, 1, 0) != 1)
-                return 0;
-            fSpeed = fProj;
+    } else {
+        float fHit = m_pCreatureAppearance->m_fPersonalSpace;
+        float fHeight = m_pCreatureAppearance->GetHeight();
+        Vector vFinal(0.0f, 0.0f, 0.0f);
+        int bFound = 0;
+        float fSpeed = 1.0f;
+        if (pArea->TestDirectLine(m_objectId, m_desiredPosition, pos, fHit, fHeight, 1, 0) == 1) {
+            vFinal = pos;
         } else {
-            return 0;
+            int bLeftHit;
+            int bRightHit;
+            if (b != 1 && b != 2)
+                return 0;
+            Vector vDirection;
+            vDirection = Vector(pos.x - m_position.x, pos.y - m_position.y, 0.0f);
+            if (dot(vDirection, vDirection) == 0.0f)
+                vDirection = Vector(1.0f, 0.0f, 0.0f);
+            if (b == 1) {
+                if (AnimationStationary(GetCurrentAnimation()) == 0) {
+                    Vector vN = normalize(vDirection);
+                    if (dot(m_vMovingOrientation, vN) < 0.5f)
+                        return 0;
+                }
+            }
+            float fFraction = 0.5f;
+            for (float fStep = 0.25f; fStep > 0.005f; fStep *= 0.5f) {
+                Vector vTest;
+                vTest = m_desiredPosition + fFraction * (pos - m_desiredPosition);
+                if (pArea->TestDirectLine(m_objectId, m_desiredPosition, vTest, fHit, fHeight, 1, 0) == 1) {
+                    vFinal = vTest;
+                    fFraction += fStep;
+                    bFound = 1;
+                } else {
+                    fFraction -= fStep;
+                }
+            }
+            if (bFound == 1) {
+                g_pAppManager->m_pClientExoApp->m_pInternal->ResetDrivingTimers(fFraction);
+            } else if (b == 2 && bFound == 0) {
+                Vector vStart = m_desiredPosition;
+                Vector vForward = normalize(pos - vStart);
+                Vector vTry;
+                float fDistance = magnitude(pos - vStart);
+                Vector vRight = normalize(Vector(vForward.y, -vForward.x, 0.0f));
+                Vector vLeft = normalize(-vRight);
+                Vector vLeftOpen = vForward;
+                Vector vRightOpen = vForward;
+                int bLeft = 1;
+                int bRight = 1;
+                for (int i = 0; i < 15 && (bLeft || bRight); i++) {
+                    Vector vLeftTest;
+                    Vector vRightTest;
+                    vLeftTest = normalize(vLeft + vLeftOpen);
+                    vRightTest = normalize(vRight + vRightOpen);
+                    if (bLeft) {
+                        vTry = m_position + fDistance * vLeftTest;
+                        bLeftHit = pArea->TestDirectLine(m_objectId, vStart, vTry, fHit, fHeight, 1, 0);
+                    }
+                    if (bRight) {
+                        vTry = m_position + fDistance * vRightTest;
+                        bRightHit = pArea->TestDirectLine(m_objectId, vStart, vTry, fHit, fHeight, 1, 0);
+                    }
+                    if (bLeft) {
+                        if (bLeftHit) {
+                            vLeft = vLeftTest;
+                        } else {
+                            bLeft = !bRightHit;
+                            vLeftOpen = vLeftTest;
+                        }
+                    }
+                    if (bRight) {
+                        if (bRightHit) {
+                            vRight = vRightTest;
+                        } else {
+                            bRight = !bLeftHit;
+                            vRightOpen = vRightTest;
+                        }
+                    }
+                }
+                Vector vBest(0.0f, 0.0f, 0.0f);
+                if (bLeft == bRight) {
+                    if (dot(vForward, vLeft) > dot(vForward, vRight))
+                        vBest = vLeft;
+                    else
+                        vBest = vRight;
+                } else if (bLeft) {
+                    vBest = vLeft;
+                } else if (bRight) {
+                    vBest = vRight;
+                }
+                float fProj = dot(vBest, vForward);
+                fProj = (fProj > 0.25f) ? fProj : 0.25f;
+                vFinal = m_position + (fDistance * fProj) * vBest;
+                if (pArea->TestDirectLine(m_objectId, vStart, vFinal, fHit, fHeight, 1, 0) != 1)
+                    return 0;
+                fSpeed = fProj;
+            } else {
+                return 0;
+            }
         }
-    } else {
-        return 0;
-    }
-
-    if (b == 2) {
-        m_fWayPointSpeed = fSpeed;
-        m_bHasWayPointSpeed = 1;
-    } else {
-        m_bHasWayPointSpeed = 0;
-        if (a == 1 && m_bMovementSpeedLimited == 0)
-            SetAnimation(SERVER_ANIMATION_RUN, 0, 0);
-        else
-            SetAnimation(SERVER_ANIMATION_WALK, 0, 0);
-    }
-    Vector* pWayPoints = new Vector[2];
-    pWayPoints[0] = m_desiredPosition;
-    pWayPoints[1] = vResult;
+        if (b == 2) {
 #if KOTOR1
-// K1: the way-point copy is written out here rather than called.
-    if (m_wayPointCount == 2) {
-        memcpy(m_pWayPoints, pWayPoints, 2 * sizeof(Vector));
-        m_pCurrentWayPoint = m_pWayPoints;
-    } else {
-        m_wayPointCount = 2;
-        if (m_pWayPoints != 0)
-            delete[] m_pWayPoints;
-        Vector* pNewPoints = new Vector[2]();
-        m_pWayPoints = pNewPoints;
-        m_pCurrentWayPoint = pNewPoints;
-        memcpy(pNewPoints, pWayPoints, 2 * sizeof(Vector));
-    }
+            reinterpret_cast<int&>(m_fWayPointSpeed) = reinterpret_cast<int&>(fSpeed);
 #else
-    SetWayPoints(2, pWayPoints);
+            m_fWayPointSpeed = fSpeed;
 #endif
-    m_bServerWayPoints = 0;
-    delete[] pWayPoints;
-    pos = vResult;
+            m_bHasWayPointSpeed = 1;
+        } else {
+            m_bHasWayPointSpeed = 0;
+            if (a == 1 && !m_bMovementSpeedLimited)
+                SetAnimation(SERVER_ANIMATION_RUN, 0, 0);
+            else
+                SetAnimation(SERVER_ANIMATION_WALK, 0, 0);
+        }
+        Vector* pWayPoints = new Vector[2];
+        pWayPoints[0] = m_desiredPosition;
+        pWayPoints[1] = vFinal;
+        SetWayPoints(2, pWayPoints);
+        m_bServerWayPoints = 0;
+        delete[] pWayPoints;
+        pos = vFinal;
+    }
     return 1;
 }
 
@@ -3046,8 +3031,12 @@ void HitEvent(CAurObject* pObject, char* pEvent, void* pData) {
     CSWCObject* pTarget;
     int nAbortOnParry;
     if (pData == 0) {
+#ifdef K2_FIX_ENGINE_BUGS
+        return;
+#else
         pTarget = 0;
         pAttacker = 0;
+#endif
     } else {
         pTarget = static_cast<CSWCObject*>(g_pAppManager->m_pClientExoApp->GetGameObject(
             pAttackData->m_weaponObjectId));
@@ -3972,8 +3961,11 @@ void CSWCCreature::ActionPushAway(unsigned int n, CSWCCreature* pTarget) {
             pLeader->ClearAllActions();
             Vector vDir = vUs - vLeader;
             vDir = normalize(vDir);
-            Vector vDest = m_position + vDir;
-            SetOrientation(-vDir);
+            float fX = vDir.x;
+            float fY = vDir.y;
+            float fZ = vDir.z;
+            Vector vDest(m_position.x + fX, m_position.y + fY, m_position.z + fZ);
+            SetOrientation(Vector(-fX, -fY, -fZ));
             CWalkHitInfo hitInfo;
             int status = g_pAppManager->m_pServerExoApp->TestDirectLine(
                 m_objectId, static_cast<CSWSArea*>(GetServerObject()->GetArea())->m_resRef, m_position, vDest,
@@ -4276,16 +4268,16 @@ void SwitchWeaponEvent(CAurObject* pObject, char* pEvent, void* pData) {
     CSWCCreature* pCreature = static_cast<CSWCCreature*>(pData);
     CSWCItem* pOldItem = 0;  // Initialized where the engine reads it stale.
     int bLoading = 0;
-    int bForceUpdate = 0;
     int bUpdate = 1;
+    int bForceUpdate = 0;
     if (pEvent != 0) {
+        int bInCombat = 1;
         if (strcmp(pEvent, "AppearanceForceUpdate") == 0) {
             bForceUpdate = 1;
-            bUpdate = (pCreature != 0) ? (pCreature->m_bInCombat != 0) : 1;
+            bInCombat = (pCreature != 0) ? (pCreature->m_bInCombat != 0) : 1;
         }
         bLoading = (strcmp(pEvent, "Loading") == 0);
-        if (bLoading != 0)
-            bUpdate = 0;
+        bUpdate = bLoading ? 0 : bInCombat;
     }
     if (pCreature == 0)
         return;
@@ -5441,11 +5433,16 @@ int CSWCCreature::SetAppearance(CCAppearanceInfo* pInfo, unsigned char flags, in
         GetCurrentAnimation();  // Result discarded.
     }
     if (flags & 1) {
-        Vector vPos = m_position;
-        Vector vDesired = m_desiredPosition;
-        Vector vOrient = m_orientation;
-        Vector vMovingOrientation = m_vMovingOrientation;
-        Vector vStationaryOrientation = m_vStationaryOrientation;
+        Vector vPos;
+        Vector vDesired;
+        Vector vOrient;
+        Vector vMovingOrientation;
+        Vector vStationaryOrientation;
+        vPos = m_position;
+        vDesired = m_desiredPosition;
+        vOrient = m_orientation;
+        vMovingOrientation = m_vMovingOrientation;
+        vStationaryOrientation = m_vStationaryOrientation;
         if (m_pCreatureAppearance->CreateBodyAppearance(pInfo) == 0)
             return 0;
         SetPosition(vPos);
@@ -5739,9 +5736,10 @@ void CSWCCreature::UpdateRelativePerception(CSWVisibilityNode* pNode) {
     if (pTarget == 0)
         return;
     unsigned char nFlags = pNode->m_flags;
+    int bHeardOnly = (nFlags & 3) == 2;
     if (m_pArea->GetObjectsAtPositionVisible(pTarget->m_position) != 1)
         return;
-    if ((nFlags & 0x10) != 0 || (nFlags & 3) == 2) {
+    if ((nFlags & 0x10) != 0 || bHeardOnly) {
         if (pTarget->m_bVisibilityEffectApplied == 0) {
             Vector vZero = {};
             pTarget->AddVisualEffect(VFX_DUR_INVISIBILITY, 0, OBJECT_INVALID, OBJECT_INVALID, 0, 0, vZero);
@@ -5751,7 +5749,7 @@ void CSWCCreature::UpdateRelativePerception(CSWVisibilityNode* pNode) {
     }
     if ((nFlags & 0x11111111) != 1)
         return;
-    if ((nFlags & 3) == 2)
+    if (bHeardOnly)
         return;
     if (pTarget->m_bVisibilityEffectApplied != 1)
         return;
@@ -6156,29 +6154,29 @@ unsigned long long CSWCCreature::GetEquippedItemID(unsigned int nSlot) {
 // item's model is always torn down. A hand slot keeps its old item when the incoming id already
 // sits in the other hand.
 void CSWCCreature::EquipToInventorySlot(unsigned int nSlot, CSWCItem* pItem) {
-    Gob* pModel = 0;
-    unsigned long long itemId = OBJECT_INVALID;
+    Gob* pModel;
+    unsigned long long itemId;
     if (pItem != 0) {
         pModel = pItem->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1);
         itemId = pItem->m_objectId;
         pItem->SetEquippedBy(this);
+    } else {
+        pModel = 0;
+        itemId = OBJECT_INVALID;
     }
 
-    CSWCItem* pOld = g_pAppManager->m_pClientExoApp->GetItemByGameObjectID(GetEquippedItemID(nSlot));
+    unsigned long long slotId = GetEquippedItemID(nSlot);
+    CSWCItem* pOld = g_pAppManager->m_pClientExoApp->GetItemByGameObjectID(slotId);
 
-    if (nSlot == MSG_SLOT_BODY) {
-        if (pModel != 0) pModel->AttachToScene(0);
-        if (m_aEquippedItemIds[1] != itemId) SetItemUnEquippedByMe(m_aEquippedItemIds[1]);
-        m_aEquippedItemIds[1] = itemId;
-    } else if (nSlot == MSG_SLOT_RIGHT_WEAPON || nSlot == MSG_SLOT_LEFT_WEAPON) {
+    if (nSlot == MSG_SLOT_RIGHT_WEAPON || nSlot == MSG_SLOT_LEFT_WEAPON) {
         if (GetEquippedItemID(nSlot) != itemId) {
             if (nSlot == MSG_SLOT_RIGHT_WEAPON) {
-                if (GetEquippedItemID(MSG_SLOT_LEFT_WEAPON) != itemId ||
-                    GetEquippedItemID(MSG_SLOT_LEFT_WEAPON) == CGameObjectArray::INVALIDOBJID)
-                    SetItemUnEquippedByMe(GetEquippedItemID(nSlot));
+                if (GetEquippedItemID(MSG_SLOT_LEFT_WEAPON) == CGameObjectArray::INVALIDOBJID ||
+                    GetEquippedItemID(MSG_SLOT_LEFT_WEAPON) != itemId)
+                    SetItemUnEquippedByMe(GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON));
             } else {
-                if (GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON) != itemId ||
-                    GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON) == CGameObjectArray::INVALIDOBJID)
+                if (GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON) == CGameObjectArray::INVALIDOBJID ||
+                    GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON) != itemId)
                     SetItemUnEquippedByMe(GetEquippedItemID(nSlot));
             }
         }
@@ -6186,18 +6184,30 @@ void CSWCCreature::EquipToInventorySlot(unsigned int nSlot, CSWCItem* pItem) {
         UpdateWeaponClass();
         UpdateVisibleWeapons(nSlot, pItem, GetLastInstant(nSlot));
         ResetAnimationState();
+    } else if (nSlot == MSG_SLOT_BODY) {
+        if (pModel != 0)
+            pModel->AttachToScene(0);
+        if (GetEquippedItemID(MSG_SLOT_BODY) != itemId)
+            SetItemUnEquippedByMe(GetEquippedItemID(MSG_SLOT_BODY));
+        SetEquippedItemID(MSG_SLOT_BODY, itemId);
     } else if (nSlot == MSG_SLOT_HEAD) {
-        if (GetEquippedItemID(nSlot) != itemId) SetItemUnEquippedByMe(m_aEquippedItemIds[0]);
-        m_aEquippedItemIds[0] = itemId;
-        if (pItem != 0) pItem->m_possessorObjectId = m_objectId;
+        if (GetEquippedItemID(nSlot) != itemId)
+            SetItemUnEquippedByMe(GetEquippedItemID(MSG_SLOT_HEAD));
+        SetEquippedItemID(MSG_SLOT_HEAD, itemId);
+        if (pItem != 0)
+            pItem->m_possessorObjectId = m_objectId;
     } else {
-        if (GetEquippedItemID(nSlot) != itemId) SetItemUnEquippedByMe(GetEquippedItemID(nSlot));
+        if (GetEquippedItemID(nSlot) != itemId)
+            SetItemUnEquippedByMe(GetEquippedItemID(nSlot));
         SetEquippedItemID(nSlot, itemId);
     }
 
-    if (pOld != 0 && pOld != pItem &&
-        pOld->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1) != 0) pOld->UnloadModel();
-    if (pItem != 0) pItem->SetArea(0);
+    if (pOld != 0 && pOld != pItem) {
+        if (pOld->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1) != 0)
+            pOld->UnloadModel();
+    }
+    if (pItem != 0)
+        pItem->SetArea(0);
 }
 #endif
 
@@ -6216,77 +6226,59 @@ void CSWCCreature::EquipToInventorySlot(unsigned int nSlot, CSWCItem* pItem, int
         itemId = pItem->m_objectId;
         pItem->SetEquippedBy(this);
     } else {
-        pModel = 0;
-        itemId = OBJECT_INVALID;
+    pModel = 0;
+    itemId = OBJECT_INVALID;
     }
 
     unsigned long long slotId = GetEquippedItemID(nSlot);
     CSWCItem* pOld = g_pAppManager->m_pClientExoApp->GetItemByGameObjectID(slotId);
     int bUnload = 1;
     int bShared = 0;
-    if (GetEquippedItemID(MSG_SLOT_LEFT_WEAPON) == slotId || GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON) == slotId) {
+    if (GetEquippedItemID(MSG_SLOT_LEFT_WEAPON) == slotId ||
+        GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON) == slotId) {
         if (nSlot != MSG_SLOT_RIGHT_WEAPON && nSlot != MSG_SLOT_LEFT_WEAPON)
             bUnload = 0;
     }
 
     if (nSlot == MSG_SLOT_RIGHT_WEAPON) {
-        if (GetEquippedItemID(MSG_SLOT_LEFT_WEAPON) == slotId || GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON_2) == slotId ||
-            GetEquippedItemID(MSG_SLOT_LEFT_WEAPON_2) == slotId)
+        if (GetEquippedItemID(MSG_SLOT_LEFT_WEAPON) == slotId || m_aEquippedItemIds[15] == slotId ||
+            m_aEquippedItemIds[16] == slotId)
             bShared = 1;
     } else if (nSlot == MSG_SLOT_LEFT_WEAPON) {
-        if (GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON) == slotId || GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON_2) == slotId ||
-            GetEquippedItemID(MSG_SLOT_LEFT_WEAPON_2) == slotId)
+        if (GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON) == slotId ||
+            m_aEquippedItemIds[15] == slotId || m_aEquippedItemIds[16] == slotId)
             bShared = 1;
     } else if (nSlot == MSG_SLOT_RIGHT_WEAPON_2) {
-        if (GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON) == slotId || GetEquippedItemID(MSG_SLOT_LEFT_WEAPON) == slotId ||
-            GetEquippedItemID(MSG_SLOT_LEFT_WEAPON_2) == slotId)
+        if (GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON) == slotId ||
+            GetEquippedItemID(MSG_SLOT_LEFT_WEAPON) == slotId || m_aEquippedItemIds[16] == slotId)
             bShared = 1;
     } else if (nSlot == MSG_SLOT_LEFT_WEAPON_2) {
-        if (GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON) == slotId || GetEquippedItemID(MSG_SLOT_LEFT_WEAPON) == slotId ||
-            GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON_2) == slotId)
+        if (GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON) == slotId ||
+            GetEquippedItemID(MSG_SLOT_LEFT_WEAPON) == slotId || m_aEquippedItemIds[15] == slotId)
             bShared = 1;
     }
     if (slotId == CGameObjectArray::INVALIDOBJID)
         bShared = 0;
 
-    if (nSlot != MSG_SLOT_RIGHT_WEAPON && nSlot != MSG_SLOT_LEFT_WEAPON && nSlot != MSG_SLOT_RIGHT_WEAPON_2 &&
-        nSlot != MSG_SLOT_LEFT_WEAPON_2) {
-        if (nSlot == MSG_SLOT_BODY) {
-            if (pModel != 0)
-                pModel->AttachToScene(0);
-            if (GetEquippedItemID(MSG_SLOT_BODY) != itemId)
-                SetItemUnEquippedByMe(GetEquippedItemID(MSG_SLOT_BODY));
-            SetEquippedItemID(MSG_SLOT_BODY, itemId);
-        } else if (nSlot == MSG_SLOT_HEAD) {
-            if (GetEquippedItemID(MSG_SLOT_HEAD) != itemId)
-                SetItemUnEquippedByMe(GetEquippedItemID(MSG_SLOT_HEAD));
-            SetEquippedItemID(MSG_SLOT_HEAD, itemId);
-            if (pItem != 0)
-                pItem->m_possessorObjectId = m_objectId;
-        } else {
-            if (GetEquippedItemID(nSlot) != itemId)
-                SetItemUnEquippedByMe(GetEquippedItemID(nSlot));
-            SetEquippedItemID(nSlot, itemId);
-        }
-    } else {
+    if (nSlot == MSG_SLOT_RIGHT_WEAPON || nSlot == MSG_SLOT_LEFT_WEAPON ||
+        nSlot == MSG_SLOT_RIGHT_WEAPON_2 ||
+        nSlot == MSG_SLOT_LEFT_WEAPON_2) {
         if (GetEquippedItemID(nSlot) != itemId) {
             if (nSlot == MSG_SLOT_RIGHT_WEAPON) {
                 if ((GetEquippedItemID(MSG_SLOT_LEFT_WEAPON) == CGameObjectArray::INVALIDOBJID ||
-                     GetEquippedItemID(MSG_SLOT_LEFT_WEAPON) != itemId) &&
-                    bShared == 0)
+                    GetEquippedItemID(MSG_SLOT_LEFT_WEAPON) != itemId) && bShared == 0)
                     SetItemUnEquippedByMe(GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON));
             } else if (nSlot == MSG_SLOT_LEFT_WEAPON) {
                 if ((GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON) == CGameObjectArray::INVALIDOBJID ||
-                     GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON) != itemId) &&
-                    bShared == 0)
-                    SetItemUnEquippedByMe(GetEquippedItemID(MSG_SLOT_LEFT_WEAPON));
+                    GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON) != itemId) && bShared == 0)
+                    SetItemUnEquippedByMe(GetEquippedItemID(nSlot));
             } else if (nSlot == MSG_SLOT_RIGHT_WEAPON_2) {
-                if ((GetEquippedItemID(MSG_SLOT_LEFT_WEAPON_2) == CGameObjectArray::INVALIDOBJID || GetEquippedItemID(MSG_SLOT_LEFT_WEAPON_2) != itemId) &&
-                    bShared == 0)
+                if ((GetEquippedItemID(MSG_SLOT_LEFT_WEAPON_2) == CGameObjectArray::INVALIDOBJID ||
+                    GetEquippedItemID(MSG_SLOT_LEFT_WEAPON_2) != itemId) && bShared == 0)
                     SetItemUnEquippedByMe(GetEquippedItemID(nSlot));
             } else if (nSlot == MSG_SLOT_LEFT_WEAPON_2) {
-                if ((GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON_2) == CGameObjectArray::INVALIDOBJID || GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON_2) != itemId) &&
-                    bShared == 0)
+                if ((GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON_2) == CGameObjectArray::INVALIDOBJID ||
+                    GetEquippedItemID(MSG_SLOT_RIGHT_WEAPON_2) != itemId) && bShared == 0)
                     SetItemUnEquippedByMe(GetEquippedItemID(nSlot));
             }
         }
@@ -6296,6 +6288,22 @@ void CSWCCreature::EquipToInventorySlot(unsigned int nSlot, CSWCItem* pItem, int
             UpdateVisibleWeapons(nSlot, pItem, GetLastInstant(nSlot), bFlag);
             ResetAnimationState();
         }
+    } else if (nSlot == MSG_SLOT_BODY) {
+        if (pModel != 0)
+            pModel->AttachToScene(0);
+        if (GetEquippedItemID(MSG_SLOT_BODY) != itemId)
+            SetItemUnEquippedByMe(GetEquippedItemID(MSG_SLOT_BODY));
+        SetEquippedItemID(MSG_SLOT_BODY, itemId);
+    } else if (nSlot == MSG_SLOT_HEAD) {
+        if (GetEquippedItemID(nSlot) != itemId)
+            SetItemUnEquippedByMe(GetEquippedItemID(MSG_SLOT_HEAD));
+        SetEquippedItemID(MSG_SLOT_HEAD, itemId);
+        if (pItem != 0)
+            pItem->m_possessorObjectId = m_objectId;
+    } else {
+        if (GetEquippedItemID(nSlot) != itemId)
+            SetItemUnEquippedByMe(GetEquippedItemID(nSlot));
+        SetEquippedItemID(nSlot, itemId);
     }
 
     if (pOld != 0 && pOld != pItem) {
@@ -6664,43 +6672,29 @@ void CSWCCreature::GetFriendlyInterfaceActions(CSWCObject* pTarget, int nType,
         if (pServer != 0 && pServer->m_bConfused == 0) {
 #endif
             list.SetSize(nOldCount + 1);
-            list.m_pArray[nOldCount].m_sName =
-                g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_DIALOG);
-            list.m_pArray[nOldCount].m_pfnAction = &CSWCCreature::ActionInitiateDialog;
-            list.m_pArray[nOldCount].m_nObjectId = m_objectId;
-            list.m_pArray[nOldCount].m_nActionId = CSWGuiInterfaceAction::ACTION_ID_TALK;
-            list.m_pArray[nOldCount].m_resRef = const_cast<char*>("i_dialog");
+            list[nOldCount].m_sName =
+                g_pAppManager->GetClientExoApp()->GetGUIString(STRREF_DIALOG);
+            list[nOldCount].m_pfnAction = &CSWCCreature::ActionInitiateDialog;
+            list[nOldCount].m_nObjectId = GetId();
+            list[nOldCount].m_nActionId = CSWGuiInterfaceAction::ACTION_ID_TALK;
+            list[nOldCount].m_resRef = const_cast<char*>("i_dialog");
         }
     }
 
-    unsigned long long nPlayerId = g_pAppManager->m_pServerExoApp->GetPlayerCreatureId();
-    CSWSPlayer* pPlayer = g_pAppManager->m_pServerExoApp->GetClientObjectByObjectId(nPlayerId);
+    unsigned long long nPlayerId = g_pAppManager->GetServerExoApp()->GetPlayerCreatureId();
+    CSWSPlayer* pPlayer = g_pAppManager->GetServerExoApp()->GetClientObjectByObjectId(nPlayerId);
     unsigned long long nClientId =
-        g_pAppManager->m_pClientExoApp->ServerToClientObjectId(pPlayer->m_gameObjectId);
-    CGameObject* pObject = g_pAppManager->m_pClientExoApp->GetGameObject(nClientId);
-    CSWCCreature* pPlayerCreature;
-    CSWSCreature* pServerCreature;
-#if KOTOR1  // K1 keeps the flag block inline
-    if ((
-#else
-    if (__builtin_expect(
-#endif
-            pObject != 0 && pObject->AsSWCCreature() != 0 &&
-                (pPlayerCreature = static_cast<CSWCCreature*>(pObject->AsSWCCreature()),
-                 pTarget->m_objectId != nClientId) &&
-                pPlayerCreature->m_bInParty != 0 &&
-                pPlayerCreature->GetServerCreature() != 0 &&
-                (pServerCreature = pPlayerCreature->GetServerCreature(),
-                 pServerCreature->GetDeadTemp() != 0) &&
-                GetServerCreature() != 0 &&
-#if KOTOR1
-                (GetServerCreature()->m_bPartyInteract == 0))) {
-#else
-                (GetServerCreature()->m_bPartyInteract == 0),
-            0)) {
-#endif
-        list.m_pArray[nOldCount].m_bEnabled = 0;
-        list.m_pArray[nOldCount].m_nDisabledReason = CSWGuiInterfaceAction::REASON_PARTY_MEMBER_DEAD;
+        g_pAppManager->GetClientExoApp()->ServerToClientObjectId(pPlayer->m_gameObjectId);
+    CGameObject* pObject = g_pAppManager->GetClientExoApp()->GetGameObject(nClientId);
+    if (pObject != 0 && pObject->AsSWCCreature() != 0) {
+        CSWCCreature* pPlayerCreature = pObject->AsSWCCreature();
+        if (pTarget->GetId() != nClientId && pPlayerCreature->m_bInParty != 0 &&
+            pPlayerCreature->GetServerCreature() != 0 &&
+            pPlayerCreature->GetServerCreature()->GetDeadTemp() != 0 && GetServerCreature() != 0 &&
+            GetServerCreature()->m_bPartyInteract == 0) {
+            list[nOldCount].m_bEnabled = 0;
+            list[nOldCount].m_nDisabledReason = CSWGuiInterfaceAction::REASON_PARTY_MEMBER_DEAD;
+        }
     }
 }
 
@@ -7954,8 +7948,8 @@ void CSWCCreature::AIUpdate() {
 #endif
 
     unsigned int nDay, nTimeOfDay, nOutA, nOutB;
-    CClientExoApp* pApp = g_pAppManager->m_pClientExoApp;
-    pApp->GetActiveTimer(m_objectId)->GetWorldTime(&nDay, &nTimeOfDay);
+    CClientExoApp* pApp = g_pAppManager->GetClientExoApp();
+    pApp->GetActiveTimer(GetId())->GetWorldTime(&nDay, &nTimeOfDay);
     pApp->GetWorldTimer()->SubtractWorldTimes(
         nDay, nTimeOfDay, m_nLastAIUpdateDay, m_nLastAIUpdateTod, &nOutA, &nOutB);
     m_nAIUpdateDeltaMs = nOutB;
@@ -7963,14 +7957,14 @@ void CSWCCreature::AIUpdate() {
         m_feedbackTimer = static_cast<unsigned int>(m_feedbackTimer) > m_nAIUpdateDeltaMs ? m_feedbackTimer - m_nAIUpdateDeltaMs : 0;
 
     if (static_cast<short>(m_pendingDrawAnimation) != -1 &&
-        g_pAppManager->m_pClientExoApp->GetPausedByCombat() == 0)
+        g_pAppManager->GetClientExoApp()->GetPausedByCombat() == 0)
         PlayDrawAnimation(m_pendingDrawAnimation);
 
     if (m_pModel != 0) {
         if (m_currentAnimation == SERVER_ANIMATION_PAUSE) {
             m_nAmbientPauseElapsed += m_nAIUpdateDeltaMs;
             if (m_nAmbientPauseElapsed >= m_nAmbientPauseDelay &&
-                g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nGlobalDialogState == 0) {
+                g_pAppManager->GetClientExoApp()->GetInGameGui()->m_nGlobalDialogState == 0) {
                 unsigned short anim;
                 if (m_pModel->m_creatureType == CSWCAnimBase::CREATURE_TYPE_FULL) {
                     switch (rand_wincompatible() % 7) {
@@ -8013,22 +8007,22 @@ void CSWCCreature::AIUpdate() {
 #if KOTOR1
     if (m_switchMode == 1 && IsDriveAnimationBlocked() == 0) {
 #else
-    if (g_pAppManager->m_pClientExoApp->GetInGameGui()->m_bDialogCameraSet == 0 && m_switchMode == 1 &&
+    if (g_pAppManager->GetClientExoApp()->GetInGameGui()->m_bDialogCameraSet == 0 && m_switchMode == 1 &&
         IsDriveAnimationBlocked() == 0) {
 #endif
-        if (g_pAppManager->m_pClientExoApp->GetInGameGui()->IsInDialog(g_pAppManager->m_pClientExoApp->GetPlayerCreatureId()))
+        if (g_pAppManager->GetClientExoApp()->GetInGameGui()->IsInDialog(g_pAppManager->GetClientExoApp()->GetPlayerCreatureId()))
             AnimationUpdate();
         else {
             AnimateFireAndForget();
             DriveAnimationUpdate();
         }
     } else {
-        if (m_bInParty != 0) {
-            CSWParty* pParty = g_pAppManager->m_pClientExoApp->GetSWParty();
-            int nIndex = pParty->GetIndex(m_objectId);
+        if (GetInParty() != 0) {
+            CSWParty* pParty = g_pAppManager->GetClientExoApp()->GetSWParty();
+            int nIndex = pParty->GetIndex(GetId());
             if (static_cast<unsigned>(nIndex - 1) <= 1)
-                pParty = g_pAppManager->m_pClientExoApp->GetSWParty();
-            if (m_bInParty != 0) {
+                pParty = g_pAppManager->GetClientExoApp()->GetSWParty();
+            if (GetInParty() != 0) {
                 CSWSCreature* pServer = GetServerCreature();
                 if (pServer != 0 && pServer->GetCurrentlyFollowingLeader() != 0) {
                     AnimateFireAndForget();
@@ -8042,23 +8036,22 @@ void CSWCCreature::AIUpdate() {
     }
 updateDone:
 
-    if (m_objectId != OBJECT_INVALID && m_pModel != 0 &&
-        m_objectId == g_pAppManager->m_pClientExoApp->GetPlayerCreatureId())
+    if (GetId() != OBJECT_INVALID && m_pModel != 0 &&
+        GetId() == g_pAppManager->GetClientExoApp()->GetPlayerCreatureId())
         m_pModel->Lean();
 
-#if KOTOR1
     if (m_bModelSyncDisabled == 0) {
-        if ((m_pArea != 0 && m_pArea->GetIsObjectCorpse(m_objectId) == 1) ||
+        if ((GetArea() != 0 && GetArea()->GetIsObjectCorpse(GetId()) == 1) ||
             (GetServerCreature() != 0 &&
              (GetServerCreature()->GetDead() == 1 || GetServerCreature()->GetDeadTemp() == 1))) {
-            Vector vNormal = g_pAppManager->m_pServerExoApp->GetNormalOfPoint(m_position);
+            Vector vNormal = g_pAppManager->GetServerExoApp()->GetNormalOfPoint(m_position);
             float fPitch = Pitch(vNormal);
             if (fPitch <= 80.0f && fPitch >= 65.0f)
                 GetAnimationBase()->SetGroundTilt(vNormal, m_orientation);
             else
                 GetAnimationBase()->SetGroundTilt(zaxis, m_orientation);
         } else if (m_pCreatureAppearance->m_bGroundTilt != 0) {
-            Vector vNormal = g_pAppManager->m_pServerExoApp->GetNormalOfPoint(m_position);
+            Vector vNormal = g_pAppManager->GetServerExoApp()->GetNormalOfPoint(m_position);
             if (Pitch(vNormal) > 40.0f)
                 GetAnimationBase()->SetGroundTilt(vNormal, m_orientation);
             else
@@ -8067,43 +8060,6 @@ updateDone:
             GetAnimationBase()->SetGroundTilt(zaxis, m_orientation);
         }
     }
-#else
-    if (m_bModelSyncDisabled == 0) {
-        if (m_pArea != 0 && m_pArea->GetIsObjectCorpse(m_objectId) == 1) {
-            Vector vNormal = g_pAppManager->m_pServerExoApp->GetNormalOfPoint(m_position);
-            float fPitch = Pitch(vNormal);
-            GetAnimationBase()->SetGroundTilt(
-                (fPitch <= 80.0f && fPitch >= 65.0f) ? vNormal : zaxis, m_orientation);
-            goto groundTiltDone;
-        }
-        if (GetServerCreature() != 0) {
-            CSWSCreature* pServer;
-            pServer = static_cast<CSWSCreature*>(GetServerCreature());
-            if (pServer->GetDead() == 1) {
-            groundTiltRange:
-                Vector vNormal = g_pAppManager->m_pServerExoApp->GetNormalOfPoint(m_position);
-                float fPitch = Pitch(vNormal);
-                GetAnimationBase()->SetGroundTilt(
-                    (fPitch <= 80.0f && fPitch >= 65.0f) ? vNormal : zaxis, m_orientation);
-                goto groundTiltDone;
-            } else {
-                if (GetServerCreature()->GetDeadTemp() == 1)
-                    goto groundTiltRange;
-            }
-        }
-        if (m_pCreatureAppearance->m_bGroundTilt != 0) {
-            Vector vNormal = g_pAppManager->m_pServerExoApp->GetNormalOfPoint(m_position);
-            float fPitch = Pitch(vNormal);
-            if (fPitch > 40.0f)
-                GetAnimationBase()->SetGroundTilt(vNormal, m_orientation);
-            else
-                GetAnimationBase()->SetGroundTilt(zaxis, m_orientation);
-        } else {
-            GetAnimationBase()->SetGroundTilt(zaxis, m_orientation);
-        }
-    groundTiltDone:;
-    }
-#endif
 
     HandleConjuringCreature();
     UpdateVisualEffectsList();
@@ -8125,7 +8081,7 @@ updateDone:
     }
 #endif
 
-    g_pAppManager->m_pClientExoApp->GetActiveTimer(m_objectId)->GetWorldTime(&nDay, &nTimeOfDay);
+    g_pAppManager->GetClientExoApp()->GetActiveTimer(GetId())->GetWorldTime(&nDay, &nTimeOfDay);
     m_nLastAIUpdateDay = nDay;
     m_nLastAIUpdateTod = nTimeOfDay;
     if (m_pLoopingCreatureSound != 0 && m_bLoopingSoundStarted == 0) {
@@ -8145,7 +8101,7 @@ updateDone:
     }
 
     if (enablemodelrequest) {
-        g_pAppManager->m_pClientExoApp->GetModule();  // Result discarded.
+        g_pAppManager->GetClientExoApp()->GetModule();  // Result discarded.
         if (m_nAppearanceRequestTimer != 0) {
             if (m_nAppearanceRequestTimer == 1) {
                 m_nAppearanceRequestTimer = 0;
@@ -8160,9 +8116,9 @@ appearanceDone:
     }
 
     if (FadeObject()) {
-        g_pAppManager->m_pClientExoApp->GetClientAIMaster()->m_list.RemoveObject(this);
+        g_pAppManager->GetClientExoApp()->GetClientAIMaster()->m_list.RemoveObject(this);
         CGameObject* pRemoved;
-        if (g_pAppManager->m_pClientExoApp->GetGameObjectArray()->Delete(m_objectId, &pRemoved) ==
+        if (g_pAppManager->GetClientExoApp()->GetGameObjectArray()->Delete(GetId(), &pRemoved) ==
                 CGameObjectArray::SUCCESS &&
             pRemoved != 0) {
             delete this;
@@ -8171,14 +8127,14 @@ appearanceDone:
     }
 
     UpdateFloatyText();
-    if ((m_fadeState == 1 && g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nCreatureWindMode == 2) ||
-        (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nCreatureWindMode == 1 &&
-         g_pAppManager->m_pClientExoApp->GetPlayerCreatureId() == m_objectId))
+    if ((m_fadeState == 1 && g_pAppManager->GetClientExoApp()->GetClientOptions()->m_nCreatureWindMode == 2) ||
+        (g_pAppManager->GetClientExoApp()->GetClientOptions()->m_nCreatureWindMode == 1 &&
+         g_pAppManager->GetClientExoApp()->GetPlayerCreatureId() == GetId()))
         SetWind(1, creaturewindintensity);
     else
         SetWind(0, 0.0f);
     if (m_pModel != 0)
-        m_pModel->UpdateSound(m_objectId == g_pAppManager->m_pClientExoApp->GetPlayerCreatureId());
+        m_pModel->UpdateSound(GetId() == g_pAppManager->GetClientExoApp()->GetPlayerCreatureId());
     UpdateRollingFootstepSound();
 }
 

@@ -1432,12 +1432,6 @@ void GLRender::EnableFragmentShadersARB(int nShaderID, CAurTexture* pTex0, CAurT
 #endif
     switch (nShaderID)
     {
-    // Reset to fixed function: bind program 0, drop the ARB state.
-    case kK2PSFixedFunction:
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, 0);
-        ASLgl::glDisable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glEnable(GL_LIGHTING);
-        break;
 
     // Unbind every unit, then clear the per-stage TID table.
     case kPSNone:
@@ -1497,50 +1491,6 @@ void GLRender::EnableFragmentShadersARB(int nShaderID, CAurTexture* pTex0, CAurT
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, bumpmapFragmentShaderID);
         break;
 
-#ifdef K2_QOL_BUMPMAPS
-    // The force-sight bump passes, which this installer has no case for: kPSBumpmap's units, the
-    // desaturation constants, and the program by its mode (kotorbump.* in the shim).
-    case kPSFGlowBumpmap:
-    case kPSDesatBumpmap:
-    {
-        tex1on = 1;
-        SetActiveTexture(0);
-        pTex0->Bind();
-        SetActiveTexture(1);
-        pTex1->Bind();
-        SetActiveTexture(2);
-        pTex2->Bind();
-        SetActiveTexture(3);
-        pTex3->Bind();
-        SetActiveTexture(0);
-        PerInstanceColor vDesat = { 0.3f, 0.59f, 0.11f, nShaderID == kPSFGlowBumpmap ? 0.8f : g_DesatureFactor };
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 7, reinterpret_cast<const float*>(&vDesat));
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, reinterpret_cast<const float*>(&m_ForceSightColor));
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, nShaderID);
-        break;
-    }
-
-    // The force-sight bumpy-shiny passes: the bump map and the environment cube on units 0 and 2,
-    // where kPSBumpyShinyTextures puts them for the shim's program (the ARB program's normalization
-    // cubes on 1..4 and the cube on 5 are normalize() and one sampler there).
-    case kPSFGlowBumpyShiny:
-    case kPSDesatBumpyShiny:
-    {
-        SetActiveTexture(0);
-        pTex0->Bind();
-        SetActiveTexture(2);
-        pTex3->Bind();
-        SetActiveTexture(0);
-        PerInstanceColor vGlow = { 0.3f, 0.59f, 0.11f, nShaderID == kPSFGlowBumpyShiny ? 0.8f : g_DesatureFactor };
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 7, reinterpret_cast<const float*>(&vGlow));
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, reinterpret_cast<const float*>(&m_ForceSightColor));
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, nShaderID);
-        break;
-    }
-#endif
-
     case kPSNormalmap:
         tex1on = 1;
         ASLgl::glDisable(GL_LIGHTING);
@@ -1560,10 +1510,52 @@ void GLRender::EnableFragmentShadersARB(int nShaderID, CAurTexture* pTex0, CAurT
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, normalmapFragmentShaderID);
         break;
 
-    // TID-binding family. These do not use CAurTexture::Bind, they read the texture's TID and hand
+    // The teardown modes (the ...Off ids) install no program, just unwind state: they clear the TIDs
+    // of the stages they leave, and some also drop the env-map/cube state and envmapon/tex1on.
+    case kPSBumpmapOff:
+        ASLgl::glDisable(GL_FRAGMENT_PROGRAM_ARB);
+        SetActiveTexture(1);
+        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
+        ASLgl::glDisable(GL_TEXTURE_2D);
+        cm_nGLCurrentTID[cm_uiCurrentStage] = 0;
+        SetActiveTexture(2);
+        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
+        ASLgl::glDisable(GL_TEXTURE_2D);
+        cm_nGLCurrentTID[cm_uiCurrentStage] = 0;
+        SetActiveTexture(3);
+        ASLgl::glDisable(GL_TEXTURE_2D);
+        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
+        cm_nGLCurrentTID[cm_uiCurrentStage] = 0;
+        ASLgl::glEnable(GL_LIGHTING);
+        SetActiveTexture(0);
+        break;
+
+    // TID-binding family. The cases do not use CAurTexture::Bind, they read the texture's TID and hand
     // it to glBindTexture with the target following IsCubeMap(). glGetError() is called after each
     // unit, and the family also selects its program off the second texture's cube-ness.
     case kPSEnvMapCube:
+    {
+#if !KOTOR1 && !defined(K2_MOBILE_OPT)
+        RunTextureController(0, pTex0);
+#endif
+        int nTID = AurTextureGetTID(pTex0);
+        ASLgl::glActiveTexture(GL_TEXTURE0);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        ASLgl::glBindTexture(pTex0->IsCubeMap() ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D, nTID);
+        ASLgl::glGetError();
+#if !KOTOR1 && !defined(K2_MOBILE_OPT)
+        RunTextureController(2, pTex1);
+#endif
+        nTID = AurTextureGetTID(pTex1);
+        ASLgl::glActiveTexture(GL_TEXTURE2);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        ASLgl::glBindTexture(pTex1->IsCubeMap() ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D, nTID);
+        ASLgl::glGetError();
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, pTex1->IsCubeMap() ? kPSEnvMapCube : kK2PSEnvMap);
+        break;
+    }
+
     case kPSEnvMapFog:
     {
 #if !KOTOR1 && !defined(K2_MOBILE_OPT)
@@ -1587,6 +1579,88 @@ void GLRender::EnableFragmentShadersARB(int nShaderID, CAurTexture* pTex0, CAurT
         break;
     }
 
+    // In the env-map families unit 0 carries the base texture and one unit takes the environment
+    // map. The cube arm also sets the three GL_TEXTURE_GEN_* selectors; the 2D arm enables 2D
+    // texturing and asks for GL_SPHERE_MAP instead. The two arms then converge on the same program
+    // bind, which is why their bodies share their tails.
+    case kPSEnvMapLightmapNV1x:
+        envmapon = 1;
+        tex1on = 1;
+        SetActiveTexture(0);
+        pTex0->Bind();
+        SetActiveTexture(1);
+        pTex1->Bind();
+        if (pTex1->IsCubeMap())
+        {
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            ASLgl::glEnable(GL_TEXTURE_GEN_R);
+        }
+        else
+        {
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+        }
+        break;
+
+    // Base on unit 0, env map on unit 2, then the second material texture on unit 1.
+    case kPSEnvMapLightmap:
+        envmapon = 1;
+        tex1on = 1;
+        SetActiveTexture(0);
+        pTex0->Bind();
+        SetActiveTexture(2);
+        pTex2->Bind();
+        if (pTex2->IsCubeMap())
+        {
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            ASLgl::glEnable(GL_TEXTURE_GEN_R);
+        }
+        else
+        {
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+        }
+        SetActiveTexture(1);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex1->Bind();
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, pTex1->IsCubeMap() ? envmapLightmapCubeFragmentShaderID
+                                                          : envmapLightmapFragmentShaderID);
+        break;
+
+    // A single-program mode.
+    case kPSBumpyShiny:
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, kPSBumpyShiny);
+        break;
+
+    // Two 2D units.
+    case kPSLightmap:
+        SetActiveTexture(0);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex0->Bind();
+        SetActiveTexture(1);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex1->Bind();
+        tex1on = 1;
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, lightmapFragmentShaderID);
+        break;
+
     case kPSBumpyShinyTextures:
     {
 #if !KOTOR1 && !defined(K2_MOBILE_OPT)
@@ -1608,43 +1682,6 @@ void GLRender::EnableFragmentShadersARB(int nShaderID, CAurTexture* pTex0, CAurT
         break;
     }
 
-    // Multi-unit teardown modes, with no program at all, just unwound state. The first two clear
-    // the TIDs of the stages they leave; the other two additionally drop the env-map/cube state and
-    // clear envmapon/tex1on.
-    case kPSBumpmapOff:
-        ASLgl::glDisable(GL_FRAGMENT_PROGRAM_ARB);
-        SetActiveTexture(1);
-        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
-        ASLgl::glDisable(GL_TEXTURE_2D);
-        cm_nGLCurrentTID[cm_uiCurrentStage] = 0;
-        SetActiveTexture(2);
-        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
-        ASLgl::glDisable(GL_TEXTURE_2D);
-        cm_nGLCurrentTID[cm_uiCurrentStage] = 0;
-        SetActiveTexture(3);
-        ASLgl::glDisable(GL_TEXTURE_2D);
-        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
-        cm_nGLCurrentTID[cm_uiCurrentStage] = 0;
-        ASLgl::glEnable(GL_LIGHTING);
-        SetActiveTexture(0);
-        break;
-
-    case kPSEnvMapLightmapOff:
-        SetActiveTexture(1);
-        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
-        ASLgl::glDisable(GL_TEXTURE_2D);
-        cm_nGLCurrentTID[cm_uiCurrentStage] = 0;
-        SetActiveTexture(2);
-        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
-        ASLgl::glDisable(GL_TEXTURE_2D);
-        cm_nGLCurrentTID[cm_uiCurrentStage] = 0;
-        ASLgl::glDisable(GL_TEXTURE_GEN_S);
-        ASLgl::glDisable(GL_TEXTURE_GEN_T);
-        ASLgl::glDisable(GL_TEXTURE_GEN_R);
-        ASLgl::glDisable(GL_FRAGMENT_PROGRAM_ARB);
-        SetActiveTexture(0);
-        break;
-
     case kPSMultiTextureOff:
         SetActiveTexture(3);
         ASLgl::glDisable(GL_TEXTURE_3D);
@@ -1665,8 +1702,8 @@ void GLRender::EnableFragmentShadersARB(int nShaderID, CAurTexture* pTex0, CAurT
             ASLgl::glDisable(GL_TEXTURE_GEN_S);
             ASLgl::glDisable(GL_TEXTURE_GEN_T);
             ASLgl::glDisable(GL_TEXTURE_GEN_R);
+            envmapon = 0;
             cm_nGLCurrentTID[cm_uiCurrentStage] = 0;
-            envmapon = 0;
         }
         ASLgl::glDisable(GL_TEXTURE_2D);
         tex1on = 0;
@@ -1676,68 +1713,20 @@ void GLRender::EnableFragmentShadersARB(int nShaderID, CAurTexture* pTex0, CAurT
         ASLgl::glDisable(GL_FRAGMENT_PROGRAM_ARB);
         break;
 
-    case kPSDesatOff:
-        ASLgl::glDisable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glEnable(GL_LIGHTING);
+    case kPSEnvMapLightmapOff:
         SetActiveTexture(1);
-        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
+        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
         ASLgl::glDisable(GL_TEXTURE_2D);
-        ASLgl::glDisable(GL_TEXTURE_3D);
-        ASLgl::glBindTexture(GL_TEXTURE_3D, 0);
-        if (envmapon)
-        {
-            ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
-            ASLgl::glDisable(GL_TEXTURE_GEN_S);
-            ASLgl::glDisable(GL_TEXTURE_GEN_T);
-            ASLgl::glDisable(GL_TEXTURE_GEN_R);
-        }
+        cm_nGLCurrentTID[cm_uiCurrentStage] = 0;
         SetActiveTexture(2);
-        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
+        ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
         ASLgl::glDisable(GL_TEXTURE_2D);
-        ASLgl::glDisable(GL_TEXTURE_3D);
-        ASLgl::glBindTexture(GL_TEXTURE_3D, 0);
-        if (envmapon)
-        {
-            ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
-            ASLgl::glDisable(GL_TEXTURE_GEN_S);
-            ASLgl::glDisable(GL_TEXTURE_GEN_T);
-            ASLgl::glDisable(GL_TEXTURE_GEN_R);
-            envmapon = 0;
-        }
-        SetActiveTexture(3);
-        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
-        ASLgl::glDisable(GL_TEXTURE_2D);
-        ASLgl::glDisable(GL_TEXTURE_3D);
-        ASLgl::glBindTexture(GL_TEXTURE_3D, 0);
-        SetActiveTexture(0);
-        SetCurrentStageTID(0, 0);
-        SetCurrentStageTID(1, 0);
-        SetCurrentStageTID(2, 0);
-        SetCurrentStageTID(3, 0);
-        tex1on = 0;
-        break;
-
-    case kPSHoloOff:
+        cm_nGLCurrentTID[cm_uiCurrentStage] = 0;
+        ASLgl::glDisable(GL_TEXTURE_GEN_S);
+        ASLgl::glDisable(GL_TEXTURE_GEN_T);
+        ASLgl::glDisable(GL_TEXTURE_GEN_R);
         ASLgl::glDisable(GL_FRAGMENT_PROGRAM_ARB);
-        SetActiveTexture(1);
-        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
-        ASLgl::glDisable(GL_TEXTURE_2D);
         SetActiveTexture(0);
-        SetCurrentStageTID(0, 0);
-        SetCurrentStageTID(1, 0);
-        break;
-
-    // The two 2D-unit family.
-    case kPSLightmap:
-        SetActiveTexture(0);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        pTex0->Bind();
-        SetActiveTexture(1);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        pTex1->Bind();
-        tex1on = 1;
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, lightmapFragmentShaderID);
         break;
 
     // The unit-1 texture is the cube map (no texgen); a null env map is a no-op.
@@ -1797,231 +1786,6 @@ void GLRender::EnableFragmentShadersARB(int nShaderID, CAurTexture* pTex0, CAurT
         ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, NoiseLMAddFragmentShaderID);
         break;
-
-    // The same battery as the group above, but finished with the desaturation colour constant and
-    // the desat-noise program instead of the noise one.
-    case kPSDesatNoiseLMSubtract:
-    {
-        SetActiveTexture(0);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        pTex0->Bind();
-        SetActiveTexture(1);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        pTex1->Bind();
-        tex1on = 1;
-        SetActiveTexture(2);
-        ASLgl::glEnable(GL_TEXTURE_3D);
-        pTex2->Bind();
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        PerInstanceColor vDesat = { 0.3f, 0.59f, 0.11f, g_DesatureFactor };
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 7, reinterpret_cast<const float*>(&vDesat));
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, reinterpret_cast<const float*>(&m_ForceSightColor));
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, DesatNoiseSubLMFragmentShaderID);
-        break;
-    }
-
-    // In the env-map families unit 0 carries the base texture and one unit takes the environment
-    // map. The cube arm also sets the three GL_TEXTURE_GEN_* selectors; the 2D arm enables 2D
-    // texturing and asks for GL_SPHERE_MAP instead. The two arms then converge on the same program
-    // bind, which is why their bodies share their tails.
-    case kPSEnvMapLightmapNV1x:
-        envmapon = 1;
-        tex1on = 1;
-        SetActiveTexture(0);
-        pTex0->Bind();
-        SetActiveTexture(1);
-        pTex1->Bind();
-        if (pTex1->IsCubeMap())
-        {
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glEnable(GL_TEXTURE_GEN_S);
-            ASLgl::glEnable(GL_TEXTURE_GEN_T);
-            ASLgl::glEnable(GL_TEXTURE_GEN_R);
-        }
-        else
-        {
-            ASLgl::glEnable(GL_TEXTURE_2D);
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glEnable(GL_TEXTURE_GEN_S);
-            ASLgl::glEnable(GL_TEXTURE_GEN_T);
-        }
-        break;
-
-    case kPSFGlowEM:
-    {
-        envmapon = 1;
-        tex1on = 1;
-        SetActiveTexture(0);
-        pTex0->Bind();
-        SetActiveTexture(1);
-        pTex1->Bind();
-        if (pTex1->IsCubeMap())
-        {
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glEnable(GL_TEXTURE_GEN_S);
-            ASLgl::glEnable(GL_TEXTURE_GEN_T);
-            ASLgl::glEnable(GL_TEXTURE_GEN_R);
-        }
-        else
-        {
-            ASLgl::glEnable(GL_TEXTURE_2D);
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glEnable(GL_TEXTURE_GEN_S);
-            ASLgl::glEnable(GL_TEXTURE_GEN_T);
-        }
-        PerInstanceColor vGlow = { 0.3f, 0.59f, 0.11f, 0.8f };
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 7, reinterpret_cast<const float*>(&vGlow));
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, reinterpret_cast<const float*>(&m_ForceSightColor));
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, FGlowEMFragmentShaderID);
-        break;
-    }
-
-    case kPSDesatEM:
-    {
-        envmapon = 1;
-        tex1on = 1;
-        SetActiveTexture(0);
-        pTex0->Bind();
-        SetActiveTexture(1);
-        pTex1->Bind();
-        if (pTex1->IsCubeMap())
-        {
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glEnable(GL_TEXTURE_GEN_S);
-            ASLgl::glEnable(GL_TEXTURE_GEN_T);
-            ASLgl::glEnable(GL_TEXTURE_GEN_R);
-        }
-        else
-        {
-            ASLgl::glEnable(GL_TEXTURE_2D);
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glEnable(GL_TEXTURE_GEN_S);
-            ASLgl::glEnable(GL_TEXTURE_GEN_T);
-        }
-        PerInstanceColor vDesat = { 0.3f, 0.59f, 0.11f, g_DesatureFactor };
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 7, reinterpret_cast<const float*>(&vDesat));
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, reinterpret_cast<const float*>(&m_ForceSightColor));
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, DesatEMFragmentShaderID);
-        break;
-    }
-
-    case kPSIllumEM:
-    {
-        g_illumShader = true;
-        g_illumShaderValues = m_PerInstanceIllumination;
-        envmapon = 1;
-        tex1on = 1;
-        SetActiveTexture(0);
-        pTex0->Bind();
-        SetActiveTexture(1);
-        pTex1->Bind();
-        if (pTex1->IsCubeMap())
-        {
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glEnable(GL_TEXTURE_GEN_S);
-            ASLgl::glEnable(GL_TEXTURE_GEN_T);
-            ASLgl::glEnable(GL_TEXTURE_GEN_R);
-        }
-        else
-        {
-            ASLgl::glEnable(GL_TEXTURE_2D);
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glEnable(GL_TEXTURE_GEN_S);
-            ASLgl::glEnable(GL_TEXTURE_GEN_T);
-        }
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, IllumEnvFragmentShaderID);
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, reinterpret_cast<const float*>(&m_PerInstanceIllumination));
-        break;
-    }
-
-    // Base on unit 0, env map on unit 2, then the second material texture on unit 1.
-    case kPSEnvMapLightmap:
-        envmapon = 1;
-        tex1on = 1;
-        SetActiveTexture(0);
-        pTex0->Bind();
-        SetActiveTexture(2);
-        pTex2->Bind();
-        if (pTex2->IsCubeMap())
-        {
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glEnable(GL_TEXTURE_GEN_S);
-            ASLgl::glEnable(GL_TEXTURE_GEN_T);
-            ASLgl::glEnable(GL_TEXTURE_GEN_R);
-        }
-        else
-        {
-            ASLgl::glEnable(GL_TEXTURE_2D);
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glEnable(GL_TEXTURE_GEN_S);
-            ASLgl::glEnable(GL_TEXTURE_GEN_T);
-        }
-        SetActiveTexture(1);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        pTex1->Bind();
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, pTex1->IsCubeMap() ? envmapLightmapCubeFragmentShaderID
-                                                          : envmapLightmapFragmentShaderID);
-        break;
-
-    case kPSDesatEMLM:
-    {
-        envmapon = 1;
-        tex1on = 1;
-        SetActiveTexture(0);
-        pTex0->Bind();
-        SetActiveTexture(2);
-        pTex2->Bind();
-        if (pTex2->IsCubeMap())
-        {
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
-            ASLgl::glEnable(GL_TEXTURE_GEN_S);
-            ASLgl::glEnable(GL_TEXTURE_GEN_T);
-            ASLgl::glEnable(GL_TEXTURE_GEN_R);
-        }
-        else
-        {
-            ASLgl::glEnable(GL_TEXTURE_2D);
-            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
-            ASLgl::glEnable(GL_TEXTURE_GEN_S);
-            ASLgl::glEnable(GL_TEXTURE_GEN_T);
-        }
-        SetActiveTexture(1);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        pTex1->Bind();
-        PerInstanceColor vDesat = { 0.3f, 0.59f, 0.11f, g_DesatureFactor };
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 7, reinterpret_cast<const float*>(&vDesat));
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, reinterpret_cast<const float*>(&m_ForceSightColor));
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, DesatEMLMFragmentShaderID);
-        break;
-    }
 
     // Four-unit family, with the base on unit 0, the env map on unit 2, the second material texture
     // on unit 1 and the cube map on unit 3.
@@ -2101,15 +1865,27 @@ void GLRender::EnableFragmentShadersARB(int nShaderID, CAurTexture* pTex0, CAurT
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, NoiseEMLMAddFragmentShaderID);
         break;
 
-    case kPSDesatNoiseEMLMSubtract:
+    case kPSFGlow:
+    {
+        ASLgl::glActiveTextureARB(GL_TEXTURE0);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        PerInstanceColor vGlow = { 0.3f, 0.59f, 0.11f, 0.8f };
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 7, reinterpret_cast<const float*>(&vGlow));
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, reinterpret_cast<const float*>(&m_ForceSightColor));
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, FGlowFragmentShaderID);
+        break;
+    }
+
+    case kPSFGlowEM:
     {
         envmapon = 1;
         tex1on = 1;
         SetActiveTexture(0);
         pTex0->Bind();
-        SetActiveTexture(2);
-        pTex2->Bind();
-        if (pTex2->IsCubeMap())
+        SetActiveTexture(1);
+        pTex1->Bind();
+        if (pTex1->IsCubeMap())
         {
             ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
             ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
@@ -2126,42 +1902,57 @@ void GLRender::EnableFragmentShadersARB(int nShaderID, CAurTexture* pTex0, CAurT
             ASLgl::glEnable(GL_TEXTURE_GEN_S);
             ASLgl::glEnable(GL_TEXTURE_GEN_T);
         }
-        SetActiveTexture(1);
-        ASLgl::glEnable(GL_TEXTURE_2D);
-        pTex1->Bind();
-        SetActiveTexture(3);
-        ASLgl::glEnable(GL_TEXTURE_3D);
-        pTex3->Bind();
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        PerInstanceColor vDesat = { 0.3f, 0.59f, 0.11f, g_DesatureFactor };
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 7, reinterpret_cast<const float*>(&vDesat));
-        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, reinterpret_cast<const float*>(&m_ForceSightColor));
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, DesatNoiseSubEMLMFragmentShaderID);
-        break;
-    }
-
-    // The single-program modes.
-    case kPSBumpyShiny:
-        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, kPSBumpyShiny);
-        break;
-
-    case kPSFGlow:
-    {
-        ASLgl::glActiveTextureARB(GL_TEXTURE0);
-        ASLgl::glEnable(GL_TEXTURE_2D);
         PerInstanceColor vGlow = { 0.3f, 0.59f, 0.11f, 0.8f };
         ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 7, reinterpret_cast<const float*>(&vGlow));
         ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, reinterpret_cast<const float*>(&m_ForceSightColor));
         ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
-        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, FGlowFragmentShaderID);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, FGlowEMFragmentShaderID);
         break;
     }
+
+#ifdef K2_QOL_BUMPMAPS
+    // The force-sight bump passes, which this installer has no case for: kPSBumpmap's units, the
+    // desaturation constants, and the program by its mode (kotorbump.* in the shim).
+    case kPSFGlowBumpmap:
+    case kPSDesatBumpmap:
+    {
+        tex1on = 1;
+        SetActiveTexture(0);
+        pTex0->Bind();
+        SetActiveTexture(1);
+        pTex1->Bind();
+        SetActiveTexture(2);
+        pTex2->Bind();
+        SetActiveTexture(3);
+        pTex3->Bind();
+        SetActiveTexture(0);
+        PerInstanceColor vDesat = { 0.3f, 0.59f, 0.11f, nShaderID == kPSFGlowBumpmap ? 0.8f : g_DesatureFactor };
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 7, reinterpret_cast<const float*>(&vDesat));
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, reinterpret_cast<const float*>(&m_ForceSightColor));
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, nShaderID);
+        break;
+    }
+
+    // The force-sight bumpy-shiny passes: the bump map and the environment cube on units 0 and 2,
+    // where kPSBumpyShinyTextures puts them for the shim's program (the ARB program's normalization
+    // cubes on 1..4 and the cube on 5 are normalize() and one sampler there).
+    case kPSFGlowBumpyShiny:
+    case kPSDesatBumpyShiny:
+    {
+        SetActiveTexture(0);
+        pTex0->Bind();
+        SetActiveTexture(2);
+        pTex3->Bind();
+        SetActiveTexture(0);
+        PerInstanceColor vGlow = { 0.3f, 0.59f, 0.11f, nShaderID == kPSFGlowBumpyShiny ? 0.8f : g_DesatureFactor };
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 7, reinterpret_cast<const float*>(&vGlow));
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, reinterpret_cast<const float*>(&m_ForceSightColor));
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, nShaderID);
+        break;
+    }
+#endif
 
 #ifndef K2_QOL_BUMPMAPS
     case kPSFGlowBumpyShiny:
@@ -2224,6 +2015,187 @@ void GLRender::EnableFragmentShadersARB(int nShaderID, CAurTexture* pTex0, CAurT
         break;
     }
 
+    case kPSDesatEM:
+    {
+        envmapon = 1;
+        tex1on = 1;
+        SetActiveTexture(0);
+        pTex0->Bind();
+        SetActiveTexture(1);
+        pTex1->Bind();
+        if (pTex1->IsCubeMap())
+        {
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            ASLgl::glEnable(GL_TEXTURE_GEN_R);
+        }
+        else
+        {
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+        }
+        PerInstanceColor vDesat = { 0.3f, 0.59f, 0.11f, g_DesatureFactor };
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 7, reinterpret_cast<const float*>(&vDesat));
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, reinterpret_cast<const float*>(&m_ForceSightColor));
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, DesatEMFragmentShaderID);
+        break;
+    }
+
+    case kPSDesatEMLM:
+    {
+        envmapon = 1;
+        tex1on = 1;
+        SetActiveTexture(0);
+        pTex0->Bind();
+        SetActiveTexture(2);
+        pTex2->Bind();
+        if (pTex2->IsCubeMap())
+        {
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            ASLgl::glEnable(GL_TEXTURE_GEN_R);
+        }
+        else
+        {
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+        }
+        SetActiveTexture(1);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex1->Bind();
+        PerInstanceColor vDesat = { 0.3f, 0.59f, 0.11f, g_DesatureFactor };
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 7, reinterpret_cast<const float*>(&vDesat));
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, reinterpret_cast<const float*>(&m_ForceSightColor));
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, DesatEMLMFragmentShaderID);
+        break;
+    }
+
+    // The same battery as kPSNoiseLMAdd, but finished with the desaturation colour constant and
+    // the desat-noise program instead of the noise one.
+    case kPSDesatNoiseLMSubtract:
+    {
+        SetActiveTexture(0);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex0->Bind();
+        SetActiveTexture(1);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex1->Bind();
+        tex1on = 1;
+        SetActiveTexture(2);
+        ASLgl::glEnable(GL_TEXTURE_3D);
+        pTex2->Bind();
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        PerInstanceColor vDesat = { 0.3f, 0.59f, 0.11f, g_DesatureFactor };
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 7, reinterpret_cast<const float*>(&vDesat));
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, reinterpret_cast<const float*>(&m_ForceSightColor));
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, DesatNoiseSubLMFragmentShaderID);
+        break;
+    }
+
+    case kPSDesatNoiseEMLMSubtract:
+    {
+        envmapon = 1;
+        tex1on = 1;
+        SetActiveTexture(0);
+        pTex0->Bind();
+        SetActiveTexture(2);
+        pTex2->Bind();
+        if (pTex2->IsCubeMap())
+        {
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            ASLgl::glEnable(GL_TEXTURE_GEN_R);
+        }
+        else
+        {
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+        }
+        SetActiveTexture(1);
+        ASLgl::glEnable(GL_TEXTURE_2D);
+        pTex1->Bind();
+        SetActiveTexture(3);
+        ASLgl::glEnable(GL_TEXTURE_3D);
+        pTex3->Bind();
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        ASLgl::glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        PerInstanceColor vDesat = { 0.3f, 0.59f, 0.11f, g_DesatureFactor };
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 7, reinterpret_cast<const float*>(&vDesat));
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, reinterpret_cast<const float*>(&m_ForceSightColor));
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, DesatNoiseSubEMLMFragmentShaderID);
+        break;
+    }
+
+    case kPSDesatOff:
+        ASLgl::glDisable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glEnable(GL_LIGHTING);
+        SetActiveTexture(1);
+        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
+        ASLgl::glDisable(GL_TEXTURE_2D);
+        ASLgl::glDisable(GL_TEXTURE_3D);
+        ASLgl::glBindTexture(GL_TEXTURE_3D, 0);
+        if (envmapon)
+        {
+            ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
+            ASLgl::glDisable(GL_TEXTURE_GEN_S);
+            ASLgl::glDisable(GL_TEXTURE_GEN_T);
+            ASLgl::glDisable(GL_TEXTURE_GEN_R);
+        }
+        SetActiveTexture(2);
+        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
+        ASLgl::glDisable(GL_TEXTURE_2D);
+        ASLgl::glDisable(GL_TEXTURE_3D);
+        ASLgl::glBindTexture(GL_TEXTURE_3D, 0);
+        if (envmapon)
+        {
+            ASLgl::glDisable(GL_TEXTURE_CUBE_MAP);
+            ASLgl::glDisable(GL_TEXTURE_GEN_S);
+            ASLgl::glDisable(GL_TEXTURE_GEN_T);
+            ASLgl::glDisable(GL_TEXTURE_GEN_R);
+            envmapon = 0;
+        }
+        SetActiveTexture(3);
+        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
+        ASLgl::glDisable(GL_TEXTURE_2D);
+        ASLgl::glDisable(GL_TEXTURE_3D);
+        ASLgl::glBindTexture(GL_TEXTURE_3D, 0);
+        SetActiveTexture(0);
+        SetCurrentStageTID(0, 0);
+        SetCurrentStageTID(1, 0);
+        SetCurrentStageTID(2, 0);
+        SetCurrentStageTID(3, 0);
+        tex1on = 0;
+        break;
+
     // Hologram pass, with the engine's dedicated filter texture on unit 1 and a different colour
     // constant (0.75 alpha rather than 0.8).
     case kPSHolo:
@@ -2250,6 +2222,16 @@ void GLRender::EnableFragmentShadersARB(int nShaderID, CAurTexture* pTex0, CAurT
         break;
     }
 
+    case kPSHoloOff:
+        ASLgl::glDisable(GL_FRAGMENT_PROGRAM_ARB);
+        SetActiveTexture(1);
+        ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
+        ASLgl::glDisable(GL_TEXTURE_2D);
+        SetActiveTexture(0);
+        SetCurrentStageTID(0, 0);
+        SetCurrentStageTID(1, 0);
+        break;
+
     // Per-instance illumination mode, the only body that reads the illumination parameters out and
     // pushes them back as program constants, and it latches the shared illumination flag and colour
     // the vertex programs consume later in the frame.
@@ -2260,6 +2242,39 @@ void GLRender::EnableFragmentShadersARB(int nShaderID, CAurTexture* pTex0, CAurT
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, IllumFragmentShaderID);
         ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, reinterpret_cast<const float*>(&m_PerInstanceIllumination));
         break;
+
+    case kPSIllumEM:
+    {
+        g_illumShader = true;
+        g_illumShaderValues = m_PerInstanceIllumination;
+        envmapon = 1;
+        tex1on = 1;
+        SetActiveTexture(0);
+        pTex0->Bind();
+        SetActiveTexture(1);
+        pTex1->Bind();
+        if (pTex1->IsCubeMap())
+        {
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glTexGeni(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+            ASLgl::glEnable(GL_TEXTURE_GEN_R);
+        }
+        else
+        {
+            ASLgl::glEnable(GL_TEXTURE_2D);
+            ASLgl::glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+            ASLgl::glEnable(GL_TEXTURE_GEN_S);
+            ASLgl::glEnable(GL_TEXTURE_GEN_T);
+        }
+        ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, IllumEnvFragmentShaderID);
+        ASLgl::glProgramEnvParameter4fvARB(GL_FRAGMENT_PROGRAM_ARB, 1, reinterpret_cast<const float*>(&m_PerInstanceIllumination));
+        break;
+    }
 
     // Illumination plus desaturation in one program, with the desaturation colour carried in the
     // illumination slot.
@@ -2286,6 +2301,12 @@ void GLRender::EnableFragmentShadersARB(int nShaderID, CAurTexture* pTex0, CAurT
         ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, kK2PSDefault);
         break;
+    // Reset to fixed function: bind program 0, drop the ARB state.
+    case kK2PSFixedFunction:
+        ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, 0);
+        ASLgl::glDisable(GL_FRAGMENT_PROGRAM_ARB);
+        ASLgl::glEnable(GL_LIGHTING);
+        break;
     }
 }
 
@@ -2300,14 +2321,18 @@ void GLRender::EnableFragmentShadersARB(int nShaderID, CAurTexture* pTex0, CAurT
 #if KOTOR1
 extern bool s_useAlphaTestShader;
 
-static int s_anFragmentStageTID[4];
+// The TID bound on each fragment stage. Four variables, not an array: the image clears them with four stores.
+static int s_nStage0TID;
+static int s_nStage1TID;
+static int s_nStage2TID;
+static int s_nStage3TID;
 
 #ifndef K2_MOBILE_OPT
 extern int enabletexturecontrollers;
 #endif
 
-// Binds pTex on nUnit unless that unit already carries its TID.
-static inline void BindFragmentStage(unsigned int nUnit, CAurTexture* pTex)
+// Binds pTex on nUnit unless nBoundTID, that unit's record, already carries its TID.
+static inline void BindFragmentStage(int& nBoundTID, unsigned int nUnit, CAurTexture* pTex)
 {
 #ifndef K2_MOBILE_OPT
     // CAurTexture::Bind's controller step (a cycle's frame, procedural water), which this cache
@@ -2319,17 +2344,17 @@ static inline void BindFragmentStage(unsigned int nUnit, CAurTexture* pTex)
         if (pBasic != 0 && pBasic->m_pController != 0) {
             ASLgl::glActiveTexture(GL_TEXTURE0 + nUnit);
             pBasic->m_pController->Control();
-            s_anFragmentStageTID[nUnit] = -1;
+            nBoundTID = -1;
         }
     }
 #endif
     int nTID = AurTextureGetTID(pTex);
-    if (s_anFragmentStageTID[nUnit] != nTID) {
+    if (nBoundTID != nTID) {
         ASLgl::glActiveTexture(GL_TEXTURE0 + nUnit);
         ASLgl::glEnable(GL_TEXTURE_2D);
         ASLgl::glBindTexture(pTex->IsCubeMap() ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D, nTID);
         ASLgl::glGetError();
-        s_anFragmentStageTID[nUnit] = nTID;
+        nBoundTID = nTID;
     }
 }
 #endif
@@ -2341,7 +2366,7 @@ void GLRender::EnableFragmentShaders(int nShaderID, CAurTexture* pTex0, CAurText
     switch (nShaderID)
     {
     case kPSStandardFog:
-        BindFragmentStage(0, pTex0);
+        BindFragmentStage(s_nStage0TID, 0, pTex0);
         ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, kPSStandardFog);
         break;
@@ -2354,38 +2379,38 @@ void GLRender::EnableFragmentShaders(int nShaderID, CAurTexture* pTex0, CAurText
     case kPSLightmapBumpSpecular2:
     case kPSLightmapBumpSpecular4:
     case kPSLightmapBumpSpecular8:
-        BindFragmentStage(0, pTex0);
-        BindFragmentStage(1, pTex1);
-        BindFragmentStage(2, pTex2);
-        BindFragmentStage(3, pTex3);
+        BindFragmentStage(s_nStage0TID, 0, pTex0);
+        BindFragmentStage(s_nStage1TID, 1, pTex1);
+        BindFragmentStage(s_nStage2TID, 2, pTex2);
+        BindFragmentStage(s_nStage3TID, 3, pTex3);
         ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, nShaderID);
         break;
 #endif
     case kPSBumpmap:
-        BindFragmentStage(0, pTex3);
-        BindFragmentStage(1, pTex0);
-        BindFragmentStage(2, pTex1);
+        BindFragmentStage(s_nStage0TID, 0, pTex3);
+        BindFragmentStage(s_nStage1TID, 1, pTex0);
+        BindFragmentStage(s_nStage2TID, 2, pTex1);
         ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, kPSBumpmap);
         break;
     case kPSNormalmap:
-        BindFragmentStage(0, pTex0);
-        BindFragmentStage(1, pTex1);
-        BindFragmentStage(2, pTex2);
-        BindFragmentStage(3, pTex3);
+        BindFragmentStage(s_nStage0TID, 0, pTex0);
+        BindFragmentStage(s_nStage1TID, 1, pTex1);
+        BindFragmentStage(s_nStage2TID, 2, pTex2);
+        BindFragmentStage(s_nStage3TID, 3, pTex3);
         ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, kPSNormalmap);
         break;
     case kPSEnvMapCube:
-        BindFragmentStage(0, pTex0);
-        BindFragmentStage(2, pTex1);
+        BindFragmentStage(s_nStage0TID, 0, pTex0);
+        BindFragmentStage(s_nStage2TID, 2, pTex1);
         ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, pTex1->IsCubeMap() ? kPSEnvMapCube : kPSEnvMap);
         break;
     case kPSEnvMapFog:
-        BindFragmentStage(0, pTex0);
-        BindFragmentStage(2, pTex1);
+        BindFragmentStage(s_nStage0TID, 0, pTex0);
+        BindFragmentStage(s_nStage2TID, 2, pTex1);
         ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
 #ifdef K2_FIX_ENGINE_BUGS
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, pTex1->IsCubeMap() ? kPSEnvMapFog : kPSEnvMap);
@@ -2394,14 +2419,14 @@ void GLRender::EnableFragmentShaders(int nShaderID, CAurTexture* pTex0, CAurText
 #endif
         break;
     case kPSLightmap:
-        BindFragmentStage(0, pTex0);
-        BindFragmentStage(1, pTex1);
+        BindFragmentStage(s_nStage0TID, 0, pTex0);
+        BindFragmentStage(s_nStage1TID, 1, pTex1);
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, kPSLightmap);
         break;
     case kPSEnvMapLightmap:
-        BindFragmentStage(0, pTex0);
-        BindFragmentStage(2, pTex1);
-        BindFragmentStage(1, pTex2);
+        BindFragmentStage(s_nStage0TID, 0, pTex0);
+        BindFragmentStage(s_nStage2TID, 2, pTex1);
+        BindFragmentStage(s_nStage1TID, 1, pTex2);
         ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, kPSEnvMapLightmap);
         break;
@@ -2410,24 +2435,24 @@ void GLRender::EnableFragmentShaders(int nShaderID, CAurTexture* pTex0, CAurText
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, kPSBumpyShiny);
         break;
     case kPSBumpyShinyTextures:
-        BindFragmentStage(0, pTex0);
-        BindFragmentStage(2, pTex3);
+        BindFragmentStage(s_nStage0TID, 0, pTex0);
+        BindFragmentStage(s_nStage2TID, 2, pTex3);
         break;
     case kPSDefault:
-        BindFragmentStage(0, pTex0);
+        BindFragmentStage(s_nStage0TID, 0, pTex0);
         ASLgl::glEnable(GL_FRAGMENT_PROGRAM_ARB);
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, kPSDefault);
         break;
     case kPSBaseLightmap:
-        BindFragmentStage(0, pTex0);
-        BindFragmentStage(1, pTex2);
+        BindFragmentStage(s_nStage0TID, 0, pTex0);
+        BindFragmentStage(s_nStage1TID, 1, pTex2);
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, kPSLightmap);
         break;
     case kPSFixedFunction:
-        s_anFragmentStageTID[0] = 0;
-        s_anFragmentStageTID[1] = 0;
-        s_anFragmentStageTID[2] = 0;
-        s_anFragmentStageTID[3] = 0;
+        s_nStage0TID = 0;
+        s_nStage1TID = 0;
+        s_nStage2TID = 0;
+        s_nStage3TID = 0;
         ASLgl::glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, 0);
         ASLgl::glDisable(GL_FRAGMENT_PROGRAM_ARB);
         ASLgl::glEnable(GL_LIGHTING);

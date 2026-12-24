@@ -851,32 +851,21 @@ void CSWSCreature::ResolveMeleeAnimations(int a1, int a2, CSWSObject* pTarget, i
     } else if (IsAttackMiss(bResult)) {
         pAttack->m_nReaxnAnimation = SERVER_ANIMATION_DODGE;
     }
-#if KOTOR1  // K1: only an idle (state 0), non-dying target reacts.
-    CSWSCombatRound* pCombatRound = m_pCombatRound;
-    int nCanCounter;
-    if (pTargetCreature->m_nState == EFFECT_STATE_NONE && pTargetCreature->GetDeadTemp() == 0) {
-        nCanCounter = 0;
-    } else {
-        nCanCounter = 1;
-    }
-    pCombatRound->m_bTargetCannotReact = nCanCounter;
-    if (pTargetCreature->m_nState == EFFECT_STATE_NONE && pTargetCreature->GetDeadTemp() == 0 &&
-        (pTargetCreature->m_pCombatRound->CheckActionLengthAtTime(m_objectId, nTime, 0) != 0 ||
-         a5 != 0) &&
-#else
     CSWSCombatRound* pCombatRound = m_pCombatRound;
     pCombatRound->m_bTargetCannotReact = pTargetCreature->IsDebilitated(1);
-    if (pTargetCreature->IsDebilitated(1) == 0 &&
-        (pTargetCreature->m_pCombatRound->CheckActionLengthAtTime(m_objectId, nTime, 0) != 0 ||
-         a5 != 0) &&
-#endif
-        m_pCombatRound->m_bEngaged != 0) {
-        SetCombatReactionTime(nAttack, nTime, 0);
-        pTargetCreature->SetAnimation(pAttack->m_nReaxnAnimation);
-        pTargetCreature->m_pCombatRound->DecrementRoundLength(nTime, 0);
-        return;
+    if (pTargetCreature->IsDebilitated(1) == 0) {
+        if ((pTargetCreature->m_pCombatRound->CheckActionLengthAtTime(m_objectId, nTime, 0) != 0 ||
+             a5 != 0) &&
+            m_pCombatRound->m_bEngaged != 0) {
+            SetCombatReactionTime(nAttack, nTime, 0);
+            pTargetCreature->SetAnimation(pAttack->m_nReaxnAnimation);
+            pTargetCreature->m_pCombatRound->DecrementRoundLength(nTime, 0);
+        } else {
+            pAttack->m_nReaxnAnimation = SERVER_ANIMATION_READY;
+        }
+    } else {
+        pAttack->m_nReaxnAnimation = SERVER_ANIMATION_READY;
     }
-    pAttack->m_nReaxnAnimation = SERVER_ANIMATION_READY;
 }
 
 unsigned long long CSWSCreature::GetFirstAttacker()
@@ -1080,34 +1069,36 @@ int CSWSCreature::AIActionPhysicalAttacks(CSWSObjectActionNode* pNode)
                     // result unused
                     if (RangeWeaponEquipped() == 0 && nLosBlocked != 0)
                         pObject->AsSWSCreature();
-                    if (nLosBlocked != 0) {
-                        m_vLastBlockedPos.x = 0.0f;
-                        m_vLastBlockedPos.y = 0.0f;
-                        m_vLastBlockedPos.z = 0.0f;
-                    } else if (equal(m_vLastBlockedPos, m_position) != 0 && m_bPlayerCharacter != 0) {
-                        // A clear line, and no perceived movement since the last time it was blocked: give
-                        // up on this target and re-acquire.
-                        SendFeedbackMessage(FEEDBACK_TARGET_UNREACHABLE, NULL);
-                        m_vLastBlockedPos.x = 0.0f;
-                        m_vLastBlockedPos.y = 0.0f;
-                        m_vLastBlockedPos.z = 0.0f;
-                        m_oidAttackTarget = OBJECT_INVALID;
-                        unsigned long long oidNew =
-                            GetNearestEnemy(MaxAttackRange(m_objectId, 0, 1), oidTarget, OBJECT_INVALID);
-                        if (oidNew == OBJECT_INVALID) {
-                            CancelAllCombatModes(1);
-                            return ACTION_COMPLETE;
+                    if (!nLosBlocked) {
+                        if (equal(m_vLastBlockedPos, m_position) != 0 && m_bPlayerCharacter != 0) {
+                            // A clear line, and no perceived movement since the last time it was blocked: give
+                            // up on this target and re-acquire.
+                            SendFeedbackMessage(FEEDBACK_TARGET_UNREACHABLE, NULL);
+                            m_vLastBlockedPos.x = 0.0f;
+                            m_vLastBlockedPos.y = 0.0f;
+                            m_vLastBlockedPos.z = 0.0f;
+                            m_oidAttackTarget = OBJECT_INVALID;
+                            unsigned long long oidNew =
+                                GetNearestEnemy(MaxAttackRange(m_objectId, 0, 1), oidTarget, OBJECT_INVALID);
+                            if (oidNew == OBJECT_INVALID) {
+                                CancelAllCombatModes(1);
+                                return ACTION_COMPLETE;
+                            }
+                            CGameObject* pNewTarget = g_pAppManager->m_pServerExoApp->GetGameObject(oidNew);
+                            if (pNewTarget == 0
+                                    || pNewTarget->m_objectType != CGameObject::OBJECT_TYPE_CREATURE) {
+                                CancelAllCombatModes(1);
+                                return ACTION_COMPLETE;
+                            }
+                            InitializeNewAttackTarget(oidNew, pNode);
+                            return ACTION_IN_PROGRESS;
+                        } else {
+                            m_vLastBlockedPos = m_position;
                         }
-                        CGameObject* pNewTarget = g_pAppManager->m_pServerExoApp->GetGameObject(oidNew);
-                        if (pNewTarget == 0
-                                || pNewTarget->m_objectType != CGameObject::OBJECT_TYPE_CREATURE) {
-                            CancelAllCombatModes(1);
-                            return ACTION_COMPLETE;
-                        }
-                        InitializeNewAttackTarget(oidNew, pNode);
-                        return ACTION_IN_PROGRESS;
                     } else {
-                        m_vLastBlockedPos = m_position;
+                        m_vLastBlockedPos.x = 0.0f;
+                        m_vLastBlockedPos.y = 0.0f;
+                        m_vLastBlockedPos.z = 0.0f;
                     }
                 }
 
@@ -3542,18 +3533,23 @@ void CSWSCreature::ResolveRangedAttack(CSWSObject* pTarget, int a, int nTime, in
         nAnimation = GetClientRangedAnimation(nFeat, 0, 0);
     }
 
+#if !KOTOR1
+    int nTotalDamage;
+#endif
+    int nRemainingShots;
+    int nSubAttack;
     int nShots = GetWeaponDischargeShots(nAnimation);
     int nHitsLeft = GetWeaponHitShots(nAnimation);
     nHitsLeft = static_cast<unsigned char>(m_pCombatRound->GetTotalAttacks());
 
-    int nSubAttack = 0;
+    nSubAttack = 0;
     int bSpecialAnimation = 0;
 #if !KOTOR1
-    int nTotalDamage = 0;
+    nTotalDamage = 0;
 #endif
     // The hit/miss draw selects nHitsLeft of the nShots discharges without replacement, so their
     // positions are spread uniformly.
-    int nRemainingShots = nShots;
+    nRemainingShots = nShots;
     for (int i = 0; i < nShots; i++) {
         pAttack->m_nAttackResult = 4;
         int bShotHits = (rand_wincompatible() % nRemainingShots) < nHitsLeft;
@@ -3610,8 +3606,9 @@ void CSWSCreature::ResolveRangedAttack(CSWSObject* pTarget, int a, int nTime, in
 
 #if !KOTOR1  // K1: no Fury
     if (nTotalDamage >= pTarget->GetCurrentHitPoints(0)) {
-        if (m_pStats->m_nFuryDamageBonus != -1 && m_pStats->m_nFuryDamageBonus <= 5)
-            m_pStats->m_nFuryDamageBonus++;
+        CSWSCreatureStats* pStats = m_pStats;
+        if (pStats->m_nFuryDamageBonus != -1 && pStats->m_nFuryDamageBonus <= 5)
+            pStats->m_nFuryDamageBonus++;
     }
 #endif
 

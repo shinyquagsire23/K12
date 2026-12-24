@@ -3862,7 +3862,7 @@ void PartShadow::Draw(bool)
     bool bVisible = false;
     if (CurrentCamera != 0)
     {
-        Plane plane = CurrentCamera->m_viewState.m_aViewVolumes[1];
+        Plane plane = CurrentCamera->m_aViewVolumes[1];
         for (i = 0; i < 8; i++) {
             if (ShadowPlaneCornerDist((i & 1) ? m_vBBoxMin.x : m_vBBoxMax.x, (i & 2) ? m_vBBoxMin.y : m_vBBoxMax.y,
                                       (i & 4) ? m_vBBoxMin.z : m_vBBoxMax.z, plane) > 0.0f) {

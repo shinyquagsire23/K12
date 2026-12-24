@@ -25,6 +25,8 @@ public:
             AllocLargeTempBuffer();
         return m_pLargeTempBuffer;
     }
+    CServerExoApp* GetServerExoApp() { return m_pServerExoApp; }
+    CClientExoApp* GetClientExoApp() { return m_pClientExoApp; }
     CObjectTableManager* GetObjectTableManager(unsigned int type);
     void CreateServer(int flag);
     void DestroyServer();
@@ -67,6 +69,10 @@ struct CSWReentrantServerStats {
         STALL_EVENT_SAVE_GAME   = 2,
         STALL_EVENT_LOAD_SAVE   = 3,
     };
+#ifdef K2_FIX_ENGINE_BUGS
+    // m_errorCode of a load refused for lack of disk space; the engine's own codes are 1, 4 and 5.
+    enum { LOAD_ERROR_DISK_FULL = 6 };
+#endif
 
     CSWReentrantServerStats() {
         m_flag = 0;

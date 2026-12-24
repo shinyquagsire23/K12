@@ -166,11 +166,20 @@ int CSWSPlayerLUOInventory::ItemListGetNumber(unsigned char nList)
 void CSWSPlayerLUOInventory::ItemListRemove(CExoLinkedListNode* pNode, unsigned char nList)
 {
     if (nList == 0)
-        delete m_container.Remove(pNode);
+    {
+        CSWSPlayerLUOInventoryItem* pItem = m_container.Remove(pNode);
+        delete pItem;
+    }
     else if (nList == 1)
-        delete m_repository.Remove(pNode);
+    {
+        CSWSPlayerLUOInventoryItem* pItem = m_repository.Remove(pNode);
+        delete pItem;
+    }
     else if (nList == 2)
-        delete m_store.Remove(pNode);
+    {
+        CSWSPlayerLUOInventoryItem* pItem = m_store.Remove(pNode);
+        delete pItem;
+    }
 }
 
 void CSWSPlayerLUOInventory::ItemListAddHead(unsigned long long objectId, unsigned char nList,
@@ -232,18 +241,14 @@ CSWSItem* CSWSPlayerLUOInventory::ItemListGetItem(CExoLinkedListNode* pNode, uns
 
     CSWSPlayerLUOInventoryItem* pItem =
         pList->GetAtPos(pNode);
-    if (pItem == 0)
-        return 0;
-
-    CGameObject* pObject;
-    if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(pItem->m_objectId, &pObject)
-        != CGameObjectArray::SUCCESS)
-        return 0;
-
-    if (pObject == 0)
-        return 0;
-
-    return pObject->AsSWSItem();
+    if (pItem != 0) {
+        CGameObject* pObject;
+        if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(pItem->m_objectId, &pObject)
+                == CGameObjectArray::SUCCESS
+            && pObject != 0)
+            return pObject->AsSWSItem();
+    }
+    return 0;
 #endif
 }
 

@@ -8,13 +8,14 @@ public:
     int m_count;
     int m_capacity;
 
-    CExoArrayList() { m_count = 0; m_capacity = 0; m_pArray = 0; }
-
     CExoArrayList(const CExoArrayList& other);
 
     // Reserves n slots up front; the count stays 0.
-    explicit CExoArrayList(int n) : m_pArray(0), m_count(0), m_capacity(0)
+    explicit CExoArrayList(int n = 0)
     {
+        m_count = 0;
+        m_capacity = 0;
+        m_pArray = 0;
         if (n != 0)
             Allocate(n);
     }

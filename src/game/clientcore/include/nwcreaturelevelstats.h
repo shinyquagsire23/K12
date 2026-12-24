@@ -26,6 +26,7 @@ public:
     void ClearFeats();
     void SetSkillRankChange(unsigned short nSkill, char nRank);
     void AddFeat(unsigned short nFeat);
+    unsigned short GetFeat(unsigned short nIndex) { return m_featsGained.m_pArray[nIndex]; }
 
     // nClass indexes the per-class known-spell lists, of which a level has exactly one.
 #if !KOTOR1 && defined(__arm__)  // K2 armv7 calls its weak copy; the other builds inline it

@@ -1359,7 +1359,6 @@ int CSWSItemPropertyHandler::RemoveDamageVulnerability(CSWSItem* pItem, CSWItemP
 
 // The verification twin of ApplyDamageBonus. It re-derives the same damage-type bit, the same wield
 // slot and the same type-specific trailing payload, and removes the effect only when all match.
-// EFFECTIVE (K1): -O3 unswitches the loop on the slot (CodeMetrics 98 < 100); the image keeps it rolled. Byte-exact at T <= 98.
 int CSWSItemPropertyHandler::RemoveDamageBonus(CSWSItem* pItem, CSWItemProperty* pProp,
                                                CSWSCreature* pCreature, unsigned int a)
 {
@@ -1666,7 +1665,6 @@ int CSWSItemPropertyHandler::ApplyAttackBonus(CSWSItem* pItem, CSWItemProperty* 
 // The verification twin of ApplyAttackBonus, and structurally RemoveDamageBonus's twin, sharing the
 // direct m_pIPRPMelee value row, the six wield slots, the races check and a per-type trailing
 // payload.
-// EFFECTIVE (K1): -O3 unswitches the loop on the slot (CodeMetrics 95); the image keeps it rolled.
 int CSWSItemPropertyHandler::RemoveAttackBonus(CSWSItem* pItem, CSWItemProperty* pProp,
                                                CSWSCreature* pCreature, unsigned int a)
 {

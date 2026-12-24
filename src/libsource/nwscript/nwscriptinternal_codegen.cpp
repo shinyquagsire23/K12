@@ -709,15 +709,11 @@ int CScriptCompilerInternal::TraverseTreeForSwitchLabels(CScriptParseTreeNode* p
     else if (pNode->m_nType == NODE_CASE)
     {
         int nLabel;
-        if (pNode->m_pLeft == 0)
-            return OutputWalkTreeError(-SCRIPT_ERROR_CASE_PARAMETER_NOT_A_CONSTANT_INTEGER, pNode);
-        if (pNode->m_pLeft->m_nType == NODE_NEGATE)
+        if (pNode->m_pLeft != 0 && pNode->m_pLeft->m_nType == NODE_NEGATE && pNode->m_pLeft->m_pLeft != 0 && pNode->m_pLeft->m_pLeft->m_nType == NODE_CONSTANT_INTEGER)
         {
-            if (pNode->m_pLeft->m_pLeft == 0 || pNode->m_pLeft->m_pLeft->m_nType != NODE_CONSTANT_INTEGER)
-                return OutputWalkTreeError(-SCRIPT_ERROR_CASE_PARAMETER_NOT_A_CONSTANT_INTEGER, pNode);
             nLabel = -pNode->m_pLeft->m_pLeft->m_nValue;
         }
-        else if (pNode->m_pLeft->m_nType == NODE_CONSTANT_INTEGER)
+        else if (pNode->m_pLeft != 0 && pNode->m_pLeft->m_nType == NODE_CONSTANT_INTEGER)
         {
             nLabel = pNode->m_pLeft->m_nValue;
         }
@@ -726,7 +722,8 @@ int CScriptCompilerInternal::TraverseTreeForSwitchLabels(CScriptParseTreeNode* p
             return OutputWalkTreeError(-SCRIPT_ERROR_CASE_PARAMETER_NOT_A_CONSTANT_INTEGER, pNode);
         }
 
-        for (int i = 0; i < m_nSwitchLabelCount; i++)
+        int i;
+        for (i = 0; i < m_nSwitchLabelCount; i++)
         {
             if (m_pSwitchLabels[i] == nLabel)
                 return OutputWalkTreeError(-SCRIPT_ERROR_MULTIPLE_CASE_CONSTANT_STATEMENTS_WITHIN_SWITCH, pNode);
@@ -736,13 +733,9 @@ int CScriptCompilerInternal::TraverseTreeForSwitchLabels(CScriptParseTreeNode* p
         {
             int nNewCapacity = m_nSwitchLabelCapacity * 2;
             int* pNewLabels = new int[nNewCapacity];
-            int i = 0;
-            if (m_nSwitchLabelCount > i) {
-                while (i < m_nSwitchLabelCount)
-                {
-                    pNewLabels[i] = m_pSwitchLabels[i];
-                    i++;
-                }
+            for (i = 0; i < m_nSwitchLabelCount; i++)
+            {
+                pNewLabels[i] = m_pSwitchLabels[i];
             }
             m_nSwitchLabelCapacity = nNewCapacity;
             if (m_pSwitchLabels != 0)
@@ -3611,7 +3604,9 @@ int CScriptCompilerInternal::PostVisitGenerateCode(CScriptParseTreeNode* pNode)
             {
                 m_pStructureFieldList[i].m_nOffset = nTotalSize;
 
-                if (m_pStructureFieldList[i].m_nType == KEYWORD_STRUCT)
+                if (m_pStructureFieldList[i].m_nType != KEYWORD_STRUCT)
+                    nTotalSize += 4;
+                else
                 {
                     for (int j = 0; j < m_nStructureCount; ++j)
                     {
@@ -3619,17 +3614,14 @@ int CScriptCompilerInternal::PostVisitGenerateCode(CScriptParseTreeNode* pNode)
                             nTotalSize += m_pStructureList[j].m_nSize;
                     }
                 }
-                else
-                    nTotalSize += 4;
             }
 
             m_pStructureList[m_nStructureCount].m_nSize = nTotalSize;
-            if (nTotalSize != 0)
-            {
-                m_nStructureDefinition = 0;
-                ++m_nStructureCount;
-                return 0;
-            }
+            if (nTotalSize == 0)
+                return OutputWalkTreeError(-SCRIPT_ERROR_UNKNOWN_STATE_IN_COMPILER, pNode);
+            m_nStructureDefinition = 0;
+            ++m_nStructureCount;
+            return 0;
         }
         return OutputWalkTreeError(-SCRIPT_ERROR_UNKNOWN_STATE_IN_COMPILER, pNode);
     }

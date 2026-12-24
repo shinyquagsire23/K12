@@ -435,35 +435,38 @@ int CSWParty::PartyHasRace(unsigned short race)
     return 0;
 }
 
+static inline __attribute__((always_inline)) Vector operator*(const Quaternion& q, const Vector& v)
+{
+    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
+        return v;
+    float fXX = q.x * q.x;
+    float fYY = q.y * q.y;
+    float fZZ = q.z * q.z;
+    float fXY = q.y * q.x;
+    float fXZ = q.z * q.x;
+    float fWX = q.x * q.w;
+    float fYZ = q.z * q.y;
+    float fWY = q.y * q.w;
+    float fWZ = q.z * q.w;
+    return Vector((1.0f - (fZZ + fYY) * 2.0f) * v.x + ((fXY - fWZ) * 2.0f) * v.y + ((fWY + fXZ) * 2.0f) * v.z,
+                  ((fWZ + fXY) * 2.0f) * v.x + (1.0f - (fZZ + fXX) * 2.0f) * v.y + ((fYZ - fWX) * 2.0f) * v.z,
+                  ((fXZ - fWY) * 2.0f) * v.x + ((fYZ + fWX) * 2.0f) * v.y + (1.0f - (fYY + fXX) * 2.0f) * v.z);
+}
+
+static inline CSWPartyMemberData* GetMemberData(CSWPartyMemberData* pMembers, int nIndex)
+{
+    return &pMembers[nIndex];
+}
+
 // Rotates a member's formation offset into world space about the facing direction.
 Vector CSWParty::GetWorldFormationPosition(const Vector& pos, const Vector& facing, int direction)
 {
-    Vector result = {};
+    Vector result;
     if (direction == 0) {
         result = pos;
-    } else if (static_cast<unsigned>(direction - 1) <= 1) {
-        Quaternion q = RotationArc(Vector{0.0f, 1.0f, 0.0f}, facing);
-        Vector* pOffset = &m_members[direction].m_formationOffset;
-        Vector rot;
-
-        if (quaternionidentityoptimization == 0 || (q.w != 1.0f && q.w != -1.0f)) {
-            float w = q.w, x = q.x, y = q.y, z = q.z;
-            float xx = x * x, yy = y * y, zz = z * z;
-            float xy = x * y, xz = x * z, wx = x * w;
-            float yz = y * z, wy = y * w;
-            float wz = z * w;
-            float tx = pOffset->x * (1.0f - ((yy + zz) + (yy + zz))) + ((xy - wz) + (xy - wz)) * pOffset->y;
-            rot.x = ((xz + wy) + (xz + wy)) * pOffset->z + tx;
-            float ty = pOffset->x * ((xy + wz) + (xy + wz)) + pOffset->y * (1.0f - ((xx + zz) + (xx + zz)));
-            rot.y = pOffset->z * ((yz - wx) + (yz - wx)) + ty;
-            float tz = pOffset->x * ((xz - wy) + (xz - wy)) + pOffset->y * ((yz + wx) + (yz + wx));
-            rot.z = pOffset->z * (1.0f - ((xx + yy) + (xx + yy))) + tz;
-        } else {
-            rot = *pOffset;
-        }
-        result.x = rot.x + pos.x;
-        result.y = rot.y + pos.y;
-        result.z = rot.z + pos.z;
+    } else if (direction > 0 && direction < 3) {
+        Quaternion q = RotationArc(Vector(0.0f, 1.0f, 0.0f), facing);
+        result = pos + q * GetMemberData(m_members, direction)->m_formationOffset;
     }
     return result;
 }
@@ -833,10 +836,6 @@ int CSWParty::AddCharacter(unsigned long long id)
 // roster is rotated rather than having the two slots swapped.
 void CSWParty::SetLeader(int nIndex)
 {
-    float fLeaderPrimaryRange;
-    float fLeaderSecondaryRange;
-    float fPartyPrimaryRange;
-    float fPartySecondaryRange;
     unsigned long long oidOldLeader = m_members[0].id;
     CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
     CServerExoApp* pServer = g_pAppManager->m_pServerExoApp;
@@ -898,6 +897,10 @@ void CSWParty::SetLeader(int nIndex)
         return;
     }
 
+    float fLeaderPrimaryRange;
+    float fLeaderSecondaryRange;
+    float fPartyPrimaryRange;
+    float fPartySecondaryRange;
     g_pRules->m_p2DArrays->m_pRanges->GetFLOATEntry(RANGES_PERCEPTION_PLAYER, CExoString("PrimaryRange"),
                                                     &fLeaderPrimaryRange);
     g_pRules->m_p2DArrays->m_pRanges->GetFLOATEntry(RANGES_PERCEPTION_PLAYER, CExoString("SecondaryRange"),
@@ -907,12 +910,8 @@ void CSWParty::SetLeader(int nIndex)
     g_pRules->m_p2DArrays->m_pRanges->GetFLOATEntry(RANGES_PERCEPTION_DEFAULT, CExoString("SecondaryRange"),
                                                     &fPartySecondaryRange);
 
-    CSWSPlayer* pPlayer = 0;
-    CExoLinkedList<CSWSClient>* ppPlayers = pServer->GetPlayerList();
-    CExoLinkedListNode* pNode = ppPlayers->m_pInternal->m_pHead;
-    if (pNode != 0) {
-        pPlayer = static_cast<CSWSPlayer*>(pNode->m_pData);
-    }
+    CExoLinkedListNode* pNode = pServer->GetPlayerList()->m_pInternal->m_pHead;
+    CSWSPlayer* pPlayer = pNode != 0 ? static_cast<CSWSPlayer*>(pNode->m_pData) : 0;
 
     CSWSCreature* pNewLeaderServer =
         pServer->GetCreatureByGameObjectID(pServer->ClientToServerObjectId(m_members[0].id));
@@ -930,12 +929,11 @@ void CSWParty::SetLeader(int nIndex)
             CExoArrayList<CSWVisibilityNode*>* pNewList = &pNewLeaderServer->m_visibilityList;
             CExoArrayList<CSWVisibilityNode*>* pOldList = &pOldLeaderServer->m_visibilityList;
             if (pNewList->m_count > 0) {
-                for (int i = pNewList->m_count - 1; i >= 0; i--) {
+                int i;
+                for (i = pNewList->m_count - 1; i >= 0; i--) {
                     CSWVisibilityNode* pVisNode = pNewList->m_pArray[i];
                     pNewList->DelIndex(i);
-                    if (pVisNode != NULL) {
-                        delete pVisNode;
-                    }
+                    delete pVisNode;
                 }
             }
             pNewLeaderServer->SetVisibilityList(pOldList);

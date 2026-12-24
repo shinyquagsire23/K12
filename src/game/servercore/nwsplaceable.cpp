@@ -295,6 +295,7 @@ int CSWSPlaceable::AcquireItemsFromObject(unsigned long long oidOwner, int flag)
         g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidOwner);
     CSWSPlaceable* pPlaceable =
         g_pAppManager->m_pServerExoApp->GetPlaceableByGameObjectID(oidOwner);
+    CSWSItem* pItem;
     if (pCreature == 0 && pPlaceable == 0)
         return 0;
     if (pCreature != 0) {
@@ -306,7 +307,6 @@ int CSWSPlaceable::AcquireItemsFromObject(unsigned long long oidOwner, int flag)
     if (pPlaceable != 0 && pPlaceable->m_pItemRepository == 0)
         return 0;
 
-    CSWSItem* pItem;
     CItemRepository* pRepository;
     if (pCreature != 0) {
         pRepository = pCreature->GetItemRepository(1);
@@ -322,7 +322,9 @@ int CSWSPlaceable::AcquireItemsFromObject(unsigned long long oidOwner, int flag)
         for (i = 0; i < 16; i++) {
 #endif
             pItem = static_cast<CSWSItem*>(pCreature->m_pInventory->GetItemInSlot(1 << i));
-            if (pItem != 0 && (flag == 0 || (pItem->m_flags & 8)))
+            if (pItem == 0)
+                continue;
+            if (flag == 0 || (pItem->m_flags & 8))
                 list.Add(pItem);
         }
     }
@@ -366,29 +368,31 @@ int CSWSPlaceable::GetItemCount(int flag) {
 // The lock DC by formula. Formula 4 shifts the base DC by -5/0/+5 for difficulty 0/1/2 and floors it
 // at zero; any other formula starts from m_lockDCFlatBase plus 21 (16 + 5 x difficulty below 3), and
 // formula 3 also adds the PC's level at spawn plus 7.
-// EFFECTIVE (arm64): one commutative add takes its operands in the other order (m_lockDCFlatBase + adj
-// in the orig, adj + m_lockDCFlatBase here): InstCombine puts the zero-extended byte load on the right
-// and Reassociate ranks the adj select above it.
 unsigned char CSWSPlaceable::GetOpenLockDC() {
     unsigned char formula = m_lockDCFormula;
-    int bLevelScaled;
-    int adj;
-    unsigned char result;
+    int nScale;
+    int nModifier;
+    unsigned char nDC = 0;
     if (formula == 4) {
-        unsigned char diff = g_pAppManager->m_pClientExoApp->GetClientOptions()->m_difficultyLevel;
-        int val = (diff < 3) ? diff * 5 - 5 : 0;
-        val += m_baseOpenLockDC;
-        result = val >= 0 ? static_cast<unsigned char>(val) : 0;
-    } else {
-        bLevelScaled = formula == 3;
-        {
-            unsigned char diff = g_pAppManager->m_pClientExoApp->GetClientOptions()->m_difficultyLevel;
-            adj = (diff < 3) ? diff * 5 + 16 : 21;
+        switch (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_difficultyLevel) {
+            case 0: nModifier = -5; break;
+            case 1: nModifier = 0; break;
+            case 2: nModifier = 5; break;
+            default: nModifier = 0; break;
         }
-        result = m_lockDCFlatBase + adj + m_nPCLevelAtSpawn + 7;
-        if (!bLevelScaled) result = m_lockDCFlatBase + adj;
+        if (m_baseOpenLockDC + nModifier >= 0)
+            nDC = m_baseOpenLockDC + nModifier;
+    } else {
+        nScale = formula == 3;
+        switch (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_difficultyLevel) {
+            case 0: nModifier = -5; break;
+            case 1: nModifier = 0; break;
+            case 2: nModifier = 5; break;
+            default: nModifier = 0; break;
+        }
+        nDC = (m_nPCLevelAtSpawn + 7) * nScale + m_lockDCFlatBase + (nModifier + 21);
     }
-    return result;
+    return nDC;
 }
 #endif // !KOTOR1
 

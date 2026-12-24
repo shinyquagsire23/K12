@@ -164,19 +164,20 @@ void CSWGuiInGameOptKeyMappings::FillListWithEvents()
 
 void CSWGuiInGameOptKeyMappings::FillListBox(int nPage)
 {
-    int64_t i;
+    int i;
     CExoArrayList<CSWGuiControl*> aPage;
-    for (i = 0; i < static_cast<int64_t>(m_aOptions.m_count); i++) {
+    for (i = 0; i < m_aOptions.Num(); i++) {
         CSWGuiKeyMapButton* pButton = static_cast<CSWGuiKeyMapButton*>(m_aOptions[i]);
         if (pButton->m_nPage != nPage)
             continue;
         // Insertion sort by SortPos: before the first entry that sorts after the new one; -1 = empty page.
         int nSortPos = pButton->m_nSortPos;
         int j;
-        int64_t nIndex = -1;
-        for (j = 0; j < aPage.m_count; j++) {
-            nIndex = static_cast<int64_t>(j) + 1;
-            if (static_cast<CSWGuiKeyMapButton*>(aPage[j])->m_nSortPos > nSortPos) {
+        int nIndex = -1;
+        for (j = 0; j < aPage.Num(); j++) {
+            nIndex = j + 1;
+            CSWGuiKeyMapButton* pOther = static_cast<CSWGuiKeyMapButton*>(aPage[j]);
+            if (pOther->m_nSortPos > nSortPos) {
                 nIndex = j;
                 break;
             }
@@ -184,7 +185,7 @@ void CSWGuiInGameOptKeyMappings::FillListBox(int nPage)
         if (nIndex == -1)
             aPage.Add(pButton);
         else
-            aPage.Insert(pButton, static_cast<int>(nIndex));
+            aPage.Insert(pButton, nIndex);
     }
 
     m_listBox.ClearItems();

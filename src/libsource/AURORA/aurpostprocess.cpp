@@ -247,13 +247,15 @@ void MdlNodeSkin::InternalPostProcess()
 // and dedups it against the scratchpad's vertex array.
 void MdlNodeAnimMesh::InternalGenVertices()
 {
-    int k;
+    int i;
     int j;
-    int64_t i;
+    int k;
+    int index;
+    NodeVertexAnim* pVertex;
     m_nVertexFrameCount = m_lAnimVerts.m_count / PostProcess()->m_verts.m_count;
     m_nTexCoordFrameCount = m_lAnimTVerts.m_count / PostProcess()->m_tverts.m_count;
 
-    for (i = 0; i < static_cast<int64_t>(m_faces.m_count); i++) {
+    for (i = 0; i < m_faces.m_count; i++) {
         for (j = 0; j < 3; j++) {
             List<Vector> l0, l1, l2;
             int nIdx0 = PostProcess()->m_faces.m_pData[i].m_paVertIndices[j];
@@ -276,14 +278,14 @@ void MdlNodeAnimMesh::InternalGenVertices()
             Vector* pTex3 = PostProcess()->m_tverts3.m_count
                             ? &PostProcess()->m_tverts3[PostProcess()->m_faces.m_pData[i].m_paTVertIndices[j + 9]] : 0;
             Vector* pNormal = &PostProcess()->m_normals.m_pData[nIdx2];
-            Vector* pColor = PostProcess()->m_colors.m_count >= 1
-                             ? &PostProcess()->m_colors.m_pData[PostProcess()->m_faces.m_pData[i].m_paVertIndices[j]] : 0;
+            Vector* pColor = 0;
+            if (PostProcess()->m_colors.m_count > 0)
+                pColor = &PostProcess()->m_colors.m_pData[PostProcess()->m_faces.m_pData[i].m_paVertIndices[j]];
 
-            int64_t index;
-            NodeVertexAnim* pVertex = new NodeVertexAnim(pVert, pTex0, pTex1, pTex2, pTex3, pNormal, pColor,
-                                                         l0, l1, l2);
+            pVertex = new NodeVertexAnim(pVert, pTex0, pTex1, pTex2, pTex3, pNormal, pColor,
+                                         l0, l1, l2);
 
-            for (index = 0; index < static_cast<int64_t>(PostProcess()->m_vertices.m_count); index++) {
+            for (index = 0; index < PostProcess()->m_vertices.m_count; index++) {
                 NodeVertex* pOld = PostProcess()->m_vertices.m_pData[index];
                 if (*pOld->AsNodeVertexAnim() == *pVertex) {
                     delete pVertex;
@@ -557,6 +559,11 @@ void MdlNodeSkin::InternalRemoveTemporaryArrays()
 // A pooled vertex; the seam pass only ever addresses its normal.
 struct RenderVertexN;
 
+static inline unsigned char* LockVertexPool(unsigned int nPool, unsigned int nFlags)
+{
+    return static_cast<unsigned char*>(GLRender::LockPool(nPool, 0, 0, nFlags));
+}
+
 void MdlNode::ProcessSkinSeams()
 {
     if (m_pTree->m_cType & 0x80)
@@ -584,8 +591,9 @@ void MdlNode::ProcessSkinSeams()
     int nVertex;
     int nOther;
     int nOtherVertex;
+    MdlNode* pNode;
     for (nNode = 0; nNode < lstNodes.m_count; nNode++) {
-        MdlNode* pNode = lstNodes[nNode];
+        pNode = lstNodes[nNode];
         Vector vTranslation;
         Quaternion qOrientation;
         while (pNode != 0) {
@@ -600,7 +608,7 @@ void MdlNode::ProcessSkinSeams()
 
     if (lstNodes.m_count >= 1) {
         nPool = lstNodes[0]->m_pTree->AsModel()->m_nPool;
-        pBuffer = static_cast<unsigned char*>(GLRender::LockPool(nPool, 0, 0, 16));
+        pBuffer = LockVertexPool(nPool, 16);
     }
 
     for (nNode = 0; nNode < lstNodes.m_count - 1; nNode++) {
@@ -1455,6 +1463,7 @@ void MdlNodeDanglyMesh::InternalPostProcess()
 // rebuilds the per-vertex constraint list in the same vertex order.
 void MdlNodeDanglyMesh::InternalGenVertices()
 {
+    NodeVertex* pOld;
     int64_t j;
     int64_t i;
     List<float> lConstraints;
@@ -1481,7 +1490,7 @@ void MdlNodeDanglyMesh::InternalGenVertices()
                 m_lConstraints.m_pData[nIdx0]);
 
             for (index = 0; index < static_cast<int64_t>(PostProcess()->m_vertices.m_count); index++) {
-                NodeVertex* pOld = PostProcess()->m_vertices.m_pData[index];
+                pOld = PostProcess()->m_vertices.m_pData[index];
                 if (*pOld->AsNodeVertexDangly() == *pVertex) {
                     delete pVertex;
                     pVertex = 0;

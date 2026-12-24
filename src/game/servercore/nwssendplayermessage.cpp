@@ -89,9 +89,6 @@ enum { kReputationMaxNeutral = 89 };
 // SelectCategoryForGameObject's answer for an object the update never sends.
 enum { kUpdateCategoryNone = 0xff };
 
-// The per-class field mask of the known-spell-uses panel.
-enum { kClassFieldSpellUsesLeft = 1 << 0 };
-
 // CSWVisibilityNode::m_flags.
 enum {
     kVisibleSeen     = 1 << 0,
@@ -138,12 +135,9 @@ void CSWSMessage::AddDoorAppearanceToMessage(CSWSDoor* pDoor)
 // member's sheet, in which case that creature is diffed against the viewing player's snapshot.
 int CSWSMessage::ComputeInventoryUpdateRequired(CSWSPlayer* pPlayer, unsigned int nSlot)
 {
-    CGameObject* pObject;
-    CSWInventory* pInventory;
-    CSWSItem* pItem;
-
     if (pPlayer != 0 && pPlayer->GetGameObject() != 0)
     {
+        CGameObject* pObject;
 #if KOTOR1  // K1: always the player's own creature
         pObject = pPlayer->GetGameObject();
 #else
@@ -161,8 +155,8 @@ int CSWSMessage::ComputeInventoryUpdateRequired(CSWSPlayer* pPlayer, unsigned in
 #endif
         if (pObject->AsSWSCreature() != 0 && pObject->AsSWSCreature()->m_pInventory != 0)
         {
-            pInventory = pObject->AsSWSCreature()->m_pInventory;
-            pItem = pInventory->GetItemInSlot(1 << nSlot);
+            CSWInventory* pInventory = pObject->AsSWSCreature()->m_pInventory;
+            CSWSItem* pItem = pInventory->GetItemInSlot(1 << nSlot);
             if (pItem != 0)
             {
                 unsigned long long nItemId = pItem->m_objectId;
@@ -6517,23 +6511,18 @@ CSWSPlayerLUOSortedObjectList* CSWSMessage::SortObjectsForGameObjectUpdate(
     CGameObject* pGameObject = 0;
 
     CSWSArea* pArea = 0;
-    if (pObject != 0)
-        pArea = static_cast<CSWSArea*>(pObject->GetArea());
-
-    float fBaseX = 0.0f;
     float fBaseY = 0.0f;
-    int bHaveBase = 0;
-
-    if (pArea != 0)
+    float fBaseX = 0.0f;
+    if (pObject != 0)
     {
+        pArea = static_cast<CSWSArea*>(pObject->GetArea());
         fBaseX = pObject->m_position.x;
         fBaseY = pObject->m_position.y;
-        bHaveBase = 1;
     }
 #ifdef K2_FIX_ENGINE_BUGS
-    else if (pObject != 0)
+    if (pArea == 0 && pObject != 0)
 #else
-    else
+    if (pArea == 0)
 #endif
     {
         CSWSCreature* pCreature = pObject->AsSWSCreature();
@@ -6543,17 +6532,12 @@ CSWSPlayerLUOSortedObjectList* CSWSMessage::SortObjectsForGameObjectUpdate(
             if (pModule != 0)
             {
                 pArea = pModule->GetArea();
-                if (pArea != 0)
-                {
-                    fBaseX = pCreature->m_vDesiredAreaLocation.x;
-                    fBaseY = pCreature->m_vDesiredAreaLocation.y;
-                    bHaveBase = 1;
-                }
+                fBaseX = pCreature->m_vDesiredAreaLocation.x;
+                fBaseY = pCreature->m_vDesiredAreaLocation.y;
             }
         }
     }
-
-    if (bHaveBase)
+    if (pArea != 0)
     {
         for (int nMore = pArea->GetFirstObjectInArea(objectId); nMore == 1; nMore = pArea->GetNextObjectInArea(objectId))
         {
@@ -7173,10 +7157,13 @@ int CSWSMessage::ComputeLastUpdate_CompareSpellLikeAbility(CSWSCreature* pCreatu
 
     for (int i = 0; i < nLiveCount; i++)
     {
-        if (i >= nSnapshotCount
-            || pLive->m_pArray[i].m_nReady != pSnapshot->m_pArray[i].m_nReady
-            || pLive->m_pArray[i].m_nCasterLevel != pSnapshot->m_pArray[i].m_nCasterLevel
-            || pLive->m_pArray[i].m_nSpellId != pSnapshot->m_pArray[i].m_nSpellId)
+        if (i >= nSnapshotCount)
+        {
+            nDiff++;
+        }
+        else if (pLive->m_pArray[i].m_nReady != pSnapshot->m_pArray[i].m_nReady
+                 || pLive->m_pArray[i].m_nCasterLevel != pSnapshot->m_pArray[i].m_nCasterLevel
+                 || pLive->m_pArray[i].m_nSpellId != pSnapshot->m_pArray[i].m_nSpellId)
         {
             nDiff++;
         }
@@ -7228,8 +7215,6 @@ void CSWSMessage::ComputeLastUpdate_WriteSpellLikeAbility(CSWSCreature* pCreatur
 // The panel differ compares every character-sheet value the client is currently showing against the
 // live one and raises a bit in nMask for each group that moved. WriteGameObjUpdate_PlayerUpdate
 // then ships exactly those groups.
-// EFFECTIVE (K1 armv7): same loads, calls and stores; the image reloads &nMask from its stack argument at each
-// `|=` where ours keeps it in fp, which moves pLastObject to a spill slot and rotates the skill loop.
 void CSWSMessage::TestPlayerUpdateDifferences(CSWSPlayer* pPlayer, CSWSPlayerLastUpdateObject* pLast,
                                               CLastUpdateObject* pLastObject, unsigned int& nMask)
 {
@@ -7476,9 +7461,12 @@ void CSWSMessage::WriteGameObjUpdate_PlayerUpdate(CSWSPlayer* pPlayer,
         {
             if (CSWClass::IsJedi(pCreature->m_pStats->GetClass(static_cast<unsigned char>(nClass))))
             {
-                if (pLast->GetKnownSpellUsesLeft(static_cast<unsigned char>(nClass), 0)
-                    != pCreature->m_pStats->GetSpellsPerDayLeft(static_cast<unsigned char>(nClass), 0))
-                    nFields[nClass] |= kClassFieldSpellUsesLeft;
+                for (int nLevel = 0; nLevel < 1; nLevel++)
+                {
+                    if (pLast->GetKnownSpellUsesLeft(static_cast<unsigned char>(nClass), static_cast<unsigned char>(nLevel))
+                        != pCreature->m_pStats->GetSpellsPerDayLeft(static_cast<unsigned char>(nClass), static_cast<unsigned char>(nLevel)))
+                        nFields[nClass] |= (1 << nLevel);
+                }
 
                 if (nFields[nClass] != 0)
                 {
@@ -7497,8 +7485,11 @@ void CSWSMessage::WriteGameObjUpdate_PlayerUpdate(CSWSPlayer* pPlayer,
                 WriteBYTE(static_cast<unsigned char>(nClass), 8);
                 WriteWORD(nFields[nClass], 16);
 
-                if (nFields[nClass] & kClassFieldSpellUsesLeft)
-                    WriteBYTE(pCreature->m_pStats->GetSpellsPerDayLeft(static_cast<unsigned char>(nClass), 0), 8);
+                for (int nLevel = 0; nLevel < 1; nLevel++)
+                {
+                    if (nFields[nClass] & (1 << nLevel))
+                        WriteBYTE(pCreature->m_pStats->GetSpellsPerDayLeft(static_cast<unsigned char>(nClass), static_cast<unsigned char>(nLevel)), 8);
+                }
             }
         }
 
@@ -7507,8 +7498,9 @@ void CSWSMessage::WriteGameObjUpdate_PlayerUpdate(CSWSPlayer* pPlayer,
         for (int nClass = 0; nClass < pCreature->m_pStats->m_numClasses; nClass++)
         {
             if (CSWClass::IsJedi(pCreature->m_pStats->GetClass(static_cast<unsigned char>(nClass))))
-                pLast->SetKnownSpellUsesLeft(static_cast<unsigned char>(nClass), 0,
-                                             pCreature->m_pStats->GetSpellsPerDayLeft(static_cast<unsigned char>(nClass), 0));
+                for (int nLevel = 0; nLevel < 1; nLevel++)
+                    pLast->SetKnownSpellUsesLeft(static_cast<unsigned char>(nClass), static_cast<unsigned char>(nLevel),
+                                                 pCreature->m_pStats->GetSpellsPerDayLeft(static_cast<unsigned char>(nClass), static_cast<unsigned char>(nLevel)));
         }
     }
 
@@ -7523,11 +7515,11 @@ void CSWSMessage::WriteGameObjUpdate_PlayerUpdate(CSWSPlayer* pPlayer,
         int i;
 
         // None of the four searches breaks early: each runs the whole inner list accumulating a found flag.
-        for (unsigned short nIdx = 0; nIdx < pCreature->m_pStats->GetNumFeats(); nIdx++)
+        unsigned short nFeat;
+        int bFound;
+        for (i = 0; static_cast<unsigned short>(i) < pCreature->m_pStats->GetNumFeats(); i++)
         {
-            unsigned short nFeat;
-            int bFound;
-            nFeat = pCreature->m_pStats->GetFeat(nIdx);
+            nFeat = pCreature->m_pStats->GetFeat(static_cast<unsigned short>(i));
             bFound = 0;
             for (j = 0; j < pLast->m_feats.m_count; j++)
                 if (pLast->m_feats.m_pArray[j] == nFeat)
@@ -7542,9 +7534,8 @@ void CSWSMessage::WriteGameObjUpdate_PlayerUpdate(CSWSPlayer* pPlayer,
 
         for (i = 0; i < pLast->m_feats.m_count; i++)
         {
-            unsigned short nFeat = pLast->m_feats.m_pArray[i];
-
-            int bFound = 0;
+            nFeat = pLast->m_feats.m_pArray[i];
+            bFound = 0;
             for (j = 0; static_cast<unsigned short>(j) < pCreature->m_pStats->GetNumFeats(); j++)
                 if (pCreature->m_pStats->GetFeat(static_cast<unsigned short>(j)) == nFeat)
                     bFound = 1;
@@ -7556,12 +7547,9 @@ void CSWSMessage::WriteGameObjUpdate_PlayerUpdate(CSWSPlayer* pPlayer,
             }
         }
 
-        for (unsigned short nIdx = 0;
-             nIdx < pCreature->m_pStats->GetNumBonusFeats(); nIdx++)
+        for (i = 0; static_cast<unsigned short>(i) < pCreature->m_pStats->GetNumBonusFeats(); i++)
         {
-            unsigned short nFeat;
-            int bFound;
-            nFeat = pCreature->m_pStats->GetBonusFeat(nIdx);
+            nFeat = pCreature->m_pStats->GetBonusFeat(static_cast<unsigned short>(i));
             bFound = 0;
             for (j = 0; j < pLast->m_bonusFeats.m_count; j++)
                 if (pLast->m_bonusFeats.m_pArray[j] == nFeat)
@@ -7576,11 +7564,9 @@ void CSWSMessage::WriteGameObjUpdate_PlayerUpdate(CSWSPlayer* pPlayer,
 
         for (i = 0; i < pLast->m_bonusFeats.m_count; i++)
         {
-            unsigned short nFeat = pLast->m_bonusFeats.m_pArray[i];
-
-            int bFound = 0;
-            for (j = 0;
-                 static_cast<unsigned short>(j) < pCreature->m_pStats->GetNumBonusFeats(); j++)
+            nFeat = pLast->m_bonusFeats.m_pArray[i];
+            bFound = 0;
+            for (j = 0; static_cast<unsigned short>(j) < pCreature->m_pStats->GetNumBonusFeats(); j++)
                 if (pCreature->m_pStats->GetBonusFeat(static_cast<unsigned short>(j)) == nFeat)
                     bFound = 1;
 
@@ -7795,34 +7781,33 @@ void CSWSMessage::WriteGameObjUpdate_PlayerUpdate(CSWSPlayer* pPlayer,
     // Both failing arms write their own WriteBOOL(0) rather than branching to a shared one.
     if (nMask & MSG_PLAYER_UPDATE_ABILITIES)
     {
-        if (pLastObject == 0)
+        if (pLastObject != 0)
         {
-            WriteBOOL(0);
-        }
-        else if (pCreature->m_pStats == 0)
-        {
-            WriteBOOL(0);
+            if (pCreature->m_pStats != 0)
+            {
+                WriteBOOL(1);
+                // The six base scores are field reads at stride 2; the six effective ones are accessor calls.
+                WriteBYTE(pCreature->m_pStats->m_nSTRBase, 8);
+                WriteBYTE(pCreature->m_pStats->m_nDEXBase, 8);
+                WriteBYTE(pCreature->m_pStats->m_nCONBase, 8);
+                WriteBYTE(pCreature->m_pStats->m_nINTBase, 8);
+                WriteBYTE(pCreature->m_pStats->m_nWISBase, 8);
+                WriteBYTE(pCreature->m_pStats->m_nCHABase, 8);
+                WriteBYTE(pCreature->m_pStats->GetSTRStat(), 8);
+                WriteBYTE(pCreature->m_pStats->GetDEXStat(), 8);
+                WriteBYTE(pCreature->m_pStats->GetCONStat(), 8);
+                WriteBYTE(pCreature->m_pStats->GetINTStat(), 8);
+                WriteBYTE(pCreature->m_pStats->GetWISStat(), 8);
+                WriteBYTE(pCreature->m_pStats->GetCHAStat(), 8);
+                WriteCHAR(pCreature->m_pStats->GetWillSavingThrow(0), 8);
+                WriteCHAR(pCreature->m_pStats->GetReflexSavingThrow(0), 8);
+                WriteCHAR(pCreature->m_pStats->GetFortSavingThrow(0), 8);
+            }
+            else
+                WriteBOOL(0);
         }
         else
-        {
-            WriteBOOL(1);
-            // The six base scores are field reads at stride 2; the six effective ones are accessor calls.
-            WriteBYTE(pCreature->m_pStats->m_nSTRBase, 8);
-            WriteBYTE(pCreature->m_pStats->m_nDEXBase, 8);
-            WriteBYTE(pCreature->m_pStats->m_nCONBase, 8);
-            WriteBYTE(pCreature->m_pStats->m_nINTBase, 8);
-            WriteBYTE(pCreature->m_pStats->m_nWISBase, 8);
-            WriteBYTE(pCreature->m_pStats->m_nCHABase, 8);
-            WriteBYTE(pCreature->m_pStats->GetSTRStat(), 8);
-            WriteBYTE(pCreature->m_pStats->GetDEXStat(), 8);
-            WriteBYTE(pCreature->m_pStats->GetCONStat(), 8);
-            WriteBYTE(pCreature->m_pStats->GetINTStat(), 8);
-            WriteBYTE(pCreature->m_pStats->GetWISStat(), 8);
-            WriteBYTE(pCreature->m_pStats->GetCHAStat(), 8);
-            WriteCHAR(pCreature->m_pStats->GetWillSavingThrow(0), 8);
-            WriteCHAR(pCreature->m_pStats->GetReflexSavingThrow(0), 8);
-            WriteCHAR(pCreature->m_pStats->GetFortSavingThrow(0), 8);
-        }
+            WriteBOOL(0);
     }
 
     // The skill-rank dump is gated on three conditions and ships nothing if any fails; there is no else
@@ -8075,179 +8060,179 @@ void CSWSMessage::WriteGameObjUpdate_MajorGUIPanels(CSWSPlayer* pPlayer)
     }
 
     // -- the inventory panel, only while the client actually has it open --
-    if (pPlayer->m_pInventoryGUI->m_bOpen != 1)
-        return;
-
+    if (pPlayer->m_pInventoryGUI->m_bOpen == 1)
+    {
 #ifdef K2_FIX_ENGINE_BUGS
-    CItemRepository* pRepository = 0;
+        CItemRepository* pRepository = 0;
 #else
-    CItemRepository* pRepository;  // a container that is neither an item nor a placeable leaves it unset
+        CItemRepository* pRepository;  // a container that is neither an item nor a placeable leaves it unset
 #endif
-    unsigned long long nContainerId = pPlayer->m_pContainerGUI->m_objectId;
+        unsigned long long nContainerId = pPlayer->m_pContainerGUI->m_objectId;
 #if KOTOR1  // K1: in the intro module with the party panel up, the slots are the equip-screen NPC's
-    CSWSObject* pSubject = pObject;
-    if (nContainerId != CGameObjectArray::INVALIDOBJID)
-    {
-        CGameObject* pContainer;
-        if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(nContainerId,
-                                                                           &pContainer)
-            == CGameObjectArray::SUCCESS)
+        CSWSObject* pSubject = pObject;
+        if (nContainerId != CGameObjectArray::INVALIDOBJID)
         {
-            if (pContainer->m_objectType == CGameObject::OBJECT_TYPE_ITEM)
-                pRepository = pContainer->AsSWSItem()->m_pItemRepository;
-            if (pContainer->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
-                pRepository = pContainer->AsSWSPlaceable()->m_pItemRepository;
+            CGameObject* pContainer;
+            if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(nContainerId,
+                                                                               &pContainer)
+                == CGameObjectArray::SUCCESS)
+            {
+                if (pContainer->m_objectType == CGameObject::OBJECT_TYPE_ITEM)
+                    pRepository = pContainer->AsSWSItem()->m_pItemRepository;
+                if (pContainer->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
+                    pRepository = pContainer->AsSWSPlaceable()->m_pItemRepository;
 
 #ifdef K2_FIX_ENGINE_BUGS
-            if (pRepository != 0)
+                if (pRepository != 0)
 #endif
-            WriteRepositoryUpdate(pPlayer, pObject, pRepository,
-                                  pPlayer->m_pInventoryGUI->m_pInventory, 0, 'C');
+                WriteRepositoryUpdate(pPlayer, pObject, pRepository,
+                                      pPlayer->m_pInventoryGUI->m_pInventory, 0, 'C');
+            }
         }
-    }
-    else
-    {
-        unsigned long long oidPlayer = pPlayer->m_oidSWSObject;
-        int bSwapped;
-        if (g_pAppManager->m_pServerExoApp->GetServerInfo()->m_bTutorialModule
-            && g_pAppManager->m_pClientExoApp->GetInGameGui()->GetPartyAccessPanelUp(1))
+        else
         {
-            int nNPC = g_pAppManager->m_pClientExoApp->GetInGameGui()->GetCurrentEquipScreenNPC();
-            CSWSCreature* pNPC;
-            unsigned long long oidNPC =
-                g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(nNPC, 0, 1);
-            pNPC = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidNPC);
-            if (pNPC != 0)
+            unsigned long long oidPlayer = pPlayer->m_oidSWSObject;
+            int bSwapped;
+            if (g_pAppManager->m_pServerExoApp->GetServerInfo()->m_bTutorialModule
+                && g_pAppManager->m_pClientExoApp->GetInGameGui()->GetPartyAccessPanelUp(1))
             {
-                pPlayer->m_oidSWSObject = oidNPC;
-                bSwapped = 1;
-                pSubject = static_cast<CSWSObject*>(pNPC);
+                int nNPC = g_pAppManager->m_pClientExoApp->GetInGameGui()->GetCurrentEquipScreenNPC();
+                CSWSCreature* pNPC;
+                unsigned long long oidNPC =
+                    g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(nNPC, 0, 1);
+                pNPC = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidNPC);
+                if (pNPC != 0)
+                {
+                    pPlayer->m_oidSWSObject = oidNPC;
+                    bSwapped = 1;
+                    pSubject = static_cast<CSWSObject*>(pNPC);
+                }
+                else
+                {
+                    bSwapped = 0;
+                }
             }
             else
             {
                 bSwapped = 0;
             }
+
+            for (nSlot = 0; nSlot < 18; nSlot++)
+            {
+                if (ComputeInventoryUpdateRequired(pPlayer, nSlot) != 1)
+                    continue;
+
+                UpdateLastUpdateInventory(pPlayer, nSlot);
+
+                unsigned int nSlotFlag = 1 << nSlot;
+                if (pSubject->AsSWSCreature()->m_pInventory->GetItemInSlot(nSlotFlag) == 0)
+                {
+                    WriteCHAR('G', 8);
+                    WriteCHAR('I', 8);
+                    WriteCHAR('D', 8);
+                    WriteDWORD(nSlotFlag, 32);
+                }
+                else
+                {
+                    aChangedSlots.Add(nSlotFlag);
+                }
+            }
+
+            for (i = 0; i < aChangedSlots.m_count; i++)
+            {
+                CSWSItem* pItem;
+                WriteCHAR('G', 8);
+                WriteCHAR('I', 8);
+                WriteCHAR('A', 8);
+                WriteDWORD(aChangedSlots.m_pArray[i], 32);
+
+                pItem = static_cast<CSWSItem*>(pSubject->AsSWSCreature()->m_pInventory
+                                      ->GetItemInSlot(aChangedSlots.m_pArray[i]));
+                WriteOBJECTIDServer(pItem->m_objectId);
+                AddItemAppearanceToMessage(pItem);
+                AddActiveItemPropertiesToMessage(pItem, pSubject->AsSWSCreature());
+            }
+
+            if (bSwapped)
+            {
+                pPlayer->m_oidSWSObject = oidPlayer;
+                pSubject = pObject;
+            }
+        }
+
+        CItemRepository* pOwnRepository = pSubject->AsSWSCreature()->GetItemRepository(1);
+        CSWSPlayerLUOInventory* pInventory = pPlayer->m_pInventoryGUI->m_pInventory;
+        WriteRepositoryUpdate(pPlayer, pSubject, pOwnRepository, pInventory, 1, 'R');
+#else
+        if (nContainerId == CGameObjectArray::INVALIDOBJID)
+        {
+            // No container open, so the subject is the creature's own twenty equipment slots.
+            for (nSlot = 0; nSlot < 20; nSlot++)
+            {
+                if (ComputeInventoryUpdateRequired(pPlayer, nSlot) != 1)
+                    continue;
+
+                UpdateLastUpdateInventory(pPlayer, nSlot);
+
+                unsigned int nSlotFlag = 1 << nSlot;
+                if (pObject->AsSWSCreature()->m_pInventory->GetItemInSlot(nSlotFlag) == 0)
+                {
+                    WriteCHAR('G', 8);
+                    WriteCHAR('I', 8);
+                    WriteCHAR('D', 8);
+                    WriteDWORD(nSlotFlag, 32);
+                }
+                else
+                {
+                    // The add frames all go out together below, after the deletes.
+                    aChangedSlots.Add(nSlotFlag);
+                }
+            }
+
+            for (i = 0; i < aChangedSlots.m_count; i++)
+            {
+                CSWSItem* pItem;
+                WriteCHAR('G', 8);
+                WriteCHAR('I', 8);
+                WriteCHAR('A', 8);
+                WriteDWORD(aChangedSlots.m_pArray[i], 32);
+
+                // GetItemInSlot is declared to return the CSWItem base; on the server the object is a CSWSItem.
+                pItem = static_cast<CSWSItem*>(pObject->AsSWSCreature()->m_pInventory
+                                      ->GetItemInSlot(aChangedSlots.m_pArray[i]));
+                WriteOBJECTIDServer(pItem->m_objectId);
+                AddItemAppearanceToMessage(pItem);
+                AddActiveItemPropertiesToMessage(pItem, pObject->AsSWSCreature());
+            }
         }
         else
         {
-            bSwapped = 0;
-        }
-
-        for (nSlot = 0; nSlot < 18; nSlot++)
-        {
-            if (ComputeInventoryUpdateRequired(pPlayer, nSlot) != 1)
-                continue;
-
-            UpdateLastUpdateInventory(pPlayer, nSlot);
-
-            unsigned int nSlotFlag = 1 << nSlot;
-            if (pSubject->AsSWSCreature()->m_pInventory->GetItemInSlot(nSlotFlag) == 0)
+            // A container is open, so its repository is the subject instead.
+            CGameObject* pContainer;
+            if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(nContainerId,
+                                                                               &pContainer)
+                == CGameObjectArray::SUCCESS)
             {
-                WriteCHAR('G', 8);
-                WriteCHAR('I', 8);
-                WriteCHAR('D', 8);
-                WriteDWORD(nSlotFlag, 32);
-            }
-            else
-            {
-                aChangedSlots.Add(nSlotFlag);
-            }
-        }
-
-        for (i = 0; i < aChangedSlots.m_count; i++)
-        {
-            CSWSItem* pItem;
-            WriteCHAR('G', 8);
-            WriteCHAR('I', 8);
-            WriteCHAR('A', 8);
-            WriteDWORD(aChangedSlots.m_pArray[i], 32);
-
-            pItem = static_cast<CSWSItem*>(pSubject->AsSWSCreature()->m_pInventory
-                                  ->GetItemInSlot(aChangedSlots.m_pArray[i]));
-            WriteOBJECTIDServer(pItem->m_objectId);
-            AddItemAppearanceToMessage(pItem);
-            AddActiveItemPropertiesToMessage(pItem, pSubject->AsSWSCreature());
-        }
-
-        if (bSwapped)
-        {
-            pPlayer->m_oidSWSObject = oidPlayer;
-            pSubject = pObject;
-        }
-    }
-
-    CItemRepository* pOwnRepository = pSubject->AsSWSCreature()->GetItemRepository(1);
-    CSWSPlayerLUOInventory* pInventory = pPlayer->m_pInventoryGUI->m_pInventory;
-    WriteRepositoryUpdate(pPlayer, pSubject, pOwnRepository, pInventory, 1, 'R');
-#else
-    if (nContainerId == CGameObjectArray::INVALIDOBJID)
-    {
-        // No container open, so the subject is the creature's own twenty equipment slots.
-        for (nSlot = 0; nSlot < 20; nSlot++)
-        {
-            if (ComputeInventoryUpdateRequired(pPlayer, nSlot) != 1)
-                continue;
-
-            UpdateLastUpdateInventory(pPlayer, nSlot);
-
-            unsigned int nSlotFlag = 1 << nSlot;
-            if (pObject->AsSWSCreature()->m_pInventory->GetItemInSlot(nSlotFlag) == 0)
-            {
-                WriteCHAR('G', 8);
-                WriteCHAR('I', 8);
-                WriteCHAR('D', 8);
-                WriteDWORD(nSlotFlag, 32);
-            }
-            else
-            {
-                // The add frames all go out together below, after the deletes.
-                aChangedSlots.Add(nSlotFlag);
-            }
-        }
-
-        for (i = 0; i < aChangedSlots.m_count; i++)
-        {
-            CSWSItem* pItem;
-            WriteCHAR('G', 8);
-            WriteCHAR('I', 8);
-            WriteCHAR('A', 8);
-            WriteDWORD(aChangedSlots.m_pArray[i], 32);
-
-            // GetItemInSlot is declared to return the CSWItem base; on the server the object is a CSWSItem.
-            pItem = static_cast<CSWSItem*>(pObject->AsSWSCreature()->m_pInventory
-                                  ->GetItemInSlot(aChangedSlots.m_pArray[i]));
-            WriteOBJECTIDServer(pItem->m_objectId);
-            AddItemAppearanceToMessage(pItem);
-            AddActiveItemPropertiesToMessage(pItem, pObject->AsSWSCreature());
-        }
-    }
-    else
-    {
-        // A container is open, so its repository is the subject instead.
-        CGameObject* pContainer;
-        if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(nContainerId,
-                                                                           &pContainer)
-            == CGameObjectArray::SUCCESS)
-        {
-            // Two sequential tests, not an else-if chain, so the object type is re-read after the
-            // item arm.
-            if (pContainer->m_objectType == CGameObject::OBJECT_TYPE_ITEM)
-                pRepository = pContainer->AsSWSItem()->m_pItemRepository;
-            if (pContainer->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
-                pRepository = pContainer->AsSWSPlaceable()->m_pItemRepository;
+                // Two sequential tests, not an else-if chain, so the object type is re-read after the
+                // item arm.
+                if (pContainer->m_objectType == CGameObject::OBJECT_TYPE_ITEM)
+                    pRepository = pContainer->AsSWSItem()->m_pItemRepository;
+                if (pContainer->m_objectType == CGameObject::OBJECT_TYPE_PLACEABLE)
+                    pRepository = pContainer->AsSWSPlaceable()->m_pItemRepository;
 
 #ifdef K2_FIX_ENGINE_BUGS
-            if (pRepository != 0)
+                if (pRepository != 0)
 #endif
-            WriteRepositoryUpdate(pPlayer, pObject, pRepository,
-                                  pPlayer->m_pInventoryGUI->m_pInventory, 0, 'C');
+                WriteRepositoryUpdate(pPlayer, pObject, pRepository,
+                                      pPlayer->m_pInventoryGUI->m_pInventory, 0, 'C');
+            }
         }
-    }
 
-    CItemRepository* pOwnRepository = pObject->AsSWSCreature()->GetItemRepository(1);
-    CSWSPlayerLUOInventory* pInventory = pPlayer->m_pInventoryGUI->m_pInventory;
-    WriteRepositoryUpdate(pPlayer, pObject, pOwnRepository, pInventory, 1, 'R');
+        CItemRepository* pOwnRepository = pObject->AsSWSCreature()->GetItemRepository(1);
+        CSWSPlayerLUOInventory* pInventory = pPlayer->m_pInventoryGUI->m_pInventory;
+        WriteRepositoryUpdate(pPlayer, pObject, pOwnRepository, pInventory, 1, 'R');
 #endif
+    }
 }
 
 // The byte budget of one game-object update message.

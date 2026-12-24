@@ -116,6 +116,14 @@ struct CSWRoomSurfaceExternalEdge {
 
     CSWRoomSurfaceExternalEdge() : edge(-1), room(-1) {}
     CSWRoomSurfaceExternalEdge(int edge_) : edge(edge_), room(-1) {}
+    CSWRoomSurfaceExternalEdge(const CSWRoomSurfaceExternalEdge& other) = default;
+
+    CSWRoomSurfaceExternalEdge& operator=(const CSWRoomSurfaceExternalEdge& other)
+    {
+        edge = other.edge;
+        room = other.room;
+        return *this;
+    }
 };
 
 // The per-room walkmesh header section within a raw BWM data blob. It is the base walkmesh header,

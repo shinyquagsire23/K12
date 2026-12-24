@@ -263,83 +263,84 @@ int CSWSMessage::ParseGetString(unsigned char* pBuffer, unsigned int nSize, CExo
 static int GetTokenPair(unsigned char* pBuffer, unsigned int nSize,
                         CExoString& sToken0, CExoString& sToken1, CExoString& sToken2)
 {
-    unsigned int nEnd0 = 0;
+    unsigned int nPos;
     // Intentionally uninitialised: the size-0 path never writes it.
-    unsigned char c0;
+    int nChar;
 #ifdef K2_FIX_ENGINE_BUGS
-    c0 = 0;
+    nChar = 0;
 #endif
-    if (nSize != 0)
+    for (nPos = 0; nPos < nSize; nPos++)
     {
-        do
+        nChar = pBuffer[nPos];
+        if (nChar == '.')
         {
-            c0 = pBuffer[nEnd0];
-            if (c0 == '.') break;
-            if (c0 == ' ')
-            {
-                sToken0 = "";
-                sToken1 = "";
-                sToken2 = "";
-                return 0;
-            }
-            nEnd0++;
-        } while (nEnd0 != nSize);
+            break;
+        }
+        if (nChar == ' ')
+        {
+            sToken0 = "";
+            sToken1 = "";
+            sToken2 = "";
+            return 0;
+        }
     }
 
+    sToken0 = CExoString(reinterpret_cast<char*>(pBuffer), nPos);
+
+    if (nChar != '.')
     {
-        CExoString sTmp0(reinterpret_cast<const char*>(pBuffer), nEnd0);
-        sToken0 = sTmp0;
+        if (nPos > 0)
+        {
+            sToken1 = "";
+            sToken2 = "";
+            return 1;
+        }
+        sToken1 = "";
+        sToken2 = "";
+        return 0;
     }
 
-    if (c0 == '.')
+    nPos++;
+    unsigned int nStart = nPos;
+    while (nPos < nSize)
     {
-        unsigned int nEnd1 = nEnd0 + 1;
-        unsigned char c1;
-        if (nEnd1 >= nSize)
+        nChar = pBuffer[nPos];
+        if (nChar == ' ')
         {
-            c1 = '.';
+            break;
         }
-        else
+        if (nChar == '.')
         {
-            unsigned int nScan = nEnd1;
-            do
-            {
-                c1 = pBuffer[nScan];
-                if (c1 == ' ') break;
-                if (c1 == '.')
-                {
-                    sToken1 = "";
-                    sToken2 = "";
-                    return 0;
-                }
-                nScan++;
-            } while (nScan != nSize);
-            nEnd1 = (c1 == ' ') ? nScan : nSize;
+            sToken1 = "";
+            sToken2 = "";
+            return 0;
         }
+        nPos++;
+    }
+
+    sToken1 = CExoString(reinterpret_cast<char*>(&pBuffer[nStart]), nPos - nStart);
+
+    if (nChar == ' ')
+    {
+        nPos++;
+        if (nPos < nSize)
         {
-            CExoString sTmp1(reinterpret_cast<const char*>(pBuffer + nEnd0 + 1), nEnd1 - (nEnd0 + 1));
-            sToken1 = sTmp1;
-        }
-        if (c1 == ' ')
-        {
-            if (nEnd1 + 1 >= nSize)
-            {
-                sToken2 = "";
-                return 0;
-            }
-            {
-                CExoString sTmp2(reinterpret_cast<const char*>(pBuffer + nEnd1 + 1), nSize - (nEnd1 + 1));
-                sToken2 = sTmp2;
-            }
+            sToken2 = CExoString(reinterpret_cast<char*>(&pBuffer[nPos]), nSize - nPos);
             return 3;
         }
-        sToken2 = "";
-        return (nEnd1 > nEnd0 + 1) ? 2 : 0;
     }
-
-    sToken1 = "";
+    else
+    {
+        if (nPos > nStart)
+        {
+            sToken2 = "";
+            return 2;
+        }
+        sToken2 = "";
+        return 0;
+    }
     sToken2 = "";
-    return nEnd0 != 0 ? 1 : 0;
+    return 0;
 }
 
 // '0' and '1' are listed in that order on purpose: the compiled comparison chain tests '1'

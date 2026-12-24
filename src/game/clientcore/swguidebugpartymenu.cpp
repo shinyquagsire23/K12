@@ -103,7 +103,7 @@ void CSWGuiDebugPartyMenu::OnMemberPicked(CSWGuiControl* pControl)
     if (pControl->m_tail.nCurrentEventArg) {
         CSWGuiControl* pButton = pControl->AsButton();
         SDebugPartyMemberOption* pOption =
-            reinterpret_cast<SDebugPartyMemberOption*>(pButton->m_tail.m_nUserData);
+            static_cast<SDebugPartyMemberOption*>(pButton->m_tail.m_nUserData);
         g_pAppManager->m_pServerExoApp->GetPartyTable()->AddNPC(pOption->m_nNpcId,
                                                                pOption->m_sResRef);
     }
@@ -193,7 +193,7 @@ CSWGuiButton* CSWGuiDebugPartyMenu::CreateOption(const CExoString& sText,
     SDebugPartyMemberOption* pOption = new SDebugPartyMemberOption;
     pOption->m_nNpcId = nNpcId;
     pOption->m_sResRef = sResRef;
-    pButton->m_tail.m_nUserData = reinterpret_cast<unsigned long long>(pOption);
+    pButton->m_tail.m_nUserData = pOption;
     return pButton;
 }
 
@@ -205,7 +205,7 @@ CSWGuiDebugPartyMenu::~CSWGuiDebugPartyMenu()
         CSWGuiControl* pButton = m_aOptionButtons.m_pArray[i];
         if (pButton) {
             SDebugPartyMemberOption* pOption =
-                reinterpret_cast<SDebugPartyMemberOption*>(pButton->m_tail.m_nUserData);
+                static_cast<SDebugPartyMemberOption*>(pButton->m_tail.m_nUserData);
             if (pOption)
                 delete pOption;
         }

@@ -1505,20 +1505,11 @@ enum PovDegrees {
     POVDEGREES_DOWN = 180,
     POVDEGREES_LEFT = 270,
 };
-
-// The input classes the pad mapping reports to: all but free look.
-enum {
-    kPadInputClasses = (1 << INPUTCLASS_GAME) | (1 << INPUTCLASS_MINIGAME) | (1 << INPUTCLASS_GUI) |
-                       (1 << INPUTCLASS_DIALOG) | (1 << INPUTCLASS_MOVIE),
-};
 #endif
 
-// EFFECTIVE (K2 arm64): the selection loop's residual is register choice and the event-class address
-// (rebuilt per pass in the image, spilled in ours); both test nBest == -1 at the same five sites.
 CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInputClass)
 {
     unsigned int nBit;
-    int i;
 #if !KOTOR1  // K1 has no pad hot-plug re-enumeration
     if (gResetController_Mac != 0) {
         int nOldCount = m_pMainDevice->m_nNumJoysticks;
@@ -1531,10 +1522,12 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
     }
 #endif
 
+    int nSequence;
+    int i;
+    int nDevice = -1;
     CExoDeviceBuffer aBuffers[6];
     unsigned int aConsumed[6];
     CExoLinkedListNode* apNodes[6];
-    int nDevices;
 
     nCount = 0;
     m_eventQueue.m_count = 0;
@@ -1553,189 +1546,152 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
         return CExoArrayList<CExoInputEvent>();
     }
 
-    // Per-device binding-list cursors.
-    for (i = 0; i < m_nDeviceCount; i++)
+    for (i = 0; i < m_nDeviceCount; ++i)
         apNodes[i] = m_aEventClass[nInputClass].m_apDeviceLists[i].GetHeadPos();
 
     // Harvest the keyboard buffer (unless it was captured up-stack) and then one buffer per pad.
     if (!m_bCaptureKeyboardKeys)
         m_pMainDevice->GetKeyboardBuffer(aBuffers[CExoInput::INPUTDEVICE_KEYBOARD]);
-    for (i = 2; i < m_nDeviceCount; i++)
+    for (i = 2; i < m_nDeviceCount; ++i)
         m_pMainDevice->GetJoystickBuffer(i - 2, aBuffers[i]);
-    nDevices = m_nDeviceCount;
 
-    int bAllEmpty = 1;
-    for (i = 0; i < nDevices; i++) {
+    int bEmpty = 1;
+    for (i = 0; i < m_nDeviceCount; ++i) {
         aConsumed[i] = 0;
-        if (aBuffers[i].m_nCount != 0)
-            bAllEmpty = 0;
+        if (aBuffers[i].m_nCount > 0)
+            bEmpty = 0;
     }
     m_nEventQueueCount = 0;
     int nTotal = 0;
-    for (i = 0; i < nDevices; i++)
+    for (i = 0; i < m_nDeviceCount; ++i)
         nTotal += aBuffers[i].m_nCount;
-    if (nTotal != 0 && !bAllEmpty) {
-        // The per-frame key pump. The device buffers hold raw scancodes and the binding lists hold
-        // event ids whose descriptors name the control each id is bound to. Pick a device, walk its
-        // binding list for a descriptor whose control maps to the device's next buffered scancode,
-        // and let that descriptor absorb the buffered value. nBest is the device consumed last pass:
-        // while its buffer still holds entries every other device is skipped, which is what makes the
-        // drain round-robin instead of device-first.
-        int nBest = -1;
-        int nLastKey = 0;
-        int bAllConsumed;
-        do {
-            // Every early exit from a pass is a goto to the next pass, never a continue. A continue
-            // would re-test the stale all-consumed flag and can spin forever when a buffered key has
-            // no binding in this class.
-            {
-            // The selection pass finds the first device (subject to nBest) with a matching
-            // descriptor.
+    if (nTotal != 0) {
+        while (!bEmpty) {
             int bFound = 0;
-            for (i = 0; i < nDevices; nDevices = m_nDeviceCount, i++) {
-                if (nBest != -1 && i != nBest && aConsumed[nBest] < aBuffers[nBest].m_nCount)
-                    continue;
-                if (!(bFound & 1)) {
-                    if (aConsumed[i] < aBuffers[i].m_nCount) {
-                        CExoLinkedList<uint32_l_t>& rList = m_aEventClass[nInputClass].m_apDeviceLists[i];
-                        bool bMatch;
-                        do {
-                            bMatch = false;
-                            apNodes[i] = rList.GetHeadPos();
-                            CExoLinkedListNode* pNode = apNodes[i];
-                            if (pNode != 0) {
-                                CExoInputKeyEvent* pEntry = &aBuffers[i].m_pEntries[aConsumed[i]];
-                                int* pnId = reinterpret_cast<int*>(rList.GetHead());
-                                do {
-                                    CExoInputEventDesc* pDesc = m_aEvents[*pnId];
-                                    if (m_keyArray[static_cast<unsigned int>(pDesc->m_nKeyCode)] == pEntry->m_nKeyCode ||
-                                        (pDesc->Is2Button() != 0 &&
-                                         m_keyArray[static_cast<unsigned int>(static_cast<CExoInputeventDesc2ButtonAxis*>(pDesc)->m_nKeyCode2)] == pEntry->m_nKeyCode)) {
-                                        bMatch = true;
-                                        break;
-                                    }
-                                    pnId = reinterpret_cast<int*>(rList.GetNext(apNodes[i]));
-                                } while (apNodes[i] != 0);
-                            }
-                            if (bMatch) {
+            for (i = 0; i < m_nDeviceCount; ++i) {
+                if (nDevice == -1 || i == nDevice || aConsumed[nDevice] >= aBuffers[nDevice].m_nCount) {
+                    while (!bFound && aConsumed[i] < aBuffers[i].m_nCount) {
+                        CExoInputKeyEvent* pEntry = &aBuffers[i].m_pEntries[aConsumed[i]];
+                        apNodes[i] = m_aEventClass[nInputClass].m_apDeviceLists[i].GetHeadPos();
+                        int* pnId = apNodes[i] != 0 ? reinterpret_cast<int*>(m_aEventClass[nInputClass].m_apDeviceLists[i].GetHead()) : 0;
+                        while (apNodes[i] != 0) {
+                            CExoInputEventDesc* pDesc = m_aEvents[*pnId];
+                            if (m_keyArray[static_cast<unsigned int>(pDesc->m_nKeyCode)] == pEntry->m_nKeyCode) {
                                 bFound = 1;
                                 break;
                             }
-                            aConsumed[i] = aConsumed[i] + 1;
-                            bFound = 0;
-                        } while (aConsumed[i] < aBuffers[i].m_nCount);
-                    }
-                    else {
-                        bFound = 0;
+                            if (pDesc->Is2Button() &&
+                                m_keyArray[static_cast<unsigned int>(static_cast<CExoInputeventDesc2ButtonAxis*>(pDesc)->m_nKeyCode2)] == pEntry->m_nKeyCode) {
+                                bFound = 1;
+                                break;
+                            }
+                            pnId = reinterpret_cast<int*>(m_aEventClass[nInputClass].m_apDeviceLists[i].GetNext(apNodes[i]));
+                        }
+                        if (!bFound)
+                            ++aConsumed[i];
                     }
                 }
             }
-            if (!bFound)
-                goto next_pass;
-            // The second pass re-finds the device, honouring the key latched last pass.
-            int nIdx = 0;
-            for (; nIdx < nDevices; nIdx++) {
-                if (aConsumed[nIdx] >= aBuffers[nIdx].m_nCount)
-                    continue;
-                if (nBest == -1)
-                    nLastKey = aBuffers[nIdx].m_pEntries[aConsumed[nIdx]].m_nSequence;
-                else if (nLastKey != aBuffers[nIdx].m_pEntries[aConsumed[nIdx]].m_nSequence)
-                    continue;
-                break;
-            }
-            if (nIdx >= nDevices) {
-                nLastKey = nLastKey + 1;
-                nBest = -1;
-                goto next_pass;
-            }
-            // Let the bound descriptor absorb the buffered value.
-            {
-                CExoInputKeyEvent* pEntry = &aBuffers[nIdx].m_pEntries[aConsumed[nIdx]];
-                int* pnId = reinterpret_cast<int*>(m_aEventClass[nInputClass].m_apDeviceLists[nIdx].GetAtPos(apNodes[nIdx]));
-                CExoInputEventDesc* pDesc = m_aEvents[*pnId];
-                if (pDesc->m_nCooldown == 0 && static_cast<unsigned int>(pDesc->m_nEventClass) <= 5) {
-                    switch (pDesc->m_nEventClass) {
-                    case INPUTKIND_STATE:
-                    case INPUTKIND_STATE_B:
-                    case INPUTKIND_STATE_C:
-                        pDesc->m_nState = pEntry->m_nValue;
-                        break;
-                    case INPUTKIND_BUTTON:
-                        if (m_pMainDevice->IsDigital(nIdx, pEntry->m_nKeyCode) != 0) {
-                            pDesc->m_nState = pEntry->m_nValue;
-                            CExoInputEvent sEvent;
-                            sEvent.m_nValue = pEntry->m_nValue;
-                            sEvent.m_nTimeStamp = pEntry->m_nTimeStamp;
-                            sEvent.m_nSequence = pEntry->m_nSequence;
-                            sEvent.m_pEvent = pDesc;
-                            m_eventQueue.Add(sEvent);
-                            ++m_nEventQueueCount;
+            if (bFound) {
+                int bSelected = 0;
+                for (i = 0; bSelected != 1 && i < m_nDeviceCount; ++i) {
+                    if (aConsumed[i] < aBuffers[i].m_nCount) {
+                        if (nDevice == -1) {
+                            nSequence = aBuffers[i].m_pEntries[aConsumed[i]].m_nSequence;
+                            nDevice = i;
+                            bSelected = 1;
                         }
-                        else {
-                            int nValue;
-                            int nState;
-                            int nLastValue;
-                            int nLastState;
-                            int nThreshold = m_pMainDevice->GetControlThreshold(pEntry->m_nKeyCode);
-                            nValue = pEntry->m_nValue;
-                            nState = nValue >= -nThreshold ? static_cast<int>(nValue > nThreshold) : -1;
-                            nLastValue = m_pMainDevice->GetLastState(nIdx, pEntry->m_nKeyCode);
-                            nLastState = nLastValue >= -nThreshold ? static_cast<int>(nLastValue > nThreshold) : -1;
-                            if (nState != nLastState) {
-                                pDesc->m_nState = nState;
+                        else if (nSequence == aBuffers[i].m_pEntries[aConsumed[i]].m_nSequence) {
+                            nDevice = i;
+                            bSelected = 1;
+                        }
+                    }
+                }
+                if (!bSelected) {
+                    ++nSequence;
+                    nDevice = -1;
+                }
+                else {
+                    CExoInputKeyEvent* pEntry = &aBuffers[nDevice].m_pEntries[aConsumed[nDevice]];
+                    int nEvent = *reinterpret_cast<int*>(m_aEventClass[nInputClass].m_apDeviceLists[nDevice].GetAtPos(apNodes[nDevice]));
+                    CExoInputEventDesc* pDesc = m_aEvents[nEvent];
+                    if (pDesc->m_nCooldown == 0) {
+                        switch (pDesc->m_nEventClass) {
+                        case INPUTKIND_BUTTON:
+                            if (m_pMainDevice->IsDigital(nDevice, pEntry->m_nKeyCode)) {
                                 CExoInputEvent sEvent;
-                                sEvent.m_nValue = nState;
-                                sEvent.m_nTimeStamp = pEntry->m_nTimeStamp;
                                 sEvent.m_nSequence = pEntry->m_nSequence;
+                                sEvent.m_nTimeStamp = pEntry->m_nTimeStamp;
+                                sEvent.m_nValue = pEntry->m_nValue;
                                 sEvent.m_pEvent = pDesc;
+                                pDesc->m_nState = sEvent.m_nValue;
                                 m_eventQueue.Add(sEvent);
                                 ++m_nEventQueueCount;
                             }
-                        }
-                        break;
-                    case INPUTKIND_AXIS:
+                            else {
+                                int nState;
+                                int nLastState;
+                                int nThreshold = m_pMainDevice->GetControlThreshold(pEntry->m_nKeyCode);
+                                nState = pEntry->m_nValue < -nThreshold ? -1 : pEntry->m_nValue > nThreshold;
+                                nLastState = m_pMainDevice->GetLastState(nDevice, pEntry->m_nKeyCode);
+                                nLastState = nLastState < -nThreshold ? -1 : nLastState > nThreshold;
+                                if (nState != nLastState) {
+                                    CExoInputEvent sEvent;
+                                    sEvent.m_nSequence = pEntry->m_nSequence;
+                                    sEvent.m_nTimeStamp = pEntry->m_nTimeStamp;
+                                    sEvent.m_nValue = nState;
+                                    sEvent.m_pEvent = pDesc;
+                                    pDesc->m_nState = nState;
+                                    m_eventQueue.Add(sEvent);
+                                    ++m_nEventQueueCount;
+                                }
+                            }
+                            break;
+                        case INPUTKIND_AXIS:
 #if KOTOR1  // K1 accumulates every axis sample (no digital pass-through)
-                        static_cast<CExoInputEventDescDetailed*>(pDesc)->m_nAxisState += pEntry->m_nValue;
-#else
-                        if (m_pMainDevice->IsDigital(nIdx, pEntry->m_nKeyCode) != 0) {
-                            pDesc->m_nState = pEntry->m_nValue;
-                            CExoInputEvent sEvent;
-                            sEvent.m_nValue = pEntry->m_nValue;
-                            sEvent.m_nTimeStamp = pEntry->m_nTimeStamp;
-                            sEvent.m_nSequence = pEntry->m_nSequence;
-                            sEvent.m_pEvent = pDesc;
-                            m_eventQueue.Add(sEvent);
-                            ++m_nEventQueueCount;
-                        }
-                        else {
                             static_cast<CExoInputEventDescDetailed*>(pDesc)->m_nAxisState += pEntry->m_nValue;
-                        }
+#else
+                            if (m_pMainDevice->IsDigital(nDevice, pEntry->m_nKeyCode)) {
+                                CExoInputEvent sEvent;
+                                sEvent.m_nSequence = pEntry->m_nSequence;
+                                sEvent.m_nTimeStamp = pEntry->m_nTimeStamp;
+                                sEvent.m_nValue = pEntry->m_nValue;
+                                sEvent.m_pEvent = pDesc;
+                                pDesc->m_nState = sEvent.m_nValue;
+                                m_eventQueue.Add(sEvent);
+                                ++m_nEventQueueCount;
+                            }
+                            else {
+                                static_cast<CExoInputEventDescDetailed*>(pDesc)->m_nAxisState += pEntry->m_nValue;
+                            }
 #endif
-                        break;
-                    case INPUTKIND_BUTTON_AXIS:
-                        if (pEntry->m_nKeyCode == m_keyArray[static_cast<unsigned int>(pDesc->m_nKeyCode)])
-                            static_cast<CExoInputEventDescDetailed*>(pDesc)->m_nAxisState = pEntry->m_nValue;
-                        else
-                            static_cast<CExoInputeventDesc2ButtonAxis*>(pDesc)->m_nAxisState2 = pEntry->m_nValue;
-                        break;
+                            break;
+                        case INPUTKIND_STATE:
+                        case INPUTKIND_STATE_B:
+                        case INPUTKIND_STATE_C:
+                            pDesc->m_nState = pEntry->m_nValue;
+                            break;
+                        case INPUTKIND_BUTTON_AXIS:
+                            if (pEntry->m_nKeyCode == m_keyArray[static_cast<unsigned int>(pDesc->m_nKeyCode)])
+                                static_cast<CExoInputeventDesc2ButtonAxis*>(pDesc)->m_nAxisState = pEntry->m_nValue;
+                            else
+                                static_cast<CExoInputeventDesc2ButtonAxis*>(pDesc)->m_nAxisState2 = pEntry->m_nValue;
+                            break;
+                        }
                     }
+                    ++aConsumed[nDevice];
                 }
             }
-            aConsumed[nIdx] = aConsumed[nIdx] + 1;
-            nBest = nIdx;
-            nDevices = m_nDeviceCount;
-            // Done when every device buffer is fully consumed.
+            bEmpty = 1;
+            for (i = 0; i < m_nDeviceCount; ++i) {
+                if (aConsumed[i] < aBuffers[i].m_nCount)
+                    bEmpty = 0;
             }
-        next_pass:
-            bAllConsumed = true;
-            for (i = 0; i < nDevices; i++)
-                bAllConsumed = bAllConsumed && (aConsumed[i] >= aBuffers[i].m_nCount);
-        } while (!bAllConsumed);
+        }
     }
 
     // Synthesise the pending mouse-axis events.
-    int* pnEventQueueCount = &m_nEventQueueCount;
-    if (m_pMainDevice != 0 && m_pMainDevice->m_bActive != 0) {
+    if (m_pMainDevice != 0 && m_pMainDevice->m_bActive) {
         if (m_nMouseX != -1)
             BufferEvent(CExoInput::INPUTDEVICE_MOUSE, CExoInput::MOUSE_XAXIS, m_nMouseX);
         if (m_nMouseY != -1)
@@ -1748,19 +1704,18 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
         CExoLinkedList<uint32_l_t>& rBound = m_aEventClass[nInputClass].m_apDeviceLists[pEvent->m_pEvent->m_nDevice];
         CExoLinkedListNode* pNode = rBound.GetHeadPos();
         while (pNode != 0) {
-            CExoInputEventDesc* pFound;
-            int* pnId = reinterpret_cast<int*>(rBound.GetAtPos(pNode));
-            pFound = m_aEvents[*pnId];
-            if (static_cast<int>(static_cast<unsigned char>(pFound->m_nKeyCode)) == pEvent->m_pEvent->m_nKeyCode) {
+            int nEvent = *reinterpret_cast<int*>(rBound.GetAtPos(pNode));
+            CExoInputEventDesc* pDesc = m_aEvents[nEvent];
+            if ((pDesc->m_nKeyCode & 0xff) == pEvent->m_pEvent->m_nKeyCode) {
                 CExoInputEvent sEvent;
-                sEvent.m_nValue = pEvent->m_nValue;
-                sEvent.m_nTimeStamp = pEvent->m_nTimeStamp;
                 sEvent.m_nSequence = pEvent->m_nSequence;
-                if (pFound->IsDetailed() != 0)
-                    static_cast<CExoInputEventDescDetailed*>(pFound)->m_nAxisState = sEvent.m_nValue;
-                sEvent.m_pEvent = pFound;
+                sEvent.m_nTimeStamp = pEvent->m_nTimeStamp;
+                sEvent.m_nValue = pEvent->m_nValue;
+                sEvent.m_pEvent = pDesc;
+                if (pDesc->IsDetailed())
+                    static_cast<CExoInputEventDescDetailed*>(pDesc)->m_nAxisState = sEvent.m_nValue;
                 m_eventQueue.Add(sEvent);
-                *pnEventQueueCount = *pnEventQueueCount + 1;
+                ++m_nEventQueueCount;
                 break;
             }
             rBound.GetNext(pNode);
@@ -1772,520 +1727,560 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
     m_nMouseY = -1;
 
     // Decay the cooldown timers.
-    unsigned int nNow = static_cast<unsigned int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000);
-    int& nLastTimer = m_nLastTimer;
-    unsigned int nElapsed = nNow - nLastTimer;
-    nLastTimer = static_cast<int>(nNow);
-    CExoLinkedListNode* pCd = m_cooldownList.GetHeadPos();
-    while (pCd != 0) {
+    unsigned int nTime = static_cast<unsigned int>(g_pExoBase->m_pTimers->GetHighResolutionTimer() / 1000);
+    unsigned int nElapsed = nTime - m_nLastTimer;
+    m_nLastTimer = nTime;
+    CExoLinkedListNode* pPosition = m_cooldownList.GetHeadPos();
+    while (pPosition != 0) {
         // The cooldown list stores pointers into the event array (see CoolDownEvent), so what is
         // decayed here is the descriptor's own cooldown field.
-        CExoInputEventDesc* pRec;
-        unsigned int nLeft;
-        CExoInputEventDesc** ppRec = m_cooldownList.GetAtPos(pCd);
-        pRec = *ppRec;
-        if (pRec == 0) {
-            m_cooldownList.GetNext(pCd);
-        }
-        else {
-            nLeft = static_cast<unsigned int>(pRec->m_nCooldown) - nElapsed;
-            if (static_cast<unsigned int>(pRec->m_nCooldown) <= nElapsed) {
-                pRec->m_nCooldown = 0;
-                CExoLinkedListNode* pCur = pCd;
-                m_cooldownList.GetNext(pCd);
-                m_cooldownList.Remove(pCur);
+        CExoInputEventDesc* pDesc = *m_cooldownList.GetAtPos(pPosition);
+        if (pDesc != 0) {
+            if (static_cast<unsigned int>(pDesc->m_nCooldown) <= nElapsed) {
+                CExoLinkedListNode* pOldPosition = pPosition;
+                pDesc->m_nCooldown = 0;
+                m_cooldownList.GetNext(pPosition);
+                m_cooldownList.Remove(pOldPosition);
             }
             else {
-                pRec->m_nCooldown = static_cast<int>(nLeft);
-                m_cooldownList.GetNext(pCd);
+                pDesc->m_nCooldown -= nElapsed;
+                m_cooldownList.GetNext(pPosition);
             }
+        }
+        else {
+            m_cooldownList.GetNext(pPosition);
         }
     }
 
-    // Walk the repeat list, latching each repeat-timer record.
-    CExoLinkedListNode* pRep = m_repeatList.GetHeadPos();
-    while (pRep != 0) {
-        CExoInputRepeatEvent* pRec = m_repeatList.GetAtPos(pRep);
-        if (pRec != 0 && IsEventInClass(pRec->m_nEventIndex, nInputClass) != 0) {
-            // The repeat record mirrors the bound descriptor's current state word. A nonzero state
-            // arms the timer, a state change restarts it, and the two thresholds (the first-repeat and
-            // subsequent-repeat delays) decide when a repeat event is due.
-            CExoInputEventDesc* pDesc = m_aEvents[pRec->m_nEventIndex];
-            int nState = pDesc->m_nState;
-            if (nState == 0) {
-                pRec->m_nRepeatState = 0;
-                pRec->m_nLatchedState = 0;
-                pRec->m_nEmittedValue = 0;
-                pRec->m_nRepeatCount = 0;
-            }
-            else if (pRec->m_nRepeatState == 0 && pRec->m_nRepeatCount == 0) {
-                pRec->m_nRepeatState = 1;
-                pRec->m_nLatchedState = nState;
-                pRec->m_nEmittedValue = nState;
-            }
-            else if (pRec->m_nLatchedState != nState) {
-                pRec->m_nRepeatState = 1;
-                pRec->m_nLatchedState = nState;
-                pRec->m_nEmittedValue = nState;
-                pRec->m_nRepeatCount = 0;
-                break;
-            }
-            else {
-                unsigned int nRepeat = static_cast<unsigned int>(pRec->m_nRepeatState) + nElapsed;
-                pRec->m_nRepeatState = static_cast<int>(nRepeat);
-                if (pRec->m_nRepeatCount == 0) {
-                    if (static_cast<unsigned int>(pRec->m_nRepeatWait) < nRepeat) {
-                        pRec->m_nEmittedValue = 0;
+    // Walk the repeat list, latching each repeat-timer record. The record mirrors the bound descriptor's
+    // current state word: a nonzero state arms the timer, a state change restarts it, and the two
+    // thresholds (the first-repeat and subsequent-repeat delays) decide when a repeat event is due.
+    pPosition = m_repeatList.GetHeadPos();
+    while (pPosition != 0) {
+        CExoInputRepeatEvent* pRepeat = m_repeatList.GetAtPos(pPosition);
+        if (pRepeat != 0 && IsEventInClass(pRepeat->m_nEventIndex, nInputClass)) {
+            CExoInputEventDesc* pDesc = m_aEvents[pRepeat->m_nEventIndex];
+            if (pDesc->m_nState != 0) {
+                if (pRepeat->m_nRepeatState == 0 && !pRepeat->m_nRepeatCount) {
+                    pRepeat->m_nRepeatState = 1;
+                    pRepeat->m_nLatchedState = pDesc->m_nState;
+                    pRepeat->m_nEmittedValue = pRepeat->m_nLatchedState;
+                }
+                else {
+                    if (pRepeat->m_nLatchedState != pDesc->m_nState) {
+                        pRepeat->m_nRepeatState = 1;
+                        pRepeat->m_nLatchedState = pDesc->m_nState;
+                        pRepeat->m_nEmittedValue = pRepeat->m_nLatchedState;
+                        pRepeat->m_nRepeatCount = 0;
+                        break;
+                    }
+                    pRepeat->m_nRepeatState += nElapsed;
+                    if (pRepeat->m_nRepeatCount) {
+                        if (static_cast<unsigned int>(pRepeat->m_nRepeatState) > static_cast<unsigned int>(pRepeat->m_nRepeatRate)) {
+                            CExoInputEvent sEvent;
+                            if (pRepeat->m_nEmittedValue == pRepeat->m_nLatchedState) {
+                                sEvent.m_nValue = 0;
+                                pRepeat->m_nEmittedValue = 0;
+                            }
+                            else {
+                                sEvent.m_nValue = pRepeat->m_nLatchedState;
+                                pRepeat->m_nEmittedValue = pRepeat->m_nLatchedState;
+                            }
+                            sEvent.m_nSequence = 0;
+                            sEvent.m_nTimeStamp = 0;
+                            sEvent.m_pEvent = pDesc;
+                            m_eventQueue.Add(sEvent);
+                            ++m_nEventQueueCount;
+                            pRepeat->m_nRepeatState = 0;
+                        }
+                    }
+                    else if (static_cast<unsigned int>(pRepeat->m_nRepeatState) > static_cast<unsigned int>(pRepeat->m_nRepeatWait)) {
                         CExoInputEvent sEvent;
                         sEvent.m_nValue = 0;
                         sEvent.m_nTimeStamp = 0;
                         sEvent.m_nSequence = 0;
                         sEvent.m_pEvent = pDesc;
-                        m_eventQueue.Add(sEvent);
-                        *pnEventQueueCount = *pnEventQueueCount + 1;
-                        pRec->m_nRepeatCount = 1;
-                        pRec->m_nRepeatState = 0;
-                    }
-                }
-                else if (static_cast<unsigned int>(pRec->m_nRepeatRate) < nRepeat) {
-                    int nValue = pRec->m_nEmittedValue != nState ? nState : 0;
-                    pRec->m_nEmittedValue = nValue;
-                    CExoInputEvent sEvent;
-                    sEvent.m_nValue = nValue;
-                    sEvent.m_nTimeStamp = 0;
-                    sEvent.m_nSequence = 0;
-                    sEvent.m_pEvent = pDesc;
-                    m_eventQueue.Add(sEvent);
-                    *pnEventQueueCount = *pnEventQueueCount + 1;
-                    pRec->m_nRepeatState = 0;
-                }
-            }
-        }
-        m_repeatList.GetNext(pRep);
-    }
-
-    // The hardcoded pad mapping is the port's mobile layout for a game controller. aKeys holds five
-    // press/release event-id pairs; the switch fills the pair each joystick code drives, then the
-    // per-input-class slot in cClassPairBase selects which pair this class reports.
-    // The buffer read is the first joystick's, which is the one the harvest above fills.
-    {
-#if KOTOR1
-        // K1's port: one Chromebook keyboard key and the pad's button masks become press/release
-        // event-id pairs, and the input class picks the pair.
-        static const int64_t cClassPairBase[4] = { 1, 2, 0, 0 };
-        unsigned int nThisFrame = pressedGamepadButtonsThisFrame;
-        unsigned int nHeld = pressedGamepadButtons;
-#ifdef K2_UI_PC
-        // The keyboard reaches the key map as itself through GetKeyboardBuffer; the Chromebook
-        // shortcuts would answer the same keys a second time.
-        pressedKey = 0;
-#endif
-        while (SDL_IsChromebook() != 0 && pressedKey != 0) {
-            int aKeys[6] = { -1, -1, -1, -1, -1, -1 };
-            switch (pressedKey) {
-            case SCANCODE_RETURN: case SCANCODE_RETURN2:
-                aKeys[0] = INPUTEVENT_KEY_RETURN;
-                aKeys[3] = INPUTEVENT_KEY_RETURN;
-                aKeys[4] = INPUTEVENT_MG_SHOOT;
-                break;
-            case SCANCODE_ESCAPE:
-                aKeys[0] = INPUTEVENT_GUI;
-                aKeys[2] = INPUTEVENT_GUI;
-                break;
-            case SCANCODE_TAB:
-                aKeys[0] = INPUTEVENT_PREV_MENU;
-                aKeys[2] = INPUTEVENT_PREV_MENU;
-                break;
-            case SCANCODE_RIGHT:
-                aKeys[0] = INPUTEVENT_KEY_RIGHT;
-                aKeys[2] = INPUTEVENT_KEY_RIGHT;
-                break;
-            case SCANCODE_LEFT:
-                aKeys[0] = INPUTEVENT_KEY_LEFT;
-                aKeys[2] = INPUTEVENT_KEY_LEFT;
-                break;
-            case SCANCODE_DOWN:
-                aKeys[0] = INPUTEVENT_KEY_DOWN;
-                aKeys[2] = INPUTEVENT_KEY_DOWN;
-                break;
-            case SCANCODE_UP:
-                aKeys[0] = INPUTEVENT_KEY_UP;
-                aKeys[2] = INPUTEVENT_KEY_UP;
-                break;
-            }
-            if (static_cast<unsigned int>(nInputClass) < 4) {
-                int* paPair = &aKeys[cClassPairBase[nInputClass] * 2];
-                for (i = 1; i >= 0; i--) {
-                    int nKey = paPair[i];
-                    if (nKey >= 0) {
-                        static CExoInputEventDesc sKeyDescs[2];
-                        sKeyDescs[i].m_nId = nKey;
-                        CExoInputEvent sEvent;
-                        sEvent.m_nValue = 1;
-                        sEvent.m_nTimeStamp = 0;
-                        sEvent.m_nSequence = 0;
-                        sEvent.m_pEvent = &sKeyDescs[i];
+                        pRepeat->m_nEmittedValue = 0;
                         m_eventQueue.Add(sEvent);
                         ++m_nEventQueueCount;
+                        pRepeat->m_nRepeatCount = 1;
+                        pRepeat->m_nRepeatState = 0;
                     }
                 }
             }
-            pressedKey = 0;
-        }
-        for (nBit = 1; (nThisFrame | nHeld) != 0; nBit <<= 1) {
-            if ((nHeld & nBit) != 0 || (nThisFrame & nBit) != 0) {
-                int bPressed = (nThisFrame & nBit) != 0;
-                int aKeys[6] = { -1, -1, -1, -1, -1, -1 };
-                switch (nBit) {
-                case GAMEPAD_A:
-                    if (bPressed) {
-                        aKeys[0] = INPUTEVENT_GUI_A;
-                        aKeys[3] = INPUTEVENT_GUI_A;
-                        aKeys[4] = INPUTEVENT_MG_SHOOT;
-                    }
-                    break;
-                case GAMEPAD_B:
-                    if (bPressed) {
-                        aKeys[0] = INPUTEVENT_GUI_B;
-                        aKeys[2] = INPUTEVENT_GUI_B;
-                        aKeys[4] = INPUTEVENT_MINIGAME_ACCELERATE;
-                    }
-                    break;
-                case GAMEPAD_X:
-                    if (bPressed) {
-                        aKeys[0] = INPUTEVENT_GUI_X;
-                        aKeys[2] = INPUTEVENT_GUI_X;
-                    }
-                    break;
-                case GAMEPAD_Y:
-                    if (bPressed) {
-                        aKeys[0] = INPUTEVENT_GUI_Y;
-                        aKeys[2] = INPUTEVENT_GUI_Y;
-                    }
-                    break;
-#ifdef K1_UI_XBOX
-                // The console UI's switch table has shoulder and trigger paging, Start for the
-                // in-game menu, Back for solo mode, and the stick click for free look. In menus the
-                // triggers page and the shoulders take the two adjacent codes. X and Y reach the
-                // HUD as the queue and clear-queue keys.
-                case GAMEPAD_LB:
-                    if (bPressed) {
-                        aKeys[0] = INPUTEVENT_GUI_WHITE;
-                        aKeys[2] = INPUTEVENT_PAUSE;
-                    }
-                    break;
-                case GAMEPAD_RB:
-                    if (bPressed) {
-                        aKeys[0] = INPUTEVENT_GUI_BLACK;
-                        aKeys[2] = INPUTEVENT_CHANGE_CHARACTER;
-                    }
-                    break;
-                case GAMEPAD_LT:
-                    if (bPressed) {
-                        aKeys[0] = INPUTEVENT_GUI_LEFT_SHOULDER;
-                        aKeys[2] = INPUTEVENT_SELECT_PREV;
-                    }
-                    break;
-                case GAMEPAD_RT:
-                    if (bPressed) {
-                        aKeys[0] = INPUTEVENT_GUI_RIGHT_SHOULDER;
-                        aKeys[2] = INPUTEVENT_SELECT_NEXT;
-                    }
-                    break;
-                case GAMEPAD_START:
-                    if (bPressed) {
-                        aKeys[0] = INPUTEVENT_GUI_START;
-                        aKeys[2] = INPUTEVENT_GUI;
-                        aKeys[4] = INPUTEVENT_PAUSE_MINIGAME;
-                    }
-                    break;
-                case GAMEPAD_BACK:
-                    if (bPressed) {
-                        aKeys[0] = INPUTEVENT_GUI_BACK;
-                        aKeys[2] = INPUTEVENT_PARTY_ACTIVE;
-                    }
-                    break;
-                case GAMEPAD_LSCLICK:
-                    if (bPressed)
-                        aKeys[2] = INPUTEVENT_FREELOOK_EXIT_ALT;
-                    break;
-                case GAMEPAD_RSCLICK:
-                    if (bPressed)
-                        aKeys[2] = INPUTEVENT_KEY_CAPSLOCK;
-                    break;
-#else
-                case GAMEPAD_LB:
-                    if (bPressed) {
-                        aKeys[0] = INPUTEVENT_GUI_LEFT_SHOULDER;
-                        aKeys[2] = INPUTEVENT_SELECT_PREV;
-                    }
-                    break;
-                case GAMEPAD_RB:
-                    if (bPressed) {
-                        aKeys[0] = INPUTEVENT_GUI_RIGHT_SHOULDER;
-                        aKeys[2] = INPUTEVENT_SELECT_NEXT;
-                    }
-                    break;
-                case GAMEPAD_LT:
-                    if (bPressed)
-                        aKeys[2] = INPUTEVENT_FLOURISH;
-                    break;
-                case GAMEPAD_RT:
-                    if (bPressed)
-                        aKeys[2] = INPUTEVENT_CHANGE_CHARACTER;
-                    break;
-#endif
-                case GAMEPAD_UP:
-                    if (bPressed) {
-                        aKeys[0] = INPUTEVENT_GUI_DPAD_UP;
-                        aKeys[2] = INPUTEVENT_GUI_DPAD_UP;
-                    }
-                    break;
-                case GAMEPAD_DOWN:
-                    if (bPressed) {
-                        aKeys[0] = INPUTEVENT_GUI_DPAD_DOWN;
-                        aKeys[2] = INPUTEVENT_GUI_DPAD_DOWN;
-                    }
-                    break;
-                case GAMEPAD_LEFT:
-                    if (bPressed) {
-                        aKeys[0] = INPUTEVENT_GUI_DPAD_LEFT;
-                        aKeys[2] = INPUTEVENT_GUI_DPAD_LEFT;
-                    }
-                    break;
-                case GAMEPAD_RIGHT:
-                    if (bPressed) {
-                        aKeys[0] = INPUTEVENT_GUI_DPAD_RIGHT;
-                        aKeys[2] = INPUTEVENT_GUI_DPAD_RIGHT;
-                    }
-                    break;
-                case GAMEPAD_PAUSE:
-                    if (bPressed) {
-                        aKeys[2] = INPUTEVENT_PAUSE;
-                        aKeys[4] = INPUTEVENT_PAUSE_MINIGAME;
-                    }
-                    break;
-                case GAMEPAD_RSTICK_UP:
-                    aKeys[0] = INPUTEVENT_GUI_SCROLL_UP;
-                    break;  // held: repeats every frame
-                case GAMEPAD_RSTICK_DOWN:
-                    aKeys[0] = INPUTEVENT_GUI_SCROLL_DOWN;
-                    break;
-                }
-#ifdef K1_UI_XBOX
-                // Free look takes only what leaves it, as K2's free-look class does: the stick
-                // clicks and Start, each reporting its game-class event.
-                bool bReported = static_cast<unsigned int>(nInputClass) < 4 ||
-                                 (nInputClass == INPUTCLASS_FREELOOK &&
-                                  (nBit == GAMEPAD_LSCLICK || nBit == GAMEPAD_RSCLICK || nBit == GAMEPAD_START));
-                if (bReported) {
-                    int* paPair = &aKeys[(nInputClass == INPUTCLASS_FREELOOK ? 1 : cClassPairBase[nInputClass]) * 2];
-#else
-                if (static_cast<unsigned int>(nInputClass) < 4) {
-                    int* paPair = &aKeys[cClassPairBase[nInputClass] * 2];
-#endif
-                    for (i = 1; i >= 0; i--) {
-                        int nKey = paPair[i];
-                        if (nKey >= 0) {
-                            static CExoInputEventDesc sButtonDescs[2];
-                            sButtonDescs[i].m_nId = nKey;
-                            CExoInputEvent sEvent;
-                            sEvent.m_nValue = 1;
-                            sEvent.m_nTimeStamp = 0;
-                            sEvent.m_nSequence = 0;
-                            sEvent.m_pEvent = &sButtonDescs[i];
-                            m_eventQueue.Add(sEvent);
-                            ++m_nEventQueueCount;
-                        }
-                    }
-                }
-            }
-            nThisFrame &= ~nBit;
-            nHeld &= ~nBit;
-        }
-#ifdef K1_UI_XBOX
-        // The left stick leaves free look, as K2's FREELOOK_STICK events do.
-        if (nInputClass == INPUTCLASS_FREELOOK &&
-            (fabsf(ios_gamepad_analog0X) > 0.5f || fabsf(ios_gamepad_analog0Y) > 0.5f)) {
-            static CExoInputEventDesc sStickDesc;
-            sStickDesc.m_nId = INPUTEVENT_FREELOOK_STICK_X;
-            CExoInputEvent sEvent;
-            sEvent.m_nValue = 1;
-            sEvent.m_nTimeStamp = 0;
-            sEvent.m_nSequence = 0;
-            sEvent.m_pEvent = &sStickDesc;
-            m_eventQueue.Add(sEvent);
-            ++m_nEventQueueCount;
-        }
-#endif
-#else
-        int aKeys[10];
-        for (i = 0; i < 10; i++)
-            aKeys[i] = -1;
-        if (aBuffers[2].m_nCount != 0) {
-            for (i = 0; i < static_cast<int>(aBuffers[2].m_nCount); i++) {
-                CExoInputKeyEvent* pEntry = &aBuffers[2].m_pEntries[i];
-                int nKey = pEntry->m_nKeyCode;
-                int nValue = pEntry->m_nValue;
-                if (static_cast<unsigned int>(nKey - DIJOFS_BUTTON0) < DIJOFS_BUTTON_END - DIJOFS_BUTTON0) {
-                    if (nValue != 0) {
-                        switch (nKey - DIJOFS_BUTTON0) {
-                        case PADBUTTON_A:
-                            aKeys[0] = INPUTEVENT_GUI_A;
-                            aKeys[3] = INPUTEVENT_GUI_A;
-                            aKeys[4] = INPUTEVENT_MG_SHOOT;
-                            aKeys[8] = INPUTEVENT_MOVIE_SKIP_A;
-                            break;
-                        case PADBUTTON_B:
-                            aKeys[0] = INPUTEVENT_GUI_B;
-                            aKeys[2] = INPUTEVENT_GUI_B;
-                            aKeys[4] = INPUTEVENT_MINIGAME_ACCELERATE;
-                            aKeys[8] = INPUTEVENT_MOVIE_SKIP_B;
-                            break;
-                        case PADBUTTON_X:
-                            aKeys[0] = INPUTEVENT_GUI_X;
-                            aKeys[2] = INPUTEVENT_GUI_X;
-                            aKeys[8] = INPUTEVENT_MOVIE_SKIP_X;
-                            break;
-                        case PADBUTTON_Y:
-                            aKeys[0] = INPUTEVENT_GUI_Y;
-                            aKeys[2] = INPUTEVENT_GUI_Y;
-                            aKeys[4] = INPUTEVENT_CANCEL_COMBAT;
-                            aKeys[8] = INPUTEVENT_MOVIE_SKIP_Y;
-                            break;
-                        case PADBUTTON_LEFT_SHOULDER:
-                            aKeys[0] = INPUTEVENT_GUI_LEFT_SHOULDER;
-                            aKeys[2] = INPUTEVENT_SELECT_PREV;
-                            break;
-                        case PADBUTTON_RIGHT_SHOULDER:
-                            aKeys[0] = INPUTEVENT_GUI_RIGHT_SHOULDER;
-                            aKeys[2] = INPUTEVENT_SELECT_NEXT;
-                            break;
-                        case PADBUTTON_BACK:
-                            aKeys[0] = INPUTEVENT_GUI_BACK;
-                            break;
-                        case PADBUTTON_START:
-                            aKeys[0] = INPUTEVENT_GUI_START;
-                            aKeys[2] = INPUTEVENT_PAUSE;
-                            aKeys[4] = INPUTEVENT_PAUSE_MINIGAME;
-                            break;
-                        case PADBUTTON_LEFT_STICK:
-                            aKeys[2] = INPUTEVENT_FLOURISH;
-                            break;
-                        case PADBUTTON_RIGHT_STICK:
-                            aKeys[2] = INPUTEVENT_PAD_FREELOOK;
-                            aKeys[8] = INPUTEVENT_PAD_FREELOOK;
-                            break;
-                        case PADBUTTON_DPAD_UP:
-                            aKeys[0] = INPUTEVENT_GUI_DPAD_UP;
-                            aKeys[2] = INPUTEVENT_GUI_DPAD_UP;
-                            break;
-                        case PADBUTTON_DPAD_RIGHT:
-                            aKeys[0] = INPUTEVENT_GUI_DPAD_RIGHT;
-                            aKeys[2] = INPUTEVENT_GUI_DPAD_RIGHT;
-                            break;
-                        case PADBUTTON_DPAD_DOWN:
-                            aKeys[0] = INPUTEVENT_GUI_DPAD_DOWN;
-                            aKeys[2] = INPUTEVENT_GUI_DPAD_DOWN;
-                            break;
-                        case PADBUTTON_DPAD_LEFT:
-                            aKeys[0] = INPUTEVENT_GUI_DPAD_LEFT;
-                            aKeys[2] = INPUTEVENT_GUI_DPAD_LEFT;
-                            break;
-                        }
-                    }
-                }
-                else {
-                    switch (nKey) {
-                    case DIJOFS_POV0:
-                        switch (nValue) {
-                        case POVDEGREES_UP:
-                            aKeys[0] = INPUTEVENT_GUI_DPAD_UP;
-                            aKeys[2] = INPUTEVENT_GUI_DPAD_UP;
-                            break;
-                        case POVDEGREES_RIGHT:
-                            aKeys[0] = INPUTEVENT_GUI_DPAD_RIGHT;
-                            aKeys[2] = INPUTEVENT_GUI_DPAD_RIGHT;
-                            break;
-                        case POVDEGREES_DOWN:
-                            aKeys[0] = INPUTEVENT_GUI_DPAD_DOWN;
-                            aKeys[2] = INPUTEVENT_GUI_DPAD_DOWN;
-                            break;
-                        case POVDEGREES_LEFT:
-                            aKeys[0] = INPUTEVENT_GUI_DPAD_LEFT;
-                            aKeys[2] = INPUTEVENT_GUI_DPAD_LEFT;
-                            break;
-                        }
-                        break;
-                    case DIJOFS_Z:
-                        aKeys[2] = INPUTEVENT_FLOURISH;
-                        break;
-                    case DIJOFS_RZ:
-                        aKeys[2] = INPUTEVENT_PAD_FREELOOK;
-                        aKeys[8] = INPUTEVENT_PAD_FREELOOK;
-                        break;
-                    }
-                }
+            else {
+                pRepeat->m_nRepeatState = 0;
+                pRepeat->m_nRepeatCount = 0;
+                pRepeat->m_nLatchedState = 0;
+                pRepeat->m_nEmittedValue = 0;
             }
         }
-        if (static_cast<unsigned int>(nInputClass) < INPUTCLASS_COUNT &&
-            ((kPadInputClasses >> nInputClass) & 1) != 0) {
-            static const int64_t cClassPairBase[6] = { 1, 2, 0, 0, 0, 4 };
-            int* paPair = &aKeys[cClassPairBase[nInputClass] * 2];
+        m_repeatList.GetNext(pPosition);
+    }
+
+    // The hardcoded pad mapping is the port's mobile layout for a game controller. aKeys holds the
+    // press/release event-id pairs; the switch fills the pair each joystick code drives, then the
+    // input class picks which pair it reports.
+    // The buffer read is the first joystick's, which is the one the harvest above fills.
+#if KOTOR1
+    // K1's port: one Chromebook keyboard key and the pad's button masks become press/release
+    // event-id pairs, and the input class picks the pair.
+    unsigned int nThisFrame = pressedGamepadButtonsThisFrame;
+    unsigned int nHeld = pressedGamepadButtons;
+#ifdef K2_UI_PC
+    // The keyboard reaches the key map as itself through GetKeyboardBuffer; the Chromebook
+    // shortcuts would answer the same keys a second time.
+    pressedKey = 0;
+#endif
+    while (SDL_IsChromebook() != 0 && pressedKey != 0) {
+        int aKeys[3][2] = { { -1, -1 }, { -1, -1 }, { -1, -1 } };
+        switch (pressedKey) {
+        case SCANCODE_RETURN: case SCANCODE_RETURN2:
+            aKeys[0][0] = INPUTEVENT_KEY_RETURN;
+            aKeys[1][1] = INPUTEVENT_KEY_RETURN;
+            aKeys[2][0] = INPUTEVENT_MG_SHOOT;
+            break;
+        case SCANCODE_ESCAPE:
+            aKeys[0][0] = INPUTEVENT_GUI;
+            aKeys[1][0] = INPUTEVENT_GUI;
+            break;
+        case SCANCODE_TAB:
+            aKeys[0][0] = INPUTEVENT_PREV_MENU;
+            aKeys[1][0] = INPUTEVENT_PREV_MENU;
+            break;
+        case SCANCODE_RIGHT:
+            aKeys[0][0] = INPUTEVENT_KEY_RIGHT;
+            aKeys[1][0] = INPUTEVENT_KEY_RIGHT;
+            break;
+        case SCANCODE_LEFT:
+            aKeys[0][0] = INPUTEVENT_KEY_LEFT;
+            aKeys[1][0] = INPUTEVENT_KEY_LEFT;
+            break;
+        case SCANCODE_DOWN:
+            aKeys[0][0] = INPUTEVENT_KEY_DOWN;
+            aKeys[1][0] = INPUTEVENT_KEY_DOWN;
+            break;
+        case SCANCODE_UP:
+            aKeys[0][0] = INPUTEVENT_KEY_UP;
+            aKeys[1][0] = INPUTEVENT_KEY_UP;
+            break;
+        }
+        int nPair = -1;
+        switch (nInputClass) {
+        case INPUTCLASS_GUI:
+            nPair = 0;
+            break;
+        case INPUTCLASS_GAME:
+            nPair = 1;
+            break;
+        case INPUTCLASS_MINIGAME:
+            nPair = 2;
+            break;
+        case INPUTCLASS_DIALOG:
+            nPair = 0;
+            break;
+        }
+        if (nPair != -1) {
+            int* paPair = aKeys[nPair];
             for (i = 1; i >= 0; i--) {
                 int nKey = paPair[i];
                 if (nKey >= 0) {
-                    // The event id belongs in m_nId, because input dispatch reads it from there.
-                    // Writing the key code field instead leaves every pad, back and pause event
-                    // arriving as id 0.
-                    static CExoInputEventDesc sPairDescs[2];
-                    sPairDescs[i].m_nId = nKey;
+                    static CExoInputEventDesc sKeyDescs[2];
+                    sKeyDescs[i].m_nId = nKey;
                     CExoInputEvent sEvent;
                     sEvent.m_nValue = 1;
                     sEvent.m_nTimeStamp = 0;
                     sEvent.m_nSequence = 0;
-                    sEvent.m_pEvent = &sPairDescs[i];
+                    sEvent.m_pEvent = &sKeyDescs[i];
                     m_eventQueue.Add(sEvent);
                     ++m_nEventQueueCount;
                 }
             }
         }
-#endif
-#if KOTOR1  // K1 injects only the back button (no pad-removed pause)
-        if (g_BackButtonEvent != 0) {
-            {
+        pressedKey = 0;
+    }
+    for (nBit = 1; (nThisFrame | nHeld) != 0; nBit <<= 1) {
+        if ((nThisFrame & nBit) != 0 || (nHeld & nBit) != 0) {
+            int bPressed = (nThisFrame & nBit) != 0;
+            int aKeys[3][2] = { { -1, -1 }, { -1, -1 }, { -1, -1 } };
+            switch (nBit) {
+            case GAMEPAD_A:
+                if (bPressed) {
+                    aKeys[0][0] = INPUTEVENT_GUI_A;
+                    aKeys[1][1] = INPUTEVENT_GUI_A;
+                    aKeys[2][0] = INPUTEVENT_MG_SHOOT;
+                }
+                break;
+            case GAMEPAD_B:
+                if (bPressed) {
+                    aKeys[0][0] = INPUTEVENT_GUI_B;
+                    aKeys[1][0] = INPUTEVENT_GUI_B;
+                    aKeys[2][0] = INPUTEVENT_MINIGAME_ACCELERATE;
+                }
+                break;
+            case GAMEPAD_X:
+                if (bPressed) {
+                    aKeys[0][0] = INPUTEVENT_GUI_X;
+                    aKeys[1][0] = INPUTEVENT_GUI_X;
+                }
+                break;
+            case GAMEPAD_Y:
+                if (bPressed) {
+                    aKeys[0][0] = INPUTEVENT_GUI_Y;
+                    aKeys[1][0] = INPUTEVENT_GUI_Y;
+                }
+                break;
+#ifdef K1_UI_XBOX
+            // The console UI's switch table has shoulder and trigger paging, Start for the
+            // in-game menu, Back for solo mode, and the stick click for free look. In menus the
+            // triggers page and the shoulders take the two adjacent codes. X and Y reach the
+            // HUD as the queue and clear-queue keys.
+            case GAMEPAD_LB:
+                if (bPressed) {
+                    aKeys[0][0] = INPUTEVENT_GUI_WHITE;
+                    aKeys[1][0] = INPUTEVENT_PAUSE;
+                }
+                break;
+            case GAMEPAD_RB:
+                if (bPressed) {
+                    aKeys[0][0] = INPUTEVENT_GUI_BLACK;
+                    aKeys[1][0] = INPUTEVENT_CHANGE_CHARACTER;
+                }
+                break;
+            case GAMEPAD_LT:
+                if (bPressed) {
+                    aKeys[0][0] = INPUTEVENT_GUI_LEFT_SHOULDER;
+                    aKeys[1][0] = INPUTEVENT_SELECT_PREV;
+                }
+                break;
+            case GAMEPAD_RT:
+                if (bPressed) {
+                    aKeys[0][0] = INPUTEVENT_GUI_RIGHT_SHOULDER;
+                    aKeys[1][0] = INPUTEVENT_SELECT_NEXT;
+                }
+                break;
+            case GAMEPAD_START:
+                if (bPressed) {
+                    aKeys[0][0] = INPUTEVENT_GUI_START;
+                    aKeys[1][0] = INPUTEVENT_GUI;
+                    aKeys[2][0] = INPUTEVENT_PAUSE_MINIGAME;
+                }
+                break;
+            case GAMEPAD_BACK:
+                if (bPressed) {
+                    aKeys[0][0] = INPUTEVENT_GUI_BACK;
+                    aKeys[1][0] = INPUTEVENT_PARTY_ACTIVE;
+                }
+                break;
+            case GAMEPAD_LSCLICK:
+                if (bPressed)
+                    aKeys[1][0] = INPUTEVENT_FREELOOK_EXIT_ALT;
+                break;
+            case GAMEPAD_RSCLICK:
+                if (bPressed)
+                    aKeys[1][0] = INPUTEVENT_KEY_CAPSLOCK;
+                break;
 #else
-        if (g_BackButtonEvent != 0 || g_GamePauseNeeded != 0) {
-            if (g_BackButtonEvent != 0) {
+            case GAMEPAD_LB:
+                if (bPressed) {
+                    aKeys[0][0] = INPUTEVENT_GUI_LEFT_SHOULDER;
+                    aKeys[1][0] = INPUTEVENT_SELECT_PREV;
+                }
+                break;
+            case GAMEPAD_RB:
+                if (bPressed) {
+                    aKeys[0][0] = INPUTEVENT_GUI_RIGHT_SHOULDER;
+                    aKeys[1][0] = INPUTEVENT_SELECT_NEXT;
+                }
+                break;
+            case GAMEPAD_LT:
+                if (bPressed)
+                    aKeys[1][0] = INPUTEVENT_FLOURISH;
+                break;
+            case GAMEPAD_RT:
+                if (bPressed)
+                    aKeys[1][0] = INPUTEVENT_CHANGE_CHARACTER;
+                break;
 #endif
-                static CExoInputEventDesc sBackButtonDesc;
-                sBackButtonDesc.m_nId = INPUTEVENT_GUI_BACK;
-                CExoInputEvent sEvent;
-                sEvent.m_nValue = 1;
-                sEvent.m_nTimeStamp = 0;
-                sEvent.m_nSequence = 0;
-                sEvent.m_pEvent = &sBackButtonDesc;
-                m_eventQueue.Add(sEvent);
-                ++m_nEventQueueCount;
-                g_BackButtonEvent = 0;
+            case GAMEPAD_UP:
+                if (bPressed) {
+                    aKeys[0][0] = INPUTEVENT_GUI_DPAD_UP;
+                    aKeys[1][0] = INPUTEVENT_GUI_DPAD_UP;
+                }
+                break;
+            case GAMEPAD_DOWN:
+                if (bPressed) {
+                    aKeys[0][0] = INPUTEVENT_GUI_DPAD_DOWN;
+                    aKeys[1][0] = INPUTEVENT_GUI_DPAD_DOWN;
+                }
+                break;
+            case GAMEPAD_LEFT:
+                if (bPressed) {
+                    aKeys[0][0] = INPUTEVENT_GUI_DPAD_LEFT;
+                    aKeys[1][0] = INPUTEVENT_GUI_DPAD_LEFT;
+                }
+                break;
+            case GAMEPAD_RIGHT:
+                if (bPressed) {
+                    aKeys[0][0] = INPUTEVENT_GUI_DPAD_RIGHT;
+                    aKeys[1][0] = INPUTEVENT_GUI_DPAD_RIGHT;
+                }
+                break;
+            case GAMEPAD_PAUSE:
+                if (bPressed) {
+                    aKeys[1][0] = INPUTEVENT_PAUSE;
+                    aKeys[2][0] = INPUTEVENT_PAUSE_MINIGAME;
+                }
+                break;
+            case GAMEPAD_RSTICK_UP:
+                aKeys[0][0] = INPUTEVENT_GUI_SCROLL_UP;
+                break;  // held: repeats every frame
+            case GAMEPAD_RSTICK_DOWN:
+                aKeys[0][0] = INPUTEVENT_GUI_SCROLL_DOWN;
+                break;
             }
-#if !KOTOR1
-            if (nInputClass == 0) {
-                static CExoInputEventDesc sPauseDesc;
-                sPauseDesc.m_nId = INPUTEVENT_PAUSE;
-                CExoInputEvent sEvent;
-                sEvent.m_nValue = 1;
-                sEvent.m_nTimeStamp = 0;
-                sEvent.m_nSequence = 0;
-                sEvent.m_pEvent = &sPauseDesc;
-                m_eventQueue.Add(sEvent);
-                ++m_nEventQueueCount;
-            }
-            g_GamePauseNeeded = 0;
+            int nPair = -1;
+            switch (nInputClass) {
+            case INPUTCLASS_GUI:
+                nPair = 0;
+                break;
+            case INPUTCLASS_GAME:
+                nPair = 1;
+                break;
+            case INPUTCLASS_MINIGAME:
+                nPair = 2;
+                break;
+            case INPUTCLASS_DIALOG:
+                nPair = 0;
+                break;
+#ifdef K1_UI_XBOX
+            // Free look takes only what leaves it, as K2's free-look class does: the stick
+            // clicks and Start, each reporting its game-class event.
+            case INPUTCLASS_FREELOOK:
+                if (nBit == GAMEPAD_LSCLICK || nBit == GAMEPAD_RSCLICK || nBit == GAMEPAD_START)
+                    nPair = 1;
+                break;
 #endif
+            }
+            if (nPair != -1) {
+                int* paPair = aKeys[nPair];
+                for (i = 1; i >= 0; i--) {
+                    int nKey = paPair[i];
+                    if (nKey >= 0) {
+                        static CExoInputEventDesc sButtonDescs[2];
+                        sButtonDescs[i].m_nId = nKey;
+                        CExoInputEvent sEvent;
+                        sEvent.m_nValue = 1;
+                        sEvent.m_nTimeStamp = 0;
+                        sEvent.m_nSequence = 0;
+                        sEvent.m_pEvent = &sButtonDescs[i];
+                        m_eventQueue.Add(sEvent);
+                        ++m_nEventQueueCount;
+                    }
+                }
+            }
+        }
+        nThisFrame &= ~nBit;
+        nHeld &= ~nBit;
+    }
+#ifdef K1_UI_XBOX
+    // The left stick leaves free look, as K2's FREELOOK_STICK events do.
+    if (nInputClass == INPUTCLASS_FREELOOK &&
+        (fabsf(ios_gamepad_analog0X) > 0.5f || fabsf(ios_gamepad_analog0Y) > 0.5f)) {
+        static CExoInputEventDesc sStickDesc;
+        sStickDesc.m_nId = INPUTEVENT_FREELOOK_STICK_X;
+        CExoInputEvent sEvent;
+        sEvent.m_nValue = 1;
+        sEvent.m_nTimeStamp = 0;
+        sEvent.m_nSequence = 0;
+        sEvent.m_pEvent = &sStickDesc;
+        m_eventQueue.Add(sEvent);
+        ++m_nEventQueueCount;
+    }
+#endif
+#else
+    int aKeys[5][2];
+    int* pnKeys = &aKeys[0][0];
+    for (i = 0; i < 10; i++)
+        pnKeys[i] = -1;
+    for (i = 0; static_cast<unsigned int>(i) < aBuffers[2].m_nCount; i++) {
+        CExoInputKeyEvent sEntry = aBuffers[2].m_pEntries[i];
+        int nKey = sEntry.m_nKeyCode;
+        int nValue = sEntry.m_nValue;
+        if (static_cast<unsigned int>(nKey - DIJOFS_BUTTON0) < DIJOFS_BUTTON_END - DIJOFS_BUTTON0) {
+            if (nValue != 0) {
+                switch (nKey - DIJOFS_BUTTON0) {
+                case PADBUTTON_A:
+                    aKeys[0][0] = INPUTEVENT_GUI_A;
+                    aKeys[1][1] = INPUTEVENT_GUI_A;
+                    aKeys[2][0] = INPUTEVENT_MG_SHOOT;
+                    aKeys[4][0] = INPUTEVENT_MOVIE_SKIP_A;
+                    break;
+                case PADBUTTON_B:
+                    aKeys[0][0] = INPUTEVENT_GUI_B;
+                    aKeys[1][0] = INPUTEVENT_GUI_B;
+                    aKeys[2][0] = INPUTEVENT_MINIGAME_ACCELERATE;
+                    aKeys[4][0] = INPUTEVENT_MOVIE_SKIP_B;
+                    break;
+                case PADBUTTON_X:
+                    aKeys[0][0] = INPUTEVENT_GUI_X;
+                    aKeys[1][0] = INPUTEVENT_GUI_X;
+                    aKeys[4][0] = INPUTEVENT_MOVIE_SKIP_X;
+                    break;
+                case PADBUTTON_Y:
+                    aKeys[0][0] = INPUTEVENT_GUI_Y;
+                    aKeys[1][0] = INPUTEVENT_GUI_Y;
+                    aKeys[2][0] = INPUTEVENT_CANCEL_COMBAT;
+                    aKeys[4][0] = INPUTEVENT_MOVIE_SKIP_Y;
+                    break;
+                case PADBUTTON_LEFT_SHOULDER:
+                    aKeys[0][0] = INPUTEVENT_GUI_LEFT_SHOULDER;
+                    aKeys[1][0] = INPUTEVENT_SELECT_PREV;
+                    break;
+                case PADBUTTON_RIGHT_SHOULDER:
+                    aKeys[0][0] = INPUTEVENT_GUI_RIGHT_SHOULDER;
+                    aKeys[1][0] = INPUTEVENT_SELECT_NEXT;
+                    break;
+                case PADBUTTON_BACK:
+                    aKeys[0][0] = INPUTEVENT_GUI_BACK;
+                    break;
+                case PADBUTTON_START:
+                    aKeys[0][0] = INPUTEVENT_GUI_START;
+                    aKeys[1][0] = INPUTEVENT_PAUSE;
+                    aKeys[2][0] = INPUTEVENT_PAUSE_MINIGAME;
+                    break;
+                case PADBUTTON_LEFT_STICK:
+                    aKeys[1][0] = INPUTEVENT_FLOURISH;
+                    break;
+                case PADBUTTON_RIGHT_STICK:
+                    aKeys[1][0] = INPUTEVENT_PAD_FREELOOK;
+                    aKeys[4][0] = INPUTEVENT_PAD_FREELOOK;
+                    break;
+                case PADBUTTON_DPAD_UP:
+                    aKeys[0][0] = INPUTEVENT_GUI_DPAD_UP;
+                    aKeys[1][0] = INPUTEVENT_GUI_DPAD_UP;
+                    break;
+                case PADBUTTON_DPAD_RIGHT:
+                    aKeys[0][0] = INPUTEVENT_GUI_DPAD_RIGHT;
+                    aKeys[1][0] = INPUTEVENT_GUI_DPAD_RIGHT;
+                    break;
+                case PADBUTTON_DPAD_DOWN:
+                    aKeys[0][0] = INPUTEVENT_GUI_DPAD_DOWN;
+                    aKeys[1][0] = INPUTEVENT_GUI_DPAD_DOWN;
+                    break;
+                case PADBUTTON_DPAD_LEFT:
+                    aKeys[0][0] = INPUTEVENT_GUI_DPAD_LEFT;
+                    aKeys[1][0] = INPUTEVENT_GUI_DPAD_LEFT;
+                    break;
+                }
+            }
+        }
+        else {
+            switch (nKey) {
+            case DIJOFS_POV0:
+                switch (nValue) {
+                case POVDEGREES_UP:
+                    aKeys[0][0] = INPUTEVENT_GUI_DPAD_UP;
+                    aKeys[1][0] = INPUTEVENT_GUI_DPAD_UP;
+                    break;
+                case POVDEGREES_RIGHT:
+                    aKeys[0][0] = INPUTEVENT_GUI_DPAD_RIGHT;
+                    aKeys[1][0] = INPUTEVENT_GUI_DPAD_RIGHT;
+                    break;
+                case POVDEGREES_DOWN:
+                    aKeys[0][0] = INPUTEVENT_GUI_DPAD_DOWN;
+                    aKeys[1][0] = INPUTEVENT_GUI_DPAD_DOWN;
+                    break;
+                case POVDEGREES_LEFT:
+                    aKeys[0][0] = INPUTEVENT_GUI_DPAD_LEFT;
+                    aKeys[1][0] = INPUTEVENT_GUI_DPAD_LEFT;
+                    break;
+                }
+                break;
+            case DIJOFS_Z:
+                aKeys[1][0] = INPUTEVENT_FLOURISH;
+                break;
+            case DIJOFS_RZ:
+                aKeys[1][0] = INPUTEVENT_PAD_FREELOOK;
+                aKeys[4][0] = INPUTEVENT_PAD_FREELOOK;
+                break;
+            }
         }
     }
-
+    int nPair = -1;
+    switch (nInputClass) {
+    case INPUTCLASS_GAME:
+        nPair = 1;
+        break;
+    case INPUTCLASS_MINIGAME:
+        nPair = 2;
+        break;
+    case INPUTCLASS_GUI:
+    case INPUTCLASS_DIALOG:
+        nPair = 0;
+        break;
+    case INPUTCLASS_MOVIE:
+        nPair = 4;
+        break;
+    }
+    if (nPair != -1) {
+        int* paPair = aKeys[nPair];
+        for (i = 1; i >= 0; i--) {
+            int nKey = paPair[i];
+            if (nKey >= 0) {
+                // The event id belongs in m_nId, because input dispatch reads it from there.
+                // Writing the key code field instead leaves every pad, back and pause event
+                // arriving as id 0.
+                static CExoInputEventDesc sPairDescs[2];
+                sPairDescs[i].m_nId = nKey;
+                CExoInputEvent sEvent;
+                sEvent.m_nValue = 1;
+                sEvent.m_nTimeStamp = 0;
+                sEvent.m_nSequence = 0;
+                sEvent.m_pEvent = &sPairDescs[i];
+                m_eventQueue.Add(sEvent);
+                ++m_nEventQueueCount;
+            }
+        }
+    }
+#endif
+#if !KOTOR1
+    bool bPause;
+#endif
+    if (g_BackButtonEvent != 0) {
+        static CExoInputEventDesc sBackButtonDesc;
+        sBackButtonDesc.m_nId = INPUTEVENT_GUI_BACK;
+        CExoInputEvent sEvent;
+        sEvent.m_nValue = 1;
+        sEvent.m_nTimeStamp = 0;
+        sEvent.m_nSequence = 0;
+        sEvent.m_pEvent = &sBackButtonDesc;
+        m_eventQueue.Add(sEvent);
+        ++m_nEventQueueCount;
+        g_BackButtonEvent = 0;
+#if !KOTOR1
+        bPause = true;
+#endif
+    }
+#if !KOTOR1
+    else {
+        bPause = g_GamePauseNeeded;
+    }
+    if (bPause) {
+        if (nInputClass == 0) {
+            static CExoInputEventDesc sPauseDesc;
+            sPauseDesc.m_nId = INPUTEVENT_PAUSE;
+            CExoInputEvent sEvent;
+            sEvent.m_nValue = 1;
+            sEvent.m_nTimeStamp = 0;
+            sEvent.m_nSequence = 0;
+            sEvent.m_pEvent = &sPauseDesc;
+            m_eventQueue.Add(sEvent);
+            ++m_nEventQueueCount;
+        }
+        g_GamePauseNeeded = 0;
+    }
+#endif
     // Copy the collected queue out; the copy constructor builds the result in place.
     nCount = m_nEventQueueCount;
     return m_eventQueue;

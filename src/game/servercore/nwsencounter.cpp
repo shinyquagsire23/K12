@@ -146,19 +146,17 @@ void CSWSEncounter::BuildSpawnList() {
 // counts overshoot truncates.
 //
 // Pass 1 arms the "already spawned" latch on the local copy rather than on the table entry.
-// EFFECTIVE (K1): same calls and table / list stores; the image spills pList and places the group scan
-// loop out of line (register allocation and block placement).
 
 void CSWSEncounter::BuildInitialSpawnList(CEncounterListEntry* pList, int& nCount)
 {
 #if KOTOR1
     // K1 spends the point pool down the CR-sorted table instead of drawing a head-count.
+    float fSlack = (m_fSpawnPool - m_fSpawnPoolActive) / 10.0f;
     float fPool = m_fSpawnPool - m_fSpawnPoolActive;
     CEncounterListEntry entry;
     int i = 0;
     if (i >= m_nSpawnPointCount)
         return;
-    float fSlack = fPool / 10.0f;
     while (fPool > 0.0f) {
         int j = i;
         for (;;) {
@@ -173,10 +171,8 @@ void CSWSEncounter::BuildInitialSpawnList(CEncounterListEntry* pList, int& nCoun
                 }
             } else {
                 pList[nCount].resRef = entry.resRef;
-                float fPoints = entry.m_fPoints;
-                float fCR = entry.m_fCR;
-                pList[nCount].m_fPoints = fPoints;
-                pList[nCount++].m_fCR = fCR;
+                pList[nCount].m_fPoints = entry.m_fPoints;
+                pList[nCount++].m_fCR = entry.m_fCR;
                 entry.m_bAlreadyUsed = 1;
             }
             j++;
@@ -190,10 +186,9 @@ void CSWSEncounter::BuildInitialSpawnList(CEncounterListEntry* pList, int& nCoun
 #else
         if (entry.m_fCR == m_paSpawnPoints[j + 1].m_fCR) {
 #endif
+            int nLast = j + 1;
             int nGroup = 1;
             int nSingles = 1;
-            int nLast = j + 1;
-            int nPicked = 0;
             entry.m_bAlreadyChecked = 0;
             for (; nLast < m_nSpawnPointCount; nLast++) {
                 if (m_paSpawnPoints[nLast].m_fCR != m_paSpawnPoints[j].m_fCR) {
@@ -210,6 +205,7 @@ void CSWSEncounter::BuildInitialSpawnList(CEncounterListEntry* pList, int& nCoun
 #else
             int nPick = -1;  // sic: the first test reads the slot before the table
 #endif
+            int nPicked = 0;
             while (m_paSpawnPoints[nPick].m_fPoints <= fSlack + fPool
                    && nCount < m_nMaxCreatures - m_nActiveCreatureCount) {
                 CEncounterListEntry* pPoint;
@@ -1319,7 +1315,6 @@ void PrintCreatureList(CEncounterListEntry* pList, int nCount)
 }
 
 void CSWSEncounter::PadOutCreatureCount(CEncounterListEntry* pEntry, int& n) {
-    int j;
 #if !KOTOR1
     K2_UNUSED(pEntry); K2_UNUSED(n);
 #endif
@@ -1341,10 +1336,11 @@ void CSWSEncounter::PadOutCreatureCount(CEncounterListEntry* pEntry, int& n) {
         if (k < 0)
             return;
 
+        int j;
         int nFirst = 0;
         int nLast = 0;
-        int nSingles = 0;
         int bFirst = 1;
+        int nSingles = 0;
         for (j = 0; j < m_nSpawnPointCount; j++) {
             if (m_paSpawnPoints[j].m_fPoints == fPoints) {
                 if (bFirst == 1) {

@@ -377,6 +377,7 @@ public:
     // </VTABLE-GEN>
 
     CSWSCreature* GetServerCreature();
+    int GetInParty() { return m_bInParty; }
     void SetLockOrientationToObject(unsigned long long objId, int flag);
     void ReAttachCamera();
     void ResetCameraToFollow();

@@ -1,6 +1,7 @@
 // AURORA scene-graph nodes, model parts and the .mdl loaders.
 #include "k2stdint.h"
 #include "port/aslglapi.h"
+#include "port/aslpaths.h"
 #include "aurres.h"
 #define AURPARSE_HELPERS_OUT_OF_LINE  // the helpers are defined in aurmodelparse.cpp
 #ifdef K2_HOST_BUILD

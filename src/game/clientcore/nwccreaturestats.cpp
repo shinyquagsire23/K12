@@ -711,12 +711,12 @@ int CSWCCreatureStats::GetModifiedAttackValue(int nAttack)
 
 int CSWCCreatureStats::CalculateNumAttacks()
 {
-    unsigned char i;
+    int i;
     int nBonus = 0;
-    for (i = 0; i < m_nNumClasses; i++)
+    for (i = 0; i < GetNumClasses(); i++)
     {
-        unsigned char nLevel = GetClassLevel(i);
-        nBonus += g_pRules->GetClass(GetClass(i))->GetAttackBonus(nLevel);
+        unsigned char nLevel = GetClassLevel(static_cast<unsigned char>(i));
+        nBonus += g_pRules->GetClass(GetClass(static_cast<unsigned char>(i)))->GetAttackBonus(nLevel);
     }
     int nAttacks = (nBonus + 4) / 5;
     if (nAttacks < 1)
@@ -1327,18 +1327,10 @@ signed char CSWCCreatureStats::GetSkillRank(unsigned short nSkill)
     return m_pSkillRanks[nSkill];
 }
 
-// EFFECTIVE (K2 arm64): the image folds the first loop to `m_count = 0` and so inlines this into ~CSWCCreatureStats and
-// ClearPackage; ours keeps the inlined DelIndex shift loop (`m_count--` loses `nsw`, an INT_MIN guard stays). K1's
-// `if (m_count) m_count = 0` here gains both arm64 rows and loses K2 armv7, whose image calls DelIndex(m_count - 1).
 void CSWCCreatureStats::ClearFeats()
 {
-#if KOTOR1  // popping the last element shifts nothing: the list just empties
-    if (m_lstFeats.m_count != 0)
-        m_lstFeats.m_count = 0;
-#else
-    while (m_lstFeats.m_count != 0)
-        m_lstFeats.DelIndex(m_lstFeats.m_count - 1);
-#endif
+    while (m_lstFeats.Num() != 0)
+        m_lstFeats.DelIndex(m_lstFeats.Num() - 1);
     while (m_lstBonusFeats.m_count != 0)
         m_lstBonusFeats.DelIndex(0);
     while (m_lstFeatUses.m_count != 0) {
@@ -1474,9 +1466,8 @@ void CSWCLevelUpStats::SetDEXBase(unsigned char nScore, int bAdjustAC)
 
 void CSWCLevelUpStats::SetReflexSavingThrow()
 {
-    unsigned char i;
     char nBonus = 0;
-    for (i = 0; i < m_nNumClasses; i++) {
+    for (unsigned char i = 0; i < GetNumClasses(); i++) {
         CSWClass* pClass = g_pRules->GetClass(GetClass(i));
         if (pClass)
             nBonus += pClass->GetRefSaveBonus(GetClassLevel(i));
@@ -1486,9 +1477,8 @@ void CSWCLevelUpStats::SetReflexSavingThrow()
 
 void CSWCLevelUpStats::SetFortSavingThrow()
 {
-    unsigned char i;
     char nBonus = 0;
-    for (i = 0; i < m_nNumClasses; i++) {
+    for (unsigned char i = 0; i < GetNumClasses(); i++) {
         CSWClass* pClass = g_pRules->GetClass(GetClass(i));
         if (pClass)
             nBonus += pClass->GetFortSaveBonus(GetClassLevel(i));
@@ -1498,9 +1488,8 @@ void CSWCLevelUpStats::SetFortSavingThrow()
 
 void CSWCLevelUpStats::SetWillSavingThrow()
 {
-    unsigned char i;
     char nBonus = 0;
-    for (i = 0; i < m_nNumClasses; i++) {
+    for (unsigned char i = 0; i < GetNumClasses(); i++) {
         CSWClass* pClass = g_pRules->GetClass(GetClass(i));
         if (pClass)
             nBonus += pClass->GetWillSaveBonus(GetClassLevel(i));
@@ -1523,7 +1512,7 @@ int CSWCLevelUpStats::FeatRequirementsMet(unsigned short nFeat, CExoArrayList<un
     if (pFeat->m_nMinSpellLvl != 0) {
         int bFound = 0;
         for (i = 0; !bFound; i++) {
-            if (i >= m_nNumClasses)
+            if (i >= GetNumClasses())
                 return 0;
             int nClassId = GetClass(i);
             CSWClass* pClass = g_pRules->GetClass(nClassId);
@@ -1561,11 +1550,10 @@ int CSWCLevelUpStats::GetBaseAttackBonus()
 {
     unsigned char i;
     unsigned char nBonus = 0;
-    for (i = 0; i < m_nNumClasses; i++)
+    for (i = 0; i < GetNumClasses(); i++)
     {
-        unsigned char nClass = GetClass(i);
         unsigned char nLevel = GetClassLevel(i);
-        nBonus += g_pRules->GetClass(nClass)->GetAttackBonus(nLevel);
+        nBonus += g_pRules->GetClass(GetClass(i))->GetAttackBonus(nLevel);
     }
     return nBonus;
 }
@@ -2190,9 +2178,14 @@ void CSWCLevelUpStats::CalcNumberFeats(unsigned char& nNormal, unsigned char& nB
 // first-level racial bonus feats, the last class slot's class-progression grants (the
 // Jedi-multiclass range gated separately), PC-only grants, and a fixed companion cascade keyed on
 // the party tag. Every grant site repeats the dedup/grow/append block.
+inline void CSWCCreatureStats::AddFeat(unsigned short nFeat)
+{
+    m_lstFeats.AddUnique(nFeat);
+}
+
 #define KOTOR2_GRANT_FEAT(nId, bAlsoAddToList)                                 \
     do {                                                                      \
-        m_lstFeats.AddUnique(nId);                                            \
+        AddFeat(nId);                                                         \
         if (pFeats && (bAlsoAddToList))                                      \
             pFeats->Add(nId);                                               \
     } while (0)
@@ -2296,7 +2289,6 @@ void CSWCLevelUpStats::AddGrantedFeats(CExoArrayList<uint32_l_t>* pFeats, bool b
     }
 
     // bIsPC-gated hardcoded feat 206; a duplicate hit returns early, as at the other grant sites.
-    // EFFECTIVE (K2 arm64): ours keeps HasFeat's and AddUnique's empty-list guards apart (CODEGEN v2772).
     if (bIsPC) {
         if (HasFeat(FEAT_WAR_VETERAN))
             return;
@@ -2425,12 +2417,8 @@ void CSWCLevelUpStats::ClearPackage()
 #else
     AddGrantedFeats(0, false);
 #endif
-    while (m_lstPackageResRefs.m_count != 0)
-#if KOTOR1  // the last element: nothing above it to shift down
-        m_lstPackageResRefs.m_count--;
-#else
-        m_lstPackageResRefs.DelIndex(m_lstPackageResRefs.m_count - 1);
-#endif
+    while (m_lstPackageResRefs.Num() != 0)
+        m_lstPackageResRefs.DelIndex(m_lstPackageResRefs.Num() - 1);
 }
 
 void CSWCCreatureStats::ReadStatsFromGff(CResGFF* pGFF, CResStruct* pStruct)

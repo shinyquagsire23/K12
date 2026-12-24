@@ -1995,8 +1995,6 @@ int CSWSObject::AIActionPlaySound(CSWSObjectActionNode* pNode) {
     return ACTION_COMPLETE;
 }
 
-// EFFECTIVE (K2 armv7 144): register allocation; the image spills nMode / bSoundPlayed / nSoundDelay at the
-// sound-delay switch's join and addresses their m_args fields with writeback loads.
 int CSWSObject::AIActionPlayAnimation(CSWSObjectActionNode* pNode) {
 #if KOTOR1  // K1: the dying tests are GetDeadTemp() / GetIsPCDying()
     int bDying = 0;
@@ -2066,15 +2064,19 @@ int CSWSObject::AIActionPlayAnimation(CSWSObjectActionNode* pNode) {
     if (fDuration >= 30.0f) {
         int bStop = 0;
         while (((m_actionList.m_pInternal->m_pHead == 0) | bStop) == 0) {
+            bStop = 1;
             CSWSObjectActionNode* pQueued = static_cast<CSWSObjectActionNode*>(m_actionList.RemoveHead());
-            if (pQueued != 0 && pQueued->m_nActionId == AIACTION_PLAY_ANIMATION && pQueued->m_args.m_animationId == nAnimation &&
-                pQueued->m_args.m_fAnimSpeed == fSpeed) {
-                delete pQueued;
-                bStop = 0;
-            } else {
-                m_actionList.AddHead(pQueued);
-                bStop = 1;
+            if (pQueued != 0 && pQueued->m_nActionId == AIACTION_PLAY_ANIMATION) {
+                int nQueued = pQueued->m_args.m_animationId;
+                float fQueuedSpeed;
+                memcpy(&fQueuedSpeed, &pQueued->m_args.m_fAnimSpeed, sizeof(fQueuedSpeed));
+                if (nQueued == nAnimation && fQueuedSpeed == fSpeed) {
+                    delete pQueued;
+                    bStop = 0;
+                    continue;
+                }
             }
+            m_actionList.AddHead(pQueued);
         }
     }
 

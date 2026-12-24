@@ -252,7 +252,7 @@ CSWGuiInGameInventory::CSWGuiInGameInventory(CSWGuiManager* pGuiManager)
 #endif
 
     m_btnAll.m_tail.bFocusOnHover = 0;
-    m_btnAll.m_tail.m_nUserData = INVENTORY_FILTER_ALL;
+    m_btnAll.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(INVENTORY_FILTER_ALL));
     m_btnAll.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
                                       &CSWGuiInGameInventory::SetNextFilter));
     if (nFilter == INVENTORY_FILTER_ALL)
@@ -261,7 +261,7 @@ CSWGuiInGameInventory::CSWGuiInGameInventory(CSWGuiManager* pGuiManager)
         m_btnAll.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
 
     m_btnDatapads.m_tail.bFocusOnHover = 0;
-    m_btnDatapads.m_tail.m_nUserData = INVENTORY_FILTER_DATAPADS;
+    m_btnDatapads.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(INVENTORY_FILTER_DATAPADS));
     m_btnDatapads.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
                                            &CSWGuiInGameInventory::SetNextFilter));
     if (nFilter == INVENTORY_FILTER_DATAPADS)
@@ -270,7 +270,7 @@ CSWGuiInGameInventory::CSWGuiInGameInventory(CSWGuiManager* pGuiManager)
         m_btnDatapads.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
 
     m_btnWeapons.m_tail.bFocusOnHover = 0;
-    m_btnWeapons.m_tail.m_nUserData = INVENTORY_FILTER_WEAPONS;
+    m_btnWeapons.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(INVENTORY_FILTER_WEAPONS));
     m_btnWeapons.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
                                           &CSWGuiInGameInventory::SetNextFilter));
     if (nFilter == INVENTORY_FILTER_WEAPONS)
@@ -279,7 +279,7 @@ CSWGuiInGameInventory::CSWGuiInGameInventory(CSWGuiManager* pGuiManager)
         m_btnWeapons.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
 
     m_btnArmor.m_tail.bFocusOnHover = 0;
-    m_btnArmor.m_tail.m_nUserData = INVENTORY_FILTER_ARMOR;
+    m_btnArmor.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(INVENTORY_FILTER_ARMOR));
     m_btnArmor.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
                                         &CSWGuiInGameInventory::SetNextFilter));
     if (nFilter == INVENTORY_FILTER_ARMOR)
@@ -288,7 +288,7 @@ CSWGuiInGameInventory::CSWGuiInGameInventory(CSWGuiManager* pGuiManager)
         m_btnArmor.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
 
     m_btnUseable.m_tail.bFocusOnHover = 0;
-    m_btnUseable.m_tail.m_nUserData = INVENTORY_FILTER_USEABLE_TAB;
+    m_btnUseable.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(INVENTORY_FILTER_USEABLE_TAB));
     m_btnUseable.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
                                           &CSWGuiInGameInventory::SetNextFilter));
     if (nFilter == INVENTORY_FILTER_USEABLE_TAB)
@@ -297,7 +297,7 @@ CSWGuiInGameInventory::CSWGuiInGameInventory(CSWGuiManager* pGuiManager)
         m_btnUseable.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
 
     m_btnMisc.m_tail.bFocusOnHover = 0;
-    m_btnMisc.m_tail.m_nUserData = nMiscFilter;
+    m_btnMisc.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nMiscFilter));
     m_btnMisc.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
                                        &CSWGuiInGameInventory::SetNextFilter));
     if (nFilter == nMiscFilter)
@@ -306,7 +306,7 @@ CSWGuiInGameInventory::CSWGuiInGameInventory(CSWGuiManager* pGuiManager)
         m_btnMisc.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
 
     m_btnQuests.m_tail.bFocusOnHover = 0;
-    m_btnQuests.m_tail.m_nUserData = nQuestsFilter;
+    m_btnQuests.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nQuestsFilter));
     m_btnQuests.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
                                          &CSWGuiInGameInventory::SetNextFilter));
     if (nFilter == nQuestsFilter)
@@ -588,7 +588,7 @@ void CSWGuiInGameInventory::OnChangeCharacter(CSWGuiControl* pControl)
             return;
         m_pGuiManager->PlayGuiSound(GUISOUND_ENTERED_DEFAULT);
     } else {
-        signed char nNPC = static_cast<signed char>(pControl->m_tail.m_nUserData);
+        signed char nNPC = static_cast<signed char>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
         CClientExoApp* pClient = g_pAppManager->m_pClientExoApp;
         CSWCCreature* pCreature;
         if (nNPC == -1)
@@ -598,7 +598,7 @@ void CSWGuiInGameInventory::OnChangeCharacter(CSWGuiControl* pControl)
                 g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(nNPC, 0, 1)));
         if (pCreature != 0) {
             if (!m_btnCharRight.m_tail.bVisible)
-                m_btnChange1.m_tail.m_nUserData = static_cast<uint64_t>(-2);
+                m_btnChange1.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(-2));
             else if (pControl == &m_btnChange1)
                 m_btnChange1.m_tail.m_nUserData = m_btnChange2.m_tail.m_nUserData;
             m_nNPC = nNPC;
@@ -612,7 +612,7 @@ void CSWGuiInGameInventory::OnChangeCharacter(CSWGuiControl* pControl)
 void CSWGuiInGameInventory::OnSwitchLeft(CSWGuiControl* pControl)
 {
     if (pControl->m_tail.nCurrentEventArg != 0) {
-        signed char nFirst = static_cast<signed char>(m_btnChange1.m_tail.m_nUserData);
+        signed char nFirst = static_cast<signed char>(reinterpret_cast<uintptr_t>(m_btnChange1.m_tail.m_nUserData));
         int bFound = 0;
         if (nFirst != -2) {
             m_btnChange2.m_border.m_params.SetFillImage(m_btnChange1.m_border.m_params.m_fillImage);
@@ -628,7 +628,7 @@ void CSWGuiInGameInventory::OnSwitchLeft(CSWGuiControl* pControl)
                         if (pCreature != 0) {
                             m_btnChange1.m_border.m_params.SetFillImage(pCreature->GetPortrait(1));
                             m_btnChange1.m_borderHilight.m_params.SetFillImage(pCreature->GetPortrait(1));
-                            m_btnChange1.m_tail.m_nUserData = nNPC;
+                            m_btnChange1.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nNPC));
                             bFound = 1;
                         }
                     }
@@ -636,7 +636,7 @@ void CSWGuiInGameInventory::OnSwitchLeft(CSWGuiControl* pControl)
                 --nNPC;
             }
             if (bFound == 0) {
-                if (m_nNPC == -1 || static_cast<signed char>(m_btnChange2.m_tail.m_nUserData) == -1) {
+                if (m_nNPC == -1 || static_cast<signed char>(reinterpret_cast<uintptr_t>(m_btnChange2.m_tail.m_nUserData)) == -1) {
                     for (int nHigh = 8; nHigh > nFirst && bFound == 0; --nHigh) {
                         if (nHigh != m_nNPC) {
                             if (g_pAppManager->m_pServerExoApp->GetPartyTable()->GetIsNPCAvailable(nHigh) != 0) {
@@ -646,7 +646,7 @@ void CSWGuiInGameInventory::OnSwitchLeft(CSWGuiControl* pControl)
                                 if (pCreature != 0) {
                                     m_btnChange1.m_border.m_params.SetFillImage(pCreature->GetPortrait(1));
                                     m_btnChange1.m_borderHilight.m_params.SetFillImage(pCreature->GetPortrait(1));
-                                    m_btnChange1.m_tail.m_nUserData = nHigh;
+                                    m_btnChange1.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nHigh));
                                     bFound = 1;
                                 }
                             }
@@ -657,7 +657,7 @@ void CSWGuiInGameInventory::OnSwitchLeft(CSWGuiControl* pControl)
                         g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
                     m_btnChange1.m_borderHilight.m_params.SetFillImage(
                         g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
-                    m_btnChange1.m_tail.m_nUserData = static_cast<uint64_t>(-1);
+                    m_btnChange1.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(-1));
                 }
             }
         }
@@ -667,7 +667,7 @@ void CSWGuiInGameInventory::OnSwitchLeft(CSWGuiControl* pControl)
 void CSWGuiInGameInventory::OnSwitchRight(CSWGuiControl* pControl)
 {
     if (pControl->m_tail.nCurrentEventArg != 0) {
-        signed char nSecond = static_cast<signed char>(m_btnChange2.m_tail.m_nUserData);
+        signed char nSecond = static_cast<signed char>(reinterpret_cast<uintptr_t>(m_btnChange2.m_tail.m_nUserData));
         int bFound = 0;
         if (nSecond != -2) {
             m_btnChange1.m_border.m_params.SetFillImage(m_btnChange2.m_border.m_params.m_fillImage);
@@ -683,7 +683,7 @@ void CSWGuiInGameInventory::OnSwitchRight(CSWGuiControl* pControl)
                         if (pCreature != 0) {
                             m_btnChange2.m_border.m_params.SetFillImage(pCreature->GetPortrait(1));
                             m_btnChange2.m_borderHilight.m_params.SetFillImage(pCreature->GetPortrait(1));
-                            m_btnChange2.m_tail.m_nUserData = nNPC;
+                            m_btnChange2.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nNPC));
                             bFound = 1;
                         }
                     }
@@ -696,7 +696,7 @@ void CSWGuiInGameInventory::OnSwitchRight(CSWGuiControl* pControl)
                         g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
                     m_btnChange2.m_borderHilight.m_params.SetFillImage(
                         g_pAppManager->m_pClientExoApp->GetPlayerCreature()->GetPortrait(1));
-                    m_btnChange2.m_tail.m_nUserData = static_cast<uint64_t>(-1);
+                    m_btnChange2.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(-1));
                 } else {
                     for (int nLow = 0; nLow < nSecond && bFound == 0; ++nLow) {
                         if (nLow != m_nNPC) {
@@ -707,7 +707,7 @@ void CSWGuiInGameInventory::OnSwitchRight(CSWGuiControl* pControl)
                                 if (pCreature != 0) {
                                     m_btnChange2.m_border.m_params.SetFillImage(pCreature->GetPortrait(1));
                                     m_btnChange2.m_borderHilight.m_params.SetFillImage(pCreature->GetPortrait(1));
-                                    m_btnChange2.m_tail.m_nUserData = nLow;
+                                    m_btnChange2.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nLow));
                                     bFound = 1;
                                 }
                             }
@@ -770,8 +770,8 @@ void CSWGuiInGameInventory::OnPanelAdded()
 #if KOTOR1
 
     m_nNPC = -1;
-    m_btnChange1.m_tail.m_nUserData = static_cast<uint64_t>(-2);
-    m_btnChange2.m_tail.m_nUserData = static_cast<uint64_t>(-2);
+    m_btnChange1.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(-2));
+    m_btnChange2.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(-2));
     UpdatePortraits();
 #endif
     PopulateItemListBox();
@@ -874,7 +874,7 @@ void CSWGuiInGameInventory::CreateItemEntry(CSWCCreature* pCreature, int& nIndex
         } else {
             pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
                                             &CSWGuiInGameInventory::OnControlSelected));
-            pEntry->m_tail.m_nUserData = 1;
+            pEntry->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(1));
         }
     } else {
         if (pItem->GetBaseItem()->m_nEquipableSlots != 0) {
@@ -962,7 +962,7 @@ void CSWGuiInGameInventory::CreateItemEntry(CSWCCreature* pCreature, int& nIndex
         } else {
             pEntry->AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
                                             &CSWGuiInGameInventory::OnControlSelected));
-            pEntry->m_tail.m_nUserData = 1;
+            pEntry->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(1));
         }
     } else {
         if (pItem->GetBaseItem()->m_nEquipableSlots != 0) {
@@ -1197,7 +1197,7 @@ void CSWGuiInGameInventory::HandleInputEvent(int type, int val)
                 }
             int kScreenOrder[nCount];
             for (int i = 0; i < nCount; ++i)
-                kScreenOrder[i] = static_cast<int>(apButton[i]->m_tail.m_nUserData);
+                kScreenOrder[i] = static_cast<int>(reinterpret_cast<uintptr_t>(apButton[i]->m_tail.m_nUserData));
             int nFilter = g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nInventoryFilter;
             int nPos = 0;
             for (int i = 0; i < nCount; ++i)
@@ -1341,7 +1341,7 @@ void CSWGuiInGameInventory::OnControlEntered(CSWGuiControl* pControl)
         m_labelDescription.m_text.m_params.SetText(sDesc);
 
         if (m_nNPC == -1 || !g_pAppManager->m_pServerExoApp->GetServerInfo()->m_bTutorialModule)
-            m_bSelectedItemUsable = pControl->m_tail.m_nUserData & 1;
+            m_bSelectedItemUsable = reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData) & 1;
         else
             m_bSelectedItemUsable = 0;
 #else
@@ -1354,7 +1354,7 @@ void CSWGuiInGameInventory::OnControlEntered(CSWGuiControl* pControl)
         }
         m_labelDescription.m_text.m_params.SetText(sDesc);
 
-        m_bSelectedItemUsable = pControl->m_tail.m_nUserData & 1;
+        m_bSelectedItemUsable = reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData) & 1;
 #endif
 
         if (pItem->m_bits.m_bNewItem)
@@ -1406,7 +1406,7 @@ void CSWGuiInGameInventory::SetNextFilter()
 void CSWGuiInGameInventory::SetNextFilter(CSWGuiControl* pControl)
 {
     g_pAppManager->m_pClientExoApp->GetInGameGui()->m_nInventoryFilter =
-        static_cast<unsigned char>(pControl->m_tail.m_nUserData);
+        static_cast<unsigned char>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
 
     m_btnAll.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
     m_btnDatapads.m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_TEXT);
@@ -1458,7 +1458,7 @@ void CSWGuiInGameInventory::SetNextFilter(int nFilter)
     case INVENTORY_FILTER_QUEST_TAB:
     case INVENTORY_FILTER_MISC:
 
-        (m_btnMisc.m_tail.m_nUserData == static_cast<unsigned long long>(nFilter) ? m_btnMisc : m_btnQuests)
+        (reinterpret_cast<uintptr_t>(m_btnMisc.m_tail.m_nUserData) == static_cast<unsigned long long>(nFilter) ? m_btnMisc : m_btnQuests)
             .m_text.m_params.SetDefaultColor(CGuiInGame::COLOR_NEW_HIGHLIGHT);
         break;
 #else

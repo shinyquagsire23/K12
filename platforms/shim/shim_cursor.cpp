@@ -38,6 +38,7 @@ const unsigned kNumCursors = 93;
 bool s_bEnabled;
 bool s_bShown = true;
 bool s_bPointerActive = true;   // false from a pad press until the mouse next moves (xbox UIs)
+bool s_bPointerUsed;            // the mouse has moved or clicked since the start (xbox UIs)
 std::string s_dir;
 std::map<std::string, std::string> s_files;   // lower-case file name -> its name on disk
 std::vector<uint8_t> s_exe;
@@ -351,10 +352,14 @@ bool k2shim_pointer_from_pad()
 
 void k2shim_pointer_from_mouse()
 {
+    s_bPointerUsed = true;
     if (s_bPointerActive) return;
     s_bPointerActive = true;
     Apply();
 }
+
+// Whether the software cursor is drawn: the mouse has moved, and no pad press has hidden it since.
+bool k2shim_pointer_shown() { return s_bPointerActive && s_bPointerUsed; }
 
 bool k2shim_pad_activity(const SDL_Event* e)
 {

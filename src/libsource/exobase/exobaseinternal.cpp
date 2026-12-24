@@ -323,10 +323,10 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
     std::replace(sDirPath.begin(), sDirPath.end(), '\\', '/');
     std::string sFullPath;
 
-    int bObb = 0;
-    int bExists = false;
     ObbFile* pObb = NULL;
     int nIndex = 0;
+    bool bExists = false;
+    int bObb = 0;
     if (c == 0) {
         if (g_patchObbMounted) {
             const char* pName = sDirPath.c_str();
@@ -357,6 +357,7 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
     std::vector<ObbEntry*> aMerged;
 #endif
     if (!(bObb)) {
+        bObb = 0;  // sic: already 0 here
         sFullPath = std::string(SDL_AndroidGetExternalStoragePath()) + "/" + sDirPath;
         bExists = access(sFullPath.c_str(), F_OK) == 0;
         pDir = opendir(bExists ? sFullPath.c_str() : sDirPath.c_str());
@@ -390,12 +391,14 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
         nChildren = pChildren->size();
     }
 
+    int nChild = 0;
+    unsigned long long nTime;
     CExoArrayList<unsigned long long> aFileTimes;
     int i;
-    int nChild = 0;
     dirent* pEnt K2_UNSET;
+    ObbEntry* pEntry;
     for (;;) {
-        ObbEntry* pEntry = NULL;
+        pEntry = NULL;
         if (bObb) {
             if (nChild >= static_cast<int>(nChildren))
                 break;
@@ -426,12 +429,14 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
         }
 
         sFileName = sName.c_str();
+        int bDir;
         CExoString sLowerName = sFileName.LowerCase();
         if (a) {
-            if ((bObb ? pEntry->m_bDirectory != 0 : pEnt->d_type == DT_DIR)
-                && strcmp(sFileName.CStr(), ".") != 0
-                && strcmp(sFileName.CStr(), "..") != 0)
-            {
+            if (bObb)
+                bDir = pEntry->m_bDirectory;
+            else
+                bDir = pEnt->d_type == DT_DIR;
+            if (bDir && strcmp(sFileName.CStr(), ".") != 0 && strcmp(sFileName.CStr(), "..") != 0) {
                 if (b != 0) {
                     for (i = 0; i < pOut->m_count; i++) {
                         if (pOut->m_pArray[i].LowerCase() >= sLowerName)
@@ -442,7 +447,14 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
                     pOut->AddUnique(sFileName);
                 }
             }
-        } else if (!(bObb ? pEntry->m_bDirectory : pEnt->d_type == DT_DIR)) {
+        } else {
+            if (bObb) {
+                if (pEntry->m_bDirectory)
+                    continue;
+            } else {
+                if (pEnt->d_type == DT_DIR)
+                    continue;
+            }
             if (b == 1) {
                 int nLower = 0;
                 int nUpper = pOut->m_count - 1;
@@ -469,17 +481,25 @@ int CExoBaseInternal::GetDirectoryList(CExoArrayList<CExoString>* pOut, const CE
                     aFileTimes.Insert(pEntry->m_nTime, i);
                     pOut->Insert(sFileName, i);
                 } else {
-                    int nStat;
-                    if (bExists)
-                        nStat = stat((sFullPath + "/" + sName).c_str(), &st);
-                    else
-                        nStat = stat((sDirPath + "/" + sName).c_str(), &st);
+                    if (bExists) {
+                        int nStat = stat((sFullPath + "/" + sName).c_str(), &st);
 #ifdef K2_FIX_ENGINE_BUGS
-                    if (nStat == 0) {
+                        if (nStat != 0)
 #else
-                    if (nStat != 0) {
+                        if (nStat == 0)
 #endif
-                        unsigned long long nTime = st.st_mtime;
+                            continue;
+                    } else {
+                        int nStat = stat((sDirPath + "/" + sName).c_str(), &st);
+#ifdef K2_FIX_ENGINE_BUGS
+                        if (nStat != 0)
+#else
+                        if (nStat == 0)
+#endif
+                            continue;
+                    }
+                    {
+                        nTime = st.st_mtime;
                         for (i = 0; i < pOut->m_count; i++) {
                             if (nTime > aFileTimes.m_pArray[i])
                                 break;

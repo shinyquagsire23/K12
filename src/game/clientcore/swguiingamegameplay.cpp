@@ -112,14 +112,14 @@ CSWGuiInGameGameplay::CSWGuiInGameGameplay(CSWGuiManager* pGuiManager)
     m_btnDefault.m_tail.bFocusOnHover = 0;
     m_btnDefault.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiInGameGameplay::OnDefault));
 
-    m_cbInvertCam.m_tail.m_nUserData   = STRREF_DESC_MOUSE_LOOK;
-    m_cbLevelUp.m_tail.m_nUserData     = STRREF_DESC_AUTO_LEVEL_UP;
-    m_cbAutoSave.m_tail.m_nUserData    = STRREF_DESC_AUTOSAVE;
-    m_cbReverse.m_tail.m_nUserData     = STRREF_DESC_REVERSE_UP_KEY;
-    m_cbDisableMove.m_tail.m_nUserData = STRREF_DESC_COMBAT_MOVEMENT;
-    m_cbAutoRun.m_tail.m_nUserData     = STRREF_DESC_MOUSE_LOOK;
-    m_btnMouse.m_tail.m_nUserData      = STRREF_DESC_MOUSE_SETTINGS;
-    m_btnKeyMap.m_tail.m_nUserData     = STRREF_DESC_KEY_MAPPINGS;
+    m_cbInvertCam.m_tail.m_nUserData   = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_MOUSE_LOOK));
+    m_cbLevelUp.m_tail.m_nUserData     = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_AUTO_LEVEL_UP));
+    m_cbAutoSave.m_tail.m_nUserData    = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_AUTOSAVE));
+    m_cbReverse.m_tail.m_nUserData     = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_REVERSE_UP_KEY));
+    m_cbDisableMove.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_COMBAT_MOVEMENT));
+    m_cbAutoRun.m_tail.m_nUserData     = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_MOUSE_LOOK));
+    m_btnMouse.m_tail.m_nUserData      = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_MOUSE_SETTINGS));
+    m_btnKeyMap.m_tail.m_nUserData     = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_KEY_MAPPINGS));
 
     SetActiveControl(&m_btnDifficulty, 0);
     SetUpOptions();
@@ -132,8 +132,8 @@ CSWGuiInGameGameplay::CSWGuiInGameGameplay(CSWGuiManager* pGuiManager)
     m_sliderMouseSen.AddEvent(INPUTEVENT_GUI_KEY_LEFT, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiInGameGameplay::OnMoveMouseSenSlider));
     m_sliderMouseSen.AddEvent(INPUTEVENT_GUI_KEY_RIGHT, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiInGameGameplay::OnMoveMouseSenSlider));
 
-    m_sliderMouseSen.m_tail.m_nUserData = STRREF_DESC_MOUSE_SENSITIVITY;
-    m_labelMouseSen.m_tail.m_nUserData = STRREF_DESC_MOUSE_SENSITIVITY;
+    m_sliderMouseSen.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_MOUSE_SENSITIVITY));
+    m_labelMouseSen.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_MOUSE_SENSITIVITY));
 
 #ifdef K2_QOL_FULLSCREEN   // desktop: the window can change size (swguioptions.cpp K1QolApplyDisplay)
     float s_fScale = static_cast<float>(g_SDL_mode.h) / 768.0f;
@@ -165,7 +165,7 @@ CSWGuiInGameGameplay::CSWGuiInGameGameplay(CSWGuiManager* pGuiManager)
     if (!HasTouchScreen()) {
         m_btnDifficulty.SetMoveToControl(0, &m_cbDisableMove);
         m_cbDisableMove.SetMoveToControl(2, &m_btnDifficulty);
-        m_cbReverse.m_tail.m_nUserData = STRREF_DESC_REVERSE_THUMBSTICK;
+        m_cbReverse.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_REVERSE_THUMBSTICK));
         m_cbAutoRun.m_tail.bVisible = 0;
         m_sliderMouseSen.m_tail.bVisible = 0;
         m_labelMouseSen.m_tail.bVisible = 0;
@@ -273,16 +273,16 @@ CSWGuiInGameGameplay::CSWGuiInGameGameplay(CSWGuiManager* pGuiManager)
     AspyrAddButtonIcon(&m_btnBack, 'b');
     AspyrAddButtonIcon(&m_btnDefault, 'y');
 
-    m_cbLevelUp.m_tail.m_nUserData       = STRREF_DESC_AUTO_LEVEL_UP;
-    m_cbAutoSave.m_tail.m_nUserData      = STRREF_DESC_AUTOSAVE;
-    m_cbReverse.m_tail.m_nUserData       = STRREF_DESC_REVERSE_UP_KEY;
+    m_cbLevelUp.m_tail.m_nUserData       = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_AUTO_LEVEL_UP));
+    m_cbAutoSave.m_tail.m_nUserData      = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_AUTOSAVE));
+    m_cbReverse.m_tail.m_nUserData       = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_REVERSE_UP_KEY));
 #if !KOTOR1
-    m_cbReverseIngame.m_tail.m_nUserData = STRREF_DESC_REVERSE_MOUSE;
+    m_cbReverseIngame.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_REVERSE_MOUSE));
 #endif
-    m_cbDisableMove.m_tail.m_nUserData   = STRREF_DESC_COMBAT_MOVEMENT;
-    m_btnMouse.m_tail.m_nUserData        = STRREF_DESC_MOUSE_SETTINGS;
-    m_btnKeyMap.m_tail.m_nUserData       = STRREF_DESC_KEY_MAPPINGS;
-    m_cbAutoRun.m_tail.m_nUserData       = STRREF_DESC_MOUSE_LOOK;
+    m_cbDisableMove.m_tail.m_nUserData   = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_COMBAT_MOVEMENT));
+    m_btnMouse.m_tail.m_nUserData        = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_MOUSE_SETTINGS));
+    m_btnKeyMap.m_tail.m_nUserData       = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_KEY_MAPPINGS));
+    m_cbAutoRun.m_tail.m_nUserData       = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_MOUSE_LOOK));
 
     SetActiveControl(&m_btnDifficulty, 0);
     SetUpOptions();
@@ -295,8 +295,8 @@ CSWGuiInGameGameplay::CSWGuiInGameGameplay(CSWGuiManager* pGuiManager)
     m_sliderMouseSen.AddEvent(INPUTEVENT_GUI_KEY_LEFT, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiInGameGameplay::OnMoveMouseSenSlider));
     m_sliderMouseSen.AddEvent(INPUTEVENT_GUI_KEY_RIGHT, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiInGameGameplay::OnMoveMouseSenSlider));
 
-    m_sliderMouseSen.m_tail.m_nUserData = STRREF_DESC_MOUSE_SENSITIVITY;
-    m_labelMouseSen.m_tail.m_nUserData = STRREF_DESC_MOUSE_SENSITIVITY;
+    m_sliderMouseSen.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_MOUSE_SENSITIVITY));
+    m_labelMouseSen.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(STRREF_DESC_MOUSE_SENSITIVITY));
     m_sliderMouseSen.m_tail.bVisible = 1;
 #ifdef K2_QOL_IMPROVEMENTS
     K2QolNarrowSelectorCaption(m_btnDifficulty, m_btnDiffLeft, m_btnDiffRight);
@@ -614,5 +614,5 @@ void CSWGuiInGameGameplay::SetDifficultyText()
 }
 
 void CSWGuiInGameGameplay::OnEnterSlot(CSWGuiControl* pControl) {
-    SetDescription(pControl->m_tail.m_nUserData);
+    SetDescription(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
 }

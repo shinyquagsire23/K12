@@ -704,17 +704,16 @@ char* dofile(char* pszName) {
     }
     szName[i] = 0;
 
-    int64_t j = 0;
-    while (pszName[j] != 0) {
-        szExt[j] = pszName[j];
-        j++;
+    i = 0;
+    while (*pszName != 0) {
+        szExt[i] = *pszName;
+        i++;
+        pszName++;
     }
-    szExt[j] = 0;
-    char* pszEnd = pszName + j;
-
+    szExt[i] = 0;
     OpenResource* pRes = AurResGet(szName, szExt, 0, 0);
     if (!pRes) {
-        FormatReturnValue(szDofileResult, 256, "ERROR:  file '%s' doesn't exist", pszEnd);
+        FormatReturnValue(szDofileResult, 256, "ERROR:  file '%s' doesn't exist", pszName);
         return szDofileResult;
     }
 
@@ -740,7 +739,7 @@ char* dofile(char* pszName) {
     }
 
     AurResFree(pRes, 0);
-    FormatReturnValue(szDofileResult, 256, "Done executing file '%s'", pszEnd);
+    FormatReturnValue(szDofileResult, 256, "Done executing file '%s'", pszName);
     return szDofileResult;
 }
 

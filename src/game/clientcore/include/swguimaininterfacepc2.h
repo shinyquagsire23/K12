@@ -140,6 +140,8 @@ public:
 #else
     void SetPortrait(const CResRef& cPortrait) { m_aLabels[4].m_border.m_params.SetFillImage(cPortrait); }
 #endif
+    void SetFirstName(const CExoString& sFirstName) { m_sFirstName = sFirstName; }
+    void SetLastName(const CExoString& sLastName) { m_sLastName = sLastName; }
     void SetLevel(int nLevel) {
         m_nLevel = nLevel;
         m_bToolTipDirty = 1;

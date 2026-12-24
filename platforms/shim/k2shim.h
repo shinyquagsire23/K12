@@ -57,6 +57,7 @@ void  k2shim_cursor_refresh();
 union SDL_Event;
 bool  k2shim_pointer_from_pad();
 void  k2shim_pointer_from_mouse();
+bool  k2shim_pointer_shown();
 bool  k2shim_pad_activity(const SDL_Event* e);
 // Where the parked pointer sits, in engine coordinates: off every edge, and not the engine's -1
 // "no position".

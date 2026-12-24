@@ -66,7 +66,7 @@ public:
 
     unsigned int   m_dwResID;
 
-    unsigned char  _pad1c[2];
+    unsigned short m_nReserved;
     unsigned short m_resType;
 #if !KOTOR1
     CExoString     m_sFileName;
@@ -187,7 +187,7 @@ public:
     void* GetRes(const CResRef& resRef, unsigned short resType);
     unsigned int GetResID(const CResRef& resRef, unsigned short resType);
     bool GetTableEntry(unsigned int index, CResRef& outResRef, unsigned short& outResType);
-    bool GetTableIndex(unsigned int& outIndex, const CResRef& resRef, unsigned short resType);
+    int  GetTableIndex(unsigned int& outIndex, const CResRef& resRef, unsigned short resType);
     int  GetEntryCount(int bIncludeStatic);
     CExoStringList* GetKeysOfType(unsigned short resType);
     int  LocateBifFile(const CExoString& path);

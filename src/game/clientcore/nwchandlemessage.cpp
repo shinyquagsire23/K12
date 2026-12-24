@@ -42,6 +42,7 @@ extern "C" void k2_diag_bad_update_record(unsigned char nTag, unsigned int nReco
 #include "nwspell.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 
 void UpdateScreen(float fDeltaTime, int a, int b);
 
@@ -370,40 +371,38 @@ int CSWCMessage::HandleServerToPlayerArea(unsigned char nType)
         int bUnused = ReadBOOL();
         K2_UNUSED(bUnused);
 
-        if (MessageReadOverflow(1))
+        if (!MessageReadOverflow(1))
         {
+            if (pArea->LoadArea(pCamera, pLoadscreen, 1))
+            {
+                CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
+                if (pCreature)
+                {
+                    Vector vPos;
+                    vPos.x = fX;
+                    vPos.y = fY;
+                    vPos.z = fZ;
+                    pCreature->SetPosition(vPos);
+                    pCreature->m_desiredPosition = vPos;
+
+                    float fSin = __builtin_sinf(fFacing);
+                    float fCos = __builtin_cosf(fFacing);
+
+                    Vector vOrientation;
+                    vOrientation.x = fCos;
+                    vOrientation.y = fSin;
+                    vOrientation.z = 0.0f;
+                    pCreature->SetOrientation(vOrientation);
+
+                    pCreature->SetWayPoints(0, 0);
+                }
+                break;
+            }
             ClearReadMessage();
             return 0;
         }
-
-        if (pArea->LoadArea(pCamera, pLoadscreen, 1) == 0)
-        {
-            ClearReadMessage();
-            return 0;
-        }
-
-        CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
-        if (pCreature)
-        {
-            Vector vPos;
-            vPos.x = fX;
-            vPos.y = fY;
-            vPos.z = fZ;
-            pCreature->SetPosition(vPos);
-            pCreature->m_desiredPosition = vPos;
-
-            float fSin = __builtin_sinf(fFacing);
-            float fCos = __builtin_cosf(fFacing);
-
-            Vector vOrientation;
-            vOrientation.x = fCos;
-            vOrientation.y = fSin;
-            vOrientation.z = 0.0f;
-            pCreature->SetOrientation(vOrientation);
-
-            pCreature->SetWayPoints(0, 0);
-        }
-        break;
+        ClearReadMessage();
+        return 0;
     }
     case MSG_AREA_WEATHER:
     {
@@ -452,167 +451,126 @@ int CSWCMessage::HandleServerToPlayerCharacterList(unsigned char nType)
 // sound and the localized and strref variants.
 int CSWCMessage::HandleServerToPlayerChat(unsigned char nType)
 {
-    float fBubbleDuration;
+    Vector vPosition;
     char szPlayerId[16];
     CExoString sText;
     CExoString sBubbleText;
-    CResRef    rSound;
-    CResRef    rDefaultSound;
+    CResRef rSound;
+    CResRef rDefaultSound;
     CExoString sSpeakerName;
     CExoString sSavedName;
-    STR_RES    strRes;
-    CClientExoApp* pApp;
-    unsigned long long speakerId;
-    CGameObject*       pTargetObj;
-    unsigned int nStrRef;
+    STR_RES strRes;
+    CSWCCreature* pSpeakerCreature = NULL;
+    CSWCObject* pSpeakerObj = NULL;
+    CGameObject* pGameObject = NULL;
+    float fBubbleDuration = 0.0f;
+    CClientExoApp* pApp = g_pAppManager->m_pClientExoApp;
+    unsigned long long speakerId = OBJECT_INVALID;
+    unsigned int nChannel K2_UNSET;
+    int bShowBubble = 1;
+    int bHaveName = 0;
+    float fBubbleScale;
     unsigned long long targetId;
+    unsigned long long soundObjectId;
     CGameObject* pSoundObj;
     int nVolume;
-    CGameObject*  pSpeaker;
-    CSWCObject*   pSpeakerObj;
-    CSWCCreature* pSpeakerCreature;
     CSWCPlayer* pPlayer;
     CGuiInGame* pGui;
-    unsigned int nChannel;
-    int          bShowBubble;
     CSWCModule* pModule;
+    CAurCamera* pCamera;
     CSWCCreature* pPC;
-    Vector vHead;
-
-    pApp = g_pAppManager->m_pClientExoApp;
-
-    fBubbleDuration = 0.0f;
-    int bHaveName = 0;
-    float fBubbleScale = 1.0f;
 
     if (MessageReadOverflow(1))
         return 0;
 
-    pTargetObj = 0;
-    pSpeakerObj = 0;
-
-    if (nType == MSG_CHAT_SERVER_TELL)
-    {
-        // ServerTell carries no speaker, so the invalid-object sentinel stands in.
-        speakerId = OBJECT_INVALID;
-    }
+    if (nType != MSG_CHAT_SERVER_TELL && nType != MSG_CHAT_SERVER_TELL_STRREF)
+        speakerId = ReadOBJECTIDClient();
     else if (nType == MSG_CHAT_SERVER_TELL_STRREF)
-    {
         speakerId = ReadOBJECTIDClient();
-    }
-    else
-    {
-        speakerId = ReadOBJECTIDClient();
-    }
 
-    switch (nType)
+    if (nType == MSG_CHAT_MULTI_LANGUAGE_SHOUT || nType == MSG_CHAT_MULTI_LANGUAGE_TALK)
     {
-    case MSG_CHAT_MULTI_LANGUAGE_TALK:
-    case MSG_CHAT_MULTI_LANGUAGE_SHOUT:
         // The localized channel, the only one carrying a sound and a target.
+        fBubbleScale = 0.75f;
+        bHaveName = 1;
         targetId = ReadOBJECTIDClient();
         sText = ReadCExoLocStringClient(rDefaultSound, &fBubbleDuration);
-
         rSound = ReadCResRef(16);
         if (!rSound.IsValid())
             rSound = rDefaultSound;
-
-        pSoundObj = pApp->GetGameObject(ReadOBJECTIDClient());
+        soundObjectId = ReadOBJECTIDClient();
+        pSoundObj = pApp->GetGameObject(soundObjectId);
         // The sound object doubles as pSpeakerObj until the speaker id resolves, so an off-client
         // speaker is still named, voiced and bubbled.
-        if (pSoundObj != 0 && pSoundObj->AsSWCObject() != 0)
+        if (pSoundObj != NULL && pSoundObj->AsSWCObject() != NULL)
         {
-            pSpeakerObj =static_cast<CSWCObject*>(pSoundObj->AsSWCObject());
-            if (pSpeakerObj->m_pVocalization != 0 && pSpeakerObj->m_vocalizationType != 0)
+            pSpeakerObj = static_cast<CSWCObject*>(pSoundObj->AsSWCObject());
+            if (pSpeakerObj->m_pVocalization != NULL && pSpeakerObj->m_vocalizationType != 0)
                 pSpeakerObj->m_pVocalization->Stop();
         }
-
         nVolume = ReadINT(32);
         if (sText == "" && nVolume == 1)
             return 1;
-
-        pTargetObj = pApp->GetGameObject(targetId);
+        pGameObject = pApp->GetGameObject(targetId);
         sBubbleText = sText;
-
         // Talk-table token expansion runs twice, for the bubble copy with the gender bit forced on
         // and for the logged copy with it off.
-        g_pSWTlkTable->ParseStr(sBubbleText, pTargetObj, 0, 1);
-        g_pSWTlkTable->ParseStr(sText, pTargetObj, 0, 0);
-
-        bHaveName = 1;
-        fBubbleScale = 0.75f;
-        break;
-
-    // EFFECTIVE: both images share this arm's `~CExoString` + `sBubbleText = sText` tail with the
-    // strref arm; spelled per arm (the multi arm must skip it) the two tails stay apart.
-    case MSG_CHAT_TALK_STRREF:
-    case MSG_CHAT_SHOUT_STRREF:
-    case MSG_CHAT_WHISPER_STRREF:
-    case MSG_CHAT_SERVER_TELL_STRREF:
+        g_pSWTlkTable->ParseStr(sBubbleText, pGameObject, 0, 1);
+        g_pSWTlkTable->ParseStr(sText, pGameObject, 0, 0);
+    }
+    else
     {
-        // On the strref channels the text is a dialog.tlk row, not wire text.
+        fBubbleScale = 1.0f;
+        if (nType == MSG_CHAT_TALK_STRREF || nType == MSG_CHAT_SHOUT_STRREF ||
+            nType == MSG_CHAT_WHISPER_STRREF || nType == MSG_CHAT_SERVER_TELL_STRREF)
         {
-            STR_RES sr;
-            nStrRef = ReadDWORD(32);
-            if (nStrRef != 0xffffffff)
-            {
-                if (g_pTlkTable->Fetch(nStrRef, sr, CTlkTable::GENDER_MALE))
-                    sText = sr.text;
-            }
+            // On the strref channels the text is a dialog.tlk row, not wire text.
+            STR_RES strMessage;
+            unsigned int nStrRef = ReadDWORD(32);
+            if (nStrRef != 0xffffffff && g_pTlkTable->Fetch(nStrRef, strMessage, CTlkTable::GENDER_MALE))
+                sText = strMessage.text;
             // Discarded comparison; kept only for the read.
             static_cast<void>(sText == "");
         }
+        else
+        {
+            sText = ReadCExoString(32);
+        }
         sBubbleText = sText;
-        break;
-    }
-
-    default:
-        sText = ReadCExoString(32);
-        sBubbleText = sText;
-        break;
     }
 
     sSpeakerName = "";
-
     if (nType == MSG_CHAT_SHOUT || nType == MSG_CHAT_TELL || nType == MSG_CHAT_PARTY)
     {
         // These senders ship the speaker's position and both name halves.
+        bHaveName = 1;
         ReadFLOAT(1.0f, 32);
         ReadFLOAT(1.0f, 32);
         ReadFLOAT(1.0f, 32);
         sSpeakerName = ReadCExoLocStringClient();
         sSpeakerName = sSpeakerName + " " + ReadCExoLocStringClient();
-        bHaveName = 1;
     }
-
-    if (MessageReadOverflow(1))
+    if (MessageReadOverflow(1) || MessageReadUnderflow(1))
         return 0;
-    if (MessageReadUnderflow(1))
-        return 0;
-
-    pSpeaker = 0;
-    pSpeakerCreature = 0;
 
     if (nType != MSG_CHAT_SERVER_TELL && nType != MSG_CHAT_SERVER_TELL_STRREF)
     {
-        pSpeaker = pApp->GetGameObject(speakerId);
-        if (!bHaveName && pSpeaker == 0)
+        pGameObject = pApp->GetGameObject(speakerId);
+        if (pGameObject == NULL && !bHaveName)
             return 0;
     }
-
-    if (pSpeaker != 0)
+    if (pGameObject != NULL)
     {
-        pSpeakerCreature = static_cast<CSWCCreature*>(pSpeaker->AsSWCCreature());
-        pSpeakerObj      = static_cast<CSWCObject*>(pSpeaker->AsSWCObject());
-        if (!bHaveName && pSpeakerCreature == 0 && pSpeakerObj == 0)
+        pSpeakerCreature = static_cast<CSWCCreature*>(pGameObject->AsSWCCreature());
+        pSpeakerObj = static_cast<CSWCObject*>(pGameObject->AsSWCObject());
+        if (pSpeakerCreature == NULL && pSpeakerObj == NULL && !bHaveName)
             return 0;
     }
 
     pPlayer = g_pAppManager->m_pClientExoApp->GetPlayerByGameObjectID(speakerId);
-
     if (sSpeakerName == "" && nType != MSG_CHAT_SERVER_TELL && nType != MSG_CHAT_SERVER_TELL_STRREF)
     {
-        if (pSpeakerCreature != 0)
+        if (pSpeakerCreature != NULL)
         {
 #if KOTOR1  // K1 uses first and last name
             sSpeakerName = pSpeakerCreature->m_pStats->GetFullName();
@@ -623,59 +581,30 @@ int CSWCMessage::HandleServerToPlayerChat(unsigned char nType)
         else
         {
             int bNamed = 0;
-            if (pSpeakerObj != 0)
+            if (pSpeakerObj != NULL)
                 bNamed = g_pAppManager->m_pClientExoApp->GetObjectName(pSpeakerObj->m_objectId, sSpeakerName);
             if (!bNamed)
             {
                 // Generic "someone" fallback for a speaker no name source can identify.
-                STR_RES sr;
-                g_pTlkTable->Fetch(STRREF_UNKNOWN_SPEAKER, sr, CTlkTable::GENDER_MALE);
-                sSpeakerName = sr.text;
+                STR_RES strUnknownSpeaker;
+                g_pTlkTable->Fetch(STRREF_UNKNOWN_SPEAKER, strUnknownSpeaker, CTlkTable::GENDER_MALE);
+                sSpeakerName = strUnknownSpeaker.text;
             }
         }
     }
 
     pGui = g_pAppManager->m_pClientExoApp->GetInGameGui();
-    if (pGui == 0)
+    if (pGui == NULL)
         return 0;
-    if (pGui->m_bInitialized == 0)
+    if (!pGui->m_bInitialized)
         return 0;
 
     sSavedName = sSpeakerName;
     // Deliberate self-assignment.
     sSpeakerName.operator=(sSpeakerName);
 
-    nChannel    = 0;
-    bShowBubble = 1;
-
     switch (nType)
     {
-    case MSG_CHAT_SHOUT:
-    case MSG_CHAT_SHOUT_STRREF:
-        g_pTlkTable->Fetch(0, strRes, CTlkTable::GENDER_MALE);
-        sSpeakerName = sSpeakerName + ": " + strRes.text.CStr();
-        nChannel = kMessageTypeShout;
-        break;
-
-    case MSG_CHAT_WHISPER:
-    case MSG_CHAT_WHISPER_STRREF:
-        g_pTlkTable->Fetch(0, strRes, CTlkTable::GENDER_MALE);
-        sSpeakerName = sSpeakerName + ": " + strRes.text.CStr();
-        nChannel = kMessageTypeWhisper;
-        break;
-
-    case MSG_CHAT_TELL:
-        g_pTlkTable->Fetch(0, strRes, CTlkTable::GENDER_MALE);
-        sSpeakerName = sSpeakerName + ": " + strRes.text.CStr();
-        nChannel = kMessageTypeTell;
-        break;
-
-    case MSG_CHAT_PARTY:
-        g_pTlkTable->Fetch(0, strRes, CTlkTable::GENDER_MALE);
-        sSpeakerName = sSpeakerName + ": " + strRes.text.CStr();
-        nChannel = kMessageTypeParty;
-        break;
-
     // The shout half of the multi-language pair renders, but suppresses the bubble.
     case MSG_CHAT_MULTI_LANGUAGE_SHOUT:
         bShowBubble = 0;
@@ -686,147 +615,148 @@ int CSWCMessage::HandleServerToPlayerChat(unsigned char nType)
         sSpeakerName = sSpeakerName + ": ";
         nChannel = kMessageTypeTalk;
         break;
-
-    case MSG_CHAT_AI_ACTION_PLAY_SOUND: // no prefix, no channel; handled entirely below
+    case MSG_CHAT_SHOUT:
+    case MSG_CHAT_SHOUT_STRREF:
+        g_pTlkTable->Fetch(0, strRes, CTlkTable::GENDER_MALE);
+        sSpeakerName = sSpeakerName + ": " + strRes.text.CStr();
+        nChannel = kMessageTypeShout;
         break;
-
-    case MSG_CHAT_SERVER_TELL: // ServerTell and its strref form render nothing and return success.
+    case MSG_CHAT_WHISPER:
+    case MSG_CHAT_WHISPER_STRREF:
+        g_pTlkTable->Fetch(0, strRes, CTlkTable::GENDER_MALE);
+        sSpeakerName = sSpeakerName + ": " + strRes.text.CStr();
+        nChannel = kMessageTypeWhisper;
+        break;
+    case MSG_CHAT_TELL:
+        g_pTlkTable->Fetch(0, strRes, CTlkTable::GENDER_MALE);
+        sSpeakerName = sSpeakerName + ": " + strRes.text.CStr();
+        nChannel = kMessageTypeTell;
+        break;
+    case MSG_CHAT_SERVER_TELL:  // ServerTell and its strref form render nothing and return success.
     case MSG_CHAT_SERVER_TELL_STRREF:
         return 1;
-
-    default: // 13, 14 and anything outside 1..15
+    case MSG_CHAT_PARTY:
+        g_pTlkTable->Fetch(0, strRes, CTlkTable::GENDER_MALE);
+        sSpeakerName = sSpeakerName + ": " + strRes.text.CStr();
+        nChannel = kMessageTypeParty;
+        break;
+    case MSG_CHAT_AI_ACTION_PLAY_SOUND:  // no prefix, no channel; handled entirely below
+        break;
+    default:  // 13, 14 and anything outside 1..15
         return 0;
     }
 
     // Speaker's head position for the camera hint and the vocalization.
-    if (pSpeakerObj != 0)
+    if (pSpeakerObj != NULL)
     {
-        vHead.x = pSpeakerObj->m_position.x;
-        vHead.y = pSpeakerObj->m_position.y;
-        vHead.z = pSpeakerObj->m_position.z + 2.0f;
+        vPosition = pSpeakerObj->m_position;
+        vPosition.z += 2.0f;
     }
-    else
-    {
-        vHead.x = 0.0f;
-        vHead.y = 0.0f;
-        vHead.z = 0.0f;
-    }
-
     pModule = g_pAppManager->m_pClientExoApp->GetModule();
-    if (pModule == 0)
+    if (pModule == NULL)
         return 0;
-    if (pModule->m_pCamera == 0)
+    pCamera = pModule->m_pCamera;
+    if (pCamera == NULL)
         return 0;
-    {
-        Vector vScreen = pModule->m_pCamera->MapToScreen(vHead, false);
-        static_cast<void>(vScreen);
-    }
+    vPosition = pCamera->MapToScreen(vPosition, false);
 
-    if (rSound.IsValid() && pSpeakerObj != 0)
+    if (rSound.IsValid())
     {
-        pSpeakerObj->NewVocalization(rSound, 1);
-        if (pSpeakerObj->m_pVocalization != 0)
+        if (pSpeakerObj != NULL)
         {
-            pSpeakerObj->m_pVocalization->Set3D(0);
-            pSpeakerObj->m_pVocalization->SetPosition(pSpeakerObj->m_position, 0.0f);
-            if (pSpeakerCreature != 0 && g_pAppManager->m_pClientExoApp->GetPlayerCreature() == pSpeakerCreature)
-                pSpeakerObj->m_pVocalization->SetPriorityGroup(PRIORITY_GROUP_PLAYER_CHAT);
-            else
-                pSpeakerObj->m_pVocalization->SetPriorityGroup(PRIORITY_GROUP_NON_PLAYER_CHAT);
-            pSpeakerObj->m_pVocalization->Play();
-            pSpeakerObj->LipSync(rSound);
+            pSpeakerObj->NewVocalization(rSound, 1);
+            if (pSpeakerObj->m_pVocalization != NULL)
+            {
+                pSpeakerObj->m_pVocalization->Set3D(0);
+                pSpeakerObj->m_pVocalization->SetPosition(pSpeakerObj->m_position, 0.0f);
+                if (pSpeakerCreature != NULL &&
+                    g_pAppManager->m_pClientExoApp->GetPlayerCreature() == pSpeakerCreature)
+                    pSpeakerObj->m_pVocalization->SetPriorityGroup(PRIORITY_GROUP_PLAYER_CHAT);
+                else
+                    pSpeakerObj->m_pVocalization->SetPriorityGroup(PRIORITY_GROUP_NON_PLAYER_CHAT);
+                pSpeakerObj->m_pVocalization->Play();
+                pSpeakerObj->LipSync(rSound);
+            }
         }
     }
-
-    if (pSpeakerObj != 0)
+    if (pSpeakerObj != NULL)
         pGui->m_oidDialogSoundSpeaker = pSpeakerObj->m_objectId;
 
     if (nType == MSG_CHAT_AI_ACTION_PLAY_SOUND)
     {
         // On the AI sound channel the wire text is a sound resref.
-        if (pSpeakerObj != 0)
+        if (pSpeakerObj != NULL)
             g_pExoSound->Play3DOneShotSound(CResRef(sText), pSpeakerObj->m_position, 0.0f,
                                             PRIORITY_GROUP_SCRIPTED_PLAY_SOUND, 0, 0, 0.0f, 0.0f);
         else
             g_pExoSound->PlayOneShotSound(CResRef(sText), PRIORITY_GROUP_SCRIPTED_PLAY_SOUND, 0, 0, 0.0f, 0.0f);
-        return 1;
-    }
-
-    if (g_bLogConversations)
-    {
-        if (pPlayer != 0)
-        {
-            if (pSpeakerCreature != 0)
-            {
-                pGui->AppendToMsgBuffer(sSpeakerName + sText, nChannel, 0);
-            }
-            else if (pSpeakerObj != 0)
-            {
-                if (pSpeakerObj->GetPortrait(1).GetResRef()[0] != 0)
-                    pGui->AppendToMsgBuffer(sSpeakerName + sText, nChannel, 0);
-                else
-                    pGui->AppendToMsgBuffer(sSpeakerName + sText, nChannel, 0);
-            }
-            else
-            {
-                pGui->AppendToMsgBuffer(sSpeakerName + sText, nChannel, 0);
-            }
-        }
-        else
-        {
-            if (pSpeakerCreature != 0)
-            {
-                pGui->AppendToMsgBuffer(sSpeakerName + sText, nChannel, 0);
-            }
-            else if (pSpeakerObj != 0)
-            {
-                if (pSpeakerObj->GetPortrait(1).GetResRef()[0] != 0)
-                    pGui->AppendToMsgBuffer(sSpeakerName + sText, nChannel, 0);
-                else
-                    pGui->AppendToMsgBuffer(sSpeakerName + sText, nChannel, 0);
-            }
-            else
-            {
-                pGui->AppendToMsgBuffer(sSpeakerName + sText, nChannel, 0);
-            }
-        }
-    }
-
-    if (!bShowBubble)
-        return 1;
-
-    pPC = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
-    if (pPlayer != 0 && pPC != 0)
-    {
-        CSWCPlayer* pLocal = g_pAppManager->m_pClientExoApp->GetPlayerByGameObjectID(pPC->m_objectId);
-        sSpeakerName = "";
-        if (pLocal == 0 || pPlayer->m_nPlayerId != pLocal->m_nPlayerId)
-        {
-            // The formatted player id is vestigial and never read.
-            sprintf(szPlayerId, "%u", pPlayer->m_nPlayerId);
-            sSpeakerName = "[";
-            sSpeakerName = sSpeakerName + sSavedName;
-            sSpeakerName = sSpeakerName + "]: ";
-        }
-    }
-
-    if (pSpeakerObj == 0)
-        return 1;
-
-    // Only triggers, placeables and doors get a bracketed speaker prefix on the bubble.
-    if (pSpeakerObj->m_objectType == GAME_OBJECT_TYPE_TRIGGER
-        || pSpeakerObj->m_objectType == GAME_OBJECT_TYPE_PLACEABLE
-        || pSpeakerObj->m_objectType == GAME_OBJECT_TYPE_DOOR)
-    {
-        sSpeakerName = CExoString("[") + sSavedName + "]: ";
     }
     else
     {
-        sSpeakerName = "";
-    }
+        if (g_bLogConversations)
+        {
+            if (pPlayer != NULL)
+            {
+                if (pSpeakerCreature != NULL)
+                    pGui->AppendToMsgBuffer(sSpeakerName + sText, nChannel, 0);
+                else if (pSpeakerObj != NULL)
+                {
+                    if (pSpeakerObj->GetPortrait(1).GetResRef()[0] == 0)
+                        pGui->AppendToMsgBuffer(sSpeakerName + sText, nChannel, 0);
+                    else
+                        pGui->AppendToMsgBuffer(sSpeakerName + sText, nChannel, 0);
+                }
+                else
+                    pGui->AppendToMsgBuffer(sSpeakerName + sText, nChannel, 0);
+            }
+            else if (pSpeakerCreature != NULL)
+                pGui->AppendToMsgBuffer(sSpeakerName + sText, nChannel, 0);
+            else if (pSpeakerObj != NULL)
+            {
+                if (pSpeakerObj->GetPortrait(1).GetResRef()[0] == 0)
+                    pGui->AppendToMsgBuffer(sSpeakerName + sText, nChannel, 0);
+                else
+                    pGui->AppendToMsgBuffer(sSpeakerName + sText, nChannel, 0);
+            }
+            else
+                pGui->AppendToMsgBuffer(sSpeakerName + sText, nChannel, 0);
+        }
 
-    pSpeakerObj->SetPopUpBubbleText(sSpeakerName + sBubbleText, 1, fBubbleScale, fBubbleDuration);
-    pSpeakerObj->m_bSpokeChat = 1;
+        if (bShowBubble)
+        {
+            pPC = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
+            if (pPC != NULL && pPlayer != NULL)
+            {
+                CSWCPlayer* pLocal = g_pAppManager->m_pClientExoApp->GetPlayerByGameObjectID(pPC->m_objectId);
+                sSpeakerName = "";
+                if (pLocal == NULL || pPlayer->m_nPlayerId != pLocal->m_nPlayerId)
+                {
+                    // The formatted player id is vestigial and never read.
+                    sprintf(szPlayerId, "%u", pPlayer->m_nPlayerId);
+                    sSpeakerName = "[";
+                    sSpeakerName = sSpeakerName + sSavedName;
+                    sSpeakerName = sSpeakerName + "]: ";
+                }
+            }
+            if (pSpeakerObj != NULL)
+            {
+                // Only triggers, placeables and doors get a bracketed speaker prefix on the bubble.
+                switch (pSpeakerObj->m_objectType)
+                {
+                case GAME_OBJECT_TYPE_TRIGGER:
+                case GAME_OBJECT_TYPE_PLACEABLE:
+                case GAME_OBJECT_TYPE_DOOR:
+                    sSpeakerName = CExoString("[") + sSavedName + "]: ";
+                    break;
+                default:
+                    sSpeakerName = "";
+                    break;
+                }
+                pSpeakerObj->SetPopUpBubbleText(sSpeakerName + sBubbleText, 1, fBubbleScale, fBubbleDuration);
+                pSpeakerObj->m_bSpokeChat = 1;
+            }
+        }
+    }
     return 1;
 }
 
@@ -2130,6 +2060,12 @@ int CSWCMessage::HandleServerToPlayerTriggerUpdate_Update(unsigned long long obj
 // trap takes its model from the traps.2da Model column, falling back to "v_mnfrag"; anything else
 // loads the empty resref.
 
+static inline void SetTriggerVertices(CSWCTrigger* pTrigger, Vector* pVertices, int nVertices)
+{
+    pTrigger->m_pVertices = pVertices;
+    pTrigger->m_nVertices = nVertices;
+}
+
 int CSWCMessage::HandleServerToPlayerTriggerUpdate_Add()
 {
     unsigned long long objId;
@@ -2224,8 +2160,7 @@ int CSWCMessage::HandleServerToPlayerTriggerUpdate_Add()
 
     if (pTrigger->m_nVertices < nVertices)
     {
-        pTrigger->m_pVertices = new Vector[nVertices]();
-        pTrigger->m_nVertices = nVertices;
+        SetTriggerVertices(pTrigger, new Vector[nVertices](), nVertices);
     }
 
     for (i = 0; i < nVertices; i++)
@@ -5101,15 +5036,6 @@ int CSWCMessage::HandleServerToPlayerPlayerList(unsigned char nType)
     return MessageReadUnderflow(1) == 0;
 }
 
-// Per-damage-type label strrefs, indexed by the wire slot that carries the amount; slots 0..2 share
-// one strref because the physical trio is summed into a single term.
-static const uint64_t s_anDamageTypeLabels[14] = {
-    STRREF_DAMAGE_AMOUNT_PHYSICAL, STRREF_DAMAGE_AMOUNT_PHYSICAL, STRREF_DAMAGE_AMOUNT_PHYSICAL, STRREF_DAMAGE_AMOUNT_UNIVERSAL,
-    STRREF_DAMAGE_AMOUNT_ACID, STRREF_DAMAGE_AMOUNT_COLD, STRREF_DAMAGE_AMOUNT_LIGHT_SIDE, STRREF_DAMAGE_AMOUNT_ELECTRICAL,
-    STRREF_DAMAGE_AMOUNT_FIRE, STRREF_DAMAGE_AMOUNT_DARK_SIDE, STRREF_DAMAGE_AMOUNT_SONIC, STRREF_DAMAGE_AMOUNT_ION,
-    STRREF_DAMAGE_AMOUNT_ENERGY, STRREF_DAMAGE_AMOUNT_POISON
-};
-
 // K1 has no combat buffer, so every combat line goes to the message buffer and its "unknown
 // object" name fallback is GUI strref 0. Its records also differ in their trailing fields: type 8
 // has three ints, 20 has 21, 23 has 28, 26 is type 25's object plus 9 ints, and 11 has no trailing
@@ -5124,8 +5050,6 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
     CExoString sOut;
     STR_RES strRes;
     CExoString sName;
-
-    int bRet = 0;
 
     switch (nType)
     {
@@ -5161,8 +5085,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToMsgBuffer(
             sOut, kMessageTypeFeedback, 0);
 
-        bRet = 1;
-        break;
+        return 1;
     }
 
     case CC_MESSAGE_DAMAGE:
@@ -5181,6 +5104,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
 
         unsigned long long objId;
         int nFirst;
+        int nTotal = 0;
 
         objId = ReadOBJECTIDClient();
 
@@ -5199,7 +5123,12 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
 
                 if (MessageReadOverflow(1))
                     return 0;
+
+                nTotal += nValues[i];
             }
+
+            if (i == 14)
+                nTotal = nValues[i];
         }
 
         if (MessageReadOverflow(1))
@@ -5221,7 +5150,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
 
         nFirst = 0;
 
-        g_pTlkTable->SetCustomToken(1, CExoString(nValues[14]));
+        g_pTlkTable->SetCustomToken(1, CExoString(nTotal));
 
         sOut = g_pSWTlkTable->Fetch(STRREF_FMT_DAMAGED, 0, 0, 0) + CExoString(" (");
 
@@ -5254,67 +5183,67 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
             switch (i)
             {
             case 3:
-                if (nValues[3] < 0)
+                if (nValues[i] < 0)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[3]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_UNIVERSAL, 0, 0, 0);
                 break;
-            case 8:
-                if (nValues[8] < 0)
-                    continue;
-                g_pTlkTable->SetCustomToken(0, CExoString(nValues[8]));
-                sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_FIRE, 0, 0, 0);
-                break;
             case 4:
-                if (nValues[4] < 0)
+                if (nValues[i] < 0)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[4]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_ACID, 0, 0, 0);
                 break;
             case 5:
-                if (nValues[5] < 0)
+                if (nValues[i] < 0)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[5]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_COLD, 0, 0, 0);
                 break;
             case 6:
-                if (nValues[6] < 0)
+                if (nValues[i] < 0)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[6]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_LIGHT_SIDE, 0, 0, 0);
                 break;
             case 7:
-                if (nValues[7] < 0)
+                if (nValues[i] < 0)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[7]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_ELECTRICAL, 0, 0, 0);
                 break;
+            case 8:
+                if (nValues[i] < 0)
+                    continue;
+                g_pTlkTable->SetCustomToken(0, CExoString(nValues[8]));
+                sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_FIRE, 0, 0, 0);
+                break;
             case 9:
-                if (nValues[9] < 0)
+                if (nValues[i] < 0)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[9]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_DARK_SIDE, 0, 0, 0);
                 break;
             case 10:
-                if (nValues[10] < 0)
+                if (nValues[i] < 0)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[10]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_SONIC, 0, 0, 0);
                 break;
             case 11:
-                if (nValues[11] < 0)
+                if (nValues[i] < 0)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[11]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_ION, 0, 0, 0);
                 break;
             case 12:
-                if (nValues[12] < 0)
+                if (nValues[i] < 0)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[12]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_ENERGY, 0, 0, 0);
                 break;
             case 13:
-                if (nValues[13] < 0)
+                if (nValues[i] < 0)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[13]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_POISON, 0, 0, 0);
@@ -5336,8 +5265,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
             sOut, kMessageTypeFeedback, 0);
 
-        bRet = 1;
-        break;
+        return 1;
     }
 
     case CC_MESSAGE_DAMAGE_FROM_ATTACKER:
@@ -5355,6 +5283,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         int bMore;
         unsigned long long objId1;
         int nFirst;
+        int nTotal = 0;
 
         CExoString sName0;      // token 0 -- GetObjectName(first reader)
         CExoString sFallback;   // the STRREF_OTHER name, used only on a failed lookup
@@ -5375,6 +5304,9 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
 
             if (bPresent)
                 nValues[i] = ReadWORD(14);
+
+            if (i == 14)
+                nTotal = nValues[i];
         }
 
         if (MessageReadOverflow(1))
@@ -5425,7 +5357,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
 
         nFirst = 0;
 
-        g_pTlkTable->SetCustomToken(2, CExoString(nValues[14]));
+        g_pTlkTable->SetCustomToken(2, CExoString(nTotal));
 
         sOut = g_pSWTlkTable->Fetch(STRREF_FMT_DAMAGES_FOR, 0, 0, 0) + CExoString(" (");
 
@@ -5457,71 +5389,71 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         {
             switch (i)
             {
-            case 13:
-                if (nValues[13] < 0)
-                    continue;
-                g_pTlkTable->SetCustomToken(0, CExoString(nValues[13]));
-                sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_POISON, 0, 0, 0);
-                break;
             case 3:
-                if (nValues[3] < 0)
+                if (nValues[i] < 0)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[3]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_UNIVERSAL, 0, 0, 0);
                 break;
             case 4:
-                if (nValues[4] < 0)
+                if (nValues[i] < 0)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[4]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_ACID, 0, 0, 0);
                 break;
             case 5:
-                if (nValues[5] < 0)
+                if (nValues[i] < 0)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[5]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_COLD, 0, 0, 0);
                 break;
             case 6:
-                if (nValues[6] < 0)
+                if (nValues[i] < 0)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[6]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_LIGHT_SIDE, 0, 0, 0);
                 break;
             case 7:
-                if (nValues[7] < 0)
+                if (nValues[i] < 0)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[7]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_ELECTRICAL, 0, 0, 0);
                 break;
             case 8:
-                if (nValues[8] < 0)
+                if (nValues[i] < 0)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[8]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_FIRE, 0, 0, 0);
                 break;
             case 9:
-                if (nValues[9] < 0)
+                if (nValues[i] < 0)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[9]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_DARK_SIDE, 0, 0, 0);
                 break;
             case 10:
-                if (nValues[10] < 0)
+                if (nValues[i] < 0)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[10]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_SONIC, 0, 0, 0);
                 break;
             case 11:
-                if (nValues[11] < 0)
+                if (nValues[i] < 0)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[11]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_ION, 0, 0, 0);
                 break;
             case 12:
-                if (nValues[12] < 0)
+                if (nValues[i] < 0)
                     continue;
                 g_pTlkTable->SetCustomToken(0, CExoString(nValues[12]));
                 sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_ENERGY, 0, 0, 0);
+                break;
+            case 13:
+                if (nValues[i] < 0)
+                    continue;
+                g_pTlkTable->SetCustomToken(0, CExoString(nValues[13]));
+                sLabel = g_pSWTlkTable->Fetch(STRREF_DAMAGE_AMOUNT_POISON, 0, 0, 0);
                 break;
             default:
                 continue;
@@ -5556,8 +5488,222 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
                 sExtra, kMessageTypeFeedback, 0);
         }
 
-        bRet = 1;
-        break;
+        return 1;
+    }
+
+    case 5:
+    {
+        // The CExoString-less sibling of case 6, with the same wire head (two objects, a signed
+        // attack bonus, a d20 roll, a result code), then a kind byte and five bools. No sender
+        // writes it either, and it renders nothing; sOut is assembled from the same prefix
+        // fragments and dropped. Tokens 0..7 carry the two names, the per-result string, the bonus
+        // and its sign, the magnitude, the raw sum and the value breakdown.
+        STR_RES strTmp;
+        CExoString sSign;       // token 4 -- the literal at the front of the value
+        CExoString sName0;      // token 0 -- GetObjectName(reader 1)
+        CExoString sResult;     // token 2 -- the per-result string, chosen below
+        CExoString sFallback;   // the STRREF_OTHER name, used only on a failed lookup
+        CExoString sConceal;    // token 7 -- the breakdown, built only when the fifth BOOL is 1
+
+        unsigned long long objId1;
+        unsigned int nExtra K2_UNSET;
+        unsigned long long objId2;
+        int nHp;
+        unsigned char nA;
+        unsigned char nResultCode;
+        unsigned char nKind;
+        int bFirst;
+        int bSecond;
+        int bThird;
+        int bFourth;
+        int bFifth;
+        unsigned char nConceal;
+        int nSum;
+        int bTrailing;
+
+        objId1 = ReadOBJECTIDClient();   // -> token 0
+        objId2 = ReadOBJECTIDClient();   // -> sName / token 1
+
+        if (MessageReadOverflow(1))
+            return 0;
+
+        nHp = ReadCHAR(8);
+        nA = ReadBYTE(5);
+        nResultCode = ReadBYTE(4);
+        nKind = ReadBYTE(3);
+        bFirst = ReadBOOL();
+        bSecond = ReadBOOL();
+        bThird = ReadBOOL();
+        bFourth = ReadBOOL();
+        bFifth = ReadBOOL();
+
+        if (MessageReadOverflow(1))
+            return 0;
+
+        if (bFifth == 1)
+            nExtra = ReadBYTE(5);
+
+        nConceal = (nResultCode == kAttackResultAttackerMissChance
+                                  || nResultCode == kAttackResultTargetConcealed) ? ReadBYTE(7) : 0;
+
+        if (MessageReadOverflow(1))
+            return 0;
+
+        nSum = nHp + nA;
+
+        if (nHp >= 0)
+        {
+            sSign = "+";
+        }
+        else
+        {
+            sSign = "-";
+            nHp = -nHp;
+        }
+
+        if (bFifth == 1)
+        {
+            // The total is re-derived from the sign string rather than from nHp.
+            unsigned int nTotal;
+            if (sSign == "-")
+                nTotal = nExtra - nHp;
+            else
+                nTotal = nExtra + nHp;
+
+            g_pTlkTable->SetCustomToken(0, CExoString(nExtra));
+            sConceal = g_pSWTlkTable->Fetch(STRREF_FMT_THREAT_ROLL, 0, 0, 0);
+            sConceal.Format(const_cast<char*>("%s %s %d = %d"), sConceal.CStr(), sSign.CStr(), nHp, nTotal);
+        }
+
+        // Result codes 1/2/3/4/8 get their own string; 16 and 17 also publish the concealment value as
+        // token 0 and reset the speaker before fetching theirs.
+        switch (nResultCode)
+        {
+        case ATTACK_RESULT_HIT_SUCCESSFUL:
+            sResult = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_HIT);
+            break;
+        case ATTACK_RESULT_CRITICAL_HIT:
+            sResult = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_CRITICAL_HIT);
+            break;
+        case ATTACK_RESULT_AUTOMATIC_HIT:
+            sResult = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_AUTOMATIC_HIT_LOWER);
+            break;
+        case ATTACK_RESULT_MISS:
+            sResult = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_MISS);
+            break;
+        case ATTACK_RESULT_PARRIED:
+            sResult = g_pAppManager->m_pClientExoApp->GetGUIString(0);
+            break;
+        case kAttackResultTargetConcealed:
+            g_pTlkTable->SetCustomToken(0, CExoString(nConceal));
+            sResult = g_pSWTlkTable->Fetch(STRREF_FMT_TARGET_CONCEALED, 0, 0, 0);
+            break;
+        case kAttackResultAttackerMissChance:
+            g_pTlkTable->SetCustomToken(0, CExoString(nConceal));
+            sResult = g_pSWTlkTable->Fetch(STRREF_FMT_ATTACKER_MISS_CHANCE, 0, 0, 0);
+            break;
+        }
+
+        // Both arms of the name chain publish token 1 themselves, because the failing arm has to
+        // overwrite sName with the unknown-name fallback first.
+        if (g_pAppManager->m_pClientExoApp->GetObjectName(objId2, sName))
+        {
+            if (g_pAppManager->m_pClientExoApp->GetObjectName(objId1, sName0))
+            {
+                g_pTlkTable->SetCustomToken(0, sName0);
+            }
+            else
+            {
+#if KOTOR1
+                sFallback = g_pAppManager->m_pClientExoApp->GetGUIString(0);
+#else
+                sFallback = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OTHER);
+#endif
+                g_pTlkTable->SetCustomToken(0, sFallback);
+            }
+
+            g_pTlkTable->SetCustomToken(1, sName);
+        }
+        else
+        {
+#if KOTOR1
+            sName = g_pAppManager->m_pClientExoApp->GetGUIString(0);
+#else
+            sName = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OTHER);
+#endif
+
+            if (g_pAppManager->m_pClientExoApp->GetObjectName(objId1, sName0))
+            {
+                g_pTlkTable->SetCustomToken(0, sName0);
+            }
+            else
+            {
+#if KOTOR1
+                sFallback = g_pAppManager->m_pClientExoApp->GetGUIString(0);
+#else
+                sFallback = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OTHER);
+#endif
+                g_pTlkTable->SetCustomToken(0, sFallback);
+            }
+
+            g_pTlkTable->SetCustomToken(1, sName);
+        }
+
+        g_pTlkTable->SetCustomToken(2, sResult);
+        g_pTlkTable->SetCustomToken(3, CExoString(nA));
+        g_pTlkTable->SetCustomToken(4, sSign);
+        g_pTlkTable->SetCustomToken(5, CExoString(nHp));
+        g_pTlkTable->SetCustomToken(6, CExoString(nSum));
+
+        if (bFifth == 1)
+            g_pTlkTable->SetCustomToken(7, sConceal);
+        else
+            g_pTlkTable->SetCustomToken(7, CExoString(""));
+
+        sOut = g_pSWTlkTable->Fetch(STRREF_FMT_ATTACKS, 0, 0, 0);
+
+        if (bFourth == 1)
+            sOut = g_pAppManager->m_pClientExoApp->GetGUIString(0) + CExoString(" : ") + sOut;
+
+        if (bSecond == 1)
+            sOut = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_SNEAK_ATTACK) + CExoString(" : ") + sOut;
+
+        if (nKind != 0)
+        {
+            CExoString sBuf;
+            switch (nKind)
+            {
+            case 2: sBuf = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_POWER_ATTACK); break;
+            case 3: sBuf = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_IMPROVED_POWER_ATTACK); break;
+            case 5: sBuf = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_FLURRY); break;
+            case 6: sBuf = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_RAPID_SHOT); break;
+            }
+
+            sOut = sBuf + CExoString(" : ") + sOut;
+        }
+
+        if (bThird == 1)
+            sOut = g_pAppManager->m_pClientExoApp->GetGUIString(0) + CExoString(" : ") + sOut;
+
+        if (bFirst == 1)
+            sOut = g_pAppManager->m_pClientExoApp->GetGUIString(0) + CExoString(" : ") + sOut;
+
+        bTrailing = ReadBOOL();
+
+        if (MessageReadOverflow(1))
+            return 0;
+
+        if (bTrailing != 0)
+        {
+            // Read into a local nothing consumes.
+            CExoString sUnused;
+            sUnused = ReadCExoString(32);
+
+            if (MessageReadOverflow(1))
+                return 0;
+        }
+
+        return 1;
     }
 
     case 6:
@@ -5572,8 +5718,16 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         // prefix fragments, but never calls a buffer, so the string is dropped. Token 8 holds a
         // roll breakdown built only when the third bool is set.
         CExoString sSign;       // token 5 -- the literal at the front of the bonus
+        CExoString sName0;      // token 0 -- GetObjectName(reader 0)
+        CExoString sFeatName;   // token 1 -- the feat's name strref
+        CExoString sResult;     // token 3 -- the per-result string, chosen below
+        CExoString sFallback;   // the STRREF_OTHER name, used only on a failed lookup
+        CExoString sConceal;    // token 8 -- the roll breakdown, built only when the third BOOL is 1
+
+        unsigned long long objId1;
+        unsigned int nExtra K2_UNSET;
         unsigned long long objId2;
-        char nAttackBonus;
+        int nAttackBonus;
         unsigned char nRoll;
         unsigned char nResultCode;
         unsigned short nFeatId;
@@ -5581,18 +5735,9 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         int bFirst;
         int bSecond;
         int bThird;
-        unsigned int nExtra;
-        unsigned long long objId1;
         unsigned char nConceal;
         int nSum;
-        int nAbs;
         int bTrailing;
-
-        CExoString sName0;      // token 0 -- GetObjectName(reader 0)
-        CExoString sFeatName;   // token 1 -- the feat's name strref
-        CExoString sResult;     // token 3 -- the per-result string, chosen by the switch below
-        CExoString sFallback;   // the STRREF_OTHER name, used only on a failed lookup
-        CExoString sConceal;    // token 8 -- the roll breakdown, built only when the third BOOL is 1
 
         objId1 = ReadOBJECTIDClient();   // -> token 0
         objId2 = ReadOBJECTIDClient();   // -> sName / token 2
@@ -5608,38 +5753,35 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         if (MessageReadOverflow(1))
             return 0;
 
-        nExtra = 0;
         if (bThird == 1)
             nExtra = ReadBYTE(5);
 
-        nConceal = 0;
-        if ((nResultCode & 0xfe) == kAttackResultTargetConcealed)
-            nConceal = ReadBYTE(7);
+        nConceal = (nResultCode == kAttackResultAttackerMissChance
+                                  || nResultCode == kAttackResultTargetConcealed) ? ReadBYTE(7) : 0;
 
         if (MessageReadOverflow(1))
             return 0;
 
-        nSum = nRoll + nAttackBonus;
+        nSum = nAttackBonus + nRoll;
 
         // The sign goes out as its own token, and the amount it signs appears twice, as the
         // magnitude and inside the roll breakdown.
-        if (nAttackBonus < 0)
+        if (nAttackBonus >= 0)
         {
-            sSign = "-";
-            nAbs = -nAttackBonus;
+            sSign = "+";
         }
         else
         {
-            sSign = "+";
-            nAbs = nAttackBonus;
+            sSign = "-";
+            nAttackBonus = -nAttackBonus;
         }
 
         if (bThird == 1)
         {
+            unsigned int nTotal = nExtra + nAttackBonus;
             g_pTlkTable->SetCustomToken(0, CExoString(nExtra));
             sConceal = g_pSWTlkTable->Fetch(STRREF_FMT_THREAT_ROLL, 0, 0, 0);
-            int nTotal = nAbs + nExtra;
-            sConceal.Format(const_cast<char*>("%s %s %d = %d"), sConceal.CStr(), sSign.CStr(), nAbs, nTotal);
+            sConceal.Format(const_cast<char*>("%s %s %d = %d"), sConceal.CStr(), sSign.CStr(), nAttackBonus, nTotal);
         }
 
         if (nFeatId != 0)
@@ -5730,7 +5872,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         g_pTlkTable->SetCustomToken(3, sResult);
         g_pTlkTable->SetCustomToken(4, CExoString(nRoll));
         g_pTlkTable->SetCustomToken(5, sSign);
-        g_pTlkTable->SetCustomToken(6, CExoString(nAbs));
+        g_pTlkTable->SetCustomToken(6, CExoString(nAttackBonus));
         g_pTlkTable->SetCustomToken(7, CExoString(nSum));
 
         if (bThird == 1)
@@ -5740,10 +5882,10 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
 
         sOut = g_pSWTlkTable->Fetch(STRREF_FMT_ATTEMPTS_ON, 0, 0, 0);
 
-        if (bSecond != 0)
+        if (bSecond)
             sOut = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_SNEAK_ATTACK) + CExoString(" : ") + sOut;
 
-        if (nKind >= 2)
+        if (nKind != 0 && nKind != 1)
         {
             CExoString sBuf;
             switch (nKind)
@@ -5775,8 +5917,115 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
                 return 0;
         }
 
-        bRet = 1;
-        break;
+        return 1;
+    }
+
+    case CC_MESSAGE_FORCE_RESIST:
+    {
+        CExoString sType;
+        unsigned char nSubType;
+
+        unsigned long long objId = ReadOBJECTIDClient();
+        nSubType = ReadBYTE(8);
+
+        if (MessageReadOverflow(1))
+            return 0;
+
+        // The token-0 publish sits in both branches, so the two calls stay two.
+        if (g_pAppManager->m_pClientExoApp->GetObjectName(objId, sName))
+        {
+            g_pTlkTable->SetCustomToken(0, sName);
+        }
+        else
+        {
+#if KOTOR1
+            sName = g_pAppManager->m_pClientExoApp->GetGUIString(0);
+#else
+            sName = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OTHER);
+#endif
+            g_pTlkTable->SetCustomToken(0, sName);
+        }
+
+        if (!(nSubType == 1))
+        {
+            if (nSubType == 0)
+                sType = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_FAILURE);
+            else
+                sType = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_FORCE_IMMUNITY);
+
+            g_pTlkTable->SetCustomToken(1, sType);
+
+            sOut = g_pSWTlkTable->Fetch(STRREF_FMT_ATTEMPTS_TO_RESIST, 0, 0, 0);
+            g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
+                sOut, kMessageTypeFeedback, 0);
+        }
+        else
+        {
+            sOut = g_pSWTlkTable->Fetch(STRREF_FMT_FORCE_RESISTED, 0, 0, 0);
+            g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
+                sOut, kMessageTypeFeedback, 0);
+        }
+
+        return 1;
+    }
+
+    case CC_MESSAGE_FORCE_RESISTANCE_ROLL:
+    {
+        // Two object readers and three bytes; the names go out at tokens 0 and 3, token 0 being the
+        // second reader.
+        unsigned long long objId0;
+        unsigned long long objId1;
+        int nA;
+        int nB;
+        int nC;
+
+        objId0 = ReadOBJECTIDClient();   // -> token 3
+        objId1 = ReadOBJECTIDClient();   // -> token 0
+        nA = ReadBYTE(8);
+        nB = ReadBYTE(8);
+        nC = ReadBYTE(8);
+
+        if (MessageReadOverflow(1))
+            return 0;
+
+        if (g_pAppManager->m_pClientExoApp->GetObjectName(objId1, sName))
+        {
+            g_pTlkTable->SetCustomToken(0, sName);
+        }
+        else
+        {
+#if KOTOR1
+            sName = g_pAppManager->m_pClientExoApp->GetGUIString(0);
+#else
+            sName = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OTHER);
+#endif
+            g_pTlkTable->SetCustomToken(0, sName);
+        }
+
+        g_pTlkTable->SetCustomToken(1, CExoString(nA));
+        g_pTlkTable->SetCustomToken(2, CExoString(nB));
+
+        if (g_pAppManager->m_pClientExoApp->GetObjectName(objId0, sName))
+        {
+            g_pTlkTable->SetCustomToken(3, sName);
+        }
+        else
+        {
+#if KOTOR1
+            sName = g_pAppManager->m_pClientExoApp->GetGUIString(0);
+#else
+            sName = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OTHER);
+#endif
+            g_pTlkTable->SetCustomToken(3, sName);
+        }
+
+        g_pTlkTable->SetCustomToken(4, CExoString(nC));
+
+        sOut = g_pSWTlkTable->Fetch(STRREF_FMT_FORCE_RESIST_ROLL, 0, 0, 0);
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
+            sOut, kMessageTypeFeedback, 0);
+
+        return 1;
     }
 
     case CC_MESSAGE_SAVING_THROW:
@@ -5784,11 +6033,11 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         // The subtype picks one of three token-1 strings; the two signed chars plus the amount,
         // summed, are compared with the limit to choose the short line or the normal one. Three of
         // the six declared CExoStrings are never read.
+        unsigned char nSub;
         unsigned char nAmount;
         char nChA;
         char nChB;
         unsigned char nLimit;
-        unsigned char nSub;
 
         nSub = ReadBYTE(8);
         ReadBYTE(8);
@@ -5846,14 +6095,14 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         }
         g_pTlkTable->SetCustomToken(1, sSubStr);
 
-        if (nChA + nAmount + nChB < nLimit)
-            sCountStr = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_FAILURE);
-        else
+        if (nAmount + nChA + nChB >= nLimit)
             sCountStr = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_SUCCESS);
+        else
+            sCountStr = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_FAILURE);
 
         g_pTlkTable->SetCustomToken(2, sCountStr);
 
-        int nSum = nChA + nAmount + nChB;
+        int nSum = nAmount + nChA + nChB;
         g_pTlkTable->SetCustomToken(3, CExoString(nSum));
         g_pTlkTable->SetCustomToken(4, CExoString(nAmount));
         g_pTlkTable->SetCustomToken(5, sMsg);
@@ -5863,329 +6112,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
             sOut, kMessageTypeFeedback, 0);
 
-        bRet = 1;
-        break;
-    }
-
-    case CC_MESSAGE_SPELL:
-    {
-        // Spell display. The subtype indexes the rules' spell array: the arm publishes the spell's own
-        // name strref when it is set, otherwise the client locstring (or the spell's name strref) plus
-        // a fixed label. The two counters then go out as a damage-style " %d (%d + %d " summary, and
-        // the last one, when non-zero, as its own line. A read overflow here reports success. sUnused
-        // is never read.
-        CExoString sUnused;
-        CExoString sSpellName;
-        unsigned long long objId = ReadOBJECTIDClient();
-        unsigned long long objIdAlt = ReadOBJECTIDClient();
-        int nSpell = ReadINT(32);
-        int bHasLocString = ReadBOOL();
-        CExoString sLocString;
-        if (bHasLocString)
-            sLocString = ReadCExoLocStringClient();
-        int nA = ReadINT(32);
-        int nB = ReadINT(32);
-        int nUnused2 = ReadINT(32);
-        (void)nUnused2;
-#if !KOTOR1  // K1: three trailing INTs, no count line
-        int nC = ReadINT(32);
-        int nUnused4 = ReadINT(32);
-        (void)nUnused4;
-#endif
-
-        bRet = 1;
-
-        if (MessageReadOverflow(1))
-            break;
-
-        CSWSpell* pSpell = g_pRules->GetSpell(nSpell);
-
-        if (pSpell != 0)
-        {
-            if (pSpell->m_nAltMessage != 0)
-            {
-                if (g_pAppManager->m_pClientExoApp->GetObjectName(objId, sName))
-                {
-                    g_pTlkTable->SetCustomToken(0, sName);
-                }
-                else
-                {
-#if KOTOR1
-                    sName = g_pAppManager->m_pClientExoApp->GetGUIString(0);
-#else
-                    sName = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OTHER);
-#endif
-                    g_pTlkTable->SetCustomToken(0, sName);
-                }
-
-                // Held in a local across the speaker reset below.
-                unsigned int nStrRef = pSpell->m_nAltMessage;
-
-                sOut = g_pSWTlkTable->Fetch(nStrRef, 0, 0, 0);
-            }
-            else
-            {
-                if (bHasLocString)
-                    sSpellName = sLocString;
-                else
-                    sSpellName = g_pAppManager->m_pClientExoApp->GetGUIString(pSpell->m_nNameStrRef);
-
-                if (g_pAppManager->m_pClientExoApp->GetObjectName(objId, sName))
-                {
-                    g_pTlkTable->SetCustomToken(0, sName);
-                }
-                else
-                {
-#if KOTOR1
-                    sName = g_pAppManager->m_pClientExoApp->GetGUIString(0);
-#else
-                    sName = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OTHER);
-#endif
-                    g_pTlkTable->SetCustomToken(0, sName);
-                }
-
-                g_pTlkTable->SetCustomToken(1, sSpellName);
-
-                sOut = g_pSWTlkTable->Fetch(STRREF_FMT_USES, 0, 0, 0);
-            }
-
-            if (nB != 0)
-            {
-                CExoString sBuf;
-
-                if (nB - nA < 0)
-                    sBuf.Format(const_cast<char*>(" %d (%d - %d "), nB, nA, nA - nB);
-                else
-                    sBuf.Format(const_cast<char*>(" %d (%d + %d "), nB, nA, nB - nA);
-
-#if KOTOR1
-                sOut = sOut + CExoString(" ") + g_pTlkTable->GetSimpleString(STRREF_FORCE_POINTS_SPENT) + sBuf
-                     + g_pTlkTable->GetSimpleString(STRREF_FORCE_ADJUSTMENT) + CExoString(")");
-#else
-                if (nC != 0)
-                {
-                    sOut = sOut + CExoString(" ") + g_pTlkTable->GetSimpleString(STRREF_FORCE_POINTS_SPENT) + sBuf
-                         + g_pTlkTable->GetSimpleString(STRREF_FORCE_ADJUSTMENT_ALT) + CExoString(")");
-                }
-                else
-                {
-                    sOut = sOut + CExoString(" ") + g_pTlkTable->GetSimpleString(STRREF_FORCE_POINTS_SPENT) + sBuf
-                         + g_pTlkTable->GetSimpleString(STRREF_FORCE_ADJUSTMENT) + CExoString(")");
-                }
-#endif
-            }
-
-#if !KOTOR1
-            if (nC != 0)
-            {
-                CExoString sCount;
-
-                sCount.Format(const_cast<char*>(" %d "), nC);
-
-                sOut = sOut + CExoString(" ") + g_pTlkTable->GetSimpleString(STRREF_VITALITY_POINTS_SPENT) + sCount;
-            }
-#endif
-        }
-
-        g_pAppManager->m_pClientExoApp->GetObjectName(objIdAlt, sName);
-        g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
-            sOut, kMessageTypeFeedback, 1);
-        break;
-    }
-
-    case CC_MESSAGE_SKILL:
-    {
-        // The seven-slot skill check, as broadcast by the server's skill data message. Object 0 is
-        // the skill user, object 1 the object checked against (the invalid sentinel on the self-only
-        // paths, which is why the floating feedback drops out), then the skill's name strref, the d20
-        // roll, the skill rank, the DC, the take-20 flag (sent but never read), the outcome code and
-        // the name strref again.
-        //
-        // The outcome drives both the verb and the feedback. Outcome 1 is success, 0 and 3 failure
-        // (3 being a failed take-20), 5 the spike/lock refused band, and 2 / 4 group with 0/3 and 1
-        // respectively. sDead is never written or read.
-        CExoString sSign;       // token 5 -- the literal in front of the skill modifier
-        CExoString sDead;       // ctor + dtor only
-        int nSum;
-        int nAbs;
-
-        unsigned long long objIdTarget;
-        unsigned int nSkillStrRef;
-        unsigned char nRoll;
-        char nSkillRank;
-        unsigned char nDC;
-        unsigned char nOutcome;
-        unsigned long long objId;
-        CGameObject* pTargetObject;
-
-        CExoString sSkill;      // token 2 -- GetGUIString(int 0); also the feedback's guard value
-        CExoString sSkill2;     // token 6 -- GetGUIString(int 6)
-        CExoString sVerb;       // token 1 -- the success/failure verb (UNASSIGNED on outcome 5)
-
-        objId = ReadOBJECTIDClient();        // -> token 0
-        objIdTarget = ReadOBJECTIDClient();  // -> the feedback's object
-        nSkillStrRef = ReadDWORD(32);
-        nRoll = ReadBYTE(5);
-        nSkillRank = ReadCHAR(8);
-        nDC = ReadBYTE(7);
-        ReadBOOL();                                             // the take-20 flag, unread
-        nOutcome = ReadBYTE(8);
-        unsigned int nSkillStrRef2 = ReadDWORD(32);
-
-        if (MessageReadOverflow(1))
-            return 0;
-
-        sSkill = g_pAppManager->m_pClientExoApp->GetGUIString(nSkillStrRef);
-        sSkill2 = g_pAppManager->m_pClientExoApp->GetGUIString(nSkillStrRef2);
-
-        // The refused band skips the token block, because no verb was assigned and the assembled line
-        // would render a default-constructed string; its feedback is the fixed refused line instead.
-        // Outcomes above 5 share the 0-4 token block.
-        switch (nOutcome)
-        {
-        case 0:
-        case 2:
-        case 3:
-            sVerb = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_FAILURE);
-            break;
-        case 1:
-        case 4:
-            sVerb = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_SUCCESS);
-            break;
-        case 5:
-            break;
-        }
-
-        if (nOutcome != 5)
-        {
-            nSum = nSkillRank + nRoll;
-
-            // The skill modifier goes out three ways, as its sign, as its magnitude, and folded
-            // into the check total (token 3).
-            if (nSkillRank < 0)
-            {
-                sSign = "-";
-                nAbs = -nSkillRank;
-            }
-            else
-            {
-                sSign = "+";
-                nAbs = nSkillRank;
-            }
-
-            if (g_pAppManager->m_pClientExoApp->GetObjectName(objId, sName))
-            {
-                g_pTlkTable->SetCustomToken(0, sName);
-            }
-            else
-            {
-#if KOTOR1
-                sName = g_pAppManager->m_pClientExoApp->GetGUIString(0);
-#else
-                sName = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OTHER);
-#endif
-                g_pTlkTable->SetCustomToken(0, sName);
-            }
-
-            g_pTlkTable->SetCustomToken(1, sVerb);
-            g_pTlkTable->SetCustomToken(2, sSkill);
-            g_pTlkTable->SetCustomToken(3, CExoString(nSum));
-            g_pTlkTable->SetCustomToken(4, CExoString(nRoll));
-            g_pTlkTable->SetCustomToken(5, sSign);
-            g_pTlkTable->SetCustomToken(6, sSkill2);
-            g_pTlkTable->SetCustomToken(7, CExoString(nAbs));
-            g_pTlkTable->SetCustomToken(8, CExoString(nDC));
-
-            sOut = g_pSWTlkTable->Fetch(STRREF_FMT_SKILL_CHECK, 0, 0, 0);
-            g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToMsgBuffer(
-                sOut, kMessageTypeFeedback, 0);
-        }
-
-        // The floating feedback on the checked object reads "<skill> *<verb>*", with the emphasis
-        // marks re-formatted over the verb alone when the line runs past 20 characters.
-        {
-            pTargetObject = g_pAppManager->m_pClientExoApp->GetGameObject(objIdTarget);
-
-            if (pTargetObject != 0)
-            {
-                CSWCObject* pTarget = pTargetObject->AsSWCObject();
-
-                if (pTarget != 0)
-                {
-                    bRet = 1;
-
-                    switch (nOutcome)
-                    {
-                    case 0:
-#if KOTOR1  // K1: Disable Mine, Recover Mine and Security; Set Mine gets no floating feedback
-                        if (nSkillStrRef == STRREF_SECURITY || nSkillStrRef == STRREF_RECOVER_MINE
-                                || nSkillStrRef == STRREF_DISABLE_MINE)
-#else
-                        if (nSkillStrRef - STRREF_DISABLE_MINE < 3 || nSkillStrRef == STRREF_SECURITY)
-#endif
-                        {
-                            sOut.Format(const_cast<char*>("%s *%s*"), sSkill.CStr(), sVerb.CStr());
-
-                            if (sOut.GetLength() > kFeedbackInfoMaxLength)
-                                sOut.Format(const_cast<char*>("*%s*"), sVerb.CStr());
-
-                            pTarget->SetFeedbackInfo(sOut);
-                        }
-                        break;
-
-                    case 1:
-                        if ((nSkillStrRef | 2) == STRREF_RECOVER_MINE)
-                        {
-                            sOut.Format(const_cast<char*>("%s *%s*"), sSkill.CStr(), sVerb.CStr());
-
-                            if (sOut.GetLength() > kFeedbackInfoMaxLength)
-                                sOut.Format(const_cast<char*>("*%s*"), sVerb.CStr());
-
-                            pTarget->SetFeedbackInfo(sOut);
-                        }
-                        break;
-
-                    case 3:
-#if KOTOR1  // K1: Set Mine is not in the set here either
-                        if (nSkillStrRef == STRREF_SECURITY || nSkillStrRef == STRREF_RECOVER_MINE
-                                || nSkillStrRef == STRREF_DISABLE_MINE)
-#else
-                        if (nSkillStrRef - STRREF_DISABLE_MINE < 3 || nSkillStrRef == STRREF_SECURITY)
-#endif
-                        {
-                            CExoString sAlt =
-                                g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_SKILL_TOO_LOW);
-
-                            sOut.Format(const_cast<char*>("%s *%s*"), sSkill.CStr(), sAlt.CStr());
-
-                            if (sOut.GetLength() > kFeedbackInfoMaxLength)
-                                sOut.Format(const_cast<char*>("*%s*"), sAlt.CStr());
-
-                            pTarget->SetFeedbackInfo(sOut);
-                        }
-                        break;
-
-                    case 5:
-                        if (nSkillStrRef == STRREF_SECURITY)
-                        {
-                            CExoString sAlt =
-                                g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_IMPOSSIBLE);
-
-                            sOut.Format(const_cast<char*>("%s *%s*"), sSkill.CStr(), sAlt.CStr());
-
-                            if (sOut.GetLength() > kFeedbackInfoMaxLength)
-                                sOut.Format(const_cast<char*>("*%s*"), sAlt.CStr());
-
-                            pTarget->SetFeedbackInfo(sOut);
-                        }
-                        break;
-                    }
-                }
-            }
-        }
-
-        bRet = 1;
-        break;
+        return 1;
     }
 
     case CC_MESSAGE_DEATH:
@@ -6240,122 +6167,410 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
             sOut, kMessageTypeFeedback, 0);
 
-        bRet = 1;
-        break;
+        return 1;
     }
 
-    case 5:
+    case CC_MESSAGE_SPELL:
     {
-        // The CExoString-less sibling of case 6, with the same wire head (two objects, a signed
-        // attack bonus, a d20 roll, a result code), then a kind byte and five bools. No sender
-        // writes it either, and it renders nothing; sOut is assembled from the same prefix
-        // fragments and dropped. Tokens 0..7 carry the two names, the per-result string, the bonus
-        // and its sign, the magnitude, the raw sum and the value breakdown.
-        STR_RES strTmp;
-        CExoString sSign;       // token 4 -- the literal at the front of the value
-        unsigned long long objId2;
-        int nHp;
-        unsigned char nA;
-        unsigned char nResultCode;
-        unsigned char nKind;
-        int bFirst;
-        int bSecond;
-        int bThird;
-        int bFourth;
-        int bFifth;
-        unsigned char nConceal;
-        unsigned long long objId1;
-        int nAbs;
-        int bTrailing;
-        unsigned int nExtra K2_UNSET;    // not zero-initialized, unlike the identical gate in case 6
+        // Spell display. The subtype indexes the rules' spell array: the arm publishes the spell's own
+        // name strref when it is set, otherwise the client locstring (or the spell's name strref) plus
+        // a fixed label. The two counters then go out as a damage-style " %d (%d + %d " summary, and
+        // the last one, when non-zero, as its own line. A read overflow here reports success. sUnused
+        // is never read.
+        CExoString sUnused;
+        CExoString sSpellName;
+        unsigned long long objId = ReadOBJECTIDClient();
+        unsigned long long objIdAlt = ReadOBJECTIDClient();
+        int nSpell = ReadINT(32);
+        int bHasLocString = ReadBOOL();
+        CExoString sLocString;
+        if (bHasLocString)
+            sLocString = ReadCExoLocStringClient();
+        int nA = ReadINT(32);
+        int nB = ReadINT(32);
+        int nUnused2 = ReadINT(32);
+        (void)nUnused2;
+#if !KOTOR1  // K1: three trailing INTs, no count line
+        int nC = ReadINT(32);
+        int nUnused4 = ReadINT(32);
+        (void)nUnused4;
+#endif
 
-        CExoString sName0;      // token 0 -- GetObjectName(reader 1)
-        CExoString sResult;     // token 2 -- the per-result string, chosen by the switch below
+        if (MessageReadOverflow(1))
+            return 1;
+
+        CSWSpell* pSpell = g_pRules->GetSpell(nSpell);
+
+        if (pSpell != 0)
+        {
+            if (pSpell->m_nAltMessage != 0)
+            {
+                if (g_pAppManager->m_pClientExoApp->GetObjectName(objId, sName))
+                {
+                    g_pTlkTable->SetCustomToken(0, sName);
+                }
+                else
+                {
+#if KOTOR1
+                    sName = g_pAppManager->m_pClientExoApp->GetGUIString(0);
+#else
+                    sName = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OTHER);
+#endif
+                    g_pTlkTable->SetCustomToken(0, sName);
+                }
+
+                // Held in a local across the speaker reset below.
+                unsigned int nStrRef = pSpell->m_nAltMessage;
+
+                sOut = g_pSWTlkTable->Fetch(nStrRef, 0, 0, 0);
+            }
+            else
+            {
+                if (bHasLocString)
+                    sSpellName = sLocString;
+                else
+                    sSpellName = g_pAppManager->m_pClientExoApp->GetGUIString(pSpell->m_nNameStrRef);
+
+                if (g_pAppManager->m_pClientExoApp->GetObjectName(objId, sName))
+                {
+                    g_pTlkTable->SetCustomToken(0, sName);
+                }
+                else
+                {
+#if KOTOR1
+                    sName = g_pAppManager->m_pClientExoApp->GetGUIString(0);
+#else
+                    sName = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OTHER);
+#endif
+                    g_pTlkTable->SetCustomToken(0, sName);
+                }
+
+                g_pTlkTable->SetCustomToken(1, sSpellName);
+
+                sOut = g_pSWTlkTable->Fetch(STRREF_FMT_USES, 0, 0, 0);
+            }
+
+            int nModifier = nB - nA;
+
+            if (nB != 0)
+            {
+                CExoString sBuf;
+
+                if (nModifier >= 0)
+                    sBuf.Format(const_cast<char*>(" %d (%d + %d "), nB, nA, nModifier);
+                else
+                    sBuf.Format(const_cast<char*>(" %d (%d - %d "), nB, nA, abs(nModifier));
+
+#if KOTOR1
+                sOut = sOut + CExoString(" ") + g_pTlkTable->GetSimpleString(STRREF_FORCE_POINTS_SPENT) + sBuf
+                     + g_pTlkTable->GetSimpleString(STRREF_FORCE_ADJUSTMENT) + CExoString(")");
+#else
+                if (nC != 0)
+                {
+                    sOut = sOut + CExoString(" ") + g_pTlkTable->GetSimpleString(STRREF_FORCE_POINTS_SPENT) + sBuf
+                         + g_pTlkTable->GetSimpleString(STRREF_FORCE_ADJUSTMENT_ALT) + CExoString(")");
+                }
+                else
+                {
+                    sOut = sOut + CExoString(" ") + g_pTlkTable->GetSimpleString(STRREF_FORCE_POINTS_SPENT) + sBuf
+                         + g_pTlkTable->GetSimpleString(STRREF_FORCE_ADJUSTMENT) + CExoString(")");
+                }
+#endif
+            }
+
+#if !KOTOR1
+            if (nC != 0)
+            {
+                CExoString sCount;
+
+                sCount.Format(const_cast<char*>(" %d "), nC);
+
+                sOut = sOut + CExoString(" ") + g_pTlkTable->GetSimpleString(STRREF_VITALITY_POINTS_SPENT) + sCount;
+            }
+#endif
+        }
+
+        g_pAppManager->m_pClientExoApp->GetObjectName(objIdAlt, sName);
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
+            sOut, kMessageTypeFeedback, 1);
+        return 1;
+    }
+
+    case CC_MESSAGE_SKILL:
+    {
+        // The seven-slot skill check, as broadcast by the server's skill data message. Object 0 is
+        // the skill user, object 1 the object checked against (the invalid sentinel on the self-only
+        // paths, which is why the floating feedback drops out), then the skill's name strref, the d20
+        // roll, the skill rank, the DC, the take-20 flag (sent but never read), the outcome code and
+        // the name strref again.
+        //
+        // The outcome drives both the verb and the feedback. Outcome 1 is success, 0 and 3 failure
+        // (3 being a failed take-20), 5 the spike/lock refused band, and 2 / 4 group with 0/3 and 1
+        // respectively. sDead is never written or read.
+        CExoString sSign;       // token 5 -- the literal in front of the skill modifier
+        CExoString sDead;       // ctor + dtor only
+        CExoString sSkill;      // token 2 -- GetGUIString(int 0); also the feedback's guard value
+        CExoString sSkill2;     // token 6 -- GetGUIString(int 6)
+        CExoString sVerb;       // token 1 -- the success/failure verb (UNASSIGNED on outcome 5)
+
+        unsigned long long objId;
+        unsigned long long objIdTarget;
+        unsigned int nSkillStrRef;
+        int nRoll;
+        int nSkillRank;
+        int nDC;
+        int nOutcome;
+        int nSum;
+        CGameObject* pTargetObject;
+
+        objId = ReadOBJECTIDClient();        // -> token 0
+        objIdTarget = ReadOBJECTIDClient();  // -> the feedback's object
+        nSkillStrRef = ReadDWORD(32);
+        nRoll = ReadBYTE(5);
+        nSkillRank = ReadCHAR(8);
+        nDC = ReadBYTE(7);
+        ReadBOOL();                                             // the take-20 flag, unread
+        nOutcome = ReadBYTE(8);
+        unsigned int nSkillStrRef2 = ReadDWORD(32);
+
+        if (MessageReadOverflow(1))
+            return 0;
+
+        sSkill = g_pAppManager->m_pClientExoApp->GetGUIString(nSkillStrRef);
+        sSkill2 = g_pAppManager->m_pClientExoApp->GetGUIString(nSkillStrRef2);
+
+        // The refused band skips the token block, because no verb was assigned and the assembled line
+        // would render a default-constructed string; its feedback is the fixed refused line instead.
+        // Outcomes above 5 share the 0-4 token block.
+        if (nOutcome != 5)
+        {
+            switch (nOutcome)
+            {
+            case 0:
+            case 2:
+            case 3:
+                sVerb = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_FAILURE);
+                break;
+            case 1:
+            case 4:
+                sVerb = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_SUCCESS);
+                break;
+            }
+
+            nSum = nSkillRank + nRoll;
+
+            // The skill modifier goes out three ways, as its sign, as its magnitude, and folded
+            // into the check total (token 3).
+            if (nSkillRank < 0)
+            {
+                sSign = "-";
+                nSkillRank = -nSkillRank;
+            }
+            else
+            {
+                sSign = "+";
+            }
+
+            if (g_pAppManager->m_pClientExoApp->GetObjectName(objId, sName))
+            {
+                g_pTlkTable->SetCustomToken(0, sName);
+            }
+            else
+            {
+#if KOTOR1
+                sName = g_pAppManager->m_pClientExoApp->GetGUIString(0);
+#else
+                sName = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OTHER);
+#endif
+                g_pTlkTable->SetCustomToken(0, sName);
+            }
+
+            g_pTlkTable->SetCustomToken(1, sVerb);
+            g_pTlkTable->SetCustomToken(2, sSkill);
+            g_pTlkTable->SetCustomToken(3, CExoString(nSum));
+            g_pTlkTable->SetCustomToken(4, CExoString(nRoll));
+            g_pTlkTable->SetCustomToken(5, sSign);
+            g_pTlkTable->SetCustomToken(6, sSkill2);
+            g_pTlkTable->SetCustomToken(7, CExoString(nSkillRank));
+            g_pTlkTable->SetCustomToken(8, CExoString(nDC));
+
+            sOut = g_pSWTlkTable->Fetch(STRREF_FMT_SKILL_CHECK, 0, 0, 0);
+            g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToMsgBuffer(
+                sOut, kMessageTypeFeedback, 0);
+        }
+
+        // The floating feedback on the checked object reads "<skill> *<verb>*", with the emphasis
+        // marks re-formatted over the verb alone when the line runs past 20 characters.
+        pTargetObject = g_pAppManager->m_pClientExoApp->GetGameObject(objIdTarget);
+        CSWCObject* pTarget = pTargetObject != 0 ? pTargetObject->AsSWCObject() : 0;
+
+        if (pTarget != 0)
+        {
+            switch (nOutcome)
+            {
+            case 0:
+                switch (nSkillStrRef)
+                {
+                case STRREF_SECURITY:
+                case STRREF_DISABLE_MINE:
+                case STRREF_RECOVER_MINE:
+                #if !KOTOR1
+                case STRREF_SET_MINE:
+                #endif
+                    sOut.Format(const_cast<char*>("%s *%s*"), sSkill.CStr(), sVerb.CStr());
+
+                    if (sOut.GetLength() > kFeedbackInfoMaxLength)
+                        sOut.Format(const_cast<char*>("*%s*"), sVerb.CStr());
+
+                    pTarget->SetFeedbackInfo(sOut);
+                    break;
+                }
+                break;
+
+            case 1:
+                switch (nSkillStrRef)
+                {
+                case STRREF_DISABLE_MINE:
+                case STRREF_RECOVER_MINE:
+                    sOut.Format(const_cast<char*>("%s *%s*"), sSkill.CStr(), sVerb.CStr());
+
+                    if (sOut.GetLength() > kFeedbackInfoMaxLength)
+                        sOut.Format(const_cast<char*>("*%s*"), sVerb.CStr());
+
+                    pTarget->SetFeedbackInfo(sOut);
+                    break;
+                }
+                break;
+
+            case 3:
+                switch (nSkillStrRef)
+                {
+                case STRREF_SECURITY:
+                case STRREF_DISABLE_MINE:
+                case STRREF_RECOVER_MINE:
+                #if !KOTOR1
+                case STRREF_SET_MINE:
+                #endif
+                {
+                    CExoString sAlt = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_SKILL_TOO_LOW);
+
+                    sOut.Format(const_cast<char*>("%s *%s*"), sSkill.CStr(), sAlt.CStr());
+
+                    if (sOut.GetLength() > kFeedbackInfoMaxLength)
+                        sOut.Format(const_cast<char*>("*%s*"), sAlt.CStr());
+
+                    pTarget->SetFeedbackInfo(sOut);
+                    break;
+                }
+                }
+                break;
+
+            case 5:
+                if (nSkillStrRef == STRREF_SECURITY)
+                {
+                    CExoString sAlt = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_IMPOSSIBLE);
+
+                    sOut.Format(const_cast<char*>("%s *%s*"), sSkill.CStr(), sAlt.CStr());
+
+                    if (sOut.GetLength() > kFeedbackInfoMaxLength)
+                        sOut.Format(const_cast<char*>("*%s*"), sAlt.CStr());
+
+                    pTarget->SetFeedbackInfo(sOut);
+                }
+                break;
+            }
+        }
+
+        return 1;
+    }
+
+    case CC_MESSAGE_ATTACK_ROLL:
+    {
+        // Attack roll, as written by the touch attack command: object 0 is the attacker, object 1 the
+        // target, then the signed attack bonus, the d20 roll, the result code, a flag marking the
+        // ranged variant and an optional concealment byte.
+        //
+        // Both arms of the name chain look up object 0's name for token 0 (falling back to the
+        // unknown string) and publish sName as token 2, because the failing arm has to overwrite
+        // sName with that fallback first.
+        CExoString sSign;       // token 5 -- the literal at the front of the modifier
+        CExoString sName0;      // token 0 -- GetObjectName(reader 0)
+        CExoString sResult;     // token 3 -- the per-result string, chosen below
+        CExoString sVerb;       // token 1 -- the melee/ranged verb
         CExoString sFallback;   // the STRREF_OTHER name, used only on a failed lookup
-        CExoString sConceal;    // token 7 -- the breakdown, built only when the fifth BOOL is 1
+
+        unsigned long long objId1;
+        int nConcealment;
+        unsigned long long objId2;
+        int nAttackBonus;
+        int nRoll;
+        int nResult;
+        int bRangedAttack;
+        int bHasConcealment;
+        int nSum;
 
         objId1 = ReadOBJECTIDClient();   // -> token 0
-        objId2 = ReadOBJECTIDClient();   // -> sName / token 1
+        objId2 = ReadOBJECTIDClient();   // -> sName / token 2
+        nAttackBonus = ReadCHAR(8);
+        nRoll = ReadBYTE(5);
+        nResult = ReadBYTE(4);
+        bRangedAttack = ReadBOOL();
 
         if (MessageReadOverflow(1))
             return 0;
 
-        nHp = ReadCHAR(8);
-        nA = ReadBYTE(5);
-        nResultCode = ReadBYTE(4);
-        nKind = ReadBYTE(3);
-        bFirst = ReadBOOL();
-        bSecond = ReadBOOL();
-        bThird = ReadBOOL();
-        bFourth = ReadBOOL();
-        bFifth = ReadBOOL();
+        bHasConcealment = ReadBOOL();
 
         if (MessageReadOverflow(1))
             return 0;
 
-        if (bFifth == 1)
-            nExtra = ReadBYTE(5);
-
-        nConceal = 0;
-        if ((nResultCode & 0xfe) == kAttackResultTargetConcealed)
-            nConceal = ReadBYTE(7);
-
-        if (MessageReadOverflow(1))
-            return 0;
-
-        if (nHp < 0)
-        {
-            sSign = "-";
-            nAbs = -nHp;
-        }
+        if (bHasConcealment == 1)
+            nConcealment = ReadBYTE(7);
         else
-        {
-            sSign = "+";
-            nAbs = nHp;
-        }
+            nConcealment = 0;
 
-        if (bFifth == 1)
-        {
-            // nValue is re-derived from the sign string rather than from nHp.
-            int nValue = (sSign == "-") ? -nAbs : nAbs;
+        if (bRangedAttack == 1)
+            sVerb = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_RANGED_TOUCH_ATTACK);
+        else
+            sVerb = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_MELEE_TOUCH_ATTACK);
 
-            g_pTlkTable->SetCustomToken(0, CExoString(nExtra));
-            sConceal = g_pSWTlkTable->Fetch(STRREF_FMT_THREAT_ROLL, 0, 0, 0);
-            sConceal.Format(const_cast<char*>("%s %s %d = %d"), sConceal.CStr(), sSign.CStr(), nAbs,
-                            nValue + nExtra);
-        }
-
-        // Result codes 1/2/3/4/8 get their own string; 16 and 17 also publish the concealment value as
-        // token 0 and reset the speaker before fetching theirs.
-        switch (nResultCode)
+        // Result codes 1 / 2 / 4 get their own string. 16 and 17 also publish the concealment value
+        // as token 0 and reset the speaker before fetching theirs.
+        switch (nResult)
         {
-        case ATTACK_RESULT_HIT_SUCCESSFUL:
+        case 1:
             sResult = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_HIT);
             break;
-        case ATTACK_RESULT_CRITICAL_HIT:
+        case 2:
             sResult = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_CRITICAL_HIT);
             break;
-        case ATTACK_RESULT_AUTOMATIC_HIT:
-            sResult = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_AUTOMATIC_HIT_LOWER);
-            break;
-        case ATTACK_RESULT_MISS:
+        case 4:
             sResult = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_MISS);
             break;
-        case ATTACK_RESULT_PARRIED:
-            sResult = g_pAppManager->m_pClientExoApp->GetGUIString(0);
-            break;
-        case kAttackResultTargetConcealed:
-            g_pTlkTable->SetCustomToken(0, CExoString(nConceal));
+        case 16:
+            g_pTlkTable->SetCustomToken(0, CExoString(nConcealment));
             sResult = g_pSWTlkTable->Fetch(STRREF_FMT_TARGET_CONCEALED, 0, 0, 0);
             break;
-        case kAttackResultAttackerMissChance:
-            g_pTlkTable->SetCustomToken(0, CExoString(nConceal));
+        case 17:
+            g_pTlkTable->SetCustomToken(0, CExoString(nConcealment));
             sResult = g_pSWTlkTable->Fetch(STRREF_FMT_ATTACKER_MISS_CHANCE, 0, 0, 0);
             break;
         }
 
-        // Both arms of the name chain publish token 1 themselves, because the failing arm has to
-        // overwrite sName with the unknown-name fallback first.
+        nSum = nRoll + nAttackBonus;
+
+        // The sign goes out as its own token, and the amount it signs goes out twice, as the signed
+        // magnitude (reusing nSum) and as the running total.
+        if (nAttackBonus < 0)
+        {
+            sSign = "-";
+            nAttackBonus = -nAttackBonus;
+        }
+        else
+        {
+            sSign = "+";
+        }
+
         if (g_pAppManager->m_pClientExoApp->GetObjectName(objId2, sName))
         {
             if (g_pAppManager->m_pClientExoApp->GetObjectName(objId1, sName0))
@@ -6372,7 +6587,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
                 g_pTlkTable->SetCustomToken(0, sFallback);
             }
 
-            g_pTlkTable->SetCustomToken(1, sName);
+            g_pTlkTable->SetCustomToken(2, sName);
         }
         else
         {
@@ -6396,79 +6611,54 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
                 g_pTlkTable->SetCustomToken(0, sFallback);
             }
 
-            g_pTlkTable->SetCustomToken(1, sName);
+            g_pTlkTable->SetCustomToken(2, sName);
         }
 
-        g_pTlkTable->SetCustomToken(2, sResult);
-        g_pTlkTable->SetCustomToken(3, CExoString(nA));
-        g_pTlkTable->SetCustomToken(4, sSign);
-        g_pTlkTable->SetCustomToken(5, CExoString(nAbs));
-        g_pTlkTable->SetCustomToken(6, CExoString(nA + nHp));
+        g_pTlkTable->SetCustomToken(1, sVerb);
+        g_pTlkTable->SetCustomToken(3, sResult);
+        g_pTlkTable->SetCustomToken(4, CExoString(nRoll));
+        g_pTlkTable->SetCustomToken(5, sSign);
+        g_pTlkTable->SetCustomToken(6, CExoString(nAttackBonus));
+        g_pTlkTable->SetCustomToken(7, CExoString(nSum));
+        g_pTlkTable->SetCustomToken(8, CExoString(""));
 
-        if (bFifth == 1)
-            g_pTlkTable->SetCustomToken(7, sConceal);
-        else
-            g_pTlkTable->SetCustomToken(7, CExoString(""));
+        sOut = g_pSWTlkTable->Fetch(STRREF_FMT_ATTEMPTS_ON, 0, 0, 0);
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
+            sOut, kMessageTypeFeedback, 0);
 
-        sOut = g_pSWTlkTable->Fetch(STRREF_FMT_ATTACKS, 0, 0, 0);
-
-        if (bFourth == 1)
-            sOut = g_pAppManager->m_pClientExoApp->GetGUIString(0) + CExoString(" : ") + sOut;
-
-        if (bSecond == 1)
-            sOut = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_SNEAK_ATTACK) + CExoString(" : ") + sOut;
-
-        if (nKind != 0)
-        {
-            CExoString sBuf;
-            switch (nKind)
-            {
-            case 2: sBuf = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_POWER_ATTACK); break;
-            case 3: sBuf = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_IMPROVED_POWER_ATTACK); break;
-            case 5: sBuf = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_FLURRY); break;
-            case 6: sBuf = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_RAPID_SHOT); break;
-            }
-
-            sOut = sBuf + CExoString(" : ") + sOut;
-        }
-
-        if (bThird == 1)
-            sOut = g_pAppManager->m_pClientExoApp->GetGUIString(0) + CExoString(" : ") + sOut;
-
-        if (bFirst == 1)
-            sOut = g_pAppManager->m_pClientExoApp->GetGUIString(0) + CExoString(" : ") + sOut;
-
-        bTrailing = ReadBOOL();
-
-        if (MessageReadOverflow(1))
-            return 0;
-
-        if (bTrailing != 0)
-        {
-            // Read into a local nothing consumes.
-            CExoString sUnused;
-            sUnused = ReadCExoString(32);
-
-            if (MessageReadOverflow(1))
-                return 0;
-        }
-
-        bRet = 1;
-        break;
+        return 1;
     }
 
-    case CC_MESSAGE_FORCE_RESIST:
+    case 14:
     {
-        CExoString sType;
-        unsigned char nSubType;
+        CExoString sSign;
 
-        unsigned long long objId = ReadOBJECTIDClient();
-        nSubType = ReadBYTE(8);
+        unsigned long long objId;
+        int nA;
+        int nB;
+        int nSum;
+
+        objId = ReadOBJECTIDClient();
+        nA = ReadBYTE(5);
+        nB = ReadCHAR(8);
 
         if (MessageReadOverflow(1))
             return 0;
 
-        // The token-0 publish sits in both branches, so the two calls stay two.
+        nSum = nB + nA;
+
+        // The sign string is the literal at the front of token 3; the amount it signs goes out twice,
+        // as the signed sum (tokens 1 and 5) and as the magnitude (token 4).
+        if (nB < 0)
+        {
+            sSign = "-";
+            nB = -nB;
+        }
+        else
+        {
+            sSign = "+";
+        }
+
         if (g_pAppManager->m_pClientExoApp->GetObjectName(objId, sName))
         {
             g_pTlkTable->SetCustomToken(0, sName);
@@ -6483,28 +6673,17 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
             g_pTlkTable->SetCustomToken(0, sName);
         }
 
-        if (!(nSubType == 1))
-        {
-            if (nSubType == 0)
-                sType = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_FAILURE);
-            else
-                sType = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_FORCE_IMMUNITY);
+        g_pTlkTable->SetCustomToken(1, CExoString(nSum));
+        g_pTlkTable->SetCustomToken(2, CExoString(nA));
+        g_pTlkTable->SetCustomToken(3, sSign);
+        g_pTlkTable->SetCustomToken(4, CExoString(nB));
+        g_pTlkTable->SetCustomToken(5, CExoString(nSum));
 
-            g_pTlkTable->SetCustomToken(1, sType);
+        sOut = g_pSWTlkTable->Fetch(STRREF_FMT_INITIATIVE_ROLL, 0, 0, 0);
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
+            sOut, kMessageTypeFeedback, 0);
 
-            sOut = g_pSWTlkTable->Fetch(STRREF_FMT_ATTEMPTS_TO_RESIST, 0, 0, 0);
-            g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
-                sOut, kMessageTypeFeedback, 0);
-        }
-        else
-        {
-            sOut = g_pSWTlkTable->Fetch(STRREF_FMT_FORCE_RESISTED, 0, 0, 0);
-            g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
-                sOut, kMessageTypeFeedback, 0);
-        }
-
-        bRet = 1;
-        break;
+        return 1;
     }
 
     case CC_MESSAGE_FEEDBACK:
@@ -6533,69 +6712,6 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
 
             pData = new CSWCCMessageData;
             pData->SetInteger(0, nValue);
-
-            g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
-            break;
-        }
-
-        case 4:
-        case 47:
-        {
-            int bLocString;
-            unsigned char nItem;
-
-            objId = ReadOBJECTIDClient();
-            bLocString = ReadBOOL();
-
-            if (MessageReadOverflow(1))
-                return 0;
-
-            nItem = 0;
-            if (bLocString == 1)
-                sName = ReadCExoLocStringClient();
-            else
-                nItem = ReadBYTE(8);
-
-            if (MessageReadOverflow(1))
-                return 0;
-
-            if (!bLocString)
-                sName = g_pRules->GetBaseItem(nItem)->GetNameText();
-
-            pData = new CSWCCMessageData;
-            pData->SetObjectID(0, objId);
-            pData->SetString(0, sName);
-
-            g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
-            break;
-        }
-
-        case 5:
-        {
-
-            objId = ReadOBJECTIDClient();
-            int nValue = ReadINT(32);
-
-            if (MessageReadOverflow(1))
-                return 0;
-
-            pData = new CSWCCMessageData;
-            pData->SetObjectID(0, objId);
-            pData->SetInteger(0, nValue);
-
-            g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
-            break;
-        }
-
-        case FEEDBACK_OBJECT_LOCKED:
-        {
-            objId = ReadOBJECTIDClient();
-
-            if (MessageReadOverflow(1))
-                return 0;
-
-            pData = new CSWCCMessageData;
-            pData->SetObjectID(0, objId);
 
             g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
             break;
@@ -6652,31 +6768,38 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
             break;
         }
 
-        case FEEDBACK_ITEM_ACQUIRED:
-        case FEEDBACK_ITEM_LOST:
+        case 5:
         {
-            int bLocString;
-            unsigned char nItem;
+            int nValue;
 
-            bLocString = ReadBOOL();
-
-            if (MessageReadOverflow(1))
-                return 0;
-
-            nItem = 0;
-            if (bLocString == 1)
-                sName = ReadCExoLocStringClient();
-            else
-                nItem = ReadBYTE(8);
+            objId = ReadOBJECTIDClient();
+            nValue = ReadINT(32);
 
             if (MessageReadOverflow(1))
                 return 0;
-
-            if (!bLocString)
-                sName = g_pRules->GetBaseItem(nItem)->GetNameText();
 
             pData = new CSWCCMessageData;
-            pData->SetString(0, sName);
+            pData->SetObjectID(0, objId);
+            pData->SetInteger(0, nValue);
+
+            g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
+            break;
+        }
+
+        case 71:
+        {
+            int nB;
+            int nA;
+
+            nA = ReadINT(32);
+            nB = ReadINT(32);
+
+            if (MessageReadOverflow(1))
+                return 0;
+
+            pData = new CSWCCMessageData;
+            pData->SetInteger(0, nA);
+            pData->SetInteger(1, nB);
 
             g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
             break;
@@ -6707,26 +6830,10 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
 
         case FEEDBACK_DAMAGE_RESISTED:
         {
+            int nValue;
 
             objId = ReadOBJECTIDClient();
-            int nValue = ReadINT(32);
-
-            if (MessageReadOverflow(1))
-                return 0;
-
-            pData = new CSWCCMessageData;
-            pData->SetObjectID(0, objId);
-            pData->SetInteger(0, nValue);
-
-            g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
-            break;
-        }
-
-        case FEEDBACK_DAMAGE_REDUCED:
-        {
-
-            objId = ReadOBJECTIDClient();
-            int nValue = ReadINT(32);
+            nValue = ReadINT(32);
 
             if (MessageReadOverflow(1))
                 return 0;
@@ -6760,6 +6867,24 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
             break;
         }
 
+        case FEEDBACK_DAMAGE_REDUCED:
+        {
+            int nValue;
+
+            objId = ReadOBJECTIDClient();
+            nValue = ReadINT(32);
+
+            if (MessageReadOverflow(1))
+                return 0;
+
+            pData = new CSWCCMessageData;
+            pData->SetObjectID(0, objId);
+            pData->SetInteger(0, nValue);
+
+            g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
+            break;
+        }
+
         case FEEDBACK_DAMAGE_REDUCED_REMAINING:
         {
             int nA;
@@ -6783,9 +6908,10 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
 
         case FEEDBACK_SPELL_IMMUNITY:
         {
+            int nValue;
 
             objId = ReadOBJECTIDClient();
-            int nValue = ReadINT(32);
+            nValue = ReadINT(32);
 
             if (MessageReadOverflow(1))
                 return 0;
@@ -6837,20 +6963,21 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
             break;
         }
 
-        case 71:
+        case FEEDBACK_ATTRIBUTE_REDUCED:
         {
-            int nB;
-            int nA;
-
-            nA = ReadINT(32);
-            nB = ReadINT(32);
+            objId = ReadOBJECTIDClient();
+            int nA = ReadINT(32);
+            int nB = ReadINT(32);
+            float fValue = ReadFLOAT(1.0f, 32);
 
             if (MessageReadOverflow(1))
                 return 0;
 
             pData = new CSWCCMessageData;
+            pData->SetObjectID(0, objId);
             pData->SetInteger(0, nA);
             pData->SetInteger(1, nB);
+            pData->SetFloat(0, fValue);
 
             g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
             break;
@@ -6889,47 +7016,24 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
             pData->SetString(0, sText);
 
             g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
-            break;
         }
+        break;
 
-        case FEEDBACK_ALIGNMENT_SHIFT:
+        case FEEDBACK_SCRIPT_MESSAGE:
         {
-            int nB;
-            int nA;
+            CExoString sText;
 
-            nA = ReadINT(32);
-            nB = ReadINT(32);
+            sText = ReadCExoString(32);
 
             if (MessageReadOverflow(1))
                 return 0;
 
             pData = new CSWCCMessageData;
-            pData->SetInteger(0, nA);
-            pData->SetInteger(1, nB);
+            pData->SetString(0, sText);
 
             g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
-            break;
         }
-
-        case FEEDBACK_ATTRIBUTE_REDUCED:
-        {
-            objId = ReadOBJECTIDClient();
-            int nA = ReadINT(32);
-            int nB = ReadINT(32);
-            float fValue = ReadFLOAT(1.0f, 32);
-
-            if (MessageReadOverflow(1))
-                return 0;
-
-            pData = new CSWCCMessageData;
-            pData->SetObjectID(0, objId);
-            pData->SetInteger(0, nA);
-            pData->SetInteger(1, nB);
-            pData->SetFloat(0, fValue);
-
-            g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
-            break;
-        }
+        break;
 
         case FEEDBACK_EXPERIENCE_RECEIVED:
         {
@@ -6941,45 +7045,6 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
                 return 0;
 
             pData = new CSWCCMessageData;
-            pData->SetInteger(0, nValue);
-
-            g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
-            break;
-        }
-
-        case FEEDBACK_CREDITS_ACQUIRED:
-        case FEEDBACK_CREDITS_LOST:
-#if !KOTOR1  // K1: no components / chemicals feedback
-        case FEEDBACK_COMPONENTS_ACQUIRED:
-        case FEEDBACK_CHEMICALS_ACQUIRED:
-#endif
-        {
-            int nValue;
-
-            nValue = ReadINT(32);
-
-            if (MessageReadOverflow(1))
-                return 0;
-
-            pData = new CSWCCMessageData;
-            pData->SetInteger(0, nValue);
-
-            g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
-            break;
-        }
-
-        case FEEDBACK_HEALED:
-        {
-            int nValue;
-
-            objId = ReadOBJECTIDClient();
-            nValue = ReadINT(32);
-
-            if (MessageReadOverflow(1))
-                return 0;
-
-            pData = new CSWCCMessageData;
-            pData->SetObjectID(0, objId);
             pData->SetInteger(0, nValue);
 
             g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
@@ -7008,8 +7073,8 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
             pData->SetInteger(0, nValue);
 
             g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
-            break;
         }
+        break;
 
         case FEEDBACK_ACTION_LIST_OVERFLOW:
         case FEEDBACK_ACTION_LIST_ERASED:
@@ -7034,8 +7099,8 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
             pData->SetInteger(1, nB);
 
             g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
-            break;
         }
+        break;
 
         case FEEDBACK_EFFECT_LIST_OVERFLOW:
         case FEEDBACK_EFFECT_LIST_ERASED:
@@ -7060,8 +7125,8 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
             pData->SetInteger(1, nB);
 
             g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
-            break;
         }
+        break;
 
         case FEEDBACK_AI_UPDATE_TIME_OVERFLOW:
         {
@@ -7094,11 +7159,34 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
             pData->SetInteger(3, nD);
 
             g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
+        }
+        break;
+
+        case FEEDBACK_ALIGNMENT_SHIFT:
+        {
+            int nB;
+            int nA;
+
+            nA = ReadINT(32);
+            nB = ReadINT(32);
+
+            if (MessageReadOverflow(1))
+                return 0;
+
+            pData = new CSWCCMessageData;
+            pData->SetInteger(0, nA);
+            pData->SetInteger(1, nB);
+
+            g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
             break;
         }
 
-        case FEEDBACK_XP_GAINED:
-        case FEEDBACK_XP_LOST:
+        case FEEDBACK_CREDITS_ACQUIRED:
+        case FEEDBACK_CREDITS_LOST:
+#if !KOTOR1  // K1: no components / chemicals feedback
+        case FEEDBACK_COMPONENTS_ACQUIRED:
+        case FEEDBACK_CHEMICALS_ACQUIRED:
+#endif
         {
             int nValue;
 
@@ -7114,30 +7202,80 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
             break;
         }
 
-        case FEEDBACK_SCRIPT_MESSAGE:
+        case FEEDBACK_ITEM_ACQUIRED:
+        case FEEDBACK_ITEM_LOST:
         {
-            CExoString sText;
+            int bLocString;
+            unsigned char nItem;
 
-            sText = ReadCExoString(32);
+            bLocString = ReadBOOL();
 
             if (MessageReadOverflow(1))
                 return 0;
 
+            nItem = 0;
+            if (bLocString == 1)
+                sName = ReadCExoLocStringClient();
+            else
+                nItem = ReadBYTE(8);
+
+            if (MessageReadOverflow(1))
+                return 0;
+
+            if (!bLocString)
+                sName = g_pRules->GetBaseItem(nItem)->GetNameText();
+
             pData = new CSWCCMessageData;
-            pData->SetString(0, sText);
+            pData->SetString(0, sName);
 
             g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
             break;
         }
 
-        // The only sub-case without an overflow re-test; the value goes straight into the record.
-        case 222:
+        case 4:
+        case 47:
+        {
+            int bLocString;
+            unsigned char nItem;
+
+            objId = ReadOBJECTIDClient();
+            bLocString = ReadBOOL();
+
+            if (MessageReadOverflow(1))
+                return 0;
+
+            nItem = 0;
+            if (bLocString == 1)
+                sName = ReadCExoLocStringClient();
+            else
+                nItem = ReadBYTE(8);
+
+            if (MessageReadOverflow(1))
+                return 0;
+
+            if (!bLocString)
+                sName = g_pRules->GetBaseItem(nItem)->GetNameText();
+
+            pData = new CSWCCMessageData;
+            pData->SetObjectID(0, objId);
+            pData->SetString(0, sName);
+
+            g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
+            break;
+        }
+
+        case FEEDBACK_HEALED:
         {
             int nValue;
 
+            objId = ReadOBJECTIDClient();
             nValue = ReadINT(32);
 
+            if (MessageReadOverflow(1))
+                return 0;
+
             pData = new CSWCCMessageData;
+            pData->SetObjectID(0, objId);
             pData->SetInteger(0, nValue);
 
             g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
@@ -7160,6 +7298,51 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
             break;
         }
 
+        case FEEDBACK_XP_GAINED:
+        case FEEDBACK_XP_LOST:
+        {
+            int nValue;
+
+            nValue = ReadINT(32);
+
+            if (MessageReadOverflow(1))
+                return 0;
+
+            pData = new CSWCCMessageData;
+            pData->SetInteger(0, nValue);
+
+            g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
+            break;
+        }
+
+        case FEEDBACK_OBJECT_LOCKED:
+        {
+            objId = ReadOBJECTIDClient();
+
+            if (MessageReadOverflow(1))
+                return 0;
+
+            pData = new CSWCCMessageData;
+            pData->SetObjectID(0, objId);
+
+            g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
+            break;
+        }
+
+        // The only sub-case without an overflow re-test; the value goes straight into the record.
+        case 222:
+        {
+            int nValue;
+
+            nValue = ReadINT(32);
+
+            pData = new CSWCCMessageData;
+            pData->SetInteger(0, nValue);
+
+            g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, pData, CExoString(""));
+            break;
+        }
+
         default:
         {
             g_pAppManager->m_pClientExoApp->AddFeedbackMessage(nMsgType, 0, CExoString(""));
@@ -7167,245 +7350,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         }
         }
 
-        bRet = 1;
-        break;
-    }
-
-    case CC_MESSAGE_FORCE_POINT_USAGE:
-    {
-        CExoString sText = ReadCExoString(32);
-        int nA = ReadINT(32);
-        int nB = ReadINT(32);
-        int nUnused2 = ReadINT(32);
-        (void)nUnused2;
-
-        if (nB != 0)
-        {
-            CExoString sBuf;
-
-            if (nB - nA < 0)
-                sBuf.Format(const_cast<char*>(" %d (%d - %d "), nB, nA, nA - nB);
-            else
-                sBuf.Format(const_cast<char*>(" %d (%d + %d "), nB, nA, nB - nA);
-
-            sOut = g_pTlkTable->GetSimpleString(STRREF_FORCE_POINTS_SPENT) + sBuf
-                 + g_pTlkTable->GetSimpleString(STRREF_FORCE_ADJUSTMENT) + CExoString(")");
-
-            g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
-                sOut, kMessageTypeFeedback, 0);
-        }
-
-        bRet = 1;
-        break;
-    }
-
-    case CC_MESSAGE_ATTACK_ROLL:
-    {
-        // Attack roll, as written by the touch attack command: object 0 is the attacker, object 1 the
-        // target, then the signed attack bonus, the d20 roll, the result code, a flag marking the
-        // ranged variant and an optional concealment byte.
-        //
-        // Both arms of the name chain look up object 0's name for token 0 (falling back to the
-        // unknown string) and publish sName as token 2, because the failing arm has to overwrite
-        // sName with that fallback first.
-        CExoString sSign;       // token 5 -- the literal at the front of the modifier
-        unsigned long long objId2;
-        char nAttackBonus;
-        unsigned char nRoll;
-        unsigned char nResult;
-        int bRangedAttack;
-        unsigned int nConcealment;
-        int bHasConcealment;
-        unsigned long long objId1;
-        int nSum;
-        int nAbs;
-
-        CExoString sName0;      // token 0 -- GetObjectName(reader 0)
-        CExoString sResult;     // token 3 -- the per-result string, chosen by the switch below
-        CExoString sVerb;       // token 1 -- the melee/ranged verb
-        CExoString sFallback;   // the STRREF_OTHER name, used only on a failed lookup
-
-        objId1 = ReadOBJECTIDClient();   // -> token 0
-        objId2 = ReadOBJECTIDClient();   // -> sName / token 2
-        nAttackBonus = ReadCHAR(8);
-        nRoll = ReadBYTE(5);
-        nResult = ReadBYTE(4);
-        bRangedAttack = ReadBOOL();
-
-        if (MessageReadOverflow(1))
-            return 0;
-
-        // Declared between the two overflow checks.
-        nConcealment = 0;
-        bHasConcealment = ReadBOOL();
-
-        if (MessageReadOverflow(1))
-            return 0;
-
-        if (bHasConcealment == 1)
-            nConcealment = ReadBYTE(7);
-
-        if (bRangedAttack == 1)
-            sVerb = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_RANGED_TOUCH_ATTACK);
-        else
-            sVerb = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_MELEE_TOUCH_ATTACK);
-
-        // Result codes 1 / 2 / 4 get their own string. 16 and 17 also publish the concealment value
-        // as token 0 and reset the speaker before fetching theirs.
-        switch (nResult)
-        {
-        case 1:
-            sResult = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_HIT);
-            break;
-        case 2:
-            sResult = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_CRITICAL_HIT);
-            break;
-        case 4:
-            sResult = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_MISS);
-            break;
-        case 16:
-            g_pTlkTable->SetCustomToken(0, CExoString(nConcealment));
-            sResult = g_pSWTlkTable->Fetch(STRREF_FMT_TARGET_CONCEALED, 0, 0, 0);
-            break;
-        case 17:
-            g_pTlkTable->SetCustomToken(0, CExoString(nConcealment));
-            sResult = g_pSWTlkTable->Fetch(STRREF_FMT_ATTACKER_MISS_CHANCE, 0, 0, 0);
-            break;
-        }
-
-        nSum = nRoll + nAttackBonus;
-
-        // The sign goes out as its own token, and the amount it signs goes out twice, as the signed
-        // magnitude (reusing nSum) and as the running total.
-        if (nAttackBonus < 0)
-        {
-            sSign = "-";
-            nAbs = -nAttackBonus;
-        }
-        else
-        {
-            sSign = "+";
-            nAbs = nAttackBonus;
-        }
-
-        if (g_pAppManager->m_pClientExoApp->GetObjectName(objId2, sName))
-        {
-            if (g_pAppManager->m_pClientExoApp->GetObjectName(objId1, sName0))
-            {
-                g_pTlkTable->SetCustomToken(0, sName0);
-            }
-            else
-            {
-#if KOTOR1
-                sFallback = g_pAppManager->m_pClientExoApp->GetGUIString(0);
-#else
-                sFallback = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OTHER);
-#endif
-                g_pTlkTable->SetCustomToken(0, sFallback);
-            }
-
-            g_pTlkTable->SetCustomToken(2, sName);
-        }
-        else
-        {
-#if KOTOR1
-            sName = g_pAppManager->m_pClientExoApp->GetGUIString(0);
-#else
-            sName = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OTHER);
-#endif
-
-            if (g_pAppManager->m_pClientExoApp->GetObjectName(objId1, sName0))
-            {
-                g_pTlkTable->SetCustomToken(0, sName0);
-            }
-            else
-            {
-#if KOTOR1
-                sFallback = g_pAppManager->m_pClientExoApp->GetGUIString(0);
-#else
-                sFallback = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OTHER);
-#endif
-                g_pTlkTable->SetCustomToken(0, sFallback);
-            }
-
-            g_pTlkTable->SetCustomToken(2, sName);
-        }
-
-        g_pTlkTable->SetCustomToken(1, sVerb);
-        g_pTlkTable->SetCustomToken(3, sResult);
-        g_pTlkTable->SetCustomToken(4, CExoString(nRoll));
-        g_pTlkTable->SetCustomToken(5, sSign);
-        g_pTlkTable->SetCustomToken(6, CExoString(nAbs));
-        g_pTlkTable->SetCustomToken(7, CExoString(nSum));
-        g_pTlkTable->SetCustomToken(8, CExoString(""));
-
-        sOut = g_pSWTlkTable->Fetch(STRREF_FMT_ATTEMPTS_ON, 0, 0, 0);
-        g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
-            sOut, kMessageTypeFeedback, 0);
-
-        bRet = 1;
-        break;
-    }
-
-    // 3, 5, 11, 18, 20 and 23 follow in later arms.
-    case 14:
-    {
-        CExoString sSign;
-
-        unsigned char nA;
-        char nB;
-        unsigned long long objId;
-        int nSum;
-        int nAbs;
-
-        objId = ReadOBJECTIDClient();
-        nA = ReadBYTE(5);
-        nB = ReadCHAR(8);
-
-        if (MessageReadOverflow(1))
-            return 0;
-
-        nSum = nB + nA;
-
-        // The sign string is the literal at the front of token 3; the amount it signs goes out twice,
-        // as the signed sum (tokens 1 and 5) and as the magnitude (token 4).
-        if (nB < 0)
-        {
-            sSign = "-";
-            nAbs = -nB;
-        }
-        else
-        {
-            sSign = "+";
-            nAbs = nB;
-        }
-
-        if (g_pAppManager->m_pClientExoApp->GetObjectName(objId, sName))
-        {
-            g_pTlkTable->SetCustomToken(0, sName);
-        }
-        else
-        {
-#if KOTOR1
-            sName = g_pAppManager->m_pClientExoApp->GetGUIString(0);
-#else
-            sName = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OTHER);
-#endif
-            g_pTlkTable->SetCustomToken(0, sName);
-        }
-
-        g_pTlkTable->SetCustomToken(1, CExoString(nSum));
-        g_pTlkTable->SetCustomToken(2, CExoString(nA));
-        g_pTlkTable->SetCustomToken(3, sSign);
-        g_pTlkTable->SetCustomToken(4, CExoString(nAbs));
-        g_pTlkTable->SetCustomToken(5, CExoString(nSum));
-
-        sOut = g_pSWTlkTable->Fetch(STRREF_FMT_INITIATIVE_ROLL, 0, 0, 0);
-        g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
-            sOut, kMessageTypeFeedback, 0);
-
-        bRet = 1;
-        break;
+        return 1;
     }
 
     case CC_MESSAGE_DISPEL:
@@ -7413,9 +7358,10 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         // A named spell list is "<strref 0> : <object name> : " followed by every spell's name,
         // comma separated. The count is a byte and each spell id a 9-bit value indexing the rules'
         // spell array; the name comes off the spell's own name strref.
+        unsigned long long objId;
         unsigned char nSpellCount;
 
-        unsigned long long objId = ReadOBJECTIDClient();
+        objId = ReadOBJECTIDClient();
         nSpellCount = ReadBYTE(8);
 
         if (MessageReadOverflow(1))
@@ -7440,7 +7386,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
 
         for (unsigned char i = 0; i < nSpellCount; i++)
         {
-            unsigned short nSpellId = ReadWORD(9);
+            int nSpellId = ReadWORD(9);
 
             if (MessageReadOverflow(1))
                 return 0;
@@ -7455,8 +7401,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
             sOut, kMessageTypeFeedback, 0);
 
-        bRet = 1;
-        break;
+        return 1;
     }
 
     case CC_MESSAGE_STEALTH_DETECTION:
@@ -7476,6 +7421,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         CExoString sSpotter;   // object 0's name -- token 0 of both spot lines
         CExoString sTarget;    // object 1's name -- token 1 of the summary, token 0 of the hide line
 
+        unsigned long long objSpotter;
         unsigned long long objTarget;
         int bHasData;
         short nSpotRoll;
@@ -7488,13 +7434,13 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         short nArc;
         short nMove;
         short nCombat;
-        unsigned long long objSpotter;
         short nSpotTotal;
         short nHideTotal;
 
         objSpotter = ReadOBJECTIDClient();
         objTarget = ReadOBJECTIDClient();
         bHasData = ReadBOOL();
+
         nSpotRoll = ReadSHORT(16);
         nHideRoll = ReadSHORT(16);
         nSpotRank = ReadSHORT(16);
@@ -7516,13 +7462,12 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
 
         if (bHasData != 0)
         {
+            nSpotTotal = nSpotRoll + nSpotRank + nSelfStationary + nDistance + nArc + nMove + nCombat;
+            nHideTotal = nHideRoll + nHideRank + nTargetStationary;
+
             g_pTlkTable->SetCustomToken(0, sSpotter);
             g_pTlkTable->SetCustomToken(1, sTarget);
-
-            nSpotTotal = nSpotRoll + nSpotRank + nSelfStationary + nDistance + nArc + nMove + nCombat;
             g_pTlkTable->SetCustomToken(2, CExoString(nSpotTotal));
-
-            nHideTotal = nHideRoll + nHideRank + nTargetStationary;
             g_pTlkTable->SetCustomToken(3, CExoString(nHideTotal));
 
             sOut = g_pSWTlkTable->Fetch(STRREF_FMT_DETECTS_STEALTH, 0, 0, 0);
@@ -7596,67 +7541,87 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
                 sOut, kMessageTypeFeedback, 0);
         }
 
-        bRet = 1;
-        break;
+        return 1;
     }
 
-    case CC_MESSAGE_FORCE_RESISTANCE_ROLL:
+    case CC_MESSAGE_MINE_DETECTION:
     {
-        // Two object readers and three bytes; the names go out at tokens 0 and 3, token 0 being the
-        // second reader.
-        unsigned long long objId1;
-        unsigned char nA;
-        unsigned char nB;
-        unsigned char nC;
+        // Two object names and three shorts, with the same payload published twice: once to the msg
+        // buffer with the flag set and once clear. Both GetObjectName results are discarded, and
+        // there is no unknown-name fallback here.
+        CExoString sName0;
+        CExoString sName1;
 
-        unsigned long long objId0 = ReadOBJECTIDClient();   // -> token 3
-        objId1 = ReadOBJECTIDClient();   // -> token 0
-        nA = ReadBYTE(8);
-        nB = ReadBYTE(8);
-        nC = ReadBYTE(8);
+        unsigned long long objId0;
+        unsigned long long objId1;
+        short nA;
+        short nB;
+        short nC;
+        short nSum;
+
+        objId0 = ReadOBJECTIDClient();
+        objId1 = ReadOBJECTIDClient();
+        nA = ReadSHORT(16);
+        nB = ReadSHORT(16);
+        nC = ReadSHORT(16);
 
         if (MessageReadOverflow(1))
             return 0;
 
-        if (g_pAppManager->m_pClientExoApp->GetObjectName(objId1, sName))
-        {
-            g_pTlkTable->SetCustomToken(0, sName);
-        }
-        else
-        {
-#if KOTOR1
-            sName = g_pAppManager->m_pClientExoApp->GetGUIString(0);
-#else
-            sName = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OTHER);
-#endif
-            g_pTlkTable->SetCustomToken(0, sName);
-        }
+        CExoString sMsg;
+        nSum = nB + nA;
 
-        g_pTlkTable->SetCustomToken(1, CExoString(nA));
-        g_pTlkTable->SetCustomToken(2, CExoString(nB));
+        g_pAppManager->m_pClientExoApp->GetObjectName(objId0, sName0);
+        g_pAppManager->m_pClientExoApp->GetObjectName(objId1, sName1);
 
-        if (g_pAppManager->m_pClientExoApp->GetObjectName(objId0, sName))
-        {
-            g_pTlkTable->SetCustomToken(3, sName);
-        }
-        else
-        {
-#if KOTOR1
-            sName = g_pAppManager->m_pClientExoApp->GetGUIString(0);
-#else
-            sName = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_OTHER);
-#endif
-            g_pTlkTable->SetCustomToken(3, sName);
-        }
+        g_pTlkTable->SetCustomToken(0, sName0);
+        g_pTlkTable->SetCustomToken(1, sName1);
+        g_pTlkTable->SetCustomToken(2, CExoString(nSum));
+        g_pTlkTable->SetCustomToken(3, CExoString(nC));
 
-        g_pTlkTable->SetCustomToken(4, CExoString(nC));
+        sOut = g_pSWTlkTable->Fetch(STRREF_FMT_DETECTS_VS_DC, 0, 0, 0);
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToMsgBuffer(
+            sOut, kMessageTypeFeedback, 1);
 
-        sOut = g_pSWTlkTable->Fetch(STRREF_FMT_FORCE_RESIST_ROLL, 0, 0, 0);
-        g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
+        g_pTlkTable->SetCustomToken(0, sName0);
+        g_pTlkTable->SetCustomToken(1, CExoString(nSum));
+        g_pTlkTable->SetCustomToken(2, CExoString(nA));
+        g_pTlkTable->SetCustomToken(3, CExoString(nB));
+
+        sOut = g_pSWTlkTable->Fetch(STRREF_FMT_AWARENESS_BREAKDOWN, 0, 0, 0);
+        g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToMsgBuffer(
             sOut, kMessageTypeFeedback, 0);
 
-        bRet = 1;
-        break;
+        return 1;
+    }
+
+    case CC_MESSAGE_FORCE_POINT_USAGE:
+    {
+        CExoString sText = ReadCExoString(32);
+        int nA = ReadINT(32);
+        int nB = ReadINT(32);
+        int nUnused2 = ReadINT(32);
+        (void)nUnused2;
+
+        int nModifier = nB - nA;
+
+        if (nB != 0)
+        {
+            CExoString sBuf;
+
+            if (nModifier >= 0)
+                sBuf.Format(const_cast<char*>(" %d (%d + %d "), nB, nA, nModifier);
+            else
+                sBuf.Format(const_cast<char*>(" %d (%d - %d "), nB, nA, abs(nModifier));
+
+            sOut = g_pTlkTable->GetSimpleString(STRREF_FORCE_POINTS_SPENT) + sBuf
+                 + g_pTlkTable->GetSimpleString(STRREF_FORCE_ADJUSTMENT) + CExoString(")");
+
+            g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
+                sOut, kMessageTypeFeedback, 0);
+        }
+
+        return 1;
     }
 
     case CC_MESSAGE_ATTACK_SUMMARY:
@@ -7700,7 +7665,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
             g_pTlkTable->SetCustomToken(0, sName);
         }
 
-        if (nAttackType >= 1 && nAttackType <= 3)
+        if (nAttackType == 1 || nAttackType == 2 || nAttackType == 3)
             sTokenValue = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_SUCCEEDS);
         else
             sTokenValue = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_FAILS);
@@ -7731,7 +7696,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
             sOut = sOut + g_pSWTlkTable->Fetch(STRREF_FMT_USED, 0, 0, 0) + CExoString(". ");
         }
 
-        if (nAttackType >= 1 && nAttackType <= 3)
+        if (nAttackType == 1 || nAttackType == 2 || nAttackType == 3)
             sTokenValue = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_HIT_CAPITALIZED);
         else
             sTokenValue = g_pAppManager->m_pClientExoApp->GetGUIString(STRREF_MISS_CAPITALIZED);
@@ -7740,7 +7705,9 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
 
         g_pTlkTable->SetCustomToken(1, CExoString(nDmg1));
         g_pTlkTable->SetCustomToken(2, CExoString(nDmg2));
-        g_pTlkTable->SetCustomToken(3, CExoString(nDmg3 > 0 ? nDmg3 : 0));
+        if (nDmg3 < 0)
+            nDmg3 = 0;
+        g_pTlkTable->SetCustomToken(3, CExoString(nDmg3));
 
         sOut = sOut + g_pSWTlkTable->Fetch(STRREF_FMT_ATTACK_VS_DEFENSE, 0, 0, 0);
 
@@ -7800,25 +7767,24 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
 
             switch (nKind)
             {
-            case 1:
+            case 1:  nStrRef = bFlag1 ? STRREF_IS_NOT_CONFUSED : STRREF_IS_CONFUSED; break;
 #if !KOTOR1  // K1: kinds 1..10 only
-            case 16:
+            case 16: nStrRef = bFlag1 ? STRREF_IS_NOT_CONFUSED : STRREF_IS_CONFUSED; break;
 #endif
-                     nStrRef = bFlag1 == 0 ? STRREF_IS_CONFUSED : STRREF_IS_NOT_CONFUSED; break;
-            case 2:  nStrRef = bFlag1 == 0 ? STRREF_IS_FRIGHTENED : STRREF_IS_NOT_FRIGHTENED; break;
-            case 3:  nStrRef = bFlag1 == 0 ? STRREF_IS_DROID_STUNNED : STRREF_IS_NOT_DROID_STUNNED; break;
-            case 4:  nStrRef = bFlag1 == 0 ? STRREF_IS_STUNNED : STRREF_IS_NOT_STUNNED; break;
-            case 5:  nStrRef = bFlag1 == 0 ? STRREF_IS_HELD : STRREF_IS_NOT_HELD; break;
-            case 6:  nStrRef = bFlag1 == 0 ? STRREF_IS_SLEEPING : STRREF_IS_NOT_SLEEPING; break;
-            case 7:  nStrRef = bFlag1 == 0 ? STRREF_IS_CHOKED : STRREF_IS_NOT_CHOKED; break;
-            case 8:  nStrRef = bFlag1 == 0 ? STRREF_IS_HORRIFIED : STRREF_IS_NOT_HORRIFIED; break;
-            case 9:  nStrRef = bFlag1 == 0 ? STRREF_IS_FORCE_PUSHED : STRREF_IS_NOT_FORCE_PUSHED; break;
-            case 10: nStrRef = bFlag1 == 0 ? STRREF_IS_IN_WHIRLWIND : STRREF_IS_NOT_IN_WHIRLWIND; break;
-#if !KOTOR1
-            case 14: nStrRef = bFlag1 == 0 ? STRREF_IS_KNOCKED_DOWN : STRREF_IS_NOT_KNOCKED_DOWN; break;
-            case 15: nStrRef = bFlag1 == 0 ? STRREF_IS_BEING_CRUSHED : STRREF_IS_NOT_BEING_CRUSHED; break;
-            case 18: nStrRef = bFlag1 == 0 ? STRREF_IS_MIND_TRICKED : STRREF_IS_NOT_MIND_TRICKED; break;
-            case 19: nStrRef = bFlag1 == 0 ? STRREF_IS_SCRAMBLED : STRREF_IS_NOT_SCRAMBLED; break;
+            case 4:  nStrRef = bFlag1 ? STRREF_IS_NOT_STUNNED : STRREF_IS_STUNNED; break;
+            case 7:  nStrRef = bFlag1 ? STRREF_IS_NOT_CHOKED : STRREF_IS_CHOKED; break;
+            case 9:  nStrRef = bFlag1 ? STRREF_IS_NOT_FORCE_PUSHED : STRREF_IS_FORCE_PUSHED; break;
+            case 2:  nStrRef = bFlag1 ? STRREF_IS_NOT_FRIGHTENED : STRREF_IS_FRIGHTENED; break;
+            case 3:  nStrRef = bFlag1 ? STRREF_IS_NOT_DROID_STUNNED : STRREF_IS_DROID_STUNNED; break;
+            case 5:  nStrRef = bFlag1 ? STRREF_IS_NOT_HELD : STRREF_IS_HELD; break;
+            case 6:  nStrRef = bFlag1 ? STRREF_IS_NOT_SLEEPING : STRREF_IS_SLEEPING; break;
+            case 10: nStrRef = bFlag1 ? STRREF_IS_NOT_IN_WHIRLWIND : STRREF_IS_IN_WHIRLWIND; break;
+            case 8:  nStrRef = bFlag1 ? STRREF_IS_NOT_HORRIFIED : STRREF_IS_HORRIFIED; break;
+#if !KOTOR1  // K1: kinds 1..10 only
+            case 14: nStrRef = bFlag1 ? STRREF_IS_NOT_KNOCKED_DOWN : STRREF_IS_KNOCKED_DOWN; break;
+            case 15: nStrRef = bFlag1 ? STRREF_IS_NOT_BEING_CRUSHED : STRREF_IS_BEING_CRUSHED; break;
+            case 18: nStrRef = bFlag1 ? STRREF_IS_NOT_MIND_TRICKED : STRREF_IS_MIND_TRICKED; break;
+            case 19: nStrRef = bFlag1 ? STRREF_IS_NOT_SCRAMBLED : STRREF_IS_SCRAMBLED; break;
 #endif
             }
 
@@ -7831,60 +7797,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToCombatBuffer(
             sOut, kMessageTypeFeedback, 1);
 
-        bRet = 1;
-        break;
-    }
-
-    case CC_MESSAGE_MINE_DETECTION:
-    {
-        // Two object names and three shorts, with the same payload published twice: once to the msg
-        // buffer with the flag set and once clear. Both GetObjectName results are discarded, and
-        // there is no unknown-name fallback here.
-        CExoString sName0;
-        CExoString sName1;
-
-        unsigned long long objId1;
-        short nA;
-        short nB;
-        short nC;
-        short nSum;
-
-        unsigned long long objId0 = ReadOBJECTIDClient();
-        objId1 = ReadOBJECTIDClient();
-        nA = ReadSHORT(16);
-        nB = ReadSHORT(16);
-        nC = ReadSHORT(16);
-
-        if (MessageReadOverflow(1))
-            return 0;
-
-        CExoString sMsg;
-
-        g_pAppManager->m_pClientExoApp->GetObjectName(objId0, sName0);
-        g_pAppManager->m_pClientExoApp->GetObjectName(objId1, sName1);
-
-        nSum = nB + nA;
-
-        g_pTlkTable->SetCustomToken(0, sName0);
-        g_pTlkTable->SetCustomToken(1, sName1);
-        g_pTlkTable->SetCustomToken(2, CExoString(nSum));
-        g_pTlkTable->SetCustomToken(3, CExoString(nC));
-
-        sOut = g_pSWTlkTable->Fetch(STRREF_FMT_DETECTS_VS_DC, 0, 0, 0);
-        g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToMsgBuffer(
-            sOut, kMessageTypeFeedback, 1);
-
-        g_pTlkTable->SetCustomToken(0, sName0);
-        g_pTlkTable->SetCustomToken(1, CExoString(nSum));
-        g_pTlkTable->SetCustomToken(2, CExoString(nA));
-        g_pTlkTable->SetCustomToken(3, CExoString(nB));
-
-        sOut = g_pSWTlkTable->Fetch(STRREF_FMT_AWARENESS_BREAKDOWN, 0, 0, 0);
-        g_pAppManager->m_pClientExoApp->GetInGameGui()->AppendToMsgBuffer(
-            sOut, kMessageTypeFeedback, 0);
-
-        bRet = 1;
-        break;
+        return 1;
     }
 
     case CC_MESSAGE_ATTACK_BREAKDOWN:
@@ -8083,8 +7996,19 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
 #endif
 
             CExoString sTmpAttackMod;   // ctor + dtor only (same dead family as case 4's strTmp)
-            int nAttackMod = nDexAttackMod == 0 ? nStrAttackMod : nDexAttackMod;
-            int nAttackModStrRef = nDexAttackMod == 0 ? STRREF_FMT_STRENGTH_MOD : STRREF_FMT_DEXTERITY_MOD;
+            int nAttackMod;
+            unsigned int nAttackModStrRef;
+
+            if (nDexAttackMod != 0)
+            {
+                nAttackMod = nDexAttackMod;
+                nAttackModStrRef = STRREF_FMT_DEXTERITY_MOD;
+            }
+            else
+            {
+                nAttackMod = nStrAttackMod;
+                nAttackModStrRef = STRREF_FMT_STRENGTH_MOD;
+            }
 
             if (nAttackMod != 0)
             {
@@ -8131,7 +8055,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         g_pTlkTable->SetCustomToken(1, CExoString(nTok1));
 
         CExoString sTok2;
-        sTok2 = g_pAppManager->m_pClientExoApp->GetGUIString(nSel == 0 ? STRREF_FAILURE : STRREF_SUCCESS);
+        sTok2 = g_pAppManager->m_pClientExoApp->GetGUIString(nSel ? STRREF_SUCCESS : STRREF_FAILURE);
         g_pTlkTable->SetCustomToken(2, sTok2);
 
         g_pTlkTable->SetCustomToken(3, CExoString(nTok3));
@@ -8147,7 +8071,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
     {
         // Nine ints, the fourth read and discarded. The first is required and gets custom token 0 plus
         // the leading strref; each of the remaining seven, when non-zero, gets its own token-0 publish
-        // and label. The arm leaves bRet at 0.
+        // and label. The arm returns 0.
         int nValue0 = ReadINT(32);
         int nValue1 = ReadINT(32);
         int nValue2 = ReadINT(32);
@@ -8218,7 +8142,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         // Damage breakdown, the last of the three 31-int wire records. The field names come from the
         // damage signal the server fills it from:
         //   0..2   the physical trio, summed positive into nValues[2] and rendered as one term
-        //   3..13  the remaining damage types (per-slot label from s_anDamageTypeLabels)
+        //   3..13  the remaining damage types (per-slot label, chosen by the switch below)
         //   14     m_anDamage[14] == the base damage: the arm's gate, and the head of token 0
         //   15     m_nDamageRoll     (read, dropped)
         //   16     m_nStrDamageBonus     -> label, sep " "
@@ -8288,7 +8212,26 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         for (i = 0; i < 14; i++)
         {
             int nDamage = nValues[i];
-            uint64_t nStrRef = s_anDamageTypeLabels[i];
+            uint64_t nStrRef;
+
+            switch (i)
+            {
+            case 0:
+            case 1:
+            case 2:  nStrRef = STRREF_DAMAGE_AMOUNT_PHYSICAL; break;
+            case 3:  nStrRef = STRREF_DAMAGE_AMOUNT_UNIVERSAL; break;
+            case 4:  nStrRef = STRREF_DAMAGE_AMOUNT_ACID; break;
+            case 5:  nStrRef = STRREF_DAMAGE_AMOUNT_COLD; break;
+            case 6:  nStrRef = STRREF_DAMAGE_AMOUNT_LIGHT_SIDE; break;
+            case 7:  nStrRef = STRREF_DAMAGE_AMOUNT_ELECTRICAL; break;
+            case 8:  nStrRef = STRREF_DAMAGE_AMOUNT_FIRE; break;
+            case 9:  nStrRef = STRREF_DAMAGE_AMOUNT_DARK_SIDE; break;
+            case 10: nStrRef = STRREF_DAMAGE_AMOUNT_SONIC; break;
+            case 11: nStrRef = STRREF_DAMAGE_AMOUNT_ION; break;
+            case 12: nStrRef = STRREF_DAMAGE_AMOUNT_ENERGY; break;
+            case 13: nStrRef = STRREF_DAMAGE_AMOUNT_POISON; break;
+            default: nStrRef = 0; break;
+            }
 
             if (nDamage < 1)
                 continue;
@@ -8413,7 +8356,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
                 sOut, kMessageTypeFeedback, 0);
         }
 
-        // The arm leaves bRet at 0.
+        // The arm returns 0.
         break;
     }
 
@@ -8428,8 +8371,8 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         // Nine ints go in and only the second and the ninth are kept: the second is the display
         // selector, the ninth is a variant discriminator that the arm rejects outright at -1 and 1.
         // The variant selects one of a small run of adjacent strrefs and the selector picks a token-1
-        // string out of a switch whose 11/12/13/17 arms are the default (strref 0). Also note the arm
-        // does not set bRet: like case 21 it just `break`s, leaving bRet at 0.
+        // string out of a switch whose 11/12/13/17 arms are the default (strref 0). Like
+        // case 21, the arm `break`s and so returns 0.
         unsigned long long objId = ReadOBJECTIDClient();
         int nUnused0 = ReadINT(32);
         (void)nUnused0;
@@ -8481,25 +8424,28 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
             switch (nKind)
             {
             case 1:  nKindStrRef = STRREF_IS_CONFUSED; break;
+#if !KOTOR1  // K1: kinds 1..10 only
+            case 16: nKindStrRef = STRREF_IS_CONFUSED; break;
+#endif
+            case 4:  nKindStrRef = STRREF_IS_STUNNED; break;
+            case 7:  nKindStrRef = STRREF_IS_CHOKED; break;
+            case 9:  nKindStrRef = STRREF_IS_FORCE_PUSHED; break;
             case 2:  nKindStrRef = STRREF_IS_FRIGHTENED; break;
             case 3:  nKindStrRef = STRREF_IS_DROID_STUNNED; break;
-            case 4:  nKindStrRef = STRREF_IS_STUNNED; break;
             case 5:  nKindStrRef = STRREF_IS_HELD; break;
             case 6:  nKindStrRef = STRREF_IS_SLEEPING; break;
-            case 7:  nKindStrRef = STRREF_IS_CHOKED; break;
-            case 8:  nKindStrRef = STRREF_IS_HORRIFIED; break;
-            case 9:  nKindStrRef = STRREF_IS_FORCE_PUSHED; break;
             case 10: nKindStrRef = STRREF_IS_IN_WHIRLWIND; break;
+            case 8:  nKindStrRef = STRREF_IS_HORRIFIED; break;
 #if !KOTOR1  // K1: kinds 1..10 only
             case 14: nKindStrRef = STRREF_IS_KNOCKED_DOWN; break;
             case 15: nKindStrRef = STRREF_IS_BEING_CRUSHED; break;
-            case 16: nKindStrRef = STRREF_IS_CONFUSED; break;
             case 18: nKindStrRef = STRREF_IS_MIND_TRICKED; break;
             case 19: nKindStrRef = STRREF_IS_SCRAMBLED; break;
 #endif
             }
 
-            g_pTlkTable->SetCustomToken(1, g_pSWTlkTable->Fetch(nKindStrRef, 0, 0, 0));
+            CExoString sKind = g_pSWTlkTable->Fetch(nKindStrRef, 0, 0, 0);
+            g_pTlkTable->SetCustomToken(1, sKind);
         }
 
         sOut = sTmp + g_pSWTlkTable->Fetch(nStrRef, 0, 0, 0);
@@ -8522,8 +8468,8 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         // five blocks differ only in whether they use a feat or a spell.
         //
         // Token 1 is the deflect total, token 2 the assembled string and token 3 the attack total; the
-        // line goes to the combat buffer. A zero deflect total ends the arm early, and the arm leaves
-        // bRet at 0.
+        // line goes to the combat buffer. A zero deflect total ends the arm early, and the arm returns
+        // 0.
         unsigned long long objId = ReadOBJECTIDClient();
 
         int nDeflectResult = ReadINT(32);            // m_nDeflectResult -- read, never used
@@ -8654,7 +8600,7 @@ int CSWCMessage::HandleServerToPlayerCCMessage(unsigned char nType)
         break;
     }
 
-    return bRet;
+    return 0;
 }
 
 #if KOTOR1
@@ -10413,16 +10359,38 @@ int CSWCMessage::HandleServerToPlayerUpdate_CharacterSheet()
     return 1;
 }
 
+// The byte compare the rebuild test makes for the phenotype and the gender.
+static inline bool AppearanceByteIs(unsigned char nWanted, unsigned char nCurrent)
+{
+    return nCurrent == nWanted;
+}
+
 int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
 {
+    unsigned char nItems;
+    int nRightHandInstant;
+    int bReattached;
+    CSWCCreatureAppearance* pAppearance;
+    unsigned char nRebuildFlags;
+    int bAppearanceChanged;
+#if !KOTOR1
+    bool bGenericHead;
+#endif
+    char cAction;
+    CSWCModule* pModule;
+    CGameObjectArray* pObjectArray;
+    CSWCCreature* pCreature;
+    unsigned int nBaseItem;
+    CSWBaseItem* pBaseItem;
+    CSWCItem* pItem;
+    unsigned int nSlot;
+    CSWCPlayer* pPlayer;
     CExoString sFirstName;
     CExoString sLastName;
     unsigned long long oidObject;
     unsigned short nFieldMask;
-    CGameObjectArray* pObjectArray;
-    CSWCCreature* pCreature;
-    CSWCModule* pModule;
     CSWCArea* pArea;
+    unsigned char i;
     CCAppearanceInfo appearance;
 
     oidObject = ReadOBJECTIDClient();
@@ -10514,12 +10482,10 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
 
     // Which parts of the model actually have to be rebuilt. The full value means "everything" (the
     // row/gender/variant triple moved), and the three narrow bits below can only ever add to it.
-    CSWCCreatureAppearance* pAppearance = pCreature->m_pCreatureAppearance;
-    unsigned char nRebuildFlags;
-    bool bAppearanceChanged;
+    pAppearance = pCreature->m_pCreatureAppearance;
     if (appearance.core.m_nAppearanceId == pAppearance->m_nAppearanceId &&
-        appearance.core.m_nPhenotype == pAppearance->m_nPhenotype &&
-        appearance.core.m_nGender == pAppearance->m_nGender)
+        AppearanceByteIs(appearance.core.m_nPhenotype, pAppearance->m_nPhenotype) &&
+        AppearanceByteIs(appearance.core.m_nGender, pAppearance->m_nGender))
     {
         bAppearanceChanged = 0;
         nRebuildFlags = 0;
@@ -10547,19 +10513,19 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
     int bLeftHandTouched = 0;
     int bRightHandTouched = 0;
     int nLeftHandInstant = 0;
-    int nRightHandInstant = 0;
+    nRightHandInstant = 0;
 
     if (nFieldMask & MSG_APPEARANCE_UPDATE_EQUIPMENT)
     {
-        unsigned char nItems = ReadBYTE(8);
+        nItems = ReadBYTE(8);
         if (MessageReadOverflow(1))
             return 0;
 
-        for (unsigned char i = 0; i < nItems; i++)
+        for (i = 0; i < nItems; i++)
         {
-            char cAction = ReadCHAR(8);
+            cAction = ReadCHAR(8);
             oidObject = ReadOBJECTIDClient();
-            unsigned int nSlot = ReadDWORD(32);
+            nSlot = ReadDWORD(32);
             if (nSlot == MSG_SLOT_RIGHT_WEAPON)
                 nRightHandInstant = ReadBOOL();
             else if (nSlot == MSG_SLOT_LEFT_WEAPON)
@@ -10569,14 +10535,13 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
 
             if (cAction == 'A')
             {
-                unsigned int nBaseItem;
-                unsigned char nBodyVariation;
                 unsigned char nAppearance;
+                unsigned char nBodyVariation;
                 unsigned char nTextureVariation;
                 HandleServerToPlayerItemAppearance(&nBaseItem, &nAppearance,
                                                    &nBodyVariation, &nTextureVariation);
 
-                CSWCItem* pItem = g_pAppManager->m_pClientExoApp->GetItemByGameObjectID(oidObject);
+                pItem = g_pAppManager->m_pClientExoApp->GetItemByGameObjectID(oidObject);
                 if (pItem == NULL)
                 {
                     // Not in the object array yet, so build it locally and add it under the
@@ -10600,7 +10565,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
 
                 HandleServerToPlayerActiveItemProperties(oidObject);
 
-                CSWBaseItem* pBaseItem = g_pRules->GetBaseItem(pItem->m_baseItem);
+                pBaseItem = g_pRules->GetBaseItem(pItem->m_baseItem);
                 if (pBaseItem->m_nModelType == 1)
                 {
                     appearance.core.m_bTypeVariant = nBodyVariation;
@@ -10610,30 +10575,18 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
                 // Kreia and Visas keep their own head-slot art; the Handmaiden only does so while she
                 // wears appearance row 454. For those three the head model is left alone.
 #if KOTOR1  // K1: no per-companion head-slot exceptions
-                int bGenericHead = 1;
-
-                // Only the head and weapon-hand slots carry items with their own model.
                 if (nSlot == MSG_SLOT_HEAD || nSlot == MSG_SLOT_RIGHT_WEAPON || nSlot == MSG_SLOT_LEFT_WEAPON)
                 {
-                    Gob* pItemModel = pItem->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1);
-                    if (pItemModel == NULL)
+                    if (pItem->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1) == NULL)
                     {
-                        if (nSlot != 1 || bGenericHead)
-                        {
-                            pItem->LoadModel(pItem->m_modelResRef, CSWCAnimBase::ANIM_MODEL_BODY, 0);
-                            if (pBaseItem->m_bHasEnvMap == 1)
-                                pItem->SetEnvMap(CSWCAnimBase::ANIM_MODEL_BODY, 1, CResRef("default"));
-                        }
-                    }
-                    else if (!(nSlot != 1 || bGenericHead))
-                    {
-                        pItem->SetEnvMap(static_cast<unsigned char>(CSWCAnimBase::ANIM_MODEL_BODY), 0, 1, CResRef("DEFAULT"));
-                        pItem->UnloadModel(static_cast<unsigned char>(CSWCAnimBase::ANIM_MODEL_BODY));
+                        pItem->LoadModel(pItem->m_modelResRef, CSWCAnimBase::ANIM_MODEL_BODY, 0);
+                        if (pBaseItem->m_bHasEnvMap == 1)
+                            pItem->SetEnvMap(CSWCAnimBase::ANIM_MODEL_BODY, 1, CResRef("default"));
                     }
                 }
 #else
+                bGenericHead = 1;
                 CSWSCreature* pServerCreature = pCreature->GetServerCreature();
-                bool bGenericHead = 1;
                 if (pServerCreature != NULL)
                 {
                     if (pServerCreature->m_sTag.CompareNoCase("kreia") == 0 &&
@@ -10656,14 +10609,14 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
                     pItemModel = pItem->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1);
                     if (pItemModel == NULL)
                     {
-                        if (nSlot != 1 || bGenericHead)
+                        if (!(nSlot == 1 && !bGenericHead))
                         {
                             pItem->LoadModel(pItem->m_modelResRef, CSWCAnimBase::ANIM_MODEL_BODY, 0);
                             if (pBaseItem->m_bHasEnvMap == 1)
                                 pItem->SetEnvMap(CSWCAnimBase::ANIM_MODEL_BODY, 1, CResRef("default"));
                         }
                     }
-                    else if (!(nSlot != 1 || bGenericHead))
+                    else if (nSlot == 1 && !bGenericHead)
                     {
                         pItem->SetEnvMap(static_cast<unsigned char>(CSWCAnimBase::ANIM_MODEL_BODY), 0, 1, CResRef("DEFAULT"));
                         pItem->UnloadModel(static_cast<unsigned char>(CSWCAnimBase::ANIM_MODEL_BODY));
@@ -10673,7 +10626,6 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
 
                 pItem->AttachToScene(pArea->m_pScene);
 
-#if KOTOR1
                 if (nSlot == MSG_SLOT_BODY)
                 {
                     pItem->AttachToScene(NULL);
@@ -10708,45 +10660,9 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
                         bRightHandTouched = 1;
                     }
                 }
-#else
-                if (nSlot == MSG_SLOT_BODY)
-                {
-                    // For body armour the item's model is not drawn; its six part numbers are
-                    // folded into the creature's appearance instead.
-                    pItem->AttachToScene(NULL);
-                    pCreature->GetArmourClass();
-                    appearance.core.m_bArmorEquipped = 1;
-                    appearance.core.m_aBodyParts[0] = pItem->m_aModelParts[0];
-                    appearance.core.m_aBodyParts[1] = pItem->m_aModelParts[1];
-                    appearance.core.m_aBodyParts[2] = pItem->m_aModelParts[2];
-                    appearance.core.m_aBodyParts[3] = pItem->m_aModelParts[3];
-                    appearance.core.m_aBodyParts[4] = pItem->m_aModelParts[4];
-                    appearance.core.m_aBodyParts[5] = pItem->m_aModelParts[5];
-                    pCreature->EquipToInventorySlot(MSG_SLOT_BODY, pItem, 0);
-                    nRebuildFlags |= kRebuildBody;
-                }
-                if (nSlot == MSG_SLOT_RIGHT_WEAPON)
-                {
-                    pRightHandItem = pItem;
-                    bRightHandTouched = 1;
-                }
-                if (nSlot == MSG_SLOT_HEAD)
-                {
-                    pItem->AttachToScene(NULL);
-                    appearance.core.m_oidHeadItem = oidObject;
-                    pCreature->EquipToInventorySlot(MSG_SLOT_HEAD, pItem, 0);
-                    nRebuildFlags |= kRebuildHead;
-                }
-                else if (nSlot == MSG_SLOT_LEFT_WEAPON)
-                {
-                    pLeftHandItem = pItem;
-                    bLeftHandTouched = 1;
-                }
-#endif
             }
             else if (cAction == 'D')
             {
-                unsigned char nBit = 0;
                 if (nSlot == MSG_SLOT_BODY)
                 {
                     appearance.core.m_aBodyParts[0] = 0;
@@ -10758,15 +10674,13 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
                     pCreature->GetArmourClass();
                     appearance.core.m_bArmorEquipped = 0;
                     appearance.core.m_bTypeVariant = 0;
-                    nBit = kRebuildBody;
+                    nRebuildFlags |= kRebuildBody;
                 }
                 else if (nSlot == MSG_SLOT_HEAD)
                 {
                     appearance.core.m_oidHeadItem = CGameObjectArray::INVALIDOBJID;
-                    nBit = kRebuildHead;
+                    nRebuildFlags |= kRebuildHead;
                 }
-                nRebuildFlags |= nBit;
-
                 if (nSlot == MSG_SLOT_LEFT_WEAPON)
                 {
                     pLeftHandItem = NULL;
@@ -10777,7 +10691,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
                     pRightHandItem = NULL;
                     bRightHandTouched = 1;
                 }
-                else
+                if (nSlot != MSG_SLOT_LEFT_WEAPON && nSlot != MSG_SLOT_RIGHT_WEAPON)
                 {
                     pCreature->EquipToInventorySlot(nSlot, NULL, 0);
                 }
@@ -10835,8 +10749,10 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
             // Only detach the incoming item when it is not already one of the creature's own two weapon
             // models, since re-attaching those would drop them out of the scene. The guard is a bitwise
             // or, so all four lookups run.
-            if (static_cast<int>(pCreature->GetModel(CSWCAnimBase::ANIM_MODEL_LEFT_ITEM_BODY, 1) != pLeftHandItem->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1)) &
-                static_cast<int>(pCreature->GetModel(CSWCAnimBase::ANIM_MODEL_RIGHT_ITEM_BODY, 1) != pLeftHandItem->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1)))
+            int bInHand = pCreature->GetModel(CSWCAnimBase::ANIM_MODEL_LEFT_ITEM_BODY, 1) == pLeftHandItem->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1);
+            bInHand |= pCreature->GetModel(CSWCAnimBase::ANIM_MODEL_RIGHT_ITEM_BODY, 1) == pLeftHandItem->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1);
+            int bDetach = !bInHand;
+            if (bDetach)
                 pLeftHandItem->AttachToScene(NULL);
 
             pCreature->SetLastInstant(MSG_SLOT_LEFT_WEAPON, nLeftHandInstant);
@@ -10865,8 +10781,10 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
     {
         if (pRightHandItem != NULL)
         {
-            if (static_cast<int>(pCreature->GetModel(CSWCAnimBase::ANIM_MODEL_LEFT_ITEM_BODY, 1) != pRightHandItem->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1)) &
-                static_cast<int>(pCreature->GetModel(CSWCAnimBase::ANIM_MODEL_RIGHT_ITEM_BODY, 1) != pRightHandItem->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1)))
+            int bInHand = pCreature->GetModel(CSWCAnimBase::ANIM_MODEL_LEFT_ITEM_BODY, 1) == pRightHandItem->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1);
+            bInHand |= pCreature->GetModel(CSWCAnimBase::ANIM_MODEL_RIGHT_ITEM_BODY, 1) == pRightHandItem->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 1);
+            int bDetach = !bInHand;
+            if (bDetach)
                 pRightHandItem->AttachToScene(NULL);
 
             pCreature->SetLastInstant(MSG_SLOT_RIGHT_WEAPON, nRightHandInstant);
@@ -10898,9 +10816,14 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
     pCreature->UpdateShadowBlob();
 
     if (bAppearanceChanged)
+    {
         pCreature->AttachToScene(pArea->m_pScene);
+        bReattached = 1;
+    }
     else
-        bAppearanceChanged = 0;
+    {
+        bReattached = 0;
+    }
 
     if (g_pAppManager->m_pClientExoApp->GetPlayerCreature() == pCreature)
     {
@@ -10909,9 +10832,10 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
             if (pCreature->m_nAppearanceRequestTimer != 0)
                 pCreature->m_bCameraReattachPending = 1;
         }
-        else if (bAppearanceChanged)
+        else if (bReattached)
         {
-            if (pModule->m_pCamera == NULL)
+            CAurCamera* pCamera = pModule->m_pCamera;
+            if (pCamera == NULL)
                 return 0;
             pModule->SetCameraFollow(pCreature->m_objectId, 0);
         }
@@ -10921,13 +10845,16 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
         // The player's creature id points at us but the cached pointer does not -- the party leader
         // just changed body, so re-point the player record and re-seat the camera.
         CClientExoApp* pApp = g_pAppManager->m_pClientExoApp;
-        CSWCPlayer* pPlayer = pApp->GetPlayerByGameObjectID(pApp->GetPlayerCreatureId());
+        pPlayer = pApp->GetPlayerByGameObjectID(pApp->GetPlayerCreatureId());
         if (pPlayer != NULL)
             pPlayer->m_gameObjectId = pCreature->m_objectId;
         g_pAppManager->m_pClientExoApp->SetPlayerCreature(pCreature->m_objectId);
 
-        pModule = g_pAppManager->m_pClientExoApp->GetModule();
-        if (pModule == NULL || pModule->m_pCamera == NULL)
+        CSWCModule* pNewModule = g_pAppManager->m_pClientExoApp->GetModule();
+        if (pNewModule == NULL)
+            return 0;
+        CAurCamera* pCamera = pNewModule->m_pCamera;
+        if (pCamera == NULL)
             return 0;
 
         g_pAppManager->m_pClientExoApp->GetPlayerByGameObjectID(oidObject);
@@ -10939,7 +10866,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Appearance()
         }
         else
         {
-            pModule->SetCameraFollow(pCreature->m_objectId, 0);
+            pNewModule->SetCameraFollow(pCreature->m_objectId, 0);
         }
     }
 
@@ -11563,6 +11490,7 @@ int CSWCMessage::HandleServerToPlayerUpdate_PlayerInfo()
 int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long objId,
                                                            unsigned int nFieldMask)
 {
+    int bName = nFieldMask & MSG_OBJECT_UPDATE_NAME;
     int i;
     CResRef resPortrait;
 
@@ -11579,8 +11507,8 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
     int                aKillingBlow[3];
     unsigned char      aWeaponSound[3];
 
-    Vector vPosition = { 0.0f, 0.0f, 0.0f };
-    Vector vOrientation = { 0.0f, 0.0f, 0.0f };
+    Vector vPosition;
+    Vector vOrientation;
 
     CSWCCreature* pCreature = g_pAppManager->m_pClientExoApp->GetCreatureByGameObjectID(objId);
     CSWCCreatureStats* pStats = (pCreature != NULL) ? pCreature->m_pStats : NULL;
@@ -11658,15 +11586,22 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
 
     unsigned short nAnim = (pCreature != NULL) ? static_cast<CSWCObject*>(pCreature)->GetCurrentAnimation() : 0;
 
-    unsigned char nAttackKind = 0;
-    float fAttackX = 0.0f;
+    unsigned char nAttackKind K2_UNSET;
     unsigned char nAttackCount = 0;
+    int bHasAttackData = 1;
     unsigned long long oidAttackTarget K2_UNSET;
-    float fAttackY = 0.0f;
-    float fAttackZ = 0.0f;
     int nSpellId K2_UNSET;
+#if KOTOR1  // K1 leaves the count unset when no animation is on the wire
+    unsigned short nWayPointCount K2_UNSET;
+#else
+    unsigned short nWayPointCount = 0;
+#endif
+    int bMoving = 0;
+    float fSpeed = 1.0f;
     int nSpellData K2_UNSET;
-    int bHasAttackData = 0;
+    float fAttackZ = 0.0f;
+    float fAttackY = 0.0f;
+    float fAttackX = 0.0f;
 
     if (nFieldMask & MSG_OBJECT_UPDATE_ANIMATION)
     {
@@ -11700,36 +11635,40 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
         }
 
         // The conjure and cast family carries the spell id and its target.
-        switch (nAnim)
+        if (nAnim == SERVER_ANIMATION_CONJURE_1 ||
+            nAnim == SERVER_ANIMATION_CONJURE_2 ||
+            nAnim == SERVER_ANIMATION_CONJURE_3 ||
+            nAnim == SERVER_ANIMATION_CAST_1 ||
+            nAnim == SERVER_ANIMATION_CAST_2 ||
+            nAnim == SERVER_ANIMATION_CAST_3 ||
+            nAnim == SERVER_ANIMATION_CAST_4 ||
+            nAnim == SERVER_ANIMATION_THROW_SABER_LOOP ||
+            nAnim == SERVER_ANIMATION_POWER_ATTACK)
         {
-        case SERVER_ANIMATION_CONJURE_1: case SERVER_ANIMATION_CONJURE_2: case SERVER_ANIMATION_CAST_1: case SERVER_ANIMATION_CAST_2: case SERVER_ANIMATION_CAST_3: case SERVER_ANIMATION_CAST_4:
-        case SERVER_ANIMATION_THROW_SABER_LOOP: case SERVER_ANIMATION_POWER_ATTACK: case SERVER_ANIMATION_CONJURE_3:
             nSpellId = ReadDWORD(32);
-            oidAttackTarget = ReadOBJECTIDClient();
+            unsigned long long oidConjureTarget = ReadOBJECTIDClient();
             if (MessageReadOverflow(1))
                 return 0;
             if (pCreature != NULL)
             {
                 pCreature->m_conjureSpellId = nSpellId;
-                pCreature->m_conjureTargetId = oidAttackTarget;
+                pCreature->m_conjureTargetId = oidConjureTarget;
             }
-            break;
-        default:
-            break;
         }
 
         // A narrower sub-family also carries what is being aimed at: 2 a world point, 1 an object,
         // anything else neither.
-        switch (nAnim)
+        if (nAnim == SERVER_ANIMATION_CAST_1 ||
+            nAnim == SERVER_ANIMATION_CAST_2 ||
+            nAnim == SERVER_ANIMATION_CAST_3 ||
+            nAnim == SERVER_ANIMATION_CAST_4 ||
+            nAnim == SERVER_ANIMATION_THROW_SABER_LOOP ||
+            nAnim == SERVER_ANIMATION_POWER_ATTACK)
         {
-        case SERVER_ANIMATION_CAST_1: case SERVER_ANIMATION_CAST_2: case SERVER_ANIMATION_CAST_3: case SERVER_ANIMATION_CAST_4: case SERVER_ANIMATION_THROW_SABER_LOOP: case SERVER_ANIMATION_POWER_ATTACK:
             nAttackKind = ReadBYTE(8);
             if (nAttackKind == 1)
             {
                 oidAttackTarget = ReadOBJECTIDClient();
-                fAttackX = 0.0f;
-                fAttackY = 0.0f;
-                fAttackZ = 0.0f;
             }
             else if (nAttackKind == 2)
             {
@@ -11738,20 +11677,9 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
                 fAttackZ = ReadFLOAT(1.0f, 32);
                 oidAttackTarget = OBJECT_INVALID;
             }
-            else
-            {
-                fAttackX = 0.0f;
-                fAttackY = 0.0f;
-                fAttackZ = 0.0f;
-            }
             nSpellData = ReadDWORD(32);
-            bHasAttackData = 1;
             if (MessageReadOverflow(1))
                 return 0;
-            break;
-        default:
-            bHasAttackData = 1;
-            break;
         }
     }
     else
@@ -11763,10 +11691,6 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
             nAnim = static_cast<CSWCObject*>(pCreature)->GetCurrentAnimation();
             bHasAttackData = 0;
         }
-        else
-        {
-            bHasAttackData = 1;
-        }
     }
 
     if (nFieldMask & MSG_OBJECT_UPDATE_VISUAL_EFFECTS)
@@ -11775,7 +11699,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
             return 0;
     }
 
-    unsigned char nMoveKind = 0;
+    unsigned char nMoveKind;
     if (nFieldMask & MSG_OBJECT_UPDATE_ANIMATION)
     {
         nMoveKind = ReadBYTE(8);
@@ -11785,6 +11709,7 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
     }
     else
     {
+        nMoveKind = 0;
         if (pCreature == NULL)
             goto LTailMask;
     }
@@ -11800,15 +11725,6 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
 
     {
         unsigned short nCurrent = static_cast<CSWCObject*>(pCreature)->GetCurrentAnimation();
-
-        // The way-point state is declared up front because the keep-the-loop-running arms of the
-        // animation cascade below jump straight into the discard path.
-        unsigned short nWayPointCount = 0;
-        int bMoving = 0;
-        float fSpeed = 1.0f;
-        Vector* pWayPoints;
-        unsigned short nWayPointIndex;
-        int bDropped = 0;
 
         if (static_cast<CSWCObject*>(pCreature)->AnimationStationary(nCurrent) == 0
                 && static_cast<CSWCObject*>(pCreature)->AnimationStationary(nAnim) == 1
@@ -11902,17 +11818,27 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
                 {
                     // Each of these plays a fixed cast overlay and then hands the resolved spell to the
                     // fire-and-forget queue.
-                    unsigned short nOverlay;
                     switch (nAnim)
                     {
-                    case SERVER_ANIMATION_THROW_SABER_LOOP: nOverlay = SERVER_ANIMATION_THROW_SABER_LOOP_OVERLAY; break;
-                    case SERVER_ANIMATION_CAST_1: nOverlay = SERVER_ANIMATION_CAST_1_OVERLAY; break;
-                    case SERVER_ANIMATION_CAST_2: nOverlay = SERVER_ANIMATION_CAST_2_OVERLAY; break;
-                    case SERVER_ANIMATION_CAST_3: nOverlay = SERVER_ANIMATION_CAST_3_OVERLAY; break;
-                    case SERVER_ANIMATION_CAST_4: nOverlay = SERVER_ANIMATION_CAST_4_OVERLAY; break;
-                    default:     nOverlay = SERVER_ANIMATION_POWER_ATTACK; break;
+                    case SERVER_ANIMATION_CAST_1:
+                        pCreature->SetAnimation(SERVER_ANIMATION_CAST_1_OVERLAY, 0, 0);
+                        break;
+                    case SERVER_ANIMATION_CAST_2:
+                        pCreature->SetAnimation(SERVER_ANIMATION_CAST_2_OVERLAY, 0, 0);
+                        break;
+                    case SERVER_ANIMATION_CAST_3:
+                        pCreature->SetAnimation(SERVER_ANIMATION_CAST_3_OVERLAY, 0, 0);
+                        break;
+                    case SERVER_ANIMATION_CAST_4:
+                        pCreature->SetAnimation(SERVER_ANIMATION_CAST_4_OVERLAY, 0, 0);
+                        break;
+                    case SERVER_ANIMATION_THROW_SABER_LOOP:
+                        pCreature->SetAnimation(SERVER_ANIMATION_THROW_SABER_LOOP_OVERLAY, 0, 0);
+                        break;
+                    case SERVER_ANIMATION_POWER_ATTACK:
+                        pCreature->SetAnimation(SERVER_ANIMATION_POWER_ATTACK, 0, 0);
+                        break;
                     }
-                    pCreature->SetAnimation(nOverlay, 0, 0);
 
                     CSWCCombatAttackData* pData = new CSWCCombatAttackData;
                     pData->m_nDataType = CSWCCombatAttackData::ATTACK_DATA_CAST;
@@ -11951,12 +11877,12 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
             // A stationary creature only takes a way-point run the server tagged, when something is
             // moving and the tag differs from the one already applied. Otherwise the points are read
             // off the wire and thrown away so the stream stays in sync.
-            if (nMoveKind == 0 || (bMoving == 0 && pCreature->m_bHasWayPointSpeed == 0)
+            if ((!bMoving && !pCreature->m_bHasWayPointSpeed) || nMoveKind == 0
                     || pCreature->m_appliedCommandTag == nMoveKind)
             {
                 pCreature->SetWayPoints(0, NULL);
 #if !KOTOR1  // K1 leaves the discarded points unread on the wire
-                for (i = 0; i < nWayPointCount; i++)
+                for (i = nWayPointCount; i != 0; i--)
                 {
                     ReadFLOAT(1.0f, 32);
                     ReadFLOAT(1.0f, 32);
@@ -11981,6 +11907,8 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
             else
             {
                 unsigned short nCurrentCount;
+                Vector* pWayPoints;
+                unsigned short nWayPointIndex;
                 pCreature->GetWayPoints(&nCurrentCount, &pWayPoints, &nWayPointIndex);
                 nWayPointCount = nCurrentCount;
             }
@@ -11989,18 +11917,14 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
         }
 
         // An empty run is dropped; otherwise it is applied.
-        if (nWayPointCount != 0)
+        if (nWayPointCount > 0)
         {
-            pCreature->m_bHasWayPointSpeed = (bMoving != 0) ? 1 : (pCreature->m_bHasWayPointSpeed != 0);
+            pCreature->m_bHasWayPointSpeed = bMoving || pCreature->m_bHasWayPointSpeed;
             pCreature->m_fWayPointSpeed = fSpeed;
         }
-        else
-        {
-            bDropped = 1;
-        }
 
-        Vector vGround = { 0.0f, 0.0f, 0.0f };
-        if (static_cast<CSWCObject*>(pCreature)->AnimationStationary(nAnim) == 0 && !bDropped)
+        Vector vGround;
+        if (static_cast<CSWCObject*>(pCreature)->AnimationStationary(nAnim) == 0 && nWayPointCount > 0)
         {
             if (nFieldMask & MSG_OBJECT_UPDATE_ANIMATION)
             {
@@ -12058,8 +11982,8 @@ int CSWCMessage::HandleServerToPlayerCreatureUpdate_Update(unsigned long long ob
                     pCreature->SetGroundNormal(vGround);
                 }
 
-                float qy = pCreature->m_position.y - vPosition.y;
                 float qx = pCreature->m_position.x - vPosition.x;
+                float qy = pCreature->m_position.y - vPosition.y;
                 float qz = pCreature->m_position.z - vPosition.z;
                 if (!(dot(pCreature->m_position, pCreature->m_position) <= 1.0e-5f))
                 {
@@ -12083,24 +12007,26 @@ LNoCreature:
 LSkipWayPoints:
     if (nFieldMask & MSG_OBJECT_UPDATE_ANIMATION)
     {
-        unsigned short nSkipCount = ReadWORD(16);
-        if (nSkipCount != 0)
+        nWayPointCount = ReadWORD(16);
+        if (nWayPointCount != 0)
         {
-            int bSkipMoving = ReadBOOL();
-            float fSkipSpeed = 1.0f;
-            if (bSkipMoving)
-                fSkipSpeed = ReadFLOAT(1.0f, 32);
+            bMoving = ReadBOOL();
+            if (bMoving)
+                fSpeed = ReadFLOAT(1.0f, 32);
             if (pCreature != NULL)
             {
-                pCreature->m_bHasWayPointSpeed = (bSkipMoving != 0) ? 1 : (pCreature->m_bHasWayPointSpeed != 0);
-                pCreature->m_fWayPointSpeed = fSkipSpeed;
+                pCreature->m_bHasWayPointSpeed = bMoving || pCreature->m_bHasWayPointSpeed;
+                pCreature->m_fWayPointSpeed = fSpeed;
             }
-            for (i = 0; i < nSkipCount; i++)
-            {
-                ReadFLOAT(1.0f, 32);
-                ReadFLOAT(1.0f, 32);
-                ReadFLOAT(1.0f, 32);
-            }
+        }
+    }
+    if ((nFieldMask & MSG_OBJECT_UPDATE_ANIMATION) && nWayPointCount > 0)
+    {
+        for (i = nWayPointCount; i != 0; i--)
+        {
+            ReadFLOAT(1.0f, 32);
+            ReadFLOAT(1.0f, 32);
+            ReadFLOAT(1.0f, 32);
         }
     }
 
@@ -12213,27 +12139,21 @@ LTailMask:
 
     if (nFieldMask & MSG_OBJECT_UPDATE_MOVE_RATES)
     {
-        float fWalkRate = ReadFLOAT(1.0f, 32);
-        float fRunRate = ReadFLOAT(1.0f, 32);
+        float fWalkSpeed = ReadFLOAT(1.0f, 32);
+        float fDriveSpeed = ReadFLOAT(1.0f, 32);
         if (MessageReadOverflow(1))
             return 0;
-        if (pCreature != NULL)
+        if (pCreature != 0)
         {
-            pCreature->m_fWalkRate = fWalkRate;
-            pCreature->m_fRunRate = fRunRate;
-            pCreature->m_pCreatureAppearance->m_fDriveMaxSpeed = fRunRate / 1000.0f;
-#if KOTOR1
-            if (fRunRate < pCreature->m_pCreatureAppearance->GetRunLooksAwfulRate())
+            pCreature->m_fWalkRate = fWalkSpeed;
+            pCreature->m_fRunRate = fDriveSpeed;
+            pCreature->m_pCreatureAppearance->m_fDriveMaxSpeed = fDriveSpeed / 1000.0f;
+            if (fDriveSpeed < pCreature->m_pCreatureAppearance->GetRunLooksAwfulRate())
                 pCreature->SetRunLooksAwful(1);
             else
                 pCreature->SetRunLooksAwful(0);
-#else
-            pCreature->SetRunLooksAwful(
-                pCreature->m_pCreatureAppearance->GetRunLooksAwfulRate() > fRunRate);
-#endif
         }
     }
-
     if (nFieldMask & MSG_OBJECT_UPDATE_AREA)
     {
         ReadOBJECTIDClient();
@@ -12295,7 +12215,7 @@ LTailMask:
         }
     }
 
-    if (nFieldMask & MSG_OBJECT_UPDATE_NAME)
+    if (bName)
     {
         CExoString sFirstName = ReadCExoLocStringClient();
         CExoString sLastName = ReadCExoLocStringClient();
@@ -12310,25 +12230,28 @@ LTailMask:
         int bSingletonParty = ReadBOOL();
         int bFactionLeader = ReadBOOL();
         int bHasSelectable = ReadBOOL();
-
-        CExoString sSelectableName;
-        CExoString sUnused;
-        unsigned long long oidSelectable = OBJECT_INVALID;
+        unsigned long long oidStatus = OBJECT_INVALID;
+        CExoString sStatus;
+        CExoString sStatusDescription;
         if (bHasSelectable)
         {
-            oidSelectable = ReadOBJECTIDClient();
-            sSelectableName = ReadCExoLocStringClient();
-            sUnused = ReadCExoLocStringClient();
+            oidStatus = ReadOBJECTIDClient();
+            sStatus = ReadCExoLocStringClient();
+            sStatusDescription = ReadCExoLocStringClient();
         }
-        ReadBOOL();
-        ReadBOOL();
+        int bDiseased = ReadBOOL();
+        int bPoisoned = ReadBOOL();
+        K2_UNUSED(bDiseased);
+        K2_UNUSED(bPoisoned);
         if (MessageReadOverflow(1))
             return 0;
-
-        if (pCreature != NULL)
+        if (pCreature != 0)
         {
-            if (pCreature->m_pPartyStatus == NULL)
-                pCreature->m_pPartyStatus = new CSWCCreaturePartyStatus;
+            if (pCreature->m_pPartyStatus == 0)
+            {
+                CSWCCreaturePartyStatus* pPartyStatus = new CSWCCreaturePartyStatus;
+                pCreature->m_pPartyStatus = pPartyStatus;
+            }
             pCreature->m_pPartyStatus->m_bPlayerCharacter = bPlayerCharacter;
             pCreature->m_pPartyStatus->m_bAIStateFlag = bAIStateFlag;
             pCreature->m_pPartyStatus->m_bSingletonParty = bSingletonParty;
@@ -12336,14 +12259,19 @@ LTailMask:
             pCreature->m_pPartyStatus->m_bHasSelectable = bHasSelectable;
             if (bHasSelectable)
             {
-                pCreature->m_pPartyStatus->m_objectId = oidSelectable;
-                pCreature->m_pPartyStatus->m_sName = sSelectableName;
+                pCreature->m_pPartyStatus->m_objectId = oidStatus;
+                pCreature->m_pPartyStatus->m_sName = sStatus;
             }
         }
     }
-
     if (nFieldMask & MSG_OBJECT_UPDATE_VISIBILITY)
     {
+#ifdef K2_FIX_ENGINE_BUGS   // an update can name a creature this client does not have
+        CExoArrayList<CSWVisibilityNode*> lstNone;
+        CExoArrayList<CSWVisibilityNode*>& lstVisibility = pCreature != NULL ? pCreature->m_visibilityList : lstNone;
+#else
+        CExoArrayList<CSWVisibilityNode*>& lstVisibility = pCreature->m_visibilityList;
+#endif
         CSWCCreature* pPlayer = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
         unsigned long long oidPlayer = (pPlayer != NULL) ? pPlayer->m_objectId
                                                          : OBJECT_INVALID;
@@ -12355,11 +12283,11 @@ LTailMask:
 
         if (pCreature != NULL)
         {
-            CSWVisibilityNode* pNode = 0;
+            CSWVisibilityNode* pNode K2_UNSET;
             int bMissing = 1;
-            for (i = 0; i < pCreature->m_visibilityList.m_count; i++)
+            for (i = 0; i < lstVisibility.m_count; i++)
             {
-                pNode = pCreature->m_visibilityList.m_pArray[i];
+                pNode = lstVisibility.m_pArray[i];
                 if (pNode->m_objectId == oidPlayer)
                 {
                     bMissing = 0;
@@ -12374,37 +12302,42 @@ LTailMask:
                 {
                     CSWVisibilityNode* pNew = new CSWVisibilityNode;
                     pNew->m_objectId = objId;
-                    pNew->m_flags = static_cast<unsigned char>(((bInactive << 4) & kVisibleInactive) | kVisibleSeen | kVisibleHeard);
-                    pCreature->m_visibilityList.Add(pNew);
+                    pNew->m_bits.m_bHeard = 1;
+                    pNew->m_bits.m_bSeen = 1;
+                    pNew->m_bits.m_bInactive = bInactive;
+                    lstVisibility.Add(pNew);
                     pCreature->UpdateRelativePerception(pNew);
                 }
                 else
                 {
-                    pNode->m_flags = static_cast<unsigned char>((pNode->m_flags & ~(kVisibleSeen | kVisibleHeard | kVisibleInactive))
-                        | ((bInactive << 4) & kVisibleInactive) | kVisibleSeen | kVisibleHeard);
+                    pNode->m_bits.m_bHeard = 1;
+                    pNode->m_bits.m_bSeen = 1;
+                    pNode->m_bits.m_bInactive = bInactive;
                     pCreature->UpdateRelativePerception(pNode);
                 }
             }
             else if (bMissing)
             {
-                while (pCreature->m_visibilityList.m_count > 0)
+                while (lstVisibility.m_count > 0)
                 {
-                    delete pCreature->m_visibilityList.m_pArray[0];
-                    pCreature->m_visibilityList.DelIndex(0);
+                    delete lstVisibility.m_pArray[0];
+                    lstVisibility.DelIndex(0);
                 }
                 if (oidPlayer != OBJECT_INVALID)
                 {
                     CSWVisibilityNode* pNew = new CSWVisibilityNode;
                     pNew->m_objectId = oidPlayer;
-                    pNew->m_flags = static_cast<unsigned char>((bSeen & 1) | ((bHeard << 1) & kVisibleHeard)
-                        | ((bInactive << 4) & kVisibleInactive));
-                    pCreature->m_visibilityList.Add(pNew);
+                    pNew->m_bits.m_bHeard = bHeard;
+                    pNew->m_bits.m_bSeen = bSeen;
+                    pNew->m_bits.m_bInactive = bInactive;
+                    lstVisibility.Add(pNew);
                 }
             }
             else
             {
-                pNode->m_flags = static_cast<unsigned char>((pNode->m_flags & ~(kVisibleSeen | kVisibleHeard | kVisibleInactive)) | (bSeen & 1)
-                    | ((bHeard << 1) & kVisibleHeard) | ((bInactive << 4) & kVisibleInactive));
+                pNode->m_bits.m_bHeard = bHeard;
+                pNode->m_bits.m_bSeen = bSeen;
+                pNode->m_bits.m_bInactive = bInactive;
             }
         }
     }
@@ -12552,152 +12485,139 @@ LTailMask:
 
     if (nFieldMask & MSG_OBJECT_UPDATE_IDENTITY)
     {
-        CSWCAnimBase* pAnimBase;
-        CExoString sSubrace;
+        CExoString sSubRace;
         unsigned short nRace;
         unsigned char nSubraceIndex;
         unsigned char nGender;
         short nAlignment;
 #if !KOTOR1
-        short nCNPCAlignment;
+        short nBaseCNPCAlignment;
 #endif
         int bPlot;
-        unsigned char nNumClasses;
+        unsigned char nClasses;
+
         nRace = ReadWORD(16);
-        sSubrace = ReadCExoString(32);
+        sSubRace = ReadCExoString(32);
         nSubraceIndex = ReadBYTE(8);
         nGender = ReadBYTE(8);
         nAlignment = ReadSHORT(16);
 #if !KOTOR1
-        nCNPCAlignment = ReadSHORT(16);
-        int nStanceId = ReadINT(32);
+        nBaseCNPCAlignment = ReadSHORT(16);
+        int nCurrentForm = ReadINT(32);
         CExoString sTag = ReadCExoString(32);
 #endif
         bPlot = ReadBOOL();
-        nNumClasses = ReadBYTE(8);
+        nClasses = ReadBYTE(8);
         if (MessageReadOverflow(1))
             return 0;
-
-        if (pCreature != NULL)
+        if (pCreature != 0)
         {
 #if !KOTOR1
             pStats->m_sTag = sTag;
 #endif
             pStats->m_nRace = nRace;
-            pStats->m_raceString = sSubrace;
+            pStats->m_raceString = sSubRace;
             pStats->m_nSubraceIndex = nSubraceIndex;
             pStats->m_nGender = nGender;
-
             pCreature->SetAlignmentGoodEvil(nAlignment);
-
 #if !KOTOR1
-            // In the force-glow ramp, light side fades toward blue, dark side toward red, with the
-            // 40/50/60 alignment bands as the neutral plateau. The two saturated ends ramp their
-            // off-channels down to 0.01/0.05 against a 0.65 neutral base; the middle two hold one
-            // channel at 1.0 (or 0.9) and halve the glow. Only the two inner bands take the *0.5f
-            // on fGlow.
-            float fGlow, fR, fG, fB;
-            if (nAlignment >= 61)
             {
-                float t = static_cast<float>(nAlignment - 60) / 40.0f;
-                fGlow = t;
-                fR = t * 0.01f + (1.0f - t) * 0.65f;
-                fB = 1.0f;
-                fG = t * 0.05f + (1.0f - t) * 0.65f;
-            }
-            else if (nAlignment >= 41)
-            {
-                if (nAlignment >= 50)
+                // In the force-glow ramp, light side fades toward blue, dark side toward red, with the
+                // 40/50/60 alignment bands as the neutral plateau. The two saturated ends ramp their
+                // off-channels down to 0.01/0.05 against a 0.65 neutral base; the middle two hold one
+                // channel at 1.0 (or 0.9) and halve the glow. Only the two inner bands take the *0.5f
+                // on fGlow.
+                float fGlow, fR, fG, fB;
+                if (nAlignment >= 61)
                 {
-                    float t = static_cast<float>(nAlignment - 50) / -10.0f + 1.0f;
+                    float t = static_cast<float>(nAlignment - 60) / 40.0f;
                     fGlow = t;
-                    fR = t + (1.0f - t) * 0.65f;
-                    fB = 0.9f;
-                    fG = fR;
+                    fR = t * 0.01f + (1.0f - t) * 0.65f;
+                    fB = 1.0f;
+                    fG = t * 0.05f + (1.0f - t) * 0.65f;
+                }
+                else if (nAlignment >= 41)
+                {
+                    if (nAlignment >= 50)
+                    {
+                        float t = static_cast<float>(nAlignment - 50) / -10.0f + 1.0f;
+                        fGlow = t;
+                        fR = t + (1.0f - t) * 0.65f;
+                        fB = 0.9f;
+                        fG = fR;
+                    }
+                    else
+                    {
+                        float t = static_cast<float>(nAlignment - 40) / 10.0f;
+                        fGlow = t;
+                        fR = 1.0f;
+                        fG = t + (1.0f - t) * 0.65f;
+                        fB = fG;
+                    }
+                    fGlow = fGlow * 0.5f;
                 }
                 else
                 {
-                    float t = static_cast<float>(nAlignment - 40) / 10.0f;
+                    float t = static_cast<float>(40 - nAlignment) / 40.0f;
                     fGlow = t;
                     fR = 1.0f;
-                    fG = t + (1.0f - t) * 0.65f;
-                    fB = fG;
+                    fG = t * 0.05f + (1.0f - t) * 0.65f;
+                    fB = t * 0.01f + (1.0f - t) * 0.65f;
                 }
-                fGlow = fGlow * 0.5f;
-            }
-            else
-            {
-                float t = static_cast<float>(40 - nAlignment) / 40.0f;
-                fGlow = t;
-                fR = 1.0f;
-                fB = t * 0.01f + (1.0f - t) * 0.65f;
-                fG = t * 0.05f + (1.0f - t) * 0.65f;
-            }
 
-            Gob* pBody = pCreature->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 0);
-            if (pBody != NULL)
-            {
-                pBody->SetAlignmentValue(nAlignment);
-                pBody->SetForceGlowColor(fR, fG, fB, fGlow);
-                if (nRace == CSWRace::CRACE_DROID)
-                    pBody->EnableForceGlow(false);
-                else
-                    pBody->EnableForceGlow(true);
-                pBody->SetNonForceBlending(true);
+                Gob* pModel = pCreature->GetModel(CSWCAnimBase::ANIM_MODEL_BODY, 0);
+                if (pModel != 0)
+                {
+                    pModel->SetAlignmentValue(nAlignment);
+                    pModel->SetForceGlowColor(fR, fG, fB, fGlow);
+                    if (nRace != CSWRace::CRACE_DROID)
+                        pModel->EnableForceGlow(1);
+                    else
+                        pModel->EnableForceGlow(0);
+                    pModel->SetNonForceBlending(1);
+                }
+                pModel = pCreature->GetModel(CSWCAnimBase::ANIM_MODEL_HEAD, 0);
+                if (pModel != 0)
+                {
+                    pModel->SetAlignmentValue(nAlignment);
+                    pModel->SetForceGlowColor(fR, fG, fB, fGlow);
+                    if (nRace != CSWRace::CRACE_DROID)
+                        pModel->EnableForceGlow(1);
+                    else
+                        pModel->EnableForceGlow(0);
+                    pModel->SetNonForceBlending(1);
+                }
             }
-            Gob* pHead = pCreature->GetModel(CSWCAnimBase::ANIM_MODEL_HEAD, 0);
-            if (pHead != NULL)
-            {
-                pHead->SetAlignmentValue(nAlignment);
-                pHead->SetForceGlowColor(fR, fG, fB, fGlow);
-                if (nRace == CSWRace::CRACE_DROID)
-                    pHead->EnableForceGlow(false);
-                else
-                    pHead->EnableForceGlow(true);
-                pHead->SetNonForceBlending(true);
-            }
-
-            pCreature->SetBaseCNPCAlignment(nCNPCAlignment);
-
-            pAnimBase = static_cast<CSWCObject*>(pCreature)->GetAnimationBase();
-            if (pAnimBase != NULL)
-                pAnimBase->m_stanceId = nStanceId;
+            pCreature->SetBaseCNPCAlignment(nBaseCNPCAlignment);
+            CSWCAnimBase* pAnimBase = pCreature->GetAnimationBase();
+            if (pAnimBase != 0)
+                pAnimBase->m_stanceId = nCurrentForm;
 #endif
-
             pCreature->UpdateMonkVisuals();
             pCreature->m_bPlot = bPlot;
             if (bPlot == 1)
-            {
-                g_pAppManager->m_pClientExoApp->RemoveObjectFromHitcheckIgnoreList(
-                    pCreature->m_objectId);
-            }
-            else if (g_pAppManager->m_pClientExoApp->GetPlayerByGameObjectID(
-                             pCreature->m_objectId) == NULL
-                    && pCreature->m_nAIStateFlags == 0)
-            {
-                g_pAppManager->m_pClientExoApp->AddObjectToHitcheckIgnoreList(
-                    pCreature->m_objectId);
-            }
-            pStats->m_nNumClasses = nNumClasses;
+                g_pAppManager->m_pClientExoApp->RemoveObjectFromHitcheckIgnoreList(pCreature->m_objectId);
+            else if (!g_pAppManager->m_pClientExoApp->GetPlayerByGameObjectID(pCreature->m_objectId) &&
+                     !pCreature->m_nAIStateFlags)
+                g_pAppManager->m_pClientExoApp->AddObjectToHitcheckIgnoreList(pCreature->m_objectId);
+            pStats->m_nNumClasses = nClasses;
         }
-
-        for (i = 0; i < nNumClasses; i++)
+        for (int i = 0; i < nClasses; ++i)
         {
             unsigned char nClass;
             unsigned char nLevel;
+
             nClass = ReadBYTE(8);
             nLevel = ReadBYTE(8);
             if (MessageReadOverflow(1))
                 return 0;
-            if (pCreature != NULL)
+            if (pCreature != 0)
             {
-                pStats->SetClass(static_cast<unsigned char>(i), nClass);
-                pStats->SetClassLevel(static_cast<unsigned char>(i), nLevel);
+                pStats->SetClass(i, nClass);
+                pStats->SetClassLevel(i, nLevel);
             }
         }
     }
-
-    // A creature whose area changed has to be re-parented into the live scene graph.
     if ((nFieldMask & MSG_OBJECT_UPDATE_AREA_CHANGED) && pCreature != NULL)
     {
         CSWCModule* pModule = g_pAppManager->m_pClientExoApp->GetModule();

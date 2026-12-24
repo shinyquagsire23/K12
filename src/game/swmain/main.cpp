@@ -798,13 +798,11 @@ void GameMouseDown(int x, int y)
     int nWidth = g_SDL_mode.w;
     int nHeight = g_SDL_mode.h;
     int nSize = static_cast<int>(__builtin_ceilf(static_cast<float>(nHeight) / 640.0f * 64.0f));
-    if (GetMiniGamePlayingType() != 0) {
-        if (nHeight - nSize - 5 < y) {
-            int nRight = (nHeight * 2) / 3 + nWidth / 2 + 5;
-            if (x <= nRight && nRight - nSize - 10 < x)
-                Ios_escPress = 1;
-        }
-    }
+    int nRight = (nHeight * 2) / 3 + nWidth / 2 + 5;
+    bool bInButtonY = nHeight - nSize - 5 < y;
+    bool bInButtonX = nRight - nSize - 10 < x && x <= nRight;
+    if (GetMiniGamePlayingType() != 0 && bInButtonY && bInButtonX)
+        Ios_escPress = 1;
 }
 
 bool IsGUIInGameOn()

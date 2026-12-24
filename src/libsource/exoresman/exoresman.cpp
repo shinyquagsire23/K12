@@ -328,7 +328,7 @@ int CExoResMan::FreeChunk()
     return totalFreed != 0;
 }
 
-bool CExoResMan::Malloc(CRes* pRes)
+int CExoResMan::Malloc(CRes* pRes)
 {
     while (static_cast<int>(pRes->m_nSize) > m_nAvailableResourceMemory) {
         if (!FreeChunk()) {
@@ -1176,11 +1176,10 @@ int CExoResMan::ServiceCurrentAsyncRes()
 // ServiceCurrentAsyncRes to reap) or read it synchronously and report through OnResourceServiced.
 int CExoResMan::ServiceFromDirectory(CRes* pRes, int bAsync)
 {
+    CExoLinkedListNode* pNode;
+    CExoKeyTable* pTable;
     CExoString sPath;
     CExoString sFileName;
-#if !KOTOR1
-    const CExoString* pEntryDir;
-#endif
     CExoFile* pFile;
     int nSize;
 
@@ -1193,59 +1192,55 @@ int CExoResMan::ServiceFromDirectory(CRes* pRes, int bAsync)
     if (pRes->m_pKeyEntry == 0) {
         return 0;
     }
-    CExoLinkedListNode* pNode = m_resourceDirectories.GetHeadPos();
-    CExoKeyTable* pTable = pNode ? m_resourceDirectories.GetAtPos(pNode) : 0;
+    pNode = m_resourceDirectories.GetHeadPos();
+    pTable = pNode ? m_resourceDirectories.GetAtPos(pNode) : 0;
     while (pNode != 0) {
-        if (pTable != 0 && (pTable->m_nRoutingTag & ROUTINGTAG_SLOT_MASK) == ((pRes->m_dwResID >> RESID_SLOT_SHIFT) & RESID_SLOT_MASK))
-            goto found;
+        if (pTable != 0 && (pTable->m_nRoutingTag & ROUTINGTAG_SLOT_MASK) == ((pRes->m_dwResID >> RESID_SLOT_SHIFT) & RESID_SLOT_MASK)) {
+            pRes->m_pKeyEntry->m_resRef.CopyToString(sFileName);
+            // The key entry's own m_sFileName is the resource's subdirectory under the override root, and is
+            // only interposed when non-empty.
+#if KOTOR1  // K1 has no per-entry subdirectory
+            sPath = pTable->m_sFileName + CExoString("/") + sFileName;
+#else
+            if (pRes->m_pKeyEntry->m_sFileName.IsEmpty()) {
+                sPath = pTable->m_sFileName + CExoString("\\") + sFileName;
+            } else {
+                CExoString sSubDir = pRes->m_pKeyEntry->m_sFileName;
+                sPath = pTable->m_sFileName + CExoString("\\") + sSubDir + CExoString("\\") + sFileName;
+            }
+#endif
+            // sic: the result goes nowhere, a debug branch compiled away in NDEBUG
+            static_cast<void>(pTable->m_sFileName == "REBOOTDATA:");
+
+            pFile = new CExoFile(sPath, pRes->m_pKeyEntry->m_resType, CExoString("rb"));
+            if (pFile->FileOpened() == 0) {
+                delete pFile;
+                return 0;
+            }
+            nSize = pFile->GetSize();
+            pRes->m_nSize = nSize;
+            if (nSize == 0) {
+                delete pFile;
+                return 0;
+            }
+            if (!Malloc(pRes)) {
+                delete pFile;
+                return 0;
+            }
+            if (bAsync != 0) {
+                m_pAsyncReadFile = pFile;
+                pFile->ReadAsync(pRes->m_pFileData, nSize, 1);
+                return 1;
+            }
+            pFile->Read(pRes->m_pFileData, nSize, 1);
+            delete pFile;
+            int bServiced = pRes->OnResourceServiced();
+            pRes->m_dwFlags = (pRes->m_dwFlags & ~4u) | (bServiced != 0 ? 4u : 0u);
+            return bServiced;
+        }
         pTable = m_resourceDirectories.GetNext(pNode);
     }
     return 0;
-
-found:
-    pRes->m_pKeyEntry->m_resRef.CopyToString(sFileName);
-    // The key entry's own m_sFileName is the resource's subdirectory under the override root, and is
-    // only interposed when non-empty, tested as a raw NUL check rather than through the string
-    // helpers.
-#if KOTOR1  // K1 has no per-entry subdirectory
-    sPath = pTable->m_sFileName + CExoString("/") + sFileName;
-#else
-    pEntryDir = &pRes->m_pKeyEntry->m_sFileName;
-    if (pEntryDir->m_sString != NULL && pEntryDir->m_sString[0] != 0) {
-        CExoString sSubDir = *pEntryDir;
-        sPath = pTable->m_sFileName + CExoString("\\") + sSubDir + CExoString("\\") + sFileName;
-    } else {
-        sPath = pTable->m_sFileName + CExoString("\\") + sFileName;
-    }
-#endif
-    // sic: the result goes nowhere, a debug branch compiled away in NDEBUG
-    static_cast<void>(pTable->m_sFileName == "REBOOTDATA:");
-
-    pFile = new CExoFile(sPath, pRes->m_pKeyEntry->m_resType, CExoString("rb"));
-    if (pFile->FileOpened() == 0) {
-        delete pFile;
-        return 0;
-    }
-    nSize = pFile->GetSize();
-    pRes->m_nSize = nSize;
-    if (nSize == 0) {
-        delete pFile;
-        return 0;
-    }
-    if (!Malloc(pRes)) {
-        delete pFile;
-        return 0;
-    }
-    if (bAsync != 0) {
-        m_pAsyncReadFile = pFile;
-        pFile->ReadAsync(pRes->m_pFileData, nSize, 1);
-        return 1;
-    }
-    pFile->Read(pRes->m_pFileData, nSize, 1);
-    delete pFile;
-    int bServiced = pRes->OnResourceServiced();
-    pRes->m_dwFlags = (pRes->m_dwFlags & ~4u) | (bServiced != 0 ? 4u : 0u);
-    return bServiced;
 }
 
 // The return-buffer ring's two static members are defined here; nothing outside this TU reaches
@@ -1608,7 +1603,6 @@ unsigned int CExoResMan::GetResID(const CResRef& resRef, unsigned short resType)
     return pEntry->m_dwResID;
 }
 
-static inline char GetChar(const char& c) { return c; }
 static inline int GetInt(const int& n) { return n; }
 
 // Mint an unused variant of `resRef`: peel the trailing decimal run to get a base stem and a
@@ -1636,11 +1630,10 @@ int CExoResMan::GetNewResRef(const CResRef& resRef, unsigned short resType, CRes
     while (c <= '9') {
         if (nDigits >= 8 || i < 0 || c < '0')
             break;
-        c = szResRef[i];
-        i--;
+        c = szResRef[i--];
         nDigits++;
     }
-    if (c > '9' || nDigits == 8 || GetChar(c) < '0')
+    if (c < '0' || c > '9' || nDigits == 8)
         i++;
 
     int nBaseLength = i > 12 ? 13 : i + 1;
@@ -1678,18 +1671,17 @@ int CExoResMan::GetNewResRef(const CResRef& resRef, unsigned short resType, CRes
     sprintf(szNumber, "%d", nNumber);
 
     int bResult = 0;
-    int nCount = nNumber + 1;
     while (!bResult && static_cast<int>(strlen(szNumber)) < 4 && GetInt(nNumber) >= 0) {
         if (szBase != NULL) {
-            sprintf(szResRef, "%s%03d", szBase, nCount % 1000);
+            sprintf(szResRef, "%s%03d", szBase, (nNumber + 1) % 1000);
         } else {
-            sprintf(szResRef, "%03d", nCount);
+            sprintf(szResRef, "%03d", nNumber + 1);
         }
         resRefNew = szResRef;
 
         int bExists = Exists(resRefNew, resType);
-        sprintf(szNumber, "%d", nCount);
-        nCount++;
+        nNumber++;
+        sprintf(szNumber, "%d", nNumber);
         if (bExists == 0)
             bResult = 1;
     }

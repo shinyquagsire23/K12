@@ -175,7 +175,7 @@ void CSWGuiTitleMusic::PopulateSongList()
         pRow->Initialize(extent, pProto);
         pRow->m_text.m_params.SetStrRef(m_aSongs.m_pArray[i].m_nStrrefName);
         CMusicItemInfo* pInfo = &m_aSongs.m_pArray[i];
-        pRow->m_tail.m_nUserData = reinterpret_cast<unsigned long long>(pInfo);
+        pRow->m_tail.m_nUserData = pInfo;
         extent.h = 36;
         extent.h = static_cast<int>(GetResolutionTextScalar() * static_cast<float>(extent.h));
         pRow->SetExtent(extent);
@@ -198,7 +198,7 @@ void CSWGuiTitleMusic::OnPlayPicked(CSWGuiControl* pControl)
     {
         if (pControl->m_tail.nCurrentEventArg != 0)
         {
-            CMusicItemInfo* pSong = reinterpret_cast<CMusicItemInfo*>(m_pSelectedRow->m_tail.m_nUserData);
+            CMusicItemInfo* pSong = static_cast<CMusicItemInfo*>(m_pSelectedRow->m_tail.m_nUserData);
             m_pMusic->SetLooping(m_nLooping);
             if (m_pMusic->IsPlaying())
                 StopMusic();
@@ -264,7 +264,7 @@ void CSWGuiTitleMusic::OnNextPicked(CSWGuiControl* pControl)
     pList->SetSelectedControl(nIndex, 0);
     OnSongPicked(pList->GetSelectedControl());
 
-    CMusicItemInfo* pSong = reinterpret_cast<CMusicItemInfo*>(m_pSelectedRow->m_tail.m_nUserData);
+    CMusicItemInfo* pSong = static_cast<CMusicItemInfo*>(m_pSelectedRow->m_tail.m_nUserData);
     m_pMusic->SetLooping(m_nLooping);
     if (m_pMusic->IsPlaying())
         StopMusic();

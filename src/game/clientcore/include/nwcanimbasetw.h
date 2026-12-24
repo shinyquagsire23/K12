@@ -28,13 +28,7 @@ public:
 
     CSWCAnimBaseTW();
 
-    // Holds the last ReplaceTexture applied to each sub-object, which RestoreTexture replays: up to
-    // ten shorts of its data and the count / offset it was called with.
-    struct TextureCache {
-        unsigned short m_anData[10];
-        unsigned char  m_nCount;
-        unsigned char  m_nOffset;
-    };
+    // The last ReplaceTexture applied to each sub-object, which RestoreTexture replays.
     TextureCache m_tailTextureCache;
     TextureCache m_wingsTextureCache;
     // Four 16-byte resource names, each trailed by an int (all assigned "").

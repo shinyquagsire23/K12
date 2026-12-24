@@ -933,17 +933,17 @@ void CSWCProjectile::UnloadModel(unsigned char which)
 void CSWCProjectile::SetProjectileSpellId(unsigned int spellId)
 {
     CSWSpell* pSpell = g_pRules->GetSpell(spellId);
-    if (spellId == SPELL_ID_COW || pSpell != 0) {
-        m_nProjectileSpellId = spellId;
-        if (spellId == SPELL_ID_COW) {
-            m_impactSound = const_cast<char*>("c_cow_dead");
-        } else {
-            m_soundResRef = pSpell->m_projSoundResRef;
-            m_impactSound = pSpell->m_projSoundResRef;
-            m_bFaceCameraOnArrival = 0;
-            m_nProjOrientation = pSpell->m_nProjOrientation;
-        }
+    if (spellId != SPELL_ID_COW && pSpell == 0)
+        return;
+    m_nProjectileSpellId = spellId;
+    if (spellId == SPELL_ID_COW) {
+        m_impactSound = const_cast<char*>("c_cow_dead");
+        return;
     }
+    m_soundResRef = pSpell->m_projSoundResRef;
+    m_impactSound = pSpell->m_projSoundResRef;
+    m_bFaceCameraOnArrival = 0;
+    m_nProjOrientation = pSpell->m_nProjOrientation;
 }
 
 int CSWCProjectile::LoadModel(const CResRef& r, unsigned char which, unsigned char b)

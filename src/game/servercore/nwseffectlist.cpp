@@ -3031,6 +3031,11 @@ int CSWSEffectListHandler::OnApplyDispelAllMagic(CSWSObject* pObject, CGameEffec
 // application rolls the poison.2da fortitude save and applies the poisoned state, or just the
 // removal.
 int CSWSEffectListHandler::OnApplyPoison(CSWSObject* pObject, CGameEffect* pEffect, int a) {
+    unsigned int nDay;
+    unsigned int nTime;
+    int nDuration;
+    int nPeriod;
+    int nSaveDC;
     CSWSCreature* pCreature = pObject->AsSWSCreature();
     if (pCreature != 0) {
 #if KOTOR1  // a downed party member (GetDeadTemp) is refused in the same test
@@ -3077,8 +3082,6 @@ int CSWSEffectListHandler::OnApplyPoison(CSWSObject* pObject, CGameEffect* pEffe
                     CServerAIMaster::EVENT_REMOVE_EFFECT, pEffect);
                 return 0;
             }
-            unsigned int nDay;
-            unsigned int nTime;
             g_pAppManager->m_pServerExoApp->GetWorldTimer()->GetWorldTime(&nDay, &nTime);
             pEffect->SetInteger(1, nDay);
             pEffect->SetInteger(2, nTime);
@@ -3090,12 +3093,6 @@ int CSWSEffectListHandler::OnApplyPoison(CSWSObject* pObject, CGameEffect* pEffe
                 return 0;
             }
             int nRow = pEffect->GetInteger(0);
-            int nDuration;
-            int nPeriod;
-            int nSaveDC;
-#if KOTOR1
-            int nName;
-#endif
             pPoison->GetINTEntry(nRow, CExoString("DC_SAVE"), &nSaveDC);
             if (pCreature->SavingThrowRoll(SAVING_THROW_FORT, static_cast<unsigned short>(nSaveDC), SAVING_THROW_TYPE_POISON,
                                            pEffect->m_creatorId, 1, 0, 0) != 0) {
@@ -3113,9 +3110,7 @@ int CSWSEffectListHandler::OnApplyPoison(CSWSObject* pObject, CGameEffect* pEffe
                     CServerAIMaster::EVENT_REMOVE_EFFECT, pEffect);
                 return 0;
             }
-#if !KOTOR1
             int nName;
-#endif
             pPoison->GetINTEntry(nRow, CExoString("Name"), &nName);
             CSWCCMessageData* pData = new CSWCCMessageData();
             pData->SetInteger(0, nName);
@@ -4010,15 +4005,11 @@ int CSWSEffectListHandler::OnApplySetState(CSWSObject* pObject, CGameEffect* pEf
     if (nState <= pCreature->m_nState)
         return 0;
     pCreature->m_nState = static_cast<unsigned char>(nState);
-    int i = 0;
-    if (pObject->m_effects.m_count > 0) {
-        while (i < pObject->m_effects.m_count) {
-            if (pObject->m_effects.m_pArray[i]->m_subType > GAME_EFFECT_SETSTATE_INTERNAL)
-                break;
-            if (pObject->m_effects.m_pArray[i]->m_subType == GAME_EFFECT_SETSTATE_INTERNAL)
-                pCreature->RemoveEffectById(pObject->m_effects.m_pArray[i]->m_effectId);
-            i++;
-        }
+    for (int i = 0; i < pObject->m_effects.m_count; i++) {
+        if (pObject->m_effects.m_pArray[i]->m_subType > GAME_EFFECT_SETSTATE_INTERNAL)
+            break;
+        if (pObject->m_effects.m_pArray[i]->m_subType == GAME_EFFECT_SETSTATE_INTERNAL)
+            pCreature->RemoveEffectById(pObject->m_effects.m_pArray[i]->m_effectId);
     }
     CGameEffect* pState = new CGameEffect(1);
     pState->SetCreator(pEffect->m_creatorId);
@@ -5227,6 +5218,7 @@ int CSWSEffectListHandler::OnApplyDamage(CSWSObject* pObject, CGameEffect* pEffe
 // The fall animation is picked from the dot product of the attacker direction against the
 // creature's facing.
 int CSWSEffectListHandler::OnApplyKnockdown(CSWSObject* pObject, CGameEffect* pEffect, int a) {
+    CGameObject* pSource;
     unsigned long long oidCreator = pEffect->m_creatorId;
     CSWSCreature* pCreature = pObject->AsSWSCreature();
     if (pCreature == 0)
@@ -5266,7 +5258,6 @@ int CSWSEffectListHandler::OnApplyKnockdown(CSWSObject* pObject, CGameEffect* pE
     pStun->SetInteger(0, -0x101);
     pObject->ApplyEffect(pStun, a, 0);
     pObject->m_bCommandable = 0;
-    CGameObject* pSource;
     if (g_pAppManager->m_pServerExoApp->GetObjectArray()->GetGameObject(oidCreator, &pSource) ==
         CGameObjectArray::SUCCESS) {
         Vector vToward;
@@ -5787,7 +5778,7 @@ int CSWSEffectListHandler::OnApplyLightsaberThrow(CSWSObject* pObject, CGameEffe
         if (nIdx != 0) {
             pCur = apTarget[nIdx - 1];
             pNext = pCreature;
-            if (nIdx != 3) {
+            if (3 != nIdx) {
                 bLast = (apTarget[nIdx] == 0);
                 if (!bLast)
                     pNext = apTarget[nIdx];

@@ -6,6 +6,8 @@
 #if KOTOR1  // K1: FlashArrow's one-element growth inlines Allocate
 #define CEXO_ARRAYLIST_KEEP_ADDUNIQUE_OUT_OF_LINE
 #include "CExoArrayListImpl.h"
+#elif defined(K2_HOST_BUILD)  // an unoptimised build keeps the constructor's call to Allocate
+#include "CExoArrayListImpl.h"
 #endif
 
 #include "guiingame.h"
@@ -14,6 +16,7 @@
 #include "swguiingame.h"
 #include "swguidrawable.h"
 #include "swpazaak.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include "exostring.h"
 #include "exoresman.h"
@@ -39,6 +42,7 @@ bool IosIsIphone(int& nScreenWidth, int& nScreenHeight);
 void IosAddButtonIcon(CSWGuiButton* pButton, char nIcon);
 #endif
 #include "port/libcbase.h"
+#include <string.h>
 #include "port/libcmath.h"
 #include "port/k2qolapi.h"
 #include "exoinput.h"
@@ -69,21 +73,6 @@ enum PazaakTutorialShown {
 enum { PAZAAK_WINNING_TOTAL = 20 };
 
 int g_bPazaakShowNPCSideDeck;
-
-// Formatter shared by both Pazaak panels' layout binds.
-
-#if defined(K2_NO_FORTIFY)
-#define FormatInto(pszBuf, nSize, ...) sprintf(pszBuf, __VA_ARGS__)
-#else
-static void FormatInto(char* pBuf, uint64_t nLen, const char* pszFmt, ...) {
-    __builtin_va_list args;
-    __builtin_va_start(args, pszFmt);
-    // The va_list is passed by value: `&args` is not an equivalent spelling and aborts on Darwin,
-    // where va_list is a plain pointer rather than a by-reference array object.
-    __vsprintf_chk(pBuf, 0, nLen, pszFmt, args);
-    __builtin_va_end(args);
-}
-#endif
 
 // Control accessors.
 static inline void SetIgnoreMouse(CSWGuiControl& control, int bIgnoreMouse) { control.m_tail.bIgnoreMouse = bIgnoreMouse; }
@@ -325,12 +314,18 @@ void CSWGuiPazaakGame::StartNewGame() {
 #endif
 }
 
+static inline void SetCardEnabled(CSWGuiPazaakCard* pCard, int bEnabled) {
+    pCard->m_bEnabled = bEnabled;
+}
+
 // Rebuilds the hand row's navigation links after a board change: the up/down links are cleared,
 // the held cards are ringed left/right, the row ends link to the action buttons, and a live card
 // takes focus when the focused slot was emptied while a dialog choice is pending.
 void CSWGuiPazaakGame::ReconnectSidedeckButtons() {
+    int bFocus = 0;
     int nSel = -1;
-    for (int i = 3; i >= 0; i--) {
+    int i;
+    for (i = 3; i >= 0; i--) {
         m_aPlrHand[i].SetMoveToControl(0, 0);
 #ifdef K2_UI_XBOX
         // Console: no flip/change button row and no End Turn or Stand buttons to link to, so the
@@ -347,10 +342,8 @@ void CSWGuiPazaakGame::ReconnectSidedeckButtons() {
         if (cCard.m_nCardType >= 0)
             nSel = i;
     }
-    int bFocus = 0;
-    int i = 3;
-    while (i >= 0) {
-        CPazaakCard cCard = m_aPlrHand[i].m_card;
+    for (i = 3; i >= 0; i--) {
+        CPazaakCard cCard = m_aPlrHand[i].GetCard();
         if (cCard.m_nCardType < 0) {
             if (m_pActiveControl == &m_aPlrHand[i])
                 bFocus = 1;
@@ -361,7 +354,6 @@ void CSWGuiPazaakGame::ReconnectSidedeckButtons() {
             }
             nSel = i;
         }
-        i--;
     }
 #ifdef K2_UI_XBOX
     // With no buttons a played, now empty, focused slot always hands focus to the nearest live
@@ -381,8 +373,8 @@ void CSWGuiPazaakGame::ReconnectSidedeckButtons() {
 #ifndef K2_UI_XBOX
 #if KOTOR1  // K1: no left/right links between the hand cards
     for (int i = 0; i < 4; i++) {
-        m_aPlrHand[i].m_tail.bFocusOnHover = 1;
-        m_aPlrHand[i].m_bEnabled        = 1;
+        m_aPlrHand[i].SetFocusOnHover(1);
+        SetCardEnabled(&m_aPlrHand[i], 1);
         m_aCardButtonsA[i].SetMoveToControl(0, &m_aPlrHand[i]);
         m_aPlrHand[i].SetMoveToControl(2, &m_aCardButtonsA[i]);
 #ifndef K1_UI_XBOX  // xbox: End Turn / Stand are X / Y; the d-pad keeps to the ring above
@@ -405,8 +397,8 @@ void CSWGuiPazaakGame::ReconnectSidedeckButtons() {
         CSWGuiButton* pBtn = &m_aCardButtonsA[i];
         CSWGuiPazaakCard* pPrev = (i > 0) ? &m_aPlrHand[i - 1] : 0;
         CSWGuiPazaakCard* pNext = (i < 3) ? &m_aPlrHand[i + 1] : 0;
-        pCard->m_tail.bFocusOnHover = 1;
-        pCard->m_bEnabled = 1;
+        pCard->SetFocusOnHover(1);
+        SetCardEnabled(pCard, 1);
         pBtn->SetMoveToControl(0, pCard);
         pCard->SetMoveToControl(2, pBtn);
         if (i == 0) {
@@ -430,14 +422,19 @@ void CSWGuiPazaakGame::ReconnectSidedeckButtons() {
 }
 
 #if !KOTOR1
-void CSWGuiPazaakGame::HandleChangeHandCard() {
-    CSWGuiControl* pActive = m_pActiveControl;
-    if (pActive) {
-        int n = pActive->m_tail.nControlId;
-        if (n >= 0 && n <= 3 && pActive == &m_aPlrHand[n]) {
-            CPazaakCard* pCard = &m_pPazaak->m_player.m_hand[n];
-            if (pCard->m_nCardType == PAZAAK_CARD_PLUS_MINUS_1_2) {
-                pCard->m_nValue = static_cast<unsigned int>(pCard->m_nValue) < 2 ? 2 : 1;
+static inline CPazaakCard GetPlayerHandCard(CSWPazaak* pPazaak, int n)
+{
+    return pPazaak->m_player.m_hand[n];
+}
+
+void CSWGuiPazaakGame::HandleChangeHandCard()
+{
+    if (m_pActiveControl) {
+        int n = m_pActiveControl->m_tail.nControlId;
+        if (n >= 0 && n < 4 && m_pActiveControl == &m_aPlrHand[n]) {
+            CPazaakCard card = GetPlayerHandCard(m_pPazaak, n);
+            if (card.m_nCardType == PAZAAK_CARD_PLUS_MINUS_1_2) {
+                m_pPazaak->m_player.m_hand[n].m_nValue = (card.m_nValue == 1 || card.m_nValue == 0) ? 2 : 1;
                 m_pGuiManager->PlayGuiSound(GUISOUND_CLICKED_DEFAULT);
                 RefreshDisplay();
             }
@@ -1421,14 +1418,6 @@ void CSWGuiPazaakStart::OnChosenCardEntered(CSWGuiControl* pControl)
     ShowDisabledButtons();
 }
 
-namespace {
-const char s_achBtnChosen[16]   = "BTN_CHOSENx    ";
-const char s_achLblChosen[16]   = "LBL_CHOSENx    ";
-const char s_achBtnAvail[16]    = "BTN_AVAILxx    ";
-const char s_achLblAvail[16]    = "LBL_AVAILxx    ";
-const char s_achLblAvailNum[16] = "LBL_AVAILNUMxx ";
-}  // namespace
-
 #ifdef K2_UI_XBOX
 // Console setup screen. The PC layout has a Play button, a Clear Cards button with a floating
 // icon, and d-pad links that run across the two card panes; the console layout has none of those
@@ -1712,11 +1701,13 @@ int CSWGuiPazaakStart::AddChosenCard(int nCard, int nSlotPref)
     rChosen.m_label.m_text.m_params.SetText(sCaption);
     m_nSideDeckComplete = 1;
     int i;
-    for (i = 0; i < 10; i++) {
-        if (!(m_aSidedeck[i].m_nCardType >= 0))
+    for (i = 0;; i++) {
+        if (i >= 10)
+            break;
+        if (m_aSidedeck[i].m_nCardType < 0)
             break;
     }
-    if (i < 10)
+    if (i != 10)
         m_nSideDeckComplete = 0;
     ShowDisabledButtons();
     return 1;
@@ -2054,6 +2045,8 @@ void CSWGuiPazaakStart::OnPanelAdded()
         if (card.m_nCardType >= 0 && m_anCopies[card.m_nCardType] > 0) {
             --m_anCopies[card.m_nCardType];
         } else {
+            card.m_nCardType = PAZAAK_CARD_NONE;  // sic: both stores are overwritten by the whole-card copy below
+            card.m_bIsNegative = 0;
             CPazaakCard none;
             none.m_nCardType = PAZAAK_CARD_NONE;
             none.m_bIsNegative = 0;
@@ -2232,12 +2225,19 @@ void CSWGuiPazaakCard::Load(CResGFF* pGFF, CResStruct& resStruct) {
     m_borderHilight.m_params.SetPulsingAlpha(1, 0, 1);
 }
 
+#if KOTOR1
+static inline int IsNegativeCard(const CPazaakCard& card)
+{
+    return card.m_bIsNegative;
+}
+#endif
+
 void CSWGuiPazaakCard::SetCard(CPazaakCard card) {
     m_card = card;
 #if KOTOR1  // K1: no value cards, caption by type
     if (card.m_nCardType >= 0 && card.m_nCardType < 28) {
         if (card.m_nCardType >= PAZAAK_CARD_PLUS_MINUS_1 && card.m_nCardType <= PAZAAK_CARD_PLUS_MINUS_6) {
-            if (card.m_bIsNegative)
+            if (IsNegativeCard(card))
                 m_label.m_text.m_params.SetText(CExoString(s_pszCardLabels[card.m_nCardType - 6]));
             else
                 m_label.m_text.m_params.SetText(CExoString(s_pszCardLabels[card.m_nCardType - 12]));
@@ -2260,7 +2260,7 @@ void CSWGuiPazaakCard::SetCard(CPazaakCard card) {
             break;
         case PAZAAK_CARD_PLUS_MINUS_1 + 1: case PAZAAK_CARD_PLUS_MINUS_2 + 1: case PAZAAK_CARD_PLUS_MINUS_3 + 1:
         case PAZAAK_CARD_PLUS_MINUS_4 + 1: case PAZAAK_CARD_PLUS_MINUS_5 + 1: case PAZAAK_CARD_PLUS_MINUS_6 + 1:
-            if (card.m_bIsNegative)
+            if (IsNegativeCard(card))
                 res = const_cast<char*>("lbl_cardraref");
             else
                 res = const_cast<char*>("lbl_cardrarem");
@@ -2907,16 +2907,17 @@ void CSWGuiActivatedButton::SetEnabled(int bEnabled) {
 CSWGuiPazaakStart::CSWGuiPazaakStart(CSWGuiManager* pManager, int nWager, int nOpponentDeck,
                                      int bTutorialsEnabled, unsigned long long oidPCCreature)
     : CSWGuiPanel(pManager), m_dialog(pManager), m_tutorial(pManager) {
+    int i;
     m_pWagerPopup = 0;
     m_pDragChosen = m_aChosen;
     m_pDragAvail  = m_aAvail;
     m_nSideDeckComplete = 0;
 
 #if KOTOR1
-    for (int i = 0; i < 18; i++)
+    for (i = 0; i < 18; i++)
         m_anCopies[i] = 0;
 #else
-    for (int i = 0; i < 24; i++)
+    for (i = 0; i < 24; i++)
         m_anCopies[i] = 0;
 #endif
 
@@ -2945,8 +2946,7 @@ CSWGuiPazaakStart::CSWGuiPazaakStart(CSWGuiManager* pManager, int nWager, int nO
         anInitial[i].m_bIsNegative = 0;
 #endif
     m_pPazaak->LoadInitialSideDeck(nOpponentDeck, anInitial);
-    CSWPazaak* pPazaak = m_pPazaak;
-    pPazaak->m_opponent.ChooseSidedeck(anInitial);
+    m_pPazaak->m_opponent.ChooseSidedeck(anInitial);
 
 #ifdef K2_UI_XBOX
     // Console: pazaaksetup_x is a 640x480 composition, so the load and the binds run inside a
@@ -2996,12 +2996,12 @@ CSWGuiPazaakStart::CSWGuiPazaakStart(CSWGuiManager* pManager, int nWager, int nO
     // For the chosen-side slots, name the card and its caption per slot, then wire the
     // pick/drop/move events.
     char achBtn[16];
-    __builtin_memcpy(/* idiom-exempt: fixed 16-byte name template */achBtn, s_achBtnChosen, 16);
+    strcpy(achBtn, "BTN_CHOSENx    ");
     char achLbl[16];
-    __builtin_memcpy(/* idiom-exempt: fixed 16-byte name template */achLbl, s_achLblChosen, 16);
+    strcpy(achLbl, "LBL_CHOSENx    ");
     for (int n = 0; n < 10; n++) {
-        FormatInto(achBtn + 10, 6, "%d", n);
-        FormatInto(achLbl + 10, 6, "%d", n);
+        sprintf(achBtn + 10, "%d", n);
+        sprintf(achLbl + 10, "%d", n);
         CSWGuiPanel::InitControl(m_aChosen[n], achBtn, 1, 1, 0, 0, 0);
         CSWGuiPanel::InitControl(m_aChosen[n].m_label, achLbl, 1, 1, 0, 0, 0);
         SetControlId(m_aChosen[n], n);
@@ -3014,11 +3014,11 @@ CSWGuiPazaakStart::CSWGuiPazaakStart(CSWGuiManager* pManager, int nWager, int nO
     // names and get the same event trio with the avail handlers, plus the count label's highlight
     // bit.
     char achAvailBtn[16];
-    __builtin_memcpy(/* idiom-exempt: fixed 16-byte name template */achAvailBtn, s_achBtnAvail, 16);
+    strcpy(achAvailBtn, "BTN_AVAILxx    ");
     char achAvailLbl[16];
-    __builtin_memcpy(/* idiom-exempt: fixed 16-byte name template */achAvailLbl, s_achLblAvail, 16);
+    strcpy(achAvailLbl, "LBL_AVAILxx    ");
     char achNum[16];
-    __builtin_memcpy(/* idiom-exempt: fixed 16-byte name template */achNum, s_achLblAvailNum, 16);
+    strcpy(achNum, "LBL_AVAILNUMxx ");
 #if KOTOR1
     for (int n = 0; n < 18; n++) {
 #else
@@ -3027,9 +3027,9 @@ CSWGuiPazaakStart::CSWGuiPazaakStart(CSWGuiManager* pManager, int nWager, int nO
         CSWGuiLabel* pCount = &m_aLabels[n];
         int nRow = n / 6;
         int nColumn = n % 6;
-        FormatInto(achAvailBtn + 9, 7, "%d%d", nRow, nColumn);
-        FormatInto(achAvailLbl + 9, 7, "%d%d", nRow, nColumn);
-        FormatInto(achNum + 12, 4, "%d%d", nRow, nColumn);
+        sprintf(achAvailBtn + 9, "%d%d", nRow, nColumn);
+        sprintf(achAvailLbl + 9, "%d%d", nRow, nColumn);
+        sprintf(achNum + 12, "%d%d", nRow, nColumn);
         CSWGuiPanel::InitControl(m_aAvail[n], achAvailBtn, 1, 1, 0, 0, 0);
         CSWGuiPanel::InitControl(m_aAvail[n].m_label, achAvailLbl, 1, 1, 0, 0, 0);
         CSWGuiPanel::InitControl(*pCount, achNum, 1, 1, 0, 0, 0);
@@ -3280,10 +3280,10 @@ CSWGuiPazaakGame::CSWGuiPazaakGame(CSWGuiManager* pManager, CSWPazaak* pPazaak,
         __builtin_memcpy(/* idiom-exempt: fixed 16-byte name template */achLblNpc, s_achLblNpc, 16);
         for (int n = 0; n < 9; n++) {
             CSWGuiPazaakCard* pNpcCard = &m_aNpcBoard[n];
-            FormatInto(achBtnPlr + 7, 9, "%d", n);
-            FormatInto(achBtnNpc + 7, 9, "%d", n);
-            FormatInto(achLblPlr + 7, 9, "%d", n);
-            FormatInto(achLblNpc + 7, 9, "%d", n);
+            sprintf(achBtnPlr + 7, "%d", n);
+            sprintf(achBtnNpc + 7, "%d", n);
+            sprintf(achLblPlr + 7, "%d", n);
+            sprintf(achLblNpc + 7, "%d", n);
             CSWGuiPanel::InitControl(m_aPlrBoard[n], achBtnPlr, 1, 1, 0, 0, 0);
             CSWGuiPanel::InitControl(m_aPlrBoard[n].m_label, achLblPlr, 1, 1, 0, 0, 0);
             CSWGuiPanel::InitControl(*pNpcCard, achBtnNpc, 1, 1, 0, 0, 0);
@@ -3319,14 +3319,14 @@ CSWGuiPazaakGame::CSWGuiPazaakGame(CSWGuiManager* pManager, CSWPazaak* pPazaak,
 #if !KOTOR1 && !defined(K2_UI_XBOX)
             CSWGuiButton* pChange = &m_aCardButtonsB[n];
 #endif
-            FormatInto(achBtnPlrSD + 11, 5, "%d", n);
-            FormatInto(achBtnNpcSD + 11, 5, "%d", n);
-            FormatInto(achLblPlrSD + 11, 5, "%d", n);
-            FormatInto(achLblNpcSD + 11, 5, "%d", n);
+            sprintf(achBtnPlrSD + 11, "%d", n);
+            sprintf(achBtnNpcSD + 11, "%d", n);
+            sprintf(achLblPlrSD + 11, "%d", n);
+            sprintf(achLblNpcSD + 11, "%d", n);
 #ifndef K2_UI_XBOX
-            FormatInto(achBtnFlip + 8, 8, "%d", n);
+            sprintf(achBtnFlip + 8, "%d", n);
 #if !KOTOR1
-            FormatInto(achBtnChange + 10, 6, "%d", n);
+            sprintf(achBtnChange + 10, "%d", n);
 #endif
 #endif
             CSWGuiPanel::InitControl(m_aPlrHand[n], achBtnPlrSD, 1, 1, 0, 0, 0);

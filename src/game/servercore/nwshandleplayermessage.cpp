@@ -2234,16 +2234,16 @@ int CSWSMessage::HandlePlayerToServerInventoryMessage(CSWSPlayer* pPlayer, unsig
             pObject = pPlayer->GetGameObject()->AsSWSCreature();
 #else
             int nOverride = g_pAppManager->m_pClientExoApp->GetInGameGui()->GetTopMenuOverrideCharacter();
-            if (nOverride != -1)
+            if (nOverride == -1)
+            {
+                pObject = pPlayer->GetGameObject()->AsSWSCreature();
+            }
+            else
             {
                 pObject = static_cast<CSWSObject*>(g_pAppManager->m_pServerExoApp->GetGameObject(
                     g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(nOverride, 0, 1)));
                 if (pObject == 0)
                     return 0;
-            }
-            else
-            {
-                pObject = pPlayer->GetGameObject()->AsSWSCreature();
             }
 #endif
 
@@ -2374,16 +2374,16 @@ int CSWSMessage::HandlePlayerToServerInventoryMessage(CSWSPlayer* pPlayer, unsig
             pObject = pPlayer->GetGameObject()->AsSWSCreature();
 #else
             int nOverride = g_pAppManager->m_pClientExoApp->GetInGameGui()->GetTopMenuOverrideCharacter();
-            if (nOverride != -1)
+            if (nOverride == -1)
+            {
+                pObject = pPlayer->GetGameObject()->AsSWSCreature();
+            }
+            else
             {
                 pObject = static_cast<CSWSObject*>(g_pAppManager->m_pServerExoApp->GetGameObject(
                     g_pAppManager->m_pServerExoApp->GetPartyTable()->GetNPCObject(nOverride, 0, 1)));
                 if (pObject == 0)
                     return 0;
-            }
-            else
-            {
-                pObject = pPlayer->GetGameObject()->AsSWSCreature();
             }
 #endif
 
@@ -2586,7 +2586,7 @@ int CSWSMessage::HandlePlayerToServerInventoryMessage(CSWSPlayer* pPlayer, unsig
                     pCreature->AddUnequipActions(pLeftWeapon, CGameObjectArray::INVALIDOBJID, 1, 0, 0, 0, 0);
             }
 
-            return 1;
+            break;
         }
 
         case MSG_INVENTORY_USE: // RunScript "itemuse"
@@ -2623,6 +2623,7 @@ int CSWSMessage::HandlePlayerToServerInventoryMessage(CSWSPlayer* pPlayer, unsig
         default:
             return 0;
     }
+    return 1;
 }
 
 // Character load/create handshake; every arm forwards to LoadCharacterStart or LoadCharacterFinish.

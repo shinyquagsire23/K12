@@ -24,9 +24,9 @@ CSWCAnimBaseHead::CSWCAnimBaseHead()
     m_nAnimBaseType = ANIM_BASE_TYPE_HEAD;
     m_resTexture = const_cast<char*>("");
     m_bTextureDataCached = 0;
-    m_nTextureCount = 0;
-    memset(m_anTextureData, 0, sizeof(m_anTextureData));
-    m_nTextureOffset = 0;
+    m_textureCache.m_nCount = 0;
+    m_textureCache.m_nOffset = 0;
+    memset(static_cast<void*>(m_textureCache.m_anData), 0, sizeof(m_textureCache.m_anData));
     m_resEnvMap = const_cast<char*>("");
     m_bEnvMapEnabled = 0;
     m_headItemId = OBJECT_INVALID;
@@ -161,9 +161,9 @@ int CSWCAnimBaseHead::ReplaceTexture(CResRef const& sOld, CResRef const& sNew, u
     {
         m_resTexture = sNew;
         m_bTextureDataCached = 1;
-        m_nTextureCount = static_cast<unsigned char>(nCount);
-        m_nTextureOffset = static_cast<unsigned char>(nOffset);
-        memcpy(m_anTextureData, paData + nOffset, nCount * sizeof(unsigned short));
+        m_textureCache.m_nCount = static_cast<unsigned char>(nCount);
+        m_textureCache.m_nOffset = static_cast<unsigned char>(nOffset);
+        memcpy(m_textureCache.m_anData, paData + nOffset, nCount * sizeof(unsigned short));
     }
     return CSWCAnimBaseTW::ReplaceTexture(sOld, sNew, nCount, paData, bCache, nOffset);
 }
@@ -189,9 +189,9 @@ int CSWCAnimBaseHead::ReplaceTexture(unsigned char which, CResRef const& sOld, C
             {
                 m_resTexture = sNew;
                 m_bTextureDataCached = nResult;
-                m_nTextureCount = static_cast<unsigned char>(nCount);
-                m_nTextureOffset = static_cast<unsigned char>(nOffset);
-                memcpy(m_anTextureData, paData + nOffset, nCount * sizeof(unsigned short));
+                m_textureCache.m_nCount = static_cast<unsigned char>(nCount);
+                m_textureCache.m_nOffset = static_cast<unsigned char>(nOffset);
+                memcpy(m_textureCache.m_anData, paData + nOffset, nCount * sizeof(unsigned short));
             }
         }
     }
@@ -208,8 +208,8 @@ int CSWCAnimBaseHead::RestoreTexture()
         if (m_bTextureDataCached)
         {
             CResRef cEmpty = "";
-            ReplaceTexture(ANIM_MODEL_HEAD, cEmpty, m_resTexture, m_nTextureCount, m_anTextureData, 0,
-                           m_nTextureOffset);
+            ReplaceTexture(ANIM_MODEL_HEAD, cEmpty, m_resTexture, m_textureCache.m_nCount, m_textureCache.m_anData, 0,
+                           m_textureCache.m_nOffset);
         }
         else
             m_pHeadModel->RestoreTexture();
@@ -226,7 +226,7 @@ int CSWCAnimBaseHead::RestoreTexture(unsigned char which)
     if (m_bTextureDataCached)
     {
         CResRef cEmpty = "";
-        ReplaceTexture(ANIM_MODEL_HEAD, cEmpty, m_resTexture, m_nTextureCount, m_anTextureData, 0, m_nTextureOffset);
+        ReplaceTexture(ANIM_MODEL_HEAD, cEmpty, m_resTexture, m_textureCache.m_nCount, m_textureCache.m_anData, 0, m_textureCache.m_nOffset);
         return 1;
     }
     m_pHeadModel->RestoreTexture();

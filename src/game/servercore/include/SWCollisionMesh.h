@@ -53,7 +53,11 @@ struct CWalkHitInfo {
     }
 
     void SetHitInfo(int nFailureReason, const Vector& vHitPosition, const Vector& vNormal, const Vector& vVertex1,
+#if KOTOR1
+                    const Vector& vVertex2, int nIntersectionType, Vector vDirection)
+#else
                     const Vector& vVertex2, int nIntersectionType, const Vector& vDirection)
+#endif
     {
         m_hitType = nFailureReason;
         m_hitPosition = vHitPosition;

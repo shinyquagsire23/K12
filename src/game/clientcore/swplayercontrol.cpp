@@ -68,7 +68,8 @@ void CSWPlayerControlDriving::Init()
     m_axis.m_fStrafeSpeed = 0.0f;
     m_prev.m_fPrevForwardSpeed = 0.0f;
     m_prev.m_fPrevStrafeSpeed = 0.0f;
-    m_nReserved1 = 0x3f800000;
+    m_fReserved1 = 1.0f;
+    m_nReserved1 = 0;
 }
 
 CSWPlayerControlDriving::CSWPlayerControlDriving(unsigned long long id, CAurCamera* pAurCamera)
@@ -77,7 +78,6 @@ CSWPlayerControlDriving::CSWPlayerControlDriving(unsigned long long id, CAurCame
     Init();
 }
 
-// EFFECTIVE: K2 armv7 swaps r2/r3 between the base's 0x7f000000 id word and the 15.0f deceleration.
 CSWPlayerControlDriving::CSWPlayerControlDriving()
     : CSWPlayerControl()
 {
@@ -453,25 +453,20 @@ int CSWPlayerControlCamRelative::Control(float fDelta)
     if (m_leftRight != 0.0f && m_upDown != 0.0f)
         vAxis.Normalize();
     if (m_bPlayerWalking != 0)
-        vAxis = vAxis * 0.5f;
+        vAxis *= 0.5f;
 
-#if KOTOR1
-    Quaternion qOrientation = m_pCamera->GetOrientation();
-    Vector vCamFwd = qOrientation.zdir();
-#else
     Vector vCamFwd = m_pCamera->GetOrientation().zdir();
-#endif
     vCamFwd.z = 0.0f;
     if (vCamFwd.x != 0.0f && vCamFwd.y != 0.0f)
         vCamFwd.Normalize();
 
     Quaternion qHeading = YawPitchRoll(Yaw(vCamFwd), 0.0f, 0.0f);
 
+    unsigned char bAxisZero = vAxis.IsZero();
     pCreature->m_fTurnAngle = 0.0f;
 
     // The turn direction and its magnitude.
     float fResult = 0.0f;
-    bool bAxisZero = (vAxis.x == 0.0f) & (vAxis.y == 0.0f) & (vAxis.z == 0.0f);
     if (m_bEnabled != 0 && !bAxisZero)
     {
         Vector vTurn = RotateByQuaternion(vAxis, qHeading);
@@ -527,7 +522,6 @@ int CSWPlayerControlCamRelative::Control(float fDelta)
     }
 
     // The four-stage drive integrator.
-    CSWMGPhysicsState sStage, k1, k2, k3, k4;
     if (bAxisZero && (m_prevDriveState.m_vVelocity.x != 0.0f || m_prevDriveState.m_vVelocity.y != 0.0f) &&
         __builtin_fabsf(m_prevDriveState.m_vVelocity.x) < 0.25f && __builtin_fabsf(m_prevDriveState.m_vVelocity.y) < 0.25f)
     {
@@ -541,6 +535,7 @@ int CSWPlayerControlCamRelative::Control(float fDelta)
         if (vAxis.x != 0.0f && vAxis.y == 0.0f)
             m_prevDriveState.m_vVelocity.y = 0.0f;
 
+        CSWMGPhysicsState sStage, k1, k2, k3, k4;
 // The four stages step m_prevDriveState with the derivative GetAcceleration takes from each stage's
 // velocity: this frame's axis at the end, the midpoint axis in between. Simpson weights combine them.
         Vector vMid = (vAxis + m_vDriveTarget) * 0.5f;
@@ -563,50 +558,10 @@ int CSWPlayerControlCamRelative::Control(float fDelta)
         Vector vMove = m_curDriveState.m_vPosition - m_prevDriveState.m_vPosition;
 // Travel below the threshold counts as arrived, and so does a NaN travel.
         float fThreshold = GetMaxSpeed() < 5000.0f ? 0.0f : 0.001089f;
-        if (!(vMove.x * vMove.x + vMove.y * vMove.y + vMove.z * vMove.z > fThreshold))
-        {
-            // Once arrived, only the combat camera mode turns to face the current target.
-            if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nCameraMode == CClientOptions::CAMERA_MODE_COMBAT)
-            {
-                unsigned long long oidTarget = g_pAppManager->m_pServerExoApp->ClientToServerObjectId(
-                    g_pAppManager->m_pClientExoApp->GetLastTarget());
-                CSWSCreature* pTarget = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidTarget);
-
-                if (pTarget != 0 &&
-                    pServer->GetReputation(pTarget->m_objectId, 0) <= 10 &&
-                    pCreature->IsDriveAnimationBlocked() == 0)
-                {
-                    Vector vToTarget = pTarget->m_position - pServer->m_position;
-                    Vector vFacing = pServer->m_orientation;
-                    float fYawDelta = Yaw(vToTarget) - Yaw(vFacing);
-                    if (fYawDelta > 180.0f)
-                        fYawDelta -= 360.0f;
-                    if (fYawDelta < -180.0f)
-                        fYawDelta += 360.0f;
-
-                    float fMaxTurn = fStep * fCombatTurnSpeed;
-                    if (fYawDelta < 0.0f)
-                    {
-                        if (fYawDelta < -fMaxTurn)
-                            fYawDelta = -fMaxTurn;
-                    }
-                    else if (fYawDelta > fMaxTurn)
-                        fYawDelta = fMaxTurn;
-
-                    Quaternion qFace = YawPitchRoll(fYawDelta, 0.0f, 0.0f);
-                    Vector vFace = RotateByQuaternion(vFacing, qFace);
-                    pServer->SetOrientation(vFace);
-                    pCreature->SetOrientation(vFace);
-                    fResult = 0.0f;
-                }
-            }
-        }
-        else
+        if (vMove.x * vMove.x + vMove.y * vMove.y + vMove.z * vMove.z > fThreshold)
         {
             // While moving, flatten the facing, step along it, and commit.
-            Vector vFlat = normalize(
-                Vector(pCreature->m_orientation.x, pCreature->m_orientation.y, 0.0f));
-            pCreature->SetOrientation(vFlat);
+            pCreature->SetOrientation(normalize(Vector(pCreature->m_orientation.x, pCreature->m_orientation.y, 0.0f)));
 
             vMove = pCreature->m_orientation * magnitude(vMove);
             Vector vNext = pCreature->m_position + vMove;
@@ -628,6 +583,40 @@ int CSWPlayerControlCamRelative::Control(float fDelta)
                 }
                 pCreature->ResetCameraToFollow();
                 fResult = fSpeed;
+            }
+        }
+        // Once arrived, only the combat camera mode turns to face the current target.
+        else if (g_pAppManager->m_pClientExoApp->GetClientOptions()->m_nCameraMode == CClientOptions::CAMERA_MODE_COMBAT)
+        {
+            unsigned long long oidTarget = g_pAppManager->m_pServerExoApp->ClientToServerObjectId(
+                g_pAppManager->m_pClientExoApp->GetLastTarget());
+            CSWSCreature* pTarget = g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oidTarget);
+
+            if (pTarget != 0 &&
+                pServer->GetReputation(pTarget->m_objectId, 0) <= 10 &&
+                pCreature->IsDriveAnimationBlocked() == 0)
+            {
+                Vector vToTarget = pTarget->m_position - pServer->m_position;
+                Vector vFacing = pServer->m_orientation;
+                float fYawDelta = Yaw(vToTarget) - Yaw(vFacing);
+                if (fYawDelta > 180.0f)
+                    fYawDelta -= 360.0f;
+                if (fYawDelta < -180.0f)
+                    fYawDelta += 360.0f;
+
+                float fMaxTurn = fStep * fCombatTurnSpeed;
+                if (fYawDelta < 0.0f)
+                {
+                    if (fYawDelta < -fMaxTurn)
+                        fYawDelta = -fMaxTurn;
+                }
+                else if (fYawDelta > fMaxTurn)
+                    fYawDelta = fMaxTurn;
+
+                Quaternion qFace = YawPitchRoll(fYawDelta, 0.0f, 0.0f);
+                Vector vFace = RotateByQuaternion(vFacing, qFace);
+                pServer->SetOrientation(vFace);
+                pCreature->SetOrientation(vFace);
             }
         }
 

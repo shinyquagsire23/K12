@@ -1364,10 +1364,10 @@ void ArturoTextureController::Init()
         float fYSq = fY * fY;
         for (x = 0; x < m_nArturoWidth; x++) {
             float fX = static_cast<float>(x) / static_cast<float>(m_nArturoWidth) * 2.0f - 1.0f;
-            float fR = sqrtf(fYSq + fX * fX);
+            float fFalloff = 1.0f - sqrtf(fYSq + fX * fX);
             K2_ASSUME(y * m_nArturoWidth + x < nCount);   // y < m_nArturoHeight, x < m_nArturoWidth
             m_pfPrevHeights[y * m_nArturoWidth + x] = 0.0f;
-            m_pfHeights[y * m_nArturoWidth + x] = sinf((1.0f - fR) * 3.14159274f) * 127.0f;
+            m_pfHeights[y * m_nArturoWidth + x] = sinf(fFalloff * 3.14159274f) * 127.0f;
         }
     }
     BuildArturoImage();

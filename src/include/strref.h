@@ -659,6 +659,7 @@ enum StrRef {
     STRREF_MEN_WILL_LEAVE_YOU_BE                     = 92577,  // "Sensible. I will order my men..."
     STRREF_VISAS_WHAT_ARE_YOU_DOING                  = 100773,  // "Visas... what are you doing?"
     STRREF_BRING_ME_THE_MASK                         = 100776,  // "Look upon his face, then brin..."
+    STRREF_VISAS_WAS_IT_ENOUGH                       = 100917,  // "Was... was it enough?"
     STRREF_DEFINITION_OF_LOVE                        = 101914,  // "Answer: Many organic meatbags..."
     STRREF_BAO_DUR                                   = 102045,  // "Bao-Dur"
     STRREF_HANDMAIDEN                                = 102046,  // "Handmaiden"

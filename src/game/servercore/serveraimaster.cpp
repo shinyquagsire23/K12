@@ -1126,7 +1126,6 @@ int CServerAIBodyBagInfo::LoadBodyBag(CResGFF* pGFF, CResStruct* pStruct)
 // * ids 2, 3, 6, 7, 11, 12, 13 and 16 share the null-payload arm
 // * ids 19, 23, 25 and anything outside 1..27 return success with no store
 // * EVENT_SUMMON_CREATURE and EVENT_AREA_TRANSITION are two separate arms, as in SaveNode
-// EFFECTIVE: the same calls, stores, constants and null tests; the switch arms are placed in another order.
 int CServerAIEventNode::LoadNode(CResGFF* pGFF, CResStruct* pStruct)
 {
     CResStruct dataStruct;

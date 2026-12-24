@@ -266,12 +266,18 @@ void CExoSoundInternal::ShutDown()
     m_bInitialized = 0;
 }
 
+template <class T>
+static inline T Max(T a, T b)
+{
+    return a > b ? a : b;
+}
+
 #if KOTOR1
 // K1: the voice tables are freed and re-allocated at the clamped counts; no StopChannel and no
 // handle pools.
 bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoices, int a, int b)
 {
-    unsigned int i;
+    size_t i;
     K2_UNUSED(a); K2_UNUSED(b);
     if (g_bDisableSound == 1)
         return false;
@@ -414,8 +420,7 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
 
     m_pa2DVoices = new C2DVoice[n2D];
 
-    unsigned char nMax = m_nNumber3DVoices > m_nNumber2DVoices ? m_nNumber3DVoices
-                                                              : m_nNumber2DVoices;
+    unsigned char nMax = Max(m_nNumber3DVoices, m_nNumber2DVoices);
     for (i = 0; i < nMax; i++)
     {
         if (i < m_nNumber3DVoices)
@@ -436,12 +441,8 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
 
     m_environment = 0;
 
-    while (lReaped.m_pInternal->m_nCount != 0)
-    {
-        CExoSoundSourceInternal* pReaped =
-            static_cast<CExoSoundSourceInternal*>(lReaped.RemoveHead());
-        pReaped->Play(1, 1);
-    }
+    while (lReaped.Count() != 0)
+        lReaped.RemoveHead()->Play(1, 1);
 
     pNode = m_lStreaming.m_pInternal->m_pHead;
     CExoStreamingSoundSourceInternal* pStream = 0;
@@ -462,7 +463,7 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
 // sources that were playing. Returns false when sound is disabled or the backend will not start.
 bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoices, int a, int b)
 {
-    unsigned int i;
+    size_t i;
     K2_UNUSED(a); K2_UNUSED(b);
     if (g_bDisableSound == 1)
         return false;
@@ -616,8 +617,7 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
     }
 
     // One walk over the longer of the two counts resets both tables' live prefix.
-    unsigned char nMax = m_nNumber3DVoices > m_nNumber2DVoices ? m_nNumber3DVoices
-                                                              : m_nNumber2DVoices;
+    unsigned char nMax = Max(m_nNumber3DVoices, m_nNumber2DVoices);
     for (i = 0; i < nMax; i++)
     {
         if (i < m_nNumber3DVoices)
@@ -640,12 +640,8 @@ bool CExoSoundInternal::Initialize(unsigned char n2DVoices, unsigned char n3DVoi
     g_generalStreamingHandlesAvailable = (m_nNumber2DVoices >> 1) - 8;
     m_environment = 0;
 
-    while (lReaped.m_pInternal->m_nCount != 0)
-    {
-        CExoSoundSourceInternal* pReaped =
-            static_cast<CExoSoundSourceInternal*>(lReaped.RemoveHead());
-        pReaped->Play(1, 1);
-    }
+    while (lReaped.Count() != 0)
+        lReaped.RemoveHead()->Play(1, 1);
 
     pNode = m_lStreaming.m_pInternal->m_pHead;
     CExoStreamingSoundSourceInternal* pStream = 0;

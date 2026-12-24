@@ -3,10 +3,10 @@
 
 // KOTOR 1 only. KOTOR 1 has no C++ GL layer: the engine calls the C imports `android_port_glX`, plus
 // six bare OpenGL ES framebuffer entry points, directly. Each translation unit includes this header
-// in place of its own `ASLgl` block, and every `ASLgl::glX` below forwards to the K1 import, so call
-// sites are shared between the two engines. The forwarders are `static`: a host build links
-// KOTOR II's ASLgl layer as well, and its exported `ASLgl::glX` definitions would otherwise
-// replace these.
+// in place of its own `ASLgl` block. Each GL name below is a macro for the K1 import and `ASLgl` holds
+// a using-declaration of it, so an `ASLgl::glX` call site is shared between the two engines and
+// calls the import directly. A host build links KOTOR II's ASLgl layer as well, and the macros keep
+// its `ASLgl::glX` definitions apart from these.
 
 extern "C" {
 void android_port_glActiveTexture(unsigned int);
@@ -134,121 +134,224 @@ void glGenRenderbuffersOES(int, unsigned int*);
 void glRenderbufferStorageOES(unsigned int, unsigned int, int, int);
 }
 
-namespace ASLgl {
-// same name
-static inline void glActiveTexture(unsigned int a) { ::android_port_glActiveTexture(a); }
-static inline void glAlphaFunc(unsigned int a, float b) { ::android_port_glAlphaFunc(a, b); }
-static inline void glBegin(unsigned int a) { ::android_port_glBegin(a); }
-static inline void glBindProgramARB(unsigned int a, unsigned int b) { ::android_port_glBindProgramARB(a, b); }
-static inline void glBindTexture(unsigned int a, unsigned int b) { ::android_port_glBindTexture(a, b); }
-static inline void glBlendFunc(unsigned int a, unsigned int b) { ::android_port_glBlendFunc(a, b); }
-static inline void glCallLists(int a, unsigned int b, const void* c) { ::android_port_glCallLists(a, b, c); }
-static inline void glClear(unsigned int a) { ::android_port_glClear(a); }
-static inline void glClearColor(float a, float b, float c, float d) { ::android_port_glClearColor(a, b, c, d); }
-static inline void glClearDepth(double a) { ::android_port_glClearDepth(a); }
-static inline void glClearStencil(int a) { ::android_port_glClearStencil(a); }
-static inline void glColor3f(float a, float b, float c) { ::android_port_glColor3f(a, b, c); }
-static inline void glColor4f(float a, float b, float c, float d) { ::android_port_glColor4f(a, b, c, d); }
-static inline void glColor4fv(const float* a) { ::android_port_glColor4fv(a); }
-static inline void glColor4ubv(const unsigned char* a) { ::android_port_glColor4ubv(a); }
-static inline void glColorMask(unsigned char a, unsigned char b, unsigned char c, unsigned char d) { ::android_port_glColorMask(a, b, c, d); }
-static inline void glColorPointer(int a, unsigned int b, int c, const void* d) { ::android_port_glColorPointer(a, b, c, d); }
-static inline void glCopyTexImage2D(unsigned int a, int b, unsigned int c, int d, int e, int f, int g, int h) { ::android_port_glCopyTexImage2D(a, b, c, d, e, f, g, h); }
-static inline void glCopyTexSubImage2D(unsigned int a, int b, int c, int d, int e, int f, int g, int h) { ::android_port_glCopyTexSubImage2D(a, b, c, d, e, f, g, h); }
-static inline void glDeleteLists(unsigned int a, int b) { ::android_port_glDeleteLists(a, b); }
-static inline void glDeleteProgramsARB(int a, const unsigned int* b) { ::android_port_glDeleteProgramsARB(a, b); }
-static inline void glDeleteTextures(int a, const unsigned int* b) { ::android_port_glDeleteTextures(a, b); }
-static inline void glDepthFunc(unsigned int a) { ::android_port_glDepthFunc(a); }
-static inline void glDepthMask(unsigned char a) { ::android_port_glDepthMask(a); }
-static inline void glDisable(unsigned int a) { ::android_port_glDisable(a); }
-static inline void glDisableClientState(unsigned int a) { ::android_port_glDisableClientState(a); }
-static inline void glDisableVertexAttribArrayARB(unsigned int a) { ::android_port_glDisableVertexAttribArrayARB(a); }
-static inline void glDrawArrays(unsigned int a, int b, int c) { ::android_port_glDrawArrays(a, b, c); }
-static inline void glDrawElements(unsigned int a, int b, unsigned int c, const void* d) { ::android_port_glDrawElements(a, b, c, d); }
-static inline void glEnable(unsigned int a) { ::android_port_glEnable(a); }
-static inline void glEnableClientState(unsigned int a) { ::android_port_glEnableClientState(a); }
-static inline void glEnableVertexAttribArrayARB(unsigned int a) { ::android_port_glEnableVertexAttribArrayARB(a); }
-static inline void glEnd() { ::android_port_glEnd(); }
-static inline void glFlush() { ::android_port_glFlush(); }
-static inline void glFogf(unsigned int a, float b) { ::android_port_glFogf(a, b); }
-static inline void glFogfv(unsigned int a, const float* b) { ::android_port_glFogfv(a, b); }
-static inline void glFogi(unsigned int a, int b) { ::android_port_glFogi(a, b); }
-static inline void glFrontFace(unsigned int a) { ::android_port_glFrontFace(a); }
-static inline void glGenProgramsARB(int a, unsigned int* b) { ::android_port_glGenProgramsARB(a, b); }
-static inline void glGenTextures(int a, unsigned int* b) { ::android_port_glGenTextures(a, b); }
-static inline unsigned int glGetError() { return ::android_port_glGetError(); }
-static inline void glGetFloatv(unsigned int a, float* b) { ::android_port_glGetFloatv(a, b); }
-static inline void glGetIntegerv(unsigned int a, int* b) { ::android_port_glGetIntegerv(a, b); }
-static inline const unsigned char* glGetString(unsigned int a) { return ::android_port_glGetString(a); }
-static inline void glGetTexParameteriv(unsigned int a, unsigned int b, int* c) { ::android_port_glGetTexParameteriv(a, b, c); }
-static inline unsigned char glIsEnabled(unsigned int a) { return ::android_port_glIsEnabled(a); }
-static inline unsigned char glIsTexture(unsigned int a) { return ::android_port_glIsTexture(a); }
-static inline void glLightModelfv(unsigned int a, const float* b) { ::android_port_glLightModelfv(a, b); }
-static inline void glLightfv(unsigned int a, unsigned int b, const float* c) { ::android_port_glLightfv(a, b, c); }
-static inline void glLineWidth(float a) { ::android_port_glLineWidth(a); }
-static inline void glListBase(unsigned int a) { ::android_port_glListBase(a); }
-static inline void glLoadIdentity() { ::android_port_glLoadIdentity(); }
-static inline void glMaterialfv(unsigned int a, unsigned int b, const float* c) { ::android_port_glMaterialfv(a, b, c); }
-static inline void glMatrixMode(unsigned int a) { ::android_port_glMatrixMode(a); }
-static inline void glMultMatrixf(const float* a) { ::android_port_glMultMatrixf(a); }
-static inline void glNormal3f(float a, float b, float c) { ::android_port_glNormal3f(a, b, c); }
-static inline void glNormal3fv(const float* a) { ::android_port_glNormal3fv(a); }
-static inline void glNormalPointer(unsigned int a, int b, const void* c) { ::android_port_glNormalPointer(a, b, c); }
-static inline void glOrtho(double a, double b, double c, double d, double e, double f) { ::android_port_glOrtho(a, b, c, d, e, f); }
-static inline void glPointSize(float a) { ::android_port_glPointSize(a); }
-static inline void glPolygonMode(unsigned int a, unsigned int b) { ::android_port_glPolygonMode(a, b); }
-static inline void glPopAttrib() { ::android_port_glPopAttrib(); }
-static inline void glPopClientAttrib() { ::android_port_glPopClientAttrib(); }
-static inline void glPopMatrix() { ::android_port_glPopMatrix(); }
-static inline void glProgramEnvParameter4fARB(unsigned int a, unsigned int b, float c, float d, float e, float f) { ::android_port_glProgramEnvParameter4fARB(a, b, c, d, e, f); }
-static inline void glProgramEnvParameter4fvARB(unsigned int a, unsigned int b, const float* c) { ::android_port_glProgramEnvParameter4fvARB(a, b, c); }
-static inline void glProgramStringARB(unsigned int a, unsigned int b, int c, const void* d) { ::android_port_glProgramStringARB(a, b, c, d); }
-static inline void glPushAttrib(unsigned int a) { ::android_port_glPushAttrib(a); }
-static inline void glPushClientAttrib(unsigned int a) { ::android_port_glPushClientAttrib(a); }
-static inline void glPushMatrix() { ::android_port_glPushMatrix(); }
-static inline void glRasterPos2f(float a, float b) { ::android_port_glRasterPos2f(a, b); }
-static inline void glReadPixels(int a, int b, int c, int d, unsigned int e, unsigned int f, void* g) { ::android_port_glReadPixels(a, b, c, d, e, f, g); }
-static inline void glRotatef(float a, float b, float c, float d) { ::android_port_glRotatef(a, b, c, d); }
-static inline void glScalef(float a, float b, float c) { ::android_port_glScalef(a, b, c); }
-static inline void glScissor(int a, int b, int c, int d) { ::android_port_glScissor(a, b, c, d); }
-static inline void glStencilFunc(unsigned int a, int b, unsigned int c) { ::android_port_glStencilFunc(a, b, c); }
-static inline void glStencilMask(unsigned int a) { ::android_port_glStencilMask(a); }
-static inline void glStencilOp(unsigned int a, unsigned int b, unsigned int c) { ::android_port_glStencilOp(a, b, c); }
-static inline void glTexCoord2f(float a, float b) { ::android_port_glTexCoord2f(a, b); }
-static inline void glTexCoordPointer(int a, unsigned int b, int c, const void* d) { ::android_port_glTexCoordPointer(a, b, c, d); }
-static inline void glTexEnvi(unsigned int a, unsigned int b, int c) { ::android_port_glTexEnvi(a, b, c); }
-static inline void glTexGeni(unsigned int a, unsigned int b, int c) { ::android_port_glTexGeni(a, b, c); }
-static inline void glTexImage2D(unsigned int a, int b, int c, int d, int e, int f, unsigned int g, unsigned int h, const void* i) { ::android_port_glTexImage2D(a, b, c, d, e, f, g, h, i); }
-static inline void glTexParameterf(unsigned int a, unsigned int b, float c) { ::android_port_glTexParameterf(a, b, c); }
-static inline void glTexParameteri(unsigned int a, unsigned int b, int c) { ::android_port_glTexParameteri(a, b, c); }
-static inline void glTexSubImage2D(unsigned int a, int b, int c, int d, int e, int f, unsigned int g, unsigned int h, const void* i) { ::android_port_glTexSubImage2D(a, b, c, d, e, f, g, h, i); }
-static inline void glTranslatef(float a, float b, float c) { ::android_port_glTranslatef(a, b, c); }
-static inline void glVertex2f(float a, float b) { ::android_port_glVertex2f(a, b); }
-static inline void glVertex3f(float a, float b, float c) { ::android_port_glVertex3f(a, b, c); }
-static inline void glVertex3fv(const float* a) { ::android_port_glVertex3fv(a); }
-static inline void glVertex4f(float a, float b, float c, float d) { ::android_port_glVertex4f(a, b, c, d); }
-static inline void glVertexAttribPointerARB(unsigned int a, int b, unsigned int c, unsigned char d, int e, const void* f) { ::android_port_glVertexAttribPointerARB(a, b, c, d, e, f); }
-static inline void glVertexPointer(int a, unsigned int b, int c, const void* d) { ::android_port_glVertexPointer(a, b, c, d); }
-static inline void glViewport(int a, int b, int c, int d) { ::android_port_glViewport(a, b, c, d); }
+#define glActiveTexture android_port_glActiveTexture
+#define glAlphaFunc android_port_glAlphaFunc
+#define glBegin android_port_glBegin
+#define glBindProgramARB android_port_glBindProgramARB
+#define glBindTexture android_port_glBindTexture
+#define glBlendFunc android_port_glBlendFunc
+#define glCallLists android_port_glCallLists
+#define glClear android_port_glClear
+#define glClearColor android_port_glClearColor
+#define glClearDepth android_port_glClearDepth
+#define glClearStencil android_port_glClearStencil
+#define glColor3f android_port_glColor3f
+#define glColor4f android_port_glColor4f
+#define glColor4fv android_port_glColor4fv
+#define glColor4ubv android_port_glColor4ubv
+#define glColorMask android_port_glColorMask
+#define glColorPointer android_port_glColorPointer
+#define glCopyTexImage2D android_port_glCopyTexImage2D
+#define glCopyTexSubImage2D android_port_glCopyTexSubImage2D
+#define glDeleteLists android_port_glDeleteLists
+#define glDeleteProgramsARB android_port_glDeleteProgramsARB
+#define glDeleteTextures android_port_glDeleteTextures
+#define glDepthFunc android_port_glDepthFunc
+#define glDepthMask android_port_glDepthMask
+#define glDisable android_port_glDisable
+#define glDisableClientState android_port_glDisableClientState
+#define glDisableVertexAttribArrayARB android_port_glDisableVertexAttribArrayARB
+#define glDrawArrays android_port_glDrawArrays
+#define glDrawElements android_port_glDrawElements
+#define glEnable android_port_glEnable
+#define glEnableClientState android_port_glEnableClientState
+#define glEnableVertexAttribArrayARB android_port_glEnableVertexAttribArrayARB
+#define glEnd android_port_glEnd
+#define glFlush android_port_glFlush
+#define glFogf android_port_glFogf
+#define glFogfv android_port_glFogfv
+#define glFogi android_port_glFogi
+#define glFrontFace android_port_glFrontFace
+#define glGenProgramsARB android_port_glGenProgramsARB
+#define glGenTextures android_port_glGenTextures
+#define glGetError android_port_glGetError
+#define glGetFloatv android_port_glGetFloatv
+#define glGetIntegerv android_port_glGetIntegerv
+#define glGetString android_port_glGetString
+#define glGetTexParameteriv android_port_glGetTexParameteriv
+#define glIsEnabled android_port_glIsEnabled
+#define glIsTexture android_port_glIsTexture
+#define glLightModelfv android_port_glLightModelfv
+#define glLightfv android_port_glLightfv
+#define glLineWidth android_port_glLineWidth
+#define glListBase android_port_glListBase
+#define glLoadIdentity android_port_glLoadIdentity
+#define glMaterialfv android_port_glMaterialfv
+#define glMatrixMode android_port_glMatrixMode
+#define glMultMatrixf android_port_glMultMatrixf
+#define glNormal3f android_port_glNormal3f
+#define glNormal3fv android_port_glNormal3fv
+#define glNormalPointer android_port_glNormalPointer
+#define glOrtho android_port_glOrtho
+#define glPointSize android_port_glPointSize
+#define glPolygonMode android_port_glPolygonMode
+#define glPopAttrib android_port_glPopAttrib
+#define glPopClientAttrib android_port_glPopClientAttrib
+#define glPopMatrix android_port_glPopMatrix
+#define glProgramEnvParameter4fARB android_port_glProgramEnvParameter4fARB
+#define glProgramEnvParameter4fvARB android_port_glProgramEnvParameter4fvARB
+#define glProgramStringARB android_port_glProgramStringARB
+#define glPushAttrib android_port_glPushAttrib
+#define glPushClientAttrib android_port_glPushClientAttrib
+#define glPushMatrix android_port_glPushMatrix
+#define glRasterPos2f android_port_glRasterPos2f
+#define glReadPixels android_port_glReadPixels
+#define glRotatef android_port_glRotatef
+#define glScalef android_port_glScalef
+#define glScissor android_port_glScissor
+#define glStencilFunc android_port_glStencilFunc
+#define glStencilMask android_port_glStencilMask
+#define glStencilOp android_port_glStencilOp
+#define glTexCoord2f android_port_glTexCoord2f
+#define glTexCoordPointer android_port_glTexCoordPointer
+#define glTexEnvi android_port_glTexEnvi
+#define glTexGeni android_port_glTexGeni
+#define glTexImage2D android_port_glTexImage2D
+#define glTexParameterf android_port_glTexParameterf
+#define glTexParameteri android_port_glTexParameteri
+#define glTexSubImage2D android_port_glTexSubImage2D
+#define glTranslatef android_port_glTranslatef
+#define glVertex2f android_port_glVertex2f
+#define glVertex3f android_port_glVertex3f
+#define glVertex3fv android_port_glVertex3fv
+#define glVertex4f android_port_glVertex4f
+#define glVertexAttribPointerARB android_port_glVertexAttribPointerARB
+#define glVertexPointer android_port_glVertexPointer
+#define glViewport android_port_glViewport
 
 // K1 drops the ARB suffix
-static inline void glActiveTextureARB(unsigned int a) { ::android_port_glActiveTexture(a); }
-static inline void glBindBufferARB(unsigned int a, unsigned int b) { ::android_port_glBindBuffer(a, b); }
-static inline void glBufferDataARB(unsigned int a, int64_t b, const void* c, unsigned int d) { ::android_port_glBufferData(a, b, c, d); }
-static inline void glBufferSubDataARB(unsigned int a, int64_t b, int64_t c, const void* d) { ::android_port_glBufferSubData(a, b, c, d); }
-static inline void glClientActiveTextureARB(unsigned int a) { ::android_port_glClientActiveTexture(a); }
-static inline void glCompressedTexImage2DARB(unsigned int a, int b, unsigned int c, int d, int e, int f, int g, const void* h) { ::android_port_glCompressedTexImage2D(a, b, c, d, e, f, g, h); }
-static inline void glDeleteBuffersARB(int a, const unsigned int* b) { ::android_port_glDeleteBuffers(a, b); }
-static inline void glGenBuffersARB(int a, unsigned int* b) { ::android_port_glGenBuffers(a, b); }
-static inline void glGetBufferParameterivARB(unsigned int a, unsigned int b, int* c) { ::android_port_glGetBufferParameteriv(a, b, c); }
+#define glActiveTextureARB android_port_glActiveTexture
+#define glBindBufferARB android_port_glBindBuffer
+#define glBufferDataARB android_port_glBufferData
+#define glBufferSubDataARB android_port_glBufferSubData
+#define glClientActiveTextureARB android_port_glClientActiveTexture
+#define glCompressedTexImage2DARB android_port_glCompressedTexImage2D
+#define glDeleteBuffersARB android_port_glDeleteBuffers
+#define glGenBuffersARB android_port_glGenBuffers
+#define glGetBufferParameterivARB android_port_glGetBufferParameteriv
+
+namespace ASLgl {
+using ::android_port_glActiveTexture;
+using ::android_port_glAlphaFunc;
+using ::android_port_glBegin;
+using ::android_port_glBindProgramARB;
+using ::android_port_glBindTexture;
+using ::android_port_glBlendFunc;
+using ::android_port_glCallLists;
+using ::android_port_glClear;
+using ::android_port_glClearColor;
+using ::android_port_glClearDepth;
+using ::android_port_glClearStencil;
+using ::android_port_glColor3f;
+using ::android_port_glColor4f;
+using ::android_port_glColor4fv;
+using ::android_port_glColor4ubv;
+using ::android_port_glColorMask;
+using ::android_port_glColorPointer;
+using ::android_port_glCopyTexImage2D;
+using ::android_port_glCopyTexSubImage2D;
+using ::android_port_glDeleteLists;
+using ::android_port_glDeleteProgramsARB;
+using ::android_port_glDeleteTextures;
+using ::android_port_glDepthFunc;
+using ::android_port_glDepthMask;
+using ::android_port_glDisable;
+using ::android_port_glDisableClientState;
+using ::android_port_glDisableVertexAttribArrayARB;
+using ::android_port_glDrawArrays;
+using ::android_port_glDrawElements;
+using ::android_port_glEnable;
+using ::android_port_glEnableClientState;
+using ::android_port_glEnableVertexAttribArrayARB;
+using ::android_port_glEnd;
+using ::android_port_glFlush;
+using ::android_port_glFogf;
+using ::android_port_glFogfv;
+using ::android_port_glFogi;
+using ::android_port_glFrontFace;
+using ::android_port_glGenProgramsARB;
+using ::android_port_glGenTextures;
+using ::android_port_glGetError;
+using ::android_port_glGetFloatv;
+using ::android_port_glGetIntegerv;
+using ::android_port_glGetString;
+using ::android_port_glGetTexParameteriv;
+using ::android_port_glIsEnabled;
+using ::android_port_glIsTexture;
+using ::android_port_glLightModelfv;
+using ::android_port_glLightfv;
+using ::android_port_glLineWidth;
+using ::android_port_glListBase;
+using ::android_port_glLoadIdentity;
+using ::android_port_glMaterialfv;
+using ::android_port_glMatrixMode;
+using ::android_port_glMultMatrixf;
+using ::android_port_glNormal3f;
+using ::android_port_glNormal3fv;
+using ::android_port_glNormalPointer;
+using ::android_port_glOrtho;
+using ::android_port_glPointSize;
+using ::android_port_glPolygonMode;
+using ::android_port_glPopAttrib;
+using ::android_port_glPopClientAttrib;
+using ::android_port_glPopMatrix;
+using ::android_port_glProgramEnvParameter4fARB;
+using ::android_port_glProgramEnvParameter4fvARB;
+using ::android_port_glProgramStringARB;
+using ::android_port_glPushAttrib;
+using ::android_port_glPushClientAttrib;
+using ::android_port_glPushMatrix;
+using ::android_port_glRasterPos2f;
+using ::android_port_glReadPixels;
+using ::android_port_glRotatef;
+using ::android_port_glScalef;
+using ::android_port_glScissor;
+using ::android_port_glStencilFunc;
+using ::android_port_glStencilMask;
+using ::android_port_glStencilOp;
+using ::android_port_glTexCoord2f;
+using ::android_port_glTexCoordPointer;
+using ::android_port_glTexEnvi;
+using ::android_port_glTexGeni;
+using ::android_port_glTexImage2D;
+using ::android_port_glTexParameterf;
+using ::android_port_glTexParameteri;
+using ::android_port_glTexSubImage2D;
+using ::android_port_glTranslatef;
+using ::android_port_glVertex2f;
+using ::android_port_glVertex3f;
+using ::android_port_glVertex3fv;
+using ::android_port_glVertex4f;
+using ::android_port_glVertexAttribPointerARB;
+using ::android_port_glVertexPointer;
+using ::android_port_glViewport;
+
+using ::android_port_glBindBuffer;
+using ::android_port_glBufferData;
+using ::android_port_glBufferSubData;
+using ::android_port_glClientActiveTexture;
+using ::android_port_glCompressedTexImage2D;
+using ::android_port_glDeleteBuffers;
+using ::android_port_glGenBuffers;
+using ::android_port_glGetBufferParameteriv;
 
 // the bare OpenGL ES framebuffer imports
-static inline void glBindRenderbuffer(unsigned int a, unsigned int b) { ::glBindRenderbuffer(a, b); }
-static inline unsigned int glCheckFramebufferStatus(unsigned int a) { return ::glCheckFramebufferStatus(a); }
-static inline void glFramebufferRenderbuffer(unsigned int a, unsigned int b, unsigned int c, unsigned int d) { ::glFramebufferRenderbuffer(a, b, c, d); }
-static inline void glGenFramebuffers(int a, unsigned int* b) { ::glGenFramebuffers(a, b); }
-static inline void glGenRenderbuffers(int a, unsigned int* b) { ::glGenRenderbuffers(a, b); }
-static inline void glRenderbufferStorage(unsigned int a, unsigned int b, int c, int d) { ::glRenderbufferStorage(a, b, c, d); }
+using ::glBindRenderbuffer;
+using ::glCheckFramebufferStatus;
+using ::glFramebufferRenderbuffer;
+using ::glGenFramebuffers;
+using ::glGenRenderbuffers;
+using ::glRenderbufferStorage;
 
 // no K1 import: K1 never makes these calls, so they stay as K2 externs
 void glActiveStencilFaceEXT(unsigned int);

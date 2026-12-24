@@ -311,27 +311,30 @@ void StringGob::ShowAsManyLinesAsYouCan_Temp()
     float fHeight = 0.0f;
     int i;
     if (m_displayInfo.m_bScrollMode) {
-        for (i = 0; m_displayInfo.nFirstLine + i < m_lines.m_count; i++) {
-            fHeight += m_lines[m_displayInfo.nFirstLine + i]->m_fBottom;
+        for (i = m_displayInfo.nFirstLine; i < m_lines.m_count; i++) {
+            fHeight += m_lines[i]->m_fBottom;
             m_displayInfo.m_fVisibleHeight = fHeight;
-            m_displayInfo.nNumLines = i + 1;
+            m_displayInfo.nNumLines++;
             if (!(fHeight <= fMaxHeight + m_displayInfo.m_fScrollOffset))
                 break;
         }
         m_displayInfo.nNumAbove = m_displayInfo.nNumLines;
         for (i = m_displayInfo.nFirstLine - 1; i >= 0; i--) {
+            float fLimit = fMaxHeight + m_displayInfo.m_fScrollOffset;
             fHeight += m_lines[i]->m_fBottom;
             m_displayInfo.nNumAbove++;
-            if (!(fHeight <= fMaxHeight + m_displayInfo.m_fScrollOffset))
+            if (!(fHeight <= fLimit))
                 break;
         }
     } else {
-        for (i = 0; m_displayInfo.nFirstLine + i < m_lines.m_count && m_displayInfo.nFirstLine + i >= 0; i++) {
-            fHeight += m_lines[m_displayInfo.nFirstLine + i]->m_fBottom;
+        for (i = m_displayInfo.nFirstLine; i < m_lines.m_count; i++) {
+            if (i < 0)
+                break;
+            fHeight += m_lines[i]->m_fBottom;
             if (!(fHeight <= fMaxHeight))
                 break;
             m_displayInfo.m_fVisibleHeight = fHeight;
-            m_displayInfo.nNumLines = i + 1;
+            m_displayInfo.nNumLines++;
         }
         m_displayInfo.nNumAbove = m_displayInfo.nNumLines;
         for (i = m_displayInfo.nFirstLine - 1; i >= 0; i--) {
@@ -615,7 +618,7 @@ void* StringGob::HitCheck(Vector a, Vector b, Vector* c, CHitInfo* d)
     float fTop = m_displayInfo.m_fScrollOffset - (m_displayInfo.m_fMaxHeight - m_displayInfo.m_fVisibleHeight) * m_fAlignmentVertical;
     a = RotateVector(-m_qOrientation, a - Vector(0.0f, fTop, 0.0f));
     b = RotateVector(-m_qOrientation, b - Vector(0.0f, fTop, 0.0f));
-    void* pResult = this;
+    Gob* pResult = this;
     float fX = 0.0f;
     int i = m_displayInfo.nFirstLine;
     for (int n = 0; n < m_displayInfo.nNumLines && i < m_lines.m_count; n++) {
@@ -625,7 +628,7 @@ void* StringGob::HitCheck(Vector a, Vector b, Vector* c, CHitInfo* d)
         a = RotateVector(-m_qOrientation, a - Vector(fDX, -pItem->m_fTop, 0.0f));
         b = RotateVector(-m_qOrientation, b - Vector(fDX, -pItem->m_fTop, 0.0f));
         if (pItem->m_pAttached) {
-            void* pHit = pItem->m_pAttached->HitCheck(a, b, c, d);
+            Gob* pHit = static_cast<Gob*>(pItem->m_pAttached->HitCheck(a, b, c, d));
             if (pHit)
                 pResult = pHit;
         }
@@ -746,11 +749,12 @@ int StringGob::InsertTextAtCaret(char* pszText)
         return 0;
     int nLength;
     if (m_caret.nLine < m_lines.m_count) {
+        CStringItem* pItem = m_lines[m_caret.nLine];
         nLength = static_cast<int>(strlen(pszText));
         m_lines[m_caret.nLine]->InsertString(pszText, nLength, m_caret.nColumn);
         WrapLines(m_caret.nLine);
         if (!m_bTextWrapping) {
-            CStringItem* pItem = m_lines[m_caret.nLine];
+            pItem = m_lines[m_caret.nLine];
             int nText = static_cast<int>(strlen(pItem->m_pszText));
             if (pItem->m_nVisibleLength < nText)
                 pItem->DeleteChars(pItem->m_nVisibleLength, nText - pItem->m_nVisibleLength);
@@ -936,8 +940,9 @@ int StringGob::ScrollToPixel(int nPixel)
 {
     m_displayInfo.m_bScrollMode = true;
     float fPixel = nPixel * 0.01f;
+    float fTotal = m_displayInfo.m_fTotalHeight;
     m_displayInfo.m_fScrollOffset = 0.0f;
-    if (fPixel >= m_displayInfo.m_fTotalHeight) {
+    if (fPixel >= fTotal) {
         ScrollToLine(m_lines.m_count - 1);
         return -1;
     }

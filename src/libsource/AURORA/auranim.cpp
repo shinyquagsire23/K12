@@ -1546,7 +1546,7 @@ void MdlNodeAnimMesh::InternalControl(Part* pPart, float fA, float fB, float fC)
 // this part nor its children animate; no texture special case; the geometry pool is locked whole and the
 // node's geometry base added by hand.
 __attribute__((visibility("hidden"))) bool g_bProceduralAnimate = true;
-__attribute__((visibility("hidden"))) unsigned int g_nProceduralAnimateLimit = 35000;
+__attribute__((visibility("hidden"))) volatile unsigned int g_nProceduralAnimateLimit = 35000;
 #endif
 void ProceduralAnimateHierarchy(Part* pPart)
 {
@@ -1565,12 +1565,12 @@ void ProceduralAnimateHierarchy(Part* pPart)
                 return;
 #endif
             float fJitter = pNode->m_fUVJitter;
-            float* pfPool = static_cast<float*>(GLRender::LockPool(pMesh->m_nUVPool, 0, 0, 16));
+            float (*pafPool)[2] = static_cast<float (*)[2]>(GLRender::LockPool(pMesh->m_nUVPool, 0, 0, 16));
             float fHalf = fJitter * 0.5f;
             int nJitter = static_cast<int>(fJitter * 1000.0f);
 
-            float fX = pMesh->m_pafBaseUVs[0];
-            float fY = pMesh->m_pafBaseUVs[1];
+            float fX = reinterpret_cast<float (*)[2]>(pMesh->m_pafBaseUVs)[0][0];
+            float fY = reinterpret_cast<float (*)[2]>(pMesh->m_pafBaseUVs)[0][1];
             float fOffX = static_cast<float>(static_cast<int>(fX));
             float fOffY = static_cast<float>(static_cast<int>(fY));
 #if !KOTOR1
@@ -1582,30 +1582,28 @@ void ProceduralAnimateHierarchy(Part* pPart)
 #endif
 
             // The jitter is read once, before the loop, because a read of the member inside the body cannot
-            // be hoisted past the calls that may write through the node. The UVs are indexed by a second counter
-            // stepping by two, so the first trip reuses the fX / fY loads.
-            int64_t j = 0;
-            for (int64_t i = 0; i < static_cast<short>(pNode->m_nVertexCount); i++, j += 2)
+            // be hoisted past the calls that may write through the node.
+            for (int i = 0; i < static_cast<short>(pNode->m_nVertexCount); i++)
             {
-                float* pfPos = &pMesh->m_pafBaseUVs[j];
+                float (&pfPos)[2] = reinterpret_cast<float (*)[2]>(pMesh->m_pafBaseUVs)[i];
 
                 pfPos[0] += pNode->m_fUVDirectionX;
                 pfPos[1] += pNode->m_fUVDirectionY;
                 if (nJitter != 0)
                 {
                     float fRandX = static_cast<float>(rand_wincompatible() % nJitter) * 0.001f - fHalf;
-                    pfPool[j] += pNode->m_fUVJitterSpeed * fRandX;
-                    if (pfPool[j] - pfPos[0] > fHalf)
-                        pfPool[j] = pfPos[0] + fHalf;
-                    else if (pfPool[j] - pfPos[0] < -fHalf)
-                        pfPool[j] = pfPos[0] - fHalf;
+                    pafPool[i][0] += pNode->m_fUVJitterSpeed * fRandX;
+                    if (pafPool[i][0] - pfPos[0] > fHalf)
+                        pafPool[i][0] = pfPos[0] + fHalf;
+                    else if (pafPool[i][0] - pfPos[0] < -fHalf)
+                        pafPool[i][0] = pfPos[0] - fHalf;
 
                     float fRandY = static_cast<float>(rand_wincompatible() % nJitter) * 0.001f - fHalf;
-                    pfPool[j + 1] += pNode->m_fUVJitterSpeed * fRandY;
-                    if (pfPool[j + 1] - pfPos[1] > fHalf)
-                        pfPool[j + 1] = pfPos[1] + fHalf;
-                    else if (pfPool[j + 1] - pfPos[1] < -fHalf)
-                        pfPool[j + 1] = pfPos[1] - fHalf;
+                    pafPool[i][1] += pNode->m_fUVJitterSpeed * fRandY;
+                    if (pafPool[i][1] - pfPos[1] > fHalf)
+                        pafPool[i][1] = pfPos[1] + fHalf;
+                    else if (pafPool[i][1] - pfPos[1] < -fHalf)
+                        pafPool[i][1] = pfPos[1] - fHalf;
                 }
                 pfPos[0] -= fOffX;
                 pfPos[1] -= fOffY;
@@ -1616,13 +1614,13 @@ void ProceduralAnimateHierarchy(Part* pPart)
 #if defined(__arm__)  // the armv7 image tests the destination's alignment
             for (int i = 0; i < static_cast<short>(pNode->m_nVertexCount); i++) {
                 CAlignedPtr<Vector2> pDest(reinterpret_cast<Vector2*>(pDst + pNode->m_nGeomBase + pNode->m_nVertexStride * i + pNode->m_nTex0Ofs));
-                Vector2 vUV = reinterpret_cast<Vector2*>(pfPool)[i];
+                Vector2 vUV = *reinterpret_cast<Vector2*>(pafPool[i]);
                 pDest.SetPlain(vUV);
             }
 #else
             for (int i = 0; i < static_cast<short>(pNode->m_nVertexCount); i++)
-                memcpy(pDst + pNode->m_nGeomBase + pNode->m_nVertexStride * i + pNode->m_nTex0Ofs, &pfPool[i * 2],
-                       2 * sizeof(float));
+                *reinterpret_cast<Vector2*>(pDst + pNode->m_nGeomBase + pNode->m_nVertexStride * i + pNode->m_nTex0Ofs) =
+                    *reinterpret_cast<Vector2*>(pafPool[i]);
 #endif
 #else
             int nSize = pNode->m_nVertexStride * static_cast<short>(pNode->m_nVertexCount);
@@ -1631,7 +1629,7 @@ void ProceduralAnimateHierarchy(Part* pPart)
             // The plain builtin: this unit includes <string> (port/aslpaths.h), which makes `memcpy` bionic's
             // fortified inline wrapper, and the image's peeled copy loop is the unwrapped one.
             for (int i = 0; i < static_cast<short>(pNode->m_nVertexCount); i++)
-                __builtin_memcpy(pDst + pNode->m_nGeomBase + pNode->m_nVertexStride * i + pNode->m_nTex0Ofs, &pfPool[i * 2],
+                __builtin_memcpy(pDst + pNode->m_nGeomBase + pNode->m_nVertexStride * i + pNode->m_nTex0Ofs, pafPool[i],
                        2 * sizeof(float));
 #endif
 
@@ -1716,30 +1714,31 @@ void Part::Animate(float f)
 void PartLightsaber::Animate(float fDelta)
 {
     float fStep = lightsaberdelta > fDelta ? lightsaberdelta : fDelta;
-    short nLifeIndex = m_nLifeIndex;
-
-    if (currentscene != 0 &&
-        currentscene->IsAnimating())
+    if (currentscene != 0)
     {
-        short nCount = m_nSegmentCount;
-        short i = 0;
-        short nExpired = 0;
-
-        for (; i < nCount; i++)
+        short nLifeIndex = m_nLifeIndex;
+        if (currentscene->IsAnimating())
         {
-            m_afSegmentLife[nLifeIndex] += fStep;
-            if (m_afSegmentLife[nLifeIndex] > lightsabersegmentlife && nCount - nExpired >= 2)
+            short nCount = m_nSegmentCount;
+            short i = 0;
+            short nExpired = 0;
+
+            for (; i < nCount; i++)
             {
-                m_nLifeIndex++;
-                if (m_nLifeIndex == MdlNodeLightsaber::NUM_BACK_SEGMENTS)
-                    m_nLifeIndex = 0;
-                nExpired++;
+                m_afSegmentLife[nLifeIndex] += fStep;
+                if (m_afSegmentLife[nLifeIndex] > lightsabersegmentlife && nCount - nExpired >= 2)
+                {
+                    m_nLifeIndex++;
+                    if (m_nLifeIndex == MdlNodeLightsaber::NUM_BACK_SEGMENTS)
+                        m_nLifeIndex = 0;
+                    nExpired++;
+                }
+                nLifeIndex++;
+                if (nLifeIndex == MdlNodeLightsaber::NUM_BACK_SEGMENTS)
+                    nLifeIndex = 0;
             }
-            nLifeIndex++;
-            if (nLifeIndex == MdlNodeLightsaber::NUM_BACK_SEGMENTS)
-                nLifeIndex = 0;
+            m_nSegmentCount = nCount - nExpired;
         }
-        m_nSegmentCount = nCount - nExpired;
     }
 
     // This part's world transform.
@@ -2170,7 +2169,7 @@ void Gob::Animate(float fDelta)
         {
             // A wrapping run gains the tree's length off the bottom and loses it off the top, and
             // both ends announce "loop".
-            if (pRun->m_fSpeed <= 0.0f && pRun->m_fTime < 0.0f)
+            if (pRun->m_fTime < 0.0f && pRun->m_fSpeed <= 0.0f)
             {
                 if (pRun->m_nFlags & AnimRun::kAnimLoopEvents)
                 {

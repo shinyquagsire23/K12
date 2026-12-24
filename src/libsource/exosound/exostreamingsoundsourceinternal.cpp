@@ -1119,13 +1119,12 @@ void CExoStreamingSoundSourceInternal::InitializeSource()
                 }
             }
 
-            if (nSkip == 0)
-            {
+            if (nSkip != 0)
+                return;
 DoCreate:
-                m_nStreamHandle = m_pAudioSystem->CreateStream(m_sStreamPath.CStr(), m_pFile, m_nStreamOffset,
-                                                        m_nStreamLength, nSkip, m_b3D, m_bLooping);
-                m_nChannel = m_pAudioSystem->PlayStream(m_nStreamHandle, 1);
-            }
+            m_nStreamHandle = m_pAudioSystem->CreateStream(m_sStreamPath.CStr(), m_pFile, m_nStreamOffset,
+                                                    m_nStreamLength, nSkip, m_b3D, m_bLooping);
+            m_nChannel = m_pAudioSystem->PlayStream(m_nStreamHandle, 1);
             return;
         }
 

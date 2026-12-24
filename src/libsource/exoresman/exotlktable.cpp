@@ -183,60 +183,57 @@ int CTlkTable::FetchInternal(unsigned int strRef, STR_RES& res, int bParse)
         ByteSwap(&strResHeader.m_fSoundLength);
 
         if (!(strResHeader.m_nFlags & STRING_NOT_IN_PROJECT))
-            break;
-    }
-
-    if (i < 7)
-    {
-        if (strResHeader.m_nFlags & SNDLENGTH_PRESENT)
-            res.fSoundLength = strResHeader.m_fSoundLength;
-        else
-            res.fSoundLength = 0.0f;
-
-        if (strResHeader.m_nFlags & SND_PRESENT)
-            res.soundResRef = reinterpret_cast<unsigned char*>(strResHeader.m_szSoundResRef);
-        else
-            res.soundResRef = const_cast<char*>("");
-
-        if (strResHeader.m_nFlags & TEXT_PRESENT)
         {
-            if (pFile->m_header.m_nStringTableOffset + strResHeader.m_nStringOffset > static_cast<unsigned int>(pFile->GetSize()))
-            {
-                res.text = strRef;
+            if (strResHeader.m_nFlags & SNDLENGTH_PRESENT)
+                res.fSoundLength = strResHeader.m_fSoundLength;
+            else
+                res.fSoundLength = 0.0f;
+
+            if (strResHeader.m_nFlags & SND_PRESENT)
+                res.soundResRef = reinterpret_cast<unsigned char*>(strResHeader.m_szSoundResRef);
+            else
                 res.soundResRef = const_cast<char*>("");
-                return 0;
-            }
 
-            if (!pFile->Seek(pFile->m_header.m_nStringTableOffset + strResHeader.m_nStringOffset, 0))
+            if (strResHeader.m_nFlags & TEXT_PRESENT)
             {
-                res.text = "";
-                res.soundResRef = const_cast<char*>("");
-                return 0;
+                if (pFile->m_header.m_nStringTableOffset + strResHeader.m_nStringOffset > static_cast<unsigned int>(pFile->GetSize()))
+                {
+                    res.text = strRef;
+                    res.soundResRef = const_cast<char*>("");
+                    return 0;
+                }
+
+                if (!pFile->Seek(pFile->m_header.m_nStringTableOffset + strResHeader.m_nStringOffset, 0))
+                {
+                    res.text = "";
+                    res.soundResRef = const_cast<char*>("");
+                    return 0;
+                }
+
+                char* pBuffer;
+                pBuffer = new char[strResHeader.m_nStringSize];
+                pFile->Read(pBuffer, 1, strResHeader.m_nStringSize);
+                sText = CExoString(pBuffer, strResHeader.m_nStringSize);
+                operator delete[](pBuffer);
+
+                if (bParse)
+                    ParseStr(sText);
+
+                res.text = sText;
             }
-
-            char* pBuffer;
-            pBuffer = new char[strResHeader.m_nStringSize];
-            pFile->Read(pBuffer, 1, strResHeader.m_nStringSize);
-            sText = CExoString(pBuffer, strResHeader.m_nStringSize);
-            operator delete[](pBuffer);
-
-            if (bParse)
-                ParseStr(sText);
-
-            res.text = sText;
-        }
 
 #if !KOTOR1  // K1 has no override tables
-        // In the Aspyr override table for the current input mode, a strref match replaces the text.
-        int nSet;
-        nSet = IsJoystickConnected() & 1;
-        for (int j = 0; j < m_overrideStrRefs[nSet].m_count; j++)
-        {
-            if (m_overrideStrRefs[nSet].m_pArray[j] == static_cast<int>(strRef))
-                res.text = m_overrideStrings[nSet].m_pArray[j];
-        }
+            // In the Aspyr override table for the current input mode, a strref match replaces the text.
+            int nSet;
+            nSet = IsJoystickConnected() & 1;
+            for (int j = 0; j < m_overrideStrRefs[nSet].m_count; j++)
+            {
+                if (m_overrideStrRefs[nSet].m_pArray[j] == static_cast<int>(strRef))
+                    res.text = m_overrideStrings[nSet].m_pArray[j];
+            }
 #endif
-        return 1;
+            return 1;
+        }
     }
 
     if (m_gender == 1)
@@ -535,6 +532,10 @@ int CTlkTable::OpenFile(const CExoString& sPath)
     delete[] m_pStringTokens;
 
     CTlkTableToken tmp;
+    unsigned int row;
+    int j;
+    unsigned int k;
+    int nValue;
 
     C2DA tokens(CResRef("StringTokens"), 0);
     if (!tokens.Load2DArray())
@@ -543,16 +544,14 @@ int CTlkTable::OpenFile(const CExoString& sPath)
     m_nStringTokenCount = tokens.m_nRows;
     m_pStringTokens = new CTlkTableToken[m_nStringTokenCount];
 
-    for (unsigned int row = 0; row < m_nStringTokenCount; row++)
+    for (row = 0; row < m_nStringTokenCount; row++)
     {
-        int nValue;
-
         tokens.GetCExoStringEntry(row, 0, &m_pStringTokens[row].m_sName);
         tokens.GetINTEntry(row, 1, &nValue);
         m_pStringTokens[row].m_nLanguage = nValue;
         tokens.GetINTEntry(row, 2, &nValue);
         m_pStringTokens[row].m_nStringRef = nValue;
-        for (int j = 0; j < 4; j++)
+        for (j = 0; j < 4; j++)
         {
             tokens.GetINTEntry(row, j + 3, &nValue);
             m_pStringTokens[row].m_StrRefs[j] = nValue;
@@ -567,7 +566,7 @@ int CTlkTable::OpenFile(const CExoString& sPath)
 #endif
 
         // Insertion sort by name hash (the table is binary-searched).
-        for (unsigned int k = row; k > 0; k--)
+        for (k = row; k > 0; k--)
         {
             if (m_pStringTokens[k].m_nNameHash >= m_pStringTokens[k - 1].m_nNameHash)
                 break;

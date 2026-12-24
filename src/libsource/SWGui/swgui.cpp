@@ -1269,23 +1269,18 @@ CExoString CSWGuiManager::GetScreenResolutionString(unsigned int nWidth, unsigne
 // Removes the top of the modal stack and hands focus back to the panel now beneath it.
 CSWGuiPanel* CSWGuiManager::PopModalPanel()
 {
-    if (m_modalPanels.m_count == 0)
+    if (m_modalPanels.Num() == 0)
         return 0;
 
-    CSWGuiPanel* pPanel = m_modalPanels.m_pArray[m_modalPanels.m_count - 1];
-#if KOTOR1  // the top panel is the last element: nothing above it to shift down
-    m_modalPanels.m_count--;
-#else
-    m_modalPanels.DelIndex(m_modalPanels.m_count - 1);
-#endif
+    CSWGuiPanel* pPanel = m_modalPanels[m_modalPanels.Num() - 1];
+    m_modalPanels.DelIndex(m_modalPanels.Num() - 1);
 
     DetermineNeedToDraw();
 
-    if (m_modalPanels.m_count - 1 >= 0 &&
-        m_modalPanels.m_pArray[m_modalPanels.m_count - 1]->GetActiveControl())
+    if (m_modalPanels.Num() > 0 &&
+        m_modalPanels[m_modalPanels.Num() - 1]->GetActiveControl())
     {
-        int nTop = m_modalPanels.m_count;
-        m_modalPanels.m_pArray[nTop - 1]->GetActiveControl()->HandleFocusChange(1);
+        m_modalPanels[m_modalPanels.Num() - 1]->GetActiveControl()->HandleFocusChange(1);
     }
 
     return pPanel;
@@ -1977,6 +1972,10 @@ void CSWGuiManager::DetermineNeedToDraw()
     }
 }
 
+#ifdef K2_UI_XBOX
+bool k2shim_pointer_shown();   // platforms/shim/shim_cursor.cpp
+#endif
+
 #ifndef K2_UI_TOUCH
 // pc and xbox UIs: the software cursor as a GUI image at the pointer, nSize pixels square, in place of the
 // gui_mouse scene (which draws it opaque -- the scene pass turns blending off -- and scaled toward
@@ -1986,6 +1985,11 @@ static void DrawPcCursor(CSWGuiManager* pMan, int nSize)
     extern int g_bMouseCameraRotateToggle;
     if (g_bMouseCameraRotateToggle)
         return;
+#ifdef K2_UI_XBOX
+    // The pad hides the pointer; its parked position is clamped to the top left corner.
+    if (!k2shim_pointer_shown())
+        return;
+#endif
     static CAurGUIImageInternal* s_pCursor;
     static CResRef s_cursorRes;
     if (s_pCursor == 0 || !(s_cursorRes == pMan->m_mouseCursorRes))
@@ -3457,7 +3461,6 @@ void CSWGuiManager::HandleInputEvent(int nType, int nVal)
 #endif
     m_nCurrentInputEvent = nType;
 
-    int bHandled = 0;
     if (nVal != 0)
     {
         switch (nType)
@@ -3488,8 +3491,12 @@ void CSWGuiManager::HandleInputEvent(int nType, int nVal)
             break;
         }
 
+        nVal = 1;
+    }
+
+    if (nVal != 0)
+    {
         unsigned int nTime = g_pExoBase->m_pTimers->GetLowResolutionTimer();
-        bHandled = 1;
 
         switch (nType)
         {
@@ -3528,7 +3535,7 @@ void CSWGuiManager::HandleInputEvent(int nType, int nVal)
     {
     case INPUTEVENT_KEY_ESCAPE:
     case INPUTEVENT_GUI:
-        if (bHandled)
+        if (nVal != 0)
             nType = INPUTEVENT_GUI_B;
         break;
     case INPUTEVENT_KEY_RETURN:
@@ -3544,7 +3551,7 @@ void CSWGuiManager::HandleInputEvent(int nType, int nVal)
     if (m_modalPanels.m_count != 0)
     {
         // A modal panel swallows the event whether or not it handles it.
-        m_modalPanels.m_pArray[m_modalPanels.m_count - 1]->HandleInputEvent(nType, bHandled);
+        m_modalPanels.m_pArray[m_modalPanels.m_count - 1]->HandleInputEvent(nType, nVal);
     }
     else
     {
@@ -3557,7 +3564,7 @@ void CSWGuiManager::HandleInputEvent(int nType, int nVal)
         for (i = 0; i < aPanels.m_count; i++)
         {
             if (m_panels.IndexOf(aPanels.m_pArray[i]) != -1)
-                aPanels.m_pArray[i]->HandleInputEvent(nType, bHandled);
+                aPanels.m_pArray[i]->HandleInputEvent(nType, nVal);
         }
     }
 

@@ -1354,7 +1354,7 @@ char* LightManager::SetupVertexProgramLights(char* pszBuffer, int nLights, int n
     vCamera = Vector(0.0f, 0.0f, 0.0f);
     if (CurrentCamera != 0) {
         matCamera = CurrentCamera->m_qOrientation.getmatrix();
-        vCamera = CurrentCamera->m_vPosition;
+        vCamera = Vector(CurrentCamera->m_vPosition.x, CurrentCamera->m_vPosition.y, CurrentCamera->m_vPosition.z);
     }
 
     GLRender::SetVertexShaderConstant(92, matCamera.m_f[0], matCamera.m_f[3], matCamera.m_f[6], vCamera.x);

@@ -411,13 +411,14 @@ void PartTrigger::Decompose(List<int> listIndices)
                 {
                     List<int> sub;
                     int nRemove = nSplit + 1;
-                    int bMore = 1;
+                    bool bMore = true;
                     while (bMore)
                     {
                         int v = listIndices[nRemove];
                         sub.Add(v);
                         listIndices.DelIndex(nRemove);
-                        bMore = v != nRecurse;
+                        if (v == nRecurse)
+                            bMore = false;
                     }
                     Decompose(sub);
                     break;

@@ -666,8 +666,8 @@ int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
             }
             else if (nType == NCS_TYPE_VECTOR_FLOAT || nType == NCS_TYPE_FLOAT_VECTOR)
             {
-                float fValue K2_UNSET;
                 Vector vValue;
+                float fValue K2_UNSET;
                 if (nType == NCS_TYPE_VECTOR_FLOAT)
                 {
                     if (!StackPopFloat(&fValue) || !StackPopVector(&vValue)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
@@ -922,14 +922,16 @@ int CVirtualMachineInternal::PushInstructionPtr(int nValue)
 int CVirtualMachineInternal::StackPushInteger(int nValue)
 {
     m_sStack.AddToTopOfStack(NCS_TYPE_INTEGER);
-    m_sStack.m_pValueData[static_cast<int>(m_sStack.m_nStackPointer) - 1] = reinterpret_cast<void*>(static_cast<intptr_t>(nValue));
+    int nTop = static_cast<int>(m_sStack.m_nStackPointer) - 1;
+    m_sStack.m_pValueData[nTop] = reinterpret_cast<void*>(static_cast<intptr_t>(nValue));
     return 1;
 }
 
 int CVirtualMachineInternal::StackPushFloat(float fValue)
 {
     m_sStack.AddToTopOfStack(NCS_TYPE_FLOAT);
-    m_sStack.m_pValueData[static_cast<int>(m_sStack.m_nStackPointer) - 1] = reinterpret_cast<void*>(static_cast<intptr_t>(*reinterpret_cast<int*>(&fValue)));
+    int nTop = static_cast<int>(m_sStack.m_nStackPointer) - 1;
+    m_sStack.m_pValueData[nTop] = reinterpret_cast<void*>(static_cast<intptr_t>(*reinterpret_cast<int*>(&fValue)));
     return 1;
 }
 
@@ -937,7 +939,8 @@ int CVirtualMachineInternal::StackPushString(const CExoString& sValue)
 {
     CExoString* pCopy = new CExoString(sValue.CStr());
     m_sStack.AddToTopOfStack(NCS_TYPE_STRING);
-    m_sStack.m_pValueData[static_cast<int>(m_sStack.m_nStackPointer) - 1] = pCopy;
+    int nTop = static_cast<int>(m_sStack.m_nStackPointer) - 1;
+    m_sStack.m_pValueData[nTop] = pCopy;
     return 1;
 }
 
@@ -953,7 +956,8 @@ int CVirtualMachineInternal::StackPushVector(Vector vValue)
 int CVirtualMachineInternal::StackPushObject(unsigned long long oid)
 {
     m_sStack.AddToTopOfStack(NCS_TYPE_OBJECT);
-    m_sStack.m_pValueData[static_cast<int>(m_sStack.m_nStackPointer) - 1] = reinterpret_cast<void*>(static_cast<intptr_t>(static_cast<int>(oid)));
+    int nTop = static_cast<int>(m_sStack.m_nStackPointer) - 1;
+    m_sStack.m_pValueData[nTop] = reinterpret_cast<void*>(static_cast<intptr_t>(static_cast<int>(oid)));
     return 1;
 }
 
@@ -965,7 +969,8 @@ int CVirtualMachineInternal::StackPushEngineStructure(int nType, void* pValue)
         return 0;
     void* pCopy = m_pCmdImplementer->CopyGameDefinedStructure(nType, pValue);
     m_sStack.AddToTopOfStack(nType + NCS_TYPE_ENGINE_STRUCTURE0);
-    m_sStack.m_pValueData[static_cast<int>(m_sStack.m_nStackPointer) - 1] = pCopy;
+    int nTop = static_cast<int>(m_sStack.m_nStackPointer) - 1;
+    m_sStack.m_pValueData[nTop] = pCopy;
     return 1;
 }
 

@@ -377,7 +377,8 @@ unsigned char* ImageDecode(unsigned char* pSrc, int nWidth, int nHeight, unsigne
             *pOut++ = nIndex < sizeof(aTable) / sizeof(aTable[0]) ? aTable[nIndex] : 0;
 #elif KOTOR1
             PutDecodedLong(pOut, bOutAligned, reinterpret_cast<unsigned long long*>(&aTable[nIndex * 4]));
-            pOut++;
+            uint64_t nAddr = reinterpret_cast<uint64_t>(pOut);
+            pOut = reinterpret_cast<unsigned long long*>(nAddr + sizeof(*pOut));
 #else
             *pOut++ = *reinterpret_cast<unsigned long long*>(&aTable[nIndex]);
 #endif
@@ -669,8 +670,7 @@ unsigned char* ImageScale(unsigned char* pData, int nSrcWidth, int nSrcHeight, i
             {
                 for (int i = 0; i < nBpp; ++i) {
                     K2_ASSUME(nDestX * nBpp + i < nDestWidth * nBpp);   // nDestX < nDestWidth
-                    pRow[nDestX * nBpp + i] += nHeight * nSrcRemainingX *
-                        pData[(nSrcY * nSrcWidth + nSrcX) * nBpp + i];
+                    pRow[nDestX * nBpp + i] += pData[(nSrcY * nSrcWidth + nSrcX) * nBpp + i] * nHeight * nSrcRemainingX;
                 }
                 nDestRemainingX -= nSrcRemainingX;
                 if (nDestRemainingX == 0)
@@ -685,8 +685,7 @@ unsigned char* ImageScale(unsigned char* pData, int nSrcWidth, int nSrcHeight, i
             {
                 for (int i = 0; i < nBpp; ++i) {
                     K2_ASSUME(nDestX * nBpp + i < nDestWidth * nBpp);   // nDestX < nDestWidth
-                    pRow[nDestX * nBpp + i] += nDestRemainingX * nHeight *
-                        pData[(nSrcY * nSrcWidth + nSrcX) * nBpp + i];
+                    pRow[nDestX * nBpp + i] += pData[(nSrcY * nSrcWidth + nSrcX) * nBpp + i] * nHeight * nDestRemainingX;
                 }
                 nSrcRemainingX -= nDestRemainingX;
                 nDestRemainingX = nDestWidth;

@@ -159,12 +159,14 @@ void DecodeColorBlock16(unsigned short* pDst, DXTColBlock* pBlock, int nX, int n
                         unsigned short* pColor0, unsigned short* pColor1,
                         unsigned short* pColor2, unsigned short* pColor3)
 {
+    int y;
+    int x;
     int nW = (nX < 4) ? nX : 4;
     int nH = (nY < 4) ? nY : 4;
 
-    for (int y = 0; y < nH; y++)
+    for (y = 0; y < nH; y++)
     {
-        for (int x = 0; x < nW; x++)
+        for (x = 0; x < nW; x++)
         {
             unsigned int nIndex = (pBlock->m_row[y] & aColorMask[x]) >> aColorShift[x];
             switch (nIndex)

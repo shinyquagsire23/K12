@@ -963,9 +963,9 @@ int CSWSArea::PathPointDFSGenerateSuccessors(float fGap, int nPathIndex, unsigne
                 }
                 if (pDoor != 0 && pDoor->m_bStatic != 0)
                     nSkip = 1;
+                if (nSkip != 0)
+                    continue;
             }
-            if (nSkip != 0)
-                continue;
         }
 
         K2_ASSUME(static_cast<unsigned int>(nSucc) < nCount);
@@ -1588,12 +1588,18 @@ static inline __attribute__((always_inline)) float d2(const Vector& a, const Vec
 // Drives a creature's walk path. Advances pPathInfo->m_nPathState through the startpoints,
 // pathfind, gridstart, gridend and smooth states, running one budgeted slice per call, and returns
 // an ACTION_* code. ACTION_IN_PROGRESS asks to be called again next tick.
+static inline void SetNewPointEndX(CPathfindInformation* pPathInfo, float fX) { pPathInfo->m_goal.m_vPoint.x = fX; }
+static inline void SetNewPointEndY(CPathfindInformation* pPathInfo, float fY) { pPathInfo->m_goal.m_vPoint.y = fY; }
+static inline void SetNewPointStartX(CPathfindInformation* pPathInfo, float fX) { pPathInfo->m_vStartPoint.x = fX; }
+static inline void SetNewPointStartY(CPathfindInformation* pPathInfo, float fY) { pPathInfo->m_vStartPoint.y = fY; }
 int CSWSArea::PlotPathPointPath(CPathfindInformation* pPathInfo, uint64_ll_t nTimeOut)
 {
     Vector vFrom(pPathInfo->m_vStartPoint.x, pPathInfo->m_vStartPoint.y, pPathInfo->m_vStartPoint.z);
     Vector vTo(pPathInfo->m_goal.m_vPoint.x, pPathInfo->m_goal.m_vPoint.y, pPathInfo->m_goal.m_vPoint.z);
     int nSearches = 0;
-    uint64_ll_t nTimer = g_pExoBase->m_pTimers->GetHighResolutionTimer();
+    uint64_ll_t nTimer;
+    uint64_ll_t nElapsed;
+    uint64_ll_t nGridTimer;
     unsigned int nStartPathPoint;
     unsigned int nEndPathPoint;
     int nAction;
@@ -1601,6 +1607,7 @@ int CSWSArea::PlotPathPointPath(CPathfindInformation* pPathInfo, uint64_ll_t nTi
     nAction = pPathInfo->m_nPathState;
 #endif
 
+    nTimer = g_pExoBase->m_pTimers->GetHighResolutionTimer();
     if (pPathInfo->m_nPathState == CPathfindInformation::PATH_POINT_STARTPOINTS)
     {
         int bFromSafe = TestSafeLocationPoint(vFrom, pPathInfo);
@@ -1618,7 +1625,7 @@ int CSWSArea::PlotPathPointPath(CPathfindInformation* pPathInfo, uint64_ll_t nTi
                     if (pCreature)
                         pCreature->SetPosition(vFrom, 1, 1, 0);
                 }
-                pPathInfo->m_vStartPoint.x = vFrom.x;
+                SetNewPointStartX(pPathInfo, vFrom.x);
                 pPathInfo->m_vStartPoint.y = vFrom.y;
                 pPathInfo->m_vStartPoint.z = vFrom.z;
                 PositionWalkable(vFrom);
@@ -1626,7 +1633,7 @@ int CSWSArea::PlotPathPointPath(CPathfindInformation* pPathInfo, uint64_ll_t nTi
             if (bToSafe == 0)
             {
                 ComputeSafeLocation(vTo, 2.0f, pPathInfo, 1, &vTo);
-                pPathInfo->m_goal.m_vPoint.x = vTo.x;
+                SetNewPointEndX(pPathInfo, vTo.x);
                 pPathInfo->m_goal.m_vPoint.y = vTo.y;
                 pPathInfo->m_goal.m_vPoint.z = vTo.z;
                 PositionWalkable(vTo);
@@ -1707,7 +1714,7 @@ int CSWSArea::PlotPathPointPath(CPathfindInformation* pPathInfo, uint64_ll_t nTi
 
         // The clock is sampled once before the loop and re-sampled at the end of each body,
         // so every budget test reads the previous body's clock.
-        uint64_ll_t nElapsed = g_pExoBase->m_pTimers->GetHighResolutionTimer() - nTimer;
+        nElapsed = g_pExoBase->m_pTimers->GetHighResolutionTimer() - nTimer;
         nAction = CSWSObject::ACTION_IN_PROGRESS;
         m_nPathPointDFSExpansions = 0;
         m_bPathPointDFSAborted = 0;
@@ -1789,8 +1796,8 @@ int CSWSArea::PlotPathPointPath(CPathfindInformation* pPathInfo, uint64_ll_t nTi
         {
             pPathInfo->m_vSavedFrom = vFrom;
             pPathInfo->m_vSavedTo = vTo;
-            pPathInfo->m_goal.m_vPoint.x = m_paPathPoints[nStartPathPoint].m_x;
-            pPathInfo->m_goal.m_vPoint.y = m_paPathPoints[nStartPathPoint].m_y;
+            SetNewPointEndX(pPathInfo, m_paPathPoints[nStartPathPoint].m_x);
+            SetNewPointEndY(pPathInfo, m_paPathPoints[nStartPathPoint].m_y);
             pPathInfo->m_nPathType = 1;
             nGrid = PlotGridPath(pPathInfo, nTimeOut);
             pPathInfo->m_nPathType = 0;
@@ -1819,7 +1826,7 @@ int CSWSArea::PlotPathPointPath(CPathfindInformation* pPathInfo, uint64_ll_t nTi
         if (nGrid == CSWSObject::ACTION_COMPLETE)
         {
             // Only a complete leg advances and pays the budget check.
-            uint64_ll_t nGridTimer = g_pExoBase->m_pTimers->GetHighResolutionTimer();
+            nGridTimer = g_pExoBase->m_pTimers->GetHighResolutionTimer();
             pPathInfo->m_nPathState = CPathfindInformation::PATH_POINT_GRIDEND;
             if (nGridTimer - nTimer > nTimeOut)
                 return CSWSObject::ACTION_IN_PROGRESS;
@@ -1833,7 +1840,8 @@ int CSWSArea::PlotPathPointPath(CPathfindInformation* pPathInfo, uint64_ll_t nTi
                 for (int i = 1; i < nCount; i++)
                     pList[i - 1] = pList[i];
                 pPathInfo->m_nPathPointCount = nCount - 1;
-                pPathInfo->m_nSourcePathPoint = pList[0];
+                nStartPathPoint = pList[0];
+                pPathInfo->m_nSourcePathPoint = nStartPathPoint;
                 pPathInfo->m_nPathState = CPathfindInformation::PATH_POINT_GRIDSTART;
                 return CSWSObject::ACTION_IN_PROGRESS;
             }
@@ -1861,8 +1869,8 @@ int CSWSArea::PlotPathPointPath(CPathfindInformation* pPathInfo, uint64_ll_t nTi
         {
             pPathInfo->m_vSavedFrom = vFrom;
             pPathInfo->m_vSavedTo = vTo;
-            pPathInfo->m_vStartPoint.x = m_paPathPoints[nEndPathPoint].m_x;
-            pPathInfo->m_vStartPoint.y = m_paPathPoints[nEndPathPoint].m_y;
+            SetNewPointStartX(pPathInfo, m_paPathPoints[nEndPathPoint].m_x);
+            SetNewPointStartY(pPathInfo, m_paPathPoints[nEndPathPoint].m_y);
             pPathInfo->m_nPathType = 1;
             nGrid = PlotGridPath(pPathInfo, nTimeOut);
             pPathInfo->m_nPathType = 0;
@@ -1890,7 +1898,7 @@ int CSWSArea::PlotPathPointPath(CPathfindInformation* pPathInfo, uint64_ll_t nTi
         pPathInfo->m_bIgnoreCrePath = 0;
         if (nGrid == CSWSObject::ACTION_COMPLETE)
         {
-            uint64_ll_t nGridTimer = g_pExoBase->m_pTimers->GetHighResolutionTimer();
+            nGridTimer = g_pExoBase->m_pTimers->GetHighResolutionTimer();
             pPathInfo->m_nPathState = CPathfindInformation::PATH_POINT_SMOOTH;
             pPathInfo->m_nSmoothStep = CPathfindInformation::SMOOTHING_START;
             if (nGridTimer - nTimer > nTimeOut)
@@ -1904,7 +1912,8 @@ int CSWSArea::PlotPathPointPath(CPathfindInformation* pPathInfo, uint64_ll_t nTi
                 int* pList = pPathInfo->m_pPathPointList;
                 --nCount;
                 pPathInfo->m_nPathPointCount = nCount;
-                pPathInfo->m_nDestPathPoint = pList[nCount - 1];
+                nEndPathPoint = pList[nCount - 1];
+                pPathInfo->m_nDestPathPoint = nEndPathPoint;
                 pPathInfo->m_nPathState = CPathfindInformation::PATH_POINT_GRIDEND;
                 return CSWSObject::ACTION_IN_PROGRESS;
             }
@@ -1931,20 +1940,21 @@ int CSWSArea::PlotPathPointPath(CPathfindInformation* pPathInfo, uint64_ll_t nTi
             float* pSegA = pPathInfo->m_pSegFloatsA;
             float* pSegB = pPathInfo->m_pSegFloatsB;
             float* pNew = new float[nTotal];
-            __builtin_memset(pNew, nTotal, sizeof(float));
+            memset(pNew, nTotal, sizeof(float));
+            int i;
             int nOff = 0;
-            for (; nOff < nSegA; nOff++)
+            for (i = 0; i < nSegA; i++)
             {
-                pNew[nOff] = pSegA[nOff];
+                pNew[nOff++] = pSegA[i];
             }
-            for (int i = 0; i < nPPCount; i++)
+            for (i = 0; i < nPPCount; i++)
             {
                 pNew[nOff++] = m_paPathPoints[pIdx[i]].m_x;
                 pNew[nOff++] = m_paPathPoints[pIdx[i]].m_y;
             }
-            for (int j = 2; j < nSegB; j++)
+            for (i = 2; i < nSegB; i++)
             {
-                pNew[nOff++] = pSegB[j];
+                pNew[nOff++] = pSegB[i];
             }
             pPathInfo->SetPathNodeStartPath(0, 0);
             pPathInfo->SetPathNodeEndPath(0, 0);
@@ -1955,12 +1965,10 @@ int CSWSArea::PlotPathPointPath(CPathfindInformation* pPathInfo, uint64_ll_t nTi
             if (g_pExoBase->m_pTimers->GetHighResolutionTimer() - nSmoothTimer > static_cast<uint64_ll_t>(SmoothTime))
                 return 1;
         }
-        if (!SmoothPointsOnPathRestartable())
-        {
-            pPathInfo->m_nPathState = CPathfindInformation::PATH_POINT_STARTPOINTS;
-            return CSWSObject::ACTION_COMPLETE;
-        }
-        return CSWSObject::ACTION_IN_PROGRESS;
+        if (SmoothPointsOnPathRestartable())
+            return CSWSObject::ACTION_IN_PROGRESS;
+        pPathInfo->m_nPathState = CPathfindInformation::PATH_POINT_STARTPOINTS;
+        return CSWSObject::ACTION_COMPLETE;
     }
 
     return nAction;
@@ -2145,7 +2153,6 @@ int CSWSArea::NoCreaturesOnLine(const Vector& from, const Vector& to,
                                 CPathfindInformation* pPathInfo, int a, int b,
                                 unsigned long long* pnHitId, int c, CWalkHitInfo* pHit)
 {
-    int i;
     if (equal(to, from) != 0)
         return 1;
     if (pPathInfo == 0)
@@ -2155,6 +2162,8 @@ int CSWSArea::NoCreaturesOnLine(const Vector& from, const Vector& to,
     float fCreSpace = pPathInfo->m_fCrePersonalSpace + 0.01f;
     CSWSCreature* pSelf =
         g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(nSelfId);
+    if (pSelf == 0)
+        b = 0;
     unsigned long long nIgnoreId2 = pPathInfo->m_oidGoalObject;
     unsigned long long nIgnoreId3 = pPathInfo->m_oidIgnoredBlocker;
 
@@ -2178,11 +2187,8 @@ int CSWSArea::NoCreaturesOnLine(const Vector& from, const Vector& to,
     }
 
 #if KOTOR1
-    // K1 has no y-band prefilter; these components only feed the discarded magnitude() below.
-    float fSegX;
-    float fSegY;
-    fSegY = from.y - to.y;
-    fSegX = from.x - to.x;
+    Vector vLineStart = from;
+    Vector vLineEnd = to;
 #endif
     int nIndex;
     int nLast = m_aObjectsByX.m_count - 1;
@@ -2192,117 +2198,85 @@ int CSWSArea::NoCreaturesOnLine(const Vector& from, const Vector& to,
     if (GetFirstObjectIndiceByX(&nIndex, fMinX - 6.0f) != 0)
         nFirst = nIndex;
 
-    if (nFirst <= nLast)
-    {
 #if !KOTOR1
-    float fMaxYBound;
-    float fMinYBound;
-    fMinYBound = fMinY - 6.0f;
-    fMaxYBound = fMaxY + 6.0f;
+    float fMaxYBound = fMaxY + 6.0f;
+    float fMinYBound = fMinY - 6.0f;
 #endif
-    int bSkipBump = (pSelf == 0 || b == 0);
-
-    for (i = nFirst; i <= nLast; i++)
+    for (; nFirst <= nLast; nFirst++)
     {
-        unsigned long long oid = m_aObjectsByX.m_pArray[i];
+        unsigned long long oid = m_aObjectsByX.m_pArray[nFirst];
         CSWSCreature* pCreature =
             g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(oid);
-        if (oid == nIgnoreId2 || oid == nSelfId || oid == nIgnoreId3)
-            continue;
-        if (pCreature == 0)
-            continue;
-        if (pCreature->GetDead() != 0)
-            continue;
-#if KOTOR1
-        // K1 rejects the dead-temp creatures instead of party members below 1 HP.
-        if (pCreature->GetDeadTemp() != 0)
-            continue;
-        if (!bSkipBump && pSelf->GetIsCreatureBumpable(pCreature) != 0)
-            continue;
-
-        float fCombined = fCreSpace + pCreature->m_pPathfindInfo->m_fCrePersonalSpace;
-        Vector vPos = pCreature->m_position;
-        vPos.z = 0.0f;
-        Vector vSegment = { fSegX, fSegY, 0.0f };
-        magnitude(vSegment);
-#else
-        // K2 skips party members below 1 HP, and both sides' ignore-path flags.
-        if (pCreature->GetDeadTemp() != 0)
-            continue;
-        if (!bSkipBump && pSelf->GetIsCreatureBumpable(pCreature) != 0)
-            continue;
-        if (pCreature->m_bIgnoreCrePath != 0)
-            continue;
-        if (pPathInfo->m_bIgnoreCrePath != 0)
-            continue;
-
-        float fCombined = fCreSpace + pCreature->m_pPathfindInfo->m_fCrePersonalSpace;
-        Vector vPos = pCreature->m_position;
-        vPos.z = 0.0f;
+        if (pCreature != 0 && oid != nSelfId && oid != nIgnoreId2 && oid != nIgnoreId3
+            && !pCreature->GetDead() && !pCreature->GetDeadTemp()
+            && (b == 0 || !pSelf->GetIsCreatureBumpable(pCreature))
+#if !KOTOR1  // K2 also honours both sides' ignore-path flags
+            && !pCreature->m_bIgnoreCrePath && !pPathInfo->m_bIgnoreCrePath
 #endif
-#if !KOTOR1
-        // K2 bounds the y window before the circle tests.
-        if (vPos.y > fMaxYBound)
-            continue;
-        if (vPos.y < fMinYBound)
-            continue;
-#endif
-
-        // A vertical line is tested against the endpoints and the x band, and does not fill
-        // in *pHit.
-        float fPosX = vPos.x;
-        if (fDx == 0.0f)
+            )
         {
-            if (vPos.y <= fMinY)
+            float fCombined = fCreSpace + pCreature->m_pPathfindInfo->m_fCrePersonalSpace;
+            Vector vPos = pCreature->m_position;
+            vPos.z = 0.0f;
+#if KOTOR1  // the length is computed and dropped
+            Vector vDirection = vLineStart - vLineEnd;
+            vDirection.z = 0.0f;
+            magnitude(vDirection);
+#endif
+            float fPosX = vPos.x;
+            float fPosY = vPos.y;
+#if !KOTOR1  // K2 bounds the y window before the circle tests
+            if (fPosY > fMaxYBound || fPosY < fMinYBound)
+                continue;
+#endif
+            // A vertical line is tested against the endpoints and the x band, and does not fill
+            // in *pHit.
+            if (fDx == 0.0f)
             {
-                float dX = fMinX - fPosX;
-                float dY = fMinY - vPos.y;
-                if (!(dX * dX + dY * dY + 0.0f <= fCombined * fCombined))
-                    continue;
-            }
-            else if (vPos.y >= fMaxY)
-            {
-                float dX = fMaxX - fPosX;
-                float dY = fMaxY - vPos.y;
-                if (!(dX * dX + dY * dY + 0.0f <= fCombined * fCombined))
-                    continue;
+                if (fPosY <= fMinY)
+                {
+                    float dX = fMinX - fPosX;
+                    float dY = fMinY - fPosY;
+                    if (dX * dX + dY * dY + 0.0f <= fCombined * fCombined
+                        && EvaluateOverlappingTargets(pPathInfo, vPos, oid, from, fCombined, a, c, pnHitId) == 0)
+                        return 0;
+                }
+                else if (fPosY >= fMaxY)
+                {
+                    float dX = fMaxX - fPosX;
+                    float dY = fMaxY - fPosY;
+                    if (dX * dX + dY * dY + 0.0f <= fCombined * fCombined
+                        && EvaluateOverlappingTargets(pPathInfo, vPos, oid, from, fCombined, a, c, pnHitId) == 0)
+                        return 0;
+                }
+                else if (fPosX >= fMinX - fCombined && fPosX <= fMaxX + fCombined
+                         && EvaluateOverlappingTargets(pPathInfo, vPos, oid, from, fCombined, a, c, pnHitId) == 0)
+                    return 0;
             }
             else
             {
-                if (!(fPosX >= fMinX - fCombined))
-                    continue;
-                if (!(fPosX <= fMaxX + fCombined))
-                    continue;
+                float fLineY = fIntercept + fSlope * fPosX;
+                float fDist = __builtin_fabsf(fPosY - fLineY) * fNormalize;
+                if (fDist < fCombined)
+                {
+                    float fSign = (fPosY < fLineY) ? -1.0f : 1.0f;
+                    float fMid = fPosX + fSign * fDist * fSlope * fNormalize;
+                    float fHalf = fNormalize * __builtin_sqrtf(fCombined * fCombined - fDist * fDist);
+                    float fX1 = fMid - fHalf;
+                    float fX2 = fMid + fHalf;
+                    if ((fX1 >= fMinX || fX2 >= fMinX) && (fX1 <= fMaxX || fX2 <= fMaxX)
+                        && EvaluateOverlappingTargets(pPathInfo, vPos, oid, from, fCombined, a, c, pnHitId) == 0)
+                    {
+                        SetHitInfoForCreature(pCreature->m_position, fCombined, from, to, pHit);
+                        if (pnHitId != 0)
+                            *pnHitId = oid;
+                        if (pHit != 0)
+                            pHit->m_hitObjectId = oid;
+                        return 0;
+                    }
+                }
             }
-            if (EvaluateOverlappingTargets(pPathInfo, vPos, oid, from, fCombined, a, c,
-                                           pnHitId) != 0)
-                continue;
-            return 0;
         }
-
-        float fLineY = fIntercept + fSlope * fPosX;
-        float fDist = __builtin_fabsf(vPos.y - fLineY) * fNormalize;
-        if (!(fDist < fCombined))
-            continue;
-        float fSign = (vPos.y < fLineY) ? -1.0f : 1.0f;
-        float fMid = fPosX + fSign * fDist * fSlope * fNormalize;
-        float fHalf = fNormalize * __builtin_sqrtf(fCombined * fCombined - fDist * fDist);
-        float fX1 = fMid - fHalf;
-        float fX2 = fMid + fHalf;
-        if (!(fX1 >= fMinX || fX2 >= fMinX))
-            continue;
-        if (!(fX1 <= fMaxX || fX2 <= fMaxX))
-            continue;
-        if (EvaluateOverlappingTargets(pPathInfo, vPos, oid, from, fCombined, a, c, pnHitId) != 0)
-            continue;
-
-        SetHitInfoForCreature(pCreature->m_position, fCombined, from, to, pHit);
-        if (pnHitId != 0)
-            *pnHitId = oid;
-        if (pHit != 0)
-            pHit->m_hitObjectId = oid;
-        return 0;
-    }
     }
 
     if (pnHitId != 0)
@@ -2394,6 +2368,7 @@ int CSWSArea::ComputeSafeLocation(const Vector& pos, float fRadius, CPathfindInf
         return 0;
 #endif
     Vector vTemp = { 0.0f, 0.0f, 0.0f };
+    unsigned long long r;
     m_pActivePathfindInfo = pPathInfo;
     if (pPathInfo == 0)
         return 0;
@@ -2402,7 +2377,6 @@ int CSWSArea::ComputeSafeLocation(const Vector& pos, float fRadius, CPathfindInf
     vTemp = pos;
 
     vTemp.z = ComputeHeight(vTemp, 1, 0, 0);
-    unsigned long long r;
     if (TestSafeLocationPoint(vTemp, pPathInfo) == 1)
     {
         *pOut = vTemp;
@@ -2862,9 +2836,9 @@ int CSWSArea::InSubAreas(const Vector& pos, CExoArrayList<unsigned long long>* p
 // the endpoint can put it back inside an earlier creature. Returns nonzero when `out` moved.
 int CSWSArea::ShrinkLineByCreatures(const Vector& from, const Vector& to, Vector& out)
 {
-    int i;
     CExoArrayList<CSWSCreature*> creatures;
     int nIndex;
+    CSWSCreature* pCreature;
     float fMinX = std::min(to.x, from.x) - 3.0f;
     float fMaxX = (from.x > to.x ? from.x : to.x) + 3.0f;
     float fMinY = std::min(to.y, from.y) - 3.0f;
@@ -2876,10 +2850,10 @@ int CSWSArea::ShrinkLineByCreatures(const Vector& from, const Vector& to, Vector
     if (GetFirstObjectIndiceByX(&nIndex, fMinX) != 0)
         nFirst = nIndex;
 
-    for (int i = nFirst; i <= nLast; i++)
+    for (; nFirst <= nLast; nFirst++)
     {
-        CSWSCreature* pCreature =
-            g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_aObjectsByX.m_pArray[i]);
+        pCreature =
+            g_pAppManager->m_pServerExoApp->GetCreatureByGameObjectID(m_aObjectsByX.m_pArray[nFirst]);
         if (pCreature != 0) {
             Vector vStart = from;
             Vector vPosition = pCreature->m_position;
@@ -2897,6 +2871,7 @@ int CSWSArea::ShrinkLineByCreatures(const Vector& from, const Vector& to, Vector
         return 0;
 
     int bHit;
+    int i;
     int nModified = 0;
     const float kShrink = 0.001f;
     const float kStep = -0.01f;
@@ -2919,7 +2894,7 @@ int CSWSArea::ShrinkLineByCreatures(const Vector& from, const Vector& to, Vector
                 vOut.z = 0.0f;
                 Vector vDir;
                 vDir = normalize(vOut - vFrom);
-                Vector vPos = creatures.m_pArray[i]->m_position;
+                Vector vPos = *creatures.m_pArray[i]->GetPosition();
                 vPos.z = 0.0f;
                 int nHit = IntersectCircle2d(vPos, fCam, vFrom, vOut, vP1, vP2, 1);
                 float fKx = vDir.x * kShrink;
@@ -2944,10 +2919,7 @@ int CSWSArea::ShrinkLineByCreatures(const Vector& from, const Vector& to, Vector
                     nModified = 1;
                     bHit = 1;
 
-                    float fLx = vFrom.x - vOut.x;
-                    float fLy = vFrom.y - vOut.y;
-                    float fLz = vFrom.z - vOut.z;
-                    float fLen = fLx * fLx + fLy * fLy + fLz * fLz;
+                    float fLen = dot(vFrom - vOut, vFrom - vOut);
                     if (fLen != 0.0f)
                     {
                         float fNx = vFrom.x - out.x;
@@ -2967,10 +2939,7 @@ int CSWSArea::ShrinkLineByCreatures(const Vector& from, const Vector& to, Vector
                         nModified = 1;
                         bHit = 1;
                     }
-                    float fLx = vFrom.x - vOut.x;
-                    float fLy = vFrom.y - vOut.y;
-                    float fLz = vFrom.z - vOut.z;
-                    float fLen = fLx * fLx + fLy * fLy + fLz * fLz;
+                    float fLen = dot(vFrom - vOut, vFrom - vOut);
                     if (bHit && fLen != 0.0f)
                     {
                         float fNx = vFrom.x - out.x;

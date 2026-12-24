@@ -81,6 +81,8 @@ k1	src/libsource/exobase/exodebuginternal.cpp	-fbuiltin
 
 # --- K1-only exception. ----------------------------------------------------------------------------
 # StringGob::InsertTextAtCaret / DeleteTextAtCaret (K1's own text editing) keep m_caret.nLine live
-# across strlen; aurgui and aurmaterial in the same library need strlen opaque.
+# across strlen; listalltextures hoists strlen out of its loop. aurgui and aurmaterial in the same library need strlen opaque.
 k1	src/libsource/AURORA/aurconsole.cpp	-fbuiltin
 k1	src/libsource/AURORA/aurstring.cpp	-fbuiltin
+k1	src/libsource/AURORA/aurtexman.cpp	-fbuiltin
+*	src/game/clientcore/nwcanimbase.cpp	-fbuiltin

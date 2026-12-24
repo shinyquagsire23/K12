@@ -491,6 +491,10 @@ void CSWGuiInGameMenu::Draw(float f)
         pCreature = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
     }
 
+#ifdef K2_FIX_ENGINE_BUGS
+    if (pCreature == 0 || pCreature->GetServerCreature() == 0)
+        return;
+#endif
     CSWSCreature* pServer = pCreature->GetServerCreature();
     CSWSCreatureStats* pStats = pServer->m_pStats;
     m_charSlot.SetPortrait(pCreature->GetPortrait(1));
@@ -772,20 +776,20 @@ void CSWGuiInGameMenu::Update(float f)
     }
 #else
     // The Ebon Hawk ("003EBO") is the one module where the party bar's swap hint is suppressed.
-    int bNotEbonHawk = 0;
+    bool bNotEbonHawk = false;
     if (g_pAppManager != 0 && g_pAppManager->m_pServerExoApp != 0)
         bNotEbonHawk = g_pAppManager->m_pServerExoApp->GetModuleName().CompareNoCase("003EBO") != 0;
 
-    int bPartyHasFollowers = 1;
+    bool bPartyHasFollowers = true;
     if (g_pAppManager != 0 && g_pAppManager->m_pClientExoApp != 0 &&
         g_pAppManager->m_pClientExoApp->GetSWParty() != 0)
         bPartyHasFollowers = g_pAppManager->m_pClientExoApp->GetSWParty()->m_nCharacterCount > 1;
 
     K2_ASSUME(g_pAppManager != 0);   // the app manager outlives every GUI panel
     CGuiInGame* pInGameGui = g_pAppManager->m_pClientExoApp->GetInGameGui();
-    bool bSoloQuery = bNotEbonHawk & (pInGameGui->m_lastGuiPanel == CGuiInGame::SCREEN_EQUIP);
-    m_iconSoloMode.m_tail.bVisible = bSoloQuery;
+    bool bSoloQuery = (pInGameGui->m_lastGuiPanel == CGuiInGame::SCREEN_EQUIP) && bNotEbonHawk;
     m_iconPartySwap.m_tail.bVisible = !bSoloQuery && bPartyHasFollowers;
+    m_iconSoloMode.m_tail.bVisible = bSoloQuery;
 
     // Pulse the inventory plate while the party store holds unseen items, and the journal plate
     // while the quest log does.
@@ -1888,20 +1892,20 @@ CSWGuiInGameMessages::CSWGuiInGameMessages(CSWGuiManager* pGuiManager)
         // user-data word, which is what ChangeMessageDisplay switches on.
         m_btnDialog.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
                                              &CSWGuiInGameMessages::ChangeMessageDisplay));
-        m_btnDialog.m_tail.m_nUserData = MESSAGE_PAGE_DIALOG;
+        m_btnDialog.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(MESSAGE_PAGE_DIALOG));
         m_btnDialog.m_tail.bFocusOnHover = 0;
     }
     m_btnFeedback.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
                                            &CSWGuiInGameMessages::ChangeMessageDisplay));
-    m_btnFeedback.m_tail.m_nUserData = MESSAGE_PAGE_FEEDBACK;
+    m_btnFeedback.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(MESSAGE_PAGE_FEEDBACK));
     m_btnFeedback.m_tail.bFocusOnHover = 0;
     m_btnCombat.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
                                          &CSWGuiInGameMessages::ChangeMessageDisplay));
-    m_btnCombat.m_tail.m_nUserData = MESSAGE_PAGE_COMBAT;
+    m_btnCombat.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(MESSAGE_PAGE_COMBAT));
     m_btnCombat.m_tail.bFocusOnHover = 0;
     m_btnEffects.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
                                           &CSWGuiInGameMessages::ChangeMessageDisplay));
-    m_btnEffects.m_tail.m_nUserData = MESSAGE_PAGE_EFFECTS;
+    m_btnEffects.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(MESSAGE_PAGE_EFFECTS));
     m_btnEffects.m_tail.bFocusOnHover = 0;
 
     m_nPendingFilter = MESSAGE_PAGE_DIALOG;
@@ -1928,7 +1932,7 @@ void AspyrAddButtonIcon(CSWGuiButton* pButton, char nIcon)
 #if !KOTOR1  // K1: no filter buttons
 void CSWGuiInGameMessages::ChangeMessageDisplay(CSWGuiControl* pControl)
 {
-    switch (static_cast<int>(pControl->m_tail.m_nUserData))
+    switch (static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData)))
     {
         case MESSAGE_PAGE_DIALOG:   ShowDialogMessages();   break;
         case MESSAGE_PAGE_FEEDBACK: ShowFeedbackMessages(); break;
@@ -2010,7 +2014,7 @@ void CSWGuiInGameMessages::AddMessages(CGuiInGameMessage* pMessages, unsigned in
 
         m_paFeedbackRows[i].SetExtent(extent);
         extent.h = static_cast<CSWGuiDrawable*>(&m_paFeedbackRows[i].m_text)->GetIdealHeight()
-                 + m_paFeedbackRows[i].m_hilightBorder.m_params.GetBorderDim() * 2;
+                 + m_paFeedbackRows[i].GetHilightParams().GetBorderDim() * 2;
         m_paFeedbackRows[i].SetExtent(extent);
         m_paFeedbackRows[i].SetActive(0);
         aRows[i] = &m_paFeedbackRows[i];
@@ -2069,7 +2073,7 @@ void CSWGuiInGameMessages::AddDialogMessages(CGuiInGameDialogMessage* pMessages,
 
         m_paDialogRows[i].SetExtent(extent);
         extent.h = static_cast<CSWGuiDrawable*>(&m_paDialogRows[i].m_text)->GetIdealHeight()
-                 + m_paDialogRows[i].m_hilightBorder.m_params.GetBorderDim() * 2;
+                 + m_paDialogRows[i].GetHilightParams().GetBorderDim() * 2;
         m_paDialogRows[i].SetExtent(extent);
         m_paDialogRows[i].SetActive(0);
         aRows[i] = &m_paDialogRows[i];
@@ -2778,13 +2782,11 @@ void CSWGuiStatusSummary::OnPanelAdded()
     if (m_darkShift != 0 || m_lightShift != 0)
         m_nAlignmentChanged = 1;
 
-    // Resolution-scaled layout constants (all ints except the row step, which stays a float).
-    int nRowY = static_cast<int>(fScale * 1.8f * 10.0f);
-    int nLabelSize = static_cast<int>(fScale * 32.0f);
-    int nMaxWidth = static_cast<int>(fScale * 1.5f * 150.0f);
-    int nTextStep = static_cast<int>(fScale * 1.5f * 20.0f);
-    int nMaxHeight = static_cast<int>(fScale * 1.5f * 300.0f);
-    float fRowStep = fScale * 37.0f;
+    // The PC layout's scale factors, one per axis.
+    float fScaleX = fScale * 1.5f;
+    float fScaleY = fScale * 1.8f;
+    int nRowY = static_cast<int>(fScaleY * 10.0f);
+    int nMaxWidth = static_cast<int>(fScaleX * 150.0f);
 #if defined(K2_HOST_BUILD) && defined(K2_UI_XBOX)
     // The panel fits its rows; the floor is the OK button, applied below.
     nMaxWidth = 0;
@@ -2802,12 +2804,10 @@ void CSWGuiStatusSummary::OnPanelAdded()
     for (i = 0; i < 13; i++)
     {
         extent = m_aDescLabels[i].m_extent;
-        extent.x = m_aValueLabels[i].m_extent.x + static_cast<int>(static_cast<float>(nLabelSize) * (1.0f + s_fDescGap));
+        extent.x = m_aValueLabels[i].m_extent.x + static_cast<int>(static_cast<float>(static_cast<int>(fScale * 32.0f)) * (1.0f + s_fDescGap));
         m_aDescLabels[i].SetExtent(extent);
     }
 #endif
-
-    CSWGuiText* pReceivedText = &m_aDescLabels[SUMMARY_ROW_ITEM_RECEIVED].m_text;
 
     for (i = 0; i < 13; i++)
     {
@@ -3038,14 +3038,14 @@ void CSWGuiStatusSummary::OnPanelAdded()
 
             extent = m_aValueLabels[i].m_extent;
             extent.y = nRowY;
-            extent.h = nLabelSize;
-            extent.w = nLabelSize;
+            extent.h = static_cast<int>(fScale * 32.0f);
+            extent.w = static_cast<int>(fScale * 32.0f);
             m_aValueLabels[i].SetExtent(extent);
 
             extent = m_aDescLabels[i].m_extent;
             extent.y = nRowY - 1;
-            extent.h = (i == SUMMARY_ROW_ITEM_RECEIVED) ? pReceivedText->GetIdealHeight() : 31;
-            // The pointer keeps the call virtual.
+            // The pointers keep the calls virtual.
+            extent.h = (i == SUMMARY_ROW_ITEM_RECEIVED) ? (&m_aDescLabels[i].m_text)->GetIdealHeight() : 31;
             CSWGuiText* pText = &m_aDescLabels[i].m_text;
             CSWGuiExtent extentIdeal = pText->GetIdealWidthAndHeight();
             extent.w = extentIdeal.w;
@@ -3061,8 +3061,8 @@ void CSWGuiStatusSummary::OnPanelAdded()
                 if (m_aDescLabels[i].m_text.m_params.m_sText != "")
                 {
 #if !(defined(K2_HOST_BUILD) && defined(K2_UI_XBOX))   // xbox: the names keep their own width
-                    if (nMaxWidth < nMaxHeight)
-                        nMaxWidth = nMaxHeight;
+                    if (nMaxWidth < static_cast<int>(fScaleX * 300.0f))
+                        nMaxWidth = static_cast<int>(fScaleX * 300.0f);
 #endif
                     extent.w = nMaxWidth;
                     m_aDescLabels[i].SetExtent(extent);
@@ -3074,7 +3074,7 @@ void CSWGuiStatusSummary::OnPanelAdded()
                 {
                     if (pText->GetIdealHeight() == pText->GetFontHeight())
                         break;
-                    nMaxWidth += nTextStep;
+                    nMaxWidth += static_cast<int>(fScaleX * 20.0f);
                     extent.w = nMaxWidth;
                     m_aDescLabels[i].SetExtent(extent);
                 }
@@ -3093,7 +3093,7 @@ void CSWGuiStatusSummary::OnPanelAdded()
             }
             else
             {
-                nRowY = static_cast<int>(fRowStep + nRowY);
+                nRowY = static_cast<int>(fScale * 37.0f + nRowY);
             }
         }
         else
@@ -3110,9 +3110,9 @@ void CSWGuiStatusSummary::OnPanelAdded()
     if (extent.w < m_btnAck.m_extent.w + 2 * m_aValueLabels[0].m_extent.x)
         extent.w = m_btnAck.m_extent.w + 2 * m_aValueLabels[0].m_extent.x;
 #elif defined(K2_FIX_ENGINE_BUGS)
-    extent.w = nMaxWidth + static_cast<int>(fScale * 1.5f * 20.0f) + m_aDescLabels[0].m_extent.x;
+    extent.w = nMaxWidth + static_cast<int>(fScaleX * 20.0f) + m_aDescLabels[0].m_extent.x;
 #else
-    extent.w = nMaxWidth + static_cast<int>(fScale * 1.5f * 20.0f * fScale) + m_aDescLabels[0].m_extent.x;
+    extent.w = nMaxWidth + static_cast<int>(fScaleX * 20.0f * fScale) + m_aDescLabels[0].m_extent.x;
 #endif
     extent.y = (m_pGuiManager->m_nScreenHeight - extent.h) / 2;
     extent.x = (m_pGuiManager->m_nScreenWidth - extent.w) / 2;
@@ -3604,6 +3604,24 @@ const char* AspyrLocalizedStringsImpl::GetString(int nIndex, int nStringsPerLang
     return m_aStrings[nWhich].c_str();
 }
 
+// A hand-rolled 2-byte UTF-8 decoder. Any byte with the two top bits set starts a two-byte
+// sequence and the follower's low 6 bits are spliced in under it.
+static void DecodeUtf8Line(char* pOut, const char* p)
+{
+    while (*p != 0)
+    {
+        unsigned char c = static_cast<unsigned char>(*p);
+        if (c >= UTF8_LEAD_BYTE_MIN)
+        {
+            p++;
+            c = static_cast<unsigned char>((*p & UTF8_CONTINUATION_BITS) | (c << 6));
+        }
+        *pOut++ = static_cast<char>(c);
+        p++;
+    }
+    *pOut = 0;
+}
+
 // std::fstream rather than std::ifstream; the file is opened read-only.
 AspyrLocalizedStringsImpl::AspyrLocalizedStringsImpl(const char* pFileName, bool bDecodeUtf8)
 {
@@ -3624,21 +3642,7 @@ AspyrLocalizedStringsImpl::AspyrLocalizedStringsImpl(const char* pFileName, bool
 
         if (bDecodeUtf8)
         {
-            // A hand-rolled 2-byte UTF-8 decoder. Any byte with the two top bits set starts a
-            // two-byte sequence and the follower's low 6 bits are spliced in under it.
-            char* pOut = szDecoded;
-            while (*p != 0)
-            {
-                unsigned char c = static_cast<unsigned char>(*p);
-                if (c >= UTF8_LEAD_BYTE_MIN)
-                {
-                    p++;
-                    c = static_cast<unsigned char>((*p & UTF8_CONTINUATION_BITS) | (c << 6));
-                }
-                *pOut++ = static_cast<char>(c);
-                p++;
-            }
-            *pOut = 0;
+            DecodeUtf8Line(szDecoded, p);
             int nLen = static_cast<int>(strlen(szDecoded));
 
             // A literal two-character `\n` in the override file means a real newline. The memmove

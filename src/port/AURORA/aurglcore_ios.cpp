@@ -1,6 +1,7 @@
 #include "aurglcore_ios.h"
 #include "port/aslglapi.h"
 
+#undef glGetString  // the plain C entry point, not port/k1gl.h's KOTOR 1 name
 extern "C" const unsigned char* glGetString(unsigned int eName);
 #include "port/crtapi.h"
 #include "port/libcstring.h"

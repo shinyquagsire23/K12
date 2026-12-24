@@ -1612,8 +1612,9 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
 #endif
     for (int i = 0; i < 4; i++)
         grassInfo.m_fProb[i] = m_grassProb[i];
+    int row;
     int nGrass;
-    for (int row = 0; row < SURFACE_MATERIAL_ROWS; row++) {
+    for (row = 0; row < SURFACE_MATERIAL_ROWS; row++) {
         g_pRules->m_p2DArrays->m_pSurfaceMaterial->GetINTEntry(row, CExoString(const_cast<char*>("Grass")), &nGrass);
         if (nGrass != 0)
             AurGrassAddInfo(row, grassInfo);
@@ -1807,7 +1808,8 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
 
     Vector vPosition;
     int nMapPins = pMsg->ReadINT(32);
-    for (int nPin = 0; nPin < nMapPins; nPin++) {
+    int nPin;
+    for (nPin = 0; nPin < nMapPins; nPin++) {
         CSWCMapPin* pPin = new CSWCMapPin();
         pPin->m_nPinId = pMsg->ReadOBJECTIDClient();
         vPosition.x = pMsg->ReadFLOAT(1.0f, 32);
@@ -1820,7 +1822,7 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
         AddMapPin(pPin);
     }
     int nReferencePins = pMsg->ReadINT(32);
-    for (int nReferencePin = 0; nReferencePin < nReferencePins; nReferencePin++) {
+    for (nPin = 0; nPin < nReferencePins; nPin++) {
         CSWCMapPin* pPin = new CSWCMapPin();
         pPin->m_nPinId = pMsg->ReadINT(32);
         pPin->m_sName = pMsg->ReadCExoString(32);
@@ -1835,7 +1837,8 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
 
     CGameObjectArray* pGameObjArray = g_pAppManager->m_pClientExoApp->GetGameObjectArray();
     unsigned short nSoundObjs = pMsg->ReadWORD(16);
-    for (unsigned short i = 0; i < nSoundObjs; i++) {
+    unsigned short nSoundObj;
+    for (nSoundObj = 0; nSoundObj < nSoundObjs; nSoundObj++) {
         CSWCSoundObject* pSound = new CSWCSoundObject();
         pSound->LoadFromMessage(pMsg);
         pSound->AddToArea(this, pGameObjArray);

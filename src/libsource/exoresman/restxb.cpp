@@ -124,7 +124,36 @@ int CResTXB::OnResourceServiced()
     else
         nFormat = 4;
 
-    if (h->m_nDataSize != 0)
+    if (h->m_nDataSize == 0)
+    {
+        int nWidth = h->m_width;
+        int nHeight = h->m_height;
+        m_nUncompressedSize = 0;
+        m_nCompressedSize = 0;
+        int nAspect = nHeight / nWidth;
+        int nFaces = 1;
+        int nCurH = nHeight;
+        if (nAspect == 6)
+        {
+            nFaces = 6;
+            nCurH = nHeight / 6;
+        }
+        for (i = 0; i < h->m_nMipCount; i++)
+        {
+            m_nUncompressedSize += nWidth * nFormat * nCurH;
+            nWidth >>= 1;
+            nCurH >>= 1;
+        }
+        if (nAspect == 6)
+        {
+            unsigned int nSize = m_nUncompressedSize;
+            m_nUncompressedSize = (nSize + TXB_FACE_ALIGN - nSize % TXB_FACE_ALIGN) * nFaces;
+        }
+        m_pTXBTXI = static_cast<unsigned char*>(m_pTXBData) + m_nUncompressedSize;
+        m_nTXISize = m_nSize - m_nUncompressedSize - TXB_HEADER_SIZE;
+        m_bLoaded = 1;
+    }
+    else
     {
         m_nUncompressedSize = 0;
         m_nCompressedSize = h->m_nDataSize;
@@ -133,8 +162,13 @@ int CResTXB::OnResourceServiced()
         int nHeight = h->m_height;
         int nBlockBytes = (nFormat == 4) ? DXT5_BLOCK_BYTES : DXT1_BLOCK_BYTES;
         int nAspect = nHeight / nWidth;
-        int nFaces = (nAspect == 6) ? nAspect : 1;
-        int nCurH = (nAspect == 6) ? nHeight / 6 : nHeight;
+        int nFaces = 1;
+        int nCurH = nHeight;
+        if (nAspect == 6)
+        {
+            nFaces = 6;
+            nCurH = nHeight / 6;
+        }
         int nSize = h->m_nDataSize;
         for (i = 0; i < h->m_nMipCount - 1; i++)
         {
@@ -150,31 +184,6 @@ int CResTXB::OnResourceServiced()
         m_pTXBTXI = static_cast<unsigned char*>(m_pTXBData) + nSize;
         m_nTXISize = m_nSize - nSize - TXB_HEADER_SIZE;
         m_bLoaded = 1;
-        return 1;
     }
-    else
-    {
-        int nWidth = h->m_width;
-        int nHeight = h->m_height;
-        m_nUncompressedSize = 0;
-        m_nCompressedSize = 0;
-        int nAspect = nHeight / nWidth;
-        int nFaces = (nAspect == 6) ? nAspect : 1;
-        int nCurH = (nAspect == 6) ? nHeight / 6 : nHeight;
-        for (i = 0; i < h->m_nMipCount; i++)
-        {
-            m_nUncompressedSize += nWidth * nFormat * nCurH;
-            nWidth >>= 1;
-            nCurH >>= 1;
-        }
-        if (nAspect == 6)
-        {
-            unsigned int nSize = m_nUncompressedSize;
-            m_nUncompressedSize = (nSize + TXB_FACE_ALIGN - nSize % TXB_FACE_ALIGN) * nFaces;
-        }
-        m_pTXBTXI = static_cast<unsigned char*>(m_pTXBData) + m_nUncompressedSize;
-        m_nTXISize = m_nSize - m_nUncompressedSize - TXB_HEADER_SIZE;
-        m_bLoaded = 1;
-        return 1;
-    }
+    return 1;
 }

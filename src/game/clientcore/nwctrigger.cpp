@@ -105,52 +105,54 @@ void CSWCTrigger::UpdateAreaTransitionDisplay()
 {
     CGuiInGame* pGui = g_pAppManager->m_pClientExoApp->GetInGameGui();
     CSWCCreature* pPlayer = g_pAppManager->m_pClientExoApp->GetPlayerCreature();
-    if (pGui != 0 && pPlayer != 0 && m_bAreaTransition != 0) {
-        Vector vHit;
-        Vector vFacing;
-        if (pGui->m_bAreaTransitionUseCameraFacing != 0) {
-            // The camera's rotated Y axis, flattened.
-            vFacing = g_pAppManager->m_pClientExoApp->GetModuleCamera()->GetOrientation().ydir();
-            vFacing.z = 0.0f;
-            vFacing = normalize(vFacing);
-        } else {
-            vFacing = pPlayer->m_orientation;
-        }
+    if (pGui == 0 || pPlayer == 0 || m_bAreaTransition == 0)
+        return;
 
-        Vector vFrom = pPlayer->m_position;
-        Vector vAhead = pPlayer->m_position + vFacing * 8.0f;
-        vAhead.z = 0.0f;
-        vFrom.z = 0.0f;
-        if (LineSegmentIntersectTrigger(vFrom, vAhead, &vHit) == 0)
-            return;
-
-        Gob* pPlayerGob = pPlayer->GetModel(ANIM_MODEL_HEAD, 1);
-        int bVisible = 1;
-        if (pPlayerGob != 0)
-            vHit.z = vFrom.z = pPlayerGob->GetPosition().z;
-        else
-            vHit.z = vFrom.z = pPlayer->m_position.z + 1.0f;
-
-        CSWCArea* pArea = m_pArea;
-        if (pArea != 0) {
-            CHitInfo hitInfo(0, ~CHitInfo::kMaterialTrigger, 0);
-            CAurScene* pScene = pArea->m_pScene;
-            CSWSArea* pServerArea = pArea->GetServerArea();
-            hitInfo.m_bSkipObjects = 1;
-            if (pScene->HitCheck(vFrom, vHit, 0, &hitInfo) ||
-                (pServerArea != 0 &&
-                 !pServerArea->NoNonWalkPolys(vFrom, vHit, vFrom.z, vFrom.z, 0.0f, OBJECT_INVALID, 0, 1)))
-                bVisible = 0;
-        }
-        if (bVisible) {
-            Vector vToTransition = pGui->GetAreaTranstionPosition() - pPlayer->m_position;
-            Vector vToHit = vHit - vFrom;
-            float fDistToTransition = dot(vToTransition, vToTransition);
-            float fDistToHit = dot(vToHit, vToHit);
-            if (pGui->m_areaTransitionObjId == OBJECT_INVALID || fDistToHit < fDistToTransition)
-                pGui->SetAreaTransition(m_objectId, vHit);
-        }
+    Vector vHit;
+    Vector vFacing;
+    if (pGui->m_bAreaTransitionUseCameraFacing != 0) {
+        // The camera's rotated Y axis, flattened.
+        vFacing = g_pAppManager->m_pClientExoApp->GetModuleCamera()->GetOrientation().ydir();
+        vFacing.z = 0.0f;
+        vFacing = normalize(vFacing);
+    } else {
+        vFacing = pPlayer->m_orientation;
     }
+
+    Vector vFrom = pPlayer->m_position;
+    Vector vAhead = pPlayer->m_position + vFacing * 8.0f;
+    vAhead.z = 0.0f;
+    vFrom.z = 0.0f;
+    if (LineSegmentIntersectTrigger(vFrom, vAhead, &vHit) == 0)
+        return;
+
+    Gob* pPlayerGob = pPlayer->GetModel(ANIM_MODEL_HEAD, 1);
+    int bVisible = 1;
+    if (pPlayerGob != 0)
+        vHit.z = vFrom.z = pPlayerGob->GetPosition().z;
+    else
+        vHit.z = vFrom.z = pPlayer->m_position.z + 1.0f;
+
+    CSWCArea* pArea = m_pArea;
+    if (pArea != 0) {
+        CHitInfo hitInfo(0, ~CHitInfo::kMaterialTrigger, 0);
+        CAurScene* pScene = pArea->m_pScene;
+        CSWSArea* pServerArea = pArea->GetServerArea();
+        hitInfo.m_bSkipObjects = 1;
+        if (pScene->HitCheck(vFrom, vHit, 0, &hitInfo) ||
+            (pServerArea != 0 &&
+             !pServerArea->NoNonWalkPolys(vFrom, vHit, vFrom.z, vFrom.z, 0.0f, OBJECT_INVALID, 0, 1)))
+            bVisible = 0;
+    }
+    if (!bVisible)
+        return;
+
+    Vector vToTransition = pGui->GetAreaTranstionPosition() - pPlayer->m_position;
+    Vector vToHit = vHit - vFrom;
+    float fDistToTransition = dot(vToTransition, vToTransition);
+    float fDistToHit = dot(vToHit, vToHit);
+    if (pGui->m_areaTransitionObjId == OBJECT_INVALID || fDistToHit < fDistToTransition)
+        pGui->SetAreaTransition(m_objectId, vHit);
 }
 
 // Advances the trigger's animation state one frame. A fire-and-forget animation that ran out latches
@@ -555,7 +557,7 @@ void CSWCTrigger::ReverseOrder()
     int i;
     Vector* pReversed = new Vector[m_nVertices];
     for (i = 0; i < m_nVertices; i++)
-        pReversed[i] = m_pVertices[m_nVertices - 1 - i];
+        pReversed[i] = m_pVertices[m_nVertices - (i + 1)];
     for (i = 0; i < m_nVertices; i++)
         m_pVertices[i] = pReversed[i];
     delete[] pReversed;
@@ -615,22 +617,23 @@ int CSWCTrigger::InTrigger(const Vector& v)
 int CSWCTrigger::LineSegmentIntersectTrigger(const Vector& vStart, const Vector& vEnd, Vector* pOut)
 {
     CSWArea* pArea = static_cast<CSWArea*>(m_pArea);
-    if (pArea == 0)
-        return 0;
     float fT1, fT2;
 
-    for (int i = 0; i < m_nVertices; i++)
+    if (pArea != 0)
     {
-        int j = (i == m_nVertices - 1) ? 0 : i + 1;
-        if (pArea->IntersectLineSegments(
-                vStart.x, vStart.y, vEnd.x, vEnd.y,
-                m_pVertices[i].x, m_pVertices[i].y,
-                m_pVertices[j].x, m_pVertices[j].y, &fT1, &fT2) == 1)
+        for (int i = 0; i < m_nVertices; i++)
         {
-            pOut->x = fT1;
-            pOut->y = fT2;
-            pOut->z = 0.0f;
-            return 1;
+            int j = (i == m_nVertices - 1) ? 0 : i + 1;
+            if (pArea->IntersectLineSegments(
+                    vStart.x, vStart.y, vEnd.x, vEnd.y,
+                    m_pVertices[i].x, m_pVertices[i].y,
+                    m_pVertices[j].x, m_pVertices[j].y, &fT1, &fT2) == 1)
+            {
+                pOut->x = fT1;
+                pOut->y = fT2;
+                pOut->z = 0.0f;
+                return 1;
+            }
         }
     }
     return 0;

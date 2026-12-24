@@ -768,11 +768,11 @@ void CAurGUIStringInternal::WrapStrings(int nWidth)
         nWidth = m_sizeX;
     short nMaxWidth = static_cast<short>(nWidth);
 
-    int nOSWidth = static_cast<int>(__builtin_ceilf(K1GlyphAdvance(pFontInfo, m_fFontScale, 111)));
+    short nOSWidth = static_cast<short>(__builtin_ceilf(K1GlyphAdvance(pFontInfo, m_fFontScale, 111)));
 
-    if (strlen(m_pText) == 1 && static_cast<short>(nWidth) < nOSWidth)
+    if (strlen(m_pText) == 1 && nMaxWidth < nOSWidth)
         return;
-    if (strlen(m_pText) <= 2 && 2 * nOSWidth > static_cast<short>(nWidth))
+    if (strlen(m_pText) <= 2 && nMaxWidth < 2 * nOSWidth)
         return;
 
     int nAcc = nCharWidth;

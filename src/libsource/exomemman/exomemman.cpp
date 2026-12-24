@@ -357,13 +357,12 @@ char* CExoMemMan::GetComment(int nIndex)
 // The formatted lines are discarded; only the formatting calls matter here.
 void CExoMemMan::PrintMemTrackStatsOutput()
 {
-    char szBuffer[512];
-
     if (m_bMemTrackStats)
     {
         CExoMemHeap* pHeap = GetMemMan()->GetHeaps();
         while (pHeap != NULL)
         {
+            char szBuffer[512];
             int nTrackPeakBlocks = pHeap->m_nTrackPeakBlocks;
             int nTrackLiveBlocks = pHeap->m_nTrackLiveBlocks;
             int nTrackTotalBlocks = pHeap->m_nTrackTotalBlocks;

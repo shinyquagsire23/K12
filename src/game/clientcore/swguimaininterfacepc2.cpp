@@ -110,7 +110,7 @@ K2ConsoleBoxSizes s_k2Sizes[9];
 }  // namespace
 
 static void K2ConsoleSizeBox(CSWGuiMainInterfaceAction& widget, bool bSelected) {
-    uint64_t nIndex = widget.m_button.m_tail.m_nUserData;
+    uint64_t nIndex = reinterpret_cast<uintptr_t>(widget.m_button.m_tail.m_nUserData);
     if (nIndex >= 9 || !s_k2Sizes[nIndex].bValid)
         return;
     if (!bSelected)
@@ -416,7 +416,7 @@ fit:
 }
 #else
 void CSWGuiMainInterface::SetCombatMessage(uint64_t nStrRef) {
-    if (!(m_fCombatMessageTimer == -1.0f))
+    if (m_fCombatMessageTimer != -1.0f)
         return;
     switch (nStrRef) {
     case STRREF_COMBAT_MODE_ENGAGED:
@@ -589,10 +589,8 @@ void AurMakeCurrent();
 #if KOTOR1
 // K1: the pop-up action menu's slot rows, the iPhone pair and the live pair the constructor copies
 // them into on an iPhone.
-HIDDEN float s_fIosActionMenuIphoneTop = 90.0f;
-HIDDEN float s_fIosActionMenuIphonePitch = 50.0f;
-static volatile float s_fIosActionMenuTop = 30.0f;
-static volatile float s_fIosActionMenuPitch = 60.0f;
+static volatile float s_aIosActionMenuIphoneRows[2] = { 90.0f, 50.0f };  // top, pitch
+static volatile float s_aIosActionMenuRows[2] = { 30.0f, 60.0f };
 bool IosIsIphone(int& nScreenWidth, int& nScreenHeight);
 
 // K1's HUD rectangles are authored for 1024x768 and re-anchored per side: a negative nX pins the
@@ -878,23 +876,44 @@ static inline void OffsetControlX(CSWGuiControl& control, int nDelta) {
 }
 
 // An iPhone screen is not 1024x768: re-anchor a 1024x768 rectangle to the right/bottom...
-static inline void IosAnchorRightBottom(CSWGuiExtent& extent, int nW, int nH) {
-    extent.x += nW > 1023 ? nW - 1024 : -((1024 - nW) / 2);
-    extent.y -= (768 - nH) / 2;
+static inline void IosAnchorRightBottom(CSWGuiExtent& extent) {
+    int nW;
+    int nH;
+    if (IosIsIphone(nW, nH)) {
+        int nBarH = 768 - nH;
+        if (nW < 1024)
+            extent.x += -((1024 - nW) / 2);
+        else
+            extent.x += nW - 1024;
+        extent.y -= nBarH / 2;
+    }
 }
 
 #ifdef K2_UI_TOUCH
 // ...to the right/top...
-static inline void IosAnchorRightTop(CSWGuiExtent& extent, int nW, int nH) {
-    extent.x += nW > 1023 ? nW - 1024 : -((1024 - nW) / 2);
-    extent.y += (768 - nH) / 2;
+static inline void IosAnchorRightTop(CSWGuiExtent& extent) {
+    int nW;
+    int nH;
+    if (IosIsIphone(nW, nH)) {
+        int nBarH = 768 - nH;
+        if (nW < 1024)
+            extent.x += -((1024 - nW) / 2);
+        else
+            extent.x += nW - 1024;
+        extent.y += nBarH / 2;
+    }
 }
 
 // ...or to the left/bottom.
-static inline void IosAnchorLeftBottom(CSWGuiExtent& extent, int nW, int nH) {
-    if (nW <= 1023)
-        extent.x += (1024 - nW) / 2;
-    extent.y -= (768 - nH) / 2;
+static inline void IosAnchorLeftBottom(CSWGuiExtent& extent) {
+    int nW;
+    int nH;
+    if (IosIsIphone(nW, nH)) {
+        int nBarH = 768 - nH;
+        if (nW < 1024)
+            extent.x += (1024 - nW) / 2;
+        extent.y -= nBarH / 2;
+    }
 }
 #endif
 
@@ -1177,9 +1196,8 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
     m_stateFlags |= 1;
     for (int i = 0; i < 6; i++)
         m_personalActionWidgets[i].Initialize(this, i, 0);
-#pragma clang loop unroll(disable)
-    for (int i = -3; i != 0; i++)
-        m_aCharacters[i + 3].Initialize(this, i + 4);
+    for (int i = 0; i < 3; i++)
+        m_aCharacters[i].Initialize(this, i + 1);
     m_charOffscreen.Initialize(this, 4);
 
     for (int i = 0; i < 4; i++) {
@@ -1214,24 +1232,24 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
 #endif
     {
         // Centre BTN_CLEARALL on the screen and drag the whole combat-queue group along with it.
-        CSWGuiExtent extent = m_btnClearAll.m_extent;
-        int nOldX = extent.x;
-        extent.x = (g_SDL_mode.w - extent.w) / 2;
-        m_btnClearAll.SetExtent(extent);
+        int nDelta;
+        {
+            CSWGuiExtent extent = m_btnClearAll.m_extent;
+            int nNewX = (g_SDL_mode.w - extent.w) / 2;
+            nDelta = nNewX - extent.x;
+            extent.x = nNewX;
+            m_btnClearAll.SetExtent(extent);
+        }
         static bool s_bHasTouchScreen = HasTouchScreen();
-        int nDelta = extent.x - nOldX;
         if (!s_bHasTouchScreen)
             m_btnClearAll.m_tail.bVisible = 0;
-        OffsetControlX(m_actionQueueIcons[0], nDelta);
-        OffsetControlX(m_actionQueueIcons[1], nDelta);
-        OffsetControlX(m_actionQueueIcons[2], nDelta);
-        OffsetControlX(m_actionQueueIcons[3], nDelta);
-        OffsetControlX(m_lblCombatBg[0], nDelta);
-        OffsetControlX(m_lblCombatBg[1], nDelta);
-        OffsetControlX(m_lblCombatBg[2], nDelta);
-        OffsetControlX(m_actionQueueHilight, nDelta);
-        OffsetControlX(m_btnClearOne, nDelta);
-        OffsetControlX(m_btnClearOne2, nDelta);
+        CSWGuiControl* apQueue[] = {
+            &m_actionQueueIcons[0], &m_actionQueueIcons[1], &m_actionQueueIcons[2], &m_actionQueueIcons[3],
+            &m_lblCombatBg[0], &m_lblCombatBg[1], &m_lblCombatBg[2],
+            &m_actionQueueHilight, &m_btnClearOne, &m_btnClearOne2,
+        };
+        for (int i = 0; i < 10; i++)
+            OffsetControlX(*apQueue[i], nDelta);
     }
     InitControl(m_actionDescLabel, CExoString("LBL_ACTIONDESC"), 1);
     ShiftControlExtent(m_actionDescLabel, -1, -1);
@@ -1341,13 +1359,17 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
     }
 #endif
 
-    m_targetActionMenu.m_bounds.x = m_lblArrowMargin.m_extent.x;
-    m_targetActionMenu.m_bounds.y = m_lblMenuBg.m_extent.y + m_lblMenuBg.m_extent.h;
-    m_targetActionMenu.m_bounds.w = m_pGuiManager->m_nScreenWidth - m_targetActionMenu.m_bounds.x * 2;
-    m_targetActionMenu.m_bounds.h = m_tbPause.m_extent.y - m_targetActionMenu.m_bounds.y;
+    CSWGuiExtent sBounds;
+    sBounds.x = m_lblArrowMargin.m_extent.x;
+    sBounds.y = m_lblMenuBg.m_extent.GetBottom();
+    sBounds.h = m_tbPause.m_extent.y - sBounds.y;
+    sBounds.w = m_pGuiManager->m_nScreenWidth - 2 * sBounds.x;
+    m_targetActionMenu.m_bounds = sBounds;
     AddControl(&m_lblCombatModeMsg2);
-    if (m_pGuiManager->m_nScreenWidth >= 1024) {
-        CSWGuiExtent sExtent(m_extent.x, m_extent.y, g_nScreenWidth, g_nScreenHeight);
+    if (pGuiManager->m_nScreenWidth >= 1024) {
+        CSWGuiExtent sExtent = m_extent;
+        sExtent.h = g_nScreenHeight;
+        sExtent.w = g_nScreenWidth;
         SetExtent(sExtent);
     }
     int nSafeMarginA;
@@ -1357,8 +1379,6 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
     m_fCombatMessageTimer = -1.0f;
     CSWGuiExtent sExtent = m_miniMapImage.m_extent;
 #ifdef K2_UI_TOUCH
-    int nW;
-    int nH;
     CSWGuiControl* pMoulding;
 #endif
     m_miniMapImage.SetExtent(sExtent);
@@ -1427,11 +1447,11 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
     m_altMenuButton.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiMainInterface::OnMenuButtonPressed));
     m_btnEquip.m_tail.bFocusOnHover = 0;
     m_btnInventory.m_tail.bFocusOnHover = 0;
+    m_btnCharacter.m_tail.bFocusOnHover = 0;
+    m_btnAbilities.m_tail.bFocusOnHover = 0;
     m_btnJournal.m_tail.bFocusOnHover = 0;
     m_btnMessages.m_tail.bFocusOnHover = 0;
     m_btnMap.m_tail.bFocusOnHover = 0;
-    m_btnAbilities.m_tail.bFocusOnHover = 0;
-    m_btnCharacter.m_tail.bFocusOnHover = 0;
     m_btnOptions.m_tail.bFocusOnHover = 0;
     m_altMenuButton.m_tail.bFocusOnHover = 0;
     m_btnClearOne.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiMainInterface::OnClearOneButtonPressed));
@@ -1452,16 +1472,7 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
     m_nFocusedAction = 0;
     m_lblCombatModeMsg.m_text.m_params.SetText(CExoString(""));
     m_nActionDescBottom = m_actionDescLabel.m_extent.y + m_actionDescLabel.m_extent.h;
-    {
-        CSWGuiText* pDescText = &m_actionDescLabel.m_text;
-        CExoString sCaption("");
-        m_actionDescLabel.m_text.m_params.SetText(sCaption);
-        sExtent = m_actionDescLabel.m_extent;
-        sExtent.h = pDescText->GetIdealHeight();
-        sExtent.y = m_nActionDescBottom - sExtent.h;
-        m_actionDescLabel.SetExtent(sExtent);
-        m_actionDescLabel2.SetExtent(sExtent);
-    }
+    SetActionDescription(CExoString(""));
     UpdateActionDescription();
     m_btnEquip.m_nToolTipStrRef = STRREF_TIP_EQUIP;   m_btnEquip.m_nBoundInputEventId = INPUTEVENT_PANEL_EQUIP;
     m_btnInventory.m_nToolTipStrRef = STRREF_TIP_INVENTORY;   m_btnInventory.m_nBoundInputEventId = INPUTEVENT_PANEL_INVENTORY;
@@ -1489,8 +1500,7 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
     m_btnEquip.m_borderHilight.m_params.SetFillImage(CResRef("ios_lbl_miequ2"));
     m_btnEquip.m_borderHilight.m_params.m_flags.nFillStyle = 2;
     sExtent = { 927, 0, 96, 96 };
-    if (IosIsIphone(nW, nH))
-        IosAnchorRightTop(sExtent, nW, nH);
+    IosAnchorRightTop(sExtent);
     AndroidExtentShift(sExtent, -1, 1);
     m_btnEquip.SetExtent(sExtent);
     m_btnInventory.m_border.m_params.SetFillImage(CResRef("ios_lbl_miinv"));
@@ -1508,8 +1518,7 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
     AndroidExtentShift(sExtent, 1, 1);
     m_btnOptions.SetExtent(sExtent);
     sExtent = { 6, 512, 104, 148 };
-    if (IosIsIphone(nW, nH))
-        IosAnchorLeftBottom(sExtent, nW, nH);
+    IosAnchorLeftBottom(sExtent);
     AndroidExtentShift(sExtent, 1, -1);
     m_lblMoulding[0].m_border.m_params.SetFillImage(CResRef("ios_lower_left"));
     m_lblMoulding[0].m_border.m_params.m_flags.nFillStyle = 2;
@@ -1518,22 +1527,19 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
 
     // The three toggles sit bottom-left, white in both states.
     sExtent = { 12, 517, 92, 92 };
-    if (IosIsIphone(nW, nH))
-        IosAnchorLeftBottom(sExtent, nW, nH);
+    IosAnchorLeftBottom(sExtent);
     AndroidExtentShift(sExtent, 1, -1);
     m_tbPause.SetExtent(sExtent);
     m_tbPause.m_border.m_params.m_color = CGuiInGame::COLOR_WHITE;
     m_tbPause.m_borderHilight.m_params.m_color = CGuiInGame::COLOR_WHITE;
     sExtent = { 10, 601, 46, 52 };
-    if (IosIsIphone(nW, nH))
-        IosAnchorLeftBottom(sExtent, nW, nH);
+    IosAnchorLeftBottom(sExtent);
     AndroidExtentShift(sExtent, 1, -1);
     m_tbSolo.SetExtent(sExtent);
     m_tbSolo.m_border.m_params.m_color = CGuiInGame::COLOR_WHITE;
     m_tbSolo.m_borderHilight.m_params.m_color = CGuiInGame::COLOR_WHITE;
     sExtent = { 60, 601, 46, 52 };
-    if (IosIsIphone(nW, nH))
-        IosAnchorLeftBottom(sExtent, nW, nH);
+    IosAnchorLeftBottom(sExtent);
     AndroidExtentShift(sExtent, 1, -1);
     m_tbStealth.SetExtent(sExtent);
     m_tbStealth.m_border.m_params.m_color = CGuiInGame::COLOR_WHITE;
@@ -1553,20 +1559,15 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
     m_actionMenuIos.m_vColor.z = -2.0f;
     m_actionMenuIos.m_stateFlags |= 1;
     if (IosIsIphone(nScreenW, nScreenH)) {
-        s_fIosActionMenuTop = s_fIosActionMenuIphoneTop;
-        s_fIosActionMenuPitch = s_fIosActionMenuIphonePitch;
+        s_aIosActionMenuRows[0] = s_aIosActionMenuIphoneRows[0];
+        s_aIosActionMenuRows[1] = s_aIosActionMenuIphoneRows[1];
         if (nScreenW > 1024) {
             IOS_ACTION_MENU_SHIFT_X = static_cast<float>(nScreenW - 1031);
             IOS_ACTION_MENU_GROW_X = 20.0f;
         }
     }
     for (int i = 0; i < 2; i++) {
-        int nCloseW;
-        int nCloseH;
-        sExtent.x = static_cast<int>(IOS_ACTION_MENU_SHIFT_X + 614.0f);
-        sExtent.y = 0;
-        sExtent.w = static_cast<int>(IOS_ACTION_MENU_GROW_X + 410.0f);
-        sExtent.h = 768;
+        sExtent = { static_cast<int>(IOS_ACTION_MENU_SHIFT_X + 614.0f), 0, static_cast<int>(IOS_ACTION_MENU_GROW_X + 410.0f), 768 };
         AndroidExtentShift(sExtent, -1, 1);
         CResRef sBg(i ? "ios_action_bg2" : "ios_action_bg");
         m_actionMenuHalves[i].m_border.m_params.SetFillImage(sBg);
@@ -1579,8 +1580,7 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
         m_actionMenuIos.AddControl(&m_actionMenuHalves[i]);
         SendControlToBack(&m_actionMenuHalves[i]);
         sExtent = { 720, 700, 230, 47 };
-        if (IosIsIphone(nCloseW, nCloseH))
-            IosAnchorRightBottom(sExtent, nCloseW, nCloseH);
+        IosAnchorRightBottom(sExtent);
         AndroidExtentShift(sExtent, -1, -1);
         CResRef sClose(i ? "ios_action_x2" : "ios_action_x");
         m_actionMenuCloseButtons[i].m_border.m_params.SetFillImage(sClose);
@@ -1599,19 +1599,19 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
         CSWGuiBorder* pBorder;
         CSWGuiBorder* pHilight;
         CSWGuiText* pText;
-        sExtent = { static_cast<int>(IOS_ACTION_MENU_SHIFT_X + 650.0f), static_cast<int>(s_fIosActionMenuPitch * static_cast<float>(i) + s_fIosActionMenuTop), 360, 56 };
+        sExtent = { static_cast<int>(IOS_ACTION_MENU_SHIFT_X + 650.0f), static_cast<int>(s_aIosActionMenuRows[1] * static_cast<float>(i) + s_aIosActionMenuRows[0]), 360, 56 };
         AndroidExtentShift(sExtent, -1, 1);
         slot.m_text.m_params.SetAlignment(SWGUIALIGN_MIDDLE | SWGUIALIGN_RIGHT);
         slot.m_text.m_params.SetText(CExoString(""));
-        slot.m_tail.m_nUserData = i;
+        slot.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
         slot.SetExtent(sExtent);
-        sExtent = { static_cast<int>(IOS_ACTION_MENU_SHIFT_X + 950.0f), static_cast<int>(s_fIosActionMenuPitch * static_cast<float>(i) + s_fIosActionMenuTop), 56, 56 };
+        sExtent = { static_cast<int>(IOS_ACTION_MENU_SHIFT_X + 950.0f), static_cast<int>(s_aIosActionMenuRows[1] * static_cast<float>(i) + s_aIosActionMenuRows[0]), 56, 56 };
         AndroidExtentShift(sExtent, -1, 1);
         pBorder = &slot.m_border;
         pBorder->SetExtent(sExtent);
         pHilight = &slot.m_borderHilight;
         pHilight->SetExtent(sExtent);
-        sExtent = { static_cast<int>(IOS_ACTION_MENU_SHIFT_X + 640.0f), static_cast<int>(s_fIosActionMenuPitch * static_cast<float>(i) + s_fIosActionMenuTop), 300, 56 };
+        sExtent = { static_cast<int>(IOS_ACTION_MENU_SHIFT_X + 640.0f), static_cast<int>(s_aIosActionMenuRows[1] * static_cast<float>(i) + s_aIosActionMenuRows[0]), 300, 56 };
         AndroidExtentShift(sExtent, -1, 1);
         pText = &slot.m_text;
         pText->SetExtent(sExtent);
@@ -1630,8 +1630,7 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
     sExtent.y = 0;
     sExtent.w = bIphone ? 238 : 225;
     sExtent.h = bIphone ? 98 : 99;
-    if (IosIsIphone(nW, nH))
-        IosAnchorRightTop(sExtent, nW, nH);
+    IosAnchorRightTop(sExtent);
     AndroidExtentShift(sExtent, -1, 1);
     m_btnCornerPlate.SetExtent(sExtent);
     m_btnCornerPlate.m_text.m_params.SetText(CExoString(""));
@@ -1666,14 +1665,13 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
 
     // Help and quicksave, under the corner plate.
 #ifdef K2_UI_TOUCH
-    nTopY = bIphone ? 7 : 5;
-    nTopH = bIphone ? 70 : 46;
     sExtent.x = bIphone ? 861 : 872;
+    nTopY = bIphone ? 7 : 5;
     sExtent.y = nTopY;
     sExtent.w = bIphone ? 90 : 76;
+    nTopH = bIphone ? 70 : 46;
     sExtent.h = nTopH;
-    if (IosIsIphone(nW, nH))
-        IosAnchorRightTop(sExtent, nW, nH);
+    IosAnchorRightTop(sExtent);
     AndroidExtentShift(sExtent, -1, 1);
     m_btnCornerHelp.SetExtent(sExtent);
     m_btnCornerHelp.m_text.m_params.SetText(CExoString(""));
@@ -1688,8 +1686,7 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
     sExtent.y = nTopY;
     sExtent.w = bIphone ? 90 : 69;
     sExtent.h = nTopH;
-    if (IosIsIphone(nW, nH))
-        IosAnchorRightTop(sExtent, nW, nH);
+    IosAnchorRightTop(sExtent);
     AndroidExtentShift(sExtent, -1, 1);
     m_btnQuickSave.SetExtent(sExtent);
     m_btnQuickSave.m_text.m_params.SetText(CExoString(""));
@@ -1710,22 +1707,17 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
     int nHelpW;
     int nHelpH;
     if (IosIsIphone(nHelpW, nHelpH)) {
-        if (nHelpW > 1023) {
-            sBackground.x = -1;
-            sBackground.y = 0;
-            sBackground.w = nHelpW + 1;
-            sBackground.h = nHelpH + 2;
-            sExtent.x = 0;
-            sExtent.y = (768 - nHelpH) / 2;
-            sExtent.w = nHelpW;
-            sExtent.h = nHelpH + 1;
-            bWide = 1;
-        } else {
+        int nBarH = 768 - nHelpH;
+        if (nHelpW < 1024) {
             sExtent.x = (1024 - nHelpW) / 2;
-            sExtent.y = (768 - nHelpH) / 2;
-            sExtent.w = nHelpW;
             sExtent.h = nHelpH + 1;
+            sExtent.w = nHelpW;
+            sExtent.y = nBarH / 2;
             bWide = 0;
+        } else {
+            sExtent = { 0, nBarH / 2, nHelpW, nHelpH + 1 };
+            sBackground = { -1, 0, nHelpW + 1, nHelpH + 2 };
+            bWide = 1;
         }
     } else {
         bWide = 0;
@@ -2172,7 +2164,13 @@ void CSWGuiMainInterface::UpdateIndicator(float fDelta) {
         CSWCCreature* pPlayer = g_pAppManager->m_pClientExoApp->GetSWParty()->GetPlayerCharacter();
         bTarget = 1;
         nPoint = pObject->GetReticlePoint(vPoint);
+#if KOTOR1
+        if (nPoint == 0) {
+            m_targetActionMenu.SetFriend(nFriendly, nPoisoned);
+        } else {
+#else
         if (nPoint != 0) {
+#endif
             switch (pGameObject->m_objectType) {
             case GAME_OBJECT_TYPE_CREATURE: {
                 CSWSCreature* pServerCreature = pObject->AsSWCCreature()->GetServerCreature();
@@ -2246,9 +2244,12 @@ void CSWGuiMainInterface::UpdateIndicator(float fDelta) {
             default:
                 return;
             }
+#if KOTOR1
+            m_targetActionMenu.SetFriend(nFriendly, nPoisoned);
+        }
+#else
         }
         m_targetActionMenu.SetFriend(nFriendly, nPoisoned);
-#if !KOTOR1
         {
             CResRef sBg(nFriendly == 0 ? "ios_action_bg2" : "ios_action_bg");
             m_actionMenuHalves[1].m_border.m_params.SetFillImage(sBg);
@@ -2486,9 +2487,9 @@ void CSWGuiMainInterface::UpdateStickyTarget() {
 void CSWGuiMainInterface::OnTargetActionFocus(CSWGuiControl* pControl) {
     if (pControl->m_tail.nCurrentEventArg)
 #if KOTOR1  // K1: the target boxes are 4..6
-        m_targetActionMenu.m_nFocusedAction = static_cast<unsigned char>(pControl->m_tail.m_nUserData - 4);
+        m_targetActionMenu.m_nFocusedAction = static_cast<unsigned char>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData) - 4);
 #else
-        m_targetActionMenu.m_nFocusedAction = static_cast<unsigned char>(pControl->m_tail.m_nUserData - 6);
+        m_targetActionMenu.m_nFocusedAction = static_cast<unsigned char>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData) - 6);
 #endif
 }
 
@@ -2517,66 +2518,52 @@ void CSWGuiMainInterface::OnCharacterExited(CSWGuiControl* pControl) {
 #if !KOTOR1  // K2-only (no K1 counterpart)
 void CSWGuiMainInterface::OnCharacterEntered(CSWGuiControl* pControl) {
     if (m_bPartyItemUsePending && pControl != 0)
-        m_nPartyItemUseTarget = static_cast<int>(pControl->m_tail.m_nUserData) - 1;
+        m_nPartyItemUseTarget = static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData)) - 1;
 }
 #endif // !KOTOR1
 
 void CSWGuiMainInterface::OnCharacterClicked(CSWGuiControl* pControl) {
     if (!pControl->m_tail.nCurrentEventArg)
         return;
-#if KOTOR1
-    int nIndex = static_cast<int>(pControl->m_tail.m_nUserData) - 1;
-#else
-    int bPending = m_bPartyItemUsePending;
-    int nIndex = static_cast<int>(pControl->m_tail.m_nUserData) - 1;
-    if (bPending) {
-        if (nIndex == 2 &&
+#if !KOTOR1
+    if (m_bPartyItemUsePending) {
+        int nMember = static_cast<int>(reinterpret_cast<intptr_t>(pControl->GetUserData()) - 1);
+        if (nMember == 2 &&
             g_pAppManager->m_pClientExoApp->GetSWParty()->m_nCharacterCount != 3)
+            nMember = 1;
+        m_nPartyItemUseTarget = nMember;
+        CSWCCreature* pLeader = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
+        if (pLeader != 0) {
+            pLeader->PartyMenuUseItemSelect(static_cast<unsigned int>(m_oidPartyItemUse) | CSWGuiInterfaceAction::ACTION_ID_ITEM, 0);
+            return;
+        }
+        ResetPartyMemberItemUse();
+        return;
+    }
+#endif
+    int nButton = static_cast<int>(reinterpret_cast<intptr_t>(pControl->GetUserData()) - 1);
+    if (nButton == 0) {
+        CSWCCreature* pChar = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
+        if (pChar != 0) {
+            CSWSCreature* pServer = pChar->GetServerCreature();
+            if (pServer != 0) {
+                if (pServer->m_pStats->CanLevelUp()) {
+                    m_btnCharacter.m_tail.nCurrentEventArg = 1;
+                    OnMenuButtonPressed(&m_btnCharacter);
+                } else {
+                    m_btnEquip.m_tail.nCurrentEventArg = 1;
+                    OnMenuButtonPressed(&m_btnEquip);
+                }
+            }
+        }
+    } else if (nButton < 3) {
+        int nIndex = static_cast<int>(reinterpret_cast<intptr_t>(pControl->GetUserData()) - 1);
+        if (g_pAppManager->m_pClientExoApp->GetSWParty()->m_nCharacterCount < 3)
             nIndex = 1;
-        m_nPartyItemUseTarget = nIndex;
-        CSWCCreature* pChar = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
-        if (pChar == 0) {
-            ResetPartyMemberItemUse();
-            return;
-        }
-        pChar->PartyMenuUseItemSelect(static_cast<unsigned int>(m_oidPartyItemUse) | CSWGuiInterfaceAction::ACTION_ID_ITEM, 0);
-        return;
+        CSWCCreature* pChar = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(nIndex);
+        if (pChar != 0 && pChar->GetServerCreature() != 0 && pChar->GetServerCreature()->GetDeadTemp() == 0)
+            g_pAppManager->m_pClientExoApp->ChangeCharacter(nIndex, 1);
     }
-#endif
-    if (nIndex == 0) {
-        CSWCCreature* pChar = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(0);
-        if (pChar == 0)
-            return;
-        CSWSCreature* pServer = pChar->GetServerCreature();
-        if (pServer == 0)
-            return;
-        if (pServer->m_pStats->CanLevelUp()) {
-            m_btnCharacter.m_tail.nCurrentEventArg = 1;
-            OnMenuButtonPressed(&m_btnCharacter);
-        } else {
-            m_btnEquip.m_tail.nCurrentEventArg = 1;
-            OnMenuButtonPressed(&m_btnEquip);
-        }
-        return;
-    }
-    if (nIndex > 2)
-        return;
-    if (g_pAppManager->m_pClientExoApp->GetSWParty()->m_nCharacterCount < 3)
-        nIndex = 1;
-    CSWCCreature* pChar = g_pAppManager->m_pClientExoApp->GetSWParty()->GetCharacter(nIndex);
-    if (pChar == 0)
-        return;
-    if (pChar->GetServerCreature() == 0)
-        return;
-#if KOTOR1  // K1: a downed companion is GetDeadTemp
-    if (pChar->GetServerCreature()->GetDeadTemp())
-        return;
-#else
-    CSWSCreature* pServer = pChar->GetServerCreature();
-    if (pServer->GetDeadTemp() != 0)
-        return;
-#endif
-    g_pAppManager->m_pClientExoApp->ChangeCharacter(nIndex, 1);
 }
 
 bool CSWGuiMainInterface::HasForceResistance(CSWSCreature* pCreature) {
@@ -2587,7 +2574,7 @@ void CSWGuiMainInterface::HandleButtonAction(CSWGuiControl* pControl) {
 #if !KOTOR1
     m_bClearSelectionOnClose = 1;
 #endif
-    HandleButtonAction(m_actionMenuIos.m_nActionIndex, static_cast<int>(pControl->m_tail.m_nUserData));
+    HandleButtonAction(m_actionMenuIos.m_nActionIndex, static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData)));
 }
 
 #ifdef K2_UI_PC
@@ -2612,18 +2599,18 @@ void CSWGuiMainInterface::OnTargetUpArrowPressed(CSWGuiControl* pControl) {
 #ifdef K2_UI_PC
     if (pControl->m_tail.nCurrentEventArg) {
         PcArrowHead(this);
-        m_targetActionMenu.SelectPrevAction(static_cast<int>(pControl->m_tail.m_nUserData) - K1_OR_K2_TARGET_BOX0);
+        m_targetActionMenu.SelectPrevAction(static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData)) - K1_OR_K2_TARGET_BOX0);
     }
 #elif defined(K2_UI_XBOX) && defined(K2_HOST_BUILD)
     // console: an arrow click or a wheel notch steps the box's entries, as the d-pad does.
     if (pControl->m_tail.nCurrentEventArg)
-        k2console_mouse_step(this, static_cast<int>(pControl->m_tail.m_nUserData), false);
+        k2console_mouse_step(this, static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData)), false);
 #else
     if (pControl->m_tail.nCurrentEventArg) {
 #if !KOTOR1  // K1 has no party item-use selection to cancel
         ResetPartyMemberItemUse();
 #endif
-        int nIndex = static_cast<int>(pControl->m_tail.m_nUserData);
+        int nIndex = static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
         if (nIndex >= 0)
             PopupActionMenu(nIndex);
     }
@@ -2634,18 +2621,18 @@ void CSWGuiMainInterface::OnTargetDownArrowPressed(CSWGuiControl* pControl) {
 #ifdef K2_UI_PC
     if (pControl->m_tail.nCurrentEventArg) {
         PcArrowHead(this);
-        m_targetActionMenu.SelectNextAction(static_cast<int>(pControl->m_tail.m_nUserData) - K1_OR_K2_TARGET_BOX0);
+        m_targetActionMenu.SelectNextAction(static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData)) - K1_OR_K2_TARGET_BOX0);
     }
 #elif defined(K2_UI_XBOX) && defined(K2_HOST_BUILD)
     // console: an arrow click or a wheel notch steps the box's entries, as the d-pad does.
     if (pControl->m_tail.nCurrentEventArg)
-        k2console_mouse_step(this, static_cast<int>(pControl->m_tail.m_nUserData), true);
+        k2console_mouse_step(this, static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData)), true);
 #else
     if (pControl->m_tail.nCurrentEventArg) {
 #if !KOTOR1  // K1 has no party item-use selection to cancel
         ResetPartyMemberItemUse();
 #endif
-        int nIndex = static_cast<int>(pControl->m_tail.m_nUserData);
+        int nIndex = static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
         if (nIndex >= 0)
             PopupActionMenu(nIndex);
     }
@@ -2659,19 +2646,19 @@ void CSWGuiMainInterface::OnActionUpArrowPressed(CSWGuiControl* pControl) {
 #if !KOTOR1  // K1 has no arrow-key latch
         m_bActionMenuLatch = 1;
 #endif
-        SelectPrevPersonalAction(static_cast<int>(pControl->m_tail.m_nUserData));
+        SelectPrevPersonalAction(static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData)));
     }
 #elif defined(K2_UI_XBOX) && defined(K2_HOST_BUILD)
     // console: an arrow click or a wheel notch steps the box's entries, as the d-pad does.
     if (pControl->m_tail.nCurrentEventArg)
-        k2console_mouse_step(this, static_cast<int>(pControl->m_tail.m_nUserData), false);
+        k2console_mouse_step(this, static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData)), false);
 #else
     if (pControl->m_tail.nCurrentEventArg) {
 #if !KOTOR1
         ResetPartyMemberItemUse();
         m_bActionMenuLatch = 1;
 #endif
-        int nIndex = static_cast<int>(pControl->m_tail.m_nUserData);
+        int nIndex = static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
         if (nIndex >= 0)
             PopupActionMenu(nIndex);
     }
@@ -3002,18 +2989,18 @@ void CSWGuiMainInterface::OnActionDownArrowPressed(CSWGuiControl* pControl) {
 #if !KOTOR1  // K1 has no arrow-key latch
         m_bActionMenuLatch = 1;
 #endif
-        SelectNextPersonalAction(static_cast<int>(pControl->m_tail.m_nUserData));
+        SelectNextPersonalAction(static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData)));
     }
 #elif defined(K2_UI_XBOX) && defined(K2_HOST_BUILD)
     // console: an arrow click or a wheel notch steps the box's entries, as the d-pad does.
     if (pControl->m_tail.nCurrentEventArg)
-        k2console_mouse_step(this, static_cast<int>(pControl->m_tail.m_nUserData), true);
+        k2console_mouse_step(this, static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData)), true);
 #else
     if (pControl->m_tail.nCurrentEventArg) {
 #if !KOTOR1  // K1 has no party item-use selection to cancel
         ResetPartyMemberItemUse();
 #endif
-        int nIndex = static_cast<int>(pControl->m_tail.m_nUserData);
+        int nIndex = static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
         if (nIndex >= 0)
             PopupActionMenu(nIndex);
     }
@@ -3065,7 +3052,7 @@ void CSWGuiMainInterface::OnStealthButtonPressed(CSWGuiControl* pControl) {
 
 void CSWGuiMainInterface::OnDefaultActionFocus(CSWGuiControl* pControl) {
     if (pControl->m_tail.nCurrentEventArg) {
-        int nAction = static_cast<int>(pControl->m_tail.m_nUserData);
+        int nAction = static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
 #if defined(K2_UI_XBOX) && defined(K2_HOST_BUILD)
         // console: pointing at an empty box leaves the caption on the selected one.
         if (CSWGuiMainInterfaceAction* pWidget = GetActionByIndex(nAction))
@@ -4391,7 +4378,6 @@ void CSWGuiMainInterface::CSWGamepadMenuIos::LayoutGamepadMenu(bool bInitImages)
     int nY66 = static_cast<int>(fSyHalf * 66.0f);
     int nX250 = static_cast<int>(fSxHalf * 250.0f);
     float fXOff = fSxHalf * 7.0f + nX250;
-    int nY40 = static_cast<int>(fSyHalf * 40.0f);
     int nY = nY87;
 
     for (i = 0; i < GPAD_ENTRY_COUNT; i++) {
@@ -4425,7 +4411,7 @@ void CSWGuiMainInterface::CSWGamepadMenuIos::LayoutGamepadMenu(bool bInitImages)
             extentRoot = m_frameButtons[0].m_extent;
         else
             extentRoot = m_menuButtons[i].m_extent;
-        extentRoot = CSWGuiExtent(static_cast<int>(extentRoot.x - fXOff), static_cast<int>(fSyHalf * ((3 - i) * 2.5f + 40.0f) + extentRoot.y), nX250, nY40);
+        extentRoot = CSWGuiExtent(static_cast<int>(extentRoot.x - fXOff), static_cast<int>(fSyHalf * ((3 - i) * 2.5f + 40.0f) + extentRoot.y), nX250, static_cast<int>(fSyHalf * 40.0f));
         m_labelButtons[i].SetExtent(extentRoot);
         nY += nY98;
     }
@@ -4457,12 +4443,9 @@ void CSWGuiMainInterface::CSWGamepadMenuIos::HandleInputEvent(int nType, int nVa
             LayoutGamepadMenu(false);
         }
         break;
-    case INPUTEVENT_GUI_DPAD_DOWN:
-    case INPUTEVENT_GUI_KEY_DOWN:
-        nDir = 1;
-        // fallthrough
     case INPUTEVENT_GUI_DPAD_UP:
-    case INPUTEVENT_GUI_KEY_UP: {
+    case INPUTEVENT_GUI_KEY_UP:
+    lMoveSelection: {
         int nPrev = m_nSelectedEntry;
         int nNext = nPrev + nDir;
         m_nSelectedEntry = nNext;
@@ -4473,6 +4456,10 @@ void CSWGuiMainInterface::CSWGamepadMenuIos::HandleInputEvent(int nType, int nVa
             LayoutGamepadMenu(false);
         break;
     }
+    case INPUTEVENT_GUI_DPAD_DOWN:
+    case INPUTEVENT_GUI_KEY_DOWN:
+        nDir = 1;
+        goto lMoveSelection;
     case INPUTEVENT_GUI_A:
         switch (m_nSelectedEntry) {
         case GPAD_ENTRY_STEALTH:
@@ -4559,15 +4546,16 @@ void CSWGuiMainInterface::UpdateAndDrawFogOfWar(const CSWGuiExtent& rExtent) {
             int nCellY = static_cast<int>(static_cast<float>(rExtent.y) / fSY) + nHalfCellRows;
             int nRow = -nHalfCellRows - static_cast<int>(static_cast<float>(rExtent.y) / fSY);
             int nYEnd = (static_cast<int>(static_cast<float>(m_mapViewExtent.h) / fSY) - nCellY) + nHalfCellRows * 2;
+            int nStride = nResX + 1;
             float fY = fSY * nRow + static_cast<float>(rExtent.y);
             if (nRow < 0) {
                 nRow = 0;
                 fY = fSY * nCellY + fY;
             }
+            int nRowBase = nRow * nStride;
             int nRowEnd = nYEnd > nResY ? nResY : nYEnd;
             nColStart = nColStart < 0 ? 0 : nColStart;
             int nColEnd = nXEnd > nResX ? nResX : nXEnd;
-            int nRowBase = nRow * (nResX + 1);
             for (; nRow <= nRowEnd; nRow++) {
                 float fXCell = fSX * nColStart + static_cast<float>(rExtent.x);
                 for (int nCol = nColStart; nCol <= nColEnd; nCol++) {
@@ -4764,7 +4752,7 @@ void CSWGuiMainInterface::OnPersonalActionExit(CSWGuiControl* pControl) {
         return;
     if (!m_bActionMenuLatch)
         return;
-    int nAction = static_cast<int>(pControl->m_tail.m_nUserData);
+    int nAction = static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
     if (g_pGuiMan->PanelExists(&m_actionMenuIos)) {
         if (m_nFocusedAction == nAction) {
             m_bClearSelectionOnClose = 1;
@@ -5049,7 +5037,7 @@ void CSWGuiMainInterfaceAction::Initialize(CSWGuiMainInterface* pInterface, int 
             ShiftActionControl(*apControl[k], 0);
             s_k1Boxes[nSlot].aBig[k] = apControl[k]->m_extent;
             apControl[k]->m_tail.bFocusOnHover = 0;
-            apControl[k]->m_tail.m_nUserData = nSlot;
+            apControl[k]->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nSlot));
         }
         m_btnUp.m_tail.bVisible = 0;
         K1ConsoleScroll& s = s_k1Scroll[nSlot];
@@ -5068,7 +5056,7 @@ void CSWGuiMainInterfaceAction::Initialize(CSWGuiMainInterface* pInterface, int 
         const K1ConsoleHandler apClick[4] = { pfnClick, pfnClick, pfnUp, pfnDown };
         for (k = 0; k < 4; k++) {
             apMouse[k]->m_tail.bFocusOnHover = 0;
-            apMouse[k]->m_tail.m_nUserData = nSlot;
+            apMouse[k]->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nSlot));
             apMouse[k]->AddEvent(INPUTEVENT_GUI_A, pInterface, apClick[k]);
             apMouse[k]->AddEvent(SWGUIEVENT_WHEEL_UP, pInterface, pfnUp);
             apMouse[k]->AddEvent(SWGUIEVENT_WHEEL_DOWN, pInterface, pfnDown);
@@ -5105,18 +5093,18 @@ void CSWGuiMainInterfaceAction::Initialize(CSWGuiMainInterface* pInterface, int 
     m_icon.AddEvent(SWGUIEVENT_FOCUS, pInterface, pfnFocus);
     m_icon.AddEvent(SWGUIEVENT_WHEEL_UP, pInterface, pfnUp);
     m_icon.AddEvent(SWGUIEVENT_WHEEL_DOWN, pInterface, pfnDown);
-    m_icon.m_tail.m_nUserData = nSlot;
+    m_icon.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nSlot));
     m_button.m_tail.bFocusOnHover = 0;
     m_button.AddEvent(SWGUIEVENT_FOCUS, pInterface, pfnFocus);
     m_button.AddEvent(SWGUIEVENT_WHEEL_UP, pInterface, pfnUp);
     m_button.AddEvent(SWGUIEVENT_WHEEL_DOWN, pInterface, pfnDown);
-    m_button.m_tail.m_nUserData = nSlot;
+    m_button.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nSlot));
     m_btnUp.m_tail.bFocusOnHover = 0;
     m_btnUp.AddEvent(INPUTEVENT_GUI_A, pInterface, pfnUp);
     m_btnUp.AddEvent(SWGUIEVENT_FOCUS, pInterface, pfnFocus);
     m_btnUp.AddEvent(SWGUIEVENT_WHEEL_UP, pInterface, pfnUp);
     m_btnUp.AddEvent(SWGUIEVENT_WHEEL_DOWN, pInterface, pfnDown);
-    m_btnUp.m_tail.m_nUserData = nSlot;
+    m_btnUp.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nSlot));
     m_btnDown.m_tail.bFocusOnHover = 0;
     m_btnDown.AddEvent(INPUTEVENT_GUI_A, pInterface, pfnDown);
     m_btnDown.AddEvent(SWGUIEVENT_FOCUS, pInterface, pfnFocus);
@@ -5124,7 +5112,7 @@ void CSWGuiMainInterfaceAction::Initialize(CSWGuiMainInterface* pInterface, int 
     m_btnDown.AddEvent(SWGUIEVENT_WHEEL_DOWN, pInterface, pfnDown);
     m_btnDown.m_border.m_params.m_fRotate = 180.0f;
     m_btnDown.m_borderHilight.m_params.m_fRotate = 180.0f;
-    m_btnDown.m_tail.m_nUserData = nSlot;
+    m_btnDown.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nSlot));
 #ifndef K2_UI_TOUCH
     // pc / xbox: the layout's own arrows (both, on every box), moved with their box, the down one
     // turned over; no touch-sized expand arrow and no "ios_self" skins.
@@ -5272,7 +5260,7 @@ void CSWGuiMainInterfaceAction::Initialize(CSWGuiMainInterface* pInterface, int 
     m_icon.AddEvent(SWGUIEVENT_FOCUS, pInterface, pfnFocus);
     m_icon.AddEvent(SWGUIEVENT_WHEEL_UP, pInterface, pfnUp);
     m_icon.AddEvent(SWGUIEVENT_WHEEL_DOWN, pInterface, pfnDown);
-    m_icon.m_tail.m_nUserData = nSlot;
+    m_icon.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nSlot));
     m_button.m_tail.bFocusOnHover = 0;
     m_button.AddEvent(SWGUIEVENT_FOCUS, pInterface, pfnFocus);
     m_button.AddEvent(SWGUIEVENT_WHEEL_UP, pInterface, pfnUp);
@@ -5280,19 +5268,19 @@ void CSWGuiMainInterfaceAction::Initialize(CSWGuiMainInterface* pInterface, int 
 #if !KOTOR1  // K1 has no personal-action exit handler
     m_button.AddEvent(SWGUIEVENT_UNFOCUS, pInterface, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiMainInterface::OnPersonalActionExit));
 #endif
-    m_button.m_tail.m_nUserData = nSlot;
+    m_button.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nSlot));
     m_btnUp.m_tail.bFocusOnHover = 0;
     m_btnUp.AddEvent(INPUTEVENT_GUI_A, pInterface, pfnUp);
     m_btnUp.AddEvent(SWGUIEVENT_FOCUS, pInterface, pfnFocus);
     m_btnUp.AddEvent(SWGUIEVENT_WHEEL_UP, pInterface, pfnUp);
     m_btnUp.AddEvent(SWGUIEVENT_WHEEL_DOWN, pInterface, pfnDown);
-    m_btnUp.m_tail.m_nUserData = nSlot;
+    m_btnUp.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nSlot));
     m_btnDown.m_tail.bFocusOnHover = 0;
     m_btnDown.AddEvent(INPUTEVENT_GUI_A, pInterface, pfnDown);
     m_btnDown.AddEvent(SWGUIEVENT_FOCUS, pInterface, pfnFocus);
     m_btnDown.AddEvent(SWGUIEVENT_WHEEL_UP, pInterface, pfnUp);
     m_btnDown.AddEvent(SWGUIEVENT_WHEEL_DOWN, pInterface, pfnDown);
-    m_btnDown.m_tail.m_nUserData = nSlot;
+    m_btnDown.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nSlot));
     m_btnUp.m_nToolTipStrRef = STRREF_TIP_ACTION_MENU_UP;
     m_btnUp.m_nBoundInputEventId = INPUTEVENT_ACTION_MENU_UP;
     m_btnDown.m_nToolTipStrRef = STRREF_TIP_ACTION_MENU_DOWN;
@@ -5461,17 +5449,17 @@ void CSWGuiMainInterface::K1ConsoleMouseHover() {
 }
 
 void CSWGuiMainInterface::OnK1ConsoleBoxClicked(CSWGuiControl* pControl) {
-    if (K1ConsoleSelectBox(pControl->m_tail.m_nUserData))
+    if (K1ConsoleSelectBox(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData)))
         HandleInputEvent(INPUTEVENT_GUI_A, 1);
 }
 
 void CSWGuiMainInterface::OnK1ConsoleBoxWheelUp(CSWGuiControl* pControl) {
-    if (K1ConsoleSelectBox(pControl->m_tail.m_nUserData))
+    if (K1ConsoleSelectBox(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData)))
         HandleInputEvent(INPUTEVENT_GUI_DPAD_UP, 1);
 }
 
 void CSWGuiMainInterface::OnK1ConsoleBoxWheelDown(CSWGuiControl* pControl) {
-    if (K1ConsoleSelectBox(pControl->m_tail.m_nUserData))
+    if (K1ConsoleSelectBox(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData)))
         HandleInputEvent(INPUTEVENT_GUI_DPAD_DOWN, 1);
 }
 #endif
@@ -5569,46 +5557,64 @@ void CSWGuiMainInterface::HandleInputEvent(int nType, int nValue) {
 #else
     int nTarget;
 #endif
-    int nJump = 0;
-    int nDir = 1;
     bool bClear = false;
+    int nDir = 1;
+    int nJump = 0;
     CSWGuiMainInterfaceAction* pAction;
     switch (nType) {
     default:
         return;
-    case INPUTEVENT_GUI_DPAD_DOWN:
-        if (ASLPlat_GetControllerPlugged() != 2 || g_nSelectedAction <= 3)
-            return;
-        nJump = -g_nSelectedAction;
-        goto lDeselect;
-    case INPUTEVENT_GUI_DPAD_UP:
-        if (ASLPlat_GetControllerPlugged() != 2 || g_nSelectedAction >= 4)
-            return;
-        nJump = 4 - g_nSelectedAction;
-        goto lDeselect;
-    case INPUTEVENT_GUI_DPAD_RIGHT:
-        if (ASLPlat_GetControllerPlugged() != 2)
-            return;
-        goto lDeselect;
     case INPUTEVENT_GUI_DPAD_LEFT:
-        if (ASLPlat_GetControllerPlugged() != 2)
-            return;
-        nDir = -1;
-        goto lDeselect;
-    case INPUTEVENT_GUI_Y:
-        PopupGamepadMenu();
-        return;
-    case INPUTEVENT_GUI_X:
-        if (ASLPlat_GetControllerPlugged() != 2) {
-            if (g_nSelectedAction != -1 || !bInCombatRound)
-                return;
-            nJump = 5;
-            goto lDeselect;
+        if (ASLPlat_GetControllerPlugged() == 2) {
+            nDir = -1;
+            break;
         }
-        if (g_nSelectedAction != -1)
-            goto lPopup;
-        nJump = 5;
-        goto lDeselect;
+        return;
+    case INPUTEVENT_GUI_DPAD_RIGHT:
+        if (ASLPlat_GetControllerPlugged() == 2) {
+            break;
+        }
+        return;
+    case INPUTEVENT_GUI_DPAD_UP:
+        if (ASLPlat_GetControllerPlugged() == 2) {
+            nJump = 4 - g_nSelectedAction;
+            if (g_nSelectedAction < 4)
+                break;
+        }
+        return;
+    case INPUTEVENT_GUI_DPAD_DOWN:
+        if (ASLPlat_GetControllerPlugged() == 2) {
+            nJump = -g_nSelectedAction;
+            if (g_nSelectedAction > 3)
+                break;
+        }
+        return;
+    case INPUTEVENT_GUI_A:
+        if (ASLPlat_GetControllerPlugged() == 2) {
+            if (g_nSelectedAction < 0)
+                goto lDefault;
+            CSWGuiMainInterfaceAction* pSel = GetActionByIndex(g_nSelectedAction);
+            if (!pSel->m_bSelected || pSel->m_bEmpty)
+                return;
+            if (g_nSelectedAction >= 0 && g_nSelectedAction <= 3)
+                DoPersonalAction(g_nSelectedAction, nTarget);
+            else
+                DoTargetAction(g_nSelectedAction - 4, nTarget);
+            return;
+        }
+    lPopup:
+        if (g_nSelectedAction < 0)
+            goto lDefault;
+        {
+            CSWGuiMainInterfaceAction* pSel = GetActionByIndex(g_nSelectedAction);
+            if (pSel->m_bSelected && !pSel->m_bEmpty) {
+                PopupActionMenu(g_nSelectedAction);
+                return;
+            }
+        }
+    lDefault:
+        g_pAppManager->m_pClientExoApp->HandleInputEvent(INPUTEVENT_DEFAULT_ACTION, 1);
+        return;
     case INPUTEVENT_GUI_B:
         if (g_nSelectedAction == -1) {
             if (!pServer)
@@ -5630,58 +5636,50 @@ void CSWGuiMainInterface::HandleInputEvent(int nType, int nValue) {
             return;
         }
         bClear = true;
-        goto lDeselect;
-    case INPUTEVENT_GUI_A:
-        if (ASLPlat_GetControllerPlugged() == 2) {
-            if (g_nSelectedAction < 0)
+        break;
+    case INPUTEVENT_GUI_X:
+        if (ASLPlat_GetControllerPlugged() != 2) {
+            nJump = 4 - g_nSelectedAction;
+            if (bInCombatRound && g_nSelectedAction == -1)
                 break;
-            CSWGuiMainInterfaceAction* pSel = GetActionByIndex(g_nSelectedAction);
-            if (!pSel->m_bSelected || pSel->m_bEmpty)
-                return;
-            if (g_nSelectedAction <= 3)
-                DoPersonalAction(g_nSelectedAction, nTarget);
-            else
-                DoTargetAction(g_nSelectedAction - 4, nTarget);
             return;
         }
-    lPopup:
-        if (g_nSelectedAction < 0)
+        if (g_nSelectedAction == -1)
+            nJump = 5;
+        if (bInCombatRound && g_nSelectedAction == -1)
+            nJump = 4 - g_nSelectedAction;
+        if (g_nSelectedAction == -1) {
             break;
-        {
-            CSWGuiMainInterfaceAction* pSel = GetActionByIndex(g_nSelectedAction);
-            if (pSel->m_bSelected && !pSel->m_bEmpty) {
-                PopupActionMenu(g_nSelectedAction);
-                return;
-            }
         }
-        break;
+        goto lPopup;
+    case INPUTEVENT_GUI_Y:
+        PopupGamepadMenu();
+        return;
     }
-    g_pAppManager->m_pClientExoApp->HandleInputEvent(INPUTEVENT_DEFAULT_ACTION, 1);
-    return;
-
-lDeselect:
     if (g_nSelectedAction >= 0) {
-        if (CSWGuiMainInterfaceAction* pOld = GetActionByIndex(g_nSelectedAction))
-            pOld->SetSelected(false);
+        pAction = GetActionByIndex(g_nSelectedAction);
+        if (pAction)
+            pAction->SetSelected(false);
     }
     if (bClear) {
         g_nSelectedAction = -1;
         return;
     }
     {
-        int nIndex = (g_nSelectedAction + (nJump ? nJump : nDir) + 7) % 7;
+        int nIndex = ((nJump ? nJump : nDir) + g_nSelectedAction + 7) % 7;
         pAction = GetActionByIndex(nIndex);
         for (i = 1; i < 7 && (!pAction || pAction->m_bEmpty); i++) {
-            nIndex = (nIndex + nDir + 7) % 7;
-            if (nIndex == 0) {
+            int nNext = (nIndex + nDir + 7) % 7;
+            if (nNext == 0) {
                 g_nSelectedAction = -1;
                 return;
             }
+            nIndex = nNext;
             pAction = GetActionByIndex(nIndex);
         }
         g_nSelectedAction = nIndex;
     }
-    if (!pAction->m_bEmpty)
+    if (pAction && !pAction->m_bEmpty)
         pAction->SetSelected(true);
 }
 #else
@@ -7099,7 +7097,7 @@ void CSWGuiMainInterface::PopupActionMenu(int nIndex) {
             if (pAction->m_nCount >= 2)
                 strText.Format(const_cast<char*>("%s (%d)"), strText.CStr(), pAction->m_nCount);
             slot.m_text.m_params.SetText(strText);
-            slot.m_tail.m_nUserData = i;
+            slot.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
             slot.m_tail.bVisible = true;
         } else {
             m_actionSlots[i].m_tail.bVisible = false;
@@ -7154,7 +7152,7 @@ void CSWGuiMainInterface::PopupActionMenu(int nIndex) {
             if (pAction->m_nCount >= 2)
                 strText.Format(const_cast<char*>("%s (%d)"), strText.CStr(), pAction->m_nCount);
             slot.m_text.m_params.SetText(strText);
-            slot.m_tail.m_nUserData = i;
+            slot.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
             slot.m_tail.bVisible = true;
         } else {
             m_actionSlots[i].m_tail.bVisible = false;
@@ -7180,16 +7178,16 @@ void CSWGuiMainInterface::RelayoutActionMenu(int nCount) {
     CSWGuiExtent sExtent;
     for (i = 0; i < 32; i++) {
         CSWGuiButton& slot = m_actionSlots[i];
-        sExtent = { static_cast<int>(IOS_ACTION_MENU_SHIFT_X + 650.0f), static_cast<int>((s_fIosActionMenuPitch - fShrink) * static_cast<float>(i) + s_fIosActionMenuTop), 360, 56 };
+        sExtent = { static_cast<int>(IOS_ACTION_MENU_SHIFT_X + 650.0f), static_cast<int>((s_aIosActionMenuRows[1] - fShrink) * static_cast<float>(i) + s_aIosActionMenuRows[0]), 360, 56 };
         AndroidExtentShift(sExtent, -1, -1);
         slot.SetExtent(sExtent);
-        sExtent = { static_cast<int>(IOS_ACTION_MENU_SHIFT_X + 950.0f), static_cast<int>((s_fIosActionMenuPitch - fShrink) * static_cast<float>(i) + s_fIosActionMenuTop), 56, 56 };
+        sExtent = { static_cast<int>(IOS_ACTION_MENU_SHIFT_X + 950.0f), static_cast<int>((s_aIosActionMenuRows[1] - fShrink) * static_cast<float>(i) + s_aIosActionMenuRows[0]), 56, 56 };
         AndroidExtentShift(sExtent, -1, -1);
         CSWGuiBorder* pBorder = &slot.m_border;
         pBorder->SetExtent(sExtent);
         CSWGuiBorder* pHilight = &slot.m_borderHilight;
         pHilight->SetExtent(sExtent);
-        sExtent = { static_cast<int>(IOS_ACTION_MENU_SHIFT_X + 640.0f), static_cast<int>((s_fIosActionMenuPitch - fShrink) * static_cast<float>(i) + s_fIosActionMenuTop), 300, 56 };
+        sExtent = { static_cast<int>(IOS_ACTION_MENU_SHIFT_X + 640.0f), static_cast<int>((s_aIosActionMenuRows[1] - fShrink) * static_cast<float>(i) + s_aIosActionMenuRows[0]), 300, 56 };
         AndroidExtentShift(sExtent, -1, -1);
         CSWGuiText* pText = &slot.m_text;
         pText->SetExtent(sExtent);
@@ -7414,6 +7412,9 @@ void CSWGuiMainInterface::CSWGamepadMenuIos::HandleInputEvent(int nType, int nVa
             LayoutGamepadMenu(false);
         break;
     }
+    case INPUTEVENT_GUI_Y:
+        g_nOpenMapCountdown = 2;
+        goto lCloseGamepadMenu;
     case INPUTEVENT_GUI_A:
         switch (m_nSelectedEntry) {
         case GPAD_ENTRY_STEALTH:
@@ -7446,9 +7447,6 @@ void CSWGuiMainInterface::CSWGamepadMenuIos::HandleInputEvent(int nType, int nVa
             return;
         }
         goto lCloseGamepadMenu;
-    case INPUTEVENT_GUI_Y:
-        g_nOpenMapCountdown = 2;
-        // fallthrough
     case INPUTEVENT_GUI_B:
     lCloseGamepadMenu:
         if (!m_bWasPausedByCombat)
@@ -7512,8 +7510,11 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
     g_nGUIWidth = 640;
     g_nGUIHeight = 480;
 #endif
-    m_scaleX = static_cast<float>(pGuiManager->m_nScreenWidth) / static_cast<float>(static_cast<unsigned int>(g_nGUIWidth));
-    m_scaleY = static_cast<float>(pGuiManager->m_nScreenHeight) / static_cast<float>(static_cast<unsigned int>(g_nGUIHeight));
+    float fScaleX = static_cast<float>(pGuiManager->m_nScreenWidth);
+    fScaleX /= static_cast<float>(static_cast<unsigned int>(g_nGUIWidth));
+    float fScaleY = static_cast<float>(pGuiManager->m_nScreenHeight) / static_cast<float>(static_cast<unsigned int>(g_nGUIHeight));
+    m_scaleX = fScaleX;
+    m_scaleY = fScaleY;
 #ifdef K2_UI_XBOX
     g_scaleMipc = 3;
 #else
@@ -7551,9 +7552,8 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
 #else
     g_scaleMipc = 1;
 #endif
-#pragma clang loop unroll(disable)
-    for (int i = -3; i != 0; i++)
-        m_aCharacters[i + 3].Initialize(this, i + 4, 1);
+    for (i = 0; i < 3; i++)
+        m_aCharacters[i].Initialize(this, i + 1, 1);
     g_scaleMipc = 4;
     m_charOffscreen.Initialize(this, 4, 1);
 
@@ -7644,16 +7644,14 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
     InitControl(m_miniMapImage, CExoString("LBL_MAP"), 0, 1, 1, 0, 0);
     InitControl(sScratch, CExoString("LBL_MAPVIEW"), 0, 1, 1, 0, 0);
     InitControl(m_altMenuButton, CExoString("BTN_MINIMAP"), 1, 1, 1, 0, 0);
+#ifndef K2_UI_PC
+    CSWGuiExtent sMapBorder = m_miniMap.m_extent;
+    sMapBorder.w = sScratch.m_extent.w;
+    sMapBorder.x = m_altMenuButton.m_extent.x;
 #ifdef K2_UI_XBOX
     if (m_altMenuButton.m_extent.w > 0 && sScratch.m_extent.w > 0)
 #endif
-#ifndef K2_UI_PC
-    {
-        CSWGuiExtent sExtent = m_miniMap.m_extent;
-        sExtent.w = sScratch.m_extent.w;
-        sExtent.x = m_altMenuButton.m_extent.x;
-        m_miniMap.SetExtent(sExtent);
-    }
+    m_miniMap.SetExtent(sMapBorder);
 #endif
 #ifdef K2_UI_XBOX
     if (m_altMenuButton.m_extent.w <= 0 || m_altMenuButton.m_extent.h <= 0) {
@@ -7729,8 +7727,8 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
 #ifndef K2_UI_PC
     {
         CSWGuiExtent sExtent;
-        sExtent.x = m_miniMap.m_extent.x + m_miniMap.m_extent.w + 2;
         sExtent.y = 2;
+        sExtent.x = m_miniMap.m_extent.GetRight() + 2;
         sExtent.w = (m_lblMenuKeyBg.m_extent.x - sExtent.x - 2) / 2 - 4;
         sExtent.h = static_cast<int>(fTextScale * 70.0f);
         m_lblCombatModeMsg.CSWGuiLabel::SetExtent(sExtent);
@@ -7749,10 +7747,12 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
         m_lblArrowMargin.SetExtent(sMargin);
     }
 #endif
-    m_targetActionMenu.m_bounds.x = m_lblArrowMargin.m_extent.x;
-    m_targetActionMenu.m_bounds.y = m_lblMenuBg.m_extent.y + m_lblMenuBg.m_extent.h;
-    m_targetActionMenu.m_bounds.w = m_pGuiManager->m_nScreenWidth - m_targetActionMenu.m_bounds.x * 2;
-    m_targetActionMenu.m_bounds.h = m_tbPause.m_extent.y - m_targetActionMenu.m_bounds.y;
+    CSWGuiExtent sBounds;
+    sBounds.x = m_lblArrowMargin.m_extent.x;
+    sBounds.y = m_lblMenuBg.m_extent.GetBottom();
+    sBounds.h = m_tbPause.m_extent.y - sBounds.y;
+    sBounds.w = m_pGuiManager->m_nScreenWidth - 2 * sBounds.x;
+    m_targetActionMenu.m_bounds = sBounds;
 #ifdef K2_UI_XBOX
     // console HUD (K2_UI_XBOX): the top and bottom of that clamp box come from LBL_MENUBG and TB_PAUSE,
     // two more tags no `_x` layout has, so the console HUD would leave it zero-height. Same
@@ -7764,11 +7764,9 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
 #endif
     AddControl(&m_lblCombatModeMsg2);
     if (pGuiManager->m_nScreenWidth >= 1024) {
-        CSWGuiExtent sExtent;
-        sExtent.x = m_extent.x;
-        sExtent.y = m_extent.y;
-        sExtent.w = g_nScreenWidth;
+        CSWGuiExtent sExtent = m_extent;
         sExtent.h = g_nScreenHeight;
+        sExtent.w = g_nScreenWidth;
         SetExtent(sExtent);
     }
     int nSafeMarginA;
@@ -7779,18 +7777,17 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
     m_nMapWidth = m_miniMapImage.m_extent.w;
     m_nMapHeight = m_miniMapImage.m_extent.h;
     m_mapViewExtent = sScratch.m_extent;
-    {
-        CSWGuiExtent sArrow = m_lblArrow.m_extent;
-        sArrow.x = (m_mapViewExtent.w - sArrow.w) / 2;
-        sArrow.y = (m_mapViewExtent.h - sArrow.h) / 2;
-        m_lblArrow.SetExtent(sArrow);
-    }
-    m_lblTargetIndicator.m_tail.bIgnoreMouse = 1;
+    CSWGuiExtent sExtent = m_lblArrow.m_extent;
+    sExtent.x = (m_mapViewExtent.w - sExtent.w) / 2;
+    sExtent.y = (m_mapViewExtent.h - sExtent.h) / 2;
+    m_lblArrow.SetExtent(sExtent);
     m_lblTargetIndicator.m_border.m_params.m_flags.nFillStyle = 2;
+    m_lblTargetIndicator.m_tail.bIgnoreMouse = 1;
     AddControl(&m_lblTargetIndicator);
     m_reticleLabel.SetExtent(CSWGuiExtent(0, 0, 16, 16));
-    m_reticleLabel.m_tail.bIgnoreMouse = 1;
     m_reticleLabel.m_border.m_params.m_flags.nFillStyle = 2;
+    m_reticleLabel.m_tail.bIgnoreMouse = 1;
+    m_reticleLabel.m_tail.bVisible = 0;
     AddControl(&m_reticleLabel);
     m_mouseOverTargetId = OBJECT_INVALID;
     m_targetId = OBJECT_INVALID;
@@ -7826,8 +7823,8 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
     m_btnClearOne.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiMainInterface::OnClearOneButtonPressed));
     m_btnClearOne2.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiMainInterface::OnClearOneButtonPressed));
     m_btnClearAll.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiMainInterface::OnClearAllButtonPressed));
-    m_btnClearOne2.m_tail.bFocusOnHover = 0;
     m_btnClearOne.m_tail.bFocusOnHover = 0;
+    m_btnClearOne2.m_tail.bFocusOnHover = 0;
     m_btnClearAll.m_tail.bFocusOnHover = 0;
     m_lblArrowMargin.m_tail.bVisible = 0;
     m_lblArrowMargin.m_tail.bFocusOnHover = 0;
@@ -7861,45 +7858,29 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
     m_btnJournal.m_nToolTipStrRef = STRREF_TIP_JOURNAL;   m_btnJournal.m_nBoundInputEventId = INPUTEVENT_PANEL_JOURNAL;
     m_btnOptions.m_nToolTipStrRef = STRREF_TIP_OPTIONS;    m_btnOptions.m_nBoundInputEventId = INPUTEVENT_PANEL_OPTIONS;
     m_btnMessages.m_nToolTipStrRef = STRREF_TIP_PARTY_SELECTION;  m_btnMessages.m_nBoundInputEventId = INPUTEVENT_PANEL_MESSAGES;
-    m_lblArrowMargin.m_nToolTipStrRef = STRREF_TIP_PAUSE;  m_lblArrowMargin.m_nBoundInputEventId = INPUTEVENT_PAUSE_ALT;
+    m_tbPause.m_nToolTipStrRef = STRREF_TIP_PAUSE; m_tbPause.m_nBoundInputEventId = INPUTEVENT_PAUSE_ALT;
     m_tbSolo.m_nToolTipStrRef = STRREF_TIP_SOLO_MODE; m_tbSolo.m_nBoundInputEventId = INPUTEVENT_PARTY_ACTIVE;
     m_tbStealth.m_nToolTipStrRef = STRREF_SKILL_STEALTH;   m_tbStealth.m_nBoundInputEventId = INPUTEVENT_STEALTH;
-    m_btnClearAll.m_nBoundInputEventId = INPUTEVENT_CANCEL_COMBAT;
-    m_btnClearOne.m_nToolTipStrRef = STRREF_TIP_CLEAR_COMBAT_ACTION;     m_btnClearOne2.m_nToolTipStrRef = STRREF_TIP_CLEAR_COMBAT_ACTION;
-    m_btnClearOne.m_nBoundInputEventId = INPUTEVENT_CLEAR_ONE_ACTION;   m_btnClearOne2.m_nBoundInputEventId = INPUTEVENT_CLEAR_ONE_ACTION;
-    m_btnClearAll.m_nToolTipStrRef = STRREF_TIP_CANCEL_COMBAT;
+    m_btnClearOne.m_nToolTipStrRef = STRREF_TIP_CLEAR_COMBAT_ACTION;     m_btnClearOne.m_nBoundInputEventId = INPUTEVENT_CLEAR_ONE_ACTION;
+    m_btnClearOne2.m_nToolTipStrRef = STRREF_TIP_CLEAR_COMBAT_ACTION;     m_btnClearOne2.m_nBoundInputEventId = INPUTEVENT_CLEAR_ONE_ACTION;
+    m_btnClearAll.m_nToolTipStrRef = STRREF_TIP_CANCEL_COMBAT;     m_btnClearAll.m_nBoundInputEventId = INPUTEVENT_CANCEL_COMBAT;
     m_btnSwapWeapons.m_nToolTipStrRef = STRREF_TIP_SWITCH_WEAPONS;    m_btnSwapWeapons.m_nBoundInputEventId = INPUTEVENT_SWITCH_WEAPONS;
 
-    CSWGuiManager* pMgr = g_pAppManager->m_pClientExoApp->GetSWGuiManager();
-    {
-        int nW = pMgr->m_nScreenWidth;
-        CSWGuiManager* pMgrB = g_pAppManager->m_pClientExoApp->GetSWGuiManager();
-        int nH = pMgrB->m_nScreenHeight;
-        CSWGuiExtent sExtent;
-        sExtent.x = 0;
-        sExtent.w = nW;
-        sExtent.h = nH;
-        m_actionMenuIos.SetExtent(sExtent);
-    }
+    sExtent = CSWGuiExtent(0, 0, g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nScreenWidth,
+                           g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nScreenHeight);
+    m_actionMenuIos.SetExtent(sExtent);
     m_actionMenuIos.m_vColor.x = -1.0f;
     m_actionMenuIos.m_vColor.y = -1.0f;
     m_actionMenuIos.m_vColor.z = -1.0f;
     m_actionMenuIos.m_stateFlags |= 1;
 
-    pMgr = g_pAppManager->m_pClientExoApp->GetSWGuiManager();
-    int nScreenW = pMgr->m_nScreenWidth;
-    pMgr = g_pAppManager->m_pClientExoApp->GetSWGuiManager();
-    int nScreenH = pMgr->m_nScreenHeight;
-    int nEdgeL = 0;
+    int nScreenW = g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nScreenWidth;
+    int nScreenH = g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nScreenHeight;
     int nEdgeR = 0;
-    if (g_bAddEdgeOffset) {
-        pMgr = g_pAppManager->m_pClientExoApp->GetSWGuiManager();
-        if (pMgr) {
-            pMgr = g_pAppManager->m_pClientExoApp->GetSWGuiManager();
-            nEdgeR = pMgr->m_nUIEdgeInset;
-            pMgr = g_pAppManager->m_pClientExoApp->GetSWGuiManager();
-            nEdgeL = -pMgr->m_nUIEdgeInset;
-        }
+    int nEdgeL = 0;
+    if (g_bAddEdgeOffset && g_pAppManager->m_pClientExoApp->GetSWGuiManager()) {
+        nEdgeR = g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nUIEdgeInset;
+        nEdgeL = -g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nUIEdgeInset;
     }
     int nThirdW = nScreenW / 3;
     CSWGuiExtent aExtents[2] = {
@@ -7912,8 +7893,7 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
         m_actionMenuHalves[i].m_borderHilight.m_params.SetFillImage(sBg);
         m_actionMenuHalves[i].m_borderHilight.m_params.m_flags.nFillStyle = 2;
         m_actionMenuHalves[i].m_border.m_params.m_flags.nFillStyle = 2;
-        CSWGuiControl* pControl = &m_actionMenuHalves[i];
-        pControl->SetExtent(aExtents[i]);
+        m_actionMenuHalves[i].SetExtent(aExtents[i]);
         m_actionMenuHalves[i].m_text.m_params.SetText(CExoString(""));
         m_actionMenuHalves[i].m_tail.bFocusOnHover = 0;
         m_actionMenuIos.AddControl(&m_actionMenuHalves[i]);
@@ -7921,46 +7901,39 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
     }
     for (int i = 0; i < 32; i++) {
         m_actionSlots[i].m_text.m_params.SetText(CExoString(""));
-        m_actionSlots[i].m_tail.m_nUserData = i;
+        m_actionSlots[i].m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
         m_actionMenuIos.AddControl(&m_actionSlots[i]);
         m_actionSlots[i].AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(
             static_cast<void (CSWGuiMainInterface::*)(CSWGuiControl*)>(&CSWGuiMainInterface::HandleButtonAction)));
     }
-    {
-        CSWGuiExtent sExtent;
-        sExtent.x = 0;
-        sExtent.w = g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nScreenWidth;
-        sExtent.h = g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nScreenHeight;
-        m_gamepadMenu.SetExtent(sExtent);
-    }
+    sExtent = CSWGuiExtent(0, 0, g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nScreenWidth,
+                           g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nScreenHeight);
+    m_gamepadMenu.SetExtent(sExtent);
     m_gamepadMenu.m_stateFlags |= 1;
     m_gamepadMenu.m_vColor.x = -2.0f;
     m_gamepadMenu.m_vColor.y = -2.0f;
     m_gamepadMenu.m_vColor.z = -2.0f;
     m_gamepadMenu.LayoutGamepadMenu(true);
-    {
-        CSWGuiExtent sFullScreen;
-        sFullScreen.x = 0;
-        sFullScreen.w = g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nScreenWidth;
-        sFullScreen.h = g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nScreenHeight;
-        m_btnHelpClose.SetExtent(sFullScreen);
-        m_btnHelpClose.m_text.m_params.SetText(CExoString(""));
-        m_btnHelpClose.m_border.m_params.SetFillImage(CResRef(""));
-        m_btnHelpClose.m_borderHilight.m_params.SetFillImage(CResRef(""));
-        m_btnHelpClose.m_tail.bFocusOnHover = 0;
-        m_btnHelpClose.AddEvent(INPUTEVENT_GUI_BACK, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiMainInterface::HideHelp));
-        m_btnHelpClose.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiMainInterface::HideHelp));
-        m_btnHelpClose.AddEvent(INPUTEVENT_GUI_B, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiMainInterface::HideHelp));
-        m_btnHelpPage.SetExtent(sFullScreen);
-        m_btnHelpPage.m_text.m_params.SetText(CExoString(""));
-        m_btnHelpPage.m_border.m_params.SetFillImage(CResRef(""));
-        m_btnHelpPage.m_borderHilight.m_params.SetFillImage(CResRef(""));
-        m_btnHelpPage.m_tail.bFocusOnHover = 0;
-        m_btnHelpPage.AddEvent(INPUTEVENT_GUI_BACK, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiMainInterface::HideHelp));
-        m_btnHelpPage.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiMainInterface::HideHelp));
-        m_btnHelpPage.AddEvent(INPUTEVENT_GUI_B, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiMainInterface::HideHelp));
-        m_helpPanel.SetExtent(sFullScreen);
-    }
+    void (CSWGuiObject::*pfnHideHelp)(CSWGuiControl*) = static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiMainInterface::HideHelp);
+    sExtent = CSWGuiExtent(0, 0, g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nScreenWidth,
+                           g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nScreenHeight);
+    m_btnHelpClose.SetExtent(sExtent);
+    m_btnHelpClose.m_text.m_params.SetText(CExoString(""));
+    m_btnHelpClose.m_border.m_params.SetFillImage(CResRef(""));
+    m_btnHelpClose.m_borderHilight.m_params.SetFillImage(CResRef(""));
+    m_btnHelpClose.m_tail.bFocusOnHover = 0;
+    m_btnHelpClose.AddEvent(INPUTEVENT_GUI_BACK, this, pfnHideHelp);
+    m_btnHelpClose.AddEvent(INPUTEVENT_GUI_A, this, pfnHideHelp);
+    m_btnHelpClose.AddEvent(INPUTEVENT_GUI_B, this, pfnHideHelp);
+    m_btnHelpPage.SetExtent(sExtent);
+    m_btnHelpPage.m_text.m_params.SetText(CExoString(""));
+    m_btnHelpPage.m_border.m_params.SetFillImage(CResRef(""));
+    m_btnHelpPage.m_borderHilight.m_params.SetFillImage(CResRef(""));
+    m_btnHelpPage.m_tail.bFocusOnHover = 0;
+    m_btnHelpPage.AddEvent(INPUTEVENT_GUI_BACK, this, pfnHideHelp);
+    m_btnHelpPage.AddEvent(INPUTEVENT_GUI_A, this, pfnHideHelp);
+    m_btnHelpPage.AddEvent(INPUTEVENT_GUI_B, this, pfnHideHelp);
+    m_helpPanel.SetExtent(sExtent);
     m_helpPanel.AddControl(&m_btnHelpPage);
     m_btnHelpHint.m_tail.bFocusOnHover = 0;
     m_btnHelpHint.m_text.m_params.SetText(CExoString(""));
@@ -7968,16 +7941,16 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
     m_btnHelpHint.m_borderHilight.m_params.SetFillImage(CResRef(""));
     m_btnHelpHint.m_tail.bFocusOnHover = 0;
     m_helpPanel.AddControl(&m_btnHelpHint);
-    m_btnHelpPage.AddEvent(INPUTEVENT_GUI_BACK, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiMainInterface::HideHelp));
-    m_btnHelpPage.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiMainInterface::HideHelp));
-    m_btnHelpPage.AddEvent(INPUTEVENT_GUI_B, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiMainInterface::HideHelp));
+    m_btnHelpPage.AddEvent(INPUTEVENT_GUI_BACK, this, pfnHideHelp);
+    m_btnHelpPage.AddEvent(INPUTEVENT_GUI_A, this, pfnHideHelp);
+    m_btnHelpPage.AddEvent(INPUTEVENT_GUI_B, this, pfnHideHelp);
     m_helpPanel.AddControl(&m_btnHelpClose);
     m_helpPanel.m_vColor.x = -2.0f;
     m_helpPanel.m_vColor.y = -2.0f;
     m_helpPanel.m_vColor.z = -2.0f;
+    m_helpPanel.m_stateFlags |= 1;
     m_btnGamepadHelp.m_tail.bVisible = 0;
     m_btnGamepadHelp.m_tail.bFocusOnHover = 0;
-    m_helpPanel.m_stateFlags |= 1;
     m_btnGamepadHelp.m_border.m_params.m_flags.nFillStyle = 2;
     m_btnGamepadHelp.m_borderHilight.m_params.m_flags.nFillStyle = 2;
     AddControl(&m_btnGamepadHelp);
@@ -7986,55 +7959,39 @@ CSWGuiMainInterface::CSWGuiMainInterface(CSWGuiManager* pGuiManager)
     m_oidPartyItemUse = OBJECT_INVALID;
     m_feedbackTimer = 0.0f;
     m_feedbackStrRef = 0;
-    {
-        CSWGuiExtent sCorner;
-        {
-            float fX = 0.0f;
-            float fY = 0.0f;
-            CSWGuiManager* pMgr2 = g_pAppManager->m_pClientExoApp->GetSWGuiManager();
-            if (pMgr2) {
-                pMgr2 = g_pAppManager->m_pClientExoApp->GetSWGuiManager();
-                fX = static_cast<float>(pMgr2->m_nScreenWidth) / static_cast<float>(static_cast<unsigned int>(g_nGUIWidth));
-                pMgr2 = g_pAppManager->m_pClientExoApp->GetSWGuiManager();
-                fY = static_cast<float>(pMgr2->m_nScreenHeight) / static_cast<float>(static_cast<unsigned int>(g_nGUIHeight));
-            }
-            int nX = 0;
-            if (static_cast<int>(fX * 4.0f) + static_cast<int>(g_bAddEdgeOffset) != 0) {
-                nX = g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nUIEdgeInset;
-            }
-            sCorner.x = nX;
-            sCorner.y = static_cast<int>(fY * 398.0f);
-            sCorner.w = static_cast<int>(fX * 252.0f);
-            sCorner.h = static_cast<int>(fY * 96.0f);
-            m_btnFeedback.m_border.m_params.SetCornerImage(CResRef("uibit_brdr_16bct"));
-            m_btnFeedback.m_border.m_params.SetEdgeImage(CResRef("uibit_brdr_16bet"));
-            m_btnFeedback.m_border.m_params.SetFillImage(CResRef("uibit_fill_2bt"));
-            m_btnFeedback.m_border.m_params.m_nBorderDim = 16;
-            m_btnFeedback.m_border.m_params.m_color.x = CGuiInGame::COLOR_NEW_GREEN.x;
-            m_btnFeedback.m_border.m_params.m_color.y = CGuiInGame::COLOR_NEW_GREEN.y;
-            m_btnFeedback.m_border.m_params.m_color.z = CGuiInGame::COLOR_NEW_GREEN.z;
-            m_btnFeedback.m_border.m_params.m_nInnerOffset = 10;
-#if !KOTOR1  // K2-only: K1's CSWGuiBorderParams lacks this field
-            m_btnFeedback.m_border.m_params.m_nInnerOffsetY = 12;
-#endif
-            m_btnFeedback.m_borderHilight.m_params.SetCornerImage(CResRef("uibit_brdr_16bct"));
-            m_btnFeedback.m_borderHilight.m_params.SetEdgeImage(CResRef("uibit_brdr_16bet"));
-            m_btnFeedback.m_borderHilight.m_params.SetFillImage(CResRef("uibit_fill_2bt"));
-            m_btnFeedback.m_borderHilight.m_params.m_nBorderDim = 16;
-            m_btnFeedback.m_borderHilight.m_params.m_color.x = CGuiInGame::COLOR_NEW_GREEN.x;
-            m_btnFeedback.m_borderHilight.m_params.m_color.y = CGuiInGame::COLOR_NEW_GREEN.y;
-            m_btnFeedback.m_borderHilight.m_params.m_color.z = CGuiInGame::COLOR_NEW_GREEN.z;
-            m_btnFeedback.m_borderHilight.m_params.m_nInnerOffset = 10;
-#if !KOTOR1  // K2-only: K1's CSWGuiBorderParams lacks this field
-            m_btnFeedback.m_borderHilight.m_params.m_nInnerOffsetY = 12;
-#endif
-        }
-#if !KOTOR1  // K1 has no party item-use selection to cancel
-        m_btnFeedback.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiMainInterface::OnCancelPartyItemSelect));
-#endif
-        m_btnFeedback.m_tail.bFocusOnHover = 0;
-        m_btnFeedback.SetExtent(sCorner);
+    float fX = 1.0f;
+    float fY = 1.0f;
+    if (g_pAppManager->m_pClientExoApp->GetSWGuiManager()) {
+        fX = static_cast<float>(g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nScreenWidth) / static_cast<float>(static_cast<unsigned int>(g_nGUIWidth));
+        fY = static_cast<float>(g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nScreenHeight) / static_cast<float>(static_cast<unsigned int>(g_nGUIHeight));
     }
+    sExtent.x = static_cast<int>(fX * 4.0f) + static_cast<int>(g_bAddEdgeOffset) != 0 ? g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nUIEdgeInset : 0;
+    sExtent.y = static_cast<int>(fY * 398.0f);
+    sExtent.h = static_cast<int>(fY * 96.0f);
+    sExtent.w = static_cast<int>(fX * 252.0f);
+    m_btnFeedback.m_border.m_params.SetCornerImage(CResRef("uibit_brdr_16bct"));
+    m_btnFeedback.m_border.m_params.SetEdgeImage(CResRef("uibit_brdr_16bet"));
+    m_btnFeedback.m_border.m_params.SetFillImage(CResRef("uibit_fill_2bt"));
+    m_btnFeedback.m_border.m_params.m_nBorderDim = 16;
+    m_btnFeedback.m_border.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
+    m_btnFeedback.m_border.m_params.m_nInnerOffset = 10;
+#if !KOTOR1  // K2-only: K1's CSWGuiBorderParams lacks this field
+    m_btnFeedback.m_border.m_params.m_nInnerOffsetY = 12;
+#endif
+    m_btnFeedback.m_borderHilight.m_params.SetCornerImage(CResRef("uibit_brdr_16bct"));
+    m_btnFeedback.m_borderHilight.m_params.SetEdgeImage(CResRef("uibit_brdr_16bet"));
+    m_btnFeedback.m_borderHilight.m_params.SetFillImage(CResRef("uibit_fill_2bt"));
+    m_btnFeedback.m_borderHilight.m_params.m_nBorderDim = 16;
+    m_btnFeedback.m_borderHilight.m_params.m_color = CGuiInGame::COLOR_NEW_GREEN;
+    m_btnFeedback.m_borderHilight.m_params.m_nInnerOffset = 10;
+#if !KOTOR1  // K2-only: K1's CSWGuiBorderParams lacks this field
+    m_btnFeedback.m_borderHilight.m_params.m_nInnerOffsetY = 12;
+#endif
+#if !KOTOR1  // K1 has no party item-use selection to cancel
+    m_btnFeedback.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiMainInterface::OnCancelPartyItemSelect));
+#endif
+    m_btnFeedback.m_tail.bFocusOnHover = 0;
+    m_btnFeedback.SetExtent(sExtent);
     AddControl(&m_btnFeedback);
     m_bActionMenuLatch = 0;
 #ifdef K2_UI_XBOX
@@ -8178,14 +8135,17 @@ void CSWGuiMainInterface::AddHelpPanel(int nPage, bool bGamepad) {
     char szPageSfx[10] = {0};
     if (bNumbered)
         FmtBuf(szPageSfx, 10, "_%d", nPage + 1);
+    const char* pszShape = pszAspect;
+    const char* pszName = pszImagePrefix;
+    int nMode = nLayout;
     if (IsJoystickConnected() && nPage == 0) {
-        pszAspect = "";
-        pszImagePrefix = "ios_mfi";
-        nLayout = 2;
+        pszShape = "";
+        pszName = "ios_mfi";
+        nMode = 2;
         szPageSfx[0] = 0;
     }
     char szImage[256];
-    FmtBuf(szImage, 256, "%s%s%s_%s", pszImagePrefix, pszAspect, szPageSfx, pszLang);
+    FmtBuf(szImage, 256, "%s%s%s_%s", pszName, pszShape, szPageSfx, pszLang);
 #if defined(K2_HOST_BUILD) && !defined(K2_UI_TOUCH)
     // pc / xbox: the overlays are the mobile ports' art; the PC installs have none of it, and a
     // missing texture draws a white box.
@@ -8207,11 +8167,11 @@ void CSWGuiMainInterface::AddHelpPanel(int nPage, bool bGamepad) {
         fImgH = static_cast<float>(pImage->GetImageHeight());
     }
 
-    if (nLayout == 2) {
+    if (nMode == 2) {
         int nScaledW = static_cast<int>(fScreenH / fImgH * fImgW);
         sExtent.w = nScaledW;
         sExtent.x = static_cast<int>((fScreenW - static_cast<float>(nScaledW)) * 0.5f);
-    } else if (nLayout == 3) {
+    } else if (nMode == 3) {
         int nInset = 0;
         if (g_bAddEdgeOffset) {
             nInset = g_pAppManager->m_pClientExoApp->GetSWGuiManager()->m_nUIEdgeInset;
@@ -8219,9 +8179,9 @@ void CSWGuiMainInterface::AddHelpPanel(int nPage, bool bGamepad) {
         }
         float fOff;
 #ifdef K2_FIX_ENGINE_BUGS
-        if (pszAspect && strcmp(pszAspect, "43") == 0)
+        if (pszShape && strcmp(pszShape, "43") == 0)
 #else
-        if (pszAspect == pszStandard)
+        if (pszShape == pszStandard)
 #endif
             fOff = 0.0f;
         else
@@ -8233,9 +8193,9 @@ void CSWGuiMainInterface::AddHelpPanel(int nPage, bool bGamepad) {
         sExtent.h = nScreenH;
     } else {
         float fBase = fScreenW / 1024.0f * fScale;
-        int nA = static_cast<int>(fBase * fImgW);
         int nB = static_cast<int>(fBase * fImgH);
         sExtent.h = nB;
+        int nA = static_cast<int>(fBase * fImgW);
         sExtent.w = nA;
         int nXcand = fAlignH < 0.0f ? nA : nA / 2;
         sExtent.x = static_cast<int>(fAnchorX - static_cast<float>(nXcand));
@@ -8712,8 +8672,8 @@ void CSWGuiMainInterface::UpdatePortraits() {
         if (pServer != 0) {
             nEffA = 0;
             nEffB = 0;
-            m_aCharacters[nSlot].m_sFirstName = pChar->m_pStats->GetFirstName();
-            m_aCharacters[nSlot].m_sLastName = pChar->m_pStats->GetLastName();
+            m_aCharacters[nSlot].SetFirstName(pChar->m_pStats->GetFirstName());
+            m_aCharacters[nSlot].SetLastName(pChar->m_pStats->GetLastName());
             m_aCharacters[nSlot].SetPortrait(pChar->GetPortrait(1));
             m_aCharacters[nSlot].SetHealth(pServer->GetCurrentHitPoints(0), pServer->GetMaxHitPoints(1),
                                            pServer->m_bPoisoned);
@@ -8764,8 +8724,8 @@ void CSWGuiMainInterface::UpdatePortraits() {
             m_aCharacters[nSlot].Show(1, static_cast<unsigned char>(nState), static_cast<unsigned char>(nEffA),
                                       static_cast<unsigned char>(nEffB));
             if (m_fRotationTimer > 0.0f && nSlot == 0) {
-                m_charOffscreen.m_sFirstName = pChar->m_pStats->GetFirstName();
-                m_charOffscreen.m_sLastName = pChar->m_pStats->GetLastName();
+                m_charOffscreen.SetFirstName(pChar->m_pStats->GetFirstName());
+                m_charOffscreen.SetLastName(pChar->m_pStats->GetLastName());
                 m_charOffscreen.SetPortrait(pChar->GetPortrait(1));
                 m_charOffscreen.SetHealth(pServer->GetCurrentHitPoints(0), pServer->GetMaxHitPoints(1),
                                           pServer->m_bPoisoned);
@@ -8890,7 +8850,7 @@ void CSWGuiMainInterfaceChar::Initialize(CSWGuiMainInterface* pInterface, int nS
     pBar->SetExtent(extent);
     m_nScaledBarX = static_cast<short>(extent.x);
     m_nScaledBarY = static_cast<short>(extent.y);
-    m_btnChar.m_tail.m_nUserData = nSlot;
+    m_btnChar.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nSlot));
 
     m_btnChar.m_tail.bFocusOnHover = 0;
     m_btnChar.AddEvent(INPUTEVENT_GUI_A, pInterface, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiMainInterface::OnCharacterClicked));
@@ -8989,7 +8949,7 @@ void CSWGuiMainInterfaceChar::Initialize(CSWGuiMainInterface* pInterface, int nS
     extent = m_aBars[0].m_extent;
     m_nScaledBarX = static_cast<short>(pInterface->m_scaleX * extent.x);
     m_nScaledBarY = static_cast<short>(pInterface->m_scaleY * extent.y);
-    m_btnChar.m_tail.m_nUserData = nSlot;
+    m_btnChar.m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(nSlot));
 
     m_btnChar.m_tail.bFocusOnHover = 0;
     m_btnChar.AddEvent(INPUTEVENT_GUI_A, pInterface, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiMainInterface::OnCharacterClicked));

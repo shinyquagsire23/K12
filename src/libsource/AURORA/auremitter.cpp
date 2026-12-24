@@ -136,10 +136,10 @@ void PartEmitter::Initialize()
     // A point-to-point emitter learns its target through this callback. The lifetime argument is
     // the callback's own, not the emitter's range. A node whose target is already selected keeps
     // its own range instead.
-    if (pNode->m_flags.m_bPointToPoint) {
+    if (pNode->IsPointToPoint()) {
         m_pTargetCallBack = m_pGob->RegisterCallBack(SetEmitterTarget, const_cast<char*>("_EmitterTarget"),
                                               this, 9999.0f, false);
-        if (!pNode->m_flags.m_bPointToPointSel)
+        if (!pNode->IsPointToPointSel())
             m_fGravityAccel = m_fGrav;
     }
 
@@ -340,7 +340,7 @@ void PartEmitter::moveParticle(Particle* pParticle, float fDeltaT, int nFlag)
     m_pHitInfo->ClearOutput();
 
     // A bouncing emitter reflects the particle's velocity about the hit normal and damps it.
-    if (pNode->m_flags.m_bBouncing
+    if (pNode->IsBouncing()
         && currentscene->HitCheck(Vector(), pParticle->m_vPosition, &pParticle->m_vPosition,
                                   m_pHitInfo))
     {
@@ -356,6 +356,10 @@ void PartEmitter::moveParticleStandard(float fDeltaT)
 {
     MdlNodeEmitter* pNode = static_cast<MdlNodeEmitter*>(m_pNode);
 
+    // The two node toggles the loop needs, read once.
+    int nInheriting = pNode->IsInheriting();
+    int nBouncing = pNode->m_nEmitterFlags & MdlNodeEmitter::kEmitterBouncing;
+
     // The frame-rate clamps are a fade step of 0.033 s of frame time held between 0.5 and 1,
     // and the frame-time-scaled speed ceiling the bounce test uses.
     float fAlpha = 0.033f / fDeltaT;
@@ -367,12 +371,10 @@ void PartEmitter::moveParticleStandard(float fDeltaT)
     float fOneMinusDt = 1.0f - fDeltaT;
     float fDt26 = fDeltaT * 26.0f;
 
-    // The two node toggles the loop needs, read once.
-    int nInheriting = pNode->IsInheriting();
-    int nBouncing = pNode->m_nEmitterFlags & MdlNodeEmitter::kEmitterBouncing;
-
     // The wind sample, refreshed once per group of six particles.
     Vector vWind;
+
+    float fMagnitude;
 
     for (int i = 0; i < m_lParticles.m_count; i++)
     {
@@ -448,9 +450,7 @@ void PartEmitter::moveParticleStandard(float fDeltaT)
                                        &pParticle->m_vPosition, m_pHitInfo) != 0)
             {
 #ifdef K2_FIX_ENGINE_BUGS
-                float fMagnitude = 0.0f;
-#else
-                float fMagnitude;
+                fMagnitude = 0.0f;
 #endif
 
                 // Bounce mode 2 reflects at the damping factor and re-derives the speed from
@@ -574,7 +574,7 @@ void PartEmitter::moveParticleP2PBezier(float fDeltaT)
         vTarget += vRandom;
     }
 
-    bool bBouncing = pNode->m_flags.m_bBouncing != 0;
+    bool bBouncing = pNode->IsBouncing();
 
     for (int i = 0; i < m_lParticles.m_count; i++)
     {
@@ -591,7 +591,7 @@ void PartEmitter::moveParticleP2PBezier(float fDeltaT)
             v = pParticle->m_vPosition;
         }
 
-        if (pNode->m_flags.m_bAffectedByWind)
+        if (pNode->IsAffectedByWind())
             vStep = v + fDeltaT * pParticle->m_vSpreadVelocity + currentscene->GetWindVector(v, fDeltaT);
         else
             vStep = v + fDeltaT * pParticle->m_vSpreadVelocity;
@@ -2220,7 +2220,7 @@ void PartEmitter::RenderFunc()
     MdlNodeEmitter* pNode = static_cast<MdlNodeEmitter*>(m_pNode->AsMdlNodeEmitter());
 
     // A point-to-point emitter with no live watched target has nothing to draw at all.
-    if (pNode->m_flags.m_bPointToPoint && m_spTarget.m_pObject == 0)
+    if (pNode->IsPointToPoint() && m_spTarget.m_pObject == 0)
     {
         if (m_pGob != 0 && m_pGob->IsForcePushDistortion())
         {
@@ -2620,7 +2620,7 @@ void Particle::initialize(float fDeltaT, float fScale)
     m_vTrailPosition = m_vPosition;
 
     MdlNodeEmitter* pNode = static_cast<MdlNodeEmitter*>(m_pEmitter->m_pNode);
-    if (pNode->m_flags.m_bInheritingVelocity)
+    if (pNode->IsInheritingVelocity())
         inheritVelocity(fDeltaT);
 
     if (m_pEmitter->m_fSpread != 0.0f)
@@ -2649,6 +2649,16 @@ void PartEmitter::RenderStandard()
     MdlNodeEmitter* pNode = static_cast<MdlNodeEmitter*>(m_pNode);
 
     bool bSplat = (pNode->m_nEmitterFlags & MdlNodeEmitter::kEmitterSplat) != 0;
+    Particle* pParticle;
+    Vector vColor;
+    float fXSize;
+    float fYSize;
+    float fAlpha;
+    float fFrameAlpha;
+    int nRow;
+    int nColumn;
+    Vector vVertical;
+    int nRed, nGreen, nBlue, nAlpha;
 
     Quaternion qRotation;
     Quaternion qCamera;
@@ -2757,13 +2767,13 @@ void PartEmitter::RenderStandard()
     float fVScale = 1.0f / nYGrid;
     ASLgl::glPushMatrix();
     float fTileAlpha = GetTileAlpha();
-    float fAlpha = 0.0f;
+    fAlpha = 0.0f;
 
     float fObjectAlpha = GetGobAlpha();
 
     // Of the two frame-blend walkers, passes 1/3 step forwards and passes 2/4 backwards.
-    int nPreviousFrame;
     int nNextFrame;
+    int nPreviousFrame;
     for (; nPass < nPasses; nPass++)
     {
         Vector vCameraDirection = CurrentCamera->m_qOrientation.zdir();
@@ -2771,10 +2781,7 @@ void PartEmitter::RenderStandard()
         int i = m_lParticles.m_count;
         while (i--)
         {
-            Particle* pParticle = m_lParticles.m_pData[m_lParticles.m_count - i - 1];
-            Vector vColor;
-            float fXSize;
-            float fYSize;
+            pParticle = m_lParticles.m_pData[m_lParticles.m_count - i - 1];
             float fAge;
             float fT;
             if (m_fLifeExp >= 0.0f)
@@ -2889,9 +2896,9 @@ void PartEmitter::RenderStandard()
                 fYSize *= fScale;
             }
 
-            int nColumn = 0;
-            int nRow = 0;
-            float fFrameAlpha = 0.0f;
+            nColumn = 0;
+            nRow = 0;
+            fFrameAlpha = 0.0f;
             if (nPass == 1)
             {
                 nNextFrame = GetNextParticleFrame(pParticle->m_nFrame);
@@ -2945,7 +2952,6 @@ void PartEmitter::RenderStandard()
                 else
                     fFrameAlpha = 1.0f;
             }
-            Vector vVertical;
             // The quad's two half-axes; a self-orienting emitter takes both off the particle's quaternion.
             if (m_nRenderMode == 8)
             {
@@ -2964,7 +2970,6 @@ void PartEmitter::RenderStandard()
             }
             vRight = vRight * fXSize;
             vVertical = vVertical * fYSize;
-            int nRed, nGreen, nBlue, nAlpha;
             nRed = static_cast<int>(vColor.x * 255.0f);
             nGreen = static_cast<int>(vColor.y * 255.0f);
             nBlue = static_cast<int>(vColor.z * 255.0f);
@@ -3044,6 +3049,8 @@ void PartEmitter::RenderLinked()
     Vector vAxisY = CurrentCamera->m_qOrientation.ydir();
     Vector vAxisZ = CurrentCamera->m_qOrientation.zdir();
     MdlNodeEmitter* pNode = static_cast<MdlNodeEmitter*>(m_pNode);
+    float fWidthU;
+    float fWidthV;
     float fFPS = m_fFPS;
     List<Vector> lPositions;
 
@@ -3147,8 +3154,6 @@ void PartEmitter::RenderLinked()
         // The particle's colour, its secondary alpha value and its two ribbon widths.
         Vector vColor;
         float fAlpha;
-        float fWidthU;
-        float fWidthV;
         if (m_fLifeExp >= 0.0f)
         {
             float fT;
@@ -3723,18 +3728,18 @@ void PartEmitter::CalculateRadius()
     // The radius terms are speed and wind travel, the two half-extent maxima, then the position
     // spread.
     float fSpeed = m_fLifeExp;
-    float fTerm = fSpeed * (m_fVelocity + m_fRandVel + fWind);
-    float fVel = m_fGravityAccel * 0.5f * fSpeed * fSpeed;
+    float fTravel = fSpeed * (m_fVelocity + m_fRandVel + fWind) + m_fGravityAccel * 0.5f * fSpeed * fSpeed;
     float fHalfA = 0.5f * std::max(std::max(m_fSizeStart, m_fSizeEnd), m_fSizeMid);
     float fHalfB = 0.5f * std::max(std::max(m_fSizeStartY, m_fSizeEndY), m_fSizeMidY);
-    float fSpreadX = m_fXSize / 100.0f;
-    float fSpreadZ = m_fYSize / 100.0f;
-    float fDiag = __builtin_sqrtf(fSpreadX * fSpreadX + fSpreadZ * fSpreadZ);
     float fPick = fHalfB;
     if (fHalfB <= 0.0f)
         fPick = fHalfA;
+    float fHalfDiag = __builtin_sqrtf(fHalfA * fHalfA + fPick * fPick);
+    float fSpreadX = m_fXSize / 100.0f;
+    float fSpreadZ = m_fYSize / 100.0f;
+    float fDiag = __builtin_sqrtf(fSpreadX * fSpreadX + fSpreadZ * fSpreadZ);
 
-    m_fRadius = 1.15f * (fDiag + (fTerm + fVel + __builtin_sqrtf(fHalfA * fHalfA + fPick * fPick)));
+    m_fRadius = 1.15f * (fDiag + (fTravel + fHalfDiag));
 
     // Grow the estimate so it reaches every live particle's own aurora object.
     for (i = 0; i < m_lParticles.m_count; i++)
@@ -3759,7 +3764,7 @@ void PartEmitter::MoveFunc(float fDeltaT)
 {
     // AsMdlNodeEmitter hands back a plain MdlNode*, so the emitter view needs an explicit cast.
     MdlNodeEmitter* pNode = static_cast<MdlNodeEmitter*>(m_pNode->AsMdlNodeEmitter());
-    if (!pNode->m_flags.m_bPointToPoint)
+    if (!pNode->IsPointToPoint())
     {
         moveParticleStandard(fDeltaT);
         return;
@@ -3767,7 +3772,7 @@ void PartEmitter::MoveFunc(float fDeltaT)
     // A point-to-point emitter whose watched object has died stops stepping entirely.
     if (!m_spTarget.m_pObject)
         return;
-    if (pNode->m_flags.m_bPointToPointSel)
+    if (pNode->IsPointToPointSel())
         moveParticleP2PBezier(fDeltaT);
     else
         moveParticleP2PGrav(fDeltaT);
@@ -3817,9 +3822,9 @@ void PartEmitter::updateParticleFrame(float fDeltaT)
     nRange++;
 
     MdlNodeEmitter* pNode = static_cast<MdlNodeEmitter*>(m_pNode);
-    if (pNode->m_flags.m_bRandomOrder)
+    if (pNode->IsRandomOrder())
         bRandomOrder = true;
-    if (pNode->m_flags.m_bRandom)
+    if (pNode->IsRandom())
         bRandom = true;
 
     for (int i = 0; i < m_lParticles.m_count; i++)
@@ -3906,7 +3911,7 @@ void PartEmitter::updateParticleFrame(float fDeltaT)
 void PartEmitter::chkRandom(Particle* pParticle)
 {
     MdlNodeEmitter* pNode = static_cast<MdlNodeEmitter*>(m_pNode);
-    if (!pNode->m_flags.m_bRandom)
+    if (!pNode->IsRandom())
         return;
     int nFrames = static_cast<int>(m_fFrameEnd - m_fFrameStart) + 1;
     if (nFrames < 0)
@@ -4199,54 +4204,54 @@ void Detonate(CAurObject* pObject, char* pszName, void* pContext)
 }
 
 
-bool MdlNodeEmitter::IsPointToPoint() { return m_flags.m_bPointToPoint; }
+bool MdlNodeEmitter::IsPointToPoint() { return (m_nEmitterFlags & kEmitterPointToPoint) != 0; }
 
-bool MdlNodeEmitter::IsPointToPointSel() { return m_flags.m_bPointToPointSel; }
+bool MdlNodeEmitter::IsPointToPointSel() { return (m_nEmitterFlags & kEmitterPointToPointSel) != 0; }
 
-bool MdlNodeEmitter::IsAffectedByWind() { return m_flags.m_bAffectedByWind; }
+bool MdlNodeEmitter::IsAffectedByWind() { return (m_nEmitterFlags & kEmitterAffectedByWind) != 0; }
 
-bool MdlNodeEmitter::IsTinted() { return m_flags.m_bTinted; }
+bool MdlNodeEmitter::IsTinted() { return (m_nEmitterFlags & kEmitterTinted) != 0; }
 
-bool MdlNodeEmitter::IsBouncing() { return m_flags.m_bBouncing; }
+bool MdlNodeEmitter::IsBouncing() { return (m_nEmitterFlags & kEmitterBouncing) != 0; }
 
-bool MdlNodeEmitter::IsRandom() { return m_flags.m_bRandom; }
+bool MdlNodeEmitter::IsRandom() { return (m_nEmitterFlags & kEmitterRandom) != 0; }
 
-bool MdlNodeEmitter::IsRandomOrder() { return m_flags.m_bRandomOrder; }
+bool MdlNodeEmitter::IsRandomOrder() { return (m_nEmitterFlags & kEmitterRandomOrder) != 0; }
 
-bool MdlNodeEmitter::IsInheriting() { return m_flags.m_bInheriting; }
+bool MdlNodeEmitter::IsInheriting() { return (m_nEmitterFlags & kEmitterInheriting) != 0; }
 
-bool MdlNodeEmitter::IsInheritingVelocity() { return m_flags.m_bInheritingVelocity; }
+bool MdlNodeEmitter::IsInheritingVelocity() { return (m_nEmitterFlags & kEmitterInheritingVelocity) != 0; }
 
-bool MdlNodeEmitter::IsInheritingLocal() { return m_flags.m_bInheritingLocal; }
+bool MdlNodeEmitter::IsInheritingLocal() { return (m_nEmitterFlags & kEmitterInheritingLocal) != 0; }
 
-bool MdlNodeEmitter::IsSplat() { return m_flags.m_bSplat; }
+bool MdlNodeEmitter::IsSplat() { return (m_nEmitterFlags & kEmitterSplat) != 0; }
 
-bool MdlNodeEmitter::IsInheritingPart() { return m_flags.m_bInheritingPart; }
+bool MdlNodeEmitter::IsInheritingPart() { return (m_nEmitterFlags & kEmitterInheritingPart) != 0; }
 
 bool MdlNodeEmitter::UsesDepthTexture() { return false; }
 
-void MdlNodeEmitter::EnablePointToPoint() { m_flags.m_bPointToPoint = true; }
+void MdlNodeEmitter::EnablePointToPoint() { m_nEmitterFlags |= kEmitterPointToPoint; }
 
-void MdlNodeEmitter::EnablePointToPointSel() { m_flags.m_bPointToPointSel = true; }
+void MdlNodeEmitter::EnablePointToPointSel() { m_nEmitterFlags |= kEmitterPointToPointSel; }
 
-void MdlNodeEmitter::EnableAffectedByWind() { m_flags.m_bAffectedByWind = true; }
+void MdlNodeEmitter::EnableAffectedByWind() { m_nEmitterFlags |= kEmitterAffectedByWind; }
 
-void MdlNodeEmitter::EnableTinted() { m_flags.m_bTinted = true; }
+void MdlNodeEmitter::EnableTinted() { m_nEmitterFlags |= kEmitterTinted; }
 
-void MdlNodeEmitter::EnableBouncing() { m_flags.m_bBouncing = true; }
+void MdlNodeEmitter::EnableBouncing() { m_nEmitterFlags |= kEmitterBouncing; }
 
-void MdlNodeEmitter::EnableRandom() { m_flags.m_bRandom = true; }
+void MdlNodeEmitter::EnableRandom() { m_nEmitterFlags |= kEmitterRandom; }
 
-void MdlNodeEmitter::EnableRandomOrder() { m_flags.m_bRandomOrder = true; }
+void MdlNodeEmitter::EnableRandomOrder() { m_nEmitterFlags |= kEmitterRandomOrder; }
 
-void MdlNodeEmitter::EnableInheriting() { m_flags.m_bInheriting = true; }
+void MdlNodeEmitter::EnableInheriting() { m_nEmitterFlags |= kEmitterInheriting; }
 
-void MdlNodeEmitter::EnableInheritingVelocity() { m_flags.m_bInheritingVelocity = true; }
+void MdlNodeEmitter::EnableInheritingVelocity() { m_nEmitterFlags |= kEmitterInheritingVelocity; }
 
-void MdlNodeEmitter::EnableInheritingLocal() { m_flags.m_bInheritingLocal = true; }
+void MdlNodeEmitter::EnableInheritingLocal() { m_nEmitterFlags |= kEmitterInheritingLocal; }
 
-void MdlNodeEmitter::EnableSplat() { m_flags.m_bSplat = true; }
+void MdlNodeEmitter::EnableSplat() { m_nEmitterFlags |= kEmitterSplat; }
 
-void MdlNodeEmitter::EnableInheritingPart() { m_flags.m_bInheritingPart = true; }
+void MdlNodeEmitter::EnableInheritingPart() { m_nEmitterFlags |= kEmitterInheritingPart; }
 
-void MdlNodeEmitter::EnableDepthTexture() { m_flags.m_bDepthTexture = true; }
+void MdlNodeEmitter::EnableDepthTexture() { m_nEmitterFlags |= kEmitterDepthTexture; }

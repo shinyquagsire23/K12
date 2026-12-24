@@ -248,35 +248,26 @@ void CSWSTrigger::ComputeBoundingBox(float* pMinX, float* pMinY, float* pMaxX, f
 // Samples a 6x6 lattice over the polygon's bounding box and keeps the point inside the polygon
 // that is closest to `v`.
 int CSWSTrigger::GetClosestPointWithinTrigger(const Vector& v, Vector* pOut) {
-    float x;
     float fMinX, fMinY, fMaxX, fMaxY;
     ComputeBoundingBox(&fMinX, &fMinY, &fMaxX, &fMaxY);
-    Vector vTest;
+    float fBestDistSq = 1.0e11f;
     float fStepX = (fMaxX - fMinX) * 0.2f;
     float fStepY = (fMaxY - fMinY) * 0.2f;
-    float fBestDistSq = 1.0e11f;
-    float fBestY = 0.0f;
-    float fBestX = 0.0f;
-    for (x = fMinX; x <= fMaxX; x += fStepX) {
+    Vector vBest;
+    Vector vTest;
+    for (float x = fMinX; x <= fMaxX; x += fStepX) {
         for (float y = fMinY; y <= fMaxY; y += fStepY) {
-            vTest.x = x;
-            vTest.y = y;
-            vTest.z = 0.0f;
-            float dx = v.x - vTest.x;
-            float dy = v.y - vTest.y;
-            float dz = v.z - vTest.z;
-            float fDistSq = dx * dx + dy * dy + dz * dz;
+            vTest = Vector(x, y, 0.0f);
+            Vector vOffset = v - vTest;
+            float fDistSq = dot(vOffset, vOffset);
             if (fDistSq < fBestDistSq && InTrigger(vTest) == 1) {
-                fBestX = x;
-                fBestY = y;
+                vBest = vTest;
                 fBestDistSq = fDistSq;
             }
         }
     }
     if (fBestDistSq < 1.0e10f) {
-        pOut->x = fBestX;
-        pOut->y = fBestY;
-        pOut->z = 0.0f;
+        *pOut = vBest;
         return 1;
     }
     return 0;
@@ -640,7 +631,7 @@ int CSWSTrigger::LoadTrigger(CResGFF* pGFF, CResStruct* pStruct)
     m_trapType = pGFF->ReadFieldBYTE(pStruct, const_cast<char*>("TrapType"), bSuccess, m_trapType);
     if (m_scriptSlots[4].IsEmpty() || m_scriptSlots[4] == "default") {
         CExoString sTrapScript;
-        g_pRules->m_p2DArrays->m_pTraps->GetCExoStringEntry(m_trapType,
+        g_pRules->Get2DArrays()->m_pTraps->GetCExoStringEntry(m_trapType,
                                                             CExoString("TrapScript"),
                                                             &sTrapScript);
         m_scriptSlots[4] = sTrapScript;
@@ -686,10 +677,10 @@ int CSWSTrigger::LoadTrigger(CResGFF* pGFF, CResStruct* pStruct)
 
     // The DCs come from the trap's traps.2da row; the GFF does not carry them.
     int nDCMod;
-    if (g_pRules->m_p2DArrays->m_pTraps->GetINTEntry(m_trapType, CExoString("DisarmDCMod"),
+    if (g_pRules->Get2DArrays()->m_pTraps->GetINTEntry(m_trapType, CExoString("DisarmDCMod"),
                                                      &nDCMod))
         m_baseDisarmDC = nDCMod;
-    if (g_pRules->m_p2DArrays->m_pTraps->GetINTEntry(m_trapType, CExoString("DetectDCMod"),
+    if (g_pRules->Get2DArrays()->m_pTraps->GetINTEntry(m_trapType, CExoString("DetectDCMod"),
                                                      &nDCMod))
         m_baseDetectDC = nDCMod;
 
@@ -734,8 +725,10 @@ int CSWSTrigger::LoadTrigger(CResGFF* pGFF, CResStruct* pStruct)
         Quaternion qNew = YawPitchRoll(Yaw(vOri), 0.0f, 0.0f);
         if (m_nGeomVertCount > 0) {
             for (int i = 0; i < m_nGeomVertCount; i++) {
-                Quaternion qInv = -qOld;
-                m_pGeomVerts[i] = vPos + qNew * (qInv * (m_pGeomVerts[i] - m_position));
+                Vector vVert;
+                vVert = qNew * (-qOld * (m_pGeomVerts[i] - m_position));
+                vVert += vPos;
+                m_pGeomVerts[i] = vVert;
             }
         }    }
     if (bPosLoaded != 0)

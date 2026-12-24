@@ -102,7 +102,7 @@ void CSWGuiPowersFeatsSkillsDebugMenu::CreatePowersSubMenu()
             CSWGuiButton* pButton = CreateOption(s,
                 static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPowersFeatsSkillsDebugMenu::OnPowerPicked),
                 pTemplate);
-            pButton->m_tail.m_nUserData = i;
+            pButton->m_tail.m_nUserData = reinterpret_cast<void*>(static_cast<uintptr_t>(i));
             list.Add(pButton);
         }
     }
@@ -194,7 +194,7 @@ void CSWGuiPowersFeatsSkillsDebugMenu::OnAddFeatPicked(CSWGuiControl* pControl)
 void CSWGuiPowersFeatsSkillsDebugMenu::OnPowerPicked(CSWGuiControl* pControl)
 {
     if (pControl->m_tail.nCurrentEventArg) {
-        int nSpell = static_cast<int>(pControl->m_tail.m_nUserData);
+        int nSpell = static_cast<int>(reinterpret_cast<uintptr_t>(pControl->m_tail.m_nUserData));
         CSWSpell* pSpell = g_pRules->GetSpell(nSpell);
         CSWSCreature* pCreature = g_pAppManager->m_pServerExoApp->GetPlayerCreature();
         if (pSpell && pCreature)
@@ -231,14 +231,17 @@ void CSWGuiPowersFeatsSkillsDebugMenu::AddPrerequisiteFeats(unsigned short nFeat
                                                             CSWSCreature* pCreature)
 {
     CSWFeat* pFeat = g_pRules->GetFeat(nFeat);
-    if (pCreature && pFeat) {
-        unsigned short nPrereq1 = pFeat->m_nPrereqFeat1;
-        unsigned short nPrereq2 = pFeat->m_nPrereqFeat2;
-        if (nPrereq1 != 0xffff && !pCreature->m_pStats->HasFeat(nPrereq1))
-            AddPrerequisiteFeats(nPrereq1, pCreature);
-        if (nPrereq2 != 0xffff && !pCreature->m_pStats->HasFeat(nPrereq2))
-            AddPrerequisiteFeats(nPrereq2, pCreature);
-        pCreature->m_pStats->AddFeat(nFeat);
+    if (pCreature) {
+        CSWSCreatureStats* pStats = pCreature->m_pStats;
+        if (pFeat) {
+            unsigned short nPrereq1 = pFeat->m_nPrereqFeat1;
+            unsigned short nPrereq2 = pFeat->m_nPrereqFeat2;
+            if (nPrereq1 != 0xffff && !pStats->HasFeat(nPrereq1))
+                AddPrerequisiteFeats(nPrereq1, pCreature);
+            if (nPrereq2 != 0xffff && !pCreature->m_pStats->HasFeat(nPrereq2))
+                AddPrerequisiteFeats(nPrereq2, pCreature);
+            pCreature->m_pStats->AddFeat(nFeat);
+        }
     }
 }
 

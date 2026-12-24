@@ -123,6 +123,9 @@ static int QolProgramFlags(int nType)
 ProgramType::ProgramType(int nType, bool bA, bool bB, bool bC, bool bD)
 {
     m_nFlags = 0;
+    bool bDesat = false;
+    bool bGlow = false;
+    bool bBumpyShiny = false;
 
 #ifdef K2_QOL_BUMPMAPS
     int nQolFlags = QolProgramFlags(nType);
@@ -131,91 +134,97 @@ ProgramType::ProgramType(int nType, bool bA, bool bB, bool bC, bool bD)
     else
 #endif
     switch (nType) {
+    case PROGRAM_FGLOW:
+        m_nFlags |= SHADER_DESAT | SHADER_FORCEGLOW;
+        break;
+    case PROGRAM_DESAT:
+        m_nFlags |= SHADER_DESAT;
+        break;
+    case PROGRAM_ILLUM:
+        bC = true;
+        break;
     case PROGRAM_NONE: case PROGRAM_FOG: case PROGRAM_STANDARD_FOG: case PROGRAM_NORMALMAP:
     case PROGRAM_BUMPMAP_OFF: case PROGRAM_ENV_MAP_LIGHTMAP_NV1X: case PROGRAM_BUMPY_SHINY_OFF:
     case PROGRAM_MULTI_TEXTURE_OFF: case PROGRAM_ENV_MAP_LIGHTMAP_OFF: case PROGRAM_DEFAULT:
         break;
-    case PROGRAM_BUMPMAP:
-        m_nFlags = SHADER_BUMPMAP;
-        break;
-    case PROGRAM_ENV_MAP_CUBE: case PROGRAM_ENV_MAP_FOG:
-        m_nFlags = SHADER_CUBEMAP;
-        break;
-    case PROGRAM_ENV_MAP_LIGHTMAP: case PROGRAM_BASE_LIGHTMAP:
-        m_nFlags = SHADER_LIGHTMAP | SHADER_CUBEMAP;
-        break;
-    case PROGRAM_BUMPY_SHINY: case PROGRAM_BUMPY_SHINY_TEXTURES:
-        m_nFlags = SHADER_BUMPMAP | SHADER_CUBEMAP;
+    case PROGRAM_DESAT_LM:
+        m_nFlags |= SHADER_LIGHTMAP | SHADER_DESAT;
         break;
     case PROGRAM_LIGHTMAP:
-        m_nFlags = SHADER_LIGHTMAP;
-        break;
-    case PROGRAM_FGLOW:
-        m_nFlags = SHADER_DESAT | SHADER_FORCEGLOW;
-        break;
-    case PROGRAM_FGLOW_LM:
-        m_nFlags = SHADER_LIGHTMAP | SHADER_DESAT | SHADER_FORCEGLOW;
-        break;
-    case PROGRAM_FGLOW_EM:
-        m_nFlags = SHADER_CUBEMAP | SHADER_DESAT | SHADER_FORCEGLOW;
-        break;
-    case PROGRAM_FGLOW_EM_LM:
-        m_nFlags = SHADER_LIGHTMAP | SHADER_CUBEMAP | SHADER_DESAT | SHADER_FORCEGLOW;
-        break;
-    case PROGRAM_FGLOW_BUMPMAP:
-        m_nFlags = SHADER_BUMPMAP | SHADER_DESAT | SHADER_FORCEGLOW;
-        break;
-    case PROGRAM_FGLOW_BUMPY_SHINY:
-        m_nFlags = SHADER_BUMPMAP | SHADER_CUBEMAP | SHADER_DESAT | SHADER_FORCEGLOW;
-        break;
-    case PROGRAM_DESAT:
-        m_nFlags = SHADER_DESAT;
-        break;
-    case PROGRAM_DESAT_LM:
-        m_nFlags = SHADER_LIGHTMAP | SHADER_DESAT;
-        break;
-    case PROGRAM_DESAT_EM:
-        m_nFlags = SHADER_CUBEMAP | SHADER_DESAT;
+        m_nFlags |= SHADER_LIGHTMAP;
         break;
     case PROGRAM_DESAT_EM_LM:
-        m_nFlags = SHADER_LIGHTMAP | SHADER_CUBEMAP | SHADER_DESAT;
-        break;
-    case PROGRAM_DESAT_BUMPMAP:
-        m_nFlags = SHADER_BUMPMAP | SHADER_DESAT;
+        m_nFlags |= SHADER_LIGHTMAP | SHADER_CUBEMAP;
+        bDesat = true;
         break;
     case PROGRAM_DESAT_BUMPY_SHINY:
-        m_nFlags = SHADER_BUMPMAP | SHADER_CUBEMAP | SHADER_DESAT;
+        bBumpyShiny = true;
+        bDesat = true;
         break;
-    case PROGRAM_HOLO: case PROGRAM_HOLO_DESAT:
-        m_nFlags = SHADER_HOLO;
+    case PROGRAM_FGLOW_LM:
+        m_nFlags |= SHADER_LIGHTMAP;
+        bGlow = true;
         break;
-    case PROGRAM_ILLUM:
-        m_nFlags = SHADER_ILLUM;
+    case PROGRAM_FGLOW_BUMPY_SHINY:
+        m_nFlags |= SHADER_BUMPMAP | SHADER_CUBEMAP;
+        bGlow = true;
+        break;
+    case PROGRAM_BUMPY_SHINY: case PROGRAM_BUMPY_SHINY_TEXTURES:
+        m_nFlags |= SHADER_BUMPMAP | SHADER_CUBEMAP;
+        break;
+    case PROGRAM_FGLOW_EM_LM:
+        bGlow = true;
+        // falls through
+    case PROGRAM_ENV_MAP_LIGHTMAP: case PROGRAM_BASE_LIGHTMAP:
+        m_nFlags |= SHADER_LIGHTMAP | SHADER_CUBEMAP;
+        break;
+    case PROGRAM_FGLOW_BUMPMAP:
+        m_nFlags |= SHADER_BUMPMAP | SHADER_DESAT | SHADER_FORCEGLOW;
+        break;
+    case PROGRAM_DESAT_BUMPMAP:
+        m_nFlags |= SHADER_BUMPMAP | SHADER_DESAT;
+        break;
+    case PROGRAM_BUMPMAP:
+        m_nFlags |= SHADER_BUMPMAP;
+        break;
+    case PROGRAM_DESAT_EM:
+        m_nFlags |= SHADER_CUBEMAP | SHADER_DESAT;
         break;
     case PROGRAM_ILLUM_EM:
-        m_nFlags = SHADER_CUBEMAP | SHADER_ILLUM;
+        m_nFlags |= SHADER_CUBEMAP;
+        bC = true;
+        break;
+    case PROGRAM_FGLOW_EM:
+        m_nFlags |= SHADER_CUBEMAP;
+        bGlow = true;
+        break;
+    case PROGRAM_ENV_MAP_CUBE: case PROGRAM_ENV_MAP_FOG:
+        m_nFlags |= SHADER_CUBEMAP;
+        break;
+    case PROGRAM_HOLO: case PROGRAM_HOLO_DESAT:
+        m_nFlags |= SHADER_HOLO;
         break;
     case PROGRAM_POST_PRESENT:
         bD = true;
         // falls through
     case PROGRAM_POST_BLOOM_SOURCE:
-        m_nFlags = SHADER_POST1;
+        m_nFlags |= SHADER_POST1;
         break;
     case PROGRAM_POST_DISTORT:
-        m_nFlags = SHADER_POST1 | SHADER_POST2;
+        m_nFlags |= SHADER_POST1 | SHADER_POST2;
         break;
     case PROGRAM_POST_BLUR:
-        m_nFlags = SHADER_BLOOM;
+        m_nFlags |= SHADER_BLOOM;
         break;
     case PROGRAM_ENV_MAP:
-        m_nFlags = SHADER_CUBEMAP | SHADER_FLAT_CUBEMAP;
+        m_nFlags |= SHADER_CUBEMAP | SHADER_FLAT_CUBEMAP;
         break;
 #ifdef K2_QOL_SOFT_SHADOWS
     case PROGRAM_SOFT_SHADOW_COPY:
-        m_nFlags = SHADER_SOFT_SHADOW_COPY;
+        m_nFlags |= SHADER_SOFT_SHADOW_COPY;
         break;
     case PROGRAM_SOFT_SHADOW_BLUR:
-        m_nFlags = SHADER_SOFT_SHADOW_BLUR;
+        m_nFlags |= SHADER_SOFT_SHADOW_BLUR;
         break;
 #endif
     default:
@@ -223,6 +232,12 @@ ProgramType::ProgramType(int nType, bool bA, bool bB, bool bC, bool bD)
         break;
     }
 
+    if (bDesat)
+        m_nFlags |= SHADER_DESAT;
+    if (bBumpyShiny)
+        m_nFlags |= SHADER_BUMPMAP | SHADER_CUBEMAP;
+    if (bGlow)
+        m_nFlags |= SHADER_DESAT | SHADER_FORCEGLOW;
     if (bC)
         m_nFlags |= SHADER_ILLUM;
     if (bA)

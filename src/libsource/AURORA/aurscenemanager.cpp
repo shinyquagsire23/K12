@@ -167,31 +167,6 @@ extern int quaternionidentityoptimization;
 int crap;
 int GetMiniGamePlayingType();
 
-static inline __attribute__((always_inline)) Vector RotateVector(const Vector& v, const Quaternion& q)
-{
-    if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
-        return v;
-    float x = q.x, y = q.y, z = q.z, w = q.w;
-    float xx = x * x, yy = y * y, zz = z * z;
-    float xy = x * y, xz = x * z, wx = x * w;
-    float yz = y * z, wy = y * w;
-    float wz = z * w;
-    Vector r;
-    float m00 = 1.0f - ((yy + zz) + (yy + zz));
-    float m01 = (xy - wz) + (xy - wz);
-    float m02 = (xz + wy) + (xz + wy);
-    float m10 = (xy + wz) + (xy + wz);
-    float m11 = 1.0f - ((xx + zz) + (xx + zz));
-    float m12 = (yz - wx) + (yz - wx);
-    float m20 = (xz - wy) + (xz - wy);
-    float m21 = (yz + wx) + (yz + wx);
-    float m22 = 1.0f - ((xx + yy) + (xx + yy));
-    r.x = m00 * v.x + m01 * v.y + m02 * v.z;
-    r.y = m10 * v.x + m11 * v.y + m12 * v.z;
-    r.z = m20 * v.x + m21 * v.y + m22 * v.z;
-    return r;
-}
-
 static inline __attribute__((always_inline)) Vector RotateVectorExpanded(const Vector& v, const Quaternion& q)
 {
     if (quaternionidentityoptimization != 0 && (q.w == 1.0f || q.w == -1.0f))
@@ -641,9 +616,9 @@ int PartOutside(PartTriMesh* pPart, List<Plane>& planes)
 #ifdef K2_MOBILE_OPT   // the mobile port's size-over-distance cull; the PC lineage has only the planes
     MdlNodeTriMesh* pNode = pPart->m_pNode->AsMdlNodeTriMesh();
 
-    Vector vRef = vOutsideRef;
-    Vector vLocalPos = pPart->m_vLocalPosition;
-    float fDist = magnitude(vRef - (vLocalPos
+    Vector vDelta = vOutsideRef - pPart->m_vLocalPosition;  // sic: computed and never used
+    K2_UNUSED(vDelta);
+    float fDist = magnitude(vOutsideRef - (pPart->m_vLocalPosition
         + RotateVectorExpanded(pNode->m_vCentroid, pPart->m_qLocalOrientation))) - pNode->m_fRadius;
 
 #ifdef K2_QOL_IMPROVEMENTS
@@ -1030,22 +1005,27 @@ void LightNodeMeshes(BSPNode* pNode, void* pData)
 
     List<PartLight*> bucket;
     List<PartLight*> lights;
+    int j;
+    int m;
+    MdlNodeTriMesh* pTriMesh;
+    Vector v;
+    PartTriMesh* pMesh;
+    PartLight* pLight;
     lights = static_cast<Scene*>(pData)->m_pLightManager->m_staticLights;
 
     List<PartTriMesh*> meshes(pNodeData->m_meshes);
     if (pNodeData->m_pPartAABB != 0)
         meshes.Add(pNodeData->m_pPartAABB);
 
-    for (int m = 0; m < meshes.m_count; m++) {
-        Vector v;
+    for (m = 0; m < meshes.m_count; m++) {
         bucket.m_count = 0;
-        PartTriMesh* pMesh = meshes.m_pData[m];
-        MdlNodeTriMesh* pTriMesh = pMesh->m_pNode->AsMdlNodeTriMesh();
+        pMesh = meshes.m_pData[m];
+        pTriMesh = pMesh->m_pNode->AsMdlNodeTriMesh();
         v = RotateVectorExpanded(pTriMesh->m_vCentroid, pMesh->m_qLocalOrientation)
                    + pMesh->m_vLocalPosition;
 
-        for (int j = 0; j < lights.m_count; j++) {
-            PartLight* pLight = lights.m_pData[j];
+        for (j = 0; j < lights.m_count; j++) {
+            pLight = lights.m_pData[j];
             if (pLight->m_nIsDynamic != 0)
                 continue;
             if (equal(pLight->m_vLightColour, Vector(0.0f, 0.0f, 0.0f)))
@@ -1067,12 +1047,15 @@ void LightNodeTile(BSPNode* pNode, void* pData)
     if (pNodeData->m_pTileData != 0) {
         List<PartLight*> bucket;
         List<PartLight*> lights;
+        int i;
+        MdlNodeTriMesh* pTriMesh;
+        Vector v;
+        PartTriMesh* pMesh;
+        PartLight* pLight;
         lights = static_cast<Scene*>(pData)->m_pLightManager->m_staticLights;
 
-        for (int i = 0; i < pNodeData->m_pTileData->m_aParts.m_count; i++) {
-            MdlNodeTriMesh* pTriMesh;
-            Vector v;
-            PartTriMesh* pMesh = pNodeData->m_pTileData->m_aParts.m_pData[i]->AsPartTriMesh();
+        for (i = 0; i < pNodeData->m_pTileData->m_aParts.m_count; i++) {
+            pMesh = pNodeData->m_pTileData->m_aParts.m_pData[i]->AsPartTriMesh();
             if (pMesh == 0)
                 continue;
 
@@ -1082,7 +1065,7 @@ void LightNodeTile(BSPNode* pNode, void* pData)
                        + pMesh->m_vLocalPosition;
 
             for (j = 0; j < lights.m_count; j++) {
-                PartLight* pLight = lights.m_pData[j];
+                pLight = lights.m_pData[j];
                 if (pLight->m_nIsDynamic != 0)
                     continue;
                 if (equal(pLight->m_vLightColour, Vector(0.0f, 0.0f, 0.0f)))
@@ -1658,9 +1641,9 @@ void CollectActiveRooms(Scene* pScene, List<CAurRoom*>& outRooms)
 
         bool bActive = true;
         if (pRoom->m_bHasBackgroundGeometry == 0) {
-            for (int64_t j = 0; j < pCamera->m_viewState.m_aViewVolumes.m_count; j++) {
+            for (int64_t j = 0; j < pCamera->m_aViewVolumes.m_count; j++) {
                 if (BoxAbovePlane(pRoom->m_bboxMin, pRoom->m_bboxMax,
-                                  pCamera->m_viewState.m_aViewVolumes[static_cast<int>(j)]) > 0.0f) {
+                                  pCamera->m_aViewVolumes[static_cast<int>(j)]) > 0.0f) {
                     bActive = false;
                     break;
                 }
@@ -1731,7 +1714,7 @@ bool IsPlayerControllingT3M4Tutorial();
 
 inline List<Plane>& FadePlaneList(Camera* pCamera)
 {
-    return pCamera->m_viewState.m_aViewVolumes;
+    return pCamera->m_aViewVolumes;
 }
 
 static void ProcessParts(BSPNode* pNode, void* pData, List<Plane>& planes);
@@ -1786,7 +1769,7 @@ static void ConstructCameraFadePlane(Scene* pScene)
         vDir = (1.0f / fMag) * vDir;
         pScene->m_eFadeState = Scene::FADING_ON;
         float fOffset = dot(vTarget - perpCloseFactor * vDelta, vDir);
-        CurrentCamera->m_viewState.m_fadePlane = Plane(vDir, -fOffset);
+        CurrentCamera->m_fadePlane = Plane(vDir, -fOffset);
         CurrentCamera->SetFadePlanes(planeRight, planeLeft);
     }
 }
@@ -2086,12 +2069,23 @@ static volatile float fMeshMinigameOffRatio = 0.004f;
 
 #include "port/crtapi.h"
 
-static inline __attribute__((always_inline)) void UpdateGobViewDistance(Gob* pGob)
+#ifdef K2_MOBILE_OPT
+// The mobile port's size-over-distance cull; the PC lineage has only the planes.
+static inline bool MeshTooSmall(PartTriMesh* pMesh)
 {
-    Vector vCenter = RotateVector(pGob->m_vMinSphereCenter, pGob->m_qOrientation)
-                     + pGob->m_vPosition;
-    pGob->m_fViewDistance = magnitude(CurrentCamera->m_vPosition - vCenter);
+    MdlNodeTriMesh* pMdlNode = static_cast<MdlNodeTriMesh*>(pMesh->m_pNode);
+    float fDist = magnitude(vOutsideRef - pMesh->m_vLocalPosition) - pMdlNode->m_fRadius;
+
+    if (fDist > fMeshDistThreshold) {
+        float fRatio = pMdlNode->m_fRadius / fDist;
+        float fLimit = GetMiniGamePlayingType() != 0 ? fMeshMinigameOnRatio
+                                                     : fMeshMinigameOffRatio;
+        if (fRatio < fLimit)
+            return true;
+    }
+    return false;
 }
+#endif
 
 // Cull a leaf's parts against the fade planes and bucket the survivors.
 static void ProcessParts(BSPNode* pNode, void* pData, List<Plane>& planes)
@@ -2121,7 +2115,8 @@ static void ProcessParts(BSPNode* pNode, void* pData, List<Plane>& planes)
         }
 
         pGob->EnableInViewVolume();
-        UpdateGobViewDistance(pGob);
+        pGob->m_fViewDistance = magnitude(CurrentCamera->m_vPosition
+                                          - (pGob->m_vPosition + RotateVectorExpanded(pGob->m_vMinSphereCenter, pGob->m_qOrientation)));
     }
 
     // The gobs a room registered here this frame, copied before the walk.
@@ -2129,8 +2124,10 @@ static void ProcessParts(BSPNode* pNode, void* pData, List<Plane>& planes)
     for (int i = 0; i < gobList.m_count; i++) {
         Gob* pGob = gobList.m_pData[i];
 
-        if (pGob->IsInViewVolume())
-            UpdateGobViewDistance(pGob);
+        if (pGob->IsInViewVolume()) {
+            pGob->m_fViewDistance = magnitude(CurrentCamera->m_vPosition
+                                              - (pGob->m_vPosition + RotateVectorExpanded(pGob->m_vMinSphereCenter, pGob->m_qOrientation)));
+        }
 
         if (GobOutside(pGob, planes)) {
             countculledgobs++;
@@ -2138,7 +2135,8 @@ static void ProcessParts(BSPNode* pNode, void* pData, List<Plane>& planes)
         }
 
         pGob->EnableInViewVolume();
-        UpdateGobViewDistance(pGob);
+        pGob->m_fViewDistance = magnitude(CurrentCamera->m_vPosition
+                                          - (pGob->m_vPosition + RotateVectorExpanded(pGob->m_vMinSphereCenter, pGob->m_qOrientation)));
     }
 
     // The leaf's own emitters.
@@ -2170,17 +2168,9 @@ static void ProcessParts(BSPNode* pNode, void* pData, List<Plane>& planes)
     if (renderaabb == 0) {
         for (int i = 0; i < pNodeData->m_meshes.m_count; i++) {
             PartTriMesh* pMesh = pNodeData->m_meshes.m_pData[i];
-#ifdef K2_MOBILE_OPT   // the mobile port's size-over-distance cull; the PC lineage has only the planes
-            MdlNodeTriMesh* pMdlNode = static_cast<MdlNodeTriMesh*>(pMesh->m_pNode);
-            float fDist = magnitude(vOutsideRef - pMesh->m_vLocalPosition) - pMdlNode->m_fRadius;
-
-            if (fDist > fMeshDistThreshold) {
-                float fRatio = pMdlNode->m_fRadius / fDist;
-                float fLimit = GetMiniGamePlayingType() != 0 ? fMeshMinigameOnRatio
-                                                             : fMeshMinigameOffRatio;
-                if (fRatio < fLimit)
-                    continue;
-            }
+#ifdef K2_MOBILE_OPT
+            if (MeshTooSmall(pMesh))
+                continue;
 #endif
 
             if (PartOutside(pMesh, planes))

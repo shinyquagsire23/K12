@@ -431,7 +431,7 @@ int CSWPazaak::PlayAITurn(CPazaakPlayer& aiPlayer, CPazaakPlayer& humanPlayer, E
     return EAISTATE_ENDED_TURN;
 }
 
-static inline int PzType(CPazaakCard& c) { return c.m_nCardType; }
+inline int PzType(CPazaakCard& c) { return c.m_nCardType; }
 int CSWPazaak::FindPotentialSidecardTotal(CPazaakPlayer& player, int* pOutTotal, int nTarget)
 {
     int j;
@@ -471,7 +471,7 @@ int CSWPazaak::FindPotentialSidecardTotal(CPazaakPlayer& player, int* pOutTotal,
                 j = 1;
                 break;
             default:
-                if (PzType(card) >= PAZAAK_CARD_PLUS_MINUS_1 && PzType(card) < PAZAAK_CARD_DOUBLE) {
+                if ((type >= PAZAAK_CARD_PLUS_MINUS_1 && card.m_nCardType < PAZAAK_CARD_TIEBREAKER) || type == PAZAAK_CARD_TIEBREAKER) {
                     flip = (j == 2);
                     card.m_bIsNegative = flip;
                 } else {
@@ -522,7 +522,8 @@ int CSWPazaak::FindPotentialSidecardTotal(CPazaakPlayer& player, int* pOutTotal,
 #if !KOTOR1  // K2-only: K1 has no double / flip / value-change side cards
 int CSWPazaak::FindPotentialDoubleTotal(CPazaakPlayer& player, int nTarget)
 {
-    K2_UNUSED(nTarget);
+    CPazaakCard card = player.m_hand[nTarget];  // sic: copied and never used
+    K2_UNUSED(card);
     CPazaakCard lastCard;
     lastCard.m_bIsNegative = 0;
     lastCard.m_nValue = 0;

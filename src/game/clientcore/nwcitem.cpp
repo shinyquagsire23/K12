@@ -186,8 +186,8 @@ int CSWCItem::GetActivePropertyByTypeExists(unsigned short nType, unsigned short
 
 CSWItemProperty* CSWCItem::GetActivePropertyByType(unsigned short nType, unsigned short nSubType)
 {
-    int64_t i;
 #if KOTOR1
+    int64_t i;
     CSWItemProperty* pProperty = m_paActiveProperties;
     for (i = 0; i < m_nNumActiveProperties; i++, pProperty++)
     {
@@ -198,9 +198,13 @@ CSWItemProperty* CSWCItem::GetActivePropertyByType(unsigned short nType, unsigne
 #else
     for (int i = 0; i < m_nNumActiveProperties; i++)
     {
-        if (m_paActiveProperties[i].m_type == nType
-            && (m_paActiveProperties[i].m_subType == nSubType || nSubType == 0))
-            return &m_paActiveProperties[i];
+        if (m_paActiveProperties[i].m_type == nType)
+        {
+            if (nSubType == 0)
+                return GetActiveProperty(i);
+            if (m_paActiveProperties[i].m_subType == nSubType)
+                return GetActiveProperty(i);
+        }
     }
     return 0;
 #endif

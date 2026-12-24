@@ -79,7 +79,8 @@ public:
         float m_fPrevForwardSpeed;
         float m_fPrevStrafeSpeed;
     } m_prev;
-    uint64_ll_a4_t m_nReserved1;
+    float     m_fReserved1;
+    int       m_nReserved1;
     // The per-axis move request the two input hooks accumulate: UpDown sets MOVE_FORWARD for a
     // negative value and MOVE_BACK for a positive one, LeftRight MOVE_STRAFE_LEFT for a negative
     // value and MOVE_STRAFE_RIGHT for a positive one. Control and Drive consume it.
@@ -155,8 +156,7 @@ public:
         float fMax = GetMaxSpeed();
         if (fMax <= 1.8f)
             fAccel = fAccel * (fMax / 1.8f);
-        float fInvMax = fAccel / fMax;
-        return fAccel * vAxis - state.m_vVelocity * fInvMax;
+        return fAccel * vAxis - state.m_vVelocity * (fAccel / fMax);
     }
     Vector& TurnVector()  { return m_vTurn; }
     // The drive acceleration integrator, held by value.

@@ -380,6 +380,7 @@ int CSWSModule::InterAreaDFS(int nFrom, int nDepth, CPathfindInformation* pPathI
     if (nFrom >= nDepth)
         return 0;
 
+    CGameObject* pGameObject;
     unsigned long long* paGenerated = 0;
     int nSuccessors = GenerateInterAreaDFSSuccessors(nFrom, pPathInfo, &paGenerated);
     CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
@@ -391,7 +392,6 @@ int CSWSModule::InterAreaDFS(int nFrom, int nDepth, CPathfindInformation* pPathI
             CSWSTrigger* pTrigger;
             pPathInfo->m_paInterAreaTransitionIds[nFrom] = paSuccessors[i];
 
-            CGameObject* pGameObject;
             if (pObjectArray->GetGameObject(paSuccessors[i], &pGameObject)
                     != CGameObjectArray::SUCCESS)
                 continue;
@@ -436,8 +436,7 @@ int CSWSModule::InterAreaDFS(int nFrom, int nDepth, CPathfindInformation* pPathI
         }
     }
 
-    if (paSuccessors != 0)
-        operator delete[](paSuccessors);
+    delete[] paSuccessors;
     return nResult;
 }
 
@@ -447,7 +446,8 @@ int CSWSModule::InterAreaDFS(int nFrom, int nDepth, CPathfindInformation* pPathI
 int CSWSModule::GenerateInterAreaDFSSuccessors(int nFrom, CPathfindInformation* pPathInfo,
                                               unsigned long long** ppaSuccessors)
 {
-    K2_UNUSED(nFrom);
+    unsigned long long oidArea = pPathInfo->m_paInterAreaIds[nFrom];  // sic: read and never used
+    K2_UNUSED(oidArea);
     CSWSArea* pArea = GetArea();
     if (pArea == 0)
         return 0;
@@ -653,22 +653,24 @@ unsigned int CSWSModule::PlotPathInArea(CPathfindInformation* pPathInfo, unsigne
     {
         if (nDirectLine != 1 && pPathInfo->m_bPointsReversed == 0)
         {
+            float fStep = 0.25f;
+            float fTestX;
+            float fTestY;
             int bFound = 0;
             float fBestY;
-            float fStep = 0.25f;
             float fFraction = 0.5f;
             float fBestX;
             while (fStep > 0.005f)
             {
-                float fTestX = (fToX - fFromX) * fFraction + fFromX;
-                float fTestY = (fToY - fFromY) * fFraction + fFromY;
+                fTestX = (fToX - fFromX) * fFraction + fFromX;
+                fTestY = (fToY - fFromY) * fFraction + fFromY;
                 if (pArea->TestDirectLine(Vector(fFromX, fFromY, 0.0f),
                     Vector(fTestX, fTestY, 0.0f), fHitFraction, fRadius, 1, 0) == 1)
                 {
-                    fFraction += fStep;
                     fBestX = fTestX;
                     fBestY = fTestY;
                     bFound = 1;
+                    fFraction += fStep;
                 }
                 else
                 {
@@ -2481,65 +2483,64 @@ int CSWSModule::SavePlayers(CResGFF* pGFF, CResStruct* pStruct, const CExoString
     // above and whose object id is not among the saved ids. Returns 1 once that list was walked.
     CResStruct sIfoPlayer;
     CExoString sCommunityName;
-    if (pModuleRes != 0)
+    CResList ifoList;
+    if (pModuleRes == 0)
+        return 0;
+    pModuleRes->Demand();
+    static_cast<CResGFF*>(pModuleRes)->GetTopLevelStruct(&sTop);
+    if (!static_cast<CResGFF*>(pModuleRes)->GetList(&ifoList, &sTop, const_cast<char*>("Mod_PlayerList")))
     {
-        CResList ifoList;
-        pModuleRes->Demand();
-        static_cast<CResGFF*>(pModuleRes)->GetTopLevelStruct(&sTop);
-        if (static_cast<CResGFF*>(pModuleRes)->GetList(&ifoList, &sTop, const_cast<char*>("Mod_PlayerList")))
-        {
-            for (unsigned int i = 0; i < m_ifoPlayerList.m_pInternal->m_nCount; i++)
-            {
-                int valid;
-                unsigned int nObjectId;
-                CSWSPlayer* pIfoPlayer;
-                CSWSCreature* pIfoCreature;
-                int j;
-                for (j = 0; j < aPlayerIndices.m_count; j++)
-                {
-                    if (aPlayerIndices.m_pArray[j] == i)
-                        break;
-                }
-                if (j < aPlayerIndices.m_count)
-                    continue;
-                if (!static_cast<CResGFF*>(pModuleRes)->GetListElement(&sIfoPlayer, &ifoList, i))
-                {
-                    g_pExoResMan->ReleaseResObject(pModuleRes);
-                    return 0;
-                }
-                nObjectId = static_cast<CResGFF*>(pModuleRes)->ReadFieldDWORD(
-                    &sIfoPlayer, const_cast<char*>("ObjectId"), valid, OBJECT_INVALID);
-                sCommunityName = static_cast<CResGFF*>(pModuleRes)->ReadFieldCExoString(
-                    &sIfoPlayer, const_cast<char*>("Mod_CommntyName"), valid, CExoString(-1));
-                if (aSavedObjectIds.Contains(nObjectId))
-                    continue;
-                if (nObjectId != OBJECT_INVALID)
-                {
-                    pIfoPlayer = new CSWSPlayer(nObjectId);
-                    pIfoPlayer->LoadCharacterFromIFO(i, 1, 0);
-                    pIfoCreature = static_cast<CSWSCreature*>(pIfoPlayer->GetGameObject());
-                    pGFF->AddListElement(&sElement, &list, GFF_STRUCT_ID_PLAYER);
-                    pGFF->WriteFieldCExoString(&sElement, sCommunityName, const_cast<char*>("Mod_CommntyName"));
-                    pGFF->WriteFieldBYTE(&sElement, static_cast<unsigned char>(pIfoPlayer->m_bIsPrimaryPlayer), const_cast<char*>("Mod_IsPrimaryPlr"));
-                    pGFF->WriteFieldCExoLocString(&sElement, pIfoCreature->m_pStats->m_firstName,
-                                                  const_cast<char*>("Mod_FirstName"));
-                    pGFF->WriteFieldCExoLocString(&sElement, pIfoCreature->m_pStats->m_lastName,
-                                                  const_cast<char*>("Mod_LastName"));
-                    pGFF->WriteFieldDWORD(&sElement, static_cast<unsigned int>(pIfoCreature->m_objectId),
-                                          const_cast<char*>("ObjectId"));
-                    pIfoCreature->SaveCreature(pGFF, &sElement);
-                    pIfoCreature->RemoveFromArea(0);
-                    delete pIfoPlayer;
-                }
-            }
-            pModuleRes->Release();
-            g_pExoResMan->ReleaseResObject(pModuleRes);
-            return 1;
-        }
         pModuleRes->Release();
         g_pExoResMan->ReleaseResObject(pModuleRes);
+        return 0;
     }
-    return 0;
+    for (unsigned int i = 0; i < m_ifoPlayerList.m_pInternal->m_nCount; i++)
+    {
+        int valid;
+        unsigned int nObjectId;
+        CSWSPlayer* pIfoPlayer;
+        CSWSCreature* pIfoCreature;
+        int j;
+        for (j = 0; j < aPlayerIndices.m_count; j++)
+        {
+            if (aPlayerIndices.m_pArray[j] == i)
+                break;
+        }
+        if (j < aPlayerIndices.m_count)
+            continue;
+        if (!static_cast<CResGFF*>(pModuleRes)->GetListElement(&sIfoPlayer, &ifoList, i))
+        {
+            g_pExoResMan->ReleaseResObject(pModuleRes);
+            return 0;
+        }
+        nObjectId = static_cast<CResGFF*>(pModuleRes)->ReadFieldDWORD(
+            &sIfoPlayer, const_cast<char*>("ObjectId"), valid, OBJECT_INVALID);
+        sCommunityName = static_cast<CResGFF*>(pModuleRes)->ReadFieldCExoString(
+            &sIfoPlayer, const_cast<char*>("Mod_CommntyName"), valid, CExoString(-1));
+        if (aSavedObjectIds.Contains(nObjectId))
+            continue;
+        if (nObjectId != OBJECT_INVALID)
+        {
+            pIfoPlayer = new CSWSPlayer(nObjectId);
+            pIfoPlayer->LoadCharacterFromIFO(i, 1, 0);
+            pIfoCreature = static_cast<CSWSCreature*>(pIfoPlayer->GetGameObject());
+            pGFF->AddListElement(&sElement, &list, GFF_STRUCT_ID_PLAYER);
+            pGFF->WriteFieldCExoString(&sElement, sCommunityName, const_cast<char*>("Mod_CommntyName"));
+            pGFF->WriteFieldBYTE(&sElement, static_cast<unsigned char>(pIfoPlayer->m_bIsPrimaryPlayer), const_cast<char*>("Mod_IsPrimaryPlr"));
+            pGFF->WriteFieldCExoLocString(&sElement, pIfoCreature->m_pStats->m_firstName,
+                                          const_cast<char*>("Mod_FirstName"));
+            pGFF->WriteFieldCExoLocString(&sElement, pIfoCreature->m_pStats->m_lastName,
+                                          const_cast<char*>("Mod_LastName"));
+            pGFF->WriteFieldDWORD(&sElement, static_cast<unsigned int>(pIfoCreature->m_objectId),
+                                  const_cast<char*>("ObjectId"));
+            pIfoCreature->SaveCreature(pGFF, &sElement);
+            pIfoCreature->RemoveFromArea(0);
+            delete pIfoPlayer;
+        }
+    }
+    pModuleRes->Release();
+    g_pExoResMan->ReleaseResObject(pModuleRes);
+    return 1;
 #else
     CExoString sUnusedTail;
     if (pModuleRes != 0)

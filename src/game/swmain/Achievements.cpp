@@ -76,6 +76,9 @@ void Achievements::EvaluateAchievement(uint64_t strRef)
 {
     switch (strRef) {
     case STRREF_VISAS_WHAT_ARE_YOU_DOING:
+#ifdef K2_FIX_ENGINE_BUGS
+    case STRREF_VISAS_WAS_IT_ENOUGH:
+#endif
         UnlockAchievement(ACHIEVEMENT_DEFEAT_NIHILUS);
         break;
     case STRREF_CHAMP_AGREES_TO_LOSE:
