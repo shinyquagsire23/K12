@@ -691,11 +691,13 @@ unsigned char CSWCCreatureStats::GetBaseAttackBonus()
     if (m_bCombatInformationSet == 1)
         return m_nBaseAttackBonus;
     int nBonus = 0;
-    for (int i = 0; i < m_nNumClasses; i++) {
+    int i = 0;
+    while (i < m_nNumClasses) {
         unsigned char nLevel = GetClassLevel(i);
         CSWClass* pClass = g_pRules->GetClass(GetClass(i));
         if (pClass)
             nBonus += pClass->GetAttackBonus(nLevel);
+        i++;
     }
     return nBonus;
 }
@@ -1540,7 +1542,7 @@ int CSWCLevelUpStats::FeatRequirementsMet(unsigned short nFeat, CExoArrayList<un
     if (!HasFeatPrereq(pFeat, pFeats))
         return 0;
 
-    if (pFeat->m_nReqSkill != -1 && !GetCanUseSkill(pFeat->m_nReqSkill))
+    if (pFeat->GetReqSkill() != -1 && !GetCanUseSkill(pFeat->GetReqSkill()))
         return 0;
 
     return 1;

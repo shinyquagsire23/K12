@@ -76,10 +76,10 @@ int g_bPazaakShowNPCSideDeck;
 
 // Control accessors.
 static inline void SetIgnoreMouse(CSWGuiControl& control, int bIgnoreMouse) { control.m_tail.bIgnoreMouse = bIgnoreMouse; }
+static inline void SetDragLatch(CSWGuiPazaakCard& card, int bDragLatch) { card.m_bDragLatch = bDragLatch; }
 static inline void SetControlId(CSWGuiControl& control, int nControlId) { control.m_tail.nControlId = nControlId; }
 #if KOTOR1
 static inline void SetFillStyle(CSWGuiButton& button, int nFillStyle) { button.m_border.m_params.m_flags.nFillStyle = nFillStyle; }
-static inline CSWGuiExtent& GetExtent(CSWGuiControl& control) { return control.m_extent; }
 #endif
 
 // Control-name templates, of which only the digit slot is rewritten in place; the trailing spaces
@@ -2907,7 +2907,10 @@ void CSWGuiActivatedButton::SetEnabled(int bEnabled) {
 CSWGuiPazaakStart::CSWGuiPazaakStart(CSWGuiManager* pManager, int nWager, int nOpponentDeck,
                                      int bTutorialsEnabled, unsigned long long oidPCCreature)
     : CSWGuiPanel(pManager), m_dialog(pManager), m_tutorial(pManager) {
-    int i;
+    int i, n;
+    int nRow, nColumn;
+    CSWGuiLabel* pCount;
+
     m_pWagerPopup = 0;
     m_pDragChosen = m_aChosen;
     m_pDragAvail  = m_aAvail;
@@ -2921,7 +2924,7 @@ CSWGuiPazaakStart::CSWGuiPazaakStart(CSWGuiManager* pManager, int nWager, int nO
         m_anCopies[i] = 0;
 #endif
 
-    for (int i = 0; i < 10; i++) {
+    for (i = 0; i < 10; i++) {
         CPazaakCard empty;
         empty.m_nCardType = PAZAAK_CARD_NONE;
         empty.m_bIsNegative = 0;
@@ -2942,7 +2945,7 @@ CSWGuiPazaakStart::CSWGuiPazaakStart(CSWGuiManager* pManager, int nWager, int nO
 
     CPazaakCard anInitial[10];
 #if KOTOR1
-    for (int i = 0; i < 10; i++)
+    for (i = 0; i < 10; i++)
         anInitial[i].m_bIsNegative = 0;
 #endif
     m_pPazaak->LoadInitialSideDeck(nOpponentDeck, anInitial);
@@ -2999,7 +3002,7 @@ CSWGuiPazaakStart::CSWGuiPazaakStart(CSWGuiManager* pManager, int nWager, int nO
     strcpy(achBtn, "BTN_CHOSENx    ");
     char achLbl[16];
     strcpy(achLbl, "LBL_CHOSENx    ");
-    for (int n = 0; n < 10; n++) {
+    for (n = 0; n < 10; n++) {
         sprintf(achBtn + 10, "%d", n);
         sprintf(achLbl + 10, "%d", n);
         CSWGuiPanel::InitControl(m_aChosen[n], achBtn, 1, 1, 0, 0, 0);
@@ -3020,13 +3023,13 @@ CSWGuiPazaakStart::CSWGuiPazaakStart(CSWGuiManager* pManager, int nWager, int nO
     char achNum[16];
     strcpy(achNum, "LBL_AVAILNUMxx ");
 #if KOTOR1
-    for (int n = 0; n < 18; n++) {
+    for (n = 0; n < 18; n++) {
 #else
-    for (int n = 0; n < 24; n++) {
+    for (n = 0; n < 24; n++) {
 #endif
-        CSWGuiLabel* pCount = &m_aLabels[n];
-        int nRow = n / 6;
-        int nColumn = n % 6;
+        pCount = &m_aLabels[n];
+        nRow = n / 6;
+        nColumn = n % 6;
         sprintf(achAvailBtn + 9, "%d%d", nRow, nColumn);
         sprintf(achAvailLbl + 9, "%d%d", nRow, nColumn);
         sprintf(achNum + 12, "%d%d", nRow, nColumn);
@@ -3138,10 +3141,10 @@ CSWGuiPazaakGame::CSWGuiPazaakGame(CSWGuiManager* pManager, CSWPazaak* pPazaak,
     m_nHandPickMode = 0;
 #endif
     m_tutorial.SetCallback(this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiPazaakGame::HandleTutorialClose), 0);
+    m_tutorial.m_bEnabled    = bTutorialsEnabled;
 #if !KOTOR1
     m_tutorial.m_pPazaakGame = this;
 #endif
-    m_tutorial.m_bEnabled    = bTutorialsEnabled;
     m_dialog.SetAllowCancel(0);
 
 #ifdef K2_UI_XBOX
@@ -3290,7 +3293,7 @@ CSWGuiPazaakGame::CSWGuiPazaakGame(CSWGuiManager* pManager, CSWPazaak* pPazaak,
             CSWGuiPanel::InitControl(pNpcCard->m_label, achLblNpc, 1, 1, 0, 0, 0);
             SetIgnoreMouse(*pNpcCard, 1);
             m_aPlrBoard[n].SetEnabled(0);
-            m_aPlrBoard[n].m_bDragLatch = 0;
+            SetDragLatch(m_aPlrBoard[n], 0);
         }
     }
     // For the side-deck slots and the flip/change button pairs, four iterations cover cards 9..12
@@ -3336,7 +3339,7 @@ CSWGuiPazaakGame::CSWGuiPazaakGame(CSWGuiManager* pManager, CSWPazaak* pPazaak,
 #if KOTOR1  // K1: on a phone the flip buttons double in size about their centre
             int nScreenW, nScreenH;
             if (IosIsIphone(nScreenW, nScreenH)) {
-                CSWGuiExtent extent = GetExtent(m_aCardButtonsA[n]);
+                CSWGuiExtent extent = m_aCardButtonsA[n].GetExtent();
                 int nSize = extent.w;
                 extent.w = nSize * 2;
                 extent.h = nSize * 2;

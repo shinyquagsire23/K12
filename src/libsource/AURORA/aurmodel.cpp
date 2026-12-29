@@ -234,12 +234,14 @@ static void snprintff(char* buf, uint64_t n, const char* fmt, ...);
 
 static int GobFindInsertIdx(char* pszName)
 {
-    int nLow = 0;
-    int nHigh = gobs.m_count - 1;
+    int nLow, nHigh, nMid, nCmp;
+
+    nLow = 0;
+    nHigh = gobs.m_count - 1;
     while (nLow <= nHigh)
     {
-        int nMid = (nHigh + nLow) >> 1;
-        int nCmp = _stricmp(gobs.m_pData[nMid]->m_szName, pszName);
+        nMid = (nHigh + nLow) >> 1;
+        nCmp = _stricmp(gobs.m_pData[nMid]->m_szName, pszName);
         if (nCmp > 0)
             nHigh = nMid - 1;
         else if (nCmp < 0)
@@ -247,7 +249,7 @@ static int GobFindInsertIdx(char* pszName)
         else
         {
             nLow = nMid;
-            nHigh = nMid - 1;
+            break;
         }
     }
     return nLow;
@@ -799,9 +801,13 @@ CAurObject* Gob::HitCheckPart(CAurPart* a, Vector b, Vector c, Vector* d, CHitIn
     int bHit = 0;
 #if KOTOR1  // K1 shrinks the ray about the bounding sphere centre by the tunable
     if (IosCollisionRadiusMultiplier != 1.0f) {
+        b -= m_vMinSphereCenter;
+        c -= m_vMinSphereCenter;
         float fInv = 1.0f / IosCollisionRadiusMultiplier;
-        b = m_vMinSphereCenter + fInv * (b - m_vMinSphereCenter);
-        c = m_vMinSphereCenter + fInv * (c - m_vMinSphereCenter);
+        b *= fInv;
+        c *= fInv;
+        b += m_vMinSphereCenter;
+        c += m_vMinSphereCenter;
     }
 #endif
     b = RotatePoint(-m_qOrientation, b - m_vPosition);
@@ -3732,7 +3738,7 @@ static inline __attribute__((always_inline)) Vector operator*(const Quaternion& 
 
 Part::Part(MdlNode* p)
 {
-    m_scale.m_fScale = 1.0f;
+    m_fScale = 1.0f;
     m_pNode = p;
     m_pParent = 0;
     m_pGob = 0;
@@ -3913,7 +3919,7 @@ void Part::GetMinimumBoundingBox(Vector& outMin, Vector& outMax, float scale)
                   pPart->m_pNode->AsMdlNodeTriMesh()->m_nVertexCount == 0))
         pPart = 0;
 
-    float fLocalScale = scale * m_scale.m_fScale;
+    float fLocalScale = scale * m_fScale;
     if (pPart) {
         Vector vPosition;
         Quaternion qOrientation;
@@ -4181,7 +4187,7 @@ void Part::GetWorld(Vector& outPos, Quaternion& outOrient)
     }
 
     for (p = this; p != 0; p = p->m_pParent) {
-        outPos *= p->m_scale.m_fScale;
+        outPos *= p->m_fScale;
         outPos = RotateVector(outPos, p->m_qLocalOrientation);
         outPos = outPos + p->m_vLocalPosition;
         outOrient = p->m_qLocalOrientation * outOrient;
@@ -4200,7 +4206,7 @@ void Part::GetLocal(Vector& outPos, Quaternion& outOrient)
 
     if (m_pParent != 0) {
         m_pParent->GetLocal(outPos, outOrient);
-        fScale = m_pParent->m_scale.m_fScale;
+        fScale = m_pParent->m_fScale;
     } else if (m_pGob != 0) {
         outOrient = -m_pGob->m_qOrientation * outOrient;
         outPos = -m_pGob->m_qOrientation * (outPos - m_pGob->m_vPosition);
@@ -4470,13 +4476,13 @@ int GetOffset64(int nOffset, int nType) {
 #if KOTOR1  // K1 has no 45/46, adds 72
         {4, K2_PART_OFFSET(Part, m_pNode)},
         {8, K2_PART_OFFSET(Part, m_vLocalPosition)}, {20, K2_PART_OFFSET(Part, m_qLocalOrientation)},
-        {36, K2_PART_OFFSET(Part, m_scale)}, {40, K2_PART_OFFSET(Part, m_nNodeID)},
+        {36, K2_PART_OFFSET(Part, m_fScale)}, {40, K2_PART_OFFSET(Part, m_nNodeID)},
         {44, K2_PART_OFFSET(Part, m_bDrawEnabled)}, {48, K2_PART_OFFSET(Part, m_aChildren)},
         {60, K2_PART_OFFSET(Part, m_pParent)}, {64, K2_PART_OFFSET(Part, m_pGob)},
         {68, K2_PART_OFFSET(Part, m_pMaterial)}, {72, K2_PART_OFFSET(Part, m_nLocalPositionSet)}
 #else
         {4, K2_PART_OFFSET(Part, m_pNode)}, {8, K2_PART_OFFSET(Part, m_vLocalPosition)},
-        {20, K2_PART_OFFSET(Part, m_qLocalOrientation)}, {36, K2_PART_OFFSET(Part, m_scale)},
+        {20, K2_PART_OFFSET(Part, m_qLocalOrientation)}, {36, K2_PART_OFFSET(Part, m_fScale)},
         {40, K2_PART_OFFSET(Part, m_nNodeID)}, {44, K2_PART_OFFSET(Part, m_bDrawEnabled)},
         {45, K2_PART_OFFSET(Part, m_bHologramRendering)},
         {46, K2_PART_OFFSET(Part, m_bPerObjectIllumination)}, {48, K2_PART_OFFSET(Part, m_aChildren)},
@@ -4637,8 +4643,14 @@ PartTriMesh::PartTriMesh(MdlNode* node)
 
         for (i = 0; i < static_cast<short>(pMesh->m_nVertexCount); i++)
         {
+#if defined(__arm__) && KOTOR1  // ARCH SPLIT (audit later): the K1 armv7 image adds the two offsets before the pool pointer
+            float* pUV = reinterpret_cast<float*>(pPool + i * pMesh->m_nVertexStride + pMesh->m_nTex0Ofs + pMesh->m_nGeomBase);
+            m_pafBaseUVs[2 * i] = pUV[0];
+            m_pafBaseUVs[2 * i + 1] = pUV[1];
+#else
             m_pafBaseUVs[2 * i] = *reinterpret_cast<float*>(pPool + i * pMesh->m_nVertexStride + pMesh->m_nTex0Ofs + pMesh->m_nGeomBase);
             m_pafBaseUVs[2 * i + 1] = *reinterpret_cast<float*>(pPool + i * pMesh->m_nVertexStride + pMesh->m_nTex0Ofs + pMesh->m_nGeomBase + 4);
+#endif
         }
 
 #if KOTOR1
@@ -5245,7 +5257,7 @@ int PartAABB::HitCheckGeom(const Vector& p1, Vector& p2, Vector* pOut, CHitInfo*
 void* Part::HitCheck(Vector a, Vector b, Vector* c, CHitInfo* d, float scale)
 {
     void* hit = 0;
-    scale *= m_scale.m_fScale;
+    scale *= m_fScale;
     static Vector vTemp;
     if (scale == 1.0f) {
         vTemp.x = a.x - m_vLocalPosition.x;

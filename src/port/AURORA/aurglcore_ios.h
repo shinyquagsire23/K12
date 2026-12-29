@@ -23,7 +23,7 @@ public:
 
     List<uint64_t> m_aPoolIndex;
     List<int>           m_anPoolInUse;
-    unsigned int        m_nNumPools;
+    uint32_l_t          m_nNumPools;
 };
 
 class RequestPoolManagerVBO : public RequestPoolManager {
@@ -79,7 +79,7 @@ public:
     virtual void RestorePoolManager();
 
     char**        m_apPoolData;
-    unsigned int* m_anPoolSize;
+    uint32_l_t*   m_anPoolSize;
 };
 
 }   // namespace

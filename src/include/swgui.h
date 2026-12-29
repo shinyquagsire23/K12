@@ -50,6 +50,7 @@ public:
 #else
     virtual void SetExtent(const CSWGuiExtent& extent) { m_extent = extent; }
 #endif
+    const CSWGuiExtent& GetExtent() const { return m_extent; }
     virtual void SetActiveControl(CSWGuiControl* pControl, int flag) { K2_UNUSED(pControl); K2_UNUSED(flag); }
     virtual void HandleMouseOver(int bMouseIsOver) { K2_UNUSED(bMouseIsOver); }
     virtual int  HandleMouseCapturedMovement(int a, int b) { K2_UNUSED(a); K2_UNUSED(b); return 0; }

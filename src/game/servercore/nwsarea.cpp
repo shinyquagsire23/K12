@@ -3327,21 +3327,21 @@ int CSWSArea::PackAreaIntoMessage(int nX, int nY, int nZ, CSWSPlayer* pPlayer)
 {
     CSWSMessage* pMsg = g_pAppManager->m_pServerExoApp->GetSWSMessage();
     CExoString sUnused;
-    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
-    int j;
-    int nCount = 0;
     CGameObject* pObject;
-    unsigned int i;
+    CGameObjectArray* pObjectArray = g_pAppManager->m_pServerExoApp->GetObjectArray();
     CExoArrayList<unsigned long long> aWaypoints;
     CExoString sName;
     CExoString sValue;
-    CExoArrayList<int> aPins;
-    CExoArrayList<unsigned long long> aSounds;
-    CSWSCreature* pCreature;
+    int j;
+    int nCount = 0;
+    unsigned int i;
     CSWSWaypoint* pWaypoint;
-    Vector vPosition;
+    CSWSCreature* pCreature;
     CSWSScriptVarTable* pScriptVars;
     unsigned short nSoundCount;
+    Vector vPosition;
+    CExoArrayList<int> aPins;
+    CExoArrayList<unsigned long long> aSounds;
 
     if (pMsg == 0)
         return 0;
@@ -3476,7 +3476,7 @@ int CSWSArea::PackAreaIntoMessage(int nX, int nY, int nZ, CSWSPlayer* pPlayer)
         if (pWaypoint == 0)
             continue;
         pMsg->WriteOBJECTIDServer(pWaypoint->m_objectId);
-        vPosition = pWaypoint->m_position;
+        vPosition = pWaypoint->GetPositionValue();
         pMsg->WriteFLOAT(vPosition.x, 1.0f, 32);
         pMsg->WriteFLOAT(vPosition.y, 1.0f, 32);
         pMsg->WriteFLOAT(vPosition.z, 1.0f, 32);
@@ -3543,27 +3543,24 @@ int CSWSArea::PackAreaIntoMessage(int nX, int nY, int nZ, CSWSPlayer* pPlayer)
     }
 
     // -- placeables: two counts and two matching lists (lit, and "Static" == 1).
-    int nLitCount = 0;
-    int nStaticCount = 0;
-    for (int i = 0; i < m_aObjectsByX.m_count; i++)
+    unsigned short nLitCount = 0;
+    unsigned short nStaticCount = 0;
+    for (j = 0; j < m_aObjectsByX.m_count; j++)
     {
-        int bLightIsOn;
-        int bStatic;
-        CSWSPlaceable* pPlaceable =
-            g_pAppManager->m_pServerExoApp->GetPlaceableByGameObjectID(m_aObjectsByX.m_pArray[i]);
-        if (pPlaceable == 0)
-            continue;
-        bLightIsOn = pPlaceable->GetLightIsOn();
-        bStatic = pPlaceable->m_bStatic;
-        nLitCount += (bLightIsOn != 0);
-        nStaticCount += (bStatic == 1);
+        CSWSPlaceable* pPlaceable = g_pAppManager->m_pServerExoApp->GetPlaceableByGameObjectID(m_aObjectsByX.m_pArray[j]);
+        if (pPlaceable != 0) {
+            if (pPlaceable->GetLightIsOn())
+                nLitCount++;
+            if (pPlaceable->m_bStatic == 1)
+                nStaticCount++;
+        }
     }
 
     pMsg->WriteWORD(static_cast<unsigned short>(nLitCount), 16);
-    for (int i = 0; i < m_aObjectsByX.m_count; i++)
+    for (j = 0; j < m_aObjectsByX.m_count; j++)
     {
         CSWSPlaceable* pPlaceable =
-            g_pAppManager->m_pServerExoApp->GetPlaceableByGameObjectID(m_aObjectsByX.m_pArray[i]);
+            g_pAppManager->m_pServerExoApp->GetPlaceableByGameObjectID(m_aObjectsByX.m_pArray[j]);
         if (pPlaceable == 0)
             continue;
         if (pPlaceable->GetLightIsOn() == 0)
@@ -3581,10 +3578,10 @@ int CSWSArea::PackAreaIntoMessage(int nX, int nY, int nZ, CSWSPlayer* pPlayer)
     }
 
     pMsg->WriteWORD(static_cast<unsigned short>(nStaticCount), 16);
-    for (int i = 0; i < m_aObjectsByX.m_count; i++)
+    for (j = 0; j < m_aObjectsByX.m_count; j++)
     {
         CSWSPlaceable* pPlaceable =
-            g_pAppManager->m_pServerExoApp->GetPlaceableByGameObjectID(m_aObjectsByX.m_pArray[i]);
+            g_pAppManager->m_pServerExoApp->GetPlaceableByGameObjectID(m_aObjectsByX.m_pArray[j]);
         if (pPlaceable == 0)
             continue;
         if (pPlaceable->m_bStatic != 1)

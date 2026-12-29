@@ -533,10 +533,9 @@ int CServerExoAppInternal::SaveGame(unsigned int saveNumber, const CExoString& n
         }
     }
     char szParty[256] = {};
-    int nToGo;
+    int nToGo = std::max(nXPNeeded - nXP, 0);
     if (!sMember.IsEmpty() && nMemberLevel < 20) {
-        nToGo = nXPNeeded - nXP;
-        sprintf(szParty, pszPartyNote, sMember.CStr(), nToGo > 0 ? nToGo : 0, nMemberLevel + 1);
+        sprintf(szParty, pszPartyNote, sMember.CStr(), nToGo, nMemberLevel + 1);
         apNotes[2] = szParty;
     } else {
         apNotes[2] = szLevel;

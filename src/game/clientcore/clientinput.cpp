@@ -3033,6 +3033,7 @@ bool CClientExoAppInternal::WalkPlayerToPoint(float x, float y, float z, int a, 
     Vector vTarget(x, y, z);
     m_bShowWalkToRingVFX = b;
 
+    // The ring effect on the destination; it is loaded on first use.
     if (m_bShowWalkToRingVFX)
     {
         if (m_pWalkToRingVFX == NULL)
@@ -3040,41 +3041,48 @@ bool CClientExoAppInternal::WalkPlayerToPoint(float x, float y, float z, int a, 
             CSWCVisualEffect* pVfx = new CSWCVisualEffect(1);
             m_pWalkToRingVFX = pVfx;
             CResRef res("gui_walkto");
-            if (pVfx->LoadModel(res, MODEL_PART_BODY, 8) == 0)
-                goto lblWalk;
-            Gob* pGob = m_pWalkToRingVFX->GetModel(MODEL_PART_BODY, 1);
-            pGob->EnableForceAnimations();
-            pVfx = m_pWalkToRingVFX;
-            pVfx->m_bImpactOnly = 1;
-            pVfx->m_bDeleteWhenFinished = 0;
-            pVfx->m_bDetachWhenFinished = 1;
-            pVfx->m_bNoFinishDelay = 1;
-            pVfx->SetAnimateWhilePaused(1);
+            if (pVfx->LoadModel(res, MODEL_PART_BODY, 8) != 0)
+            {
+                Gob* pGob = m_pWalkToRingVFX->GetModel(MODEL_PART_BODY, 1);
+                pGob->EnableForceAnimations();
+                pVfx = m_pWalkToRingVFX;
+                pVfx->m_bImpactOnly = 1;
+                pVfx->m_bDeleteWhenFinished = 0;
+                pVfx->m_bDetachWhenFinished = 1;
+                pVfx->m_bNoFinishDelay = 1;
+                pVfx->SetAnimateWhilePaused(1);
+                m_pWalkToRingVFX->SetPosition(vTarget);
+                m_pWalkToRingVFX->SetAnimation(1);
+                if (m_moveTypeMode == 1)
+                {
+                    m_pWalkToRingVFX->AttachToScene(NULL);
+                }
+                else if (m_pModule && m_pModule->m_pArea && m_pModule->m_pArea->m_pScene)
+                {
+                    m_pWalkToRingVFX->AttachToScene(m_pModule->m_pArea->m_pScene);
+                }
+            }
         }
         else
         {
             m_pWalkToRingVFX->Reset();
-        }
-
-        m_pWalkToRingVFX->SetPosition(vTarget);
-        m_pWalkToRingVFX->SetAnimation(1);
-        if (m_moveTypeMode == 1)
-        {
-            m_pWalkToRingVFX->AttachToScene(NULL);
-        }
-        else if (m_pModule && m_pModule->m_pArea && m_pModule->m_pArea->m_pScene)
-        {
-            m_pWalkToRingVFX->AttachToScene(m_pModule->m_pArea->m_pScene);
+            m_pWalkToRingVFX->SetPosition(vTarget);
+            m_pWalkToRingVFX->SetAnimation(1);
+            if (m_moveTypeMode == 1)
+            {
+                m_pWalkToRingVFX->AttachToScene(NULL);
+            }
+            else if (m_pModule && m_pModule->m_pArea && m_pModule->m_pArea->m_pScene)
+            {
+                m_pWalkToRingVFX->AttachToScene(m_pModule->m_pArea->m_pScene);
+            }
         }
     }
 
-lblWalk:
     Vector vDelta = m_vLastMovePoint - vTarget;
-    if (static_cast<int>(g_pExoBase->m_pTimers->GetLowResolutionTimer()) - m_nLastMoveTimer <= 1000)
-    {
-        if (vDelta.x * vDelta.x + vDelta.y * vDelta.y < 0.01f)
-            return true;
-    }
+    bool bMoved = !(vDelta.x * vDelta.x + vDelta.y * vDelta.y < 0.01f);
+    if (static_cast<int>(g_pExoBase->m_pTimers->GetLowResolutionTimer()) - m_nLastMoveTimer <= 1000 && !bMoved)
+        return true;
 
     float fHitFraction;
     if (m_moveTypeMode != 1)
@@ -3100,11 +3108,7 @@ lblWalk:
         nRingDist = IsOutOfCombatRange(pPlayer, vTarget);
 
     unsigned short nFlags404 = pPlayer->m_nAIStateFlags;
-#if KOTOR1
     int bLocal = (nFlags404 & 2) ? nRingDist : 0;
-#else
-    int bLocal = nRingDist & (nFlags404 >> 1);
-#endif
     if (g_pAppManager->m_pClientExoApp->GetCaptureEventPlayBack() == 1 || g_pAppManager->m_pClientExoApp->GetCaptureEvents() == 1)
         bLocal = 0;
 #if KOTOR1

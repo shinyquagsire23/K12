@@ -956,15 +956,13 @@ void CSWGuiPanel::SetActiveControl(CSWGuiControl* pControl, int bPlaySound)
 }
 
 // Corrects the manager's mouse position against the panel's own origin and resolution.
-// EFFECTIVE (K1): ours hoists the m_extent x/y pair load above the first flag test; K1 loads it once in
-// each arm (4 B). Same loads and stores, armv7 -O3 exact.
 void CSWGuiPanel::GetLocalMouseCoords(int* pX, int* pY)
 {
     CSWGuiManager* pGuiMan = g_pGuiMan;
     *pX = pGuiMan->m_currentMousePos.x;
     *pY = pGuiMan->m_currentMousePos.y;
 
-    CSWGuiExtent extent = m_extent;
+    CSWGuiExtent extent = GetExtent();
 
     if (!(m_stateFlags & 1))
     {
@@ -3231,7 +3229,7 @@ void CSWGuiPanel::AddControl(CSWGuiControl* pControl)
 CSWGuiControl* CSWGuiPanel::HitCheckMouse(int x, int y)
 {
     int i;
-    CSWGuiExtent extent = m_extent;
+    CSWGuiExtent extent = GetExtent();
 
     if (!(m_stateFlags & 1))
     {

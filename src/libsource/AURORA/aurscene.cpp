@@ -1107,9 +1107,9 @@ void Scene::RenderSinglePass()
         {
             Matrix mat = CurrentCamera->m_qOrientation.getmatrix();
             Vector vCam = CurrentCamera->m_vPosition;
-            GLRender::SetVertexShaderConstant(92, mat.m_f[0], mat.m_f[3], mat.m_f[6], vCam.x);
-            GLRender::SetVertexShaderConstant(91, mat.m_f[1], mat.m_f[4], mat.m_f[7], vCam.y);
-            GLRender::SetVertexShaderConstant(90, mat.m_f[2], mat.m_f[5], mat.m_f[8], vCam.z);
+            GLRender::SetVertexShaderConstant(92, mat.m_vX.x, mat.m_vY.x, mat.m_vZ.x, vCam.x);
+            GLRender::SetVertexShaderConstant(91, mat.m_vX.y, mat.m_vY.y, mat.m_vZ.y, vCam.y);
+            GLRender::SetVertexShaderConstant(90, mat.m_vX.z, mat.m_vY.z, mat.m_vZ.z, vCam.z);
             GLRender::SetVertexShaderConstant(89, 0.0f, 0.0f, 0.0f, 1.0f);
         }
 
@@ -1256,9 +1256,9 @@ void Scene::RenderSinglePass()
     {
         Matrix mat = CurrentCamera->m_qOrientation.getmatrix();
         Vector vCam = CurrentCamera->m_vPosition;
-        GLRender::SetVertexShaderConstant(92, mat.m_f[0], mat.m_f[3], mat.m_f[6], vCam.x);
-        GLRender::SetVertexShaderConstant(91, mat.m_f[1], mat.m_f[4], mat.m_f[7], vCam.y);
-        GLRender::SetVertexShaderConstant(90, mat.m_f[2], mat.m_f[5], mat.m_f[8], vCam.z);
+        GLRender::SetVertexShaderConstant(92, mat.m_vX.x, mat.m_vY.x, mat.m_vZ.x, vCam.x);
+        GLRender::SetVertexShaderConstant(91, mat.m_vX.y, mat.m_vY.y, mat.m_vZ.y, vCam.y);
+        GLRender::SetVertexShaderConstant(90, mat.m_vX.z, mat.m_vY.z, mat.m_vZ.z, vCam.z);
         GLRender::SetVertexShaderConstant(89, 0.0f, 0.0f, 0.0f, 1.0f);
     }
 
@@ -1531,6 +1531,22 @@ __attribute__((visibility("hidden"))) volatile int g_nMeshSkipTexMax2;
 __attribute__((visibility("hidden"))) volatile int g_nMeshSkipPartMin = -1;
 __attribute__((visibility("hidden"))) volatile int g_nMeshSkipPartMax = -1;
 #endif
+#if KOTOR1
+// Gives every tile the mesh buckets drew its own opacity back.
+static void ResetTileFades(List<TileData*>& tileList)
+{
+    for (int i = 0; i < tileList.m_count; i++)
+    {
+        TileData* pTile = tileList.m_pData[i];
+        if (pTile)
+        {
+            pTile->m_nFadeState = TileData::FADE_NOT_CHECKED;
+            pTile->m_fOpacity = pTile->m_fBaseOpacity;
+        }
+    }
+}
+#endif
+
 void Scene::DoMeshBuckets()
 {
     List<TileData*> tileList;
@@ -1608,6 +1624,9 @@ void Scene::DoMeshBuckets()
 
     GLRender::EnableClientState(Aurora::kClientStateTexCoord);
 
+#if KOTOR1
+    ResetTileFades(tileList);
+#else
     for (int i = 0; i < tileList.m_count; i++)
     {
         TileData* pTile = tileList.m_pData[i];
@@ -1617,6 +1636,7 @@ void Scene::DoMeshBuckets()
             pTile->m_fOpacity = pTile->m_fBaseOpacity;
         }
     }
+#endif
 }
 
 void Scene::DoGobBuckets()
@@ -2259,7 +2279,10 @@ void Scene::RenderLensFlares()
                                        | (static_cast<int>(vColour.y * 255.0f) << 8)
                                        | (static_cast<int>(vColour.z * 255.0f) << 16);
 
-                for (k = 0; k < 4; k++)
+                // sic: the loop is entered at its test.
+                k = 0;
+                goto vertexTest;
+                do
                 {
                     paVerts[k].color = nColour;
                     paVerts[k].u = (k == 0 || k == 3) ? 0.0f : 1.0f;
@@ -2267,7 +2290,9 @@ void Scene::RenderLensFlares()
                     paVerts[k].pos[0] = (k == 0 || k == 3) ? -fSize : fSize;
                     paVerts[k].pos[1] = (k < 2) ? -fSize : fSize;
                     paVerts[k].pos[2] = 0.0f;
-                }
+                    k++;
+                vertexTest:;
+                } while (k < 4);
 
                 GLRender::UnlockPool(renderListToken);
                 GLRender::RenderObjectsVTCQuad(renderListToken, 4);

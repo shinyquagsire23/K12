@@ -1206,6 +1206,7 @@ CSWSDoor::CSWSDoor(unsigned long long objectId)
     : CSWSObject(CGameObject::OBJECT_TYPE_DOOR, objectId, 0),
       m_budgeVecA{}, m_budgeVecB{}, m_meshOutline(),
       m_orientation{1.0f, 0.0f, 0.0f, 0.0f} {
+    int i;
     g_pAppManager->m_pServerExoApp->GetServerAIMaster()->AddObject(this, 0);
     m_nAnimation = SERVER_ANIMATION_CLOSED;
     // Not ascending, and not arbitrary: see above.
@@ -1215,7 +1216,7 @@ CSWSDoor::CSWSDoor(unsigned long long objectId)
     m_oidLastUnlockedBy = OBJECT_INVALID;
     m_oidEnteringObject = OBJECT_INVALID;
     m_oidLastDisarmedBy = OBJECT_INVALID;
-    for (int i = 0; i < 15; i++)
+    for (i = 0; i < 15; i++)
         m_scriptSlots[i] = "default";
     m_appearance = 0;
     m_genericType = 0;
@@ -1225,8 +1226,8 @@ CSWSDoor::CSWSDoor(unsigned long long objectId)
     m_bTrapFlag = 0;
     m_bMineFlagged = 0;
     m_trapType = TRAP_TYPE_NONE;
-    m_bTrapDisarmable = 1;
     m_bTrapDetectable = 1;
+    m_bTrapDisarmable = 1;
     m_bTrapOneShot = 1;
     m_bearing = 0.0f;
     m_nFaction = 0;

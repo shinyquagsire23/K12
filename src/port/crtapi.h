@@ -48,11 +48,11 @@ typedef unsigned int StrnicmpCount;
 // (platforms/k1/k1crt.cpp).
 #if KOTOR1
 char* _strlwr(char* s) throw();
-char* _strupr(char* s) throw();
+char* _strupr(char* s);
 char* _itoa(int nValue, char* pszBuffer, int nRadix);
 #else
 extern "C" char* _strlwr(char* s) throw();
-extern "C" char* _strupr(char* s) throw();
+extern "C" char* _strupr(char* s);
 extern "C" char* _itoa(int nValue, char* pszBuffer, int nRadix);
 #endif
 

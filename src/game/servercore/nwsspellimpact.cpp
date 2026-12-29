@@ -626,7 +626,8 @@ Vector CSWSAreaOfEffectObject::GetPosition()
 // product.
 int CSWSAreaOfEffectObject::InAreaOfEffect(Vector vPos)
 {
-    Vector vSelf = GetPosition();
+    Vector vSelf;
+    vSelf = GetPosition();
     float fDx = vPos.x - vSelf.x;
     float fDy = vPos.y - vSelf.y;
     float fDz = vPos.z - vSelf.z;

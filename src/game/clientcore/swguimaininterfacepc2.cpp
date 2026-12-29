@@ -546,6 +546,7 @@ extern unsigned char IosActionMenuUp;
 extern float IOS_ACTION_MENU_GROW_X;
 #else
 static void ShowHelpInternal(int nPage, bool bGamepad);
+static void AddHelpPage(int nPage, bool bGamepad);
 #endif
 #if KOTOR1
 static int           g_nHelpPage;
@@ -922,7 +923,7 @@ static inline void IosAnchorLeftBottom(CSWGuiExtent& extent) {
 #if defined(K2_NO_FORTIFY)
 #define FmtBuf(pszBuf, nSize, ...) sprintf(pszBuf, __VA_ARGS__)
 #else
-static void FmtBuf(char* pBuf, unsigned int nSize, const char* szFmt, ...) {
+static void FmtBuf(char* pBuf, size_t nSize, const char* szFmt, ...) {
     __builtin_va_list va;
     __builtin_va_start(va, szFmt);
     __vsprintf_chk(pBuf, 0, nSize, szFmt, va);
@@ -3736,8 +3737,8 @@ static void ShowHelpInternal(int nPage) {
         return;
 #endif
     g_nHelpPage = nPage;
-    CGuiInGame* pInGameGui = g_pAppManager->m_pClientExoApp->GetInGameGui();
-    if (g_pGuiMan->PanelExists(&pInGameGui->m_pMainInterface->m_helpPanel))
+    CSWGuiMainInterface* pMain = g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface;
+    if (g_pGuiMan->PanelExists(&pMain->m_helpPanel))
         return;
     g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->AddHelpPanel(nPage);
     g_nHelpSavedPausedByCombat = g_pAppManager->m_pClientExoApp->GetPausedByCombat();
@@ -3756,16 +3757,16 @@ static void ShowHelpInternal(int nPage, bool bGamepad) {
     if (nPage > 3 && !bTouch)
         return;
     g_nHelpPage = nPage;
-    CGuiInGame* pInGameGui = g_pAppManager->m_pClientExoApp->GetInGameGui();
+    CSWGuiMainInterface* pMain = g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface;
     if (bGamepad) {
-        g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->AddHelpPanel(nPage, true);
+        AddHelpPage(nPage, true);
         return;
     }
-    if (g_pGuiMan->PanelExists(&pInGameGui->m_pMainInterface->m_helpPanel))
+    if (g_pGuiMan->PanelExists(&pMain->m_helpPanel))
         return;
-    g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->AddHelpPanel(nPage, false);
+    AddHelpPage(nPage, false);
 #if defined(K2_HOST_BUILD) && !defined(K2_UI_TOUCH)
-    if (!g_pGuiMan->PanelExists(&pInGameGui->m_pMainInterface->m_helpPanel))
+    if (!g_pGuiMan->PanelExists(&pMain->m_helpPanel))
         return;
 #endif
     g_nHelpSavedPausedByCombat = g_pAppManager->m_pClientExoApp->GetPausedByCombat();
@@ -4295,12 +4296,12 @@ void CSWGuiMainInterface::CSWGamepadMenuIos::LayoutGamepadMenu(bool bInitImages)
             extent = CSWGuiExtent(500, nY, 86, 98);
         } else {
             extent = CSWGuiExtent(500, nY, 86, 98);
-            m_menuButtons[i].SetExtent(extent);
-            m_menuButtons[i].SetActive(i == m_nSelectedEntry);
+            GetMenuButtons()[i].SetExtent(extent);
+            GetMenuButtons()[i].SetActive(i == m_nSelectedEntry);
             if (bInitImages)
-                AddControl(&m_menuButtons[i]);
+                AddControl(&GetMenuButtons()[i]);
             extent = m_menuButtons[i].m_extent;
-            m_menuButtons[i].ScaleExtentForResolution();
+            GetMenuButtons()[i].ScaleExtentForResolution();
         }
         extent.x -= 257;
         extent.y += 13;
@@ -5465,6 +5466,10 @@ void CSWGuiMainInterface::OnK1ConsoleBoxWheelDown(CSWGuiControl* pControl) {
 #endif
 
 #if KOTOR1
+static inline int GetSelectedActionIndex() {
+    return g_nSelectedAction;
+}
+
 void CSWGuiMainInterface::HandleInputEvent(int nType, int nValue) {
     int i;
     K2_UNUSED(nValue);
@@ -5561,6 +5566,7 @@ void CSWGuiMainInterface::HandleInputEvent(int nType, int nValue) {
     int nDir = 1;
     int nJump = 0;
     CSWGuiMainInterfaceAction* pAction;
+    int nIndex;
     switch (nType) {
     default:
         return;
@@ -5589,18 +5595,20 @@ void CSWGuiMainInterface::HandleInputEvent(int nType, int nValue) {
                 break;
         }
         return;
-    case INPUTEVENT_GUI_A:
-        if (ASLPlat_GetControllerPlugged() == 2) {
-            if (g_nSelectedAction < 0)
-                goto lDefault;
-            CSWGuiMainInterfaceAction* pSel = GetActionByIndex(g_nSelectedAction);
-            if (!pSel->m_bSelected || pSel->m_bEmpty)
-                return;
-            if (g_nSelectedAction >= 0 && g_nSelectedAction <= 3)
-                DoPersonalAction(g_nSelectedAction, nTarget);
-            else
-                DoTargetAction(g_nSelectedAction - 4, nTarget);
+    case INPUTEVENT_GUI_X:
+        if (ASLPlat_GetControllerPlugged() != 2) {
+            int nSelected = GetSelectedActionIndex();
+            nJump = 4 - nSelected;
+            if (bInCombatRound && nSelected == -1)
+                break;
             return;
+        }
+        if (g_nSelectedAction == -1)
+            nJump = 5;
+        if (bInCombatRound && g_nSelectedAction == -1)
+            nJump = 4 - g_nSelectedAction;
+        if (g_nSelectedAction == -1) {
+            break;
         }
     lPopup:
         if (g_nSelectedAction < 0)
@@ -5615,6 +5623,20 @@ void CSWGuiMainInterface::HandleInputEvent(int nType, int nValue) {
     lDefault:
         g_pAppManager->m_pClientExoApp->HandleInputEvent(INPUTEVENT_DEFAULT_ACTION, 1);
         return;
+    case INPUTEVENT_GUI_A:
+        if (ASLPlat_GetControllerPlugged() == 2) {
+            if (g_nSelectedAction < 0)
+                goto lDefault;
+            CSWGuiMainInterfaceAction* pSel = GetActionByIndex(g_nSelectedAction);
+            if (!pSel->m_bSelected || pSel->m_bEmpty)
+                return;
+            if (g_nSelectedAction >= 0 && g_nSelectedAction <= 3)
+                DoPersonalAction(g_nSelectedAction, nTarget);
+            else
+                DoTargetAction(g_nSelectedAction - 4, nTarget);
+            return;
+        }
+        goto lPopup;
     case INPUTEVENT_GUI_B:
         if (g_nSelectedAction == -1) {
             if (!pServer)
@@ -5637,50 +5659,39 @@ void CSWGuiMainInterface::HandleInputEvent(int nType, int nValue) {
         }
         bClear = true;
         break;
-    case INPUTEVENT_GUI_X:
-        if (ASLPlat_GetControllerPlugged() != 2) {
-            nJump = 4 - g_nSelectedAction;
-            if (bInCombatRound && g_nSelectedAction == -1)
-                break;
-            return;
-        }
-        if (g_nSelectedAction == -1)
-            nJump = 5;
-        if (bInCombatRound && g_nSelectedAction == -1)
-            nJump = 4 - g_nSelectedAction;
-        if (g_nSelectedAction == -1) {
-            break;
-        }
-        goto lPopup;
     case INPUTEVENT_GUI_Y:
         PopupGamepadMenu();
         return;
     }
-    if (g_nSelectedAction >= 0) {
-        pAction = GetActionByIndex(g_nSelectedAction);
-        if (pAction)
-            pAction->SetSelected(false);
-    }
+    pAction = GetActionByIndex(g_nSelectedAction);
+    if (g_nSelectedAction >= 0 && pAction)
+        goto lDeselect;
+lDeselected:
     if (bClear) {
         g_nSelectedAction = -1;
         return;
     }
     {
-        int nIndex = ((nJump ? nJump : nDir) + g_nSelectedAction + 7) % 7;
-        pAction = GetActionByIndex(nIndex);
-        for (i = 1; i < 7 && (!pAction || pAction->m_bEmpty); i++) {
-            int nNext = (nIndex + nDir + 7) % 7;
-            if (nNext == 0) {
+        nIndex = g_nSelectedAction;
+        for (i = 0; i < 7; i++) {
+            nIndex = (nIndex + (nJump ? nJump : nDir) + 7) % 7;
+            if (i > 0 && nIndex == 0) {
                 g_nSelectedAction = -1;
                 return;
             }
-            nIndex = nNext;
             pAction = GetActionByIndex(nIndex);
+            if (pAction && !pAction->m_bEmpty)
+                break;
+            nJump = 0;
         }
         g_nSelectedAction = nIndex;
     }
     if (pAction && !pAction->m_bEmpty)
         pAction->SetSelected(true);
+    return;
+lDeselect:
+    pAction->SetSelected(false);
+    goto lDeselected;
 }
 #else
 void CSWGuiMainInterface::HandleInputEvent(int nType, int nValue) {
@@ -9302,3 +9313,9 @@ void CSWGuiCharButton::UpdateToolTipText()
                               g_pTlkTable->GetSimpleString(STRREF_XP_NEEDED).CStr(), m_pChar->m_nXPToLevel);
     }
 }
+
+#if !KOTOR1
+static void AddHelpPage(int nPage, bool bGamepad) {
+    g_pAppManager->m_pClientExoApp->GetInGameGui()->m_pMainInterface->AddHelpPanel(nPage, bGamepad);
+}
+#endif

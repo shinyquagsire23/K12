@@ -1675,7 +1675,7 @@ void CSWGuiInGameEquip::UpdateInventory() {
                     m_lblToHitR.m_text.m_params.SetColor(CGuiInGame::COLOR_BLUE);
                     break;
                 }
-                m_apSlotLabels[nSlot].m_border.m_params.SetFillImage(GetIcon(nSlot));
+                m_apSlotLabels[nSlot].GetBorderParams().SetFillImage(GetIcon(nSlot));
                 bChanged = 1;
             }
         }

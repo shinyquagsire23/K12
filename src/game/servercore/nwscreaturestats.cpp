@@ -2432,7 +2432,7 @@ void CSWSCreatureStats::UpdateCombatInformation()
         nResistance = 0;
     m_pCombatInformation->m_nForceResistance = nResistance;
     m_pCombatInformation->m_bArmorCheckPenalty =
-        -(reinterpret_cast<unsigned char*>(&m_nArmorCheckPenalty)[1] + reinterpret_cast<unsigned char*>(&m_nArmorCheckPenalty)[0]);
+        -(m_nShieldCheckPenalty + m_nArmorCheckPenalty);
     m_pCombatInformation->SetDefaultDamageDie(GetUnarmedDamageDice());
     m_pCombatInformation->SetDefaultDamageDiceCount(GetUnarmedDamageDie());
     m_pCombatInformation->SetCritMultiplierOnHand(static_cast<unsigned char>(GetCriticalHitMultiplier(0)));
@@ -3792,6 +3792,7 @@ CSWSCreatureStats::CSWSCreatureStats(CSWSCreature* pOwner)
     m_numClasses = 1;
     m_nSkillPoints = 0;
     m_nArmorCheckPenalty = 0;
+    m_nShieldCheckPenalty = 0;
     m_nReserved6 = 0;
     m_nExperience = 0;
     m_nAlignment = 0;
@@ -4199,8 +4200,6 @@ int CSWSCreatureStats::GetCasterLevel(unsigned char classIndex)
 // Appends a class slot; a third class overwrites the second.
 int CSWSCreatureStats::HasForcePowerRequirments(unsigned int nSpellId)
 {
-    int* pnPrereq;
-    int64_t i;
     CSWSpell* pSpell = g_pRules->GetSpell(nSpellId);
     if (pSpell == 0)
         return 0;
@@ -4208,29 +4207,17 @@ int CSWSCreatureStats::HasForcePowerRequirments(unsigned int nSpellId)
     CExoString sPrerequisites = pSpell->m_sPrerequisites;
     if (m_bIsPC != 0 && pSpell->m_nUserType != CSWSpell::USERTYPE_MONSTERPOWER)
         return 0;
-#if KOTOR1
-    for (i = 0; pSpell->m_anPrereq2[i] != -1; i++)
-        if (!HasSpell(0, pSpell->m_anPrereq2[i], 1))
+    int nPrereq;
+    for (int i = 0; (nPrereq = pSpell->m_anPrereq2[i]) != -1; i++)
+        if (!HasSpell(0, nPrereq, 1))
             return 0;
-    for (i = 0; pSpell->m_anPrereq1[i] != -1; i++)
-        if (!HasSpell(0, pSpell->m_anPrereq1[i], 1))
+    for (int i = 0; (nPrereq = pSpell->m_anPrereq1[i]) != -1; i++)
+        if (!HasSpell(0, nPrereq, 1))
             return 0;
-#else
-    for (pnPrereq = pSpell->m_anPrereq2; *pnPrereq != -1; pnPrereq++)
-        if (!HasSpell(0, *pnPrereq, 1))
-            return 0;
-    for (pnPrereq = pSpell->m_anPrereq1; *pnPrereq != -1; pnPrereq++)
-        if (!HasSpell(0, *pnPrereq, 1))
-            return 0;
-#endif
-    for (i = 0; i < m_numClasses; i++) {
+    for (int i = 0; i < m_numClasses; i++) {
         unsigned char nSpellLevel = pSpell->GetSpellLevel(GetClass(static_cast<unsigned char>(i)));
         unsigned char nClassLevel = GetClassLevel(static_cast<unsigned char>(i), 0);
-#if KOTOR1
-        if (nSpellLevel != CSWSpell::SPELL_LEVEL_NONE && nClassLevel < nSpellLevel)
-#else
         if (nSpellLevel != CSWSpell::SPELL_LEVEL_NONE && nSpellLevel > nClassLevel)
-#endif
             return 0;
     }
     return 1;
@@ -4783,7 +4770,7 @@ char CSWSCreatureStats::GetSkillRank(unsigned char nSkill, CSWSObject* pObject, 
             nRank += static_cast<signed char>(m_nCHAMod);
         }
         if (g_pRules->m_paSkills[nSkill].m_flags & CSWSkill::FLAG_ARMOR_CHECK_PENALTY)
-            nRank += static_cast<signed char>(reinterpret_cast<unsigned char*>(&m_nArmorCheckPenalty)[1] + reinterpret_cast<unsigned char*>(&m_nArmorCheckPenalty)[0]);
+            nRank += static_cast<signed char>(m_nShieldCheckPenalty + m_nArmorCheckPenalty);
         CSWSPlaceable* pPlaceable = g_pAppManager->m_pServerExoApp->GetPlaceableByGameObjectID(
             m_pOwner->m_dialogOwnerId);
         switch (nSkill) {

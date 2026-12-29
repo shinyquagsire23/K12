@@ -4149,7 +4149,12 @@ void PartLightsaber::Draw(bool)
                     break;
                 vPrevious = vCurrent;
                 qPrevious = qCurrent;
+#if KOTOR1  // GAME SPLIT (audit later): the same blend; K1 armv7 needs two steps, K2 armv7 calls Interpolate
+                vCurrent = m_avSegmentPos[nCurrent] * (1.0f - fFraction);
+                vCurrent += m_avSegmentPos[nPrevious] * fFraction;
+#else
                 vCurrent = Interpolate(m_avSegmentPos[nCurrent], m_avSegmentPos[nPrevious], fFraction);
+#endif
                 qCurrent = slerp(m_aqSegmentOrient[nCurrent], m_aqSegmentOrient[nPrevious], fFraction);
                 lightsabertotalsegments++;
                 for (i = 0; i < static_cast<short>(MdlNodeLightsaber::NUM_SEGMENT_VERTS); i++) {
@@ -4451,13 +4456,10 @@ inline bool StaticPartNeedsMat(PartTriMesh* part, MdlNodeTriMesh* pNode, bool& b
             return true;
         }
     }
-    if (pNode->m_vDiffuse != g_vOne)
+    if (pNode->m_vDiffuse != g_vOne || part->m_fOpacity != 1.0f || part->m_vSelfIllumColor != g_vZero ||
+        part->m_pMaterial->m_bDecal)
         return true;
-    if (part->m_fOpacity != 1.0f)
-        return true;
-    if (part->m_vSelfIllumColor != g_vZero)
-        return true;
-    return part->m_pMaterial->m_bDecal;
+    return false;
 }
 
 // The gob's colour shift, fade and illumination applied to a dynamic part's material.
@@ -4674,7 +4676,7 @@ void Gob::PartDraw(Part* pPart, bool b)
     const Vector& v = pPart->m_vLocalPosition;
     const Quaternion& q = pPart->m_qLocalOrientation;
     Transform(v, q, 0);
-    ASLgl::glScalef(pPart->m_scale.m_fScale, pPart->m_scale.m_fScale, pPart->m_scale.m_fScale);
+    ASLgl::glScalef(pPart->m_fScale, pPart->m_fScale, pPart->m_fScale);
 
     if (pPart->AsPartTriMesh() == 0 || pPart->m_pNode == 0 ||
         static_cast<MdlNodeTriMesh*>(pPart->m_pNode)->m_bRender)
@@ -4896,9 +4898,9 @@ void PartSkin::Project(const Vector& light, float fDist, const Plane& plane, CAu
             mRotation = qbones[i].getmatrix();
             Vector& vBoneTranslation = tbones[i];
             nBone = 18 + 3 * nBone;
-            GLRender::SetVertexShaderConstant(nBone++, mRotation.m_f[0], mRotation.m_f[3], mRotation.m_f[6], vBoneTranslation.x);
-            GLRender::SetVertexShaderConstant(nBone++, mRotation.m_f[1], mRotation.m_f[4], mRotation.m_f[7], vBoneTranslation.y);
-            GLRender::SetVertexShaderConstant(nBone, mRotation.m_f[2], mRotation.m_f[5], mRotation.m_f[8], vBoneTranslation.z);
+            GLRender::SetVertexShaderConstant(nBone++, mRotation.m_vX.x, mRotation.m_vY.x, mRotation.m_vZ.x, vBoneTranslation.x);
+            GLRender::SetVertexShaderConstant(nBone++, mRotation.m_vX.y, mRotation.m_vY.y, mRotation.m_vZ.y, vBoneTranslation.y);
+            GLRender::SetVertexShaderConstant(nBone, mRotation.m_vX.z, mRotation.m_vY.z, mRotation.m_vZ.z, vBoneTranslation.z);
         }
     }
 
@@ -4951,8 +4953,8 @@ void Gob::PartVolumeProject(Part* pPart, Vector v, float f, Plane p)
 #if !KOTOR1
     counttrans++;
 #endif
-    if (pPart->m_scale.m_fScale != 1.0f)
-        ASLgl::glScalef(pPart->m_scale.m_fScale, pPart->m_scale.m_fScale, pPart->m_scale.m_fScale);
+    if (pPart->m_fScale != 1.0f)
+        ASLgl::glScalef(pPart->m_fScale, pPart->m_fScale, pPart->m_fScale);
 
     if (systemmemoryshadows || v.x != 0.0f || v.y != 0.0f || v.z != 0.0f)
     {

@@ -471,7 +471,10 @@ int CSWPazaak::FindPotentialSidecardTotal(CPazaakPlayer& player, int* pOutTotal,
                 j = 1;
                 break;
             default:
-                if ((type >= PAZAAK_CARD_PLUS_MINUS_1 && card.m_nCardType < PAZAAK_CARD_TIEBREAKER) || type == PAZAAK_CARD_TIEBREAKER) {
+                bool bHasTwoSigns = false;
+                if (PzType(card) >= PAZAAK_CARD_PLUS_MINUS_1 && PzType(card) <= PAZAAK_CARD_TIEBREAKER)
+                    bHasTwoSigns = true;
+                if (bHasTwoSigns) {
                     flip = (j == 2);
                     card.m_bIsNegative = flip;
                 } else {
@@ -564,6 +567,8 @@ int CSWPazaak::FindPotentialFlipTotal(CPazaakPlayer& player, int nTarget)
 int CSWPazaak::FindPotentialChangeTotal(CPazaakPlayer& player, int nTarget, int& rnBest, int nBest)
 {
     CPazaakCard& card = player.m_hand[nTarget];
+    int bFlippable = card.m_nCardType >= PAZAAK_CARD_PLUS_MINUS_1 && card.m_nCardType < PAZAAK_CARD_TIEBREAKER;
+    K2_UNUSED(bFlippable);
     int total = player.GetTotal();
     int newTotal;
     if (nBest == 0) {

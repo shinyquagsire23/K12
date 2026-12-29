@@ -526,14 +526,21 @@ static char* getnextline_file(void* pResource) {
     int nRead = static_cast<int>(SDL_RWread(p->m_pFile, p->m_pData, 1, p->m_nSize));
     bool bEol = false;
     for (int i = 0; i < nRead; i++) {
-        if (p->m_pData[i] == '\r' || p->m_pData[i] == '\n') {
+        switch (p->m_pData[i]) {
+        case '\r':
+        case '\n':
             if (!bEol) p->m_pData[i] = 0;
             bEol = true;
-        } else if (bEol) {
+            break;
+        default:
+            if (!bEol) break;
 #ifdef K2_FIX_ENGINE_BUGS
             SDL_RWseek(p->m_pFile, i - nRead, RW_SEEK_CUR);   // back to the next line's start
 #else
-            SDL_RWseek(p->m_pFile, nRead - i, p->m_nSize > nRead ? RW_SEEK_END : RW_SEEK_CUR);
+            if (nRead < p->m_nSize)
+                SDL_RWseek(p->m_pFile, nRead - i, RW_SEEK_END);
+            else
+                SDL_RWseek(p->m_pFile, nRead - i, RW_SEEK_CUR);
 #endif
             i = nRead;
             bEol = false;

@@ -1096,9 +1096,9 @@ void MdlNodeTriMesh::CalculateTangentSpaceBasis()
             vBinormal = Vector(-vBinormal.x, -vBinormal.y, -vBinormal.z);
             vNormal = Vector(-vNormal.x, -vNormal.y, -vNormal.z);
         }
-        matBasis.Rows()[0] = vTangent;
-        matBasis.Rows()[1] = vBinormal;
-        matBasis.Rows()[2] = vNormal;
+        matBasis.m_vX = vTangent;
+        matBasis.m_vY = vBinormal;
+        matBasis.m_vZ = vNormal;
         paMatrices[nFace] = matBasis;
     }
 
@@ -1127,36 +1127,36 @@ void MdlNodeTriMesh::CalculateTangentSpaceBasis()
                               Vector(0.0f, 0.0f, 0.0f));
             int nIndex;
             for (nIndex = 0; nIndex < lstFaces.m_count; nIndex++) {
-                matAverage.Rows()[0] += paMatrices[lstFaces[nIndex]].Rows()[0];
-                matAverage.Rows()[1] += paMatrices[lstFaces[nIndex]].Rows()[1];
-                matAverage.Rows()[2] += paMatrices[lstFaces[nIndex]].Rows()[2];
+                matAverage.m_vX += paMatrices[lstFaces[nIndex]].m_vX;
+                matAverage.m_vY += paMatrices[lstFaces[nIndex]].m_vY;
+                matAverage.m_vZ += paMatrices[lstFaces[nIndex]].m_vZ;
             }
-            matAverage.Rows()[0].Normalize();
-            matAverage.Rows()[1].Normalize();
-            matAverage.Rows()[2].Normalize();
+            matAverage.m_vX.Normalize();
+            matAverage.m_vY.Normalize();
+            matAverage.m_vZ.Normalize();
             matAverage = Transpose(matAverage);
 
             int nVertex = static_cast<short>(m_faces[nFace].m_anVertIndices[nCorner]);
 #if KOTOR1
-            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase)).Set(matAverage.m_f[0]);
-            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 4)).Set(matAverage.m_f[3]);
-            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 8)).Set(matAverage.m_f[6]);
-            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 12)).Set(matAverage.m_f[1]);
-            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 16)).Set(matAverage.m_f[4]);
-            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 20)).Set(matAverage.m_f[7]);
-            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 24)).Set(matAverage.m_f[2]);
-            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 28)).Set(matAverage.m_f[5]);
-            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 32)).Set(matAverage.m_f[8]);
+            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase)).Set(matAverage.m_vX.x);
+            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 4)).Set(matAverage.m_vY.x);
+            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 8)).Set(matAverage.m_vZ.x);
+            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 12)).Set(matAverage.m_vX.y);
+            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 16)).Set(matAverage.m_vY.y);
+            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 20)).Set(matAverage.m_vZ.y);
+            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 24)).Set(matAverage.m_vX.z);
+            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 28)).Set(matAverage.m_vY.z);
+            CAlignedPtr<float>(reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 32)).Set(matAverage.m_vZ.z);
 #else
-            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase) = matAverage.m_f[0];
-            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 4) = matAverage.m_f[3];
-            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 8) = matAverage.m_f[6];
-            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 12) = matAverage.m_f[1];
-            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 16) = matAverage.m_f[4];
-            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 20) = matAverage.m_f[7];
-            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 24) = matAverage.m_f[2];
-            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 28) = matAverage.m_f[5];
-            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 32) = matAverage.m_f[8];
+            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase) = matAverage.m_vX.x;
+            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 4) = matAverage.m_vY.x;
+            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 8) = matAverage.m_vZ.x;
+            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 12) = matAverage.m_vX.y;
+            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 16) = matAverage.m_vY.y;
+            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 20) = matAverage.m_vZ.y;
+            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 24) = matAverage.m_vX.z;
+            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 28) = matAverage.m_vY.z;
+            *reinterpret_cast<float*>(pPool + nVertex * m_nVertexStride + m_nTangentOfs + m_nGeomBase + 32) = matAverage.m_vZ.z;
 #endif
         }
     }

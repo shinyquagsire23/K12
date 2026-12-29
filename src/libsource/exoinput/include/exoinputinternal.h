@@ -167,6 +167,7 @@ struct CExoDeviceBuffer {
     unsigned char      m_aReserved1[4];
     CExoDeviceBuffer();
     ~CExoDeviceBuffer();
+    unsigned int GetNumEvents() { return m_nCount; }
 };
 
 // Raw mouse sample from the device's GetMouseState, in mickies.

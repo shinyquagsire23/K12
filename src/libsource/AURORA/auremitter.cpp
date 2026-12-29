@@ -358,18 +358,10 @@ void PartEmitter::moveParticleStandard(float fDeltaT)
 
     // The two node toggles the loop needs, read once.
     int nInheriting = pNode->IsInheriting();
-    int nBouncing = pNode->m_nEmitterFlags & MdlNodeEmitter::kEmitterBouncing;
+    bool bBouncing = pNode->m_nEmitterFlags & MdlNodeEmitter::kEmitterBouncing;
 
     // The frame-rate clamps are a fade step of 0.033 s of frame time held between 0.5 and 1,
     // and the frame-time-scaled speed ceiling the bounce test uses.
-    float fAlpha = 0.033f / fDeltaT;
-    if (fAlpha > 1.0f)
-        fAlpha = 1.0f;
-    float fAlphaMax = fAlpha;
-    if (fAlphaMax < 0.5f)
-        fAlphaMax = 0.5f;
-    float fOneMinusDt = 1.0f - fDeltaT;
-    float fDt26 = fDeltaT * 26.0f;
 
     // The wind sample, refreshed once per group of six particles.
     Vector vWind;
@@ -430,10 +422,10 @@ void PartEmitter::moveParticleStandard(float fDeltaT)
 
         // Gravity on the vertical component alone, then the frame-rate-independent speed decay.
         pParticle->m_vSpreadVelocity.z = pParticle->m_vSpreadVelocity.z + m_fMass * -9.81f * fDeltaT;
-        float fSpeed = pParticle->m_fSpeed * fOneMinusDt;
+        float fSpeed = pParticle->m_fSpeed * (1.0f - fDeltaT);
         pParticle->m_fSpeed = fSpeed < 0.0f ? -fSpeed : fSpeed;
 
-        if (nBouncing)
+        if (bBouncing)
         {
             m_pHitInfo->ClearOutput();
             // A chunky emitter must exclude its own particles' meshes from the probe, or the
@@ -446,8 +438,11 @@ void PartEmitter::moveParticleStandard(float fDeltaT)
                     m_pHitInfo->m_ignoreList.Add(pChunk);
             }
 
-            if (currentscene->HitCheck(vPos, pParticle->m_vPosition,
-                                       &pParticle->m_vPosition, m_pHitInfo) != 0)
+            Vector vNewPos;
+            vNewPos.z = pParticle->m_vPosition.z;
+            vNewPos.y = pParticle->m_vPosition.y;
+            vNewPos.x = pParticle->m_vPosition.x;
+            if (currentscene->HitCheck(vPos, vNewPos, &pParticle->m_vPosition, m_pHitInfo) != 0)
             {
 #ifdef K2_FIX_ENGINE_BUGS
                 fMagnitude = 0.0f;
@@ -466,10 +461,15 @@ void PartEmitter::moveParticleStandard(float fDeltaT)
                     }
                     else
                     {
+                        float fBounceScale = 0.033f / fDeltaT;
+                        if (fBounceScale > 1.0f)
+                            fBounceScale = 1.0f;
+                        if (fBounceScale < 0.5f)
+                            fBounceScale = 0.5f;
                         pParticle->m_vSpreadVelocity =
                             (m_pHitInfo->m_vHitNormal * -2.0f * dot(m_pHitInfo->m_vHitNormal, pParticle->m_vSpreadVelocity) +
                              pParticle->m_vSpreadVelocity) * 0.75f;
-                        pParticle->m_vSpreadVelocity.z = pParticle->m_vSpreadVelocity.z * m_fBounceCoeff * fAlphaMax;
+                        pParticle->m_vSpreadVelocity.z = pParticle->m_vSpreadVelocity.z * m_fBounceCoeff * fBounceScale;
                         fMagnitude = pParticle->m_vSpreadVelocity.x * pParticle->m_vSpreadVelocity.x
                                    + pParticle->m_vSpreadVelocity.y * pParticle->m_vSpreadVelocity.y
                                    + pParticle->m_vSpreadVelocity.z * pParticle->m_vSpreadVelocity.z;
@@ -490,7 +490,7 @@ void PartEmitter::moveParticleStandard(float fDeltaT)
                 }
                 else if (acosf(m_pHitInfo->m_vHitNormal.x < 0 ? -m_pHitInfo->m_vHitNormal.x : m_pHitInfo->m_vHitNormal.x) > 0.7853982f
                          && acosf(m_pHitInfo->m_vHitNormal.y < 0 ? -m_pHitInfo->m_vHitNormal.y : m_pHitInfo->m_vHitNormal.y) > 0.7853982f
-                         && fMagnitude < fDt26)
+                         && fMagnitude < fDeltaT * 26.0f)
                 {
                 reorient:
                     pParticle->m_bLanded = true;
@@ -1609,13 +1609,13 @@ void LightningEmitter::Update(float fDeltaT)
                         Particle* pParticle = m_lParticles[j];
                         float fRandom = (rand_wincompatible() % static_cast<int>(fRange * 100.0f)) * 0.01;
                         m_lParticles[j]->m_vPosition = pParticle->m_vPosition +
-                            vOffset * fRandom * m_fLightningScale * m_scale.m_fScale;
+                            vOffset * fRandom * m_fLightningScale * m_fScale;
                     }
                 }
                 else
                 {
                     float fRange = sqrtf(vDistance.x * vDistance.x + vDistance.y * vDistance.y + vDistance.z * vDistance.z) / m_lParticles.m_count * 0.5f;
-                    fRange = m_fLightningScale * m_scale.m_fScale * fRange;
+                    fRange = m_fLightningScale * m_fScale * fRange;
                     Vector vLongitudinal = fRange * normalize(vDistance);
                     Vector vJitterDirection = m_vJitterAxis;
                     int nAngleRange = static_cast<int>(m_fLightningZigzag);
@@ -3044,7 +3044,7 @@ void PartEmitter::RenderLinked()
     Quaternion qFrame;
     Quaternion qCamera;
 #endif
-    int j;
+    int i;
     Vector vAxisX = CurrentCamera->m_qOrientation.xdir();
     Vector vAxisY = CurrentCamera->m_qOrientation.ydir();
     Vector vAxisZ = CurrentCamera->m_qOrientation.zdir();
@@ -3061,21 +3061,17 @@ void PartEmitter::RenderLinked()
     float fFrameStep;
     int nXGrid;
     int nYGrid;
-    float fInvXGrid;
-    float fInvYGrid;
     int bBlendWasEnabled;
-    float fTileAlpha;
-    float fGobAlpha;
     LightningEmitter* pLightning = AsLightningEmitter();
 
     // The per-particle ribbon positions are the particle's own position, plus the bolt's fragment
     // vector at the same index when this emitter is a lightning bolt.
     lPositions.SetSize(m_lParticles.m_count);
-    for (j = 0; j < m_lParticles.m_count; j++)
+    for (i = 0; i < m_lParticles.m_count; i++)
     {
-        lPositions.m_pData[j] = m_lParticles.m_pData[j]->m_vPosition;
+        lPositions.m_pData[i] = m_lParticles.m_pData[i]->m_vPosition;
         if (pLightning != NULL)
-            lPositions.m_pData[j] += pLightning->m_lParticleOffsets.m_pData[j];
+            lPositions.m_pData[i] += pLightning->m_lParticleOffsets.m_pData[i];
     }
 
     if (renderemitterspheres)
@@ -3141,14 +3137,12 @@ void PartEmitter::RenderLinked()
 
     updateParticleFrame(fFade);
     particlecount += m_lParticles.m_count;
-    fInvXGrid = 1.0f / static_cast<float>(nXGrid);
-    fInvYGrid = 1.0f / static_cast<float>(nYGrid);
+    float fInvXGrid = 1.0f / static_cast<float>(nXGrid);
+    float fInvYGrid = 1.0f / static_cast<float>(nYGrid);
 
-    fTileAlpha = GetTileAlpha();
-    fGobAlpha = GetGobAlpha();
+    float fTileAlpha = GetTileAlpha();
+    float fGobAlpha = GetGobAlpha();
 
-
-    int i;
     for (i = 0; i < m_lParticles.m_count; i++)
     {
         // The particle's colour, its secondary alpha value and its two ribbon widths.
@@ -3267,12 +3261,11 @@ void PartEmitter::RenderLinked()
                                 | (static_cast<unsigned int>(vColor.z * 255.0f) << 16)
                                 | (static_cast<unsigned int>((fGobAlpha * (fTileAlpha * fAlpha)) * 255.0f) << 24);
 
-            int nVertex = i * 4;
             for (int k = 0; k < 4; k++)
-                particlePool[nVertex + k].color = nColor;
+                particlePool[4 * i + k].color = nColor;
 
             Vector vCorner;
-            if (nVertex > 0)
+            if (i > 0)
             {
                 vCorner.x = particlePool[4 * i - 3].pos[0];
                 vCorner.y = particlePool[4 * i - 3].pos[1];
@@ -3302,7 +3295,7 @@ void PartEmitter::RenderLinked()
             particlePool[4 * i + 2].u = static_cast<float>(nRemainder) * fInvXGrid;
             particlePool[4 * i + 2].v = 1.0f - static_cast<float>(nFrame) * fInvYGrid;
 
-            if (nVertex > 0)
+            if (i > 0)
             {
                 vCorner.x = particlePool[4 * i - 2].pos[0];
                 vCorner.y = particlePool[4 * i - 2].pos[1];

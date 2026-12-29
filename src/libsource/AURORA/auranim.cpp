@@ -122,7 +122,7 @@ extern int quaternionidentityoptimization;
 enum {
     kTargetPosition = K2_OFFSETOF(Part, m_vLocalPosition),
     kTargetOrientation = K2_OFFSETOF(Part, m_qLocalOrientation),
-    kTargetScale = K2_OFFSETOF(Part, m_scale),
+    kTargetScale = K2_OFFSETOF(Part, m_fScale),
 };
 
 bool TreeHasSingleTexture(Part* pPart);

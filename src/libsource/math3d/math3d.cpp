@@ -352,24 +352,22 @@ int equal(const Vector& a, const Vector& b)
 
 float Determinant(Matrix m)
 {
-    return m.m_f[0]*m.m_f[4]*m.m_f[8] + m.m_f[3]*m.m_f[7]*m.m_f[2] + m.m_f[6]*m.m_f[1]*m.m_f[5]
-         - m.m_f[0]*m.m_f[7]*m.m_f[5] - m.m_f[3]*m.m_f[1]*m.m_f[8] - m.m_f[6]*m.m_f[4]*m.m_f[2];
+    return m.m_vX.x*m.m_vY.y*m.m_vZ.z + m.m_vY.x*m.m_vZ.y*m.m_vX.z + m.m_vZ.x*m.m_vX.y*m.m_vY.z
+         - m.m_vX.x*m.m_vZ.y*m.m_vY.z - m.m_vY.x*m.m_vX.y*m.m_vZ.z - m.m_vZ.x*m.m_vY.y*m.m_vX.z;
 }
 
-// EFFECTIVE: K1 armv7: ours narrows the outer `(i + 1) % 3` to a byte (`uxtb`) and loads `pB[e]` before
-// `pA[c]`; the loop and its cofactor order are the image's.
 Matrix Inverse(Matrix m)
 {
     static Matrix r;
     float d = Determinant(m);
     // The adjugate over the determinant: each element is the cofactor of the transposed position.
     for (unsigned short i = 0; i < 3; i++) {
-        const float* pA = &m.m_f[(i + 1) % 3 * 3];
-        const float* pB = &m.m_f[(i + 2) % 3 * 3];
+        const float* pA = &m.Elements()[(i + 1) % 3 * 3];
+        const float* pB = &m.Elements()[(i + 2) % 3 * 3];
         for (int j = 0; j < 3; j++) {
             int c = (j + 1) % 3;
             int e = (j + 2) % 3;
-            r.m_f[j * 3 + i] = (pA[c] * pB[e] - pA[e] * pB[c]) / d;
+            r.Elements()[j * 3 + i] = (pA[c] * pB[e] - pA[e] * pB[c]) / d;
         }
     }
     return r;
@@ -377,22 +375,22 @@ Matrix Inverse(Matrix m)
 
 Matrix inverse2(Matrix m)
 {
-    m.Rows()[2] = Vector(0.0f, 0.0f, 1.0f);
-    m.m_f[5] = 0.0f;
-    m.m_f[2] = 0.0f;
+    m.m_vZ = Vector(0.0f, 0.0f, 1.0f);
+    m.m_vY.z = 0.0f;
+    m.m_vX.z = 0.0f;
     float fDet = Determinant(m);
-    float fTemp = m.m_f[0];
-    m.m_f[0] = m.m_f[4];
-    m.m_f[4] = fTemp;
-    m.m_f[1] = -m.m_f[1];
-    m.m_f[3] = -m.m_f[3];
+    float fTemp = m.m_vX.x;
+    m.m_vX.x = m.m_vY.y;
+    m.m_vY.y = fTemp;
+    m.m_vX.y = -m.m_vX.y;
+    m.m_vY.x = -m.m_vY.x;
     float fInv = 1.0f / fDet;
-    m.m_f[0] = fInv * m.m_f[0];
-    m.m_f[1] = fInv * m.m_f[1];
-    m.m_f[2] = fInv * m.m_f[2];
-    m.m_f[3] = fInv * m.m_f[3];
-    m.m_f[4] = fInv * m.m_f[4];
-    m.m_f[5] = fInv * m.m_f[5];
+    m.m_vX.x = fInv * m.m_vX.x;
+    m.m_vX.y = fInv * m.m_vX.y;
+    m.m_vX.z = fInv * m.m_vX.z;
+    m.m_vY.x = fInv * m.m_vY.x;
+    m.m_vY.y = fInv * m.m_vY.y;
+    m.m_vY.z = fInv * m.m_vY.z;
     return m;
 }
 
@@ -424,8 +422,8 @@ inline float fMaxAbs3(float a, float b, float c)
 
 Matrix Transpose(const Matrix& m)
 {
-    return Matrix(Vector(m.m_f[0], m.m_f[3], m.m_f[6]), Vector(m.m_f[1], m.m_f[4], m.m_f[7]),
-                  Vector(m.m_f[2], m.m_f[5], m.m_f[8]));
+    return Matrix(Vector(m.m_vX.x, m.m_vY.x, m.m_vZ.x), Vector(m.m_vX.y, m.m_vY.y, m.m_vZ.y),
+                  Vector(m.m_vX.z, m.m_vY.z, m.m_vZ.z));
 }
 
 
@@ -443,23 +441,22 @@ static inline __attribute__((always_inline)) float norm(const Vector& v)
 
 float norm(const Matrix& m)
 {
-    return norm(m.Rows()[0]) > (norm(m.Rows()[1]) > norm(m.Rows()[2]) ? norm(m.Rows()[1]) : norm(m.Rows()[2]))
-               ? norm(m.Rows()[0])
-               : (norm(m.Rows()[1]) > norm(m.Rows()[2]) ? norm(m.Rows()[1]) : norm(m.Rows()[2]));
+    return norm(m.m_vX) > (norm(m.m_vY) > norm(m.m_vZ) ? norm(m.m_vY) : norm(m.m_vZ))
+               ? norm(m.m_vX)
+               : (norm(m.m_vY) > norm(m.m_vZ) ? norm(m.m_vY) : norm(m.m_vZ));
 }
 
 Vector operator*(const Matrix& m, const Vector& v)
 {
-    return Vector(m.m_f[0]*v.x + m.m_f[3]*v.y + m.m_f[6]*v.z,
-                  m.m_f[1]*v.x + m.m_f[4]*v.y + m.m_f[7]*v.z,
-                  m.m_f[2]*v.x + m.m_f[5]*v.y + m.m_f[8]*v.z);
+    return Vector(m.m_vX.x*v.x + m.m_vY.x*v.y + m.m_vZ.x*v.z,
+                  m.m_vX.y*v.x + m.m_vY.y*v.y + m.m_vZ.y*v.z,
+                  m.m_vX.z*v.x + m.m_vY.z*v.y + m.m_vZ.z*v.z);
 }
 
 // Each row of b transformed by m.
 Matrix operator*(const Matrix& m, const Matrix& b)
 {
-    const Vector* pRows = b.Rows();
-    return Matrix(m * pRows[0], m * pRows[1], m * pRows[2]);
+    return Matrix(m * b.m_vX, m * b.m_vY, m * b.m_vZ);
 }
 
 float* Augment(const Matrix& m)
@@ -468,18 +465,18 @@ float* Augment(const Matrix& m)
     for (int i = 0; i < 16; i++)
         p[i] = 0.0f;
     p[15] = 1.0f;
-    p[0] = m.m_f[0]; p[4] = m.m_f[1]; p[8]  = m.m_f[2];
-    p[1] = m.m_f[3]; p[5] = m.m_f[4]; p[9]  = m.m_f[5];
-    p[2] = m.m_f[6]; p[6] = m.m_f[7]; p[10] = m.m_f[8];
+    p[0] = m.m_vX.x; p[4] = m.m_vX.y; p[8]  = m.m_vX.z;
+    p[1] = m.m_vY.x; p[5] = m.m_vY.y; p[9]  = m.m_vY.z;
+    p[2] = m.m_vZ.x; p[6] = m.m_vZ.y; p[10] = m.m_vZ.z;
     return p;
 }
 
 Quaternion Matrix::getquaternion() const
 {
     Quaternion q;
-    Vector vRow0 = Rows()[0];
-    Vector vRow1 = Rows()[1];
-    Vector vRow2 = Rows()[2];
+    Vector vRow0 = m_vX;
+    Vector vRow1 = m_vY;
+    Vector vRow2 = m_vZ;
     float m[3][3];
     for (int c = 0; c < 3; c++) {
         m[0][c] = (&vRow0.x)[c];

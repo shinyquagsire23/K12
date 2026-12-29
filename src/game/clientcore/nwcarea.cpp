@@ -1770,9 +1770,9 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
     delete[] aEnvValues;
 
     if (m_pMiniGame != 0) {
-        char sName[17];  // CopyToString writes 17 bytes (NUL at [16])
         int nTracks = pLayout->GetTrackCount();
         if (nTracks > 0) {
+            char sName[17];  // CopyToString writes 17 bytes (NUL at [16])
             for (i = 0; i < nTracks; i++) {
                 pLayout->GetTrackName(i).CopyToString(sName);
                 m_pMiniGame->AddTrack(CResRef(sName), pLayout->GetTrackPosition(i));
@@ -1780,6 +1780,7 @@ int CSWCArea::LoadArea(CAurCamera* pCamera, CGuiAreaLoadscreen* pLoadscreen, int
         }
         int nObstacles = pLayout->GetObstacleCount();
         if (nObstacles > 0) {
+            char sName[17];
             for (i = 0; i < nObstacles; i++) {
                 pLayout->GetObstacleName(i).CopyToString(sName);
                 m_pMiniGame->AddObstacle(CResRef(sName), pLayout->GetObstaclePosition(i));

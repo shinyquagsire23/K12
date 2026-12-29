@@ -330,6 +330,7 @@ public:
     // Forwards the powered flag to the client twin.
     void PowerItem(int a, int b, int c);
     CSWItemProperty* GetActiveProperty(int nIndex);
+    int GetPassiveProperties();
     CSWItemProperty* GetPassiveProperty(int nIndex);
     // True when this property type is charge consuming.
     int  ActiveProperty(unsigned short nType);

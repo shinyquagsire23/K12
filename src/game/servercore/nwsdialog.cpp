@@ -69,7 +69,7 @@ bool s_oondarDone;
 #include "port/crtapi.h"
 #include "exostringinline.h"
 #if !KOTOR1
-static void FormatPath(char* pBuf, int nLen, const char* pszFmt, ...) {
+static void FormatPath(char* pBuf, size_t nLen, const char* pszFmt, ...) {
     __builtin_va_list ap;
     __builtin_va_start(ap, pszFmt);
     __vsprintf_chk(pBuf, 0, nLen, pszFmt, ap);

@@ -111,6 +111,7 @@ public:
     unsigned long long GetId() { return m_objectId; }
     unsigned long long GetAreaId() { return m_cachedAreaId; }
     Vector* GetPosition() { return &m_position; }
+    Vector  GetPositionValue() const { return m_position; }
     virtual short GetMaxHitPoints(int a) { K2_UNUSED(a); return static_cast<short>(m_hitPoints); }
     virtual short GetCurrentHitPoints(int a);
     virtual void DoDamage(int amount);

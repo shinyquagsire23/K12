@@ -666,8 +666,8 @@ int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
             }
             else if (nType == NCS_TYPE_VECTOR_FLOAT || nType == NCS_TYPE_FLOAT_VECTOR)
             {
-                Vector vValue;
                 float fValue K2_UNSET;
+                Vector vValue;
                 if (nType == NCS_TYPE_VECTOR_FLOAT)
                 {
                     if (!StackPopFloat(&fValue) || !StackPopVector(&vValue)) return -SCRIPT_ERROR_STACK_UNDERFLOW;

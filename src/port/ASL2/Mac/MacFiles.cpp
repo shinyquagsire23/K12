@@ -101,9 +101,9 @@ FileMappingHANDLE::FileMappingHANDLE(void* pUnk, unsigned int nProtect)
     m_hFile = static_cast<HANDLE_Mac*>(pUnk);
     if (pUnk != 0)
         m_pFileHandle->AddRef();
-    m_bMapped = 1;
     m_nProtect = nProtect;
     m_nMappingSize = 0;
+    m_bMapped = 1;
     m_nMapFD = -1;
 }
 

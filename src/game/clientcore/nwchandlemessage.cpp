@@ -4902,138 +4902,141 @@ int CSWCMessage::HandleServerToPlayerPlayerList(unsigned char nType)
     CExoString sUnused;
     CExoString sFirstName;
     CExoString sLastName;
-    CResRef    resPortrait;
-    CExoLinkedList<CSWCPlayer>* pList;
-    unsigned char nCount;
-    unsigned int nPlayerId;
     CSWCPlayer* pPlayer;
 
-    if (MessageReadOverflow(1))
-        return 0;
-
-    pList = g_pAppManager->m_pClientExoApp->GetPlayerList();
-    g_pAppManager->m_pClientExoApp->GetInGameGui();
-
-    if (nType == MSG_PLAYER_LIST_ALL)
+    do
     {
-        // Sub-opcode 1 replaces the roster wholesale, so drain it first. The list is type-erased.
-        while (pList->m_pInternal->m_pHead != 0)
-        {
-            CSWCPlayer* pOld = static_cast<CSWCPlayer*>(pList->RemoveHead());
-            if (pOld != 0) {
-                pOld->CSWCPlayer::~CSWCPlayer();   // a non-virtual destructor; nothing derives from it
-                operator delete(pOld);
-            }
-        }
-
-        nCount = ReadBYTE(8);
-    }
-    else if (nType == MSG_PLAYER_LIST_ADD)
-    {
-        nCount = 1;
-    }
-    else if (nType == MSG_PLAYER_LIST_DELETE)
-    {
-        nPlayerId = ReadDWORD(32);
+        CResRef resPortrait;
+        CExoLinkedList<CSWCPlayer>* pList;
+        unsigned char nCount;
+        unsigned int nPlayerId;
 
         if (MessageReadOverflow(1))
             return 0;
-        if (MessageReadUnderflow(1))
-            return 0;
 
-        pPos = pList->GetHeadPos();
-        pPlayer = pList->GetHead();
-        while (pPlayer != 0)
+        pList = g_pAppManager->m_pClientExoApp->GetPlayerList();
+        g_pAppManager->m_pClientExoApp->GetInGameGui();
+
+        if (nType == MSG_PLAYER_LIST_ALL)
         {
-            if (pPlayer->m_nPlayerId == nPlayerId)
+            // Sub-opcode 1 replaces the roster wholesale, so drain it first. The list is type-erased.
+            while (pList->m_pInternal->m_pHead != 0)
             {
-                pList->Remove(pPos);
-                pPlayer->CSWCPlayer::~CSWCPlayer();
-                operator delete(pPlayer);
-                return 1;
+                CSWCPlayer* pOld = static_cast<CSWCPlayer*>(pList->RemoveHead());
+                if (pOld != 0) {
+                    pOld->CSWCPlayer::~CSWCPlayer();   // a non-virtual destructor; nothing derives from it
+                    operator delete(pOld);
+                }
             }
-            pPlayer = static_cast<CSWCPlayer*>(pList->GetNext(pPos));
+
+            nCount = ReadBYTE(8);
         }
-
-        return 0;
-    }
-    else
-    {
-        return 0;
-    }
-
-    if (MessageReadOverflow(1))
-        return 0;
-
-    for (unsigned short i = 0; i < nCount; i++)
-    {
-        unsigned long long objectId;
-        int bHasCharacter;
-        unsigned long long characterId K2_UNSET;
-        unsigned short nPortraitId K2_UNSET;
-        nPlayerId = ReadDWORD(32);
-        objectId = ReadOBJECTIDClient();
-        sPlayerName = ReadCExoString(32);
-
-        bHasCharacter = ReadBOOL();
-
-        if (bHasCharacter == 1)
+        else if (nType == MSG_PLAYER_LIST_ADD)
         {
-            characterId = ReadOBJECTIDClient();
-            sFirstName = ReadCExoLocStringClient();
-            sLastName = ReadCExoLocStringClient();
-
-#if KOTOR1  // K1: CExoString::IsEmpty is out of line
-            if (!sLastName.IsEmpty())
-#else
-            if (sLastName.m_sString != 0 && *sLastName.m_sString != 0)
-#endif
-                sFirstName = sFirstName + CExoString(" ") + sLastName;
-
-            nPortraitId = ReadWORD(16);
-            if (nPortraitId >= MSG_PORTRAIT_ID_CUSTOM)
-                resPortrait = ReadCResRef(16);
+            nCount = 1;
         }
-
-        int bIsNew;
-        if (MessageReadOverflow(1))
-            return 0;
-
-        if (g_pAppManager->m_pClientExoApp->GetPlayerByPlayerID(nPlayerId) == 0)
+        else if (nType == MSG_PLAYER_LIST_DELETE)
         {
-            pPlayer = new CSWCPlayer(nPlayerId);
-            bIsNew = 1;
+            nPlayerId = ReadDWORD(32);
+
+            if (MessageReadOverflow(1))
+                return 0;
+            if (MessageReadUnderflow(1))
+                return 0;
+
+            pPos = pList->GetHeadPos();
+            pPlayer = pList->GetHead();
+            while (pPlayer != 0 && pPlayer->m_nPlayerId != nPlayerId)
+                pPlayer = static_cast<CSWCPlayer*>(pList->GetNext(pPos));
+
+            if (pPlayer == 0)
+                return 0;
+
+            pList->Remove(pPos);
+            break;
         }
         else
         {
-            pPlayer = g_pAppManager->m_pClientExoApp->GetPlayerByPlayerID(nPlayerId);
-            bIsNew = 0;
-            if (pPlayer == 0)
-                return 0;
+            return 0;
         }
 
-        pPlayer->m_gameObjectId = objectId;
-        pPlayer->m_sPlayerName = sPlayerName;
+        if (MessageReadOverflow(1))
+            return 0;
 
-        if (bHasCharacter == 1)
+        for (unsigned short i = 0; i < nCount; i++)
         {
-            pPlayer->m_sCharacterName = sFirstName;
-            pPlayer->m_characterObjectId = characterId;
-            pPlayer->SetPrimaryPCPortraitId(nPortraitId);
+            unsigned long long objectId;
+            int bHasCharacter;
+            unsigned long long characterId K2_UNSET;
+            unsigned short nPortraitId K2_UNSET;
+            nPlayerId = ReadDWORD(32);
+            objectId = ReadOBJECTIDClient();
+            sPlayerName = ReadCExoString(32);
 
-            if (nPortraitId >= MSG_PORTRAIT_ID_CUSTOM)
+            bHasCharacter = ReadBOOL();
+
+            if (bHasCharacter == 1)
             {
-                CSWCCreatureStats::CheckCustomPortrait(&resPortrait,
-                                                       nPortraitId == MSG_PORTRAIT_ID_CUSTOM);
-                pPlayer->SetPrimaryPCPortraitResRef(resPortrait);
+                characterId = ReadOBJECTIDClient();
+                sFirstName = ReadCExoLocStringClient();
+                sLastName = ReadCExoLocStringClient();
+
+#if KOTOR1  // K1: CExoString::IsEmpty is out of line
+                if (!sLastName.IsEmpty())
+#else
+                if (sLastName.m_sString != 0 && *sLastName.m_sString != 0)
+#endif
+                    sFirstName = sFirstName + CExoString(" ") + sLastName;
+
+                nPortraitId = ReadWORD(16);
+                if (nPortraitId >= MSG_PORTRAIT_ID_CUSTOM)
+                    resPortrait = ReadCResRef(16);
             }
+
+            int bIsNew;
+            if (MessageReadOverflow(1))
+                return 0;
+
+            if (g_pAppManager->m_pClientExoApp->GetPlayerByPlayerID(nPlayerId) == 0)
+            {
+                pPlayer = new CSWCPlayer(nPlayerId);
+                bIsNew = 1;
+            }
+            else
+            {
+                pPlayer = g_pAppManager->m_pClientExoApp->GetPlayerByPlayerID(nPlayerId);
+                bIsNew = 0;
+                if (pPlayer == 0)
+                    return 0;
+            }
+
+            pPlayer->m_gameObjectId = objectId;
+            pPlayer->m_sPlayerName = sPlayerName;
+
+            if (bHasCharacter == 1)
+            {
+                pPlayer->m_sCharacterName = sFirstName;
+                pPlayer->m_characterObjectId = characterId;
+                pPlayer->SetPrimaryPCPortraitId(nPortraitId);
+
+                if (nPortraitId >= MSG_PORTRAIT_ID_CUSTOM)
+                {
+                    CSWCCreatureStats::CheckCustomPortrait(&resPortrait,
+                                                           nPortraitId == MSG_PORTRAIT_ID_CUSTOM);
+                    pPlayer->SetPrimaryPCPortraitResRef(resPortrait);
+                }
+            }
+
+            if (bIsNew == 1)
+                pList->AddHead(pPlayer);
         }
 
-        if (bIsNew == 1)
-            pList->AddHead(pPlayer);
-    }
+        return MessageReadUnderflow(1) == 0;
+    } while (0);
 
-    return MessageReadUnderflow(1) == 0;
+    pPlayer->CSWCPlayer::~CSWCPlayer();
+    operator delete(pPlayer);
+    return 1;
 }
 
 // K1 has no combat buffer, so every combat line goes to the message buffer and its "unknown

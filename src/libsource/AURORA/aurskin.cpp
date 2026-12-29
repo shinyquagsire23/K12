@@ -591,9 +591,9 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
         Quaternion qBone = qRotation * qbones[i] * pNode->m_lQBoneRefInv[i];
         mRotation = qBone.getmatrix();
         int nRegister = 18 + 3 * nBone;
-        const Vector& vFirst = mRotation.Rows()[0];
-        const Vector& vSecond = mRotation.Rows()[1];
-        const Vector& vThird = mRotation.Rows()[2];
+        const Vector& vFirst = mRotation.m_vX;
+        const Vector& vSecond = mRotation.m_vY;
+        const Vector& vThird = mRotation.m_vZ;
         GLRender::SetVertexShaderConstant(nRegister, vFirst.x, vSecond.x, vThird.x, vBone.x);
         GLRender::SetVertexShaderConstant(++nRegister, vFirst.y, vSecond.y, vThird.y, vBone.y);
         GLRender::SetVertexShaderConstant(nRegister + 1, vFirst.z, vSecond.z, vThird.z, vBone.z);
@@ -961,9 +961,9 @@ void RenderSkinnedVP(VertexPrimitiveSkinned* vertices)
         Quaternion qBone = qRotation * qbones[i] * pNode->m_lQBoneRefInv[i];
         mRotation = qBone.getmatrix();
         int nRegister = 18 + 3 * nBone;
-        const Vector& vFirst = mRotation.Rows()[0];
-        const Vector& vSecond = mRotation.Rows()[1];
-        const Vector& vThird = mRotation.Rows()[2];
+        const Vector& vFirst = mRotation.m_vX;
+        const Vector& vSecond = mRotation.m_vY;
+        const Vector& vThird = mRotation.m_vZ;
         GLRender::SetVertexShaderConstant(nRegister, vFirst.x, vSecond.x, vThird.x, vBone.x);
         GLRender::SetVertexShaderConstant(++nRegister, vFirst.y, vSecond.y, vThird.y, vBone.y);
         GLRender::SetVertexShaderConstant(nRegister + 1, vFirst.z, vSecond.z, vThird.z, vBone.z);
@@ -1521,9 +1521,9 @@ RenderInterface::SetDepthMask(0);
                 mRotation = qbones[i].getmatrix();
                 Vector& vBoneTranslation = tbones[i];
                 nBone = 18 + 3 * nBone;
-                GLRender::SetVertexShaderConstant(nBone++, mRotation.m_f[0], mRotation.m_f[3], mRotation.m_f[6], vBoneTranslation.x);
-                GLRender::SetVertexShaderConstant(nBone++, mRotation.m_f[1], mRotation.m_f[4], mRotation.m_f[7], vBoneTranslation.y);
-                GLRender::SetVertexShaderConstant(nBone, mRotation.m_f[2], mRotation.m_f[5], mRotation.m_f[8], vBoneTranslation.z);
+                GLRender::SetVertexShaderConstant(nBone++, mRotation.m_vX.x, mRotation.m_vY.x, mRotation.m_vZ.x, vBoneTranslation.x);
+                GLRender::SetVertexShaderConstant(nBone++, mRotation.m_vX.y, mRotation.m_vY.y, mRotation.m_vZ.y, vBoneTranslation.y);
+                GLRender::SetVertexShaderConstant(nBone, mRotation.m_vX.z, mRotation.m_vY.z, mRotation.m_vZ.z, vBoneTranslation.z);
             }
         }
 
@@ -1787,9 +1787,9 @@ void PartSkin::DrawBumpedOutShellVP()
             mRotation = s_quats[i].getmatrix();
             Vector& vBoneTranslation = s_vectors[i];
             nBone = 18 + 3 * nBone;
-            GLRender::SetVertexShaderConstant(nBone++, mRotation.m_f[0], mRotation.m_f[3], mRotation.m_f[6], vBoneTranslation.x);
-            GLRender::SetVertexShaderConstant(nBone++, mRotation.m_f[1], mRotation.m_f[4], mRotation.m_f[7], vBoneTranslation.y);
-            GLRender::SetVertexShaderConstant(nBone, mRotation.m_f[2], mRotation.m_f[5], mRotation.m_f[8], vBoneTranslation.z);
+            GLRender::SetVertexShaderConstant(nBone++, mRotation.m_vX.x, mRotation.m_vY.x, mRotation.m_vZ.x, vBoneTranslation.x);
+            GLRender::SetVertexShaderConstant(nBone++, mRotation.m_vX.y, mRotation.m_vY.y, mRotation.m_vZ.y, vBoneTranslation.y);
+            GLRender::SetVertexShaderConstant(nBone, mRotation.m_vX.z, mRotation.m_vY.z, mRotation.m_vZ.z, vBoneTranslation.z);
         }
     }
 
@@ -2071,8 +2071,8 @@ void PartSkin::PostProcess(Part* part)
                 unsigned short nSlot = 0;
                 for (int j = 0; j < 4; nSlot++, j++) {
                     const int& nDataOffset = node->m_nGeomBase;
-                    reinterpret_cast<float*>(pLock + (nDataOffset + i * node->m_nVertexStride) + node->m_nBoneIndicesOfs)[nSlot] = -1.0f;
-                    *reinterpret_cast<float*>(pLock + (nDataOffset + i * node->m_nVertexStride) + node->m_nBoneWeightsOfs + 4 * nSlot) = -1.0f;
+                    reinterpret_cast<float*>(pLock + nDataOffset + node->m_nBoneIndicesOfs + i * node->m_nVertexStride)[nSlot] = -1.0f;
+                    *reinterpret_cast<float*>(pLock + nDataOffset + node->m_nBoneWeightsOfs + i * node->m_nVertexStride + 4 * nSlot) = -1.0f;
                     if (j == 0)
                         fWeight = pWeight->m_fWeight0;
                     else if (j == 1)
@@ -2081,7 +2081,7 @@ void PartSkin::PostProcess(Part* part)
                         fWeight = pWeight->m_fWeight2;
                     else if (j == 3)
                         fWeight = pWeight->m_fWeight3;
-                    *reinterpret_cast<float*>(pLock + (nDataOffset + i * node->m_nVertexStride) + node->m_nBoneWeightsOfs + 4 * nSlot) = fWeight;
+                    *reinterpret_cast<float*>(pLock + nDataOffset + node->m_nBoneWeightsOfs + i * node->m_nVertexStride + 4 * nSlot) = fWeight;
                     if (fWeight != 0.0f) {
                         if (j == 0)
                             nBone = pWeight->m_nBoneIdx0;
@@ -2093,10 +2093,10 @@ void PartSkin::PostProcess(Part* part)
                             nBone = pWeight->m_nBoneIdx3;
                         if (node->m_paBoneMap[nBone] < 0.0f)
                             node->m_paBoneMap[nBone] = static_cast<float>(nBoneRemap++);
-                        reinterpret_cast<float*>(pLock + (nDataOffset + i * node->m_nVertexStride) + node->m_nBoneIndicesOfs)[nSlot] =
+                        reinterpret_cast<float*>(pLock + nDataOffset + node->m_nBoneIndicesOfs + i * node->m_nVertexStride)[nSlot] =
                             node->m_paBoneMap[nBone];
-                        node->m_aBoneNodeIndices[static_cast<int>(reinterpret_cast<float*>(pLock +
-                            (nDataOffset + i * node->m_nVertexStride) + node->m_nBoneIndicesOfs)[nSlot])] = static_cast<short>(nBone);
+                        node->m_aBoneNodeIndices[static_cast<int>(reinterpret_cast<float*>(
+                            pLock + nDataOffset + node->m_nBoneIndicesOfs + i * node->m_nVertexStride)[nSlot])] = static_cast<short>(nBone);
                     }
                 }
             }

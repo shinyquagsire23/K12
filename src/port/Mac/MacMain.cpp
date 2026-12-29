@@ -292,79 +292,21 @@ bool Hooks::PreProcessEvent(SDL_Event& event)
     SDL_GetCurrentDisplayMode(0, &mode);
     float fScreenH = static_cast<float>(mode.h);
     int nScreenW = mode.w;
+    float fScale = fScreenH / 768.0f;
 
     int nTapX;
     int nTapY;
     int nMiniGame;
     switch (event.type) {
-    case SDL_KEYUP:
-        if (event.key.keysym.sym == SDLK_AC_BACK) {
-            if (SDL_IsTextInputActive()) {
-                SDL_StopTextInput();
-            } else {
-                g_BackButtonEvent = true;
-                if (GetMiniGamePlayingType())
-                    Ios_escPress = 1;
-            }
-        }
-        return true;
-
-    case SDL_WINDOWEVENT:
-        printf("SDL_WINDOWEVENT");
-        switch (event.window.event) {
-        case SDL_WINDOWEVENT_FOCUS_GAINED:
-            puts("SDL_WINDOWEVENT_FOCUS_GAINED");
-            GameGainedFocus();
-            return false;
-        case SDL_WINDOWEVENT_FOCUS_LOST: {
-            puts("SDL_WINDOWEVENT_FOCUS_LOST");
-            GameLostFocus();
-            if (gAndroidDidEnterBackgroundTriggered) {
-                gAndroidDidEnterBackgroundTriggered = 0;
-                GameEnteredBackground();
-            }
-            SDL_Event aEvents[64];
-            char bGained;
-            do {
-                bGained = 0;
-                int nCount = SDL_PeepEvents(aEvents, 64, SDL_PEEKEVENT, SDL_WINDOWEVENT, SDL_WINDOWEVENT);
-                for (int i = 0; i < nCount; i++) {
-                    if (aEvents[i].window.event == SDL_WINDOWEVENT_FOCUS_GAINED)
-                        bGained = 1;
-                }
-                SDL_Delay(10);
-                SDL_PumpEvents();
-            } while (!bGained);
-            return false;
-        }
-        case SDL_WINDOWEVENT_ENTER:
-            RevealAndroidWindowIfNeeded();
-            break;
-        default:
-            printf("Unsupported SDL Window event type: %d", static_cast<int>(event.window.event));
-            break;
-        }
-        return true;
-
-    case SDL_MOUSEBUTTONDOWN:
-        nTapX = event.button.x;
-        nTapY = event.button.y;
-        nMiniGame = GetMiniGamePlayingType();
-        break;
-
-    case SDL_JOYDEVICEREMOVED:
-        g_GamePauseNeeded = 1;
-        return true;
-
     case SDL_CONTROLLERDEVICEADDED:
     case SDL_CONTROLLERDEVICEREMOVED:
         gResetController_Mac = 1;
         return true;
 
     case SDL_FINGERDOWN: {
-        for (std::map<int64_ll_t, TrackedTouch>::iterator it = s_mapTrackedTouches.begin();
-             it != s_mapTrackedTouches.end(); ++it) {
-        }
+        float fRelX;
+        float fRelY;
+        IosGetRelativeTouch(fRelX, fRelY);
         if (SDL_IsTextInputActive())
             SDL_StopTextInput();
         int64_ll_t nFingerId = event.tfinger.fingerId;
@@ -414,9 +356,9 @@ bool Hooks::PreProcessEvent(SDL_Event& event)
     }
 
     case SDL_FINGERMOTION: {
+        int64_ll_t nFingerId = event.tfinger.fingerId;
         int nX = static_cast<int>(event.tfinger.x * 1024.0f);
         int nY = static_cast<int>(event.tfinger.y * 768.0f);
-        int64_ll_t nFingerId = event.tfinger.fingerId;
         std::map<int64_ll_t, TrackedTouch>::iterator it = s_mapTrackedTouches.find(nFingerId);
         if (it == s_mapTrackedTouches.end())
             return true;
@@ -454,14 +396,71 @@ bool Hooks::PreProcessEvent(SDL_Event& event)
         return true;
     }
 
+    case SDL_MOUSEBUTTONDOWN:
+        nTapX = event.button.x;
+        nTapY = event.button.y;
+        nMiniGame = GetMiniGamePlayingType();
+        break;
+
+    case SDL_JOYDEVICEREMOVED:
+        g_GamePauseNeeded = 1;
+        return true;
+
+    case SDL_WINDOWEVENT:
+        printf("SDL_WINDOWEVENT");
+        switch (event.window.event) {
+        case SDL_WINDOWEVENT_FOCUS_GAINED:
+            puts("SDL_WINDOWEVENT_FOCUS_GAINED");
+            GameGainedFocus();
+            return false;
+        case SDL_WINDOWEVENT_FOCUS_LOST: {
+            puts("SDL_WINDOWEVENT_FOCUS_LOST");
+            GameLostFocus();
+            if (gAndroidDidEnterBackgroundTriggered) {
+                gAndroidDidEnterBackgroundTriggered = 0;
+                GameEnteredBackground();
+            }
+            SDL_Event aEvents[64];
+            char bGained = 0;
+            while (!bGained) {
+                bGained = 0;
+                int nCount = SDL_PeepEvents(aEvents, 64, SDL_PEEKEVENT, SDL_WINDOWEVENT, SDL_WINDOWEVENT);
+                for (int i = 0; i < nCount; i++) {
+                    if (aEvents[i].window.event == SDL_WINDOWEVENT_FOCUS_GAINED)
+                        bGained = 1;
+                }
+                SDL_Delay(10);
+                SDL_PumpEvents();
+            }
+            return false;
+        }
+        case SDL_WINDOWEVENT_ENTER:
+            RevealAndroidWindowIfNeeded();
+            break;
+        default:
+            printf("Unsupported SDL Window event type: %d", static_cast<int>(event.window.event));
+            break;
+        }
+        return true;
+
+    case SDL_KEYUP:
+        if (event.key.keysym.sym == SDLK_AC_BACK) {
+            if (SDL_IsTextInputActive()) {
+                SDL_StopTextInput();
+            } else {
+                g_BackButtonEvent = true;
+                if (GetMiniGamePlayingType())
+                    Ios_escPress = 1;
+            }
+        }
+        return true;
+
     default:
         return true;
     }
 
     if (nMiniGame == 0)
         return true;
-    float fScreenW = static_cast<float>(nScreenW);
-    float fScale = fScreenH / 768.0f;
     float fCorner = fScale * 128.0f;
     float fTapX = static_cast<float>(nTapX);
     float fTapY = static_cast<float>(nTapY);
@@ -475,6 +474,7 @@ bool Hooks::PreProcessEvent(SDL_Event& event)
             Ios_spacePress = 1;
             return false;
         }
+        float fScreenW = static_cast<float>(nScreenW);
         if (!Ios_minigamePaused)
             return true;
         if (fCorner > fTapY && fScreenW - fCorner < fTapX) {

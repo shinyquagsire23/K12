@@ -110,12 +110,12 @@ CSWSPlaceable::CSWSPlaceable(unsigned long long objectId)
     m_templateResRef = const_cast<char*>("");  // CResRef::operator=(char*) — the engine's real signature
     m_bearing = 0.0f;
     m_effectSpellId = SPELL_ID_NONE;
-    m_lightIsOn = 1;
     m_bLightIsOnDirty = 0;
-    m_bodyBagAppearanceRow = 0;
-    m_bPreciseUse = 0;
+    m_lightIsOn = 1;
     m_bPlaceholder = (objectId == OBJECT_INVALID);
+    m_bodyBagAppearanceRow = 0;
     m_nReserved5 = 0;
+    m_bPreciseUse = 0;
     m_computerSpikeBonus = 0;
     m_bIsBodyBag = 0;
     m_bIsBodyBagVisible = 1;

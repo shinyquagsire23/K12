@@ -1769,15 +1769,15 @@ void MdlNode::InternalParseField(char* pszLine)
             Parse(pszLine + __strlen_chk("wirecolor", sizeof("wirecolor")), vColor);
         if (_stricmp("scale", firstword(pszLine)) == 0)
             AddGenericControllerSingle(firstword(pszLine), pszLine + __strlen_chk("scale", sizeof("scale")), m_listControllers,
-                                       m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(Part, m_scale)), reinterpret_cast<void*>(-1));
+                                       m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(Part, m_fScale)), reinterpret_cast<void*>(-1));
         else if (_stricmp("scalekey", firstword(pszLine)) == 0)
             AddGenericController(firstword(pszLine),
                                  pszLine + __strlen_chk("scalekey", sizeof("scalekey")),
-                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(Part, m_scale)), reinterpret_cast<void*>(-1));
+                                 m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(Part, m_fScale)), reinterpret_cast<void*>(-1));
         else if (_stricmp("scalebezierkey", firstword(pszLine)) == 0)
             AddBezierController(firstword(pszLine),
                                 pszLine + __strlen_chk("scalebezierkey", sizeof("scalebezierkey")),
-                                m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(Part, m_scale)), reinterpret_cast<void*>(-1));
+                                m_listControllers, m_listFloats, reinterpret_cast<void*>(K2_PART_OFFSET(Part, m_fScale)), reinterpret_cast<void*>(-1));
     }
 
     // The parent link is built outside the disablepostprocessing gate, so the tree's root and every

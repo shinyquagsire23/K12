@@ -4838,10 +4838,18 @@ int CSWSMessage::SendServerToPlayerDialogEntry(unsigned int nPlayerId,
     unsigned int i;
     unsigned char* pMsg = 0;
     unsigned int nSize = nAnimCount * (sizeof(unsigned long long) + 2) + 4 * sizeof(unsigned long long) + 31;
+#if defined(__arm__)  // ARCH SPLIT (audit later): the arm64 images make the call in both arms
     if (nFadeType != 0)
         nSize += 20;
-
     CreateWriteMessage(nSize, nPlayerId, 1);
+#else
+    if (nFadeType != 0) {
+        nSize += 20;
+        CreateWriteMessage(nSize, nPlayerId, 1);
+    } else {
+        CreateWriteMessage(nSize, nPlayerId, 1);
+    }
+#endif
     WriteOBJECTIDServer(objectIdA);
     WriteOBJECTIDServer(objectIdSpeaker);
     WriteOBJECTIDServer(objectIdListener);

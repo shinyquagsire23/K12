@@ -1509,7 +1509,6 @@ enum PovDegrees {
 
 CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInputClass)
 {
-    unsigned int nBit;
 #if !KOTOR1  // K1 has no pad hot-plug re-enumeration
     if (gResetController_Mac != 0) {
         int nOldCount = m_pMainDevice->m_nNumJoysticks;
@@ -1524,6 +1523,7 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
 
     int nSequence;
     int i;
+    CExoInputEventDesc* pDesc;  // the key search's own; the event and cool-down blocks declare theirs
     int nDevice = -1;
     CExoDeviceBuffer aBuffers[6];
     unsigned int aConsumed[6];
@@ -1558,24 +1558,26 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
     int bEmpty = 1;
     for (i = 0; i < m_nDeviceCount; ++i) {
         aConsumed[i] = 0;
-        if (aBuffers[i].m_nCount > 0)
+        if (aBuffers[i].GetNumEvents() > 0)
             bEmpty = 0;
     }
     m_nEventQueueCount = 0;
     int nTotal = 0;
     for (i = 0; i < m_nDeviceCount; ++i)
-        nTotal += aBuffers[i].m_nCount;
+        nTotal += aBuffers[i].GetNumEvents();
     if (nTotal != 0) {
         while (!bEmpty) {
             int bFound = 0;
             for (i = 0; i < m_nDeviceCount; ++i) {
-                if (nDevice == -1 || i == nDevice || aConsumed[nDevice] >= aBuffers[nDevice].m_nCount) {
-                    while (!bFound && aConsumed[i] < aBuffers[i].m_nCount) {
+                if (nDevice == -1 || i == nDevice || aConsumed[nDevice] >= aBuffers[nDevice].GetNumEvents()) {
+                    while (!bFound && aConsumed[i] < aBuffers[i].GetNumEvents()) {
                         CExoInputKeyEvent* pEntry = &aBuffers[i].m_pEntries[aConsumed[i]];
                         apNodes[i] = m_aEventClass[nInputClass].m_apDeviceLists[i].GetHeadPos();
-                        int* pnId = apNodes[i] != 0 ? reinterpret_cast<int*>(m_aEventClass[nInputClass].m_apDeviceLists[i].GetHead()) : 0;
+                        int* pnId = 0;
+                        if (apNodes[i] != 0)
+                            pnId = reinterpret_cast<int*>(m_aEventClass[nInputClass].m_apDeviceLists[i].GetHead());
                         while (apNodes[i] != 0) {
-                            CExoInputEventDesc* pDesc = m_aEvents[*pnId];
+                            pDesc = m_aEvents[*pnId];
                             if (m_keyArray[static_cast<unsigned int>(pDesc->m_nKeyCode)] == pEntry->m_nKeyCode) {
                                 bFound = 1;
                                 break;
@@ -1595,7 +1597,7 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
             if (bFound) {
                 int bSelected = 0;
                 for (i = 0; bSelected != 1 && i < m_nDeviceCount; ++i) {
-                    if (aConsumed[i] < aBuffers[i].m_nCount) {
+                    if (aConsumed[i] < aBuffers[i].GetNumEvents()) {
                         if (nDevice == -1) {
                             nSequence = aBuffers[i].m_pEntries[aConsumed[i]].m_nSequence;
                             nDevice = i;
@@ -1684,7 +1686,7 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
             }
             bEmpty = 1;
             for (i = 0; i < m_nDeviceCount; ++i) {
-                if (aConsumed[i] < aBuffers[i].m_nCount)
+                if (aConsumed[i] < aBuffers[i].GetNumEvents())
                     bEmpty = 0;
             }
         }
@@ -1704,8 +1706,7 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
         CExoLinkedList<uint32_l_t>& rBound = m_aEventClass[nInputClass].m_apDeviceLists[pEvent->m_pEvent->m_nDevice];
         CExoLinkedListNode* pNode = rBound.GetHeadPos();
         while (pNode != 0) {
-            int nEvent = *reinterpret_cast<int*>(rBound.GetAtPos(pNode));
-            CExoInputEventDesc* pDesc = m_aEvents[nEvent];
+            CExoInputEventDesc* pDesc = m_aEvents[*rBound.GetAtPos(pNode)];
             if ((pDesc->m_nKeyCode & 0xff) == pEvent->m_pEvent->m_nKeyCode) {
                 CExoInputEvent sEvent;
                 sEvent.m_nSequence = pEvent->m_nSequence;
@@ -1827,6 +1828,7 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
     // event-id pairs, and the input class picks the pair.
     unsigned int nThisFrame = pressedGamepadButtonsThisFrame;
     unsigned int nHeld = pressedGamepadButtons;
+    unsigned int nBit = 1;
 #ifdef K2_UI_PC
     // The keyboard reaches the key map as itself through GetKeyboardBuffer; the Chromebook
     // shortcuts would answer the same keys a second time.
@@ -1899,36 +1901,38 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
         }
         pressedKey = 0;
     }
-    for (nBit = 1; (nThisFrame | nHeld) != 0; nBit <<= 1) {
-        if ((nThisFrame & nBit) != 0 || (nHeld & nBit) != 0) {
+    for (; (nThisFrame | nHeld) != 0; nThisFrame &= ~nBit, nHeld &= ~nBit, nBit <<= 1) {
+        if ((nThisFrame & nBit) == 0 && (nHeld & nBit) == 0)
+            continue;
+        {
             int bPressed = (nThisFrame & nBit) != 0;
             int aKeys[3][2] = { { -1, -1 }, { -1, -1 }, { -1, -1 } };
             switch (nBit) {
             case GAMEPAD_A:
-                if (bPressed) {
-                    aKeys[0][0] = INPUTEVENT_GUI_A;
-                    aKeys[1][1] = INPUTEVENT_GUI_A;
-                    aKeys[2][0] = INPUTEVENT_MG_SHOOT;
-                }
+                if (!bPressed)
+                    continue;
+                aKeys[0][0] = INPUTEVENT_GUI_A;
+                aKeys[1][1] = INPUTEVENT_GUI_A;
+                aKeys[2][0] = INPUTEVENT_MG_SHOOT;
                 break;
             case GAMEPAD_B:
-                if (bPressed) {
-                    aKeys[0][0] = INPUTEVENT_GUI_B;
-                    aKeys[1][0] = INPUTEVENT_GUI_B;
-                    aKeys[2][0] = INPUTEVENT_MINIGAME_ACCELERATE;
-                }
+                if (!bPressed)
+                    continue;
+                aKeys[0][0] = INPUTEVENT_GUI_B;
+                aKeys[1][0] = INPUTEVENT_GUI_B;
+                aKeys[2][0] = INPUTEVENT_MINIGAME_ACCELERATE;
                 break;
             case GAMEPAD_X:
-                if (bPressed) {
-                    aKeys[0][0] = INPUTEVENT_GUI_X;
-                    aKeys[1][0] = INPUTEVENT_GUI_X;
-                }
+                if (!bPressed)
+                    continue;
+                aKeys[0][0] = INPUTEVENT_GUI_X;
+                aKeys[1][0] = INPUTEVENT_GUI_X;
                 break;
             case GAMEPAD_Y:
-                if (bPressed) {
-                    aKeys[0][0] = INPUTEVENT_GUI_Y;
-                    aKeys[1][0] = INPUTEVENT_GUI_Y;
-                }
+                if (!bPressed)
+                    continue;
+                aKeys[0][0] = INPUTEVENT_GUI_Y;
+                aKeys[1][0] = INPUTEVENT_GUI_Y;
                 break;
 #ifdef K1_UI_XBOX
             // The console UI's switch table has shoulder and trigger paging, Start for the
@@ -1936,101 +1940,105 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
             // triggers page and the shoulders take the two adjacent codes. X and Y reach the
             // HUD as the queue and clear-queue keys.
             case GAMEPAD_LB:
-                if (bPressed) {
-                    aKeys[0][0] = INPUTEVENT_GUI_WHITE;
-                    aKeys[1][0] = INPUTEVENT_PAUSE;
-                }
+                if (!bPressed)
+                    continue;
+                aKeys[0][0] = INPUTEVENT_GUI_WHITE;
+                aKeys[1][0] = INPUTEVENT_PAUSE;
                 break;
             case GAMEPAD_RB:
-                if (bPressed) {
-                    aKeys[0][0] = INPUTEVENT_GUI_BLACK;
-                    aKeys[1][0] = INPUTEVENT_CHANGE_CHARACTER;
-                }
+                if (!bPressed)
+                    continue;
+                aKeys[0][0] = INPUTEVENT_GUI_BLACK;
+                aKeys[1][0] = INPUTEVENT_CHANGE_CHARACTER;
                 break;
             case GAMEPAD_LT:
-                if (bPressed) {
-                    aKeys[0][0] = INPUTEVENT_GUI_LEFT_SHOULDER;
-                    aKeys[1][0] = INPUTEVENT_SELECT_PREV;
-                }
+                if (!bPressed)
+                    continue;
+                aKeys[0][0] = INPUTEVENT_GUI_LEFT_SHOULDER;
+                aKeys[1][0] = INPUTEVENT_SELECT_PREV;
                 break;
             case GAMEPAD_RT:
-                if (bPressed) {
-                    aKeys[0][0] = INPUTEVENT_GUI_RIGHT_SHOULDER;
-                    aKeys[1][0] = INPUTEVENT_SELECT_NEXT;
-                }
+                if (!bPressed)
+                    continue;
+                aKeys[0][0] = INPUTEVENT_GUI_RIGHT_SHOULDER;
+                aKeys[1][0] = INPUTEVENT_SELECT_NEXT;
                 break;
             case GAMEPAD_START:
-                if (bPressed) {
-                    aKeys[0][0] = INPUTEVENT_GUI_START;
-                    aKeys[1][0] = INPUTEVENT_GUI;
-                    aKeys[2][0] = INPUTEVENT_PAUSE_MINIGAME;
-                }
+                if (!bPressed)
+                    continue;
+                aKeys[0][0] = INPUTEVENT_GUI_START;
+                aKeys[1][0] = INPUTEVENT_GUI;
+                aKeys[2][0] = INPUTEVENT_PAUSE_MINIGAME;
                 break;
             case GAMEPAD_BACK:
-                if (bPressed) {
-                    aKeys[0][0] = INPUTEVENT_GUI_BACK;
-                    aKeys[1][0] = INPUTEVENT_PARTY_ACTIVE;
-                }
+                if (!bPressed)
+                    continue;
+                aKeys[0][0] = INPUTEVENT_GUI_BACK;
+                aKeys[1][0] = INPUTEVENT_PARTY_ACTIVE;
                 break;
             case GAMEPAD_LSCLICK:
-                if (bPressed)
-                    aKeys[1][0] = INPUTEVENT_FREELOOK_EXIT_ALT;
+                if (!bPressed)
+                    continue;
+                aKeys[1][0] = INPUTEVENT_FREELOOK_EXIT_ALT;
                 break;
             case GAMEPAD_RSCLICK:
-                if (bPressed)
-                    aKeys[1][0] = INPUTEVENT_KEY_CAPSLOCK;
+                if (!bPressed)
+                    continue;
+                aKeys[1][0] = INPUTEVENT_KEY_CAPSLOCK;
                 break;
 #else
             case GAMEPAD_LB:
-                if (bPressed) {
-                    aKeys[0][0] = INPUTEVENT_GUI_LEFT_SHOULDER;
-                    aKeys[1][0] = INPUTEVENT_SELECT_PREV;
-                }
+                if (!bPressed)
+                    continue;
+                aKeys[0][0] = INPUTEVENT_GUI_LEFT_SHOULDER;
+                aKeys[1][0] = INPUTEVENT_SELECT_PREV;
                 break;
             case GAMEPAD_RB:
-                if (bPressed) {
-                    aKeys[0][0] = INPUTEVENT_GUI_RIGHT_SHOULDER;
-                    aKeys[1][0] = INPUTEVENT_SELECT_NEXT;
-                }
+                if (!bPressed)
+                    continue;
+                aKeys[0][0] = INPUTEVENT_GUI_RIGHT_SHOULDER;
+                aKeys[1][0] = INPUTEVENT_SELECT_NEXT;
                 break;
             case GAMEPAD_LT:
-                if (bPressed)
-                    aKeys[1][0] = INPUTEVENT_FLOURISH;
+                if (!bPressed)
+                    continue;
+                aKeys[1][0] = INPUTEVENT_FLOURISH;
                 break;
             case GAMEPAD_RT:
-                if (bPressed)
-                    aKeys[1][0] = INPUTEVENT_CHANGE_CHARACTER;
+                if (!bPressed)
+                    continue;
+                aKeys[1][0] = INPUTEVENT_CHANGE_CHARACTER;
                 break;
 #endif
             case GAMEPAD_UP:
-                if (bPressed) {
-                    aKeys[0][0] = INPUTEVENT_GUI_DPAD_UP;
-                    aKeys[1][0] = INPUTEVENT_GUI_DPAD_UP;
-                }
+                if (!bPressed)
+                    continue;
+                aKeys[0][0] = INPUTEVENT_GUI_DPAD_UP;
+                aKeys[1][0] = INPUTEVENT_GUI_DPAD_UP;
                 break;
             case GAMEPAD_DOWN:
-                if (bPressed) {
-                    aKeys[0][0] = INPUTEVENT_GUI_DPAD_DOWN;
-                    aKeys[1][0] = INPUTEVENT_GUI_DPAD_DOWN;
-                }
+                if (!bPressed)
+                    continue;
+                aKeys[0][0] = INPUTEVENT_GUI_DPAD_DOWN;
+                aKeys[1][0] = INPUTEVENT_GUI_DPAD_DOWN;
                 break;
             case GAMEPAD_LEFT:
-                if (bPressed) {
-                    aKeys[0][0] = INPUTEVENT_GUI_DPAD_LEFT;
-                    aKeys[1][0] = INPUTEVENT_GUI_DPAD_LEFT;
-                }
+                if (!bPressed)
+                    continue;
+                aKeys[0][0] = INPUTEVENT_GUI_DPAD_LEFT;
+                aKeys[1][0] = INPUTEVENT_GUI_DPAD_LEFT;
                 break;
             case GAMEPAD_RIGHT:
-                if (bPressed) {
-                    aKeys[0][0] = INPUTEVENT_GUI_DPAD_RIGHT;
-                    aKeys[1][0] = INPUTEVENT_GUI_DPAD_RIGHT;
-                }
+                if (!bPressed)
+                    continue;
+                aKeys[0][0] = INPUTEVENT_GUI_DPAD_RIGHT;
+                aKeys[1][0] = INPUTEVENT_GUI_DPAD_RIGHT;
                 break;
             case GAMEPAD_PAUSE:
-                if (bPressed) {
-                    aKeys[1][0] = INPUTEVENT_PAUSE;
-                    aKeys[2][0] = INPUTEVENT_PAUSE_MINIGAME;
-                }
+                if (!bPressed)
+                    continue;
+                aKeys[1][0] = INPUTEVENT_PAUSE;
+                aKeys[2][0] = INPUTEVENT_PAUSE_MINIGAME;
                 break;
             case GAMEPAD_RSTICK_UP:
                 aKeys[0][0] = INPUTEVENT_GUI_SCROLL_UP;
@@ -2080,8 +2088,6 @@ CExoArrayList<CExoInputEvent> CExoInputInternal::GetEvents(int& nCount, int nInp
                 }
             }
         }
-        nThisFrame &= ~nBit;
-        nHeld &= ~nBit;
     }
 #ifdef K1_UI_XBOX
     // The left stick leaves free look, as K2's FREELOOK_STICK events do.

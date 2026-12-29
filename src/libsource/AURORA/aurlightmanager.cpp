@@ -1250,17 +1250,17 @@ void LightManager::SetUpVertexProgramLightShaderConstants(int nLights, int bFade
     // keeps the previous basis
     static Vector vLastCamera(0.0f, 0.0f, vCamera.z == 0.0f ? 1.0f : 0.0f);
     if (vLastCamera.x != vCamera.x || vLastCamera.y != vCamera.y || vLastCamera.z != vCamera.z) {
-        GLRender::SetVertexShaderConstant(92, matCamera.m_f[0], matCamera.m_f[3], matCamera.m_f[6], vCamera.x);
-        GLRender::SetVertexShaderConstant(91, matCamera.m_f[1], matCamera.m_f[4], matCamera.m_f[7], vCamera.y);
-        GLRender::SetVertexShaderConstant(90, matCamera.m_f[2], matCamera.m_f[5], matCamera.m_f[8], vCamera.z);
+        GLRender::SetVertexShaderConstant(92, matCamera.m_vX.x, matCamera.m_vY.x, matCamera.m_vZ.x, vCamera.x);
+        GLRender::SetVertexShaderConstant(91, matCamera.m_vX.y, matCamera.m_vY.y, matCamera.m_vZ.y, vCamera.y);
+        GLRender::SetVertexShaderConstant(90, matCamera.m_vX.z, matCamera.m_vY.z, matCamera.m_vZ.z, vCamera.z);
         GLRender::SetVertexShaderConstant(89, 0.0f, 0.0f, 0.0f, 1.0f);
         GLRender::SetVertexShaderConstant(15, 1.0f, 1.0f, 1.0f, 0.0f);
         vLastCamera = vCamera;
     }
 #else
-    GLRender::SetVertexShaderConstant(92, matCamera.m_f[0], matCamera.m_f[3], matCamera.m_f[6], vCamera.x);
-    GLRender::SetVertexShaderConstant(91, matCamera.m_f[1], matCamera.m_f[4], matCamera.m_f[7], vCamera.y);
-    GLRender::SetVertexShaderConstant(90, matCamera.m_f[2], matCamera.m_f[5], matCamera.m_f[8], vCamera.z);
+    GLRender::SetVertexShaderConstant(92, matCamera.m_vX.x, matCamera.m_vY.x, matCamera.m_vZ.x, vCamera.x);
+    GLRender::SetVertexShaderConstant(91, matCamera.m_vX.y, matCamera.m_vY.y, matCamera.m_vZ.y, vCamera.y);
+    GLRender::SetVertexShaderConstant(90, matCamera.m_vX.z, matCamera.m_vY.z, matCamera.m_vZ.z, vCamera.z);
     GLRender::SetVertexShaderConstant(89, 0.0f, 0.0f, 0.0f, 1.0f);
     GLRender::SetVertexShaderConstant(15, 1.0f, 1.0f, 1.0f, 0.0f);
 #endif
@@ -1357,9 +1357,9 @@ char* LightManager::SetupVertexProgramLights(char* pszBuffer, int nLights, int n
         vCamera = Vector(CurrentCamera->m_vPosition.x, CurrentCamera->m_vPosition.y, CurrentCamera->m_vPosition.z);
     }
 
-    GLRender::SetVertexShaderConstant(92, matCamera.m_f[0], matCamera.m_f[3], matCamera.m_f[6], vCamera.x);
-    GLRender::SetVertexShaderConstant(91, matCamera.m_f[1], matCamera.m_f[4], matCamera.m_f[7], vCamera.y);
-    GLRender::SetVertexShaderConstant(90, matCamera.m_f[2], matCamera.m_f[5], matCamera.m_f[8], vCamera.z);
+    GLRender::SetVertexShaderConstant(92, matCamera.m_vX.x, matCamera.m_vY.x, matCamera.m_vZ.x, vCamera.x);
+    GLRender::SetVertexShaderConstant(91, matCamera.m_vX.y, matCamera.m_vY.y, matCamera.m_vZ.y, vCamera.y);
+    GLRender::SetVertexShaderConstant(90, matCamera.m_vX.z, matCamera.m_vY.z, matCamera.m_vZ.z, vCamera.z);
     GLRender::SetVertexShaderConstant(89, 0.0f, 0.0f, 0.0f, 1.0f);
     GLRender::SetVertexShaderConstant(15, 1.0f, 1.0f, 1.0f, 1.0f);
     GLRender::SetVertexShaderConstant(88, vCamera.x, vCamera.y, vCamera.z, 0.0f);

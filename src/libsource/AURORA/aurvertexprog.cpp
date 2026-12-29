@@ -125,8 +125,8 @@ VertexProgram::VertexProgram(char* program, unsigned int* declaration)
 {
     m_pDeclaration = declaration;
     FindNumberOfAllowedLights();
-    m_bProgramLoaded = 0;
     m_nAllowedLights = 3;
+    m_bProgramLoaded = 0;
     VertexProgramManager::AddVertexProgram(this);
 }
 #else

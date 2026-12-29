@@ -401,6 +401,8 @@ CSWGuiMainMenu::CSWGuiMainMenu(CSWGuiManager* pGuiManager)
 
     g_pExoSound->SetSoundMode(CExoSound::CEXOSOUND_MODE_GENERIC, 0);
 
+    goto resetState;  // sic: the K2 arm64 image starts a new block here; no effect
+resetState:
     m_bInputReady = 0;
     m_nDrawFrames = 0;
     m_bIdleTimerDisabled = 0;

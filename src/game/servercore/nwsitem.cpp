@@ -82,11 +82,13 @@ CSWItemProperty* CSWSItem::GetActiveProperty(int nIndex)
     return &m_pActiveProperties[nIndex];
 }
 
+inline int CSWSItem::GetPassiveProperties() { return m_nPassiveProperties; }
+
 CSWItemProperty* CSWSItem::GetPassiveProperty(int nIndex)
 {
-    if (nIndex < 0 || m_nPassiveProperties <= nIndex)
-        return 0;
-    return &m_pPassiveProperties[nIndex];
+    if (nIndex >= 0 && nIndex < GetPassiveProperties())
+        return &m_pPassiveProperties[nIndex];
+    return 0;
 }
 
 void CSWSItem::RemoveFromArea()
@@ -101,6 +103,7 @@ void CSWSItem::RemoveFromArea()
 CSWSItem::CSWSItem(unsigned long long objectId)
     : CSWSObject(CGameObject::OBJECT_TYPE_ITEM, objectId, 0)
 {
+    int i;
     m_pItemRepository = 0;
     m_flags = m_flags & ~FLAG_INVENTORY_OPEN;
 
@@ -114,8 +117,9 @@ CSWSItem::CSWSItem(unsigned long long objectId)
     m_pPassiveProperties = 0;
     m_nCharges = 50;
     m_nAddCost = 0;
-    memset(&m_nUsedActivePropertyMask, 0,
-           sizeof(m_nUsedActivePropertyMask) + sizeof(m_nUsedActivePropertyUsesLeft));
+    m_nUsedActivePropertyMask = 0;
+    for (i = 0; i < 8; i++)
+        m_nUsedActivePropertyUsesLeft[i] = 0;
     m_flags = (m_flags & ~(FLAG_IDENTIFIED | FLAG_INFINITE | FLAG_DROPABLE | FLAG_PICKPOCKETABLE
                         | FLAG_STOLEN | FLAG_NON_EQUIPPABLE | FLAG_NEW_ITEM | FLAG_DELETING))
               | FLAG_DROPABLE | FLAG_PICKPOCKETABLE;
@@ -1653,10 +1657,12 @@ void CSWSItem::GetPropertyStrings(unsigned short nType, unsigned short nSubType,
 CExoString CSWSItem::GetPropertiesOnlyDescription()
 {
     int nCount = 0;
+    int i;
+    CSWItemProperty* pProp;
     CExoString sResult;
-    for (int i = 0; i < m_nPassiveProperties && nCount < 5; i++)
+    for (i = 0; i < m_nPassiveProperties && nCount < 5; i++)
     {
-        CSWItemProperty* pProp = GetPassiveProperty(i);
+        pProp = GetPassiveProperty(i);
         if (pProp == 0)
             continue;
         CExoString sName, sDescriptor, sValue, sUnused1, sUnused2;
@@ -1796,29 +1802,28 @@ void CSWSItem::AddToArea(CSWSArea* pArea, float x, float y, float z, int flag)
 
 void CSWSItem::ApplyItemProperties(CSWSCreature* pCreature, unsigned int nSlot, int a)
 {
-    int64_t i;
     CServerAIMaster* pAIMaster = g_pAppManager->m_pServerExoApp->GetServerAIMaster();
-    if (pAIMaster == 0)
-        return;
-    for (i = 0; i < m_nPassiveProperties; i++)
+    if (pAIMaster != 0)
     {
-        CSWItemProperty* pProp = &m_pPassiveProperties[i];
-        if (pProp->m_nUpgradeType != CSWItemProperty::UPGRADE_TYPE_NONE && (m_nUpgrades & (1 << pProp->m_nUpgradeType)) == 0) continue;
-        pAIMaster->OnItemPropertyApplied(this, pProp, pCreature, nSlot, a);
+        for (int i = 0; i < m_nPassiveProperties; i++)
+        {
+            CSWItemProperty* pProp = GetPassiveProperty(i);
+            if (pProp->m_nUpgradeType == CSWItemProperty::UPGRADE_TYPE_NONE || (m_nUpgrades & (1 << pProp->m_nUpgradeType)) != 0)
+                pAIMaster->OnItemPropertyApplied(this, pProp, pCreature, nSlot, a);
+        }
     }
 }
 
 void CSWSItem::RemoveItemProperties(CSWSCreature* pCreature, unsigned int a)
 {
-    int64_t i;
     CServerAIMaster* pAIMaster = g_pAppManager->m_pServerExoApp->GetServerAIMaster();
     if (pAIMaster != 0)
     {
-        for (i = 0; i < m_nPassiveProperties; i++)
+        for (int i = 0; i < m_nPassiveProperties; i++)
         {
-            CSWItemProperty* pProp = &m_pPassiveProperties[i];
-            if (pProp->m_nUpgradeType != CSWItemProperty::UPGRADE_TYPE_NONE && (m_nUpgrades & (1 << pProp->m_nUpgradeType)) == 0) continue;
-            pAIMaster->OnItemPropertyRemoved(this, pProp, pCreature, a);
+            CSWItemProperty* pProp = GetPassiveProperty(i);
+            if (pProp->m_nUpgradeType == CSWItemProperty::UPGRADE_TYPE_NONE || (m_nUpgrades & (1 << pProp->m_nUpgradeType)) != 0)
+                pAIMaster->OnItemPropertyRemoved(this, pProp, pCreature, a);
         }
     }
     pCreature->RemoveEffectByCreator(m_objectId);

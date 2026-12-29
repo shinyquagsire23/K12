@@ -405,6 +405,7 @@ public:
         CSWGuiButton m_portraitButtons[3];
         CSWGuiButton m_frameButtons[3];
 #endif
+        CSWGuiButton* GetMenuButtons() { return m_menuButtons; }
     };
     class CSWGuiHelpPanel : public CSWGuiPanel {
     public:

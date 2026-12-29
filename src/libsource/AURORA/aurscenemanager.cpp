@@ -325,7 +325,8 @@ static int NodeContainsShadow(BSPNode* pNode, void* pData)
 {
     if (pNode == 0)
         return 0;
-    return pNode->m_pNodeData->m_shadows.Contains(static_cast<PartShadow*>(pData));
+    nodedata* pNodeData = pNode->m_pNodeData;
+    return pNodeData->m_shadows.Contains(static_cast<PartShadow*>(pData)) || pNodeData->m_beams.Contains(static_cast<PartBeam*>(pData));
 }
 
 static int NodeContainsAABB(BSPNode* pNode, void* pData)
@@ -867,14 +868,14 @@ int GobOutside(Gob* pGob, List<Plane>& planes)
 }
 
 // Sphere sweep for a triangle bin.
-bool BinOutside(CAurTriangleBin* pBin, List<Plane>& planes)
+int BinOutside(CAurTriangleBin* pBin, List<Plane>& planes)
 {
     for (int64_t i = 0; i < planes.m_count; i++) {
         if (SphereAbovePlane(pBin->m_vCenter, pBin->m_fRadius, planes.m_pData[i]) > 0.0f)
-            return true;
+            return 1;
     }
 
-    return false;
+    return 0;
 }
 
 // Sort a finished mesh into this frame's draw buckets.
@@ -2090,6 +2091,7 @@ static inline bool MeshTooSmall(PartTriMesh* pMesh)
 // Cull a leaf's parts against the fade planes and bucket the survivors.
 static void ProcessParts(BSPNode* pNode, void* pData, List<Plane>& planes)
 {
+    int i;
     K2_UNUSED(pData);
     if (pNode == 0)
         return;
@@ -2107,7 +2109,7 @@ static void ProcessParts(BSPNode* pNode, void* pData, List<Plane>& planes)
         return;
 
     // The leaf's own gobs.
-    for (int i = 0; i < pNodeData->m_gobs.m_count; i++) {
+    for (i = 0; i < pNodeData->m_gobs.m_count; i++) {
         Gob* pGob = pNodeData->m_gobs.m_pData[i];
         if (GobOutside(pGob, planes)) {
             countculledgobs++;
@@ -2121,13 +2123,15 @@ static void ProcessParts(BSPNode* pNode, void* pData, List<Plane>& planes)
 
     // The gobs a room registered here this frame, copied before the walk.
     List<Gob*> gobList = pNodeData->m_movingObjects;
-    for (int i = 0; i < gobList.m_count; i++) {
+    for (i = 0; i < gobList.m_count; i++) {
         Gob* pGob = gobList.m_pData[i];
 
+#if !KOTOR1
         if (pGob->IsInViewVolume()) {
             pGob->m_fViewDistance = magnitude(CurrentCamera->m_vPosition
                                               - (pGob->m_vPosition + RotateVectorExpanded(pGob->m_vMinSphereCenter, pGob->m_qOrientation)));
         }
+#endif
 
         if (GobOutside(pGob, planes)) {
             countculledgobs++;
@@ -2140,19 +2144,23 @@ static void ProcessParts(BSPNode* pNode, void* pData, List<Plane>& planes)
     }
 
     // The leaf's own emitters.
-    for (int i = 0; i < pNodeData->m_emitters.m_count; i++) {
+    for (i = 0; i < pNodeData->m_emitters.m_count; i++) {
         PartEmitter* pEmitter = pNodeData->m_emitters.m_pData[i];
         if (!PartOutside(pEmitter, planes))
             emitterbucket.Add(pEmitter);
     }
 
-    // The emitters a room registered here this frame. One that is outside the volume is
+    // The emitters a room registered here this frame. In K2, one that is outside the volume is
     // still drawn when its model name matches the one hard-coded exception.
     List<PartEmitter*> emitterList = pNodeData->m_movingEmitters;
-    for (int i = 0; i < emitterList.m_count; i++) {
+    for (i = 0; i < emitterList.m_count; i++) {
         PartEmitter* pEmitter = emitterList.m_pData[i];
+#if KOTOR1
+        if (!PartOutside(pEmitter, planes))
+#else
         if (!PartOutside(pEmitter, planes)
             || strstr(_strupr(pEmitter->m_pNode->m_pTree->m_szName), "BAODUR") != 0)
+#endif
             emitterbucket.AddUnique(pEmitter);
     }
 
@@ -2166,7 +2174,7 @@ static void ProcessParts(BSPNode* pNode, void* pData, List<Plane>& planes)
 
     // Meshes get the distance and ratio cull, then the plane sweep.
     if (renderaabb == 0) {
-        for (int i = 0; i < pNodeData->m_meshes.m_count; i++) {
+        for (i = 0; i < pNodeData->m_meshes.m_count; i++) {
             PartTriMesh* pMesh = pNodeData->m_meshes.m_pData[i];
 #ifdef K2_MOBILE_OPT
             if (MeshTooSmall(pMesh))
@@ -2181,17 +2189,16 @@ static void ProcessParts(BSPNode* pNode, void* pData, List<Plane>& planes)
     }
 
     // Shadows, triggers and beams.
-    for (int i = 0; i < pNodeData->m_shadows.m_count; i++) {
+    for (i = 0; i < pNodeData->m_shadows.m_count; i++) {
         PartShadow* pShadow = pNodeData->m_shadows.m_pData[i];
-        if (PartOutside(pShadow, planes)) {
+        if (!PartOutside(pShadow, planes)) {
+            staticshadowbucket.Add(pShadow);
+        } else {
             countculledshadows++;
-            continue;
         }
-
-        staticshadowbucket.Add(pShadow);
     }
 
-    for (int i = 0; i < pNodeData->m_parts.m_count; i++) {
+    for (i = 0; i < pNodeData->m_parts.m_count; i++) {
         PartTrigger* pTrigger = pNodeData->m_parts.m_pData[i];
         if (PartOutside(pTrigger, planes))
             continue;
@@ -2199,18 +2206,17 @@ static void ProcessParts(BSPNode* pNode, void* pData, List<Plane>& planes)
         triggerbucket.AddUnique(pTrigger);
     }
 
-    for (int i = 0; i < pNodeData->m_beams.m_count; i++) {
+    for (i = 0; i < pNodeData->m_beams.m_count; i++) {
         PartBeam* pBeam = pNodeData->m_beams.m_pData[i];
-        if (PartOutside(pBeam, planes)) {
+        if (!PartOutside(pBeam, planes)) {
+            staticbeambucket.Add(pBeam);
+        } else {
             countculledbeams++;
-            continue;
         }
-
-        staticbeambucket.Add(pBeam);
     }
 
     // Bins.
-    for (int i = 0; i < pNodeData->m_bins.m_count; i++) {
+    for (i = 0; i < pNodeData->m_bins.m_count; i++) {
         CAurTriangleBin* pBin = pNodeData->m_bins.m_pData[i];
         if (BinOutside(pBin, planes))
             continue;

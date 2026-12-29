@@ -55,10 +55,7 @@ public:
     Vector m_vLocalPosition;
     Quaternion m_qLocalOrientation;
 
-    union {
-        int   m_nScaleBits;
-        float m_fScale;
-    } m_scale;
+    float m_fScale;
     int  m_nNodeID;
     bool m_bDrawEnabled;
 #if !KOTOR1  // K2-only: Gob::EnableHologramRendering / EnablePerObjectIllumination
@@ -168,7 +165,7 @@ inline void Part::printMemory()
                   static_cast<int>(K2_OFFSETOF(Part, m_pNode)),
                   static_cast<int>(K2_OFFSETOF(Part, m_vLocalPosition)),
                   static_cast<int>(K2_OFFSETOF(Part, m_qLocalOrientation)),
-                  static_cast<int>(K2_OFFSETOF(Part, m_scale)), static_cast<int>(K2_OFFSETOF(Part, m_nNodeID)),
+                  static_cast<int>(K2_OFFSETOF(Part, m_fScale)), static_cast<int>(K2_OFFSETOF(Part, m_nNodeID)),
                   static_cast<int>(K2_OFFSETOF(Part, m_bDrawEnabled)),
                   static_cast<int>(K2_OFFSETOF(Part, m_bHologramRendering)),
                   static_cast<int>(K2_OFFSETOF(Part, m_bPerObjectIllumination)),
@@ -1371,7 +1368,7 @@ public:
     List<int> m_lVertexIndicesCount;
     List<uint32_l_t> m_lIndexPoolOffsets;
     List<uint32_l_t> m_lIndexPools;
-    int m_nLeftOverPoolOffset;
+    uint32_l_t m_nLeftOverPoolOffset;
     uint32_l_t m_nLeftOverPool;
     unsigned int m_nLeftOverIndexCount;
     int m_nPrimitiveType;

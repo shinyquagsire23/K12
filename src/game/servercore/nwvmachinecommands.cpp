@@ -4353,8 +4353,8 @@ int CSWVirtualMachineCommands::ExecuteCommandGetNearestObject(int nCommand, int 
                     switch (nCommand) {
                     case CMD_GetNearestCreature:
                     case CMD_GetNearestCreatureToLocation:
-                        if (pCandidate->AsSWSCreature() != 0) {
-                            CSWSCreature* pCreature = pCandidate->AsSWSCreature();
+                        {
+                            CSWSCreature* pCreature = pCandidate->AsSWSCreature() != 0 ? pCandidate->AsSWSCreature() : 0;
                             if (pCreature != 0) {
                                 int nCriteriaType = nFirstCriteriaType;
                                 int nCriteriaValue = nFirstCriteriaValue;
@@ -4378,7 +4378,8 @@ int CSWVirtualMachineCommands::ExecuteCommandGetNearestObject(int nCommand, int 
                                         else if (nFirstCriteriaValue == g_pRules->m_nNumRaces + 1)
                                             bMatch = 0;
                                         else
-                                            bMatch = (nCriteriaValue == pCreature->m_pStats->m_nRace);
+                                            goto compareRace;
+                                    raceCompared:
                                         break;
                                     case CREATURE_TYPE_PLAYER_CHAR:
                                         bMatch = (pCreature->m_pStats->m_bIsPC == nCriteriaValue);
@@ -4478,6 +4479,10 @@ int CSWVirtualMachineCommands::ExecuteCommandGetNearestObject(int nCommand, int 
                                     }
                                     if (!bMatch)
                                         break;
+                                    continue;
+                                compareRace:  // K1 armv7 keeps this arm behind the loop body
+                                    bMatch = (nCriteriaValue == pCreature->m_pStats->m_nRace);
+                                    goto raceCompared;
                                 }
                                 if (pCreature->GetDead() == 1 || pCreature->GetIsPCDying() == 1 || pCreature->GetDeadTemp() == 1)
                                     bMatch = 0;

@@ -2166,6 +2166,8 @@ CSWGuiUpgrade::CSWGuiUpgrade(CSWGuiManager* pGuiManager)
     m_btnOk.m_tail.bFocusOnHover = 0;
     m_btnOk.AddEvent(INPUTEVENT_GUI_A, this, static_cast<void (CSWGuiObject::*)(CSWGuiControl*)>(&CSWGuiUpgrade::OnUpgradeSelected));
 
+    goto slotWidgets;  // sic: the K2 armv7 image starts a new block here; no effect
+slotWidgets:
     for (i = 0; i < 3; i++) {  // the three upgrade-slot widgets
         sName.Format(const_cast<char*>("LBL_UPGRADE3%d"), i + 1);
         InitControl(m_aslotLbl[i], sName, 1, 1, 0, 0, 0);

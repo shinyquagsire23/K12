@@ -1100,9 +1100,9 @@ extern int g_nHSMode;
 extern int RenderQA;
 extern int quaternionidentityoptimization;
 
-// Local min/max; <algorithm> is not usable in this TU.
-template <class T> static inline T min(T a, T b) { return a < b ? a : b; }
-template <class T> static inline T max(T a, T b) { return a > b ? a : b; }
+// The Windows min/max macros; as functions they cost CSWBehaviorCameraFollow::Control its bytes.
+#define min(a, b) (((a) < (b)) ? (a) : (b))
+#define max(a, b) (((a) > (b)) ? (a) : (b))
 
 // Moves pOwner by v.
 // Drives the camera each frame, with a high-speed swoop arm on g_nHSMode and the ordinary navigate
@@ -1363,6 +1363,8 @@ Vector CSWCameraOnAStick::Control_HitCheckCamera(Vector vNewPosition)
             }
             Vector vCorrection = fDistance * normalize(vDelta);
             vSafe -= vCorrection;
+            goto pushOut;  // sic: both armv7 images start a new block here; no effect
+        pushOut:
             vCorrection = normalize(m_pTargetObject.m_pObject->GetOrientation().zdir()) *
                           ((fDistance / fTargetDistance) * (CameraPersonalSpace + 0.15f));
             vSafe += vCorrection;

@@ -163,11 +163,13 @@ void CSWCAreaOfEffectObject::AIUpdate() {
         g_pExoSound->Play3DOneShotSound(CResRef(sImpact), m_position, 1.5f, PRIORITY_GROUP_AREA_SPELL_EFFECTS, 0, 0, 0.0f, 0.0f);
 
         m_pSoundSource = new CExoSoundSource(CResRef(sDuration));
-        m_pSoundSource->Set3D(1);
-        m_pSoundSource->SetPriorityGroup(PRIORITY_GROUP_AREA_SPELL_EFFECTS);
-        m_pSoundSource->SetLooping(1);
-        m_pSoundSource->SetPosition(m_position, 1.5f);
-        m_pSoundSource->Play();
+        if (m_pSoundSource) {
+            m_pSoundSource->Set3D(1);
+            m_pSoundSource->SetPriorityGroup(PRIORITY_GROUP_AREA_SPELL_EFFECTS);
+            m_pSoundSource->SetLooping(1);
+            m_pSoundSource->SetPosition(m_position, 1.5f);
+            m_pSoundSource->Play();
+        }
         m_bSoundStarted = 1;
     }
 

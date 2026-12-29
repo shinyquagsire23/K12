@@ -3766,6 +3766,8 @@ int CSWSEffectListHandler::OnRemoveInvisibility(CSWSObject* pObject, CGameEffect
 // Sweeps the area's visibility entries and the module list, dropping only the memberships no
 // surviving sanctuary effect asks for.
 int CSWSEffectListHandler::OnRemoveSanctuary(CSWSObject* pObject, CGameEffect* pEffect) {
+    CSWSCreature* pCur;
+    CGameEffect* pOther;
     int i;
     if (pObject->AsSWSCreature() != 0) {
         int bAnyOther = 0;
@@ -3775,7 +3777,6 @@ int CSWSEffectListHandler::OnRemoveSanctuary(CSWSObject* pObject, CGameEffect* p
         if (pArea != 0) {
             CExoArrayList<unsigned long long> seenIds;
             for (i = 0; i < pArea->m_aObjectsByX.m_count; i++) {
-                CSWSCreature* pCur;
                 CSWVisibilityNode* pNode;
                 pCur = g_pAppManager->m_pServerExoApp
                     ->GetCreatureByGameObjectID(pArea->m_aObjectsByX.m_pArray[i]);
@@ -3792,14 +3793,15 @@ int CSWSEffectListHandler::OnRemoveSanctuary(CSWSObject* pObject, CGameEffect* p
             }
             for (i = pCreature->m_pStats->m_iFirstInvisibility;
                  i < pCreature->m_effects.m_count; i++) {
-                CGameEffect* pOther = pCreature->m_effects.m_pArray[i];
+                pOther = pCreature->m_effects.m_pArray[i];
                 if (pOther->m_subType > GAME_EFFECT_SANCTUARY)
                     break;
-                if ((pOther->m_subType == GAME_EFFECT_INVISIBILITY || pOther->m_subType == GAME_EFFECT_SANCTUARY) &&
+                if ((pOther->GetEffectType() == GAME_EFFECT_INVISIBILITY ||
+                     pOther->GetEffectType() == GAME_EFFECT_SANCTUARY) &&
                         pEffect->m_effectId != pOther->m_effectId) {
-                    if (pOther->m_subType == GAME_EFFECT_SANCTUARY)
-                        bOtherSanctuary = 1;
                     bAnyOther = 1;
+                    if (pOther->GetEffectType() == GAME_EFFECT_SANCTUARY)
+                        bOtherSanctuary = 1;
                 }
             }
             if (bAnyOther == 0) {
@@ -3809,7 +3811,7 @@ int CSWSEffectListHandler::OnRemoveSanctuary(CSWSObject* pObject, CGameEffect* p
             }
             if (bOtherSanctuary == 0) {
                 for (i = 0; i < seenIds.m_count; i++) {
-                    CSWSCreature* pCur = g_pAppManager->m_pServerExoApp
+                    pCur = g_pAppManager->m_pServerExoApp
                         ->GetCreatureByGameObjectID(seenIds.m_pArray[i]);
                     if (pCur != 0)
                         pCur->RemoveFromVisibleList(pCreature->m_objectId);

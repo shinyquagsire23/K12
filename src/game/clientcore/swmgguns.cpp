@@ -40,7 +40,7 @@ CAurObject* NewCAurObject(char* pszResRef, char* pszParam2, FILE* pParam3, FILE*
 #if defined(K2_NO_FORTIFY)
 #define GunBankMessage(pszBuf, nSize, ...) sprintf(pszBuf, __VA_ARGS__)
 #else
-static void GunBankMessage(char* szBuf, int nSize, const char* szFormat, ...)
+static void GunBankMessage(char* szBuf, size_t nSize, const char* szFormat, ...)
 {
     __builtin_va_list ap;
     __builtin_va_start(ap, szFormat);

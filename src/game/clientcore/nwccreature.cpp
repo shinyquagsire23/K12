@@ -2071,7 +2071,7 @@ int CSWCCreature::ClientSideWalkCommand(Vector& pos, unsigned char a, unsigned c
             int bLeftHit;
             int bRightHit;
             if (b != 1 && b != 2)
-                return 0;
+                goto fail;
             Vector vDirection;
             vDirection = Vector(pos.x - m_position.x, pos.y - m_position.y, 0.0f);
             if (dot(vDirection, vDirection) == 0.0f)
@@ -2180,8 +2180,10 @@ int CSWCCreature::ClientSideWalkCommand(Vector& pos, unsigned char a, unsigned c
         m_bServerWayPoints = 0;
         delete[] pWayPoints;
         pos = vFinal;
+        return 1;
     }
-    return 1;
+fail:
+    return 0;
 }
 
 // Slides a candidate destination around whatever the walkmesh blocks, grounds it, applies it
@@ -2231,8 +2233,13 @@ int CSWCCreature::SetPrecalculatedPosition(const Vector& vPrecalc) {
         if (g_pAppManager->m_pServerExoApp->GetModule()->GetArea()->ClosestPathPoint(
                 m_position, nPoint)) {
             CSWSArea* pArea2 = g_pAppManager->m_pServerExoApp->GetModule()->GetArea();
+#if defined(__arm__) && !KOTOR1  // ARCH SPLIT (audit later): the K2 armv7 image takes the y value first
+            float fY = pArea2->m_paPathPoints[static_cast<int>(nPoint)].m_y;
+            Vector vPoint(pArea2->m_paPathPoints[static_cast<int>(nPoint)].m_x, fY, 0.0f);
+#else
             Vector vPoint(pArea2->m_paPathPoints[static_cast<int>(nPoint)].m_x,
                           pArea2->m_paPathPoints[static_cast<int>(nPoint)].m_y, 0.0f);
+#endif
             g_pAppManager->m_pServerExoApp->ComputeHeight(
                 g_pAppManager->m_pServerExoApp->GetModule()->GetArea()->m_resRef, vPoint, 0);
         }
@@ -2373,11 +2380,21 @@ int CSWCCreature::SetPrecalculatedPosition(const Vector& vPrecalc) {
                     if (hitInfo.m_hitSubType != 2)
                         break;
                     Vector vOffset = cross(zaxis, vDirTo) * 0.03f;
+#if defined(__arm__)  // ARCH SPLIT (audit later): the arm64 images copy the result through a local
                     if (dot(vDirTo, Vector(-hitInfo.m_triNormalLocal.y,
                                            hitInfo.m_triNormalLocal.x, 0.0f)) > 0.0f)
                         vTarget = m_position + vOffset;
                     else
                         vTarget = m_position - vOffset;
+#else
+                    Vector vSlideTarget;
+                    if (dot(vDirTo, Vector(-hitInfo.m_triNormalLocal.y,
+                                           hitInfo.m_triNormalLocal.x, 0.0f)) > 0.0f)
+                        vSlideTarget = m_position + vOffset;
+                    else
+                        vSlideTarget = m_position - vOffset;
+                    vTarget = vSlideTarget;
+#endif
                 } else {
                     Vector vAdjustedPosition;
                     if (hitInfo.m_hitSubType == 2) {
@@ -6405,6 +6422,7 @@ void CSWCCreature::GetSelfForcePowers(CExoArrayList<CSWGuiInterfaceAction>& list
         || m_pStats->HasFeat(CSWSCreatureStats::FEAT_WOOKIEE_RAGE_III))
         GetWookieeRage(list);
 
+#if defined(__arm__)  // ARCH SPLIT (audit later): the armv7 image tests the accessor's pointer again and keeps no flag
     CSWSCreature* pServer;
     int nForcePoints;
     unsigned int nForceItemMask;
@@ -6419,6 +6437,24 @@ void CSWCCreature::GetSelfForcePowers(CExoArrayList<CSWGuiInterfaceAction>& list
         else
             nForcePoints = static_cast<short>(pServer->m_pStats->m_nCurrentForcePoints + pServer->m_pStats->m_nTemporaryForcePoints);
     }
+    int bServer = pServer != 0;
+#else
+    int nForcePoints = 0;
+    int bServer = 0;
+    CSWSCreature* pServer = 0;
+    unsigned int nForceItemMask = 0;
+    if (GetServerObject() != 0) {
+        pServer = GetServerObject()->AsSWSCreature();
+        if (pServer != 0) {
+            bServer = 1;
+            nForceItemMask = pServer->GetForceItemMask();
+            if (pServer->m_bBodyFuel != 0)
+                nForcePoints = static_cast<short>(pServer->GetCurrentHitPoints(0));
+            else
+                nForcePoints = static_cast<short>(pServer->m_pStats->m_nCurrentForcePoints + pServer->m_pStats->m_nTemporaryForcePoints);
+        }
+    }
+#endif
 
     int nOldCount = list.m_count;
     int nRoomForceRating = 0;
@@ -6437,7 +6473,7 @@ void CSWCCreature::GetSelfForcePowers(CExoArrayList<CSWGuiInterfaceAction>& list
     short nCurrentHP = 0;
     int nStanceId = 0;
     char cCHAMod = 0;
-    if (pServer != 0) {
+    if (bServer) {
         for (i = 0; i < pServer->m_effects.m_count; i++) {
             if (pServer->m_effects.m_pArray[i]->m_subType == CSWSEffectListHandler::EFFECT_FORCE_BODY) {
                 nForceBodyLevel = pServer->m_effects.m_pArray[i]->GetInteger(0);

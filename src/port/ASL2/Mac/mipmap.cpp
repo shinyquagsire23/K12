@@ -235,12 +235,8 @@ namespace {
     int checkMipmapArgs(GLenum internalFormat, GLenum format, GLenum type)
     {
         K2_UNUSED(internalFormat);
-        if (!legalFormat(format) || !legalType(type)) {
+        if (!legalFormat(format) || !legalType(type) || format == GL_STENCIL_INDEX)
             return GLU_INVALID_ENUM;
-        }
-        if (format == GL_STENCIL_INDEX) {
-            return GLU_INVALID_ENUM;
-        }
 
         return 0;
     }
@@ -3322,15 +3318,17 @@ namespace {
     {
         GLint newwidth, newheight;
         GLint level, levels;
-        GLushort* otherImage;
         GLushort* newImage;
-        GLint memreq;
-        GLint cmpts;
         GLint newImage_width;
         GLint newImage_height;
+        GLushort* otherImage;
         GLushort* imageTemp;
+        GLint memreq;
+        GLint maxsize;  // sic: unused, as in SGI's text
+        GLint cmpts;
         PixelStorageModes psm;
 
+        K2_UNUSED(maxsize);
         retrieveStoreModes(&psm);
 
         closestFit(target, width, height, internalFormat, format, type, &newwidth, &newheight);
@@ -3388,42 +3386,49 @@ namespace {
                                    GLenum format, GLenum type, GLint userLevel, GLint baseLevel,
                                    GLint maxLevel, const void* data)
     {
+        GLint newwidth, newheight;
+        GLint level, levels;
+        const void* usersImage;
+        void *srcImage, *dstImage;
+        void* tmpImage;
+        GLint memreq;
+        GLint cmpts;
+
+        GLint myswap_bytes, groups_per_line, element_size, group_size;
+        GLint rowsize, padding;
+        PixelStorageModes psm;
+
         if (type == GL_BITMAP)
             return bitmapBuild2DMipmaps(target, internalFormat, width, height, format, type, data);
 
-        void* srcImage = 0;
-        void* dstImage = 0;
-        void* tmpImage;
-        GLint memreq;
+        srcImage = dstImage = 0;
 
-        GLint newwidth = widthPowerOf2;
-        GLint newheight = heightPowerOf2;
-        GLint levels = computeLog(newwidth);
-        GLint level = computeLog(newheight);
+        newwidth = widthPowerOf2;
+        newheight = heightPowerOf2;
+        levels = computeLog(newwidth);
+        level = computeLog(newheight);
         if (level > levels)
             levels = level;
         levels += userLevel;
 
-        PixelStorageModes psm;
         retrieveStoreModes(&psm);
-        GLint myswap_bytes = psm.unpack_swap_bytes;
-        GLint cmpts = elements_per_group(format);
-        GLint groups_per_line;
+        myswap_bytes = psm.unpack_swap_bytes;
+        cmpts = elements_per_group(format);
         if (psm.unpack_row_length > 0)
             groups_per_line = psm.unpack_row_length;
         else
             groups_per_line = width;
 
-        GLint element_size = static_cast<GLint>(bytes_per_element(type));
-        GLint group_size = element_size * cmpts;
+        element_size = static_cast<GLint>(bytes_per_element(type));
+        group_size = element_size * cmpts;
         if (element_size == 1)
             myswap_bytes = 0;
 
-        GLint rowsize = groups_per_line * group_size;
-        GLint padding = rowsize % psm.unpack_alignment;
+        rowsize = groups_per_line * group_size;
+        padding = rowsize % psm.unpack_alignment;
         if (padding)
             rowsize += psm.unpack_alignment - padding;
-        const void* usersImage = static_cast<const GLubyte*>(data) + psm.unpack_skip_rows * rowsize +
+        usersImage = static_cast<const GLubyte*>(data) + psm.unpack_skip_rows * rowsize +
                                  psm.unpack_skip_pixels * group_size;
 
         level = userLevel;
@@ -3582,15 +3587,15 @@ namespace {
                 return GLU_OUT_OF_MEMORY;
 
             switch (type) {
-            case GL_BYTE:
-                scale_internal_byte(cmpts, width, height, static_cast<const GLbyte*>(usersImage), newwidth,
-                                    newheight, static_cast<GLbyte*>(dstImage), element_size, rowsize,
-                                    group_size);
-                break;
             case GL_UNSIGNED_BYTE:
                 scale_internal_ubyte(cmpts, width, height, static_cast<const GLubyte*>(usersImage), newwidth,
                                      newheight, static_cast<GLubyte*>(dstImage), element_size, rowsize,
                                      group_size);
+                break;
+            case GL_BYTE:
+                scale_internal_byte(cmpts, width, height, static_cast<const GLbyte*>(usersImage), newwidth,
+                                    newheight, static_cast<GLbyte*>(dstImage), element_size, rowsize,
+                                    group_size);
                 break;
             case GL_UNSIGNED_SHORT:
                 scale_internal_ushort(cmpts, width, height, static_cast<const GLushort*>(usersImage), newwidth,
@@ -3727,14 +3732,14 @@ namespace {
                                             format, type, srcImage);
                     }
                 } else {
+                    int ii;
+                    unsigned char *dstTrav, *srcTrav;
                     int newRowLength = rowsize + psm.unpack_alignment - rowPad;
                     void* newMipmapImage = malloc(static_cast<size_t>(newRowLength * newheight));
                     if (newMipmapImage == 0)
                         return GLU_OUT_OF_MEMORY;
-                    unsigned char* dstTrav = static_cast<unsigned char*>(newMipmapImage);
                     K2_ASSUME(srcImage != 0);   // this level's halved image: a checked malloc, swapped in above
-                    unsigned char* srcTrav = static_cast<unsigned char*>(srcImage);
-                    for (int ii = 0; ii < newheight;
+                    for (ii = 0, dstTrav = static_cast<unsigned char*>(newMipmapImage), srcTrav = static_cast<unsigned char*>(srcImage); ii < newheight;
                          ii++, dstTrav += newRowLength, srcTrav += rowsize) {
                         memcpy(dstTrav, srcTrav, rowsize);  // idiom-exempt: a row copy, in bytes
                     }

@@ -75,6 +75,7 @@ public:
     unsigned short m_nPrereqFeat2;    // 65535 = no prerequisite
     unsigned short m_anOrReqFeat[5];  // "OrReqFeat1".."OrReqFeat5", any one satisfies; 65535 = none
     short         m_nReqSkill;        // "REQSKILL"
+    int GetReqSkill() const { return m_nReqSkill; }
 #if !KOTOR1
     // Per-companion auto-grant gates: a feat goes to the companion whose tag matches when the
     // byte equals the party's total character level. -1 excludes the feat from the ordinary

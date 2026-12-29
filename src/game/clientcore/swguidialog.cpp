@@ -1471,14 +1471,19 @@ void CSWGuiDialogLetterbox::SetMiddle()
     if (m_pGuiManager == 0)
         m_pGuiManager = g_pAppManager->m_pClientExoApp->GetSWGuiManager();
 
+    m_state = 3;
     m_fAlpha = 0.0f;
     m_fadeElapsed = 0.0f;
     m_fadeDuration = 0.0f;
     m_fadeAmount = 0.0f;
     m_nFadeType = 0;
-    m_state = 3;
 
-    m_extent = CSWGuiExtent(0, 0, m_pGuiManager->m_nScreenWidth, m_pGuiManager->m_nScreenHeight);
+    short nScreenWidth = m_pGuiManager->m_nScreenWidth;
+    short nScreenHeight = m_pGuiManager->m_nScreenHeight;
+    m_extent.x = 0;
+    m_extent.y = 0;
+    m_extent.w = nScreenWidth;
+    m_extent.h = nScreenHeight;
 }
 #endif
 

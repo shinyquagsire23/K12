@@ -505,8 +505,8 @@ RequestPoolManagerSys::RequestPoolManagerSys()
 {
     m_nNumPools = 100;
     m_apPoolData = new char*[m_nNumPools];
-    m_anPoolSize = new unsigned int[m_nNumPools];
-    memset(m_anPoolSize, 0, sizeof(unsigned int) * m_nNumPools);
+    m_anPoolSize = new uint32_l_t[m_nNumPools];
+    memset(m_anPoolSize, 0, sizeof(uint32_l_t) * m_nNumPools);
     memset(m_apPoolData, 0, sizeof(char*) * m_nNumPools);
     for (uint64_t i = 0; i < 100; i++)
     {
@@ -574,8 +574,7 @@ void RequestPoolManagerSys::DeletePool(unsigned int nPool)
     totalvertexpool -= m_anPoolSize[nPool];
     totalvertexpool4k -= (m_anPoolSize[nPool] + kPoolPageSlack) & kPoolPageMask;
     m_anPoolInUse[nPool] = 0;
-    if (m_apPoolData[nPool])
-        delete[] m_apPoolData[nPool];
+    delete[] m_apPoolData[nPool];
     m_apPoolData[nPool] = 0;
     m_anPoolSize[nPool] = 0;
 }
@@ -588,8 +587,7 @@ void RequestPoolManagerSys::ResizePool(unsigned int nPool, unsigned int nSize)
     char* pOld = m_apPoolData[nPool];
     char* pNew = new char[nSize];
     memcpy(pNew, pOld, m_anPoolSize[nPool]);  // idiom-exempt: a runtime byte count (the pool's current length), no sizeof exists
-    if (pOld)
-        delete[] pOld;
+    delete[] pOld;
     m_anPoolSize[nPool] = nSize;
     m_apPoolData[nPool] = pNew;
 }
@@ -615,6 +613,8 @@ void RequestPoolManagerSys::RestorePoolManager()
 unsigned int RequestPoolManagerSys::RequestPoolGeneric(Aurora::AuroraBufferRequestType eType,
                                                       unsigned int a, unsigned int b)
 {
+    unsigned int i;
+
     K2_UNUSED(eType); K2_UNUSED(b);
     unsigned int nSize = a;
     totalvertexpool += nSize;
@@ -634,7 +634,7 @@ unsigned int RequestPoolManagerSys::RequestPoolGeneric(Aurora::AuroraBufferReque
     }
 
     m_anPoolInUse.Add(0);
-    for (unsigned int i = m_nNumPools + 1; i < m_nNumPools * 2; i++)
+    for (i = m_nNumPools + 1; i < m_nNumPools * 2; i++)
     {
         m_aPoolIndex.Add(i);
         m_anPoolInUse.Add(0);
@@ -642,13 +642,13 @@ unsigned int RequestPoolManagerSys::RequestPoolGeneric(Aurora::AuroraBufferReque
 
     unsigned int nNewNumPools = m_nNumPools * 2;
     char** paPoolData = new char*[nNewNumPools];
-    unsigned int* panPoolSize = new unsigned int[nNewNumPools];
+    uint32_l_t* panPoolSize = new uint32_l_t[nNewNumPools];
     memset(paPoolData, 0, sizeof(char*) * nNewNumPools);
     memcpy(paPoolData, m_apPoolData, sizeof(char*) * m_nNumPools);
     if (m_apPoolData)
         delete[] m_apPoolData;
-    memset(panPoolSize, 0, sizeof(unsigned int) * (m_nNumPools * 2));
-    memcpy(panPoolSize, m_anPoolSize, sizeof(unsigned int) * m_nNumPools);
+    memset(panPoolSize, 0, sizeof(uint32_l_t) * (m_nNumPools * 2));
+    memcpy(panPoolSize, m_anPoolSize, sizeof(uint32_l_t) * m_nNumPools);
     if (m_anPoolSize)
         delete[] m_anPoolSize;
     m_apPoolData = paPoolData;
@@ -663,6 +663,8 @@ unsigned int RequestPoolManagerSys::RequestPoolGeneric(Aurora::AuroraBufferReque
 unsigned int RequestPoolManagerVBO::RequestPoolGeneric(Aurora::AuroraBufferRequestType eType,
                                                        unsigned int a, unsigned int b)
 {
+    unsigned int i;
+
     if (a == 0)
         return static_cast<unsigned int>(-1);
     s_nVboPoolBytesRequested += a;
@@ -707,7 +709,7 @@ unsigned int RequestPoolManagerVBO::RequestPoolGeneric(Aurora::AuroraBufferReque
     m_anPoolLength.Add(0);
     m_abBufferDirty.Add(true);
 #endif
-    for (unsigned int i = m_nNumPools + 1; i < m_nNumPools * 2; i++)
+    for (i = m_nNumPools + 1; i < m_nNumPools * 2; i++)
     {
         m_aPoolIndex.Add(i);
         m_anPoolInUse.Add(0);
@@ -855,8 +857,7 @@ void RequestPoolManagerVBO::DeletePool(unsigned int nPool)
     ASLgl::glDeleteBuffersARB(1, &nBuffer);
     m_anBufferID[nPool] = 0;
     m_anBufferSize[nPool] = 0;
-    if (m_apBufferData[nPool])
-        delete[] static_cast<char*>(m_apBufferData[nPool]);
+    delete[] static_cast<char*>(m_apBufferData[nPool]);
     m_apBufferData[nPool] = 0;
 }
 
@@ -891,8 +892,7 @@ void RequestPoolManagerVBO::ResizePool(unsigned int nPool, unsigned int nSize)
                            m_anBufferID[nPool]);
     ASLgl::glBufferDataARB(m_anBufferTarget[nPool], nSize, 0, GL_DYNAMIC_DRAW);
     ASLgl::glBufferSubDataARB(m_anBufferTarget[nPool], 0, nOldSize, pTemp);
-    if (m_apBufferData[nPool])
-        delete[] static_cast<char*>(m_apBufferData[nPool]);
+    delete[] static_cast<char*>(m_apBufferData[nPool]);
     m_apBufferData[nPool] = 0;
     m_anBufferSize[nPool] = nSize;
     delete[] pTemp;
@@ -7154,7 +7154,6 @@ void GLRender::BloomFilterFromTexture(void* hDC, void* hGLRC, float fWidth, floa
     K2_UNUSED(hDC); K2_UNUSED(hGLRC); K2_UNUSED(fWidth); K2_UNUSED(fHeight); K2_UNUSED(nTexture); K2_UNUSED(fSizeU); K2_UNUSED(fSizeV);
 }
 #else
-// EFFECTIVE: same calls and arguments; the tap loop's float temporaries and corner branches are allocated differently.
 // The BloomFilter twin that samples an existing texture instead of a pbuffer.
 void GLRender::BloomFilterFromTexture(HDC__* hDC, HGLRC__* hGLRC, float fWidth, float fHeight,
                                       unsigned int nTexture, float fSizeU, float fSizeV)
@@ -7199,34 +7198,8 @@ void GLRender::BloomFilterFromTexture(HDC__* hDC, HGLRC__* hGLRC, float fWidth, 
     for (nSample = 0; nSample < 25; nSample += 4)
     {
         ASLgl::glBegin(7);
-        for (int nCorner = 0; nCorner < 4; nCorner++)
-        {
-            ASLgl::glColor4f(1.0f, 1.0f, 1.0f, multiplier);
-            ASLgl::glActiveTextureARB(GL_TEXTURE0);
-            ASLgl::glMultiTexCoord2fARB(GL_TEXTURE0,
-                (nCorner == 0 || nCorner == 1) ? 0.0f + (nColumn - 1.5f) / fSizeU : (nColumn + fSizeU - 1.5f) / fSizeU,
-                !(nCorner == 0 || nCorner == 3) ? 0.0f + (nRow - 1.5f) / fSizeV : (nRow + fSizeV - 1.5f) / fSizeV);
-            int nTextureRow = (nColumn + 1 > 4) ? nRow + 1 : nRow;
-            int nTextureColumn = (nColumn + 1) % 5;
-            ASLgl::glActiveTextureARB(GL_TEXTURE1);
-            ASLgl::glMultiTexCoord2fARB(GL_TEXTURE1,
-                (nCorner == 0 || nCorner == 1) ? 0.0f + (nTextureRow - 1.5f) / fSizeU : (nTextureRow + fSizeU - 1.5f) / fSizeU,
-                !(nCorner == 0 || nCorner == 3) ? (nTextureColumn - 1.5f) / fSizeV : (nTextureColumn + fSizeV - 1.5f) / fSizeV);
-            nTextureRow = (nColumn + 2 > 4) ? nRow + 1 : nRow;
-            nTextureColumn = (nColumn + 2) % 5;
-            ASLgl::glActiveTextureARB(GL_TEXTURE2);
-            ASLgl::glMultiTexCoord2fARB(GL_TEXTURE2,
-                (nCorner == 0 || nCorner == 1) ? (nTextureRow - 1.5f) / fSizeU : (nTextureRow + fSizeU - 1.5f) / fSizeU,
-                !(nCorner == 0 || nCorner == 3) ? (nTextureColumn - 1.5f) / fSizeV : (nTextureColumn + fSizeV - 1.5f) / fSizeV);
-            nTextureRow = (nColumn + 3 > 4) ? nRow + 1 : nRow;
-            nTextureColumn = (nColumn + 3) % 5;
-            ASLgl::glActiveTextureARB(GL_TEXTURE3);
-            ASLgl::glMultiTexCoord2fARB(GL_TEXTURE3,
-                (nCorner == 0 || nCorner == 1) ? (nTextureRow - 1.5f) / fSizeU : (nTextureRow + fSizeU - 1.5f) / fSizeU,
-                !(nCorner == 0 || nCorner == 3) ? (nTextureColumn - 1.5f) / fSizeV : (nTextureColumn + fSizeV - 1.5f) / fSizeV);
-            ASLgl::glVertex3f((nCorner == 0 || nCorner == 1) ? 0.0f : fWidth,
-                              (nCorner == 0 || nCorner == 3) ? fHeight : 0.0f, 0.0f);
-        }
+        goto corners;
+    end:
         ASLgl::glEnd();
         if (nColumn + 4 > 4)
             ++nRow;
@@ -7247,6 +7220,38 @@ void GLRender::BloomFilterFromTexture(HDC__* hDC, HGLRC__* hGLRC, float fWidth, 
     ASLgl::glBindTexture(GL_TEXTURE_2D, 0);
     ASLgl::glActiveTextureARB(GL_TEXTURE0);
     ASLgl::glFlush();
+    return;
+
+corners:
+    for (int nCorner = 0; nCorner < 4; nCorner++)
+    {
+        ASLgl::glColor4f(1.0f, 1.0f, 1.0f, multiplier);
+        ASLgl::glActiveTextureARB(GL_TEXTURE0);
+        ASLgl::glMultiTexCoord2fARB(GL_TEXTURE0,
+            (nCorner == 0 || nCorner == 1) ? 0.0f + (nColumn - 1.5f) / fSizeU : (nColumn + fSizeU - 1.5f) / fSizeU,
+            !(nCorner == 0 || nCorner == 3) ? 0.0f + (nRow - 1.5f) / fSizeV : (nRow + fSizeV - 1.5f) / fSizeV);
+        int nTextureRow = (nColumn + 1 > 4) ? nRow + 1 : nRow;
+        int nTextureColumn = (nColumn + 1) % 5;
+        ASLgl::glActiveTextureARB(GL_TEXTURE1);
+        ASLgl::glMultiTexCoord2fARB(GL_TEXTURE1,
+            (nCorner == 0 || nCorner == 1) ? 0.0f + (nTextureRow - 1.5f) / fSizeU : (nTextureRow + fSizeU - 1.5f) / fSizeU,
+            !(nCorner == 0 || nCorner == 3) ? (nTextureColumn - 1.5f) / fSizeV : (nTextureColumn + fSizeV - 1.5f) / fSizeV);
+        nTextureRow = (nColumn + 2 > 4) ? nRow + 1 : nRow;
+        nTextureColumn = (nColumn + 2) % 5;
+        ASLgl::glActiveTextureARB(GL_TEXTURE2);
+        ASLgl::glMultiTexCoord2fARB(GL_TEXTURE2,
+            (nCorner == 0 || nCorner == 1) ? (nTextureRow - 1.5f) / fSizeU : (nTextureRow + fSizeU - 1.5f) / fSizeU,
+            !(nCorner == 0 || nCorner == 3) ? (nTextureColumn - 1.5f) / fSizeV : (nTextureColumn + fSizeV - 1.5f) / fSizeV);
+        nTextureRow = (nColumn + 3 > 4) ? nRow + 1 : nRow;
+        nTextureColumn = (nColumn + 3) % 5;
+        ASLgl::glActiveTextureARB(GL_TEXTURE3);
+        ASLgl::glMultiTexCoord2fARB(GL_TEXTURE3,
+            (nCorner == 0 || nCorner == 1) ? (nTextureRow - 1.5f) / fSizeU : (nTextureRow + fSizeU - 1.5f) / fSizeU,
+            !(nCorner == 0 || nCorner == 3) ? (nTextureColumn - 1.5f) / fSizeV : (nTextureColumn + fSizeV - 1.5f) / fSizeV);
+        ASLgl::glVertex3f((nCorner == 0 || nCorner == 1) ? 0.0f : fWidth,
+                          (nCorner == 0 || nCorner == 3) ? fHeight : 0.0f, 0.0f);
+    }
+    goto end;
 }
 #endif
 

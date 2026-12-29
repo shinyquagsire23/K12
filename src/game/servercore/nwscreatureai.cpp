@@ -5761,7 +5761,9 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader()
 
     int nResult = ACTION_IN_PROGRESS;
     while (nResult == ACTION_IN_PROGRESS && fTimeLeft >= 0.0f) {
+        int nOldSteps = pMember->m_nStateSteps;
         int nOldState = pMember->m_nFollowState;
+        K2_UNUSED(nOldSteps);
         K2_UNUSED(nOldState);
         ++pMember->m_nStateSteps;
         switch (pMember->m_nFollowState) {
@@ -6144,9 +6146,11 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_Following_Path(
         bPartyMember = g_pAppManager->m_pClientExoApp->GetSWParty()->IsPartyMember(
             g_pAppManager->m_pClientExoApp->ServerToClientObjectId(hitInfo.m_hitObjectId));
     }
+    Vector vPosition = GetPositionValue();
+    K2_UNUSED(vPosition);
     if (nLine == -3 && !bPartyMember) {
-        int nPrevSample = nSample;
         if (pMemberData->m_nPathIndex != nSample) {
+            int nPrevSample = nSample;
             nSample = pMemberData->m_nPathIndex;
             vAdvanced = pFollowData->GetPathData(nSample)->m_pos;
             if (equal(vAdvanced, m_position) != 0 && nSample < nPrevSample) {
@@ -6171,29 +6175,10 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_Following_Path(
     pMemberData->m_nStateSteps = 0;
     fTimeLeft = fRemaining;
 
-    Vector vRot;
-    Vector vTarget;
-    {
-    Quaternion q(Vector{0.0f, 0.0f, 1.0f}, DegToRad(pFollowData->GetPathData(nSample)->m_fLeaderYaw));
-    float w = q.w;
-    if (!(quaternionidentityoptimization == 0 || (w != 1.0f && w != -1.0f))) {
-        vRot = pMemberData->m_formationOffset;
-    } else {
-        float x = q.x, y = q.y, z = q.z;
-        float xx = x * x, yy = y * y, zz = z * z;
-        float xy = x * y, xz = x * z, wx = x * w;
-        float yz = y * z, wy = y * w;
-        float wz = z * w;
-        vRot.x = (1.0f - ((yy + zz) + (yy + zz))) * pMemberData->m_formationOffset.x + ((xy - wz) + (xy - wz)) * pMemberData->m_formationOffset.y + ((xz + wy) + (xz + wy)) * pMemberData->m_formationOffset.z;
-        vRot.y = ((xy + wz) + (xy + wz)) * pMemberData->m_formationOffset.x + (1.0f - ((xx + zz) + (xx + zz))) * pMemberData->m_formationOffset.y + ((yz - wx) + (yz - wx)) * pMemberData->m_formationOffset.z;
-        vRot.z = ((xz - wy) + (xz - wy)) * pMemberData->m_formationOffset.x + ((yz + wx) + (yz + wx)) * pMemberData->m_formationOffset.y + (1.0f - ((xx + yy) + (xx + yy))) * pMemberData->m_formationOffset.z;
-    }
-    vTarget = vRot + vAdvanced;
-    }
+    Vector vRot = Quaternion(Vector{0.0f, 0.0f, 1.0f}, DegToRad(pFollowData->GetPathData(nSample)->m_fLeaderYaw)) * pMemberData->m_formationOffset;
+    Vector vTarget = vAdvanced + vRot;
 
-    CWalkHitInfo hitInfo2 = {};
-    hitInfo2.m_hitObjectId = OBJECT_INVALID;
-    hitInfo2.m_hitSubType  = 0;
+    CWalkHitInfo hitInfo2;
     if (static_cast<CSWSArea*>(GetArea())->TestDirectLine(vAdvanced, vTarget,
                                                static_cast<float>(m_pPathfindInfo->m_fPersonalSpace),
                                                m_pPathfindInfo->m_fHeight, 0, &hitInfo2) == 1) {
@@ -6205,7 +6190,7 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_Following_Path(
     float fWalked = 0.0f;
     int nIdx = pMemberData->m_nPathIndex;
     Vector vCursor = vTarget;
-    while (fWalked <= 5.0f && !bAtFollowPoint) {
+    while (!bAtFollowPoint && fWalked <= 5.0f) {
         float fAngle = pFollowData->GetPathData(nIdx)->m_fLeaderYaw;
         // Braced zero; vNext's address escapes into equal()/TestDirectLine below.
         Vector vNext = {};
@@ -6401,6 +6386,8 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_OffsetWaitDest(
     CSWPartyMemberData* pMemberData, CSWPartyFollowDataArray* pFollowData, float& f, int a)
 {
     K2_UNUSED(f); K2_UNUSED(a);
+    Vector vPosition = GetPositionValue();
+    K2_UNUSED(vPosition);
     int nStart = pMemberData->m_nPathIndex;
     int nWait = pMemberData->m_bFollowPointValid;
     int nPath = nStart;
@@ -6431,6 +6418,8 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_PathWaitDest(
     CSWPartyMemberData* pMemberData, CSWPartyFollowDataArray* pFollowData, float& f, int a)
 {
     K2_UNUSED(f); K2_UNUSED(a);
+    Vector vPosition = GetPositionValue();
+    K2_UNUSED(vPosition);
     int nStart = pMemberData->m_nPathIndex;
     int nWait = pMemberData->m_bFollowPointValid;
     int nPath = nStart;
@@ -6461,6 +6450,8 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_ToOffsetWaitDest(
     CSWPartyMemberData* pMemberData, CSWPartyFollowDataArray* pFollowData, float& f, int a)
 {
     K2_UNUSED(f); K2_UNUSED(a);
+    Vector vPosition = GetPositionValue();
+    K2_UNUSED(vPosition);
     int nStart = pMemberData->m_nPathIndex;
     int nWait = pMemberData->m_bFollowPointValid;
     int nPath = nStart;
@@ -6491,6 +6482,8 @@ int CSWSCreature::WalkUpdateLocation_QuickWalk_FollowLeader_ToPathWaitDest(
     CSWPartyMemberData* pMemberData, CSWPartyFollowDataArray* pFollowData, float& f, int a)
 {
     K2_UNUSED(f); K2_UNUSED(a);
+    Vector vPosition = GetPositionValue();
+    K2_UNUSED(vPosition);
     int nStart = pMemberData->m_nPathIndex;
     int nWait = pMemberData->m_bFollowPointValid;
     int nPath = nStart;

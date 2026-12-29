@@ -647,11 +647,13 @@ unsigned int CResGFF::GetFieldByLabel(CResStruct* pStruct, char* sLabel)
 {
     unsigned int tmp;
     if (sLabel != 0 && m_paLabels != 0) {
-        int sLabelBuf[4] = {0, 0, 0, 0};
-        strncpy(reinterpret_cast<char*>(sLabelBuf), sLabel, 16);
+        GFFLabel sLabelBuf = {};
+        strncpy(sLabelBuf.s, sLabel, 16);
 
         CResGFFStruct* pRec = GetStruct(pStruct);
         unsigned int nFieldCount = GetFieldCount(pRec);
+        int* pWanted = reinterpret_cast<int*>(sLabelBuf.s);
+        int* pWantedLast = pWanted + 3;
         unsigned int i = 0;
         while (i < nFieldCount) {
             CResGFFField* pField = GetField(pRec, i);
@@ -665,8 +667,8 @@ unsigned int CResGFF::GetFieldByLabel(CResStruct* pStruct, char* sLabel)
             GFFLabel* paLabels = m_paLabels;
             tmp = ByteSwap(pField->nLabelIndex);
             int* pLabel = reinterpret_cast<int*>(&paLabels[tmp]);
-            if (sLabelBuf[0] == pLabel[0] && sLabelBuf[1] == pLabel[1] &&
-                sLabelBuf[2] == pLabel[2] && sLabelBuf[3] == pLabel[3])
+            if (pWanted[0] == pLabel[0] && pWanted[1] == pLabel[1] &&
+                pWanted[2] == pLabel[2] && *pWantedLast == pLabel[3])
                 return i;
             i++;
         }

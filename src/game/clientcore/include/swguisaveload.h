@@ -208,6 +208,7 @@ public:
         SAVESLOT_CLOUD = 0x80000000u,
     };
     int           m_nTimePlayed;
+    unsigned int GetTimePlayed() const { return m_nTimePlayed; }
     int           m_nBlocksShort;
 #if !KOTOR1  // K1 has no cloud row flag
     int           m_bCloudSave;

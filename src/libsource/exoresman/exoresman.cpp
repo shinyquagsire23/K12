@@ -1603,8 +1603,6 @@ unsigned int CExoResMan::GetResID(const CResRef& resRef, unsigned short resType)
     return pEntry->m_dwResID;
 }
 
-static inline int GetInt(const int& n) { return n; }
-
 // Mint an unused variant of `resRef`: peel the trailing decimal run to get a base stem and a
 // starting number, then count upwards, re-testing each candidate through GetKeyEntry until one is
 // absent from every table.
@@ -1671,16 +1669,15 @@ int CExoResMan::GetNewResRef(const CResRef& resRef, unsigned short resType, CRes
     sprintf(szNumber, "%d", nNumber);
 
     int bResult = 0;
-    while (!bResult && static_cast<int>(strlen(szNumber)) < 4 && GetInt(nNumber) >= 0) {
+    while (!bResult && static_cast<int>(strlen(szNumber)) < 4 && nNumber++ >= 0) {
         if (szBase != NULL) {
-            sprintf(szResRef, "%s%03d", szBase, (nNumber + 1) % 1000);
+            sprintf(szResRef, "%s%03d", szBase, nNumber % 1000);
         } else {
-            sprintf(szResRef, "%03d", nNumber + 1);
+            sprintf(szResRef, "%03d", nNumber);
         }
         resRefNew = szResRef;
 
         int bExists = Exists(resRefNew, resType);
-        nNumber++;
         sprintf(szNumber, "%d", nNumber);
         if (bExists == 0)
             bResult = 1;

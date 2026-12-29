@@ -114,9 +114,7 @@ struct CSWPartyMemberData {
                                             // moving state into its wait-for-destination state
         // How far back along the recorded follow path this member's waiting point sits.
         float              m_followPathDistance;
-        int                m_nReserved1;
-        int                m_nReserved2;
-        int                m_nReserved3;
+        Vector             m_vReserved1;
         Vector              m_vPathPoint;         // second position, written from the path sample by
                                                 // TeleportForward
         int                 m_nPathIndex;         // ring index into the follow-path samples
@@ -157,9 +155,9 @@ struct CSWPartyMemberData {
         m_followDistance = 0.0f;
         m_bReseatSafePosition = 0;
         m_followOrientation.x = 0.0f;
-        m_nReserved1 = 0;
-        m_nReserved2 = 0;
-        m_nReserved3 = 0;
+        m_vReserved1.x = 0.0f;
+        m_vReserved1.y = 0.0f;
+        m_vReserved1.z = 0.0f;
         m_vPathPoint.x = 0.0f;
         m_vPathPoint.y = 0.0f;
         m_vPathPoint.z = 0.0f;

@@ -65,9 +65,10 @@ CSWCItem::CSWCItem(unsigned int nBaseItem)
     m_bCanUse = 0;
     m_nBaseArmorClass = 0;
     m_nModelVariation = 1;
-    m_nTextureVariation = 0;
-    for (int i = 0; i < 8; i++)
+    int i;
+    for (i = 0; i < 8; i++)
         m_anPropertyUsesLeft[i] = 0;
+    m_nTextureVariation = 0;
     m_nSpellPropertyIndex = SPELL_PROPERTY_NONE;
     m_pPropertySound = 0;
     m_pVisualEffectGob = 0;

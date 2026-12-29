@@ -2471,8 +2471,8 @@ void CSWGuiSaveLoad::ShowGame(CSWGuiControl* pControl)
 
     // "Time played" line: hours and minutes tokens.
     CExoString sPlayed;
-    unsigned int nHours = static_cast<unsigned int>(pEntry->m_nTimePlayed) / 3600;
-    unsigned int nMinutes = static_cast<unsigned int>(pEntry->m_nTimePlayed) / 60 % 60;
+    unsigned int nHours = pEntry->GetTimePlayed() / 3600;
+    unsigned int nMinutes = pEntry->GetTimePlayed() / 60 % 60;
     g_pTlkTable->SetCustomToken(0, CExoString(nHours));
     g_pTlkTable->SetCustomToken(1, CExoString(nMinutes));
     sPlayed = g_pTlkTable->GetSimpleString(STRREF_SAVE_PLAY_TIME);

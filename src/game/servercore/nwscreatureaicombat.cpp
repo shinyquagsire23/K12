@@ -3335,8 +3335,8 @@ int CSWSCreature::ResolveDefensiveEffects(CSWSObject* pTarget, int bWouldHit)
 
             int nTotal = pDefender->m_pStats->GetBaseAttackBonus() + nDeflect;
             pAttack->m_deflect.m_nBaseAttackBonus = static_cast<unsigned char>(pDefender->m_pStats->GetBaseAttackBonus());
-            char nArmourPenalty = reinterpret_cast<unsigned char*>(&pDefender->m_pStats->m_nArmorCheckPenalty)[1]
-                                + reinterpret_cast<unsigned char*>(&pDefender->m_pStats->m_nArmorCheckPenalty)[0];
+            char nArmourPenalty = pDefender->m_pStats->m_nShieldCheckPenalty
+                                + pDefender->m_pStats->m_nArmorCheckPenalty;
             pAttack->m_deflect.m_nArmourPenalty = nArmourPenalty;
             nTotal += nArmourPenalty;
 

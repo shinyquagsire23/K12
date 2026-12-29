@@ -370,8 +370,8 @@ CSWSEncounter::CSWSEncounter(unsigned long long objectId)
     Vector vOrigin;
     SetPosition(vOrigin, 1, 1, 0);
 
-    m_nRecCreatures = 2;
     m_nMaxCreatures = 8;
+    m_nRecCreatures = 2;
     m_nMaxRespawns = 0;
     m_bPlayerOnly = 0;
 #if !KOTOR1

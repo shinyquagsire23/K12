@@ -239,7 +239,8 @@ public:
     unsigned short m_iFirstMovementSpeedDecrease;
     unsigned short m_nSkillPoints;
     char* m_pSkillRanks;
-    unsigned short m_nArmorCheckPenalty;
+    unsigned char m_nArmorCheckPenalty;
+    unsigned char m_nShieldCheckPenalty;
     CResRef m_portrait;
     short m_nAlignment;
     void SetGoodEvilAlignment(short nAlignment) {
@@ -316,7 +317,7 @@ public:
     // The base failure plus the two modifiers after it, capped at 100 (percent).
     unsigned char GetTotalArcaneSpellFailure()
     {
-        unsigned int nTotal = m_nArcaneSpellFailure + m_nReserved7 + m_nReserved8;
+        unsigned int nTotal = m_nReserved7 + m_nReserved8 + m_nArcaneSpellFailure;
         return static_cast<unsigned char>(nTotal >= 100 ? 100 : nTotal);
     }
     signed char GetTotalACNaturalMod() { return static_cast<signed char>(m_nACNaturalMod - m_nACNaturalNeg + GetACNaturalBase()); }

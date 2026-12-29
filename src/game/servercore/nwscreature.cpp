@@ -6409,7 +6409,11 @@ void CSWSCreature::DoPerceptionUpdateOnCreature(CSWSCreature* pTarget)
         }
 
         if (GetBlind() == 1 || bInvisible == 1)
+#if defined(__arm__) && !KOTOR1  // ARCH SPLIT (audit later): the K2 armv7 image branches on GetBlind() for the value
+            bInvisible = GetBlind() ? 1 : pTarget->GetInvisible(AsSWSObject()) & 1;
+#else
             bInvisible = GetBlind() || pTarget->GetInvisible(AsSWSObject()) & 1;
+#endif
     }
 
     CSWVisibilityNode* pNode = GetVisibleListElement(oidTarget);
@@ -9104,7 +9108,7 @@ void CSWSCreature::SpawnInHeartbeatPerception(int bFromHeartbeat)
 #endif
                     if (nRow != 0) {
                         CExoString sScript;
-                        C2DA* pStateScripts = g_pRules->m_p2DArrays->m_pStateScripts;
+                        C2DA* pStateScripts = g_pRules->Get2DArrays()->m_pStateScripts;
                         pStateScripts->GetCExoStringEntry(nRow, CExoString("SCRIPTNAME"), &sScript);
                         g_pVirtualMachine->RunScript(&sScript, m_objectId, 1);
                         m_bCommandable = 0;
@@ -10043,76 +10047,86 @@ CExoArrayList<CGameEffect*> CSWSCreature::GetFilteredEffectList(unsigned char nT
 {
     int i;
     CExoArrayList<CGameEffect*> list;
-
-    if (nType == 2 && m_effects.m_count > 0)
+    if (nType != 1)
+    {
+        if (nType == 2 && m_effects.m_count > 0)
+        {
+            i = m_pStats->m_iFirstDamageIncrease;
+            goto damage;
+        }
+    }
+    else if (m_effects.m_count > 0)
+    {
+        i = m_pStats->m_iFirstAttackIncrease;
+        goto attack;
+    }
+    return list;
+damage:
     {
         int bFound = 0;
         int nRankNew;
         int nRankOld;
+        CGameEffect* pEffect;
         CGameEffect* pOther K2_UNSET;
         int j;
+        for (; i < m_effects.m_count; i++)
         {
-            for (i = m_pStats->m_iFirstDamageIncrease; i < m_effects.m_count
-                     && m_effects[i]->m_subType <= CSWSEffectListHandler::EFFECT_DAMAGE_DECREASE; i++)
+            if (m_effects[i]->m_subType > CSWSEffectListHandler::EFFECT_DAMAGE_DECREASE)
+                break;
+            bFound = 0;
+            pEffect = m_effects[i];
+            if (pEffect->m_subType != CSWSEffectListHandler::EFFECT_DAMAGE_INCREASE
+                && pEffect->m_subType != CSWSEffectListHandler::EFFECT_DAMAGE_DECREASE)
+                continue;
+
+            for (j = 0; j < list.m_count; j++)
             {
                 bFound = 0;
-                CGameEffect* pEffect = m_effects[i];
-                if (pEffect->m_subType != CSWSEffectListHandler::EFFECT_DAMAGE_INCREASE
-                    && pEffect->m_subType != CSWSEffectListHandler::EFFECT_DAMAGE_DECREASE)
-                    continue;
+                pOther = list.m_pArray[j];
+                if (pOther->m_subType == pEffect->m_subType
+                    && pOther->GetInteger(1) == pEffect->GetInteger(1)
+                    && pOther->GetInteger(2) == pEffect->GetInteger(2)
+                    && pOther->GetInteger(3) == pEffect->GetInteger(3)
+                    && pOther->GetInteger(4) == pEffect->GetInteger(4)
+                    && pOther->GetInteger(5) == pEffect->GetInteger(5)
+                    && (pOther->m_spellId == -1 || pEffect->m_spellId == -1
+                        || pOther->m_spellId == pEffect->m_spellId))
+                {
+                    bFound = 1;
+                    break;
+                }
+            }
 
-                for (j = 0; j < list.m_count; j++)
-                {
-                    bFound = 0;
-                    pOther = list.m_pArray[j];
-                    if (pOther->m_subType == pEffect->m_subType
-                        && pOther->GetInteger(1) == pEffect->GetInteger(1)
-                        && pOther->GetInteger(2) == pEffect->GetInteger(2)
-                        && pOther->GetInteger(3) == pEffect->GetInteger(3)
-                        && pOther->GetInteger(4) == pEffect->GetInteger(4)
-                        && pOther->GetInteger(5) == pEffect->GetInteger(5)
-                        && (pOther->m_spellId == -1 || pEffect->m_spellId == -1
-                            || pOther->m_spellId == pEffect->m_spellId))
-                    {
-                        bFound = 1;
-                        break;
-                    }
-                }
-
-                if (bFound == 1)
-                {
-                    Log_Base2(pEffect->GetInteger(1));
-                    g_pRules->m_p2DArrays->m_pIPRPDamage->GetINTEntry(
-                        pEffect->GetInteger(0), "Rank", &nRankNew);
-                    g_pRules->m_p2DArrays->m_pIPRPDamage->GetINTEntry(
-                        pOther->GetInteger(0), "Rank", &nRankOld);
-                    if (nRankNew > nRankOld)
-                        list.m_pArray[j] = pEffect;
-                }
-                else
-                {
-                    list.Add(pEffect);
-                }
+            if (bFound == 1)
+            {
+                Log_Base2(pEffect->GetInteger(1));
+                g_pRules->m_p2DArrays->m_pIPRPDamage->GetINTEntry(
+                    pEffect->GetInteger(0), "Rank", &nRankNew);
+                g_pRules->m_p2DArrays->m_pIPRPDamage->GetINTEntry(
+                    pOther->GetInteger(0), "Rank", &nRankOld);
+                if (nRankNew > nRankOld)
+                    list.m_pArray[j] = pEffect;
+            }
+            else
+            {
+                list.Add(pEffect);
             }
         }
     }
-    // A separate test, not `else if`: the images compare 1 before 2 and lay this arm out second.
-    // EFFECTIVE: K2 armv7's count guard below comes out `cmp #0; ble` (the image `cmp #1; blt`).
-    if (nType == 1)
+    return list;
+attack:
     {
         int bFound = 0;
+        CGameEffect* pEffect;
         CGameEffect* pOther K2_UNSET;
         int j;
-        if (m_effects.m_count > 0)
+        for (; i < m_effects.m_count
+                 && m_effects[i]->m_subType <= CSWSEffectListHandler::EFFECT_ATTACK_DECREASE; i++)
         {
-            for (i = m_pStats->m_iFirstAttackIncrease; i < m_effects.m_count
-                     && m_effects[i]->m_subType <= CSWSEffectListHandler::EFFECT_ATTACK_DECREASE; i++)
+            pEffect = m_effects[i];
+            if (pEffect->m_subType == CSWSEffectListHandler::EFFECT_ATTACK_INCREASE
+                || pEffect->m_subType == CSWSEffectListHandler::EFFECT_ATTACK_DECREASE)
             {
-                CGameEffect* pEffect = m_effects[i];
-                if (pEffect->m_subType != CSWSEffectListHandler::EFFECT_ATTACK_INCREASE
-                    && pEffect->m_subType != CSWSEffectListHandler::EFFECT_ATTACK_DECREASE)
-                    continue;
-
                 for (j = 0; j < list.m_count; j++)
                 {
                     pOther = list.m_pArray[j];

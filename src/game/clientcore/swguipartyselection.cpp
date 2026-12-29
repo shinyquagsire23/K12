@@ -236,14 +236,14 @@ CSWGuiPartySelection::CSWGuiPartySelection(CSWGuiManager* pGuiManager)
 
     // Both render-extent buttons take this height. The done button is re-placed after the back
     // button is resized, keeping its gap to the back button's right edge.
-    int nHeight = static_cast<int>(fXMult * 120.0f);
+    float fHeight = fXMult * 120.0f;
     int nDoneGap = m_btnDone.m_extent.x - m_btnBack.m_extent.x - m_btnBack.m_extent.w;
     CSWGuiExtent extent = m_btnBack.m_extent;
-    extent.w = nHeight;
+    extent.w = static_cast<int>(fHeight);
     m_btnBack.SetExtent(extent);
     extent = m_btnDone.m_extent;
     extent.x = nDoneGap + m_btnBack.m_extent.x + m_btnBack.m_extent.w;
-    extent.w = nHeight;
+    extent.w = static_cast<int>(fHeight);
     m_btnDone.SetExtent(extent);
     g_scaleMipc = nOldMipc;
 

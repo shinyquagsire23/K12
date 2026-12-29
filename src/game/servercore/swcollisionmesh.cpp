@@ -557,58 +557,61 @@ int CSWCollisionMesh::NoNonWalkPolys(const Vector& a, const Vector& b, float c, 
         {
             vFirst = avTriangle[i];
             Vector vDelta = vFirst - avCorridor[0];
-            if (!(dot(vDelta, vDirection) <= fLength && dot(vDelta, vDirection) >= 0.0f))
+            float fAlong = dot(vDelta, vDirection);
+            if (fAlong <= fLength && fAlong >= 0.0f)
+            {
+                float fAcross = dot(vDelta, vSide);
+                if (fAcross <= fWidth && fAcross >= 0.0f)
+                {
+                    abOutside[i] = 0;
+                    if (vFirst.z >= fBottom && vFirst.z <= fTop)
+                    {
+                        if (pInfo == 0)
+                            return 0;
+                        Vector vToFirst = vFirst - vLocalStart;
+                        float fDistance = dot(vToFirst, vDirection);
+                        if (fDistance < fClosest)
+                        {
+                            fClosest = fDistance;
+                            bHit = 1;
+                            bVertexHit = 1;
+                            vClosestHit = vFirst;
+                            nHitFace = nFace;
+                            nHitEdge = i;
+                        }
+                    }
+                }
+                else
+                {
+                    abOutside[i] = 1;
+                }
+            }
+            else
             {
                 Vector vEndDelta = vFirst - vLocalEnd;
                 if (dot(vEndDelta, vEndDelta) <= e * e)
                 {
                     abOutside[i] = 0;
+                    if (vFirst.z >= fBottom && vFirst.z <= fTop)
+                    {
+                        if (pInfo == 0)
+                            return 0;
+                        Vector vToFirst = vFirst - vLocalStart;
+                        float fDistance = dot(vToFirst, vDirection);
+                        if (fDistance < fClosest)
+                        {
+                            fClosest = fDistance;
+                            bHit = 1;
+                            bVertexHit = 1;
+                            vClosestHit = vFirst;
+                            nHitFace = nFace;
+                            nHitEdge = i;
+                        }
+                    }
                 }
                 else
                 {
                     abOutside[i] = 1;
-                    continue;
-                }
-                if (vFirst.z >= fBottom && vFirst.z <= fTop)
-                {
-                    if (pInfo == 0)
-                        return 0;
-                    Vector vToFirst = vFirst - vLocalStart;
-                    float fDistance = dot(vToFirst, vDirection);
-                    if (fDistance < fClosest)
-                    {
-                        fClosest = fDistance;
-                        bHit = 1;
-                        bVertexHit = 1;
-                        vClosestHit = vFirst;
-                        nHitFace = nFace;
-                        nHitEdge = i;
-                    }
-                }
-            }
-            else
-            {
-                if (!(dot(vDelta, vSide) <= fWidth && dot(vDelta, vSide) >= 0.0f))
-                {
-                    abOutside[i] = 1;
-                    continue;
-                }
-                abOutside[i] = 0;
-                if (vFirst.z >= fBottom && vFirst.z <= fTop)
-                {
-                    if (pInfo == 0)
-                        return 0;
-                    Vector vToFirst = vFirst - vLocalStart;
-                    float fDistance = dot(vToFirst, vDirection);
-                    if (fDistance < fClosest)
-                    {
-                        fClosest = fDistance;
-                        bHit = 1;
-                        bVertexHit = 1;
-                        vClosestHit = vFirst;
-                        nHitFace = nFace;
-                        nHitEdge = i;
-                    }
                 }
             }
         }
@@ -745,7 +748,8 @@ int CSWCollisionMesh::NoNonWalkPolys(const Vector& a, const Vector& b, float c, 
     vFirst = avTriangle[nHitEdge];
     vSecond = avTriangle[(nHitEdge + 1) % 3];
     Vector vThird = avTriangle[(nHitEdge + 2) % 3];
-    if ((vFirst.x == vSecond.x && vFirst.y == vSecond.y && vFirst.z != vSecond.z) || bVertexHit)
+    int bVertical = (vFirst.x == vSecond.x && vFirst.y == vSecond.y && vFirst.z != vSecond.z) || bVertexHit;
+    if (bVertical)
     {
         Vector vToHit = vClosestHit - vLocalStart;
         float fDistance = dot(vToHit, vDirection) + 0.001f;
@@ -772,7 +776,7 @@ int CSWCollisionMesh::NoNonWalkPolys(const Vector& a, const Vector& b, float c, 
         Vector vNormal(-vEdgeDirection.y, vEdgeDirection.x, 0.0f);
         float fEndAcross = dot(vNormal, vLocalEnd);
         float fEndAlong = dot(vEdgeDirection, vLocalEnd);
-        float fStartAcross = dot(vNormal, vLocalStart);
+        float fStartAcross = vNormal.x * vLocalStart.x + vNormal.y * vLocalStart.y + vNormal.z * vLocalStart.z;
         float fStartAlong = dot(vEdgeDirection, vLocalStart);
         float fShear = (fEndAlong - fStartAlong) / (fEndAcross - fStartAcross) * e;
         float fRadiusSquared = e * e;
@@ -814,9 +818,11 @@ int CSWCollisionMesh::NoNonWalkPolys(const Vector& a, const Vector& b, float c, 
             fShear = (fEndAlong - fStartAlong) / (fEndAcross - fStartAcross) * e + 0.03f;
             float fAdjustment = __builtin_sqrtf(fShear * fShear + fRadiusSquared);
             vAdjusted = vClosestHit + normalize(vLocalStart - vLocalEnd) * fAdjustment;
+            vAdjustedDistance = vAdjusted - vLocalStart;  // sic: never read
         }
         float fDeltaZ = vLocalStart.z - vLocalEnd.z;
         vAdjusted.z = fDeltaZ * fAdjustedSquared / fMoveSquared + vLocalStart.z;
+        vAdjustedDistance = vAdjusted - vLocalStart;  // sic: never read
         if (vFirst.x == vSecond.x && vFirst.y == vSecond.y)
         {
             Vector vPosition = LocalToWorld(vAdjusted);

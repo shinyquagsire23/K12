@@ -109,5 +109,6 @@ public:
     void LoadGameEffect(CResGFF* pGff, CResStruct* pStruct);
     void SaveGameEffect(CResGFF* pGff, CResStruct* pStruct);
     int  GetEffectTypeScriptConstant();
+    unsigned short GetEffectType() { return m_subType; }
     void UpdateLinked();
 };

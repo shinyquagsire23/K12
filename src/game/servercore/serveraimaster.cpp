@@ -700,46 +700,46 @@ int CServerAIMaster::LoadEventQueue(CResGFF* pGFF, CResStruct* pStruct)
 static void LogEventAddGetObject(unsigned long long id, CExoString& sId, CExoString& sType)
 {
     CGameObject* pObj = g_pAppManager->m_pServerExoApp->GetGameObject(id);
-    if (pObj == 0) {
+    if (pObj != 0) {
+        CSWSObject* pSWObj = pObj->AsSWSObject();
+        if (pSWObj != 0) {
+            if (pSWObj->m_sTag != "") {
+                sId.Format(const_cast<char*>("%x,%s"), id, pSWObj->m_sTag.CStr()[0]);
+            } else {
+                sId.Format(const_cast<char*>("%x"), id);
+            }
+            if (pSWObj->AsSWSAreaOfEffectObject() != 0) {
+                sType = "AOE";
+            } else if (pSWObj->AsSWSCreature() != 0) {
+                sType = "Creature";
+            } else if (pSWObj->AsSWSDoor() != 0) {
+                sType = "Door";
+            } else if (pSWObj->AsSWSPlaceable() != 0) {
+                sType = "Placeable";
+            } else if (pSWObj->AsSWSEncounter() != 0) {
+                sType = "Encounter";
+            } else if (pSWObj->AsSWSTrigger() != 0) {
+                sType = "Trigger";
+            } else if (pSWObj->AsSWSWaypoint() != 0) {
+                sType = "Waypoint";
+            } else if (pSWObj->AsSWSItem() != 0) {
+                sType = "Item";
+            } else if (pSWObj->AsSWSSoundObject() != 0) {
+                sType = "Sound";
+            } else {
+                sType = (pSWObj->AsSWSStore() != 0) ? "Store" : "Object";
+            }
+        } else {
+            sId.Format(const_cast<char*>("%x"), id);
+            if (pObj->AsSWSArea() != 0) {
+                sType = "Area";
+            } else {
+                sType = (pObj->AsSWSModule() != 0) ? "Module" : "GameObject";
+            }
+        }
+    } else {
         sId.Format(const_cast<char*>("%x"), id);
         sType = "Unknown";
-        return;
-    }
-    CSWSObject* pSWObj = pObj->AsSWSObject();
-    if (pSWObj == 0) {
-        sId.Format(const_cast<char*>("%x"), id);
-        if (pObj->AsSWSArea() != 0) {
-            sType = "Area";
-        } else {
-            sType = (pObj->AsSWSModule() != 0) ? "Module" : "GameObject";
-        }
-        return;
-    }
-    if (pSWObj->m_sTag != "") {
-        sId.Format(const_cast<char*>("%x,%s"), id, pSWObj->m_sTag.CStr()[0]);
-    } else {
-        sId.Format(const_cast<char*>("%x"), id);
-    }
-    if (pSWObj->AsSWSAreaOfEffectObject() != 0) {
-        sType = "AOE";
-    } else if (pSWObj->AsSWSCreature() != 0) {
-        sType = "Creature";
-    } else if (pSWObj->AsSWSDoor() != 0) {
-        sType = "Door";
-    } else if (pSWObj->AsSWSPlaceable() != 0) {
-        sType = "Placeable";
-    } else if (pSWObj->AsSWSEncounter() != 0) {
-        sType = "Encounter";
-    } else if (pSWObj->AsSWSTrigger() != 0) {
-        sType = "Trigger";
-    } else if (pSWObj->AsSWSWaypoint() != 0) {
-        sType = "Waypoint";
-    } else if (pSWObj->AsSWSItem() != 0) {
-        sType = "Item";
-    } else if (pSWObj->AsSWSSoundObject() != 0) {
-        sType = "Sound";
-    } else {
-        sType = (pSWObj->AsSWSStore() != 0) ? "Store" : "Object";
     }
 }
 

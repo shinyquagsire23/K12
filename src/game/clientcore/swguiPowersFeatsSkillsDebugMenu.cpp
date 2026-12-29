@@ -150,7 +150,19 @@ void CSWGuiPowersFeatsSkillsDebugMenu::CreateFeatsSubMenu()
     CSWGuiButton* pTemplate = static_cast<CSWGuiButton*>(m_listBox.m_pProtoItem);
     list.SetSize(static_cast<int>(nCount));
     int64_t i;
+#if defined(__arm__)  // ARCH SPLIT (audit later): the arm64 images keep the closing code inside the loop's exit test
     for (i = 0; i < nCount; i++) {
+#else
+    for (i = 0;; i++) {
+        if (i >= nCount) {
+            m_listBox.AddControls(list, 1, 0, 0);
+            m_listBox.bLooping = 1;
+            SetActiveControl(&m_listBox, 0);
+            m_nSubMenu = 3;
+            m_listBox.SetActiveControl(m_listBox.GetControl(m_nSelectedRow), 0);
+            return;
+        }
+#endif
         CExoString s("Add ");
         s = s + g_pRules->GetFeat(g_pRules->m_paFeatIndices[i])->GetNameText();
         CSWGuiButton* pButton = CreateOption(s,
@@ -158,11 +170,13 @@ void CSWGuiPowersFeatsSkillsDebugMenu::CreateFeatsSubMenu()
             pTemplate);
         list.m_pArray[i] = pButton;
     }
+#if defined(__arm__)
     m_listBox.AddControls(list, 1, 0, 0);
     m_listBox.bLooping = 1;
     SetActiveControl(&m_listBox, 0);
     m_nSubMenu = 3;
     m_listBox.SetActiveControl(m_listBox.GetControl(m_nSelectedRow), 0);
+#endif
 }
 
 // ---------------------------------------------------------------------------------------------
