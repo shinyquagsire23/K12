@@ -1,4 +1,5 @@
 #include "aurorainterface.h"
+#include "port/aslpaths.h"
 
 #include "aurorainterface/aurmodel.h"
 #include "aurmodelx.h"
@@ -12,8 +13,6 @@
 #include "aurvisibility.h"
 #include "restype.h"
 
-CExoLinkedList<CAuroraModel> CAuroraInterface::m_lstRequestedModel;
-CExoString CAuroraInterface::m_pCurrentTexturePack[4];
 
 CAuroraTexture* CAuroraInterface::GetTextureInternal(const CExoString& sName) {
     CAuroraTexture* pTexture = new CAuroraTexture(CResRef(sName), 0);

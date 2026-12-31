@@ -7,6 +7,7 @@
 #define K1_AURORA_LIST  // this TU is K1's AURORA library (List.h grows from 8)
 #endif
 #include "aurtrigger.h"
+#include "port/aslpaths.h"
 #include "port/aslglapi.h"
 
 #include "Vector.h"

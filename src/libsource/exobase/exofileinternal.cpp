@@ -1,4 +1,5 @@
 #include <string.h>
+#include "port/aslpaths.h"
 #include "k2stdint.h"
 #include <stdio.h>
 #if KOTOR1
@@ -225,9 +226,9 @@ extern "C" {
 #include "port/k1obb.h"
 bool HasTouchScreen();
 #include "port/win32api.h"
+#endif
 
 CExoString g_sErrorString;
-#endif
 
 CExoFileInternal::CExoFileInternal(const CExoString& path, unsigned short resType, const CExoString& mode)
 {

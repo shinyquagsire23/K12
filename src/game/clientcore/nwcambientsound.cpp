@@ -1,4 +1,5 @@
 #include "nwcambientsound.h"
+#include "port/aslpaths.h"
 
 #include "exosound.h"
 #include "soundprioritygroup.h"

@@ -554,6 +554,8 @@ public:
     void SetDesiredWalkOrientation(const Vector& v) { m_vMovingOrientation = normalize(v); }
     // The facing the creature turns toward while it stands.
     void SetDesiredStationaryOrientation(const Vector& v) { m_vStationaryOrientation = normalize(v); }
+    // Fills a slot UpdateLookAt picks from: 0 combat target, 2 override or nearest speaker, 3 nearest player.
+    void SetLookAtTarget(int nSlot, unsigned long long oidTarget) { m_aLookAtTargetIds[nSlot] = oidTarget; }
     int  GetSoundSetStrres(unsigned short nIdx, STR_RES& out);
     void PartyMenuAwareness(unsigned int n, CSWCCreature* p);
     void BlurWeapon(int blur);

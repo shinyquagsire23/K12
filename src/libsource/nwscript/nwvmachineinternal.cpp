@@ -413,8 +413,10 @@ int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
         case NCS_OP_LOGANDII:
             {
                 if (nType != NCS_TYPE_INTEGER_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
-                int nRight, nLeft;
-                if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                int nRight;
+                if (!StackPopInteger(&nRight)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                int nLeft;
+                if (!StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
                 if (nLeft && nRight) StackPushInteger(1);
                 else StackPushInteger(0);
                 *pnOffset += 2;
@@ -423,8 +425,10 @@ int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
         case NCS_OP_LOGORII:
             {
                 if (nType != NCS_TYPE_INTEGER_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
-                int nRight, nLeft;
-                if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                int nRight;
+                if (!StackPopInteger(&nRight)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                int nLeft;
+                if (!StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
                 if (nLeft || nRight) StackPushInteger(1);
                 else StackPushInteger(0);
                 *pnOffset += 2;
@@ -433,8 +437,10 @@ int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
         case NCS_OP_INCORII:
             {
                 if (nType != NCS_TYPE_INTEGER_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
-                int nRight, nLeft;
-                if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                int nRight;
+                if (!StackPopInteger(&nRight)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                int nLeft;
+                if (!StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
                 StackPushInteger(nLeft | nRight);
                 *pnOffset += 2;
             }
@@ -442,8 +448,10 @@ int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
         case NCS_OP_EXCORII:
             {
                 if (nType != NCS_TYPE_INTEGER_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
-                int nRight, nLeft;
-                if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                int nRight;
+                if (!StackPopInteger(&nRight)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                int nLeft;
+                if (!StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
                 StackPushInteger(nLeft ^ nRight);
                 *pnOffset += 2;
             }
@@ -451,8 +459,10 @@ int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
         case NCS_OP_BOOLANDII:
             {
                 if (nType != NCS_TYPE_INTEGER_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
-                int nRight, nLeft;
-                if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                int nRight;
+                if (!StackPopInteger(&nRight)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                int nLeft;
+                if (!StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
                 StackPushInteger(nLeft & nRight);
                 *pnOffset += 2;
             }
@@ -515,8 +525,10 @@ int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
             {
                 if (nType == NCS_TYPE_INTEGER_INTEGER)
                 {
-                    int nRight, nLeft;
-                    if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                    int nRight;
+                    if (!StackPopInteger(&nRight)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                    int nLeft;
+                    if (!StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
                     if ((nOpcode == NCS_OP_GEQ && nLeft >= nRight) ||
                         (nOpcode == NCS_OP_LEQ && nLeft <= nRight) ||
                         (nOpcode == NCS_OP_GT && nLeft > nRight) ||
@@ -532,8 +544,10 @@ int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
                 }
                 else if (nType == NCS_TYPE_FLOAT_FLOAT)
                 {
-                    float fRight, fLeft;
-                    if (!StackPopFloat(&fRight) || !StackPopFloat(&fLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                    float fRight;
+                    if (!StackPopFloat(&fRight)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                    float fLeft;
+                    if (!StackPopFloat(&fLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
                     if ((nOpcode == NCS_OP_GEQ && fLeft >= fRight) ||
                         (nOpcode == NCS_OP_LEQ && fLeft <= fRight) ||
                         (nOpcode == NCS_OP_GT && fLeft > fRight) ||
@@ -553,8 +567,10 @@ int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
         case NCS_OP_SHLEFTII:
             {
                 if (nType != NCS_TYPE_INTEGER_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
-                int nRight, nLeft;
-                if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                int nRight;
+                if (!StackPopInteger(&nRight)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                int nLeft;
+                if (!StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
                 StackPushInteger(nLeft << nRight);
                 *pnOffset += 2;
             }
@@ -562,8 +578,10 @@ int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
         case NCS_OP_SHRIGHTII:
             {
                 if (nType != NCS_TYPE_INTEGER_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
-                int nRight, nLeft;
-                if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                int nRight;
+                if (!StackPopInteger(&nRight)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                int nLeft;
+                if (!StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
                 if (nLeft < 0)
                     StackPushInteger(-(-nLeft >> nRight));
                 else
@@ -574,8 +592,10 @@ int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
         case NCS_OP_USHRIGHTII:
             {
                 if (nType != NCS_TYPE_INTEGER_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
-                int nRight, nLeft;
-                if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                int nRight;
+                if (!StackPopInteger(&nRight)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                int nLeft;
+                if (!StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
                 StackPushInteger(nLeft >> nRight);
                 *pnOffset += 2;
             }
@@ -586,8 +606,10 @@ int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
         case NCS_OP_DIV:
             if (nType == NCS_TYPE_INTEGER_INTEGER)
             {
-                int nRight, nLeft;
-                if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                int nRight;
+                if (!StackPopInteger(&nRight)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                int nLeft;
+                if (!StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
                 if (nOpcode == NCS_OP_ADD)
                 {
                     StackPushInteger(nLeft + nRight);
@@ -612,14 +634,14 @@ int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
             {
                 float fRight;
                 int nRight;
-                float fLeft;
-                int nLeft;
                 if (nType == NCS_TYPE_FLOAT_INTEGER)
                 {
                     if (!StackPopInteger(&nRight)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
                     fRight = static_cast<float>(nRight);
                 }
                 else if (!StackPopFloat(&fRight)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                float fLeft;
+                int nLeft;
                 if (nType == NCS_TYPE_INTEGER_FLOAT)
                 {
                     if (!StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
@@ -689,8 +711,10 @@ int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
         case NCS_OP_MOD:
             {
                 if (nType != NCS_TYPE_INTEGER_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
-                int nRight, nLeft;
-                if (!StackPopInteger(&nRight) || !StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                int nRight;
+                if (!StackPopInteger(&nRight)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                int nLeft;
+                if (!StackPopInteger(&nLeft)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
                 if (nRight == 0) return -SCRIPT_ERROR_DIVIDE_BY_ZERO;
                 StackPushInteger(nLeft % nRight);
                 *pnOffset += 2;
@@ -722,6 +746,15 @@ int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
                 *pnOffset += 2;
             }
             break;
+        case NCS_OP_NOTI:
+            {
+                if (nType != NCS_TYPE_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
+                int nValue;
+                if (!StackPopInteger(&nValue)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                StackPushInteger(nValue == 0);
+                *pnOffset += 2;
+            }
+            break;
         case NCS_OP_MOVSP:
             {
                 int nOffset = SCRIPT_CODE_INTEGER(*pnOffset + 2);
@@ -736,16 +769,14 @@ int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
             m_nBaseStackSizeToSave = 0;
             *pnOffset += 2;
             break;
-        case NCS_OP_JMP:
-            *pnOffset += SCRIPT_CODE_INTEGER(*pnOffset + 2);
-            break;
-        // Push the return offset, then jump.
-        case NCS_OP_JSR:
+        case NCS_OP_STORE_STATE:
             {
-                int nOffset = SCRIPT_CODE_INTEGER(*pnOffset + 2);
-                *pnOffset += 6;
-                if (!PushInstructionPtr(*pnOffset)) return -SCRIPT_ERROR_STACK_OVERFLOW;
-                *pnOffset += nOffset - 6;
+                m_nSavedInstructionPtr = *pnOffset + nType;
+                int nBaseStackSize = SCRIPT_CODE_INTEGER(*pnOffset + 2);
+                int nStackSize = SCRIPT_CODE_INTEGER(*pnOffset + 6);
+                m_nBaseStackSizeToSave = nBaseStackSize;
+                m_nStackSizeToSave = nStackSize;
+                *pnOffset += 10;
             }
             break;
         case NCS_OP_JZ:
@@ -757,6 +788,29 @@ int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
                     *pnOffset += SCRIPT_CODE_INTEGER(*pnOffset + 2);
                 }
                 else *pnOffset += 6;
+            }
+            break;
+        case NCS_OP_JNZ:
+            {
+                int nValue;
+                if (!StackPopInteger(&nValue)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
+                if (nValue != 0)
+                {
+                    *pnOffset += SCRIPT_CODE_INTEGER(*pnOffset + 2);
+                }
+                else *pnOffset += 6;
+            }
+            break;
+        case NCS_OP_JMP:
+            *pnOffset += SCRIPT_CODE_INTEGER(*pnOffset + 2);
+            break;
+        // Push the return offset, then jump.
+        case NCS_OP_JSR:
+            {
+                int nOffset = SCRIPT_CODE_INTEGER(*pnOffset + 2);
+                *pnOffset += 6;
+                if (!PushInstructionPtr(*pnOffset)) return -SCRIPT_ERROR_STACK_OVERFLOW;
+                *pnOffset += nOffset - 6;
             }
             break;
         case NCS_OP_RETN:
@@ -784,15 +838,6 @@ int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
                 if (nOffset > 0)
                     m_sStack.SetStackPointer(static_cast<int>(m_sStack.m_nStackPointer) - nOffset);
                 *pnOffset += 8;
-            }
-            break;
-        case NCS_OP_NOTI:
-            {
-                if (nType != NCS_TYPE_INTEGER) return -SCRIPT_ERROR_INVALID_AUX_CODE;
-                int nValue;
-                if (!StackPopInteger(&nValue)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
-                StackPushInteger(nValue == 0);
-                *pnOffset += 2;
             }
             break;
         // A non-integer cell, or a stack with no owner, is a silent no-op that still advances *pnOffset.
@@ -824,17 +869,6 @@ int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
             }
             *pnOffset += 6;
             break;
-        case NCS_OP_JNZ:
-            {
-                int nValue;
-                if (!StackPopInteger(&nValue)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
-                if (nValue != 0)
-                {
-                    *pnOffset += SCRIPT_CODE_INTEGER(*pnOffset + 2);
-                }
-                else *pnOffset += 6;
-            }
-            break;
         case NCS_OP_SAVEBP:
             {
                 int nStackPointer = static_cast<int>(m_sStack.m_nStackPointer);
@@ -849,16 +883,6 @@ int CVirtualMachineInternal::ExecuteCode(int* pnOffset, char* pCode, int nSize)
                 if (!StackPopInteger(&nBasePointer)) return -SCRIPT_ERROR_STACK_UNDERFLOW;
                 m_sStack.m_nBasePointer = nBasePointer;
                 *pnOffset += 2;
-            }
-            break;
-        case NCS_OP_STORE_STATE:
-            {
-                m_nSavedInstructionPtr = *pnOffset + nType;
-                int nBaseStackSize = SCRIPT_CODE_INTEGER(*pnOffset + 2);
-                int nStackSize = SCRIPT_CODE_INTEGER(*pnOffset + 6);
-                m_nBaseStackSizeToSave = nBaseStackSize;
-                m_nStackSizeToSave = nStackSize;
-                *pnOffset += 10;
             }
             break;
         default:
@@ -1298,7 +1322,7 @@ void CVirtualMachineStack::ModifyIntegerAtLocation(int nLocation, int nValue)
         return;
     if (m_pTypeData[nLocation] != NCS_TYPE_INTEGER)
         return;
-    m_pValueData[nLocation] = static_cast<char*>(m_pValueData[nLocation]) + nValue;
+    reinterpret_cast<StackCell*>(m_pValueData)[nLocation] += nValue;
 }
 
 // Reserves one cell, growing both arrays when the stack is full, and seeds the value cell for

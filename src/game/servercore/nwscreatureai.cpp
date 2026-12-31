@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include "port/aslpaths.h"
 #include <string.h>
 #include "k2stdint.h"
 #include "nwscreature.h"
@@ -3736,7 +3737,7 @@ int CSWSCreature::AIActionDrive(CSWSObjectActionNode* pNode)
     int nResult = DriveUpdateLocation(bRun);
     if (nResult != ACTION_IN_PROGRESS) {
         if (nTicksLeft > 1 && nResult == ACTION_COMPLETE) {
-            double dFacing = atan2(m_orientation.y, m_orientation.x) * 57.295776f;
+            double dFacing = atan2(static_cast<double>(m_orientation.y), static_cast<double>(m_orientation.x)) * 57.295776f;
             if (dFacing < 0.0)
                 dFacing += 360.0;
             AddDriveAction(pNode->m_nGroupId, m_position,

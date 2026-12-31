@@ -158,8 +158,8 @@ void AurEnableHeadLight();
 
 
 
-Vector headlightambient(0.2f, 0.2f, 0.2f);
 Vector headlightdiffuse(0.8f, 0.8f, 0.8f);
+Vector headlightambient(0.2f, 0.2f, 0.2f);
 
 // The engine's lvalue-returning clamp pair. Returning const T& lets the shadow-fade clamps keep a
 // reference rather than a temporary.

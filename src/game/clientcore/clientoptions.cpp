@@ -1,4 +1,5 @@
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "exosound.h"
 #include "nwcambientsound.h"
 #include "swgui.h"

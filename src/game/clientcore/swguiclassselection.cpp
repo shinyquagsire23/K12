@@ -1,5 +1,6 @@
 
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include <string.h>
 #include "port/sdlapi.h"
 #include "swguiclassselection.h"
@@ -55,21 +56,21 @@ void UpdateScreen(float deltaTime, int a, int b);
 // The six class rows this screen offers, each a class id, gender, sound set and name strref. The
 // male rows come first, and K1's table is the scoundrel/scout/soldier triple.
 CSWGuiClassSelection::ClassEntry CSWGuiClassSelection::CHAR_TYPES[6] = {
-    { 2, 0, 85, STRREF_SCOUNDREL_DESCRIPTION },
-    { 1, 0, 85, STRREF_SCOUT_DESCRIPTION },
-    { 0, 0, 85, STRREF_SOLDIER_DESCRIPTION },
-    { 0, 1, 83, STRREF_SOLDIER_DESCRIPTION },
-    { 1, 1, 83, STRREF_SCOUT_DESCRIPTION },
-    { 2, 1, 83, STRREF_SCOUNDREL_DESCRIPTION },
+    { CSWClass::CCLASS_SCOUNDREL, 0, 85, STRREF_SCOUNDREL_DESCRIPTION },
+    { CSWClass::CCLASS_SCOUT, 0, 85, STRREF_SCOUT_DESCRIPTION },
+    { CSWClass::CCLASS_SOLDIER, 0, 85, STRREF_SOLDIER_DESCRIPTION },
+    { CSWClass::CCLASS_SOLDIER, 1, 83, STRREF_SOLDIER_DESCRIPTION },
+    { CSWClass::CCLASS_SCOUT, 1, 83, STRREF_SCOUT_DESCRIPTION },
+    { CSWClass::CCLASS_SCOUNDREL, 1, 83, STRREF_SCOUNDREL_DESCRIPTION },
 };
 #else
 CSWGuiClassSelection::ClassEntry CSWGuiClassSelection::CHAR_TYPES[6] = {
-    { 4, 0, 85, STRREF_JEDI_CONSULAR_DESCRIPTION },
-    { 5, 0, 85, STRREF_JEDI_SENTINEL_DESCRIPTION },
-    { 3, 0, 85, STRREF_JEDI_GUARDIAN_DESCRIPTION },
-    { 3, 1, 83, STRREF_JEDI_GUARDIAN_DESCRIPTION },
-    { 5, 1, 83, STRREF_JEDI_SENTINEL_DESCRIPTION },
-    { 4, 1, 83, STRREF_JEDI_CONSULAR_DESCRIPTION },
+    { CSWClass::CCLASS_JEDICONSULAR, 0, 85, STRREF_JEDI_CONSULAR_DESCRIPTION },
+    { CSWClass::CCLASS_JEDISENTINEL, 0, 85, STRREF_JEDI_SENTINEL_DESCRIPTION },
+    { CSWClass::CCLASS_JEDIGUARDIAN, 0, 85, STRREF_JEDI_GUARDIAN_DESCRIPTION },
+    { CSWClass::CCLASS_JEDIGUARDIAN, 1, 83, STRREF_JEDI_GUARDIAN_DESCRIPTION },
+    { CSWClass::CCLASS_JEDISENTINEL, 1, 83, STRREF_JEDI_SENTINEL_DESCRIPTION },
+    { CSWClass::CCLASS_JEDICONSULAR, 1, 83, STRREF_JEDI_CONSULAR_DESCRIPTION },
 };
 #endif
 
@@ -78,6 +79,13 @@ CSWGuiClassSelection::ClassEntry CSWGuiClassSelection::CHAR_TYPES[6] = {
 #if defined(K2_HOST_BUILD) && !KOTOR1 && !defined(K2_UI_PC) && !defined(K2_UI_TOUCH)
 // Where the unselected tiles rest, in the layout's units.
 static float s_fRestY = 121.0f;
+#endif
+
+#if defined(__arm__) && KOTOR1  // ARCH SPLIT (audit later): see the light model in the constructor
+static inline CAurObject* AddNamedModel(CSWGuiScene& scene, const char* pName)
+{
+    return scene.AddModel(CExoString(pName), -1);
+}
 #endif
 
 CSWGuiClassSelection::CSWGuiClassSelection(CSWGuiManager* pGuiManager, const CExoString& sModule)
@@ -181,7 +189,14 @@ CSWGuiClassSelection::CSWGuiClassSelection(CSWGuiManager* pGuiManager, const CEx
         if (g_bDo3DGUIs)
         {
             pScene->SpawnRoom(const_cast<char*>("gui3D_room"), vPos, qRot);
+#if defined(__arm__) && KOTOR1  // ARCH SPLIT (audit later): the K1 armv7 bytes need the string made in a helper, the arm64 image has none
+            {
+                CSWGuiScene& scene = option.m_sceneView.m_scene;
+                pModel = AddNamedModel(scene, "cgbody_light");
+            }
+#else
             pModel = option.m_sceneView.m_scene.AddModel(CExoString("cgbody_light"), -1);
+#endif
             if (pModel != 0)
             {
                 pCamera->AttachToObject(pModel, const_cast<char*>("camerahook"), 0);

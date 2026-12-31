@@ -2,6 +2,7 @@
 // unit because ~CSWGuiPanel calls CSWGuiManager::PanelExists and GetPosInPanelList.
 
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "port/sdlapi.h"
 #include "port/Mac/MacMain.h"
 #include "swgui.h"

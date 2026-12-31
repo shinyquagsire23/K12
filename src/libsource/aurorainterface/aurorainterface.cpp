@@ -2,6 +2,7 @@
 // `Aur*` function-pointer globals the resource loaders call, so the class itself holds no data.
 
 #include <string.h>
+#include "port/aslpaths.h"
 #include "k2stdint.h"
 #include "port/sdlapi.h"
 #include "aurorainterface.h"
@@ -650,6 +651,8 @@ int CAuroraInterface::IsResident(char* s)
 // The desktop display mode cache. Both predicates below and the video-mode wrappers resolve the
 // desktop through this one lazy pair.
 
+CExoLinkedList<CAuroraModel> CAuroraInterface::m_lstRequestedModel;
+CExoString CAuroraInterface::m_pCurrentTexturePack[4];
 static int g_nDesktopWidth = 0;
 static int g_nDesktopHeight = 0;
 

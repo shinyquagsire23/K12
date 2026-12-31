@@ -106,12 +106,15 @@ struct Imposter
 
 struct ImposterTable
 {
+#ifdef K2_FIX_ENGINE_BUGS  // the original starts with a count of 2 and no table behind it
+    ImposterTable() : m_pImposters(new Imposter[2]), m_nCount(2) {}
+#else
+    ImposterTable() : m_nCount(2) {}
+#endif
+
     Imposter* m_pImposters;
     int       m_nCount;
 };
-#if KOTOR1 || !defined(__arm__)  // K2 armv7 keeps it file-local (aurglcore.cpp)
-__attribute__((visibility("hidden"))) extern ImposterTable manRefImposter;
-#endif
 
 void InitializeSystemPoolManager();
 void InitializeVertexBufferObjectPoolManager();

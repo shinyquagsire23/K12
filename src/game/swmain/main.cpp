@@ -2,6 +2,7 @@
 // commands and the mod-folder hooks.
 
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "port/aslglapi.h"
 #include "port/sdlapi.h"
 #include "port/Mac/MacMain.h"

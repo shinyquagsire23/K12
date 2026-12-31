@@ -1,6 +1,7 @@
 // AURORA's on-screen text overlay, made of the bitmap console font, the timed message queue behind
 // AurPrintf and AurPostString, and the trace/untrace console commands.
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "port/aslglapi.h"
 #if KOTOR1
 #define K1_AURORA_LIST  // K1's AURORA library; List.h grows from 8

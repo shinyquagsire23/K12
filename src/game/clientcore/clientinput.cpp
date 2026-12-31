@@ -2,6 +2,7 @@
 // steps, and the mouse, cursor and hit-check handling.
 
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #ifdef K2_FIX_ENGINE_BUGS
 #include <cinttypes>
 #endif

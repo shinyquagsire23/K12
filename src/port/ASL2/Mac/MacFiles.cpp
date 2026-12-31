@@ -2,6 +2,7 @@
 // cores) and the small HANDLE_Mac bridge classes. Nothing calls any of them in this build.
 //
 #include <string.h>
+#include "port/aslpaths.h"
 #include "k2stdint.h"
 #include "MacFiles.h"
 

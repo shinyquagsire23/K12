@@ -86,6 +86,6 @@ The only contributions accepted are playtesting, issue submissions, and matching
 ```
 engine          : 14,337 funcs / 5,009,668 bytes  (of 20,881/6,121,816 raw dynsym)
 transcribed     : 13985 funcs / 4,960,084 bytes  (99.0102% of engine)
-exact-matched   : 13983 funcs / 4,951,880 bytes  (98.8465% of engine)  <- COVERAGE
-match rate      : 13983/13985 funcs (100.0%), 4,951,880/4,960,084 bytes (99.8%)  <- of what we transcribed
+exact-matched   : 13985 funcs / 4,960,084 bytes  (99.0102% of engine)  <- COVERAGE
+match rate      : 13985/13985 funcs (100.0%), 4,960,084/4,960,084 bytes (100.0%)  <- of what we transcribed
 ```

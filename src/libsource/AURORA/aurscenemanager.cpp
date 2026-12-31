@@ -72,9 +72,9 @@ static int NodeContainsGob(BSPNode* pNode, void* pData)
 
 void LightBins(BSPNode* pNode, void* pData);
 
-#if KOTOR1  // K1 defines the outside reference point and its per-texture arrays ahead of the lists
 static Vector vOutsideRef;
 
+#if KOTOR1  // K1 defines its per-texture arrays ahead of the lists
 Bucket meshbuckets[5000];
 Bucket fadebuckets[5000];
 Bucket capbuckets[5000];
@@ -135,9 +135,6 @@ extern List<Model*> Models;
 
 extern float DeltaT;
 
-#if !KOTOR1
-static Vector vOutsideRef;
-#endif
 
 #ifdef K2_MOBILE_OPT   // the mobile port's culls read these; the PC lineage has only the planes
 static volatile float fTriMeshDistThreshold = 15.0f;
@@ -1400,18 +1397,36 @@ static inline Vector GetGobCenter(Gob* pGob)
     return vCenter;
 }
 
+// The position the room test's upper bounds read. The name is ours; its constructor leaves the members unset.
+struct RoomPoint {
+    float x, y, z;
+
+    RoomPoint() {}
+    RoomPoint(float _x, float _y, float _z) : x(_x), y(_y), z(_z) {}
+};
+
+static inline RoomPoint ToRoomPoint(Vector v)
+{
+    return RoomPoint(v.x, v.y, v.z);
+}
+
 void AddObjectToRooms(Scene* pScene, Gob* pGob)
 {
     Vector vWorldPos = GetGobCenter(pGob);
-
+    RoomPoint vPoint;
+    vPoint.x = vWorldPos.x;
     int nAdded = 0;
+#ifndef K2_FIX_ENGINE_BUGS  // sic: without a model y stays unset
+    if (pGob->m_pModel != 0)
+#endif
+        vPoint = ToRoomPoint(vWorldPos);
     if (pGob->m_pModel == 0 || (pGob->m_pModel->m_nFlags & Model::kModelRoom) == 0) {
         for (int i = 0; i < pScene->m_rooms.m_count; i++) {
             CAurRoom* pRoom = pScene->m_rooms.m_pData[i];
             if (vWorldPos.x >= pRoom->m_bboxMin.x
                 && vWorldPos.y >= pRoom->m_bboxMin.y
-                && vWorldPos.x <= pRoom->m_bboxMax.x
-                && vWorldPos.y <= pRoom->m_bboxMax.y) {
+                && vPoint.x <= pRoom->m_bboxMax.x
+                && vPoint.y <= pRoom->m_bboxMax.y) {
                 pRoom->m_pNodeData->AddMovingObject(pGob);
                 crap = static_cast<int>(i);
                 nAdded++;

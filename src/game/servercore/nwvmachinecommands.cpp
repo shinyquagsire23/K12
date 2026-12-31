@@ -1,6 +1,7 @@
 // The NWScript command handlers, one ExecuteCommand<Name>(int, int) member per script command,
 // dispatched through the command table built by InitializeCommands.
 #include <vector>
+#include "port/aslpaths.h"
 #include "k2stdint.h"
 #include "serverexoappinternal.h"
 #include "appmanager.h"

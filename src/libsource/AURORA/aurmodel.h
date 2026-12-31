@@ -1252,6 +1252,9 @@ public:
     static const char MAXTREE_MODEL_ID;
     static const char MAXTREE_ANIMATION_ID;
 
+#if defined(MAXTREE_EMIT_OUT_OF_LINE) && !defined(K2_HOST_BUILD)
+    MaxTree(char* pszName);
+#else
     MAXTREE_KEEP_OUT_OF_LINE MaxTree(char* pszName) {
         __strcpy_chk(m_szName, pszName, 32);
         m_pMdlNode = 0;
@@ -1263,10 +1266,14 @@ public:
         m_pfnDestructor = MaxTreeDestructor;
         m_pfnParseField = MaxTreeParseField;
     }
+#endif
 
     MaxTree() {}
     MaxTree(const MaxTree32& p);
 
+#if defined(MAXTREE_EMIT_OUT_OF_LINE) && !defined(K2_HOST_BUILD)
+    ~MaxTree();
+#else
     MAXTREE_KEEP_OUT_OF_LINE ~MaxTree() {
 
 #if !KOTOR1  // K1 never frees the root node here
@@ -1274,6 +1281,7 @@ public:
             delete m_pMdlNode;
 #endif
     }
+#endif
 
     void InternalDestructor();
     void InternalParseField(char* pszLine);

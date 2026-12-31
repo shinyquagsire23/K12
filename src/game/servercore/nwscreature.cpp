@@ -5826,14 +5826,6 @@ equipped:
             if (pRight != 0 || pLeft != 0)
                 SetCombatMode(CREATURE_COMBAT_MODE_NONE, 1);
         }
-        else if (nMode == CREATURE_COMBAT_MODE_POWER_ATTACK ||
-            nMode == CREATURE_COMBAT_MODE_IMPROVED_POWER_ATTACK)
-        {
-            if (pRight != 0
-                && g_pRules->GetBaseItem(pRight->m_baseItem)->m_bRangedWeapon
-                       != 0)
-                SetCombatMode(CREATURE_COMBAT_MODE_NONE, 1);
-        }
         else if (nMode == CREATURE_COMBAT_MODE_RAPID_SHOT)
         {
             if (pRight == 0
@@ -5841,12 +5833,12 @@ equipped:
                        == 0)
                 SetCombatMode(CREATURE_COMBAT_MODE_NONE, 1);
         }
-        else if (nMode == CREATURE_COMBAT_MODE_PARRY)
+        else if ((((nMode == CREATURE_COMBAT_MODE_POWER_ATTACK ||
+                    nMode == CREATURE_COMBAT_MODE_IMPROVED_POWER_ATTACK) && pRight != 0)
+                  || (nMode == CREATURE_COMBAT_MODE_PARRY && pRight != 0))
+                 && g_pRules->GetBaseItem(pRight->m_baseItem)->m_bRangedWeapon != 0)
         {
-            if (pRight != 0
-                && g_pRules->GetBaseItem(pRight->m_baseItem)->m_bRangedWeapon
-                       != 0)
-                SetCombatMode(CREATURE_COMBAT_MODE_NONE, 1);
+            SetCombatMode(CREATURE_COMBAT_MODE_NONE, 1);
         }
         return 1;
     }

@@ -1,4 +1,5 @@
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "nwchandlemessage.h"
 #include "CExoArrayListImpl.h"
 

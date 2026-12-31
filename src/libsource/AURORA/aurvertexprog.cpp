@@ -1,6 +1,7 @@
 // ARB/NV vertex-program translation unit.
 
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include <string.h>
 #include "port/aslglapi.h"
 #if KOTOR1

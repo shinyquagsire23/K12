@@ -1,6 +1,7 @@
 // The Aurora debug console, with the command table (ConsoleFunc / ConsoleFuncs_*), the command
 // interpreter, and the raw resource reader (AurRes*) that backs `dofile` and friends.
 #include <string.h>
+#include "port/aslpaths.h"
 #include "k2stdint.h"
 #if KOTOR1
 #define K1_AURORA_LIST

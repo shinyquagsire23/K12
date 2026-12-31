@@ -1,4 +1,5 @@
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "nwcvisualeffect.h"
 #include "appmanager.h"
 #include "clientexoapp.h"

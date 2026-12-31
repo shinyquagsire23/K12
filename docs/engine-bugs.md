@@ -5326,3 +5326,15 @@ code-identical) unless it says otherwise.
 - **Confirmation:** K2 armv7 7 -> 0 only with the read above the guard (agent l2, `docs/prep/v3050_agents/l2_report.md`);
   inside the `if` MachineSink sinks it to the exit block.
 - **Fixed under `K2_FIX_ENGINE_BUGS`:** a null creature returns before the read (UB rule 2026-12-11).
+
+## `GLRender::SetUpImposters` — the imposter table starts with a count of 2 and no table (K1 + K2, v3104)
+
+- **Where:** the static initialiser of `aurglcore.cpp` stores 2 into `manRefImposter.m_nCount` in all four images and nothing allocates
+  `m_pImposters`; `AllocateImposterRecord` then reads the first record through a null pointer. Reached by the console function `setmirrorimage`.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** the table's constructor allocates its two records. Not tried in a running game.
+
+## `AddObjectToRooms` — one coordinate of the room test's second position is unset without a model (K1 + K2 source shape, v3104)
+
+- **Where:** the text that is byte-exact in all four lanes copies the position only when the object has a model. The compiled images are not affected
+  (the compiler keeps both in one register); another compiler could read an unset float.
+- **Fixed under `K2_FIX_ENGINE_BUGS`:** the position is always copied.

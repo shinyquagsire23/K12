@@ -343,12 +343,12 @@ CSWCCreature::CSWCCreature()
     m_bDisguised = 0;
     m_bCommandable = 0;
     m_bExcited = 0;
-    for (i = 0; i < 4; i++)
-        m_aLookAtTargetIds[i] = CGameObjectArray::INVALIDOBJID;
+    int nTarget;
+    for (nTarget = 0; nTarget < 4; nTarget++)
+        SetLookAtTarget(nTarget, CGameObjectArray::INVALIDOBJID);
     m_nAmbientPauseElapsed = 0;
     m_bAmbientPausePlaying = 0;
-    int nRand = rand_wincompatible();
-    m_nAmbientPauseDelay = nRand % 4 * 30000 + 60000;
+    m_nAmbientPauseDelay = 30000 * (rand_wincompatible() % 4 + 2);
     m_fWayPointSpeed = 1.0f;
     m_areaObjectId = CGameObjectArray::INVALIDOBJID;
     m_pSpellLikeAbilityList = 0;
@@ -7773,12 +7773,12 @@ void CSWCCreature::UpdateLookAt() {
     }
 
     if (m_nAIStateFlags & 2)
-        m_aLookAtTargetIds[0] = m_oidCombatTarget;
+        SetLookAtTarget(0, m_oidCombatTarget);
     else
-        m_aLookAtTargetIds[0] = CGameObjectArray::INVALIDOBJID;
+        SetLookAtTarget(0, CGameObjectArray::INVALIDOBJID);
 
     if (m_oidLookAtOverride != CGameObjectArray::INVALIDOBJID) {
-        m_aLookAtTargetIds[2] = m_oidLookAtOverride;
+        SetLookAtTarget(2, m_oidLookAtOverride);
     } else if (CSWCArea* pArea = m_pArea) {
         CSWCObject* pNearest = 0;
         float fNearest = 8.0f;
@@ -7801,9 +7801,9 @@ void CSWCCreature::UpdateLookAt() {
             }
         }
         if (pNearest != 0 && pNearest->m_objectId != m_objectId)
-            m_aLookAtTargetIds[2] = pNearest->m_objectId;
+            SetLookAtTarget(2, pNearest->m_objectId);
         else
-            m_aLookAtTargetIds[2] = CGameObjectArray::INVALIDOBJID;
+            SetLookAtTarget(2, CGameObjectArray::INVALIDOBJID);
     }
 
     if (g_pAppManager->m_pClientExoApp->GetPlayerByGameObjectID(m_objectId) == 0) {
@@ -7852,16 +7852,16 @@ void CSWCCreature::UpdateLookAt() {
             pPlayer = pPlayers->GetNext(pNode);
         }
         if (pNearest != 0)
-            m_aLookAtTargetIds[3] = pNearest->m_objectId;
+            SetLookAtTarget(3, pNearest->m_objectId);
         else
-            m_aLookAtTargetIds[3] = CGameObjectArray::INVALIDOBJID;
+            SetLookAtTarget(3, CGameObjectArray::INVALIDOBJID);
     }
 
     Vector vDelta = {0.0f, 0.0f, 0.0f};
     for (int i = 0; i < 4; i++) {
         unsigned long long id = m_aLookAtTargetIds[i];
         if (id == m_objectId) {
-            m_aLookAtTargetIds[i] = CGameObjectArray::INVALIDOBJID;
+            SetLookAtTarget(i, CGameObjectArray::INVALIDOBJID);
             continue;
         }
         CSWCObject* pObj =

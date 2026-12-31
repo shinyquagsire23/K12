@@ -447,11 +447,6 @@ volatile float g_fIosDistortOffsetV __attribute__((visibility("hidden"))) = 2.4f
 #if KOTOR1  // K1: file-local and read from memory; nothing writes it, so the bloom term is 0
 static volatile float g_fIosBloomAmount;
 #endif
-#if !KOTOR1 && defined(__arm__)  // K2 armv7: file-local, merged with the post-process statics
-static ImposterTable manRefImposter;
-#else
-__attribute__((visibility("hidden"))) ImposterTable manRefImposter;
-#endif
 
 static int  s_nSavedFramebuffer;
 #if !KOTOR1
@@ -2467,6 +2462,7 @@ void GLRender::InitializeFrameBufferModifications()
 Vector GLRender::m_vSaturationMultiplier(1.0f, 1.0f, 1.0f);
 
 List<uint32_l_t> GLRender::cm_listSquaresToRender;
+static ImposterTable manRefImposter;
 
 void GLRender::AddSquareToRender(unsigned int nHandle)
 {

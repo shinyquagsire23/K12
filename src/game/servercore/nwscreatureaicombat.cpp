@@ -3912,9 +3912,7 @@ unsigned char CSWSCreature::SavingThrowRoll(unsigned char nSave, unsigned short 
 // ACTION_IN_PROGRESS.
 int CSWSCreature::AIActionCombat(CSWSObjectActionNode* pNode)
 {
-    if (m_pCombatRound->m_bRoundPaused != 0)
-        return ACTION_IN_PROGRESS;
-    if (g_pAppManager->m_pServerExoApp->GetPauseState(2) != 0)
+    if (m_pCombatRound->m_bRoundPaused != 0 || g_pAppManager->m_pServerExoApp->GetPauseState(2) != 0)
         return ACTION_IN_PROGRESS;
 
     if (m_pCombatRound->m_pCurrentAction != 0) {
@@ -3927,205 +3925,202 @@ int CSWSCreature::AIActionCombat(CSWSObjectActionNode* pNode)
         memcpy(&pNode->m_args.m_bCombatPending, &bPending, sizeof(bPending));
 
         CSWSCombatRoundAction* pAction = m_pCombatRound->GetAction();
-        if (pAction == 0)
-            return ACTION_IN_PROGRESS;
+        if (pAction != 0) {
+            unsigned short nAnimation = pAction->m_nAnimation;
+            unsigned long long oidTarget = pAction->m_oidTarget;
+            int nAnimationTime = pAction->m_nAnimationTime;
+            int nNumAttacks = pAction->m_nNumAttacks;
+            unsigned char nActionType = pAction->m_nActionType;
+            unsigned short nFeat = static_cast<unsigned short>(pAction->m_nFeatId);
+            int nHasAttackPoint = pAction->m_bCutsceneAttack;
 
-        unsigned short nAnimation = pAction->m_nAnimation;
-        unsigned long long oidTarget = pAction->m_oidTarget;
-        int nAnimationTime = pAction->m_nAnimationTime;
-        int nNumAttacks = pAction->m_nNumAttacks;
-        unsigned char nActionType = pAction->m_nActionType;
-        unsigned short nFeat = static_cast<unsigned short>(pAction->m_nFeatId);
-        int nHasAttackPoint = pAction->m_bCutsceneAttack;
-
-        m_pCombatRound->m_pCurrentAction = pAction;
+            m_pCombatRound->m_pCurrentAction = pAction;
 #if !KOTOR1
-        m_pCombatRound->m_nExecutingActionType = nActionType;
+            m_pCombatRound->m_nExecutingActionType = nActionType;
 #endif
-        m_pCombatRound->SetCurrentAction(nActionType);
+            m_pCombatRound->SetCurrentAction(nActionType);
 
-        // Entering combat also switches the creature's activity to the fighting flavour, except
-        // for the two action types that are themselves a cast (10 == item cast, 13 == stance),
-        // which take it from the spell instead, and except for the six spell ids exempted below.
+            // Entering combat also switches the creature's activity to the fighting flavour, except
+            // for the two action types that are themselves a cast (10 == item cast, 13 == stance),
+            // which take it from the spell instead, and except for the six spell ids exempted below.
 #if KOTOR1  // K1: every action type but the item cast sets the fighting activity.
-        if (nActionType != CSWSCombatRoundAction::TYPE_ITEM_SPELL)
-            SetActivity(ACTIVITY_STEALTH, 0, 0);
-#else
-        if (nActionType != CSWSCombatRoundAction::TYPE_ITEM_SPELL &&
-            nActionType != CSWSCombatRoundAction::TYPE_STANCE) {
-            switch (pAction->m_nSpellId) {
-            case FORCE_POWER_MIND_TRICK:
-            case FORCE_POWER_BEAST_TRICK:
-            case FORCE_POWER_BEAST_CONFUSION:
-            case FORCE_POWER_CONFUSION:
-            case FORCE_POWER_DROID_TRICK:
-            case FORCE_POWER_DROID_CONFUSION:
-                break;
-            default:
+            if (nActionType != CSWSCombatRoundAction::TYPE_ITEM_SPELL)
                 SetActivity(ACTIVITY_STEALTH, 0, 0);
-                break;
-            }
-        }
-#endif
-
-        switch (nActionType) {
-        case CSWSCombatRoundAction::TYPE_ATTACK:
-        case CSWSCombatRoundAction::TYPE_FEAT_ATTACK: {
-            // The world time is read and both out-params are discarded.
-            unsigned int nNow = 0;
-            unsigned int nTod = 0;
-            g_pAppManager->m_pServerExoApp->GetWorldTimer()->GetWorldTime(&nNow, &nTod);
-            if (nHasAttackPoint != 0)
-                AddAttackActions(oidTarget, 0, 0, 0, 0, 1, 1, nActionType, nAnimation,
-                                 nAnimationTime, nNumAttacks, 1, pAction->m_nCutsceneAnimation,
-                                 pAction->m_nCutsceneAttackResult, pAction->m_nCutsceneDamage);
-            else
-                AddAttackActions(oidTarget, nFeat, 0, 0, 0, 1, 1, nActionType, nAnimation,
-                                 nAnimationTime, nNumAttacks, 0, 0, 4, 0);
-            return ACTION_IN_DELAY;
-        }
-        case CSWSCombatRoundAction::TYPE_REACTION:
-            m_pCombatRound->SetRoundPaused(1, m_objectId);
-            m_pCombatRound->SetPauseTimer(nAnimationTime, 0);
-            return ACTION_IN_PROGRESS;
-        case CSWSCombatRoundAction::TYPE_EQUIP:
-            m_pCombatRound->SetRoundPaused(1, m_objectId);
-            m_pCombatRound->SetPauseTimer(nAnimationTime, 0);
-            RunEquip(oidTarget, pAction->m_nInventorySlot, pAction->m_nActionParam);
-            return ACTION_IN_PROGRESS;
-        case CSWSCombatRoundAction::TYPE_UNEQUIP:
-            m_pCombatRound->SetRoundPaused(1, m_objectId);
-            m_pCombatRound->SetPauseTimer(nAnimationTime, 0);
-            RunUnequip(oidTarget, pAction->m_oidTargetRepository, 1, 0, pAction->m_nActionParam, 0);
-            return ACTION_IN_PROGRESS;
-        case CSWSCombatRoundAction::TYPE_CAST_SPELL:
-            AddCastSpellActions(pAction->m_nSpellId, pAction->m_nClassIndex, pAction->m_nDomainLevel,
-                                pAction->m_nMetaMagic, pAction->m_bSkipReadyCount, pAction->m_vTargetPosition,
-                                pAction->m_oidSpellTarget, pAction->m_bIsPC, pAction->m_bNoTarget, 1,
-                                pAction->m_bProjectile, pAction->m_nPathType, pAction->m_nActionParam,
-                                pAction->m_nFeatId, pAction->m_nReadyKind, 1);
-            if (m_pCombatRound->m_pCurrentAction != 0)
-                delete m_pCombatRound->m_pCurrentAction;
-            m_pCombatRound->m_pCurrentAction = 0;
-            return ACTION_IN_DELAY;
-#if !KOTOR1
-        case CSWSCombatRoundAction::TYPE_STANCE:
-            AddStanceActions(nNumAttacks, oidTarget, 0, 0, 1, 1);
-            return ACTION_IN_DELAY;
-#endif
-        case CSWSCombatRoundAction::TYPE_ITEM_SPELL: {
-            CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(pAction->m_oidSpellTarget);
-            if (pObject != 0 && pObject->AsSWSObject() != 0 && pObject->AsSWSCreature() != 0
-                && pObject->AsSWSCreature()->GetDead() != 0)
-                return ACTION_IN_PROGRESS;
-
-            CSWSItem* pItem = g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(pAction->m_oidItem);
-            if (pItem != 0) {
-                CSWItemProperty* pProperty = pItem->GetActiveProperty(pAction->m_nActivePropertyIndex);
-                if (pProperty != 0) {
-                    int nSpellId = pProperty->m_subType;
-                    int nForceHostile = 0;
-                    g_pRules->m_p2DArrays->m_pSpells->GetINTEntry(
-                        nSpellId, CExoString("FORCEHOSTILE"), &nForceHostile);
-#if KOTOR1  // K1: no grenade spell-id conversion; any non-hostile cast on another target drops it.
-                    CSWSpell* pSpell = g_pRules->GetSpell(nSpellId);
-                    if (pSpell != 0 && pSpell->m_bHostileActivity != 0)
-                        SetActivity(ACTIVITY_STEALTH, 0, 0);
-                    if (nForceHostile <= 0 && pAction->m_oidSpellTarget != m_objectId)
-                        pAction->m_oidSpellTarget = OBJECT_INVALID;
 #else
-                    int nConvertedId = ConvertGrenadeSpellID(nSpellId);
-                    CSWSpell* pSpell = g_pRules->GetSpell(nConvertedId);
-                    if (pSpell != 0 && pSpell->m_bHostileActivity != 0)
-                        SetActivity(ACTIVITY_STEALTH, 0, 0);
-                    // The spell pointer is re-dereferenced here without the null guard the
-                    // statement above uses, so a grenade whose converted spell id misses the array
-                    // faults when the force-hostile column is not positive and the target is not the
-                    // caster.
-                    if (nForceHostile <= 0 && pAction->m_oidSpellTarget != m_objectId
-#ifdef K2_FIX_ENGINE_BUGS
-                        && pSpell != 0
-#endif
-                        && pSpell->m_bHostileActivity != 0
-                        && static_cast<CSWItem*>(pItem)->GetBaseItem()->m_nItemType != ITEM_TYPE_ROCKET
-                        && static_cast<CSWItem*>(pItem)->GetBaseItem()->m_nItemType != ITEM_TYPE_GRENADE)
-                        pAction->m_oidSpellTarget = OBJECT_INVALID;
-#endif
+            if (nActionType != CSWSCombatRoundAction::TYPE_ITEM_SPELL &&
+                nActionType != CSWSCombatRoundAction::TYPE_STANCE) {
+                switch (pAction->m_nSpellId) {
+                case FORCE_POWER_MIND_TRICK:
+                case FORCE_POWER_BEAST_TRICK:
+                case FORCE_POWER_BEAST_CONFUSION:
+                case FORCE_POWER_CONFUSION:
+                case FORCE_POWER_DROID_TRICK:
+                case FORCE_POWER_DROID_CONFUSION:
+                    break;
+                default:
+                    SetActivity(ACTIVITY_STEALTH, 0, 0);
+                    break;
                 }
             }
-            AddItemCastSpellActions(pAction->m_oidItem, pAction->m_nActivePropertyIndex, pAction->m_nSubPropertyIndex,
-                                    pAction->m_vTargetPosition, pAction->m_oidSpellTarget,
-                                    pAction->m_bIsPC, pAction->m_bNoTarget, 1, 1);
-            break;
-        }
-        case CSWSCombatRoundAction::TYPE_CUTSCENE_MOVE: {
-            unsigned long long oidArea = static_cast<CSWSArea*>(GetArea())->m_objectId;
-            CGameObject* pTarget =
-                g_pAppManager->m_pServerExoApp->GetGameObject(pAction->m_oidTarget);
-            if (pTarget != 0 && pTarget->AsSWSObject() != 0
-                && pAction->m_oidTarget != OBJECT_INVALID) {
-                // A live target object: chase it, and let the move stop at the object's own extents.
-                int nZeroB = 0;
-                float fSpeed = 0.2f;
-                int nOne = 1;
-                int nZeroA = 0;
-                AddActionToFront(AIACTION_CHECK_MOVE_TO_OBJECT_RADIUS, pNode->m_nGroupId,
-                                 ACTION_PARAM_OBJECT, &pAction->m_oidTarget,
-                                 ACTION_PARAM_INT, &pAction->m_nActionParam,
-                                 ACTION_PARAM_FLOAT, &fSpeed, ACTION_PARAM_FLOAT, &fSpeed,
-                                 ACTION_PARAM_INT, &nOne, ACTION_PARAM_INT, &nZeroA,
-                                 ACTION_PARAM_INT, &nZeroB, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-                AddMoveToPointActionToFront(pNode->m_nGroupId, pTarget->AsSWSObject()->m_position,
-                                            oidArea, pAction->m_oidTarget, pAction->m_nActionParam,
-                                            0.2f, 0.1f, 0, 0, 0, 0, 0, 0, Vector(), 0, 0, 0);
+#endif
+
+            switch (nActionType) {
+            case CSWSCombatRoundAction::TYPE_ATTACK:
+            case CSWSCombatRoundAction::TYPE_FEAT_ATTACK: {
+                // The world time is read and both out-params are discarded.
+                unsigned int nNow = 0;
+                unsigned int nTod = 0;
+                g_pAppManager->m_pServerExoApp->GetWorldTimer()->GetWorldTime(&nNow, &nTod);
+                if (nHasAttackPoint != 0)
+                    AddAttackActions(oidTarget, 0, 0, 0, 0, 1, 1, nActionType, nAnimation,
+                                     nAnimationTime, nNumAttacks, 1, pAction->m_nCutsceneAnimation,
+                                     pAction->m_nCutsceneAttackResult, pAction->m_nCutsceneDamage);
+                else
+                    AddAttackActions(oidTarget, nFeat, 0, 0, 0, 1, 1, nActionType, nAnimation,
+                                     nAnimationTime, nNumAttacks, 0, 0, 4, 0);
+                return ACTION_IN_DELAY;
+            }
+            case CSWSCombatRoundAction::TYPE_REACTION:
+                m_pCombatRound->SetRoundPaused(1, m_objectId);
+                m_pCombatRound->SetPauseTimer(nAnimationTime, 0);
+                break;
+            case CSWSCombatRoundAction::TYPE_EQUIP:
+                m_pCombatRound->SetRoundPaused(1, m_objectId);
+                m_pCombatRound->SetPauseTimer(nAnimationTime, 0);
+                RunEquip(oidTarget, pAction->m_nInventorySlot, pAction->m_nActionParam);
+                break;
+            case CSWSCombatRoundAction::TYPE_UNEQUIP:
+                m_pCombatRound->SetRoundPaused(1, m_objectId);
+                m_pCombatRound->SetPauseTimer(nAnimationTime, 0);
+                RunUnequip(oidTarget, pAction->m_oidTargetRepository, 1, 0, pAction->m_nActionParam, 0);
+                break;
+            case CSWSCombatRoundAction::TYPE_CAST_SPELL:
+                AddCastSpellActions(pAction->m_nSpellId, pAction->m_nClassIndex, pAction->m_nDomainLevel,
+                                    pAction->m_nMetaMagic, pAction->m_bSkipReadyCount, pAction->m_vTargetPosition,
+                                    pAction->m_oidSpellTarget, pAction->m_bIsPC, pAction->m_bNoTarget, 1,
+                                    pAction->m_bProjectile, pAction->m_nPathType, pAction->m_nActionParam,
+                                    pAction->m_nFeatId, pAction->m_nReadyKind, 1);
                 if (m_pCombatRound->m_pCurrentAction != 0)
                     delete m_pCombatRound->m_pCurrentAction;
                 m_pCombatRound->m_pCurrentAction = 0;
                 return ACTION_IN_DELAY;
-            } else {
-                // No target object (or the id is the invalid sentinel): chase the stored point.
-                int nZero;
-                float fSpeed;
-                fSpeed = 0.2f;
-                nZero = 0;
-                unsigned long long oidInvalid = OBJECT_INVALID;
-                AddActionToFront(AIACTION_CHECK_MOVE_TO_POINT_RADIUS, pNode->m_nGroupId,
-                                 ACTION_PARAM_FLOAT, &pAction->m_vTargetPosition.x,
-                                 ACTION_PARAM_FLOAT, &pAction->m_vTargetPosition.y,
-                                 ACTION_PARAM_FLOAT, &pAction->m_vTargetPosition.z,
-                                 ACTION_PARAM_OBJECT, &oidArea, ACTION_PARAM_OBJECT, &oidInvalid,
-                                 ACTION_PARAM_INT, &pAction->m_nActionParam,
-                                 ACTION_PARAM_FLOAT, &fSpeed, ACTION_PARAM_INT, &nZero, 0, 0, 0, 0,
-                                 0, 0, 0, 0, 0, 0);
-                AddMoveToPointActionToFront(pNode->m_nGroupId, pAction->m_vTargetPosition,
-                                            oidArea, OBJECT_INVALID, pAction->m_nActionParam,
-                                            0.2f, 0.1f, 0, 0, 0, 0, 0, 0, Vector(), 0, 0, 0);
+#if !KOTOR1
+            case CSWSCombatRoundAction::TYPE_STANCE:
+                AddStanceActions(nNumAttacks, oidTarget, 0, 0, 1, 1);
+                return ACTION_IN_DELAY;
+#endif
+            case CSWSCombatRoundAction::TYPE_ITEM_SPELL: {
+                CGameObject* pObject = g_pAppManager->m_pServerExoApp->GetGameObject(pAction->m_oidSpellTarget);
+                if (pObject != 0 && pObject->AsSWSObject() != 0 && pObject->AsSWSCreature() != 0
+                    && pObject->AsSWSCreature()->GetDead() != 0)
+                    break;
+
+                CSWSItem* pItem = g_pAppManager->m_pServerExoApp->GetItemByGameObjectID(pAction->m_oidItem);
+                if (pItem != 0) {
+                    CSWItemProperty* pProperty = pItem->GetActiveProperty(pAction->m_nActivePropertyIndex);
+                    if (pProperty != 0) {
+                        int nSpellId = pProperty->m_subType;
+                        int nForceHostile = 0;
+                        g_pRules->m_p2DArrays->m_pSpells->GetINTEntry(
+                            nSpellId, CExoString("FORCEHOSTILE"), &nForceHostile);
+#if KOTOR1  // K1: no grenade spell-id conversion; any non-hostile cast on another target drops it.
+                        CSWSpell* pSpell = g_pRules->GetSpell(nSpellId);
+                        if (pSpell != 0 && pSpell->m_bHostileActivity != 0)
+                            SetActivity(ACTIVITY_STEALTH, 0, 0);
+                        if (nForceHostile <= 0 && pAction->m_oidSpellTarget != m_objectId)
+                            pAction->m_oidSpellTarget = OBJECT_INVALID;
+#else
+                        int nConvertedId = ConvertGrenadeSpellID(nSpellId);
+                        CSWSpell* pSpell = g_pRules->GetSpell(nConvertedId);
+                        if (pSpell != 0 && pSpell->m_bHostileActivity != 0)
+                            SetActivity(ACTIVITY_STEALTH, 0, 0);
+                        // The spell pointer is re-dereferenced here without the null guard the
+                        // statement above uses, so a grenade whose converted spell id misses the array
+                        // faults when the force-hostile column is not positive and the target is not the
+                        // caster.
+                        if (nForceHostile <= 0 && pAction->m_oidSpellTarget != m_objectId
+#ifdef K2_FIX_ENGINE_BUGS
+                            && pSpell != 0
+#endif
+                            && pSpell->m_bHostileActivity != 0
+                            && static_cast<CSWItem*>(pItem)->GetBaseItem()->m_nItemType != ITEM_TYPE_ROCKET
+                            && static_cast<CSWItem*>(pItem)->GetBaseItem()->m_nItemType != ITEM_TYPE_GRENADE)
+                            pAction->m_oidSpellTarget = OBJECT_INVALID;
+#endif
+                    }
+                }
+                AddItemCastSpellActions(pAction->m_oidItem, pAction->m_nActivePropertyIndex, pAction->m_nSubPropertyIndex,
+                                        pAction->m_vTargetPosition, pAction->m_oidSpellTarget,
+                                        pAction->m_bIsPC, pAction->m_bNoTarget, 1, 1);
                 if (m_pCombatRound->m_pCurrentAction != 0)
                     delete m_pCombatRound->m_pCurrentAction;
                 m_pCombatRound->m_pCurrentAction = 0;
                 return ACTION_IN_DELAY;
             }
-        }
+            case CSWSCombatRoundAction::TYPE_CUTSCENE_MOVE: {
+                unsigned long long oidArea = static_cast<CSWSArea*>(GetArea())->m_objectId;
+                CGameObject* pTarget =
+                    g_pAppManager->m_pServerExoApp->GetGameObject(pAction->m_oidTarget);
+                if (pTarget != 0 && pTarget->AsSWSObject() != 0
+                    && pAction->m_oidTarget != OBJECT_INVALID) {
+                    // A live target object: chase it, and let the move stop at the object's own extents.
+                    int nZeroB = 0;
+                    float fSpeed = 0.2f;
+                    int nOne = 1;
+                    int nZeroA = 0;
+                    AddActionToFront(AIACTION_CHECK_MOVE_TO_OBJECT_RADIUS, pNode->m_nGroupId,
+                                     ACTION_PARAM_OBJECT, &pAction->m_oidTarget,
+                                     ACTION_PARAM_INT, &pAction->m_nActionParam,
+                                     ACTION_PARAM_FLOAT, &fSpeed, ACTION_PARAM_FLOAT, &fSpeed,
+                                     ACTION_PARAM_INT, &nOne, ACTION_PARAM_INT, &nZeroA,
+                                     ACTION_PARAM_INT, &nZeroB, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+                    AddMoveToPointActionToFront(pNode->m_nGroupId, pTarget->AsSWSObject()->m_position,
+                                                oidArea, pAction->m_oidTarget, pAction->m_nActionParam,
+                                                0.2f, 0.1f, 0, 0, 0, 0, 0, 0, Vector(), 0, 0, 0);
+                    if (m_pCombatRound->m_pCurrentAction != 0)
+                        delete m_pCombatRound->m_pCurrentAction;
+                    m_pCombatRound->m_pCurrentAction = 0;
+                    return ACTION_IN_DELAY;
+                } else {
+                    // No target object (or the id is the invalid sentinel): chase the stored point.
+                    int nZero;
+                    float fSpeed;
+                    fSpeed = 0.2f;
+                    nZero = 0;
+                    unsigned long long oidInvalid = OBJECT_INVALID;
+                    AddActionToFront(AIACTION_CHECK_MOVE_TO_POINT_RADIUS, pNode->m_nGroupId,
+                                     ACTION_PARAM_FLOAT, &pAction->m_vTargetPosition.x,
+                                     ACTION_PARAM_FLOAT, &pAction->m_vTargetPosition.y,
+                                     ACTION_PARAM_FLOAT, &pAction->m_vTargetPosition.z,
+                                     ACTION_PARAM_OBJECT, &oidArea, ACTION_PARAM_OBJECT, &oidInvalid,
+                                     ACTION_PARAM_INT, &pAction->m_nActionParam,
+                                     ACTION_PARAM_FLOAT, &fSpeed, ACTION_PARAM_INT, &nZero, 0, 0, 0, 0,
+                                     0, 0, 0, 0, 0, 0);
+                    AddMoveToPointActionToFront(pNode->m_nGroupId, pAction->m_vTargetPosition,
+                                                oidArea, OBJECT_INVALID, pAction->m_nActionParam,
+                                                0.2f, 0.1f, 0, 0, 0, 0, 0, 0, Vector(), 0, 0, 0);
+                    if (m_pCombatRound->m_pCurrentAction != 0)
+                        delete m_pCombatRound->m_pCurrentAction;
+                    m_pCombatRound->m_pCurrentAction = 0;
+                    return ACTION_IN_DELAY;
+                }
+            }
 #if !KOTOR1
-        case CSWSCombatRoundAction::TYPE_SWITCH_WEAPONS:
-            AsSWSObject()->AddSwitchWeaponsAction(1);
-            return ACTION_IN_DELAY;
+            case CSWSCombatRoundAction::TYPE_SWITCH_WEAPONS:
+                AsSWSObject()->AddSwitchWeaponsAction(1);
+                return ACTION_IN_DELAY;
 #endif
-        default:
-            return ACTION_IN_PROGRESS;
+            default:
+                break;
+            }
         }
-
-        if (m_pCombatRound->m_pCurrentAction != 0)
-            delete m_pCombatRound->m_pCurrentAction;
-        m_pCombatRound->m_pCurrentAction = 0;
-        return ACTION_IN_DELAY;
+    } else {
+        // This second GetActionPending() call is dead: the callee is a pure query, so the call has no
+        // effect.
+        m_pCombatRound->GetActionPending();
+        if (m_pCombatRound->m_bRoundStarted == 0)
+            return ACTION_COMPLETE;
     }
-
-    // This second GetActionPending() call is dead: the callee is a pure query, so the call has no
-    // effect.
-    m_pCombatRound->GetActionPending();
-    if (m_pCombatRound->m_bRoundStarted == 0)
-        return ACTION_COMPLETE;
     return ACTION_IN_PROGRESS;
 }
 

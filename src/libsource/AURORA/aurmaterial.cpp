@@ -1,6 +1,7 @@
 // The AURORA per-mesh material. This TU also owns the `materials` registry every Material
 // constructor registers itself into.
 #include <stdio.h>
+#include "port/aslpaths.h"
 #include "k2stdint.h"
 #include "port/aslglapi.h"
 #include "aurres.h"

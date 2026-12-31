@@ -3,6 +3,7 @@
 // mirror pointer.
 
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #define AABB_DTOR_HEADER_BODY
 #define MAXFACE_DTOR_DECLARED_ONLY
 #include "PointerMap.h"
@@ -14,6 +15,7 @@
 #include "port/libcstring.h"
 #include "port/crtapi.h"
 
+#if !defined(__arm__) || defined(K2_HOST_BUILD)  // armv7 reads the 32-bit format as it is
 static int s_nNextBlockId;
 static int s_nMaxTreeCount;
 static int s_nMdlNodeCount;
@@ -436,3 +438,5 @@ MdlNode* PointerMap::CreateMdlNode(MdlNode32* p)
     }
     return pNode;
 }
+
+#endif

@@ -1543,6 +1543,16 @@ int PartSetCanDownSample(Part* pPart, char c)
     return nSet;
 }
 
+List<Vector> MaxFace_PostProcess::texindices1;
+List<Vector> MaxFace_PostProcess::texindices2;
+List<Vector> MaxFace_PostProcess::texindices3;
+List<Model*> Models;
+Vector defaultdiffuse(0.8f, 0.8f, 0.8f);  // the engine default material colours
+Vector defaultambient(0.2f, 0.2f, 0.2f);
+Vector defaultspecular(0.0f, 0.0f, 0.0f);
+#if KOTOR1
+std::unordered_map<const Part*, Part::GetMinimumSphere_cache_data*> GetMinimumSphere_cache_map;
+#endif
 // The global gob registry, kept sorted by name.
 List<Gob*> gobs;
 
@@ -3314,9 +3324,6 @@ MdlNodeLight* MdlNodeLight::InternalConJoin()
 #endif
 }
 
-Vector defaultdiffuse(0.8f, 0.8f, 0.8f);  // the engine default material colours
-Vector defaultambient(0.2f, 0.2f, 0.2f);
-Vector defaultspecular(0.0f, 0.0f, 0.0f);
 
 void MdlNodeSkinGenVertices(void* pv);
 void MdlNodeSkinRemoveTemporaryArrays(void* pv);
@@ -3778,7 +3785,6 @@ Vector Part::SetPartPosition(Vector)
 }
 
 #if KOTOR1  // K1 keeps the sphere cache in a map
-std::unordered_map<const Part*, Part::GetMinimumSphere_cache_data*> GetMinimumSphere_cache_map;
 Part::GetMinimumSphere_cache_data* Part::GetMinimumSphere_cache_GetData()
 {
     auto it = GetMinimumSphere_cache_map.find(this);
@@ -4245,12 +4251,26 @@ void MaxTreeParseField(void* pTree, char* pszLine)
     static_cast<MaxTree*>(pTree)->InternalParseField(pszLine);
 }
 
-// An anchor for MaxTree's constructor and destructor. Both are defined in the class, so an
-// unreferenced use here guarantees this unit defines them.
-#if !defined(K2_HOST_BUILD)
-__attribute__((used)) static void MaxTreeOutOfLineAnchor(char* pszName)
+#if !defined(K2_HOST_BUILD)  // a host takes the inline ones of the class
+MaxTree::MaxTree(char* pszName)
 {
-    MaxTree tree(pszName);
+    __strcpy_chk(m_szName, pszName, 32);
+    m_pMdlNode = 0;
+    m_cType = kTreeBase;
+    m_pMdlResource = 0;
+    m_nNodeCount = 0;
+    m_freeTokens.SetSize(0);
+    m_freeList.SetSize(0);
+    m_pfnDestructor = MaxTreeDestructor;
+    m_pfnParseField = MaxTreeParseField;
+}
+
+MaxTree::~MaxTree()
+{
+#if !KOTOR1  // K1 never frees the root node here
+    if (m_cType && m_pMdlNode)
+        delete m_pMdlNode;
+#endif
 }
 #endif
 
@@ -4336,7 +4356,6 @@ void ModelParseField(void* pModel, char* pszLine)
 void InsertModel(Model* pModel);
 void UpdateAnimFootprint(MdlNode* pNode, int nDelta);
 
-List<Model*> Models;
 extern int animationfootprint;
 int removedelref;
 
@@ -5399,9 +5418,6 @@ MaxFace_PostProcess::MaxFace_PostProcess()
     m_nMaterial = 0;
 }
 
-List<Vector> MaxFace_PostProcess::texindices1;
-List<Vector> MaxFace_PostProcess::texindices2;
-List<Vector> MaxFace_PostProcess::texindices3;
 
 #define PART_DTOR_DECLARED_ONLY
 

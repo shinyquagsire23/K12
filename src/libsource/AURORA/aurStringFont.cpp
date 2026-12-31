@@ -1,4 +1,5 @@
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #if KOTOR1
 #define K1_AURORA_LIST  // K1's AURORA library: List.h grows from 8
 #endif

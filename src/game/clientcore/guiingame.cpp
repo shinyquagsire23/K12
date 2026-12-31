@@ -1,4 +1,5 @@
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include <string.h>
 #include "port/Mac/MacMain.h"
 #include "swguiexamine.h"
@@ -67,8 +68,8 @@ void IosTemporaryDisableInteraction(int nDisable);
 
 const Vector CGuiInGame::ENABLED_ICON_COLOR(1.0f, 1.0f, 1.0f);
 const Vector CGuiInGame::DISABLED_ICON_COLOR(0.35f, 0.35f, 0.35f);
-Vector CGuiInGame::COLOR_TRANSPARENT(-1.0f, -1.0f, -1.0f);
 const Vector CGuiInGame::STANDARD_BLUE(0.0f, 0.64f, 0.96f);
+Vector CGuiInGame::COLOR_TRANSPARENT(-1.0f, -1.0f, -1.0f);
 Vector CGuiInGame::COLOR_BLACK(0.0f, 0.0f, 0.0f);
 Vector CGuiInGame::COLOR_WHITE(1.0f, 1.0f, 1.0f);
 Vector CGuiInGame::COLOR_BLUE(0.0f, 0.66f, 0.98f);

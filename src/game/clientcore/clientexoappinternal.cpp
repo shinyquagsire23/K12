@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include "port/aslpaths.h"
 #include "k2stdint.h"
 #include "port/sdlapi.h"
 #include "ClientExoAppInternal.h"

@@ -1,4 +1,5 @@
 #include "k2stdint.h"
+#include "port/aslpaths.h"
 #include "nwsencounter.h"
 #include "nwsmodule.h"
 #include "CExoArrayListImpl.h"

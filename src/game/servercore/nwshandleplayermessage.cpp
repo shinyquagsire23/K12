@@ -607,6 +607,7 @@ int CSWSMessage::HandlePlayerToServerCheatMessage(CSWSPlayer* pPlayer, unsigned 
     // The "nasty" force-kill, a trigger blast that kills everything inside.
     if (nType == MSG_CHEAT_NASTY)
     {
+        unsigned long long nObjId;
         ReadBOOL();
         if (MessageReadOverflow(1) || MessageReadUnderflow(1))
             return 0;
@@ -624,7 +625,6 @@ int CSWSMessage::HandlePlayerToServerCheatMessage(CSWSPlayer* pPlayer, unsigned 
             pMessage->SendServerToPlayerCheatNasty(pClient->m_nPlayerId, pCreature->m_objectId);
         }
 
-        unsigned long long nObjId;
         if (pArea->GetFirstObjectInArea(nObjId))
         {
             int bMore = 1;
@@ -662,18 +662,17 @@ int CSWSMessage::HandlePlayerToServerCheatMessage(CSWSPlayer* pPlayer, unsigned 
         }
         pCreature->SetAnimation(SERVER_ANIMATION_KNOCKDOWN_FROM_BEHIND);
         delete pTrigger;
-        return 0;
     }
 
     // The "force-blast" around the player.
     if (nType == MSG_CHEAT_RAIN_OF_COWS)
     {
+        unsigned long long nObjId;
         ReadBOOL();
         if (MessageReadOverflow(1) || MessageReadUnderflow(1))
             return 0;
         CSWSCreature* pCreature = pPlayer->GetGameObject()->AsSWSCreature();
         CSWSArea* pArea = static_cast<CSWSArea*>(pCreature->GetArea());
-        unsigned long long nObjId;
         int i;
         if (pArea->GetFirstObjectInArea(nObjId))
         {

@@ -267,8 +267,8 @@ void SetBumpedOutShellIos(float f);
 void MakeMatrix4x4(float* pMatrix, const Vector& v, const Quaternion& q);
 #endif
 
-Vector g_vOne(1.0f, 1.0f, 1.0f);
 Vector g_vZero(0.0f, 0.0f, 0.0f);
+Vector g_vOne(1.0f, 1.0f, 1.0f);
 Vector projectioncolor(1.0f, 1.0f, 1.0f);
 float projectionalpha = 0.200000003f;
 int stenciloff = 1;
